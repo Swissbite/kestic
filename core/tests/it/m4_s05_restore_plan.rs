@@ -7,7 +7,9 @@
 //! glob escaping, the suggested new folder and the restore run in the history.
 
 use kestic_core::clock::FakeClock;
-use kestic_core::model::{BackupId, DestinationId, RestoreStats, Run, RunKind, RunStatus};
+use kestic_core::model::{
+    BackupId, DestinationId, RestoreStats, Run, RunKind, RunStatus, SnapshotId,
+};
 use kestic_core::restore::target::{
     FolderWords, SuggestionInput, new_folder_name, original_location, suggested_new_folder,
 };
@@ -25,6 +27,10 @@ use time::macros::datetime;
 
 const ID: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
+fn snapshot_id() -> SnapshotId {
+    SnapshotId::parse_full(ID).expect("valid snapshot id")
+}
+
 fn sel(paths: &[&str]) -> Vec<String> {
     normalize_selection(&paths.iter().map(|p| (*p).to_string()).collect::<Vec<_>>())
         .expect("valid selection")
@@ -34,7 +40,8 @@ fn sel(paths: &[&str]) -> Vec<String> {
 /// restic's implicit default `always`, and (c) carries neither `--sparse` nor `--verify`.
 #[test]
 fn ac_m4_05_6_every_restore_call_names_the_overwrite_mode() {
-    let plan = plan_restore(ID, &sel(&["/home/u/a.txt"]), EntryKind::Other).expect("plan");
+    let plan =
+        plan_restore(snapshot_id(), &sel(&["/home/u/a.txt"]), EntryKind::Other).expect("plan");
     for mode in RestoreOverwrite::ALL {
         for call in [RestoreCall::DryRun, RestoreCall::Run] {
             let args = restore_args(&plan, Path::new("/t"), mode, call);
@@ -214,9 +221,10 @@ fn root_snapshot() -> ResticSnapshot {
 fn ac_m4_05_17_restore_runs_from_the_common_folder_never_into_root() {
     let several = sel(&["/home/u/docs/a.txt", "/home/u/docs/sub/b.txt", "/home/u/x"]);
     assert_eq!(probe_path(&several), "/home/u", "(b) probe of several");
-    let plan = plan_restore(ID, &several, EntryKind::Dir).expect("plan");
+    let plan = plan_restore(snapshot_id(), &several, EntryKind::Dir).expect("plan");
     assert_eq!(plan.folder, "/home/u", "(b) common folder");
-    let folder = plan_restore(ID, &sel(&["/home/u/docs"]), EntryKind::Dir).expect("plan");
+    let folder =
+        plan_restore(snapshot_id(), &sel(&["/home/u/docs"]), EntryKind::Dir).expect("plan");
     assert_eq!(folder.folder, "/home/u/docs", "(b) a folder is its own");
     assert!(folder.includes.is_empty(), "(b) no include for a folder");
     let args = restore_args(
@@ -242,7 +250,7 @@ fn ac_m4_05_17_restore_runs_from_the_common_folder_never_into_root() {
     );
     assert_eq!(probe.finish().1, EntryKind::Dir, "(c) `/` always exists");
     let across = sel(&["/etc/x", "/home/u/y"]);
-    let plan = plan_restore(ID, &across, EntryKind::Dir).expect("plan");
+    let plan = plan_restore(snapshot_id(), &across, EntryKind::Dir).expect("plan");
     assert_eq!(plan.folder, "/", "(c) common folder of top-level entries");
     let original = original_location(&plan.folder, &snapshot, None);
     assert!(original.needs_user_choice, "(c) `/` needs a chosen folder");
@@ -264,7 +272,7 @@ fn ac_m4_05_18_escape_glob_escapes_glob_characters_only() {
     assert_eq!(escape_glob("back\\slash"), "back\\\\slash");
     assert_eq!(escape_glob("-dash"), "-dash");
     assert_eq!(escape_glob("new\nline ü.txt"), "new\nline ü.txt");
-    let plan = plan_restore(ID, &sel(&["/d/[x].txt"]), EntryKind::Other).expect("plan");
+    let plan = plan_restore(snapshot_id(), &sel(&["/d/[x].txt"]), EntryKind::Other).expect("plan");
     assert_eq!(plan.folder, "/d");
     assert_eq!(plan.includes, vec!["--include=/\\[x].txt".to_string()]);
 }

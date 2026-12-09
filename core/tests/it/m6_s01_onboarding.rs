@@ -7,7 +7,7 @@ use kestic_core::destination::types::{
     DestinationTypeCard, RequiredProgram, cards_ready_first, destination_types,
 };
 use kestic_core::excludes::{onboarding_default_excludes, user_downloads_dir};
-use kestic_core::model::{KeepCount, RetentionPolicy, Schedule};
+use kestic_core::model::{KeepCount, RetentionPolicy, Schedule, TimeOfDay};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use tempfile::TempDir;
@@ -67,8 +67,7 @@ fn ac_m6_01_2_onboarding_defaults() {
     assert_eq!(
         Schedule::default_scheduled(),
         Schedule::Daily {
-            hour: 12,
-            minute: 0
+            time: TimeOfDay::NOON,
         },
         "(b) daily 12:00 schedule"
     );

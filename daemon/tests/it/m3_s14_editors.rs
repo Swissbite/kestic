@@ -14,7 +14,7 @@ use common::m3::{
 };
 use common::run_isolated_test;
 use kestic_core::clock::FakeClock;
-use kestic_core::model::{Backup, BackupId, Schedule, Weekday};
+use kestic_core::model::{Backup, BackupId, Schedule, TimeOfDay, Weekday};
 use kestic_test_support::config::load_config;
 use std::fs;
 use std::sync::Arc;
@@ -67,8 +67,7 @@ fn ac_m3_14_7_saved_schedule_updates_config_schedule_and_next_slot() {
             // (a) save "Mon/Wed/Fri 20:00" via D-Bus.
             let new_schedule = Schedule::SpecificWeekdays {
                 weekdays: vec![Weekday::Monday, Weekday::Wednesday, Weekday::Friday],
-                hour: 20,
-                minute: 0,
+                time: TimeOfDay::new(20, 0).expect("valid time"),
             };
             backup.schedule = new_schedule.clone();
             client
@@ -132,14 +131,12 @@ fn ac_m3_14_8_update_backup_validates_before_writing_config() {
             let invalid = [
                 Schedule::SpecificWeekdays {
                     weekdays: Vec::new(),
-                    hour: 20,
-                    minute: 0,
+                    time: TimeOfDay::new(20, 0).expect("valid time"),
                 },
                 Schedule::EveryNDays {
                     interval_days: 0,
-                    start_date: "2026-12-01".to_string(),
-                    hour: 9,
-                    minute: 0,
+                    start_date: "2026-12-01".parse().expect("valid date"),
+                    time: TimeOfDay::new(9, 0).expect("valid time"),
                 },
             ];
             for schedule in invalid {
@@ -166,8 +163,7 @@ fn ac_m3_14_8_update_backup_validates_before_writing_config() {
             // (a)+(c) a valid draft is written to config.toml only after validation succeeded.
             let mut valid = backup;
             valid.schedule = Schedule::Daily {
-                hour: 8,
-                minute: 30,
+                time: TimeOfDay::new(8, 30).expect("valid time"),
             };
             client
                 .update_backup_now(&valid)

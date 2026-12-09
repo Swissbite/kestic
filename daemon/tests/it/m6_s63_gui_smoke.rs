@@ -88,7 +88,7 @@ fn ac_m6_42_1_e_card_names_the_missing_snapshot_and_offers_back_up_now() {
                 .and_then(|s| s.snapshot_id.clone())
                 .expect("the run recorded its snapshot");
             let out = restic_cmd(&variant.bin, &repo, &password)
-                .args(["forget", "--no-cache", &snapshot])
+                .args(["forget", "--no-cache", snapshot.as_str()])
                 .output()
                 .expect("run restic forget");
             assert!(out.status.success(), "restic forget");

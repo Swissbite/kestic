@@ -8,7 +8,7 @@
 
 use kestic_core::backup::{BackupRunError, SnapshotListAccess};
 use kestic_core::clock::FakeClock;
-use kestic_core::model::{Destination, DestinationKind};
+use kestic_core::model::{Destination, DestinationKind, SnapshotId};
 use kestic_core::provider::ResolvedRestic;
 use kestic_core::restore::preview::{
     PreviewRun, SnapshotTree, TreeNode, execute_preview, special_file_in_selection,
@@ -29,7 +29,8 @@ const ID: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd
 /// lands at `<target>/null`.
 fn plan_of_null() -> (RestorePlan, Vec<String>) {
     let selection = normalize_selection(&["/home/u/null".to_string()]).expect("selection");
-    let plan = plan_restore(ID, &selection, EntryKind::Other).expect("plan");
+    let id = SnapshotId::parse_full(ID).expect("valid snapshot id");
+    let plan = plan_restore(id, &selection, EntryKind::Other).expect("plan");
     (plan, selection)
 }
 

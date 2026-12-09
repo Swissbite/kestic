@@ -11,7 +11,9 @@ use crate::common;
 use common::VersionDependent;
 
 use kestic_core::backup::execute_forget_dry_run_with;
-use kestic_core::model::{Backup, Destination, ForgetReason, KeepCount, RetentionPolicy, Source};
+use kestic_core::model::{
+    Backup, Destination, ForgetReason, KeepCount, ResticDuration, RetentionPolicy, Source,
+};
 use kestic_core::retention::sim::{RetentionRule, apply_policy};
 use kestic_core::retention::timeline::preview_timeline;
 use kestic_core::schedule::scheduler::TimezoneSpec;
@@ -247,8 +249,8 @@ fn count(n: u32) -> Option<KeepCount> {
     Some(KeepCount::Count(n))
 }
 
-fn within(raw: &str) -> Option<String> {
-    Some(raw.to_string())
+fn within(raw: &str) -> Option<ResticDuration> {
+    Some(ResticDuration::parse(raw).expect("valid duration"))
 }
 
 /// The policies compared: every rule by count, every rule by period, both mixed, counts beyond

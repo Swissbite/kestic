@@ -151,10 +151,9 @@ fn ac_m6_02_7_passphrase_survives_key_passwd() {
             Some(12),
             "{label}: old Alltags password"
         );
-        let after = r.list(p, Some(&kit.id));
-        let listed = after.get(&kit.id).expect("kit key still listed");
-        assert_eq!(listed.user_name, kit.user_name, "{label}: same user");
-        assert_eq!(listed.host_name, kit.host_name, "{label}: same host");
+        let after = r.list(p, Some(kit.id.as_str()));
+        let listed = after.get(kit.id.as_str()).expect("kit key still listed");
+        assert_eq!(listed.owner, kit.owner, "{label}: same owner");
         assert_eq!(listed.created, kit.created, "{label}: same creation");
         assert_eq!(
             after.current().id,
@@ -191,7 +190,7 @@ fn ac_m6_02_13_current_marker_in_both_versions() {
             kit.id,
             "{label}: passphrase marks the kit"
         );
-        let fresh = by_daily.get(&kit.id).expect("listed");
+        let fresh = by_daily.get(kit.id.as_str()).expect("listed");
         assert!(
             created_plausible(&kit.created, &fresh.created),
             "{label}: created plausible"
@@ -226,10 +225,9 @@ fn ac_m6_02_14_real_restic_remove_leaves_proven_key() {
         let grant = RemovalGrant::new(&added, &proven, &secured).expect("grant");
         flow.remove_key(
             &grant,
-            &old_kit.id,
+            old_kit.id.as_str(),
             &ExpectedRole::RecoveryKey {
-                user_name: &old_kit.user_name,
-                host_name: &old_kit.host_name,
+                owner: &old_kit.owner,
                 created: &old_kit.created,
             },
             &[
@@ -248,7 +246,7 @@ fn ac_m6_02_14_real_restic_remove_leaves_proven_key() {
 
         let after = r.list(r.password.as_bytes(), None);
         assert!(
-            after.get(&old_kit.id).is_none(),
+            after.get(old_kit.id.as_str()).is_none(),
             "{label}: (a) old kit gone"
         );
         assert_eq!(
@@ -315,14 +313,13 @@ fn ac_m6_02_14_staying_proof_is_bound_to_key_identity() {
         let secured = flow.confirm_recovery_kit(&added, true).expect("confirmed");
         let grant = RemovalGrant::new(&added, &proven, &secured).expect("grant");
         let role = ExpectedRole::RecoveryKey {
-            user_name: &old_kit.user_name,
-            host_name: &old_kit.host_name,
+            owner: &old_kit.owner,
             created: &old_kit.created,
         };
         let daily = SecretText::from_string(r.password.clone());
         let refused = flow.remove_key(
             &grant,
-            &old_kit.id,
+            old_kit.id.as_str(),
             &role,
             &[Staying {
                 id: added.entry().id.clone(),
@@ -337,14 +334,14 @@ fn ac_m6_02_14_staying_proof_is_bound_to_key_identity() {
         );
         assert!(
             r.list(r.password.as_bytes(), None)
-                .get(&old_kit.id)
+                .get(old_kit.id.as_str())
                 .is_some(),
             "{label}: (a) old kit stays"
         );
 
         flow.remove_key(
             &grant,
-            &old_kit.id,
+            old_kit.id.as_str(),
             &role,
             &[Staying {
                 id: twin.clone(),
@@ -358,9 +355,9 @@ fn ac_m6_02_14_staying_proof_is_bound_to_key_identity() {
                 common::flow_error_kind(&e)
             )
         });
-        let after = r.list(r.password.as_bytes(), Some(&twin));
+        let after = r.list(r.password.as_bytes(), Some(twin.as_str()));
         assert!(
-            after.get(&old_kit.id).is_none(),
+            after.get(old_kit.id.as_str()).is_none(),
             "{label}: (b) old kit gone"
         );
         assert_eq!(

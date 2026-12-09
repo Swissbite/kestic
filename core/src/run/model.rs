@@ -5,7 +5,7 @@
 //! transitions (`RunState`).
 
 use crate::clock::Clock;
-use crate::model::{Backup, BackupId, DestinationId, ModelError, RunId};
+use crate::model::{Backup, BackupId, DestinationId, ModelError, RunId, SnapshotId};
 use kestic_i18n::codes::{ErrorKind, InterruptionReason, RestoreOverwrite};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::path::{Path, PathBuf};
@@ -118,6 +118,21 @@ pub struct CommandRecord {
     pub exit_code: i32,
 }
 
+fn deserialize_opt_snapshot_id<'de, D>(deserializer: D) -> Result<Option<SnapshotId>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let Some(raw) = Option::<String>::deserialize(deserializer)? else {
+        return Ok(None);
+    };
+    if raw.trim().is_empty() {
+        return Ok(None);
+    }
+    SnapshotId::parse(raw)
+        .map(Some)
+        .map_err(serde::de::Error::custom)
+}
+
 /// Summary statistics parsed from restic `--json` output.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -131,8 +146,12 @@ pub struct RunStats {
     pub data_added: u64,
     pub total_files_processed: u64,
     pub total_bytes_processed: u64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub snapshot_id: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_opt_snapshot_id"
+    )]
+    pub snapshot_id: Option<SnapshotId>,
 }
 
 /// Snapshots the retention of a maintenance run removed for one backup.

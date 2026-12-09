@@ -16,8 +16,7 @@ use common::m3::{
 };
 use common::{CapturedNotification, invoke_notification_action, run_isolated_test};
 use kestic_core::model::{RunStatus, Schedule};
-use kestic_core::restic::SECRET_KIND_REPO;
-use kestic_core::secrets::{SecretStore, SecretValue};
+use kestic_core::secrets::{SecretKind, SecretStore, SecretValue};
 use kestic_daemon::dbus_api::{KESTIC_BUS_NAME, KESTIC_INTERFACE_V1};
 use kestic_daemon::service::DaemonOutcome;
 use kestic_test_support::gui::{IsolatedEnv, SmokeContext};
@@ -254,8 +253,8 @@ fn wrong_password_run(rig: &M3Rig) -> String {
     let wrong_pw = add_manual(rig, "WrongPw");
     common::isolated_secret_store()
         .set_secret(
-            wrong_pw.dest.id.as_str(),
-            SECRET_KIND_REPO,
+            &wrong_pw.dest.id,
+            &SecretKind::Repo,
             &SecretValue::from_str_secret(strong_password()),
         )
         .expect("wrong password");

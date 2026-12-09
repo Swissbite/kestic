@@ -125,7 +125,7 @@ fn ac_m6_17_4_run_detail_shows_plan_and_forget() {
                 assert_has_flag_pair(&plan_args, "--tag", &backup.tag());
                 assert_eq!(
                     after_forget(forget),
-                    vec![first_snapshot.clone()],
+                    vec![first_snapshot.as_str().to_owned()],
                     "{label}: (a) `forget <id…>` names the removed snapshot"
                 );
                 let started = detail.run.started_at();
@@ -153,7 +153,7 @@ fn ac_m6_17_4_run_detail_shows_plan_and_forget() {
                     shown[1]
                 );
                 assert!(
-                    shown[2].contains(" forget ") && shown[2].contains(&first_snapshot),
+                    shown[2].contains(" forget ") && shown[2].contains(first_snapshot.as_str()),
                     "{label}: (a) `forget <id…>` is shown: {}",
                     shown[2]
                 );

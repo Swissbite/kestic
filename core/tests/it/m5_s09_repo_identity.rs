@@ -6,9 +6,7 @@
 //! after a failed write, and the stricter rules of the generic form.
 
 use kestic_core::clock::FakeClock;
-use kestic_core::destination::credentials::{
-    BackendCredentials, SECRET_KIND_S3_ACCESS_KEY, SECRET_KIND_S3_SECRET_KEY,
-};
+use kestic_core::destination::credentials::BackendCredentials;
 use kestic_core::destination::generic::{
     EnvVar, GenericInputError, secret_by_default, validate_url,
 };
@@ -18,9 +16,11 @@ use kestic_core::destination::repo_identity::{
 use kestic_core::destination::{DestinationSetupMode, generic, setup_destination};
 use kestic_core::model::{Destination, DestinationId, DestinationKind};
 use kestic_core::provider::ResolvedRestic;
-use kestic_core::restic::{ResticRuntime, SECRET_KIND_REPO};
+use kestic_core::restic::ResticRuntime;
 use kestic_core::run::history::RunHistory;
-use kestic_core::secrets::{InMemorySecretStore, SecretError, SecretStore, SecretValue};
+use kestic_core::secrets::{
+    InMemorySecretStore, SecretError, SecretKind, SecretStore, SecretValue,
+};
 use kestic_test_support::runtime_dir::private_runtime_dir;
 use kestic_test_support::tools::write_executable;
 use std::path::{Path, PathBuf};
@@ -441,7 +441,7 @@ fn m5_09_repository_id_is_stored_per_destination() {
 /// A password store whose writes of one kind fail; everything else works like the in-memory one.
 struct FailingStore {
     inner: InMemorySecretStore,
-    fail_kind: Mutex<Option<String>>,
+    fail_kind: Mutex<Option<SecretKind>>,
 }
 
 impl FailingStore {
@@ -452,11 +452,11 @@ impl FailingStore {
         }
     }
 
-    fn fail_on(&self, kind: &str) {
-        *self.fail_kind.lock().expect("lock") = Some(kind.to_string());
+    fn fail_on(&self, kind: SecretKind) {
+        *self.fail_kind.lock().expect("lock") = Some(kind);
     }
 
-    fn value(&self, target: &str, kind: &str) -> Option<String> {
+    fn value(&self, target: &DestinationId, kind: &SecretKind) -> Option<String> {
         self.inner
             .get_secret(target, kind)
             .expect("read")
@@ -465,18 +465,27 @@ impl FailingStore {
 }
 
 impl SecretStore for FailingStore {
-    fn set_secret(&self, target: &str, kind: &str, value: &SecretValue) -> Result<(), SecretError> {
-        if self.fail_kind.lock().expect("lock").as_deref() == Some(kind) {
+    fn set_secret(
+        &self,
+        target: &DestinationId,
+        kind: &SecretKind,
+        value: &SecretValue,
+    ) -> Result<(), SecretError> {
+        if self.fail_kind.lock().expect("lock").as_ref() == Some(kind) {
             return Err(SecretError::Io("write refused".to_string()));
         }
         self.inner.set_secret(target, kind, value)
     }
 
-    fn get_secret(&self, target: &str, kind: &str) -> Result<Option<SecretValue>, SecretError> {
+    fn get_secret(
+        &self,
+        target: &DestinationId,
+        kind: &SecretKind,
+    ) -> Result<Option<SecretValue>, SecretError> {
         self.inner.get_secret(target, kind)
     }
 
-    fn delete_secret(&self, target: &str, kind: &str) -> Result<(), SecretError> {
+    fn delete_secret(&self, target: &DestinationId, kind: &SecretKind) -> Result<(), SecretError> {
         self.inner.delete_secret(target, kind)
     }
 }
@@ -488,11 +497,11 @@ fn s3_destination() -> Destination {
 fn keys(access: &str, secret: &str) -> BackendCredentials {
     let mut creds = BackendCredentials::none();
     creds.set(
-        SECRET_KIND_S3_ACCESS_KEY,
+        SecretKind::S3AccessKey,
         Some(SecretValue::from_str_secret(access)),
     );
     creds.set(
-        SECRET_KIND_S3_SECRET_KEY,
+        SecretKind::S3SecretKey,
         Some(SecretValue::from_str_secret(secret)),
     );
     creds
@@ -517,14 +526,14 @@ fn fake_restic(dir: &Path) -> ResolvedRestic {
 #[test]
 fn m5_09_failed_secret_write_restores_previous_values() {
     let dest = s3_destination();
-    let target = dest.id.as_str();
+    let target = &dest.id;
 
     // persist
     let store = FailingStore::new();
     keys("old-access", "old-secret")
         .persist(&dest, &store)
         .expect("first save");
-    store.fail_on(SECRET_KIND_S3_SECRET_KEY);
+    store.fail_on(SecretKind::S3SecretKey);
     assert!(
         keys("new-access", "new-secret")
             .persist(&dest, &store)
@@ -532,12 +541,12 @@ fn m5_09_failed_secret_write_restores_previous_values() {
         "the failed write is reported"
     );
     assert_eq!(
-        store.value(target, SECRET_KIND_S3_ACCESS_KEY).as_deref(),
+        store.value(target, &SecretKind::S3AccessKey).as_deref(),
         Some("old-access"),
         "persist: the access key written before is restored"
     );
     assert_eq!(
-        store.value(target, SECRET_KIND_S3_SECRET_KEY).as_deref(),
+        store.value(target, &SecretKind::S3SecretKey).as_deref(),
         Some("old-secret"),
         "persist: the key whose write failed keeps its value"
     );
@@ -551,14 +560,14 @@ fn m5_09_failed_secret_write_restores_previous_values() {
     store
         .set_secret(
             target,
-            SECRET_KIND_REPO,
+            &SecretKind::Repo,
             &SecretValue::from_str_secret("old-repo-password"),
         )
         .expect("old password");
     keys("old-access", "old-secret")
         .persist(&dest, &store)
         .expect("old keys");
-    store.fail_on(SECRET_KIND_S3_SECRET_KEY);
+    store.fail_on(SecretKind::S3SecretKey);
     let runtime = ResticRuntime {
         resolved: &resolved,
         kestic_binary: &helper,
@@ -580,12 +589,12 @@ fn m5_09_failed_secret_write_restores_previous_values() {
         "the failed write is reported"
     );
     assert_eq!(
-        store.value(target, SECRET_KIND_REPO).as_deref(),
+        store.value(target, &SecretKind::Repo).as_deref(),
         Some("old-repo-password"),
         "setup_destination: the repository password is restored"
     );
     assert_eq!(
-        store.value(target, SECRET_KIND_S3_ACCESS_KEY).as_deref(),
+        store.value(target, &SecretKind::S3AccessKey).as_deref(),
         Some("old-access"),
         "setup_destination: the access key is restored"
     );

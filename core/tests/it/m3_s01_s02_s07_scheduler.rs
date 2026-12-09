@@ -10,7 +10,7 @@ use kestic_core::clock::FakeClock;
 use kestic_core::config::AppConfig;
 use kestic_core::model::{
     Backup, Destination, DestinationKind, MaintenanceSchedule, PendingReason, Run, RunConditions,
-    RunStatus, Schedule, Source, Weekday,
+    RunStatus, Schedule, Source, TimeOfDay, Weekday,
 };
 use kestic_core::run::history::{
     BackupRuntimeState, DestinationMaintenanceState, PauseState, RunHistory,
@@ -27,6 +27,10 @@ use std::collections::{HashMap, HashSet};
 use tempfile::TempDir;
 use time::OffsetDateTime;
 use time::macros::datetime;
+
+fn tod(hour: u8, minute: u8) -> TimeOfDay {
+    TimeOfDay::new(hour, minute).expect("valid time")
+}
 
 fn make_backup(name: &str, schedule: Schedule) -> (Destination, Backup) {
     let dest = Destination::new(
@@ -48,13 +52,7 @@ fn make_backup(name: &str, schedule: Schedule) -> (Destination, Backup) {
 
 #[test]
 fn ac_m3_01_1_daily_1200_due_exactly_once_next_day() {
-    let (_dest, bk) = make_backup(
-        "Daily",
-        Schedule::Daily {
-            hour: 12,
-            minute: 0,
-        },
-    );
+    let (_dest, bk) = make_backup("Daily", Schedule::Daily { time: tod(12, 0) });
     let mon_1200 = zdt(2026, 11, 16, 12, 0);
     let tue_1159 = zdt(2026, 11, 17, 11, 59);
     let tue_1200 = zdt(2026, 11, 17, 12, 0);
@@ -105,8 +103,7 @@ fn ac_m3_01_1_daily_1200_due_exactly_once_next_day() {
 fn ac_m3_01_2_specific_weekdays_mon_wed_fri_2000() {
     let sched = Schedule::SpecificWeekdays {
         weekdays: vec![Weekday::Monday, Weekday::Wednesday, Weekday::Friday],
-        hour: 20,
-        minute: 0,
+        time: tod(20, 0),
     };
     // 2026-11-16 is Monday
     let mon_2001 = zdt(2026, 11, 16, 20, 1);
@@ -132,9 +129,8 @@ fn ac_m3_01_2_specific_weekdays_mon_wed_fri_2000() {
 fn ac_m3_01_3_every_3_days_from_2026_12_01_0900() {
     let sched = Schedule::EveryNDays {
         interval_days: 3,
-        start_date: "2026-12-01".to_string(),
-        hour: 9,
-        minute: 0,
+        start_date: jiff::civil::date(2026, 12, 1),
+        time: tod(9, 0),
     };
     let before = zdt(2026, 11, 30, 23, 59);
     let end = zdt(2026, 12, 10, 9, 1);
@@ -152,13 +148,7 @@ fn ac_m3_01_3_every_3_days_from_2026_12_01_0900() {
 
 #[test]
 fn ac_m3_01_4_missed_slots_catch_up_once_and_mark_overdue() {
-    let (_dest, bk) = make_backup(
-        "CatchUp",
-        Schedule::Daily {
-            hour: 12,
-            minute: 0,
-        },
-    );
+    let (_dest, bk) = make_backup("CatchUp", Schedule::Daily { time: tod(12, 0) });
     let sun_1200 = zdt(2026, 11, 15, 12, 0);
     let tue_1400 = zdt(2026, 11, 17, 14, 0);
     let rs = BackupRuntimeState::default();
@@ -192,10 +182,7 @@ fn ac_m3_01_4_missed_slots_catch_up_once_and_mark_overdue() {
 #[test]
 fn ac_m3_01_5_dst_spring_gap_0230_resolves_to_0300_next_valid_minute_once() {
     // Sun 2027-03-28 Europe/Zurich: 02:00 CET jumps to 03:00 CEST (01:00:00 UTC).
-    let sched = Schedule::Daily {
-        hour: 2,
-        minute: 30,
-    };
+    let sched = Schedule::Daily { time: tod(2, 30) };
     let start = datetime!(2027-03-28 00:00:00 UTC);
     let end = datetime!(2027-03-28 03:00:00 UTC);
     let slots = backup_slots_between(&sched, start, end, &zurich());
@@ -215,10 +202,7 @@ fn ac_m3_01_5_dst_spring_gap_0230_resolves_to_0300_next_valid_minute_once() {
 #[test]
 fn ac_m3_01_6_dst_autumn_fold_0230_runs_exactly_once() {
     // Sun 2026-10-25 Europe/Zurich: 02:30 occurs twice (00:30 UTC in +02:00, 01:30 UTC in +01:00).
-    let sched = Schedule::Daily {
-        hour: 2,
-        minute: 30,
-    };
+    let sched = Schedule::Daily { time: tod(2, 30) };
     let start = datetime!(2026-10-24 22:00:00 UTC);
     let end = datetime!(2026-10-25 04:00:00 UTC);
     let slots = backup_slots_between(&sched, start, end, &zurich());
@@ -227,13 +211,7 @@ fn ac_m3_01_6_dst_autumn_fold_0230_runs_exactly_once() {
 
 #[test]
 fn ac_m3_01_7_suspend_gap_triggers_single_catchup_after_wakeup() {
-    let (_dest, bk) = make_backup(
-        "Suspend",
-        Schedule::Daily {
-            hour: 12,
-            minute: 0,
-        },
-    );
+    let (_dest, bk) = make_backup("Suspend", Schedule::Daily { time: tod(12, 0) });
     let sun_1200 = zdt(2026, 11, 15, 12, 0);
     let mon_1500 = zdt(2026, 11, 16, 15, 0);
     let rs = BackupRuntimeState::default();
@@ -262,13 +240,7 @@ fn ac_m3_01_7_suspend_gap_triggers_single_catchup_after_wakeup() {
 
 #[test]
 fn ac_m3_02_1_and_02_5_pending_reasons_and_strict_precedence_order() {
-    let (_dest, mut bk) = make_backup(
-        "Precedence",
-        Schedule::Daily {
-            hour: 12,
-            minute: 0,
-        },
-    );
+    let (_dest, mut bk) = make_backup("Precedence", Schedule::Daily { time: tod(12, 0) });
     bk.run_conditions = RunConditions {
         require_ac_power: true,
         require_network: true,
@@ -412,8 +384,7 @@ fn ac_m3_02_2_and_02_3_overdue_threshold_is_configurable() {
         "Overdue",
         Schedule::SpecificWeekdays {
             weekdays: vec![Weekday::Monday, Weekday::Wednesday, Weekday::Friday],
-            hour: 20,
-            minute: 0,
+            time: tod(20, 0),
         },
     );
     let mon_2000 = zdt(2026, 11, 16, 20, 0);
@@ -462,10 +433,7 @@ fn ac_m3_02_2_and_02_3_overdue_threshold_is_configurable() {
     assert!(eval_fri.is_overdue);
 
     // AC-M3-02-3: threshold = 3 with daily 12:00
-    bk.schedule = Schedule::Daily {
-        hour: 12,
-        minute: 0,
-    };
+    bk.schedule = Schedule::Daily { time: tod(12, 0) };
     bk.overdue_threshold = Some(3);
     let sun_1200 = zdt(2026, 11, 15, 12, 0);
     let tue_1200 = zdt(2026, 11, 17, 12, 0);
@@ -521,13 +489,7 @@ fn ac_m3_02_4_ok_and_warning_clear_overdue_error_keeps_it() {
 
     // Overdue state of a backup: success on Sunday, Monday/Tuesday/Wednesday missed.
     let overdue_after = |status: Option<RunStatus>| -> bool {
-        let (_dest, bk) = make_backup(
-            "Overdue02-4",
-            Schedule::Daily {
-                hour: 12,
-                minute: 0,
-            },
-        );
+        let (_dest, bk) = make_backup("Overdue02-4", Schedule::Daily { time: tod(12, 0) });
         let dir = TempDir::new().expect("tempdir");
         let mut history = RunHistory::open(dir.path()).expect("history");
         let sun_clock = FakeClock::new(sun_1200);
@@ -732,23 +694,14 @@ fn eval_pause_case(
 
 #[test]
 fn ac_m3_07_1_to_07_4_pause_per_backup_global_and_until_tomorrow() {
-    let (dest, bk_a) = make_backup(
-        "A",
-        Schedule::Daily {
-            hour: 12,
-            minute: 0,
-        },
-    );
+    let (dest, bk_a) = make_backup("A", Schedule::Daily { time: tod(12, 0) });
     let mut bk_b = Backup::new(
         "B",
         Source::folder("/tmp/kestic-sched-test-src-b"),
         dest.id.clone(),
     )
     .expect("b");
-    bk_b.schedule = Schedule::Daily {
-        hour: 12,
-        minute: 0,
-    };
+    bk_b.schedule = Schedule::Daily { time: tod(12, 0) };
 
     // AC-M3-07-1: A paused, B on same destination runs normally.
     let sun_1200 = zdt(2026, 11, 15, 12, 0);
@@ -858,7 +811,7 @@ fn ac_m3_07_1_to_07_4_pause_per_backup_global_and_until_tomorrow() {
     assert!(after_2.is_overdue);
 
     // "Until tomorrow" skips today's schedule until tomorrow's scheduled time (e.g. 08:00 -> tomorrow 08:00).
-    let sched_0800 = Schedule::Daily { hour: 8, minute: 0 };
+    let sched_0800 = Schedule::Daily { time: tod(8, 0) };
     let until_tmr = compute_pause_until(
         zdt(2026, 11, 16, 7, 30),
         PauseDuration::UntilTomorrow,
@@ -873,13 +826,7 @@ fn ac_m3_10_3_startup_marks_running_as_interrupted() {
     let dir = TempDir::new().expect("tempdir");
     let mut history = RunHistory::open(dir.path()).expect("history");
     let clock = FakeClock::new(zdt(2026, 11, 16, 12, 0));
-    let (_dest, bk) = make_backup(
-        "Startup",
-        Schedule::Daily {
-            hour: 12,
-            minute: 0,
-        },
-    );
+    let (_dest, bk) = make_backup("Startup", Schedule::Daily { time: tod(12, 0) });
     let running = Run::new_backup(&clock, &bk).expect("run");
     history.upsert_run(&running, &[]).expect("save");
 
@@ -892,13 +839,7 @@ fn ac_m3_10_3_startup_marks_running_as_interrupted() {
 
 #[test]
 fn ac_m3_13_1_and_13_5_missing_source_stays_pending_and_checks_each_slot() {
-    let (_dest, bk) = make_backup(
-        "MissingSrc",
-        Schedule::Daily {
-            hour: 12,
-            minute: 0,
-        },
-    );
+    let (_dest, bk) = make_backup("MissingSrc", Schedule::Daily { time: tod(12, 0) });
     let sun_1200 = zdt(2026, 11, 15, 12, 0);
     let mon_1200 = zdt(2026, 11, 16, 12, 0);
     let tue_1200 = zdt(2026, 11, 17, 12, 0);
@@ -952,23 +893,14 @@ fn ac_m3_13_1_and_13_5_missing_source_stays_pending_and_checks_each_slot() {
 
 #[test]
 fn ac_m3_05_1_and_05_3_destination_queue_prefers_backups_over_maintenance() {
-    let (dest, bk_a) = make_backup(
-        "A",
-        Schedule::Daily {
-            hour: 12,
-            minute: 0,
-        },
-    );
+    let (dest, bk_a) = make_backup("A", Schedule::Daily { time: tod(12, 0) });
     let mut bk_b = Backup::new(
         "B",
         Source::folder("/tmp/kestic-sched-test-src-b"),
         dest.id.clone(),
     )
     .expect("b");
-    bk_b.schedule = Schedule::Daily {
-        hour: 12,
-        minute: 0,
-    };
+    bk_b.schedule = Schedule::Daily { time: tod(12, 0) };
 
     let eval_a = BackupScheduleEvalInput {
         backup: &bk_a,
@@ -1023,13 +955,7 @@ fn ac_m3_05_1_and_05_3_destination_queue_prefers_backups_over_maintenance() {
 
 #[test]
 fn ac_m3_04_1_exhausted_backoff_waits_for_next_regular_slot() {
-    let (_dest, bk) = make_backup(
-        "RetryAndResume",
-        Schedule::Daily {
-            hour: 12,
-            minute: 0,
-        },
-    );
+    let (_dest, bk) = make_backup("RetryAndResume", Schedule::Daily { time: tod(12, 0) });
     let sun_1200 = zdt(2026, 11, 15, 12, 0);
     let mon_1400 = zdt(2026, 11, 16, 14, 0);
     let tue_1200 = zdt(2026, 11, 17, 12, 0);
@@ -1088,13 +1014,7 @@ fn ac_m3_04_1_exhausted_backoff_waits_for_next_regular_slot() {
 /// AC-M3-07-4 (c): a manual resume stores the overdue anchor, so only slots after the resume count.
 #[test]
 fn ac_m3_07_4_manual_resume_resets_overdue_anchor() {
-    let (_dest, bk) = make_backup(
-        "Resume",
-        Schedule::Daily {
-            hour: 12,
-            minute: 0,
-        },
-    );
+    let (_dest, bk) = make_backup("Resume", Schedule::Daily { time: tod(12, 0) });
     let sun_1200 = zdt(2026, 11, 15, 12, 0);
     let dir = TempDir::new().expect("tempdir");
     let history = RunHistory::open(dir.path()).expect("history");
@@ -1169,12 +1089,8 @@ fn failed_maintenance_respects_backoff_and_does_not_restart_every_tick() {
     )
     .unwrap();
     dest.maintenance = MaintenanceSchedule {
-        prune: MaintenanceEntrySchedule::Daily {
-            hour: 12,
-            minute: 0,
-        },
+        prune: MaintenanceEntrySchedule::Daily { time: tod(12, 0) },
         check: MaintenanceEntrySchedule::ManualOnly,
-        ..MaintenanceSchedule::default()
     };
 
     let sun_1100 = zdt(2026, 11, 15, 11, 0);
@@ -1270,8 +1186,7 @@ fn failed_maintenance_respects_backoff_and_does_not_restart_every_tick() {
 fn ac_m3_14_2_schedule_validate_rejects_empty_weekdays_and_zero_day_interval() {
     let no_weekday = Schedule::SpecificWeekdays {
         weekdays: Vec::new(),
-        hour: 20,
-        minute: 0,
+        time: tod(20, 0),
     };
     assert!(
         no_weekday.validate().is_err(),
@@ -1279,9 +1194,8 @@ fn ac_m3_14_2_schedule_validate_rejects_empty_weekdays_and_zero_day_interval() {
     );
     let every_zero_days = Schedule::EveryNDays {
         interval_days: 0,
-        start_date: "2026-12-01".to_string(),
-        hour: 9,
-        minute: 0,
+        start_date: jiff::civil::date(2026, 12, 1),
+        time: tod(9, 0),
     };
     assert!(
         every_zero_days.validate().is_err(),
@@ -1289,8 +1203,7 @@ fn ac_m3_14_2_schedule_validate_rejects_empty_weekdays_and_zero_day_interval() {
     );
     let valid = Schedule::SpecificWeekdays {
         weekdays: vec![Weekday::Monday],
-        hour: 20,
-        minute: 0,
+        time: tod(20, 0),
     };
     assert!(valid.validate().is_ok(), "control: a valid schedule passes");
 }

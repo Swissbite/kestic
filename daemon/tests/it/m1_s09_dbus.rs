@@ -15,9 +15,9 @@ use common::{
     start_fake_notifications,
 };
 use kestic_core::model::{
-    Backup, Destination, DestinationKind, ResticProvider, Run, RunStatus, Source,
+    Backup, Destination, DestinationId, DestinationKind, ResticProvider, Run, RunStatus, Source,
 };
-use kestic_core::secrets::{SecretError, SecretStore, SecretValue};
+use kestic_core::secrets::{SecretError, SecretKind, SecretStore, SecretValue};
 use kestic_daemon::dbus_api::BackendSecrets;
 use kestic_daemon::dbus_api::{
     KESTIC_BUS_NAME, KESTIC_INTERFACE_V1, KESTIC_OBJECT_PATH, OverallStatusDto,
@@ -398,7 +398,7 @@ fn ac_m1_19_1_19_4_19_6_rename_in_use_and_verify_connection() {
             assert_eq!(fs::read(&cfg_path).expect("read config"), cfg_before_in_use);
             assert_eq!(
                 secret_store
-                    .get_secret(&dest_id, "repo")
+                    .get_secret(&bad_dest.id, &SecretKind::Repo)
                     .expect("get secret"),
                 Some(SecretValue::from_str_secret(&initial_password)),
                 "stored repo password"
@@ -454,7 +454,7 @@ fn ac_m1_20_1_20_2_20_3_update_password_verifies_without_changing_keys() {
             assert_dbus_error_name(&bad_pw_err, "net.daester.Kestic.Error.WrongPassword");
             assert_eq!(
                 secret_store
-                    .get_secret(&dest_id, "repo")
+                    .get_secret(&dest.id, &SecretKind::Repo)
                     .expect("get secret"),
                 Some(SecretValue::from_str_secret(&initial_password)),
                 "stored repo password"
@@ -496,7 +496,7 @@ fn ac_m1_20_1_20_2_20_3_update_password_verifies_without_changing_keys() {
                 .expect("UpdateDestinationPassword with valid new pw must succeed");
             assert_eq!(
                 secret_store
-                    .get_secret(&dest_id, "repo")
+                    .get_secret(&dest.id, &SecretKind::Repo)
                     .expect("get secret"),
                 Some(SecretValue::from_str_secret(&rotated_password)),
                 "stored repo password"
@@ -752,18 +752,26 @@ struct GatedUnlockStore {
 impl SecretStore for GatedUnlockStore {
     fn set_secret(
         &self,
-        target_id: &str,
-        kind: &str,
+        target_id: &DestinationId,
+        kind: &SecretKind,
         value: &SecretValue,
     ) -> Result<(), SecretError> {
         self.inner.set_secret(target_id, kind, value)
     }
 
-    fn get_secret(&self, target_id: &str, kind: &str) -> Result<Option<SecretValue>, SecretError> {
+    fn get_secret(
+        &self,
+        target_id: &DestinationId,
+        kind: &SecretKind,
+    ) -> Result<Option<SecretValue>, SecretError> {
         self.inner.get_secret(target_id, kind)
     }
 
-    fn delete_secret(&self, target_id: &str, kind: &str) -> Result<(), SecretError> {
+    fn delete_secret(
+        &self,
+        target_id: &DestinationId,
+        kind: &SecretKind,
+    ) -> Result<(), SecretError> {
         self.inner.delete_secret(target_id, kind)
     }
 

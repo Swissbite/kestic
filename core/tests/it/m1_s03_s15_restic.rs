@@ -13,7 +13,7 @@ use kestic_core::restic::{
     RecoveryAction, ResticCommandSpec, ResticFailureKind, ResticStreamEvent, classify_exit,
     parse_json_line, redact_secrets, run_restic,
 };
-use kestic_core::secrets::{InMemorySecretStore, SecretStore, SecretValue};
+use kestic_core::secrets::{InMemorySecretStore, SecretKind, SecretStore, SecretValue};
 use std::fs;
 use std::process::Command;
 use tempfile::TempDir;
@@ -46,7 +46,10 @@ fn ac_m1_03_1_tolerant_json_parser_ignores_unknown_fields_and_message_types() {
     }"#;
     match parse_json_line(summary_with_extra).expect("summary with unknown field must parse") {
         ResticStreamEvent::Summary(stats) => {
-            assert_eq!(stats.snapshot_id.as_deref(), Some("abc123def456"));
+            assert_eq!(
+                stats.snapshot_id.as_ref().map(|s| s.as_str()),
+                Some("abc123def456")
+            );
             assert_eq!(stats.files_new, 12);
             assert_eq!(stats.total_files_processed, 115);
             assert_eq!(stats.total_bytes_processed, 987_654);
@@ -307,10 +310,10 @@ fn deleted_64hex_snapshot_classifies_as_snapshot_missing_across_restic_versions(
         .expect("backup");
         assert_eq!(backup_res.exit_code, 0, "[{label}] backup failed");
         let id = snap_id.expect("snapshot id");
-        assert_eq!(id.len(), 64, "[{label}] expected 64-hex snapshot id");
+        assert!(id.is_full(), "[{label}] expected 64-hex snapshot id");
 
         let forget_res = run_restic(
-            &make_spec(vec!["forget".into(), "--prune".into(), id.clone()]),
+            &make_spec(vec!["forget".into(), "--prune".into(), id.to_string()]),
             &dest,
             None,
             &clock,
@@ -326,7 +329,7 @@ fn deleted_64hex_snapshot_classifies_as_snapshot_missing_across_restic_versions(
                 "ls".into(),
                 "--no-lock".into(),
                 "--json".into(),
-                id.clone(),
+                id.to_string(),
             ]),
             &dest,
             None,
@@ -356,7 +359,7 @@ fn deleted_64hex_snapshot_classifies_as_snapshot_missing_across_restic_versions(
                 "--json".into(),
                 "--target".into(),
                 restore_dir.display().to_string(),
-                id,
+                id.to_string(),
             ]),
             &dest,
             None,
@@ -446,15 +449,15 @@ fn ac_m1_03_3_and_03_4_nice_ionice_and_no_secrets_in_proc_cmdline() {
     let rest_secret = rest_secret.as_str();
     store
         .set_secret(
-            dest.id.as_str(),
-            "repo",
+            &dest.id,
+            &SecretKind::Repo,
             &SecretValue::from_str_secret(repo_secret),
         )
         .expect("set repo secret");
     store
         .set_secret(
-            dest.id.as_str(),
-            "rest",
+            &dest.id,
+            &SecretKind::Rest,
             &SecretValue::from_str_secret(rest_secret),
         )
         .expect("set rest secret");

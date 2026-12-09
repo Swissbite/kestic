@@ -386,10 +386,14 @@ fn run_secret_subcommand(args: &[String]) -> ExitCode {
 /// Prints the secret `name` of `dest_id` without a line break: exit 0, or exit 1 with nothing
 /// on stdout when none is saved or the password store cannot be read.
 fn print_secret(dest_id: &str, name: &str) -> ExitCode {
-    use kestic_core::secrets::SecretStore;
+    use kestic_core::model::DestinationId;
+    use kestic_core::secrets::{SecretKind, SecretStore};
     use std::io::Write;
 
-    match kestic_daemon::secrets::SecretServiceStore::default().get_secret(dest_id, name) {
+    let (Ok(id), Ok(kind)) = (DestinationId::parse(dest_id), SecretKind::parse(name)) else {
+        return ExitCode::FAILURE;
+    };
+    match kestic_daemon::secrets::SecretServiceStore::default().get_secret(&id, &kind) {
         Ok(Some(secret)) => {
             if let Ok(text) = secret.as_str()
                 && std::io::stdout().write_all(text.as_bytes()).is_ok()

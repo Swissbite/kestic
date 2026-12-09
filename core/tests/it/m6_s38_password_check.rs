@@ -9,7 +9,7 @@ use crate::common;
 use common::execute_backup;
 use kestic_core::keys::password::{MAX_PASSWORD_BYTES, PasswordProblem, check_password};
 use kestic_core::model::{Backup, RunStatus, Source};
-use kestic_core::secrets::{SecretStore, SecretValue};
+use kestic_core::secrets::{SecretKind, SecretStore, SecretValue};
 use std::fs;
 use tempfile::TempDir;
 use time::macros::datetime;
@@ -138,7 +138,7 @@ fn ac_m6_38_4_stored_edge_space_still_backs_up() {
         let (dest, password) = rig.local_repo("Local", &dir.path().join("repo"));
         let padded = SecretValue::from_str_secret(format!(" {password} "));
         rig.store
-            .set_secret(dest.id.as_str(), "repo", &padded)
+            .set_secret(&dest.id, &SecretKind::Repo, &padded)
             .expect("store the padded password");
         let backup = Backup::new("Docs", Source::folder(&src), dest.id.clone()).expect("backup");
 
@@ -159,7 +159,7 @@ fn ac_m6_38_4_stored_edge_space_still_backs_up() {
         );
         assert!(
             rig.store
-                .get_secret(dest.id.as_str(), "repo")
+                .get_secret(&dest.id, &SecretKind::Repo)
                 .expect("read store")
                 .map(|v| v.as_bytes().to_vec())
                 == Some(padded.as_bytes().to_vec()),

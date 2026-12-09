@@ -412,7 +412,6 @@ fn manual_only() -> MaintenanceSchedule {
     MaintenanceSchedule {
         prune: MaintenanceEntrySchedule::ManualOnly,
         check: MaintenanceEntrySchedule::ManualOnly,
-        ..MaintenanceSchedule::default()
     }
 }
 

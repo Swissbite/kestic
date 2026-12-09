@@ -24,7 +24,7 @@ use kestic_core::clock::FakeClock;
 use kestic_core::model::{
     Backup, BackupId, CheckSummary, Destination, DestinationKind, MaintenanceEntrySchedule,
     MaintenanceForget, MaintenanceSchedule, MaintenanceStats, Run, RunConditions, RunId, RunStatus,
-    Schedule, Source,
+    Schedule, Source, TimeOfDay,
 };
 use kestic_core::run::history::RunHistory;
 use kestic_daemon::dbus_api::{BackendSecrets, KESTIC_BUS_NAME, RunProgressPhase};
@@ -510,8 +510,7 @@ fn m3_14_1_schedule_editor_preselects_daily_1200_and_offers_the_frequencies() {
             assert_eq!(
                 saved_backup(&rig, &id).schedule,
                 Schedule::Daily {
-                    hour: 12,
-                    minute: 0
+                    time: TimeOfDay::NOON,
                 },
                 "a new backup starts with daily 12:00"
             );
@@ -586,8 +585,7 @@ fn m3_14_8_14_9_schedule_editor_asks_before_leaving_and_discard_keeps_config() {
                     saved.schedule,
                     Schedule::EveryNDays {
                         interval_days: 4,
-                        hour: 12,
-                        minute: 0,
+                        time: TimeOfDay::NOON,
                         ..
                     }
                 ),
@@ -597,8 +595,7 @@ fn m3_14_8_14_9_schedule_editor_asks_before_leaving_and_discard_keeps_config() {
             // German pass with the same prompt (labels «Speichern» / «Verwerfen»).
             let mut reset = saved;
             reset.schedule = Schedule::Daily {
-                hour: 12,
-                minute: 0,
+                time: TimeOfDay::NOON,
             };
             rig.daemon
                 .client

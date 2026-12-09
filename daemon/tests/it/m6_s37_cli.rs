@@ -9,7 +9,8 @@
 use crate::common;
 
 use common::{find_kestic_binary, isolated_secret_store, run_isolated_test};
-use kestic_core::secrets::{SecretStore, SecretValue};
+use kestic_core::model::DestinationId;
+use kestic_core::secrets::{SecretKind, SecretStore, SecretValue};
 use kestic_test_support::password::strong_password;
 use kestic_test_support::wait::try_poll_within;
 use std::io::Read;
@@ -222,12 +223,13 @@ fn ac_m6_37_4_a_known_calls_unchanged() {
             daemon_with_options(root);
 
             let store = isolated_secret_store();
+            let dest_id = DestinationId::parse("k7m2q3xa").expect("dest id");
             let password = SecretValue::from_str_secret(strong_password());
             store
-                .set_secret("k7m2q9xa", "repo", &password)
+                .set_secret(&dest_id, &SecretKind::Repo, &password)
                 .expect("store a password");
             let secret = output_within(
-                kestic(&["secret", "get", "k7m2q9xa"], "en"),
+                kestic(&["secret", "get", dest_id.as_str()], "en"),
                 "kestic secret get",
             );
             assert_eq!(secret.status.code(), Some(0), "secret get exit code");

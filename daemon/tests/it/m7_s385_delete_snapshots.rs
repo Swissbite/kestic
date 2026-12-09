@@ -12,8 +12,7 @@ use common::m3::{
     latest_variant, restic_variants_all, wait_for_state,
 };
 use common::run_isolated_test;
-use kestic_core::excludes::Source;
-use kestic_core::model::{Destination, DestinationKind, RunKind, RunStatus};
+use kestic_core::model::{Destination, DestinationKind, RunKind, RunStatus, Source};
 use kestic_core::retention::{KeepCount, RetentionPolicy};
 use kestic_core::schedule::scheduler::PauseDuration;
 use kestic_daemon::dbus_api::{

@@ -14,14 +14,14 @@ use kestic_core::destination::{DestinationSetupMode, setup_destination};
 use kestic_core::diagnostics::JournalReader;
 use kestic_core::model::{
     Backup, BackupId, Destination, DestinationId, DestinationKind, ResticProvider, RunStatus,
-    Schedule, Source,
+    Schedule, Source, TimeOfDay,
 };
 use kestic_core::mount::MountInspector;
 use kestic_core::provider::check_binary_version;
 use kestic_core::restic::ResticRuntime;
 use kestic_core::run::history::{BackupRuntimeState, RunHistory};
 use kestic_core::schedule::scheduler::TimezoneSpec;
-use kestic_core::secrets::{SecretError, SecretStore, SecretValue};
+use kestic_core::secrets::{SecretError, SecretKind, SecretStore, SecretValue};
 use kestic_core::snapshot::query_list::QueryLimits;
 use kestic_daemon::dbus_api::{
     BackendSecrets, BackupSummaryDto, DaemonStateDto, DestinationSummaryDto, KESTIC_OBJECT_PATH,
@@ -575,20 +575,28 @@ impl LockableSecretStore {
 impl SecretStore for LockableSecretStore {
     fn set_secret(
         &self,
-        target_id: &str,
-        kind: &str,
+        target_id: &DestinationId,
+        kind: &SecretKind,
         value: &SecretValue,
     ) -> Result<(), SecretError> {
         self.fail_if_locked()?;
         self.inner.set_secret(target_id, kind, value)
     }
 
-    fn get_secret(&self, target_id: &str, kind: &str) -> Result<Option<SecretValue>, SecretError> {
+    fn get_secret(
+        &self,
+        target_id: &DestinationId,
+        kind: &SecretKind,
+    ) -> Result<Option<SecretValue>, SecretError> {
         self.fail_if_locked()?;
         self.inner.get_secret(target_id, kind)
     }
 
-    fn delete_secret(&self, target_id: &str, kind: &str) -> Result<(), SecretError> {
+    fn delete_secret(
+        &self,
+        target_id: &DestinationId,
+        kind: &SecretKind,
+    ) -> Result<(), SecretError> {
         self.inner.delete_secret(target_id, kind)
     }
 
@@ -899,8 +907,7 @@ pub fn add_folder_backup(
     fs::write(src_dir.join("data.txt"), format!("payload {name}")).expect("write src");
     let mut backup = Backup::new(name, Source::folder(src_dir), dest_id.clone()).expect("backup");
     backup.schedule = Schedule::Daily {
-        hour: 12,
-        minute: 0,
+        time: TimeOfDay::NOON,
     };
     configure(&mut backup);
     let backup_id_str = client.add_backup(&backup).expect("add backup");

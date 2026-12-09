@@ -7,7 +7,8 @@ use super::*;
 use crate::qt_bridge::ffi::{format_count, format_decimal};
 use kestic_core::clock::FakeClock;
 use kestic_core::model::{
-    Backup, CheckSummary, Destination, DestinationKind, MaintenanceForget, RestoreStats, Source,
+    Backup, CheckSummary, Destination, DestinationKind, MaintenanceForget, RestoreStats,
+    SnapshotId, Source,
 };
 use kestic_core::mount::current_home_dir;
 use std::time::Duration;
@@ -224,7 +225,7 @@ fn backup_run_with_retention(forget_args: &[&str]) -> Run {
     let mut run = Run::new_backup(&clock, &backup).expect("run");
     run.set_backup_stats(kestic_core::model::RunStats {
         files_new: 3,
-        snapshot_id: Some(SNAP_A.to_string()),
+        snapshot_id: Some(SnapshotId::parse(SNAP_A).expect("snapshot id")),
         ..Default::default()
     })
     .expect("backup stats");

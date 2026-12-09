@@ -8,19 +8,12 @@ use super::error::KesticServiceErr;
 use super::state::DaemonCore;
 use crate::dbus_api::{DiagnosticExportDto, ResticStatusDto, SecretStoreStatusDto};
 use crate::{build_commit, daemon_version};
-use kestic_core::destination::credentials::{
-    SECRET_KIND_REST, SECRET_KIND_S3_ACCESS_KEY, SECRET_KIND_S3_SECRET_KEY,
-};
-use kestic_core::destination::generic::{
-    secret_kind as generic_secret_kind, validate_variable_name,
-};
 use kestic_core::diagnostics::{
     DEFAULT_JOURNAL_DAYS, DiagnosticBuildStamp, DiagnosticConfigSource, DiagnosticReportInput,
     DiagnosticResticInfo, MAX_JOURNAL_LINES, build_diagnostic_report, suggested_filename,
 };
-use kestic_core::model::{Destination, Run};
-use kestic_core::restic::SECRET_KIND_REPO;
-use kestic_core::secrets::{SecretError, SecretStore, SecretValue};
+use kestic_core::model::{Destination, DestinationId, Run};
+use kestic_core::secrets::{SecretError, SecretKind, SecretStore, SecretValue};
 use kestic_core::sync::LockUnpoisoned;
 use kestic_i18n::codes::ResticSourceCode;
 use std::collections::{BTreeMap, BTreeSet};
@@ -152,10 +145,10 @@ fn collect_all_secrets(
         notes.push(format_secret_err(&err));
     }
 
-    let mut dest_kinds: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let mut dest_kinds: BTreeMap<DestinationId, BTreeSet<SecretKind>> = BTreeMap::new();
     for dest in destinations {
-        let kinds = dest_kinds.entry(dest.id.as_str().to_string()).or_default();
-        kinds.insert(SECRET_KIND_REPO.to_string());
+        let kinds = dest_kinds.entry(dest.id.clone()).or_default();
+        kinds.insert(SecretKind::Repo);
         for slot in dest.kind.backend_secret_slots() {
             kinds.insert(slot.kind);
         }
@@ -164,24 +157,22 @@ fn collect_all_secrets(
     // Aggregate history slots across all runs per destination (even when `config.toml` failed to
     // parse or a destination's backend changed) so older runs' secrets are still collected.
     for run in runs {
-        let kinds = dest_kinds
-            .entry(run.destination_id().as_str().to_string())
-            .or_default();
-        kinds.insert(SECRET_KIND_REPO.to_string());
-        kinds.insert(SECRET_KIND_REST.to_string());
-        kinds.insert(SECRET_KIND_S3_ACCESS_KEY.to_string());
-        kinds.insert(SECRET_KIND_S3_SECRET_KEY.to_string());
+        let kinds = dest_kinds.entry(run.destination_id().clone()).or_default();
+        kinds.insert(SecretKind::Repo);
+        kinds.insert(SecretKind::Rest);
+        kinds.insert(SecretKind::S3AccessKey);
+        kinds.insert(SecretKind::S3SecretKey);
         for cmd in run.commands() {
             for env_key in &cmd.env_keys {
-                if validate_variable_name(env_key).is_ok() {
-                    kinds.insert(generic_secret_kind(env_key));
+                if let Ok(kind) = SecretKind::generic_env(env_key) {
+                    kinds.insert(kind);
                 }
             }
         }
     }
 
     for (dest_id, kinds) in dest_kinds {
-        let kinds_vec: Vec<String> = kinds.into_iter().collect();
+        let kinds_vec: Vec<SecretKind> = kinds.into_iter().collect();
         collect_dest_secrets(&dest_id, &kinds_vec, store, &mut owned, &mut notes);
     }
 
@@ -205,8 +196,8 @@ fn collect_all_secrets(
 }
 
 fn collect_dest_secrets(
-    dest_id: &str,
-    kinds: &[String],
+    dest_id: &DestinationId,
+    kinds: &[SecretKind],
     store: &dyn SecretStore,
     owned: &mut Vec<SecretValue>,
     notes: &mut Vec<String>,
@@ -317,7 +308,7 @@ mod tests {
     use kestic_core::clock::{Clock, FakeClock};
     use kestic_core::destination::generic::EnvVar;
     use kestic_core::model::{Backup, CommandRecord, DestinationKind, Source};
-    use kestic_core::secrets::InMemorySecretStore;
+    use kestic_core::secrets::{InMemorySecretStore, SecretKind};
     use std::path::PathBuf;
     use time::macros::datetime;
 
@@ -368,22 +359,22 @@ mod tests {
         let store = InMemorySecretStore::new();
         store
             .set_secret(
-                older_dest.id.as_str(),
-                &generic_secret_kind("CUSTOM_FIELD"),
+                &older_dest.id,
+                &SecretKind::generic_env("CUSTOM_FIELD").expect("valid var"),
                 &SecretValue::from_str_secret("CustomNonKeywordSecret42"),
             )
             .expect("set generic secret");
         store
             .set_secret(
-                older_dest.id.as_str(),
-                &generic_secret_kind("RESTIC_CUSTOM_TOKEN"),
+                &older_dest.id,
+                &SecretKind::generic_env("RESTIC_CUSTOM_TOKEN").expect("valid var"),
                 &SecretValue::from_str_secret("ResticCustomTokenSecret77"),
             )
             .expect("set custom restic secret");
         store
             .set_secret(
-                dest.id.as_str(),
-                SECRET_KIND_REPO,
+                &dest.id,
+                &SecretKind::Repo,
                 &SecretValue::from_str_secret("ConfiguredRepoSecret99"),
             )
             .expect("set repo secret");

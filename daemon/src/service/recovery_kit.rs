@@ -14,8 +14,7 @@ use kestic_core::keys::files::{FlowKind, FlowRecord, KeyRuntimeDir};
 use kestic_core::keys::flow::{ExpectedRole, KeyFlow, KeyFlowDeps, KeyFlowError, KeyFlowLimits};
 use kestic_core::keys::list::{KeyEntry, KeyList};
 use kestic_core::keys::recovery_kit::{
-    KitReplaceError, OldKit, kit_still_applies, kit_to_replace, password_problem,
-    refuse_unseen_kit, split_user_host,
+    KitReplaceError, OldKit, kit_still_applies, kit_to_replace, password_problem, refuse_unseen_kit,
 };
 use kestic_core::keys::secret_text::SecretText;
 use kestic_core::model::{ActiveRecoveryKit, Destination, DestinationId, PendingKeyRemoval};
@@ -341,8 +340,8 @@ fn renew_kit(
         take_back(shared, flow, dest, passphrase);
         return Err(e);
     }
-    let removal = flow.remove_old_recovery_key(&renewed, passphrase, &old.id, &old.role());
-    settle_removal(shared, flow, dest, &old.id, removal).map_err(|e| match e {
+    let removal = flow.remove_old_recovery_key(&renewed, passphrase, old.id.as_str(), &old.role());
+    settle_removal(shared, flow, dest, old.id.as_str(), removal).map_err(|e| match e {
         KeyFlowError::StayingKeyLost => key_flow_err(&e),
         other => KesticServiceErr::KeyFlowFailed(
             KeyFlowCode::OldKitKept,
@@ -389,7 +388,7 @@ fn clear_pending_removal(shared: &Arc<Mutex<DaemonCore>>, dest: &Destination, ke
     };
     if target
         .pending_kit_removal()
-        .is_none_or(|p| p.key_id != key_id)
+        .is_none_or(|p| p.key_id.as_str() != key_id)
     {
         return;
     }
@@ -423,7 +422,7 @@ fn record_kit(
             ActiveRecoveryKit {
                 key_id: entry.id.clone(),
                 created: Some(entry.created.clone()),
-                user_host: Some(entry.user_host()),
+                owner: Some(entry.owner.clone()),
             },
             pending,
         );
@@ -474,7 +473,7 @@ fn record_pending_removal(
     if let Some(target) = next.destinations.iter_mut().find(|d| d.id == dest.id) {
         target.set_pending_kit_removal(PendingKeyRemoval {
             key_id: entry.id.clone(),
-            user_host: entry.user_host(),
+            owner: entry.owner.clone(),
             created: entry.created.clone(),
         });
     }
@@ -580,7 +579,7 @@ pub(crate) fn remove_key_unlocked(
     let mut pending: Option<PendingKeyRemoval> = None;
     let (session, runtime_dir) =
         KeyFlowSession::open(shared, &id, |dest| match dest.pending_kit_removal() {
-            Some(recorded) if recorded.key_id == key_id => {
+            Some(recorded) if recorded.key_id.as_str() == key_id => {
                 pending = Some(recorded.clone());
                 Ok(())
             }
@@ -599,14 +598,8 @@ pub(crate) fn remove_key_unlocked(
     let removal = if keys.get(key_id).is_none() {
         Ok(())
     } else {
-        let Some((user_name, host_name)) = split_user_host(&pending.user_host) else {
-            return Err(removal_refused(
-                "the key due for removal has no recorded user and host".to_owned(),
-            ));
-        };
         let role = ExpectedRole::RecoveryKey {
-            user_name,
-            host_name,
+            owner: &pending.owner,
             created: &pending.created,
         };
         let present: Vec<&str> = dest

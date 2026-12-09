@@ -14,11 +14,12 @@ use kestic_core::config::{AppConfig, save_config};
 use kestic_core::destination::credentials::BackendCredentials;
 use kestic_core::destination::{DestinationSetupMode, setup_destination};
 use kestic_core::model::{
-    Backup, Destination, DestinationKind, PendingKeyRemoval, ResticProvider, RunStatus, Source,
+    Backup, Destination, DestinationKind, KeyId, KeyOwner, PendingKeyRemoval, ResticProvider,
+    RunStatus, Source,
 };
 use kestic_core::provider::resolve_and_check;
-use kestic_core::restic::{ResticRuntime, SECRET_KIND_REST};
-use kestic_core::secrets::{SecretStore, SecretValue};
+use kestic_core::restic::ResticRuntime;
+use kestic_core::secrets::{SecretKind, SecretStore, SecretValue};
 use kestic_daemon::dbus_api::{BackendSecrets, KesticDbusError, KitActivation};
 use kestic_i18n::codes::{ConnectionTestCode, ServiceErrorCode};
 use kestic_test_support::gui::{IsolatedEnv, SmokeContext};
@@ -165,8 +166,8 @@ fn ac_m6_11_3_a_b_c_connection_test_and_kit_unlock() {
             )
             .expect("dest");
             dest.set_pending_kit_removal(PendingKeyRemoval {
-                key_id: "deadbeef".to_string(),
-                user_host: "test@host".to_string(),
+                key_id: KeyId::parse("deadbeef".repeat(8)).expect("key id"),
+                owner: KeyOwner::new("test", "host").expect("owner"),
                 created: "2026-12-01".to_string(),
             });
 
@@ -174,7 +175,7 @@ fn ac_m6_11_3_a_b_c_connection_test_and_kit_unlock() {
             let pw = SecretValue::from_str_secret(strong_password());
             let rest_pw = SecretValue::from_str_secret(server.password());
             store
-                .set_secret(dest.id.as_str(), SECRET_KIND_REST, &rest_pw)
+                .set_secret(&dest.id, &SecretKind::Rest, &rest_pw)
                 .expect("store rest pw");
             let resolved = resolve_and_check(&ResticProvider::Custom {
                 path: restic_bin.clone(),

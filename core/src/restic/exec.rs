@@ -414,8 +414,10 @@ fn redact_stream_event(event: &mut ResticStreamEvent, secrets: &[&str]) {
             status.item = redact_secrets(&status.item, secrets);
         }
         ResticStreamEvent::Summary(stats) => {
-            if let Some(id) = &mut stats.snapshot_id {
-                *id = redact_secrets(id, secrets);
+            if let Some(id) = &stats.snapshot_id
+                && redact_secrets(id.as_str(), secrets) != id.as_str()
+            {
+                stats.snapshot_id = None;
             }
         }
         ResticStreamEvent::Error(err) => {

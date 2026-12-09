@@ -3,9 +3,114 @@
 
 //! Core restic snapshot JSON types, tag helpers, size calculation, and sorting.
 
-use serde::{Deserialize, Deserializer};
+use crate::model::ModelError;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use std::borrow::Borrow;
+use std::fmt;
+use std::str::FromStr;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
+
+/// Minimum length of an abbreviated restic snapshot ID (8-char short ID).
+const MIN_SNAPSHOT_ID_LEN: usize = 8;
+/// Full length of a SHA-256 restic snapshot ID.
+const FULL_SNAPSHOT_ID_LEN: usize = 64;
+
+fn is_lowercase_hex(raw: &str) -> bool {
+    raw.bytes()
+        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// Validated restic snapshot identifier (8..=64 lowercase hexadecimal characters; full IDs are 64).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct SnapshotId(String);
+
+impl SnapshotId {
+    /// Parses a full or abbreviated restic snapshot ID (8..=64 lowercase hex characters).
+    pub fn parse(raw: impl Into<String>) -> Result<Self, ModelError> {
+        let raw = raw.into();
+        if (MIN_SNAPSHOT_ID_LEN..=FULL_SNAPSHOT_ID_LEN).contains(&raw.len())
+            && is_lowercase_hex(&raw)
+        {
+            Ok(Self(raw))
+        } else {
+            Err(ModelError::InvalidBackup(format!(
+                "invalid snapshot ID '{raw}': expected 8..=64 lowercase hex characters"
+            )))
+        }
+    }
+
+    /// Parses a full 64-character lowercase hex restic snapshot ID.
+    pub fn parse_full(raw: impl Into<String>) -> Result<Self, ModelError> {
+        let raw = raw.into();
+        if raw.len() == FULL_SNAPSHOT_ID_LEN && is_lowercase_hex(&raw) {
+            Ok(Self(raw))
+        } else {
+            Err(ModelError::InvalidBackup(format!(
+                "invalid full snapshot ID '{raw}': expected 64 lowercase hex characters"
+            )))
+        }
+    }
+
+    /// Returns the identifier as `&str`.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    /// Returns the 8-character short prefix of this snapshot ID.
+    pub fn short(&self) -> &str {
+        &self.0[..MIN_SNAPSHOT_ID_LEN]
+    }
+
+    /// Whether this snapshot ID is a full 64-character hex ID.
+    pub fn is_full(&self) -> bool {
+        self.0.len() == FULL_SNAPSHOT_ID_LEN
+    }
+
+    /// Whether this snapshot ID starts with `prefix`.
+    pub fn starts_with(&self, prefix: &Self) -> bool {
+        self.0.starts_with(prefix.as_str())
+    }
+}
+
+impl AsRef<str> for SnapshotId {
+    fn as_ref(&self) -> &str {
+        &self.0
+    }
+}
+
+impl Borrow<str> for SnapshotId {
+    fn borrow(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for SnapshotId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl FromStr for SnapshotId {
+    type Err = ModelError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Self::parse(s)
+    }
+}
+
+impl Serialize for SnapshotId {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.0)
+    }
+}
+
+impl<'de> Deserialize<'de> for SnapshotId {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = String::deserialize(deserializer)?;
+        Self::parse(raw).map_err(serde::de::Error::custom)
+    }
+}
 
 /// Tag prefix of the snapshots of a backup (`kestic:<backup-id>`).
 pub const BACKUP_TAG_PREFIX: &str = "kestic:";
@@ -58,7 +163,7 @@ impl SnapshotSummary {
 /// Unknown fields are ignored and `summary` is optional.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct ResticSnapshot {
-    pub id: String,
+    pub id: SnapshotId,
     pub short_id: Option<String>,
     pub time: String,
     #[serde(default, deserialize_with = "deserialize_null_default")]

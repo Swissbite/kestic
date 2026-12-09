@@ -11,7 +11,7 @@ use crate::common;
 use common::m3::{M3Rig, StdFakes, latest_variant};
 use common::release::serve;
 use common::{SYSTEM_PROGRAMS_DIR, run_isolated_test, run_isolated_test_with_system_programs};
-use kestic_core::model::{Destination, DestinationKind, KeepCount, Schedule};
+use kestic_core::model::{Destination, DestinationKind, KeepCount, Schedule, TimeOfDay};
 use kestic_core::restic::install::{app_managed_binary, kestic_data_dir};
 use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
 use kestic_test_support::config::load_config;
@@ -145,8 +145,7 @@ fn run_onboarding_smoke_case(root: &Path, idx: usize, layout: &str, lang: &str, 
     assert_eq!(
         b.schedule,
         Schedule::Daily {
-            hour: 12,
-            minute: 0
+            time: TimeOfDay::NOON,
         },
         "AC-M6-01-2(b): schedule daily 12:00"
     );

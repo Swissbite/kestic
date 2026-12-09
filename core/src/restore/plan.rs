@@ -10,11 +10,11 @@ use crate::backup::{
 };
 use crate::destination::{DEFAULT_CONNECT_TIMEOUT, preflight_check_destination};
 use crate::restic::{CancelHandle, ResticExecutionResult, ResticStatusMessage};
-use crate::snapshot::ResticSnapshot;
 use crate::snapshot::ls::{
     RawLsNode, SnapshotPathError, common_dir, ls_args, normalize_snapshot_path, parent_dir,
     start_dir,
 };
+use crate::snapshot::{ResticSnapshot, SnapshotId};
 use kestic_i18n::codes::RestoreOverwrite;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -213,7 +213,7 @@ pub enum EntryKind {
 /// relative to the folder).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RestorePlan {
-    pub snapshot_id: String,
+    pub snapshot_id: SnapshotId,
     /// The common folder of the selection (a single selected folder is its own).
     pub folder: String,
     pub includes: Vec<String>,
@@ -222,7 +222,7 @@ pub struct RestorePlan {
 /// Builds the plan of a normalised `selection` from the kind of the probed path
 /// ([`probe_path`]). A probed path the snapshot lacks is `PathNotInSnapshot`.
 pub fn plan_restore(
-    snapshot_id: &str,
+    snapshot_id: SnapshotId,
     selection: &[String],
     probed: EntryKind,
 ) -> Result<RestorePlan, BackupRunError> {
@@ -248,7 +248,7 @@ pub fn plan_restore(
         }
     };
     Ok(RestorePlan {
-        snapshot_id: snapshot_id.to_string(),
+        snapshot_id,
         folder,
         includes,
     })
@@ -288,17 +288,18 @@ pub(super) fn selected_paths(plan: &RestorePlan, selection: &[String]) -> Option
 /// snapshot of relative paths).
 pub fn resolve_plan(
     access: &SnapshotListAccess<'_>,
-    snapshot_id: &str,
+    snapshot_id: &SnapshotId,
     selection: &[String],
     cancel: Option<&CancelHandle>,
 ) -> Result<(ResticSnapshot, RestorePlan), BackupRunError> {
     let probe = probe_path(selection);
-    let (snapshot, kind) = probe_snapshot_path(access, snapshot_id, &probe, cancel)?;
-    let mut plan = plan_restore(snapshot_id, selection, kind)?;
+    let (snapshot, kind) = probe_snapshot_path(access, snapshot_id.as_str(), &probe, cancel)?;
+    let mut plan = plan_restore(snapshot_id.clone(), selection, kind)?;
     if selection.is_empty() {
         let common = start_dir(&snapshot.paths);
         if common != "/"
-            && probe_snapshot_path(access, snapshot_id, &common, cancel)?.1 == EntryKind::Dir
+            && probe_snapshot_path(access, snapshot_id.as_str(), &common, cancel)?.1
+                == EntryKind::Dir
         {
             plan.folder = common;
         }
@@ -323,15 +324,34 @@ pub fn restore_args(
     overwrite: RestoreOverwrite,
     call: RestoreCall,
 ) -> Vec<String> {
+    restore_args_raw(
+        plan.snapshot_id.as_str(),
+        &plan.folder,
+        &plan.includes,
+        target,
+        overwrite,
+        call,
+    )
+}
+
+/// Shared argument builder used by [`restore_args`] and display-only placeholder commands.
+pub(crate) fn restore_args_raw(
+    snapshot_id: &str,
+    folder: &str,
+    includes: &[String],
+    target: &Path,
+    overwrite: RestoreOverwrite,
+    call: RestoreCall,
+) -> Vec<String> {
     let mut args = vec![
         "restore".to_string(),
-        format!("{}:{}", plan.snapshot_id, plan.folder),
+        format!("{snapshot_id}:{folder}"),
         "--target".to_string(),
         target.to_string_lossy().into_owned(),
         "--overwrite".to_string(),
         overwrite_arg(overwrite).to_string(),
     ];
-    args.extend(plan.includes.iter().cloned());
+    args.extend(includes.iter().cloned());
     match call {
         RestoreCall::DryRun => {
             args.push("--dry-run".to_string());

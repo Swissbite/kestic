@@ -11,7 +11,7 @@ use kestic_core::destination::{
 };
 use kestic_core::model::{Destination, DestinationKind};
 use kestic_core::restic::{ResticCommandSpec, ResticRuntime, run_restic};
-use kestic_core::secrets::{SecretStore, SecretValue};
+use kestic_core::secrets::{SecretKind, SecretStore, SecretValue};
 use kestic_test_support::password::{assert_no_secret, strong_password};
 use kestic_test_support::runtime_dir::private_runtime_dir;
 use std::fs;
@@ -95,7 +95,7 @@ fn ac_m1_06_1_06_3_06_4_06_7_local_destination_init_connect_and_missing() {
         );
         assert_eq!(
             rig.store
-                .get_secret(dest_wrong.id.as_str(), "repo")
+                .get_secret(&dest_wrong.id, &SecretKind::Repo)
                 .expect("get"),
             None,
             "failed connect must not store secret"
@@ -117,7 +117,7 @@ fn ac_m1_06_1_06_3_06_4_06_7_local_destination_init_connect_and_missing() {
         .unwrap_or_else(|e| panic!("{label}: connect failed: {e}"));
         assert_eq!(
             rig.store
-                .get_secret(dest_ok.id.as_str(), "repo")
+                .get_secret(&dest_ok.id, &SecretKind::Repo)
                 .expect("get"),
             Some(pw.clone())
         );
@@ -144,7 +144,7 @@ fn ac_m1_06_1_06_3_06_4_06_7_local_destination_init_connect_and_missing() {
         remove_destination_secrets(&dest_ok, &rig.store).expect("remove secrets");
         assert_eq!(
             rig.store
-                .get_secret(dest_ok.id.as_str(), "repo")
+                .get_secret(&dest_ok.id, &SecretKind::Repo)
                 .expect("get"),
             None
         );
@@ -220,7 +220,7 @@ fn ac_m1_06_2_06_5_06_6_rest_destination_auth_and_unreachable_preflight() {
         );
         assert_eq!(
             rig.store
-                .get_secret(bad_auth_dest.id.as_str(), "repo")
+                .get_secret(&bad_auth_dest.id, &SecretKind::Repo)
                 .expect("get"),
             None
         );
@@ -282,7 +282,7 @@ fn ac_m1_20_1_20_2_20_3_verify_and_update_password_without_key_mutation() {
         let real_pw = SecretValue::from_str_secret(&real_pw_text);
         let wrong_stored_pw = SecretValue::from_str_secret(strong_password());
         rig.store
-            .set_secret(dest.id.as_str(), "repo", &wrong_stored_pw)
+            .set_secret(&dest.id, &SecretKind::Repo, &wrong_stored_pw)
             .expect("overwrite stale");
 
         // Capture `restic key list --json` before password update (AC-M1-20-3).
@@ -312,7 +312,9 @@ fn ac_m1_20_1_20_2_20_3_verify_and_update_password_without_key_mutation() {
         .expect_err("wrong candidate must fail");
         assert!(matches!(err, DestinationError::WrongPassword), "{label}");
         assert_eq!(
-            rig.store.get_secret(dest.id.as_str(), "repo").expect("get"),
+            rig.store
+                .get_secret(&dest.id, &SecretKind::Repo)
+                .expect("get"),
             Some(wrong_stored_pw)
         );
 
@@ -332,7 +334,9 @@ fn ac_m1_20_1_20_2_20_3_verify_and_update_password_without_key_mutation() {
         )
         .unwrap_or_else(|e| panic!("{label}: update stored pw failed: {e}"));
         assert_eq!(
-            rig.store.get_secret(dest.id.as_str(), "repo").expect("get"),
+            rig.store
+                .get_secret(&dest.id, &SecretKind::Repo)
+                .expect("get"),
             Some(real_pw)
         );
 

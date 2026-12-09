@@ -16,7 +16,7 @@ use common::run_isolated_test;
 use kestic_core::maintenance::PRUNE_JSON_MIN_VERSION;
 use kestic_core::model::{
     Backup, BackupId, Destination, DestinationId, DestinationKind, MaintenanceForget, RunKind,
-    RunStatus, Schedule, Source,
+    RunStatus, Schedule, Source, TimeOfDay,
 };
 use kestic_core::provider::check_binary_version;
 use kestic_core::retention::{KeepCount, RetentionPolicy};
@@ -95,8 +95,7 @@ fn ac_m3_05_1_backups_on_same_destination_run_sequentially_second_is_queued() {
                     &fx.dest.id,
                     "Beta",
                     Schedule::Daily {
-                        hour: 12,
-                        minute: 0,
+                        time: TimeOfDay::NOON,
                     },
                 );
                 let alpha_id = fx.backup.id;
@@ -192,8 +191,7 @@ fn ac_m3_05_3_maintenance_waits_for_backup_and_blocks_backups_on_destination() {
                     &alpha.dest.id,
                     "Beta",
                     Schedule::Daily {
-                        hour: 12,
-                        minute: 30,
+                        time: TimeOfDay::new(12, 30).expect("valid time"),
                     },
                 );
                 let dest_id = alpha.dest.id.clone();

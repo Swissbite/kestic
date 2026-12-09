@@ -12,16 +12,13 @@ use crate::common;
 use common::VersionDependent;
 
 use common::{find_kestic_binary, isolated_secret_store, restic_binaries_all, run_isolated_test};
-use kestic_core::destination::credentials::{
-    SECRET_KIND_REST, SECRET_KIND_S3_ACCESS_KEY, SECRET_KIND_S3_SECRET_KEY,
-};
-use kestic_core::model::{Destination, DestinationKind};
+use kestic_core::destination::credentials::{SECRET_KIND_REST, SECRET_KIND_S3_ACCESS_KEY};
+use kestic_core::model::{Destination, DestinationId, DestinationKind};
 use kestic_core::provider::check_binary_version;
-use kestic_core::restic::SECRET_KIND_REPO;
 use kestic_core::restic::command_kinds::{
     CommandContext, CommandKind, shell_environment, show_command,
 };
-use kestic_core::secrets::{SecretStore, SecretValue};
+use kestic_core::secrets::{SecretKind, SecretStore, SecretValue};
 use kestic_test_support::password::{assert_no_secret, s3_key, strong_password};
 use kestic_test_support::s3_server::S3ServerGuard;
 use kestic_test_support::tools::{RestServerGuard, free_loopback_port};
@@ -73,24 +70,20 @@ struct Saved {
     secrets: Vec<String>,
 }
 
-fn save(dest: Destination, backend: &[(&str, &str)]) -> Saved {
+fn save(dest: Destination, backend: &[(SecretKind, &str)]) -> Saved {
     let store = isolated_secret_store();
     let repo_password = strong_password();
     store
         .set_secret(
-            dest.id.as_str(),
-            SECRET_KIND_REPO,
+            &dest.id,
+            &SecretKind::Repo,
             &SecretValue::from_str_secret(&repo_password),
         )
         .expect("repository password");
     let mut secrets = vec![repo_password];
     for (kind, value) in backend {
         store
-            .set_secret(
-                dest.id.as_str(),
-                kind,
-                &SecretValue::from_str_secret(*value),
-            )
+            .set_secret(&dest.id, kind, &SecretValue::from_str_secret(*value))
             .expect("backend secret");
         secrets.push((*value).to_string());
     }
@@ -189,7 +182,7 @@ fn ac_m6_60_1_and_2_commands_and_environment_run_as_copied() {
                     },
                 )
                 .expect("REST destination");
-                let saved = save(dest, &[(SECRET_KIND_REST, &rest_password)]);
+                let saved = save(dest, &[(SecretKind::Rest, &rest_password)]);
                 run_as_copied(&saved, &restic, &source, &format!("REST, restic {label}"));
 
                 let s3 = S3ServerGuard::start(&root.join(format!("s3-{label}")), "bucket");
@@ -206,8 +199,8 @@ fn ac_m6_60_1_and_2_commands_and_environment_run_as_copied() {
                 let saved = save(
                     dest,
                     &[
-                        (SECRET_KIND_S3_ACCESS_KEY, &s3.access_key),
-                        (SECRET_KIND_S3_SECRET_KEY, &s3.secret_key),
+                        (SecretKind::S3AccessKey, &s3.access_key),
+                        (SecretKind::S3SecretKey, &s3.secret_key),
                     ],
                 );
                 run_as_copied(&saved, &restic, &source, &format!("S3, restic {label}"));
@@ -238,10 +231,11 @@ fn ac_m6_60_4_secret_get_help_and_names() {
         "KESTIC_M6_60_4_INNER",
         |_root| {
             let store = isolated_secret_store();
+            let dest_id = DestinationId::parse("k7m2q3xa").expect("dest id");
             store
                 .set_secret(
-                    "k7m2q9xa",
-                    SECRET_KIND_REPO,
+                    &dest_id,
+                    &SecretKind::Repo,
                     &SecretValue::from_str_secret(strong_password()),
                 )
                 .expect("repository password");
@@ -271,7 +265,7 @@ fn ac_m6_60_4_secret_get_help_and_names() {
                 assert!(text.contains(code), "(a) exit code {code}: {text}");
             }
 
-            let unknown = kestic(&["secret", "get", "k7m2q9xa", "password"]);
+            let unknown = kestic(&["secret", "get", dest_id.as_str(), "password"]);
             let message = String::from_utf8_lossy(&unknown.stderr);
             assert_eq!(unknown.status.code(), Some(2), "(b) exit code");
             assert!(unknown.stdout.is_empty(), "(b) nothing on stdout");
@@ -284,7 +278,7 @@ fn ac_m6_60_4_secret_get_help_and_names() {
                 "(b) the call: {message}"
             );
 
-            let missing = kestic(&["secret", "get", "k7m2q9xa", SECRET_KIND_REST]);
+            let missing = kestic(&["secret", "get", dest_id.as_str(), SECRET_KIND_REST]);
             assert_eq!(missing.status.code(), Some(1), "(c) exit code");
             assert!(missing.stdout.is_empty(), "(c) nothing on stdout");
         },
@@ -301,25 +295,26 @@ fn ac_m6_60_4_secret_get_per_destination() {
         "KESTIC_M6_60_4_PER_DESTINATION_INNER",
         |_root| {
             let store = isolated_secret_store();
-            let (a, b) = ("a3n8w2pe", "b5r1t6yq");
+            let a = DestinationId::parse("a3n2w2pe").expect("dest id a");
+            let b = DestinationId::parse("b5r2t6yq").expect("dest id b");
             let a_repo = strong_password();
             let a_rest = strong_password();
             let b_repo = strong_password();
             let b_rest = strong_password();
             let b_key = s3_key(20);
             for (id, kind, value) in [
-                (a, SECRET_KIND_REPO, &a_repo),
-                (a, SECRET_KIND_REST, &a_rest),
-                (b, SECRET_KIND_REPO, &b_repo),
-                (b, SECRET_KIND_REST, &b_rest),
-                (b, SECRET_KIND_S3_ACCESS_KEY, &b_key),
+                (&a, SecretKind::Repo, &a_repo),
+                (&a, SecretKind::Rest, &a_rest),
+                (&b, SecretKind::Repo, &b_repo),
+                (&b, SecretKind::Rest, &b_rest),
+                (&b, SecretKind::S3AccessKey, &b_key),
             ] {
                 store
-                    .set_secret(id, kind, &SecretValue::from_str_secret(value))
+                    .set_secret(id, &kind, &SecretValue::from_str_secret(value))
                     .expect("save secret");
             }
 
-            let repo = kestic(&["secret", "get", a]);
+            let repo = kestic(&["secret", "get", a.as_str()]);
             assert_eq!(
                 repo.status.code(),
                 Some(0),
@@ -330,7 +325,7 @@ fn ac_m6_60_4_secret_get_per_destination() {
                 "A's repository password: stdout is not exactly that password"
             );
 
-            let rest = kestic(&["secret", "get", b, SECRET_KIND_REST]);
+            let rest = kestic(&["secret", "get", b.as_str(), SECRET_KIND_REST]);
             let text = String::from_utf8_lossy(&rest.stdout);
             assert_eq!(rest.status.code(), Some(0), "B's REST password: exit code");
             assert!(
@@ -344,7 +339,7 @@ fn ac_m6_60_4_secret_get_per_destination() {
             );
             assert_no_secret(&text, &a_rest, "B's REST password holds A's REST password");
 
-            let only_b = kestic(&["secret", "get", a, SECRET_KIND_S3_ACCESS_KEY]);
+            let only_b = kestic(&["secret", "get", a.as_str(), SECRET_KIND_S3_ACCESS_KEY]);
             assert_eq!(
                 only_b.status.code(),
                 Some(1),

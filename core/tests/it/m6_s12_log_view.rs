@@ -23,7 +23,7 @@ use kestic_core::run::log::{
     FileAction, LogEntry, LogMessage, LogSeverity, ProgressPhase, kestic_error_line, read_log,
     split_timed_line, timed_line,
 };
-use kestic_core::secrets::{InMemorySecretStore, SecretStore, SecretValue};
+use kestic_core::secrets::{InMemorySecretStore, SecretKind, SecretStore, SecretValue};
 use kestic_test_support::password::{assert_no_secret, strong_password};
 use kestic_test_support::tools::write_executable;
 use std::fs;
@@ -544,8 +544,8 @@ fn ac_m6_12_5_a_each_line_keeps_the_time_it_was_read() {
     let store = InMemorySecretStore::new();
     store
         .set_secret(
-            dest.id.as_str(),
-            kestic_core::restic::SECRET_KIND_REPO,
+            &dest.id,
+            &SecretKind::Repo,
             &SecretValue::from_str_secret(strong_password()),
         )
         .expect("password");

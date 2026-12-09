@@ -109,39 +109,28 @@ pub fn format_local_hhmm(dt: OffsetDateTime, tz_spec: &TimezoneSpec) -> String {
     format!("{:02}:{:02}", local.hour(), local.minute())
 }
 
-fn schedule_matches_date(schedule: &Schedule, date: Date) -> Option<(u8, u8)> {
+fn schedule_matches_date(schedule: &Schedule, date: Date) -> Option<crate::schedule::TimeOfDay> {
     match schedule {
         Schedule::ManualOnly => None,
-        Schedule::Daily { hour, minute } => Some((*hour, *minute)),
-        Schedule::SpecificWeekdays {
-            weekdays,
-            hour,
-            minute,
-        } => {
+        Schedule::Daily { time } => Some(*time),
+        Schedule::SpecificWeekdays { weekdays, time } => {
             let wd = Weekday::from_jiff(date.weekday());
-            weekdays.contains(&wd).then_some((*hour, *minute))
+            weekdays.contains(&wd).then_some(*time)
         }
-        Schedule::Weekly {
-            weekday,
-            hour,
-            minute,
-        } => {
-            let target = Weekday::from_iso_number(*weekday).ok()?;
-            (Weekday::from_jiff(date.weekday()) == target).then_some((*hour, *minute))
+        Schedule::Weekly { weekday, time } => {
+            (Weekday::from_jiff(date.weekday()) == *weekday).then_some(*time)
         }
         Schedule::EveryNDays {
             interval_days,
             start_date,
-            hour,
-            minute,
+            time,
         } => {
-            let start = start_date.parse::<Date>().ok()?;
-            if date < start || *interval_days == 0 {
+            if date < *start_date || *interval_days == 0 {
                 return None;
             }
-            let delta_days = date.since(start).ok()?.get_days() as i64;
+            let delta_days = date.since(*start_date).ok()?.get_days() as i64;
             let step = i64::from(*interval_days);
-            (delta_days >= 0 && delta_days % step == 0).then_some((*hour, *minute))
+            (delta_days >= 0 && delta_days % step == 0).then_some(*time)
         }
         Schedule::EveryNHours { .. } => None,
     }
@@ -167,23 +156,19 @@ fn nth_weekday_of_month(year: i16, month: i8, nth: NthWeekday, target: Weekday) 
     }
 }
 
-fn maintenance_matches_date(schedule: &MaintenanceEntrySchedule, date: Date) -> Option<(u8, u8)> {
+fn maintenance_matches_date(
+    schedule: &MaintenanceEntrySchedule,
+    date: Date,
+) -> Option<crate::schedule::TimeOfDay> {
     match schedule {
         MaintenanceEntrySchedule::ManualOnly => None,
-        MaintenanceEntrySchedule::Daily { hour, minute } => Some((*hour, *minute)),
-        MaintenanceEntrySchedule::Weekly {
-            weekday,
-            hour,
-            minute,
-        } => (Weekday::from_jiff(date.weekday()) == *weekday).then_some((*hour, *minute)),
-        MaintenanceEntrySchedule::Monthly {
-            nth,
-            weekday,
-            hour,
-            minute,
-        } => {
+        MaintenanceEntrySchedule::Daily { time } => Some(*time),
+        MaintenanceEntrySchedule::Weekly { weekday, time } => {
+            (Weekday::from_jiff(date.weekday()) == *weekday).then_some(*time)
+        }
+        MaintenanceEntrySchedule::Monthly { nth, weekday, time } => {
             let expected = nth_weekday_of_month(date.year(), date.month(), *nth, *weekday)?;
-            (date == expected).then_some((*hour, *minute))
+            (date == expected).then_some(*time)
         }
     }
 }
@@ -195,7 +180,7 @@ fn slots_between(
     after_exclusive: OffsetDateTime,
     up_to_inclusive: OffsetDateTime,
     tz_spec: &TimezoneSpec,
-    matches: impl Fn(Date) -> Option<(u8, u8)>,
+    matches: impl Fn(Date) -> Option<crate::schedule::TimeOfDay>,
 ) -> Vec<OffsetDateTime> {
     if up_to_inclusive <= after_exclusive {
         return Vec::new();
@@ -209,8 +194,8 @@ fn slots_between(
 
     let mut slots = Vec::new();
     while cur_date <= end_date {
-        if let Some((hour, minute)) = matches(cur_date)
-            && let Some(slot) = resolve_local_slot(cur_date, hour, minute, &tz)
+        if let Some(time) = matches(cur_date)
+            && let Some(slot) = resolve_local_slot(cur_date, time.hour(), time.minute(), &tz)
             && slot > after_exclusive
             && slot <= up_to_inclusive
         {
@@ -227,7 +212,7 @@ fn slots_between(
 }
 
 fn first_hourly_slot_after(interval_hours: u32, after_exclusive: OffsetDateTime) -> Option<i64> {
-    if !crate::retention::EVERY_N_HOURS_RANGE.contains(&interval_hours) {
+    if !crate::schedule::EVERY_N_HOURS_RANGE.contains(&interval_hours) {
         return None;
     }
     let step = i64::from(interval_hours) * 3600;
@@ -325,8 +310,8 @@ pub fn next_backup_slots(
     let mut slots = Vec::with_capacity(count);
     // Search up to 400 days ahead (covers EveryNDays up to 365 days).
     for _ in 0..800 {
-        if let Some((hour, minute)) = schedule_matches_date(schedule, cur_date)
-            && let Some(slot) = resolve_local_slot(cur_date, hour, minute, &tz)
+        if let Some(time) = schedule_matches_date(schedule, cur_date)
+            && let Some(slot) = resolve_local_slot(cur_date, time.hour(), time.minute(), &tz)
             && slot > after_exclusive
         {
             slots.push(slot);
@@ -370,8 +355,8 @@ pub fn next_maintenance_slot(
     let start_date = tz.to_datetime(to_jiff_ts(after_exclusive)).date();
     let mut cur_date = start_date.yesterday().unwrap_or(start_date);
     for _ in 0..400 {
-        if let Some((hour, minute)) = maintenance_matches_date(schedule, cur_date)
-            && let Some(slot) = resolve_local_slot(cur_date, hour, minute, &tz)
+        if let Some(time) = maintenance_matches_date(schedule, cur_date)
+            && let Some(slot) = resolve_local_slot(cur_date, time.hour(), time.minute(), &tz)
             && slot > after_exclusive
         {
             return Some(slot);
@@ -432,8 +417,9 @@ pub fn compute_pause_until(
             let tomorrow = local_today.tomorrow().unwrap_or(local_today);
             let mut earliest: Option<OffsetDateTime> = None;
             for sched in schedules {
-                if let Some((hour, minute)) = schedule_matches_date(sched, tomorrow)
-                    && let Some(slot) = resolve_local_slot(tomorrow, hour, minute, &tz)
+                if let Some(time) = schedule_matches_date(sched, tomorrow)
+                    && let Some(slot) =
+                        resolve_local_slot(tomorrow, time.hour(), time.minute(), &tz)
                 {
                     earliest = Some(match earliest {
                         Some(cur) if cur <= slot => cur,
@@ -1086,7 +1072,7 @@ mod tests {
 
     #[test]
     fn ac_m7_211_1_every_n_hours_validation_slots_and_dst() {
-        use crate::retention::EVERY_N_HOURS_RANGE;
+        use crate::schedule::EVERY_N_HOURS_RANGE;
 
         // (a) validate() rejects 0 and >= 24, accepts 1..=23.
         assert!(

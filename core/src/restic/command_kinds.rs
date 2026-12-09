@@ -25,8 +25,8 @@ use crate::meta_snapshot::{meta_backup_args, meta_forget_args};
 use crate::model::{Backup, Destination, DestinationKind, ModelError};
 use crate::provider::ResolvedRestic;
 use crate::restic::{INHERITED_RESTIC_ACCESS, ResticCommandSpec, quote_shell};
-use crate::restore::preview::walk_args;
-use crate::restore::{RestoreCall, RestorePlan, restore_args};
+use crate::restore::preview::walk_args_raw;
+use crate::restore::{RestoreCall, restore_args_raw};
 use crate::snapshot::diff::diff_args;
 use crate::snapshot::find::find_args;
 use crate::snapshot::ls::ls_args;
@@ -381,11 +381,6 @@ fn command_spec(
         Some(spec)
     };
     let one_id = [SNAPSHOT_ID_PLACEHOLDER.to_string()];
-    let plan = RestorePlan {
-        snapshot_id: SNAPSHOT_ID_PLACEHOLDER.to_string(),
-        folder: FOLDER_PLACEHOLDER.to_string(),
-        includes: Vec::new(),
-    };
     Ok(match kind {
         CommandKind::Backup => Some(build_backup_command_spec_for_display(
             backup.ok_or_else(|| needs_backup(kind))?,
@@ -459,8 +454,10 @@ fn command_spec(
         CommandKind::MetaForget => plain(meta_forget_args("<backup-id>"), true, true),
         CommandKind::CatConfig => plain(cat_config_args(), false, true),
         CommandKind::Restore => plain(
-            restore_args(
-                &plan,
+            restore_args_raw(
+                SNAPSHOT_ID_PLACEHOLDER,
+                FOLDER_PLACEHOLDER,
+                &[],
                 Path::new(TARGET_PLACEHOLDER),
                 RestoreOverwrite::Never,
                 if destination.read_only {
@@ -473,8 +470,10 @@ fn command_spec(
             true,
         ),
         CommandKind::RestoreDryRun => plain(
-            restore_args(
-                &plan,
+            restore_args_raw(
+                SNAPSHOT_ID_PLACEHOLDER,
+                FOLDER_PLACEHOLDER,
+                &[],
                 Path::new(TARGET_PLACEHOLDER),
                 RestoreOverwrite::Never,
                 RestoreCall::DryRun,
@@ -491,7 +490,11 @@ fn command_spec(
             false,
             true,
         ),
-        CommandKind::LsRecursive => plain(walk_args(&plan, &[]), false, true),
+        CommandKind::LsRecursive => plain(
+            walk_args_raw(SNAPSHOT_ID_PLACEHOLDER, &[FOLDER_PLACEHOLDER.to_string()]),
+            false,
+            true,
+        ),
         CommandKind::Find => plain(
             find_args(&[SNAPSHOT_ID_PLACEHOLDER], PATTERN_PLACEHOLDER),
             false,
@@ -602,11 +605,6 @@ pub fn show_restore_commands(
     overwrite: RestoreOverwrite,
     preview_required: bool,
 ) -> String {
-    let plan = RestorePlan {
-        snapshot_id: SNAPSHOT_ID_PLACEHOLDER.to_string(),
-        folder: FOLDER_PLACEHOLDER.to_string(),
-        includes: Vec::new(),
-    };
     let make = |args: Vec<String>, low_priority: bool| {
         let mut spec = ResticCommandSpec::for_destination(
             &ctx.resolved.binary,
@@ -622,20 +620,39 @@ pub fn show_restore_commands(
     let mut lines = Vec::new();
     if preview_required {
         lines.push(make(
-            restore_args(&plan, target, overwrite, RestoreCall::DryRun),
+            restore_args_raw(
+                SNAPSHOT_ID_PLACEHOLDER,
+                FOLDER_PLACEHOLDER,
+                &[],
+                target,
+                overwrite,
+                RestoreCall::DryRun,
+            ),
             false,
         ));
         if overwrite != RestoreOverwrite::Always {
             lines.push(make(
-                restore_args(&plan, target, RestoreOverwrite::Always, RestoreCall::DryRun),
+                restore_args_raw(
+                    SNAPSHOT_ID_PLACEHOLDER,
+                    FOLDER_PLACEHOLDER,
+                    &[],
+                    target,
+                    RestoreOverwrite::Always,
+                    RestoreCall::DryRun,
+                ),
                 false,
             ));
         }
-        lines.push(make(walk_args(&plan, &[]), false));
+        lines.push(make(
+            walk_args_raw(SNAPSHOT_ID_PLACEHOLDER, &[FOLDER_PLACEHOLDER.to_string()]),
+            false,
+        ));
     }
     lines.push(make(
-        restore_args(
-            &plan,
+        restore_args_raw(
+            SNAPSHOT_ID_PLACEHOLDER,
+            FOLDER_PLACEHOLDER,
+            &[],
             target,
             overwrite,
             if ctx.destination.read_only {

@@ -53,8 +53,7 @@ fn m3_acceptance_manual_backup_with_unreachable_destination_does_not_wait() {
         unavailable_status(&Schedule::ManualOnly, &unreachable_destination());
     let (scheduled, _, _) = unavailable_status(
         &Schedule::Daily {
-            hour: 12,
-            minute: 0,
+            time: TimeOfDay::NOON,
         },
         &unreachable_destination(),
     );

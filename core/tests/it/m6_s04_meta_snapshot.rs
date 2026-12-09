@@ -213,7 +213,7 @@ impl Scenario {
         let after = self.key_list(&self.password);
         let new = after.new_since(&before);
         assert_eq!(new.len(), 1, "{}: exactly one key added", self.label);
-        new[0].id.clone()
+        new[0].id.to_string()
     }
 }
 
@@ -328,12 +328,12 @@ fn ac_m6_04_9_meta_snapshot_names_daily_and_recovery_key() {
         assert_written(&run, label);
         let document = parse_meta_document(&sc.dump_latest(), &sc.b1.id).expect("document");
         assert_eq!(
-            document.keys.daily_key_id.as_deref(),
+            document.keys.daily_key_id.as_ref().map(|k| k.as_str()),
             Some(daily_id.as_str()),
             "{label}: (a) the daily key ID"
         );
         assert_eq!(
-            document.keys.recovery_key_id.as_deref(),
+            document.keys.recovery_key_id.as_ref().map(|k| k.as_str()),
             Some(recovery_id.as_str()),
             "{label}: (a) the recovery key ID"
         );
@@ -342,7 +342,7 @@ fn ac_m6_04_9_meta_snapshot_names_daily_and_recovery_key() {
         let old = old_daily_key(std::slice::from_ref(&document), &seen_by_b)
             .map(|entry| entry.id.clone());
         assert_eq!(
-            old.as_deref(),
+            old.as_ref().map(|k| k.as_str()),
             Some(daily_id.as_str()),
             "{label}: (b) instance B recognises the old daily key"
         );
