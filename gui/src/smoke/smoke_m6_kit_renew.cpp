@@ -461,7 +461,7 @@ int kit_removable_media_checks(QQuickWindow* w, const QString& lang, const QStri
             discard_dlg = lookup<QObject>(w, "discardDestDialog");
             return discard_dlg && discard_dlg->property("opened").toBool();
         }, 3000)) {
-        CHECK(16174, QMetaObject::invokeMethod(discard_dlg, "discarded"), "invoke discarded");
+        CHECK(16189, QMetaObject::invokeMethod(discard_dlg, "discarded"), "invoke discarded");
     }
     CHECK(16174, wait_until([&] {
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
@@ -476,7 +476,7 @@ int kit_removable_media_checks(QQuickWindow* w, const QString& lang, const QStri
         "recovery kit row not visible");
     m4::scroll_into_view(kit_row);
     settle(w);
-    CHECK(16175, click_ui_item(w, kit_row, "recovery kit row"), "open recovery kit page");
+    CHECK(16190, click_ui_item(w, kit_row, "recovery kit row"), "open recovery kit page");
     QObject* create = nullptr;
     CHECK(16176, wait_until([&] {
         finish_incubation(w);
@@ -491,7 +491,7 @@ int kit_removable_media_checks(QQuickWindow* w, const QString& lang, const QStri
     CHECK(16178, page_media_btn && page_media_btn->isVisible(), "kitPageSaveMediaButton visible");
     m4::scroll_into_view(page_media_btn);
     settle(w);
-    CHECK(16178, click_ui_item(w, page_media_btn, "Save to Removable Media on kit page"),
+    CHECK(16191, click_ui_item(w, page_media_btn, "Save to Removable Media on kit page"),
         "kitPageSaveMediaButton");
     QQuickItem* page_row1 = nullptr;
     CHECK(16179, wait_until([&] {
