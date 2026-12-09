@@ -16,6 +16,13 @@ export interface DocOutline {
   readonly h2Headings: DocHeading[];
 }
 
+const BLOCK_HTML_START_RE =
+  /^[ ]{0,3}<(?:\/?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|pre|script|search|section|style|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?:[\s/>]|$)|!)/i;
+
+const ATX_HEADING_RE = /^[ ]{0,3}#{1,6}(?:[ \t]|$)/;
+const LIST_OR_QUOTE_RE = /^[ ]{0,3}(?:>|[-*+](?:[ \t]|$)|\d+[.)](?:[ \t]|$))/;
+const SETEXT_UNDERLINE_RE = /^[ ]{0,3}(?:=+|-+)[ \t]*$/;
+
 export function slugifyHeading(text: string): string {
   return text
     .trim()
@@ -101,22 +108,47 @@ function isThematicBreak(line: string): boolean {
   return count >= 3;
 }
 
+function findExactBackticks(text: string, from: number, count: number): number {
+  const ticks = "`".repeat(count);
+  let idx = text.indexOf(ticks, from);
+  while (idx !== -1 && (text[idx - 1] === "`" || text[idx + count] === "`")) {
+    idx = text.indexOf(ticks, idx + 1);
+  }
+  return idx;
+}
+
 function stripCommentsOnLine(
   line: string,
   inComment: boolean,
-): { readonly text: string; readonly inComment: boolean } {
+  openTicks: number,
+  paraRest: string,
+): { readonly text: string; readonly inComment: boolean; readonly openTicks: number } {
   let out = "";
   let i = 0;
   let comment = inComment;
+  let ticksOpen = openTicks;
 
   while (i < line.length) {
     if (comment) {
       const end = line.indexOf("-->", i);
       if (end === -1) {
-        return { text: out, inComment: true };
+        return { text: out, inComment: true, openTicks: 0 };
       }
       comment = false;
       i = end + 3;
+      continue;
+    }
+
+    if (ticksOpen > 0) {
+      const closeIdx = findExactBackticks(line, i, ticksOpen);
+      if (closeIdx === -1) {
+        out += line.slice(i);
+        return { text: out, inComment: false, openTicks: ticksOpen };
+      }
+      const spanEnd = closeIdx + ticksOpen;
+      out += line.slice(i, spanEnd);
+      ticksOpen = 0;
+      i = spanEnd;
       continue;
     }
 
@@ -132,21 +164,18 @@ function stripCommentsOnLine(
         tickEnd += 1;
       }
       const tickCount = tickEnd - i;
-      const ticks = "`".repeat(tickCount);
-      let closeIdx = line.indexOf(ticks, tickEnd);
-      while (
-        closeIdx !== -1 &&
-        (line[closeIdx - 1] === "`" || line[closeIdx + tickCount] === "`")
-      ) {
-        closeIdx = line.indexOf(ticks, closeIdx + 1);
-      }
+      const closeIdx = findExactBackticks(line, tickEnd, tickCount);
       if (closeIdx !== -1) {
         const spanEnd = closeIdx + tickCount;
         out += line.slice(i, spanEnd);
         i = spanEnd;
         continue;
       }
-      out += ticks;
+      if (paraRest !== "" && findExactBackticks(paraRest, 0, tickCount) !== -1) {
+        out += line.slice(i);
+        return { text: out, inComment: false, openTicks: tickCount };
+      }
+      out += line.slice(i, tickEnd);
       i = tickEnd;
       continue;
     }
@@ -162,7 +191,7 @@ function stripCommentsOnLine(
       }
       const end = line.indexOf("-->", i + 4);
       if (end === -1) {
-        return { text: out, inComment: true };
+        return { text: out, inComment: true, openTicks: 0 };
       }
       i = end + 3;
       continue;
@@ -172,17 +201,20 @@ function stripCommentsOnLine(
     i += 1;
   }
 
-  return { text: out, inComment: false };
+  return { text: out, inComment: false, openTicks: ticksOpen };
 }
 
 function maskBlockCodeAndComments(body: string): string {
+  const lines = body.split("\n");
   const out: string[] = [];
   let fenceChar = "";
   let fenceLen = 0;
   let inComment = false;
+  let openTicks = 0;
   let canIndentCode = true;
 
-  for (const line of body.split("\n")) {
+  for (let idx = 0; idx < lines.length; idx += 1) {
+    const line = lines[idx] ?? "";
     if (fenceLen > 0) {
       const closeMatch = /^[ ]{0,3}(`{3,}|~{3,})[ \t]*$/.exec(line);
       if (
@@ -194,11 +226,12 @@ function maskBlockCodeAndComments(body: string): string {
         fenceLen = 0;
       }
       out.push("");
+      openTicks = 0;
       canIndentCode = true;
       continue;
     }
 
-    if (!inComment) {
+    if (!inComment && openTicks === 0) {
       const openFence = /^[ ]{0,3}(`{3,}|~{3,})(.*)$/.exec(line);
       if (openFence?.[1] !== undefined) {
         const marker = openFence[1];
@@ -212,18 +245,51 @@ function maskBlockCodeAndComments(body: string): string {
         }
       }
 
-      if (canIndentCode && /^(?: {4}|\t)/.test(line)) {
+      if (canIndentCode && /^(?: {4}| {0,3}\t)/.test(line)) {
         out.push("");
         continue;
       }
     }
 
-    const stripped = stripCommentsOnLine(line, inComment);
+    let paraRest = "";
+    if (
+      !inComment &&
+      openTicks === 0 &&
+      line.includes("`") &&
+      !ATX_HEADING_RE.test(line) &&
+      !BLOCK_HTML_START_RE.test(line)
+    ) {
+      const restLines: string[] = [];
+      for (let j = idx + 1; j < lines.length; j += 1) {
+        const nextLine = lines[j] ?? "";
+        if (
+          nextLine.trim() === "" ||
+          ATX_HEADING_RE.test(nextLine) ||
+          BLOCK_HTML_START_RE.test(nextLine) ||
+          isThematicBreak(nextLine)
+        ) {
+          break;
+        }
+        restLines.push(nextLine);
+      }
+      paraRest = restLines.join("\n");
+    }
+
+    const stripped = stripCommentsOnLine(line, inComment, openTicks, paraRest);
     inComment = stripped.inComment;
+    openTicks = stripped.openTicks;
     out.push(stripped.text);
+
     const trimmed = stripped.text.trim();
-    const isAtx = /^[ ]{0,3}#{1,6}[ \t]/.test(stripped.text);
-    canIndentCode = trimmed === "" || isAtx || isThematicBreak(stripped.text);
+    const isBlockBoundary =
+      trimmed === "" ||
+      ATX_HEADING_RE.test(stripped.text) ||
+      SETEXT_UNDERLINE_RE.test(stripped.text) ||
+      isThematicBreak(stripped.text);
+    if (isBlockBoundary) {
+      openTicks = 0;
+    }
+    canIndentCode = isBlockBoundary;
   }
   return out.join("\n");
 }
@@ -260,7 +326,7 @@ function normalizeSetextHeadings(body: string): string {
       continue;
     }
 
-    if (/^[ ]{0,3}(?:>|[-*+][ \t]|\d+[.)][ \t])/.test(line)) {
+    if (LIST_OR_QUOTE_RE.test(line)) {
       flushPara();
       out.push(line);
       inListOrQuote = true;
@@ -274,7 +340,7 @@ function normalizeSetextHeadings(body: string): string {
     }
 
     const isBlockStarter =
-      isThematicBreak(line) || /^[ ]{0,3}(?:#{1,6}[ \t]|<[a-zA-Z!/])/.test(line);
+      isThematicBreak(line) || ATX_HEADING_RE.test(line) || BLOCK_HTML_START_RE.test(line);
     if (isBlockStarter) {
       flushPara();
       out.push(line);
@@ -302,14 +368,7 @@ function maskInlineCodeInSegment(segment: string): string {
         tickEnd += 1;
       }
       const tickCount = tickEnd - i;
-      const ticks = "`".repeat(tickCount);
-      let closeIdx = segment.indexOf(ticks, tickEnd);
-      while (
-        closeIdx !== -1 &&
-        (segment[closeIdx - 1] === "`" || segment[closeIdx + tickCount] === "`")
-      ) {
-        closeIdx = segment.indexOf(ticks, closeIdx + 1);
-      }
+      const closeIdx = findExactBackticks(segment, tickEnd, tickCount);
       if (closeIdx !== -1) {
         const spanEnd = closeIdx + tickCount;
         // Preserve newlines inside masked spans so line boundaries stay intact.
@@ -317,7 +376,7 @@ function maskInlineCodeInSegment(segment: string): string {
         i = spanEnd;
         continue;
       }
-      out += ticks;
+      out += segment.slice(i, tickEnd);
       i = tickEnd;
       continue;
     }
@@ -331,6 +390,7 @@ function maskParagraphInlineCode(body: string): string {
   const lines = body.split("\n");
   const out: string[] = [];
   let para: string[] = [];
+  let inHtmlBlock = false;
 
   const flushPara = () => {
     if (para.length === 0) {
@@ -342,13 +402,38 @@ function maskParagraphInlineCode(body: string): string {
 
   for (const line of lines) {
     const isBlank = line.trim() === "";
-    const isAtx = /^[ ]{0,3}#{1,6}[ \t]/.test(line);
-    if (isBlank || isAtx) {
+    if (isBlank) {
+      flushPara();
+      inHtmlBlock = false;
+      out.push(line);
+      continue;
+    }
+
+    if (inHtmlBlock) {
+      out.push(line);
+      continue;
+    }
+
+    if (BLOCK_HTML_START_RE.test(line)) {
+      flushPara();
+      inHtmlBlock = true;
+      out.push(line);
+      continue;
+    }
+
+    if (ATX_HEADING_RE.test(line) || isThematicBreak(line)) {
       flushPara();
       out.push(line);
-    } else {
-      para.push(line);
+      continue;
     }
+
+    if (LIST_OR_QUOTE_RE.test(line)) {
+      flushPara();
+      para.push(line);
+      continue;
+    }
+
+    para.push(line);
   }
   flushPara();
   return out.join("\n");
@@ -373,14 +458,7 @@ function splitInlineCodeSpans(
         tickEnd += 1;
       }
       const tickCount = tickEnd - i;
-      const ticks = "`".repeat(tickCount);
-      let closeIdx = text.indexOf(ticks, tickEnd);
-      while (
-        closeIdx !== -1 &&
-        (text[closeIdx - 1] === "`" || text[closeIdx + tickCount] === "`")
-      ) {
-        closeIdx = text.indexOf(ticks, closeIdx + 1);
-      }
+      const closeIdx = findExactBackticks(text, tickEnd, tickCount);
       if (closeIdx !== -1) {
         if (buf !== "") {
           parts.push({ isCode: false, text: buf });
@@ -399,7 +477,7 @@ function splitInlineCodeSpans(
         i = closeIdx + tickCount;
         continue;
       }
-      buf += ticks;
+      buf += text.slice(i, tickEnd);
       i = tickEnd;
       continue;
     }
