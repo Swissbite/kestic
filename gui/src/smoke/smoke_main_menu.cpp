@@ -383,6 +383,7 @@ int scenario_handbook_f1(const Ctx& c) {
         about->requestActivate();
         wait_until([&] { return about->isActive(); }, 1000);
         CHECK(18110, escape_about(w), "(c) Escape did not close aboutWindow");
+        finish_incubation(w);
         return 0;
     }
 
@@ -460,6 +461,7 @@ int scenario_handbook_f1(const Ctx& c) {
     CHECK_EQ(18075, read_url_log(log_path).constLast(), expected_url, "(b) F1 Wizard URL");
     finish_incubation(w);
     CHECK_RC(shot(w, c.out_path, 18112));
+    finish_incubation(w);
     return 0;
 }
 

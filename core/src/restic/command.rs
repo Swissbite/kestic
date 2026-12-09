@@ -51,8 +51,8 @@ pub fn redact_secrets(text: &str, secrets: &[&str]) -> String {
             {
                 forms.push(inner.to_string());
             }
-            for raw_prefix in ["", "x ", "x\\"] {
-                for raw_suffix in ["", " x", "\\x"] {
+            for raw_prefix in ["", "$x", "x ", "x\\"] {
+                for raw_suffix in ["", "$x", " x", "\\x"] {
                     if raw_prefix.is_empty() && raw_suffix.is_empty() {
                         continue;
                     }
@@ -91,12 +91,14 @@ pub fn redact_secrets(text: &str, secrets: &[&str]) -> String {
 fn strip_shlex_affixes<'a>(quoted: &'a str, raw_prefix: &str, raw_suffix: &str) -> Option<&'a str> {
     let after_prefix = match raw_prefix {
         "" => quoted,
+        "$x" => quoted.strip_prefix("'$x")?,
         "x " => quoted.strip_prefix("'x ")?,
         "x\\" => quoted.strip_prefix("\"x\\\\")?,
         _ => return None,
     };
     match raw_suffix {
         "" => Some(after_prefix),
+        "$x" => after_prefix.strip_suffix("$x'"),
         " x" => after_prefix
             .strip_suffix(" x'")
             .or_else(|| after_prefix.strip_suffix(" x\"")),

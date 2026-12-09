@@ -289,13 +289,17 @@ fn redact_secret_assignments_and_auth_with(text: &str, treat_value_as_secret: bo
         };
         if let Some(delim) = multiline_delim {
             if let Some(close_end) = find_multiline_close(line, delim) {
+                let rest = &line[close_end..];
+                if let Some(name) = extract_toml_env_name(rest.trim()) {
+                    env_var_name = Some(name);
+                }
+                let env_secret =
+                    treat_value_as_secret || env_var_name.as_deref().is_some_and(counts_as_secret);
+                let (redacted_rest, reopened) = redact_line_with_multiline(rest, env_secret);
                 out.push_str(delim);
-                out.push_str(&redact_assignment_line(
-                    &line[close_end..],
-                    treat_value_as_secret,
-                ));
+                out.push_str(&redacted_rest);
                 out.push_str(nl);
-                multiline_delim = None;
+                multiline_delim = reopened;
             }
             continue;
         }
@@ -391,16 +395,20 @@ fn extract_toml_env_name(trimmed: &str) -> Option<String> {
     None
 }
 
-fn authorization_quote_len(line: &str, word_start: usize, after: &str) -> Option<usize> {
-    if line[..word_start].ends_with("\\\"") && after.starts_with("\\\"") {
-        Some(2)
-    } else if (line[..word_start].ends_with('"') && after.starts_with('"'))
-        || (line[..word_start].ends_with('\'') && after.starts_with('\''))
-    {
-        Some(1)
-    } else {
-        None
-    }
+fn is_unquoted_authorization_lhs(prefix: &str) -> bool {
+    let t = prefix.trim_end_matches([' ', '\t']);
+    let len = "authorization".len();
+    let Some(start) = t.len().checked_sub(len) else {
+        return false;
+    };
+    let Some(tail) = t.get(start..) else {
+        return false;
+    };
+    tail.eq_ignore_ascii_case("authorization")
+        && t[..start]
+            .chars()
+            .next_back()
+            .is_none_or(|c| !c.is_ascii_alphanumeric() && c != '_')
 }
 
 fn redacted_auth_value(val_tail: &str) -> (String, usize) {
@@ -452,57 +460,58 @@ fn redacted_auth_value(val_tail: &str) -> (String, usize) {
     }
 }
 
-fn redact_authorization_fields(line: &str) -> String {
+fn redact_colon_secret_fields(line: &str, env_secret: bool) -> String {
     let mut out = String::with_capacity(line.len());
     let mut cursor = 0;
-    while let Some(rel) = find_ascii_case_insensitive(&line[cursor..], "authorization") {
-        let word_start = cursor + rel;
-        let word_end = word_start + "authorization".len();
-        let after = &line[word_end..];
-        if let Some(qlen) = authorization_quote_len(line, word_start, after) {
-            let rest_after_quote = &after[qlen..];
-            let ws1: usize = rest_after_quote
-                .chars()
-                .take_while(|c| matches!(c, ' ' | '\t'))
-                .map(char::len_utf8)
-                .sum();
-            if let Some(after_colon) = rest_after_quote[ws1..].strip_prefix(':') {
-                let ws2: usize = after_colon
-                    .chars()
-                    .take_while(|c| matches!(c, ' ' | '\t'))
-                    .map(char::len_utf8)
-                    .sum();
-                let (rep, consumed) = redacted_auth_value(&after_colon[ws2..]);
-                if consumed > 0 {
-                    let prefix_end = word_end + qlen + ws1 + 1 + ws2;
-                    out.push_str(&line[cursor..prefix_end]);
-                    out.push_str(&rep);
-                    cursor = prefix_end + consumed;
-                    continue;
-                }
-            }
-        }
-        let ws1: usize = after
+    while let Some(rel_colon) = line[cursor..].find(':') {
+        let colon_idx = cursor + rel_colon;
+        let lhs = &line[cursor..colon_idx];
+        let after_colon = &line[colon_idx + 1..];
+        let ws2: usize = after_colon
             .chars()
             .take_while(|c| matches!(c, ' ' | '\t'))
             .map(char::len_utf8)
             .sum();
-        if after[ws1..].starts_with(':') {
-            let prefix_end = word_end + ws1 + 1;
-            out.push_str(&line[cursor..prefix_end]);
+        let val_tail = &after_colon[ws2..];
+        if let Some(key) = extract_quoted_key(lhs.trim_end_matches([' ', '\t'])) {
+            let (rep, consumed) = if key.eq_ignore_ascii_case("authorization") {
+                redacted_auth_value(val_tail)
+            } else if is_assignment_secret_key(key, env_secret) {
+                if val_tail.starts_with('[') {
+                    redacted_auth_value(val_tail)
+                } else if val_tail.starts_with("\"\"\"")
+                    || val_tail.starts_with("'''")
+                    || quoted_value_end(val_tail).is_some()
+                {
+                    redacted_rhs_token(val_tail)
+                } else {
+                    (String::new(), 0)
+                }
+            } else {
+                (String::new(), 0)
+            };
+            if consumed > 0 {
+                let prefix_end = colon_idx + 1 + ws2;
+                out.push_str(&line[cursor..prefix_end]);
+                out.push_str(&rep);
+                cursor = prefix_end + consumed;
+                continue;
+            }
+        } else if is_unquoted_authorization_lhs(lhs) {
+            out.push_str(&line[cursor..=colon_idx]);
             out.push(' ');
             out.push_str(DIAGNOSTIC_REDACTED);
             return out;
         }
-        out.push_str(&line[cursor..word_end]);
-        cursor = word_end;
+        out.push_str(&line[cursor..=colon_idx]);
+        cursor = colon_idx + 1;
     }
     out.push_str(&line[cursor..]);
     out
 }
 
 fn redact_assignment_line(line: &str, env_secret: bool) -> String {
-    let line_owned = redact_authorization_fields(line);
+    let line_owned = redact_colon_secret_fields(line, env_secret);
     let line = line_owned.as_str();
     let mut out = String::with_capacity(line.len());
     let mut cursor = 0;
@@ -539,29 +548,41 @@ fn redact_assignment_line(line: &str, env_secret: bool) -> String {
     out
 }
 
+fn extract_quoted_key(trimmed: &str) -> Option<&str> {
+    let valid_boundary = |before: &str| {
+        before.is_empty()
+            || before.chars().next_back().is_some_and(|c| {
+                c.is_whitespace() || matches!(c, ',' | ';' | '{' | '(' | '[' | '"' | '\'')
+            })
+    };
+    if let Some(before_close) = trimmed.strip_suffix("\\\"") {
+        let open = before_close.rfind("\\\"")?;
+        if valid_boundary(&before_close[..open]) {
+            let key = &before_close[open + 2..];
+            return (!key.is_empty()).then_some(key);
+        }
+        return None;
+    }
+    let q = trimmed
+        .chars()
+        .next_back()
+        .filter(|c| matches!(c, '"' | '\''))?;
+    let inner_end = trimmed.len() - 1;
+    let open = trimmed[..inner_end].rfind(q)?;
+    if valid_boundary(&trimmed[..open]) {
+        let key = &trimmed[open + 1..inner_end];
+        return (!key.is_empty()).then_some(key);
+    }
+    None
+}
+
 fn extract_key_before_eq(prefix: &str) -> Option<&str> {
     let trimmed = prefix.trim_end_matches([' ', '\t']);
     if trimmed.is_empty() {
         return None;
     }
-    if let Some(q) = trimmed
-        .chars()
-        .next_back()
-        .filter(|c| matches!(c, '"' | '\''))
-    {
-        let inner_end = trimmed.len() - 1;
-        let open = trimmed[..inner_end].rfind(q)?;
-        let before = &trimmed[..open];
-        let valid_boundary = before.is_empty()
-            || before
-                .chars()
-                .next_back()
-                .is_some_and(|c| c.is_whitespace() || matches!(c, ',' | ';' | '{' | '(' | '['));
-        if !valid_boundary {
-            return None;
-        }
-        let key = &trimmed[open + 1..inner_end];
-        return (!key.is_empty()).then_some(key);
+    if trimmed.ends_with('"') || trimmed.ends_with('\'') {
+        return extract_quoted_key(trimmed);
     }
     let start = trimmed
         .rfind(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '_' | '-' | '.'))
@@ -622,12 +643,6 @@ fn redacted_rhs_token(tail: &str) -> (String, usize) {
     } else {
         (DIAGNOSTIC_REDACTED.to_string(), end)
     }
-}
-
-fn find_ascii_case_insensitive(haystack: &str, needle: &str) -> Option<usize> {
-    haystack
-        .to_ascii_lowercase()
-        .find(&needle.to_ascii_lowercase())
 }
 
 fn is_assignment_secret_key(key: &str, env_secret: bool) -> bool {

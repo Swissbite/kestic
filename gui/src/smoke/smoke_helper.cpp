@@ -1066,8 +1066,8 @@ bool finish_incubation(QQmlEngine* engine) {
     }
     QElapsedTimer elapsed;
     elapsed.start();
-    while (controller->incubatingObjectCount() > 0 && elapsed.elapsed() < 2000) {
-        controller->incubateFor(10);
+    while (controller->incubatingObjectCount() > 0 && elapsed.elapsed() < 5000) {
+        controller->incubateFor(20);
     }
     return controller->incubatingObjectCount() == 0;
 }

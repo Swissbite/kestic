@@ -677,64 +677,63 @@ fn ac_m7_425_4_rejects_non_local_urls() {
         at_before_slash_err.0, "smb://nas/diag.txt",
         "AC-M7-425-4: @-before-/ error keeps host/path"
     );
+
+    let port_url_with_at_dir =
+        resolve_diagnostic_save_path("smb://nas.local:445/user@dir/file.txt")
+            .expect_err("smb:// URL with port and @ in subfolder rejected");
+    assert_eq!(
+        port_url_with_at_dir.0, "smb://nas.local:445/user@dir/file.txt",
+        "AC-M7-425-4: port URL must preserve @ in path directory: {}",
+        port_url_with_at_dir.0
+    );
+
+    let pathless_digit_slash_err =
+        resolve_diagnostic_save_path("smb://alice:1234/s3cr3t@nas.local")
+            .expect_err("pathless smb:// URL with digits/slash password rejected");
+    assert!(
+        !pathless_digit_slash_err.0.contains("s3cr3t"),
+        "AC-M7-425-4: pathless digits/slash password must be redacted: {}",
+        pathless_digit_slash_err.0
+    );
+    assert_eq!(
+        pathless_digit_slash_err.0, "smb://nas.local",
+        "AC-M7-425-4: pathless digits/slash URL reduces to host"
+    );
+
+    let pathless_at_slash_err =
+        resolve_diagnostic_save_path("smb://alice:p1@p2/p3Secret@nas.local")
+            .expect_err("pathless smb:// URL with @-before-/ password rejected");
+    assert!(
+        !pathless_at_slash_err.0.contains("p3Secret"),
+        "AC-M7-425-4: pathless @-before-/ password must be redacted: {}",
+        pathless_at_slash_err.0
+    );
+    assert_eq!(
+        pathless_at_slash_err.0, "smb://nas.local",
+        "AC-M7-425-4: pathless @-before-/ URL reduces to host"
+    );
+
+    let path_at_after_user =
+        resolve_diagnostic_save_path("smb://user:UserPwAt@nas.local/share/user@file.txt")
+            .expect_err("smb:// URL with credentials and @ in filename rejected");
+    assert!(
+        !path_at_after_user.0.contains("UserPwAt"),
+        "AC-M7-425-4: credential before host must be redacted: {}",
+        path_at_after_user.0
+    );
+    assert_eq!(
+        path_at_after_user.0, "smb://nas.local/share/user@file.txt",
+        "AC-M7-425-4: path filename containing @ remains intact after host"
+    );
 }
 
-/// AC-M7-425-2, AC-M7-425-3: regression cases for UTF-8 backslash escapes in multiline TOML,
-/// internal unescaped quotes, quoted/escaped query parameters, shell/JSON assignments, mixed
-/// `shlex` quoting, `Authorization` forms, URL edge cases, and broken `config.toml` constructs.
-#[test]
-fn ac_m7_425_2_and_3_utf8_quote_url_shlex_and_config_redaction_regressions() {
+fn regression_report(
+    journal_lines: Vec<String>,
+    config: DiagnosticConfigSource,
+    extra_secrets: &[&str],
+) -> String {
     let clock = FakeClock::new(datetime!(2026-12-09 15:00:00 UTC));
-    let mixed_shlex_1 = "a!b\\c";
-    let mixed_shlex_2 = "a\\b$c";
-    let mixed_shlex_3 = "-'abc$def";
-
-    let raw_broken = [
-        r#"password = """\ä""""#,
-        r#"password = """\ä_SecUtf8Single_""""#,
-        "password = \"\"\"\n\\ä\n_SecUtf8Multi_\n\"\"\"",
-        r#"password = "pre"MidSecret123"post""#,
-        r#""password" = "QuotedKeySec""#,
-        r#"'value' = 'SingleQuotedValueSec'"#,
-        "\"name\" = \"CUSTOM_SECRET_ENV\" # inline comment\n\"value\" = \"\"\"\nInlineMultilineSec\n\"\"\"",
-        "env = { name = \"INLINE_TOKEN\", value = \"\"\"\nInlineTableMultiSec\n\"\"\" }",
-        "[invalid",
-    ]
-    .join("\n");
-
-    let parse_err_snippet =
-        "5 | value = \"ParseErrInlineSecret\"\n  |         ^^^^^^^^^^^^^^^^^^^^^^^^";
-
-    let journal_lines = vec![
-        r#"https://nas.local?token="QueryDqSecret""#.to_string(),
-        "https://nas.local?token='QuerySqSecret'".to_string(),
-        r#"{"url":"https://nas.local?token=\"QueryJsonSecret\""}"#.to_string(),
-        r#"msg="AWS_SECRET_ACCESS_KEY='pa'\''ShellAssignSecret'""#.to_string(),
-        r#"err="password=\"JsonEscAssignSecret\"""#.to_string(),
-        r#"{"Authorization": 'pa'\''AuthSqSecret'}"#.to_string(),
-        r#"{\"Authorization\":\"Bearer AuthJsonEscSecret\",\"ok\":true}"#.to_string(),
-        r#"{"Authorization": Bearer AuthUnquotedSecret, "ok": true}"#.to_string(),
-        r#"{"Authorization": ["Bearer AuthArraySecret"]}"#.to_string(),
-        r#"Authorization = "Bearer AuthAssignSecret""#.to_string(),
-        "https://alice:1234 DigitSpaceSecret@nas.local/repo".to_string(),
-        r#"https://alice:1234"DigitQuoteSecret"@nas.local/repo"#.to_string(),
-        "https://alice:UrlPassOne@nas.local/repo bob@example.org/docs".to_string(),
-        "https://[::1]:8000/repo contact@example.org".to_string(),
-        "(https://alice:sec retParen@nas.local)".to_string(),
-        "<https://alice:sec retAngle@nas.local>".to_string(),
-        "url=https://alice:sec retComma@nas.local,mode=1".to_string(),
-        "https://alice://SchemeInPassSecret@nas.local/repo".to_string(),
-        "https://alice@corp:sec retAtUser@nas.local/repo".to_string(),
-        "https://alice:-a@b/cAtBeforeSlashSecret@nas.local/repo".to_string(),
-        format!(
-            "shlex1: {}",
-            quote_shell(&format!("err: {mixed_shlex_1} done"))
-        ),
-        format!("shlex2: {}", quote_shell(&format!("--arg={mixed_shlex_2}"))),
-        format!("shlex3: {}", quote_shell(&format!("dir\\{mixed_shlex_3}"))),
-    ];
-
-    let report = build_diagnostic_report(
+    build_diagnostic_report(
         &DiagnosticReportInput {
             generated_at: clock.now_utc(),
             gui_build: None,
@@ -750,23 +749,80 @@ fn ac_m7_425_2_and_3_utf8_quote_url_shlex_and_config_redaction_regressions() {
                 truncated: false,
             }),
             runs: Vec::new(),
-            config: DiagnosticConfigSource::Unreadable {
-                error: parse_err_snippet.to_string(),
-                raw_content: Some(raw_broken),
-            },
+            config,
         },
-        &[mixed_shlex_1, mixed_shlex_2, mixed_shlex_3],
+        extra_secrets,
+    )
+}
+
+/// AC-M7-425-2, AC-M7-425-3: regression cases for UTF-8 backslash escapes in multiline TOML,
+/// multiline chaining, internal unescaped quotes, JSON-escaped keys/values, `Authorization` forms,
+/// and unreadable `config.toml` constructs.
+#[test]
+fn ac_m7_425_2_and_3_utf8_quote_json_and_config_redaction_regressions() {
+    let raw_broken = [
+        r#"password = """\ä""""#,
+        r#"password = """\ä_SecUtf8Single_""""#,
+        "password = \"\"\"\n\\ä\n_SecUtf8Multi_\n\"\"\"",
+        "password = \"\"\"\nFirstMultiChain\n\"\"\", token = \"\"\"\nSecondMultiChain\n\"\"\"",
+        r#"password = "pre"MidSecret123"post""#,
+        r#""password" = "QuotedKeySec""#,
+        r#"'value' = 'SingleQuotedValueSec'"#,
+        "\"name\" = \"CUSTOM_SECRET_ENV\" # inline comment\n\"value\" = \"\"\"\nInlineMultilineSec\n\"\"\"",
+        "env = { name = \"INLINE_TOKEN\", value = \"\"\"\nInlineTableMultiSec\n\"\"\" }",
+        "[invalid",
+    ]
+    .join("\n");
+
+    let parse_err_snippet = [
+        r#"5 | value = "ParseErrInlineSecret""#,
+        r#"{"err":"\"value\"=\"ParseErrQuotedKey\""}"#,
+        "  |         ^^^^^^^^^^^^^^^^^^^^^^^^",
+    ]
+    .join("\n");
+
+    let journal_lines = vec![
+        r#"https://nas.local?token="QueryDqSecret""#.to_string(),
+        "https://nas.local?token='QuerySqSecret'".to_string(),
+        r#"{"url":"https://nas.local?token=\"QueryJsonSecret\""}"#.to_string(),
+        r#"msg="AWS_SECRET_ACCESS_KEY='pa'\''ShellAssignSecret'""#.to_string(),
+        r#"err="password=\"JsonEscAssignSecret\"""#.to_string(),
+        r#"{"err":"\"password\" = \"JsonQuotedKeySecret\""}"#.to_string(),
+        r#"{"msg":"password=\"My\\\"InnerEscSecret\""}"#.to_string(),
+        r#"{"token":"UnstoredTok123","secret":true,"password":"UnstoredPw123","ok":true}"#
+            .to_string(),
+        r#"{"Authorization": 'pa'\''AuthSqSecret'}"#.to_string(),
+        r#"{\"Authorization\":\"Bearer AuthJsonEscSecret\",\"ok\":true}"#.to_string(),
+        r#"{"Authorization": Bearer AuthUnquotedSecret, "ok": true}"#.to_string(),
+        r#"{"Authorization": ["Bearer AuthArraySecret"]}"#.to_string(),
+        r#"Authorization = "Bearer AuthAssignSecret""#.to_string(),
+    ];
+
+    let report = regression_report(
+        journal_lines,
+        DiagnosticConfigSource::Unreadable {
+            error: parse_err_snippet,
+            raw_content: Some(raw_broken),
+        },
+        &[],
     );
 
     for leaked in [
         "SecUtf8Single",
         "SecUtf8Multi",
+        "FirstMultiChain",
+        "SecondMultiChain",
         "MidSecret123",
         "QuotedKeySec",
         "SingleQuotedValueSec",
         "InlineMultilineSec",
         "InlineTableMultiSec",
         "ParseErrInlineSecret",
+        "ParseErrQuotedKey",
+        "JsonQuotedKeySecret",
+        "InnerEscSecret",
+        "UnstoredTok123",
+        "UnstoredPw123",
         "QueryDqSecret",
         "QuerySqSecret",
         "QueryJsonSecret",
@@ -777,8 +833,84 @@ fn ac_m7_425_2_and_3_utf8_quote_url_shlex_and_config_redaction_regressions() {
         "AuthUnquotedSecret",
         "AuthArraySecret",
         "AuthAssignSecret",
+    ] {
+        assert!(
+            !report.contains(leaked),
+            "AC-M7-425-2: report must not leak {leaked}:\n{report}"
+        );
+    }
+    assert!(
+        report.contains(r#""secret":true"#),
+        "AC-M7-425-2: bare JSON boolean values under secret-named keys must remain intact"
+    );
+    assert!(
+        report.contains(r#",\"ok\":true"#),
+        "AC-M7-425-2: trailing JSON-escaped keys after Authorization must remain intact"
+    );
+    assert!(
+        report.contains(r#", "ok": true"#),
+        "AC-M7-425-2: trailing JSON keys after unquoted Authorization must remain intact"
+    );
+}
+
+/// AC-M7-425-2: regression cases for URL credential parsing edge cases (`<`, `@`-in-password,
+/// pathless hosts, `[::1]:8000`, `@` in path filenames) and mixed-quote `shlex` forms.
+#[test]
+fn ac_m7_425_2_url_and_shlex_redaction_regressions() {
+    let mixed_shlex_1 = "a!b\\c";
+    let mixed_shlex_2 = "a\\b$c";
+    let mixed_shlex_3 = "-'abc$def";
+    let mixed_shlex_dollar = "-'a_Marker123456_b$c";
+
+    let journal_lines = vec![
+        "https://alice:1234 DigitSpaceSecret@nas.local/repo".to_string(),
+        r#"https://alice:1234"DigitQuoteSecret"@nas.local/repo"#.to_string(),
+        "https://alice:1234<DigitAngleSecret@nas.local".to_string(),
+        "https://alice:1234/a<DigitSlashAngleSecret@nas.local/repo".to_string(),
+        "https://alice:foo@bar _SpaceAtSecret_@nas.local/repo".to_string(),
+        "https://alice:p1@p2/p3PathlessAtSecret@nas.local".to_string(),
+        "https://alice:Sec1@bob/Sec2PathlessHostSecret@nas.local:8000".to_string(),
+        "https://alice:UrlPassOne@nas.local/repo bob@example.org/docs".to_string(),
+        "https://[::1]:8000/repo contact@example.org".to_string(),
+        "smb://nas.local:445/share/user@file.txt".to_string(),
+        "smb://nas.local:445/user@dir/file.txt".to_string(),
+        "(https://alice:sec retParen@nas.local)".to_string(),
+        "<https://alice:sec retAngle@nas.local>".to_string(),
+        "url=https://alice:sec retComma@nas.local,mode=1".to_string(),
+        "https://alice://SchemeInPassSecret@nas.local/repo".to_string(),
+        "https://alice@corp:sec retAtUser@nas.local/repo".to_string(),
+        "https://alice:-a@b/cAtBeforeSlashSecret@nas.local/repo".to_string(),
+        format!(
+            "shlex1: {}",
+            quote_shell(&format!("err: {mixed_shlex_1} done"))
+        ),
+        format!("shlex2: {}", quote_shell(&format!("--arg={mixed_shlex_2}"))),
+        format!("shlex3: {}", quote_shell(&format!("dir\\{mixed_shlex_3}"))),
+        format!(
+            "shlex4: {}",
+            quote_shell(&format!("$DIR/{mixed_shlex_dollar}"))
+        ),
+    ];
+
+    let report = regression_report(
+        journal_lines,
+        DiagnosticConfigSource::Missing,
+        &[
+            mixed_shlex_1,
+            mixed_shlex_2,
+            mixed_shlex_3,
+            mixed_shlex_dollar,
+        ],
+    );
+
+    for leaked in [
         "DigitSpaceSecret",
         "DigitQuoteSecret",
+        "DigitAngleSecret",
+        "DigitSlashAngleSecret",
+        "_SpaceAtSecret_",
+        "p3PathlessAtSecret",
+        "Sec2PathlessHostSecret",
         "UrlPassOne",
         "retParen",
         "retAngle",
@@ -795,6 +927,7 @@ fn ac_m7_425_2_and_3_utf8_quote_url_shlex_and_config_redaction_regressions() {
     assert_no_markerless_secret(&report, mixed_shlex_1, "mixed shlex 1");
     assert_no_markerless_secret(&report, mixed_shlex_2, "mixed shlex 2");
     assert_no_markerless_secret(&report, mixed_shlex_3, "mixed shlex 3");
+    assert_no_markerless_secret(&report, mixed_shlex_dollar, "mixed shlex dollar prefix");
     assert!(
         report.contains("bob@example.org/docs"),
         "AC-M7-425-2: non-secret path after complete URL must remain intact"
@@ -804,11 +937,11 @@ fn ac_m7_425_2_and_3_utf8_quote_url_shlex_and_config_redaction_regressions() {
         "AC-M7-425-2: passwordless IPv6 host:port + email must remain intact"
     );
     assert!(
-        report.contains(r#",\"ok\":true"#),
-        "AC-M7-425-2: trailing JSON-escaped keys after Authorization must remain intact"
+        report.contains("smb://nas.local:445/share/user@file.txt"),
+        "AC-M7-425-2: port URL filename containing @ must remain intact"
     );
     assert!(
-        report.contains(r#", "ok": true"#),
-        "AC-M7-425-2: trailing JSON keys after unquoted Authorization must remain intact"
+        report.contains("smb://nas.local:445/user@dir/file.txt"),
+        "AC-M7-425-2: port URL subfolder containing @ must remain intact"
     );
 }

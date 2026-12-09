@@ -11,7 +11,9 @@ use crate::{build_commit, daemon_version};
 use kestic_core::destination::credentials::{
     SECRET_KIND_REST, SECRET_KIND_S3_ACCESS_KEY, SECRET_KIND_S3_SECRET_KEY,
 };
-use kestic_core::destination::generic::secret_kind as generic_secret_kind;
+use kestic_core::destination::generic::{
+    secret_kind as generic_secret_kind, validate_variable_name,
+};
 use kestic_core::diagnostics::{
     DEFAULT_JOURNAL_DAYS, DiagnosticBuildStamp, DiagnosticConfigSource, DiagnosticReportInput,
     DiagnosticResticInfo, MAX_JOURNAL_LINES, build_diagnostic_report, suggested_filename,
@@ -172,7 +174,7 @@ fn collect_all_secrets(
         kinds.insert(SECRET_KIND_S3_SECRET_KEY.to_string());
         for cmd in &run.commands {
             for env_key in &cmd.env_keys {
-                if !env_key.starts_with("RESTIC_") {
+                if validate_variable_name(env_key).is_ok() {
                     kinds.insert(generic_secret_kind(env_key));
                 }
             }
@@ -354,6 +356,7 @@ mod tests {
             env_keys: vec![
                 "RESTIC_PASSWORD_COMMAND".to_string(),
                 "CUSTOM_FIELD".to_string(),
+                "RESTIC_CUSTOM_TOKEN".to_string(),
             ],
             started_at: clock.now_utc(),
             duration_ms: 10,
@@ -371,6 +374,13 @@ mod tests {
                 &SecretValue::from_str_secret("CustomNonKeywordSecret42"),
             )
             .expect("set generic secret");
+        store
+            .set_secret(
+                older_dest.id.as_str(),
+                &generic_secret_kind("RESTIC_CUSTOM_TOKEN"),
+                &SecretValue::from_str_secret("ResticCustomTokenSecret77"),
+            )
+            .expect("set custom restic secret");
         store
             .set_secret(
                 dest.id.as_str(),
@@ -391,6 +401,10 @@ mod tests {
         assert!(
             raw_values.contains(&"CustomNonKeywordSecret42"),
             "older run custom env secret must be collected even when newer run has no commands"
+        );
+        assert!(
+            raw_values.contains(&"ResticCustomTokenSecret77"),
+            "older run custom RESTIC_* generic env secret must be collected"
         );
         assert!(
             raw_values.contains(&"ConfiguredRepoSecret99"),

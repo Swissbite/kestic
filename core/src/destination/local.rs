@@ -41,6 +41,30 @@ pub(crate) fn kio_address_scheme(text: &str) -> Option<&str> {
     (valid && !scheme.eq_ignore_ascii_case("file")).then_some(scheme)
 }
 
+fn is_valid_display_host(host_part: &str) -> bool {
+    if host_part.is_empty() || !host_part.bytes().any(|b| b.is_ascii_alphanumeric()) {
+        return false;
+    }
+    if host_part.starts_with('[') {
+        return host_part.ends_with(']')
+            || host_part
+                .split_once("]:")
+                .is_some_and(|(_, p)| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()));
+    }
+    if let Some((host, port)) = host_part.split_once(':') {
+        !host.is_empty()
+            && host
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-'))
+            && !port.is_empty()
+            && port.bytes().all(|b| b.is_ascii_digit())
+    } else {
+        host_part
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-'))
+    }
+}
+
 fn find_last_host_slash_at(slice: &str) -> Option<usize> {
     let mut best = None;
     for (rel, _) in slice.match_indices('@') {
@@ -48,17 +72,20 @@ fn find_last_host_slash_at(slice: &str) -> Option<usize> {
         let Some(slash) = host.find('/') else {
             continue;
         };
-        let host_part = &host[..slash];
-        if !host_part.is_empty()
-            && host_part.bytes().any(|b| b.is_ascii_alphanumeric())
-            && host_part
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':' | '[' | ']'))
-        {
+        if is_valid_display_host(&host[..slash]) {
             best = Some(rel);
         }
     }
     best
+}
+
+fn find_trailing_host_at(slice: &str) -> Option<usize> {
+    let (before_at, after_at) = slice.rsplit_once('@')?;
+    if !after_at.contains('/') && is_valid_display_host(after_at) {
+        Some(before_at.len())
+    } else {
+        None
+    }
 }
 
 /// `address` without user name and password (`smb://user:pw@nas/x` → `smb://nas/x`), so it can
@@ -69,20 +96,40 @@ pub(crate) fn address_for_display(address: &str) -> String {
     };
     let authority_end = rest.find('/').unwrap_or(rest.len());
     let authority = &rest[..authority_end];
-    // A password may contain `@` before `/` (`user:p1@p2/p3@nas/x`), so prefer `@<host>/` in tail.
-    if authority.split_once(':').is_some()
-        && let Some(rel) = find_last_host_slash_at(&rest[authority_end..])
-    {
-        return format!("{scheme}://{}", &rest[authority_end + rel + 1..]);
+    if authority.starts_with('[') && authority.contains(']') && !authority.contains('@') {
+        return address.to_string();
     }
-    if let Some(at) = authority.rfind('@') {
-        return format!("{scheme}://{}", &rest[at + 1..]);
-    }
-    if let Some((_, after_colon)) = authority.split_once(':')
-        && !after_colon.is_empty()
-        && !after_colon.bytes().all(|b| b.is_ascii_digit())
-        && let Some(at) = rest.rfind('@')
+    if let Some((user, after_colon)) = authority.split_once(':')
+        && !user.is_empty()
     {
+        let digit_port = !after_colon.is_empty() && after_colon.bytes().all(|b| b.is_ascii_digit());
+        if digit_port
+            && authority_end < rest.len()
+            && !authority.contains('@')
+            && (user.contains('.') || user.eq_ignore_ascii_case("localhost"))
+        {
+            return address.to_string();
+        }
+        if let Some(rel) = find_last_host_slash_at(&rest[authority_end..]) {
+            return format!("{scheme}://{}", &rest[authority_end + rel + 1..]);
+        }
+        let path_tail = &rest[authority_end..];
+        if (authority.rfind('@').is_none()
+            || !path_tail
+                .strip_prefix('/')
+                .unwrap_or(path_tail)
+                .contains('/'))
+            && let Some(rel) = find_trailing_host_at(path_tail)
+        {
+            return format!("{scheme}://{}", &rest[authority_end + rel + 1..]);
+        }
+        if let Some(at) = authority.rfind('@') {
+            return format!("{scheme}://{}", &rest[at + 1..]);
+        }
+        if !digit_port && let Some(at) = rest.rfind('@') {
+            return format!("{scheme}://{}", &rest[at + 1..]);
+        }
+    } else if let Some(at) = authority.rfind('@') {
         return format!("{scheme}://{}", &rest[at + 1..]);
     }
     address.to_string()
