@@ -12,16 +12,15 @@ use common::m3::{FakeSetup, M3DaemonOpts, M3Rig, StdFakes, latest_variant, spawn
 use common::{find_kestic_binary, isolated_secret_store, run_isolated_test};
 use kestic_core::clock::FakeClock;
 use kestic_core::config::{AppConfig, save_config};
-use kestic_core::destination::credentials::{
-    SECRET_KIND_REST, SECRET_KIND_S3_ACCESS_KEY, SECRET_KIND_S3_SECRET_KEY,
-};
-use kestic_core::destination::generic::{EnvVar, secret_kind};
+use kestic_core::destination::generic::EnvVar;
 use kestic_core::diagnostics::{JournalOutput, JournalReader, write_diagnostic_file};
 use kestic_core::keys::recovery_kit::new_kit_passphrase;
-use kestic_core::model::{Backup, CommandRecord, Destination, DestinationKind, Run, Source};
+use kestic_core::model::{
+    Backup, CommandRecord, Destination, DestinationId, DestinationKind, Run, Source,
+};
 use kestic_core::restic::{SECRET_KIND_REPO, quote_shell};
 use kestic_core::run::history::RunHistory;
-use kestic_core::secrets::{SecretError, SecretStore, SecretValue};
+use kestic_core::secrets::{SecretError, SecretKind, SecretStore, SecretValue};
 use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
 use kestic_test_support::gui::{IsolatedEnv, SmokeContext};
 use kestic_test_support::password::{
@@ -136,34 +135,42 @@ struct PartialSecretStore {
 impl SecretStore for PartialSecretStore {
     fn set_secret(
         &self,
-        target_id: &str,
-        kind: &str,
+        target_id: &DestinationId,
+        kind: &SecretKind,
         value: &SecretValue,
     ) -> Result<(), SecretError> {
-        self.entries
-            .lock()
-            .expect("entries")
-            .insert((target_id.to_string(), kind.to_string()), value.clone());
+        self.entries.lock().expect("entries").insert(
+            (target_id.as_str().to_string(), kind.key_name().into_owned()),
+            value.clone(),
+        );
         Ok(())
     }
 
-    fn get_secret(&self, target_id: &str, kind: &str) -> Result<Option<SecretValue>, SecretError> {
-        if target_id == self.failing_dest_id {
+    fn get_secret(
+        &self,
+        target_id: &DestinationId,
+        kind: &SecretKind,
+    ) -> Result<Option<SecretValue>, SecretError> {
+        if target_id.as_str() == self.failing_dest_id {
             return Err((self.failure_kind)());
         }
         Ok(self
             .entries
             .lock()
             .expect("entries")
-            .get(&(target_id.to_string(), kind.to_string()))
+            .get(&(target_id.as_str().to_string(), kind.key_name().into_owned()))
             .cloned())
     }
 
-    fn delete_secret(&self, target_id: &str, kind: &str) -> Result<(), SecretError> {
+    fn delete_secret(
+        &self,
+        target_id: &DestinationId,
+        kind: &SecretKind,
+    ) -> Result<(), SecretError> {
         self.entries
             .lock()
             .expect("entries")
-            .remove(&(target_id.to_string(), kind.to_string()));
+            .remove(&(target_id.as_str().to_string(), kind.key_name().into_owned()));
         Ok(())
     }
 }
@@ -224,27 +231,19 @@ fn seed_destinations_and_history(
 
     let store = isolated_secret_store();
     for (id, kind, val) in [
-        (rest_dest.id.as_str(), SECRET_KIND_REPO, repo_pw.as_str()),
-        (rest_dest.id.as_str(), SECRET_KIND_REST, rest_pw.as_str()),
-        (
-            s3_dest.id.as_str(),
-            SECRET_KIND_S3_ACCESS_KEY,
-            s3_access.as_str(),
-        ),
-        (
-            s3_dest.id.as_str(),
-            SECRET_KIND_S3_SECRET_KEY,
-            s3_secret.as_str(),
-        ),
+        (&rest_dest.id, SecretKind::Repo, repo_pw.as_str()),
+        (&rest_dest.id, SecretKind::Rest, rest_pw.as_str()),
+        (&s3_dest.id, SecretKind::S3AccessKey, s3_access.as_str()),
+        (&s3_dest.id, SecretKind::S3SecretKey, s3_secret.as_str()),
     ] {
         store
-            .set_secret(id, kind, &SecretValue::from_str_secret(val))
+            .set_secret(id, &kind, &SecretValue::from_str_secret(val))
             .expect("store secret");
     }
     store
         .set_secret(
-            generic_dest.id.as_str(),
-            &secret_kind("B2_ACCOUNT_KEY"),
+            &generic_dest.id,
+            &SecretKind::generic_env("B2_ACCOUNT_KEY").expect("var"),
             &SecretValue::from_str_secret(&generic_secret),
         )
         .expect("generic secret");
@@ -633,15 +632,15 @@ fn ac_m7_425_3_unreadable_config_collects_secrets_from_run_history() {
 
             let store = isolated_secret_store();
             for (kind, val) in [
-                (SECRET_KIND_REPO.to_string(), run_repo_pw.as_str()),
+                (SecretKind::Repo, run_repo_pw.as_str()),
+                (SecretKind::S3SecretKey, run_s3_secret.as_str()),
                 (
-                    SECRET_KIND_S3_SECRET_KEY.to_string(),
-                    run_s3_secret.as_str(),
+                    SecretKind::generic_env("B2_ACCOUNT_KEY").expect("var"),
+                    run_env_secret.as_str(),
                 ),
-                (secret_kind("B2_ACCOUNT_KEY"), run_env_secret.as_str()),
             ] {
                 store
-                    .set_secret(d1.id.as_str(), &kind, &SecretValue::from_str_secret(val))
+                    .set_secret(&d1.id, &kind, &SecretValue::from_str_secret(val))
                     .expect("store secret");
             }
 

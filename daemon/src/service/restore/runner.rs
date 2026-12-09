@@ -1082,8 +1082,10 @@ impl DaemonCore {
         let target = RestoreTarget::NewFolder { dir: target_str };
         let check = check_target(&target, ctx.repositories());
         let params = RestoreParams {
-            snapshot_id: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-                .to_owned(),
+            snapshot_id: kestic_core::model::SnapshotId::parse(
+                "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            )
+            .expect("snapshot id"),
             selection: Vec::new(),
             target: Some(target.clone()),
             overwrite: RestoreOverwrite::Always,

@@ -90,32 +90,35 @@ pub(crate) fn change_repository_password_unlocked(
     // removal BEFORE running `key remove` so a crash during removal never loses track of it.
     let pending_old = PendingKeyRemoval {
         key_id: old_entry.id.clone(),
-        user_host: old_entry.user_host(),
+        owner: old_entry.owner.clone(),
         created: old_entry.created.clone(),
     };
     let persisted = record_daily_pending_removal(shared, dest, pending_old);
     clear_offers_for(&mut shared.lock_unpoisoned(), &id);
     super::meta::reset_destination(shared, &dest.id);
 
-    let present = super::recovery_kit::present_staying_keys(dest, &keys_before, &old_entry.id);
+    let present =
+        super::recovery_kit::present_staying_keys(dest, &keys_before, old_entry.id.as_str());
     let has_leftover_duplicates = flow
         .added_keys()
         .iter()
         .any(|entry| entry.id != changed.entry.id);
     let removal = flow.remove_old_daily_key_after_change(&changed, &old_entry, &present);
-    settle_daily_removal(shared, &flow, dest, &old_entry.id, removal).map_err(|err| match err {
-        KeyFlowError::StayingKeyLost => key_flow_err(&err),
-        other => {
-            if persisted && !has_leftover_duplicates {
-                let _ = flow.finish();
+    settle_daily_removal(shared, &flow, dest, old_entry.id.as_str(), removal).map_err(|err| {
+        match err {
+            KeyFlowError::StayingKeyLost => key_flow_err(&err),
+            other => {
+                if persisted && !has_leftover_duplicates {
+                    let _ = flow.finish();
+                }
+                KesticServiceErr::KeyFlowFailed(
+                    KeyFlowCode::OldDailyKeyKept,
+                    format!(
+                        "the new password is active; key {} is still due for removal: {other}",
+                        old_entry.id
+                    ),
+                )
             }
-            KesticServiceErr::KeyFlowFailed(
-                KeyFlowCode::OldDailyKeyKept,
-                format!(
-                    "the new password is active; key {} is still due for removal: {other}",
-                    old_entry.id
-                ),
-            )
         }
     })?;
 
@@ -143,8 +146,10 @@ fn check_or_clear_pending_daily_key(
     let Some(pending) = pending else {
         return Ok(());
     };
-    if keys_before.get(&pending.key_id).is_none() || keys_before.current().id == pending.key_id {
-        clear_daily_pending_removal(shared, dest, &pending.key_id);
+    if keys_before.get(pending.key_id.as_str()).is_none()
+        || keys_before.current().id == pending.key_id
+    {
+        clear_daily_pending_removal(shared, dest, pending.key_id.as_str());
         return Ok(());
     }
     Err(KesticServiceErr::KeyFlowFailed(
@@ -177,7 +182,7 @@ fn record_left_over_if_present(
     };
     let pending = PendingKeyRemoval {
         key_id: entry.id.clone(),
-        user_host: entry.user_host(),
+        owner: entry.owner.clone(),
         created: entry.created.clone(),
     };
     if !record_daily_pending_removal(shared, dest, pending) {
@@ -189,7 +194,7 @@ fn record_left_over_if_present(
             ),
         ));
     }
-    Ok(Some(entry.id.clone()))
+    Ok(Some(entry.id.as_str().to_owned()))
 }
 
 fn record_daily_pending_removal(
@@ -227,7 +232,7 @@ pub(super) fn clear_daily_pending_removal(
     if target
         .daily_key_pending_removal
         .as_ref()
-        .is_none_or(|p| p.key_id != key_id)
+        .is_none_or(|p| p.key_id.as_str() != key_id)
     {
         return;
     }
@@ -285,7 +290,7 @@ fn take_back_change_key(
             dest,
             PendingKeyRemoval {
                 key_id: entry.id.clone(),
-                user_host: entry.user_host(),
+                owner: entry.owner.clone(),
                 created: entry.created.clone(),
             },
         ),

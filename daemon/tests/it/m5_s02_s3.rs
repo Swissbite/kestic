@@ -21,9 +21,8 @@ use common::{
     CapturedKesticSignal, KesticSignalCollector, isolated_secret_store, run_isolated_test,
 };
 use kestic_core::destination::DEFAULT_CONNECT_TIMEOUT;
-use kestic_core::destination::credentials::{SECRET_KIND_S3_ACCESS_KEY, SECRET_KIND_S3_SECRET_KEY};
 use kestic_core::model::{Backup, BackupId, Destination, DestinationKind, RunStatus, Source};
-use kestic_core::secrets::SecretStore;
+use kestic_core::secrets::{SecretKind, SecretStore};
 use kestic_daemon::dbus_api::{BackendSecrets, KESTIC_INTERFACE_V1, KESTIC_OBJECT_PATH};
 use kestic_i18n::codes::{BlockedReason, ConnectionNoteCode, ConnectionTestCode};
 use kestic_i18n::messages::{UiText, connection_test_text};
@@ -229,19 +228,19 @@ fn ac_m5_02_2_keys_only_in_secret_service_and_never_in_restic_arguments() {
                 );
                 // (c)
                 let store = isolated_secret_store();
-                let stored = |kind: &str| {
+                let stored = |kind: &SecretKind| {
                     store
-                        .get_secret(dest.id.as_str(), kind)
+                        .get_secret(&dest.id, kind)
                         .expect("read Secret Service")
                         .map(|v| v.as_str().expect("utf-8").to_string())
                 };
                 assert!(
-                    stored(SECRET_KIND_S3_ACCESS_KEY).as_deref()
+                    stored(&SecretKind::S3AccessKey).as_deref()
                         == Some(rig.server.access_key.as_str()),
                     "(c) access key in the Secret Service"
                 );
                 assert!(
-                    stored(SECRET_KIND_S3_SECRET_KEY).as_deref()
+                    stored(&SecretKind::S3SecretKey).as_deref()
                         == Some(rig.server.secret_key.as_str()),
                     "(c) secret key in the Secret Service"
                 );
@@ -344,7 +343,7 @@ fn ac_m5_02_3_wrong_secret_key_fails_with_action_and_creates_nothing() {
                 );
                 assert_eq!(
                     isolated_secret_store()
-                        .get_secret(dest.id.as_str(), SECRET_KIND_S3_SECRET_KEY)
+                        .get_secret(&dest.id, &SecretKind::S3SecretKey)
                         .expect("read Secret Service"),
                     None,
                     "(b) no key in the Secret Service"

@@ -16,9 +16,9 @@ use kestic_core::destination::update::apply_destination_edit;
 use kestic_core::migrations::{history_migrations, run_migrations};
 use kestic_core::model::{
     ActiveRecoveryKit, Backup, BackupId, BackupInput, Destination, DestinationId, DestinationInput,
-    DestinationKind, DestinationSecretRefs, MaintenanceEntrySchedule, MaintenanceSchedule,
-    MaintenanceStats, ModelError, PendingKeyRemoval, PendingReason, RecoveryKitState, RestoreStats,
-    Run, RunId, RunStats, RunStatus, Source,
+    DestinationKind, DestinationSecretRefs, KeyId, KeyOwner, MaintenanceEntrySchedule,
+    MaintenanceSchedule, MaintenanceStats, ModelError, PendingKeyRemoval, PendingReason,
+    RecoveryKitState, RestoreStats, Run, RunId, RunStats, RunStatus, Source,
 };
 use kestic_core::run::history::RunHistory;
 use kestic_i18n::codes::{ErrorKind, InterruptionReason};
@@ -27,6 +27,10 @@ use std::fs;
 use std::os::unix::fs::symlink;
 use tempfile::TempDir;
 use time::macros::datetime;
+
+fn hex64(ch: char) -> String {
+    std::iter::repeat_n(ch, 64).collect()
+}
 
 fn read(rel: &str) -> String {
     fs::read_to_string(workspace_root().join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"))
@@ -54,13 +58,16 @@ fn ac_m7_503_1_recovery_kit_state_toml_compat() {
         );
     }
 
-    let legacy_toml = r#"
+    let active_hex = hex64('a');
+    let pending_hex = hex64('c');
+    let legacy_toml = format!(
+        r#"
 config_version = 4
 
 [[destinations]]
 id = "destaaaa"
 name = "NAS"
-recovery_kit_key_id = "aaaa1111bbbb2222"
+recovery_kit_key_id = "{active_hex}"
 recovery_kit_created = "2026-12-01 10:00:00"
 recovery_kit_user_host = "alice@laptop"
 
@@ -72,11 +79,12 @@ path = "/srv/repo"
 repo_password_ref = "kestic:dest:destaaaa:repo"
 
 [destinations.recovery_kit_pending_removal]
-key_id = "cccc3333dddd4444"
+key_id = "{pending_hex}"
 user_host = "alice@laptop"
 created = "2026-11-01 09:00:00"
-"#;
-    let parsed = parse_config_str(legacy_toml).expect("(b) legacy flat recovery_kit TOML loads");
+"#
+    );
+    let parsed = parse_config_str(&legacy_toml).expect("(b) legacy flat recovery_kit TOML loads");
     let dest = parsed
         .destination(&DestinationId::parse("destaaaa").expect("id"))
         .expect("dest");
@@ -87,17 +95,17 @@ created = "2026-11-01 09:00:00"
     assert_eq!(
         kit.active,
         Some(ActiveRecoveryKit {
-            key_id: "aaaa1111bbbb2222".to_string(),
+            key_id: KeyId::parse(&active_hex).expect("active key id"),
             created: Some("2026-12-01 10:00:00".to_string()),
-            user_host: Some("alice@laptop".to_string()),
+            owner: Some(KeyOwner::parse("alice@laptop").expect("owner")),
         }),
         "(b) active kit fields preserved"
     );
     assert_eq!(
         kit.pending_removal,
         Some(PendingKeyRemoval {
-            key_id: "cccc3333dddd4444".to_string(),
-            user_host: "alice@laptop".to_string(),
+            key_id: KeyId::parse(&pending_hex).expect("pending key id"),
+            owner: KeyOwner::parse("alice@laptop").expect("owner"),
             created: "2026-11-01 09:00:00".to_string(),
         }),
         "(b) pending removal preserved"
@@ -108,7 +116,7 @@ created = "2026-11-01 09:00:00"
     save_config(&path, &parsed).expect("(b) save config");
     let written = fs::read_to_string(&path).expect("read saved config");
     assert!(
-        written.contains("recovery_kit_key_id = \"aaaa1111bbbb2222\"")
+        written.contains(&format!("recovery_kit_key_id = \"{active_hex}\""))
             && written.contains("recovery_kit_created = \"2026-12-01 10:00:00\"")
             && written.contains("recovery_kit_user_host = \"alice@laptop\"")
             && written.contains("[destinations.recovery_kit_pending_removal]"),
@@ -120,7 +128,9 @@ created = "2026-11-01 09:00:00"
         "(b) TOML round-trip equality"
     );
 
-    let pending_only_toml = r#"
+    let pending_only_hex = hex64('e');
+    let pending_only_toml = format!(
+        r#"
 config_version = 4
 
 [[destinations]]
@@ -135,11 +145,12 @@ path = "/mnt/usb"
 repo_password_ref = "kestic:dest:destbbbb:repo"
 
 [destinations.recovery_kit_pending_removal]
-key_id = "eeee5555ffff6666"
+key_id = "{pending_only_hex}"
 user_host = "bob@host"
 created = "2026-12-02 11:00:00"
-"#;
-    let parsed_pending = parse_config_str(pending_only_toml).expect("(b) pending-only TOML loads");
+"#
+    );
+    let parsed_pending = parse_config_str(&pending_only_toml).expect("(b) pending-only TOML loads");
     let usb = parsed_pending
         .destination(&DestinationId::parse("destbbbb").expect("id"))
         .expect("usb");
@@ -149,7 +160,7 @@ created = "2026-12-02 11:00:00"
     );
     assert_eq!(
         usb.pending_kit_removal().map(|p| p.key_id.as_str()),
-        Some("eeee5555ffff6666"),
+        Some(pending_only_hex.as_str()),
         "(b) pending-only removal preserved"
     );
 
@@ -157,7 +168,7 @@ created = "2026-12-02 11:00:00"
     let json_val = serde_json::to_value(dest).expect("(b) serialize Destination to JSON");
     assert_eq!(
         json_val["recovery_kit_key_id"],
-        serde_json::json!("aaaa1111bbbb2222"),
+        serde_json::json!(active_hex),
         "(b) JSON exposes flat recovery_kit_key_id"
     );
     assert_eq!(
@@ -172,7 +183,7 @@ created = "2026-12-02 11:00:00"
     );
     assert_eq!(
         json_val["recovery_kit_pending_removal"]["key_id"],
-        serde_json::json!("cccc3333dddd4444"),
+        serde_json::json!(pending_hex),
         "(b) JSON exposes flat recovery_kit_pending_removal"
     );
     let from_json: Destination =
@@ -269,9 +280,9 @@ fn ac_m7_503_1_recovery_kit_state_rejects_invalid_states() {
                 "name": "SameKeyId",
                 "kind": { "kind": "local", "path": "/srv/check" },
                 "secrets": { "repo_password_ref": "kestic:dest:destcccc:repo" },
-                "recovery_kit_key_id": "samekey",
+                "recovery_kit_key_id": hex64('9'),
                 "recovery_kit_pending_removal": {
-                    "key_id": "samekey",
+                    "key_id": hex64('9'),
                     "user_host": "u@h",
                     "created": "2026-12-01"
                 }
@@ -301,21 +312,22 @@ fn ac_m7_503_1_recovery_kit_state_rejects_invalid_states() {
         "(c) empty RecoveryKitState must fail validate()"
     );
 
-    invalid.recovery_kit = Some(RecoveryKitState::active("   ", None, None));
     assert!(
-        matches!(invalid.validate(), Err(ModelError::InvalidDestination(_))),
-        "(c) blank active key_id must fail validate()"
+        KeyId::parse("   ").is_err(),
+        "(c) blank active key_id cannot even be constructed"
     );
 
+    let same_key = KeyId::parse(hex64('9')).expect("valid key id");
+    let owner = KeyOwner::parse("u@h").expect("valid owner");
     invalid.recovery_kit = Some(RecoveryKitState {
         active: Some(ActiveRecoveryKit {
-            key_id: "samekey".to_string(),
+            key_id: same_key.clone(),
             created: Some("2026-12-01".to_string()),
-            user_host: Some("u@h".to_string()),
+            owner: Some(owner.clone()),
         }),
         pending_removal: Some(PendingKeyRemoval {
-            key_id: "samekey".to_string(),
-            user_host: "u@h".to_string(),
+            key_id: same_key,
+            owner,
             created: "2026-12-01".to_string(),
         }),
     });
@@ -324,14 +336,9 @@ fn ac_m7_503_1_recovery_kit_state_rejects_invalid_states() {
         "(c) identical active and pending_removal key_id must fail validate()"
     );
 
-    invalid.recovery_kit = Some(RecoveryKitState::pending_only(PendingKeyRemoval {
-        key_id: " ".to_string(),
-        user_host: "u@h".to_string(),
-        created: "2026-12-01".to_string(),
-    }));
     assert!(
-        matches!(invalid.validate(), Err(ModelError::InvalidDestination(_))),
-        "(c) blank pending_removal key_id must fail validate()"
+        KeyId::parse(" ").is_err(),
+        "(c) blank pending_removal key_id cannot even be constructed"
     );
 }
 
@@ -446,9 +453,9 @@ fn ac_m7_503_2_input_state_separation() {
     existing.read_only = true;
     existing.password_via_env = true;
     existing.recovery_kit = Some(RecoveryKitState::active(
-        "kit1234",
+        KeyId::parse(hex64('7')).expect("valid key id"),
         Some("2026-12-01".to_string()),
-        Some("u@h".to_string()),
+        Some(KeyOwner::parse("u@h").expect("valid owner")),
     ));
     existing.maintenance.prune = MaintenanceEntrySchedule::ManualOnly;
 

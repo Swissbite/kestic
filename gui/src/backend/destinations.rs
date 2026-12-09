@@ -978,10 +978,10 @@ fn kit_status_json(dest: &Destination) -> serde_json::Value {
         "created": created,
         "pending_key_id": dest
             .pending_kit_removal()
-            .map_or_default(|p| p.key_id.clone()),
+            .map_or_default(|p| p.key_id.as_str().to_string()),
         "pending_short_key_id": dest
             .pending_kit_removal()
-            .map_or_default(|p| short_key_id(&p.key_id)),
+            .map_or_default(|p| short_key_id(p.key_id.as_str())),
     })
 }
 

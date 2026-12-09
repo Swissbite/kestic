@@ -146,7 +146,7 @@ fn ac_m4_07_6_commands_on_foreign_snapshots_only_read() {
         let id = snap.id.as_str();
         calls.push(ls_args(id, "/home/user"));
         calls.push(find_args(&[id], "*a.txt*"));
-        let plan = plan_restore(id, &selection, EntryKind::Other).expect("plan");
+        let plan = plan_restore(snap.id.clone(), &selection, EntryKind::Other).expect("plan");
         for call in [RestoreCall::DryRun, RestoreCall::Run] {
             calls.push(restore_args(
                 &plan,
@@ -201,7 +201,7 @@ fn ac_m4_07_6_commands_on_foreign_snapshots_only_read() {
             snap.id
         );
         assert!(
-            !forget.iter().any(|a| a.contains(&snap.id[..8])),
+            !forget.iter().any(|a| a.contains(snap.id.short())),
             "AC-M4-07-6 (b): `forget` does not name {}: {forget:?}",
             snap.id
         );

@@ -6,19 +6,14 @@
 //! records its arguments and environment.
 
 use kestic_core::clock::FakeClock;
-use kestic_core::destination::credentials::{
-    BackendCredentials, SECRET_KIND_S3_ACCESS_KEY, SECRET_KIND_S3_SECRET_KEY,
-};
+use kestic_core::destination::credentials::{BackendCredentials, SECRET_KIND_S3_SECRET_KEY};
 use kestic_core::destination::{
-    DestinationError, DestinationSetupMode, credentials, setup_destination,
-    verify_and_update_stored_password,
+    DestinationError, DestinationSetupMode, setup_destination, verify_and_update_stored_password,
 };
 use kestic_core::model::{Destination, DestinationKind};
 use kestic_core::provider::ResolvedRestic;
-use kestic_core::restic::{
-    ResticCommandSpec, ResticRunError, ResticRuntime, SECRET_KIND_REPO, run_restic,
-};
-use kestic_core::secrets::{InMemorySecretStore, SecretStore, SecretValue};
+use kestic_core::restic::{ResticCommandSpec, ResticRunError, ResticRuntime, run_restic};
+use kestic_core::secrets::{InMemorySecretStore, SecretKind, SecretStore, SecretValue};
 use kestic_test_support::password::{assert_no_secret, s3_key, strong_password};
 use kestic_test_support::runtime_dir::private_runtime_dir;
 use kestic_test_support::tools::write_executable;
@@ -132,22 +127,22 @@ fn ac_m5_02_2_runner_passes_s3_keys_only_as_environment_variables() {
     let id = dest.id.as_str();
     store
         .set_secret(
-            id,
-            SECRET_KIND_REPO,
+            &dest.id,
+            &SecretKind::Repo,
             &SecretValue::from_str_secret(strong_password()),
         )
         .expect("store repo password");
     store
         .set_secret(
-            id,
-            SECRET_KIND_S3_ACCESS_KEY,
+            &dest.id,
+            &SecretKind::S3AccessKey,
             &SecretValue::from_str_secret(keys.access.as_str()),
         )
         .expect("store access key");
     store
         .set_secret(
-            id,
-            SECRET_KIND_S3_SECRET_KEY,
+            &dest.id,
+            &SecretKind::S3SecretKey,
             &SecretValue::from_str_secret(keys.secret.as_str()),
         )
         .expect("store secret key");
@@ -206,8 +201,8 @@ fn ac_m5_02_2_runner_refuses_to_start_without_stored_s3_keys() {
     let dest = s3_destination("http://127.0.0.1:9");
     store
         .set_secret(
-            dest.id.as_str(),
-            SECRET_KIND_S3_ACCESS_KEY,
+            &dest.id,
+            &SecretKind::S3AccessKey,
             &SecretValue::from_str_secret(keys.access.as_str()),
         )
         .expect("store access key");
@@ -243,19 +238,18 @@ fn ac_m5_02_2_password_update_and_setup_refuse_without_s3_keys() {
     let resolved = fake_restic(dir.path());
     let store = InMemorySecretStore::new();
     let dest = s3_destination(&http_endpoint());
-    let id = dest.id.as_str();
     let old_password = strong_password();
     store
         .set_secret(
-            id,
-            SECRET_KIND_REPO,
+            &dest.id,
+            &SecretKind::Repo,
             &SecretValue::from_str_secret(&old_password),
         )
         .expect("store repository password");
     store
         .set_secret(
-            id,
-            SECRET_KIND_S3_ACCESS_KEY,
+            &dest.id,
+            &SecretKind::S3AccessKey,
             &SecretValue::from_str_secret(keys.access.as_str()),
         )
         .expect("store access key");
@@ -289,7 +283,7 @@ fn ac_m5_02_2_password_update_and_setup_refuse_without_s3_keys() {
     );
     assert!(
         store
-            .get_secret(id, SECRET_KIND_REPO)
+            .get_secret(&dest.id, &SecretKind::Repo)
             .expect("read store")
             .is_some_and(|v| v.as_str().expect("utf-8") == old_password),
         "stored repository password unchanged"
@@ -337,11 +331,11 @@ fn ac_m5_02_2_setup_passes_s3_keys_only_as_environment_and_saves_them() {
     let dest = s3_destination(&http_endpoint());
     let mut creds = BackendCredentials::none();
     creds.set(
-        SECRET_KIND_S3_ACCESS_KEY,
+        SecretKind::S3AccessKey,
         Some(SecretValue::from_str_secret(keys.access.as_str())),
     );
     creds.set(
-        SECRET_KIND_S3_SECRET_KEY,
+        SecretKind::S3SecretKey,
         Some(SecretValue::from_str_secret(keys.secret.as_str())),
     );
     let clock = FakeClock::new(datetime!(2026-12-01 10:00:00 UTC));
@@ -366,18 +360,18 @@ fn ac_m5_02_2_setup_passes_s3_keys_only_as_environment_and_saves_them() {
     .expect("setup with the stand-in");
 
     assert_keys_only_in_env(dir.path(), &keys, "setup");
-    let stored = |kind: &str| {
+    let stored = |kind: &SecretKind| {
         store
-            .get_secret(dest.id.as_str(), kind)
+            .get_secret(&dest.id, kind)
             .expect("read store")
             .map(|v| v.as_str().expect("utf-8").to_string())
     };
     assert!(
-        stored(SECRET_KIND_S3_ACCESS_KEY).as_deref() == Some(keys.access.as_str()),
+        stored(&SecretKind::S3AccessKey).as_deref() == Some(keys.access.as_str()),
         "access key saved"
     );
     assert!(
-        stored(SECRET_KIND_S3_SECRET_KEY).as_deref() == Some(keys.secret.as_str()),
+        stored(&SecretKind::S3SecretKey).as_deref() == Some(keys.secret.as_str()),
         "secret key saved"
     );
 }
@@ -474,13 +468,12 @@ fn m5_02_inherited_aws_variables_do_not_reach_restic() {
     // A run of a destination with region.
     let store = InMemorySecretStore::new();
     let dest = s3_destination("http://127.0.0.1:9");
-    let id = dest.id.as_str();
     for (kind, value) in [
-        (SECRET_KIND_S3_ACCESS_KEY, keys.access.as_str()),
-        (SECRET_KIND_S3_SECRET_KEY, keys.secret.as_str()),
+        (SecretKind::S3AccessKey, keys.access.as_str()),
+        (SecretKind::S3SecretKey, keys.secret.as_str()),
     ] {
         store
-            .set_secret(id, kind, &SecretValue::from_str_secret(value))
+            .set_secret(&dest.id, &kind, &SecretValue::from_str_secret(value))
             .expect("store key");
     }
     let spec = ResticCommandSpec::for_destination(
@@ -534,11 +527,11 @@ fn m5_02_inherited_aws_variables_do_not_reach_restic() {
     }
     let mut creds = BackendCredentials::none();
     creds.set(
-        SECRET_KIND_S3_ACCESS_KEY,
+        SecretKind::S3AccessKey,
         Some(SecretValue::from_str_secret(keys.access.as_str())),
     );
     creds.set(
-        SECRET_KIND_S3_SECRET_KEY,
+        SecretKind::S3SecretKey,
         Some(SecretValue::from_str_secret(keys.secret.as_str())),
     );
     let probe_store = InMemorySecretStore::new();
@@ -597,7 +590,7 @@ fn m5_02_empty_backend_password_is_absent_and_never_sent() {
     .expect("REST destination");
     let creds = BackendCredentials::rest(Some(SecretValue::from_bytes(Vec::new())));
     assert!(
-        creds.get(credentials::SECRET_KIND_REST).is_none(),
+        creds.get(&SecretKind::Rest).is_none(),
         "an empty password is no password"
     );
     let clock = FakeClock::new(datetime!(2026-12-01 10:00:00 UTC));
@@ -629,7 +622,7 @@ fn m5_02_empty_backend_password_is_absent_and_never_sent() {
     );
     assert!(
         store
-            .get_secret(dest.id.as_str(), credentials::SECRET_KIND_REST)
+            .get_secret(&dest.id, &SecretKind::Rest)
             .expect("read store")
             .is_none(),
         "no REST password saved"

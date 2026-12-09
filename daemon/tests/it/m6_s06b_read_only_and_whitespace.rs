@@ -16,21 +16,20 @@ use common::m3::{
 use common::m4::small_tree;
 use common::revision::{backup_revision, destination_revision};
 use kestic_core::config::save_config;
-use kestic_core::excludes::Source;
 use kestic_core::keys::list::KeyList;
 use kestic_core::keys::password::is_acceptable_password;
 use kestic_core::keys::recovery_kit::{KitHint, new_kit_passphrase};
 use kestic_core::meta_snapshot::{MetaDocument, MetaKeys};
 use kestic_core::model::{
-    Backup, BackupId, Destination, DestinationId, DestinationKind, MaintenanceEntrySchedule,
-    PendingKeyRemoval, RunStatus,
+    Backup, BackupId, Destination, DestinationId, DestinationKind, KeyId, KeyOwner,
+    MaintenanceEntrySchedule, PendingKeyRemoval, RunStatus, Schedule, Source, TimeOfDay,
 };
 use kestic_core::provider::check_binary_version;
 use kestic_core::restic::command_kinds::{
     CommandContext, CommandKind, shell_environment, show_command,
 };
-use kestic_core::restic::{SECRET_KIND_REPO, quote_shell};
-use kestic_core::secrets::SecretStore;
+use kestic_core::restic::quote_shell;
+use kestic_core::secrets::{SecretKind, SecretStore};
 use kestic_daemon::dbus_api::{
     BackendSecrets, KesticClient, KesticDbusError, RestoreOverwrite, RestoreRequest, RestoreTarget,
 };
@@ -265,8 +264,9 @@ impl Drop for ReadOnlyGuard {
 }
 
 fn stored_repo_password(dest_id: &str) -> Option<String> {
+    let dest_id = DestinationId::parse(dest_id).expect("valid dest id");
     common::isolated_secret_store()
-        .get_secret(dest_id, SECRET_KIND_REPO)
+        .get_secret(&dest_id, &SecretKind::Repo)
         .expect("read repo secret")
         .and_then(|v| v.as_str().ok().map(str::to_owned))
 }
@@ -373,7 +373,7 @@ fn seed_repo_with_snapshot_and_kit(
         .success()
     );
     let keys = repo_keys_env(bin, &repo_s, kit_pw, work);
-    let kit_id = keys.current().id.clone();
+    let kit_id = keys.current().id.as_str().to_owned();
     (keys, kit_id)
 }
 
@@ -923,7 +923,9 @@ fn ac_m6_06_10_read_only_enforcement_and_start_all_skip() {
             let mut ro_backup =
                 Backup::new("ReadOnlyBackup", Source::folder(src.clone()), ro_id.clone())
                     .expect("ro backup");
-            ro_backup.schedule = kestic_core::model::Schedule::Daily { hour: 0, minute: 0 };
+            ro_backup.schedule = Schedule::Daily {
+                time: TimeOfDay::new(0, 0).expect("valid time"),
+            };
             let ro_backup_id = ro_backup.id.clone();
             cfg.backups.push(ro_backup);
             let ro_dest_mut = cfg
@@ -932,8 +934,8 @@ fn ac_m6_06_10_read_only_enforcement_and_start_all_skip() {
                 .find(|d| d.id == ro_id)
                 .expect("ro dest");
             ro_dest_mut.set_pending_kit_removal(PendingKeyRemoval {
-                key_id: "a".repeat(64),
-                user_host: "u@h".to_string(),
+                key_id: KeyId::parse("a".repeat(64)).expect("key id"),
+                owner: KeyOwner::new("u", "h").expect("owner"),
                 created: "2026-12-01T00:00:00Z".to_string(),
             });
             save_config(&config_path, &cfg).expect("save cfg");

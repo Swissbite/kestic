@@ -117,7 +117,7 @@ fn ac_m6_02_activate_recovery_kit_over_dbus() {
                 let kit = saved.active_recovery_kit().expect("kit ID recorded");
                 let kit_id = kit.key_id.clone();
                 let listed = keys(&password);
-                let entry = listed.get(&kit_id).expect("kit key listed");
+                let entry = listed.get(kit_id.as_str()).expect("kit key listed");
                 assert_eq!(listed.entries().len(), 2, "{label}: two keys");
                 assert_eq!(
                     kit.created.as_deref(),
@@ -125,8 +125,8 @@ fn ac_m6_02_activate_recovery_kit_over_dbus() {
                     "{label}: creation time recorded"
                 );
                 assert_eq!(
-                    kit.user_host.as_deref(),
-                    Some(entry.user_host().as_str()),
+                    kit.owner.as_ref(),
+                    Some(&entry.owner),
                     "{label}: user@host recorded"
                 );
                 let opened = restic(&variant.bin, &repo, &KIT, &["snapshots", "--json"], &work);
@@ -138,12 +138,12 @@ fn ac_m6_02_activate_recovery_kit_over_dbus() {
                 );
 
                 client
-                    .activate_recovery_kit(dest.id.as_str(), &OTHER_KIT, true, &kit_id)
+                    .activate_recovery_kit(dest.id.as_str(), &OTHER_KIT, true, kit_id.as_str())
                     .unwrap_or_else(|e| panic!("{label}: second kit: {}", dbus_error_kind(&e)));
                 let listed = keys(&password);
                 assert_eq!(listed.entries().len(), 2, "{label}: no third key");
                 assert!(
-                    listed.get(&kit_id).is_none(),
+                    listed.get(kit_id.as_str()).is_none(),
                     "{label}: the first kit is replaced"
                 );
                 daemon.stop();

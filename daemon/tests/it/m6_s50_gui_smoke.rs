@@ -77,7 +77,8 @@ fn two_runs(r: &Rig) -> (Run, String) {
     let removed = first
         .stats()
         .as_ref()
-        .and_then(|s| s.snapshot_id.clone())
+        .and_then(|s| s.snapshot_id.as_ref())
+        .map(|id| id.as_str().to_owned())
         .expect("first snapshot ID");
     fs::write(backup.source.path.join("second.txt"), "second").expect("change source");
     let second = run_to_end(r, backup.id.as_str());
@@ -139,7 +140,7 @@ fn ac_m6_50_1_run_detail_names_the_snapshots() {
                 vec![&removed],
                 "(b) `forget` names the first snapshot"
             );
-            assert_ne!(created, removed, "(a) a new snapshot");
+            assert_ne!(created.as_str(), removed.as_str(), "(a) a new snapshot");
             for lang in ["en", "de"] {
                 smoke(
                     root,

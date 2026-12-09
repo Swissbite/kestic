@@ -19,7 +19,7 @@ use kestic_core::clock::FakeClock;
 use kestic_core::config::{AppConfig, save_config};
 use kestic_core::model::{
     Backup, MaintenanceEntrySchedule, MaintenanceSchedule, ResticProvider, Run, RunStatus,
-    Schedule, Source,
+    Schedule, Source, TimeOfDay, Weekday,
 };
 use kestic_core::run::history::RunHistory;
 use kestic_daemon::dbus_api::DaemonStateDto;
@@ -51,8 +51,7 @@ fn seed_overdue_backup(root: &Path, variant: &ResticVariant, sub: &str, clock: &
     let (dest, _password) = seed_local_destination(root, &variant.bin, "Seeded", &repo_dir);
     let mut backup = Backup::new("Overdue", Source::folder(&src_dir), dest.id.clone()).expect("bk");
     backup.schedule = Schedule::Daily {
-        hour: 12,
-        minute: 0,
+        time: TimeOfDay::NOON,
     };
 
     let wrapper = ResticWrapper::create(&root.join(sub).join("wrapper"), &variant.bin);
@@ -268,9 +267,8 @@ fn ac_m3_01_8_saved_schedules_count_from_the_change() {
             };
             let ran = rig.add_backup_to(&dest, "Ran Friday", |b| {
                 b.schedule = Schedule::Weekly {
-                    weekday: 7,
-                    hour: 23,
-                    minute: 0,
+                    weekday: Weekday::Sunday,
+                    time: TimeOfDay::new(23, 0).expect("valid time"),
                 };
                 no_conditions(b);
             });
@@ -291,8 +289,7 @@ fn ac_m3_01_8_saved_schedules_count_from_the_change() {
             rig.clock.set(SAT_1631);
             let maintenance = MaintenanceSchedule {
                 check: MaintenanceEntrySchedule::Daily {
-                    hour: 16,
-                    minute: 32,
+                    time: TimeOfDay::new(16, 32).expect("valid time"),
                 },
                 ..MaintenanceSchedule::default()
             };
@@ -301,14 +298,12 @@ fn ac_m3_01_8_saved_schedules_count_from_the_change() {
                 .expect("save verify schedule");
             let mut changed = ran.clone();
             changed.schedule = Schedule::Daily {
-                hour: 14,
-                minute: 0,
+                time: TimeOfDay::new(14, 0).expect("valid time"),
             };
             client.update_backup_now(&changed).expect("change schedule");
             let mut switched = manual.clone();
             switched.schedule = Schedule::Daily {
-                hour: 12,
-                minute: 0,
+                time: TimeOfDay::NOON,
             };
             client
                 .update_backup_now(&switched)

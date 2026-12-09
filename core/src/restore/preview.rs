@@ -776,13 +776,18 @@ pub fn walk_folder(
 
 /// The arguments of the `restic ls` that walks what the restore of `plan` writes.
 pub(crate) fn walk_args(plan: &RestorePlan, selection: &[String]) -> Vec<String> {
+    let paths = walk_paths(plan, selection);
+    walk_args_raw(plan.snapshot_id.as_str(), &paths)
+}
+
+pub(crate) fn walk_args_raw(snapshot_id: &str, paths: &[String]) -> Vec<String> {
     let mut args = vec![
         "ls".to_string(),
         "--no-lock".to_string(),
         "--recursive".to_string(),
-        plan.snapshot_id.clone(),
+        snapshot_id.to_string(),
     ];
-    args.extend(walk_paths(plan, selection));
+    args.extend(paths.iter().cloned());
     args
 }
 
@@ -988,7 +993,12 @@ pub fn execute_preview(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::snapshot::SnapshotId;
     use std::os::unix::fs::symlink;
+
+    fn snap_id() -> SnapshotId {
+        SnapshotId::parse("abc12345").expect("snapshot id")
+    }
 
     fn tree(paths: &[&str]) -> SnapshotTree {
         let mut tree = SnapshotTree::default();
@@ -1009,7 +1019,7 @@ mod tests {
     #[test]
     fn walk_reads_only_the_selected_entries() {
         let plan = |folder: &str, includes: &[&str]| RestorePlan {
-            snapshot_id: "abc".to_string(),
+            snapshot_id: snap_id(),
             folder: folder.to_string(),
             includes: includes.iter().map(|i| (*i).to_string()).collect(),
         };
@@ -1085,7 +1095,7 @@ mod tests {
         std::fs::create_dir_all(t.join("a/repo")).expect("mkdir");
         let folders = [t.join("a/repo")];
         let plan = |includes: &[&str]| RestorePlan {
-            snapshot_id: "abc".to_string(),
+            snapshot_id: snap_id(),
             folder: "/s".to_string(),
             includes: includes.iter().map(|i| format!("--include={i}")).collect(),
         };
@@ -1122,7 +1132,7 @@ mod tests {
         symlink(t.join("other"), t.join("link")).expect("link");
         symlink(t.join("nowhere"), t.join("dangling")).expect("dangling");
         let plan = RestorePlan {
-            snapshot_id: "abc".to_string(),
+            snapshot_id: snap_id(),
             folder: "/s".to_string(),
             includes: vec!["--include=/x".to_string(), "--include=/y".to_string()],
         };
@@ -1180,7 +1190,7 @@ mod tests {
             "/Photos/vacation.jpg",
         ]);
         let plan = RestorePlan {
-            snapshot_id: "abc12345".to_string(),
+            snapshot_id: snap_id(),
             folder: "/home/user".to_string(),
             includes: vec![
                 "--include=/Documents".to_string(),

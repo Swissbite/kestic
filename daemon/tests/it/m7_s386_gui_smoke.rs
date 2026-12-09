@@ -16,8 +16,8 @@ use common::m3::{M3DaemonOpts, add_local_destination, restic_variants_latest, sp
 use common::{find_kestic_binary, run_isolated_test};
 use kestic_core::config::save_config;
 use kestic_core::model::{Backup, ResticProvider, RunStatus, Source};
-use kestic_core::restic::{SECRET_KIND_REPO, quote_shell};
-use kestic_core::secrets::{SecretStore, SecretValue};
+use kestic_core::restic::quote_shell;
+use kestic_core::secrets::{SecretKind, SecretStore, SecretValue};
 use kestic_test_support::config::load_config;
 use kestic_test_support::gui::{IsolatedEnv, SmokeContext};
 use kestic_test_support::password::strong_password;
@@ -128,8 +128,8 @@ fn add_rejected_destination(
     let b_rej_id = daemon.client.add_backup(&b_rej).expect("add backup");
     isolated_secret_store()
         .set_secret(
-            dest_rej.id.as_str(),
-            SECRET_KIND_REPO,
+            &dest_rej.id,
+            &SecretKind::Repo,
             &SecretValue::from_str_secret(strong_password()),
         )
         .expect("corrupt pw for dest_rej");

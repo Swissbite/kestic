@@ -231,7 +231,7 @@ fn ac_m6_50_2_c_header_summary_leaves_out_an_unknown_duration() {
 /// field still deserializes.
 #[test]
 fn ac_m6_50_2_b_dto_carries_the_duration_and_defaults_to_none() {
-    let raw = r#"[{"id":"a","time":"2026-11-21T16:56:25+01:00","summary":{
+    let raw = r#"[{"id":"aaaaaaaa","time":"2026-11-21T16:56:25+01:00","summary":{
         "backup_start":"2026-11-21T16:56:25+01:00","backup_end":"2026-11-21T16:57:10+01:00"}}]"#;
     assert_eq!(
         fixture_dtos(raw)[0].duration_seconds,

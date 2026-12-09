@@ -14,6 +14,7 @@ use kestic_core::clock::SystemClock;
 use kestic_core::config::{AppConfig, save_config};
 use kestic_core::model::{
     Backup, Destination, DestinationKind, ResticProvider, Run, RunStatus, Schedule, Source,
+    TimeOfDay,
 };
 use kestic_core::run::history::RunHistory;
 use kestic_daemon::dbus_api::{
@@ -291,7 +292,9 @@ fn ac_m1_11_1_full_section_10_1_sni_matrix_including_simulated_statuses() {
             let mut hourly_backup =
                 Backup::new("Hourly Docs", Source::folder(&src_dir), dest.id.clone())
                     .expect("backup");
-            hourly_backup.schedule = Schedule::Daily { hour: 2, minute: 0 };
+            hourly_backup.schedule = Schedule::Daily {
+                time: TimeOfDay::new(2, 0).expect("valid time"),
+            };
 
             let mut manual_backup =
                 Backup::new("Manual Docs", Source::folder(&src_dir), dest.id.clone())

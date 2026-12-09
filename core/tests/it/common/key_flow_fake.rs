@@ -12,8 +12,7 @@ use kestic_core::keys::flow::{KeyFlow, KeyFlowDeps, KeyFlowLimits};
 use kestic_core::keys::secret_text::SecretText;
 use kestic_core::model::{Destination, DestinationKind};
 use kestic_core::provider::ResolvedRestic;
-use kestic_core::restic::SECRET_KIND_REPO;
-use kestic_core::secrets::{FileSecretStore, SecretStore, SecretValue};
+use kestic_core::secrets::{FileSecretStore, SecretKind, SecretStore, SecretValue};
 use kestic_test_support::tools::write_executable;
 use serde_json::{Value, json};
 use std::fs;
@@ -211,8 +210,8 @@ impl FakeRig {
         .expect("destination");
         store
             .set_secret(
-                destination.id.as_str(),
-                SECRET_KIND_REPO,
+                &destination.id,
+                &SecretKind::Repo,
                 &SecretValue::from_str_secret(STORED.as_str()),
             )
             .expect("store password");

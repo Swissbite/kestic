@@ -19,7 +19,7 @@ use common::m3::{
 use common::run_isolated_test;
 use kestic_core::config::save_config;
 use kestic_core::keys::list::KeyList;
-use kestic_core::model::{Destination, DestinationId};
+use kestic_core::model::{Destination, DestinationId, KeyId, KeyOwner};
 use kestic_core::restic::quote_shell;
 use kestic_daemon::dbus_api::{KESTIC_OBJECT_PATH, KesticClient, KitActivation};
 use kestic_test_support::config::load_config;
@@ -95,7 +95,12 @@ impl Rig {
     }
 
     fn key_ids(&self) -> Vec<String> {
-        let mut ids: Vec<String> = self.keys().entries().iter().map(|e| e.id.clone()).collect();
+        let mut ids: Vec<String> = self
+            .keys()
+            .entries()
+            .iter()
+            .map(|e| e.id.as_str().to_owned())
+            .collect();
         ids.sort();
         ids
     }
@@ -117,7 +122,7 @@ impl Rig {
 
     /// The stored key, the one the stored password opens.
     fn stored_id(&self) -> String {
-        self.keys().current().id.clone()
+        self.keys().current().id.as_str().to_owned()
     }
 
     /// The restic calls the daemon made so far, one line of arguments each.
@@ -323,7 +328,7 @@ fn renewal_refused_before_add_when_k1_cannot_be_removed() {
                         if let Some(active) =
                             d.recovery_kit.as_mut().and_then(|k| k.active.as_mut())
                         {
-                            active.key_id = stored.clone();
+                            active.key_id = KeyId::parse(stored.clone()).expect("key id");
                         }
                     }),
                 ),
@@ -333,7 +338,8 @@ fn renewal_refused_before_add_when_k1_cannot_be_removed() {
                         if let Some(active) =
                             d.recovery_kit.as_mut().and_then(|k| k.active.as_mut())
                         {
-                            active.user_host = Some("someone@elsewhere".to_owned());
+                            active.owner =
+                                Some(KeyOwner::parse("someone@elsewhere").expect("owner"));
                         }
                     }),
                 ),
@@ -341,7 +347,7 @@ fn renewal_refused_before_add_when_k1_cannot_be_removed() {
             for (what, edit) in edits {
                 rig = restart_with(rig, root, &sub, &bus, &variant.bin, |d| {
                     if let Some(active) = d.recovery_kit.as_mut().and_then(|k| k.active.as_mut()) {
-                        active.key_id = k1.clone();
+                        active.key_id = KeyId::parse(k1.clone()).expect("key id");
                     }
                     edit(d);
                 });
@@ -454,7 +460,9 @@ fn old_kit_kept_when_removal_fails() {
             let k2 = rig.kit_id();
             assert_ne!(k2, k1, "K2 is the kit");
             assert_eq!(
-                rig.saved().pending_kit_removal().map(|p| p.key_id.clone()),
+                rig.saved()
+                    .pending_kit_removal()
+                    .map(|p| p.key_id.as_str().to_owned()),
                 Some(k1.clone()),
                 "K1 is due for removal"
             );
@@ -481,7 +489,9 @@ fn old_kit_kept_when_removal_fails() {
                 .expect_err("RemoveKey fails while key remove fails");
             assert_dbus_error_name(&err, "net.daester.Kestic.Error.KeyFlowFailed");
             assert_eq!(
-                rig.saved().pending_kit_removal().map(|p| p.key_id.clone()),
+                rig.saved()
+                    .pending_kit_removal()
+                    .map(|p| p.key_id.as_str().to_owned()),
                 Some(k1.clone()),
                 "K1 stays due after a failed RemoveKey"
             );
@@ -608,7 +618,7 @@ fn remove_key_removes_a_left_over_key_and_keeps_the_kit() {
             let left = rig
                 .saved()
                 .pending_kit_removal()
-                .map(|p| p.key_id.clone())
+                .map(|p| p.key_id.as_str().to_owned())
                 .expect("K2' due for removal");
             assert_ne!(left, k1, "the due key is the new one");
 

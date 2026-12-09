@@ -22,15 +22,15 @@ use common::m3::{
 use common::run_isolated_test;
 use kestic_core::config::save_config;
 use kestic_core::keys::files::{FlowKind, FlowRecord, KeyRuntimeDir};
-use kestic_core::keys::list::KeyList;
+use kestic_core::keys::list::{KeyId, KeyList, KeyOwner};
 use kestic_core::meta_snapshot::MetaDocument;
 use kestic_core::model::{
     ActiveRecoveryKit, Backup, Destination, DestinationId, DestinationKind, PendingKeyRemoval,
     RunKind, RunStatus, Source,
 };
-use kestic_core::restic::{SECRET_KIND_REPO, quote_shell};
+use kestic_core::restic::quote_shell;
 use kestic_core::restore::RestoreTarget;
-use kestic_core::secrets::{SecretError, SecretStore, SecretValue};
+use kestic_core::secrets::{SecretError, SecretKind, SecretStore, SecretValue};
 use kestic_daemon::dbus_api::{BackendSecrets, KesticDbusError, RestoreRequest};
 use kestic_daemon::secrets::SecretServiceStore;
 use kestic_i18n::codes::{RestoreOverwrite, ServiceErrorCode};
@@ -166,8 +166,8 @@ impl LockOnSetStore {
 impl SecretStore for LockOnSetStore {
     fn set_secret(
         &self,
-        dest_id: &str,
-        kind: &str,
+        dest_id: &DestinationId,
+        kind: &SecretKind,
         value: &SecretValue,
     ) -> Result<(), SecretError> {
         let _ = (dest_id, kind, value);
@@ -177,7 +177,11 @@ impl SecretStore for LockOnSetStore {
         ))
     }
 
-    fn get_secret(&self, dest_id: &str, kind: &str) -> Result<Option<SecretValue>, SecretError> {
+    fn get_secret(
+        &self,
+        dest_id: &DestinationId,
+        kind: &SecretKind,
+    ) -> Result<Option<SecretValue>, SecretError> {
         if self.lock_gets_once_triggered && self.locked_after_set.load(Ordering::SeqCst) {
             return Err(SecretError::LockedOrPromptRequired(
                 "locked after set_secret".into(),
@@ -186,7 +190,7 @@ impl SecretStore for LockOnSetStore {
         self.inner.get_secret(dest_id, kind)
     }
 
-    fn delete_secret(&self, dest_id: &str, kind: &str) -> Result<(), SecretError> {
+    fn delete_secret(&self, dest_id: &DestinationId, kind: &SecretKind) -> Result<(), SecretError> {
         self.inner.delete_secret(dest_id, kind)
     }
 }
@@ -239,8 +243,9 @@ fn wait_meta_daily_key(
                 .env("RESTIC_CACHE_DIR", work.join("cache"))
                 .output()
                 .expect("dump");
-            serde_json::from_slice::<MetaDocument>(&dump.stdout)
-                .is_ok_and(|doc| doc.keys.daily_key_id.as_deref() == Some(expected_key_id))
+            serde_json::from_slice::<MetaDocument>(&dump.stdout).is_ok_and(|doc| {
+                doc.keys.daily_key_id.as_ref().map(KeyId::as_str) == Some(expected_key_id)
+            })
         },
     );
     fs::remove_file(&pw_file).expect("rm");
@@ -252,6 +257,18 @@ fn wait_no_active_runs(daemon: &M3Daemon) {
             s.recent_runs
                 .iter()
                 .all(|r| !matches!(r.status(), RunStatus::Pending | RunStatus::Running))
+        })
+    });
+}
+
+fn wait_daemon_idle(daemon: &M3Daemon, what: &str) {
+    wait_until_within(Duration::from_secs(20), what, || {
+        daemon.client.get_state().is_ok_and(|s| {
+            s.backups.iter().all(|b| !b.meta_pending)
+                && s.destinations.iter().all(|d| !d.busy)
+                && s.recent_runs
+                    .iter()
+                    .all(|r| !matches!(r.status(), RunStatus::Pending | RunStatus::Running))
         })
     });
 }
@@ -282,7 +299,7 @@ fn verify_offer_invalidation_and_retry_gate_meta(root: &Path, variant: &common::
         .client
         .add_backup(&src_backup)
         .expect("add backup");
-    let old_daily_id = src_rig.keys(&src_rig.password).current().id.clone();
+    let old_daily_id = src_rig.keys(&src_rig.password).current().id.to_string();
     wait_meta_daily_key(
         &variant.bin,
         &src_rig.work,
@@ -391,7 +408,7 @@ fn verify_offer_invalidation_and_retry_gate_meta(root: &Path, variant: &common::
         &repo,
         &rotated_pw,
         &backup_id,
-        &rotated_id,
+        rotated_id.as_str(),
     );
 }
 
@@ -481,8 +498,8 @@ fn ac_m7_386_1_change_password_happy_path_keeps_kit_and_other_key() {
                     "{label}: add other key"
                 );
                 fs::remove_file(&other_file).expect("rm other pw");
-                let other_id = rig.keys(&other_pw).current().id.clone();
-                let old_id = rig.keys(&rig.password).current().id.clone();
+                let other_id = rig.keys(&other_pw).current().id.to_string();
+                let old_id = rig.keys(&rig.password).current().id.to_string();
 
                 let src = rig.work.join("src");
                 fs::create_dir_all(&src).expect("src");
@@ -501,13 +518,14 @@ fn ac_m7_386_1_change_password_happy_path_keeps_kit_and_other_key() {
                         .get_run_detail(&run_id)
                         .is_ok_and(|r| r.run.status() == RunStatus::Ok)
                 });
+                wait_daemon_idle(&rig.daemon, "post-backup metadata snapshot settled");
 
                 rig.daemon
                     .client
                     .change_repository_password(rig.id(), &new_pw)
                     .expect("(a)-(d) ChangeRepositoryPassword");
 
-                let new_id = rig.keys(&new_pw).current().id.clone();
+                let new_id = rig.keys(&new_pw).current().id.to_string();
                 assert_ne!(new_id, old_id, "{label}: (a) new_id != old_id");
                 assert_eq!(
                     rig.opens(&rig.password),
@@ -558,28 +576,14 @@ fn ac_m7_386_1_change_password_happy_path_keeps_kit_and_other_key() {
                         .get_run_detail(&run2)
                         .is_ok_and(|r| r.run.status() == RunStatus::Ok)
                 });
-                wait_until_within(Duration::from_secs(20), "meta rewritten", || {
-                    let out = rig.restic(
-                        &new_pw,
-                        &[
-                            "snapshots",
-                            "--json",
-                            "--tag",
-                            &format!("kestic-meta:{backup_id}"),
-                        ],
-                    );
-                    let list: Vec<serde_json::Value> =
-                        serde_json::from_slice(&out.stdout).unwrap_or_default();
-                    let Some(snap_id) = list.last().and_then(|s| s["id"].as_str()) else {
-                        return false;
-                    };
-                    let dump = rig.restic(
-                        &new_pw,
-                        &["dump", "--no-lock", snap_id, "/kestic-meta.json"],
-                    );
-                    serde_json::from_slice::<MetaDocument>(&dump.stdout)
-                        .is_ok_and(|doc| doc.keys.daily_key_id.as_deref() == Some(new_id.as_str()))
-                });
+                wait_meta_daily_key(
+                    &variant.bin,
+                    &rig.work,
+                    &rig.repo,
+                    &new_pw,
+                    &backup_id,
+                    &new_id,
+                );
 
                 // Also works with no recovery kit & externally deleted recovery kit, invalidates
                 // `OldDailyKeyOffer`, and clears prior `meta.retry_gates` without needing a backup.
@@ -676,7 +680,7 @@ fn ac_m7_386_2_validation_password_in_use_and_no_secret_leak() {
 
             // (c) Current key == `recovery_kit_key_id` -> `removal_refused` before `key add`.
             let mut cfg = load_config(&rig.daemon.config_path).expect("cfg");
-            let current_id = rig.keys(&rig.password).current().id.clone();
+            let current_id = rig.keys(&rig.password).current().id.to_string();
             let dest_mut = cfg
                 .destinations
                 .iter_mut()
@@ -685,9 +689,9 @@ fn ac_m7_386_2_validation_password_in_use_and_no_secret_leak() {
             let orig_kit = dest_mut.recovery_kit.clone();
             dest_mut.set_active_recovery_kit(
                 ActiveRecoveryKit {
-                    key_id: current_id,
+                    key_id: KeyId::parse(current_id).expect("key id"),
                     created: None,
-                    user_host: None,
+                    owner: None,
                 },
                 None,
             );
@@ -737,8 +741,8 @@ fn verify_runtime_dir_and_stored_wrong(rig: &Rig) {
     let wrong_stored = strong_password();
     store
         .set_secret(
-            rig.id(),
-            SECRET_KIND_REPO,
+            &rig.dest.id,
+            &SecretKind::Repo,
             &SecretValue::from_str_secret(&wrong_stored),
         )
         .expect("corrupt stored password");
@@ -760,8 +764,8 @@ fn verify_runtime_dir_and_stored_wrong(rig: &Rig) {
     );
     store
         .set_secret(
-            rig.id(),
-            SECRET_KIND_REPO,
+            &rig.dest.id,
+            &SecretKind::Repo,
             &SecretValue::from_str_secret(&rig.password),
         )
         .expect("restore stored password");
@@ -930,7 +934,7 @@ fn ac_m7_386_3_refuses_read_only_and_password_via_env() {
                 let edge_keys_before =
                     sorted_key_ids_env(&variant.bin, &edge_repo, &rig.work.join("cache"), &edge_pw);
                 let edge_secret_before = store
-                    .get_secret(&edge_id, SECRET_KIND_REPO)
+                    .get_secret(&edge_saved.id, &SecretKind::Repo)
                     .expect("get")
                     .expect("stored")
                     .as_bytes()
@@ -959,7 +963,7 @@ fn ac_m7_386_3_refuses_read_only_and_password_via_env() {
                 );
                 assert_eq!(
                     store
-                        .get_secret(&edge_id, SECRET_KIND_REPO)
+                        .get_secret(&edge_saved.id, &SecretKind::Repo)
                         .expect("get")
                         .expect("stored")
                         .as_bytes(),
@@ -1022,7 +1026,7 @@ fn sorted_key_ids_env(bin: &Path, repo: &Path, cache: &Path, pw: &str) -> Vec<St
         .expect("parse")
         .entries()
         .iter()
-        .map(|e| e.id.clone())
+        .map(|e| e.id.to_string())
         .collect();
     ids.sort();
     ids
@@ -1040,11 +1044,11 @@ fn verify_read_only_refusals(
         .keys(&rig.password)
         .entries()
         .iter()
-        .map(|e| e.id.clone())
+        .map(|e| e.id.to_string())
         .collect();
     ro_keys_before.sort();
     let ro_secret_before = store
-        .get_secret(rig.id(), SECRET_KIND_REPO)
+        .get_secret(&rig.dest.id, &SecretKind::Repo)
         .expect("get")
         .expect("stored")
         .as_bytes()
@@ -1086,7 +1090,7 @@ fn verify_read_only_refusals(
             .keys(&rig.password)
             .entries()
             .iter()
-            .map(|e| e.id.clone())
+            .map(|e| e.id.to_string())
             .collect();
         ro_keys_after.sort();
         assert_eq!(
@@ -1095,7 +1099,7 @@ fn verify_read_only_refusals(
         );
         assert_eq!(
             store
-                .get_secret(rig.id(), SECRET_KIND_REPO)
+                .get_secret(&rig.dest.id, &SecretKind::Repo)
                 .expect("get")
                 .expect("stored")
                 .as_bytes(),
@@ -1118,7 +1122,7 @@ fn ac_m7_386_4_dbus_failures_keep_old_key_and_secret_intact() {
                 let sub = variant.sub("fail");
                 let bus = variant.bus_name("M7S386Fail");
                 let rig = Rig::start(root, &sub, &bus, &variant.bin, false);
-                let old_id = rig.keys(&rig.password).current().id.clone();
+                let old_id = rig.keys(&rig.password).current().id.to_string();
 
                 rig.fail("fail-add");
                 let err = rig
@@ -1169,13 +1173,17 @@ fn ac_m7_386_4_dbus_failures_keep_old_key_and_secret_intact() {
                     .saved()
                     .daily_key_pending_removal
                     .expect("(b2) unwithdrawn key recorded in daily_key_pending_removal");
-                assert_ne!(unwithdrawn.key_id, old_id, "(b2) recorded key is new key");
+                assert_ne!(
+                    unwithdrawn.key_id.as_str(),
+                    old_id,
+                    "(b2) recorded key is new key"
+                );
                 assert_eq!(rig.opens(&rig.password), Some(0), "{label}: (b2) old valid");
                 rig.heal("fail-proof");
                 rig.heal("fail-remove");
                 rig.daemon
                     .client
-                    .remove_key(rig.id(), &unwithdrawn.key_id)
+                    .remove_key(rig.id(), unwithdrawn.key_id.as_str())
                     .expect("(b2) clean up unwithdrawn key");
                 assert_eq!(rig.keys(&rig.password).entries().len(), 1);
 
@@ -1277,7 +1285,7 @@ fn verify_mid_flow_lock_and_post_store_refusal(
         .saved()
         .daily_key_pending_removal
         .expect("(c3) unwithdrawn new key recorded in daily_key_pending_removal");
-    assert_ne!(recorded.key_id, old_id);
+    assert_ne!(recorded.key_id.as_str(), old_id);
     assert_eq!(rig.opens(&rig.password), Some(0), "{label}: (c3) old valid");
     drop(d_record);
 
@@ -1292,7 +1300,7 @@ fn verify_mid_flow_lock_and_post_store_refusal(
     );
     d_clean
         .client
-        .remove_key(rig.id(), &recorded.key_id)
+        .remove_key(rig.id(), recorded.key_id.as_str())
         .expect("(c3) remove recorded unwithdrawn key");
     assert_eq!(rig.keys(&rig.password).entries().len(), 1);
 
@@ -1472,7 +1480,7 @@ fn verify_local_cleanup_and_deadlock_freedom(root: &Path, variant: &common::m3::
         .activate_recovery_kit(rig.id(), &kit_pw, true, "")
         .expect("kit");
     let kit_id = rig.saved().recovery_kit_key().expect("kit id").to_owned();
-    let old_id = rig.keys(&rig.password).current().id.clone();
+    let old_id = rig.keys(&rig.password).current().id.to_string();
 
     // Add a backup and wait for initial `kestic-meta` so we can verify `meta_pending` after
     // `old_daily_key_kept`.
@@ -1506,7 +1514,7 @@ fn verify_local_cleanup_and_deadlock_freedom(root: &Path, variant: &common::m3::
             .map(|p| p.key_id.as_str()),
         Some(old_id.as_str())
     );
-    let new_id = rig.keys(&pw2).current().id.clone();
+    let new_id = rig.keys(&pw2).current().id.to_string();
     // (a) `kestic-meta` was reset on `old_daily_key_kept` and rewrites with `new_id`.
     wait_meta_daily_key(
         &variant.bin,
@@ -1580,7 +1588,7 @@ fn verify_deadlock_freedom_and_external_cleanup(rig: &Rig, pw2: &str, label: &st
     // and clears stale record; and repeat ChangeRepositoryPassword also auto-clears `current`.
     rig.fail("fail-remove");
     let pw3 = strong_password();
-    let pw2_id = rig.keys(pw2).current().id.clone();
+    let pw2_id = rig.keys(pw2).current().id.to_string();
     let err = rig
         .daemon
         .client
@@ -1631,7 +1639,7 @@ fn verify_deadlock_freedom_and_external_cleanup(rig: &Rig, pw2: &str, label: &st
     // ChangeRepositoryPassword AND by RemoveKey when already missing.
     rig.fail("fail-remove");
     let pw5 = strong_password();
-    let pw4_id = rig.keys(&pw4).current().id.clone();
+    let pw4_id = rig.keys(&pw4).current().id.to_string();
     let err = rig
         .daemon
         .client
@@ -1663,7 +1671,7 @@ fn verify_deadlock_freedom_and_external_cleanup(rig: &Rig, pw2: &str, label: &st
 
     rig.fail("fail-remove");
     let pw7 = strong_password();
-    let pw6_id = rig.keys(&pw6).current().id.clone();
+    let pw6_id = rig.keys(&pw6).current().id.to_string();
     let err = rig
         .daemon
         .client
@@ -1699,7 +1707,7 @@ fn verify_leftover_after_obsolete_pending(rig: &Rig, current_pw: &str) {
     // Double-fault recovery: obsolete `daily_key_pending_removal == current` alongside a dead-PID
     // `FlowRecord(ChangePassword, leftover_id)` clears the obsolete entry first, records
     // `leftover_id`, and refuses with `old_daily_key_pending` (never generic `failed`).
-    let cur_id = rig.keys(current_pw).current().id.clone();
+    let cur_id = rig.keys(current_pw).current().id.to_string();
     let leftover_pw = strong_password();
     let leftover_file = rig.work.join("leftover.pw");
     fs::write(&leftover_file, &leftover_pw).expect("write leftover pw");
@@ -1717,7 +1725,7 @@ fn verify_leftover_after_obsolete_pending(rig: &Rig, current_pw: &str) {
         .success()
     );
     let _ = fs::remove_file(&leftover_file);
-    let leftover_id = rig.keys(&leftover_pw).current().id.clone();
+    let leftover_id = rig.keys(&leftover_pw).current().id.to_string();
 
     rig.fail("fail-remove");
     let pw8 = strong_password();
@@ -1780,7 +1788,7 @@ fn verify_leftover_after_obsolete_pending(rig: &Rig, current_pw: &str) {
         .remove_key(rig.id(), &leftover_id)
         .expect("(d) RemoveKey cleans up recorded leftover_id");
     assert_eq!(rig.saved().daily_key_pending_removal, None);
-    let pw8_id = rig.keys(&pw8).current().id.clone();
+    let pw8_id = rig.keys(&pw8).current().id.to_string();
     assert!(
         rig.restic(current_pw, &["key", "remove", &pw8_id])
             .status
@@ -1809,7 +1817,7 @@ fn verify_offer_clear_on_kept(root: &Path, variant: &common::m3::ResticVariant) 
     let b_off =
         Backup::new("Docs", Source::folder(&src_dir), src_off.dest.id.clone()).expect("backup");
     let b_off_id = src_off.daemon.client.add_backup(&b_off).expect("add");
-    let orig_id = src_off.keys(&src_off.password).current().id.clone();
+    let orig_id = src_off.keys(&src_off.password).current().id.to_string();
     wait_meta_daily_key(
         &variant.bin,
         &src_off.work,
@@ -1885,7 +1893,7 @@ fn verify_parallel_kit_protection_and_offer_clear(
         Some(kit_old_id.as_str()),
         "{label}: (d) kit renewal with fail-remove persisted kit_old_id as pending"
     );
-    let old_daily_id = rig.keys(&rig.password).current().id.clone();
+    let old_daily_id = rig.keys(&rig.password).current().id.to_string();
     let pw2 = strong_password();
     rig.fail("fail-remove");
     let err = rig
@@ -1915,7 +1923,7 @@ fn verify_parallel_kit_protection_and_offer_clear(
 
     // If `kit_old_id` disappears during `RemoveKey(dest_id, pending_daily)` -> `staying_key_lost`
     // and `daily_key_pending_removal` is NOT cleared.
-    let pw2_id = rig.keys(&pw2).current().id.clone();
+    let pw2_id = rig.keys(&pw2).current().id.to_string();
     let pw3 = strong_password();
     rig.fail("fail-remove");
     let err = rig
@@ -2277,8 +2285,8 @@ fn ac_m7_386_6_destination_claims_exclusivity_and_restart_recovery() {
                 .find(|d| d.id == dest.id)
                 .unwrap()
                 .set_pending_kit_removal(PendingKeyRemoval {
-                    key_id: pending_kit_id.clone(),
-                    user_host: "kestic@box".to_owned(),
+                    key_id: KeyId::parse(pending_kit_id.clone()).expect("pending kit key id"),
+                    owner: KeyOwner::parse("kestic@box").expect("owner"),
                     created: "2026-11-01 10:00:00".to_owned(),
                 });
             save_config(&cfg_path, &cfg).expect("save pending kit");

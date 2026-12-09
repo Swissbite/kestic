@@ -19,6 +19,7 @@ use common::{
 use kestic_core::clock::{Clock, FakeClock, SystemClock};
 use kestic_core::model::{
     Backup, BackupId, Destination, DestinationId, DestinationKind, RunStatus, Schedule, Source,
+    TimeOfDay,
 };
 use kestic_core::schedule::scheduler::{PauseDuration, TimezoneSpec};
 use kestic_daemon::dbus_api::{KESTIC_INTERFACE_V1, KESTIC_OBJECT_PATH};
@@ -82,8 +83,7 @@ fn start_rest_rig(
     let mut backup =
         Backup::new("RestBackup", Source::folder(&src_dir), dest.id.clone()).expect("backup");
     backup.schedule = Schedule::Daily {
-        hour: 12,
-        minute: 0,
+        time: TimeOfDay::NOON,
     };
     let backup_id_str = daemon.client.add_backup(&backup).expect("add backup");
     RestRig {
@@ -479,8 +479,7 @@ fn ac_m3_04_7_real_clock_status_pending_within_15_seconds_of_due_time() {
             let mut backup =
                 Backup::new("RealClock", Source::folder(&src_dir), dest.id).expect("bk");
             backup.schedule = Schedule::Daily {
-                hour: due.hour(),
-                minute: due.minute(),
+                time: TimeOfDay::new(due.hour(), due.minute()).expect("valid time"),
             };
             let bid_str = daemon.client.add_backup(&backup).expect("add backup");
             let bid = BackupId::parse(&bid_str).expect("bid");

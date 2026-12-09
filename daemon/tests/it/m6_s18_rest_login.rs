@@ -12,10 +12,8 @@ use crate::common;
 use common::m3::{M3Rig, assert_dbus_error_name, connect_rest_repo, daemon_paths, latest_variant};
 use common::revision::destination_revision;
 use common::{isolated_secret_store, run_isolated_test};
-use kestic_core::destination::credentials::SECRET_KIND_REST;
 use kestic_core::model::{Destination, DestinationId, DestinationKind};
-use kestic_core::restic::SECRET_KIND_REPO;
-use kestic_core::secrets::SecretStore;
+use kestic_core::secrets::{SecretKind, SecretStore};
 use kestic_daemon::dbus_api::BackendSecrets;
 use kestic_i18n::codes::ConnectionTestCode;
 use kestic_i18n::messages::REST_ADDRESS_WITH_LOGIN;
@@ -142,15 +140,12 @@ fn ac_m6_18_1_login_in_rest_address_is_refused() {
             );
             let store = isolated_secret_store();
             for (id, kind) in [
-                (&new_dest.id, SECRET_KIND_REPO),
-                (&new_dest.id, SECRET_KIND_REST),
-                (&saved.id, SECRET_KIND_REST),
+                (&new_dest.id, SecretKind::Repo),
+                (&new_dest.id, SecretKind::Rest),
+                (&saved.id, SecretKind::Rest),
             ] {
                 assert!(
-                    store
-                        .get_secret(id.as_str(), kind)
-                        .expect("read secret")
-                        .is_none(),
+                    store.get_secret(id, &kind).expect("read secret").is_none(),
                     "(c) no secret `{kind}` stored for {id}"
                 );
             }

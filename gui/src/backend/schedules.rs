@@ -26,6 +26,7 @@ use kestic_core::model::{
     BackupId, EVERY_N_DAYS_RANGE, EVERY_N_HOURS_RANGE, MaintenanceSchedule, NotificationSettings,
     RunConditions, Schedule,
 };
+use kestic_core::schedule::form::{ScheduleDraft, ScheduleDraftError};
 use kestic_core::schedule::scheduler::PauseDuration;
 use kestic_core::sync::LockUnpoisoned;
 use kestic_i18n::messages::Label;
@@ -484,50 +485,7 @@ impl qobject::KesticApp {
     }
 
     pub(super) fn validate_schedule_json(&self, schedule_json: &QString) -> QString {
-        let parsed = serde_json::from_str::<Schedule>(&schedule_json.to_string());
-        let (field, message) = match parsed {
-            Ok(schedule) => match schedule.validate() {
-                Ok(()) => ("", String::new()),
-                Err(_) => match &schedule {
-                    Schedule::SpecificWeekdays { weekdays, .. } if weekdays.is_empty() => {
-                        ("weekdays", i18n("Select at least one weekday.").to_string())
-                    }
-                    Schedule::EveryNDays { interval_days, .. }
-                        if !EVERY_N_DAYS_RANGE.contains(interval_days) =>
-                    {
-                        (
-                            "interval",
-                            i18n("Interval must be between %1 and %2 days.").subs(&[
-                                &EVERY_N_DAYS_RANGE.start().to_string(),
-                                &EVERY_N_DAYS_RANGE.end().to_string(),
-                            ]),
-                        )
-                    }
-                    Schedule::EveryNDays { .. } => (
-                        "start_date",
-                        i18n("Enter a valid start date in YYYY-MM-DD format.").to_string(),
-                    ),
-                    Schedule::EveryNHours { interval_hours }
-                        if !EVERY_N_HOURS_RANGE.contains(interval_hours) =>
-                    {
-                        (
-                            "interval",
-                            i18n("Interval must be between %1 and %2 hours.").subs(&[
-                                &EVERY_N_HOURS_RANGE.start().to_string(),
-                                &EVERY_N_HOURS_RANGE.end().to_string(),
-                            ]),
-                        )
-                    }
-                    _ => ("", i18n("Invalid schedule.").to_string()),
-                },
-            },
-            Err(_) => ("", i18n("Invalid schedule.").to_string()),
-        };
-        let payload = serde_json::json!({
-            "field": field,
-            "message": message,
-        });
-        QString::from(&payload.to_string())
+        QString::from(&validate_schedule_json_reply(&schedule_json.to_string()).to_string())
     }
 
     pub(super) fn preview_schedule_slots_json(&self, schedule_json: &QString) -> QString {
@@ -547,5 +505,83 @@ impl qobject::KesticApp {
             return QString::from("");
         };
         QString::from(&format_maintenance_summary(&maint))
+    }
+}
+
+fn validate_schedule_json_reply(schedule_json: &str) -> serde_json::Value {
+    let parsed = serde_json::from_str::<ScheduleDraft>(schedule_json);
+    let (field, message) = match parsed {
+        Ok(draft) => match draft.validate_into_schedule() {
+            Ok(_) => ("", String::new()),
+            Err(ScheduleDraftError::EmptyWeekdays) => {
+                ("weekdays", i18n("Select at least one weekday.").to_string())
+            }
+            Err(ScheduleDraftError::IntervalDaysOutOfRange) => (
+                "interval",
+                i18n("Interval must be between %1 and %2 days.").subs(&[
+                    &EVERY_N_DAYS_RANGE.start().to_string(),
+                    &EVERY_N_DAYS_RANGE.end().to_string(),
+                ]),
+            ),
+            Err(ScheduleDraftError::InvalidStartDate) => (
+                "start_date",
+                i18n("Enter a valid start date in YYYY-MM-DD format.").to_string(),
+            ),
+            Err(ScheduleDraftError::IntervalHoursOutOfRange) => (
+                "interval",
+                i18n("Interval must be between %1 and %2 hours.").subs(&[
+                    &EVERY_N_HOURS_RANGE.start().to_string(),
+                    &EVERY_N_HOURS_RANGE.end().to_string(),
+                ]),
+            ),
+            Err(ScheduleDraftError::InvalidTime) => ("", i18n("Invalid schedule.").to_string()),
+        },
+        Err(_) => ("", i18n("Invalid schedule.").to_string()),
+    };
+    serde_json::json!({
+        "field": field,
+        "message": message,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// AC-M7-528-2 (c): `validate_schedule_json` keeps reporting field `"start_date"` for invalid
+    /// `EveryNDays` draft dates while accepting valid `YYYY-MM-DD` dates.
+    #[test]
+    fn ac_m7_528_2_c_validate_schedule_json_reports_start_date_field() {
+        for bad_date in ["soon", ""] {
+            let json = serde_json::json!({
+                "kind": "every_n_days",
+                "interval_days": 3,
+                "start_date": bad_date,
+                "hour": 12,
+                "minute": 0,
+            })
+            .to_string();
+            let reply = validate_schedule_json_reply(&json);
+            assert_eq!(
+                reply["field"], "start_date",
+                "invalid start_date {bad_date:?} must target start_date field"
+            );
+            assert!(
+                !reply["message"].as_str().unwrap_or_default().is_empty(),
+                "invalid start_date {bad_date:?} must provide an error message"
+            );
+        }
+
+        let valid = serde_json::json!({
+            "kind": "every_n_days",
+            "interval_days": 3,
+            "start_date": "2026-12-09",
+            "hour": 12,
+            "minute": 0,
+        })
+        .to_string();
+        let ok_reply = validate_schedule_json_reply(&valid);
+        assert_eq!(ok_reply["field"], "");
+        assert_eq!(ok_reply["message"], "");
     }
 }

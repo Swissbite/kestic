@@ -18,8 +18,7 @@ use common::m3::{
 use common::run_isolated_test;
 use kestic_core::clock::FakeClock;
 use kestic_core::model::{KeepCount, RetentionPolicy, RunStatus};
-use kestic_core::restic::SECRET_KIND_REPO;
-use kestic_core::secrets::{SecretStore, SecretValue};
+use kestic_core::secrets::{SecretKind, SecretStore, SecretValue};
 use kestic_test_support::password::strong_password;
 use std::io::Write;
 use std::path::Path;
@@ -247,8 +246,8 @@ fn ac_m3_04_5_wrong_password_exit_12_is_permanent_error_without_retry() {
                 let bid = &rig.fixture.backup.id;
                 common::isolated_secret_store()
                     .set_secret(
-                        rig.fixture.dest.id.as_str(),
-                        SECRET_KIND_REPO,
+                        &rig.fixture.dest.id,
+                        &SecretKind::Repo,
                         &SecretValue::from_str_secret(strong_password()),
                     )
                     .expect("overwrite stored password");

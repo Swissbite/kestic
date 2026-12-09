@@ -217,7 +217,9 @@ pub fn parse_json_line(line: &str) -> Result<ResticStreamEvent, serde_json::Erro
                 data_added: raw.data_added,
                 total_files_processed: raw.total_files_processed,
                 total_bytes_processed: raw.total_bytes_processed,
-                snapshot_id: raw.snapshot_id,
+                snapshot_id: raw
+                    .snapshot_id
+                    .and_then(|id| crate::snapshot::SnapshotId::parse(id).ok()),
             }))
         }
         Some("error") => {

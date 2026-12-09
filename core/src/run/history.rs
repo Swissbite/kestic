@@ -941,7 +941,7 @@ fn decode_stats_json(kind: &RunKind, raw: Option<&str>) -> Result<DecodedStats, 
             ..DecodedStats::default()
         },
         _ => DecodedStats {
-            stats: Some(serde_json::from_str(raw)?),
+            stats: Some(RunStats::from_sqlite_json(raw)?),
             ..DecodedStats::default()
         },
     })

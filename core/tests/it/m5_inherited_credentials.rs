@@ -11,15 +11,13 @@
 //! without a credential variable entered in them.
 
 use kestic_core::clock::FakeClock;
-use kestic_core::destination::credentials::{
-    BackendCredentials, SECRET_KIND_REST, SECRET_KIND_S3_ACCESS_KEY, SECRET_KIND_S3_SECRET_KEY,
-};
-use kestic_core::destination::generic::{EnvVar, secret_kind};
+use kestic_core::destination::credentials::BackendCredentials;
+use kestic_core::destination::generic::EnvVar;
 use kestic_core::destination::{DestinationError, DestinationSetupMode, setup_destination};
 use kestic_core::model::{Destination, DestinationKind};
 use kestic_core::provider::ResolvedRestic;
 use kestic_core::restic::{ResticCommandSpec, ResticRunError, ResticRuntime, run_restic};
-use kestic_core::secrets::{InMemorySecretStore, SecretStore, SecretValue};
+use kestic_core::secrets::{InMemorySecretStore, SecretKind, SecretStore, SecretValue};
 use kestic_test_support::password::{s3_key, strong_password};
 use kestic_test_support::runtime_dir::private_runtime_dir;
 use kestic_test_support::tools::write_executable;
@@ -173,11 +171,12 @@ fn generic_with_secret(
     .expect("generic destination");
     let value = SecretValue::from_str_secret(secret.1);
     let store = InMemorySecretStore::new();
+    let kind = SecretKind::generic_env(secret.0).expect("valid generic env");
     store
-        .set_secret(dest.id.as_str(), &secret_kind(secret.0), &value)
+        .set_secret(&dest.id, &kind, &value)
         .expect("store secret");
     let mut creds = BackendCredentials::none();
-    creds.set(&secret_kind(secret.0), Some(value));
+    creds.set(kind, Some(value));
     (dest, store, creds)
 }
 
@@ -323,7 +322,7 @@ fn m5_review_rest_inherited_rest_variables_do_not_reach_restic() {
     let value = SecretValue::from_str_secret(&password);
     let store = InMemorySecretStore::new();
     store
-        .set_secret(dest.id.as_str(), SECRET_KIND_REST, &value)
+        .set_secret(&dest.id, &SecretKind::Rest, &value)
         .expect("store password");
     let names = ["RESTIC_REST_USERNAME", "RESTIC_REST_PASSWORD"];
     let values = ["kestic", password.as_str()];
@@ -395,12 +394,12 @@ fn m5_review_s3_inherited_minio_variables_do_not_reach_restic() {
     let store = InMemorySecretStore::new();
     let mut creds = BackendCredentials::none();
     for (kind, value) in [
-        (SECRET_KIND_S3_ACCESS_KEY, access.as_str()),
-        (SECRET_KIND_S3_SECRET_KEY, secret.as_str()),
+        (SecretKind::S3AccessKey, access.as_str()),
+        (SecretKind::S3SecretKey, secret.as_str()),
     ] {
         let value = SecretValue::from_str_secret(value);
         store
-            .set_secret(dest.id.as_str(), kind, &value)
+            .set_secret(&dest.id, &kind, &value)
             .expect("store key");
         creds.set(kind, Some(value));
     }

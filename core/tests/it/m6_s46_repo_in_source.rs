@@ -86,7 +86,7 @@ fn ac_m6_46_1_own_repository_in_source_is_excluded_in_file_snapshot_and_command(
         .expect("snapshot id");
 
     let ls_out = Command::new(&rig.resolved.binary)
-        .args(["-r", &repo_dir.to_string_lossy(), "ls", &snap_id])
+        .args(["-r", &repo_dir.to_string_lossy(), "ls", snap_id.as_str()])
         .env("RESTIC_PASSWORD", &pw)
         .env("RESTIC_CACHE_DIR", &rig.cache_dir)
         .output()
@@ -138,7 +138,7 @@ fn ac_m6_46_1_own_repository_in_source_is_excluded_in_file_snapshot_and_command(
     .expect("run negated backup");
     let neg_snap = neg_res.stats.expect("stats").snapshot_id.expect("snap id");
     let neg_ls = Command::new(&rig.resolved.binary)
-        .args(["-r", &repo_dir.to_string_lossy(), "ls", &neg_snap])
+        .args(["-r", &repo_dir.to_string_lossy(), "ls", neg_snap.as_str()])
         .env("RESTIC_PASSWORD", &pw)
         .env("RESTIC_CACHE_DIR", &rig.cache_dir)
         .output()

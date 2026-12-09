@@ -14,7 +14,7 @@ use common::m3::{
     M3Rig, StdFakes, backup_summary, connect_rest_repo, latest_variant, wait_for_state,
 };
 use common::run_isolated_test;
-use kestic_core::model::{Destination, DestinationKind, RunKind, RunStatus, Schedule};
+use kestic_core::model::{Destination, DestinationKind, RunKind, RunStatus, Schedule, TimeOfDay};
 use kestic_core::schedule::scheduler::PauseDuration;
 use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
 use kestic_test_support::tools::RestServerGuard;
@@ -110,8 +110,7 @@ fn ac_m6_04_gui_meta_pending_and_history() {
                 .find(|b| b.backup.id == backup.id)
                 .expect("backup summary");
             current.backup.schedule = Schedule::Daily {
-                hour: 23,
-                minute: 15,
+                time: TimeOfDay::new(23, 15).expect("valid time"),
             };
             client
                 .update_backup(&current.backup, &current.revision)

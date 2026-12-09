@@ -3,8 +3,7 @@
 
 use super::*;
 use kestic_core::clock::FakeClock;
-use kestic_core::excludes::Source;
-use kestic_core::model::{Backup, DestinationKind};
+use kestic_core::model::{Backup, DestinationKind, Source};
 use kestic_i18n::codes::{RunKindCode, RunProgressPhase};
 use std::path::PathBuf;
 use time::macros::datetime;

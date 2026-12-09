@@ -12,7 +12,7 @@ use crate::service::restore::runner::PendingRestore;
 use crate::service::restore::snapshot_queries::SharedResult;
 use crate::service::snapshot_delete::DeletePreviewEntry;
 use kestic_core::backup::{BackupDryRunResult, ForgetPreviewResult};
-use kestic_core::model::{BackupId, DestinationId, RunId};
+use kestic_core::model::{BackupId, DestinationId, OfferToken, RunId};
 use kestic_core::snapshot::query_list::{QueryLimits, QueryStore};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use time::OffsetDateTime;
@@ -21,7 +21,7 @@ use time::OffsetDateTime;
 pub(in crate::service) struct EphemeralWorkflows {
     /// Short-lived single-use offers to remove an old everyday key after connecting with a
     /// recovery passphrase.
-    pub(in crate::service) old_daily_key_offers: BTreeMap<String, OldDailyKeyOffer>,
+    pub(in crate::service) old_daily_key_offers: BTreeMap<OfferToken, OldDailyKeyOffer>,
     pub(in crate::service) dry_runs: HashMap<String, PreviewEntry<BackupDryRunResult>>,
     pub(in crate::service) retention_previews: HashMap<String, PreviewEntry<ForgetPreviewResult>>,
     pub(in crate::service) delete_previews: HashMap<String, DeletePreviewEntry>,

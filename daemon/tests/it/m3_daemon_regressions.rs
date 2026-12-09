@@ -19,7 +19,7 @@ use common::{
 use kestic_core::clock::FakeClock;
 use kestic_core::model::{
     Backup, BackupId, Destination, DestinationKind, MaintenanceEntrySchedule, NotificationSettings,
-    PendingReason, RunKind, RunStatus, Schedule, Source,
+    PendingReason, RunKind, RunStatus, Schedule, Source, TimeOfDay,
 };
 use kestic_core::mount::MountInspector;
 use kestic_core::restic::{ResticFailureKind, classify_exit};
@@ -1117,8 +1117,7 @@ fn m3_user_cancel_does_not_restart_same_slot() {
             let bid = rig.add_backup("CancelBk", |_| {}).backup.id;
             let maint_dest = rig.add_destination("CancelMaint", |d| {
                 d.maintenance.prune = MaintenanceEntrySchedule::Daily {
-                    hour: 13,
-                    minute: 0,
+                    time: TimeOfDay::new(13, 0).expect("valid time"),
                 };
             });
             let is_backup_run = |r: &kestic_core::model::Run| {
@@ -1744,8 +1743,7 @@ fn seed_drive_and_folder_backups(root: &Path, sub_name: &str) -> (BackupId, Back
     let mut drive_bk =
         Backup::new("HungDriveBk", Source::drive(&drive_src), dest.id.clone()).expect("bk");
     drive_bk.schedule = Schedule::Daily {
-        hour: 12,
-        minute: 0,
+        time: TimeOfDay::NOON,
     };
     let mut folder_bk =
         Backup::new("FolderBk", Source::folder(&folder_src), dest.id.clone()).expect("bk");
@@ -2007,8 +2005,7 @@ fn m3_running_maintenance_shows_maintenance_wording() {
             let sni_service = wait_for_sni_service(&fakes.sni_conn, Duration::from_secs(5));
             let dest = rig.add_destination("MaintZiel", |d| {
                 d.maintenance.prune = MaintenanceEntrySchedule::Daily {
-                    hour: 13,
-                    minute: 0,
+                    time: TimeOfDay::new(13, 0).expect("valid time"),
                 };
             });
 

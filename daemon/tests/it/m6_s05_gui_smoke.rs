@@ -15,10 +15,9 @@ use common::m3::{
     hold_repo_lock, latest_variant, restic_repo_cmd, wait_for_state, write_incompressible_dataset,
 };
 use common::run_isolated_test;
-use kestic_core::excludes::Source;
 use kestic_core::meta_snapshot::{MetaDocument, MetaKeys};
 use kestic_core::model::{
-    Backup, BackupId, DestinationId, MaintenanceEntrySchedule, RunKind, RunStatus,
+    Backup, BackupId, DestinationId, MaintenanceEntrySchedule, RunKind, RunStatus, Source,
 };
 use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
 use kestic_test_support::config::load_config;

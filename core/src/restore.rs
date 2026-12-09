@@ -12,6 +12,7 @@ mod plan;
 pub mod preview;
 pub mod target;
 
+pub(crate) use plan::restore_args_raw;
 pub use plan::{
     EntryKind, ProbeCollector, RestoreCall, RestorePlan, RestoreRun, RestoreRunResult,
     RestoreTarget, escape_glob, execute_restore, folder_instead_of_large,

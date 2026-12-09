@@ -9,7 +9,12 @@ fn sel(paths: &[&str]) -> Vec<String> {
 
 #[test]
 fn includes_keep_an_exclamation_mark() {
-    let plan = plan_restore("id", &sel(&["/d/!x", "/d/a!b"]), EntryKind::Dir).expect("plan");
+    let plan = plan_restore(
+        SnapshotId::parse("a1b2c3d4").expect("snapshot id"),
+        &sel(&["/d/!x", "/d/a!b"]),
+        EntryKind::Dir,
+    )
+    .expect("plan");
     assert_eq!(plan.folder, "/d");
     assert_eq!(plan.includes, [r"--include=/!x", r"--include=/a!b"]);
 }

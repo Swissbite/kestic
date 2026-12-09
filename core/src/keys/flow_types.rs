@@ -5,7 +5,7 @@
 
 use crate::clock::Clock;
 use crate::keys::files::{KeyFilesError, KeyRuntimeDir};
-use crate::keys::list::{KeyEntry, KeyList, created_plausible};
+use crate::keys::list::{KeyEntry, KeyId, KeyList, KeyOwner, created_plausible};
 use crate::keys::recovery_kit::PasswordProblem;
 use crate::keys::runner::StepAccess;
 use crate::keys::secret_text::SecretText;
@@ -176,7 +176,7 @@ pub(super) fn needs_env_over_file(secret: &SecretText, via_env: bool) -> bool {
 
 /// A key that must still open the repository after the removal.
 pub struct Staying<'a> {
-    pub id: String,
+    pub id: KeyId,
     pub access: StayingAccess<'a>,
 }
 
@@ -184,8 +184,7 @@ pub struct Staying<'a> {
 pub enum ExpectedRole<'a> {
     /// An old recovery key, as recorded with the destination.
     RecoveryKey {
-        user_name: &'a str,
-        host_name: &'a str,
+        owner: &'a KeyOwner,
         created: &'a str,
     },
     /// Another key of this flow that opens with the new password.
@@ -193,8 +192,7 @@ pub enum ExpectedRole<'a> {
     /// An old everyday key recorded in metadata, offered for removal after connecting with a
     /// recovery passphrase.
     OldDailyKey {
-        user_name: &'a str,
-        host_name: &'a str,
+        owner: &'a KeyOwner,
         created: &'a str,
     },
 }
@@ -235,23 +233,20 @@ pub struct DailyKeyChanged {
     pub(super) grant: super::flow::RemovalGrant,
 }
 
-/// Whether `target` could be removed as the recovery key of `user_name`@`host_name` created at
-/// `created`, judged from `keys`, the list read with the stored password: it is listed, it is not
-/// the key of the stored password, and its user, host and creation time match. Changes nothing; the removal checks again.
+/// Whether `target` could be removed as the recovery key of `owner` created at `created`, judged
+/// from `keys`, the list read with the stored password: it is listed, it is not the key of the
+/// stored password, and its owner and creation time match. Changes nothing; the removal checks again.
 pub fn recovery_key_removable(
     keys: &KeyList,
-    target: &str,
-    user_name: &str,
-    host_name: &str,
+    target: &KeyId,
+    owner: &KeyOwner,
     created: &str,
 ) -> Result<(), RemovalRefusal> {
-    let entry = keys.get(target).ok_or(RemovalRefusal::NotListed)?;
+    let entry = keys.get(target.as_str()).ok_or(RemovalRefusal::NotListed)?;
     if entry.current {
         return Err(RemovalRefusal::CurrentKey);
     }
-    let role = entry.user_name == user_name
-        && entry.host_name == host_name
-        && created_plausible(created, &entry.created);
+    let role = &entry.owner == owner && created_plausible(created, &entry.created);
     if !role {
         return Err(RemovalRefusal::RoleMismatch);
     }

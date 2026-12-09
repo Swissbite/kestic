@@ -111,7 +111,8 @@ impl Fixture {
             .last_run
             .as_ref()
             .and_then(|r| r.stats())
-            .and_then(|s| s.snapshot_id.clone())
+            .and_then(|s| s.snapshot_id.as_ref())
+            .map(|id| id.as_str().to_owned())
             .expect("the backup run recorded its snapshot ID")
     }
 

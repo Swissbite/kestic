@@ -80,7 +80,7 @@ fn ac_m6_34_1_retention_form_reads_policies_like_former_qml() {
     let zero = RetentionForm::from_policy(&policy(r#"{"keep_last":0}"#));
     assert_eq!(zero.keep_last, count_off(10), "(c) a count of 0 is off");
 
-    let table: [(&str, WithinRule); 7] = [
+    let table: [(&str, WithinRule); 4] = [
         (
             r#"{"keep_within":"30d"}"#,
             within_on(30, DurationUnit::Days),
@@ -89,26 +89,27 @@ fn ac_m6_34_1_retention_form_reads_policies_like_former_qml() {
             r#"{"keep_within":" 48h "}"#,
             within_on(48, DurationUnit::Hours),
         ),
-        (
-            r#"{"keep_within":"0m"}"#,
-            within_on(1, DurationUnit::Months),
-        ),
         (r#"{"keep_within":"2y"}"#, within_on(2, DurationUnit::Years)),
         (
             r#"{"keep_within":"1y6m"}"#,
             within_off(30, DurationUnit::Days),
         ),
-        (
-            r#"{"keep_within":"30x"}"#,
-            within_off(30, DurationUnit::Days),
-        ),
-        (r#"{"keep_within":"d"}"#, within_off(30, DurationUnit::Days)),
     ];
     for (json, expected) in table {
         assert_eq!(
             RetentionForm::from_policy(&policy(json)).keep_within,
             expected,
             "(c) {json}"
+        );
+    }
+    for invalid in [
+        r#"{"keep_within":"0m"}"#,
+        r#"{"keep_within":"30x"}"#,
+        r#"{"keep_within":"d"}"#,
+    ] {
+        assert!(
+            serde_json::from_str::<RetentionPolicy>(invalid).is_err(),
+            "(c) invalid duration rejected at deserialize: {invalid}"
         );
     }
 }
@@ -136,7 +137,7 @@ fn ac_m6_34_1_retention_form_writes_policies_like_former_qml() {
     assert_eq!(written.keep_last, Some(KeepCount::Count(1)), "(c) 0 → 1");
     assert_eq!(written.keep_yearly, Some(KeepCount::Unlimited), "(c) all");
     assert_eq!(
-        written.keep_within_daily.as_deref(),
+        written.keep_within_daily.map(|d| d.to_string()).as_deref(),
         Some("1d"),
         "(c) 0d → 1d"
     );
@@ -179,7 +180,7 @@ fn ac_m6_34_1_retention_form_takes_numbers_out_of_range() {
         "(c) a negative count is written as 1"
     );
     assert_eq!(
-        state.policy.keep_within.as_deref(),
+        state.policy.keep_within.map(|d| d.to_string()).as_deref(),
         Some("4294967295d"),
         "(c) a number above the count range is capped"
     );
@@ -225,12 +226,17 @@ fn ac_m6_34_1_retention_form_state_detects_preset_and_changes() {
     assert!(!none.has_rule, "(a) no rule on");
     assert!(!none.dirty, "(a) empty equals empty");
 
-    // A saved duration the editor rewrites (trimmed, or dropped because it has two parts)
-    // counts as a change, as before.
+    // A padded duration normalizes at parse time (`ResticDuration`), whereas a two-part
+    // duration cannot be represented in the single-unit editor and counts as dirty.
     let padded = policy(r#"{"keep_within":" 30d "}"#);
+    assert_eq!(
+        padded.keep_within.map(|d| d.to_string()).as_deref(),
+        Some("30d"),
+        "(c) a padded duration normalizes at parse time"
+    );
     assert!(
-        RetentionForm::from_policy(&padded).state(&padded).dirty,
-        "(c) a padded duration is rewritten"
+        !RetentionForm::from_policy(&padded).state(&padded).dirty,
+        "(c) normalized padded duration matches editor state"
     );
     let two_parts = policy(r#"{"keep_within":"1y6m","keep_daily":7}"#);
     assert!(

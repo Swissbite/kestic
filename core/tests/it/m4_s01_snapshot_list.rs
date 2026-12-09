@@ -10,8 +10,7 @@ use kestic_core::backup::{
 use kestic_core::clock::FakeClock;
 use kestic_core::model::{BackupId, Destination, DestinationKind};
 use kestic_core::provider::ResolvedRestic;
-use kestic_core::restic::SECRET_KIND_REPO;
-use kestic_core::secrets::{InMemorySecretStore, SecretStore, SecretValue};
+use kestic_core::secrets::{InMemorySecretStore, SecretKind, SecretStore, SecretValue};
 use kestic_core::snapshot::list::{DestinationSnapshots, sort_destination_snapshots};
 use kestic_core::snapshot::{ResticSnapshot, SnapshotSize};
 use kestic_test_support::runtime_dir::private_runtime_dir;
@@ -127,21 +126,29 @@ fn snap(id: &str, time: &str, tags: &[&str]) -> ResticSnapshot {
 /// backup, orphaned, unassigned; own tags do not change that.
 #[test]
 fn ac_m4_07_7_destination_snapshots_are_sorted_meta_backup_orphaned_unassigned() {
+    const META: &str = "00000001";
+    const META_TAGGED: &str = "00000002";
+    const B1_OLD: &str = "00000003";
+    const B1_NEW: &str = "00000004";
+    const X9: &str = "00000005";
+    const FOREIGN: &str = "00000006";
+    const OWN_TAGS: &str = "00000007";
+
     let snapshots = vec![
-        snap("meta", "2026-11-15T12:05:00Z", &["kestic-meta:b1"]),
+        snap(META, "2026-11-15T12:05:00Z", &["kestic-meta:b1"]),
         snap(
-            "meta-tagged",
+            META_TAGGED,
             "2026-11-15T12:06:00Z",
             &["kestic:b1", "kestic-meta:b1"],
         ),
-        snap("b1-old", "2026-11-14T12:00:00Z", &["kestic:b1"]),
-        snap("b1-new", "2026-11-15T12:00:00Z", &["kestic:b1"]),
-        snap("x9", "2026-11-10T12:00:00Z", &["kestic:x9"]),
-        snap("foreign", "2026-11-09T12:00:00Z", &[]),
-        snap("own-tags", "2026-11-08T12:00:00Z", &["daily"]),
+        snap(B1_OLD, "2026-11-14T12:00:00Z", &["kestic:b1"]),
+        snap(B1_NEW, "2026-11-15T12:00:00Z", &["kestic:b1"]),
+        snap(X9, "2026-11-10T12:00:00Z", &["kestic:x9"]),
+        snap(FOREIGN, "2026-11-09T12:00:00Z", &[]),
+        snap(OWN_TAGS, "2026-11-08T12:00:00Z", &["daily"]),
     ];
     let sorted = sort_destination_snapshots(snapshots, &["b1"]);
-    let ids = |list: &[ResticSnapshot]| list.iter().map(|s| s.id.clone()).collect::<Vec<_>>();
+    let ids = |list: &[ResticSnapshot]| list.iter().map(|s| s.id.to_string()).collect::<Vec<_>>();
 
     let all_ids: Vec<String> = sorted
         .backups
@@ -152,26 +159,26 @@ fn ac_m4_07_7_destination_snapshots_are_sorted_meta_backup_orphaned_unassigned()
         .chain(ids(&sorted.unassigned))
         .collect();
     assert!(
-        !all_ids.contains(&"meta".to_string()),
+        !all_ids.contains(&META.to_string()),
         "(a) metadata snapshot left out"
     );
     assert!(
-        !all_ids.contains(&"meta-tagged".to_string()),
+        !all_ids.contains(&META_TAGGED.to_string()),
         "(a) a metadata snapshot with the backup tag too is left out"
     );
     assert_eq!(sorted.backups.len(), 1);
     assert_eq!(sorted.backups[0].0, "b1");
     assert_eq!(
         ids(&sorted.backups[0].1),
-        ["b1-new", "b1-old"],
+        [B1_NEW, B1_OLD],
         "(b) snapshots of b1, newest first"
     );
     assert_eq!(sorted.orphaned.len(), 1, "(c) one orphaned backup");
     assert_eq!(sorted.orphaned[0].0, "x9", "(c) x9 is orphaned");
-    assert_eq!(ids(&sorted.orphaned[0].1), ["x9"], "(c)");
+    assert_eq!(ids(&sorted.orphaned[0].1), [X9], "(c)");
     assert_eq!(
         ids(&sorted.unassigned),
-        ["foreign", "own-tags"],
+        [FOREIGN, OWN_TAGS],
         "AC-M4-07-7 (d)(e): the unassigned list holds exactly the two snapshots without \
          Kestic tag, newest first"
     );
@@ -179,9 +186,9 @@ fn ac_m4_07_7_destination_snapshots_are_sorted_meta_backup_orphaned_unassigned()
     // Every shown snapshot lands in exactly one category, the expected one.
     let placements = placements(&sorted);
     for (sub, id, expected) in [
-        ("(b)", "b1-new", "backup b1"),
-        ("(b)", "b1-old", "backup b1"),
-        ("(c)", "x9", "orphaned x9"),
+        ("(b)", B1_NEW, "backup b1"),
+        ("(b)", B1_OLD, "backup b1"),
+        ("(c)", X9, "orphaned x9"),
     ] {
         assert_eq!(
             placements.get(id).map(Vec::as_slice),
@@ -190,18 +197,18 @@ fn ac_m4_07_7_destination_snapshots_are_sorted_meta_backup_orphaned_unassigned()
         );
     }
     assert_eq!(
-        placements.get("foreign").map(Vec::as_slice),
+        placements.get(FOREIGN).map(Vec::as_slice),
         Some(["unassigned".to_string()].as_slice()),
         "AC-M4-07-7 (d): the snapshot without Kestic tag is only unassigned"
     );
     assert_eq!(
-        placements.get("own-tags").map(Vec::as_slice),
+        placements.get(OWN_TAGS).map(Vec::as_slice),
         Some(["unassigned".to_string()].as_slice()),
         "AC-M4-07-7 (e): the snapshot with own tags is only unassigned"
     );
     assert_eq!(
         placements.keys().map(String::as_str).collect::<Vec<_>>(),
-        ["b1-new", "b1-old", "foreign", "own-tags", "x9"],
+        [B1_OLD, B1_NEW, X9, FOREIGN, OWN_TAGS],
         "AC-M4-07-7: the categories hold exactly the five non-metadata snapshots"
     );
     assert!(
@@ -223,7 +230,7 @@ fn placements(sorted: &DestinationSnapshots) -> std::collections::BTreeMap<Strin
         for (backup, snaps) in list {
             for s in snaps {
                 placements
-                    .entry(s.id.clone())
+                    .entry(s.id.to_string())
                     .or_default()
                     .push(format!("{kind} {backup}"));
             }
@@ -231,7 +238,7 @@ fn placements(sorted: &DestinationSnapshots) -> std::collections::BTreeMap<Strin
     }
     for s in &sorted.unassigned {
         placements
-            .entry(s.id.clone())
+            .entry(s.id.to_string())
             .or_default()
             .push("unassigned".to_string());
     }
@@ -242,15 +249,17 @@ fn placements(sorted: &DestinationSnapshots) -> std::collections::BTreeMap<Strin
 /// unassigned, never hidden as a metadata snapshot or listed as an orphaned backup without ID.
 #[test]
 fn m4_s07_kestic_tags_without_id_leave_the_snapshot_unassigned() {
+    const EMPTY_META: &str = "10000001";
+    const EMPTY_BACKUP: &str = "10000002";
     let snapshots = vec![
-        snap("empty-meta", "2026-11-15T12:00:00Z", &["kestic-meta:"]),
-        snap("empty-backup", "2026-11-14T12:00:00Z", &["kestic:"]),
+        snap(EMPTY_META, "2026-11-15T12:00:00Z", &["kestic-meta:"]),
+        snap(EMPTY_BACKUP, "2026-11-14T12:00:00Z", &["kestic:"]),
     ];
     let sorted = sort_destination_snapshots(snapshots, &["b1"]);
     let unassigned: Vec<&str> = sorted.unassigned.iter().map(|s| s.id.as_str()).collect();
     assert_eq!(
         unassigned,
-        ["empty-meta", "empty-backup"],
+        [EMPTY_META, EMPTY_BACKUP],
         "both shown as unassigned"
     );
     assert!(sorted.orphaned.is_empty(), "no orphaned backup without ID");
@@ -266,15 +275,18 @@ fn m4_s07_kestic_tags_without_id_leave_the_snapshot_unassigned() {
 /// tag repeated stays unique.
 #[test]
 fn m4_s07_two_backup_tags_leave_the_snapshot_unassigned() {
+    const TWO: &str = "20000001";
+    const TWICE: &str = "20000002";
+    const MIXED: &str = "20000003";
     let snapshots = vec![
-        snap("two", "2026-11-15T12:00:00Z", &["kestic:x9", "kestic:y8"]),
-        snap("twice", "2026-11-14T12:00:00Z", &["kestic:x9", "kestic:x9"]),
-        snap("mixed", "2026-11-13T12:00:00Z", &["kestic:b1", "kestic:x9"]),
+        snap(TWO, "2026-11-15T12:00:00Z", &["kestic:x9", "kestic:y8"]),
+        snap(TWICE, "2026-11-14T12:00:00Z", &["kestic:x9", "kestic:x9"]),
+        snap(MIXED, "2026-11-13T12:00:00Z", &["kestic:b1", "kestic:x9"]),
     ];
     let sorted = sort_destination_snapshots(snapshots, &["b1"]);
     let unassigned: Vec<&str> = sorted.unassigned.iter().map(|s| s.id.as_str()).collect();
-    assert!(unassigned.contains(&"two"), "(a) {unassigned:?}");
-    assert!(unassigned.contains(&"mixed"), "(b) {unassigned:?}");
+    assert!(unassigned.contains(&TWO), "(a) {unassigned:?}");
+    assert!(unassigned.contains(&MIXED), "(b) {unassigned:?}");
     assert!(sorted.backups[0].1.is_empty(), "(b) b1 lists none");
     let orphaned: Vec<(&str, Vec<&str>)> = sorted
         .orphaned
@@ -283,7 +295,7 @@ fn m4_s07_two_backup_tags_leave_the_snapshot_unassigned() {
         .collect();
     assert_eq!(
         orphaned,
-        [("x9", vec!["twice"])],
+        [("x9", vec![TWICE])],
         "(c) one tag repeated: orphaned under it"
     );
 }
@@ -297,8 +309,8 @@ fn ac_m4_01_1_password_inside_the_snapshot_json_does_not_change_the_list() {
     let backup_id = BackupId::generate().expect("backup id");
     let tag = format!("kestic:{backup_id}");
     let snapshots = serde_json::json!([
-        { "id": "a1", "time": "2026-11-14T12:00:00Z", "tags": [tag], "hostname": "laptop" },
-        { "id": "a2", "time": "2026-11-15T12:00:00Z", "tags": [tag], "hostname": "laptop" },
+        { "id": "a1000001", "time": "2026-11-14T12:00:00Z", "tags": [tag], "hostname": "laptop" },
+        { "id": "a2000002", "time": "2026-11-15T12:00:00Z", "tags": [tag], "hostname": "laptop" },
     ]);
     let fixture = tmp.path().join("snapshots.json");
     fs::write(&fixture, snapshots.to_string()).expect("write fixture");
@@ -309,8 +321,8 @@ fn ac_m4_01_1_password_inside_the_snapshot_json_does_not_change_the_list() {
     let store = InMemorySecretStore::default();
     store
         .set_secret(
-            dest.id.as_str(),
-            SECRET_KIND_REPO,
+            &dest.id,
+            &SecretKind::Repo,
             &SecretValue::from_str_secret(backup_id.as_str()),
         )
         .expect("store password");

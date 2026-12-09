@@ -10,14 +10,16 @@ use kestic_core::config::{AppConfig, save_config};
 use kestic_core::destination::credentials::BackendCredentials;
 use kestic_core::destination::generic::{
     EnteredSecret, EnvVar, GenericInputError, missing_credentials, missing_program,
-    secret_by_default, secret_kind, validate_variable_name,
+    secret_by_default, validate_variable_name,
 };
 use kestic_core::destination::types::RequiredProgram;
 use kestic_core::destination::{DestinationSetupMode, setup_destination};
 use kestic_core::model::{Destination, DestinationKind, ModelError};
 use kestic_core::provider::ResolvedRestic;
-use kestic_core::restic::{ResticCommandSpec, ResticRuntime, SECRET_KIND_REPO, run_restic};
-use kestic_core::secrets::{InMemorySecretStore, SecretStore, SecretValue};
+use kestic_core::restic::{ResticCommandSpec, ResticRuntime, run_restic};
+use kestic_core::secrets::{
+    FileSecretStore, InMemorySecretStore, SecretKind, SecretStore, SecretValue,
+};
 use kestic_test_support::password::{assert_no_secret, strong_password};
 use kestic_test_support::runtime_dir::private_runtime_dir;
 use kestic_test_support::tools::write_executable;
@@ -125,8 +127,9 @@ fn ac_m5_03_2_secret_variable_only_in_store_and_restic_environment() {
     )
     .expect("generic destination");
     let mut creds = BackendCredentials::none();
+    let b2_key_kind = SecretKind::generic_env("B2_ACCOUNT_KEY").expect("valid env var");
     creds.set(
-        &secret_kind("B2_ACCOUNT_KEY"),
+        b2_key_kind.clone(),
         Some(SecretValue::from_str_secret(&secret)),
     );
     let runtime = ResticRuntime {
@@ -150,7 +153,7 @@ fn ac_m5_03_2_secret_variable_only_in_store_and_restic_environment() {
     // (a)
     assert!(
         store
-            .get_secret(dest.id.as_str(), &secret_kind("B2_ACCOUNT_KEY"))
+            .get_secret(&dest.id, &b2_key_kind)
             .expect("read store")
             .is_some_and(|v| v.as_str().expect("utf-8") == secret),
         "(a) secret value saved in the password store"
@@ -351,7 +354,8 @@ fn ac_m5_03_7_reserved_and_invalid_variable_names_are_refused() {
 fn run_hand_edited(mut vars: Vec<EnvVar>, secret: Option<(&str, &str)>) -> String {
     let dir = TempDir::new().expect("tempdir");
     let resolved = fake_restic(dir.path());
-    let store = InMemorySecretStore::new();
+    let store_path = dir.path().join("secrets.hex");
+    let store = FileSecretStore::new(&store_path);
     let mut dest = generic("b2:bucket:laptop", Vec::new()).expect("destination");
     vars.push(var("B2_ACCOUNT_ID", false, Some("0012ab")));
     dest.kind = DestinationKind::Generic {
@@ -360,19 +364,25 @@ fn run_hand_edited(mut vars: Vec<EnvVar>, secret: Option<(&str, &str)>) -> Strin
     };
     store
         .set_secret(
-            dest.id.as_str(),
-            SECRET_KIND_REPO,
+            &dest.id,
+            &SecretKind::Repo,
             &SecretValue::from_str_secret(strong_password()),
         )
         .expect("store repository password");
     if let Some((name, value)) = secret {
-        store
-            .set_secret(
-                dest.id.as_str(),
-                &secret_kind(name),
-                &SecretValue::from_str_secret(value),
-            )
-            .expect("store the secret variable");
+        match SecretKind::generic_env(name) {
+            Ok(kind) => store
+                .set_secret(&dest.id, &kind, &SecretValue::from_str_secret(value))
+                .expect("store the secret variable"),
+            Err(_) => {
+                // Reserved names are refused by `SecretKind::generic_env`; plant the raw entry
+                // directly into the backing file to simulate a hand-edited secret store.
+                let hex: String = value.bytes().map(|b| format!("{b:02x}")).collect();
+                let mut contents = fs::read_to_string(&store_path).expect("read secret file");
+                contents.push_str(&format!("{}:env_{name}={hex}\n", dest.id));
+                fs::write(&store_path, contents).expect("write raw secret entry");
+            }
+        }
     }
     let spec = ResticCommandSpec::for_destination(
         &resolved.binary,
@@ -399,8 +409,8 @@ fn m5_03_kestic_cache_dir_wins_over_a_variable() {
     .expect("destination");
     store
         .set_secret(
-            dest.id.as_str(),
-            SECRET_KIND_REPO,
+            &dest.id,
+            &SecretKind::Repo,
             &SecretValue::from_str_secret(strong_password()),
         )
         .expect("store repository password");
@@ -449,8 +459,8 @@ fn m5_03_snapshot_list_and_prune_preview_check_a_generic_destination_first() {
     let dest = generic("b2:bucket:laptop", Vec::new()).expect("destination");
     store
         .set_secret(
-            dest.id.as_str(),
-            SECRET_KIND_REPO,
+            &dest.id,
+            &SecretKind::Repo,
             &SecretValue::from_str_secret(strong_password()),
         )
         .expect("store repository password");

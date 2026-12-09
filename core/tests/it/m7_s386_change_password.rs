@@ -19,12 +19,13 @@ use kestic_core::keys::files::KeyRuntimeDir;
 use kestic_core::keys::flow::{
     KeyFlow, KeyFlowDeps, KeyFlowError, KeyFlowLimits, KeyStep, RemovalRefusal,
 };
-use kestic_core::keys::list::KeyList;
+use kestic_core::keys::list::{KeyId, KeyList, KeyOwner};
 use kestic_core::keys::secret_text::SecretText;
-use kestic_core::model::{Destination, DestinationKind, PendingKeyRemoval, ResticProvider};
+use kestic_core::model::{
+    Destination, DestinationId, DestinationKind, PendingKeyRemoval, ResticProvider,
+};
 use kestic_core::provider::resolve_and_check;
-use kestic_core::restic::SECRET_KIND_REPO;
-use kestic_core::secrets::{SecretError, SecretStore, SecretValue};
+use kestic_core::secrets::{SecretError, SecretKind, SecretStore, SecretValue};
 use kestic_test_support::password::{assert_no_secret, strong_password};
 use kestic_test_support::repo_template::copy_template_repo;
 use kestic_test_support::restic_versions::VersionDependent;
@@ -47,7 +48,12 @@ struct OddStore {
 }
 
 impl SecretStore for OddStore {
-    fn set_secret(&self, _: &str, _: &str, v: &SecretValue) -> Result<(), SecretError> {
+    fn set_secret(
+        &self,
+        _: &DestinationId,
+        _: &SecretKind,
+        v: &SecretValue,
+    ) -> Result<(), SecretError> {
         match self.mode {
             "ignores_set" => Ok(()),
             "set_fails_after_write" => {
@@ -66,7 +72,11 @@ impl SecretStore for OddStore {
         }
     }
 
-    fn get_secret(&self, _: &str, _: &str) -> Result<Option<SecretValue>, SecretError> {
+    fn get_secret(
+        &self,
+        _: &DestinationId,
+        _: &SecretKind,
+    ) -> Result<Option<SecretValue>, SecretError> {
         match self.mode {
             "returns_none" => Ok(None),
             "locked_get"
@@ -83,7 +93,7 @@ impl SecretStore for OddStore {
         }
     }
 
-    fn delete_secret(&self, _: &str, _: &str) -> Result<(), SecretError> {
+    fn delete_secret(&self, _: &DestinationId, _: &SecretKind) -> Result<(), SecretError> {
         Ok(())
     }
 }
@@ -106,7 +116,7 @@ fn ac_m7_386_1_core_change_daily_password_order_and_keys() {
     let new_pw = secret(&new_pw_text);
     let flow = rig.flow();
     let old_entry = flow.stored_keys().expect("keys").current().clone();
-    assert_eq!(old_entry.id, id(1), "(a) initial stored key");
+    assert_eq!(old_entry.id.as_str(), id(1), "(a) initial stored key");
 
     let changed = flow
         .change_daily_password(&new_pw)
@@ -114,7 +124,7 @@ fn ac_m7_386_1_core_change_daily_password_order_and_keys() {
     assert_ne!(changed.entry.id, old_entry.id, "(a) new_id != old_id");
     let stored = rig
         .store
-        .get_secret(rig.destination.id.as_str(), SECRET_KIND_REPO)
+        .get_secret(&rig.destination.id, &SecretKind::Repo)
         .expect("get")
         .expect("stored");
     assert_eq!(
@@ -216,7 +226,10 @@ fn ac_m7_386_1_core_change_daily_password_order_and_keys() {
 
     let ids = rig.key_ids();
     assert!(!ids.contains(&id(1)), "(d) old daily key removed");
-    assert!(ids.contains(&changed.entry.id), "(d) new daily key kept");
+    assert!(
+        ids.iter().any(|k| k == changed.entry.id.as_str()),
+        "(d) new daily key kept"
+    );
     assert!(ids.contains(&id(2)), "(e) recovery kit key kept");
     assert!(ids.contains(&id(3)), "(f) other computer key kept");
     assert!(rig.password_files().is_empty(), "(a) password file deleted");
@@ -248,7 +261,7 @@ fn ac_m7_386_4_core_add_and_prove_failures() {
     assert_eq!(rig.key_ids(), vec![id(1), id(2), id(3)], "(a) keys intact");
     assert_eq!(
         rig.store
-            .get_secret(rig.destination.id.as_str(), SECRET_KIND_REPO)
+            .get_secret(&rig.destination.id, &SecretKind::Repo)
             .expect("get")
             .expect("some")
             .as_bytes(),
@@ -287,7 +300,7 @@ fn ac_m7_386_4_core_add_and_prove_failures() {
         3,
         "(a3) exactly new daily + kit + other remain"
     );
-    assert!(rig.key_ids().contains(&changed.entry.id));
+    assert!(rig.key_ids().iter().any(|k| k == changed.entry.id.as_str()));
 
     // (a4) `key add` stores two copies (`copies: 2`) and removing the duplicate fails ->
     // `flow.added_keys()` keeps the leftover duplicate so callers can avoid deleting the record.
@@ -318,7 +331,7 @@ fn ac_m7_386_4_core_add_and_prove_failures() {
     assert_eq!(rig.count("key remove"), 0, "(b) no key remove");
     assert_eq!(
         rig.store
-            .get_secret(rig.destination.id.as_str(), SECRET_KIND_REPO)
+            .get_secret(&rig.destination.id, &SecretKind::Repo)
             .expect("get")
             .expect("some")
             .as_bytes(),
@@ -403,7 +416,7 @@ fn ac_m7_386_4_core_secret_store_and_removal_refusals() {
     );
 
     let mut wrong_role = old.clone();
-    wrong_role.host_name = "other-host".to_owned();
+    wrong_role.owner = KeyOwner::new(wrong_role.owner.user(), "other-host").expect("owner");
     let err = flow
         .remove_old_daily_key_after_change(&changed, &wrong_role, &[id(2).as_str()])
         .expect_err("(d) must refuse role mismatch");
@@ -428,7 +441,7 @@ fn ac_m7_386_4_core_secret_store_and_removal_refusals() {
     );
 
     let mut missing_target = old.clone();
-    missing_target.id = id(88);
+    missing_target.id = KeyId::parse(id(88)).expect("key id");
     let err = flow
         .remove_old_daily_key_after_change(&changed, &missing_target, &[id(2).as_str()])
         .expect_err("(d) must refuse unlisted target id");
@@ -448,8 +461,8 @@ fn ac_m7_386_4_core_secret_store_and_removal_refusals() {
 
     // If `key list` reports `old` as `current`, removal is refused with `RemovalRefusal::CurrentKey`.
     let fake_list = serde_json::to_string(&json!([
-        {"current": true, "id": old.id, "userName": old.user_name, "hostName": old.host_name, "created": old.created},
-        {"current": false, "id": changed.entry.id, "userName": changed.entry.user_name, "hostName": changed.entry.host_name, "created": changed.entry.created},
+        {"current": true, "id": old.id.as_str(), "userName": old.owner.user(), "hostName": old.owner.host(), "created": old.created},
+        {"current": false, "id": changed.entry.id.as_str(), "userName": changed.entry.owner.user(), "hostName": changed.entry.owner.host(), "created": changed.entry.created},
         {"current": false, "id": id(2), "userName": "kestic", "hostName": "box", "created": "2026-11-01 10:00:00"}
     ]))
     .expect("json");
@@ -510,7 +523,7 @@ fn ac_m7_386_row9_step_timeouts() {
     assert_eq!(rig.count("key remove"), 0, "no remove after add timeout");
     assert_eq!(
         rig.store
-            .get_secret(rig.destination.id.as_str(), SECRET_KIND_REPO)
+            .get_secret(&rig.destination.id, &SecretKind::Repo)
             .expect("get")
             .expect("some")
             .as_bytes(),
@@ -538,7 +551,7 @@ fn ac_m7_386_row9_step_timeouts() {
     assert_eq!(rig.count("key remove"), 0, "no remove after prove timeout");
     assert_eq!(
         rig.store
-            .get_secret(rig.destination.id.as_str(), SECRET_KIND_REPO)
+            .get_secret(&rig.destination.id, &SecretKind::Repo)
             .expect("get")
             .expect("some")
             .as_bytes(),
@@ -563,7 +576,7 @@ fn ac_m7_386_row9_step_timeouts() {
     );
     assert_eq!(
         rig.store
-            .get_secret(rig.destination.id.as_str(), SECRET_KIND_REPO)
+            .get_secret(&rig.destination.id, &SecretKind::Repo)
             .expect("get")
             .expect("some")
             .as_bytes(),
@@ -586,8 +599,8 @@ fn ac_m7_386_5_destination_edit_and_connect_handle_daily_key_pending_removal() {
     )
     .expect("dest");
     let pending = PendingKeyRemoval {
-        key_id: id(1),
-        user_host: "kestic@box".to_owned(),
+        key_id: KeyId::parse(id(1)).expect("key id"),
+        owner: KeyOwner::parse("kestic@box").expect("owner"),
         created: "2026-12-01 10:00:00".to_owned(),
     };
     current.daily_key_pending_removal = Some(pending.clone());
@@ -670,14 +683,23 @@ struct FileBackedStore {
 }
 
 impl SecretStore for FileBackedStore {
-    fn set_secret(&self, _: &str, _: &str, v: &SecretValue) -> Result<(), SecretError> {
+    fn set_secret(
+        &self,
+        _: &DestinationId,
+        _: &SecretKind,
+        v: &SecretValue,
+    ) -> Result<(), SecretError> {
         fs::write(&self.path, v.as_bytes()).map_err(|e| SecretError::Io(e.to_string()))
     }
-    fn get_secret(&self, _: &str, _: &str) -> Result<Option<SecretValue>, SecretError> {
+    fn get_secret(
+        &self,
+        _: &DestinationId,
+        _: &SecretKind,
+    ) -> Result<Option<SecretValue>, SecretError> {
         let bytes = fs::read(&self.path).map_err(|e| SecretError::Io(e.to_string()))?;
         Ok(Some(SecretValue::from_bytes(bytes)))
     }
-    fn delete_secret(&self, _: &str, _: &str) -> Result<(), SecretError> {
+    fn delete_secret(&self, _: &DestinationId, _: &SecretKind) -> Result<(), SecretError> {
         Ok(())
     }
 }

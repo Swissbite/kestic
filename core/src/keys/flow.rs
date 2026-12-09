@@ -24,13 +24,13 @@ use super::flow_types::{AddAttempt, AddAuth, ListResult, needs_env_over_file};
 use crate::destination::credentials::BackendCredentials;
 use crate::destination::local::is_local_repo_unwritable;
 use crate::keys::files::{FlowKind, FlowRecord, KeyFilesError, PasswordFile};
-use crate::keys::list::{KeyEntry, KeyList, created_plausible, is_full_key_id};
+use crate::keys::list::{KeyEntry, KeyId, KeyList, created_plausible, is_full_key_id};
 use crate::keys::recovery_kit::password_problem;
 use crate::keys::runner::{StepAccess, StepOutput, run_step};
 use crate::keys::secret_text::SecretText;
 use crate::model::{Destination, DestinationId};
-use crate::restic::{ResticCommandSpec, SECRET_KIND_REPO};
-use crate::secrets::{SecretError, SecretStore};
+use crate::restic::ResticCommandSpec;
+use crate::secrets::{SecretError, SecretKind, SecretStore};
 use std::cell::RefCell;
 use std::path::Path;
 use std::time::Duration;
@@ -70,14 +70,14 @@ impl KeyAdded {
 /// The new key opened the repository with a real `snapshots`. Only [`KeyFlow::prove`] makes one.
 pub struct KeyProven {
     flow: u64,
-    id: String,
+    id: KeyId,
 }
 
 /// The new password is secured. Only [`KeyFlow::secure_stored`] and
 /// [`KeyFlow::confirm_recovery_kit`] make one.
 pub struct NewSecretSecured {
     flow: u64,
-    id: String,
+    id: KeyId,
 }
 
 /// Permission to remove keys, built from the three steps of this flow.
@@ -227,7 +227,7 @@ impl<'a> KeyFlow<'a> {
         let stored_guard = if self.destination.password_via_env {
             self.deps
                 .secret_store
-                .get_secret(self.destination.id.as_str(), SECRET_KIND_REPO)
+                .get_secret(&self.destination.id, &SecretKind::Repo)
                 .ok()
                 .flatten()
         } else {
@@ -261,7 +261,7 @@ impl<'a> KeyFlow<'a> {
             let stored = match self
                 .deps
                 .secret_store
-                .get_secret(self.destination.id.as_str(), SECRET_KIND_REPO)
+                .get_secret(&self.destination.id, &SecretKind::Repo)
             {
                 Ok(Some(value)) => SecretText::from_bytes(value.as_bytes().to_vec()),
                 Ok(None) => return Err(KeyFlowError::StoredPasswordWrong),
@@ -337,7 +337,7 @@ impl<'a> KeyFlow<'a> {
         let hint = self.stored_id.borrow().clone();
         match self.list(StepAccess::Stored, hint.as_deref(), step, &[])? {
             ListResult::Listed(list) => {
-                *self.stored_id.borrow_mut() = Some(list.current().id.clone());
+                *self.stored_id.borrow_mut() = Some(list.current().id.as_str().to_owned());
                 Ok(list)
             }
             ListResult::WrongPassword => Err(KeyFlowError::StoredPasswordWrong),
@@ -376,7 +376,7 @@ impl<'a> KeyFlow<'a> {
                 KeyStep::ProveKey,
                 &[secret],
             ) {
-                Ok(ListResult::Listed(list)) => list.current().id == id,
+                Ok(ListResult::Listed(list)) => list.current().id.as_str() == id,
                 Ok(ListResult::WrongPassword) | Err(KeyFlowError::Unverifiable { .. }) => false,
                 Err(e) => return Err(e),
             },
@@ -387,7 +387,11 @@ impl<'a> KeyFlow<'a> {
         FlowRecord {
             kind,
             destination_id: self.destination.id.as_str().to_owned(),
-            before_ids: before.entries().iter().map(|e| e.id.clone()).collect(),
+            before_ids: before
+                .entries()
+                .iter()
+                .map(|e| e.id.as_str().to_owned())
+                .collect(),
             new_id: new_id.map(str::to_owned),
             started: self
                 .deps
@@ -465,7 +469,7 @@ impl<'a> KeyFlow<'a> {
                     self.deps.runtime_dir.write_record(&self.record(
                         kind,
                         before,
-                        Some(&added.entry.id),
+                        Some(added.entry.id.as_str()),
                     ))?;
                     return Ok(added);
                 }
@@ -561,7 +565,7 @@ impl<'a> KeyFlow<'a> {
         };
         let mut ours = Vec::new();
         for entry in after.new_since(before) {
-            if self.opens(&entry.id, new)? {
+            if self.opens(entry.id.as_str(), new)? {
                 ours.push(entry.clone());
             }
         }
@@ -573,7 +577,7 @@ impl<'a> KeyFlow<'a> {
         }
         ours.sort_by(|a, b| a.created.cmp(&b.created).then(a.id.cmp(&b.id)));
         let adopted = saved_id
-            .and_then(|id| ours.iter().position(|e| e.id == id))
+            .and_then(|id| ours.iter().position(|e| e.id.as_str() == id))
             .unwrap_or(0);
         let entry = ours.remove(adopted);
         Ok(Some(KeyAdded {
@@ -587,7 +591,7 @@ impl<'a> KeyFlow<'a> {
     /// Rule 2: `snapshots` with the new password through exactly this key exits 0, and the key
     /// list marks it current for that password.
     pub fn prove(&self, added: &KeyAdded, new: &SecretText) -> Result<KeyProven, KeyFlowError> {
-        self.prove_key(&added.entry.id, new)?;
+        self.prove_key(added.entry.id.as_str(), new)?;
         Ok(KeyProven {
             flow: self.flow,
             id: added.entry.id.clone(),
@@ -627,7 +631,7 @@ impl<'a> KeyFlow<'a> {
             });
         }
         match self.list(access, Some(id), KeyStep::ProveKey, extra_redact)? {
-            ListResult::Listed(list) if list.current().id == id => Ok(()),
+            ListResult::Listed(list) if list.current().id.as_str() == id => Ok(()),
             _ => Err(KeyFlowError::ProofFailed),
         }
     }
@@ -659,23 +663,23 @@ impl<'a> KeyFlow<'a> {
         require_previous: bool,
     ) -> Result<NewSecretSecured, KeyFlowError> {
         let store = self.deps.secret_store;
-        let id = self.destination.id.as_str();
+        let id = &self.destination.id;
         let fail = |e: SecretError| match e {
             SecretError::LockedOrPromptRequired(msg) => KeyFlowError::SecretStoreLocked(msg),
             other => KeyFlowError::SecretNotSecured(other.to_string()),
         };
-        let previous = store.get_secret(id, SECRET_KIND_REPO).map_err(&fail)?;
+        let previous = store.get_secret(id, &SecretKind::Repo).map_err(&fail)?;
         if require_previous && previous.is_none() {
             return Err(KeyFlowError::SecretNotSecured(
                 "the previous stored password is missing".to_owned(),
             ));
         }
         let stored = store
-            .set_secret(id, SECRET_KIND_REPO, &new.to_secret_value())
-            .and_then(|()| store.get_secret(id, SECRET_KIND_REPO));
+            .set_secret(id, &SecretKind::Repo, &new.to_secret_value())
+            .and_then(|()| store.get_secret(id, &SecretKind::Repo));
         match stored {
             Ok(Some(read)) if new.matches_stored(&read) => {
-                *self.stored_id.borrow_mut() = Some(added.entry.id.clone());
+                *self.stored_id.borrow_mut() = Some(added.entry.id.to_string());
                 Ok(NewSecretSecured {
                     flow: self.flow,
                     id: added.entry.id.clone(),
@@ -684,7 +688,7 @@ impl<'a> KeyFlow<'a> {
             other => {
                 if let Some(old) = previous {
                     // Best effort: the old key still exists, so its password must stay usable.
-                    let _ = store.set_secret(id, SECRET_KIND_REPO, &old);
+                    let _ = store.set_secret(id, &SecretKind::Repo, &old);
                 }
                 Err(match other {
                     Err(e) => fail(e),
@@ -741,7 +745,9 @@ impl<'a> KeyFlow<'a> {
     }
 
     pub(super) fn forget_added(&self, id: &str) {
-        self.added.borrow_mut().retain(|entry| entry.id != id);
+        self.added
+            .borrow_mut()
+            .retain(|entry| entry.id.as_str() != id);
     }
 
     pub(super) fn destination_id(&self) -> &DestinationId {
@@ -783,13 +789,13 @@ impl<'a> KeyFlow<'a> {
         }
         for entry in keys.iter().rev() {
             self.remove_checked(
-                &entry.id,
+                entry.id.as_str(),
                 &ExpectedRole::DuplicateOf(duplicate_secret),
                 std::slice::from_ref(staying),
                 &[],
                 check_stored,
             )?;
-            self.forget_added(&entry.id);
+            self.forget_added(entry.id.as_str());
         }
         Ok(())
     }
@@ -803,7 +809,7 @@ impl<'a> KeyFlow<'a> {
         check_stored: bool,
     ) -> Result<(), KeyFlowError> {
         let refuse = |r| Err(KeyFlowError::RemovalRefused(r));
-        if staying.is_empty() || staying.iter().any(|s| s.id == target) {
+        if staying.is_empty() || staying.iter().any(|s| s.id.as_str() == target) {
             return refuse(RemovalRefusal::NoStayingKey);
         }
         if !is_full_key_id(target) || present.contains(&target) {
@@ -837,7 +843,7 @@ impl<'a> KeyFlow<'a> {
                     StayingAccessMethod::Env(secret)
                 }
             };
-            files.push((key.id.clone(), method));
+            files.push((key.id.as_str().to_string(), method));
         }
 
         for (id, method) in &files {
@@ -853,7 +859,8 @@ impl<'a> KeyFlow<'a> {
             return refuse(RemovalRefusal::NotListed);
         };
         if entry.current
-            || (check_stored && self.list_stored(KeyStep::RemoveKey)?.current().id == target)
+            || (check_stored
+                && self.list_stored(KeyStep::RemoveKey)?.current().id.as_str() == target)
         {
             return refuse(RemovalRefusal::CurrentKey);
         }
@@ -888,21 +895,11 @@ impl<'a> KeyFlow<'a> {
         role: &ExpectedRole<'_>,
     ) -> Result<bool, KeyFlowError> {
         Ok(match role {
-            ExpectedRole::RecoveryKey {
-                user_name,
-                host_name,
-                created,
+            ExpectedRole::RecoveryKey { owner, created }
+            | ExpectedRole::OldDailyKey { owner, created } => {
+                &entry.owner == *owner && created_plausible(created, &entry.created)
             }
-            | ExpectedRole::OldDailyKey {
-                user_name,
-                host_name,
-                created,
-            } => {
-                entry.user_name == *user_name
-                    && entry.host_name == *host_name
-                    && created_plausible(created, &entry.created)
-            }
-            ExpectedRole::DuplicateOf(secret) => self.opens(&entry.id, secret)?,
+            ExpectedRole::DuplicateOf(secret) => self.opens(entry.id.as_str(), secret)?,
         })
     }
 }

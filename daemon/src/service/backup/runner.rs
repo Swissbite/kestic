@@ -45,7 +45,7 @@ use kestic_core::provider::ResolvedRestic;
 use kestic_core::restic::gate::ResticBinaryGate;
 use kestic_core::restic::{
     CancelHandle, ResticExecutionResult, ResticFailureKind, ResticRuntime, ResticStatusMessage,
-    ResticStreamEvent, SECRET_KIND_REPO, Transport, redact_secrets,
+    ResticStreamEvent, Transport, redact_secrets,
 };
 use kestic_core::run::errors::{
     run_blocks_schedule, run_recovery_action, unreadable_items_from_lines,
@@ -56,6 +56,7 @@ use kestic_core::schedule::scheduler::{
     self, SystemEnvironment, UnmetPrecondition, evaluate_run_conditions, mark_backup_slot_handled,
     record_backup_backoff_failure,
 };
+use kestic_core::secrets::SecretKind;
 use kestic_core::secrets::{SecretStore, SecretValue};
 use kestic_core::sync::LockUnpoisoned;
 use kestic_core::time_text::slot_time;
@@ -646,11 +647,11 @@ pub(in crate::service) fn load_dest_secrets(
     secret_store: &dyn SecretStore,
 ) -> Vec<SecretValue> {
     let mut secrets_owned = Vec::new();
-    if let Ok(Some(s)) = secret_store.get_secret(dest.id.as_str(), SECRET_KIND_REPO) {
+    if let Ok(Some(s)) = secret_store.get_secret(&dest.id, &SecretKind::Repo) {
         secrets_owned.push(s);
     }
     for slot in dest.kind.backend_secret_slots() {
-        if let Ok(Some(s)) = secret_store.get_secret(dest.id.as_str(), &slot.kind) {
+        if let Ok(Some(s)) = secret_store.get_secret(&dest.id, &slot.kind) {
             secrets_owned.push(s);
         }
     }

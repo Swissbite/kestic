@@ -15,8 +15,7 @@ use common::{
     run_isolated_test,
 };
 use kestic_core::model::{RunStatus, Schedule};
-use kestic_core::restic::SECRET_KIND_REPO;
-use kestic_core::secrets::{SecretStore, SecretValue};
+use kestic_core::secrets::{SecretKind, SecretStore, SecretValue};
 use kestic_daemon::dbus_api::{KESTIC_INTERFACE_V1, KESTIC_OBJECT_PATH};
 use kestic_test_support::password::strong_password;
 use kestic_test_support::tools::write_executable;
@@ -178,8 +177,8 @@ fn ac_m6_25_3_failed_backup_and_warning_buttons() {
             let wrong_pw = add_manual(&rig, "WrongPw");
             common::isolated_secret_store()
                 .set_secret(
-                    wrong_pw.dest.id.as_str(),
-                    SECRET_KIND_REPO,
+                    &wrong_pw.dest.id,
+                    &SecretKind::Repo,
                     &SecretValue::from_str_secret(strong_password()),
                 )
                 .expect("wrong password");
