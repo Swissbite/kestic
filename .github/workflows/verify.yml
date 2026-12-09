@@ -210,9 +210,9 @@ jobs:
           key: ${{ steps.setup.outputs.build-cache-key }}
 
   # Parts by nextest test group (.config/nextest.toml); the two large groups are
-  # split (`--partition count`): heavy-integration in halves, gui-smoke, whose
-  # tests run longest, in quarters. `unit` takes every test outside both
-  # groups, so a new test always runs somewhere; deb-check takes the .deb tests.
+  # split (`--partition count`) in quarters (heavy-integration and gui-smoke).
+  # `unit` takes every test outside both groups, so a new test always runs
+  # somewhere; deb-check takes the .deb tests.
   test:
     name: test (${{ matrix.part }})
     needs: [ci-image, scope, build]
@@ -232,10 +232,16 @@ jobs:
             filter: not (group(gui-smoke) | group(heavy-integration) | test(/^m0_s05_deb_packaging::/))
           - part: integration-1
             filter: group(heavy-integration) & not package(kestic-test-support)
-            partition: count:1/2
+            partition: count:1/4
           - part: integration-2
             filter: group(heavy-integration) & not package(kestic-test-support)
-            partition: count:2/2
+            partition: count:2/4
+          - part: integration-3
+            filter: group(heavy-integration) & not package(kestic-test-support)
+            partition: count:3/4
+          - part: integration-4
+            filter: group(heavy-integration) & not package(kestic-test-support)
+            partition: count:4/4
           - part: gui-1
             filter: group(gui-smoke)
             partition: count:1/4
