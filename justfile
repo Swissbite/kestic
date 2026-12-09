@@ -40,6 +40,7 @@ _static-checks:
     scripts/test-verify-parallel.sh
     scripts/test-clazy.sh
     scripts/test-clang-tidy.sh
+    scripts/test-build-apt-repo.sh
     cargo deny check
     reuse lint
     .github/scripts/check-hidden-unicode.sh
@@ -124,6 +125,9 @@ deb:
     rm -rf "$target/release/docs-html"
     cargo run --quiet -p kestic-build-stamp -- docs \
         site/src/content/docs "$target/release/docs-html" site/src/styles/docs.css
+    gpg --batch --yes --dearmor \
+        -o "$target/release/kestic-archive-keyring.gpg" \
+        packaging/apt/kestic-archive-keyring.asc
     KESTIC_VERSION="$version" \
     CARGO_ENCODED_RUSTFLAGS="$(IFS=$'\x1f'; echo "${rust_flags[*]}")" \
     CFLAGS="${CFLAGS:-} ${c_flags[*]}" \
