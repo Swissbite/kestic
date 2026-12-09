@@ -5,12 +5,12 @@
 
 use crate::diagnostics::DIAGNOSTIC_REDACTED;
 use crate::keys::recovery_kit::redact_recovery_passphrases;
-use crate::restic::command_kinds::{
+use crate::restic::redact_secrets;
+use crate::restic::redaction::{
     counts_as_secret, find_json_escaped_multiline_close, find_multiline_close,
     find_unescaped_json_string_end, has_secret_keyword, quoted_value_end,
-    redact_option_secrets_with, redact_url_passwords_with,
+    redact_option_secrets_with, redact_url_passwords_with, starts_with_field_assignment,
 };
-use crate::restic::redact_secrets;
 
 /// Passes `text` through the shared log redaction pipeline and structural redaction rules.
 pub fn redact_diagnostic_text(text: &str, secrets: &[&str]) -> String {
@@ -838,12 +838,13 @@ fn redact_colon_secret_fields(
             } else if is_assignment_secret_key(key, effective_env_secret)
                 && !is_bare_boolean_token(val_tail)
             {
+                let in_braces = enclosing_braces(line, colon_idx).is_some();
                 if val_tail.starts_with('[') {
                     redacted_bracket_array(val_tail)
                 } else if starts_with_auth_scheme(val_tail) {
                     redacted_auth_value(val_tail)
                 } else {
-                    redacted_rhs_token(val_tail)
+                    redacted_rhs_token_with_context(val_tail, in_braces)
                 }
             } else {
                 (String::new(), 0)
@@ -870,10 +871,11 @@ fn redact_colon_secret_fields(
                 current_env_secret || object_marks_value_secret(line, colon_idx),
             )
         {
+            let in_braces = enclosing_braces(line, colon_idx).is_some();
             let (rep, consumed) = if starts_with_auth_scheme(val_tail) {
                 redacted_auth_value(val_tail)
             } else {
-                redacted_rhs_token(val_tail)
+                redacted_rhs_token_with_context(val_tail, in_braces)
             };
             if consumed > 0 {
                 let prefix_end = colon_idx + 1 + ws2;
@@ -888,6 +890,61 @@ fn redact_colon_secret_fields(
     }
     out.push_str(&line[cursor..]);
     (out, current_env_secret)
+}
+
+fn enclosing_key_quote_start(
+    line: &str,
+    eq_idx: usize,
+    key: &str,
+) -> Option<(usize, &'static str)> {
+    let prefix = line[..eq_idx].trim_end_matches([' ', '\t']);
+    if prefix.ends_with('"') || prefix.ends_with('\'') {
+        return None;
+    }
+    let key_start = prefix.len().checked_sub(key.len())?;
+    let before_key = &prefix[..key_start];
+    let (open_pos, delim) = if let Some(b) = before_key.strip_suffix("\\\"") {
+        if b.ends_with('\\') {
+            return None;
+        }
+        (b.len(), "\\\"")
+    } else if let Some(b) = before_key.strip_suffix('"') {
+        (b.len(), "\"")
+    } else {
+        let b = before_key.strip_suffix('\'')?;
+        (b.len(), "'")
+    };
+    let before_quote = &prefix[..open_pos];
+    let boundary_ok = before_quote.is_empty()
+        || ends_with_escaped_delimiter(before_quote)
+        || before_quote.chars().next_back().is_some_and(|c| {
+            c.is_whitespace() || matches!(c, ',' | ';' | ':' | '(' | '[' | '{' | '=')
+        });
+    boundary_ok.then_some((open_pos, delim))
+}
+
+fn redacted_whole_quoted_option(
+    line: &str,
+    eq_idx: usize,
+    key: &str,
+    val_start: usize,
+) -> Option<(String, usize)> {
+    let (open_q_pos, delim) = enclosing_key_quote_start(line, eq_idx, key)?;
+    let qlen = quoted_value_end(&line[open_q_pos..])?;
+    let end = open_q_pos + qlen;
+    if end <= val_start {
+        return None;
+    }
+    let span = &line[val_start..end];
+    let consumed = if span.ends_with(delim) && end - delim.len() >= val_start {
+        end - delim.len() - val_start
+    } else {
+        end - val_start
+    };
+    if consumed == 0 {
+        return None;
+    }
+    Some((DIAGNOSTIC_REDACTED.to_string(), consumed))
 }
 
 fn redact_assignment_line(line: &str, treat_value_as_secret: bool, env_secret: bool) -> String {
@@ -935,12 +992,15 @@ fn redact_assignment_line(line: &str, treat_value_as_secret: bool, env_secret: b
         }
         out.push_str(&line[cursor..=eq_idx]);
         out.push_str(&rhs[..ws_len]);
-        let (replacement, consumed) = redacted_rhs_token(val_tail);
+        let val_start = eq_idx + 1 + ws_len;
+        let in_braces = enclosing_braces(line, eq_idx).is_some();
+        let (replacement, consumed) = redacted_whole_quoted_option(line, eq_idx, key, val_start)
+            .unwrap_or_else(|| redacted_rhs_token_with_context(val_tail, in_braces));
         if consumed == 0 {
-            cursor = eq_idx + 1 + ws_len;
+            cursor = val_start;
         } else {
             out.push_str(&replacement);
-            cursor = eq_idx + 1 + ws_len + consumed;
+            cursor = val_start + consumed;
         }
     }
     out.push_str(&line[cursor..]);
@@ -1028,7 +1088,55 @@ fn extract_key_before_eq(prefix: &str) -> Option<&str> {
     (!key.is_empty()).then_some(key)
 }
 
+fn unquoted_rhs_end_in_braces(tail: &str) -> usize {
+    let mut i = 0;
+    while i < tail.len() {
+        let slice = &tail[i..];
+        if let Some(after) = slice.strip_prefix("\\\"") {
+            if after.is_empty()
+                || after.starts_with(['"', '}', ']', ',', ' ', '\t'])
+                || (after.starts_with(';') && starts_with_field_assignment(&after[1..]))
+            {
+                return i;
+            }
+            i += 2;
+            continue;
+        }
+        let Some(ch) = slice.chars().next() else {
+            break;
+        };
+        if matches!(ch, '\n' | '\r') {
+            return i;
+        }
+        let after = &slice[ch.len_utf8()..];
+        match ch {
+            '}' if after.is_empty() || after.starts_with([' ', '\t', ',', ']', '}', '"', '\'']) => {
+                return i;
+            }
+            '"' if after.is_empty()
+                || after.starts_with(['}', ']', ' ', '\t'])
+                || (after.starts_with([',', ';']) && starts_with_field_assignment(&after[1..])) =>
+            {
+                return i;
+            }
+            '\'' if after.is_empty()
+                || after.starts_with(['}', ']'])
+                || (after.starts_with([',', ';']) && starts_with_field_assignment(&after[1..])) =>
+            {
+                return i;
+            }
+            ',' | ';' if starts_with_field_assignment(after) => return i,
+            _ => i += ch.len_utf8(),
+        }
+    }
+    tail.len()
+}
+
 fn redacted_rhs_token(tail: &str) -> (String, usize) {
+    redacted_rhs_token_with_context(tail, false)
+}
+
+fn redacted_rhs_token_with_context(tail: &str, in_braces: bool) -> (String, usize) {
     if let Some(after_open) = tail.strip_prefix("\\\"\\\"\\\"") {
         if let Some(close_end) = find_json_escaped_multiline_close(after_open) {
             if close_end == 6 {
@@ -1089,9 +1197,14 @@ fn redacted_rhs_token(tail: &str) -> (String, usize) {
         }
         return (format!("{delim}{DIAGNOSTIC_REDACTED}{delim}"), end);
     }
-    let end = tail
-        .find([' ', '\t', '"', '\'', ',', ';', '&', ')', ']', '}'])
-        .unwrap_or(tail.len());
+    if tail.starts_with(DIAGNOSTIC_REDACTED) {
+        return (DIAGNOSTIC_REDACTED.to_string(), DIAGNOSTIC_REDACTED.len());
+    }
+    let end = if in_braces {
+        unquoted_rhs_end_in_braces(tail)
+    } else {
+        tail.find(['\n', '\r']).unwrap_or(tail.len())
+    };
     if end == 0 {
         (String::new(), 0)
     } else {

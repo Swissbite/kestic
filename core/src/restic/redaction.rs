@@ -26,8 +26,8 @@ pub fn redact_url_passwords(text: &str) -> String {
 /// `text` with the password of every `scheme://user:password@host` replaced by `placeholder`.
 ///
 /// Stops URL scanning at whitespace, quotes, or angle brackets so a passwordless URL followed by
-/// an email address (`https://host user@example.org`) is not misparsed, and allows `/` inside a
-/// password when the segment before `/` carries `user:` rather than a numeric `host:port`.
+/// an email address (`https://host user@example.org`) is not misparsed, while failing closed when a
+/// `:` appears before `/` and a valid `@host` follows later on the line.
 pub(crate) fn redact_url_passwords_with(text: &str, placeholder: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
@@ -49,12 +49,9 @@ pub(crate) fn redact_url_passwords_with(text: &str, placeholder: &str) -> String
             && let Some((userinfo, host_part)) = authority.rsplit_once('@')
             && is_valid_url_host_or_rclone_path(host_part, userinfo)
         {
-            let has_later_host = find_valid_host_at_in_slice(&tail[auth_end..line_end])
-                .is_some_and(|rel| {
-                    let abs_at = auth_end + rel;
-                    !is_separate_arg_gap(&tail[url_end.min(abs_at)..abs_at])
-                });
-            if !authority.contains(':') || !has_later_host {
+            let has_later_host_on_line =
+                find_valid_host_at_in_slice(&tail[auth_end..line_end]).is_some();
+            if !authority.contains(':') || !has_later_host_on_line {
                 let at_idx = userinfo.len();
                 append_redacted_userinfo(&mut out, userinfo, placeholder);
                 out.push('@');
@@ -67,15 +64,12 @@ pub(crate) fn redact_url_passwords_with(text: &str, placeholder: &str) -> String
             && let Some(rel) = find_valid_host_at_in_slice(&tail[user.len() + 1..line_end])
         {
             let at_idx = user.len() + 1 + rel;
-            let gap = &tail[url_end.min(at_idx)..at_idx];
-            if !is_valid_url_host_port(authority) || !is_separate_arg_gap(gap) {
-                out.push_str(user);
-                out.push(':');
-                out.push_str(placeholder);
-                out.push('@');
-                rest = &tail[at_idx + 1..];
-                continue;
-            }
+            out.push_str(user);
+            out.push(':');
+            out.push_str(placeholder);
+            out.push('@');
+            rest = &tail[at_idx + 1..];
+            continue;
         }
         if auth_end == 0 {
             out.push_str(url_part);
@@ -87,20 +81,6 @@ pub(crate) fn redact_url_passwords_with(text: &str, placeholder: &str) -> String
     }
     out.push_str(rest);
     out
-}
-
-fn is_separate_arg_gap(gap: &str) -> bool {
-    if gap.is_empty() {
-        return false;
-    }
-    if gap.starts_with(['"', '\'']) && gap.contains(',') {
-        return true;
-    }
-    if gap.starts_with(char::is_whitespace) {
-        let trimmed = gap.trim_start();
-        return trimmed.starts_with('/') || trimmed.contains(char::is_whitespace);
-    }
-    false
 }
 
 fn is_valid_url_host_or_rclone_path(host_part: &str, userinfo: &str) -> bool {
@@ -439,12 +419,14 @@ fn count_unescaped_quotes(s: &str) -> usize {
     count
 }
 
+const SINGLE_QUOTE_ESCAPES: [&str; 4] = ["'\"'\"'", "'\\''", "'\\\"'\\\"'", "'\\\\''"];
+
 fn count_single_quotes(s: &str) -> usize {
     let mut count = 0usize;
     let mut i = 0;
     while i < s.len() {
         let tail = &s[i..];
-        if let Some(esc) = ["'\"'\"'", "'\\''"]
+        if let Some(esc) = SINGLE_QUOTE_ESCAPES
             .iter()
             .find(|pat| tail.starts_with(**pat))
         {
@@ -499,7 +481,7 @@ fn has_non_key_quoted_tail(tail: &str, q: char) -> bool {
     seg.contains(q) && !starts_with_field_assignment(after_delim)
 }
 
-fn starts_with_field_assignment(s: &str) -> bool {
+pub(crate) fn starts_with_field_assignment(s: &str) -> bool {
     let trimmed = s.trim_start();
     if trimmed.is_empty() {
         return false;
@@ -526,19 +508,24 @@ fn starts_with_field_assignment(s: &str) -> bool {
 enum ShellQuoteMode {
     Double,
     Single,
+    JsonEscapedDouble,
 }
 
 fn outer_single_quote_closes(after_q: &str) -> bool {
     after_q
         .chars()
         .next()
-        .is_none_or(|c| matches!(c, '"' | '\\') || is_quote_boundary(c))
+        .is_none_or(|c| matches!(c, ' ' | '\t' | ',' | ';' | '}' | ']' | ')' | '&' | '|'))
         && count_single_quotes(after_q).is_multiple_of(2)
+        && count_unescaped_quotes(after_q).is_multiple_of(2)
         && !has_non_key_quoted_tail(after_q, '\'')
 }
 
 fn outer_double_quote_closes(after_q: &str) -> bool {
+    let unclosed_single_tail =
+        !after_q.contains('"') && !count_single_quotes(after_q).is_multiple_of(2);
     after_q.chars().next().is_none_or(is_quote_boundary)
+        && !unclosed_single_tail
         && count_unescaped_quotes(after_q).is_multiple_of(2)
         && !has_non_key_quoted_tail(after_q, '"')
 }
@@ -597,7 +584,7 @@ fn shell_quoted_value_end(value: &str, mut mode: ShellQuoteMode) -> usize {
                 i += ch.len_utf8();
             }
             ShellQuoteMode::Single => {
-                if let Some(esc) = ["'\"'\"'", "'\\''"]
+                if let Some(esc) = SINGLE_QUOTE_ESCAPES
                     .iter()
                     .find(|pat| tail.starts_with(**pat))
                 {
@@ -624,6 +611,20 @@ fn shell_quoted_value_end(value: &str, mut mode: ShellQuoteMode) -> usize {
                         i += 2;
                         continue;
                     }
+                    if let Some(after_esc) = rest.strip_prefix("\\\"") {
+                        let line_after = line_rest.strip_prefix("\\\"").unwrap_or(after_esc);
+                        if line_after
+                            .chars()
+                            .next()
+                            .is_none_or(|c| c == '"' || is_quote_boundary(c))
+                            && count_single_quotes(line_after).is_multiple_of(2)
+                        {
+                            return i + 1;
+                        }
+                        mode = ShellQuoteMode::JsonEscapedDouble;
+                        i += 3;
+                        continue;
+                    }
                     if let Some(after_esc) = rest.strip_prefix("\\'") {
                         i += 3;
                         if after_esc.chars().next().is_none_or(is_quote_boundary) {
@@ -640,6 +641,27 @@ fn shell_quoted_value_end(value: &str, mut mode: ShellQuoteMode) -> usize {
                     {
                         return i + 1;
                     }
+                }
+                i += ch.len_utf8();
+            }
+            ShellQuoteMode::JsonEscapedDouble => {
+                if ch == '"' {
+                    return i;
+                }
+                if tail.starts_with("\\\\") {
+                    i += 2;
+                    continue;
+                }
+                if let Some(rest) = tail.strip_prefix("\\\"") {
+                    if let Some(after_sq) = rest.strip_prefix('\'') {
+                        let line_after = after_sq.split(['\n', '\r']).next().unwrap_or(after_sq);
+                        if !outer_single_quote_closes(line_after) {
+                            mode = ShellQuoteMode::Single;
+                            i += 3;
+                            continue;
+                        }
+                    }
+                    return i + 2;
                 }
                 i += ch.len_utf8();
             }
@@ -773,7 +795,21 @@ pub(crate) fn quoted_value_end(value: &str) -> Option<usize> {
                 }
                 if bytes.get(i + bs) == Some(&b'"') {
                     match bs % 4 {
-                        1 => return Some(i + bs + 1),
+                        1 => {
+                            let after_pos = i + bs + 1;
+                            if value[after_pos..].starts_with('\'') {
+                                let line_after = value[after_pos + 1..]
+                                    .split(['\n', '\r'])
+                                    .next()
+                                    .unwrap_or(&value[after_pos + 1..]);
+                                if !outer_single_quote_closes(line_after) {
+                                    return Some(
+                                        after_pos + single_quoted_value_end(&value[after_pos..]),
+                                    );
+                                }
+                            }
+                            return Some(after_pos);
+                        }
                         3 => {
                             i += bs + 1;
                             continue;

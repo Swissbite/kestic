@@ -1079,3 +1079,122 @@ fn ac_m7_425_2_passwordless_port_url_preserves_later_at_path() {
         "AC-M7-425-2: expected intact repo host and backup path:\n{redacted}"
     );
 }
+
+/// AC-M7-425-2: numeric-prefix URL passwords followed by quote-comma, space-slash, or multi-word
+/// space segments fail closed and redact instead of colliding with `host:port`.
+#[test]
+fn ac_m7_425_2_numeric_prefix_url_passwords_with_arg_gap_chars_redact() {
+    for raw in [
+        "err https://alice:1234\"a,b\"@nas.local/repo",
+        "err https://alice:1234\",b\"@nas.local/repo",
+        "err https://alice:1234 /Secret99@nas.local/repo",
+        "err https://alice:1234 foo Secret99@nas.local/repo",
+    ] {
+        let redacted = redact_diagnostic_text(raw, &[]);
+        assert!(
+            !redacted.contains("1234") && !redacted.contains("Secret99"),
+            "AC-M7-425-2: numeric-prefix URL password leaked in: {redacted}"
+        );
+    }
+}
+
+/// AC-M7-425-2, AC-M7-425-3: unquoted secret assignments and whole-quoted `-o 'key=val'` options
+/// redact full tails (including `strong_password()` probes and unreadable config) while leaving
+/// trailing delimiters and neighboring JSON fields intact.
+#[test]
+fn ac_m7_425_2_and_3_unquoted_assignment_and_quoted_whole_option_redact_tails() {
+    for _ in 0..200 {
+        let pw = strong_password();
+        let line = format!("password = {pw}");
+        let out = redact_diagnostic_text(&line, &[]);
+        assert_no_secret(&out, &pw, "unquoted strong_password assignment");
+        assert_no_markerless_secret(&out, &pw, "unquoted strong_password assignment");
+    }
+
+    for (raw, leaked, preserved) in [
+        (
+            "password = bare'SecretTail99",
+            "SecretTail99",
+            "password = ",
+        ),
+        (
+            "password = bare,SecretTail99",
+            "SecretTail99",
+            "password = ",
+        ),
+        ("token: bare'SecretTail99", "SecretTail99", "token:"),
+        (
+            r#"{"err":"password = bare'SecretTail99","ok":true}"#,
+            "SecretTail99",
+            r#""ok":true"#,
+        ),
+        (
+            "cmd -o 'sftp.pass=My SecretTail99' done",
+            "SecretTail99",
+            "' done",
+        ),
+        (
+            "cmd -o \"sftp.pass=My SecretTail99\" done",
+            "SecretTail99",
+            "\" done",
+        ),
+        (&quote_shell("pass=a'SecretTail99"), "SecretTail99", "pass="),
+        (
+            &quote_shell("pass=a'b$SecretTail99"),
+            "SecretTail99",
+            "pass=",
+        ),
+        (
+            &quote_shell("pass='a'SecretTail99"),
+            "SecretTail99",
+            "pass=",
+        ),
+    ] {
+        let out = redact_diagnostic_text(raw, &[]);
+        assert!(
+            !out.contains(leaked),
+            "AC-M7-425-2: assignment/whole-option tail leaked `{leaked}` for `{raw}`:\n{out}"
+        );
+        assert!(
+            out.contains(preserved),
+            "AC-M7-425-2: expected preserved context `{preserved}` for `{raw}`:\n{out}"
+        );
+    }
+
+    let report = regression_report(
+        Vec::new(),
+        DiagnosticConfigSource::Unreadable {
+            error: "parse error at password = bare'SecretTail99".to_string(),
+            raw_content: Some(
+                "password = bare'SecretTail99\nurl = \"https://alice:1234 /Secret99@nas.local/repo\"\n"
+                    .to_string(),
+            ),
+        },
+        &[],
+    );
+    assert!(
+        !report.contains("SecretTail99") && !report.contains("Secret99"),
+        "AC-M7-425-3: unreadable config report leaked secret:\n{report}"
+    );
+}
+
+/// AC-M7-425-2: JSON-escaped POSIX single-quote escapes (`\"'\"` and `\\''`) and mixed quote
+/// transitions stay inside the quoted value when an odd apostrophe follows later on the line.
+#[test]
+fn ac_m7_425_2_json_escaped_posix_single_quote_escapes_redact_full_value() {
+    for raw in [
+        r#"{"cmd":"-o sftp.pass='a'\"'\"'SecretTail99'","msg":"don't"}"#,
+        r#"{"cmd":"-o sftp.pass='a'\\''SecretTail99'","msg":"don't"}"#,
+        r#"{"cmd":"-o sftp.pass='pw1'\"b'c\"'SecretTail99'","msg":"don't"}"#,
+    ] {
+        let out = redact_diagnostic_text(raw, &[]);
+        assert!(
+            !out.contains("SecretTail99"),
+            "AC-M7-425-2: JSON-escaped shell quote leaked tail:\n{out}"
+        );
+        assert!(
+            out.contains(r#""msg":"don't""#),
+            "AC-M7-425-2: sibling JSON field with apostrophe corrupted:\n{out}"
+        );
+    }
+}

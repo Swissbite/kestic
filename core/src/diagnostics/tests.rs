@@ -142,6 +142,20 @@ fn ac_m7_425_1_report_includes_all_sections_and_clock_filename() {
     );
 }
 
+fn read_lines_retrying_etxtbsy(
+    reader: &SystemJournalReader,
+    since: time::OffsetDateTime,
+    max_lines: usize,
+) -> Result<JournalOutput, String> {
+    for _ in 0..5 {
+        match reader.read_lines(since, max_lines) {
+            Err(err) if err.contains("Text file busy") => std::thread::yield_now(),
+            other => return other,
+        }
+    }
+    reader.read_lines(since, max_lines)
+}
+
 /// AC-M7-425-1 (c): SystemJournalReader builds expected query args and handles missing binary.
 #[test]
 fn ac_m7_425_1_journal_reader_queries_and_handles_missing_binary() {
@@ -160,7 +174,7 @@ fn ac_m7_425_1_journal_reader_queries_and_handles_missing_binary() {
 
     let reader = SystemJournalReader::with_program(&script);
     let since = datetime!(2026-12-02 12:00:00 UTC);
-    let out = reader.read_lines(since, 250).expect("read fake journal");
+    let out = read_lines_retrying_etxtbsy(&reader, since, 250).expect("read fake journal");
     assert_eq!(
         out.lines,
         vec!["2026-12-09T12:00:00+00:00 h kestic[1]: line one"]
@@ -197,8 +211,7 @@ fn ac_m7_425_1_journal_reader_timeout_size_cap_non_utf8_and_window_bounds() {
     )
     .expect("write non-utf8");
     fs::set_permissions(&non_utf8, fs::Permissions::from_mode(0o755)).expect("chmod");
-    let out = SystemJournalReader::with_program(&non_utf8)
-        .read_lines(since, 2)
+    let out = read_lines_retrying_etxtbsy(&SystemJournalReader::with_program(&non_utf8), since, 2)
         .expect("lossy UTF-8");
     assert_eq!(out.lines.len(), 2, "capped to max_lines");
     assert!(out.truncated, "truncated flag set when capped");
@@ -217,8 +230,7 @@ fn ac_m7_425_1_journal_reader_timeout_size_cap_non_utf8_and_window_bounds() {
     )
     .expect("write fail");
     fs::set_permissions(&failing, fs::Permissions::from_mode(0o755)).expect("chmod");
-    let err = SystemJournalReader::with_program(&failing)
-        .read_lines(since, 10)
+    let err = read_lines_retrying_etxtbsy(&SystemJournalReader::with_program(&failing), since, 10)
         .expect_err("non-zero exit returns Err");
     assert!(err.contains("permission denied"));
 
@@ -227,10 +239,13 @@ fn ac_m7_425_1_journal_reader_timeout_size_cap_non_utf8_and_window_bounds() {
     fs::write(&hanging, "#!/bin/sh\nsleep 30 &\nexec sleep 30\n").expect("write hang");
     fs::set_permissions(&hanging, fs::Permissions::from_mode(0o755)).expect("chmod");
     let started = Instant::now();
-    let timeout_err = SystemJournalReader::with_program(&hanging)
-        .with_timeout(std::time::Duration::from_millis(200))
-        .read_lines(since, 10)
-        .expect_err("hanging journalctl must time out");
+    let timeout_err = read_lines_retrying_etxtbsy(
+        &SystemJournalReader::with_program(&hanging)
+            .with_timeout(std::time::Duration::from_millis(200)),
+        since,
+        10,
+    )
+    .expect_err("hanging journalctl must time out");
     assert!(
         started.elapsed() < std::time::Duration::from_secs(3),
         "timeout should abort promptly, took {:?}",
@@ -907,4 +922,22 @@ fn ac_m7_425_4_resolve_save_path_redacts_bracket_user_and_query_secrets() {
         "AC-M7-425-4: file:/ query token leaked in: {}",
         e4.0
     );
+}
+
+/// AC-M7-425-4: single-slash `file:/` URLs with numeric-prefix passwords followed by
+/// quote-comma, space-slash, or multi-word gaps redact credentials in the error string.
+#[test]
+fn ac_m7_425_4_single_slash_file_url_redacts_numeric_prefix_passwords() {
+    for raw in [
+        "file:/alice:1234 /Secret99@nas.local/diag.txt",
+        "file:/alice:1234\"a,b\"@nas.local/diag.txt",
+        "file:/alice:1234 foo Secret99@nas.local/diag.txt",
+    ] {
+        let err = resolve_diagnostic_save_path(raw).expect_err("single-slash file:/ URL rejected");
+        assert!(
+            !err.0.contains("1234") && !err.0.contains("Secret99"),
+            "AC-M7-425-4: file:/ error leaked password for `{raw}`: {}",
+            err.0
+        );
+    }
 }

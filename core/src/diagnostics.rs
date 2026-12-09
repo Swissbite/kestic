@@ -5,7 +5,7 @@
 
 use crate::clock::Clock;
 use crate::config::AppConfig;
-use crate::destination::local::{NotALocalPath, local_path_from_dialog_url};
+use crate::destination::local::{NotALocalPath, address_for_display, local_path_from_dialog_url};
 pub use crate::diagnostic_redaction::redact_diagnostic_text;
 use crate::diagnostic_redaction::redact_secret_assignments_and_auth_with;
 use crate::model::{DestinationKind, Run, RunKind};
@@ -513,7 +513,8 @@ fn redact_single_slash_file_url(url: &str) -> String {
     let probe = format!("file://{after}");
     let redacted = redact_url_passwords_with(&probe, DIAGNOSTIC_REDACTED);
     let body = redacted.strip_prefix("file://").unwrap_or(after);
-    format!("{}{}{body}", &url[..5], slashes)
+    let candidate = format!("{}{}{body}", &url[..5], slashes);
+    address_for_display(&candidate)
 }
 
 /// Resolves a user-selected dialog URL or path for diagnostic saving, rejecting non-local, empty,

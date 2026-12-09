@@ -506,9 +506,7 @@ fn command_spec(
 const VALUE_PLACEHOLDER: &str = "<value>";
 pub use super::redaction::{counts_as_secret, redact_url_passwords};
 pub(crate) use super::redaction::{
-    find_json_escaped_multiline_close, find_multiline_close, find_unescaped_json_string_end,
-    has_secret_keyword, quoted_value_end, redact_option_secrets, redact_option_secrets_with,
-    redact_url_passwords_with,
+    redact_option_secrets, redact_option_secrets_with, redact_url_passwords_with,
 };
 
 /// `spec` as it is shown: no password inside an address, and the value of a backend variable
