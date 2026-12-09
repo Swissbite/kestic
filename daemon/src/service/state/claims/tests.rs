@@ -202,15 +202,18 @@ fn destination_summary_busy_covers_all_active_claims_and_dispatches() {
     );
     assert!(claims.has_any_activity(&dest.id));
     assert!(claims.has_in_flight_runs_or_claims());
+    assert!(claims.has_any_active_work());
     assert!(!claims.has_any_activity(&other.id));
     claims.active_runs.clear();
     assert!(!claims.has_any_activity(&dest.id));
     assert!(!claims.has_in_flight_runs_or_claims());
+    assert!(!claims.has_any_active_work());
 
     // Preflight claim (`claiming_destinations`).
     claims.claiming_destinations.insert(dest.id.clone());
     assert!(claims.has_any_activity(&dest.id));
     assert!(claims.has_in_flight_runs_or_claims());
+    assert!(claims.has_any_active_work());
     assert!(!claims.has_any_activity(&other.id));
     claims.claiming_destinations.clear();
 
@@ -222,14 +225,15 @@ fn destination_summary_busy_covers_all_active_claims_and_dispatches() {
     assert!(!claims.has_any_activity(&other.id));
     claims.exclusive_claiming_destinations.clear();
 
-    // Metadata dispatch / post-backup recheck (`meta_dispatching`).
+    // Metadata dispatch / post-backup recheck (`meta_dispatching`): blocks re-exec, not shutdown wait.
     claims.meta_dispatching.insert(dest.id.clone());
     assert!(claims.has_any_activity(&dest.id));
-    assert!(claims.has_in_flight_runs_or_claims());
+    assert!(claims.has_any_active_work());
+    assert!(!claims.has_in_flight_runs_or_claims());
     assert!(!claims.has_any_activity(&other.id));
     claims.meta_dispatching.clear();
 
-    // Restore claim (`restore_claims`): marks summary busy without blocking shutdown wait.
+    // Restore claim (`restore_claims`): marks summary busy and blocks re-exec, not shutdown wait.
     claims.insert_restore_claim(
         restore_run.id().clone(),
         RestoreClaim {
@@ -238,26 +242,36 @@ fn destination_summary_busy_covers_all_active_claims_and_dispatches() {
         },
     );
     assert!(claims.has_any_activity(&dest.id));
+    assert!(claims.has_any_active_work());
     assert!(!claims.has_in_flight_runs_or_claims());
     assert!(!claims.has_any_activity(&other.id));
     claims.release_restore(restore_run.id());
 
-    // Key flow (`key_flow_destinations`).
+    // Key flow (`key_flow_destinations`): blocks re-exec, not shutdown wait.
     claims.key_flow_destinations.insert(dest.id.clone());
     assert!(claims.has_any_activity(&dest.id));
-    assert!(claims.has_in_flight_runs_or_claims());
+    assert!(claims.has_any_active_work());
+    assert!(!claims.has_in_flight_runs_or_claims());
     assert!(!claims.has_any_activity(&other.id));
     claims.key_flow_destinations.clear();
 
-    // Scheduled dispatch (`scheduled_dispatch`).
+    // Scheduled dispatch (`scheduled_dispatch`): blocks re-exec, not shutdown wait.
     claims
         .scheduled_dispatch
         .insert(dest.id.clone(), Some(backup.id));
     assert!(claims.has_any_activity(&dest.id));
-    assert!(claims.has_in_flight_runs_or_claims());
+    assert!(claims.has_any_active_work());
+    assert!(!claims.has_in_flight_runs_or_claims());
     assert!(!claims.has_any_activity(&other.id));
     claims.scheduled_dispatch.clear();
 
+    // Destination connection (`connecting_dest_ids`): blocks re-exec, not shutdown wait.
+    claims.connecting_dest_ids.insert(dest.id.clone());
+    assert!(claims.has_any_active_work());
+    assert!(!claims.has_in_flight_runs_or_claims());
+    claims.connecting_dest_ids.clear();
+
     assert!(!claims.has_any_activity(&dest.id));
     assert!(!claims.has_in_flight_runs_or_claims());
+    assert!(!claims.has_any_active_work());
 }

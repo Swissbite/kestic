@@ -196,13 +196,21 @@ impl DestinationClaims {
         any
     }
 
-    /// Whether any active run or destination claim is still in flight (shutdown/re-exec wait check).
+    /// Whether any active run or destination claim is still in flight (shutdown wait check).
     pub(in crate::service) fn has_in_flight_runs_or_claims(&self) -> bool {
+        !self.active_runs.is_empty() || !self.claiming_destinations.is_empty()
+    }
+
+    /// Whether any run, claim, key flow, metadata dispatch, restore, scheduled dispatch, or
+    /// destination connection is active (binary-replacement re-exec check).
+    pub(in crate::service) fn has_any_active_work(&self) -> bool {
         !self.active_runs.is_empty()
             || !self.claiming_destinations.is_empty()
             || !self.key_flow_destinations.is_empty()
             || !self.meta_dispatching.is_empty()
+            || !self.restore_claims.is_empty()
             || !self.scheduled_dispatch.is_empty()
+            || !self.connecting_dest_ids.is_empty()
     }
 
     /// Refuses while a restore on `dest_id` starts, waits, or runs.

@@ -520,7 +520,8 @@ fn ac_m7_386_row9_step_timeouts() {
         .expect("timeout during key add");
     assert!(
         matches!(err, KeyFlowError::NotAdded),
-        "expected NotAdded on key add timeout, got: {err:?}"
+        "expected NotAdded on key add timeout, got: {}",
+        common::flow_error_kind(&err)
     );
     assert_eq!(
         rig.count("key add"),
@@ -553,7 +554,8 @@ fn ac_m7_386_row9_step_timeouts() {
                 ..
             }
         ),
-        "expected Unverifiable(ProveKey) on prove timeout, got: {err:?}"
+        "expected Unverifiable(ProveKey) on prove timeout, got: {}",
+        common::flow_error_kind(&err)
     );
     assert_eq!(rig.count("key remove"), 0, "no remove after prove timeout");
     assert_eq!(
@@ -579,7 +581,8 @@ fn ac_m7_386_row9_step_timeouts() {
         .expect_err("timeout during remove");
     assert!(
         matches!(err, KeyFlowError::NotRemoved),
-        "expected NotRemoved on key remove timeout, got: {err:?}"
+        "expected NotRemoved on key remove timeout, got: {}",
+        common::flow_error_kind(&err)
     );
     assert_eq!(rig.count("key remove"), 1, "key remove was invoked");
     assert_eq!(

@@ -1033,7 +1033,9 @@ fn finalize_backup_run_state(
 ) -> Option<(Destination, MetaDispatchGuard)> {
     let run_id = run.id().clone();
     let succeeded = matches!(outcome.final_status, RunStatus::Ok | RunStatus::Warning);
-    let (state_dto, notif_settings, recheck) = {
+    // Declared before `guard` so a panic unwind drops the mutex guard before `MetaDispatchGuard`.
+    let mut recheck = None;
+    let (state_dto, notif_settings) = {
         let mut guard = shared_worker.lock_unpoisoned();
         guard.claims.active_runs.remove(&run_id);
         if let Some(stale_count) = outcome.detected_stale_locks {
@@ -1109,16 +1111,11 @@ fn finalize_backup_run_state(
                 ctx.backup.id
             );
         }
-        let recheck = if succeeded {
-            claim_post_backup_recheck(&mut guard, shared_worker, &ctx.backup.id, &ctx.dest.id)
-        } else {
-            None
-        };
-        (
-            guard.push_tray_state(),
-            guard.config.notifications.clone(),
-            recheck,
-        )
+        if succeeded {
+            recheck =
+                claim_post_backup_recheck(&mut guard, shared_worker, &ctx.backup.id, &ctx.dest.id);
+        }
+        (guard.push_tray_state(), guard.config.notifications.clone())
     };
 
     if let Some(inh) = logind_sleep_guard {
