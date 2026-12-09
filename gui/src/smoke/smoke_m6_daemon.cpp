@@ -1299,6 +1299,9 @@ void run_log_scene(QQuickWindow* window, const QString& scene, const std::shared
 
 } // namespace
 
+void run_m6_log_json_dark_scene(QQuickWindow* window, const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path, const QString& lang);
+
 // AC-M6-27-1, -2: the scenes `m6-settings-links` and `m6-settings-links-missing` of the buttons
 // that open System Settings.
 void run_settings_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
@@ -1394,6 +1397,9 @@ void run_m6_smoke_scenario(
         } },
         { "m6-49-show-command", [](QQuickWindow* w, QObject* b, const auto& warn, const QString& out, const QString& lang, qint64) {
             run_m6_49_show_command_scene(w, b, warn, out, lang);
+        } },
+        { "m6-log-json-dark", [](QQuickWindow* w, QObject*, const auto& warn, const QString& out, const QString& lang, qint64) {
+            run_m6_log_json_dark_scene(w, warn, out, lang);
         } },
     };
     using PrefixFn = void (*)(QQuickWindow*, const QString&, const std::shared_ptr<QStringList>&, const QString&, const QString&);

@@ -668,3 +668,55 @@ fn ac_m6_12_1_c_timed_line_still_redacts() {
         "(c) timestamp remains parseable"
     );
 }
+
+/// AC-M7-510-1 (a), (b), (c): raw JSON arrays from `snapshots --json`, `list locks --json`, empty
+/// `[]` and other non-`forget` JSON lists are summarized as `Info` entries rather than printed
+/// verbatim as raw JSON blobs, while keeping `raw` intact.
+#[test]
+fn ac_m7_510_1_raw_json_arrays_are_summarized() {
+    let snapshots_raw = r#"[{"time":"2026-11-30T09:00:00Z","tree":"abcd1234","paths":["/home/u/docs"],"hostname":"h","username":"u","uid":1000,"gid":1000,"id":"1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b","short_id":"1a2b3c4d"},{"time":"2026-11-30T09:05:00Z","tree":"efgh5678","paths":["/home/u/docs"],"hostname":"h","username":"u","uid":1000,"gid":1000,"id":"2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c","short_id":"2b3c4d5e"}]"#;
+    let locks_raw = r#"["0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"]"#;
+    let other_raw = r#"[{"key":"value"},{"key":"other"}]"#;
+    let non_forget_keep_snap = r#"[{"id":"1a2b","time":"2026-11-30T09:00:00Z","keep":true}]"#;
+    let non_forget_keep_other = r#"[{"keep":"yes"}]"#;
+    let log = lines(&[
+        snapshots_raw,
+        locks_raw,
+        "[]",
+        other_raw,
+        non_forget_keep_snap,
+        non_forget_keep_other,
+    ]);
+    let entries = read_log(&log);
+    assert_eq!(
+        messages(&entries),
+        vec![
+            &LogMessage::Snapshots { count: 2 },
+            &LogMessage::Locks { count: 1 },
+            &LogMessage::JsonList { count: 0 },
+            &LogMessage::JsonList { count: 2 },
+            &LogMessage::Snapshots { count: 1 },
+            &LogMessage::JsonList { count: 1 },
+        ],
+        "(a, b) JSON arrays summarized without false retention"
+    );
+    assert!(
+        entries.iter().all(|e| e.severity == LogSeverity::Info),
+        "(a) severity stays Info"
+    );
+    assert_eq!(entries[0].raw, snapshots_raw, "(c) raw snapshot JSON kept");
+    assert_eq!(entries[1].raw, locks_raw, "(c) raw lock JSON kept");
+
+    let non_forget = read_log(&lines(&[
+        r#"[{"keep":true,"id":"1a2b","time":"2026-11-30T09:00:00Z"}]"#,
+        r#"[{"keep":"daily"}]"#,
+    ]));
+    assert_eq!(
+        messages(&non_forget),
+        vec![
+            &LogMessage::Snapshots { count: 1 },
+            &LogMessage::JsonList { count: 1 },
+        ],
+        "(b) non-array keep field must not trigger Retention"
+    );
+}

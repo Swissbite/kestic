@@ -6247,6 +6247,28 @@ msgstr[1] "Alle %1 Stunden"
 msgid "Interval must be between %1 and %2 hours."
 msgstr "Das Intervall muss zwischen %1 und %2 Stunden liegen."
 
+#: gui/src/run/run_log_texts.rs
+msgid "Snapshots listed: %1 snapshot"
+msgid_plural "Snapshots listed: %1 snapshots"
+msgstr[0] "Snapshots abgerufen: %1 Snapshot"
+msgstr[1] "Snapshots abgerufen: %1 Snapshots"
+
+#: gui/src/run/run_log_texts.rs
+msgid "Locks listed: %1 lock"
+msgid_plural "Locks listed: %1 locks"
+msgstr[0] "Sperren abgerufen: %1 Sperre"
+msgstr[1] "Sperren abgerufen: %1 Sperren"
+
+#: gui/src/run/run_log_texts.rs
+msgid "restic output: empty list"
+msgstr "restic-Ausgabe: leere Liste"
+
+#: gui/src/run/run_log_texts.rs
+msgid "restic output: %1 entry"
+msgid_plural "restic output: %1 entries"
+msgstr[0] "restic-Ausgabe: %1 Eintrag"
+msgstr[1] "restic-Ausgabe: %1 Einträge"
+
 #: i18n/src/messages.rs
 msgid "The saved kit could not be verified when reading it back: %1"
 msgstr "Das gespeicherte Kit konnte beim Zurücklesen nicht geprüft werden: %1"
