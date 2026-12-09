@@ -10,8 +10,8 @@ use crate::keys::recovery_kit::redact_recovery_passphrases;
 use crate::model::{DestinationKind, Run, RunKind};
 use crate::process::bounded_command::{OUTPUT_LIMIT, output_within};
 use crate::restic::command_kinds::{
-    counts_as_secret, has_secret_keyword, quoted_value_end, redact_option_secrets_with,
-    redact_url_passwords_with,
+    counts_as_secret, find_json_escaped_multiline_close, find_multiline_close, has_secret_keyword,
+    quoted_value_end, redact_option_secrets_with, redact_url_passwords_with,
 };
 use crate::restic::redact_secrets;
 use std::fmt::Write as _;
@@ -278,46 +278,191 @@ fn redact_secret_assignments_and_auth(text: &str) -> String {
     redact_secret_assignments_and_auth_with(text, false)
 }
 
+#[derive(Clone, Copy)]
+enum MultilineState {
+    Quote(&'static str),
+    BracketArray(usize),
+}
+
+fn ends_with_escaped_delimiter(s: &str) -> bool {
+    if s.ends_with("\\n") || s.ends_with("\\r") || s.ends_with("\\t") {
+        return true;
+    }
+    s.len() >= 6
+        && s.is_char_boundary(s.len() - 6)
+        && &s[s.len() - 6..s.len() - 4] == "\\u"
+        && s[s.len() - 4..].bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn tail_starts_with_true_keyword(val_tail: &str) -> bool {
+    val_tail.strip_prefix("true").is_some_and(|rest| {
+        rest.chars()
+            .next()
+            .is_none_or(|c| !c.is_ascii_alphanumeric() && c != '_')
+    })
+}
+
+fn line_sets_secret_true(trimmed: &str) -> bool {
+    for (eq_idx, _) in trimmed.match_indices('=') {
+        if extract_key_before_eq(&trimmed[..eq_idx])
+            .is_some_and(|k| k.eq_ignore_ascii_case("secret"))
+            && tail_starts_with_true_keyword(trimmed[eq_idx + 1..].trim_start())
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn enclosing_braces(line: &str, pos: usize) -> Option<&str> {
+    let mut stack: Vec<usize> = Vec::new();
+    let mut i = 0;
+    while i < line.len() {
+        let slice = &line[i..];
+        if let Some(qlen) = quoted_value_end(slice) {
+            i += qlen;
+            continue;
+        }
+        let Some(ch) = slice.chars().next() else {
+            break;
+        };
+        if ch == '{' {
+            stack.push(i);
+        } else if ch == '}'
+            && let Some(open) = stack.pop()
+            && open < pos
+            && pos <= i
+        {
+            return Some(&line[open..=i]);
+        }
+        i += ch.len_utf8();
+    }
+    stack
+        .last()
+        .copied()
+        .filter(|&open| open < pos)
+        .map(|open| &line[open..])
+}
+
+fn object_marks_value_secret(line: &str, pos: usize) -> bool {
+    let Some(obj) = enclosing_braces(line, pos) else {
+        return false;
+    };
+    let inner = obj.strip_prefix('{').unwrap_or(obj);
+    let inner = inner.strip_suffix('}').unwrap_or(inner);
+    let mut cursor = 0;
+    while let Some(rel) = inner[cursor..].find([':', '=']) {
+        let sep = cursor + rel;
+        let trimmed_lhs = inner[cursor..sep].trim_end_matches([' ', '\t']);
+        let rhs = inner[sep + 1..].trim_start_matches([' ', '\t']);
+        let key = if inner.as_bytes()[sep] == b':' {
+            extract_quoted_key(trimmed_lhs)
+        } else {
+            extract_key_before_eq(trimmed_lhs)
+        };
+        if let Some(k) = key {
+            if k.eq_ignore_ascii_case("name")
+                && extract_first_quoted_string(rhs).is_some_and(counts_as_secret)
+            {
+                return true;
+            }
+            if k.eq_ignore_ascii_case("secret") && tail_starts_with_true_keyword(rhs) {
+                return true;
+            }
+        }
+        cursor = sep + 1;
+    }
+    false
+}
+
+fn advance_bracket_depth(line: &str, mut depth: usize) -> Result<usize, usize> {
+    let mut i = 0;
+    while i < line.len() {
+        let slice = &line[i..];
+        if let Some(qlen) = quoted_value_end(slice) {
+            i += qlen;
+            continue;
+        }
+        let Some(ch) = slice.chars().next() else {
+            break;
+        };
+        i += ch.len_utf8();
+        if ch == '[' {
+            depth += 1;
+        } else if ch == ']' {
+            depth = depth.saturating_sub(1);
+            if depth == 0 {
+                return Ok(i);
+            }
+        }
+    }
+    Err(depth)
+}
+
 fn redact_secret_assignments_and_auth_with(text: &str, treat_value_as_secret: bool) -> String {
     let mut out = String::with_capacity(text.len());
-    let mut multiline_delim: Option<&'static str> = None;
+    let mut multiline_state: Option<MultilineState> = None;
     let mut env_var_name: Option<String> = None;
+    let mut env_flag_secret = false;
     for chunk in text.split_inclusive('\n') {
         let (line, nl) = match chunk.strip_suffix('\n') {
             Some(l) => (l, "\n"),
             None => (chunk, ""),
         };
-        if let Some(delim) = multiline_delim {
-            if let Some(close_end) = find_multiline_close(line, delim) {
+        if let Some(state) = multiline_state {
+            let close_info = match state {
+                MultilineState::Quote(delim) => {
+                    find_multiline_close(line, delim).map(|c| (delim, c))
+                }
+                MultilineState::BracketArray(depth) => match advance_bracket_depth(line, depth) {
+                    Ok(close_end) => Some(("]", close_end)),
+                    Err(next_depth) => {
+                        multiline_state = Some(MultilineState::BracketArray(next_depth));
+                        None
+                    }
+                },
+            };
+            if let Some((close_token, close_end)) = close_info {
                 let rest = &line[close_end..];
                 if let Some(name) = extract_toml_env_name(rest.trim()) {
                     env_var_name = Some(name);
+                    env_flag_secret = false;
                 }
-                let env_secret =
-                    treat_value_as_secret || env_var_name.as_deref().is_some_and(counts_as_secret);
+                if line_sets_secret_true(rest.trim()) {
+                    env_flag_secret = true;
+                }
+                let env_secret = treat_value_as_secret
+                    || env_flag_secret
+                    || env_var_name.as_deref().is_some_and(counts_as_secret);
                 let (redacted_rest, reopened) =
                     redact_line_with_multiline(rest, treat_value_as_secret, env_secret);
-                out.push_str(delim);
+                out.push_str(close_token);
                 out.push_str(&redacted_rest);
                 out.push_str(nl);
-                multiline_delim = reopened;
+                multiline_state = reopened;
             }
             continue;
         }
         let trimmed = line.trim();
         if trimmed.starts_with('[') {
             env_var_name = None;
-        } else if let Some(name) = extract_toml_env_name(trimmed) {
-            env_var_name = Some(name);
+            env_flag_secret = false;
+        } else {
+            if let Some(name) = extract_toml_env_name(trimmed) {
+                env_var_name = Some(name);
+                env_flag_secret = false;
+            }
+            if line_sets_secret_true(trimmed) {
+                env_flag_secret = true;
+            }
         }
-        let env_secret =
-            treat_value_as_secret || env_var_name.as_deref().is_some_and(counts_as_secret);
+        let env_secret = treat_value_as_secret
+            || env_flag_secret
+            || env_var_name.as_deref().is_some_and(counts_as_secret);
         let (redacted_line, opened_multiline) =
             redact_line_with_multiline(line, treat_value_as_secret, env_secret);
         out.push_str(&redacted_line);
-        if let Some(delim) = opened_multiline {
-            multiline_delim = Some(delim);
-        }
+        multiline_state = opened_multiline;
         out.push_str(nl);
     }
     out
@@ -327,15 +472,19 @@ fn redact_line_with_multiline(
     line: &str,
     treat_value_as_secret: bool,
     env_secret: bool,
-) -> (String, Option<&'static str>) {
-    if let Some((lhs_end, delim)) =
+) -> (String, Option<MultilineState>) {
+    if let Some((lhs_end, state)) =
         opens_unclosed_multiline(line, treat_value_as_secret, env_secret)
     {
         let redacted_lhs =
             redact_assignment_line(&line[..lhs_end], treat_value_as_secret, env_secret);
+        let open_token = match state {
+            MultilineState::Quote(delim) => delim,
+            MultilineState::BracketArray(_) => "[",
+        };
         return (
-            format!("{redacted_lhs}{delim}{DIAGNOSTIC_REDACTED}"),
-            Some(delim),
+            format!("{redacted_lhs}{open_token}{DIAGNOSTIC_REDACTED}"),
+            Some(state),
         );
     }
     (
@@ -344,57 +493,87 @@ fn redact_line_with_multiline(
     )
 }
 
+fn unclosed_rhs_state(rhs: &str) -> Option<MultilineState> {
+    if let Some(delim) = if rhs.starts_with("\"\"\"") {
+        Some("\"\"\"")
+    } else if rhs.starts_with("'''") {
+        Some("'''")
+    } else {
+        None
+    } && find_multiline_close(&rhs[delim.len()..], delim).is_none()
+    {
+        return Some(MultilineState::Quote(delim));
+    }
+    if rhs.starts_with('[')
+        && let Err(depth) = advance_bracket_depth(rhs, 0)
+        && depth > 0
+    {
+        return Some(MultilineState::BracketArray(depth));
+    }
+    None
+}
+
 fn opens_unclosed_multiline(
     line: &str,
     treat_value_as_secret: bool,
     env_secret: bool,
-) -> Option<(usize, &'static str)> {
-    let mut current_env_secret = env_secret;
+) -> Option<(usize, MultilineState)> {
+    let mut best: Option<(usize, MultilineState)> = None;
+    let mut colon_env_secret = env_secret;
+    for (colon_idx, _) in line.match_indices(':') {
+        let lhs = line[..colon_idx].trim_end_matches([' ', '\t']);
+        let rhs = line[colon_idx + 1..].trim_start_matches([' ', '\t']);
+        if lhs.contains('{') {
+            colon_env_secret = env_secret;
+        }
+        let is_secret = if let Some(key) = extract_quoted_key(lhs) {
+            if key.eq_ignore_ascii_case("name")
+                && let Some(var_name) = extract_first_quoted_string(rhs)
+            {
+                colon_env_secret = treat_value_as_secret || counts_as_secret(var_name);
+            }
+            if key.eq_ignore_ascii_case("secret") && tail_starts_with_true_keyword(rhs) {
+                colon_env_secret = true;
+            }
+            let eff = colon_env_secret || object_marks_value_secret(line, colon_idx);
+            key.eq_ignore_ascii_case("authorization") || is_assignment_secret_key(key, eff)
+        } else {
+            is_unquoted_authorization_lhs(lhs)
+        };
+        if is_secret && let Some(state) = unclosed_rhs_state(rhs) {
+            best = Some((line.len() - rhs.len(), state));
+            break;
+        }
+    }
+    let mut eq_env_secret = env_secret;
     for (eq_idx, _) in line.match_indices('=') {
         let Some(key) = extract_key_before_eq(&line[..eq_idx]) else {
             continue;
         };
         let rhs = line[eq_idx + 1..].trim_start();
+        if line[..eq_idx].contains('{') {
+            eq_env_secret = env_secret;
+        }
         if key == "name"
             && let Some(var_name) = extract_first_quoted_string(rhs)
         {
-            current_env_secret = treat_value_as_secret || counts_as_secret(var_name);
+            eq_env_secret = treat_value_as_secret || counts_as_secret(var_name);
         }
-        if !is_assignment_secret_key(key, current_env_secret) {
-            continue;
+        if key.eq_ignore_ascii_case("secret") && tail_starts_with_true_keyword(rhs) {
+            eq_env_secret = true;
         }
-        let delim = if rhs.starts_with("\"\"\"") {
-            "\"\"\""
-        } else if rhs.starts_with("'''") {
-            "'''"
-        } else {
-            continue;
-        };
-        if find_multiline_close(&rhs[delim.len()..], delim).is_none() {
-            return Some((line.len() - rhs.len(), delim));
-        }
-    }
-    None
-}
-
-fn find_multiline_close(slice: &str, delim: &str) -> Option<usize> {
-    let mut i = 0;
-    while i < slice.len() {
-        let rest = &slice[i..];
-        if delim == "\"\"\"" && rest.starts_with('\\') {
-            i += 1;
-            if let Some(ch) = slice[i..].chars().next() {
-                i += ch.len_utf8();
+        let eff = eq_env_secret || object_marks_value_secret(line, eq_idx);
+        if is_assignment_secret_key(key, eff)
+            && let Some(state) = unclosed_rhs_state(rhs)
+        {
+            let lhs_end = line.len() - rhs.len();
+            if best.is_none_or(|(prev, _)| lhs_end < prev) {
+                best = Some((lhs_end, state));
             }
-            continue;
+            break;
         }
-        if rest.starts_with(delim) {
-            return Some(i + delim.len());
-        }
-        let ch = rest.chars().next()?;
-        i += ch.len_utf8();
     }
-    None
+    best
 }
 
 fn extract_first_quoted_string(rhs: &str) -> Option<&str> {
@@ -440,10 +619,11 @@ fn is_unquoted_authorization_lhs(prefix: &str) -> bool {
         return false;
     };
     tail.eq_ignore_ascii_case("authorization")
-        && t[..start]
-            .chars()
-            .next_back()
-            .is_none_or(|c| !c.is_ascii_alphanumeric() && c != '_')
+        && (ends_with_escaped_delimiter(&t[..start])
+            || t[..start]
+                .chars()
+                .next_back()
+                .is_none_or(|c| !c.is_ascii_alphanumeric() && c != '_'))
 }
 
 fn redacted_bracket_array(val_tail: &str) -> (String, usize) {
@@ -499,13 +679,20 @@ fn redacted_auth_value(val_tail: &str) -> (String, usize) {
     }
 }
 
-fn redact_colon_secret_fields(line: &str, treat_value_as_secret: bool, env_secret: bool) -> String {
+fn redact_colon_secret_fields(
+    line: &str,
+    treat_value_as_secret: bool,
+    env_secret: bool,
+) -> (String, bool) {
     let mut out = String::with_capacity(line.len());
     let mut cursor = 0;
     let mut current_env_secret = env_secret;
     while let Some(rel_colon) = line[cursor..].find(':') {
         let colon_idx = cursor + rel_colon;
         let lhs = &line[cursor..colon_idx];
+        if lhs.contains('{') {
+            current_env_secret = env_secret;
+        }
         let after_colon = &line[colon_idx + 1..];
         let ws2: usize = after_colon
             .chars()
@@ -519,9 +706,14 @@ fn redact_colon_secret_fields(line: &str, treat_value_as_secret: bool, env_secre
             {
                 current_env_secret = treat_value_as_secret || counts_as_secret(var_name);
             }
+            if key.eq_ignore_ascii_case("secret") && tail_starts_with_true_keyword(val_tail) {
+                current_env_secret = true;
+            }
+            let effective_env_secret =
+                current_env_secret || object_marks_value_secret(line, colon_idx);
             let (rep, consumed) = if key.eq_ignore_ascii_case("authorization") {
                 redacted_auth_value(val_tail)
-            } else if is_assignment_secret_key(key, current_env_secret) {
+            } else if is_assignment_secret_key(key, effective_env_secret) {
                 if val_tail.starts_with('[') {
                     redacted_bracket_array(val_tail)
                 } else if val_tail.starts_with("\"\"\"")
@@ -547,23 +739,30 @@ fn redact_colon_secret_fields(line: &str, treat_value_as_secret: bool, env_secre
             out.push_str(&line[cursor..=colon_idx]);
             out.push(' ');
             out.push_str(DIAGNOSTIC_REDACTED);
-            return out;
+            return (out, current_env_secret);
         }
         out.push_str(&line[cursor..=colon_idx]);
         cursor = colon_idx + 1;
     }
     out.push_str(&line[cursor..]);
-    out
+    (out, current_env_secret)
 }
 
 fn redact_assignment_line(line: &str, treat_value_as_secret: bool, env_secret: bool) -> String {
-    let line_owned = redact_colon_secret_fields(line, treat_value_as_secret, env_secret);
+    let (line_owned, mut current_env_secret) =
+        redact_colon_secret_fields(line, treat_value_as_secret, env_secret);
     let line = line_owned.as_str();
     let mut out = String::with_capacity(line.len());
     let mut cursor = 0;
-    let mut current_env_secret = env_secret;
     while let Some(rel_eq) = line[cursor..].find('=') {
         let eq_idx = cursor + rel_eq;
+        let brace_slice = &line[cursor..eq_idx];
+        let after_last_colon = brace_slice
+            .rfind(':')
+            .map_or(brace_slice, |rel| &brace_slice[rel + 1..]);
+        if after_last_colon.contains('{') {
+            current_env_secret = env_secret;
+        }
         let Some(key) = extract_key_before_eq(&line[cursor..eq_idx]) else {
             out.push_str(&line[cursor..=eq_idx]);
             cursor = eq_idx + 1;
@@ -581,7 +780,11 @@ fn redact_assignment_line(line: &str, treat_value_as_secret: bool, env_secret: b
         {
             current_env_secret = treat_value_as_secret || counts_as_secret(var_name);
         }
-        if !is_assignment_secret_key(key, current_env_secret) {
+        if key.eq_ignore_ascii_case("secret") && tail_starts_with_true_keyword(val_tail) {
+            current_env_secret = true;
+        }
+        let effective_env_secret = current_env_secret || object_marks_value_secret(line, eq_idx);
+        if !is_assignment_secret_key(key, effective_env_secret) {
             out.push_str(&line[cursor..=eq_idx]);
             cursor = eq_idx + 1;
             continue;
@@ -603,11 +806,10 @@ fn redact_assignment_line(line: &str, treat_value_as_secret: bool, env_secret: b
 fn extract_quoted_key(trimmed: &str) -> Option<&str> {
     let valid_boundary = |before: &str| {
         before.is_empty()
-            || before.ends_with("\\n")
-            || before.ends_with("\\r")
-            || before.ends_with("\\t")
+            || ends_with_escaped_delimiter(before)
             || before.chars().next_back().is_some_and(|c| {
-                c.is_whitespace() || matches!(c, ',' | ';' | '{' | '(' | '[' | '"' | '\'' | '=')
+                c.is_whitespace()
+                    || matches!(c, ',' | ';' | ':' | '{' | '(' | '[' | '"' | '\'' | '=')
             })
     };
     if let Some(before_close) = trimmed.strip_suffix("\\\"") {
@@ -647,28 +849,24 @@ fn extract_key_before_eq(prefix: &str) -> Option<&str> {
     if start > 0 && trimmed.as_bytes().get(start - 1) == Some(&b'/') {
         return None;
     }
-    let key = &trimmed[start..];
-    (!key.is_empty()).then_some(key)
-}
-
-fn find_json_escaped_multiline_close(slice: &str) -> Option<usize> {
-    let mut i = 0;
-    while i < slice.len() {
-        let rest = &slice[i..];
-        if rest.starts_with("\\\"\\\"\\\"") {
-            return Some(i + 6);
+    let mut key = &trimmed[start..];
+    if start > 0 && trimmed.as_bytes().get(start - 1) == Some(&b'\\') {
+        if key.len() > 5
+            && key.as_bytes()[0] == b'u'
+            && key[1..5].bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            key = &key[5..];
+        } else if key.len() > 1
+            && matches!(key.as_bytes()[0], b'n' | b'r' | b't')
+            && !has_secret_keyword(key)
+            && !key.eq_ignore_ascii_case("value")
+            && !key.eq_ignore_ascii_case("name")
+            && !key.eq_ignore_ascii_case("secret")
+        {
+            key = &key[1..];
         }
-        if rest.starts_with("\\\\\\\"") {
-            i += 4;
-            continue;
-        }
-        let ch = rest.chars().next()?;
-        if matches!(ch, '"' | '\n' | '\r') {
-            return None;
-        }
-        i += ch.len_utf8();
     }
-    None
+    (!key.is_empty()).then_some(key)
 }
 
 fn redacted_rhs_token(tail: &str) -> (String, usize) {

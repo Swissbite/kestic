@@ -46,14 +46,21 @@ fn is_valid_display_host(host_part: &str) -> bool {
         return false;
     }
     if host_part.starts_with('[') {
-        return host_part.ends_with(']')
-            || host_part.split_once("]:").is_some_and(|(h, p)| {
-                h.len() > 1
-                    && !p.is_empty()
-                    && h[1..]
-                        .chars()
-                        .all(|c| c.is_ascii_hexdigit() || matches!(c, ':' | '.' | '%' | '_' | '-'))
-            });
+        let valid_inner = |inner: &str| {
+            !inner.is_empty()
+                && inner
+                    .chars()
+                    .all(|c| c.is_ascii_hexdigit() || matches!(c, ':' | '.' | '%' | '_' | '-'))
+        };
+        if let Some(inner) = host_part
+            .strip_prefix('[')
+            .and_then(|s| s.strip_suffix(']'))
+        {
+            return valid_inner(inner);
+        }
+        return host_part.split_once("]:").is_some_and(|(h, p)| {
+            h.len() > 1 && !p.is_empty() && !p.contains('/') && valid_inner(&h[1..])
+        });
     }
     if let Some((host, port)) = host_part.split_once(':') {
         !host.is_empty()
@@ -88,7 +95,7 @@ fn is_real_display_host(host_part: &str) -> bool {
     let has_alpha_tld = host
         .rsplit('.')
         .next()
-        .is_some_and(|tld| !tld.is_empty() && tld.bytes().any(|b| b.is_ascii_alphabetic()));
+        .is_some_and(|tld| tld.len() >= 2 && tld.bytes().all(|b| b.is_ascii_alphabetic()));
     is_ipv4 || has_alpha_tld
 }
 
@@ -108,7 +115,8 @@ fn find_last_host_slash_at(slice: &str) -> Option<usize> {
 
 fn find_trailing_host_at(slice: &str) -> Option<usize> {
     let (before_at, after_at) = slice.rsplit_once('@')?;
-    if !after_at.contains('/') && is_valid_display_host(after_at) {
+    let host_part = after_at.split(['?', '#']).next().unwrap_or(after_at);
+    if !host_part.contains('/') && is_valid_display_host(host_part) {
         Some(before_at.len())
     } else {
         None
@@ -128,27 +136,28 @@ pub(crate) fn address_for_display(address: &str) -> String {
     }
     if let Some((user, after_colon)) = authority.split_once(':') {
         let digit_port = !after_colon.is_empty() && after_colon.bytes().all(|b| b.is_ascii_digit());
+        let path_tail = &rest[authority_end..];
         if !user.is_empty()
             && digit_port
             && authority_end < rest.len()
             && !authority.contains('@')
             && (user.contains('.') || user.eq_ignore_ascii_case("localhost"))
+            && find_last_host_slash_at(path_tail).is_none_or(|r| {
+                let after = &path_tail[r + 1..];
+                let slash = after.find('/').unwrap_or(after.len());
+                !is_real_display_host(&after[..slash])
+            })
         {
             return address.to_string();
         }
-        let path_tail = &rest[authority_end..];
         let slash_at = find_last_host_slash_at(path_tail).map(|r| authority_end + r);
         let trailing_at = find_trailing_host_at(path_tail).map(|r| authority_end + r);
         let auth_host_looks_real = authority
             .rsplit_once('@')
             .is_some_and(|(_, h)| is_real_display_host(h));
-        let path_has_subdir = path_tail
-            .strip_prefix('/')
-            .unwrap_or(path_tail)
-            .contains('/');
         if auth_host_looks_real
             && slash_at.is_none()
-            && (trailing_at.is_none() || path_has_subdir)
+            && trailing_at.is_none()
             && let Some(at) = authority.rfind('@')
         {
             return format!("{scheme}://{}", &rest[at + 1..]);

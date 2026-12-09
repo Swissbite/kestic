@@ -540,10 +540,17 @@ pub(crate) fn redact_url_passwords_with(text: &str, placeholder: &str) -> String
         let url_part = &tail[..url_end];
         let auth_end = url_part.find('/').unwrap_or(url_part.len());
         let authority = &url_part[..auth_end];
-        let line_end = tail
-            .find(['\n', '\r'])
-            .unwrap_or(tail.len())
-            .min(find_next_url_scheme_offset(tail, url_end).unwrap_or(tail.len()));
+        let line_end = {
+            let eol = tail.find(['\n', '\r']).unwrap_or(tail.len());
+            let has_non_digit_password = authority
+                .split_once(':')
+                .is_some_and(|(_, p)| !p.is_empty() && !p.bytes().all(|b| b.is_ascii_digit()));
+            if has_non_digit_password {
+                eol
+            } else {
+                eol.min(find_next_url_scheme_offset(tail, url_end).unwrap_or(tail.len()))
+            }
+        };
         let glued_delim = tail
             .as_bytes()
             .get(url_end)
@@ -559,16 +566,10 @@ pub(crate) fn redact_url_passwords_with(text: &str, placeholder: &str) -> String
             let has_any_host_in_url = find_valid_host_at_in_slice(path_tail).is_some();
             let has_later_slash_host_on_line =
                 find_host_slash_at(&tail[url_end..line_end], line_end - url_end).is_some();
-            let path_has_subdir = path_tail
-                .strip_prefix('/')
-                .unwrap_or(path_tail)
-                .contains('/');
             let take_fast_path = !userinfo.contains(':')
                 || (!has_slash_host_in_url
-                    && ((auth_end < url_end
-                        && host_looks_real
-                        && (!has_any_host_in_url || path_has_subdir))
-                        || (!has_any_host_in_url && !has_later_slash_host_on_line)));
+                    && !has_any_host_in_url
+                    && ((auth_end < url_end && host_looks_real) || !has_later_slash_host_on_line));
             if take_fast_path {
                 let at_idx = userinfo.len();
                 append_redacted_userinfo(&mut out, userinfo, placeholder);
@@ -579,18 +580,15 @@ pub(crate) fn redact_url_passwords_with(text: &str, placeholder: &str) -> String
         }
         if !is_ipv6_host
             && let Some((user, after_colon)) = authority.split_once(':')
-            && !is_host_like_port(user, after_colon, auth_end < url_end, glued_delim)
+            && !is_host_like_port(
+                user,
+                after_colon,
+                &tail[auth_end..url_end],
+                auth_end < url_end,
+                glued_delim,
+            )
         {
-            let all_digits =
-                !after_colon.is_empty() && after_colon.bytes().all(|b| b.is_ascii_digit());
-            let plain_limit = if all_digits
-                && !glued_delim
-                && (user.eq_ignore_ascii_case("host") || is_real_url_host(user))
-            {
-                url_end
-            } else {
-                line_end
-            };
+            let plain_limit = line_end;
             let slash_in_url = find_host_slash_at(tail, url_end);
             let slash_on_line = find_host_slash_at(tail, line_end);
             let host_in_url = find_host_at(tail, auth_end, url_end, url_end);
@@ -674,7 +672,7 @@ fn is_real_url_host(host_part: &str) -> bool {
     let has_alpha_tld = host
         .rsplit('.')
         .next()
-        .is_some_and(|tld| !tld.is_empty() && tld.bytes().any(|b| b.is_ascii_alphabetic()));
+        .is_some_and(|tld| tld.len() >= 2 && tld.bytes().all(|b| b.is_ascii_alphabetic()));
     is_ipv4 || has_alpha_tld
 }
 
@@ -695,11 +693,23 @@ fn is_valid_url_host_or_rclone_path(host_part: &str, userinfo: &str) -> bool {
         .is_some_and(|(h, p)| !h.is_empty() && !p.is_empty() && is_valid_url_host_port(h))
 }
 
-fn is_host_like_port(user: &str, after_colon: &str, has_slash: bool, glued_delim: bool) -> bool {
+fn is_host_like_port(
+    user: &str,
+    after_colon: &str,
+    path_tail: &str,
+    has_slash: bool,
+    glued_delim: bool,
+) -> bool {
+    let has_real_slash_host = find_host_slash_at(path_tail, path_tail.len()).is_some_and(|s| {
+        let after = &path_tail[s + 1..];
+        let hlen = host_len_at(after);
+        is_real_url_host(&after[..hlen])
+    });
     !after_colon.is_empty()
         && after_colon.bytes().all(|b| b.is_ascii_digit())
         && has_slash
         && !glued_delim
+        && !has_real_slash_host
         && (user.contains('.') || user.eq_ignore_ascii_case("localhost"))
 }
 
@@ -774,7 +784,15 @@ fn host_len_at(after: &str) -> usize {
                 let dlen = digits
                     .find(|c: char| !c.is_ascii_digit())
                     .unwrap_or(digits.len());
-                if dlen > 0 { 1 + dlen } else { 0 }
+                let valid_port_end = digits
+                    .as_bytes()
+                    .get(dlen)
+                    .is_none_or(|b| !b.is_ascii_alphanumeric() && !matches!(b, b'_' | b'-'));
+                if dlen > 0 && valid_port_end {
+                    1 + dlen
+                } else {
+                    0
+                }
             } else {
                 0
             };
@@ -1005,6 +1023,33 @@ fn option_end(tail: &str, query: bool) -> usize {
     if let Some(rel) = quoted_value_end(value) {
         return value_start + rel;
     }
+    if !query && value.starts_with('[') {
+        let mut depth = 0usize;
+        let mut i = 0;
+        while i < value.len() {
+            let slice = &value[i..];
+            if let Some(qlen) = quoted_value_end(slice) {
+                i += qlen;
+                continue;
+            }
+            let Some(ch) = slice.chars().next() else {
+                break;
+            };
+            if matches!(ch, '\n' | '\r') {
+                return 0;
+            }
+            i += ch.len_utf8();
+            if ch == '[' {
+                depth += 1;
+            } else if ch == ']' {
+                depth -= 1;
+                if depth == 0 {
+                    return value_start + i;
+                }
+            }
+        }
+        return 0;
+    }
     let unquoted_end = if query {
         value.find(|c: char| matches!(c, '&' | '#' | '"' | '\'' | '\\') || c.is_whitespace())
     } else {
@@ -1100,8 +1145,63 @@ fn single_quoted_value_end(value: &str) -> usize {
     value.len()
 }
 
-/// Byte length of a `\"...\"`, `"..."`, or `'...'` quoted value at the start of `value`, if any.
+/// Finds the closing triple quote of a TOML multi-line basic (`"""`) or literal (`'''`) string.
+pub(crate) fn find_multiline_close(slice: &str, delim: &str) -> Option<usize> {
+    let mut i = 0;
+    while i < slice.len() {
+        let rest = &slice[i..];
+        if delim == "\"\"\"" && rest.starts_with('\\') {
+            i += 1;
+            if let Some(ch) = slice[i..].chars().next() {
+                i += ch.len_utf8();
+            }
+            continue;
+        }
+        if rest.starts_with(delim) {
+            return Some(i + delim.len());
+        }
+        let ch = rest.chars().next()?;
+        i += ch.len_utf8();
+    }
+    None
+}
+
+/// Finds the closing triple quote of a JSON-escaped multi-line basic string (`\"\"\"`).
+pub(crate) fn find_json_escaped_multiline_close(slice: &str) -> Option<usize> {
+    let mut i = 0;
+    while i < slice.len() {
+        let rest = &slice[i..];
+        if rest.starts_with("\\\"\\\"\\\"") {
+            return Some(i + 6);
+        }
+        if rest.starts_with("\\\\\\\"") {
+            i += 4;
+            continue;
+        }
+        let ch = rest.chars().next()?;
+        if matches!(ch, '"' | '\n' | '\r') {
+            return None;
+        }
+        i += ch.len_utf8();
+    }
+    None
+}
+
+/// Byte length of a `\"\"\"...\"\"\"`, `"""..."""`, `'''...'''`, `\"...\"`, `"..."`, or `'...'`
+/// quoted value at the start of `value`, if any.
 pub(crate) fn quoted_value_end(value: &str) -> Option<usize> {
+    if let Some(after) = value.strip_prefix("\\\"\\\"\\\"") {
+        if let Some(close_end) = find_json_escaped_multiline_close(after) {
+            return Some(6 + close_end);
+        }
+        return Some(value.find(['"', '\n', '\r']).unwrap_or(value.len()));
+    }
+    if let Some(after) = value.strip_prefix("\"\"\"") {
+        return Some(find_multiline_close(after, "\"\"\"").map_or(value.len(), |c| 3 + c));
+    }
+    if let Some(after) = value.strip_prefix("'''") {
+        return Some(find_multiline_close(after, "'''").map_or(value.len(), |c| 3 + c));
+    }
     if value.starts_with("\\\"") {
         let bytes = value.as_bytes();
         let mut i = 2;

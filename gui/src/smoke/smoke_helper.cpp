@@ -1066,8 +1066,17 @@ bool finish_incubation(QQmlEngine* engine) {
     }
     QElapsedTimer elapsed;
     elapsed.start();
-    while (controller->incubatingObjectCount() > 0 && elapsed.elapsed() < 5000) {
-        controller->incubateFor(20);
+    int quiet_passes = 0;
+    while (quiet_passes < 3 && elapsed.elapsed() < 5000) {
+        while (controller->incubatingObjectCount() > 0 && elapsed.elapsed() < 5000) {
+            controller->incubateFor(20);
+        }
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+        if (controller->incubatingObjectCount() == 0) {
+            ++quiet_passes;
+        } else {
+            quiet_passes = 0;
+        }
     }
     return controller->incubatingObjectCount() == 0;
 }

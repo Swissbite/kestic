@@ -722,8 +722,16 @@ fn ac_m7_425_4_rejects_non_local_urls() {
         path_at_after_user.0
     );
     assert_eq!(
-        path_at_after_user.0, "smb://nas.local/share/user@file.txt",
-        "AC-M7-425-4: path filename containing @ remains intact after host"
+        path_at_after_user.0, "smb://file.txt",
+        "AC-M7-425-4: credentialed URL with @host in tail fails closed without leaking password"
+    );
+
+    let safe_path_after_cred =
+        resolve_diagnostic_save_path("smb://user:UserPwAt@nas.local/share/notes.txt")
+            .expect_err("smb:// URL with credentials and normal filename rejected");
+    assert_eq!(
+        safe_path_after_cred.0, "smb://nas.local/share/notes.txt",
+        "AC-M7-425-4: normal path after credentialed host remains intact"
     );
 }
 
@@ -769,23 +777,35 @@ fn ac_m7_425_4_nested_and_empty_user_urls_redact_credentials() {
         ),
         ("smb://:Sec/ret123@nas.local/repo", "smb://nas.local/repo"),
         ("smb://alice:1234/s3cr3t@[::1]:path", "smb://[::1]:path"),
+        (
+            "smb://alice.smith:1234/MySecret@nas.local/repo",
+            "smb://nas.local/repo",
+        ),
+        (
+            "smb://alice:1234/s3cr3t@nas.local?share=x",
+            "smb://nas.local?share=x",
+        ),
+        (
+            "smb://alice:pw@v1.a/sub/Secret123@nas.local",
+            "smb://nas.local",
+        ),
+        (
+            "smb://alice:pw@v1.ab/sub/Secret123@nas.local",
+            "smb://nas.local",
+        ),
+        (
+            "smb://alice:Sec@[bad host]/Secret123@nas.local",
+            "smb://nas.local",
+        ),
     ] {
         let err = resolve_diagnostic_save_path(raw).expect_err("nested/empty-user URL rejected");
-        assert!(
-            !err.0.contains("Secret123"),
-            "AC-M7-425-4: error leaked Secret123 for {raw}: {}",
-            err.0
-        );
-        assert!(
-            !err.0.contains("Sec/ret123"),
-            "AC-M7-425-4: error leaked Sec/ret123 for {raw}: {}",
-            err.0
-        );
-        assert!(
-            !err.0.contains("s3cr3t"),
-            "AC-M7-425-4: error leaked s3cr3t for {raw}: {}",
-            err.0
-        );
+        for secret in ["Secret123", "Sec/ret123", "s3cr3t", "MySecret", "alice:"] {
+            assert!(
+                !err.0.contains(secret),
+                "AC-M7-425-4: error leaked {secret} for {raw}: {}",
+                err.0
+            );
+        }
         assert_eq!(
             err.0, expected,
             "AC-M7-425-4: expected host output for {raw}"
@@ -1186,4 +1206,127 @@ fn ac_m7_425_2_r6_json_multiline_arrays_env_and_ipv6_rclone_redaction() {
         report.contains(r#""value":"eu-central-1""#) && report.contains(r#""secret":false"#),
         "AC-M7-425-2: non-secret JSON EnvVar fields must stay intact:\n{report}"
     );
+}
+
+/// AC-M7-425-2, AC-M7-425-3: regression tests for option/multiline alignment, multi-line `[`
+/// arrays, escaped delimiters (`\n`/`\uXXXX`/`:`), and JSON/TOML `EnvVar` secret flag order.
+#[test]
+fn ac_m7_425_2_r7_multiline_arrays_escaped_delims_and_env_object_redaction() {
+    let journal_lines = vec![
+        r#"{"err":"msg: password=\"\"\"JsonMultilineSecret\"\"\"","ok":true}"#.to_string(),
+        r#"msg: password="""Json" Secret""""#.to_string(),
+        r#"msg: password=["ArrSec1", "ArrSec2"]"#.to_string(),
+        r#"{"msg":"err\npw=EscapedNewlineSecret"}"#.to_string(),
+        r#"{"msg":"err\nAuthorization: Bearer EscapedAuthSecret"}"#.to_string(),
+        r#"log:"password"="ColonQuotedSecret""#.to_string(),
+        r#"\u003c"password"="UnicodeBoundSecret""#.to_string(),
+        r#"\u003cpw=UnicodeUnquotedSecret"#.to_string(),
+        r#"[{"name":"CUSTOM_FIELD","secret":true,"value":"LeakedCustom"}]"#.to_string(),
+        r#"[{"value":"LeakedFirst","name":"AWS_SECRET_ACCESS_KEY"}]"#.to_string(),
+        r#"{"name":"AWS_SECRET_ACCESS_KEY"} value="LeakedMixed""#.to_string(),
+        r#"[{"name":"AWS_SECRET_ACCESS_KEY","value":"Sec1"},{"name":"PUBLIC_REGION","value":"eu-central-1"}]"#.to_string(),
+    ];
+
+    let raw_broken = [
+        "password = [\n  \"ArrLine1\",\n  [\"ArrLine2\"],\n]",
+        "\"password\": [\n  \"JsonArr1\"\n]",
+        "Authorization: [\n  \"Bearer AuthArr1\"\n]",
+        "err\\nvalue=\"EscapedUnreadableSecret\"",
+        "[[destinations.env]]\nname = \"CUSTOM_FIELD\"\nsecret = true\nvalue = \"LeakedTomlCustom\"",
+        "[invalid",
+    ]
+    .join("\n");
+
+    let report = regression_report(
+        journal_lines,
+        DiagnosticConfigSource::Unreadable {
+            error: "multiline array & env object test".to_string(),
+            raw_content: Some(raw_broken),
+        },
+        &[],
+    );
+
+    for leaked in [
+        "JsonMultilineSecret",
+        "Json\" Secret",
+        "ArrSec1",
+        "ArrSec2",
+        "ArrLine1",
+        "ArrLine2",
+        "JsonArr1",
+        "AuthArr1",
+        "EscapedNewlineSecret",
+        "EscapedAuthSecret",
+        "ColonQuotedSecret",
+        "UnicodeBoundSecret",
+        "UnicodeUnquotedSecret",
+        "EscapedUnreadableSecret",
+        "LeakedCustom",
+        "LeakedFirst",
+        "LeakedMixed",
+        "LeakedTomlCustom",
+        "Sec1",
+    ] {
+        assert!(
+            !report.contains(leaked),
+            "AC-M7-425-2: report must not leak {leaked}:\n{report}"
+        );
+    }
+    assert!(
+        report.contains(r#"","ok":true}"#),
+        "AC-M7-425-2: trailing JSON keys after triple-quoted msg option must remain intact:\n{report}"
+    );
+    assert!(
+        report.contains("eu-central-1"),
+        "AC-M7-425-2: non-secret second EnvVar object value must stay intact:\n{report}"
+    );
+}
+
+/// AC-M7-425-2: regression tests for scheme-in-space-password URLs, dotted-user numeric URL
+/// passwords, digit-prefixed IPv6 rclone `:path`, and `@<domain>/sub/<sec>@<real_host>` URLs.
+#[test]
+fn ac_m7_425_2_r7_url_dotted_user_scheme_ipv6_and_subdir_redaction() {
+    let input = [
+        "https://alice:foo https://bar@nas.local/repo",
+        "https://alice.smith:1234/MySecret@nas.local/repo",
+        "https://alice.smith:1234 Secret@nas.local",
+        "https://host:1234 Secret@nas.local",
+        "rclone::webdav,url=https://u:pw/1@[::1]:123dir/sub",
+        "https://alice:pw@v1.a/sub/Secret123@nas.local",
+        "https://alice:pw@v1.ab/sub/Secret123@nas.local",
+        "https://[::1]:8000/repo contact@example.org",
+        "smb://nas.local:445/share/user@file.txt",
+        "smb://nas.local:445/user@dir/file.txt",
+        "rclone::webdav,url=https://u:pw-Rc88@h.example.org:path",
+    ]
+    .join("\n");
+
+    let redacted = redact_diagnostic_text(&input, &[]);
+    for leaked in [
+        "alice:foo",
+        "https://bar@",
+        "MySecret",
+        "1234/MySecret",
+        "1234 Secret",
+        "pw/1",
+        "Secret123",
+        "pw-Rc88",
+    ] {
+        assert!(
+            !redacted.contains(leaked),
+            "AC-M7-425-2: URL redaction must not leak {leaked}:\n{redacted}"
+        );
+    }
+    for preserved in [
+        "@[::1]:123dir/sub",
+        "https://[::1]:8000/repo contact@example.org",
+        "smb://nas.local:445/share/user@file.txt",
+        "smb://nas.local:445/user@dir/file.txt",
+        "https://u:***REDACTED***@h.example.org:path",
+    ] {
+        assert!(
+            redacted.contains(preserved),
+            "AC-M7-425-2: non-secret URL form `{preserved}` must stay intact:\n{redacted}"
+        );
+    }
 }
