@@ -46,19 +46,23 @@ const allEntries = (await getCollection("docs")).sort(
 );
 const currentSlug = docSlug(entry);
 
-const sections = [
-  { key: "overview", label: "Overview" },
-  { key: "explanation", label: "Explanation" },
-  { key: "guides", label: "How-to guides" },
-  { key: "troubleshooting", label: "Troubleshooting" },
-  { key: "reference", label: "Reference" },
-  { key: "faq", label: "FAQ" },
-] as const;
+const sectionGroups: readonly {
+  readonly keys: readonly DocEntry["data"]["section"][];
+  readonly label: string;
+}[] = [
+  { keys: ["overview"], label: "Overview" },
+  { keys: ["explanation"], label: "Explanation" },
+  { keys: ["guides"], label: "How-to guides" },
+  { keys: ["troubleshooting"], label: "Troubleshooting" },
+  { keys: ["reference", "faq"], label: "Reference & FAQ" },
+];
 
+const pageTitle =
+  currentSlug === "" ? entry.data.title : `${entry.data.title} — Kestic Handbook`;
 const homeHref = import.meta.env.BASE_URL;
 ---
 
-<Base title={`${entry.data.title} — Kestic Handbook`} description={entry.data.description}>
+<Base title={pageTitle} description={entry.data.description}>
   <header class="topbar">
     <div>
       <a class="brand" href={homeHref}>kestic</a>
@@ -69,34 +73,39 @@ const homeHref = import.meta.env.BASE_URL;
   </header>
   <div class="layout">
     <nav class="sidebar" aria-label="Handbook navigation">
-      {
-        sections.map((section) => {
-          const items = allEntries.filter((item) => item.data.section === section.key);
-          if (items.length === 0) {
-            return null;
+      <details class="sidebar-drawer" open>
+        <summary class="sidebar-toggle">Handbook navigation</summary>
+        <div class="sidebar-groups">
+          {
+            sectionGroups.map((group) => {
+              const items = allEntries.filter((item) => group.keys.includes(item.data.section));
+              if (items.length === 0) {
+                return null;
+              }
+              return (
+                <div class="nav-group">
+                  <p class="nav-heading">{group.label}</p>
+                  <ul>
+                    {items.map((item) => {
+                      const slug = docSlug(item);
+                      return (
+                        <li>
+                          <a
+                            href={docHref(slug)}
+                            aria-current={slug === currentSlug ? "page" : undefined}
+                          >
+                            {item.data.title}
+                          </a>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              );
+            })
           }
-          return (
-            <div class="nav-group">
-              <p class="nav-heading">{section.label}</p>
-              <ul>
-                {items.map((item) => {
-                  const slug = docSlug(item);
-                  return (
-                    <li>
-                      <a
-                        href={docHref(slug)}
-                        aria-current={slug === currentSlug ? "page" : undefined}
-                      >
-                        {item.data.title}
-                      </a>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          );
-        })
-      }
+        </div>
+      </details>
     </nav>
     <main id="main" class="content">
       <article>
@@ -105,4 +114,14 @@ const homeHref = import.meta.env.BASE_URL;
       </article>
     </main>
   </div>
+  <footer class="docs-footer">
+    <p>
+      Kestic Handbook · Licensed under{" "}
+      <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC-BY-SA-4.0</a>
+      {" · "}
+      <a href="https://github.com/Swissbite/kestic">Kestic on GitHub</a>
+      {" · "}
+      <a href="https://github.com/Swissbite/kestic/issues">Report an issue</a>
+    </p>
+  </footer>
 </Base>

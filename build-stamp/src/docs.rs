@@ -413,6 +413,12 @@ fn render_page_html(
     let css_href = format!("{}docs.css", rel_prefix_to_root(page));
     let home_href = format!("{}index.html", rel_prefix_to_root(page));
     let nav_html = render_sidebar_nav(page, all_pages);
+    let escaped_title = escape_html(&page.title);
+    let html_title = if page.slug.is_empty() {
+        escaped_title.clone()
+    } else {
+        format!("{escaped_title} — Kestic Handbook")
+    };
 
     Ok(format!(
         "<!doctype html>\n\
@@ -420,7 +426,7 @@ fn render_page_html(
 <head>\n\
   <meta charset=\"utf-8\" />\n\
   <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />\n\
-  <title>{title} — Kestic Handbook</title>\n\
+  <title>{html_title}</title>\n\
   <meta name=\"description\" content=\"{description}\" />\n\
   <link rel=\"stylesheet\" href=\"{css_href}\" />\n\
 </head>\n\
@@ -431,18 +437,30 @@ fn render_page_html(
   </header>\n\
   <div class=\"layout\">\n\
     <nav class=\"sidebar\" aria-label=\"Handbook navigation\">\n\
-      {nav_html}\n\
+      <details class=\"sidebar-drawer\" open>\n\
+        <summary class=\"sidebar-toggle\">Handbook navigation</summary>\n\
+        <div class=\"sidebar-groups\">\n\
+          {nav_html}\n\
+        </div>\n\
+      </details>\n\
     </nav>\n\
     <main id=\"main\" class=\"content\">\n\
       <article>\n\
-        <h1>{title}</h1>\n\
+        <h1>{escaped_title}</h1>\n\
         {body_html}\n\
       </article>\n\
     </main>\n\
   </div>\n\
+  <footer class=\"docs-footer\">\n\
+    <p>\n\
+      Kestic Handbook · Licensed under\n\
+      <a href=\"https://creativecommons.org/licenses/by-sa/4.0/\">CC-BY-SA-4.0</a>\n\
+      · <a href=\"https://github.com/Swissbite/kestic\">Kestic on GitHub</a>\n\
+      · <a href=\"https://github.com/Swissbite/kestic/issues\">Report an issue</a>\n\
+    </p>\n\
+  </footer>\n\
 </body>\n\
 </html>\n",
-        title = escape_html(&page.title),
         description = escape_html(&page.description),
     ))
 }
@@ -555,18 +573,20 @@ fn rewrite_url(
 }
 
 fn render_sidebar_nav(current: &DocPage, all_pages: &[DocPage]) -> String {
-    const SECTIONS: [(&str, &str); 6] = [
-        ("overview", "Overview"),
-        ("explanation", "Explanation"),
-        ("guides", "How-to guides"),
-        ("troubleshooting", "Troubleshooting"),
-        ("reference", "Reference"),
-        ("faq", "FAQ"),
+    const GROUPS: [(&[&str], &str); 5] = [
+        (&["overview"], "Overview"),
+        (&["explanation"], "Explanation"),
+        (&["guides"], "How-to guides"),
+        (&["troubleshooting"], "Troubleshooting"),
+        (&["reference", "faq"], "Reference & FAQ"),
     ];
 
     let mut html_out = String::new();
-    for (key, label) in SECTIONS {
-        let items: Vec<&DocPage> = all_pages.iter().filter(|p| p.section == key).collect();
+    for (keys, label) in GROUPS {
+        let items: Vec<&DocPage> = all_pages
+            .iter()
+            .filter(|p| keys.contains(&p.section.as_str()))
+            .collect();
         if items.is_empty() {
             continue;
         }
