@@ -1283,12 +1283,73 @@ int clean_up_checks(QQuickWindow* w, const QString& lang, const QString& out_pat
     return shot(w, out_path, 12861);
 }
 
+// AC-M7-510-1 and AC-M7-510-2: raw JSON arrays summarized in Info rows, error lines use
+// Kirigami.Theme.negativeTextColor in both Breeze Light and Breeze Dark.
+int log_json_dark_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
+    QQuickItem* page = open_run_detail(w, qEnvironmentVariable("KESTIC_SMOKE_RUN_ID"), 1);
+    CHECK(12870, page != nullptr, "the run detail page did not load");
+    QAbstractItemModel* logs = model_named(w, "runLogsModel");
+    CHECK(12871, logs != nullptr && wait_until([&] { return logs->rowCount() == 4; }, 5000), "expected 4 log rows");
+    for (int r = 0; r < logs->rowCount(); ++r) {
+        const QString text = role_value(logs, r, "lineText").toString();
+        CHECK(12872, !text.contains(QLatin1Char('{')) && !text.contains(QLatin1Char('['))
+                  && !text.contains(QLatin1String("short_id")) && !text.contains(QLatin1String("message_type")),
+              qPrintable(QStringLiteral("(510-1a) row %1 shows raw JSON: %2").arg(r).arg(text)));
+    }
+    CHECK_EQ(12873, role_value(logs, 0, "lineText").toString(),
+             m3::loc(lang, "Snapshots listed: 2 snapshots", "Snapshots abgerufen: 2 Snapshots"),
+             "(510-1a) snapshots summary");
+    CHECK_EQ(12874, role_value(logs, 1, "lineText").toString(),
+             m3::loc(lang, "Locks listed: 1 lock", "Sperren abgerufen: 1 Sperre"),
+             "(510-1a) locks summary");
+    CHECK_EQ(12875, role_value(logs, 2, "lineText").toString(),
+             m3::loc(lang, "restic output: empty list", "restic-Ausgabe: leere Liste"),
+             "(510-1b) empty list summary");
+
+    QQuickItem* list = lookup(w, "runLogsListView");
+    CHECK(12876, list != nullptr, "runLogsListView missing");
+    QQuickItem* err_row = nullptr;
+    CHECK(12877, wait_until([&] {
+        finish_incubation(w);
+        err_row = log_row(list, 3);
+        return err_row != nullptr;
+    }, 5000), "error row missing");
+    QObject* err_label = child_object(err_row, "runLogTextLabel");
+    QObject* sev_label = child_object(err_row, "runLogSeverityLabel");
+    CHECK2(12878, err_label != nullptr, sev_label != nullptr, "error row labels missing");
+    QQmlExpression neg_expr(qmlContext(err_row), err_row, QStringLiteral("Kirigami.Theme.negativeTextColor"));
+    QQmlExpression bg_expr(qmlContext(err_row), err_row, QStringLiteral("Kirigami.Theme.backgroundColor"));
+    const QColor neg = neg_expr.evaluate().value<QColor>();
+    const QColor bg = bg_expr.evaluate().value<QColor>();
+    const QColor text_color = err_label->property("color").value<QColor>();
+    const QColor sev_color = sev_label->property("color").value<QColor>();
+    auto rel_lum = [](const QColor& c) {
+        auto lin = [](double v) { return v <= 0.03928 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); };
+        return 0.2126 * lin(c.redF()) + 0.7152 * lin(c.greenF()) + 0.0722 * lin(c.blueF());
+    };
+    const double l1 = std::max(rel_lum(text_color), rel_lum(bg));
+    const double l2 = std::min(rel_lum(text_color), rel_lum(bg));
+    const double contrast = (l1 + 0.05) / (l2 + 0.05);
+    const bool is_dark = rel_lum(bg) < 0.2;
+    if (is_dark) {
+        CHECK2(12879, neg.isValid() && text_color == sev_color, contrast >= 4.5,
+               qPrintable(QStringLiteral("(510-2a/b) dark error contrast %1 < 4.5 (neg=%2 text=%3 sev=%4 bg=%5)")
+                          .arg(contrast).arg(neg.name(), text_color.name(), sev_color.name(), bg.name())));
+    } else {
+        CHECK2(12879, neg.isValid() && text_color == neg, sev_color == neg,
+               "(510-2a) error row must use Kirigami.Theme.negativeTextColor");
+    }
+    CHECK(12880, text_color != bg, "(510-2b) error text color must differ from background");
+    return shot(w, out_path, 12881);
+}
+
 // AC-M6-12-1 to -6: the scenes `m6-log-view` and `m6-log-clean-up` of the run detail page.
 void run_log_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
     const QString& out_path, const QString& lang) {
     static const NamedScenario<int (*)(QQuickWindow*, const QString&, const QString&)> kScenarios[] = {
         { "m6-log-view", log_view_checks },
         { "m6-log-clean-up", clean_up_checks },
+        { "m6-log-json-dark", log_json_dark_checks },
     };
     int rc = -1;
     if (auto* fn = find_scenario(kScenarios, scene)) {

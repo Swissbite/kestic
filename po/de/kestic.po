@@ -6219,30 +6219,28 @@ msgstr "Hilfe"
 msgid "No browser could be opened. Copy this address to open it in a browser:"
 msgstr "Es konnte kein Browser geöffnet werden. Kopieren Sie diese Adresse, um sie im Browser zu öffnen:"
 
-#: gui/src/backup/BackupScheduleEditPage.qml
-msgid "Every n hours"
-msgstr "Alle n Stunden"
-
-#: gui/src/backup/BackupScheduleEditPage.qml
-msgid "Interval in hours"
-msgstr "Intervall in Stunden"
-
-#: gui/src/backup/BackupScheduleEditPage.qml
-msgid "hour"
-msgid_plural "hours"
-msgstr[0] "Stunde"
-msgstr[1] "Stunden"
-
-#: gui/src/backup/summary_texts.rs
-msgid "Every hour"
-msgstr "Stündlich"
-
-#: gui/src/backup/summary_texts.rs
-msgid "Every %1 hour"
-msgid_plural "Every %1 hours"
-msgstr[0] "Alle %1 Stunde"
-msgstr[1] "Alle %1 Stunden"
-
 #: gui/src/backend/schedules.rs
 msgid "Interval must be between %1 and %2 hours."
 msgstr "Das Intervall muss zwischen %1 und %2 Stunden liegen."
+
+#: gui/src/run/run_log_texts.rs
+msgid "Snapshots listed: %1 snapshot"
+msgid_plural "Snapshots listed: %1 snapshots"
+msgstr[0] "Snapshots abgerufen: %1 Snapshot"
+msgstr[1] "Snapshots abgerufen: %1 Snapshots"
+
+#: gui/src/run/run_log_texts.rs
+msgid "Locks listed: %1 lock"
+msgid_plural "Locks listed: %1 locks"
+msgstr[0] "Sperren abgerufen: %1 Sperre"
+msgstr[1] "Sperren abgerufen: %1 Sperren"
+
+#: gui/src/run/run_log_texts.rs
+msgid "restic output: empty list"
+msgstr "restic-Ausgabe: leere Liste"
+
+#: gui/src/run/run_log_texts.rs
+msgid "restic output: %1 entry"
+msgid_plural "restic output: %1 entries"
+msgstr[0] "restic-Ausgabe: %1 Eintrag"
+msgstr[1] "restic-Ausgabe: %1 Einträge"

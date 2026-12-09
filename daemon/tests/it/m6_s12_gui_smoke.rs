@@ -20,6 +20,7 @@ use kestic_core::model::{
 use kestic_core::run::history::RunHistory;
 use kestic_core::run::log::timed_line;
 use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
+use kestic_test_support::gui::{DARK_ICON_THEME_ENV, assert_smoke_png, set_dark_theme};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -72,6 +73,7 @@ struct Seeded {
     backup_run: String,
     clean_up_run: String,
     text_clean_up_run: String,
+    json_dark_run: String,
 }
 
 /// Seeds a backup run and two maintenance runs (with `prune --json` of restic 0.20.0 and with
@@ -124,10 +126,28 @@ fn seed_runs(root: &Path, dest: &Destination, backup: &Backup) -> Seeded {
     let mut run = Run::new_maintenance(&clock, dest.id.clone()).expect("run");
     run.maintenance = Some(stats(1_003_857));
     let text_clean_up_run = write(run, text_log, RunStatus::Ok, 0);
+    let first = datetime!(2026-11-30 09:00:00 UTC);
+    let json_dark_log: Vec<String> = [
+        r#"[{"time":"2026-11-30T09:00:00Z","tree":"abcd1234","paths":["/home/anna/docs"],"hostname":"h","id":"1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b","short_id":"1a2b3c4d"},{"time":"2026-11-30T09:05:00Z","tree":"efgh5678","paths":["/home/anna/docs"],"hostname":"h","id":"2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c","short_id":"2b3c4d5e"}]"#,
+        r#"["0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"]"#,
+        "[]",
+        r#"{"message_type":"exit_error","code":11,"message":"Unable to create lock in backend: repository is already locked exclusively"}"#,
+    ]
+    .iter()
+    .zip(0..)
+    .map(|(line, i)| timed_line(first + time::Duration::seconds(i), line))
+    .collect();
+    let json_dark_run = write(
+        Run::new_backup(&clock, backup).expect("run"),
+        json_dark_log,
+        RunStatus::Error,
+        11,
+    );
     Seeded {
         backup_run,
         clean_up_run,
         text_clean_up_run,
+        json_dark_run,
     }
 }
 
@@ -238,6 +258,65 @@ fn ac_m6_12_4_clean_up_table_in_the_result() {
                 "m6-clean-up-table",
                 &[("wide", "en"), ("wide", "de"), ("narrow", "de")],
             );
+        },
+    );
+}
+
+/// AC-M7-510-1 and AC-M7-510-2: raw JSON arrays are summarized in `Info` rows and error lines
+/// use `Kirigami.Theme.negativeTextColor` with readable contrast in both Breeze Light and Breeze
+/// Dark (DE and EN).
+#[test]
+fn ac_m7_510_log_json_and_dark_error_contrast() {
+    run_isolated_test(
+        "ac_m7_510_log_json_and_dark_error_contrast",
+        "KESTIC_M7_510_INNER",
+        |root| {
+            let dest = Destination::new(
+                "Restic Synology",
+                DestinationKind::Local {
+                    path: root.join("repo-synology"),
+                },
+            )
+            .expect("dest");
+            let backup = Backup::new("Documents", Source::folder(source(root)), dest.id.clone())
+                .expect("backup");
+            let seeded = seed_runs(root, &dest, &backup);
+            let _fakes = StdFakes::start();
+            let rig = M3Rig::start_on(
+                root,
+                &latest_variant(),
+                "",
+                KESTIC_BUS_NAME,
+                datetime!(2026-11-30 10:00:00 UTC),
+                |_| {},
+            );
+            connect_local_repo(&rig.daemon.client, &rig.variant.bin, &dest);
+            rig.daemon.client.add_backup(&backup).expect("add backup");
+            let iso = kestic_test_support::gui::IsolatedEnv::adopt(root);
+            let dbus_addr =
+                std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
+            let ctx = kestic_test_support::gui::SmokeContext {
+                kestic_bin: &common::find_kestic_binary(),
+                iso: &iso,
+                dbus_addr: &dbus_addr,
+            };
+            for (lang, dark) in [("en", false), ("de", false), ("en", true), ("de", true)] {
+                set_dark_theme(&iso.cfg, dark);
+                let theme = if dark { "dark" } else { "light" };
+                let out = format!("target/smoke-artifacts/m7-510-log-{theme}-wide-{lang}.png");
+                let extra_env: Vec<(&str, &str)> = if dark {
+                    vec![
+                        ("KESTIC_SMOKE_RUN_ID", &seeded.json_dark_run),
+                        DARK_ICON_THEME_ENV,
+                    ]
+                } else {
+                    vec![("KESTIC_SMOKE_RUN_ID", &seeded.json_dark_run)]
+                };
+                ctx.run_with_env("m6-log-json-dark", "wide", lang, &out, &[], &extra_env);
+                set_dark_theme(&iso.cfg, false);
+                assert_smoke_png(&out, (1180, 740));
+            }
+            rig.daemon.stop();
         },
     );
 }
