@@ -244,9 +244,11 @@ int scenario_restore_mapping(const Ctx& c) {
     const QString home = QString::fromLocal8Bit(qgetenv("HOME")).section(QLatin1Char('/'), -1);
     CHECK(6621, mapping->property("visible").toBool(), "(b) the mapping is shown");
     auto* orig_item = qobject_cast<QQuickItem*>(original_dir);
-    CHECK(15920, orig_item && orig_item->width() >= (w->width() >= 800 ? 300.0 : 250.0),
+    CHECK(6628, orig_item != nullptr && wait_settled(w, orig_item).isEmpty(),
+        "restoreOriginalDirLabel settled before measuring width");
+    CHECK(15920, orig_item->width() >= (w->width() >= 800 ? 300.0 : 250.0),
         qPrintable(QStringLiteral("restoreOriginalDirLabel uses right-column width: %1 px")
-                       .arg(orig_item ? orig_item->width() : -1.0)));
+                       .arg(orig_item->width())));
     CHECK_EQ(6622, mapping->property("text").toString(),
         loc(c.lang, "Original: %1 (%2 → %3)", "Original: %1 (%2 → %3)").arg(folder, user, home),
         "(b) the mapping names the original folder and old → new user");

@@ -18,4 +18,6 @@ void install_m1_smoke_check(
     rust::Str expected_lang
 );
 
+void shutdown_smoke_engine(QQmlApplicationEngine& engine);
+
 } // namespace kestic::smoke

@@ -1091,6 +1091,39 @@ void finish_incubation_on_quit(QQmlApplicationEngine& engine) {
     });
 }
 
+void shutdown_smoke_engine(QQmlApplicationEngine& engine) {
+    // Drain any asynchronous QML incubators still active when the event loop exited.
+    finish_incubation(&engine);
+    // Close top-level windows (main, settings, about) before tearing down the QML tree.
+    const QWindowList windows = QGuiApplication::topLevelWindows();
+    for (QWindow* win : windows) {
+        if (win) {
+            win->close();
+        }
+    }
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+    // Delete root objects explicitly while we can still flush DeferredDelete events and drain
+    // the incubation controller to zero before ~QQmlApplicationEngine() runs.
+    const QList<QObject*> roots = engine.rootObjects();
+    QList<QPointer<QObject>> guards;
+    guards.reserve(roots.size());
+    for (QObject* root : roots) {
+        guards.append(QPointer<QObject>(root));
+    }
+    for (const QPointer<QObject>& root : guards) {
+        if (root) {
+            delete root.data();
+        }
+    }
+    for (int pass = 0; pass < 3; ++pass) {
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+        if (finish_incubation(&engine)) {
+            break;
+        }
+    }
+}
+
 bool wait_until(const std::function<bool()>& pred, int timeout_ms) {
     for (int waited = 0; waited <= timeout_ms; waited += 40) {
         if (pred()) {

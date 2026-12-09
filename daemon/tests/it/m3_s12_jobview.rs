@@ -18,8 +18,10 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use time::macros::datetime;
+use zbus::export::ordered_stream::OrderedStreamExt;
 
 const JOB_VIEW_DEST: &str = "org.kde.JobViewServer";
 
@@ -383,6 +385,124 @@ fn ac_m7_496_1_c_maintenance_job_view_omits_destination_fields() {
                 })
             });
             assert_no_job_destination(rec, "maintenance");
+            rig.daemon.stop();
+        },
+    );
+}
+
+/// Issue #533 (item 1): `JobViewHandle::update` reuses a cached non-caching proxy so repeated
+/// progress updates never send `org.freedesktop.DBus.Properties.GetAll` or `AddMatch` per line.
+#[test]
+fn job_view_update_reuses_proxy_without_property_queries() {
+    run_isolated_test(
+        "job_view_update_reuses_proxy_without_property_queries",
+        "KESTIC_M3_12_PROXY_REUSE_INNER",
+        |root| {
+            let job_view = FakeJobViewHandle::start(JOB_VIEW_DEST);
+            let _fakes = StdFakes::start();
+            let rec = &job_view.recorder;
+
+            let bus_addr = std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("session bus address");
+            let get_all_calls = Arc::new(Mutex::new(Vec::<String>::new()));
+            let prop_match_calls = Arc::new(Mutex::new(Vec::<String>::new()));
+            let overhead_after_update = Arc::new(Mutex::new(Vec::<String>::new()));
+            let monitor_ready = Arc::new(Mutex::new(false));
+            {
+                let get_all_calls = Arc::clone(&get_all_calls);
+                let prop_match_calls = Arc::clone(&prop_match_calls);
+                let overhead_after_update = Arc::clone(&overhead_after_update);
+                let monitor_ready = Arc::clone(&monitor_ready);
+                std::thread::spawn(move || {
+                    zbus::block_on(async move {
+                        let conn = zbus::connection::Builder::address(bus_addr.as_str())
+                            .build()
+                            .await
+                            .expect("monitor connect");
+                        let rules = ["type='method_call'"];
+                        conn.call_method(
+                            Some("org.freedesktop.DBus"),
+                            "/org/freedesktop/DBus",
+                            Some("org.freedesktop.DBus.Monitoring"),
+                            "BecomeMonitor",
+                            &(rules.as_slice(), 0u32),
+                        )
+                        .await
+                        .expect("BecomeMonitor");
+                        *monitor_ready.lock().expect("lock") = true;
+                        let mut saw_first_update = false;
+                        let mut stream = zbus::MessageStream::from(&conn);
+                        while let Some(Ok(msg)) = stream.next().await {
+                            let hdr = msg.header();
+                            let member = hdr.member().map_or("", |m| m.as_str());
+                            let iface = hdr.interface().map_or("", |i| i.as_str());
+                            let path = hdr.path().map_or("", |p| p.as_str());
+                            if iface == "org.kde.JobViewV3" && member == "update" {
+                                saw_first_update = true;
+                                continue;
+                            }
+                            if member == "GetAll" && path.starts_with("/JobViewServer") {
+                                get_all_calls.lock().expect("lock").push(path.to_string());
+                            } else if let Ok(arg) = msg.body().deserialize::<String>() {
+                                if member == "AddMatch"
+                                    && arg.contains("/JobViewServer")
+                                    && arg.contains("PropertiesChanged")
+                                {
+                                    prop_match_calls.lock().expect("lock").push(arg.clone());
+                                }
+                                if saw_first_update
+                                    && matches!(member, "AddMatch" | "RemoveMatch" | "GetNameOwner")
+                                    && (arg.contains("JobViewServer")
+                                        || arg.contains("/JobViewServer"))
+                                {
+                                    overhead_after_update
+                                        .lock()
+                                        .expect("lock")
+                                        .push(format!("{member}({arg})"));
+                                }
+                            }
+                        }
+                    });
+                });
+            }
+            wait_until("D-Bus monitor ready", || {
+                *monitor_ready.lock().expect("lock")
+            });
+
+            let variant = latest_variant();
+            let (rig, fx) = start_rig(root, &variant, "M3JP");
+            let client = &rig.daemon.client;
+            let status_line = concat!(
+                r#"{"message_type":"status","percent_done":0.5,"total_files":100,"files_done":50,"#,
+                r#""total_bytes":4194304,"bytes_done":2097152,"seconds_elapsed":1,"seconds_remaining":1}"#,
+                "\n",
+            );
+            rig.wrapper.hold_with_repeated_output("backup", status_line);
+
+            client.start_backup(&fx.backup_id_str).expect("start run");
+            wait_until("at least 5 progress updates", || {
+                rec.updates.lock().expect("lock").len() >= 5
+            });
+
+            let get_all = get_all_calls.lock().expect("lock").clone();
+            let prop_matches = prop_match_calls.lock().expect("lock").clone();
+            let extra = overhead_after_update.lock().expect("lock").clone();
+            assert!(
+                get_all.is_empty(),
+                "JobViewHandle must not call Properties.GetAll on JobViewServer paths: {get_all:?}"
+            );
+            assert!(
+                prop_matches.is_empty(),
+                "JobViewHandle must not subscribe to PropertiesChanged on JobViewServer paths: {prop_matches:?}"
+            );
+            assert!(
+                extra.is_empty(),
+                "JobViewHandle::update must not send AddMatch/RemoveMatch/GetNameOwner per progress line: {extra:?}"
+            );
+
+            rig.wrapper.release("backup");
+            wait_for_state(client, Duration::from_secs(30), "run finished", |s| {
+                backup_summary(s, &fx.backup.id).active_run.is_none()
+            });
             rig.daemon.stop();
         },
     );

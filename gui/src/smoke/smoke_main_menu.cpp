@@ -336,6 +336,7 @@ int scenario_handbook_f1(const Ctx& c) {
         CHECK(18098, settings != nullptr, "settingsWindow missing");
         send_key(w, Qt::Key_Comma, Qt::ControlModifier | Qt::ShiftModifier);
         CHECK(18099, wait_until([&] { return settings->isVisible(); }, 2000), "(c) settings did not open");
+        finish_incubation(settings);
         settings->requestActivate();
         wait_until([&] { return settings->isActive(); }, 1000);
         send_key(settings, Qt::Key_F1);
@@ -365,11 +366,13 @@ int scenario_handbook_f1(const Ctx& c) {
 
         settings->close();
         CHECK(18104, wait_until([&] { return !settings->isVisible(); }, 1000), "(c) settings did not close");
+        finish_incubation(w);
 
         // F1 without browser inside About window opens aboutHandbookUrlDialog.
         QMetaObject::invokeMethod(w, "openAboutPage");
         QQuickWindow* about = about_window(w);
         CHECK(18105, about != nullptr, "(c) aboutWindow did not open");
+        finish_incubation(about);
         about->requestActivate();
         wait_until([&] { return about->isActive(); }, 1000);
         send_key(about, Qt::Key_F1);
@@ -412,6 +415,7 @@ int scenario_handbook_f1(const Ctx& c) {
         send_key(w, static_cast<Qt::Key>(Qt::Key_0 + step.key_num), Qt::AltModifier);
         CHECK(18076, wait_until([&] { return w->property("activeTab").toInt() == step.active_tab; }, 2000),
               "(b) Alt+N did not switch to expected tab");
+        finish_incubation(w);
         send_key(w, Qt::Key_F1);
         expected_count += 1;
         CHECK(18066, wait_until([&] { return read_url_log(log_path).size() == expected_count; }, 2000),
@@ -424,6 +428,7 @@ int scenario_handbook_f1(const Ctx& c) {
     CHECK(18068, settings != nullptr, "settingsWindow missing");
     send_key(w, Qt::Key_Comma, Qt::ControlModifier | Qt::ShiftModifier);
     CHECK(18069, wait_until([&] { return settings->isVisible(); }, 2000), "(b) settings did not open");
+    finish_incubation(settings);
     settings->requestActivate();
     wait_until([&] { return settings->isActive(); }, 1000);
     send_key(settings, Qt::Key_F1);
@@ -433,6 +438,7 @@ int scenario_handbook_f1(const Ctx& c) {
     CHECK_EQ(18071, read_url_log(log_path).constLast(), expected_url, "(b) F1 Settings URL");
     settings->close();
     CHECK(18072, wait_until([&] { return !settings->isVisible(); }, 1000), "(b) settings did not close");
+    finish_incubation(w);
 
     // About window
     w->requestActivate();
@@ -440,6 +446,7 @@ int scenario_handbook_f1(const Ctx& c) {
     QMetaObject::invokeMethod(w, "openAboutPage");
     QQuickWindow* about = about_window(w);
     CHECK(18077, about != nullptr, "(b) aboutWindow did not open");
+    finish_incubation(about);
     about->requestActivate();
     wait_until([&] { return about->isActive(); }, 1000);
     send_key(about, Qt::Key_F1);
@@ -448,6 +455,7 @@ int scenario_handbook_f1(const Ctx& c) {
           "(b) F1 did not trigger in About window");
     CHECK_EQ(18079, read_url_log(log_path).constLast(), expected_url, "(b) F1 About URL");
     CHECK(18111, escape_about(w), "(b) Escape did not close About window");
+    finish_incubation(w);
 
     // New Backup Wizard
     w->requestActivate();
@@ -455,6 +463,7 @@ int scenario_handbook_f1(const Ctx& c) {
     send_key(w, Qt::Key_N, Qt::ControlModifier);
     CHECK(18073, wait_until([&] { return w->property("inWizardLayer").toBool(); }, 2000),
           "(b) New Backup Wizard did not open");
+    finish_incubation(w);
     send_key(w, Qt::Key_F1);
     expected_count += 1;
     CHECK(18074, wait_until([&] { return read_url_log(log_path).size() == expected_count; }, 2000),

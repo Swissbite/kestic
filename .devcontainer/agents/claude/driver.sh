@@ -59,17 +59,22 @@ agent_launch_cmd() {
 # Extracts the reset epoch when Claude Code stopped at a usage limit
 # («… hit your … limit · resets 4:10am (UTC)»), or prints 0.
 agent_limit_reset() {
-    local turn="$1" pane="$2" at reset
+    local turn="$1" pane="$2" at reset now
     # The message may wrap onto the next line, so the lines are searched as one.
     at="$(printf '%s\n' "$pane" | grep -v '^[[:space:]]*$' | tail -n 15 |
         tr '\n' ' ' | grep 'hit your' | grep -o 'resets [0-9][0-9:]*[ap]m (UTC)' | tail -n 1 || true)"
     at="${at#resets }"
     at="${at% (UTC)}"
+    if [[ "${KESTIC_AGENT_NOW:-}" =~ ^[0-9]+$ ]]; then
+        now="$KESTIC_AGENT_NOW"
+    else
+        now="$(date +%s)"
+    fi
     if [[ -z "$at" || -z "$turn" ]]; then
         echo 0
-    elif reset="$(date -u -d "$(date -u -d "@$turn" +%F) $at" +%s 2>/dev/null)"; then
+    elif reset="$(LC_ALL=C date -u -d "$(LC_ALL=C date -u -d "@$turn" +%F) $at" +%s 2>/dev/null)"; then
         ((reset >= turn)) || reset=$((reset + 86400))
-        if ((reset - $(date +%s) > 5 * 3600 + 900)); then reset=0; fi
+        if ((reset - now > 5 * 3600 + 900)); then reset=0; fi
         echo "$reset"
     else
         echo 0

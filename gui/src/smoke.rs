@@ -18,5 +18,8 @@ pub(crate) mod ffi {
             layout_mode: &str,
             expected_lang: &str,
         );
+
+        #[namespace = "kestic::smoke"]
+        fn shutdown_smoke_engine(engine: Pin<&mut QQmlApplicationEngine>);
     }
 }

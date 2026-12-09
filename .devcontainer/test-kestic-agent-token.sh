@@ -13,6 +13,13 @@ set -euo pipefail
 here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
+export HOME="$tmp/home" \
+    XDG_CONFIG_HOME="$tmp/xdg-config" \
+    XDG_DATA_HOME="$tmp/xdg-data" \
+    XDG_CACHE_HOME="$tmp/xdg-cache" \
+    XDG_STATE_HOME="$tmp/xdg-state" \
+    XDG_RUNTIME_DIR="$tmp/xdg-runtime"
+mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "$XDG_STATE_HOME" "$XDG_RUNTIME_DIR"
 failures=0
 
 fail() {
@@ -233,8 +240,7 @@ case "$1" in
 esac
 FAKE
 chmod +x "$tmp/bin/tmux"
-export HOME="$tmp/home" KESTIC_AGENT_TOKEN_FILE="$tmp/home/gh-token"
-mkdir -p "$HOME"
+export KESTIC_AGENT_TOKEN_FILE="$HOME/gh-token"
 printf '%s\n' "$TOKEN" | "$inner" store-token || fail "store-token: exit $?"
 [[ "$(cat "$KESTIC_AGENT_TOKEN_FILE")" == "$TOKEN" ]] || fail "store-token: content"
 [[ "$(stat -c %a "$KESTIC_AGENT_TOKEN_FILE")" == 400 ]] || fail "store-token: mode is not 0400"
@@ -251,29 +257,57 @@ printf '12x$(id)\n' > "$HOME/.kestic-agent/turn"
 
 # limit-reset: the reset time of a usage limit at the end of the session, as the
 # next such time after the turn started; 0 without one, and 0 for a time more
-# than five hours ahead (an older message). The turn starts two hours ago, so the
-# reset times are relative to the real clock.
-turn=$(($(date +%s) - 7200))
-echo "$turn" > "$HOME/.kestic-agent/turn"
+# than 5h15m ahead (an older message). Uses deterministic KESTIC_AGENT_NOW
+# timestamps so midnight-UTC rollovers and boundary cases never depend on the
+# host wall clock.
 pane="$tmp/pane"
-soon="$(LC_ALL=C date -u -d "@$((turn + 3 * 3600))" +%-l:%M%P)"
-printf '%s\n' "● Agent finished" "  ⎿  You've hit your 5-hour limit · resets $soon (UTC)" "" "❯ " > "$pane"
-expected="$(date -u -d "$(date -u -d "@$turn" +%F) $soon" +%s)"
-((expected >= turn)) || expected=$((expected + 86400))
-[[ "$(FAKE_PANE="$pane" "$inner" limit-reset)" == "$expected" ]] ||
-    fail "limit-reset: $soon: '$(FAKE_PANE="$pane" "$inner" limit-reset)', expected $expected"
-printf '%s\n' "● Agent failed: You've hit your      │ 233  assert" "5-hour limit · resets $soon (UTC) (error type rate_limit)" "❯ " > "$pane"
-[[ "$(FAKE_PANE="$pane" "$inner" limit-reset)" == "$expected" ]] ||
-    fail "limit-reset: message wrapped onto the next line: '$(FAKE_PANE="$pane" "$inner" limit-reset)'"
-stale="$(LC_ALL=C date -u -d "@$((turn - 600))" +%-l:%M%P)"
-printf '%s\n' "  ⎿  You've hit your 5-hour limit · resets $stale (UTC)" "❯ " > "$pane"
-[[ "$(FAKE_PANE="$pane" "$inner" limit-reset)" == 0 ]] ||
-    fail "limit-reset: message older than the turn counted: '$(FAKE_PANE="$pane" "$inner" limit-reset)'"
+utc_epoch() {
+    LC_ALL=C date -u -d "$1" +%s
+}
+check_limit_reset() {
+    local label="$1" now_iso="$2" turn_iso="$3" expected="$4"
+    local now_ep turn_ep got
+    now_ep="$(utc_epoch "$now_iso")"
+    turn_ep="$(utc_epoch "$turn_iso")"
+    echo "$turn_ep" > "$HOME/.kestic-agent/turn"
+    got="$(KESTIC_AGENT_NOW="$now_ep" FAKE_PANE="$pane" "$inner" limit-reset)"
+    [[ "$got" == "$expected" ]] ||
+        fail "limit-reset ($label): got '$got', expected '$expected'"
+}
+
+# Mid-day: single-line and wrapped across lines.
+printf '%s\n' "● Agent finished" "  ⎿  You've hit your 5-hour limit · resets 3:00pm (UTC)" "" "❯ " > "$pane"
+check_limit_reset "mid-day" "2026-12-01 14:00:00" "2026-12-01 12:00:00" "$(utc_epoch "2026-12-01 15:00:00")"
+printf '%s\n' "● Agent failed: You've hit your      │ 233  assert" "5-hour limit · resets 3:00pm (UTC) (error type rate_limit)" "❯ " > "$pane"
+check_limit_reset "mid-day wrapped" "2026-12-01 14:00:00" "2026-12-01 12:00:00" "$(utc_epoch "2026-12-01 15:00:00")"
+
+# Midnight rollover: 23:30 UTC turn -> 00:30 UTC next day.
+printf '%s\n' "  ⎿  You've hit your 5-hour limit · resets 12:30am (UTC)" "❯ " > "$pane"
+check_limit_reset "23:30->00:30 midnight rollover" "2026-12-01 23:45:00" "2026-12-01 23:30:00" "$(utc_epoch "2026-12-02 00:30:00")"
+
+# 12:00am (midnight) and 12:00pm (noon).
+printf '%s\n' "  ⎿  You've hit your 5-hour limit · resets 12:00am (UTC)" "❯ " > "$pane"
+check_limit_reset "12:00am" "2026-12-01 23:00:00" "2026-12-01 22:00:00" "$(utc_epoch "2026-12-02 00:00:00")"
+printf '%s\n' "  ⎿  You've hit your 5-hour limit · resets 12:00pm (UTC)" "❯ " > "$pane"
+check_limit_reset "12:00pm" "2026-12-01 11:00:00" "2026-12-01 10:00:00" "$(utc_epoch "2026-12-01 12:00:00")"
+
+# Stale message from before midnight when now is 02:05 UTC (turn 00:05 UTC, stale 11:55pm).
+printf '%s\n' "  ⎿  You've hit your 5-hour limit · resets 11:55pm (UTC)" "❯ " > "$pane"
+check_limit_reset "02:05 UTC stale-across-midnight" "2026-12-02 02:05:00" "2026-12-02 00:05:00" "0"
+
+# 5h15m acceptance threshold: +5h14m accepted, +5h16m rejected.
+printf '%s\n' "  ⎿  You've hit your 5-hour limit · resets 5:14pm (UTC)" "❯ " > "$pane"
+check_limit_reset "+5h14m accepted" "2026-12-01 12:00:00" "2026-12-01 12:00:00" "$(utc_epoch "2026-12-01 17:14:00")"
+printf '%s\n' "  ⎿  You've hit your 5-hour limit · resets 5:16pm (UTC)" "❯ " > "$pane"
+check_limit_reset "+5h16m rejected" "2026-12-01 12:00:00" "2026-12-01 12:00:00" "0"
+
+# Old message pushed out of the last 15 lines, odd time, and no session.
 { printf '%s\n' "  ⎿  You've hit your 5-hour limit · resets 4:10am (UTC)"; seq 20; } > "$pane"
-[[ "$(FAKE_PANE="$pane" "$inner" limit-reset)" == 0 ]] || fail "limit-reset: old message counted"
+check_limit_reset "old message" "2026-12-01 03:00:00" "2026-12-01 02:00:00" "0"
 printf '%s\n' "  ⎿  You've hit your limit · resets \$(id)am (UTC)" > "$pane"
-[[ "$(FAKE_PANE="$pane" "$inner" limit-reset)" == 0 ]] || fail "limit-reset: odd time accepted"
-[[ "$("$inner" limit-reset)" == 0 ]] || fail "limit-reset: no session"
+check_limit_reset "odd time" "2026-12-01 12:00:00" "2026-12-01 12:00:00" "0"
+[[ "$(KESTIC_AGENT_NOW="$(utc_epoch "2026-12-01 12:00:00")" "$inner" limit-reset)" == 0 ]] ||
+    fail "limit-reset: no session"
 
 if ((failures > 0)); then
     echo "test-kestic-agent-token: $failures failure(s)" >&2
