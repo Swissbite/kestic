@@ -25,7 +25,8 @@ function docHref(slug: string): string {
 export async function getStaticPaths() {
   const entries = await getCollection("docs");
   return entries.map((entry) => {
-    const slug = docSlug(entry);
+    const id = entry.id.replace(/\.md$/, "");
+    const slug = id === "index" ? "" : id.replace(/\/index$/, "");
     return {
       params: { slug: slug === "" ? undefined : slug },
       props: { entry },

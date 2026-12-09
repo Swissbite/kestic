@@ -87,7 +87,7 @@ fn passwd_home_for_uid(uid: u32) -> PathBuf {
             return PathBuf::from(fields[5]);
         }
     }
-    panic!("could not locate /etc/passwd home directory for uid {uid}");
+    panic!("could not locate /etc/passwd home directory for current user");
 }
 
 #[test]
