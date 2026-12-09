@@ -119,3 +119,4 @@ mod m6_s63_gui_smoke;
 mod m6_s63_snapshot_missing;
 mod m7_s385_delete_snapshots;
 mod m7_s385_gui_smoke;
+mod m7_s425_diagnostics;

@@ -9,6 +9,7 @@ pub mod command_kinds;
 pub(crate) mod exec;
 pub mod gate;
 pub mod install;
+pub(crate) mod redaction;
 pub mod release;
 
 pub use classify::*;

@@ -1134,8 +1134,8 @@ fn empty_env(root: &Path) -> (M3Rig, StdFakes) {
 
 /// AC-M1-13-8: the ☰ button of the main menu, in the wide and the narrow window, (a) is
 /// visible at the right end of the header with a name for screen readers; (b) a mouse click
-/// opens the menu with «Configure Kestic…», «Configure Keyboard Shortcuts…» and «Handbook»
-/// (both disabled) and «About Kestic»; (c) «About Kestic» opens the About page; (d) with the
+/// opens the menu with «Configure Kestic…», «Handbook», «Export Diagnostics…», and
+/// «About Kestic»; (c) «About Kestic» opens the About page; (d) with the
 /// keyboard alone Tab reaches the button, Space opens the menu, the arrow keys reach «About
 /// Kestic» and Return opens it; (e) Escape closes the menu; (f) Ctrl+Shift+, opens the
 /// settings. The C++ scene checks each statement; screenshots of the open menu and the About
@@ -1176,7 +1176,7 @@ fn ac_m1_13_8_main_menu_button_works_with_mouse_and_keyboard() {
 }
 
 /// AC-M1-13-8 (b): the menu is static. Over an overview with three backups (ok, waiting,
-/// overdue) it holds exactly the same two entries as over the welcome screen. Screenshots of the
+/// overdue) it holds exactly the same four entries as over the welcome screen. Screenshots of the
 /// open menu in English and German.
 #[test]
 fn ac_m1_13_8_main_menu_is_the_same_over_a_configured_overview() {

@@ -87,6 +87,23 @@ pub fn assert_no_secret(haystack: &str, secret: &str, what: &str) {
     }
 }
 
+/// Asserts that `haystack` contains `secret` (e.g. `s3_key` or `generate_passphrase`) in no form:
+/// raw, JSON/TOML-escaped, or single-quoted for a shell. Never prints the secret on failure.
+pub fn assert_no_markerless_secret(haystack: &str, secret: &str, what: &str) {
+    let shell_escaped = secret.replace('\'', "'\\''");
+    let forms = [
+        ("raw", secret.to_string()),
+        ("escaped", escaped(secret)),
+        ("shell-quoted", shell_escaped),
+    ];
+    for (form, needle) in forms {
+        assert!(
+            !haystack.contains(&needle),
+            "{what} contains the secret ({form} form)"
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

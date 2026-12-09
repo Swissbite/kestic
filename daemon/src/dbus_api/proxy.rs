@@ -158,6 +158,8 @@ pub trait Kestic1 {
     fn list_known_networks(&self) -> zbus::Result<String>;
     fn list_destination_types(&self) -> zbus::Result<String>;
     fn list_removable_drives(&self) -> zbus::Result<String>;
+    fn export_diagnostics(&self, gui_version: &str, gui_build_commit: &str)
+    -> zbus::Result<String>;
 
     #[zbus(signal)]
     fn status_changed(&self, overall_status_json: &str) -> zbus::Result<()>;

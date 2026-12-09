@@ -7,13 +7,25 @@ use super::find_deb_package;
 use kestic_i18n::codes::ErrorKind;
 use kestic_test_support::tools::short_tempdir;
 use std::fs;
+use std::path::Path;
 use std::process::Command;
 
 /// Offline HTML handbook is bundled in `/usr/share/doc/kestic/html/` of the `.deb`, contains all
-/// Diátaxis pages, uses `index.html` links for `file://` browsing, and includes every `ErrorKind`
-/// troubleshooting anchor.
+/// Diátaxis pages, uses `index.html` links for `file://` browsing, includes every `ErrorKind`
+/// troubleshooting anchor, and documents `Export Diagnostics…` (AC-M7-425-5 (c)).
 #[test]
 fn ac_m6_13_1_offline_html_bundled_in_deb() {
+    let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("workspace root");
+    let troubleshooting_md =
+        fs::read_to_string(repo_root.join("site/src/content/docs/troubleshooting/index.md"))
+            .expect("read troubleshooting/index.md");
+    assert!(
+        troubleshooting_md.contains("Export Diagnostics…"),
+        "troubleshooting/index.md must mention Export Diagnostics…"
+    );
+
     let deb = find_deb_package();
     let list = Command::new("dpkg-deb")
         .arg("-c")
@@ -62,6 +74,10 @@ fn ac_m6_13_1_offline_html_bundled_in_deb() {
 
     let troubleshooting_html = fs::read_to_string(html_root.join("troubleshooting/index.html"))
         .expect("read troubleshooting/index.html");
+    assert!(
+        troubleshooting_html.contains("Export Diagnostics…"),
+        "troubleshooting/index.html in .deb must mention Export Diagnostics…"
+    );
     for kind in ErrorKind::ALL {
         let marker = format!("id=\"{}\"", kind.as_str());
         assert!(

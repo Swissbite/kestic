@@ -90,6 +90,15 @@ Controls.Menu {
         }
     }
     Controls.MenuItem {
+        objectName: "exportDiagnosticsMenuItem"
+        action: Kirigami.Action {
+            objectName: "exportDiagnosticsAction"
+            icon.name: "document-export-symbolic"
+            text: i18n("Export Diagnostics…")
+            onTriggered: hamburgerMenu.rootWindow.openDiagnosticExportDialog()
+        }
+    }
+    Controls.MenuItem {
         objectName: "aboutKesticMenuItem"
         action: Kirigami.Action {
             icon.name: "help-about-symbolic"

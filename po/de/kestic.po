@@ -6307,6 +6307,34 @@ msgstr "Geschätzter freigegebener Platz: %1"
 msgid "Estimated space freed: unknown"
 msgstr "Geschätzter freigegebener Platz: unbekannt"
 
+#: gui/src/window/MainMenu.qml
+msgid "Export Diagnostics…"
+msgstr "Diagnose exportieren…"
+
+#: gui/src/window/DiagnosticExportDialog.qml
+msgid "Export Diagnostics"
+msgstr "Diagnose exportieren"
+
+#: gui/src/window/DiagnosticExportDialog.qml
+msgid "This file helps investigate issues. It includes settings, recent runs, and recent messages. Passwords and secret keys are removed."
+msgstr "Diese Datei hilft bei der Fehlersuche. Sie enthält Einstellungen, letzte Läufe und Meldungen. Passwörter und Schlüssel werden entfernt."
+
+#: gui/src/window/DiagnosticExportDialog.qml
+msgid "Preparing diagnostic file…"
+msgstr "Diagnosedatei wird vorbereitet…"
+
+#: gui/src/backend/diagnostics.rs
+msgid "Choose a file on this computer."
+msgstr "Bitte eine Datei auf diesem Computer wählen."
+
+#: gui/src/backend/diagnostics.rs
+msgid "Diagnostic file saved to %1"
+msgstr "Diagnosedatei gespeichert unter %1"
+
+#: gui/src/backend/diagnostics.rs
+msgid "The diagnostic file could not be saved: %1"
+msgstr "Die Diagnosedatei konnte nicht gespeichert werden: %1"
+
 #: gui/src/run/run_log_texts.rs
 msgid "Snapshots listed: %1 snapshot"
 msgid_plural "Snapshots listed: %1 snapshots"

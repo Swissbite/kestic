@@ -1169,6 +1169,13 @@ pub struct ExcludeRulePreviewDto {
     pub(crate) is_expert_rule: bool,
 }
 
+/// Redacted diagnostic report and suggested filename returned by `ExportDiagnostics`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiagnosticExportDto {
+    pub suggested_filename: String,
+    pub report: String,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

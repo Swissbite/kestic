@@ -52,7 +52,7 @@ int check_kirigami_texts_translated(const Ctx& c, QQuickWindow* about, int code_
     return 0;
 }
 
-/// The two entries of the open menu: text and accessible name.
+/// The four entries of the open menu: text and accessible name.
 int check_menu_entries(const Ctx& c) {
     struct Entry {
         const char* name;
@@ -67,6 +67,7 @@ int check_menu_entries(const Ctx& c) {
     const Entry entries[] = {
         { "configureKesticMenuItem", "Configure Kestic…", "Kestic einrichten…", 5110, 5111, 5112, 5113, 5114 },
         { "handbookMenuItem", "Handbook", "Handbuch", 5122, 5123, 5124, 5125, 5126 },
+        { "exportDiagnosticsMenuItem", "Export Diagnostics…", "Diagnose exportieren…", 173001, 173002, 173003, 173004, 173005 },
         { "aboutKesticMenuItem", "About Kestic", "Über Kestic", 5115, 5116, 5117, 5118, 5119 },
     };
     for (const Entry& e : entries) {
@@ -79,7 +80,7 @@ int check_menu_entries(const Ctx& c) {
     }
     auto* menu = qobject_cast<QQuickItem*>(lookup<QObject>(c.window, "hamburgerMenu")->property("contentItem").value<QObject*>());
     CHECK(5120, menu != nullptr, "menu content missing");
-    CHECK(5121, menu->property("count").toInt() == 3, "the menu has other entries than the three");
+    CHECK(5121, menu->property("count").toInt() == 4, "the menu has other entries than the four");
     return 0;
 }
 
@@ -116,7 +117,8 @@ int check_about_page(const Ctx& c, int depth_before) {
 }
 
 /// (a) The ☰ button is visible at the right end of the header and has an accessible name;
-/// (b) a mouse click opens the menu with exactly «Configure Kestic…» and «About Kestic»; (c) a
+/// (b) a mouse click opens the menu with the four expected entries («Configure Kestic…»,
+/// «Handbook», «Export Diagnostics…», and «About Kestic»); (c) a
 /// click on «About Kestic» opens it in a window of its own; (d) Tab reaches the button, Space
 /// opens the menu, the arrow keys reach «About Kestic» and Return opens it; (e) Escape closes
 /// the open menu and the focus stays on the button; (f) Ctrl+Shift+, opens the settings while
@@ -180,7 +182,7 @@ int scenario_main_menu(const Ctx& c) {
 }
 
 /// Over the overview of a configured Kestic (three backups), (a) the overview shows the backups,
-/// not the welcome screen, and (b) a click on ☰ opens the same static menu with its two entries.
+/// not the welcome screen, and (b) a click on ☰ opens the same static menu with its four entries.
 int scenario_main_menu_configured(const Ctx& c) {
     QQuickWindow* w = c.window;
     QAbstractItemModel* backups = model_named(w, "backupsModel");
@@ -382,6 +384,7 @@ int scenario_handbook_f1(const Ctx& c) {
         about->requestActivate();
         wait_until([&] { return about->isActive(); }, 1000);
         CHECK(18110, escape_about(w), "(c) Escape did not close aboutWindow");
+        finish_incubation(w);
         return 0;
     }
 
@@ -459,6 +462,7 @@ int scenario_handbook_f1(const Ctx& c) {
     CHECK_EQ(18075, read_url_log(log_path).constLast(), expected_url, "(b) F1 Wizard URL");
     finish_incubation(w);
     CHECK_RC(shot(w, c.out_path, 18112));
+    finish_incubation(w);
     return 0;
 }
 
@@ -594,6 +598,100 @@ int scenario_error_help_actions(const Ctx& c) {
     return 0;
 }
 
+/// Opens Export Diagnostics… from ☰, verifies async report load, saves to `KESTIC_SMOKE_DIAG_OUT`
+/// (with `<b>diag</b> & test`), checks `LiteralMessage` HTML escaping, refuses overwrite of
+/// `KESTIC_SMOKE_DIAG_EXISTS`, and returns focus to `mainMenuButton` on Escape.
+int scenario_diagnostic_export(const Ctx& c) {
+    QQuickWindow* w = c.window;
+    const QString diag_out = qEnvironmentVariable("KESTIC_SMOKE_DIAG_OUT");
+    const QString diag_exists = qEnvironmentVariable("KESTIC_SMOKE_DIAG_EXISTS");
+    CHECK2(173009, !diag_out.isEmpty(), !diag_exists.isEmpty(),
+           "KESTIC_SMOKE_DIAG_OUT and KESTIC_SMOKE_DIAG_EXISTS must be set");
+
+    QQuickItem* button = lookup(w, "mainMenuButton");
+    QObject* menu = lookup<QObject>(w, "hamburgerMenu");
+    CHECK2(173010, button, menu, "main menu button or menu missing");
+    CHECK(173011, click_ui_item(w, button, "main menu button"), "click on main menu button failed");
+    CHECK(173012, wait_until([&] { return is_open(menu); }, 1000), "main menu did not open");
+
+    QQuickItem* export_item = lookup(w, "exportDiagnosticsMenuItem");
+    CHECK(173013, export_item != nullptr, "exportDiagnosticsMenuItem missing");
+    CHECK(173014, click_ui_item(w, export_item, "Export Diagnostics…"), "click on Export Diagnostics… failed");
+
+    QObject* dlg = lookup<QObject>(w, "diagnosticExportDialog");
+    CHECK(173015, dlg != nullptr, "diagnosticExportDialog missing");
+    CHECK(173016, wait_until([&] { return is_open(dlg); }, 2000), "diagnosticExportDialog did not open");
+    CHECK(173017, wait_until([&] {
+        return !dlg->property("loading").toBool() && !dlg->property("reportText").toString().isEmpty();
+    }, 5000), "diagnostic report did not finish loading");
+
+    const QString filename = dlg->property("suggestedFilename").toString();
+    CHECK2(173018, filename.startsWith(QLatin1String("kestic-diagnostics-")),
+           filename.endsWith(QLatin1String(".txt")), "suggestedFilename format invalid");
+
+    // Save to path containing HTML metacharacters and `&` to verify V-06 LiteralMessage rendering.
+    CHECK(173020, QMetaObject::invokeMethod(dlg, "saveTo", Q_ARG(QVariant, QUrl::fromLocalFile(diag_out).toString())),
+          "saveTo invocation failed");
+    QObject* status = lookup<QObject>(w, "diagnosticExportStatusMessage");
+    CHECK2(173021, status != nullptr, wait_until([&] { return status->property("visible").toBool(); }, 2000),
+           "saved status message did not become visible");
+    CHECK(173022, status->property("plainText").toString().contains(QStringLiteral("<b>diag & test.txt")),
+          qPrintable(QStringLiteral("saved status message missing literal special characters: '%1'").arg(status->property("plainText").toString())));
+    CHECK(173023, status->property("text").toString().contains(QStringLiteral("&lt;b&gt;diag &amp; test.txt")),
+          "LiteralMessage did not HTML-escape saved path");
+    finish_incubation(w);
+    // quiet window: status message settle before screenshot
+    wait_ms(200);
+    CHECK_RC(shot(w, c.out_path, 173019));
+
+    // Existing file must be refused and report an error without clearing or overwriting.
+    CHECK(173024, QMetaObject::invokeMethod(dlg, "saveTo", Q_ARG(QVariant, QUrl::fromLocalFile(diag_exists).toString())),
+          "second saveTo invocation failed");
+    CHECK(173025, !dlg->property("saveError").toString().isEmpty(), "overwrite refusal did not set saveError");
+    CHECK(173026, dlg->property("savedMessage").toString().isEmpty(), "overwrite refusal kept savedMessage");
+
+    CHECK(173027, press_until(w, Qt::Key_Escape, [&] { return is_closed(dlg); }, 2000),
+          "Escape did not close diagnosticExportDialog");
+    CHECK(173028, wait_until([&] { return button->hasActiveFocus(); }, 1000),
+          "focus did not return to mainMenuButton after Escape");
+    return 0;
+}
+
+/// Opens Export Diagnostics… while the daemon delays its answer, closes via Escape mid-call,
+/// and verifies the delayed answer arrives later without reopening or writing anything.
+int scenario_diagnostic_export_cancel(const Ctx& c) {
+    QQuickWindow* w = c.window;
+    QQuickItem* button = lookup(w, "mainMenuButton");
+    QObject* menu = lookup<QObject>(w, "hamburgerMenu");
+    CHECK2(173030, button, menu, "main menu button or menu missing");
+    CHECK(173031, click_ui_item(w, button, "main menu button"), "click on main menu button failed");
+    CHECK(173032, wait_until([&] { return is_open(menu); }, 1000), "main menu did not open");
+
+    QQuickItem* export_item = lookup(w, "exportDiagnosticsMenuItem");
+    CHECK(173033, export_item != nullptr && click_ui_item(w, export_item, "Export Diagnostics…"),
+          "click on Export Diagnostics… failed");
+
+    QObject* dlg = lookup<QObject>(w, "diagnosticExportDialog");
+    CHECK2(173034, dlg != nullptr, wait_until([&] { return is_open(dlg); }, 2000),
+           "diagnosticExportDialog did not open");
+    CHECK2(173035, dlg->property("loading").toBool(), dlg->property("reportText").toString().isEmpty(),
+           "dialog was not still loading while daemon delayed ExportDiagnostics");
+
+    CHECK(173036, press_until(w, Qt::Key_Escape, [&] { return is_closed(dlg); }, 2000),
+          "Escape did not close diagnosticExportDialog mid-call");
+    CHECK(173037, wait_until([&] { return button->hasActiveFocus(); }, 1000),
+          "focus did not return to mainMenuButton");
+
+    // quiet window: let the delayed daemon response finish and deliver over DaemonAnswer.
+    wait_ms(1200);
+    CHECK2(173038, is_closed(dlg), !dlg->property("loading").toBool(),
+           "dialog reopened or stayed loading after late reply");
+    CHECK2(173039, dlg->property("reportText").toString().isEmpty(), dlg->property("fetchError").toString().isEmpty(),
+           "forgotten ExportDiagnostics reply mutated closed dialog state");
+    CHECK_RC(shot(w, c.out_path, 173040));
+    return 0;
+}
+
 } // namespace
 
 int run_main_menu_scenario(const m3::Ctx& ctx, const QString& scen, bool* handled) {
@@ -604,6 +702,8 @@ int run_main_menu_scenario(const m3::Ctx& ctx, const QString& scen, bool* handle
         { "m3-show-about-on-start", scenario_show_about_on_start },
         { "m3-handbook-f1", scenario_handbook_f1 },
         { "m3-error-help-actions", scenario_error_help_actions },
+        { "m7-diagnostic-export", scenario_diagnostic_export },
+        { "m7-diagnostic-export-cancel", scenario_diagnostic_export_cancel },
     };
     if (auto* fn = find_scenario(kScenarios, scen)) {
         *handled = true;

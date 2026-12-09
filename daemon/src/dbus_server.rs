@@ -10,8 +10,9 @@ use crate::monitors::list_known_networks;
 use crate::removable_drives::list_removable_drives;
 use crate::service::{
     DaemonCore, KitRequest, activate_recovery_kit_unlocked, add_destination_unlocked,
-    add_exclude_rule_for_item_unlocked, adopt_backups_async, connect_destination_unlocked,
-    delete_snapshots_async, detect_source_unlocked, dismiss_old_daily_key_offer_unlocked,
+    add_exclude_rule_for_item_unlocked, adopt_backups_async, build_diagnostic_report_unlocked,
+    connect_destination_unlocked, delete_snapshots_async, detect_source_unlocked,
+    dismiss_old_daily_key_offer_unlocked,
     drain_queued_backups_async, format_exclude_rule_for_item, get_run_detail_unlocked,
     list_adoptable_backups_unlocked, list_backup_snapshots_unlocked,
     list_destination_snapshots_unlocked, preview_destination_maintenance_unlocked,
@@ -122,6 +123,20 @@ impl KesticDbusV1Service {
             .blocking(move |core| get_run_detail_unlocked(core, &id))
             .await??;
         to_json_arg(&detail)
+    }
+
+    #[zbus(name = "ExportDiagnostics")]
+    async fn export_diagnostics(
+        &self,
+        gui_version: &str,
+        gui_build_commit: &str,
+    ) -> Result<String, KesticDbusError> {
+        let ver = gui_version.to_string();
+        let commit = gui_build_commit.to_string();
+        let dto = self
+            .blocking(move |core| build_diagnostic_report_unlocked(core, &ver, &commit))
+            .await??;
+        to_json_arg(&dto)
     }
 
     #[zbus(name = "ListBackupSnapshots")]
