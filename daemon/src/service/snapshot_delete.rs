@@ -16,7 +16,9 @@ use super::error::{
 use super::restore::runner::start_pending_restores;
 use super::run::supervision::{RunSupervision, SupervisionConfig};
 use super::state::summary::{ActivatedRun, NewActiveRun};
-use super::state::{DaemonCore, ResticDeps, probe_before_run, resolve_restic_recording_probe};
+use super::state::{
+    DaemonCore, ResticDeps, STOPPING, probe_before_run, resolve_restic_recording_probe,
+};
 use crate::dbus_api::DeleteSnapshotsPreviewStatusDto;
 use crate::dbus_server::{emit_run_updated, emit_status_changed};
 use crate::i18n::tr;
@@ -93,6 +95,12 @@ pub(crate) fn start_delete_snapshots_preview_async(
             .map_err(|e| KesticServiceErr::Internal(e.to_string()))?
             .as_str()
             .to_string();
+        let now = guard.clock.now_utc();
+        guard.ephemeral.delete_previews.retain(|_, p| {
+            !p.consumed
+                && p.completed_at
+                    .is_none_or(|t| (now - t) < DELETE_PREVIEW_TTL)
+        });
         let (entry, cancel) = PreviewEntry::new_running();
         guard.ephemeral.delete_previews.insert(
             preview_id.clone(),
@@ -266,7 +274,7 @@ fn claim_delete_destination(
 
     // Validate preview before acquiring claim, but defer consumption until post-preflight launch.
     validate_preview(&guard, preview_id, d_id, canonical_ids)?;
-    let claim_guard = guard.claim_destination(shared, &dest, false)?;
+    let claim_guard = guard.claim_exclusive_destination(shared, &dest, false)?;
 
     let backups: Vec<Backup> = guard.config.backups.clone();
     Ok(DeleteClaimContext {
@@ -312,7 +320,11 @@ pub(crate) fn delete_snapshots_async(
     let launch_res = {
         let mut guard = shared.lock_unpoisoned();
         guard.record_probe(probe);
-        if guard.claims.has_restore_on(&d_id) {
+        if guard.stopping() {
+            guard.release_claim(&d_id, &mut ctx.claim_guard);
+            guard.push_state();
+            Err(KesticServiceErr::Internal(STOPPING.to_string()))
+        } else if guard.claims.has_restore_on(&d_id) {
             guard.release_claim(&d_id, &mut ctx.claim_guard);
             guard.push_state();
             Err(KesticServiceErr::RestoreRunning(format!(
@@ -337,29 +349,39 @@ pub(crate) fn delete_snapshots_async(
             };
             match host_key_failure {
                 Err(e) => Err(e),
-                Ok(hkf) => match consume_preview(&mut guard, preview_id, &d_id, &canonical_ids) {
+                Ok(hkf) => match validate_preview(&guard, preview_id, &d_id, &canonical_ids) {
                     Err(e) => {
                         guard.release_claim(&d_id, &mut ctx.claim_guard);
                         guard.push_state();
                         Err(e)
                     }
-                    Ok(()) => {
-                        let run = Run::new_maintenance(guard.clock.as_ref(), d_id.clone())
-                            .map_err(|e| KesticServiceErr::Internal(e.to_string()))?;
-                        guard
-                            .upsert_run_cached(&run, &[])
-                            .map_err(|e| KesticServiceErr::Internal(e.to_string()))?;
-                        let ActivatedRun { cancel, conn_opt } = guard.activate_run(
-                            NewActiveRun {
-                                run: &run,
-                                backup_id: None,
-                                display_name: &ctx.dest.name,
-                                dest_id: &d_id,
-                            },
-                            Some(&mut ctx.claim_guard),
-                        );
-                        Ok((run, cancel, conn_opt, hkf))
-                    }
+                    Ok(()) => match Run::new_maintenance(guard.clock.as_ref(), d_id.clone())
+                        .map_err(|e| KesticServiceErr::Internal(e.to_string()))
+                        .and_then(|run| {
+                            guard
+                                .upsert_run_cached(&run, &[])
+                                .map(|()| run)
+                                .map_err(|e| KesticServiceErr::Internal(e.to_string()))
+                        }) {
+                        Err(e) => {
+                            guard.release_claim(&d_id, &mut ctx.claim_guard);
+                            guard.push_state();
+                            Err(e)
+                        }
+                        Ok(run) => {
+                            consume_preview(&mut guard, preview_id, &d_id, &canonical_ids)?;
+                            let ActivatedRun { cancel, conn_opt } = guard.activate_run(
+                                NewActiveRun {
+                                    run: &run,
+                                    backup_id: None,
+                                    display_name: &ctx.dest.name,
+                                    dest_id: &d_id,
+                                },
+                                Some(&mut ctx.claim_guard),
+                            );
+                            Ok((run, cancel, conn_opt, hkf))
+                        }
+                    },
                 },
             }
         }
@@ -411,6 +433,7 @@ struct DeleteOutcome {
     failure_detail: Option<String>,
     prune_succeeded_at: Option<OffsetDateTime>,
     listed_before: Option<Vec<ResticSnapshot>>,
+    detected_stale_locks: Option<u64>,
     forget_succeeded: bool,
     failed: bool,
 }
@@ -430,6 +453,7 @@ fn run_delete_steps(
         failure_detail: None,
         prune_succeeded_at: None,
         listed_before: None,
+        detected_stale_locks: None,
         forget_succeeded: false,
         failed: false,
     };
@@ -521,7 +545,7 @@ fn run_delete_steps(
         if forget_res.exit_code == 11
             && let Ok(lock_class) = detect_stale_locks(&args.ctx.dest, runtime, &[])
         {
-            let _ = unlockable_stale_lock_count(&lock_class);
+            out.detected_stale_locks = Some(unlockable_stale_lock_count(&lock_class));
         }
         out.failed = true;
         return out;
@@ -644,6 +668,12 @@ fn execute_delete_worker(mut args: DeleteWorkerArgs) {
 
     let (state_dto, notif_settings) = {
         let mut guard = args.shared_worker.lock_unpoisoned();
+        if let Some(stale_count) = out.detected_stale_locks {
+            guard
+                .caches
+                .dest_stale_locks
+                .insert(dest.id.clone(), stale_count);
+        }
         if let Some(ts) = out.prune_succeeded_at {
             let mut ds = guard.load_destination_maintenance_state(&dest.id);
             ds.last_prune_at = Some(ts);

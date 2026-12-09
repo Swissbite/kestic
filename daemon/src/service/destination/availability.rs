@@ -188,6 +188,27 @@ impl DaemonCore {
         dest: &Destination,
         is_scheduled: bool,
     ) -> Result<DestinationClaimGuard, KesticServiceErr> {
+        self.claim_destination_inner(shared, dest, is_scheduled, false)
+    }
+
+    /// Claims `dest` exclusively for a preflight that will enter an exclusive run (e.g.
+    /// maintenance, snapshot deletion, adoption); pending restores wait until it ends.
+    pub(in crate::service) fn claim_exclusive_destination(
+        &mut self,
+        shared: &Arc<Mutex<DaemonCore>>,
+        dest: &Destination,
+        is_scheduled: bool,
+    ) -> Result<DestinationClaimGuard, KesticServiceErr> {
+        self.claim_destination_inner(shared, dest, is_scheduled, true)
+    }
+
+    fn claim_destination_inner(
+        &mut self,
+        shared: &Arc<Mutex<DaemonCore>>,
+        dest: &Destination,
+        is_scheduled: bool,
+        exclusive: bool,
+    ) -> Result<DestinationClaimGuard, KesticServiceErr> {
         if self.stopping() {
             return Err(KesticServiceErr::Internal(STOPPING.to_string()));
         }
@@ -200,7 +221,13 @@ impl DaemonCore {
                 dest.name
             )));
         }
-        self.claims.claiming_destinations.insert(dest.id.clone());
+        if exclusive {
+            self.claims
+                .exclusive_claiming_destinations
+                .insert(dest.id.clone());
+        } else {
+            self.claims.claiming_destinations.insert(dest.id.clone());
+        }
         Ok(DestinationClaimGuard::new(
             Arc::clone(shared),
             dest.id.clone(),
@@ -213,6 +240,10 @@ impl Drop for DestinationClaimGuard {
         if self.armed {
             let mut guard = self.shared.lock_unpoisoned();
             guard.claims.claiming_destinations.remove(&self.dest_id);
+            guard
+                .claims
+                .exclusive_claiming_destinations
+                .remove(&self.dest_id);
         }
     }
 }

@@ -743,6 +743,70 @@ fn ac_m7_385_5_a_destination_claims_and_queueing() {
     );
 }
 
+/// Regression for Must-Fix 1: `StartRestore` during exclusive maintenance preflight (`cat config`
+/// held) must wake up cleanly when maintenance yields `RestoreRunning`, without stranding `Pending`
+/// or blocking subsequent maintenance/delete runs.
+#[test]
+fn ac_m7_385_5_a_restore_during_maintenance_preflight_does_not_strand() {
+    let variant = latest_variant();
+    run_isolated_test(
+        "ac_m7_385_5_a_restore_during_maintenance_preflight_does_not_strand",
+        "KESTIC_M7_385_5A_MAINT_INNER",
+        |tmp| {
+            let _fakes = StdFakes::start();
+            let r = rig(tmp, &variant, "ac5am");
+            let fx = r.add_backup("Home", |_| {});
+            let client = &r.daemon.client;
+            let dest_id = fx.dest.id.as_str();
+
+            let ids = run_backup_and_list_ids(
+                client,
+                &fx.backup_id_str,
+                &fx.src_dir.join("a.bin"),
+                b"AAA",
+            );
+
+            let prior_cat = r.wrapper.of('S', "cat").len();
+            r.wrapper.hold("cat");
+            std::thread::scope(|s| {
+                let maint_handle = s.spawn(|| client.run_destination_maintenance(dest_id));
+                r.wrapper.wait_for('S', "cat", prior_cat + 1, TIMEOUT);
+
+                let restore_req = RestoreRequest {
+                    destination_id: dest_id.to_string(),
+                    snapshot_id: ids[0].clone(),
+                    selection: Vec::new(),
+                    target: RestoreTarget::NewFolder {
+                        dir: tmp.join("restore_maint").to_string_lossy().into_owned(),
+                    },
+                    overwrite: RestoreOverwrite::Never,
+                    preview_id: None,
+                };
+                let rest_run = client.start_restore(&restore_req).unwrap();
+                r.wrapper.release("cat");
+
+                let maint_res = maint_handle.join().expect("maint thread");
+                assert_dbus_error_name(
+                    &maint_res.unwrap_err(),
+                    "net.daester.Kestic.Error.RestoreRunning",
+                );
+                assert_eq!(
+                    wait_for_run_finished(client, &rest_run).status,
+                    RunStatus::Ok
+                );
+            });
+
+            let follow_up_maint = client
+                .run_destination_maintenance(dest_id)
+                .expect("destination must not remain blocked after restore completes");
+            assert_eq!(
+                wait_for_run_finished(client, &follow_up_maint).status,
+                RunStatus::Ok
+            );
+        },
+    );
+}
+
 /// AC-M7-385-5 (b): `rest-server --append-only` refuses `forget` on both `0.18.0` (exit 0 + 403)
 /// and `latest` (exit 3), mapping cleanly to `ErrorKind::AppendOnly` without running `prune`.
 #[test]

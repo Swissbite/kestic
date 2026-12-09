@@ -6248,10 +6248,6 @@ msgid "Interval must be between %1 and %2 hours."
 msgstr "Das Intervall muss zwischen %1 und %2 Stunden liegen."
 
 #: gui/src/restore/RestoreSnapshotsPage.qml
-msgid "Delete Snapshots…"
-msgstr "Snapshots löschen…"
-
-#: gui/src/restore/RestoreSnapshotsPage.qml
 msgid "Delete…"
 msgstr "Löschen…"
 

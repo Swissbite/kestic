@@ -151,6 +151,7 @@ impl DaemonCore {
         claim_guard: &mut DestinationClaimGuard,
     ) {
         self.claims.claiming_destinations.remove(dest_id);
+        self.claims.exclusive_claiming_destinations.remove(dest_id);
         claim_guard.disarm();
     }
 
