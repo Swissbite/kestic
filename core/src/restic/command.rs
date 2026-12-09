@@ -77,10 +77,6 @@ pub fn redact_secrets(text: &str, secrets: &[&str]) -> String {
         if ansi_c != *secret {
             push_with_json(&mut forms, ansi_c);
         }
-        let bash_ansi_c = quote_bash_ansi_c_inner(secret);
-        if bash_ansi_c != *secret {
-            push_with_json(&mut forms, bash_ansi_c);
-        }
         let dq = shell_double_quoted_escaped(secret);
         if dq != *secret {
             push_with_json(&mut forms, dq);
@@ -439,23 +435,6 @@ pub fn parse_recorded_invocation(executable: &str, args: &[String]) -> RecordedI
         json_output,
         subcommand_args: rest.iter().map(|s| (*s).to_string()).collect(),
     }
-}
-
-fn quote_bash_ansi_c_inner(raw: &str) -> String {
-    let mut out = String::with_capacity(raw.len());
-    for ch in raw.chars() {
-        match ch {
-            '\\' => out.push_str("\\\\"),
-            '\'' => out.push_str("\\'"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            '\x08' => out.push_str("\\b"),
-            '\x0c' => out.push_str("\\f"),
-            _ => out.push(ch),
-        }
-    }
-    out
 }
 
 fn quote_ansi_c_inner(raw: &str) -> String {
