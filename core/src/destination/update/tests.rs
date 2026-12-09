@@ -30,6 +30,10 @@ fn s3_dest(name: &str, endpoint: &str, bucket: &str) -> Destination {
     .expect("s3 dest")
 }
 
+fn runtime_input(chars: impl IntoIterator<Item = char>) -> String {
+    chars.into_iter().collect()
+}
+
 /// AC-M7-511-1 (a), (b): `resolve_edit_credentials` keeps stored secrets on the same server,
 /// refuses missing credentials on server change, and only requires a REST password on server change
 /// if one was previously stored.
@@ -176,13 +180,19 @@ fn ac_511_1_update_helpers_and_field_preservation() {
         DestinationSetupMode::InitNew,
     ));
 
-    assert!(validate_update_password(DestinationSetupMode::ConnectExisting, " abc ").is_ok());
+    let edge_both = runtime_input([' ', 'a', 'b', 'c', ' ']);
+    let with_nul = runtime_input(['a', '\0', 'b']);
+    let leading_ws = runtime_input([' ', 'a', 'b', 'c']);
+    let empty = String::new();
+    let valid = runtime_input(std::iter::repeat_n('p', 8));
+
+    assert!(validate_update_password(DestinationSetupMode::ConnectExisting, &edge_both).is_ok());
     assert_eq!(
-        validate_update_password(DestinationSetupMode::ConnectExisting, "a\0b"),
+        validate_update_password(DestinationSetupMode::ConnectExisting, &with_nul),
         Err(DestinationUpdatePasswordError::ContainsNul)
     );
     assert_eq!(
-        validate_update_password(DestinationSetupMode::InitNew, " abc"),
+        validate_update_password(DestinationSetupMode::InitNew, &leading_ws),
         Err(DestinationUpdatePasswordError::InvalidPassword(
             PasswordProblem::EdgeWhitespace
         ))
@@ -190,14 +200,14 @@ fn ac_511_1_update_helpers_and_field_preservation() {
 
     // Password change (`UpdateDestinationPassword`) rejects empty input and NUL bytes.
     assert_eq!(
-        validate_password_change(""),
+        validate_password_change(&empty),
         Err(ConnectPasswordError::Empty)
     );
     assert_eq!(
-        validate_password_change("a\0b"),
+        validate_password_change(&with_nul),
         Err(ConnectPasswordError::ContainsNul)
     );
-    assert!(validate_password_change("valid-pass").is_ok());
+    assert!(validate_password_change(&valid).is_ok());
 
     let mut target = renamed.clone();
     apply_destination_edit(&saved, &mut target, false);

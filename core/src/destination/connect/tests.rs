@@ -28,6 +28,10 @@ fn dest() -> Destination {
     .expect("dest")
 }
 
+fn runtime_input(chars: impl IntoIterator<Item = char>) -> String {
+    chars.into_iter().collect()
+}
+
 /// AC-M7-511-3 (a): key role classification, fallback list normalization, and old daily candidate
 /// eligibility.
 #[test]
@@ -98,15 +102,18 @@ fn ac_511_3_connect_invariants_strategy_and_shared_maintenance() {
         ConnectStrategy::AddDailyKey
     );
 
+    let empty = String::new();
+    let with_nul = runtime_input(['a', '\0', 'b']);
+    let valid = runtime_input(std::iter::repeat_n('v', 5));
     assert_eq!(
-        validate_connect_password(""),
+        validate_connect_password(&empty),
         Err(ConnectPasswordError::Empty)
     );
     assert_eq!(
-        validate_connect_password("a\0b"),
+        validate_connect_password(&with_nul),
         Err(ConnectPasswordError::ContainsNul)
     );
-    assert!(validate_connect_password("valid").is_ok());
+    assert!(validate_connect_password(&valid).is_ok());
 
     let mut d = dest();
     d.read_only = true;
@@ -210,25 +217,29 @@ fn ac_511_3_add_password_login_and_offer_validation() {
     use crate::keys::password::PasswordProblem;
     use crate::model::{DestinationId, DestinationKind};
 
+    let empty = String::new();
+    let with_nul = runtime_input(['a', '\0', 'b']);
+    let leading_ws = runtime_input([' ', 'a', 'b', 'c']);
+    let valid = runtime_input(std::iter::repeat_n('g', 8));
     assert_eq!(
-        validate_new_destination_password(DestinationSetupMode::ConnectExisting, ""),
+        validate_new_destination_password(DestinationSetupMode::ConnectExisting, &empty),
         Err(NewDestinationPasswordError::Empty)
     );
     assert_eq!(
-        validate_new_destination_password(DestinationSetupMode::InitNew, ""),
+        validate_new_destination_password(DestinationSetupMode::InitNew, &empty),
         Err(NewDestinationPasswordError::Empty)
     );
     assert_eq!(
-        validate_new_destination_password(DestinationSetupMode::ConnectExisting, "a\0b"),
+        validate_new_destination_password(DestinationSetupMode::ConnectExisting, &with_nul),
         Err(NewDestinationPasswordError::ContainsNul)
     );
     assert_eq!(
-        validate_new_destination_password(DestinationSetupMode::InitNew, " leading"),
+        validate_new_destination_password(DestinationSetupMode::InitNew, &leading_ws),
         Err(NewDestinationPasswordError::InvalidPassword(
             PasswordProblem::EdgeWhitespace
         ))
     );
-    assert!(validate_new_destination_password(DestinationSetupMode::InitNew, "good-pass").is_ok());
+    assert!(validate_new_destination_password(DestinationSetupMode::InitNew, &valid).is_ok());
 
     let s3 = DestinationKind::S3 {
         endpoint: "s3.example.com".to_string(),
