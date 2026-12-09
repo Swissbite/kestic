@@ -435,7 +435,7 @@ int kit_removable_media_checks(QQuickWindow* w, const QString& lang, const QStri
         && m3::count_visible(w, "wizDestRemovableMedia_2") == 0,
         "only the two removable drives are listed, internal drive excluded");
     settle(w);
-    CHECK_RC(shot(w, other_shot(out_path, "m6-kit-media-", "m6-kit-media-dialog-"), 16167));
+    CHECK_RC(shot(w, other_shot(out_path, "m6-kit-removable-media-", "m6-kit-media-dialog-"), 16167));
 
     CHECK(16168, click_ui_item(w, row0, "USB-Kit-1"), "select first removable drive");
     QQuickItem* save_here = action_button(w, QStringLiteral("wizDestRemovableMediaSaveAction"));
@@ -445,12 +445,12 @@ int kit_removable_media_checks(QQuickWindow* w, const QString& lang, const QStri
     CHECK(16170, wait_until([&] {
         return save_msg && save_msg->isVisible() && save_msg->property("type").toInt() == 1;
     }, 3000), "wizard SaveMessage did not show Positive banner");
-    const QString msg_text = save_msg->property("text").toString();
+    const QString msg_text = save_msg->property("plainText").toString();
     CHECK(16171, msg_text.contains(QStringLiteral("USB-Kit-1"))
         && msg_text.contains(m3::loc(lang, "eject", "sicher aus"), Qt::CaseInsensitive),
         qPrintable(QStringLiteral("unmount suggestion missing: %1").arg(msg_text)));
     wait_message_shown(w, save_msg);
-    CHECK_RC(shot(w, other_shot(out_path, "m6-kit-media-", "m6-kit-media-wizard-"), 16172));
+    CHECK_RC(shot(w, other_shot(out_path, "m6-kit-removable-media-", "m6-kit-media-wizard-"), 16172));
 
     // Close wizard without saving destination (confirm discard if prompt appears).
     QQuickItem* cancel_btn = lookup(w, "wizardCancelButton");
@@ -506,6 +506,7 @@ int kit_removable_media_checks(QQuickWindow* w, const QString& lang, const QStri
     CHECK(16182, wait_until([&] {
         return page_msg && page_msg->isVisible() && page_msg->property("type").toInt() == 1;
     }, 3000), "kit page SaveMessage Positive");
+    show_on_page(w, "recoveryKitPage", page_msg);
     wait_message_shown(w, page_msg);
     CHECK_RC(shot(w, out_path, 16183));
 

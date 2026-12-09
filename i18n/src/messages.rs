@@ -1246,9 +1246,20 @@ pub const KIT_FILE_SOURCES_UNKNOWN: &str =
 /// A recovery kit file that could not be written, with the reason.
 pub const KIT_FILE_FAILED: &str = i18n_noop("The kit could not be saved: %1");
 
-/// Read-back verification of a written recovery kit file failed.
+/// Read-back verification of a written recovery kit file failed due to an I/O error.
 pub const KIT_FILE_READ_BACK_FAILED: &str =
     i18n_noop("The saved kit could not be verified when reading it back: %1");
+
+/// Read-back verification found that the target is not a regular file.
+pub const KIT_FILE_READ_BACK_NOT_FILE: &str =
+    i18n_noop("The saved kit could not be verified because the path is not a regular file.");
+
+/// Read-back verification found that the read bytes differed from the written kit.
+pub const KIT_FILE_READ_BACK_MISMATCH: &str =
+    i18n_noop("The saved kit did not match when reading it back, so it was removed.");
+
+/// Refusal to write an empty recovery kit.
+pub const KIT_TEXT_EMPTY: &str = i18n_noop("There is no recovery kit to save yet.");
 
 /// The chosen removable drive mount point is missing or no longer a directory.
 pub const KIT_DRIVE_UNAVAILABLE: &str =

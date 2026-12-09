@@ -33,7 +33,8 @@ Kirigami.Dialog {
     function displayNameFor(entry) {
         if (!entry) return "";
         if (entry.label && entry.label !== "") return entry.label;
-        var parts = (entry.mount_point || "").split("/");
+        var clean = (entry.mount_point || "").replace(/\/+$/, "");
+        var parts = clean.split("/");
         return parts.length > 0 ? parts[parts.length - 1] : "";
     }
 
@@ -42,7 +43,6 @@ Kirigami.Dialog {
     }
 
     onOpened: reload()
-    onRejected: destroy()
     onClosed: destroy()
 
     Connections {
@@ -147,12 +147,12 @@ Kirigami.Dialog {
             text: Texts.label("loading")
         }
 
-        Kirigami.InlineMessage {
+        LiteralMessage {
             objectName: dialog.namePrefix + "RemovableMediaEmpty"
             Layout.fillWidth: true
             type: dialog.loadError !== "" ? Kirigami.MessageType.Error : Kirigami.MessageType.Information
             visible: dialog.drives.length === 0 && dialog.pendingDrives === 0
-            text: dialog.loadError !== "" ? dialog.loadError : Texts.label("no_removable_drive")
+            plainText: dialog.loadError !== "" ? dialog.loadError : Texts.label("no_removable_drive")
             actions: [
                 Kirigami.Action {
                     icon.name: "view-refresh-symbolic"

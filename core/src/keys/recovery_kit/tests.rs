@@ -1264,10 +1264,13 @@ fn ac_511_4_kit_to_replace_rules() {
     );
 }
 
-/// Issue #388 (#388-1): `verify_kit_file_contents` accepts exact regular-file matches, rejects
-/// mismatched bytes or symlinks, and `write_kit_file` verifies read-back (cleaning up on mismatch).
+/// Issue #388 (AC-M7-388-1): `verify_kit_file_contents` accepts exact regular-file matches,
+/// rejects mismatched bytes or symlinks (via `O_NOFOLLOW`), and `write_kit_file_with` removes the
+/// written file when read-back verification fails.
 #[test]
 fn issue_388_read_back_verification_and_failure_cleanup() {
+    use std::os::unix::fs::symlink;
+
     let dir = tempfile::tempdir().expect("tempdir");
     let root = dir.path().canonicalize().expect("canonical");
     let kit_path = root.join("kit.txt");
@@ -1278,15 +1281,26 @@ fn issue_388_read_back_verification_and_failure_cleanup() {
         Ok(()),
         "exact content passes read-back verification"
     );
-    assert!(
-        verify_kit_file_contents(&kit_path, "different-body").is_err(),
+    assert_eq!(
+        verify_kit_file_contents(&kit_path, "different-body"),
+        Err(KitFileError::ReadBackMismatch),
         "mismatched content fails read-back verification"
     );
     let link_path = root.join("kit-link.txt");
-    std::os::unix::fs::symlink(&kit_path, &link_path).expect("symlink");
+    symlink(&kit_path, &link_path).expect("symlink");
     assert!(
         verify_kit_file_contents(&link_path, "kit-secret-body").is_err(),
-        "symlink target is rejected by read-back verification"
+        "symlink target is rejected by O_NOFOLLOW"
+    );
+
+    let fail_path = root.join("kit-fail.txt");
+    let failed = write_kit_file_with(&fail_path, "kit-secret-body", &[], |_, _| {
+        Err(KitFileError::ReadBackMismatch)
+    });
+    assert_eq!(failed, Err(KitFileError::ReadBackMismatch));
+    assert!(
+        !fail_path.exists(),
+        "file must be removed when read-back verification fails"
     );
 }
 

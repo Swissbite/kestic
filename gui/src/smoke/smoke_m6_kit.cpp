@@ -423,7 +423,7 @@ int onboarding_checks(QQuickWindow* w, const QString& lang, const QString& out_p
     }
     CHECK(16122, sheet->property("saved").toBool() && save_msg->isVisible()
         && save_msg->property("type").toInt() == 2
-        && save_msg->property("text").toString() == warning_text,
+        && save_msg->property("plainText").toString() == warning_text,
         "AC-M6-03-5 (c) Warning banner (type 2) with warning text");
     show_on_page(w, "newBackupWizard", save_msg);
     wait_message_shown(w, save_msg);
@@ -443,7 +443,7 @@ int onboarding_checks(QQuickWindow* w, const QString& lang, const QString& out_p
     CHECK_EQ(16089, sheet->property("saveError").toString(), QString(), "saving the kit");
     CHECK(16126, sheet->property("saved").toBool() && sheet->property("saveWarning").toString().isEmpty()
         && save_msg->isVisible() && save_msg->property("type").toInt() == 1
-        && save_msg->property("text").toString() == saved_text,
+        && save_msg->property("plainText").toString() == saved_text,
         "AC-M6-03-5 (b,c) outside save shows Positive banner (type 1) with saved text");
     show_on_page(w, "newBackupWizard", stored);
     CHECK(16090, click_ui_item(w, stored, "stored check"), "the confirmation does not take a click");

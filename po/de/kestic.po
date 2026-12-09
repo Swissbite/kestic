@@ -6252,6 +6252,18 @@ msgid "The saved kit could not be verified when reading it back: %1"
 msgstr "Das gespeicherte Kit konnte beim Zurücklesen nicht geprüft werden: %1"
 
 #: i18n/src/messages.rs
+msgid "The saved kit could not be verified because the path is not a regular file."
+msgstr "Das gespeicherte Kit konnte nicht geprüft werden, weil der Pfad keine reguläre Datei ist."
+
+#: i18n/src/messages.rs
+msgid "The saved kit did not match when reading it back, so it was removed."
+msgstr "Das gespeicherte Kit stimmte beim Zurücklesen nicht überein und wurde entfernt."
+
+#: i18n/src/messages.rs
+msgid "There is no recovery kit to save yet."
+msgstr "Es gibt noch kein Wiederherstellungs-Kit zum Speichern."
+
+#: i18n/src/messages.rs
 msgid "The selected removable drive is no longer available."
 msgstr "Das gewählte Wechselmedium ist nicht mehr verfügbar."
 

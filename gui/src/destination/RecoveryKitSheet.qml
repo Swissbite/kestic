@@ -113,6 +113,7 @@ ColumnLayout {
             objectName: sheet.namePrefix + "SaveFileButton"
             text: i18n("Save as File…")
             icon.name: "document-save-as-symbolic"
+            enabled: sheet.kitText !== ""
             Accessible.name: text
             onClicked: saveDialogComponent.createObject(sheet).open()
         }
@@ -121,19 +122,20 @@ ColumnLayout {
             objectName: sheet.namePrefix + "SaveMediaButton"
             text: i18n("Save to Removable Media…")
             icon.name: "drive-removable-media"
+            enabled: sheet.kitText !== ""
             Accessible.name: text
             onClicked: removableMediaDialogComponent.createObject(sheet).open()
         }
     }
 
-    Kirigami.InlineMessage {
+    LiteralMessage {
         objectName: sheet.namePrefix + "SaveMessage"
         Layout.fillWidth: true
         visible: sheet.saveError !== "" || sheet.saveWarning !== "" || sheet.saved
         type: sheet.saveError !== ""
             ? Kirigami.MessageType.Error
             : (sheet.saveWarning !== "" ? Kirigami.MessageType.Warning : Kirigami.MessageType.Positive)
-        text: sheet.saveError !== ""
+        plainText: sheet.saveError !== ""
             ? sheet.saveError
             : (sheet.saveWarning !== ""
                 ? sheet.saveWarning
