@@ -1106,6 +1106,14 @@ void shutdown_smoke_engine(QQmlApplicationEngine& engine) {
         }
     }
     for (const QPointer<QWindow>& win : win_guards) {
+        if (auto* quick_win = qobject_cast<QQuickWindow*>(win.data())) {
+            while (QQuickItem* focused = quick_win->activeFocusItem()) {
+                focused->setFocus(false);
+                if (quick_win->activeFocusItem() == focused) {
+                    break;
+                }
+            }
+        }
         if (win) {
             win->hide();
         }
