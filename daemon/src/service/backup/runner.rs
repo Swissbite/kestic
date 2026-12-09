@@ -38,7 +38,7 @@ use kestic_core::clock::Clock;
 use kestic_core::destination::{DestinationError, preflight_check_with_restic, reachability};
 use kestic_core::maintenance::detect_stale_locks;
 use kestic_core::model::{
-    Backup, BackupId, Destination, DestinationId, PendingReason, Run, RunId, RunKind, RunStatus,
+    Backup, BackupId, Destination, DestinationId, PendingReason, Run, RunId, RunStatus,
 };
 use kestic_core::mount::{MountInspector, SourceCheckResult, current_home_dir};
 use kestic_core::provider::ResolvedRestic;
@@ -72,31 +72,24 @@ pub(in crate::service) fn upsert_pending_run_entry(
     reason: PendingReason,
     summary_message: String,
 ) {
-    let now = guard.clock.now_utc();
     let existing_pending = guard
         .caches
         .runs
         .iter()
-        .find(|r| {
-            r.backup_id() == Some(&backup.id)
-                && matches!(r.kind, RunKind::Backup { .. })
-                && r.status == RunStatus::Pending
-        })
+        .find(|r| r.is_backup_run_of(&backup.id) && r.status() == RunStatus::Pending)
         .cloned();
     if let Some(mut existing) = existing_pending {
-        if existing.pending_reason == Some(reason)
-            && existing.summary_message.as_deref() == Some(summary_message.as_str())
+        if existing.pending_reason() == Some(reason)
+            && existing.summary_message() == Some(summary_message.as_str())
         {
             return;
         }
-        existing.pending_reason = Some(reason);
-        existing.summary_message = Some(summary_message);
+        let _ = existing.update_pending(reason, Some(summary_message));
         let _ = guard.upsert_run_cached(&existing, &[]);
         return;
     }
     if let Ok(mut run) = Run::new_pending_backup(guard.clock.as_ref(), backup, reason) {
-        run.started_at = now;
-        run.summary_message = Some(summary_message);
+        run.set_summary_message(Some(summary_message));
         let _ = guard.upsert_run_cached(&run, &[]);
     }
 }
@@ -414,7 +407,7 @@ fn start_backup_internal(
         launch_backup_run_record(&mut guard, &mut ctx.claim_guard, &ctx.backup, &ctx.dest)?
     };
 
-    let run_id_str = launched.run.id.as_str().to_string();
+    let run_id_str = launched.run.id().as_str().to_string();
     let shared_worker = Arc::clone(shared);
     thread::spawn(move || {
         let _run_lease = run_lease;
@@ -494,6 +487,9 @@ impl BackupProgressReporter<'_> {
 struct BackupPostExecOutcome {
     final_status: RunStatus,
     exit_code: Option<i32>,
+    pending_reason: Option<PendingReason>,
+    error_kind: Option<ErrorKind>,
+    interruption_reason: Option<kestic_i18n::codes::InterruptionReason>,
     raw_detail: Option<String>,
     jv_code: u32,
     jv_msg: String,
@@ -523,7 +519,7 @@ fn execute_backup_worker(args: BackupWorkerArgs) {
         &cancel,
     );
 
-    let run_id = run.id.clone();
+    let run_id = run.id().clone();
     let start_unix = ctx.deps.clock.now_unix_secs();
     let home = current_home_dir();
 
@@ -583,11 +579,25 @@ fn execute_backup_worker(args: BackupWorkerArgs) {
         mark_stopped(&mut outcome, &mut run);
     }
 
-    run.finish(
-        ctx.deps.clock.as_ref(),
-        outcome.final_status,
-        outcome.exit_code,
-    );
+    let clock = ctx.deps.clock.as_ref();
+    let transition = match outcome.final_status {
+        RunStatus::Ok => run.finish_ok(clock, outcome.exit_code),
+        RunStatus::Warning => run.finish_warning(clock, outcome.exit_code, outcome.error_kind),
+        RunStatus::Error => run.finish_error(clock, outcome.exit_code, outcome.error_kind),
+        RunStatus::Cancelled => run.finish_cancelled(clock, outcome.exit_code),
+        RunStatus::Interrupted => {
+            run.finish_interrupted(clock, outcome.exit_code, outcome.interruption_reason)
+        }
+        RunStatus::Pending => run.defer_to_pending(
+            clock,
+            outcome.pending_reason.unwrap_or(PendingReason::Backoff),
+            outcome.exit_code,
+        ),
+        RunStatus::Running => Ok(()),
+    };
+    if let Err(err) = transition {
+        eprintln!("kestic-daemon: unexpected backup run state transition: {err}");
+    }
     if let Some(jv) = supervision.job_view.take() {
         let _ = jv.terminate(outcome.jv_code, &outcome.jv_msg);
     }
@@ -670,6 +680,9 @@ fn process_backup_exec_result(
 fn mark_stopped(outcome: &mut BackupPostExecOutcome, run: &mut Run) {
     let summary = Interruption::Stop.summary();
     outcome.final_status = RunStatus::Interrupted;
+    outcome.pending_reason = None;
+    outcome.error_kind = None;
+    outcome.interruption_reason = Some(Interruption::Stop.reason());
     outcome.transient_backoff_kind = None;
     outcome.raw_detail = Some(summary.clone());
     outcome.jv_code = 1;
@@ -677,9 +690,7 @@ fn mark_stopped(outcome: &mut BackupPostExecOutcome, run: &mut Run) {
     if matches!(outcome.exit_code, Some(0 | 3)) && outcome.primary_forget_state != Some(false) {
         outcome.primary_forget_state = Some(true);
     }
-    run.pending_reason = None;
-    run.interruption_reason = Some(Interruption::Stop.reason());
-    run.summary_message = Some(summary);
+    run.set_summary_message(Some(summary));
 }
 
 #[derive(Clone, Copy)]
@@ -724,14 +735,19 @@ fn process_backup_success_result(
     };
     let backup_exit = res.exit_code;
     let mut combined_logs = res.timed_log_lines();
-    run.commands = vec![res.command_record];
-    run.stats = res.stats;
+    run.set_commands(vec![res.command_record]);
+    if let Some(stats) = res.stats {
+        let _ = run.set_backup_stats(stats);
+    }
+    let mut pending_reason = None;
+    let mut error_kind = None;
+    let mut interruption_reason = None;
 
     let mut summary = if let Some(cause) = interruption {
-        run.interruption_reason = Some(cause.reason());
+        interruption_reason = Some(cause.reason());
         Some(cause.summary())
     } else if matches!(status, RunStatus::Error | RunStatus::Warning) {
-        run.error_kind = Some(res.presentation.kind.error_kind());
+        error_kind = Some(res.presentation.kind.error_kind());
         let base = localized_failure_summary(&res.presentation.kind);
         let raw = res
             .presentation
@@ -769,8 +785,8 @@ fn process_backup_success_result(
         if is_scheduled {
             transient_backoff_kind = Some(BackoffKind::Lock);
             status = RunStatus::Pending;
-            run.pending_reason = Some(PendingReason::Backoff);
-            run.error_kind = None;
+            pending_reason = Some(PendingReason::Backoff);
+            error_kind = None;
         }
     } else if !sleep_interrupted
         && is_scheduled
@@ -781,8 +797,8 @@ fn process_backup_success_result(
     {
         transient_backoff_kind = Some(BackoffKind::Network);
         status = RunStatus::Pending;
-        run.pending_reason = Some(PendingReason::DestinationUnreachable);
-        run.error_kind = None;
+        pending_reason = Some(PendingReason::DestinationUnreachable);
+        error_kind = None;
     } else if !sleep_interrupted && (backup_exit == 0 || backup_exit == 3) {
         detected_stale_locks = Some(0);
     }
@@ -795,13 +811,14 @@ fn process_backup_success_result(
     let forget_now = forget_due
         && shared_worker
             .lock_unpoisoned()
-            .claim_exclusive_phase(&run.id, &dest.id);
+            .claim_exclusive_phase(run.id(), &dest.id);
     if forget_due && !forget_now {
         primary_forget_state = Some(true);
     }
     if forget_now {
         let mut forget_out = PostForgetOutcome {
             status: &mut status,
+            error_kind: &mut error_kind,
             summary: &mut summary,
             primary_forget_state: &mut primary_forget_state,
             cleared_other_pending: &mut cleared_other_pending,
@@ -819,20 +836,21 @@ fn process_backup_success_result(
     }
 
     let unreadable_items = unreadable_items_from_lines(combined_logs.iter().map(String::as_str));
-    run.log_path = {
+    let log_path = {
         let guard = shared_worker.lock_unpoisoned();
         guard
             .history
-            .write_redacted_log(&run.id, &combined_logs, secret_strs)
+            .write_redacted_log(run.id(), &combined_logs, secret_strs)
             .map_err(|err| {
                 eprintln!(
                     "kestic-daemon: failed to write redacted log for run {}: {err}",
-                    run.id
+                    run.id()
                 );
             })
             .ok()
     };
-    run.summary_message = summary.clone();
+    run.set_log_path(log_path);
+    run.set_summary_message(summary.clone());
     let (jv_code, jv_msg) = match status {
         RunStatus::Ok => (0, String::new()),
         _ => (1, summary.clone().unwrap_or_default()),
@@ -840,6 +858,9 @@ fn process_backup_success_result(
     BackupPostExecOutcome {
         final_status: status,
         exit_code: Some(backup_exit),
+        pending_reason,
+        error_kind,
+        interruption_reason,
         raw_detail: summary,
         jv_code,
         jv_msg,
@@ -859,8 +880,11 @@ fn process_backup_error_result(
     secret_strs: &[&str],
 ) -> BackupPostExecOutcome {
     let mut transient_backoff_kind: Option<BackoffKind> = None;
+    let mut pending_reason = None;
+    let mut error_kind = None;
+    let mut interruption_reason = None;
     let (status, exit_code, msg) = if let Some(cause) = interruption {
-        run.interruption_reason = Some(cause.reason());
+        interruption_reason = Some(cause.reason());
         (RunStatus::Interrupted, None, cause.summary())
     } else if is_scheduled
         && matches!(
@@ -871,7 +895,7 @@ fn process_backup_error_result(
         let localized = localized_backup_run_error(err);
         let msg = redact_secrets(&localized, secret_strs);
         transient_backoff_kind = Some(BackoffKind::Network);
-        run.pending_reason = Some(PendingReason::DestinationUnreachable);
+        pending_reason = Some(PendingReason::DestinationUnreachable);
         (RunStatus::Pending, None, msg)
     } else {
         let localized = localized_backup_run_error(err);
@@ -879,21 +903,16 @@ fn process_backup_error_result(
         // Pre-start availability failures keep `exit_code = None` (transient);
         // other destination errors carry their restic exit code so permanent errors (Exit 12,
         // Exit 10) block the schedule.
-        // The cause of a pre-start failure is kept in `pending_reason` (error kind for the GUI).
-        run.pending_reason = match err {
-            BackupRunError::SourceUnavailable(_) => Some(PendingReason::SourceUnavailable),
-            BackupRunError::Destination(DestinationError::Unreachable(_)) => {
-                Some(PendingReason::DestinationUnreachable)
-            }
-            _ => None,
-        };
-        run.error_kind = Some(backup_run_error_kind(err));
+        error_kind = Some(backup_run_error_kind(err));
         (RunStatus::Error, failed_run_exit_code(err), msg)
     };
-    run.summary_message = Some(msg.clone());
+    run.set_summary_message(Some(msg.clone()));
     BackupPostExecOutcome {
         final_status: status,
         exit_code,
+        pending_reason,
+        error_kind,
+        interruption_reason,
         raw_detail: Some(msg.clone()),
         jv_code: 1,
         jv_msg: msg,
@@ -907,6 +926,7 @@ fn process_backup_error_result(
 
 struct PostForgetOutcome<'a> {
     status: &'a mut RunStatus,
+    error_kind: &'a mut Option<ErrorKind>,
     summary: &'a mut Option<String>,
     primary_forget_state: &'a mut Option<bool>,
     cleared_other_pending: &'a mut Vec<BackupId>,
@@ -956,7 +976,7 @@ fn run_post_backup_forget(
                     *out.detected_stale_locks = Some(unlockable_stale_lock_count(&lock_class));
                 }
                 if backup_exit == 0 {
-                    run.error_kind = Some(if is_append_only {
+                    *out.error_kind = Some(if is_append_only {
                         ErrorKind::AppendOnly
                     } else {
                         ErrorKind::RetentionPending
@@ -975,7 +995,7 @@ fn run_post_backup_forget(
             *out.primary_forget_state = Some(true);
             *out.status = RunStatus::Warning;
             if backup_exit == 0 {
-                run.error_kind = Some(ErrorKind::RetentionPending);
+                *out.error_kind = Some(ErrorKind::RetentionPending);
                 *out.summary = Some(tr(&ErrorKind::RetentionPending.message(None, false)));
             }
             let msg = redact_secrets(&f_err.to_string(), secret_strs);
@@ -992,7 +1012,7 @@ pub(in crate::service) fn record_retention(
     combined_logs: &mut Vec<String>,
 ) {
     for res in retention.results() {
-        run.commands.push(res.command_record.clone());
+        run.push_command(res.command_record.clone());
         combined_logs.extend(res.timed_log_lines());
     }
 }
@@ -1006,7 +1026,7 @@ fn finalize_backup_run_state(
     logind_sleep_guard: Option<&mut LogindSleepInhibitor>,
     conn_opt: Option<&Connection>,
 ) {
-    let run_id = run.id.clone();
+    let run_id = run.id().clone();
     let (state_dto, notif_settings) = {
         let mut guard = shared_worker.lock_unpoisoned();
         guard.claims.active_runs.remove(&run_id);
@@ -1038,7 +1058,7 @@ fn finalize_backup_run_state(
                     DestinationAvailabilityDto {
                         destination_id: ctx.dest.id.as_str().to_string(),
                         reachable: false,
-                        detail: run.summary_message.clone(),
+                        detail: run.summary_message().map(str::to_owned),
                         checked_at_unix: finish_now.unix_timestamp(),
                     },
                 );

@@ -72,9 +72,12 @@ fn m3_acceptance_successful_maintenance_is_completed_not_backed_up() {
     let maint = Run::new_maintenance(&clock, sample_backup().destination_id).expect("run");
     let backup = Run::new_backup(&clock, &sample_backup()).expect("run");
 
-    assert_eq!(format_run_status(&maint.kind, RunStatus::Ok).0, "Completed");
     assert_eq!(
-        format_run_status(&backup.kind, RunStatus::Ok).0,
+        format_run_status(&maint.kind(), RunStatus::Ok).0,
+        "Completed"
+    );
+    assert_eq!(
+        format_run_status(&backup.kind(), RunStatus::Ok).0,
         "Backed up"
     );
 }
@@ -99,7 +102,7 @@ fn overdue_summary(
             "available": true,
             "blocked_reason": null,
         },
-        "has_error": last_run.is_some_and(|r| r.status == RunStatus::Error),
+        "has_error": last_run.is_some_and(|r| r.status() == RunStatus::Error),
         "error_kind": null,
         "is_overdue": true,
         "missed_slots_count": 3,
@@ -136,7 +139,7 @@ fn ac_m6_42_2_failed_overdue_card_keeps_the_failed_line() {
     let backup = sample_backup();
     let clock = kestic_core::clock::FakeClock::new(NOW - time::Duration::days(1));
     let mut failed = Run::new_backup(&clock, &backup).expect("run");
-    failed.status = RunStatus::Error;
+    failed.finish_error(&clock, Some(1), None).expect("error");
     let summary = overdue_summary(&backup, Some(&failed), Some(NOW - time::Duration::days(3)));
     let (text, icon, _) = format_backup_status(&summary, None, NOW, 7);
     assert!(text.starts_with("Failed: "), "{text}");
@@ -150,8 +153,8 @@ fn manual_only_summary(days_ago: i64) -> BackupSummaryDto {
     let finished = NOW - time::Duration::days(days_ago);
     let clock = kestic_core::clock::FakeClock::new(finished - time::Duration::minutes(1));
     let mut run = Run::new_backup(&clock, &backup).expect("run");
-    run.status = RunStatus::Ok;
-    run.finished_at = Some(finished);
+    clock.advance(std::time::Duration::from_secs(60));
+    run.finish_ok(&clock, Some(0)).expect("ok");
     let mut summary = overdue_summary(&backup, Some(&run), Some(finished));
     summary.is_overdue = false;
     summary.missed_slots_count = 0;
@@ -236,7 +239,7 @@ fn warning_summary(unreadable: &[&str]) -> BackupSummaryDto {
     let backup = sample_backup();
     let clock = kestic_core::clock::FakeClock::new(NOW - time::Duration::minutes(5));
     let mut run = Run::new_backup(&clock, &backup).expect("run");
-    run.status = RunStatus::Warning;
+    run.finish_warning(&clock, Some(3), None).expect("warning");
     let mut summary = overdue_summary(&backup, Some(&run), Some(NOW - time::Duration::days(1)));
     summary.is_overdue = false;
     summary.missed_slots_count = 0;
@@ -281,7 +284,7 @@ fn ac_m6_45_1_a_run_detail_uses_the_same_sentence() {
 /// A summary of `backup` whose newest run `last_run` succeeded, with `missing` as
 /// `last_snapshot_missing`.
 fn backed_up_summary(backup: &Backup, last_run: &Run, missing: bool) -> BackupSummaryDto {
-    let mut summary = overdue_summary(backup, Some(last_run), last_run.finished_at);
+    let mut summary = overdue_summary(backup, Some(last_run), last_run.finished_at());
     summary.is_overdue = false;
     summary.missed_slots_count = 0;
     summary.last_snapshot_missing = missing;
@@ -295,8 +298,7 @@ fn ac_m6_42_1_e_card_shows_snapshot_missing_instead_of_backed_up() {
     let backup = sample_backup();
     let clock = kestic_core::clock::FakeClock::new(NOW - time::Duration::hours(2));
     let mut run = Run::new_backup(&clock, &backup).expect("run");
-    run.status = RunStatus::Ok;
-    run.finished_at = Some(run.started_at);
+    run.finish_ok(&clock, Some(0)).expect("ok");
 
     let (text, icon, colour) =
         format_backup_status(&backed_up_summary(&backup, &run, true), None, NOW, 7);
@@ -338,7 +340,7 @@ fn ac_m6_42_1_e_card_shows_snapshot_missing_instead_of_backed_up() {
     );
     assert_eq!(
         backup_status_tooltip(&backed_up_summary(&backup, &run, true), &icon),
-        format_exact_unix(run.finished_at.map(time::OffsetDateTime::unix_timestamp)),
+        format_exact_unix(run.finished_at().map(time::OffsetDateTime::unix_timestamp)),
         "(h) the tooltip gives the exact time of the newest snapshot still there"
     );
 
@@ -379,7 +381,7 @@ fn issue_376_2_meta_run_status_and_list_title() {
         Some(backup.id.clone()),
     )
     .expect("meta run");
-    backup_meta.finish(&clock, RunStatus::Ok, Some(0));
+    backup_meta.finish_ok(&clock, Some(0)).expect("ok");
 
     assert_eq!(
         format_run_kind_name(&backup_meta, Some("Documents"), "Vault"),
@@ -387,12 +389,12 @@ fn issue_376_2_meta_run_status_and_list_title() {
         "saved backup meta run has its own list title"
     );
     assert_eq!(
-        format_run_status(&backup_meta.kind, RunStatus::Ok).0,
+        format_run_status(&backup_meta.kind(), RunStatus::Ok).0,
         "Saved",
         "saved meta run status is Saved"
     );
     assert_eq!(
-        format_run_status(&backup_meta.kind, RunStatus::Pending).0,
+        format_run_status(&backup_meta.kind(), RunStatus::Pending).0,
         "Waiting",
         "pending meta run status is Waiting"
     );
@@ -421,9 +423,9 @@ fn interrupted_summary(
     let backup = sample_backup();
     let clock = kestic_core::clock::FakeClock::new(NOW - time::Duration::minutes(5));
     let mut run = Run::new_backup(&clock, &backup).expect("run");
-    run.status = RunStatus::Interrupted;
-    run.interruption_reason = reason;
-    run.summary_message = summary_message.map(str::to_string);
+    run.finish_interrupted(&clock, None, reason)
+        .expect("interrupted");
+    run.set_summary_message(summary_message.map(str::to_string));
     let mut summary = overdue_summary(&backup, Some(&run), Some(NOW - time::Duration::days(1)));
     summary.is_overdue = false;
     summary.missed_slots_count = 0;
@@ -586,38 +588,38 @@ fn issue_497_restore_run_status() {
     let backup = sample_backup();
     let restore = Run::new_restore(&clock, backup.destination_id, Some(backup.id)).expect("run");
 
-    let (ok_text, ok_icon, ok_color) = format_run_status(&restore.kind, RunStatus::Ok);
+    let (ok_text, ok_icon, ok_color) = format_run_status(&restore.kind(), RunStatus::Ok);
     assert_eq!(ok_text, "Restored", "(a) Ok restore status text");
     assert_eq!(ok_icon, "state-ok", "(a) Ok restore icon");
     assert_eq!(ok_color, "positive", "(a) Ok restore color");
 
     assert_eq!(
-        format_run_status(&restore.kind, RunStatus::Running),
+        format_run_status(&restore.kind(), RunStatus::Running),
         ("Running".to_string(), "state-sync", "highlight"),
         "(a) Running restore matches other run kinds"
     );
     assert_eq!(
-        format_run_status(&restore.kind, RunStatus::Pending).0,
+        format_run_status(&restore.kind(), RunStatus::Pending).0,
         "Waiting",
         "(a) Pending restore"
     );
     assert_eq!(
-        format_run_status(&restore.kind, RunStatus::Warning).0,
+        format_run_status(&restore.kind(), RunStatus::Warning).0,
         "Warning",
         "(a) Warning restore"
     );
     assert_eq!(
-        format_run_status(&restore.kind, RunStatus::Error).0,
+        format_run_status(&restore.kind(), RunStatus::Error).0,
         "Failed",
         "(a) Error restore"
     );
     assert_eq!(
-        format_run_status(&restore.kind, RunStatus::Cancelled).0,
+        format_run_status(&restore.kind(), RunStatus::Cancelled).0,
         "Cancelled",
         "(a) Cancelled restore"
     );
     assert_eq!(
-        format_run_status(&restore.kind, RunStatus::Interrupted).0,
+        format_run_status(&restore.kind(), RunStatus::Interrupted).0,
         "Interrupted",
         "(a) Interrupted restore"
     );

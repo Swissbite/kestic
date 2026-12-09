@@ -80,8 +80,8 @@ fn ac_m6_04_gui_meta_pending_and_history() {
             wait_for_state(client, WRITE_TIMEOUT, "initial metadata run", |s| {
                 !backup_summary(s, &backup.id).meta_pending
                     && s.recent_runs.iter().any(|r| {
-                        matches!(&r.kind, RunKind::Meta { backup_id: Some(b) } if b == &backup.id)
-                            && r.status == RunStatus::Ok
+                        matches!(r.kind(), RunKind::Meta { backup_id: Some(b) } if b == backup.id)
+                            && r.status() == RunStatus::Ok
                     })
             });
 
@@ -91,11 +91,12 @@ fn ac_m6_04_gui_meta_pending_and_history() {
                 .recent_runs
                 .into_iter()
                 .find(|r| {
-                    matches!(&r.kind, RunKind::Meta { backup_id: Some(b) } if b == &backup.id)
-                        && r.status == RunStatus::Ok
+                    matches!(r.kind(), RunKind::Meta { backup_id: Some(b) } if b == backup.id)
+                        && r.status() == RunStatus::Ok
                 })
                 .expect("meta run")
-                .id;
+                .id()
+                .clone();
 
             client
                 .pause_backup(backup.id.as_str(), &PauseDuration::Hours { hours: 1 })

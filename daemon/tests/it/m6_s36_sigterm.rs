@@ -249,7 +249,7 @@ fn ac_m6_36_1_sigterm_ends_a_backup_cleanly() {
                     .next()
                     .expect("the backup's run");
                 let log = run
-                    .log_path
+                    .log_path()
                     .as_ref()
                     .and_then(|p| fs::read_to_string(p).ok())
                     .unwrap_or_default();
@@ -272,19 +272,19 @@ fn ac_m6_36_1_sigterm_ends_a_backup_cleanly() {
                 );
                 // (c) interrupted with an end time, written by the ending daemon.
                 assert_eq!(
-                    run.status,
+                    run.status(),
                     RunStatus::Interrupted,
                     "AC-M6-36-1 (c) ({})",
                     variant.label
                 );
                 assert_eq!(
-                    run.interruption_reason,
+                    run.interruption_reason(),
                     Some(kestic_i18n::codes::InterruptionReason::Stop),
                     "AC-M6-36-1 (c): stop interruption_reason ({})",
                     variant.label
                 );
                 assert!(
-                    run.finished_at.is_some(),
+                    run.finished_at().is_some(),
                     "AC-M6-36-1 (c): end time ({})",
                     variant.label
                 );
@@ -306,10 +306,10 @@ fn ac_m6_36_1_sigterm_ends_a_backup_cleanly() {
                 again.wait_ready();
                 wait_until_within(Duration::from_secs(20), "the backup runs again", || {
                     runs_of(&history_runs(&state_dir), |r| {
-                        r.backup_id() == Some(&backup.id) && r.id != run.id
+                        r.backup_id() == Some(&backup.id) && r.id() != run.id()
                     })
                     .iter()
-                    .any(|r| r.status != RunStatus::Pending)
+                    .any(|r| r.status() != RunStatus::Pending)
                 });
                 send_signal(again.pid(), "TERM");
                 let (again_status, _) = wait_exit(&mut again.child, Duration::from_secs(15));
@@ -646,13 +646,13 @@ fn ac_m6_36_2_sigterm_stops_every_restic_process() {
             // gets none.
             let runs = history_runs(&state_dir);
             let maintenance = runs_of(&runs, |r| {
-                r.kind == RunKind::Maintenance && r.destination_id == a.dest.id
+                r.kind() == RunKind::Maintenance && r.destination_id() == &a.dest.id
             });
             let restores_a = runs_of(&runs, |r| {
-                matches!(r.kind, RunKind::Restore { .. }) && r.destination_id == a.dest.id
+                matches!(r.kind(), RunKind::Restore { .. }) && r.destination_id() == &a.dest.id
             });
             let restores_b = runs_of(&runs, |r| {
-                matches!(r.kind, RunKind::Restore { .. }) && r.destination_id == b.dest.id
+                matches!(r.kind(), RunKind::Restore { .. }) && r.destination_id() == &b.dest.id
             });
             let backups_b = runs_of(&runs, |r| r.backup_id() == Some(&b.backup.id));
             for (what, list) in [
@@ -663,17 +663,17 @@ fn ac_m6_36_2_sigterm_stops_every_restic_process() {
             ] {
                 assert_eq!(list.len(), 1, "AC-M6-36-2 (b): one {what} run: {list:?}");
                 assert_eq!(
-                    list[0].status,
+                    list[0].status(),
                     RunStatus::Interrupted,
                     "AC-M6-36-2 (b): {what} interrupted"
                 );
                 assert_eq!(
-                    list[0].interruption_reason,
+                    list[0].interruption_reason(),
                     Some(kestic_i18n::codes::InterruptionReason::Stop),
                     "AC-M6-36-2 (b): {what} stop interruption_reason"
                 );
                 assert!(
-                    list[0].finished_at.is_some(),
+                    list[0].finished_at().is_some(),
                     "AC-M6-36-2 (b): {what} has an end time"
                 );
             }
@@ -735,9 +735,9 @@ fn ac_m6_36_2_e_forget_interrupted_keeps_forget_pending() {
                 r.backup_id() == Some(&fx.backup.id)
             });
             assert_eq!(runs.len(), 1, "{runs:?}");
-            assert_eq!(runs[0].status, RunStatus::Interrupted, "AC-M6-36-2 (e)");
+            assert_eq!(runs[0].status(), RunStatus::Interrupted, "AC-M6-36-2 (e)");
             assert_eq!(
-                runs[0].exit_code,
+                runs[0].exit_code(),
                 Some(0),
                 "precondition: the backup itself ended"
             );
@@ -841,17 +841,17 @@ fn ac_m6_36_3_one_deadline_then_sigkill_of_the_tree() {
             let runs = history_runs(&daemon_paths(root, "S36C").1);
             let slow = runs_of(&runs, |r| r.backup_id() == Some(&first.backup.id));
             let maint = runs_of(&runs, |r| {
-                r.kind == RunKind::Maintenance && r.destination_id == second.dest.id
+                r.kind() == RunKind::Maintenance && r.destination_id() == &second.dest.id
             });
             assert_eq!(slow.len(), 1);
             assert_eq!(
-                slow[0].status,
+                slow[0].status(),
                 RunStatus::Interrupted,
                 "AC-M6-36-3 (d) backup"
             );
             assert_eq!(maint.len(), 1);
             assert_eq!(
-                maint[0].status,
+                maint[0].status(),
                 RunStatus::Interrupted,
                 "AC-M6-36-3 (d) maintenance"
             );
@@ -1080,9 +1080,9 @@ fn issue_482_confirm_quit_interrupts_active_backup_with_stop_reason() {
                 r.backup_id() == Some(&fx.backup.id)
             });
             assert_eq!(runs.len(), 1, "{runs:?}");
-            assert_eq!(runs[0].status, RunStatus::Interrupted, "status");
+            assert_eq!(runs[0].status(), RunStatus::Interrupted, "status");
             assert_eq!(
-                runs[0].interruption_reason,
+                runs[0].interruption_reason(),
                 Some(kestic_i18n::codes::InterruptionReason::Stop),
                 "interruption_reason"
             );
@@ -1265,14 +1265,14 @@ fn run_sftp_cancel_and_sigterm_case(root: &Path, binary: &Path, variant: &Restic
     wait_until_within(Duration::from_secs(20), "cancelled SFTP run ends", || {
         history_runs(&state_dir)
             .iter()
-            .any(|r| r.id.as_str() == cancel_run_id && r.status != RunStatus::Running)
+            .any(|r| r.id().as_str() == cancel_run_id && r.status() != RunStatus::Running)
     });
     let cancel_run = history_runs(&state_dir)
         .into_iter()
-        .find(|r| r.id.as_str() == cancel_run_id)
+        .find(|r| r.id().as_str() == cancel_run_id)
         .expect("cancelled run in history");
     assert_eq!(
-        cancel_run.status,
+        cancel_run.status(),
         RunStatus::Cancelled,
         "#485-1c (cancel): run ends Cancelled ({})",
         variant.label
@@ -1321,16 +1321,16 @@ fn run_sftp_cancel_and_sigterm_case(root: &Path, binary: &Path, variant: &Restic
     }
     let term_run = history_runs(&state_dir)
         .into_iter()
-        .find(|r| r.id.as_str() == term_run_id)
+        .find(|r| r.id().as_str() == term_run_id)
         .expect("interrupted run in history");
     assert_eq!(
-        term_run.status,
+        term_run.status(),
         RunStatus::Interrupted,
         "#485-1c (SIGTERM): run recorded as Interrupted ({})",
         variant.label
     );
     assert!(
-        term_run.finished_at.is_some(),
+        term_run.finished_at().is_some(),
         "#485-1c (SIGTERM): run has end time ({})",
         variant.label
     );

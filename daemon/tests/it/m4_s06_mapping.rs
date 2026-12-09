@@ -69,7 +69,7 @@ fn restore_runs(fx: &RestoreFixture) -> usize {
         .expect("GetState")
         .recent_runs
         .iter()
-        .filter(|r| matches!(r.kind, RunKind::Restore { .. }))
+        .filter(|r| matches!(r.kind(), RunKind::Restore { .. }))
         .count()
 }
 
@@ -116,7 +116,7 @@ fn ac_m4_06_1_restore_lands_in_the_users_home() {
                     Some(&preview_id),
                 )
                 .expect("StartRestore");
-            assert_eq!(fx.wait_run(&run_id).run.status, RunStatus::Ok);
+            assert_eq!(fx.wait_run(&run_id).run.status(), RunStatus::Ok);
             assert_eq!(
                 fs::read_to_string(dokumente.join("a.txt")).expect("a.txt restored"),
                 "hello",
@@ -156,7 +156,7 @@ fn ac_m4_06_2_chosen_folder_wins_over_the_mapping() {
             let run_id = fx
                 .start_restore(&["Dokumente/a.txt"], chosen, RestoreOverwrite::Never, None)
                 .expect("StartRestore");
-            assert_eq!(fx.wait_run(&run_id).run.status, RunStatus::Ok);
+            assert_eq!(fx.wait_run(&run_id).run.status(), RunStatus::Ok);
             assert_eq!(
                 fs::read_to_string(fx.new_dir("chosen").join("a.txt")).expect("a.txt restored"),
                 "hello",
@@ -279,7 +279,7 @@ fn ac_m4_06_4_missing_mapped_folder_is_never_created() {
                     None,
                 )
                 .expect("StartRestore into the chosen folder");
-            assert_eq!(fx.wait_run(&run_id).run.status, RunStatus::Ok);
+            assert_eq!(fx.wait_run(&run_id).run.status(), RunStatus::Ok);
             assert_eq!(
                 fs::read_to_string(chosen.join("a.txt")).expect("a.txt restored"),
                 "hello",

@@ -88,7 +88,7 @@ fn executed(state: &DaemonStateDto, seed: &Seed) -> usize {
         .recent_runs
         .iter()
         .filter(|r| r.backup_id() == Some(&seed.backup.id))
-        .filter(|r| r.id != seed.stuck_run.id && r.status != RunStatus::Pending)
+        .filter(|r| r.id() != seed.stuck_run.id() && r.status() != RunStatus::Pending)
         .count()
 }
 
@@ -119,7 +119,9 @@ fn ac_m3_10_1_daemon_start_catches_up_overdue_backup_once_and_notifies() {
                     backup_summary(s, &seed.backup.id)
                         .last_run
                         .as_ref()
-                        .is_some_and(|r| r.id != seed.stuck_run.id && r.status == RunStatus::Ok)
+                        .is_some_and(|r| {
+                            r.id() != seed.stuck_run.id() && r.status() == RunStatus::Ok
+                        })
                 });
                 settle();
                 let state = client.get_state().expect("GetState");
@@ -204,7 +206,7 @@ fn ac_m3_10_3_daemon_start_marks_running_run_interrupted_before_planning() {
             let sub = variant.sub("M3T3");
             let clock = Arc::new(FakeClock::new(NOW));
             let seed = seed_overdue_backup(root, &variant, &sub, &clock);
-            assert_eq!(seed.stuck_run.status, RunStatus::Running, "precondition");
+            assert_eq!(seed.stuck_run.status(), RunStatus::Running, "precondition");
             let bus = variant.bus_name("M3T3");
             let daemon = spawn_m3_daemon(
                 root,
@@ -213,19 +215,19 @@ fn ac_m3_10_3_daemon_start_marks_running_run_interrupted_before_planning() {
 
             let detail = daemon
                 .client
-                .get_run_detail(seed.stuck_run.id.as_str())
+                .get_run_detail(seed.stuck_run.id().as_str())
                 .expect("GetRunDetail");
             assert_eq!(
-                detail.run.status,
+                detail.run.status(),
                 RunStatus::Interrupted,
                 "the stuck run is interrupted at daemon start"
             );
             let persisted = RunHistory::open(&daemon.state_dir)
                 .expect("open history")
-                .get_run(&seed.stuck_run.id)
+                .get_run(&seed.stuck_run.id())
                 .expect("query")
                 .expect("run persisted");
-            assert_eq!(persisted.status, RunStatus::Interrupted, "persisted");
+            assert_eq!(persisted.status(), RunStatus::Interrupted, "persisted");
             daemon.stop();
         },
     );
@@ -281,7 +283,7 @@ fn ac_m3_01_8_saved_schedules_count_from_the_change() {
                 backup_summary(s, &ran.id)
                     .last_run
                     .as_ref()
-                    .is_some_and(|r| r.status == RunStatus::Ok)
+                    .is_some_and(|r| r.status() == RunStatus::Ok)
             });
             settle();
 

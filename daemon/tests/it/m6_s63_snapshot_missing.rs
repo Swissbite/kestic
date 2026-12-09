@@ -86,7 +86,7 @@ impl Fixture {
 
     /// Runs «Home» through the daemon and returns the snapshot ID its run recorded.
     fn back_up(&self, label: &str) -> String {
-        let before = self.summary().last_run.map(|r| r.id);
+        let before = self.summary().last_run.map(|r| r.id().clone());
         // The run times come from the daemon's clock, the snapshot time from restic's.
         if !self.scheduler {
             self.rig.clock.set(OffsetDateTime::now_utc());
@@ -104,13 +104,13 @@ impl Fixture {
                 backup_summary(s, &self.home.id)
                     .last_run
                     .as_ref()
-                    .is_some_and(|r| Some(&r.id) != before.as_ref() && r.status == RunStatus::Ok)
+                    .is_some_and(|r| Some(r.id()) != before.as_ref() && r.status() == RunStatus::Ok)
             },
         );
         backup_summary(&state, &self.home.id)
             .last_run
             .as_ref()
-            .and_then(|r| r.stats.as_ref())
+            .and_then(|r| r.stats())
             .and_then(|s| s.snapshot_id.clone())
             .expect("the backup run recorded its snapshot ID")
     }
@@ -360,7 +360,7 @@ fn ac_m6_42_1_g_scheduler_backs_up_again_while_the_snapshot_is_missing() {
                         v.label
                     );
 
-                    let before = fx.summary().last_run.map(|r| r.id);
+                    let before = fx.summary().last_run.map(|r| r.id().clone());
                     fx.list_backup();
                     let state = wait_for_state(
                         &fx.rig.daemon.client,
@@ -371,7 +371,7 @@ fn ac_m6_42_1_g_scheduler_backs_up_again_while_the_snapshot_is_missing() {
                                 .last_run
                                 .as_ref()
                                 .is_some_and(|r| {
-                                    Some(&r.id) != before.as_ref() && r.status == RunStatus::Ok
+                                    Some(r.id()) != before.as_ref() && r.status() == RunStatus::Ok
                                 })
                         },
                     );

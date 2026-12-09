@@ -64,7 +64,7 @@ fn card_and_tray(root: &Path, lang: &str, tray_prefix: &str) -> (Card, String) {
             b.active_run.is_none()
                 && b.last_run
                     .as_ref()
-                    .is_some_and(|run| run.status == RunStatus::Ok)
+                    .is_some_and(|run| run.status() == RunStatus::Ok)
         },
     );
 

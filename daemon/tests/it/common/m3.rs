@@ -491,8 +491,10 @@ where
                     b.is_paused,
                     b.is_overdue,
                     b.has_error,
-                    b.active_run.as_ref().map(|r| &r.status),
-                    b.last_run.as_ref().map(|r| (&r.status, &r.summary_message)),
+                    b.active_run.as_ref().map(|r| r.status()),
+                    b.last_run
+                        .as_ref()
+                        .map(|r| (r.status(), r.summary_message())),
                 ))
                 .collect::<Vec<_>>()
         )
@@ -731,7 +733,7 @@ pub fn executed_runs(state: &DaemonStateDto, bid: &BackupId) -> usize {
         .recent_runs
         .iter()
         .filter(|r| r.backup_id() == Some(bid))
-        .filter(|r| !matches!(r.status, RunStatus::Pending))
+        .filter(|r| !matches!(r.status(), RunStatus::Pending))
         .count()
 }
 
@@ -833,9 +835,15 @@ pub fn add_local_destination(
     )
     .expect("dest");
     configure(&mut dest);
+    let custom_maintenance = dest.maintenance.clone();
     client
         .add_destination(&dest, "connect", &repo.password, &BackendSecrets::default())
         .expect("add destination");
+    if custom_maintenance != kestic_core::model::MaintenanceSchedule::default() {
+        client
+            .update_destination_maintenance(dest.id.as_str(), &custom_maintenance)
+            .expect("update destination maintenance");
+    }
     (dest, repo.password)
 }
 

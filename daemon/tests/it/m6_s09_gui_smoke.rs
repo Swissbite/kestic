@@ -32,7 +32,7 @@ fn run_home_once(r: &M3Rig, home: &Backup) {
     let before = backup_summary(&r.daemon.client.get_state().expect("state"), &home.id)
         .last_run
         .as_ref()
-        .map(|run| run.id.clone());
+        .map(|run| run.id().clone());
     r.daemon
         .client
         .start_backup(home.id.as_str())
@@ -40,10 +40,9 @@ fn run_home_once(r: &M3Rig, home: &Backup) {
     wait_for_state(&r.daemon.client, Duration::from_secs(30), "Home ran", |s| {
         let summary = backup_summary(s, &home.id);
         summary.active_run.is_none()
-            && summary
-                .last_run
-                .as_ref()
-                .is_some_and(|run| run.status == RunStatus::Ok && Some(run.id.clone()) != before)
+            && summary.last_run.as_ref().is_some_and(|run| {
+                run.status() == RunStatus::Ok && Some(run.id().clone()) != before
+            })
     });
 }
 

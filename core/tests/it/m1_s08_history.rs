@@ -34,15 +34,16 @@ fn ac_m1_08_1_08_2_08_3_sqlite_history_redacted_logs_and_commands() {
     let (repo_pw, rest_pw) = (repo_pw_text.as_str(), rest_pw_text.as_str());
 
     clock.advance(Duration::from_secs(42));
-    run.finish(&clock, RunStatus::Ok, Some(0));
-    run.summary_message = Some(format!("Done without leaking {repo_pw}"));
-    run.stats = Some(RunStats {
+    run.finish_ok(&clock, Some(0)).expect("finish ok");
+    run.set_summary_message(Some(format!("Done without leaking {repo_pw}")));
+    run.set_backup_stats(RunStats {
         files_new: 5,
         total_files_processed: 10,
         snapshot_id: Some("a1b2c3d4".to_string()),
         ..RunStats::default()
-    });
-    run.commands.push(CommandRecord {
+    })
+    .expect("backup stats");
+    run.push_command(CommandRecord {
         executable: "/usr/bin/restic".to_string(),
         args: vec![
             "-r".to_string(),
@@ -64,7 +65,7 @@ fn ac_m1_08_1_08_2_08_3_sqlite_history_redacted_logs_and_commands() {
         let mut history = RunHistory::open(&state_dir).expect("open history");
         let log_path = history
             .write_redacted_log(
-                &run.id,
+                run.id(),
                 &[
                     format!("debug using {repo_pw} and {rest_pw}"),
                     "snapshot a1b2c3d4 saved".to_string(),
@@ -72,7 +73,7 @@ fn ac_m1_08_1_08_2_08_3_sqlite_history_redacted_logs_and_commands() {
                 &[repo_pw, rest_pw],
             )
             .expect("write log");
-        run.log_path = Some(log_path);
+        run.set_log_path(Some(log_path));
         history
             .upsert_run(&run, &[repo_pw, rest_pw])
             .expect("upsert run");
@@ -83,23 +84,22 @@ fn ac_m1_08_1_08_2_08_3_sqlite_history_redacted_logs_and_commands() {
     let runs = reopened.list_runs().expect("list runs");
     assert_eq!(runs.len(), 1);
     let loaded = &runs[0];
-    assert_eq!(loaded.id, run.id);
-    assert_eq!(loaded.status, RunStatus::Ok);
-    assert_eq!(loaded.exit_code, Some(0));
-    assert_eq!(loaded.duration_ms, Some(42_000));
-    assert_eq!(loaded.commands.len(), 1);
-    assert_eq!(loaded.commands[0].executable, "/usr/bin/restic");
-    assert_eq!(loaded.commands[0].exit_code, 0);
-    assert_eq!(loaded.commands[0].duration_ms, 42_000);
+    assert_eq!(loaded.id(), run.id());
+    assert_eq!(loaded.status(), RunStatus::Ok);
+    assert_eq!(loaded.exit_code(), Some(0));
+    assert_eq!(loaded.duration_ms(), Some(42_000));
+    assert_eq!(loaded.commands().len(), 1);
+    assert_eq!(loaded.commands()[0].executable, "/usr/bin/restic");
+    assert_eq!(loaded.commands()[0].exit_code, 0);
+    assert_eq!(loaded.commands()[0].duration_ms, 42_000);
 
     // AC-M1-08-2: Zero secret leaks in summary or log file.
     assert_no_secret(
-        loaded.summary_message.as_deref().expect("summary"),
+        loaded.summary_message().expect("summary"),
         repo_pw,
         "loaded summary (repo password)",
     );
-    let log_text =
-        fs::read_to_string(loaded.log_path.as_ref().expect("log path")).expect("read log file");
+    let log_text = fs::read_to_string(loaded.log_path().expect("log path")).expect("read log file");
     assert_no_secret(&log_text, repo_pw, "log file (repo password)");
     assert_no_secret(&log_text, rest_pw, "log file (REST password)");
     // The SQLite file itself (and its write-ahead log) holds neither secret.
@@ -142,25 +142,25 @@ fn ac_m1_08_4_log_retention_deletes_only_logs_older_than_90_days_and_outside_las
         let ts = now - time::Duration::days(age_days);
         clock.set(ts);
         let mut run = Run::new_backup(&clock, &backup).expect("old run");
-        run.finish(&clock, RunStatus::Ok, Some(0));
+        run.finish_ok(&clock, Some(0)).expect("finish ok");
         let log_path = history
-            .write_redacted_log(&run.id, &[format!("log age {age_days}d")], &[])
+            .write_redacted_log(run.id(), &[format!("log age {age_days}d")], &[])
             .expect("log");
-        run.log_path = Some(log_path);
+        run.set_log_path(Some(log_path));
         history.upsert_run(&run, &[]).expect("upsert");
-        created_ids.push((age_days, run.id));
+        created_ids.push((age_days, run.id().clone()));
     }
     for age_days in 0..90 {
         let ts = now - time::Duration::days(age_days);
         clock.set(ts);
         let mut run = Run::new_backup(&clock, &backup).expect("recent run");
-        run.finish(&clock, RunStatus::Ok, Some(0));
+        run.finish_ok(&clock, Some(0)).expect("finish ok");
         let log_path = history
-            .write_redacted_log(&run.id, &[format!("log age {age_days}d")], &[])
+            .write_redacted_log(run.id(), &[format!("log age {age_days}d")], &[])
             .expect("log");
-        run.log_path = Some(log_path);
+        run.set_log_path(Some(log_path));
         history.upsert_run(&run, &[]).expect("upsert");
-        created_ids.push((age_days, run.id));
+        created_ids.push((age_days, run.id().clone()));
     }
 
     clock.set(now);
@@ -191,7 +191,7 @@ fn ac_m1_10_2_running_runs_become_interrupted_on_startup() {
     let backup = Backup::new("Home", Source::folder("/home/alice"), dest.id).expect("bk");
 
     let run = Run::new_backup(&clock, &backup).expect("running run");
-    assert_eq!(run.status, RunStatus::Running);
+    assert_eq!(run.status(), RunStatus::Running);
 
     {
         let mut history = RunHistory::open(&state_dir).expect("open");
@@ -205,10 +205,13 @@ fn ac_m1_10_2_running_runs_become_interrupted_on_startup() {
         .expect("mark interrupted");
     assert_eq!(updated, 1);
 
-    let loaded = history.get_run(&run.id).expect("get").expect("exists");
-    assert_eq!(loaded.status, RunStatus::Interrupted);
-    assert_eq!(loaded.interruption_reason, None);
-    assert_eq!(loaded.finished_at, Some(datetime!(2026-12-01 08:05:00 UTC)));
+    let loaded = history.get_run(run.id()).expect("get").expect("exists");
+    assert_eq!(loaded.status(), RunStatus::Interrupted);
+    assert_eq!(loaded.interruption_reason(), None);
+    assert_eq!(
+        loaded.finished_at(),
+        Some(datetime!(2026-12-01 08:05:00 UTC))
+    );
 }
 
 /// Issue #482: `interruption_reason` round-trips through SQLite for `Sleep`, `Stop`, and `None`.
@@ -237,10 +240,10 @@ fn issue_482_interruption_reason_persists_in_history() {
         None,
     ] {
         let mut run = Run::new_backup(&clock, &backup).expect("run");
-        run.status = RunStatus::Interrupted;
-        run.interruption_reason = reason;
+        run.finish_interrupted(&clock, None, reason)
+            .expect("finish interrupted");
         history.upsert_run(&run, &[]).expect("upsert");
-        ids.push((run.id, reason));
+        ids.push((run.id().clone(), reason));
         clock.advance(Duration::from_secs(60));
     }
     drop(history);
@@ -249,15 +252,17 @@ fn issue_482_interruption_reason_persists_in_history() {
     for (id, expected) in &ids {
         let loaded = reopened.get_run(id).expect("get").expect("run exists");
         assert_eq!(
-            loaded.interruption_reason, *expected,
+            loaded.interruption_reason(),
+            *expected,
             "get_run {expected:?}"
         );
     }
     let listed = reopened.list_runs().expect("list_runs");
     for (id, expected) in &ids {
-        let found = listed.iter().find(|r| r.id == *id).expect("listed");
+        let found = listed.iter().find(|r| r.id() == id).expect("listed");
         assert_eq!(
-            found.interruption_reason, *expected,
+            found.interruption_reason(),
+            *expected,
             "list_runs {expected:?}"
         );
     }
@@ -283,8 +288,13 @@ fn issue_482_mark_interrupted_on_shutdown_sets_stop_reason() {
     let backup = Backup::new("Home", Source::folder("/home/alice"), dest.id.clone()).expect("bk");
 
     let running = Run::new_backup(&clock, &backup).expect("running");
-    let mut pending_restore = Run::new_restore(&clock, dest.id, None).expect("restore");
-    pending_restore.status = RunStatus::Pending;
+    let pending_restore = Run::new_pending_restore(
+        &clock,
+        dest.id,
+        None,
+        kestic_core::model::PendingReason::Queued,
+    )
+    .expect("restore");
 
     let mut history = RunHistory::open(&state_dir).expect("open");
     history.upsert_run(&running, &[]).expect("save running");
@@ -298,12 +308,12 @@ fn issue_482_mark_interrupted_on_shutdown_sets_stop_reason() {
         .expect("mark shutdown");
     assert_eq!(changed, 2);
 
-    for id in [&running.id, &pending_restore.id] {
+    for id in [running.id(), pending_restore.id()] {
         let loaded = history.get_run(id).expect("get").expect("exists");
-        assert_eq!(loaded.status, RunStatus::Interrupted);
-        assert_eq!(loaded.interruption_reason, Some(InterruptionReason::Stop));
+        assert_eq!(loaded.status(), RunStatus::Interrupted);
+        assert_eq!(loaded.interruption_reason(), Some(InterruptionReason::Stop));
         assert_eq!(
-            loaded.summary_message.as_deref(),
+            loaded.summary_message(),
             Some("Interrupted because Kestic was stopped")
         );
     }
@@ -338,8 +348,8 @@ fn issue_482_v9_migration_and_unknown_interruption_reason() {
         .get_run(&run_id)
         .expect("get")
         .expect("v9 row exists");
-    assert_eq!(loaded.status, RunStatus::Interrupted);
-    assert_eq!(loaded.interruption_reason, None);
+    assert_eq!(loaded.status(), RunStatus::Interrupted);
+    assert_eq!(loaded.interruption_reason(), None);
 
     // JSON without `interruption_reason` deserializes cleanly as `None`.
     let mut json = serde_json::to_value(&loaded).expect("to_value");
@@ -347,7 +357,7 @@ fn issue_482_v9_migration_and_unknown_interruption_reason() {
         .expect("object")
         .remove("interruption_reason");
     let decoded: Run = serde_json::from_value(json).expect("deserialize without field");
-    assert_eq!(decoded.interruption_reason, None);
+    assert_eq!(decoded.interruption_reason(), None);
 
     // Corrupt / unknown DB value in `interruption_reason` is rejected on read.
     let conn = rusqlite::Connection::open(&db_path).expect("reopen db");

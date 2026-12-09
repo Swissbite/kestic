@@ -180,7 +180,7 @@ fn back_up(daemon: &M3Daemon, backup_id: &BackupId) {
             state
                 .recent_runs
                 .iter()
-                .any(|r| r.id.as_str() == run_id && r.status == RunStatus::Ok)
+                .any(|r| r.id().as_str() == run_id && r.status() == RunStatus::Ok)
         },
     );
 }
@@ -547,7 +547,14 @@ fn m5_09_saving_a_connection_keeps_the_maintenance_schedule() {
                 .iter_mut()
                 .find(|d| d.id == dest.id)
                 .expect("destination")
-                .recovery_kit_key_id = Some("KITKEY01".to_string());
+                .set_active_recovery_kit(
+                    kestic_core::model::ActiveRecoveryKit {
+                        key_id: "KITKEY01".to_string(),
+                        created: None,
+                        user_host: None,
+                    },
+                    None,
+                );
             kestic_core::config::save_config(&config_path, &config).expect("save config");
             let (daemon, _wrapper, _) = spawn(root, &variant, "M5EMNT");
             let client = &daemon.client;
@@ -564,7 +571,7 @@ fn m5_09_saving_a_connection_keeps_the_maintenance_schedule() {
             assert_eq!(after.name, "Disk copy", "the name is saved");
             assert_eq!(after.maintenance, schedule, "the schedule is kept");
             assert_eq!(
-                after.recovery_kit_key_id.as_deref(),
+                after.recovery_kit_key(),
                 Some("KITKEY01"),
                 "the recovery kit key is kept for the same repository"
             );
@@ -577,7 +584,8 @@ fn m5_09_saving_a_connection_keeps_the_maintenance_schedule() {
             assert_eq!(result.outcome, DestinationUpdateOutcome::Saved);
             let renewed = saved(&daemon, &dest);
             assert_eq!(
-                renewed.recovery_kit_key_id, None,
+                renewed.recovery_kit_key(),
+                None,
                 "the key of the old repository is dropped"
             );
             assert_eq!(renewed.maintenance, schedule, "the schedule is kept");

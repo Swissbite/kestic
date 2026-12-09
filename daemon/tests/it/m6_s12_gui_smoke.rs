@@ -82,14 +82,32 @@ fn seed_runs(root: &Path, dest: &Destination, backup: &Backup) -> Seeded {
     let clock = FakeClock::new(datetime!(2026-11-30 09:00:00 UTC));
     let mut write = |mut run: Run, log: Vec<String>, status: RunStatus, exit: i32| -> String {
         let path = history
-            .write_redacted_log(&run.id, &log, &[])
+            .write_redacted_log(&run.id(), &log, &[])
             .expect("write log");
-        run.log_path = Some(path);
+        run.set_log_path(Some(path));
         clock.advance(Duration::from_secs(9));
-        run.finish(&clock, status, Some(exit));
+        match status {
+            RunStatus::Ok => run.finish_ok(&clock, Some(exit)).expect("ok"),
+            RunStatus::Warning => run
+                .finish_warning(&clock, Some(exit), None)
+                .expect("warning"),
+            RunStatus::Error => run.finish_error(&clock, Some(exit), None).expect("error"),
+            RunStatus::Cancelled => run.finish_cancelled(&clock, Some(exit)).expect("cancelled"),
+            RunStatus::Interrupted => run
+                .finish_interrupted(&clock, Some(exit), None)
+                .expect("interrupted"),
+            RunStatus::Pending => run
+                .defer_to_pending(
+                    &clock,
+                    kestic_core::model::PendingReason::Queued,
+                    Some(exit),
+                )
+                .expect("pending"),
+            RunStatus::Running => {}
+        }
         history.upsert_run(&run, &[]).expect("seed run");
         clock.advance(Duration::from_secs(60));
-        run.id.as_str().to_string()
+        run.id().as_str().to_string()
     };
     let backup_run = write(
         Run::new_backup(&clock, backup).expect("run"),
@@ -114,7 +132,8 @@ fn seed_runs(root: &Path, dest: &Destination, backup: &Backup) -> Seeded {
         .collect();
     json_log.push(check.to_string());
     let mut run = Run::new_maintenance(&clock, dest.id.clone()).expect("run");
-    run.maintenance = Some(stats(400_983));
+    run.set_maintenance_stats(stats(400_983))
+        .expect("maintenance stats");
     let clean_up_run = write(run, json_log, RunStatus::Ok, 0);
     let mut text_log: Vec<String> = fixture("prune_restic_0.19.1.txt")
         .lines()
@@ -122,7 +141,8 @@ fn seed_runs(root: &Path, dest: &Destination, backup: &Backup) -> Seeded {
         .collect();
     text_log.push(check.to_string());
     let mut run = Run::new_maintenance(&clock, dest.id.clone()).expect("run");
-    run.maintenance = Some(stats(1_003_857));
+    run.set_maintenance_stats(stats(1_003_857))
+        .expect("maintenance stats");
     let text_clean_up_run = write(run, text_log, RunStatus::Ok, 0);
     Seeded {
         backup_run,

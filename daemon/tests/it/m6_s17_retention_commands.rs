@@ -30,9 +30,9 @@ fn run_to_end(client: &KesticClient, backup_id: &BackupId) -> Run {
         .expect("StartBackup");
     let state = wait_for_state(client, Duration::from_secs(30), "run ended", |s| {
         s.recent_runs.iter().any(|r| {
-            r.id.as_str() == run_id
+            r.id().as_str() == run_id
                 && matches!(
-                    r.status,
+                    r.status(),
                     RunStatus::Ok | RunStatus::Warning | RunStatus::Error
                 )
         })
@@ -40,7 +40,7 @@ fn run_to_end(client: &KesticClient, backup_id: &BackupId) -> Run {
     state
         .recent_runs
         .into_iter()
-        .find(|r| r.id.as_str() == run_id)
+        .find(|r| r.id().as_str() == run_id)
         .expect("ended run")
 }
 
@@ -87,24 +87,28 @@ fn ac_m6_17_4_run_detail_shows_plan_and_forget() {
                 });
 
                 let first = run_to_end(client, &backup.id);
-                assert_eq!(first.status, RunStatus::Ok, "{label}: first run {first:?}");
+                assert_eq!(
+                    first.status(),
+                    RunStatus::Ok,
+                    "{label}: first run {first:?}"
+                );
                 let first_snapshot = first
-                    .stats
+                    .stats()
                     .as_ref()
                     .and_then(|s| s.snapshot_id.clone())
                     .expect("first snapshot ID");
                 fs::write(src_dir.join("data.txt"), "second").expect("change source");
                 let second = run_to_end(client, &backup.id);
                 assert_eq!(
-                    second.status,
+                    second.status(),
                     RunStatus::Ok,
                     "{label}: second run {second:?}"
                 );
 
                 let detail = client
-                    .get_run_detail(second.id.as_str())
+                    .get_run_detail(second.id().as_str())
                     .expect("GetRunDetail");
-                let commands = &detail.run.commands;
+                let commands = &detail.run.commands();
                 assert_eq!(
                     commands.len(),
                     3,
@@ -124,8 +128,8 @@ fn ac_m6_17_4_run_detail_shows_plan_and_forget() {
                     vec![first_snapshot.clone()],
                     "{label}: (a) `forget <id…>` names the removed snapshot"
                 );
-                let started = detail.run.started_at;
-                let finished = detail.run.finished_at.expect("finished run");
+                let started = detail.run.started_at();
+                let finished = detail.run.finished_at().expect("finished run");
                 for cmd in [plan, forget] {
                     assert!(
                         cmd.started_at >= started && cmd.started_at <= finished,
@@ -164,7 +168,7 @@ fn ac_m6_17_4_run_detail_shows_plan_and_forget() {
                     );
                 }
 
-                let run_id: RunId = second.id;
+                let run_id: RunId = second.id().clone();
                 daemon.stop();
                 let (_, state_dir) = daemon_paths(root, &sub);
                 let stored = RunHistory::open(&state_dir)
@@ -173,7 +177,8 @@ fn ac_m6_17_4_run_detail_shows_plan_and_forget() {
                     .expect("read run history")
                     .expect("run in history");
                 assert_eq!(
-                    &stored.commands, commands,
+                    &stored.commands(),
+                    commands,
                     "{label}: (a) the history holds the same calls with time and exit code"
                 );
             }

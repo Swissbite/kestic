@@ -76,7 +76,7 @@ fn run_cancel_check_for_restic(root: &Path, label: &str, restic_bin: &Path) {
             if let CapturedKesticSignal::RunUpdated(json) = s
                 && let Ok(run) = serde_json::from_str::<Run>(json)
             {
-                return run.id.as_str() == run_id && run.status != RunStatus::Running;
+                return run.id().as_str() == run_id && run.status() != RunStatus::Running;
             }
             false
         })
@@ -88,8 +88,8 @@ fn run_cancel_check_for_restic(root: &Path, label: &str, restic_bin: &Path) {
         .find_map(|s| {
             if let CapturedKesticSignal::RunUpdated(json) = s
                 && let Ok(run) = serde_json::from_str::<Run>(json)
-                && run.id.as_str() == run_id
-                && run.status != RunStatus::Running
+                && run.id().as_str() == run_id
+                && run.status() != RunStatus::Running
             {
                 return Some(run);
             }
@@ -97,14 +97,14 @@ fn run_cancel_check_for_restic(root: &Path, label: &str, restic_bin: &Path) {
         })
         .expect("final RunUpdated");
     assert_eq!(
-        final_run.status,
+        final_run.status(),
         RunStatus::Cancelled,
         "[{label}] expected Cancelled status after CancelRun, got {:?}",
-        final_run.status
+        final_run.status()
     );
 
     let detail = client.get_run_detail(&run_id).expect("GetRunDetail");
-    assert_eq!(detail.run.status, RunStatus::Cancelled);
+    assert_eq!(detail.run.status(), RunStatus::Cancelled);
 
     // AC-M1-10-3: SIGTERM causes restic to remove its lock cleanly (0 locks left).
     let locks_out = Command::new(restic_bin)
@@ -174,7 +174,7 @@ fn ac_m1_10_2_preseeded_running_run_transitions_to_interrupted_on_daemon_startup
                 .expect("backup");
             let clock = SystemClock;
             let stale_run = Run::new_backup(&clock, &backup).expect("new running run");
-            assert_eq!(stale_run.status, RunStatus::Running);
+            assert_eq!(stale_run.status(), RunStatus::Running);
 
             {
                 let mut hist = RunHistory::open(&state_dir).expect("open RunHistory");
@@ -190,16 +190,15 @@ fn ac_m1_10_2_preseeded_running_run_transitions_to_interrupted_on_daemon_startup
             let core = DaemonCore::new(&run_cfg).expect("DaemonCore::new");
             let recovered = core
                 .history()
-                .get_run(&stale_run.id)
+                .get_run(&stale_run.id())
                 .expect("get recovered run")
                 .expect("run must exist");
-            assert_eq!(recovered.status, RunStatus::Interrupted);
-            assert!(recovered.finished_at.is_some());
+            assert_eq!(recovered.status(), RunStatus::Interrupted);
+            assert!(recovered.finished_at().is_some());
             drop(core);
 
             // Also verify full run_daemon startup path exposes Interrupted via D-Bus GetRunDetail.
-            let mut stale_run_2 = Run::new_backup(&clock, &backup).expect("second stale run");
-            stale_run_2.status = RunStatus::Running;
+            let stale_run_2 = Run::new_backup(&clock, &backup).expect("second stale run");
             {
                 let mut hist = RunHistory::open(&state_dir).expect("open RunHistory");
                 hist.upsert_run(&stale_run_2, &[])
@@ -214,10 +213,10 @@ fn ac_m1_10_2_preseeded_running_run_transitions_to_interrupted_on_daemon_startup
 
             let client = common::connect_default_client().expect("connect client");
             let detail = client
-                .get_run_detail(stale_run_2.id.as_str())
+                .get_run_detail(stale_run_2.id().as_str())
                 .expect("GetRunDetail");
-            assert_eq!(detail.run.status, RunStatus::Interrupted);
-            assert!(detail.run.finished_at.is_some());
+            assert_eq!(detail.run.status(), RunStatus::Interrupted);
+            assert!(detail.run.finished_at().is_some());
 
             common::stop_daemon(&client, handle);
         },

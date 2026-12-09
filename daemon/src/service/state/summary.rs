@@ -162,8 +162,8 @@ impl DaemonCore {
         claim_guard: Option<&mut DestinationClaimGuard>,
     ) -> ActivatedRun {
         let progress = ActiveRunProgressDto {
-            run_id: new.run.id.as_str().to_string(),
-            kind: run_kind_code(&new.run.kind),
+            run_id: new.run.id().as_str().to_string(),
+            kind: run_kind_code(&new.run.kind()),
             backup_id: new.backup_id.map(|id| id.as_str().to_string()),
             backup_name: new.display_name.to_string(),
             // Maintenance has no percentage; its texts check `backup_id: None` first.
@@ -274,29 +274,30 @@ impl DaemonCore {
             .take(200)
             .cloned()
             .map(|mut run| {
-                let is_empty_restore_warning = matches!(run.kind, RunKind::Restore { .. })
-                    && run.status == RunStatus::Warning
+                let is_empty_restore_warning = matches!(run.kind(), RunKind::Restore { .. })
+                    && run.status() == RunStatus::Warning
                     && run
-                        .restore
-                        .as_ref()
+                        .restore()
                         .is_some_and(|r| r.files_new + r.files_overwritten == 0);
-                if run.error_kind.is_none()
-                    && matches!(run.status, RunStatus::Error | RunStatus::Warning)
+                if run.error_kind().is_none()
+                    && matches!(run.status(), RunStatus::Error | RunStatus::Warning)
                     && !is_empty_restore_warning
                 {
                     let transport =
-                        errors::destination_transport(&self.config, &run.destination_id);
+                        errors::destination_transport(&self.config, run.destination_id());
                     let pending_forget = run
                         .backup_id()
                         .is_some_and(|bid| self.is_pending_forget_cached(bid));
-                    let unreadable = self.caches.run_unreadable.get(&run.id);
+                    let unreadable = self.caches.run_unreadable.get(run.id());
                     let info = extract_last_run_error_info(
                         Some(&run),
                         transport,
                         pending_forget,
                         unreadable,
                     );
-                    run.error_kind = info.error_kind;
+                    if let Some(kind) = info.error_kind {
+                        run.backfill_error_kind(kind);
+                    }
                 }
                 run
             })
@@ -346,7 +347,7 @@ impl DaemonCore {
             .iter()
             .find(|r| {
                 r.is_backup_run_of(&backup.id)
-                    && !matches!(r.status, RunStatus::Pending | RunStatus::Running)
+                    && !matches!(r.status(), RunStatus::Pending | RunStatus::Running)
             })
             .cloned()
             .or_else(|| {
@@ -364,7 +365,7 @@ impl DaemonCore {
             pending_forget,
             last_run
                 .as_ref()
-                .and_then(|r| self.caches.run_unreadable.get(&r.id)),
+                .and_then(|r| self.caches.run_unreadable.get(r.id())),
         );
         if err_info.wrong_password {
             dest_password_rejected.insert(backup.destination_id.clone(), true);
@@ -524,7 +525,7 @@ impl DaemonCore {
             .claims
             .active_runs
             .values()
-            .any(|e| e.run.destination_id == dest.id);
+            .any(|e| e.run.destination_id() == &dest.id);
         let m_eval = evaluate_destination_maintenance(
             &DestinationMaintenanceEvalInput {
                 destination: dest,
@@ -542,15 +543,14 @@ impl DaemonCore {
             .caches
             .runs
             .iter()
-            .find(|r| r.destination_id == dest.id && matches!(r.kind, RunKind::Maintenance))
+            .find(|r| r.destination_id() == &dest.id && matches!(r.kind(), RunKind::Maintenance))
             .cloned();
-        let maintenance_running =
-            self.claims.active_runs.values().any(|e| {
-                e.run.destination_id == dest.id && matches!(e.run.kind, RunKind::Maintenance)
-            });
+        let maintenance_running = self.claims.active_runs.values().any(|e| {
+            e.run.destination_id() == &dest.id && matches!(e.run.kind(), RunKind::Maintenance)
+        });
         let maint_failed = last_maintenance_run
             .as_ref()
-            .is_some_and(|r| r.status == RunStatus::Error);
+            .is_some_and(|r| r.status() == RunStatus::Error);
         let has_problem = !avail.reachable || password_rejected || has_stale_lock || maint_failed;
         let maintenance_pending_reason = (!maintenance_running
             && !is_pause_active(global_pause_raw, now))
@@ -615,10 +615,9 @@ impl DaemonCore {
         let tray_backups = backups
             .iter()
             .map(|b| {
-                let is_running_dest =
-                    self.claims.active_runs.values().any(|r| {
-                        r.run.destination_id == b.backup.destination_id && !r.admits_backup()
-                    });
+                let is_running_dest = self.claims.active_runs.values().any(|r| {
+                    r.run.destination_id() == &b.backup.destination_id && !r.admits_backup()
+                });
                 let label = match b.availability.blocked_reason {
                     Some(reason) if !b.availability.available => {
                         let reason = tr(&reason.message(b.availability.source_status));

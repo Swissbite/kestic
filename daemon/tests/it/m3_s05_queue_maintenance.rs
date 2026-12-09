@@ -146,7 +146,7 @@ fn ac_m3_05_1_backups_on_same_destination_run_sequentially_second_is_queued() {
                         backup_summary(s, id)
                             .last_run
                             .as_ref()
-                            .is_some_and(|r| r.status == RunStatus::Ok)
+                            .is_some_and(|r| r.status() == RunStatus::Ok)
                     })
                 });
                 let kinds: String = rig
@@ -274,7 +274,7 @@ fn ac_m3_05_3_maintenance_waits_for_backup_and_blocks_backups_on_destination() {
                     backup_summary(s, &beta_id)
                         .last_run
                         .as_ref()
-                        .is_some_and(|r| r.status == RunStatus::Ok)
+                        .is_some_and(|r| r.status() == RunStatus::Ok)
                 });
                 // Ordering by log position, not by wall-clock timestamps (CI clocks may step).
                 let log = rig.wrapper.entries();
@@ -325,7 +325,7 @@ fn backup_with_open_forget(
         backup_summary(s, &alpha_id)
             .last_run
             .as_ref()
-            .is_some_and(|r| r.status == RunStatus::Ok)
+            .is_some_and(|r| r.status() == RunStatus::Ok)
     });
     // The second run backs up other content, so forgetting the seed snapshot leaves data to prune.
     fs::write(
@@ -350,7 +350,7 @@ fn backup_with_open_forget(
         backup_summary(s, &alpha_id)
             .last_run
             .as_ref()
-            .is_some_and(|r| r.status == RunStatus::Warning)
+            .is_some_and(|r| r.status() == RunStatus::Warning)
     });
     assert!(
         backup_summary(&warned, &alpha_id).pending_forget,
@@ -496,9 +496,9 @@ fn finding1_maintenance_run_records_removed_snapshots_prune_and_check() {
                     .last_maintenance_run
                     .clone()
                     .expect("last maintenance run");
-                assert_eq!(run.status, RunStatus::Ok, "{}: run ok", variant.label);
+                assert_eq!(run.status(), RunStatus::Ok, "{}: run ok", variant.label);
                 let stats = run
-                    .maintenance
+                    .maintenance()
                     .clone()
                     .expect("maintenance result recorded");
                 assert_eq!(
@@ -525,17 +525,17 @@ fn finding1_maintenance_run_records_removed_snapshots_prune_and_check() {
                     variant.label
                 );
                 let stored = client
-                    .get_run_detail(run.id.as_str())
+                    .get_run_detail(run.id().as_str())
                     .expect("GetRunDetail")
                     .run;
                 assert_eq!(
-                    stored.maintenance,
+                    stored.maintenance(),
                     Some(stats),
                     "{}: (e) GetRunDetail delivers the result",
                     variant.label
                 );
                 let prune_args = stored
-                    .commands
+                    .commands()
                     .iter()
                     .find(|c| c.args.iter().any(|a| a == "prune"))
                     .map(|c| c.args.clone())
@@ -610,8 +610,8 @@ exec "$real" "$@"
                 .last_maintenance_run
                 .clone()
                 .expect("last maintenance run");
-            assert_eq!(run.status, RunStatus::Ok, "(a) run ok");
-            let stats = run.maintenance.expect("maintenance result recorded");
+            assert_eq!(run.status(), RunStatus::Ok, "(a) run ok");
+            let stats = run.maintenance().expect("maintenance result recorded");
             assert!(stats.pruned, "(b) prune recorded");
             assert_eq!(stats.freed_bytes, None, "(c) no freed space");
             rig.daemon.stop();
@@ -751,13 +751,13 @@ fn ac_m3_05_6_check_without_read_data_is_recorded_as_maintenance_run() {
                     .last_maintenance_run
                     .clone()
                     .expect("last maintenance run");
-                assert_eq!(run.kind, RunKind::Maintenance, "{}: (b)", variant.label);
-                assert_eq!(run.status, RunStatus::Ok, "{}: (b)", variant.label);
-                assert_eq!(run.destination_id, dest.id, "{}: (b)", variant.label);
+                assert_eq!(run.kind(), RunKind::Maintenance, "{}: (b)", variant.label);
+                assert_eq!(run.status(), RunStatus::Ok, "{}: (b)", variant.label);
+                assert_eq!(run.destination_id(), &dest.id, "{}: (b)", variant.label);
                 assert!(
                     done.recent_runs
                         .iter()
-                        .any(|r| r.id == run.id && r.kind == RunKind::Maintenance),
+                        .any(|r| r.id() == run.id() && r.kind() == RunKind::Maintenance),
                     "{}: (b) maintenance run listed in the history",
                     variant.label
                 );
@@ -785,7 +785,7 @@ fn ac_m3_05_8_prune_preview_under_non_exclusive_lock_uses_no_lock() {
                     backup_summary(s, &fx.backup.id)
                         .last_run
                         .as_ref()
-                        .is_some_and(|r| r.status == RunStatus::Ok)
+                        .is_some_and(|r| r.status() == RunStatus::Ok)
                 });
 
                 let mut cmd = restic_repo_cmd(

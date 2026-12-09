@@ -135,7 +135,7 @@ fn status_rows_env(root: &Path) -> (M3Rig, StdFakes) {
             backup_summary(s, &ok_id)
                 .last_run
                 .as_ref()
-                .is_some_and(|r| r.status == RunStatus::Ok)
+                .is_some_and(|r| r.status() == RunStatus::Ok)
                 && backup_summary(s, &ok_id).active_run.is_none()
         },
     );
@@ -286,8 +286,10 @@ fn pause_all_fixture(root: &Path) -> PauseAllFixture {
     )
     .expect("locked");
     let mut err_run = Run::new_backup(&seed_clock, &locked).expect("err run");
-    err_run.summary_message = Some("wrong password or no key found".to_string());
-    err_run.finish(&seed_clock, RunStatus::Error, Some(12));
+    err_run.set_summary_message(Some("wrong password or no key found".to_string()));
+    err_run
+        .finish_error(&seed_clock, Some(12), None)
+        .expect("finish error");
     {
         let mut history =
             RunHistory::open(&root.join("state").join("kestic")).expect("open history");
@@ -321,7 +323,7 @@ fn pause_all_fixture(root: &Path) -> PauseAllFixture {
         _fakes: fakes,
         docs_id,
         locked_id,
-        locked_run_id: err_run.id.clone(),
+        locked_run_id: err_run.id().clone(),
     }
 }
 
@@ -371,11 +373,11 @@ fn m3_08_6_back_up_all_skips_error_and_unavailable_backups() {
                         && backup_summary(s, &fixture.docs_id)
                             .last_run
                             .as_ref()
-                            .is_some_and(|r| r.status == RunStatus::Ok)
+                            .is_some_and(|r| r.status() == RunStatus::Ok)
                 });
                 let locked_run = backup_summary(&state, &fixture.locked_id).last_run.as_ref();
                 assert_eq!(
-                    locked_run.map(|r| r.id.clone()),
+                    locked_run.map(|r| r.id().clone()),
                     Some(fixture.locked_run_id.clone()),
                     "(a) the permanent-error backup must not start a new run"
                 );
@@ -411,8 +413,10 @@ fn m3_08_5_exit12_replaces_back_up_now_in_overview_and_detail() {
             let b0_id = b0.id.clone();
             // Seed the Exit-12 run BEFORE the daemon starts so it loads `has_error` cleanly.
             let mut err_run = Run::new_backup(&clock, &b0).expect("err run");
-            err_run.summary_message = Some("wrong password or no key found".to_string());
-            err_run.finish(&clock, RunStatus::Error, Some(12));
+            err_run.set_summary_message(Some("wrong password or no key found".to_string()));
+            err_run
+                .finish_error(&clock, Some(12), None)
+                .expect("finish error");
             {
                 let mut history =
                     RunHistory::open(&root.join("state").join("kestic")).expect("open history");
@@ -458,7 +462,7 @@ fn m3_08_5_exit12_replaces_back_up_now_in_overview_and_detail() {
                         && backup_summary(s, &b1_id)
                             .last_run
                             .as_ref()
-                            .is_some_and(|r| r.status == RunStatus::Ok)
+                            .is_some_and(|r| r.status() == RunStatus::Ok)
                 },
             );
             rig.daemon.stop();
@@ -1002,7 +1006,7 @@ fn ac_m3_05_9_maintenance_run_detail_shows_steps_freed_space_and_check_result() 
             )
             .expect("backup");
             let mut run = Run::new_maintenance(&seed_clock, dest.id.clone()).expect("run");
-            run.maintenance = Some(MaintenanceStats {
+            run.set_maintenance_stats(MaintenanceStats {
                 forgets: vec![MaintenanceForget {
                     backup_id: docs.id.clone(),
                     removed_snapshots: Some(2),
@@ -1011,9 +1015,10 @@ fn ac_m3_05_9_maintenance_run_detail_shows_steps_freed_space_and_check_result() 
                 freed_bytes: Some(1_262_485),
                 checked: true,
                 check: Some(CheckSummary::default()),
-            });
+            })
+            .expect("maintenance stats");
             seed_clock.advance(Duration::from_secs(6));
-            run.finish(&seed_clock, RunStatus::Ok, Some(0));
+            run.finish_ok(&seed_clock, Some(0)).expect("finish ok");
             RunHistory::open(&root.join("state").join("kestic"))
                 .expect("open history")
                 .upsert_run(&run, &[])
@@ -1501,7 +1506,7 @@ fn ac_m6_13_5_c_error_help_actions_open_matching_doc_targets() {
                     backup_summary(s, &cert_id)
                         .last_run
                         .as_ref()
-                        .is_some_and(|r| r.status == RunStatus::Error)
+                        .is_some_and(|r| r.status() == RunStatus::Error)
                 },
             );
 
@@ -1522,7 +1527,7 @@ fn ac_m6_13_5_c_error_help_actions_open_matching_doc_targets() {
                     backup_summary(s, &warn_id)
                         .last_run
                         .as_ref()
-                        .is_some_and(|r| r.status == RunStatus::Warning)
+                        .is_some_and(|r| r.status() == RunStatus::Warning)
                 },
             );
 

@@ -291,12 +291,12 @@ pub(crate) fn adopt_backups_async(
             Some(&mut start.claim),
         );
         // `restic tag` takes the exclusive lock: nothing else starts on the destination.
-        if let Some(entry) = guard.claims.active_runs.get_mut(&run.id) {
+        if let Some(entry) = guard.claims.active_runs.get_mut(run.id()) {
             entry.exclusive = true;
         }
         (run, activated)
     };
-    let run_id = run.id.as_str().to_string();
+    let run_id = run.id().as_str().to_string();
     let worker = AdoptWorker {
         shared: Arc::clone(shared),
         run,
@@ -342,7 +342,7 @@ impl AdoptWorker {
                 runtime: &runtime,
                 cancel: Some(&self.cancel),
                 extra_env: &[],
-                recovery_kit_key_id: self.dest.recovery_kit_key_id.as_deref(),
+                recovery_kit_key_id: self.dest.recovery_kit_key(),
                 may_forget: &may_forget,
             },
             configured: &configured,
@@ -350,7 +350,7 @@ impl AdoptWorker {
             on_adopted: &mut on_adopted,
         };
         let outcome = execute_adoption(&self.ids, &self.dest, &mut access);
-        let interruption = shared.lock_unpoisoned().run_interruption(&self.run.id);
+        let interruption = shared.lock_unpoisoned().run_interruption(self.run.id());
         let status = adopt_run_status(
             &outcome,
             self.ids.len(),
@@ -379,27 +379,31 @@ impl AdoptWorker {
     ) {
         let mut logs = Vec::new();
         for res in &outcome.results {
-            self.run.commands.push(res.command_record.clone());
+            self.run.push_command(res.command_record.clone());
             logs.extend(res.timed_log_lines());
         }
         let mut exit_code = outcome.results.last().map(|res| res.exit_code);
+        let mut error_kind = None;
         if let Some(err) = &outcome.error {
             let message = redact_secrets(&localized_backup_run_error(err), secrets);
             logs.push(kestic_error_line(self.deps.clock.now_utc(), &message));
-            self.run.summary_message = Some(message);
+            self.run.set_summary_message(Some(message));
             if status == RunStatus::Error {
-                self.run.error_kind = Some(backup_run_error_kind(err));
+                error_kind = Some(backup_run_error_kind(err));
             }
             if matches!(exit_code, None | Some(0)) {
                 exit_code = failed_run_exit_code(err);
             }
         }
-        if let Some(reason) = interruption.filter(|_| status == RunStatus::Interrupted) {
-            self.run.interruption_reason = Some(reason.reason());
-            self.run.summary_message = Some(reason.summary());
-        }
-        let run_id = self.run.id.clone();
-        self.run.log_path = {
+        let interruption_reason =
+            if let Some(reason) = interruption.filter(|_| status == RunStatus::Interrupted) {
+                self.run.set_summary_message(Some(reason.summary()));
+                Some(reason.reason())
+            } else {
+                None
+            };
+        let run_id = self.run.id().clone();
+        let log_path = {
             let guard = self.shared.lock_unpoisoned();
             match guard.history.write_redacted_log(&run_id, &logs, secrets) {
                 Ok(path) => Some(path),
@@ -409,16 +413,28 @@ impl AdoptWorker {
                 }
             }
         };
-        if status == RunStatus::Ok {
-            exit_code = Some(0);
+        self.run.set_log_path(log_path);
+        let clock = self.deps.clock.as_ref();
+        let res = match status {
+            RunStatus::Ok => self.run.finish_ok(clock, Some(0)),
+            RunStatus::Warning => self.run.finish_warning(clock, exit_code, error_kind),
+            RunStatus::Error => self.run.finish_error(clock, exit_code, error_kind),
+            RunStatus::Cancelled => self.run.finish_cancelled(clock, exit_code),
+            RunStatus::Interrupted => {
+                self.run
+                    .finish_interrupted(clock, exit_code, interruption_reason)
+            }
+            RunStatus::Pending | RunStatus::Running => Ok(()),
+        };
+        if let Err(err) = res {
+            eprintln!("kestic-daemon: unexpected adoption run state transition: {err}");
         }
-        self.run.finish(self.deps.clock.as_ref(), status, exit_code);
     }
 
     fn finish(self, detected_stale_locks: Option<usize>, secrets: &[&str]) {
         {
             let mut guard = self.shared.lock_unpoisoned();
-            guard.claims.active_runs.remove(&self.run.id);
+            guard.claims.active_runs.remove(self.run.id());
             if let Some(stale_count) = detected_stale_locks {
                 guard
                     .caches
@@ -428,7 +444,7 @@ impl AdoptWorker {
             if let Err(err) = guard.upsert_run_cached(&self.run, secrets) {
                 eprintln!(
                     "kestic-daemon: failed to record adoption run {} in history: {err}",
-                    self.run.id
+                    self.run.id()
                 );
             }
         }

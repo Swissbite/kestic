@@ -19,8 +19,8 @@ use std::path::{Component, Path};
 /// Page title: «Run on …» for backups, «Maintenance on …» for maintenance runs,
 /// «Description on …» for metadata runs, «Restore on …» for restores.
 pub(crate) fn run_detail_title(run: &Run) -> String {
-    let started = format_datetime_display(run.started_at);
-    match run.kind {
+    let started = format_datetime_display(run.started_at());
+    match run.kind() {
         RunKind::Maintenance => i18n("Maintenance on %1").subs(&[&started]),
         RunKind::Meta { .. } => i18n("Description on %1").subs(&[&started]),
         RunKind::Restore { .. } => i18n("Restore on %1").subs(&[&started]),
@@ -31,11 +31,12 @@ pub(crate) fn run_detail_title(run: &Run) -> String {
 /// Status text, icon and colour kind; a successful maintenance run names the steps it
 /// completed («Aufgeräumt und geprüft»).
 pub(crate) fn run_status(run: &Run) -> (String, &'static str, &'static str) {
-    let (text, icon, color) = format_run_status(&run.kind, run.status);
-    let (RunKind::Maintenance, RunStatus::Ok) = (&run.kind, run.status) else {
+    let kind = run.kind();
+    let (text, icon, color) = format_run_status(&kind, run.status());
+    let (RunKind::Maintenance, RunStatus::Ok) = (&kind, run.status()) else {
         return (text, icon, color);
     };
-    let outcome = run.maintenance.as_ref().map(MaintenanceStats::outcome);
+    let outcome = run.maintenance().map(MaintenanceStats::outcome);
     let text = match outcome {
         Some(MaintenanceOutcome::CleanedUpAndVerified) => {
             i18n("Cleaned up and verified").to_string()
@@ -51,7 +52,7 @@ pub(crate) fn run_status(run: &Run) -> (String, &'static str, &'static str) {
 /// backup and destination (or destination alone) for metadata runs, and restore name with
 /// restored data (or destination when no bytes were restored) for restores.
 pub(crate) fn run_detail_subtitle(run: &Run, backup_name: Option<&str>, dest_name: &str) -> String {
-    match &run.kind {
+    match run.kind() {
         RunKind::Maintenance => dest_name.to_string(),
         RunKind::Meta { backup_id } => {
             if backup_id.is_some() {
@@ -64,7 +65,7 @@ pub(crate) fn run_detail_subtitle(run: &Run, backup_name: Option<&str>, dest_nam
         }
         RunKind::Restore { .. } => {
             let kind_name = format_run_kind_name(run, backup_name, dest_name);
-            match run.restore.as_ref().filter(|s| s.bytes_restored > 0) {
+            match run.restore().filter(|s| s.bytes_restored > 0) {
                 Some(stats) => {
                     let restored = format_bytes(stats.bytes_restored);
                     i18n("%1 · %2 restored").subs(&[&kind_name, &restored])
@@ -76,7 +77,7 @@ pub(crate) fn run_detail_subtitle(run: &Run, backup_name: Option<&str>, dest_nam
             }
         }
         RunKind::Backup { .. } => {
-            let added = format_bytes(run.stats.as_ref().map_or(0, |s| s.data_added));
+            let added = format_bytes(run.stats().map_or(0, |s| s.data_added));
             i18n("%1 · %2 added")
                 .subs(&[&format_run_kind_name(run, backup_name, dest_name), &added])
         }
@@ -90,25 +91,25 @@ pub(crate) fn run_result_summary(
     backup_name: &dyn Fn(&BackupId) -> Option<String>,
     dest_name: &str,
 ) -> String {
-    if let RunKind::Maintenance = run.kind {
-        if matches!(run.status, RunStatus::Running | RunStatus::Pending) {
+    if let RunKind::Maintenance = run.kind() {
+        if matches!(run.status(), RunStatus::Running | RunStatus::Pending) {
             return String::new();
         }
-        return run.maintenance.as_ref().map_or_else(
+        return run.maintenance().map_or_else(
             || i18n("No result recorded for this maintenance run.").to_string(),
-            |stats| maintenance_result(stats, run.status, backup_name),
+            |stats| maintenance_result(stats, run.status(), backup_name),
         );
     }
-    if let RunKind::Restore { backup_id } = &run.kind {
-        if matches!(run.status, RunStatus::Running | RunStatus::Pending) {
+    if let RunKind::Restore { backup_id } = run.kind() {
+        if matches!(run.status(), RunStatus::Running | RunStatus::Pending) {
             return String::new();
         }
-        return run.restore.as_ref().map_or_else(
+        return run.restore().map_or_else(
             || i18n("No restore statistics recorded for this run.").to_string(),
             |stats| {
                 restore_result(
                     stats,
-                    run.status,
+                    run.status(),
                     backup_id.as_ref(),
                     backup_name,
                     dest_name,
@@ -116,18 +117,18 @@ pub(crate) fn run_result_summary(
             },
         );
     }
-    if let RunKind::Meta { backup_id } = &run.kind {
+    if let RunKind::Meta { backup_id } = run.kind() {
         let dest_line = GuiText::DestinationColon.with_args(&[dest_name]);
         return match backup_id {
             Some(bid) => {
-                let bname = backup_name(bid).unwrap_or_else(|| GuiText::DeletedBackup.text());
+                let bname = backup_name(&bid).unwrap_or_else(|| GuiText::DeletedBackup.text());
                 let backup_line = GuiText::BackupColon.with_args(&[&bname]);
                 format!("{backup_line}\n{dest_line}")
             }
             None => dest_line,
         };
     }
-    match &run.stats {
+    match run.stats() {
         Some(s) => backup_result(run, s),
         None => i18n("No file statistics available for this run.").to_string(),
     }
@@ -150,7 +151,7 @@ fn short_snapshot_id(id: &str) -> String {
 /// The snapshots a `forget <id…>` of the run removed (full IDs); the plan with `--dry-run` and
 /// any other command removes none.
 fn removed_snapshot_ids(run: &Run) -> Vec<&str> {
-    run.commands
+    run.commands()
         .iter()
         .filter(|c| c.exit_code == 0 && !c.args.iter().any(|a| a == "--dry-run"))
         .filter_map(|c| {

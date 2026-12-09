@@ -923,8 +923,8 @@ fn kit_text(name: &str, kind: &DestinationKind, passphrase: &str) -> String {
 /// The kit status of `dest` for the kit page and the «Security» row.
 fn kit_status_json(dest: &Destination) -> serde_json::Value {
     let created = dest
-        .recovery_kit_created
-        .as_deref()
+        .active_recovery_kit()
+        .and_then(|a| a.created.as_deref())
         .and_then(kit_created_date)
         .map_or_default(|date| GuiTimeFormat.date(date, DateLength::Short));
     serde_json::json!({
@@ -933,12 +933,10 @@ fn kit_status_json(dest: &Destination) -> serde_json::Value {
         "full_key_id": dest.recovery_kit_key().unwrap_or_default(),
         "created": created,
         "pending_key_id": dest
-            .recovery_kit_pending_removal
-            .as_ref()
+            .pending_kit_removal()
             .map_or_default(|p| p.key_id.clone()),
         "pending_short_key_id": dest
-            .recovery_kit_pending_removal
-            .as_ref()
+            .pending_kit_removal()
             .map_or_default(|p| short_key_id(&p.key_id)),
     })
 }

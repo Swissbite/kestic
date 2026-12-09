@@ -222,7 +222,7 @@ fn ac_m6_12_1_c_secrets_stay_redacted_after_decoding() {
         r#"{{"message_type":"error","error":{{"message":"Fatal: login with {escaped} failed"}},"during":"archival","item":"/a"}}"#
     );
     let path = history
-        .write_redacted_log(&run.id, &[line], &[&secret])
+        .write_redacted_log(run.id(), &[line], &[&secret])
         .expect("write log");
     let written = fs::read_to_string(&path).expect("read log");
     assert_no_secret(&written, &secret, "(c) log file");
@@ -635,7 +635,7 @@ fn ac_m6_12_1_c_timed_line_still_redacts() {
     let at = datetime!(2026-11-30 10:15:02 UTC);
     let line = timed_line(at, &format!("Fatal: login with {secret} failed"));
     let path = history
-        .write_redacted_log(&run.id, &[line], &[&secret])
+        .write_redacted_log(run.id(), &[line], &[&secret])
         .expect("write log");
     let written = fs::read_to_string(&path).expect("read log");
     assert_no_secret(&written, &secret, "(c) log file");
@@ -649,7 +649,7 @@ fn ac_m6_12_1_c_timed_line_still_redacts() {
     let short_secret = "20";
     let short_line = timed_line(at, "Fatal: 20 failed");
     let short_path = history
-        .write_redacted_log(&run.id, &[short_line], &[short_secret])
+        .write_redacted_log(run.id(), &[short_line], &[short_secret])
         .expect("write short secret log");
     let short_written = fs::read_to_string(&short_path).expect("read short secret log");
     assert_eq!(

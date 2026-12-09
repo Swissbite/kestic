@@ -13,8 +13,8 @@ use crate::service::destination::{
     destination_error_result, secret_error_result, test_failure, test_ok,
 };
 use crate::service::error::{
-    KesticServiceErr, map_destination_err, map_provider_err, map_secret_err, parse_setup_mode,
-    password_problem_err, refuse_invalid_password,
+    KesticServiceErr, map_config_err, map_destination_err, map_provider_err, map_secret_err,
+    parse_setup_mode, password_problem_err, refuse_invalid_password,
 };
 use crate::service::state::summary::StatePublication;
 use crate::service::state::{DaemonCore, ResticDeps};
@@ -28,7 +28,7 @@ use kestic_core::destination::update::{
     validate_update_password,
 };
 use kestic_core::destination::{DestinationSetupMode, prepare_repository};
-use kestic_core::model::{Destination, DestinationId, DestinationKind};
+use kestic_core::model::{Destination, DestinationId, DestinationInput, DestinationKind};
 use kestic_core::provider::resolve_and_check_in;
 use kestic_core::restic::SECRET_KIND_REPO;
 use kestic_core::restic::gate::ResticBinaryGate;
@@ -204,13 +204,17 @@ pub(crate) fn update_destination_unlocked(
     // Held for the whole call, so the app-managed restic is not replaced between its restic
     // processes.
     let _run_lease = ResticBinaryGate::global().read();
-    let updated: Destination = serde_json::from_str(dest_json)
+    let input: DestinationInput = serde_json::from_str(dest_json)
         .map_err(|e| KesticServiceErr::InvalidInput(format!("invalid destination JSON: {e}")))?;
+    let id = input
+        .id
+        .clone()
+        .ok_or_else(|| KesticServiceErr::InvalidInput("destination id is required".to_string()))?;
     let entered = BackendSecrets::parse(backend_secrets_json)
         .map_err(KesticServiceErr::InvalidInput)?
         .credentials();
-    updated
-        .validate_input()
+    let updated = input
+        .into_destination_with_id(id)
         .map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
     let setup_mode = parse_setup_mode(mode)?;
     validate_update_password(setup_mode, repo_password).map_err(map_update_password_err)?;
@@ -493,14 +497,14 @@ fn save_update(
     {
         guard.refuse_while_destination_active(&updated.id)?;
     }
-    guard.refuse_duplicate(&updated)?;
+    let mut next = guard.config.clone();
+    next.update_destination_with(updated.clone(), canonicalize_local_path)
+        .map_err(map_config_err)?;
     let store = Arc::clone(&guard.secret_store);
     let previous = accepted
         .credentials
         .persist(&updated, store.as_ref())
         .map_err(map_secret_err)?;
-    let mut next = guard.config.clone();
-    next.destinations[idx] = updated.clone();
     if let Err(err) = guard.persist_config(next) {
         previous.restore(store.as_ref());
         return Err(err);

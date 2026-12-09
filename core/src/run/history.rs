@@ -57,11 +57,10 @@ pub struct RunHistory {
 pub fn last_successful_backup_at(runs: &[Run], backup_id: &BackupId) -> Option<OffsetDateTime> {
     runs.iter()
         .find(|r| {
-            r.backup_id() == Some(backup_id)
-                && matches!(r.kind, RunKind::Backup { .. })
-                && matches!(r.status, RunStatus::Ok | RunStatus::Warning)
+            r.is_backup_run_of(backup_id)
+                && matches!(r.status(), RunStatus::Ok | RunStatus::Warning)
         })
-        .map(|r| r.finished_at.unwrap_or(r.started_at))
+        .map(|r| r.finished_at().unwrap_or_else(|| r.started_at()))
 }
 
 impl RunHistory {
@@ -117,7 +116,8 @@ impl RunHistory {
 
     /// Inserts or updates a [`Run`] and its executed [`CommandRecord`] list.
     pub fn upsert_run(&mut self, run: &Run, secrets: &[&str]) -> Result<(), HistoryError> {
-        let (kind_str, backup_id_str) = match &run.kind {
+        let kind = run.kind();
+        let (kind_str, backup_id_str) = match &kind {
             RunKind::Backup { backup_id } => ("backup", Some(backup_id.as_str())),
             RunKind::Maintenance => ("maintenance", None),
             RunKind::Restore { backup_id } => ("restore", backup_id.as_ref().map(|b| b.as_str())),
@@ -125,24 +125,18 @@ impl RunHistory {
         };
 
         let started_rfc = run
-            .started_at
+            .started_at()
             .format(&Rfc3339)
             .map_err(|e| HistoryError::Time(e.to_string()))?;
         let finished_rfc = run
-            .finished_at
+            .finished_at()
             .map(|t| t.format(&Rfc3339))
             .transpose()
             .map_err(|e| HistoryError::Time(e.to_string()))?;
 
-        let summary_redacted = run
-            .summary_message
-            .as_deref()
-            .map(|s| redact_secrets(s, secrets));
+        let summary_redacted = run.summary_message().map(|s| redact_secrets(s, secrets));
         let stats_json = encode_stats_json(run)?;
-        let log_path_str = run
-            .log_path
-            .as_ref()
-            .map(|p| p.to_string_lossy().into_owned());
+        let log_path_str = run.log_path().map(|p| p.to_string_lossy().into_owned());
 
         let tx = self.conn.transaction()?;
         tx.execute(
@@ -168,31 +162,31 @@ impl RunHistory {
                 error_kind = excluded.error_kind,
                 interruption_reason = excluded.interruption_reason",
             params![
-                run.id.as_str(),
+                run.id().as_str(),
                 kind_str,
                 backup_id_str,
-                run.destination_id.as_str(),
-                run.status.wire_name(),
-                run.pending_reason.map(PendingReason::wire_name),
-                run.started_at.unix_timestamp(),
+                run.destination_id().as_str(),
+                run.status().wire_name(),
+                run.pending_reason().map(PendingReason::wire_name),
+                run.started_at().unix_timestamp(),
                 started_rfc,
                 finished_rfc,
-                run.duration_ms.map(to_sql_int).transpose()?,
-                run.exit_code,
+                run.duration_ms().map(to_sql_int).transpose()?,
+                run.exit_code(),
                 summary_redacted,
                 stats_json,
                 log_path_str,
-                run.error_kind.map(kestic_i18n::codes::ErrorKind::as_str),
-                run.interruption_reason
+                run.error_kind().map(kestic_i18n::codes::ErrorKind::as_str),
+                run.interruption_reason()
                     .map(kestic_i18n::codes::InterruptionReason::as_str),
             ],
         )?;
 
         tx.execute(
             "DELETE FROM run_commands WHERE run_id = ?1",
-            params![run.id.as_str()],
+            params![run.id().as_str()],
         )?;
-        for (idx, cmd) in run.commands.iter().enumerate() {
+        for (idx, cmd) in run.commands().iter().enumerate() {
             let safe_args: Vec<String> = cmd
                 .args
                 .iter()
@@ -210,7 +204,7 @@ impl RunHistory {
                     started_at, duration_ms, exit_code
                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                 params![
-                    run.id.as_str(),
+                    run.id().as_str(),
                     to_sql_int(idx)?,
                     redact_secrets(&cmd.executable, secrets),
                     args_json,
@@ -242,7 +236,7 @@ impl RunHistory {
 
         match row {
             Some(mut run) => {
-                run.commands = self.load_commands(id)?;
+                run.set_commands(self.load_commands(id)?);
                 Ok(Some(run))
             }
             None => Ok(None),
@@ -274,8 +268,8 @@ impl RunHistory {
         }
         let mut cmds_by_run = self.load_all_commands_grouped()?;
         for run in &mut runs {
-            if let Some(cmds) = cmds_by_run.remove(run.id.as_str()) {
-                run.commands = cmds;
+            if let Some(cmds) = cmds_by_run.remove(run.id().as_str()) {
+                run.set_commands(cmds);
             }
         }
         Ok(runs)
@@ -915,10 +909,17 @@ fn from_sql_int<T: TryFrom<i64>>(column: usize, value: i64) -> rusqlite::Result<
 /// The `stats_json` column holds [`MaintenanceStats`] for maintenance runs, [`RestoreStats`]
 /// for restore runs and [`RunStats`] for every other run kind.
 fn encode_stats_json(run: &Run) -> Result<Option<String>, serde_json::Error> {
-    match run.kind {
-        RunKind::Maintenance => run.maintenance.as_ref().map(serde_json::to_string),
-        RunKind::Restore { .. } => run.restore.as_ref().map(serde_json::to_string),
-        _ => run.stats.as_ref().map(serde_json::to_string),
+    match run.payload() {
+        crate::run::model::RunPayload::Maintenance { stats } => {
+            stats.as_ref().map(serde_json::to_string)
+        }
+        crate::run::model::RunPayload::Restore { stats, .. } => {
+            stats.as_ref().map(serde_json::to_string)
+        }
+        crate::run::model::RunPayload::Backup { stats, .. } => {
+            stats.as_ref().map(serde_json::to_string)
+        }
+        crate::run::model::RunPayload::Meta { .. } => None,
     }
     .transpose()
 }
@@ -1032,25 +1033,29 @@ fn read_run_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Run> {
         restore,
     } = decode_stats_json(&kind, stats_json.as_deref()).map_err(|e| to_sql_err(e.to_string()))?;
 
-    Ok(Run {
-        id,
-        kind,
-        destination_id,
-        status,
-        pending_reason,
-        started_at,
-        finished_at,
-        duration_ms: duration_ms.map(|v| from_sql_int(8, v)).transpose()?,
-        exit_code,
-        error_kind,
-        interruption_reason,
-        summary_message,
-        commands: Vec::new(),
-        stats,
-        maintenance,
-        restore,
-        log_path: log_path.map(PathBuf::from),
-    })
+    Run::from_wire(
+        crate::run::model::RunWire {
+            id,
+            kind,
+            destination_id,
+            status,
+            pending_reason,
+            started_at,
+            finished_at,
+            duration_ms: duration_ms.map(|v| from_sql_int(8, v)).transpose()?,
+            exit_code,
+            error_kind,
+            interruption_reason,
+            summary_message,
+            commands: Vec::new(),
+            stats,
+            maintenance,
+            restore,
+            log_path: log_path.map(PathBuf::from),
+        },
+        true,
+    )
+    .map_err(|e| to_sql_err(e.to_string()))
 }
 
 /// The metadata snapshot last written for a backup to a destination.
@@ -1199,19 +1204,23 @@ mod tests {
         let clock = crate::clock::FakeClock::new(time::macros::datetime!(2026-12-01 10:00:00 UTC));
         let dest = DestinationId::generate().expect("dest id");
         let mut run = Run::new_maintenance(&clock, dest).expect("run");
-        run.error_kind = Some(kestic_i18n::codes::ErrorKind::WrongPassword);
-        run.finish(&clock, RunStatus::Error, Some(12));
+        run.finish_error(
+            &clock,
+            Some(12),
+            Some(kestic_i18n::codes::ErrorKind::WrongPassword),
+        )
+        .expect("finish error");
         history.upsert_run(&run, &[]).expect("upsert run");
 
-        let loaded = history.get_run(&run.id).expect("get run").expect("exists");
+        let loaded = history.get_run(run.id()).expect("get run").expect("exists");
         assert_eq!(
-            loaded.error_kind,
+            loaded.error_kind(),
             Some(kestic_i18n::codes::ErrorKind::WrongPassword)
         );
         let listed = history.list_runs().expect("list runs");
         assert_eq!(listed.len(), 1);
         assert_eq!(
-            listed[0].error_kind,
+            listed[0].error_kind(),
             Some(kestic_i18n::codes::ErrorKind::WrongPassword)
         );
     }

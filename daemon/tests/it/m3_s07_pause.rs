@@ -88,7 +88,7 @@ fn ac_m3_07_2_global_pause_blocks_schedule_and_maintenance_but_not_manual_runs()
                     backup_summary(s, &fx.backup.id)
                         .last_run
                         .as_ref()
-                        .is_some_and(|r| r.status == RunStatus::Ok)
+                        .is_some_and(|r| r.status() == RunStatus::Ok)
                 });
                 assert_eq!(
                     rig.wrapper.of('S', "backup").len(),
@@ -147,7 +147,7 @@ fn ac_m3_07_3_timed_pause_expires_and_missed_slot_is_caught_up_once() {
                     backup_summary(s, &fx.backup.id)
                         .last_run
                         .as_ref()
-                        .is_some_and(|r| r.status == RunStatus::Ok)
+                        .is_some_and(|r| r.status() == RunStatus::Ok)
                 });
                 assert!(
                     !done.overall.paused,

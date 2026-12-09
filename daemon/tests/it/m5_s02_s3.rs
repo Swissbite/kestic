@@ -163,7 +163,7 @@ fn ac_m5_02_1_s3_destination_is_initialised_and_backup_creates_snapshot_in_bucke
                     .clone()
                     .expect("last run");
                 assert_eq!(
-                    last.status,
+                    last.status(),
                     RunStatus::Ok,
                     "{}: run {last:?}",
                     variant.label
@@ -250,7 +250,7 @@ fn ac_m5_02_2_keys_only_in_secret_service_and_never_in_restic_arguments() {
                     backup_summary(&state, &backup_id)
                         .last_run
                         .as_ref()
-                        .map(|r| r.status),
+                        .map(|r| r.status()),
                     Some(RunStatus::Ok),
                     "(d) the backup reached the bucket"
                 );

@@ -114,17 +114,18 @@ fn ac_m6_02_activate_recovery_kit_over_dbus() {
                     });
                 let config = load_config(&daemon.config_path).expect("config");
                 let saved = config.destination(&dest.id).expect("destination");
-                let kit_id = saved.recovery_kit_key_id.clone().expect("kit ID recorded");
+                let kit = saved.active_recovery_kit().expect("kit ID recorded");
+                let kit_id = kit.key_id.clone();
                 let listed = keys(&password);
                 let entry = listed.get(&kit_id).expect("kit key listed");
                 assert_eq!(listed.entries().len(), 2, "{label}: two keys");
                 assert_eq!(
-                    saved.recovery_kit_created.as_deref(),
+                    kit.created.as_deref(),
                     Some(entry.created.as_str()),
                     "{label}: creation time recorded"
                 );
                 assert_eq!(
-                    saved.recovery_kit_user_host.as_deref(),
+                    kit.user_host.as_deref(),
                     Some(entry.user_host().as_str()),
                     "{label}: user@host recorded"
                 );
@@ -377,7 +378,7 @@ fn ac_m6_02_10_kit_that_cannot_be_recorded_is_taken_back() {
             );
             let config = load_config(&daemon.config_path).expect("config");
             let saved = config.destination(&dest.id).expect("destination");
-            assert_eq!(saved.recovery_kit_key_id, None, "(c) no kit recorded");
+            assert_eq!(saved.recovery_kit_key(), None, "(c) no kit recorded");
             assert_no_secret(&failed.to_string(), &OTHER_KIT, "(e) the D-Bus error");
             let config_text = fs::read_to_string(&daemon.config_path).expect("config text");
             assert_no_secret(&config_text, &OTHER_KIT, "(e) the configuration");
@@ -451,7 +452,7 @@ fn ac_m6_02_10_failed_kit_leaves_a_trace() {
                 load_config(&daemon.config_path)
                     .expect("config")
                     .destination(&dest.id)
-                    .and_then(|d| d.recovery_kit_pending_removal.clone())
+                    .and_then(|d| d.pending_kit_removal().cloned())
                     .map_or_else(|| panic!("{label}: no pending removal"), |p| p.key_id)
             };
             assert_eq!(pending("(a)"), k1, "(a) key of the failed kit recorded");

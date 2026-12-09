@@ -308,12 +308,11 @@ fn restored_text(files: u64, folder: &str) -> String {
 
 /// The line shown when a restore run into `folder` ended.
 fn run_end_text(detail: &RunDetailDto, folder: &str) -> String {
-    match detail.run.status {
+    match detail.run.status() {
         RunStatus::Ok => {
             let files = detail
                 .run
-                .restore
-                .as_ref()
+                .restore()
                 .map_or(0, |r| r.files_new + r.files_overwritten);
             restored_text(files, folder)
         }
@@ -323,7 +322,7 @@ fn run_end_text(detail: &RunDetailDto, folder: &str) -> String {
         // start (no reason).
         RunStatus::Interrupted => detail
             .run
-            .interruption_reason
+            .interruption_reason()
             .map_or_else(|| GuiText::Interrupted.text(), |r| tr(&r.message())),
         // The generic text of an unrecognised error names a backup.
         _ => match detail.error_kind {
@@ -715,11 +714,11 @@ impl qobject::RestorePreviewModel {
     /// Shows the state of the restore as `detail` has it.
     fn show_run(mut self: Pin<&mut Self>, detail: &RunDetailDto) {
         // A dismissed restore shows nothing any more.
-        if self.run_id.as_deref() != Some(detail.run.id.as_str()) {
+        if self.run_id.as_deref() != Some(detail.run.id().as_str()) {
             return;
         }
-        let run_id = detail.run.id.as_str().to_string();
-        let state = match detail.run.status {
+        let run_id = detail.run.id().as_str().to_string();
+        let state = match detail.run.status() {
             RunStatus::Pending => {
                 let waiting = tr(&kestic_i18n::codes::PendingReasonCode::Queue.waiting_message(""));
                 self.as_mut().set_run_text(QString::from(&waiting));
@@ -979,9 +978,30 @@ mod tests {
             kestic_core::clock::FakeClock::new(time::macros::datetime!(2026-11-15 12:00 UTC));
         let dest = kestic_core::model::DestinationId::generate().expect("destination id");
         let mut run = kestic_core::model::Run::new_restore(&clock, dest, None).expect("run");
-        run.status = status;
-        run.interruption_reason = reason;
-        run.summary_message = summary.map(str::to_string);
+        match status {
+            RunStatus::Interrupted => {
+                run.finish_interrupted(&clock, None, reason)
+                    .expect("interrupted");
+            }
+            RunStatus::Error => {
+                run.finish_error(&clock, Some(1), None).expect("error");
+            }
+            RunStatus::Ok => {
+                run.finish_ok(&clock, Some(0)).expect("ok");
+            }
+            RunStatus::Cancelled => {
+                run.finish_cancelled(&clock, None).expect("cancelled");
+            }
+            RunStatus::Warning => {
+                run.finish_warning(&clock, Some(3), None).expect("warning");
+            }
+            RunStatus::Running => {}
+            RunStatus::Pending => {
+                run.defer_to_pending(&clock, kestic_core::model::PendingReason::Queued, None)
+                    .expect("defer");
+            }
+        }
+        run.set_summary_message(summary.map(str::to_string));
         RunDetailDto {
             run,
             backup_name: None,

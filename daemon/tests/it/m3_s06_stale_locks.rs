@@ -42,7 +42,7 @@ fn manual_run_ok(rig: &M3Rig, fixture: &LocalBackupFixture) {
     let previous = backup_summary(&rig.daemon.client.get_state().expect("GetState"), bid)
         .last_run
         .as_ref()
-        .map(|r| r.id.clone());
+        .map(|r| r.id().clone());
     rig.daemon
         .client
         .start_backup(&fixture.backup_id_str)
@@ -54,9 +54,9 @@ fn manual_run_ok(rig: &M3Rig, fixture: &LocalBackupFixture) {
         |s| {
             let b = backup_summary(s, bid);
             b.active_run.is_none()
-                && b.last_run
-                    .as_ref()
-                    .is_some_and(|r| r.status == RunStatus::Ok && Some(&r.id) != previous.as_ref())
+                && b.last_run.as_ref().is_some_and(|r| {
+                    r.status() == RunStatus::Ok && Some(r.id()) != previous.as_ref()
+                })
         },
     );
 }
@@ -160,8 +160,8 @@ fn ac_m3_06_1_stale_own_host_lock_is_recognised_and_unlock_offered() {
                     let b = backup_summary(s, bid);
                     b.pending_primary_code.is_none()
                         && b.last_run.as_ref().is_some_and(|r| {
-                            r.status == RunStatus::Ok
-                                && r.started_at >= datetime!(2026-12-01 11:05:05 UTC)
+                            r.status() == RunStatus::Ok
+                                && r.started_at() >= datetime!(2026-12-01 11:05:05 UTC)
                         })
                 });
                 rig.daemon.stop();
@@ -209,7 +209,7 @@ fn ac_m3_06_2_lock_of_running_backup_is_not_stale_and_not_unlocked() {
                     backup_summary(s, &fx.backup.id)
                         .last_run
                         .as_ref()
-                        .is_some_and(|r| r.status == RunStatus::Warning)
+                        .is_some_and(|r| r.status() == RunStatus::Warning)
                 });
                 assert!(
                     !dest_summary(&state, dest_id).has_stale_lock,

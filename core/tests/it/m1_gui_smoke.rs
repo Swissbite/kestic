@@ -20,7 +20,7 @@ use kestic_test_support::gui::{
 };
 
 use kestic_core::config::{AppConfig, save_config};
-use kestic_core::model::{Backup, Destination, ResticProvider, Run, RunStatus, Source};
+use kestic_core::model::{Backup, Destination, ResticProvider, Run, Source};
 use kestic_core::run::history::RunHistory;
 use kestic_test_support::password::strong_password;
 use std::fs;
@@ -55,14 +55,15 @@ fn setup_populated_fixture(fx: &SmokeFixture) -> (Destination, Backup, Run, Path
     assert_eq!(res.exit_code, 0);
 
     let mut run = Run::new_backup(&rig.clock, &backup).expect("run");
-    run.log_path = Some(iso.state_kestic_dir().join("logs").join("sample-run.log"));
-    if let Some(ref lp) = run.log_path {
-        fs::create_dir_all(lp.parent().expect("log parent")).expect("mkdir logs");
-        fs::write(lp, "[info] Snapshot created successfully.\n").expect("write log");
+    let lp = iso.state_kestic_dir().join("logs").join("sample-run.log");
+    fs::create_dir_all(lp.parent().expect("log parent")).expect("mkdir logs");
+    fs::write(&lp, "[info] Snapshot created successfully.\n").expect("write log");
+    run.set_log_path(Some(lp));
+    if let Some(stats) = res.stats {
+        run.set_backup_stats(stats).expect("backup stats");
     }
-    run.stats = res.stats;
-    run.commands.push(res.command_record);
-    run.finish(&rig.clock, RunStatus::Ok, Some(0));
+    run.push_command(res.command_record);
+    run.finish_ok(&rig.clock, Some(0)).expect("finish ok");
 
     let mut history = RunHistory::open(&iso.state_kestic_dir()).expect("open history");
     history.upsert_run(&run, &[]).expect("upsert run");

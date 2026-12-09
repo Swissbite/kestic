@@ -56,7 +56,7 @@ impl RunsModelRust {
             }
             if self.issues_only
                 && !matches!(
-                    run.status,
+                    run.status(),
                     RunStatus::Error | RunStatus::Warning | RunStatus::Interrupted
                 )
             {
@@ -75,7 +75,7 @@ impl RunsModelRust {
             let dest_name = state
                 .destinations
                 .iter()
-                .find(|d| d.destination.id == run.destination_id)
+                .find(|d| &d.destination.id == run.destination_id())
                 .map_or(deleted_destination.as_str(), |d| {
                     d.destination.name.as_str()
                 });
@@ -94,16 +94,16 @@ impl RunsModelRust {
 
             let (status_text, status_icon, status_color_kind) = run_status(run);
             let duration_text = run
-                .duration_ms
+                .duration_ms()
                 .map_or_else(|| status_text.clone(), format_duration_ms);
             out.push(RunRow {
-                run_id: run.id.as_str().to_string(),
+                run_id: run.id().as_str().to_string(),
                 title,
                 status_text,
                 status_icon: status_icon.to_string(),
                 status_color_kind: status_color_kind.to_string(),
-                day_group: format_day_group(run.started_at, now),
-                time_short: format_time_short(run.started_at),
+                day_group: format_day_group(run.started_at(), now),
+                time_short: format_time_short(run.started_at()),
                 duration_text,
                 summary_text,
             });
@@ -114,12 +114,11 @@ impl RunsModelRust {
 
 /// Localized summary line for a run in the history list.
 fn run_summary_text(run: &Run) -> String {
-    match run.status {
+    match run.status() {
         RunStatus::Ok => {
-            if matches!(run.kind, RunKind::Restore { .. })
+            if matches!(run.kind(), RunKind::Restore { .. })
                 && run
-                    .restore
-                    .as_ref()
+                    .restore()
                     .is_some_and(|r| r.files_new + r.files_overwritten == 0)
             {
                 crate::i18n::tr(&kestic_i18n::messages::nothing_restored_message())
@@ -131,23 +130,21 @@ fn run_summary_text(run: &Run) -> String {
             String::new()
         }
         RunStatus::Error | RunStatus::Warning => {
-            if matches!(run.kind, RunKind::Restore { .. })
-                && run.status == RunStatus::Warning
-                && run.error_kind.is_none_or(|k| k == ErrorKind::Unknown)
+            if matches!(run.kind(), RunKind::Restore { .. })
+                && run.status() == RunStatus::Warning
+                && run.error_kind().is_none_or(|k| k == ErrorKind::Unknown)
                 && run
-                    .restore
-                    .as_ref()
+                    .restore()
                     .is_some_and(|r| r.files_new + r.files_overwritten == 0)
             {
                 return crate::i18n::tr(&kestic_i18n::messages::nothing_restored_message());
             }
-            let is_warning = run.status == RunStatus::Warning;
-            let kind = run.error_kind.unwrap_or(ErrorKind::Unknown);
-            let base = crate::i18n::tr(&kind.message(run.exit_code, is_warning));
+            let is_warning = run.status() == RunStatus::Warning;
+            let kind = run.error_kind().unwrap_or(ErrorKind::Unknown);
+            let base = crate::i18n::tr(&kind.message(run.exit_code(), is_warning));
             if kind == ErrorKind::Unknown
                 && let Some(raw) = run
-                    .summary_message
-                    .as_deref()
+                    .summary_message()
                     .map(str::trim)
                     .filter(|s| !s.is_empty())
             {
@@ -202,114 +199,113 @@ impl qobject::RunsModel {
 mod tests {
     use super::run_summary_text;
     use kestic_core::clock::FakeClock;
-    use kestic_core::model::{BackupId, DestinationId, RestoreStats, Run, RunKind, RunStatus};
+    use kestic_core::model::{
+        Backup, Destination, DestinationKind, RestoreStats, Run, RunKind, Source,
+    };
     use kestic_i18n::codes::ErrorKind;
     use time::macros::datetime;
 
-    fn sample_run(kind: RunKind, status: RunStatus) -> Run {
+    fn sample_backup() -> Backup {
+        let dest = Destination::new(
+            "NAS",
+            DestinationKind::Local {
+                path: "/srv/nas".into(),
+            },
+        )
+        .expect("dest");
+        Backup::new("Docs", Source::folder("/home/u/docs"), dest.id).expect("backup")
+    }
+
+    fn running_run(kind: RunKind) -> (FakeClock, Run) {
         let clock = FakeClock::new(datetime!(2026-12-01 10:00:00 UTC));
-        let dest = DestinationId::generate().expect("dest id");
-        let mut run = match kind {
-            RunKind::Backup { backup_id } => Run::new_meta(&clock, dest, Some(backup_id)),
+        let backup = sample_backup();
+        let dest = backup.destination_id.clone();
+        let run = match kind {
+            RunKind::Backup { .. } => Run::new_backup(&clock, &backup),
             RunKind::Maintenance => Run::new_maintenance(&clock, dest),
             RunKind::Restore { backup_id } => Run::new_restore(&clock, dest, backup_id),
             RunKind::Meta { backup_id } => Run::new_meta(&clock, dest, backup_id),
         }
         .expect("run");
-        run.kind = match run.kind {
-            RunKind::Meta {
-                backup_id: Some(backup_id),
-            } if matches!(
-                status,
-                RunStatus::Ok | RunStatus::Error | RunStatus::Warning
-            ) =>
-            {
-                RunKind::Backup { backup_id }
-            }
-            other => other,
-        };
-        run.status = status;
-        run
+        (clock, run)
     }
 
     #[test]
     fn issue_351_ok_cancelled_interrupted_leave_summary_empty_except_empty_restore() {
-        let bid = BackupId::generate().expect("backup id");
-        let mut ok_backup = sample_run(
-            RunKind::Backup {
-                backup_id: bid.clone(),
-            },
-            RunStatus::Ok,
-        );
-        ok_backup.summary_message = Some("Completed".to_string());
+        let backup = sample_backup();
+        let bid = backup.id.clone();
+        let (clock, mut ok_backup) = running_run(RunKind::Backup {
+            backup_id: bid.clone(),
+        });
+        ok_backup.finish_ok(&clock, Some(0)).expect("ok");
+        ok_backup.set_summary_message(Some("Completed".to_string()));
         assert_eq!(run_summary_text(&ok_backup), "");
 
-        let mut cancelled = sample_run(
-            RunKind::Backup {
-                backup_id: bid.clone(),
-            },
-            RunStatus::Cancelled,
-        );
-        cancelled.summary_message = Some("Cancelled".to_string());
+        let (clock, mut cancelled) = running_run(RunKind::Backup {
+            backup_id: bid.clone(),
+        });
+        cancelled.finish_cancelled(&clock, None).expect("cancelled");
+        cancelled.set_summary_message(Some("Cancelled".to_string()));
         assert_eq!(run_summary_text(&cancelled), "");
 
-        let mut interrupted = sample_run(
-            RunKind::Backup {
-                backup_id: bid.clone(),
-            },
-            RunStatus::Interrupted,
-        );
-        interrupted.summary_message = Some("Interrupted by system sleep".to_string());
+        let (clock, mut interrupted) = running_run(RunKind::Backup {
+            backup_id: bid.clone(),
+        });
+        interrupted
+            .finish_interrupted(&clock, None, None)
+            .expect("interrupted");
+        interrupted.set_summary_message(Some("Interrupted by system sleep".to_string()));
         assert_eq!(run_summary_text(&interrupted), "");
 
-        let mut empty_restore = sample_run(
-            RunKind::Restore {
-                backup_id: Some(bid),
-            },
-            RunStatus::Ok,
-        );
-        empty_restore.restore = Some(RestoreStats {
-            target_dir: "/tmp/out".to_string(),
-            ..RestoreStats::default()
+        let (clock, mut empty_restore) = running_run(RunKind::Restore {
+            backup_id: Some(bid),
         });
+        empty_restore
+            .set_restore_stats(RestoreStats {
+                target_dir: "/tmp/out".to_string(),
+                ..RestoreStats::default()
+            })
+            .expect("restore stats");
+        empty_restore.finish_ok(&clock, Some(0)).expect("ok");
         assert_eq!(run_summary_text(&empty_restore), "Nothing restored");
     }
 
     #[test]
     fn issue_351_error_and_warning_translate_from_error_kind_without_double_punctuation() {
-        let bid = BackupId::generate().expect("backup id");
+        let backup = sample_backup();
+        let bid = backup.id.clone();
 
-        let mut wrong_pw = sample_run(
-            RunKind::Backup {
-                backup_id: bid.clone(),
-            },
-            RunStatus::Error,
-        );
-        wrong_pw.error_kind = Some(ErrorKind::WrongPassword);
-        wrong_pw.summary_message =
-            Some("Wrong password: Fatal: wrong password or no key found".to_string());
+        let (clock, mut wrong_pw) = running_run(RunKind::Backup {
+            backup_id: bid.clone(),
+        });
+        wrong_pw
+            .finish_error(&clock, Some(1), Some(ErrorKind::WrongPassword))
+            .expect("error");
+        wrong_pw.set_summary_message(Some(
+            "Wrong password: Fatal: wrong password or no key found".to_string(),
+        ));
         assert_eq!(run_summary_text(&wrong_pw), "Saved password does not match");
 
-        let mut incomplete = sample_run(
-            RunKind::Backup {
-                backup_id: bid.clone(),
-            },
-            RunStatus::Warning,
-        );
-        incomplete.error_kind = Some(ErrorKind::IncompleteSnapshot);
-        incomplete.summary_message = Some(
+        let (clock, mut incomplete) = running_run(RunKind::Backup {
+            backup_id: bid.clone(),
+        });
+        incomplete
+            .finish_warning(&clock, Some(3), Some(ErrorKind::IncompleteSnapshot))
+            .expect("warning");
+        incomplete.set_summary_message(Some(
             "Backed up – except some files that Kestic could not read.: Warning: at least one source file could not be read"
                 .to_string(),
-        );
+        ));
         assert_eq!(
             run_summary_text(&incomplete),
             "Backed up – except some files that Kestic could not read."
         );
 
-        let mut unknown = sample_run(RunKind::Backup { backup_id: bid }, RunStatus::Error);
-        unknown.error_kind = Some(ErrorKind::Unknown);
-        unknown.exit_code = Some(2);
-        unknown.summary_message = Some("Fatal: disk full".to_string());
+        let (clock, mut unknown) = running_run(RunKind::Backup { backup_id: bid });
+        unknown
+            .finish_error(&clock, Some(2), Some(ErrorKind::Unknown))
+            .expect("error");
+        unknown.set_summary_message(Some("Fatal: disk full".to_string()));
         assert_eq!(
             run_summary_text(&unknown),
             "Unknown error (code 2): Fatal: disk full"
@@ -318,9 +314,10 @@ mod tests {
 
     #[test]
     fn snapshot_missing_translates_in_runs_model() {
-        let mut run = sample_run(RunKind::Restore { backup_id: None }, RunStatus::Error);
-        run.error_kind = Some(ErrorKind::SnapshotMissing);
-        run.summary_message = Some("Fatal: no matching ID found".to_string());
+        let (clock, mut run) = running_run(RunKind::Restore { backup_id: None });
+        run.finish_error(&clock, Some(1), Some(ErrorKind::SnapshotMissing))
+            .expect("error");
+        run.set_summary_message(Some("Fatal: no matching ID found".to_string()));
         assert_eq!(
             run_summary_text(&run),
             "The snapshot no longer exists at the destination"

@@ -326,7 +326,7 @@ impl qobject::KesticApp {
         let (status_text, status_icon, status_color) = run_status(&detail.run);
         let dur = detail
             .run
-            .duration_ms
+            .duration_ms()
             .map_or_else(|| String::from("–"), format_duration_ms);
         let status_line = format!("{status_text} · {dur}");
         let subtitle = run_detail_subtitle(
@@ -349,7 +349,7 @@ impl qobject::KesticApp {
             .map(|(idx, cmd)| {
                 let meta = detail
                     .run
-                    .commands
+                    .commands()
                     .get(idx)
                     .map_or_default(run_texts::command_meta);
                 CmdDisplay {
@@ -361,7 +361,7 @@ impl qobject::KesticApp {
         let transparent_joined = detail.transparent_commands.join("\n");
         let commands_json = json_or(&cmds, "[]");
         let unreadable_json = json_or(&detail.unreadable_files, "[]");
-        let clean_up_rows = match detail.run.kind {
+        let clean_up_rows = match detail.run.kind() {
             kestic_core::model::RunKind::Maintenance => {
                 run_log_texts::prune_rows(&detail.log_lines)
             }
@@ -370,8 +370,7 @@ impl qobject::KesticApp {
         let clean_up_json = json_or(&clean_up_rows, "[]");
         let log_path_str = detail
             .run
-            .log_path
-            .as_ref()
+            .log_path()
             .map_or_default(|p| p.to_string_lossy().into_owned());
         let run_backup_id = detail
             .run
@@ -379,7 +378,7 @@ impl qobject::KesticApp {
             .map_or_default(|b| b.as_str().to_string());
 
         self.as_mut()
-            .set_selected_run_id(QString::from(detail.run.id.as_str()));
+            .set_selected_run_id(QString::from(detail.run.id().as_str()));
         self.as_mut().set_selected_run_title(QString::from(&title));
         self.as_mut()
             .set_selected_run_status_line(QString::from(&status_line));
@@ -399,7 +398,7 @@ impl qobject::KesticApp {
             }
             crate::i18n::tr(&kind.message(
                 detail.error_exit_code,
-                detail.run.status == kestic_core::model::RunStatus::Warning,
+                detail.run.status() == kestic_core::model::RunStatus::Warning,
             ))
         });
         self.as_mut()

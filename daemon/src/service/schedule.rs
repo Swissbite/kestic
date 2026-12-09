@@ -251,7 +251,7 @@ fn plan_scheduler_tick(guard: &mut DaemonCore) -> TickPlan {
         .active_runs
         .values()
         .filter(|e| !e.admits_backup())
-        .map(|e| e.run.destination_id.clone())
+        .map(|e| e.run.destination_id().clone())
         .collect();
     busy_dests.extend(guard.claims.claiming_destinations.iter().cloned());
     busy_dests.extend(guard.claims.scheduled_dispatch.keys().cloned());
@@ -263,7 +263,7 @@ fn plan_scheduler_tick(guard: &mut DaemonCore) -> TickPlan {
             .active_runs
             .values()
             .filter(|e| e.admits_backup())
-            .map(|e| e.run.destination_id.clone()),
+            .map(|e| e.run.destination_id().clone()),
     );
     maintenance_busy.extend(
         guard
@@ -449,7 +449,7 @@ fn evaluate_single_backup_tick(
         .iter()
         .find(|r| {
             r.is_backup_run_of(&backup.id)
-                && !matches!(r.status, RunStatus::Pending | RunStatus::Running)
+                && !matches!(r.status(), RunStatus::Pending | RunStatus::Running)
         })
         .is_some_and(|r| {
             run_blocks_schedule(
@@ -604,9 +604,9 @@ fn evaluate_scheduled_maintenance_tick(
         .caches
         .runs
         .iter()
-        .find(|r| r.destination_id == dest.id && matches!(r.kind, RunKind::Maintenance))
+        .find(|r| r.destination_id() == &dest.id && matches!(r.kind(), RunKind::Maintenance))
         .is_some_and(|r| {
-            r.status == RunStatus::Error
+            r.status() == RunStatus::Error
                 && matches!(
                     error_run_kind(r, Transport::of(&dest.kind)),
                     ErrorKind::HostKeyUnknown

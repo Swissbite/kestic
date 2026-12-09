@@ -122,7 +122,7 @@ fn ac_m6_11_3_b_c_gui_unlock_resumes_blocked_backup() {
                         .is_some_and(|b| {
                             b.last_run
                                 .as_ref()
-                                .is_some_and(|r| r.status == RunStatus::Ok)
+                                .is_some_and(|r| r.status() == RunStatus::Ok)
                         })
                 })
             });
@@ -133,7 +133,7 @@ fn ac_m6_11_3_b_c_gui_unlock_resumes_blocked_backup() {
                 .find(|b| b.backup.id.as_str() == backup_id)
                 .expect("backup summary");
             assert_eq!(
-                summary.last_run.as_ref().map(|r| r.status),
+                summary.last_run.as_ref().map(|r| r.status()),
                 Some(RunStatus::Ok),
                 "(c) blocked backup must complete with Ok after unlock"
             );
@@ -164,7 +164,7 @@ fn ac_m6_11_3_a_b_c_connection_test_and_kit_unlock() {
                 },
             )
             .expect("dest");
-            dest.recovery_kit_pending_removal = Some(PendingKeyRemoval {
+            dest.set_pending_kit_removal(PendingKeyRemoval {
                 key_id: "deadbeef".to_string(),
                 user_host: "test@host".to_string(),
                 created: "2026-12-01".to_string(),

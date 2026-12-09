@@ -56,7 +56,7 @@ fn run_to(rig: &M3Rig, fx: &LocalBackupFixture, status: RunStatus) {
         "run end",
         |s| {
             let b = backup_summary(s, &fx.backup.id);
-            b.active_run.is_none() && b.last_run.as_ref().is_some_and(|r| r.status == status)
+            b.active_run.is_none() && b.last_run.as_ref().is_some_and(|r| r.status() == status)
         },
     );
 }

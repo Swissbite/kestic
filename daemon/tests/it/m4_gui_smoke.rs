@@ -1499,10 +1499,10 @@ fn ac_m4_05_26_restore_all_restores_the_whole_snapshot() {
                 let restores: Vec<_> = state
                     .recent_runs
                     .iter()
-                    .filter(|r| matches!(r.kind, kestic_core::model::RunKind::Restore { .. }))
+                    .filter(|r| matches!(r.kind(), kestic_core::model::RunKind::Restore { .. }))
                     .collect();
                 assert_eq!(restores.len(), 1, "(a) {lang}: one restore run");
-                let args = &restores[0].commands.last().expect("restore command").args;
+                let args = &restores[0].commands().last().expect("restore command").args;
                 assert!(
                     args.iter()
                         .any(|a| a.ends_with(&format!(":{}", src.display()))),

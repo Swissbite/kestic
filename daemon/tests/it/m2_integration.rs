@@ -125,7 +125,7 @@ fn wait_for_run_finished(signals: &KesticSignalCollector, run_id: &str, timeout:
             if let CapturedKesticSignal::RunUpdated(json) = s
                 && let Ok(run) = serde_json::from_str::<Run>(json)
             {
-                return run.id.as_str() == run_id && run.status != RunStatus::Running;
+                return run.id().as_str() == run_id && run.status() != RunStatus::Running;
             }
             false
         })
@@ -136,8 +136,8 @@ fn wait_for_run_finished(signals: &KesticSignalCollector, run_id: &str, timeout:
         .find_map(|s| {
             if let CapturedKesticSignal::RunUpdated(json) = s
                 && let Ok(run) = serde_json::from_str::<Run>(json)
-                && run.id.as_str() == run_id
-                && run.status != RunStatus::Running
+                && run.id().as_str() == run_id
+                && run.status() != RunStatus::Running
             {
                 return Some(run);
             }
@@ -684,14 +684,14 @@ fn run_retention_preview_and_update_case(root: &Path, label: &str, restic_bin: &
     // Produce 2 distinct snapshots so retention preview has keep + remove items.
     let run1 = client.start_backup(&backup_id).expect("StartBackup 1");
     assert_eq!(
-        wait_for_run_finished(&signals, &run1, Duration::from_secs(20)).status,
+        wait_for_run_finished(&signals, &run1, Duration::from_secs(20)).status(),
         RunStatus::Ok
     );
 
     fs::write(src_dir.join("file2.txt"), b"snapshot 2\n").expect("write file2");
     let run2 = client.start_backup(&backup_id).expect("StartBackup 2");
     assert_eq!(
-        wait_for_run_finished(&signals, &run2, Duration::from_secs(20)).status,
+        wait_for_run_finished(&signals, &run2, Duration::from_secs(20)).status(),
         RunStatus::Ok
     );
 
@@ -767,14 +767,14 @@ fn ac_m2_07_1_backup_exit_0_runs_automatic_forget_and_prunes_dual_restic() {
                 fs::write(src_dir.join("a.txt"), b"v1\n").expect("write a");
                 let r1 = client.start_backup(&backup_id).expect("StartBackup 1");
                 assert_eq!(
-                    wait_for_run_finished(&signals, &r1, Duration::from_secs(20)).status,
+                    wait_for_run_finished(&signals, &r1, Duration::from_secs(20)).status(),
                     RunStatus::Ok
                 );
 
                 fs::write(src_dir.join("b.txt"), b"v2\n").expect("write b");
                 let r2 = client.start_backup(&backup_id).expect("StartBackup 2");
                 assert_eq!(
-                    wait_for_run_finished(&signals, &r2, Duration::from_secs(20)).status,
+                    wait_for_run_finished(&signals, &r2, Duration::from_secs(20)).status(),
                     RunStatus::Ok
                 );
                 assert_eq!(
@@ -797,17 +797,17 @@ fn ac_m2_07_1_backup_exit_0_runs_automatic_forget_and_prunes_dual_restic() {
                 fs::write(src_dir.join("c.txt"), b"v3\n").expect("write c");
                 let r3 = client.start_backup(&backup_id).expect("StartBackup 3");
                 let finished = wait_for_run_finished(&signals, &r3, Duration::from_secs(20));
-                assert_eq!(finished.status, RunStatus::Ok, "[{label}] {finished:?}");
-                assert_eq!(finished.exit_code, Some(0), "[{label}]");
+                assert_eq!(finished.status(), RunStatus::Ok, "[{label}] {finished:?}");
+                assert_eq!(finished.exit_code(), Some(0), "[{label}]");
 
                 let detail = client.get_run_detail(&r3).expect("GetRunDetail");
                 assert_eq!(
-                    detail.run.commands.len(),
+                    detail.run.commands().len(),
                     3,
                     "[{label}] expected backup, retention plan and forget commands: {:?}",
-                    detail.run.commands
+                    detail.run.commands()
                 );
-                let plan_cmd = &detail.run.commands[1];
+                let plan_cmd = &detail.run.commands()[1];
                 assert!(
                     plan_cmd.args.contains(&"forget".to_string())
                         && plan_cmd.args.contains(&"--dry-run".to_string()),
@@ -817,7 +817,7 @@ fn ac_m2_07_1_backup_exit_0_runs_automatic_forget_and_prunes_dual_restic() {
                 assert_has_flag_pair(&plan_cmd.args, "--tag", &format!("kestic:{backup_id}"));
                 assert_has_flag_pair(&plan_cmd.args, "--group-by", "tags");
                 assert_eq!(plan_cmd.exit_code, 0, "[{label}]");
-                let forget_cmd = &detail.run.commands[2];
+                let forget_cmd = &detail.run.commands()[2];
                 assert!(
                     forget_cmd.args.contains(&"forget".to_string()),
                     "[{label}] {:?}",
@@ -876,8 +876,8 @@ fn run_backup_with_unreadable_file<'a>(
 
     let r2 = client.start_backup(backup_id_str).expect("StartBackup 2");
     let fin2 = wait_for_run_finished(signals, &r2, Duration::from_secs(20));
-    assert_eq!(fin2.status, RunStatus::Warning, "[{label}] {fin2:?}");
-    assert_eq!(fin2.exit_code, Some(3), "[{label}]");
+    assert_eq!(fin2.status(), RunStatus::Warning, "[{label}] {fin2:?}");
+    assert_eq!(fin2.exit_code(), Some(3), "[{label}]");
     let detail = client.get_run_detail(&r2).expect("GetRunDetail 2");
     Exit3Run {
         sub,
@@ -894,15 +894,15 @@ fn run_backup_with_unreadable_file<'a>(
 fn verify_forget_runs_after_exit_3(run: &Exit3Run<'_>) {
     let label = run.label;
     let detail2 = &run.detail;
-    assert_eq!(detail2.run.status, RunStatus::Warning, "[{label}]");
-    assert_eq!(detail2.run.exit_code, Some(3), "[{label}]");
+    assert_eq!(detail2.run.status(), RunStatus::Warning, "[{label}]");
+    assert_eq!(detail2.run.exit_code(), Some(3), "[{label}]");
     assert_eq!(
-        detail2.run.commands.len(),
+        detail2.run.commands().len(),
         3,
         "[{label}] retention plan and forget must still run after Exit 3: {:?}",
-        detail2.run.commands
+        detail2.run.commands()
     );
-    for cmd in &detail2.run.commands[1..] {
+    for cmd in &detail2.run.commands()[1..] {
         assert!(cmd.args.contains(&"forget".to_string()), "[{label}]");
         assert_eq!(cmd.exit_code, 0, "[{label}]");
     }
@@ -976,8 +976,8 @@ fn verify_unreadable_files_are_listed_and_excludable(run: &Exit3Run<'_>) {
         .start_backup(run.backup_id_str)
         .expect("StartBackup 3");
     let fin3 = wait_for_run_finished(run.signals, &r3, Duration::from_secs(20));
-    assert_eq!(fin3.status, RunStatus::Ok, "[{label}] {fin3:?}");
-    assert_eq!(fin3.exit_code, Some(0), "[{label}]");
+    assert_eq!(fin3.status(), RunStatus::Ok, "[{label}] {fin3:?}");
+    assert_eq!(fin3.exit_code(), Some(0), "[{label}]");
     let detail3 = client.get_run_detail(&r3).expect("GetRunDetail 3");
     assert!(
         detail3.unreadable_files.is_empty(),
@@ -1026,7 +1026,7 @@ fn run_exit_3_case(
     // Run 1 produces 1 clean snapshot.
     let r1 = client.start_backup(&backup_id_str).expect("StartBackup 1");
     assert_eq!(
-        wait_for_run_finished(&signals, &r1, Duration::from_secs(20)).status,
+        wait_for_run_finished(&signals, &r1, Duration::from_secs(20)).status(),
         RunStatus::Ok
     );
 
@@ -1111,27 +1111,29 @@ fn verify_exit_11_under_non_exclusive_lock(ctx: &Lock11Ctx<'_>) {
         .start_backup(ctx.backup_id_str)
         .expect("StartBackup 2");
     let fin2 = wait_for_run_finished(ctx.signals, &r2, Duration::from_secs(20));
-    assert_eq!(fin2.status, RunStatus::Warning, "[{label}] {fin2:?}");
-    assert_eq!(fin2.exit_code, Some(0), "[{label}] backup exited 0");
+    assert_eq!(fin2.status(), RunStatus::Warning, "[{label}] {fin2:?}");
+    assert_eq!(fin2.exit_code(), Some(0), "[{label}] backup exited 0");
 
     let detail2 = ctx.client.get_run_detail(&r2).expect("GetRunDetail 2");
-    assert_eq!(detail2.run.commands.len(), 3, "[{label}]");
-    assert_eq!(detail2.run.commands[0].exit_code, 0, "[{label}]");
+    assert_eq!(detail2.run.commands().len(), 3, "[{label}]");
+    assert_eq!(detail2.run.commands()[0].exit_code, 0, "[{label}]");
     assert_eq!(
-        detail2.run.commands[1].exit_code, 0,
+        detail2.run.commands()[1].exit_code,
+        0,
         "[{label}] the retention plan runs without lock: {:?}",
-        detail2.run.commands[1]
+        detail2.run.commands()[1]
     );
     assert_eq!(
-        detail2.run.commands[2].exit_code, 11,
+        detail2.run.commands()[2].exit_code,
+        11,
         "[{label}] forget must hit Exit 11 under non-exclusive lock: {:?}",
-        detail2.run.commands[2]
+        detail2.run.commands()[2]
     );
-    let lock_summary = fin2.summary_message.as_deref().unwrap_or("");
+    let lock_summary = fin2.summary_message().unwrap_or("");
     assert!(
         lock_summary.contains("locked"),
         "[{label}] expected locked summary_message on Exit 11 forget, got: {:?}",
-        fin2.summary_message
+        fin2.summary_message()
     );
 
     let state2 = ctx.client.get_state().expect("GetState pending_forget");
@@ -1172,11 +1174,11 @@ fn verify_exit_11_catchup_paths(ctx: &Lock11Ctx<'_>) {
         .run_destination_maintenance(ctx.dest_id)
         .expect("RunDestinationMaintenance");
     let maint_fin = wait_for_run_finished(ctx.signals, &maint_id, Duration::from_secs(20));
-    assert_eq!(maint_fin.status, RunStatus::Ok, "[{label}] {maint_fin:?}");
+    assert_eq!(maint_fin.status(), RunStatus::Ok, "[{label}] {maint_fin:?}");
     assert!(
-        matches!(maint_fin.kind, RunKind::Maintenance),
+        matches!(maint_fin.kind(), RunKind::Maintenance),
         "[{label}] {:?}",
-        maint_fin.kind
+        maint_fin.kind()
     );
 
     let state_after_maint = ctx.client.get_state().expect("GetState after maint");
@@ -1202,7 +1204,7 @@ fn verify_exit_11_catchup_paths(ctx: &Lock11Ctx<'_>) {
         .start_backup(ctx.backup_id_str)
         .expect("StartBackup 3");
     let fin3 = wait_for_run_finished(ctx.signals, &r3, Duration::from_secs(20));
-    assert_eq!(fin3.status, RunStatus::Warning, "[{label}]");
+    assert_eq!(fin3.status(), RunStatus::Warning, "[{label}]");
     assert!(
         ctx.client.get_state().expect("GetState").backups[0].pending_forget,
         "[{label}]"
@@ -1215,7 +1217,7 @@ fn verify_exit_11_catchup_paths(ctx: &Lock11Ctx<'_>) {
         .start_backup(ctx.backup_id_str)
         .expect("StartBackup 4");
     let fin4 = wait_for_run_finished(ctx.signals, &r4, Duration::from_secs(20));
-    assert_eq!(fin4.status, RunStatus::Ok, "[{label}] {fin4:?}");
+    assert_eq!(fin4.status(), RunStatus::Ok, "[{label}] {fin4:?}");
     assert!(
         !ctx.client
             .get_state()
@@ -1271,7 +1273,7 @@ fn run_lock11_case(root: &Path, label: &str, restic_bin: &Path) {
     // Initial backup -> 1 snapshot, Ok.
     let r1 = client.start_backup(&backup_id_str).expect("StartBackup 1");
     assert_eq!(
-        wait_for_run_finished(&signals, &r1, Duration::from_secs(20)).status,
+        wait_for_run_finished(&signals, &r1, Duration::from_secs(20)).status(),
         RunStatus::Ok
     );
 
@@ -1358,19 +1360,21 @@ fn ac_m2_07_5_backup_exit_1_does_not_run_forget_and_ends_error_dual_restic() {
 
                 let r1 = client.start_backup(&backup_id).expect("StartBackup");
                 let fin = wait_for_run_finished(&signals, &r1, Duration::from_secs(20));
-                assert_eq!(fin.status, RunStatus::Error, "[{label}] {fin:?}");
-                assert_eq!(fin.exit_code, Some(1), "[{label}]");
+                assert_eq!(fin.status(), RunStatus::Error, "[{label}] {fin:?}");
+                assert_eq!(fin.exit_code(), Some(1), "[{label}]");
 
                 let detail = client.get_run_detail(&r1).expect("GetRunDetail");
-                assert_eq!(detail.run.status, RunStatus::Error, "[{label}]");
+                assert_eq!(detail.run.status(), RunStatus::Error, "[{label}]");
                 assert_eq!(
-                    detail.run.commands.len(),
+                    detail.run.commands().len(),
                     1,
                     "[{label}] forget must NOT run on backup Exit 1: {:?}",
-                    detail.run.commands
+                    detail.run.commands()
                 );
                 assert!(
-                    detail.run.commands[0].args.contains(&"backup".to_string()),
+                    detail.run.commands()[0]
+                        .args
+                        .contains(&"backup".to_string()),
                     "[{label}]"
                 );
 
@@ -1586,7 +1590,7 @@ fn verify_drive_mismatch_empty_and_race_recovery(ctx: &DriveTestCtx<'_>) {
         .start_backup(ctx.backup_id)
         .expect("StartBackup once remounted");
     let fin = wait_for_run_finished(ctx.signals, &run_id, Duration::from_secs(20));
-    assert_eq!(fin.status, RunStatus::Ok);
+    assert_eq!(fin.status(), RunStatus::Ok);
     assert!(
         ctx.spy_marker.exists(),
         "restic must run when drive is mounted"

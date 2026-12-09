@@ -705,7 +705,9 @@ fn ac_m5_01_7_changed_host_key_stops_test_and_run_without_restic() {
                     let state = wait_for_state(client, Duration::from_secs(30), "run ended", |s| {
                         let b = backup_summary(s, &backup_id);
                         b.active_run.is_none()
-                            && b.last_run.as_ref().is_some_and(|r| r.id.as_str() == run_id)
+                            && b.last_run
+                                .as_ref()
+                                .is_some_and(|r| r.id().as_str() == run_id)
                     });
                     let summary = backup_summary(&state, &backup_id);
                     // (a)
@@ -731,7 +733,7 @@ fn ac_m5_01_7_changed_host_key_stops_test_and_run_without_restic() {
                         dest_summary(s, &dest.id)
                             .last_maintenance_run
                             .as_ref()
-                            .is_some_and(|r| r.id.as_str() == maintenance)
+                            .is_some_and(|r| r.id().as_str() == maintenance)
                             && !dest_summary(s, &dest.id).maintenance_running
                     });
                     let detail = client.get_run_detail(&maintenance).expect("GetRunDetail");
@@ -1108,7 +1110,9 @@ fn m5_01_rejected_key_in_a_run_is_a_login_error() {
             let state = wait_for_state(client, Duration::from_secs(30), "run ended", |s| {
                 let b = backup_summary(s, &backup_id);
                 b.active_run.is_none()
-                    && b.last_run.as_ref().is_some_and(|r| r.id.as_str() == run_id)
+                    && b.last_run
+                        .as_ref()
+                        .is_some_and(|r| r.id().as_str() == run_id)
             });
             let summary = backup_summary(&state, &backup_id);
             assert_eq!(
@@ -1180,7 +1184,7 @@ fn m5_01_scheduled_maintenance_with_a_changed_key_is_a_permanent_error() {
                     .clone()
                     .expect("maintenance run");
                 let detail = client
-                    .get_run_detail(run.id.as_str())
+                    .get_run_detail(run.id().as_str())
                     .expect("GetRunDetail");
                 assert_eq!(
                     detail.error_kind,
@@ -1212,8 +1216,8 @@ fn m5_01_scheduled_maintenance_with_a_changed_key_is_a_permanent_error() {
                     .recent_runs
                     .iter()
                     .filter(|r| {
-                        r.destination_id == dest.id
-                            && matches!(r.kind, kestic_core::model::RunKind::Maintenance)
+                        r.destination_id() == &dest.id
+                            && matches!(r.kind(), kestic_core::model::RunKind::Maintenance)
                     })
                     .count();
                 assert_eq!(

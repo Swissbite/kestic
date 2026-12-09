@@ -215,14 +215,14 @@ Verbindliche Ablage neuer und aufgeteilter Module √ºber alle Meilensteine. Begr√
 
 | Bereich | Module in `core/src/<bereich>/` |
 | --- | --- |
-| `backup` | `dry_run`, `progress`, `retention`, `run`, `snapshots` |
-| `destination` | `connect`, `credentials`, `generic`, `known_hosts`, `local`, `probe`, `probe_classify`, `repo_identity`, `s3`, `setup`, `sftp`, `sftp_probe`, `types`, `update` |
+| `backup` | `dry_run`, `input`, `progress`, `retention`, `run`, `snapshots` |
+| `destination` | `connect`, `credentials`, `generic`, `input`, `known_hosts`, `local`, `probe`, `probe_classify`, `repo_identity`, `s3`, `setup`, `sftp`, `sftp_probe`, `types`, `update` |
 | `keys` | `files`, `flow`, `flow_ops`, `flow_types`, `list`, `password`, `recovery_kit`, `runner`, `secret_text`, `write_refusal` |
 | `process` | `bounded_command`, `child_guard`, `child_registry`, `hardening`, `pipe`, `watchdog` |
 | `restic` | `classify`, `command`, `command_kinds`, `exec`, `gate`, `install`, `release` |
 | `restore` | `plan`, `preview`, `target` |
 | `retention` | `form`, `policy`, `sim`, `timeline` |
-| `run` | `errors`, `history`, `log` |
+| `run` | `errors`, `history`, `log`, `model` |
 | `schedule` | `form`, `scheduler` |
 | `snapshot` | `diff`, `find`, `list`, `ls`, `presence`, `query_list`, `types` |
 

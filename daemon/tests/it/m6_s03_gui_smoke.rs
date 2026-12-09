@@ -223,7 +223,11 @@ fn renewal_with_kept_old_kit_offers_to_invalidate_it() {
             for (index, layout_lang) in [("wide", "en"), ("narrow", "de")].into_iter().enumerate() {
                 let old_kit = strong_password();
                 let repo = rig.destination_with_kit(&format!("Disk {index}"), &old_kit);
-                let k1 = rig.saved(&repo).recovery_kit_key_id.expect("K1 recorded");
+                let k1 = rig
+                    .saved(&repo)
+                    .recovery_kit_key()
+                    .map(str::to_owned)
+                    .expect("K1 recorded");
                 fs::write(&marker, b"").expect("marker");
                 smoke(
                     root,
@@ -239,10 +243,14 @@ fn renewal_with_kept_old_kit_offers_to_invalidate_it() {
                     ],
                 );
                 let saved = rig.saved(&repo);
-                let k2 = saved.recovery_kit_key_id.clone().expect("K2 recorded");
+                let k2 = saved
+                    .recovery_kit_key()
+                    .map(str::to_owned)
+                    .expect("K2 recorded");
                 assert_ne!(k2, k1, "the new kit is recorded ({layout_lang:?})");
                 assert_eq!(
-                    saved.recovery_kit_pending_removal, None,
+                    saved.pending_kit_removal(),
+                    None,
                     "nothing due ({layout_lang:?})"
                 );
                 let keys = rig.key_ids(&repo);

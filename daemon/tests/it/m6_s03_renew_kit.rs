@@ -109,7 +109,10 @@ impl Rig {
     }
 
     fn kit_id(&self) -> String {
-        self.saved().recovery_kit_key_id.expect("kit recorded")
+        self.saved()
+            .recovery_kit_key()
+            .map(str::to_owned)
+            .expect("kit recorded")
     }
 
     /// The stored key, the one the stored password opens.
@@ -137,7 +140,10 @@ impl Rig {
     /// The recorded kit, empty when there is none: what a client that shows it sends as the kit
     /// it replaces.
     fn recorded_kit(&self) -> String {
-        self.saved().recovery_kit_key_id.unwrap_or_default()
+        self.saved()
+            .recovery_kit_key()
+            .map(str::to_owned)
+            .unwrap_or_default()
     }
 
     /// Activates a kit from a client that shows the recorded kit.
@@ -218,7 +224,7 @@ fn ac_m6_03_1_renew_replaces_the_recovery_key() {
                     "{label}: (d) the stored key and K2"
                 );
                 assert_eq!(
-                    rig.saved().recovery_kit_pending_removal,
+                    rig.saved().pending_kit_removal(),
                     None,
                     "{label}: (d) nothing due for removal"
                 );
@@ -314,18 +320,30 @@ fn renewal_refused_before_add_when_k1_cannot_be_removed() {
             let edits: [(&str, Box<DestinationEdit<'_>>); 2] = [
                 (
                     "the kit is the stored key",
-                    Box::new(|d: &mut Destination| d.recovery_kit_key_id = Some(stored.clone())),
+                    Box::new(|d: &mut Destination| {
+                        if let Some(active) =
+                            d.recovery_kit.as_mut().and_then(|k| k.active.as_mut())
+                        {
+                            active.key_id = stored.clone();
+                        }
+                    }),
                 ),
                 (
                     "another user@host",
                     Box::new(|d: &mut Destination| {
-                        d.recovery_kit_user_host = Some("someone@elsewhere".to_owned());
+                        if let Some(active) =
+                            d.recovery_kit.as_mut().and_then(|k| k.active.as_mut())
+                        {
+                            active.user_host = Some("someone@elsewhere".to_owned());
+                        }
                     }),
                 ),
             ];
             for (what, edit) in edits {
                 rig = restart_with(rig, root, &sub, &bus, &variant.bin, |d| {
-                    d.recovery_kit_key_id = Some(k1.clone());
+                    if let Some(active) = d.recovery_kit.as_mut().and_then(|k| k.active.as_mut()) {
+                        active.key_id = k1.clone();
+                    }
                     edit(d);
                 });
                 let recorded = rig.saved();
@@ -437,7 +455,7 @@ fn old_kit_kept_when_removal_fails() {
             let k2 = rig.kit_id();
             assert_ne!(k2, k1, "K2 is the kit");
             assert_eq!(
-                rig.saved().recovery_kit_pending_removal.map(|p| p.key_id),
+                rig.saved().pending_kit_removal().map(|p| p.key_id.clone()),
                 Some(k1.clone()),
                 "K1 is due for removal"
             );
@@ -464,7 +482,7 @@ fn old_kit_kept_when_removal_fails() {
                 .expect_err("RemoveKey fails while key remove fails");
             assert_dbus_error_name(&err, "net.daester.Kestic.Error.KeyFlowFailed");
             assert_eq!(
-                rig.saved().recovery_kit_pending_removal.map(|p| p.key_id),
+                rig.saved().pending_kit_removal().map(|p| p.key_id.clone()),
                 Some(k1.clone()),
                 "K1 stays due after a failed RemoveKey"
             );
@@ -476,7 +494,7 @@ fn old_kit_kept_when_removal_fails() {
             assert_eq!(rig.opens(&OLD_KIT), Some(12), "K1 removed");
             assert_eq!(rig.opens(&NEW_KIT), Some(0), "K2 still opens");
             assert_eq!(
-                rig.saved().recovery_kit_pending_removal,
+                rig.saved().pending_kit_removal(),
                 None,
                 "nothing due for removal"
             );
@@ -545,7 +563,7 @@ fn remove_key_only_for_the_pending_kit() {
                 .unwrap_or_else(|e| panic!("RemoveKey without K2: {}", dbus_error_kind(&e)));
             assert_eq!(rig.key_ids(), vec![stored], "only the stored key stays");
             assert_eq!(
-                rig.saved().recovery_kit_pending_removal,
+                rig.saved().pending_kit_removal(),
                 None,
                 "nothing due for removal"
             );
@@ -590,8 +608,8 @@ fn remove_key_removes_a_left_over_key_and_keeps_the_kit() {
             assert_eq!(rig.kit_id(), k1, "K1 stays the kit");
             let left = rig
                 .saved()
-                .recovery_kit_pending_removal
-                .map(|p| p.key_id)
+                .pending_kit_removal()
+                .map(|p| p.key_id.clone())
                 .expect("K2' due for removal");
             assert_ne!(left, k1, "the due key is the new one");
 
@@ -752,13 +770,13 @@ fn renewal_crash_before_key_remove_then_remove_key() {
             });
             let at_crash = rig.saved();
             assert_eq!(
-                at_crash.recovery_kit_key_id,
-                Some(k2.clone()),
+                at_crash.recovery_kit_key(),
+                Some(k2.as_str()),
                 "K2 recorded"
             );
             assert_eq!(
-                at_crash.recovery_kit_pending_removal.map(|p| p.key_id),
-                Some(k1.clone()),
+                at_crash.pending_kit_removal().map(|p| p.key_id.as_str()),
+                Some(k1.as_str()),
                 "K1 due for removal"
             );
             assert!(rig.key_ids().contains(&k1), "K1 still listed");
@@ -787,7 +805,7 @@ fn renewal_crash_before_key_remove_then_remove_key() {
             assert_eq!(rig.opens(&NEW_KIT), Some(0), "K2 still opens");
             assert_eq!(rig.kit_id(), k2, "K2 stays the kit");
             assert_eq!(
-                rig.saved().recovery_kit_pending_removal,
+                rig.saved().pending_kit_removal(),
                 None,
                 "nothing due for removal"
             );

@@ -4,7 +4,7 @@
 use super::*;
 use crate::clock::FakeClock;
 use crate::excludes::Source;
-use crate::model::{DestinationId, RunConditions, RunStatus};
+use crate::model::{DestinationId, RunConditions};
 use crate::schedule::scheduler::UnmetPrecondition;
 use std::path::PathBuf;
 use time::macros::datetime;
@@ -109,7 +109,9 @@ fn ac_511_5_resolve_backup_pending_summary_precedence() {
     assert_eq!(queued.codes, vec![PendingReasonCode::Queue]);
 
     let mut interrupted = Run::new_backup(&clock, &backup).expect("run");
-    interrupted.status = RunStatus::Interrupted;
+    interrupted
+        .finish_interrupted(&clock, None, None)
+        .expect("interrupted");
     let recovered = resolve_backup_pending_summary(&BackupPendingInput {
         backup: &backup,
         runtime_state: &rs,
@@ -182,12 +184,18 @@ fn ac_511_5_maintenance_pending_code_priority() {
 #[test]
 fn ac_511_5_collect_overall_counts() {
     let clock = FakeClock::new(datetime!(2026-12-01 10:00 UTC));
-    let mut pending_run =
-        Run::new_meta(&clock, DestinationId::generate().expect("d"), None).expect("r");
-    pending_run.status = RunStatus::Pending;
+    let pending_run = Run::new_pending_restore(
+        &clock,
+        DestinationId::generate().expect("d"),
+        None,
+        crate::model::PendingReason::Queued,
+    )
+    .expect("r");
     let mut warn_run =
         Run::new_meta(&clock, DestinationId::generate().expect("d"), None).expect("r");
-    warn_run.status = RunStatus::Warning;
+    warn_run
+        .finish_warning(&clock, Some(3), None)
+        .expect("warn");
 
     let manual = Schedule::ManualOnly;
     let daily = Schedule::Daily { hour: 2, minute: 0 };
