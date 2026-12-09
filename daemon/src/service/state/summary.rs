@@ -151,6 +151,7 @@ impl DaemonCore {
         claim_guard: &mut DestinationClaimGuard,
     ) {
         self.claims.claiming_destinations.remove(dest_id);
+        self.claims.exclusive_claiming_destinations.remove(dest_id);
         claim_guard.disarm();
     }
 
@@ -586,6 +587,9 @@ impl DaemonCore {
             maintenance_retry_at_unix,
             repository_id: stored_repository.map(|id| id.to_string()),
             repository_format_version,
+            busy: dest_busy
+                || self.claims.has_restore_on(&dest.id)
+                || self.claims.key_flow_destinations.contains(&dest.id),
         }
     }
 

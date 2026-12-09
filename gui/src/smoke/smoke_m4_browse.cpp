@@ -748,7 +748,7 @@ int scenario_search_field_fixed(const Ctx& c) {
     // The header row holds the search field and, after it, the page's actions: Shift+Tab walks
     // back through the actions to the field without leaving the header.
     auto* header = page->property("header").value<QQuickItem*>();
-    for (int i = 0; i < 4 && !field->hasActiveFocus(); ++i) {
+    for (int i = 0; i < 5 && !field->hasActiveFocus(); ++i) {
         press_backtab(w);
         CHECK(8016, lies_in(w->activeFocusItem(), header),
             qPrintable(QStringLiteral("(a) Shift+Tab from the list stays in the header of the page: ") + focus_name(w)));

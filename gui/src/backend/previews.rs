@@ -12,6 +12,7 @@ use crate::backup::summary_texts::format_bytes;
 use crate::daemon_events::wake_gui;
 use crate::i18n::{daemon_unavailable_text, tr_text};
 use crate::state_cache::shared_state;
+use crate::time_texts::format_datetime_display;
 use cxx_qt_lib::QString;
 use kestic_core::model::{ExcludeRules, RetentionPolicy, normalize_folder_rule};
 use kestic_core::sync::LockUnpoisoned;
@@ -22,6 +23,8 @@ use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI32, Ordering};
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 
 type Setter = fn(Pin<&mut qobject::KesticApp>, QString);
 
@@ -43,6 +46,12 @@ const RETENTION: PreviewSlots = PreviewSlots {
     error: qobject::KesticApp::set_retention_preview_error,
     error_kind: qobject::KesticApp::set_retention_preview_error_kind,
     cancel: |client, pid| client.cancel_retention_preview(pid).map(drop),
+};
+
+const DELETE_SNAPSHOTS: PreviewSlots = PreviewSlots {
+    error: qobject::KesticApp::set_delete_preview_error,
+    error_kind: qobject::KesticApp::set_delete_preview_error_kind,
+    cancel: |client, pid| client.cancel_delete_snapshots_preview(pid).map(drop),
 };
 
 impl qobject::KesticApp {
@@ -258,6 +267,94 @@ impl qobject::KesticApp {
         )
     }
 
+    pub(super) fn start_delete_snapshots_preview(
+        mut self: Pin<&mut Self>,
+        destination_id: &QString,
+        snapshot_ids_json: &QString,
+    ) -> i32 {
+        let ids: Vec<String> = match serde_json::from_str(&snapshot_ids_json.to_string()) {
+            Ok(v) => v,
+            Err(err) => {
+                self.as_mut()
+                    .preview_failed(&DELETE_SNAPSHOTS, &err.to_string());
+                return 0;
+            }
+        };
+        let dest_id = destination_id.to_string();
+        let lane = Lane::slow(&format!("delete-preview:{dest_id}"));
+        self.start_preview(&DELETE_SNAPSHOTS, lane, move |client| {
+            client.start_delete_snapshots_preview(&dest_id, &ids)
+        })
+    }
+
+    pub(super) fn poll_delete_snapshots_preview(self: Pin<&mut Self>, preview_id: &QString) -> i32 {
+        self.poll_preview(&DELETE_SNAPSHOTS, preview_id, delete_preview_status)
+    }
+
+    pub(super) fn cancel_delete_snapshots_preview(self: Pin<&mut Self>, preview_id: &QString) {
+        let pid = preview_id.to_string();
+        if pid.is_empty() {
+            return;
+        }
+        send_to_daemon(Lane::Alone, move |client| {
+            let _ = client.cancel_delete_snapshots_preview(&pid);
+        });
+    }
+
+    pub(super) fn delete_snapshots(
+        mut self: Pin<&mut Self>,
+        destination_id: &QString,
+        snapshot_ids_json: &QString,
+        preview_id: &QString,
+    ) -> i32 {
+        self.as_mut().set_delete_preview_error(QString::from(""));
+        self.as_mut()
+            .set_delete_preview_error_kind(QString::default());
+        let ids: Vec<String> = match serde_json::from_str(&snapshot_ids_json.to_string()) {
+            Ok(v) => v,
+            Err(err) => {
+                self.as_mut()
+                    .preview_failed(&DELETE_SNAPSHOTS, &err.to_string());
+                return 0;
+            }
+        };
+        let dest_id = destination_id.to_string();
+        let p_id = preview_id.to_string();
+        self.request_daemon_with_cancel(
+            Lane::Alone,
+            move |client| client.delete_snapshots(&dest_id, &ids, &p_id),
+            |_| false,
+            |mut app, res| match res {
+                Ok(Ok(run_id)) => (true, run_id),
+                Ok(Err(err)) => {
+                    let msg = dbus_error_text(&err);
+                    app.as_mut().preview_failed(&DELETE_SNAPSHOTS, &msg);
+                    (false, String::new())
+                }
+                Err(_err) => {
+                    let msg = daemon_unavailable_text();
+                    app.as_mut().preview_failed(&DELETE_SNAPSHOTS, &msg);
+                    (false, String::new())
+                }
+            },
+        )
+    }
+
+    pub(super) fn is_run_finished(&self, run_id: &QString) -> bool {
+        let id = run_id.to_string();
+        let guard = shared_state().lock_unpoisoned();
+        guard
+            .state
+            .as_ref()
+            .and_then(|s| s.recent_runs.iter().find(|r| r.id().as_str() == id))
+            .is_some_and(|r| {
+                !matches!(
+                    r.status(),
+                    kestic_core::model::RunStatus::Pending | kestic_core::model::RunStatus::Running
+                )
+            })
+    }
+
     /// Cancels the dry run; its status shows what happened.
     pub(super) fn cancel_backup_dry_run(self: Pin<&mut Self>, preview_id: &QString) {
         let pid = preview_id.to_string();
@@ -404,6 +501,75 @@ fn retention_status(
         preview_id: status.preview_id,
         state: status.state,
         result: status.result.as_ref().map(retention_preview_view),
+        error_kind: status.error_kind,
+        error_detail: status.error_detail,
+    })
+}
+
+#[derive(Clone, Serialize)]
+struct DeleteSnapshotViewRow {
+    snapshot_id: String,
+    short_id: String,
+    time_display: String,
+    backup_name: String,
+}
+
+#[derive(Clone, Serialize)]
+struct DeleteBackupWarningView {
+    backup_name: String,
+    total_snapshots: usize,
+}
+
+#[derive(Clone, Serialize)]
+struct DeleteSnapshotsPreviewView {
+    snapshots: Vec<DeleteSnapshotViewRow>,
+    estimated_freed_text: String,
+    has_estimated_freed: bool,
+    removes_all_for_backups: Vec<DeleteBackupWarningView>,
+    transparent_command: String,
+}
+
+fn delete_preview_status(
+    client: &KesticClient,
+    pid: &str,
+) -> Result<PreviewStatusDto<DeleteSnapshotsPreviewView>, KesticDbusError> {
+    let status = client.get_delete_snapshots_preview_status(pid)?;
+    let result = status.result.as_ref().map(|r| {
+        let snapshots = r
+            .snapshots
+            .iter()
+            .map(|s| DeleteSnapshotViewRow {
+                snapshot_id: s.snapshot_id.clone(),
+                short_id: s.short_id.clone(),
+                time_display: OffsetDateTime::parse(&s.time, &Rfc3339)
+                    .map_or_else(|_| s.time.clone(), format_datetime_display),
+                backup_name: s.backup_name.clone(),
+            })
+            .collect();
+        let removes_all_for_backups = r
+            .removes_all_for_backups
+            .iter()
+            .map(|w| DeleteBackupWarningView {
+                backup_name: w.backup_name.clone(),
+                total_snapshots: w.total_snapshots,
+            })
+            .collect();
+        let (has_estimated_freed, estimated_freed_text) = match r.estimated_freed_bytes {
+            Some(bytes) => (true, format_bytes(bytes)),
+            None => (false, String::new()),
+        };
+        DeleteSnapshotsPreviewView {
+            snapshots,
+            estimated_freed_text,
+            has_estimated_freed,
+            removes_all_for_backups,
+            transparent_command: r.transparent_command.clone(),
+        }
+    });
+    Ok(PreviewStatusDto {
+        preview_id: status.preview_id,
+        state: status.state,
+        result,
         error_kind: status.error_kind,
         error_detail: status.error_detail,
     })

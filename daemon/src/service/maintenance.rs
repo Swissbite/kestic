@@ -94,14 +94,9 @@ fn claim_maintenance_destination(
             dest.id.as_str().to_string(),
         ));
     }
-    if guard.has_active_restore(d_id) {
-        return Err(KesticServiceErr::AlreadyRunning(format!(
-            "a restore is running on destination '{}'",
-            dest.name
-        )));
-    }
+    guard.claims.refuse_while_restoring(d_id)?;
     guard.refuse_while_meta(&dest)?;
-    let claim_guard = guard.claim_destination(shared, &dest, is_scheduled)?;
+    let claim_guard = guard.claim_exclusive_destination(shared, &dest, is_scheduled)?;
     Ok(MaintenanceClaimContext {
         dest,
         deps: guard.restic_deps(),
@@ -143,12 +138,12 @@ fn launch_maintenance_run_record(
 ) -> Result<LaunchedMaintenanceRun, KesticServiceErr> {
     // A restore that started while maintenance was being prepared keeps the destination: the
     // exclusive lock of `prune` would fail against its lock.
-    if guard.has_active_restore(d_id) {
+    if guard.claims.has_restore_on(d_id) {
         guard.release_claim(d_id, claim_guard);
         guard.push_state();
-        return Err(KesticServiceErr::AlreadyRunning(format!(
-            "a restore is running on destination '{}'",
-            dest.name
+        return Err(KesticServiceErr::RestoreRunning(format!(
+            "a restore from destination {} runs or waits",
+            d_id
         )));
     }
     let pending_backups: Vec<Backup> = guard
@@ -159,11 +154,19 @@ fn launch_maintenance_run_record(
         .cloned()
         .collect();
 
-    let run = Run::new_maintenance(guard.clock.as_ref(), d_id.clone())
-        .map_err(|e| KesticServiceErr::Internal(e.to_string()))?;
-    guard
-        .upsert_run_cached(&run, &[])
-        .map_err(|e| KesticServiceErr::Internal(e.to_string()))?;
+    let run = match Run::new_maintenance(guard.clock.as_ref(), d_id.clone()) {
+        Ok(r) => r,
+        Err(e) => {
+            guard.release_claim(d_id, claim_guard);
+            guard.push_state();
+            return Err(KesticServiceErr::Internal(e.to_string()));
+        }
+    };
+    if let Err(e) = guard.upsert_run_cached(&run, &[]) {
+        guard.release_claim(d_id, claim_guard);
+        guard.push_state();
+        return Err(KesticServiceErr::Internal(e.to_string()));
+    }
 
     let ActivatedRun { cancel, conn_opt } = guard.activate_run(
         NewActiveRun {
@@ -197,60 +200,82 @@ fn run_destination_maintenance_internal(
     let mut run_lease = ResticBinaryGate::global().read();
     let mut ctx = claim_maintenance_destination(shared, &d_id, destination_id, is_scheduled)?;
 
-    let (probe, resolved) = probe_before_run(
+    let (probe, resolved) = match probe_before_run(
         shared,
         &ctx.deps.provider,
         ctx.deps.secret_store.as_ref(),
         &d_id,
         &mut ctx.claim_guard,
-    )?;
+    ) {
+        Ok(ok) => ok,
+        Err(err) => {
+            start_pending_restores(shared, &d_id);
+            drain_queued_backups_async(shared);
+            return Err(err);
+        }
+    };
     run_lease.bind(&resolved.binary);
     let preflight_res = preflight_check_with_restic(&ctx.dest, &ctx.deps.runtime(&resolved));
 
-    let launched = {
+    let launch_res = {
         let mut guard = shared.lock_unpoisoned();
         guard.record_probe(probe);
         if is_scheduled && guard.sleep_in_progress {
             guard.release_claim(&d_id, &mut ctx.claim_guard);
-            return Err(KesticServiceErr::SleepInProgress);
-        }
-        let now = guard.clock.now_utc();
-        guard.probes.availability_probe_count += 1;
-        // A server whose host key is unknown, changed or cannot be checked is reachable;
-        // maintenance stops at the key and says why.
-        let reachable: Result<(), &DestinationError> = match &preflight_res {
-            Err(err) if !err.stops_before_restic() => Err(err),
-            _ => Ok(()),
-        };
-        let dto = DestinationAvailabilityDto::from_probe(&d_id, &reachable, now.unix_timestamp());
-        guard.probes.dest_availability.insert(d_id.clone(), dto);
+            guard.push_state();
+            Err(KesticServiceErr::SleepInProgress)
+        } else {
+            let now = guard.clock.now_utc();
+            guard.probes.availability_probe_count += 1;
+            // A server whose host key is unknown, changed or cannot be checked is reachable;
+            // maintenance stops at the key and says why.
+            let reachable: Result<(), &DestinationError> = match &preflight_res {
+                Err(err) if !err.stops_before_restic() => Err(err),
+                _ => Ok(()),
+            };
+            let dto =
+                DestinationAvailabilityDto::from_probe(&d_id, &reachable, now.unix_timestamp());
+            guard.probes.dest_availability.insert(d_id.clone(), dto);
 
-        let host_key_failure = match preflight_res {
-            Err(err) if err.stops_before_restic() => {
-                let b_err = BackupRunError::Destination(err);
-                Some((
-                    backup_run_error_kind(&b_err),
-                    localized_backup_run_error(&b_err),
-                ))
-            }
-            Err(err) => {
-                return Err(handle_maintenance_preflight_failure(
+            let host_key_failure = match preflight_res {
+                Err(err) if err.stops_before_restic() => {
+                    let b_err = BackupRunError::Destination(err);
+                    Ok(Some((
+                        backup_run_error_kind(&b_err),
+                        localized_backup_run_error(&b_err),
+                    )))
+                }
+                Err(err) => Err(handle_maintenance_preflight_failure(
                     &mut guard,
                     &mut ctx.claim_guard,
                     &d_id,
                     now,
                     is_scheduled,
                     err.to_string(),
-                ));
-            }
-            Ok(()) => None,
-        };
+                )),
+                Ok(()) => Ok(None),
+            };
 
-        let launched =
-            launch_maintenance_run_record(&mut guard, &mut ctx.claim_guard, &d_id, &ctx.dest)?;
-        (launched, host_key_failure)
+            match host_key_failure {
+                Err(err) => Err(err),
+                Ok(hkf) => launch_maintenance_run_record(
+                    &mut guard,
+                    &mut ctx.claim_guard,
+                    &d_id,
+                    &ctx.dest,
+                )
+                .map(|launched| (launched, hkf)),
+            }
+        }
     };
-    let (launched, host_key_failure) = launched;
+    let (launched, host_key_failure) = match launch_res {
+        Ok(ok) => ok,
+        Err(err) => {
+            start_pending_restores(shared, &d_id);
+            drain_queued_backups_async(shared);
+            return Err(err);
+        }
+    };
 
     let run_id_str = launched.run.id().as_str().to_string();
     let shared_worker = Arc::clone(shared);
@@ -677,17 +702,7 @@ fn finalize_maintenance_run_state(input: MaintenanceFinalizeInput<'_>) {
     }
 
     if status == RunStatus::Error && (!is_scheduled || maint_backoff_attempt == 1) {
-        let summary = i18n(kestic_i18n::messages::MAINTENANCE_FAILED).subs(&[&ctx.dest.name]);
-        let body = run
-            .summary_message()
-            .map_or_else(|| i18n("Maintenance failed").to_string(), str::to_owned);
-        let _ = send_configured_notification(
-            &notif_settings,
-            KesticEvent::MaintenanceFailed,
-            &summary,
-            &body,
-            &maintenance_actions(run_id.as_str()),
-        );
+        notify_maintenance_failed(&notif_settings, &ctx.dest.name, &run);
     }
 
     if let Some(conn) = conn_opt {
@@ -697,6 +712,24 @@ fn finalize_maintenance_run_state(input: MaintenanceFinalizeInput<'_>) {
 
     start_pending_restores(shared_worker, &ctx.dest.id);
     drain_queued_backups_async(shared_worker);
+}
+
+pub(super) fn notify_maintenance_failed(
+    notif_settings: &kestic_core::model::NotificationSettings,
+    dest_name: &str,
+    run: &Run,
+) {
+    let summary = i18n(kestic_i18n::messages::MAINTENANCE_FAILED).subs(&[dest_name]);
+    let body = run
+        .summary_message()
+        .map_or_else(|| i18n("Maintenance failed").to_string(), str::to_owned);
+    let _ = send_configured_notification(
+        notif_settings,
+        KesticEvent::MaintenanceFailed,
+        &summary,
+        &body,
+        &maintenance_actions(run.id().as_str()),
+    );
 }
 
 /// Updates prune/check timestamps and the maintenance backoff after a finished run; returns the
