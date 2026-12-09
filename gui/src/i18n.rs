@@ -5,7 +5,8 @@
 //! text of a failed daemon call.
 
 use crate::qt_bridge::ffi;
-use kestic_i18n::codes::ServiceErrorCode;
+use kestic_daemon::dbus_api::KesticDbusError;
+use kestic_i18n::codes::{KeyFlowCode, ServiceErrorCode};
 use kestic_i18n::messages::{Message, PERCENT_PATTERN, UiText};
 
 pub(crate) struct PendingI18n<'a>(&'a str);
@@ -65,12 +66,18 @@ pub(crate) fn tr_text(text: &UiText) -> String {
 }
 
 /// Text of a failed D-Bus call in the GUI language: the error name is the code
-/// (`kestic_i18n::messages`), the error message is never shown as main text.
+/// (`kestic_i18n::messages`), the error message is never shown as main text (for `KeyFlowFailed`,
+/// the message is a `KeyFlowCode` translated via `KeyFlowCode::message`).
 pub(crate) fn dbus_error_text<E>(err: &E) -> String
 where
-    E: Clone + Into<kestic_daemon::dbus_api::KesticDbusError>,
+    E: Clone + Into<KesticDbusError>,
 {
-    let err: kestic_daemon::dbus_api::KesticDbusError = err.clone().into();
+    let err: KesticDbusError = err.clone().into();
+    if let KesticDbusError::KeyFlowFailed(ref code) = err
+        && let Some(parsed) = KeyFlowCode::parse(code)
+    {
+        return tr(&parsed.message());
+    }
     tr(&err.code().message())
 }
 

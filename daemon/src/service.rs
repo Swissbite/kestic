@@ -7,6 +7,7 @@
 
 mod adopt;
 mod backup;
+mod change_password;
 mod close_hint;
 mod destination;
 mod diagnostics;
@@ -34,6 +35,7 @@ pub(crate) use backup::{
     add_exclude_rule_for_item_unlocked, detect_source_unlocked, format_exclude_rule_for_item,
     get_run_detail_unlocked,
 };
+pub(crate) use change_password::change_repository_password_unlocked;
 pub(crate) use close_hint::window_closed;
 pub(crate) use destination::availability::unlock_destination_async;
 pub(crate) use destination::availability::{

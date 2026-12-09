@@ -63,3 +63,36 @@ fn m5_203_gui_percent_number_comes_from_qlocale() {
         "(a) child ran the check: {stdout}"
     );
 }
+
+/// AC-M7-386-3, AC-M7-386-7: `dbus_error_text` translates each `KeyFlowCode` inside
+/// `KeyFlowFailed` to a specific actionable message rather than the generic fallback.
+#[test]
+fn ac_m7_386_dbus_error_text_translates_key_flow_codes() {
+    use kestic_i18n::codes::KeyFlowCode;
+    let generic = tr(&ServiceErrorCode::KeyFlowFailed.message());
+    for code in [
+        KeyFlowCode::PasswordViaEnv,
+        KeyFlowCode::PasswordInUse,
+        KeyFlowCode::StoredPasswordWrong,
+        KeyFlowCode::SecretNotSecured,
+        KeyFlowCode::OldDailyKeyPending,
+        KeyFlowCode::OldDailyKeyKept,
+        KeyFlowCode::RuntimeDirUnusable,
+        KeyFlowCode::RemovalRefused,
+    ] {
+        let text = dbus_error_text(&KesticDbusError::KeyFlowFailed(code.as_str().to_owned()));
+        assert!(!text.is_empty(), "{code:?} must have non-empty text");
+        assert_ne!(
+            text, generic,
+            "{code:?} must translate to its specific message, not generic KeyFlowFailed"
+        );
+    }
+    let env_text = dbus_error_text(&KesticDbusError::KeyFlowFailed(
+        KeyFlowCode::PasswordViaEnv.as_str().to_owned(),
+    ));
+    assert!(
+        env_text.to_lowercase().contains("environment")
+            && env_text.to_lowercase().contains("shell"),
+        "password_via_env must mention environment variable and shell: {env_text}"
+    );
+}

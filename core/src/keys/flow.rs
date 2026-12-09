@@ -37,9 +37,9 @@ use std::time::Duration;
 use time::format_description::well_known::Rfc3339;
 
 pub use super::flow_types::{
-    DailyKeyConnected, ExpectedRole, KEY_CHANGE_LIMIT, KEY_CHECK_LIMIT, KeyFlowDeps, KeyFlowError,
-    KeyFlowLimits, KeyStep, RecoveryKeyCreated, RecoveryKeyRenewed, RemovalRefusal, Staying,
-    StayingAccess, recovery_key_removable,
+    DailyKeyChanged, DailyKeyConnected, ExpectedRole, KEY_CHANGE_LIMIT, KEY_CHECK_LIMIT,
+    KeyFlowDeps, KeyFlowError, KeyFlowLimits, KeyStep, RecoveryKeyCreated, RecoveryKeyRenewed,
+    RemovalRefusal, Staying, StayingAccess, recovery_key_removable,
 };
 pub(crate) use super::write_refusal::is_write_refusal_error;
 
@@ -639,6 +639,25 @@ impl<'a> KeyFlow<'a> {
         added: &KeyAdded,
         new: &SecretText,
     ) -> Result<NewSecretSecured, KeyFlowError> {
+        self.secure_stored_inner(added, new, false)
+    }
+
+    /// Like [`Self::secure_stored`], requiring an existing stored password so a broken store that
+    /// returns `None` on reads never gets overwritten blindly during a password change.
+    pub(super) fn secure_stored_replacing(
+        &self,
+        added: &KeyAdded,
+        new: &SecretText,
+    ) -> Result<NewSecretSecured, KeyFlowError> {
+        self.secure_stored_inner(added, new, true)
+    }
+
+    fn secure_stored_inner(
+        &self,
+        added: &KeyAdded,
+        new: &SecretText,
+        require_previous: bool,
+    ) -> Result<NewSecretSecured, KeyFlowError> {
         let store = self.deps.secret_store;
         let id = self.destination.id.as_str();
         let fail = |e: SecretError| match e {
@@ -646,14 +665,22 @@ impl<'a> KeyFlow<'a> {
             other => KeyFlowError::SecretNotSecured(other.to_string()),
         };
         let previous = store.get_secret(id, SECRET_KIND_REPO).map_err(&fail)?;
+        if require_previous && previous.is_none() {
+            return Err(KeyFlowError::SecretNotSecured(
+                "the previous stored password is missing".to_owned(),
+            ));
+        }
         let stored = store
             .set_secret(id, SECRET_KIND_REPO, &new.to_secret_value())
             .and_then(|()| store.get_secret(id, SECRET_KIND_REPO));
         match stored {
-            Ok(Some(read)) if new.matches_stored(&read) => Ok(NewSecretSecured {
-                flow: self.flow,
-                id: added.entry.id.clone(),
-            }),
+            Ok(Some(read)) if new.matches_stored(&read) => {
+                *self.stored_id.borrow_mut() = Some(added.entry.id.clone());
+                Ok(NewSecretSecured {
+                    flow: self.flow,
+                    id: added.entry.id.clone(),
+                })
+            }
             other => {
                 if let Some(old) = previous {
                     // Best effort: the old key still exists, so its password must stay usable.

@@ -6340,3 +6340,139 @@ msgstr "Hier speichern"
 #: gui/src/destination/RemovableMediaKitDialog.qml
 msgid "Choose a mounted removable drive. The kit is written as a private file and verified afterwards."
 msgstr "Wählen Sie ein eingehängtes Wechselmedium. Das Kit wird als private Datei geschrieben und danach zurückgelesen."
+
+#: i18n/src/messages.rs:797
+msgid "The password must be at most 1024 bytes long."
+msgstr "Das Passwort darf höchstens 1024 Bytes lang sein."
+
+#: i18n/src/messages.rs:804
+msgid "The temporary runtime folder is missing or unsafe. Kestic cannot change keys right now."
+msgstr "Der temporäre Laufzeitordner fehlt oder ist unsicher. Kestic kann Schlüssel gerade nicht ändern."
+
+#: i18n/src/messages.rs:808
+msgid "This password is already used by a key in this destination."
+msgstr "Dieses Passwort wird bereits von einem Schlüssel dieses Ziels verwendet."
+
+#: i18n/src/messages.rs:811
+msgid "This password uses an environment variable. Change it via the shell environment."
+msgstr "Dieses Passwort nutzt eine Umgebungsvariable. Ändern Sie es über die Shell-Umgebung."
+
+#: i18n/src/messages.rs:814
+msgid "The saved password does not match. Update the saved password first."
+msgstr "Das gespeicherte Passwort stimmt nicht überein. Aktualisieren Sie zuerst das gespeicherte Passwort."
+
+#: i18n/src/messages.rs:817
+msgid "Could not add the new key. Your existing keys stay unchanged."
+msgstr "Der neue Schlüssel konnte nicht hinzugefügt werden. Ihre bestehenden Schlüssel bleiben unverändert."
+
+#: i18n/src/messages.rs:820
+msgid "Could not verify the new key. Check the destination before trying again."
+msgstr "Der neue Schlüssel konnte nicht geprüft werden. Prüfen Sie das Ziel vor einem neuen Versuch."
+
+#: i18n/src/messages.rs:823
+msgid "The new key did not open the repository. Your old password stays valid."
+msgstr "Der neue Schlüssel hat das Repository nicht geöffnet. Ihr altes Passwort bleibt gültig."
+
+#: i18n/src/messages.rs:826
+msgid "Could not save the new password in your password store. The old password stays valid."
+msgstr "Das neue Passwort konnte nicht im Passwortspeicher gesichert werden. Das alte Passwort bleibt gültig."
+
+#: i18n/src/messages.rs:829
+msgid "Kestic refused to remove this key to protect your access."
+msgstr "Kestic hat das Entfernen dieses Schlüssels verweigert, um Ihren Zugang zu schützen."
+
+#: i18n/src/messages.rs:832
+msgid "The old key could not be removed from the repository yet."
+msgstr "Der alte Schlüssel konnte noch nicht aus dem Repository entfernt werden."
+
+#: i18n/src/messages.rs:835
+msgid "A remaining key went missing during the key change. Check your keys right away."
+msgstr "Ein verbleibender Schlüssel ist beim Schlüsselwechsel verschwunden. Prüfen Sie sofort Ihre Schlüssel."
+
+#: i18n/src/messages.rs:838
+msgid "An earlier recovery kit key is still in the repository. Remove it first."
+msgstr "Ein früherer Schlüssel des Wiederherstellungs-Kits liegt noch im Repository. Entfernen Sie ihn zuerst."
+
+#: i18n/src/messages.rs:841
+msgid "The recovery kit was changed elsewhere in the meantime. Open the page again."
+msgstr "Das Wiederherstellungs-Kit wurde inzwischen anderswo geändert. Öffnen Sie die Seite erneut."
+
+#: i18n/src/messages.rs:844
+msgid "The new recovery kit is active, but the earlier kit key could not be removed yet."
+msgstr "Das neue Wiederherstellungs-Kit ist aktiv, aber der frühere Kit-Schlüssel konnte noch nicht entfernt werden."
+
+#: i18n/src/messages.rs:847
+msgid "An earlier backup password is still in the repository. Remove the old key first."
+msgstr "Ein früheres Backup-Passwort liegt noch im Repository. Entfernen Sie zuerst den alten Schlüssel."
+
+#: i18n/src/messages.rs:850
+msgid "The new password is active and saved, but the old key could not be removed yet."
+msgstr "Das neue Passwort ist aktiv und gespeichert, aber der alte Schlüssel konnte noch nicht entfernt werden."
+
+#: i18n/src/messages.rs:853
+msgid "This destination was changed elsewhere during the key change."
+msgstr "Dieses Ziel wurde während des Schlüsselwechsels anderswo geändert."
+
+#: gui/src/destination/ChangeRepoPasswordDialog.qml:15
+msgid "Change Repository Password"
+msgstr "Repo-Passwort ändern"
+
+#: gui/src/destination/ChangeRepoPasswordDialog.qml:72
+msgid "Repository password changed"
+msgstr "Repo-Passwort geändert"
+
+#: gui/src/destination/ChangeRepoPasswordDialog.qml:75
+msgid "The new password is active and saved, but the old key could not be removed yet. You can remove it under Security."
+msgstr "Das neue Passwort ist aktiv und gespeichert, aber der alte Schlüssel konnte noch nicht entfernt werden. Sie können ihn unter Sicherheit entfernen."
+
+#: gui/src/destination/ChangeRepoPasswordDialog.qml:113
+msgid "Change Password"
+msgstr "Passwort ändern"
+
+#: gui/src/destination/ChangeRepoPasswordDialog.qml:126
+msgid "Changes the backup password in ‘%1’ and updates your password store."
+msgstr "Ändert das Backup-Passwort in «%1» und aktualisiert Ihren Passwortspeicher."
+
+#: gui/src/destination/ChangeRepoPasswordDialog.qml:138
+msgid "Your recovery kit stays valid. Other computers using the old password will lose access."
+msgstr "Ihr Wiederherstellungs-Kit bleibt gültig. Andere Rechner mit dem alten Passwort verlieren den Zugang."
+
+#: gui/src/destination/ChangeRepoPasswordDialog.qml:139
+msgid "Other computers using the old password will lose access."
+msgstr "Andere Rechner mit dem alten Passwort verlieren den Zugang."
+
+#: gui/src/destination/ChangeRepoPasswordDialog.qml:163
+msgid "New password*:"
+msgstr "Neues Passwort*:"
+
+#: gui/src/destination/ChangeRepoPasswordDialog.qml:165
+msgid "New backup password"
+msgstr "Neues Backup-Passwort"
+
+#: gui/src/destination/ChangeRepoPasswordDialog.qml:220
+msgid "Changing password…"
+msgstr "Passwort wird geändert…"
+
+#: gui/src/destination/DestinationDetailPage.qml:465
+msgid "Change the backup password in this destination"
+msgstr "Backup-Passwort in diesem Ziel ändern"
+
+#: gui/src/destination/DestinationDetailPage.qml:474
+msgid "Change Repository Password…"
+msgstr "Repo-Passwort ändern…"
+
+#: gui/src/destination/DestinationDetailPage.qml:488
+msgid "Not available for read-only destinations."
+msgstr "Für schreibgeschützte Ziele nicht verfügbar."
+
+#: gui/src/destination/DestinationDetailPage.qml:490
+msgid "Uses an environment variable – change via the shell environment."
+msgstr "Nutzt eine Umgebungsvariable – über die Shell-Umgebung ändern."
+
+#: gui/src/destination/DestinationDetailPage.qml:491
+msgid "Update the saved password first."
+msgstr "Zuerst das gespeicherte Passwort aktualisieren."
+
+#: gui/src/destination/DestinationDetailPage.qml:503
+msgid "The new password is active, but the old key (%1) is still in the repository."
+msgstr "Das neue Passwort ist aktiv, aber der alte Schlüssel (%1) liegt noch im Repository."

@@ -98,6 +98,7 @@ mod m6_s60_secret_variables;
 mod m6_s61_spec_sync;
 mod m6_s67_code_areas;
 mod m6_s68_code_structure_adr;
+mod m7_s386_change_password;
 mod m7_s470_core_architecture;
 mod m7_s511_daemon_core_extraction;
 mod maintenance_result;

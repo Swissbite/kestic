@@ -537,6 +537,7 @@ pub(super) fn inspect_key_flow_files(shared: &Arc<Mutex<DaemonCore>>) {
             Some(rec) if rec.kind == FlowKind::ConnectRecoveryPassphrase => {
                 config.destination(&found.destination).is_some()
             }
+            Some(rec) if rec.kind == FlowKind::ChangePassword => false,
             Some(rec) => rec
                 .new_id
                 .as_deref()
@@ -554,6 +555,13 @@ pub(super) fn inspect_key_flow_files(shared: &Arc<Mutex<DaemonCore>>) {
             );
             continue;
         }
+        if record.is_some_and(|r| r.kind == FlowKind::ChangePassword) {
+            eprintln!(
+                "kestic-daemon: a password change key flow on destination {} was interrupted before completion",
+                found.destination.as_str()
+            );
+            continue;
+        }
         eprintln!(
             "kestic-daemon: a key flow on destination {} was interrupted; its recovery kit is possibly not active",
             found.destination.as_str()
@@ -565,10 +573,17 @@ pub(super) fn inspect_key_flow_files(shared: &Arc<Mutex<DaemonCore>>) {
     }
 }
 
-/// Removes `key_id` from the repository of `dest_id`. Only the key recorded as due for removal
-/// is accepted, by its full ID. The stored key stays and is proven right before the removal, and
-/// the recorded kit, when listed, must stay listed. A key that is already gone only clears the
-/// record.
+/// Which pending-removal slot `RemoveKey` is cleaning up.
+#[derive(Clone, Copy)]
+enum PendingSlot {
+    RecoveryKit,
+    DailyKey,
+}
+
+/// Removes `key_id` from the repository of `dest_id`. Only a key recorded as due for removal
+/// (`recovery_kit_pending_removal` or `daily_key_pending_removal`) is accepted, by its full ID.
+/// The stored key stays and is proven right before the removal, and the recorded kit, when listed,
+/// must stay listed. A key that is already gone only clears its record.
 pub(crate) fn remove_key_unlocked(
     shared: &Arc<Mutex<DaemonCore>>,
     dest_id: &str,
@@ -576,19 +591,26 @@ pub(crate) fn remove_key_unlocked(
 ) -> Result<StatePublication, KesticServiceErr> {
     let id =
         DestinationId::parse(dest_id).map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
-    let mut pending: Option<PendingKeyRemoval> = None;
+    let mut pending: Option<(PendingSlot, PendingKeyRemoval)> = None;
     let (session, runtime_dir) = KeyFlowSession::open(shared, &id, |dest| {
-        match &dest.recovery_kit_pending_removal {
-            Some(recorded) if recorded.key_id == key_id => {
-                pending = Some(recorded.clone());
-                Ok(())
-            }
-            _ => Err(KesticServiceErr::InvalidInput(
+        if let Some(recorded) = &dest.recovery_kit_pending_removal
+            && recorded.key_id == key_id
+        {
+            pending = Some((PendingSlot::RecoveryKit, recorded.clone()));
+            Ok(())
+        } else if let Some(recorded) = &dest.daily_key_pending_removal
+            && recorded.key_id == key_id
+            && dest.recovery_kit_key() != Some(key_id)
+        {
+            pending = Some((PendingSlot::DailyKey, recorded.clone()));
+            Ok(())
+        } else {
+            Err(KesticServiceErr::InvalidInput(
                 "only the key recorded as due for removal can be removed".to_owned(),
-            )),
+            ))
         }
     })?;
-    let Some(pending) = pending else {
+    let Some((slot, pending)) = pending else {
         return Err(KesticServiceErr::Internal(
             "no key due for removal".to_owned(),
         ));
@@ -604,20 +626,42 @@ pub(crate) fn remove_key_unlocked(
                 "the key due for removal has no recorded user and host".to_owned(),
             ));
         };
-        let role = ExpectedRole::RecoveryKey {
-            user_name,
-            host_name,
-            created: &pending.created,
+        let role = match slot {
+            PendingSlot::RecoveryKit => ExpectedRole::RecoveryKey {
+                user_name,
+                host_name,
+                created: &pending.created,
+            },
+            PendingSlot::DailyKey => ExpectedRole::OldDailyKey {
+                user_name,
+                host_name,
+                created: &pending.created,
+            },
         };
         let present: Vec<&str> = dest
-            .recovery_kit_key_id
-            .as_deref()
+            .recovery_kit_key()
             .filter(|kit| keys.get(kit).is_some())
             .into_iter()
             .collect();
         flow.remove_pending_key(key_id, &role, &present)
     };
-    settle_removal(shared, &flow, dest, key_id, removal).map_err(|e| key_flow_err(&e))?;
+    match slot {
+        PendingSlot::RecoveryKit => {
+            settle_removal(shared, &flow, dest, key_id, removal).map_err(|e| key_flow_err(&e))?;
+        }
+        PendingSlot::DailyKey => {
+            let gone = match &removal {
+                Ok(()) => true,
+                Err(KeyFlowError::StayingKeyLost) => false,
+                Err(_) => flow.stored_keys().is_ok_and(|k| k.get(key_id).is_none()),
+            };
+            if gone {
+                super::change_password::clear_daily_pending_removal(shared, dest, key_id);
+            } else {
+                removal.map_err(|e| key_flow_err(&e))?;
+            }
+        }
+    }
     Ok(shared.lock_unpoisoned().state_publication())
 }
 

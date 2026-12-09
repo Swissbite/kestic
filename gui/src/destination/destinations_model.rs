@@ -47,6 +47,9 @@ model_row!(DestinationRow {
     repository_id: String => "repositoryId",
     repository_format_version: i32 => "repositoryFormatVersion",
     read_only: bool => "readOnly",
+    password_via_env: bool => "passwordViaEnv",
+    pending_old_daily_key_id: String => "pendingOldDailyKeyId",
+    pending_old_daily_key_short_id: String => "pendingOldDailyKeyShortId",
 });
 
 #[derive(Default)]
@@ -154,6 +157,17 @@ fn build_destination_row(
             now,
         ),
         read_only: d.destination.read_only,
+        password_via_env: d.destination.password_via_env,
+        pending_old_daily_key_id: d
+            .destination
+            .daily_key_pending_removal
+            .as_ref()
+            .map_or_default(|p| p.key_id.clone()),
+        pending_old_daily_key_short_id: d
+            .destination
+            .daily_key_pending_removal
+            .as_ref()
+            .map_or_default(|p| p.key_id.chars().take(8).collect()),
         repository_id: d.repository_id.clone().unwrap_or_default(),
         repository_format_version: d.repository_format_version.map_or(0, i32::from),
     }

@@ -9,10 +9,10 @@
 
 use kestic_i18n::codes::{
     BlockedReason, BlockingKind, ConnectionNoteCode, ConnectionTestCode, ErrorKind,
-    InterruptionReason, OverallStatusKind, PendingReasonCode, RecoveryAction, ResticInstallCode,
-    ResticInstallOutcome, ResticInstallPhase, ResticPathProblem, ResticStatusCode, RestoreNoteCode,
-    RestoreOutcome, RestoreTargetCode, RunKindCode, RunProgressPhase, ServiceErrorCode, SkipReason,
-    SourceStatus,
+    InterruptionReason, KeyFlowCode, OverallStatusKind, PendingReasonCode, RecoveryAction,
+    ResticInstallCode, ResticInstallOutcome, ResticInstallPhase, ResticPathProblem,
+    ResticStatusCode, RestoreNoteCode, RestoreOutcome, RestoreTargetCode, RunKindCode,
+    RunProgressPhase, ServiceErrorCode, SkipReason, SourceStatus,
 };
 use kestic_i18n::messages::{
     ActiveRunInfo, Message, OverallCounts, ResticStatusParams, UiText, active_run_message,
@@ -72,6 +72,9 @@ fn all_messages() -> Vec<(String, Message)> {
     }
     for code in ResticInstallCode::ALL {
         push(format!("install/{code:?}"), code.message());
+    }
+    for code in KeyFlowCode::ALL {
+        push(format!("key_flow/{code:?}"), code.message());
     }
     push("dns".into(), dns_failed_message());
     for action in RecoveryAction::ALL {

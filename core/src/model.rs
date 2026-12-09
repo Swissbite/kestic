@@ -666,6 +666,9 @@ pub struct Destination {
     /// An old recovery key that still has to be removed after its kit was renewed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recovery_kit_pending_removal: Option<PendingKeyRemoval>,
+    /// An old everyday key that still has to be removed after the repository password was changed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub daily_key_pending_removal: Option<PendingKeyRemoval>,
     /// Server-owned flag set when connecting to a read-only or append-only repository.
     #[serde(default, skip_serializing_if = "Not::not")]
     pub read_only: bool,
@@ -707,6 +710,7 @@ impl Destination {
         self.recovery_kit_created = None;
         self.recovery_kit_user_host = None;
         self.recovery_kit_pending_removal = None;
+        self.daily_key_pending_removal = None;
     }
 
     /// Takes the recovery kit and everything recorded with it from `other`.
@@ -715,6 +719,7 @@ impl Destination {
         self.recovery_kit_created = other.recovery_kit_created.clone();
         self.recovery_kit_user_host = other.recovery_kit_user_host.clone();
         self.recovery_kit_pending_removal = other.recovery_kit_pending_removal.clone();
+        self.daily_key_pending_removal = other.daily_key_pending_removal.clone();
     }
 }
 
@@ -741,6 +746,7 @@ impl Destination {
             recovery_kit_created: None,
             recovery_kit_user_host: None,
             recovery_kit_pending_removal: None,
+            daily_key_pending_removal: None,
             read_only: false,
             password_via_env: false,
             maintenance: MaintenanceSchedule::default(),

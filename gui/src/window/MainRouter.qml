@@ -140,9 +140,10 @@ QtObject {
             return true;
         }
         for (const dlg of [dialogs.quitConfirmDialog, dialogs.removeDestinationDialog, dialogs.removeBackupDialog,
-                           dialogs.renameBackupDialog, dialogs.updatePasswordDialog, dialogs.showCommandDialog,
-                           dialogs.handbookUrlDialog, dialogs.conditionOverrideDialog,
-                           dialogs.diagnosticExportDialog]) {
+                           dialogs.renameBackupDialog, dialogs.showCommandDialog, dialogs.updatePasswordDialog,
+                           dialogs.changeRepoPasswordDialog, dialogs.handbookUrlDialog,
+                           dialogs.conditionOverrideDialog, dialogs.diagnosticExportDialog]) {
+            if (dlg === dialogs.changeRepoPasswordDialog && dlg.busy) continue;
             if (closeIfOpen(dlg)) return true;
         }
         // Rejecting (not only closing) stops the restore dialog's running preview.
