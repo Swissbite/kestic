@@ -64,6 +64,12 @@ pub(in crate::service) struct OldDailyKeyOffer {
     pub(in crate::service) expires_at: OffsetDateTime,
 }
 
+impl OldDailyKeyOffer {
+    pub(in crate::service) fn recovery_passphrase(&self) -> &SecretText {
+        &self.recovery_passphrase
+    }
+}
+
 /// Keeps a candidate destination ID reserved while a connect or add call runs outside the mutex.
 pub(super) struct ConnectingIdGuard<'a> {
     shared: &'a Arc<Mutex<DaemonCore>>,

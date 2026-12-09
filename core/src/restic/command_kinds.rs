@@ -13,7 +13,6 @@ use crate::backup::{
     BackupRunError, build_backup_command_spec_for_display, build_forget_plan_command_spec,
     forget_ids_args, snapshots_args,
 };
-use crate::destination::generic::secret_by_default;
 use crate::destination::{cat_config_args, init_args};
 use crate::keys::{
     KEY_CLEARED_PREFIX, KEY_CLEARED_VARIABLES,
@@ -505,52 +504,10 @@ fn command_spec(
 
 /// Shown instead of a value that could be a credential.
 const VALUE_PLACEHOLDER: &str = "<value>";
-/// Shown instead of the password of an address with a login.
-pub(crate) const PASSWORD_PLACEHOLDER: &str = "<password>";
-
-/// Whether the value of a backend variable counts as a secret and stays out of a shown text.
-///
-/// Credentials Kestic keeps in the password store never reach the text as a value; they are read
-/// through `kestic secret get` when the shell runs it. A value from the configuration counts as a
-/// secret when the name of its variable holds `KEY`, `SECRET`, `TOKEN`, `PASS`, `SAS` or
-/// `CREDENTIAL`, like a variable an older configuration saved with «Geheim» switched off.
-pub fn counts_as_secret(name: &str) -> bool {
-    secret_by_default(name)
-}
-
-/// `text` with the password of every `scheme://user:password@host` replaced.
-///
-/// The part before the host runs to the next `/`, and the last `@` in it ends the user info: a
-/// password may hold `,`, quotes and further `@`. An address without a path followed by an option
-/// holding an `@` loses its host in the shown text; that errs on the safe side.
-pub fn redact_url_passwords(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(at) = rest.find("://") {
-        let (head, tail) = rest.split_at(at + 3);
-        out.push_str(head);
-        let mut end = tail.find('/').unwrap_or(tail.len());
-        // A `/` that belongs to the next `://` must stay with it.
-        if tail[..end].ends_with(':') && tail[end..].starts_with("//") {
-            end -= 1;
-        }
-        let (authority, after) = tail.split_at(end);
-        let Some((userinfo, host)) = authority.rsplit_once('@') else {
-            rest = tail;
-            continue;
-        };
-        out.push_str(userinfo.split_once(':').map_or(userinfo, |(user, _)| user));
-        if userinfo.contains(':') {
-            out.push(':');
-            out.push_str(PASSWORD_PLACEHOLDER);
-        }
-        out.push('@');
-        out.push_str(host);
-        rest = after;
-    }
-    out.push_str(rest);
-    out
-}
+pub use super::redaction::{counts_as_secret, redact_url_passwords};
+pub(crate) use super::redaction::{
+    redact_option_secrets, redact_option_secrets_with, redact_url_passwords_with,
+};
 
 /// `spec` as it is shown: no password inside an address, and the value of a backend variable
 /// from the configuration only where it does not count as a secret.

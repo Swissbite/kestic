@@ -10,20 +10,20 @@ use crate::monitors::list_known_networks;
 use crate::removable_drives::list_removable_drives;
 use crate::service::{
     DaemonCore, KitRequest, activate_recovery_kit_unlocked, add_destination_unlocked,
-    add_exclude_rule_for_item_unlocked, adopt_backups_async, connect_destination_unlocked,
-    detect_source_unlocked, dismiss_old_daily_key_offer_unlocked, drain_queued_backups_async,
-    format_exclude_rule_for_item, get_run_detail_unlocked, list_adoptable_backups_unlocked,
-    list_backup_snapshots_unlocked, list_destination_snapshots_unlocked,
-    preview_destination_maintenance_unlocked, refresh_availability_unlocked,
-    refresh_probe_unlocked, remove_app_managed_restic, remove_destination_unlocked,
-    remove_key_unlocked, remove_old_daily_key_unlocked, replace_host_key_unlocked,
-    repository_summary_unlocked, run_destination_maintenance_async, set_restic_provider_unlocked,
-    start_all_backups_async, start_backup_async, start_backup_dry_run_async,
-    start_backup_override_async, start_draft_backup_dry_run_async, start_restic_install_async,
-    start_restore_async, start_retention_preview_async, start_snapshot_query_async,
-    test_destination_connection_unlocked, trigger_background_availability_probe,
-    trust_host_key_unlocked, unlock_destination_async, update_destination_password_unlocked,
-    update_destination_unlocked, window_closed,
+    add_exclude_rule_for_item_unlocked, adopt_backups_async, build_diagnostic_report_unlocked,
+    connect_destination_unlocked, detect_source_unlocked, dismiss_old_daily_key_offer_unlocked,
+    drain_queued_backups_async, format_exclude_rule_for_item, get_run_detail_unlocked,
+    list_adoptable_backups_unlocked, list_backup_snapshots_unlocked,
+    list_destination_snapshots_unlocked, preview_destination_maintenance_unlocked,
+    refresh_availability_unlocked, refresh_probe_unlocked, remove_app_managed_restic,
+    remove_destination_unlocked, remove_key_unlocked, remove_old_daily_key_unlocked,
+    replace_host_key_unlocked, repository_summary_unlocked, run_destination_maintenance_async,
+    set_restic_provider_unlocked, start_all_backups_async, start_backup_async,
+    start_backup_dry_run_async, start_backup_override_async, start_draft_backup_dry_run_async,
+    start_restic_install_async, start_restore_async, start_retention_preview_async,
+    start_snapshot_query_async, test_destination_connection_unlocked,
+    trigger_background_availability_probe, trust_host_key_unlocked, unlock_destination_async,
+    update_destination_password_unlocked, update_destination_unlocked, window_closed,
 };
 use crate::single_instance::{InstanceAcquire, SingleInstanceLock};
 
@@ -121,6 +121,20 @@ impl KesticDbusV1Service {
             .blocking(move |core| get_run_detail_unlocked(core, &id))
             .await??;
         to_json_arg(&detail)
+    }
+
+    #[zbus(name = "ExportDiagnostics")]
+    async fn export_diagnostics(
+        &self,
+        gui_version: &str,
+        gui_build_commit: &str,
+    ) -> Result<String, KesticDbusError> {
+        let ver = gui_version.to_string();
+        let commit = gui_build_commit.to_string();
+        let dto = self
+            .blocking(move |core| build_diagnostic_report_unlocked(core, &ver, &commit))
+            .await??;
+        to_json_arg(&dto)
     }
 
     #[zbus(name = "ListBackupSnapshots")]

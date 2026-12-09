@@ -31,6 +31,7 @@ use kestic_core::backup::default_state_dir;
 use kestic_core::clock::{Clock, SystemClock};
 use kestic_core::config::{AppConfig, load_optional_config, save_config};
 use kestic_core::destination::sftp::{KnownHostsPathError, KnownHostsPaths};
+use kestic_core::diagnostics::{JournalReader, SystemJournalReader};
 use kestic_core::model::{
     Backup, BackupId, Destination, DestinationId, ResticProvider, Run, RunId, RunKind, RunStatus,
 };
@@ -151,6 +152,8 @@ pub struct DaemonRunConfig {
     pub ssh_config: Option<PathBuf>,
     /// The scheduler writes the metadata snapshot of every backup to its destination.
     pub enable_meta_snapshots: bool,
+    /// Injectable journal reader for diagnostic exports (`None` uses `SystemJournalReader`).
+    pub journal_reader: Option<Arc<dyn JournalReader>>,
 }
 
 impl Default for DaemonRunConfig {
@@ -186,6 +189,7 @@ impl Default for DaemonRunConfig {
             stop_signal: None,
             ssh_config: None,
             enable_meta_snapshots: true,
+            journal_reader: None,
         }
     }
 }
@@ -265,8 +269,9 @@ pub struct DaemonCore {
     pub(super) clock: Arc<dyn Clock>,
     pub(crate) secret_store: Arc<dyn SecretStore + Send + Sync>,
     pub(super) mount_inspector: Arc<dyn MountInspector>,
+    pub(in crate::service) journal_reader: Arc<dyn JournalReader>,
     pub(super) config: AppConfig,
-    has_config_file: bool,
+    pub(in crate::service) has_config_file: bool,
     pub(super) config_load_error: Option<String>,
     pub(super) history: RunHistory,
     pub(in crate::service) caches: StateCaches,
@@ -330,6 +335,11 @@ impl DaemonCore {
             .clone()
             .unwrap_or_else(|| Arc::new(SystemMountInspector));
 
+        let journal_reader: Arc<dyn JournalReader> = run_config
+            .journal_reader
+            .clone()
+            .unwrap_or_else(|| Arc::new(SystemJournalReader::new()));
+
         let history = RunHistory::open(&state_dir).map_err(|e| e.to_string())?;
         // any runs left in `running` state from a hard crash/kill become `interrupted`.
         if let Err(err) = history.mark_interrupted_on_startup(run_config.clock.as_ref()) {
@@ -372,6 +382,7 @@ impl DaemonCore {
             clock: Arc::clone(&run_config.clock),
             secret_store,
             mount_inspector,
+            journal_reader,
             config,
             has_config_file,
             config_load_error,

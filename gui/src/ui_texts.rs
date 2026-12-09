@@ -67,6 +67,8 @@ gui_texts! {
     Resume = "resume" => i18n_noop("Resume"),
     Refresh = "refresh" => i18n_noop("Refresh"),
     Save = "save" => i18n_noop("Save"),
+    SaveAsFile = "save_as_file" => i18n_noop("Save as File…"),
+    TextFilesFilter = "text_files_filter" => i18n_noop("Text files (*.txt)"),
     Settings = "settings" => i18n_noop("Settings"),
     ShowCommand = "show_command" => i18n_noop("Show Command"),
     UnlockEllipsis = "unlock_ellipsis" => i18n_noop("Unlock…"),

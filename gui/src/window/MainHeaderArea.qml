@@ -17,6 +17,10 @@ ColumnLayout {
     // The restore dialog's model; it follows the restore it started.
     required property var restoreModel
 
+    function focusMainMenuButton() {
+        mainMenuButton.forceActiveFocus();
+    }
+
     // Priority order: Daemon unreachable -> Secret store locked -> restic unavailable
     Kirigami.InlineMessage {
         id: blockingStatusBanner

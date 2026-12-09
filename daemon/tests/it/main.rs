@@ -117,4 +117,5 @@ mod m6_s62_gui_smoke;
 mod m6_s62_host_key;
 mod m6_s63_gui_smoke;
 mod m6_s63_snapshot_missing;
+mod m7_s425_diagnostics;
 mod m7_s503_dbus_input_separation;

@@ -27,19 +27,62 @@ pub(crate) const INHERITED_RESTIC_ACCESS: [&str; 5] = [
 ];
 
 /// Replaces any known secret values in `text` with `***REDACTED***`, also where restic wrote
-/// them escaped inside a JSON message: the log view decodes those messages.
+/// them escaped inside a JSON message, TOML string, shell quote, or Rust debug format.
 pub fn redact_secrets(text: &str, secrets: &[&str]) -> String {
-    let mut forms: Vec<String> = Vec::with_capacity(secrets.len() * 3);
-    for secret in secrets.iter().filter(|s| !s.is_empty()) {
-        let go = go_json_escaped(secret);
-        if go != *secret {
-            let rfc = json_escaped(secret, true);
+    let mut forms: Vec<String> = Vec::with_capacity(secrets.len() * 8);
+    let push_with_json = |forms: &mut Vec<String>, variant: String| {
+        if variant.is_empty() {
+            return;
+        }
+        let go = go_json_escaped(&variant);
+        if go != variant {
+            let rfc = json_escaped(&variant, true);
             if rfc != go {
                 forms.push(rfc);
             }
             forms.push(go);
         }
-        forms.push((*secret).to_string());
+        forms.push(variant);
+    };
+    for secret in secrets.iter().filter(|s| !s.is_empty()) {
+        if secret.contains('\'') {
+            push_with_json(&mut forms, secret.replace('\'', "'\\''"));
+            push_with_json(&mut forms, secret.replace('\'', "'\"'\"'"));
+        }
+        let shlex_quoted = quote_shell(secret);
+        if shlex_quoted != *secret {
+            if let Some(inner) = shlex_quoted
+                .strip_prefix('\'')
+                .and_then(|s| s.strip_suffix('\''))
+            {
+                push_with_json(&mut forms, inner.to_string());
+            }
+            for raw_prefix in ["", "$x", "x ", "x\\"] {
+                for raw_suffix in ["", "$x", " x", "\\x"] {
+                    if raw_prefix.is_empty() && raw_suffix.is_empty() {
+                        continue;
+                    }
+                    let quoted = quote_shell(&format!("{raw_prefix}{secret}{raw_suffix}"));
+                    if let Some(mid) = strip_shlex_affixes(&quoted, raw_prefix, raw_suffix)
+                        && !mid.is_empty()
+                    {
+                        push_with_json(&mut forms, mid.to_string());
+                    }
+                }
+            }
+            push_with_json(&mut forms, shlex_quoted);
+        }
+        let dq = shell_double_quoted_escaped(secret);
+        if dq != *secret {
+            push_with_json(&mut forms, dq);
+        }
+        let dbg = format!("{secret:?}");
+        if let Some(inner) = dbg.strip_prefix('"').and_then(|s| s.strip_suffix('"'))
+            && inner != *secret
+        {
+            push_with_json(&mut forms, inner.to_string());
+        }
+        push_with_json(&mut forms, (*secret).to_string());
     }
     // Longest first: a secret that contains a shorter one must not be cut apart before its turn.
     forms.sort_by_key(|s| std::cmp::Reverse(s.len()));
@@ -47,6 +90,36 @@ pub fn redact_secrets(text: &str, secrets: &[&str]) -> String {
     let mut out = text.to_string();
     for form in forms {
         out = out.replace(&form, "***REDACTED***");
+    }
+    out
+}
+
+fn strip_shlex_affixes<'a>(quoted: &'a str, raw_prefix: &str, raw_suffix: &str) -> Option<&'a str> {
+    let after_prefix = match raw_prefix {
+        "" => quoted,
+        "$x" => quoted.strip_prefix("'$x")?,
+        "x " => quoted.strip_prefix("'x ")?,
+        "x\\" => quoted.strip_prefix("\"x\\\\")?,
+        _ => return None,
+    };
+    match raw_suffix {
+        "" => Some(after_prefix),
+        "$x" => after_prefix.strip_suffix("$x'"),
+        " x" => after_prefix
+            .strip_suffix(" x'")
+            .or_else(|| after_prefix.strip_suffix(" x\"")),
+        "\\x" => after_prefix.strip_suffix("\\\\x\""),
+        _ => None,
+    }
+}
+
+fn shell_double_quoted_escaped(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if matches!(c, '\\' | '"' | '$' | '`') {
+            out.push('\\');
+        }
+        out.push(c);
     }
     out
 }

@@ -38,3 +38,36 @@ fn redact_secrets_handles_backspace_and_formfeed_in_both_go_and_rfc_json() {
         r"a\u003cb\u003e\u0026c\u0008"
     );
 }
+
+/// AC-M7-425-2 (a), (c): `redact_secrets` catches single-quoted shell escapes, double-quoted
+/// shell escapes, and Rust `Debug` formatting while leaving benign plain paths untouched.
+#[test]
+fn redact_secrets_covers_shell_and_debug_escapes() {
+    let secret = kestic_test_support::password::strong_password();
+    let single_quoted = quote_shell(&secret);
+    let double_quoted = super::shell_double_quoted_escaped(&secret);
+    let debug_escaped = format!("{secret:?}");
+    let plain_path = "/volume1/NetBackup/test-ssh-backup";
+    let line =
+        format!("cmd={single_quoted} dq=\"{double_quoted}\" dbg={debug_escaped} path={plain_path}");
+    let redacted = redact_secrets(&line, &[&secret]);
+    kestic_test_support::password::assert_no_secret(&redacted, &secret, "shell and debug line");
+    assert!(redacted.contains(plain_path), "plain path stays verbatim");
+
+    let prefixed_secret = "-x_AbCdEf123456_'y z$w";
+    let merged = quote_shell(&format!("err: {prefixed_secret}"));
+    let redacted_merged = redact_secrets(&merged, &[prefixed_secret]);
+    assert!(
+        !redacted_merged.contains("AbCdEf123456"),
+        "embedded shlex-quoted secret with apostrophe must be redacted: {redacted_merged}"
+    );
+
+    let json_shell_secret = "-a\"_ZyXwVu654321_\\$c";
+    let json_shell_line = serde_json::json!({ "cmd": quote_shell(json_shell_secret) }).to_string();
+    let redacted_json_shell = redact_secrets(&json_shell_line, &[json_shell_secret]);
+    kestic_test_support::password::assert_no_secret(
+        &redacted_json_shell,
+        json_shell_secret,
+        "json-escaped shell secret",
+    );
+}
