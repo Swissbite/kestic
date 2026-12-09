@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Diagnostic report generation, shared log/config redaction, and safe file export (FR-50).
+//! Diagnostic report generation, shared log/config redaction, and safe file export.
 
 use crate::clock::Clock;
 use crate::config::AppConfig;

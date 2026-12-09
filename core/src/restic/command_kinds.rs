@@ -552,15 +552,20 @@ pub(crate) fn redact_url_passwords_with(text: &str, placeholder: &str) -> String
         let is_ipv6_host = authority.starts_with('[') && host_len_at(authority) == authority.len();
         if !is_ipv6_host
             && let Some((userinfo, host_part)) = authority.rsplit_once('@')
-            && is_valid_url_host_port(host_part)
+            && is_valid_url_host_or_rclone_path(host_part, userinfo)
         {
             let host_looks_real = host_part.contains('.')
                 || host_part.contains(':')
                 || host_part.eq_ignore_ascii_case("localhost");
+            let has_slash_host_in_url =
+                find_host_slash_at(&tail[auth_end..url_end], url_end - auth_end).is_some();
+            let has_later_slash_host_on_line =
+                find_host_slash_at(&tail[url_end..line_end], line_end - url_end).is_some();
             let take_fast_path = !userinfo.contains(':')
-                || (auth_end < url_end && host_looks_real)
-                || (find_valid_host_at_in_slice(&tail[auth_end..url_end]).is_none()
-                    && (auth_end < url_end || find_host_slash_at(tail, line_end).is_none()));
+                || (!has_slash_host_in_url
+                    && ((auth_end < url_end && host_looks_real)
+                        || (find_valid_host_at_in_slice(&tail[auth_end..url_end]).is_none()
+                            && !has_later_slash_host_on_line)));
             if take_fast_path {
                 let at_idx = userinfo.len();
                 append_redacted_userinfo(&mut out, userinfo, placeholder);
@@ -576,17 +581,12 @@ pub(crate) fn redact_url_passwords_with(text: &str, placeholder: &str) -> String
         {
             let all_digits =
                 !after_colon.is_empty() && after_colon.bytes().all(|b| b.is_ascii_digit());
-            let slash_limit = if all_digits && auth_end < url_end && !glued_delim {
-                url_end
-            } else {
-                line_end
-            };
             let plain_limit = if all_digits && !glued_delim {
                 url_end
             } else {
                 line_end
             };
-            let slash_at = find_host_slash_at(tail, slash_limit);
+            let slash_at = find_host_slash_at(tail, line_end);
             let host_at = find_host_at(tail, auth_end, url_end, plain_limit);
             let best_at = match (slash_at, host_at) {
                 (Some(s), Some(h)) if s < url_end && h < url_end => Some(s.max(h)),
@@ -611,6 +611,14 @@ pub(crate) fn redact_url_passwords_with(text: &str, placeholder: &str) -> String
     }
     out.push_str(rest);
     out
+}
+
+fn is_valid_url_host_or_rclone_path(host_part: &str, userinfo: &str) -> bool {
+    is_valid_url_host_port(host_part)
+        || (userinfo.contains(':')
+            && host_part
+                .split_once(':')
+                .is_some_and(|(h, p)| !h.is_empty() && !p.is_empty() && is_valid_url_host_port(h)))
 }
 
 fn is_host_like_port(user: &str, after_colon: &str, has_slash: bool, glued_delim: bool) -> bool {
@@ -915,17 +923,17 @@ fn is_quote_boundary(ch: char) -> bool {
     ch.is_whitespace() || matches!(ch, ',' | ';' | '}' | ']' | ')' | ':' | '&' | '#' | '|')
 }
 
-fn has_even_unescaped_quotes(s: &str) -> bool {
-    let mut even = true;
+fn count_unescaped_quotes(s: &str) -> usize {
+    let mut count = 0usize;
     let mut chars = s.chars();
     while let Some(c) = chars.next() {
         if c == '\\' {
             chars.next();
         } else if c == '"' {
-            even = !even;
+            count += 1;
         }
     }
-    even
+    count
 }
 
 fn double_quoted_value_end(value: &str) -> usize {
@@ -939,10 +947,11 @@ fn double_quoted_value_end(value: &str) -> usize {
             let rest = &value[i + 1..];
             let nested_outer_close =
                 rest.starts_with('"') && rest[1..].chars().next().is_none_or(is_quote_boundary);
+            let is_broken_internal_quote =
+                count_unescaped_quotes(rest) == 1 && rest.trim_end().ends_with('"');
             if rest.is_empty()
                 || nested_outer_close
-                || (rest.chars().next().is_some_and(is_quote_boundary)
-                    && has_even_unescaped_quotes(rest))
+                || (rest.chars().next().is_some_and(is_quote_boundary) && !is_broken_internal_quote)
             {
                 return i + 1;
             }
@@ -969,13 +978,13 @@ fn single_quoted_value_end(value: &str) -> usize {
                 && rest[1..]
                     .chars()
                     .next()
-                    .is_none_or(|c| c == '"' || is_quote_boundary(c));
+                    .is_none_or(|c| matches!(c, '"' | '\\') || is_quote_boundary(c));
             if rest.is_empty()
                 || nested_outer_close
                 || rest
                     .chars()
                     .next()
-                    .is_some_and(|c| c == '"' || is_quote_boundary(c))
+                    .is_some_and(|c| matches!(c, '"' | '\\') || is_quote_boundary(c))
             {
                 return i + 1;
             }
@@ -1081,9 +1090,13 @@ pub(crate) fn has_secret_keyword(name: &str) -> bool {
         return false;
     }
     let lower = trimmed.to_ascii_lowercase();
-    if lower == "restic_password_command"
-        || SAFE_OPTION_SUFFIXES.iter().any(|suf| lower.ends_with(suf))
-    {
+    if lower == "restic_password_command" {
+        return false;
+    }
+    if lower.contains("access_key_id") || lower.contains("access-key-id") {
+        return true;
+    }
+    if SAFE_OPTION_SUFFIXES.iter().any(|suf| lower.ends_with(suf)) {
         return false;
     }
     if UNAMBIGUOUS_SECRET_SUBSTRINGS

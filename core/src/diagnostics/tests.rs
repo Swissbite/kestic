@@ -725,6 +725,36 @@ fn ac_m7_425_4_rejects_non_local_urls() {
         path_at_after_user.0, "smb://nas.local/share/user@file.txt",
         "AC-M7-425-4: path filename containing @ remains intact after host"
     );
+
+    for nested_url in [
+        "smb://alice:1234/foo@bar/Secret123@nas.local",
+        "smb://alice:p1@p2/p3/Secret123@nas.local",
+    ] {
+        let err = resolve_diagnostic_save_path(nested_url).expect_err("nested @ URL rejected");
+        assert!(
+            !err.0.contains("Secret123"),
+            "AC-M7-425-4: nested @ secret leaked in {nested_url}: {}",
+            err.0
+        );
+        assert!(
+            !err.0.contains("1234"),
+            "AC-M7-425-4: digit prefix leaked in {nested_url}: {}",
+            err.0
+        );
+        assert_eq!(
+            err.0, "smb://nas.local",
+            "AC-M7-425-4: nested @ URL reduces to host"
+        );
+    }
+
+    let single_slash_digit_space =
+        resolve_diagnostic_save_path("file:/alice:1234/sec ret@nas.local/repo")
+            .expect_err("single-slash digit-space file:/ URL rejected");
+    assert!(
+        !single_slash_digit_space.0.contains("sec ret"),
+        "AC-M7-425-4: file:/ digit/slash/space password must be redacted: {}",
+        single_slash_digit_space.0
+    );
 }
 
 fn regression_report(
@@ -943,5 +973,50 @@ fn ac_m7_425_2_url_and_shlex_redaction_regressions() {
     assert!(
         report.contains("smb://nas.local:445/user@dir/file.txt"),
         "AC-M7-425-2: port URL subfolder containing @ must remain intact"
+    );
+}
+
+/// AC-M7-425-2, AC-M7-425-3: regression tests for `access_key_id` vs `recovery_kit_key_id`,
+/// single/double quote boundary edge cases with trailing escapes/unterminated quotes, rclone
+/// `:path` URLs, and digits+slash+space / embedded `@<host>/` URL passwords.
+#[test]
+fn ac_m7_425_2_access_key_id_quote_pair_and_nested_url_redaction() {
+    let input = [
+        "AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE",
+        "rclone::s3,access_key_id=AKIAIOSFODNN7EXAMPLE:bucket",
+        r#"{"s3_access_key_id":"AKIAIOSFODNN7EXAMPLE"}"#,
+        r#"recovery_kit_key_id = "4f2a9c0b12345678""#,
+        r#"{"err":"token='FirstSec'\" password=' LEAKED_SQ_SECRET'"}"#,
+        r#"{"token":"Sec1","password":" LEAKED_DQ_SECRET","note":"unterminated"#,
+        "https://alice:1234/sec ret@nas.local/repo",
+        "https://alice:pw@v1.0/Secret123@nas.local/repo",
+        "https://alice:foo@bar/baz qux@nas.local/repo",
+        "rclone::webdav,url=https://u:pw-Rc88@h.example.org:path",
+    ]
+    .join("\n");
+
+    let redacted = redact_diagnostic_text(&input, &[]);
+    for leaked in [
+        "AKIAIOSFODNN7EXAMPLE",
+        "FirstSec",
+        "LEAKED_SQ_SECRET",
+        "LEAKED_DQ_SECRET",
+        "sec ret",
+        "Secret123",
+        "baz qux",
+        "pw-Rc88",
+    ] {
+        assert!(
+            !redacted.contains(leaked),
+            "AC-M7-425-2: redacted output must not leak {leaked}:\n{redacted}"
+        );
+    }
+    assert!(
+        redacted.contains(r#"recovery_kit_key_id = "4f2a9c0b12345678""#),
+        "AC-M7-425-2: key ID reference recovery_kit_key_id must stay intact:\n{redacted}"
+    );
+    assert!(
+        redacted.contains("https://u:***REDACTED***@h.example.org:path"),
+        "AC-M7-425-2: rclone :path URL must redact password and preserve :path:\n{redacted}"
     );
 }

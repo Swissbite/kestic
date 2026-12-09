@@ -110,18 +110,21 @@ pub(crate) fn address_for_display(address: &str) -> String {
         {
             return address.to_string();
         }
-        if let Some(rel) = find_last_host_slash_at(&rest[authority_end..]) {
-            return format!("{scheme}://{}", &rest[authority_end + rel + 1..]);
-        }
         let path_tail = &rest[authority_end..];
-        if (authority.rfind('@').is_none()
-            || !path_tail
-                .strip_prefix('/')
-                .unwrap_or(path_tail)
-                .contains('/'))
-            && let Some(rel) = find_trailing_host_at(path_tail)
+        let slash_at = find_last_host_slash_at(path_tail).map(|r| authority_end + r);
+        let trailing_at = find_trailing_host_at(path_tail).map(|r| authority_end + r);
+        let auth_host_looks_real = authority.rsplit_once('@').is_some_and(|(_, h)| {
+            is_valid_display_host(h)
+                && (h.contains('.') || h.contains(':') || h.eq_ignore_ascii_case("localhost"))
+        });
+        if auth_host_looks_real
+            && slash_at.is_none()
+            && let Some(at) = authority.rfind('@')
         {
-            return format!("{scheme}://{}", &rest[authority_end + rel + 1..]);
+            return format!("{scheme}://{}", &rest[at + 1..]);
+        }
+        if let Some(at) = trailing_at.max(slash_at) {
+            return format!("{scheme}://{}", &rest[at + 1..]);
         }
         if let Some(at) = authority.rfind('@') {
             return format!("{scheme}://{}", &rest[at + 1..]);
