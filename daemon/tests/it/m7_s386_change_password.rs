@@ -256,9 +256,10 @@ fn wait_meta_daily_key(
 fn wait_no_active_runs(daemon: &M3Daemon) {
     wait_until_within(Duration::from_secs(20), "no active runs on daemon", || {
         daemon.client.get_state().is_ok_and(|s| {
-            s.recent_runs
-                .iter()
-                .all(|r| !matches!(r.status(), RunStatus::Pending | RunStatus::Running))
+            s.destinations.iter().all(|d| !d.busy)
+                && s.recent_runs
+                    .iter()
+                    .all(|r| !matches!(r.status(), RunStatus::Pending | RunStatus::Running))
         })
     });
 }
@@ -426,6 +427,8 @@ fn verify_offer_invalidation_and_retry_gate_meta(root: &Path, variant: &common::
         &backup_id,
         rotated_id.as_str(),
     );
+    wait_daemon_idle(&daemon, "post-rotation metadata snapshot settled");
+    daemon.stop();
 }
 
 fn verify_no_kit_and_deleted_kit(root: &Path, variant: &common::m3::ResticVariant) {
@@ -503,6 +506,7 @@ fn ac_m7_386_1_change_password_happy_path_keeps_kit_and_other_key() {
                 let backup =
                     Backup::new("Docs", Source::folder(&src), rig.dest.id.clone()).expect("backup");
                 let backup_id = rig.daemon.client.add_backup(&backup).expect("add backup");
+                wait_daemon_idle(&rig.daemon, "initial metadata snapshot settled");
                 let run_id = rig
                     .daemon
                     .client
@@ -514,7 +518,7 @@ fn ac_m7_386_1_change_password_happy_path_keeps_kit_and_other_key() {
                         .get_run_detail(&run_id)
                         .is_ok_and(|r| r.run.status() == RunStatus::Ok)
                 });
-                wait_daemon_idle(&rig.daemon, "post-backup metadata snapshot settled");
+                wait_daemon_idle(&rig.daemon, "post-backup metadata recheck settled");
 
                 rig.daemon
                     .client
@@ -559,8 +563,22 @@ fn ac_m7_386_1_change_password_happy_path_keeps_kit_and_other_key() {
                     "{label}: (d) no pending removal"
                 );
 
-                // Next backup with new stored password succeeds and rewrites `kestic-meta` with
-                // `keys.daily_key_id == new_id`.
+                // Wait for the post-password-change `kestic-meta` rewrite + `forget` to settle
+                // before starting the next backup (`claim_meta_forget` takes the exclusive lock).
+                wait_daemon_idle(
+                    &rig.daemon,
+                    "post-password-change metadata snapshot settled",
+                );
+                wait_meta_daily_key(
+                    &variant.bin,
+                    &rig.work,
+                    &rig.repo,
+                    &new_pw,
+                    &backup_id,
+                    &new_id,
+                );
+
+                // Next backup with new stored password succeeds cleanly.
                 let run2 = rig
                     .daemon
                     .client
@@ -572,14 +590,7 @@ fn ac_m7_386_1_change_password_happy_path_keeps_kit_and_other_key() {
                         .get_run_detail(&run2)
                         .is_ok_and(|r| r.run.status() == RunStatus::Ok)
                 });
-                wait_meta_daily_key(
-                    &variant.bin,
-                    &rig.work,
-                    &rig.repo,
-                    &new_pw,
-                    &backup_id,
-                    &new_id,
-                );
+                wait_daemon_idle(&rig.daemon, "post-second-backup settled");
 
                 let calls = rig.calls().join("\n");
                 let cfg_text = fs::read_to_string(&rig.daemon.config_path).expect("config");
@@ -587,6 +598,7 @@ fn ac_m7_386_1_change_password_happy_path_keeps_kit_and_other_key() {
                     assert_no_secret(&calls, secret, "calls.log");
                     assert_no_secret(&cfg_text, secret, "config.toml");
                 }
+                rig.daemon.stop();
             }
         },
     );
@@ -1483,7 +1495,7 @@ fn verify_local_cleanup_and_deadlock_freedom(root: &Path, variant: &common::m3::
         &backup_id,
         &old_id,
     );
-    wait_no_active_runs(&rig.daemon);
+    wait_daemon_idle(&rig.daemon, "initial metadata snapshot settled");
 
     rig.fail("fail-remove");
     let pw2 = strong_password();
@@ -1510,7 +1522,7 @@ fn verify_local_cleanup_and_deadlock_freedom(root: &Path, variant: &common::m3::
         &backup_id,
         &new_id,
     );
-    wait_no_active_runs(&rig.daemon);
+    wait_daemon_idle(&rig.daemon, "post-change metadata snapshot settled");
     rig.heal("fail-remove");
 
     // (d) RemoveKey refuses kit ID and foreign ID with InvalidInput.
@@ -1812,8 +1824,9 @@ fn verify_offer_clear_on_kept(root: &Path, variant: &common::m3::ResticVariant) 
         &b_off_id,
         &orig_id,
     );
+    wait_daemon_idle(&src_off.daemon, "src_off metadata snapshot settled");
     let repo_off = src_off.repo.clone();
-    drop(src_off);
+    src_off.daemon.stop();
 
     let sub_off = variant.sub("offkept");
     let work_off = root.join(&sub_off);
@@ -1842,7 +1855,7 @@ fn verify_offer_clear_on_kept(root: &Path, variant: &common::m3::ResticVariant) 
         .remove_old_daily_key(&connected.destination_id, &offered_key.id, &token)
         .expect_err("(a) offer invalidated on old_daily_key_kept");
     assert_dbus_error_name(&err, "net.daester.Kestic.Error.NotFound");
-    drop(daemon_off);
+    daemon_off.stop();
 }
 
 fn verify_parallel_kit_protection_and_offer_clear(
@@ -2242,18 +2255,7 @@ fn ac_m7_386_6_destination_claims_exclusivity_and_restart_recovery() {
             );
             // Step 4 (`activate_recovery_kit`) reset `kestic-meta`; wait until the scheduler
             // finishes rewriting it so (b)'s `ChangeRepositoryPassword` enters `key add` cleanly.
-            wait_until_within(
-                Duration::from_secs(20),
-                "post-kit meta rewrite finished",
-                || {
-                    daemon.client.get_state().is_ok_and(|s| {
-                        s.backups.iter().all(|b| !b.meta_pending)
-                            && s.recent_runs.iter().all(|r| {
-                                !matches!(r.status(), RunStatus::Pending | RunStatus::Running)
-                            })
-                    })
-                },
-            );
+            wait_daemon_idle(&daemon, "post-kit meta rewrite finished");
 
             // Record a pending kit key on `dest` (via a restarted daemon reading updated config)
             // so `RemoveKey` passes its pre-claim slot check and hits `AlreadyRunning`.

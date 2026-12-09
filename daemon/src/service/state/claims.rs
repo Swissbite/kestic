@@ -101,6 +101,18 @@ impl DestinationClaims {
             || self.has_restore_on(dest_id)
     }
 
+    /// Whether any active run, preflight claim, metadata dispatch/recheck, restore claim,
+    /// key flow, or scheduled dispatch holds `dest_id` (feeds `DestinationSummaryDto.busy`).
+    pub(in crate::service) fn has_any_activity(&self, dest_id: &DestinationId) -> bool {
+        self.destination_in_use(dest_id)
+            || self
+                .active_runs
+                .values()
+                .any(|e| e.run.destination_id() == dest_id)
+            || self.key_flow_destinations.contains(dest_id)
+            || self.scheduled_dispatch.contains_key(dest_id)
+    }
+
     /// Marks run `run_id` as holding the exclusive lock unless a restore or meta holds `dest_id`.
     pub(in crate::service) fn claim_exclusive_phase(
         &mut self,
@@ -187,6 +199,18 @@ impl DestinationClaims {
     /// Whether any active run or destination claim is still in flight (shutdown wait check).
     pub(in crate::service) fn has_in_flight_runs_or_claims(&self) -> bool {
         !self.active_runs.is_empty() || !self.claiming_destinations.is_empty()
+    }
+
+    /// Whether any run, claim, key flow, metadata dispatch, restore, scheduled dispatch, or
+    /// destination connection is active (binary-replacement re-exec check).
+    pub(in crate::service) fn has_any_active_work(&self) -> bool {
+        !self.active_runs.is_empty()
+            || !self.claiming_destinations.is_empty()
+            || !self.key_flow_destinations.is_empty()
+            || !self.meta_dispatching.is_empty()
+            || !self.restore_claims.is_empty()
+            || !self.scheduled_dispatch.is_empty()
+            || !self.connecting_dest_ids.is_empty()
     }
 
     /// Refuses while a restore on `dest_id` starts, waits, or runs.

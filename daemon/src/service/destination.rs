@@ -824,6 +824,7 @@ pub(crate) fn update_destination_password_unlocked(
     }
     self::connect::clear_offers_for(&mut shared.lock_unpoisoned(), &dest.id);
     super::meta::reset_destination(shared, &dest.id);
+    drop(_mark);
 
     Ok(shared.lock_unpoisoned().state_publication())
 }

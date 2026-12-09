@@ -761,6 +761,8 @@ pub(crate) fn remove_old_daily_key_unlocked(
         &role,
     )
     .map_err(|e| key_flow_err(&e))?;
+    drop(flow);
+    drop(session);
     Ok(shared.lock_unpoisoned().state_publication())
 }
 
