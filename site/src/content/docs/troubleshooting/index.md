@@ -180,3 +180,11 @@ restic exited with an unrecognised exit code or error message.
 
 - Open the run log in **History** to inspect the raw restic output.
 - You can also open **Shell environment** on the destination and run `restic` commands directly for further diagnosis.
+
+## Reporting a bug
+
+When reporting an issue, attach a diagnostic export so maintainers have your configuration, recent runs, and background service logs without secrets:
+
+1. Open the main menu (**☰**) in the top-right corner and choose **Export Diagnostics…**.
+2. Wait until Kestic finishes preparing the report, then choose **Save as File…** (default filename `kestic-diagnostics-<YYYY-MM-DD>.txt`).
+3. Review the file if desired and attach it to your bug report. Passwords, recovery passphrases, and backend access keys are automatically removed.

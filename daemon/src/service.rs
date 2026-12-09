@@ -9,6 +9,7 @@ mod adopt;
 mod backup;
 mod close_hint;
 mod destination;
+mod diagnostics;
 mod error;
 mod maintenance;
 mod meta;
@@ -49,6 +50,7 @@ pub(crate) use destination::{
     add_destination_unlocked, remove_destination_unlocked, test_destination_connection_unlocked,
     update_destination_password_unlocked,
 };
+pub(crate) use diagnostics::build_diagnostic_report_unlocked;
 pub(crate) use maintenance::{run_destination_maintenance_async, start_all_backups_async};
 pub(crate) use recovery_kit::{KitRequest, activate_recovery_kit_unlocked, remove_key_unlocked};
 pub(crate) use restic_install::{remove_app_managed_restic, start_restic_install_async};
