@@ -279,6 +279,7 @@ function maskBlockCodeAndComments(body: string): string {
       !ATX_HEADING_RE.test(line) &&
       !BLOCK_HTML_START_RE.test(line)
     ) {
+      const inLineBlockquote = BLOCKQUOTE_RE.test(line);
       const restLines: string[] = [];
       for (let j = idx + 1; j < lines.length; j += 1) {
         const nextLine = lines[j] ?? "";
@@ -287,7 +288,9 @@ function maskBlockCodeAndComments(body: string): string {
           matchFenceOpener(nextLine) !== null ||
           ATX_HEADING_RE.test(nextLine) ||
           BLOCK_HTML_START_RE.test(nextLine) ||
-          LIST_OR_QUOTE_RE.test(nextLine) ||
+          LIST_ITEM_RE.test(nextLine) ||
+          BLANK_BLOCKQUOTE_RE.test(nextLine) ||
+          inLineBlockquote !== BLOCKQUOTE_RE.test(nextLine) ||
           isThematicBreak(nextLine)
         ) {
           break;
