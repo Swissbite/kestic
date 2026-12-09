@@ -437,15 +437,12 @@ fn ac_m3_08_6_back_up_all_starts_only_valid_backup_and_reports_skipped_with_reas
                 history
                     .iter()
                     .any(|r| r.backup_id() == Some(&missing_fx.backup.id)
-                        && r.summary_message()
-                            .as_deref()
-                            .is_some_and(|m| m.contains("Skipped"))),
+                        && r.summary_message().is_some_and(|m| m.contains("Skipped"))),
                 "(b) history lists the skipped backup with the missing source: {history:?}"
             );
             assert!(
                 history.iter().any(|r| r
                     .summary_message()
-                    .as_deref()
                     .is_some_and(|m| m.contains("ErrBk") && m.contains("Skipped"))),
                 "(b) history lists the skipped backup with the permanent error: {history:?}"
             );

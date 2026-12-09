@@ -190,7 +190,7 @@ fn ac_m1_10_2_preseeded_running_run_transitions_to_interrupted_on_daemon_startup
             let core = DaemonCore::new(&run_cfg).expect("DaemonCore::new");
             let recovered = core
                 .history()
-                .get_run(&stale_run.id())
+                .get_run(stale_run.id())
                 .expect("get recovered run")
                 .expect("run must exist");
             assert_eq!(recovered.status(), RunStatus::Interrupted);

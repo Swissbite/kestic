@@ -650,7 +650,7 @@ fn ac_m5_03_8_cloud_destination_without_credential_variable_is_refused_over_dbus
             // (c)
             assert_eq!(last_run.status(), RunStatus::Error, "(c) the run failed");
             assert_eq!(
-                last_run.summary_message().as_deref(),
+                last_run.summary_message(),
                 Some(
                     format!(
                         "Enter one of these variables in this destination: {AZURE_NEEDS}. \

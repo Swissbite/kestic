@@ -1042,7 +1042,7 @@ fn ac_m4_05_19_selection_matching_nothing_ends_with_warning() {
                     v.label
                 );
                 assert_eq!(
-                    detail.run.summary_message().as_deref(),
+                    detail.run.summary_message(),
                     Some("Nothing restored"),
                     "(a) {}",
                     v.label
@@ -2604,7 +2604,7 @@ fn m4_s05_waiting_restore_names_why_its_target_is_unusable() {
             let detail = fx.wait_run(&run_id);
             assert_eq!(detail.run.status(), RunStatus::Error, "{detail:?}");
             assert_eq!(
-                detail.run.summary_message().as_deref(),
+                detail.run.summary_message(),
                 Some(format!("{} ist kein Ordner", resolved.display()).as_str()),
                 "(a) the reason in the daemon's language"
             );
@@ -3630,7 +3630,7 @@ fn m4_s05_restore_counts_names_that_are_not_utf8() {
             let stats = detail.run.restore().expect("restore stats");
             assert_eq!(stats.files_new, 4, "(a) {stats:?}");
             assert_eq!(
-                detail.run.summary_message().as_deref(),
+                detail.run.summary_message(),
                 Some("Restored 4 files"),
                 "(b)"
             );

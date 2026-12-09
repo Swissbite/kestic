@@ -680,8 +680,7 @@ fn finalize_maintenance_run_state(input: MaintenanceFinalizeInput<'_>) {
         let summary = i18n(kestic_i18n::messages::MAINTENANCE_FAILED).subs(&[&ctx.dest.name]);
         let body = run
             .summary_message()
-            .map(str::to_owned)
-            .unwrap_or_else(|| i18n("Maintenance failed").to_string());
+            .map_or_else(|| i18n("Maintenance failed").to_string(), str::to_owned);
         let _ = send_configured_notification(
             &notif_settings,
             KesticEvent::MaintenanceFailed,

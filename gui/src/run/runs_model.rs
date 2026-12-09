@@ -233,7 +233,7 @@ mod tests {
     #[test]
     fn issue_351_ok_cancelled_interrupted_leave_summary_empty_except_empty_restore() {
         let backup = sample_backup();
-        let bid = backup.id.clone();
+        let bid = backup.id;
         let (clock, mut ok_backup) = running_run(RunKind::Backup {
             backup_id: bid.clone(),
         });
@@ -273,7 +273,7 @@ mod tests {
     #[test]
     fn issue_351_error_and_warning_translate_from_error_kind_without_double_punctuation() {
         let backup = sample_backup();
-        let bid = backup.id.clone();
+        let bid = backup.id;
 
         let (clock, mut wrong_pw) = running_run(RunKind::Backup {
             backup_id: bid.clone(),

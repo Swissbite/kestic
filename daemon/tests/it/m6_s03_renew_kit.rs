@@ -142,8 +142,7 @@ impl Rig {
     fn recorded_kit(&self) -> String {
         self.saved()
             .recovery_kit_key()
-            .map(str::to_owned)
-            .unwrap_or_default()
+            .map_or_default(str::to_owned)
     }
 
     /// Activates a kit from a client that shows the recorded kit.

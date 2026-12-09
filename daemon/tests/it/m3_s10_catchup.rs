@@ -224,7 +224,7 @@ fn ac_m3_10_3_daemon_start_marks_running_run_interrupted_before_planning() {
             );
             let persisted = RunHistory::open(&daemon.state_dir)
                 .expect("open history")
-                .get_run(&seed.stuck_run.id())
+                .get_run(seed.stuck_run.id())
                 .expect("query")
                 .expect("run persisted");
             assert_eq!(persisted.status(), RunStatus::Interrupted, "persisted");

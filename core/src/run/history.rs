@@ -12,6 +12,7 @@ use crate::model::{
 };
 use crate::restic::redact_secrets;
 use crate::run::log::split_timed_line;
+use crate::run::model::{RunPayload, RunWire};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -910,16 +911,10 @@ fn from_sql_int<T: TryFrom<i64>>(column: usize, value: i64) -> rusqlite::Result<
 /// for restore runs and [`RunStats`] for every other run kind.
 fn encode_stats_json(run: &Run) -> Result<Option<String>, serde_json::Error> {
     match run.payload() {
-        crate::run::model::RunPayload::Maintenance { stats } => {
-            stats.as_ref().map(serde_json::to_string)
-        }
-        crate::run::model::RunPayload::Restore { stats, .. } => {
-            stats.as_ref().map(serde_json::to_string)
-        }
-        crate::run::model::RunPayload::Backup { stats, .. } => {
-            stats.as_ref().map(serde_json::to_string)
-        }
-        crate::run::model::RunPayload::Meta { .. } => None,
+        RunPayload::Maintenance { stats } => stats.as_ref().map(serde_json::to_string),
+        RunPayload::Restore { stats, .. } => stats.as_ref().map(serde_json::to_string),
+        RunPayload::Backup { stats, .. } => stats.as_ref().map(serde_json::to_string),
+        RunPayload::Meta { .. } => None,
     }
     .transpose()
 }
@@ -1034,7 +1029,7 @@ fn read_run_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Run> {
     } = decode_stats_json(&kind, stats_json.as_deref()).map_err(|e| to_sql_err(e.to_string()))?;
 
     Run::from_wire(
-        crate::run::model::RunWire {
+        RunWire {
             id,
             kind,
             destination_id,

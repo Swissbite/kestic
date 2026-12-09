@@ -497,10 +497,7 @@ fn finding1_maintenance_run_records_removed_snapshots_prune_and_check() {
                     .clone()
                     .expect("last maintenance run");
                 assert_eq!(run.status(), RunStatus::Ok, "{}: run ok", variant.label);
-                let stats = run
-                    .maintenance()
-                    .clone()
-                    .expect("maintenance result recorded");
+                let stats = run.maintenance().expect("maintenance result recorded");
                 assert_eq!(
                     stats.forgets,
                     vec![MaintenanceForget {

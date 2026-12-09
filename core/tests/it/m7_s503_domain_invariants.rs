@@ -31,13 +31,11 @@ fn read(rel: &str) -> String {
     fs::read_to_string(workspace_root().join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"))
 }
 
-/// AC-M7-503-1 (a), (b), (c): `Destination` stores recovery kit state cohesively as
-/// `Option<RecoveryKitState>`, preserves full TOML backwards-compatibility with flat
-/// `recovery_kit_*` keys, and rejects inconsistent states during deserialize / `validate()`.
+/// AC-M7-503-1 (a), (b): `Destination` stores recovery kit state cohesively as
+/// `Option<RecoveryKitState>` and preserves full TOML backwards-compatibility with flat
+/// `recovery_kit_*` keys (including pending-only state).
 #[test]
-fn ac_m7_503_1_recovery_kit_state_invariants_and_toml_compat() {
-    // (a) Source structure: `Destination` has `recovery_kit: Option<RecoveryKitState>`, not the
-    // four loose `recovery_kit_*` fields.
+fn ac_m7_503_1_recovery_kit_state_toml_compat() {
     let model_src = read("core/src/model.rs");
     assert!(
         model_src.contains("pub recovery_kit: Option<RecoveryKitState>"),
@@ -55,7 +53,6 @@ fn ac_m7_503_1_recovery_kit_state_invariants_and_toml_compat() {
         );
     }
 
-    // (b) Existing flat TOML loads into cohesive `RecoveryKitState` and serializes back flat.
     let legacy_toml = r#"
 config_version = 4
 
@@ -116,10 +113,12 @@ created = "2026-11-01 09:00:00"
             && written.contains("[destinations.recovery_kit_pending_removal]"),
         "(b) saved TOML keeps flat backwards-compatible keys:\n{written}"
     );
-    let reparsed = parse_config_str(&written).expect("(b) reparsed saved TOML");
-    assert_eq!(reparsed, parsed, "(b) TOML round-trip equality");
+    assert_eq!(
+        parse_config_str(&written).expect("(b) reparsed saved TOML"),
+        parsed,
+        "(b) TOML round-trip equality"
+    );
 
-    // (b) Pending-only state (aborted first kit creation without active kit) also round-trips.
     let pending_only_toml = r#"
 config_version = 4
 
@@ -148,15 +147,17 @@ created = "2026-12-02 11:00:00"
         "(b) pending-only does not count as active kit"
     );
     assert_eq!(
-        usb.recovery_kit
-            .as_ref()
-            .and_then(|k| k.pending_removal.as_ref())
-            .map(|p| p.key_id.as_str()),
+        usb.pending_kit_removal().map(|p| p.key_id.as_str()),
         Some("eeee5555ffff6666"),
         "(b) pending-only removal preserved"
     );
+}
 
-    // (c) Orphaned `recovery_kit_created` / `recovery_kit_user_host` without `key_id` is rejected.
+/// AC-M7-503-1 (c): deserialization and `Destination::validate()` reject inconsistent
+/// `RecoveryKitState` invariants (orphaned metadata, empty state, blank IDs, duplicate active and
+/// pending key IDs).
+#[test]
+fn ac_m7_503_1_recovery_kit_state_rejects_invalid_states() {
     let orphan_toml = r#"
 config_version = 4
 
@@ -177,7 +178,6 @@ repo_password_ref = "kestic:dest:destcccc:repo"
         "(c) orphaned recovery_kit_created without key_id must fail"
     );
 
-    // (c) `Destination::validate()` rejects invalid `RecoveryKitState` invariants.
     let mut invalid = Destination::new(
         "Check",
         DestinationKind::Local {
@@ -294,7 +294,6 @@ fn ac_m7_503_2_input_state_separation() {
     let dest_input: DestinationInput =
         serde_json::from_str(forged_dest_json).expect("(c) full Destination JSON wire-compatible");
     let created = dest_input
-        .clone()
         .into_new_destination()
         .expect("(b) valid new destination");
     assert!(!created.read_only, "(b) forged read_only ignored");
@@ -369,7 +368,7 @@ fn ac_m7_503_2_input_state_separation() {
     );
 
     // `apply_destination_edit` also derives canonical secrets even if `updated.secrets` was stale.
-    let mut stale_updated = edited.clone();
+    let mut stale_updated = edited;
     stale_updated.secrets.repo_password_ref = "forged:ref".to_string();
     stale_updated.secrets.rest_password_ref = None;
     apply_destination_edit(&existing, &mut stale_updated, false);
@@ -378,13 +377,16 @@ fn ac_m7_503_2_input_state_separation() {
         DestinationSecretRefs::for_destination(&existing.id, &stale_updated.kind),
         "(b) apply_destination_edit recomputes canonical secrets"
     );
+}
 
-    // (b), (c) Forged full `Backup` JSON with `adopted_from` deserializes cleanly as `BackupInput`
-    // and never injects or clears `adopted_from`.
+/// AC-M7-503-2 (b), (c): `BackupInput` accepts full wire-compatible `Backup` JSON while ignoring
+/// forged `adopted_from` on creation and preserving existing `adopted_from` on update.
+#[test]
+fn ac_m7_503_2_backup_input_separation() {
     let dest_id = DestinationId::parse("destaaaa").expect("id");
     let adopted_origin = BackupId::parse("origin22").expect("id");
     let mut existing_backup =
-        Backup::new("Docs", Source::folder("/home/alice/Docs"), dest_id.clone()).expect("backup");
+        Backup::new("Docs", Source::folder("/home/alice/Docs"), dest_id).expect("backup");
     existing_backup.adopted_from = Some(adopted_origin.clone());
 
     let mut forged_backup_json =
@@ -463,7 +465,7 @@ fn ac_m7_503_3_run_state_machine_and_payload_invariants() {
         .expect("(a) Maintenance run accepts MaintenanceStats");
     assert!(m_run.maintenance().is_some_and(|m| m.pruned));
 
-    let mut r_run = Run::new_pending_restore(&clock, dest_id.clone(), None, PendingReason::Queued)
+    let mut r_run = Run::new_pending_restore(&clock, dest_id, None, PendingReason::Queued)
         .expect("pending restore");
     assert_eq!(r_run.status(), RunStatus::Pending);
     assert_eq!(r_run.pending_reason(), Some(PendingReason::Queued));
@@ -553,7 +555,7 @@ fn ac_m7_503_3_run_state_machine_and_payload_invariants() {
         "(a) Backup JSON with maintenance stats must be rejected"
     );
 
-    let mut ok_with_error = valid_json.clone();
+    let mut ok_with_error = valid_json;
     ok_with_error["error_kind"] = serde_json::json!("wrong_password");
     assert!(
         serde_json::from_value::<Run>(ok_with_error).is_err(),
@@ -634,7 +636,7 @@ fn ac_m7_503_4_unified_validation_and_appconfig_duplicate_checks() {
         },
     )
     .expect("d1");
-    cfg.add_destination(d1.clone()).expect("(b) add first dest");
+    cfg.add_destination(d1).expect("(b) add first dest");
 
     // Lexical duplicate rejected by pure `add_destination`.
     let lex_dup = Destination::new(
@@ -671,13 +673,8 @@ fn ac_m7_503_4_unified_validation_and_appconfig_duplicate_checks() {
     );
 
     // Adding a distinct destination succeeds; updating it onto `link_repo` is rejected.
-    let d2 = Destination::new(
-        "Secondary",
-        DestinationKind::Local {
-            path: second_repo.clone(),
-        },
-    )
-    .expect("d2");
+    let d2 =
+        Destination::new("Secondary", DestinationKind::Local { path: second_repo }).expect("d2");
     cfg.add_destination_with(d2.clone(), canonicalize_local_path)
         .expect("(b) distinct destination added");
 

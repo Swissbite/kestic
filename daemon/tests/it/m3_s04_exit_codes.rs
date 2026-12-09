@@ -378,7 +378,7 @@ fn ac_m3_04_8_forget_exit_11_under_non_exclusive_lock_is_warning_without_backoff
                 let message = summary
                     .last_run
                     .as_ref()
-                    .and_then(|r| r.summary_message().clone())
+                    .and_then(|r| r.summary_message())
                     .unwrap_or_default();
                 assert!(
                     message.contains("retention runs later"),

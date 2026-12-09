@@ -208,7 +208,7 @@ fn ac_m7_503_2_dbus_backup_endpoints_ignore_forged_adopted_from() {
             let src = work.join("src");
             fs::create_dir_all(&src).expect("src");
             let mut forged_backup =
-                Backup::new("Docs", Source::folder(src), dest.id.clone()).expect("backup");
+                Backup::new("Docs", Source::folder(src), dest.id).expect("backup");
             forged_backup.adopted_from = Some(BackupId::generate().expect("origin id"));
             client.add_backup(&forged_backup).expect("AddBackup");
             let cfg_after_backup =
@@ -288,13 +288,8 @@ fn ac_m7_503_4_dbus_duplicate_destination_rejected_via_app_config() {
             let daemon = spawn_m3_daemon(root, M3DaemonOpts::on_request(&sub, &bus, &variant.bin));
             let client = &daemon.client;
 
-            let dest_a = Destination::new(
-                "Vault A",
-                DestinationKind::Local {
-                    path: repo_a.clone(),
-                },
-            )
-            .expect("dest_a");
+            let dest_a = Destination::new("Vault A", DestinationKind::Local { path: repo_a })
+                .expect("dest_a");
             client
                 .add_destination(
                     &dest_a,
@@ -321,13 +316,8 @@ fn ac_m7_503_4_dbus_duplicate_destination_rejected_via_app_config() {
                 .expect_err("symlink duplicate must fail");
             assert_dbus_error_name(&err, "net.daester.Kestic.Error.DuplicateLocation");
 
-            let dest_b = Destination::new(
-                "Vault B",
-                DestinationKind::Local {
-                    path: repo_b.clone(),
-                },
-            )
-            .expect("dest_b");
+            let dest_b = Destination::new("Vault B", DestinationKind::Local { path: repo_b })
+                .expect("dest_b");
             client
                 .add_destination(
                     &dest_b,
@@ -345,7 +335,7 @@ fn ac_m7_503_4_dbus_duplicate_destination_rejected_via_app_config() {
                 .find(|d| d.destination.id == dest_b.id)
                 .expect("dest_b summary")
                 .revision;
-            let mut collide_b = dest_b.clone();
+            let mut collide_b = dest_b;
             collide_b.kind = DestinationKind::Local { path: repo_a_link };
             let err = client
                 .update_destination(

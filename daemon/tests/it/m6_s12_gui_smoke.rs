@@ -84,7 +84,7 @@ fn seed_runs(root: &Path, dest: &Destination, backup: &Backup) -> Seeded {
     let clock = FakeClock::new(datetime!(2026-11-30 09:00:00 UTC));
     let mut write = |mut run: Run, log: Vec<String>, status: RunStatus, exit: i32| -> String {
         let path = history
-            .write_redacted_log(&run.id(), &log, &[])
+            .write_redacted_log(run.id(), &log, &[])
             .expect("write log");
         run.set_log_path(Some(path));
         clock.advance(Duration::from_secs(9));
