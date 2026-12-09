@@ -17,11 +17,27 @@ export interface DocOutline {
 }
 
 const BLOCK_HTML_START_RE =
-  /^[ ]{0,3}<(?:\/?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|pre|script|search|section|style|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?:[\s/>]|$)|!)/i;
+  /^[ ]{0,3}<(?:\/?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|pre|script|search|section|style|summary|table|tbody|td|tfoot|th|thead|title|tr|track|textarea|ul)(?:[\s/>]|$)|!)/i;
 
 const ATX_HEADING_RE = /^[ ]{0,3}#{1,6}(?:[ \t]|$)/;
+const LIST_ITEM_RE = /^[ ]{0,3}(?:[-*+](?:[ \t]|$)|\d+[.)](?:[ \t]|$))/;
+const BLOCKQUOTE_RE = /^[ ]{0,3}>/;
+const BLANK_BLOCKQUOTE_RE = /^[ ]{0,3}>[ \t]*$/;
 const LIST_OR_QUOTE_RE = /^[ ]{0,3}(?:>|[-*+](?:[ \t]|$)|\d+[.)](?:[ \t]|$))/;
 const SETEXT_UNDERLINE_RE = /^[ ]{0,3}(?:=+|-+)[ \t]*$/;
+
+function matchFenceOpener(line: string): { readonly ch: string; readonly len: number } | null {
+  const openFence = /^[ ]{0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+  if (openFence?.[1] === undefined) {
+    return null;
+  }
+  const marker = openFence[1];
+  const info = openFence[2] ?? "";
+  if (marker[0] === "`" && info.includes("`")) {
+    return null;
+  }
+  return { ch: marker[0] ?? "", len: marker.length };
+}
 
 export function slugifyHeading(text: string): string {
   return text
@@ -201,7 +217,7 @@ function stripCommentsOnLine(
     i += 1;
   }
 
-  return { text: out, inComment: false, openTicks: ticksOpen };
+  return { text: out, inComment: comment, openTicks: ticksOpen };
 }
 
 function maskBlockCodeAndComments(body: string): string {
@@ -210,6 +226,7 @@ function maskBlockCodeAndComments(body: string): string {
   let fenceChar = "";
   let fenceLen = 0;
   let inComment = false;
+  let inHtmlBlock = false;
   let openTicks = 0;
   let canIndentCode = true;
 
@@ -231,30 +248,33 @@ function maskBlockCodeAndComments(body: string): string {
       continue;
     }
 
-    if (!inComment && openTicks === 0) {
-      const openFence = /^[ ]{0,3}(`{3,}|~{3,})(.*)$/.exec(line);
-      if (openFence?.[1] !== undefined) {
-        const marker = openFence[1];
-        const info = openFence[2] ?? "";
-        if (marker[0] !== "`" || !info.includes("`")) {
-          fenceChar = marker[0] ?? "";
-          fenceLen = marker.length;
-          out.push("");
-          canIndentCode = true;
-          continue;
-        }
+    if (!inComment) {
+      const opener = matchFenceOpener(line);
+      if (opener !== null) {
+        fenceChar = opener.ch;
+        fenceLen = opener.len;
+        openTicks = 0;
+        inHtmlBlock = false;
+        out.push("");
+        canIndentCode = true;
+        continue;
       }
 
-      if (canIndentCode && /^(?: {4}| {0,3}\t)/.test(line)) {
+      if (openTicks === 0 && canIndentCode && /^(?: {4}| {0,3}\t)/.test(line)) {
         out.push("");
         continue;
       }
     }
 
+    if (!inComment && !inHtmlBlock && BLOCK_HTML_START_RE.test(line)) {
+      inHtmlBlock = true;
+      openTicks = 0;
+    }
+
     let paraRest = "";
     if (
       !inComment &&
-      openTicks === 0 &&
+      !inHtmlBlock &&
       line.includes("`") &&
       !ATX_HEADING_RE.test(line) &&
       !BLOCK_HTML_START_RE.test(line)
@@ -264,8 +284,10 @@ function maskBlockCodeAndComments(body: string): string {
         const nextLine = lines[j] ?? "";
         if (
           nextLine.trim() === "" ||
+          matchFenceOpener(nextLine) !== null ||
           ATX_HEADING_RE.test(nextLine) ||
           BLOCK_HTML_START_RE.test(nextLine) ||
+          LIST_OR_QUOTE_RE.test(nextLine) ||
           isThematicBreak(nextLine)
         ) {
           break;
@@ -275,12 +297,15 @@ function maskBlockCodeAndComments(body: string): string {
       paraRest = restLines.join("\n");
     }
 
-    const stripped = stripCommentsOnLine(line, inComment, openTicks, paraRest);
+    const stripped = stripCommentsOnLine(line, inComment, inHtmlBlock ? 0 : openTicks, paraRest);
     inComment = stripped.inComment;
-    openTicks = stripped.openTicks;
+    openTicks = inHtmlBlock ? 0 : stripped.openTicks;
     out.push(stripped.text);
 
     const trimmed = stripped.text.trim();
+    if (trimmed === "") {
+      inHtmlBlock = false;
+    }
     const isBlockBoundary =
       trimmed === "" ||
       ATX_HEADING_RE.test(stripped.text) ||
@@ -299,6 +324,7 @@ function normalizeSetextHeadings(body: string): string {
   const out: string[] = [];
   let para: string[] = [];
   let inListOrQuote = false;
+  let inHtmlBlock = false;
 
   const flushPara = () => {
     for (const p of para) {
@@ -313,6 +339,13 @@ function normalizeSetextHeadings(body: string): string {
       flushPara();
       out.push(line);
       inListOrQuote = false;
+      inHtmlBlock = false;
+      continue;
+    }
+
+    if (inHtmlBlock) {
+      flushPara();
+      out.push(line);
       continue;
     }
 
@@ -326,6 +359,20 @@ function normalizeSetextHeadings(body: string): string {
       continue;
     }
 
+    if (isThematicBreak(line) || ATX_HEADING_RE.test(line)) {
+      flushPara();
+      out.push(line);
+      inListOrQuote = false;
+      continue;
+    }
+
+    if (BLOCK_HTML_START_RE.test(line)) {
+      flushPara();
+      out.push(line);
+      inHtmlBlock = true;
+      continue;
+    }
+
     if (LIST_OR_QUOTE_RE.test(line)) {
       flushPara();
       out.push(line);
@@ -334,14 +381,6 @@ function normalizeSetextHeadings(body: string): string {
     }
 
     if (inListOrQuote) {
-      flushPara();
-      out.push(line);
-      continue;
-    }
-
-    const isBlockStarter =
-      isThematicBreak(line) || ATX_HEADING_RE.test(line) || BLOCK_HTML_START_RE.test(line);
-    if (isBlockStarter) {
       flushPara();
       out.push(line);
       continue;
@@ -391,6 +430,7 @@ function maskParagraphInlineCode(body: string): string {
   const out: string[] = [];
   let para: string[] = [];
   let inHtmlBlock = false;
+  let inBlockquote = false;
 
   const flushPara = () => {
     if (para.length === 0) {
@@ -405,6 +445,7 @@ function maskParagraphInlineCode(body: string): string {
     if (isBlank) {
       flushPara();
       inHtmlBlock = false;
+      inBlockquote = false;
       out.push(line);
       continue;
     }
@@ -417,17 +458,40 @@ function maskParagraphInlineCode(body: string): string {
     if (BLOCK_HTML_START_RE.test(line)) {
       flushPara();
       inHtmlBlock = true;
+      inBlockquote = false;
       out.push(line);
       continue;
     }
 
     if (ATX_HEADING_RE.test(line) || isThematicBreak(line)) {
       flushPara();
+      inBlockquote = false;
       out.push(line);
       continue;
     }
 
-    if (LIST_OR_QUOTE_RE.test(line)) {
+    if (BLANK_BLOCKQUOTE_RE.test(line)) {
+      flushPara();
+      inBlockquote = true;
+      out.push(line);
+      continue;
+    }
+
+    if (BLOCKQUOTE_RE.test(line)) {
+      if (!inBlockquote) {
+        flushPara();
+        inBlockquote = true;
+      }
+      para.push(line);
+      continue;
+    }
+
+    if (inBlockquote) {
+      flushPara();
+      inBlockquote = false;
+    }
+
+    if (LIST_ITEM_RE.test(line)) {
       flushPara();
       para.push(line);
       continue;
