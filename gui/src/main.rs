@@ -527,7 +527,9 @@ fn main() -> ExitCode {
     // The daemon still learns what the window did last (it closed).
     backend::finish_pending_calls(Duration::from_secs(3));
     #[cfg(feature = "test-harness")]
-    if let Some(engine_pin) = engine.as_mut() {
+    if smoke_opts.is_some()
+        && let Some(engine_pin) = engine.as_mut()
+    {
         smoke::ffi::shutdown_smoke_engine(engine_pin);
     }
 

@@ -65,14 +65,19 @@ agent_limit_reset() {
         tr '\n' ' ' | grep 'hit your' | grep -o 'resets [0-9][0-9:]*[ap]m (UTC)' | tail -n 1 || true)"
     at="${at#resets }"
     at="${at% (UTC)}"
-    if [[ "${KESTIC_AGENT_NOW:-}" =~ ^[0-9]+$ ]]; then
-        now="$KESTIC_AGENT_NOW"
+    if [[ -n "${KESTIC_AGENT_NOW+x}" && -n "$KESTIC_AGENT_NOW" ]]; then
+        if [[ ! "$KESTIC_AGENT_NOW" =~ ^[0-9]+$ ]]; then
+            echo 0
+            return 0
+        fi
+        now=$((10#$KESTIC_AGENT_NOW))
     else
         now="$(date +%s)"
     fi
-    if [[ -z "$at" || -z "$turn" ]]; then
+    if [[ -z "$at" || -z "$turn" || ! "$turn" =~ ^[0-9]+$ ]]; then
         echo 0
-    elif reset="$(LC_ALL=C date -u -d "$(LC_ALL=C date -u -d "@$turn" +%F) $at" +%s 2>/dev/null)"; then
+    elif reset="$(LC_ALL=C date -u -d "$(LC_ALL=C date -u -d "@$((10#$turn))" +%F) $at" +%s 2>/dev/null)"; then
+        turn=$((10#$turn))
         ((reset >= turn)) || reset=$((reset + 86400))
         if ((reset - now > 5 * 3600 + 900)); then reset=0; fi
         echo "$reset"

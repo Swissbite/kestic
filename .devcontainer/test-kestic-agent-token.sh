@@ -19,6 +19,7 @@ export HOME="$tmp/home" \
     XDG_CACHE_HOME="$tmp/xdg-cache" \
     XDG_STATE_HOME="$tmp/xdg-state" \
     XDG_RUNTIME_DIR="$tmp/xdg-runtime"
+unset KESTIC_AGENT_REPO KESTIC_AGENT_NAME CLAUDE_CONFIG_DIR GIT_CONFIG_GLOBAL
 mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "$XDG_STATE_HOME" "$XDG_RUNTIME_DIR"
 failures=0
 
@@ -285,11 +286,21 @@ check_limit_reset "mid-day wrapped" "2026-12-01 14:00:00" "2026-12-01 12:00:00" 
 printf '%s\n' "  ⎿  You've hit your 5-hour limit · resets 12:30am (UTC)" "❯ " > "$pane"
 check_limit_reset "23:30->00:30 midnight rollover" "2026-12-01 23:45:00" "2026-12-01 23:30:00" "$(utc_epoch "2026-12-02 00:30:00")"
 
-# 12:00am (midnight) and 12:00pm (noon).
+# 12:00am (midnight), minute-less 12am, and 12:00pm (noon).
 printf '%s\n' "  ⎿  You've hit your 5-hour limit · resets 12:00am (UTC)" "❯ " > "$pane"
 check_limit_reset "12:00am" "2026-12-01 23:00:00" "2026-12-01 22:00:00" "$(utc_epoch "2026-12-02 00:00:00")"
+printf '%s\n' "  ⎿  You've hit your 5-hour limit · resets 12am (UTC)" "❯ " > "$pane"
+check_limit_reset "12am without minutes" "2026-12-01 23:00:00" "2026-12-01 22:00:00" "$(utc_epoch "2026-12-02 00:00:00")"
 printf '%s\n' "  ⎿  You've hit your 5-hour limit · resets 12:00pm (UTC)" "❯ " > "$pane"
 check_limit_reset "12:00pm" "2026-12-01 11:00:00" "2026-12-01 10:00:00" "$(utc_epoch "2026-12-01 12:00:00")"
+
+# Leading-zero and invalid KESTIC_AGENT_NOW values must not cause octal errors or fall back to host time.
+printf '%s\n' "  ⎿  You've hit your 5-hour limit · resets 3:00pm (UTC)" "❯ " > "$pane"
+echo "$(utc_epoch "2026-12-01 12:00:00")" > "$HOME/.kestic-agent/turn"
+[[ "$(KESTIC_AGENT_NOW="08" FAKE_PANE="$pane" "$inner" limit-reset)" == 0 ]] ||
+    fail "limit-reset: leading-zero KESTIC_AGENT_NOW=08 failed"
+[[ "$(KESTIC_AGENT_NOW="abc" FAKE_PANE="$pane" "$inner" limit-reset)" == 0 ]] ||
+    fail "limit-reset: invalid KESTIC_AGENT_NOW=abc not rejected"
 
 # Stale message from before midnight when now is 02:05 UTC (turn 00:05 UTC, stale 11:55pm).
 printf '%s\n' "  ⎿  You've hit your 5-hour limit · resets 11:55pm (UTC)" "❯ " > "$pane"

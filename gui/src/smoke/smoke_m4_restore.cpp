@@ -530,6 +530,7 @@ int scenario_restore_dialog(const Ctx& c) {
     auto* list_header = list ? list->property("headerItem").value<QQuickItem*>() : nullptr;
     CHECK(6273, list && row && list_header, "folder list, its header and an entry exist");
     CHECK(6275, path_row_starts_with_whole_folder(w), "the path row starts with a whole folder");
+    CHECK(6284, wait_settled(w, list).isEmpty(), "folder list height settled after result banner");
     CHECK(6274, list->height() >= list_header->height() + row->height(),
         qPrintable(QStringLiteral("the folder list shows at least one entry (%1 px for %2 + %3)")
                        .arg(list->height()).arg(list_header->height()).arg(row->height())));

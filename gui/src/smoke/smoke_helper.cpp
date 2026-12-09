@@ -1092,18 +1092,30 @@ void finish_incubation_on_quit(QQmlApplicationEngine& engine) {
 }
 
 void shutdown_smoke_engine(QQmlApplicationEngine& engine) {
-    // Drain any asynchronous QML incubators still active when the event loop exited.
+    // Drain any asynchronous QML incubators while the main QQuickWindow and its
+    // QQuickWindowIncubationController are still alive.
     finish_incubation(&engine);
-    // Close top-level windows (main, settings, about) before tearing down the QML tree.
+    // Hide top-level windows via guarded pointers without sending QCloseEvent (which would
+    // trigger Main.qml's onClosing dirty-navigation dialog after the event loop already exited).
     const QWindowList windows = QGuiApplication::topLevelWindows();
+    QList<QPointer<QWindow>> win_guards;
+    win_guards.reserve(windows.size());
     for (QWindow* win : windows) {
         if (win) {
-            win->close();
+            win_guards.append(QPointer<QWindow>(win));
         }
     }
+    for (const QPointer<QWindow>& win : win_guards) {
+        if (win) {
+            win->hide();
+        }
+    }
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
-    // Delete root objects explicitly while we can still flush DeferredDelete events and drain
-    // the incubation controller to zero before ~QQmlApplicationEngine() runs.
+    finish_incubation(&engine);
+    // Delete root objects explicitly via QPointer guards so ListView/Loader destructors run before
+    // ~QQmlApplicationEngine(), then unconditionally flush DeferredDelete and drain any remaining
+    // incubation controller across multiple passes.
     const QList<QObject*> roots = engine.rootObjects();
     QList<QPointer<QObject>> guards;
     guards.reserve(roots.size());
@@ -1118,8 +1130,8 @@ void shutdown_smoke_engine(QQmlApplicationEngine& engine) {
     for (int pass = 0; pass < 3; ++pass) {
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
         QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
-        if (finish_incubation(&engine)) {
-            break;
+        if (engine.incubationController()) {
+            finish_incubation(&engine);
         }
     }
 }
