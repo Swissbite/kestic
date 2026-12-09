@@ -10,6 +10,7 @@
 
 use crate::common;
 
+use common::fakes::{FakeUDisks2Filesystem, FakeUDisks2Handle};
 use common::m3::{M3Rig, StdFakes, latest_variant};
 use common::run_isolated_test;
 use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
@@ -379,5 +380,109 @@ fn ac_m6_03_5_kit_export_warning_in_english_wide_onboarding() {
         "ac_m6_03_5_kit_export_warning_in_english_wide_onboarding",
         "KESTIC_M6_03_5_GUI_ONBOARDING_EN_INNER",
         |root| run_onboarding_kit_smoke(root, ("wide", "en")),
+    );
+}
+
+/// Issue #388: «Save to Removable Media…» in the onboarding kit step and on `RecoveryKitPage`
+/// lists mounted removable drives from the UDisks2 fake (excluding internal drives), writes
+/// `kestic-recovery-kit.txt` with mode 0600 and read-back verification, suggests unmounting, and
+/// refuses to overwrite an existing file (wide EN and narrow DE).
+#[test]
+fn issue_388_save_kit_to_removable_media_in_onboarding_and_kit_page() {
+    run_isolated_test(
+        "issue_388_save_kit_to_removable_media_in_onboarding_and_kit_page",
+        "KESTIC_ISSUE_388_KIT_MEDIA_INNER",
+        |root| {
+            let _fakes = StdFakes::start();
+            let udisks = FakeUDisks2Handle::start();
+            let work = root.join("kit-media-work");
+            let usb1 = work.join("usb-1");
+            let usb2 = work.join("usb-2");
+            let internal = work.join("internal-nvme");
+            fs::create_dir_all(&usb1).expect("usb1");
+            fs::create_dir_all(&usb2).expect("usb2");
+            fs::create_dir_all(&internal).expect("internal");
+
+            udisks.add_filesystem(FakeUDisks2Filesystem {
+                device_name: "sdb1".to_string(),
+                label: "USB-Kit-1".to_string(),
+                uuid: "1111-1111".to_string(),
+                mount_points: vec![usb1.to_string_lossy().into_owned()],
+                drive_name: "usb_drive_1".to_string(),
+                size_bytes: 16_000_000_000,
+                removable: true,
+                connection_bus: "usb".to_string(),
+            });
+            udisks.add_filesystem(FakeUDisks2Filesystem {
+                device_name: "sdc1".to_string(),
+                label: "USB-Kit-2".to_string(),
+                uuid: "2222-2222".to_string(),
+                mount_points: vec![usb2.to_string_lossy().into_owned()],
+                drive_name: "usb_drive_2".to_string(),
+                size_bytes: 32_000_000_000,
+                removable: true,
+                connection_bus: "usb".to_string(),
+            });
+            udisks.add_filesystem(FakeUDisks2Filesystem {
+                device_name: "nvme0n1p1".to_string(),
+                label: "Internal-NVMe".to_string(),
+                uuid: "9999-9999".to_string(),
+                mount_points: vec![internal.to_string_lossy().into_owned()],
+                drive_name: "nvme_drive".to_string(),
+                size_bytes: 512_000_000_000,
+                removable: false,
+                connection_bus: "nvme".to_string(),
+            });
+
+            let rig = M3Rig::start_on(
+                root,
+                &latest_variant(),
+                "",
+                KESTIC_BUS_NAME,
+                datetime!(2026-12-01 10:00:00 UTC),
+                |o| o.enable_scheduler = false,
+            );
+            let nas = rig.add_destination("NAS", |_| {});
+            let source = kestic_test_support::gui::IsolatedEnv::adopt(root).home;
+
+            for (index, layout_lang) in [("wide", "en"), ("narrow", "de")].into_iter().enumerate() {
+                let repo = work.join(format!("repo-{index}"));
+                fs::create_dir_all(&repo).expect("repo");
+                let password = strong_password();
+                let kit1 = usb1.join("kestic-recovery-kit.txt");
+                let kit2 = usb2.join("kestic-recovery-kit.txt");
+                let _ = fs::remove_file(&kit1);
+                let _ = fs::remove_file(&kit2);
+
+                smoke(
+                    root,
+                    "m6-kit-removable-media",
+                    layout_lang,
+                    &[
+                        ("KESTIC_SMOKE_DEST_ID", nas.id.as_str()),
+                        ("KESTIC_SMOKE_DEST_NAME", &format!("Disk {index}")),
+                        ("KESTIC_SMOKE_SOURCE", &source.to_string_lossy()),
+                        ("KESTIC_SMOKE_FOLDER", &repo.to_string_lossy()),
+                        ("KESTIC_SMOKE_NEW_PASSWORD", password.as_str()),
+                    ],
+                );
+
+                for kit_path in [&kit1, &kit2] {
+                    assert!(
+                        kit_path.exists(),
+                        "kit file written: {}",
+                        kit_path.display()
+                    );
+                    let mode = fs::metadata(kit_path).expect("meta").permissions().mode() & 0o777;
+                    assert_eq!(mode, 0o600, "kit file on removable media has mode 0600");
+                    let text = fs::read_to_string(kit_path).expect("read kit file");
+                    assert!(
+                        !kit_passphrase(&text).is_empty(),
+                        "kit file contains recovery passphrase"
+                    );
+                }
+            }
+            rig.daemon.stop();
+        },
     );
 }

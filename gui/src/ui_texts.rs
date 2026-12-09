@@ -44,6 +44,7 @@ gui_texts! {
     BackUpNowAnyway = "back_up_now_anyway" => i18n_noop("Back Up Now Anyway"),
     Cancel = "cancel" => i18n_noop("Cancel"),
     CheckAgain = "check_again" => i18n_noop("Check Again"),
+    NoRemovableDrive = "no_removable_drive" => i18n_noop("No removable drive is plugged in."),
     CheckConnection = "check_connection" => i18n_noop("Check Connection"),
     Choose = "choose" => i18n_noop("Choose…"),
     Close = "close" => i18n_noop("Close"),
