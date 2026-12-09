@@ -530,7 +530,10 @@ pub fn resolve_diagnostic_save_path(url: &str) -> Result<PathBuf, NotALocalPath>
     let path = local_path_from_dialog_url(trimmed)?;
     let bytes = path.as_os_str().as_bytes();
     if bytes.is_empty() || bytes.contains(&0) {
-        return Err(NotALocalPath(trimmed.to_string()));
+        return Err(NotALocalPath(redact_url_passwords_with(
+            trimmed,
+            DIAGNOSTIC_REDACTED,
+        )));
     }
     Ok(path)
 }

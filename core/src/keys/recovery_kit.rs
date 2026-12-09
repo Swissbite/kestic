@@ -170,7 +170,7 @@ pub(crate) fn redact_recovery_passphrases(text: &str, replacement: &str) -> Stri
     let mut i = 0;
     while i < bytes.len() {
         if i + total_len <= bytes.len()
-            && is_passphrase_boundary(bytes, i, total_len)
+            && is_passphrase_boundary(text, i, total_len)
             && is_recovery_passphrase(&bytes[i..i + total_len])
         {
             out.push_str(replacement);
@@ -184,9 +184,11 @@ pub(crate) fn redact_recovery_passphrases(text: &str, replacement: &str) -> Stri
     out
 }
 
-fn is_passphrase_boundary(bytes: &[u8], start: usize, len: usize) -> bool {
-    let before_ok =
-        start == 0 || (!bytes[start - 1].is_ascii_alphanumeric() && bytes[start - 1] != b'-');
+fn is_passphrase_boundary(text: &str, start: usize, len: usize) -> bool {
+    let bytes = text.as_bytes();
+    let before_ok = start == 0
+        || (!bytes[start - 1].is_ascii_alphanumeric() && bytes[start - 1] != b'-')
+        || crate::diagnostic_redaction::ends_with_escaped_delimiter(&text[..start]);
     let end = start + len;
     let after_ok =
         end == bytes.len() || (!bytes[end].is_ascii_alphanumeric() && bytes[end] != b'-');

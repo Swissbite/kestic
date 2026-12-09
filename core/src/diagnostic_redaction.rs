@@ -34,11 +34,17 @@ enum MultilineState {
     },
 }
 
-fn ends_with_escaped_delimiter(s: &str) -> bool {
+pub(crate) fn ends_with_escaped_delimiter(s: &str) -> bool {
     let b = s.as_bytes();
     if b.len() >= 2
         && b[b.len() - 2] == b'\\'
-        && matches!(b[b.len() - 1], b'n' | b'r' | b't' | b'b' | b'f')
+        && matches!(b[b.len() - 1], b'n' | b'r' | b't' | b'b' | b'f' | b'0')
+    {
+        return true;
+    }
+    if b.len() >= 4
+        && &b[b.len() - 4..b.len() - 2] == b"\\x"
+        && b[b.len() - 2..].iter().all(u8::is_ascii_hexdigit)
     {
         return true;
     }
@@ -226,16 +232,20 @@ fn line_marks_colon_env_secret(line: &str) -> bool {
     false
 }
 
-fn update_triple_quote_state(line: &str, mut state: Option<&'static str>) -> Option<&'static str> {
+fn update_toml_block_state(
+    line: &str,
+    mut in_quote: Option<&'static str>,
+    mut bracket_depth: usize,
+) -> (Option<&'static str>, usize) {
     let mut i = 0;
     while i < line.len() {
-        if let Some(delim) = state {
+        if let Some(delim) = in_quote {
             if let Some(close_end) = find_multiline_close(&line[i..], delim) {
                 i += close_end;
-                state = None;
+                in_quote = None;
                 continue;
             }
-            return Some(delim);
+            return (Some(delim), bracket_depth);
         }
         let slice = &line[i..];
         if let Some(delim) = if slice.starts_with("\"\"\"") {
@@ -245,7 +255,7 @@ fn update_triple_quote_state(line: &str, mut state: Option<&'static str>) -> Opt
         } else {
             None
         } {
-            state = Some(delim);
+            in_quote = Some(delim);
             i += 3;
             continue;
         }
@@ -256,15 +266,84 @@ fn update_triple_quote_state(line: &str, mut state: Option<&'static str>) -> Opt
         let Some(ch) = slice.chars().next() else {
             break;
         };
+        if ch == '#' {
+            break;
+        }
         i += ch.len_utf8();
+        if ch == '[' {
+            bracket_depth += 1;
+        } else if ch == ']' {
+            bracket_depth = bracket_depth.saturating_sub(1);
+        }
     }
-    state
+    (in_quote, bracket_depth)
 }
 
 fn segment_marks_env_secret(seg: &str) -> bool {
     line_marks_colon_env_secret(seg)
-        || extract_toml_env_name(seg).is_some_and(|n| counts_as_secret(&n))
+        || line_has_secret_toml_env_name(seg)
         || line_sets_secret_true(seg)
+}
+
+fn trim_toml_line_backslash<'a>(s: &'a str, delim: &str) -> (&'a str, bool) {
+    if delim == "\"\"\""
+        && let Some(stripped) = s.trim_end().strip_suffix('\\')
+    {
+        return (stripped, true);
+    }
+    (s, false)
+}
+
+fn collect_multiline_env_name_secret(block: &[&str], start_line: usize, eq_idx: usize) -> bool {
+    let rhs = block[start_line][eq_idx + 1..].trim_start();
+    let delim = if rhs.starts_with("\"\"\"") {
+        "\"\"\""
+    } else if rhs.starts_with("'''") {
+        "'''"
+    } else {
+        return false;
+    };
+    if find_multiline_close(&rhs[3..], delim).is_some() {
+        return false;
+    }
+    let (first_part, mut had_cont) = trim_toml_line_backslash(&rhs[3..], delim);
+    let mut name_buf = String::from(first_part);
+    for raw in &block[start_line + 1..] {
+        if !had_cont && !name_buf.is_empty() {
+            name_buf.push('\n');
+        }
+        if let Some(close_end) = find_multiline_close(raw, delim) {
+            let before_close = &raw[..close_end - delim.len()];
+            let (part, _) = trim_toml_line_backslash(before_close, delim);
+            name_buf.push_str(part);
+            break;
+        }
+        let (part, cont) = trim_toml_line_backslash(raw, delim);
+        name_buf.push_str(part);
+        had_cont = cont;
+    }
+    counts_as_secret(name_buf.trim())
+}
+
+fn toml_block_has_secret_marker(block: &[&str]) -> bool {
+    let mut in_quote = None;
+    for (idx, line) in block.iter().enumerate() {
+        let t = line.trim();
+        if line_has_secret_toml_env_name(t) || line_sets_secret_true(t) {
+            return true;
+        }
+        if in_quote.is_none() {
+            for (eq_idx, _) in line.match_indices('=') {
+                if extract_key_before_eq(&line[..eq_idx]) == Some("name")
+                    && collect_multiline_env_name_secret(block, idx, eq_idx)
+                {
+                    return true;
+                }
+            }
+        }
+        (in_quote, _) = update_toml_block_state(line, in_quote, 0);
+    }
+    false
 }
 
 fn mark_toml_secret_blocks(lines: &[&str], secret: &mut [bool]) {
@@ -273,33 +352,33 @@ fn mark_toml_secret_blocks(lines: &[&str], secret: &mut [bool]) {
         let trimmed_start = lines[start].trim();
         let is_section = is_toml_section_header(trimmed_start);
         if !is_section
-            && (trimmed_start.is_empty() || trimmed_start.starts_with('{') || trimmed_start == "[")
+            && (trimmed_start.is_empty()
+                || (trimmed_start.starts_with('{') && !trimmed_start.contains('='))
+                || trimmed_start == "[")
         {
             start += 1;
             continue;
         }
-        let mut in_quote = update_triple_quote_state(lines[start], None);
+        let (mut in_quote, mut bracket_depth) = update_toml_block_state(lines[start], None, 0);
         let mut end = start + 1;
         while end < lines.len() {
-            if in_quote.is_none() {
+            if in_quote.is_none() && bracket_depth == 0 {
                 let t = lines[end].trim();
                 if is_toml_section_header(t)
-                    || t.starts_with('{')
+                    || (t.starts_with('{') && !t.contains('='))
                     || t == "["
                     || (!is_section && t.is_empty())
                 {
                     break;
                 }
             }
-            in_quote = update_triple_quote_state(lines[end], in_quote);
+            (in_quote, bracket_depth) =
+                update_toml_block_state(lines[end], in_quote, bracket_depth);
             end += 1;
         }
-        let has_marker = (start..end).any(|i| {
-            let trimmed = lines[i].trim();
-            extract_toml_env_name(trimmed).is_some_and(|n| counts_as_secret(&n))
-                || line_sets_secret_true(trimmed)
-        });
-        if has_marker {
+        let single_line_multi_inline =
+            end == start + 1 && !is_section && lines[start].match_indices("[[").count() > 1;
+        if !single_line_multi_inline && toml_block_has_secret_marker(&lines[start..end]) {
             secret[start..end].fill(true);
         }
         start = end;
@@ -543,7 +622,7 @@ fn opens_unclosed_multiline(
             continue;
         };
         let rhs = line[eq_idx + 1..].trim_start();
-        if line[..eq_idx].contains('{') {
+        if line[..eq_idx].contains('{') || line[..eq_idx].contains("[[") {
             eq_env_secret = env_secret;
         }
         if key == "name"
@@ -554,7 +633,9 @@ fn opens_unclosed_multiline(
         if key.eq_ignore_ascii_case("secret") && tail_starts_with_true_keyword(rhs) {
             eq_env_secret = true;
         }
-        let eff = eq_env_secret || object_marks_value_secret(line, eq_idx);
+        let eff = eq_env_secret
+            || object_marks_value_secret(line, eq_idx)
+            || inline_toml_section_marks_secret(line, eq_idx);
         if is_assignment_secret_key(key, eff)
             && let Some(state) = unclosed_rhs_state(rhs)
         {
@@ -602,18 +683,29 @@ fn extract_first_quoted_string(rhs: &str) -> Option<&str> {
     None
 }
 
-fn extract_toml_env_name(trimmed: &str) -> Option<String> {
-    let mut last = None;
+fn line_has_secret_toml_env_name(trimmed: &str) -> bool {
     for (eq_idx, _) in trimmed.match_indices('=') {
         if extract_key_before_eq(&trimmed[..eq_idx]) != Some("name") {
             continue;
         }
         let rhs = trimmed[eq_idx + 1..].trim_start();
-        if let Some(val) = extract_first_quoted_string(rhs) {
-            last = Some(val.to_string());
+        if extract_first_quoted_string(rhs).is_some_and(counts_as_secret) {
+            return true;
         }
     }
-    last
+    false
+}
+
+fn inline_toml_section_marks_secret(line: &str, pos: usize) -> bool {
+    if enclosing_braces(line, pos).is_some() {
+        return false;
+    }
+    let Some(sec_start) = line[..pos].rfind("[[") else {
+        return false;
+    };
+    let sec_end = line[pos..].find("[[").map_or(line.len(), |rel| pos + rel);
+    let seg = &line[sec_start..sec_end];
+    line_has_secret_toml_env_name(seg) || line_sets_secret_true(seg)
 }
 
 fn is_unquoted_authorization_lhs(prefix: &str) -> bool {
@@ -810,7 +902,7 @@ fn redact_assignment_line(line: &str, treat_value_as_secret: bool, env_secret: b
         let after_last_colon = brace_slice
             .rfind(':')
             .map_or(brace_slice, |rel| &brace_slice[rel + 1..]);
-        if after_last_colon.contains('{') {
+        if after_last_colon.contains('{') || brace_slice.contains("[[") {
             current_env_secret = env_secret;
         }
         let Some(key) = extract_key_before_eq(&line[cursor..eq_idx]) else {
@@ -833,7 +925,9 @@ fn redact_assignment_line(line: &str, treat_value_as_secret: bool, env_secret: b
         if key.eq_ignore_ascii_case("secret") && tail_starts_with_true_keyword(val_tail) {
             current_env_secret = true;
         }
-        let effective_env_secret = current_env_secret || object_marks_value_secret(line, eq_idx);
+        let effective_env_secret = current_env_secret
+            || object_marks_value_secret(line, eq_idx)
+            || inline_toml_section_marks_secret(line, eq_idx);
         if !is_assignment_secret_key(key, effective_env_secret) {
             out.push_str(&line[cursor..=eq_idx]);
             cursor = eq_idx + 1;
@@ -859,7 +953,10 @@ fn extract_quoted_key(trimmed: &str) -> Option<&str> {
             || ends_with_escaped_delimiter(before)
             || before.chars().next_back().is_some_and(|c| {
                 c.is_whitespace()
-                    || matches!(c, ',' | ';' | ':' | '{' | '(' | '[' | '"' | '\'' | '=')
+                    || matches!(
+                        c,
+                        ',' | ';' | ':' | '.' | '{' | '(' | '[' | '"' | '\'' | '='
+                    )
             })
     };
     if let Some(before_close) = trimmed.strip_suffix("\\\"") {

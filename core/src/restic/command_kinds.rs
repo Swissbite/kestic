@@ -638,12 +638,12 @@ fn is_valid_url_host_port(host_part: &str) -> bool {
     }
     if let Some((host, port)) = host_part.split_once(':') {
         !host.is_empty()
-            && host.bytes().any(|b| b.is_ascii_alphanumeric())
+            && host_len_at(host) == host.len()
+            && host.chars().any(char::is_alphanumeric)
             && !port.is_empty()
             && port.bytes().all(|b| b.is_ascii_digit())
     } else {
-        host_len_at(host_part) == host_part.len()
-            && host_part.bytes().any(|b| b.is_ascii_alphanumeric())
+        host_len_at(host_part) == host_part.len() && host_part.chars().any(char::is_alphanumeric)
     }
 }
 
@@ -654,10 +654,10 @@ fn port_suffix_len(rest: &str) -> usize {
     let dlen = digits
         .find(|c: char| !c.is_ascii_digit())
         .unwrap_or(digits.len());
-    let valid_port_end = digits
-        .as_bytes()
-        .get(dlen)
-        .is_none_or(|b| !b.is_ascii_alphanumeric() && !matches!(b, b'_' | b'-'));
+    let valid_port_end = digits[dlen..]
+        .chars()
+        .next()
+        .is_none_or(|c| !c.is_alphanumeric() && !matches!(c, '_' | '-'));
     if dlen > 0 && valid_port_end {
         1 + dlen
     } else {
@@ -670,16 +670,25 @@ fn host_len_at(after: &str) -> usize {
         && let Some(close) = after.find(']')
     {
         let inner = &after[1..close];
-        if !inner.is_empty()
-            && inner
+        let (addr, zone) = match inner.split_once('%') {
+            Some((a, z)) => (a, Some(z)),
+            None => (inner, None),
+        };
+        let addr_ok = !addr.is_empty()
+            && addr
                 .chars()
-                .all(|c| c.is_ascii_hexdigit() || matches!(c, ':' | '.' | '%' | '_' | '-'))
-        {
+                .all(|c| c.is_ascii_hexdigit() || matches!(c, ':' | '.'));
+        let zone_ok = zone.is_none_or(|z| {
+            !z.is_empty()
+                && z.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '~' | '%'))
+        });
+        if addr_ok && zone_ok {
             return close + 1 + port_suffix_len(&after[close + 1..]);
         }
     }
     let base_len = after
-        .find(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '.' | '-' | '_'))
+        .find(|c: char| !c.is_alphanumeric() && !matches!(c, '.' | '-' | '_'))
         .unwrap_or(after.len());
     if base_len == 0 {
         return 0;
@@ -932,6 +941,43 @@ fn count_single_quotes(s: &str) -> usize {
     count
 }
 
+fn is_json_colon_value(after_colon: &str) -> bool {
+    if after_colon
+        .starts_with(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '{' | '[' | '\\'))
+    {
+        return true;
+    }
+    for kw in ["true", "false", "null"] {
+        if let Some(rest) = after_colon.strip_prefix(kw) {
+            return rest
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_whitespace() || matches!(c, ',' | '}' | ']'));
+        }
+    }
+    let num_tail = after_colon.strip_prefix('-').unwrap_or(after_colon);
+    let num_len = num_tail
+        .find(|c: char| !c.is_ascii_digit() && c != '.')
+        .unwrap_or(num_tail.len());
+    num_len > 0
+        && num_tail[num_len..]
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_whitespace() || matches!(c, ',' | '}' | ']'))
+}
+
+fn has_non_key_quoted_tail(tail: &str, q: char) -> bool {
+    if !tail.starts_with([' ', '\t', ',', ';']) {
+        return false;
+    }
+    let after_delim = tail.trim_start_matches([' ', '\t', ',', ';']);
+    let seg = after_delim
+        .split([',', ';', '}', ']'])
+        .next()
+        .unwrap_or(after_delim);
+    seg.contains(q) && !starts_with_field_assignment(after_delim)
+}
+
 fn starts_with_field_assignment(s: &str) -> bool {
     let trimmed = s.trim_start();
     if trimmed.is_empty() {
@@ -944,7 +990,7 @@ fn starts_with_field_assignment(s: &str) -> bool {
         let q = trimmed.chars().next().unwrap_or('"');
         if let Some(end) = after_q.find(q) {
             let after_key = after_q[end + 1..].trim_start();
-            return (after_key.starts_with(':') && !after_key.starts_with(":/"))
+            return (after_key.starts_with(':') && is_json_colon_value(&after_key[1..]))
                 || after_key.starts_with('=');
         }
         return false;
@@ -972,6 +1018,7 @@ fn double_quoted_value_end(value: &str) -> usize {
                 let after_second = &line_rest[1..];
                 if after_second.chars().next().is_none_or(is_quote_boundary)
                     && count_unescaped_quotes(after_second).is_multiple_of(2)
+                    && !has_non_key_quoted_tail(after_second, '"')
                 {
                     return i + 1;
                 }
@@ -980,15 +1027,7 @@ fn double_quoted_value_end(value: &str) -> usize {
             }
             if rest.chars().next().is_some_and(is_quote_boundary) {
                 let line_odd = !count_unescaped_quotes(line_rest).is_multiple_of(2);
-                let after_delim = line_rest.trim_start_matches([' ', '\t', ',', ';']);
-                let seg = after_delim
-                    .split([',', ';', '}', ']'])
-                    .next()
-                    .unwrap_or(after_delim);
-                let non_key_quoted_tail = rest.starts_with([' ', '\t', ',', ';'])
-                    && seg.contains('"')
-                    && !starts_with_field_assignment(after_delim);
-                if !line_odd && !non_key_quoted_tail {
+                if !line_odd && !has_non_key_quoted_tail(line_rest, '"') {
                     return i + 1;
                 }
             }
@@ -1021,7 +1060,10 @@ fn single_quoted_value_end(value: &str) -> usize {
                     .chars()
                     .next()
                     .is_none_or(|c| matches!(c, '"' | '\\') || is_quote_boundary(c));
-                if nested_boundary && count_single_quotes(after_second).is_multiple_of(2) {
+                if nested_boundary
+                    && count_single_quotes(after_second).is_multiple_of(2)
+                    && !has_non_key_quoted_tail(after_second, '\'')
+                {
                     return i + 1;
                 }
                 i += 2;
@@ -1033,15 +1075,7 @@ fn single_quoted_value_end(value: &str) -> usize {
                 .is_some_and(|c| matches!(c, '"' | '\\') || is_quote_boundary(c))
             {
                 let line_odd = !count_single_quotes(line_rest).is_multiple_of(2);
-                let after_delim = line_rest.trim_start_matches([' ', '\t', ',', ';']);
-                let seg = after_delim
-                    .split([',', ';', '}', ']'])
-                    .next()
-                    .unwrap_or(after_delim);
-                let non_key_quoted_tail = rest.starts_with([' ', '\t', ',', ';'])
-                    && seg.contains('\'')
-                    && !starts_with_field_assignment(after_delim);
-                if !line_odd && !non_key_quoted_tail {
+                if !line_odd && !has_non_key_quoted_tail(line_rest, '\'') {
                     return i + 1;
                 }
             }

@@ -857,6 +857,8 @@ fn ac_m7_425_4_nested_and_empty_user_urls_redact_credentials() {
     for single_slash_raw in [
         "file:/o'malley:SecretPass99@nas.local/diag.txt",
         "file:/alice:SecretPass99@nas.local»",
+        "file:/alice:SecretPass99@büro.local/diag.txt",
+        "file:/alice:SecretPass99@[fe80::1%eth0]/diag.txt",
     ] {
         let err = resolve_diagnostic_save_path(single_slash_raw).expect_err("file:/ URL rejected");
         assert!(

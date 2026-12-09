@@ -812,3 +812,158 @@ fn ac_m7_425_2_and_3_punctuation_url_toml_comment_bracket_and_colon_redaction() 
         );
     }
 }
+
+/// AC-M7-425-2: URL passwords with non-ASCII IDN hostnames and IPv6 zone IDs are redacted.
+#[test]
+fn ac_m7_425_2_idn_and_ipv6_zone_url_passwords_redacted() {
+    let input = [
+        "https://alice:SecretPw99@büro.local/repo",
+        "https://alice:SecretPw99@münchen.local:8443/repo",
+        "https://alice:SecretPw99@[fe80::1%eth0]/repo",
+        "https://alice:SecretPw99@[fe80::1%25eth0]:8080/repo",
+        "https://büro.local/public",
+    ]
+    .join("\n");
+
+    let redacted = redact_diagnostic_text(&input, &[]);
+    assert!(
+        !redacted.contains("SecretPw99"),
+        "AC-M7-425-2: IDN or IPv6-zone URL password leaked:\n{redacted}"
+    );
+    for expected in [
+        "https://alice:***REDACTED***@büro.local/repo",
+        "https://alice:***REDACTED***@münchen.local:8443/repo",
+        "https://alice:***REDACTED***@[fe80::1%eth0]/repo",
+        "https://alice:***REDACTED***@[fe80::1%25eth0]:8080/repo",
+        "https://büro.local/public",
+    ] {
+        assert!(
+            redacted.contains(expected),
+            "AC-M7-425-2: expected `{expected}` in:\n{redacted}"
+        );
+    }
+}
+
+/// AC-M7-425-2: doubled inner quotes with space-quoted even tails and comma-separated rclone
+/// relative paths redact completely without misclassifying relative remote paths as JSON keys.
+#[test]
+fn ac_m7_425_2_doubled_quote_even_tail_and_rclone_relative_path_redacted() {
+    let input = [
+        "password = \"abc\"\" \"SecretTail\"\"",
+        "rclone::sftp,pass='abc'' 'Secret' 'Tail':/srv",
+        "rclone::sftp,pass='a','b_LeakedSq':backups",
+        "rclone::sftp,pass=\"a\",\"b_LeakedDq\":backups",
+        r#"{"pass":"a_JsonSec","user":"bob","ok":true,"n":42}"#,
+        "rclone::sftp,pass=\"abc_RcloneSec\":/srv backup \"/home/user\"",
+    ]
+    .join("\n");
+
+    let redacted = redact_diagnostic_text(&input, &[]);
+    for leaked in [
+        "SecretTail",
+        "Secret",
+        "Tail",
+        "b_LeakedSq",
+        "b_LeakedDq",
+        "a_JsonSec",
+        "abc_RcloneSec",
+    ] {
+        assert!(
+            !redacted.contains(leaked),
+            "AC-M7-425-2: option redaction leaked `{leaked}`:\n{redacted}"
+        );
+    }
+    for preserved in [
+        r#""user":"bob""#,
+        r#""ok":true"#,
+        r#""n":42"#,
+        "backup \"/home/user\"",
+    ] {
+        assert!(
+            redacted.contains(preserved),
+            "AC-M7-425-2: expected intact non-secret field `{preserved}`:\n{redacted}"
+        );
+    }
+}
+
+/// AC-M7-425-2, AC-M7-425-3: TOML dotted quoted keys, nested `[...]` array lines inside
+/// `[[destinations.kind.env]]`, and multi-line triple-quoted `name = ...` values redact secrets.
+#[test]
+fn ac_m7_425_2_toml_dotted_quoted_key_nested_array_and_multiline_name_redacted() {
+    let input = [
+        "destinations.\"password\" = \"LeakedDottedQuotedSec\"",
+        "destinations.'password' = 'LeakedDottedSqSec'",
+        "[[destinations.kind.env]]\nvalue = [\n  [\"LeakedNestedArraySecret\"]\n]\nname = \"AWS_SECRET_ACCESS_KEY\"",
+        "[[destinations.kind.env]]\nvalue = \"LeakedBeforeArray\"\ntags = [\n  [\"x\"]\n]\nname = \"AWS_SECRET_ACCESS_KEY\"",
+        "[[destinations.kind.env]]\nvalue = \"LeakedMultiLineBasic\"\nname = \"\"\"\nAWS_SECRET_ACCESS_KEY\n\"\"\"",
+        "[[destinations.kind.env]]\nvalue = \"LeakedMultiLineLiteral\"\nname = '''\nAWS_SECRET_ACCESS_KEY\n'''",
+        "[[destinations.kind.env]]\nvalue = \"visible_public\"\nname = \"\"\"\nPUBLIC_VAR\n\"\"\"",
+    ]
+    .join("\n\n");
+
+    let redacted = redact_diagnostic_text(&input, &[]);
+    for leaked in [
+        "LeakedDottedQuotedSec",
+        "LeakedDottedSqSec",
+        "LeakedNestedArraySecret",
+        "LeakedBeforeArray",
+        "LeakedMultiLineBasic",
+        "LeakedMultiLineLiteral",
+    ] {
+        assert!(
+            !redacted.contains(leaked),
+            "AC-M7-425-2: TOML redaction leaked `{leaked}`:\n{redacted}"
+        );
+    }
+    assert!(
+        redacted.contains("visible_public"),
+        "AC-M7-425-2: non-secret multiline env value must stay intact:\n{redacted}"
+    );
+}
+
+/// AC-M7-425-2, AC-M7-425-3: braced JSON prefixes before quoted TOML `EnvVar` logs and multiple
+/// inline `[[destinations.kind.env]]` entries on one line redact secret entries without erasing
+/// neighboring non-secret entries.
+#[test]
+fn ac_m7_425_2_braced_prefix_and_multi_entry_escaped_toml_redacted() {
+    let input = [
+        r#"{"ts":"2026-12-09"} msg="[[destinations.kind.env]]\nvalue = \"LeakedBracePrefix\"\nname = \"AWS_SECRET_ACCESS_KEY\"""#,
+        r#"err="[[destinations.kind.env]]\nvalue = \"LeakedMultiEntry\"\nname = \"AWS_SECRET_ACCESS_KEY\"\n[[destinations.kind.env]]\nname = \"PUBLIC_VAR\"\nvalue = \"visible_multi_ok\"""#,
+        r#"err="[[destinations.kind.env]]\nname = \"PUBLIC_VAR\"\nvalue = \"visible_first_ok\"\n[[destinations.kind.env]]\nvalue = \"LeakedSecond\"\nname = \"AWS_SECRET_ACCESS_KEY\"""#,
+    ]
+    .join("\n");
+
+    let redacted = redact_diagnostic_text(&input, &[]);
+    for leaked in ["LeakedBracePrefix", "LeakedMultiEntry", "LeakedSecond"] {
+        assert!(
+            !redacted.contains(leaked),
+            "AC-M7-425-2: braced/multi-entry TOML log leaked `{leaked}`:\n{redacted}"
+        );
+    }
+    for preserved in ["2026-12-09", "visible_multi_ok", "visible_first_ok"] {
+        assert!(
+            redacted.contains(preserved),
+            "AC-M7-425-2: expected intact non-secret token `{preserved}`:\n{redacted}"
+        );
+    }
+}
+
+/// AC-M7-425-2: markerless recovery passphrases after JSON/TOML escape sequences are redacted.
+#[test]
+fn ac_m7_425_2_recovery_passphrase_after_escaped_delimiters_redacted() {
+    let phrase = "2345-abcd-efgh-jkmn-pqrs-tuvw-xyz2";
+    let input = [
+        format!(r#"{{"msg":"failed:\n{phrase}\n"}}"#),
+        format!(r#"{{"msg":"tab:\t{phrase}\t"}}"#),
+        format!(r#"{{"msg":"cr:\r{phrase}\r"}}"#),
+        format!(r#"{{"msg":"uni:\u0020{phrase}\u0020"}}"#),
+        format!(r#"{{"msg":"hex:\x20{phrase}\x20"}}"#),
+    ]
+    .join("\n");
+
+    let redacted = redact_diagnostic_text(&input, &[]);
+    assert!(
+        !redacted.contains(phrase),
+        "AC-M7-425-2: recovery passphrase leaked after escaped delimiter:\n{redacted}"
+    );
+}
