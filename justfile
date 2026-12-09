@@ -34,6 +34,8 @@ _static-checks:
     cargo fmt --all -- --check
     just _check-file-sizes
     scripts/test-check-file-sizes.sh
+    scripts/check-qml-tokens.sh
+    scripts/test-check-qml-tokens.sh
     scripts/test-verify-parallel.sh
     scripts/test-clazy.sh
     scripts/test-clang-tidy.sh
@@ -118,6 +120,9 @@ deb:
     appstreamcli validate --no-net --explain "$metainfo"
     cargo run --quiet -p kestic-core --example manpage -- "$version" \
         | gzip -n -c > "$target/release/kestic.1.gz"
+    rm -rf "$target/release/docs-html"
+    cargo run --quiet -p kestic-build-stamp -- docs \
+        site/src/content/docs "$target/release/docs-html" site/src/styles/docs.css
     KESTIC_VERSION="$version" \
     CARGO_ENCODED_RUSTFLAGS="$(IFS=$'\x1f'; echo "${rust_flags[*]}")" \
     CFLAGS="${CFLAGS:-} ${c_flags[*]}" \

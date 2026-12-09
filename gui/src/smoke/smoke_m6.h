@@ -11,30 +11,39 @@
 #include <QQuickWindow>
 #include <QTimer>
 #include <chrono>
+#include <ctime>
 #include <functional>
 #include <memory>
 
 namespace kestic::smoke {
 
-// Largest pause of the main thread (ms) between ticks of a 20 ms timer, until `stop` is set.
-// While `skip` is set, the next pause is not counted and `skip` is cleared.
-inline std::shared_ptr<qint64> watch_main_thread_gaps(QQuickWindow* window, const std::shared_ptr<bool>& stop,
-    const std::shared_ptr<bool>& skip = std::make_shared<bool>(false)) {
+inline qint64 thread_cpu_ms() {
+    struct timespec ts {};
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
+    return static_cast<qint64>(ts.tv_sec) * 1000 + ts.tv_nsec / 1000000;
+}
+
+// Largest non-CPU pause of the main thread (ms) between ticks of a 20 ms timer, until `stop`
+// is set. Subtracting the thread's own CPU time keeps QML layout/rendering work from looking like
+// a blocking wait on the daemon, while any synchronous D-Bus/sleep wait still counts in full.
+inline std::shared_ptr<qint64> watch_main_thread_gaps(QQuickWindow* window, const std::shared_ptr<bool>& stop) {
     auto largest = std::make_shared<qint64>(0);
     auto since_tick = std::make_shared<QElapsedTimer>();
     since_tick->start();
+    auto last_cpu = std::make_shared<qint64>(thread_cpu_ms());
     auto* ticker = new QTimer(window);
     QObject::connect(ticker, &QTimer::timeout, window, [=]() {
         const qint64 gap = since_tick->restart();
-        if (*skip) {
-            *skip = false;
-        } else {
-            *largest = std::max(*largest, gap);
-        }
+        const qint64 now_cpu = thread_cpu_ms();
+        const qint64 cpu_delta = now_cpu - *last_cpu;
+        *last_cpu = now_cpu;
+        const qint64 wait_gap = std::max<qint64>(0, gap - cpu_delta);
+        *largest = std::max(*largest, wait_gap);
         if (*stop) {
             ticker->stop();
         }
     });
+    ticker->setTimerType(Qt::PreciseTimer);
     ticker->start(std::chrono::milliseconds(20));
     return largest;
 }

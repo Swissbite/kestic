@@ -17,9 +17,10 @@ use crate::destination::{
 };
 use crate::keys::password::{PasswordProblem, check_password};
 use crate::model::{Destination, DestinationKind, ResticProvider};
-use crate::provider::{ResticProviderError, resolve_and_check};
+use crate::provider::{ResticProviderError, resolve_and_check_in};
 use crate::restic::{ResticRuntime, SECRET_KIND_REPO};
 use crate::secrets::{InMemorySecretStore, SecretError, SecretStore};
+use std::ffi::OsStr;
 use std::path::Path;
 
 /// Why an edited connection could not be checked.
@@ -72,6 +73,7 @@ pub struct DestinationEditDeps<'a> {
     pub clock: &'a dyn Clock,
     pub runtime_dir: Option<&'a Path>,
     pub ssh_config: Option<&'a Path>,
+    pub program_search_path: Option<&'a OsStr>,
 }
 
 /// Inputs for checking an edit of a saved destination.
@@ -254,7 +256,8 @@ pub fn check_edited_connection(
     let password = store
         .get_secret(check.saved.id.as_str(), SECRET_KIND_REPO)?
         .ok_or(DestinationEditError::MissingRepoPassword)?;
-    let resolved = resolve_and_check(check.deps.provider).map_err(DestinationEditError::Restic)?;
+    let resolved = resolve_and_check_in(check.deps.provider, check.deps.program_search_path)
+        .map_err(DestinationEditError::Restic)?;
     let temp_store = InMemorySecretStore::new();
     let runtime = ResticRuntime {
         resolved: &resolved,

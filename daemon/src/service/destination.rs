@@ -42,7 +42,7 @@ use kestic_core::maintenance::current_local_hostname;
 use kestic_core::model::{
     Destination, DestinationId, DestinationKind, MaintenanceSchedule, ModelError, ResticProvider,
 };
-use kestic_core::provider::resolve_and_check;
+use kestic_core::provider::resolve_and_check_in;
 use kestic_core::restic::gate::ResticBinaryGate;
 use kestic_core::restic::{
     ResticRunError, ResticRuntime, SECRET_KIND_REPO, refuse_credentials_not_entered,
@@ -315,7 +315,7 @@ fn run_new_repository_probe(
     inputs: &DestinationTestInputs<'_>,
 ) -> Result<RepositoryProbe, ConnectionTestResultDto> {
     let backend = resolve_backend_credentials(inputs)?;
-    let resolved = resolve_and_check(inputs.provider)
+    let resolved = resolve_and_check_in(inputs.provider, inputs.search_path)
         .map_err(|e| test_failure(ConnectionTestCode::ResticUnavailable, e.to_string()))?;
     let temp_store = InMemorySecretStore::new();
     let runtime = ResticRuntime {
@@ -538,7 +538,7 @@ fn check_connect_existing_destination(
         Ok(creds) => creds,
         Err(dto) => return dto,
     };
-    let resolved = match resolve_and_check(inputs.provider) {
+    let resolved = match resolve_and_check_in(inputs.provider, inputs.search_path) {
         Ok(r) => r,
         Err(e) => {
             return test_failure(ConnectionTestCode::ResticUnavailable, e.to_string());
@@ -675,7 +675,8 @@ pub(crate) fn add_destination_unlocked(
         (guard.restic_deps(), id_guard, setup)
     };
 
-    let resolved = resolve_and_check(&deps.provider).map_err(|e| map_provider_err(&e))?;
+    let resolved = resolve_and_check_in(&deps.provider, deps.program_search_path.as_deref())
+        .map_err(|e| map_provider_err(&e))?;
     run_lease.bind(&resolved.binary);
     let repo_pw = SecretValue::from_str_secret(repo_password);
     let prepared = setup_destination(
@@ -791,7 +792,8 @@ pub(crate) fn update_destination_password_unlocked(
         let mark = super::recovery_kit::KeyFlowMark::new(&mut guard, shared, &id);
         (dest, guard.restic_deps(), (claim, mark))
     };
-    let resolved = resolve_and_check(&deps.provider).map_err(|e| map_provider_err(&e))?;
+    let resolved = resolve_and_check_in(&deps.provider, deps.program_search_path.as_deref())
+        .map_err(|e| map_provider_err(&e))?;
     run_lease.bind(&resolved.binary);
     let previous_pw = deps
         .secret_store

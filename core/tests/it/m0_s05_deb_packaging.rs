@@ -14,6 +14,7 @@ mod m6_s23_appstream;
 mod m6_s36_qt_test;
 mod m6_s36_shutdown_dropin;
 mod m6_s37_cli;
+mod m7_docs_html;
 
 use kestic_test_support::tools::short_tempdir;
 use kestic_test_support::workspace::{

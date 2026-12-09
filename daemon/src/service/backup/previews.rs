@@ -186,7 +186,13 @@ where
     // Held until the preview has ended, so the app-managed restic is not replaced between its
     // restic processes.
     let mut run_lease = ResticBinaryGate::global().read();
-    let resolved = match probe_for_run(&deps.provider, deps.secret_store.as_ref()).1 {
+    let resolved = match probe_for_run(
+        &deps.provider,
+        deps.secret_store.as_ref(),
+        deps.program_search_path.as_deref(),
+    )
+    .1
+    {
         Ok(resolved) => resolved,
         Err(err) => {
             previews(&mut shared.lock_unpoisoned()).remove(&preview_id);

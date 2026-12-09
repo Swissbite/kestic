@@ -21,7 +21,7 @@ use kestic_core::model::{
     lint_exclude_rules, literal_exclude_pattern, normalize_folder_rule,
 };
 use kestic_core::mount::{current_home_dir, detect_source_with};
-use kestic_core::provider::resolve_and_check;
+use kestic_core::provider::resolve_and_check_in;
 use kestic_core::restic::{ResticCommandSpec, Transport, parse_recorded_invocation};
 use kestic_core::revision::revision_of;
 use kestic_core::run::errors::{
@@ -276,6 +276,7 @@ impl DaemonCore {
             destination,
             provider: self.config.restic_provider.clone(),
             kestic_binary: self.kestic_binary.clone(),
+            program_search_path: self.program_search_path(),
             state_dir: self.state_dir.clone(),
         })
     }
@@ -445,6 +446,7 @@ struct RunDetailSnapshot {
     destination: Option<Destination>,
     provider: ResticProvider,
     kestic_binary: PathBuf,
+    program_search_path: Option<std::ffi::OsString>,
     state_dir: PathBuf,
 }
 
@@ -527,7 +529,8 @@ fn build_transparent_commands(snap: &RunDetailSnapshot) -> Vec<String> {
             .collect();
     }
     if let (Some(backup), Some(dest)) = (&snap.backup, &snap.destination)
-        && let Ok(resolved) = resolve_and_check(&snap.provider)
+        && let Ok(resolved) =
+            resolve_and_check_in(&snap.provider, snap.program_search_path.as_deref())
     {
         return kestic_core::backup::build_backup_command_spec(
             backup,

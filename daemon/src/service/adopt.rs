@@ -30,7 +30,7 @@ use kestic_core::maintenance::{current_local_hostname, detect_stale_locks};
 use kestic_core::meta_snapshot::MetaWriteAccess;
 use kestic_core::model::{Backup, BackupId, Destination, DestinationId, Run, RunStatus};
 use kestic_core::mount::current_home_dir;
-use kestic_core::provider::{ResolvedRestic, resolve_and_check};
+use kestic_core::provider::{ResolvedRestic, resolve_and_check_in};
 use kestic_core::restic::gate::ResticBinaryGate;
 use kestic_core::restic::{CancelHandle, ResticRuntime, redact_secrets};
 use kestic_core::run::log::kestic_error_line;
@@ -62,7 +62,8 @@ pub(crate) fn list_adoptable_backups_unlocked(
             .ok_or_else(|| KesticServiceErr::NotFound(destination_id.to_string()))?;
         (dest, guard.config.backups.clone(), guard.restic_deps())
     };
-    let resolved = resolve_and_check(&deps.provider).map_err(|e| map_provider_err(&e))?;
+    let resolved = resolve_and_check_in(&deps.provider, deps.program_search_path.as_deref())
+        .map_err(|e| map_provider_err(&e))?;
     run_lease.bind(&resolved.binary);
     let mut dto = AdoptableBackupsDto {
         destination_id: dest.id.as_str().to_string(),
@@ -111,7 +112,8 @@ pub(crate) fn repository_summary_unlocked(
             .map(|id| id.as_str().to_string());
         (dest, repository_id, guard.restic_deps())
     };
-    let resolved = resolve_and_check(&deps.provider).map_err(|e| map_provider_err(&e))?;
+    let resolved = resolve_and_check_in(&deps.provider, deps.program_search_path.as_deref())
+        .map_err(|e| map_provider_err(&e))?;
     run_lease.bind(&resolved.binary);
     let mut dto = RepositorySummaryDto {
         destination_id: dest.id.as_str().to_string(),

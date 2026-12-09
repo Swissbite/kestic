@@ -362,9 +362,11 @@ fn ac_m6_01_10_11_15_outdated_and_missing_restic_gui_smoke() {
             let home = miss_root.join("home");
             let xdg_cfg = miss_root.join("xdg-config");
             let repo = miss_root.join("repo");
+            let empty_bin = miss_root.join("empty-bin");
             fs::create_dir_all(&home).expect("home");
             fs::create_dir_all(&xdg_cfg).expect("xdg_cfg");
             fs::create_dir_all(&repo).expect("repo");
+            fs::create_dir_all(&empty_bin).expect("empty_bin");
 
             let _fakes = StdFakes::start();
             let rig = M3Rig::start_on(
@@ -376,6 +378,7 @@ fn ac_m6_01_10_11_15_outdated_and_missing_restic_gui_smoke() {
                 |o| {
                     o.enable_scheduler = false;
                     o.set_restic_provider = false;
+                    o.program_search_path = Some(empty_bin.as_os_str().to_os_string());
                 },
             );
             let repo_str = repo.to_string_lossy().into_owned();

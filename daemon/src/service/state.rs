@@ -83,6 +83,8 @@ pub(super) struct ResticDeps {
     pub(super) runtime_dir: Option<PathBuf>,
     /// The ssh configuration file of every ssh call ([`DaemonRunConfig::ssh_config`]).
     pub(super) ssh_config: Option<PathBuf>,
+    /// Override for `PATH` when discovering tools and `restic` in tests.
+    pub(super) program_search_path: Option<OsString>,
 }
 
 impl ResticDeps {
@@ -355,8 +357,11 @@ impl DaemonCore {
             SystemEnvironment::desktop_connected()
         };
 
-        let cached_probe =
-            probe_restic_and_secrets_raw(&config.restic_provider, secret_store.as_ref());
+        let cached_probe = probe_restic_and_secrets_raw(
+            &config.restic_provider,
+            secret_store.as_ref(),
+            run_config.program_search_path.as_deref(),
+        );
 
         let mut core = Self {
             config_path,
@@ -450,6 +455,7 @@ impl DaemonCore {
             clock: Arc::clone(&self.clock),
             runtime_dir: self.runtime_dir.clone(),
             ssh_config: self.ssh_config.clone(),
+            program_search_path: self.program_search_path.clone(),
         }
     }
 
@@ -696,8 +702,9 @@ fn load_run_unreadable_cache(runs: &[Run], config: &AppConfig) -> HashMap<RunId,
 fn probe_restic_and_secrets_raw(
     provider: &ResticProvider,
     secret_store: &dyn SecretStore,
+    search_path: Option<&std::ffi::OsStr>,
 ) -> ProbeTuple {
-    probe_restic_and_secrets_resolved(provider, secret_store).0
+    probe_restic_and_secrets_resolved(provider, secret_store, search_path).0
 }
 
 /// Probes restic and the password store once, returning the probe tuple and, if usable,
@@ -705,8 +712,13 @@ fn probe_restic_and_secrets_raw(
 fn probe_restic_and_secrets_resolved(
     provider: &ResticProvider,
     secret_store: &dyn SecretStore,
+    search_path: Option<&std::ffi::OsStr>,
 ) -> (ProbeTuple, Result<ResolvedRestic, ResticProviderError>) {
-    probe_restic_and_secrets_with(provider, &ResticLocations::from_env(), secret_store)
+    probe_restic_and_secrets_with(
+        provider,
+        &ResticLocations::from_search_path(search_path),
+        secret_store,
+    )
 }
 
 /// [`probe_restic_and_secrets_resolved`] with the system and the app-managed restic at
@@ -759,8 +771,17 @@ fn blocking_state(
 /// Checks the system and the app-managed restic again and stores the new restic status; the
 /// password store keeps its last status.
 pub(super) fn refresh_restic_probe_unlocked(shared: &Arc<Mutex<DaemonCore>>) {
-    let provider = shared.lock_unpoisoned().config.restic_provider.clone();
-    let (restic_status, _) = restic_status_with(&provider, &ResticLocations::from_env());
+    let (provider, search_path) = {
+        let guard = shared.lock_unpoisoned();
+        (
+            guard.config.restic_provider.clone(),
+            guard.program_search_path.clone(),
+        )
+    };
+    let (restic_status, _) = restic_status_with(
+        &provider,
+        &ResticLocations::from_search_path(search_path.as_deref()),
+    );
     let mut guard = shared.lock_unpoisoned();
     // A source set meanwhile was checked by its own call.
     if guard.config.restic_provider != provider {
@@ -785,8 +806,9 @@ fn secret_store_locked(detail: Option<String>) -> KesticServiceErr {
 pub(super) fn probe_for_run(
     provider: &ResticProvider,
     secret_store: &dyn SecretStore,
+    search_path: Option<&std::ffi::OsStr>,
 ) -> (ProbeTuple, Result<ResolvedRestic, KesticServiceErr>) {
-    let (probe, resolved) = probe_restic_and_secrets_resolved(provider, secret_store);
+    let (probe, resolved) = probe_restic_and_secrets_resolved(provider, secret_store, search_path);
     let result = match resolved {
         Ok(resolved) if probe.1.available => Ok(resolved),
         Err(err) if probe.1.available => Err(map_provider_err(&err)),
@@ -801,7 +823,11 @@ pub(super) fn resolve_restic_recording_probe(
     shared: &Arc<Mutex<DaemonCore>>,
     deps: &ResticDeps,
 ) -> Result<ResolvedRestic, KesticServiceErr> {
-    let (probe, resolved) = probe_for_run(&deps.provider, deps.secret_store.as_ref());
+    let (probe, resolved) = probe_for_run(
+        &deps.provider,
+        deps.secret_store.as_ref(),
+        deps.program_search_path.as_deref(),
+    );
     resolved.inspect_err(|_| shared.lock_unpoisoned().record_probe(probe))
 }
 
@@ -816,7 +842,8 @@ pub(super) fn probe_before_run(
     dest_id: &DestinationId,
     claim_guard: &mut DestinationClaimGuard,
 ) -> Result<(ProbeTuple, ResolvedRestic), KesticServiceErr> {
-    let (probe, result) = probe_for_run(provider, secret_store);
+    let search_path = shared.lock_unpoisoned().program_search_path.clone();
+    let (probe, result) = probe_for_run(provider, secret_store, search_path.as_deref());
     match result {
         Ok(resolved) => Ok((probe, resolved)),
         Err(err) => {
@@ -829,14 +856,16 @@ pub(super) fn probe_before_run(
 }
 
 pub(crate) fn refresh_probe_unlocked(shared: &Arc<Mutex<DaemonCore>>) {
-    let (provider, secret_store) = {
+    let (provider, secret_store, search_path) = {
         let guard = shared.lock_unpoisoned();
         (
             guard.config.restic_provider.clone(),
             Arc::clone(&guard.secret_store),
+            guard.program_search_path.clone(),
         )
     };
-    let probe = probe_restic_and_secrets_raw(&provider, secret_store.as_ref());
+    let probe =
+        probe_restic_and_secrets_raw(&provider, secret_store.as_ref(), search_path.as_deref());
     let mut guard = shared.lock_unpoisoned();
     guard.record_probe(probe);
 }
@@ -847,11 +876,14 @@ pub(crate) fn set_restic_provider_unlocked(
 ) -> Result<(ResticStatusDto, StatePublication), KesticServiceErr> {
     let provider: ResticProvider = serde_json::from_str(provider_json)
         .map_err(|e| KesticServiceErr::InvalidInput(format!("invalid provider JSON: {e}")))?;
-    let secret_store = {
+    let (secret_store, search_path) = {
         let guard = shared.lock_unpoisoned();
-        Arc::clone(&guard.secret_store)
+        (
+            Arc::clone(&guard.secret_store),
+            guard.program_search_path.clone(),
+        )
     };
-    let locations = ResticLocations::from_env();
+    let locations = ResticLocations::from_search_path(search_path.as_deref());
     let (probe, resolved) =
         probe_restic_and_secrets_with(&provider, &locations, secret_store.as_ref());
     let not_installed = || {

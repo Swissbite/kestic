@@ -1,0 +1,603 @@
+// SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+// SPDX-License-Identifier: BSD-2-Clause
+
+//! Renders the single Markdown documentation source (`site/src/content/docs/`) into
+//! self-contained static offline HTML for the Debian package and validates internal links.
+
+use pulldown_cmark::{CodeBlockKind, CowStr, Event, Options, Parser, Tag, TagEnd, html};
+use std::collections::{BTreeMap, HashSet};
+use std::fs;
+use std::path::{Component, Path, PathBuf};
+
+/// Parsed Markdown documentation page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DocPage {
+    pub slug: String,
+    pub rel_md_path: PathBuf,
+    pub title: String,
+    pub description: String,
+    pub section: String,
+    pub order: u32,
+    pub body: String,
+    pub anchors: Vec<String>,
+}
+
+struct RawLink {
+    url: String,
+}
+
+/// Loads all Markdown documentation pages under `docs_root` and checks frontmatter and links.
+pub fn load_docs(docs_root: &Path) -> Result<Vec<DocPage>, String> {
+    if !docs_root.is_dir() {
+        return Err(format!(
+            "docs directory does not exist: {}",
+            docs_root.display()
+        ));
+    }
+    let mut md_files = Vec::new();
+    collect_md_files(docs_root, docs_root, &mut md_files)?;
+    md_files.sort();
+    if md_files.is_empty() {
+        return Err(format!(
+            "no Markdown files found under {}",
+            docs_root.display()
+        ));
+    }
+
+    let mut pages = Vec::with_capacity(md_files.len());
+    for rel_md_path in md_files {
+        let full_path = docs_root.join(&rel_md_path);
+        let raw = fs::read_to_string(&full_path)
+            .map_err(|e| format!("cannot read {}: {e}", full_path.display()))?;
+        pages.push(parse_page(&rel_md_path, &raw)?);
+    }
+
+    pages.sort_by(|a, b| a.order.cmp(&b.order).then_with(|| a.slug.cmp(&b.slug)));
+    validate_links(&pages)?;
+    Ok(pages)
+}
+
+/// Renders all documentation pages under `docs_root` to static offline HTML in `output_dir`.
+pub fn render_offline_html(
+    docs_root: &Path,
+    output_dir: &Path,
+    css: &str,
+) -> Result<Vec<PathBuf>, String> {
+    let pages = load_docs(docs_root)?;
+    fs::create_dir_all(output_dir)
+        .map_err(|e| format!("cannot create {}: {e}", output_dir.display()))?;
+    let css_path = output_dir.join("docs.css");
+    fs::write(&css_path, css).map_err(|e| format!("cannot write {}: {e}", css_path.display()))?;
+
+    let mut written = Vec::with_capacity(pages.len() + 1);
+    written.push(css_path);
+
+    let index_map: BTreeMap<PathBuf, &DocPage> =
+        pages.iter().map(|p| (p.rel_md_path.clone(), p)).collect();
+
+    for page in &pages {
+        let out_file = page_output_path(output_dir, page);
+        if let Some(parent) = out_file.parent() {
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
+        }
+        let html_doc = render_page_html(page, &pages, &index_map)?;
+        fs::write(&out_file, html_doc)
+            .map_err(|e| format!("cannot write {}: {e}", out_file.display()))?;
+        written.push(out_file);
+    }
+
+    Ok(written)
+}
+
+fn collect_md_files(root: &Path, dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
+    let entries = fs::read_dir(dir).map_err(|e| format!("cannot read {}: {e}", dir.display()))?;
+    for entry in entries {
+        let entry = entry.map_err(|e| format!("read_dir error: {e}"))?;
+        let path = entry.path();
+        if path.is_dir() {
+            collect_md_files(root, &path, out)?;
+        } else if path.extension().and_then(|e| e.to_str()) == Some("md") {
+            let rel = path
+                .strip_prefix(root)
+                .map_err(|e| format!("strip_prefix failed: {e}"))?;
+            out.push(rel.to_path_buf());
+        }
+    }
+    Ok(())
+}
+
+fn parse_page(rel_md_path: &Path, raw: &str) -> Result<DocPage, String> {
+    let (fm, body) = split_frontmatter(raw, rel_md_path)?;
+    let title = fm_value(&fm, "title", rel_md_path)?;
+    let description = fm_value(&fm, "description", rel_md_path)?;
+    let section = fm_value(&fm, "section", rel_md_path)?;
+    if !matches!(
+        section.as_str(),
+        "overview" | "explanation" | "guides" | "troubleshooting" | "reference" | "faq"
+    ) {
+        return Err(format!(
+            "{}: unknown frontmatter section '{section}'",
+            rel_md_path.display()
+        ));
+    }
+    let order_str = fm_value(&fm, "order", rel_md_path)?;
+    let order: u32 = order_str.parse().map_err(|_| {
+        format!(
+            "{}: invalid numeric frontmatter 'order': {order_str}",
+            rel_md_path.display()
+        )
+    })?;
+
+    let slug = slug_from_rel_path(rel_md_path);
+    let anchors = collect_anchors(&body);
+
+    Ok(DocPage {
+        slug,
+        rel_md_path: rel_md_path.to_path_buf(),
+        title,
+        description,
+        section,
+        order,
+        body,
+        anchors,
+    })
+}
+
+fn split_frontmatter(raw: &str, path: &Path) -> Result<(BTreeMap<String, String>, String), String> {
+    let normalized = raw.replace("\r\n", "\n");
+    let rest = normalized
+        .strip_prefix("---\n")
+        .ok_or_else(|| format!("{}: missing opening YAML frontmatter '---'", path.display()))?;
+    let (fm_block, body) = rest
+        .split_once("\n---\n")
+        .ok_or_else(|| format!("{}: missing closing YAML frontmatter '---'", path.display()))?;
+
+    let mut map = BTreeMap::new();
+    for line in fm_block.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let (key, val) = trimmed
+            .split_once(':')
+            .ok_or_else(|| format!("{}: malformed frontmatter line '{trimmed}'", path.display()))?;
+        let trimmed_val = val.trim();
+        let unquoted = if (trimmed_val.starts_with('"') && trimmed_val.ends_with('"')
+            || trimmed_val.starts_with('\'') && trimmed_val.ends_with('\''))
+            && trimmed_val.len() >= 2
+        {
+            trimmed_val[1..trimmed_val.len() - 1].to_owned()
+        } else {
+            trimmed_val.to_owned()
+        };
+        map.insert(key.trim().to_owned(), unquoted);
+    }
+    Ok((map, body.to_owned()))
+}
+
+fn fm_value(map: &BTreeMap<String, String>, key: &str, path: &Path) -> Result<String, String> {
+    map.get(key)
+        .filter(|v| !v.is_empty())
+        .cloned()
+        .ok_or_else(|| format!("{}: missing frontmatter field '{key}'", path.display()))
+}
+
+fn slug_from_rel_path(rel_md_path: &Path) -> String {
+    let without_ext = rel_md_path.with_extension("");
+    let s = without_ext.to_string_lossy().replace('\\', "/");
+    if s == "index" {
+        String::new()
+    } else if let Some(prefix) = s.strip_suffix("/index") {
+        prefix.to_owned()
+    } else {
+        s
+    }
+}
+
+fn collect_anchors(body: &str) -> Vec<String> {
+    let mut anchors = Vec::new();
+    let mut seen = HashSet::new();
+    let mut push_anchor = |id: String| {
+        if !id.is_empty() && seen.insert(id.clone()) {
+            anchors.push(id);
+        }
+    };
+
+    let parser = Parser::new_ext(body, parser_options());
+    let mut in_heading = false;
+    let mut heading_text = String::new();
+    for event in parser {
+        match event {
+            Event::Html(html) | Event::InlineHtml(html) => {
+                extract_html_ids(&html, &mut push_anchor);
+            }
+            Event::Start(Tag::Heading { .. }) => {
+                in_heading = true;
+                heading_text.clear();
+            }
+            Event::End(TagEnd::Heading(_)) => {
+                in_heading = false;
+                push_anchor(slugify_heading(&heading_text));
+            }
+            Event::Text(t) | Event::Code(t) if in_heading => {
+                heading_text.push_str(&t);
+            }
+            _ => {}
+        }
+    }
+
+    anchors
+}
+
+fn extract_html_ids(html: &str, push_anchor: &mut impl FnMut(String)) {
+    for quote in ['"', '\''] {
+        let pattern = format!("id={quote}");
+        let mut offset = 0;
+        while let Some(rel_pos) = html[offset..].find(&pattern) {
+            let abs_pos = offset + rel_pos;
+            let valid_boundary = abs_pos == 0
+                || html.as_bytes()[abs_pos - 1].is_ascii_whitespace()
+                || html.as_bytes()[abs_pos - 1] == b'<';
+            let after = &html[abs_pos + pattern.len()..];
+            if let Some(end) = after.find(quote) {
+                if valid_boundary {
+                    push_anchor(after[..end].to_owned());
+                }
+                offset = abs_pos + pattern.len() + end + 1;
+            } else {
+                break;
+            }
+        }
+    }
+}
+
+fn slugify_heading(text: &str) -> String {
+    let mut out = String::new();
+    let mut last_dash = false;
+    for ch in text.trim().chars() {
+        let lower = ch.to_ascii_lowercase();
+        if lower.is_ascii_alphanumeric() || lower == '_' {
+            out.push(lower);
+            last_dash = false;
+        } else if (lower.is_whitespace() || lower == '-') && !last_dash && !out.is_empty() {
+            out.push('-');
+            last_dash = true;
+        }
+    }
+    while out.ends_with('-') {
+        out.pop();
+    }
+    out
+}
+
+fn parser_options() -> Options {
+    Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS
+}
+
+fn validate_links(pages: &[DocPage]) -> Result<(), String> {
+    let by_path: BTreeMap<&Path, &DocPage> =
+        pages.iter().map(|p| (p.rel_md_path.as_path(), p)).collect();
+
+    for page in pages {
+        let links = extract_links(&page.body);
+        for link in links {
+            let url = link.url.trim();
+            if url.is_empty() {
+                return Err(format!("{}: empty link URL", page.rel_md_path.display()));
+            }
+            if url.starts_with("http://")
+                || url.starts_with("https://")
+                || url.starts_with("mailto:")
+            {
+                continue;
+            }
+            if let Some(anchor) = url.strip_prefix('#') {
+                if !page.anchors.iter().any(|a| a == anchor) {
+                    return Err(format!(
+                        "{}: dead internal anchor '#{anchor}'",
+                        page.rel_md_path.display()
+                    ));
+                }
+                continue;
+            }
+            let (path_part, anchor_part) = match url.split_once('#') {
+                Some((p, a)) => (p, Some(a)),
+                None => (url, None),
+            };
+            if !path_part.ends_with(".md") {
+                return Err(format!(
+                    "{}: internal link '{url}' must target a .md file or #anchor",
+                    page.rel_md_path.display()
+                ));
+            }
+            let target_rel = resolve_rel_path(&page.rel_md_path, path_part)?;
+            let target_page = by_path.get(target_rel.as_path()).ok_or_else(|| {
+                format!(
+                    "{}: dead internal link '{url}' (resolved to {})",
+                    page.rel_md_path.display(),
+                    target_rel.display()
+                )
+            })?;
+            if let Some(anchor) = anchor_part
+                && !target_page.anchors.iter().any(|a| a == anchor)
+            {
+                return Err(format!(
+                    "{}: dead internal anchor '#{anchor}' in link '{url}'",
+                    page.rel_md_path.display()
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn extract_links(body: &str) -> Vec<RawLink> {
+    let mut links = Vec::new();
+    for event in Parser::new_ext(body, parser_options()) {
+        if let Event::Start(Tag::Link { dest_url, .. }) = event {
+            links.push(RawLink {
+                url: dest_url.to_string(),
+            });
+        }
+    }
+    links
+}
+
+fn resolve_rel_path(from_file: &Path, target: &str) -> Result<PathBuf, String> {
+    let base_dir = from_file.parent().unwrap_or_else(|| Path::new(""));
+    let joined = base_dir.join(target);
+    let mut stack: Vec<String> = Vec::new();
+    for comp in joined.components() {
+        match comp {
+            Component::CurDir => {}
+            Component::Normal(part) => stack.push(part.to_string_lossy().into_owned()),
+            Component::ParentDir => {
+                if stack.pop().is_none() {
+                    return Err(format!(
+                        "{}: link '{target}' escapes docs root",
+                        from_file.display()
+                    ));
+                }
+            }
+            Component::RootDir | Component::Prefix(_) => {
+                return Err(format!(
+                    "{}: link '{target}' must be relative",
+                    from_file.display()
+                ));
+            }
+        }
+    }
+    Ok(stack.into_iter().collect())
+}
+
+fn page_output_path(output_dir: &Path, page: &DocPage) -> PathBuf {
+    if page.slug.is_empty() {
+        output_dir.join("index.html")
+    } else {
+        output_dir.join(&page.slug).join("index.html")
+    }
+}
+
+fn page_depth(page: &DocPage) -> usize {
+    if page.slug.is_empty() {
+        0
+    } else {
+        page.slug.split('/').count()
+    }
+}
+
+fn rel_prefix_to_root(page: &DocPage) -> String {
+    "../".repeat(page_depth(page))
+}
+
+fn rel_href(from: &DocPage, to: &DocPage, anchor: Option<&str>) -> String {
+    let prefix = rel_prefix_to_root(from);
+    let target = if to.slug.is_empty() {
+        format!("{prefix}index.html")
+    } else {
+        format!("{prefix}{}/index.html", to.slug)
+    };
+    match anchor {
+        Some(a) if !a.is_empty() => format!("{target}#{a}"),
+        _ => target,
+    }
+}
+
+fn render_page_html(
+    page: &DocPage,
+    all_pages: &[DocPage],
+    index_map: &BTreeMap<PathBuf, &DocPage>,
+) -> Result<String, String> {
+    let body_html = render_markdown_body(page, index_map)?;
+    let css_href = format!("{}docs.css", rel_prefix_to_root(page));
+    let home_href = format!("{}index.html", rel_prefix_to_root(page));
+    let nav_html = render_sidebar_nav(page, all_pages);
+
+    Ok(format!(
+        "<!doctype html>\n\
+<html lang=\"en\">\n\
+<head>\n\
+  <meta charset=\"utf-8\" />\n\
+  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />\n\
+  <title>{title} — Kestic Handbook</title>\n\
+  <meta name=\"description\" content=\"{description}\" />\n\
+  <link rel=\"stylesheet\" href=\"{css_href}\" />\n\
+</head>\n\
+<body>\n\
+  <a class=\"skip-link\" href=\"#main\">Skip to content</a>\n\
+  <header class=\"topbar\">\n\
+    <a class=\"brand\" href=\"{home_href}\">Kestic Handbook</a>\n\
+  </header>\n\
+  <div class=\"layout\">\n\
+    <nav class=\"sidebar\" aria-label=\"Handbook navigation\">\n\
+      {nav_html}\n\
+    </nav>\n\
+    <main id=\"main\" class=\"content\">\n\
+      <article>\n\
+        <h1>{title}</h1>\n\
+        {body_html}\n\
+      </article>\n\
+    </main>\n\
+  </div>\n\
+</body>\n\
+</html>\n",
+        title = escape_html(&page.title),
+        description = escape_html(&page.description),
+    ))
+}
+
+fn render_markdown_body(
+    page: &DocPage,
+    index_map: &BTreeMap<PathBuf, &DocPage>,
+) -> Result<String, String> {
+    let mut heading_text = String::new();
+    let mut heading_events: Vec<Event<'_>> = Vec::new();
+    let mut in_heading = false;
+    let mut heading_level = pulldown_cmark::HeadingLevel::H1;
+    let mut events: Vec<Event<'_>> = Vec::new();
+
+    for event in Parser::new_ext(&page.body, parser_options()) {
+        match event {
+            Event::Start(Tag::Heading { level, .. }) => {
+                in_heading = true;
+                heading_level = level;
+                heading_text.clear();
+                heading_events.clear();
+            }
+            Event::End(TagEnd::Heading(_)) if in_heading => {
+                in_heading = false;
+                let id = slugify_heading(&heading_text);
+                let tag = match heading_level {
+                    pulldown_cmark::HeadingLevel::H1 => "h1",
+                    pulldown_cmark::HeadingLevel::H2 => "h2",
+                    pulldown_cmark::HeadingLevel::H3 => "h3",
+                    pulldown_cmark::HeadingLevel::H4 => "h4",
+                    pulldown_cmark::HeadingLevel::H5 => "h5",
+                    pulldown_cmark::HeadingLevel::H6 => "h6",
+                };
+                let mut inner_html = String::new();
+                html::push_html(&mut inner_html, heading_events.drain(..));
+                let id_attr = if id.is_empty() {
+                    String::new()
+                } else {
+                    format!(" id=\"{}\"", escape_html(&id))
+                };
+                events.push(Event::Html(CowStr::from(format!(
+                    "<{tag}{id_attr}>{inner_html}</{tag}>\n"
+                ))));
+            }
+            Event::Start(Tag::Link {
+                link_type,
+                dest_url,
+                title,
+                id,
+            }) => {
+                let rewritten = rewrite_url(page, dest_url.as_ref(), index_map)?;
+                let start = Event::Start(Tag::Link {
+                    link_type,
+                    dest_url: CowStr::from(rewritten),
+                    title,
+                    id,
+                });
+                if in_heading {
+                    heading_events.push(start);
+                } else {
+                    events.push(start);
+                }
+            }
+            Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(lang))) => {
+                events.push(Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(lang))));
+            }
+            other => {
+                if in_heading {
+                    if let Event::Text(ref t) | Event::Code(ref t) = other {
+                        heading_text.push_str(t);
+                    }
+                    heading_events.push(other);
+                } else {
+                    events.push(other);
+                }
+            }
+        }
+    }
+
+    let mut out = String::new();
+    html::push_html(&mut out, events.into_iter());
+    Ok(out)
+}
+
+fn rewrite_url(
+    from: &DocPage,
+    url: &str,
+    index_map: &BTreeMap<PathBuf, &DocPage>,
+) -> Result<String, String> {
+    let trimmed = url.trim();
+    if trimmed.starts_with("http://")
+        || trimmed.starts_with("https://")
+        || trimmed.starts_with("mailto:")
+        || trimmed.starts_with('#')
+    {
+        return Ok(trimmed.to_owned());
+    }
+    let (path_part, anchor_part) = match trimmed.split_once('#') {
+        Some((p, a)) => (p, Some(a)),
+        None => (trimmed, None),
+    };
+    let target_rel = resolve_rel_path(&from.rel_md_path, path_part)?;
+    let target_page = index_map.get(&target_rel).ok_or_else(|| {
+        format!(
+            "{}: unresolved link '{trimmed}'",
+            from.rel_md_path.display()
+        )
+    })?;
+    Ok(rel_href(from, target_page, anchor_part))
+}
+
+fn render_sidebar_nav(current: &DocPage, all_pages: &[DocPage]) -> String {
+    const SECTIONS: [(&str, &str); 6] = [
+        ("overview", "Overview"),
+        ("explanation", "Explanation"),
+        ("guides", "How-to guides"),
+        ("troubleshooting", "Troubleshooting"),
+        ("reference", "Reference"),
+        ("faq", "FAQ"),
+    ];
+
+    let mut html_out = String::new();
+    for (key, label) in SECTIONS {
+        let items: Vec<&DocPage> = all_pages.iter().filter(|p| p.section == key).collect();
+        if items.is_empty() {
+            continue;
+        }
+        html_out.push_str(&format!(
+            "<div class=\"nav-group\"><p class=\"nav-heading\">{}</p><ul>",
+            escape_html(label)
+        ));
+        for item in items {
+            let href = rel_href(current, item, None);
+            let aria = if item.slug == current.slug {
+                " aria-current=\"page\""
+            } else {
+                ""
+            };
+            html_out.push_str(&format!(
+                "<li><a href=\"{href}\"{aria}>{}</a></li>",
+                escape_html(&item.title),
+                href = escape_html(&href)
+            ));
+        }
+        html_out.push_str("</ul></div>");
+    }
+    html_out
+}
+
+fn escape_html(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+#[cfg(test)]
+mod tests;

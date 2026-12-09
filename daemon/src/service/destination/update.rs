@@ -29,7 +29,7 @@ use kestic_core::destination::update::{
 };
 use kestic_core::destination::{DestinationSetupMode, prepare_repository};
 use kestic_core::model::{Destination, DestinationId, DestinationKind};
-use kestic_core::provider::resolve_and_check;
+use kestic_core::provider::resolve_and_check_in;
 use kestic_core::restic::SECRET_KIND_REPO;
 use kestic_core::restic::gate::ResticBinaryGate;
 use kestic_core::revision::revision_of;
@@ -46,6 +46,7 @@ fn edit_deps(deps: &ResticDeps) -> DestinationEditDeps<'_> {
         clock: deps.clock.as_ref(),
         runtime_dir: deps.runtime_dir.as_deref(),
         ssh_config: deps.ssh_config.as_deref(),
+        program_search_path: deps.program_search_path.as_deref(),
     }
 }
 
@@ -431,7 +432,8 @@ fn init_in_place(
             "missing backend credential `{kind}`"
         )));
     }
-    let resolved = resolve_and_check(&deps.provider).map_err(|e| map_provider_err(&e))?;
+    let resolved = resolve_and_check_in(&deps.provider, deps.program_search_path.as_deref())
+        .map_err(|e| map_provider_err(&e))?;
     let prepared = prepare_repository(
         dest,
         DestinationSetupMode::InitNew,

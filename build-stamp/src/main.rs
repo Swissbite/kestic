@@ -7,6 +7,7 @@
 //! `metainfo <template> <screenshot list> <output>` writes the AppStream metainfo with the
 //! screenshots and the release entry of that version, for `just deb`.
 
+use kestic_build_stamp::docs::render_offline_html;
 use kestic_build_stamp::metainfo::{SOURCE_DATE_VAR, release_date, with_release};
 use kestic_build_stamp::screenshots::{parse_list, with_screenshots};
 use kestic_build_stamp::version::{OVERRIDE_VAR, build_version, from_tag};
@@ -15,8 +16,7 @@ use std::fs;
 use std::path::Path;
 use std::process::ExitCode;
 
-const USAGE: &str =
-    "usage: kestic-build-stamp [--tag <tag> | metainfo <template> <screenshot list> <output>]";
+const USAGE: &str = "usage: kestic-build-stamp [--tag <tag> | metainfo <template> <screenshot list> <output> | docs <source dir> <output dir> [<css file>]]";
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -27,6 +27,12 @@ fn main() -> ExitCode {
             .ok_or_else(|| format!("'{tag}' is no version tag")),
         [command, template, list, output] if command == "metainfo" => {
             write_metainfo(Path::new(template), Path::new(list), Path::new(output))
+        }
+        [command, source, output] if command == "docs" => {
+            render_docs(Path::new(source), Path::new(output), None)
+        }
+        [command, source, output, css] if command == "docs" => {
+            render_docs(Path::new(source), Path::new(output), Some(Path::new(css)))
         }
         _ => Err(USAGE.to_owned()),
     };
@@ -57,4 +63,12 @@ fn write_metainfo(template: &Path, list: &Path, output: &Path) -> Result<(), Str
     let metainfo = with_screenshots(&read(template)?, &shots, &version)?;
     let metainfo = with_release(&metainfo, &version, &date)?;
     fs::write(output, metainfo).map_err(|e| format!("cannot write {}: {e}", output.display()))
+}
+
+fn render_docs(source: &Path, output: &Path, css_path: Option<&Path>) -> Result<(), String> {
+    let css = match css_path {
+        Some(path) => read(path)?,
+        None => String::new(),
+    };
+    render_offline_html(source, output, &css).map(|_| ())
 }
