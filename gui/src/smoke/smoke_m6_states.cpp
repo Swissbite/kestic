@@ -1010,7 +1010,7 @@ void run_m6_49_show_command_scene(QQuickWindow* window, QObject* backend,
 
 namespace {
 
-int run_log_json_dark_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
+int run_log_json_dark_checks(QQuickWindow* w, const QString& lang) {
     const QString run_id = qEnvironmentVariable("KESTIC_SMOKE_RUN_ID");
     QMetaObject::invokeMethod(w, "openRunDetailById", Q_ARG(QVariant, run_id));
     QObject* backend = child_object(w, "appBackend");
@@ -1124,7 +1124,7 @@ int run_log_json_dark_checks(QQuickWindow* w, const QString& lang, const QString
 // Kirigami.Theme.negativeTextColor with readable contrast in Breeze Light and Breeze Dark.
 void run_m6_log_json_dark_scene(QQuickWindow* window, const std::shared_ptr<QStringList>& warnings,
     const QString& out_path, const QString& lang) {
-    const int rc = run_log_json_dark_checks(window, lang, out_path);
+    const int rc = run_log_json_dark_checks(window, lang);
     if (rc != 0) {
         return;
     }
