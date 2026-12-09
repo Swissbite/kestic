@@ -1871,60 +1871,22 @@ fn verify_parallel_kit_protection_and_offer_clear(
         .activate_recovery_kit(rig.id(), &kit_pw, true, "")
         .expect("kit1");
     let kit_old_id = rig.saved().recovery_kit_key().expect("kit1 id").to_owned();
-    let kit_old_entry = rig
-        .keys(&rig.password)
-        .get(&kit_old_id)
-        .expect("entry")
-        .clone();
     let kit_pw2 = strong_password();
     rig.fail("fail-remove");
-    let _ = rig
+    let kit_err = rig
         .daemon
         .client
-        .activate_recovery_kit(rig.id(), &kit_pw2, true, "");
+        .activate_recovery_kit(rig.id(), &kit_pw2, true, &kit_old_id)
+        .expect_err("kit2 renewal with fail-remove keeps kit_old_id pending");
+    assert_eq!(key_flow_code(&kit_err), "old_kit_kept");
     rig.heal("fail-remove");
-    // Ensure `recovery_kit_pending_removal` holds `kit_old_id` while it is still listed.
-    let mut cfg = load_config(&rig.daemon.config_path).expect("cfg");
-    let target = cfg
-        .destinations
-        .iter_mut()
-        .find(|d| d.id == rig.dest.id)
-        .unwrap();
-    if target.pending_kit_removal().is_none() {
-        target.set_pending_kit_removal(PendingKeyRemoval {
-            key_id: kit_old_entry.id.clone(),
-            user_host: kit_old_entry.user_host(),
-            created: kit_old_entry.created,
-        });
-        save_config(&rig.daemon.config_path, &cfg).expect("save");
-    }
+    assert_eq!(
+        rig.saved().pending_kit_removal().map(|p| p.key_id.as_str()),
+        Some(kit_old_id.as_str()),
+        "{label}: (d) kit renewal with fail-remove persisted kit_old_id as pending"
+    );
     let old_daily_id = rig.keys(&rig.password).current().id.clone();
     let pw2 = strong_password();
-    let Rig {
-        daemon: old_para_daemon,
-        bin: para_bin,
-        repo: para_repo,
-        work: para_work,
-        dest: para_dest,
-        password: para_pw,
-    } = rig;
-    old_para_daemon.stop();
-    let d2 = spawn_m3_daemon(
-        root,
-        M3DaemonOpts::on_request(
-            &variant.sub("parakit"),
-            &variant.bus_name("M7S386ParaKit2"),
-            &para_work.join("logging-restic"),
-        ),
-    );
-    let rig = Rig {
-        daemon: d2,
-        bin: para_bin,
-        repo: para_repo,
-        work: para_work,
-        dest: para_dest,
-        password: para_pw,
-    };
     rig.fail("fail-remove");
     let err = rig
         .daemon
