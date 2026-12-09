@@ -1122,6 +1122,16 @@ void run_keys_scene(QQuickWindow* window, QObject* backend, const QString& scene
         } },
         { "m6-keys-find", [](QQuickWindow* w, QObject* b, const QString&, const QString& out) { return find_checks(w, b, out); } },
         { "m6-keys-menus", menus_checks },
+        { "m6-keys-nav-back-rename", [](QQuickWindow* w, QObject* b, const QString&, const QString& out) {
+            CHECK_RC(rename_row_scene(w, b, QString()));
+            CHECK_RC(rename_detail_scene(w, b, QString()));
+            CHECK_RC(back_checks(w, b, QString()));
+            return nav_checks(w, b, out);
+        } },
+        { "m6-keys-menus-and-find", [](QQuickWindow* w, QObject* b, const QString& l, const QString& out) {
+            CHECK_RC(find_checks(w, b, QString()));
+            return menus_checks(w, b, l, out);
+        } },
     };
     int rc = -1;
     if (auto* fn = find_scenario(kScenarios, scene)) {

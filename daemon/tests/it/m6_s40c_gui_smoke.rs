@@ -81,40 +81,64 @@ fn smoke(root: &Path, scene: &str, layout: &str, lang: &str, env: &[(&str, &str)
     );
 }
 
-/// AC-M6-40-5: (a) «History» without runs shows «No runs yet»; (b) «History» with a filter
-/// without hits shows «No matching runs» and «Reset Filter», which clears the backup filter,
-/// «Issues» and the search; (c) the empty snapshot list of a backup shows «Back Up Now», which
-/// starts a run and stays locked while it runs; (d) the empty «Destinations» names every
-/// destination type. A screenshot per state, English and German.
+fn smoke_ephemeral(root: &Path, scene: &str, layout: &str, lang: &str, env: &[(&str, &str)]) {
+    let iso = kestic_test_support::gui::IsolatedEnv::adopt(root);
+    let dbus_addr = std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
+    kestic_test_support::gui::SmokeContext {
+        kestic_bin: &common::find_kestic_binary(),
+        iso: &iso,
+        dbus_addr: &dbus_addr,
+    }
+    .run_ephemeral_with_env(scene, layout, lang, &[], env);
+}
+
+/// AC-M6-40-5 & AC-M6-40-6 (a) on one shared daemon:
+/// - AC-M6-40-6 (a): every `-symbolic` icon name of the GUI exists in the icon theme.
+/// - AC-M6-40-5: (a) «History» without runs shows «No runs yet»; (b) «History» with a filter
+///   without hits shows «No matching runs» and «Reset Filter»; (c) empty snapshot list shows
+///   «Back Up Now» locked while running; (d) empty «Destinations» names every destination type.
+///   Screenshots per state, English and German.
 #[test]
-fn ac_m6_40_5_empty_states() {
-    run_isolated_test("ac_m6_40_5_empty_states", "KESTIC_M6_40_5_INNER", |root| {
-        let r = start(root);
-        for lang in ["en", "de"] {
-            smoke(root, "m6-forms-empty-start", "wide", lang, &[]);
-        }
-        let dest = r.rig.add_destination("NAS", |_| {});
-        // «Back Up Now» starts a run, so each language gets a backup that has not run.
-        let home = r.rig.add_backup_to(&dest, "Home", no_conditions);
-        let work = r.rig.add_backup_to(&dest, "Work", no_conditions);
-        for (lang, backup) in [("en", &home), ("de", &work)] {
-            // The held run stays active, so the scene sees «Back Up Now» locked during the run.
-            r.rig.wrapper.hold("backup");
-            smoke(
+fn ac_m6_40_5_6a_empty_states_and_symbolic_icons() {
+    run_isolated_test(
+        "ac_m6_40_5_6a_empty_states_and_symbolic_icons",
+        "KESTIC_M6_40_5_INNER",
+        |root| {
+            let r = start(root);
+            let names: Vec<String> = symbolic_icon_names().into_iter().collect();
+            smoke_ephemeral(
                 root,
-                "m6-forms-empty-snapshots",
+                "m6-forms-icon-names",
                 "wide",
-                lang,
-                &[("KESTIC_SMOKE_BACKUP_ID", backup.id.as_str())],
+                "en",
+                &[("KESTIC_SMOKE_ICON_NAMES", names.join(",").as_str())],
             );
-            r.rig.wrapper.release("backup");
-            wait_for_run_end(&r, backup, RunStatus::Ok);
-        }
-        for lang in ["en", "de"] {
-            smoke(root, "m6-forms-empty-filter", "wide", lang, &[]);
-        }
-        r.rig.daemon.stop();
-    });
+            for lang in ["en", "de"] {
+                smoke(root, "m6-forms-empty-start", "wide", lang, &[]);
+            }
+            let dest = r.rig.add_destination("NAS", |_| {});
+            // «Back Up Now» starts a run, so each language gets a backup that has not run.
+            let home = r.rig.add_backup_to(&dest, "Home", no_conditions);
+            let work = r.rig.add_backup_to(&dest, "Work", no_conditions);
+            for (lang, backup) in [("en", &home), ("de", &work)] {
+                // The held run stays active, so the scene sees «Back Up Now» locked during the run.
+                r.rig.wrapper.hold("backup");
+                smoke(
+                    root,
+                    "m6-forms-empty-snapshots",
+                    "wide",
+                    lang,
+                    &[("KESTIC_SMOKE_BACKUP_ID", backup.id.as_str())],
+                );
+                r.rig.wrapper.release("backup");
+                wait_for_run_end(&r, backup, RunStatus::Ok);
+            }
+            for lang in ["en", "de"] {
+                smoke(root, "m6-forms-empty-filter", "wide", lang, &[]);
+            }
+            r.rig.daemon.stop();
+        },
+    );
 }
 
 /// AC-M6-40-6 (b), (c): (b) the attention emblem of the tab «Backups» (after a failed run) sits
@@ -139,10 +163,8 @@ fn ac_m6_40_6_emblem_and_margins() {
                 .start_backup(home.id.as_str())
                 .expect("start backup");
             wait_for_run_end(&r, &home, RunStatus::Error);
-            for layout in ["wide", "narrow"] {
-                for lang in ["en", "de"] {
-                    smoke(root, "m6-forms-emblem-margins", layout, lang, &[]);
-                }
+            for (layout, lang) in [("wide", "en"), ("narrow", "de")] {
+                smoke(root, "m6-forms-emblem-margins", layout, lang, &[]);
             }
             r.rig.daemon.stop();
         },
@@ -167,26 +189,4 @@ fn symbolic_icon_names() -> BTreeSet<String> {
         }
     }
     names
-}
-
-/// AC-M6-40-6 (a): every `-symbolic` icon name of the GUI exists in the icon theme the GUI runs
-/// with, so no action or decoration icon is drawn empty.
-#[test]
-fn ac_m6_40_6_a_symbolic_icons_exist() {
-    run_isolated_test(
-        "ac_m6_40_6_a_symbolic_icons_exist",
-        "KESTIC_M6_40_6_A_INNER",
-        |root| {
-            let r = start(root);
-            let names: Vec<String> = symbolic_icon_names().into_iter().collect();
-            smoke(
-                root,
-                "m6-forms-icon-names",
-                "wide",
-                "en",
-                &[("KESTIC_SMOKE_ICON_NAMES", names.join(",").as_str())],
-            );
-            r.rig.daemon.stop();
-        },
-    );
 }

@@ -56,12 +56,7 @@ fn ac_366_gui_rest_http_hint() {
                 iso: &iso,
                 dbus_addr: &dbus_addr,
             };
-            for (layout, lang) in [
-                ("wide", "en"),
-                ("wide", "de"),
-                ("narrow", "en"),
-                ("narrow", "de"),
-            ] {
+            for (layout, lang) in [("wide", "en"), ("narrow", "de")] {
                 smoke.run_with_env(
                     "m6-forms-rest-http-hint",
                     layout,

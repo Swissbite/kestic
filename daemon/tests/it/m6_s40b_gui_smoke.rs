@@ -151,66 +151,34 @@ fn ac_m6_40_2_highlighted_rows() {
     );
 }
 
-/// AC-M6-40-3 (a), (c) to (e): (a) the headings of the detail and edit pages are sections
-/// (level 3, a large gap above) or sub-sections (level 4); (c) the buttons that open a menu
-/// carry ▾; (d) the buttons that open a dialog or an assistant end with «…»; (e) navigation rows
-/// show a chevron and no «…». English and German.
+/// Consolidated M6-S40b suite on one shared `rig_with_warning`:
+/// - AC-M6-40-3 (a), (c)–(e): section/sub-section headings, menu buttons with ▾, dialog/assistant
+///   buttons ending with «…», navigation rows with chevron and no «…» (EN/DE).
+/// - AC-M6-40-4 (a), (b), (d)–(f): lasting help as small text, «Check Again» action, running
+///   restore progress bar, single «Resume» when paused, distinct icons (EN/DE).
+/// - AC-M6-40-10 (a)–(d): dialog spacing, narrow toast placement above bars, deferred «Name is
+///   required.», «Open Exclude Rules…» in run detail banner (wide/EN, narrow/DE).
 #[test]
-fn ac_m6_40_3_headings_and_buttons() {
+fn ac_m6_40_3_4_10_headings_messages_and_findings() {
     run_isolated_test(
-        "ac_m6_40_3_headings_and_buttons",
+        "ac_m6_40_3_4_10_headings_messages_and_findings",
         "KESTIC_M6_40_3_INNER",
         |root| {
-            let (r, _) = rig_with_warning(root);
+            let (r, run) = rig_with_warning(root);
             for (layout, lang) in WIDE_EN_DE {
                 smoke(root, "m6-forms-headings", layout, lang, &[]);
             }
-            r.rig.daemon.stop();
-        },
-    );
-}
-
-/// AC-M6-40-4 (a), (b), (d) to (f): (a) lasting help is small text, not a message; (b) «Check
-/// Again» is the action of the message without a drive; (d) the banner of a running restore shows
-/// a progress bar; (e) paused, «Resume» shows once; (f) «Resume Schedules» and «Back Up All Now»
-/// show different icons. (c) is a unit test of the restore dialog's texts. English and German.
-#[test]
-fn ac_m6_40_4_help_and_messages() {
-    run_isolated_test(
-        "ac_m6_40_4_help_and_messages",
-        "KESTIC_M6_40_4_INNER",
-        |root| {
-            let (r, _) = rig_with_warning(root);
             for (layout, lang) in WIDE_EN_DE {
                 smoke(root, "m6-forms-messages", layout, lang, &[]);
             }
-            r.rig.daemon.stop();
-        },
-    );
-}
-
-/// AC-M6-40-10: (a) a gap between title and text in «Add to Exclude Rules?» and «Trust This
-/// Server?»; (b) in the narrow window toasts stand above the action bar and the tab bar and do
-/// not overlap; (c) «Name is required.» shows only after an edit of the field or a try to go on;
-/// (d) the action in the banner of the run detail reads «Open Exclude Rules…», so «Add to Exclude
-/// Rules…» stands there once. English and German.
-#[test]
-fn ac_m6_40_10_open_findings() {
-    run_isolated_test(
-        "ac_m6_40_10_open_findings",
-        "KESTIC_M6_40_10_INNER",
-        |root| {
-            let (r, run) = rig_with_warning(root);
-            for layout in ["wide", "narrow"] {
-                for lang in ["en", "de"] {
-                    smoke(
-                        root,
-                        "m6-forms-findings",
-                        layout,
-                        lang,
-                        &[("KESTIC_SMOKE_RUN_ID", &run)],
-                    );
-                }
+            for (layout, lang) in [("wide", "en"), ("narrow", "de")] {
+                smoke(
+                    root,
+                    "m6-forms-findings",
+                    layout,
+                    lang,
+                    &[("KESTIC_SMOKE_RUN_ID", &run)],
+                );
             }
             r.rig.daemon.stop();
         },

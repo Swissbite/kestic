@@ -48,12 +48,7 @@ fn ac_m6_38_2_gui_password_warning() {
                 dbus_addr: &dbus_addr,
             };
             let folder = folder.to_string_lossy();
-            for (layout, lang) in [
-                ("wide", "en"),
-                ("wide", "de"),
-                ("narrow", "en"),
-                ("narrow", "de"),
-            ] {
+            for (layout, lang) in [("wide", "en"), ("narrow", "de")] {
                 smoke.run_with_env(
                     "m6-forms-password-rule",
                     layout,

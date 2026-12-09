@@ -41,93 +41,49 @@ fn smoke(root: &Path, scene: &str, layout: &str, lang: &str, env: &[(&str, &str)
         iso: &iso,
         dbus_addr: &dbus_addr,
     }
-    .run_with_env(
-        scene,
-        layout,
-        lang,
-        &format!("target/smoke-artifacts/{scene}-{layout}-{lang}.png"),
-        &[],
-        env,
-    );
+    .run_ephemeral_with_env(scene, layout, lang, &[], env);
 }
 
-/// The edit page of a local destination whose path is changed to a folder with another
-/// repository: the result of the connection test and «Add as New Destination…» show.
-fn edit_page_scene(
-    name: &str,
-    env_name: &str,
-    scene: &'static str,
-    layouts: &'static [(&str, &str)],
-) {
-    run_isolated_test(name, env_name, |root| {
-        let _fakes = StdFakes::start_with(FakeSetup::default());
-        let rig = rig(root);
-        let (dest, password) = common::m3::add_local_destination(
-            &rig.daemon.client,
-            &rig.variant.bin,
-            &root.join("repo"),
-            "Disk",
-            |_| {},
-        );
-        let other = root.join("other");
-        let out = std::process::Command::new(&rig.variant.bin)
-            .args(["-r", &other.to_string_lossy(), "--no-cache", "init"])
-            .env("RESTIC_PASSWORD", &password)
-            .output()
-            .expect("restic init");
-        assert!(out.status.success(), "restic init: {out:?}");
-        for (layout, lang) in layouts {
-            smoke(
-                root,
-                scene,
-                layout,
-                lang,
-                &[
-                    ("KESTIC_SMOKE_DEST_ID", dest.id.as_str()),
-                    ("KESTIC_SMOKE_OTHER_PATH", &other.to_string_lossy()),
-                ],
-            );
-        }
-        rig.daemon.stop();
-    });
-}
-
-/// AC-M6-30-1 (a): on the edit page of a destination in a wide window, the label column of the
-/// form starts at the left edge of the message and of «Add as New Destination…», in English and
-/// German. The C++ scene measures it.
+/// Consolidated M6-S30 destination form layout suite on one shared daemon:
+/// - AC-M6-30-1 (a): on the edit page of a destination in a wide window, the label column of the
+///   form starts at the left edge of the message and of «Add as New Destination…» (EN/DE).
+/// - AC-M6-30-2 (a): the result of «Test Connection» stands directly below the button (wide/narrow,
+///   EN/DE).
+/// - AC-M6-30-5 (a): in the generic form the header «Name»/«Value» sits directly above the first
+///   variable row (wide/narrow, EN/DE).
 #[test]
-fn ac_m6_30_1_edit_form_starts_at_the_message_edge() {
-    edit_page_scene(
-        "ac_m6_30_1_edit_form_starts_at_the_message_edge",
-        "KESTIC_M6_30_1_INNER",
-        "m6-form-edges",
-        &[("wide", "en"), ("wide", "de")],
-    );
-}
-
-/// AC-M6-30-2 (a): the result of «Test Connection» stands directly below the button.
-#[test]
-fn ac_m6_30_2_connection_result_below_test_button() {
-    edit_page_scene(
-        "ac_m6_30_2_connection_result_below_test_button",
-        "KESTIC_M6_30_2_INNER",
-        "m6-form-result",
-        &[("wide", "en"), ("wide", "de"), ("narrow", "en")],
-    );
-}
-
-/// AC-M6-30-5 (a): in the generic form the header «Name»/«Value» sits directly above the first
-/// variable row.
-#[test]
-fn ac_m6_30_5_variable_header_directly_above_first_row() {
+fn ac_m6_30_1_2_5_destination_form_layout() {
     run_isolated_test(
-        "ac_m6_30_5_variable_header_directly_above_first_row",
-        "KESTIC_M6_30_5_INNER",
+        "ac_m6_30_1_2_5_destination_form_layout",
+        "KESTIC_M6_30_1_INNER",
         |root| {
             let _fakes = StdFakes::start_with(FakeSetup::default());
             let rig = rig(root);
+            let (dest, password) = common::m3::add_local_destination(
+                &rig.daemon.client,
+                &rig.variant.bin,
+                &root.join("repo"),
+                "Disk",
+                |_| {},
+            );
+            let other = root.join("other");
+            let out = std::process::Command::new(&rig.variant.bin)
+                .args(["-r", &other.to_string_lossy(), "--no-cache", "init"])
+                .env("RESTIC_PASSWORD", &password)
+                .output()
+                .expect("restic init");
+            assert!(out.status.success(), "restic init: {out:?}");
             for (layout, lang) in [("wide", "en"), ("wide", "de"), ("narrow", "en")] {
-                smoke(root, "m6-form-variables", layout, lang, &[]);
+                smoke(
+                    root,
+                    "m6-form-layout-suite",
+                    layout,
+                    lang,
+                    &[
+                        ("KESTIC_SMOKE_DEST_ID", dest.id.as_str()),
+                        ("KESTIC_SMOKE_OTHER_PATH", &other.to_string_lossy()),
+                    ],
+                );
             }
             rig.daemon.stop();
         },

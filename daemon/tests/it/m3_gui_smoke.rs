@@ -58,6 +58,17 @@ fn run_m3_gui_smoke_with_env(
     .run_with_env(scenario, layout, lang, screenshot_rel, &[], extra_env);
 }
 
+fn run_m3_gui_smoke_ephemeral(root: &Path, scenario: &str, layout: &str, lang: &str) {
+    let iso = kestic_test_support::gui::IsolatedEnv::adopt(root);
+    let dbus_addr = std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
+    kestic_test_support::gui::SmokeContext {
+        kestic_bin: &find_kestic_binary(),
+        iso: &iso,
+        dbus_addr: &dbus_addr,
+    }
+    .run_ephemeral(scenario, layout, lang, &[]);
+}
+
 /// Notification, StatusNotifierWatcher, UPower and NetworkManager fakes (active network
 /// `HomeWifi`) every GUI smoke daemon needs on the session bus.
 fn gui_fakes(on_battery: bool, known_networks: &[&str]) -> StdFakes {
@@ -499,11 +510,17 @@ fn editor_env(root: &Path) -> (M3Rig, StdFakes, Destination, BackupId) {
     (rig, fakes, dest, id)
 }
 
-/// AC-M3-14-1: the schedule editor of a new backup.
+/// Consolidated schedule editor suite on one shared `editor_env`:
+/// - AC-M3-14-1: preselects daily 12:00 and offers all frequencies (keeps canonical
+///   `m3-schedule-defaults-wide-en.png` referenced by `packaging/screenshots.tsv`).
+/// - AC-M3-14-2, AC-M3-14-6, AC-M6-34-3 (a): blocks invalid input (no weekday / every 0 days),
+///   keyboard-operable, core's default/range; invalid input never reaches `config.toml`.
+/// - AC-M3-14-8 (d), AC-M3-14-9, AC-M6-34-2 (c), AC-M6-34-4 (b): asks before leaving, discard
+///   keeps config, save persists `EveryNDays(4)`.
 #[test]
-fn m3_14_1_schedule_editor_preselects_daily_1200_and_offers_the_frequencies() {
+fn m3_14_1_2_6_8_9_schedule_editor_suite() {
     run_isolated_test(
-        "m3_14_1_schedule_editor_preselects_daily_1200_and_offers_the_frequencies",
+        "m3_14_1_2_6_8_9_schedule_editor_suite",
         "KESTIC_M3_GUI_SCHED_DEFAULTS_INNER",
         |root| {
             let (rig, _fakes, _dest, id) = editor_env(root);
@@ -512,8 +529,9 @@ fn m3_14_1_schedule_editor_preselects_daily_1200_and_offers_the_frequencies() {
                 Schedule::Daily {
                     time: TimeOfDay::NOON,
                 },
-                "a new backup starts with daily 12:00"
+                "AC-M3-14-1: a new backup starts with daily 12:00"
             );
+            // AC-M3-14-1 defaults (EN screenshot is canonical in packaging/screenshots.tsv).
             for lang in ["en", "de"] {
                 run_m3_gui_smoke(
                     root,
@@ -523,62 +541,22 @@ fn m3_14_1_schedule_editor_preselects_daily_1200_and_offers_the_frequencies() {
                     &smoke_artifact("schedule-defaults", "wide", lang),
                 );
             }
-            rig.daemon.stop();
-        },
-    );
-}
-
-/// AC-M3-14-2 (no weekday / every 0 days) and AC-M3-14-6 (schedule editor). Also AC-M6-34-3 (a):
-/// «every n days» starts with core's default 3, and the field and its message use core's range.
-#[test]
-fn m3_14_2_14_6_schedule_editor_blocks_invalid_input_and_is_keyboard_operable() {
-    run_isolated_test(
-        "m3_14_2_14_6_schedule_editor_blocks_invalid_input_and_is_keyboard_operable",
-        "KESTIC_M3_GUI_SCHED_VALIDATION_INNER",
-        |root| {
-            let (rig, _fakes, _dest, id) = editor_env(root);
+            // AC-M3-14-2, AC-M3-14-6, AC-M6-34-3 (a) validation.
             let before = fs::read(&rig.daemon.config_path).expect("read config");
             for lang in ["en", "de"] {
-                run_m3_gui_smoke(
-                    root,
-                    "m3-schedule-editor-validation",
-                    "wide",
-                    lang,
-                    &smoke_artifact("schedule-validation", "wide", lang),
-                );
+                run_m3_gui_smoke_ephemeral(root, "m3-schedule-editor-validation", "wide", lang);
             }
             assert_eq!(
                 fs::read(&rig.daemon.config_path).expect("read config"),
                 before,
-                "invalid or unsaved input must never reach config.toml"
+                "AC-M3-14-2: invalid or unsaved input must never reach config.toml"
             );
             assert!(matches!(
                 saved_backup(&rig, &id).schedule,
                 Schedule::Daily { .. }
             ));
-            rig.daemon.stop();
-        },
-    );
-}
-
-/// AC-M3-14-8 (d) and AC-M3-14-9 for the schedule editor.
-/// Also AC-M6-34-2 (c) and AC-M6-34-4 (b): the editor, whose fields go through `core`, behaves
-/// as before, and the smoke fails on any QML warning.
-#[test]
-fn m3_14_8_14_9_schedule_editor_asks_before_leaving_and_discard_keeps_config() {
-    run_isolated_test(
-        "m3_14_8_14_9_schedule_editor_asks_before_leaving_and_discard_keeps_config",
-        "KESTIC_M3_GUI_SCHED_UNSAVED_INNER",
-        |root| {
-            let (rig, _fakes, _dest, id) = editor_env(root);
-            run_m3_gui_smoke(
-                root,
-                "m3-schedule-editor-unsaved",
-                "wide",
-                "en",
-                &smoke_artifact("schedule-unsaved", "wide", "en"),
-            );
-            // [Save] (the last step of the scenario) persisted «every 4 days».
+            // AC-M3-14-8 (d), AC-M3-14-9 unsaved prompt & save persistence.
+            run_m3_gui_smoke_ephemeral(root, "m3-schedule-editor-unsaved", "wide", "en");
             let saved = saved_backup(&rig, &id);
             assert!(
                 matches!(
@@ -589,7 +567,7 @@ fn m3_14_8_14_9_schedule_editor_asks_before_leaving_and_discard_keeps_config() {
                         ..
                     }
                 ),
-                "expected EveryNDays(4) persisted: {:?}",
+                "AC-M3-14-9: expected EveryNDays(4) persisted: {:?}",
                 saved.schedule
             );
             // German pass with the same prompt (labels «Speichern» / «Verwerfen»).
@@ -601,13 +579,7 @@ fn m3_14_8_14_9_schedule_editor_asks_before_leaving_and_discard_keeps_config() {
                 .client
                 .update_backup_now(&reset)
                 .expect("reset backup");
-            run_m3_gui_smoke(
-                root,
-                "m3-schedule-editor-unsaved",
-                "wide",
-                "de",
-                &smoke_artifact("schedule-unsaved", "wide", "de"),
-            );
+            run_m3_gui_smoke_ephemeral(root, "m3-schedule-editor-unsaved", "wide", "de");
             assert!(matches!(
                 saved_backup(&rig, &id).schedule,
                 Schedule::EveryNDays {
@@ -620,18 +592,21 @@ fn m3_14_8_14_9_schedule_editor_asks_before_leaving_and_discard_keeps_config() {
     );
 }
 
-/// AC-M3-14-3 and AC-M3-14-6 (run-conditions editor of a new backup).
+/// Consolidated run-conditions editor suite on one shared daemon:
+/// - AC-M3-14-3, AC-M3-14-6: defaults to AC power and network on a network destination.
+/// - AC-M3-14-9: asks before leaving, discard keeps config, save persists metered + allowed WiFi.
+/// - Acceptance: on a local destination, network conditions are hidden with a hint and not dirty.
 #[test]
-fn m3_14_3_conditions_editor_of_new_backup_defaults_to_ac_power_and_network() {
+fn m3_14_3_6_9_conditions_editor_suite() {
     run_isolated_test(
-        "m3_14_3_conditions_editor_of_new_backup_defaults_to_ac_power_and_network",
+        "m3_14_3_6_9_conditions_editor_suite",
         "KESTIC_M3_GUI_COND_DEFAULTS_INNER",
         |root| {
             let (rig, _fakes, _server, id) = network_editor_env(root);
             assert_eq!(
                 saved_backup(&rig, &id).run_conditions,
                 RunConditions::default(),
-                "a new backup starts with the default run conditions"
+                "AC-M3-14-3: a new backup starts with the default run conditions"
             );
             for lang in ["en", "de"] {
                 run_m3_gui_smoke(
@@ -642,58 +617,17 @@ fn m3_14_3_conditions_editor_of_new_backup_defaults_to_ac_power_and_network() {
                     &smoke_artifact("conditions-defaults", "wide", lang),
                 );
             }
-            rig.daemon.stop();
-        },
-    );
-}
-
-/// On a local destination the run-condition editor shows no network conditions, only a hint,
-/// and is not dirty.
-#[test]
-fn m3_acceptance_conditions_editor_hides_network_for_local_destination() {
-    run_isolated_test(
-        "m3_acceptance_conditions_editor_hides_network_for_local_destination",
-        "KESTIC_M3_GUI_COND_LOCAL_INNER",
-        |root| {
-            let (rig, _fakes, _dest, _id) = editor_env(root);
-            for lang in ["en", "de"] {
-                run_m3_gui_smoke(
-                    root,
-                    "m3-conditions-editor-local",
-                    "wide",
-                    lang,
-                    &smoke_artifact("conditions-local", "wide", lang),
-                );
-            }
-            rig.daemon.stop();
-        },
-    );
-}
-
-/// AC-M3-14-9 for the run-conditions editor.
-#[test]
-fn m3_14_9_conditions_editor_asks_before_leaving_and_discard_keeps_config() {
-    run_isolated_test(
-        "m3_14_9_conditions_editor_asks_before_leaving_and_discard_keeps_config",
-        "KESTIC_M3_GUI_COND_UNSAVED_INNER",
-        |root| {
-            let (rig, _fakes, _server, id) = network_editor_env(root);
-            run_m3_gui_smoke(
-                root,
-                "m3-conditions-editor-unsaved",
-                "wide",
-                "en",
-                &smoke_artifact("conditions-unsaved", "wide", "en"),
-            );
+            // AC-M3-14-9 unsaved prompt & save persistence.
+            run_m3_gui_smoke_ephemeral(root, "m3-conditions-editor-unsaved", "wide", "en");
             let saved = saved_backup(&rig, &id);
             assert!(
                 saved.run_conditions.skip_on_metered_network,
-                "expected skip_on_metered_network=true persisted"
+                "AC-M3-14-9: expected skip_on_metered_network=true persisted"
             );
             assert_eq!(
                 saved.run_conditions.allowed_networks,
                 vec!["HomeWifi".to_string()],
-                "expected HomeWifi persisted"
+                "AC-M3-14-9: expected HomeWifi persisted"
             );
             let mut reset = saved;
             reset.run_conditions = RunConditions::default();
@@ -701,18 +635,23 @@ fn m3_14_9_conditions_editor_asks_before_leaving_and_discard_keeps_config() {
                 .client
                 .update_backup_now(&reset)
                 .expect("reset backup");
-            run_m3_gui_smoke(
-                root,
-                "m3-conditions-editor-unsaved",
-                "wide",
-                "de",
-                &smoke_artifact("conditions-unsaved", "wide", "de"),
-            );
+            run_m3_gui_smoke_ephemeral(root, "m3-conditions-editor-unsaved", "wide", "de");
             assert!(
                 saved_backup(&rig, &id)
                     .run_conditions
                     .skip_on_metered_network
             );
+            // Local destination check: remove the REST backup and add a single local backup so
+            // index 0 is local.
+            rig.daemon
+                .client
+                .remove_backup(id.as_str())
+                .expect("remove REST backup");
+            let local_dest = rig.add_destination("Local Editor Vault", |_| {});
+            rig.add_backup_to(&local_dest, "Local Documents", |_| {});
+            for lang in ["en", "de"] {
+                run_m3_gui_smoke_ephemeral(root, "m3-conditions-editor-local", "wide", lang);
+            }
             rig.daemon.stop();
         },
     );
@@ -750,17 +689,31 @@ fn saved_maintenance_of(rig: &M3Rig, dest: &Destination) -> MaintenanceSchedule 
         .maintenance
 }
 
-/// AC-M3-14-5, AC-M3-05-7 (a): the maintenance editor shows the prune preview before confirming;
-/// the confirmed prune schedule is persisted.
-/// Also AC-M6-34-2 (c) and AC-M6-34-4 (b): the editor, whose fields go through `core`, behaves
-/// as before, and the smoke fails on any QML warning.
+/// Consolidated maintenance editor suite on one shared `editor_env`:
+/// - AC-M3-14-6 (a)–(c): every control is keyboard-reachable and has an accessible name; a
+///   discarded check-frequency and clean-up change is not persisted.
+/// - AC-M3-14-5, AC-M3-05-7 (a), AC-M6-34-2 (c), AC-M6-34-4 (b): shows prune preview before
+///   confirming; confirmed prune schedule `Daily` is persisted (EN/DE).
 #[test]
-fn m3_14_5_05_7_maintenance_editor_shows_prune_preview_before_confirming() {
+fn m3_14_5_14_6_05_7_maintenance_editor_suite() {
     run_isolated_test(
-        "m3_14_5_05_7_maintenance_editor_shows_prune_preview_before_confirming",
+        "m3_14_5_14_6_05_7_maintenance_editor_suite",
         "KESTIC_M3_GUI_MAINT_INNER",
         |root| {
             let (rig, _fakes, dest, _id) = editor_env(root);
+            // AC-M3-14-6: keyboard navigation, accessible names, and discard leaves config intact.
+            let before = saved_maintenance_of(&rig, &dest);
+            run_m3_gui_smoke_ephemeral(root, "m3-maintenance-editor-discard", "wide", "en");
+            let after = saved_maintenance_of(&rig, &dest);
+            assert_eq!(
+                after.check, before.check,
+                "AC-M3-14-6 (c): discarded check frequency change must NOT be persisted"
+            );
+            assert_eq!(
+                after.prune, before.prune,
+                "AC-M3-14-6 (c): discarded clean-up change must NOT be persisted"
+            );
+            // AC-M3-14-5, AC-M3-05-7 (a): prune preview confirmation persists Daily.
             run_m3_gui_smoke(
                 root,
                 "m3-maintenance-editor-prune-confirm",
@@ -771,7 +724,7 @@ fn m3_14_5_05_7_maintenance_editor_shows_prune_preview_before_confirming() {
             let saved = saved_maintenance_of(&rig, &dest);
             assert!(
                 matches!(saved.prune, MaintenanceEntrySchedule::Daily { .. }),
-                "expected confirmed prune schedule Daily persisted: {:?}",
+                "AC-M3-14-5: expected confirmed prune schedule Daily persisted: {:?}",
                 saved.prune
             );
             // German pass on the default schedule.
@@ -785,38 +738,6 @@ fn m3_14_5_05_7_maintenance_editor_shows_prune_preview_before_confirming() {
                 "wide",
                 "de",
                 &smoke_artifact("prune-confirm", "wide", "de"),
-            );
-            rig.daemon.stop();
-        },
-    );
-}
-
-/// AC-M3-14-6 (maintenance editor): (a) every control is reachable by keyboard and (b) has an
-/// accessible name (checked by the `m3-maintenance-editor-discard` scenario); (c) a discarded
-/// check-frequency and clean-up change is not persisted.
-#[test]
-fn m3_14_6_maintenance_editor_keyboard_names_and_discarded_changes_not_persisted() {
-    run_isolated_test(
-        "m3_14_6_maintenance_editor_keyboard_names_and_discarded_changes_not_persisted",
-        "KESTIC_M3_GUI_MAINT_DISCARD_INNER",
-        |root| {
-            let (rig, _fakes, dest, _id) = editor_env(root);
-            let before = saved_maintenance_of(&rig, &dest);
-            run_m3_gui_smoke(
-                root,
-                "m3-maintenance-editor-discard",
-                "wide",
-                "en",
-                &smoke_artifact("prune-discard", "wide", "en"),
-            );
-            let after = saved_maintenance_of(&rig, &dest);
-            assert_eq!(
-                after.check, before.check,
-                "(c) discarded check frequency change must NOT be persisted"
-            );
-            assert_eq!(
-                after.prune, before.prune,
-                "(c) discarded clean-up change must NOT be persisted"
             );
             rig.daemon.stop();
         },

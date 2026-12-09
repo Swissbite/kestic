@@ -829,6 +829,12 @@ int announce_scene(QQuickWindow* w, QObject* backend, const QString& lang, const
     return shot(w, out_path, 1453);
 }
 
+// Combined M6-S41 read-only page a11y suite (AC-M6-41-1 and AC-M6-41-8).
+int pages_suite_scene(QQuickWindow* w, QObject* backend, const QString& lang, const QString& out_path) {
+    CHECK_RC(names_scene(w, backend, lang, QString()));
+    return unique_scene(w, backend, lang, out_path);
+}
+
 } // namespace
 
 int run_a11y_page_scene(QQuickWindow* window, QObject* backend, const QString& scene, const QString& out_path,
@@ -839,6 +845,7 @@ int run_a11y_page_scene(QQuickWindow* window, QObject* backend, const QString& s
         { "m6-a11y-detail-focus", detail_focus_scene },
         { "m6-a11y-choices", choices_scene },
         { "m6-a11y-unique", unique_scene },
+        { "m6-a11y-pages-suite", pages_suite_scene },
         { "m6-a11y-announce", announce_scene },
     };
     if (auto* fn = find_scenario(kScenes, scene)) {

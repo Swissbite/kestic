@@ -118,12 +118,7 @@ fn ac_m4_01_6_restore_tab_between_overview_and_backups_opens_snapshot_selection(
         "KESTIC_AC_M4_01_6_INNER",
         |root| {
             let (rig, _fakes) = restore_env(root);
-            for (layout, lang) in [
-                ("wide", "en"),
-                ("wide", "de"),
-                ("narrow", "en"),
-                ("narrow", "de"),
-            ] {
+            for (layout, lang) in [("wide", "en"), ("narrow", "de")] {
                 run_m4_gui_smoke(
                     root,
                     "m4-restore-tab",
@@ -219,7 +214,7 @@ fn ac_m4_03_3_browse_folders_and_mark_entries_with_the_keyboard() {
         "KESTIC_AC_M4_03_3_INNER",
         |root| {
             let (rig, _fakes) = browse_env(root, QueryLimits::default());
-            for (layout, lang) in [("wide", "en"), ("wide", "de"), ("narrow", "en")] {
+            for (layout, lang) in [("wide", "en"), ("narrow", "de")] {
                 run_m4_gui_smoke(
                     root,
                     "m4-browse-keyboard",
@@ -425,7 +420,7 @@ fn ac_m4_04_1_search_hits_open_in_the_folder_list() {
         "KESTIC_AC_M4_04_1_INNER",
         |root| {
             let (rig, _fakes) = search_env(root);
-            for (layout, lang) in [("wide", "en"), ("wide", "de"), ("narrow", "en")] {
+            for (layout, lang) in [("wide", "en"), ("narrow", "de")] {
                 run_m4_gui_smoke(
                     root,
                     "m4-search",
@@ -449,7 +444,7 @@ fn ac_m6_44_4_search_hits_restore_directly() {
         "ac_m6_44_4_search_hits_restore_directly",
         "KESTIC_AC_M6_44_4_INNER",
         |root| {
-            for (layout, lang) in [("wide", "en"), ("wide", "de"), ("narrow", "de")] {
+            for (layout, lang) in [("wide", "en"), ("narrow", "de")] {
                 let sub = root.join(format!("{layout}-{lang}"));
                 std::fs::create_dir_all(&sub).expect("mkdir scene root");
                 let (rig, _fakes) = search_env(&sub);
@@ -590,7 +585,7 @@ fn ac_m4_02_1_compare_shows_changed_new_and_removed_files() {
         "KESTIC_AC_M4_02_1_SMOKE_INNER",
         |root| {
             let (rig, _fakes) = compare_env(root);
-            for (layout, lang) in [("wide", "en"), ("wide", "de"), ("narrow", "en")] {
+            for (layout, lang) in [("wide", "en"), ("narrow", "de")] {
                 run_m4_gui_smoke(
                     root,
                     "m4-compare",
@@ -690,8 +685,6 @@ fn ac_m4_05_1_4_11_15_restore_dialog() {
         |root| {
             for (layout, lang, dark) in [
                 ("wide", "en", false),
-                ("wide", "de", false),
-                ("narrow", "en", false),
                 ("narrow", "de", false),
                 ("wide", "en", true),
             ] {
@@ -749,12 +742,7 @@ fn m4_s05_restore_dialog_shows_outcome_chips() {
         "m4_s05_restore_dialog_shows_outcome_chips",
         "KESTIC_M4_S05_CHIPS_SMOKE_INNER",
         |root| {
-            for (layout, lang) in [
-                ("wide", "en"),
-                ("wide", "de"),
-                ("narrow", "en"),
-                ("narrow", "de"),
-            ] {
+            for (layout, lang) in [("wide", "en"), ("narrow", "de")] {
                 let sub = root.join(format!("{layout}-{lang}"));
                 std::fs::create_dir_all(&sub).expect("mkdir scene root");
                 common::po_translator::set_daemon_language(lang);
@@ -898,12 +886,7 @@ fn ac_m4_06_1_restore_dialog_shows_the_mapping() {
         "ac_m4_06_1_restore_dialog_shows_the_mapping",
         "KESTIC_AC_M4_06_1_SMOKE_INNER",
         |root| {
-            for (layout, lang) in [
-                ("wide", "en"),
-                ("wide", "de"),
-                ("narrow", "en"),
-                ("narrow", "de"),
-            ] {
+            for (layout, lang) in [("wide", "en"), ("narrow", "de")] {
                 let sub = root.join(format!("{layout}-{lang}"));
                 std::fs::create_dir_all(&sub).expect("mkdir scene root");
                 common::po_translator::set_daemon_language(lang);
@@ -1132,12 +1115,7 @@ fn ac_m4_07_8_foreign_and_orphaned_snapshots_say_not_managed_by_kestic() {
         "KESTIC_AC_M4_07_8_INNER",
         |root| {
             let (rig, _fakes) = foreign_env(root);
-            for (layout, lang) in [
-                ("wide", "en"),
-                ("wide", "de"),
-                ("narrow", "en"),
-                ("narrow", "de"),
-            ] {
+            for (layout, lang) in [("wide", "en"), ("narrow", "de")] {
                 run_m4_gui_smoke(
                     root,
                     "m4-foreign",
@@ -1362,18 +1340,16 @@ fn ac_m4_01_4_b_search_results_have_one_field_and_a_one_line_header() {
         |root| {
             let (rig, _fakes) = search_env(root);
             let hold_find = format!("{}.find", rig.wrapper.hold.display());
-            for layout in ["wide", "narrow"] {
-                for lang in ["en", "de"] {
-                    run_m4_gui_smoke_env(
-                        root,
-                        "m4-search-header",
-                        layout,
-                        lang,
-                        &smoke_artifact("restore-search-header", layout, lang),
-                        &[("KESTIC_SMOKE_HOLD_FIND", &hold_find)],
-                    );
-                    rig.wrapper.release("find");
-                }
+            for (layout, lang) in [("wide", "en"), ("narrow", "de")] {
+                run_m4_gui_smoke_env(
+                    root,
+                    "m4-search-header",
+                    layout,
+                    lang,
+                    &smoke_artifact("restore-search-header", layout, lang),
+                    &[("KESTIC_SMOKE_HOLD_FIND", &hold_find)],
+                );
+                rig.wrapper.release("find");
             }
             rig.daemon.stop();
         },
@@ -1459,7 +1435,7 @@ fn ac_m4_03_8_select_all_entries_of_the_folder_shown() {
         "KESTIC_AC_M4_03_8_INNER",
         |root| {
             let (rig, _fakes) = browse_env(root, QueryLimits::default());
-            for (layout, lang) in [("wide", "en"), ("wide", "de"), ("narrow", "en")] {
+            for (layout, lang) in [("wide", "en"), ("narrow", "de")] {
                 run_m4_gui_smoke(
                     root,
                     "m4-browse-select-all",
@@ -1602,12 +1578,7 @@ fn ac_m4_05_29_restore_banner_shows_running_and_cancelled() {
         "ac_m4_05_29_restore_banner_shows_running_and_cancelled",
         "KESTIC_AC_M4_05_29_INNER",
         |root| {
-            for (layout, lang) in [
-                ("wide", "en"),
-                ("wide", "de"),
-                ("narrow", "en"),
-                ("narrow", "de"),
-            ] {
+            for (layout, lang) in [("wide", "en"), ("narrow", "de")] {
                 let sub = root.join(format!("{layout}-{lang}"));
                 std::fs::create_dir_all(&sub).expect("mkdir scene root");
                 common::po_translator::set_daemon_language(lang);

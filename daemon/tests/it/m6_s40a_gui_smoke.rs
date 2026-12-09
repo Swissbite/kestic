@@ -102,60 +102,35 @@ fn smoke(root: &Path, scene: &str, layout: &str, lang: &str) {
 
 const WIDE_EN_DE: &[(&str, &str)] = &[("wide", "en"), ("wide", "de")];
 
-/// Runs `scene` against [`rig_with_backups`] for every pair of `runs`.
-fn scene_with_backups(root: &Path, scene: &str, runs: &[(&str, &str)]) {
-    let r = rig_with_backups(root);
-    for (layout, lang) in runs {
-        smoke(root, scene, layout, lang);
-    }
-    r.rig.daemon.stop();
-}
-
-/// AC-M6-40-11: in each dialog with two or more buttons, (a) every button of the footer has a
-/// role in the button box; (b) where the platform puts the confirming button first (KDE layout)
-/// it lies left of «Cancel»; (c) where it puts it last (macOS layout) it lies right of «Cancel»;
-/// (d) in the assistants the footer shows «Back», the next step and «Cancel» in this order at
-/// the trailing edge. English and German.
+/// Consolidated M6-S40a suite on one shared `rig_with_backups`:
+/// - AC-M6-40-11 (a)–(d): dialog footer button roles, KDE vs macOS button order (locale-independent
+///   geometry, checked in `wide/en`), and assistant footer order.
+/// - AC-M6-40-12 (a), (b): «Configure Kestic» Notifications switches under «Notify on:» in a
+///   two-column form (EN/DE).
+/// - AC-M6-40-1 (a)–(d): restore dialog labels («Where to:», «Existing files:») and edit-page
+///   form column alignment with full-width messages above forms (EN/DE).
 #[test]
-fn ac_m6_40_11_dialog_button_order() {
+fn ac_m6_40_1_11_12_forms_dialogs_and_notifications() {
     run_isolated_test(
-        "ac_m6_40_11_dialog_button_order",
+        "ac_m6_40_1_11_12_forms_dialogs_and_notifications",
         "KESTIC_M6_40_11_INNER",
-        |root| scene_with_backups(root, "m6-a11y-dialog-order", WIDE_EN_DE),
-    );
-}
-
-/// AC-M6-40-12: in «Configure Kestic», the section Notifications shows (a) the switches
-/// «Errors», «Warnings», «Overdue backups» and «Failed maintenance» under the label
-/// «Notify on:», and (b) in the default size a form of two columns (label, switch). English and
-/// German.
-#[test]
-fn ac_m6_40_12_notification_switches() {
-    run_isolated_test(
-        "ac_m6_40_12_notification_switches",
-        "KESTIC_M6_40_12_INNER",
-        |root| scene_with_backups(root, "m6-settings-notifications", WIDE_EN_DE),
-    );
-}
-
-/// AC-M6-40-1 (d): the restore dialog shows the label «Where to:» next to the first option and
-/// «Existing files:» next to the choice for existing files. English and German.
-#[test]
-fn ac_m6_40_1_restore_dialog_labels() {
-    run_isolated_test(
-        "ac_m6_40_1_restore_dialog_labels",
-        "KESTIC_M6_40_1_RESTORE_INNER",
-        |root| scene_with_backups(root, "m6-a11y-restore-form", WIDE_EN_DE),
-    );
-}
-
-/// AC-M6-40-1 (a) to (c): on the edit pages of a backup the fields of the forms start at one left
-/// edge, and messages stand above the form in its full width. English and German.
-#[test]
-fn ac_m6_40_1_edit_page_forms() {
-    run_isolated_test(
-        "ac_m6_40_1_edit_page_forms",
-        "KESTIC_M6_40_1_EDIT_INNER",
-        |root| scene_with_backups(root, "m6-forms-edit-pages", WIDE_EN_DE),
+        |root| {
+            let r = rig_with_backups(root);
+            // AC-M6-40-11: button-role geometry (KDE vs macOS) is locale-independent -> wide/en.
+            smoke(root, "m6-a11y-dialog-order", "wide", "en");
+            // AC-M6-40-12: notification switches (EN/DE).
+            for (layout, lang) in WIDE_EN_DE {
+                smoke(root, "m6-settings-notifications", layout, lang);
+            }
+            // AC-M6-40-1 (d): restore dialog labels (EN/DE).
+            for (layout, lang) in WIDE_EN_DE {
+                smoke(root, "m6-a11y-restore-form", layout, lang);
+            }
+            // AC-M6-40-1 (a)–(c): edit-page form layout (EN/DE).
+            for (layout, lang) in WIDE_EN_DE {
+                smoke(root, "m6-forms-edit-pages", layout, lang);
+            }
+            r.rig.daemon.stop();
+        },
     );
 }

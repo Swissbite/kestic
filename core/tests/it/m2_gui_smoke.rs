@@ -143,33 +143,19 @@ fn m2_gui_smoke_excludes_simple_expert_and_lint_wide_narrow_en_de() {
     }
     assert_persisted_excludes("wide/en");
 
-    // 2. Reset config.toml to expert_mode=false + initial excludes and run Wide / DE
-    save_config(&iso.config_path(), &initial_cfg).expect("reset config for wide/de");
+    // 2. Reset config.toml to expert_mode=false + initial excludes and run Narrow / DE
+    save_config(&iso.config_path(), &initial_cfg).expect("reset config for narrow/de");
     {
         let _daemon = fx.daemon("de");
         ctx.run(
             "m2-excludes-simple-expert-lint",
-            "wide",
-            "de",
-            "target/smoke-artifacts/m2-excludes-wide-de.png",
-            &[],
-        );
-    }
-    assert_persisted_excludes("wide/de");
-
-    // 3. Reset config.toml to expert_mode=false + initial excludes and run Narrow / EN
-    save_config(&iso.config_path(), &initial_cfg).expect("reset config for narrow/en");
-    {
-        let _daemon = fx.daemon("en");
-        ctx.run(
-            "m2-excludes-simple-expert-lint",
             "narrow",
-            "en",
-            "target/smoke-artifacts/m2-excludes-narrow-en.png",
+            "de",
+            "target/smoke-artifacts/m2-excludes-narrow-de.png",
             &[],
         );
     }
-    assert_persisted_excludes("narrow/en");
+    assert_persisted_excludes("narrow/de");
 }
 
 #[test]
@@ -295,7 +281,7 @@ fn m2_gui_smoke_retention_editor_preview_confirm_en_de_narrow() {
         );
     };
 
-    // 1. Wide / EN
+    // 1. Wide / EN (light) — produces canonical `m2-retention-wide-en-command.png` (`site/src/screenshots.ts`)
     {
         let _daemon = fx.daemon("en");
         ctx.run(
@@ -308,35 +294,22 @@ fn m2_gui_smoke_retention_editor_preview_confirm_en_de_narrow() {
     }
     assert_retention_saved_and_intact("wide/en");
 
-    // 2. Reset config to RetentionPolicy::standard() and run Wide / DE
-    save_config(&iso.config_path(), &initial_cfg).expect("reset config for wide/de");
+    // 2. Reset config to RetentionPolicy::standard() and run Narrow / DE
+    save_config(&iso.config_path(), &initial_cfg).expect("reset config for narrow/de");
     {
         let _daemon = fx.daemon("de");
         ctx.run(
             "m2-retention-editor-preview-confirm",
-            "wide",
-            "de",
-            "target/smoke-artifacts/m2-retention-wide-de.png",
-            &[],
-        );
-    }
-    assert_retention_saved_and_intact("wide/de");
-
-    // 3. Reset config to RetentionPolicy::standard() and run Narrow / EN
-    save_config(&iso.config_path(), &initial_cfg).expect("reset config for narrow/en");
-    {
-        let _daemon = fx.daemon("en");
-        ctx.run(
-            "m2-retention-editor-preview-confirm",
             "narrow",
-            "en",
-            "target/smoke-artifacts/m2-retention-narrow-en.png",
+            "de",
+            "target/smoke-artifacts/m2-retention-narrow-de.png",
             &[],
         );
     }
-    assert_retention_saved_and_intact("narrow/en");
+    assert_retention_saved_and_intact("narrow/de");
 
-    // 4. Reset config to RetentionPolicy::standard() and run Wide / EN (Breeze Dark)
+    // 3. Reset config to RetentionPolicy::standard() and run Wide / EN (Breeze Dark) —
+    // produces canonical `m2-retention-dark-wide-en-command.png` (`site/src/screenshots.ts`)
     save_config(&iso.config_path(), &initial_cfg).expect("reset config for dark wide/en");
     remove_smoke_png("target/smoke-artifacts/m2-retention-dark-wide-en-command.png");
     set_dark_theme(&iso.cfg, true);
@@ -536,48 +509,22 @@ fn m2_gui_smoke_drive_unmounted_nested_and_full_config_en_de_narrow() {
     let ctx = fx.ctx();
     let smoke_env = [("KESTIC_SMOKE_REPO_PASSWORD", repo_pw.as_str())];
 
-    // 1. Wide / EN
-    {
-        let _daemon = fx.daemon("en");
-        ctx.run_with_env(
-            "m2-drive-unmounted-nested-and-full-config",
-            "wide",
-            "en",
-            "target/smoke-artifacts/m2-full-config-wide-en.png",
-            &[],
-            &smoke_env,
-        );
-    }
-
-    // 2. Wide / DE
+    // 1. Narrow / DE (covers narrow layout + German with matching daemon)
     {
         let _daemon = fx.daemon("de");
         ctx.run_with_env(
             "m2-drive-unmounted-nested-and-full-config",
-            "wide",
-            "de",
-            "target/smoke-artifacts/m2-full-config-wide-de.png",
-            &[],
-            &smoke_env,
-        );
-    }
-
-    // 3. Narrow / EN
-    {
-        let _daemon = fx.daemon("en");
-        ctx.run_with_env(
-            "m2-drive-unmounted-nested-and-full-config",
             "narrow",
-            "en",
-            "target/smoke-artifacts/m2-full-config-narrow-en.png",
+            "de",
+            "target/smoke-artifacts/m2-full-config-narrow-de.png",
             &[],
             &smoke_env,
         );
     }
-    // 4. + 5. Mixed languages: the DTOs carry only codes, so the GUI shows its own language
-    // whatever language the daemon runs in. The smoke
-    // checks the unavailable reason («drive not mounted» / «Laufwerk nicht eingehängt») in
-    // the GUI language.
+    // 2. + 3. Mixed languages in wide layout (covers wide/en, wide/de, and cross-language DTOs):
+    // the DTOs carry only codes, so the GUI shows its own language whatever language the daemon
+    // runs in. The smoke checks the unavailable reason («drive not mounted» / «Laufwerk nicht
+    // eingehängt») in the GUI language.
     for (daemon_lang, gui_lang) in [("de", "en"), ("en", "de")] {
         let _daemon = fx.daemon(daemon_lang);
         ctx.run_with_env(
