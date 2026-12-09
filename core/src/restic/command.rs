@@ -445,8 +445,8 @@ fn quote_ansi_c_inner(raw: &str) -> String {
             '\'' => out.push_str("\\'"),
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
-            '\u{2028}' => out.push_str("\\u2028"),
-            '\u{2029}' => out.push_str("\\u2029"),
+            '\u{2028}' => out.push_str("\\xe2\\x80\\xa8"),
+            '\u{2029}' => out.push_str("\\xe2\\x80\\xa9"),
             _ => out.push(ch),
         }
     }

@@ -910,6 +910,8 @@ fn enclosing_key_quote_start(
         (b.len(), "\\\"")
     } else if let Some(b) = before_key.strip_suffix('"') {
         (b.len(), "\"")
+    } else if let Some(b) = before_key.strip_suffix("$'") {
+        (b.len(), "'")
     } else {
         let b = before_key.strip_suffix('\'')?;
         (b.len(), "'")

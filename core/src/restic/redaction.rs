@@ -766,19 +766,54 @@ pub(crate) fn find_json_escaped_multiline_close(slice: &str) -> Option<usize> {
 }
 
 /// Byte length of an ANSI-C `$'...'` quoted value at the start of `value` (`\` escapes the next
-/// character; ends at an unescaped `'` or a line break).
+/// character; handles JSON-escaped `\\'` inside JSON strings and ends at an unescaped `'` or a
+/// line break).
 fn ansi_c_quoted_value_end(value: &str) -> usize {
+    let bytes = value.as_bytes();
     let mut i = 2;
-    while i < value.len() {
-        let Some(ch) = value[i..].chars().next() else {
-            break;
-        };
-        if matches!(ch, '\n' | '\r') {
+    while i < bytes.len() {
+        let b = bytes[i];
+        if matches!(b, b'\n' | b'\r') {
             return i;
         }
-        if ch == '\\' {
-            i += 1;
-            if let Some(next) = value[i..].chars().next() {
+        if b == b'\\' {
+            let mut bs = 1;
+            while bytes.get(i + bs) == Some(&b'\\') {
+                bs += 1;
+            }
+            if bytes.get(i + bs) == Some(&b'\'') {
+                if bs % 2 == 1 {
+                    i += bs + 1;
+                    continue;
+                }
+                if bs % 4 == 2 {
+                    let after_quote = &value[i + bs + 1..];
+                    let line_after = after_quote
+                        .split(['\n', '\r'])
+                        .next()
+                        .unwrap_or(after_quote);
+                    let boundary_after = line_after
+                        .chars()
+                        .next()
+                        .is_none_or(|c| matches!(c, '"' | '\\') || is_quote_boundary(c));
+                    if !boundary_after {
+                        i += bs + 1;
+                        continue;
+                    }
+                    let json_end = find_unescaped_json_string_end(line_after);
+                    if json_end < line_after.len()
+                        && count_single_quotes(&line_after[..json_end]) % 2 == 1
+                    {
+                        i += bs + 1;
+                        continue;
+                    }
+                }
+                return i + bs + 1;
+            }
+            i += bs;
+            if bs % 2 == 1
+                && let Some(next) = value[i..].chars().next()
+            {
                 if matches!(next, '\n' | '\r') {
                     return i;
                 }
@@ -786,9 +821,12 @@ fn ansi_c_quoted_value_end(value: &str) -> usize {
             }
             continue;
         }
-        if ch == '\'' {
+        if b == b'\'' {
             return i + 1;
         }
+        let Some(ch) = value[i..].chars().next() else {
+            break;
+        };
         i += ch.len_utf8();
     }
     value.len()

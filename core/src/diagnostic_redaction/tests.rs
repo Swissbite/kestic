@@ -1223,4 +1223,41 @@ fn issue_548_ansi_c_quoted_secrets_redact_completely() {
             "AC-M7-425-2: ANSI-C rclone pass leaked or corrupted suffix for {pw:?}:\n{rclone_out}"
         );
     }
+
+    for json_raw in [
+        r#"{"cmd":"-o sftp.pass=$'a\\'b\\nSecretTail99'","msg":"don't"}"#,
+        r#"{"cmd":"-o sftp.pass=$'a\\' b\\nSecretTail99'","msg":"don't"}"#,
+        r#"{"cmd":"rclone::sftp,pass=$'a\\'b\\nSecretTail99':/srv","msg":"don't"}"#,
+        r#"{"cmd":"env AWS_SECRET_ACCESS_KEY=$'a\\'b\\nSecretTail99' restic","msg":"don't"}"#,
+    ] {
+        let out = redact_diagnostic_text(json_raw, &[]);
+        assert!(
+            !out.contains("SecretTail99"),
+            "AC-M7-425-2: JSON-escaped ANSI-C value leaked tail for {json_raw}:\n{out}"
+        );
+        assert!(
+            out.contains(r#""msg":"don't""#),
+            "AC-M7-425-2: JSON sibling field corrupted for {json_raw}:\n{out}"
+        );
+    }
+
+    let trailing_bs = format!(
+        "cmd -o sftp.pass={} --json --tag 'bar'",
+        quote_shell("my\nSecretTail99\\")
+    );
+    let trailing_out = redact_diagnostic_text(&trailing_bs, &[]);
+    assert!(
+        !trailing_out.contains("SecretTail99") && trailing_out.ends_with("--json --tag 'bar'"),
+        "AC-M7-425-2: ANSI-C secret ending in backslash corrupted trailing args:\n{trailing_out}"
+    );
+
+    let whole_opt = format!(
+        "cmd -o {} --json backup /ok",
+        quote_shell("sftp.pass=My SecretTail99\nline2")
+    );
+    let whole_out = redact_diagnostic_text(&whole_opt, &[]);
+    assert!(
+        !whole_out.contains("SecretTail99") && whole_out.ends_with("' --json backup /ok"),
+        "AC-M7-425-2: whole-quoted ANSI-C option leaked or dropped trailing args:\n{whole_out}"
+    );
 }
