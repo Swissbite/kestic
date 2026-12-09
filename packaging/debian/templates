@@ -1,0 +1,22 @@
+Template: kestic/add-apt-source
+Type: boolean
+Default: true
+Description: Add the official Kestic APT repository for automatic updates?
+ If you accept, Kestic configures a signed APT source under
+ /etc/apt/sources.list.d/kestic.sources so that apt and KDE Discover can
+ deliver future updates and show application metadata (icon, screenshots,
+ and release notes).
+ .
+ Only the official Kestic signing key (/usr/share/keyrings/kestic-archive-keyring.gpg)
+ is trusted for this repository. You can change this setting at any time
+ with "sudo dpkg-reconfigure kestic".
+Description-de.UTF-8: Offizielle Kestic-APT-Quelle für automatische Updates einrichten?
+ Wenn Sie zustimmen, richtet Kestic eine signierte APT-Quelle unter
+ /etc/apt/sources.list.d/kestic.sources ein, sodass apt und KDE Discover
+ künftige Updates bereitstellen sowie App-Metadaten (Symbol,
+ Bildschirmfotos und Versionshinweise) anzeigen können.
+ .
+ Für diese Quelle wird ausschliesslich der offizielle Kestic-Signierschlüssel
+ (/usr/share/keyrings/kestic-archive-keyring.gpg) als vertrauenswürdig
+ eingetragen. Sie können diese Einstellung jederzeit mit
+ «sudo dpkg-reconfigure kestic» ändern.
