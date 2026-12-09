@@ -73,20 +73,27 @@ impl KeyFlowMark {
 
 impl Drop for KeyFlowMark {
     fn drop(&mut self) {
-        let has_pending = {
+        let (has_pending_restore, has_queued_backups) = {
             let mut guard = self.shared.lock_unpoisoned();
             guard.claims.key_flow_destinations.remove(&self.dest_id);
-            guard
+            let pending_restore = guard
                 .ephemeral
                 .pending_restores
                 .iter()
-                .any(|p| p.run.destination_id() == &self.dest_id)
+                .any(|p| p.run.destination_id() == &self.dest_id);
+            let queued_backups = !guard.ephemeral.queued_backups.is_empty();
+            (pending_restore, queued_backups)
         };
-        if has_pending {
+        if has_pending_restore || has_queued_backups {
             let shared = Arc::clone(&self.shared);
             let dest_id = self.dest_id.clone();
             std::thread::spawn(move || {
-                super::restore::runner::start_pending_restores(&shared, &dest_id);
+                if has_pending_restore {
+                    super::restore::runner::start_pending_restores(&shared, &dest_id);
+                }
+                if has_queued_backups {
+                    super::destination::availability::drain_queued_backups_async(&shared);
+                }
             });
         }
     }
@@ -296,6 +303,8 @@ pub(crate) fn activate_recovery_kit_unlocked(
     if let Err(e) = flow.finish() {
         eprintln!("kestic-daemon: could not remove the key flow record: {e}");
     }
+    drop(flow);
+    drop(session);
     Ok(shared.lock_unpoisoned().state_publication())
 }
 
@@ -537,6 +546,7 @@ pub(super) fn inspect_key_flow_files(shared: &Arc<Mutex<DaemonCore>>) {
             Some(rec) if rec.kind == FlowKind::ConnectRecoveryPassphrase => {
                 config.destination(&found.destination).is_some()
             }
+            Some(rec) if rec.kind == FlowKind::ChangePassword => false,
             Some(rec) => rec
                 .new_id
                 .as_deref()
@@ -554,6 +564,13 @@ pub(super) fn inspect_key_flow_files(shared: &Arc<Mutex<DaemonCore>>) {
             );
             continue;
         }
+        if record.is_some_and(|r| r.kind == FlowKind::ChangePassword) {
+            eprintln!(
+                "kestic-daemon: a password change key flow on destination {} was interrupted before completion",
+                found.destination.as_str()
+            );
+            continue;
+        }
         eprintln!(
             "kestic-daemon: a key flow on destination {} was interrupted; its recovery kit is possibly not active",
             found.destination.as_str()
@@ -565,10 +582,43 @@ pub(super) fn inspect_key_flow_files(shared: &Arc<Mutex<DaemonCore>>) {
     }
 }
 
-/// Removes `key_id` from the repository of `dest_id`. Only the key recorded as due for removal
-/// is accepted, by its full ID. The stored key stays and is proven right before the removal, and
-/// the recorded kit, when listed, must stay listed. A key that is already gone only clears the
-/// record.
+/// Collects the keys recorded on `dest` that are listed in `keys` and must stay intact while
+/// `removing_id` is removed: the active recovery kit key as well as any parallel pending-removal
+/// slot that belongs to another key.
+pub(super) fn present_staying_keys<'a>(
+    dest: &'a Destination,
+    keys: &KeyList,
+    removing_id: &str,
+) -> Vec<&'a str> {
+    let mut staying = Vec::new();
+    for id in [
+        dest.recovery_kit_key(),
+        dest.pending_kit_removal().map(|p| p.key_id.as_str()),
+        dest.daily_key_pending_removal
+            .as_ref()
+            .map(|p| p.key_id.as_str()),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if id != removing_id && keys.get(id).is_some() && !staying.contains(&id) {
+            staying.push(id);
+        }
+    }
+    staying
+}
+
+/// Which pending-removal slot `RemoveKey` is cleaning up.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PendingSlot {
+    RecoveryKit,
+    DailyKey,
+}
+
+/// Removes `key_id` from the repository of `dest_id`. Only a key recorded as due for removal
+/// (`recovery_kit_pending_removal` or `daily_key_pending_removal`) is accepted, by its full ID.
+/// The stored key stays and is proven right before the removal, and the recorded kit, when listed,
+/// must stay listed. A key that is already gone only clears its record.
 pub(crate) fn remove_key_unlocked(
     shared: &Arc<Mutex<DaemonCore>>,
     dest_id: &str,
@@ -576,18 +626,26 @@ pub(crate) fn remove_key_unlocked(
 ) -> Result<StatePublication, KesticServiceErr> {
     let id =
         DestinationId::parse(dest_id).map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
-    let mut pending: Option<PendingKeyRemoval> = None;
-    let (session, runtime_dir) =
-        KeyFlowSession::open(shared, &id, |dest| match dest.pending_kit_removal() {
-            Some(recorded) if recorded.key_id.as_str() == key_id => {
-                pending = Some(recorded.clone());
-                Ok(())
-            }
-            _ => Err(KesticServiceErr::InvalidInput(
+    let mut pending: Option<(PendingSlot, PendingKeyRemoval)> = None;
+    let (session, runtime_dir) = KeyFlowSession::open(shared, &id, |dest| {
+        if let Some(recorded) = dest.pending_kit_removal()
+            && recorded.key_id.as_str() == key_id
+        {
+            pending = Some((PendingSlot::RecoveryKit, recorded.clone()));
+            Ok(())
+        } else if let Some(recorded) = &dest.daily_key_pending_removal
+            && recorded.key_id.as_str() == key_id
+            && dest.recovery_kit_key() != Some(key_id)
+        {
+            pending = Some((PendingSlot::DailyKey, recorded.clone()));
+            Ok(())
+        } else {
+            Err(KesticServiceErr::InvalidInput(
                 "only the key recorded as due for removal can be removed".to_owned(),
-            )),
-        })?;
-    let Some(pending) = pending else {
+            ))
+        }
+    })?;
+    let Some((slot, pending)) = pending else {
         return Err(KesticServiceErr::Internal(
             "no key due for removal".to_owned(),
         ));
@@ -597,19 +655,48 @@ pub(crate) fn remove_key_unlocked(
     let keys = flow.stored_keys().map_err(|e| key_flow_err(&e))?;
     let removal = if keys.get(key_id).is_none() {
         Ok(())
+    } else if slot == PendingSlot::DailyKey && keys.current().id.as_str() == key_id {
+        super::change_password::clear_daily_pending_removal(shared, dest, key_id);
+        drop(flow);
+        drop(session);
+        let pub_state = shared.lock_unpoisoned().state_publication();
+        pub_state.publish();
+        return Err(removal_refused(
+            "the recorded key is currently active and cannot be removed".to_owned(),
+        ));
     } else {
-        let role = ExpectedRole::RecoveryKey {
-            owner: &pending.owner,
-            created: &pending.created,
+        let role = match slot {
+            PendingSlot::RecoveryKit => ExpectedRole::RecoveryKey {
+                owner: &pending.owner,
+                created: &pending.created,
+            },
+            PendingSlot::DailyKey => ExpectedRole::OldDailyKey {
+                owner: &pending.owner,
+                created: &pending.created,
+            },
         };
-        let present: Vec<&str> = dest
-            .recovery_kit_key()
-            .filter(|kit| keys.get(kit).is_some())
-            .into_iter()
-            .collect();
+        let present = present_staying_keys(dest, &keys, key_id);
         flow.remove_pending_key(key_id, &role, &present)
     };
-    settle_removal(shared, &flow, dest, key_id, removal).map_err(|e| key_flow_err(&e))?;
+    match slot {
+        PendingSlot::RecoveryKit => {
+            settle_removal(shared, &flow, dest, key_id, removal).map_err(|e| key_flow_err(&e))?;
+        }
+        PendingSlot::DailyKey => {
+            let gone = match &removal {
+                Ok(()) => true,
+                Err(KeyFlowError::StayingKeyLost) => false,
+                Err(_) => flow.stored_keys().is_ok_and(|k| k.get(key_id).is_none()),
+            };
+            if gone {
+                super::change_password::clear_daily_pending_removal(shared, dest, key_id);
+            } else {
+                removal.map_err(|e| key_flow_err(&e))?;
+            }
+        }
+    }
+    drop(flow);
+    drop(session);
     Ok(shared.lock_unpoisoned().state_publication())
 }
 
@@ -644,5 +731,57 @@ mod tests {
             "another repository"
         );
         assert!(!kit_still_applies(&original, None), "removed");
+    }
+
+    /// AC-M7-386-6: dropping `KeyFlowMark` drains `ephemeral.queued_backups` even when a pending
+    /// restore is also waiting on the destination (no stranded queued backups).
+    #[test]
+    fn ac_m7_386_6_key_flow_mark_drop_drains_queued_backups_alongside_pending_restore() {
+        use crate::service::state::DaemonRunConfig;
+        use kestic_core::model::{BackupId, ResticProvider};
+        use kestic_core::secrets::InMemorySecretStore;
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let cfg = DaemonRunConfig {
+            config_path: Some(dir.path().join("config.toml")),
+            state_dir: Some(dir.path().join("state")),
+            kestic_binary: Some(dir.path().join("kestic-missing")),
+            secret_store: Some(Arc::new(InMemorySecretStore::new())),
+            enable_system_monitors: false,
+            enable_scheduler: false,
+            ..Default::default()
+        };
+        let mut core = DaemonCore::new(&cfg).expect("daemon core");
+        core.window_active = true;
+        core.config.restic_provider = ResticProvider::Custom {
+            path: dir.path().join("restic-missing"),
+        };
+        let dest = Destination::new(
+            "Repo",
+            DestinationKind::Local {
+                path: dir.path().join("repo"),
+            },
+        )
+        .expect("dest");
+        let shared = Arc::new(Mutex::new(core));
+        let mark = {
+            let mut guard = shared.lock_unpoisoned();
+            let mark = KeyFlowMark::new(&mut guard, &shared, &dest.id);
+            guard
+                .ephemeral
+                .enqueue_backup(BackupId::parse("aaaaaaaa").expect("bid"));
+            guard.push_test_pending_restore(dest, &dir.path().join("restore-target"));
+            mark
+        };
+        drop(mark);
+        kestic_test_support::wait::wait_until_within(
+            std::time::Duration::from_secs(5),
+            "KeyFlowMark::drop drains both pending_restores and queued_backups",
+            || {
+                let guard = shared.lock_unpoisoned();
+                guard.ephemeral.pending_restores.is_empty()
+                    && guard.ephemeral.queued_backups.is_empty()
+            },
+        );
     }
 }

@@ -45,7 +45,8 @@ use kestic_daemon::dbus_api::{
     BackendSecrets, ConnectionTestResultDto, KesticDbusError, KitActivation,
 };
 use kestic_i18n::codes::{
-    ConnectionNoteCode, ConnectionTestCode, DestinationUpdateOutcome, ErrorKind, ServiceErrorCode,
+    ConnectionNoteCode, ConnectionTestCode, DestinationUpdateOutcome, ErrorKind, KeyFlowCode,
+    ServiceErrorCode,
 };
 use kestic_i18n::messages::{self, Message};
 use std::path::{Path, PathBuf};
@@ -824,6 +825,49 @@ impl qobject::KesticApp {
                     ));
                 }
                 (updated, String::new())
+            },
+        )
+    }
+
+    /// Changes the everyday repository password of `dest_id` via `ChangeRepositoryPassword`.
+    /// Replies via `daemonCallDone(req, ok, result)`:
+    /// - `(true, "changed")` on full success,
+    /// - `(true, "old_key_kept")` when the new password is active & saved but the old key remains
+    ///   in `daily_key_pending_removal`,
+    /// - `(false, "<localized error>")` when no change took effect.
+    pub(super) fn change_repository_password(
+        self: Pin<&mut Self>,
+        dest_id: &QString,
+        new_pw: &QString,
+    ) -> i32 {
+        let (dest_id, new_pw) = (dest_id.to_string(), new_pw.to_string());
+        self.request_daemon_with(
+            Lane::slow(&format!("password:{dest_id}")),
+            move |client| client.change_repository_password(&dest_id, &new_pw),
+            |_| false,
+            |mut app, result| match result {
+                Ok(Ok(())) => {
+                    request_refresh();
+                    app.as_mut().show_action_error("");
+                    (true, "changed".to_owned())
+                }
+                Ok(Err(err)) => {
+                    let dbus_err = KesticDbusError::from(err);
+                    let text = dbus_error_text(&dbus_err);
+                    app.as_mut().show_action_error("");
+                    if let KesticDbusError::KeyFlowFailed(ref code) = dbus_err
+                        && KeyFlowCode::parse(code) == Some(KeyFlowCode::OldDailyKeyKept)
+                    {
+                        request_refresh();
+                        return (true, "old_key_kept".to_owned());
+                    }
+                    (false, text)
+                }
+                Err(_) => {
+                    let text = daemon_unavailable_text();
+                    app.as_mut().show_action_error("");
+                    (false, text)
+                }
             },
         )
     }

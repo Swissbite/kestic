@@ -15,6 +15,7 @@ Item {
     readonly property alias showCommandDialog: showCommandDialog
     readonly property alias handbookUrlDialog: handbookUrlDialog
     readonly property alias updatePasswordDialog: updatePasswordDialog
+    readonly property alias changeRepoPasswordDialog: changeRepoPasswordDialog
     readonly property alias renameBackupDialog: renameBackupDialog
     readonly property alias removeBackupDialog: removeBackupDialog
     readonly property alias removeDestinationDialog: removeDestinationDialog
@@ -44,6 +45,12 @@ Item {
         appBackend: host.appBackend
         destId: host.rootWindow.pwdDialogDestId
         destName: host.rootWindow.pwdDialogDestName
+    }
+
+    ChangeRepoPasswordDialog {
+        id: changeRepoPasswordDialog
+        rootWindow: host.rootWindow
+        appBackend: host.appBackend
     }
 
     RenameBackupDialog {

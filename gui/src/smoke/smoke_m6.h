@@ -265,6 +265,7 @@ int check_wizard_kit_submitting(QQuickWindow* w, QObject* wizard, QQuickItem* ne
 int check_kit_page_activating(QQuickWindow* w, QQuickItem* activate,
     const QString& lang, const QString& out_path);
 int kit_removable_media_checks(QQuickWindow* w, const QString& lang, const QString& out_path);
+int change_password_checks(QQuickWindow* w, const QString& lang, const QString& out_path);
 
 // M6-S01 onboarding wizard scenes (in smoke_m6_onboarding.cpp); -1 for another scene.
 int onboarding_scene_checks(QQuickWindow* w, const QString& scene, const QString& lang, const QString& out_path);

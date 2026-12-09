@@ -479,6 +479,14 @@ pub(crate) mod qobject {
         ) -> i32;
 
         #[qinvokable]
+        #[cxx_name = "changeRepositoryPassword"]
+        fn change_repository_password(
+            self: Pin<&mut KesticApp>,
+            dest_id: &QString,
+            new_pw: &QString,
+        ) -> i32;
+
+        #[qinvokable]
         #[cxx_name = "trustHostKey"]
         fn trust_host_key(self: Pin<&mut KesticApp>, host_key_id: &QString) -> i32;
 

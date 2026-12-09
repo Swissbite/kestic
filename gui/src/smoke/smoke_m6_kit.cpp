@@ -771,6 +771,7 @@ void run_kit_scene(QQuickWindow* window, const QString& scene, const std::shared
         { "m6-kit-renew-cancel", kit_renew_cancel_checks },
         { "m6-kit-renew-kept", kit_renew_kept_checks },
         { "m6-kit-removable-media", kit_removable_media_checks },
+        { "m6-kit-change-password", change_password_checks },
         { "m6-kit-connect-summary", connect_summary_checks },
         { "m6-kit-found-none", found_none_checks },
         { "m6-kit-found-backups", found_checks },
