@@ -609,10 +609,14 @@ Kirigami.ScrollablePage {
                         required property string rawLine
                         required property string accessibleText
 
+                        readonly property bool isDarkBackground: Kirigami.ColorUtils.brightnessForColor(Kirigami.Theme.backgroundColor) === Kirigami.ColorUtils.Dark
+                        readonly property color errorColor: isDarkBackground
+                            ? Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.negativeTextColor, Kirigami.Theme.textColor, 0.35)
+                            : Kirigami.Theme.negativeTextColor
                         readonly property color rowColor: logRow.highlighted
                             ? Kirigami.Theme.highlightedTextColor
                             : (logRow.level === "error"
-                                ? Kirigami.Theme.negativeTextColor
+                                ? logRow.errorColor
                                 : (logRow.level === "warning" ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.textColor))
 
                         width: ListView.view.width
