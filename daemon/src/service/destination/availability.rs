@@ -256,11 +256,7 @@ pub(crate) fn refresh_availability_unlocked(
     let (should_run, destinations, backups, mount_inspector, clock, current_snapshot, deps, busy) = {
         let guard = shared.lock_unpoisoned();
         let now = guard.clock.now_utc();
-        let should_run = force
-            || match guard.probes.last_availability_check {
-                None => true,
-                Some(prev) => (now - prev) > time::Duration::seconds(AVAILABILITY_CACHE_TTL_SECS),
-            };
+        let should_run = guard.probes.availability_refresh_due(now, force);
         let busy: HashSet<DestinationId> = guard
             .config
             .destinations

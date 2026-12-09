@@ -25,7 +25,6 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::UNIX_EPOCH;
 
 fn find_deb_package() -> PathBuf {
@@ -226,11 +225,12 @@ fn unpacked_deb_root() -> &'static Path {
             let cache_dir = base.join(&key);
             let ready = cache_dir.join(".ready");
             if !ready.is_file() {
-                static NEXT: AtomicUsize = AtomicUsize::new(0);
-                let seq = NEXT.fetch_add(1, Ordering::Relaxed);
-                let staging = base.join(format!("{key}.staging.{}.{seq}", std::process::id()));
-                let staging_root = staging.join("root");
-                fs::create_dir_all(&staging_root).expect("create .deb staging dir");
+                let staging = tempfile::Builder::new()
+                    .prefix(&format!("{key}.staging."))
+                    .tempdir_in(&base)
+                    .expect("create .deb staging dir");
+                let staging_root = staging.path().join("root");
+                fs::create_dir_all(&staging_root).expect("create .deb staging root");
                 let status = Command::new("dpkg-deb")
                     .arg("-x")
                     .arg(&deb_path)
@@ -238,14 +238,13 @@ fn unpacked_deb_root() -> &'static Path {
                     .status()
                     .expect("run dpkg-deb -x");
                 assert!(status.success(), "dpkg-deb -x failed");
-                fs::write(staging.join(".ready"), b"ok").expect("write .deb ready marker");
-                match fs::rename(&staging, &cache_dir) {
-                    Ok(()) => {}
-                    Err(_) if ready.is_file() => {
-                        let _ = fs::remove_dir_all(&staging);
+                fs::write(staging.path().join(".ready"), b"ok").expect("write .deb ready marker");
+                match fs::rename(staging.path(), &cache_dir) {
+                    Ok(()) => {
+                        let _ = staging.keep();
                     }
+                    Err(_) if ready.is_file() => {}
                     Err(e) => {
-                        let _ = fs::remove_dir_all(&staging);
                         panic!(
                             "failed to install unpacked .deb cache at {}: {e}",
                             cache_dir.display()

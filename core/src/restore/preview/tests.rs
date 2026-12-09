@@ -190,6 +190,124 @@ fn folders_above_the_selection_must_be_real_folders() {
     );
 }
 
+/// AC-M4-05-25: `execute_preview` refuses files, symlinks, nested symlinks, symlink loops, and
+/// dangling symlinks above selected entries *before* launching any restic dry run.
+#[test]
+fn ac_m4_05_25_execute_preview_refuses_blocked_folders_above_before_dry_run() {
+    use crate::backup::{BackupRunError, SnapshotListAccess};
+    use crate::clock::FakeClock;
+    use crate::model::{Destination, DestinationKind};
+    use crate::provider::ResolvedRestic;
+    use crate::secrets::InMemorySecretStore;
+    use kestic_i18n::codes::RestoreOverwrite;
+    use semver::Version;
+    use time::macros::datetime;
+
+    let tmp = tempfile::TempDir::new().expect("tempdir");
+    let target = tmp.path().join("target");
+    let out = tmp.path().join("linked-docs");
+    std::fs::create_dir_all(&target).expect("mkdir target");
+    std::fs::create_dir_all(out.join("deep")).expect("mkdir out/deep");
+    std::fs::write(out.join("deep/y.txt"), "behind").expect("write behind");
+
+    let dest = Destination::new(
+        "Local",
+        DestinationKind::Local {
+            path: tmp.path().join("repo"),
+        },
+    )
+    .expect("dest");
+    let resolved = ResolvedRestic {
+        binary: tmp.path().join("no-restic"),
+        version: Version::new(0, 18, 0),
+    };
+    let store = InMemorySecretStore::default();
+    let clock = FakeClock::new(datetime!(2026-11-15 12:00 UTC));
+    let kestic_bin = tmp.path().join("kestic");
+    let access = SnapshotListAccess {
+        destination: &dest,
+        resolved: &resolved,
+        kestic_binary: &kestic_bin,
+        secret_store: &store,
+        clock: &clock,
+        extra_env: &[],
+        runtime_dir: None,
+        ssh_config: None,
+    };
+
+    let plan = RestorePlan {
+        snapshot_id: snap_id(),
+        folder: "/s".to_string(),
+        includes: vec![
+            "--include=/a.txt".to_string(),
+            "--include=/docs/deep/y.txt".to_string(),
+        ],
+    };
+    let mut t = tree(&["/a.txt", "/docs/deep/y.txt"]);
+    t.add_folders_above(Some(&[
+        "/a.txt".to_string(),
+        "/docs/deep/y.txt".to_string(),
+    ]));
+
+    let assert_refused = |expected_rel: &str, case: &str| {
+        let run = PreviewRun {
+            plan: &plan,
+            tree: &t,
+            target: &target,
+            overwrite: RestoreOverwrite::Never,
+            foreign_owner: false,
+            limit_bytes: 1 << 20,
+        };
+        let err = execute_preview(&access, &run, None)
+            .err()
+            .unwrap_or_else(|| panic!("{case}: expected InvalidTarget"));
+        match err {
+            BackupRunError::InvalidTarget { path, .. } => {
+                assert_eq!(
+                    path,
+                    target.join(expected_rel).to_string_lossy(),
+                    "AC-M4-05-25 {case}: refused path"
+                );
+            }
+            other => panic!("AC-M4-05-25 {case}: expected InvalidTarget, got {other:?}"),
+        }
+    };
+
+    // (1) symlink at docs
+    symlink(&out, target.join("docs")).expect("docs -> out");
+    assert_refused("docs", "symlink at docs");
+    std::fs::remove_file(target.join("docs")).expect("rm link");
+
+    // (2) nested symlink at docs/deep
+    std::fs::create_dir(target.join("docs")).expect("mkdir docs");
+    symlink(out.join("deep"), target.join("docs/deep")).expect("docs/deep -> out/deep");
+    assert_refused("docs/deep", "nested symlink at docs/deep");
+    std::fs::remove_dir_all(target.join("docs")).expect("rm docs");
+
+    // (3) symlink loop at docs
+    symlink("docs", target.join("docs")).expect("docs -> docs");
+    assert_refused("docs", "symlink loop at docs");
+    std::fs::remove_file(target.join("docs")).expect("rm loop");
+
+    // (4) dangling symlink at docs
+    symlink(tmp.path().join("nowhere"), target.join("docs")).expect("docs -> nowhere");
+    assert_refused("docs", "dangling symlink at docs");
+    std::fs::remove_file(target.join("docs")).expect("rm dangling");
+
+    // (5) regular file at docs
+    std::fs::write(target.join("docs"), "a file").expect("write file at docs");
+    assert_refused("docs", "file at docs");
+
+    assert_eq!(
+        std::fs::read_to_string(out.join("deep/y.txt")).expect("behind unchanged"),
+        "behind"
+    );
+    assert_eq!(
+        std::fs::read_to_string(target.join("docs")).expect("file unchanged"),
+        "a file"
+    );
+}
+
 /// AC-M4-05-25: a FIFO or Unix socket at a target file path is refused before any dry run.
 #[test]
 fn ac_m4_05_25_fifo_and_socket_at_target_are_refused() {

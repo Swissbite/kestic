@@ -165,6 +165,19 @@ fn ac_m4_05_8_only_the_selected_folder_is_restored() {
                     )
                     .expect("StartRestore");
                 assert_eq!(fx.wait_run(&run_id).run.status(), RunStatus::Ok);
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    let mode = fs::metadata(&target)
+                        .expect("target metadata")
+                        .permissions()
+                        .mode();
+                    assert_eq!(
+                        mode & 0o077,
+                        0,
+                        "{}: new restore folder must be private (0o700), got {mode:o}",
+                        v.label
+                    );
+                }
                 let written: Vec<String> = tree_contents(&target).into_keys().collect();
                 assert_eq!(
                     written,
@@ -2380,6 +2393,39 @@ fn ac_m4_05_25_refused_target_has_its_own_error_kind() {
                 dry_runs_before,
                 "target not UTF-8: refused before any dry run: {:?}",
                 dry_runs(&fx)
+            );
+            // `StartRestore` must also refuse a non-UTF-8 real path before running restic.
+            let non_utf8_start = fx
+                .start_restore(&["b.bin"], new_folder(&link), RestoreOverwrite::Never, None)
+                .expect_err("StartRestore into non-UTF-8 target must be refused");
+            assert_eq!(
+                non_utf8_start.code(),
+                kestic_i18n::codes::ServiceErrorCode::InvalidInput,
+                "StartRestore non-UTF-8 target code"
+            );
+            assert!(
+                !base.join("caf\u{FFFD}").exists(),
+                "StartRestore must not create a lossy UTF-8 replacement folder"
+            );
+            // `StartRestore` must refuse a target inside Kestic's own state folder before creating it.
+            let (_, state_dir) = common::m3::daemon_paths(root, &fx.rig.sub);
+            let in_state = state_dir.join("restored");
+            let state_start = fx
+                .start_restore(
+                    &["a.txt"],
+                    new_folder(&in_state),
+                    RestoreOverwrite::Never,
+                    None,
+                )
+                .expect_err("StartRestore into Kestic state dir must be refused");
+            assert_eq!(
+                state_start.code(),
+                kestic_i18n::codes::ServiceErrorCode::InvalidInput,
+                "StartRestore KesticData target code"
+            );
+            assert!(
+                !in_state.exists(),
+                "StartRestore into Kestic state dir must not create the target folder"
             );
             fx.rig.daemon.stop();
         },
