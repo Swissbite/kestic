@@ -725,7 +725,12 @@ fn ac_m7_425_4_rejects_non_local_urls() {
         path_at_after_user.0, "smb://nas.local/share/user@file.txt",
         "AC-M7-425-4: path filename containing @ remains intact after host"
     );
+}
 
+/// AC-M7-425-4: nested `@`, digit/slash/space, `@v1.0/` and empty-username URL passwords are
+/// stripped cleanly from `NotALocalPath` save errors.
+#[test]
+fn ac_m7_425_4_nested_and_empty_user_urls_redact_credentials() {
     for nested_url in [
         "smb://alice:1234/foo@bar/Secret123@nas.local",
         "smb://alice:p1@p2/p3/Secret123@nas.local",
@@ -755,6 +760,31 @@ fn ac_m7_425_4_rejects_non_local_urls() {
         "AC-M7-425-4: file:/ digit/slash/space password must be redacted: {}",
         single_slash_digit_space.0
     );
+
+    for (raw, expected) in [
+        ("smb://alice:pw@v1.0/Secret123@nas.local", "smb://nas.local"),
+        (
+            "smb://alice:pw@v1.0/Secret123@nas.local:445",
+            "smb://nas.local:445",
+        ),
+        ("smb://:Sec/ret123@nas.local/repo", "smb://nas.local/repo"),
+    ] {
+        let err = resolve_diagnostic_save_path(raw).expect_err("nested/empty-user URL rejected");
+        assert!(
+            !err.0.contains("Secret123"),
+            "AC-M7-425-4: error leaked Secret123 for {raw}: {}",
+            err.0
+        );
+        assert!(
+            !err.0.contains("Sec/ret123"),
+            "AC-M7-425-4: error leaked Sec/ret123 for {raw}: {}",
+            err.0
+        );
+        assert_eq!(
+            err.0, expected,
+            "AC-M7-425-4: expected host output for {raw}"
+        );
+    }
 }
 
 fn regression_report(
@@ -1018,5 +1048,68 @@ fn ac_m7_425_2_access_key_id_quote_pair_and_nested_url_redaction() {
     assert!(
         redacted.contains("https://u:***REDACTED***@h.example.org:path"),
         "AC-M7-425-2: rclone :path URL must redact password and preserve :path:\n{redacted}"
+    );
+}
+
+/// AC-M7-425-2, AC-M7-425-3: regression tests for nested `@v1.0/` pathless/spaced URLs,
+/// empty-username `/` URLs, `=` before quoted `:` fields, multiple inline TOML env entries,
+/// `B2_APPLICATION_KEY_ID` / `secret_key_id`, IPv6 rclone `:path`, underscore hosts, and space boundaries.
+#[test]
+fn ac_m7_425_2_r5_nested_url_empty_user_env_and_key_id_redaction() {
+    let input = [
+        "https://alice:pw@v1.0/Secret123@nas.local",
+        "https://alice:pw@v1.0/Secret123@nas.local:8000",
+        "https://alice:pw@v1.0/sec ret@nas.local/repo",
+        "https://:Sec/ret123@nas.local/repo",
+        r#"{"err":"msg=\"password\":\"LeakedColonEq\""}"#,
+        r#"{"err":"msg=\"password\": \"LeakedColonSpace\""}"#,
+        r#"env = [{ name = "REGION", value = "eu-central-1" }, { name = "AWS_SECRET_ACCESS_KEY", value = "LeakedInlineSec" }]"#,
+        "B2_APPLICATION_KEY_ID=B2Sec123",
+        "rclone::s3,secret_key_id=SecKey456:bucket",
+        r#"recovery_kit_key_id = "4f2a9c0b12345678""#,
+        "rclone::webdav,url=https://u:pw-Rc88@[::1]:path",
+        "https://alice:pw@rest_server/repo",
+        "https://alice:pw/sub@nas.local/repo bob@example.org/docs",
+    ]
+    .join("\n");
+
+    let redacted = redact_diagnostic_text(&input, &[]);
+    for leaked in [
+        "Secret123",
+        "sec ret",
+        "Sec/ret123",
+        "LeakedColonEq",
+        "LeakedColonSpace",
+        "LeakedInlineSec",
+        "B2Sec123",
+        "SecKey456",
+        "pw-Rc88",
+        "alice:pw",
+        "pw/sub",
+    ] {
+        assert!(
+            !redacted.contains(leaked),
+            "AC-M7-425-2: redacted output must not leak {leaked}:\n{redacted}"
+        );
+    }
+    assert!(
+        redacted.contains("eu-central-1"),
+        "AC-M7-425-2: non-secret inline env value must stay intact:\n{redacted}"
+    );
+    assert!(
+        redacted.contains(r#"recovery_kit_key_id = "4f2a9c0b12345678""#),
+        "AC-M7-425-2: recovery_kit_key_id must stay intact:\n{redacted}"
+    );
+    assert!(
+        redacted.contains("https://u:***REDACTED***@[::1]:path"),
+        "AC-M7-425-2: IPv6 rclone :path URL must preserve @[::1]:path:\n{redacted}"
+    );
+    assert!(
+        redacted.contains("https://alice:***REDACTED***@rest_server/repo"),
+        "AC-M7-425-2: underscore hostname must be preserved after redaction:\n{redacted}"
+    );
+    assert!(
+        redacted.contains("https://alice:***REDACTED***@nas.local/repo bob@example.org/docs"),
+        "AC-M7-425-2: following email/path after space must not be swallowed:\n{redacted}"
     );
 }

@@ -295,7 +295,8 @@ fn redact_secret_assignments_and_auth_with(text: &str, treat_value_as_secret: bo
                 }
                 let env_secret =
                     treat_value_as_secret || env_var_name.as_deref().is_some_and(counts_as_secret);
-                let (redacted_rest, reopened) = redact_line_with_multiline(rest, env_secret);
+                let (redacted_rest, reopened) =
+                    redact_line_with_multiline(rest, treat_value_as_secret, env_secret);
                 out.push_str(delim);
                 out.push_str(&redacted_rest);
                 out.push_str(nl);
@@ -311,7 +312,8 @@ fn redact_secret_assignments_and_auth_with(text: &str, treat_value_as_secret: bo
         }
         let env_secret =
             treat_value_as_secret || env_var_name.as_deref().is_some_and(counts_as_secret);
-        let (redacted_line, opened_multiline) = redact_line_with_multiline(line, env_secret);
+        let (redacted_line, opened_multiline) =
+            redact_line_with_multiline(line, treat_value_as_secret, env_secret);
         out.push_str(&redacted_line);
         if let Some(delim) = opened_multiline {
             multiline_delim = Some(delim);
@@ -321,26 +323,46 @@ fn redact_secret_assignments_and_auth_with(text: &str, treat_value_as_secret: bo
     out
 }
 
-fn redact_line_with_multiline(line: &str, env_secret: bool) -> (String, Option<&'static str>) {
-    if let Some((lhs_end, delim)) = opens_unclosed_multiline(line, env_secret) {
-        let redacted_lhs = redact_assignment_line(&line[..lhs_end], env_secret);
+fn redact_line_with_multiline(
+    line: &str,
+    treat_value_as_secret: bool,
+    env_secret: bool,
+) -> (String, Option<&'static str>) {
+    if let Some((lhs_end, delim)) =
+        opens_unclosed_multiline(line, treat_value_as_secret, env_secret)
+    {
+        let redacted_lhs =
+            redact_assignment_line(&line[..lhs_end], treat_value_as_secret, env_secret);
         return (
             format!("{redacted_lhs}{delim}{DIAGNOSTIC_REDACTED}"),
             Some(delim),
         );
     }
-    (redact_assignment_line(line, env_secret), None)
+    (
+        redact_assignment_line(line, treat_value_as_secret, env_secret),
+        None,
+    )
 }
 
-fn opens_unclosed_multiline(line: &str, env_secret: bool) -> Option<(usize, &'static str)> {
+fn opens_unclosed_multiline(
+    line: &str,
+    treat_value_as_secret: bool,
+    env_secret: bool,
+) -> Option<(usize, &'static str)> {
+    let mut current_env_secret = env_secret;
     for (eq_idx, _) in line.match_indices('=') {
         let Some(key) = extract_key_before_eq(&line[..eq_idx]) else {
             continue;
         };
-        if !is_assignment_secret_key(key, env_secret) {
+        let rhs = line[eq_idx + 1..].trim_start();
+        if key == "name"
+            && let Some(var_name) = extract_first_quoted_string(rhs)
+        {
+            current_env_secret = treat_value_as_secret || counts_as_secret(var_name);
+        }
+        if !is_assignment_secret_key(key, current_env_secret) {
             continue;
         }
-        let rhs = line[eq_idx + 1..].trim_start();
         let delim = if rhs.starts_with("\"\"\"") {
             "\"\"\""
         } else if rhs.starts_with("'''") {
@@ -375,24 +397,32 @@ fn find_multiline_close(slice: &str, delim: &str) -> Option<usize> {
     None
 }
 
+fn extract_first_quoted_string(rhs: &str) -> Option<&str> {
+    if let Some(after) = rhs.strip_prefix('"')
+        && let Some(end) = after.find('"')
+    {
+        return Some(&after[..end]);
+    }
+    if let Some(after) = rhs.strip_prefix('\'')
+        && let Some(end) = after.find('\'')
+    {
+        return Some(&after[..end]);
+    }
+    None
+}
+
 fn extract_toml_env_name(trimmed: &str) -> Option<String> {
+    let mut last = None;
     for (eq_idx, _) in trimmed.match_indices('=') {
         if extract_key_before_eq(&trimmed[..eq_idx]) != Some("name") {
             continue;
         }
         let rhs = trimmed[eq_idx + 1..].trim_start();
-        if let Some(after) = rhs.strip_prefix('"')
-            && let Some(end) = after.find('"')
-        {
-            return Some(after[..end].to_string());
-        }
-        if let Some(after) = rhs.strip_prefix('\'')
-            && let Some(end) = after.find('\'')
-        {
-            return Some(after[..end].to_string());
+        if let Some(val) = extract_first_quoted_string(rhs) {
+            last = Some(val.to_string());
         }
     }
-    None
+    last
 }
 
 fn is_unquoted_authorization_lhs(prefix: &str) -> bool {
@@ -510,11 +540,12 @@ fn redact_colon_secret_fields(line: &str, env_secret: bool) -> String {
     out
 }
 
-fn redact_assignment_line(line: &str, env_secret: bool) -> String {
+fn redact_assignment_line(line: &str, treat_value_as_secret: bool, env_secret: bool) -> String {
     let line_owned = redact_colon_secret_fields(line, env_secret);
     let line = line_owned.as_str();
     let mut out = String::with_capacity(line.len());
     let mut cursor = 0;
+    let mut current_env_secret = env_secret;
     while let Some(rel_eq) = line[cursor..].find('=') {
         let eq_idx = cursor + rel_eq;
         let Some(key) = extract_key_before_eq(&line[cursor..eq_idx]) else {
@@ -522,20 +553,25 @@ fn redact_assignment_line(line: &str, env_secret: bool) -> String {
             cursor = eq_idx + 1;
             continue;
         };
-        if !is_assignment_secret_key(key, env_secret) {
-            out.push_str(&line[cursor..=eq_idx]);
-            cursor = eq_idx + 1;
-            continue;
-        }
-        out.push_str(&line[cursor..=eq_idx]);
         let rhs = &line[eq_idx + 1..];
         let ws_len: usize = rhs
             .chars()
             .take_while(|c| matches!(c, ' ' | '\t'))
             .map(char::len_utf8)
             .sum();
-        out.push_str(&rhs[..ws_len]);
         let val_tail = &rhs[ws_len..];
+        if key == "name"
+            && let Some(var_name) = extract_first_quoted_string(val_tail)
+        {
+            current_env_secret = treat_value_as_secret || counts_as_secret(var_name);
+        }
+        if !is_assignment_secret_key(key, current_env_secret) {
+            out.push_str(&line[cursor..=eq_idx]);
+            cursor = eq_idx + 1;
+            continue;
+        }
+        out.push_str(&line[cursor..=eq_idx]);
+        out.push_str(&rhs[..ws_len]);
         let (replacement, consumed) = redacted_rhs_token(val_tail);
         if consumed == 0 {
             cursor = eq_idx + 1 + ws_len;
@@ -552,7 +588,7 @@ fn extract_quoted_key(trimmed: &str) -> Option<&str> {
     let valid_boundary = |before: &str| {
         before.is_empty()
             || before.chars().next_back().is_some_and(|c| {
-                c.is_whitespace() || matches!(c, ',' | ';' | '{' | '(' | '[' | '"' | '\'')
+                c.is_whitespace() || matches!(c, ',' | ';' | '{' | '(' | '[' | '"' | '\'' | '=')
             })
     };
     if let Some(before_close) = trimmed.strip_suffix("\\\"") {

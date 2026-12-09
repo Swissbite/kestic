@@ -55,14 +55,37 @@ fn is_valid_display_host(host_part: &str) -> bool {
         !host.is_empty()
             && host
                 .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-'))
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
             && !port.is_empty()
             && port.bytes().all(|b| b.is_ascii_digit())
     } else {
         host_part
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-'))
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
     }
+}
+
+fn is_real_display_host(host_part: &str) -> bool {
+    if !is_valid_display_host(host_part) {
+        return false;
+    }
+    if host_part.starts_with('[') {
+        return true;
+    }
+    let host = host_part.split_once(':').map_or(host_part, |(h, _)| h);
+    if host.eq_ignore_ascii_case("localhost") {
+        return true;
+    }
+    if !host.contains('.') {
+        return false;
+    }
+    let is_ipv4 =
+        host.split('.').count() == 4 && host.split('.').all(|octet| octet.parse::<u8>().is_ok());
+    let has_alpha_tld = host
+        .rsplit('.')
+        .next()
+        .is_some_and(|tld| !tld.is_empty() && tld.bytes().any(|b| b.is_ascii_alphabetic()));
+    is_ipv4 || has_alpha_tld
 }
 
 fn find_last_host_slash_at(slice: &str) -> Option<usize> {
@@ -99,11 +122,10 @@ pub(crate) fn address_for_display(address: &str) -> String {
     if authority.starts_with('[') && authority.contains(']') && !authority.contains('@') {
         return address.to_string();
     }
-    if let Some((user, after_colon)) = authority.split_once(':')
-        && !user.is_empty()
-    {
+    if let Some((user, after_colon)) = authority.split_once(':') {
         let digit_port = !after_colon.is_empty() && after_colon.bytes().all(|b| b.is_ascii_digit());
-        if digit_port
+        if !user.is_empty()
+            && digit_port
             && authority_end < rest.len()
             && !authority.contains('@')
             && (user.contains('.') || user.eq_ignore_ascii_case("localhost"))
@@ -113,12 +135,16 @@ pub(crate) fn address_for_display(address: &str) -> String {
         let path_tail = &rest[authority_end..];
         let slash_at = find_last_host_slash_at(path_tail).map(|r| authority_end + r);
         let trailing_at = find_trailing_host_at(path_tail).map(|r| authority_end + r);
-        let auth_host_looks_real = authority.rsplit_once('@').is_some_and(|(_, h)| {
-            is_valid_display_host(h)
-                && (h.contains('.') || h.contains(':') || h.eq_ignore_ascii_case("localhost"))
-        });
+        let auth_host_looks_real = authority
+            .rsplit_once('@')
+            .is_some_and(|(_, h)| is_real_display_host(h));
+        let path_has_subdir = path_tail
+            .strip_prefix('/')
+            .unwrap_or(path_tail)
+            .contains('/');
         if auth_host_looks_real
             && slash_at.is_none()
+            && (trailing_at.is_none() || path_has_subdir)
             && let Some(at) = authority.rfind('@')
         {
             return format!("{scheme}://{}", &rest[at + 1..]);

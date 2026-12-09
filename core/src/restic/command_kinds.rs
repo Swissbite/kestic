@@ -554,18 +554,22 @@ pub(crate) fn redact_url_passwords_with(text: &str, placeholder: &str) -> String
             && let Some((userinfo, host_part)) = authority.rsplit_once('@')
             && is_valid_url_host_or_rclone_path(host_part, userinfo)
         {
-            let host_looks_real = host_part.contains('.')
-                || host_part.contains(':')
-                || host_part.eq_ignore_ascii_case("localhost");
-            let has_slash_host_in_url =
-                find_host_slash_at(&tail[auth_end..url_end], url_end - auth_end).is_some();
+            let host_looks_real = is_real_url_host(host_part);
+            let path_tail = &tail[auth_end..url_end];
+            let has_slash_host_in_url = find_host_slash_at(path_tail, path_tail.len()).is_some();
+            let has_any_host_in_url = find_valid_host_at_in_slice(path_tail).is_some();
             let has_later_slash_host_on_line =
                 find_host_slash_at(&tail[url_end..line_end], line_end - url_end).is_some();
+            let path_has_subdir = path_tail
+                .strip_prefix('/')
+                .unwrap_or(path_tail)
+                .contains('/');
             let take_fast_path = !userinfo.contains(':')
                 || (!has_slash_host_in_url
-                    && ((auth_end < url_end && host_looks_real)
-                        || (find_valid_host_at_in_slice(&tail[auth_end..url_end]).is_none()
-                            && !has_later_slash_host_on_line)));
+                    && ((auth_end < url_end
+                        && host_looks_real
+                        && (!has_any_host_in_url || path_has_subdir))
+                        || (!has_any_host_in_url && !has_later_slash_host_on_line)));
             if take_fast_path {
                 let at_idx = userinfo.len();
                 append_redacted_userinfo(&mut out, userinfo, placeholder);
@@ -576,7 +580,6 @@ pub(crate) fn redact_url_passwords_with(text: &str, placeholder: &str) -> String
         }
         if !is_ipv6_host
             && let Some((user, after_colon)) = authority.split_once(':')
-            && !user.is_empty()
             && !is_host_like_port(user, after_colon, auth_end < url_end, glued_delim)
         {
             let all_digits =
@@ -586,11 +589,28 @@ pub(crate) fn redact_url_passwords_with(text: &str, placeholder: &str) -> String
             } else {
                 line_end
             };
-            let slash_at = find_host_slash_at(tail, line_end);
-            let host_at = find_host_at(tail, auth_end, url_end, plain_limit);
-            let best_at = match (slash_at, host_at) {
-                (Some(s), Some(h)) if s < url_end && h < url_end => Some(s.max(h)),
-                _ => slash_at.or(host_at),
+            let slash_in_url = find_host_slash_at(tail, url_end);
+            let slash_on_line = find_host_slash_at(tail, line_end);
+            let host_in_url = find_host_at(tail, auth_end, url_end, url_end);
+            let real_slash_in_url = slash_in_url.is_some_and(|s| {
+                let after = &tail[s + 1..];
+                let hlen = host_len_at(after);
+                is_real_url_host(&after[..hlen])
+            });
+            let best_at = if real_slash_in_url {
+                match (slash_in_url, host_in_url) {
+                    (Some(s), Some(h)) => Some(s.max(h)),
+                    _ => slash_in_url,
+                }
+            } else if let Some(l) = slash_on_line.filter(|&l| l >= url_end) {
+                Some(l)
+            } else {
+                match (slash_in_url, host_in_url) {
+                    (Some(s), Some(h)) => Some(s.max(h)),
+                    _ => slash_in_url
+                        .or(host_in_url)
+                        .or_else(|| find_host_at(tail, auth_end, url_end, plain_limit)),
+                }
             };
             if let Some(at_idx) = best_at {
                 out.push_str(user);
@@ -613,12 +633,41 @@ pub(crate) fn redact_url_passwords_with(text: &str, placeholder: &str) -> String
     out
 }
 
+fn is_real_url_host(host_part: &str) -> bool {
+    if host_part.starts_with('[') {
+        return is_valid_url_host_port(host_part);
+    }
+    let host = host_part.split_once(':').map_or(host_part, |(h, _)| h);
+    if host.eq_ignore_ascii_case("localhost") {
+        return true;
+    }
+    if !host.contains('.') {
+        return false;
+    }
+    let is_ipv4 =
+        host.split('.').count() == 4 && host.split('.').all(|octet| octet.parse::<u8>().is_ok());
+    let has_alpha_tld = host
+        .rsplit('.')
+        .next()
+        .is_some_and(|tld| !tld.is_empty() && tld.bytes().any(|b| b.is_ascii_alphabetic()));
+    is_ipv4 || has_alpha_tld
+}
+
 fn is_valid_url_host_or_rclone_path(host_part: &str, userinfo: &str) -> bool {
-    is_valid_url_host_port(host_part)
-        || (userinfo.contains(':')
-            && host_part
-                .split_once(':')
-                .is_some_and(|(h, p)| !h.is_empty() && !p.is_empty() && is_valid_url_host_port(h)))
+    if is_valid_url_host_port(host_part) {
+        return true;
+    }
+    if !userinfo.contains(':') {
+        return false;
+    }
+    if host_part.starts_with('[') {
+        return host_part
+            .split_once("]:")
+            .is_some_and(|(h, p)| !p.is_empty() && is_valid_url_host_port(&format!("{h}]")));
+    }
+    host_part
+        .split_once(':')
+        .is_some_and(|(h, p)| !h.is_empty() && !p.is_empty() && is_valid_url_host_port(h))
 }
 
 fn is_host_like_port(user: &str, after_colon: &str, has_slash: bool, glued_delim: bool) -> bool {
@@ -702,7 +751,7 @@ fn host_len_at(after: &str) -> usize {
         }
     }
     after
-        .find(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '.' | '-' | ':'))
+        .find(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '.' | '-' | '_' | ':'))
         .unwrap_or(after.len())
 }
 
@@ -812,10 +861,21 @@ const SECRET_WORD_TOKENS: [&str; 17] = [
     "passphrase",
 ];
 
-/// Safe suffixes naming references, flags, or key identifiers rather than secret values.
-const SAFE_OPTION_SUFFIXES: [&str; 10] = [
-    "_file", "_ref", "_refs", "_key_id", "_key_ids", "_via_env", "_path", "_count", "_status",
-    "_kind",
+/// Safe suffixes naming references, flags, or counters rather than secret values.
+const SAFE_OPTION_SUFFIXES: [&str; 8] = [
+    "_file", "_ref", "_refs", "_via_env", "_path", "_count", "_status", "_kind",
+];
+
+/// Exact option/config key names referring to public restic key identifiers rather than secrets.
+const SAFE_KEY_ID_NAMES: [&str; 8] = [
+    "key_id",
+    "key_ids",
+    "recovery_kit_key_id",
+    "recovery_key_id",
+    "daily_key_id",
+    "old_daily_key_id",
+    "new_daily_key_id",
+    "current_key_id",
 ];
 
 /// `address` with the value of every secret `name=value` option replaced by `<password>`.
@@ -1090,11 +1150,8 @@ pub(crate) fn has_secret_keyword(name: &str) -> bool {
         return false;
     }
     let lower = trimmed.to_ascii_lowercase();
-    if lower == "restic_password_command" {
+    if lower == "restic_password_command" || SAFE_KEY_ID_NAMES.contains(&lower.as_str()) {
         return false;
-    }
-    if lower.contains("access_key_id") || lower.contains("access-key-id") {
-        return true;
     }
     if SAFE_OPTION_SUFFIXES.iter().any(|suf| lower.ends_with(suf)) {
         return false;
