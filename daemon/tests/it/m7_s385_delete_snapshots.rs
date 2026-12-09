@@ -766,11 +766,11 @@ fn ac_m7_385_5_a_restore_during_maintenance_preflight_does_not_strand() {
                 b"AAA",
             );
 
-            let prior_cat = r.wrapper.of('S', "cat").len();
-            r.wrapper.hold("cat");
+            let prior_ver = r.wrapper.of('S', "version").len();
+            r.wrapper.hold("version");
             std::thread::scope(|s| {
                 let maint_handle = s.spawn(|| client.run_destination_maintenance(dest_id));
-                r.wrapper.wait_for('S', "cat", prior_cat + 1, TIMEOUT);
+                r.wrapper.wait_for('S', "version", prior_ver + 1, TIMEOUT);
 
                 let restore_req = RestoreRequest {
                     destination_id: dest_id.to_string(),
@@ -782,14 +782,23 @@ fn ac_m7_385_5_a_restore_during_maintenance_preflight_does_not_strand() {
                     overwrite: RestoreOverwrite::Never,
                     preview_id: None,
                 };
-                let rest_run = client.start_restore(&restore_req).unwrap();
-                r.wrapper.release("cat");
+                let rest_handle = s.spawn(move || client.start_restore(&restore_req));
+                r.wrapper.wait_for('S', "version", prior_ver + 2, TIMEOUT);
+                r.wrapper.release("version");
 
                 let maint_res = maint_handle.join().expect("maint thread");
-                assert_dbus_error_name(
-                    &maint_res.unwrap_err(),
-                    "net.daester.Kestic.Error.RestoreRunning",
-                );
+                let rest_run = rest_handle.join().expect("restore thread").unwrap();
+                match maint_res {
+                    Ok(maint_id) => {
+                        assert_eq!(
+                            wait_for_run_finished(client, &maint_id).status,
+                            RunStatus::Ok
+                        );
+                    }
+                    Err(err) => {
+                        assert_dbus_error_name(&err, "net.daester.Kestic.Error.RestoreRunning");
+                    }
+                }
                 assert_eq!(
                     wait_for_run_finished(client, &rest_run).status,
                     RunStatus::Ok

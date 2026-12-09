@@ -96,11 +96,10 @@ pub(crate) fn start_delete_snapshots_preview_async(
             .as_str()
             .to_string();
         let now = guard.clock.now_utc();
-        guard.ephemeral.delete_previews.retain(|_, p| {
-            !p.consumed
-                && p.completed_at
-                    .is_none_or(|t| (now - t) < DELETE_PREVIEW_TTL)
-        });
+        guard
+            .ephemeral
+            .delete_previews
+            .retain(|_, p| !p.consumed && p.completed_at.is_none_or(|t| (now - t) <= PREVIEW_TTL));
         let (entry, cancel) = PreviewEntry::new_running();
         guard.ephemeral.delete_previews.insert(
             preview_id.clone(),
@@ -425,6 +424,7 @@ struct DeleteWorkerArgs {
     conn_opt: Option<Connection>,
 }
 
+#[derive(Default)]
 struct DeleteOutcome {
     stats: MaintenanceStats,
     combined_logs: Vec<String>,
@@ -433,7 +433,7 @@ struct DeleteOutcome {
     failure_detail: Option<String>,
     prune_succeeded_at: Option<OffsetDateTime>,
     listed_before: Option<Vec<ResticSnapshot>>,
-    detected_stale_locks: Option<u64>,
+    detected_stale_locks: Option<usize>,
     forget_succeeded: bool,
     failed: bool,
 }
@@ -445,18 +445,7 @@ fn run_delete_steps(
     run: &mut Run,
 ) -> DeleteOutcome {
     let clock = args.ctx.deps.clock.as_ref();
-    let mut out = DeleteOutcome {
-        stats: MaintenanceStats::default(),
-        combined_logs: Vec::new(),
-        last_exit: 0,
-        error_kind: None,
-        failure_detail: None,
-        prune_succeeded_at: None,
-        listed_before: None,
-        detected_stale_locks: None,
-        forget_succeeded: false,
-        failed: false,
-    };
+    let mut out = DeleteOutcome::default();
 
     if let Some((kind, msg)) = &args.host_key_failure {
         out.last_exit = 1;
