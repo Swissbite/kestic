@@ -86,6 +86,36 @@ fn run_backup_and_list_ids(
     snaps.current_snapshots.into_iter().map(|s| s.id).collect()
 }
 
+#[cfg(unix)]
+fn chmod_ro(p: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    for e in fs::read_dir(p).unwrap() {
+        let ep = e.unwrap().path();
+        if ep.is_dir() {
+            chmod_ro(&ep);
+        } else {
+            fs::set_permissions(&ep, fs::Permissions::from_mode(0o444)).unwrap();
+        }
+    }
+    fs::set_permissions(p, fs::Permissions::from_mode(0o555)).unwrap();
+}
+
+#[cfg(unix)]
+fn chmod_rw(p: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(p, fs::Permissions::from_mode(0o755)).ok();
+    if let Ok(rd) = fs::read_dir(p) {
+        for e in rd.flatten() {
+            let ep = e.path();
+            if ep.is_dir() {
+                chmod_rw(&ep);
+            } else {
+                fs::set_permissions(&ep, fs::Permissions::from_mode(0o644)).ok();
+            }
+        }
+    }
+}
+
 /// AC-M7-385-1: rejects invalid/1001/meta/foreign/orphaned/missing IDs, unknown dest (NotFound),
 /// read_only (ReadOnlyDestination), supports reassigned backups, and never passes `--unsafe-allow-remove-all`.
 #[test]
@@ -179,31 +209,6 @@ fn ac_m7_385_1_rejects_invalid_meta_missing_and_readonly() {
             // Read-only destination rejected with ReadOnlyDestination on both preview and delete.
             #[cfg(unix)]
             {
-                use std::os::unix::fs::PermissionsExt;
-                fn chmod_ro(p: &Path) {
-                    for e in fs::read_dir(p).unwrap() {
-                        let ep = e.unwrap().path();
-                        if ep.is_dir() {
-                            chmod_ro(&ep);
-                        } else {
-                            fs::set_permissions(&ep, fs::Permissions::from_mode(0o444)).unwrap();
-                        }
-                    }
-                    fs::set_permissions(p, fs::Permissions::from_mode(0o555)).unwrap();
-                }
-                fn chmod_rw(p: &Path) {
-                    fs::set_permissions(p, fs::Permissions::from_mode(0o755)).ok();
-                    if let Ok(rd) = fs::read_dir(p) {
-                        for e in rd.flatten() {
-                            let ep = e.path();
-                            if ep.is_dir() {
-                                chmod_rw(&ep);
-                            } else {
-                                fs::set_permissions(&ep, fs::Permissions::from_mode(0o644)).ok();
-                            }
-                        }
-                    }
-                }
                 let tpl = kestic_test_support::repo_template::copy_template_repo(
                     &variant.bin,
                     &tmp.join("ro_repo_2"),
