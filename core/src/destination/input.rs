@@ -3,6 +3,7 @@
 
 //! Client-supplied destination input DTO separated from daemon-owned fields.
 
+use crate::destination::update::apply_destination_edit;
 use crate::model::{
     Destination, DestinationId, DestinationKind, DestinationSecretRefs, MaintenanceSchedule,
     ModelError, validate_destination_input_fields,
@@ -88,26 +89,12 @@ impl DestinationInput {
             name: self.name.clone(),
             kind: self.kind.clone(),
             secrets: DestinationSecretRefs::for_destination(&current.id, &self.kind),
-            recovery_kit: if new_repository {
-                None
-            } else {
-                current.recovery_kit.clone()
-            },
-            read_only: if new_repository {
-                false
-            } else {
-                current.read_only
-            },
-            password_via_env: if new_repository {
-                false
-            } else {
-                current.password_via_env
-            },
-            maintenance: current.maintenance.clone(),
+            recovery_kit: None,
+            read_only: false,
+            password_via_env: false,
+            maintenance: MaintenanceSchedule::default(),
         };
-        if new_repository {
-            updated.clear_recovery_kit();
-        }
+        apply_destination_edit(current, &mut updated, new_repository);
         updated.validate_input()?;
         Ok(updated)
     }

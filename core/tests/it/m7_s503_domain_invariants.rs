@@ -13,11 +13,12 @@ use kestic_core::clock::FakeClock;
 use kestic_core::config::{AppConfig, ConfigError, parse_config_str, save_config};
 use kestic_core::destination::local::canonicalize_local_path;
 use kestic_core::destination::update::apply_destination_edit;
+use kestic_core::migrations::{history_migrations, run_migrations};
 use kestic_core::model::{
     ActiveRecoveryKit, Backup, BackupId, BackupInput, Destination, DestinationId, DestinationInput,
     DestinationKind, DestinationSecretRefs, MaintenanceEntrySchedule, MaintenanceSchedule,
     MaintenanceStats, ModelError, PendingKeyRemoval, PendingReason, RecoveryKitState, RestoreStats,
-    Run, RunStats, RunStatus, Source,
+    Run, RunId, RunStats, RunStatus, Source,
 };
 use kestic_core::run::history::RunHistory;
 use kestic_i18n::codes::{ErrorKind, InterruptionReason};
@@ -151,32 +152,137 @@ created = "2026-12-02 11:00:00"
         Some("eeee5555ffff6666"),
         "(b) pending-only removal preserved"
     );
+
+    // (b) D-Bus JSON wire format preserves all four flat `recovery_kit_*` keys and round-trips.
+    let json_val = serde_json::to_value(dest).expect("(b) serialize Destination to JSON");
+    assert_eq!(
+        json_val["recovery_kit_key_id"],
+        serde_json::json!("aaaa1111bbbb2222"),
+        "(b) JSON exposes flat recovery_kit_key_id"
+    );
+    assert_eq!(
+        json_val["recovery_kit_created"],
+        serde_json::json!("2026-12-01 10:00:00"),
+        "(b) JSON exposes flat recovery_kit_created"
+    );
+    assert_eq!(
+        json_val["recovery_kit_user_host"],
+        serde_json::json!("alice@laptop"),
+        "(b) JSON exposes flat recovery_kit_user_host"
+    );
+    assert_eq!(
+        json_val["recovery_kit_pending_removal"]["key_id"],
+        serde_json::json!("cccc3333dddd4444"),
+        "(b) JSON exposes flat recovery_kit_pending_removal"
+    );
+    let from_json: Destination =
+        serde_json::from_value(json_val).expect("(b) deserialize flat JSON into Destination");
+    assert_eq!(&from_json, dest, "(b) JSON round-trip equality");
 }
 
-/// AC-M7-503-1 (c): deserialization and `Destination::validate()` reject inconsistent
+/// AC-M7-503-1 (c): TOML/JSON deserialization and `Destination::validate()` reject inconsistent
 /// `RecoveryKitState` invariants (orphaned metadata, empty state, blank IDs, duplicate active and
 /// pending key IDs).
 #[test]
 fn ac_m7_503_1_recovery_kit_state_rejects_invalid_states() {
-    let orphan_toml = r#"
-config_version = 4
+    for (label, extra_line) in [
+        (
+            "orphaned recovery_kit_created",
+            "recovery_kit_created = \"2026-12-01 10:00:00\"",
+        ),
+        (
+            "orphaned recovery_kit_user_host",
+            "recovery_kit_user_host = \"alice@laptop\"",
+        ),
+        ("empty recovery_kit_key_id", "recovery_kit_key_id = \"\""),
+        ("blank recovery_kit_key_id", "recovery_kit_key_id = \"   \""),
+    ] {
+        let bad_toml = format!(
+            "config_version = 4\n\n\
+             [[destinations]]\n\
+             id = \"destcccc\"\n\
+             name = \"Invalid\"\n\
+             {extra_line}\n\n\
+             [destinations.kind]\n\
+             kind = \"local\"\n\
+             path = \"/srv/invalid\"\n\n\
+             [destinations.secrets]\n\
+             repo_password_ref = \"kestic:dest:destcccc:repo\"\n"
+        );
+        assert!(
+            parse_config_str(&bad_toml).is_err(),
+            "(c) TOML load must reject {label}"
+        );
+    }
 
-[[destinations]]
-id = "destcccc"
-name = "Orphan"
-recovery_kit_created = "2026-12-01 10:00:00"
-
-[destinations.kind]
-kind = "local"
-path = "/srv/orphan"
-
-[destinations.secrets]
-repo_password_ref = "kestic:dest:destcccc:repo"
-"#;
-    assert!(
-        parse_config_str(orphan_toml).is_err(),
-        "(c) orphaned recovery_kit_created without key_id must fail"
-    );
+    for (label, bad_json) in [
+        (
+            "empty recovery_kit_key_id with metadata",
+            serde_json::json!({
+                "id": "destcccc",
+                "name": "EmptyKeyId",
+                "kind": { "kind": "local", "path": "/srv/check" },
+                "secrets": { "repo_password_ref": "kestic:dest:destcccc:repo" },
+                "recovery_kit_key_id": "",
+                "recovery_kit_created": "2026-12-01 10:00:00",
+                "recovery_kit_user_host": "alice@laptop"
+            }),
+        ),
+        (
+            "blank recovery_kit_key_id",
+            serde_json::json!({
+                "id": "destcccc",
+                "name": "BlankKeyId",
+                "kind": { "kind": "local", "path": "/srv/check" },
+                "secrets": { "repo_password_ref": "kestic:dest:destcccc:repo" },
+                "recovery_kit_key_id": "   "
+            }),
+        ),
+        (
+            "orphaned recovery_kit_user_host",
+            serde_json::json!({
+                "id": "destcccc",
+                "name": "OrphanUserHost",
+                "kind": { "kind": "local", "path": "/srv/check" },
+                "secrets": { "repo_password_ref": "kestic:dest:destcccc:repo" },
+                "recovery_kit_user_host": "alice@laptop"
+            }),
+        ),
+        (
+            "blank pending_removal key_id",
+            serde_json::json!({
+                "id": "destcccc",
+                "name": "BlankPending",
+                "kind": { "kind": "local", "path": "/srv/check" },
+                "secrets": { "repo_password_ref": "kestic:dest:destcccc:repo" },
+                "recovery_kit_pending_removal": {
+                    "key_id": " ",
+                    "user_host": "u@h",
+                    "created": "2026-12-01"
+                }
+            }),
+        ),
+        (
+            "identical active and pending key_id",
+            serde_json::json!({
+                "id": "destcccc",
+                "name": "SameKeyId",
+                "kind": { "kind": "local", "path": "/srv/check" },
+                "secrets": { "repo_password_ref": "kestic:dest:destcccc:repo" },
+                "recovery_kit_key_id": "samekey",
+                "recovery_kit_pending_removal": {
+                    "key_id": "samekey",
+                    "user_host": "u@h",
+                    "created": "2026-12-01"
+                }
+            }),
+        ),
+    ] {
+        assert!(
+            serde_json::from_value::<Destination>(bad_json).is_err(),
+            "(c) JSON load must reject {label}"
+        );
+    }
 
     let mut invalid = Destination::new(
         "Check",
@@ -235,27 +341,40 @@ repo_password_ref = "kestic:dest:destcccc:repo"
 /// entities.
 #[test]
 fn ac_m7_503_2_input_state_separation() {
-    // (a) Daemon write/test handlers deserialize `DestinationInput` / `BackupInput`.
-    for (rel, expected, forbidden) in [
+    // (a) Daemon write/test handlers deserialize `DestinationInput` / `BackupInput` (never full
+    // `Destination` / `Backup` entities).
+    for (rel, expected, forbidden_patterns) in [
         (
             "daemon/src/service/destination.rs",
             "DestinationInput",
-            "serde_json::from_str::<Destination>",
+            [
+                "serde_json::from_str::<Destination>",
+                ": Destination = serde_json::from_str",
+            ],
         ),
         (
             "daemon/src/service/destination/connect.rs",
             "DestinationInput",
-            "serde_json::from_str::<Destination>",
+            [
+                "serde_json::from_str::<Destination>",
+                ": Destination = serde_json::from_str",
+            ],
         ),
         (
             "daemon/src/service/destination/update.rs",
             "DestinationInput",
-            "let updated: Destination = serde_json::from_str",
+            [
+                "serde_json::from_str::<Destination>",
+                ": Destination = serde_json::from_str",
+            ],
         ),
         (
             "daemon/src/service/backup.rs",
             "BackupInput",
-            "let mut backup: Backup = serde_json::from_str",
+            [
+                "serde_json::from_str::<Backup>",
+                ": Backup = serde_json::from_str",
+            ],
         ),
     ] {
         let src = read(rel);
@@ -263,16 +382,13 @@ fn ac_m7_503_2_input_state_separation() {
             src.contains(expected),
             "(a) {rel} must deserialize `{expected}`"
         );
-        assert!(
-            !src.contains(forbidden),
-            "(a) {rel} must not deserialize full entity via `{forbidden}`"
-        );
+        for forbidden in forbidden_patterns {
+            assert!(
+                !src.contains(forbidden),
+                "(a) {rel} must not deserialize full entity via `{forbidden}`"
+            );
+        }
     }
-    let backup_src = read("daemon/src/service/backup.rs");
-    assert!(
-        !backup_src.contains("let mut updated: Backup = serde_json::from_str"),
-        "(a) daemon/src/service/backup.rs must not deserialize full Backup on UpdateBackup"
-    );
 
     // (b), (c) Forged full `Destination` JSON deserializes cleanly as `DestinationInput` and drops
     // all server-owned fields.
@@ -590,6 +706,76 @@ fn ac_m7_503_3_run_state_machine_and_payload_invariants() {
     assert_eq!(history.get_run(r_run.id()).expect("get"), Some(r_run));
 }
 
+/// AC-M7-503-3 (c): legacy SQLite schema rows (e.g. v8 `Error` row with `pending_reason` and
+/// `finished_at = NULL`) migrate and load cleanly via `RunHistory::open`, and legacy D-Bus `Run`
+/// JSON omitting optional fields deserializes cleanly.
+#[test]
+fn ac_m7_503_3_legacy_sqlite_schema_and_dbus_json_compat() {
+    let dir = TempDir::new().expect("tempdir");
+    let state_dir = dir.path().join("state");
+    fs::create_dir_all(&state_dir).expect("mkdir state");
+    let db_path = state_dir.join("history.db");
+
+    {
+        let mut conn = rusqlite::Connection::open(&db_path).expect("open v8 db");
+        run_migrations(&mut conn, &history_migrations()[..8]).expect("migrate to v8");
+        conn.execute(
+            "INSERT INTO runs (id, kind, backup_id, destination_id, status, pending_reason, started_at_unix, started_at, summary_message)
+             VALUES ('runaaaa2', 'backup', 'back2222', 'dest2222', 'error', 'destination_unreachable', 1700000000, '2023-11-14T22:13:20Z', 'Destination unreachable')",
+            [],
+        )
+        .expect("seed legacy v8 error+pending_reason row");
+        conn.execute(
+            "INSERT INTO runs (id, kind, backup_id, destination_id, status, started_at_unix, started_at)
+             VALUES ('runaaaa3', 'backup', 'back2222', 'dest2222', 'ok', 1700000100, '2023-11-14T22:15:00Z')",
+            [],
+        )
+        .expect("seed legacy v8 terminal row without finished_at");
+    }
+
+    let history = RunHistory::open(&state_dir).expect("(c) open migrates v8 -> latest");
+    let err_id = RunId::parse("runaaaa2").expect("err id");
+    let loaded_err = history
+        .get_run(&err_id)
+        .expect("(c) load legacy error row")
+        .expect("(c) legacy error row present");
+    assert_eq!(loaded_err.status(), RunStatus::Error);
+    assert_eq!(loaded_err.pending_reason(), None);
+    assert_eq!(
+        loaded_err.error_kind(),
+        Some(ErrorKind::DestinationUnreachable),
+        "(c) legacy Error pending_reason mapped to error_kind"
+    );
+
+    let ok_id = RunId::parse("runaaaa3").expect("ok id");
+    let loaded_ok = history
+        .get_run(&ok_id)
+        .expect("(c) load legacy ok row without finished_at")
+        .expect("(c) legacy ok row present");
+    assert_eq!(loaded_ok.status(), RunStatus::Ok);
+    assert_eq!(loaded_ok.finished_at(), None);
+    assert_eq!(
+        history.list_runs().expect("(c) list migrated runs").len(),
+        2
+    );
+
+    // (c) Minimal legacy D-Bus JSON omitting optional fields deserializes cleanly.
+    let legacy_json = r#"{
+        "id": "runaaaa4",
+        "kind": { "kind": "backup", "backup_id": "back2222" },
+        "destination_id": "dest2222",
+        "status": "ok",
+        "started_at": "2026-12-01T10:00:00Z",
+        "finished_at": "2026-12-01T10:01:00Z"
+    }"#;
+    let decoded: Run =
+        serde_json::from_str(legacy_json).expect("(c) legacy D-Bus Run JSON deserializes");
+    assert_eq!(decoded.status(), RunStatus::Ok);
+    assert_eq!(decoded.commands().len(), 0);
+    assert_eq!(decoded.stats(), None);
+    assert_eq!(decoded.interruption_reason(), None);
+}
+
 /// AC-M7-503-4 (a), (b): `Destination::validate()`, `Destination::validate_input()`, and
 /// `DestinationInput::validate()` share unified validation semantics, and `AppConfig` mutation
 /// methods (`add_destination{,_with}`, `update_destination{,_with}`) enforce duplicate-location
@@ -689,7 +875,29 @@ fn ac_m7_503_4_unified_validation_and_appconfig_duplicate_checks() {
         "(b) update_destination_with rejects symlink duplicate of another destination"
     );
 
-    // Updating a destination while keeping its own location succeeds.
+    // Pure `update_destination` rejects lexical duplicate and allows keeping own location.
+    let mut d2_lex_clash = d2.clone();
+    d2_lex_clash.kind = DestinationKind::Local {
+        path: real_repo.join("sub/.."),
+    };
+    assert!(
+        matches!(
+            cfg.update_destination(d2_lex_clash),
+            Err(ConfigError::DuplicateDestinationLocation { ref existing_name })
+                if existing_name == "Primary"
+        ),
+        "(b) update_destination rejects lexical duplicate"
+    );
+    let mut d2_lex_rename = d2.clone();
+    d2_lex_rename.name = "Secondary Pure".to_string();
+    cfg.update_destination(d2_lex_rename)
+        .expect("(b) update_destination allows keeping own location");
+    assert_eq!(
+        cfg.destination(&d2.id).map(|d| d.name.as_str()),
+        Some("Secondary Pure")
+    );
+
+    // Updating a destination while keeping its own location via `update_destination_with` succeeds.
     let mut d2_rename = d2;
     d2_rename.name = "Secondary Renamed".to_string();
     cfg.update_destination_with(d2_rename.clone(), canonicalize_local_path)

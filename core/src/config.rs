@@ -209,20 +209,7 @@ impl AppConfig {
 
     /// Adds a validated destination to this configuration using lexical duplicate detection.
     pub fn add_destination(&mut self, dest: Destination) -> Result<(), ConfigError> {
-        dest.validate_input()?;
-        if self.destination(&dest.id).is_some() {
-            return Err(ConfigError::Validation(format!(
-                "duplicate destination id '{}'",
-                dest.id
-            )));
-        }
-        if let Some(existing) = self.find_duplicate_destination(&dest.kind, None) {
-            return Err(ConfigError::DuplicateDestinationLocation {
-                existing_name: existing.name.clone(),
-            });
-        }
-        self.destinations.push(dest);
-        Ok(())
+        self.add_destination_with(dest, crate::model::normalize_local_path_lexically)
     }
 
     /// Adds a validated destination using `normalize_local` for local-path duplicate detection.
@@ -251,20 +238,7 @@ impl AppConfig {
 
     /// Replaces an existing destination by ID using lexical duplicate detection.
     pub fn update_destination(&mut self, dest: Destination) -> Result<(), ConfigError> {
-        dest.validate_input()?;
-        let Some(idx) = self.destinations.iter().position(|d| d.id == dest.id) else {
-            return Err(ConfigError::Validation(format!(
-                "destination '{}' not found",
-                dest.id
-            )));
-        };
-        if let Some(existing) = self.find_duplicate_destination(&dest.kind, Some(&dest.id)) {
-            return Err(ConfigError::DuplicateDestinationLocation {
-                existing_name: existing.name.clone(),
-            });
-        }
-        self.destinations[idx] = dest;
-        Ok(())
+        self.update_destination_with(dest, crate::model::normalize_local_path_lexically)
     }
 
     /// Replaces an existing destination by ID using `normalize_local` for local-path duplicate

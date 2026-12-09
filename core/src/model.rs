@@ -339,7 +339,7 @@ fn apply_lexical_components(mut out: PathBuf, components: &[std::path::Component
     out
 }
 
-fn normalize_local_path_lexically(path: &std::path::Path) -> PathBuf {
+pub(crate) fn normalize_local_path_lexically(path: &std::path::Path) -> PathBuf {
     let raw_components: Vec<std::path::Component<'_>> = path.components().collect();
     apply_lexical_components(PathBuf::new(), &raw_components)
 }
@@ -747,7 +747,7 @@ impl RecoveryKitState {
             }
         }
         if let (Some(active), Some(pending)) = (&self.active, &self.pending_removal)
-            && active.key_id == pending.key_id
+            && active.key_id.trim() == pending.key_id.trim()
         {
             return Err(ModelError::InvalidDestination(
                 "recovery kit active key_id must not equal pending_removal key_id".to_string(),
@@ -928,10 +928,12 @@ impl<'de> Deserialize<'de> for Destination {
             }
         };
         let recovery_kit = if active.is_some() || wire.recovery_kit_pending_removal.is_some() {
-            Some(RecoveryKitState {
+            let state = RecoveryKitState {
                 active,
                 pending_removal: wire.recovery_kit_pending_removal,
-            })
+            };
+            state.validate().map_err(serde::de::Error::custom)?;
+            Some(state)
         } else {
             None
         };
