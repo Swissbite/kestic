@@ -10,17 +10,18 @@ use kestic_core::destination::{
     remove_destination_secrets, setup_destination, verify_and_update_stored_password,
 };
 use kestic_core::model::{Destination, DestinationKind};
-use kestic_core::restic::{ResticCommandSpec, ResticRuntime, run_restic};
+use kestic_core::restic::{ResticCommandSpec, run_restic};
 use kestic_core::secrets::{SecretKind, SecretStore, SecretValue};
 use kestic_test_support::password::{assert_no_secret, strong_password};
-use kestic_test_support::runtime_dir::private_runtime_dir;
+use kestic_test_support::repo_template::copy_template_repo;
 use std::fs;
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
 use time::macros::datetime;
 
+/// AC-M1-06-1: init empty local folder creates a repository and `restic snapshots` exits 0.
 #[test]
-fn ac_m1_06_1_06_3_06_4_06_7_local_destination_init_connect_and_missing() {
+fn ac_m1_06_1_local_destination_init_creates_repo() {
     for (label, restic_bin) in common::restic_binaries_all(VersionDependent::ExitCodes) {
         let dir = TempDir::new().expect("tempdir");
         let cache_dir = common::restic_cache_dir(dir.path());
@@ -30,16 +31,10 @@ fn ac_m1_06_1_06_3_06_4_06_7_local_destination_init_connect_and_missing() {
             common::ResticRig::new(dir.path(), &restic_bin, datetime!(2026-12-01 10:00:00 UTC));
         let runtime = rig.runtime();
 
-        let dest = Destination::new(
-            "Local Disk",
-            DestinationKind::Local {
-                path: repo_dir.clone(),
-            },
-        )
-        .expect("dest");
+        let dest = Destination::new("Local Disk", DestinationKind::Local { path: repo_dir })
+            .expect("dest");
         let pw = SecretValue::from_str_secret(strong_password());
 
-        // AC-M1-06-1: init empty folder -> repo exists and `restic snapshots` exits 0.
         setup_destination(
             &dest,
             DestinationSetupMode::InitNew,
@@ -71,13 +66,24 @@ fn ac_m1_06_1_06_3_06_4_06_7_local_destination_init_connect_and_missing() {
             "{label}: snapshots after init failed: {:?}\nlogs: {:?}",
             snap_res.presentation, snap_res.log_lines
         );
+    }
+}
 
-        // AC-M1-06-3: connect existing repo with wrong password -> WrongPassword, not stored.
+/// AC-M1-06-3: connect existing local repo with wrong password returns `WrongPassword` and saves
+/// nothing to the secret store.
+#[test]
+fn ac_m1_06_3_local_connect_wrong_password_saves_nothing() {
+    for (label, restic_bin) in common::restic_binaries_all(VersionDependent::ExitCodes) {
+        let dir = TempDir::new().expect("tempdir");
+        let repo_dir = dir.path().join("local-repo");
+        let _repo = copy_template_repo(&restic_bin, &repo_dir);
+        let rig =
+            common::ResticRig::new(dir.path(), &restic_bin, datetime!(2026-12-01 10:00:00 UTC));
+        let runtime = rig.runtime();
+
         let dest_wrong = Destination::new(
             "Wrong Pw Connect",
-            DestinationKind::Local {
-                path: repo_dir.clone(),
-            },
+            DestinationKind::Local { path: repo_dir },
         )
         .expect("dest");
         let wrong_pw = SecretValue::from_str_secret(strong_password());
@@ -100,8 +106,22 @@ fn ac_m1_06_1_06_3_06_4_06_7_local_destination_init_connect_and_missing() {
             None,
             "failed connect must not store secret"
         );
+    }
+}
 
-        // AC-M1-06-4: connect existing repo with right password -> succeeds without init.
+/// AC-M1-06-4 and AC-M1-19-3: connect existing local repo with right password stores the secret
+/// without init, and `remove_destination_secrets` deletes it cleanly.
+#[test]
+fn ac_m1_06_4_and_19_3_local_connect_and_remove_secrets() {
+    for (label, restic_bin) in common::restic_binaries_all(VersionDependent::ExitCodes) {
+        let dir = TempDir::new().expect("tempdir");
+        let repo_dir = dir.path().join("local-repo");
+        let repo = copy_template_repo(&restic_bin, &repo_dir);
+        let pw = SecretValue::from_str_secret(&repo.password);
+        let rig =
+            common::ResticRig::new(dir.path(), &restic_bin, datetime!(2026-12-01 10:00:00 UTC));
+        let runtime = rig.runtime();
+
         let dest_ok = Destination::new(
             "Right Pw Connect",
             DestinationKind::Local { path: repo_dir },
@@ -119,10 +139,29 @@ fn ac_m1_06_1_06_3_06_4_06_7_local_destination_init_connect_and_missing() {
             rig.store
                 .get_secret(&dest_ok.id, &SecretKind::Repo)
                 .expect("get"),
-            Some(pw.clone())
+            Some(pw)
         );
 
-        // AC-M1-06-7: missing local directory -> preflight fails with Unreachable without running restic.
+        remove_destination_secrets(&dest_ok, &rig.store).expect("remove secrets");
+        assert_eq!(
+            rig.store
+                .get_secret(&dest_ok.id, &SecretKind::Repo)
+                .expect("get"),
+            None
+        );
+    }
+}
+
+/// AC-M1-06-7: missing local directory fails preflight with `Unreachable` without running restic.
+#[test]
+fn ac_m1_06_7_local_missing_dir_fails_preflight() {
+    for (_label, restic_bin) in common::restic_binaries_latest() {
+        let dir = TempDir::new().expect("tempdir");
+        let rig =
+            common::ResticRig::new(dir.path(), &restic_bin, datetime!(2026-12-01 10:00:00 UTC));
+        let runtime = rig.runtime();
+        let pw = SecretValue::from_str_secret(strong_password());
+
         let missing_dest = Destination::new(
             "Missing",
             DestinationKind::Local {
@@ -139,20 +178,13 @@ fn ac_m1_06_1_06_3_06_4_06_7_local_destination_init_connect_and_missing() {
         )
         .expect_err("missing folder must fail preflight");
         assert!(matches!(missing_err, DestinationError::Unreachable(_)));
-
-        // AC-M1-19-3 helper: removing destination secrets deletes them cleanly.
-        remove_destination_secrets(&dest_ok, &rig.store).expect("remove secrets");
-        assert_eq!(
-            rig.store
-                .get_secret(&dest_ok.id, &SecretKind::Repo)
-                .expect("get"),
-            None
-        );
     }
 }
 
+/// AC-M1-06-2: REST init with separate REST credentials (`RESTIC_REST_USERNAME`/`PASSWORD`) keeps
+/// both passwords out of the repository URI.
 #[test]
-fn ac_m1_06_2_06_5_06_6_rest_destination_auth_and_unreachable_preflight() {
+fn ac_m1_06_2_rest_destination_init_with_auth() {
     for (label, restic_bin) in common::restic_binaries_all(VersionDependent::ErrorText) {
         let dir = TempDir::new().expect("tempdir");
         let server_dir = dir.path().join("rest-data");
@@ -162,7 +194,6 @@ fn ac_m1_06_2_06_5_06_6_rest_destination_auth_and_unreachable_preflight() {
             common::ResticRig::new(dir.path(), &restic_bin, datetime!(2026-12-01 10:00:00 UTC));
         let runtime = rig.runtime();
 
-        // AC-M1-06-2: REST init with separate REST credentials (`RESTIC_REST_USERNAME`/`PASSWORD`).
         let dest = Destination::new(
             "REST Auth",
             DestinationKind::Rest {
@@ -179,7 +210,7 @@ fn ac_m1_06_2_06_5_06_6_rest_destination_auth_and_unreachable_preflight() {
             &dest,
             DestinationSetupMode::InitNew,
             &repo_pw,
-            &BackendCredentials::rest(Some(rest_pw.clone())),
+            &BackendCredentials::rest(Some(rest_pw)),
             &runtime,
         )
         .unwrap_or_else(|e| panic!("{label}: REST init failed: {e}"));
@@ -195,12 +226,27 @@ fn ac_m1_06_2_06_5_06_6_rest_destination_auth_and_unreachable_preflight() {
             server.password(),
             "repository URI (REST password)",
         );
+    }
+}
 
-        // AC-M1-06-6: Wrong REST credentials -> AuthFailed, secrets not saved.
+/// AC-M1-06-6: wrong REST credentials fail with `AuthFailed` and save no secrets.
+#[test]
+fn ac_m1_06_6_rest_connect_wrong_auth_saves_nothing() {
+    for (label, restic_bin) in common::restic_binaries_all(VersionDependent::ErrorText) {
+        let dir = TempDir::new().expect("tempdir");
+        let server_dir = dir.path().join("rest-data");
+        let server = kestic_test_support::tools::RestServerGuard::start_with_auth(&server_dir);
+        let repo = copy_template_repo(&restic_bin, &server.repo_dir());
+        let repo_pw = SecretValue::from_str_secret(&repo.password);
+
+        let rig =
+            common::ResticRig::new(dir.path(), &restic_bin, datetime!(2026-12-01 10:00:00 UTC));
+        let runtime = rig.runtime();
+
         let bad_auth_dest = Destination::new(
             "REST Bad Auth",
             DestinationKind::Rest {
-                url: server.url.clone(),
+                url: server.url,
                 username: Some("alice".to_string()),
             },
         )
@@ -224,9 +270,18 @@ fn ac_m1_06_2_06_5_06_6_rest_destination_auth_and_unreachable_preflight() {
                 .expect("get"),
             None
         );
+    }
+}
 
-        // AC-M1-06-5: Stopped/unreachable REST server -> preflight fails cleanly <= 15 s.
-        drop(server);
+/// AC-M1-06-5: unreachable REST server fails preflight cleanly within 15 seconds.
+#[test]
+fn ac_m1_06_5_rest_unreachable_fails_preflight() {
+    for (_label, restic_bin) in common::restic_binaries_latest() {
+        let dir = TempDir::new().expect("tempdir");
+        let rig =
+            common::ResticRig::new(dir.path(), &restic_bin, datetime!(2026-12-01 10:00:00 UTC));
+        let runtime = rig.runtime();
+
         let closed_port = kestic_test_support::tools::free_loopback_port();
         let down_dest = Destination::new(
             "REST Down",
@@ -236,6 +291,8 @@ fn ac_m1_06_2_06_5_06_6_rest_destination_auth_and_unreachable_preflight() {
             },
         )
         .expect("dest");
+        let repo_pw = SecretValue::from_str_secret(strong_password());
+        let rest_pw = SecretValue::from_str_secret(strong_password());
         let start = Instant::now();
         let down_err = setup_destination(
             &down_dest,
@@ -247,37 +304,70 @@ fn ac_m1_06_2_06_5_06_6_rest_destination_auth_and_unreachable_preflight() {
         .expect_err("stopped server must fail");
         assert!(start.elapsed().as_secs() <= 15);
         assert!(matches!(down_err, DestinationError::Unreachable(_)));
+    }
+}
 
-        // IDN / Umlaut hostnames must be translated to Punycode instead of failing URI parsing.
-        let idn_dest = Destination::new(
-            "REST IDN",
-            DestinationKind::Rest {
-                url: "http://ümlaut-test.invalid:1/pfäd".to_string(),
-                username: None,
-            },
-        )
-        .expect("idn dest");
-        let idn_err = preflight_check_destination(&idn_dest, Duration::from_secs(2))
-            .expect_err("nonexistent .invalid host should fail network/DNS, not URI syntax");
-        let idn_msg = idn_err.to_string();
-        assert!(
-            !idn_msg.contains("invalid uri character"),
-            "IDN URL must be Punycode-encoded before ureq call; got: {idn_msg}"
+/// IDN / Umlaut hostnames must be translated to Punycode instead of failing URI parsing.
+#[test]
+fn rest_preflight_idn_umlaut_url_fails_cleanly() {
+    let idn_dest = Destination::new(
+        "REST IDN",
+        DestinationKind::Rest {
+            url: "http://ümlaut-test.invalid:1/pfäd".to_string(),
+            username: None,
+        },
+    )
+    .expect("idn dest");
+    let idn_err = preflight_check_destination(&idn_dest, Duration::from_secs(2))
+        .expect_err("nonexistent .invalid host should fail network/DNS, not URI syntax");
+    let idn_msg = idn_err.to_string();
+    assert!(
+        !idn_msg.contains("invalid uri character"),
+        "IDN URL must be Punycode-encoded before ureq call; got: {idn_msg}"
+    );
+}
+
+/// AC-M1-20-2: wrong candidate password fails with `WrongPassword` and keeps the stored secret
+/// unchanged.
+#[test]
+fn ac_m1_20_2_wrong_password_keeps_stored_secret() {
+    for (label, restic_bin) in common::restic_binaries_all(VersionDependent::ExitCodes) {
+        let dir = TempDir::new().expect("tempdir");
+        let repo_dir = dir.path().join("repo");
+        let rig =
+            common::ResticRig::new(dir.path(), &restic_bin, datetime!(2026-12-01 10:00:00 UTC));
+        let runtime = rig.runtime();
+
+        let (dest, _real_pw_text) = rig.local_repo("Local", &repo_dir);
+        let wrong_stored_pw = SecretValue::from_str_secret(strong_password());
+        rig.store
+            .set_secret(&dest.id, &SecretKind::Repo, &wrong_stored_pw)
+            .expect("overwrite stale");
+
+        let wrong_candidate = SecretValue::from_str_secret(strong_password());
+        let err = verify_and_update_stored_password(&dest, &wrong_candidate, &runtime)
+            .expect_err("wrong candidate must fail");
+        assert!(matches!(err, DestinationError::WrongPassword), "{label}");
+        assert_eq!(
+            rig.store
+                .get_secret(&dest.id, &SecretKind::Repo)
+                .expect("get"),
+            Some(wrong_stored_pw)
         );
     }
 }
 
+/// AC-M1-20-1 and AC-M1-20-3: correct candidate password updates Secret Service without mutating
+/// repository keys.
 #[test]
-fn ac_m1_20_1_20_2_20_3_verify_and_update_password_without_key_mutation() {
+fn ac_m1_20_1_and_20_3_update_password_without_key_mutation() {
     for (label, restic_bin) in common::restic_binaries_all(VersionDependent::ExitCodes) {
         let dir = TempDir::new().expect("tempdir");
-        let cache_dir = common::restic_cache_dir(dir.path());
         let repo_dir = dir.path().join("repo");
         let rig =
             common::ResticRig::new(dir.path(), &restic_bin, datetime!(2026-12-01 10:00:00 UTC));
+        let runtime = rig.runtime();
 
-        // A prepared repository (setup only), then simulate a stale password stored in Secret
-        // Service.
         let (dest, real_pw_text) = rig.local_repo("Local", &repo_dir);
         let real_pw = SecretValue::from_str_secret(&real_pw_text);
         let wrong_stored_pw = SecretValue::from_str_secret(strong_password());
@@ -289,50 +379,14 @@ fn ac_m1_20_1_20_2_20_3_verify_and_update_password_without_key_mutation() {
         let keys_before = std::process::Command::new(&rig.resolved.binary)
             .args(["-r", &repo_dir.to_string_lossy(), "key", "list", "--json"])
             .env("RESTIC_PASSWORD", &real_pw_text)
-            .env("RESTIC_CACHE_DIR", &cache_dir)
+            .env("RESTIC_CACHE_DIR", &rig.cache_dir)
             .output()
             .expect("key list before");
         assert!(keys_before.status.success());
 
-        // AC-M1-20-2: Wrong candidate keeps stored password unchanged.
-        let wrong_candidate = SecretValue::from_str_secret(strong_password());
-        let err = verify_and_update_stored_password(
-            &dest,
-            &wrong_candidate,
-            &ResticRuntime {
-                resolved: &rig.resolved,
-                kestic_binary: &rig.helper,
-                secret_store: &rig.store,
-                clock: &rig.clock,
-                cache_dir: Some(&cache_dir),
-                runtime_dir: Some(private_runtime_dir()),
-                ssh_config: None,
-            },
-        )
-        .expect_err("wrong candidate must fail");
-        assert!(matches!(err, DestinationError::WrongPassword), "{label}");
-        assert_eq!(
-            rig.store
-                .get_secret(&dest.id, &SecretKind::Repo)
-                .expect("get"),
-            Some(wrong_stored_pw)
-        );
-
         // AC-M1-20-1: Correct candidate updates Secret Service without touching repo keys.
-        verify_and_update_stored_password(
-            &dest,
-            &real_pw,
-            &ResticRuntime {
-                resolved: &rig.resolved,
-                kestic_binary: &rig.helper,
-                secret_store: &rig.store,
-                clock: &rig.clock,
-                cache_dir: Some(&cache_dir),
-                runtime_dir: Some(private_runtime_dir()),
-                ssh_config: None,
-            },
-        )
-        .unwrap_or_else(|e| panic!("{label}: update stored pw failed: {e}"));
+        verify_and_update_stored_password(&dest, &real_pw, &runtime)
+            .unwrap_or_else(|e| panic!("{label}: update stored pw failed: {e}"));
         assert_eq!(
             rig.store
                 .get_secret(&dest.id, &SecretKind::Repo)
@@ -343,7 +397,7 @@ fn ac_m1_20_1_20_2_20_3_verify_and_update_password_without_key_mutation() {
         let keys_after = std::process::Command::new(&rig.resolved.binary)
             .args(["-r", &repo_dir.to_string_lossy(), "key", "list", "--json"])
             .env("RESTIC_PASSWORD", &real_pw_text)
-            .env("RESTIC_CACHE_DIR", &cache_dir)
+            .env("RESTIC_CACHE_DIR", &rig.cache_dir)
             .output()
             .expect("key list after");
         assert_eq!(

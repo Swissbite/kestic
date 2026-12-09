@@ -142,9 +142,9 @@ fn run_cancel_check_for_restic(root: &Path, label: &str, restic_bin: &Path) {
 }
 
 #[test]
-fn ac_m1_10_1_and_10_3_cancel_run_sends_sigterm_and_leaves_zero_locks_dual_restic() {
+fn ac_m1_10_1_and_10_3_cancel_run_sends_sigterm_and_leaves_zero_locks() {
     run_isolated_test(
-        "ac_m1_10_1_and_10_3_cancel_run_sends_sigterm_and_leaves_zero_locks_dual_restic",
+        "ac_m1_10_1_and_10_3_cancel_run_sends_sigterm_and_leaves_zero_locks",
         "KESTIC_M1_S10_CANCEL",
         |root| {
             for (label, restic_bin) in restic_binaries_latest() {

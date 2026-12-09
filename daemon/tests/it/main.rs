@@ -16,7 +16,6 @@ mod m2_integration;
 mod m3_daemon_regressions;
 mod m3_gui_idle_polling;
 mod m3_gui_smoke;
-mod m3_jobview_cancel_watch;
 mod m3_s03_conditions;
 mod m3_s04_exit_codes;
 mod m3_s04_unreachable;

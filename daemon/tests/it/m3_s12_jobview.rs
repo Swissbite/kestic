@@ -13,7 +13,8 @@ use common::m3::{
 use common::{CapturedKesticSignal, KesticSignalCollector, run_isolated_test};
 use kestic_core::model::{Run, RunStatus};
 use kestic_daemon::dbus_api::{KESTIC_INTERFACE_V1, KESTIC_OBJECT_PATH, RunProgressPhase};
-use kestic_test_support::wait::wait_until;
+use kestic_daemon::job_view::{CAPABILITY_KILLABLE, JobViewHandle};
+use kestic_test_support::wait::{try_poll_every, wait_until};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -568,6 +569,71 @@ fn job_view_update_reuses_proxy_without_property_queries() {
                 "(b) JobViewHandle::update must not send AddMatch/RemoveMatch/GetNameOwner per progress line: {extra:?}"
             );
             rig.daemon.stop();
+        },
+    );
+}
+
+const CANCEL_WATCH_DEST: &str = "org.kde.JobViewServer.CancelWatchTest";
+const CANCEL_WATCH_TRIALS: usize = 10;
+
+/// Starts a cancel watcher, waits `delay`, emits cancel once, and reports whether the callback ran.
+fn cancel_arrives(view: &JobViewHandle, fake: &FakeJobViewHandle, delay: Duration) -> bool {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let guard = {
+        let calls = Arc::clone(&calls);
+        view.start_cancel_watcher(move || {
+            calls.fetch_add(1, Ordering::SeqCst);
+        })
+    };
+    std::thread::sleep(delay);
+    fake.emit_cancel_requested();
+    try_poll_every(Duration::from_secs(1), Duration::from_millis(5), || {
+        (calls.load(Ordering::SeqCst) > 0).then_some(())
+    });
+    guard.stop();
+    calls.load(Ordering::SeqCst) == 1
+}
+
+/// Cancel pressed (a) right after the watcher started and (b) at any moment while it runs
+/// always reaches the callback.
+#[test]
+fn jobview_cancel_is_never_lost() {
+    run_isolated_test(
+        "jobview_cancel_is_never_lost",
+        "KESTIC_JOBVIEW_CANCEL_WATCH_INNER",
+        |_root| {
+            let fake = FakeJobViewHandle::start(CANCEL_WATCH_DEST);
+            let view = JobViewHandle::request(
+                CANCEL_WATCH_DEST,
+                "net.daester.Kestic",
+                "Kestic",
+                CAPABILITY_KILLABLE,
+            )
+            .expect("requestView");
+
+            // (a) right after start.
+            let lost_at_start = (0..CANCEL_WATCH_TRIALS)
+                .filter(|_| !cancel_arrives(&view, &fake, Duration::ZERO))
+                .count();
+            assert_eq!(
+                lost_at_start, 0,
+                "(a) cancel pressed right after the watcher started was lost {lost_at_start} of \
+                 {CANCEL_WATCH_TRIALS} times"
+            );
+
+            // (b) at spread-out moments while the watcher runs.
+            let lost_while_running = (0..CANCEL_WATCH_TRIALS)
+                .filter(|i| {
+                    let delay = Duration::from_millis(10 + (*i as u64 * 7) % 41);
+                    !cancel_arrives(&view, &fake, delay)
+                })
+                .count();
+            assert_eq!(
+                lost_while_running, 0,
+                "(b) cancel pressed while the watcher ran was lost {lost_while_running} of \
+                 {CANCEL_WATCH_TRIALS} times"
+            );
+            view.terminate(0, "").expect("terminate");
         },
     );
 }
