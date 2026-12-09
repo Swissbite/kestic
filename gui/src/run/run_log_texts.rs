@@ -243,6 +243,25 @@ fn message_text(message: &LogMessage) -> String {
             i64::try_from(*removed).unwrap_or(i64::MAX),
             &[&count_of(*kept)],
         ),
+        LogMessage::Snapshots { count } => i18np(
+            "Snapshots listed: %1 snapshot",
+            "Snapshots listed: %1 snapshots",
+            i64::try_from(*count).unwrap_or(i64::MAX),
+            &[],
+        ),
+        LogMessage::Locks { count } => i18np(
+            "Locks listed: %1 lock",
+            "Locks listed: %1 locks",
+            i64::try_from(*count).unwrap_or(i64::MAX),
+            &[],
+        ),
+        LogMessage::JsonList { count: 0 } => i18n("restic output: empty list").to_string(),
+        LogMessage::JsonList { count } => i18np(
+            "restic output: %1 entry",
+            "restic output: %1 entries",
+            i64::try_from(*count).unwrap_or(i64::MAX),
+            &[],
+        ),
         LogMessage::Unknown {
             message_type: Some(kind),
             fields,
