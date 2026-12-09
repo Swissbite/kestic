@@ -25,7 +25,7 @@ fn sample_backup(dest_id: DestinationId) -> Backup {
 
 fn progress_for(run: &Run, kind: RunKindCode) -> ActiveRunProgressDto {
     ActiveRunProgressDto {
-        run_id: run.id.as_str().to_string(),
+        run_id: run.id().as_str().to_string(),
         kind,
         backup_id: run.backup_id().map(|b| b.as_str().to_string()),
         backup_name: "Docs".to_string(),
@@ -69,7 +69,7 @@ fn ac_511_7_destination_claims_compatibility_matrix() {
     // Restore starts beside non-exclusive backup, then blocks claim_exclusive_phase.
     let restore_run = Run::new_restore(&clock, dest.id.clone(), None).expect("restore");
     claims.insert_restore_claim(
-        restore_run.id.clone(),
+        restore_run.id().clone(),
         RestoreClaim {
             destination_id: dest.id.clone(),
             target: PathBuf::from("/tmp/restore-a"),
@@ -86,13 +86,13 @@ fn ac_511_7_destination_claims_compatibility_matrix() {
     assert!(claims.refuse_while_restoring(&dest.id).is_err());
     assert!(claims.has_overlapping_restore_target(Path::new("/tmp/restore-a/sub")));
     assert!(!claims.has_overlapping_restore_target(Path::new("/tmp/restore-ab")));
-    assert!(!claims.claim_exclusive_phase(&backup_run.id, &dest.id));
+    assert!(!claims.claim_exclusive_phase(backup_run.id(), &dest.id));
 
     // After restore ends, backup can claim exclusive phase and blocks restores.
-    claims.active_runs.remove(&restore_run.id);
-    claims.release_restore(&restore_run.id);
+    claims.active_runs.remove(restore_run.id());
+    claims.release_restore(restore_run.id());
     assert!(!claims.has_restore_on(&dest.id));
-    assert!(claims.claim_exclusive_phase(&backup_run.id, &dest.id));
+    assert!(claims.claim_exclusive_phase(backup_run.id(), &dest.id));
     assert!(claims.has_exclusive_run(&dest.id));
 
     // Meta run admits backup until claim_meta_forget promotes it to exclusive.
@@ -107,7 +107,7 @@ fn ac_511_7_destination_claims_compatibility_matrix() {
     assert!(claims.has_active_meta(&dest.id));
     assert!(claims.refuse_while_meta(&dest).is_err());
     assert!(!claims.is_destination_busy(&dest.id));
-    assert!(claims.claim_meta_forget(&meta_run.id, &dest.id, false));
+    assert!(claims.claim_meta_forget(meta_run.id(), &dest.id, false));
     assert!(claims.is_destination_busy(&dest.id));
     assert!(claims.has_exclusive_run(&dest.id));
 
@@ -139,7 +139,10 @@ fn ac_511_7_interrupt_and_cancel_all_marks_and_cancels() {
     claims.interrupt_and_cancel_all(Interruption::Stop);
     assert!(cancel.is_cancelled());
     assert_eq!(
-        claims.active_runs.get(&run.id).and_then(|e| e.interruption),
+        claims
+            .active_runs
+            .get(run.id())
+            .and_then(|e| e.interruption),
         Some(Interruption::Stop)
     );
 }
@@ -153,7 +156,8 @@ fn exclusive_claim_subset_enforces_in_flight_meta_and_restore_barriers() {
     let dest = sample_dest();
     let meta_run_id = Run::new_meta(&clock, dest.id.clone(), None)
         .expect("meta run")
-        .id;
+        .id()
+        .clone();
     let mut claims = DestinationClaims::default();
 
     // Non-exclusive claim (normal backup preflight): blocks shutdown/meta-forget, not restores.

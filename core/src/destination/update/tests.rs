@@ -162,7 +162,14 @@ fn ac_511_1_update_helpers_and_field_preservation() {
     .expect("dest");
     saved.read_only = true;
     saved.password_via_env = true;
-    saved.recovery_kit_key_id = Some("k1".to_string());
+    saved.set_active_recovery_kit(
+        crate::model::ActiveRecoveryKit {
+            key_id: "k1".to_string(),
+            created: None,
+            user_host: None,
+        },
+        None,
+    );
     saved.maintenance.prune = MaintenanceEntrySchedule::ManualOnly;
 
     let mut renamed = saved.clone();
@@ -213,7 +220,7 @@ fn ac_511_1_update_helpers_and_field_preservation() {
     apply_destination_edit(&saved, &mut target, false);
     assert!(target.read_only);
     assert!(target.password_via_env);
-    assert_eq!(target.recovery_kit_key_id.as_deref(), Some("k1"));
+    assert_eq!(target.recovery_kit_key(), Some("k1"));
     assert_eq!(
         target.maintenance.prune,
         MaintenanceEntrySchedule::ManualOnly
@@ -227,7 +234,7 @@ fn ac_511_1_update_helpers_and_field_preservation() {
     apply_destination_edit(&saved, &mut target_new, true);
     assert!(!target_new.read_only);
     assert!(!target_new.password_via_env);
-    assert_eq!(target_new.recovery_kit_key_id, None);
+    assert_eq!(target_new.recovery_kit, None);
     assert_eq!(
         target_new.maintenance.prune,
         MaintenanceEntrySchedule::ManualOnly

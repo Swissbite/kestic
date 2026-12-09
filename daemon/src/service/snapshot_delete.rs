@@ -386,7 +386,7 @@ pub(crate) fn delete_snapshots_async(
         }
     };
 
-    let run_id_str = run.id.as_str().to_string();
+    let run_id_str = run.id().as_str().to_string();
     let shared_worker = Arc::clone(shared);
     thread::spawn(move || {
         let _run_lease = run_lease;
@@ -507,7 +507,7 @@ fn run_delete_steps(
             return out;
         }
     };
-    run.commands.push(forget_res.command_record.clone());
+    run.push_command(forget_res.command_record.clone());
     out.combined_logs.extend(forget_res.timed_log_lines());
     out.last_exit = forget_res.exit_code;
 
@@ -552,7 +552,7 @@ fn run_delete_steps(
 
     match execute_prune(&args.ctx.dest, runtime, Some(&args.cancel), &[]) {
         Ok(prune_res) => {
-            run.commands.push(prune_res.command_record.clone());
+            run.push_command(prune_res.command_record.clone());
             out.combined_logs.extend(prune_res.timed_log_lines());
             out.last_exit = prune_res.exit_code;
             if prune_res.presentation.kind == ResticFailureKind::AppendOnly {
@@ -604,7 +604,7 @@ fn execute_delete_worker(mut args: DeleteWorkerArgs) {
         .lock_unpoisoned()
         .claims
         .active_runs
-        .get(&run.id)
+        .get(run.id())
         .and_then(|e| e.interruption);
     let status = if interruption.is_some() {
         RunStatus::Interrupted
@@ -620,10 +620,9 @@ fn execute_delete_worker(mut args: DeleteWorkerArgs) {
         RunStatus::Ok
     };
     if let Some(cause) = interruption {
-        run.interruption_reason = Some(cause.reason());
-        run.summary_message = Some(cause.summary());
-    } else if run.summary_message.is_none() {
-        run.summary_message = out.failure_detail.clone();
+        run.set_summary_message(Some(cause.summary()));
+    } else if run.summary_message().is_none() {
+        run.set_summary_message(out.failure_detail.clone());
     }
 
     let log_path = if out.combined_logs.is_empty() {
@@ -632,19 +631,27 @@ fn execute_delete_worker(mut args: DeleteWorkerArgs) {
         args.shared_worker
             .lock_unpoisoned()
             .history
-            .write_redacted_log(&run.id, &out.combined_logs, &secret_strs)
+            .write_redacted_log(run.id(), &out.combined_logs, &secret_strs)
             .ok()
     };
-    run.log_path = log_path;
-    run.maintenance = Some(out.stats.clone());
-    if matches!(status, RunStatus::Error | RunStatus::Warning) {
-        run.error_kind = out.error_kind;
-    }
-    run.finish(args.ctx.deps.clock.as_ref(), status, Some(out.last_exit));
+    run.set_log_path(log_path);
+    let _ = run.set_maintenance_stats(out.stats.clone());
+    let clock = args.ctx.deps.clock.as_ref();
+    let exit_code = Some(out.last_exit);
+    let _ = match status {
+        RunStatus::Ok => run.finish_ok(clock, exit_code),
+        RunStatus::Warning => run.finish_warning(clock, exit_code, out.error_kind),
+        RunStatus::Error => run.finish_error(clock, exit_code, out.error_kind),
+        RunStatus::Cancelled => run.finish_cancelled(clock, exit_code),
+        RunStatus::Interrupted => {
+            run.finish_interrupted(clock, exit_code, interruption.map(|c| c.reason()))
+        }
+        RunStatus::Pending | RunStatus::Running => Ok(()),
+    };
 
     if let Some(jv) = supervision.job_view.take() {
         let jv_code = if status == RunStatus::Ok { 0 } else { 1 };
-        let _ = jv.terminate(jv_code, run.summary_message.as_deref().unwrap_or(""));
+        let _ = jv.terminate(jv_code, run.summary_message().unwrap_or(""));
     }
 
     let (state_dto, notif_settings) = {
@@ -678,7 +685,7 @@ fn execute_delete_worker(mut args: DeleteWorkerArgs) {
                 .record(&expected, &remaining, &configured);
         }
         let _ = guard.upsert_run_cached(&run, &secret_strs);
-        guard.claims.active_runs.remove(&run.id);
+        guard.claims.active_runs.remove(run.id());
         guard.release_claim(&dest.id, &mut args.ctx.claim_guard);
         let state_dto = guard.push_tray_state();
         let notif_settings = guard.config.notifications.clone();

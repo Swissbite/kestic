@@ -176,7 +176,10 @@ fn ac_m6_02_8_kit_page_shows_id_and_date_only() {
                     .iter()
                     .find(|d| d.name == name)
                     .expect("the destination is saved");
-                let key_id = dest.recovery_kit_key_id.clone().expect("a kit is recorded");
+                let key_id = dest
+                    .recovery_kit_key()
+                    .map(str::to_owned)
+                    .expect("a kit is recorded");
                 let shown = fs::read_to_string(&status_file).expect("status line");
                 assert!(
                     shown.contains(&format!("{}…", &key_id[..8])),
@@ -249,16 +252,14 @@ fn kit_not_active_is_reported_in_the_wizard_and_on_the_kit_page() {
                     .iter()
                     .find(|d| d.name == name)
                     .expect("the destination is saved");
-                assert_eq!(
-                    saved.recovery_kit_key_id, None,
-                    "no kit recorded for {name}"
-                );
+                assert_eq!(saved.recovery_kit_key(), None, "no kit recorded for {name}");
                 set_mode(&repo.path.join("keys"), 0o755);
             }
             let config = load_config(&rig.daemon.config_path).expect("config");
             let nas_saved = config.destination(&nas.id).expect("NAS");
             assert_eq!(
-                nas_saved.recovery_kit_key_id, None,
+                nas_saved.recovery_kit_key(),
+                None,
                 "no kit recorded for NAS"
             );
             set_mode(&nas_repo.join("keys"), 0o755);
@@ -320,8 +321,8 @@ fn run_onboarding_kit_smoke(root: &Path, layout_lang: (&str, &str)) {
         .find(|d| d.name == "Disk")
         .expect("the destination is saved");
     let key_id = dest
-        .recovery_kit_key_id
-        .clone()
+        .recovery_kit_key()
+        .map(str::to_owned)
         .expect("(b) a kit is recorded");
     assert!(
         keys.iter().any(|k| k["id"] == key_id.as_str()),

@@ -216,7 +216,7 @@ fn ac_m5_07_5_remove_refused_while_a_run_uses_app_managed() {
             rig.wrapper.release("backup");
             wait_until_within(Duration::from_secs(60), "the run ended", || {
                 let run = client.get_run_detail(&run_id).expect("GetRunDetail").run;
-                !matches!(run.status, RunStatus::Pending | RunStatus::Running)
+                !matches!(run.status(), RunStatus::Pending | RunStatus::Running)
             });
             // The run releases the binary when its worker ends, right after the result.
             wait_until("removed after the run", || {

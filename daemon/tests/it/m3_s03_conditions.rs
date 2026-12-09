@@ -79,7 +79,7 @@ impl Rig {
                 backup_summary(s, self.bid())
                     .last_run
                     .as_ref()
-                    .is_some_and(|r| r.status == RunStatus::Ok)
+                    .is_some_and(|r| r.status() == RunStatus::Ok)
             },
         )
     }
@@ -124,7 +124,8 @@ fn ac_m3_03_2_on_battery_pending_then_starts_on_ac_power() {
                     .clone()
                     .expect("run");
                 assert_eq!(
-                    last.started_at, SLOT_1,
+                    last.started_at(),
+                    SLOT_1,
                     "{}: (b) run started in the same slot (clock unchanged)",
                     variant.label
                 );
@@ -185,7 +186,7 @@ fn ac_m3_03_3_metered_connection_pending_then_starts_when_unmetered() {
                     backup_summary(&done, rig.bid())
                         .last_run
                         .as_ref()
-                        .map(|r| r.started_at),
+                        .map(|r| r.started_at()),
                     Some(SLOT_1),
                     "{}: (b) same slot",
                     variant.label
@@ -239,7 +240,7 @@ fn ac_m3_03_4_allowed_network_pending_then_starts_on_home_network() {
                     backup_summary(&done, rig.bid())
                         .last_run
                         .as_ref()
-                        .map(|r| r.started_at),
+                        .map(|r| r.started_at()),
                     Some(SLOT_1),
                     "{}: (b) same slot",
                     variant.label

@@ -103,12 +103,13 @@ fn ac_m4_05_12_restore_run_belongs_to_destination_and_backup() {
 
     let mut run = restore_run_for(&clock, &dest, &snapshot, &configured);
     assert!(
-        matches!(run.kind, RunKind::Restore { .. }),
+        matches!(run.kind(), RunKind::Restore { .. }),
         "AC-M4-05-12 (a): kind Restore, got {:?}",
-        run.kind
+        run.kind()
     );
     assert_eq!(
-        run.destination_id, dest,
+        run.destination_id(),
+        &dest,
         "AC-M4-05-12 (b): the run belongs to the destination"
     );
     assert_eq!(
@@ -118,30 +119,35 @@ fn ac_m4_05_12_restore_run_belongs_to_destination_and_backup() {
     );
     let untagged = restore_run_for(&clock, &dest, &tagged_snapshot(&["daily"]), &configured);
     assert!(
-        matches!(untagged.kind, RunKind::Restore { backup_id: None }),
+        matches!(untagged.kind(), RunKind::Restore { backup_id: None }),
         "AC-M4-05-12 (c): a snapshot without Kestic tag gives a restore without backup \
          reference, got {:?}",
-        untagged.kind
+        untagged.kind()
     );
     assert_eq!(
-        untagged.destination_id, dest,
+        untagged.destination_id(),
+        &dest,
         "AC-M4-05-12 (b): a restore without backup reference still belongs to the destination"
     );
 
-    run.status = RunStatus::Ok;
-    run.restore = Some(RestoreStats {
+    run.set_restore_stats(RestoreStats {
         files_new: 2,
         ..RestoreStats::default()
-    });
+    })
+    .expect("restore stats");
+    run.finish_ok(&clock, Some(0)).expect("finish ok");
     let dir = tempfile::tempdir().expect("tempdir");
     let mut history = RunHistory::open(dir.path()).expect("history");
     history.upsert_run(&run, &[]).expect("store run");
     let runs = history.list_runs().expect("runs");
     let of_backup: Vec<&Run> = runs.iter().filter(|r| r.backup_id() == Some(&b1)).collect();
-    let of_dest: Vec<&Run> = runs.iter().filter(|r| r.destination_id == dest).collect();
+    let of_dest: Vec<&Run> = runs
+        .iter()
+        .filter(|r| r.destination_id() == &dest)
+        .collect();
     assert_eq!(of_backup.len(), 1, "(d) history of b1");
     assert_eq!(of_dest.len(), 1, "(d) history of the destination");
-    assert_eq!(of_backup[0].restore, run.restore, "(d) stats stored");
+    assert_eq!(of_backup[0].restore(), run.restore(), "(d) stats stored");
 }
 
 fn input<'a>(home: &'a Path, backup: Option<&'a str>) -> SuggestionInput<'a> {
@@ -290,9 +296,13 @@ fn ac_m4_05_22_outdated_is_older_than_the_tested_version() {
 #[test]
 fn m4_s05_waiting_restore_ends_at_daemon_start() {
     let clock = FakeClock::new(datetime!(2026-11-15 12:00 UTC));
-    let mut run =
-        Run::new_restore(&clock, DestinationId::generate().expect("id"), None).expect("run");
-    run.status = RunStatus::Pending;
+    let run = Run::new_pending_restore(
+        &clock,
+        DestinationId::generate().expect("id"),
+        None,
+        kestic_core::model::PendingReason::Queued,
+    )
+    .expect("run");
     let dir = tempfile::tempdir().expect("tempdir");
     let mut history = RunHistory::open(dir.path()).expect("history");
     history.upsert_run(&run, &[]).expect("store run");
@@ -300,7 +310,7 @@ fn m4_s05_waiting_restore_ends_at_daemon_start() {
         .mark_interrupted_on_startup(&clock)
         .expect("startup");
     let runs = history.list_runs().expect("runs");
-    assert_eq!(runs[0].status, RunStatus::Interrupted);
+    assert_eq!(runs[0].status(), RunStatus::Interrupted);
 }
 
 /// A missing new folder is checked at its deepest existing ancestor.

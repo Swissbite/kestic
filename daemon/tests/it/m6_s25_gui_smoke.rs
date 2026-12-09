@@ -237,14 +237,14 @@ fn failed_run(rig: &M3Rig, fx: &LocalBackupFixture) -> String {
             b.active_run.is_none()
                 && b.last_run
                     .as_ref()
-                    .is_some_and(|r| r.status == RunStatus::Error)
+                    .is_some_and(|r| r.status() == RunStatus::Error)
         },
     );
     backup_summary(&state, &fx.backup.id)
         .last_run
         .as_ref()
         .expect("last run")
-        .id
+        .id()
         .as_str()
         .to_string()
 }

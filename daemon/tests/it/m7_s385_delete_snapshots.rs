@@ -61,12 +61,12 @@ fn wait_for_run_finished(client: &KesticClient, run_id: &str) -> kestic_core::mo
     let st = wait_for_state(client, TIMEOUT, "run finished", |s| {
         s.recent_runs
             .iter()
-            .find(|r| r.id.as_str() == run_id)
-            .is_some_and(|r| !matches!(r.status, RunStatus::Pending | RunStatus::Running))
+            .find(|r| r.id().as_str() == run_id)
+            .is_some_and(|r| !matches!(r.status(), RunStatus::Pending | RunStatus::Running))
     });
     st.recent_runs
         .into_iter()
-        .find(|r| r.id.as_str() == run_id)
+        .find(|r| r.id().as_str() == run_id)
         .expect("run present")
 }
 
@@ -79,7 +79,7 @@ fn run_backup_and_list_ids(
     fs::write(marker_file, bytes).expect("write marker");
     let run_id = client.start_backup(backup_id).expect("StartBackup");
     let run = wait_for_run_finished(client, &run_id);
-    assert_eq!(run.status, RunStatus::Ok, "backup failed: {run:?}");
+    assert_eq!(run.status(), RunStatus::Ok, "backup failed: {run:?}");
     let snaps = client
         .list_backup_snapshots(backup_id)
         .expect("ListBackupSnapshots");
@@ -255,7 +255,10 @@ fn ac_m7_385_1_rejects_invalid_meta_missing_and_readonly() {
             let r_prev = client
                 .delete_snapshots(dest_id, &[prev_id], &p_prev)
                 .unwrap();
-            assert_eq!(wait_for_run_finished(client, &r_prev).status, RunStatus::Ok);
+            assert_eq!(
+                wait_for_run_finished(client, &r_prev).status(),
+                RunStatus::Ok
+            );
 
             // Wrapper never saw `--unsafe-allow-remove-all`.
             assert!(
@@ -379,7 +382,10 @@ fn ac_m7_385_2_preview_estimates_space_warns_last_and_cancels() {
                     .unwrap();
                 assert_eq!(wait_for_preview_done(client, &p_during).state, "done");
                 r.wrapper.release("backup");
-                assert_eq!(wait_for_run_finished(client, &b_run).status, RunStatus::Ok);
+                assert_eq!(
+                    wait_for_run_finished(client, &b_run).status(),
+                    RunStatus::Ok
+                );
 
                 // Deterministic cancel of preview while held in `forget`.
                 let prior_forget = r.wrapper.of('S', "forget").len();
@@ -479,14 +485,17 @@ fn ac_m7_385_3_delete_requires_fresh_matching_preview() {
                 .unwrap_err();
             assert_dbus_error_name(&err_busy, "net.daester.Kestic.Error.AlreadyRunning");
             r.wrapper.release("backup");
-            assert_eq!(wait_for_run_finished(client, &b_run).status, RunStatus::Ok);
+            assert_eq!(
+                wait_for_run_finished(client, &b_run).status(),
+                RunStatus::Ok
+            );
 
             // Same p2 still works now, and is consumed after 1 use.
             let run_id = client
                 .delete_snapshots(dest_id, std::slice::from_ref(&id0), &p2)
                 .expect("unconsumed preview succeeds once free");
             let run = wait_for_run_finished(client, &run_id);
-            assert_eq!(run.status, RunStatus::Ok, "delete run failed: {run:?}");
+            assert_eq!(run.status(), RunStatus::Ok, "delete run failed: {run:?}");
             let err_reuse = client.delete_snapshots(dest_id, &[id0], &p2).unwrap_err();
             assert_dbus_error_name(&err_reuse, "net.daester.Kestic.Error.PreviewRequired");
         },
@@ -534,12 +543,12 @@ fn ac_m7_385_4_deletes_ids_prunes_records_history_and_vanished_guard() {
                 assert_eq!(wait_for_preview_done(client, &p).state, "done");
                 let run_id = client.delete_snapshots(dest_id, &[newest_id], &p).unwrap();
                 let run = wait_for_run_finished(client, &run_id);
-                assert_eq!(run.status, RunStatus::Ok, "delete run failed: {run:?}");
-                assert!(matches!(run.kind, RunKind::Maintenance));
-                assert_eq!(run.commands.len(), 2);
-                assert!(run.commands[0].args.iter().any(|a| a == "forget"));
-                assert!(run.commands[1].args.iter().any(|a| a == "prune"));
-                let maint = run.maintenance.expect("MaintenanceStats recorded");
+                assert_eq!(run.status(), RunStatus::Ok, "delete run failed: {run:?}");
+                assert!(matches!(run.kind(), RunKind::Maintenance));
+                assert_eq!(run.commands().len(), 2);
+                assert!(run.commands()[0].args.iter().any(|a| a == "forget"));
+                assert!(run.commands()[1].args.iter().any(|a| a == "prune"));
+                let maint = run.maintenance().expect("MaintenanceStats recorded");
                 assert!(maint.pruned);
                 assert!(maint.freed_bytes.is_some());
                 assert_eq!(maint.forgets.len(), 1);
@@ -591,10 +600,10 @@ fn ac_m7_385_4_deletes_ids_prunes_records_history_and_vanished_guard() {
                     .delete_snapshots(dest_id, &[older_id], &p_vanished)
                     .unwrap();
                 let run_vanished = wait_for_run_finished(client, &r_vanished);
-                assert_eq!(run_vanished.status, RunStatus::Error);
-                assert_eq!(run_vanished.error_kind, Some(ErrorKind::SnapshotMissing));
+                assert_eq!(run_vanished.status(), RunStatus::Error);
+                assert_eq!(run_vanished.error_kind(), Some(ErrorKind::SnapshotMissing));
                 assert!(
-                    run_vanished.commands.is_empty(),
+                    run_vanished.commands().is_empty(),
                     "must not call forget or prune"
                 );
             }
@@ -638,13 +647,13 @@ fn ac_m7_385_4_cancel_run_skips_prune() {
                 r.wrapper.release("forget");
 
                 let run = wait_for_run_finished(client, &run_id);
-                assert_eq!(run.status, RunStatus::Cancelled);
+                assert_eq!(run.status(), RunStatus::Cancelled);
                 assert_eq!(
-                    run.commands.len(),
+                    run.commands().len(),
                     1,
                     "prune must not run after cancelled forget"
                 );
-                assert!(run.commands[0].args.iter().any(|a| a == "forget"));
+                assert!(run.commands()[0].args.iter().any(|a| a == "forget"));
             }
         },
     );
@@ -706,7 +715,7 @@ fn ac_m7_385_5_a_destination_claims_and_queueing() {
             assert_dbus_error_name(&err_rest, "net.daester.Kestic.Error.RestoreRunning");
             r.wrapper.release("restore");
             assert_eq!(
-                wait_for_run_finished(client, &rest_run).status,
+                wait_for_run_finished(client, &rest_run).status(),
                 RunStatus::Ok
             );
 
@@ -732,11 +741,11 @@ fn ac_m7_385_5_a_destination_claims_and_queueing() {
             r.wrapper.release("forget");
 
             assert_eq!(
-                wait_for_run_finished(client, &del_run).status,
+                wait_for_run_finished(client, &del_run).status(),
                 RunStatus::Ok
             );
             assert_eq!(
-                wait_for_run_finished(client, &rest_queued).status,
+                wait_for_run_finished(client, &rest_queued).status(),
                 RunStatus::Ok
             );
         },
@@ -791,7 +800,7 @@ fn ac_m7_385_5_a_restore_during_maintenance_preflight_does_not_strand() {
                 match maint_res {
                     Ok(maint_id) => {
                         assert_eq!(
-                            wait_for_run_finished(client, &maint_id).status,
+                            wait_for_run_finished(client, &maint_id).status(),
                             RunStatus::Ok
                         );
                     }
@@ -800,7 +809,7 @@ fn ac_m7_385_5_a_restore_during_maintenance_preflight_does_not_strand() {
                     }
                 }
                 assert_eq!(
-                    wait_for_run_finished(client, &rest_run).status,
+                    wait_for_run_finished(client, &rest_run).status(),
                     RunStatus::Ok
                 );
             });
@@ -809,7 +818,7 @@ fn ac_m7_385_5_a_restore_during_maintenance_preflight_does_not_strand() {
                 .run_destination_maintenance(dest_id)
                 .expect("destination must not remain blocked after restore completes");
             assert_eq!(
-                wait_for_run_finished(client, &follow_up_maint).status,
+                wait_for_run_finished(client, &follow_up_maint).status(),
                 RunStatus::Ok
             );
         },
@@ -890,9 +899,17 @@ fn ac_m7_385_5_append_only_refusal_018_and_latest() {
 
                 let run_id = client.delete_snapshots(&dest_id, &ids, &p).unwrap();
                 let run = wait_for_run_finished(client, &run_id);
-                assert_eq!(run.status, RunStatus::Warning, "expected Warning: {run:?}");
-                assert_eq!(run.error_kind, Some(ErrorKind::AppendOnly));
-                assert_eq!(run.commands.len(), 1, "prune must NOT run after AppendOnly");
+                assert_eq!(
+                    run.status(),
+                    RunStatus::Warning,
+                    "expected Warning: {run:?}"
+                );
+                assert_eq!(run.error_kind(), Some(ErrorKind::AppendOnly));
+                assert_eq!(
+                    run.commands().len(),
+                    1,
+                    "prune must NOT run after AppendOnly"
+                );
 
                 let snaps_after = client
                     .list_backup_snapshots(&backup_id)

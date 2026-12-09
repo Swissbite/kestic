@@ -18,9 +18,7 @@ use kestic_core::destination::credentials::{
 use kestic_core::destination::generic::{EnvVar, secret_kind};
 use kestic_core::diagnostics::{JournalOutput, JournalReader, write_diagnostic_file};
 use kestic_core::keys::recovery_kit::new_kit_passphrase;
-use kestic_core::model::{
-    Backup, CommandRecord, Destination, DestinationKind, Run, RunStatus, Source,
-};
+use kestic_core::model::{Backup, CommandRecord, Destination, DestinationKind, Run, Source};
 use kestic_core::restic::{SECRET_KIND_REPO, quote_shell};
 use kestic_core::run::history::RunHistory;
 use kestic_core::secrets::{SecretError, SecretStore, SecretValue};
@@ -266,7 +264,7 @@ fn seed_destinations_and_history(
 
     let mut history = RunHistory::open(state_dir).expect("history");
     let mut run = Run::new_backup(clock, &backup).expect("run");
-    run.commands.push(CommandRecord {
+    run.push_command(CommandRecord {
         executable: restic_bin.to_string_lossy().into_owned(),
         args: vec![
             "-r".to_string(),
@@ -278,7 +276,8 @@ fn seed_destinations_and_history(
         duration_ms: 850,
         exit_code: 12,
     });
-    run.finish(clock, RunStatus::Error, Some(12));
+    run.finish_error(clock, Some(12), None)
+        .expect("finish error");
     history.upsert_run(&run, &[]).expect("upsert run");
 
     SeededSecrets {
@@ -621,7 +620,7 @@ fn ac_m7_425_3_unreadable_config_collects_secrets_from_run_history() {
 
             let mut history = RunHistory::open(&state_dir).expect("history");
             let mut run = Run::new_maintenance(clock.as_ref(), d1.id.clone()).expect("run");
-            run.commands.push(CommandRecord {
+            run.push_command(CommandRecord {
                 executable: "/usr/bin/restic".to_string(),
                 args: vec!["snapshots".to_string()],
                 env_keys: vec!["B2_ACCOUNT_KEY".to_string()],
@@ -629,7 +628,7 @@ fn ac_m7_425_3_unreadable_config_collects_secrets_from_run_history() {
                 duration_ms: 100,
                 exit_code: 0,
             });
-            run.finish(clock.as_ref(), RunStatus::Ok, Some(0));
+            run.finish_ok(clock.as_ref(), Some(0)).expect("finish ok");
             history.upsert_run(&run, &[]).expect("upsert run");
 
             let store = isolated_secret_store();

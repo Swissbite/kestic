@@ -72,7 +72,7 @@ fn m3_maintenance_backoff_prevents_spin_and_notification_flood() {
                 backup_summary(s, &fx.backup.id)
                     .last_run
                     .as_ref()
-                    .is_some_and(|r| r.status == RunStatus::Ok)
+                    .is_some_and(|r| r.status() == RunStatus::Ok)
             });
 
             // Trigger Sunday 12:00 CET maintenance slot -> fails attempt 1, enters 5m backoff.
@@ -86,7 +86,7 @@ fn m3_maintenance_backoff_prevents_spin_and_notification_flood() {
                     dest_summary(s, &fx.dest.id)
                         .last_maintenance_run
                         .as_ref()
-                        .is_some_and(|r| r.status == RunStatus::Error)
+                        .is_some_and(|r| r.status() == RunStatus::Error)
                 },
             );
 
@@ -97,7 +97,7 @@ fn m3_maintenance_backoff_prevents_spin_and_notification_flood() {
                 .list_runs()
                 .expect("list runs")
                 .into_iter()
-                .filter(|r| r.kind == RunKind::Maintenance)
+                .filter(|r| r.kind() == RunKind::Maintenance)
                 .count();
             assert_eq!(
                 maint_runs_after_1, 1,
@@ -126,7 +126,9 @@ fn m3_maintenance_backoff_prevents_spin_and_notification_flood() {
                         .list_runs()
                         .expect("list runs")
                         .into_iter()
-                        .filter(|r| r.kind == RunKind::Maintenance && r.status == RunStatus::Error)
+                        .filter(|r| {
+                            r.kind() == RunKind::Maintenance && r.status() == RunStatus::Error
+                        })
                         .count();
                     let state_now = client.get_state().expect("GetState");
                     (
@@ -160,7 +162,7 @@ fn m3_maintenance_backoff_prevents_spin_and_notification_flood() {
                         && ds
                             .last_maintenance_run
                             .as_ref()
-                            .is_some_and(|r| r.status == RunStatus::Ok)
+                            .is_some_and(|r| r.status() == RunStatus::Ok)
                 },
             );
             assert!(!dest_summary(&ok_state, &fx.dest.id).has_problem);
@@ -237,11 +239,11 @@ fn m3_start_all_queues_same_destination_and_notifies_when_warning_disabled() {
                     backup_summary(s, &id1)
                         .last_run
                         .as_ref()
-                        .is_some_and(|r| r.status == RunStatus::Ok)
+                        .is_some_and(|r| r.status() == RunStatus::Ok)
                         && backup_summary(s, &id2)
                             .last_run
                             .as_ref()
-                            .is_some_and(|r| r.status == RunStatus::Ok)
+                            .is_some_and(|r| r.status() == RunStatus::Ok)
                 },
             );
 
@@ -372,7 +374,7 @@ fn m3_network_switch_clears_network_backoff_but_preserves_lock_backoff() {
                     backup_summary(s, &rest_id)
                         .last_run
                         .as_ref()
-                        .is_some_and(|r| r.status == RunStatus::Ok)
+                        .is_some_and(|r| r.status() == RunStatus::Ok)
                 },
             );
 
@@ -450,9 +452,9 @@ fn m3_mid_run_network_drop_is_pending_not_permanent_error() {
                 .list_runs()
                 .expect("list runs");
             assert_eq!(hist_runs.len(), 1);
-            assert_eq!(hist_runs[0].status, RunStatus::Pending);
+            assert_eq!(hist_runs[0].status(), RunStatus::Pending);
             assert_eq!(
-                hist_runs[0].pending_reason,
+                hist_runs[0].pending_reason(),
                 Some(PendingReason::DestinationUnreachable)
             );
             assert!(
@@ -471,7 +473,7 @@ fn m3_mid_run_network_drop_is_pending_not_permanent_error() {
                 backup_summary(s, &bid)
                     .last_run
                     .as_ref()
-                    .is_some_and(|r| r.status == RunStatus::Ok)
+                    .is_some_and(|r| r.status() == RunStatus::Ok)
                     && !backup_summary(s, &bid).has_error
             });
 
@@ -633,13 +635,13 @@ fn m3_failed_maintenance_with_open_forget_enters_backoff() {
                         && bs
                             .last_run
                             .as_ref()
-                            .is_some_and(|r| r.status == RunStatus::Warning)
+                            .is_some_and(|r| r.status() == RunStatus::Warning)
                 },
             );
 
-            let is_maint = |r: &kestic_core::model::Run| r.kind == RunKind::Maintenance;
+            let is_maint = |r: &kestic_core::model::Run| r.kind() == RunKind::Maintenance;
             let is_finished_maint = |r: &kestic_core::model::Run| {
-                r.kind == RunKind::Maintenance && r.status != RunStatus::Running
+                r.kind() == RunKind::Maintenance && r.status() != RunStatus::Running
             };
 
             // FR-05: the open forget alone does not start a maintenance run before the slot.
@@ -696,7 +698,7 @@ fn m3_failed_maintenance_with_open_forget_enters_backoff() {
                         && dest_summary(s, &dest.id)
                             .last_maintenance_run
                             .as_ref()
-                            .is_some_and(|r| r.status == RunStatus::Ok)
+                            .is_some_and(|r| r.status() == RunStatus::Ok)
                 },
             );
             assert_eq!(dest_summary(&ok_state, &dest.id).pending_forget_count, 0);
@@ -859,7 +861,7 @@ fn m3_hung_preflight_does_not_delay_prepare_for_sleep() {
                 backup_summary(&s_sleep, &local_id)
                     .last_run
                     .as_ref()
-                    .map(|r| r.status),
+                    .map(|r| r.status()),
                 Some(RunStatus::Interrupted)
             );
 
@@ -873,7 +875,7 @@ fn m3_hung_preflight_does_not_delay_prepare_for_sleep() {
             );
             assert_eq!(
                 count_runs(&state_dir, |r| r.backup_id() == Some(&rest_id)
-                    && matches!(r.status, RunStatus::Running | RunStatus::Ok)),
+                    && matches!(r.status(), RunStatus::Running | RunStatus::Ok)),
                 0,
                 "no restic run for the racing scheduled start"
             );
@@ -938,7 +940,7 @@ fn m3_locked_secret_store_does_not_reprobe_every_tick() {
                     backup_summary(s, &bid)
                         .last_run
                         .as_ref()
-                        .is_some_and(|r| r.status == RunStatus::Ok)
+                        .is_some_and(|r| r.status() == RunStatus::Ok)
                 },
             );
             assert!(
@@ -992,7 +994,7 @@ fn m3_manual_transient_error_does_not_block_schedule() {
                 backup_summary(s, &bid)
                     .last_run
                     .as_ref()
-                    .is_some_and(|r| r.status == RunStatus::Error)
+                    .is_some_and(|r| r.status() == RunStatus::Error)
             });
 
             rig.wrapper.clear_fail("backup");
@@ -1005,7 +1007,7 @@ fn m3_manual_transient_error_does_not_block_schedule() {
                     backup_summary(s, &bid)
                         .last_run
                         .as_ref()
-                        .is_some_and(|r| r.status == RunStatus::Ok)
+                        .is_some_and(|r| r.status() == RunStatus::Ok)
                 },
             );
             assert!(!backup_summary(&ok_state, &bid).has_error);
@@ -1061,7 +1063,7 @@ fn m3_acceptance_disk_full_error_does_not_block_next_slot() {
                 backup_summary(s, &bid)
                     .last_run
                     .as_ref()
-                    .is_some_and(|r| r.status == RunStatus::Error)
+                    .is_some_and(|r| r.status() == RunStatus::Error)
             });
 
             rig.wrapper.clear_fail("backup");
@@ -1082,7 +1084,7 @@ fn m3_acceptance_disk_full_error_does_not_block_next_slot() {
                     backup_summary(s, &bid)
                         .last_run
                         .as_ref()
-                        .is_some_and(|r| r.status == RunStatus::Ok)
+                        .is_some_and(|r| r.status() == RunStatus::Ok)
                 },
             );
 
@@ -1120,10 +1122,10 @@ fn m3_user_cancel_does_not_restart_same_slot() {
                 };
             });
             let is_backup_run = |r: &kestic_core::model::Run| {
-                r.backup_id() == Some(&bid) && r.status != RunStatus::Pending
+                r.backup_id() == Some(&bid) && r.status() != RunStatus::Pending
             };
             let is_maint_run = |r: &kestic_core::model::Run| {
-                r.kind == RunKind::Maintenance && r.destination_id == maint_dest.id
+                r.kind() == RunKind::Maintenance && r.destination_id() == &maint_dest.id
             };
 
             // (a) Scheduled backup at 12:00 CET is cancelled by the user.
@@ -1136,7 +1138,7 @@ fn m3_user_cancel_does_not_restart_same_slot() {
                 .active_run
                 .as_ref()
                 .expect("active run")
-                .id
+                .id()
                 .as_str()
                 .to_string();
             client.cancel_run(&run_id).expect("cancel backup");
@@ -1146,7 +1148,7 @@ fn m3_user_cancel_does_not_restart_same_slot() {
                     && bs
                         .last_run
                         .as_ref()
-                        .is_some_and(|r| r.status == RunStatus::Cancelled)
+                        .is_some_and(|r| r.status() == RunStatus::Cancelled)
             });
             clock.wait_ticks(3);
             assert_eq!(
@@ -1169,7 +1171,7 @@ fn m3_user_cancel_does_not_restart_same_slot() {
                 .last_maintenance_run
                 .as_ref()
                 .expect("maintenance run")
-                .id
+                .id()
                 .as_str()
                 .to_string();
             client
@@ -1185,7 +1187,7 @@ fn m3_user_cancel_does_not_restart_same_slot() {
                         && ds
                             .last_maintenance_run
                             .as_ref()
-                            .is_some_and(|r| r.status == RunStatus::Cancelled)
+                            .is_some_and(|r| r.status() == RunStatus::Cancelled)
                 },
             );
             clock.wait_ticks(3);
@@ -1202,14 +1204,14 @@ fn m3_user_cancel_does_not_restart_same_slot() {
                 backup_summary(s, &bid)
                     .last_run
                     .as_ref()
-                    .is_some_and(|r| r.status == RunStatus::Ok)
+                    .is_some_and(|r| r.status() == RunStatus::Ok)
             });
             clock.set(datetime!(2026-12-02 12:00:05 UTC));
             wait_for_state(client, Duration::from_secs(20), "next prune slot", |s| {
                 dest_summary(s, &maint_dest.id)
                     .last_maintenance_run
                     .as_ref()
-                    .is_some_and(|r| r.status == RunStatus::Ok)
+                    .is_some_and(|r| r.status() == RunStatus::Ok)
             });
 
             rig.daemon.stop();
@@ -1500,7 +1502,7 @@ fn m3_concurrent_drains_keep_queued_backups() {
                             backup_summary(&s, id)
                                 .last_run
                                 .as_ref()
-                                .is_some_and(|r| r.status == RunStatus::Ok)
+                                .is_some_and(|r| r.status() == RunStatus::Ok)
                         })
                         .then_some(())
                 })
@@ -1588,8 +1590,22 @@ fn seed_run_with_fifo_log(
     make_fifo(&fifo);
     let seed_clock = FakeClock::new(datetime!(2026-12-01 09:00:00 UTC));
     let mut run = kestic_core::model::Run::new_backup(&seed_clock, &bk).expect("seed run");
-    run.log_path = Some(fifo.clone());
-    run.finish(&seed_clock, status, Some(0));
+    run.set_log_path(Some(fifo.clone()));
+    match status {
+        RunStatus::Ok => run.finish_ok(&seed_clock, Some(0)).expect("ok"),
+        RunStatus::Warning => run
+            .finish_warning(&seed_clock, Some(3), None)
+            .expect("warning"),
+        RunStatus::Error => run.finish_error(&seed_clock, Some(1), None).expect("error"),
+        RunStatus::Cancelled => run.finish_cancelled(&seed_clock, None).expect("cancelled"),
+        RunStatus::Interrupted => run
+            .finish_interrupted(&seed_clock, None, None)
+            .expect("interrupted"),
+        RunStatus::Pending => run
+            .defer_to_pending(&seed_clock, kestic_core::model::PendingReason::Queued, None)
+            .expect("pending"),
+        RunStatus::Running => {}
+    }
     let state_dir = sub.join("state").join("kestic");
     fs::create_dir_all(&state_dir).expect("mkdir state");
     RunHistory::open(&state_dir)
@@ -1651,7 +1667,7 @@ fn m3_state_building_does_not_read_run_logs() {
                 backup_summary(&state, &bid)
                     .last_run
                     .as_ref()
-                    .map(|r| r.status),
+                    .map(|r| r.status()),
                 Some(RunStatus::Warning)
             );
 
@@ -1684,7 +1700,7 @@ fn m3_run_detail_log_read_does_not_hold_lock() {
             );
             let bus_name = variant.bus_name("M3RegDetail");
 
-            let run_id = run.id.as_str().to_string();
+            let run_id = run.id().as_str().to_string();
             let bus = bus_name.to_string();
             let detail_thread = thread::spawn(move || {
                 let c = KesticClient::connect(&bus, KESTIC_OBJECT_PATH).expect("connect");
@@ -1702,8 +1718,8 @@ fn m3_run_detail_log_read_does_not_hold_lock() {
                 .join()
                 .expect("join detail")
                 .expect("GetRunDetail");
-            assert_eq!(detail.run.id, run.id);
-            assert_eq!(detail.run.status, RunStatus::Ok);
+            assert_eq!(detail.run.id(), run.id());
+            assert_eq!(detail.run.status(), RunStatus::Ok);
 
             rig.daemon.stop();
         },
@@ -1796,7 +1812,7 @@ fn m3_hung_source_stat_releases_destination_claim() {
                 backup_summary(s, &folder_id)
                     .last_run
                     .as_ref()
-                    .is_some_and(|r| r.status == RunStatus::Ok)
+                    .is_some_and(|r| r.status() == RunStatus::Ok)
             });
 
             rig.daemon.stop();
@@ -1901,7 +1917,7 @@ fn m3_s04_state_dtos_carry_stable_codes() {
                 backup_summary(s, &pw_id)
                     .last_run
                     .as_ref()
-                    .is_some_and(|r| r.status == RunStatus::Error)
+                    .is_some_and(|r| r.status() == RunStatus::Error)
             });
             let pw = backup_summary(&s_err, &pw_id);
             assert_eq!(pw.error_kind.map(|c| c.as_str()), Some("wrong_password"));

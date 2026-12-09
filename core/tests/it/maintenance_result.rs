@@ -13,7 +13,7 @@ use kestic_core::maintenance::{
 };
 use kestic_core::model::{
     Backup, CheckSummary, Destination, DestinationKind, MaintenanceForget, MaintenanceOutcome,
-    MaintenanceStats, Run, RunStats, RunStatus, Source,
+    MaintenanceStats, Run, RunStats, Source,
 };
 use kestic_core::provider::ResolvedRestic;
 use kestic_core::run::history::RunHistory;
@@ -333,41 +333,45 @@ fn finding1_history_keeps_maintenance_result_and_backup_stats() {
         check: Some(CheckSummary::default()),
     };
     let mut maintenance = Run::new_maintenance(&clock, dest.id.clone()).expect("run");
-    maintenance.maintenance = Some(stats.clone());
+    maintenance
+        .set_maintenance_stats(stats.clone())
+        .expect("maintenance stats");
     clock.advance(Duration::from_secs(6));
-    maintenance.finish(&clock, RunStatus::Ok, Some(0));
+    maintenance.finish_ok(&clock, Some(0)).expect("finish ok");
     history
         .upsert_run(&maintenance, &[])
         .expect("store maintenance");
 
     let mut backup_run = Run::new_backup(&clock, &backup).expect("run");
-    backup_run.stats = Some(RunStats {
-        files_new: 4,
-        ..RunStats::default()
-    });
-    backup_run.finish(&clock, RunStatus::Ok, Some(0));
+    backup_run
+        .set_backup_stats(RunStats {
+            files_new: 4,
+            ..RunStats::default()
+        })
+        .expect("backup stats");
+    backup_run.finish_ok(&clock, Some(0)).expect("finish ok");
     history.upsert_run(&backup_run, &[]).expect("store backup");
 
     let mut bare = Run::new_maintenance(&clock, dest.id).expect("run");
-    bare.finish(&clock, RunStatus::Ok, Some(0));
+    bare.finish_ok(&clock, Some(0)).expect("finish ok");
     history
         .upsert_run(&bare, &[])
         .expect("store bare maintenance");
 
-    let read = |run: &Run| history.get_run(&run.id).expect("read").expect("present");
+    let read = |run: &Run| history.get_run(run.id()).expect("read").expect("present");
     let maintenance_back = read(&maintenance);
     assert_eq!(
-        maintenance_back.maintenance,
-        Some(stats),
+        maintenance_back.maintenance(),
+        Some(&stats),
         "(a) maintenance result"
     );
-    assert_eq!(maintenance_back.stats, None, "(a) no file statistics");
+    assert_eq!(maintenance_back.stats(), None, "(a) no file statistics");
     let backup_back = read(&backup_run);
     assert_eq!(
-        backup_back.stats.map(|s| s.files_new),
+        backup_back.stats().map(|s| s.files_new),
         Some(4),
         "(b) backup statistics"
     );
-    assert_eq!(backup_back.maintenance, None, "(b) no maintenance result");
-    assert_eq!(read(&bare).maintenance, None, "(c) no result recorded");
+    assert_eq!(backup_back.maintenance(), None, "(b) no maintenance result");
+    assert_eq!(read(&bare).maintenance(), None, "(c) no result recorded");
 }

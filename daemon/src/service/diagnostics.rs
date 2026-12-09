@@ -165,13 +165,13 @@ fn collect_all_secrets(
     // parse or a destination's backend changed) so older runs' secrets are still collected.
     for run in runs {
         let kinds = dest_kinds
-            .entry(run.destination_id.as_str().to_string())
+            .entry(run.destination_id().as_str().to_string())
             .or_default();
         kinds.insert(SECRET_KIND_REPO.to_string());
         kinds.insert(SECRET_KIND_REST.to_string());
         kinds.insert(SECRET_KIND_S3_ACCESS_KEY.to_string());
         kinds.insert(SECRET_KIND_S3_SECRET_KEY.to_string());
-        for cmd in &run.commands {
+        for cmd in run.commands() {
             for env_key in &cmd.env_keys {
                 if validate_variable_name(env_key).is_ok() {
                     kinds.insert(generic_secret_kind(env_key));
@@ -316,7 +316,7 @@ mod tests {
     use super::*;
     use kestic_core::clock::{Clock, FakeClock};
     use kestic_core::destination::generic::EnvVar;
-    use kestic_core::model::{Backup, CommandRecord, DestinationKind, RunStatus, Source};
+    use kestic_core::model::{Backup, CommandRecord, DestinationKind, Source};
     use kestic_core::secrets::InMemorySecretStore;
     use std::path::PathBuf;
     use time::macros::datetime;
@@ -349,7 +349,7 @@ mod tests {
             Backup::new("Home", Source::folder("/home/a"), older_dest.id.clone()).expect("b");
 
         let mut old_run = Run::new_backup(&clock, &backup).expect("old run");
-        old_run.commands.push(CommandRecord {
+        old_run.push_command(CommandRecord {
             executable: "restic".to_string(),
             args: vec![],
             env_keys: vec![
@@ -361,7 +361,7 @@ mod tests {
             duration_ms: 10,
             exit_code: 0,
         });
-        old_run.finish(&clock, RunStatus::Ok, Some(0));
+        old_run.finish_ok(&clock, Some(0)).expect("finish ok");
 
         let newer_empty_run = Run::new_backup(&clock, &backup).expect("new empty run");
 

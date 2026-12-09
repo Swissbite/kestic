@@ -9,7 +9,7 @@ use super::host_keys::SftpSetupGuard;
 use super::{manual_maintenance_when_shared, refuse_missing_credentials, refuse_missing_program};
 use crate::dbus_api::{BackendSecrets, ConnectDestinationResultDto, KeyEntryDto};
 use crate::service::error::{
-    KesticServiceErr, map_destination_err, map_provider_err, map_secret_err,
+    KesticServiceErr, map_config_err, map_destination_err, map_provider_err, map_secret_err,
 };
 use crate::service::recovery_kit::{KeyFlowSession, key_flow_err};
 use crate::service::state::summary::StatePublication;
@@ -158,9 +158,10 @@ fn parse_connect_input(
         })
         .map_err(|_| KesticServiceErr::InvalidInput("password must be valid UTF-8".to_string()))?;
     check?;
-    let dest: Destination = serde_json::from_str(dest_json)
+    let input: kestic_core::model::DestinationInput = serde_json::from_str(dest_json)
         .map_err(|e| KesticServiceErr::InvalidInput(format!("invalid destination JSON: {e}")))?;
-    dest.validate_input()
+    let dest = input
+        .into_new_destination()
         .map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
     let backend = BackendSecrets::parse(backend_secrets_json)
         .map_err(KesticServiceErr::InvalidInput)?
@@ -299,19 +300,12 @@ fn persist_destination_and_offer_under_lock(
     recovery_passphrase: Option<SecretText>,
 ) -> Result<PersistDestinationOutcome, PersistDestinationError> {
     let mut guard = shared.lock_unpoisoned();
-    if let Some(existing) =
-        guard
-            .config
-            .find_duplicate_destination_with(&dest.kind, None, canonicalize_local_path)
-    {
-        return Err(PersistDestinationError {
-            err: KesticServiceErr::DuplicateLocation(existing.name.clone()),
-            recovery_passphrase,
-        });
-    }
     let mut next = guard.config.clone();
-    next.destinations.push(dest.clone());
-    if let Err(err) = guard.persist_config(next) {
+    if let Err(err) = next
+        .add_destination_with(dest.clone(), canonicalize_local_path)
+        .map_err(map_config_err)
+        .and_then(|()| guard.persist_config(next))
+    {
         return Err(PersistDestinationError {
             err,
             recovery_passphrase,

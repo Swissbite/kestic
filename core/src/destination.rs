@@ -6,6 +6,7 @@
 pub mod connect;
 pub mod credentials;
 pub mod generic;
+pub mod input;
 pub mod known_hosts;
 pub mod local;
 mod probe;

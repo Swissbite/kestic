@@ -7,7 +7,7 @@
 //! real secrets are redacted to `***REDACTED***`.
 
 use kestic_core::clock::FakeClock;
-use kestic_core::model::{Backup, Destination, DestinationKind, Run, RunStatus, Source};
+use kestic_core::model::{Backup, Destination, DestinationKind, Run, Source};
 use kestic_core::restic::redact_secrets;
 use kestic_core::run::history::RunHistory;
 use kestic_test_support::password::{assert_no_secret, strong_password};
@@ -81,10 +81,11 @@ fn ac_m6_21_3_plain_path_stays_unredacted_while_secrets_are_redacted() {
     .expect("dest");
     let backup = Backup::new("Docs", Source::folder("/home/anna/docs"), dest.id).expect("backup");
     let mut run = Run::new_backup(&clock, &backup).expect("run");
-    run.finish(&clock, RunStatus::Error, Some(1));
+    run.finish_error(&clock, Some(1), None)
+        .expect("finish error");
     let log_path = history
         .write_redacted_log(
-            &run.id,
+            run.id(),
             &[line_without_secret.clone(), line_with_secrets],
             &[&repo_pw, &backend_secret],
         )

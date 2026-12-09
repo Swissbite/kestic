@@ -147,7 +147,7 @@ fn meta_runs(client: &KesticClient, id: &BackupId) -> Vec<kestic_core::model::Ru
     state(client)
         .recent_runs
         .into_iter()
-        .filter(|r| matches!(&r.kind, RunKind::Meta { backup_id: Some(b) } if b == id))
+        .filter(|r| matches!(r.kind(), RunKind::Meta { backup_id: Some(b) } if &b == id))
         .collect()
 }
 
@@ -182,17 +182,17 @@ fn run_backup(client: &KesticClient, id: &BackupId) {
     let before = backup_summary(&state(client), id)
         .last_run
         .as_ref()
-        .map(|r| r.id.clone());
+        .map(|r| r.id().clone());
     client.start_backup(id.as_str()).expect("StartBackup");
     wait_for_state(client, WRITE_TIMEOUT, "backup run ended", |s| {
         backup_summary(s, id)
             .last_run
             .as_ref()
-            .is_some_and(|r| Some(&r.id) != before.as_ref() && r.status != RunStatus::Running)
+            .is_some_and(|r| Some(r.id()) != before.as_ref() && r.status() != RunStatus::Running)
     });
     let last = backup_summary(&state(client), id).last_run.clone();
     assert_eq!(
-        last.map(|r| r.status),
+        last.map(|r| r.status()),
         Some(RunStatus::Ok),
         "the backup run ended ok"
     );
@@ -339,7 +339,7 @@ fn ac_m6_04_2_metadata_snapshot_holds_no_secrets() {
                 let kit_id = state(&rig.daemon.client)
                     .config
                     .destination(&dest.id)
-                    .and_then(|d| d.recovery_kit_key_id.clone());
+                    .and_then(|d| d.recovery_kit_key().map(str::to_owned));
                 let doc = repo.document(&backup);
                 assert_eq!(
                     doc.keys.daily_key_id.as_deref(),
@@ -392,7 +392,7 @@ fn ac_m6_04_5_unreachable_destination_keeps_the_flag_until_contact() {
                 wait_until_within(WRITE_TIMEOUT, "the failed metadata run", || {
                     meta_runs(client, &backup.id)
                         .iter()
-                        .any(|r| r.status == RunStatus::Error)
+                        .any(|r| r.status() == RunStatus::Error)
                 });
                 rig.clock.wait_ticks(3);
                 assert!(
@@ -602,10 +602,11 @@ fn ac_m6_04_10_metadata_run_in_history_and_queue() {
                 let runs = meta_runs(client, &fx.backup.id);
                 assert_eq!(runs.len(), 1, "(a) one metadata run in the history");
                 assert_eq!(
-                    runs[0].destination_id, fx.dest.id,
+                    runs[0].destination_id(),
+                    &fx.dest.id,
                     "(a) run of the destination"
                 );
-                assert_eq!(runs[0].status, RunStatus::Ok, "(a) the run ended ok");
+                assert_eq!(runs[0].status(), RunStatus::Ok, "(a) the run ended ok");
 
                 // A manual maintenance run catches up the retention a backup run could not apply;
                 // its `forget` is held here.
@@ -841,15 +842,15 @@ fn m6_04_changed_host_key_stops_the_metadata_write_before_restic() {
                 wait_until_within(WRITE_TIMEOUT, "the failed metadata run", || {
                     meta_runs(client, &backup.id)
                         .iter()
-                        .any(|r| r.status == RunStatus::Error)
+                        .any(|r| r.status() == RunStatus::Error)
                 });
 
                 let run = meta_runs(client, &backup.id)
                     .into_iter()
-                    .find(|r| r.status == RunStatus::Error)
+                    .find(|r| r.status() == RunStatus::Error)
                     .expect("the failed metadata run");
                 let detail = client
-                    .get_run_detail(run.id.as_str())
+                    .get_run_detail(run.id().as_str())
                     .expect("GetRunDetail");
                 assert_eq!(
                     detail.error_kind,

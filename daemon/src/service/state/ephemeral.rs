@@ -83,7 +83,7 @@ impl EphemeralWorkflows {
         let pos = self
             .pending_restores
             .iter()
-            .position(|p| &p.run.id == run_id)?;
+            .position(|p| p.run.id() == run_id)?;
         Some(self.pending_restores.remove(pos))
     }
 }

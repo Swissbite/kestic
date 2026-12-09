@@ -286,7 +286,7 @@ fn ac_m3_04_2_network_change_retries_unreachable_destination_immediately() {
                         backup_summary(s, &rig.backup_id)
                             .last_run
                             .as_ref()
-                            .is_some_and(|r| r.status == RunStatus::Ok)
+                            .is_some_and(|r| r.status() == RunStatus::Ok)
                     },
                 );
                 // (a) started right away: the clock never left the first attempt.
@@ -294,7 +294,7 @@ fn ac_m3_04_2_network_change_retries_unreachable_destination_immediately() {
                     backup_summary(&done, &rig.backup_id)
                         .last_run
                         .as_ref()
-                        .map(|r| r.started_at),
+                        .map(|r| r.started_at()),
                     Some(SLOT_1),
                     "{}: (a) run started immediately without waiting for the 12:05 retry",
                     variant.label

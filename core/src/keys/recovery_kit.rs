@@ -690,21 +690,18 @@ pub fn kit_to_replace(
     keys: &KeyList,
     pending_removal: Option<&PendingKeyRemoval>,
 ) -> Result<Option<OldKit>, KitReplaceError> {
-    let Some(kit) = dest.recovery_kit_key() else {
+    let Some(active) = dest.active_recovery_kit() else {
         return Ok(None);
     };
+    let kit = active.key_id.as_str();
     if keys.get(kit).is_none() {
         return Ok(None);
     }
     if let Some(pending) = pending_removal {
         return Err(KitReplaceError::OldKitPending(pending.key_id.clone()));
     }
-    let recorded = dest
-        .recovery_kit_user_host
-        .as_deref()
-        .and_then(split_user_host);
-    let (Some((user_name, host_name)), Some(created)) =
-        (recorded, dest.recovery_kit_created.as_deref())
+    let recorded = active.user_host.as_deref().and_then(split_user_host);
+    let (Some((user_name, host_name)), Some(created)) = (recorded, active.created.as_deref())
     else {
         return Err(KitReplaceError::MissingKitMetadata);
     };

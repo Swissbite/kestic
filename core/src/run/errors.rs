@@ -6,7 +6,7 @@
 //! code resolution.
 
 use crate::config::AppConfig;
-use crate::model::{DestinationId, PendingReason, Run, RunStatus};
+use crate::model::{DestinationId, Run, RunStatus};
 use crate::restic::{
     ErrorPresentation, RecoveryAction, ResticFailureKind, ResticStreamEvent, Transport,
     classify_exit_for, parse_json_line,
@@ -114,24 +114,24 @@ pub fn run_recovery_action(
     transport: Transport,
     unreadable: &[String],
 ) -> Option<RecoveryAction> {
-    let offers_action = run.status == RunStatus::Error
-        || (run.status == RunStatus::Warning
-            && (run.exit_code == Some(3) || !unreadable.is_empty()));
+    let offers_action = run.status() == RunStatus::Error
+        || (run.status() == RunStatus::Warning
+            && (run.exit_code() == Some(3) || !unreadable.is_empty()));
     if !offers_action {
         return None;
     }
-    if let Some(error_kind) = run.error_kind {
+    if let Some(error_kind) = run.error_kind() {
         return presentation_from_error_kind(
             error_kind,
-            run.exit_code.unwrap_or(1),
+            run.exit_code().unwrap_or(1),
             unreadable.to_vec(),
-            run.summary_message.clone(),
+            run.summary_message().map(str::to_owned),
         )
         .action;
     }
     classify_exit_for(
         transport,
-        run.exit_code.unwrap_or(1),
+        run.exit_code().unwrap_or(1),
         None,
         unreadable.to_vec(),
         "",
@@ -142,15 +142,15 @@ pub fn run_recovery_action(
 /// Classifies the failure of `run`, which ended with `exit_code`, from its structured
 /// `error_kind` or restic exit code; `transport` is that of its destination.
 pub fn classify_run(run: &Run, exit_code: i32, transport: Transport) -> ErrorPresentation {
-    if let Some(error_kind) = run.error_kind {
+    if let Some(error_kind) = run.error_kind() {
         return presentation_from_error_kind(
             error_kind,
             exit_code,
             Vec::new(),
-            run.summary_message.clone(),
+            run.summary_message().map(str::to_owned),
         );
     }
-    let raw_detail = run.summary_message.as_deref().unwrap_or("");
+    let raw_detail = run.summary_message().unwrap_or("");
     classify_exit_for(transport, exit_code, None, Vec::new(), raw_detail)
 }
 
@@ -163,31 +163,26 @@ pub fn classify_run(run: &Run, exit_code: i32, transport: Transport) -> ErrorPre
 /// availability failures (source unavailable, destination unreachable — recorded without exit
 /// code) never block the schedule, also when they ended a manual run.
 pub fn run_blocks_schedule(run: &Run, transport: Transport) -> bool {
-    if run.status != RunStatus::Error {
+    if run.status() != RunStatus::Error {
         return false;
     }
-    let Some(exit_code) = run.exit_code else {
+    let Some(exit_code) = run.exit_code() else {
         return false;
     };
     classify_run(run, exit_code, transport).kind.is_permanent()
 }
 
-/// Error kind of an `Error` run. Runs without exit code failed before restic started; their
-/// cause is recorded in `pending_reason`.
+/// Error kind of an `Error` run.
 pub fn error_run_kind(run: &Run, transport: Transport) -> ErrorKind {
     if let Some(kind) = run
-        .error_kind
-        .or_else(|| run.restore.as_ref().and_then(|s| s.error_kind))
+        .error_kind()
+        .or_else(|| run.restore().and_then(|s| s.error_kind))
     {
         return kind;
     }
-    match run.exit_code {
+    match run.exit_code() {
         Some(code) => classify_run(run, code, transport).kind.error_kind(),
-        None => match run.pending_reason {
-            Some(PendingReason::SourceUnavailable) => ErrorKind::SourceUnavailable,
-            Some(PendingReason::DestinationUnreachable) => ErrorKind::DestinationUnreachable,
-            _ => ErrorKind::Unknown,
-        },
+        None => ErrorKind::Unknown,
     }
 }
 
@@ -224,30 +219,30 @@ pub fn extract_last_run_error_info(
     let Some(run) = last_run else {
         return info;
     };
-    match run.status {
+    match run.status() {
         RunStatus::Error => {
             info.has_error = true;
             info.blocks_schedule = run_blocks_schedule(run, transport);
-            let exit_code = run.exit_code.unwrap_or(1);
+            let exit_code = run.exit_code().unwrap_or(1);
             let pres = classify_run(run, exit_code, transport);
             info.error_action = pres.action;
             info.error_kind = Some(error_run_kind(run, transport));
-            info.error_detail = run.summary_message.clone();
-            info.error_exit_code = run.exit_code;
+            info.error_detail = run.summary_message().map(str::to_owned);
+            info.error_exit_code = run.exit_code();
             info.wrong_password = matches!(pres.kind, ResticFailureKind::WrongPassword);
         }
         RunStatus::Warning => {
             info.unreadable_files = unreadable.cloned().unwrap_or_default();
-            info.error_detail = run.summary_message.clone();
-            info.error_exit_code = run.exit_code;
-            if let Some(kind) = run.error_kind {
+            info.error_detail = run.summary_message().map(str::to_owned);
+            info.error_exit_code = run.exit_code();
+            if let Some(kind) = run.error_kind() {
                 if kind == ErrorKind::IncompleteSnapshot
-                    && (run.exit_code == Some(3) || !info.unreadable_files.is_empty())
+                    && (run.exit_code() == Some(3) || !info.unreadable_files.is_empty())
                 {
                     info.error_action = Some(RecoveryAction::AddToExcludes);
                 }
                 info.error_kind = Some(kind);
-            } else if run.exit_code == Some(3) || !info.unreadable_files.is_empty() {
+            } else if run.exit_code() == Some(3) || !info.unreadable_files.is_empty() {
                 info.error_action = Some(RecoveryAction::AddToExcludes);
                 info.error_kind = Some(ErrorKind::IncompleteSnapshot);
             } else if pending_forget {
@@ -264,10 +259,10 @@ pub fn extract_last_run_error_info(
 /// Error code of a restore run: from its stats, or from the `error_kind: ` line of a legacy log;
 /// `None` for a restore that did not fail.
 pub fn restore_error_kind(run: &Run, log_lines: &[String]) -> Option<ErrorKind> {
-    if run.status != RunStatus::Error {
+    if run.status() != RunStatus::Error {
         return None;
     }
-    let kind = run.restore.as_ref().and_then(|s| s.error_kind).or_else(|| {
+    let kind = run.restore().and_then(|s| s.error_kind).or_else(|| {
         log_lines
             .iter()
             .find_map(|l| split_timed_line(l).1.strip_prefix(ERROR_KIND_LINE))
@@ -283,32 +278,35 @@ pub fn run_detail_error_info(
     transport: Transport,
     unreadable_files: &[String],
 ) -> RunDetailErrorInfo {
-    if !matches!(run.status, RunStatus::Error | RunStatus::Warning) {
+    if !matches!(run.status(), RunStatus::Error | RunStatus::Warning) {
         return RunDetailErrorInfo {
             error_action: None,
             error_kind: None,
             error_raw_detail: None,
         };
     }
-    if run.status == RunStatus::Error || run.exit_code == Some(3) || !unreadable_files.is_empty() {
+    if run.status() == RunStatus::Error
+        || run.exit_code() == Some(3)
+        || !unreadable_files.is_empty()
+    {
         let error_action = run_recovery_action(run, transport, unreadable_files);
-        let error_kind = Some(if run.status == RunStatus::Error {
+        let error_kind = Some(if run.status() == RunStatus::Error {
             error_run_kind(run, transport)
         } else {
-            run.error_kind.unwrap_or(ErrorKind::IncompleteSnapshot)
+            run.error_kind().unwrap_or(ErrorKind::IncompleteSnapshot)
         });
-        let raw_detail = if let Some(kind) = run.error_kind {
+        let raw_detail = if let Some(kind) = run.error_kind() {
             presentation_from_error_kind(
                 kind,
-                run.exit_code.unwrap_or(1),
+                run.exit_code().unwrap_or(1),
                 unreadable_files.to_vec(),
-                run.summary_message.clone(),
+                run.summary_message().map(str::to_owned),
             )
             .raw_detail
         } else {
             classify_exit_for(
                 transport,
-                run.exit_code.unwrap_or(1),
+                run.exit_code().unwrap_or(1),
                 None,
                 unreadable_files.to_vec(),
                 "",
@@ -320,7 +318,7 @@ pub fn run_detail_error_info(
             error_kind,
             error_raw_detail: raw_detail,
         }
-    } else if let Some(kind) = run.error_kind {
+    } else if let Some(kind) = run.error_kind() {
         RunDetailErrorInfo {
             error_action: None,
             error_kind: Some(kind),

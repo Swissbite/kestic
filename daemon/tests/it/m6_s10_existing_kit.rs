@@ -120,7 +120,7 @@ fn ac_m6_10_1_tray_offers_kit() {
                 .iter()
                 .find(|d| d.id == dest.id)
                 .expect("saved destination");
-            assert_eq!(saved.recovery_kit_key_id, None, "(a) no kit in the config");
+            assert_eq!(saved.recovery_kit_key(), None, "(a) no kit in the config");
             rig.daemon.stop();
 
             // Kestic starts with that configuration.
@@ -227,8 +227,8 @@ fn ac_m6_10_2_kit_for_existing_destination() {
                     .find(|d| d.id == dest.id)
                     .expect("saved destination");
                 assert_eq!(
-                    saved.recovery_kit_key_id.as_ref(),
-                    added.first().copied(),
+                    saved.recovery_kit_key(),
+                    added.first().map(|id| id.as_str()),
                     "{}: (b) the new key ID is in the config",
                     variant.label
                 );
@@ -359,7 +359,8 @@ fn ac_m6_10_4_c_config_only_after_confirmation() {
                     .into_iter()
                     .find(|d| d.id == dest.id)
                     .expect("saved destination")
-                    .recovery_kit_key_id
+                    .recovery_kit_key()
+                    .map(str::to_owned)
             };
 
             assert!(

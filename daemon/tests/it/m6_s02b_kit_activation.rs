@@ -89,8 +89,8 @@ fn recorded_kit_id(config_path: &Path, dest: &Destination) -> Option<String> {
     config
         .destination(&dest.id)
         .expect("destination saved")
-        .recovery_kit_key_id
-        .clone()
+        .recovery_kit_key()
+        .map(str::to_owned)
 }
 
 /// AC-M6-02-1 (a), (b): a new repository (`init`) finished with the kit step has two keys, and

@@ -5,7 +5,7 @@
 //! repository can change from outside (`restic forget` in a shell), and the history alone would
 //! keep calling the backup «backed up».
 
-use crate::model::{BackupId, DestinationId, Run, RunKind, RunStatus};
+use crate::model::{BackupId, DestinationId, Run, RunStatus};
 use crate::snapshot::ResticSnapshot;
 use std::collections::HashMap;
 use time::{Duration, OffsetDateTime};
@@ -33,16 +33,15 @@ pub struct ExpectedSnapshot {
 /// `runs` must be ordered newest first.
 fn last_successful_snapshot(runs: &[Run], backup_id: &BackupId) -> Option<ExpectedSnapshot> {
     let run = runs.iter().find(|r| {
-        matches!(&r.kind, RunKind::Backup { backup_id: id } if id == backup_id)
-            && matches!(r.status, RunStatus::Ok | RunStatus::Warning)
+        r.is_backup_run_of(backup_id) && matches!(r.status(), RunStatus::Ok | RunStatus::Warning)
     })?;
-    let id = run.stats.as_ref()?.snapshot_id.as_deref()?;
+    let id = run.stats()?.snapshot_id.as_deref()?;
     (!id.is_empty()).then(|| ExpectedSnapshot {
         backup_id: backup_id.clone(),
-        destination_id: run.destination_id.clone(),
+        destination_id: run.destination_id().clone(),
         snapshot_id: id.to_string(),
-        run_started_at: run.started_at,
-        run_finished_at: run.finished_at.unwrap_or(run.started_at),
+        run_started_at: run.started_at(),
+        run_finished_at: run.finished_at().unwrap_or_else(|| run.started_at()),
     })
 }
 

@@ -50,8 +50,8 @@ fn m7_s385_delete_snapshots_smoke() {
                     wait_for_state(client, Duration::from_secs(30), "backup ok", |s| {
                         s.recent_runs
                             .iter()
-                            .find(|r| r.id.as_str() == run_id)
-                            .is_some_and(|r| r.status == RunStatus::Ok)
+                            .find(|r| r.id().as_str() == run_id)
+                            .is_some_and(|r| r.status() == RunStatus::Ok)
                     });
                 }
 

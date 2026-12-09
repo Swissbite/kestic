@@ -77,7 +77,7 @@ fn rig_with_backups(root: &Path, one_file_system: bool) -> (Rig, PathBuf) {
                 && summary
                     .last_run
                     .as_ref()
-                    .is_some_and(|run| run.status == RunStatus::Ok)
+                    .is_some_and(|run| run.status() == RunStatus::Ok)
         },
     );
     (r, src)

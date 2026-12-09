@@ -43,9 +43,9 @@ fn run_to_end(r: &Rig, backup_id: &str) -> Run {
     let run_id = client.start_backup(backup_id).expect("StartBackup");
     let state = wait_for_state(client, Duration::from_secs(30), "run ended", |s| {
         s.recent_runs.iter().any(|run| {
-            run.id.as_str() == run_id
+            run.id().as_str() == run_id
                 && matches!(
-                    run.status,
+                    run.status(),
                     RunStatus::Ok | RunStatus::Warning | RunStatus::Error
                 )
         })
@@ -53,7 +53,7 @@ fn run_to_end(r: &Rig, backup_id: &str) -> Run {
     state
         .recent_runs
         .into_iter()
-        .find(|run| run.id.as_str() == run_id)
+        .find(|run| run.id().as_str() == run_id)
         .expect("ended run")
 }
 
@@ -73,15 +73,15 @@ fn two_runs(r: &Rig) -> (Run, String) {
         };
     });
     let first = run_to_end(r, backup.id.as_str());
-    assert_eq!(first.status, RunStatus::Ok, "first run {first:?}");
+    assert_eq!(first.status(), RunStatus::Ok, "first run {first:?}");
     let removed = first
-        .stats
+        .stats()
         .as_ref()
         .and_then(|s| s.snapshot_id.clone())
         .expect("first snapshot ID");
     fs::write(backup.source.path.join("second.txt"), "second").expect("change source");
     let second = run_to_end(r, backup.id.as_str());
-    assert_eq!(second.status, RunStatus::Ok, "second run {second:?}");
+    assert_eq!(second.status(), RunStatus::Ok, "second run {second:?}");
     (second, removed)
 }
 
@@ -116,7 +116,7 @@ fn ac_m6_50_1_run_detail_names_the_snapshots() {
             let r = start(root);
             let (run, removed) = two_runs(&r);
             let created = run
-                .stats
+                .stats()
                 .as_ref()
                 .and_then(|s| s.snapshot_id.clone())
                 .expect("second snapshot ID");
@@ -124,11 +124,11 @@ fn ac_m6_50_1_run_detail_names_the_snapshots() {
                 .rig
                 .daemon
                 .client
-                .get_run_detail(run.id.as_str())
+                .get_run_detail(run.id().as_str())
                 .expect("GetRunDetail");
             let forgot: Vec<&String> = detail
                 .run
-                .commands
+                .commands()
                 .iter()
                 .filter(|c| !c.args.iter().any(|a| a == "--dry-run"))
                 .flat_map(|c| c.args.iter())
@@ -146,7 +146,7 @@ fn ac_m6_50_1_run_detail_names_the_snapshots() {
                     "m6-forms-run-detail-snapshots",
                     lang,
                     &[
-                        ("KESTIC_SMOKE_RUN_ID", run.id.as_str()),
+                        ("KESTIC_SMOKE_RUN_ID", run.id().as_str()),
                         ("KESTIC_SMOKE_SNAPSHOT_ID", created.as_str()),
                         ("KESTIC_SMOKE_REMOVED_ID", removed.as_str()),
                     ],

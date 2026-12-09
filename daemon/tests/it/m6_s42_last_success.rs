@@ -35,9 +35,22 @@ fn finished_run(
     status: RunStatus,
     make: impl FnOnce(&FakeClock) -> Run,
 ) -> Run {
-    let mut run = make(&FakeClock::new(started));
-    run.status = status;
-    run.finished_at = Some(started + TimeDuration::minutes(1));
+    let clock = FakeClock::new(started);
+    let mut run = make(&clock);
+    clock.advance(Duration::from_secs(60));
+    match status {
+        RunStatus::Ok => run.finish_ok(&clock, Some(0)).expect("ok"),
+        RunStatus::Warning => run.finish_warning(&clock, Some(3), None).expect("warning"),
+        RunStatus::Error => run.finish_error(&clock, Some(1), None).expect("error"),
+        RunStatus::Cancelled => run.finish_cancelled(&clock, None).expect("cancelled"),
+        RunStatus::Interrupted => run
+            .finish_interrupted(&clock, None, None)
+            .expect("interrupted"),
+        RunStatus::Pending => run
+            .defer_to_pending(&clock, kestic_core::model::PendingReason::Queued, None)
+            .expect("pending"),
+        RunStatus::Running => {}
+    }
     run
 }
 

@@ -27,9 +27,11 @@ fn sample_backup() -> Backup {
 fn maintenance_run(stats: Option<MaintenanceStats>) -> Run {
     let clock = FakeClock::new(datetime!(2026-11-21 15:25:00 UTC));
     let mut run = Run::new_maintenance(&clock, sample_backup().destination_id).expect("run");
-    run.maintenance = stats;
+    if let Some(stats) = stats {
+        run.set_maintenance_stats(stats).expect("maintenance stats");
+    }
     clock.advance(Duration::from_secs(6));
-    run.finish(&clock, RunStatus::Ok, Some(0));
+    run.finish_ok(&clock, Some(0)).expect("ok");
     run
 }
 
@@ -52,7 +54,7 @@ fn full_stats(backup_id: &BackupId) -> MaintenanceStats {
 fn ac_m3_05_9_a_maintenance_title_names_the_run_kind() {
     let backup = sample_backup();
     let run = maintenance_run(None);
-    let started = format_datetime_display(run.started_at);
+    let started = format_datetime_display(run.started_at());
     assert_eq!(run_detail_title(&run), format!("Maintenance on {started}"));
     let clock = FakeClock::new(datetime!(2026-11-21 15:25:00 UTC));
     let backup_run = Run::new_backup(&clock, &backup).expect("run");
@@ -170,8 +172,15 @@ fn finding1_maintenance_result_claims_nothing_unknown() {
     );
 
     stats.forgets.clear();
-    let mut warned = maintenance_run(Some(stats));
-    warned.status = RunStatus::Warning;
+    let clock = FakeClock::new(datetime!(2026-11-21 15:25:00 UTC));
+    let mut warned = Run::new_maintenance(&clock, backup.destination_id.clone()).expect("run");
+    warned
+        .set_maintenance_stats(stats)
+        .expect("maintenance stats");
+    clock.advance(Duration::from_secs(6));
+    warned
+        .finish_warning(&clock, Some(1), None)
+        .expect("warning");
     assert_eq!(
         run_result_summary(&warned, &names, "NAS"),
         format!(
@@ -213,19 +222,20 @@ fn backup_run_with_retention(forget_args: &[&str]) -> Run {
     let backup = sample_backup();
     let clock = FakeClock::new(datetime!(2026-11-21 15:25:00 UTC));
     let mut run = Run::new_backup(&clock, &backup).expect("run");
-    run.stats = Some(kestic_core::model::RunStats {
+    run.set_backup_stats(kestic_core::model::RunStats {
         files_new: 3,
         snapshot_id: Some(SNAP_A.to_string()),
         ..Default::default()
-    });
-    run.commands = vec![
-        record(&["backup", "--json"], run.started_at),
+    })
+    .expect("backup stats");
+    run.set_commands(vec![
+        record(&["backup", "--json"], run.started_at()),
         record(
             &["forget", "--tag", "kestic:x", "--dry-run", "--no-lock"],
-            run.started_at,
+            run.started_at(),
         ),
-        record(forget_args, run.started_at),
-    ];
+        record(forget_args, run.started_at()),
+    ]);
     run
 }
 
@@ -247,7 +257,9 @@ fn ac_m6_50_1_a_result_names_the_created_snapshot() {
         "(a) {lines:?}"
     );
     let mut without = run;
-    without.stats.as_mut().expect("stats").snapshot_id = None;
+    let mut stats = without.stats().cloned().expect("stats");
+    stats.snapshot_id = None;
+    without.set_backup_stats(stats).expect("backup stats");
     assert!(
         !run_result_summary(&without, &|_| None, "NAS").contains("Snapshot created"),
         "(a) no ID, no claim"
@@ -272,14 +284,18 @@ fn ac_m6_50_1_b_result_names_the_removed_snapshots() {
         "(b) singular"
     );
     let mut preview_only = backup_run_with_retention(&["forget", SNAP_B]);
-    preview_only.commands.pop();
+    let mut cmds = preview_only.commands().to_vec();
+    cmds.pop();
+    preview_only.set_commands(cmds);
     assert_eq!(
         backup_result_lines(&preview_only).len(),
         2,
         "(b) the plan alone removes nothing"
     );
     let mut failed = backup_run_with_retention(&["forget", SNAP_B]);
-    failed.commands.last_mut().expect("forget").exit_code = 1;
+    let mut cmds = failed.commands().to_vec();
+    cmds.last_mut().expect("forget").exit_code = 1;
+    failed.set_commands(cmds);
     assert_eq!(
         backup_result_lines(&failed).len(),
         2,
@@ -311,9 +327,9 @@ fn issue_376_2_meta_run_detail_texts() {
     )
     .expect("meta run");
     clock.advance(Duration::from_secs(2));
-    run.finish(&clock, RunStatus::Ok, Some(0));
+    run.finish_ok(&clock, Some(0)).expect("ok");
 
-    let started = format_datetime_display(run.started_at);
+    let started = format_datetime_display(run.started_at());
     assert_eq!(
         run_detail_title(&run),
         format!("Description on {started}"),
@@ -349,9 +365,11 @@ fn restore_run(backup_id: Option<BackupId>, stats: Option<RestoreStats>) -> Run 
     let clock = FakeClock::new(datetime!(2026-12-07 17:40:00 UTC));
     let dest = sample_backup().destination_id;
     let mut run = Run::new_restore(&clock, dest, backup_id).expect("restore run");
-    run.restore = stats;
+    if let Some(stats) = stats {
+        run.set_restore_stats(stats).expect("restore stats");
+    }
     clock.advance(Duration::from_secs(345));
-    run.finish(&clock, RunStatus::Ok, Some(0));
+    run.finish_ok(&clock, Some(0)).expect("ok");
     run
 }
 
@@ -360,7 +378,7 @@ fn restore_run(backup_id: Option<BackupId>, stats: Option<RestoreStats>) -> Run 
 fn issue_497_restore_title_and_status() {
     let backup = sample_backup();
     let run = restore_run(Some(backup.id), None);
-    let started = format_datetime_display(run.started_at);
+    let started = format_datetime_display(run.started_at());
 
     assert_eq!(
         run_detail_title(&run),
@@ -614,15 +632,23 @@ fn issue_497_restore_result_summary_edge_cases_and_none() {
     );
 
     // Failed restore before restic ran must not claim preview `files_kept` as an outcome.
-    let mut failed_with_preview = restore_run(
+    let clock = FakeClock::new(datetime!(2026-12-07 17:40:00 UTC));
+    let mut failed_with_preview = Run::new_restore(
+        &clock,
+        backup.destination_id.clone(),
         Some(backup.id.clone()),
-        Some(RestoreStats {
+    )
+    .expect("restore run");
+    failed_with_preview
+        .set_restore_stats(RestoreStats {
             files_kept: 4,
             target_dir: "/tmp/docs".into(),
             ..Default::default()
-        }),
-    );
-    failed_with_preview.status = RunStatus::Error;
+        })
+        .expect("restore stats");
+    failed_with_preview
+        .finish_error(&clock, Some(1), None)
+        .expect("error");
     assert_eq!(
         run_result_summary(&failed_with_preview, &names, "NAS"),
         "0 files restored\nFolder: /tmp/docs\nBackup: Projects\nDestination: NAS",
@@ -630,28 +656,35 @@ fn issue_497_restore_result_summary_edge_cases_and_none() {
     );
 
     // Cancelled/failed partial restore without summary bytes must not claim `0 B restored`.
-    let mut cancelled_partial = restore_run(
+    let mut cancelled_partial = Run::new_restore(
+        &clock,
+        backup.destination_id.clone(),
         Some(backup.id.clone()),
-        Some(RestoreStats {
+    )
+    .expect("restore run");
+    cancelled_partial
+        .set_restore_stats(RestoreStats {
             files_new: 2,
             files_kept: 3,
             bytes_restored: 0,
             target_dir: "/tmp/docs".into(),
             ..Default::default()
-        }),
-    );
-    cancelled_partial.status = RunStatus::Cancelled;
+        })
+        .expect("restore stats");
+    cancelled_partial
+        .finish_cancelled(&clock, None)
+        .expect("cancelled");
     assert_eq!(
         run_result_summary(&cancelled_partial, &names, "NAS"),
         "2 new files\nFolder: /tmp/docs\nBackup: Projects\nDestination: NAS",
         "(b) partial cancelled restore omits 0 B restored and preview files_kept"
     );
 
-    let clock = FakeClock::new(datetime!(2026-12-07 17:40:00 UTC));
-    let pending = Run::new_restore(
+    let pending = Run::new_pending_restore(
         &clock,
         backup.destination_id.clone(),
         Some(backup.id.clone()),
+        kestic_core::model::PendingReason::Queued,
     )
     .expect("pending restore");
     assert_eq!(
@@ -661,7 +694,7 @@ fn issue_497_restore_result_summary_edge_cases_and_none() {
     );
 
     let mut running = pending;
-    running.status = RunStatus::Running;
+    running.start(&clock).expect("start");
     assert_eq!(
         run_result_summary(&running, &names, "NAS"),
         "",
@@ -691,11 +724,12 @@ fn ac_m7_496_3_active_restore_shows_target_folder_without_counts() {
         Some(backup.id.clone()),
     )
     .expect("running restore");
-    running.status = RunStatus::Running;
-    running.restore = Some(RestoreStats {
-        target_dir: "/tmp/restoring-here".into(),
-        ..Default::default()
-    });
+    running
+        .set_restore_stats(RestoreStats {
+            target_dir: "/tmp/restoring-here".into(),
+            ..Default::default()
+        })
+        .expect("restore stats");
     let summary = run_result_summary(&running, &names, "NAS");
     assert_eq!(
         summary, "Folder: /tmp/restoring-here\nBackup: Projects\nDestination: NAS",
@@ -706,21 +740,33 @@ fn ac_m7_496_3_active_restore_shows_target_folder_without_counts() {
         "(b) running restore must not show premature 0 files restored"
     );
 
-    let mut pending = running.clone();
-    pending.status = RunStatus::Pending;
+    let mut pending = Run::new_pending_restore(
+        &clock,
+        backup.destination_id.clone(),
+        Some(backup.id.clone()),
+        kestic_core::model::PendingReason::Queued,
+    )
+    .expect("pending restore");
+    pending
+        .set_restore_stats(RestoreStats {
+            target_dir: "/tmp/restoring-here".into(),
+            ..Default::default()
+        })
+        .expect("restore stats");
     assert_eq!(
         run_result_summary(&pending, &names, "NAS"),
         "Folder: /tmp/restoring-here\nBackup: Projects\nDestination: NAS",
         "(b) pending restore shows folder, backup and destination"
     );
 
-    let mut unassigned = Run::new_restore(&clock, backup.destination_id.clone(), None)
-        .expect("unassigned running restore");
-    unassigned.status = RunStatus::Running;
-    unassigned.restore = Some(RestoreStats {
-        target_dir: "/tmp/unassigned-restore".into(),
-        ..Default::default()
-    });
+    let mut unassigned =
+        Run::new_restore(&clock, backup.destination_id, None).expect("unassigned running restore");
+    unassigned
+        .set_restore_stats(RestoreStats {
+            target_dir: "/tmp/unassigned-restore".into(),
+            ..Default::default()
+        })
+        .expect("restore stats");
     assert_eq!(
         run_result_summary(&unassigned, &names, "NAS"),
         "Folder: /tmp/unassigned-restore\nDestination: NAS",
@@ -728,10 +774,12 @@ fn ac_m7_496_3_active_restore_shows_target_folder_without_counts() {
     );
 
     let mut blank_target = running;
-    blank_target.restore = Some(RestoreStats {
-        target_dir: "   ".into(),
-        ..Default::default()
-    });
+    blank_target
+        .set_restore_stats(RestoreStats {
+            target_dir: "   ".into(),
+            ..Default::default()
+        })
+        .expect("restore stats");
     assert_eq!(
         run_result_summary(&blank_target, &names, "NAS"),
         "",
@@ -763,7 +811,7 @@ fn issue_497_restore_texts_translate_in_german_gui_locale() {
                 ..Default::default()
             }),
         );
-        let started = format_datetime_display(run.started_at);
+        let started = format_datetime_display(run.started_at());
         assert_eq!(
             run_detail_title(&run),
             format!("Wiederherstellung vom {started}"),
@@ -786,8 +834,15 @@ fn issue_497_restore_texts_translate_in_german_gui_locale() {
             "Für diesen Wiederherstellungslauf sind keine Statistiken gespeichert.",
             "(de) ended without stats"
         );
-        let mut active = run;
-        active.status = RunStatus::Running;
+        let clock = FakeClock::new(datetime!(2026-12-07 17:40:00 UTC));
+        let mut active = Run::new_restore(&clock, backup.destination_id, Some(backup.id.clone()))
+            .expect("active run");
+        active
+            .set_restore_stats(RestoreStats {
+                target_dir: "/tmp/out".into(),
+                ..Default::default()
+            })
+            .expect("restore stats");
         assert_eq!(
             run_result_summary(&active, &names, "NAS"),
             "Ordner: /tmp/out\nBackup: Projects\nZiel: NAS",

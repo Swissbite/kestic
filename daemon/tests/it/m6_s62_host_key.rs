@@ -139,7 +139,10 @@ impl Rig {
         let run_id = client.start_backup(backup.as_str()).expect("StartBackup");
         let state = wait_for_state(client, Duration::from_secs(60), "run ended", |s| {
             let b = backup_summary(s, backup);
-            b.active_run.is_none() && b.last_run.as_ref().is_some_and(|r| r.id.as_str() == run_id)
+            b.active_run.is_none()
+                && b.last_run
+                    .as_ref()
+                    .is_some_and(|r| r.id().as_str() == run_id)
         });
         backup_summary(&state, backup).error_kind
     }

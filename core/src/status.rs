@@ -72,7 +72,7 @@ pub fn resolve_backup_pending_summary(input: &BackupPendingInput<'_>) -> Pending
         && input.eval.due_slot.is_none()
         && input
             .last_run
-            .is_some_and(|r| r.status == RunStatus::Interrupted);
+            .is_some_and(|r| r.status() == RunStatus::Interrupted);
 
     let effective_unmet = if input.has_active_run || input.eval.is_paused || input.has_error {
         Vec::new()
@@ -162,7 +162,7 @@ pub fn collect_overall_counts<'a>(
                 b.last_snapshot_missing
                     || b.last_run
                         .as_ref()
-                        .is_some_and(|r| r.status == RunStatus::Warning)
+                        .is_some_and(|r| r.status() == RunStatus::Warning)
             })
             .count(),
         running_count,
@@ -175,7 +175,7 @@ pub fn collect_overall_counts<'a>(
                         && !b.has_error
                         && b.last_run
                             .as_ref()
-                            .is_some_and(|r| r.status == RunStatus::Pending))
+                            .is_some_and(|r| r.status() == RunStatus::Pending))
             })
             .count(),
         global_paused,
@@ -184,12 +184,12 @@ pub fn collect_overall_counts<'a>(
         has_interrupted: backups.iter().any(|b| {
             b.last_run
                 .as_ref()
-                .is_some_and(|r| r.status == RunStatus::Interrupted)
+                .is_some_and(|r| r.status() == RunStatus::Interrupted)
         }),
         has_cancelled: backups.iter().any(|b| {
             b.last_run
                 .as_ref()
-                .is_some_and(|r| r.status == RunStatus::Cancelled)
+                .is_some_and(|r| r.status() == RunStatus::Cancelled)
         }),
         has_never_run: backups
             .iter()

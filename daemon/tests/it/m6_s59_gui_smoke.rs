@@ -83,7 +83,7 @@ fn ac_m6_59_2_and_3_restore_dialog_mount_warning() {
                         && summary
                             .last_run
                             .as_ref()
-                            .is_some_and(|run| run.status == RunStatus::Ok)
+                            .is_some_and(|run| run.status() == RunStatus::Ok)
                 },
             );
 
