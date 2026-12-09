@@ -276,7 +276,7 @@ Kirigami.ApplicationWindow {
         for (const dlg of [dialogs.quitConfirmDialog, dialogs.removeDestinationDialog, dialogs.removeBackupDialog,
                            dialogs.renameBackupDialog, dialogs.updatePasswordDialog, dialogs.showCommandDialog,
                            dialogs.handbookUrlDialog, dialogs.conditionOverrideDialog, dialogs.unsavedTabSwitchDialog,
-                           restoreDialog]) {
+                           dialogs.diagnosticExportDialog, restoreDialog]) {
             if (dlg && dlg.opened) return true;
         }
         return false;

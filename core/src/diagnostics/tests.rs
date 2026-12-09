@@ -85,7 +85,7 @@ fn ac_m7_425_1_report_includes_all_sections_and_clock_filename() {
         &DiagnosticReportInput {
             generated_at: clock.now_utc(),
             gui_build: Some(DiagnosticBuildStamp {
-                version: "0.7.0".to_string(),
+                version: "0.7.1".to_string(),
                 commit: "1111111".to_string(),
             }),
             daemon_build: DiagnosticBuildStamp {
@@ -98,7 +98,9 @@ fn ac_m7_425_1_report_includes_all_sections_and_clock_filename() {
             journal: Ok(JournalOutput {
                 lines: vec![
                     "2026-12-09T10:00:00+00:00 host kestic[12]: started".to_string(),
+                    "2026-12-09T10:05:00+0000 host kestic[12]: short-iso within window".to_string(),
                     "2026-12-01T10:00:00+00:00 host kestic[12]: too old".to_string(),
+                    "2026-12-01T10:00:00+0000 host kestic[12]: too old short-iso".to_string(),
                 ],
                 truncated: false,
             }),
@@ -109,8 +111,8 @@ fn ac_m7_425_1_report_includes_all_sections_and_clock_filename() {
     );
 
     assert!(
-        report.contains("0.7.0") && report.contains("1111111") && report.contains("2222222"),
-        "(a) versions & commits"
+        report.contains("0.7.1 (1111111)") && report.contains("0.7.0 (2222222)"),
+        "(a) distinct GUI & daemon versions & commits"
     );
     assert!(
         report.contains("0.18.1")
@@ -123,8 +125,12 @@ fn ac_m7_425_1_report_includes_all_sections_and_clock_filename() {
         "(c) journal within window"
     );
     assert!(
+        report.contains("short-iso within window"),
+        "(c) colonless short-iso line within window kept"
+    );
+    assert!(
         !report.contains("too old"),
-        "(c) journal line older than 7 days filtered at Clock boundary"
+        "(c) journal lines older than 7 days filtered at Clock boundary"
     );
     assert!(
         report.contains("exit_code=12") && report.contains("status=error"),
@@ -187,7 +193,7 @@ fn ac_m7_425_1_journal_reader_timeout_size_cap_non_utf8_and_window_bounds() {
     let non_utf8 = dir.path().join("non-utf8.sh");
     fs::write(
         &non_utf8,
-        "#!/bin/sh\nprintf 'ok \\377\\376 end\\nline2\\nline3\\n'\n",
+        "#!/bin/sh\nprintf 'line1\\nok \\377\\376 end\\nline3\\n'\n",
     )
     .expect("write non-utf8");
     fs::set_permissions(&non_utf8, fs::Permissions::from_mode(0o755)).expect("chmod");
@@ -196,7 +202,13 @@ fn ac_m7_425_1_journal_reader_timeout_size_cap_non_utf8_and_window_bounds() {
         .expect("lossy UTF-8");
     assert_eq!(out.lines.len(), 2, "capped to max_lines");
     assert!(out.truncated, "truncated flag set when capped");
-    assert!(out.lines[1].contains("line3") || out.lines[0].contains("ok "));
+    assert!(
+        out.lines[0].contains('\u{FFFD}')
+            && out.lines[0].contains("ok ")
+            && out.lines[0].contains(" end"),
+        "non-UTF-8 bytes in kept line decoded lossily"
+    );
+    assert_eq!(out.lines[1], "line3", "newest line retained");
 
     let failing = dir.path().join("fail.sh");
     fs::write(
@@ -296,6 +308,10 @@ fn ac_m7_425_1_and_2_broken_config_and_run_history_url_redaction() {
     assert_no_markerless_secret(&report, &opt_secret, "run command option");
     assert_no_secret(&report, &broken_pw, "broken config secret");
     assert!(report.contains("TOML parse error"));
+    assert!(
+        report.contains("(showing newest 50 of 56 runs)"),
+        "AC-M7-425-1 (d) caps recent runs at MAX_DIAGNOSTIC_RUNS"
+    );
 }
 
 /// AC-M7-425-2 (a), (b): shared redaction covers raw, JSON/TOML-escaped, shell-quoted,
@@ -346,6 +362,23 @@ fn ac_m7_425_2_redaction_covers_raw_escaped_shell_url_option_and_recovery() {
         format!(r#"{{"url":"rclone::sftp,pass=\"json {url_only_secret}\":/backups"}}"#),
         format!("-o sftp.pass={url_only_secret}"),
         format!("AWS_SECRET_ACCESS_KEY={url_only_secret}"),
+        format!("url = \"https://nas.local?token={url_only_secret}\""),
+        format!("cmd: rclone::sftp,pass={url_only_secret}:/srv"),
+        format!("cmd: /usr/bin/restic -r dir=1 -o sftp.pass='sq_{url_only_secret}'"),
+        format!("-o s3.secret='sq2_{url_only_secret}'"),
+        format!("-o sftp.pass='pa'\\''{url_only_secret}'"),
+        format!("rclone::sftp,pass='rcq_{url_only_secret}':/srv"),
+        format!("https://alice:1234/{url_only_secret}@nas.local/repo"),
+        format!("https://alice:/{url_only_secret}@nas.local/repo"),
+        format!("https://alice:\"{url_only_secret}\"@nas.local/repo"),
+        format!("https://alice:'{url_only_secret}'@nas.local/repo"),
+        format!("https://alice: {url_only_secret}@nas.local/repo"),
+        format!("https://alice:sec/r@{url_only_secret}@nas.local:8000"),
+        format!("https://alice:pa/{url_only_secret}@[::1]/repo"),
+        format!("line1\nsftp.pw={url_only_secret}"),
+        format!("status=ok password = \"{url_only_secret}\""),
+        format!("msg = \"token={url_only_secret}\""),
+        format!(r#"{{"headers":{{"Authorization": "Bearer {url_only_secret}","ok":true}}}}"#),
     ];
 
     let report = build_diagnostic_report(
@@ -375,10 +408,21 @@ fn ac_m7_425_2_redaction_covers_raw_escaped_shell_url_option_and_recovery() {
     assert_no_secret(&report, &s3_secret, "S3 secret key");
     assert_no_secret(&report, &generic_secret, "generic env secret");
     assert_no_markerless_secret(&report, kit_str, "recovery passphrase");
+    for (idx, line) in report.lines().enumerate() {
+        assert_no_markerless_secret(
+            line,
+            &url_only_secret,
+            &format!("URL/option secret line {idx}: {line}"),
+        );
+    }
     assert_no_markerless_secret(&report, &url_only_secret, "URL/option secret");
     assert!(
         report.contains("eu-central-1"),
         "non-secret generic env preserved"
+    );
+    assert!(
+        report.contains(r#""ok":true"#),
+        "JSON sibling field after redacted Authorization header preserved"
     );
 }
 
@@ -389,18 +433,21 @@ fn ac_m7_425_2_plain_paths_stay_verbatim() {
     let sample = concat!(
         "Fatal: /volume1/NetBackup/test-ssh-backup failed\n",
         "url = https://nas.local user@example.org\n",
-        "query = https://nas.local?token=abc benign trailing text\n",
         "repo_password_ref = \"kestic:dest:abc12345:repo\"\n",
         "RESTIC_PASSWORD_COMMAND='kestic secret get abc12345'\n",
         "recovery_kit_key_id = \"4f2a9c0b12345678\"\n",
+        "sources = [\"/home/alice/My design=2026/plan.txt\", \"/home/alice/docs,author=bob/f.txt\"]\n",
+        "cmd: /usr/bin/restic backup /home/alice/kansas=2026/docs\n",
     );
     let redacted = redact_diagnostic_text(sample, &[&secret]);
     assert!(redacted.contains("/volume1/NetBackup/test-ssh-backup"));
     assert!(redacted.contains("user@example.org"));
-    assert!(redacted.contains("benign trailing text"));
     assert!(redacted.contains("kestic:dest:abc12345:repo"));
     assert!(redacted.contains("kestic secret get abc12345"));
     assert!(redacted.contains("4f2a9c0b12345678"));
+    assert!(redacted.contains("/home/alice/My design=2026/plan.txt"));
+    assert!(redacted.contains("/home/alice/docs,author=bob/f.txt"));
+    assert!(redacted.contains("/home/alice/kansas=2026/docs"));
 }
 
 /// AC-M7-425-3 (a), (b), (c): degraded sources still produce a redacted report.
@@ -408,8 +455,25 @@ fn ac_m7_425_2_plain_paths_stay_verbatim() {
 fn ac_m7_425_3_degraded_sources_still_export_and_redact() {
     let clock = FakeClock::new(datetime!(2026-12-09 14:32:10 UTC));
     let inline_pw = strong_password();
+    let multi_pw1 = s3_key(16);
+    let multi_pw2 = s3_key(16);
+    let inline_tok = s3_key(14);
+    let inline_env_val = s3_key(18);
+    let inline_table_val = s3_key(18);
+    let inline_table_pw = s3_key(18);
     let kit_phrase = new_kit_passphrase().expect("passphrase");
     let kit_str = kit_phrase.as_str();
+
+    let raw_broken = format!(
+        "password = \"\"\"\n{multi_pw1}\n\"\"\"\n\
+         passphrase = '''\n{multi_pw2}\n'''\n\
+         msg = \"token={inline_tok}\"\n\
+         inline = {{ password = \"{inline_table_pw}\", value = \"{inline_table_val}\" }}\n\
+         [[destinations.kind.env]]\n\
+         name = \"AWS_SECRET_ACCESS_KEY\"\n\
+         secret = false\n\
+         value = \"{inline_env_val}\"\n"
+    );
 
     let report = build_diagnostic_report(
         &DiagnosticReportInput {
@@ -420,24 +484,38 @@ fn ac_m7_425_3_degraded_sources_still_export_and_redact() {
                 commit: "unknown".to_string(),
             },
             restic: base_restic_info(),
-            secret_store_note: "locked (Secret Service locked)".to_string(),
+            secret_store_note: "unlocked".to_string(),
             journal_since: clock.now_utc() - Duration::days(7),
             journal: Err("journalctl unavailable: not found".to_string()),
             runs: Vec::new(),
             config: DiagnosticConfigSource::Unreadable {
                 error: format!("invalid config with https://u:{inline_pw}@host/repo and {kit_str}"),
-                raw_content: None,
+                raw_content: Some(raw_broken),
             },
         },
         &[],
     );
 
-    assert!(report.contains("Secret Service locked"), "(b) locked note");
+    assert!(report.contains("unlocked"), "(b) secret note");
     assert!(
         report.contains("journalctl unavailable"),
         "(b) journal note"
     );
     assert_no_secret(&report, &inline_pw, "(c) inline URL password redacted");
+    assert_no_markerless_secret(&report, &multi_pw1, "(c) TOML \"\"\" multiline redacted");
+    assert_no_markerless_secret(&report, &multi_pw2, "(c) TOML ''' multiline redacted");
+    assert_no_markerless_secret(&report, &inline_tok, "(c) quoted multi-assignment redacted");
+    assert_no_markerless_secret(&report, &inline_env_val, "(c) env table value redacted");
+    assert_no_markerless_secret(
+        &report,
+        &inline_table_val,
+        "(c) inline table value redacted",
+    );
+    assert_no_markerless_secret(
+        &report,
+        &inline_table_pw,
+        "(c) inline table password redacted",
+    );
     assert_no_markerless_secret(&report, kit_str, "(c) inline recovery passphrase redacted");
 }
 
@@ -544,6 +622,21 @@ fn ac_m7_425_4_rejects_non_local_urls() {
     let err = resolve_diagnostic_save_path(&format!("smb://alice:{secret}@nas/diag.txt"))
         .expect_err("smb:// rejected");
     assert_no_secret(&err.0, &secret, "non-local error redacts credentials");
+
+    let digit_slash_err = resolve_diagnostic_save_path("smb://alice:1234/s3cr3t@nas/diag.txt")
+        .expect_err("digits/pw rejected");
+    assert!(
+        !digit_slash_err.0.contains("1234/s3cr3t"),
+        "digit-prefixed password must be redacted: {}",
+        digit_slash_err.0
+    );
+    let empty_pw_err = resolve_diagnostic_save_path("smb://alice:/s3cr3t@nas/diag.txt")
+        .expect_err("empty/slash pw rejected");
+    assert!(
+        !empty_pw_err.0.contains("s3cr3t"),
+        "leading-slash password must be redacted: {}",
+        empty_pw_err.0
+    );
 
     let non_utf8 =
         resolve_diagnostic_save_path("file:///tmp/%FFdiag.txt").expect("non-utf8 Linux path");

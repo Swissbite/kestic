@@ -10,7 +10,7 @@ use crate::keys::recovery_kit::redact_recovery_passphrases;
 use crate::model::{DestinationKind, Run, RunKind};
 use crate::process::bounded_command::{OUTPUT_LIMIT, output_within};
 use crate::restic::command_kinds::{
-    counts_as_secret, redact_option_secrets_with, redact_url_passwords_with,
+    counts_as_secret, has_secret_keyword, redact_option_secrets_with, redact_url_passwords_with,
 };
 use crate::restic::redact_secrets;
 use std::fmt::Write as _;
@@ -35,23 +35,6 @@ pub const MAX_DIAGNOSTIC_RUNS: usize = 50;
 
 const JOURNAL_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_UNTRUSTED_LABEL_LEN: usize = 128;
-
-const SAFE_KEY_SUFFIXES: [&str; 10] = [
-    "_file", "_ref", "_refs", "_key_id", "_key_ids", "_via_env", "_path", "_count", "_status",
-    "_kind",
-];
-
-const ASSIGNMENT_SECRET_PARTS: [&str; 9] = [
-    "password",
-    "passphrase",
-    "passwd",
-    "secret",
-    "token",
-    "credential",
-    "bearer",
-    "access_key",
-    "sas",
-];
 
 /// Output of reading daemon journal lines for diagnostics.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -291,51 +274,275 @@ pub fn redact_diagnostic_text(text: &str, secrets: &[&str]) -> String {
 }
 
 fn redact_secret_assignments_and_auth(text: &str) -> String {
+    redact_secret_assignments_and_auth_with(text, false)
+}
+
+fn redact_secret_assignments_and_auth_with(text: &str, treat_value_as_secret: bool) -> String {
     let mut out = String::with_capacity(text.len());
+    let mut multiline_delim: Option<&'static str> = None;
+    let mut env_var_name: Option<String> = None;
     for chunk in text.split_inclusive('\n') {
         let (line, nl) = match chunk.strip_suffix('\n') {
             Some(l) => (l, "\n"),
             None => (chunk, ""),
         };
-        out.push_str(&redact_assignment_line(line));
+        if let Some(delim) = multiline_delim {
+            if let Some(close_end) = find_multiline_close(line, delim) {
+                out.push_str(delim);
+                out.push_str(&redact_assignment_line(
+                    &line[close_end..],
+                    treat_value_as_secret,
+                ));
+                out.push_str(nl);
+                multiline_delim = None;
+            }
+            continue;
+        }
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') {
+            env_var_name = None;
+        } else if let Some(name) = extract_toml_env_name(trimmed) {
+            env_var_name = Some(name);
+        }
+        let env_secret =
+            treat_value_as_secret || env_var_name.as_deref().is_some_and(counts_as_secret);
+        let (redacted_line, opened_multiline) = redact_line_with_multiline(line, env_secret);
+        out.push_str(&redacted_line);
+        if let Some(delim) = opened_multiline {
+            multiline_delim = Some(delim);
+        }
         out.push_str(nl);
     }
     out
 }
 
-fn redact_assignment_line(line: &str) -> String {
-    if let Some(auth_idx) = find_ascii_case_insensitive(line, "authorization:") {
-        let prefix = &line[..auth_idx + "authorization:".len()];
-        return format!("{prefix} {DIAGNOSTIC_REDACTED}");
+fn redact_line_with_multiline(line: &str, env_secret: bool) -> (String, Option<&'static str>) {
+    if let Some((lhs, delim, empty_body)) = opens_unclosed_multiline(line, env_secret) {
+        if empty_body {
+            return (line.to_string(), None);
+        }
+        return (format!("{lhs}{delim}{DIAGNOSTIC_REDACTED}"), Some(delim));
     }
-    let Some(eq_idx) = line.find('=') else {
-        return line.to_string();
-    };
-    let lhs = &line[..eq_idx];
-    let key = lhs
-        .trim()
-        .rsplit(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '-')
-        .next()
-        .unwrap_or("");
-    if !is_assignment_secret_key(key) {
-        return line.to_string();
+    (redact_assignment_line(line, env_secret), None)
+}
+
+fn opens_unclosed_multiline(line: &str, env_secret: bool) -> Option<(&str, &'static str, bool)> {
+    let eq_idx = line.find('=')?;
+    let key = extract_key_before_eq(&line[..eq_idx])?;
+    if !is_assignment_secret_key(key, env_secret) {
+        return None;
     }
-    let rhs = &line[eq_idx + 1..];
-    let leading_ws: String = rhs.chars().take_while(|c| c.is_whitespace()).collect();
-    let val = rhs[leading_ws.len()..].trim_end();
-    if val.is_empty() || val == "\"\"" || val == "''" {
-        return line.to_string();
-    }
-    let quoted = val.starts_with('"') && val.ends_with('"') && val.len() >= 2;
-    let single_quoted = val.starts_with('\'') && val.ends_with('\'') && val.len() >= 2;
-    let redacted_rhs = if quoted {
-        format!("\"{DIAGNOSTIC_REDACTED}\"")
-    } else if single_quoted {
-        format!("'{DIAGNOSTIC_REDACTED}'")
+    let rhs = line[eq_idx + 1..].trim_start();
+    let delim = if rhs.starts_with("\"\"\"") {
+        "\"\"\""
+    } else if rhs.starts_with("'''") {
+        "'''"
     } else {
-        DIAGNOSTIC_REDACTED.to_string()
+        return None;
     };
-    format!("{lhs}={leading_ws}{redacted_rhs}")
+    let after_open = &rhs[delim.len()..];
+    if find_multiline_close(after_open, delim).is_some() {
+        return None;
+    }
+    let lhs_end = line.len() - rhs.len();
+    Some((&line[..lhs_end], delim, false))
+}
+
+fn find_multiline_close(slice: &str, delim: &str) -> Option<usize> {
+    let mut i = 0;
+    let bytes = slice.as_bytes();
+    while i < bytes.len() {
+        if delim == "\"\"\"" && bytes[i] == b'\\' {
+            i += 2.min(bytes.len() - i);
+            continue;
+        }
+        if slice[i..].starts_with(delim) {
+            return Some(i + delim.len());
+        }
+        i += slice[i..].chars().next().map_or(1, char::len_utf8);
+    }
+    None
+}
+
+fn extract_toml_env_name(trimmed: &str) -> Option<String> {
+    let (lhs, rhs) = trimmed.split_once('=')?;
+    if lhs.trim() != "name" {
+        return None;
+    }
+    let rhs = rhs.trim();
+    rhs.strip_prefix('"')
+        .and_then(|s| s.strip_suffix('"'))
+        .or_else(|| rhs.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')))
+        .map(ToString::to_string)
+}
+
+fn redact_authorization_fields(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut cursor = 0;
+    while let Some(rel) = find_ascii_case_insensitive(&line[cursor..], "authorization") {
+        let word_start = cursor + rel;
+        let word_end = word_start + "authorization".len();
+        let after = &line[word_end..];
+        let prev_quote = word_start
+            .checked_sub(1)
+            .and_then(|i| line.as_bytes().get(i).copied())
+            .filter(|&b| b == b'"' || b == b'\'');
+        if let Some(q) = prev_quote
+            && after.as_bytes().first().copied() == Some(q)
+        {
+            let rest_after_quote = &after[1..];
+            let ws1: usize = rest_after_quote
+                .chars()
+                .take_while(|c| matches!(c, ' ' | '\t'))
+                .map(char::len_utf8)
+                .sum();
+            if let Some(after_colon) = rest_after_quote[ws1..].strip_prefix(':') {
+                let ws2: usize = after_colon
+                    .chars()
+                    .take_while(|c| matches!(c, ' ' | '\t'))
+                    .map(char::len_utf8)
+                    .sum();
+                let (rep, consumed) = redacted_rhs_token(&after_colon[ws2..]);
+                if consumed > 0 {
+                    let prefix_end = word_end + 1 + ws1 + 1 + ws2;
+                    out.push_str(&line[cursor..prefix_end]);
+                    out.push_str(&rep);
+                    cursor = prefix_end + consumed;
+                    continue;
+                }
+            }
+        }
+        let ws1: usize = after
+            .chars()
+            .take_while(|c| matches!(c, ' ' | '\t'))
+            .map(char::len_utf8)
+            .sum();
+        if after[ws1..].starts_with(':') {
+            let prefix_end = word_end + ws1 + 1;
+            out.push_str(&line[cursor..prefix_end]);
+            out.push(' ');
+            out.push_str(DIAGNOSTIC_REDACTED);
+            return out;
+        }
+        out.push_str(&line[cursor..word_end]);
+        cursor = word_end;
+    }
+    out.push_str(&line[cursor..]);
+    out
+}
+
+fn redact_assignment_line(line: &str, env_secret: bool) -> String {
+    let line_owned = redact_authorization_fields(line);
+    let line = line_owned.as_str();
+    let mut out = String::with_capacity(line.len());
+    let mut cursor = 0;
+    while let Some(rel_eq) = line[cursor..].find('=') {
+        let eq_idx = cursor + rel_eq;
+        let Some(key) = extract_key_before_eq(&line[cursor..eq_idx]) else {
+            out.push_str(&line[cursor..=eq_idx]);
+            cursor = eq_idx + 1;
+            continue;
+        };
+        if !is_assignment_secret_key(key, env_secret) {
+            out.push_str(&line[cursor..=eq_idx]);
+            cursor = eq_idx + 1;
+            continue;
+        }
+        out.push_str(&line[cursor..=eq_idx]);
+        let rhs = &line[eq_idx + 1..];
+        let ws_len: usize = rhs
+            .chars()
+            .take_while(|c| matches!(c, ' ' | '\t'))
+            .map(char::len_utf8)
+            .sum();
+        out.push_str(&rhs[..ws_len]);
+        let val_tail = &rhs[ws_len..];
+        let (replacement, consumed) = redacted_rhs_token(val_tail);
+        if consumed == 0 {
+            cursor = eq_idx + 1 + ws_len;
+        } else {
+            out.push_str(&replacement);
+            cursor = eq_idx + 1 + ws_len + consumed;
+        }
+    }
+    out.push_str(&line[cursor..]);
+    out
+}
+
+fn extract_key_before_eq(prefix: &str) -> Option<&str> {
+    let trimmed = prefix.trim_end_matches([' ', '\t']);
+    if trimmed.is_empty() {
+        return None;
+    }
+    let start = trimmed
+        .rfind(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '_' | '-' | '.'))
+        .map_or(0, |idx| {
+            idx + trimmed[idx..].chars().next().map_or(1, char::len_utf8)
+        });
+    if start > 0 && trimmed.as_bytes().get(start - 1) == Some(&b'/') {
+        return None;
+    }
+    let key = &trimmed[start..];
+    (!key.is_empty()).then_some(key)
+}
+
+fn redacted_rhs_token(tail: &str) -> (String, usize) {
+    if let Some(delim) = if tail.starts_with("\"\"\"") {
+        Some("\"\"\"")
+    } else if tail.starts_with("'''") {
+        Some("'''")
+    } else {
+        None
+    } && let Some(close_end) = find_multiline_close(&tail[delim.len()..], delim)
+    {
+        let total = delim.len() + close_end;
+        let inner = &tail[delim.len()..total - delim.len()];
+        if inner.is_empty() {
+            return (String::new(), 0);
+        }
+        return (format!("{delim}{DIAGNOSTIC_REDACTED}{delim}"), total);
+    }
+    if tail.starts_with('"') {
+        let mut chars = tail.char_indices().skip(1).peekable();
+        while let Some((i, c)) = chars.next() {
+            if c == '\\' {
+                chars.next();
+                continue;
+            }
+            if c == '"' {
+                let end = i + 1;
+                if end == 2 {
+                    return (String::new(), 0);
+                }
+                return (format!("\"{DIAGNOSTIC_REDACTED}\""), end);
+            }
+        }
+        if tail.len() > 1 {
+            return (format!("\"{DIAGNOSTIC_REDACTED}\""), tail.len());
+        }
+        return (String::new(), 0);
+    }
+    if let Some(after_quote) = tail.strip_prefix('\'') {
+        let end = after_quote.find('\'').map(|i| 1 + i + 1);
+        if let Some(end) = end {
+            if end == 2 {
+                return (String::new(), 0);
+            }
+            return (format!("'{DIAGNOSTIC_REDACTED}'"), end);
+        }
+        if tail.len() > 1 {
+            return (format!("'{DIAGNOSTIC_REDACTED}'"), tail.len());
+        }
+        return (String::new(), 0);
+    }
+    let end = tail
+        .find([' ', '\t', '"', '\'', ',', ';', '&', ')', ']', '}'])
+        .unwrap_or(tail.len());
+    if end == 0 {
+        (String::new(), 0)
+    } else {
+        (DIAGNOSTIC_REDACTED.to_string(), end)
+    }
 }
 
 fn find_ascii_case_insensitive(haystack: &str, needle: &str) -> Option<usize> {
@@ -344,18 +551,8 @@ fn find_ascii_case_insensitive(haystack: &str, needle: &str) -> Option<usize> {
         .find(&needle.to_ascii_lowercase())
 }
 
-fn is_assignment_secret_key(key: &str) -> bool {
-    if key.is_empty() {
-        return false;
-    }
-    let lower = key.to_ascii_lowercase();
-    if lower == "restic_password_command" || SAFE_KEY_SUFFIXES.iter().any(|s| lower.ends_with(s)) {
-        return false;
-    }
-    counts_as_secret(key)
-        || ASSIGNMENT_SECRET_PARTS
-            .iter()
-            .any(|part| lower.contains(part))
+fn is_assignment_secret_key(key: &str, env_secret: bool) -> bool {
+    has_secret_keyword(key) || (env_secret && key.eq_ignore_ascii_case("value"))
 }
 
 /// Renders the full diagnostic report and redacts the entire text through the shared pipeline.
@@ -518,6 +715,26 @@ fn append_runs_section(out: &mut String, runs: &[Run]) {
     let _ = writeln!(out);
 }
 
+fn parse_journal_timestamp(ts: &str) -> Option<OffsetDateTime> {
+    if let Ok(parsed) = OffsetDateTime::parse(ts, &Rfc3339) {
+        return Some(parsed);
+    }
+    // `journalctl --output=short-iso` writes colonless numeric offsets such as `+0000` or `-0530`.
+    let bytes = ts.as_bytes();
+    if bytes.len() >= 5 {
+        let sign = bytes[bytes.len() - 5];
+        let digits = &bytes[bytes.len() - 4..];
+        if (sign == b'+' || sign == b'-') && digits.iter().all(u8::is_ascii_digit) {
+            let split = ts.len() - 2;
+            let normalized = format!("{}:{}", &ts[..split], &ts[split..]);
+            if let Ok(parsed) = OffsetDateTime::parse(&normalized, &Rfc3339) {
+                return Some(parsed);
+            }
+        }
+    }
+    None
+}
+
 fn append_journal_section(
     out: &mut String,
     since: OffsetDateTime,
@@ -529,7 +746,7 @@ fn append_journal_section(
             let mut kept = 0usize;
             for line in &data.lines {
                 if let Some(ts) = line.split_whitespace().next()
-                    && let Ok(parsed) = OffsetDateTime::parse(ts, &Rfc3339)
+                    && let Some(parsed) = parse_journal_timestamp(ts)
                     && parsed < since
                 {
                     continue;
@@ -564,9 +781,10 @@ fn render_config_section(
         DiagnosticConfigSource::Unreadable { error, raw_content } => {
             let mut text = format!("(configuration unreadable: {error})\n");
             if let Some(raw) = raw_content {
+                let pre_redacted = redact_secret_assignments_and_auth_with(raw, true);
                 text.push_str("--- raw configuration (redacted) ---\n");
-                text.push_str(raw);
-                if !raw.ends_with('\n') {
+                text.push_str(&pre_redacted);
+                if !pre_redacted.ends_with('\n') {
                     text.push('\n');
                 }
             }

@@ -53,4 +53,12 @@ fn redact_secrets_covers_shell_and_debug_escapes() {
     let redacted = redact_secrets(&line, &[&secret]);
     kestic_test_support::password::assert_no_secret(&redacted, &secret, "shell and debug line");
     assert!(redacted.contains(plain_path), "plain path stays verbatim");
+
+    let prefixed_secret = "-x_AbCdEf123456_'y z$w";
+    let merged = quote_shell(&format!("err: {prefixed_secret}"));
+    let redacted_merged = redact_secrets(&merged, &[prefixed_secret]);
+    assert!(
+        !redacted_merged.contains("AbCdEf123456"),
+        "embedded shlex-quoted secret with apostrophe must be redacted: {redacted_merged}"
+    );
 }

@@ -359,14 +359,19 @@ fn ac_m7_425_1_and_2_diagnostic_export_contains_all_sections_and_redacts_all_sec
                 & 0o777;
             assert_eq!(mode, 0o600, "export file written with mode 0600");
 
+            let state = daemon.client.get_state().expect("GetState");
             let content = fs::read_to_string(&export_path).expect("read export file");
             assert!(content.contains("0.7.0 (1234abc)"), "(a) GUI build stamp");
             assert!(
-                content.contains("Background service:"),
+                content.contains(&format!(
+                    "Background service: {} ({})",
+                    state.daemon_version, state.daemon_build_commit
+                )),
                 "(a) daemon build stamp"
             );
             assert!(
                 content.contains("## restic")
+                    && content.contains(state.restic_status.version.as_deref().unwrap_or_default())
                     && content.contains(&v.bin.to_string_lossy().into_owned()),
                 "(b) restic info"
             );
@@ -575,6 +580,108 @@ fn ac_m7_425_3_locked_secret_store_and_unavailable_journal_still_export_safely()
                 "(c) readable destination secret redacted despite dest 2 error",
             );
             daemon2.stop();
+        },
+    );
+}
+
+/// AC-M7-425-3: when config.toml fails to parse (`SecretValueStored` with `[[destinations.kind.env]] value = ...`),
+/// `value` fields in raw config.toml are redacted and SecretStore secrets for `snap.runs` destinations
+/// are still collected and redacted.
+#[test]
+fn ac_m7_425_3_unreadable_config_collects_secrets_from_run_history() {
+    run_isolated_test(
+        "ac_m7_425_3_unreadable_config_collects_secrets_from_run_history",
+        "KESTIC_M7_425_RUN_SECRETS_INNER",
+        |root| {
+            let v = latest_variant();
+            let sub = v.sub("M7D3r");
+            let bus = v.bus_name("M7D3r");
+            let (config_path, state_dir) = common::m3::daemon_paths(root, &sub);
+            let now = datetime!(2026-12-09 14:32:10 UTC);
+            let clock = Arc::new(FakeClock::new(now));
+
+            let d1 = Destination::new(
+                "Local Run Dest",
+                DestinationKind::Local {
+                    path: root.join("repo"),
+                },
+            )
+            .expect("dest");
+            let stored_env_val = s3_key(20);
+            let inline_tbl_val = s3_key(20);
+            let run_repo_pw = strong_password();
+            let run_s3_secret = s3_key(24);
+            let run_env_secret = s3_key(22);
+
+            let mut history = RunHistory::open(&state_dir).expect("history");
+            let mut run = Run::new_maintenance(clock.as_ref(), d1.id.clone()).expect("run");
+            run.commands.push(CommandRecord {
+                executable: "/usr/bin/restic".to_string(),
+                args: vec!["snapshots".to_string()],
+                env_keys: vec!["B2_ACCOUNT_KEY".to_string()],
+                started_at: now,
+                duration_ms: 100,
+                exit_code: 0,
+            });
+            run.finish(clock.as_ref(), RunStatus::Ok, Some(0));
+            history.upsert_run(&run, &[]).expect("upsert run");
+
+            let store = isolated_secret_store();
+            for (kind, val) in [
+                (SECRET_KIND_REPO.to_string(), run_repo_pw.as_str()),
+                (
+                    SECRET_KIND_S3_SECRET_KEY.to_string(),
+                    run_s3_secret.as_str(),
+                ),
+                (secret_kind("B2_ACCOUNT_KEY"), run_env_secret.as_str()),
+            ] {
+                store
+                    .set_secret(d1.id.as_str(), &kind, &SecretValue::from_str_secret(val))
+                    .expect("store secret");
+            }
+
+            fs::create_dir_all(config_path.parent().expect("parent")).expect("mkdir cfg");
+            fs::write(
+                &config_path,
+                format!(
+                    "config_version = 4\n\
+                     inline = {{ name = \"custom\", value = \"{inline_tbl_val}\" }}\n\
+                     [[destinations]]\n\
+                     id = \"{}\"\n\
+                     [[destinations.kind.env]]\n\
+                     name = \"AWS_SECRET_ACCESS_KEY\"\n\
+                     secret = false\n\
+                     value = \"{stored_env_val}\"\n",
+                    d1.id
+                ),
+            )
+            .expect("write invalid config");
+
+            let mut opts = M3DaemonOpts::new(&sub, &bus, &v.bin, clock);
+            opts.enable_monitors = false;
+            opts.enable_scheduler = false;
+            opts.secret_store = Some(Arc::new(store));
+            opts.set_restic_provider = false;
+            opts.journal_reader = Some(Arc::new(FakeJournal::ok(vec![format!(
+                "2026-12-09T12:05:00+00:00 h kestic[1]: leaked repo={run_repo_pw} s3={run_s3_secret} gen={run_env_secret}"
+            )])));
+            let daemon = spawn_m3_daemon(root, opts);
+
+            let dto = daemon
+                .client
+                .export_diagnostics("0.7.0", "abcdef1")
+                .expect("ExportDiagnostics succeeds");
+            assert!(dto.report.contains("configuration unreadable"));
+            assert_no_markerless_secret(&dto.report, &stored_env_val, "raw env value");
+            assert_no_markerless_secret(&dto.report, &inline_tbl_val, "raw inline table value");
+            assert_no_secret(&dto.report, &run_repo_pw, "run destination repo secret");
+            assert_no_markerless_secret(&dto.report, &run_s3_secret, "run destination s3 secret");
+            assert_no_markerless_secret(
+                &dto.report,
+                &run_env_secret,
+                "run destination generic env secret",
+            );
+            daemon.stop();
         },
     );
 }

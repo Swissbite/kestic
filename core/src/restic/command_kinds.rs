@@ -552,9 +552,14 @@ pub(crate) fn redact_url_passwords_with(text: &str, placeholder: &str) -> String
         if let Some((user, after_colon)) = authority.split_once(':')
             && !user.is_empty()
             && !user.contains('@')
-            && !after_colon.is_empty()
-            && !after_colon.bytes().all(|b| b.is_ascii_digit())
-            && let Some(at_idx) = find_host_slash_at(tail, line_end)
+            && let Some(at_idx) = find_host_slash_at(
+                tail,
+                if !after_colon.is_empty() && after_colon.bytes().all(|b| b.is_ascii_digit()) {
+                    url_end
+                } else {
+                    line_end
+                },
+            )
         {
             out.push_str(user);
             out.push(':');
@@ -572,9 +577,16 @@ pub(crate) fn redact_url_passwords_with(text: &str, placeholder: &str) -> String
         }
         if let Some((user, after_colon)) = authority.split_once(':')
             && !user.is_empty()
-            && !after_colon.is_empty()
-            && !after_colon.bytes().all(|b| b.is_ascii_digit())
-            && let Some(at_idx) = find_host_at(tail, auth_end, url_end, line_end)
+            && let Some(at_idx) = find_host_at(
+                tail,
+                auth_end,
+                url_end,
+                if !after_colon.is_empty() && after_colon.bytes().all(|b| b.is_ascii_digit()) {
+                    url_end
+                } else {
+                    line_end
+                },
+            )
         {
             out.push_str(user);
             out.push(':');
@@ -595,18 +607,43 @@ pub(crate) fn redact_url_passwords_with(text: &str, placeholder: &str) -> String
     out
 }
 
-/// Finds the rightmost `@<host>/` on `tail[..line_end]` when a password may contain `@` or `/`.
-fn find_host_slash_at(tail: &str, line_end: usize) -> Option<usize> {
-    let slice = &tail[..line_end];
+fn host_len_at(after: &str) -> usize {
+    if after.starts_with('[')
+        && let Some(close) = after.find(']')
+    {
+        let inner = &after[1..close];
+        if !inner.is_empty()
+            && inner
+                .chars()
+                .all(|c| c.is_ascii_hexdigit() || matches!(c, ':' | '.' | '%' | '_' | '-'))
+        {
+            let rest = &after[close + 1..];
+            let port_len = if let Some(digits) = rest.strip_prefix(':') {
+                let dlen = digits
+                    .find(|c: char| !c.is_ascii_digit())
+                    .unwrap_or(digits.len());
+                if dlen > 0 { 1 + dlen } else { 0 }
+            } else {
+                0
+            };
+            return close + 1 + port_len;
+        }
+    }
+    after
+        .find(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '.' | '-' | ':'))
+        .unwrap_or(after.len())
+}
+
+/// Finds the rightmost `@<host>/` on `tail[..limit]` when a password may contain `@` or `/`.
+fn find_host_slash_at(tail: &str, limit: usize) -> Option<usize> {
+    let slice = &tail[..limit];
     let mut best = None;
     for (rel, ch) in slice.char_indices() {
         if ch != '@' {
             continue;
         }
         let after = &slice[rel + 1..];
-        let host_len = after
-            .find(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '.' | '-' | ':'))
-            .unwrap_or(after.len());
+        let host_len = host_len_at(after);
         if host_len > 0
             && after[..host_len].bytes().any(|b| b.is_ascii_alphanumeric())
             && after.as_bytes().get(host_len) == Some(&b'/')
@@ -618,11 +655,14 @@ fn find_host_slash_at(tail: &str, line_end: usize) -> Option<usize> {
 }
 
 /// Finds the `@` introducing the host of a URL whose password contained `/` or whitespace/quotes.
-fn find_host_at(tail: &str, auth_end: usize, url_end: usize, line_end: usize) -> Option<usize> {
-    if let Some(at_rel) = tail[auth_end..url_end].find('@') {
+fn find_host_at(tail: &str, auth_end: usize, url_end: usize, limit: usize) -> Option<usize> {
+    if let Some(at_rel) = tail[auth_end..url_end].rfind('@') {
         return Some(auth_end + at_rel);
     }
-    let slice = &tail[auth_end..line_end];
+    if limit <= auth_end {
+        return None;
+    }
+    let slice = &tail[auth_end..limit];
     // Prefer the rightmost `@<host>/` on the line, otherwise `@<host>` at token boundary.
     let mut best_with_slash = None;
     let mut best_plain = None;
@@ -631,9 +671,7 @@ fn find_host_at(tail: &str, auth_end: usize, url_end: usize, line_end: usize) ->
             continue;
         }
         let after = &slice[rel + 1..];
-        let host_len = after
-            .find(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '.' | '-' | ':'))
-            .unwrap_or(after.len());
+        let host_len = host_len_at(after);
         if host_len == 0 {
             continue;
         }
@@ -661,10 +699,23 @@ fn append_redacted_userinfo(out: &mut String, userinfo: &str, placeholder: &str)
     }
 }
 
-/// Option names whose value is secret in an address or CLI option such as
-/// `rclone::sftp,pass=…:/path`, `https://host/path?sig=…`, or `-o sftp.pass=…`.
-const SECRET_OPTION_PARTS: [&str; 12] = [
+/// Long unambiguous substrings matching secret option or assignment names anywhere.
+const UNAMBIGUOUS_SECRET_SUBSTRINGS: [&str; 8] = [
+    "password",
+    "passphrase",
+    "passwd",
+    "secret",
+    "token",
+    "bearer",
+    "credential",
+    "signature",
+];
+
+/// Short option/assignment words matched only on token/camelCase boundaries so prose words such
+/// as `design`, `author`, or `kansas` stay intact.
+const SECRET_WORD_TOKENS: [&str; 16] = [
     "pass",
+    "pwd",
     "pw",
     "psk",
     "secret",
@@ -676,6 +727,9 @@ const SECRET_OPTION_PARTS: [&str; 12] = [
     "sas",
     "auth",
     "credential",
+    "password",
+    "passwd",
+    "passphrase",
 ];
 
 /// Safe suffixes naming references, flags, or key identifiers rather than secret values.
@@ -693,7 +747,7 @@ pub(crate) fn redact_option_secrets(address: &str) -> String {
 /// `placeholder`. Recognizes comma/semicolon/query/whitespace-delimited options and JSON `\"`
 /// quoted values without swallowing trailing prose.
 pub(crate) fn redact_option_secrets_with(text: &str, placeholder: &str) -> String {
-    const STARTS: [char; 6] = [',', '?', '&', ';', ' ', '\t'];
+    const STARTS: [char; 8] = [',', '?', '&', ';', ' ', '\t', '\n', '\r'];
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     let mut at_start = true;
@@ -761,10 +815,17 @@ fn option_end(tail: &str, query: bool) -> usize {
         return 0;
     };
     let name = &tail[..eq];
-    if name.chars().any(char::is_whitespace) {
+    if name.chars().any(char::is_whitespace) || !is_secret_option(name) {
         return 0;
     }
     let value_start = eq + 1;
+    if tail
+        .get(value_start..)
+        .and_then(|s| s.chars().next())
+        .is_some_and(char::is_whitespace)
+    {
+        return 0;
+    }
     let ends = |c: char| matches!(c, ',' | ';' | ':' | '?' | '&' | '"' | '\'') || c.is_whitespace();
     match tail.get(value_start..) {
         Some(value) if value.starts_with("\\\"") => {
@@ -804,13 +865,66 @@ fn option_end(tail: &str, query: bool) -> usize {
             }
             tail.len()
         }
+        Some(value) if value.starts_with('\'') => {
+            let mut i = 1;
+            let bytes = value.as_bytes();
+            while i < bytes.len() {
+                if bytes[i] == b'\'' {
+                    if value[i..].starts_with("'\"'\"'") {
+                        i += 5;
+                        continue;
+                    }
+                    if value[i..].starts_with("'\\''") {
+                        i += 4;
+                        continue;
+                    }
+                    if bytes.get(i + 1) == Some(&b'\'') {
+                        i += 2;
+                        continue;
+                    }
+                    return value_start + i + 1;
+                }
+                if bytes[i] == b'\n' || bytes[i] == b'\r' {
+                    return value_start + i;
+                }
+                i += 1;
+            }
+            tail.len()
+        }
         _ => tail[value_start..]
             .find(ends)
             .map_or(tail.len(), |rel| value_start + rel),
     }
 }
 
-fn is_secret_option(name: &str) -> bool {
+/// Splits `name` on punctuation (`_`, `-`, `.`) and camelCase transitions into lowercase tokens.
+fn split_identifier_words(name: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut cur = String::new();
+    let mut prev_lower_or_digit = false;
+    for ch in name.chars() {
+        if !ch.is_ascii_alphanumeric() {
+            if !cur.is_empty() {
+                words.push(std::mem::take(&mut cur));
+            }
+            prev_lower_or_digit = false;
+            continue;
+        }
+        if ch.is_ascii_uppercase() && prev_lower_or_digit && !cur.is_empty() {
+            words.push(std::mem::take(&mut cur));
+        }
+        cur.push(ch.to_ascii_lowercase());
+        prev_lower_or_digit = ch.is_ascii_lowercase() || ch.is_ascii_digit();
+    }
+    if !cur.is_empty() {
+        words.push(cur);
+    }
+    words
+}
+
+/// Returns true when `name` names a credential/secret without false-matching words like
+/// `design`, `author`, or `kansas`.
+pub(crate) fn has_secret_keyword(name: &str) -> bool {
     let trimmed = name.trim();
     if trimmed.is_empty()
         || !trimmed
@@ -820,11 +934,31 @@ fn is_secret_option(name: &str) -> bool {
         return false;
     }
     let lower = trimmed.to_ascii_lowercase();
-    if lower == "restic_password_command" {
+    if lower == "restic_password_command"
+        || SAFE_OPTION_SUFFIXES.iter().any(|suf| lower.ends_with(suf))
+    {
         return false;
     }
-    !SAFE_OPTION_SUFFIXES.iter().any(|suf| lower.ends_with(suf))
-        && SECRET_OPTION_PARTS.iter().any(|part| lower.contains(part))
+    if UNAMBIGUOUS_SECRET_SUBSTRINGS
+        .iter()
+        .any(|part| lower.contains(part))
+    {
+        return true;
+    }
+    if trimmed.bytes().any(|b| b.is_ascii_uppercase())
+        && !trimmed.bytes().any(|b| b.is_ascii_lowercase())
+        && secret_by_default(trimmed)
+    {
+        return true;
+    }
+    let words = split_identifier_words(trimmed);
+    words
+        .iter()
+        .any(|word| SECRET_WORD_TOKENS.contains(&word.as_str()))
+}
+
+fn is_secret_option(name: &str) -> bool {
+    has_secret_keyword(name)
 }
 
 /// `spec` as it is shown: no password inside an address, and the value of a backend variable

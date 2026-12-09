@@ -87,7 +87,7 @@ impl qobject::KesticApp {
             Lane::Alone,
             move |client| client.export_diagnostics(build.version, build.commit),
             |_| false,
-            |mut app, result| match result {
+            |_app, result| match result {
                 Ok(Ok(dto)) => {
                     let file_url = suggested_file_url(&dto.suggested_filename);
                     let payload = serde_json::json!({
@@ -97,16 +97,8 @@ impl qobject::KesticApp {
                     });
                     (true, payload.to_string())
                 }
-                Ok(Err(err)) => {
-                    let msg = dbus_error_text(&err);
-                    app.as_mut().show_action_error(&msg);
-                    (false, msg)
-                }
-                Err(_) => {
-                    let msg = daemon_unavailable_text();
-                    app.as_mut().show_action_error(&msg);
-                    (false, msg)
-                }
+                Ok(Err(err)) => (false, dbus_error_text(&err)),
+                Err(_) => (false, daemon_unavailable_text()),
             },
         )
     }

@@ -41,6 +41,31 @@ pub fn redact_secrets(text: &str, secrets: &[&str]) -> String {
         }
         if secret.contains('\'') {
             forms.push(secret.replace('\'', "'\\''"));
+            forms.push(secret.replace('\'', "'\"'\"'"));
+            for (raw_prefix, raw_suffix) in [("x ", " x"), ("$x ", " $x"), ("x ", " \"x")] {
+                let quoted = quote_shell(&format!("{raw_prefix}{secret}{raw_suffix}"));
+                let after_prefix = [
+                    format!("'{raw_prefix}"),
+                    format!("\"{raw_prefix}"),
+                    raw_prefix.to_string(),
+                ]
+                .into_iter()
+                .find_map(|p| quoted.strip_prefix(&p).map(str::to_string));
+                if let Some(after) = after_prefix {
+                    let trimmed = [
+                        format!("{raw_suffix}'"),
+                        format!("{raw_suffix}\""),
+                        raw_suffix.to_string(),
+                    ]
+                    .into_iter()
+                    .find_map(|s| after.strip_suffix(&s).map(str::to_string));
+                    if let Some(mid) = trimmed
+                        && !mid.is_empty()
+                    {
+                        forms.push(mid);
+                    }
+                }
+            }
         }
         let shlex_quoted = quote_shell(secret);
         if shlex_quoted != *secret {

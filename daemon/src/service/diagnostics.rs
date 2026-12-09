@@ -8,15 +8,21 @@ use super::error::KesticServiceErr;
 use super::state::DaemonCore;
 use crate::dbus_api::{DiagnosticExportDto, ResticStatusDto, SecretStoreStatusDto};
 use crate::{build_commit, daemon_version};
+use kestic_core::destination::credentials::{
+    SECRET_KIND_REST, SECRET_KIND_S3_ACCESS_KEY, SECRET_KIND_S3_SECRET_KEY,
+};
+use kestic_core::destination::generic::secret_kind as generic_secret_kind;
 use kestic_core::diagnostics::{
     DEFAULT_JOURNAL_DAYS, DiagnosticBuildStamp, DiagnosticConfigSource, DiagnosticReportInput,
     DiagnosticResticInfo, MAX_JOURNAL_LINES, build_diagnostic_report, suggested_filename,
 };
 use kestic_core::model::{Destination, Run};
 use kestic_core::restic::SECRET_KIND_REPO;
+use kestic_core::restic::command_kinds::counts_as_secret;
 use kestic_core::secrets::{SecretError, SecretStore, SecretValue};
 use kestic_core::sync::LockUnpoisoned;
 use kestic_i18n::codes::ResticSourceCode;
+use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
@@ -79,6 +85,7 @@ pub(crate) fn build_diagnostic_report_unlocked(
 
     let (mut secrets_owned, secret_store_note) = collect_all_secrets(
         &snap.config.destinations,
+        &snap.runs,
         snap.secret_store.as_ref(),
         &snap.secret_dto,
     );
@@ -134,6 +141,7 @@ pub(crate) fn build_diagnostic_report_unlocked(
 
 fn collect_all_secrets(
     destinations: &[Destination],
+    runs: &[Run],
     store: &dyn SecretStore,
     last_probe: &SecretStoreStatusDto,
 ) -> (Vec<SecretValue>, String) {
@@ -144,25 +152,37 @@ fn collect_all_secrets(
         notes.push(format_secret_err(&err));
     }
 
+    let mut seen_dest_ids: BTreeSet<String> = BTreeSet::new();
     for dest in destinations {
+        seen_dest_ids.insert(dest.id.as_str().to_string());
         let mut kinds = vec![SECRET_KIND_REPO.to_string()];
         kinds.extend(dest.kind.backend_secret_slots().into_iter().map(|s| s.kind));
-        for kind in kinds {
-            match store.get_secret(dest.id.as_str(), &kind) {
-                Ok(Some(val)) => {
-                    if val.as_str().is_err() {
-                        notes.push("non-UTF-8 secret encountered".to_string());
-                        let lossy = String::from_utf8_lossy(val.as_bytes()).into_owned();
-                        owned.push(SecretValue::from_str_secret(lossy));
-                    }
-                    owned.push(val);
-                }
-                Ok(None) => {}
-                Err(err) => {
-                    notes.push(format_secret_err(&err));
+        collect_dest_secrets(dest.id.as_str(), &kinds, store, &mut owned, &mut notes);
+    }
+
+    // When `config.toml` fails to parse (`snap.config.destinations` is empty), runs in history
+    // still identify destinations whose secrets live in the secret store and may appear in logs.
+    for run in runs {
+        let dest_id = run.destination_id.as_str();
+        if !seen_dest_ids.insert(dest_id.to_string()) {
+            continue;
+        }
+        let mut kinds = vec![
+            SECRET_KIND_REPO.to_string(),
+            SECRET_KIND_REST.to_string(),
+            SECRET_KIND_S3_ACCESS_KEY.to_string(),
+            SECRET_KIND_S3_SECRET_KEY.to_string(),
+        ];
+        for cmd in &run.commands {
+            for env_key in &cmd.env_keys {
+                if counts_as_secret(env_key) {
+                    kinds.push(generic_secret_kind(env_key));
                 }
             }
         }
+        kinds.sort();
+        kinds.dedup();
+        collect_dest_secrets(dest_id, &kinds, store, &mut owned, &mut notes);
     }
 
     notes.sort();
@@ -182,6 +202,31 @@ fn collect_all_secrets(
     };
 
     (owned, summary)
+}
+
+fn collect_dest_secrets(
+    dest_id: &str,
+    kinds: &[String],
+    store: &dyn SecretStore,
+    owned: &mut Vec<SecretValue>,
+    notes: &mut Vec<String>,
+) {
+    for kind in kinds {
+        match store.get_secret(dest_id, kind) {
+            Ok(Some(val)) => {
+                if val.as_str().is_err() {
+                    notes.push("non-UTF-8 secret encountered".to_string());
+                    let lossy = String::from_utf8_lossy(val.as_bytes()).into_owned();
+                    owned.push(SecretValue::from_str_secret(lossy));
+                }
+                owned.push(val);
+            }
+            Ok(None) => {}
+            Err(err) => {
+                notes.push(format_secret_err(&err));
+            }
+        }
+    }
 }
 
 fn format_secret_err(err: &SecretError) -> String {

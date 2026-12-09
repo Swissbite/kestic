@@ -51,10 +51,10 @@ pub(crate) fn address_for_display(address: &str) -> String {
     if let Some(at) = rest[..authority_end].rfind('@') {
         return format!("{scheme}://{}", &rest[at + 1..]);
     }
-    // A password may contain `/` and `@`: `user:pa/ss@nas/x`.
+    // A password may contain `/`, quotes, whitespace, or `@`: `user:pa/ss@nas/x`, `user:/pw@nas/x`.
     if let Some((_, after_colon)) = rest[..authority_end].split_once(':')
-        && !after_colon.is_empty()
-        && !after_colon.bytes().all(|b| b.is_ascii_digit())
+        && ((!after_colon.is_empty() && !after_colon.bytes().all(|b| b.is_ascii_digit()))
+            || rest[authority_end..].contains('@'))
     {
         // Prefer the last `@` before the remaining path host segment if multiple `@` exist.
         if let Some(at) = rest.rfind('@') {

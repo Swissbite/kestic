@@ -52,7 +52,7 @@ int check_kirigami_texts_translated(const Ctx& c, QQuickWindow* about, int code_
     return 0;
 }
 
-/// The three entries of the open menu: text and accessible name.
+/// The four entries of the open menu: text and accessible name.
 int check_menu_entries(const Ctx& c) {
     struct Entry {
         const char* name;
