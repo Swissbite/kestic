@@ -765,12 +765,42 @@ pub(crate) fn find_json_escaped_multiline_close(slice: &str) -> Option<usize> {
     None
 }
 
+/// Whether `slice` contains an unescaped `'` when reading a JSON-escaped ANSI-C string (where
+/// `bs % 4 == 2` is a JSON-escaped `\'` and `bs % 4 == 0` is an unescaped closing `'`).
+fn has_unescaped_json_ansi_c_quote(slice: &str) -> bool {
+    let bytes = slice.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'\\' {
+            let mut bs = 1;
+            while bytes.get(i + bs) == Some(&b'\\') {
+                bs += 1;
+            }
+            if bytes.get(i + bs) == Some(&b'\'') {
+                if bs % 4 == 0 {
+                    return true;
+                }
+                i += bs + 1;
+                continue;
+            }
+            i += bs;
+            continue;
+        }
+        if bytes[i] == b'\'' {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
 /// Byte length of an ANSI-C `$'...'` quoted value at the start of `value` (`\` escapes the next
 /// character; handles JSON-escaped `\\'` inside JSON strings and ends at an unescaped `'` or a
 /// line break).
 fn ansi_c_quoted_value_end(value: &str) -> usize {
     let bytes = value.as_bytes();
     let mut i = 2;
+    let mut has_odd_escape = false;
     while i < bytes.len() {
         let b = bytes[i];
         if matches!(b, b'\n' | b'\r') {
@@ -783,10 +813,11 @@ fn ansi_c_quoted_value_end(value: &str) -> usize {
             }
             if bytes.get(i + bs) == Some(&b'\'') {
                 if bs % 2 == 1 {
+                    has_odd_escape = true;
                     i += bs + 1;
                     continue;
                 }
-                if bs % 4 == 2 {
+                if !has_odd_escape && bs % 4 == 2 {
                     let after_quote = &value[i + bs + 1..];
                     let line_after = after_quote
                         .split(['\n', '\r'])
@@ -801,8 +832,9 @@ fn ansi_c_quoted_value_end(value: &str) -> usize {
                         continue;
                     }
                     let json_end = find_unescaped_json_string_end(line_after);
-                    if json_end < line_after.len()
-                        && count_single_quotes(&line_after[..json_end]) % 2 == 1
+                    if (json_end < line_after.len()
+                        && has_unescaped_json_ansi_c_quote(&line_after[..json_end]))
+                        || (json_end == line_after.len() && line_after.contains("\\\\"))
                     {
                         i += bs + 1;
                         continue;
@@ -811,13 +843,14 @@ fn ansi_c_quoted_value_end(value: &str) -> usize {
                 return i + bs + 1;
             }
             i += bs;
-            if bs % 2 == 1
-                && let Some(next) = value[i..].chars().next()
-            {
-                if matches!(next, '\n' | '\r') {
-                    return i;
+            if bs % 2 == 1 {
+                has_odd_escape = true;
+                if let Some(next) = value[i..].chars().next() {
+                    if matches!(next, '\n' | '\r') {
+                        return i;
+                    }
+                    i += next.len_utf8();
                 }
-                i += next.len_utf8();
             }
             continue;
         }

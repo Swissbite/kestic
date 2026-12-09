@@ -903,24 +903,26 @@ fn enclosing_key_quote_start(
     }
     let key_start = prefix.len().checked_sub(key.len())?;
     let before_key = &prefix[..key_start];
-    let (open_pos, delim) = if let Some(b) = before_key.strip_suffix("\\\"") {
+    let (open_pos, delim, is_ansi_c) = if let Some(b) = before_key.strip_suffix("\\\"") {
         if b.ends_with('\\') {
             return None;
         }
-        (b.len(), "\\\"")
+        (b.len(), "\\\"", false)
     } else if let Some(b) = before_key.strip_suffix('"') {
-        (b.len(), "\"")
+        (b.len(), "\"", false)
     } else if let Some(b) = before_key.strip_suffix("$'") {
-        (b.len(), "'")
+        (b.len(), "'", true)
     } else {
         let b = before_key.strip_suffix('\'')?;
-        (b.len(), "'")
+        (b.len(), "'", false)
     };
     let before_quote = &prefix[..open_pos];
     let boundary_ok = before_quote.is_empty()
         || ends_with_escaped_delimiter(before_quote)
         || before_quote.chars().next_back().is_some_and(|c| {
-            c.is_whitespace() || matches!(c, ',' | ';' | ':' | '(' | '[' | '{' | '=')
+            c.is_whitespace()
+                || matches!(c, ',' | ';' | ':' | '(' | '[' | '{' | '=')
+                || (is_ansi_c && matches!(c, '"' | '\''))
         });
     boundary_ok.then_some((open_pos, delim))
 }
@@ -944,7 +946,7 @@ fn redacted_whole_quoted_option(
         end - val_start
     };
     if consumed == 0 {
-        return None;
+        return (span == delim).then(|| (delim.to_string(), delim.len()));
     }
     Some((DIAGNOSTIC_REDACTED.to_string(), consumed))
 }

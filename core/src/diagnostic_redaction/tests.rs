@@ -1227,8 +1227,13 @@ fn issue_548_ansi_c_quoted_secrets_redact_completely() {
     for json_raw in [
         r#"{"cmd":"-o sftp.pass=$'a\\'b\\nSecretTail99'","msg":"don't"}"#,
         r#"{"cmd":"-o sftp.pass=$'a\\' b\\nSecretTail99'","msg":"don't"}"#,
+        r#"{"cmd":"-o sftp.pass=$'a\\' b\\'c\\nSecretTail99'","msg":"don't"}"#,
+        r#"{"cmd":"-o $'sftp.pass=a\\' b\\'c\\nSecretTail99' --json","msg":"don't"}"#,
+        r#"{"cmd":"-o sftp.pass=$'a\\' b\\nSecretTail99' /home/bob's","msg":"don't"}"#,
         r#"{"cmd":"rclone::sftp,pass=$'a\\'b\\nSecretTail99':/srv","msg":"don't"}"#,
+        r#"{"cmd":"rclone::sftp,pass=$'a\\' b\\nSecretTail99':/srv/bob's","msg":"don't"}"#,
         r#"{"cmd":"env AWS_SECRET_ACCESS_KEY=$'a\\'b\\nSecretTail99' restic","msg":"don't"}"#,
+        r#"{"cmd":"-o sftp.pass=$'a\\'\\nSecretTail99' --host \"alice's-pc\"","msg":"don't"}"#,
     ] {
         let out = redact_diagnostic_text(json_raw, &[]);
         assert!(
@@ -1241,14 +1246,44 @@ fn issue_548_ansi_c_quoted_secrets_redact_completely() {
         );
     }
 
+    let truncated_json = r#"{"cmd":"-o sftp.pass=$'a\\' b\\nSecretTail99"#;
+    let truncated_out = redact_diagnostic_text(truncated_json, &[]);
+    assert!(
+        !truncated_out.contains("SecretTail99"),
+        "AC-M7-425-2: truncated JSON ANSI-C value leaked tail:\n{truncated_out}"
+    );
+
+    let json_quoted_pw = serde_json::json!({
+        "cmd": format!("-o sftp.pass={} /home/bob's", quote_shell("a' b' c\\nSecretTail99\n")),
+        "msg": "don't",
+    })
+    .to_string();
+    let json_quoted_out = redact_diagnostic_text(&json_quoted_pw, &[]);
+    assert!(
+        !json_quoted_out.contains("SecretTail99")
+            && json_quoted_out.contains("/home/bob's")
+            && json_quoted_out.contains(r#""msg":"don't""#),
+        "AC-M7-425-2: quote_shell JSON ANSI-C value leaked or corrupted context:\n{json_quoted_out}"
+    );
+
     let trailing_bs = format!(
-        "cmd -o sftp.pass={} --json --tag 'bar'",
+        "cmd -o sftp.pass={} /home/bob's --tag \"ok\"",
         quote_shell("my\nSecretTail99\\")
     );
     let trailing_out = redact_diagnostic_text(&trailing_bs, &[]);
     assert!(
-        !trailing_out.contains("SecretTail99") && trailing_out.ends_with("--json --tag 'bar'"),
-        "AC-M7-425-2: ANSI-C secret ending in backslash corrupted trailing args:\n{trailing_out}"
+        !trailing_out.contains("SecretTail99")
+            && trailing_out.ends_with("/home/bob's --tag \"ok\""),
+        "AC-M7-425-2: ANSI-C secret ending in backslash corrupted trailing path:\n{trailing_out}"
+    );
+
+    let handwritten_trailing_bs =
+        r#"cmd -o sftp.pass=$'my\nSecretTail99\\' /home/bob's --tag "ok""#;
+    let handwritten_out = redact_diagnostic_text(handwritten_trailing_bs, &[]);
+    assert!(
+        !handwritten_out.contains("SecretTail99")
+            && handwritten_out.ends_with("/home/bob's --tag \"ok\""),
+        "AC-M7-425-2: handwritten ANSI-C secret ending in backslash corrupted path:\n{handwritten_out}"
     );
 
     let whole_opt = format!(
@@ -1259,5 +1294,19 @@ fn issue_548_ansi_c_quoted_secrets_redact_completely() {
     assert!(
         !whole_out.contains("SecretTail99") && whole_out.ends_with("' --json backup /ok"),
         "AC-M7-425-2: whole-quoted ANSI-C option leaked or dropped trailing args:\n{whole_out}"
+    );
+
+    let json_arr_opt = r#"["-o", "$'sftp.pass=My SecretTail99\\nline2'", "--json"]"#;
+    let json_arr_out = redact_diagnostic_text(json_arr_opt, &[]);
+    assert!(
+        !json_arr_out.contains("SecretTail99") && json_arr_out.ends_with(r#"'", "--json"]"#),
+        "AC-M7-425-2: JSON array whole-quoted ANSI-C option corrupted suffix:\n{json_arr_out}"
+    );
+
+    let empty_whole_opt = "cmd -o $'sftp.pass=' --json backup /ok";
+    let empty_whole_out = redact_diagnostic_text(empty_whole_opt, &[]);
+    assert_eq!(
+        empty_whole_out, empty_whole_opt,
+        "AC-M7-425-2: empty whole-quoted ANSI-C option must preserve trailing args"
     );
 }

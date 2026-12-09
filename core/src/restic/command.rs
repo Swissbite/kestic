@@ -441,8 +441,10 @@ fn quote_ansi_c_inner(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     for ch in raw.chars() {
         match ch {
-            '\\' => out.push_str("\\\\"),
-            '\'' => out.push_str("\\'"),
+            // Hex escapes for `\` and `'` avoid `\'` / `\\'` sequences inside `$'...'`, so the
+            // first `'` after `$'` always closes the token in both plain and JSON-escaped logs.
+            '\\' => out.push_str("\\x5c"),
+            '\'' => out.push_str("\\x27"),
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
             '\u{2028}' => out.push_str("\\xe2\\x80\\xa8"),
