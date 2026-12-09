@@ -12,6 +12,9 @@ set -euo pipefail
 here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
+export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/xdg-config" GIT_CONFIG_NOSYSTEM=1
+unset GIT_CONFIG_GLOBAL
+mkdir -p "$HOME" "$XDG_CONFIG_HOME"
 fix="$tmp/fixtures"
 mkdir -p "$fix" "$tmp/bin"
 TRUST="$(<"$here/github-trust.jq")"

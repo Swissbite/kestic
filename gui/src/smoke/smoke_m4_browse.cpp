@@ -620,6 +620,7 @@ int scenario_browse_select_all(const Ctx& c) {
     CHECK(7218, header_state(check) == Qt::Checked, "(b) all selected: checked");
     QMetaObject::invokeMethod(lookup<QObject>(w, "browseListView"), "positionViewAtEnd");
     CHECK(7219, wait_until([&] { return b.model->rowCount() > 200; }, 5000), "scrolling loads the next page");
+    finish_incubation(w);
     CHECK(7220, role_value(b.model, 200, "selected").toBool(), "(a) a row loaded later shows its mark");
     // The headings stay above the rows while the list scrolls: at row 180 the check box is at the
     // top of the list and can be clicked.
@@ -631,6 +632,7 @@ int scenario_browse_select_all(const Ctx& c) {
         return check->isVisible() && at.y() >= 0 && at.y() < check->height();
     }, 200),
         qPrintable(QStringLiteral("the header check box stays at the top of the scrolled list: y=%1").arg(at.y())));
+    finish_incubation(w);
     CHECK(7221, save_screenshot(w, screenshot_variant(c.out_path, "-all")), "screenshot failed");
     // A click on a heading reaches no row scrolled beneath it.
     QQuickItem* name_heading = visible_item(w, "browseNameHeading");
@@ -645,6 +647,7 @@ int scenario_browse_select_all(const Ctx& c) {
     CHECK(7224, header_state(check) == Qt::Unchecked, "(b) unchecked again");
     QMetaObject::invokeMethod(list, "positionViewAtBeginning");
     wait_ms(200); // quiet window: the list settles at its beginning
+    finish_incubation(w);
     QMetaObject::invokeMethod(b.model, "toggleSelected", Q_ARG(int, 1));
     CHECK(7225, header_state(check) == Qt::PartiallyChecked, "(b) one selected: partially checked");
     repaint_fully(w);
@@ -670,6 +673,7 @@ int scenario_browse_select_all(const Ctx& c) {
     CHECK(7233, wait_until([&] {
         return b.model->property("matched").toInt() == 37 && b.model->property("state").toString() == QLatin1String("done");
     }, 10000), "the filter leaves the 37 matching entries");
+    finish_incubation(w);
     send_key(w, Qt::Key_A, Qt::ControlModifier);
     CHECK(7235, wait_until([&] { return filter->property("selectedText").toString() == QLatin1String("bericht"); }, 200),
         "(d) the filter text is selected");
@@ -686,6 +690,7 @@ int scenario_browse_select_all(const Ctx& c) {
     CHECK(7239, wait_until([&] {
         return b.model->property("matched").toInt() == 271 && b.model->property("state").toString() == QLatin1String("done");
     }, 10000), qPrintable(QStringLiteral("the filter «1» leaves 271 entries: %1").arg(b.model->property("matched").toInt())));
+    finish_incubation(w);
     CHECK(7240, b.model->rowCount() == 200, "one page of them is loaded");
     CHECK(7241, click_ui_item(w, check, "select 271"), "the header check box could not be clicked");
     CHECK(7242, wait_until([&] { return b.model->property("selection_count").toInt() == 271; }, 10000),
@@ -694,6 +699,7 @@ int scenario_browse_select_all(const Ctx& c) {
     CHECK(7244, click_ui_item(w, check, "clear 271"), "the header check box could not be clicked");
     CHECK(7245, wait_until([&] { return b.model->property("selection_count").toInt() == 0; }, 10000),
         "(c, e) clicked with all matching selected, it clears them");
+    finish_incubation(w);
     return 0;
 }
 

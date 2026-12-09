@@ -17,9 +17,11 @@ use kestic_test_support::wait::wait_until;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use time::macros::datetime;
+use zbus::export::ordered_stream::OrderedStreamExt;
 
 const JOB_VIEW_DEST: &str = "org.kde.JobViewServer";
 
@@ -383,6 +385,188 @@ fn ac_m7_496_1_c_maintenance_job_view_omits_destination_fields() {
                 })
             });
             assert_no_job_destination(rec, "maintenance");
+            rig.daemon.stop();
+        },
+    );
+}
+
+struct JobViewBusMonitor {
+    get_all_calls: Arc<Mutex<Vec<String>>>,
+    prop_match_calls: Arc<Mutex<Vec<String>>>,
+    owner_match_calls: Arc<Mutex<Vec<String>>>,
+    overhead_after_update: Arc<Mutex<Vec<String>>>,
+    terminates_seen: Arc<AtomicUsize>,
+}
+
+fn spawn_job_view_monitor() -> JobViewBusMonitor {
+    let bus_addr = std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("session bus address");
+    let mon = JobViewBusMonitor {
+        get_all_calls: Arc::new(Mutex::new(Vec::new())),
+        prop_match_calls: Arc::new(Mutex::new(Vec::new())),
+        owner_match_calls: Arc::new(Mutex::new(Vec::new())),
+        overhead_after_update: Arc::new(Mutex::new(Vec::new())),
+        terminates_seen: Arc::new(AtomicUsize::new(0)),
+    };
+    let monitor_ready = Arc::new(Mutex::new(false));
+    {
+        let get_all_calls = Arc::clone(&mon.get_all_calls);
+        let prop_match_calls = Arc::clone(&mon.prop_match_calls);
+        let owner_match_calls = Arc::clone(&mon.owner_match_calls);
+        let overhead_after_update = Arc::clone(&mon.overhead_after_update);
+        let terminates_seen = Arc::clone(&mon.terminates_seen);
+        let monitor_ready = Arc::clone(&monitor_ready);
+        std::thread::spawn(move || {
+            zbus::block_on(async move {
+                let conn = zbus::connection::Builder::address(bus_addr.as_str())
+                    .build()
+                    .await
+                    .expect("monitor connect");
+                let rules = ["type='method_call'"];
+                conn.call_method(
+                    Some("org.freedesktop.DBus"),
+                    "/org/freedesktop/DBus",
+                    Some("org.freedesktop.DBus.Monitoring"),
+                    "BecomeMonitor",
+                    &(rules.as_slice(), 0u32),
+                )
+                .await
+                .expect("BecomeMonitor");
+                *monitor_ready.lock().expect("lock") = true;
+                let mut saw_first_update = false;
+                let mut saw_run_terminate = false;
+                let mut stream = zbus::MessageStream::from(&conn);
+                while let Some(Ok(msg)) = stream.next().await {
+                    let hdr = msg.header();
+                    let member = hdr.member().map_or("", |m| m.as_str());
+                    let iface = hdr.interface().map_or("", |i| i.as_str());
+                    let path = hdr.path().map_or("", |p| p.as_str());
+                    if iface == "org.kde.JobViewV3" && member == "update" {
+                        saw_first_update = true;
+                        continue;
+                    }
+                    if iface == "org.kde.JobViewV3" && member == "terminate" {
+                        if saw_first_update {
+                            saw_run_terminate = true;
+                        }
+                        terminates_seen.fetch_add(1, Ordering::SeqCst);
+                        continue;
+                    }
+                    if member == "GetAll" && path.starts_with("/JobViewServer") {
+                        get_all_calls.lock().expect("lock").push(path.to_string());
+                    } else if let Ok(arg) = msg.body().deserialize::<String>() {
+                        if member == "AddMatch"
+                            && arg.contains("NameOwnerChanged")
+                            && arg.contains(JOB_VIEW_DEST)
+                        {
+                            owner_match_calls.lock().expect("lock").push(arg.clone());
+                        }
+                        if member == "AddMatch"
+                            && arg.contains("/JobViewServer")
+                            && arg.contains("PropertiesChanged")
+                        {
+                            prop_match_calls.lock().expect("lock").push(arg.clone());
+                        }
+                        if saw_first_update
+                            && !saw_run_terminate
+                            && matches!(member, "AddMatch" | "RemoveMatch" | "GetNameOwner")
+                            && !arg.contains("cancelRequested")
+                            && (arg.contains("JobViewServer") || arg.contains("/JobViewServer"))
+                        {
+                            overhead_after_update
+                                .lock()
+                                .expect("lock")
+                                .push(format!("{member}({arg})"));
+                        }
+                    }
+                }
+            });
+        });
+    }
+    wait_until("D-Bus monitor ready", || {
+        *monitor_ready.lock().expect("lock")
+    });
+    mon
+}
+
+/// Issue #533 (item 1): `JobViewHandle` caches its non-caching `org.kde.JobViewV3` proxy so
+/// repeated cancel-watcher subscriptions reuse the cached proxy (`AddMatch(NameOwnerChanged)` once,
+/// not per call), repeated `update` calls send no extra bus queries, and `Properties.GetAll` /
+/// `PropertiesChanged` `AddMatch` are never emitted on `/JobViewServer`.
+#[test]
+fn job_view_update_reuses_proxy_without_property_queries() {
+    run_isolated_test(
+        "job_view_update_reuses_proxy_without_property_queries",
+        "KESTIC_M3_12_PROXY_REUSE_INNER",
+        |root| {
+            let job_view = FakeJobViewHandle::start(JOB_VIEW_DEST);
+            let _fakes = StdFakes::start();
+            let rec = &job_view.recorder;
+            let mon = spawn_job_view_monitor();
+
+            // (a) Direct handle: two cancel-watcher subscriptions on the same JobViewHandle share
+            // the cached Proxy<'static>, so NameOwnerChanged AddMatch is registered only once.
+            let handle = kestic_daemon::job_view::JobViewHandle::request(
+                JOB_VIEW_DEST,
+                "net.daester.Kestic",
+                "ProxyReuse",
+                kestic_daemon::job_view::CAPABILITY_KILLABLE,
+            )
+            .expect("requestView");
+            let g1 = handle.start_cancel_watcher(|| {});
+            g1.stop();
+            let g2 = handle.start_cancel_watcher(|| {});
+            g2.stop();
+            handle.terminate(0, "").expect("terminate");
+            wait_until("monitor observed first terminate", || {
+                mon.terminates_seen.load(Ordering::SeqCst) >= 1
+            });
+            assert_eq!(
+                mon.owner_match_calls.lock().expect("lock").len(),
+                1,
+                "(a) cached JobViewV3 proxy registers NameOwnerChanged AddMatch once across \
+                 watcher subscriptions"
+            );
+
+            // (b) Live daemon run: >= 5 progress updates emit no GetAll, PropertiesChanged, or
+            // per-update AddMatch/RemoveMatch/GetNameOwner calls.
+            let variant = latest_variant();
+            let (rig, fx) = start_rig(root, &variant, "M3JP");
+            let client = &rig.daemon.client;
+            let status_line = concat!(
+                r#"{"message_type":"status","percent_done":0.5,"total_files":100,"files_done":50,"#,
+                r#""total_bytes":4194304,"bytes_done":2097152,"seconds_elapsed":1,"seconds_remaining":1}"#,
+                "\n",
+            );
+            rig.wrapper.hold_with_repeated_output("backup", status_line);
+
+            client.start_backup(&fx.backup_id_str).expect("start run");
+            wait_until("at least 5 progress updates", || {
+                rec.updates.lock().expect("lock").len() >= 5
+            });
+            rig.wrapper.release("backup");
+            wait_for_state(client, Duration::from_secs(30), "run finished", |s| {
+                backup_summary(s, &fx.backup.id).active_run.is_none()
+            });
+            // Synchronize the monitor thread on the run's terminate call before reading counts.
+            wait_until("monitor observed run terminate", || {
+                mon.terminates_seen.load(Ordering::SeqCst) >= 2
+            });
+
+            let get_all = mon.get_all_calls.lock().expect("lock").clone();
+            let prop_matches = mon.prop_match_calls.lock().expect("lock").clone();
+            let extra = mon.overhead_after_update.lock().expect("lock").clone();
+            assert!(
+                get_all.is_empty(),
+                "(b) JobViewHandle must not call Properties.GetAll on JobViewServer paths: {get_all:?}"
+            );
+            assert!(
+                prop_matches.is_empty(),
+                "(b) JobViewHandle must not subscribe to PropertiesChanged on JobViewServer paths: {prop_matches:?}"
+            );
+            assert!(
+                extra.is_empty(),
+                "(b) JobViewHandle::update must not send AddMatch/RemoveMatch/GetNameOwner per progress line: {extra:?}"
+            );
             rig.daemon.stop();
         },
     );
