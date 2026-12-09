@@ -1129,10 +1129,10 @@ fn parse_forget_json_output_sorts_mixed_offsets_and_fractional_seconds_newest_fi
     // Note: lexicographically "2026-11-17T12:..." > "2026-11-17T10:..." > "2026-11-17T09:...",
     // so only parsed OffsetDateTime sorting yields the true newest-first order.
     let raw_json = r#"[{"keep":[
-        {"id":"snap_oldest_frac000000000000000000000000000000000000000000000000000","short_id":"oldest01","time":"2026-11-17T10:00:00.1Z","paths":["/tmp/unit-src"]},
-        {"id":"snap_middle_plus020000000000000000000000000000000000000000000000000","short_id":"middle02","time":"2026-11-17T12:00:00.25+02:00","paths":["/tmp/unit-src"]}
+        {"id":"0101010101010101010101010101010101010101010101010101010101010101","short_id":"oldest01","time":"2026-11-17T10:00:00.1Z","paths":["/tmp/unit-src"]},
+        {"id":"0202020202020202020202020202020202020202020202020202020202020202","short_id":"middle02","time":"2026-11-17T12:00:00.25+02:00","paths":["/tmp/unit-src"]}
     ],"remove":[
-        {"id":"snap_newest_minus01000000000000000000000000000000000000000000000000","short_id":"newest03","time":"2026-11-17T09:05:00-01:00","paths":["/tmp/unit-src"]}
+        {"id":"0303030303030303030303030303030303030303030303030303030303030303","short_id":"newest03","time":"2026-11-17T09:05:00-01:00","paths":["/tmp/unit-src"]}
     ],"reasons":[]}]"#;
 
     let parsed = parse_forget_json_output(&backup.id, &[raw_json.to_string()]).expect("parse");

@@ -17,7 +17,9 @@ use kestic_core::destination::{DestinationSetupMode, setup_destination};
 use kestic_core::model::{Destination, DestinationKind, ModelError};
 use kestic_core::provider::ResolvedRestic;
 use kestic_core::restic::{ResticCommandSpec, ResticRuntime, run_restic};
-use kestic_core::secrets::{InMemorySecretStore, SecretKind, SecretStore, SecretValue};
+use kestic_core::secrets::{
+    FileSecretStore, InMemorySecretStore, SecretKind, SecretStore, SecretValue,
+};
 use kestic_test_support::password::{assert_no_secret, strong_password};
 use kestic_test_support::runtime_dir::private_runtime_dir;
 use kestic_test_support::tools::write_executable;
@@ -352,7 +354,8 @@ fn ac_m5_03_7_reserved_and_invalid_variable_names_are_refused() {
 fn run_hand_edited(mut vars: Vec<EnvVar>, secret: Option<(&str, &str)>) -> String {
     let dir = TempDir::new().expect("tempdir");
     let resolved = fake_restic(dir.path());
-    let store = InMemorySecretStore::new();
+    let store_path = dir.path().join("secrets.hex");
+    let store = FileSecretStore::new(&store_path);
     let mut dest = generic("b2:bucket:laptop", Vec::new()).expect("destination");
     vars.push(var("B2_ACCOUNT_ID", false, Some("0012ab")));
     dest.kind = DestinationKind::Generic {
@@ -367,10 +370,19 @@ fn run_hand_edited(mut vars: Vec<EnvVar>, secret: Option<(&str, &str)>) -> Strin
         )
         .expect("store repository password");
     if let Some((name, value)) = secret {
-        let kind = SecretKind::generic_env(name).expect("valid env var");
-        store
-            .set_secret(&dest.id, &kind, &SecretValue::from_str_secret(value))
-            .expect("store the secret variable");
+        match SecretKind::generic_env(name) {
+            Ok(kind) => store
+                .set_secret(&dest.id, &kind, &SecretValue::from_str_secret(value))
+                .expect("store the secret variable"),
+            Err(_) => {
+                // Reserved names are refused by `SecretKind::generic_env`; plant the raw entry
+                // directly into the backing file to simulate a hand-edited secret store.
+                let hex: String = value.bytes().map(|b| format!("{b:02x}")).collect();
+                let mut contents = fs::read_to_string(&store_path).expect("read secret file");
+                contents.push_str(&format!("{}:env_{name}={hex}\n", dest.id));
+                fs::write(&store_path, contents).expect("write raw secret entry");
+            }
+        }
     }
     let spec = ResticCommandSpec::for_destination(
         &resolved.binary,

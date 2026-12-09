@@ -236,9 +236,10 @@ fn ac_m6_11_3_a_b_c_connection_test_and_kit_unlock() {
                 ),
                 "(a) kit activation reports SecretStoreLocked, got {kit_res:?}"
             );
+            let pending_key_id = "deadbeef".repeat(8);
             let remove_err = daemon
                 .client
-                .remove_key(dest.id.as_str(), "deadbeef")
+                .remove_key(dest.id.as_str(), &pending_key_id)
                 .expect_err("remove_key must fail when locked");
             assert_eq!(
                 KesticDbusError::from(remove_err).code(),
