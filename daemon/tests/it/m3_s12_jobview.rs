@@ -23,6 +23,23 @@ use time::macros::datetime;
 
 const JOB_VIEW_DEST: &str = "org.kde.JobViewServer";
 
+fn assert_no_job_destination(rec: &common::fakes::FakeJobViewRecorder, label: &str) {
+    let empty = common::fakes::JobDestFields::default();
+    assert_eq!(
+        *rec.request_dest.lock().expect("lock"),
+        empty,
+        "{label}: AC-M7-496-1 (c) backup requestView omits dest fields"
+    );
+    assert!(
+        rec.update_dests
+            .lock()
+            .expect("lock")
+            .iter()
+            .all(|d| d == &empty),
+        "{label}: AC-M7-496-1 (c) backup update omits dest fields"
+    );
+}
+
 fn start_rig(root: &Path, variant: &ResticVariant, base: &str) -> (M3Rig, LocalBackupFixture) {
     let rig = M3Rig::start(
         root,
@@ -112,6 +129,7 @@ fn ac_m3_12_1_run_is_announced_with_progress_and_completion_status() {
                     variant.label,
                     rec.sizes.lock().expect("lock")
                 );
+                assert_no_job_destination(rec, variant.label);
 
                 // (c) completion: ok -> code 0.
                 rig.wrapper.release("backup");

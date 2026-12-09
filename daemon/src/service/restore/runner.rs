@@ -9,7 +9,7 @@
 use crate::dbus_api::RestoreRequest;
 use crate::dbus_server::{emit_run_updated, emit_status_changed};
 use crate::i18n::{i18n, i18np, tr, tr_text};
-use crate::job_view::JobViewHandle;
+use crate::job_view::{JobDestination, JobViewHandle};
 use crate::notifications::{KesticEvent, send_event_notification};
 use crate::service::backup::runner::{load_dest_secrets, secret_strs};
 use crate::service::error::{
@@ -25,9 +25,11 @@ use crate::service::run::supervision::{
 use crate::service::state::summary::{ActivatedRun, NewActiveRun};
 use crate::service::state::{DaemonCore, Interruption, ResticDeps, STOPPING, probe_for_run};
 use kestic_core::backup::{BackupRunError, SnapshotListAccess};
+use kestic_core::destination::local::file_url;
 use kestic_core::model::{
     BackupId, DestinationId, PendingReason, RestoreStats, Run, RunId, RunKind, RunStatus,
 };
+use kestic_core::mount::shorten_home;
 use kestic_core::provider::ResolvedRestic;
 use kestic_core::restic::gate::{ReadLease, ResticBinaryGate};
 use kestic_core::restic::{CancelHandle, ResticStatusMessage, redact_secrets};
@@ -47,7 +49,7 @@ use kestic_core::transfer_speed::TransferSpeed;
 use kestic_i18n::codes::{
     ErrorKind, RestoreTargetCode, RunKindCode, RunProgressPhase, ServiceErrorCode,
 };
-use kestic_i18n::messages::nothing_restored_message;
+use kestic_i18n::messages::{Label, nothing_restored_message};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -369,6 +371,7 @@ pub(crate) fn start_restore_async(
         drop(ready);
         run.status = RunStatus::Pending;
         run.pending_reason = Some(PendingReason::Queued);
+        run.restore = Some(base_stats(&setup));
         if let Err(err) = guard.upsert_run_cached(&run, &[]) {
             remove_created_if_empty(&setup);
             guard.release_restore(&run.id);
@@ -403,6 +406,7 @@ fn launch(
     run.status = RunStatus::Running;
     run.pending_reason = None;
     run.started_at = guard.clock.now_utc();
+    run.restore = Some(base_stats(&setup));
     if let Err(err) = guard.upsert_run_cached(&run, &[]) {
         remove_created_if_empty(&setup);
         guard.release_restore(&run.id);
@@ -872,10 +876,17 @@ impl RestoreWorker {
 }
 
 fn restore_worker(mut worker: RestoreWorker) {
-    let mut supervision = RunSupervision::start(
+    let target_path = &worker.setup.check.resolved;
+    let destination = JobDestination {
+        label_name: tr(&Label::Folder.message()),
+        display_path: shorten_home(&target_path.to_string_lossy()),
+        dest_url: file_url(target_path),
+    };
+    let mut supervision = RunSupervision::start_with_destination(
         &worker.supervision,
         &i18n("Restoring from %1").subs(&[&worker.setup.ctx.destination.name]),
         &worker.cancel,
+        Some(destination),
     );
     let outcome = worker.execute(supervision.job_view.as_ref());
     supervision.stop_cancel_watcher();

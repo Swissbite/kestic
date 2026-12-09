@@ -952,6 +952,8 @@ code_enum! {
         Details => "details",
         /// Starts a backup again: in the window and on a notification.
         Retry => "retry",
+        /// Label for a local folder (GUI forms, restore target and Plasma JobView).
+        Folder => "folder",
     }
 }
 
@@ -971,6 +973,7 @@ impl Label {
             Self::RemoveBackupsFirst => ServiceErrorCode::InUse.message(),
             Self::Details => Message::new(i18n_noop("Details")),
             Self::Retry => Message::new(i18n_noop("Retry")),
+            Self::Folder => Message::new(i18n_noop("Folder")),
         }
     }
 }

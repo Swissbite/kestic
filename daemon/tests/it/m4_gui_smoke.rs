@@ -1594,15 +1594,21 @@ fn ac_m4_05_27_restore_dialog_tab_order() {
 
 /// AC-M4-05-29: the restore banner shows a running restore with an icon of the theme, a
 /// cancelled one as neutral information, and again the next restore after it was closed;
-/// AC-M4-05-30 (d): the running message names the speed (scene `m4-restore-banner`).
+/// AC-M4-05-30 (d): the running message names the speed; AC-M7-496-2/3: running banner and
+/// running RunDetailPage show the target folder (scene `m4-restore-banner`, wide & narrow, DE & EN).
 #[test]
 fn ac_m4_05_29_restore_banner_shows_running_and_cancelled() {
     run_isolated_test(
         "ac_m4_05_29_restore_banner_shows_running_and_cancelled",
         "KESTIC_AC_M4_05_29_INNER",
         |root| {
-            for lang in ["en", "de"] {
-                let sub = root.join(lang);
+            for (layout, lang) in [
+                ("wide", "en"),
+                ("wide", "de"),
+                ("narrow", "en"),
+                ("narrow", "de"),
+            ] {
+                let sub = root.join(format!("{layout}-{lang}"));
                 std::fs::create_dir_all(&sub).expect("mkdir scene root");
                 common::po_translator::set_daemon_language(lang);
                 let (rig, _fakes, _release) = restore_dialog_env(&sub, &latest_variant());
@@ -1652,9 +1658,9 @@ fn ac_m4_05_29_restore_banner_shows_running_and_cancelled() {
                     run_m4_gui_smoke(
                         root,
                         "m4-restore-banner",
-                        "wide",
+                        layout,
                         lang,
-                        &smoke_artifact("restore-banner", "wide", lang),
+                        &smoke_artifact("restore-banner", layout, lang),
                     );
                 });
                 rig.wrapper.release("restore");

@@ -1033,6 +1033,8 @@ int scenario_restore_banner(const Ctx& c) {
     }
     Restore r = restore_dialog(w);
     CHECK(7620, wait_for_preview(r.model), "the check of the new folder is done");
+    const QString expected_target = r.model->property("target_dir").toString();
+    CHECK(17600, !expected_target.isEmpty(), "AC-M7-496-2 target_dir is populated before restore starts");
     trigger(lookup<QObject>(w, "restoreNowAction"));
     CHECK(7621, wait_until([&] { return r.model->property("run_state").toString() == QLatin1String("running"); }, 10000),
         "the restore runs (restic held)");
@@ -1049,6 +1051,28 @@ int scenario_restore_banner(const Ctx& c) {
         return r.model->property("run_text").toString().contains(QStringLiteral("/s"));
     }, 20000), qPrintable(QStringLiteral("AC-M4-05-30 (d) the message names the speed: ")
         + r.model->property("run_text").toString()));
+    // AC-M7-496-2 (a, b, c): running banner shows «Folder: <path>» alongside speed, and the
+    // progress bar stays inside the banner bounds in wide and narrow layouts.
+    const QString running_text = r.model->property("run_text").toString();
+    const QString folder_prefix = loc(c.lang, "Folder: ", "Ordner: ");
+    CHECK(17601, running_text.contains(folder_prefix),
+        qPrintable(QStringLiteral("AC-M7-496-2 (a) banner missing folder prefix: ") + running_text));
+    const QString target_tail = expected_target.section(QLatin1Char('/'), -1);
+    CHECK(17602, !target_tail.isEmpty() && running_text.contains(target_tail),
+        qPrintable(QStringLiteral("AC-M7-496-2 (a) banner missing target folder '%1': %2")
+            .arg(target_tail, running_text)));
+    QQuickItem* banner_item = qobject_cast<QQuickItem*>(banner);
+    QQuickItem* progress_bar = lookup(w, "restoreRunProgress");
+    CHECK(17603, banner_item && progress_bar && progress_bar->isVisible(),
+        "AC-M7-496-2 (c) progress bar visible inside restore banner");
+    CHECK(17604, wait_until([&] {
+        finish_incubation(w);
+        const QRectF banner_rect = banner_item->mapRectToScene(
+            QRectF(0, 0, banner_item->width(), banner_item->height()));
+        const QRectF bar_rect = progress_bar->mapRectToScene(
+            QRectF(0, 0, progress_bar->width(), progress_bar->height()));
+        return !bar_rect.isEmpty() && banner_rect.contains(bar_rect);
+    }, 3000), "AC-M7-496-2 (c) progress bar lies inside restore banner bounds");
     repaint_fully(w);
     CHECK(7626, save_screenshot(w, screenshot_variant(c.out_path, "-running")), "screenshot failed");
 
@@ -1087,6 +1111,7 @@ int scenario_restore_banner(const Ctx& c) {
         return rc;
     }
     CHECK(10642, wait_for_preview(r.model), "the check of the new folder is done");
+    const QString second_target = r.model->property("target_dir").toString();
     trigger(lookup<QObject>(w, "restoreNowAction"));
     CHECK(7643, wait_until([&] { return r.model->property("run_state").toString() == QLatin1String("running"); }, 10000),
         "the second restore runs");
@@ -1094,6 +1119,42 @@ int scenario_restore_banner(const Ctx& c) {
         "(c) the message shows the second restore");
     QObject* cancel_action = lookup<QObject>(w, "restoreRunCancelAction");
     CHECK(7645, cancel_action && cancel_action->property("visible").toBool(), "(c) with «Cancel»");
+
+    // AC-M7-496-3 (b): open the running restore's RunDetailPage and verify its «Result» tab
+    // shows the target folder without premature «0 files restored» counts.
+    QString running_run_id;
+    CHECK(17605, wait_until([&] {
+        QAbstractItemModel* runs = model_named(w, "runsModel");
+        if (!runs || runs->rowCount() == 0) {
+            return false;
+        }
+        const QString icon = role_value(runs, 0, "statusIcon").toString();
+        if (icon != QLatin1String("state-sync")) {
+            return false;
+        }
+        running_run_id = run_id_at(w, 0);
+        return !running_run_id.isEmpty();
+    }, 10000), "AC-M7-496-3 running restore appears in runsModel");
+    QMetaObject::invokeMethod(w, "openRunDetailById", Q_ARG(QVariant, running_run_id));
+    QObject* backend = lookup<QObject>(w, "appBackend");
+    CHECK(17606, wait_until([&] {
+        finish_incubation(w);
+        return backend && lookup(w, "runDetailPage") != nullptr && !pages_moving(w)
+            && backend->property("selected_run_id").toString() == running_run_id
+            && !backend->property("selected_run_result_summary").toString().isEmpty();
+    }, 10000), "AC-M7-496-3 running RunDetailPage loaded with non-empty result summary");
+    QObject* result_label = lookup<QObject>(w, "runResultSummaryLabel");
+    CHECK(17607, result_label != nullptr, "AC-M7-496-3 runResultSummaryLabel missing");
+    const QString detail_text = result_label->property("text").toString();
+    CHECK(17608, detail_text.contains(folder_prefix + second_target),
+        qPrintable(QStringLiteral("AC-M7-496-3 (b) RunDetailPage missing '%1%2': %3")
+            .arg(folder_prefix, second_target, detail_text)));
+    CHECK(17609, !detail_text.contains(loc(c.lang, "0 files restored", "0 Dateien wiederhergestellt")),
+        qPrintable(QStringLiteral("AC-M7-496-3 (b) running RunDetailPage shows premature count: ") + detail_text));
+    repaint_fully(w);
+    CHECK(17610, save_screenshot(w, screenshot_variant(c.out_path, "-running-detail")),
+        "running detail screenshot failed");
+
     trigger(cancel_action);
     CHECK(7646, wait_until([&] { return r.model->property("run_state").toString() == QLatin1String("cancelled"); }, 30000),
         "the second restore ends");

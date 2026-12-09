@@ -180,7 +180,7 @@ pub(super) fn format_source_kind_label(source: &Source) -> String {
                 GuiText::Drive.text()
             }
         }
-        SourceKind::Folder => GuiText::Folder.text(),
+        SourceKind::Folder => tr(&kestic_i18n::messages::Label::Folder.message()),
     }
 }
 
