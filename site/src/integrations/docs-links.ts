@@ -59,31 +59,151 @@ function decodeHtmlEntities(text: string): string {
     .replaceAll("&amp;", "&");
 }
 
-function stripFencedCodeBlocks(body: string): string {
+function maskInlineCodeAndComments(
+  line: string,
+  maskCode: boolean,
+  inComment: boolean,
+): { readonly text: string; readonly inComment: boolean } {
+  let out = "";
+  let i = 0;
+  let comment = inComment;
+
+  while (i < line.length) {
+    if (comment) {
+      const end = line.indexOf("-->", i);
+      if (end === -1) {
+        return { text: out, inComment: true };
+      }
+      comment = false;
+      i = end + 3;
+      continue;
+    }
+
+    if (line.startsWith("<!--", i)) {
+      const end = line.indexOf("-->", i + 4);
+      if (end === -1) {
+        return { text: out, inComment: true };
+      }
+      i = end + 3;
+      continue;
+    }
+
+    if (line[i] === "`") {
+      let tickEnd = i;
+      while (tickEnd < line.length && line[tickEnd] === "`") {
+        tickEnd += 1;
+      }
+      const tickCount = tickEnd - i;
+      const ticks = "`".repeat(tickCount);
+      let closeIdx = line.indexOf(ticks, tickEnd);
+      while (
+        closeIdx !== -1 &&
+        (line[closeIdx - 1] === "`" || line[closeIdx + tickCount] === "`")
+      ) {
+        closeIdx = line.indexOf(ticks, closeIdx + 1);
+      }
+      if (closeIdx !== -1) {
+        const spanEnd = closeIdx + tickCount;
+        out += maskCode ? " " : line.slice(i, spanEnd);
+        i = spanEnd;
+        continue;
+      }
+      out += ticks;
+      i = tickEnd;
+      continue;
+    }
+
+    out += line[i] ?? "";
+    i += 1;
+  }
+
+  return { text: out, inComment: false };
+}
+
+function maskCodeAndComments(body: string): string {
   const out: string[] = [];
   let fenceChar = "";
   let fenceLen = 0;
+  let inComment = false;
+  let canIndentCode = true;
 
   for (const line of body.split("\n")) {
-    const trimmed = line.trim();
-    const fenceMatch = /^[ ]{0,3}(`{3,}|~{3,})/.exec(line);
-    if (fenceMatch?.[1] !== undefined) {
-      const marker = fenceMatch[1];
-      if (fenceLen === 0) {
-        fenceChar = marker[0] ?? "";
-        fenceLen = marker.length;
-        out.push("");
-        continue;
-      }
-      if (marker[0] === fenceChar && marker.length >= fenceLen && trimmed === marker) {
+    if (fenceLen > 0) {
+      const closeMatch = /^[ ]{0,3}(`{3,}|~{3,})[ \t]*$/.exec(line);
+      if (
+        closeMatch?.[1] !== undefined &&
+        closeMatch[1][0] === fenceChar &&
+        closeMatch[1].length >= fenceLen
+      ) {
         fenceChar = "";
         fenceLen = 0;
+      }
+      out.push("");
+      canIndentCode = true;
+      continue;
+    }
+
+    if (!inComment) {
+      const openFence = /^[ ]{0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+      if (openFence?.[1] !== undefined) {
+        const marker = openFence[1];
+        const info = openFence[2] ?? "";
+        if (marker[0] !== "`" || !info.includes("`")) {
+          fenceChar = marker[0] ?? "";
+          fenceLen = marker.length;
+          out.push("");
+          canIndentCode = true;
+          continue;
+        }
+      }
+
+      if (canIndentCode && /^(?: {4}|\t)/.test(line)) {
         out.push("");
         continue;
       }
     }
-    out.push(fenceLen > 0 ? "" : line);
+
+    const isAtx = !inComment && /^[ ]{0,3}#{1,6}[ \t]/.test(line);
+    const masked = maskInlineCodeAndComments(line, !isAtx, inComment);
+    inComment = masked.inComment;
+    out.push(masked.text);
+    canIndentCode = line.trim() === "";
   }
+  return out.join("\n");
+}
+
+function normalizeSetextHeadings(body: string): string {
+  const lines = body.split("\n");
+  const out: string[] = [];
+  let para: string[] = [];
+
+  const flushPara = () => {
+    for (const p of para) {
+      out.push(p);
+    }
+    para = [];
+  };
+
+  for (const line of lines) {
+    const underline = /^[ ]{0,3}(=+|-+)[ \t]*$/.exec(line);
+    if (underline?.[1] !== undefined && para.length > 0) {
+      const hashes = underline[1][0] === "=" ? "#" : "##";
+      const joined = para.map((p) => p.trim()).join(" ");
+      out.push(`${hashes} ${joined}`);
+      para = [];
+      continue;
+    }
+    const isParaCandidate =
+      line.trim() !== "" &&
+      !/^[ ]{0,3}(?:#{1,6}[ \t]|>|[-*+][ \t]|\d+[.)][ \t]|<[a-zA-Z!/])/.test(line);
+    if (isParaCandidate) {
+      para.push(line);
+    } else {
+      flushPara();
+      out.push(line);
+    }
+  }
+  flushPara();
   return out.join("\n");
 }
 
@@ -104,7 +224,7 @@ function extractIdAttr(attrs: string): string {
 function collectAnchorsFromMarkdown(filePath: string): Set<string> {
   const raw = fs.readFileSync(filePath, "utf8").replaceAll("\r\n", "\n");
   const body = stripFrontmatter(raw);
-  const withoutComments = stripFencedCodeBlocks(body).replace(/<!--[\s\S]*?-->/g, "");
+  const prepared = normalizeSetextHeadings(maskCodeAndComments(body));
   const anchors = new Set<string>();
   const seen = new Set<string>();
 
@@ -113,7 +233,7 @@ function collectAnchorsFromMarkdown(filePath: string): Set<string> {
   const tokenRe =
     /<([a-zA-Z][a-zA-Z0-9-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>|^[ ]{0,3}(#{1,6})[ \t]+(.+)$/gm;
 
-  for (const match of withoutComments.matchAll(tokenRe)) {
+  for (const match of prepared.matchAll(tokenRe)) {
     if (match[1] !== undefined) {
       const id = extractIdAttr(match[2] ?? "");
       if (id !== "") {

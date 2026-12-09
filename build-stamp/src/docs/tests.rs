@@ -981,7 +981,8 @@ fn issue_553_auto_sidebar_h2_subnav_and_sticky_css() {
     );
     for needle in [
         "class=\"sidebar-toc\"",
-        "stripFencedCodeBlocks",
+        "maskCodeAndComments",
+        "normalizeSetextHeadings",
         "<!--",
         "extractIdAttr",
         "decodeHtmlEntities",
@@ -997,7 +998,8 @@ fn issue_553_auto_sidebar_h2_subnav_and_sticky_css() {
     let docs_links = fs::read_to_string(repo_root().join("site/src/integrations/docs-links.ts"))
         .expect("read docs-links.ts");
     for needle in [
-        "stripFencedCodeBlocks",
+        "maskCodeAndComments",
+        "normalizeSetextHeadings",
         "<!--",
         "extractIdAttr",
         "decodeHtmlEntities",
@@ -1023,7 +1025,9 @@ fn issue_553_heading_parser_edge_cases_and_deb_assets() {
             "---\ntitle: Home\ndescription: Test\nsection: overview\norder: 1\n---\n\n",
             "<!-- <h2 id=\"draft\">Draft</h2> -->\n\n",
             "<div title='note id=\"spoof\"'></div>\n\n",
+            "<div title=\"<h2 id='attr_fake'>Attr Fake</h2>\"></div>\n\n",
             "<h2 id=\"custom_id\">HTML &amp; Heading</h2>\n\n",
+            "<h2 id=\"nested_gt\">Hello <span title=\"a > b\">World</span></h2>\n\n",
             "<h2 id=\"multi\">\n  Multi &amp; Line\n</h2>\n\n",
             "<h2 title=\"a > b\" id=\"quoted_gt\">Quoted GT</h2>\n\n",
             "<h2 ID=\"upper_id\">Upper ID</h2>\n\n",
@@ -1043,7 +1047,7 @@ fn issue_553_heading_parser_edge_cases_and_deb_assets() {
         !syn_pages[0]
             .anchors
             .iter()
-            .any(|a| a == "draft" || a == "spoof"),
+            .any(|a| a == "draft" || a == "spoof" || a == "attr_fake"),
         "HTML comments and quoted attribute substrings must not reserve anchors: {:?}",
         syn_pages[0].anchors
     );
@@ -1060,6 +1064,7 @@ fn issue_553_heading_parser_edge_cases_and_deb_assets() {
     let syn_toc = &syn_html[syn_toc_start..syn_toc_end];
     for expected in [
         "href=\"#custom_id\">HTML &amp; Heading</a>",
+        "href=\"#nested_gt\">Hello World</a>",
         "href=\"#multi\">Multi &amp; Line</a>",
         "href=\"#quoted_gt\">Quoted GT</a>",
         "href=\"#upper_id\">Upper ID</a>",
@@ -1079,6 +1084,8 @@ fn issue_553_heading_parser_edge_cases_and_deb_assets() {
         "Ignored In Fence",
         "Indented Code",
         "fake",
+        "attr_fake",
+        "Attr Fake",
         "draft",
         "Draft",
     ] {

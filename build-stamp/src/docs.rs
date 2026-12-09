@@ -426,24 +426,35 @@ fn extract_attr_id(attrs: &str) -> Option<String> {
 fn extract_html_h2_headings(html: &str, out: &mut Vec<DocHeading>) {
     let cleaned = strip_html_comments(html);
     let lower = cleaned.to_ascii_lowercase();
+    let bytes = cleaned.as_bytes();
     let mut offset = 0;
-    while let Some(rel_start) = lower[offset..].find("<h2") {
-        let start = offset + rel_start;
-        let after_tag = &lower[start + 3..];
-        let valid_tag = after_tag
-            .as_bytes()
-            .first()
-            .is_some_and(|b| b.is_ascii_whitespace() || *b == b'>');
-        if !valid_tag {
-            offset = start + 3;
-            continue;
-        }
-        let Some(open_end) = find_tag_end(&cleaned, start + 3) else {
+    while let Some(rel_lt) = cleaned[offset..].find('<') {
+        let lt = offset + rel_lt;
+        let Some(&next) = bytes.get(lt + 1) else {
             break;
         };
-        let attrs = &cleaned[start + 3..open_end];
-        let Some(rel_close) = lower[open_end + 1..].find("</h2>") else {
+        if !next.is_ascii_alphabetic() {
+            offset = lt + 1;
+            continue;
+        }
+        let mut name_end = lt + 2;
+        while name_end < bytes.len()
+            && (bytes[name_end].is_ascii_alphanumeric() || bytes[name_end] == b'-')
+        {
+            name_end += 1;
+        }
+        let Some(open_end) = find_tag_end(&cleaned, name_end) else {
             break;
+        };
+        let tag_name = &lower[lt + 1..name_end];
+        if tag_name != "h2" {
+            offset = open_end + 1;
+            continue;
+        }
+        let attrs = &cleaned[name_end..open_end];
+        let Some(rel_close) = lower[open_end + 1..].find("</h2>") else {
+            offset = open_end + 1;
+            continue;
         };
         let close_start = open_end + 1 + rel_close;
         let inner = &cleaned[open_end + 1..close_start];
@@ -459,16 +470,22 @@ fn extract_html_h2_headings(html: &str, out: &mut Vec<DocHeading>) {
 }
 
 fn strip_html_tags(s: &str) -> String {
+    let bytes = s.as_bytes();
     let mut out = String::with_capacity(s.len());
-    let mut in_tag = false;
-    for ch in s.chars() {
-        match ch {
-            '<' => in_tag = true,
-            '>' => in_tag = false,
-            _ if !in_tag => out.push(ch),
-            _ => {}
+    let mut offset = 0;
+    while let Some(rel_lt) = s[offset..].find('<') {
+        let lt = offset + rel_lt;
+        out.push_str(&s[offset..lt]);
+        let next = bytes.get(lt + 1).copied();
+        let is_tag = next.is_some_and(|b| b.is_ascii_alphabetic() || b == b'/' || b == b'!');
+        if is_tag && let Some(end) = find_tag_end(s, lt + 1) {
+            offset = end + 1;
+        } else {
+            out.push('<');
+            offset = lt + 1;
         }
     }
+    out.push_str(&s[offset..]);
     out
 }
 
