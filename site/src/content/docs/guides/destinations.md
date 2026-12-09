@@ -97,8 +97,8 @@ For all backend-specific variables and URL formats, see the [official restic rep
 
 Already have a restic repository created from the command line or another tool? You can connect it safely in Kestic:
 
-1. Open **Destinations → Add Destination**, choose the matching destination type, and select **Connect existing repository** (or use **Connect Existing Backup…** on the Welcome screen).
-2. Enter the destination details and the repository's password, then click **Test Connection**.
+1. On the Welcome screen, click **Connect Existing Backup…** — or open **Destinations → Add Destination…**, choose the matching destination type, enter the destination details, and click **Test Connection** (Kestic automatically detects the existing repository and asks for its password; in **Expert Mode** you can also pick **Connect existing repository** explicitly).
+2. Enter the repository's password and click **Test Connection** to verify access.
 3. Existing snapshots without Kestic tags appear under **Restore → Other snapshots**, where you can browse, compare, and restore them. Kestic does not retag or delete them, and new Kestic backups you add to the same destination use their own `kestic:<backup-id>` tags (see [Core concepts](../explanation/concepts.md#coming-from-restic)).
 
 ## Editing or removing a destination

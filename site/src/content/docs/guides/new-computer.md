@@ -49,7 +49,7 @@ If you want to rotate your everyday **Backup password** (for example, because yo
 When you move to a new computer or reinstall your system:
 
 1. Install Kestic on the new computer.
-2. On the Welcome screen, click **Connect Existing Backup…** (or open **Destinations → Add Destination** and choose **Connect existing repository**).
+2. On the Welcome screen, click **Connect Existing Backup…** (or open **Destinations → Add Destination…**, choose the destination type, enter the destination details, and click **Test Connection** so Kestic detects the existing repository automatically; in **Expert Mode** you can also select **Connect existing repository** directly).
 3. Enter your destination address and any required server or cloud credentials (REST login, S3 keys, SSH key, or generic backend variables).
 4. Unlock the repository:
    - **With your Recovery kit:** Paste the **Recovery passphrase** from the kit and check **This is a recovery passphrase**.

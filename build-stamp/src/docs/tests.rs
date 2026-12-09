@@ -370,7 +370,9 @@ fn issue_543_troubleshooting_factual_and_toc_checks() {
         );
     }
 
-    // wrong_password must not recommend "Back up now anyway" to bypass a wrong password.
+    // wrong_password must not recommend "Back up now anyway" or pasting the recovery passphrase
+    // into Update Saved Password… to rotate via Change Repository Password… (which hits
+    // RemovalRefused).
     let wp_start = md
         .find("id=\"wrong_password\"")
         .expect("wrong_password section");
@@ -387,6 +389,36 @@ fn issue_543_troubleshooting_factual_and_toc_checks() {
         !wp_section.contains("use **Back up now anyway**")
             && !wp_section.contains("Back up now anyway"),
         "wrong_password must not recommend 'Back up now anyway' for a wrong password"
+    );
+    assert!(
+        !wp_section.contains("paste the recovery passphrase into **Update Saved Password…**"),
+        "wrong_password must not instruct pasting recovery passphrase into Update Saved Password…"
+    );
+
+    // locked must use the real UI action labels (Release Lock… / Unlock…), not Unlock repository…
+    let locked_start = md.find("id=\"locked\"").expect("locked section");
+    let locked_end = md[locked_start..]
+        .find("id=\"destination_unreachable\"")
+        .map(|i| locked_start + i)
+        .expect("destination_unreachable section");
+    let locked_section = &md[locked_start..locked_end];
+    assert!(
+        locked_section.contains("Release Lock…") && locked_section.contains("Unlock…"),
+        "locked section must name Release Lock… and Unlock…"
+    );
+    assert!(
+        !md.contains("Unlock repository…"),
+        "troubleshooting/index.md must not reference nonexistent 'Unlock repository…'"
+    );
+
+    // journalctl command must use the real syslog identifier `kestic`, not `kestic-daemon`.
+    assert!(
+        !md.contains("-t kestic-daemon"),
+        "troubleshooting/index.md must not use nonexistent syslog tag '-t kestic-daemon'"
+    );
+    assert!(
+        md.contains("journalctl --user -t kestic"),
+        "troubleshooting/index.md must use 'journalctl --user -t kestic'"
     );
 
     // restic_unavailable must separate error messages from resolution list.
@@ -495,6 +527,17 @@ fn issue_543_m7_features_and_factual_fixes() {
         "schedule-and-retention.md must document hourly (1–23 hours) schedules"
     );
 
+    let destinations = fs::read_to_string(docs_root().join("guides/destinations.md"))
+        .expect("read destinations.md");
+    assert!(
+        destinations.contains("Test Connection") && destinations.contains("Expert Mode"),
+        "destinations.md must describe default Test Connection auto-detection and note Expert Mode for explicit repository mode"
+    );
+    assert!(
+        new_pc.contains("Test Connection") && new_pc.contains("Expert Mode"),
+        "new-computer.md must describe default Test Connection auto-detection and note Expert Mode for explicit repository mode"
+    );
+
     let limits = fs::read_to_string(docs_root().join("reference/known-limitations.md"))
         .expect("read known-limitations.md");
     assert!(
@@ -506,7 +549,7 @@ fn issue_543_m7_features_and_factual_fixes() {
 
 /// Issue #543 (§2.2, §2.6): docs.css includes blockquote callout styling, keyboard focus styles,
 /// light/dark fallback variables without relying solely on light-dark(), footer styling, and
-/// narrow-viewport sidebar rules.
+/// narrow-viewport sidebar rules that keep collapsed drawers reopenable on desktop.
 #[test]
 fn issue_543_docs_css_a11y_and_fallbacks() {
     let css =
@@ -528,7 +571,86 @@ fn issue_543_docs_css_a11y_and_fallbacks() {
         "docs.css must style the visible license footer"
     );
     assert!(
-        css.contains(".sidebar-toggle") && css.contains("@media (max-width: 820px)"),
-        "docs.css must style the responsive narrow-viewport sidebar"
+        css.contains(".sidebar-drawer[open] > .sidebar-toggle")
+            && css.contains("@media (max-width: 820px)"),
+        "docs.css must hide the desktop toggle only when the drawer is open and style <= 820px"
+    );
+
+    let docs_links = fs::read_to_string(repo_root().join("site/src/integrations/docs-links.ts"))
+        .expect("read docs-links.ts");
+    assert!(
+        !docs_links.contains("split(\"\\n---\\n\", 2)"),
+        "docs-links.ts must not truncate bodies at horizontal rules via split(..., 2)"
+    );
+    assert!(
+        docs_links.contains("anchor === \"\""),
+        "docs-links.ts must reject empty # fragments in internal links"
+    );
+}
+
+/// Issue #543 (AC-M6-13-1): heading slugifier matches Astro's `github-slugger@2.0.0`,
+/// deduplicates repeated headings with `-1`, and rejects collisions with `<main id="main">`.
+#[test]
+fn issue_543_slug_parity_duplicate_ids_and_main_collision() {
+    // Punctuated headings preserve double-hyphen spacing like github-slugger@2.0.0.
+    let parity_src = TempDir::new("slug-parity");
+    fs::write(
+        parity_src.path().join("index.md"),
+        "---\ntitle: Home\ndescription: Test\nsection: overview\norder: 1\n---\n\n\
+         ## External Drive / USB\n\n\
+         See [USB](#external-drive--usb).\n",
+    )
+    .expect("write parity index.md");
+    let pages = load_docs(parity_src.path()).expect("github-slugger double-hyphen anchor passes");
+    assert!(
+        pages[0].anchors.iter().any(|a| a == "external-drive--usb"),
+        "slugifier must produce external-drive--usb matching github-slugger@2.0.0"
+    );
+
+    let bad_slug_src = TempDir::new("slug-mismatch");
+    fs::write(
+        bad_slug_src.path().join("index.md"),
+        "---\ntitle: Home\ndescription: Test\nsection: overview\norder: 1\n---\n\n\
+         ## External Drive / USB\n\n\
+         See [USB](#external-drive-usb).\n",
+    )
+    .expect("write bad slug index.md");
+    load_docs(bad_slug_src.path())
+        .expect_err("single-hyphen #external-drive-usb must fail so it cannot diverge from Astro");
+
+    // Duplicate headings render distinct IDs (steps, steps-1).
+    let dup_src = TempDir::new("dup-headings");
+    fs::write(
+        dup_src.path().join("index.md"),
+        "---\ntitle: Home\ndescription: Test\nsection: overview\norder: 1\n---\n\n\
+         ## Steps\n\nFirst.\n\n## Steps\n\nSecond.\n\nSee [Two](#steps-1).\n",
+    )
+    .expect("write dup index.md");
+    let dup_out = TempDir::new("dup-headings-out");
+    render_offline_html(dup_src.path(), dup_out.path(), "").expect("render duplicate headings");
+    let dup_html = fs::read_to_string(dup_out.path().join("index.html")).expect("read dup html");
+    assert!(
+        dup_html.contains("<h2 id=\"steps\">") && dup_html.contains("<h2 id=\"steps-1\">"),
+        "duplicate headings must render distinct ids steps and steps-1, got:\n{dup_html}"
+    );
+    let ids = collect_html_ids(&dup_html);
+    let unique: std::collections::HashSet<_> = ids.iter().collect();
+    assert_eq!(
+        ids.len(),
+        unique.len(),
+        "rendered HTML must have no duplicate ids"
+    );
+
+    // Heading colliding with `<main id="main">` is rejected.
+    let main_src = TempDir::new("main-collision");
+    fs::write(
+        main_src.path().join("index.md"),
+        "---\ntitle: Home\ndescription: Test\nsection: overview\norder: 1\n---\n\n## Main\n",
+    )
+    .expect("write main collision index.md");
+    let err = load_docs(main_src.path()).expect_err("## Main must be rejected");
+    assert!(
+        err.contains("main"),
+        "collision error must name reserved id 'main', got: {err}"
     );
 }

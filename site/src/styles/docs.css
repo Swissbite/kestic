@@ -125,6 +125,14 @@ button:focus-visible {
 }
 
 .sidebar-toggle {
+  display: list-item;
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--docs-text);
+  padding: 0.2rem 0;
+}
+
+.sidebar-drawer[open] > .sidebar-toggle {
   display: none;
 }
 
@@ -284,7 +292,8 @@ button:focus-visible {
     padding: 0.65rem 1rem;
   }
 
-  .sidebar-toggle {
+  .sidebar-toggle,
+  .sidebar-drawer[open] > .sidebar-toggle {
     display: list-item;
     cursor: pointer;
     font-weight: 700;

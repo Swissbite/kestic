@@ -41,7 +41,7 @@ Without enabling Expert Mode, **Backup → Exclude Rules** gives you straightfor
 Enabling **Expert Mode** (**Configure Kestic…** or **Enable Expert Mode…**) unlocks the full restic pattern editor inside **Exclude Rules**:
 
 - **Expert Rules (one pattern per line):** supports glob wildcards (`*`, `?`), recursive `**`, `$VAR` expansion, and `!` exceptions (glob patterns, not regular expressions).
-- **Ignore upper/lower case (`--iexclude-file`):** makes all folder and pattern exclude rules case-insensitive.
+- **Ignore upper/lower case (`--iexclude`)** *(passed to restic via `--iexclude-file`)*: makes all folder and pattern exclude rules case-insensitive.
 - **Exclude folders with marker file (`--exclude-if-present`):** comma-separated filenames (for example `.nobackup, .restic-exclude`) that cause any folder containing that file to be skipped.
 - **Test Path…:** checks a sample path against your folder and pattern rules immediately *(note: **Test Path…** evaluates path patterns only — it does not inspect marker files, `CACHEDIR.TAG`, file size limits, or mount boundaries on disk)*.
 

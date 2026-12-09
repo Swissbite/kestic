@@ -64,7 +64,7 @@ If you already know `restic`, this table shows where each restic concept and act
 | `--exclude`, `--exclude-file`, `--iexclude-file`, `--exclude-caches`, `--exclude-if-present`, `--exclude-larger-than`, `--one-file-system` | Backup → **Exclude Rules** (built-in **Templates** plus **Expert Mode** for full restic pattern syntax, `!` exceptions, and **Test Path…**) |
 | `restic forget --keep-*` (`--group-by tags`) | Backup → **Retention** (presets, custom counts and `--keep-within*` spans, interactive preview showing which rule keeps each snapshot) |
 | `restic prune` and `restic check` | Destination → **Maintenance** (**Clean Up** and **Verify**, scheduled per destination or triggered manually) |
-| `restic unlock` | Error banner → **Unlock repository…** when a stale lock blocks a run |
+| `restic unlock` | Error banner → **Release Lock…** (backup/run) or **Unlock…** (destination) when a stale lock blocks a run |
 | `restic ls`, `find`, `diff`, `restore` | **Restore** (browse, **Search**, **Compare**, **Restore…** with dry-run **Preview** before any overwrite) |
 | `restic forget <id>` + `prune` (manual deletion) | **Restore** → snapshot list → **Delete…** / **Delete Snapshot…** (with space-freed preview before **Delete Permanently**) |
 | `restic key add` / `key remove` (rotation) | Destination → **Security** → **Recovery Kit** and **Change Repository Password…** *(rotates safely via staged `key add` + `key remove`)* |

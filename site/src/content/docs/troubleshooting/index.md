@@ -29,7 +29,7 @@ Each section below matches an error reported by Kestic in notifications, run his
 
 - Click **Update Saved Password…** (shown directly on the Overview card, Backup detail, Run detail, or Destination detail / `⋮` menu).
 - Enter the current **Backup password** and click **Verify and Save**. Kestic verifies the password against the repository before updating KWallet. *(This updates only Kestic's saved password; to rotate the password stored inside the repository, use **Change Repository Password…** under **Destinations → Security** once unlocked.)*
-- If you lost your everyday **Backup password**, reconnect the destination using your offline [Recovery kit](../guides/new-computer.md#adopt-backups-on-a-new-computer) with **This is a recovery passphrase** checked — Kestic will automatically generate and store a fresh everyday password in KWallet so your recovery passphrase stays offline. *(For immediate temporary access without reconnecting, you can also paste the recovery passphrase into **Update Saved Password…** and then rotate to a new everyday password.)*
+- If you lost your everyday **Backup password**, do not leave your recovery passphrase as the saved password — instead, remove the affected backups (**Remove from Kestic…**) and destination (**Remove Destination…**) from Kestic's configuration (your snapshots stay untouched), then reconnect the destination with **This is a recovery passphrase** checked (see [Move to a new computer & recovery kit](../guides/new-computer.md#adopt-backups-on-a-new-computer)). Kestic automatically generates and saves a fresh everyday **Backup password** in KWallet while keeping your recovery kit offline, and lets you take your backups back over via **Take Backups Over**.
 
 <h2 id="repo_missing">Repository is missing</h2>
 
@@ -55,7 +55,7 @@ Each section below matches an error reported by Kestic in notifications, run his
 **What to do:**
 
 - If another backup or maintenance run is currently active, wait for it to finish; Kestic retries automatically with backoff (`+5m`, `+15m`, `+60m`).
-- If you are sure no other `restic` process is using the repository, click **Unlock repository…** in Kestic to remove the stale lock (`restic unlock`).
+- If you are sure no other `restic` process is using the repository, click **Release Lock…** on the backup/run error banner (or **Unlock…** on the destination's stale-lock banner) to remove the stale lock (`restic unlock`).
 
 <h2 id="destination_unreachable">Destination unreachable, DNS failure, or timeout</h2>
 
@@ -317,7 +317,7 @@ Scheduled backups rely on Kestic's background service (`kestic daemon`) running 
 - Opening the Kestic app starts or reconnects to the background service; you can also start it manually with `kestic daemon` or inspect its logs with:
 
   ```bash
-  journalctl --user -t kestic-daemon -n 100
+  journalctl --user -t kestic -n 100
   ```
 
 ### External USB drive mounted read-only
