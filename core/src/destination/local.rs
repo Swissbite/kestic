@@ -341,6 +341,7 @@ mod tests {
         );
     }
 
+    /// AC-M7-496-1 (a): encodes special path characters into RFC 3986 `file://` URLs.
     #[test]
     fn file_url_encodes_special_characters() {
         assert_eq!(

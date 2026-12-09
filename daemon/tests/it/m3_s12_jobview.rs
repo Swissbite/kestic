@@ -351,3 +351,39 @@ fn progress_view_and_signal_show_no_percentage_while_restic_still_finds_files() 
         },
     );
 }
+
+/// AC-M7-496-1 (c): a maintenance run announces its JobView without restore destination fields
+/// (`labelName0`, `label0`, `destUrl`).
+#[test]
+fn ac_m7_496_1_c_maintenance_job_view_omits_destination_fields() {
+    run_isolated_test(
+        "ac_m7_496_1_c_maintenance_job_view_omits_destination_fields",
+        "KESTIC_M7_496_1_MAINT_INNER",
+        |root| {
+            let job_view = FakeJobViewHandle::start(JOB_VIEW_DEST);
+            let _fakes = StdFakes::start();
+            let rec = &job_view.recorder;
+            let variant = latest_variant();
+            let (rig, fx) = start_rig(root, &variant, "M7JM");
+            let client = &rig.daemon.client;
+            let requests_before = rec.request_count.load(Ordering::SeqCst);
+            rec.updates.lock().expect("lock").clear();
+            rec.update_dests.lock().expect("lock").clear();
+
+            let run_id = client
+                .run_destination_maintenance(fx.dest.id.as_str())
+                .expect("start maintenance");
+            wait_until("maintenance requestView", || {
+                rec.request_count.load(Ordering::SeqCst) > requests_before
+            });
+            wait_for_state(client, Duration::from_secs(30), "maintenance ended", |s| {
+                s.recent_runs.iter().any(|r| {
+                    r.id.as_str() == run_id
+                        && !matches!(r.status, RunStatus::Pending | RunStatus::Running)
+                })
+            });
+            assert_no_job_destination(rec, "maintenance");
+            rig.daemon.stop();
+        },
+    );
+}

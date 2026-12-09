@@ -1051,16 +1051,16 @@ int scenario_restore_banner(const Ctx& c) {
         return r.model->property("run_text").toString().contains(QStringLiteral("/s"));
     }, 20000), qPrintable(QStringLiteral("AC-M4-05-30 (d) the message names the speed: ")
         + r.model->property("run_text").toString()));
-    // AC-M7-496-2 (a, b, c): running banner shows «Folder: <path>» alongside speed, and the
-    // progress bar stays inside the banner bounds in wide and narrow layouts.
+    // AC-M7-496-2 (a, b, c): running banner shows «Folder: <path>» (with ~ under $HOME)
+    // alongside speed, and the progress bar stays inside the banner without overlapping text
+    // or actions in wide and narrow layouts.
     const QString running_text = r.model->property("run_text").toString();
     const QString folder_prefix = loc(c.lang, "Folder: ", "Ordner: ");
-    CHECK(17601, running_text.contains(folder_prefix),
-        qPrintable(QStringLiteral("AC-M7-496-2 (a) banner missing folder prefix: ") + running_text));
-    const QString target_tail = expected_target.section(QLatin1Char('/'), -1);
-    CHECK(17602, !target_tail.isEmpty() && running_text.contains(target_tail),
-        qPrintable(QStringLiteral("AC-M7-496-2 (a) banner missing target folder '%1': %2")
-            .arg(target_tail, running_text)));
+    CHECK(17601, expected_target.startsWith(QStringLiteral("~/")),
+        qPrintable(QStringLiteral("AC-M7-496-2 (a) expected ~/ target path: ") + expected_target));
+    CHECK(17602, running_text.contains(folder_prefix + expected_target),
+        qPrintable(QStringLiteral("AC-M7-496-2 (a) banner missing '%1%2': %3")
+            .arg(folder_prefix, expected_target, running_text)));
     QQuickItem* banner_item = qobject_cast<QQuickItem*>(banner);
     QQuickItem* progress_bar = lookup(w, "restoreRunProgress");
     CHECK(17603, banner_item && progress_bar && progress_bar->isVisible(),
@@ -1071,8 +1071,14 @@ int scenario_restore_banner(const Ctx& c) {
             QRectF(0, 0, banner_item->width(), banner_item->height()));
         const QRectF bar_rect = progress_bar->mapRectToScene(
             QRectF(0, 0, progress_bar->width(), progress_bar->height()));
-        return !bar_rect.isEmpty() && banner_rect.contains(bar_rect);
-    }, 3000), "AC-M7-496-2 (c) progress bar lies inside restore banner bounds");
+        auto* content = banner_item->property("contentItem").value<QQuickItem*>();
+        if (!content || bar_rect.isEmpty() || !banner_rect.contains(bar_rect)) {
+            return false;
+        }
+        const QRectF content_rect = content->mapRectToScene(
+            QRectF(0, 0, content->width(), content->height()));
+        return !content_rect.isEmpty() && content_rect.bottom() <= bar_rect.top();
+    }, 3000), "AC-M7-496-2 (c) progress bar lies inside banner below content without overlap");
     repaint_fully(w);
     CHECK(7626, save_screenshot(w, screenshot_variant(c.out_path, "-running")), "screenshot failed");
 

@@ -20,7 +20,7 @@ use crate::ui_texts::GuiText;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QString, QStringList};
 use kestic_core::model::RunStatus;
-use kestic_core::mount::shorten_home;
+use kestic_core::mount::{current_home_dir, shorten_home, shorten_home_with};
 use kestic_core::restore::target::{code_usable, preview_needed};
 use kestic_core::restore::{
     folder_instead_of_large, folder_instead_of_unmatchable, selection_with_folders_instead,
@@ -34,6 +34,7 @@ use kestic_daemon::dbus_api::{
 };
 use kestic_i18n::codes::{ErrorKind, RunProgressPhase};
 use kestic_i18n::messages::{active_run_message, nothing_restored_message};
+use std::path::Path;
 use std::pin::Pin;
 
 model_row!(PreviewRow {
@@ -238,16 +239,21 @@ fn run_percent_of(phase: RunProgressPhase, percent_done: f64) -> f64 {
     }
 }
 
-/// Appends «· Folder: <path>» to `base` when `folder` is non-empty, shortening `$HOME` to `~`
-/// and middle-eliding long paths at [`DONE_FOLDER_MAX_CHARS`].
-fn folder_suffix(base: &str, folder: &str) -> String {
-    let trimmed = folder.trim();
-    if trimmed.is_empty() {
+/// Appends «· Folder: <path>» to `base` when `folder` is non-empty, shortening `home` to `~`
+/// and middle-eliding long paths at [`DONE_FOLDER_MAX_CHARS`] while preserving valid trailing
+/// spaces in the folder name.
+fn folder_suffix_with(base: &str, folder: &str, home: Option<&Path>) -> String {
+    if folder.trim().is_empty() {
         return base.to_string();
     }
-    let shown = elide_middle(&tilde(trimmed), DONE_FOLDER_MAX_CHARS);
+    let shown = elide_middle(&shorten_home_with(folder, home), DONE_FOLDER_MAX_CHARS);
     let label = GuiText::FolderColon.with_args(&[&shown]);
     GuiText::TwoParts.with_args(&[base, &label])
+}
+
+/// Appends «· Folder: <path>» using the current `$HOME`.
+fn folder_suffix(base: &str, folder: &str) -> String {
+    folder_suffix_with(base, folder, current_home_dir().as_deref())
 }
 
 /// What the banner of a running restore shows: its line and the share done for its bar.
@@ -1300,6 +1306,20 @@ mod tests {
             starting_restore_text(""),
             "Restoring files…",
             "(a) empty target omits folder"
+        );
+        assert_eq!(
+            starting_restore_text("/tmp/dir "),
+            "Restoring files… · Folder: /tmp/dir ",
+            "(a) preserves valid trailing whitespace in folder path"
+        );
+        assert_eq!(
+            folder_suffix_with(
+                "Home: restoring · 46%",
+                "/home/alice/Restored/Home 2026-11-15 12-00",
+                Some(Path::new("/home/alice")),
+            ),
+            "Home: restoring · 46% · Folder: ~/Restored/Home 2026-11-15 12-00",
+            "(a) banner shortens $HOME prefix to ~"
         );
         assert_eq!(
             waiting_restore_text(short),

@@ -552,6 +552,8 @@ pub fn shorten_home(path: &str) -> String {
 mod tests {
     use super::*;
 
+    /// AC-M7-496-1 (a): shortens `$HOME` prefixes to `~` while preserving sibling prefixes and
+    /// `..` traversal paths.
     #[test]
     fn shorten_home_with_handles_home_and_traversal() {
         let home = Path::new("/home/alice");
