@@ -241,7 +241,7 @@ Kirigami.ScrollablePage {
         Kirigami.Action {
             objectName: "restoreDeleteSnapshotsAction"
             icon.name: "edit-delete-symbolic"
-            text: i18n("Delete Snapshots…")
+            text: i18n("Delete…")
             visible: page.group === ""
             enabled: page.group === "" && !page.compareMode && !page.deleteMode
                 && restoreSnapshotsListView.count >= 1
@@ -302,7 +302,7 @@ Kirigami.ScrollablePage {
             id: searchField
             objectName: "snapshotSearchField"
             Layout.fillWidth: true
-            Layout.minimumWidth: Kirigami.Units.gridUnit * 8
+            Layout.minimumWidth: Kirigami.Units.gridUnit * 3
             placeholderText: Texts.label("search_file_or_folder")
             Accessible.name: Texts.label("search_file_or_folder")
             Accessible.description: i18n("Search in the snapshots of this backup")
