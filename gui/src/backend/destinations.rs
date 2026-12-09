@@ -324,6 +324,11 @@ impl qobject::KesticApp {
         )
     }
 
+    pub(super) fn clear_connection_test_error(mut self: Pin<&mut Self>) {
+        self.as_mut()
+            .set_connection_test_error_kind(QString::default());
+    }
+
     pub(super) fn add_destination(
         mut self: Pin<&mut Self>,
         fields_json: &QString,
@@ -351,8 +356,13 @@ impl qobject::KesticApp {
             Lane::slow("add-destination"),
             move |client| client.add_destination(&dest, &mode, &repo_pw, &backend),
             move |mut app, result| {
+                let err_code = connection_test_code_from_dbus(&result);
                 let sftp_err = sftp_not_writable_override(&result, is_sftp);
                 let id = app.as_mut().finish_daemon_action(result, Finish::Plain);
+                if id.is_none() {
+                    app.as_mut()
+                        .set_connection_test_error_kind(QString::from(err_code));
+                }
                 if let Some(msg) = sftp_err {
                     app.as_mut().show_action_error(&msg);
                 }
@@ -389,8 +399,13 @@ impl qobject::KesticApp {
                 client.connect_destination(&dest, &repo_pw, &backend, as_recovery_passphrase)
             },
             move |mut app, result| {
+                let err_code = connection_test_code_from_dbus(&result);
                 let sftp_err = sftp_not_writable_override(&result, is_sftp);
                 let dto = app.as_mut().finish_daemon_action(result, Finish::Plain);
+                if dto.is_none() {
+                    app.as_mut()
+                        .set_connection_test_error_kind(QString::from(err_code));
+                }
                 if let Some(msg) = sftp_err {
                     app.as_mut().show_action_error(&msg);
                 }
@@ -497,8 +512,11 @@ impl qobject::KesticApp {
                 if is_conflict_reply(&result) {
                     return (false, CONFLICT_ANSWER.to_string());
                 }
+                let err_code = connection_test_code_from_dbus(&result);
                 let sftp_err = sftp_not_writable_override(&result, is_sftp);
                 let Some(result) = app.as_mut().finish_daemon_action(result, Finish::Plain) else {
+                    app.as_mut()
+                        .set_connection_test_error_kind(QString::from(err_code));
                     if let Some(msg) = sftp_err {
                         app.as_mut().show_action_error(&msg);
                     }
@@ -900,6 +918,26 @@ fn update_refusal(outcome: DestinationUpdateOutcome) -> Option<ConnectionTestCod
     match outcome {
         DestinationUpdateOutcome::Saved => None,
         DestinationUpdateOutcome::OtherRepository => Some(ConnectionTestCode::OtherRepository),
+    }
+}
+
+fn connection_test_code_from_dbus<T>(
+    result: &Result<Result<T, KesticDbusError>, String>,
+) -> &'static str {
+    let Ok(Err(err)) = result else {
+        return "";
+    };
+    match err {
+        KesticDbusError::WrongPassword(_) => ConnectionTestCode::WrongPassword.as_str(),
+        KesticDbusError::AuthFailed(_) => ConnectionTestCode::AuthFailed.as_str(),
+        KesticDbusError::DestinationUnreachable(_) => {
+            ConnectionTestCode::DestinationUnreachable.as_str()
+        }
+        KesticDbusError::SecretStoreLocked(_) => ConnectionTestCode::SecretStoreLocked.as_str(),
+        KesticDbusError::ResticUnavailable(_) => ConnectionTestCode::ResticUnavailable.as_str(),
+        KesticDbusError::HostKeyUnknown(_) => ConnectionTestCode::UnknownHostKey.as_str(),
+        KesticDbusError::HostKeyChanged(_) => ConnectionTestCode::HostKeyChanged.as_str(),
+        _ => "",
     }
 }
 

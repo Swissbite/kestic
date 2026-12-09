@@ -79,6 +79,20 @@ fn ac_m6_13_3_offline_first_and_online_fallback() {
         ),
         "(a) installed offline guide resolves to file:// URL"
     );
+
+    // Special characters (#, %, space) in offline root are percent-encoded before #anchor.
+    let special_dir = offline_root.path().join("kestic#docs 100%");
+    fs::create_dir_all(special_dir.join("troubleshooting")).expect("mkdir special");
+    fs::write(
+        special_dir.join("troubleshooting/index.html"),
+        "<html></html>",
+    )
+    .expect("write special");
+    let special_url = resolve_doc_url_with_root(anchor_target, &special_dir);
+    assert!(
+        special_url.contains("kestic%23docs%20100%25/troubleshooting/index.html#wrong_password"),
+        "special characters in path must be percent-encoded before #anchor: {special_url}"
+    );
 }
 
 /// AC-M6-13-5 (c): `CertificateUntrusted` maps to the custom-certificate guide and every other

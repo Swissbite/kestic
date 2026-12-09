@@ -208,6 +208,12 @@ Kirigami.ScrollablePage {
                         appBackend.getCommandText("list_locks,cat_lock,unlock", "", destinationId),
                         currentData.name
                     )
+                },
+                Kirigami.Action {
+                    objectName: "destStaleLockHelpAction"
+                    icon.name: "help-contents-symbolic"
+                    text: Texts.label("help")
+                    onTriggered: rootWindow.openHelpForErrorKind("locked")
                 }
             ]
         }

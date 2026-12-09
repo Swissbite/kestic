@@ -1445,9 +1445,9 @@ fn ac_m6_13_3_handbook_menu_and_f1_open_url_or_show_copy_dialog() {
     );
 }
 
-/// AC-M6-13-5 (c): Error banners on RunDetailPage and BackupDetailPage (AC-M6-11-1) and
-/// `certificate_untrusted` (AC-M6-11-4) open the matching troubleshooting anchor or
-/// custom-certificate guide.
+/// AC-M6-13-5 (c): Error banners on RunDetailPage and BackupDetailPage (Error + Exit 3 Warning,
+/// AC-M6-11-1, AC-M6-11-4) and DestinationDetailsForm (AddDestinationWizard) open the matching
+/// troubleshooting anchor or custom-certificate guide via their UI Help actions.
 #[test]
 fn ac_m6_13_5_c_error_help_actions_open_matching_doc_targets() {
     run_isolated_test(
@@ -1456,23 +1456,47 @@ fn ac_m6_13_5_c_error_help_actions_open_matching_doc_targets() {
         |root| {
             let _fakes = gui_fakes(false, &["HomeWifi"]);
             let rig = start_rig(root, datetime!(2026-12-01 10:00:00 UTC), false);
-            let pw = rig.add_backup("ErrBk", |b| b.schedule = Schedule::ManualOnly);
-            let pw_id = pw.backup.id;
-            rig.wrapper
-                .fail("backup", 12, "Fatal: wrong password or no key found");
+            let cert_bk = rig.add_backup("ErrCertBk", |b| b.schedule = Schedule::ManualOnly);
+            let cert_id = cert_bk.backup.id;
+            rig.wrapper.fail(
+                "backup",
+                1,
+                "Fatal: x509: certificate signed by unknown authority",
+            );
             rig.daemon
                 .client
-                .start_backup(pw_id.as_str())
-                .expect("start failed backup");
+                .start_backup(cert_id.as_str())
+                .expect("start cert-failed backup");
             wait_for_state(
                 &rig.daemon.client,
                 Duration::from_secs(15),
-                "pw error",
+                "cert error",
                 |s| {
-                    backup_summary(s, &pw_id)
+                    backup_summary(s, &cert_id)
                         .last_run
                         .as_ref()
                         .is_some_and(|r| r.status == RunStatus::Error)
+                },
+            );
+
+            rig.clock.set(datetime!(2026-12-01 10:05:00 UTC));
+            let warn_bk = rig.add_backup("WarnExit3Bk", |b| b.schedule = Schedule::ManualOnly);
+            let warn_id = warn_bk.backup.id;
+            rig.wrapper
+                .fail("backup", 3, "Warning: some files could not be read");
+            rig.daemon
+                .client
+                .start_backup(warn_id.as_str())
+                .expect("start exit-3 warning backup");
+            wait_for_state(
+                &rig.daemon.client,
+                Duration::from_secs(15),
+                "exit 3 warning",
+                |s| {
+                    backup_summary(s, &warn_id)
+                        .last_run
+                        .as_ref()
+                        .is_some_and(|r| r.status == RunStatus::Warning)
                 },
             );
 
@@ -1490,12 +1514,8 @@ fn ac_m6_13_5_c_error_help_actions_open_matching_doc_targets() {
                     ("KESTIC_SMOKE_OFFLINE_DOCS_DIR", &missing_str),
                     ("KESTIC_SMOKE_URL_LOG", &log_str),
                     (
-                        "KESTIC_SMOKE_EXPECTED_TROUBLESHOOT_URL",
-                        "https://swissbite.github.io/kestic/docs/troubleshooting/#wrong_password",
-                    ),
-                    (
-                        "KESTIC_SMOKE_EXPECTED_CERT_URL",
-                        "https://swissbite.github.io/kestic/docs/guides/custom-certificate/",
+                        "KESTIC_SMOKE_EXPECTED_BASE",
+                        "https://swissbite.github.io/kestic/docs/",
                     ),
                 ],
             );

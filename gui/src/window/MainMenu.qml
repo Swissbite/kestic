@@ -86,6 +86,7 @@ Controls.Menu {
         action: Kirigami.Action {
             icon.name: "help-contents-symbolic"
             text: Texts.label("handbook")
+            shortcut: "F1"
             onTriggered: hamburgerMenu.rootWindow.openHandbook()
         }
     }

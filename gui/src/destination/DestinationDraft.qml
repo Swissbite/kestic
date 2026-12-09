@@ -374,6 +374,9 @@ QtObject {
     readonly property bool hostKeyReplaces: hostKeyCurrent && hostKey.old_fingerprint_sha256 !== undefined
 
     function showError(text) {
+        if (appBackend) {
+            appBackend.clearConnectionTestError();
+        }
         testFeedbackOk = false;
         testFeedback = text;
     }

@@ -27,6 +27,7 @@ ColumnLayout {
     property var setupModes: ["init", "connect"]
 
     readonly property var appBackend: draft.appBackend
+    readonly property var hostWindow: Controls.ApplicationWindow.window
 
     // Edit page: the edited connection leads to another repository and is to become a
     // destination of its own.
@@ -975,7 +976,7 @@ ColumnLayout {
         text: i18n("Testing the connection…")
     }
 
-    Kirigami.InlineMessage {
+    LiteralMessage {
         objectName: form.namePrefix + "FeedbackBanner"
         Layout.fillWidth: true
         // An unknown server is a question, not an error; a changed host key stays an error.
@@ -983,7 +984,7 @@ ColumnLayout {
             : form.draft.hostKeyCurrent && !form.draft.hostKeyReplaces ? Kirigami.MessageType.Information
             : Kirigami.MessageType.Error
         visible: form.draft.testFeedback !== ""
-        text: form.draft.testFeedback
+        plainText: form.draft.testFeedback
         // «Reachable» has its fixed icon; the other results keep the icon of their type.
         icon.name: form.draft.testFeedbackOk ? "network-connect" : ""
         actions: [
@@ -1040,11 +1041,8 @@ ColumnLayout {
                     && form.appBackend.connectionTestHasHelp(form.appBackend.connection_test_error_kind)
                 onTriggered: {
                     var fallbackUrl = form.appBackend.openHelpForConnectionTest(form.appBackend.connection_test_error_kind);
-                    if (fallbackUrl !== "") {
-                        var win = Controls.ApplicationWindow.window;
-                        if (win && typeof win.openHandbookUrlDialog === "function") {
-                            win.openHandbookUrlDialog(fallbackUrl);
-                        }
+                    if (fallbackUrl !== "" && form.hostWindow && typeof form.hostWindow.openHandbookUrlDialog === "function") {
+                        form.hostWindow.openHandbookUrlDialog(fallbackUrl);
                     }
                 }
             }

@@ -19,10 +19,12 @@ Kirigami.Dialog {
     required property var rootWindow
     required property var appBackend
     property string urlText: ""
+    property string textAreaObjectName: "handbookUrlTextArea"
+    property string copyActionObjectName: "handbookUrlCopyAction"
 
     customFooterActions: [
         DialogAction {
-            objectName: "handbookUrlCopyAction"
+            objectName: dialog.copyActionObjectName
             icon.name: "edit-copy-symbolic"
             text: Texts.label("copy")
             onTriggered: {
@@ -45,7 +47,7 @@ Kirigami.Dialog {
 
         TabNavTextArea {
             id: urlArea
-            objectName: "handbookUrlTextArea"
+            objectName: dialog.textAreaObjectName
             readOnly: true
             font: Kirigami.Theme.fixedWidthFont
             text: dialog.urlText

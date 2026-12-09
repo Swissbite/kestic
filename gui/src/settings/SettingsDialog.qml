@@ -29,6 +29,37 @@ Kirigami.ApplicationWindow {
         settingsWindow.showPassiveNotification(msg);
     }
 
+    property string handbookUrlText: ""
+
+    function openHandbookUrlDialog(url) {
+        if (resticSourceDialog.opened || settingsCommandDialog.opened) {
+            appBackend.copyToClipboard(url);
+            showToast(Texts.label("address_copied") + ": " + url);
+            return;
+        }
+        handbookUrlText = url;
+        settingsHandbookUrlDialog.open();
+    }
+
+    Shortcut {
+        objectName: "settingsHandbookShortcut"
+        sequence: "F1"
+        onActivated: {
+            const fallback = settingsWindow.appBackend.openHandbook();
+            if (fallback !== "") settingsWindow.openHandbookUrlDialog(fallback);
+        }
+    }
+
+    HandbookUrlDialog {
+        id: settingsHandbookUrlDialog
+        objectName: "settingsHandbookUrlDialog"
+        textAreaObjectName: "settingsHandbookUrlTextArea"
+        copyActionObjectName: "settingsHandbookUrlCopyAction"
+        rootWindow: settingsWindow
+        appBackend: settingsWindow.appBackend
+        urlText: settingsWindow.handbookUrlText
+    }
+
     ShowCommandDialog {
         id: settingsCommandDialog
         objectName: "settingsShowCommandDialog"
@@ -367,6 +398,15 @@ Kirigami.ApplicationWindow {
                         icon.name: resticInstallPanel.detailsExpanded ? "go-up-symbolic" : "go-down-symbolic"
                         text: resticInstallPanel.detailsExpanded ? Texts.label("hide_details") : Texts.label("details")
                         onTriggered: resticInstallPanel.detailsExpanded = !resticInstallPanel.detailsExpanded
+                    },
+                    Kirigami.Action {
+                        objectName: "resticInstallHelpAction"
+                        icon.name: "help-contents-symbolic"
+                        text: Texts.label("help")
+                        onTriggered: {
+                            const fallback = appBackend.openHelpForErrorKind("restic_unavailable");
+                            if (fallback !== "") settingsWindow.openHandbookUrlDialog(fallback);
+                        }
                     }
                 ]
             }

@@ -5,6 +5,7 @@
 //! codes to their troubleshooting anchors or guide chapters.
 
 use kestic_i18n::codes::{ConnectionTestCode, ErrorKind};
+use std::fs;
 use std::path::Path;
 
 /// Default installation directory of the bundled offline HTML handbook.
@@ -29,6 +30,24 @@ pub fn resolve_doc_url(target: DocTarget) -> String {
     resolve_doc_url_with_root(target, Path::new(OFFLINE_DOCS_DIR))
 }
 
+fn encode_file_url(path: &Path) -> String {
+    let abs = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let raw = abs.to_string_lossy();
+    let mut out = String::from("file://");
+    for byte in raw.as_bytes() {
+        match *byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'/' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(*byte as char)
+            }
+            other => {
+                use std::fmt::Write as _;
+                let _ = write!(out, "%{other:02X}");
+            }
+        }
+    }
+    out
+}
+
 /// Resolves `target` against `offline_root`, returning a `file://` URL when the target HTML file
 /// exists on disk and otherwise the corresponding online URL under [`ONLINE_DOCS_BASE_URL`].
 #[must_use]
@@ -41,7 +60,7 @@ pub fn resolve_doc_url_with_root(target: DocTarget, offline_root: &Path) -> Stri
     };
     let candidate = offline_root.join(&rel_html);
     let mut url = if candidate.is_file() {
-        format!("file://{}", candidate.display())
+        encode_file_url(&candidate)
     } else if page.is_empty() {
         ONLINE_DOCS_BASE_URL.to_string()
     } else {

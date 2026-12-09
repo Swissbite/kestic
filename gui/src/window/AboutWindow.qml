@@ -42,6 +42,36 @@ Kirigami.ApplicationWindow {
         onActivated: aboutWindow.close()
     }
 
+    property string handbookUrlText: ""
+
+    function showToast(msg) {
+        aboutWindow.showPassiveNotification(msg);
+    }
+
+    function openHandbookUrlDialog(url) {
+        handbookUrlText = url;
+        aboutHandbookUrlDialog.open();
+    }
+
+    Shortcut {
+        objectName: "aboutHandbookShortcut"
+        sequence: "F1"
+        onActivated: {
+            const fallback = aboutWindow.appBackend.openHandbook();
+            if (fallback !== "") aboutWindow.openHandbookUrlDialog(fallback);
+        }
+    }
+
+    HandbookUrlDialog {
+        id: aboutHandbookUrlDialog
+        objectName: "aboutHandbookUrlDialog"
+        textAreaObjectName: "aboutHandbookUrlTextArea"
+        copyActionObjectName: "aboutHandbookUrlCopyAction"
+        rootWindow: aboutWindow
+        appBackend: aboutWindow.appBackend
+        urlText: aboutWindow.handbookUrlText
+    }
+
     header: Kirigami.InlineMessage {
         objectName: "buildsDifferMessage"
         position: Kirigami.InlineMessage.Position.Header

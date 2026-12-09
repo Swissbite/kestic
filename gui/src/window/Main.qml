@@ -272,7 +272,29 @@ Kirigami.ApplicationWindow {
         dialogs.showCommandDialog.open();
     }
 
+    function hasOpenModalDialog() {
+        for (const dlg of [dialogs.quitConfirmDialog, dialogs.removeDestinationDialog, dialogs.removeBackupDialog,
+                           dialogs.renameBackupDialog, dialogs.updatePasswordDialog, dialogs.showCommandDialog,
+                           dialogs.handbookUrlDialog, dialogs.conditionOverrideDialog, dialogs.unsavedTabSwitchDialog]) {
+            if (dlg && dlg.opened) return true;
+        }
+        return false;
+    }
+
     function openHandbookUrlDialog(url) {
+        if (settingsWindow.visible && settingsWindow.active) {
+            settingsWindow.openHandbookUrlDialog(url);
+            return;
+        }
+        if (aboutWindow.visible && aboutWindow.active) {
+            aboutWindow.openHandbookUrlDialog(url);
+            return;
+        }
+        if (hasOpenModalDialog()) {
+            appBackend.copyToClipboard(url);
+            showToast(Texts.label("address_copied") + ": " + url);
+            return;
+        }
         handbookUrlText = url;
         dialogs.handbookUrlDialog.open();
     }
@@ -442,13 +464,6 @@ Kirigami.ApplicationWindow {
         context: Qt.ApplicationShortcut
         enabled: appBackend.daemon_reachable && appBackend.blocking_kind !== "daemon_unreachable" && !root.inWizardLayer
         onActivated: root.openNewBackupWizard(false)
-    }
-
-    Shortcut {
-        objectName: "handbookShortcut"
-        sequence: "F1"
-        context: Qt.ApplicationShortcut
-        onActivated: root.openHandbook()
     }
 
     function isMenuPopupFocused() { return hamburgerMenu.isMenuPopupFocused(); }

@@ -284,14 +284,15 @@ QStringList read_url_log(const QString& log_path) {
 }
 
 /// AC-M6-13-3: (a) Main Menu «Handbook» and F1 open the resolved URL (offline HTML or web
-/// fallback); (b) F1 works the same on every page, wizard, and settings window; (c) without a
-/// browser (`KESTIC_SMOKE_URL_FAIL=1`), the fallback dialog shows the URL to copy.
+/// fallback); (b) F1 works the same on every tab, settings/about windows, and wizard; (c) without
+/// a browser (`KESTIC_SMOKE_URL_FAIL=1`), the fallback dialog shows the URL to copy in the active
+/// window and never stacks on top of an already-open modal dialog.
 int scenario_handbook_f1(const Ctx& c) {
     QQuickWindow* w = c.window;
     const QString log_path = qEnvironmentVariable("KESTIC_SMOKE_URL_LOG");
     const QString expected_url = qEnvironmentVariable("KESTIC_SMOKE_EXPECTED_URL");
     const bool fail_mode = qEnvironmentVariable("KESTIC_SMOKE_URL_FAIL") == QLatin1String("1");
-    CHECK3(12250, !log_path.isEmpty(), !expected_url.isEmpty(), true,
+    CHECK3(18050, !log_path.isEmpty(), !expected_url.isEmpty(), true,
            "KESTIC_SMOKE_URL_LOG and KESTIC_SMOKE_EXPECTED_URL must be set");
 
     if (fail_mode) {
@@ -299,136 +300,243 @@ int scenario_handbook_f1(const Ctx& c) {
         wait_until([&] { return w->isActive(); }, 1000);
         send_key(w, Qt::Key_F1);
         QObject* dlg = lookup<QObject>(w, "handbookUrlDialog");
-        CHECK(12251, dlg != nullptr, "(c) handbookUrlDialog missing");
-        CHECK(12252, wait_until([&] { return dlg->property("opened").toBool(); }, 2000),
+        CHECK(18051, dlg != nullptr, "(c) handbookUrlDialog missing");
+        CHECK(18052, wait_until([&] { return dlg->property("opened").toBool(); }, 2000),
               "(c) handbookUrlDialog did not open on F1 without browser");
         QQuickItem* area = lookup(w, "handbookUrlTextArea");
-        CHECK(12253, area != nullptr, "(c) handbookUrlTextArea missing");
-        CHECK_EQ(12254, area->property("text").toString(), expected_url, "(c) shown URL");
+        CHECK(18053, area != nullptr, "(c) handbookUrlTextArea missing");
+        CHECK_EQ(18054, area->property("text").toString(), expected_url, "(c) shown URL");
         CHECK_RC(shot(w, c.out_path, 12255));
         QObject* copy_action = lookup<QObject>(w, "handbookUrlCopyAction");
-        CHECK(12256, copy_action != nullptr, "(c) handbookUrlCopyAction missing");
-        CHECK(12257, QMetaObject::invokeMethod(copy_action, "trigger"), "(c) copy action trigger failed");
-        CHECK_EQ(12258, QGuiApplication::clipboard()->text(), expected_url, "(c) clipboard URL");
-        CHECK(12259, press_until(w, Qt::Key_Escape, [&] { return !dlg->property("opened").toBool(); }, 1000),
+        CHECK(18056, copy_action != nullptr, "(c) handbookUrlCopyAction missing");
+        CHECK(18057, QMetaObject::invokeMethod(copy_action, "trigger"), "(c) copy action trigger failed");
+        CHECK_EQ(18058, QGuiApplication::clipboard()->text(), expected_url, "(c) clipboard URL");
+        CHECK(18059, press_until(w, Qt::Key_Escape, [&] { return !dlg->property("opened").toBool(); }, 1000),
               "(c) Escape did not close handbookUrlDialog");
+
+        // Never stack handbookUrlDialog on top of an already-open modal dialog.
+        QObject* quit_dlg = lookup<QObject>(w, "quitConfirmDialog");
+        CHECK(18093, quit_dlg != nullptr, "(c) quitConfirmDialog missing");
+        QMetaObject::invokeMethod(quit_dlg, "open");
+        CHECK(18094, wait_until([&] { return quit_dlg->property("opened").toBool(); }, 1000),
+              "(c) quitConfirmDialog did not open");
+        QGuiApplication::clipboard()->clear();
+        send_key(w, Qt::Key_F1);
+        CHECK(18095, wait_until([&] { return QGuiApplication::clipboard()->text() == expected_url; }, 2000),
+              "(c) F1 over modal dialog did not copy fallback URL");
+        CHECK(18096, !dlg->property("opened").toBool(),
+              "(c) handbookUrlDialog stacked on top of open modal dialog");
+        CHECK(18097, press_until(w, Qt::Key_Escape, [&] { return !quit_dlg->property("opened").toBool(); }, 1000),
+              "(c) Escape did not close quitConfirmDialog");
+
+        // F1 without browser inside Settings window opens settingsHandbookUrlDialog.
+        auto* settings = qobject_cast<QQuickWindow*>(lookup<QObject>(w, "settingsWindow"));
+        CHECK(18098, settings != nullptr, "settingsWindow missing");
+        send_key(w, Qt::Key_Comma, Qt::ControlModifier | Qt::ShiftModifier);
+        CHECK(18099, wait_until([&] { return settings->isVisible(); }, 2000), "(c) settings did not open");
+        settings->requestActivate();
+        wait_until([&] { return settings->isActive(); }, 1000);
+        send_key(settings, Qt::Key_F1);
+        QObject* settings_dlg = lookup<QObject>(settings, "settingsHandbookUrlDialog");
+        CHECK(18100, settings_dlg != nullptr && wait_until([&] { return settings_dlg->property("opened").toBool(); }, 2000),
+              "(c) settingsHandbookUrlDialog did not open on F1");
+        QQuickItem* settings_area = lookup(settings, "settingsHandbookUrlTextArea");
+        CHECK(18101, settings_area != nullptr, "(c) settingsHandbookUrlTextArea missing");
+        CHECK_EQ(18102, settings_area->property("text").toString(), expected_url, "(c) settings URL");
+        CHECK(18103, press_until(settings, Qt::Key_Escape, [&] { return !settings_dlg->property("opened").toBool(); }, 1000),
+              "(c) Escape did not close settingsHandbookUrlDialog");
+        settings->close();
+        CHECK(18104, wait_until([&] { return !settings->isVisible(); }, 1000), "(c) settings did not close");
+
+        // F1 without browser inside About window opens aboutHandbookUrlDialog.
+        QMetaObject::invokeMethod(w, "openAboutPage");
+        QQuickWindow* about = about_window(w);
+        CHECK(18105, about != nullptr, "(c) aboutWindow did not open");
+        about->requestActivate();
+        wait_until([&] { return about->isActive(); }, 1000);
+        send_key(about, Qt::Key_F1);
+        QObject* about_dlg = lookup<QObject>(about, "aboutHandbookUrlDialog");
+        CHECK(18106, about_dlg != nullptr && wait_until([&] { return about_dlg->property("opened").toBool(); }, 2000),
+              "(c) aboutHandbookUrlDialog did not open on F1");
+        QQuickItem* about_area = lookup(about, "aboutHandbookUrlTextArea");
+        CHECK(18107, about_area != nullptr, "(c) aboutHandbookUrlTextArea missing");
+        CHECK_EQ(18108, about_area->property("text").toString(), expected_url, "(c) about URL");
+        CHECK(18109, press_until(about, Qt::Key_Escape, [&] { return !about_dlg->property("opened").toBool(); }, 1000),
+              "(c) Escape did not close aboutHandbookUrlDialog");
+        CHECK(18110, escape_about(w), "(c) Escape did not close aboutWindow");
         return 0;
     }
 
     int expected_count = read_url_log(log_path).size();
     QQuickItem* button = lookup(w, "mainMenuButton");
     QObject* menu = lookup<QObject>(w, "hamburgerMenu");
-    CHECK2(12260, button, menu, "main menu button or menu missing");
-    CHECK(12261, click_ui_item(w, button, "main menu button"), "(a) click main menu failed");
-    CHECK(12262, wait_until([&] { return is_open(menu); }, 1000), "(a) menu did not open");
+    CHECK2(18060, button, menu, "main menu button or menu missing");
+    CHECK(18061, click_ui_item(w, button, "main menu button"), "(a) click main menu failed");
+    CHECK(18062, wait_until([&] { return is_open(menu); }, 1000), "(a) menu did not open");
     QQuickItem* handbook_item = lookup(w, "handbookMenuItem");
-    CHECK(12263, click_ui_item(w, handbook_item, "Handbook"), "(a) click Handbook failed");
+    CHECK(18063, click_ui_item(w, handbook_item, "Handbook"), "(a) click Handbook failed");
     expected_count += 1;
-    CHECK(12264, wait_until([&] { return read_url_log(log_path).size() == expected_count; }, 2000),
+    CHECK(18064, wait_until([&] { return read_url_log(log_path).size() == expected_count; }, 2000),
           "(a) Handbook menu item did not open URL");
-    CHECK_EQ(12265, read_url_log(log_path).constLast(), expected_url, "(a) Handbook menu URL");
+    CHECK_EQ(18065, read_url_log(log_path).constLast(), expected_url, "(a) Handbook menu URL");
 
-    // (b) F1 on Overview, Backups, Destinations, History, Settings, and New Backup Wizard.
+    // (b) F1 on all 5 tabs (Overview=0, Restore=4, Backups=1, Destinations=2, History=3),
+    // Settings window, About window, and New Backup Wizard.
     w->requestActivate();
     wait_until([&] { return w->isActive(); }, 1000);
-    for (int tab : { 0, 3, 4, 5 }) {
-        if (tab > 0) {
-            send_key(w, static_cast<Qt::Key>(Qt::Key_0 + tab), Qt::AltModifier);
-            wait_ms(100);
-        }
+    struct TabStep { int key_num; int active_tab; };
+    const TabStep tabs[] = { { 1, 0 }, { 2, 4 }, { 3, 1 }, { 4, 2 }, { 5, 3 } };
+    for (const TabStep& step : tabs) {
+        send_key(w, static_cast<Qt::Key>(Qt::Key_0 + step.key_num), Qt::AltModifier);
+        CHECK(18076, wait_until([&] { return w->property("activeTab").toInt() == step.active_tab; }, 2000),
+              "(b) Alt+N did not switch to expected tab");
         send_key(w, Qt::Key_F1);
         expected_count += 1;
-        CHECK(12266, wait_until([&] { return read_url_log(log_path).size() == expected_count; }, 2000),
+        CHECK(18066, wait_until([&] { return read_url_log(log_path).size() == expected_count; }, 2000),
               "(b) F1 did not trigger on tab");
-        CHECK_EQ(12267, read_url_log(log_path).constLast(), expected_url, "(b) F1 tab URL");
+        CHECK_EQ(18067, read_url_log(log_path).constLast(), expected_url, "(b) F1 tab URL");
     }
 
     // Settings window
     auto* settings = qobject_cast<QQuickWindow*>(lookup<QObject>(w, "settingsWindow"));
-    CHECK(12268, settings != nullptr, "settingsWindow missing");
+    CHECK(18068, settings != nullptr, "settingsWindow missing");
     send_key(w, Qt::Key_Comma, Qt::ControlModifier | Qt::ShiftModifier);
-    CHECK(12269, wait_until([&] { return settings->isVisible(); }, 2000), "(b) settings did not open");
+    CHECK(18069, wait_until([&] { return settings->isVisible(); }, 2000), "(b) settings did not open");
     settings->requestActivate();
     wait_until([&] { return settings->isActive(); }, 1000);
     send_key(settings, Qt::Key_F1);
     expected_count += 1;
-    CHECK(12270, wait_until([&] { return read_url_log(log_path).size() == expected_count; }, 2000),
+    CHECK(18070, wait_until([&] { return read_url_log(log_path).size() == expected_count; }, 2000),
           "(b) F1 did not trigger in Settings window");
-    CHECK_EQ(12271, read_url_log(log_path).constLast(), expected_url, "(b) F1 Settings URL");
+    CHECK_EQ(18071, read_url_log(log_path).constLast(), expected_url, "(b) F1 Settings URL");
     settings->close();
-    CHECK(12272, wait_until([&] { return !settings->isVisible(); }, 1000), "(b) settings did not close");
+    CHECK(18072, wait_until([&] { return !settings->isVisible(); }, 1000), "(b) settings did not close");
+
+    // About window
+    w->requestActivate();
+    wait_until([&] { return w->isActive(); }, 1000);
+    QMetaObject::invokeMethod(w, "openAboutPage");
+    QQuickWindow* about = about_window(w);
+    CHECK(18077, about != nullptr, "(b) aboutWindow did not open");
+    about->requestActivate();
+    wait_until([&] { return about->isActive(); }, 1000);
+    send_key(about, Qt::Key_F1);
+    expected_count += 1;
+    CHECK(18078, wait_until([&] { return read_url_log(log_path).size() == expected_count; }, 2000),
+          "(b) F1 did not trigger in About window");
+    CHECK_EQ(18079, read_url_log(log_path).constLast(), expected_url, "(b) F1 About URL");
+    CHECK(18111, escape_about(w), "(b) Escape did not close About window");
 
     // New Backup Wizard
     w->requestActivate();
     wait_until([&] { return w->isActive(); }, 1000);
     send_key(w, Qt::Key_N, Qt::ControlModifier);
-    CHECK(12273, wait_until([&] { return w->property("inWizardLayer").toBool(); }, 2000),
+    CHECK(18073, wait_until([&] { return w->property("inWizardLayer").toBool(); }, 2000),
           "(b) New Backup Wizard did not open");
     send_key(w, Qt::Key_F1);
     expected_count += 1;
-    CHECK(12274, wait_until([&] { return read_url_log(log_path).size() == expected_count; }, 2000),
+    CHECK(18074, wait_until([&] { return read_url_log(log_path).size() == expected_count; }, 2000),
           "(b) F1 did not trigger in New Backup Wizard");
-    CHECK_EQ(12275, read_url_log(log_path).constLast(), expected_url, "(b) F1 Wizard URL");
-    CHECK_RC(shot(w, c.out_path, 12276));
+    CHECK_EQ(18075, read_url_log(log_path).constLast(), expected_url, "(b) F1 Wizard URL");
     return 0;
 }
 
-/// AC-M6-13-5 (c): Error banners on RunDetailPage, BackupDetailPage, and DestinationDetailsForm
-/// offer a Help action that opens the matching troubleshooting anchor or custom-certificate guide.
+/// AC-M6-13-5 (c): Error banners on RunDetailPage, BackupDetailPage (Error + Exit 3 Warning),
+/// and DestinationDetailsForm (AddDestinationWizard) open the matching troubleshooting anchor or
+/// custom-certificate guide via their UI Help actions.
 int scenario_error_help_actions(const Ctx& c) {
     QQuickWindow* w = c.window;
     const QString log_path = qEnvironmentVariable("KESTIC_SMOKE_URL_LOG");
-    const QString expected_troubleshoot = qEnvironmentVariable("KESTIC_SMOKE_EXPECTED_TROUBLESHOOT_URL");
-    const QString expected_cert = qEnvironmentVariable("KESTIC_SMOKE_EXPECTED_CERT_URL");
-    CHECK3(12280, !log_path.isEmpty(), !expected_troubleshoot.isEmpty(), !expected_cert.isEmpty(),
-           "KESTIC_SMOKE_URL_LOG, KESTIC_SMOKE_EXPECTED_TROUBLESHOOT_URL, KESTIC_SMOKE_EXPECTED_CERT_URL must be set");
+    const QString expected_base = qEnvironmentVariable("KESTIC_SMOKE_EXPECTED_BASE");
+    CHECK2(18080, !log_path.isEmpty(), !expected_base.isEmpty(),
+           "KESTIC_SMOKE_URL_LOG and KESTIC_SMOKE_EXPECTED_BASE must be set");
 
+    const QString expected_incomplete = expected_base + QStringLiteral("troubleshooting/#incomplete_snapshot");
+    const QString expected_cert = expected_base + QStringLiteral("guides/custom-certificate/");
+    const QString expected_unreachable = expected_base + QStringLiteral("troubleshooting/#destination_unreachable");
     int expected_count = read_url_log(log_path).size();
 
-    // 1. RunDetailPage help action (AC-M6-11-1: wrong_password)
+    // 1. RunDetailPage help action (AC-M6-11-1: Exit 3 incomplete_snapshot, latest run)
     QAbstractItemModel* runs = model_named(w, "runsModel");
-    CHECK(12281, runs != nullptr && wait_until([&] { return runs->rowCount() > 0; }, 5000),
-          "runsModel empty");
+    CHECK(18081, runs != nullptr && wait_until([&] { return runs->rowCount() >= 2; }, 5000),
+          "runsModel missing runs");
     send_key(w, Qt::Key_5, Qt::AltModifier);
+    CHECK(18112, wait_until([&] { return w->property("activeTab").toInt() == 3; }, 2000),
+          "Alt+5 did not switch to History");
     QObject* run_help = nullptr;
-    CHECK(12282, wait_until([&] {
+    CHECK(18082, wait_until([&] {
         run_help = lookup<QObject>(w, "runHelpAction");
         return run_help != nullptr && run_help->property("visible").toBool();
     }, 5000), "runHelpAction not visible on RunDetailPage");
-    CHECK(12283, QMetaObject::invokeMethod(run_help, "trigger"), "trigger runHelpAction failed");
+    CHECK(18083, QMetaObject::invokeMethod(run_help, "trigger"), "trigger runHelpAction failed");
     expected_count += 1;
-    CHECK(12284, wait_until([&] { return read_url_log(log_path).size() == expected_count; }, 2000),
+    CHECK(18084, wait_until([&] { return read_url_log(log_path).size() == expected_count; }, 2000),
           "runHelpAction did not log URL");
-    CHECK_EQ(12285, read_url_log(log_path).constLast(), expected_troubleshoot, "runHelpAction URL");
+    CHECK_EQ(18085, read_url_log(log_path).constLast(), expected_incomplete, "runHelpAction URL");
 
-    // 2. BackupDetailPage help action (AC-M6-11-1: wrong_password)
+    // 2. BackupDetailPage help action for Exit 3 Warning AND CertificateUntrusted (AC-M6-11-4)
     send_key(w, Qt::Key_3, Qt::AltModifier);
+    CHECK(18113, wait_until([&] { return w->property("activeTab").toInt() == 1; }, 2000),
+          "Alt+3 did not switch to Backups");
     QObject* backup_help = nullptr;
-    CHECK(12286, wait_until([&] {
+    CHECK(18086, wait_until([&] {
         backup_help = lookup<QObject>(w, "backupHelpAction");
         return backup_help != nullptr && backup_help->property("visible").toBool();
     }, 5000), "backupHelpAction not visible on BackupDetailPage");
-    CHECK(12287, QMetaObject::invokeMethod(backup_help, "trigger"), "trigger backupHelpAction failed");
+    CHECK(18087, QMetaObject::invokeMethod(backup_help, "trigger"), "trigger backupHelpAction failed");
     expected_count += 1;
-    CHECK(12288, wait_until([&] { return read_url_log(log_path).size() == expected_count; }, 2000),
+    CHECK(18088, wait_until([&] { return read_url_log(log_path).size() == expected_count; }, 2000),
           "backupHelpAction did not log URL");
-    CHECK_EQ(12289, read_url_log(log_path).constLast(), expected_troubleshoot, "backupHelpAction URL");
-
-    // 3. AC-M6-11-4: certificate_untrusted -> guides/custom-certificate
-    QString fallback;
-    QMetaObject::invokeMethod(
-        c.backend,
-        "openHelpForConnectionTest",
-        Qt::DirectConnection,
-        Q_RETURN_ARG(QString, fallback),
-        Q_ARG(QString, QStringLiteral("certificate_untrusted"))
-    );
-    CHECK(12290, fallback.isEmpty(), "openHelpForConnectionTest returned unexpected fallback");
+    QQuickItem* backups_list = lookup(w, "backupsList");
+    CHECK(18114, backups_list != nullptr, "backupsList missing");
+    const QString first_url = read_url_log(log_path).constLast();
+    QMetaObject::invokeMethod(backups_list, "incrementCurrentIndex");
     expected_count += 1;
-    CHECK(12291, wait_until([&] { return read_url_log(log_path).size() == expected_count; }, 2000),
-          "certificate_untrusted help did not log URL");
-    CHECK_EQ(12292, read_url_log(log_path).constLast(), expected_cert, "certificate_untrusted URL");
-    CHECK_RC(shot(w, c.out_path, 12293));
+    CHECK(18115, wait_until([&] {
+        backup_help = lookup<QObject>(w, "backupHelpAction");
+        return backup_help != nullptr && backup_help->property("visible").toBool();
+    }, 5000), "second backupHelpAction not visible");
+    CHECK(18116, QMetaObject::invokeMethod(backup_help, "trigger"), "trigger second backupHelpAction failed");
+    CHECK(18117, wait_until([&] { return read_url_log(log_path).size() == expected_count; }, 2000),
+          "second backupHelpAction did not log URL");
+    const QString second_url = read_url_log(log_path).constLast();
+    const bool saw_both = (first_url == expected_cert && second_url == expected_incomplete)
+        || (first_url == expected_incomplete && second_url == expected_cert);
+    CHECK(18089, saw_both, "BackupDetailPage did not open both custom-certificate and #incomplete_snapshot");
+
+    // 3. DestinationDetailsForm HelpAction via AddDestinationWizard connection test failure
+    send_key(w, Qt::Key_4, Qt::AltModifier);
+    CHECK(18118, wait_until([&] { return w->property("activeTab").toInt() == 2; }, 2000),
+          "Alt+4 did not switch to Destinations");
+    QQuickItem* add_dest_btn = lookup(w, "addDestinationButton");
+    CHECK(18119, add_dest_btn != nullptr, "addDestinationButton missing");
+    CHECK(18120, click_ui_item(w, add_dest_btn, "Add Destination"), "click addDestinationButton failed");
+    CHECK(18121, wait_until([&] { return w->property("inWizardLayer").toBool(); }, 2000),
+          "AddDestinationWizard did not open");
+    QQuickItem* rest_card = lookup(w, "addDestTypeRest");
+    CHECK(18122, rest_card != nullptr, "addDestTypeRest card missing");
+    CHECK(18123, click_ui_item(w, rest_card, "REST Server"), "click rest card failed");
+    QQuickItem* loc_field = nullptr;
+    CHECK(18124, wait_until([&] {
+        loc_field = lookup(w, "addDestLocationField");
+        return loc_field != nullptr && loc_field->isVisible();
+    }, 2000), "addDestLocationField not visible");
+    loc_field->setProperty("text", QStringLiteral("https://127.0.0.1:1"));
+    QQuickItem* test_btn = lookup(w, "addDestTestConnectionButton");
+    CHECK(18125, test_btn != nullptr, "addDestTestConnectionButton missing");
+    CHECK(18126, click_ui_item(w, test_btn, "Test Connection"), "click Test Connection failed");
+    QObject* form_help = nullptr;
+    CHECK(18090, wait_until([&] {
+        form_help = lookup<QObject>(w, "addDestHelpAction");
+        return form_help != nullptr && form_help->property("visible").toBool();
+    }, 10000), "addDestHelpAction not visible after failed connection test");
+    CHECK(18091, QMetaObject::invokeMethod(form_help, "trigger"), "trigger addDestHelpAction failed");
+    expected_count += 1;
+    CHECK(18092, wait_until([&] { return read_url_log(log_path).size() == expected_count; }, 2000),
+          "addDestHelpAction did not log URL");
+    CHECK_EQ(18127, read_url_log(log_path).constLast(), expected_unreachable,
+             "addDestHelpAction URL");
+    CHECK_RC(shot(w, c.out_path, 12328));
     return 0;
 }
 

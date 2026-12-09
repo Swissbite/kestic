@@ -245,8 +245,8 @@ Kirigami.ScrollablePage {
         Kirigami.InlineMessage {
             objectName: "backupDetailErrorBanner"
             Layout.fillWidth: true
-            type: Kirigami.MessageType.Error
-            visible: currentData !== null && currentData.hasError
+            type: currentData && currentData.hasError ? Kirigami.MessageType.Error : Kirigami.MessageType.Warning
+            visible: currentData !== null && (currentData.hasError || currentData.errorKind !== "") && currentData.errorSummary !== ""
             text: currentData ? currentData.errorSummary : ""
             actions: [
                 Kirigami.Action {
