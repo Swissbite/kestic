@@ -111,6 +111,12 @@ assert p_changed < p_new < p_removed < p_unchanged, (p_changed, p_new, p_removed
 assert 'data-locale="en"' in html.split('m2-full-config-wide-en-daemon-de.png')[0].rsplit('<article', 1)[1]
 PY
 
+# Verify --timeout-seconds marks remaining changed PNGs cleanly with exit 0
+python3 "$gallery" "$tmp/current" --baseline "$tmp/baseline" --timeout-seconds 0.0001
+test -f "$tmp/current/changed-screenshots.txt"
+test -f "$tmp/current/index.html"
+grep -qE 'CHANGED ' "$tmp/current/changed-screenshots.txt"
+
 # Re-running without --baseline cleans stale diffs/ and changed-screenshots.txt
 python3 "$gallery" "$tmp/current"
 test ! -e "$tmp/current/changed-screenshots.txt"

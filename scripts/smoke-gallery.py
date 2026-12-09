@@ -7,15 +7,29 @@
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import html
 import json
+import os
 import pathlib
 import re
 import shutil
 import struct
 import sys
+import time
 import zlib
 from dataclasses import dataclass, field
+
+try:
+    from PIL import Image, ImageChops
+
+    HAS_PIL = True
+except ImportError:
+    HAS_PIL = False
+
+# 256-byte lookup table used by bytes.translate() to dim unchanged rows in C.
+_DIM_TABLE = bytes(i >> 2 for i in range(256))
+_MAGENTA_PX = b"\xff\x00\x80\xff"
 
 
 def _paeth(a: int, b: int, c: int) -> int:
@@ -76,25 +90,36 @@ def decode_png_rgba(path: pathlib.Path) -> tuple[int, int, bytearray]:
         ftype = raw[in_pos]
         in_pos += 1
         row_start = y * stride
-        prev_start = (y - 1) * stride
-        for i in range(stride):
-            x = raw[in_pos + i]
-            a = unfiltered[row_start + i - bpp] if i >= bpp else 0
-            b = unfiltered[prev_start + i] if y > 0 else 0
-            c = unfiltered[prev_start + i - bpp] if (y > 0 and i >= bpp) else 0
-            if ftype == 0:
-                val = x
-            elif ftype == 1:
-                val = (x + a) & 0xFF
-            elif ftype == 2:
-                val = (x + b) & 0xFF
-            elif ftype == 3:
-                val = (x + ((a + b) >> 1)) & 0xFF
-            elif ftype == 4:
-                val = (x + _paeth(a, b, c)) & 0xFF
+        if ftype == 0:
+            unfiltered[row_start : row_start + stride] = raw[in_pos : in_pos + stride]
+        elif ftype == 1:
+            for i in range(stride):
+                a = unfiltered[row_start + i - bpp] if i >= bpp else 0
+                unfiltered[row_start + i] = (raw[in_pos + i] + a) & 0xFF
+        elif ftype == 2:
+            if y == 0:
+                unfiltered[row_start : row_start + stride] = raw[in_pos : in_pos + stride]
             else:
-                raise ValueError(f"{path}: unknown PNG filter {ftype}")
-            unfiltered[row_start + i] = val
+                prev_start = (y - 1) * stride
+                for i in range(stride):
+                    unfiltered[row_start + i] = (
+                        raw[in_pos + i] + unfiltered[prev_start + i]
+                    ) & 0xFF
+        elif ftype == 3:
+            prev_start = (y - 1) * stride
+            for i in range(stride):
+                a = unfiltered[row_start + i - bpp] if i >= bpp else 0
+                b = unfiltered[prev_start + i] if y > 0 else 0
+                unfiltered[row_start + i] = (raw[in_pos + i] + ((a + b) >> 1)) & 0xFF
+        elif ftype == 4:
+            prev_start = (y - 1) * stride
+            for i in range(stride):
+                a = unfiltered[row_start + i - bpp] if i >= bpp else 0
+                b = unfiltered[prev_start + i] if y > 0 else 0
+                c = unfiltered[prev_start + i - bpp] if (y > 0 and i >= bpp) else 0
+                unfiltered[row_start + i] = (raw[in_pos + i] + _paeth(a, b, c)) & 0xFF
+        else:
+            raise ValueError(f"{path}: unknown PNG filter {ftype}")
         in_pos += stride
 
     if color_type == 6:
@@ -147,7 +172,7 @@ def encode_rgba_png(path: pathlib.Path, w: int, h: int, rgba: bytes | bytearray)
         raw[dst] = 0
         raw[dst + 1 : dst + 1 + stride] = mv[y * stride : (y + 1) * stride]
     ihdr = struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)
-    idat = zlib.compress(bytes(raw), level=6)
+    idat = zlib.compress(bytes(raw), level=1)
 
     def chunk(tag: bytes, payload: bytes) -> bytes:
         crc = zlib.crc32(tag + payload) & 0xFFFFFFFF
@@ -159,12 +184,61 @@ def encode_rgba_png(path: pathlib.Path, w: int, h: int, rgba: bytes | bytearray)
     )
 
 
+def _compare_pil(
+    curr_path: pathlib.Path, base_path: pathlib.Path, diff_out: pathlib.Path
+) -> tuple[float, int, str]:
+    with Image.open(curr_path) as raw1, Image.open(base_path) as raw2:
+        im1 = raw1.convert("RGBA")
+        im2 = raw2.convert("RGBA")
+    if im1.size != im2.size:
+        mw, mh = max(im1.width, im2.width), max(im1.height, im2.height)
+        c1 = Image.new("RGBA", (mw, mh), (0, 0, 0, 0))
+        c2 = Image.new("RGBA", (mw, mh), (0, 0, 0, 0))
+        c1.paste(im1, (0, 0))
+        c2.paste(im2, (0, 0))
+        diff = ImageChops.difference(c1, c2)
+        mask = diff.convert("L").point(lambda v: 255 if v else 0, "L")
+        dimmed = c1.point(lambda v: v >> 2)
+        magenta = Image.new("RGBA", (mw, mh), (255, 0, 128, 255))
+        overlay = Image.composite(magenta, dimmed, mask)
+        diff_out.parent.mkdir(parents=True, exist_ok=True)
+        overlay.save(diff_out, "PNG", compress_level=1)
+        return 100.0, max(mw * mh, 1), f"size {im2.width}x{im2.height} -> {im1.width}x{im1.height}"
+
+    diff = ImageChops.difference(im1, im2)
+    if diff.getbbox() is None:
+        return 0.0, 0, ""
+
+    # Any non-zero channel in RGBA marks the pixel changed.
+    r, g, b, a = diff.split()
+    any_diff = ImageChops.lighter(ImageChops.lighter(r, g), ImageChops.lighter(b, a))
+    mask = any_diff.point(lambda v: 255 if v else 0, "L")
+    hist = mask.histogram()
+    changed = hist[255]
+    if changed == 0:
+        return 0.0, 0, ""
+
+    dimmed = im1.point(lambda v: v >> 2)
+    magenta = Image.new("RGBA", im1.size, (255, 0, 128, 255))
+    overlay = Image.composite(magenta, dimmed, mask)
+    diff_out.parent.mkdir(parents=True, exist_ok=True)
+    overlay.save(diff_out, "PNG", compress_level=1)
+    total = im1.width * im1.height
+    return (100.0 * changed) / total, changed, f"{changed}/{total} px"
+
+
 def compare_pngs(
     curr_path: pathlib.Path, base_path: pathlib.Path, diff_out: pathlib.Path
 ) -> tuple[float, int, str]:
     """Compare two PNGs and write a visual diff overlay if pixels differ."""
     if curr_path.read_bytes() == base_path.read_bytes():
         return 0.0, 0, ""
+
+    if HAS_PIL:
+        try:
+            return _compare_pil(curr_path, base_path, diff_out)
+        except Exception:
+            pass
 
     try:
         w1, h1, rgba1 = decode_png_rgba(curr_path)
@@ -187,37 +261,37 @@ def compare_pngs(
                     i1 = (y * w1 + x) * 4
                     i2 = (y * w2 + x) * 4
                     if rgba1[i1 : i1 + 4] == rgba2[i2 : i2 + 4]:
-                        luma = (rgba1[i1] + rgba1[i1 + 1] + rgba1[i1 + 2]) // 6
-                        overlay[di : di + 4] = bytes((luma, luma, luma, 255))
+                        overlay[di : di + 4] = bytes(rgba1[i1 : i1 + 4]).translate(_DIM_TABLE)
                         continue
                 changed += 1
-                overlay[di : di + 4] = bytes((255, 0, 128, 255))
+                overlay[di : di + 4] = _MAGENTA_PX
         encode_rgba_png(diff_out, mw, mh, overlay)
         return 100.0, max(changed, 1), f"size {w2}x{h2} -> {w1}x{h1}"
     if rgba1 == rgba2:
         return 0.0, 0, ""
 
     total = w1 * h1
+    stride = w1 * 4
     changed = 0
     overlay = bytearray(len(rgba1))
-    for i in range(0, len(rgba1), 4):
-        if (
-            rgba1[i] != rgba2[i]
-            or rgba1[i + 1] != rgba2[i + 1]
-            or rgba1[i + 2] != rgba2[i + 2]
-            or rgba1[i + 3] != rgba2[i + 3]
-        ):
-            changed += 1
-            overlay[i] = 255
-            overlay[i + 1] = 0
-            overlay[i + 2] = 128
-            overlay[i + 3] = 255
-        else:
-            luma = (rgba1[i] + rgba1[i + 1] + rgba1[i + 2]) // 6
-            overlay[i] = luma
-            overlay[i + 1] = luma
-            overlay[i + 2] = luma
-            overlay[i + 3] = 255
+    b1 = bytes(rgba1)
+    b2 = bytes(rgba2)
+    for y in range(h1):
+        row_off = y * stride
+        row_end = row_off + stride
+        r1 = b1[row_off:row_end]
+        r2 = b2[row_off:row_end]
+        if r1 == r2:
+            overlay[row_off:row_end] = r1.translate(_DIM_TABLE)
+            continue
+        for x in range(w1):
+            px_off = row_off + x * 4
+            px_end = px_off + 4
+            if b1[px_off:px_end] != b2[px_off:px_end]:
+                changed += 1
+                overlay[px_off:px_end] = _MAGENTA_PX
+            else:
+                overlay[px_off:px_end] = b1[px_off:px_end].translate(_DIM_TABLE)
 
     if changed == 0:
         return 0.0, 0, ""
@@ -225,6 +299,14 @@ def compare_pngs(
     encode_rgba_png(diff_out, w1, h1, overlay)
     pct = (100.0 * changed) / total
     return pct, changed, f"{changed}/{total} px"
+
+
+def _compare_task(
+    task: tuple[str, pathlib.Path, pathlib.Path, pathlib.Path],
+) -> tuple[str, float, int, str]:
+    name, curr_path, base_path, diff_out = task
+    pct, changed, detail = compare_pngs(curr_path, base_path, diff_out)
+    return name, pct, changed, detail
 
 
 @dataclass
@@ -297,7 +379,9 @@ def load_shot_entry(png_path: pathlib.Path, rel_img: str) -> ShotEntry:
 
 
 def build_entries(
-    artifacts_dir: pathlib.Path, baseline_dir: pathlib.Path | None
+    artifacts_dir: pathlib.Path,
+    baseline_dir: pathlib.Path | None,
+    timeout_seconds: float = 0.0,
 ) -> tuple[list[ShotEntry], bool]:
     curr_pngs = {p.name: p for p in sorted(artifacts_dir.glob("*.png"))}
     has_baseline = baseline_dir is not None and baseline_dir.is_dir()
@@ -305,18 +389,73 @@ def build_entries(
         {p.name: p for p in sorted(baseline_dir.glob("*.png"))} if has_baseline else {}
     )
 
-    entries: list[ShotEntry] = []
+    entries_by_name: dict[str, ShotEntry] = {}
     diffs_dir = artifacts_dir / "diffs"
+    tasks: list[tuple[str, pathlib.Path, pathlib.Path, pathlib.Path]] = []
 
     for name, curr_path in curr_pngs.items():
         entry = load_shot_entry(curr_path, name)
+        entries_by_name[name] = entry
         if has_baseline:
             if name in base_pngs:
-                base_path = base_pngs[name]
                 diff_name = f"{curr_path.stem}.diff.png"
-                pct, changed, detail = compare_pngs(
-                    curr_path, base_path, diffs_dir / diff_name
-                )
+                tasks.append((name, curr_path, base_pngs[name], diffs_dir / diff_name))
+            else:
+                entry.status = "new"
+
+    if tasks:
+        deadline = (time.monotonic() + timeout_seconds) if timeout_seconds > 0 else None
+        results: dict[str, tuple[float, int, str]] = {}
+        max_workers = min(os.cpu_count() or 1, 8, len(tasks))
+        timed_out = False
+        if max_workers > 1 and len(tasks) > 1:
+            executor = concurrent.futures.ProcessPoolExecutor(max_workers=max_workers)
+            try:
+                future_to_name = {
+                    executor.submit(_compare_task, t): t[0] for t in tasks
+                }
+                pending = set(future_to_name.keys())
+                while pending:
+                    rem = None
+                    if deadline is not None:
+                        rem = max(0.0, deadline - time.monotonic())
+                        if rem <= 0.0:
+                            timed_out = True
+                            break
+                    done, pending = concurrent.futures.wait(
+                        pending,
+                        timeout=rem,
+                        return_when=concurrent.futures.FIRST_COMPLETED,
+                    )
+                    if not done and deadline is not None and time.monotonic() >= deadline:
+                        timed_out = True
+                        break
+                    for fut in done:
+                        n, pct, changed, detail = fut.result()
+                        results[n] = (pct, changed, detail)
+                for fut in pending:
+                    fut.cancel()
+            finally:
+                executor.shutdown(wait=False, cancel_futures=True)
+        else:
+            for t in tasks:
+                if deadline is not None and time.monotonic() >= deadline:
+                    timed_out = True
+                    break
+                n, pct, changed, detail = _compare_task(t)
+                results[n] = (pct, changed, detail)
+
+        if timed_out:
+            print(
+                f"warning: advisory diff reached {timeout_seconds:.0f}s budget; "
+                f"marking remaining {len(tasks) - len(results)} pair(s) without diff overlay",
+                file=sys.stderr,
+            )
+
+        for name, curr_path, base_path, diff_out in tasks:
+            entry = entries_by_name[name]
+            if name in results:
+                pct, changed, detail = results[name]
                 if changed > 0:
                     entry.status = "changed"
                     entry.delta_pct = pct
@@ -325,14 +464,19 @@ def build_entries(
                     base_copy.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(base_path, base_copy)
                     entry.baseline_rel = f"diffs/baseline/{name}"
-                    if (diffs_dir / diff_name).is_file():
-                        entry.diff_rel = f"diffs/{diff_name}"
+                    if diff_out.is_file():
+                        entry.diff_rel = f"diffs/{diff_out.name}"
                 else:
                     entry.status = "unchanged"
             else:
-                entry.status = "new"
-        entries.append(entry)
+                if curr_path.read_bytes() == base_path.read_bytes():
+                    entry.status = "unchanged"
+                else:
+                    entry.status = "changed"
+                    entry.delta_pct = 0.0
+                    entry.delta_detail = "timeout"
 
+    entries = list(entries_by_name.values())
     if has_baseline:
         for name, base_path in base_pngs.items():
             if name not in curr_pngs:
@@ -352,8 +496,11 @@ def write_changed_list(artifacts_dir: pathlib.Path, entries: list[ShotEntry]) ->
     lines: list[str] = []
     for e in entries:
         if e.status == "changed":
-            fmt = f"{e.delta_pct:.2f}%" if e.delta_pct >= 0.01 else f"{e.delta_pct:.4f}%"
-            lines.append(f"CHANGED {fmt} {e.filename}")
+            if e.delta_detail == "timeout":
+                lines.append(f"CHANGED (diff skipped: timeout) {e.filename}")
+            else:
+                fmt = f"{e.delta_pct:.2f}%" if e.delta_pct >= 0.01 else f"{e.delta_pct:.4f}%"
+                lines.append(f"CHANGED {fmt} {e.filename}")
         elif e.status == "new":
             lines.append(f"NEW {e.filename}")
         elif e.status == "removed":
@@ -384,11 +531,14 @@ def render_html(entries: list[ShotEntry], has_baseline: bool) -> str:
         for e in screens[screen]:
             status_badge = ""
             if has_baseline:
-                pct_str = (
-                    f" ({e.delta_pct:.2f}%)"
-                    if e.status == "changed" and e.delta_pct >= 0.01
-                    else (f" ({e.delta_pct:.4f}%)" if e.status == "changed" else "")
-                )
+                if e.status == "changed" and e.delta_detail == "timeout":
+                    pct_str = " (timeout)"
+                elif e.status == "changed" and e.delta_pct >= 0.01:
+                    pct_str = f" ({e.delta_pct:.2f}%)"
+                elif e.status == "changed":
+                    pct_str = f" ({e.delta_pct:.4f}%)"
+                else:
+                    pct_str = ""
                 status_badge = f'<span class="badge status-{e.status}">{e.status.upper()}{pct_str}</span>'
             dyn_badge = (
                 f'<span class="badge dyn">dynamic: {html.escape(", ".join(e.dynamic_regions))}</span>'
@@ -566,6 +716,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Build static HTML smoke screenshot gallery.")
     parser.add_argument("artifacts_dir", type=pathlib.Path)
     parser.add_argument("--baseline", type=pathlib.Path, default=None)
+    parser.add_argument("--timeout-seconds", type=float, default=90.0)
     args = parser.parse_args()
 
     artifacts_dir: pathlib.Path = args.artifacts_dir
@@ -577,7 +728,9 @@ def main() -> int:
             f"warning: baseline directory does not exist, skipping diff: {args.baseline}",
             file=sys.stderr,
         )
-    entries, has_baseline = build_entries(artifacts_dir, args.baseline)
+    entries, has_baseline = build_entries(
+        artifacts_dir, args.baseline, timeout_seconds=args.timeout_seconds
+    )
     if has_baseline:
         write_changed_list(artifacts_dir, entries)
     html_text = render_html(entries, has_baseline)
