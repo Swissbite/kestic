@@ -765,8 +765,37 @@ pub(crate) fn find_json_escaped_multiline_close(slice: &str) -> Option<usize> {
     None
 }
 
-/// Byte length of a `\"\"\"...\"\"\"`, `"""..."""`, `'''...'''`, `\"...\"`, `"..."`, or `'...'`
-/// quoted value at the start of `value`, if any.
+/// Byte length of an ANSI-C `$'...'` quoted value at the start of `value` (`\` escapes the next
+/// character; ends at an unescaped `'` or a line break).
+fn ansi_c_quoted_value_end(value: &str) -> usize {
+    let mut i = 2;
+    while i < value.len() {
+        let Some(ch) = value[i..].chars().next() else {
+            break;
+        };
+        if matches!(ch, '\n' | '\r') {
+            return i;
+        }
+        if ch == '\\' {
+            i += 1;
+            if let Some(next) = value[i..].chars().next() {
+                if matches!(next, '\n' | '\r') {
+                    return i;
+                }
+                i += next.len_utf8();
+            }
+            continue;
+        }
+        if ch == '\'' {
+            return i + 1;
+        }
+        i += ch.len_utf8();
+    }
+    value.len()
+}
+
+/// Byte length of a `\"\"\"...\"\"\"`, `"""..."""`, `'''...'''`, `\"...\"`, `$'...'`, `"..."`, or
+/// `'...'` quoted value at the start of `value`, if any.
 pub(crate) fn quoted_value_end(value: &str) -> Option<usize> {
     if let Some(after) = value.strip_prefix("\\\"\\\"\\\"") {
         if let Some(close_end) = find_json_escaped_multiline_close(after) {
@@ -831,6 +860,9 @@ pub(crate) fn quoted_value_end(value: &str) -> Option<usize> {
             i += ch.len_utf8();
         }
         return Some(value.len());
+    }
+    if value.starts_with("$'") {
+        return Some(ansi_c_quoted_value_end(value));
     }
     if value.starts_with('"') {
         return Some(double_quoted_value_end(value));

@@ -1198,3 +1198,29 @@ fn ac_m7_425_2_json_escaped_posix_single_quote_escapes_redact_full_value() {
         );
     }
 }
+
+/// Issue #548 / AC-M7-425-2: ANSI-C `$'...'` values emitted by `quote_shell` for `\n`/`\r` redact
+/// completely without leaking tails after spaces, commas, or `\'` escapes.
+#[test]
+fn issue_548_ansi_c_quoted_secrets_redact_completely() {
+    for pw in [
+        "my pass\nSecretTail99",
+        "a,b\rSecretTail99",
+        "a'b\\c\nSecretTail99",
+    ] {
+        let sq = quote_shell(pw);
+        let sftp_line = format!("cmd: -o sftp.pass={sq}");
+        let sftp_out = redact_diagnostic_text(&sftp_line, &[]);
+        assert!(
+            !sftp_out.contains("SecretTail99"),
+            "AC-M7-425-2: ANSI-C sftp.pass leaked tail for {pw:?}:\n{sftp_out}"
+        );
+
+        let rclone_line = format!("rclone::sftp,pass={sq}:/srv");
+        let rclone_out = redact_diagnostic_text(&rclone_line, &[]);
+        assert!(
+            !rclone_out.contains("SecretTail99") && rclone_out.ends_with(":/srv"),
+            "AC-M7-425-2: ANSI-C rclone pass leaked or corrupted suffix for {pw:?}:\n{rclone_out}"
+        );
+    }
+}

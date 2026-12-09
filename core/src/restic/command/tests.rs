@@ -270,6 +270,7 @@ fn issue_548_quote_shell_escapes_newlines_and_carriage_returns() {
             "backup".to_string(),
             "/tmp/dir\nname".to_string(),
             "/tmp/a'b\\c\n0\r\n".to_string(),
+            "/tmp/sep\u{2028}para\u{2029}end".to_string(),
         ],
     );
     spec.low_priority = false;
@@ -277,8 +278,8 @@ fn issue_548_quote_shell_escapes_newlines_and_carriage_returns() {
 
     let cmd = spec.to_transparent_shell_command();
     assert!(
-        !cmd.contains('\n') && !cmd.contains('\r'),
-        "(c) transparent command must contain neither literal LF nor CR: {cmd:?}"
+        !cmd.contains(['\n', '\r', '\u{2028}', '\u{2029}']),
+        "(c) transparent command must contain no literal line/paragraph separators: {cmd:?}"
     );
 
     let mut expected_out = vec![format!("kestic secret get {}", dest.id)];
@@ -300,6 +301,23 @@ fn issue_548_quote_shell_escapes_newlines_and_carriage_returns() {
         .collect();
     assert_eq!(
         actual, expected_out,
-        "(c) bash must reconstruct exact env + argv for paths containing LF and CR"
+        "(c) bash must reconstruct exact env + argv for paths containing LF, CR, U+2028 and U+2029"
+    );
+
+    // Secrets containing LF/CR (or embedded inside an ANSI-C quoted argument) stay redacted.
+    for pw in ["a'b\ncSecretTail99", "a'b\rcSecretTail99"] {
+        let embedded = quote_shell(&format!("--arg={pw}"));
+        let redacted = redact_secrets(&embedded, &[pw]);
+        assert!(
+            !redacted.contains("SecretTail99"),
+            "ANSI-C quoted secret leaked in redact_secrets: {redacted}"
+        );
+    }
+    let plain_pw = "a'bSecretTail99";
+    let embedded_in_ansi = quote_shell(&format!("--arg={plain_pw}\nfoo"));
+    let redacted_plain = redact_secrets(&embedded_in_ansi, &[plain_pw]);
+    assert!(
+        !redacted_plain.contains("SecretTail99"),
+        "plain secret inside ANSI-C quoted argument leaked in redact_secrets: {redacted_plain}"
     );
 }

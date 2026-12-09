@@ -69,7 +69,7 @@ Kirigami.Dialog {
                 current += ch;
                 if (ch === "\\") escaped = true;
                 else if (ch === "\"") inDouble = false;
-            } else if (ch === "#" && current.trim().length === 0) {
+            } else if (ch === "#" && (current.length === 0 || current.charAt(current.length - 1) === " " || current.charAt(current.length - 1) === "\t")) {
                 current += ch;
                 inComment = true;
             } else if (ch === "$" && i + 1 < text.length && text.charAt(i + 1) === "'") {
@@ -119,6 +119,9 @@ Kirigami.Dialog {
                 current += ch;
                 if (ch === "\\") escaped = true;
                 else if (ch === "\"") inDouble = false;
+            } else if (ch === "#" && current.length === 0) {
+                tokens.push(line.slice(i));
+                break;
             } else if (ch === "$" && i + 1 < line.length && line.charAt(i + 1) === "'") {
                 current += "$'";
                 inAnsiSingle = true;
