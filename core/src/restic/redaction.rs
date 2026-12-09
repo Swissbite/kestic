@@ -765,8 +765,57 @@ pub(crate) fn find_json_escaped_multiline_close(slice: &str) -> Option<usize> {
     None
 }
 
-/// Byte length of a `\"\"\"...\"\"\"`, `"""..."""`, `'''...'''`, `\"...\"`, `"..."`, or `'...'`
-/// quoted value at the start of `value`, if any.
+/// Byte length of an ANSI-C `$'...'` quoted value at the start of `value` (`\` escapes the next
+/// character; closes at the first unescaped `'`, then consumes any immediately concatenated shell
+/// word segment such as `$''tail` or `$'a''b'`).
+fn ansi_c_quoted_value_end(value: &str) -> usize {
+    let bytes = value.as_bytes();
+    let mut i = 2;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if matches!(b, b'\n' | b'\r') {
+            return i;
+        }
+        if b == b'\\' {
+            i += 1;
+            if let Some(next) = value[i..].chars().next() {
+                if matches!(next, '\n' | '\r') {
+                    return i;
+                }
+                i += next.len_utf8();
+            }
+            continue;
+        }
+        if b == b'\'' {
+            let end = i + 1;
+            let rest = &value[end..];
+            if rest.is_empty()
+                || rest.starts_with(['\n', '\r', '"'])
+                || rest.chars().next().is_some_and(is_quote_boundary)
+            {
+                return end;
+            }
+            if rest.starts_with("$'") {
+                return end + ansi_c_quoted_value_end(rest);
+            }
+            if rest.starts_with('\'') {
+                return end + single_quoted_value_end(rest);
+            }
+            let tail_end = rest
+                .find(|c: char| matches!(c, '\n' | '\r' | '"') || is_quote_boundary(c))
+                .unwrap_or(rest.len());
+            return end + tail_end;
+        }
+        let Some(ch) = value[i..].chars().next() else {
+            break;
+        };
+        i += ch.len_utf8();
+    }
+    value.len()
+}
+
+/// Byte length of a `\"\"\"...\"\"\"`, `"""..."""`, `'''...'''`, `\"...\"`, `$'...'`, `"..."`, or
+/// `'...'` quoted value at the start of `value`, if any.
 pub(crate) fn quoted_value_end(value: &str) -> Option<usize> {
     if let Some(after) = value.strip_prefix("\\\"\\\"\\\"") {
         if let Some(close_end) = find_json_escaped_multiline_close(after) {
@@ -833,7 +882,7 @@ pub(crate) fn quoted_value_end(value: &str) -> Option<usize> {
         return Some(value.len());
     }
     if value.starts_with("$'") {
-        return Some(1 + single_quoted_value_end(&value[1..]));
+        return Some(ansi_c_quoted_value_end(value));
     }
     if value.starts_with('"') {
         return Some(double_quoted_value_end(value));

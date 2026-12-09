@@ -1273,4 +1273,45 @@ fn issue_548_ansi_c_quoted_secrets_redact_completely() {
         !sq_json_out.contains("SecretTail99") && sq_json_out.contains(r#""msg":"don't""#),
         "AC-M7-425-2: JSON single-quoted secret with double quote leaked:\n{sq_json_out}"
     );
+
+    // Odd apostrophes later on the line (paths, rclone suffixes, sibling JSON fields) stay intact.
+    let obrien = format!(
+        "-o sftp.pass={} {}",
+        quote_shell("my pass\nSecretTail99"),
+        quote_shell("/home/O'Brien/docs")
+    );
+    let obrien_out = redact_diagnostic_text(&obrien, &[]);
+    assert!(
+        !obrien_out.contains("SecretTail99") && obrien_out.contains("\"/home/O'Brien/docs\""),
+        "AC-M7-425-2: odd apostrophe in path after ANSI-C option was corrupted:\n{obrien_out}"
+    );
+
+    let rclone_dont = format!(
+        "rclone::sftp,pass={}:/srv/don't",
+        quote_shell("my pass\nSecretTail99")
+    );
+    let rclone_dont_out = redact_diagnostic_text(&rclone_dont, &[]);
+    assert!(
+        !rclone_dont_out.contains("SecretTail99") && rclone_dont_out.ends_with(":/srv/don't"),
+        "AC-M7-425-2: rclone suffix with apostrophe after ANSI-C option was corrupted:\n{rclone_dont_out}"
+    );
+
+    let json_whole_opt = serde_json::json!({
+        "cmd": format!("cmd -o {} --json backup /ok", quote_shell("sftp.pass=My SecretTail99\nline2")),
+        "msg": "don't",
+    })
+    .to_string();
+    let json_whole_out = redact_diagnostic_text(&json_whole_opt, &[]);
+    assert!(
+        !json_whole_out.contains("SecretTail99")
+            && json_whole_out.contains("--json backup /ok")
+            && json_whole_out.contains(r#""msg":"don't""#),
+        "AC-M7-425-2: JSON whole-quoted ANSI-C option corrupted trailing args/sibling:\n{json_whole_out}"
+    );
+
+    let bash_escaped_sq = "cmd -o sftp.pass=$'foo\\' ,user=x\\' SecretTail99'";
+    assert!(
+        !redact_diagnostic_text(bash_escaped_sq, &[]).contains("SecretTail99"),
+        "AC-M7-425-2: ANSI-C \\' escape leaked secret tail"
+    );
 }
