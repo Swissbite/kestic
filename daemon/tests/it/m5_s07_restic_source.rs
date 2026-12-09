@@ -11,10 +11,10 @@ use crate::common;
 
 use common::m3::{M3Rig, assert_dbus_error_name, latest_variant};
 use common::{SYSTEM_PROGRAMS_DIR, run_isolated_test_with_system_programs};
-use kestic_core::model::{ResticProvider, RunStatus};
+use kestic_core::model::{DestinationId, ResticProvider, RunStatus};
 use kestic_core::restic::install::{app_managed_binary, kestic_data_dir};
 use kestic_core::restic::release::{TrustAnchor, set_test_anchor};
-use kestic_core::secrets::{SecretError, SecretStore, SecretValue};
+use kestic_core::secrets::{SecretError, SecretKind, SecretStore, SecretValue};
 use kestic_daemon::dbus_api::{KesticClient, ResticBinaryDto, ResticStatusDto};
 use kestic_i18n::codes::{ResticSourceCode, ServiceErrorCode};
 use kestic_test_support::release_mock::{
@@ -279,15 +279,24 @@ struct RemovingStore {
 }
 
 impl SecretStore for RemovingStore {
-    fn set_secret(&self, _: &str, _: &str, _: &SecretValue) -> Result<(), SecretError> {
+    fn set_secret(
+        &self,
+        _: &DestinationId,
+        _: &SecretKind,
+        _: &SecretValue,
+    ) -> Result<(), SecretError> {
         Ok(())
     }
 
-    fn get_secret(&self, _: &str, _: &str) -> Result<Option<SecretValue>, SecretError> {
+    fn get_secret(
+        &self,
+        _: &DestinationId,
+        _: &SecretKind,
+    ) -> Result<Option<SecretValue>, SecretError> {
         Ok(None)
     }
 
-    fn delete_secret(&self, _: &str, _: &str) -> Result<(), SecretError> {
+    fn delete_secret(&self, _: &DestinationId, _: &SecretKind) -> Result<(), SecretError> {
         Ok(())
     }
 

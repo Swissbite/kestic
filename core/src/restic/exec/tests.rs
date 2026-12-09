@@ -30,7 +30,7 @@ fn handle_stream_line_parses_json_before_redacting_json_keyword_secrets() {
     let mut log = StreamLog::default();
     let mut events = Vec::new();
 
-    let summary_line = r#"{"message_type":"summary","files_new":2,"snapshot_id":"snap:summary"}"#;
+    let summary_line = r#"{"message_type":"summary","files_new":2,"snapshot_id":"a1b2c3d4"}"#;
     let out_summary = handle_stream_line(summary_line, &secrets, true, &mut log, &mut |ev| {
         events.push(ev.clone());
     });
@@ -39,10 +39,12 @@ fn handle_stream_line_parses_json_before_redacting_json_keyword_secrets() {
         "summary stats must be parsed even when secret matches JSON keys"
     );
     assert_eq!(
-        log.stats.as_ref().and_then(|s| s.snapshot_id.as_deref()),
-        Some("snap***REDACTED******REDACTED***")
+        log.stats.as_ref().and_then(|s| s.snapshot_id.as_ref()),
+        None,
+        "snapshot_id matching a secret is cleared rather than leaking or storing redacted text"
     );
     assert!(!out_summary.contains("summary"));
+    assert!(!out_summary.contains("a1b2c3d4"));
 
     let error_line =
         r#"{"message_type":"error","error":{"message":"failed: error 1"},"item":"/tmp/error"}"#;

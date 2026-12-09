@@ -632,13 +632,22 @@ fn verify_retention_update_validation(
     assert_dbus_error_name(&err_empty, "net.daester.Kestic.Error.InvalidInput");
     assert_eq!(fs::read(cfg_path).expect("cfg unchanged"), cfg_before);
 
-    let mut invalid_dur = backup.clone();
-    invalid_dur.retention = RetentionPolicy {
-        keep_within: Some("30x".to_string()),
-        ..RetentionPolicy::empty()
-    };
-    let err_dur = update_backup_explicit(client, bus_name, &invalid_dur)
-        .expect_err("invalid duration 30x must fail");
+    let mut invalid_dur_val: serde_json::Value =
+        serde_json::from_str(&backup_to_explicit_json(backup)).expect("backup json");
+    invalid_dur_val["retention"] = serde_json::json!({ "keep_within": "30x" });
+    let invalid_dur_json = invalid_dur_val.to_string();
+    let revision = common::revision::backup_revision(client, backup);
+    let conn = client.connection().clone();
+    let bus = bus_name.to_string();
+    let err_dur: Result<(), zbus::Error> = block_on(async move {
+        let proxy =
+            zbus::Proxy::new(&conn, bus.as_str(), KESTIC_OBJECT_PATH, KESTIC_INTERFACE_V1).await?;
+        let _new_revision: String = proxy
+            .call("UpdateBackup", &(invalid_dur_json, revision))
+            .await?;
+        Ok(())
+    });
+    let err_dur = err_dur.expect_err("invalid duration 30x must fail");
     assert_dbus_error_name(&err_dur, "net.daester.Kestic.Error.InvalidInput");
     assert_eq!(fs::read(cfg_path).expect("cfg unchanged"), cfg_before);
 

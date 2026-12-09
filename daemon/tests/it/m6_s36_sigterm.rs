@@ -29,7 +29,7 @@ use kestic_core::config::{AppConfig, save_config};
 use kestic_core::destination::sftp::KnownHostsPaths;
 use kestic_core::model::{
     Backup, BackupId, Destination, DestinationKind, ResticProvider, Run, RunKind, RunStatus,
-    Schedule, Source,
+    Schedule, Source, TimeOfDay,
 };
 use kestic_core::restic::install::{app_managed_binary, kestic_data_dir};
 use kestic_core::restore::RestoreTarget;
@@ -177,8 +177,7 @@ fn seed_overdue_large_backup(
     let mut backup =
         Backup::new("Large", Source::folder(&src_dir), dest.id.clone()).expect("backup");
     backup.schedule = Schedule::Daily {
-        hour: 12,
-        minute: 0,
+        time: TimeOfDay::NOON,
     };
     let mut cfg = AppConfig {
         restic_provider: ResticProvider::Custom {

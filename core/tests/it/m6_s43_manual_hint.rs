@@ -7,7 +7,7 @@
 use kestic_core::clock::{Clock, FakeClock};
 use kestic_core::config::{AppConfig, load_optional_config, save_config};
 use kestic_core::manual_hint::{DEFAULT_MANUAL_ONLY_HINT_DAYS, manual_only_unsaved_days};
-use kestic_core::model::Schedule;
+use kestic_core::model::{Schedule, TimeOfDay};
 use std::fs;
 use time::Duration;
 use time::macros::datetime;
@@ -31,12 +31,11 @@ fn ac_m6_43_2_manual_only_hint_after_threshold() {
     assert_eq!(
         manual_only_unsaved_days(
             &Schedule::Daily {
-                hour: 12,
-                minute: 0
+                time: TimeOfDay::NOON,
             },
             ten_days_ago,
             now,
-            7
+            7,
         ),
         None,
         "(b) a scheduled backup is overdue or not, it gets no manual-only hint"

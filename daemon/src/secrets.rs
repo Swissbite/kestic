@@ -469,28 +469,42 @@ fn reject_prompt(prompt: &OwnedObjectPath, call: &str) -> Result<(), SecretError
 impl SecretStore for SecretServiceStore {
     fn set_secret(
         &self,
-        target_id: &str,
-        kind: &str,
+        target_id: &kestic_core::model::DestinationId,
+        kind: &kestic_core::secrets::SecretKind,
         value: &SecretValue,
     ) -> Result<(), SecretError> {
+        let target = target_id.as_str();
+        let kind_name = kind.key_name();
         std::thread::scope(|s| {
-            s.spawn(|| block_on(self.set_secret_async(target_id, kind, value)))
+            s.spawn(|| block_on(self.set_secret_async(target, &kind_name, value)))
                 .join()
                 .map_err(|_| SecretError::Io("secret helper thread panicked".into()))?
         })
     }
 
-    fn get_secret(&self, target_id: &str, kind: &str) -> Result<Option<SecretValue>, SecretError> {
+    fn get_secret(
+        &self,
+        target_id: &kestic_core::model::DestinationId,
+        kind: &kestic_core::secrets::SecretKind,
+    ) -> Result<Option<SecretValue>, SecretError> {
+        let target = target_id.as_str();
+        let kind_name = kind.key_name();
         std::thread::scope(|s| {
-            s.spawn(|| block_on(self.get_secret_async(target_id, kind)))
+            s.spawn(|| block_on(self.get_secret_async(target, &kind_name)))
                 .join()
                 .map_err(|_| SecretError::Io("secret helper thread panicked".into()))?
         })
     }
 
-    fn delete_secret(&self, target_id: &str, kind: &str) -> Result<(), SecretError> {
+    fn delete_secret(
+        &self,
+        target_id: &kestic_core::model::DestinationId,
+        kind: &kestic_core::secrets::SecretKind,
+    ) -> Result<(), SecretError> {
+        let target = target_id.as_str();
+        let kind_name = kind.key_name();
         std::thread::scope(|s| {
-            s.spawn(|| block_on(self.delete_secret_async(target_id, kind)))
+            s.spawn(|| block_on(self.delete_secret_async(target, &kind_name)))
                 .join()
                 .map_err(|_| SecretError::Io("secret helper thread panicked".into()))?
         })

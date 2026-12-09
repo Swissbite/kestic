@@ -15,9 +15,8 @@ use kestic_core::keys::flow::{
     ExpectedRole, KEY_CHANGE_LIMIT, KEY_CHECK_LIMIT, KeyFlow, KeyFlowError, KeyFlowLimits, KeyStep,
     RemovalGrant, RemovalRefusal, Staying, StayingAccess,
 };
-use kestic_core::model::DestinationKind;
-use kestic_core::restic::SECRET_KIND_REPO;
-use kestic_core::secrets::{SecretError, SecretStore, SecretValue};
+use kestic_core::model::{DestinationId, DestinationKind, KeyId, KeyOwner};
+use kestic_core::secrets::{SecretError, SecretKind, SecretStore, SecretValue};
 use kestic_test_support::password::{assert_no_secret, strong_password};
 use kestic_test_support::process::is_process_alive;
 use kestic_test_support::wait::wait_until_within;
@@ -29,6 +28,12 @@ use std::time::Duration;
 
 static OLD_KIT: LazyLock<String> = LazyLock::new(strong_password);
 static NEW_KIT: LazyLock<String> = LazyLock::new(strong_password);
+static OLD_OWNER: LazyLock<KeyOwner> =
+    LazyLock::new(|| KeyOwner::new("kestic", "box").expect("valid owner"));
+
+fn kid(n: u32) -> KeyId {
+    KeyId::parse(id(n)).expect("valid key id")
+}
 
 /// A rig with the Alltags key `id(1)` and an old recovery key `id(2)`.
 fn rig_with_old_kit() -> FakeRig {
@@ -37,8 +42,7 @@ fn rig_with_old_kit() -> FakeRig {
 
 fn old_kit_role() -> ExpectedRole<'static> {
     ExpectedRole::RecoveryKey {
-        user_name: "kestic",
-        host_name: "box",
+        owner: &OLD_OWNER,
         created: "2026-11-01 10:00:00",
     }
 }
@@ -60,11 +64,11 @@ fn remove_old_kit(flow: &KeyFlow<'_>, grant: &RemovalGrant) -> Result<(), KeyFlo
         &old_kit_role(),
         &[
             Staying {
-                id: id(10),
+                id: kid(10),
                 access: StayingAccess::Secret(&new),
             },
             Staying {
-                id: id(1),
+                id: kid(1),
                 access: StayingAccess::Stored,
             },
         ],
@@ -104,7 +108,7 @@ fn ac_m6_02_10_add_before_remove() {
         .flow()
         .add_key(&secret(&NEW_KIT), FlowKind::CreateRecoveryKit, 1)
         .expect("found by reconciliation");
-    assert_eq!(added.entry().id, id(10), "(b) stored key adopted");
+    assert_eq!(added.entry().id, kid(10), "(b) stored key adopted");
     assert_eq!(rig.count("key add"), 1, "(b) no second key add");
 }
 
@@ -149,7 +153,7 @@ fn ac_m6_02_10_foreign_key_is_never_removed() {
         .flow()
         .create_recovery_key(&secret(&NEW_KIT), true)
         .expect("kit");
-    assert_eq!(created.entry.id, id(10), "own key adopted");
+    assert_eq!(created.entry.id, kid(10), "own key adopted");
     assert!(rig.key_ids().contains(&id(11)), "foreign key stays");
     assert_eq!(rig.count("key remove"), 0, "foreign key never removed");
 
@@ -161,7 +165,7 @@ fn ac_m6_02_10_foreign_key_is_never_removed() {
         .expect("kit");
     assert_eq!(
         created.entry.id,
-        id(11),
+        kid(11),
         "the key of restic's output line is adopted"
     );
     assert_eq!(
@@ -268,7 +272,12 @@ struct OddStore {
 }
 
 impl SecretStore for OddStore {
-    fn set_secret(&self, _: &str, _: &str, v: &SecretValue) -> Result<(), SecretError> {
+    fn set_secret(
+        &self,
+        _: &DestinationId,
+        _: &SecretKind,
+        v: &SecretValue,
+    ) -> Result<(), SecretError> {
         match self.mode {
             "ignores_set" => Ok(()),
             "set_fails_after_write" => {
@@ -287,7 +296,11 @@ impl SecretStore for OddStore {
         }
     }
 
-    fn get_secret(&self, _: &str, _: &str) -> Result<Option<SecretValue>, SecretError> {
+    fn get_secret(
+        &self,
+        _: &DestinationId,
+        _: &SecretKind,
+    ) -> Result<Option<SecretValue>, SecretError> {
         match self.mode {
             "returns_none" => Ok(None),
             "locked_get"
@@ -304,7 +317,7 @@ impl SecretStore for OddStore {
         }
     }
 
-    fn delete_secret(&self, _: &str, _: &str) -> Result<(), SecretError> {
+    fn delete_secret(&self, _: &DestinationId, _: &SecretKind) -> Result<(), SecretError> {
         Ok(())
     }
 }
@@ -364,7 +377,7 @@ fn ac_m6_02_12_new_secret_secured_before_remove() {
         .expect("(a) stored and read back");
     let stored = rig
         .store
-        .get_secret(rig.destination.id.as_str(), SECRET_KIND_REPO)
+        .get_secret(&rig.destination.id, &SecretKind::Repo)
         .expect("get")
         .expect("value");
     assert_eq!(
@@ -411,12 +424,13 @@ fn ac_m6_02_12_recovery_removal_needs_confirmation_of_this_flow() {
 /// key.
 #[test]
 fn ac_m6_02_13_key_list_checked_before_remove() {
+    let other_user = KeyOwner::new("someone", "box").expect("valid owner");
+    let other_host = KeyOwner::new("kestic", "elsewhere").expect("valid owner");
     let cases: [(&str, ExpectedRole<'_>, RemovalRefusal); 3] = [
         (
             "other user",
             ExpectedRole::RecoveryKey {
-                user_name: "someone",
-                host_name: "box",
+                owner: &other_user,
                 created: "2026-11-01 10:00:00",
             },
             RemovalRefusal::RoleMismatch,
@@ -424,8 +438,7 @@ fn ac_m6_02_13_key_list_checked_before_remove() {
         (
             "other host",
             ExpectedRole::RecoveryKey {
-                user_name: "kestic",
-                host_name: "elsewhere",
+                owner: &other_host,
                 created: "2026-11-01 10:00:00",
             },
             RemovalRefusal::RoleMismatch,
@@ -433,8 +446,7 @@ fn ac_m6_02_13_key_list_checked_before_remove() {
         (
             "implausible created",
             ExpectedRole::RecoveryKey {
-                user_name: "kestic",
-                host_name: "box",
+                owner: &OLD_OWNER,
                 created: "2026-11-01 10:07:00",
             },
             RemovalRefusal::RoleMismatch,
@@ -450,7 +462,7 @@ fn ac_m6_02_13_key_list_checked_before_remove() {
             &id(2),
             &role,
             &[Staying {
-                id: id(10),
+                id: kid(10),
                 access: StayingAccess::Secret(&new),
             }],
             &[],
@@ -484,7 +496,7 @@ fn ac_m6_02_13_key_list_checked_before_remove() {
         &id(7),
         &old_kit_role(),
         &[Staying {
-            id: id(10),
+            id: kid(10),
             access: StayingAccess::Secret(&new),
         }],
         &[],
@@ -500,7 +512,7 @@ fn ac_m6_02_13_key_list_checked_before_remove() {
         &id(1),
         &old_kit_role(),
         &[Staying {
-            id: id(10),
+            id: kid(10),
             access: StayingAccess::Secret(&new),
         }],
         &[],
@@ -516,7 +528,7 @@ fn ac_m6_02_13_key_list_checked_before_remove() {
         &id(2)[..12],
         &old_kit_role(),
         &[Staying {
-            id: id(10),
+            id: kid(10),
             access: StayingAccess::Secret(&new),
         }],
         &[],
@@ -547,7 +559,7 @@ fn ac_m6_02_13_current_key_is_refused() {
         &id(10),
         &old_kit_role(),
         &[Staying {
-            id: id(1),
+            id: kid(1),
             access: StayingAccess::Stored,
         }],
         &[],
@@ -562,7 +574,7 @@ fn ac_m6_02_13_current_key_is_refused() {
         &id(1),
         &old_kit_role(),
         &[Staying {
-            id: id(10),
+            id: kid(10),
             access: StayingAccess::Secret(&new),
         }],
         &[],
@@ -601,7 +613,7 @@ fn ac_m6_02_14_a_proven_key_stays() {
         &id(2),
         &old_kit_role(),
         &[Staying {
-            id: id(2),
+            id: kid(2),
             access: StayingAccess::Secret(&new),
         }],
         &[],
@@ -616,7 +628,7 @@ fn ac_m6_02_14_a_proven_key_stays() {
         &id(2),
         &old_kit_role(),
         &[Staying {
-            id: id(10),
+            id: kid(10),
             access: StayingAccess::Secret(&new),
         }],
         &[&id(9)],
@@ -652,7 +664,7 @@ fn ac_m6_02_10_grant_of_another_destination_is_refused() {
         &id(2),
         &old_kit_role(),
         &[Staying {
-            id: id(10),
+            id: kid(10),
             access: StayingAccess::Secret(&new),
         }],
         &[],
@@ -965,7 +977,7 @@ fn ac_m6_02_9_lingering_helper_does_not_hold_the_step() {
     let took = started.elapsed();
     assert!(took < Duration::from_secs(30), "(a) step took {took:?}");
     let keys = keys.expect("(b) key list read");
-    assert_eq!(keys.current().id, id(1), "(b) restic's own list");
+    assert_eq!(keys.current().id, kid(1), "(b) restic's own list");
 }
 
 /// AC-M6-02-10: a kit that fails after `key add` can take its key back: (a) the added key is
@@ -983,7 +995,7 @@ fn ac_m6_02_10_failed_kit_takes_its_key_back() {
         "proof fails"
     );
     let added = flow.added_key().expect("(a) added key known");
-    assert_eq!(added.id, id(10), "(a) the flow's key");
+    assert_eq!(added.id, kid(10), "(a) the flow's key");
     flow.withdraw_added_key(&secret(&NEW_KIT))
         .expect("(b) withdrawn");
     assert_eq!(rig.key_ids(), vec![id(1)], "(b) only the stored key stays");
@@ -1026,7 +1038,7 @@ fn ac_m6_02_10_failed_kit_takes_its_key_back() {
     assert_eq!(rig.count("key remove"), 0, "(e) no key remove");
     assert_eq!(
         flow.added_key().map(|e| e.id),
-        Some(id(10)),
+        Some(kid(10)),
         "(e) the key stays known for a later removal"
     );
 }
@@ -1044,7 +1056,11 @@ fn ac_m6_02_10_failed_kit_takes_its_duplicates_back() {
         flow.create_recovery_key(&secret(&NEW_KIT), true).is_err(),
         "proof fails"
     );
-    let known: Vec<String> = flow.added_keys().into_iter().map(|e| e.id).collect();
+    let known: Vec<String> = flow
+        .added_keys()
+        .into_iter()
+        .map(|e| e.id.to_string())
+        .collect();
     assert_eq!(known, vec![id(11), id(10)], "(a) adopted key and duplicate");
     flow.withdraw_added_key(&secret(&NEW_KIT))
         .expect("(b) withdrawn");
@@ -1095,7 +1111,7 @@ fn ac_m6_02_10_unwritable_record_still_takes_the_key_back() {
     );
     assert_eq!(
         flow.added_key().map(|e| e.id),
-        Some(id(10)),
+        Some(kid(10)),
         "(b) added key known"
     );
     flow.withdraw_added_key(&secret(&NEW_KIT))

@@ -20,13 +20,14 @@ use common::m3::{
     seed_local_destination, spawn_m3_daemon, wait_for_state,
 };
 use common::{isolated_secret_store, run_isolated_test};
-use kestic_core::destination::credentials::{SECRET_KIND_S3_ACCESS_KEY, SECRET_KIND_S3_SECRET_KEY};
-use kestic_core::destination::generic::{EnvVar, secret_kind};
+use kestic_core::destination::generic::EnvVar;
 use kestic_core::destination::repo_identity::RepositoryId;
 use kestic_core::destination::sftp::KnownHostsPaths;
-use kestic_core::model::{BackupId, Destination, DestinationKind, RunStatus};
-use kestic_core::restic::SECRET_KIND_REPO;
-use kestic_core::secrets::SecretStore;
+use kestic_core::model::{
+    ActiveRecoveryKit, BackupId, Destination, DestinationKind, KeyId, MaintenanceEntrySchedule,
+    RunStatus, TimeOfDay,
+};
+use kestic_core::secrets::{SecretKind, SecretStore, SecretValue};
 use kestic_daemon::dbus_api::{BackendSecrets, ConnectionTestResultDto};
 use kestic_i18n::codes::{ConnectionTestCode, DestinationUpdateOutcome};
 use kestic_i18n::messages::{UiText, connection_test_text};
@@ -532,13 +533,18 @@ fn m5_09_saving_a_connection_keeps_the_maintenance_schedule() {
             let (dest, _) =
                 add_local_destination(client, &variant.bin, &dir.join("repo"), "Disk", |_| {});
             let mut schedule = saved(&daemon, &dest).maintenance;
-            schedule.prune_interval_days = Some(60);
-            schedule.check_interval_days = Some(90);
+            schedule.prune = MaintenanceEntrySchedule::Daily {
+                time: TimeOfDay::new(14, 0).expect("valid time"),
+            };
+            schedule.check = MaintenanceEntrySchedule::Daily {
+                time: TimeOfDay::new(15, 30).expect("valid time"),
+            };
             client
                 .update_destination_maintenance(dest.id.as_str(), &schedule)
                 .expect("UpdateDestinationMaintenance");
             // No call sets the recovery kit key yet: it is written into the config of a stopped
             // daemon.
+            let kit_key_id = KeyId::parse("1a2b3c4d".repeat(8)).expect("key id");
             let config_path = daemon.config_path.clone();
             daemon.stop();
             let mut config = load_config(&config_path).expect("config");
@@ -548,10 +554,10 @@ fn m5_09_saving_a_connection_keeps_the_maintenance_schedule() {
                 .find(|d| d.id == dest.id)
                 .expect("destination")
                 .set_active_recovery_kit(
-                    kestic_core::model::ActiveRecoveryKit {
-                        key_id: "KITKEY01".to_string(),
+                    ActiveRecoveryKit {
+                        key_id: kit_key_id.clone(),
                         created: None,
-                        user_host: None,
+                        owner: None,
                     },
                     None,
                 );
@@ -572,7 +578,7 @@ fn m5_09_saving_a_connection_keeps_the_maintenance_schedule() {
             assert_eq!(after.maintenance, schedule, "the schedule is kept");
             assert_eq!(
                 after.recovery_kit_key(),
-                Some("KITKEY01"),
+                Some(kit_key_id.as_str()),
                 "the recovery kit key is kept for the same repository"
             );
 
@@ -960,9 +966,9 @@ fn ac_m5_02_5_s3_change_is_checked_and_keys_stay_in_secret_service() {
                 server.stop();
                 let server = server.restart();
                 let store = isolated_secret_store();
-                let stored = |kind: &str| {
+                let stored = |kind: &SecretKind| {
                     store
-                        .get_secret(dest.id.as_str(), kind)
+                        .get_secret(&dest.id, kind)
                         .expect("read Secret Service")
                         .map(|v| v.as_str().expect("utf-8").to_string())
                 };
@@ -986,7 +992,7 @@ fn ac_m5_02_5_s3_change_is_checked_and_keys_stay_in_secret_service() {
                 assert_dbus_error_name(&err, "net.daester.Kestic.Error.AuthFailed");
                 assert_eq!(config_bytes(&daemon), before, "(d) config unchanged");
                 assert_eq!(
-                    stored(SECRET_KIND_S3_SECRET_KEY).as_deref(),
+                    stored(&SecretKind::S3SecretKey).as_deref(),
                     Some(server.secret_key.as_str()),
                     "(d) the saved key stays"
                 );
@@ -1049,7 +1055,7 @@ fn ac_m5_02_5_s3_change_is_checked_and_keys_stay_in_secret_service() {
                     "(c) no key in config.toml"
                 );
                 assert_eq!(
-                    stored(SECRET_KIND_S3_ACCESS_KEY).as_deref(),
+                    stored(&SecretKind::S3AccessKey).as_deref(),
                     Some(server.access_key.as_str()),
                     "(c) access key in the Secret Service"
                 );
@@ -1057,9 +1063,9 @@ fn ac_m5_02_5_s3_change_is_checked_and_keys_stay_in_secret_service() {
                 // Keys entered with `verify_connection = false` are checked and saved too.
                 store
                     .set_secret(
-                        dest.id.as_str(),
-                        SECRET_KIND_S3_SECRET_KEY,
-                        &kestic_core::secrets::SecretValue::from_str_secret("stale-key"),
+                        &dest.id,
+                        &SecretKind::S3SecretKey,
+                        &SecretValue::from_str_secret("stale-key"),
                     )
                     .expect("stale key");
                 let err = client
@@ -1067,7 +1073,7 @@ fn ac_m5_02_5_s3_change_is_checked_and_keys_stay_in_secret_service() {
                     .expect_err("wrong keys without verify_connection");
                 assert_dbus_error_name(&err, "net.daester.Kestic.Error.AuthFailed");
                 assert_eq!(
-                    stored(SECRET_KIND_S3_SECRET_KEY).as_deref(),
+                    stored(&SecretKind::S3SecretKey).as_deref(),
                     Some("stale-key"),
                     "wrong keys are not saved"
                 );
@@ -1076,7 +1082,7 @@ fn ac_m5_02_5_s3_change_is_checked_and_keys_stay_in_secret_service() {
                     .expect("keys without verify_connection");
                 assert_eq!(result.outcome, DestinationUpdateOutcome::Saved);
                 assert_eq!(
-                    stored(SECRET_KIND_S3_SECRET_KEY).as_deref(),
+                    stored(&SecretKind::S3SecretKey).as_deref(),
                     Some(server.secret_key.as_str()),
                     "the entered keys are saved"
                 );
@@ -1238,7 +1244,10 @@ fn ac_m5_03_6_generic_change_is_checked_before_saving() {
                 assert_eq!(saved(&daemon, &dest).kind, moved.kind, "(b) saved");
                 assert_eq!(
                     isolated_secret_store()
-                        .get_secret(dest.id.as_str(), &secret_kind("KESTIC_TEST_TOKEN"))
+                        .get_secret(
+                            &dest.id,
+                            &SecretKind::generic_env("KESTIC_TEST_TOKEN").expect("var"),
+                        )
                         .expect("read")
                         .map(|v| v.as_str().expect("utf-8").to_string()),
                     Some(token),
@@ -1333,13 +1342,13 @@ fn m5_09_failed_config_write_restores_secrets() {
             // An entry without a value, and one with an old value: both as before after the
             // failed save.
             store
-                .delete_secret(dest.id.as_str(), SECRET_KIND_S3_ACCESS_KEY)
+                .delete_secret(&dest.id, &SecretKind::S3AccessKey)
                 .expect("delete");
             store
                 .set_secret(
-                    dest.id.as_str(),
-                    SECRET_KIND_S3_SECRET_KEY,
-                    &kestic_core::secrets::SecretValue::from_str_secret("old-secret-key"),
+                    &dest.id,
+                    &SecretKind::S3SecretKey,
+                    &SecretValue::from_str_secret("old-secret-key"),
                 )
                 .expect("old value");
             let config_dir = daemon
@@ -1353,14 +1362,14 @@ fn m5_09_failed_config_write_restores_secrets() {
             assert!(result.is_err(), "the config write failed: {result:?}");
             assert_eq!(
                 store
-                    .get_secret(dest.id.as_str(), SECRET_KIND_S3_ACCESS_KEY)
+                    .get_secret(&dest.id, &SecretKind::S3AccessKey)
                     .expect("read"),
                 None,
                 "an entry that had no value is removed again"
             );
             assert_eq!(
                 store
-                    .get_secret(dest.id.as_str(), SECRET_KIND_S3_SECRET_KEY)
+                    .get_secret(&dest.id, &SecretKind::S3SecretKey)
                     .expect("read")
                     .map(|v| v.as_str().expect("utf-8").to_string()),
                 Some("old-secret-key".to_string()),
@@ -1444,7 +1453,7 @@ fn m5_09_init_only_in_place() {
             assert_eq!(result.outcome, DestinationUpdateOutcome::Saved);
             assert!(
                 isolated_secret_store()
-                    .get_secret(dest.id.as_str(), SECRET_KIND_REPO)
+                    .get_secret(&dest.id, &SecretKind::Repo)
                     .expect("read")
                     .is_some(),
                 "the repository password stays"
@@ -1486,7 +1495,7 @@ fn m5_09_failed_config_write_after_add_removes_new_secrets() {
             assert!(result.is_err(), "the config write failed: {result:?}");
             assert_eq!(
                 isolated_secret_store()
-                    .get_secret(dest.id.as_str(), SECRET_KIND_REPO)
+                    .get_secret(&dest.id, &SecretKind::Repo)
                     .expect("read"),
                 None,
                 "no repository password left behind"

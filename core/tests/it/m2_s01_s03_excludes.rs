@@ -15,6 +15,7 @@ use kestic_core::backup::{
     list_snapshots_for_backup, write_exclude_file_with_home,
 };
 use kestic_core::config::{AppConfig, CURRENT_CONFIG_VERSION, save_config};
+use kestic_core::excludes::ExcludeMatchSource;
 use kestic_core::model::{
     Backup, Destination, DestinationKind, ExcludeLintWarning, ExcludeRules, RunStatus, Source,
     TRASH_EXCLUDE_PATTERNS, evaluate_exclude_path, lint_exclude_rules, normalize_folder_rule,
@@ -88,7 +89,7 @@ impl ResticTestEnv {
         )
         .expect("list snapshots");
         assert_eq!(snaps.len(), 1, "{label}: expected exactly 1 snapshot");
-        let snap_id = snaps[0].short_id.as_deref().unwrap_or(&snaps[0].id);
+        let snap_id = snaps[0].short_id.as_deref().unwrap_or(snaps[0].id.as_str());
 
         let ls_out = Command::new(&self.rig.resolved.binary)
             .args([
@@ -663,7 +664,7 @@ fn evaluate_exclude_path_covers_folders_trash_negations_and_ignore_case() {
     assert!(res_inner.included);
     assert_eq!(res_inner.matched_rule.as_deref(), Some("!dir/inner"));
     assert_eq!(res_inner.matched_line, Some(2));
-    assert_eq!(res_inner.matched_source, "expert");
+    assert_eq!(res_inner.matched_source, ExcludeMatchSource::Expert);
 
     let res_other = evaluate_exclude_path(&working, source, Some(home), "dir/other.txt");
     assert!(!res_other.included);
@@ -692,7 +693,7 @@ fn evaluate_exclude_path_covers_folders_trash_negations_and_ignore_case() {
         "/home/alice/Downloads/archive.zip",
     );
     assert!(!folder_hit.included);
-    assert_eq!(folder_hit.matched_source, "folder");
+    assert_eq!(folder_hit.matched_source, ExcludeMatchSource::Folder);
 
     let trash_hit = evaluate_exclude_path(
         &complex,
@@ -701,12 +702,12 @@ fn evaluate_exclude_path_covers_folders_trash_negations_and_ignore_case() {
         "/home/alice/.local/share/Trash/files/old.doc",
     );
     assert!(!trash_hit.included);
-    assert_eq!(trash_hit.matched_source, "trash");
+    assert_eq!(trash_hit.matched_source, ExcludeMatchSource::Trash);
 
     let vol_trash_hit =
         evaluate_exclude_path(&complex, source, Some(home), "sub/.Trash-1000/deleted.txt");
     assert!(!vol_trash_hit.included);
-    assert_eq!(vol_trash_hit.matched_source, "trash");
+    assert_eq!(vol_trash_hit.matched_source, ExcludeMatchSource::Trash);
 
     let case_hit = evaluate_exclude_path(&complex, source, Some(home), "notes/draft.tmp");
     assert!(!case_hit.included);
@@ -715,11 +716,11 @@ fn evaluate_exclude_path_covers_folders_trash_negations_and_ignore_case() {
     complex.ignore_case = false;
     let case_miss = evaluate_exclude_path(&complex, source, Some(home), "notes/draft.tmp");
     assert!(case_miss.included);
-    assert_eq!(case_miss.matched_source, "none");
+    assert_eq!(case_miss.matched_source, ExcludeMatchSource::None);
 
     let empty = evaluate_exclude_path(&complex, source, Some(home), "   ");
     assert!(empty.included);
-    assert_eq!(empty.matched_source, "empty");
+    assert_eq!(empty.matched_source, ExcludeMatchSource::Empty);
 }
 
 #[test]

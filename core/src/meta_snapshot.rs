@@ -7,12 +7,13 @@
 //! name, source, exclude rules, schedule, retention and the IDs of the daily and the recovery
 //! key; never a password or a credential.
 
+use crate::backup::Source;
 use crate::backup::{BackupRunError, check_command_succeeded};
 use crate::destination::{
     DEFAULT_CONNECT_TIMEOUT, DestinationError, preflight_check_destination, verify_sftp_host_key,
 };
-use crate::excludes::{ExcludeRules, Source};
-use crate::keys::list::{KeyEntry, KeyList};
+use crate::excludes::ExcludeRules;
+use crate::keys::list::{KeyEntry, KeyId, KeyList};
 use crate::model::{Backup, BackupId, Destination, RetentionPolicy, Schedule};
 use crate::provider::ResolvedRestic;
 use crate::restic::{CancelHandle, ResticCommandSpec, ResticExecutionResult, ResticRuntime};
@@ -56,9 +57,9 @@ pub struct MetaBackup {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MetaKeys {
     /// The key that opened the repository for the write, unless that is the recovery key.
-    pub daily_key_id: Option<String>,
+    pub daily_key_id: Option<KeyId>,
     /// The key of the recovery kit, when the repository still has it.
-    pub recovery_key_id: Option<String>,
+    pub recovery_key_id: Option<KeyId>,
 }
 
 /// Why a document was refused.
@@ -122,7 +123,7 @@ impl MetaKeys {
             .map(|entry| entry.id.clone());
         let current = keys.current();
         let daily_key_id =
-            (recovery_key_id.as_deref() != Some(current.id.as_str())).then(|| current.id.clone());
+            (recovery_key_id.as_ref() != Some(&current.id)).then(|| current.id.clone());
         Self {
             daily_key_id,
             recovery_key_id,
@@ -177,28 +178,28 @@ pub fn parse_meta_document(
 /// opened the repository, still listed in `keys`, and not the current key or any document's
 /// recovery key. Returns `None` if multiple distinct candidate daily keys disagree across backups.
 pub fn old_daily_key<'a>(documents: &[MetaDocument], keys: &'a KeyList) -> Option<&'a KeyEntry> {
-    let current_id = keys.current().id.as_str();
-    let any_recovery = |id: &str| {
+    let current_id = &keys.current().id;
+    let any_recovery = |id: &KeyId| {
         documents
             .iter()
-            .any(|doc| doc.keys.recovery_key_id.as_deref() == Some(id))
+            .any(|doc| doc.keys.recovery_key_id.as_ref() == Some(id))
     };
     let mut candidates = std::collections::BTreeSet::new();
     for doc in documents {
-        if doc.keys.recovery_key_id.as_deref() != Some(current_id) {
+        if doc.keys.recovery_key_id.as_ref() != Some(current_id) {
             continue;
         }
-        let Some(id) = doc.keys.daily_key_id.as_deref() else {
+        let Some(id) = doc.keys.daily_key_id.as_ref() else {
             continue;
         };
-        if id != current_id && !any_recovery(id) && keys.get(id).is_some() {
+        if id != current_id && !any_recovery(id) && keys.get(id.as_str()).is_some() {
             candidates.insert(id);
         }
     }
     (candidates.len() == 1)
         .then(|| candidates.into_iter().next())
         .flatten()
-        .and_then(|id| keys.get(id))
+        .and_then(|id| keys.get(id.as_str()))
 }
 
 /// `restic key list --json`, read before a document is written.

@@ -55,7 +55,7 @@ fn ac_m6_10_4_a_failed_add_keeps_every_key() {
     assert_eq!(rig.key_ids(), vec![id(1)], "(a) the Alltags key stays");
     let listed = rig.flow().stored_keys().expect("(a) the stored key opens");
     assert_eq!(
-        listed.current().id,
+        listed.current().id.as_str(),
         id(1),
         "(a) the stored key is still the current key"
     );
@@ -67,7 +67,7 @@ fn ac_m6_10_4_a_failed_add_keeps_every_key() {
 fn ac_m6_10_4_b_new_passphrase_proven_before_created() {
     let rig = existing_destination();
     let created = create(&rig).expect("kit created");
-    assert_eq!(created.entry.id, id(10), "the new recovery key");
+    assert_eq!(created.entry.id.as_str(), id(10), "the new recovery key");
     let proofs = positions(&rig, |c| {
         c.cmd == "snapshots" && flag(c, "--key-hint") == Some(id(10))
     });

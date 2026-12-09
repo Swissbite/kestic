@@ -38,11 +38,10 @@ use kestic_core::keys::list::{KeyEntry, KeyList};
 use kestic_core::keys::recovery_kit::generate_passphrase;
 use kestic_core::keys::secret_text::SecretText;
 use kestic_core::meta_snapshot::{MetaDocument, old_daily_key};
-use kestic_core::model::{Destination, DestinationId, DestinationKind, RunId};
+use kestic_core::model::{Destination, DestinationId, DestinationKind, KeyId, OfferToken};
 use kestic_core::provider::{ResolvedRestic, resolve_and_check_in};
-use kestic_core::restic::SECRET_KIND_REPO;
 use kestic_core::restic::gate::ResticBinaryGate;
-use kestic_core::secrets::{SecretStore, SecretValue};
+use kestic_core::secrets::{SecretKind, SecretStore, SecretValue};
 use kestic_core::sync::LockUnpoisoned;
 use kestic_i18n::codes::{KeyFlowCode, KeyRole};
 use std::path::Path;
@@ -55,8 +54,8 @@ const OFFER_LIFETIME: Duration = Duration::minutes(10);
 pub(in crate::service) struct OldDailyKeyOffer {
     pub(in crate::service) dest_id: DestinationId,
     dest_kind: DestinationKind,
-    new_daily_key_id: String,
-    recovery_key_id: String,
+    new_daily_key_id: KeyId,
+    recovery_key_id: KeyId,
     recovery_passphrase: SecretText,
     recovery_via_env: bool,
     old_daily_key: KeyEntry,
@@ -221,9 +220,9 @@ fn map_list_err(err: &KeyFlowError) -> KesticServiceErr {
 
 fn key_entry_dto(entry: &KeyEntry, role: KeyRole) -> KeyEntryDto {
     KeyEntryDto {
-        id: entry.id.clone(),
-        user_name: entry.user_name.clone(),
-        host_name: entry.host_name.clone(),
+        id: entry.id.as_str().to_string(),
+        user_name: entry.owner.user().to_string(),
+        host_name: entry.owner.host().to_string(),
         created: entry.created.clone(),
         current: entry.current,
         role,
@@ -253,9 +252,9 @@ fn key_list_dtos(
 
 struct PreparedOldDailyOffer {
     dto: KeyEntryDto,
-    token: String,
-    new_daily_key_id: String,
-    recovery_key_id: String,
+    token: OfferToken,
+    new_daily_key_id: KeyId,
+    recovery_key_id: KeyId,
     recovery_via_env: bool,
     old_daily_key: KeyEntry,
     grant: RemovalGrant,
@@ -263,19 +262,23 @@ struct PreparedOldDailyOffer {
 
 fn prepare_old_daily_offer(
     candidate: Option<KeyEntry>,
-    new_daily_key_id: &str,
-    recovery_key_id: &str,
+    new_daily_key_id: &KeyId,
+    recovery_key_id: &KeyId,
     recovery_via_env: bool,
     grant: RemovalGrant,
 ) -> Option<PreparedOldDailyOffer> {
-    let old = eligible_old_daily_candidate(candidate, new_daily_key_id, recovery_key_id)?;
-    let token = RunId::generate().ok()?.as_str().to_string();
+    let old = eligible_old_daily_candidate(
+        candidate,
+        new_daily_key_id.as_str(),
+        recovery_key_id.as_str(),
+    )?;
+    let token = OfferToken::generate().ok()?;
     let dto = key_entry_dto(&old, KeyRole::Daily);
     Some(PreparedOldDailyOffer {
         dto,
         token,
-        new_daily_key_id: new_daily_key_id.to_string(),
-        recovery_key_id: recovery_key_id.to_string(),
+        new_daily_key_id: new_daily_key_id.clone(),
+        recovery_key_id: recovery_key_id.clone(),
         recovery_via_env,
         old_daily_key: old,
         grant,
@@ -284,7 +287,7 @@ fn prepare_old_daily_offer(
 
 struct PersistDestinationOutcome {
     publication: StatePublication,
-    offer: Option<(KeyEntryDto, String)>,
+    offer: Option<(KeyEntryDto, OfferToken)>,
 }
 
 struct PersistDestinationError {
@@ -399,7 +402,7 @@ fn finish_daily_connect(
     let store = ctx.deps.secret_store.as_ref();
     let mut previous = PreviousSecrets::new(&ctx.dest);
     previous
-        .replace(store, SECRET_KIND_REPO, &ctx.entered_val)
+        .replace(store, &SecretKind::Repo, &ctx.entered_val)
         .map_err(map_secret_err)?;
     if let Err(err) = ctx.backend.persist(&ctx.dest, store) {
         previous.restore(store);
@@ -438,7 +441,7 @@ fn finish_read_only_connect(
     let store = ctx.deps.secret_store.as_ref();
     let mut previous = PreviousSecrets::new(&ctx.dest);
     previous
-        .replace(store, SECRET_KIND_REPO, &ctx.entered_val)
+        .replace(store, &SecretKind::Repo, &ctx.entered_val)
         .map_err(map_secret_err)?;
     if let Err(err) = ctx.backend.persist(&ctx.dest, store) {
         previous.restore(store);
@@ -564,12 +567,13 @@ fn finish_key_add_connect(
     if let Err(err) = flow.finish() {
         eprintln!("kestic-daemon: could not remove connect key flow record: {err}");
     }
-    let (old_daily_dto, removal_token) =
-        offer_result.map_or((None, None), |(d, t)| (Some(d), Some(t)));
+    let (old_daily_dto, removal_token) = offer_result.map_or((None, None), |(d, t)| {
+        (Some(d), Some(t.as_str().to_string()))
+    });
     let keys = key_list_dtos(
         &keys_entries,
-        Some(&new_daily_entry.id),
-        recovery_id_for_dto.as_deref(),
+        Some(new_daily_entry.id.as_str()),
+        recovery_id_for_dto.as_ref().map(KeyId::as_str),
         old_daily_dto.as_ref().map(|k| k.id.as_str()),
         used_recovery,
     );
@@ -637,7 +641,7 @@ pub(crate) fn connect_destination_unlocked(
     let initial_keys = flow
         .list_with_entered_password(&entered_password, used_env_password)
         .map_err(|e| map_list_err(&e))?;
-    let in_meta = is_recovery_key_in_meta(&meta_docs, &initial_keys.current().id);
+    let in_meta = is_recovery_key_in_meta(&meta_docs, initial_keys.current().id.as_str());
     let used_recovery = as_recovery_passphrase || in_meta;
     let ctx = ConnectContext {
         shared,
@@ -742,8 +746,7 @@ pub(crate) fn remove_old_daily_key_unlocked(
     };
     let flow = session.flow(runtime_dir)?;
     let role = ExpectedRole::OldDailyKey {
-        user_name: &offer.old_daily_key.user_name,
-        host_name: &offer.old_daily_key.host_name,
+        owner: &offer.old_daily_key.owner,
         created: &offer.old_daily_key.created,
     };
     let recovery_staying = Staying {
@@ -754,7 +757,7 @@ pub(crate) fn remove_old_daily_key_unlocked(
         &offer.grant,
         &recovery_staying,
         &offer.new_daily_key_id,
-        &offer.old_daily_key.id,
+        offer.old_daily_key.id.as_str(),
         &role,
     )
     .map_err(|e| key_flow_err(&e))?;

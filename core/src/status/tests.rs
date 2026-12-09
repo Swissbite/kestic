@@ -3,8 +3,7 @@
 
 use super::*;
 use crate::clock::FakeClock;
-use crate::excludes::Source;
-use crate::model::{DestinationId, RunConditions};
+use crate::model::{DestinationId, RunConditions, Source, TimeOfDay};
 use crate::schedule::scheduler::UnmetPrecondition;
 use std::path::PathBuf;
 use time::macros::datetime;
@@ -198,7 +197,9 @@ fn ac_511_5_collect_overall_counts() {
         .expect("warn");
 
     let manual = Schedule::ManualOnly;
-    let daily = Schedule::Daily { hour: 2, minute: 0 };
+    let daily = Schedule::Daily {
+        time: TimeOfDay::new(2, 0).expect("time"),
+    };
     let summaries = vec![
         BackupStatusSummary {
             has_error: false,

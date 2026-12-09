@@ -63,6 +63,31 @@ fn checks_find_planted_problems() {
         language::jargon("restic failed with stderr output"),
         vec!["stderr"]
     );
+    // AC-M7-528-5 (a): forbidden glossary terms and "stored password" are caught, while the
+    // narrow case-folding allowlist passes.
+    for (text, expected_word) in [
+        ("Neues Profil anlegen", "profil"),
+        ("Create a new profile", "profile"),
+        ("Manage backup profiles", "profiles"),
+        ("Backup job failed", "job"),
+        ("Scheduled jobs paused", "jobs"),
+        ("Ignore hidden files", "ignore"),
+        ("Advanced mode enabled", "advanced"),
+        ("Update stored password", "stored password"),
+    ] {
+        assert!(
+            language::jargon(text).contains(&expected_word),
+            "AC-M7-528-5 (a): expected '{expected_word}' to be flagged in {text:?}"
+        );
+    }
+    assert!(
+        language::jargon("Ignore upper/lower case (--iexclude)").is_empty(),
+        "AC-M7-528-5 (a): case-folding label with flag must remain allowed"
+    );
+    assert!(
+        language::jargon("Ignore upper and lower case").is_empty(),
+        "AC-M7-528-5 (a): case-folding label must remain allowed"
+    );
 }
 
 /// Review list of every catalog text (English, German), rebuilt on each run.

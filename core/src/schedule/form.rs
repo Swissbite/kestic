@@ -4,8 +4,8 @@
 //! The fields of the schedule editor: read from a [`Schedule`] and its overdue threshold,
 //! written back to them and compared with the saved ones.
 
-use crate::model::Weekday;
-use crate::retention::{EVERY_N_DAYS_RANGE, EVERY_N_HOURS_RANGE, Schedule};
+use crate::schedule::types::deserialize_weekday_or_iso;
+use crate::schedule::{EVERY_N_DAYS_RANGE, EVERY_N_HOURS_RANGE, Schedule, TimeOfDay, Weekday};
 use serde::{Deserialize, Serialize};
 
 /// The interval the editor offers for «every n days» before the user picks one.
@@ -29,6 +29,154 @@ pub enum ScheduleFormKind {
     ManualOnly,
 }
 
+/// Unvalidated schedule payload exchanged with the GUI schedule editor before validation.
+///
+/// Mirrors the wire format of [`Schedule`] so in-progress user input (e.g. a partially typed
+/// `start_date`) can round-trip through JSON and report field-specific validation errors.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ScheduleDraft {
+    ManualOnly,
+    Daily {
+        hour: u8,
+        minute: u8,
+    },
+    SpecificWeekdays {
+        weekdays: Vec<Weekday>,
+        hour: u8,
+        minute: u8,
+    },
+    Weekly {
+        #[serde(deserialize_with = "deserialize_weekday_or_iso")]
+        weekday: Weekday,
+        hour: u8,
+        minute: u8,
+    },
+    EveryNDays {
+        interval_days: u32,
+        start_date: String,
+        hour: u8,
+        minute: u8,
+    },
+    EveryNHours {
+        interval_hours: u32,
+    },
+}
+
+/// Field-level validation error produced when converting a [`ScheduleDraft`] into a [`Schedule`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScheduleDraftError {
+    EmptyWeekdays,
+    IntervalDaysOutOfRange,
+    InvalidStartDate,
+    IntervalHoursOutOfRange,
+    InvalidTime,
+}
+
+impl ScheduleDraft {
+    /// Converts a validated [`Schedule`] into its equivalent editor draft.
+    pub fn from_schedule(schedule: &Schedule) -> Self {
+        match schedule {
+            Schedule::ManualOnly => Self::ManualOnly,
+            Schedule::Daily { time } => Self::Daily {
+                hour: time.hour(),
+                minute: time.minute(),
+            },
+            Schedule::SpecificWeekdays { weekdays, time } => Self::SpecificWeekdays {
+                weekdays: weekdays.clone(),
+                hour: time.hour(),
+                minute: time.minute(),
+            },
+            Schedule::Weekly { weekday, time } => Self::Weekly {
+                weekday: *weekday,
+                hour: time.hour(),
+                minute: time.minute(),
+            },
+            Schedule::EveryNDays {
+                interval_days,
+                start_date,
+                time,
+            } => Self::EveryNDays {
+                interval_days: *interval_days,
+                start_date: start_date.to_string(),
+                hour: time.hour(),
+                minute: time.minute(),
+            },
+            Schedule::EveryNHours { interval_hours } => Self::EveryNHours {
+                interval_hours: *interval_hours,
+            },
+        }
+    }
+
+    /// Validates this draft and converts it into a [`Schedule`].
+    pub fn validate_into_schedule(&self) -> Result<Schedule, ScheduleDraftError> {
+        match self {
+            Self::ManualOnly => Ok(Schedule::ManualOnly),
+            Self::Daily { hour, minute } => {
+                let time =
+                    TimeOfDay::new(*hour, *minute).map_err(|_| ScheduleDraftError::InvalidTime)?;
+                Ok(Schedule::Daily { time })
+            }
+            Self::SpecificWeekdays {
+                weekdays,
+                hour,
+                minute,
+            } => {
+                if weekdays.is_empty() {
+                    return Err(ScheduleDraftError::EmptyWeekdays);
+                }
+                let time =
+                    TimeOfDay::new(*hour, *minute).map_err(|_| ScheduleDraftError::InvalidTime)?;
+                Ok(Schedule::SpecificWeekdays {
+                    weekdays: weekdays.clone(),
+                    time,
+                })
+            }
+            Self::Weekly {
+                weekday,
+                hour,
+                minute,
+            } => {
+                let time =
+                    TimeOfDay::new(*hour, *minute).map_err(|_| ScheduleDraftError::InvalidTime)?;
+                Ok(Schedule::Weekly {
+                    weekday: *weekday,
+                    time,
+                })
+            }
+            Self::EveryNDays {
+                interval_days,
+                start_date,
+                hour,
+                minute,
+            } => {
+                if !EVERY_N_DAYS_RANGE.contains(interval_days) {
+                    return Err(ScheduleDraftError::IntervalDaysOutOfRange);
+                }
+                let parsed_date = start_date
+                    .trim()
+                    .parse::<jiff::civil::Date>()
+                    .map_err(|_| ScheduleDraftError::InvalidStartDate)?;
+                let time =
+                    TimeOfDay::new(*hour, *minute).map_err(|_| ScheduleDraftError::InvalidTime)?;
+                Ok(Schedule::EveryNDays {
+                    interval_days: *interval_days,
+                    start_date: parsed_date,
+                    time,
+                })
+            }
+            Self::EveryNHours { interval_hours } => {
+                if !EVERY_N_HOURS_RANGE.contains(interval_hours) {
+                    return Err(ScheduleDraftError::IntervalHoursOutOfRange);
+                }
+                Ok(Schedule::EveryNHours {
+                    interval_hours: *interval_hours,
+                })
+            }
+        }
+    }
+}
+
 /// The fields of the schedule editor. Fields the chosen kind does not use keep their value, so
 /// switching back shows them again.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -38,7 +186,7 @@ pub struct ScheduleForm {
     pub(super) interval_days: u32,
     #[serde(default = "default_every_n_hours")]
     pub(super) interval_hours: u32,
-    /// `YYYY-MM-DD`, as typed or picked; checked by [`Schedule::validate`].
+    /// `YYYY-MM-DD`, as typed or picked; checked by [`ScheduleDraft::validate_into_schedule`].
     pub(super) start_date: String,
     pub(super) hour: u8,
     pub(super) minute: u8,
@@ -59,8 +207,8 @@ pub(super) struct PickerDate {
 /// What the editor shows for its current fields.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ScheduleFormState {
-    /// The schedule the fields stand for (not yet validated).
-    pub schedule: Schedule,
+    /// The schedule draft the fields stand for (not yet validated).
+    pub schedule: ScheduleDraft,
     /// The backup's overdue threshold; 0 = the global one.
     pub overdue_threshold: u32,
     /// The schedule or the threshold differs from the saved one.
@@ -90,38 +238,33 @@ impl Default for ScheduleForm {
     }
 }
 
-/// The weekday of an ISO number; Monday for a number out of range.
-fn weekday_or_monday(iso: u8) -> Weekday {
-    Weekday::from_iso_number(iso).unwrap_or(Weekday::Monday)
-}
-
 /// `schedule` with a weekly schedule as one weekday, the weekdays in order and the start date
 /// trimmed (`today` when empty), so two schedules that run alike compare equal.
-fn normalized(schedule: &Schedule, today: &str) -> Schedule {
+fn normalized(schedule: &ScheduleDraft, today: &str) -> ScheduleDraft {
     match schedule {
-        Schedule::Weekly {
+        ScheduleDraft::Weekly {
             weekday,
             hour,
             minute,
-        } => Schedule::SpecificWeekdays {
-            weekdays: vec![weekday_or_monday(*weekday)],
+        } => ScheduleDraft::SpecificWeekdays {
+            weekdays: vec![*weekday],
             hour: *hour,
             minute: *minute,
         },
-        Schedule::SpecificWeekdays {
+        ScheduleDraft::SpecificWeekdays {
             weekdays,
             hour,
             minute,
         } => {
             let mut weekdays = weekdays.clone();
             weekdays.sort();
-            Schedule::SpecificWeekdays {
+            ScheduleDraft::SpecificWeekdays {
                 weekdays,
                 hour: *hour,
                 minute: *minute,
             }
         }
-        Schedule::EveryNDays {
+        ScheduleDraft::EveryNDays {
             interval_days,
             start_date,
             hour,
@@ -132,7 +275,7 @@ fn normalized(schedule: &Schedule, today: &str) -> Schedule {
             } else {
                 start_date
             };
-            Schedule::EveryNDays {
+            ScheduleDraft::EveryNDays {
                 interval_days: *interval_days,
                 start_date: start.trim().to_string(),
                 hour: *hour,
@@ -169,42 +312,33 @@ impl ScheduleForm {
                 self.hour = 12;
                 self.minute = 0;
             }
-            Schedule::Daily { hour, minute } => {
+            Schedule::Daily { time } => {
                 self.kind = ScheduleFormKind::Daily;
-                (self.hour, self.minute) = (*hour, *minute);
+                (self.hour, self.minute) = (time.hour(), time.minute());
             }
-            Schedule::Weekly {
-                weekday,
-                hour,
-                minute,
-            } => {
+            Schedule::Weekly { weekday, time } => {
                 self.kind = ScheduleFormKind::SpecificWeekdays;
-                self.weekdays = vec![weekday_or_monday(*weekday)];
-                (self.hour, self.minute) = (*hour, *minute);
+                self.weekdays = vec![*weekday];
+                (self.hour, self.minute) = (time.hour(), time.minute());
             }
-            Schedule::SpecificWeekdays {
-                weekdays,
-                hour,
-                minute,
-            } => {
+            Schedule::SpecificWeekdays { weekdays, time } => {
                 self.kind = ScheduleFormKind::SpecificWeekdays;
                 self.weekdays = if weekdays.is_empty() {
                     vec![Weekday::Monday]
                 } else {
                     weekdays.clone()
                 };
-                (self.hour, self.minute) = (*hour, *minute);
+                (self.hour, self.minute) = (time.hour(), time.minute());
             }
             Schedule::EveryNDays {
                 interval_days,
                 start_date,
-                hour,
-                minute,
+                time,
             } => {
                 self.kind = ScheduleFormKind::EveryNDays;
                 self.interval_days = *interval_days;
-                self.start_date.clone_from(start_date);
-                (self.hour, self.minute) = (*hour, *minute);
+                self.start_date = start_date.to_string();
+                (self.hour, self.minute) = (time.hour(), time.minute());
             }
             Schedule::EveryNHours { interval_hours } => {
                 self.kind = ScheduleFormKind::EveryNHours;
@@ -223,24 +357,24 @@ impl ScheduleForm {
         self
     }
 
-    /// The schedule the fields stand for, with the start date trimmed.
-    fn to_schedule(&self) -> Schedule {
+    /// The schedule draft the fields stand for, with the start date trimmed.
+    fn to_draft(&self) -> ScheduleDraft {
         let (hour, minute) = (self.hour, self.minute);
         match self.kind {
-            ScheduleFormKind::ManualOnly => Schedule::ManualOnly,
-            ScheduleFormKind::Daily => Schedule::Daily { hour, minute },
-            ScheduleFormKind::SpecificWeekdays => Schedule::SpecificWeekdays {
+            ScheduleFormKind::ManualOnly => ScheduleDraft::ManualOnly,
+            ScheduleFormKind::Daily => ScheduleDraft::Daily { hour, minute },
+            ScheduleFormKind::SpecificWeekdays => ScheduleDraft::SpecificWeekdays {
                 weekdays: self.weekdays.clone(),
                 hour,
                 minute,
             },
-            ScheduleFormKind::EveryNDays => Schedule::EveryNDays {
+            ScheduleFormKind::EveryNDays => ScheduleDraft::EveryNDays {
                 interval_days: self.interval_days,
                 start_date: self.start_date.trim().to_string(),
                 hour,
                 minute,
             },
-            ScheduleFormKind::EveryNHours => Schedule::EveryNHours {
+            ScheduleFormKind::EveryNHours => ScheduleDraft::EveryNHours {
                 interval_hours: self.interval_hours,
             },
         }
@@ -255,9 +389,10 @@ impl ScheduleForm {
         }
     }
 
-    /// The schedule, the threshold and whether they differ from the saved ones.
+    /// The schedule draft, the threshold and whether they differ from the saved ones.
     pub fn state(&self, saved: &Schedule, saved_overdue: u32, today: &str) -> ScheduleFormState {
-        let schedule = self.to_schedule();
+        let schedule = self.to_draft();
+        let saved_draft = ScheduleDraft::from_schedule(saved);
         let overdue_threshold = self.overdue_threshold();
         let fallback = picker_date(today).unwrap_or(PickerDate {
             year: 1970,
@@ -265,7 +400,7 @@ impl ScheduleForm {
             day: 1,
         });
         ScheduleFormState {
-            dirty: normalized(&schedule, today) != normalized(saved, today)
+            dirty: normalized(&schedule, today) != normalized(&saved_draft, today)
                 || overdue_threshold != saved_overdue,
             picker_date: picker_date(&self.start_date).unwrap_or(fallback),
             interval_days_max: *EVERY_N_DAYS_RANGE.end(),

@@ -24,7 +24,7 @@ use kestic_core::keys::list::KeyList;
 use kestic_core::meta_snapshot::{MetaDocument, parse_meta_document};
 use kestic_core::model::{
     Backup, BackupId, Destination, DestinationKind, KeepCount, RetentionPolicy, RunKind, RunStatus,
-    Schedule,
+    Schedule, TimeOfDay,
 };
 use kestic_core::schedule::scheduler::PauseDuration;
 use kestic_daemon::dbus_api::{
@@ -215,8 +215,7 @@ fn ac_m6_04_1_new_backup_gets_a_metadata_snapshot() {
                     b.excludes.lines = vec!["**/*.tmp".to_string(), "/cache".to_string()];
                     b.excludes.exclude_caches = true;
                     b.schedule = Schedule::Daily {
-                        hour: 21,
-                        minute: 30,
+                        time: TimeOfDay::new(21, 30).expect("valid time"),
                     };
                     b.retention = RetentionPolicy {
                         keep_last: Some(KeepCount::Count(4)),
@@ -342,12 +341,13 @@ fn ac_m6_04_2_metadata_snapshot_holds_no_secrets() {
                     .and_then(|d| d.recovery_kit_key().map(str::to_owned));
                 let doc = repo.document(&backup);
                 assert_eq!(
-                    doc.keys.daily_key_id.as_deref(),
+                    doc.keys.daily_key_id.as_ref().map(|k| k.as_str()),
                     Some(keys.current().id.as_str()),
                     "{label}: the daily key"
                 );
                 assert_eq!(
-                    doc.keys.recovery_key_id, kit_id,
+                    doc.keys.recovery_key_id.as_ref().map(|k| k.as_str()),
+                    kit_id.as_deref(),
                     "{label}: the recovery key"
                 );
                 rig.daemon.stop();

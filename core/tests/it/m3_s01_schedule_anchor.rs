@@ -11,7 +11,7 @@ use crate::common;
 use common::zurich::{zdt, zurich};
 use kestic_core::model::{
     Backup, Destination, DestinationKind, MaintenanceEntrySchedule, MaintenanceSchedule, Schedule,
-    Source,
+    Source, TimeOfDay,
 };
 use kestic_core::run::history::{BackupRuntimeState, DestinationMaintenanceState};
 use kestic_core::schedule::scheduler::{
@@ -93,7 +93,9 @@ fn backup_at(
 }
 
 fn daily(hour: u8, minute: u8) -> MaintenanceEntrySchedule {
-    MaintenanceEntrySchedule::Daily { hour, minute }
+    MaintenanceEntrySchedule::Daily {
+        time: TimeOfDay::new(hour, minute).expect("valid time"),
+    }
 }
 
 /// AC-M3-01-8 (a), (b): a destination registered the day before has never run `check`; at 16:31
@@ -136,8 +138,7 @@ fn ac_m3_01_8_c_d_e_changed_backup_schedule_does_not_catch_up_at_once() {
     let last_success = zdt(2026, 11, 20, 12, 0);
     let changed = zdt(2026, 11, 21, 15, 0);
     let backup = backup_with(Schedule::Daily {
-        hour: 14,
-        minute: 0,
+        time: TimeOfDay::new(14, 0).expect("valid time"),
     });
     let mut rs = BackupRuntimeState {
         baseline_at: Some(zdt(2026, 11, 1, 9, 0)),
@@ -177,8 +178,7 @@ fn ac_m3_01_8_c_d_e_changed_backup_schedule_does_not_catch_up_at_once() {
 fn ac_m3_01_8_f_g_switch_from_manual_only_counts_from_the_switch() {
     let switched = zdt(2026, 11, 21, 15, 0);
     let backup = backup_with(Schedule::Daily {
-        hour: 12,
-        minute: 0,
+        time: TimeOfDay::new(12, 0).expect("valid time"),
     });
     let mut rs = BackupRuntimeState::default();
     anchor_backup_schedule_at(&mut rs, switched);

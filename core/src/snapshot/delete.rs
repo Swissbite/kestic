@@ -118,11 +118,11 @@ pub fn plan_delete_snapshots(
         let backup = backup_by_id[backup_id_str];
         *selected_per_backup.entry(backup_id_str).or_insert(0) += 1;
         targets.push(DeleteSnapshotTarget {
-            snapshot_id: snap.id.clone(),
+            snapshot_id: snap.id.as_str().to_string(),
             short_id: snap
                 .short_id
                 .clone()
-                .unwrap_or_else(|| snap.id[..8].to_string()),
+                .unwrap_or_else(|| snap.id.short().to_string()),
             time: snap.time.clone(),
             hostname: snap.hostname.clone().unwrap_or_default(),
             paths: snap.paths.clone(),

@@ -21,10 +21,9 @@ use common::m3::{
 use common::{
     CapturedKesticSignal, KesticSignalCollector, isolated_secret_store, run_isolated_test,
 };
-use kestic_core::destination::generic::{EnvVar, secret_kind};
+use kestic_core::destination::generic::EnvVar;
 use kestic_core::model::{Backup, BackupId, Destination, DestinationKind, RunStatus, Source};
-use kestic_core::restic::SECRET_KIND_REPO;
-use kestic_core::secrets::{SecretStore, SecretValue};
+use kestic_core::secrets::{SecretKind, SecretStore, SecretValue};
 use kestic_daemon::dbus_api::{BackendSecrets, KESTIC_INTERFACE_V1, KESTIC_OBJECT_PATH};
 use kestic_i18n::codes::{BlockedReason, ConnectionTestCode};
 use kestic_test_support::password::strong_password;
@@ -176,7 +175,7 @@ fn ac_m5_03_2_secret_variable_in_secret_service_and_restic_environment() {
 
                 // (a)
                 let stored = isolated_secret_store()
-                    .get_secret(dest.id.as_str(), &secret_kind(TOKEN_VAR))
+                    .get_secret(&dest.id, &SecretKind::generic_env(TOKEN_VAR).expect("var"))
                     .expect("read Secret Service");
                 assert!(
                     stored.is_some_and(|v| v.as_str().expect("utf-8") == token),
@@ -477,16 +476,16 @@ fn seed_azure_destinations(root: &Path, sub: &str) -> (Destination, Destination,
     for saved in [&dest, &keyed] {
         store
             .set_secret(
-                saved.id.as_str(),
-                SECRET_KIND_REPO,
+                &saved.id,
+                &SecretKind::Repo,
                 &SecretValue::from_str_secret(strong_password()),
             )
             .expect("store the repository password");
     }
     store
         .set_secret(
-            keyed.id.as_str(),
-            &secret_kind("AZURE_ACCOUNT_KEY"),
+            &keyed.id,
+            &SecretKind::generic_env("AZURE_ACCOUNT_KEY").expect("var"),
             &SecretValue::from_str_secret(strong_password()),
         )
         .expect("store the account key");

@@ -19,10 +19,8 @@ use kestic_core::model::{
     Source,
 };
 use kestic_core::provider::resolve_and_check;
-use kestic_core::restic::{
-    RecoveryAction, ResticFailureKind, SECRET_KIND_REPO, Transport, classify_exit_for,
-};
-use kestic_core::secrets::{SecretStore, SecretValue};
+use kestic_core::restic::{RecoveryAction, ResticFailureKind, Transport, classify_exit_for};
+use kestic_core::secrets::{SecretKind, SecretStore, SecretValue};
 use kestic_i18n::codes::ErrorKind;
 use kestic_test_support::password::strong_password;
 use kestic_test_support::po::{catalog, translations};
@@ -131,8 +129,8 @@ fn ac_m6_11_4_untrusted_tls_certificate_in_connection_test_and_run() {
     let pw = strong_password();
     rig.store
         .set_secret(
-            dest.id.as_str(),
-            SECRET_KIND_REPO,
+            &dest.id,
+            &SecretKind::Repo,
             &SecretValue::from_str_secret(&pw),
         )
         .expect("store pw");
@@ -234,8 +232,8 @@ fn m6_s11_append_only_refuses_forget() {
     let pw = strong_password();
     rig.store
         .set_secret(
-            dest.id.as_str(),
-            SECRET_KIND_REPO,
+            &dest.id,
+            &SecretKind::Repo,
             &SecretValue::from_str_secret(&pw),
         )
         .expect("store pw");
@@ -348,8 +346,8 @@ fn check_local_failures(label: &str, root: &Path, rig: &ResticRig) -> (Destinati
 
     rig.store
         .set_secret(
-            dest_local.id.as_str(),
-            SECRET_KIND_REPO,
+            &dest_local.id,
+            &SecretKind::Repo,
             &SecretValue::from_str_secret(strong_password()),
         )
         .unwrap();
@@ -391,8 +389,8 @@ fn check_local_failures(label: &str, root: &Path, rig: &ResticRig) -> (Destinati
     // Restore right password for incomplete snapshot (Exit 3)
     rig.store
         .set_secret(
-            dest_local.id.as_str(),
-            SECRET_KIND_REPO,
+            &dest_local.id,
+            &SecretKind::Repo,
             &SecretValue::from_str_secret(&pw),
         )
         .unwrap();
@@ -440,8 +438,8 @@ fn check_local_failures(label: &str, root: &Path, rig: &ResticRig) -> (Destinati
         Destination::new("Missing", DestinationKind::Local { path: missing_dir }).unwrap();
     rig.store
         .set_secret(
-            missing_dest.id.as_str(),
-            SECRET_KIND_REPO,
+            &missing_dest.id,
+            &SecretKind::Repo,
             &SecretValue::from_str_secret(&pw),
         )
         .unwrap();

@@ -6,9 +6,7 @@
 
 use kestic_core::backup::{BackupDryRunResult, ForgetPreviewResult};
 use kestic_core::config::AppConfig;
-use kestic_core::destination::credentials::{
-    BackendCredentials, SECRET_KIND_REST, SECRET_KIND_S3_ACCESS_KEY, SECRET_KIND_S3_SECRET_KEY,
-};
+use kestic_core::destination::credentials::BackendCredentials;
 use kestic_core::keys::recovery_kit::{KitHint, KitHintInput, kit_hint};
 use kestic_core::maintenance::PrunePreviewSummary;
 use kestic_core::model::{
@@ -41,7 +39,6 @@ pub use kestic_i18n::codes::{
 use kestic_i18n::messages::{ActiveRunInfo, Message, OverallCounts, ResticStatusParams};
 
 use crate::tray::TrayStatus;
-use kestic_core::destination::generic;
 use kestic_core::destination::types::DestinationTypeStatus;
 use kestic_core::snapshot::query_list::ListPage;
 use serde::de::DeserializeOwned;
@@ -480,12 +477,12 @@ impl From<ResticSnapshot> for SnapshotSummaryDto {
     fn from(s: ResticSnapshot) -> Self {
         let summary = s.summary.as_ref();
         Self {
-            short_id: s.short_id.unwrap_or_else(|| s.id.chars().take(8).collect()),
+            short_id: s.short_id.unwrap_or_else(|| s.id.short().to_string()),
             total_bytes_processed: summary.and_then(|x| x.total_bytes_processed),
             total_files_processed: summary.and_then(|x| x.total_files_processed),
             data_added: summary.and_then(|x| x.data_added),
             duration_seconds: summary.and_then(SnapshotSummary::duration_seconds),
-            id: s.id,
+            id: s.id.as_str().to_string(),
             time: s.time,
             hostname: s.hostname.unwrap_or_default(),
             paths: s.paths,
@@ -992,19 +989,19 @@ impl BackendSecrets {
 
     /// The entered values by password store kind; empty fields are left out.
     pub(crate) fn credentials(&self) -> BackendCredentials {
+        use kestic_core::secrets::SecretKind;
         let mut creds = BackendCredentials::none();
         for (kind, value) in [
-            (SECRET_KIND_REST, &self.rest_password),
-            (SECRET_KIND_S3_ACCESS_KEY, &self.s3_access_key_id),
-            (SECRET_KIND_S3_SECRET_KEY, &self.s3_secret_access_key),
+            (SecretKind::Rest, &self.rest_password),
+            (SecretKind::S3AccessKey, &self.s3_access_key_id),
+            (SecretKind::S3SecretKey, &self.s3_secret_access_key),
         ] {
             creds.set(kind, Some(SecretValue::from_str_secret(value.as_str())));
         }
         for (name, value) in &self.env {
-            creds.set(
-                &generic::secret_kind(name),
-                Some(SecretValue::from_str_secret(value.as_str())),
-            );
+            if let Ok(kind) = SecretKind::generic_env(name) {
+                creds.set(kind, Some(SecretValue::from_str_secret(value.as_str())));
+            }
         }
         creds
     }

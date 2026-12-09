@@ -2,17 +2,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use super::*;
-use crate::excludes::Source;
+use crate::keys::list::KeyOwner;
 use crate::model::{
-    BackupId, DestinationKind, MaintenanceEntrySchedule, RetentionPolicy, Schedule,
+    BackupId, DestinationKind, MaintenanceEntrySchedule, RetentionPolicy, Schedule, Source,
 };
 use std::path::PathBuf;
 
 fn key(id: &str, current: bool) -> KeyEntry {
     KeyEntry {
-        id: id.to_string(),
-        user_name: "u".to_string(),
-        host_name: "h".to_string(),
+        id: KeyId::parse(id).expect("key id"),
+        owner: KeyOwner::new("u", "h").expect("owner"),
         created: "2026-12-01 10:00:00".to_string(),
         current,
     }
@@ -42,9 +41,9 @@ fn ac_511_3_key_role_classification_and_fallback() {
     let k_other = key(&"4".repeat(64), false);
 
     let ctx = KeyRoleContext {
-        daily_id: Some(&k_daily.id),
-        recovery_id: Some(&k_rec.id),
-        old_daily_id: Some(&k_old.id),
+        daily_id: Some(k_daily.id.as_str()),
+        recovery_id: Some(k_rec.id.as_str()),
+        old_daily_id: Some(k_old.id.as_str()),
         used_recovery: true,
     };
     let entries = [
@@ -80,9 +79,21 @@ fn ac_511_3_key_role_classification_and_fallback() {
     assert!(!fallback[1].current);
     assert!(!fallback[2].current);
 
-    assert!(eligible_old_daily_candidate(Some(k_daily.clone()), &k_daily.id, &k_rec.id).is_none());
-    assert!(eligible_old_daily_candidate(Some(k_rec.clone()), &k_daily.id, &k_rec.id).is_none());
-    assert!(eligible_old_daily_candidate(Some(k_old), &k_daily.id, &k_rec.id).is_some());
+    assert!(
+        eligible_old_daily_candidate(
+            Some(k_daily.clone()),
+            k_daily.id.as_str(),
+            k_rec.id.as_str()
+        )
+        .is_none()
+    );
+    assert!(
+        eligible_old_daily_candidate(Some(k_rec.clone()), k_daily.id.as_str(), k_rec.id.as_str())
+            .is_none()
+    );
+    assert!(
+        eligible_old_daily_candidate(Some(k_old), k_daily.id.as_str(), k_rec.id.as_str()).is_some()
+    );
 }
 
 /// AC-M7-511-3 (a): connect strategy, destination invariants, password validation, meta recovery
@@ -120,9 +131,9 @@ fn ac_511_3_connect_invariants_strategy_and_shared_maintenance() {
     d.password_via_env = true;
     d.set_active_recovery_kit(
         ActiveRecoveryKit {
-            key_id: "old".to_string(),
+            key_id: KeyId::parse("a".repeat(64)).expect("key id"),
             created: None,
-            user_host: None,
+            owner: None,
         },
         None,
     );
@@ -133,9 +144,9 @@ fn ac_511_3_connect_invariants_strategy_and_shared_maintenance() {
 
     d.set_active_recovery_kit(
         ActiveRecoveryKit {
-            key_id: "kit".to_string(),
+            key_id: KeyId::parse("b".repeat(64)).expect("key id"),
             created: None,
-            user_host: None,
+            owner: None,
         },
         None,
     );
@@ -150,7 +161,9 @@ fn ac_511_3_connect_invariants_strategy_and_shared_maintenance() {
     apply_key_add_connect_invariants(&mut d, true, Some(&entered));
     assert_eq!(d.recovery_kit_key(), Some(entered.id.as_str()));
     assert_eq!(
-        d.active_recovery_kit().and_then(|a| a.user_host.as_deref()),
+        d.active_recovery_kit()
+            .and_then(|a| a.owner.as_ref().map(ToString::to_string))
+            .as_deref(),
         Some("u@h")
     );
     apply_key_add_connect_invariants(&mut d, false, Some(&entered));
@@ -172,10 +185,10 @@ fn ac_511_3_connect_invariants_strategy_and_shared_maintenance() {
         }
     }))
     .expect("meta doc");
-    assert!(is_recovery_key_in_meta(&[doc], &entered.id));
+    assert!(is_recovery_key_in_meta(&[doc], entered.id.as_str()));
 
     let own_snap: ResticSnapshot = serde_json::from_value(serde_json::json!({
-        "id": "s1",
+        "id": "00000001",
         "time": "2026-12-01T10:00:00Z",
         "hostname": "this-host",
         "paths": ["/tmp/src"],
@@ -183,7 +196,7 @@ fn ac_511_3_connect_invariants_strategy_and_shared_maintenance() {
     }))
     .expect("snap");
     let foreign_snap: ResticSnapshot = serde_json::from_value(serde_json::json!({
-        "id": "s2",
+        "id": "00000002",
         "time": "2026-12-01T10:00:00Z",
         "hostname": "other-host",
         "paths": ["/tmp/src"],

@@ -3,7 +3,8 @@
 
 use kestic_core::clock::{Clock, FakeClock};
 use kestic_core::model::{
-    Backup, CommandRecord, Destination, DestinationKind, Run, RunStats, RunStatus, Source,
+    Backup, CommandRecord, Destination, DestinationKind, Run, RunStats, RunStatus, SnapshotId,
+    Source,
 };
 use kestic_core::run::history::RunHistory;
 use kestic_test_support::password::{assert_no_secret, strong_password};
@@ -39,7 +40,7 @@ fn ac_m1_08_1_08_2_08_3_sqlite_history_redacted_logs_and_commands() {
     run.set_backup_stats(RunStats {
         files_new: 5,
         total_files_processed: 10,
-        snapshot_id: Some("a1b2c3d4".to_string()),
+        snapshot_id: Some(SnapshotId::parse("a1b2c3d4").expect("valid snapshot id")),
         ..RunStats::default()
     })
     .expect("backup stats");

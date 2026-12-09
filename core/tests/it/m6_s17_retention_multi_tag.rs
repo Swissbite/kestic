@@ -18,8 +18,8 @@ use kestic_core::model::{
     Backup, Destination, DestinationKind, KeepCount, RetentionPolicy, Source,
 };
 use kestic_core::provider::ResolvedRestic;
-use kestic_core::restic::{CancelHandle, SECRET_KIND_REPO};
-use kestic_core::secrets::{SecretStore, SecretValue};
+use kestic_core::restic::CancelHandle;
+use kestic_core::secrets::{SecretKind, SecretStore, SecretValue};
 use kestic_test_support::password::strong_password;
 use kestic_test_support::runtime_dir::private_runtime_dir;
 use kestic_test_support::tools::{assert_has_flag_pair, install_args_spy, write_executable};
@@ -568,8 +568,8 @@ impl FakePlan {
         .expect("destination");
         rig.store
             .set_secret(
-                dest.id.as_str(),
-                SECRET_KIND_REPO,
+                &dest.id,
+                &SecretKind::Repo,
                 &SecretValue::from_str_secret(password),
             )
             .expect("store password");
@@ -762,8 +762,8 @@ fn non_json_plan_on_exit_zero_is_an_error_and_clean_forget_wins_over_late_cancel
     .expect("dest");
     rig.store
         .set_secret(
-            dest.id.as_str(),
-            SECRET_KIND_REPO,
+            &dest.id,
+            &SecretKind::Repo,
             &SecretValue::from_str_secret(strong_password()),
         )
         .expect("store pw");

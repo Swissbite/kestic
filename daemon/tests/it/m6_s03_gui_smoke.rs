@@ -136,7 +136,7 @@ impl Rig {
             .expect("key list")
             .entries()
             .iter()
-            .map(|e| e.id.clone())
+            .map(|e| e.id.as_str().to_owned())
             .collect();
         ids.sort();
         ids

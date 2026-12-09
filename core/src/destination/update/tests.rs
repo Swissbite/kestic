@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use super::*;
-use crate::model::{DestinationKind, MaintenanceEntrySchedule};
-use crate::secrets::InMemorySecretStore;
+use crate::keys::list::KeyId;
+use crate::model::{ActiveRecoveryKit, DestinationKind, MaintenanceEntrySchedule};
+use crate::secrets::{InMemorySecretStore, SecretKind, SecretValue};
 use std::path::PathBuf;
 
 fn rest_dest(name: &str, url: &str, username: Option<&str>) -> Destination {
@@ -43,16 +44,16 @@ fn ac_511_1_resolve_edit_credentials_respects_server_boundary() {
     let saved_s3 = s3_dest("S3", "https://s3.example.com", "bucket-1");
     store
         .set_secret(
-            saved_s3.id.as_str(),
-            "s3_access_key",
-            &crate::secrets::SecretValue::from_str_secret("ak"),
+            &saved_s3.id,
+            &SecretKind::S3AccessKey,
+            &SecretValue::from_str_secret("ak"),
         )
         .expect("set ak");
     store
         .set_secret(
-            saved_s3.id.as_str(),
-            "s3_secret_key",
-            &crate::secrets::SecretValue::from_str_secret("sk"),
+            &saved_s3.id,
+            &SecretKind::S3SecretKey,
+            &SecretValue::from_str_secret("sk"),
         )
         .expect("set sk");
 
@@ -94,9 +95,9 @@ fn ac_511_1_resolve_edit_credentials_respects_server_boundary() {
 
     store
         .set_secret(
-            saved_rest.id.as_str(),
-            "rest",
-            &crate::secrets::SecretValue::from_str_secret("pw"),
+            &saved_rest.id,
+            &SecretKind::Rest,
+            &SecretValue::from_str_secret("pw"),
         )
         .expect("set rest pw");
     let err = resolve_edit_credentials(
@@ -162,11 +163,12 @@ fn ac_511_1_update_helpers_and_field_preservation() {
     .expect("dest");
     saved.read_only = true;
     saved.password_via_env = true;
+    let kit_key_id = KeyId::parse("1".repeat(64)).expect("key id");
     saved.set_active_recovery_kit(
-        crate::model::ActiveRecoveryKit {
-            key_id: "k1".to_string(),
+        ActiveRecoveryKit {
+            key_id: kit_key_id.clone(),
             created: None,
-            user_host: None,
+            owner: None,
         },
         None,
     );
@@ -220,7 +222,7 @@ fn ac_511_1_update_helpers_and_field_preservation() {
     apply_destination_edit(&saved, &mut target, false);
     assert!(target.read_only);
     assert!(target.password_via_env);
-    assert_eq!(target.recovery_kit_key(), Some("k1"));
+    assert_eq!(target.recovery_kit_key(), Some(kit_key_id.as_str()));
     assert_eq!(
         target.maintenance.prune,
         MaintenanceEntrySchedule::ManualOnly

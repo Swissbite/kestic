@@ -15,12 +15,11 @@ use common::m3::{
     restic_variants_latest, wait_for_state, write_incompressible_dataset,
 };
 use common::run_isolated_test;
-use kestic_core::excludes::Source;
 use kestic_core::maintenance::current_local_hostname;
 use kestic_core::meta_snapshot::{MetaDocument, MetaKeys, parse_meta_document};
 use kestic_core::model::{
     Backup, BackupId, Destination, DestinationKind, KeepCount, MaintenanceEntrySchedule,
-    MaintenanceSchedule, RetentionPolicy, RunKind, RunStatus, Schedule,
+    MaintenanceSchedule, RetentionPolicy, RunKind, RunStatus, Schedule, Source, TimeOfDay,
 };
 use kestic_daemon::dbus_api::{BackendSecrets, DaemonStateDto, KesticClient, KesticDbusError};
 use kestic_i18n::codes::ErrorKind;
@@ -279,8 +278,7 @@ fn computer_a(
         b.excludes.lines = vec!["**/*.tmp".to_string()];
         b.excludes.exclude_caches = true;
         b.schedule = Schedule::Daily {
-            hour: 21,
-            minute: 30,
+            time: TimeOfDay::new(21, 30).expect("valid time"),
         };
         b.retention = RetentionPolicy {
             keep_last: Some(KeepCount::Count(keep)),
@@ -1046,7 +1044,6 @@ fn ac_m6_05_7_repository_summary_and_manual_only() {
                 let manual = MaintenanceSchedule {
                     prune: MaintenanceEntrySchedule::ManualOnly,
                     check: MaintenanceEntrySchedule::ManualOnly,
-                    ..MaintenanceSchedule::default()
                 };
                 assert_eq!(
                     maintenance(&b.daemon.client, &dest),
@@ -1193,7 +1190,6 @@ fn ac_m6_05_7_connect_listing_fails_is_manual_only() {
             let manual = MaintenanceSchedule {
                 prune: MaintenanceEntrySchedule::ManualOnly,
                 check: MaintenanceEntrySchedule::ManualOnly,
-                ..MaintenanceSchedule::default()
             };
 
             b.wrapper

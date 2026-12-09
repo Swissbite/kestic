@@ -15,16 +15,14 @@ use common::m3::{M3DaemonOpts, restic_variants_all, restic_variants_latest, spaw
 use common::{
     find_kestic_binary, isolated_secret_store, run_isolated_test, run_isolated_test_planted,
 };
-use kestic_core::destination::credentials::SECRET_KIND_REST;
 use kestic_core::keys::list::KeyList;
 use kestic_core::keys::recovery_kit::new_kit_passphrase;
 use kestic_core::model::{Destination, DestinationKind};
 use kestic_core::provider::check_binary_version;
-use kestic_core::restic::SECRET_KIND_REPO;
 use kestic_core::restic::command_kinds::{
     CommandContext, CommandKind, shell_environment, show_command,
 };
-use kestic_core::secrets::SecretStore;
+use kestic_core::secrets::{SecretKind, SecretStore};
 use kestic_daemon::dbus_api::{BackendSecrets, KesticClient, KitActivation};
 use kestic_test_support::config::load_config;
 use kestic_test_support::password::{assert_no_secret, strong_password};
@@ -125,8 +123,8 @@ fn ac_m6_02_1_new_repository_gets_a_recovery_key() {
                 let entry = listed.get(&kit_id);
                 assert!(entry.is_some(), "(b) {label}: the recorded ID is listed");
                 assert_ne!(
-                    listed.current().id,
-                    kit_id,
+                    listed.current().id.as_str(),
+                    kit_id.as_str(),
                     "(b) {label}: the recorded key is not the saved password's key"
                 );
                 daemon.stop();
@@ -295,8 +293,8 @@ fn ac_m6_02_4_passphrase_is_stored_nowhere() {
 
             let store = isolated_secret_store();
             for d in [&dest, &failing] {
-                for kind in [SECRET_KIND_REPO, SECRET_KIND_REST] {
-                    let stored = store.get_secret(d.id.as_str(), kind).expect("store read");
+                for kind in [SecretKind::Repo, SecretKind::Rest] {
+                    let stored = store.get_secret(&d.id, &kind).expect("store read");
                     for secret in [kit, failed_kit] {
                         assert_ne!(
                             stored.as_ref().map(|v| v.as_bytes()),

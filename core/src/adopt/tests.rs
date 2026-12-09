@@ -3,14 +3,23 @@
 
 use super::*;
 use crate::clock::FakeClock;
-use crate::excludes::Source;
-use crate::model::{DestinationKind, RetentionPolicy};
+use crate::model::{DestinationKind, RetentionPolicy, SnapshotId, Source};
 use std::path::PathBuf;
 use time::macros::datetime;
 
 const OLD: &str = "aaaaaaaa";
 const NEW: &str = "bbbbbbbb";
 const OTHER: &str = "cccccccc";
+
+const S1: &str = "00000001";
+const S2: &str = "00000002";
+const S3: &str = "00000003";
+const S4: &str = "00000004";
+const S5: &str = "00000005";
+const S6: &str = "00000006";
+const S7: &str = "00000007";
+const M1: &str = "a0000001";
+const M2: &str = "a0000002";
 
 fn snap(id: &str, time: &str, host: &str, tags: &[&str]) -> ResticSnapshot {
     serde_json::from_value(serde_json::json!({
@@ -47,32 +56,22 @@ fn backup_with(id: &str, adopted_from: Option<&str>) -> Backup {
 
 fn repository() -> Vec<ResticSnapshot> {
     vec![
-        snap("s1", "2026-12-01T10:00:00Z", "alt", &["kestic:aaaaaaaa"]),
+        snap(S1, "2026-12-01T10:00:00Z", "alt", &["kestic:aaaaaaaa"]),
+        snap(M1, "2026-12-01T10:01:00Z", "alt", &["kestic-meta:aaaaaaaa"]),
         snap(
-            "m1",
-            "2026-12-01T10:01:00Z",
-            "alt",
-            &["kestic-meta:aaaaaaaa"],
-        ),
-        snap(
-            "s2",
+            S2,
             "2026-12-02T10:00:00Z",
             "alt",
             &["kestic:aaaaaaaa", "fotos"],
         ),
+        snap(M2, "2026-12-02T10:01:00Z", "alt", &["kestic-meta:aaaaaaaa"]),
         snap(
-            "m2",
-            "2026-12-02T10:01:00Z",
-            "alt",
-            &["kestic-meta:aaaaaaaa"],
-        ),
-        snap(
-            "s3",
+            S3,
             "2026-12-03T10:00:00Z",
             "alt",
             &["kestic:aaaaaaaa", "kestic:cccccccc"],
         ),
-        snap("s4", "2026-12-03T11:00:00Z", "other", &["kestic:cccccccc"]),
+        snap(S4, "2026-12-03T11:00:00Z", "other", &["kestic:cccccccc"]),
     ]
 }
 
@@ -82,7 +81,13 @@ fn ac_m6_05_6_retag_spec() {
     let resolved = resolved();
     let ids = snapshots_to_retag(&repository(), &BackupId::parse(OLD).expect("id"));
     // (a) only the backup snapshots whose single backup ID is the old one, no metadata snapshot
-    assert_eq!(ids, vec!["s1".to_string(), "s2".to_string()]);
+    assert_eq!(
+        ids,
+        vec![
+            SnapshotId::parse(S1).expect("s1"),
+            SnapshotId::parse(S2).expect("s2"),
+        ]
+    );
     let specs = retag_specs(
         &BackupId::parse(OLD).expect("id"),
         &BackupId::parse(NEW).expect("id"),
@@ -101,8 +106,8 @@ fn ac_m6_05_6_retag_spec() {
             "kestic:aaaaaaaa",
             "--add",
             "kestic:bbbbbbbb",
-            "s1",
-            "s2"
+            S1,
+            S2
         ]
     );
 }
@@ -113,16 +118,16 @@ fn ac_m6_05_6_retag_spec() {
 fn ac_m6_05_6_snapshot_with_an_empty_backup_tag_is_not_retagged() {
     let snapshots = vec![
         snap(
-            "s1",
+            S1,
             "2026-12-01T10:00:00Z",
             "alt",
             &["kestic:aaaaaaaa", "kestic:"],
         ),
-        snap("s2", "2026-12-02T10:00:00Z", "alt", &["kestic:aaaaaaaa"]),
+        snap(S2, "2026-12-02T10:00:00Z", "alt", &["kestic:aaaaaaaa"]),
     ];
     let ids = snapshots_to_retag(&snapshots, &BackupId::parse(OLD).expect("id"));
     // (a) only the snapshot whose single `kestic:` tag is the old one
-    assert_eq!(ids, vec!["s2".to_string()]);
+    assert_eq!(ids, vec![SnapshotId::parse(S2).expect("s2")]);
 }
 
 fn resolved() -> ResolvedRestic {
@@ -150,7 +155,9 @@ fn ac_m6_05_6_no_tag_call_without_snapshots() {
 // AC-M6-05-6 (b): a long history moves in calls that stay below the argument limit.
 #[test]
 fn ac_m6_05_6_long_history_is_split() {
-    let ids: Vec<String> = (0..2500).map(|n| format!("{n:064x}")).collect();
+    let ids: Vec<SnapshotId> = (0..2500)
+        .map(|n| SnapshotId::parse_full(format!("{n:064x}")).expect("snapshot id"))
+        .collect();
     let specs = retag_specs(
         &BackupId::parse(OLD).expect("id"),
         &BackupId::parse(NEW).expect("id"),
@@ -162,11 +169,14 @@ fn ac_m6_05_6_long_history_is_split() {
     // (a) three calls of at most RETAG_CHUNK IDs
     assert_eq!(specs.len(), 3);
     // (b) together they name every ID exactly once
-    let named: Vec<&String> = specs
+    let named: Vec<&str> = specs
         .iter()
-        .flat_map(|s| s.subcommand_args.iter().skip(5))
+        .flat_map(|s| s.subcommand_args.iter().skip(5).map(String::as_str))
         .collect();
-    assert_eq!(named, ids.iter().collect::<Vec<_>>());
+    assert_eq!(
+        named,
+        ids.iter().map(SnapshotId::as_str).collect::<Vec<_>>()
+    );
     // (c) every call stays below 128 KiB of arguments
     assert!(
         specs
@@ -187,7 +197,7 @@ fn entry(candidate: AdoptionCandidate, adopted_from: Option<&str>) -> AdoptableB
 fn candidate(id: &str, count: usize) -> AdoptionCandidate {
     AdoptionCandidate {
         id: BackupId::parse(id).expect("id"),
-        meta_snapshot_id: format!("m-{id}"),
+        meta_snapshot_id: SnapshotId::parse(format!("00{id}")).expect("meta snapshot id"),
         snapshot_count: count,
         latest_time: None,
         latest_hostname: None,
@@ -221,7 +231,7 @@ fn ac_m6_05_1_adopted_source_is_not_listed_again() {
     );
     // (b) with its newest metadata snapshot, its own snapshots and the newest of them
     let candidate = &elsewhere[0];
-    assert_eq!(candidate.meta_snapshot_id, "m2");
+    assert_eq!(candidate.meta_snapshot_id.as_str(), M2);
     assert_eq!(candidate.snapshot_count, 2);
     assert_eq!(
         candidate.latest_time.as_deref(),
@@ -502,18 +512,13 @@ fn ac_m6_05_4_old_or_own_snapshot_does_not_warn() {
 #[test]
 fn ac_m6_05_7_summary_counts() {
     let snapshots = vec![
-        snap("s1", "2026-11-01T03:00:00Z", "alt", &["kestic:aaaaaaaa"]),
-        snap("s2", "2026-11-02T03:00:00Z", "alt", &["kestic:aaaaaaaa"]),
-        snap("s3", "2026-11-03T03:00:00Z", "alt", &["kestic:bbbbbbbb"]),
-        snap(
-            "s4",
-            "2026-11-03T03:00:00Z",
-            "alt",
-            &["kestic-meta:aaaaaaaa"],
-        ),
-        snap("s5", "2026-11-04T03:00:00Z", "neu", &["kestic:cccccccc"]),
-        snap("s6", "2026-11-05T03:00:00Z", "alt", &[]),
-        snap("s7", "2026-11-06T03:00:00Z", "neu", &["script"]),
+        snap(S1, "2026-11-01T03:00:00Z", "alt", &["kestic:aaaaaaaa"]),
+        snap(S2, "2026-11-02T03:00:00Z", "alt", &["kestic:aaaaaaaa"]),
+        snap(S3, "2026-11-03T03:00:00Z", "alt", &["kestic:bbbbbbbb"]),
+        snap(S4, "2026-11-03T03:00:00Z", "alt", &["kestic-meta:aaaaaaaa"]),
+        snap(S5, "2026-11-04T03:00:00Z", "neu", &["kestic:cccccccc"]),
+        snap(S6, "2026-11-05T03:00:00Z", "alt", &[]),
+        snap(S7, "2026-11-06T03:00:00Z", "neu", &["script"]),
     ];
     let summary = summarize_repository(&snapshots);
     assert_eq!(
@@ -551,28 +556,23 @@ fn ac_m6_05_7_summary_counts() {
 #[test]
 fn ac_m6_05_7_summary_tag_classes() {
     let snapshots = vec![
-        snap("s1", "2026-11-01T03:00:00Z", "alt", &[]),
-        snap("s2", "2026-11-01T03:00:00Z", "alt", &["kestic:aaaaaaaa"]),
+        snap(S1, "2026-11-01T03:00:00Z", "alt", &[]),
+        snap(S2, "2026-11-01T03:00:00Z", "alt", &["kestic:aaaaaaaa"]),
         snap(
-            "s3",
+            S3,
             "2026-11-01T03:00:00Z",
             "alt",
             &["kestic:aaaaaaaa", "kestic:bbbbbbbb"],
         ),
-        snap("s4", "2026-11-01T03:00:00Z", "alt", &["kestic:"]),
+        snap(S4, "2026-11-01T03:00:00Z", "alt", &["kestic:"]),
+        snap(S5, "2026-11-01T03:00:00Z", "alt", &["kestic-meta:aaaaaaaa"]),
         snap(
-            "s5",
-            "2026-11-01T03:00:00Z",
-            "alt",
-            &["kestic-meta:aaaaaaaa"],
-        ),
-        snap(
-            "s6",
+            S6,
             "2026-11-01T03:00:00Z",
             "alt",
             &["kestic:aaaaaaaa", "kestic-meta:bbbbbbbb"],
         ),
-        snap("s7", "2026-11-01T03:00:00Z", "alt", &["restic-user-tag"]),
+        snap(S7, "2026-11-01T03:00:00Z", "alt", &["restic-user-tag"]),
     ];
     let summary = summarize_repository(&snapshots);
     assert_eq!(
@@ -598,9 +598,9 @@ fn ac_m6_05_7_summary_tag_classes() {
 #[test]
 fn ac_m6_05_7_summary_counts_a_backup_once() {
     let snapshots = vec![
-        snap("s1", "2026-11-01T03:00:00Z", "alt", &["kestic:aaaaaaaa"]),
-        snap("s2", "2026-11-09T03:00:00Z", "neu", &["kestic:aaaaaaaa"]),
-        snap("s3", "2026-11-05T03:00:00Z", "alt", &["kestic:aaaaaaaa"]),
+        snap(S1, "2026-11-01T03:00:00Z", "alt", &["kestic:aaaaaaaa"]),
+        snap(S2, "2026-11-09T03:00:00Z", "neu", &["kestic:aaaaaaaa"]),
+        snap(S3, "2026-11-05T03:00:00Z", "alt", &["kestic:aaaaaaaa"]),
     ];
     assert_eq!(
         summarize_repository(&snapshots).hosts,
@@ -617,16 +617,11 @@ fn ac_m6_05_7_summary_counts_a_backup_once() {
 /// snapshots do not.
 #[test]
 fn ac_m6_05_7_other_host_detected() {
-    let own = snap("s1", "2026-11-01T03:00:00Z", "neu", &["kestic:aaaaaaaa"]);
-    let untagged_alt = snap("s2", "2026-11-01T03:00:00Z", "alt", &[]);
-    let meta_alt = snap(
-        "s3",
-        "2026-11-01T03:00:00Z",
-        "alt",
-        &["kestic-meta:aaaaaaaa"],
-    );
-    let nameless = snap("s4", "2026-11-01T03:00:00Z", "", &["kestic:aaaaaaaa"]);
-    let upper = snap("s5", "2026-11-01T03:00:00Z", "NEU", &["kestic:aaaaaaaa"]);
+    let own = snap(S1, "2026-11-01T03:00:00Z", "neu", &["kestic:aaaaaaaa"]);
+    let untagged_alt = snap(S2, "2026-11-01T03:00:00Z", "alt", &[]);
+    let meta_alt = snap(S3, "2026-11-01T03:00:00Z", "alt", &["kestic-meta:aaaaaaaa"]);
+    let nameless = snap(S4, "2026-11-01T03:00:00Z", "", &["kestic:aaaaaaaa"]);
+    let upper = snap(S5, "2026-11-01T03:00:00Z", "NEU", &["kestic:aaaaaaaa"]);
     let mut hostless = own.clone();
     hostless.hostname = None;
     assert!(!has_other_host(&[], "neu"), "an empty repository");

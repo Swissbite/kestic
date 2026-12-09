@@ -13,7 +13,7 @@ use common::m3::{
 use common::run_isolated_test;
 use kestic_core::clock::FakeClock;
 use kestic_core::config::{AppConfig, load_optional_config, save_config};
-use kestic_core::model::{Backup, NotificationSettings, Run, Schedule, Source};
+use kestic_core::model::{Backup, NotificationSettings, Run, Schedule, Source, TimeOfDay};
 use kestic_core::run::history::RunHistory;
 use std::fs;
 use std::path::Path;
@@ -43,8 +43,7 @@ fn seed(root: &Path, sub: &str) -> Seeded {
     manual.schedule = Schedule::ManualOnly;
     let mut daily = Backup::new("Daily", Source::folder(&src_dir), dest.id.clone()).expect("daily");
     daily.schedule = Schedule::Daily {
-        hour: 12,
-        minute: 0,
+        time: TimeOfDay::NOON,
     };
     let mut cfg = AppConfig::default();
     cfg.destinations.push(dest);

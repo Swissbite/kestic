@@ -4,8 +4,7 @@
 //! Unit tests for targeted snapshot deletion (`AC-M7-385-1`, `AC-M7-385-2`, `AC-M7-385-5`).
 
 use super::*;
-use crate::excludes::Source;
-use crate::model::{DestinationKind, RunStatus};
+use crate::model::{DestinationKind, RunStatus, SnapshotId, Source};
 use crate::restic::ResticFailureKind;
 use crate::restic::classify_exit;
 use semver::Version;
@@ -36,7 +35,7 @@ fn sample_dest() -> Destination {
 
 fn sample_snap(id: &str, tags: &[&str]) -> ResticSnapshot {
     ResticSnapshot {
-        id: id.to_string(),
+        id: SnapshotId::parse(id).expect("snapshot id"),
         short_id: Some(id[..8].to_string()),
         time: "2026-12-01T10:00:00Z".to_string(),
         hostname: Some("host".to_string()),

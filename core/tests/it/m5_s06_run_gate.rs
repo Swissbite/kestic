@@ -13,7 +13,7 @@ use kestic_core::model::{Destination, DestinationKind};
 use kestic_core::provider::{ResolvedRestic, check_binary_version};
 use kestic_core::restic::gate::ResticBinaryGate;
 use kestic_core::restic::{ResticCommandSpec, ResticRuntime, run_restic};
-use kestic_core::secrets::{InMemorySecretStore, SecretStore, SecretValue};
+use kestic_core::secrets::{InMemorySecretStore, SecretKind, SecretStore, SecretValue};
 use kestic_test_support::process::run_in_isolated_process;
 use kestic_test_support::runtime_dir::private_runtime_dir;
 use kestic_test_support::tools::write_executable;
@@ -199,8 +199,8 @@ fn run_restic_with_unusable_secret_starts_nothing() {
             let store = InMemorySecretStore::default();
             store
                 .set_secret(
-                    dest.id.as_str(),
-                    "repo",
+                    &dest.id,
+                    &SecretKind::Repo,
                     &SecretValue::from_bytes(vec![0xff, 0xfe]),
                 )
                 .expect("store secret");

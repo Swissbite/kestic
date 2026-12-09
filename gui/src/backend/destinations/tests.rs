@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use super::*;
+use kestic_core::model::{ActiveRecoveryKit, KeyId, KeyOwner, PendingKeyRemoval, RecoveryKitState};
 
 /// AC-M5-05-7 (a), (b): an `UpdateDestination` that found another repository after a passed
 /// test is not «saved» but shown as another backup destination.
@@ -14,8 +15,8 @@ fn ac_m5_05_7_refused_update_is_shown_as_other_repository() {
     );
 }
 
-/// M6-S10: the kit page and the «Security» row count an empty recorded key ID as no kit,
-/// as the overview and the tray do.
+/// M6-S10: the kit page and the «Security» row count a destination without an active kit as no
+/// kit, as the overview and the tray do.
 #[test]
 fn m6_s10_empty_kit_key_is_no_kit_on_the_kit_page() {
     let mut dest = Destination::new(
@@ -25,21 +26,23 @@ fn m6_s10_empty_kit_key_is_no_kit_on_the_kit_page() {
         },
     )
     .expect("destination");
-    dest.recovery_kit = Some(kestic_core::model::RecoveryKitState::active(
-        String::new(),
-        None,
-        None,
-    ));
+    let pending_id = KeyId::parse("1".repeat(64)).expect("key id");
+    dest.recovery_kit = Some(RecoveryKitState::pending_only(PendingKeyRemoval {
+        key_id: pending_id,
+        created: String::new(),
+        owner: KeyOwner::new("alice", "laptop").expect("owner"),
+    }));
     assert_eq!(
         kit_status_json(&dest)["has_kit"],
         serde_json::json!(false),
-        "an empty key ID is no kit"
+        "pending removal without an active key ID is no kit"
     );
+    let active_id = KeyId::parse(format!("4f2a9c0b{}", "0".repeat(56))).expect("key id");
     dest.set_active_recovery_kit(
-        kestic_core::model::ActiveRecoveryKit {
-            key_id: "4f2a9c0b".to_owned(),
+        ActiveRecoveryKit {
+            key_id: active_id,
             created: None,
-            user_host: None,
+            owner: None,
         },
         None,
     );
@@ -47,6 +50,11 @@ fn m6_s10_empty_kit_key_is_no_kit_on_the_kit_page() {
         kit_status_json(&dest)["has_kit"],
         serde_json::json!(true),
         "a recorded key ID is a kit"
+    );
+    assert_eq!(
+        kit_status_json(&dest)["key_id"],
+        serde_json::json!("4f2a9c0b…"),
+        "short key ID shows the first 8 hex characters"
     );
 }
 
@@ -69,10 +77,10 @@ fn kit_page_knows_the_full_id_of_the_shown_kit() {
     );
     let full = "4f2a9c0b".repeat(8);
     dest.set_active_recovery_kit(
-        kestic_core::model::ActiveRecoveryKit {
-            key_id: full.clone(),
+        ActiveRecoveryKit {
+            key_id: KeyId::parse(full.clone()).expect("key id"),
             created: None,
-            user_host: None,
+            owner: None,
         },
         None,
     );

@@ -6,6 +6,7 @@
 use super::*;
 use crate::backup::retention_texts;
 use crate::time_texts::{format_datetime_display, format_day_group, format_time_short};
+use kestic_core::model::TimeOfDay;
 use time::macros::datetime;
 
 #[test]
@@ -74,9 +75,8 @@ fn finding2_relative_time_uses_singular_for_one() {
 fn finding2_every_n_days_uses_singular_for_one() {
     let schedule = |interval_days| Schedule::EveryNDays {
         interval_days,
-        start_date: "2026-11-21".to_string(),
-        hour: 12,
-        minute: 0,
+        start_date: "2026-11-21".parse().expect("valid date"),
+        time: TimeOfDay::NOON,
     };
     assert_eq!(
         format_schedule_summary(&schedule(1)),

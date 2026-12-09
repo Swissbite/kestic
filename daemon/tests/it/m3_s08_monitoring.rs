@@ -15,9 +15,8 @@ use common::{
     run_isolated_test,
 };
 use kestic_core::model::{NotificationSettings, RunStatus, Schedule};
-use kestic_core::restic::SECRET_KIND_REPO;
 use kestic_core::run::history::RunHistory;
-use kestic_core::secrets::{SecretStore, SecretValue};
+use kestic_core::secrets::{SecretKind, SecretStore, SecretValue};
 use kestic_i18n::messages::UiText;
 use kestic_test_support::password::strong_password;
 use kestic_test_support::wait::wait_for_value;
@@ -145,8 +144,8 @@ fn ac_m3_08_1_default_settings_notify_error_warning_overdue_once_and_ok_never() 
                 let err_fx = rig.add_manual("ErrBk");
                 common::isolated_secret_store()
                     .set_secret(
-                        err_fx.dest.id.as_str(),
-                        SECRET_KIND_REPO,
+                        &err_fx.dest.id,
+                        &SecretKind::Repo,
                         &SecretValue::from_str_secret(strong_password()),
                     )
                     .expect("wrong password");
@@ -375,8 +374,8 @@ fn ac_m3_08_6_back_up_all_starts_only_valid_backup_and_reports_skipped_with_reas
             fs::remove_dir_all(&missing_fx.src_dir).expect("remove source");
             common::isolated_secret_store()
                 .set_secret(
-                    err_fx.dest.id.as_str(),
-                    SECRET_KIND_REPO,
+                    &err_fx.dest.id,
+                    &SecretKind::Repo,
                     &SecretValue::from_str_secret(strong_password()),
                 )
                 .expect("wrong password");

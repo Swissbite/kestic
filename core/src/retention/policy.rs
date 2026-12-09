@@ -1,181 +1,12 @@
 // SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Scheduling, run conditions, notifications, retention policies, and `restic forget` reasons.
+//! Retention policies, parsed restic durations, and `restic forget` reasons.
 
-use crate::model::{ModelError, Weekday};
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use crate::model::ModelError;
+use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 use std::fmt;
-use std::ops::RangeInclusive;
-
-/// The intervals «every n days» allows, in days.
-pub const EVERY_N_DAYS_RANGE: RangeInclusive<u32> = 2..=365;
-
-/// The intervals «every n hours» allows, in hours.
-pub const EVERY_N_HOURS_RANGE: RangeInclusive<u32> = 1..=23;
-
-/// Schedule definition (glossary: `Schedule`).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum Schedule {
-    #[default]
-    ManualOnly,
-    Daily {
-        hour: u8,
-        minute: u8,
-    },
-    SpecificWeekdays {
-        weekdays: Vec<Weekday>,
-        hour: u8,
-        minute: u8,
-    },
-    Weekly {
-        weekday: u8,
-        hour: u8,
-        minute: u8,
-    },
-    EveryNDays {
-        interval_days: u32,
-        /// Start date in `YYYY-MM-DD` format.
-        start_date: String,
-        hour: u8,
-        minute: u8,
-    },
-    EveryNHours {
-        interval_hours: u32,
-    },
-}
-
-impl Schedule {
-    /// Default schedule for newly configured scheduled backups (daily 12:00).
-    pub fn default_scheduled() -> Self {
-        Self::Daily {
-            hour: 12,
-            minute: 0,
-        }
-    }
-
-    pub fn validate(&self) -> Result<(), ModelError> {
-        match self {
-            Self::ManualOnly => Ok(()),
-            Self::Daily { hour, minute } => validate_hh_mm(*hour, *minute),
-            Self::SpecificWeekdays {
-                weekdays,
-                hour,
-                minute,
-            } => {
-                if weekdays.is_empty() {
-                    return Err(ModelError::InvalidBackup(
-                        "weekday schedule requires at least one weekday".to_string(),
-                    ));
-                }
-                validate_hh_mm(*hour, *minute)
-            }
-            Self::Weekly {
-                weekday,
-                hour,
-                minute,
-            } => {
-                Weekday::from_iso_number(*weekday)?;
-                validate_hh_mm(*hour, *minute)
-            }
-            Self::EveryNDays {
-                interval_days,
-                start_date,
-                hour,
-                minute,
-            } => {
-                if !EVERY_N_DAYS_RANGE.contains(interval_days) {
-                    return Err(ModelError::InvalidBackup(format!(
-                        "interval_days must be between {} and {}, got {interval_days}",
-                        EVERY_N_DAYS_RANGE.start(),
-                        EVERY_N_DAYS_RANGE.end()
-                    )));
-                }
-                start_date.parse::<jiff::civil::Date>().map_err(|err| {
-                    ModelError::InvalidBackup(format!(
-                        "invalid schedule start_date '{start_date}': {err}"
-                    ))
-                })?;
-                validate_hh_mm(*hour, *minute)
-            }
-            Self::EveryNHours { interval_hours } => {
-                if !EVERY_N_HOURS_RANGE.contains(interval_hours) {
-                    return Err(ModelError::InvalidBackup(format!(
-                        "interval_hours must be between {} and {}, got {interval_hours}",
-                        EVERY_N_HOURS_RANGE.start(),
-                        EVERY_N_HOURS_RANGE.end()
-                    )));
-                }
-                Ok(())
-            }
-        }
-    }
-}
-
-fn validate_hh_mm(hour: u8, minute: u8) -> Result<(), ModelError> {
-    if hour >= 24 || minute >= 60 {
-        return Err(ModelError::InvalidBackup(format!(
-            "invalid schedule time {hour:02}:{minute:02}"
-        )));
-    }
-    Ok(())
-}
-
-fn default_true() -> bool {
-    true
-}
-
-/// Conditions controlling when scheduled runs may start (glossary: `RunConditions`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct RunConditions {
-    #[serde(alias = "skip_on_battery", default = "default_true")]
-    pub require_ac_power: bool,
-    #[serde(default = "default_true")]
-    pub require_network: bool,
-    #[serde(default)]
-    pub skip_on_metered_network: bool,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub allowed_networks: Vec<String>,
-}
-
-impl Default for RunConditions {
-    fn default() -> Self {
-        Self {
-            require_ac_power: true,
-            require_network: true,
-            skip_on_metered_network: false,
-            allowed_networks: Vec::new(),
-        }
-    }
-}
-
-/// Per-event notification toggles.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct NotificationSettings {
-    pub on_error: bool,
-    pub on_warning: bool,
-    pub on_overdue: bool,
-    pub on_maintenance_failed: bool,
-    pub on_restic_update: bool,
-}
-
-impl Default for NotificationSettings {
-    fn default() -> Self {
-        Self {
-            on_error: true,
-            on_warning: true,
-            on_overdue: true,
-            on_maintenance_failed: true,
-            on_restic_update: true,
-        }
-    }
-}
-
-/// Default number of missed scheduled slots before a backup is marked overdue.
-pub(crate) const DEFAULT_OVERDUE_THRESHOLD: u32 = 2;
+use std::str::FromStr;
 
 /// Count specifier for retention rules (`--keep-daily 7` or `--keep-yearly unlimited`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -262,69 +93,165 @@ pub enum RetentionReach {
     Unlimited,
 }
 
-/// Days a `--keep-within` duration stands for (`y` = 365, `m` = 30, `d` = 1, `h` rounded up).
-fn within_days(raw: &str) -> u32 {
-    let mut total = 0u64;
-    let mut number = 0u64;
-    let mut hours = 0u64;
-    for c in raw.trim().chars() {
-        if let Some(digit) = c.to_digit(10) {
-            number = number.saturating_mul(10).saturating_add(u64::from(digit));
-            continue;
+/// Validated non-zero duration of a `--keep-within*` rule as restic reads it (`1y6m`, `30d`, `48h`).
+///
+/// Parsed once on construction or deserialization and consumed directly by validation, reach
+/// calculation, the retention editor, and simulation without re-parsing strings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ResticDuration {
+    years: i64,
+    months: i64,
+    days: i64,
+    hours: i64,
+}
+
+impl ResticDuration {
+    /// Parses a restic `--keep-within*` duration (`y`, `m`, `d`, `h` chunks, e.g. `48h`, `30d`, `1y6m`).
+    ///
+    /// Matches restic's own parser semantics (later chunks of the same unit overwrite earlier ones)
+    /// and rejects empty, malformed, overflowing, or zero durations.
+    pub fn parse(raw: &str) -> Result<Self, ModelError> {
+        let mut rest = raw.trim();
+        if rest.is_empty() {
+            return Err(ModelError::InvalidBackup(
+                "retention duration must not be empty".to_string(),
+            ));
         }
-        match c {
-            'y' => total = total.saturating_add(number.saturating_mul(365)),
-            'm' => total = total.saturating_add(number.saturating_mul(30)),
-            'd' => total = total.saturating_add(number),
-            'h' => hours = hours.saturating_add(number),
-            _ => {}
+        let mut years = 0i64;
+        let mut months = 0i64;
+        let mut days = 0i64;
+        let mut hours = 0i64;
+        while !rest.is_empty() {
+            let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+            if digits == 0 || digits >= rest.len() {
+                return Err(ModelError::InvalidBackup(format!(
+                    "invalid retention duration '{raw}': expected <number><y|m|d|h>"
+                )));
+            }
+            let num: i64 = rest[..digits].parse().map_err(|_| {
+                ModelError::InvalidBackup(format!("invalid number in duration '{raw}'"))
+            })?;
+            let unit = rest.as_bytes()[digits];
+            match unit {
+                b'y' => years = num,
+                b'm' => months = num,
+                b'd' => days = num,
+                b'h' => hours = num,
+                other => {
+                    return Err(ModelError::InvalidBackup(format!(
+                        "invalid duration unit '{}' in '{raw}': allowed units are y, m, d, h",
+                        other as char
+                    )));
+                }
+            }
+            rest = &rest[digits + 1..];
         }
-        number = 0;
+        Self::from_parts(years, months, days, hours).ok_or_else(|| {
+            ModelError::InvalidBackup(format!("retention duration '{raw}' must be greater than 0"))
+        })
     }
-    u32::try_from(total.saturating_add(hours.div_ceil(24))).unwrap_or(u32::MAX)
+
+    /// Constructs a [`ResticDuration`] from non-negative parts; returns `None` if negative or zero.
+    pub fn from_parts(years: i64, months: i64, days: i64, hours: i64) -> Option<Self> {
+        if years < 0 || months < 0 || days < 0 || hours < 0 {
+            return None;
+        }
+        if years == 0 && months == 0 && days == 0 && hours == 0 {
+            return None;
+        }
+        Some(Self {
+            years,
+            months,
+            days,
+            hours,
+        })
+    }
+
+    pub const fn years(self) -> i64 {
+        self.years
+    }
+
+    pub const fn months(self) -> i64 {
+        self.months
+    }
+
+    pub const fn days(self) -> i64 {
+        self.days
+    }
+
+    pub const fn hours(self) -> i64 {
+        self.hours
+    }
+
+    /// Days this duration stands for (`y` = 365, `m` = 30, `d` = 1, `h` rounded up).
+    pub fn as_days(self) -> u32 {
+        let total = self
+            .years
+            .cast_unsigned()
+            .saturating_mul(365)
+            .saturating_add(self.months.cast_unsigned().saturating_mul(30))
+            .saturating_add(self.days.cast_unsigned())
+            .saturating_add(self.hours.cast_unsigned().div_ceil(24));
+        u32::try_from(total).unwrap_or(u32::MAX)
+    }
+}
+
+impl fmt::Display for ResticDuration {
+    /// Canonical restic duration form: non-zero parts in `y`, `m`, `d`, `h` order (`1y6m`, `30d`).
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for (value, unit) in [
+            (self.years, 'y'),
+            (self.months, 'm'),
+            (self.days, 'd'),
+            (self.hours, 'h'),
+        ] {
+            if value != 0 {
+                write!(f, "{value}{unit}")?;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl FromStr for ResticDuration {
+    type Err = ModelError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Self::parse(s)
+    }
+}
+
+impl Serialize for ResticDuration {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
+}
+
+impl<'de> Deserialize<'de> for ResticDuration {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = String::deserialize(deserializer)?;
+        Self::parse(&raw).map_err(de::Error::custom)
+    }
+}
+
+fn deserialize_opt_duration<'de, D>(deserializer: D) -> Result<Option<ResticDuration>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let Some(raw) = Option::<String>::deserialize(deserializer)? else {
+        return Ok(None);
+    };
+    if raw.trim().is_empty() {
+        return Ok(None);
+    }
+    ResticDuration::parse(&raw)
+        .map(Some)
+        .map_err(de::Error::custom)
 }
 
 /// Validates a restic `--keep-within*` duration (`y`, `m`, `d`, `h` chunks, e.g. `48h`, `30d`, `1y6m`).
 pub fn validate_restic_duration(raw: &str) -> Result<String, ModelError> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return Err(ModelError::InvalidBackup(
-            "retention duration must not be empty".to_string(),
-        ));
-    }
-    let bytes = trimmed.as_bytes();
-    let mut i = 0;
-    let mut total_value: u64 = 0;
-    while i < bytes.len() {
-        let num_start = i;
-        while i < bytes.len() && bytes[i].is_ascii_digit() {
-            i += 1;
-        }
-        if i == num_start || i >= bytes.len() {
-            return Err(ModelError::InvalidBackup(format!(
-                "invalid retention duration '{raw}': expected <number><y|m|d|h>"
-            )));
-        }
-        let num_str = &trimmed[num_start..i];
-        let val: u64 = num_str.parse().map_err(|_| {
-            ModelError::InvalidBackup(format!("invalid number in duration '{raw}'"))
-        })?;
-        total_value = total_value.saturating_add(val);
-        let unit = bytes[i];
-        if !matches!(unit, b'y' | b'm' | b'd' | b'h') {
-            return Err(ModelError::InvalidBackup(format!(
-                "invalid duration unit '{}' in '{raw}': allowed units are y, m, d, h",
-                unit as char
-            )));
-        }
-        i += 1;
-    }
-    if total_value == 0 {
-        return Err(ModelError::InvalidBackup(format!(
-            "retention duration '{raw}' must be greater than 0"
-        )));
-    }
-    Ok(trimmed.to_string())
+    ResticDuration::parse(raw).map(|d| d.to_string())
 }
 
 /// Snapshot retention configuration (glossary: `RetentionPolicy`).
@@ -343,18 +270,42 @@ pub struct RetentionPolicy {
     pub keep_monthly: Option<KeepCount>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub keep_yearly: Option<KeepCount>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub keep_within: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub keep_within_hourly: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub keep_within_daily: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub keep_within_weekly: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub keep_within_monthly: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub keep_within_yearly: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_opt_duration"
+    )]
+    pub keep_within: Option<ResticDuration>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_opt_duration"
+    )]
+    pub keep_within_hourly: Option<ResticDuration>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_opt_duration"
+    )]
+    pub keep_within_daily: Option<ResticDuration>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_opt_duration"
+    )]
+    pub keep_within_weekly: Option<ResticDuration>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_opt_duration"
+    )]
+    pub keep_within_monthly: Option<ResticDuration>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_opt_duration"
+    )]
+    pub keep_within_yearly: Option<ResticDuration>,
 }
 
 impl Default for RetentionPolicy {
@@ -455,13 +406,13 @@ impl RetentionPolicy {
                 None => {}
             }
         }
-        for raw in by_duration.into_iter().flatten() {
-            days = days.max(Some(within_days(raw)));
+        for duration in by_duration.into_iter().flatten() {
+            days = days.max(Some(duration.as_days()));
         }
         days.map(RetentionReach::Days)
     }
 
-    /// Validates all retention counts/durations and ensures at least one active rule.
+    /// Validates all retention counts and ensures at least one active rule.
     pub fn validate(&self) -> Result<(), ModelError> {
         let counts = [
             ("keep_last", self.keep_last),
@@ -486,21 +437,14 @@ impl RetentionPolicy {
         }
 
         let durations = [
-            ("keep_within", &self.keep_within),
-            ("keep_within_hourly", &self.keep_within_hourly),
-            ("keep_within_daily", &self.keep_within_daily),
-            ("keep_within_weekly", &self.keep_within_weekly),
-            ("keep_within_monthly", &self.keep_within_monthly),
-            ("keep_within_yearly", &self.keep_within_yearly),
+            self.keep_within,
+            self.keep_within_hourly,
+            self.keep_within_daily,
+            self.keep_within_weekly,
+            self.keep_within_monthly,
+            self.keep_within_yearly,
         ];
-        for (_name, opt) in durations {
-            if let Some(raw) = opt
-                && !raw.trim().is_empty()
-            {
-                validate_restic_duration(raw)?;
-                active_rules += 1;
-            }
-        }
+        active_rules += durations.into_iter().flatten().count();
 
         if active_rules == 0 {
             return Err(ModelError::InvalidBackup(
@@ -530,20 +474,17 @@ impl RetentionPolicy {
         }
 
         let duration_flags = [
-            ("--keep-within", &self.keep_within),
-            ("--keep-within-hourly", &self.keep_within_hourly),
-            ("--keep-within-daily", &self.keep_within_daily),
-            ("--keep-within-weekly", &self.keep_within_weekly),
-            ("--keep-within-monthly", &self.keep_within_monthly),
-            ("--keep-within-yearly", &self.keep_within_yearly),
+            ("--keep-within", self.keep_within),
+            ("--keep-within-hourly", self.keep_within_hourly),
+            ("--keep-within-daily", self.keep_within_daily),
+            ("--keep-within-weekly", self.keep_within_weekly),
+            ("--keep-within-monthly", self.keep_within_monthly),
+            ("--keep-within-yearly", self.keep_within_yearly),
         ];
         for (flag, opt) in duration_flags {
-            if let Some(raw) = opt {
-                let trimmed = raw.trim();
-                if !trimmed.is_empty() {
-                    args.push(flag.to_string());
-                    args.push(trimmed.to_string());
-                }
+            if let Some(duration) = opt {
+                args.push(flag.to_string());
+                args.push(duration.to_string());
             }
         }
         args

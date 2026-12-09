@@ -164,16 +164,20 @@ fn ac_m7_511_3_destination_connect_extracted() {
 fn ac_m7_511_4_recovery_kit_rules_extracted() {
     let core_kit = read("core/src/keys/recovery_kit.rs");
     for sym in [
-        "pub fn split_user_host",
+        "KeyOwner",
         "pub fn kit_still_applies",
         "pub fn refuse_unseen_kit",
         "pub fn kit_to_replace",
     ] {
         assert!(
             core_kit.contains(sym),
-            "core/src/keys/recovery_kit.rs must define `{sym}`"
+            "core/src/keys/recovery_kit.rs must define or use `{sym}`"
         );
     }
+    assert!(
+        !core_kit.contains("fn split_user_host("),
+        "core/src/keys/recovery_kit.rs must use KeyOwner instead of split_user_host"
+    );
     let daemon_kit = read("daemon/src/service/recovery_kit.rs");
     assert!(
         daemon_kit.contains("kestic_core::keys::recovery_kit::")

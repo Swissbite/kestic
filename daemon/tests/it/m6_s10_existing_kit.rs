@@ -21,8 +21,7 @@ use common::{
 use kestic_core::keys::list::KeyList;
 use kestic_core::keys::recovery_kit::{KitBlock, KitHint, new_kit_passphrase};
 use kestic_core::model::{Destination, DestinationKind};
-use kestic_core::restic::SECRET_KIND_REPO;
-use kestic_core::secrets::{SecretStore, SecretValue};
+use kestic_core::secrets::{SecretKind, SecretStore, SecretValue};
 use kestic_daemon::dbus_api::{
     DaemonStateDto, KESTIC_INTERFACE_V1, KESTIC_OBJECT_PATH, KitActivation,
 };
@@ -83,7 +82,11 @@ fn key_ids(restic: &Path, repo: &Path, password: &str, work: &Path) -> Vec<Strin
         .expect("run restic");
     fs::remove_file(&file).expect("remove password file");
     let list = KeyList::parse(&String::from_utf8_lossy(&out.stdout)).expect("key list");
-    let mut ids: Vec<String> = list.entries().iter().map(|e| e.id.clone()).collect();
+    let mut ids: Vec<String> = list
+        .entries()
+        .iter()
+        .map(|e| e.id.as_str().to_owned())
+        .collect();
     ids.sort();
     ids
 }
@@ -294,8 +297,8 @@ fn ac_m6_10_3_tray_kit_disabled_with_reason() {
 
             common::isolated_secret_store()
                 .set_secret(
-                    dest.id.as_str(),
-                    SECRET_KIND_REPO,
+                    &dest.id,
+                    &SecretKind::Repo,
                     &SecretValue::from_str_secret(strong_password()),
                 )
                 .expect("overwrite the stored password");

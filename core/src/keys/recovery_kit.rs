@@ -10,7 +10,7 @@
 //! generator (`getrandom`).
 
 use crate::keys::flow_types::{ExpectedRole, RemovalRefusal, recovery_key_removable};
-use crate::keys::list::KeyList;
+use crate::keys::list::{KeyId, KeyList, KeyOwner};
 use crate::keys::password::{
     MAX_PASSWORD_BYTES, PasswordProblem as EntryPasswordProblem, check_password,
 };
@@ -615,9 +615,8 @@ pub fn save_kit_hint_snoozes(state_dir: &Path, snoozes: &KitHintSnoozes) -> std:
 /// The recorded recovery key a renewal replaces, with the role it is checked against.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OldKit {
-    pub id: String,
-    pub user_name: String,
-    pub host_name: String,
+    pub id: KeyId,
+    pub owner: KeyOwner,
     pub created: String,
 }
 
@@ -625,8 +624,7 @@ impl OldKit {
     /// Expected role of this key for `key remove`.
     pub fn role(&self) -> ExpectedRole<'_> {
         ExpectedRole::RecoveryKey {
-            user_name: &self.user_name,
-            host_name: &self.host_name,
+            owner: &self.owner,
             created: &self.created,
         }
     }
@@ -635,7 +633,7 @@ impl OldKit {
     pub fn pending(&self) -> PendingKeyRemoval {
         PendingKeyRemoval {
             key_id: self.id.clone(),
-            user_host: format!("{}@{}", self.user_name, self.host_name),
+            owner: self.owner.clone(),
             created: self.created.clone(),
         }
     }
@@ -645,7 +643,7 @@ impl OldKit {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum KitReplaceError {
     /// Another old recovery key is still marked as due for removal.
-    OldKitPending(String),
+    OldKitPending(KeyId),
     /// The recorded kit is missing user, host, or creation time metadata.
     MissingKitMetadata,
     /// `recovery_key_removable` refused the recorded key.
@@ -657,11 +655,6 @@ pub enum KitReplaceError {
 pub struct UnseenKitError {
     pub expected: String,
     pub recorded: String,
-}
-
-/// Splits a recorded `user@host` at its last `@` (a host name has none).
-pub fn split_user_host(user_host: &str) -> Option<(&str, &str)> {
-    user_host.rsplit_once('@')
 }
 
 /// Whether the key created for `original` may still be recorded: the destination exists and
@@ -693,24 +686,20 @@ pub fn kit_to_replace(
     let Some(active) = dest.active_recovery_kit() else {
         return Ok(None);
     };
-    let kit = active.key_id.as_str();
-    if keys.get(kit).is_none() {
+    let kit = &active.key_id;
+    if keys.get(kit.as_str()).is_none() {
         return Ok(None);
     }
     if let Some(pending) = pending_removal {
         return Err(KitReplaceError::OldKitPending(pending.key_id.clone()));
     }
-    let recorded = active.user_host.as_deref().and_then(split_user_host);
-    let (Some((user_name, host_name)), Some(created)) = (recorded, active.created.as_deref())
-    else {
+    let (Some(owner), Some(created)) = (active.owner.as_ref(), active.created.as_deref()) else {
         return Err(KitReplaceError::MissingKitMetadata);
     };
-    recovery_key_removable(keys, kit, user_name, host_name, created)
-        .map_err(KitReplaceError::RemovalRefused)?;
+    recovery_key_removable(keys, kit, owner, created).map_err(KitReplaceError::RemovalRefused)?;
     Ok(Some(OldKit {
-        id: kit.to_owned(),
-        user_name: user_name.to_owned(),
-        host_name: host_name.to_owned(),
+        id: kit.clone(),
+        owner: owner.clone(),
         created: created.to_owned(),
     }))
 }

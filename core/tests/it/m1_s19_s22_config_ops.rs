@@ -15,7 +15,7 @@ use kestic_core::config::{AppConfig, ConfigError, save_config};
 use kestic_core::destination::remove_destination_secrets;
 use kestic_core::model::{Backup, BackupId, Destination, DestinationId, DestinationKind, Source};
 use kestic_core::restic::{ResticCommandSpec, run_restic};
-use kestic_core::secrets::{FileSecretStore, SecretStore, SecretValue};
+use kestic_core::secrets::{FileSecretStore, SecretKind, SecretStore, SecretValue};
 use kestic_core::snapshot::ResticSnapshot;
 use kestic_test_support::password::strong_password;
 use std::fs;
@@ -164,7 +164,9 @@ fn ac_m1_19_3_remove_unused_destination_deletes_secrets_keeps_repo() {
         };
         save_config(&cfg_path, &cfg).expect("save config");
         assert_eq!(
-            rig.store.get_secret(dest.id.as_str(), "repo").expect("get"),
+            rig.store
+                .get_secret(&dest.id, &SecretKind::Repo)
+                .expect("get"),
             Some(pw)
         );
 
@@ -179,13 +181,13 @@ fn ac_m1_19_3_remove_unused_destination_deletes_secrets_keeps_repo() {
         assert!(reloaded.destination(&dest.id).is_none());
         assert_eq!(
             rig.store
-                .get_secret(dest.id.as_str(), "repo")
+                .get_secret(&dest.id, &SecretKind::Repo)
                 .expect("get repo"),
             None
         );
         assert_eq!(
             rig.store
-                .get_secret(dest.id.as_str(), "rest")
+                .get_secret(&dest.id, &SecretKind::Rest)
                 .expect("get rest"),
             None
         );
@@ -287,7 +289,7 @@ fn ac_m1_19_5_aborting_removal_leaves_config_and_secrets_untouched() {
     .expect("backup");
     let pw = SecretValue::from_str_secret(strong_password());
     store
-        .set_secret(dest.id.as_str(), "repo", &pw)
+        .set_secret(&dest.id, &SecretKind::Repo, &pw)
         .expect("set secret");
 
     let cfg = AppConfig {
@@ -312,7 +314,7 @@ fn ac_m1_19_5_aborting_removal_leaves_config_and_secrets_untouched() {
         "(a) config.toml still holds the backup"
     );
     assert_eq!(
-        store.get_secret(dest.id.as_str(), "repo").expect("get"),
+        store.get_secret(&dest.id, &SecretKind::Repo).expect("get"),
         Some(pw),
         "(b) secret store unchanged"
     );
@@ -326,7 +328,7 @@ fn ac_m1_19_5_aborting_removal_leaves_config_and_secrets_untouched() {
         "control: the commit rewrites config.toml"
     );
     assert_eq!(
-        store.get_secret(dest.id.as_str(), "repo").expect("get"),
+        store.get_secret(&dest.id, &SecretKind::Repo).expect("get"),
         None,
         "control: the commit deletes the secret"
     );
@@ -433,7 +435,7 @@ fn ac_m1_22_1_reassign_backup_starts_fresh_chain_on_b_keeps_snapshots_on_a() {
                 "cat",
                 "--no-lock",
                 "snapshot",
-                &snaps_b[0].id,
+                snaps_b[0].id.as_str(),
             ])
             .env("RESTIC_PASSWORD", &pw_b)
             .env("RESTIC_CACHE_DIR", &cache_dir)
@@ -500,15 +502,15 @@ fn ac_m1_22_2_old_destination_a_can_be_removed_after_reassign() {
 
     store
         .set_secret(
-            dest_a.id.as_str(),
-            "repo",
+            &dest_a.id,
+            &SecretKind::Repo,
             &SecretValue::from_str_secret(strong_password()),
         )
         .expect("set a");
     store
         .set_secret(
-            dest_b.id.as_str(),
-            "repo",
+            &dest_b.id,
+            &SecretKind::Repo,
             &SecretValue::from_str_secret(strong_password()),
         )
         .expect("set b");
@@ -543,10 +545,13 @@ fn ac_m1_22_2_old_destination_a_can_be_removed_after_reassign() {
         reloaded.backup(&bk.id).expect("bk").destination_id,
         dest_b.id
     );
-    assert_eq!(store.get_secret(dest_a.id.as_str(), "repo").unwrap(), None);
+    assert_eq!(
+        store.get_secret(&dest_a.id, &SecretKind::Repo).unwrap(),
+        None
+    );
     assert!(
         store
-            .get_secret(dest_b.id.as_str(), "repo")
+            .get_secret(&dest_b.id, &SecretKind::Repo)
             .unwrap()
             .is_some()
     );

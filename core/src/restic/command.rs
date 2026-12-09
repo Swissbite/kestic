@@ -479,7 +479,7 @@ pub(super) fn resolve_restic_secrets(
     let mut backend = BackendCredentials::none();
     let mut repo_password_for_redaction: Option<SecretValue> = None;
     if let Some(store) = secret_store {
-        if let Some(pw) = store.get_secret(destination.id.as_str(), SECRET_KIND_REPO)? {
+        if let Some(pw) = store.get_secret(&destination.id, &crate::secrets::SecretKind::Repo)? {
             repo_password_for_redaction = Some(pw);
         }
         backend = BackendCredentials::load_stored(destination, store)?;
@@ -490,7 +490,7 @@ pub(super) fn resolve_restic_secrets(
     {
         return Err(ResticRunError::MissingBackendSecret {
             destination: destination.id.clone(),
-            kind,
+            kind: kind.key_name().into_owned(),
         });
     }
     Ok(ResolvedRunSecrets {

@@ -12,9 +12,9 @@ use kestic_core::destination::credentials::BackendCredentials;
 use kestic_core::destination::{DestinationSetupMode, setup_destination};
 use kestic_core::model::{
     Backup, Destination, DestinationKind, ExcludeRules, KeepCount, ResticProvider, RetentionPolicy,
-    Schedule, Source,
+    Schedule, Source, TimeOfDay,
 };
-use kestic_core::secrets::{SecretStore, SecretValue};
+use kestic_core::secrets::{SecretKind, SecretStore, SecretValue};
 use kestic_test_support::password::assert_no_secret;
 use kestic_test_support::repo_template::copy_template_repo;
 use std::fs;
@@ -56,14 +56,14 @@ fn ac_m1_02_1_and_02_2_config_toml_roundtrip_contains_no_secrets() {
     .expect("set up REST destination");
     assert_eq!(
         rig.store
-            .get_secret(dest.id.as_str(), "repo")
+            .get_secret(&dest.id, &SecretKind::Repo)
             .expect("get repo secret"),
         Some(SecretValue::from_str_secret(&repo.password)),
         "precondition: the repository password went through the secret store"
     );
     assert_eq!(
         rig.store
-            .get_secret(dest.id.as_str(), "rest")
+            .get_secret(&dest.id, &SecretKind::Rest)
             .expect("get rest secret"),
         Some(SecretValue::from_str_secret(server.password())),
         "precondition: the REST password went through the secret store"
@@ -77,8 +77,7 @@ fn ac_m1_02_1_and_02_2_config_toml_roundtrip_contains_no_secrets() {
         ..ExcludeRules::default()
     };
     backup.schedule = Schedule::Daily {
-        hour: 21,
-        minute: 30,
+        time: TimeOfDay::new(21, 30).expect("valid time"),
     };
     backup.retention = RetentionPolicy {
         keep_daily: Some(KeepCount::Count(7)),

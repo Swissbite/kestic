@@ -8,7 +8,7 @@
 use crate::adopt::has_other_host;
 use crate::destination::DestinationSetupMode;
 use crate::destination::credentials::BackendCredentials;
-use crate::keys::list::{KeyEntry, KeyList};
+use crate::keys::list::{KeyEntry, KeyId, KeyList};
 use crate::keys::password::{PasswordProblem, check_password};
 use crate::meta_snapshot::MetaDocument;
 use crate::model::{
@@ -116,7 +116,7 @@ pub fn apply_key_add_connect_invariants(
             ActiveRecoveryKit {
                 key_id: entry.id.clone(),
                 created: Some(entry.created.clone()),
-                user_host: Some(entry.user_host()),
+                owner: Some(entry.owner.clone()),
             },
             None,
         );
@@ -130,7 +130,7 @@ pub fn apply_key_add_connect_invariants(
 pub fn is_recovery_key_in_meta(meta_docs: &[MetaDocument], current_key_id: &str) -> bool {
     meta_docs
         .iter()
-        .any(|d| d.keys.recovery_key_id.as_deref() == Some(current_key_id))
+        .any(|d| d.keys.recovery_key_id.as_ref().map(KeyId::as_str) == Some(current_key_id))
 }
 
 /// Chooses the connect path: adding a new daily key when connecting with a recovery passphrase or
@@ -151,7 +151,7 @@ pub fn eligible_old_daily_candidate(
     recovery_key_id: &str,
 ) -> Option<KeyEntry> {
     let old = candidate?;
-    if old.id == new_daily_key_id || old.id == recovery_key_id {
+    if old.id.as_str() == new_daily_key_id || old.id.as_str() == recovery_key_id {
         return None;
     }
     Some(old)
@@ -210,7 +210,7 @@ pub fn missing_login(creds: &BackendCredentials, kind: &DestinationKind) -> Opti
         kind,
         DestinationKind::S3 { .. } | DestinationKind::Generic { .. }
     ) {
-        creds.first_missing(kind)
+        creds.first_missing(kind).map(|k| k.key_name().into_owned())
     } else {
         None
     }
