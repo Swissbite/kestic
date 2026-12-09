@@ -50,7 +50,7 @@ fn back_up(rig: &M3Rig, id: &BackupId, what: &str) {
             && summary
                 .last_run
                 .as_ref()
-                .is_some_and(|run| run.status == RunStatus::Ok)
+                .is_some_and(|run| run.status() == RunStatus::Ok)
     });
 }
 

@@ -39,7 +39,7 @@ pub(crate) fn localized_last_error(summary: &BackupSummaryDto) -> String {
     let is_warning = summary
         .last_run
         .as_ref()
-        .is_some_and(|r| r.status == RunStatus::Warning);
+        .is_some_and(|r| r.status() == RunStatus::Warning);
     match summary.error_kind {
         Some(kind) => tr(&kind.message(summary.error_exit_code, is_warning)),
         None if is_warning => String::new(),
@@ -110,7 +110,7 @@ pub(crate) fn format_backup_status(
 
     if summary.has_error
         && let Some(run) = &summary.last_run
-        && run.status == RunStatus::Error
+        && run.status() == RunStatus::Error
     {
         let cause = localized_last_error(summary);
         let text = i18n("Failed: %1").subs(&[&cause]);
@@ -186,7 +186,7 @@ pub(crate) fn format_backup_status(
     }
 
     if let Some(run) = &summary.last_run {
-        match run.status {
+        match run.status() {
             RunStatus::Error => {
                 let cause = localized_last_error(summary);
                 let text = i18n("Failed: %1").subs(&[&cause]);
@@ -206,7 +206,10 @@ pub(crate) fn format_backup_status(
                 return (text, "state-warning".to_string(), "neutral".to_string());
             }
             RunStatus::Ok => {
-                let rel = format_relative_time(run.finished_at.unwrap_or(run.started_at), now);
+                let rel = format_relative_time(
+                    run.finished_at().unwrap_or_else(|| run.started_at()),
+                    now,
+                );
                 let text = i18n("Backed up · %1").subs(&[&rel]);
                 return (text, "state-ok".to_string(), "positive".to_string());
             }
@@ -219,7 +222,7 @@ pub(crate) fn format_backup_status(
             }
             RunStatus::Interrupted => {
                 return (
-                    interrupted_status_text(run.interruption_reason),
+                    interrupted_status_text(run.interruption_reason()),
                     "state-offline".to_string(),
                     "text".to_string(),
                 );
@@ -257,7 +260,7 @@ pub(crate) fn backup_status_tooltip(summary: &BackupSummaryDto, status_icon: &st
     }
     match status_icon {
         "state-ok" => summary.last_run.as_ref().map_or_else(String::new, |run| {
-            format_exact_time(run.finished_at.unwrap_or(run.started_at))
+            format_exact_time(run.finished_at().unwrap_or_else(|| run.started_at()))
         }),
         "alarm-symbolic" => format_exact_unix(summary.last_success_at_unix),
         _ => String::new(),
@@ -359,7 +362,7 @@ pub(crate) fn format_run_kind_name(
     backup_name: Option<&str>,
     dest_name: &str,
 ) -> String {
-    match &run.kind {
+    match run.kind() {
         RunKind::Backup { .. } => {
             backup_name.map_or_else(|| GuiText::DeletedBackup.text(), ToOwned::to_owned)
         }
@@ -367,7 +370,7 @@ pub(crate) fn format_run_kind_name(
         RunKind::Restore { .. } => i18n("Restore %1").subs(&[backup_name.unwrap_or(dest_name)]),
         RunKind::Meta { backup_id } => {
             if backup_id.is_some() {
-                if run.status == RunStatus::Ok {
+                if run.status() == RunStatus::Ok {
                     i18n("Backup description saved").to_string()
                 } else {
                     i18n("Backup description").to_string()

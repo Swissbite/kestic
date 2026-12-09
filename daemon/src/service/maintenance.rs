@@ -277,7 +277,7 @@ fn run_destination_maintenance_internal(
         }
     };
 
-    let run_id_str = launched.run.id.as_str().to_string();
+    let run_id_str = launched.run.id().as_str().to_string();
     let shared_worker = Arc::clone(shared);
     thread::spawn(move || {
         let _run_lease = run_lease;
@@ -371,7 +371,7 @@ fn execute_maintenance_worker(args: MaintenanceWorkerArgs) {
         &cancel,
     );
 
-    let run_id = run.id.clone();
+    let run_id = run.id().clone();
     let runtime = ctx.deps.runtime(&resolved);
 
     let secrets_owned = load_dest_secrets(&ctx.dest, ctx.deps.secret_store.as_ref());
@@ -404,7 +404,7 @@ fn execute_maintenance_worker(args: MaintenanceWorkerArgs) {
 
     let interruption = shared_worker.lock_unpoisoned().run_interruption(&run_id);
 
-    run.log_path = {
+    let log_path = {
         let guard = shared_worker.lock_unpoisoned();
         match guard
             .history
@@ -417,6 +417,7 @@ fn execute_maintenance_worker(args: MaintenanceWorkerArgs) {
             }
         }
     };
+    run.set_log_path(log_path);
 
     let status = if interruption.is_some() {
         RunStatus::Interrupted
@@ -429,21 +430,34 @@ fn execute_maintenance_worker(args: MaintenanceWorkerArgs) {
     } else {
         RunStatus::Ok
     };
-    if let Some(cause) = interruption {
-        run.interruption_reason = Some(cause.reason());
-        run.summary_message = Some(cause.summary());
-    } else if run.summary_message.is_none() {
-        run.summary_message = ops.failure_detail.take();
+    let interruption_reason = if let Some(cause) = interruption {
+        run.set_summary_message(Some(cause.summary()));
+        Some(cause.reason())
+    } else {
+        if run.summary_message().is_none() {
+            run.set_summary_message(ops.failure_detail.take());
+        }
+        None
+    };
+    let _ = run.set_maintenance_stats(std::mem::take(&mut ops.stats));
+    let clock = ctx.deps.clock.as_ref();
+    let res = match status {
+        RunStatus::Ok => run.finish_ok(clock, Some(ops.last_exit)),
+        RunStatus::Warning => run.finish_warning(clock, Some(ops.last_exit), ops.error_kind),
+        RunStatus::Error => run.finish_error(clock, Some(ops.last_exit), ops.error_kind),
+        RunStatus::Cancelled => run.finish_cancelled(clock, Some(ops.last_exit)),
+        RunStatus::Interrupted => {
+            run.finish_interrupted(clock, Some(ops.last_exit), interruption_reason)
+        }
+        RunStatus::Pending | RunStatus::Running => Ok(()),
+    };
+    if let Err(err) = res {
+        eprintln!("kestic-daemon: unexpected maintenance run state transition: {err}");
     }
-    if matches!(status, RunStatus::Error | RunStatus::Warning) {
-        run.error_kind = ops.error_kind;
-    }
-    run.maintenance = Some(std::mem::take(&mut ops.stats));
-    run.finish(ctx.deps.clock.as_ref(), status, Some(ops.last_exit));
 
     if let Some(jv) = supervision.job_view.take() {
         let jv_code = if status == RunStatus::Ok { 0 } else { 1 };
-        let _ = jv.terminate(jv_code, run.summary_message.as_deref().unwrap_or(""));
+        let _ = jv.terminate(jv_code, run.summary_message().unwrap_or(""));
     }
 
     finalize_maintenance_run_state(MaintenanceFinalizeInput {
@@ -577,7 +591,7 @@ fn run_single_maintenance_step(
 ) {
     match res {
         Ok(step_res) => {
-            run.commands.push(step_res.command_record.clone());
+            run.push_command(step_res.command_record.clone());
             out.combined_logs.extend(step_res.timed_log_lines());
             out.last_exit = step_res.exit_code;
             if !is_prune {
@@ -655,7 +669,7 @@ fn finalize_maintenance_run_state(input: MaintenanceFinalizeInput<'_>) {
         logind_sleep_guard,
         conn_opt,
     } = input;
-    let run_id = run.id.clone();
+    let run_id = run.id().clone();
     let (state_dto, notif_settings, maint_backoff_attempt) = {
         let mut guard = shared_worker.lock_unpoisoned();
         guard.claims.active_runs.remove(&run_id);
@@ -707,15 +721,14 @@ pub(super) fn notify_maintenance_failed(
 ) {
     let summary = i18n(kestic_i18n::messages::MAINTENANCE_FAILED).subs(&[dest_name]);
     let body = run
-        .summary_message
-        .clone()
-        .unwrap_or_else(|| i18n("Maintenance failed").to_string());
+        .summary_message()
+        .map_or_else(|| i18n("Maintenance failed").to_string(), str::to_owned);
     let _ = send_configured_notification(
         notif_settings,
         KesticEvent::MaintenanceFailed,
         &summary,
         &body,
-        &maintenance_actions(run.id.as_str()),
+        &maintenance_actions(run.id().as_str()),
     );
 }
 
@@ -840,7 +853,7 @@ fn collect_start_all_entries(shared: &Arc<Mutex<DaemonCore>>) -> Vec<StartAllEnt
                     .iter()
                     .find(|r| {
                         r.is_backup_run_of(&s.backup.id)
-                            && !matches!(r.status, RunStatus::Pending | RunStatus::Running)
+                            && !matches!(r.status(), RunStatus::Pending | RunStatus::Running)
                     })
                     .is_some_and(|r| {
                         run_blocks_schedule(
@@ -1035,9 +1048,9 @@ fn record_start_all_pending_and_skipped(
                     if let Ok(mut meta_run) =
                         Run::new_meta(guard.clock.as_ref(), backup.destination_id.clone(), None)
                     {
-                        meta_run.summary_message =
-                            Some(i18n("%1: %2").subs(&[&backup.name, &note]));
-                        meta_run.finish(guard.clock.as_ref(), RunStatus::Warning, None);
+                        meta_run
+                            .set_summary_message(Some(i18n("%1: %2").subs(&[&backup.name, &note])));
+                        let _ = meta_run.finish_warning(guard.clock.as_ref(), None, None);
                         let _ = guard.upsert_run_cached(&meta_run, &[]);
                     }
                 }

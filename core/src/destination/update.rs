@@ -16,7 +16,7 @@ use crate::destination::{
     check_existing_repository_with_delivery, local,
 };
 use crate::keys::password::{PasswordProblem, check_password};
-use crate::model::{Destination, DestinationKind, ResticProvider};
+use crate::model::{Destination, DestinationKind, DestinationSecretRefs, ResticProvider};
 use crate::provider::{ResticProviderError, resolve_and_check_in};
 use crate::restic::{ResticRuntime, SECRET_KIND_REPO};
 use crate::secrets::{InMemorySecretStore, SecretError, SecretStore};
@@ -176,14 +176,16 @@ pub fn validate_update_password(
     }
 }
 
-/// Copies daemon-owned destination fields (`maintenance`, `recovery_kit`, `read_only`,
-/// `password_via_env`) onto `updated` before saving: a newly initialized repository clears
-/// kit/read-only/env-password flags, while a regular edit preserves them from `current`.
+/// Copies daemon-owned destination fields (`secrets`, `maintenance`, `recovery_kit`, `read_only`,
+/// `password_via_env`) onto `updated` before saving: `secrets` are always derived canonically from
+/// `updated`'s ID and kind; a newly initialized repository clears kit/read-only/env-password
+/// flags, while a regular edit preserves them from `current`.
 pub fn apply_destination_edit(
     current: &Destination,
     updated: &mut Destination,
     new_repository: bool,
 ) {
+    updated.secrets = DestinationSecretRefs::for_destination(&updated.id, &updated.kind);
     updated.maintenance = current.maintenance.clone();
     if new_repository {
         updated.clear_recovery_kit();

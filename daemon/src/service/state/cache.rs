@@ -8,7 +8,7 @@
 use super::{BLOCKING_PROBE_RETRY_SECS, DaemonCore, ProbeTuple};
 use crate::dbus_api::DestinationAvailabilityDto;
 use kestic_core::config::AppConfig;
-use kestic_core::model::{BackupId, DestinationId, Run, RunId, RunKind, RunStatus};
+use kestic_core::model::{BackupId, DestinationId, Run, RunId, RunStatus};
 use kestic_core::mount::SourceCheckResult;
 use kestic_core::run::history::{
     BackupRuntimeState, DestinationMaintenanceState, HistoryError, PauseState, RunHistory,
@@ -222,11 +222,9 @@ impl StateCaches {
 
     /// Whether the run cache holds a `Pending` backup entry for `backup_id`.
     pub(in crate::service) fn has_pending_backup_run(&self, backup_id: &BackupId) -> bool {
-        self.runs.iter().any(|r| {
-            r.backup_id() == Some(backup_id)
-                && matches!(r.kind, RunKind::Backup { .. })
-                && r.status == RunStatus::Pending
-        })
+        self.runs
+            .iter()
+            .any(|r| r.is_backup_run_of(backup_id) && r.status() == RunStatus::Pending)
     }
 
     /// Upserts `run` into SQLite and keeps the sorted in-memory `runs` cache synchronized.
@@ -240,16 +238,16 @@ impl StateCaches {
         if let Some(existing) = self
             .runs
             .iter_mut()
-            .find(|r| r.id == run.id && r.started_at == run.started_at)
+            .find(|r| r.id() == run.id() && r.started_at() == run.started_at())
         {
             *existing = run.clone();
             return Ok(());
         }
-        self.runs.retain(|r| r.id != run.id);
+        self.runs.retain(|r| r.id() != run.id());
         let insert_idx = self
             .runs
             .iter()
-            .position(|r| r.started_at <= run.started_at)
+            .position(|r| r.started_at() <= run.started_at())
             .unwrap_or(self.runs.len());
         self.runs.insert(insert_idx, run.clone());
         Ok(())
@@ -266,7 +264,7 @@ impl StateCaches {
         }
         history.delete_pending_runs_for_backup(backup_id)?;
         self.runs
-            .retain(|r| !(r.is_backup_run_of(backup_id) && r.status == RunStatus::Pending));
+            .retain(|r| !(r.is_backup_run_of(backup_id) && r.status() == RunStatus::Pending));
         Ok(())
     }
 

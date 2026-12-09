@@ -9,7 +9,7 @@ use common::execute_backup;
 use kestic_test_support::config::load_config;
 
 use kestic_core::config::{AppConfig, save_config};
-use kestic_core::model::{Backup, Run, RunStatus, Source};
+use kestic_core::model::{Backup, Run, Source};
 use kestic_core::run::history::RunHistory;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -139,7 +139,7 @@ fn ac_m1_q1_non_root_and_real_home_directories_stay_untouched() {
 
     let mut history = RunHistory::open(&state_dir).expect("open isolated history");
     let mut run = Run::new_backup(clock, &backup).expect("run");
-    run.finish(clock, RunStatus::Ok, Some(0));
+    run.finish_ok(clock, Some(0)).expect("finish ok");
     history.upsert_run(&run, &[]).expect("upsert run");
 
     let after: Vec<PathSnapshot> = guarded_paths.iter().map(|p| snapshot_path(p)).collect();

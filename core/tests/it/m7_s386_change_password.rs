@@ -13,6 +13,7 @@ use crate::common;
 use common::key_flow_fake::{FakeRig, STORED, id, secret};
 use kestic_core::clock::FakeClock;
 use kestic_core::destination::connect::normalize_new_destination_fields;
+use kestic_core::destination::input::DestinationInput;
 use kestic_core::destination::update::apply_destination_edit;
 use kestic_core::keys::files::KeyRuntimeDir;
 use kestic_core::keys::flow::{
@@ -609,11 +610,47 @@ fn ac_m7_386_5_destination_edit_and_connect_handle_daily_key_pending_removal() {
     );
 
     let mut forged = current.clone();
-    forged.daily_key_pending_removal = Some(pending);
+    forged.daily_key_pending_removal = Some(pending.clone());
     normalize_new_destination_fields(&mut forged);
     assert_eq!(
         forged.daily_key_pending_removal, None,
         "(b) forged daily_key_pending_removal cleared on new destination"
+    );
+
+    // Wire compatibility + DestinationInput separation (#503): full Destination round-trips
+    // `daily_key_pending_removal`, while `DestinationInput` strips it on new destinations and
+    // preserves/clears it via `apply_to_existing`.
+    let wire_json = serde_json::to_string(&current).expect("serialize Destination");
+    let roundtrip: Destination = serde_json::from_str(&wire_json).expect("deserialize Destination");
+    assert_eq!(
+        roundtrip.daily_key_pending_removal,
+        Some(pending.clone()),
+        "(b) Destination wire round-trip preserves daily_key_pending_removal"
+    );
+    let input: DestinationInput =
+        serde_json::from_str(&wire_json).expect("deserialize DestinationInput");
+    let fresh = input
+        .clone()
+        .into_new_destination()
+        .expect("into_new_destination");
+    assert_eq!(
+        fresh.daily_key_pending_removal, None,
+        "(b) DestinationInput ignores forged daily_key_pending_removal"
+    );
+    let edited_same = input
+        .apply_to_existing(&current, false)
+        .expect("apply_to_existing same repo");
+    assert_eq!(
+        edited_same.daily_key_pending_removal,
+        Some(pending),
+        "(b) DestinationInput::apply_to_existing(false) preserves daily_key_pending_removal"
+    );
+    let edited_new = input
+        .apply_to_existing(&current, true)
+        .expect("apply_to_existing new repo");
+    assert_eq!(
+        edited_new.daily_key_pending_removal, None,
+        "(b) DestinationInput::apply_to_existing(true) clears daily_key_pending_removal"
     );
 }
 

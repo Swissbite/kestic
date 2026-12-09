@@ -18,7 +18,7 @@ use kestic_core::keys::recovery_kit::{
     refuse_unseen_kit, split_user_host,
 };
 use kestic_core::keys::secret_text::SecretText;
-use kestic_core::model::{Destination, DestinationId, PendingKeyRemoval};
+use kestic_core::model::{ActiveRecoveryKit, Destination, DestinationId, PendingKeyRemoval};
 use kestic_core::provider::{ResolvedRestic, resolve_and_check_in};
 use kestic_core::restic::gate::{ReadLease, ResticBinaryGate};
 use kestic_core::sync::LockUnpoisoned;
@@ -81,7 +81,7 @@ impl Drop for KeyFlowMark {
                 .ephemeral
                 .pending_restores
                 .iter()
-                .any(|p| p.run.destination_id == self.dest_id);
+                .any(|p| p.run.destination_id() == &self.dest_id);
             let queued_backups = !guard.ephemeral.queued_backups.is_empty();
             (pending_restore, queued_backups)
         };
@@ -214,7 +214,7 @@ fn select_kit_to_replace(
         .lock_unpoisoned()
         .config
         .destination(&dest.id)
-        .and_then(|d| d.recovery_kit_pending_removal.clone());
+        .and_then(|d| d.pending_kit_removal().cloned());
     kit_to_replace(dest, keys, pending.as_ref()).map_err(map_replace_err)
 }
 
@@ -397,13 +397,12 @@ fn clear_pending_removal(shared: &Arc<Mutex<DaemonCore>>, dest: &Destination, ke
         return;
     };
     if target
-        .recovery_kit_pending_removal
-        .as_ref()
+        .pending_kit_removal()
         .is_none_or(|p| p.key_id != key_id)
     {
         return;
     }
-    target.recovery_kit_pending_removal = None;
+    target.clear_pending_kit_removal();
     if let Err(e) = guard.persist_config(next) {
         eprintln!(
             "kestic-daemon: the removed key of destination {} is still recorded: {e}",
@@ -429,12 +428,14 @@ fn record_kit(
     }
     let mut next = guard.config.clone();
     if let Some(target) = next.destinations.iter_mut().find(|d| d.id == dest.id) {
-        target.recovery_kit_key_id = Some(entry.id.clone());
-        target.recovery_kit_created = Some(entry.created.clone());
-        target.recovery_kit_user_host = Some(entry.user_host());
-        if pending.is_some() {
-            target.recovery_kit_pending_removal = pending;
-        }
+        target.set_active_recovery_kit(
+            ActiveRecoveryKit {
+                key_id: entry.id.clone(),
+                created: Some(entry.created.clone()),
+                user_host: Some(entry.user_host()),
+            },
+            pending,
+        );
     }
     guard.persist_config(next).map_err(|e| {
         KesticServiceErr::KeyFlowFailed(
@@ -457,7 +458,7 @@ fn left_over_key(dir: &KeyRuntimeDir, dest: &Destination) -> Option<String> {
             ) && !record.owner_runs()
         })
         .and_then(|record| record.new_id)
-        .filter(|new_id| Some(new_id.as_str()) != dest.recovery_kit_key_id.as_deref())
+        .filter(|new_id| Some(new_id.as_str()) != dest.recovery_kit_key())
 }
 
 /// Records `entry`, a key a flow added but could not record as the kit, as an old recovery key
@@ -472,7 +473,7 @@ fn record_pending_removal(
     let Some(current) = guard.config.destination(&dest.id) else {
         return false;
     };
-    match &current.recovery_kit_pending_removal {
+    match current.pending_kit_removal() {
         Some(pending) if pending.key_id == entry.id => return true,
         Some(_) => return false,
         None if !kit_still_applies(dest, Some(current)) => return false,
@@ -480,7 +481,7 @@ fn record_pending_removal(
     }
     let mut next = guard.config.clone();
     if let Some(target) = next.destinations.iter_mut().find(|d| d.id == dest.id) {
-        target.recovery_kit_pending_removal = Some(PendingKeyRemoval {
+        target.set_pending_kit_removal(PendingKeyRemoval {
             key_id: entry.id.clone(),
             user_host: entry.user_host(),
             created: entry.created.clone(),
@@ -541,7 +542,7 @@ pub(super) fn inspect_key_flow_files(shared: &Arc<Mutex<DaemonCore>>) {
         }
         let kit = config
             .destination(&found.destination)
-            .and_then(|d| d.recovery_kit_key_id.as_deref());
+            .and_then(Destination::recovery_kit_key);
         let finished = match record {
             Some(rec) if rec.kind == FlowKind::ConnectRecoveryPassphrase => {
                 config.destination(&found.destination).is_some()
@@ -593,9 +594,7 @@ pub(super) fn present_staying_keys<'a>(
     let mut staying = Vec::new();
     for id in [
         dest.recovery_kit_key(),
-        dest.recovery_kit_pending_removal
-            .as_ref()
-            .map(|p| p.key_id.as_str()),
+        dest.pending_kit_removal().map(|p| p.key_id.as_str()),
         dest.daily_key_pending_removal
             .as_ref()
             .map(|p| p.key_id.as_str()),
@@ -630,7 +629,7 @@ pub(crate) fn remove_key_unlocked(
         DestinationId::parse(dest_id).map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
     let mut pending: Option<(PendingSlot, PendingKeyRemoval)> = None;
     let (session, runtime_dir) = KeyFlowSession::open(shared, &id, |dest| {
-        if let Some(recorded) = &dest.recovery_kit_pending_removal
+        if let Some(recorded) = dest.pending_kit_removal()
             && recorded.key_id == key_id
         {
             pending = Some((PendingSlot::RecoveryKit, recorded.clone()));
@@ -783,23 +782,14 @@ mod tests {
             mark
         };
         drop(mark);
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        loop {
-            let (restores_empty, backups_empty) = {
+        kestic_test_support::wait::wait_until_within(
+            std::time::Duration::from_secs(5),
+            "KeyFlowMark::drop drains both pending_restores and queued_backups",
+            || {
                 let guard = shared.lock_unpoisoned();
-                (
-                    guard.ephemeral.pending_restores.is_empty(),
-                    guard.ephemeral.queued_backups.is_empty(),
-                )
-            };
-            if restores_empty && backups_empty {
-                break;
-            }
-            assert!(
-                std::time::Instant::now() < deadline,
-                "KeyFlowMark::drop must drain both pending_restores ({restores_empty}) and queued_backups ({backups_empty})"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
+                guard.ephemeral.pending_restores.is_empty()
+                    && guard.ephemeral.queued_backups.is_empty()
+            },
+        );
     }
 }

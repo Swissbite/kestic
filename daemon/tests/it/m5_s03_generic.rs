@@ -168,7 +168,7 @@ fn ac_m5_03_2_secret_variable_in_secret_service_and_restic_environment() {
                     backup_summary(&state, &backup_id)
                         .last_run
                         .as_ref()
-                        .map(|r| r.status),
+                        .map(|r| r.status()),
                     Some(RunStatus::Ok),
                     "{}: the backup ran",
                     variant.label
@@ -347,7 +347,7 @@ fn ac_m5_03_5_unanswered_preflight_blocks_run_after_15_seconds() {
                     backup_summary(&state, &backup_id)
                         .last_run
                         .as_ref()
-                        .map(|r| r.status),
+                        .map(|r| r.status()),
                     Some(RunStatus::Ok),
                     "(f) the run started normally"
                 );
@@ -648,9 +648,9 @@ fn ac_m5_03_8_cloud_destination_without_credential_variable_is_refused_over_dbus
                 .clone()
                 .expect("last run");
             // (c)
-            assert_eq!(last_run.status, RunStatus::Error, "(c) the run failed");
+            assert_eq!(last_run.status(), RunStatus::Error, "(c) the run failed");
             assert_eq!(
-                last_run.summary_message.as_deref(),
+                last_run.summary_message(),
                 Some(
                     format!(
                         "Enter one of these variables in this destination: {AZURE_NEEDS}. \

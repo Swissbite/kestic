@@ -107,7 +107,7 @@ fn ac_m3_09_1_run_holds_portal_and_logind_inhibitors_and_releases_them_at_end() 
                     backup_summary(s, &fx.backup.id)
                         .last_run
                         .as_ref()
-                        .is_some_and(|r| r.status == RunStatus::Ok)
+                        .is_some_and(|r| r.status() == RunStatus::Ok)
                 });
                 wait_until("logind inhibitor released", || {
                     logind.open_inhibitor_count() == 0
@@ -158,7 +158,7 @@ fn ac_m3_09_2_prepare_for_sleep_terminates_restic_and_interrupts_run() {
                     b.active_run.is_none()
                         && b.last_run
                             .as_ref()
-                            .is_some_and(|r| r.status == RunStatus::Interrupted)
+                            .is_some_and(|r| r.status() == RunStatus::Interrupted)
                 });
                 // (a) restic received SIGTERM.
                 assert_eq!(
@@ -174,13 +174,13 @@ fn ac_m3_09_2_prepare_for_sleep_terminates_restic_and_interrupts_run() {
                     .as_ref()
                     .expect("last_run present");
                 assert_eq!(
-                    last_run.status,
+                    last_run.status(),
                     RunStatus::Interrupted,
                     "{}: (b)",
                     variant.label
                 );
                 assert_eq!(
-                    last_run.interruption_reason,
+                    last_run.interruption_reason(),
                     Some(kestic_i18n::codes::InterruptionReason::Sleep),
                     "{}: (b) sleep interruption_reason",
                     variant.label
@@ -221,7 +221,7 @@ fn ac_m3_09_3_after_wake_up_interrupted_backup_is_pending_then_starts() {
                     backup_summary(s, &fx.backup.id)
                         .last_run
                         .as_ref()
-                        .is_some_and(|r| r.status == RunStatus::Interrupted)
+                        .is_some_and(|r| r.status() == RunStatus::Interrupted)
                 });
                 rig.wrapper.release("backup");
 
@@ -245,7 +245,7 @@ fn ac_m3_09_3_after_wake_up_interrupted_backup_is_pending_then_starts() {
                     backup_summary(&still, &fx.backup.id)
                         .last_run
                         .as_ref()
-                        .map(|r| r.status),
+                        .map(|r| r.status()),
                     Some(RunStatus::Interrupted),
                     "{}: (a) no run started on battery",
                     variant.label
@@ -257,13 +257,13 @@ fn ac_m3_09_3_after_wake_up_interrupted_backup_is_pending_then_starts() {
                     backup_summary(s, &fx.backup.id)
                         .last_run
                         .as_ref()
-                        .is_some_and(|r| r.status == RunStatus::Ok)
+                        .is_some_and(|r| r.status() == RunStatus::Ok)
                 });
                 let statuses: Vec<RunStatus> = resumed
                     .recent_runs
                     .iter()
                     .filter(|r| r.backup_id() == Some(&fx.backup.id))
-                    .map(|r| r.status)
+                    .map(|r| r.status())
                     .filter(|s| *s != RunStatus::Pending)
                     .collect();
                 assert_eq!(

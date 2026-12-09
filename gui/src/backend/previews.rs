@@ -346,10 +346,10 @@ impl qobject::KesticApp {
         guard
             .state
             .as_ref()
-            .and_then(|s| s.recent_runs.iter().find(|r| r.id.as_str() == id))
+            .and_then(|s| s.recent_runs.iter().find(|r| r.id().as_str() == id))
             .is_some_and(|r| {
                 !matches!(
-                    r.status,
+                    r.status(),
                     kestic_core::model::RunStatus::Pending | kestic_core::model::RunStatus::Running
                 )
             })

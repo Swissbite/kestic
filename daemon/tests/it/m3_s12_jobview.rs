@@ -137,7 +137,7 @@ fn ac_m3_12_1_run_is_announced_with_progress_and_completion_status() {
                     backup_summary(s, bid)
                         .last_run
                         .as_ref()
-                        .is_some_and(|r| r.status == RunStatus::Ok)
+                        .is_some_and(|r| r.status() == RunStatus::Ok)
                 });
                 wait_until("terminate", || {
                     rec.terminations.lock().expect("lock").len() > terminations_before
@@ -181,7 +181,7 @@ fn ac_m3_12_1_run_is_announced_with_progress_and_completion_status() {
                     backup_summary(s, bid)
                         .last_run
                         .as_ref()
-                        .is_some_and(|r| r.status == RunStatus::Warning)
+                        .is_some_and(|r| r.status() == RunStatus::Warning)
                 });
                 wait_until("second terminate", || {
                     rec.terminations.lock().expect("lock").len() > terminations_before + 1
@@ -236,7 +236,7 @@ fn ac_m3_12_2_cancel_in_plasma_progress_cancels_the_run() {
                     if let CapturedKesticSignal::RunUpdated(json) = s
                         && let Ok(run) = serde_json::from_str::<Run>(json)
                     {
-                        return run.id.as_str() == run_id && run.status == RunStatus::Cancelled;
+                        return run.id().as_str() == run_id && run.status() == RunStatus::Cancelled;
                     }
                     false
                 })
@@ -246,7 +246,7 @@ fn ac_m3_12_2_cancel_in_plasma_progress_cancels_the_run() {
                 backup_summary(&state, &fx.backup.id)
                     .last_run
                     .as_ref()
-                    .map(|r| r.status),
+                    .map(|r| r.status()),
                 Some(RunStatus::Cancelled),
                 "(a) the run ends `abgebrochen`"
             );
@@ -378,8 +378,8 @@ fn ac_m7_496_1_c_maintenance_job_view_omits_destination_fields() {
             });
             wait_for_state(client, Duration::from_secs(30), "maintenance ended", |s| {
                 s.recent_runs.iter().any(|r| {
-                    r.id.as_str() == run_id
-                        && !matches!(r.status, RunStatus::Pending | RunStatus::Running)
+                    r.id().as_str() == run_id
+                        && !matches!(r.status(), RunStatus::Pending | RunStatus::Running)
                 })
             });
             assert_no_job_destination(rec, "maintenance");

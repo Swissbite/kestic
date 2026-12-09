@@ -73,7 +73,7 @@ fn ac_m4_05_2_restore_into_new_folder_writes_identical_file() {
                     v.label
                 );
                 assert_eq!(
-                    detail.run.status,
+                    detail.run.status(),
                     RunStatus::Ok,
                     "(b) {}: {detail:?}",
                     v.label
@@ -111,7 +111,7 @@ fn ac_m4_05_3_original_location_keeps_differing_file_by_default() {
                     )
                     .expect("StartRestore");
                 let detail = fx.wait_run(&run_id);
-                let args = &detail.run.commands.last().expect("restore command").args;
+                let args = &detail.run.commands().last().expect("restore command").args;
                 let mode = args
                     .iter()
                     .position(|a| a == "--overwrite")
@@ -164,7 +164,7 @@ fn ac_m4_05_8_only_the_selected_folder_is_restored() {
                         None,
                     )
                     .expect("StartRestore");
-                assert_eq!(fx.wait_run(&run_id).run.status, RunStatus::Ok);
+                assert_eq!(fx.wait_run(&run_id).run.status(), RunStatus::Ok);
                 let written: Vec<String> = tree_contents(&target).into_keys().collect();
                 assert_eq!(
                     written,
@@ -293,7 +293,7 @@ fn ac_m4_05_4_preview_dry_runs_first_and_lists_four_outcomes() {
                 let run_id = fx
                     .start_restore(&[], fx.original(), RestoreOverwrite::IfNewer, Some(&id))
                     .expect("StartRestore");
-                assert_eq!(fx.wait_run(&run_id).run.status, RunStatus::Ok);
+                assert_eq!(fx.wait_run(&run_id).run.status(), RunStatus::Ok);
                 assert_eq!(
                     fs::read_to_string(fx.src.join("a.txt")).expect("a.txt"),
                     "hello",
@@ -363,7 +363,7 @@ fn ac_m4_05_5_modes_match_restic_overwrite() {
                     let run_id = fx
                         .start_restore(&["a.txt"], fx.original(), mode, Some(&id))
                         .expect("StartRestore");
-                    assert_eq!(fx.wait_run(&run_id).run.status, RunStatus::Ok);
+                    assert_eq!(fx.wait_run(&run_id).run.status(), RunStatus::Ok);
                     assert_eq!(
                         fs::read_to_string(fx.src.join("a.txt")).expect("a.txt"),
                         fs::read_to_string(reference.join("a.txt")).expect("reference"),
@@ -520,7 +520,7 @@ fn ac_m4_05_14_restore_without_fitting_fresh_preview_is_refused() {
                     )
                     .expect("(d) StartRestore with a fitting preview");
                 assert_eq!(
-                    fx.wait_run(&run_id).run.status,
+                    fx.wait_run(&run_id).run.status(),
                     RunStatus::Ok,
                     "(d) {}",
                     v.label
@@ -539,7 +539,7 @@ fn restore_runs(fx: &RestoreFixture) -> usize {
         .expect("GetState")
         .recent_runs
         .iter()
-        .filter(|r| matches!(r.kind, RunKind::Restore { .. }))
+        .filter(|r| matches!(r.kind(), RunKind::Restore { .. }))
         .count()
 }
 
@@ -587,7 +587,7 @@ fn ac_m4_05_15_default_target_needs_no_dry_run_and_targets_are_checked() {
                     .start_restore(&["a.txt"], p.target.target, RestoreOverwrite::Never, None)
                     .expect("(b) StartRestore without preview");
                 assert_eq!(
-                    fx.wait_run(&run_id).run.status,
+                    fx.wait_run(&run_id).run.status(),
                     RunStatus::Ok,
                     "(b) {}",
                     v.label
@@ -786,7 +786,7 @@ fn ac_m4_05_16_notes_for_owner_hard_links_and_symlinks() {
                         None,
                     )
                     .expect("StartRestore");
-                assert_eq!(fx.wait_run(&run_id).run.status, RunStatus::Ok);
+                assert_eq!(fx.wait_run(&run_id).run.status(), RunStatus::Ok);
                 let meta = fs::symlink_metadata(target.join("link")).expect("link restored");
                 assert!(
                     meta.file_type().is_symlink(),
@@ -887,7 +887,7 @@ fn ac_m4_05_17_invalid_paths_refused_and_missing_folder_is_an_error() {
                     .expect("StartRestore");
                 let detail = fx.wait_run(&run_id);
                 assert_eq!(
-                    detail.run.status,
+                    detail.run.status(),
                     RunStatus::Error,
                     "(d) {}: {detail:?}",
                     v.label
@@ -928,10 +928,10 @@ fn special_tree(work: &Path) -> std::path::PathBuf {
 /// The arguments of the `restic restore` call of finished run `run_id`.
 fn restore_args(fx: &RestoreFixture, run_id: &str) -> Vec<String> {
     let detail = fx.wait_run(run_id);
-    assert_eq!(detail.run.status, RunStatus::Ok, "{detail:?}");
+    assert_eq!(detail.run.status(), RunStatus::Ok, "{detail:?}");
     detail
         .run
-        .commands
+        .commands()
         .iter()
         .find(|c| c.args.iter().any(|a| a == "restore"))
         .map(|c| c.args.clone())
@@ -1036,18 +1036,18 @@ fn ac_m4_05_19_selection_matching_nothing_ends_with_warning() {
                     .expect("StartRestore");
                 let detail = fx.wait_run(&run_id);
                 assert_eq!(
-                    detail.run.status,
+                    detail.run.status(),
                     RunStatus::Warning,
                     "(a) {}: {detail:?}",
                     v.label
                 );
                 assert_eq!(
-                    detail.run.summary_message.as_deref(),
+                    detail.run.summary_message(),
                     Some("Nothing restored"),
                     "(a) {}",
                     v.label
                 );
-                assert_ne!(detail.run.status, RunStatus::Ok, "(b) {}", v.label);
+                assert_ne!(detail.run.status(), RunStatus::Ok, "(b) {}", v.label);
             });
         },
     );
@@ -1120,7 +1120,7 @@ fn ac_m4_05_22_restore_runs_with_restic_0_18_0() {
                 )
                 .expect("StartRestore");
             let detail = fx.wait_run(&run_id);
-            assert_eq!(detail.run.status, RunStatus::Ok, "(a) {detail:?}");
+            assert_eq!(detail.run.status(), RunStatus::Ok, "(a) {detail:?}");
             assert!(target.join("a.txt").is_file(), "(a) restored");
             fx.rig.daemon.stop();
         },
@@ -1231,14 +1231,14 @@ fn ac_m4_05_9_restore_runs_beside_a_running_backup() {
                     .expect("StartRestore");
                 let started = client.get_run_detail(&run_id).expect("GetRunDetail");
                 assert_ne!(
-                    started.run.status,
+                    started.run.status(),
                     RunStatus::Pending,
                     "(a) {}: the restore does not wait: {started:?}",
                     v.label
                 );
                 let detail = fx.wait_run(&run_id);
                 assert_eq!(
-                    detail.run.status,
+                    detail.run.status(),
                     RunStatus::Ok,
                     "(a) {}: {detail:?}",
                     v.label
@@ -1261,10 +1261,10 @@ fn ac_m4_05_9_restore_runs_beside_a_running_backup() {
                     v.label
                 );
                 assert!(
-                    matches!(detail.run.kind, RunKind::Restore { .. }),
+                    matches!(detail.run.kind(), RunKind::Restore { .. }),
                     "(b) {}: {:?}",
                     v.label,
-                    detail.run.kind
+                    detail.run.kind()
                 );
                 fx.rig.wrapper.release("backup");
                 fx.rig
@@ -1336,9 +1336,9 @@ fn ac_m4_05_10_restore_waits_for_running_maintenance() {
                     .client
                     .get_run_detail(&run_id)
                     .expect("detail");
-                assert_eq!(waiting.run.status, RunStatus::Pending, "(a) {}", v.label);
+                assert_eq!(waiting.run.status(), RunStatus::Pending, "(a) {}", v.label);
                 assert_eq!(
-                    waiting.run.pending_reason,
+                    waiting.run.pending_reason(),
                     Some(kestic_core::model::PendingReason::Queued),
                     "(a) {}",
                     v.label
@@ -1351,7 +1351,7 @@ fn ac_m4_05_10_restore_waits_for_running_maintenance() {
                 fx.rig.wrapper.release("prune");
                 let detail = fx.wait_run(&run_id);
                 assert_eq!(
-                    detail.run.status,
+                    detail.run.status(),
                     RunStatus::Ok,
                     "(b) {}: {detail:?}",
                     v.label
@@ -1423,7 +1423,7 @@ fn ac_m4_05_20_maintenance_waits_for_running_restore() {
                 );
                 fx.rig.wrapper.release("restore");
                 assert_eq!(
-                    fx.wait_run(&run_id).run.status,
+                    fx.wait_run(&run_id).run.status(),
                     RunStatus::Ok,
                     "{}",
                     v.label
@@ -1484,7 +1484,7 @@ fn ac_m4_05_13_restored_folder_is_created_only_by_start_restore() {
                         None,
                     )
                     .expect("StartRestore");
-                assert_eq!(fx.wait_run(&run_id).run.status, RunStatus::Ok);
+                assert_eq!(fx.wait_run(&run_id).run.status(), RunStatus::Ok);
                 assert!(
                     Path::new(&p.suggestion.new_folder).join("a.txt").is_file(),
                     "(e) {}: created by StartRestore",
@@ -1529,18 +1529,18 @@ fn ac_m4_05_12_restore_run_carries_its_backup_from_the_start() {
                     v.label
                 );
                 fx.rig.wrapper.release("restore");
-                assert_eq!(fx.wait_run(&run_id).run.status, RunStatus::Ok);
+                assert_eq!(fx.wait_run(&run_id).run.status(), RunStatus::Ok);
                 let state = fx.rig.daemon.client.get_state().expect("GetState");
                 let of_backup = state
                     .recent_runs
                     .iter()
                     .filter(|r| r.backup_id() == Some(&fx.backup.id))
-                    .any(|r| r.id.as_str() == run_id);
+                    .any(|r| r.id().as_str() == run_id);
                 let of_dest = state
                     .recent_runs
                     .iter()
-                    .filter(|r| r.destination_id == fx.dest.id)
-                    .any(|r| r.id.as_str() == run_id);
+                    .filter(|r| r.destination_id() == &fx.dest.id)
+                    .any(|r| r.id().as_str() == run_id);
                 assert!(of_backup, "(d) {}: in the runs of the backup", v.label);
                 assert!(of_dest, "(d) {}: in the runs of the destination", v.label);
             });
@@ -1572,7 +1572,7 @@ fn m4_s05_waiting_restore_can_be_cancelled() {
                 )
                 .expect("StartRestore");
             fx.rig.daemon.client.cancel_run(&run_id).expect("CancelRun");
-            assert_eq!(fx.wait_run(&run_id).run.status, RunStatus::Cancelled);
+            assert_eq!(fx.wait_run(&run_id).run.status(), RunStatus::Cancelled);
             fx.rig.wrapper.release("prune");
             fx.rig
                 .wrapper
@@ -1608,10 +1608,12 @@ fn m4_s05_restore_never_shows_the_password() {
                 )
                 .expect("StartRestore");
             let detail = fx.wait_run(&run_id);
-            assert_eq!(detail.run.status, RunStatus::Error, "{detail:?}");
+            assert_eq!(detail.run.status(), RunStatus::Error, "{detail:?}");
             let shown = format!(
                 "{:?} {:?} {:?}",
-                detail.log_lines, detail.error_raw_detail, detail.run.summary_message
+                detail.log_lines,
+                detail.error_raw_detail,
+                detail.run.summary_message()
             );
             assert!(
                 !shown.contains(&fx.password),
@@ -1664,7 +1666,12 @@ fn m4_s05_backup_retention_waits_for_a_running_restore() {
                 .start_backup(fx.backup.id.as_str())
                 .expect("StartBackup");
             let backup = fx.wait_run(&backup_run);
-            assert_eq!(backup.run.status, RunStatus::Ok, "{:?}", backup.run.status);
+            assert_eq!(
+                backup.run.status(),
+                RunStatus::Ok,
+                "{:?}",
+                backup.run.status()
+            );
             assert!(
                 fx.rig.wrapper.of('S', "forget").is_empty(),
                 "no forget beside the restore"
@@ -1673,7 +1680,7 @@ fn m4_s05_backup_retention_waits_for_a_running_restore() {
             let summary = common::m3::backup_summary(&state, &fx.backup.id);
             assert!(summary.pending_forget, "retention stays pending");
             fx.rig.wrapper.release("restore");
-            assert_eq!(fx.wait_run(&restore_id).run.status, RunStatus::Ok);
+            assert_eq!(fx.wait_run(&restore_id).run.status(), RunStatus::Ok);
             let exit_11 = fx
                 .rig
                 .wrapper
@@ -1785,10 +1792,10 @@ fn m4_s05_waiting_restore_keeps_its_preview() {
             fx.rig.wrapper.release("prune");
             let detail = fx.wait_run(&run_id);
             assert_eq!(
-                detail.run.status,
+                detail.run.status(),
                 RunStatus::Ok,
                 "{:?}",
-                detail.run.summary_message
+                detail.run.summary_message()
             );
             assert_eq!(
                 fs::read_to_string(fx.src.join("a.txt")).expect("a.txt"),
@@ -1814,7 +1821,7 @@ fn m4_s05_failed_restore_leaves_the_backup_status_alone() {
             let backup_run = client
                 .start_backup(fx.backup.id.as_str())
                 .expect("StartBackup");
-            assert_eq!(fx.wait_run(&backup_run).run.status, RunStatus::Ok);
+            assert_eq!(fx.wait_run(&backup_run).run.status(), RunStatus::Ok);
             let (preview_id, p) = fx.preview(&["a.txt"], None, RestoreOverwrite::Never);
             fx.rig.wrapper.fail("restore", 1, "Fatal: boom");
             let restore_run = fx
@@ -1826,7 +1833,7 @@ fn m4_s05_failed_restore_leaves_the_backup_status_alone() {
                 )
                 .expect("StartRestore");
             let restore = fx.wait_run(&restore_run);
-            assert_eq!(restore.run.status, RunStatus::Error);
+            assert_eq!(restore.run.status(), RunStatus::Error);
             assert_eq!(
                 restore.run.backup_id(),
                 Some(&fx.backup.id),
@@ -1835,7 +1842,10 @@ fn m4_s05_failed_restore_leaves_the_backup_status_alone() {
             let state = client.get_state().expect("GetState");
             let summary = common::m3::backup_summary(&state, &fx.backup.id);
             assert_eq!(
-                summary.last_run.as_ref().map(|r| r.id.as_str().to_string()),
+                summary
+                    .last_run
+                    .as_ref()
+                    .map(|r| r.id().as_str().to_string()),
                 Some(backup_run),
                 "the last run of the backup stays its backup run"
             );
@@ -1952,7 +1962,7 @@ fn m4_s05_new_folder_is_private() {
                     None,
                 )
                 .expect("StartRestore");
-            assert_eq!(fx.wait_run(&run_id).run.status, RunStatus::Ok);
+            assert_eq!(fx.wait_run(&run_id).run.status(), RunStatus::Ok);
             let mode = fs::metadata(&target).expect("target").permissions().mode();
             assert_eq!(mode & 0o077, 0, "the new folder is private: {mode:o}");
             fx.rig.daemon.stop();
@@ -2042,7 +2052,7 @@ fn m4_s05_file_over_a_folder_with_content_is_refused() {
                     .expect("StartRestore");
                 let detail = fx.wait_run(&run_id);
                 assert_eq!(
-                    detail.run.status,
+                    detail.run.status(),
                     RunStatus::Ok,
                     "(c) {}: {detail:?}",
                     v.label
@@ -2168,7 +2178,7 @@ fn m4_s05_restore_run_has_low_priority() {
                 )
                 .expect("StartRestore");
             let detail = fx.wait_run(&run_id);
-            let command = detail.run.commands.last().expect("restore command");
+            let command = detail.run.commands().last().expect("restore command");
             let invocation =
                 kestic_core::restic::parse_recorded_invocation(&command.executable, &command.args);
             assert_eq!(
@@ -2243,7 +2253,7 @@ fn m4_s05_restore_stopped_by_sleep_is_interrupted() {
             logind.emit_prepare_for_sleep(true);
             let detail = fx.wait_run(&run_id);
             fx.rig.wrapper.release("restore");
-            assert_eq!(detail.run.status, RunStatus::Interrupted, "{detail:?}");
+            assert_eq!(detail.run.status(), RunStatus::Interrupted, "{detail:?}");
             fx.rig.daemon.stop();
         },
     );
@@ -2324,7 +2334,7 @@ fn m4_s05_waiting_restore_starts_after_waking_up() {
             fx.rig.wrapper.release("prune");
             logind.emit_prepare_for_sleep(false);
             let detail = fx.wait_run(&run_id);
-            assert_eq!(detail.run.status, RunStatus::Ok, "{detail:?}");
+            assert_eq!(detail.run.status(), RunStatus::Ok, "{detail:?}");
             fx.rig.daemon.stop();
         },
     );
@@ -2592,9 +2602,9 @@ fn m4_s05_waiting_restore_names_why_its_target_is_unusable() {
             fs::write(&target, "a file now").expect("file in its place");
             fx.rig.wrapper.release("prune");
             let detail = fx.wait_run(&run_id);
-            assert_eq!(detail.run.status, RunStatus::Error, "{detail:?}");
+            assert_eq!(detail.run.status(), RunStatus::Error, "{detail:?}");
             assert_eq!(
-                detail.run.summary_message.as_deref(),
+                detail.run.summary_message(),
                 Some(format!("{} ist kein Ordner", resolved.display()).as_str()),
                 "(a) the reason in the daemon's language"
             );
@@ -2694,7 +2704,7 @@ fn m4_s05_second_restore_into_the_same_target_is_refused() {
             );
             fx.rig.wrapper.release("restore");
             let detail = fx.wait_run(&run_id);
-            assert_eq!(detail.run.status, RunStatus::Ok, "(c) {detail:?}");
+            assert_eq!(detail.run.status(), RunStatus::Ok, "(c) {detail:?}");
             assert_eq!(real_restores(&fx), 1, "(c) one restic restore only");
             fx.rig.daemon.stop();
         },
@@ -2733,7 +2743,11 @@ fn m4_s05_waiting_restore_can_be_cancelled_while_it_starts() {
             let cancelled = fx.rig.daemon.client.cancel_run(&run_id);
             assert!(cancelled.is_ok(), "(a) {cancelled:?}");
             fx.rig.wrapper.release("version");
-            assert_eq!(fx.wait_run(&run_id).run.status, RunStatus::Cancelled, "(b)");
+            assert_eq!(
+                fx.wait_run(&run_id).run.status(),
+                RunStatus::Cancelled,
+                "(b)"
+            );
             common::m3::settle();
             assert_eq!(
                 real_restores(&fx),
@@ -2779,7 +2793,7 @@ fn m4_s05_target_is_checked_again_right_before_the_run() {
             });
             let run_id = started.expect("StartRestore accepted");
             let detail = fx.wait_run(&run_id);
-            assert_eq!(detail.run.status, RunStatus::Error, "(a) {detail:?}");
+            assert_eq!(detail.run.status(), RunStatus::Error, "(a) {detail:?}");
             assert_eq!(
                 detail.error_kind,
                 Some(kestic_i18n::codes::ErrorKind::InvalidTarget),
@@ -2882,7 +2896,7 @@ fn m4_s05_new_folder_is_left_only_with_restored_files() {
                 .wrapper
                 .wait_for('S', "restore", 1, std::time::Duration::from_secs(30));
             fx.rig.daemon.client.cancel_run(&run_id).expect("CancelRun");
-            assert_eq!(fx.wait_run(&run_id).run.status, RunStatus::Cancelled);
+            assert_eq!(fx.wait_run(&run_id).run.status(), RunStatus::Cancelled);
             fx.rig.wrapper.release("restore");
             assert!(!cancelled.exists(), "(b) no empty folder after a cancel");
 
@@ -2898,7 +2912,7 @@ fn m4_s05_new_folder_is_left_only_with_restored_files() {
                 )
                 .expect("StartRestore");
             let detail = fx.wait_run(&run_id);
-            assert_eq!(detail.run.status, RunStatus::Warning, "(c) {detail:?}");
+            assert_eq!(detail.run.status(), RunStatus::Warning, "(c) {detail:?}");
             assert!(
                 !Path::new(&p.suggestion.new_folder).exists(),
                 "(c) no empty new folder"
@@ -2956,7 +2970,7 @@ fn m4_s05_destination_of_a_running_restore_cannot_change() {
             common::m3::assert_dbus_error_name(&updated, "net.daester.Kestic.Error.RestoreRunning");
             fx.rig.wrapper.release("restore");
             let detail = fx.wait_run(&run_id);
-            assert_eq!(detail.run.status, RunStatus::Ok, "(c) {detail:?}");
+            assert_eq!(detail.run.status(), RunStatus::Ok, "(c) {detail:?}");
             let removed = fx.rig.daemon.client.remove_destination(fx.dest.id.as_str());
             assert!(removed.is_ok(), "(d) {removed:?}");
             fx.rig.daemon.stop();
@@ -3008,7 +3022,7 @@ fn m4_s05_selection_of_folders_only_is_restored() {
                     .expect("StartRestore");
                 let detail = fx.wait_run(&run_id);
                 assert_eq!(
-                    detail.run.status,
+                    detail.run.status(),
                     RunStatus::Ok,
                     "(b) {}: {detail:?}",
                     v.label
@@ -3217,7 +3231,7 @@ fn m4_s05_link_above_the_selection_after_the_preview_ends_the_run() {
                 )
                 .expect("StartRestore");
             let detail = fx.wait_run(&run_id);
-            assert_eq!(detail.run.status, RunStatus::Error, "Fehler: {detail:?}");
+            assert_eq!(detail.run.status(), RunStatus::Error, "Fehler: {detail:?}");
             assert_eq!(
                 detail.error_kind,
                 Some(kestic_i18n::codes::ErrorKind::InvalidTarget),
@@ -3268,7 +3282,7 @@ fn m4_s05_destination_of_a_waiting_restore_cannot_change() {
                 .expect_err("(b) UpdateDestination refused");
             common::m3::assert_dbus_error_name(&updated, "net.daester.Kestic.Error.RestoreRunning");
             client.cancel_run(&run_id).expect("CancelRun");
-            assert_eq!(fx.wait_run(&run_id).run.status, RunStatus::Cancelled);
+            assert_eq!(fx.wait_run(&run_id).run.status(), RunStatus::Cancelled);
             let renamed = client.update_destination_now(
                 &fx.dest,
                 "connect",
@@ -3335,7 +3349,7 @@ fn m4_s05_update_racing_a_restore_keeps_the_stored_password() {
                 let updated = call.join().expect("UpdateDestination thread");
                 fx.rig.wrapper.release("restore");
                 let detail = fx.wait_run(&run_id);
-                assert_eq!(detail.run.status, RunStatus::Ok, "(c) {detail:?}");
+                assert_eq!(detail.run.status(), RunStatus::Ok, "(c) {detail:?}");
                 updated
             });
             let err = updated.expect_err("(a) UpdateDestination refused");
@@ -3378,7 +3392,7 @@ fn m4_s05_preview_counts_for_one_restore() {
                     Some(&preview_id),
                 )
                 .expect("first StartRestore");
-            assert_eq!(fx.wait_run(&run_id).run.status, RunStatus::Ok);
+            assert_eq!(fx.wait_run(&run_id).run.status(), RunStatus::Ok);
             fs::write(fx.src.join("a.txt"), "edited after the restore").expect("edit a.txt");
             let again = fx.start_restore(
                 &["a.txt"],
@@ -3421,19 +3435,19 @@ fn m4_s05_restore_failing_midway_keeps_what_it_did() {
                 .expect("StartRestore");
             let detail = fx.wait_run(&run_id);
             set_mode(&fx.src.join("docs"), 0o755);
-            assert_eq!(detail.run.status, RunStatus::Error, "{detail:?}");
+            assert_eq!(detail.run.status(), RunStatus::Error, "{detail:?}");
             assert_eq!(
                 fs::read_to_string(fx.src.join("a.txt")).ok().as_deref(),
                 Some("hello"),
                 "restic restored a.txt"
             );
-            let stats = detail.run.restore.as_ref().expect("restore stats");
+            let stats = detail.run.restore().expect("restore stats");
             assert_eq!(stats.files_new, 1, "(a) {stats:?}");
             assert_eq!(
-                detail.run.commands.len(),
+                detail.run.commands().len(),
                 1,
                 "(b) {:?}",
-                detail.run.commands
+                detail.run.commands()
             );
             assert!(
                 detail.log_lines.iter().any(|l| l.contains("x.txt")),
@@ -3612,11 +3626,11 @@ fn m4_s05_restore_counts_names_that_are_not_utf8() {
                 )
                 .expect("StartRestore");
             let detail = fx.wait_run(&run_id);
-            assert_eq!(detail.run.status, RunStatus::Ok, "{detail:?}");
-            let stats = detail.run.restore.as_ref().expect("restore stats");
+            assert_eq!(detail.run.status(), RunStatus::Ok, "{detail:?}");
+            let stats = detail.run.restore().expect("restore stats");
             assert_eq!(stats.files_new, 4, "(a) {stats:?}");
             assert_eq!(
-                detail.run.summary_message.as_deref(),
+                detail.run.summary_message(),
                 Some("Restored 4 files"),
                 "(b)"
             );
@@ -3670,8 +3684,8 @@ fn m4_s05_cancelled_restore_keeps_its_counts() {
             fx.rig.daemon.client.cancel_run(&run_id).expect("CancelRun");
             let detail = fx.wait_run(&run_id);
             fx.rig.wrapper.release("restore");
-            assert_eq!(detail.run.status, RunStatus::Cancelled, "(a) {detail:?}");
-            let stats = detail.run.restore.as_ref().expect("restore stats");
+            assert_eq!(detail.run.status(), RunStatus::Cancelled, "(a) {detail:?}");
+            let stats = detail.run.restore().expect("restore stats");
             assert_eq!(stats.files_new, 1, "(b) {stats:?}");
             fx.rig.daemon.stop();
         },
@@ -3921,7 +3935,7 @@ fn m4_s05_fifo_after_the_preview_ends_the_run() {
                 )
                 .expect("StartRestore");
             let detail = fx.wait_run(&run_id);
-            assert_eq!(detail.run.status, RunStatus::Error, "(a) {detail:?}");
+            assert_eq!(detail.run.status(), RunStatus::Error, "(a) {detail:?}");
             assert_eq!(
                 detail.error_kind,
                 Some(kestic_i18n::codes::ErrorKind::InvalidTarget),
@@ -3970,7 +3984,7 @@ fn refused_at_run(fx: &RestoreFixture, selection: &[&str], preview_id: &str, cas
         .expect("StartRestore accepted");
     let detail = fx.wait_run(&run_id);
     assert_eq!(
-        detail.run.status,
+        detail.run.status(),
         RunStatus::Error,
         "(a) {case}: {detail:?}"
     );
@@ -4055,7 +4069,7 @@ fn ac_m4_05_25_target_changed_after_the_preview_is_refused_right_before_restic()
                 let run_id = started.expect("StartRestore accepted");
                 let detail = fx.wait_run(&run_id);
                 assert_eq!(
-                    detail.run.status,
+                    detail.run.status(),
                     RunStatus::Error,
                     "(a) {case}: {detail:?}"
                 );
@@ -4148,9 +4162,13 @@ fn ac_m7_496_3_running_restore_detail_carries_target_dir() {
                     .client
                     .get_run_detail(&run_id)
                     .expect("pending detail");
-                assert_eq!(pending.run.status, RunStatus::Pending, "(a) queued restore");
                 assert_eq!(
-                    pending.run.restore.as_ref().map(|r| r.target_dir.as_str()),
+                    pending.run.status(),
+                    RunStatus::Pending,
+                    "(a) queued restore"
+                );
+                assert_eq!(
+                    pending.run.restore().map(|r| r.target_dir.as_str()),
                     Some(expected.as_str()),
                     "(a) pending restore carries target_dir: {pending:?}"
                 );
@@ -4166,19 +4184,19 @@ fn ac_m7_496_3_running_restore_detail_carries_target_dir() {
                     .get_run_detail(&run_id)
                     .expect("running detail");
                 assert_eq!(
-                    running.run.status,
+                    running.run.status(),
                     RunStatus::Running,
                     "(a) running restore"
                 );
                 assert_eq!(
-                    running.run.restore.as_ref().map(|r| r.target_dir.as_str()),
+                    running.run.restore().map(|r| r.target_dir.as_str()),
                     Some(expected.as_str()),
                     "(a) running restore carries target_dir: {running:?}"
                 );
 
                 fx.rig.wrapper.release("restore");
                 let done = fx.wait_run(&run_id);
-                assert_eq!(done.run.status, RunStatus::Ok, "restore completes");
+                assert_eq!(done.run.status(), RunStatus::Ok, "restore completes");
                 fx.rig.daemon.stop();
             }
         },

@@ -276,13 +276,13 @@ fn wait_run(client: &KesticClient, run_id: &str) -> RunStatus {
         client
             .get_run_detail(run_id)
             .ok()
-            .is_some_and(|d| !matches!(d.run.status, RunStatus::Pending | RunStatus::Running))
+            .is_some_and(|d| !matches!(d.run.status(), RunStatus::Pending | RunStatus::Running))
     });
     client
         .get_run_detail(run_id)
         .expect("run detail")
         .run
-        .status
+        .status()
 }
 
 fn local_dest(name: &str, repo: &Path) -> Destination {
@@ -430,7 +430,8 @@ fn verify_ro_connect_and_restore(
         "AC-M6-06-10 (b): DestinationSummaryDto exposes read_only = true"
     );
     assert_eq!(
-        summary.destination.recovery_kit_key_id, None,
+        summary.destination.recovery_kit_key(),
+        None,
         "AC-M6-06-10 (a): no recovery kit recorded"
     );
     assert_eq!(
@@ -930,7 +931,7 @@ fn ac_m6_06_10_read_only_enforcement_and_start_all_skip() {
                 .iter_mut()
                 .find(|d| d.id == ro_id)
                 .expect("ro dest");
-            ro_dest_mut.recovery_kit_pending_removal = Some(PendingKeyRemoval {
+            ro_dest_mut.set_pending_kit_removal(PendingKeyRemoval {
                 key_id: "a".repeat(64),
                 user_host: "u@h".to_string(),
                 created: "2026-12-01T00:00:00Z".to_string(),
@@ -982,14 +983,17 @@ fn ac_m6_06_10_read_only_enforcement_and_start_all_skip() {
                 backup_summary(s, &writable_fx.backup.id)
                     .last_run
                     .as_ref()
-                    .is_some_and(|r| r.status != RunStatus::Running)
+                    .is_some_and(|r| r.status() != RunStatus::Running)
             });
             assert!(
                 backup_summary(&state, &ro_backup_id).last_run.is_none(),
                 "no error/warning run recorded for read-only backup"
             );
             assert!(
-                !state.recent_runs.iter().any(|r| r.destination_id == ro_id),
+                !state
+                    .recent_runs
+                    .iter()
+                    .any(|r| r.destination_id() == &ro_id),
                 "scheduler & meta writes did not start runs for read-only destination"
             );
 
@@ -1420,14 +1424,14 @@ fn check_readonly_edge_whitespace_connect(
     assert_eq!(fs::read(restore_dir.join("a.txt")).expect("read"), expected);
     let detail = client.get_run_detail(&run_id).expect("run detail");
     assert!(
-        detail.run.commands[0]
+        detail.run.commands()[0]
             .env_keys
             .iter()
             .any(|k| k == "RESTIC_PASSWORD"),
         "AC-M6-06-11 (c): restore command used RESTIC_PASSWORD"
     );
     assert!(
-        !detail.run.commands[0]
+        !detail.run.commands()[0]
             .env_keys
             .iter()
             .any(|k| k == "RESTIC_PASSWORD_COMMAND"),

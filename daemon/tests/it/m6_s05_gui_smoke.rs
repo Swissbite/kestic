@@ -243,7 +243,7 @@ fn ac_m6_05_3_4_10_adopt_page() {
                 state
                     .recent_runs
                     .iter()
-                    .filter(|r| matches!(r.kind, RunKind::Meta { backup_id: None }))
+                    .filter(|r| matches!(r.kind(), RunKind::Meta { backup_id: None }))
                     .count()
             };
             assert_eq!(
@@ -614,7 +614,7 @@ fn initial_backup_ok(rig: &M3Rig, fx: &LocalBackupFixture) {
             b.active_run.is_none()
                 && b.last_run
                     .as_ref()
-                    .is_some_and(|r| r.status == RunStatus::Ok)
+                    .is_some_and(|r| r.status() == RunStatus::Ok)
         },
     );
 }

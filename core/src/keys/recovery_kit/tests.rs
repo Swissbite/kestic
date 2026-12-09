@@ -941,14 +941,14 @@ fn m6_s10_one_definition_of_has_a_kit() {
         (Some("  "), false),
         (Some("4f2a9c"), true),
     ] {
-        dest.recovery_kit_key_id = key.map(str::to_owned);
+        dest.recovery_kit = key.map(|k| crate::model::RecoveryKitState::active(k, None, None));
         assert_eq!(
             dest.has_recovery_kit(),
             has_kit,
             "kit page and «Security» row for {key:?}"
         );
         assert_eq!(
-            hint(dest.recovery_kit_key_id.as_deref(), true, false, false) == KitHint::HasKit,
+            hint(dest.recovery_kit_key(), true, false, false) == KitHint::HasKit,
             has_kit,
             "overview and tray for {key:?}"
         );
@@ -1194,7 +1194,14 @@ fn ac_511_4_kit_helpers_applicability_and_unseen_check() {
             recorded: String::new(),
         })
     );
-    original.recovery_kit_key_id = Some("k1".to_string());
+    original.set_active_recovery_kit(
+        crate::model::ActiveRecoveryKit {
+            key_id: "k1".to_string(),
+            created: None,
+            user_host: None,
+        },
+        None,
+    );
     assert!(refuse_unseen_kit(&original, "k1").is_ok());
     assert_eq!(
         refuse_unseen_kit(&original, ""),
@@ -1228,10 +1235,24 @@ fn ac_511_4_kit_to_replace_rules() {
 
     assert_eq!(kit_to_replace(&dest, &keys, None), Ok(None));
 
-    dest.recovery_kit_key_id = Some(k3.clone());
+    dest.set_active_recovery_kit(
+        crate::model::ActiveRecoveryKit {
+            key_id: k3.clone(),
+            created: None,
+            user_host: None,
+        },
+        None,
+    );
     assert_eq!(kit_to_replace(&dest, &keys, None), Ok(None));
 
-    dest.recovery_kit_key_id = Some(k2.clone());
+    dest.set_active_recovery_kit(
+        crate::model::ActiveRecoveryKit {
+            key_id: k2.clone(),
+            created: None,
+            user_host: None,
+        },
+        None,
+    );
     let pending = PendingKeyRemoval {
         key_id: k3,
         user_host: "alice@laptop".to_string(),
@@ -1247,8 +1268,14 @@ fn ac_511_4_kit_to_replace_rules() {
         Err(KitReplaceError::MissingKitMetadata)
     );
 
-    dest.recovery_kit_user_host = Some("alice@laptop".to_string());
-    dest.recovery_kit_created = Some("2026-12-01 10:00:00".to_string());
+    dest.set_active_recovery_kit(
+        crate::model::ActiveRecoveryKit {
+            key_id: k2.clone(),
+            created: Some("2026-12-01 10:00:00".to_string()),
+            user_host: Some("alice@laptop".to_string()),
+        },
+        None,
+    );
     let old = kit_to_replace(&dest, &keys, None)
         .expect("ok")
         .expect("old kit");
@@ -1257,7 +1284,14 @@ fn ac_511_4_kit_to_replace_rules() {
     assert_eq!(old.host_name, "laptop");
     assert_eq!(old.pending().user_host, "alice@laptop");
 
-    dest.recovery_kit_key_id = Some(k1);
+    dest.set_active_recovery_kit(
+        crate::model::ActiveRecoveryKit {
+            key_id: k1,
+            created: Some("2026-12-01 10:00:00".to_string()),
+            user_host: Some("alice@laptop".to_string()),
+        },
+        None,
+    );
     assert_eq!(
         kit_to_replace(&dest, &keys, None),
         Err(KitReplaceError::RemovalRefused(RemovalRefusal::CurrentKey))

@@ -100,6 +100,7 @@ mod m6_s67_code_areas;
 mod m6_s68_code_structure_adr;
 mod m7_s386_change_password;
 mod m7_s470_core_architecture;
+mod m7_s503_domain_invariants;
 mod m7_s511_daemon_core_extraction;
 mod maintenance_result;
 mod spec_verhalten_sync;

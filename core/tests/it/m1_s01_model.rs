@@ -99,47 +99,47 @@ fn ac_m1_01_3_run_kinds_relations_and_statuses() {
 
     let backup_run = Run::new_backup(&clock, &backup).expect("backup run");
     assert_eq!(
-        backup_run.kind,
+        backup_run.kind(),
         RunKind::Backup {
             backup_id: backup.id.clone()
         }
     );
-    assert_eq!(backup_run.destination_id, dest.id);
+    assert_eq!(backup_run.destination_id(), &dest.id);
     assert_eq!(backup_run.backup_id(), Some(&backup.id));
-    assert_eq!(backup_run.status, RunStatus::Running);
+    assert_eq!(backup_run.status(), RunStatus::Running);
 
     let pending_run = Run::new_pending_backup(&clock, &backup, PendingReason::SourceUnavailable)
         .expect("pending run");
-    assert_eq!(pending_run.status, RunStatus::Pending);
+    assert_eq!(pending_run.status(), RunStatus::Pending);
     assert_eq!(
-        pending_run.pending_reason,
+        pending_run.pending_reason(),
         Some(PendingReason::SourceUnavailable)
     );
 
     let maint_run = Run::new_maintenance(&clock, dest.id.clone()).expect("maintenance run");
-    assert_eq!(maint_run.kind, RunKind::Maintenance);
-    assert_eq!(maint_run.destination_id, dest.id);
+    assert_eq!(maint_run.kind(), RunKind::Maintenance);
+    assert_eq!(maint_run.destination_id(), &dest.id);
     assert_eq!(maint_run.backup_id(), None);
 
     let restore_assigned =
         Run::new_restore(&clock, dest.id.clone(), Some(backup.id.clone())).expect("restore");
     assert_eq!(
-        restore_assigned.kind,
+        restore_assigned.kind(),
         RunKind::Restore {
             backup_id: Some(backup.id.clone())
         }
     );
-    assert_eq!(restore_assigned.destination_id, dest.id);
+    assert_eq!(restore_assigned.destination_id(), &dest.id);
     assert_eq!(restore_assigned.backup_id(), Some(&backup.id));
 
     let restore_foreign = Run::new_restore(&clock, dest.id.clone(), None).expect("restore foreign");
-    assert_eq!(restore_foreign.kind, RunKind::Restore { backup_id: None });
-    assert_eq!(restore_foreign.destination_id, dest.id);
+    assert_eq!(restore_foreign.kind(), RunKind::Restore { backup_id: None });
+    assert_eq!(restore_foreign.destination_id(), &dest.id);
     assert_eq!(restore_foreign.backup_id(), None);
 
     let meta_run = Run::new_meta(&clock, dest.id.clone(), None).expect("meta run");
-    assert_eq!(meta_run.kind, RunKind::Meta { backup_id: None });
-    assert_eq!(meta_run.destination_id, dest.id);
+    assert_eq!(meta_run.kind(), RunKind::Meta { backup_id: None });
+    assert_eq!(meta_run.destination_id(), &dest.id);
     assert_eq!(meta_run.backup_id(), None);
 
     // Exercise all 7 RunStatus variants required by AC-M1-01-3.

@@ -147,10 +147,7 @@ fn ac_m6_01_9_save_later_creates_without_running() {
                 assert_eq!(state.backups.len(), 1, "(a) backup created");
                 let cfg = load_config(&daemon.config_path).expect("load_config");
                 assert!(
-                    cfg.destination(&dest.id)
-                        .expect("dest")
-                        .recovery_kit_key_id
-                        .is_some(),
+                    cfg.destination(&dest.id).expect("dest").has_recovery_kit(),
                     "(a) recovery kit key recorded"
                 );
                 assert!(state.recent_runs.is_empty(), "(b) no run started");

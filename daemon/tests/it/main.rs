@@ -122,3 +122,4 @@ mod m7_s385_gui_smoke;
 mod m7_s386_change_password;
 mod m7_s386_gui_smoke;
 mod m7_s425_diagnostics;
+mod m7_s503_dbus_input_separation;

@@ -226,7 +226,7 @@ impl DaemonCore {
             .claims
             .active_runs
             .values()
-            .any(|e| e.run.destination_id == dest.id);
+            .any(|e| e.run.destination_id() == &dest.id);
         (self.meta.forget_due.contains(&key) && alone).then_some(MetaWork::Forget)
     }
 }
@@ -246,7 +246,7 @@ fn is_unreachable(err: &BackupRunError) -> bool {
 }
 
 fn fingerprint_of(backup: &Backup, dest: &Destination) -> Result<String, serde_json::Error> {
-    try_meta_fingerprint(backup, dest.recovery_kit_key_id.as_deref())
+    try_meta_fingerprint(backup, dest.recovery_kit_key())
 }
 
 /// Chooses the metadata work to start in this scheduler tick: at most one per destination.
@@ -410,7 +410,7 @@ fn register_meta_run(
     if let Err(err) = guard.upsert_run_cached(&run, &[]) {
         eprintln!(
             "kestic-daemon: failed to record metadata run {}: {err}",
-            run.id
+            run.id()
         );
         return None;
     }
@@ -426,7 +426,7 @@ fn register_meta_run(
     // A `forget` alone takes the exclusive lock from the start; `meta_work` chose it only while
     // no other run uses the destination.
     if dispatch.work == MetaWork::Forget
-        && let Some(entry) = guard.claims.active_runs.get_mut(&run.id)
+        && let Some(entry) = guard.claims.active_runs.get_mut(run.id())
     {
         entry.exclusive = true;
     }
@@ -454,7 +454,7 @@ fn execute_meta_run(shared: &Arc<Mutex<DaemonCore>>, start: MetaStart, resolved:
     let runtime = deps.runtime(resolved);
     let secrets_owned = load_dest_secrets(&dest, deps.secret_store.as_ref());
     let secrets = secret_strs(&secrets_owned);
-    let run_id = run.id.clone();
+    let run_id = run.id().clone();
     let may_forget = || {
         shared
             .lock_unpoisoned()
@@ -464,7 +464,7 @@ fn execute_meta_run(shared: &Arc<Mutex<DaemonCore>>, start: MetaStart, resolved:
         runtime: &runtime,
         cancel: Some(&cancel),
         extra_env: &[],
-        recovery_kit_key_id: dest.recovery_kit_key_id.as_deref(),
+        recovery_kit_key_id: dest.recovery_kit_key(),
         may_forget: &may_forget,
     };
     let outcome = match work {
@@ -475,23 +475,27 @@ fn execute_meta_run(shared: &Arc<Mutex<DaemonCore>>, start: MetaStart, resolved:
     let status = meta_run_status(work, &outcome, interruption, cancel.is_cancelled());
     let mut logs = Vec::new();
     for res in &outcome.results {
-        run.commands.push(res.command_record.clone());
+        run.push_command(res.command_record.clone());
         logs.extend(res.timed_log_lines());
     }
     let exit_code = outcome.results.last().map(|res| res.exit_code);
+    let mut error_kind = None;
     if let Some(err) = &outcome.error {
         let message = redact_secrets(&localized_backup_run_error(err), &secrets);
         logs.push(kestic_error_line(deps.clock.now_utc(), &message));
-        run.summary_message = Some(message);
+        run.set_summary_message(Some(message));
         if matches!(status, RunStatus::Error | RunStatus::Warning) {
-            run.error_kind = Some(backup_run_error_kind(err));
+            error_kind = Some(backup_run_error_kind(err));
         }
     }
-    if let Some(reason) = interruption.filter(|_| status == RunStatus::Interrupted) {
-        run.interruption_reason = Some(reason.reason());
-        run.summary_message = Some(reason.summary());
-    }
-    run.log_path = {
+    let interruption_reason =
+        if let Some(reason) = interruption.filter(|_| status == RunStatus::Interrupted) {
+            run.set_summary_message(Some(reason.summary()));
+            Some(reason.reason())
+        } else {
+            None
+        };
+    let log_path = {
         let guard = shared.lock_unpoisoned();
         match guard.history.write_redacted_log(&run_id, &logs, &secrets) {
             Ok(path) => Some(path),
@@ -501,6 +505,7 @@ fn execute_meta_run(shared: &Arc<Mutex<DaemonCore>>, start: MetaStart, resolved:
             }
         }
     };
+    run.set_log_path(log_path);
     // A destination that did not answer leaves no restic exit code worth showing; an error found
     // before or between the restic calls is recorded like that of a backup run, so the run's
     // detail reads its cause.
@@ -511,7 +516,18 @@ fn execute_meta_run(shared: &Arc<Mutex<DaemonCore>>, start: MetaStart, resolved:
         }
         _ => exit_code,
     };
-    run.finish(deps.clock.as_ref(), status, exit_code);
+    let clock = deps.clock.as_ref();
+    let res = match status {
+        RunStatus::Ok => run.finish_ok(clock, exit_code),
+        RunStatus::Warning => run.finish_warning(clock, exit_code, error_kind),
+        RunStatus::Error => run.finish_error(clock, exit_code, error_kind),
+        RunStatus::Cancelled => run.finish_cancelled(clock, exit_code),
+        RunStatus::Interrupted => run.finish_interrupted(clock, exit_code, interruption_reason),
+        RunStatus::Pending | RunStatus::Running => Ok(()),
+    };
+    if let Err(err) = res {
+        eprintln!("kestic-daemon: unexpected metadata run state transition: {err}");
+    }
     if work == MetaWork::Forget {
         finalize_meta_forget(shared, &run, &backup, &dest, &secrets);
     } else {
@@ -563,7 +579,7 @@ fn finalize_meta_run(
     secrets: &[&str],
 ) {
     let mut guard = shared.lock_unpoisoned();
-    guard.claims.active_runs.remove(&run.id);
+    guard.claims.active_runs.remove(run.id());
     let fingerprint = match fingerprint_of(backup, dest) {
         Ok(fp) => Some(fp),
         Err(err) => {
@@ -591,7 +607,7 @@ fn finalize_meta_run(
             backup_id: backup.id.clone(),
             destination_id: dest.id.clone(),
             written_sha256: fingerprint,
-            written_at: run.finished_at.unwrap_or(run.started_at),
+            written_at: run.finished_at().unwrap_or_else(|| run.started_at()),
         };
         // The snapshot is in the repository either way; without the database row it is
         // written again only after a restart, not on every tick.
@@ -612,18 +628,21 @@ fn finalize_meta_run(
         guard.meta.written.insert(key, row.written_sha256);
     } else if outcome.written.is_none()
         && still_configured
-        && matches!(run.status, RunStatus::Error | RunStatus::Cancelled)
+        && matches!(run.status(), RunStatus::Error | RunStatus::Cancelled)
         && let Some(fingerprint) = fingerprint
     {
         let unreachable = outcome.error.as_ref().is_some_and(is_unreachable);
         if unreachable {
-            let checked_at_unix = run.finished_at.unwrap_or(run.started_at).unix_timestamp();
+            let checked_at_unix = run
+                .finished_at()
+                .unwrap_or_else(|| run.started_at())
+                .unix_timestamp();
             guard.probes.dest_availability.insert(
                 dest.id.clone(),
                 DestinationAvailabilityDto {
                     destination_id: dest.id.as_str().to_string(),
                     reachable: false,
-                    detail: run.summary_message.clone(),
+                    detail: run.summary_message().map(str::to_owned),
                     checked_at_unix,
                 },
             );
@@ -640,7 +659,7 @@ fn finalize_meta_run(
     if let Err(err) = guard.upsert_run_cached(run, secrets) {
         eprintln!(
             "kestic-daemon: failed to record metadata run {} in history: {err}",
-            run.id
+            run.id()
         );
     }
 }
@@ -655,7 +674,7 @@ fn finalize_meta_forget(
     secrets: &[&str],
 ) {
     let mut guard = shared.lock_unpoisoned();
-    guard.claims.active_runs.remove(&run.id);
+    guard.claims.active_runs.remove(run.id());
     guard
         .meta
         .forget_due
@@ -663,7 +682,7 @@ fn finalize_meta_forget(
     if let Err(err) = guard.upsert_run_cached(run, secrets) {
         eprintln!(
             "kestic-daemon: failed to record metadata run {} in history: {err}",
-            run.id
+            run.id()
         );
     }
 }

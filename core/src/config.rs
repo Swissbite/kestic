@@ -50,6 +50,8 @@ pub enum ConfigError {
     MissingVersion,
     #[error("invalid configuration: {0}")]
     Validation(String),
+    #[error("destination location already used by '{existing_name}'")]
+    DuplicateDestinationLocation { existing_name: String },
     #[error("invalid model data in configuration: {0}")]
     Model(#[from] ModelError),
     #[error("failed to parse TOML configuration: {0}")]
@@ -203,6 +205,65 @@ impl AppConfig {
         self.destinations.iter().find(|d| {
             exclude_id != Some(&d.id) && d.kind.same_location_with(kind, &normalize_local)
         })
+    }
+
+    /// Adds a validated destination to this configuration using lexical duplicate detection.
+    pub fn add_destination(&mut self, dest: Destination) -> Result<(), ConfigError> {
+        self.add_destination_with(dest, crate::model::normalize_local_path_lexically)
+    }
+
+    /// Adds a validated destination using `normalize_local` for local-path duplicate detection.
+    pub fn add_destination_with(
+        &mut self,
+        dest: Destination,
+        normalize_local: impl Fn(&std::path::Path) -> std::path::PathBuf,
+    ) -> Result<(), ConfigError> {
+        dest.validate_input()?;
+        if self.destination(&dest.id).is_some() {
+            return Err(ConfigError::Validation(format!(
+                "duplicate destination id '{}'",
+                dest.id
+            )));
+        }
+        if let Some(existing) =
+            self.find_duplicate_destination_with(&dest.kind, None, normalize_local)
+        {
+            return Err(ConfigError::DuplicateDestinationLocation {
+                existing_name: existing.name.clone(),
+            });
+        }
+        self.destinations.push(dest);
+        Ok(())
+    }
+
+    /// Replaces an existing destination by ID using lexical duplicate detection.
+    pub fn update_destination(&mut self, dest: Destination) -> Result<(), ConfigError> {
+        self.update_destination_with(dest, crate::model::normalize_local_path_lexically)
+    }
+
+    /// Replaces an existing destination by ID using `normalize_local` for local-path duplicate
+    /// detection.
+    pub fn update_destination_with(
+        &mut self,
+        dest: Destination,
+        normalize_local: impl Fn(&std::path::Path) -> std::path::PathBuf,
+    ) -> Result<(), ConfigError> {
+        dest.validate_input()?;
+        let Some(idx) = self.destinations.iter().position(|d| d.id == dest.id) else {
+            return Err(ConfigError::Validation(format!(
+                "destination '{}' not found",
+                dest.id
+            )));
+        };
+        if let Some(existing) =
+            self.find_duplicate_destination_with(&dest.kind, Some(&dest.id), normalize_local)
+        {
+            return Err(ConfigError::DuplicateDestinationLocation {
+                existing_name: existing.name.clone(),
+            });
+        }
+        self.destinations[idx] = dest;
+        Ok(())
     }
 
     /// Looks up a [`Backup`] by ID.

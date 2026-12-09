@@ -32,12 +32,22 @@ fn backup() -> Backup {
 fn run(backup: &Backup, minutes: i64, status: RunStatus, snapshot_id: Option<&str>) -> Run {
     let clock = FakeClock::new(datetime!(2026-12-01 12:00:00 UTC) + Duration::minutes(minutes));
     let mut run = Run::new_backup(&clock, backup).expect("run");
-    run.status = status;
-    run.finished_at = Some(run.started_at + Duration::minutes(1));
-    run.stats = snapshot_id.map(|id| RunStats {
-        snapshot_id: Some(id.to_string()),
-        ..RunStats::default()
-    });
+    if let Some(id) = snapshot_id {
+        run.set_backup_stats(RunStats {
+            snapshot_id: Some(id.to_string()),
+            ..RunStats::default()
+        })
+        .expect("stats");
+    }
+    clock.advance(std::time::Duration::from_secs(60));
+    match status {
+        RunStatus::Ok => run.finish_ok(&clock, Some(0)).expect("ok"),
+        RunStatus::Warning => run.finish_warning(&clock, Some(3), None).expect("warn"),
+        RunStatus::Error => run.finish_error(&clock, Some(1), None).expect("err"),
+        RunStatus::Cancelled => run.finish_cancelled(&clock, None).expect("cancel"),
+        RunStatus::Interrupted => run.finish_interrupted(&clock, None, None).expect("int"),
+        RunStatus::Pending | RunStatus::Running => {}
+    }
     run
 }
 

@@ -25,8 +25,8 @@ use kestic_core::keys::files::{FlowKind, FlowRecord, KeyRuntimeDir};
 use kestic_core::keys::list::KeyList;
 use kestic_core::meta_snapshot::MetaDocument;
 use kestic_core::model::{
-    Backup, Destination, DestinationId, DestinationKind, PendingKeyRemoval, RunKind, RunStatus,
-    Source,
+    ActiveRecoveryKit, Backup, Destination, DestinationId, DestinationKind, PendingKeyRemoval,
+    RunKind, RunStatus, Source,
 };
 use kestic_core::restic::{SECRET_KIND_REPO, quote_shell};
 use kestic_core::restore::RestoreTarget;
@@ -251,7 +251,7 @@ fn wait_no_active_runs(daemon: &M3Daemon) {
         daemon.client.get_state().is_ok_and(|s| {
             s.recent_runs
                 .iter()
-                .all(|r| !matches!(r.status, RunStatus::Pending | RunStatus::Running))
+                .all(|r| !matches!(r.status(), RunStatus::Pending | RunStatus::Running))
         })
     });
 }
@@ -346,7 +346,7 @@ fn verify_offer_invalidation_and_retry_gate_meta(root: &Path, variant: &common::
             state
                 .recent_runs
                 .iter()
-                .any(|r| matches!(r.kind, RunKind::Meta { .. }) && r.status == RunStatus::Error)
+                .any(|r| matches!(r.kind(), RunKind::Meta { .. }) && r.status() == RunStatus::Error)
         })
     });
     wait_no_active_runs(&daemon);
@@ -419,7 +419,7 @@ fn verify_no_kit_and_deleted_kit(root: &Path, variant: &common::m3::ResticVarian
         .client
         .activate_recovery_kit(nokit.id(), &delkit_pw, true, "")
         .expect("add kit");
-    let delkit_id = nokit.saved().recovery_kit_key_id.expect("kit");
+    let delkit_id = nokit.saved().recovery_kit_key().expect("kit").to_owned();
     assert!(
         nokit
             .restic(&nokit_new, &["key", "remove", &delkit_id])
@@ -456,7 +456,11 @@ fn ac_m7_386_1_change_password_happy_path_keeps_kit_and_other_key() {
                     .client
                     .activate_recovery_kit(rig.id(), &kit_pw, true, "")
                     .expect("activate kit");
-                let kit_id = rig.saved().recovery_kit_key_id.expect("kit recorded");
+                let kit_id = rig
+                    .saved()
+                    .recovery_kit_key()
+                    .expect("kit recorded")
+                    .to_owned();
 
                 let other_file = rig.work.join("other.pw");
                 fs::write(&other_file, &other_pw).expect("other pw");
@@ -495,7 +499,7 @@ fn ac_m7_386_1_change_password_happy_path_keeps_kit_and_other_key() {
                     rig.daemon
                         .client
                         .get_run_detail(&run_id)
-                        .is_ok_and(|r| r.run.status == RunStatus::Ok)
+                        .is_ok_and(|r| r.run.status() == RunStatus::Ok)
                 });
 
                 rig.daemon
@@ -552,7 +556,7 @@ fn ac_m7_386_1_change_password_happy_path_keeps_kit_and_other_key() {
                     rig.daemon
                         .client
                         .get_run_detail(&run2)
-                        .is_ok_and(|r| r.run.status == RunStatus::Ok)
+                        .is_ok_and(|r| r.run.status() == RunStatus::Ok)
                 });
                 wait_until_within(Duration::from_secs(20), "meta rewritten", || {
                     let out = rig.restic(
@@ -673,13 +677,20 @@ fn ac_m7_386_2_validation_password_in_use_and_no_secret_leak() {
             // (c) Current key == `recovery_kit_key_id` -> `removal_refused` before `key add`.
             let mut cfg = load_config(&rig.daemon.config_path).expect("cfg");
             let current_id = rig.keys(&rig.password).current().id.clone();
-            let orig_kit_id = cfg
+            let dest_mut = cfg
                 .destinations
                 .iter_mut()
                 .find(|d| d.id == rig.dest.id)
-                .unwrap()
-                .recovery_kit_key_id
-                .replace(current_id);
+                .unwrap();
+            let orig_kit = dest_mut.recovery_kit.clone();
+            dest_mut.set_active_recovery_kit(
+                ActiveRecoveryKit {
+                    key_id: current_id,
+                    created: None,
+                    user_host: None,
+                },
+                None,
+            );
             save_config(&rig.daemon.config_path, &cfg).expect("save cfg");
             let adds_before_refused = rig.calls().iter().filter(|c| c.contains("key add")).count();
             let rig_kit_eq = spawn_m3_daemon(
@@ -712,7 +723,7 @@ fn ac_m7_386_2_validation_password_in_use_and_no_secret_leak() {
                 .iter_mut()
                 .find(|d| d.id == rig.dest.id)
                 .unwrap()
-                .recovery_kit_key_id = orig_kit_id;
+                .recovery_kit = orig_kit;
             save_config(&rig.daemon.config_path, &cfg).expect("save cfg");
 
             verify_runtime_dir_and_stored_wrong(&rig);
@@ -1292,7 +1303,7 @@ fn verify_mid_flow_lock_and_post_store_refusal(
         .client
         .activate_recovery_kit(rig.id(), &kit_pw, true, "")
         .expect("kit");
-    let kit_id = rig.saved().recovery_kit_key_id.expect("kit id");
+    let kit_id = rig.saved().recovery_kit_key().expect("kit id").to_owned();
     let pw_file = rig.work.join("hook-old.pw");
     fs::write(&pw_file, &rig.password).expect("pw");
     let hook = rig.work.join("on-remove");
@@ -1419,7 +1430,8 @@ fn verify_append_only_rest_change(root: &Path, variant: &common::m3::ResticVaria
         "{label}: (b) old_id recorded in daily_key_pending_removal"
     );
     assert_eq!(
-        saved.recovery_kit_pending_removal, None,
+        saved.pending_kit_removal(),
+        None,
         "{label}: (b) recovery_kit_pending_removal untouched"
     );
     assert!(
@@ -1459,7 +1471,7 @@ fn verify_local_cleanup_and_deadlock_freedom(root: &Path, variant: &common::m3::
         .client
         .activate_recovery_kit(rig.id(), &kit_pw, true, "")
         .expect("kit");
-    let kit_id = rig.saved().recovery_kit_key_id.expect("kit id");
+    let kit_id = rig.saved().recovery_kit_key().expect("kit id").to_owned();
     let old_id = rig.keys(&rig.password).current().id.clone();
 
     // Add a backup and wait for initial `kestic-meta` so we can verify `meta_pending` after
@@ -1858,7 +1870,7 @@ fn verify_parallel_kit_protection_and_offer_clear(
         .client
         .activate_recovery_kit(rig.id(), &kit_pw, true, "")
         .expect("kit1");
-    let kit_old_id = rig.saved().recovery_kit_key_id.expect("kit1 id");
+    let kit_old_id = rig.saved().recovery_kit_key().expect("kit1 id").to_owned();
     let kit_old_entry = rig
         .keys(&rig.password)
         .get(&kit_old_id)
@@ -1878,8 +1890,8 @@ fn verify_parallel_kit_protection_and_offer_clear(
         .iter_mut()
         .find(|d| d.id == rig.dest.id)
         .unwrap();
-    if target.recovery_kit_pending_removal.is_none() {
-        target.recovery_kit_pending_removal = Some(PendingKeyRemoval {
+    if target.pending_kit_removal().is_none() {
+        target.set_pending_kit_removal(PendingKeyRemoval {
             key_id: kit_old_entry.id.clone(),
             user_host: kit_old_entry.user_host(),
             created: kit_old_entry.created,
@@ -1930,10 +1942,7 @@ fn verify_parallel_kit_protection_and_offer_clear(
         .expect("(d) RemoveKey preserves parallel recovery_kit_pending_removal");
     assert_eq!(rig.saved().daily_key_pending_removal, None);
     assert_eq!(
-        rig.saved()
-            .recovery_kit_pending_removal
-            .as_ref()
-            .map(|p| p.key_id.as_str()),
+        rig.saved().pending_kit_removal().map(|p| p.key_id.as_str()),
         Some(kit_old_id.as_str()),
         "{label}: (d) parallel recovery_kit_pending_removal preserved"
     );
@@ -2096,7 +2105,7 @@ fn verify_change_rejected_during_active_ops(
         daemon.client.get_state().is_ok_and(|s| {
             s.recent_runs
                 .iter()
-                .any(|r| matches!(r.kind, RunKind::Meta { .. }) && r.status == RunStatus::Ok)
+                .any(|r| matches!(r.kind(), RunKind::Meta { .. }) && r.status() == RunStatus::Ok)
         })
     });
     clear_gate(gate_dir, "meta");
@@ -2116,7 +2125,7 @@ fn verify_change_rejected_during_active_ops(
         daemon
             .client
             .get_run_detail(&run_id)
-            .is_ok_and(|d| matches!(d.run.status, RunStatus::Ok | RunStatus::Warning))
+            .is_ok_and(|d| matches!(d.run.status(), RunStatus::Ok | RunStatus::Warning))
     });
     wait_no_active_runs(daemon);
     clear_gate(gate_dir, "backup");
@@ -2146,7 +2155,7 @@ fn verify_change_rejected_during_active_ops(
         daemon
             .client
             .get_run_detail(&maint_id)
-            .is_ok_and(|d| d.run.status == RunStatus::Ok)
+            .is_ok_and(|d| d.run.status() == RunStatus::Ok)
     });
     wait_no_active_runs(daemon);
     clear_gate(gate_dir, "maint");
@@ -2225,7 +2234,7 @@ fn verify_change_rejected_during_active_ops(
         daemon
             .client
             .get_run_detail(&restore_run)
-            .is_ok_and(|d| d.run.status == RunStatus::Ok)
+            .is_ok_and(|d| d.run.status() == RunStatus::Ok)
     });
     clear_gate(gate_dir, "restore");
     snap_id
@@ -2284,7 +2293,7 @@ fn ac_m7_386_6_destination_claims_exclusivity_and_restart_recovery() {
                     daemon.client.get_state().is_ok_and(|s| {
                         s.backups.iter().all(|b| !b.meta_pending)
                             && s.recent_runs.iter().all(|r| {
-                                !matches!(r.status, RunStatus::Pending | RunStatus::Running)
+                                !matches!(r.status(), RunStatus::Pending | RunStatus::Running)
                             })
                     })
                 },
@@ -2295,7 +2304,7 @@ fn ac_m7_386_6_destination_claims_exclusivity_and_restart_recovery() {
             let kit_id = load_config(&daemon.config_path)
                 .expect("cfg")
                 .destination(&dest.id)
-                .and_then(|d| d.recovery_kit_key_id.clone())
+                .and_then(|d| d.recovery_kit_key().map(str::to_owned))
                 .expect("kit_id from step 4");
             let pending_kit_id = "ab".repeat(32);
             let cfg_path = daemon.config_path.clone();
@@ -2305,11 +2314,11 @@ fn ac_m7_386_6_destination_claims_exclusivity_and_restart_recovery() {
                 .iter_mut()
                 .find(|d| d.id == dest.id)
                 .unwrap()
-                .recovery_kit_pending_removal = Some(PendingKeyRemoval {
-                key_id: pending_kit_id.clone(),
-                user_host: "kestic@box".to_owned(),
-                created: "2026-11-01 10:00:00".to_owned(),
-            });
+                .set_pending_kit_removal(PendingKeyRemoval {
+                    key_id: pending_kit_id.clone(),
+                    user_host: "kestic@box".to_owned(),
+                    created: "2026-11-01 10:00:00".to_owned(),
+                });
             save_config(&cfg_path, &cfg).expect("save pending kit");
             let daemon = spawn_m3_daemon(
                 root,
@@ -2506,7 +2515,7 @@ fn verify_concurrent_calls_and_queued_restore(ctx: &ConcurrentCtx<'_>) {
             .get_run_detail(&queued_restore_id)
             .expect("detail")
             .run
-            .status,
+            .status(),
         RunStatus::Pending,
         "(b) queued restore waits while ChangeRepositoryPassword runs"
     );
@@ -2524,7 +2533,7 @@ fn verify_concurrent_calls_and_queued_restore(ctx: &ConcurrentCtx<'_>) {
             daemon
                 .client
                 .get_run_detail(&queued_restore_id)
-                .is_ok_and(|d| d.run.status == RunStatus::Ok)
+                .is_ok_and(|d| d.run.status() == RunStatus::Ok)
         },
     );
     let state_after_restore = daemon.client.get_state().expect("state after restore");

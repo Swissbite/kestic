@@ -191,7 +191,7 @@ impl RestoreFixture {
                     .get_run_detail(run_id)
                     .expect("GetRunDetail")
             },
-            |detail| !matches!(detail.run.status, RunStatus::Running | RunStatus::Pending),
+            |detail| !matches!(detail.run.status(), RunStatus::Running | RunStatus::Pending),
         )
     }
 

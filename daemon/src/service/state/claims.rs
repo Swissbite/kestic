@@ -37,14 +37,14 @@ impl DestinationClaims {
             || self
                 .active_runs
                 .values()
-                .any(|e| &e.run.destination_id == dest_id && !e.admits_backup())
+                .any(|e| e.run.destination_id() == dest_id && !e.admits_backup())
     }
 
     /// Whether a restore runs on `dest_id`.
     pub(in crate::service) fn has_active_restore(&self, dest_id: &DestinationId) -> bool {
         self.active_runs
             .values()
-            .any(|e| &e.run.destination_id == dest_id && e.is_restore())
+            .any(|e| e.run.destination_id() == dest_id && e.is_restore())
     }
 
     /// Whether a restore on `dest_id` starts, waits, or runs.
@@ -68,7 +68,7 @@ impl DestinationClaims {
             || self
                 .active_runs
                 .values()
-                .any(|e| &e.run.destination_id == dest_id && e.is_meta())
+                .any(|e| e.run.destination_id() == dest_id && e.is_meta())
     }
 
     /// Whether anything other than a restore holds or claims `dest_id` (metadata waits).
@@ -81,7 +81,7 @@ impl DestinationClaims {
             || self
                 .active_runs
                 .values()
-                .any(|e| &e.run.destination_id == dest_id && !e.is_restore())
+                .any(|e| e.run.destination_id() == dest_id && !e.is_restore())
     }
 
     /// Whether an exclusive run, exclusive preflight claim, or key flow holds `dest_id` (restores wait for it).
@@ -89,8 +89,8 @@ impl DestinationClaims {
         self.exclusive_claiming_destinations.contains(dest_id)
             || self.key_flow_destinations.contains(dest_id)
             || self.active_runs.values().any(|e| {
-                &e.run.destination_id == dest_id
-                    && (e.exclusive || matches!(e.run.kind, RunKind::Maintenance))
+                e.run.destination_id() == dest_id
+                    && (e.exclusive || matches!(e.run.kind(), RunKind::Maintenance))
             })
     }
 
@@ -126,7 +126,7 @@ impl DestinationClaims {
         let others = self
             .active_runs
             .iter()
-            .any(|(id, e)| id != run_id && &e.run.destination_id == dest_id);
+            .any(|(id, e)| id != run_id && e.run.destination_id() == dest_id);
         if others
             || self.claiming_destinations.contains(dest_id)
             || self.scheduled_dispatch.contains_key(dest_id)
@@ -162,7 +162,7 @@ impl DestinationClaims {
             interruption: None,
             exclusive: false,
         };
-        self.active_runs.insert(run.id.clone(), entry);
+        self.active_runs.insert(run.id().clone(), entry);
         cancel
     }
 

@@ -249,7 +249,7 @@ fn check_new_folder(fx: &RestoreFixture, label: &str) -> RunDetailDto {
         "(a) AC-M4-05-2 {label}: identical content"
     );
     assert_eq!(
-        detail.run.status,
+        detail.run.status(),
         RunStatus::Ok,
         "(a) AC-M4-05-2 {label}: {detail:?}"
     );
@@ -360,8 +360,8 @@ fn check_kept_by_default(fx: &RestoreFixture, label: &str) {
         )
         .expect("StartRestore with preview");
     let detail = fx.wait_run(&run_id);
-    assert_eq!(detail.run.status, RunStatus::Ok, "{label}: {detail:?}");
-    let args = &detail.run.commands.last().expect("restore command").args;
+    assert_eq!(detail.run.status(), RunStatus::Ok, "{label}: {detail:?}");
+    let args = &detail.run.commands().last().expect("restore command").args;
     let mode = args
         .iter()
         .position(|a| a == "--overwrite")
@@ -406,7 +406,7 @@ fn check_modes(fx: &RestoreFixture, label: &str) {
         let run_id = fx
             .start_restore(&["a.txt"], fx.original(), mode, Some(&id))
             .expect("StartRestore");
-        assert_eq!(fx.wait_run(&run_id).run.status, RunStatus::Ok);
+        assert_eq!(fx.wait_run(&run_id).run.status(), RunStatus::Ok);
         assert_eq!(
             read(&fx.src.join("a.txt")),
             read(&reference.join("a.txt")),
@@ -456,12 +456,13 @@ fn ac_m4_07_2_foreign_snapshot_is_browsed_and_restored_like_any_other() {
                 check_overwrite_args(fx, label);
 
                 assert!(
-                    matches!(detail.run.kind, RunKind::Restore { .. }),
+                    matches!(detail.run.kind(), RunKind::Restore { .. }),
                     "(b) {label}: kind Restore: {:?}",
-                    detail.run.kind
+                    detail.run.kind()
                 );
                 assert_eq!(
-                    detail.run.destination_id, fx.dest.id,
+                    detail.run.destination_id(),
+                    &fx.dest.id,
                     "(b) {label}: run of the destination"
                 );
                 assert_eq!(
@@ -585,7 +586,11 @@ fn ac_m4_07_5_described_backup_is_not_orphaned_and_orphaned_ones_restore() {
                     "hello",
                     "(b) {label}: an orphaned snapshot is restored"
                 );
-                assert_eq!(detail.run.status, RunStatus::Ok, "(b) {label}: {detail:?}");
+                assert_eq!(
+                    detail.run.status(),
+                    RunStatus::Ok,
+                    "(b) {label}: {detail:?}"
+                );
                 assert_eq!(
                     detail.run.backup_id(),
                     None,
@@ -641,7 +646,7 @@ fn ac_m4_07_6_foreign_and_orphaned_snapshots_are_only_read() {
                 fx.preview(&["a.txt"], Some(fx.original()), RestoreOverwrite::Never);
                 let (_, foreign_run) = restore_into_new_folder(fx, "read-only");
                 assert_eq!(
-                    foreign_run.run.status,
+                    foreign_run.run.status(),
                     RunStatus::Ok,
                     "{label}: the foreign snapshot is restored: {foreign_run:?}"
                 );
@@ -665,7 +670,7 @@ fn ac_m4_07_6_foreign_and_orphaned_snapshots_are_only_read() {
                     .expect("StartRestore of the orphaned snapshot");
                 let orphaned_run = fx.wait_run(&orphaned_run_id);
                 assert_eq!(
-                    orphaned_run.run.status,
+                    orphaned_run.run.status(),
                     RunStatus::Ok,
                     "{label}: the orphaned snapshot is restored: {orphaned_run:?}"
                 );

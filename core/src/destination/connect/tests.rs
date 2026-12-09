@@ -118,26 +118,43 @@ fn ac_511_3_connect_invariants_strategy_and_shared_maintenance() {
     let mut d = dest();
     d.read_only = true;
     d.password_via_env = true;
-    d.recovery_kit_key_id = Some("old".to_string());
+    d.set_active_recovery_kit(
+        ActiveRecoveryKit {
+            key_id: "old".to_string(),
+            created: None,
+            user_host: None,
+        },
+        None,
+    );
     normalize_new_destination_fields(&mut d);
     assert!(!d.read_only);
     assert!(!d.password_via_env);
-    assert_eq!(d.recovery_kit_key_id, None);
+    assert_eq!(d.recovery_kit, None);
 
-    d.recovery_kit_key_id = Some("kit".to_string());
+    d.set_active_recovery_kit(
+        ActiveRecoveryKit {
+            key_id: "kit".to_string(),
+            created: None,
+            user_host: None,
+        },
+        None,
+    );
     apply_read_only_connect_invariants(&mut d, true);
     assert!(d.read_only);
     assert!(d.password_via_env);
-    assert_eq!(d.recovery_kit_key_id, None);
+    assert_eq!(d.recovery_kit, None);
     assert_eq!(d.maintenance.prune, MaintenanceEntrySchedule::ManualOnly);
     assert_eq!(d.maintenance.check, MaintenanceEntrySchedule::ManualOnly);
 
     let entered = key(&"9".repeat(64), true);
     apply_key_add_connect_invariants(&mut d, true, Some(&entered));
-    assert_eq!(d.recovery_kit_key_id.as_deref(), Some(entered.id.as_str()));
-    assert_eq!(d.recovery_kit_user_host.as_deref(), Some("u@h"));
+    assert_eq!(d.recovery_kit_key(), Some(entered.id.as_str()));
+    assert_eq!(
+        d.active_recovery_kit().and_then(|a| a.user_host.as_deref()),
+        Some("u@h")
+    );
     apply_key_add_connect_invariants(&mut d, false, Some(&entered));
-    assert_eq!(d.recovery_kit_key_id, None);
+    assert_eq!(d.recovery_kit, None);
 
     let doc: MetaDocument = serde_json::from_value(serde_json::json!({
         "format": 1,

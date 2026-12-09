@@ -85,7 +85,21 @@ fn assert_real_daemon_sni_state(
     if let Some((st, exit_code)) = seeded_status {
         let clock = SystemClock;
         let mut run = Run::new_backup(&clock, &cfg.backups[0]).expect("new run");
-        run.finish(&clock, st, exit_code);
+        match st {
+            RunStatus::Ok => run.finish_ok(&clock, exit_code).expect("ok"),
+            RunStatus::Warning => run
+                .finish_warning(&clock, exit_code, None)
+                .expect("warning"),
+            RunStatus::Error => run.finish_error(&clock, exit_code, None).expect("error"),
+            RunStatus::Cancelled => run.finish_cancelled(&clock, exit_code).expect("cancelled"),
+            RunStatus::Interrupted => run
+                .finish_interrupted(&clock, exit_code, None)
+                .expect("interrupted"),
+            RunStatus::Pending => run
+                .defer_to_pending(&clock, kestic_core::model::PendingReason::Queued, exit_code)
+                .expect("pending"),
+            RunStatus::Running => {}
+        }
         let mut hist = RunHistory::open(&state_dir).expect("open history");
         hist.upsert_run(&run, &[]).expect("seed run");
     }
@@ -164,7 +178,7 @@ fn assert_running_backup_sni_state(ctx: &mut SniTestCtx<'_>) {
             if let CapturedKesticSignal::RunUpdated(json) = s
                 && let Ok(run) = serde_json::from_str::<Run>(json)
             {
-                return run.id.as_str() == run_id && run.status != RunStatus::Running;
+                return run.id().as_str() == run_id && run.status() != RunStatus::Running;
             }
             false
         })
@@ -496,7 +510,7 @@ fn ac_m1_11_2_11_3_11_5_dbusmenu_items_quit_confirmation_and_active_progress() {
                     if let CapturedKesticSignal::RunUpdated(json) = s
                         && let Ok(run) = serde_json::from_str::<Run>(json)
                     {
-                        return run.id.as_str() == run_id && run.status != RunStatus::Running;
+                        return run.id().as_str() == run_id && run.status() != RunStatus::Running;
                     }
                     false
                 })
@@ -541,7 +555,8 @@ fn ac_m1_11_4_notifications_only_on_error_and_warning_with_desktop_entry() {
                         if let CapturedKesticSignal::RunUpdated(json) = s
                             && let Ok(run) = serde_json::from_str::<Run>(json)
                         {
-                            return run.id.as_str() == run_id && run.status != RunStatus::Running;
+                            return run.id().as_str() == run_id
+                                && run.status() != RunStatus::Running;
                         }
                         false
                     })
@@ -551,8 +566,8 @@ fn ac_m1_11_4_notifications_only_on_error_and_warning_with_desktop_entry() {
                     .find_map(|s| {
                         if let CapturedKesticSignal::RunUpdated(json) = s
                             && let Ok(run) = serde_json::from_str::<Run>(&json)
-                            && run.id.as_str() == run_id
-                            && run.status != RunStatus::Running
+                            && run.id().as_str() == run_id
+                            && run.status() != RunStatus::Running
                         {
                             return Some(run);
                         }
@@ -579,7 +594,7 @@ fn ac_m1_11_4_notifications_only_on_error_and_warning_with_desktop_entry() {
             signals.clear();
             let ok_rid = client.start_backup(&ok_bid).expect("start ok backup");
             let ok_run = wait_run_finish(&ok_rid);
-            assert_eq!(ok_run.status, RunStatus::Ok);
+            assert_eq!(ok_run.status(), RunStatus::Ok);
             thread::sleep(Duration::from_millis(80));
             assert!(
                 notif_capture.snapshot().is_empty(),
@@ -607,7 +622,7 @@ fn ac_m1_11_4_notifications_only_on_error_and_warning_with_desktop_entry() {
             signals.clear();
             let warn_rid = client.start_backup(&warn_bid).expect("start warn backup");
             let warn_run = wait_run_finish(&warn_rid);
-            assert_eq!(warn_run.status, RunStatus::Warning);
+            assert_eq!(warn_run.status(), RunStatus::Warning);
 
             let warn_notifs = notif_capture.snapshot();
             assert_eq!(
@@ -651,7 +666,7 @@ fn ac_m1_11_4_notifications_only_on_error_and_warning_with_desktop_entry() {
             signals.clear();
             let err_rid = client.start_backup(&err_bid).expect("start err backup");
             let err_run = wait_run_finish(&err_rid);
-            assert_eq!(err_run.status, RunStatus::Error);
+            assert_eq!(err_run.status(), RunStatus::Error);
 
             let err_notifs = notif_capture.snapshot();
             assert_eq!(err_notifs.len(), 1, "expected 1 BackupFailed notification");

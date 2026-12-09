@@ -334,13 +334,13 @@ fn wait_run(client: &KesticClient, run_id: &str) -> RunStatus {
         client
             .get_run_detail(run_id)
             .ok()
-            .is_some_and(|d| is_terminal(d.run.status))
+            .is_some_and(|d| is_terminal(d.run.status()))
     });
     client
         .get_run_detail(run_id)
         .expect("run detail")
         .run
-        .status
+        .status()
 }
 
 /// AC-M6-06-1: Given an empty instance B, when connecting with address + daily password OR
@@ -524,7 +524,7 @@ fn verify_connected_states(
             d.name
         );
         assert_eq!(
-            summary.destination.recovery_kit_key_id.as_deref(),
+            summary.destination.recovery_kit_key(),
             expected_kit,
             "(a) recorded recovery_kit_key_id on {}",
             d.name
@@ -588,14 +588,18 @@ fn ac_m6_06_1_connect_concurrent_same_dest_id_and_flag_guards() {
             forged.read_only = true;
             forged.password_via_env = true;
             forged.secrets.repo_password_ref = "forged-secret-ref".to_string();
-            forged.recovery_kit_key_id = Some("a".repeat(64));
-            forged.recovery_kit_created = Some("2026-12-01 09:00:00".to_string());
-            forged.recovery_kit_user_host = Some("u@h".to_string());
-            forged.recovery_kit_pending_removal = Some(PendingKeyRemoval {
-                key_id: "b".repeat(64),
-                user_host: "u@h".to_string(),
-                created: "2026-12-01 09:00:00".to_string(),
-            });
+            forged.set_active_recovery_kit(
+                kestic_core::model::ActiveRecoveryKit {
+                    key_id: "a".repeat(64),
+                    created: Some("2026-12-01 09:00:00".to_string()),
+                    user_host: Some("u@h".to_string()),
+                },
+                Some(PendingKeyRemoval {
+                    key_id: "b".repeat(64),
+                    user_host: "u@h".to_string(),
+                    created: "2026-12-01 09:00:00".to_string(),
+                }),
+            );
 
             let forged_a = forged.clone();
             let forged_b = forged.clone();
@@ -651,10 +655,7 @@ fn ac_m6_06_1_connect_concurrent_same_dest_id_and_flag_guards() {
                 "forged password_via_env forced false"
             );
             assert!(
-                saved.recovery_kit_key_id.is_none()
-                    && saved.recovery_kit_created.is_none()
-                    && saved.recovery_kit_user_host.is_none()
-                    && saved.recovery_kit_pending_removal.is_none(),
+                saved.recovery_kit.is_none(),
                 "forged recovery_kit_* cleared on connect"
             );
             assert_eq!(
@@ -846,9 +847,9 @@ fn verify_add_and_connect_id_race_and_forged_recovery(ctx: &AddConnectRaceCtx<'_
         .iter()
         .find(|d| d.id.as_str() == res_rec.destination_id)
         .expect("saved rec dest");
-    assert_eq!(d_rec.recovery_kit_key_id.as_deref(), Some(rec_kit.as_str()));
+    assert_eq!(d_rec.recovery_kit_key(), Some(rec_kit.as_str()));
     assert!(
-        d_rec.recovery_kit_pending_removal.is_none(),
+        d_rec.pending_kit_removal().is_none(),
         "forged recovery_kit_pending_removal cleared on recovery connect"
     );
     ctx.client
@@ -1020,7 +1021,7 @@ fn ac_m6_06_3_recovery_passphrase_adds_new_daily_key_and_never_stores_passphrase
                     .cloned()
                     .expect("saved dest");
                 assert_eq!(
-                    saved.recovery_kit_key_id.as_deref(),
+                    saved.recovery_kit_key(),
                     Some(kit_id.as_str()),
                     "{label}: (c) recovery_kit_key_id recorded"
                 );
@@ -1881,8 +1882,8 @@ fn ac_m6_06_5_connected_and_adopted_backup_restores_identical_file() {
                 .expect("cfg A")
                 .destination(&fx.dest.id)
                 .expect("dest A")
-                .recovery_kit_key_id
-                .clone()
+                .recovery_kit_key()
+                .map(str::to_owned)
                 .expect("kit id");
             rig_a.daemon.stop();
 
@@ -2498,7 +2499,7 @@ fn ac_m6_06_7_surviving_connect_or_current_flow_record_does_not_wedge_kit_activa
             let cfg_a = load_test_config(&daemon.config_path).expect("cfg a");
             let saved_a = cfg_a.destination(&dest_a.id).expect("saved a");
             assert!(
-                saved_a.recovery_kit_pending_removal.is_none(),
+                saved_a.pending_kit_removal().is_none(),
                 "(a) daily key must never be recorded in recovery_kit_pending_removal"
             );
 
@@ -2526,7 +2527,7 @@ fn ac_m6_06_7_surviving_connect_or_current_flow_record_does_not_wedge_kit_activa
             let cfg_b = load_test_config(&daemon.config_path).expect("cfg b");
             let saved_b = cfg_b.destination(&dest_b.id).expect("saved b");
             assert!(
-                saved_b.recovery_kit_pending_removal.is_none(),
+                saved_b.pending_kit_removal().is_none(),
                 "(b) recovery_kit_pending_removal stays empty"
             );
             daemon.stop();

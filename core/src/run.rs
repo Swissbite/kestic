@@ -6,3 +6,4 @@
 pub mod errors;
 pub mod history;
 pub mod log;
+pub mod model;

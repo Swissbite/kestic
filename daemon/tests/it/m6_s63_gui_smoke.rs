@@ -79,12 +79,12 @@ fn ac_m6_42_1_e_card_names_the_missing_snapshot_and_offers_back_up_now() {
                 backup_summary(s, &home.id)
                     .last_run
                     .as_ref()
-                    .is_some_and(|run| run.status == RunStatus::Ok)
+                    .is_some_and(|run| run.status() == RunStatus::Ok)
             });
             let snapshot = backup_summary(&state, &home.id)
                 .last_run
                 .as_ref()
-                .and_then(|r| r.stats.as_ref())
+                .and_then(|r| r.stats())
                 .and_then(|s| s.snapshot_id.clone())
                 .expect("the run recorded its snapshot");
             let out = restic_cmd(&variant.bin, &repo, &password)

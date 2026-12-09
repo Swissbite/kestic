@@ -272,7 +272,7 @@ fn ac_m6_33_1_edits_and_lists_do_not_wait_for_a_slow_daemon() {
                     client.get_state().is_ok_and(|s| {
                         s.recent_runs
                             .iter()
-                            .any(|r| r.status != kestic_core::model::RunStatus::Running)
+                            .any(|r| r.status() != kestic_core::model::RunStatus::Running)
                     })
                 },
             );
@@ -421,10 +421,10 @@ fn next_finished_run(client: &KesticClient, known: &BTreeSet<String>) -> String 
             s.recent_runs
                 .iter()
                 .find(|r| {
-                    r.status != kestic_core::model::RunStatus::Running
-                        && !known.contains(r.id.as_str())
+                    r.status() != kestic_core::model::RunStatus::Running
+                        && !known.contains(r.id().as_str())
                 })
-                .map(|r| r.id.as_str().to_string())
+                .map(|r| r.id().as_str().to_string())
         });
         finished.map(|id| found = id).is_some()
     });

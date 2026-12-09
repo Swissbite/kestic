@@ -144,7 +144,7 @@ fn add_rejected_destination(
             daemon
                 .client
                 .get_run_detail(&rej_run)
-                .is_ok_and(|d| d.run.status == RunStatus::Error)
+                .is_ok_and(|d| d.run.status() == RunStatus::Error)
         },
     );
     dest_rej

@@ -72,7 +72,7 @@ fn keys_rig(root: &Path, run_home: bool) -> Keys {
                     && summary
                         .last_run
                         .as_ref()
-                        .is_some_and(|r| r.status == RunStatus::Ok)
+                        .is_some_and(|r| r.status() == RunStatus::Ok)
             },
         );
     }

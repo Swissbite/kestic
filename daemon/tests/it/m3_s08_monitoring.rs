@@ -52,7 +52,7 @@ impl M3Rig {
             "run end",
             |s| {
                 let b = backup_summary(s, &fx.backup.id);
-                b.active_run.is_none() && b.last_run.as_ref().is_some_and(|r| r.status == status)
+                b.active_run.is_none() && b.last_run.as_ref().is_some_and(|r| r.status() == status)
             },
         );
     }
@@ -121,7 +121,7 @@ fn ac_m3_08_1_default_settings_notify_error_warning_overdue_once_and_ok_never() 
                 let state = client.get_state().expect("GetState");
                 assert!(
                     state.recent_runs.iter().any(|r| {
-                        r.backup_id() == Some(&ok_fx.backup.id) && r.status == RunStatus::Ok
+                        r.backup_id() == Some(&ok_fx.backup.id) && r.status() == RunStatus::Ok
                     }),
                     "{}: (b) the ok run is in the history",
                     variant.label
@@ -230,7 +230,7 @@ fn ac_m3_08_2_disabled_warning_notification_still_shows_warning_in_history_and_t
                     .clone()
                     .expect("last run");
                 assert_eq!(
-                    last.exit_code,
+                    last.exit_code(),
                     Some(3),
                     "{}: run ended with Exit 3",
                     variant.label
@@ -249,7 +249,7 @@ fn ac_m3_08_2_disabled_warning_notification_still_shows_warning_in_history_and_t
                     state
                         .recent_runs
                         .iter()
-                        .any(|r| r.id == last.id && r.status == RunStatus::Warning),
+                        .any(|r| r.id() == last.id() && r.status() == RunStatus::Warning),
                     "{}: (b) warning run in the history",
                     variant.label
                 );
@@ -296,7 +296,7 @@ fn ac_m3_08_4_scheduled_run_without_gui_shows_tray_progress_and_lands_in_history
                 let run_id = backup_summary(&running, &fx.backup.id)
                     .active_run
                     .as_ref()
-                    .map(|r| r.id.clone())
+                    .map(|r| r.id().clone())
                     .expect("active run");
                 // (a) tray status and progress while the run is active.
                 let tooltip = wait_tooltip(client.connection(), &sni_service, "progress", |d| {
@@ -327,19 +327,19 @@ fn ac_m3_08_4_scheduled_run_without_gui_shows_tray_progress_and_lands_in_history
                     backup_summary(s, &fx.backup.id)
                         .last_run
                         .as_ref()
-                        .is_some_and(|r| r.id == run_id && r.status == RunStatus::Ok)
+                        .is_some_and(|r| r.id() == &run_id && r.status() == RunStatus::Ok)
                 });
                 let detail = client
                     .get_run_detail(run_id.as_str())
                     .expect("GetRunDetail");
-                assert_eq!(detail.run.status, RunStatus::Ok, "{}: (b)", variant.label);
+                assert_eq!(detail.run.status(), RunStatus::Ok, "{}: (b)", variant.label);
                 let persisted = RunHistory::open(&rig.daemon.state_dir)
                     .expect("open history")
                     .get_run(&run_id)
                     .expect("query run")
                     .expect("run persisted");
                 assert_eq!(
-                    persisted.status,
+                    persisted.status(),
                     RunStatus::Ok,
                     "{}: (b) persisted",
                     variant.label
@@ -394,7 +394,7 @@ fn ac_m3_08_6_back_up_all_starts_only_valid_backup_and_reports_skipped_with_reas
                 backup_summary(s, &ok_fx.backup.id)
                     .last_run
                     .as_ref()
-                    .is_some_and(|r| r.status == RunStatus::Ok)
+                    .is_some_and(|r| r.status() == RunStatus::Ok)
             });
             // (b) the two skipped backups are named with their reason.
             let skipped_ids: Vec<&str> = res.skipped.iter().map(|s| s.backup_id.as_str()).collect();
@@ -437,15 +437,12 @@ fn ac_m3_08_6_back_up_all_starts_only_valid_backup_and_reports_skipped_with_reas
                 history
                     .iter()
                     .any(|r| r.backup_id() == Some(&missing_fx.backup.id)
-                        && r.summary_message
-                            .as_deref()
-                            .is_some_and(|m| m.contains("Skipped"))),
+                        && r.summary_message().is_some_and(|m| m.contains("Skipped"))),
                 "(b) history lists the skipped backup with the missing source: {history:?}"
             );
             assert!(
                 history.iter().any(|r| r
-                    .summary_message
-                    .as_deref()
+                    .summary_message()
                     .is_some_and(|m| m.contains("ErrBk") && m.contains("Skipped"))),
                 "(b) history lists the skipped backup with the permanent error: {history:?}"
             );

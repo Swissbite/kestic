@@ -57,13 +57,16 @@ fn run_to(r: &Rig, backup: &Backup, status: RunStatus) -> String {
         .expect("start backup");
     let state = wait_for_state(client, Duration::from_secs(30), "run end", |s| {
         let b = backup_summary(s, &backup.id);
-        b.active_run.is_none() && b.last_run.as_ref().is_some_and(|run| run.status == status)
+        b.active_run.is_none()
+            && b.last_run
+                .as_ref()
+                .is_some_and(|run| run.status() == status)
     });
     backup_summary(&state, &backup.id)
         .last_run
         .as_ref()
         .expect("last run")
-        .id
+        .id()
         .as_str()
         .to_string()
 }

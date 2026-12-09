@@ -170,9 +170,9 @@ fn retain_active_progress(
         .chain(
             recent_runs
                 .iter()
-                .filter(|r| r.status == RunStatus::Running),
+                .filter(|r| r.status() == RunStatus::Running),
         )
-        .map(|r| r.id.as_str())
+        .map(|r| r.id().as_str())
         .collect();
     progress.retain(|id, _| active_ids.contains(id.as_str()));
     if let Some(p) = overall {
