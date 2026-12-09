@@ -257,11 +257,12 @@ fn run_daemon_event_loop(ctx: DaemonLoopContext<'_>) -> LoopExit {
         {
             state.last_bin_check = Instant::now();
             if let BinaryStatus::Replaced(reason) = bin_id.check() {
-                let has_active_runs = {
+                let has_in_flight = {
                     let guard = core.lock_unpoisoned();
-                    !guard.claims.active_runs.is_empty()
+                    guard.claims.has_in_flight_runs_or_claims()
+                        || !guard.claims.restore_claims.is_empty()
                 };
-                if !has_active_runs {
+                if !has_in_flight {
                     eprintln!(
                         "{}: event loop ends: binary replaced ({}), re-executing",
                         crate::log_label(),

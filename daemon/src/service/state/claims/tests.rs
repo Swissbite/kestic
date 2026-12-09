@@ -201,13 +201,16 @@ fn destination_summary_busy_covers_all_active_claims_and_dispatches() {
         progress_for(&restore_run, RunKindCode::Restore),
     );
     assert!(claims.has_any_activity(&dest.id));
+    assert!(claims.has_in_flight_runs_or_claims());
     assert!(!claims.has_any_activity(&other.id));
     claims.active_runs.clear();
     assert!(!claims.has_any_activity(&dest.id));
+    assert!(!claims.has_in_flight_runs_or_claims());
 
     // Preflight claim (`claiming_destinations`).
     claims.claiming_destinations.insert(dest.id.clone());
     assert!(claims.has_any_activity(&dest.id));
+    assert!(claims.has_in_flight_runs_or_claims());
     assert!(!claims.has_any_activity(&other.id));
     claims.claiming_destinations.clear();
 
@@ -222,10 +225,11 @@ fn destination_summary_busy_covers_all_active_claims_and_dispatches() {
     // Metadata dispatch / post-backup recheck (`meta_dispatching`).
     claims.meta_dispatching.insert(dest.id.clone());
     assert!(claims.has_any_activity(&dest.id));
+    assert!(claims.has_in_flight_runs_or_claims());
     assert!(!claims.has_any_activity(&other.id));
     claims.meta_dispatching.clear();
 
-    // Restore claim (`restore_claims`).
+    // Restore claim (`restore_claims`): marks summary busy without blocking shutdown wait.
     claims.insert_restore_claim(
         restore_run.id().clone(),
         RestoreClaim {
@@ -234,12 +238,14 @@ fn destination_summary_busy_covers_all_active_claims_and_dispatches() {
         },
     );
     assert!(claims.has_any_activity(&dest.id));
+    assert!(!claims.has_in_flight_runs_or_claims());
     assert!(!claims.has_any_activity(&other.id));
     claims.release_restore(restore_run.id());
 
     // Key flow (`key_flow_destinations`).
     claims.key_flow_destinations.insert(dest.id.clone());
     assert!(claims.has_any_activity(&dest.id));
+    assert!(claims.has_in_flight_runs_or_claims());
     assert!(!claims.has_any_activity(&other.id));
     claims.key_flow_destinations.clear();
 
@@ -248,8 +254,10 @@ fn destination_summary_busy_covers_all_active_claims_and_dispatches() {
         .scheduled_dispatch
         .insert(dest.id.clone(), Some(backup.id));
     assert!(claims.has_any_activity(&dest.id));
+    assert!(claims.has_in_flight_runs_or_claims());
     assert!(!claims.has_any_activity(&other.id));
     claims.scheduled_dispatch.clear();
 
     assert!(!claims.has_any_activity(&dest.id));
+    assert!(!claims.has_in_flight_runs_or_claims());
 }

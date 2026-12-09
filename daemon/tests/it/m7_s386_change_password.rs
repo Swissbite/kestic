@@ -507,12 +507,6 @@ fn ac_m7_386_1_change_password_happy_path_keeps_kit_and_other_key() {
                     Backup::new("Docs", Source::folder(&src), rig.dest.id.clone()).expect("backup");
                 let backup_id = rig.daemon.client.add_backup(&backup).expect("add backup");
                 wait_daemon_idle(&rig.daemon, "initial metadata snapshot settled");
-                let meta_tag = format!("kestic-meta:{backup_id}");
-                let rechecks_before = rig
-                    .calls()
-                    .iter()
-                    .filter(|c| c.contains("snapshots") && c.contains(&meta_tag))
-                    .count();
                 let run_id = rig
                     .daemon
                     .client
@@ -524,17 +518,6 @@ fn ac_m7_386_1_change_password_happy_path_keeps_kit_and_other_key() {
                         .get_run_detail(&run_id)
                         .is_ok_and(|r| r.run.status() == RunStatus::Ok)
                 });
-                wait_until_within(
-                    Duration::from_secs(20),
-                    "post-backup meta recheck started",
-                    || {
-                        rig.calls()
-                            .iter()
-                            .filter(|c| c.contains("snapshots") && c.contains(&meta_tag))
-                            .count()
-                            > rechecks_before
-                    },
-                );
                 wait_daemon_idle(&rig.daemon, "post-backup metadata recheck settled");
 
                 rig.daemon

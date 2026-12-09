@@ -21,7 +21,7 @@ use crate::service::error::{
     KesticServiceErr, backup_run_error_kind, localized_backup_run_error, localized_failure_summary,
     localized_source_check_reason,
 };
-use crate::service::meta::recheck_after_backup;
+use crate::service::meta::{MetaDispatchGuard, claim_post_backup_recheck, run_post_backup_recheck};
 use crate::service::restore::runner::start_pending_restores;
 use crate::service::run::progress::publish_run_progress;
 use crate::service::run::supervision::{
@@ -602,8 +602,7 @@ fn execute_backup_worker(args: BackupWorkerArgs) {
         let _ = jv.terminate(outcome.jv_code, &outcome.jv_msg);
     }
 
-    let succeeded = matches!(outcome.final_status, RunStatus::Ok | RunStatus::Warning);
-    finalize_backup_run_state(
+    let recheck = finalize_backup_run_state(
         &shared_worker,
         &ctx,
         &run,
@@ -613,10 +612,16 @@ fn execute_backup_worker(args: BackupWorkerArgs) {
         conn_opt.as_ref(),
     );
 
-    // After the run has ended, so the extra `snapshots` call neither keeps it running nor holds
-    // its destination.
-    if succeeded {
-        recheck_after_backup(&shared_worker, &ctx.backup.id, &ctx.dest, &runtime);
+    // After the run has ended, so the extra `snapshots` call neither keeps it running nor blocks
+    // queued backups or restores from taking the destination.
+    if let Some((recheck_dest, recheck_guard)) = recheck {
+        run_post_backup_recheck(
+            &shared_worker,
+            &ctx.backup.id,
+            &recheck_dest,
+            &runtime,
+            recheck_guard,
+        );
     }
 }
 
@@ -1025,9 +1030,10 @@ fn finalize_backup_run_state(
     secret_strs: &[&str],
     logind_sleep_guard: Option<&mut LogindSleepInhibitor>,
     conn_opt: Option<&Connection>,
-) {
+) -> Option<(Destination, MetaDispatchGuard)> {
     let run_id = run.id().clone();
-    let (state_dto, notif_settings) = {
+    let succeeded = matches!(outcome.final_status, RunStatus::Ok | RunStatus::Warning);
+    let (state_dto, notif_settings, recheck) = {
         let mut guard = shared_worker.lock_unpoisoned();
         guard.claims.active_runs.remove(&run_id);
         if let Some(stale_count) = outcome.detected_stale_locks {
@@ -1103,7 +1109,16 @@ fn finalize_backup_run_state(
                 ctx.backup.id
             );
         }
-        (guard.push_tray_state(), guard.config.notifications.clone())
+        let recheck = if succeeded {
+            claim_post_backup_recheck(&mut guard, shared_worker, &ctx.backup.id, &ctx.dest.id)
+        } else {
+            None
+        };
+        (
+            guard.push_tray_state(),
+            guard.config.notifications.clone(),
+            recheck,
+        )
     };
 
     if let Some(inh) = logind_sleep_guard {
@@ -1154,4 +1169,5 @@ fn finalize_backup_run_state(
 
     start_pending_restores(shared_worker, &ctx.dest.id);
     drain_queued_backups_async(shared_worker);
+    recheck
 }

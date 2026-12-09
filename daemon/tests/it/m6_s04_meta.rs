@@ -969,6 +969,15 @@ fn m6_04_check_after_a_backup_holds_the_destination() {
                 wait_until_within(WRITE_TIMEOUT, "the check of b2 lists", || {
                     listings_of(&b2_tag) == 1
                 });
+                assert!(
+                    state(client)
+                        .destinations
+                        .iter()
+                        .find(|d| d.destination.id == fx.dest.id)
+                        .expect("destination summary")
+                        .busy,
+                    "(a) destination summary reports busy while the post-backup recheck lists"
+                );
                 let refused = client
                     .run_destination_maintenance(fx.dest.id.as_str())
                     .expect_err("(a) maintenance refused while the check lists");
@@ -985,6 +994,18 @@ fn m6_04_check_after_a_backup_holds_the_destination() {
                 wait_until_within(WRITE_TIMEOUT, "the metadata snapshot of b1 is back", || {
                     !repo.snapshots(&b1_tag).is_empty()
                 });
+                wait_for_state(
+                    client,
+                    WRITE_TIMEOUT,
+                    "destination idle after recheck and rewrite",
+                    |s| {
+                        s.destinations
+                            .iter()
+                            .find(|d| d.destination.id == fx.dest.id)
+                            .is_some_and(|d| !d.busy)
+                            && !backup_summary(s, &fx.backup.id).meta_pending
+                    },
+                );
                 assert_eq!(
                     repo.snapshots(&b1_tag).len(),
                     1,

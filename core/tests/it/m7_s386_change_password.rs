@@ -497,25 +497,35 @@ fn ac_m7_386_4_core_secret_store_and_removal_refusals() {
 /// `KeyFlowLimits`, terminate cleanly, and keep old/new keys consistent.
 #[test]
 fn ac_m7_386_row9_step_timeouts() {
-    let short_limits = KeyFlowLimits {
-        change: Duration::from_millis(300),
-        check: Duration::from_millis(300),
-        kill_grace: Duration::from_millis(150),
+    // Only shorten the limit under test (`change` vs `check`) and keep the other at default
+    // (matching `m6_s02_key_flow.rs`) so non-hanging fake-restic steps cannot time out under CI
+    // CPU load while injected 10 s hangs still hit the limit cleanly.
+    let change_limits = KeyFlowLimits {
+        change: Duration::from_secs(2),
+        kill_grace: Duration::from_millis(500),
+        ..KeyFlowLimits::default()
+    };
+    let check_limits = KeyFlowLimits {
+        check: Duration::from_secs(2),
+        kill_grace: Duration::from_millis(500),
+        ..KeyFlowLimits::default()
     };
 
     let rig = rig_with_kit_and_other();
     rig.inject("key add", json!({"hang": 10, "times": 2}));
-    let err = KeyFlow::new(rig.deps(short_limits), &rig.destination)
+    let err = KeyFlow::new(rig.deps(change_limits), &rig.destination)
         .expect("flow")
         .change_daily_password(&secret(&strong_password()))
         .err()
         .expect("timeout during key add");
     assert!(
-        matches!(
-            err,
-            KeyFlowError::NotAdded | KeyFlowError::Unverifiable { .. }
-        ),
-        "expected NotAdded or Unverifiable on key add timeout"
+        matches!(err, KeyFlowError::NotAdded),
+        "expected NotAdded on key add timeout, got: {err:?}"
+    );
+    assert_eq!(
+        rig.count("key add"),
+        2,
+        "key add retried once after timeout"
     );
     assert_eq!(rig.count("key remove"), 0, "no remove after add timeout");
     assert_eq!(
@@ -530,7 +540,7 @@ fn ac_m7_386_row9_step_timeouts() {
 
     let rig = rig_with_kit_and_other();
     rig.inject("snapshots", json!({"hang": 10}));
-    let err = KeyFlow::new(rig.deps(short_limits), &rig.destination)
+    let err = KeyFlow::new(rig.deps(check_limits), &rig.destination)
         .expect("flow")
         .change_daily_password(&secret(&strong_password()))
         .err()
@@ -543,7 +553,7 @@ fn ac_m7_386_row9_step_timeouts() {
                 ..
             }
         ),
-        "expected Unverifiable(ProveKey) on prove timeout"
+        "expected Unverifiable(ProveKey) on prove timeout, got: {err:?}"
     );
     assert_eq!(rig.count("key remove"), 0, "no remove after prove timeout");
     assert_eq!(
@@ -558,7 +568,7 @@ fn ac_m7_386_row9_step_timeouts() {
 
     let rig = rig_with_kit_and_other();
     let new_pw = strong_password();
-    let flow = KeyFlow::new(rig.deps(short_limits), &rig.destination).expect("flow");
+    let flow = KeyFlow::new(rig.deps(change_limits), &rig.destination).expect("flow");
     let old = flow.stored_keys().expect("keys").current().clone();
     let changed = flow
         .change_daily_password(&secret(&new_pw))
@@ -569,8 +579,9 @@ fn ac_m7_386_row9_step_timeouts() {
         .expect_err("timeout during remove");
     assert!(
         matches!(err, KeyFlowError::NotRemoved),
-        "expected NotRemoved on key remove timeout"
+        "expected NotRemoved on key remove timeout, got: {err:?}"
     );
+    assert_eq!(rig.count("key remove"), 1, "key remove was invoked");
     assert_eq!(
         rig.store
             .get_secret(&rig.destination.id, &SecretKind::Repo)
