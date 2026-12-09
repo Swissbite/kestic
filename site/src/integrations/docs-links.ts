@@ -37,38 +37,77 @@ function slugifyHeading(text: string): string {
   return text
     .trim()
     .toLowerCase()
-    .replace(/[^a-z0-9_\s-]/g, "")
-    .replace(/[\s-]+/g, "-")
-    .replace(/^-+|-+$/g, "");
+    .replace(/[^\p{L}\p{N} _-]/gu, "")
+    .replace(/ /g, "-");
+}
+
+function stripFrontmatter(raw: string): string {
+  if (!raw.startsWith("---\n")) {
+    return raw;
+  }
+  const closeIdx = raw.indexOf("\n---\n", 4);
+  return closeIdx === -1 ? raw : raw.slice(closeIdx + 5);
 }
 
 function collectAnchorsFromMarkdown(filePath: string): Set<string> {
   const raw = fs.readFileSync(filePath, "utf8").replaceAll("\r\n", "\n");
-  const body = raw.startsWith("---\n") ? (raw.split("\n---\n", 2)[1] ?? raw) : raw;
+  const body = stripFrontmatter(raw);
   const anchors = new Set<string>();
-  let inCodeFence = false;
+  const seen = new Set<string>();
+  let fenceChar = "";
+  let fenceLen = 0;
 
   for (const line of body.split("\n")) {
     const trimmed = line.trim();
-    if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
-      inCodeFence = !inCodeFence;
-      continue;
+    const fenceMatch = /^(`{3,}|~{3,})/.exec(trimmed);
+    if (fenceMatch?.[1] !== undefined) {
+      const marker = fenceMatch[1];
+      if (fenceLen === 0) {
+        fenceChar = marker[0] ?? "";
+        fenceLen = marker.length;
+        continue;
+      }
+      if (marker[0] === fenceChar && marker.length >= fenceLen && trimmed === marker) {
+        fenceChar = "";
+        fenceLen = 0;
+        continue;
+      }
     }
-    if (inCodeFence) {
+    if (fenceLen > 0) {
       continue;
     }
     for (const match of line.matchAll(/(?:^|[\s<])id=(?:"([^"]+)"|'([^']+)')/g)) {
       const id = match[1] ?? match[2];
       if (id !== undefined && id !== "") {
+        seen.add(id);
         anchors.add(id);
       }
     }
     const headingMatch = /^#{1,6}\s+(.+)$/.exec(trimmed);
     if (headingMatch?.[1] !== undefined) {
-      const clean = headingMatch[1].replace(/`([^`]*)`/g, "$1").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
-      const slug = slugifyHeading(clean);
-      if (slug !== "") {
-        anchors.add(slug);
+      const rawHeading = headingMatch[1].replace(/\s+#+\s*$/, "");
+      const clean = rawHeading
+        .split(/(`[^`]*`)/g)
+        .map((part) => {
+          if (part.startsWith("`") && part.endsWith("`") && part.length >= 2) {
+            return part.slice(1, -1);
+          }
+          return part
+            .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+            .replace(/\*+([^*]+)\*+/g, "$1")
+            .replace(/(^|[^\w])_([^_]+)_(?=$|[^\w])/g, "$1$2");
+        })
+        .join("");
+      const base = slugifyHeading(clean);
+      if (base !== "") {
+        let candidate = base;
+        let suffix = 1;
+        while (seen.has(candidate)) {
+          candidate = `${base}-${suffix}`;
+          suffix += 1;
+        }
+        seen.add(candidate);
+        anchors.add(candidate);
       }
     }
   }
@@ -83,8 +122,7 @@ function toDocsHref(fromFile: string, rawUrl: string, base: string): string {
   if (
     trimmed.startsWith("http://") ||
     trimmed.startsWith("https://") ||
-    trimmed.startsWith("mailto:") ||
-    trimmed.startsWith("/")
+    trimmed.startsWith("mailto:")
   ) {
     return trimmed;
   }
@@ -113,10 +151,10 @@ function toDocsHref(fromFile: string, rawUrl: string, base: string): string {
   if (!fs.existsSync(resolved)) {
     throw new Error(`${fromFile}: dead internal link '${trimmed}'`);
   }
-  if (hashPart.length > 1) {
+  if (hashIdx !== -1) {
     const anchor = hashPart.slice(1);
     const anchors = collectAnchorsFromMarkdown(resolved);
-    if (!anchors.has(anchor)) {
+    if (anchor === "" || !anchors.has(anchor)) {
       throw new Error(`${fromFile}: dead internal anchor '#${anchor}' in link '${trimmed}'`);
     }
   }

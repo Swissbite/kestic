@@ -173,9 +173,9 @@ fn ac_m6_13_5_custom_certificate_guide_content() {
     );
     assert!(
         cert_page.body.contains(
-            "does not have a separate field for per-destination CA certificates or client certificates in the MVP"
+            "does not have a separate field for per-destination CA certificates or client certificates"
         ),
-        "(b) custom-certificate guide must state that Kestic has no per-destination CA or client certificate field in the MVP"
+        "(b) custom-certificate guide must state that Kestic has no per-destination CA or client certificate field"
     );
 }
 
@@ -204,5 +204,478 @@ fn ac_m6_13_7_known_limitations_and_destinations_link() {
     assert!(
         destinations.body.contains("known-limitations.md"),
         "(b) destinations guide must link to known-limitations.md"
+    );
+}
+
+/// Collects all `id="..."` attribute values from an HTML document.
+fn collect_html_ids(html: &str) -> Vec<String> {
+    let mut ids = Vec::new();
+    let mut offset = 0;
+    while let Some(pos) = html[offset..].find("id=\"") {
+        let abs = offset + pos;
+        let boundary_ok = abs == 0 || html.as_bytes()[abs - 1].is_ascii_whitespace();
+        let after = &html[abs + 4..];
+        if let Some(end) = after.find('"') {
+            if boundary_ok {
+                ids.push(after[..end].to_owned());
+            }
+            offset = abs + 4 + end + 1;
+        } else {
+            break;
+        }
+    }
+    ids
+}
+
+/// Issue #543 (§2.1, §2.4, §2.5, §2.6): offline HTML has non-duplicated overview `<title>`,
+/// zero empty `<a id=...>` anchors or duplicate `id` attributes, heading-level anchors for every
+/// `ErrorKind::ALL` and `#append-only-destinations`, a visible `CC-BY-SA-4.0` footer, and a
+/// collapsible responsive sidebar drawer.
+#[test]
+fn issue_543_offline_html_structure_a11y_and_footer() {
+    let css =
+        fs::read_to_string(repo_root().join("site/src/styles/docs.css")).expect("read docs.css");
+    let out = TempDir::new("issue-543-html");
+    let rendered =
+        render_offline_html(&docs_root(), out.path(), &css).expect("render offline html");
+
+    let index_html = fs::read_to_string(out.path().join("index.html")).expect("read index.html");
+    assert!(
+        index_html.contains("<title>Kestic Handbook</title>"),
+        "overview index.html must use <title>Kestic Handbook</title>"
+    );
+    assert!(
+        !index_html.contains("Kestic Handbook — Kestic Handbook"),
+        "overview index.html must not duplicate Kestic Handbook in <title>"
+    );
+
+    let first_backup_html = fs::read_to_string(out.path().join("guides/first-backup/index.html"))
+        .expect("read guides/first-backup/index.html");
+    assert!(
+        first_backup_html.contains("<title>Set up your first backup — Kestic Handbook</title>"),
+        "subpage must keep '<Title> — Kestic Handbook' <title>"
+    );
+
+    for file in rendered
+        .iter()
+        .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("html"))
+    {
+        let html = fs::read_to_string(file).expect("read rendered html");
+        assert!(
+            !html.contains("<p><a id="),
+            "{}: must not emit empty <p><a id=...></a></p> anchors",
+            file.display()
+        );
+        assert!(
+            !html.contains("<a id=\""),
+            "{}: must attach IDs directly to headings instead of empty <a id=...>",
+            file.display()
+        );
+
+        let ids = collect_html_ids(&html);
+        let mut seen = std::collections::HashSet::new();
+        for id in ids {
+            assert!(
+                seen.insert(id.clone()),
+                "{}: duplicate HTML id=\"{id}\"",
+                file.display()
+            );
+        }
+
+        assert!(
+            html.contains("<footer class=\"docs-footer\"")
+                && html.contains("CC-BY-SA-4.0")
+                && html.contains("https://github.com/Swissbite/kestic"),
+            "{}: must include visible CC-BY-SA-4.0 + GitHub footer",
+            file.display()
+        );
+        assert!(
+            html.contains("<details class=\"sidebar-drawer\" open>")
+                && html.contains("<summary class=\"sidebar-toggle\">"),
+            "{}: must include responsive sidebar drawer markup",
+            file.display()
+        );
+    }
+
+    let troubleshooting_html = fs::read_to_string(out.path().join("troubleshooting/index.html"))
+        .expect("read troubleshooting/index.html");
+    for kind in ErrorKind::ALL {
+        let heading_marker = format!("<h2 id=\"{}\">", kind.as_str());
+        assert!(
+            troubleshooting_html.contains(&heading_marker),
+            "troubleshooting/index.html must attach id directly to <h2>: missing {heading_marker}"
+        );
+    }
+
+    let limits_html = fs::read_to_string(out.path().join("reference/known-limitations/index.html"))
+        .expect("read known-limitations/index.html");
+    assert!(
+        limits_html.contains("<h2 id=\"append-only-destinations\">"),
+        "known-limitations/index.html must attach append-only-destinations directly to <h2>"
+    );
+}
+
+/// Issue #543 (§2.3, §4): custom-certificate renders all 4 steps in a single unbroken `<ol>`
+/// (no `<ol start=`) and mentions SAN and that no restart is required.
+#[test]
+fn issue_543_custom_certificate_single_ol() {
+    let css =
+        fs::read_to_string(repo_root().join("site/src/styles/docs.css")).expect("read docs.css");
+    let out = TempDir::new("issue-543-cert");
+    render_offline_html(&docs_root(), out.path(), &css).expect("render offline html");
+
+    let cert_html = fs::read_to_string(out.path().join("guides/custom-certificate/index.html"))
+        .expect("read custom-certificate/index.html");
+    assert_eq!(
+        cert_html.matches("<ol>").count(),
+        1,
+        "custom-certificate steps must render as a single <ol>"
+    );
+    assert!(
+        !cert_html.contains("<ol start="),
+        "custom-certificate must not split the numbered list with <ol start=...>"
+    );
+
+    let cert_md = fs::read_to_string(docs_root().join("guides/custom-certificate.md"))
+        .expect("read custom-certificate.md");
+    assert!(
+        cert_md.contains("Subject Alternative Name") && cert_md.contains("SAN"),
+        "custom-certificate.md must mention the Subject Alternative Name (SAN) requirement"
+    );
+    assert!(
+        cert_md.to_ascii_lowercase().contains("restart"),
+        "custom-certificate.md must clarify that no Kestic restart is needed"
+    );
+}
+
+/// Issue #543 (§1.1, §1.5, §1.6, §2.6, §4): troubleshooting factual fixes, in-page TOC,
+/// bug tracker link, and real-world pitfalls.
+#[test]
+fn issue_543_troubleshooting_factual_and_toc_checks() {
+    let md = fs::read_to_string(docs_root().join("troubleshooting/index.md"))
+        .expect("read troubleshooting/index.md");
+    let css =
+        fs::read_to_string(repo_root().join("site/src/styles/docs.css")).expect("read docs.css");
+    let out = TempDir::new("issue-543-ts");
+    render_offline_html(&docs_root(), out.path(), &css).expect("render offline html");
+    let html = fs::read_to_string(out.path().join("troubleshooting/index.html"))
+        .expect("read troubleshooting/index.html");
+
+    // In-page TOC links to every ErrorKind anchor.
+    for kind in ErrorKind::ALL {
+        let toc_link = format!("(#{})", kind.as_str());
+        assert!(
+            md.contains(&toc_link),
+            "troubleshooting/index.md in-page TOC missing link to {toc_link}"
+        );
+    }
+
+    // wrong_password must not recommend "Back up now anyway" or pasting the recovery passphrase
+    // into Update Saved Password… to rotate via Change Repository Password… (which hits
+    // RemovalRefused).
+    let wp_start = md
+        .find("id=\"wrong_password\"")
+        .expect("wrong_password section");
+    let wp_end = md[wp_start..]
+        .find("id=\"repo_missing\"")
+        .map(|i| wp_start + i)
+        .expect("repo_missing section");
+    let wp_section = &md[wp_start..wp_end];
+    assert!(
+        wp_section.contains("Update Saved Password…"),
+        "wrong_password must direct users to Update Saved Password…"
+    );
+    assert!(
+        !wp_section.contains("use **Back up now anyway**")
+            && !wp_section.contains("Back up now anyway"),
+        "wrong_password must not recommend 'Back up now anyway' for a wrong password"
+    );
+    assert!(
+        !wp_section.contains("paste the recovery passphrase into **Update Saved Password…**"),
+        "wrong_password must not instruct pasting recovery passphrase into Update Saved Password…"
+    );
+
+    // locked must use the real UI action labels (Release Lock… / Unlock…), not Unlock repository…
+    let locked_start = md.find("id=\"locked\"").expect("locked section");
+    let locked_end = md[locked_start..]
+        .find("id=\"destination_unreachable\"")
+        .map(|i| locked_start + i)
+        .expect("destination_unreachable section");
+    let locked_section = &md[locked_start..locked_end];
+    assert!(
+        locked_section.contains("Release Lock…") && locked_section.contains("Unlock…"),
+        "locked section must name Release Lock… and Unlock…"
+    );
+    assert!(
+        !md.contains("Unlock repository…"),
+        "troubleshooting/index.md must not reference nonexistent 'Unlock repository…'"
+    );
+
+    // journalctl command must use the real syslog identifier `kestic`, not `kestic-daemon`.
+    assert!(
+        !md.contains("-t kestic-daemon"),
+        "troubleshooting/index.md must not use nonexistent syslog tag '-t kestic-daemon'"
+    );
+    assert!(
+        md.contains("journalctl --user -t kestic"),
+        "troubleshooting/index.md must use 'journalctl --user -t kestic'"
+    );
+
+    // restic_unavailable must separate error messages from resolution list.
+    let ru_start = html
+        .find("<h2 id=\"restic_unavailable\">")
+        .expect("restic_unavailable heading");
+    let ru_end = html[ru_start..]
+        .find("<h2 id=\"host_key_unknown\">")
+        .map(|i| ru_start + i)
+        .expect("host_key_unknown heading");
+    let ru_html = &html[ru_start..ru_end];
+    assert!(
+        ru_html.matches("<ul>").count() >= 2,
+        "restic_unavailable must separate Messages list from What to do list, got:\n{ru_html}"
+    );
+
+    // host_key_changed mentions ssh-keygen -R.
+    assert!(
+        md.contains("ssh-keygen -R"),
+        "host_key_changed must mention ssh-keygen -R"
+    );
+
+    // reporting-a-bug contains GitHub issues link and Export Diagnostics…
+    assert!(
+        md.contains("https://github.com/Swissbite/kestic/issues"),
+        "troubleshooting/index.md must link to GitHub issue tracker"
+    );
+    assert!(
+        md.contains("Export Diagnostics…"),
+        "troubleshooting/index.md must keep exact string Export Diagnostics…"
+    );
+}
+
+/// Issue #543 (§3.2, §3.3, §3.4): zero developer jargon "MVP", consistent US English, and no
+/// forbidden glossary terms across all handbook Markdown files.
+#[test]
+fn issue_543_terminology_and_no_mvp_jargon() {
+    let pages = load_docs(&docs_root()).expect("load handbook docs");
+    for page in &pages {
+        let full = format!("{}\n{}\n{}", page.title, page.description, page.body);
+        assert!(
+            !full
+                .split(|c: char| !c.is_ascii_alphanumeric())
+                .any(|w| w == "MVP"),
+            "{}: contains developer jargon 'MVP'",
+            page.rel_md_path.display()
+        );
+        for british in ["organised", "unrecognised", "initialise", "clean up is"] {
+            assert!(
+                !full.to_ascii_lowercase().contains(british),
+                "{}: contains inconsistent wording '{british}'",
+                page.rel_md_path.display()
+            );
+        }
+        assert!(
+            !full.to_ascii_lowercase().contains("advanced mode"),
+            "{}: contains forbidden glossary term 'Advanced mode'",
+            page.rel_md_path.display()
+        );
+    }
+}
+
+/// Issue #543 (§1.2, §1.3, §1.4, §4, §5.3): factual fixes and M7 features documented across
+/// handbook pages.
+#[test]
+fn issue_543_m7_features_and_factual_fixes() {
+    let excludes = fs::read_to_string(docs_root().join("guides/exclude-rules.md"))
+        .expect("read exclude-rules.md");
+    assert!(
+        excludes.contains("https://restic.readthedocs.io/"),
+        "exclude-rules.md must link to restic exclude documentation"
+    );
+    assert!(
+        excludes.contains("cannot") && excludes.contains('!'),
+        "exclude-rules.md must warn that ! cannot re-include files inside an excluded parent folder"
+    );
+
+    let new_pc = fs::read_to_string(docs_root().join("guides/new-computer.md"))
+        .expect("read new-computer.md");
+    assert!(
+        new_pc.contains("Copy Shell Environment"),
+        "new-computer.md must document Copy Shell Environment separately"
+    );
+    assert!(
+        new_pc.contains("Change Repository Password…"),
+        "new-computer.md must document Change Repository Password…"
+    );
+    assert!(
+        new_pc.contains("Save to Removable Media…"),
+        "new-computer.md must document Save to Removable Media…"
+    );
+
+    let restore = fs::read_to_string(docs_root().join("guides/restore-files.md"))
+        .expect("read restore-files.md");
+    assert!(
+        restore.contains("Delete Permanently"),
+        "restore-files.md must document Delete Snapshots… / Delete Permanently"
+    );
+
+    let sched = fs::read_to_string(docs_root().join("guides/schedule-and-retention.md"))
+        .expect("read schedule-and-retention.md");
+    assert!(
+        sched.contains("1")
+            && sched.contains("23")
+            && sched.to_ascii_lowercase().contains("hourly"),
+        "schedule-and-retention.md must document hourly (1–23 hours) schedules"
+    );
+
+    let destinations = fs::read_to_string(docs_root().join("guides/destinations.md"))
+        .expect("read destinations.md");
+    assert!(
+        destinations.contains("Test Connection") && destinations.contains("Expert Mode"),
+        "destinations.md must describe default Test Connection auto-detection and note Expert Mode for explicit repository mode"
+    );
+    assert!(
+        new_pc.contains("Test Connection") && new_pc.contains("Expert Mode"),
+        "new-computer.md must describe default Test Connection auto-detection and note Expert Mode for explicit repository mode"
+    );
+
+    let limits = fs::read_to_string(docs_root().join("reference/known-limitations.md"))
+        .expect("read known-limitations.md");
+    assert!(
+        limits.contains("Copy Shell Environment")
+            && limits.contains("https://github.com/Swissbite/kestic/issues"),
+        "known-limitations.md must include welcoming Shell Environment + GitHub feature-request note"
+    );
+}
+
+/// Issue #543 (§2.2, §2.6): docs.css includes blockquote callout styling, keyboard focus styles,
+/// light/dark fallback variables without relying solely on light-dark(), footer styling, and
+/// narrow-viewport sidebar rules that keep collapsed drawers reopenable on desktop.
+#[test]
+fn issue_543_docs_css_a11y_and_fallbacks() {
+    let css =
+        fs::read_to_string(repo_root().join("site/src/styles/docs.css")).expect("read docs.css");
+    assert!(
+        css.contains(".content blockquote"),
+        "docs.css must style blockquote callouts"
+    );
+    assert!(
+        css.contains(":focus-visible"),
+        "docs.css must define :focus-visible keyboard focus styles"
+    );
+    assert!(
+        css.contains("@media (prefers-color-scheme: dark)"),
+        "docs.css must provide @media (prefers-color-scheme: dark) fallback colors"
+    );
+    assert!(
+        css.contains(".docs-footer"),
+        "docs.css must style the visible license footer"
+    );
+    assert!(
+        css.contains(".sidebar-drawer[open] > .sidebar-toggle")
+            && css.contains("@media (max-width: 820px)"),
+        "docs.css must hide the desktop toggle only when the drawer is open and style <= 820px"
+    );
+
+    let docs_links = fs::read_to_string(repo_root().join("site/src/integrations/docs-links.ts"))
+        .expect("read docs-links.ts");
+    assert!(
+        !docs_links.contains("split(\"\\n---\\n\", 2)"),
+        "docs-links.ts must not truncate bodies at horizontal rules via split(..., 2)"
+    );
+    assert!(
+        docs_links.contains("anchor === \"\""),
+        "docs-links.ts must reject empty # fragments in internal links"
+    );
+}
+
+/// Issue #543 (AC-M6-13-1): heading slugifier matches Astro's `github-slugger@2.0.0`,
+/// deduplicates repeated headings with `-1`, and rejects collisions with `<main id="main">`.
+#[test]
+fn issue_543_slug_parity_duplicate_ids_and_main_collision() {
+    // Punctuated headings preserve double-hyphen spacing like github-slugger@2.0.0.
+    let parity_src = TempDir::new("slug-parity");
+    fs::write(
+        parity_src.path().join("index.md"),
+        "---\ntitle: Home\ndescription: Test\nsection: overview\norder: 1\n---\n\n\
+         ## External Drive / USB\n\n\
+         See [USB](#external-drive--usb).\n",
+    )
+    .expect("write parity index.md");
+    let pages = load_docs(parity_src.path()).expect("github-slugger double-hyphen anchor passes");
+    assert!(
+        pages[0].anchors.iter().any(|a| a == "external-drive--usb"),
+        "slugifier must produce external-drive--usb matching github-slugger@2.0.0"
+    );
+
+    let bad_slug_src = TempDir::new("slug-mismatch");
+    fs::write(
+        bad_slug_src.path().join("index.md"),
+        "---\ntitle: Home\ndescription: Test\nsection: overview\norder: 1\n---\n\n\
+         ## External Drive / USB\n\n\
+         See [USB](#external-drive-usb).\n",
+    )
+    .expect("write bad slug index.md");
+    load_docs(bad_slug_src.path())
+        .expect_err("single-hyphen #external-drive-usb must fail so it cannot diverge from Astro");
+
+    // Duplicate headings render distinct IDs (steps, steps-1).
+    let dup_src = TempDir::new("dup-headings");
+    fs::write(
+        dup_src.path().join("index.md"),
+        "---\ntitle: Home\ndescription: Test\nsection: overview\norder: 1\n---\n\n\
+         ## Steps\n\nFirst.\n\n## Steps\n\nSecond.\n\nSee [Two](#steps-1).\n",
+    )
+    .expect("write dup index.md");
+    let dup_out = TempDir::new("dup-headings-out");
+    render_offline_html(dup_src.path(), dup_out.path(), "").expect("render duplicate headings");
+    let dup_html = fs::read_to_string(dup_out.path().join("index.html")).expect("read dup html");
+    assert!(
+        dup_html.contains("<h2 id=\"steps\">") && dup_html.contains("<h2 id=\"steps-1\">"),
+        "duplicate headings must render distinct ids steps and steps-1, got:\n{dup_html}"
+    );
+    let ids = collect_html_ids(&dup_html);
+    let unique: std::collections::HashSet<_> = ids.iter().collect();
+    assert_eq!(
+        ids.len(),
+        unique.len(),
+        "rendered HTML must have no duplicate ids"
+    );
+
+    // Inline HTML id inside a heading reserves the id in both collect_anchors and rendering.
+    let inline_src = TempDir::new("inline-html-heading-id");
+    fs::write(
+        inline_src.path().join("index.md"),
+        "---\ntitle: Home\ndescription: Test\nsection: overview\norder: 1\n---\n\n\
+         ## Intro <span id=\"foo\">bar</span>\n\n## Foo\n\nSee [Second](#foo-1).\n",
+    )
+    .expect("write inline-html index.md");
+    let inline_out = TempDir::new("inline-html-heading-id-out");
+    render_offline_html(inline_src.path(), inline_out.path(), "")
+        .expect("render heading with inline HTML id");
+    let inline_html =
+        fs::read_to_string(inline_out.path().join("index.html")).expect("read inline html");
+    assert!(
+        inline_html.contains("<h2 id=\"foo-1\">"),
+        "heading following inline HTML id=\"foo\" must render id=\"foo-1\", got:\n{inline_html}"
+    );
+    let inline_ids = collect_html_ids(&inline_html);
+    let inline_unique: std::collections::HashSet<_> = inline_ids.iter().collect();
+    assert_eq!(
+        inline_ids.len(),
+        inline_unique.len(),
+        "rendered HTML with inline heading id must have no duplicate ids"
+    );
+
+    // Heading colliding with `<main id="main">` is rejected.
+    let main_src = TempDir::new("main-collision");
+    fs::write(
+        main_src.path().join("index.md"),
+        "---\ntitle: Home\ndescription: Test\nsection: overview\norder: 1\n---\n\n## Main\n",
+    )
+    .expect("write main collision index.md");
+    let err = load_docs(main_src.path()).expect_err("## Main must be rejected");
+    assert!(
+        err.contains("main"),
+        "collision error must name reserved id 'main', got: {err}"
     );
 }

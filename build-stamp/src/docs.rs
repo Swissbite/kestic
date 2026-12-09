@@ -130,7 +130,7 @@ fn parse_page(rel_md_path: &Path, raw: &str) -> Result<DocPage, String> {
     })?;
 
     let slug = slug_from_rel_path(rel_md_path);
-    let anchors = collect_anchors(&body);
+    let anchors = collect_anchors(&body, rel_md_path)?;
 
     Ok(DocPage {
         slug,
@@ -195,14 +195,61 @@ fn slug_from_rel_path(rel_md_path: &Path) -> String {
     }
 }
 
-fn collect_anchors(body: &str) -> Vec<String> {
-    let mut anchors = Vec::new();
-    let mut seen = HashSet::new();
-    let mut push_anchor = |id: String| {
-        if !id.is_empty() && seen.insert(id.clone()) {
-            anchors.push(id);
+struct HeadingSlugger {
+    seen: HashSet<String>,
+}
+
+impl HeadingSlugger {
+    fn new() -> Self {
+        Self {
+            seen: HashSet::new(),
         }
-    };
+    }
+
+    fn reserve_explicit(&mut self, id: &str, path: &Path) -> Result<(), String> {
+        if id.is_empty() {
+            return Ok(());
+        }
+        if id == "main" {
+            return Err(format!(
+                "{}: HTML id 'main' collides with reserved page landmark",
+                path.display()
+            ));
+        }
+        if !self.seen.insert(id.to_owned()) {
+            return Err(format!("{}: duplicate HTML id '{id}'", path.display()));
+        }
+        Ok(())
+    }
+
+    fn slug(&mut self, text: &str, path: &Path) -> Result<String, String> {
+        let base = slugify_heading(text);
+        if base.is_empty() {
+            return Ok(base);
+        }
+        if base == "main" {
+            return Err(format!(
+                "{}: heading slug 'main' collides with reserved page landmark",
+                path.display()
+            ));
+        }
+        if self.seen.insert(base.clone()) {
+            return Ok(base);
+        }
+        let mut suffix = 1usize;
+        loop {
+            let candidate = format!("{base}-{suffix}");
+            if self.seen.insert(candidate.clone()) {
+                return Ok(candidate);
+            }
+            suffix += 1;
+        }
+    }
+}
+
+fn collect_anchors(body: &str, rel_md_path: &Path) -> Result<Vec<String>, String> {
+    let mut anchors = Vec::new();
+    let mut slugger = HeadingSlugger::new();
 
     let parser = Parser::new_ext(body, parser_options());
     let mut in_heading = false;
@@ -210,7 +257,12 @@ fn collect_anchors(body: &str) -> Vec<String> {
     for event in parser {
         match event {
             Event::Html(html) | Event::InlineHtml(html) => {
-                extract_html_ids(&html, &mut push_anchor);
+                let mut html_ids = Vec::new();
+                extract_html_ids(&html, &mut |id| html_ids.push(id));
+                for id in html_ids {
+                    slugger.reserve_explicit(&id, rel_md_path)?;
+                    anchors.push(id);
+                }
             }
             Event::Start(Tag::Heading { .. }) => {
                 in_heading = true;
@@ -218,7 +270,10 @@ fn collect_anchors(body: &str) -> Vec<String> {
             }
             Event::End(TagEnd::Heading(_)) => {
                 in_heading = false;
-                push_anchor(slugify_heading(&heading_text));
+                let id = slugger.slug(&heading_text, rel_md_path)?;
+                if !id.is_empty() {
+                    anchors.push(id);
+                }
             }
             Event::Text(t) | Event::Code(t) if in_heading => {
                 heading_text.push_str(&t);
@@ -227,7 +282,7 @@ fn collect_anchors(body: &str) -> Vec<String> {
         }
     }
 
-    anchors
+    Ok(anchors)
 }
 
 fn extract_html_ids(html: &str, push_anchor: &mut impl FnMut(String)) {
@@ -252,21 +307,19 @@ fn extract_html_ids(html: &str, push_anchor: &mut impl FnMut(String)) {
     }
 }
 
+/// Matches `github-slugger@2.0.0` (used by Astro's Markdown renderer): lowercase Unicode letters
+/// and digits, keep `-` and `_`, convert spaces directly to `-` without collapsing punctuation
+/// gaps, and drop other punctuation.
 fn slugify_heading(text: &str) -> String {
     let mut out = String::new();
-    let mut last_dash = false;
     for ch in text.trim().chars() {
-        let lower = ch.to_ascii_lowercase();
-        if lower.is_ascii_alphanumeric() || lower == '_' {
-            out.push(lower);
-            last_dash = false;
-        } else if (lower.is_whitespace() || lower == '-') && !last_dash && !out.is_empty() {
-            out.push('-');
-            last_dash = true;
+        for lower in ch.to_lowercase() {
+            if lower == ' ' {
+                out.push('-');
+            } else if lower.is_alphanumeric() || lower == '-' || lower == '_' {
+                out.push(lower);
+            }
         }
-    }
-    while out.ends_with('-') {
-        out.pop();
     }
     out
 }
@@ -413,6 +466,12 @@ fn render_page_html(
     let css_href = format!("{}docs.css", rel_prefix_to_root(page));
     let home_href = format!("{}index.html", rel_prefix_to_root(page));
     let nav_html = render_sidebar_nav(page, all_pages);
+    let escaped_title = escape_html(&page.title);
+    let html_title = if page.slug.is_empty() {
+        escaped_title.clone()
+    } else {
+        format!("{escaped_title} — Kestic Handbook")
+    };
 
     Ok(format!(
         "<!doctype html>\n\
@@ -420,7 +479,7 @@ fn render_page_html(
 <head>\n\
   <meta charset=\"utf-8\" />\n\
   <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />\n\
-  <title>{title} — Kestic Handbook</title>\n\
+  <title>{html_title}</title>\n\
   <meta name=\"description\" content=\"{description}\" />\n\
   <link rel=\"stylesheet\" href=\"{css_href}\" />\n\
 </head>\n\
@@ -431,18 +490,30 @@ fn render_page_html(
   </header>\n\
   <div class=\"layout\">\n\
     <nav class=\"sidebar\" aria-label=\"Handbook navigation\">\n\
-      {nav_html}\n\
+      <details class=\"sidebar-drawer\" open>\n\
+        <summary class=\"sidebar-toggle\">Handbook navigation</summary>\n\
+        <div class=\"sidebar-groups\">\n\
+          {nav_html}\n\
+        </div>\n\
+      </details>\n\
     </nav>\n\
     <main id=\"main\" class=\"content\">\n\
       <article>\n\
-        <h1>{title}</h1>\n\
+        <h1>{escaped_title}</h1>\n\
         {body_html}\n\
       </article>\n\
     </main>\n\
   </div>\n\
+  <footer class=\"docs-footer\">\n\
+    <p>\n\
+      Kestic Handbook · Licensed under\n\
+      <a href=\"https://creativecommons.org/licenses/by-sa/4.0/\">CC-BY-SA-4.0</a>\n\
+      · <a href=\"https://github.com/Swissbite/kestic\">Kestic on GitHub</a>\n\
+      · <a href=\"https://github.com/Swissbite/kestic/issues\">Report an issue</a>\n\
+    </p>\n\
+  </footer>\n\
 </body>\n\
 </html>\n",
-        title = escape_html(&page.title),
         description = escape_html(&page.description),
     ))
 }
@@ -456,9 +527,34 @@ fn render_markdown_body(
     let mut in_heading = false;
     let mut heading_level = pulldown_cmark::HeadingLevel::H1;
     let mut events: Vec<Event<'_>> = Vec::new();
+    let mut slugger = HeadingSlugger::new();
 
     for event in Parser::new_ext(&page.body, parser_options()) {
         match event {
+            Event::Html(html_frag) => {
+                let mut html_ids = Vec::new();
+                extract_html_ids(&html_frag, &mut |id| html_ids.push(id));
+                for id in html_ids {
+                    slugger.reserve_explicit(&id, &page.rel_md_path)?;
+                }
+                if in_heading {
+                    heading_events.push(Event::Html(html_frag));
+                } else {
+                    events.push(Event::Html(html_frag));
+                }
+            }
+            Event::InlineHtml(html_frag) => {
+                let mut html_ids = Vec::new();
+                extract_html_ids(&html_frag, &mut |id| html_ids.push(id));
+                for id in html_ids {
+                    slugger.reserve_explicit(&id, &page.rel_md_path)?;
+                }
+                if in_heading {
+                    heading_events.push(Event::InlineHtml(html_frag));
+                } else {
+                    events.push(Event::InlineHtml(html_frag));
+                }
+            }
             Event::Start(Tag::Heading { level, .. }) => {
                 in_heading = true;
                 heading_level = level;
@@ -467,7 +563,7 @@ fn render_markdown_body(
             }
             Event::End(TagEnd::Heading(_)) if in_heading => {
                 in_heading = false;
-                let id = slugify_heading(&heading_text);
+                let id = slugger.slug(&heading_text, &page.rel_md_path)?;
                 let tag = match heading_level {
                     pulldown_cmark::HeadingLevel::H1 => "h1",
                     pulldown_cmark::HeadingLevel::H2 => "h2",
@@ -555,18 +651,20 @@ fn rewrite_url(
 }
 
 fn render_sidebar_nav(current: &DocPage, all_pages: &[DocPage]) -> String {
-    const SECTIONS: [(&str, &str); 6] = [
-        ("overview", "Overview"),
-        ("explanation", "Explanation"),
-        ("guides", "How-to guides"),
-        ("troubleshooting", "Troubleshooting"),
-        ("reference", "Reference"),
-        ("faq", "FAQ"),
+    const GROUPS: [(&[&str], &str); 5] = [
+        (&["overview"], "Overview"),
+        (&["explanation"], "Explanation"),
+        (&["guides"], "How-to guides"),
+        (&["troubleshooting"], "Troubleshooting"),
+        (&["reference", "faq"], "Reference & FAQ"),
     ];
 
     let mut html_out = String::new();
-    for (key, label) in SECTIONS {
-        let items: Vec<&DocPage> = all_pages.iter().filter(|p| p.section == key).collect();
+    for (keys, label) in GROUPS {
+        let items: Vec<&DocPage> = all_pages
+            .iter()
+            .filter(|p| keys.contains(&p.section.as_str()))
+            .collect();
         if items.is_empty() {
             continue;
         }
