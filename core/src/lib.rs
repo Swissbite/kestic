@@ -33,6 +33,7 @@ pub mod run;
 pub mod schedule;
 pub mod secrets;
 pub mod snapshot;
+pub mod status;
 pub mod sync;
 pub mod system_settings;
 pub mod time_text;

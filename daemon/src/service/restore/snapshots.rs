@@ -124,6 +124,7 @@ fn record_listed_snapshots(
     let publication = {
         let mut guard = shared.lock_unpoisoned();
         guard
+            .caches
             .missing_snapshots
             .record(expected, listed, configured)
             .then(|| guard.state_publication())
@@ -144,7 +145,7 @@ pub(crate) fn list_backup_snapshots_unlocked(
     let (current_dest, other_dests, configured, expected, deps) = {
         let guard = shared.lock_unpoisoned();
         let current_dest = guard.backup_destination(&b_id)?;
-        let expected = expected_snapshots(&guard.runs_cache, [&b_id], &current_dest.id);
+        let expected = expected_snapshots(&guard.caches.runs, [&b_id], &current_dest.id);
         let other_dests: Vec<Destination> = guard
             .config
             .destinations
@@ -216,7 +217,7 @@ pub(crate) fn list_destination_snapshots_unlocked(
             .iter()
             .filter(|b| b.destination_id == dest.id)
             .map(|b| &b.id);
-        let expected = expected_snapshots(&guard.runs_cache, on_dest, &dest.id);
+        let expected = expected_snapshots(&guard.caches.runs, on_dest, &dest.id);
         (dest, backups, expected, guard.restic_deps())
     };
 

@@ -216,13 +216,13 @@ Verbindliche Ablage neuer und aufgeteilter Module über alle Meilensteine. Begr�
 | Bereich | Module in `core/src/<bereich>/` |
 | --- | --- |
 | `backup` | `dry_run`, `progress`, `retention`, `run`, `snapshots` |
-| `destination` | `credentials`, `generic`, `known_hosts`, `local`, `probe`, `probe_classify`, `repo_identity`, `s3`, `setup`, `sftp`, `sftp_probe`, `types` |
+| `destination` | `connect`, `credentials`, `generic`, `known_hosts`, `local`, `probe`, `probe_classify`, `repo_identity`, `s3`, `setup`, `sftp`, `sftp_probe`, `types`, `update` |
 | `keys` | `files`, `flow`, `flow_ops`, `flow_types`, `list`, `password`, `recovery_kit`, `runner`, `secret_text`, `write_refusal` |
 | `process` | `bounded_command`, `child_guard`, `child_registry`, `hardening`, `pipe`, `watchdog` |
 | `restic` | `classify`, `command`, `command_kinds`, `exec`, `gate`, `install`, `release` |
 | `restore` | `plan`, `preview`, `target` |
 | `retention` | `form`, `policy`, `sim`, `timeline` |
-| `run` | `history`, `log` |
+| `run` | `errors`, `history`, `log` |
 | `schedule` | `form`, `scheduler` |
 | `snapshot` | `diff`, `find`, `list`, `ls`, `presence`, `query_list`, `types` |
 
@@ -231,8 +231,8 @@ Verbindliche Ablage neuer und aufgeteilter Module über alle Meilensteine. Begr�
 | `backup` | `previews`, `runner` |
 | `destination` | `availability`, `connect`, `host_keys`, `update` |
 | `restore` | `preview`, `runner`, `snapshot_queries`, `snapshots` |
-| `run` | `errors`, `progress`, `supervision` |
-| `state` | `cache`, `summary` |
+| `run` | `progress`, `supervision` |
+| `state` | `cache`, `claims`, `ephemeral`, `summary` |
 
 In der GUI liegen die Modelle, Texte und QML-Dateien einer Seite im Ordner ihres Bereichs; die Grenze von drei Dateien zählt die QML-Dateien mit. Neben den Bereichen aus dem Glossar hat die GUI `window` (Hauptfenster, Kopfzeile, Fenster-Dialoge), `wizard` (Assistenten), `settings` (Einstellungen) und `shared` (Bausteine, die mehrere Seiten nutzen, und die Zeilen der Listenmodelle). Die Teile von `KesticApp` bleiben in `gui/src/backend/<modul>.rs`, weil sie private Felder und Helfer von `backend.rs` nutzen; `backend.rs` ist darum keine reine `mod`-Wurzel. Ein Bereich mit `–` hat keine Wurzel und enthält nur QML-Dateien. Die C++-Dateien der Smoke-Szenen liegen in `gui/src/smoke/` neben `smoke.rs`. Jede QML-Datei liegt in einem Bereich dieser Tabelle.
 

@@ -6,10 +6,7 @@
 //! `DismissOldDailyKeyOffer`).
 
 use super::host_keys::SftpSetupGuard;
-use super::{
-    manual_maintenance_when_shared, missing_login, refuse_missing_credentials,
-    refuse_missing_program,
-};
+use super::{manual_maintenance_when_shared, refuse_missing_credentials, refuse_missing_program};
 use crate::dbus_api::{BackendSecrets, ConnectDestinationResultDto, KeyEntryDto};
 use crate::service::error::{
     KesticServiceErr, map_destination_err, map_provider_err, map_secret_err,
@@ -18,6 +15,13 @@ use crate::service::recovery_kit::{KeyFlowSession, key_flow_err};
 use crate::service::state::summary::StatePublication;
 use crate::service::state::{DaemonCore, ResticDeps};
 use kestic_core::adopt::read_meta_documents_with_password_delivery;
+use kestic_core::destination::connect::{
+    ConnectPasswordError, ConnectStrategy, KeyRoleContext, OfferValidationError,
+    apply_key_add_connect_invariants, apply_read_only_connect_invariants, classify_key_list,
+    decide_connect_strategy, eligible_old_daily_candidate, is_recovery_key_in_meta, missing_login,
+    normalize_new_destination_fields, recovery_fallback_entries, validate_connect_password,
+    validate_old_daily_key_offer,
+};
 use kestic_core::destination::credentials::{BackendCredentials, PreviousSecrets};
 use kestic_core::destination::local::canonicalize_local_path;
 use kestic_core::destination::repo_identity::RepositoryId;
@@ -34,10 +38,7 @@ use kestic_core::keys::list::{KeyEntry, KeyList};
 use kestic_core::keys::recovery_kit::generate_passphrase;
 use kestic_core::keys::secret_text::SecretText;
 use kestic_core::meta_snapshot::{MetaDocument, old_daily_key};
-use kestic_core::model::{
-    Destination, DestinationId, DestinationKind, DestinationSecretRefs, MaintenanceEntrySchedule,
-    RunId,
-};
+use kestic_core::model::{Destination, DestinationId, DestinationKind, RunId};
 use kestic_core::provider::{ResolvedRestic, resolve_and_check_in};
 use kestic_core::restic::SECRET_KIND_REPO;
 use kestic_core::restic::gate::ResticBinaryGate;
@@ -52,7 +53,7 @@ const OFFER_LIFETIME: Duration = Duration::minutes(10);
 
 /// In-memory offer to remove the old everyday key after connecting with a recovery passphrase.
 pub(in crate::service) struct OldDailyKeyOffer {
-    dest_id: DestinationId,
+    pub(in crate::service) dest_id: DestinationId,
     dest_kind: DestinationKind,
     new_daily_key_id: String,
     recovery_key_id: String,
@@ -60,11 +61,10 @@ pub(in crate::service) struct OldDailyKeyOffer {
     recovery_via_env: bool,
     old_daily_key: KeyEntry,
     grant: RemovalGrant,
-    expires_at: OffsetDateTime,
+    pub(in crate::service) expires_at: OffsetDateTime,
 }
 
-/// Keeps a candidate destination ID reserved in [`DaemonCore::connecting_dest_ids`] while a
-/// connect or add call runs outside the mutex.
+/// Keeps a candidate destination ID reserved while a connect or add call runs outside the mutex.
 pub(super) struct ConnectingIdGuard<'a> {
     shared: &'a Arc<Mutex<DaemonCore>>,
     dest_id: DestinationId,
@@ -74,6 +74,7 @@ impl Drop for ConnectingIdGuard<'_> {
     fn drop(&mut self) {
         self.shared
             .lock_unpoisoned()
+            .claims
             .connecting_dest_ids
             .remove(&self.dest_id);
     }
@@ -87,7 +88,8 @@ pub(super) fn claim_new_destination<'a>(
     guard: &mut DaemonCore,
     dest: &mut Destination,
 ) -> Result<ConnectingIdGuard<'a>, KesticServiceErr> {
-    if guard.config.destination(&dest.id).is_some() || guard.connecting_dest_ids.contains(&dest.id)
+    if guard.config.destination(&dest.id).is_some()
+        || guard.claims.connecting_dest_ids.contains(&dest.id)
     {
         dest.id = DestinationId::generate_unique(
             guard
@@ -95,14 +97,11 @@ pub(super) fn claim_new_destination<'a>(
                 .destinations
                 .iter()
                 .map(|d| &d.id)
-                .chain(guard.connecting_dest_ids.iter()),
+                .chain(guard.claims.connecting_dest_ids.iter()),
         )
         .map_err(|e| KesticServiceErr::Internal(e.to_string()))?;
     }
-    dest.secrets = DestinationSecretRefs::for_destination(&dest.id, &dest.kind);
-    dest.read_only = false;
-    dest.password_via_env = false;
-    dest.clear_recovery_kit();
+    normalize_new_destination_fields(dest);
     refuse_missing_program(&dest.kind, guard)?;
     if let Some(existing) =
         guard
@@ -111,7 +110,7 @@ pub(super) fn claim_new_destination<'a>(
     {
         return Err(KesticServiceErr::DuplicateLocation(existing.name.clone()));
     }
-    guard.connecting_dest_ids.insert(dest.id.clone());
+    guard.claims.connecting_dest_ids.insert(dest.id.clone());
     Ok(ConnectingIdGuard {
         shared,
         dest_id: dest.id.clone(),
@@ -121,13 +120,11 @@ pub(super) fn claim_new_destination<'a>(
 /// Clears any pending old-daily-key offers belonging to `dest_id` (zeroizing their held
 /// recovery passphrases on drop).
 pub(in crate::service) fn clear_offers_for(core: &mut DaemonCore, dest_id: &DestinationId) {
-    core.old_daily_key_offers
-        .retain(|_, offer| &offer.dest_id != dest_id);
+    core.ephemeral.clear_offers_for(dest_id);
 }
 
 fn prune_expired_offers(core: &mut DaemonCore, now: OffsetDateTime) {
-    core.old_daily_key_offers
-        .retain(|_, offer| offer.expires_at > now);
+    core.ephemeral.prune_expired_offers(now);
 }
 
 /// Prunes expired old-daily-key offers under the daemon core lock so recovery passphrases are
@@ -144,18 +141,14 @@ fn parse_connect_input(
     backend_secrets_json: &str,
 ) -> Result<(Destination, BackendCredentials), KesticServiceErr> {
     let check = entered_password
-        .with_str(|pw| {
-            if pw.is_empty() {
-                return Err(KesticServiceErr::InvalidInput(
-                    "repository password must not be empty".to_string(),
-                ));
-            }
-            if pw.contains('\0') {
-                return Err(KesticServiceErr::InvalidInput(
-                    "repository password must not contain NUL".to_string(),
-                ));
-            }
-            Ok(())
+        .with_str(|pw| match validate_connect_password(pw) {
+            Ok(()) => Ok(()),
+            Err(ConnectPasswordError::Empty) => Err(KesticServiceErr::InvalidInput(
+                "repository password must not be empty".to_string(),
+            )),
+            Err(ConnectPasswordError::ContainsNul) => Err(KesticServiceErr::InvalidInput(
+                "repository password must not contain NUL".to_string(),
+            )),
         })
         .map_err(|_| KesticServiceErr::InvalidInput("password must be valid UTF-8".to_string()))?;
     check?;
@@ -237,41 +230,18 @@ fn key_list_dtos(
     old_daily_id: Option<&str>,
     used_recovery: bool,
 ) -> Vec<KeyEntryDto> {
-    entries
-        .iter()
-        .map(|entry| {
-            let role = if recovery_id == Some(entry.id.as_str()) {
-                KeyRole::Recovery
-            } else if daily_id == Some(entry.id.as_str())
-                || old_daily_id == Some(entry.id.as_str())
-                || (!used_recovery && entry.current)
-            {
-                KeyRole::Daily
-            } else {
-                KeyRole::Unknown
-            };
-            key_entry_dto(entry, role)
-        })
-        .collect()
-}
-
-/// Fallback key entries when the final `stored_keys()` check transiently fails right after
-/// adding and proving `new_daily_entry`: marks `new_daily_entry` as current and clears stale
-/// `current` flags on `initial_keys`.
-fn recovery_fallback_entries(initial: &KeyList, new_daily: &KeyEntry) -> Vec<KeyEntry> {
-    let mut entries = Vec::with_capacity(initial.entries().len() + 1);
-    let mut current_daily = new_daily.clone();
-    current_daily.current = true;
-    entries.push(current_daily);
-    for entry in initial.entries() {
-        if entry.id == new_daily.id {
-            continue;
-        }
-        let mut past = entry.clone();
-        past.current = false;
-        entries.push(past);
-    }
-    entries
+    classify_key_list(
+        entries,
+        KeyRoleContext {
+            daily_id,
+            recovery_id,
+            old_daily_id,
+            used_recovery,
+        },
+    )
+    .into_iter()
+    .map(|(entry, role)| key_entry_dto(entry, role))
+    .collect()
 }
 
 struct PreparedOldDailyOffer {
@@ -291,10 +261,7 @@ fn prepare_old_daily_offer(
     recovery_via_env: bool,
     grant: RemovalGrant,
 ) -> Option<PreparedOldDailyOffer> {
-    let old = candidate?;
-    if old.id == new_daily_key_id || old.id == recovery_key_id {
-        return None;
-    }
+    let old = eligible_old_daily_candidate(candidate, new_daily_key_id, recovery_key_id)?;
     let token = RunId::generate().ok()?.as_str().to_string();
     let dto = key_entry_dto(&old, KeyRole::Daily);
     Some(PreparedOldDailyOffer {
@@ -354,7 +321,7 @@ fn persist_destination_and_offer_under_lock(
             prune_expired_offers(&mut guard, now);
             let dto = prep.dto.clone();
             let token = prep.token.clone();
-            guard.old_daily_key_offers.insert(
+            guard.ephemeral.old_daily_key_offers.insert(
                 prep.token,
                 OldDailyKeyOffer {
                     dest_id: dest.id.clone(),
@@ -466,11 +433,7 @@ fn finish_read_only_connect(
     mut ctx: ConnectContext<'_>,
     used_recovery: bool,
 ) -> Result<(ConnectDestinationResultDto, StatePublication), KesticServiceErr> {
-    ctx.dest.read_only = true;
-    ctx.dest.password_via_env = ctx.used_env_password;
-    ctx.dest.maintenance.prune = MaintenanceEntrySchedule::ManualOnly;
-    ctx.dest.maintenance.check = MaintenanceEntrySchedule::ManualOnly;
-    ctx.dest.clear_recovery_kit();
+    apply_read_only_connect_invariants(&mut ctx.dest, ctx.used_env_password);
 
     let store = ctx.deps.secret_store.as_ref();
     let mut previous = PreviousSecrets::new(&ctx.dest);
@@ -557,10 +520,8 @@ fn finish_key_add_connect(
         Ok(keys) => keys.entries().to_vec(),
         Err(_) => recovery_fallback_entries(&ctx.initial_keys, &new_daily_entry),
     };
+    apply_key_add_connect_invariants(&mut ctx.dest, used_recovery, Some(&entered_entry));
     let (prepared_offer, recovery_id_for_dto) = if used_recovery {
-        ctx.dest.recovery_kit_key_id = Some(entered_entry.id.clone());
-        ctx.dest.recovery_kit_created = Some(entered_entry.created.clone());
-        ctx.dest.recovery_kit_user_host = Some(entered_entry.user_host());
         let candidate_id = old_daily_key(&ctx.meta_docs, &ctx.initial_keys).map(|e| e.id.clone());
         let candidate =
             candidate_id.and_then(|id| keys_entries.iter().find(|e| e.id == id).cloned());
@@ -573,7 +534,6 @@ fn finish_key_add_connect(
         );
         (offer, Some(entered_entry.id))
     } else {
-        ctx.dest.clear_recovery_kit();
         (None, None)
     };
     let PersistDestinationOutcome {
@@ -677,9 +637,7 @@ pub(crate) fn connect_destination_unlocked(
     let initial_keys = flow
         .list_with_entered_password(&entered_password, used_env_password)
         .map_err(|e| map_list_err(&e))?;
-    let in_meta = meta_docs
-        .iter()
-        .any(|d| d.keys.recovery_key_id.as_deref() == Some(initial_keys.current().id.as_str()));
+    let in_meta = is_recovery_key_in_meta(&meta_docs, &initial_keys.current().id);
     let used_recovery = as_recovery_passphrase || in_meta;
     let ctx = ConnectContext {
         shared,
@@ -693,12 +651,35 @@ pub(crate) fn connect_destination_unlocked(
         meta_docs,
         repository_id: prepared.repository_id,
     };
-    if used_recovery || used_env_password {
-        finish_key_add_connect(ctx, &flow, used_recovery)
-    } else if is_repository_write_refused(&ctx.dest, &ctx.entered_val, &backend, &runtime, false) {
-        finish_read_only_connect(ctx, false)
-    } else {
-        finish_daily_connect(&ctx)
+    match decide_connect_strategy(used_recovery, used_env_password) {
+        ConnectStrategy::AddDailyKey => finish_key_add_connect(ctx, &flow, used_recovery),
+        ConnectStrategy::CheckReadOnlyThenDaily => {
+            if is_repository_write_refused(&ctx.dest, &ctx.entered_val, &backend, &runtime, false) {
+                finish_read_only_connect(ctx, false)
+            } else {
+                finish_daily_connect(&ctx)
+            }
+        }
+    }
+}
+
+fn map_offer_validation_err(
+    err: OfferValidationError,
+    dest: &Destination,
+    removal_token: &str,
+) -> KesticServiceErr {
+    match err {
+        OfferValidationError::ReadOnlyDestination => {
+            KesticServiceErr::ReadOnlyDestination(dest.id.as_str().to_string())
+        }
+        OfferValidationError::NotFound => KesticServiceErr::NotFound(removal_token.to_string()),
+        OfferValidationError::MismatchedOffer => {
+            KesticServiceErr::InvalidInput("offer does not match destination or key ID".to_string())
+        }
+        OfferValidationError::DestinationChanged => KesticServiceErr::KeyFlowFailed(
+            KeyFlowCode::DestinationChanged,
+            "destination changed after connecting".to_string(),
+        ),
     }
 }
 
@@ -714,28 +695,14 @@ fn validate_offer_before_claim(
     let dest = guard
         .config
         .destination(id)
-        .ok_or_else(|| KesticServiceErr::NotFound(id.as_str().to_string()))?
-        .clone();
-    if dest.read_only {
-        return Err(KesticServiceErr::ReadOnlyDestination(
-            dest.id.as_str().to_string(),
-        ));
-    }
-    let Some(offer) = guard.old_daily_key_offers.get(removal_token) else {
-        return Err(KesticServiceErr::NotFound(removal_token.to_string()));
-    };
-    if &offer.dest_id != id || offer.old_daily_key.id != key_id {
-        return Err(KesticServiceErr::InvalidInput(
-            "offer does not match destination or key ID".to_string(),
-        ));
-    }
-    if offer.dest_kind != dest.kind {
-        return Err(KesticServiceErr::KeyFlowFailed(
-            KeyFlowCode::DestinationChanged,
-            "destination changed after connecting".to_string(),
-        ));
-    }
-    Ok(())
+        .ok_or_else(|| KesticServiceErr::NotFound(id.as_str().to_string()))?;
+    let offer = guard
+        .ephemeral
+        .old_daily_key_offers
+        .get(removal_token)
+        .map(|o| (&o.dest_id, &o.dest_kind, o.old_daily_key.id.as_str()));
+    validate_old_daily_key_offer(dest, offer, key_id)
+        .map_err(|err| map_offer_validation_err(err, dest, removal_token))
 }
 
 pub(crate) fn remove_old_daily_key_unlocked(
@@ -760,22 +727,19 @@ pub(crate) fn remove_old_daily_key_unlocked(
         let mut guard = shared.lock_unpoisoned();
         let now = guard.clock.now_utc();
         prune_expired_offers(&mut guard, now);
-        guard
-            .old_daily_key_offers
-            .remove(removal_token)
-            .ok_or_else(|| KesticServiceErr::NotFound(removal_token.to_string()))?
+        guard.ephemeral.old_daily_key_offers.remove(removal_token)
     };
-    if offer.dest_id != id || offer.old_daily_key.id != key_id {
-        return Err(KesticServiceErr::InvalidInput(
-            "offer does not match destination or key ID".to_string(),
-        ));
-    }
-    if offer.dest_kind != session.dest.kind {
-        return Err(KesticServiceErr::KeyFlowFailed(
-            KeyFlowCode::DestinationChanged,
-            "destination changed after connecting".to_string(),
-        ));
-    }
+    validate_old_daily_key_offer(
+        &session.dest,
+        offer
+            .as_ref()
+            .map(|o| (&o.dest_id, &o.dest_kind, o.old_daily_key.id.as_str())),
+        key_id,
+    )
+    .map_err(|err| map_offer_validation_err(err, &session.dest, removal_token))?;
+    let Some(offer) = offer else {
+        return Err(KesticServiceErr::NotFound(removal_token.to_string()));
+    };
     let flow = session.flow(runtime_dir)?;
     let role = ExpectedRole::OldDailyKey {
         user_name: &offer.old_daily_key.user_name,
@@ -804,5 +768,5 @@ pub(crate) fn dismiss_old_daily_key_offer_unlocked(
     let mut guard = shared.lock_unpoisoned();
     let now = guard.clock.now_utc();
     prune_expired_offers(&mut guard, now);
-    guard.old_daily_key_offers.remove(removal_token);
+    guard.ephemeral.old_daily_key_offers.remove(removal_token);
 }

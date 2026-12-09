@@ -11,7 +11,6 @@ use super::error::KesticServiceErr;
 use super::error::parse_backup_id;
 use super::maintenance::run_scheduled_maintenance_async;
 use super::meta::{MetaDispatch, dispatch_meta_writes, plan_meta_writes};
-use super::run::errors::{destination_transport, error_run_kind, run_blocks_schedule};
 use super::state::DaemonCore;
 use crate::dbus_server::emit_status_changed;
 use crate::i18n::{i18n, i18np, tr};
@@ -21,6 +20,7 @@ use kestic_core::model::{
     Schedule,
 };
 use kestic_core::restic::Transport;
+use kestic_core::run::errors::{destination_transport, error_run_kind, run_blocks_schedule};
 use kestic_core::run::history::PauseState;
 use kestic_core::schedule::scheduler::{
     self, BackupScheduleEvalInput, BackupScheduleEvaluation, DestinationMaintenanceEvalInput,
@@ -58,7 +58,7 @@ impl DaemonCore {
         for bid in &backup_ids {
             let _ = self.delete_pending_runs_cached(bid);
         }
-        self.queued_backups.clear();
+        self.ephemeral.queued_backups.clear();
         Ok(())
     }
 
@@ -104,7 +104,7 @@ impl DaemonCore {
         self.store_backup_runtime_state(&b_id, &rs)
             .map_err(|e| KesticServiceErr::Internal(e.to_string()))?;
         let _ = self.delete_pending_runs_cached(&b_id);
-        self.queued_backups.retain(|id| id != &b_id);
+        self.ephemeral.remove_queued_backup(&b_id);
         Ok(())
     }
 
@@ -247,17 +247,19 @@ fn plan_scheduler_tick(guard: &mut DaemonCore) -> TickPlan {
     let backups_snapshot = guard.config.backups.clone();
     let destinations_snapshot = guard.config.destinations.clone();
     let mut busy_dests: HashSet<DestinationId> = guard
+        .claims
         .active_runs
         .values()
         .filter(|e| !e.admits_backup())
         .map(|e| e.run.destination_id.clone())
         .collect();
-    busy_dests.extend(guard.claiming_destinations.iter().cloned());
-    busy_dests.extend(guard.scheduled_dispatch.keys().cloned());
+    busy_dests.extend(guard.claims.claiming_destinations.iter().cloned());
+    busy_dests.extend(guard.claims.scheduled_dispatch.keys().cloned());
     // Backups run beside a restore or a metadata run; maintenance waits for both.
     let mut maintenance_busy = busy_dests.clone();
     maintenance_busy.extend(
         guard
+            .claims
             .active_runs
             .values()
             .filter(|e| e.admits_backup())
@@ -286,6 +288,7 @@ fn plan_scheduler_tick(guard: &mut DaemonCore) -> TickPlan {
         }
         // The start of this backup is already being dispatched on a worker thread.
         if guard
+            .claims
             .scheduled_dispatch
             .values()
             .any(|b| b.as_ref() == Some(&backup.id))
@@ -335,11 +338,11 @@ fn plan_scheduler_tick(guard: &mut DaemonCore) -> TickPlan {
             }
         };
         busy_dests.insert(dest_id.clone());
-        guard.scheduled_dispatch.insert(dest_id, backup_id);
+        guard.claims.scheduled_dispatch.insert(dest_id, backup_id);
     }
     // Scheduled starts claimed their destinations above; the metadata runs take what is left.
     let meta_writes = plan_meta_writes(guard, global_pause.as_ref(), now);
-    let drain_queue = guard.queued_backups.iter().any(|bid| {
+    let drain_queue = guard.ephemeral.queued_backups.iter().any(|bid| {
         guard
             .config
             .backup(bid)
@@ -413,10 +416,11 @@ fn evaluate_single_backup_tick(
     }
 
     let last_success_at = guard.last_successful_backup_at_cached(&backup.id);
-    let missing_last_snapshot =
-        guard
-            .missing_snapshots
-            .missing(&guard.runs_cache, &backup.id, &backup.destination_id);
+    let missing_last_snapshot = guard.caches.missing_snapshots.missing(
+        &guard.caches.runs,
+        &backup.id,
+        &backup.destination_id,
+    );
 
     // Reset stale backoff state from an earlier slot once a newer regular slot arrives.
     let due_now_slot = scheduler::catchup_due_slot(
@@ -440,7 +444,8 @@ fn evaluate_single_backup_tick(
     // Only permanent errors (wrong password, missing repository, configuration) block the
     // schedule; transient failures (network, DNS, lock) are retried.
     let has_error = guard
-        .runs_cache
+        .caches
+        .runs
         .iter()
         .find(|r| {
             r.is_backup_run_of(&backup.id)
@@ -453,10 +458,12 @@ fn evaluate_single_backup_tick(
             )
         });
     let source_ok = guard
+        .probes
         .source_availability
         .get(&backup.id)
         .is_none_or(|s| s.is_ok());
     let cached_dest_ok = guard
+        .probes
         .dest_availability
         .get(&backup.destination_id)
         .is_none_or(|d| d.reachable);
@@ -531,7 +538,8 @@ fn evaluate_single_backup_tick(
         let primary = &eval.unmet_preconditions[0];
         let msg = guard.localized_pending_reason(primary, rs.backoff_until, now);
         upsert_pending_run_entry(guard, backup, primary.to_pending_reason(), msg);
-    } else if (eval.is_paused || has_error) && !guard.queued_backups.contains(&backup.id) {
+    } else if (eval.is_paused || has_error) && !guard.ephemeral.queued_backups.contains(&backup.id)
+    {
         // Without a due slot the scheduler never wrote a pending entry; pending entries of
         // not-due backups (e.g. a «Back up all» skip) stay in the history until the
         // next run of that backup replaces them.
@@ -586,13 +594,15 @@ fn evaluate_scheduled_maintenance_tick(
         .any(|b| b.destination_id == dest.id && guard.is_pending_forget_cached(&b.id));
     let dest_busy = busy_dests.contains(&dest.id);
     let dest_ok = guard
+        .probes
         .dest_availability
         .get(&dest.id)
         .is_none_or(|d| d.reachable);
     // A maintenance run stopped at an unknown or changed SFTP host key is a permanent error:
     // scheduled maintenance waits until a run ends without it.
     let stopped_at_host_key = guard
-        .runs_cache
+        .caches
+        .runs
         .iter()
         .find(|r| r.destination_id == dest.id && matches!(r.kind, RunKind::Maintenance))
         .is_some_and(|r| {
@@ -632,7 +642,7 @@ struct ScheduledDispatchGuard {
 impl Drop for ScheduledDispatchGuard {
     fn drop(&mut self) {
         let mut guard = self.shared.lock_unpoisoned();
-        guard.scheduled_dispatch.remove(&self.dest_id);
+        guard.claims.scheduled_dispatch.remove(&self.dest_id);
     }
 }
 

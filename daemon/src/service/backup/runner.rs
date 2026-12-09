@@ -23,9 +23,6 @@ use crate::service::error::{
 };
 use crate::service::meta::recheck_after_backup;
 use crate::service::restore::runner::start_pending_restores;
-use crate::service::run::errors::{
-    run_blocks_schedule, run_recovery_action, unreadable_items_from_lines,
-};
 use crate::service::run::progress::publish_run_progress;
 use crate::service::run::supervision::{
     JobViewProgress, RunSupervision, SupervisionConfig, update_job_view,
@@ -49,6 +46,9 @@ use kestic_core::restic::gate::ResticBinaryGate;
 use kestic_core::restic::{
     CancelHandle, ResticExecutionResult, ResticFailureKind, ResticRuntime, ResticStatusMessage,
     ResticStreamEvent, SECRET_KIND_REPO, Transport, redact_secrets,
+};
+use kestic_core::run::errors::{
+    run_blocks_schedule, run_recovery_action, unreadable_items_from_lines,
 };
 use kestic_core::run::history::BackoffKind;
 use kestic_core::run::log::kestic_error_line;
@@ -74,7 +74,8 @@ pub(in crate::service) fn upsert_pending_run_entry(
 ) {
     let now = guard.clock.now_utc();
     let existing_pending = guard
-        .runs_cache
+        .caches
+        .runs
         .iter()
         .find(|r| {
             r.backup_id() == Some(&backup.id)
@@ -280,7 +281,7 @@ fn launch_backup_run_record(
     }
     let _ = guard.delete_pending_runs_cached(&backup.id);
     guard.sleep_interrupted_backups.remove(&backup.id);
-    guard.queued_backups.retain(|id| id != &backup.id);
+    guard.ephemeral.remove_queued_backup(&backup.id);
 
     let pending_other_backups: Vec<Backup> = guard
         .config
@@ -373,16 +374,20 @@ fn start_backup_internal(
 
         let now = guard.clock.now_utc();
         guard
+            .probes
             .source_availability
             .insert(ctx.backup.id.clone(), source_status.clone());
         if source_ok {
-            guard.availability_probe_count += 1;
+            guard.probes.availability_probe_count += 1;
             let dto = DestinationAvailabilityDto::from_probe(
                 &ctx.dest.id,
                 &dest_res,
                 now.unix_timestamp(),
             );
-            guard.dest_availability.insert(ctx.dest.id.clone(), dto);
+            guard
+                .probes
+                .dest_availability
+                .insert(ctx.dest.id.clone(), dto);
         }
 
         if !source_ok || dest_res.is_err() {
@@ -1004,9 +1009,10 @@ fn finalize_backup_run_state(
     let run_id = run.id.clone();
     let (state_dto, notif_settings) = {
         let mut guard = shared_worker.lock_unpoisoned();
-        guard.active_runs.remove(&run_id);
+        guard.claims.active_runs.remove(&run_id);
         if let Some(stale_count) = outcome.detected_stale_locks {
             guard
+                .caches
                 .dest_stale_locks
                 .insert(ctx.dest.id.clone(), stale_count);
         }
@@ -1027,7 +1033,7 @@ fn finalize_backup_run_state(
         let finish_now = ctx.deps.clock.now_utc();
         if let Some(kind) = outcome.transient_backoff_kind {
             if kind == BackoffKind::Network {
-                guard.dest_availability.insert(
+                guard.probes.dest_availability.insert(
                     ctx.dest.id.clone(),
                     DestinationAvailabilityDto {
                         destination_id: ctx.dest.id.as_str().to_string(),
@@ -1062,7 +1068,8 @@ fn finalize_backup_run_state(
         }
 
         guard
-            .run_unreadable_cache
+            .caches
+            .run_unreadable
             .insert(run_id.clone(), outcome.unreadable_items.clone());
         if let Err(err) = guard.upsert_run_cached(run, secret_strs) {
             eprintln!("kestic-daemon: failed to record finished run {run_id} in history: {err}");
