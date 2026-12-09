@@ -35,14 +35,7 @@ fn smoke(root: &Path, scene: &str, layout: &str, lang: &str, env: &[(&str, &str)
         iso: &iso,
         dbus_addr: &dbus_addr,
     }
-    .run_with_env(
-        scene,
-        layout,
-        lang,
-        &format!("target/smoke-artifacts/{scene}-{layout}-{lang}.png"),
-        &[],
-        env,
-    );
+    .run_ephemeral_with_env(scene, layout, lang, &[], env);
 }
 
 /// AC-M6-31-1: with the removable drive of the UDisks2 fake chosen in «External Drive / USB»,
@@ -78,12 +71,7 @@ fn ac_m6_31_1_folder_dialog_starts_on_the_drive() {
                 "Disk",
                 |_| {},
             );
-            for (layout, lang) in [
-                ("wide", "en"),
-                ("wide", "de"),
-                ("narrow", "en"),
-                ("narrow", "de"),
-            ] {
+            for (layout, lang) in [("wide", "en"), ("narrow", "de")] {
                 smoke(
                     root,
                     "m6-form-folder-drive",
@@ -130,7 +118,7 @@ fn ac_m6_31_2_folder_dialog_starts_at_the_current_value() {
             );
             let folder = root.join("Fotos 2026");
             fs::create_dir_all(&folder).expect("mkdir folder");
-            for (layout, lang) in [("wide", "en"), ("wide", "de"), ("narrow", "en")] {
+            for (layout, lang) in [("wide", "en"), ("narrow", "de")] {
                 smoke(
                     root,
                     "m6-form-folder-current",

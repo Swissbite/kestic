@@ -95,6 +95,21 @@ inline bool wait_for_connection_test(QQuickWindow* window, const QString& prefix
     }, limit_ms);
 }
 
+// Creates the QML object `source` in the context of the main window.
+QObject* create_in_window(QQuickWindow* window, const char* source);
+
+// AC-M6-33-1, -3, -4, -5 and M6-S11 async daemon smoke scenes (in smoke_m6_async.cpp);
+// returns true if `scen` was handled.
+bool run_m6_async_scene(
+    QQuickWindow* window,
+    QObject* backend,
+    const std::shared_ptr<QStringList>& warnings,
+    const QString& scen,
+    const QString& out_path,
+    const QString& lang,
+    qint64 since_load_ms
+);
+
 // AC-M6-33-1 with every daemon reply late: the previews, exclude helpers, source checks,
 // connection test, restic source and snapshot queries.
 void run_slow_queries_scene(QQuickWindow* window, QObject* backend,
@@ -155,12 +170,9 @@ QQuickItem* open_backup_editor(QQuickWindow* w, const char* row_name, const char
 void run_timeline_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
     const QString& out_path, const QString& lang);
 
-// AC-M6-28-4: the scene `m6-window-size` (in smoke_m6_daemon.cpp).
-int window_size_checks(QQuickWindow* w, const QString& lang, const QString& out_path);
-
 // AC-M6-28-1 to -5: the scenes `m6-retention-table`, `m6-retention-narrow`,
 // `m6-retention-between`, `m6-retention-tab`, `m6-edit-pages-height` and `m6-window-size` of
-// the edit pages and the window size.
+// the edit pages and the window size (in smoke_m6_layout.cpp).
 void run_layout_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
     const QString& out_path, const QString& lang);
 
@@ -198,9 +210,17 @@ void run_keys_scene(QQuickWindow* window, QObject* backend, const QString& scene
 void run_header_scene(QQuickWindow* window, QObject* backend, const QString& scene,
     const std::shared_ptr<QStringList>& warnings, const QString& out_path, const QString& lang);
 
-// AC-M6-27-1, -2: the scenes `m6-settings-links` and `m6-settings-links-missing` (in
-// smoke_m6_daemon.cpp).
+// AC-M6-27-1, -2 and AC-M6-40-12: Settings links and notification switches (in
+// smoke_m6_logs_notify.cpp).
 void run_settings_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path, const QString& lang);
+
+// AC-M6-12-1 to -6: run-detail log view and clean-up result table (in smoke_m6_logs_notify.cpp).
+void run_log_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path, const QString& lang);
+
+// AC-M7-510-1, -2: log JSON and dark error contrast (in smoke_m6_states.cpp).
+void run_m6_log_json_dark_scene(QQuickWindow* window, const std::shared_ptr<QStringList>& warnings,
     const QString& out_path, const QString& lang);
 
 // What is wrong with the forms and messages below `root` (AC-M6-40-1 (a) to (c)); empty when
@@ -216,8 +236,14 @@ int present_scene_checks(QQuickWindow* w, const QString& scene, const QString& l
 // scene.
 int states_scene_checks(QQuickWindow* w, const QString& scene, const QString& lang, const QString& out_path);
 
-// AC-M6-40-1: the scene `m6-forms-edit-pages`; AC-M6-38-2: the scene `m6-forms-password-rule`;
-// AC-M6-60-2 (a): the scene `m6-forms-shell-environment` (in smoke_m6_forms.cpp).
+// AC-M6-05-3, -4, -10 and adopt busy-indicator scenes (in smoke_m6_adopt.cpp); -1 for another scene.
+int adopt_scene_checks(QQuickWindow* w, const QString& scene, const QString& lang, const QString& out_path);
+
+// AC-M6-38-2, AC-M6-51-1, AC-M6-60-2 and #366 destination form scenes (in smoke_m6_dest_forms.cpp);
+// -1 for another scene.
+int dest_forms_scene_checks(QQuickWindow* w, const QString& scene, const QString& lang, const QString& out_path);
+
+// AC-M6-40-1, M6-S46, M6-S47, M6-S50 and `m6-forms-*` dispatch (in smoke_m6_backup_forms.cpp).
 void run_forms_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
     const QString& out_path, const QString& lang);
 
@@ -240,6 +266,9 @@ int check_kit_page_activating(QQuickWindow* w, QQuickItem* activate,
     const QString& lang, const QString& out_path);
 int kit_removable_media_checks(QQuickWindow* w, const QString& lang, const QString& out_path);
 int change_password_checks(QQuickWindow* w, const QString& lang, const QString& out_path);
+
+// M6-S01 onboarding wizard scenes (in smoke_m6_onboarding.cpp); -1 for another scene.
+int onboarding_scene_checks(QQuickWindow* w, const QString& scene, const QString& lang, const QString& out_path);
 
 // AC-M6-02-8 and the kit step of «Add Destination»: the scenes `m6-kit-flow` and `m6-kit-failure`,
 // the renewal scenes `m6-kit-renew-cancel` and `m6-kit-renew-kept`, and the overview hint scenes

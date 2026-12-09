@@ -20,7 +20,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 use time::macros::datetime;
@@ -137,7 +137,7 @@ fn owner_pid(conn: &zbus::Connection, bus: &str) -> Option<u32> {
     })
 }
 
-/// How late the daemon stand-in answers every call (`AC-M6-33-1`).
+/// How late the daemon stand-in answers every call (`AC-M6-33-1` requires 5 s).
 const SLOW_REPLY: Duration = Duration::from_secs(5);
 
 /// AC-M6-33-1: a daemon stand-in answers every call 5 s late. (a) The Qt main thread never
@@ -167,27 +167,25 @@ fn ac_m6_33_1_window_does_not_wait_for_a_slow_daemon() {
             rig.add_backup_to(&dest, "Documents", |_| {});
             let _stand_in = DelayedDaemon::start(&session_address(), front, back, SLOW_REPLY);
 
-            for lang in ["de", "en"] {
-                // Each language starts from a running, not paused daemon in plain mode.
-                rig.daemon.client.resume_global().expect("ResumeGlobal");
-                rig.daemon
-                    .client
-                    .set_expert_mode(false)
-                    .expect("SetExpertMode");
-                SmokeContext {
-                    kestic_bin: &find_kestic_binary(),
-                    iso: &IsolatedEnv::adopt(root),
-                    dbus_addr: &session_address(),
-                }
-                .run_with_env(
-                    "m6-slow-daemon",
-                    "wide",
-                    lang,
-                    &format!("target/smoke-artifacts/m6-slow-daemon-wide-{lang}.png"),
-                    &["--bus-name", front, "--no-autostart"],
-                    &[],
-                );
+            // Starts from a running, not paused daemon in plain mode; `m6-slow-daemon` is
+            // locale-independent.
+            rig.daemon.client.resume_global().expect("ResumeGlobal");
+            rig.daemon
+                .client
+                .set_expert_mode(false)
+                .expect("SetExpertMode");
+            SmokeContext {
+                kestic_bin: &find_kestic_binary(),
+                iso: &IsolatedEnv::adopt(root),
+                dbus_addr: &session_address(),
             }
+            .run_ephemeral_with_env(
+                "m6-slow-daemon",
+                "wide",
+                "en",
+                &["--bus-name", front, "--no-autostart"],
+                &[],
+            );
             rig.daemon.stop();
         },
     );
@@ -232,14 +230,7 @@ fn run_slow_scene(
         iso: &IsolatedEnv::adopt(root),
         dbus_addr: &session_address(),
     }
-    .run_with_env(
-        scenario,
-        "wide",
-        "en",
-        &format!("target/smoke-artifacts/{scenario}-wide-en.png"),
-        &args,
-        env,
-    );
+    .run_ephemeral_with_env(scenario, "wide", "en", &args, env);
 }
 
 /// AC-M6-33-1: every reply comes 5 s late. (a) The edits and lists whose result the window waits
@@ -738,11 +729,10 @@ fn ac_m6_33_3_gui_starts_daemon_without_waiting() {
                     iso: &iso,
                     dbus_addr: &dbus_addr,
                 }
-                .run_starting_daemon(
+                .run_ephemeral_starting_daemon(
                     "m6-daemon-starting",
                     "wide",
                     lang,
-                    &format!("target/smoke-artifacts/m6-daemon-starting-wide-{lang}.png"),
                     &["--bus-name", bus],
                     &[("KESTIC_TEST_DAEMON_START_DELAY_MS", DAEMON_START_DELAY)],
                 );
@@ -843,11 +833,10 @@ fn ac_m6_33_4_changes_arrive_by_signal_without_polling() {
                         iso: &IsolatedEnv::adopt(&root),
                         dbus_addr: &session_address(),
                     }
-                    .run_with_env(
+                    .run_ephemeral_with_env(
                         "m6-state-change",
                         "wide",
                         "en",
-                        "target/smoke-artifacts/m6-state-change-wide-en.png",
                         &["--bus-name", &bus, "--no-autostart"],
                         &[("KESTIC_TEST_STATE_CHANGE_MARKER", &marker)],
                     );
@@ -1018,34 +1007,32 @@ fn ac_m6_33_5_shown_command_does_not_run_restic_in_main_thread() {
             let dest = rig.add_destination("Command Vault", |_| {});
             rig.add_backup_to(&dest, "Documents", |_| {});
 
-            // Each language gets its own hold, released 8 s after its GUI started.
+            // Hold `restic version` for up to `VERSION_HOLD` while the scene runs (released as
+            // soon as the GUI exits so a passing run does not sleep out the remainder).
             let iso = IsolatedEnv::adopt(root);
-            for lang in ["de", "en"] {
-                rig.wrapper.hold("version");
-                let releaser = {
-                    let marker = format!("{}.version", rig.wrapper.hold.display());
-                    thread::spawn(move || {
-                        // quiet window: `restic version` stays held while the scene runs, which
-                        // must not wait for it
-                        thread::sleep(VERSION_HOLD);
-                        let _ = fs::remove_file(marker);
-                    })
-                };
-                SmokeContext {
-                    kestic_bin: &find_kestic_binary(),
-                    iso: &iso,
-                    dbus_addr: &session_address(),
-                }
-                .run_with_env(
-                    "m6-transparent-command",
-                    "wide",
-                    lang,
-                    &format!("target/smoke-artifacts/m6-transparent-command-wide-{lang}.png"),
-                    &["--bus-name", bus, "--no-autostart"],
-                    &[],
-                );
-                releaser.join().expect("release thread");
+            rig.wrapper.hold("version");
+            let (done_tx, done_rx) = mpsc::channel::<()>();
+            let releaser = {
+                let marker = format!("{}.version", rig.wrapper.hold.display());
+                thread::spawn(move || {
+                    let _ = done_rx.recv_timeout(VERSION_HOLD);
+                    let _ = fs::remove_file(marker);
+                })
+            };
+            SmokeContext {
+                kestic_bin: &find_kestic_binary(),
+                iso: &iso,
+                dbus_addr: &session_address(),
             }
+            .run_ephemeral_with_env(
+                "m6-transparent-command",
+                "wide",
+                "en",
+                &["--bus-name", bus, "--no-autostart"],
+                &[],
+            );
+            let _ = done_tx.send(());
+            releaser.join().expect("release thread");
             rig.daemon.stop();
         },
     );

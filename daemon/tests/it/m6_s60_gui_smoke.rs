@@ -22,14 +22,7 @@ fn smoke(root: &Path, scene: &str, lang: &str) {
         iso: &iso,
         dbus_addr: &dbus_addr,
     }
-    .run_with_env(
-        scene,
-        "wide",
-        lang,
-        &format!("target/smoke-artifacts/{scene}-wide-{lang}.png"),
-        &[],
-        &[],
-    );
+    .run_ephemeral(scene, "wide", lang, &[]);
 }
 
 /// AC-M6-60-2 (a), (d): «Copy Shell Environment» in the menu of a destination puts on the

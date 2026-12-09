@@ -94,24 +94,22 @@ fn smoke(root: &Path, scene: &str, lang: &str, env: &[(&str, &str)]) {
         iso: &iso,
         dbus_addr: &dbus_addr,
     }
-    .run_with_env(
-        scene,
-        "wide",
-        lang,
-        &format!("target/smoke-artifacts/{scene}-wide-{lang}.png"),
-        &[],
-        env,
-    );
+    .run_ephemeral_with_env(scene, "wide", lang, &[], env);
 }
 
-/// AC-M6-50-1 (a), (b), (c): the run detail of a backup run with retention (a) names the created
-/// snapshot, (b) the removed one and (c) shows the start time of each command. The data comes
-/// from the daemon: the recorded run holds the snapshot ID and the arguments of `forget`.
+/// Consolidated M6-S50 smoke flow on one shared daemon and backup setup:
+/// - AC-M6-50-1 (a), (b), (c): the run detail of a backup run with retention names the created
+///   snapshot, the removed one, and the start time of each command; the daemon records the
+///   snapshot ID and `forget` arguments.
+/// - AC-M6-50-2 (a), (b): the browse page opens with the snapshot header (date, size, duration,
+///   host; ID and tags only in expert mode).
+/// - AC-M6-50-3 (a): «Copy Snapshot ID» in the snapshot menu puts the full ID on the clipboard.
+///
 /// English and German.
 #[test]
-fn ac_m6_50_1_run_detail_names_the_snapshots() {
+fn ac_m6_50_1_2_3_snapshots_detail_header_and_copy() {
     run_isolated_test(
-        "ac_m6_50_1_run_detail_names_the_snapshots",
+        "ac_m6_50_1_2_3_snapshots_detail_header_and_copy",
         "KESTIC_M6_50_1_INNER",
         |root| {
             let r = start(root);
@@ -138,13 +136,32 @@ fn ac_m6_50_1_run_detail_names_the_snapshots() {
             assert_eq!(
                 forgot,
                 vec![&removed],
-                "(b) `forget` names the first snapshot"
+                "AC-M6-50-1 (b) `forget` names the first snapshot"
             );
-            assert_ne!(created.as_str(), removed.as_str(), "(a) a new snapshot");
+            assert_ne!(
+                created.as_str(),
+                removed.as_str(),
+                "AC-M6-50-1 (a) a new snapshot"
+            );
+
+            // AC-M6-50-2 (a) without expert mode: ID and tags remain hidden.
+            smoke(
+                root,
+                "m6-forms-browse-header",
+                "en",
+                &[("KESTIC_SMOKE_EXPERT_OFF", "1")],
+            );
+
+            // Enable expert mode once and verify AC-M6-50-1, -2, -3 in EN and DE.
+            r.rig
+                .daemon
+                .client
+                .set_expert_mode(true)
+                .expect("SetExpertMode");
             for lang in ["en", "de"] {
                 smoke(
                     root,
-                    "m6-forms-run-detail-snapshots",
+                    "m6-forms-s50-snapshots",
                     lang,
                     &[
                         ("KESTIC_SMOKE_RUN_ID", run.id().as_str()),
@@ -152,53 +169,6 @@ fn ac_m6_50_1_run_detail_names_the_snapshots() {
                         ("KESTIC_SMOKE_REMOVED_ID", removed.as_str()),
                     ],
                 );
-            }
-            r.rig.daemon.stop();
-        },
-    );
-}
-
-/// AC-M6-50-2 (a): the page to browse a snapshot opens with the header of the snapshot (date,
-/// size, host; in expert mode the ID and tags). English and German.
-#[test]
-fn ac_m6_50_2_browse_page_shows_the_snapshot_header() {
-    run_isolated_test(
-        "ac_m6_50_2_browse_page_shows_the_snapshot_header",
-        "KESTIC_M6_50_2_INNER",
-        |root| {
-            let r = start(root);
-            two_runs(&r);
-            smoke(
-                root,
-                "m6-forms-browse-header",
-                "en",
-                &[("KESTIC_SMOKE_EXPERT_OFF", "1")],
-            );
-            r.rig
-                .daemon
-                .client
-                .set_expert_mode(true)
-                .expect("SetExpertMode");
-            for lang in ["en", "de"] {
-                smoke(root, "m6-forms-browse-header", lang, &[]);
-            }
-            r.rig.daemon.stop();
-        },
-    );
-}
-
-/// AC-M6-50-3 (a): «Copy Snapshot ID» in the menu of a snapshot puts the full ID on the
-/// clipboard. English and German.
-#[test]
-fn ac_m6_50_3_copy_snapshot_id_fills_the_clipboard() {
-    run_isolated_test(
-        "ac_m6_50_3_copy_snapshot_id_fills_the_clipboard",
-        "KESTIC_M6_50_3_INNER",
-        |root| {
-            let r = start(root);
-            two_runs(&r);
-            for lang in ["en", "de"] {
-                smoke(root, "m6-forms-copy-snapshot-id", lang, &[]);
             }
             r.rig.daemon.stop();
         },

@@ -196,6 +196,16 @@ pub struct SmokeContext<'a> {
     pub dbus_addr: &'a str,
 }
 
+struct SmokeRun<'a> {
+    scenario: &'a str,
+    layout: &'a str,
+    lang: &'a str,
+    screenshot: &'a Path,
+    extra_args: &'a [&'a str],
+    extra_env: &'a [(&'a str, &'a str)],
+    write_sidecars: bool,
+}
+
 impl SmokeContext<'_> {
     pub fn run(
         &self,
@@ -239,8 +249,86 @@ impl SmokeContext<'_> {
         extra_env: &[(&str, &str)],
     ) -> String {
         let screenshot = fresh_screenshot_path(screenshot_rel);
+        self.run_at_path(&SmokeRun {
+            scenario,
+            layout,
+            lang,
+            screenshot: &screenshot,
+            extra_args,
+            extra_env,
+            write_sidecars: true,
+        })
+    }
+
+    /// Runs a behavioral-only smoke scenario whose screenshot is verified and discarded inside
+    /// `self.iso.root/ephemeral-shots/` instead of polluting `target/smoke-artifacts/`.
+    pub fn run_ephemeral(&self, scenario: &str, layout: &str, lang: &str, extra_args: &[&str]) {
+        self.run_ephemeral_with_env(scenario, layout, lang, extra_args, &[]);
+    }
+
+    /// Like [`Self::run_ephemeral`], with extra environment variables.
+    pub fn run_ephemeral_with_env(
+        &self,
+        scenario: &str,
+        layout: &str,
+        lang: &str,
+        extra_args: &[&str],
+        extra_env: &[(&str, &str)],
+    ) {
+        let screenshot = self.ephemeral_screenshot_path(scenario, layout, lang);
+        self.run_at_path(&SmokeRun {
+            scenario,
+            layout,
+            lang,
+            screenshot: &screenshot,
+            extra_args,
+            extra_env,
+            write_sidecars: false,
+        });
+    }
+
+    /// Like [`Self::run_starting_daemon`], writing screenshots to `self.iso.root/ephemeral-shots/`
+    /// instead of `target/smoke-artifacts/`.
+    pub fn run_ephemeral_starting_daemon(
+        &self,
+        scenario: &str,
+        layout: &str,
+        lang: &str,
+        extra_args: &[&str],
+        extra_env: &[(&str, &str)],
+    ) {
+        let screenshot = self.ephemeral_screenshot_path(scenario, layout, lang);
+        self.run_starting_daemon_at_path(&SmokeRun {
+            scenario,
+            layout,
+            lang,
+            screenshot: &screenshot,
+            extra_args,
+            extra_env,
+            write_sidecars: false,
+        });
+    }
+
+    fn ephemeral_screenshot_path(&self, scenario: &str, layout: &str, lang: &str) -> PathBuf {
+        let dir = self.iso.root.join("ephemeral-shots");
+        fs::create_dir_all(&dir).expect("create ephemeral screenshot dir");
+        let path = dir.join(format!("{scenario}-{layout}-{lang}.png"));
+        if path.exists() {
+            fs::remove_file(&path).expect("remove stale ephemeral screenshot");
+        }
+        path
+    }
+
+    fn run_at_path(&self, req: &SmokeRun<'_>) -> String {
         let output = self
-            .smoke_command(scenario, layout, lang, &screenshot, extra_args, extra_env)
+            .smoke_command(
+                req.scenario,
+                req.layout,
+                req.lang,
+                req.screenshot,
+                req.extra_args,
+                req.extra_env,
+            )
             .output()
             .expect("run kestic --smoke-m1");
         let outcome = SmokeOutcome {
@@ -249,8 +337,20 @@ impl SmokeContext<'_> {
             stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
             stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
         };
-        let png = outcome.assert_passed(&format!("{scenario} ({layout}/{lang})"), &screenshot);
-        self.write_sidecars(&screenshot, scenario, layout, lang, extra_env, &png);
+        let png = outcome.assert_passed(
+            &format!("{} ({}/{})", req.scenario, req.layout, req.lang),
+            req.screenshot,
+        );
+        if req.write_sidecars {
+            self.write_sidecars(
+                req.screenshot,
+                req.scenario,
+                req.layout,
+                req.lang,
+                req.extra_env,
+                &png,
+            );
+        }
         outcome.stderr
     }
 
@@ -267,16 +367,35 @@ impl SmokeContext<'_> {
         extra_env: &[(&str, &str)],
     ) {
         let screenshot = fresh_screenshot_path(screenshot_rel);
+        self.run_starting_daemon_at_path(&SmokeRun {
+            scenario,
+            layout,
+            lang,
+            screenshot: &screenshot,
+            extra_args,
+            extra_env,
+            write_sidecars: true,
+        });
+    }
+
+    fn run_starting_daemon_at_path(&self, req: &SmokeRun<'_>) {
         let out_path = self
             .iso
             .root
-            .join(format!("smoke-{scenario}-{lang}.stdout"));
+            .join(format!("smoke-{}-{}.stdout", req.scenario, req.lang));
         let err_path = self
             .iso
             .root
-            .join(format!("smoke-{scenario}-{lang}.stderr"));
+            .join(format!("smoke-{}-{}.stderr", req.scenario, req.lang));
         let status = self
-            .smoke_command(scenario, layout, lang, &screenshot, extra_args, extra_env)
+            .smoke_command(
+                req.scenario,
+                req.layout,
+                req.lang,
+                req.screenshot,
+                req.extra_args,
+                req.extra_env,
+            )
             .stdout(fs::File::create(&out_path).expect("create stdout file"))
             .stderr(fs::File::create(&err_path).expect("create stderr file"))
             .status()
@@ -295,8 +414,20 @@ impl SmokeContext<'_> {
             stdout: gui_lines(&out_path),
             stderr: gui_lines(&err_path),
         };
-        let png = outcome.assert_passed(&format!("{scenario} ({layout}/{lang})"), &screenshot);
-        self.write_sidecars(&screenshot, scenario, layout, lang, extra_env, &png);
+        let png = outcome.assert_passed(
+            &format!("{} ({}/{})", req.scenario, req.layout, req.lang),
+            req.screenshot,
+        );
+        if req.write_sidecars {
+            self.write_sidecars(
+                req.screenshot,
+                req.scenario,
+                req.layout,
+                req.lang,
+                req.extra_env,
+                &png,
+            );
+        }
     }
 
     fn write_sidecars(
@@ -846,6 +977,27 @@ mod tests {
         assert!(
             regions.iter().any(|r| r["name"] == "commit_sha"),
             "(b) AboutWindow scenario annotates commit_sha: {about_val}"
+        );
+    }
+
+    #[test]
+    fn ephemeral_screenshot_stays_inside_isolated_root() {
+        let iso = super::IsolatedEnv::create("ephemeral-unit", None);
+        let ctx = super::SmokeContext {
+            kestic_bin: std::path::Path::new("/bin/true"),
+            iso: &iso,
+            dbus_addr: "unix:path=/tmp/unused",
+        };
+        let path = ctx.ephemeral_screenshot_path("m6-keys-nav", "wide", "en");
+        assert!(
+            path.starts_with(&iso.root),
+            "ephemeral shot must stay inside isolated tempdir: {}",
+            path.display()
+        );
+        assert!(
+            !path.to_string_lossy().contains("smoke-artifacts"),
+            "ephemeral shot must not land in target/smoke-artifacts: {}",
+            path.display()
         );
     }
 }

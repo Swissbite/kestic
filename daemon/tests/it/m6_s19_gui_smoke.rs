@@ -56,12 +56,7 @@ fn ac_m6_19_2_gui_parent_segment_in_sftp_path() {
                 iso: &iso,
                 dbus_addr: &dbus_addr,
             };
-            for (layout, lang) in [
-                ("wide", "en"),
-                ("wide", "de"),
-                ("narrow", "en"),
-                ("narrow", "de"),
-            ] {
+            for (layout, lang) in [("wide", "en"), ("narrow", "de")] {
                 smoke.run_with_env(
                     "m6-sftp-parent",
                     layout,

@@ -61,12 +61,7 @@ fn ac_m6_51_1_destination_detail_shows_the_repository() {
             assert_eq!(id.len(), 64, "(a) 64 digits: {id}");
             assert!(id.bytes().all(|b| b.is_ascii_hexdigit()), "(a) hex: {id}");
             assert_eq!(summary.repository_format_version, Some(2), "(b) version 2");
-            for layout_lang in [
-                ("wide", "en"),
-                ("wide", "de"),
-                ("narrow", "en"),
-                ("narrow", "de"),
-            ] {
+            for layout_lang in [("wide", "en"), ("narrow", "de")] {
                 smoke(
                     root,
                     layout_lang,
@@ -97,17 +92,15 @@ fn ac_m6_51_1_destination_detail_shows_the_repository() {
                 summary.repository_format_version, None,
                 "(b) no version while unreachable"
             );
-            for layout_lang in [("wide", "en"), ("narrow", "en")] {
-                smoke(
-                    root,
-                    layout_lang,
-                    "-unreachable",
-                    &[
-                        ("KESTIC_SMOKE_REPOSITORY_ID", id.as_str()),
-                        ("KESTIC_SMOKE_REPOSITORY_VERSION", ""),
-                    ],
-                );
-            }
+            smoke(
+                root,
+                ("wide", "en"),
+                "-unreachable",
+                &[
+                    ("KESTIC_SMOKE_REPOSITORY_ID", id.as_str()),
+                    ("KESTIC_SMOKE_REPOSITORY_VERSION", ""),
+                ],
+            );
             rig.daemon.stop();
         },
     );

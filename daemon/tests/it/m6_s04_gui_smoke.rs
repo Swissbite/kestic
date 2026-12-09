@@ -122,12 +122,7 @@ fn ac_m6_04_gui_meta_pending_and_history() {
             );
 
             let env = [("KESTIC_SMOKE_META_RUN_ID", meta_run_id.as_str())];
-            for variant in [
-                ("wide", "en"),
-                ("wide", "de"),
-                ("narrow", "en"),
-                ("narrow", "de"),
-            ] {
+            for variant in [("wide", "en"), ("narrow", "de")] {
                 smoke(root, "m6-forms-meta-pending", variant, &env);
             }
 

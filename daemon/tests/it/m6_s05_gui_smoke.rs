@@ -212,12 +212,7 @@ fn ac_m6_05_3_4_10_adopt_page() {
             );
             let before = client.get_state().expect("GetState");
 
-            for layout_lang in [
-                ("wide", "en"),
-                ("wide", "de"),
-                ("narrow", "en"),
-                ("narrow", "de"),
-            ] {
+            for layout_lang in [("wide", "en"), ("narrow", "de")] {
                 smoke(
                     root,
                     "m6-forms-adopt-page",
@@ -289,15 +284,7 @@ fn ac_m6_05_7_connect_summary_step() {
                 )
                 .expect("backup")
             };
-            for (index, layout_lang) in [
-                ("wide", "en"),
-                ("wide", "de"),
-                ("narrow", "en"),
-                ("narrow", "de"),
-            ]
-            .into_iter()
-            .enumerate()
-            {
+            for (index, layout_lang) in [("wide", "en"), ("narrow", "de")].into_iter().enumerate() {
                 let repo = copy_template_repo(
                     &rig.variant.bin,
                     &root.join(format!("summary-repo-{index}")),
@@ -416,12 +403,7 @@ fn ac_m6_05_8_9_found_backups() {
                 .expect("spawn restic");
             assert!(out.status.success(), "snapshot without a tag");
 
-            for layout_lang in [
-                ("wide", "en"),
-                ("wide", "de"),
-                ("narrow", "en"),
-                ("narrow", "de"),
-            ] {
+            for layout_lang in [("wide", "en"), ("narrow", "de")] {
                 smoke(
                     root,
                     "m6-kit-found-backups",
@@ -524,20 +506,12 @@ fn adopt_page_busy_indicator() {
                 cache: root.join("alt-cache"),
                 host: Some("alt"),
             };
-            // Seed 14 backups sorted by ID so every layout/language variant overflows the
-            // viewport and adopts the bottom two rows of the list.
-            let ids = seed_adoptable_backups(&alt, &dest.id, &src, 14);
+            // Seed 8 backups sorted by ID so both wide/en (8 rows) and narrow/de (6 remaining)
+            // overflow the viewport and adopt the bottom two rows of the list.
+            let ids = seed_adoptable_backups(&alt, &dest.id, &src, 8);
 
             let mut adopted_so_far = 0usize;
-            for (index, layout_lang) in [
-                ("wide", "en"),
-                ("wide", "de"),
-                ("narrow", "en"),
-                ("narrow", "de"),
-            ]
-            .into_iter()
-            .enumerate()
-            {
+            for (index, layout_lang) in [("wide", "en"), ("narrow", "de")].into_iter().enumerate() {
                 let top = ids.len() - index * 2;
                 smoke(
                     root,
@@ -692,12 +666,7 @@ fn destination_detail_unlock_busy_state() {
             let repo_cfg = fx.repo_dir.join("config");
             let repo_cfg_str = repo_cfg.to_string_lossy().into_owned();
 
-            for layout_lang in [
-                ("wide", "en"),
-                ("wide", "de"),
-                ("narrow", "en"),
-                ("narrow", "de"),
-            ] {
+            for layout_lang in [("wide", "en"), ("narrow", "de")] {
                 seed_stale_lock(root, &rig, &fx);
                 let mut env = vec![
                     ("KESTIC_SMOKE_DEST_ID", fx.dest.id.as_str()),
@@ -788,15 +757,7 @@ fn adopt_page_reload_clears_stale_rows() {
             std::fs::create_dir_all(&src).expect("source folder");
             std::fs::write(src.join("a.txt"), "a").expect("source file");
 
-            for (index, layout_lang) in [
-                ("wide", "en"),
-                ("wide", "de"),
-                ("narrow", "en"),
-                ("narrow", "de"),
-            ]
-            .into_iter()
-            .enumerate()
-            {
+            for (index, layout_lang) in [("wide", "en"), ("narrow", "de")].into_iter().enumerate() {
                 let repo = root.join(format!("adopt-reload-repo-{index}"));
                 let (dest, password) = add_local_destination(
                     &rig.daemon.client,

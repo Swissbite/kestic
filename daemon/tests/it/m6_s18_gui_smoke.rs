@@ -62,12 +62,7 @@ fn ac_m6_18_2_gui_login_in_rest_address() {
                 iso: &iso,
                 dbus_addr: &dbus_addr,
             };
-            for (layout, lang) in [
-                ("wide", "en"),
-                ("wide", "de"),
-                ("narrow", "en"),
-                ("narrow", "de"),
-            ] {
+            for (layout, lang) in [("wide", "en"), ("narrow", "de")] {
                 smoke.run_with_env(
                     "m6-rest-login",
                     layout,

@@ -84,21 +84,6 @@ fn backups_rig(root: &Path) -> Rig {
     r
 }
 
-/// [`backups_rig`] plus «Broken» on the destination «Damaged», whose repository lost its keys
-/// (its runs fail), and «Gone», whose source folder is missing (its start is refused).
-fn announce_rig(root: &Path) -> Rig {
-    let r = backups_rig(root);
-    let damaged = r.rig.add_destination("Damaged", |_| {});
-    r.rig.add_backup_to(&damaged, "Broken", |b| {
-        b.run_conditions = no_conditions();
-    });
-    let keys = root.join("repo-Damaged").join("keys");
-    fs::remove_dir_all(&keys).expect("remove the keys of «Damaged»");
-    fs::create_dir(&keys).expect("empty keys folder");
-    add_gone(&r, root);
-    r
-}
-
 /// Adds «Gone» on «NAS», whose source folder is missing: it cannot run.
 fn add_gone(r: &Rig, root: &Path) {
     let nas = r
@@ -118,7 +103,7 @@ fn add_gone(r: &Rig, root: &Path) {
     fs::remove_dir_all(root.join("src-Gone")).expect("remove the source of «Gone»");
 }
 
-fn smoke(root: &Path, scene: &str, layout: &str, lang: &str) {
+fn smoke_artifact(root: &Path, scene: &str, layout: &str, lang: &str) {
     let iso = kestic_test_support::gui::IsolatedEnv::adopt(root);
     let dbus_addr = std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
     kestic_test_support::gui::SmokeContext {
@@ -136,162 +121,108 @@ fn smoke(root: &Path, scene: &str, layout: &str, lang: &str) {
     );
 }
 
-/// Runs `scene` against [`backups_rig`] for every pair of `runs`.
-fn scene_with_backups(root: &Path, scene: &str, runs: &[(&str, &str)]) {
-    let r = backups_rig(root);
-    for (layout, lang) in runs {
-        smoke(root, scene, layout, lang);
+fn smoke_ephemeral(root: &Path, scene: &str, layout: &str, lang: &str) {
+    let iso = kestic_test_support::gui::IsolatedEnv::adopt(root);
+    let dbus_addr = std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
+    kestic_test_support::gui::SmokeContext {
+        kestic_bin: &common::find_kestic_binary(),
+        iso: &iso,
+        dbus_addr: &dbus_addr,
     }
-    r.rig.daemon.stop();
+    .run_ephemeral(scene, layout, lang, &[]);
 }
 
 const WIDE_EN_DE: &[(&str, &str)] = &[("wide", "en"), ("wide", "de")];
 
-/// AC-M6-41-1: on every screen (the tabs, the backup detail with each editor, the destination
-/// detail with its pages, the run detail, the restore pages, the settings, «About» and the first
-/// steps of both assistants), (a) the accessible name of each control contains its visible text;
-/// (b) the rows of the backup and destination detail that open a subpage and the start-date
-/// button of the schedule carry their effect as accessible description. English and German.
+/// Consolidated M6-S41 page-level screen-reader checks on one shared `backups_rig`:
+/// - AC-M6-41-1 (a), (b): accessible name contains visible text; rows/buttons describe effect.
+/// - AC-M6-41-6 (a): cards, options, chips and list rows expose choice as state.
+/// - AC-M6-41-8 (a), (b): unique accessible names per screen; filter fields named for target.
 #[test]
-fn ac_m6_41_1_names_contain_visible_text() {
+fn ac_m6_41_1_6_8_names_choices_and_unique() {
     run_isolated_test(
-        "ac_m6_41_1_names_contain_visible_text",
+        "ac_m6_41_1_6_8_names_choices_and_unique",
         "KESTIC_M6_41_1_INNER",
-        |root| scene_with_backups(root, "m6-a11y-names", WIDE_EN_DE),
+        |root| {
+            let r = backups_rig(root);
+            // AC-M6-41-1 and AC-M6-41-8 (EN/DE) in one combined Qt flow.
+            for (layout, lang) in WIDE_EN_DE {
+                smoke_ephemeral(root, "m6-a11y-pages-suite", layout, lang);
+            }
+            // AC-M6-41-6 (EN): choice exposed as state.
+            smoke_ephemeral(root, "m6-a11y-choices", "wide", "en");
+            r.rig.daemon.stop();
+        },
     );
 }
 
-/// AC-M6-41-2: the backup cards of the Overview and the rows of Backups, Destinations, History
-/// and the snapshots of a backup (a) carry their status as text in name or description; (b) the
-/// emblem on the tabs Backups and Destinations is named «needs attention»; (c) the snapshot and
-/// run rows contain their date with the day. English and German.
+/// Consolidated M6-S41 dialog, popup, restore keyboard and field-error checks on one shared
+/// `backups_rig`:
+/// - AC-M6-41-4 (a)–(d): dialog & assistant focus, «Cancel» default on destructive prompts,
+///   focus return, and «Step n of m» progress naming.
+/// - AC-M6-41-5 (a), (b): Escape closes only the topmost popup.
+/// - AC-M6-41-7 (a)–(c): restore dialog keyboard navigation and focus ring (screenshots EN/DE).
+/// - AC-M6-41-9 (a), (b): field error text as accessible description; Enter focuses first invalid.
 #[test]
-fn ac_m6_41_2_rows_expose_status_and_date() {
+fn ac_m6_41_4_5_7_9_dialogs_escape_restore_and_errors() {
     run_isolated_test(
-        "ac_m6_41_2_rows_expose_status_and_date",
+        "ac_m6_41_4_5_7_9_dialogs_escape_restore_and_errors",
+        "KESTIC_M6_41_4_INNER",
+        |root| {
+            let r = backups_rig(root);
+            // AC-M6-41-5 (EN): Escape closes topmost popup.
+            smoke_ephemeral(root, "m6-a11y-escape", "wide", "en");
+            // AC-M6-41-7 (EN/DE): restore dialog keyboard flow (keeps spec screenshots).
+            for (layout, lang) in WIDE_EN_DE {
+                smoke_artifact(root, "m6-a11y-restore", layout, lang);
+            }
+            // AC-M6-41-9 (EN/DE): field error descriptions and Enter focus movement.
+            for (layout, lang) in WIDE_EN_DE {
+                smoke_ephemeral(root, "m6-a11y-field-errors", layout, lang);
+            }
+            // AC-M6-41-4 (EN/DE): add «Spare» (no backups, removable) and verify dialog focus.
+            r.rig.add_destination("Spare", |_| {});
+            for (layout, lang) in WIDE_EN_DE {
+                smoke_ephemeral(root, "m6-a11y-dialogs", layout, lang);
+            }
+            r.rig.daemon.stop();
+        },
+    );
+}
+
+/// Consolidated M6-S41 status exposure, default detail focus and live announcements on one shared
+/// `backups_rig` grown step by step:
+/// - AC-M6-41-2 (a)–(c): cards and rows expose status and date; tab emblem named «needs attention».
+/// - AC-M6-41-3 (a): default focus on backup, destination and run details describes page status.
+/// - AC-M6-41-10 (a), (b): start/end, failure and refused start are announced and shown on page.
+#[test]
+fn ac_m6_41_2_3_10_status_focus_and_announcements() {
+    run_isolated_test(
+        "ac_m6_41_2_3_10_status_focus_and_announcements",
         "KESTIC_M6_41_2_INNER",
         |root| {
             let r = backups_rig(root);
-            // A destination that cannot be reached gives the tab its emblem.
+            // AC-M6-41-2 (EN/DE): unreachable «Offline» gives the Destinations tab its emblem.
             r.rig.add_destination("Offline", |_| {});
             fs::remove_dir_all(root.join("repo-Offline")).expect("remove «Offline»");
             for (layout, lang) in WIDE_EN_DE {
-                smoke(root, "m6-a11y-rows", layout, lang);
+                smoke_ephemeral(root, "m6-a11y-rows", layout, lang);
             }
-            r.rig.daemon.stop();
-        },
-    );
-}
-
-/// AC-M6-41-3: on the detail of a backup (one that can run and «Gone», which cannot, so that its
-/// main action is off), a destination and a run, (a) the element that gets the focus when the
-/// page opens carries the status of the page as accessible description. English and German.
-#[test]
-fn ac_m6_41_3_detail_default_focus_has_status() {
-    run_isolated_test(
-        "ac_m6_41_3_detail_default_focus_has_status",
-        "KESTIC_M6_41_3_INNER",
-        |root| {
-            let r = backups_rig(root);
+            // AC-M6-41-3 (EN/DE): add «Gone» (missing source) for disabled main-action focus.
             add_gone(&r, root);
             for (layout, lang) in WIDE_EN_DE {
-                smoke(root, "m6-a11y-detail-focus", layout, lang);
+                smoke_ephemeral(root, "m6-a11y-detail-focus", layout, lang);
             }
-            r.rig.daemon.stop();
-        },
-    );
-}
-
-/// AC-M6-41-4: for each dialog and each step of both assistants, (a) an element inside has the
-/// focus once it opened; (b) on a prompt that removes or discards something it is «Cancel»;
-/// (c) closing returns the focus to the control that opened it; (d) the progress of the
-/// assistant is named «Step n of m». English and German.
-#[test]
-fn ac_m6_41_4_dialog_focus() {
-    run_isolated_test("ac_m6_41_4_dialog_focus", "KESTIC_M6_41_4_INNER", |root| {
-        let r = backups_rig(root);
-        // Only a destination without backups can be removed.
-        r.rig.add_destination("Spare", |_| {});
-        for (layout, lang) in WIDE_EN_DE {
-            smoke(root, "m6-a11y-dialogs", layout, lang);
-        }
-        r.rig.daemon.stop();
-    });
-}
-
-/// AC-M6-41-5: for every popup that `handleGlobalEscape` does not name (the menus of the cards,
-/// rows and pages, the selection list of «Restore», the open list of a combo box and the dialogs
-/// of the pages), (a) Escape closes only that popup, the top one, and leaves the page and any
-/// popup below it open; (b) each of them is checked. English.
-#[test]
-fn ac_m6_41_5_escape_closes_topmost_popup() {
-    run_isolated_test(
-        "ac_m6_41_5_escape_closes_topmost_popup",
-        "KESTIC_M6_41_5_INNER",
-        |root| scene_with_backups(root, "m6-a11y-escape", &[("wide", "en")]),
-    );
-}
-
-/// AC-M6-41-6: the cards of the destination types, the options of the assistants and editors,
-/// the chips of «Restore» and the selected rows of the lists (a) expose the choice as state
-/// (checkable and checked, or selected), not only as colour. English.
-#[test]
-fn ac_m6_41_6_choice_is_state() {
-    run_isolated_test(
-        "ac_m6_41_6_choice_is_state",
-        "KESTIC_M6_41_6_INNER",
-        |root| scene_with_backups(root, "m6-a11y-choices", &[("wide", "en")]),
-    );
-}
-
-/// AC-M6-41-7: the restore dialog of two selected files, worked by keyboard: (a) the current row
-/// of the preview list and of the list «Selection» shows a focus ring; (b) a row is named by its
-/// path and described by its result and size; (c) the options «New folder» and «Original
-/// location» and the confirm button describe folder, reason and consequence. Screenshot.
-/// English and German.
-#[test]
-fn ac_m6_41_7_restore_dialog_keyboard() {
-    run_isolated_test(
-        "ac_m6_41_7_restore_dialog_keyboard",
-        "KESTIC_M6_41_7_INNER",
-        |root| scene_with_backups(root, "m6-a11y-restore", WIDE_EN_DE),
-    );
-}
-
-/// AC-M6-41-8: for every combination of pages the wide window shows (each tab with its detail
-/// and the pages opened from it), (a) no name of an enabled control appears twice; (b) each
-/// filter field is named for what it filters. English and German.
-#[test]
-fn ac_m6_41_8_unique_names() {
-    run_isolated_test("ac_m6_41_8_unique_names", "KESTIC_M6_41_8_INNER", |root| {
-        scene_with_backups(root, "m6-a11y-unique", WIDE_EN_DE);
-    });
-}
-
-/// AC-M6-41-9: the details of «Add Destination» and the source and schedule editors with invalid
-/// fields: (a) each error text is the accessible description of its field; (b) Enter, which
-/// chooses «Next» or «Save», moves the focus to the first invalid field while the button stays
-/// locked. English and German.
-#[test]
-fn ac_m6_41_9_field_errors() {
-    run_isolated_test("ac_m6_41_9_field_errors", "KESTIC_M6_41_9_INNER", |root| {
-        scene_with_backups(root, "m6-a11y-field-errors", WIDE_EN_DE);
-    });
-}
-
-/// AC-M6-41-10: a run that starts and ends, a run that fails and a start of «Back Up Now» that is
-/// refused (a) are each announced through `Accessible.announce`, captured by a test handler of
-/// Qt's accessibility updates; (b) the refused start also shows on the page, not only as a
-/// passing notification. English and German.
-#[test]
-fn ac_m6_41_10_state_changes_are_announced() {
-    run_isolated_test(
-        "ac_m6_41_10_state_changes_are_announced",
-        "KESTIC_M6_41_10_INNER",
-        |root| {
-            let r = announce_rig(root);
+            // AC-M6-41-10 (EN/DE): add «Damaged»/«Broken» (missing keys) for failure announcement.
+            let damaged = r.rig.add_destination("Damaged", |_| {});
+            r.rig.add_backup_to(&damaged, "Broken", |b| {
+                b.run_conditions = no_conditions();
+            });
+            let keys = root.join("repo-Damaged").join("keys");
+            fs::remove_dir_all(&keys).expect("remove the keys of «Damaged»");
+            fs::create_dir(&keys).expect("empty keys folder");
             for (layout, lang) in WIDE_EN_DE {
-                smoke(root, "m6-a11y-announce", layout, lang);
+                smoke_ephemeral(root, "m6-a11y-announce", layout, lang);
             }
             r.rig.daemon.stop();
         },
