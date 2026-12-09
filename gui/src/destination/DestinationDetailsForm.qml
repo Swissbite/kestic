@@ -332,7 +332,7 @@ ColumnLayout {
             type: drivePicker.loadError !== "" ? Kirigami.MessageType.Error : Kirigami.MessageType.Information
             // Only once the daemon has answered: until then nobody knows whether a drive is there.
             visible: drivePicker.drives.length === 0 && drivePicker.pendingDrives === 0
-            text: drivePicker.loadError !== "" ? drivePicker.loadError : i18n("No removable drive is plugged in.")
+            text: drivePicker.loadError !== "" ? drivePicker.loadError : Texts.label("no_removable_drive")
             actions: [
                 Kirigami.Action {
                     icon.name: "view-refresh-symbolic"

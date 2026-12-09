@@ -238,6 +238,7 @@ int check_wizard_kit_submitting(QQuickWindow* w, QObject* wizard, QQuickItem* ne
     const QString& lang, const QString& out_path);
 int check_kit_page_activating(QQuickWindow* w, QQuickItem* activate,
     const QString& lang, const QString& out_path);
+int kit_removable_media_checks(QQuickWindow* w, const QString& lang, const QString& out_path);
 
 // AC-M6-02-8 and the kit step of «Add Destination»: the scenes `m6-kit-flow` and `m6-kit-failure`,
 // the renewal scenes `m6-kit-renew-cancel` and `m6-kit-renew-kept`, and the overview hint scenes

@@ -7,6 +7,7 @@
 
 #include "src/smoke/smoke_common.h"
 #include "src/smoke/smoke_m3_util.h"
+#include "src/smoke/smoke_m4_util.h"
 #include "src/smoke/smoke_m6.h"
 #include "src/smoke/smoke_m6_a11y.h"
 #include <QCoreApplication>
@@ -382,6 +383,146 @@ int check_kit_page_activating(QQuickWindow* w, QQuickItem* activate,
     const int rc = shot(w, other_shot(out_path, "m6-kit-failure-", "m6-kit-page-activating-"), 16150);
     hold.release();
     return rc;
+}
+
+// Issue #388: «Save to Removable Media…» in the onboarding kit step and on RecoveryKitPage lists
+// mounted removable drives from UDisks2, writes & verifies the kit file, suggests unmounting, and
+// refuses to overwrite an existing file.
+int kit_removable_media_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
+    const QString dest_id = qEnvironmentVariable("KESTIC_SMOKE_DEST_ID");
+    const QString dest_name = qEnvironmentVariable("KESTIC_SMOKE_DEST_NAME");
+    const QString source = qEnvironmentVariable("KESTIC_SMOKE_SOURCE");
+    const QString folder = qEnvironmentVariable("KESTIC_SMOKE_FOLDER");
+    const QString password = qEnvironmentVariable("KESTIC_SMOKE_NEW_PASSWORD");
+    CHECK(16160, !dest_id.isEmpty() && !dest_name.isEmpty() && !source.isEmpty() && !folder.isEmpty()
+        && !password.isEmpty(), "KESTIC_SMOKE_* not set for kit_removable_media_checks");
+
+    // 1. «Add Destination» wizard kit step (same `RecoveryKitSheet` as onboarding).
+    a11y::call(w, "openAddDestinationWizard", { QVariant(), QStringLiteral("init") });
+    QQuickItem* card = nullptr;
+    CHECK(16161, wait_until([&] {
+        finish_incubation(w);
+        return !pages_moving(w) && (card = lookup(w, "wizDestTypeCard_folder")) && card->isVisible();
+    }, 3000) && click_ui_item(w, card, "folder card"), "the folder card");
+    QObject* wizard = lookup<QObject>(w, "addDestinationWizard");
+    QObject* draft = wizard ? wizard->property("draft").value<QObject*>() : nullptr;
+    CHECK(16162, wizard != nullptr && draft != nullptr, "addDestinationWizard did not open");
+    wizard->setProperty("step", 2);
+    draft->setProperty("name", dest_name);
+    draft->setProperty("location", folder);
+    draft->setProperty("setupMode", QStringLiteral("init"));
+    wizard->setProperty("step", 3);
+    draft->setProperty("repoPassword", password);
+    draft->setProperty("repoPasswordConfirm", password);
+    settle(w);
+    wizard->setProperty("step", 4);
+    settle(w);
+
+    QQuickItem* save_media_btn = nullptr;
+    CHECK(16163, wait_until([&] {
+        return (save_media_btn = lookup(w, "wizDestSaveMediaButton")) && save_media_btn->isVisible();
+    }, 3000), "Save to Removable Media button not visible in wizard");
+    CHECK(16164, click_ui_item(w, save_media_btn, "Save to Removable Media"), "click Save to Removable Media");
+
+    QObject* dlg = nullptr;
+    QQuickItem* row0 = nullptr;
+    CHECK(16165, wait_until([&] {
+        dlg = lookup<QObject>(w, "wizDestRemovableMediaDialog");
+        row0 = lookup(w, "wizDestRemovableMedia_0");
+        return dlg && dlg->property("opened").toBool() && row0 && row0->isVisible();
+    }, 5000), "removable media dialog did not list drives");
+    CHECK(16166, m3::count_visible(w, "wizDestRemovableMedia_1") == 1
+        && m3::count_visible(w, "wizDestRemovableMedia_2") == 0,
+        "only the two removable drives are listed, internal drive excluded");
+    settle(w);
+    CHECK_RC(shot(w, other_shot(out_path, "m6-kit-removable-media-", "m6-kit-media-dialog-"), 16167));
+
+    CHECK(16168, click_ui_item(w, row0, "USB-Kit-1"), "select first removable drive");
+    QQuickItem* save_here = action_button(w, QStringLiteral("wizDestRemovableMediaSaveAction"));
+    CHECK(16169, save_here && save_here->isEnabled() && click_ui_item(w, save_here, "Save Here"),
+        "Save Here action in wizard removable media dialog");
+    QQuickItem* save_msg = lookup(w, "wizDestSaveMessage");
+    CHECK(16170, wait_until([&] {
+        return save_msg && save_msg->isVisible() && save_msg->property("type").toInt() == 1;
+    }, 3000), "wizard SaveMessage did not show Positive banner");
+    const QString msg_text = save_msg->property("plainText").toString();
+    CHECK(16171, msg_text.contains(QStringLiteral("USB-Kit-1"))
+        && msg_text.contains(m3::loc(lang, "eject", "sicher aus"), Qt::CaseInsensitive),
+        qPrintable(QStringLiteral("unmount suggestion missing: %1").arg(msg_text)));
+    wait_message_shown(w, save_msg);
+    CHECK_RC(shot(w, other_shot(out_path, "m6-kit-removable-media-", "m6-kit-media-wizard-"), 16172));
+
+    // Close wizard without saving destination (confirm discard if prompt appears).
+    QQuickItem* cancel_btn = lookup(w, "wizardCancelButton");
+    CHECK(16173, cancel_btn && click_ui_item(w, cancel_btn, "Cancel"), "cancel wizard");
+    QObject* discard_dlg = nullptr;
+    if (wait_until([&] {
+            finish_incubation(w);
+            discard_dlg = lookup<QObject>(w, "discardDestDialog");
+            return discard_dlg && discard_dlg->property("opened").toBool();
+        }, 3000)) {
+        CHECK(16189, QMetaObject::invokeMethod(discard_dlg, "discarded"), "invoke discarded");
+    }
+    CHECK(16174, wait_until([&] {
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        return !w->property("inWizardLayer").toBool() && lookup<QObject>(w, "addDestinationWizard") == nullptr;
+    }, 5000), "wizard did not close");
+
+    // 2. RecoveryKitPage («Create Kit…» -> sheet stage -> «Save to Removable Media…»).
+    QMetaObject::invokeMethod(w, "openDestinationDetailById", Q_ARG(QVariant, dest_id));
+    settle(w);
+    QQuickItem* kit_row = nullptr;
+    CHECK(16175, wait_until([&] { return (kit_row = lookup(w, "recoveryKitRow")) && kit_row->isVisible(); }, 5000),
+        "recovery kit row not visible");
+    m4::scroll_into_view(kit_row);
+    settle(w);
+    CHECK(16190, click_ui_item(w, kit_row, "recovery kit row"), "open recovery kit page");
+    QObject* create = nullptr;
+    CHECK(16176, wait_until([&] {
+        finish_incubation(w);
+        return !pages_moving(w) && (create = lookup<QObject>(w, "kitCreateAction")) != nullptr;
+    }, 5000), "kitCreateAction not found");
+    trigger(create);
+    settle(w);
+    CHECK(16177, click_ui_item(w, action_button(w, QStringLiteral("kitNextAction")), "Next"), "kitNextAction");
+    settle(w);
+
+    QQuickItem* page_media_btn = lookup(w, "kitPageSaveMediaButton");
+    CHECK(16178, page_media_btn && page_media_btn->isVisible(), "kitPageSaveMediaButton visible");
+    m4::scroll_into_view(page_media_btn);
+    settle(w);
+    CHECK(16191, click_ui_item(w, page_media_btn, "Save to Removable Media on kit page"),
+        "kitPageSaveMediaButton");
+    QQuickItem* page_row1 = nullptr;
+    CHECK(16179, wait_until([&] {
+        QObject* pdlg = lookup<QObject>(w, "kitPageRemovableMediaDialog");
+        page_row1 = lookup(w, "kitPageRemovableMedia_1");
+        return pdlg && pdlg->property("opened").toBool() && page_row1 && page_row1->isVisible();
+    }, 5000), "kit page removable media dialog");
+    CHECK(16180, click_ui_item(w, page_row1, "USB-Kit-2"), "select second removable drive");
+    QQuickItem* page_save_here = action_button(w, QStringLiteral("kitPageRemovableMediaSaveAction"));
+    CHECK(16181, page_save_here && click_ui_item(w, page_save_here, "Save Here"), "save on kit page");
+    QQuickItem* page_msg = lookup(w, "kitPageSaveMessage");
+    CHECK(16182, wait_until([&] {
+        return page_msg && page_msg->isVisible() && page_msg->property("type").toInt() == 1;
+    }, 3000), "kit page SaveMessage Positive");
+    show_on_page(w, "recoveryKitPage", page_msg);
+    wait_message_shown(w, page_msg);
+    CHECK_RC(shot(w, out_path, 16183));
+
+    // Saving again to USB-Kit-2 must refuse overwrite (Error banner, type == 3).
+    CHECK(16184, click_ui_item(w, page_media_btn, "Save to Removable Media again"), "reopen media dialog");
+    CHECK(16185, wait_until([&] {
+        page_row1 = lookup(w, "kitPageRemovableMedia_1");
+        return page_row1 && page_row1->isVisible();
+    }, 5000), "reopen media dialog rows");
+    CHECK(16186, click_ui_item(w, page_row1, "USB-Kit-2"), "select USB-Kit-2 again");
+    page_save_here = action_button(w, QStringLiteral("kitPageRemovableMediaSaveAction"));
+    CHECK(16187, page_save_here && click_ui_item(w, page_save_here, "Save Here again"), "save again");
+    CHECK(16188, wait_until([&] {
+        return page_msg && page_msg->isVisible() && page_msg->property("type").toInt() == 3;
+    }, 3000), "existing file on removable drive must show Error banner");
+    return 0;
 }
 
 } // namespace kestic::smoke

@@ -1245,3 +1245,32 @@ pub const KIT_FILE_SOURCES_UNKNOWN: &str =
 
 /// A recovery kit file that could not be written, with the reason.
 pub const KIT_FILE_FAILED: &str = i18n_noop("The kit could not be saved: %1");
+
+/// Read-back verification of a written recovery kit file failed due to an I/O error.
+pub const KIT_FILE_READ_BACK_FAILED: &str =
+    i18n_noop("The saved kit could not be verified when reading it back: %1");
+
+/// Read-back verification found that the target is not a regular file.
+pub const KIT_FILE_READ_BACK_NOT_FILE: &str =
+    i18n_noop("The saved kit could not be verified because the path is not a regular file.");
+
+/// Read-back verification found that the read bytes differed from the written kit.
+pub const KIT_FILE_READ_BACK_MISMATCH: &str =
+    i18n_noop("The saved kit did not match when reading it back, so it was removed.");
+
+/// Refusal to write an empty recovery kit.
+pub const KIT_TEXT_EMPTY: &str = i18n_noop("There is no recovery kit to save yet.");
+
+/// The chosen removable drive mount point is missing or no longer a directory.
+pub const KIT_DRIVE_UNAVAILABLE: &str =
+    i18n_noop("The selected removable drive is no longer available.");
+
+/// Recovery kit written to a removable drive, verified by reading it back, with unmount advice.
+pub const KIT_DRIVE_SAVED: &str = i18n_noop(
+    "Recovery kit saved to “%1” and verified. Safely eject the drive now so the kit stays separate from this computer.",
+);
+
+/// Recovery kit written to a removable drive that is inside a backup source.
+pub const KIT_DRIVE_SAVED_IN_SOURCE: &str = i18n_noop(
+    "Recovery kit saved to “%1” and verified, but this folder is part of a backup. Move the kit to a separate drive, delete this copy, and safely eject the drive.",
+);
