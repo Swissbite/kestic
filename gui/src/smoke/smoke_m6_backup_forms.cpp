@@ -368,12 +368,15 @@ int ac_m6_40_9_checks(QQuickWindow* w, const QString& backup) {
     // an ANSI-C `$'...'` path with escaped quote and space, and a `#` comment with an apostrophe
     // must keep the dialog within 36..44 grid units and wrap only between shell arguments.
     const QString sftp_comment = QStringLiteral("# Don't run blindly");
+    const QString sftp_args_token = QStringLiteral(
+        "\"\\\"sftp.args=-o 'UserKnownHostsFile=\\\"\\\"/home/alice bob/.local/share/kestic/known_hosts\\\"\\\" "
+        "\\\"\\\"/home/alice bob/.ssh/known_hosts\\\"\\\"' -o StrictHostKeyChecking=yes -o UpdateHostKeys=no "
+        "-o BatchMode=yes -o ConnectTimeout=10\\\"\"");
     const QString sftp_cmd = QStringLiteral(
         "RESTIC_PASSWORD_COMMAND='kestic secret get 12345678' /usr/bin/restic "
-        "-r sftp://alice@nas.example.test:22//srv/backup "
-        "-o \"\\\"sftp.args=-o 'UserKnownHostsFile=\\\"\\\"/home/alice bob/.local/share/kestic/known_hosts\\\"\\\" "
-        "\\\"\\\"/home/alice bob/.ssh/known_hosts\\\"\\\"' -o StrictHostKeyChecking=yes -o UpdateHostKeys=no "
-        "-o BatchMode=yes -o ConnectTimeout=10\\\"\" --json backup $'/tmp/a\\' b\\nc\\rd'");
+        "-r sftp://alice@nas.example.test:22//srv/backup -o ")
+        + sftp_args_token
+        + QStringLiteral(" --json backup $'/tmp/a\\' b\\nc\\rd'");
     const QString sftp_payload = sftp_comment + QLatin1Char('\n') + sftp_cmd;
     QMetaObject::invokeMethod(w, "openShowCommandDialog",
         Q_ARG(QVariant, sftp_payload), Q_ARG(QVariant, QStringLiteral("SFTP")));
@@ -391,6 +394,8 @@ int ac_m6_40_9_checks(QQuickWindow* w, const QString& backup) {
         qPrintable(QStringLiteral("#548-1 (a)/(b): SFTP command did not wrap with continuation backslashes: %1").arg(sftp_wrapped)));
     CHECK(14642, sftp_wrapped.contains(QStringLiteral("$'/tmp/a\\' b\\nc\\rd'")),
         qPrintable(QStringLiteral("#548-1: ANSI-C quoted token was split or corrupted: %1").arg(sftp_wrapped)));
+    CHECK(14645, sftp_wrapped.contains(sftp_args_token),
+        qPrintable(QStringLiteral("AC-M6-40-9 (b): sftp.args token was broken across lines:\n%1").arg(sftp_wrapped)));
     QString sftp_unfolded = sftp_wrapped;
     sftp_unfolded.replace(QStringLiteral("\\\n"), QString());
     CHECK(14643, sftp_unfolded == sftp_payload,
