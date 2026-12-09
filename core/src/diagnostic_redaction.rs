@@ -758,15 +758,15 @@ fn redacted_bracket_array(val_tail: &str) -> (String, usize) {
     }
 }
 
-fn redacted_auth_value(val_tail: &str) -> (String, usize) {
+fn redacted_auth_value(val_tail: &str, in_json: bool) -> (String, usize) {
     if val_tail.starts_with('[') {
         return redacted_bracket_array(val_tail);
     }
     if val_tail.starts_with("\"\"\"")
         || val_tail.starts_with("'''")
-        || quoted_value_end(val_tail).is_some()
+        || quoted_value_end_with_context(val_tail, in_json).is_some()
     {
-        return redacted_rhs_token(val_tail);
+        return redacted_rhs_token_with_context(val_tail, false, in_json);
     }
     let end = val_tail
         .find([',', ';', '}', ']', ')', '"', '\''])
@@ -834,17 +834,17 @@ fn redact_colon_secret_fields(
             }
             let effective_env_secret =
                 current_env_secret || object_marks_value_secret(line, colon_idx);
+            let in_json = is_inside_json_string(&line[..colon_idx + 1 + ws2]);
             let (rep, consumed) = if key.eq_ignore_ascii_case("authorization") {
-                redacted_auth_value(val_tail)
+                redacted_auth_value(val_tail, in_json)
             } else if is_assignment_secret_key(key, effective_env_secret)
                 && !is_bare_boolean_token(val_tail)
             {
                 let in_braces = enclosing_braces(line, colon_idx).is_some();
-                let in_json = is_inside_json_string(&line[..colon_idx + 1 + ws2]);
                 if val_tail.starts_with('[') {
                     redacted_bracket_array(val_tail)
                 } else if starts_with_auth_scheme(val_tail) {
-                    redacted_auth_value(val_tail)
+                    redacted_auth_value(val_tail, in_json)
                 } else {
                     redacted_rhs_token_with_context(val_tail, in_braces, in_json)
                 }
@@ -876,7 +876,7 @@ fn redact_colon_secret_fields(
             let in_braces = enclosing_braces(line, colon_idx).is_some();
             let in_json = is_inside_json_string(&line[..colon_idx + 1 + ws2]);
             let (rep, consumed) = if starts_with_auth_scheme(val_tail) {
-                redacted_auth_value(val_tail)
+                redacted_auth_value(val_tail, in_json)
             } else {
                 redacted_rhs_token_with_context(val_tail, in_braces, in_json)
             };
@@ -906,13 +906,13 @@ fn enclosing_key_quote_start(
     }
     let key_start = prefix.len().checked_sub(key.len())?;
     let before_key = &prefix[..key_start];
-    let (open_pos, delim) = if let Some(b) = before_key.strip_suffix("\\\"") {
-        if b.ends_with('\\') {
-            return None;
+    let (open_pos, delim) = if let Some(b) = before_key.strip_suffix('"') {
+        let bs = b.bytes().rev().take_while(|&c| c == b'\\').count();
+        if bs % 2 == 1 {
+            (b.len() - 1, "\\\"")
+        } else {
+            (b.len(), "\"")
         }
-        (b.len(), "\\\"")
-    } else if let Some(b) = before_key.strip_suffix('"') {
-        (b.len(), "\"")
     } else if let Some(b) = before_key.strip_suffix("$'") {
         (b.len(), "'")
     } else {
@@ -921,6 +921,7 @@ fn enclosing_key_quote_start(
     };
     let before_quote = &prefix[..open_pos];
     let boundary_ok = before_quote.is_empty()
+        || before_quote.ends_with("\\\\")
         || ends_with_escaped_delimiter(before_quote)
         || before_quote.chars().next_back().is_some_and(|c| {
             c.is_whitespace() || matches!(c, ',' | ';' | ':' | '(' | '[' | '{' | '=' | '"' | '\'')
@@ -950,7 +951,9 @@ fn redacted_whole_quoted_option(
     if consumed == 0 {
         let after_delim = &line[end..];
         let at_boundary = after_delim.chars().next().is_none_or(|c| {
-            c.is_whitespace() || matches!(c, ',' | ';' | ')' | ']' | '}') || (in_json && c == '"')
+            c.is_whitespace()
+                || matches!(c, ',' | ';' | ')' | ']' | '}' | '|' | '&')
+                || (in_json && c == '"')
         });
         return (span == delim && at_boundary).then(|| (delim.to_string(), delim.len()));
     }
@@ -1141,10 +1144,6 @@ fn unquoted_rhs_end_in_braces(tail: &str) -> usize {
         }
     }
     tail.len()
-}
-
-fn redacted_rhs_token(tail: &str) -> (String, usize) {
-    redacted_rhs_token_with_context(tail, false, false)
 }
 
 fn redacted_rhs_token_with_context(tail: &str, in_braces: bool, in_json: bool) -> (String, usize) {

@@ -320,4 +320,18 @@ fn issue_548_quote_shell_escapes_newlines_and_carriage_returns() {
         !redacted_plain.contains("SecretTail99"),
         "plain secret inside ANSI-C quoted argument leaked in redact_secrets: {redacted_plain}"
     );
+
+    // Bash `set -x` / `printf %q` ANSI-C forms (`\'`, `\\`, `\n`, `\t`, `\b`, `\f`) also redact.
+    for (line, secret) in [
+        (r#"{"cmd":"$'a\\'b\\nSecretTail99'"}"#, "a'b\nSecretTail99"),
+        ("+ true $'a\\'b\\tSecretTail99'", "a'b\tSecretTail99"),
+        (r#"{"cmd":"$'a\\'b\\tSecretTail99'"}"#, "a'b\tSecretTail99"),
+        ("+ true $'a\\bb\\fSecretTail99'", "a\x08b\x0cSecretTail99"),
+    ] {
+        let redacted = redact_secrets(line, &[secret]);
+        assert!(
+            !redacted.contains("SecretTail99"),
+            "bash ANSI-C form leaked secret in redact_secrets for {line}: {redacted}"
+        );
+    }
 }

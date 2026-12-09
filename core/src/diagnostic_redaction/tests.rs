@@ -1392,11 +1392,79 @@ fn issue_548_ansi_c_json_and_whole_quoted_option_edge_cases() {
         "cmd -o $'sftp.pass='SecretTail99 --json",
         "cmd -o $'sftp.pass='\"SecretTail99\" --json",
         "cmd -o $'sftp.pass=''SecretTail99' --json",
+        "cmd -o sftp.pass=$''SecretTail99 --json",
+        "password = $''SecretTail99 --json",
+        "cmd -o sftp.pass=$'a''SecretTail99' --json",
+        "cmd -o $'sftp.pass=a'SecretTail99 --json",
+        r#"{"err": "token: $'a'SecretTail99"}"#,
+        r#"{"cmd":"-o sftp.pass=\"\"SecretTail99 --json"}"#,
+        r#"["-o", "\"sftp.pass=\"\"SecretTail99\"", "--json"]"#,
+        r#"{"cmd":"-o sftp.pass=\"a\"$'SecretTail99' --json"}"#,
+        r#"{"cmd":"-o sftp.pass='a'\"\"SecretTail99\" --json"}"#,
+        r#"{"err":"token: \"\"SecretTail99\" --json"}"#,
     ] {
         let out = redact_diagnostic_text(concat, &[]);
         assert!(
             !out.contains("SecretTail99"),
-            "AC-M7-425-2: concatenated empty whole-quoted option leaked secret for {concat}:\n{out}"
+            "AC-M7-425-2: concatenated quoted option/value leaked secret for {concat}:\n{out}"
         );
     }
+
+    // Prose apostrophes and shell-escaped single quotes before JSON/options.
+    let prose_json = r#"couldn't parse: {"cmd":"-o sftp.pass=$'a\\' SecretTail99'","msg":"don't"}"#;
+    let prose_out = redact_diagnostic_text(prose_json, &[]);
+    assert!(
+        !prose_out.contains("SecretTail99") && prose_out.contains(r#""msg":"don't""#),
+        "AC-M7-425-2: pre-JSON apostrophe desynchronized JSON context:\n{prose_out}"
+    );
+
+    let shlex_prefix_leak = r#"cmd --tag 'a'\''b"' -o sftp.pass='Secret1'"SecretTail99" --json"#;
+    assert!(
+        !redact_diagnostic_text(shlex_prefix_leak, &[]).contains("SecretTail99"),
+        "AC-M7-425-2: shlex prefix before option leaked secret"
+    );
+
+    let shlex_prefix_path = r#"cmd --tag 'a'\''b"' -o sftp.pass=$'SecretTail99\\' /home/bob's"#;
+    let shlex_path_out = redact_diagnostic_text(shlex_prefix_path, &[]);
+    assert!(
+        !shlex_path_out.contains("SecretTail99") && shlex_path_out.ends_with("/home/bob's"),
+        "AC-M7-425-2: shlex prefix corrupted trailing path:\n{shlex_path_out}"
+    );
+
+    // JSON-escaped single-quoted option with apostrophe path & unclosed single quote.
+    let json_sq_path = r#"{"cmd":"-o 'sftp.pass=My SecretTail99' /home/bob's"}"#;
+    let json_sq_out = redact_diagnostic_text(json_sq_path, &[]);
+    assert!(
+        !json_sq_out.contains("SecretTail99") && json_sq_out.contains("/home/bob's"),
+        "AC-M7-425-2: JSON single-quoted option corrupted /home/bob's:\n{json_sq_out}"
+    );
+
+    let json_unclosed_sq = r#"{"cmd":"-o sftp.pass='SecretTail99","msg":"don't"}"#;
+    let json_unclosed_out = redact_diagnostic_text(json_unclosed_sq, &[]);
+    assert!(
+        !json_unclosed_out.contains("SecretTail99")
+            && json_unclosed_out.contains(r#""msg":"don't""#),
+        "AC-M7-425-2: unclosed JSON single-quoted secret swallowed sibling field:\n{json_unclosed_out}"
+    );
+
+    // JSON Authorization header with ANSI-C value.
+    let json_auth = r#"{"err":"\"Authorization\": $'a\\' SecretTail99'","msg":"don't"}"#;
+    let json_auth_out = redact_diagnostic_text(json_auth, &[]);
+    assert!(
+        !json_auth_out.contains("SecretTail99") && json_auth_out.contains(r#""msg":"don't""#),
+        "AC-M7-425-2: JSON Authorization ANSI-C secret leaked:\n{json_auth_out}"
+    );
+
+    // Pipe boundary after empty whole-quoted option and escaped backslash before `\"`.
+    assert_eq!(
+        redact_diagnostic_text("cmd -o $'sftp.pass='|echo ok", &[]),
+        "cmd -o $'sftp.pass='|echo ok",
+        "AC-M7-425-2: pipe after empty whole-quoted option must not over-redact"
+    );
+    let bs_opt = r#"cmd -o \\"sftp.pass=SecretTail99" --json"#;
+    let bs_opt_out = redact_diagnostic_text(bs_opt, &[]);
+    assert!(
+        !bs_opt_out.contains("SecretTail99") && bs_opt_out.ends_with(" --json"),
+        "AC-M7-425-2: escaped backslash before whole-quoted option corrupted trailing flag:\n{bs_opt_out}"
+    );
 }
