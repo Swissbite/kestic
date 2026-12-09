@@ -143,3 +143,26 @@ fn ac_511_7_interrupt_and_cancel_all_marks_and_cancels() {
         Some(Interruption::Stop)
     );
 }
+
+/// Regression: `exclusive_claiming_destinations` is a subset of `claiming_destinations`, so
+/// `has_in_flight_runs_or_claims`, `claim_meta_forget`, and `has_exclusive_run` all observe
+/// exclusive preflight claims, while non-exclusive backup preflight claims never block restores.
+#[test]
+fn exclusive_claim_subset_enforces_in_flight_meta_and_restore_barriers() {
+    let dest = sample_dest();
+    let mut claims = DestinationClaims::default();
+
+    // Non-exclusive claim (normal backup preflight): blocks shutdown/meta-forget, not restores.
+    claims.claiming_destinations.insert(dest.id.clone());
+    assert!(claims.has_in_flight_runs_or_claims());
+    assert!(!claims.claim_meta_forget(&dest.id));
+    assert!(!claims.has_exclusive_run(&dest.id));
+
+    // Exclusive claim (subset): also blocks restores.
+    claims
+        .exclusive_claiming_destinations
+        .insert(dest.id.clone());
+    assert!(claims.has_in_flight_runs_or_claims());
+    assert!(!claims.claim_meta_forget(&dest.id));
+    assert!(claims.has_exclusive_run(&dest.id));
+}

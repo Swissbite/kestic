@@ -149,9 +149,7 @@ pub(crate) fn start_delete_snapshots_preview_async(
                         PreviewState::Done
                     };
                     slot.entry.result = Some(preview);
-                    if slot.entry.state == PreviewState::Done {
-                        slot.completed_at = Some(now);
-                    }
+                    slot.completed_at = Some(now);
                 }
                 Err((cancelled, kind, detail)) => {
                     slot.entry.state = if cancelled {
@@ -160,6 +158,7 @@ pub(crate) fn start_delete_snapshots_preview_async(
                         PreviewState::Error
                     };
                     slot.entry.error = Some((kind, detail));
+                    slot.completed_at = Some(now);
                 }
             }
         }
@@ -235,17 +234,10 @@ fn validate_preview(
     Ok(())
 }
 
-fn consume_preview(
-    guard: &mut DaemonCore,
-    preview_id: &str,
-    d_id: &DestinationId,
-    canonical_ids: &[String],
-) -> Result<(), KesticServiceErr> {
-    validate_preview(guard, preview_id, d_id, canonical_ids)?;
+fn mark_preview_consumed(guard: &mut DaemonCore, preview_id: &str) {
     if let Some(slot) = guard.ephemeral.delete_previews.get_mut(preview_id) {
         slot.consumed = true;
     }
-    Ok(())
 }
 
 fn claim_delete_destination(
@@ -368,7 +360,7 @@ pub(crate) fn delete_snapshots_async(
                             Err(e)
                         }
                         Ok(run) => {
-                            consume_preview(&mut guard, preview_id, &d_id, &canonical_ids)?;
+                            mark_preview_consumed(&mut guard, preview_id);
                             let ActivatedRun { cancel, conn_opt } = guard.activate_run(
                                 NewActiveRun {
                                     run: &run,

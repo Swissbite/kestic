@@ -221,12 +221,11 @@ impl DaemonCore {
                 dest.name
             )));
         }
+        self.claims.claiming_destinations.insert(dest.id.clone());
         if exclusive {
             self.claims
                 .exclusive_claiming_destinations
                 .insert(dest.id.clone());
-        } else {
-            self.claims.claiming_destinations.insert(dest.id.clone());
         }
         Ok(DestinationClaimGuard::new(
             Arc::clone(shared),
