@@ -5,6 +5,7 @@
 //! dry-run previews, and retention (`forget`) execution.
 
 mod dry_run;
+pub mod input;
 pub mod progress;
 pub mod retention;
 mod run;

@@ -205,14 +205,14 @@ fn wait_run(client: &KesticClient, run_id: &str) -> RunStatus {
     let ended = wait_for_state(client, TIMEOUT, "run ended", |s| {
         s.recent_runs
             .iter()
-            .any(|r| r.id.as_str() == run_id && r.status != RunStatus::Running)
+            .any(|r| r.id().as_str() == run_id && r.status() != RunStatus::Running)
     });
     ended
         .recent_runs
         .into_iter()
-        .find(|r| r.id.as_str() == run_id)
+        .find(|r| r.id().as_str() == run_id)
         .expect("the run")
-        .status
+        .status()
 }
 
 /// Starts backup `id` and waits until its run ended ok.
@@ -220,18 +220,18 @@ fn run_backup(client: &KesticClient, id: &BackupId) {
     let before = backup_summary(&state(client), id)
         .last_run
         .as_ref()
-        .map(|r| r.id.clone());
+        .map(|r| r.id().clone());
     client.start_backup(id.as_str()).expect("StartBackup");
     let ended = wait_for_state(client, TIMEOUT, "backup run ended", |s| {
         backup_summary(s, id)
             .last_run
             .as_ref()
-            .is_some_and(|r| Some(&r.id) != before.as_ref() && r.status != RunStatus::Running)
+            .is_some_and(|r| Some(r.id()) != before.as_ref() && r.status() != RunStatus::Running)
     });
     let status = backup_summary(&ended, id)
         .last_run
         .as_ref()
-        .map(|r| r.status);
+        .map(|r| r.status());
     assert_eq!(status, Some(RunStatus::Ok), "the backup run ended ok");
 }
 
@@ -711,7 +711,7 @@ fn ac_m6_05_1_adopt_refuses_invalid_requests() {
                 let adoption_runs = state(client)
                     .recent_runs
                     .iter()
-                    .filter(|r| matches!(r.kind, RunKind::Meta { backup_id: None }))
+                    .filter(|r| matches!(r.kind(), RunKind::Meta { backup_id: None }))
                     .count();
                 assert_eq!(
                     adoption_runs, 1,
@@ -1325,10 +1325,10 @@ fn run_adopt_stale_lock_case(root: &Path, variant: &ResticVariant) {
     let locked_run = locked_state
         .recent_runs
         .iter()
-        .find(|r| r.id.as_str() == locked_run_id)
+        .find(|r| r.id().as_str() == locked_run_id)
         .expect("failed adopt run in recent_runs");
     assert_eq!(
-        locked_run.error_kind,
+        locked_run.error_kind(),
         Some(ErrorKind::Locked),
         "#485-2 (a): run error_kind is Locked ({})",
         variant.label

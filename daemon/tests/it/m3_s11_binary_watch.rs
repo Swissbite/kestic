@@ -139,7 +139,7 @@ fn ac_m3_11_1_to_11_3_binary_replacement_restarts_daemon_idle_or_after_backup() 
                 .as_ref()
                 .expect("last run");
             assert_eq!(
-                last.status,
+                last.status(),
                 RunStatus::Ok,
                 "AC-M3-11-2: busy backup must complete Ok before daemon self-exec restart"
             );

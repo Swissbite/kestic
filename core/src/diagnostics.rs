@@ -364,7 +364,7 @@ fn append_runs_section(out: &mut String, runs: &[Run]) {
         let _ = writeln!(out, "(showing newest {shown} of {} runs)", runs.len());
     }
     for run in runs.iter().take(shown) {
-        let kind = match &run.kind {
+        let kind = match run.kind() {
             RunKind::Backup { backup_id } => format!("backup:{backup_id}"),
             RunKind::Maintenance => "maintenance".to_string(),
             RunKind::Restore {
@@ -377,39 +377,39 @@ fn append_runs_section(out: &mut String, runs: &[Run]) {
             RunKind::Meta { backup_id: None } => "meta".to_string(),
         };
         let finished = run
-            .finished_at
+            .finished_at()
             .map_or_else(|| "-".to_string(), format_rfc3339);
         let duration = run
-            .duration_ms
+            .duration_ms()
             .map_or_else(|| "-".to_string(), |ms| format!("{ms}ms"));
         let exit = run
-            .exit_code
+            .exit_code()
             .map_or_else(|| "-".to_string(), |c| c.to_string());
         let _ = writeln!(
             out,
             "- id={} kind={} dest={} status={} started={} finished={} duration={} exit_code={}",
-            run.id,
+            run.id(),
             kind,
-            run.destination_id,
-            run.status.wire_name(),
-            format_rfc3339(run.started_at),
+            run.destination_id(),
+            run.status().wire_name(),
+            format_rfc3339(run.started_at()),
             finished,
             duration,
             exit,
         );
-        if let Some(err) = run.error_kind {
+        if let Some(err) = run.error_kind() {
             let _ = writeln!(out, "  error_kind={}", err.as_str());
         }
-        if let Some(reason) = run.pending_reason {
+        if let Some(reason) = run.pending_reason() {
             let _ = writeln!(out, "  pending_reason={}", reason.wire_name());
         }
-        if let Some(interruption) = run.interruption_reason {
+        if let Some(interruption) = run.interruption_reason() {
             let _ = writeln!(out, "  interruption_reason={}", interruption.as_str());
         }
-        if let Some(summary) = &run.summary_message {
+        if let Some(summary) = run.summary_message() {
             let _ = writeln!(out, "  summary={summary}");
         }
-        for cmd in &run.commands {
+        for cmd in run.commands() {
             let _ = writeln!(
                 out,
                 "  cmd: {} {} (exit={}, duration={}ms, env_keys=[{}])",

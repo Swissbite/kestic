@@ -79,7 +79,7 @@ impl LockRig {
                 backup_summary(s, &self.fixture.backup.id)
                     .last_run
                     .as_ref()
-                    .is_some_and(|r| r.status == RunStatus::Ok)
+                    .is_some_and(|r| r.status() == RunStatus::Ok)
             },
         );
     }
@@ -263,8 +263,8 @@ fn ac_m3_04_5_wrong_password_exit_12_is_permanent_error_without_retry() {
                     .last_run
                     .clone()
                     .expect("last run");
-                assert_eq!(last.status, RunStatus::Error, "{}: (a)", variant.label);
-                assert_eq!(last.exit_code, Some(12), "{}: (a)", variant.label);
+                assert_eq!(last.status(), RunStatus::Error, "{}: (a)", variant.label);
+                assert_eq!(last.exit_code(), Some(12), "{}: (a)", variant.label);
                 assert!(
                     dest_summary(&state, &rig.fixture.dest.id).password_rejected,
                     "{}: (a) password marked as rejected",
@@ -341,7 +341,7 @@ fn ac_m3_04_8_forget_exit_11_under_non_exclusive_lock_is_warning_without_backoff
                     backup_summary(s, bid)
                         .last_run
                         .as_ref()
-                        .is_some_and(|r| r.status == RunStatus::Warning)
+                        .is_some_and(|r| r.status() == RunStatus::Warning)
                 });
                 let backup_exits: Vec<String> = rig
                     .wrapper
@@ -378,7 +378,7 @@ fn ac_m3_04_8_forget_exit_11_under_non_exclusive_lock_is_warning_without_backoff
                 let message = summary
                     .last_run
                     .as_ref()
-                    .and_then(|r| r.summary_message.clone())
+                    .and_then(|r| r.summary_message())
                     .unwrap_or_default();
                 assert!(
                     message.contains("retention runs later"),

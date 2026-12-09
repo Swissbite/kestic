@@ -114,11 +114,10 @@ fn format_last_run_summary(last_run: Option<&Run>) -> String {
         return GuiText::NoRunsYet.text();
     };
     let dur = run
-        .duration_ms
+        .duration_ms()
         .map_or_else(|| String::from("–"), format_duration_ms);
     let added = run
-        .stats
-        .as_ref()
+        .stats()
         .map_or_else(|| String::from("0 B"), |s| format_bytes(s.data_added));
     i18n("%1 · %2 new").subs(&[&dur, &added])
 }
@@ -174,7 +173,7 @@ fn build_backup_row(
         active_run_id: b
             .active_run
             .as_ref()
-            .map_or_default(|r| r.id.as_str().to_string()),
+            .map_or_default(|r| r.id().as_str().to_string()),
         active_percent,
         active_progress_text,
         active_scanning: active_progress.is_some_and(|p| p.phase == RunProgressPhase::Scanning),
@@ -242,7 +241,7 @@ impl BackupsModelRust {
                 let active_progress = b
                     .active_run
                     .as_ref()
-                    .and_then(|r| guard.active_progress.get(r.id.as_str()));
+                    .and_then(|r| guard.active_progress.get(r.id().as_str()));
                 let destination_kind = state
                     .destinations
                     .iter()

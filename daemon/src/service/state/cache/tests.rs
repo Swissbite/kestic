@@ -37,27 +37,28 @@ fn ac_511_7_state_caches_write_through_and_run_ordering() {
     assert!(history.is_pending_forget(&backup.id).expect("sql"));
 
     let mut r_early = Run::new_backup(&clock, &backup).expect("r1");
-    r_early.status = RunStatus::Ok;
+    r_early.finish_ok(&clock, Some(0)).expect("finish ok");
     caches
         .upsert_run(&mut history, &r_early, &[])
         .expect("upsert1");
 
     let clock2 = FakeClock::new(datetime!(2026-12-01 11:00 UTC));
-    let mut r_late = Run::new_backup(&clock2, &backup).expect("r2");
-    r_late.status = RunStatus::Pending;
+    let r_late =
+        Run::new_pending_backup(&clock2, &backup, kestic_core::model::PendingReason::Queued)
+            .expect("r2");
     caches
         .upsert_run(&mut history, &r_late, &[])
         .expect("upsert2");
 
     assert_eq!(caches.runs.len(), 2);
-    assert_eq!(caches.runs[0].id, r_late.id);
+    assert_eq!(caches.runs[0].id(), r_late.id());
     assert!(caches.has_pending_backup_run(&backup.id));
 
     caches
         .delete_pending_runs(&history, &backup.id)
         .expect("delete pending");
     assert_eq!(caches.runs.len(), 1);
-    assert_eq!(caches.runs[0].id, r_early.id);
+    assert_eq!(caches.runs[0].id(), r_early.id());
     assert!(!caches.has_pending_backup_run(&backup.id));
 
     caches

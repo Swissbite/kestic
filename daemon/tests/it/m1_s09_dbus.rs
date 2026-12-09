@@ -162,7 +162,7 @@ fn ac_m1_09_2_09_3_09_4_crud_validation_config_persistence_and_signals() {
                     if let CapturedKesticSignal::RunUpdated(json) = s
                         && let Ok(run) = serde_json::from_str::<Run>(json)
                     {
-                        return run.id.as_str() == run_id && run.status == RunStatus::Ok;
+                        return run.id().as_str() == run_id && run.status() == RunStatus::Ok;
                     }
                     false
                 });
@@ -671,7 +671,7 @@ fn duplicate_destination_location_rejected_and_edit_reinit_empty_folder() {
                     if let CapturedKesticSignal::RunUpdated(json) = s
                         && let Ok(run) = serde_json::from_str::<Run>(json)
                     {
-                        return run.id.as_str() == run_id && run.status == RunStatus::Ok;
+                        return run.id().as_str() == run_id && run.status() == RunStatus::Ok;
                     }
                     false
                 })

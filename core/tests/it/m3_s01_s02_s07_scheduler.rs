@@ -532,7 +532,7 @@ fn ac_m3_02_4_ok_and_warning_clear_overdue_error_keeps_it() {
         let mut history = RunHistory::open(dir.path()).expect("history");
         let sun_clock = FakeClock::new(sun_1200);
         let mut success = Run::new_backup(&sun_clock, &bk).expect("success run");
-        success.finish(&sun_clock, RunStatus::Ok, Some(0));
+        success.finish_ok(&sun_clock, Some(0)).expect("finish ok");
         history.upsert_run(&success, &[]).expect("save success");
 
         let before = evaluate_backup_schedule(
@@ -561,15 +561,16 @@ fn ac_m3_02_4_ok_and_warning_clear_overdue_error_keeps_it() {
         if let Some(status) = status {
             let clock = FakeClock::new(wed_1200);
             let mut run = Run::new_backup(&clock, &bk).expect("run");
-            run.finish(
-                &clock,
-                status,
-                Some(match status {
-                    RunStatus::Ok => 0,
-                    RunStatus::Warning => 3,
-                    _ => 1,
-                }),
-            );
+            match status {
+                RunStatus::Ok => run.finish_ok(&clock, Some(0)).expect("ok"),
+                RunStatus::Warning => run.finish_warning(&clock, Some(3), None).expect("warn"),
+                RunStatus::Error => run.finish_error(&clock, Some(1), None).expect("err"),
+                RunStatus::Cancelled => run.finish_cancelled(&clock, Some(1)).expect("cancel"),
+                RunStatus::Interrupted => {
+                    run.finish_interrupted(&clock, Some(1), None).expect("int")
+                }
+                RunStatus::Pending | RunStatus::Running => {}
+            }
             history.upsert_run(&run, &[]).expect("save run");
         }
         evaluate_backup_schedule(
@@ -885,8 +886,8 @@ fn ac_m3_10_3_startup_marks_running_as_interrupted() {
     clock.advance(std::time::Duration::from_mins(30));
     let changed = history.mark_interrupted_on_startup(&clock).expect("mark");
     assert_eq!(changed, 1);
-    let loaded = history.get_run(&running.id).expect("get").expect("some");
-    assert_eq!(loaded.status, RunStatus::Interrupted);
+    let loaded = history.get_run(running.id()).expect("get").expect("some");
+    assert_eq!(loaded.status(), RunStatus::Interrupted);
 }
 
 #[test]

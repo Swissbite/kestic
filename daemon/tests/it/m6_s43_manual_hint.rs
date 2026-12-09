@@ -13,7 +13,7 @@ use common::m3::{
 use common::run_isolated_test;
 use kestic_core::clock::FakeClock;
 use kestic_core::config::{AppConfig, load_optional_config, save_config};
-use kestic_core::model::{Backup, NotificationSettings, Run, RunStatus, Schedule, Source};
+use kestic_core::model::{Backup, NotificationSettings, Run, Schedule, Source};
 use kestic_core::run::history::RunHistory;
 use std::fs;
 use std::path::Path;
@@ -54,9 +54,10 @@ fn seed(root: &Path, sub: &str) -> Seeded {
     let ten_days_ago = NOW - TimeDuration::days(10);
     let mut history = RunHistory::open(&state_dir).expect("open history");
     for backup in [&manual, &daily] {
-        let mut run = Run::new_backup(&FakeClock::new(ten_days_ago), backup).expect("run");
-        run.status = RunStatus::Ok;
-        run.finished_at = Some(ten_days_ago + TimeDuration::minutes(1));
+        let clock = FakeClock::new(ten_days_ago);
+        let mut run = Run::new_backup(&clock, backup).expect("run");
+        clock.advance(Duration::from_secs(60));
+        run.finish_ok(&clock, Some(0)).expect("ok");
         history.upsert_run(&run, &[]).expect("seed run");
         let mut state = history
             .get_backup_runtime_state(&backup.id)

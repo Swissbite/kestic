@@ -25,13 +25,24 @@ fn m6_s10_empty_kit_key_is_no_kit_on_the_kit_page() {
         },
     )
     .expect("destination");
-    dest.recovery_kit_key_id = Some(String::new());
+    dest.recovery_kit = Some(kestic_core::model::RecoveryKitState::active(
+        String::new(),
+        None,
+        None,
+    ));
     assert_eq!(
         kit_status_json(&dest)["has_kit"],
         serde_json::json!(false),
         "an empty key ID is no kit"
     );
-    dest.recovery_kit_key_id = Some("4f2a9c0b".to_owned());
+    dest.set_active_recovery_kit(
+        kestic_core::model::ActiveRecoveryKit {
+            key_id: "4f2a9c0b".to_owned(),
+            created: None,
+            user_host: None,
+        },
+        None,
+    );
     assert_eq!(
         kit_status_json(&dest)["has_kit"],
         serde_json::json!(true),
@@ -57,7 +68,14 @@ fn kit_page_knows_the_full_id_of_the_shown_kit() {
         "no kit: empty ID"
     );
     let full = "4f2a9c0b".repeat(8);
-    dest.recovery_kit_key_id = Some(full.clone());
+    dest.set_active_recovery_kit(
+        kestic_core::model::ActiveRecoveryKit {
+            key_id: full.clone(),
+            created: None,
+            user_host: None,
+        },
+        None,
+    );
     assert_eq!(
         kit_status_json(&dest)["full_key_id"],
         serde_json::json!(full),

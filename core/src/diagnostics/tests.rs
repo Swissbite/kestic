@@ -13,9 +13,7 @@ use crate::config::AppConfig;
 use crate::destination::generic::EnvVar;
 use crate::destination::local::NotALocalPath;
 use crate::keys::recovery_kit::new_kit_passphrase;
-use crate::model::{
-    Backup, CommandRecord, Destination, DestinationKind, Run, RunKind, RunStatus, Source,
-};
+use crate::model::{Backup, CommandRecord, Destination, DestinationKind, Run, Source};
 use crate::restic::quote_shell;
 use kestic_test_support::password::{
     assert_no_markerless_secret, assert_no_secret, s3_key, strong_password,
@@ -66,7 +64,7 @@ fn ac_m7_425_1_report_includes_all_sections_and_clock_filename() {
     cfg.backups.push(backup.clone());
 
     let mut run = Run::new_backup(&clock, &backup).expect("run");
-    run.commands.push(CommandRecord {
+    run.push_command(CommandRecord {
         executable: "/usr/bin/restic".to_string(),
         args: vec![
             "-r".to_string(),
@@ -78,7 +76,8 @@ fn ac_m7_425_1_report_includes_all_sections_and_clock_filename() {
         duration_ms: 420,
         exit_code: 12,
     });
-    run.finish(&clock, RunStatus::Error, Some(12));
+    run.finish_error(&clock, Some(12), None)
+        .expect("finish error");
 
     let since = clock.now_utc() - Duration::days(DEFAULT_JOURNAL_DAYS);
     let report = build_diagnostic_report(
@@ -271,12 +270,11 @@ fn ac_m7_425_1_and_2_broken_config_and_run_history_url_redaction() {
         let mut r =
             Run::new_maintenance(&clock, crate::model::DestinationId::generate().expect("id"))
                 .expect("run");
-        r.kind = RunKind::Maintenance;
         if i == 0 {
-            r.summary_message = Some(format!(
+            r.set_summary_message(Some(format!(
                 "failed against https://alice:{url_secret}@nas/repo"
-            ));
-            r.commands.push(CommandRecord {
+            )));
+            r.push_command(CommandRecord {
                 executable: "/usr/bin/restic".to_string(),
                 args: vec![
                     "-r".to_string(),
@@ -289,7 +287,7 @@ fn ac_m7_425_1_and_2_broken_config_and_run_history_url_redaction() {
                 exit_code: 1,
             });
         }
-        r.finish(&clock, RunStatus::Error, Some(1));
+        r.finish_error(&clock, Some(1), None).expect("finish error");
         runs.push(r);
     }
 

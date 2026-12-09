@@ -183,6 +183,9 @@ pub(super) fn invalid(message: impl std::fmt::Display) -> KesticServiceErr {
 
 pub(super) fn map_config_err(err: ConfigError) -> KesticServiceErr {
     match err {
+        ConfigError::DuplicateDestinationLocation { existing_name } => {
+            KesticServiceErr::DuplicateLocation(existing_name)
+        }
         ConfigError::Validation(_)
         | ConfigError::UnsupportedVersion { .. }
         | ConfigError::MissingVersion => KesticServiceErr::InvalidInput(err.to_string()),

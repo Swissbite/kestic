@@ -40,7 +40,8 @@ use kestic_core::destination::{
 };
 use kestic_core::maintenance::current_local_hostname;
 use kestic_core::model::{
-    Destination, DestinationId, DestinationKind, MaintenanceSchedule, ModelError, ResticProvider,
+    Destination, DestinationId, DestinationInput, DestinationKind, MaintenanceSchedule, ModelError,
+    ResticProvider,
 };
 use kestic_core::provider::resolve_and_check_in;
 use kestic_core::restic::gate::ResticBinaryGate;
@@ -173,9 +174,9 @@ fn test_ok() -> ConnectionTestResultDto {
 }
 
 fn parse_and_validate_dest(dest_json: &str) -> Result<Destination, ConnectionTestResultDto> {
-    let dest: Destination = serde_json::from_str(dest_json)
+    let input: DestinationInput = serde_json::from_str(dest_json)
         .map_err(|e| test_failure(ConnectionTestCode::InvalidInput, e.to_string()))?;
-    dest.validate_input().map_err(|e| match e {
+    input.into_new_destination().map_err(|e| match e {
         ModelError::NotALocalPath(NotALocalPath(address)) => {
             test_failure(ConnectionTestCode::NotALocalPath, address)
         }
@@ -189,8 +190,7 @@ fn parse_and_validate_dest(dest_json: &str) -> Result<Destination, ConnectionTes
             test_failure(ConnectionTestCode::SecretInUrl, param)
         }
         other => test_failure(ConnectionTestCode::InvalidInput, other.to_string()),
-    })?;
-    Ok(dest)
+    })
 }
 
 #[derive(Clone, Copy)]
@@ -640,7 +640,7 @@ pub(crate) fn add_destination_unlocked(
     // Held for the whole call, so the app-managed restic is not replaced between its restic
     // processes.
     let mut run_lease = ResticBinaryGate::global().read();
-    let mut dest: Destination = serde_json::from_str(dest_json)
+    let input: DestinationInput = serde_json::from_str(dest_json)
         .map_err(|e| KesticServiceErr::InvalidInput(format!("invalid destination JSON: {e}")))?;
     let setup_mode = parse_setup_mode(mode)?;
     validate_new_destination_password(setup_mode, repo_password).map_err(|err| match err {
@@ -655,16 +655,16 @@ pub(crate) fn add_destination_unlocked(
     let backend = BackendSecrets::parse(backend_secrets_json)
         .map_err(KesticServiceErr::InvalidInput)?
         .credentials();
+    let mut dest = input
+        .into_new_destination()
+        .map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
     refuse_missing_credentials(&dest, &backend)?;
     if let Some(kind) = missing_login(&backend, &dest.kind) {
         return Err(KesticServiceErr::InvalidInput(format!(
             "missing backend credential `{kind}`"
         )));
     }
-
     normalize_new_destination_fields(&mut dest);
-    dest.validate_input()
-        .map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
 
     let (deps, _id_guard, _setup) = {
         let mut guard = shared.lock_unpoisoned();
@@ -701,18 +701,11 @@ pub(crate) fn add_destination_unlocked(
 
     let pub_state = {
         let mut guard = shared.lock_unpoisoned();
-        let saved = match guard.config.find_duplicate_destination_with(
-            &dest.kind,
-            None,
-            canonicalize_local_path,
-        ) {
-            Some(existing) => Err(KesticServiceErr::DuplicateLocation(existing.name.clone())),
-            None => {
-                let mut next = guard.config.clone();
-                next.destinations.push(dest.clone());
-                guard.persist_config(next)
-            }
-        };
+        let mut next = guard.config.clone();
+        let saved = next
+            .add_destination_with(dest.clone(), canonicalize_local_path)
+            .map_err(map_config_err)
+            .and_then(|()| guard.persist_config(next));
         if let Err(err) = saved {
             // The secrets were written for this new destination only.
             let _ = remove_destination_secrets(&dest, deps.secret_store.as_ref());

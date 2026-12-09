@@ -244,11 +244,11 @@ pub(in crate::service) struct ActiveRunEntry {
 
 impl ActiveRunEntry {
     pub(super) fn is_restore(&self) -> bool {
-        matches!(self.run.kind, RunKind::Restore { .. })
+        matches!(self.run.kind(), RunKind::Restore { .. })
     }
 
     pub(super) fn is_meta(&self) -> bool {
-        super::meta::is_meta_kind(&self.run.kind)
+        super::meta::is_meta_kind(&self.run.kind())
     }
 
     /// A metadata run outside its `forget` lets a backup start beside it.
@@ -690,15 +690,18 @@ fn load_run_unreadable_cache(runs: &[Run], config: &AppConfig) -> HashMap<RunId,
     for backup in &config.backups {
         let last = runs.iter().find(|r| {
             r.is_backup_run_of(&backup.id)
-                && !matches!(r.status, RunStatus::Pending | RunStatus::Running)
+                && !matches!(r.status(), RunStatus::Pending | RunStatus::Running)
         });
         if let Some(run) = last
-            && run.status == RunStatus::Warning
-            && let Some(path) = &run.log_path
+            && run.status() == RunStatus::Warning
+            && let Some(path) = run.log_path()
             && std::fs::metadata(path).is_ok_and(|m| m.is_file())
             && let Ok(content) = std::fs::read_to_string(path)
         {
-            cache.insert(run.id.clone(), unreadable_items_from_lines(content.lines()));
+            cache.insert(
+                run.id().clone(),
+                unreadable_items_from_lines(content.lines()),
+            );
         }
     }
     cache

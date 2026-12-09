@@ -55,7 +55,10 @@ fn wait_for_run_end(r: &Rig, backup: &Backup, status: RunStatus) {
         "run end",
         |s| {
             let b = backup_summary(s, &backup.id);
-            b.active_run.is_none() && b.last_run.as_ref().is_some_and(|run| run.status == status)
+            b.active_run.is_none()
+                && b.last_run
+                    .as_ref()
+                    .is_some_and(|run| run.status() == status)
         },
     );
 }

@@ -12,7 +12,8 @@ use crate::keys::list::{KeyEntry, KeyList};
 use crate::keys::password::{PasswordProblem, check_password};
 use crate::meta_snapshot::MetaDocument;
 use crate::model::{
-    Destination, DestinationId, DestinationKind, DestinationSecretRefs, MaintenanceEntrySchedule,
+    ActiveRecoveryKit, Destination, DestinationId, DestinationKind, DestinationSecretRefs,
+    MaintenanceEntrySchedule, MaintenanceSchedule,
 };
 use crate::snapshot::ResticSnapshot;
 use kestic_i18n::codes::KeyRole;
@@ -89,6 +90,7 @@ pub fn normalize_new_destination_fields(dest: &mut Destination) {
     dest.secrets = DestinationSecretRefs::for_destination(&dest.id, &dest.kind);
     dest.read_only = false;
     dest.password_via_env = false;
+    dest.maintenance = MaintenanceSchedule::default();
     dest.clear_recovery_kit();
 }
 
@@ -110,9 +112,14 @@ pub fn apply_key_add_connect_invariants(
     entered_entry: Option<&KeyEntry>,
 ) {
     if used_recovery && let Some(entry) = entered_entry {
-        dest.recovery_kit_key_id = Some(entry.id.clone());
-        dest.recovery_kit_created = Some(entry.created.clone());
-        dest.recovery_kit_user_host = Some(entry.user_host());
+        dest.set_active_recovery_kit(
+            ActiveRecoveryKit {
+                key_id: entry.id.clone(),
+                created: Some(entry.created.clone()),
+                user_host: Some(entry.user_host()),
+            },
+            None,
+        );
     } else {
         dest.clear_recovery_kit();
     }

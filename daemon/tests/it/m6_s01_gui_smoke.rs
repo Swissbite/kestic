@@ -136,7 +136,7 @@ fn run_onboarding_smoke_case(root: &Path, idx: usize, layout: &str, lang: &str, 
         "AC-M6-01-9(a): destination saved"
     );
     assert!(
-        cfg.destinations[0].recovery_kit_key_id.is_some(),
+        cfg.destinations[0].has_recovery_kit(),
         "AC-M6-01-9(a): recovery kit active"
     );
     assert_eq!(cfg.backups.len(), 1, "AC-M6-01-9(a): backup saved");

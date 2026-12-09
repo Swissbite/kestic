@@ -82,7 +82,7 @@ impl UsbDrive {
             .recent_runs
             .iter()
             .filter(|r| r.backup_id() == Some(&self.fixture.backup.id))
-            .filter(|r| r.status != RunStatus::Pending)
+            .filter(|r| r.status() != RunStatus::Pending)
             .count()
     }
 
@@ -168,14 +168,14 @@ fn ac_m3_13_2_matching_uuid_mount_starts_pending_backup_immediately() {
                         backup_summary(s, &usb.fixture.backup.id)
                             .last_run
                             .as_ref()
-                            .is_some_and(|r| r.status == RunStatus::Ok)
+                            .is_some_and(|r| r.status() == RunStatus::Ok)
                     },
                 );
                 assert_eq!(
                     backup_summary(&done, &usb.fixture.backup.id)
                         .last_run
                         .as_ref()
-                        .map(|r| r.started_at),
+                        .map(|r| r.started_at()),
                     Some(SLOT_1),
                     "{}: started in the same slot, without waiting for the next one",
                     variant.label

@@ -24,8 +24,7 @@ use kestic_core::backup::exclude_file_path;
 use kestic_core::clock::FakeClock;
 use kestic_core::config::{AppConfig, save_config};
 use kestic_core::model::{
-    Backup, Destination, ExcludeRules, KeepCount, ResticProvider, RetentionPolicy, Run, RunStatus,
-    Source,
+    Backup, Destination, ExcludeRules, KeepCount, ResticProvider, RetentionPolicy, Run, Source,
 };
 use kestic_core::run::history::RunHistory;
 use std::fs;
@@ -433,7 +432,7 @@ fn m2_gui_smoke_exit3_unreadable_and_add_exclude() {
     let mut run = Run::new_backup(&clock, &backup).expect("run");
     let log_dir = iso.state_kestic_dir().join("logs");
     fs::create_dir_all(&log_dir).expect("mkdir logs");
-    let log_path = log_dir.join(format!("{}.log", run.id));
+    let log_path = log_dir.join(format!("{}.log", run.id()));
     let err_line = serde_json::json!({
         "message_type": "error",
         "message": "open unreadable_secret.key: permission denied",
@@ -442,8 +441,9 @@ fn m2_gui_smoke_exit3_unreadable_and_add_exclude() {
     })
     .to_string();
     fs::write(&log_path, format!("{err_line}\n")).expect("write exit 3 log");
-    run.log_path = Some(log_path);
-    run.finish(&clock, RunStatus::Warning, Some(3));
+    run.set_log_path(Some(log_path));
+    run.finish_warning(&clock, Some(3), None)
+        .expect("finish warning");
 
     let mut history = RunHistory::open(&iso.state_kestic_dir()).expect("open history");
     history.upsert_run(&run, &[]).expect("upsert warning run");

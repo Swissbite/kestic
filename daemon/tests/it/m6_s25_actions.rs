@@ -113,14 +113,14 @@ fn last_run_with(rig: &M3Rig, fx: &LocalBackupFixture, status: RunStatus) -> Str
         "run end",
         |s| {
             let b = backup_summary(s, &fx.backup.id);
-            b.active_run.is_none() && b.last_run.as_ref().is_some_and(|r| r.status == status)
+            b.active_run.is_none() && b.last_run.as_ref().is_some_and(|r| r.status() == status)
         },
     );
     let run = backup_summary(&state, &fx.backup.id)
         .last_run
         .as_ref()
         .expect("last run");
-    run.id.as_str().to_string()
+    run.id().as_str().to_string()
 }
 
 fn collector(rig: &M3Rig) -> KesticSignalCollector {
@@ -412,14 +412,14 @@ fn ac_m6_25_3_failed_maintenance_has_details_only() {
                     dest_summary(s, &fx.dest.id)
                         .last_maintenance_run
                         .as_ref()
-                        .is_some_and(|r| r.status == RunStatus::Error)
+                        .is_some_and(|r| r.status() == RunStatus::Error)
                 },
             );
             let maint_run = dest_summary(&state, &fx.dest.id)
                 .last_maintenance_run
                 .as_ref()
                 .expect("maintenance run")
-                .id
+                .id()
                 .as_str()
                 .to_string();
             let failed = only(&fakes.notif, "MaintenanceFailed");
