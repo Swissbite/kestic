@@ -531,13 +531,29 @@ fn render_markdown_body(
 
     for event in Parser::new_ext(&page.body, parser_options()) {
         match event {
-            Event::Html(html_frag) | Event::InlineHtml(html_frag) if !in_heading => {
+            Event::Html(html_frag) => {
                 let mut html_ids = Vec::new();
                 extract_html_ids(&html_frag, &mut |id| html_ids.push(id));
                 for id in html_ids {
                     slugger.reserve_explicit(&id, &page.rel_md_path)?;
                 }
-                events.push(Event::Html(html_frag));
+                if in_heading {
+                    heading_events.push(Event::Html(html_frag));
+                } else {
+                    events.push(Event::Html(html_frag));
+                }
+            }
+            Event::InlineHtml(html_frag) => {
+                let mut html_ids = Vec::new();
+                extract_html_ids(&html_frag, &mut |id| html_ids.push(id));
+                for id in html_ids {
+                    slugger.reserve_explicit(&id, &page.rel_md_path)?;
+                }
+                if in_heading {
+                    heading_events.push(Event::InlineHtml(html_frag));
+                } else {
+                    events.push(Event::InlineHtml(html_frag));
+                }
             }
             Event::Start(Tag::Heading { level, .. }) => {
                 in_heading = true;

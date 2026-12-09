@@ -641,6 +641,31 @@ fn issue_543_slug_parity_duplicate_ids_and_main_collision() {
         "rendered HTML must have no duplicate ids"
     );
 
+    // Inline HTML id inside a heading reserves the id in both collect_anchors and rendering.
+    let inline_src = TempDir::new("inline-html-heading-id");
+    fs::write(
+        inline_src.path().join("index.md"),
+        "---\ntitle: Home\ndescription: Test\nsection: overview\norder: 1\n---\n\n\
+         ## Intro <span id=\"foo\">bar</span>\n\n## Foo\n\nSee [Second](#foo-1).\n",
+    )
+    .expect("write inline-html index.md");
+    let inline_out = TempDir::new("inline-html-heading-id-out");
+    render_offline_html(inline_src.path(), inline_out.path(), "")
+        .expect("render heading with inline HTML id");
+    let inline_html =
+        fs::read_to_string(inline_out.path().join("index.html")).expect("read inline html");
+    assert!(
+        inline_html.contains("<h2 id=\"foo-1\">"),
+        "heading following inline HTML id=\"foo\" must render id=\"foo-1\", got:\n{inline_html}"
+    );
+    let inline_ids = collect_html_ids(&inline_html);
+    let inline_unique: std::collections::HashSet<_> = inline_ids.iter().collect();
+    assert_eq!(
+        inline_ids.len(),
+        inline_unique.len(),
+        "rendered HTML with inline heading id must have no duplicate ids"
+    );
+
     // Heading colliding with `<main id="main">` is rejected.
     let main_src = TempDir::new("main-collision");
     fs::write(

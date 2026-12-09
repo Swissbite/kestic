@@ -37,7 +37,7 @@ function slugifyHeading(text: string): string {
   return text
     .trim()
     .toLowerCase()
-    .replace(/[^\p{L}\p{N}\s_-]/gu, "")
+    .replace(/[^\p{L}\p{N} _-]/gu, "")
     .replace(/ /g, "-");
 }
 
@@ -85,11 +85,19 @@ function collectAnchorsFromMarkdown(filePath: string): Set<string> {
     }
     const headingMatch = /^#{1,6}\s+(.+)$/.exec(trimmed);
     if (headingMatch?.[1] !== undefined) {
-      const clean = headingMatch[1]
-        .replace(/`([^`]*)`/g, "$1")
-        .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-        .replace(/\*+([^*]+)\*+/g, "$1")
-        .replace(/(^|[^\w])_([^_]+)_(?=$|[^\w])/g, "$1$2");
+      const rawHeading = headingMatch[1].replace(/\s+#+\s*$/, "");
+      const clean = rawHeading
+        .split(/(`[^`]*`)/g)
+        .map((part) => {
+          if (part.startsWith("`") && part.endsWith("`") && part.length >= 2) {
+            return part.slice(1, -1);
+          }
+          return part
+            .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+            .replace(/\*+([^*]+)\*+/g, "$1")
+            .replace(/(^|[^\w])_([^_]+)_(?=$|[^\w])/g, "$1$2");
+        })
+        .join("");
       const base = slugifyHeading(clean);
       if (base !== "") {
         let candidate = base;
