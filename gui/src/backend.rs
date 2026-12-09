@@ -784,6 +784,10 @@ pub(crate) mod qobject {
         fn connection_test_has_help(self: &KesticApp, code: &QString) -> bool;
 
         #[qinvokable]
+        #[cxx_name = "hasOpenModalPopup"]
+        fn has_open_modal_popup(self: &KesticApp) -> bool;
+
+        #[qinvokable]
         #[cxx_name = "clearConnectionTestError"]
         fn clear_connection_test_error(self: Pin<&mut KesticApp>);
 

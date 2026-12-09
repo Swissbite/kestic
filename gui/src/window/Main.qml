@@ -275,7 +275,8 @@ Kirigami.ApplicationWindow {
     function hasOpenModalDialog() {
         for (const dlg of [dialogs.quitConfirmDialog, dialogs.removeDestinationDialog, dialogs.removeBackupDialog,
                            dialogs.renameBackupDialog, dialogs.updatePasswordDialog, dialogs.showCommandDialog,
-                           dialogs.handbookUrlDialog, dialogs.conditionOverrideDialog, dialogs.unsavedTabSwitchDialog]) {
+                           dialogs.handbookUrlDialog, dialogs.conditionOverrideDialog, dialogs.unsavedTabSwitchDialog,
+                           restoreDialog]) {
             if (dlg && dlg.opened) return true;
         }
         return false;
@@ -290,7 +291,7 @@ Kirigami.ApplicationWindow {
             aboutWindow.openHandbookUrlDialog(url);
             return;
         }
-        if (hasOpenModalDialog()) {
+        if (appBackend.hasOpenModalPopup() || hasOpenModalDialog() || restoreDialog.opened) {
             appBackend.copyToClipboard(url);
             showToast(Texts.label("address_copied") + ": " + url);
             return;

@@ -18,6 +18,9 @@ pub(crate) mod ffi {
         fn open_external_url(url: &str) -> bool;
 
         #[namespace = "kestic::bridge"]
+        fn has_open_popup_in_active_window() -> bool;
+
+        #[namespace = "kestic::bridge"]
         fn i18n_subs(msgid: &str, args: &[&str]) -> String;
 
         #[namespace = "kestic::bridge"]

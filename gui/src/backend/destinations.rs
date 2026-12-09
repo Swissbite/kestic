@@ -340,12 +340,14 @@ impl qobject::KesticApp {
             .as_mut()
             .ok_or_show(build_destination(None, &fields_json.to_string()))
         else {
+            self.as_mut().clear_connection_test_error();
             return 0;
         };
         let Some(backend) = self
             .as_mut()
             .ok_or_show(BackendSecrets::parse(&backend_secrets_json.to_string()))
         else {
+            self.as_mut().clear_connection_test_error();
             return 0;
         };
         let (mode, repo_pw) = (mode.to_string(), repo_pw.to_string());
@@ -383,12 +385,14 @@ impl qobject::KesticApp {
             .as_mut()
             .ok_or_show(build_destination(None, &fields_json.to_string()))
         else {
+            self.as_mut().clear_connection_test_error();
             return 0;
         };
         let Some(backend) = self
             .as_mut()
             .ok_or_show(BackendSecrets::parse(&backend_secrets_json.to_string()))
         else {
+            self.as_mut().clear_connection_test_error();
             return 0;
         };
         let repo_pw = repo_pw.to_string();
@@ -469,12 +473,14 @@ impl qobject::KesticApp {
             Some(&id.to_string()),
             &fields_json.to_string(),
         )) else {
+            self.as_mut().clear_connection_test_error();
             return 0;
         };
         let Some(backend) = self
             .as_mut()
             .ok_or_show(BackendSecrets::parse(&backend_secrets_json.to_string()))
         else {
+            self.as_mut().clear_connection_test_error();
             return 0;
         };
         let (mode, repo_pw) = (mode.to_string(), repo_pw.to_string());
@@ -510,6 +516,7 @@ impl qobject::KesticApp {
             },
             move |mut app, result| {
                 if is_conflict_reply(&result) {
+                    app.as_mut().clear_connection_test_error();
                     return (false, CONFLICT_ANSWER.to_string());
                 }
                 let err_code = connection_test_code_from_dbus(&result);

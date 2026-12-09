@@ -86,4 +86,9 @@ impl KesticApp {
             .and_then(help_target_for_connection_test)
             .is_some()
     }
+
+    /// Whether the active window currently shows an open modal popup or dialog.
+    pub(super) fn has_open_modal_popup(&self) -> bool {
+        crate::qt_bridge::ffi::has_open_popup_in_active_window()
+    }
 }

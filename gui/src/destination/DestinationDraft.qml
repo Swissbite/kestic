@@ -373,8 +373,8 @@ QtObject {
     // The offered key replaces a changed key instead of trusting a new server.
     readonly property bool hostKeyReplaces: hostKeyCurrent && hostKey.old_fingerprint_sha256 !== undefined
 
-    function showError(text) {
-        if (appBackend) {
+    function showError(text, keepErrorKind) {
+        if (!keepErrorKind && appBackend) {
             appBackend.clearConnectionTestError();
         }
         testFeedbackOk = false;
@@ -458,8 +458,14 @@ QtObject {
         hostKey = null;
         if (!detailsValid) {
             advanceAfterTest = false;
+            if (appBackend) {
+                appBackend.clearConnectionTestError();
+            }
             showError(Texts.label("fill_required_fields"));
             return;
+        }
+        if (appBackend) {
+            appBackend.clearConnectionTestError();
         }
         connectionVerified = false;
         testFeedbackOk = false;

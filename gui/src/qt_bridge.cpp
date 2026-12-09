@@ -431,6 +431,12 @@ bool open_external_url(rust::Str url) {
     return QDesktopServices::openUrl(QUrl(qurl));
 }
 
+bool has_open_popup_in_active_window() {
+    QWindow* active = QGuiApplication::focusWindow();
+    auto* win = qobject_cast<QQuickWindow*>(active);
+    return win && topmost_open_popup(win) != nullptr;
+}
+
 rust::String i18n_subs(rust::Str msgid, rust::Slice<const rust::Str> args) {
     const QByteArray raw(msgid.data(), static_cast<qsizetype>(msgid.size()));
     KLocalizedString localized = ki18n(raw.constData());

@@ -32,7 +32,7 @@ Kirigami.ApplicationWindow {
     property string handbookUrlText: ""
 
     function openHandbookUrlDialog(url) {
-        if (resticSourceDialog.opened || settingsCommandDialog.opened) {
+        if (appBackend.hasOpenModalPopup() || resticSourceDialog.opened || settingsCommandDialog.opened || settingsHandbookUrlDialog.opened) {
             appBackend.copyToClipboard(url);
             showToast(Texts.label("address_copied") + ": " + url);
             return;

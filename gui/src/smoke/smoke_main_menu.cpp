@@ -306,7 +306,7 @@ int scenario_handbook_f1(const Ctx& c) {
         QQuickItem* area = lookup(w, "handbookUrlTextArea");
         CHECK(18053, area != nullptr, "(c) handbookUrlTextArea missing");
         CHECK_EQ(18054, area->property("text").toString(), expected_url, "(c) shown URL");
-        CHECK_RC(shot(w, c.out_path, 12255));
+        CHECK_RC(shot(w, c.out_path, 18055));
         QObject* copy_action = lookup<QObject>(w, "handbookUrlCopyAction");
         CHECK(18056, copy_action != nullptr, "(c) handbookUrlCopyAction missing");
         CHECK(18057, QMetaObject::invokeMethod(copy_action, "trigger"), "(c) copy action trigger failed");
@@ -377,7 +377,7 @@ int scenario_handbook_f1(const Ctx& c) {
     CHECK(18062, wait_until([&] { return is_open(menu); }, 1000), "(a) menu did not open");
     QQuickItem* handbook_item = lookup(w, "handbookMenuItem");
     CHECK(18063, click_ui_item(w, handbook_item, "Handbook"), "(a) click Handbook failed");
-    CHECK(18062, wait_until([&] { return is_closed(menu); }, 1000), "(a) menu did not close");
+    CHECK(18133, wait_until([&] { return is_closed(menu); }, 1000), "(a) menu did not close");
     expected_count += 1;
     CHECK(18064, wait_until([&] { return read_url_log(log_path).size() == expected_count; }, 2000),
           "(a) Handbook menu item did not open URL");
@@ -442,7 +442,7 @@ int scenario_handbook_f1(const Ctx& c) {
           "(b) F1 did not trigger in New Backup Wizard");
     CHECK_EQ(18075, read_url_log(log_path).constLast(), expected_url, "(b) F1 Wizard URL");
     finish_incubation(w);
-    CHECK_RC(shot(w, c.out_path, 18112));
+    CHECK_RC(shot(w, c.out_path, 18134));
     return 0;
 }
 
@@ -466,7 +466,7 @@ int scenario_error_help_actions(const Ctx& c) {
     CHECK(18081, runs != nullptr && wait_until([&] { return runs->rowCount() >= 2; }, 5000),
           "runsModel missing runs");
     send_key(w, Qt::Key_5, Qt::AltModifier);
-    CHECK(18112, wait_until([&] { return w->property("activeTab").toInt() == 3; }, 2000),
+    CHECK(18134, wait_until([&] { return w->property("activeTab").toInt() == 3; }, 2000),
           "Alt+5 did not switch to History");
     QObject* run_help = nullptr;
     CHECK(18082, wait_until([&] {
@@ -560,7 +560,7 @@ int scenario_error_help_actions(const Ctx& c) {
           "addDestHelpAction did not log URL");
     CHECK_EQ(18127, read_url_log(log_path).constLast(), expected_unreachable,
              "addDestHelpAction URL");
-    CHECK_RC(shot(w, c.out_path, 12328));
+    CHECK_RC(shot(w, c.out_path, 18128));
     return 0;
 }
 
