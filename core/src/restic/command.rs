@@ -29,19 +29,25 @@ pub(crate) const INHERITED_RESTIC_ACCESS: [&str; 5] = [
 /// Replaces any known secret values in `text` with `***REDACTED***`, also where restic wrote
 /// them escaped inside a JSON message, TOML string, shell quote, or Rust debug format.
 pub fn redact_secrets(text: &str, secrets: &[&str]) -> String {
-    let mut forms: Vec<String> = Vec::with_capacity(secrets.len() * 6);
-    for secret in secrets.iter().filter(|s| !s.is_empty()) {
-        let go = go_json_escaped(secret);
-        if go != *secret {
-            let rfc = json_escaped(secret, true);
+    let mut forms: Vec<String> = Vec::with_capacity(secrets.len() * 8);
+    let push_with_json = |forms: &mut Vec<String>, variant: String| {
+        if variant.is_empty() {
+            return;
+        }
+        let go = go_json_escaped(&variant);
+        if go != variant {
+            let rfc = json_escaped(&variant, true);
             if rfc != go {
                 forms.push(rfc);
             }
             forms.push(go);
         }
+        forms.push(variant);
+    };
+    for secret in secrets.iter().filter(|s| !s.is_empty()) {
         if secret.contains('\'') {
-            forms.push(secret.replace('\'', "'\\''"));
-            forms.push(secret.replace('\'', "'\"'\"'"));
+            push_with_json(&mut forms, secret.replace('\'', "'\\''"));
+            push_with_json(&mut forms, secret.replace('\'', "'\"'\"'"));
         }
         let shlex_quoted = quote_shell(secret);
         if shlex_quoted != *secret {
@@ -49,7 +55,7 @@ pub fn redact_secrets(text: &str, secrets: &[&str]) -> String {
                 .strip_prefix('\'')
                 .and_then(|s| s.strip_suffix('\''))
             {
-                forms.push(inner.to_string());
+                push_with_json(&mut forms, inner.to_string());
             }
             for raw_prefix in ["", "$x", "x ", "x\\"] {
                 for raw_suffix in ["", "$x", " x", "\\x"] {
@@ -60,23 +66,23 @@ pub fn redact_secrets(text: &str, secrets: &[&str]) -> String {
                     if let Some(mid) = strip_shlex_affixes(&quoted, raw_prefix, raw_suffix)
                         && !mid.is_empty()
                     {
-                        forms.push(mid.to_string());
+                        push_with_json(&mut forms, mid.to_string());
                     }
                 }
             }
-            forms.push(shlex_quoted);
+            push_with_json(&mut forms, shlex_quoted);
         }
         let dq = shell_double_quoted_escaped(secret);
         if dq != *secret {
-            forms.push(dq);
+            push_with_json(&mut forms, dq);
         }
         let dbg = format!("{secret:?}");
         if let Some(inner) = dbg.strip_prefix('"').and_then(|s| s.strip_suffix('"'))
             && inner != *secret
         {
-            forms.push(inner.to_string());
+            push_with_json(&mut forms, inner.to_string());
         }
-        forms.push((*secret).to_string());
+        push_with_json(&mut forms, (*secret).to_string());
     }
     // Longest first: a secret that contains a shorter one must not be cut apart before its turn.
     forms.sort_by_key(|s| std::cmp::Reverse(s.len()));

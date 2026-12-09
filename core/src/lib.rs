@@ -13,6 +13,7 @@ pub mod cli;
 pub mod clock;
 pub mod config;
 pub mod destination;
+pub mod diagnostic_redaction;
 pub mod diagnostics;
 pub mod docs;
 pub mod exclude_form;

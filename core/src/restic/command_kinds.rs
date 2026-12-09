@@ -548,7 +548,7 @@ pub(crate) fn redact_url_passwords_with(text: &str, placeholder: &str) -> String
         {
             let has_later_host_on_line =
                 find_valid_host_at_in_slice(&tail[auth_end..line_end]).is_some();
-            if !userinfo.contains(':') || !has_later_host_on_line {
+            if !authority.contains(':') || !has_later_host_on_line {
                 let at_idx = userinfo.len();
                 append_redacted_userinfo(&mut out, userinfo, placeholder);
                 out.push('@');
@@ -587,6 +587,12 @@ fn is_valid_url_host_or_rclone_path(host_part: &str, userinfo: &str) -> bool {
     if !userinfo.contains(':') {
         return false;
     }
+    if host_part
+        .strip_suffix(':')
+        .is_some_and(is_valid_url_host_port)
+    {
+        return true;
+    }
     if host_part.starts_with('[') {
         return host_part
             .split_once("]:")
@@ -609,18 +615,12 @@ fn find_valid_host_at_in_slice(slice: &str) -> Option<usize> {
             continue;
         }
         let host = &after[..host_len];
-        if !is_valid_url_host_or_rclone_path(host, "u:p") {
+        if !is_valid_url_host_port(host) {
             continue;
         }
         let next = after.as_bytes().get(host_len).copied();
-        let ipv6_rclone_path = after.starts_with('[')
-            && next == Some(b':')
-            && after
-                .get(host_len + 1..)
-                .is_some_and(|r| !r.is_empty() && !r.starts_with(char::is_whitespace));
         if next.is_none()
-            || next == Some(b'/')
-            || ipv6_rclone_path
+            || matches!(next, Some(b'/' | b':' | b'\\'))
             || next.is_some_and(|b| {
                 b.is_ascii_whitespace()
                     || matches!(
@@ -653,6 +653,24 @@ fn is_valid_url_host_port(host_part: &str) -> bool {
     }
 }
 
+fn port_suffix_len(rest: &str) -> usize {
+    let Some(digits) = rest.strip_prefix(':') else {
+        return 0;
+    };
+    let dlen = digits
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(digits.len());
+    let valid_port_end = digits
+        .as_bytes()
+        .get(dlen)
+        .is_none_or(|b| !b.is_ascii_alphanumeric() && !matches!(b, b'_' | b'-'));
+    if dlen > 0 && valid_port_end {
+        1 + dlen
+    } else {
+        0
+    }
+}
+
 fn host_len_at(after: &str) -> usize {
     if after.starts_with('[')
         && let Some(close) = after.find(']')
@@ -663,29 +681,16 @@ fn host_len_at(after: &str) -> usize {
                 .chars()
                 .all(|c| c.is_ascii_hexdigit() || matches!(c, ':' | '.' | '%' | '_' | '-'))
         {
-            let rest = &after[close + 1..];
-            let port_len = if let Some(digits) = rest.strip_prefix(':') {
-                let dlen = digits
-                    .find(|c: char| !c.is_ascii_digit())
-                    .unwrap_or(digits.len());
-                let valid_port_end = digits
-                    .as_bytes()
-                    .get(dlen)
-                    .is_none_or(|b| !b.is_ascii_alphanumeric() && !matches!(b, b'_' | b'-'));
-                if dlen > 0 && valid_port_end {
-                    1 + dlen
-                } else {
-                    0
-                }
-            } else {
-                0
-            };
-            return close + 1 + port_len;
+            return close + 1 + port_suffix_len(&after[close + 1..]);
         }
     }
-    after
-        .find(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '.' | '-' | '_' | ':'))
-        .unwrap_or(after.len())
+    let base_len = after
+        .find(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '.' | '-' | '_'))
+        .unwrap_or(after.len());
+    if base_len == 0 {
+        return 0;
+    }
+    base_len + port_suffix_len(&after[base_len..])
 }
 
 fn append_redacted_userinfo(out: &mut String, userinfo: &str, placeholder: &str) {

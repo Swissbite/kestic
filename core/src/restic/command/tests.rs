@@ -61,4 +61,13 @@ fn redact_secrets_covers_shell_and_debug_escapes() {
         !redacted_merged.contains("AbCdEf123456"),
         "embedded shlex-quoted secret with apostrophe must be redacted: {redacted_merged}"
     );
+
+    let json_shell_secret = "-a\"_ZyXwVu654321_\\$c";
+    let json_shell_line = serde_json::json!({ "cmd": quote_shell(json_shell_secret) }).to_string();
+    let redacted_json_shell = redact_secrets(&json_shell_line, &[json_shell_secret]);
+    kestic_test_support::password::assert_no_secret(
+        &redacted_json_shell,
+        json_shell_secret,
+        "json-escaped shell secret",
+    );
 }
