@@ -175,6 +175,33 @@ assert_rejected(
     "missing-deb",
     clone_repo_tar("no-deb", lambda w: shutil.rmtree(w / "pool")),
 )
+assert_rejected(
+    "tampered-keyring",
+    clone_repo_tar("bad-keyring", lambda w: (w / "kestic-archive-keyring.gpg").write_bytes(b"\x99\x01rogue-key")),
+)
+assert_rejected(
+    "unlisted-extra-file",
+    clone_repo_tar("extra-file", lambda w: (w / "evil.txt").write_text("rogue\n", encoding="utf-8")),
+)
+assert_rejected(
+    "unlisted-extra-deb",
+    clone_repo_tar("extra-deb", lambda w: (w / "pool/main/k/kestic/evil.deb").write_bytes(b"evil")),
+)
+
+# 5. Valid tarball without explicit DIRTYPE entries under umask 077 still yields 0755 dirs
+files_only = tmp / "files-only.tar.gz"
+with tarfile.open(files_only, "w:gz") as tf:
+    for p in sorted(repo.rglob("*")):
+        if p.is_file():
+            tf.add(p, arcname=p.relative_to(repo).as_posix(), recursive=False)
+old_umask = os.umask(0o077)
+try:
+    dest_umask = tmp / "ok-umask"
+    res = run_unpack(files_only, dest_umask, pub_gpg_s)
+    assert res.returncode == 0, f"files-only unpack under umask 077 failed: {res.stderr}"
+    assert (dest_umask / "dists/stable").stat().st_mode & 0o777 == 0o755
+finally:
+    os.umask(old_umask)
 
 print("test-build-apt-repo: all checks passed")
 PY

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import copy
 import ctypes
 import email.utils
 import gzip
@@ -248,14 +249,14 @@ def normalize_description_for_catalog(component: ET.Element) -> None:
                 list_el = ET.Element(child.tag)
                 for item in child:
                     if item.get(xml_lang) == lang:
-                        item_copy = ET.Element(item.tag)
-                        item_copy.text = item.text
+                        item_copy = copy.deepcopy(item)
+                        item_copy.attrib.pop(xml_lang, None)
                         list_el.append(item_copy)
                 if len(list_el) > 0:
                     desc_el.append(list_el)
             elif child.get(xml_lang) == lang:
-                child_copy = ET.Element(child.tag)
-                child_copy.text = child.text
+                child_copy = copy.deepcopy(child)
+                child_copy.attrib.pop(xml_lang, None)
                 desc_el.append(child_copy)
         if len(desc_el) > 0:
             component.insert(idx + inserted, desc_el)
@@ -544,10 +545,15 @@ def dearmor_openpgp_if_needed(key_bytes: bytes) -> bytes:
         return key_bytes
 
     lines = key_bytes.decode("ascii").replace("\r\n", "\n").splitlines()
+    saw_begin = False
     in_body = False
     body_lines: list[str] = []
     crc_line: str | None = None
     for line in lines:
+        if not saw_begin:
+            if line.startswith("-----BEGIN PGP "):
+                saw_begin = True
+            continue
         if not in_body:
             if line == "":
                 in_body = True
@@ -711,6 +717,30 @@ def verify_repo_dir(repo_dir: pathlib.Path, verify_key_path: pathlib.Path) -> No
     if gzip.decompress(packages_gz_path.read_bytes()) != packages_bytes:
         raise RepoError("Packages.gz content does not match Packages")
 
+    for gz_rel in (
+        "main/dep11/Components-amd64.yml.gz",
+        "main/dep11/icons-64x64.tar.gz",
+        "main/dep11/icons-128x128.tar.gz",
+    ):
+        plain_rel = gz_rel.removesuffix(".gz")
+        if gzip.decompress((dists_stable / gz_rel).read_bytes()) != (dists_stable / plain_rel).read_bytes():
+            raise RepoError(f"{gz_rel} content does not match {plain_rel}")
+
+    keyring_file = repo_dir / "kestic-archive-keyring.gpg"
+    if not keyring_file.is_file() or keyring_file.is_symlink():
+        raise RepoError("missing kestic-archive-keyring.gpg in repository")
+    if keyring_file.read_bytes() != binary_key:
+        raise RepoError("kestic-archive-keyring.gpg does not match verify key")
+
+    allowed_files: set[str] = {
+        "dists/stable/Release",
+        "dists/stable/InRelease",
+        "dists/stable/Release.gpg",
+        "kestic-archive-keyring.gpg",
+    }
+    for rel in sha256_map:
+        allowed_files.add(f"dists/stable/{rel}")
+
     stanzas = [s for s in packages_bytes.decode("utf-8").split("\n\n") if s.strip()]
     if not stanzas:
         raise RepoError("Packages contains no package stanzas")
@@ -733,6 +763,20 @@ def verify_repo_dir(repo_dir: pathlib.Path, verify_key_path: pathlib.Path) -> No
             raise RepoError(f".deb size mismatch for {filename}")
         if hashlib.sha256(deb_bytes).hexdigest() != expected_sha:
             raise RepoError(f".deb SHA256 mismatch for {filename}")
+        allowed_files.add(filename)
+
+    for walk_root, dirs, files in os.walk(repo_dir):
+        walk_p = pathlib.Path(walk_root)
+        for d in dirs:
+            if (walk_p / d).is_symlink():
+                raise RepoError(f"unexpected symlink directory in repository: {d}")
+        for f in files:
+            fpath = walk_p / f
+            if fpath.is_symlink():
+                raise RepoError(f"unexpected symlink file in repository: {f}")
+            rel = fpath.relative_to(repo_dir).as_posix()
+            if rel not in allowed_files:
+                raise RepoError(f"unexpected unverified file in repository: {rel}")
 
 
 def verify_sha256sums_entry(tarball: pathlib.Path, sha256sums: pathlib.Path) -> None:
@@ -765,16 +809,20 @@ def unpack_apt_repo(
     max_members: int = MAX_TAR_MEMBERS,
 ) -> None:
     """Safely verify and atomically extract `apt-repo.tar.gz` into `dest`."""
-    if os.path.islink(dest):
-        raise RepoError(f"refusing to unpack into symlink destination: {dest}")
+    dest_abs = pathlib.Path(os.path.abspath(dest))
+    for ancestor in (dest_abs, *dest_abs.parents):
+        if os.path.islink(ancestor):
+            raise RepoError(f"refusing symlink in destination path: {ancestor}")
+    if dest_abs.exists() and not dest_abs.is_dir():
+        raise RepoError(f"refusing to overwrite non-directory destination: {dest_abs}")
     if sha256sums is not None:
         verify_sha256sums_entry(tarball, sha256sums)
 
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    if os.path.islink(dest.parent):
-        raise RepoError(f"refusing symlinked destination parent: {dest.parent}")
+    dest_abs.parent.mkdir(parents=True, exist_ok=True)
+    if os.path.islink(dest_abs.parent):
+        raise RepoError(f"refusing symlinked destination parent: {dest_abs.parent}")
 
-    stage = pathlib.Path(tempfile.mkdtemp(prefix=".apt-unpack-", dir=str(dest.parent)))
+    stage = pathlib.Path(tempfile.mkdtemp(prefix=".apt-unpack-", dir=str(dest_abs.parent)))
     os.chmod(stage, 0o755)
     try:
         seen_paths: set[str] = set()
@@ -815,19 +863,24 @@ def unpack_apt_repo(
                         out.write(chunk)
                 os.chmod(target, 0o644)
 
+        for walk_root, dirs, _files in os.walk(stage):
+            os.chmod(walk_root, 0o755)
+            for d in dirs:
+                os.chmod(pathlib.Path(walk_root) / d, 0o755)
+
         verify_repo_dir(stage, verify_key)
 
         backup: pathlib.Path | None = None
-        if dest.exists():
-            backup = dest.parent / f".apt-backup-{os.getpid()}"
+        if dest_abs.exists():
+            backup = dest_abs.parent / f".apt-backup-{os.getpid()}"
             if backup.exists():
                 shutil.rmtree(backup)
-            os.rename(dest, backup)
+            os.rename(dest_abs, backup)
         try:
-            os.rename(stage, dest)
+            os.rename(stage, dest_abs)
         except Exception:
-            if backup is not None and backup.exists() and not dest.exists():
-                os.rename(backup, dest)
+            if backup is not None and backup.exists() and not dest_abs.exists():
+                os.rename(backup, dest_abs)
             raise
         if backup is not None and backup.exists():
             shutil.rmtree(backup)

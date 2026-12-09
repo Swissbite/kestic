@@ -427,20 +427,49 @@ fn ac_m7_276_1_deb_ships_pinned_archive_keyring() {
     let uid = uid_lines[0].split(':').nth(9).unwrap_or("");
     assert_eq!(uid, PROD_KEY_UID, "(b) UID mismatch");
 
+    // Verify gpgv actually parses --keyring against a real detached signature (unknown key, not keyring error)
+    let (probe_sec, _, _) =
+        generate_test_gpg_key(tmp.path(), "ProbeKey", "probe@example.invalid", "");
+    let probe_gnupg = tmp.path().join("gnupg-probe-sign");
+    fs::create_dir_all(&probe_gnupg).expect("mkdir probe sign");
+    fs::set_permissions(&probe_gnupg, fs::Permissions::from_mode(0o700)).expect("chmod");
+    let imp = Command::new("gpg")
+        .arg("--homedir")
+        .arg(&probe_gnupg)
+        .args(["--batch", "--import"])
+        .arg(&probe_sec)
+        .output()
+        .expect("import probe key");
+    assert!(imp.status.success(), "import probe key failed");
     let dummy = tmp.path().join("dummy.txt");
+    let dummy_sig = tmp.path().join("dummy.sig");
     fs::write(&dummy, "probe\n").expect("write dummy");
+    let sign = Command::new("gpg")
+        .arg("--homedir")
+        .arg(&probe_gnupg)
+        .args(["--batch", "--yes", "--detach-sign", "--armor", "-o"])
+        .arg(&dummy_sig)
+        .arg(&dummy)
+        .output()
+        .expect("sign dummy");
+    kill_gpg_agent(&probe_gnupg);
+    assert!(sign.status.success(), "sign dummy failed");
     let gpgv_out = Command::new("gpgv")
         .arg("--homedir")
         .arg(&gnupg)
         .arg("--keyring")
         .arg(&packaged_gpg)
+        .arg(&dummy_sig)
         .arg(&dummy)
         .output()
         .expect("run gpgv probe");
     let gpgv_err = String::from_utf8_lossy(&gpgv_out.stderr);
     assert!(
-        !gpgv_err.contains("not a valid OpenPGP") && !gpgv_err.contains("invalid keyring"),
-        "(b) gpgv rejected keyring format:\n{gpgv_err}"
+        !gpgv_out.status.success()
+            && gpgv_err.contains("No public key")
+            && !gpgv_err.contains("not a valid OpenPGP")
+            && !gpgv_err.contains("invalid keyring"),
+        "(b) gpgv did not parse keyring cleanly:\n{gpgv_err}"
     );
 
     // (c) Exact OR-alternative in DEBIAN/control and idempotent dearmor in justfile
@@ -576,7 +605,17 @@ fn ac_m7_276_2_debconf_and_maintainer_scripts_manage_apt_source() {
         "(b) postinst configure failed:\n{}",
         String::from_utf8_lossy(&umask_out.stderr)
     );
-    let sources_file = dpkg_root.join("etc/apt/sources.list.d/kestic.sources");
+    let sources_dir = dpkg_root.join("etc/apt/sources.list.d");
+    let dir_mode = fs::metadata(&sources_dir)
+        .expect("stat sources.list.d")
+        .permissions()
+        .mode()
+        & 0o777;
+    assert_eq!(
+        dir_mode, 0o755,
+        "(b) sources.list.d must be 0755 even under umask 077"
+    );
+    let sources_file = sources_dir.join("kestic.sources");
     assert!(sources_file.is_file(), "(b) kestic.sources not created");
     let mode = fs::metadata(&sources_file)
         .expect("stat sources")
@@ -651,7 +690,45 @@ fn assert_postinst_safety_cases(base: &Path, ctrl: &Path, dpkg_root: &Path, sour
         "(c) reconfigure true must recreate file"
     );
 
-    // Preseed false -> removes Kestic-managed file
+    // Admin-edited file keeping line 1 header intact must be preserved under both true and false
+    let edited_with_header = format!(
+        "{}Enabled: no\n",
+        fs::read_to_string(sources_file).expect("read managed")
+    );
+    fs::write(sources_file, &edited_with_header).expect("write header-edited sources");
+    let out = run_debconf_script(
+        dpkg_root,
+        &ctrl.join("postinst"),
+        &["configure", "0.7.0-1"],
+        &[],
+    );
+    assert!(out.status.success(), "(c) postinst true on header-edited");
+    assert_eq!(
+        fs::read_to_string(sources_file).expect("read"),
+        edited_with_header,
+        "(c) upgrade true must not overwrite admin-edited file keeping header"
+    );
+    let _ = debconf_communicate(
+        dpkg_root,
+        "en",
+        "SET kestic/add-apt-source false\nFSET kestic/add-apt-source seen true\n",
+    );
+    let out = run_debconf_script(dpkg_root, &ctrl.join("postinst"), &["configure", ""], &[]);
+    assert!(out.status.success(), "(c) postinst false on header-edited");
+    assert_eq!(
+        fs::read_to_string(sources_file).expect("read"),
+        edited_with_header,
+        "(c) false must not delete admin-edited file keeping header"
+    );
+
+    // Restore unmodified managed file, then test preseed false removes unmodified managed file
+    fs::remove_file(sources_file).expect("rm header-edited");
+    let _ = debconf_communicate(dpkg_root, "en", "SET kestic/add-apt-source true\n");
+    assert!(
+        run_debconf_script(dpkg_root, &ctrl.join("postinst"), &["configure", ""], &[])
+            .status
+            .success()
+    );
     let set_false = debconf_communicate(
         dpkg_root,
         "en",
@@ -773,19 +850,33 @@ fn assert_postrm_cases(base: &Path, ctrl: &Path, dpkg_root: &Path, sources_file:
         "(d) db_purge did not remove debconf entry:\n{config_dat}"
     );
 
-    // purge keeps user-authored file and symlinks
-    fs::write(
-        sources_file,
-        "Types: deb\nURIs: https://custom.example/apt\nSuites: stable\nComponents: main\n",
-    )
-    .expect("write custom");
-    let out = run_debconf_script(dpkg_root, &ctrl.join("postrm"), &["purge"], &[]);
-    assert!(out.status.success(), "(d) postrm purge on custom");
-    assert!(
-        sources_file.is_file(),
-        "(d) postrm purge deleted user-authored file"
-    );
-    fs::remove_file(sources_file).expect("rm custom");
+    // purge keeps user-authored files (both without header and with header + edits) and symlinks
+    let edited_with_header = "\
+# Managed by kestic package (debconf: kestic/add-apt-source)
+Types: deb
+URIs: https://custom.example/apt
+Suites: stable
+Components: main
+Architectures: amd64
+Signed-By: /usr/share/keyrings/kestic-archive-keyring.gpg
+";
+    for (label, body) in [
+        (
+            "custom",
+            "Types: deb\nURIs: https://custom.example/apt\nSuites: stable\nComponents: main\n",
+        ),
+        ("header-edited", edited_with_header),
+    ] {
+        fs::write(sources_file, body).expect("write user file");
+        let out = run_debconf_script(dpkg_root, &ctrl.join("postrm"), &["purge"], &[]);
+        assert!(out.status.success(), "(d) postrm purge on {label}");
+        assert_eq!(
+            fs::read_to_string(sources_file).expect("read preserved"),
+            body,
+            "(d) postrm purge deleted/modified {label} file"
+        );
+        fs::remove_file(sources_file).expect("rm user file");
+    }
 
     let victim = base.join("purge-victim.txt");
     fs::write(&victim, "keep\n").expect("write victim");
@@ -838,24 +929,33 @@ fn ac_m7_276_3_apt_repo_builder_produces_signed_repo_and_valid_dep11() {
     let (sec_asc, _pub_asc, _pub_gpg) =
         generate_test_gpg_key(tmp.path(), "KesticTest", "test@example.invalid", passphrase);
 
-    // Explicit release metainfo with screenshots + umlauts/special chars + markdown release notes
+    // Explicit release metainfo with EN+DE description, screenshots + umlauts/special chars + markdown notes
     let metainfo = tmp.path().join("release.metainfo.xml");
     let base_xml = fs::read_to_string(root.join("packaging/net.daester.Kestic.metainfo.xml"))
         .expect("read metainfo");
-    let release_xml = base_xml.replace(
-        "</component>",
-        "  <summary xml:lang=\"de\">Einfache Backups: «sicher» &amp; klar</summary>\n\
-           <screenshots>\n\
-             <screenshot type=\"default\">\n\
-               <caption>Overview: \"status\" &amp; schedules</caption>\n\
-               <image>https://github.com/Swissbite/kestic/releases/download/v0.7.0/screenshot-overview.png</image>\n\
-             </screenshot>\n\
-           </screenshots>\n\
-           <releases>\n\
-             <release version=\"0.7.0\" date=\"2026-12-09\"/>\n\
-           </releases>\n\
-         </component>",
-    );
+    let release_xml = base_xml
+        .replace(
+            "</description>",
+            "    <p xml:lang=\"de\">Kestic macht Backups mit <code>restic</code> einfach.</p>\n\
+               <ul>\n\
+                 <li xml:lang=\"de\">Ziele: lokale Ordner, Server und Cloud</li>\n\
+               </ul>\n\
+             </description>",
+        )
+        .replace(
+            "</component>",
+            "  <summary xml:lang=\"de\">Einfache Backups: «sicher» &amp; klar</summary>\n\
+               <screenshots>\n\
+                 <screenshot type=\"default\">\n\
+                   <caption>Overview: \"status\" &amp; schedules</caption>\n\
+                   <image>https://github.com/Swissbite/kestic/releases/download/v0.7.0/screenshot-overview.png</image>\n\
+                 </screenshot>\n\
+               </screenshots>\n\
+               <releases>\n\
+                 <release version=\"0.7.0\" date=\"2026-12-09\"/>\n\
+               </releases>\n\
+             </component>",
+        );
     fs::write(&metainfo, release_xml).expect("write release metainfo");
 
     let notes = tmp.path().join("v0.7.0.md");
@@ -1050,6 +1150,11 @@ fn assert_dep11_valid(tmp: &Path, repo_dir: &Path) {
         "Origin: kestic-stable",
         "Package: kestic",
         "ID: net.daester.Kestic",
+        "Name:\n  C: Kestic",
+        "Summary:\n  C: Simple and powerful backups with restic",
+        "de: \"Einfache Backups: «sicher» & klar\"",
+        "Description:\n  C:",
+        "de: >-\n    <p>Kestic macht Backups mit <code>restic</code> einfach.</p>",
         "ProjectLicense: GPL-3.0-or-later",
         "David Däster",
         "kestic_kestic.png",
@@ -1398,6 +1503,46 @@ fn assert_gpgv_checks(tmp: &Path, repo_dir: &Path, good_gpg: &Path, wrong_gpg: &
         .output()
         .expect("gpgv wrong key");
     assert!(!bad_key.status.success(), "(a) gpgv must reject wrong key");
+
+    // Direct gpgv rejection on tampered InRelease and tampered Release
+    let tampered_in = tmp.join("tampered-InRelease");
+    let in_text =
+        fs::read_to_string(repo_dir.join("dists/stable/InRelease")).expect("read InRelease");
+    fs::write(&tampered_in, in_text.replace("Suite: stable", "Suite: bad"))
+        .expect("write tampered InRelease");
+    let bad_in = Command::new("gpgv")
+        .args(["--homedir"])
+        .arg(&gnupg)
+        .args(["--keyring"])
+        .arg(good_gpg)
+        .arg(&tampered_in)
+        .output()
+        .expect("gpgv tampered InRelease");
+    assert!(
+        !bad_in.status.success(),
+        "(a) gpgv must reject tampered InRelease"
+    );
+
+    let tampered_rel = tmp.join("tampered-Release");
+    let rel_text = fs::read_to_string(repo_dir.join("dists/stable/Release")).expect("read Release");
+    fs::write(
+        &tampered_rel,
+        rel_text.replace("Suite: stable", "Suite: bad"),
+    )
+    .expect("write tampered Release");
+    let bad_det = Command::new("gpgv")
+        .args(["--homedir"])
+        .arg(&gnupg)
+        .args(["--keyring"])
+        .arg(good_gpg)
+        .arg(repo_dir.join("dists/stable/Release.gpg"))
+        .arg(&tampered_rel)
+        .output()
+        .expect("gpgv tampered Release");
+    assert!(
+        !bad_det.status.success(),
+        "(a) gpgv must reject tampered Release against Release.gpg"
+    );
 }
 
 fn derive_sources_via_postinst(tmp: &Path, deb: &Path) -> String {
@@ -1714,11 +1859,115 @@ fn ac_m7_276_5_safe_tarball_unpack_and_signature_check() {
         fs::read_to_string(preserved.join("sentinel.txt")).expect("read"),
         "original\n"
     );
+
+    // Symlinked ancestor directory, dangling symlink parent, regular-file dest, leading-blank .asc key, stdlib-only check
+    assert_unpack_extra_guards(tmp.path(), &tarball, &pub_asc, &pub_gpg);
+}
+
+fn assert_unpack_extra_guards(tmp: &Path, tarball: &Path, pub_asc: &Path, pub_gpg: &Path) {
+    // Symlinked ancestor directory must be refused before mkdir creates subdirs outside
+    let outside = tmp.join("outside");
+    fs::create_dir_all(&outside).expect("mkdir outside");
+    let sym_parent = tmp.join("sym-parent");
+    symlink(&outside, &sym_parent).expect("symlink parent");
+    let nested_dest = sym_parent.join("sub/apt");
+    let fail_anc = Command::new("python3")
+        .arg(builder_script())
+        .args(["unpack", "--tarball"])
+        .arg(tarball)
+        .args(["--dest"])
+        .arg(&nested_dest)
+        .args(["--verify-key"])
+        .arg(pub_gpg)
+        .output()
+        .expect("unpack symlinked ancestor");
+    assert!(
+        !fail_anc.status.success(),
+        "(b) unpack must refuse symlinked ancestor directory"
+    );
+    assert!(
+        !outside.join("sub").exists(),
+        "(b) unpack created directory through symlinked ancestor"
+    );
+
+    // Existing regular file at dest refused cleanly without overwriting or leaving backup
+    let reg_dest = tmp.join("regular-file-dest");
+    fs::write(&reg_dest, "keep-file\n").expect("write reg dest");
+    let fail_reg = Command::new("python3")
+        .arg(builder_script())
+        .args(["unpack", "--tarball"])
+        .arg(tarball)
+        .args(["--dest"])
+        .arg(&reg_dest)
+        .args(["--verify-key"])
+        .arg(pub_gpg)
+        .output()
+        .expect("unpack onto regular file");
+    assert!(
+        !fail_reg.status.success(),
+        "(b) unpack must refuse non-directory destination"
+    );
+    assert_eq!(
+        fs::read_to_string(&reg_dest).expect("read reg dest"),
+        "keep-file\n",
+        "(b) regular file at dest was modified"
+    );
+
+    // Leading blank line before ASCII-armored verify key works cleanly
+    let blank_asc = tmp.join("leading-blank.asc");
+    fs::write(
+        &blank_asc,
+        format!("\n\n{}", fs::read_to_string(pub_asc).expect("read pub_asc")),
+    )
+    .expect("write blank asc");
+    let ok_blank = Command::new("python3")
+        .arg(builder_script())
+        .args(["unpack", "--tarball"])
+        .arg(tarball)
+        .args(["--dest"])
+        .arg(tmp.join("dest-blank-asc"))
+        .args(["--verify-key"])
+        .arg(&blank_asc)
+        .output()
+        .expect("unpack leading-blank asc");
+    assert!(
+        ok_blank.status.success(),
+        "(a) unpack must accept ASCII-armored key with leading blank lines:\n{}",
+        String::from_utf8_lossy(&ok_blank.stderr)
+    );
+
+    // Python stdlib-only check (AC-M7-276-5)
+    let py_check = r#"
+import ast, pathlib, sys
+tree = ast.parse(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+stdlib = set(sys.stdlib_module_names)
+bad = []
+for node in ast.walk(tree):
+    if isinstance(node, ast.Import):
+        for alias in node.names:
+            top = alias.name.split(".")[0]
+            if top not in stdlib:
+                bad.append(top)
+    elif isinstance(node, ast.ImportFrom) and node.module:
+        top = node.module.split(".")[0]
+        if top not in stdlib:
+            bad.append(top)
+assert not bad, f"non-stdlib imports: {sorted(set(bad))}"
+"#;
+    let out = Command::new("python3")
+        .args(["-c", py_check])
+        .arg(builder_script())
+        .output()
+        .expect("check stdlib imports");
+    assert!(
+        out.status.success(),
+        "(a) build-apt-repo.py must use Python stdlib only:\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 }
 
 /// AC-M7-276-6: (a) Zero in-app update-check / APT URL references in `{core,daemon,gui}/src/`;
-/// (b) `scripts/build-apt-repo.py` uses Python stdlib only; (c) `site/src/pages/index.astro`
-/// documents the signed APT repository.
+/// (b) `site/src/pages/index.astro` documents the signed APT repository.
 #[test]
 fn ac_m7_276_6_no_in_app_update_check_and_site_documents_apt() {
     let root = workspace_root();
@@ -1745,44 +1994,15 @@ fn ac_m7_276_6_no_in_app_update_check_and_site_documents_apt() {
         }
     }
 
-    // (b) build-apt-repo.py imports only Python stdlib modules
-    let py_check = r#"
-import ast, pathlib, sys
-tree = ast.parse(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
-stdlib = set(sys.stdlib_module_names)
-bad = []
-for node in ast.walk(tree):
-    if isinstance(node, ast.Import):
-        for alias in node.names:
-            top = alias.name.split(".")[0]
-            if top not in stdlib:
-                bad.append(top)
-    elif isinstance(node, ast.ImportFrom) and node.module:
-        top = node.module.split(".")[0]
-        if top not in stdlib:
-            bad.append(top)
-assert not bad, f"non-stdlib imports: {sorted(set(bad))}"
-"#;
-    let out = Command::new("python3")
-        .args(["-c", py_check])
-        .arg(builder_script())
-        .output()
-        .expect("check stdlib imports");
-    assert!(
-        out.status.success(),
-        "(b) build-apt-repo.py must use Python stdlib only:\n{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-
-    // (c) Showcase site documents the signed APT source
+    // (b) Showcase site documents the signed APT source
     let index =
         fs::read_to_string(root.join("site/src/pages/index.astro")).expect("read index.astro");
     assert!(
         index.contains(APT_REPO_URL),
-        "(c) site/src/pages/index.astro must document {APT_REPO_URL}"
+        "(b) site/src/pages/index.astro must document {APT_REPO_URL}"
     );
     assert!(
         index.contains("kestic-archive-keyring.gpg"),
-        "(c) site/src/pages/index.astro must mention kestic-archive-keyring.gpg"
+        "(b) site/src/pages/index.astro must mention kestic-archive-keyring.gpg"
     );
 }

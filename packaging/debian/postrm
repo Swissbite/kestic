@@ -4,12 +4,17 @@
 
 set -e
 
-MANAGED_HEADER='# Managed by kestic package (debconf: kestic/add-apt-source)'
-
-is_managed_file() {
+is_unmodified_managed_file() {
     [ -f "$1" ] && [ ! -L "$1" ] || return 1
-    IFS= read -r first_line < "$1" || first_line=""
-    [ "$first_line" = "$MANAGED_HEADER" ]
+    cmp -s "$1" - <<'EOF'
+# Managed by kestic package (debconf: kestic/add-apt-source)
+Types: deb
+URIs: https://swissbite.github.io/kestic/apt
+Suites: stable
+Components: main
+Architectures: amd64
+Signed-By: /usr/share/keyrings/kestic-archive-keyring.gpg
+EOF
 }
 
 parent_has_symlink() {
@@ -19,7 +24,7 @@ parent_has_symlink() {
 if [ "${1:-}" = "purge" ]; then
     root="${DPKG_ROOT:-}"
     sources_file="${root}/etc/apt/sources.list.d/kestic.sources"
-    if ! parent_has_symlink "$root" && is_managed_file "$sources_file"; then
+    if ! parent_has_symlink "$root" && is_unmodified_managed_file "$sources_file"; then
         rm -f "$sources_file"
     fi
     if [ -e /usr/share/debconf/confmodule ]; then
