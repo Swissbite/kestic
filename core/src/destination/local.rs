@@ -172,7 +172,7 @@ pub fn folder_dialog_start(current: &str, home: &Path) -> String {
 
 /// `path` as a `file://` URL; every byte but the unreserved characters and `/` is
 /// percent-encoded.
-fn file_url(path: &Path) -> String {
+pub fn file_url(path: &Path) -> String {
     let mut url = String::from("file://");
     for &byte in path.as_os_str().as_bytes() {
         if byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b'-' | b'.' | b'_' | b'~') {
@@ -408,6 +408,15 @@ mod tests {
         assert_eq!(
             local_path_from_dialog_url("file://nas/share"),
             Err(NotALocalPath("file://nas/share".to_string()))
+        );
+    }
+
+    /// AC-M7-496-1 (a): encodes special path characters into RFC 3986 `file://` URLs.
+    #[test]
+    fn file_url_encodes_special_characters() {
+        assert_eq!(
+            file_url(Path::new("/home/user/Restored/My Folder #1/äöü?100%")),
+            "file:///home/user/Restored/My%20Folder%20%231/%C3%A4%C3%B6%C3%BC%3F100%25"
         );
     }
 

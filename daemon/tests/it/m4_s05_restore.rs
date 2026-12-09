@@ -4124,3 +4124,81 @@ fn ac_m4_05_25_folder_above_the_selection_changed_after_the_preview_is_refused()
         },
     );
 }
+
+/// AC-M7-496-3 (a): `GetRunDetail` for a queued (`Pending`) and a running (`Running`) restore
+/// already carries `run.restore.target_dir` before restic finishes.
+#[test]
+fn ac_m7_496_3_running_restore_detail_carries_target_dir() {
+    run_isolated_test(
+        "ac_m7_496_3_running_restore_detail_carries_target_dir",
+        "KESTIC_AC_M7_496_3_INNER",
+        |root| {
+            let _fakes = common::m3::StdFakes::start();
+            for variant in restic_variants_latest() {
+                let fx = scheduled_fixture(root, &variant, "M7RD");
+                fx.rig.wrapper.hold("prune");
+                fx.rig.wrapper.hold("restore");
+                fx.rig.clock.set(SUNDAY_PRUNE);
+                fx.rig
+                    .wrapper
+                    .wait_for('S', "prune", 1, std::time::Duration::from_secs(30));
+                let target_path = fx.new_dir("active-detail-target");
+                let run_id = fx
+                    .start_restore(
+                        &["a.txt"],
+                        new_folder(&target_path),
+                        RestoreOverwrite::Never,
+                        None,
+                    )
+                    .expect("StartRestore");
+                common::m3::settle();
+                let expected = fs::canonicalize(&target_path)
+                    .unwrap_or_else(|_| target_path.clone())
+                    .to_string_lossy()
+                    .into_owned();
+                let pending = fx
+                    .rig
+                    .daemon
+                    .client
+                    .get_run_detail(&run_id)
+                    .expect("pending detail");
+                assert_eq!(
+                    pending.run.status(),
+                    RunStatus::Pending,
+                    "(a) queued restore"
+                );
+                assert_eq!(
+                    pending.run.restore().map(|r| r.target_dir.as_str()),
+                    Some(expected.as_str()),
+                    "(a) pending restore carries target_dir: {pending:?}"
+                );
+
+                fx.rig.wrapper.release("prune");
+                fx.rig
+                    .wrapper
+                    .wait_for('S', "restore", 1, std::time::Duration::from_secs(30));
+                let running = fx
+                    .rig
+                    .daemon
+                    .client
+                    .get_run_detail(&run_id)
+                    .expect("running detail");
+                assert_eq!(
+                    running.run.status(),
+                    RunStatus::Running,
+                    "(a) running restore"
+                );
+                assert_eq!(
+                    running.run.restore().map(|r| r.target_dir.as_str()),
+                    Some(expected.as_str()),
+                    "(a) running restore carries target_dir: {running:?}"
+                );
+
+                fx.rig.wrapper.release("restore");
+                let done = fx.wait_run(&run_id);
+                assert_eq!(done.run.status(), RunStatus::Ok, "restore completes");
+                fx.rig.daemon.stop();
+            }
+        },
+    );
+}

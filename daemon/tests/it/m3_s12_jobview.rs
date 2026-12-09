@@ -23,6 +23,23 @@ use time::macros::datetime;
 
 const JOB_VIEW_DEST: &str = "org.kde.JobViewServer";
 
+fn assert_no_job_destination(rec: &common::fakes::FakeJobViewRecorder, label: &str) {
+    let empty = common::fakes::JobDestFields::default();
+    assert_eq!(
+        *rec.request_dest.lock().expect("lock"),
+        empty,
+        "{label}: AC-M7-496-1 (c) backup requestView omits dest fields"
+    );
+    assert!(
+        rec.update_dests
+            .lock()
+            .expect("lock")
+            .iter()
+            .all(|d| d == &empty),
+        "{label}: AC-M7-496-1 (c) backup update omits dest fields"
+    );
+}
+
 fn start_rig(root: &Path, variant: &ResticVariant, base: &str) -> (M3Rig, LocalBackupFixture) {
     let rig = M3Rig::start(
         root,
@@ -112,6 +129,7 @@ fn ac_m3_12_1_run_is_announced_with_progress_and_completion_status() {
                     variant.label,
                     rec.sizes.lock().expect("lock")
                 );
+                assert_no_job_destination(rec, variant.label);
 
                 // (c) completion: ok -> code 0.
                 rig.wrapper.release("backup");
@@ -329,6 +347,42 @@ fn progress_view_and_signal_show_no_percentage_while_restic_still_finds_files() 
 
             drop(signals);
             rig.wrapper.release("backup");
+            rig.daemon.stop();
+        },
+    );
+}
+
+/// AC-M7-496-1 (c): a maintenance run announces its JobView without restore destination fields
+/// (`labelName0`, `label0`, `destUrl`).
+#[test]
+fn ac_m7_496_1_c_maintenance_job_view_omits_destination_fields() {
+    run_isolated_test(
+        "ac_m7_496_1_c_maintenance_job_view_omits_destination_fields",
+        "KESTIC_M7_496_1_MAINT_INNER",
+        |root| {
+            let job_view = FakeJobViewHandle::start(JOB_VIEW_DEST);
+            let _fakes = StdFakes::start();
+            let rec = &job_view.recorder;
+            let variant = latest_variant();
+            let (rig, fx) = start_rig(root, &variant, "M7JM");
+            let client = &rig.daemon.client;
+            let requests_before = rec.request_count.load(Ordering::SeqCst);
+            rec.updates.lock().expect("lock").clear();
+            rec.update_dests.lock().expect("lock").clear();
+
+            let run_id = client
+                .run_destination_maintenance(fx.dest.id.as_str())
+                .expect("start maintenance");
+            wait_until("maintenance requestView", || {
+                rec.request_count.load(Ordering::SeqCst) > requests_before
+            });
+            wait_for_state(client, Duration::from_secs(30), "maintenance ended", |s| {
+                s.recent_runs.iter().any(|r| {
+                    r.id().as_str() == run_id
+                        && !matches!(r.status(), RunStatus::Pending | RunStatus::Running)
+                })
+            });
+            assert_no_job_destination(rec, "maintenance");
             rig.daemon.stop();
         },
     );

@@ -16,6 +16,7 @@ use common::{
     fetch_dbusmenu_items, restic_binaries_latest, run_isolated_test, sandbox_run_config,
     start_fake_sni_watcher, wait_for_file, wait_for_sni_service, wait_for_sni_service_at,
 };
+use kestic_core::destination::local::file_url;
 use kestic_core::model::{Destination, DestinationKind, ResticProvider};
 use kestic_daemon::dbus_api::{
     KESTIC_BUS_NAME, KESTIC_INTERFACE_V1, KESTIC_OBJECT_PATH, RestoreOverwrite, RestoreTarget,
@@ -364,6 +365,142 @@ fn ac_m4_05_30_restore_job_shows_the_speed_of_the_bytes_restored() {
             );
             fx.rig.wrapper.release("restore");
             fx.wait_run(&run_id);
+            fx.rig.daemon.stop();
+        },
+    );
+}
+
+/// AC-M7-496-1 (FR-53): a running restore passes its target folder to Plasma JobView in both
+/// (a) `requestView` `hints` (`labelName0`, shortened `label0` with `~` under `$HOME`, and
+/// percent-encoded `file://` `destUrl`) and (b) every `JobViewV3.update`, in English and German.
+#[test]
+fn ac_m7_496_1_restore_job_view_carries_target_folder_and_dest_url() {
+    run_isolated_test(
+        "ac_m7_496_1_restore_job_view_carries_target_folder_and_dest_url",
+        "KESTIC_AC_M7_496_1_INNER",
+        |root| {
+            let job_view = common::fakes::FakeJobViewHandle::start("org.kde.JobViewServer");
+            let _fakes = StdFakes::start();
+            let rec = &job_view.recorder;
+            let variant = latest_variant();
+            let fx = RestoreFixture::start(root, &variant, "M7JV", small_tree, |o| {
+                o.enable_job_view = true;
+            });
+            fx.rig.wrapper.hold_with_output(
+                "restore",
+                "{\"message_type\":\"status\",\"percent_done\":0.46,\"files_done\":1,\
+                 \"bytes_done\":46,\"total_bytes\":100,\"seconds_elapsed\":2}\n",
+            );
+            let home = std::env::var_os("HOME").expect("isolated HOME");
+            let target_dir = Path::new(&home).join("Restored").join("My Folder #1");
+            let expected_short = "~/Restored/My Folder #1";
+            let expected_url = file_url(&target_dir);
+            assert!(
+                expected_url.ends_with("/Restored/My%20Folder%20%231"),
+                "expected percent-encoded URL: {expected_url}"
+            );
+            let target = RestoreTarget::NewFolder {
+                dir: target_dir.to_string_lossy().into_owned(),
+            };
+            let run_id = fx
+                .start_restore(&["a.txt"], target, RestoreOverwrite::Never, None)
+                .expect("StartRestore");
+            kestic_test_support::wait::wait_until("restore progress update", || {
+                rec.updates
+                    .lock()
+                    .expect("lock")
+                    .iter()
+                    .any(|(pct, _)| *pct == 46)
+            });
+            let req_dest = rec.request_dest.lock().expect("lock").clone();
+            assert_eq!(
+                req_dest.label_name.as_deref(),
+                Some("Folder"),
+                "(a) requestView labelName0: {req_dest:?}"
+            );
+            assert_eq!(
+                req_dest.label_value.as_deref(),
+                Some(expected_short),
+                "(a) requestView label0: {req_dest:?}"
+            );
+            assert_eq!(
+                req_dest.dest_url.as_deref(),
+                Some(expected_url.as_str()),
+                "(a) requestView destUrl: {req_dest:?}"
+            );
+
+            let update_dests = rec.update_dests.lock().expect("lock").clone();
+            assert!(!update_dests.is_empty(), "(b) expected update calls");
+            assert!(
+                update_dests.iter().all(|d| {
+                    d.label_name.as_deref() == Some("Folder")
+                        && d.label_value.as_deref() == Some(expected_short)
+                        && d.dest_url.as_deref() == Some(expected_url.as_str())
+                }),
+                "(b) every update carries labelName0, label0 and destUrl: {update_dests:?}"
+            );
+
+            fx.rig.wrapper.release("restore");
+            fx.wait_run(&run_id);
+
+            // Verify German daemon locale localizes labelName0 to «Ordner».
+            common::po_translator::set_daemon_language("de");
+            rec.updates.lock().expect("lock").clear();
+            rec.update_dests.lock().expect("lock").clear();
+            fx.rig.wrapper.hold_with_output(
+                "restore",
+                "{\"message_type\":\"status\",\"percent_done\":0.50,\"files_done\":1,\
+                 \"bytes_done\":50,\"total_bytes\":100,\"seconds_elapsed\":2}\n",
+            );
+            let target_de = Path::new(&home).join("Wiederhergestellt").join("Ordner 1");
+            let expected_short_de = "~/Wiederhergestellt/Ordner 1";
+            let expected_url_de = file_url(&target_de);
+            let run_id_de = fx
+                .start_restore(
+                    &["a.txt"],
+                    RestoreTarget::NewFolder {
+                        dir: target_de.to_string_lossy().into_owned(),
+                    },
+                    RestoreOverwrite::Never,
+                    None,
+                )
+                .expect("StartRestore (de)");
+            kestic_test_support::wait::wait_until("restore progress update (de)", || {
+                rec.updates
+                    .lock()
+                    .expect("lock")
+                    .iter()
+                    .any(|(pct, _)| *pct == 50)
+            });
+            let req_dest_de = rec.request_dest.lock().expect("lock").clone();
+            assert_eq!(
+                req_dest_de.label_name.as_deref(),
+                Some("Ordner"),
+                "(a, de) requestView labelName0: {req_dest_de:?}"
+            );
+            assert_eq!(
+                req_dest_de.label_value.as_deref(),
+                Some(expected_short_de),
+                "(a, de) requestView label0: {req_dest_de:?}"
+            );
+            assert_eq!(
+                req_dest_de.dest_url.as_deref(),
+                Some(expected_url_de.as_str()),
+                "(a, de) requestView destUrl: {req_dest_de:?}"
+            );
+            let update_dests_de = rec.update_dests.lock().expect("lock").clone();
+            assert!(!update_dests_de.is_empty(), "(b, de) expected update calls");
+            assert!(
+                update_dests_de.iter().all(|d| {
+                    d.label_name.as_deref() == Some("Ordner")
+                        && d.label_value.as_deref() == Some(expected_short_de)
+                        && d.dest_url.as_deref() == Some(expected_url_de.as_str())
+                }),
+                "(b, de) every update carries labelName0, label0 and destUrl: {update_dests_de:?}"
+            );
+            fx.rig.wrapper.release("restore");
+            fx.wait_run(&run_id_de);
+            common::po_translator::set_daemon_language("en");
             fx.rig.daemon.stop();
         },
     );
