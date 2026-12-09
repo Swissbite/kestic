@@ -52,8 +52,7 @@ pub fn redact_secrets(text: &str, secrets: &[&str]) -> String {
         let shlex_quoted = quote_shell(secret);
         if shlex_quoted != *secret {
             if let Some(inner) = shlex_quoted
-                .strip_prefix("$'")
-                .or_else(|| shlex_quoted.strip_prefix('\''))
+                .strip_prefix('\'')
                 .and_then(|s| s.strip_suffix('\''))
             {
                 push_with_json(&mut forms, inner.to_string());
@@ -72,10 +71,6 @@ pub fn redact_secrets(text: &str, secrets: &[&str]) -> String {
                 }
             }
             push_with_json(&mut forms, shlex_quoted);
-        }
-        let ansi_c = quote_ansi_c_inner(secret);
-        if ansi_c != *secret {
-            push_with_json(&mut forms, ansi_c);
         }
         let dq = shell_double_quoted_escaped(secret);
         if dq != *secret {
@@ -437,30 +432,7 @@ pub fn parse_recorded_invocation(executable: &str, args: &[String]) -> RecordedI
     }
 }
 
-fn quote_ansi_c_inner(raw: &str) -> String {
-    let mut out = String::with_capacity(raw.len());
-    for ch in raw.chars() {
-        match ch {
-            // Hex escapes for `\` and `'` avoid `\'` / `\\'` sequences inside `$'...'`, so the
-            // first `'` after `$'` always closes the token in both plain and JSON-escaped logs.
-            '\\' => out.push_str("\\x5c"),
-            '\'' => out.push_str("\\x27"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\u{2028}' => out.push_str("\\xe2\\x80\\xa8"),
-            '\u{2029}' => out.push_str("\\xe2\\x80\\xa9"),
-            _ => out.push(ch),
-        }
-    }
-    out
-}
-
 pub fn quote_shell(raw: &str) -> String {
-    if raw.contains(['\n', '\r', '\u{2028}', '\u{2029}']) {
-        // ANSI-C `$'...'` keeps every argument on a single line so read-only text areas neither
-        // break commands across lines nor turn `\r`/U+2028/U+2029 into `\n` when selected and copied.
-        return format!("$'{}'", quote_ansi_c_inner(raw));
-    }
     // `try_quote` refuses a NUL byte; single quotes with every `'` escaped keep the rest inert.
     shlex::try_quote(raw).map_or_else(
         |_| format!("'{}'", raw.replace('\'', "'\\''")),

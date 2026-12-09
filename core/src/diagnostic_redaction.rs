@@ -910,8 +910,6 @@ fn enclosing_key_quote_start(
         (b.len(), "\\\"")
     } else if let Some(b) = before_key.strip_suffix('"') {
         (b.len(), "\"")
-    } else if let Some(b) = before_key.strip_suffix("$'") {
-        (b.len(), "'")
     } else {
         let b = before_key.strip_suffix('\'')?;
         (b.len(), "'")
@@ -1182,28 +1180,22 @@ fn redacted_rhs_token_with_context(tail: &str, in_braces: bool) -> (String, usiz
         return (format!("{delim}{DIAGNOSTIC_REDACTED}{delim}"), tail.len());
     }
     if let Some(end) = quoted_value_end(tail) {
-        let (open_delim, close_delim) = if tail.starts_with("\\\"") {
-            ("\\\"", "\\\"")
+        let delim = if tail.starts_with("\\\"") {
+            "\\\""
         } else if tail.starts_with('"') {
-            ("\"", "\"")
-        } else if tail.starts_with("$'") {
-            ("$'", "'")
+            "\""
         } else {
-            ("'", "'")
+            "'"
         };
-        let inner_end =
-            if tail[..end].ends_with(close_delim) && end >= open_delim.len() + close_delim.len() {
-                end - close_delim.len()
-            } else {
-                end
-            };
-        if inner_end <= open_delim.len() {
+        let inner_end = if tail[..end].ends_with(delim) && end >= delim.len() * 2 {
+            end - delim.len()
+        } else {
+            end
+        };
+        if inner_end <= delim.len() {
             return (String::new(), 0);
         }
-        return (
-            format!("{open_delim}{DIAGNOSTIC_REDACTED}{close_delim}"),
-            end,
-        );
+        return (format!("{delim}{DIAGNOSTIC_REDACTED}{delim}"), end);
     }
     if tail.starts_with(DIAGNOSTIC_REDACTED) {
         return (DIAGNOSTIC_REDACTED.to_string(), DIAGNOSTIC_REDACTED.len());
