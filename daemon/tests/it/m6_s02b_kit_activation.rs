@@ -26,6 +26,7 @@ use kestic_core::secrets::{SecretKind, SecretStore};
 use kestic_daemon::dbus_api::{BackendSecrets, KesticClient, KitActivation};
 use kestic_test_support::config::load_config;
 use kestic_test_support::password::{assert_no_secret, strong_password};
+use kestic_test_support::repo_template::copy_template_repo;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -150,19 +151,17 @@ fn ac_m6_02_2_connected_repository_gets_a_recovery_key() {
                 );
                 let work = root.join(&sub);
                 let repo = work.join("repo");
-                let password = strong_password();
-                let out = restic(&variant.bin, &repo, &password, &["init"], &work);
-                assert!(out.status.success(), "{label}: init");
-                let before = keys(&variant.bin, &repo, &password, &work);
+                let tpl = copy_template_repo(&variant.bin, &repo);
+                let before = keys(&variant.bin, &repo, &tpl.password, &work);
                 let passphrase = new_kit_passphrase().expect("passphrase");
                 let dest = local("Existing", &repo);
                 let outcome =
-                    finish_wizard(&daemon.client, &dest, "connect", &password, &passphrase);
+                    finish_wizard(&daemon.client, &dest, "connect", &tpl.password, &passphrase);
                 assert!(
                     matches!(outcome, KitActivation::Active),
                     "{label}: kit active: {outcome:?}"
                 );
-                let after = keys(&variant.bin, &repo, &password, &work);
+                let after = keys(&variant.bin, &repo, &tpl.password, &work);
                 let added = after.new_since(&before);
                 assert_eq!(added.len(), 1, "(a) {label}: one key added");
                 assert_eq!(
@@ -193,15 +192,11 @@ fn ac_m6_02_3_passphrase_opens_the_repository() {
                 );
                 let work = root.join(&sub);
                 let repo = work.join("repo");
+                let tpl = copy_template_repo(&variant.bin, &repo);
                 let passphrase = new_kit_passphrase().expect("passphrase");
                 let dest = local("Opens", &repo);
-                let outcome = finish_wizard(
-                    &daemon.client,
-                    &dest,
-                    "init",
-                    &strong_password(),
-                    &passphrase,
-                );
+                let outcome =
+                    finish_wizard(&daemon.client, &dest, "connect", &tpl.password, &passphrase);
                 assert!(matches!(outcome, KitActivation::Active), "{label}: active");
                 let out = restic(&variant.bin, &repo, &passphrase, &["snapshots"], &work);
                 assert_eq!(out.status.code(), Some(0), "(a) {label}: snapshots exit 0");
@@ -271,19 +266,24 @@ fn ac_m6_02_4_passphrase_is_stored_nowhere() {
             let work = root.join(&sub);
             let (kit, failed_kit) = (&planted[0], &planted[1]);
 
-            let password = strong_password();
             let repo = work.join("repo");
+            let tpl = copy_template_repo(&variant.bin, &repo);
             let dest = local("Made", &repo);
-            let outcome = finish_wizard(&daemon.client, &dest, "init", &password, kit);
+            let outcome = finish_wizard(&daemon.client, &dest, "connect", &tpl.password, kit);
             assert!(matches!(outcome, KitActivation::Active), "kit active");
 
             let other = work.join("other");
-            let out = restic(&variant.bin, &other, &password, &["init"], &work);
-            assert!(out.status.success(), "init of the second repository");
+            let other_tpl = copy_template_repo(&variant.bin, &other);
             fs::set_permissions(other.join("keys"), fs::Permissions::from_mode(0o555))
                 .expect("read-only keys folder");
             let failing = local("Failing", &other);
-            let outcome = finish_wizard(&daemon.client, &failing, "connect", &password, failed_kit);
+            let outcome = finish_wizard(
+                &daemon.client,
+                &failing,
+                "connect",
+                &other_tpl.password,
+                failed_kit,
+            );
             fs::set_permissions(other.join("keys"), fs::Permissions::from_mode(0o755))
                 .expect("writable keys folder");
             let KitActivation::NotActive(err) = outcome else {

@@ -33,27 +33,68 @@ pub struct TestRepo {
     pub path: PathBuf,
     pub password: String,
     pub repo_id: String,
+    /// Full 64-hex key ID of the primary (`password`) key.
+    pub daily_key_id: String,
+    /// Full 64-hex key ID of the optional second (recovery kit) key.
+    pub kit_key_id: Option<String>,
 }
 
 /// Copies the template repository of `restic`'s version to `dest` (created if missing, must be
 /// empty), then gives the copy a fresh [`strong_password`] and a fresh repository ID.
 pub fn copy_template_repo(restic: &Path, dest: &Path) -> TestRepo {
+    copy_template_repo_with_passwords(restic, dest, &strong_password(), None)
+}
+
+/// Copies the template repository of `restic`'s version to `dest` (created if missing, must be
+/// empty), gives it a fresh repository ID, and writes cheap-[`TEST_KDF`] keys for `daily_pw`
+/// and optional `kit_pw`. Passwords are used verbatim (exact raw UTF-8 bytes, without trimming
+/// whitespace or stripping a UTF-8 BOM, matching `RESTIC_PASSWORD`).
+pub fn copy_template_repo_with_passwords(
+    restic: &Path,
+    dest: &Path,
+    daily_pw: &str,
+    kit_pw: Option<&str>,
+) -> TestRepo {
     let (template, template_password) = template_repo(restic);
     copy_dir(&template, dest);
 
     let (key_path, key_json) = read_single_key(dest);
     let master = open_key(&key_json, &template_password);
-    let password = strong_password();
-    write_key(dest, &key_json, &master, &password);
+    let daily_key_id = write_key(dest, &key_json, &master, daily_pw);
+    let kit_key_id = kit_pw.map(|pw| write_key(dest, &key_json, &master, pw));
     fs::remove_file(&key_path).expect("remove template key");
 
     let repo_id = hex(&random_bytes(32));
     rewrite_config_id(dest, &master, &repo_id);
     TestRepo {
         path: dest.to_path_buf(),
-        password,
+        password: daily_pw.to_string(),
         repo_id,
+        daily_key_id,
+        kit_key_id,
     }
+}
+
+/// Writes a valid restic-encrypted exclusive lock file into `repo/locks/` using the repository's
+/// master key decrypted with `password`, returning the lock file's 64-hex ID.
+pub fn write_exclusive_lock(repo: &Path, password: &str) -> String {
+    let master = open_matching_key(repo, password);
+    let keys = Keys::from_master_json(&master);
+    let lock = serde_json::json!({
+        "time": utc_now_rfc3339(),
+        "exclusive": true,
+        "hostname": "kestic-test-lock-holder",
+        "username": "kestic-test",
+        "pid": 1,
+        "uid": 1000,
+        "gid": 1000,
+    });
+    let sealed = keys.seal(&serde_json::to_vec(&lock).expect("lock json"));
+    let lock_id = hex(&Sha256::digest(&sealed));
+    let dir = repo.join("locks");
+    fs::create_dir_all(&dir).expect("create locks dir");
+    write_read_only(&dir.join(&lock_id), &sealed);
+    lock_id
 }
 
 /// Rewrites snapshot `snapshot_id` of the local repository `repo` as if user `username` with
@@ -84,8 +125,7 @@ pub fn set_snapshot_owner(
         snapshot["uid"] = Value::from(owner.0);
     }
     snapshot["username"] = Value::from(owner.1);
-    let (_, key_json) = read_single_key(repo);
-    let keys = Keys::from_master_json(&open_key(&key_json, password));
+    let keys = Keys::from_master_json(&open_matching_key(repo, password));
     // restic reads an unpacked file that starts with `{` as uncompressed JSON.
     let sealed = keys.seal(&serde_json::to_vec(&snapshot).expect("snapshot json"));
     let new_id = hex(&Sha256::digest(&sealed));
@@ -149,18 +189,27 @@ impl Keys {
             .apply_keystream(data);
     }
 
+    /// Decrypts restic's `iv || ciphertext || mac`, returning `None` on length or MAC mismatch.
+    fn try_open(&self, blob: &[u8]) -> Option<Vec<u8>> {
+        if blob.len() < 32 {
+            return None;
+        }
+        let (iv, rest) = blob.split_at(16);
+        let (ciphertext, tag) = rest.split_at(rest.len() - 16);
+        if self.mac(iv, ciphertext) != tag {
+            return None;
+        }
+        let mut plain = ciphertext.to_vec();
+        self.apply_ctr(iv, &mut plain);
+        Some(plain)
+    }
+
     /// Decrypts restic's `iv || ciphertext || mac`; panics if the MAC does not match.
     fn open(&self, blob: &[u8], what: &str) -> Vec<u8> {
         assert!(blob.len() >= 32, "{what}: ciphertext too short");
-        let (iv, rest) = blob.split_at(16);
-        let (ciphertext, tag) = rest.split_at(rest.len() - 16);
-        assert!(
-            self.mac(iv, ciphertext) == tag,
-            "{what}: MAC mismatch (wrong password or changed restic format)"
-        );
-        let mut plain = ciphertext.to_vec();
-        self.apply_ctr(iv, &mut plain);
-        plain
+        self.try_open(blob).unwrap_or_else(|| {
+            panic!("{what}: MAC mismatch (wrong password or changed restic format)")
+        })
     }
 
     /// Encrypts `plain` as restic's `iv || ciphertext || mac` with a fresh IV.
@@ -189,8 +238,8 @@ fn read_single_key(repo: &Path) -> (PathBuf, Value) {
     (keys[0].clone(), json)
 }
 
-/// The decrypted master key JSON of `key` (a restic key file).
-fn open_key(key: &Value, password: &str) -> Value {
+/// Attempts to decrypt `key` (a restic key file) with `password`, returning `None` on wrong key.
+fn try_open_key(key: &Value, password: &str) -> Option<Value> {
     let number = |name: &str| key[name].as_u64().expect("kdf parameter");
     let n = number("N");
     assert!(n.is_power_of_two(), "scrypt N must be a power of two");
@@ -205,13 +254,61 @@ fn open_key(key: &Value, password: &str) -> Value {
     let data = BASE64_STANDARD
         .decode(key["data"].as_str().expect("data"))
         .expect("data b64");
-    let plain = Keys::derive(password, &salt, params).open(&data, "key file");
-    serde_json::from_slice(&plain).expect("master key json")
+    let plain = Keys::derive(password, &salt, params).try_open(&data)?;
+    Some(serde_json::from_slice(&plain).expect("master key json"))
+}
+
+/// The decrypted master key JSON of `key` (a restic key file).
+fn open_key(key: &Value, password: &str) -> Value {
+    try_open_key(key, password)
+        .expect("key file: MAC mismatch (wrong password or changed restic format)")
+}
+
+/// Decrypts the master key from whichever key file in `repo/keys/` matches `password`.
+fn open_matching_key(repo: &Path, password: &str) -> Value {
+    for entry in fs::read_dir(repo.join("keys")).expect("read keys dir") {
+        let path = entry.expect("key entry").path();
+        let json: Value =
+            serde_json::from_slice(&fs::read(&path).expect("read key")).expect("key json");
+        assert_eq!(
+            json["kdf"], "scrypt",
+            "restic key KDF changed; update repo_template.rs"
+        );
+        if let Some(master) = try_open_key(&json, password) {
+            return master;
+        }
+    }
+    panic!("no key in {} matches password", repo.join("keys").display());
+}
+
+/// Current wall-clock UTC time formatted as RFC 3339 (`YYYY-MM-DDTHH:MM:SSZ`) for restic lock JSON.
+fn utc_now_rfc3339() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("system time after unix epoch")
+        .as_secs();
+    let days = (secs / 86_400).cast_signed();
+    let rem = secs % 86_400;
+    let hour = rem / 3_600;
+    let minute = (rem % 3_600) / 60;
+    let second = rem % 60;
+    // Civil date from Unix days (Howard Hinnant's algorithm).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if m <= 2 { y + 1 } else { y };
+    format!("{year:04}-{m:02}-{d:02}T{hour:02}:{minute:02}:{second:02}Z")
 }
 
 /// Writes a new key file for `master` protected by `password` with [`TEST_KDF`], named by the
-/// SHA-256 of its contents like every restic key file.
-fn write_key(repo: &Path, template_key: &Value, master: &Value, password: &str) {
+/// SHA-256 of its contents like every restic key file, and returns that 64-hex key ID.
+fn write_key(repo: &Path, template_key: &Value, master: &Value, password: &str) -> String {
     let salt = random_bytes(64);
     let plain = serde_json::to_vec(master).expect("master json");
     let data = Keys::derive(password, &salt, TEST_KDF).seal(&plain);
@@ -223,7 +320,9 @@ fn write_key(repo: &Path, template_key: &Value, master: &Value, password: &str) 
     key["salt"] = Value::from(BASE64_STANDARD.encode(&salt));
     key["data"] = Value::from(BASE64_STANDARD.encode(&data));
     let raw = serde_json::to_vec(&key).expect("key json");
-    write_read_only(&repo.join("keys").join(hex(&Sha256::digest(&raw))), &raw);
+    let key_id = hex(&Sha256::digest(&raw));
+    write_read_only(&repo.join("keys").join(&key_id), &raw);
+    key_id
 }
 
 /// Re-encrypts the repository `config` with `repo_id` as its ID.
@@ -448,6 +547,172 @@ mod tests {
             assert!(backup.status.success(), "{label}: backup into copy");
             let check = restic_on(&restic, &b, &b.password, &["check"]);
             assert!(check.status.success(), "{label}: check of copy");
+        }
+    }
+
+    /// Runs restic with `RESTIC_PASSWORD` env var (verbatim bytes, no trimming/BOM strip).
+    fn restic_on_env(restic: &Path, repo: &Path, password: &str, extra_args: &[&str]) -> Output {
+        let home = tempfile::tempdir().expect("home");
+        let path = env::var_os("PATH").unwrap_or_default();
+        Command::new(restic)
+            .env_clear()
+            .env("PATH", path)
+            .env("HOME", home.path())
+            .env("XDG_CACHE_HOME", home.path().join("cache"))
+            .env("XDG_CONFIG_HOME", home.path().join("config"))
+            .env("RESTIC_CACHE_DIR", home.path().join("cache"))
+            .env("RESTIC_PASSWORD", password)
+            .arg("-r")
+            .arg(repo)
+            .args(extra_args)
+            .output()
+            .expect("run restic with RESTIC_PASSWORD")
+    }
+
+    #[test]
+    fn copy_template_repo_with_passwords_opens_with_daily_kit_edge_ws_and_bom() {
+        for (label, restic) in restic_versions::all(VersionDependent::RepositoryFormat) {
+            let tmp = tempfile::tempdir().expect("tmp");
+
+            // (a) Two-key repo: both daily_pw and kit_pw open the repo, use TEST_KDF, and their
+            // reported key IDs match `restic key list --json`.
+            let daily_pw = strong_password();
+            let kit_pw = strong_password();
+            let two_key = copy_template_repo_with_passwords(
+                &restic,
+                &tmp.path().join("two-key"),
+                &daily_pw,
+                Some(&kit_pw),
+            );
+            assert_eq!(two_key.password, daily_pw, "{label}: stored daily password");
+            let kit_id = two_key.kit_key_id.as_deref().expect("kit_key_id present");
+            assert_ne!(two_key.daily_key_id, kit_id, "{label}: distinct key IDs");
+
+            let out_daily = restic_on_env(
+                &restic,
+                &two_key.path,
+                &daily_pw,
+                &["--no-lock", "key", "list", "--json"],
+            );
+            assert!(out_daily.status.success(), "{label}: daily key opens repo");
+            let daily_keys: Vec<Value> =
+                serde_json::from_slice(&out_daily.stdout).expect("key list json");
+            assert_eq!(daily_keys.len(), 2, "{label}: exactly 2 keys");
+            assert!(
+                daily_keys
+                    .iter()
+                    .any(|k| k["id"] == two_key.daily_key_id && k["current"] == Value::Bool(true)),
+                "{label}: daily_key_id is marked current"
+            );
+
+            let out_kit = restic_on_env(
+                &restic,
+                &two_key.path,
+                &kit_pw,
+                &["--no-lock", "key", "list", "--json"],
+            );
+            assert!(out_kit.status.success(), "{label}: kit key opens repo");
+            let kit_keys: Vec<Value> =
+                serde_json::from_slice(&out_kit.stdout).expect("kit key list json");
+            assert!(
+                kit_keys
+                    .iter()
+                    .any(|k| k["id"] == kit_id && k["current"] == Value::Bool(true)),
+                "{label}: kit_key_id is marked current"
+            );
+
+            // Every key file in the repo uses TEST_KDF.
+            for entry in fs::read_dir(two_key.path.join("keys")).expect("keys dir") {
+                let raw = fs::read(entry.expect("entry").path()).expect("read key");
+                let json: Value = serde_json::from_slice(&raw).expect("key json");
+                assert_eq!(json["N"], 1u64 << TEST_KDF.0, "{label}: cheap scrypt N");
+            }
+
+            // (b) Edge-whitespace and UTF-8 BOM passwords are preserved verbatim (no trimming).
+            let edge_pw = format!("  {} \t", strong_password());
+            let bom_pw = format!("\u{feff}{}", strong_password());
+            let special = copy_template_repo_with_passwords(
+                &restic,
+                &tmp.path().join("special"),
+                &edge_pw,
+                Some(&bom_pw),
+            );
+            let open_edge = restic_on_env(
+                &restic,
+                &special.path,
+                &edge_pw,
+                &["--no-lock", "cat", "config"],
+            );
+            assert!(open_edge.status.success(), "{label}: edge-whitespace opens");
+            let trimmed_edge = restic_on_env(
+                &restic,
+                &special.path,
+                edge_pw.trim(),
+                &["--no-lock", "cat", "config"],
+            );
+            assert_eq!(
+                trimmed_edge.status.code(),
+                Some(EXIT_WRONG_PASSWORD),
+                "{label}: trimmed edge password rejected"
+            );
+            let open_bom = restic_on_env(
+                &restic,
+                &special.path,
+                &bom_pw,
+                &["--no-lock", "cat", "config"],
+            );
+            assert!(open_bom.status.success(), "{label}: BOM password opens");
+            let stripped_bom = restic_on_env(
+                &restic,
+                &special.path,
+                bom_pw.trim_start_matches('\u{feff}'),
+                &["--no-lock", "cat", "config"],
+            );
+            assert_eq!(
+                stripped_bom.status.code(),
+                Some(EXIT_WRONG_PASSWORD),
+                "{label}: BOM-stripped password rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn write_exclusive_lock_blocks_restic_cat_config_with_exit_11() {
+        const EXIT_LOCKED: i32 = 11;
+        for (label, restic) in restic_versions::all(VersionDependent::ExitCodes) {
+            let tmp = tempfile::tempdir().expect("tmp");
+            let daily_pw = strong_password();
+            let kit_pw = strong_password();
+            let repo = copy_template_repo_with_passwords(
+                &restic,
+                &tmp.path().join("locked"),
+                &daily_pw,
+                Some(&kit_pw),
+            );
+            let lock_id = write_exclusive_lock(&repo.path, &kit_pw);
+            assert!(
+                repo.path.join("locks").join(&lock_id).is_file(),
+                "{label}: lock file created"
+            );
+            // `restic cat config` (without `--no-lock`) must fail with Exit 11.
+            let locked = restic_on_env(&restic, &repo.path, &daily_pw, &["cat", "config"]);
+            assert_eq!(
+                locked.status.code(),
+                Some(EXIT_LOCKED),
+                "{label}: exclusive lock causes exit 11, stderr: {}",
+                String::from_utf8_lossy(&locked.stderr)
+            );
+            // `--no-lock` still succeeds.
+            let unlocked_read = restic_on_env(
+                &restic,
+                &repo.path,
+                &daily_pw,
+                &["--no-lock", "cat", "config"],
+            );
+            assert!(
+                unlocked_read.status.success(),
+                "{label}: --no-lock succeeds despite exclusive lock"
+            );
         }
     }
 

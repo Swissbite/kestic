@@ -1381,22 +1381,10 @@ fn ac_m7_470_2_dump_real_restic_oversized_file_returns_capped_bytes() {
         let repo_dir = dir.path().join("repo");
         let cache_dir = dir.path().join("cache");
         let home_dir = dir.path().join("home");
-        fs::create_dir_all(&repo_dir).expect("mkdir repo");
         fs::create_dir_all(&cache_dir).expect("mkdir cache");
         fs::create_dir_all(&home_dir).expect("mkdir home");
-        let pw = strong_password();
-
-        let init_status = Command::new(&restic_bin)
-            .args(["--no-cache", "-r"])
-            .arg(&repo_dir)
-            .arg("init")
-            .env("HOME", &home_dir)
-            .env("XDG_CACHE_HOME", &cache_dir)
-            .env("RESTIC_PASSWORD", &pw)
-            .stdin(Stdio::null())
-            .status()
-            .expect("run restic init");
-        assert!(init_status.success(), "{label}: restic init must succeed");
+        let repo = kestic_test_support::repo_template::copy_template_repo(&restic_bin, &repo_dir);
+        let pw = repo.password;
 
         let mut backup = Command::new(&restic_bin)
             .args([

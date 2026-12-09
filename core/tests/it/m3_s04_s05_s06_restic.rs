@@ -241,21 +241,11 @@ fn verify_active_local_lock_refusal(
     let _ = active_child.wait();
 }
 
+/// AC-M3-06-1: SIGTERM on `restic check --read-data` cleans up its lock, while SIGKILL leaves a
+/// stale local lock that blocks backup with Exit 11, is detected as stale, and clears via
+/// `execute_unlock` so a subsequent backup succeeds.
 #[test]
-fn ac_m3_06_1_to_06_3_stale_lock_detection_sigterm_active_and_foreign_host() {
-    // Unit check for foreign hostname (`AC-M3-06-3`).
-    let foreign = RepoLockInfo {
-        lock_id: "a".repeat(64),
-        time: None,
-        exclusive: true,
-        hostname: "other-laptop".to_string(),
-        username: Some("alice".to_string()),
-        pid: Some(999_999),
-    };
-    let cls_unit = classify_locks(&[foreign], "this-laptop", |_| false);
-    assert!(!cls_unit.has_stale_local_lock);
-    assert_eq!(cls_unit.foreign_host_locks.len(), 1);
-
+fn ac_m3_06_1_sigterm_leaves_no_stale_lock_and_sigkill_unlocks() {
     for (label, restic_bin) in common::restic_binaries_all(VersionDependent::ExitCodes) {
         let dir = TempDir::new().expect("tempdir");
         let cache_dir = common::restic_cache_dir(dir.path());
@@ -280,7 +270,7 @@ fn ac_m3_06_1_to_06_3_stale_lock_detection_sigterm_active_and_foreign_host() {
 
         let locks_dir = repo_dir.join("locks");
 
-        // 1. SIGTERM on exclusive `restic check --read-data` cleans up its lock -> no unlock offer (`AC-M3-06-1`).
+        // 1. SIGTERM on exclusive `restic check --read-data` cleans up its lock -> no unlock offer.
         let mut sigterm_child = KillOnDrop::spawn(
             Command::new(&rig.resolved.binary)
                 .args(["-r", &repo_dir.to_string_lossy(), "check", "--read-data"])
@@ -302,7 +292,7 @@ fn ac_m3_06_1_to_06_3_stale_lock_detection_sigterm_active_and_foreign_host() {
             "{label}: SIGTERM should leave no stale lock"
         );
 
-        // 2. SIGKILL on exclusive `restic check --read-data` leaves stale local lock (`AC-M3-06-1`).
+        // 2. SIGKILL on exclusive `restic check --read-data` leaves stale local lock.
         let mut sigkill_child = KillOnDrop::spawn(
             Command::new(&rig.resolved.binary)
                 .args(["-r", &repo_dir.to_string_lossy(), "check", "--read-data"])
@@ -323,11 +313,90 @@ fn ac_m3_06_1_to_06_3_stale_lock_detection_sigterm_active_and_foreign_host() {
             .expect("blocked bk");
         assert_eq!(blocked_bk.exit_code, 11, "{label}");
 
-        // Same host + dead PID -> stale lock detected (`AC-M3-06-1`).
+        // Same host + dead PID -> stale lock detected.
         let stale = detect_stale_locks(&dest, &runtime, &[]).expect("detect stale");
         assert!(stale.has_stale_local_lock, "{label}: expected stale lock");
 
-        // Foreign host check against the same real lock -> NOT offered AND execute_unlock_with refuses leaving lock intact (`AC-M3-06-3`).
+        // Unlock clears the stale lock and backup succeeds.
+        let unlock_res = execute_unlock(&dest, &runtime, &[]).expect("unlock");
+        assert_eq!(unlock_res.exit_code, 0, "{label}");
+        let ok_bk = execute_backup(&backup, &dest, &state_dir, &runtime, None, &[], |_| {})
+            .expect("post unlock bk");
+        assert_eq!(ok_bk.exit_code, 0, "{label}");
+    }
+}
+
+/// AC-M3-06-2: active local `restic backup --stdin` lock is not stale and `execute_unlock` refuses.
+#[test]
+fn ac_m3_06_2_active_local_lock_refuses_unlock() {
+    for (label, restic_bin) in common::restic_binaries_all(VersionDependent::ExitCodes) {
+        let dir = TempDir::new().expect("tempdir");
+        let repo_dir = dir.path().join("repo");
+        let rig =
+            common::ResticRig::new(dir.path(), &restic_bin, datetime!(2026-12-06 12:00:00 UTC));
+        let runtime = rig.runtime();
+
+        let (dest, repo_pw) = rig.local_repo("Local", &repo_dir);
+        verify_active_local_lock_refusal(
+            label,
+            &dest,
+            &repo_dir,
+            &repo_pw,
+            &rig.cache_dir,
+            &runtime,
+        );
+    }
+}
+
+/// AC-M3-06-3: foreign-host lock is not offered for unlock and `execute_unlock_with` refuses,
+/// leaving the lock file intact.
+#[test]
+fn ac_m3_06_3_foreign_host_lock_refuses_unlock() {
+    // Unit check for foreign hostname (`AC-M3-06-3`).
+    let foreign = RepoLockInfo {
+        lock_id: "a".repeat(64),
+        time: None,
+        exclusive: true,
+        hostname: "other-laptop".to_string(),
+        username: Some("alice".to_string()),
+        pid: Some(999_999),
+    };
+    let cls_unit = classify_locks(&[foreign], "this-laptop", |_| false);
+    assert!(!cls_unit.has_stale_local_lock);
+    assert_eq!(cls_unit.foreign_host_locks.len(), 1);
+
+    for (label, restic_bin) in common::restic_binaries_all(VersionDependent::ExitCodes) {
+        let dir = TempDir::new().expect("tempdir");
+        let repo_dir = dir.path().join("repo");
+        let rig =
+            common::ResticRig::new(dir.path(), &restic_bin, datetime!(2026-12-06 12:00:00 UTC));
+        let runtime = rig.runtime();
+
+        let (dest, repo_pw) = rig.local_repo("Local", &repo_dir);
+        let locks_dir = repo_dir.join("locks");
+
+        let mut sigkill_child = KillOnDrop::spawn(
+            Command::new(&rig.resolved.binary)
+                .args([
+                    "-r",
+                    &repo_dir.to_string_lossy(),
+                    "backup",
+                    "--stdin",
+                    "--stdin-filename",
+                    "foreign.txt",
+                ])
+                .env("RESTIC_PASSWORD", &repo_pw)
+                .env("RESTIC_CACHE_DIR", &rig.cache_dir)
+                .env("RESTIC_HOST", "ignored-by-restic-lock")
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null()),
+            "spawn stdin backup for kill",
+        );
+        wait_for_lock_file(&locks_dir, label, "lock never appeared");
+        let _ = sigkill_child.kill();
+        let _ = sigkill_child.wait();
+
         let foreign_check =
             detect_stale_locks_with(&dest, &runtime, "completely-different-host", |_| false, &[])
                 .expect("foreign check");
@@ -347,15 +416,5 @@ fn ac_m3_06_1_to_06_3_stale_lock_detection_sigterm_active_and_foreign_host() {
             lock_file_before_refusal.exists(),
             "{label}: foreign lock file must remain untouched"
         );
-
-        // Unlock clears the stale lock and backup succeeds (`AC-M3-06-1`).
-        let unlock_res = execute_unlock(&dest, &runtime, &[]).expect("unlock");
-        assert_eq!(unlock_res.exit_code, 0, "{label}");
-        let ok_bk = execute_backup(&backup, &dest, &state_dir, &runtime, None, &[], |_| {})
-            .expect("post unlock bk");
-        assert_eq!(ok_bk.exit_code, 0, "{label}");
-
-        // 3. Active local `restic backup --stdin` lock -> NOT stale AND unlock refused (`AC-M3-06-2`).
-        verify_active_local_lock_refusal(label, &dest, &repo_dir, &repo_pw, &cache_dir, &runtime);
     }
 }

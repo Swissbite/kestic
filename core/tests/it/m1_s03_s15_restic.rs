@@ -259,11 +259,12 @@ fn deleted_64hex_snapshot_classifies_as_snapshot_missing_across_restic_versions(
         fs::create_dir_all(&restore_dir).expect("restore");
         fs::write(src_dir.join("file.txt"), b"hello").expect("write");
 
+        let repo = kestic_test_support::repo_template::copy_template_repo(&restic_bin, &repo_dir);
         let dest =
             Destination::new("Local", DestinationKind::Local { path: repo_dir }).expect("dest");
         let clock = FakeClock::new(datetime!(2026-12-01 12:00:00 UTC));
         let password_file = dir.path().join("repo-password");
-        fs::write(&password_file, format!("{}\n", strong_password())).expect("write password");
+        fs::write(&password_file, format!("{}\n", repo.password)).expect("write password");
         let pw_cmd = format!(
             "cat {}",
             shlex::try_quote(&password_file.to_string_lossy()).expect("quote path")
@@ -276,18 +277,6 @@ fn deleted_64hex_snapshot_classifies_as_snapshot_missing_across_restic_versions(
             spec.password_command_override = Some(pw_cmd.clone());
             spec
         };
-
-        let init_res = run_restic(
-            &make_spec(vec!["init".into()]),
-            &dest,
-            None,
-            &clock,
-            None,
-            &[],
-            |_| {},
-        )
-        .expect("init");
-        assert_eq!(init_res.exit_code, 0, "[{label}] init failed");
 
         let mut snap_id = None;
         let backup_res = run_restic(

@@ -534,9 +534,9 @@ fn run_dry_run_and_stopped_server_case(root: &Path, label: &str, restic_bin: &Pa
 }
 
 #[test]
-fn ac_m2_04_1_and_04_3_dry_run_over_dbus_and_stopped_rest_server_preflight_dual_restic() {
+fn ac_m2_04_1_and_04_3_dry_run_over_dbus_and_stopped_rest_server_preflight() {
     run_isolated_test(
-        "ac_m2_04_1_and_04_3_dry_run_over_dbus_and_stopped_rest_server_preflight_dual_restic",
+        "ac_m2_04_1_and_04_3_dry_run_over_dbus_and_stopped_rest_server_preflight",
         "KESTIC_M2_S04_DRYRUN",
         |root| {
             for (label, restic_bin) in restic_binaries_latest() {
@@ -718,9 +718,9 @@ fn run_retention_preview_and_update_case(root: &Path, label: &str, restic_bin: &
 }
 
 #[test]
-fn ac_m2_06_6_and_06_7_preview_retention_with_non_exclusive_lock_and_update_dual_restic() {
+fn ac_m2_06_6_and_06_7_preview_retention_with_non_exclusive_lock_and_update() {
     run_isolated_test(
-        "ac_m2_06_6_and_06_7_preview_retention_with_non_exclusive_lock_and_update_dual_restic",
+        "ac_m2_06_6_and_06_7_preview_retention_with_non_exclusive_lock_and_update",
         "KESTIC_M2_S06_RETENTION",
         |root| {
             let _notif_guard = start_fake_notifications();
@@ -732,9 +732,9 @@ fn ac_m2_06_6_and_06_7_preview_retention_with_non_exclusive_lock_and_update_dual
 }
 
 #[test]
-fn ac_m2_07_1_backup_exit_0_runs_automatic_forget_and_prunes_dual_restic() {
+fn ac_m2_07_1_backup_exit_0_runs_automatic_forget_and_prunes() {
     run_isolated_test(
-        "ac_m2_07_1_backup_exit_0_runs_automatic_forget_and_prunes_dual_restic",
+        "ac_m2_07_1_backup_exit_0_runs_automatic_forget_and_prunes",
         "KESTIC_M2_S07_EXIT0",
         |root| {
             let _notif_guard = start_fake_notifications();
@@ -1317,9 +1317,9 @@ fn ac_m2_07_3_and_07_4_non_exclusive_lock_forget_exit_11_pending_forget_and_catc
 }
 
 #[test]
-fn ac_m2_07_5_backup_exit_1_does_not_run_forget_and_ends_error_dual_restic() {
+fn ac_m2_07_5_backup_exit_1_does_not_run_forget_and_ends_error() {
     run_isolated_test(
-        "ac_m2_07_5_backup_exit_1_does_not_run_forget_and_ends_error_dual_restic",
+        "ac_m2_07_5_backup_exit_1_does_not_run_forget_and_ends_error",
         "KESTIC_M2_S07_EXIT1",
         |root| {
             let _notif_guard = start_fake_notifications();

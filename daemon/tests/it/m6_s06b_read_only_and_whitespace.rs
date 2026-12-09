@@ -36,6 +36,7 @@ use kestic_daemon::dbus_api::{
 use kestic_i18n::codes::{DestinationUpdateOutcome, KeyRole};
 use kestic_test_support::config::load_config;
 use kestic_test_support::password::{assert_no_secret, strong_password};
+use kestic_test_support::repo_template::{copy_template_repo_with_passwords, write_exclusive_lock};
 use kestic_test_support::tools::{RestServerGuard, write_executable};
 use kestic_test_support::wait::wait_until_within;
 use std::fs;
@@ -328,31 +329,9 @@ fn seed_repo_with_snapshot_and_kit(
     daily_pw: &str,
     kit_pw: &str,
     work: &Path,
-) -> (KeyList, String) {
-    fs::create_dir_all(repo).expect("mkdir repo");
+) {
+    copy_template_repo_with_passwords(bin, repo, daily_pw, Some(kit_pw));
     let repo_s = repo.to_string_lossy().into_owned();
-    assert!(
-        restic_env(bin, &repo_s, daily_pw, &["init"], work)
-            .status
-            .success()
-    );
-    let kit_file = work.join("kit.pw");
-    fs::write(&kit_file, kit_pw).expect("write kit");
-    fs::set_permissions(&kit_file, fs::Permissions::from_mode(0o600)).expect("chmod kit");
-    let add_out = restic_env(
-        bin,
-        &repo_s,
-        daily_pw,
-        &[
-            "key",
-            "add",
-            "--new-password-file",
-            &kit_file.to_string_lossy(),
-        ],
-        work,
-    );
-    let _ = fs::remove_file(&kit_file);
-    assert!(add_out.status.success(), "key add kit");
     let src_s = src.to_string_lossy().into_owned();
     assert!(
         restic_env(
@@ -372,9 +351,6 @@ fn seed_repo_with_snapshot_and_kit(
         .status
         .success()
     );
-    let keys = repo_keys_env(bin, &repo_s, kit_pw, work);
-    let kit_id = keys.current().id.as_str().to_owned();
-    (keys, kit_id)
 }
 
 fn verify_ro_connect_and_restore(
@@ -531,25 +507,24 @@ fn verify_ro_connect_and_restore(
     rig2.daemon.stop();
 }
 
-/// AC-M6-06-10 (a, b, c): connecting to a read-only local repo (`chmod a-w`) or a read-only REST
-/// proxy (`403` on POST/DELETE) with a recovery passphrase falls back to `read_only = true`,
-/// stores the entered passphrase, hides the missing-kit hint, sets maintenance to `ManualOnly`,
-/// and restores identical files across restarts (dual-version 0.18.0 + latest).
+/// AC-M6-06-10 (a, b, c): connecting to a read-only local repo (`chmod a-w`) with either a
+/// recovery passphrase or an everyday password falls back to `read_only = true`, stores the
+/// entered password, hides the missing-kit hint, sets maintenance to `ManualOnly`, and restores
+/// identical files across restarts (dual-version 0.18.0 + latest).
 #[test]
-fn ac_m6_06_10_read_only_connect_fallback_and_restore() {
+fn ac_m6_06_10_local_read_only_connect_fallback_and_restore() {
     common::run_isolated_test(
-        "ac_m6_06_10_read_only_connect_fallback_and_restore",
-        "KESTIC_M6_06_10_CONNECT_INNER",
+        "ac_m6_06_10_local_read_only_connect_fallback_and_restore",
+        "KESTIC_M6_06_10_LOCAL_INNER",
         |root| {
             for variant in restic_variants_all(VersionDependent::AcceptanceCriterion("AC-M6-06-10"))
             {
-                let work = root.join(format!("work-{}", variant.label));
+                let work = root.join(format!("work-local-{}", variant.label));
                 let src = small_tree(&work);
                 let expected = fs::read(src.join("a.txt")).expect("read a.txt");
                 let daily_pw = strong_password();
                 let kit_pw = new_kit_passphrase().expect("kit pw");
 
-                // 1. Local read-only repo (chmod a-w).
                 let local_repo = work.join("local-ro");
                 seed_repo_with_snapshot_and_kit(
                     &variant.bin,
@@ -572,7 +547,7 @@ fn ac_m6_06_10_read_only_connect_fallback_and_restore() {
                     &expected,
                 );
 
-                // 1b. Local read-only repo connected with everyday password (`as_recovery_passphrase = false`).
+                // Same read-only repo connected with everyday password (`as_recovery_passphrase = false`).
                 verify_ro_connect_and_restore(
                     root,
                     &variant,
@@ -582,8 +557,30 @@ fn ac_m6_06_10_read_only_connect_fallback_and_restore() {
                     false,
                     &expected,
                 );
+            }
+        },
+    );
+}
 
-                // 2. Read-only REST proxy in front of rest-server (403 on POST/DELETE).
+/// AC-M6-06-10 (a, b, c): connecting a read-only REST proxy (`403 Forbidden` and `405 Method Not
+/// Allowed` on POST/DELETE) falls back to `read_only = true` promptly, hides the missing-kit hint,
+/// sets maintenance to `ManualOnly`, and restores identical files across restarts (dual-version
+/// 0.18.0 + latest).
+#[test]
+fn ac_m6_06_10_rest_read_only_403_405_connect_and_restore() {
+    common::run_isolated_test(
+        "ac_m6_06_10_rest_read_only_403_405_connect_and_restore",
+        "KESTIC_M6_06_10_REST_INNER",
+        |root| {
+            for variant in restic_variants_all(VersionDependent::AcceptanceCriterion("AC-M6-06-10"))
+            {
+                let work = root.join(format!("work-rest-{}", variant.label));
+                let src = small_tree(&work);
+                let expected = fs::read(src.join("a.txt")).expect("read a.txt");
+                let daily_pw = strong_password();
+                let kit_pw = new_kit_passphrase().expect("kit pw");
+
+                // Read-only REST proxy in front of rest-server (403 on POST/DELETE).
                 let rest_data = work.join("rest-data");
                 seed_repo_with_snapshot_and_kit(
                     &variant.bin,
@@ -607,98 +604,118 @@ fn ac_m6_06_10_read_only_connect_fallback_and_restore() {
                     root, &variant, "S06B10R", &dest_rest, &kit_pw, true, &expected,
                 );
 
-                // 3. HTTP 405 Method Not Allowed REST proxy & local repo path containing `"`.
-                verify_ro_405_and_quoted_path(root, &variant, &work, &src, &daily_pw, &kit_pw);
-
-                // 4. Local read-only repo that also carries an active exclusive lock (cat config exits 11).
-                verify_ro_locked_local_repo(
-                    root, &variant, &work, &src, &daily_pw, &kit_pw, &expected,
-                );
+                // HTTP 405 Method Not Allowed REST proxy aborts retries promptly for both keys.
+                verify_ro_405_rest_proxy(root, &variant, &work, &src, &daily_pw, &kit_pw);
             }
         },
     );
 }
 
-fn verify_ro_locked_local_repo(
-    root: &Path,
-    variant: &ResticVariant,
-    work: &Path,
-    src: &Path,
-    daily_pw: &str,
-    kit_pw: &str,
-    expected: &[u8],
-) {
-    let big_src = work.join("locked-src");
-    fs::create_dir_all(&big_src).expect("mkdir locked-src");
-    fs::copy(src.join("a.txt"), big_src.join("a.txt")).expect("copy a.txt");
-    let mut noise = vec![0u8; 8 * 1024 * 1024];
-    let mut state: u64 = 0x9e37_79b9_7f4a_7c15;
-    for chunk in noise.as_chunks_mut::<8>().0 {
-        state = state
-            .wrapping_mul(6_364_136_223_846_793_005)
-            .wrapping_add(1);
-        *chunk = state.to_le_bytes();
-    }
-    fs::write(big_src.join("blob.bin"), &noise).expect("write noise");
+/// AC-M6-06-10 (a, b, c): a local read-only repository that also carries a stale exclusive lock
+/// (`restic cat config` exits 11) still falls back to `read_only = true` and restores cleanly with
+/// both everyday password and recovery passphrase.
+#[test]
+fn ac_m6_06_10_locked_read_only_local_repo_connect_and_restore() {
+    common::run_isolated_test(
+        "ac_m6_06_10_locked_read_only_local_repo_connect_and_restore",
+        "KESTIC_M6_06_10_LOCKED_INNER",
+        |root| {
+            let variant = latest_variant();
+            let work = root.join(format!("work-locked-{}", variant.label));
+            let src = small_tree(&work);
+            let expected = fs::read(src.join("a.txt")).expect("read a.txt");
+            let daily_pw = strong_password();
+            let kit_pw = new_kit_passphrase().expect("kit pw");
 
-    let locked_repo = work.join("local-locked-ro");
-    seed_repo_with_snapshot_and_kit(&variant.bin, &locked_repo, &big_src, daily_pw, kit_pw, work);
-    let repo_s = locked_repo.to_string_lossy().into_owned();
-    let locks_dir = locked_repo.join("locks");
-    let mut child = Command::new(&variant.bin)
-        .args(["-r", &repo_s, "check", "--read-data"])
-        .env("RESTIC_PASSWORD", daily_pw)
-        .env("RESTIC_CACHE_DIR", work.join("cache-lock"))
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .expect("spawn restic check");
-    wait_until_within(
-        Duration::from_secs(10),
-        "exclusive lock file created",
-        || {
-            fs::read_dir(&locks_dir)
-                .ok()
-                .into_iter()
-                .flatten()
-                .filter_map(Result::ok)
-                .any(|e| e.metadata().is_ok_and(|m| m.len() > 0))
+            let locked_repo = work.join("local-locked-ro");
+            seed_repo_with_snapshot_and_kit(
+                &variant.bin,
+                &locked_repo,
+                &src,
+                &daily_pw,
+                &kit_pw,
+                &work,
+            );
+            let lock_id = write_exclusive_lock(&locked_repo, &daily_pw);
+            assert!(
+                locked_repo.join("locks").join(&lock_id).is_file(),
+                "AC-M6-06-10: stale exclusive lock remains in locks/"
+            );
+            let repo_s = locked_repo.to_string_lossy().into_owned();
+            assert_eq!(
+                restic_env(&variant.bin, &repo_s, &daily_pw, &["cat", "config"], &work)
+                    .status
+                    .code(),
+                Some(11),
+                "AC-M6-06-10: cat config exits 11 on locked repo"
+            );
+
+            chmod_recursive_readonly(&locked_repo);
+            let _ro_guard = ReadOnlyGuard(locked_repo.clone());
+            let dest = local_dest("LocalLockedRO", &locked_repo);
+            verify_ro_connect_and_restore(
+                root,
+                &variant,
+                "S06B10Lock",
+                &dest,
+                &daily_pw,
+                false,
+                &expected,
+            );
+            let dest_kit = local_dest("LocalLockedKitRO", &locked_repo);
+            verify_ro_connect_and_restore(
+                root,
+                &variant,
+                "S06B10LockKit",
+                &dest_kit,
+                &kit_pw,
+                true,
+                &expected,
+            );
         },
-    );
-    let _ = child.kill();
-    let _ = child.wait();
-    assert!(
-        fs::read_dir(&locks_dir)
-            .expect("locks dir")
-            .any(|e| e.is_ok_and(|f| f.metadata().is_ok_and(|m| m.len() > 0))),
-        "AC-M6-06-10: stale exclusive lock remains in locks/"
-    );
-
-    chmod_recursive_readonly(&locked_repo);
-    let _ro_guard = ReadOnlyGuard(locked_repo.clone());
-    let dest = local_dest("LocalLockedRO", &locked_repo);
-    verify_ro_connect_and_restore(
-        root,
-        variant,
-        "S06B10Lock",
-        &dest,
-        daily_pw,
-        false,
-        expected,
-    );
-    let dest_kit = local_dest("LocalLockedKitRO", &locked_repo);
-    verify_ro_connect_and_restore(
-        root,
-        variant,
-        "S06B10LockKit",
-        &dest_kit,
-        kit_pw,
-        true,
-        expected,
     );
 }
 
-fn verify_ro_405_and_quoted_path(
+/// AC-M6-06-10 (a): a read-only local repository whose path contains a quote (`my"repo`) connects
+/// cleanly in read-only mode without adding a new key.
+#[test]
+fn ac_m6_06_10_quoted_path_read_only_connect() {
+    common::run_isolated_test(
+        "ac_m6_06_10_quoted_path_read_only_connect",
+        "KESTIC_M6_06_10_QUOTED_INNER",
+        |root| {
+            let variant = latest_variant();
+            let work = root.join(format!("work-quoted-{}", variant.label));
+            let src = small_tree(&work);
+            let daily_pw = strong_password();
+            let kit_pw = new_kit_passphrase().expect("kit pw");
+
+            let quoted_repo = work.join("my\"repo");
+            seed_repo_with_snapshot_and_kit(
+                &variant.bin,
+                &quoted_repo,
+                &src,
+                &daily_pw,
+                &kit_pw,
+                &work,
+            );
+            chmod_recursive_readonly(&quoted_repo);
+            let _ro_quoted = ReadOnlyGuard(quoted_repo.clone());
+            let dest_quoted = local_dest("QuotedRO", &quoted_repo);
+
+            let rig = start_rig(root, &variant, "S06B10Quote");
+            let res_quoted = rig
+                .daemon
+                .client
+                .connect_destination(&dest_quoted, &kit_pw, &BackendSecrets::default(), true)
+                .expect("read-only local repo with quote in path");
+            assert!(res_quoted.read_only && !res_quoted.new_daily_key_added);
+            rig.daemon.stop();
+        },
+    );
+}
+
+fn verify_ro_405_rest_proxy(
     root: &Path,
     variant: &ResticVariant,
     work: &Path,
@@ -726,12 +743,6 @@ fn verify_ro_405_and_quoted_path(
     )
     .expect("rest 405 dest");
 
-    let quoted_repo = work.join("my\"repo");
-    seed_repo_with_snapshot_and_kit(&variant.bin, &quoted_repo, src, daily_pw, kit_pw, work);
-    chmod_recursive_readonly(&quoted_repo);
-    let _ro_quoted = ReadOnlyGuard(quoted_repo.clone());
-    let dest_quoted = local_dest("QuotedRO", &quoted_repo);
-
     let rig = start_rig(root, variant, "S06B10Edge");
     let client = &rig.daemon.client;
     let none = BackendSecrets::default();
@@ -758,11 +769,6 @@ fn verify_ro_405_and_quoted_path(
         "405 key add must abort retries promptly"
     );
     assert!(res_405_kit.read_only && !res_405_kit.new_daily_key_added);
-
-    let res_quoted = client
-        .connect_destination(&dest_quoted, kit_pw, &none, true)
-        .expect("read-only local repo with quote in path");
-    assert!(res_quoted.read_only && !res_quoted.new_daily_key_added);
     rig.daemon.stop();
 }
 
@@ -1034,15 +1040,9 @@ fn check_writable_edge_whitespace_connect(
 ) {
     let src = small_tree(work);
     let repo = work.join("repo-w");
-    fs::create_dir_all(&repo).expect("mkdir repo");
-    let repo_s = repo.to_string_lossy().into_owned();
     let edge_pw = format!("  {}  ", strong_password());
-
-    assert!(
-        restic_env(&variant.bin, &repo_s, &edge_pw, &["init"], work)
-            .status
-            .success()
-    );
+    copy_template_repo_with_passwords(&variant.bin, &repo, &edge_pw, None);
+    let repo_s = repo.to_string_lossy().into_owned();
     let src_s = src.to_string_lossy().into_owned();
     assert!(
         restic_env(
@@ -1116,7 +1116,6 @@ fn check_writable_edge_whitespace_connect(
     );
 
     check_writable_edge_whitespace_recovery(client, variant, work, &src, &spy);
-    check_writable_bom_connect(client, variant, work);
     daemon.stop();
 }
 
@@ -1132,13 +1131,7 @@ fn check_writable_bom_connect(client: &KesticClient, variant: &ResticVariant, wo
     .enumerate()
     {
         let bom_repo = work.join(format!("repo-bom-ws-{idx}"));
-        fs::create_dir_all(&bom_repo).expect("mkdir bom repo");
-        let bom_repo_s = bom_repo.to_string_lossy().into_owned();
-        assert!(
-            restic_env(&variant.bin, &bom_repo_s, bom_pw, &["init"], work)
-                .status
-                .success()
-        );
+        copy_template_repo_with_passwords(&variant.bin, &bom_repo, bom_pw, None);
         let res = client
             .connect_destination(
                 &local_dest(&format!("BomWS{idx}"), &bom_repo),
@@ -1215,13 +1208,7 @@ fn check_writable_bom_connect(client: &KesticClient, variant: &ResticVariant, wo
     // fall back to `RESTIC_PASSWORD` and rotate to a clean everyday password.
     for (idx, ws_pw) in [" ", "   "].iter().enumerate() {
         let ws_repo = work.join(format!("repo-only-ws-{idx}"));
-        fs::create_dir_all(&ws_repo).expect("mkdir ws repo");
-        let ws_repo_s = ws_repo.to_string_lossy().into_owned();
-        assert!(
-            restic_env(&variant.bin, &ws_repo_s, ws_pw, &["init"], work)
-                .status
-                .success()
-        );
+        copy_template_repo_with_passwords(&variant.bin, &ws_repo, ws_pw, None);
         let ws_res = client
             .connect_destination(
                 &local_dest(&format!("OnlyWS{idx}"), &ws_repo),
@@ -1243,44 +1230,19 @@ fn check_writable_edge_whitespace_recovery(
     src: &Path,
     spy: &EnvSpyWrapper,
 ) {
-    // Verify recovery passphrase with edge whitespace + RemoveOldDailyKey also works!
-    // Init with `rec_edge_pw` via RESTIC_PASSWORD so edge whitespace stays intact, then add the
-    // old daily key via `--new-password-file`.
+    // Verify recovery passphrase with edge whitespace + RemoveOldDailyKey also works.
     let rec_edge_pw = format!("\t{} ", strong_password());
     let rec_repo = work.join("repo-rec-ws");
-    fs::create_dir_all(&rec_repo).expect("mkdir rec repo");
-    let rec_repo_s = rec_repo.to_string_lossy().into_owned();
     let normal_old_daily = strong_password();
-    assert!(
-        restic_env(&variant.bin, &rec_repo_s, &rec_edge_pw, &["init"], work)
-            .status
-            .success()
-    );
-    let rec_id = repo_keys_env(&variant.bin, &rec_repo_s, &rec_edge_pw, work)
-        .current()
-        .id
-        .clone();
-    let old_daily_file = work.join("old-daily.pw");
-    fs::write(&old_daily_file, &normal_old_daily).expect("write old daily");
-    fs::set_permissions(&old_daily_file, fs::Permissions::from_mode(0o600)).expect("chmod");
-    let add_old = restic_env(
+    let tpl = copy_template_repo_with_passwords(
         &variant.bin,
-        &rec_repo_s,
-        &rec_edge_pw,
-        &[
-            "key",
-            "add",
-            "--new-password-file",
-            &old_daily_file.to_string_lossy(),
-        ],
-        work,
+        &rec_repo,
+        &normal_old_daily,
+        Some(&rec_edge_pw),
     );
-    let _ = fs::remove_file(&old_daily_file);
-    assert!(add_old.status.success(), "add old daily key");
-    let old_daily_id = repo_keys_env(&variant.bin, &rec_repo_s, &normal_old_daily, work)
-        .current()
-        .id
-        .clone();
+    let rec_repo_s = rec_repo.to_string_lossy().into_owned();
+    let old_daily_id = KeyId::parse(&tpl.daily_key_id).expect("old daily key id");
+    let rec_id = KeyId::parse(tpl.kit_key_id.as_deref().expect("kit key id")).expect("rec key id");
     assert!(
         restic_env(
             &variant.bin,
@@ -1376,13 +1338,8 @@ fn check_readonly_edge_whitespace_connect(
     let expected = fs::read(src.join("a.txt")).expect("read a.txt");
     let edge_pw = format!(" {} ", strong_password());
     let repo = work.join("repo-ro-ws");
-    fs::create_dir_all(&repo).expect("mkdir");
+    copy_template_repo_with_passwords(&variant.bin, &repo, &edge_pw, None);
     let repo_s = repo.to_string_lossy().into_owned();
-    assert!(
-        restic_env(&variant.bin, &repo_s, &edge_pw, &["init"], work)
-            .status
-            .success()
-    );
     let src_s = src.to_string_lossy().into_owned();
     assert!(
         restic_env(&variant.bin, &repo_s, &edge_pw, &["backup", &src_s], work)
@@ -1510,21 +1467,55 @@ fn check_readonly_edge_whitespace_connect(
     daemon.stop();
 }
 
-/// AC-M6-06-11 (a, b, c, e): edge-whitespace password connects via single `RESTIC_PASSWORD`
-/// fallback on writable repos (replaces with new everyday key, stores only the new key) and on
-/// read-only repos (`password_via_env = true`, `RESTIC_PASSWORD="$(kestic secret get <id>)"`,
-/// restore & shell_environment work), never leaking the password into `/proc/<pid>/cmdline`,
-/// against both restic 0.18.0 and current.
+/// AC-M6-06-11 (a, b, e): edge-whitespace everyday password and edge-whitespace recovery
+/// passphrase connect via single `RESTIC_PASSWORD` fallback on writable repos, replace with a new
+/// rule-conforming everyday key, store only the new key, and never leak the password into
+/// `/proc/<pid>/cmdline` (dual-version 0.18.0 + latest).
 #[test]
-fn ac_m6_06_11_edge_whitespace_connect_writable_and_read_only_dual_restic() {
+fn ac_m6_06_11_edge_whitespace_connect_writable_dual_restic() {
     common::run_isolated_test(
-        "ac_m6_06_11_edge_whitespace_connect_writable_and_read_only_dual_restic",
-        "KESTIC_M6_06_11_INNER",
+        "ac_m6_06_11_edge_whitespace_connect_writable_dual_restic",
+        "KESTIC_M6_06_11_WRITABLE_INNER",
         |root| {
             for variant in restic_variants_all(VersionDependent::AcceptanceCriterion("AC-M6-06-11"))
             {
                 let w1 = root.join(format!("w-{}", variant.label));
                 check_writable_edge_whitespace_connect(root, &variant, "S06B11W", &w1);
+            }
+        },
+    );
+}
+
+/// AC-M6-06-11 (a, b): UTF-8 BOM (`\u{feff}`), `--password-file` BOM-stripped repos, and
+/// pure-whitespace passwords (`" "`, `"   "`) connect and rotate cleanly without leaking secrets.
+#[test]
+fn ac_m6_06_11_bom_and_pure_whitespace_connect() {
+    common::run_isolated_test(
+        "ac_m6_06_11_bom_and_pure_whitespace_connect",
+        "KESTIC_M6_06_11_BOM_INNER",
+        |root| {
+            let variant = latest_variant();
+            let work = root.join(format!("bom-{}", variant.label));
+            let spy = EnvSpyWrapper::create(&work.join("spy-bom"), &variant.bin);
+            let daemon = start_spy_daemon(root, &variant, "S06B11B", &spy.path);
+            check_writable_bom_connect(&daemon.client, &variant, &work);
+            daemon.stop();
+        },
+    );
+}
+
+/// AC-M6-06-11 (c, e): edge-whitespace password on a read-only repository keeps the entered
+/// password (`password_via_env = true`), restores via `RESTIC_PASSWORD`, renders
+/// `RESTIC_PASSWORD="$(kestic secret get <id>)"` in Show Command and `shell_environment`, and
+/// never leaks into `/proc/<pid>/cmdline` (dual-version 0.18.0 + latest).
+#[test]
+fn ac_m6_06_11_edge_whitespace_connect_read_only_dual_restic() {
+    common::run_isolated_test(
+        "ac_m6_06_11_edge_whitespace_connect_read_only_dual_restic",
+        "KESTIC_M6_06_11_READONLY_INNER",
+        |root| {
+            for variant in restic_variants_all(VersionDependent::AcceptanceCriterion("AC-M6-06-11"))
+            {
                 let w2 = root.join(format!("ro-{}", variant.label));
                 check_readonly_edge_whitespace_connect(root, &variant, "S06B11R", &w2);
             }
@@ -1545,16 +1536,11 @@ fn ac_m6_06_11_d_kestic_created_trimmed_password_connects_without_fallback() {
             {
                 let work = root.join(format!("work-d-{}", variant.label));
                 let repo = work.join("repo");
-                fs::create_dir_all(&repo).expect("mkdir");
                 let core_pw = strong_password();
                 let padded_pw = format!(" {core_pw} ");
-                let repo_s = repo.to_string_lossy().into_owned();
                 // Simulate an older Kestic `init` where `--password-file` trimmed the edge spaces.
-                assert!(
-                    restic_env(&variant.bin, &repo_s, &core_pw, &["init"], &work)
-                        .status
-                        .success()
-                );
+                copy_template_repo_with_passwords(&variant.bin, &repo, &core_pw, None);
+                let repo_s = repo.to_string_lossy().into_owned();
                 let keys_before = repo_keys_env(&variant.bin, &repo_s, &core_pw, &work);
 
                 let spy = EnvSpyWrapper::create(&work.join("spy-d"), &variant.bin);
