@@ -219,7 +219,7 @@ Verbindliche Ablage neuer und aufgeteilter Module √ºber alle Meilensteine. Begr√
 | `destination` | `connect`, `credentials`, `generic`, `known_hosts`, `local`, `probe`, `probe_classify`, `repo_identity`, `s3`, `setup`, `sftp`, `sftp_probe`, `types`, `update` |
 | `keys` | `files`, `flow`, `flow_ops`, `flow_types`, `list`, `password`, `recovery_kit`, `runner`, `secret_text`, `write_refusal` |
 | `process` | `bounded_command`, `child_guard`, `child_registry`, `hardening`, `pipe`, `watchdog` |
-| `restic` | `classify`, `command`, `command_kinds`, `exec`, `gate`, `install`, `release` |
+| `restic` | `classify`, `command`, `command_kinds`, `exec`, `gate`, `install`, `redaction`, `release` |
 | `restore` | `plan`, `preview`, `target` |
 | `retention` | `form`, `policy`, `sim`, `timeline` |
 | `run` | `errors`, `history`, `log` |
@@ -238,7 +238,7 @@ In der GUI liegen die Modelle, Texte und QML-Dateien einer Seite im Ordner ihres
 
 | Bereich | Module in `gui/src/<bereich>/` |
 | --- | --- |
-| `backend` | `backups`, `daemon_call`, `destinations`, `forms`, `handbook`, `previews`, `restic_install`, `restore`, `revisions`, `schedules`, `state`, `system_settings`, `window` |
+| `backend` | `backups`, `daemon_call`, `destinations`, `diagnostics`, `forms`, `handbook`, `previews`, `restic_install`, `restore`, `revisions`, `schedules`, `state`, `system_settings`, `window` |
 | `backup` | `backups_model`, `dto_builders`, `retention_texts`, `retention_timeline_view`, `snapshots_model`, `summary_texts` |
 | `destination` | `destination_input`, `destinations_model` |
 | `overview` | `announcements`, `overall_text` |

@@ -276,7 +276,7 @@ Kirigami.ApplicationWindow {
         for (const dlg of [dialogs.quitConfirmDialog, dialogs.removeDestinationDialog, dialogs.removeBackupDialog,
                            dialogs.renameBackupDialog, dialogs.updatePasswordDialog, dialogs.showCommandDialog,
                            dialogs.handbookUrlDialog, dialogs.conditionOverrideDialog, dialogs.unsavedTabSwitchDialog,
-                           restoreDialog]) {
+                           dialogs.diagnosticExportDialog, restoreDialog]) {
             if (dlg && dlg.opened) return true;
         }
         return false;
@@ -483,6 +483,14 @@ Kirigami.ApplicationWindow {
         aboutWindow.openWindow();
     }
 
+    function openDiagnosticExportDialog() {
+        dialogs.diagnosticExportDialog.openExport();
+    }
+
+    function focusMainMenuButton() {
+        mainHeaderArea.focusMainMenuButton();
+    }
+
     MainMenu {
         id: hamburgerMenu
         rootWindow: root
@@ -537,6 +545,7 @@ Kirigami.ApplicationWindow {
     ]
 
     header: MainHeaderArea {
+        id: mainHeaderArea
         objectName: "mainHeaderArea"
         width: parent ? parent.width : 0
         rootWindow: root
