@@ -232,6 +232,12 @@ Kirigami.Dialog {
                 Kirigami.Action {
                     text: Texts.label("retry")
                     onTriggered: dialog.startPreview()
+                },
+                Kirigami.Action {
+                    icon.name: "help-contents-symbolic"
+                    visible: dialog.appBackend.delete_preview_error_kind !== ""
+                    text: Texts.label("help")
+                    onTriggered: dialog.rootWindow.openHelpForErrorKind(dialog.appBackend.delete_preview_error_kind)
                 }
             ]
         }
