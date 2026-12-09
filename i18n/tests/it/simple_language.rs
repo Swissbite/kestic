@@ -68,7 +68,9 @@ fn checks_find_planted_problems() {
     for (text, expected_word) in [
         ("Neues Profil anlegen", "profil"),
         ("Create a new profile", "profile"),
+        ("Manage backup profiles", "profiles"),
         ("Backup job failed", "job"),
+        ("Scheduled jobs paused", "jobs"),
         ("Ignore hidden files", "ignore"),
         ("Advanced mode enabled", "advanced"),
         ("Update stored password", "stored password"),

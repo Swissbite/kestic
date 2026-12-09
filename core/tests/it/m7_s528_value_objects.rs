@@ -6,28 +6,35 @@
 //! Integration tests for Issue #528 (Domain model Value Objects and ubiquitous-language hygiene):
 //! `AC-M7-528-1` through `AC-M7-528-5`.
 
+use kestic_core::clock::FakeClock;
 use kestic_core::excludes::{ExcludeMatchSource, ExcludeRules, evaluate_exclude_path};
+use kestic_core::keys::flow::{Staying, StayingAccess};
 use kestic_core::keys::list::KeyList;
+use kestic_core::keys::recovery_kit::OldKit;
 use kestic_core::meta_snapshot::MetaKeys;
 use kestic_core::model::{
-    ActiveRecoveryKit, Destination, DestinationId, DestinationKind, KeepCount, KeyId, KeyOwner,
-    MaintenanceEntrySchedule, MaintenanceSchedule, NthWeekday, OfferToken, PendingKeyRemoval,
-    RecoveryKitState, ResticDuration, RetentionPolicy, RetentionReach, RunStats, Schedule,
-    SnapshotId, TimeOfDay, Weekday,
+    ActiveRecoveryKit, Backup, BackupId, Destination, DestinationId, DestinationKind, KeepCount,
+    KeyId, KeyOwner, MaintenanceEntrySchedule, MaintenanceSchedule, NthWeekday, OfferToken,
+    PendingKeyRemoval, RecoveryKitState, ResticDuration, RetentionPolicy, RetentionReach, Run,
+    RunStats, Schedule, SnapshotId, Source, TimeOfDay, Weekday,
 };
 use kestic_core::restore::{EntryKind, RestorePlan, normalize_selection, plan_restore};
 use kestic_core::retention::form::{DurationUnit, RetentionForm};
 use kestic_core::retention::sim::RetentionRule;
+use kestic_core::run::history::RunHistory;
 use kestic_core::schedule::form::{ScheduleDraft, ScheduleDraftError};
 use kestic_core::secrets::{
     FileSecretStore, InMemorySecretStore, SecretKind, SecretStore, SecretValue,
 };
 use kestic_core::snapshot::ResticSnapshot;
+use kestic_core::snapshot::presence::expected_snapshots;
 use kestic_test_support::workspace::workspace_root;
+use rusqlite::Connection;
 use std::collections::HashMap;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use tempfile::TempDir;
+use time::macros::datetime;
 
 fn hex64(ch: char) -> String {
     std::iter::repeat_n(ch, 64).collect()
@@ -108,6 +115,127 @@ fn ac_m7_528_1_a_snapshot_id_invariants_and_wire_compat() {
         plan_rt.snapshot_id, full_snap,
         "(a) RestorePlan.snapshot_id"
     );
+
+    verify_expected_snapshot_and_sqlite_compat(&full_snap);
+}
+
+fn verify_expected_snapshot_and_sqlite_compat(full_snap: &SnapshotId) {
+    // `ExpectedSnapshot.snapshot_id` carries `SnapshotId` from the newest successful backup run.
+    let clock = FakeClock::new(datetime!(2026-12-01 10:00:00 UTC));
+    let dest_id = DestinationId::parse("destaaaa").expect("dest id");
+    let backup = Backup::with_id(
+        BackupId::parse("backaaaa").expect("backup id"),
+        "Docs",
+        Source::folder(PathBuf::from("/home/alice/docs")),
+        dest_id.clone(),
+    )
+    .expect("backup");
+    let mut ok_run = Run::new_backup(&clock, &backup).expect("new backup run");
+    ok_run
+        .set_backup_stats(RunStats {
+            files_new: 3,
+            snapshot_id: Some(full_snap.clone()),
+            ..RunStats::default()
+        })
+        .expect("set backup stats");
+    ok_run.finish_ok(&clock, Some(0)).expect("finish ok");
+    let expected = expected_snapshots(std::slice::from_ref(&ok_run), [&backup.id], &dest_id);
+    assert_eq!(expected.len(), 1, "(a) one ExpectedSnapshot returned");
+    assert_eq!(
+        &expected[0].snapshot_id, full_snap,
+        "(a) ExpectedSnapshot.snapshot_id matches RunStats.snapshot_id"
+    );
+
+    // SQLite `RunHistory` round-trips valid `SnapshotId` and tolerates legacy empty or
+    // redacted `snapshot_id` values in `runs.stats_json` without dropping runs on startup.
+    let tmp = TempDir::new().expect("tempdir");
+    let mut history = RunHistory::open(tmp.path()).expect("open RunHistory");
+    let mut redacted_run = Run::new_backup(&clock, &backup).expect("redacted run");
+    redacted_run
+        .set_backup_stats(RunStats::default())
+        .expect("set redacted stats");
+    redacted_run
+        .finish_ok(&clock, Some(0))
+        .expect("finish redacted");
+    let mut empty_run = Run::new_backup(&clock, &backup).expect("empty run");
+    empty_run
+        .set_backup_stats(RunStats::default())
+        .expect("set empty stats");
+    empty_run.finish_ok(&clock, Some(0)).expect("finish empty");
+    history.upsert_run(&ok_run, &[]).expect("upsert ok");
+    history
+        .upsert_run(&redacted_run, &[])
+        .expect("upsert redacted");
+    history.upsert_run(&empty_run, &[]).expect("upsert empty");
+    drop(history);
+
+    let raw_conn = Connection::open(tmp.path().join("history.db")).expect("open raw sqlite");
+    raw_conn
+        .execute(
+            "UPDATE runs SET stats_json = ?1 WHERE id = ?2",
+            rusqlite::params![
+                r#"{"files_new":1,"snapshot_id":"a1b2***REDACTED***cccccccccccccccccccccccccccccccccccccccccccccc"}"#,
+                redacted_run.id().as_str()
+            ],
+        )
+        .expect("inject legacy redacted snapshot_id");
+    raw_conn
+        .execute(
+            "UPDATE runs SET stats_json = ?1 WHERE id = ?2",
+            rusqlite::params![
+                r#"{"files_new":2,"snapshot_id":""}"#,
+                empty_run.id().as_str()
+            ],
+        )
+        .expect("inject legacy empty snapshot_id");
+    drop(raw_conn);
+
+    let reopened = RunHistory::open(tmp.path()).expect("reopen RunHistory");
+    let all_runs = reopened
+        .list_runs()
+        .expect("(a) list_runs must tolerate legacy SQLite stats_json");
+    assert_eq!(
+        all_runs.len(),
+        3,
+        "(a) list_runs preserves all 3 rows including legacy redacted/empty snapshot_id"
+    );
+    assert_eq!(
+        reopened
+            .get_run(ok_run.id())
+            .expect("get ok")
+            .expect("ok present")
+            .stats()
+            .expect("ok stats")
+            .snapshot_id
+            .as_ref(),
+        Some(full_snap),
+        "(a) valid SnapshotId round-trips through SQLite"
+    );
+    let redacted_loaded = reopened
+        .get_run(redacted_run.id())
+        .expect("get redacted")
+        .expect("redacted present");
+    assert_eq!(
+        redacted_loaded.stats().expect("redacted stats").snapshot_id,
+        None,
+        "(a) legacy redacted snapshot_id degrades to None"
+    );
+    assert_eq!(
+        redacted_loaded.stats().expect("redacted stats").files_new,
+        1,
+        "(a) other RunStats fields survive legacy redacted snapshot_id"
+    );
+    assert_eq!(
+        reopened
+            .get_run(empty_run.id())
+            .expect("get empty")
+            .expect("empty present")
+            .stats()
+            .expect("empty stats")
+            .snapshot_id,
+        None,
+        "(a) legacy empty snapshot_id degrades to None"
+    );
 }
 
 /// AC-M7-528-1 (b), (c): `KeyId` enforces strictly 64 lowercase hex on `KeyEntry`,
@@ -187,6 +315,45 @@ fn ac_m7_528_1_b_c_key_id_and_key_owner_invariants_and_wire_compat() {
         KeyOwner::new("alice", "bad@host").is_err(),
         "(c) @ in host must be rejected"
     );
+    assert!(
+        KeyOwner::new("", "").is_err(),
+        "(c) empty user and empty host must be rejected"
+    );
+    assert!(
+        KeyOwner::new("   ", "  ").is_err(),
+        "(c) blank user and blank host must be rejected"
+    );
+    let empty_owner_json = serde_json::json!([{
+        "id": key1_hex,
+        "userName": "",
+        "hostName": "",
+        "created": "2026-12-01 10:00:00",
+        "current": true
+    }])
+    .to_string();
+    assert!(
+        KeyList::parse(&empty_owner_json).is_err(),
+        "(c) KeyList::parse rejects entry with empty userName and hostName"
+    );
+
+    // Public `Staying.id` and `OldKit.id` carry typed `KeyId`.
+    let staying = Staying {
+        id: key1.clone(),
+        access: StayingAccess::Stored,
+    };
+    assert_eq!(staying.id, key1, "(b) Staying.id is typed KeyId");
+    let pending_owner = KeyOwner::new("bob@org", "box").expect("pending owner");
+    let old_kit = OldKit {
+        id: key2.clone(),
+        owner: pending_owner.clone(),
+        created: "2026-11-01 09:00:00".to_string(),
+    };
+    assert_eq!(old_kit.id, key2, "(b) OldKit.id is typed KeyId");
+    assert_eq!(
+        old_kit.pending().key_id,
+        key2,
+        "(b) OldKit::pending preserves typed KeyId"
+    );
 
     // ActiveRecoveryKit & PendingKeyRemoval round-trip via Destination JSON and TOML.
     let mut dest = Destination::with_id(
@@ -197,7 +364,6 @@ fn ac_m7_528_1_b_c_key_id_and_key_owner_invariants_and_wire_compat() {
         },
     )
     .expect("dest");
-    let pending_owner = KeyOwner::new("bob@org", "box").expect("pending owner");
     dest.recovery_kit = Some(RecoveryKitState {
         active: Some(ActiveRecoveryKit {
             key_id: key1,
@@ -440,6 +606,14 @@ fn ac_m7_528_3_retention_policy_restic_duration_single_parse() {
         keep_within_weekly: Some(weekly),
         ..RetentionPolicy::empty()
     };
+    assert!(
+        policy.validate().is_ok(),
+        "(b) RetentionPolicy::validate accepts typed ResticDuration"
+    );
+    assert!(
+        RetentionPolicy::empty().validate().is_err(),
+        "(b) RetentionPolicy::validate rejects empty policy"
+    );
     assert_eq!(
         policy.reach(),
         Some(RetentionReach::Days(545)),
@@ -459,6 +633,9 @@ fn ac_m7_528_3_retention_policy_restic_duration_single_parse() {
         ],
         "(b) to_forget_args emits canonical strings"
     );
+    let json_str = serde_json::to_string(&policy).expect("serialize RetentionPolicy JSON");
+    let json_rt: RetentionPolicy = serde_json::from_str(&json_str).expect("deserialize JSON");
+    assert_eq!(json_rt, policy, "(b) JSON round-trip");
     let toml_str = toml::to_string(&policy).expect("serialize RetentionPolicy TOML");
     let toml_rt: RetentionPolicy = toml::from_str(&toml_str).expect("deserialize TOML");
     assert_eq!(toml_rt, policy, "(b) TOML round-trip");
@@ -684,31 +861,11 @@ fn ac_m7_528_4_c_d_offer_token_and_legacy_maintenance_cleanup() {
     );
 }
 
-/// AC-M7-528-5 (b), (c): Glossary entries and module relocation (`Source` in
-/// `core/src/backup/source.rs`, `Schedule`/`RunConditions` in `core/src/schedule/types.rs`).
+/// AC-M7-528-5 (c): Module relocation (`Source` in `core/src/backup/source.rs`,
+/// `Schedule`/`RunConditions` in `core/src/schedule/types.rs`).
 #[test]
-fn ac_m7_528_5_ubiquitous_language_and_module_placement() {
+fn ac_m7_528_5_c_module_placement() {
     let root = workspace_root();
-
-    // (b) Glossary defines «Übernehmen» and documents aligned code symbols.
-    let glossary = fs::read_to_string(root.join("docs/spec/glossary.md")).expect("read glossary");
-    assert!(
-        glossary.contains("Übernehmen") && glossary.contains("adopt"),
-        "(b) glossary must document Übernehmen / adopt"
-    );
-    for symbol in [
-        "`AdoptionCandidate`",
-        "`Backup::adopted_from`",
-        "`ResticSnapshot`",
-        "`RecoveryKitState`",
-        "`MetaDocument`",
-        "`MaintenanceSchedule`",
-    ] {
-        assert!(
-            glossary.contains(symbol),
-            "(b) glossary must document {symbol}"
-        );
-    }
 
     // (c) Source/SourceKind/SourceIdentity relocated out of excludes.rs to backup/source.rs;
     // Schedule/TimeOfDay/Weekday/NthWeekday/RunConditions relocated out of retention/policy.rs

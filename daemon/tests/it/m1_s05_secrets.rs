@@ -410,3 +410,124 @@ fn ac_m1_05_1_locked_collection_reports_prompt_required_until_the_prompt_is_acce
         },
     );
 }
+
+/// AC-M7-528-4 (b): typed `SecretStore` keys (`&DestinationId`, `&SecretKind`) preserve exact
+/// Secret Service D-Bus attributes (`application`, `target_id`, `kind`) across all five
+/// `SecretKind` variants, and `kestic secret get` preserves its documented exit codes (0 on hit,
+/// 1 on missing/invalid destination ID with empty stdout, 2 on unknown secret kind).
+#[test]
+fn ac_m7_528_4_b_secret_service_attributes_and_cli_exit_codes() {
+    run_isolated_test(
+        "ac_m7_528_4_b_secret_service_attributes_and_cli_exit_codes",
+        "KESTIC_M7_528_4B_INNER",
+        |_root| {
+            let store = common::isolated_secret_store();
+            let dest_id = DestinationId::parse("k7m2q3xb").expect("dest id");
+            let kinds = [
+                (SecretKind::Repo, "repo"),
+                (SecretKind::Rest, "rest"),
+                (SecretKind::S3AccessKey, "s3_access_key"),
+                (SecretKind::S3SecretKey, "s3_secret_key"),
+                (
+                    SecretKind::generic_env("B2_ACCOUNT_KEY").expect("valid generic env"),
+                    "env_B2_ACCOUNT_KEY",
+                ),
+            ];
+            let values: Vec<(SecretKind, &str, SecretValue)> = kinds
+                .into_iter()
+                .map(|(k, wire)| (k, wire, SecretValue::from_str_secret(strong_password())))
+                .collect();
+
+            for (kind, wire, val) in &values {
+                store
+                    .set_secret(&dest_id, kind, val)
+                    .expect("store typed secret");
+                assert_eq!(
+                    store.get_secret(&dest_id, kind).expect("read typed secret"),
+                    Some(val.clone()),
+                    "(b) typed SecretServiceStore round-trip for {wire}"
+                );
+            }
+
+            // Inspect raw `org.freedesktop.Secret.Service::SearchItems` attributes on the private bus.
+            block_on(async {
+                let conn = zbus::Connection::session().await.expect("session bus");
+                let service = zbus::Proxy::new(
+                    &conn,
+                    "org.freedesktop.secrets",
+                    "/org/freedesktop/secrets",
+                    "org.freedesktop.Secret.Service",
+                )
+                .await
+                .expect("secret service proxy");
+
+                for (_, wire, _) in &values {
+                    let mut attrs: HashMap<String, String> = HashMap::new();
+                    attrs.insert("application".to_string(), "net.daester.Kestic".to_string());
+                    attrs.insert("target_id".to_string(), dest_id.as_str().to_string());
+                    attrs.insert("kind".to_string(), (*wire).to_string());
+                    let (unlocked, locked): (Vec<OwnedObjectPath>, Vec<OwnedObjectPath>) = service
+                        .call("SearchItems", &(attrs,))
+                        .await
+                        .expect("SearchItems");
+                    assert_eq!(
+                        unlocked.len(),
+                        1,
+                        "(b) exact Secret Service item attributes for kind={wire} (locked={locked:?})"
+                    );
+                }
+            });
+
+            // `kestic secret get` exit code 0 for repo (default + explicit) and generic env kind.
+            let repo_out = kestic_cmd(&["secret", "get", dest_id.as_str()])
+                .output()
+                .expect("run kestic secret get repo");
+            assert_eq!(repo_out.status.code(), Some(0), "(b) repo exit 0");
+            assert_eq!(
+                repo_out.stdout,
+                values[0].2.as_str().expect("utf8").as_bytes(),
+                "(b) repo secret bytes"
+            );
+
+            let env_out = kestic_cmd(&["secret", "get", dest_id.as_str(), "env_B2_ACCOUNT_KEY"])
+                .output()
+                .expect("run kestic secret get env");
+            assert_eq!(env_out.status.code(), Some(0), "(b) generic env exit 0");
+            assert_eq!(
+                env_out.stdout,
+                values[4].2.as_str().expect("utf8").as_bytes(),
+                "(b) generic env secret bytes"
+            );
+
+            // Exit code 1 with empty stdout for unknown valid ID and non-Base32 ID.
+            for missing_id in ["zzzzzzzz", "not-a-valid-id"] {
+                let out = kestic_cmd(&["secret", "get", missing_id])
+                    .output()
+                    .expect("run kestic secret get missing");
+                assert_eq!(
+                    out.status.code(),
+                    Some(1),
+                    "(b) exit 1 for destination id {missing_id:?}"
+                );
+                assert!(
+                    out.stdout.is_empty(),
+                    "(b) empty stdout for destination id {missing_id:?}"
+                );
+            }
+
+            // Exit code 2 with empty stdout for unknown secret kind.
+            let bad_kind = kestic_cmd(&["secret", "get", dest_id.as_str(), "not_a_kind"])
+                .output()
+                .expect("run kestic secret get unknown kind");
+            assert_eq!(
+                bad_kind.status.code(),
+                Some(2),
+                "(b) exit 2 for unknown secret kind"
+            );
+            assert!(
+                bad_kind.stdout.is_empty(),
+                "(b) empty stdout for unknown secret kind"
+            );
+        },
+    );
+}

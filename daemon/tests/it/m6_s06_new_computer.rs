@@ -27,7 +27,7 @@ use kestic_core::keys::recovery_kit::new_kit_passphrase;
 use kestic_core::meta_snapshot::{MetaDocument, MetaKeys, parse_meta_document};
 use kestic_core::model::{
     ActiveRecoveryKit, Backup, BackupId, Destination, DestinationId, DestinationKind, KeyId,
-    KeyOwner, MaintenanceEntrySchedule, PendingKeyRemoval, RunStatus, Source,
+    KeyOwner, MaintenanceEntrySchedule, OfferToken, PendingKeyRemoval, RunStatus, Source,
 };
 use kestic_core::restic::quote_shell;
 use kestic_core::secrets::{SecretError, SecretKind, SecretStore, SecretValue};
@@ -2959,5 +2959,103 @@ fn assert_step_failure_with_token(
             .any(|c| c.contains("key remove")),
         "{}: (e) {case_name} never calls key remove",
         ctx.label
+    );
+}
+
+/// AC-M7-528-4 (c): `OldDailyKeyOffer` issues a valid `OfferToken`, `DismissOldDailyKeyOffer`
+/// succeeds idempotently on both valid and non-`OfferToken` strings, and `RemoveOldDailyKey`
+/// gives `ReadOnlyDestination` precedence over an invalid token.
+#[test]
+fn ac_m7_528_4_c_offer_token_read_only_precedence_and_idempotent_dismiss() {
+    run_isolated_test(
+        "ac_m7_528_4_c_offer_token_read_only_precedence_and_idempotent_dismiss",
+        "KESTIC_M7_528_4C_INNER",
+        |root| {
+            let variant = latest_variant();
+            let work = root.join("work");
+            let repo = work.join("repo");
+            let (keys_before, kit_id) =
+                init_repo_with_kit(&variant.bin, &repo, &DAILY_PW, Some(&KIT_PW), &work);
+            let kit_id = kit_id.expect("kit id");
+            let old_daily_id = keys_before.current().id.clone();
+
+            let src = small_tree(&work);
+            let b_meta = make_sample_backup(&local_dest("A", &repo).id, "mmmm4444", &src);
+            let meta = MetaDocument::new(
+                &b_meta,
+                MetaKeys {
+                    daily_key_id: Some(old_daily_id.clone()),
+                    recovery_key_id: Some(kit_id),
+                },
+            );
+            write_meta_snapshot_raw(
+                &variant.bin,
+                &repo,
+                &DAILY_PW,
+                "mmmm4444",
+                &meta.to_bytes(),
+                "2026-11-30 12:00:00",
+                &work,
+            );
+
+            let daemon = spawn_m3_daemon(
+                root,
+                M3DaemonOpts::on_request("C1", &variant.bus_name("S528_4C"), &variant.bin),
+            );
+            let dest = local_dest("OfferTokenRepo", &repo);
+            let connected = daemon
+                .client
+                .connect_destination(&dest, &KIT_PW, &BackendSecrets::default(), false)
+                .expect("connect with recovery passphrase");
+            let token = connected
+                .removal_token
+                .expect("(c) connect with recovery passphrase must emit a removal token");
+            assert!(
+                OfferToken::parse(&token).is_ok(),
+                "(c) removal token must be a valid OfferToken: {token:?}"
+            );
+
+            // Idempotent dismiss on the issued OfferToken (twice) and on an invalid token string.
+            daemon
+                .client
+                .dismiss_old_daily_key_offer(&token)
+                .expect("(c) first dismiss succeeds");
+            daemon
+                .client
+                .dismiss_old_daily_key_offer(&token)
+                .expect("(c) second dismiss is idempotent");
+            daemon
+                .client
+                .dismiss_old_daily_key_offer("tok")
+                .expect("(c) dismiss with non-OfferToken string is idempotent");
+
+            // Dismissed token can no longer remove the old daily key.
+            let after_dismiss = daemon
+                .client
+                .remove_old_daily_key(dest.id.as_str(), old_daily_id.as_str(), &token)
+                .expect_err("(c) dismissed token must be rejected");
+            assert_dbus_error_name(&after_dismiss, "net.daester.Kestic.Error.NotFound");
+
+            // Mark the destination read-only and verify `ReadOnlyDestination` beats an invalid token.
+            let config_path = daemon.config_path.clone();
+            daemon.stop();
+            let mut cfg = load_test_config(&config_path).expect("reload config");
+            cfg.destinations[0].read_only = true;
+            kestic_core::config::save_config(&config_path, &cfg).expect("save read_only");
+
+            let daemon_ro = spawn_m3_daemon(
+                root,
+                M3DaemonOpts {
+                    set_restic_provider: false,
+                    ..M3DaemonOpts::on_request("C1", &variant.bus_name("S528_4C_RO"), &variant.bin)
+                },
+            );
+            let ro_err = daemon_ro
+                .client
+                .remove_old_daily_key(dest.id.as_str(), old_daily_id.as_str(), "tok")
+                .expect_err("(c) read-only destination must reject remove_old_daily_key");
+            assert_dbus_error_name(&ro_err, "net.daester.Kestic.Error.ReadOnlyDestination");
+            daemon_ro.stop();
+        },
     );
 }

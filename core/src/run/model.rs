@@ -154,6 +154,46 @@ pub struct RunStats {
     pub snapshot_id: Option<SnapshotId>,
 }
 
+impl RunStats {
+    /// Parses `runs.stats_json` from SQLite while tolerating legacy rows whose `snapshot_id` was
+    /// rewritten with `"***REDACTED***"` by older Kestic versions (discarding that redacted text
+    /// to `None` instead of failing `RunHistory::list_runs`).
+    pub(crate) fn from_sqlite_json(raw: &str) -> Result<Self, serde_json::Error> {
+        #[derive(Default, Deserialize)]
+        #[serde(default)]
+        struct LegacyRunStats {
+            files_new: u64,
+            files_changed: u64,
+            files_unmodified: u64,
+            dirs_new: u64,
+            dirs_changed: u64,
+            dirs_unmodified: u64,
+            data_added: u64,
+            total_files_processed: u64,
+            total_bytes_processed: u64,
+            snapshot_id: Option<String>,
+        }
+        let legacy: LegacyRunStats = serde_json::from_str(raw)?;
+        let snapshot_id = match legacy.snapshot_id {
+            None => None,
+            Some(s) if s.trim().is_empty() || s.contains("***REDACTED***") => None,
+            Some(s) => Some(SnapshotId::parse(s).map_err(serde::de::Error::custom)?),
+        };
+        Ok(Self {
+            files_new: legacy.files_new,
+            files_changed: legacy.files_changed,
+            files_unmodified: legacy.files_unmodified,
+            dirs_new: legacy.dirs_new,
+            dirs_changed: legacy.dirs_changed,
+            dirs_unmodified: legacy.dirs_unmodified,
+            data_added: legacy.data_added,
+            total_files_processed: legacy.total_files_processed,
+            total_bytes_processed: legacy.total_bytes_processed,
+            snapshot_id,
+        })
+    }
+}
+
 /// Snapshots the retention of a maintenance run removed for one backup.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MaintenanceForget {

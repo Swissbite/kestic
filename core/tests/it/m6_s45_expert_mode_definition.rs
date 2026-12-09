@@ -50,3 +50,39 @@ fn ac_m6_01_13_glossary_defines_backup_password() {
         "(a) glossary must explain that Alltags-Passwort is Backup-Passwort"
     );
 }
+
+/// AC-M7-528-5 (b): glossary documents «Übernehmen» / «Take over» (`adopt`, `AdoptionCandidate`,
+/// `Backup::adopted_from`) and aligns code symbols for `ResticSnapshot`, `Maintenance`,
+/// `RecoveryKit`, `MetaSnapshot`, and `SecretKind::Repo`.
+#[test]
+fn ac_m7_528_5_b_glossary_entries_and_symbol_alignment() {
+    let glossary = read("docs/spec/glossary.md");
+    assert!(
+        glossary.contains("Übernehmen")
+            && glossary.contains("Take over")
+            && glossary.contains("`adopt`")
+            && glossary.contains("`AdoptionCandidate`")
+            && glossary.contains("`Backup::adopted_from`"),
+        "(b) glossary must document Übernehmen / Take over and adopt symbols"
+    );
+    assert!(
+        glossary.contains("`ResticSnapshot`") && glossary.contains("`SnapshotId`"),
+        "(b) glossary must align Snapshot with ResticSnapshot / SnapshotId"
+    );
+    assert!(
+        glossary.contains("`RecoveryKitState`") && glossary.contains("`ActiveRecoveryKit`"),
+        "(b) glossary must align RecoveryKit with RecoveryKitState / ActiveRecoveryKit"
+    );
+    assert!(
+        glossary.contains("`MetaDocument`") && glossary.contains("`RunKind::Meta`"),
+        "(b) glossary must align MetaSnapshot with MetaDocument / RunKind::Meta"
+    );
+    assert!(
+        glossary.contains("`MaintenanceSchedule`") && glossary.contains("`RunKind::Maintenance`"),
+        "(b) glossary must align Maintenance with MaintenanceSchedule / RunKind::Maintenance"
+    );
+    assert!(
+        glossary.contains("`SecretKind::Repo`"),
+        "(b) glossary must align saved password with SecretKind::Repo"
+    );
+}

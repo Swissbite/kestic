@@ -35,7 +35,7 @@ Verbindliche Begriffe für UI, Spec und Code. Nicht verwenden: «Profil», «Job
 | Fortschrittsanzeige | Progress view | – | Eintrag im Plasma-Benachrichtigungsbereich (FR-53) |
 | Passwortspeicher | Password store | `SecretStore` | Secret Service / KWallet |
 | Backup-Passwort | Backup password | – | Repository-Passwort für das Backup (in den Key-Stories auch «Alltags-Passwort» genannt) |
-| Gespeichertes Passwort | Saved password | `SECRET_KIND_REPO` | Repository-Passwort, das Kestic im Passwortspeicher hält (nicht «stored password») |
+| Gespeichertes Passwort | Saved password | `SecretKind::Repo` | Repository-Passwort, das Kestic im Passwortspeicher hält (nicht «stored password») |
 | Systemabschnitt | System Tray | – | Plasma-Bereich für Status-Symbole (StatusNotifierItem), in dem der Kestic-Tray-Eintrag erscheint |
 | Expertenmodus | Expert mode | `expert_mode` | – (ein einziger Schalter; Darstellungsart in-place; E16, K2). Einzige Definition, die Glossar, K2, die Frage beim Einschalten und «Kestic einrichten» wörtlich nennen: «restic-Syntax, restic-Begriffe, IDs und Tags, Expertenoptionen» |
 | Shell-Umgebung | Shell environment | `shell_environment` | `RESTIC_REPOSITORY`, `RESTIC_PASSWORD_COMMAND` und die Backend-Variablen eines Ziels als `export`-Zeilen nach einer Kommentarzeile (für eine eigene, neue Terminal-Sitzung) und einer Zeile `unset` für die Variablen, die Kestic für alle Ziel-Arten leert; Secrets über `kestic secret get` (FR-34, NFR-02) |

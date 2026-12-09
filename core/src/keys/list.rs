@@ -91,7 +91,7 @@ pub struct KeyOwner {
 }
 
 impl KeyOwner {
-    /// Creates a structured key owner; rejects `@` inside `host`.
+    /// Creates a structured key owner; rejects `@` inside `host` and empty/blank `user`+`host`.
     pub fn new(user: impl Into<String>, host: impl Into<String>) -> Result<Self, ModelError> {
         let user = user.into();
         let host = host.into();
@@ -99,6 +99,11 @@ impl KeyOwner {
             return Err(ModelError::InvalidDestination(format!(
                 "invalid key owner host '{host}': host must not contain '@'"
             )));
+        }
+        if user.trim().is_empty() && host.trim().is_empty() {
+            return Err(ModelError::InvalidDestination(
+                "invalid key owner: user and host must not both be empty".to_string(),
+            ));
         }
         Ok(Self { user, host })
     }
@@ -110,11 +115,6 @@ impl KeyOwner {
                 "invalid key owner '{raw}': expected 'user@host'"
             )));
         };
-        if user.trim().is_empty() && host.trim().is_empty() {
-            return Err(ModelError::InvalidDestination(
-                "invalid key owner: user and host must not both be empty".to_string(),
-            ));
-        }
         Self::new(user, host)
     }
 

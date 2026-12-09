@@ -548,8 +548,10 @@ fn validate_schedule_json_reply(schedule_json: &str) -> serde_json::Value {
 mod tests {
     use super::*;
 
+    /// AC-M7-528-2 (c): `validate_schedule_json` keeps reporting field `"start_date"` for invalid
+    /// `EveryNDays` draft dates while accepting valid `YYYY-MM-DD` dates.
     #[test]
-    fn validate_schedule_json_reports_start_date_field_for_invalid_every_n_days_start_date() {
+    fn ac_m7_528_2_c_validate_schedule_json_reports_start_date_field() {
         for bad_date in ["soon", ""] {
             let json = serde_json::json!({
                 "kind": "every_n_days",
