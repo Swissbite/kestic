@@ -41,15 +41,6 @@ Kirigami.ApplicationWindow {
         settingsHandbookUrlDialog.open();
     }
 
-    Shortcut {
-        objectName: "settingsHandbookShortcut"
-        sequence: "F1"
-        onActivated: {
-            const fallback = settingsWindow.appBackend.openHandbook();
-            if (fallback !== "") settingsWindow.openHandbookUrlDialog(fallback);
-        }
-    }
-
     HandbookUrlDialog {
         id: settingsHandbookUrlDialog
         objectName: "settingsHandbookUrlDialog"
@@ -187,6 +178,14 @@ Kirigami.ApplicationWindow {
     }
 
     function handleEscape() {
+        if (settingsHandbookUrlDialog.opened || settingsHandbookUrlDialog.visible) {
+            settingsHandbookUrlDialog.close();
+            return true;
+        }
+        if (settingsCommandDialog.opened || settingsCommandDialog.visible) {
+            settingsCommandDialog.close();
+            return true;
+        }
         if (resticSourceDialog.opened || resticSourceDialog.visible) {
             resticSourceDialog.close();
             return true;

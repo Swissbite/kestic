@@ -361,8 +361,10 @@ int scenario_handbook_f1(const Ctx& c) {
         QQuickItem* about_area = lookup(about, "aboutHandbookUrlTextArea");
         CHECK(18107, about_area != nullptr, "(c) aboutHandbookUrlTextArea missing");
         CHECK_EQ(18108, about_area->property("text").toString(), expected_url, "(c) about URL");
-        CHECK(18109, press_until(about, Qt::Key_Escape, [&] { return !about_dlg->property("opened").toBool(); }, 1000),
+        CHECK(18109, press_until(about, Qt::Key_Escape, [&] { return !about_dlg->property("opened").toBool() && !about_dlg->property("visible").toBool(); }, 2000),
               "(c) Escape did not close aboutHandbookUrlDialog");
+        about->requestActivate();
+        wait_until([&] { return about->isActive(); }, 1000);
         CHECK(18110, escape_about(w), "(c) Escape did not close aboutWindow");
         return 0;
     }
@@ -375,6 +377,7 @@ int scenario_handbook_f1(const Ctx& c) {
     CHECK(18062, wait_until([&] { return is_open(menu); }, 1000), "(a) menu did not open");
     QQuickItem* handbook_item = lookup(w, "handbookMenuItem");
     CHECK(18063, click_ui_item(w, handbook_item, "Handbook"), "(a) click Handbook failed");
+    CHECK(18062, wait_until([&] { return is_closed(menu); }, 1000), "(a) menu did not close");
     expected_count += 1;
     CHECK(18064, wait_until([&] { return read_url_log(log_path).size() == expected_count; }, 2000),
           "(a) Handbook menu item did not open URL");
@@ -438,6 +441,8 @@ int scenario_handbook_f1(const Ctx& c) {
     CHECK(18074, wait_until([&] { return read_url_log(log_path).size() == expected_count; }, 2000),
           "(b) F1 did not trigger in New Backup Wizard");
     CHECK_EQ(18075, read_url_log(log_path).constLast(), expected_url, "(b) F1 Wizard URL");
+    finish_incubation(w);
+    CHECK_RC(shot(w, c.out_path, 18112));
     return 0;
 }
 
@@ -487,10 +492,23 @@ int scenario_error_help_actions(const Ctx& c) {
     expected_count += 1;
     CHECK(18088, wait_until([&] { return read_url_log(log_path).size() == expected_count; }, 2000),
           "backupHelpAction did not log URL");
-    QQuickItem* backups_list = lookup(w, "backupsList");
-    CHECK(18114, backups_list != nullptr, "backupsList missing");
+    QQuickItem* backups_list = lookup(w, "backupsListView");
+    CHECK(18114, backups_list != nullptr, "backupsListView missing");
+    QList<QQuickItem*> backup_rows;
+    CHECK(18129, wait_until([&] {
+        backup_rows.clear();
+        if (auto* content = backups_list->property("contentItem").value<QQuickItem*>()) {
+            const auto children = content->childItems();
+            for (QQuickItem* child : children) {
+                if (child->objectName() == QLatin1String("backupListItem") && child->isVisible()) {
+                    backup_rows.append(child);
+                }
+            }
+        }
+        return backup_rows.size() >= 2;
+    }, 5000), "expected at least 2 backup rows");
     const QString first_url = read_url_log(log_path).constLast();
-    QMetaObject::invokeMethod(backups_list, "incrementCurrentIndex");
+    CHECK(18130, click_ui_item(w, backup_rows.at(1), "second backup row"), "click second backup row failed");
     expected_count += 1;
     CHECK(18115, wait_until([&] {
         backup_help = lookup<QObject>(w, "backupHelpAction");
@@ -508,29 +526,35 @@ int scenario_error_help_actions(const Ctx& c) {
     send_key(w, Qt::Key_4, Qt::AltModifier);
     CHECK(18118, wait_until([&] { return w->property("activeTab").toInt() == 2; }, 2000),
           "Alt+4 did not switch to Destinations");
-    QQuickItem* add_dest_btn = lookup(w, "addDestinationButton");
-    CHECK(18119, add_dest_btn != nullptr, "addDestinationButton missing");
-    CHECK(18120, click_ui_item(w, add_dest_btn, "Add Destination"), "click addDestinationButton failed");
+    QObject* add_dest_action = lookup<QObject>(w, "addDestinationHeaderAction");
+    CHECK(18119, add_dest_action != nullptr, "addDestinationHeaderAction missing");
+    CHECK(18120, QMetaObject::invokeMethod(add_dest_action, "trigger"), "trigger addDestinationHeaderAction failed");
     CHECK(18121, wait_until([&] { return w->property("inWizardLayer").toBool(); }, 2000),
           "AddDestinationWizard did not open");
-    QQuickItem* rest_card = lookup(w, "addDestTypeRest");
-    CHECK(18122, rest_card != nullptr, "addDestTypeRest card missing");
+    QQuickItem* rest_card = nullptr;
+    CHECK(18122, wait_until([&] {
+        return (rest_card = lookup(w, "wizDestTypeCard_rest")) != nullptr && rest_card->isVisible();
+    }, 3000), "wizDestTypeCard_rest card missing");
     CHECK(18123, click_ui_item(w, rest_card, "REST Server"), "click rest card failed");
+    QQuickItem* next_btn = lookup(w, "wizDestNextButton");
+    CHECK(18131, wait_until([&] { return next_btn != nullptr && next_btn->isEnabled(); }, 2000),
+          "wizDestNextButton not enabled");
+    CHECK(18132, click_ui_item(w, next_btn, "Next"), "click wizDestNextButton failed");
     QQuickItem* loc_field = nullptr;
     CHECK(18124, wait_until([&] {
-        loc_field = lookup(w, "addDestLocationField");
+        loc_field = lookup(w, "wizDestLocationField");
         return loc_field != nullptr && loc_field->isVisible();
-    }, 2000), "addDestLocationField not visible");
+    }, 3000), "wizDestLocationField not visible");
     loc_field->setProperty("text", QStringLiteral("https://127.0.0.1:1"));
-    QQuickItem* test_btn = lookup(w, "addDestTestConnectionButton");
-    CHECK(18125, test_btn != nullptr, "addDestTestConnectionButton missing");
+    QQuickItem* test_btn = lookup(w, "wizDestTestButton");
+    CHECK(18125, test_btn != nullptr, "wizDestTestButton missing");
     CHECK(18126, click_ui_item(w, test_btn, "Test Connection"), "click Test Connection failed");
     QObject* form_help = nullptr;
     CHECK(18090, wait_until([&] {
-        form_help = lookup<QObject>(w, "addDestHelpAction");
+        form_help = lookup<QObject>(w, "wizDestHelpAction");
         return form_help != nullptr && form_help->property("visible").toBool();
-    }, 10000), "addDestHelpAction not visible after failed connection test");
-    CHECK(18091, QMetaObject::invokeMethod(form_help, "trigger"), "trigger addDestHelpAction failed");
+    }, 10000), "wizDestHelpAction not visible after failed connection test");
+    CHECK(18091, QMetaObject::invokeMethod(form_help, "trigger"), "trigger wizDestHelpAction failed");
     expected_count += 1;
     CHECK(18092, wait_until([&] { return read_url_log(log_path).size() == expected_count; }, 2000),
           "addDestHelpAction did not log URL");

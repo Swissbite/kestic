@@ -921,13 +921,15 @@ fn update_refusal(outcome: DestinationUpdateOutcome) -> Option<ConnectionTestCod
     }
 }
 
-fn connection_test_code_from_dbus<T>(
-    result: &Result<Result<T, KesticDbusError>, String>,
-) -> &'static str {
+fn connection_test_code_from_dbus<T, E>(result: &Result<Result<T, E>, String>) -> &'static str
+where
+    E: Clone + Into<KesticDbusError>,
+{
     let Ok(Err(err)) = result else {
         return "";
     };
-    match err {
+    let dbus_err: KesticDbusError = err.clone().into();
+    match dbus_err {
         KesticDbusError::WrongPassword(_) => ConnectionTestCode::WrongPassword.as_str(),
         KesticDbusError::AuthFailed(_) => ConnectionTestCode::AuthFailed.as_str(),
         KesticDbusError::DestinationUnreachable(_) => {

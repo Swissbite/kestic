@@ -466,6 +466,13 @@ Kirigami.ApplicationWindow {
         onActivated: root.openNewBackupWizard(false)
     }
 
+    Shortcut {
+        objectName: "handbookShortcut"
+        sequence: "F1"
+        context: Qt.ApplicationShortcut
+        onActivated: root.openHandbook()
+    }
+
     function isMenuPopupFocused() { return hamburgerMenu.isMenuPopupFocused(); }
     function openMainMenu(button) { hamburgerMenu.openMainMenu(button); }
     function popupMenuAt(menu, anchor) { hamburgerMenu.popupMenuAt(menu, anchor); }

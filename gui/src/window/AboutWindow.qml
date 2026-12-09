@@ -39,6 +39,7 @@ Kirigami.ApplicationWindow {
 
     Shortcut {
         sequence: "Escape"
+        enabled: !aboutHandbookUrlDialog.opened && !aboutHandbookUrlDialog.visible
         onActivated: aboutWindow.close()
     }
 
@@ -51,15 +52,6 @@ Kirigami.ApplicationWindow {
     function openHandbookUrlDialog(url) {
         handbookUrlText = url;
         aboutHandbookUrlDialog.open();
-    }
-
-    Shortcut {
-        objectName: "aboutHandbookShortcut"
-        sequence: "F1"
-        onActivated: {
-            const fallback = aboutWindow.appBackend.openHandbook();
-            if (fallback !== "") aboutWindow.openHandbookUrlDialog(fallback);
-        }
     }
 
     HandbookUrlDialog {
