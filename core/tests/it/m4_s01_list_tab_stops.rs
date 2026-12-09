@@ -6,30 +6,12 @@
 //! AC-M4-01-7 (d) over every QML file, also the pages the GUI smoke does not open: every list
 //! is a `KeyboardList` (one Tab stop), and no row of a list is a Tab stop of its own.
 
+use kestic_test_support::source_texts::qml_files as load_qml_files;
 use kestic_test_support::workspace::workspace_root;
-use std::fs;
 
 /// The QML files of the GUI in all folders below `gui/src`, with their file names.
 fn qml_files() -> Vec<(String, String)> {
-    let mut dirs = vec![workspace_root().join("gui/src")];
-    let mut out: Vec<(String, String)> = Vec::new();
-    while let Some(dir) = dirs.pop() {
-        for entry in fs::read_dir(&dir).expect("read a QML directory") {
-            let path = entry.expect("entry").path();
-            if path.is_dir() {
-                dirs.push(path);
-            } else if path.extension().is_some_and(|x| x == "qml") {
-                let name = path
-                    .file_name()
-                    .expect("file name")
-                    .to_string_lossy()
-                    .into_owned();
-                out.push((name, fs::read_to_string(&path).expect("read qml")));
-            }
-        }
-    }
-    out.sort();
-    out
+    load_qml_files(&workspace_root())
 }
 
 /// The code of a QML line: trimmed, its string literals emptied and its `//` comment removed,

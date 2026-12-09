@@ -4,42 +4,17 @@
 //! M6-S23: the AppStream metainfo in the `.deb`, so that software centres such as Discover show
 //! name, developer and licence.
 
-use super::{deb_control, find_deb_package};
+use super::{deb_control, unpacked_deb_root};
 use kestic_test_support::metainfo::{SHIPPED, elements, text};
-use kestic_test_support::po::catalog;
-use kestic_test_support::tools::short_tempdir;
+use kestic_test_support::po::{catalog, translations};
 use kestic_test_support::workspace::workspace_root;
 use std::collections::HashMap;
 use std::fs;
-use std::path::PathBuf;
 use std::process::Command;
-
-/// Unpacks the `.deb` into a fresh temp directory; returns it and the unpacked root.
-fn unpack_deb(tag: &str) -> (tempfile::TempDir, PathBuf) {
-    let unpacked = short_tempdir(tag);
-    let root = unpacked.path().join("root");
-    let status = Command::new("dpkg-deb")
-        .arg("-x")
-        .arg(find_deb_package())
-        .arg(&root)
-        .status()
-        .expect("run dpkg-deb -x");
-    assert!(status.success(), "dpkg-deb -x failed");
-    (unpacked, root)
-}
 
 fn shipped_metainfo(root: &std::path::Path) -> String {
     fs::read_to_string(root.join(SHIPPED))
         .unwrap_or_else(|e| panic!("(a) the .deb has no /{SHIPPED}: {e}"))
-}
-
-/// The German catalog: English msgid → German translation.
-fn german() -> HashMap<String, String> {
-    catalog(&workspace_root())
-        .into_iter()
-        .filter(|e| !e.plural)
-        .map(|e| (e.msgid().to_owned(), e.german()[0].clone()))
-        .collect()
 }
 
 /// Every untranslated `<tag>` in `xml` is followed by its German translation from the catalog.
@@ -73,8 +48,8 @@ fn without_developer(xml: &str) -> String {
 /// bug tracker and help and the content rating.
 #[test]
 fn ac_m6_23_1_deb_ships_appstream_metainfo() {
-    let (_unpacked, root) = unpack_deb("kestic-m6-s23-content");
-    let xml = shipped_metainfo(&root);
+    let root = unpacked_deb_root();
+    let xml = shipped_metainfo(root);
     let desktop = "net.daester.Kestic.desktop";
     assert!(
         root.join("usr/share/applications").join(desktop).is_file(),
@@ -86,7 +61,7 @@ fn ac_m6_23_1_deb_ships_appstream_metainfo() {
         "(a) component ID = ID of the .desktop file"
     );
 
-    let catalog = german();
+    let catalog = translations(&catalog(&workspace_root()));
     let component_name = without_developer(&xml);
     assert_eq!(
         text(&component_name, "name").as_deref(),
@@ -172,7 +147,7 @@ fn ac_m6_23_1_deb_ships_appstream_metainfo() {
 /// warning. Without network, so the result does not depend on the website being reachable.
 #[test]
 fn ac_m6_23_2_shipped_metainfo_validates_without_warnings() {
-    let (_unpacked, root) = unpack_deb("kestic-m6-s23-validate");
+    let root = unpacked_deb_root();
     let out = Command::new("appstreamcli")
         .args(["validate", "--no-net", "--no-color"])
         .arg(root.join(SHIPPED))
@@ -204,8 +179,8 @@ fn ac_m6_23_3_deb_has_release_of_its_version() {
         .and_then(|v| v.trim().strip_suffix("-1"))
         .expect("package version with revision -1")
         .to_owned();
-    let (_unpacked, root) = unpack_deb("kestic-m6-s23-release");
-    let releases = elements(&shipped_metainfo(&root), "release");
+    let root = unpacked_deb_root();
+    let releases = elements(&shipped_metainfo(root), "release");
     assert_eq!(releases.len(), 1, "(b) exactly one release entry");
     assert_eq!(
         releases[0].attr("version"),
@@ -231,8 +206,8 @@ fn ac_m6_23_4_deb_screenshots_are_assets_of_its_own_release() {
         .and_then(|v| v.trim().strip_suffix("-1"))
         .expect("package version with revision -1")
         .to_owned();
-    let (_unpacked, root) = unpack_deb("kestic-m6-s23-screenshots");
-    let images = elements(&shipped_metainfo(&root), "image");
+    let root = unpacked_deb_root();
+    let images = elements(&shipped_metainfo(root), "image");
     let integration_pre_release = version.split_once("~m").is_some_and(|(_, rest)| {
         rest.split('.')
             .all(|p| p.bytes().all(|b| b.is_ascii_digit()))

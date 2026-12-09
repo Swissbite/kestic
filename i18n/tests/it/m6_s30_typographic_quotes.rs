@@ -7,35 +7,8 @@
 //! guillemets (‹› / «») or ASCII quotes/apostrophes outside code or path tokens.
 
 use kestic_test_support::po::catalog;
+use kestic_test_support::source_texts::ascii_quoted;
 use kestic_test_support::workspace::workspace_root;
-
-/// The spans of `text` quoted with ASCII apostrophes: an apostrophe that does not follow a letter
-/// or digit opens, the next apostrophe that is not followed by a letter or digit closes.
-fn ascii_quoted(text: &str) -> Vec<String> {
-    let chars: Vec<char> = text.chars().collect();
-    let mut found = Vec::new();
-    let mut i = 0;
-    while i < chars.len() {
-        let opens = chars[i] == '\''
-            && (i == 0 || !chars[i - 1].is_alphanumeric())
-            && chars.get(i + 1).is_some_and(|c| !c.is_whitespace());
-        if opens {
-            let close = (i + 1..chars.len()).find(|&j| {
-                chars[j] == '\''
-                    && (chars.get(j + 1).is_none_or(|c| !c.is_alphanumeric())
-                        || (chars.get(j + 1) == Some(&'s')
-                            && chars.get(j + 2).is_none_or(|c| !c.is_alphanumeric())))
-            });
-            if let Some(j) = close {
-                found.push(chars[i..=j].iter().collect());
-                i = j + 1;
-                continue;
-            }
-        }
-        i += 1;
-    }
-    found
-}
 
 /// Returns whether a whitespace-delimited token looks like a shell command, file path, or CLI flag
 /// where a literal ASCII apostrophe or quote may appear.

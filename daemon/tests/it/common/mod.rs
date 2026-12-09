@@ -9,6 +9,9 @@ pub mod m4_restore;
 pub mod po_translator;
 pub mod release;
 pub mod revision;
+pub mod smoke_rig;
+
+pub use smoke_rig::{ResticRig, execute_backup, latest_restic, restic_cache_dir};
 
 pub use kestic_test_support::bus::PrivateDbusGuard;
 pub use kestic_test_support::restic_versions::{self, VersionDependent};

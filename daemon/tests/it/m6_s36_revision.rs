@@ -578,7 +578,7 @@ fn ac_m6_36_7_e_9_d_credentials_of_a_rest_destination() {
                     .map(|s| s.as_str().expect("utf-8").to_string())
             };
 
-            // AC-7 (e): the same destination with credentials entered again.
+            // AC-M6-36-7 (e): the same destination with credentials entered again.
             let before = destination_revision(client, &dest);
             let result = client
                 .update_destination(
@@ -605,7 +605,7 @@ fn ac_m6_36_7_e_9_d_credentials_of_a_rest_destination() {
                 "AC-M6-36-7 (e)"
             );
 
-            // AC-9 (d): a refused save writes none of its credentials.
+            // AC-M6-36-9 (d): a refused save writes none of its credentials.
             rig.wrapper.hold("cat");
             let bus = rig.variant.bus_name("S36R7E");
             let attempt = saved;

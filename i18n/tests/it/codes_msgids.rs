@@ -20,18 +20,9 @@ use kestic_i18n::messages::{
     overall_headline, overall_subtitle, restored_message, sftp_not_writable_message,
     unmet_conditions_message,
 };
-use kestic_test_support::po::catalog;
+use kestic_test_support::po::{catalog, translations};
 use kestic_test_support::workspace::workspace_root;
-use std::collections::{BTreeSet, HashMap};
-
-/// msgid -> German translation of the singular catalog entries.
-fn german_catalog() -> HashMap<String, String> {
-    catalog(&workspace_root())
-        .into_iter()
-        .filter(|e| !e.plural)
-        .map(|e| (e.msgid().to_string(), e.german()[0].clone()))
-        .collect()
-}
+use std::collections::BTreeSet;
 
 /// Distinct `%1`..`%9` placeholders of a template.
 fn placeholders(template: &str) -> BTreeSet<u32> {
@@ -257,7 +248,7 @@ fn overall_messages() -> Vec<(String, Message)> {
 /// and arguments agree on the placeholders.
 #[test]
 fn every_code_maps_to_a_translated_msgid() {
-    let catalog = german_catalog();
+    let catalog = translations(&catalog(&workspace_root()));
     let messages = all_messages();
     assert!(
         messages.len() > 100,

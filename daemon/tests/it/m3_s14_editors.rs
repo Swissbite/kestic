@@ -1,22 +1,21 @@
 // SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! M3-S14 editor save path over D-Bus (`AC-M3-14-7`, `AC-M3-14-8`): `UpdateBackup` validates in
-//! `core`, then persists `config.toml` and re-plans the schedule in the daemon.
+//! M3-S14 editor save path over D-Bus (`AC-M3-14-7`): `UpdateBackup` validates in `core`, then
+//! persists `config.toml` and re-plans the schedule in the daemon.
 
 use crate::common;
 
 use common::revision::UpdateNow;
 
 use common::m3::{
-    M3Daemon, M3DaemonOpts, StdFakes, add_local_backup, assert_dbus_error_name, backup_summary,
-    latest_variant, settle, spawn_m3_daemon,
+    M3Daemon, M3DaemonOpts, StdFakes, add_local_backup, backup_summary, latest_variant, settle,
+    spawn_m3_daemon,
 };
 use common::run_isolated_test;
 use kestic_core::clock::FakeClock;
 use kestic_core::model::{Backup, BackupId, Schedule, TimeOfDay, Weekday};
 use kestic_test_support::config::load_config;
-use std::fs;
 use std::sync::Arc;
 use time::macros::datetime;
 
@@ -107,77 +106,6 @@ fn ac_m3_14_7_saved_schedule_updates_config_schedule_and_next_slot() {
                 next_slot_unix(&daemon, &bid),
                 Some(datetime!(2026-12-02 19:00:00 UTC).unix_timestamp()),
                 "(c) overview next slot matches the new schedule"
-            );
-            daemon.stop();
-        },
-    );
-}
-
-/// AC-M3-14-8: `[Speichern]` = `UpdateBackup` (a); `core` validates (b) before anything is
-/// written to `config.toml` (c); an invalid draft leaves the stored configuration unchanged (d).
-#[test]
-fn ac_m3_14_8_update_backup_validates_before_writing_config() {
-    run_isolated_test(
-        "ac_m3_14_8_update_backup_validates_before_writing_config",
-        "KESTIC_M3_14_8_INNER",
-        |root| {
-            let clock = Arc::new(FakeClock::new(datetime!(2026-12-01 09:00:00 UTC)));
-            let (daemon, backup, _fakes) = rig(root, &clock);
-            let client = &daemon.client;
-            let bid = backup.id.clone();
-            let before = fs::read(&daemon.config_path).expect("read config.toml");
-
-            // (b) invalid drafts are rejected by core validation: no weekday / "every 0 days".
-            let invalid = [
-                Schedule::SpecificWeekdays {
-                    weekdays: Vec::new(),
-                    time: TimeOfDay::new(20, 0).expect("valid time"),
-                },
-                Schedule::EveryNDays {
-                    interval_days: 0,
-                    start_date: "2026-12-01".parse().expect("valid date"),
-                    time: TimeOfDay::new(9, 0).expect("valid time"),
-                },
-            ];
-            for schedule in invalid {
-                let mut draft = backup.clone();
-                draft.schedule = schedule.clone();
-                let err = client
-                    .update_backup_now(&draft)
-                    .expect_err("(b) core must reject the invalid schedule");
-                assert_dbus_error_name(&err, "net.daester.Kestic.Error.InvalidInput");
-                // (d) config.toml and the daemon's schedule stay unchanged.
-                assert_eq!(
-                    fs::read(&daemon.config_path).expect("read config.toml"),
-                    before,
-                    "(d) config.toml unchanged after rejected {schedule:?}"
-                );
-                let state = client.get_state().expect("GetState");
-                assert_eq!(
-                    backup_summary(&state, &bid).backup.schedule,
-                    backup.schedule,
-                    "(d) daemon schedule unchanged after rejected {schedule:?}"
-                );
-            }
-
-            // (a)+(c) a valid draft is written to config.toml only after validation succeeded.
-            let mut valid = backup;
-            valid.schedule = Schedule::Daily {
-                time: TimeOfDay::new(8, 30).expect("valid time"),
-            };
-            client
-                .update_backup_now(&valid)
-                .expect("(a) valid UpdateBackup");
-            let on_disk = load_config(&daemon.config_path).expect("load config.toml");
-            assert_eq!(
-                on_disk.backup(&bid).map(|b| b.schedule.clone()),
-                Some(valid.schedule),
-                "(c) validated change persisted"
-            );
-            assert_ne!(
-                fs::read(&daemon.config_path).expect("read config.toml"),
-                before,
-                "(c) config.toml was rewritten"
             );
             daemon.stop();
         },

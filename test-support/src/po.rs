@@ -57,7 +57,7 @@ fn unquote(quoted: &str) -> String {
 
 /// The entries of the PO text `text` in file order, without the header (the entry with an
 /// empty msgid).
-pub fn parse_po(text: &str) -> Vec<PoEntry> {
+fn parse_po(text: &str) -> Vec<PoEntry> {
     let mut out = Vec::new();
     let mut texts: Vec<String> = Vec::new();
     let mut plural = false;

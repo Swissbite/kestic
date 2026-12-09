@@ -34,11 +34,7 @@ impl DaemonCore {
     /// Refreshes availability if `force == true` or > 60 s elapsed since last check.
     pub fn refresh_availability_if_needed(&mut self, force: bool) -> AvailabilitySnapshotDto {
         let now = self.clock.now_utc();
-        let should_run = force
-            || match self.probes.last_availability_check {
-                None => true,
-                Some(prev) => (now - prev) > time::Duration::seconds(AVAILABILITY_CACHE_TTL_SECS),
-            };
+        let should_run = self.probes.availability_refresh_due(now, force);
 
         if should_run {
             let now_unix = now.unix_timestamp();
@@ -51,7 +47,6 @@ impl DaemonCore {
                 .filter(|d| !d.kind.needs_restic_preflight())
             {
                 let res = reachability(preflight_check_destination(dest, DEFAULT_CONNECT_TIMEOUT));
-                self.probes.availability_probe_count += 1;
                 let dto = DestinationAvailabilityDto::from_probe(&dest.id, &res, now_unix);
                 self.probes.dest_availability.insert(dest.id.clone(), dto);
             }
@@ -317,14 +312,12 @@ pub(crate) fn refresh_availability_unlocked(
     }
 
     let mut guard = shared.lock_unpoisoned();
-    let dest_count = dest_updates.len() as u64;
     for (id, dto) in dest_updates {
         guard.probes.dest_availability.insert(id, dto);
     }
     for (id, status) in source_updates {
         guard.probes.source_availability.insert(id, status);
     }
-    guard.probes.availability_probe_count += dest_count;
     guard.probes.last_availability_check = Some(now);
     let snapshot = guard.current_availability_snapshot();
     if !restic_checks.is_empty() && !guard.probes.restic_availability_in_flight {
@@ -363,7 +356,6 @@ fn spawn_restic_availability_checks(
         let publication = {
             let mut guard = shared.lock_unpoisoned();
             guard.probes.restic_availability_in_flight = false;
-            guard.probes.availability_probe_count += updates.len() as u64;
             for (dest, dto) in destinations.iter().zip(updates) {
                 // A run that started meanwhile has its own, newer result.
                 if !destination_in_use(&guard, &dest.id) {

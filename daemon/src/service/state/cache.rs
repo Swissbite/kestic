@@ -5,7 +5,7 @@
 //! state, runs, unreadable items, stale locks, missing snapshots, global pause, and availability /
 //! restic-secret probe results.
 
-use super::{BLOCKING_PROBE_RETRY_SECS, DaemonCore, ProbeTuple};
+use super::{AVAILABILITY_CACHE_TTL_SECS, BLOCKING_PROBE_RETRY_SECS, DaemonCore, ProbeTuple};
 use crate::dbus_api::DestinationAvailabilityDto;
 use kestic_core::config::AppConfig;
 use kestic_core::model::{BackupId, DestinationId, Run, RunId, RunStatus};
@@ -282,7 +282,6 @@ pub(in crate::service) struct ProbeCache {
     pub(in crate::service) last_availability_check: Option<OffsetDateTime>,
     pub(in crate::service) dest_availability: HashMap<DestinationId, DestinationAvailabilityDto>,
     pub(in crate::service) source_availability: HashMap<BackupId, SourceCheckResult>,
-    pub(in crate::service) availability_probe_count: u64,
     pub(in crate::service) availability_probe_in_flight: bool,
     /// The background check of the destinations only restic can reach is running.
     pub(in crate::service) restic_availability_in_flight: bool,
@@ -301,7 +300,6 @@ impl ProbeCache {
             last_availability_check: None,
             dest_availability: HashMap::new(),
             source_availability: HashMap::new(),
-            availability_probe_count: 0,
             availability_probe_in_flight: false,
             restic_availability_in_flight: false,
             availability_probe_started_at: None,
@@ -323,6 +321,20 @@ impl ProbeCache {
             None
         };
         self.cached_probe = probe;
+    }
+
+    /// Whether an availability probe should run at `now` (`force` or strictly past
+    /// [`AVAILABILITY_CACHE_TTL_SECS`] since `last_availability_check`).
+    pub(in crate::service) fn availability_refresh_due(
+        &self,
+        now: OffsetDateTime,
+        force: bool,
+    ) -> bool {
+        force
+            || match self.last_availability_check {
+                None => true,
+                Some(prev) => (now - prev) > Duration::seconds(AVAILABILITY_CACHE_TTL_SECS),
+            }
     }
 
     /// Whether scheduled starts must wait because the last probe found a blocking state and its

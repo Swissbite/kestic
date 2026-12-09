@@ -92,8 +92,9 @@ fn recorded_kit_id(config_path: &Path, dest: &Destination) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// AC-M6-02-1 (a), (b): a new repository (`init`) finished with the kit step has two keys, and
-/// the config holds the ID of the recovery key, which is not the key of the saved password.
+/// AC-M6-02-1 (a), (b) & AC-M6-02-3 (a): a new repository (`init`) finished with the kit step has
+/// two keys, the config holds the ID of the recovery key (not the saved password's key), and the
+/// kit passphrase opens the repository on its own (`restic snapshots` exits 0).
 #[test]
 fn ac_m6_02_1_new_repository_gets_a_recovery_key() {
     run_isolated_test(
@@ -127,6 +128,12 @@ fn ac_m6_02_1_new_repository_gets_a_recovery_key() {
                     listed.current().id.as_str(),
                     kit_id.as_str(),
                     "(b) {label}: the recorded key is not the saved password's key"
+                );
+                let out = restic(&variant.bin, &repo, &passphrase, &["snapshots"], &work);
+                assert_eq!(
+                    out.status.code(),
+                    Some(0),
+                    "AC-M6-02-3 (a) {label}: kit passphrase opens repository (snapshots exit 0)"
                 );
                 daemon.stop();
             }
@@ -169,37 +176,6 @@ fn ac_m6_02_2_connected_repository_gets_a_recovery_key() {
                     Some(added[0].id.as_str()),
                     "(a) {label}: the added key is the recorded recovery key"
                 );
-                daemon.stop();
-            }
-        },
-    );
-}
-
-/// AC-M6-02-3 (a): the passphrase of the kit opens the repository on its own: `restic snapshots`
-/// with it in a password file exits 0.
-#[test]
-fn ac_m6_02_3_passphrase_opens_the_repository() {
-    run_isolated_test(
-        "ac_m6_02_3_passphrase_opens_the_repository",
-        "KESTIC_M6_02B_OPENS_INNER",
-        |root| {
-            for variant in restic_variants_latest() {
-                let label = variant.label;
-                let sub = variant.sub("M6B3");
-                let daemon = spawn_m3_daemon(
-                    root,
-                    M3DaemonOpts::on_request(&sub, &variant.bus_name("M6B3"), &variant.bin),
-                );
-                let work = root.join(&sub);
-                let repo = work.join("repo");
-                let tpl = copy_template_repo(&variant.bin, &repo);
-                let passphrase = new_kit_passphrase().expect("passphrase");
-                let dest = local("Opens", &repo);
-                let outcome =
-                    finish_wizard(&daemon.client, &dest, "connect", &tpl.password, &passphrase);
-                assert!(matches!(outcome, KitActivation::Active), "{label}: active");
-                let out = restic(&variant.bin, &repo, &passphrase, &["snapshots"], &work);
-                assert_eq!(out.status.code(), Some(0), "(a) {label}: snapshots exit 0");
                 daemon.stop();
             }
         },

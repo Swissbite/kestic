@@ -317,3 +317,125 @@ fn ac_511_3_add_password_login_and_offer_validation() {
         Err(OfferValidationError::ReadOnlyDestination)
     );
 }
+
+fn assert_typographic_quotes(label: &str, msg: &str) {
+    let ascii = kestic_test_support::source_texts::ascii_quoted(msg);
+    assert!(
+        ascii.is_empty(),
+        "{label}: expected no ASCII quotes, found {} span(s)",
+        ascii.len()
+    );
+    assert!(
+        msg.contains('‘') && msg.contains('’'),
+        "{label}: expected typographic ‘…’ quotes"
+    );
+}
+
+/// AC-M6-30-3 (a): destination validation errors in `core` (local, S3, SFTP, generic) surfaced
+/// verbatim to the user use typographic ‘…’ quotes instead of ASCII `'...'`.
+#[test]
+fn ac_m6_30_3_core_destination_validation_errors_quote_typographically() {
+    use crate::destination::generic::GenericInputError;
+    use crate::destination::s3;
+    use crate::destination::sftp::{self, KnownHostsPaths};
+    use std::ffi::{OsStr, OsString};
+    use std::os::unix::ffi::OsStringExt;
+
+    let relative = Destination::new(
+        "local",
+        DestinationKind::Local {
+            path: PathBuf::from("relative/path"),
+        },
+    )
+    .expect_err("relative path must fail")
+    .to_string();
+    assert_typographic_quotes("local relative path", &relative);
+
+    let non_utf8 = Destination::new(
+        "local",
+        DestinationKind::Local {
+            path: PathBuf::from(OsString::from_vec(b"/tmp/bad\xff".to_vec())),
+        },
+    )
+    .expect_err("non-UTF-8 path must fail")
+    .to_string();
+    assert_typographic_quotes("local non-UTF-8 path", &non_utf8);
+
+    let s3_bucket = s3::validate("https://s3.example.com", "BAD_BUCKET", None)
+        .expect_err("invalid S3 bucket must fail")
+        .to_string();
+    assert_typographic_quotes("s3 bucket", &s3_bucket);
+
+    let s3_dotdot = s3::check_path("a/../b")
+        .expect_err("dotdot S3 path must fail")
+        .to_string();
+    assert_typographic_quotes("s3 dotdot", &s3_dotdot);
+
+    let s3_hash = s3::check_path("a#b")
+        .expect_err("hash in S3 path must fail")
+        .to_string();
+    assert_typographic_quotes("s3 hash", &s3_hash);
+
+    let s3_region = s3::validate_region(Some("us east"))
+        .expect_err("space in S3 region must fail")
+        .to_string();
+    assert_typographic_quotes("s3 region", &s3_region);
+
+    let sftp_host = sftp::validate("bad host!", 22, "alice", "/srv/backup")
+        .expect_err("invalid SFTP host must fail")
+        .to_string();
+    assert_typographic_quotes("sftp host", &sftp_host);
+
+    let sftp_user = sftp::validate("example.com", 22, "-alice", "/srv/backup")
+        .expect_err("invalid SFTP user must fail")
+        .to_string();
+    assert_typographic_quotes("sftp user", &sftp_user);
+
+    let sftp_tilde = sftp::check_path("~/backup")
+        .expect_err("tilde SFTP path must fail")
+        .to_string();
+    assert_typographic_quotes("sftp tilde", &sftp_tilde);
+
+    let sftp_unquotable = KnownHostsPaths::from_vars(Some(OsStr::new("/tmp/a\"b")), None)
+        .expect_err("quote in HOME must fail")
+        .to_string();
+    assert_typographic_quotes("sftp unquotable", &sftp_unquotable);
+
+    let generic_errors = [
+        (
+            "generic scheme",
+            GenericInputError::UnsupportedScheme("ftp:x".into()),
+        ),
+        (
+            "generic missing address",
+            GenericInputError::MissingAddress("b2:".into()),
+        ),
+        (
+            "generic option address",
+            GenericInputError::OptionLikeAddress("b2:-opt".into()),
+        ),
+        (
+            "generic reserved var",
+            GenericInputError::ReservedVariable("PATH".into()),
+        ),
+        (
+            "generic duplicate var",
+            GenericInputError::DuplicateVariable("FOO".into()),
+        ),
+        (
+            "generic secret value",
+            GenericInputError::SecretValueStored("B2_KEY".into()),
+        ),
+        (
+            "generic secret url",
+            GenericInputError::SecretInUrl("pass".into()),
+        ),
+        (
+            "generic nul value",
+            GenericInputError::NulInValue("FOO".into()),
+        ),
+    ];
+    for (label, err) in generic_errors {
+        assert_typographic_quotes(label, &err.to_string());
+    }
+}

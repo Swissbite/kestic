@@ -43,16 +43,16 @@ pub enum VersionDependent {
 }
 
 /// Overrides the selection: every test runs against both versions when set to `1`.
-pub const ALL_VERSIONS_VAR: &str = "KESTIC_TEST_ALL_RESTIC_VERSIONS";
+const ALL_VERSIONS_VAR: &str = "KESTIC_TEST_ALL_RESTIC_VERSIONS";
 
 /// Label of the minimum version in test messages.
-pub const LABEL_0_18: &str = "restic-0.18.0";
+const LABEL_0_18: &str = "restic-0.18.0";
 
 /// Label of the current version in test messages.
 pub const LABEL_LATEST: &str = "restic-latest";
 
 /// `(label, path)` of the current restic only, or of both versions when
-/// [`ALL_VERSIONS_VAR`] is `1`.
+/// `KESTIC_TEST_ALL_RESTIC_VERSIONS` is `1`.
 pub fn latest() -> Vec<(&'static str, PathBuf)> {
     if all_versions_requested() {
         both()

@@ -89,3 +89,19 @@ fn restore_lines_are_parsed() {
     assert_eq!(st.bytes_done, Some(5));
     assert_eq!(parse_restore_line("noise"), RestoreLine::Other);
 }
+
+/// AC-M4-05-17 (a): `..`, relative, empty, and NUL-bearing paths are rejected before restic runs.
+#[test]
+fn ac_m4_05_17_a_invalid_paths_are_refused() {
+    use crate::snapshot::ls::normalize_snapshot_path;
+    for bad in ["/src/../x", "rel/x", "", "/src/a\0b"] {
+        assert!(
+            normalize_selection(&[bad.to_string()]).is_err(),
+            "(a) selection must reject {bad:?}"
+        );
+        assert!(
+            normalize_snapshot_path(bad).is_err(),
+            "(a) target/folder must reject {bad:?}"
+        );
+    }
+}

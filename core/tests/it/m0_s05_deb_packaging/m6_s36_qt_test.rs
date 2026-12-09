@@ -4,7 +4,7 @@
 //! M6-S36: Qt Test sends the smoke's input events and is linked only by the test harness, never
 //! by the `kestic` in the `.deb`.
 
-use super::{control_field, extract_shipped_binary, find_deb_package};
+use super::{control_field, find_deb_package, shipped_binary};
 use kestic_test_support::workspace::find_kestic_binary;
 use std::path::Path;
 use std::process::Command;
@@ -51,7 +51,7 @@ fn ac_m6_36_6_b_test_harness_binary_links_qt_test() {
 /// depend on it.
 #[test]
 fn ac_m6_36_6_c_d_deb_without_qt_test() {
-    let (_extracted, shipped) = extract_shipped_binary("kestic-m6-s36-qt-test");
+    let shipped = shipped_binary();
     let needed = needed_libraries(&shipped);
     for lib in ["libQt6Core", "libQt6Quick"] {
         assert!(

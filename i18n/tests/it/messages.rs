@@ -791,3 +791,193 @@ fn issue_482_interruption_reason_maps_to_shared_messages() {
         "Interrupted because Kestic was stopped"
     );
 }
+
+/// AC-M6-11-3 (a): runs (`error_kind`), connection tests, failed D-Bus calls (kit steps, starts)
+/// and the status bar share one spec wording for a locked password store in English and German.
+#[test]
+fn ac_m6_11_3_a_locked_password_store_text_everywhere() {
+    use kestic_test_support::po::{catalog, translations};
+    use kestic_test_support::workspace::workspace_root;
+
+    const EN: &str =
+        "The password store (KWallet) is locked. Kestic cannot access the destinations.";
+    const DE: &str =
+        "Der Passwortspeicher (KWallet) ist gesperrt. Kestic kann nicht auf die Ziele zugreifen.";
+    let de = translations(&catalog(&workspace_root()));
+
+    let run = ErrorKind::SecretStoreLocked.message(None, false);
+    let UiText::Message(test) = ConnectionTestCode::SecretStoreLocked.text("raw detail") else {
+        panic!("(a) connection test shows the raw detail instead of the text");
+    };
+    let call = ServiceErrorCode::SecretStoreLocked.message();
+    let bar = BlockingKind::SecretStoreLocked.message(None);
+
+    for (label, msg) in [
+        ("run", run),
+        ("connection test", test),
+        ("failed call", call),
+        ("status bar", bar),
+    ] {
+        assert_eq!(msg.english(), EN, "(a) {label} text, English");
+        assert_eq!(
+            de.get(msg.msgid).map(String::as_str),
+            Some(DE),
+            "(a) {label} text, German"
+        );
+    }
+}
+
+/// AC-M6-20-1 (b), AC-M6-20-2 (b), AC-M6-20-3 (a)/(b): dedicated wording and German catalog
+/// translations for `NotWritable`, SSH config/name/path connection-test codes, and
+/// `SftpUnavailable` (distinct from `Internal` / `DestinationUnreachable` and never leaking raw
+/// restic output).
+#[test]
+fn ac_m6_20_codes_distinct_wording_de_and_en() {
+    use kestic_test_support::po::{catalog, translations};
+    use kestic_test_support::workspace::workspace_root;
+
+    let de = translations(&catalog(&workspace_root()));
+
+    let not_writable = ServiceErrorCode::NotWritable.message();
+    assert_eq!(
+        not_writable.english(),
+        "The folder is not writable.",
+        "AC-M6-20-1 (b) English"
+    );
+    assert_eq!(
+        de.get(not_writable.msgid).map(String::as_str),
+        Some("Der Ordner ist nicht beschreibbar."),
+        "AC-M6-20-1 (b) German"
+    );
+    assert_ne!(
+        not_writable.msgid,
+        ServiceErrorCode::Internal.message().msgid,
+        "AC-M6-20-1 (b) distinct from Internal"
+    );
+    let gui_delete = "Kestic cannot delete the restic it manages: its folder is not writable.";
+    assert_eq!(
+        de.get(gui_delete).map(String::as_str),
+        Some(
+            "Kestic kann das von ihm verwaltete restic nicht löschen: Der Ordner ist nicht beschreibbar."
+        ),
+        "AC-M6-20-1 (b) German text in the GUI"
+    );
+
+    let UiText::Message(name) =
+        connection_test_text(false, Some(ConnectionTestCode::UnusableSshName), "nas*.lan")
+    else {
+        panic!("AC-M6-20-2 (b) UnusableSshName must produce a message");
+    };
+    assert!(
+        name.english().contains("‘nas*.lan’"),
+        "AC-M6-20-2 (b) unusable name substitutes host: {}",
+        name.english()
+    );
+    assert!(
+        de.get(name.msgid).is_some_and(|t| t.contains("«%1»")),
+        "AC-M6-20-2 (b) German unusable name placeholder"
+    );
+
+    let UiText::Message(path) = connection_test_text(
+        false,
+        Some(ConnectionTestCode::UnquotablePath),
+        "/home/o'brien",
+    ) else {
+        panic!("AC-M6-20-2 (b) UnquotablePath must produce a message");
+    };
+    assert!(
+        path.english().contains("‘/home/o'brien’"),
+        "AC-M6-20-2 (b) unquotable path substitutes path: {}",
+        path.english()
+    );
+    assert!(
+        de.get(path.msgid).is_some_and(|t| t.contains("«%1»")),
+        "AC-M6-20-2 (b) German unquotable path placeholder"
+    );
+
+    let UiText::Message(timeout) =
+        connection_test_text(false, Some(ConnectionTestCode::SshConfigTimeout), "raw")
+    else {
+        panic!("AC-M6-20-2 (b) SshConfigTimeout must produce a message");
+    };
+    assert!(
+        timeout.english().contains("Match exec"),
+        "AC-M6-20-2 (b) timeout mentions Match exec"
+    );
+    assert!(
+        de.get(timeout.msgid)
+            .is_some_and(|t| t.contains("Match exec")),
+        "AC-M6-20-2 (b) German timeout mentions Match exec"
+    );
+
+    let raw = "subprocess ssh: subsystem request failed on channel 0";
+    let UiText::Message(sftp) =
+        connection_test_text(false, Some(ConnectionTestCode::SftpUnavailable), raw)
+    else {
+        panic!("AC-M6-20-3 (a) SftpUnavailable must produce a message");
+    };
+    assert!(
+        sftp.english().contains("Subsystem sftp"),
+        "AC-M6-20-3 (a) English SftpUnavailable mentions Subsystem sftp"
+    );
+    assert!(
+        de.get(sftp.msgid)
+            .is_some_and(|t| t.contains("Subsystem sftp")),
+        "AC-M6-20-3 (a) German SftpUnavailable mentions Subsystem sftp"
+    );
+    let UiText::Message(unreachable) =
+        connection_test_text(false, Some(ConnectionTestCode::DestinationUnreachable), raw)
+    else {
+        panic!("DestinationUnreachable must produce a message");
+    };
+    assert_ne!(
+        sftp.msgid, unreachable.msgid,
+        "AC-M6-20-3 (b) distinct from DestinationUnreachable"
+    );
+    assert!(
+        !sftp.english().contains(raw),
+        "AC-M6-20-3 (b) restic raw text is not shown"
+    );
+}
+
+/// AC-M6-21-1 (b): the SFTP not-writable text (DE and EN) mentions «nicht beschreibbar» /
+/// «not writable» and hints that SFTP servers such as Synology show only shared folders
+/// (`/<Freigabe>/…` instead of `/volume1/…`).
+#[test]
+fn ac_m6_21_1_b_sftp_not_writable_text_de_and_en() {
+    use kestic_i18n::messages::sftp_not_writable_message;
+    use kestic_test_support::po::{catalog, translations};
+    use kestic_test_support::workspace::workspace_root;
+
+    let de = translations(&catalog(&workspace_root()));
+    let msg = sftp_not_writable_message();
+    let en = msg.english();
+    assert!(
+        en.to_lowercase().contains("not writable"),
+        "(b) EN missing 'not writable': {en}"
+    );
+    assert!(
+        en.contains("Synology"),
+        "(b) EN missing Synology hint: {en}"
+    );
+    assert!(
+        en.contains("/<share>/") && en.contains("/volume1/"),
+        "(b) EN missing path hint: {en}"
+    );
+
+    let de_text = de
+        .get(msg.msgid)
+        .unwrap_or_else(|| panic!("(b) missing msgid in po/de/kestic.po: {:?}", msg.msgid));
+    assert!(
+        de_text.contains("nicht beschreibbar"),
+        "(b) DE missing 'nicht beschreibbar': {de_text}"
+    );
+    assert!(
+        de_text.contains("Synology") && de_text.contains("Freigaben"),
+        "(b) DE missing Synology/Freigaben hint: {de_text}"
+    );
+    assert!(
+        de_text.contains("/<Freigabe>/") && de_text.contains("/volume1/"),
+        "(b) DE missing path hint: {de_text}"
+    );
+}

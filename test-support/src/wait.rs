@@ -9,10 +9,10 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 /// Interval between two polls of the waits in this module.
-pub const POLL_INTERVAL: Duration = Duration::from_millis(25);
+const POLL_INTERVAL: Duration = Duration::from_millis(25);
 
 /// Timeout of [`wait_until`].
-pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(10);
+const DEFAULT_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Calls `poll` every `interval` until it returns `Some`, and returns that value; `None` once
 /// `timeout` has passed. `poll` runs at least once, and once more at the deadline.
@@ -34,7 +34,7 @@ pub fn try_poll_every<T>(
     }
 }
 
-/// [`try_poll_every`] with [`POLL_INTERVAL`].
+/// [`try_poll_every`] with the default 25 ms poll interval.
 pub fn try_poll_within<T>(timeout: Duration, poll: impl FnMut() -> Option<T>) -> Option<T> {
     try_poll_every(timeout, POLL_INTERVAL, poll)
 }
@@ -50,7 +50,7 @@ pub fn wait_until_within(timeout: Duration, what: &str, mut pred: impl FnMut() -
     poll_within(timeout, what, || pred().then_some(()));
 }
 
-/// [`wait_until_within`] with [`DEFAULT_TIMEOUT`].
+/// [`wait_until_within`] with the default 10 s timeout.
 pub fn wait_until(what: &str, pred: impl FnMut() -> bool) {
     wait_until_within(DEFAULT_TIMEOUT, what, pred);
 }

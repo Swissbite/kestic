@@ -182,7 +182,7 @@ fn ac_m6_03_5_save_kit_file_reply_outcomes() {
     );
 }
 
-/// Issue #388 (#388-3): `save_kit_to_drive_reply` writes `kestic-recovery-kit.txt` to the
+/// Issue #388 (AC-M7-388-2): `save_kit_to_drive_reply` writes `kestic-recovery-kit.txt` to the
 /// removable drive mount point, verifies read-back, suggests unmounting on success, warns when
 /// inside a backup source, and rejects missing mount points or existing files.
 #[test]

@@ -376,3 +376,6 @@ pub(super) fn fingerprint(
         overwrite: params.overwrite,
     }
 }
+
+#[cfg(test)]
+mod tests;

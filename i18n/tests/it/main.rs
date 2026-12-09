@@ -5,10 +5,8 @@
 
 mod codes_msgids;
 mod common;
+mod m1_s16_i18n;
 mod m6_s11_error_table;
-mod m6_s11_secret_store_locked;
-mod m6_s20_codes;
-mod m6_s21_not_writable;
 mod m6_s30_typographic_quotes;
 mod m6_s42_last_success;
 mod m6_s43_skip_fix;

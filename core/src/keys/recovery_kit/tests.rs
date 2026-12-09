@@ -1344,7 +1344,7 @@ fn issue_388_read_back_verification_and_failure_cleanup() {
     );
 }
 
-/// Issue #388 (#388-2): `write_kit_to_removable_drive` validates an existing directory, writes
+/// Issue #388 (AC-M7-388-2): `write_kit_to_removable_drive` validates an existing directory, writes
 /// `kestic-recovery-kit.txt` with mode 0600 and read-back verification, refuses overwrite, and
 /// detects backup-source overlap.
 #[test]
