@@ -26,6 +26,7 @@ Kirigami.Dialog {
 
     customFooterActions: [
         DialogAction {
+            objectName: "showCommandCopyAction"
             icon.name: "edit-copy-symbolic"
             text: Texts.label("copy")
             onTriggered: {
@@ -35,6 +36,44 @@ Kirigami.Dialog {
         }
     ]
     footer: DialogFooter { dialog: dialog }
+
+    function splitShellCommands(text) {
+        var commands = [];
+        var current = "";
+        var inSingle = false;
+        var inDouble = false;
+        var escaped = false;
+        for (var i = 0; i < text.length; ++i) {
+            var ch = text.charAt(i);
+            if (escaped) {
+                current += ch;
+                escaped = false;
+            } else if (inSingle) {
+                current += ch;
+                if (ch === "'") inSingle = false;
+            } else if (inDouble) {
+                current += ch;
+                if (ch === "\\") escaped = true;
+                else if (ch === "\"") inDouble = false;
+            } else if (ch === "\\") {
+                current += ch;
+                escaped = true;
+            } else if (ch === "'") {
+                current += ch;
+                inSingle = true;
+            } else if (ch === "\"") {
+                current += ch;
+                inDouble = true;
+            } else if (ch === "\n") {
+                commands.push(current);
+                current = "";
+            } else {
+                current += ch;
+            }
+        }
+        commands.push(current);
+        return commands;
+    }
 
     function splitShellTokens(line) {
         var tokens = [];
@@ -80,9 +119,13 @@ Kirigami.Dialog {
 
     function wrapCommandByArguments(text, maxWidth) {
         if (!text || maxWidth <= 0) return text;
-        var rawLines = text.split("\n");
+        var rawLines = splitShellCommands(text);
         var outLines = [];
         for (var r = 0; r < rawLines.length; ++r) {
+            if (rawLines[r].trim().charAt(0) === "#") {
+                outLines.push(rawLines[r]);
+                continue;
+            }
             var tokens = splitShellTokens(rawLines[r]);
             if (tokens.length === 0) {
                 outLines.push("");
@@ -91,11 +134,12 @@ Kirigami.Dialog {
             var cur = tokens[0];
             for (var t = 1; t < tokens.length; ++t) {
                 var candidate = cur + " " + tokens[t];
-                cmdMetrics.text = candidate;
+                // Reserve width for the trailing ` \` when more arguments follow on this command.
+                cmdMetrics.text = (t < tokens.length - 1) ? (candidate + " \\") : candidate;
                 if (cmdMetrics.advanceWidth <= maxWidth) {
                     cur = candidate;
                 } else {
-                    outLines.push(cur);
+                    outLines.push(cur + " \\");
                     cur = tokens[t];
                 }
             }
@@ -132,6 +176,7 @@ Kirigami.Dialog {
         // text scrolls inside. Arguments stay unbroken on a single line.
         Controls.ScrollView {
             id: commandScroll
+            objectName: "showCommandScrollView"
             Layout.fillWidth: true
             Layout.preferredHeight: Kirigami.Units.gridUnit * 10
             onAvailableWidthChanged: dialog.updateWrappedText()

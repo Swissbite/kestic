@@ -1004,6 +1004,17 @@ void run_m6_49_show_command_scene(QQuickWindow* window, QObject* backend,
     SMOKE_CHECK("M6", 17761, final_text.contains(QLatin1String(" backup "))
         && final_text.contains(QLatin1String(" forget ")),
         QStringLiteral("wizBackupShowCommandButton incomplete: %1").arg(final_text));
+    QObject* final_area = window->findChild<QObject*>(QStringLiteral("showCommandTextArea"));
+    SMOKE_CHECK("M6", 17762, final_area != nullptr, "showCommandTextArea missing on final dialog");
+    const QString final_wrapped = final_area->property("text").toString();
+    QString final_unfolded = final_wrapped;
+    final_unfolded.replace(QStringLiteral("\\\n"), QString());
+    SMOKE_CHECK("M6", 17763,
+        final_wrapped.contains(QStringLiteral(" \\\n"))
+            && !final_wrapped.endsWith(QLatin1Char('\\'))
+            && final_unfolded == final_text,
+        QStringLiteral("#548-1: wrapped wizard ShowCommandDialog mismatch:\nwrapped:\n%1\nraw:\n%2")
+            .arg(final_wrapped, final_text));
     settle(window);
     smoke_finish("M6", warnings.get(), window, out_path);
 }

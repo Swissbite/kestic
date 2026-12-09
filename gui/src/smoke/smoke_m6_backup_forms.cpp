@@ -283,8 +283,9 @@ int ac_m6_40_9_checks(QQuickWindow* w, const QString& backup) {
         qPrintable(QStringLiteral("AC-M6-40-9 (a): ShowCommandDialog width is %1 grid units, expected 36..44").arg(width_gu)));
     QQuickItem* cmd_area = lookup(w, "showCommandTextArea");
     CHECK(14617, cmd_area != nullptr && cmd_area->isVisible(), "showCommandTextArea missing");
+    const QString raw_cmd = cmd_dlg->property("cmdText").toString();
     const QString cmd_text = cmd_area->property("text").toString();
-    CHECK(14618, !cmd_text.isEmpty(), "showCommandTextArea is empty");
+    CHECK(14618, !raw_cmd.isEmpty() && !cmd_text.isEmpty(), "showCommandTextArea is empty");
     for (int i = 1; i < cmd_text.size(); ++i) {
         if (cmd_text.at(i - 1).isSpace() || cmd_text.at(i).isSpace()) {
             continue;
@@ -300,6 +301,66 @@ int ac_m6_40_9_checks(QQuickWindow* w, const QString& backup) {
                 qPrintable(QStringLiteral("AC-M6-40-9 (b): line break inside argument at index %1 in: %2").arg(i).arg(cmd_text)));
         }
     }
+    // Issue #548 (#548-1 (a)-(d)): wrapped continuation lines end with ` \`, final lines of each
+    // command do not, POSIX `\<newline>` unfolding reconstructs `dialog.cmdText` verbatim,
+    // wrapped multi-token lines stay inside the viewport, and Copy copies unwrapped `cmdText`.
+    const QStringList raw_lines = raw_cmd.split(QLatin1Char('\n'));
+    const QStringList wrapped_lines = cmd_text.split(QLatin1Char('\n'));
+    CHECK(14627, raw_lines.size() >= 2 && wrapped_lines.size() > raw_lines.size(),
+        qPrintable(QStringLiteral("#548-1: expected multi-command wrapping (raw=%1, wrapped=%2)")
+            .arg(raw_lines.size()).arg(wrapped_lines.size())));
+    CHECK(14628, !wrapped_lines.last().endsWith(QLatin1Char('\\')),
+        qPrintable(QStringLiteral("#548-1 (b): final line must not end with backslash: %1").arg(wrapped_lines.last())));
+    QStringList reconstructed;
+    QString cur_cmd;
+    int continuation_lines = 0;
+    QQuickItem* cmd_scroll = cmd_dlg->findChild<QQuickItem*>(QStringLiteral("showCommandScrollView"));
+    const qreal avail_w = cmd_scroll ? cmd_scroll->property("availableWidth").toReal() : 0.0;
+    CHECK(14629, avail_w > 0.0, "#548-1: showCommandScrollView availableWidth not positive");
+    int line_start = 0;
+    for (int li = 0; li < wrapped_lines.size(); ++li) {
+        const QString& line = wrapped_lines.at(li);
+        const bool is_cont = line.endsWith(QStringLiteral(" \\"));
+        if (is_cont) {
+            CHECK(14630, li + 1 < wrapped_lines.size(),
+                "#548-1 (b): continuation backslash on final line");
+            ++continuation_lines;
+            cur_cmd += line.left(line.size() - 1);
+        } else {
+            CHECK(14631, !line.endsWith(QLatin1Char('\\')),
+                qPrintable(QStringLiteral("#548-1 (b): unexpected trailing backslash on line: %1").arg(line)));
+            cur_cmd += line;
+            reconstructed << cur_cmd;
+            cur_cmd.clear();
+        }
+        // Any multi-token line (a space before any trailing ` \`) must fit inside `availableWidth`.
+        const QString body = is_cont ? line.left(line.size() - 2) : line;
+        if (!line.isEmpty() && body.contains(QLatin1Char(' '))) {
+            QRectF end_rect;
+            const bool ok_end = QMetaObject::invokeMethod(cmd_area, "positionToRectangle", Qt::DirectConnection,
+                Q_RETURN_ARG(QRectF, end_rect), Q_ARG(int, line_start + line.size()));
+            CHECK(14632, ok_end && end_rect.right() <= avail_w + 1.0,
+                qPrintable(QStringLiteral("#548-1 (a): wrapped line overflows viewport (%1 > %2): %3")
+                    .arg(end_rect.right()).arg(avail_w).arg(line)));
+        }
+        line_start += line.size() + 1;
+    }
+    CHECK(14633, continuation_lines > 0, "#548-1 (a): no continuation lines ended with ` \\`");
+    CHECK(14634, reconstructed == raw_lines,
+        qPrintable(QStringLiteral("#548-1 (b)/(d): POSIX unfolding mismatch.\nExpected:\n%1\nActual:\n%2")
+            .arg(raw_lines.join(QLatin1Char('\n')), reconstructed.join(QLatin1Char('\n')))));
+    QObject* copy_act = cmd_dlg->findChild<QObject*>(QStringLiteral("showCommandCopyAction"));
+    CHECK(14635, copy_act != nullptr, "#548-1 (d): showCommandCopyAction missing");
+    QGuiApplication::clipboard()->clear();
+    trigger(copy_act);
+    CHECK(14636, wait_until([&] { return QGuiApplication::clipboard()->text() == raw_cmd; }, 2000),
+        qPrintable(QStringLiteral("#548-1 (d): Copy button did not copy unwrapped cmdText (got: %1)")
+            .arg(QGuiApplication::clipboard()->text())));
+    QGuiApplication::clipboard()->clear();
+    QMetaObject::invokeMethod(cmd_area, "selectAll");
+    QMetaObject::invokeMethod(cmd_area, "copy");
+    CHECK(14637, wait_until([&] { return QGuiApplication::clipboard()->text() == cmd_text; }, 2000),
+        "#548-1 (d): selecting and copying showCommandTextArea did not copy wrapped text");
     QMetaObject::invokeMethod(cmd_dlg, "close");
     CHECK(14620, wait_until([&] { return is_closed(cmd_dlg); }, 2000), "showCommandDialog did not close");
 
