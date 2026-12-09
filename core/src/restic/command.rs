@@ -42,30 +42,6 @@ pub fn redact_secrets(text: &str, secrets: &[&str]) -> String {
         if secret.contains('\'') {
             forms.push(secret.replace('\'', "'\\''"));
             forms.push(secret.replace('\'', "'\"'\"'"));
-            for (raw_prefix, raw_suffix) in [("x ", " x"), ("$x ", " $x"), ("x ", " \"x")] {
-                let quoted = quote_shell(&format!("{raw_prefix}{secret}{raw_suffix}"));
-                let after_prefix = [
-                    format!("'{raw_prefix}"),
-                    format!("\"{raw_prefix}"),
-                    raw_prefix.to_string(),
-                ]
-                .into_iter()
-                .find_map(|p| quoted.strip_prefix(&p).map(str::to_string));
-                if let Some(after) = after_prefix {
-                    let trimmed = [
-                        format!("{raw_suffix}'"),
-                        format!("{raw_suffix}\""),
-                        raw_suffix.to_string(),
-                    ]
-                    .into_iter()
-                    .find_map(|s| after.strip_suffix(&s).map(str::to_string));
-                    if let Some(mid) = trimmed
-                        && !mid.is_empty()
-                    {
-                        forms.push(mid);
-                    }
-                }
-            }
         }
         let shlex_quoted = quote_shell(secret);
         if shlex_quoted != *secret {
@@ -74,6 +50,19 @@ pub fn redact_secrets(text: &str, secrets: &[&str]) -> String {
                 .and_then(|s| s.strip_suffix('\''))
             {
                 forms.push(inner.to_string());
+            }
+            for raw_prefix in ["", "x ", "x\\"] {
+                for raw_suffix in ["", " x", "\\x"] {
+                    if raw_prefix.is_empty() && raw_suffix.is_empty() {
+                        continue;
+                    }
+                    let quoted = quote_shell(&format!("{raw_prefix}{secret}{raw_suffix}"));
+                    if let Some(mid) = strip_shlex_affixes(&quoted, raw_prefix, raw_suffix)
+                        && !mid.is_empty()
+                    {
+                        forms.push(mid.to_string());
+                    }
+                }
             }
             forms.push(shlex_quoted);
         }
@@ -97,6 +86,23 @@ pub fn redact_secrets(text: &str, secrets: &[&str]) -> String {
         out = out.replace(&form, "***REDACTED***");
     }
     out
+}
+
+fn strip_shlex_affixes<'a>(quoted: &'a str, raw_prefix: &str, raw_suffix: &str) -> Option<&'a str> {
+    let after_prefix = match raw_prefix {
+        "" => quoted,
+        "x " => quoted.strip_prefix("'x ")?,
+        "x\\" => quoted.strip_prefix("\"x\\\\")?,
+        _ => return None,
+    };
+    match raw_suffix {
+        "" => Some(after_prefix),
+        " x" => after_prefix
+            .strip_suffix(" x'")
+            .or_else(|| after_prefix.strip_suffix(" x\"")),
+        "\\x" => after_prefix.strip_suffix("\\\\x\""),
+        _ => None,
+    }
 }
 
 fn shell_double_quoted_escaped(text: &str) -> String {

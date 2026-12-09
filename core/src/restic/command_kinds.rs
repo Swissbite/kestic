@@ -538,62 +538,54 @@ pub(crate) fn redact_url_passwords_with(text: &str, placeholder: &str) -> String
             .find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '<' | '>'))
             .unwrap_or(tail.len());
         let url_part = &tail[..url_end];
-        let mut auth_end = url_part.find('/').unwrap_or(url_part.len());
-        if tail.get(..auth_end).is_some_and(|s| s.ends_with(':'))
-            && tail.get(auth_end..).is_some_and(|s| s.starts_with("//"))
-        {
-            auth_end = auth_end.saturating_sub(1);
-        }
+        let auth_end = url_part.find('/').unwrap_or(url_part.len());
         let authority = &url_part[..auth_end];
-        let line_end = tail
-            .find(['\n', '\r'])
-            .unwrap_or(tail.len())
-            .min(tail.find("://").unwrap_or(tail.len()));
-        if let Some((user, after_colon)) = authority.split_once(':')
-            && !user.is_empty()
-            && !user.contains('@')
-            && let Some(at_idx) = find_host_slash_at(
-                tail,
-                if !after_colon.is_empty() && after_colon.bytes().all(|b| b.is_ascii_digit()) {
-                    url_end
-                } else {
-                    line_end
-                },
-            )
+        let line_end = tail.find(['\n', '\r']).unwrap_or(tail.len()).min(
+            tail[url_end..]
+                .find("://")
+                .map_or(tail.len(), |i| url_end + i),
+        );
+        if let Some((userinfo, host_part)) = authority.rsplit_once('@')
+            && is_valid_url_host_port(host_part)
+            && find_host_slash_at(tail, url_end).is_none_or(|idx| idx == userinfo.len())
         {
-            out.push_str(user);
-            out.push(':');
-            out.push_str(placeholder);
-            out.push('@');
-            rest = &tail[at_idx + 1..];
-            continue;
-        }
-        if let Some((userinfo, _)) = authority.rsplit_once('@') {
             let at_idx = userinfo.len();
             append_redacted_userinfo(&mut out, userinfo, placeholder);
             out.push('@');
             rest = &tail[at_idx + 1..];
             continue;
         }
-        if let Some((user, after_colon)) = authority.split_once(':')
+        let is_ipv6_host = authority.starts_with('[') && host_len_at(authority) == authority.len();
+        if !is_ipv6_host
+            && let Some((user, after_colon)) = authority.split_once(':')
             && !user.is_empty()
-            && let Some(at_idx) = find_host_at(
-                tail,
-                auth_end,
-                url_end,
-                if !after_colon.is_empty() && after_colon.bytes().all(|b| b.is_ascii_digit()) {
-                    url_end
-                } else {
-                    line_end
-                },
-            )
         {
-            out.push_str(user);
-            out.push(':');
-            out.push_str(placeholder);
-            out.push('@');
-            rest = &tail[at_idx + 1..];
-            continue;
+            let all_digits =
+                !after_colon.is_empty() && after_colon.bytes().all(|b| b.is_ascii_digit());
+            let glued_quote = tail
+                .as_bytes()
+                .get(url_end)
+                .is_some_and(|b| matches!(b, b'"' | b'\''));
+            let slash_limit = if all_digits && auth_end < url_end && !glued_quote {
+                url_end
+            } else {
+                line_end
+            };
+            let plain_limit = if all_digits && !glued_quote {
+                url_end
+            } else {
+                line_end
+            };
+            if let Some(at_idx) = find_host_slash_at(tail, slash_limit)
+                .or_else(|| find_host_at(tail, auth_end, url_end, plain_limit))
+            {
+                out.push_str(user);
+                out.push(':');
+                out.push_str(placeholder);
+                out.push('@');
+                rest = &tail[at_idx + 1..];
+                continue;
+            }
         }
         if auth_end == 0 {
             out.push_str(url_part);
@@ -605,6 +597,24 @@ pub(crate) fn redact_url_passwords_with(text: &str, placeholder: &str) -> String
     }
     out.push_str(rest);
     out
+}
+
+fn is_valid_url_host_port(host_part: &str) -> bool {
+    if host_part.is_empty() {
+        return false;
+    }
+    if host_part.starts_with('[') {
+        return host_len_at(host_part) == host_part.len();
+    }
+    if let Some((host, port)) = host_part.split_once(':') {
+        !host.is_empty()
+            && host.bytes().any(|b| b.is_ascii_alphanumeric())
+            && !port.is_empty()
+            && port.bytes().all(|b| b.is_ascii_digit())
+    } else {
+        host_len_at(host_part) == host_part.len()
+            && host_part.bytes().any(|b| b.is_ascii_alphanumeric())
+    }
 }
 
 fn host_len_at(after: &str) -> usize {
@@ -683,7 +693,13 @@ fn find_host_at(tail: &str, auth_end: usize, url_end: usize, limit: usize) -> Op
         if next == Some(b'/') {
             best_with_slash = Some(auth_end + rel);
         } else if next.is_none()
-            || next.is_some_and(|b| b.is_ascii_whitespace() || matches!(b, b'"' | b'\''))
+            || next.is_some_and(|b| {
+                b.is_ascii_whitespace()
+                    || matches!(
+                        b,
+                        b'"' | b'\'' | b')' | b'>' | b']' | b'}' | b',' | b';' | b'?' | b'#'
+                    )
+            })
         {
             best_plain = Some(auth_end + rel);
         }
@@ -700,7 +716,7 @@ fn append_redacted_userinfo(out: &mut String, userinfo: &str, placeholder: &str)
 }
 
 /// Long unambiguous substrings matching secret option or assignment names anywhere.
-const UNAMBIGUOUS_SECRET_SUBSTRINGS: [&str; 8] = [
+const UNAMBIGUOUS_SECRET_SUBSTRINGS: [&str; 9] = [
     "password",
     "passphrase",
     "passwd",
@@ -709,11 +725,12 @@ const UNAMBIGUOUS_SECRET_SUBSTRINGS: [&str; 8] = [
     "bearer",
     "credential",
     "signature",
+    "authorization",
 ];
 
 /// Short option/assignment words matched only on token/camelCase boundaries so prose words such
 /// as `design`, `author`, or `kansas` stay intact.
-const SECRET_WORD_TOKENS: [&str; 16] = [
+const SECRET_WORD_TOKENS: [&str; 17] = [
     "pass",
     "pwd",
     "pw",
@@ -726,6 +743,7 @@ const SECRET_WORD_TOKENS: [&str; 16] = [
     "sig",
     "sas",
     "auth",
+    "authorization",
     "credential",
     "password",
     "passwd",
@@ -806,95 +824,146 @@ fn looks_like_option_prefix(segment: &str) -> bool {
 
 /// Where the option at the start of `tail` ends: see `redact_option_secrets_with`.
 fn option_end(tail: &str, query: bool) -> usize {
-    if query {
-        return tail
-            .find(|c: char| matches!(c, '&' | '#' | '"' | '\'' | '\\') || c.is_whitespace())
-            .unwrap_or(tail.len());
-    }
     let Some(eq) = tail.find('=') else {
         return 0;
     };
     let name = &tail[..eq];
-    if name.chars().any(char::is_whitespace) || !is_secret_option(name) {
-        return 0;
-    }
-    let value_start = eq + 1;
-    if tail
-        .get(value_start..)
-        .and_then(|s| s.chars().next())
-        .is_some_and(char::is_whitespace)
+    if name.chars().any(char::is_whitespace)
+        || (query
+            && name
+                .chars()
+                .any(|c| matches!(c, '&' | '#' | '"' | '\'' | '\\')))
+        || !is_secret_option(name)
     {
         return 0;
     }
-    let ends = |c: char| matches!(c, ',' | ';' | ':' | '?' | '&' | '"' | '\'') || c.is_whitespace();
-    match tail.get(value_start..) {
-        Some(value) if value.starts_with("\\\"") => {
-            let bytes = value.as_bytes();
-            let mut i = 2;
-            while i < bytes.len() {
-                if bytes[i] == b'\\' && i + 1 < bytes.len() {
-                    if bytes[i + 1] == b'"' {
-                        return value_start + i + 2;
-                    }
-                    i += 2;
-                    continue;
-                }
-                if bytes[i] == b'\n' || bytes[i] == b'\r' {
-                    return value_start + i;
-                }
-                i += 1;
-            }
-            tail.len()
-        }
-        Some(value) if value.starts_with('"') => {
-            let mut chars = value.char_indices().skip(1).peekable();
-            while let Some((i, c)) = chars.next() {
-                if c == '\\' {
-                    chars.next();
-                    continue;
-                }
-                if c == '"' {
-                    if chars.peek().is_some_and(|&(_, next)| next == '"') {
-                        chars.next();
-                    } else {
-                        return value_start + i + 1;
-                    }
-                } else if matches!(c, '\n' | '\r') {
-                    return value_start + i;
-                }
-            }
-            tail.len()
-        }
-        Some(value) if value.starts_with('\'') => {
-            let mut i = 1;
-            let bytes = value.as_bytes();
-            while i < bytes.len() {
-                if bytes[i] == b'\'' {
-                    if value[i..].starts_with("'\"'\"'") {
-                        i += 5;
-                        continue;
-                    }
-                    if value[i..].starts_with("'\\''") {
-                        i += 4;
-                        continue;
-                    }
-                    if bytes.get(i + 1) == Some(&b'\'') {
-                        i += 2;
-                        continue;
-                    }
-                    return value_start + i + 1;
-                }
-                if bytes[i] == b'\n' || bytes[i] == b'\r' {
-                    return value_start + i;
-                }
-                i += 1;
-            }
-            tail.len()
-        }
-        _ => tail[value_start..]
-            .find(ends)
-            .map_or(tail.len(), |rel| value_start + rel),
+    let value_start = eq + 1;
+    let Some(value) = tail.get(value_start..) else {
+        return tail.len();
+    };
+    if value.chars().next().is_some_and(char::is_whitespace) {
+        return 0;
     }
+    if let Some(rel) = quoted_value_end(value) {
+        return value_start + rel;
+    }
+    let unquoted_end = if query {
+        value.find(|c: char| matches!(c, '&' | '#' | '"' | '\'' | '\\') || c.is_whitespace())
+    } else {
+        value.find(|c: char| {
+            matches!(c, ',' | ';' | ':' | '?' | '&' | '"' | '\'') || c.is_whitespace()
+        })
+    };
+    unquoted_end.map_or(tail.len(), |rel| value_start + rel)
+}
+
+fn is_quote_boundary(ch: char) -> bool {
+    ch.is_whitespace() || matches!(ch, ',' | ';' | '}' | ']' | ')' | ':' | '&' | '#' | '|')
+}
+
+fn has_even_unescaped_quotes(s: &str) -> bool {
+    let mut even = true;
+    let mut chars = s.chars();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            chars.next();
+        } else if c == '"' {
+            even = !even;
+        }
+    }
+    even
+}
+
+fn double_quoted_value_end(value: &str) -> usize {
+    let mut chars = value.char_indices().skip(1).peekable();
+    while let Some((i, c)) = chars.next() {
+        if c == '\\' {
+            chars.next();
+            continue;
+        }
+        if c == '"' {
+            let rest = &value[i + 1..];
+            let nested_outer_close =
+                rest.starts_with('"') && rest[1..].chars().next().is_none_or(is_quote_boundary);
+            if rest.is_empty()
+                || nested_outer_close
+                || (rest.chars().next().is_some_and(is_quote_boundary)
+                    && has_even_unescaped_quotes(rest))
+            {
+                return i + 1;
+            }
+        } else if matches!(c, '\n' | '\r') {
+            return i;
+        }
+    }
+    value.len()
+}
+
+fn single_quoted_value_end(value: &str) -> usize {
+    let mut i = 1;
+    while i < value.len() {
+        let tail = &value[i..];
+        if let Some(esc) = ["'\"'\"'", "'\\''"]
+            .iter()
+            .find(|pat| tail.starts_with(**pat))
+        {
+            i += esc.len();
+            continue;
+        }
+        if let Some(rest) = tail.strip_prefix('\'') {
+            let nested_outer_close = rest.starts_with('\'')
+                && rest[1..]
+                    .chars()
+                    .next()
+                    .is_none_or(|c| c == '"' || is_quote_boundary(c));
+            if rest.is_empty()
+                || nested_outer_close
+                || rest
+                    .chars()
+                    .next()
+                    .is_some_and(|c| c == '"' || is_quote_boundary(c))
+            {
+                return i + 1;
+            }
+            if rest.starts_with('\'') {
+                i += 2;
+                continue;
+            }
+        }
+        let Some(ch) = tail.chars().next() else {
+            break;
+        };
+        if matches!(ch, '\n' | '\r') {
+            return i;
+        }
+        i += ch.len_utf8();
+    }
+    value.len()
+}
+
+/// Byte length of a `\"...\"`, `"..."`, or `'...'` quoted value at the start of `value`, if any.
+pub(crate) fn quoted_value_end(value: &str) -> Option<usize> {
+    if value.starts_with("\\\"") {
+        let mut chars = value.char_indices().skip(2).peekable();
+        while let Some((i, c)) = chars.next() {
+            if c == '\\' {
+                if chars.peek().is_some_and(|&(_, next)| next == '"') {
+                    return Some(i + 2);
+                }
+                chars.next();
+            } else if matches!(c, '\n' | '\r') {
+                return Some(i);
+            }
+        }
+        return Some(value.len());
+    }
+    if value.starts_with('"') {
+        return Some(double_quoted_value_end(value));
+    }
+    if value.starts_with('\'') {
+        return Some(single_quoted_value_end(value));
+    }
+    None
 }
 
 /// Splits `name` on punctuation (`_`, `-`, `.`) and camelCase transitions into lowercase tokens.

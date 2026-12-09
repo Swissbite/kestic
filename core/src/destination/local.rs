@@ -41,6 +41,26 @@ pub(crate) fn kio_address_scheme(text: &str) -> Option<&str> {
     (valid && !scheme.eq_ignore_ascii_case("file")).then_some(scheme)
 }
 
+fn find_last_host_slash_at(slice: &str) -> Option<usize> {
+    let mut best = None;
+    for (rel, _) in slice.match_indices('@') {
+        let host = &slice[rel + 1..];
+        let Some(slash) = host.find('/') else {
+            continue;
+        };
+        let host_part = &host[..slash];
+        if !host_part.is_empty()
+            && host_part.bytes().any(|b| b.is_ascii_alphanumeric())
+            && host_part
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':' | '[' | ']'))
+        {
+            best = Some(rel);
+        }
+    }
+    best
+}
+
 /// `address` without user name and password (`smb://user:pw@nas/x` → `smb://nas/x`), so it can
 /// be shown in a message.
 pub(crate) fn address_for_display(address: &str) -> String {
@@ -48,18 +68,22 @@ pub(crate) fn address_for_display(address: &str) -> String {
         return address.to_string();
     };
     let authority_end = rest.find('/').unwrap_or(rest.len());
-    if let Some(at) = rest[..authority_end].rfind('@') {
+    let authority = &rest[..authority_end];
+    // A password may contain `@` before `/` (`user:p1@p2/p3@nas/x`), so prefer `@<host>/` in tail.
+    if authority.split_once(':').is_some()
+        && let Some(rel) = find_last_host_slash_at(&rest[authority_end..])
+    {
+        return format!("{scheme}://{}", &rest[authority_end + rel + 1..]);
+    }
+    if let Some(at) = authority.rfind('@') {
         return format!("{scheme}://{}", &rest[at + 1..]);
     }
-    // A password may contain `/`, quotes, whitespace, or `@`: `user:pa/ss@nas/x`, `user:/pw@nas/x`.
-    if let Some((_, after_colon)) = rest[..authority_end].split_once(':')
-        && ((!after_colon.is_empty() && !after_colon.bytes().all(|b| b.is_ascii_digit()))
-            || rest[authority_end..].contains('@'))
+    if let Some((_, after_colon)) = authority.split_once(':')
+        && !after_colon.is_empty()
+        && !after_colon.bytes().all(|b| b.is_ascii_digit())
+        && let Some(at) = rest.rfind('@')
     {
-        // Prefer the last `@` before the remaining path host segment if multiple `@` exist.
-        if let Some(at) = rest.rfind('@') {
-            return format!("{scheme}://{}", &rest[at + 1..]);
-        }
+        return format!("{scheme}://{}", &rest[at + 1..]);
     }
     address.to_string()
 }

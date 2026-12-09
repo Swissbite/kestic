@@ -10,7 +10,8 @@ use crate::keys::recovery_kit::redact_recovery_passphrases;
 use crate::model::{DestinationKind, Run, RunKind};
 use crate::process::bounded_command::{OUTPUT_LIMIT, output_within};
 use crate::restic::command_kinds::{
-    counts_as_secret, has_secret_keyword, redact_option_secrets_with, redact_url_passwords_with,
+    counts_as_secret, has_secret_keyword, quoted_value_end, redact_option_secrets_with,
+    redact_url_passwords_with,
 };
 use crate::restic::redact_secrets;
 use std::fmt::Write as _;
@@ -97,7 +98,7 @@ impl JournalReader for SystemJournalReader {
             utc.minute(),
             utc.second()
         );
-        let max_arg = max_lines.max(1).to_string();
+        let max_arg = max_lines.saturating_add(1).max(1).to_string();
         let mut cmd = Command::new(&self.program);
         cmd.args([
             "--user",
@@ -317,63 +318,138 @@ fn redact_secret_assignments_and_auth_with(text: &str, treat_value_as_secret: bo
 }
 
 fn redact_line_with_multiline(line: &str, env_secret: bool) -> (String, Option<&'static str>) {
-    if let Some((lhs, delim, empty_body)) = opens_unclosed_multiline(line, env_secret) {
-        if empty_body {
-            return (line.to_string(), None);
-        }
-        return (format!("{lhs}{delim}{DIAGNOSTIC_REDACTED}"), Some(delim));
+    if let Some((lhs_end, delim)) = opens_unclosed_multiline(line, env_secret) {
+        let redacted_lhs = redact_assignment_line(&line[..lhs_end], env_secret);
+        return (
+            format!("{redacted_lhs}{delim}{DIAGNOSTIC_REDACTED}"),
+            Some(delim),
+        );
     }
     (redact_assignment_line(line, env_secret), None)
 }
 
-fn opens_unclosed_multiline(line: &str, env_secret: bool) -> Option<(&str, &'static str, bool)> {
-    let eq_idx = line.find('=')?;
-    let key = extract_key_before_eq(&line[..eq_idx])?;
-    if !is_assignment_secret_key(key, env_secret) {
-        return None;
+fn opens_unclosed_multiline(line: &str, env_secret: bool) -> Option<(usize, &'static str)> {
+    for (eq_idx, _) in line.match_indices('=') {
+        let Some(key) = extract_key_before_eq(&line[..eq_idx]) else {
+            continue;
+        };
+        if !is_assignment_secret_key(key, env_secret) {
+            continue;
+        }
+        let rhs = line[eq_idx + 1..].trim_start();
+        let delim = if rhs.starts_with("\"\"\"") {
+            "\"\"\""
+        } else if rhs.starts_with("'''") {
+            "'''"
+        } else {
+            continue;
+        };
+        if find_multiline_close(&rhs[delim.len()..], delim).is_none() {
+            return Some((line.len() - rhs.len(), delim));
+        }
     }
-    let rhs = line[eq_idx + 1..].trim_start();
-    let delim = if rhs.starts_with("\"\"\"") {
-        "\"\"\""
-    } else if rhs.starts_with("'''") {
-        "'''"
-    } else {
-        return None;
-    };
-    let after_open = &rhs[delim.len()..];
-    if find_multiline_close(after_open, delim).is_some() {
-        return None;
-    }
-    let lhs_end = line.len() - rhs.len();
-    Some((&line[..lhs_end], delim, false))
+    None
 }
 
 fn find_multiline_close(slice: &str, delim: &str) -> Option<usize> {
     let mut i = 0;
-    let bytes = slice.as_bytes();
-    while i < bytes.len() {
-        if delim == "\"\"\"" && bytes[i] == b'\\' {
-            i += 2.min(bytes.len() - i);
+    while i < slice.len() {
+        let rest = &slice[i..];
+        if delim == "\"\"\"" && rest.starts_with('\\') {
+            i += 1;
+            if let Some(ch) = slice[i..].chars().next() {
+                i += ch.len_utf8();
+            }
             continue;
         }
-        if slice[i..].starts_with(delim) {
+        if rest.starts_with(delim) {
             return Some(i + delim.len());
         }
-        i += slice[i..].chars().next().map_or(1, char::len_utf8);
+        let ch = rest.chars().next()?;
+        i += ch.len_utf8();
     }
     None
 }
 
 fn extract_toml_env_name(trimmed: &str) -> Option<String> {
-    let (lhs, rhs) = trimmed.split_once('=')?;
-    if lhs.trim() != "name" {
-        return None;
+    for (eq_idx, _) in trimmed.match_indices('=') {
+        if extract_key_before_eq(&trimmed[..eq_idx]) != Some("name") {
+            continue;
+        }
+        let rhs = trimmed[eq_idx + 1..].trim_start();
+        if let Some(after) = rhs.strip_prefix('"')
+            && let Some(end) = after.find('"')
+        {
+            return Some(after[..end].to_string());
+        }
+        if let Some(after) = rhs.strip_prefix('\'')
+            && let Some(end) = after.find('\'')
+        {
+            return Some(after[..end].to_string());
+        }
     }
-    let rhs = rhs.trim();
-    rhs.strip_prefix('"')
-        .and_then(|s| s.strip_suffix('"'))
-        .or_else(|| rhs.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')))
-        .map(ToString::to_string)
+    None
+}
+
+fn authorization_quote_len(line: &str, word_start: usize, after: &str) -> Option<usize> {
+    if line[..word_start].ends_with("\\\"") && after.starts_with("\\\"") {
+        Some(2)
+    } else if (line[..word_start].ends_with('"') && after.starts_with('"'))
+        || (line[..word_start].ends_with('\'') && after.starts_with('\''))
+    {
+        Some(1)
+    } else {
+        None
+    }
+}
+
+fn redacted_auth_value(val_tail: &str) -> (String, usize) {
+    if val_tail.starts_with('[') {
+        let mut depth = 0usize;
+        let mut i = 0;
+        while i < val_tail.len() {
+            let slice = &val_tail[i..];
+            if let Some(qlen) = quoted_value_end(slice) {
+                i += qlen;
+                continue;
+            }
+            let Some(ch) = slice.chars().next() else {
+                break;
+            };
+            i += ch.len_utf8();
+            if ch == '[' {
+                depth += 1;
+            } else if ch == ']' {
+                depth -= 1;
+                if depth == 0 {
+                    if i <= 2 {
+                        return (String::new(), 0);
+                    }
+                    return (format!("[{DIAGNOSTIC_REDACTED}]"), i);
+                }
+            }
+        }
+        return if val_tail.len() <= 1 {
+            (String::new(), 0)
+        } else {
+            (format!("[{DIAGNOSTIC_REDACTED}]"), val_tail.len())
+        };
+    }
+    if val_tail.starts_with("\"\"\"")
+        || val_tail.starts_with("'''")
+        || quoted_value_end(val_tail).is_some()
+    {
+        return redacted_rhs_token(val_tail);
+    }
+    let end = val_tail
+        .find([',', ';', '}', ']', ')', '"', '\''])
+        .unwrap_or(val_tail.len());
+    let trimmed_end = val_tail[..end].trim_end().len();
+    if trimmed_end == 0 {
+        (String::new(), 0)
+    } else {
+        (DIAGNOSTIC_REDACTED.to_string(), trimmed_end)
+    }
 }
 
 fn redact_authorization_fields(line: &str) -> String {
@@ -383,14 +459,8 @@ fn redact_authorization_fields(line: &str) -> String {
         let word_start = cursor + rel;
         let word_end = word_start + "authorization".len();
         let after = &line[word_end..];
-        let prev_quote = word_start
-            .checked_sub(1)
-            .and_then(|i| line.as_bytes().get(i).copied())
-            .filter(|&b| b == b'"' || b == b'\'');
-        if let Some(q) = prev_quote
-            && after.as_bytes().first().copied() == Some(q)
-        {
-            let rest_after_quote = &after[1..];
+        if let Some(qlen) = authorization_quote_len(line, word_start, after) {
+            let rest_after_quote = &after[qlen..];
             let ws1: usize = rest_after_quote
                 .chars()
                 .take_while(|c| matches!(c, ' ' | '\t'))
@@ -402,9 +472,9 @@ fn redact_authorization_fields(line: &str) -> String {
                     .take_while(|c| matches!(c, ' ' | '\t'))
                     .map(char::len_utf8)
                     .sum();
-                let (rep, consumed) = redacted_rhs_token(&after_colon[ws2..]);
+                let (rep, consumed) = redacted_auth_value(&after_colon[ws2..]);
                 if consumed > 0 {
-                    let prefix_end = word_end + 1 + ws1 + 1 + ws2;
+                    let prefix_end = word_end + qlen + ws1 + 1 + ws2;
                     out.push_str(&line[cursor..prefix_end]);
                     out.push_str(&rep);
                     cursor = prefix_end + consumed;
@@ -474,6 +544,25 @@ fn extract_key_before_eq(prefix: &str) -> Option<&str> {
     if trimmed.is_empty() {
         return None;
     }
+    if let Some(q) = trimmed
+        .chars()
+        .next_back()
+        .filter(|c| matches!(c, '"' | '\''))
+    {
+        let inner_end = trimmed.len() - 1;
+        let open = trimmed[..inner_end].rfind(q)?;
+        let before = &trimmed[..open];
+        let valid_boundary = before.is_empty()
+            || before
+                .chars()
+                .next_back()
+                .is_some_and(|c| c.is_whitespace() || matches!(c, ',' | ';' | '{' | '(' | '['));
+        if !valid_boundary {
+            return None;
+        }
+        let key = &trimmed[open + 1..inner_end];
+        return (!key.is_empty()).then_some(key);
+    }
     let start = trimmed
         .rfind(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '_' | '-' | '.'))
         .map_or(0, |idx| {
@@ -493,47 +582,37 @@ fn redacted_rhs_token(tail: &str) -> (String, usize) {
         Some("'''")
     } else {
         None
-    } && let Some(close_end) = find_multiline_close(&tail[delim.len()..], delim)
-    {
-        let total = delim.len() + close_end;
-        let inner = &tail[delim.len()..total - delim.len()];
-        if inner.is_empty() {
+    } {
+        if tail.len() == delim.len() {
             return (String::new(), 0);
         }
-        return (format!("{delim}{DIAGNOSTIC_REDACTED}{delim}"), total);
-    }
-    if tail.starts_with('"') {
-        let mut chars = tail.char_indices().skip(1).peekable();
-        while let Some((i, c)) = chars.next() {
-            if c == '\\' {
-                chars.next();
-                continue;
-            }
-            if c == '"' {
-                let end = i + 1;
-                if end == 2 {
-                    return (String::new(), 0);
-                }
-                return (format!("\"{DIAGNOSTIC_REDACTED}\""), end);
-            }
-        }
-        if tail.len() > 1 {
-            return (format!("\"{DIAGNOSTIC_REDACTED}\""), tail.len());
-        }
-        return (String::new(), 0);
-    }
-    if let Some(after_quote) = tail.strip_prefix('\'') {
-        let end = after_quote.find('\'').map(|i| 1 + i + 1);
-        if let Some(end) = end {
-            if end == 2 {
+        if let Some(close_end) = find_multiline_close(&tail[delim.len()..], delim) {
+            let total = delim.len() + close_end;
+            let inner = &tail[delim.len()..total - delim.len()];
+            if inner.is_empty() {
                 return (String::new(), 0);
             }
-            return (format!("'{DIAGNOSTIC_REDACTED}'"), end);
+            return (format!("{delim}{DIAGNOSTIC_REDACTED}{delim}"), total);
         }
-        if tail.len() > 1 {
-            return (format!("'{DIAGNOSTIC_REDACTED}'"), tail.len());
+        return (format!("{delim}{DIAGNOSTIC_REDACTED}{delim}"), tail.len());
+    }
+    if let Some(end) = quoted_value_end(tail) {
+        let delim = if tail.starts_with("\\\"") {
+            "\\\""
+        } else if tail.starts_with('"') {
+            "\""
+        } else {
+            "'"
+        };
+        let inner_end = if tail[..end].ends_with(delim) && end >= delim.len() * 2 {
+            end - delim.len()
+        } else {
+            end
+        };
+        if inner_end <= delim.len() {
+            return (String::new(), 0);
         }
-        return (String::new(), 0);
+        return (format!("{delim}{DIAGNOSTIC_REDACTED}{delim}"), end);
     }
     let end = tail
         .find([' ', '\t', '"', '\'', ',', ';', '&', ')', ']', '}'])
@@ -779,7 +858,8 @@ fn render_config_section(
                 .unwrap_or_else(|e| format!("(failed to serialize configuration: {e})\n"))
         }
         DiagnosticConfigSource::Unreadable { error, raw_content } => {
-            let mut text = format!("(configuration unreadable: {error})\n");
+            let safe_error = redact_secret_assignments_and_auth_with(error, true);
+            let mut text = format!("(configuration unreadable: {safe_error})\n");
             if let Some(raw) = raw_content {
                 let pre_redacted = redact_secret_assignments_and_auth_with(raw, true);
                 text.push_str("--- raw configuration (redacted) ---\n");
@@ -794,6 +874,18 @@ fn render_config_section(
     }
 }
 
+fn redact_single_slash_file_url(url: &str) -> String {
+    let Some(rest) = url.get(5..) else {
+        return url.to_string();
+    };
+    let slashes: String = rest.chars().take_while(|&c| c == '/').collect();
+    let after = &rest[slashes.len()..];
+    let probe = format!("file://{after}");
+    let redacted = redact_url_passwords_with(&probe, DIAGNOSTIC_REDACTED);
+    let body = redacted.strip_prefix("file://").unwrap_or(after);
+    format!("{}{}{body}", &url[..5], slashes)
+}
+
 /// Resolves a user-selected dialog URL or path for diagnostic saving, rejecting non-local, empty,
 /// single-slash `file:/...`, or NUL-containing paths and redacting any URL credentials in errors.
 pub fn resolve_diagnostic_save_path(url: &str) -> Result<PathBuf, NotALocalPath> {
@@ -803,7 +895,7 @@ pub fn resolve_diagnostic_save_path(url: &str) -> Result<PathBuf, NotALocalPath>
     }
     let lower = trimmed.to_ascii_lowercase();
     if lower.starts_with("file:") && !lower.starts_with("file://") {
-        return Err(NotALocalPath(trimmed.to_string()));
+        return Err(NotALocalPath(redact_single_slash_file_url(trimmed)));
     }
     let path = local_path_from_dialog_url(trimmed)?;
     let bytes = path.as_os_str().as_bytes();

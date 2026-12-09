@@ -18,11 +18,10 @@ use kestic_core::diagnostics::{
 };
 use kestic_core::model::{Destination, Run};
 use kestic_core::restic::SECRET_KIND_REPO;
-use kestic_core::restic::command_kinds::counts_as_secret;
 use kestic_core::secrets::{SecretError, SecretStore, SecretValue};
 use kestic_core::sync::LockUnpoisoned;
 use kestic_i18n::codes::ResticSourceCode;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
@@ -152,37 +151,37 @@ fn collect_all_secrets(
         notes.push(format_secret_err(&err));
     }
 
-    let mut seen_dest_ids: BTreeSet<String> = BTreeSet::new();
+    let mut dest_kinds: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for dest in destinations {
-        seen_dest_ids.insert(dest.id.as_str().to_string());
-        let mut kinds = vec![SECRET_KIND_REPO.to_string()];
-        kinds.extend(dest.kind.backend_secret_slots().into_iter().map(|s| s.kind));
-        collect_dest_secrets(dest.id.as_str(), &kinds, store, &mut owned, &mut notes);
+        let kinds = dest_kinds.entry(dest.id.as_str().to_string()).or_default();
+        kinds.insert(SECRET_KIND_REPO.to_string());
+        for slot in dest.kind.backend_secret_slots() {
+            kinds.insert(slot.kind);
+        }
     }
 
-    // When `config.toml` fails to parse (`snap.config.destinations` is empty), runs in history
-    // still identify destinations whose secrets live in the secret store and may appear in logs.
+    // Aggregate history slots across all runs per destination (even when `config.toml` failed to
+    // parse or a destination's backend changed) so older runs' secrets are still collected.
     for run in runs {
-        let dest_id = run.destination_id.as_str();
-        if !seen_dest_ids.insert(dest_id.to_string()) {
-            continue;
-        }
-        let mut kinds = vec![
-            SECRET_KIND_REPO.to_string(),
-            SECRET_KIND_REST.to_string(),
-            SECRET_KIND_S3_ACCESS_KEY.to_string(),
-            SECRET_KIND_S3_SECRET_KEY.to_string(),
-        ];
+        let kinds = dest_kinds
+            .entry(run.destination_id.as_str().to_string())
+            .or_default();
+        kinds.insert(SECRET_KIND_REPO.to_string());
+        kinds.insert(SECRET_KIND_REST.to_string());
+        kinds.insert(SECRET_KIND_S3_ACCESS_KEY.to_string());
+        kinds.insert(SECRET_KIND_S3_SECRET_KEY.to_string());
         for cmd in &run.commands {
             for env_key in &cmd.env_keys {
-                if counts_as_secret(env_key) {
-                    kinds.push(generic_secret_kind(env_key));
+                if !env_key.starts_with("RESTIC_") {
+                    kinds.insert(generic_secret_kind(env_key));
                 }
             }
         }
-        kinds.sort();
-        kinds.dedup();
-        collect_dest_secrets(dest_id, &kinds, store, &mut owned, &mut notes);
+    }
+
+    for (dest_id, kinds) in dest_kinds {
+        let kinds_vec: Vec<String> = kinds.into_iter().collect();
+        collect_dest_secrets(&dest_id, &kinds_vec, store, &mut owned, &mut notes);
     }
 
     notes.sort();
@@ -308,5 +307,94 @@ fn to_diagnostic_restic(dto: &ResticStatusDto) -> DiagnosticResticInfo {
         app_managed_version: dto.app_managed.as_ref().and_then(|a| a.version.clone()),
         available: dto.valid,
         detail: dto.detail.clone(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kestic_core::clock::{Clock, FakeClock};
+    use kestic_core::destination::generic::EnvVar;
+    use kestic_core::model::{Backup, CommandRecord, DestinationKind, RunStatus, Source};
+    use kestic_core::secrets::InMemorySecretStore;
+    use std::path::PathBuf;
+    use time::macros::datetime;
+
+    /// AC-M7-425-2, AC-M7-425-3: `collect_all_secrets` aggregates env keys across all runs (even
+    /// older runs or configured destinations) and picks up non-keyword generic secret keys.
+    #[test]
+    fn ac_m7_425_2_collect_all_secrets_aggregates_all_runs_and_custom_keys() {
+        let clock = FakeClock::new(datetime!(2026-12-09 16:00:00 UTC));
+        let dest = Destination::new(
+            "Local",
+            DestinationKind::Local {
+                path: PathBuf::from("/tmp/repo"),
+            },
+        )
+        .expect("dest");
+        let older_dest = Destination::new(
+            "OldGeneric",
+            DestinationKind::Generic {
+                url: "rclone::sftp:/b".to_string(),
+                env: vec![EnvVar {
+                    name: "CUSTOM_FIELD".to_string(),
+                    secret: true,
+                    value: None,
+                }],
+            },
+        )
+        .expect("old dest");
+        let backup =
+            Backup::new("Home", Source::folder("/home/a"), older_dest.id.clone()).expect("b");
+
+        let mut old_run = Run::new_backup(&clock, &backup).expect("old run");
+        old_run.commands.push(CommandRecord {
+            executable: "restic".to_string(),
+            args: vec![],
+            env_keys: vec![
+                "RESTIC_PASSWORD_COMMAND".to_string(),
+                "CUSTOM_FIELD".to_string(),
+            ],
+            started_at: clock.now_utc(),
+            duration_ms: 10,
+            exit_code: 0,
+        });
+        old_run.finish(&clock, RunStatus::Ok, Some(0));
+
+        let newer_empty_run = Run::new_backup(&clock, &backup).expect("new empty run");
+
+        let store = InMemorySecretStore::new();
+        store
+            .set_secret(
+                older_dest.id.as_str(),
+                &generic_secret_kind("CUSTOM_FIELD"),
+                &SecretValue::from_str_secret("CustomNonKeywordSecret42"),
+            )
+            .expect("set generic secret");
+        store
+            .set_secret(
+                dest.id.as_str(),
+                SECRET_KIND_REPO,
+                &SecretValue::from_str_secret("ConfiguredRepoSecret99"),
+            )
+            .expect("set repo secret");
+
+        let probe = SecretStoreStatusDto {
+            available: true,
+            locked: false,
+            detail: None,
+        };
+        let (secrets, summary) =
+            collect_all_secrets(&[dest], &[newer_empty_run, old_run], &store, &probe);
+        assert_eq!(summary, "unlocked");
+        let raw_values: Vec<&str> = secrets.iter().filter_map(|s| s.as_str().ok()).collect();
+        assert!(
+            raw_values.contains(&"CustomNonKeywordSecret42"),
+            "older run custom env secret must be collected even when newer run has no commands"
+        );
+        assert!(
+            raw_values.contains(&"ConfiguredRepoSecret99"),
+            "configured destination repo secret must be collected"
+        );
     }
 }
