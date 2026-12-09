@@ -5,7 +5,7 @@
 
 use super::flow::{KeyFlow, RemovalGrant};
 use super::flow_types::{
-    AddAuth, DailyKeyConnected, ExpectedRole, KeyFlowError, KeyStep, ListResult,
+    AddAuth, DailyKeyChanged, DailyKeyConnected, ExpectedRole, KeyFlowError, KeyStep, ListResult,
     RecoveryKeyCreated, RecoveryKeyRenewed, RemovalRefusal, Staying, StayingAccess,
 };
 use crate::keys::files::FlowKind;
@@ -257,6 +257,67 @@ impl KeyFlow<'_> {
             ],
             &[],
             true,
+        )
+    }
+
+    /// Adds a new everyday key with `new_password`, proves it directly with only `new_password`,
+    /// stores and reads it back from the password store, and cleans up any duplicates created by
+    /// retries of this flow.
+    pub fn change_daily_password(
+        &self,
+        new_password: &SecretText,
+    ) -> Result<DailyKeyChanged, KeyFlowError> {
+        let added = self.add_key(new_password, FlowKind::ChangePassword, 1)?;
+        let proven = self.prove(&added, new_password)?;
+        let secured = self.secure_stored_replacing(&added, new_password)?;
+        let grant = RemovalGrant::new(&added, &proven, &secured).ok_or(
+            KeyFlowError::RemovalRefused(RemovalRefusal::OtherDestination),
+        )?;
+        for duplicate in added.duplicates() {
+            match self.remove_key(
+                &grant,
+                duplicate.id.as_str(),
+                &ExpectedRole::DuplicateOf(new_password),
+                &[Staying {
+                    id: added.entry().id.clone(),
+                    access: StayingAccess::Stored,
+                }],
+                &[],
+            ) {
+                Ok(()) => self.forget_added(duplicate.id.as_str()),
+                Err(KeyFlowError::StayingKeyLost) => return Err(KeyFlowError::StayingKeyLost),
+                Err(_) => {}
+            }
+        }
+        Ok(DailyKeyChanged {
+            entry: added.into_entry(),
+            grant,
+        })
+    }
+
+    /// Removes `old` after [`Self::change_daily_password`] secured the new everyday key in the
+    /// password store: proves the new stored key right before removal, checks fresh `key list`
+    /// and role (`OldDailyKey`), protects every key in `present` (e.g. recorded recovery kit),
+    /// and verifies `old` is gone and all staying/present keys remain.
+    pub fn remove_old_daily_key_after_change(
+        &self,
+        changed: &DailyKeyChanged,
+        old: &KeyEntry,
+        present: &[&str],
+    ) -> Result<(), KeyFlowError> {
+        let role = ExpectedRole::OldDailyKey {
+            owner: &old.owner,
+            created: &old.created,
+        };
+        self.remove_key(
+            &changed.grant,
+            old.id.as_str(),
+            &role,
+            &[Staying {
+                id: changed.entry.id.clone(),
+                access: StayingAccess::Stored,
+            }],
+            present,
         )
     }
 }

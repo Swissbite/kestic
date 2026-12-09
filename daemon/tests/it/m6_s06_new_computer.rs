@@ -1112,10 +1112,10 @@ fn ac_m6_06_3_pw_files_redaction_runtime_dir_and_backend_rollback() {
                 M3DaemonOpts::on_request("SEC3", &variant.bus_name("S06_SEC3"), &wrapper.path),
             );
             let leak_hook = format!(
-                "echo \"leaked {} {} {}\" >&2; exit 1\n",
-                *KIT_PW,
-                server.password(),
-                *DAILY_PW
+                "printf 'leaked %s %s %s\\n' {} {} {} >&2; exit 1\n",
+                quote_shell(&KIT_PW),
+                quote_shell(server.password()),
+                quote_shell(&DAILY_PW)
             );
             wrapper.set_marker("hook-add", &leak_hook);
             let err_red = daemon

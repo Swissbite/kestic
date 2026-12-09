@@ -794,6 +794,71 @@ impl ServiceErrorCode {
     }
 }
 
+/// Shown when a new password exceeds the 1024-byte limit.
+pub const PASSWORD_TOO_LONG: &str = i18n_noop("The password must be at most 1024 bytes long.");
+
+impl crate::codes::KeyFlowCode {
+    /// Localized text for a specific key-flow failure code.
+    pub fn message(self) -> Message {
+        let msgid = match self {
+            Self::RuntimeDirUnusable => i18n_noop(
+                "The temporary runtime folder is missing or unsafe. Kestic cannot change keys right now.",
+            ),
+            Self::PasswordUnusable => return ServiceErrorCode::InvalidPassword.message(),
+            Self::PasswordInUse => {
+                i18n_noop("This password is already used by a key in this destination.")
+            }
+            Self::PasswordViaEnv => i18n_noop(
+                "This password uses an environment variable. Change it via the shell environment.",
+            ),
+            Self::StoredPasswordWrong => {
+                i18n_noop("The saved password does not match. Update the saved password first.")
+            }
+            Self::NotAdded => {
+                i18n_noop("Could not add the new key. Your existing keys stay unchanged.")
+            }
+            Self::Unverifiable => i18n_noop(
+                "Could not verify the new key. Check the destination before trying again.",
+            ),
+            Self::ProofFailed => {
+                i18n_noop("The new key did not open the repository. Your old password stays valid.")
+            }
+            Self::SecretNotSecured => i18n_noop(
+                "Could not save the new password in your password store. The old password stays valid.",
+            ),
+            Self::RemovalRefused => {
+                i18n_noop("Kestic refused to remove this key to protect your access.")
+            }
+            Self::NotRemoved => {
+                i18n_noop("The old key could not be removed from the repository yet.")
+            }
+            Self::StayingKeyLost => i18n_noop(
+                "A remaining key went missing during the key change. Check your keys right away.",
+            ),
+            Self::OldKitPending => i18n_noop(
+                "An earlier recovery kit key is still in the repository. Remove it first.",
+            ),
+            Self::KitExists => i18n_noop(
+                "The recovery kit was changed elsewhere in the meantime. Open the page again.",
+            ),
+            Self::OldKitKept => i18n_noop(
+                "The new recovery kit is active, but the earlier kit key could not be removed yet.",
+            ),
+            Self::OldDailyKeyPending => i18n_noop(
+                "An earlier backup password is still in the repository. Remove the old key first.",
+            ),
+            Self::OldDailyKeyKept => i18n_noop(
+                "The new password is active and saved, but the old key could not be removed yet.",
+            ),
+            Self::DestinationChanged => {
+                i18n_noop("This destination was changed elsewhere during the key change.")
+            }
+            Self::Failed => return ServiceErrorCode::KeyFlowFailed.message(),
+        };
+        Message::new(msgid)
+    }
+}
+
 impl ResticInstallPhase {
     /// Progress line of a running installation of the restic managed by Kestic.
     pub fn message(self) -> Message {

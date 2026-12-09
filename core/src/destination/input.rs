@@ -13,9 +13,10 @@ use serde::{Deserialize, Serialize};
 /// Client-supplied destination fields accepted by D-Bus write/test methods (`AddDestination`,
 /// `ConnectDestination`, `UpdateDestination`, `TestDestinationConnection`).
 ///
-/// Deliberately omits all daemon-owned fields (`secrets`, `recovery_kit`, `read_only`,
-/// `password_via_env`, `maintenance`) so client JSON can never forge or overwrite server state.
-/// Deserializing a full [`Destination`] JSON ignores those extra fields for wire compatibility.
+/// Deliberately omits all daemon-owned fields (`secrets`, `recovery_kit`,
+/// `daily_key_pending_removal`, `read_only`, `password_via_env`, `maintenance`) so client JSON
+/// can never forge or overwrite server state. Deserializing a full [`Destination`] JSON ignores
+/// those extra fields for wire compatibility.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DestinationInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -67,6 +68,7 @@ impl DestinationInput {
             kind: self.kind,
             secrets,
             recovery_kit: None,
+            daily_key_pending_removal: None,
             read_only: false,
             password_via_env: false,
             maintenance: MaintenanceSchedule::default(),
@@ -90,6 +92,7 @@ impl DestinationInput {
             kind: self.kind.clone(),
             secrets: DestinationSecretRefs::for_destination(&current.id, &self.kind),
             recovery_kit: None,
+            daily_key_pending_removal: None,
             read_only: false,
             password_via_env: false,
             maintenance: MaintenanceSchedule::default(),

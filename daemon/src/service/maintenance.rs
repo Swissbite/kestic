@@ -945,11 +945,39 @@ fn dispatch_start_all_entries(
             skip(backup, skipped_dto, text);
             continue;
         }
+        if let Err(err) = shared
+            .lock_unpoisoned()
+            .claims
+            .refuse_while_key_flow(&backup.destination_id)
+        {
+            let skipped_dto = dto(
+                SkipReason::Error,
+                Some(service_error_kind(&err)),
+                Some(err.to_string()),
+            );
+            skip(backup, skipped_dto, err.to_string());
+            continue;
+        }
         match start_backup_async(shared, &id) {
             Ok(run_id) => started_run_ids.push(run_id),
-            Err(KesticServiceErr::AlreadyRunning(_)) => {
-                queued_backup_ids.push(id);
-                queued_entries.push(backup);
+            Err(KesticServiceErr::AlreadyRunning(msg)) => {
+                if shared
+                    .lock_unpoisoned()
+                    .claims
+                    .refuse_while_key_flow(&backup.destination_id)
+                    .is_err()
+                {
+                    let err = KesticServiceErr::AlreadyRunning(msg);
+                    let skipped_dto = dto(
+                        SkipReason::Error,
+                        Some(service_error_kind(&err)),
+                        Some(err.to_string()),
+                    );
+                    skip(backup, skipped_dto, err.to_string());
+                } else {
+                    queued_backup_ids.push(id);
+                    queued_entries.push(backup);
+                }
             }
             Err(err) => {
                 let (skipped_dto, text) = match manual_run_blocked_reason(&err) {

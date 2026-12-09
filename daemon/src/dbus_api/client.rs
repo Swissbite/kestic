@@ -289,6 +289,15 @@ impl KesticClient {
         self.with_proxy(async |p| p.remove_key(dest_id, key_id).await)
     }
 
+    /// Changes the everyday repository password of `dest_id` (`ChangeRepositoryPassword`).
+    pub fn change_repository_password(
+        &self,
+        dest_id: &str,
+        new_password: &str,
+    ) -> zbus::Result<()> {
+        self.with_proxy(async |p| p.change_repository_password(dest_id, new_password).await)
+    }
+
     /// Activates the recovery kit the user confirmed as stored safely, replacing the kit
     /// `replaces_key_id` (empty for a first kit), and says whether the shown passphrase now opens
     /// the repository.

@@ -274,9 +274,9 @@ Kirigami.ApplicationWindow {
 
     function hasOpenModalDialog() {
         for (const dlg of [dialogs.quitConfirmDialog, dialogs.removeDestinationDialog, dialogs.removeBackupDialog,
-                           dialogs.renameBackupDialog, dialogs.updatePasswordDialog, dialogs.showCommandDialog,
-                           dialogs.handbookUrlDialog, dialogs.conditionOverrideDialog, dialogs.unsavedTabSwitchDialog,
-                           dialogs.diagnosticExportDialog, restoreDialog]) {
+                           dialogs.renameBackupDialog, dialogs.updatePasswordDialog, dialogs.changeRepoPasswordDialog,
+                           dialogs.showCommandDialog, dialogs.handbookUrlDialog, dialogs.conditionOverrideDialog,
+                           dialogs.unsavedTabSwitchDialog, dialogs.diagnosticExportDialog, restoreDialog]) {
             if (dlg && dlg.opened) return true;
         }
         return false;
@@ -323,6 +323,10 @@ Kirigami.ApplicationWindow {
         pwdDialogDestName = destName;
         dialogs.updatePasswordDialog.clearPasswordField();
         dialogs.updatePasswordDialog.open();
+    }
+
+    function openChangeRepoPasswordDialog(destId, destName, hasKit) {
+        dialogs.changeRepoPasswordDialog.openFor(destId, destName, hasKit);
     }
 
     function openRenameBackupDialog(backupId, currentName) {
