@@ -52,6 +52,7 @@ const SMOKE_CPP_FILES: &[&str] = &[
     "src/smoke/smoke_m6_kit_renew.cpp",
     "src/smoke/smoke_m6_connect.cpp",
     "src/smoke/smoke_m6_host_key.cpp",
+    "src/smoke/smoke_m7_s385.cpp",
 ];
 
 const SMOKE_HEADERS: &[&str] = &[
@@ -103,6 +104,7 @@ const QML_FILES: &[&str] = &[
     "src/restore/RestoreSearchPage.qml",
     "src/restore/RestoreComparePage.qml",
     "src/restore/RestoreDialog.qml",
+    "src/restore/DeleteSnapshotsDialog.qml",
     "src/backup/BackupFullConfigPage.qml",
     "src/backup/BackupScheduleEditPage.qml",
     "src/backup/BackupConditionsEditPage.qml",

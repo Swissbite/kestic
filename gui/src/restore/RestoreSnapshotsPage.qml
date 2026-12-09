@@ -60,6 +60,35 @@ Kirigami.ScrollablePage {
     // The destination of the chosen snapshots; both must be on the same one.
     property string compareDestinationId: ""
 
+    // The list chooses one or more snapshots to delete (on the same destination).
+    property bool deleteMode: false
+    property var deleteIds: []
+    property string deleteDestinationId: ""
+    property string pendingDeleteRunId: ""
+
+    function destinationCanDelete(destId) {
+        if (!destId || page.group !== "") return false;
+        var dest = rootWindow.findDestinationData(destId);
+        return dest !== null && !dest.readOnly && !dest.busy;
+    }
+
+    function handleEscape() {
+        if (page.deleteMode) {
+            page.endDeleteMode();
+            return true;
+        }
+        if (page.compareMode) {
+            page.endCompare();
+            return true;
+        }
+        return false;
+    }
+
+    function destinationNameOf(destId) {
+        var dest = rootWindow.findDestinationData(destId);
+        return dest ? dest.name : "";
+    }
+
     function syncRows() {
         restoreSnapshotsModel.sync();
         groupError = restoreSnapshotsModel.groupError();
@@ -67,6 +96,7 @@ Kirigami.ScrollablePage {
 
     function reload() {
         endCompare();
+        endDeleteMode();
         restoreSnapshotsListView.currentIndex = -1;
         restoreSnapshotsModel.setGroup(group);
         if (group === "") {
@@ -87,6 +117,7 @@ Kirigami.ScrollablePage {
     }
 
     function startCompare() {
+        endDeleteMode();
         compareIds = [];
         compareDestinationId = "";
         compareMode = true;
@@ -97,6 +128,41 @@ Kirigami.ScrollablePage {
         compareMode = false;
         compareIds = [];
         compareDestinationId = "";
+    }
+
+    function startDeleteMode() {
+        endCompare();
+        deleteIds = [];
+        deleteDestinationId = "";
+        deleteMode = true;
+        restoreSnapshotsListView.forceActiveFocus(Qt.TabFocusReason);
+    }
+
+    function endDeleteMode() {
+        deleteMode = false;
+        deleteIds = [];
+        deleteDestinationId = "";
+    }
+
+    function canChooseDelete(row) {
+        return destinationCanDelete(row.destinationId)
+            && (deleteDestinationId === "" || deleteDestinationId === row.destinationId);
+    }
+
+    function toggleDelete(row) {
+        if (deleteIds.indexOf(row.snapshotId) >= 0) {
+            var rest = deleteIds.filter(function(id) { return id !== row.snapshotId; });
+            deleteIds = rest;
+            if (rest.length === 0) deleteDestinationId = "";
+        } else if (canChooseDelete(row)) {
+            deleteIds = deleteIds.concat([row.snapshotId]);
+            deleteDestinationId = row.destinationId;
+        }
+    }
+
+    function openDeleteDialog(destId, ids) {
+        if (!ids || ids.length === 0) return;
+        deleteSnapshotsDialog.openForSnapshots(destId, destinationNameOf(destId), ids);
     }
 
     // Whether the snapshot in `row` can be chosen next to those chosen already.
@@ -156,6 +222,11 @@ Kirigami.ScrollablePage {
         }
         function onModelsUpdated() {
             page.backupData = rootWindow.findBackupData(page.backupId);
+            if (page.pendingDeleteRunId !== "" && appBackend.isRunFinished(page.pendingDeleteRunId)) {
+                page.pendingDeleteRunId = "";
+                page.reload();
+                appBackend.loadRestoreOverview();
+            }
         }
     }
 
@@ -164,8 +235,19 @@ Kirigami.ScrollablePage {
             objectName: "restoreCompareAction"
             icon.name: "vcs-diff-symbolic"
             text: i18n("Compare…")
-            enabled: !page.compareMode && restoreSnapshotsListView.count >= 2
+            enabled: !page.compareMode && !page.deleteMode && restoreSnapshotsListView.count >= 2
             onTriggered: page.startCompare()
+        },
+        Kirigami.Action {
+            objectName: "restoreDeleteSnapshotsAction"
+            icon.name: "edit-delete-symbolic"
+            text: i18n("Delete…")
+            visible: page.group === ""
+            enabled: page.group === "" && !page.compareMode && !page.deleteMode
+                && restoreSnapshotsListView.count >= 1
+                && page.backupData !== null
+                && page.destinationCanDelete(page.backupData.destinationId)
+            onTriggered: page.startDeleteMode()
         },
         Kirigami.Action {
             objectName: "restoreSnapshotsRefreshAction"
@@ -220,7 +302,7 @@ Kirigami.ScrollablePage {
             id: searchField
             objectName: "snapshotSearchField"
             Layout.fillWidth: true
-            Layout.minimumWidth: Kirigami.Units.gridUnit * 8
+            Layout.minimumWidth: Kirigami.Units.gridUnit * 3
             placeholderText: Texts.label("search_file_or_folder")
             Accessible.name: Texts.label("search_file_or_folder")
             Accessible.description: i18n("Search in the snapshots of this backup")
@@ -262,6 +344,39 @@ Kirigami.ScrollablePage {
                     objectName: "cancelCompareButton"
                     text: Texts.label("cancel")
                     onClicked: page.endCompare()
+                }
+            }
+        }
+
+        Controls.ToolBar {
+            objectName: "deleteModeToolBar"
+            Layout.fillWidth: true
+            visible: page.deleteMode
+            contentItem: RowLayout {
+                spacing: Kirigami.Units.mediumSpacing
+                Controls.Label {
+                    objectName: "deleteChosenLabel"
+                    Layout.fillWidth: true
+                    textFormat: Text.PlainText
+                    text: i18np("1 snapshot chosen", "%1 snapshots chosen", page.deleteIds.length)
+                    elide: Text.ElideRight
+                }
+                Controls.Button {
+                    objectName: "deleteSelectedSnapshotsButton"
+                    icon.name: "edit-delete-symbolic"
+                    text: i18n("Delete…")
+                    enabled: page.deleteIds.length >= 1
+                    onClicked: {
+                        var destId = page.deleteDestinationId;
+                        var ids = page.deleteIds.slice();
+                        page.endDeleteMode();
+                        page.openDeleteDialog(destId, ids);
+                    }
+                }
+                Controls.Button {
+                    objectName: "cancelDeleteModeButton"
+                    text: Texts.label("cancel")
+                    onClicked: page.endDeleteMode()
                 }
             }
         }
@@ -390,6 +505,7 @@ Kirigami.ScrollablePage {
                 required property string dateTime
 
                 readonly property bool chosen: page.compareIds.indexOf(snapshotId) >= 0
+                readonly property bool chosenForDelete: page.deleteIds.indexOf(snapshotId) >= 0
 
                 width: ListView.view.width
                 focusPolicy: Qt.ClickFocus
@@ -403,6 +519,8 @@ Kirigami.ScrollablePage {
                     ListView.view.currentIndex = index;
                     if (page.compareMode) {
                         page.toggleCompare(snapRow);
+                    } else if (page.deleteMode) {
+                        page.toggleDelete(snapRow);
                     } else {
                         page.browseRequested(destinationId, snapshotId);
                     }
@@ -414,6 +532,12 @@ Kirigami.ScrollablePage {
                         event.accepted = true;
                     } else if (page.compareMode && event.key === Qt.Key_Escape) {
                         page.endCompare();
+                        event.accepted = true;
+                    } else if (page.deleteMode && event.key === Qt.Key_Space) {
+                        page.toggleDelete(snapRow);
+                        event.accepted = true;
+                    } else if (page.deleteMode && event.key === Qt.Key_Escape) {
+                        page.endDeleteMode();
                         event.accepted = true;
                     } else if (event.key === Qt.Key_Menu
                             || (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier))) {
@@ -447,6 +571,16 @@ Kirigami.ScrollablePage {
                         focusPolicy: Qt.NoFocus
                         Accessible.name: i18n("Choose %1 to compare", snapRow.title)
                         onToggled: page.toggleCompare(snapRow)
+                    }
+
+                    Controls.CheckBox {
+                        objectName: "deleteSnapshotCheck"
+                        visible: page.deleteMode
+                        checked: snapRow.chosenForDelete
+                        enabled: snapRow.chosenForDelete || page.canChooseDelete(snapRow)
+                        focusPolicy: Qt.NoFocus
+                        Accessible.name: i18n("Choose %1 to delete", snapRow.title)
+                        onToggled: page.toggleDelete(snapRow)
                     }
 
                     ColumnLayout {
@@ -509,7 +643,7 @@ Kirigami.ScrollablePage {
                     }
 
                     RowChevron {
-                        visible: !page.compareMode
+                        visible: !page.compareMode && !page.deleteMode
                         objectName: "restoreSnapshotChevron"
                         onSelection: snapRow.highlighted
                     }
@@ -555,10 +689,27 @@ Kirigami.ScrollablePage {
                 page.rootWindow.showToast(i18n("Snapshot ID copied to clipboard"));
             }
         }
+        Controls.MenuItem {
+            objectName: "deleteSnapshotMenuItem"
+            icon.name: "edit-delete-symbolic"
+            text: i18n("Delete Snapshot…")
+            enabled: page.group === "" && page.destinationCanDelete(snapshotMenu.destinationId)
+            onTriggered: page.openDeleteDialog(snapshotMenu.destinationId, [snapshotMenu.snapshotId])
+        }
 
         onClosed: {
             var item = restoreSnapshotsListView.itemAtIndex(restoreSnapshotsListView.currentIndex);
             if (item) item.forceActiveFocus(Qt.TabFocusReason);
         }
+    }
+
+    DeleteSnapshotsDialog {
+        id: deleteSnapshotsDialog
+        rootWindow: page.rootWindow
+        appBackend: page.appBackend
+        onDeleted: function(runId) {
+            page.pendingDeleteRunId = runId;
+        }
+        onClosedDialog: restoreSnapshotsListView.forceActiveFocus(Qt.TabFocusReason)
     }
 }

@@ -27,7 +27,7 @@ use std::thread;
 
 /// State of an asynchronous preview.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum PreviewState {
+pub(in crate::service) enum PreviewState {
     Running,
     Done,
     Cancelled,
@@ -46,20 +46,36 @@ impl PreviewState {
     }
 }
 
-/// An asynchronous preview (dry run or retention preview) and its outcome; `T` is the result of
-/// the finished preview.
+/// An asynchronous preview (dry run, retention, or delete preview) and its outcome; `T` is the
+/// result of the finished preview.
 pub(in crate::service) struct PreviewEntry<T> {
-    state: PreviewState,
-    result: Option<T>,
+    pub(in crate::service) state: PreviewState,
+    pub(in crate::service) result: Option<T>,
     /// Error kind and raw detail while the state is `Error`.
-    error: Option<(ErrorKind, String)>,
-    cancel: CancelHandle,
+    pub(in crate::service) error: Option<(ErrorKind, String)>,
+    pub(in crate::service) cancel: CancelHandle,
 }
 
 impl<T> PreviewEntry<T> {
+    /// Creates a new running preview entry with a fresh [`CancelHandle`].
+    pub(in crate::service) fn new_running() -> (Self, CancelHandle) {
+        let cancel = CancelHandle::new();
+        let entry = Self {
+            state: PreviewState::Running,
+            result: None,
+            error: None,
+            cancel: cancel.clone(),
+        };
+        (entry, cancel)
+    }
+
     /// Records the outcome of the worker; `is_cancelled` tells whether an `Ok` result is that of
     /// a cancelled preview.
-    fn finish(&mut self, res: Result<T, BackupRunError>, is_cancelled: impl FnOnce(&T) -> bool) {
+    pub(in crate::service) fn finish(
+        &mut self,
+        res: Result<T, BackupRunError>,
+        is_cancelled: impl FnOnce(&T) -> bool,
+    ) {
         match res {
             Ok(result) => {
                 self.state = if is_cancelled(&result) {
@@ -77,6 +93,19 @@ impl<T> PreviewEntry<T> {
     }
 }
 
+impl<T: Clone> PreviewEntry<T> {
+    /// Converts this entry into a [`PreviewStatusDto`].
+    pub(in crate::service) fn to_status_dto(&self, preview_id: &str) -> PreviewStatusDto<T> {
+        PreviewStatusDto {
+            preview_id: preview_id.to_string(),
+            state: self.state.wire_name().to_string(),
+            result: self.result.clone(),
+            error_kind: self.error.as_ref().map(|(kind, _)| *kind),
+            error_detail: self.error.as_ref().map(|(_, detail)| detail.clone()),
+        }
+    }
+}
+
 type PreviewMap<T> = HashMap<String, PreviewEntry<T>>;
 
 fn preview_status<T: Clone>(
@@ -86,13 +115,7 @@ fn preview_status<T: Clone>(
     let entry = previews
         .get(preview_id)
         .ok_or_else(|| KesticServiceErr::NotFound(preview_id.to_string()))?;
-    Ok(PreviewStatusDto {
-        preview_id: preview_id.to_string(),
-        state: entry.state.wire_name().to_string(),
-        result: entry.result.clone(),
-        error_kind: entry.error.as_ref().map(|(kind, _)| *kind),
-        error_detail: entry.error.as_ref().map(|(_, detail)| detail.clone()),
-    })
+    Ok(entry.to_status_dto(preview_id))
 }
 
 fn cancel_preview<T>(previews: &PreviewMap<T>, preview_id: &str) -> Result<(), KesticServiceErr> {

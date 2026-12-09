@@ -19,6 +19,7 @@ use std::path::Path;
 pub(in crate::service) struct DestinationClaims {
     pub(in crate::service) active_runs: HashMap<RunId, ActiveRunEntry>,
     pub(in crate::service) claiming_destinations: HashSet<DestinationId>,
+    pub(in crate::service) exclusive_claiming_destinations: HashSet<DestinationId>,
     pub(in crate::service) key_flow_destinations: HashSet<DestinationId>,
     pub(in crate::service) connecting_dest_ids: HashSet<DestinationId>,
     pub(in crate::service) scheduled_dispatch: HashMap<DestinationId, Option<BackupId>>,
@@ -32,6 +33,7 @@ impl DestinationClaims {
     /// metadata runs run beside backups.
     pub(in crate::service) fn is_destination_busy(&self, dest_id: &DestinationId) -> bool {
         self.claiming_destinations.contains(dest_id)
+            || self.exclusive_claiming_destinations.contains(dest_id)
             || self
                 .active_runs
                 .values()
@@ -72,6 +74,7 @@ impl DestinationClaims {
     /// Whether anything other than a restore holds or claims `dest_id` (metadata waits).
     pub(in crate::service) fn meta_destination_busy(&self, dest_id: &DestinationId) -> bool {
         self.claiming_destinations.contains(dest_id)
+            || self.exclusive_claiming_destinations.contains(dest_id)
             || self.scheduled_dispatch.contains_key(dest_id)
             || self.key_flow_destinations.contains(dest_id)
             || self.meta_dispatching.contains(dest_id)
@@ -81,9 +84,10 @@ impl DestinationClaims {
                 .any(|e| &e.run.destination_id == dest_id && !e.is_restore())
     }
 
-    /// Whether a run or key flow on `dest_id` holds the exclusive lock (restores wait for it).
+    /// Whether an exclusive run, exclusive preflight claim, or key flow holds `dest_id` (restores wait for it).
     pub(in crate::service) fn has_exclusive_run(&self, dest_id: &DestinationId) -> bool {
-        self.key_flow_destinations.contains(dest_id)
+        self.exclusive_claiming_destinations.contains(dest_id)
+            || self.key_flow_destinations.contains(dest_id)
             || self.active_runs.values().any(|e| {
                 &e.run.destination_id == dest_id
                     && (e.exclusive || matches!(e.run.kind, RunKind::Maintenance))

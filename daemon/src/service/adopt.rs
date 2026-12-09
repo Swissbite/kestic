@@ -242,7 +242,7 @@ fn claim_for_adoption(
     guard.refuse_while_restoring(d_id)?;
     guard.refuse_while_key_flow(d_id)?;
     guard.refuse_while_meta(&dest)?;
-    let claim = guard.claim_destination(shared, &dest, false)?;
+    let claim = guard.claim_exclusive_destination(shared, &dest, false)?;
     Ok(AdoptStart {
         dest,
         deps: guard.restic_deps(),
@@ -264,37 +264,63 @@ pub(crate) fn adopt_backups_async(
     // restic processes.
     let mut run_lease = ResticBinaryGate::global().read();
     let mut start = claim_for_adoption(shared, &d_id, &ids)?;
-    let (probe, resolved) = probe_before_run(
+    let (probe, resolved) = match probe_before_run(
         shared,
         &start.deps.provider,
         start.deps.secret_store.as_ref(),
         &d_id,
         &mut start.claim,
-    )?;
+    ) {
+        Ok(ok) => ok,
+        Err(err) => {
+            start_pending_restores(shared, &d_id);
+            drain_queued_backups_async(shared);
+            return Err(err);
+        }
+    };
     run_lease.bind(&resolved.binary);
 
-    let (run, activated) = {
+    let launch_res = {
         let mut guard = shared.lock_unpoisoned();
         guard.record_probe(probe);
-        let run = Run::new_meta(guard.clock.as_ref(), d_id.clone(), None)
-            .map_err(|e| KesticServiceErr::Internal(e.to_string()))?;
-        guard
-            .upsert_run_cached(&run, &[])
-            .map_err(|e| KesticServiceErr::Internal(e.to_string()))?;
-        let activated = guard.activate_run(
-            NewActiveRun {
-                run: &run,
-                backup_id: None,
-                display_name: &start.dest.name,
-                dest_id: &d_id,
+        match Run::new_meta(guard.clock.as_ref(), d_id.clone(), None) {
+            Err(e) => {
+                guard.release_claim(&d_id, &mut start.claim);
+                guard.push_state();
+                Err(KesticServiceErr::Internal(e.to_string()))
+            }
+            Ok(run) => match guard.upsert_run_cached(&run, &[]) {
+                Err(e) => {
+                    guard.release_claim(&d_id, &mut start.claim);
+                    guard.push_state();
+                    Err(KesticServiceErr::Internal(e.to_string()))
+                }
+                Ok(()) => {
+                    let activated = guard.activate_run(
+                        NewActiveRun {
+                            run: &run,
+                            backup_id: None,
+                            display_name: &start.dest.name,
+                            dest_id: &d_id,
+                        },
+                        Some(&mut start.claim),
+                    );
+                    // `restic tag` takes the exclusive lock: nothing else starts on the destination.
+                    if let Some(entry) = guard.claims.active_runs.get_mut(&run.id) {
+                        entry.exclusive = true;
+                    }
+                    Ok((run, activated))
+                }
             },
-            Some(&mut start.claim),
-        );
-        // `restic tag` takes the exclusive lock: nothing else starts on the destination.
-        if let Some(entry) = guard.claims.active_runs.get_mut(&run.id) {
-            entry.exclusive = true;
         }
-        (run, activated)
+    };
+    let (run, activated) = match launch_res {
+        Ok(ok) => ok,
+        Err(err) => {
+            start_pending_restores(shared, &d_id);
+            drain_queued_backups_async(shared);
+            return Err(err);
+        }
     };
     let run_id = run.id.as_str().to_string();
     let worker = AdoptWorker {
