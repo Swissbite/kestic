@@ -613,104 +613,108 @@ fn ac_m6_06_10_rest_read_only_403_405_connect_and_restore() {
 
 /// AC-M6-06-10 (a, b, c): a local read-only repository that also carries a stale exclusive lock
 /// (`restic cat config` exits 11) still falls back to `read_only = true` and restores cleanly with
-/// both everyday password and recovery passphrase.
+/// both everyday password and recovery passphrase (dual-version 0.18.0 + latest).
 #[test]
 fn ac_m6_06_10_locked_read_only_local_repo_connect_and_restore() {
     common::run_isolated_test(
         "ac_m6_06_10_locked_read_only_local_repo_connect_and_restore",
         "KESTIC_M6_06_10_LOCKED_INNER",
         |root| {
-            let variant = latest_variant();
-            let work = root.join(format!("work-locked-{}", variant.label));
-            let src = small_tree(&work);
-            let expected = fs::read(src.join("a.txt")).expect("read a.txt");
-            let daily_pw = strong_password();
-            let kit_pw = new_kit_passphrase().expect("kit pw");
+            for variant in restic_variants_all(VersionDependent::AcceptanceCriterion("AC-M6-06-10"))
+            {
+                let work = root.join(format!("work-locked-{}", variant.label));
+                let src = small_tree(&work);
+                let expected = fs::read(src.join("a.txt")).expect("read a.txt");
+                let daily_pw = strong_password();
+                let kit_pw = new_kit_passphrase().expect("kit pw");
 
-            let locked_repo = work.join("local-locked-ro");
-            seed_repo_with_snapshot_and_kit(
-                &variant.bin,
-                &locked_repo,
-                &src,
-                &daily_pw,
-                &kit_pw,
-                &work,
-            );
-            let lock_id = write_exclusive_lock(&locked_repo, &daily_pw);
-            assert!(
-                locked_repo.join("locks").join(&lock_id).is_file(),
-                "AC-M6-06-10: stale exclusive lock remains in locks/"
-            );
-            let repo_s = locked_repo.to_string_lossy().into_owned();
-            assert_eq!(
-                restic_env(&variant.bin, &repo_s, &daily_pw, &["cat", "config"], &work)
-                    .status
-                    .code(),
-                Some(11),
-                "AC-M6-06-10: cat config exits 11 on locked repo"
-            );
+                let locked_repo = work.join("local-locked-ro");
+                seed_repo_with_snapshot_and_kit(
+                    &variant.bin,
+                    &locked_repo,
+                    &src,
+                    &daily_pw,
+                    &kit_pw,
+                    &work,
+                );
+                let lock_id = write_exclusive_lock(&locked_repo, &daily_pw);
+                assert!(
+                    locked_repo.join("locks").join(&lock_id).is_file(),
+                    "AC-M6-06-10: stale exclusive lock remains in locks/"
+                );
+                let repo_s = locked_repo.to_string_lossy().into_owned();
+                assert_eq!(
+                    restic_env(&variant.bin, &repo_s, &daily_pw, &["cat", "config"], &work)
+                        .status
+                        .code(),
+                    Some(11),
+                    "AC-M6-06-10: cat config exits 11 on locked repo"
+                );
 
-            chmod_recursive_readonly(&locked_repo);
-            let _ro_guard = ReadOnlyGuard(locked_repo.clone());
-            let dest = local_dest("LocalLockedRO", &locked_repo);
-            verify_ro_connect_and_restore(
-                root,
-                &variant,
-                "S06B10Lock",
-                &dest,
-                &daily_pw,
-                false,
-                &expected,
-            );
-            let dest_kit = local_dest("LocalLockedKitRO", &locked_repo);
-            verify_ro_connect_and_restore(
-                root,
-                &variant,
-                "S06B10LockKit",
-                &dest_kit,
-                &kit_pw,
-                true,
-                &expected,
-            );
+                chmod_recursive_readonly(&locked_repo);
+                let _ro_guard = ReadOnlyGuard(locked_repo.clone());
+                let dest = local_dest("LocalLockedRO", &locked_repo);
+                verify_ro_connect_and_restore(
+                    root,
+                    &variant,
+                    "S06B10Lock",
+                    &dest,
+                    &daily_pw,
+                    false,
+                    &expected,
+                );
+                let dest_kit = local_dest("LocalLockedKitRO", &locked_repo);
+                verify_ro_connect_and_restore(
+                    root,
+                    &variant,
+                    "S06B10LockKit",
+                    &dest_kit,
+                    &kit_pw,
+                    true,
+                    &expected,
+                );
+            }
         },
     );
 }
 
 /// AC-M6-06-10 (a): a read-only local repository whose path contains a quote (`my"repo`) connects
-/// cleanly in read-only mode without adding a new key.
+/// cleanly in read-only mode without adding a new key (dual-version 0.18.0 + latest).
 #[test]
 fn ac_m6_06_10_quoted_path_read_only_connect() {
     common::run_isolated_test(
         "ac_m6_06_10_quoted_path_read_only_connect",
         "KESTIC_M6_06_10_QUOTED_INNER",
         |root| {
-            let variant = latest_variant();
-            let work = root.join(format!("work-quoted-{}", variant.label));
-            let src = small_tree(&work);
-            let daily_pw = strong_password();
-            let kit_pw = new_kit_passphrase().expect("kit pw");
+            for variant in restic_variants_all(VersionDependent::AcceptanceCriterion("AC-M6-06-10"))
+            {
+                let work = root.join(format!("work-quoted-{}", variant.label));
+                let src = small_tree(&work);
+                let daily_pw = strong_password();
+                let kit_pw = new_kit_passphrase().expect("kit pw");
 
-            let quoted_repo = work.join("my\"repo");
-            seed_repo_with_snapshot_and_kit(
-                &variant.bin,
-                &quoted_repo,
-                &src,
-                &daily_pw,
-                &kit_pw,
-                &work,
-            );
-            chmod_recursive_readonly(&quoted_repo);
-            let _ro_quoted = ReadOnlyGuard(quoted_repo.clone());
-            let dest_quoted = local_dest("QuotedRO", &quoted_repo);
+                let quoted_repo = work.join("my\"repo");
+                seed_repo_with_snapshot_and_kit(
+                    &variant.bin,
+                    &quoted_repo,
+                    &src,
+                    &daily_pw,
+                    &kit_pw,
+                    &work,
+                );
+                chmod_recursive_readonly(&quoted_repo);
+                let _ro_quoted = ReadOnlyGuard(quoted_repo.clone());
+                let dest_quoted = local_dest("QuotedRO", &quoted_repo);
 
-            let rig = start_rig(root, &variant, "S06B10Quote");
-            let res_quoted = rig
-                .daemon
-                .client
-                .connect_destination(&dest_quoted, &kit_pw, &BackendSecrets::default(), true)
-                .expect("read-only local repo with quote in path");
-            assert!(res_quoted.read_only && !res_quoted.new_daily_key_added);
-            rig.daemon.stop();
+                let rig = start_rig(root, &variant, "S06B10Quote");
+                let res_quoted = rig
+                    .daemon
+                    .client
+                    .connect_destination(&dest_quoted, &kit_pw, &BackendSecrets::default(), true)
+                    .expect("read-only local repo with quote in path");
+                assert!(res_quoted.read_only && !res_quoted.new_daily_key_added);
+                rig.daemon.stop();
+            }
         },
     );
 }
@@ -1487,19 +1491,22 @@ fn ac_m6_06_11_edge_whitespace_connect_writable_dual_restic() {
 }
 
 /// AC-M6-06-11 (a, b): UTF-8 BOM (`\u{feff}`), `--password-file` BOM-stripped repos, and
-/// pure-whitespace passwords (`" "`, `"   "`) connect and rotate cleanly without leaking secrets.
+/// pure-whitespace passwords (`" "`, `"   "`) connect and rotate cleanly without leaking secrets
+/// (dual-version 0.18.0 + latest).
 #[test]
 fn ac_m6_06_11_bom_and_pure_whitespace_connect() {
     common::run_isolated_test(
         "ac_m6_06_11_bom_and_pure_whitespace_connect",
         "KESTIC_M6_06_11_BOM_INNER",
         |root| {
-            let variant = latest_variant();
-            let work = root.join(format!("bom-{}", variant.label));
-            let spy = EnvSpyWrapper::create(&work.join("spy-bom"), &variant.bin);
-            let daemon = start_spy_daemon(root, &variant, "S06B11B", &spy.path);
-            check_writable_bom_connect(&daemon.client, &variant, &work);
-            daemon.stop();
+            for variant in restic_variants_all(VersionDependent::AcceptanceCriterion("AC-M6-06-11"))
+            {
+                let work = root.join(format!("bom-{}", variant.label));
+                let spy = EnvSpyWrapper::create(&work.join("spy-bom"), &variant.bin);
+                let daemon = start_spy_daemon(root, &variant, "S06B11B", &spy.path);
+                check_writable_bom_connect(&daemon.client, &variant, &work);
+                daemon.stop();
+            }
         },
     );
 }

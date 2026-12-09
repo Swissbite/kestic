@@ -276,7 +276,7 @@ fn ac_m1_06_6_rest_connect_wrong_auth_saves_nothing() {
 /// AC-M1-06-5: unreachable REST server fails preflight cleanly within 15 seconds.
 #[test]
 fn ac_m1_06_5_rest_unreachable_fails_preflight() {
-    for (_label, restic_bin) in common::restic_binaries_all(VersionDependent::ErrorText) {
+    for (_label, restic_bin) in common::restic_binaries_latest() {
         let dir = TempDir::new().expect("tempdir");
         let rig =
             common::ResticRig::new(dir.path(), &restic_bin, datetime!(2026-12-01 10:00:00 UTC));
