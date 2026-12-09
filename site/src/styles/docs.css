@@ -206,7 +206,7 @@ button:focus-visible {
     align-self: start;
     max-height: calc(100vh - 2rem);
     overflow-y: auto;
-    padding: 0.15rem 0.25rem 0.15rem 0.15rem;
+    padding: 0.35rem;
   }
 }
 

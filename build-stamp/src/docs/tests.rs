@@ -826,9 +826,44 @@ fn issue_553_exclude_rules_order_and_subsection() {
     let md = &excludes.body;
 
     assert!(
-        md.to_ascii_lowercase().contains("combined")
-            || md.to_ascii_lowercase().contains("additive"),
-        "exclude-rules.md must state Exclude These Folders, Templates, and Expert Rules are combined"
+        md.contains(
+            "**Exclude These Folders**, **Templates**, and **Expert Rules** are **combined**"
+        ),
+        "exclude-rules.md must explicitly state Exclude These Folders, Templates, and Expert Rules are combined"
+    );
+
+    let order_start = md
+        .find("## How Kestic combines and orders exclude rules")
+        .expect("exclude-rules.md must have rule-order section");
+    let order_end = md[order_start..]
+        .find("## Expert rules and concrete pattern examples")
+        .map(|i| order_start + i)
+        .expect("exclude-rules.md must have expert-rules section");
+    let order_section = &md[order_start..order_end];
+
+    let folders_pos = order_section
+        .find("1. **Exclude These Folders**")
+        .expect("step 1: Exclude These Folders");
+    let trash_pos = order_section
+        .find("2. **Exclude trash folders**")
+        .expect("step 2: Exclude trash folders");
+    let expert_pos = order_section
+        .find("3. **Expert Rules**")
+        .expect("step 3: Expert Rules");
+    let auto_pos = order_section
+        .find("4. **Automatic own-repository protection**")
+        .expect("step 4: Automatic own-repository protection");
+    assert!(
+        folders_pos < trash_pos && trash_pos < expert_pos && expert_pos < auto_pos,
+        "exclude-rules.md must document exact --exclude-file order 1..4"
+    );
+    assert!(
+        order_section.contains("`folder/*`") && order_section.contains("`!folder/keep`"),
+        "exclude-rules.md must explain replacing an excluded folder with folder/* + !folder/keep in Expert Rules"
+    );
+    assert!(
+        order_section.contains("cannot be undone by `!`"),
+        "exclude-rules.md must state independent CLI flags cannot be undone by !"
     );
     for needle in [
         "--exclude-file",
@@ -838,8 +873,8 @@ fn issue_553_exclude_rules_order_and_subsection() {
         "--exclude-if-present",
     ] {
         assert!(
-            md.contains(needle),
-            "exclude-rules.md must mention {needle}"
+            order_section.contains(needle),
+            "exclude-rules.md order section must mention {needle}"
         );
     }
     assert!(
@@ -918,53 +953,18 @@ fn issue_553_auto_sidebar_h2_subnav_and_sticky_css() {
         "known-limitations sidebar-toc must include both explicit HTML <h2> and Markdown ## headings: {limits_toc}"
     );
 
-    // Synthetic test: H3 headings are excluded, fenced code blocks ignored, duplicate H2 IDs match body.
-    let syn_src = TempDir::new("issue-553-syn");
-    fs::write(
-        syn_src.path().join("index.md"),
-        "---\ntitle: Home\ndescription: Test\nsection: overview\norder: 1\n---\n\n\
-         <h2 id=\"custom_id\">HTML &amp; Heading</h2>\n\n\
-         ## Repeated\n\n\
-         ### Ignored H3\n\n\
-         ```markdown\n## Ignored In Fence\n<h2 id=\"fake\">Fake</h2>\n```\n\n\
-         ## Repeated\n",
-    )
-    .expect("write synthetic index.md");
-    let syn_out = TempDir::new("issue-553-syn-out");
-    render_offline_html(syn_src.path(), syn_out.path(), "").expect("render synthetic docs");
-    let syn_html = fs::read_to_string(syn_out.path().join("index.html")).expect("read syn html");
-    let syn_toc_start = syn_html
-        .find("<ul class=\"sidebar-toc\">")
-        .expect("synthetic sidebar-toc");
-    let syn_toc_end = syn_html[syn_toc_start..]
-        .find("</ul>")
-        .map(|i| syn_toc_start + i)
-        .expect("closing </ul>");
-    let syn_toc = &syn_html[syn_toc_start..syn_toc_end];
-    assert!(
-        syn_toc.contains("href=\"#custom_id\">HTML &amp; Heading</a>")
-            && syn_toc.contains("href=\"#repeated\">Repeated</a>")
-            && syn_toc.contains("href=\"#repeated-1\">Repeated</a>"),
-        "synthetic sidebar-toc must collect HTML <h2> + deduplicated Markdown ## headings, got:\n{syn_toc}"
-    );
-    assert!(
-        !syn_toc.contains("Ignored H3")
-            && !syn_toc.contains("Ignored In Fence")
-            && !syn_toc.contains("fake"),
-        "synthetic sidebar-toc must exclude H3 and fenced code blocks, got:\n{syn_toc}"
-    );
-
-    // Sticky + scrollable sidebar CSS above 820px and .sidebar-toc styling.
+    // Sticky + scrollable sidebar CSS above 820px with enough padding for 4px focus-visible rings.
     assert!(
         css.contains(".sidebar-toc")
             && css.contains("border-left:")
             && css.contains("position: sticky")
             && css.contains("max-height: calc(100vh - 2rem)")
-            && css.contains("overflow-y: auto"),
-        "docs.css must style .sidebar-toc and sticky scrollable .sidebar above 820px"
+            && css.contains("overflow-y: auto")
+            && css.contains("padding: 0.35rem;"),
+        "docs.css must style .sidebar-toc and sticky scrollable .sidebar with >= 0.3rem padding above 820px"
     );
 
-    // Astro page stays Astro 7 compatible (self-contained getStaticPaths) and renders sidebar-toc.
+    // Astro page stays Astro 7 compatible (self-contained getStaticPaths) and matches parser rules.
     let astro = fs::read_to_string(repo_root().join("site/src/pages/docs/[...slug].astro"))
         .expect("read [...slug].astro");
     let gsp_start = astro
@@ -979,8 +979,144 @@ fn issue_553_auto_sidebar_h2_subnav_and_sticky_css() {
         !gsp_body.contains("docSlug("),
         "Astro 7 getStaticPaths() must stay self-contained and not call top-level docSlug()"
     );
+    for needle in [
+        "class=\"sidebar-toc\"",
+        "stripFencedCodeBlocks",
+        "<!--",
+        "extractIdAttr",
+        "decodeHtmlEntities",
+        "^[ ]{0,3}(#{1,6})",
+        "anyTagStripRe",
+    ] {
+        assert!(
+            astro.contains(needle),
+            "[...slug].astro missing parser parity construct: {needle}"
+        );
+    }
+
+    let docs_links = fs::read_to_string(repo_root().join("site/src/integrations/docs-links.ts"))
+        .expect("read docs-links.ts");
+    for needle in [
+        "stripFencedCodeBlocks",
+        "<!--",
+        "extractIdAttr",
+        "decodeHtmlEntities",
+        "^[ ]{0,3}(#{1,6})",
+        "anyTagStripRe",
+    ] {
+        assert!(
+            docs_links.contains(needle),
+            "docs-links.ts missing parser parity construct: {needle}"
+        );
+    }
+}
+
+/// Issue #553 (AC-M6-13-1): heading/ID parser handles comments, multiline HTML `<h2>`, quoted `>`,
+/// uppercase `ID=`, entities, math `<`/`>`, 4-space indented code, spoofed `id=`, Setext
+/// SoftBreak, empty `id=""`, and every rendered offline HTML file is listed in `gui/Cargo.toml`.
+#[test]
+fn issue_553_heading_parser_edge_cases_and_deb_assets() {
+    let syn_src = TempDir::new("issue-553-syn");
+    fs::write(
+        syn_src.path().join("index.md"),
+        concat!(
+            "---\ntitle: Home\ndescription: Test\nsection: overview\norder: 1\n---\n\n",
+            "<!-- <h2 id=\"draft\">Draft</h2> -->\n\n",
+            "<div title='note id=\"spoof\"'></div>\n\n",
+            "<h2 id=\"custom_id\">HTML &amp; Heading</h2>\n\n",
+            "<h2 id=\"multi\">\n  Multi &amp; Line\n</h2>\n\n",
+            "<h2 title=\"a > b\" id=\"quoted_gt\">Quoted GT</h2>\n\n",
+            "<h2 ID=\"upper_id\">Upper ID</h2>\n\n",
+            "## Backup &amp; Restore\n\n",
+            "## 1 < 2 and 3 > 1\n\n",
+            "Setext\nHeading\n-------\n\n",
+            "## Repeated\n\n",
+            "### Ignored H3\n\n",
+            "    ## Indented Code\n\n",
+            "```markdown\n## Ignored In Fence\n<h2 id=\"fake\">Fake</h2>\n```\n\n",
+            "## Repeated\n",
+        ),
+    )
+    .expect("write synthetic index.md");
+    let syn_pages = load_docs(syn_src.path()).expect("load synthetic docs");
     assert!(
-        astro.contains("class=\"sidebar-toc\"") && astro.contains("<h2"),
-        "[...slug].astro must collect both Markdown ## and HTML <h2> headings into <ul class=\"sidebar-toc\">"
+        !syn_pages[0]
+            .anchors
+            .iter()
+            .any(|a| a == "draft" || a == "spoof"),
+        "HTML comments and quoted attribute substrings must not reserve anchors: {:?}",
+        syn_pages[0].anchors
     );
+    let syn_out = TempDir::new("issue-553-syn-out");
+    render_offline_html(syn_src.path(), syn_out.path(), "").expect("render synthetic docs");
+    let syn_html = fs::read_to_string(syn_out.path().join("index.html")).expect("read syn html");
+    let syn_toc_start = syn_html
+        .find("<ul class=\"sidebar-toc\">")
+        .expect("synthetic sidebar-toc");
+    let syn_toc_end = syn_html[syn_toc_start..]
+        .find("</ul>")
+        .map(|i| syn_toc_start + i)
+        .expect("closing </ul>");
+    let syn_toc = &syn_html[syn_toc_start..syn_toc_end];
+    for expected in [
+        "href=\"#custom_id\">HTML &amp; Heading</a>",
+        "href=\"#multi\">Multi &amp; Line</a>",
+        "href=\"#quoted_gt\">Quoted GT</a>",
+        "href=\"#upper_id\">Upper ID</a>",
+        "href=\"#backup--restore\">Backup &amp; Restore</a>",
+        "href=\"#1--2-and-3--1\">1 &lt; 2 and 3 &gt; 1</a>",
+        "href=\"#setext-heading\">Setext Heading</a>",
+        "href=\"#repeated\">Repeated</a>",
+        "href=\"#repeated-1\">Repeated</a>",
+    ] {
+        assert!(
+            syn_toc.contains(expected),
+            "synthetic sidebar-toc missing {expected}, got:\n{syn_toc}"
+        );
+    }
+    for forbidden in [
+        "Ignored H3",
+        "Ignored In Fence",
+        "Indented Code",
+        "fake",
+        "draft",
+        "Draft",
+    ] {
+        assert!(
+            !syn_toc.contains(forbidden),
+            "synthetic sidebar-toc must exclude {forbidden}, got:\n{syn_toc}"
+        );
+    }
+
+    // Empty `id=""` must never allow a broken `[Bad](#)` anchor link to pass validation.
+    let empty_id_src = TempDir::new("issue-553-empty-id");
+    fs::write(
+        empty_id_src.path().join("index.md"),
+        "---\ntitle: Home\ndescription: Test\nsection: overview\norder: 1\n---\n\n\
+         <div id=\"\"></div>\n\n\
+         See [Bad](#).\n",
+    )
+    .expect("write empty-id index.md");
+    load_docs(empty_id_src.path()).expect_err("empty id=\"\" must not satisfy [Bad](#)");
+
+    // Every rendered offline HTML file must be listed in gui/Cargo.toml [package.metadata.deb] assets.
+    let css =
+        fs::read_to_string(repo_root().join("site/src/styles/docs.css")).expect("read docs.css");
+    let out = TempDir::new("issue-553-deb-assets");
+    let gui_cargo =
+        fs::read_to_string(repo_root().join("gui/Cargo.toml")).expect("read gui/Cargo.toml");
+    let all_rendered =
+        render_offline_html(&docs_root(), out.path(), &css).expect("render offline html");
+    for path in all_rendered {
+        let rel = path
+            .strip_prefix(out.path())
+            .expect("strip out prefix")
+            .to_string_lossy()
+            .replace('\\', "/");
+        let asset_entry = format!("target/release/docs-html/{rel}");
+        assert!(
+            gui_cargo.contains(&asset_entry),
+            "gui/Cargo.toml [package.metadata.deb] assets missing {asset_entry}"
+        );
+    }
 }

@@ -49,53 +49,103 @@ function stripFrontmatter(raw: string): string {
   return closeIdx === -1 ? raw : raw.slice(closeIdx + 5);
 }
 
-function collectAnchorsFromMarkdown(filePath: string): Set<string> {
-  const raw = fs.readFileSync(filePath, "utf8").replaceAll("\r\n", "\n");
-  const body = stripFrontmatter(raw);
-  const anchors = new Set<string>();
-  const seen = new Set<string>();
+function decodeHtmlEntities(text: string): string {
+  return text
+    .replaceAll("&lt;", "<")
+    .replaceAll("&gt;", ">")
+    .replaceAll("&quot;", '"')
+    .replaceAll("&#39;", "'")
+    .replaceAll("&apos;", "'")
+    .replaceAll("&amp;", "&");
+}
+
+function stripFencedCodeBlocks(body: string): string {
+  const out: string[] = [];
   let fenceChar = "";
   let fenceLen = 0;
 
   for (const line of body.split("\n")) {
     const trimmed = line.trim();
-    const fenceMatch = /^(`{3,}|~{3,})/.exec(trimmed);
+    const fenceMatch = /^[ ]{0,3}(`{3,}|~{3,})/.exec(line);
     if (fenceMatch?.[1] !== undefined) {
       const marker = fenceMatch[1];
       if (fenceLen === 0) {
         fenceChar = marker[0] ?? "";
         fenceLen = marker.length;
+        out.push("");
         continue;
       }
       if (marker[0] === fenceChar && marker.length >= fenceLen && trimmed === marker) {
         fenceChar = "";
         fenceLen = 0;
+        out.push("");
         continue;
       }
     }
-    if (fenceLen > 0) {
-      continue;
+    out.push(fenceLen > 0 ? "" : line);
+  }
+  return out.join("\n");
+}
+
+function extractIdAttr(attrs: string): string {
+  const attrRe = /([a-zA-Z_:][\w:.-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+  for (const m of attrs.matchAll(attrRe)) {
+    const name = m[1];
+    if (name !== undefined && name.toLowerCase() === "id") {
+      const val = m[2] ?? m[3] ?? m[4] ?? "";
+      if (val !== "") {
+        return val;
+      }
     }
-    for (const match of line.matchAll(/(?:^|[\s<])id=(?:"([^"]+)"|'([^']+)')/g)) {
-      const id = match[1] ?? match[2];
-      if (id !== undefined && id !== "") {
+  }
+  return "";
+}
+
+function collectAnchorsFromMarkdown(filePath: string): Set<string> {
+  const raw = fs.readFileSync(filePath, "utf8").replaceAll("\r\n", "\n");
+  const body = stripFrontmatter(raw);
+  const withoutComments = stripFencedCodeBlocks(body).replace(/<!--[\s\S]*?-->/g, "");
+  const anchors = new Set<string>();
+  const seen = new Set<string>();
+
+  const htmlTagRe = /<([a-zA-Z][a-zA-Z0-9-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/g;
+  const anyTagStripRe = /<\/?[a-zA-Z][a-zA-Z0-9-]*(?:\s+(?:[^>"']|"[^"]*"|'[^']*')*)?\/?>/g;
+  const tokenRe =
+    /<([a-zA-Z][a-zA-Z0-9-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>|^[ ]{0,3}(#{1,6})[ \t]+(.+)$/gm;
+
+  for (const match of withoutComments.matchAll(tokenRe)) {
+    if (match[1] !== undefined) {
+      const id = extractIdAttr(match[2] ?? "");
+      if (id !== "") {
         seen.add(id);
         anchors.add(id);
       }
+      continue;
     }
-    const headingMatch = /^#{1,6}\s+(.+)$/.exec(trimmed);
-    if (headingMatch?.[1] !== undefined) {
-      const rawHeading = headingMatch[1].replace(/\s+#+\s*$/, "");
+
+    const rest = match[4];
+    if (rest !== undefined) {
+      const rawHeading = rest.replace(/[ \t]+#+[ \t]*$/, "");
       const clean = rawHeading
         .split(/(`[^`]*`)/g)
         .map((part) => {
           if (part.startsWith("`") && part.endsWith("`") && part.length >= 2) {
             return part.slice(1, -1);
           }
-          return part
-            .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-            .replace(/\*+([^*]+)\*+/g, "$1")
-            .replace(/(^|[^\w])_([^_]+)_(?=$|[^\w])/g, "$1$2");
+          for (const inlineTag of part.matchAll(htmlTagRe)) {
+            const inlineId = extractIdAttr(inlineTag[2] ?? "");
+            if (inlineId !== "") {
+              seen.add(inlineId);
+              anchors.add(inlineId);
+            }
+          }
+          return decodeHtmlEntities(
+            part
+              .replace(anyTagStripRe, "")
+              .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+              .replace(/\*+([^*]+)\*+/g, "$1")
+              .replace(/(^|[^\w])_([^_]+)_(?=$|[^\w])/g, "$1$2"),
+          );
         })
         .join("");
       const base = slugifyHeading(clean);

@@ -14,7 +14,7 @@ Kestic takes you from a fresh install to your first encrypted backup and recover
 - **Decide where to store your backup:** For most people, an **external USB drive** is the easiest starting point; a home network drive (NAS) or cloud storage is great if you also want an off-site copy. Backing up only to a folder on the same internal hard drive protects against accidental file deletion, but it will not protect you if that drive fails or the computer is lost.
 - **Check restic (automatic on first launch):** When Kestic opens, it checks whether **restic 0.18.0 or newer** (the backup engine Kestic uses) is installed on your system. If it is missing or too old, a banner appears right on the Welcome screen offering to download the official release (**Managed by Kestic**) — click **Download restic** and Kestic downloads it and automatically verifies its digital signature and checksum to make sure the file is genuine and untouched. You can change the restic source later in **☰ → Configure Kestic…**.
 
-When you are ready, click **Set Up First Backup** on the Welcome screen to start the 5-step setup wizard.
+When you are ready, click **Set Up First Backup…** on the Welcome screen to start the 5-step setup wizard.
 
 ## 1. Choose what to back up
 
