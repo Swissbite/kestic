@@ -1,6 +1,6 @@
 ---
 title: Troubleshooting
-description: Quick-jump guide to every Kestic error message, common real-world issues, and exporting redacted diagnostics for bug reports.
+description: Guide to every Kestic error message, common real-world issues, and exporting privacy-safe diagnostics (with passwords removed) for bug reports.
 section: troubleshooting
 order: 30
 ---
@@ -9,27 +9,22 @@ order: 30
 
 Each section below matches an error reported by Kestic in notifications, run history, or destination connection tests. Clicking **Help** on an error banner inside Kestic jumps straight to the matching entry here.
 
-## Quick jump
-
-- **Passwords & keys:** [Saved password does not match](#wrong_password) · [Password store is locked](#secret_store_locked)
-- **Destination & network:** [Repository is missing](#repo_missing) · [Repository is locked](#locked) · [Destination unreachable](#destination_unreachable) · [Login to the destination failed](#auth_failed) · [Unknown SSH server](#host_key_unknown) · [SSH server host key changed](#host_key_changed) · [Server certificate not trusted](#certificate_untrusted) · [Destination only allows appending](#append_only)
-- **Files, snapshots & restore:** [Source unavailable](#source_unavailable) · [Backed up — some files could not be read](#incomplete_snapshot) · [Path not in snapshot](#path_not_in_snapshot) · [Snapshot no longer exists](#snapshot_missing) · [Invalid restore target](#invalid_target)
-- **Runs, restic & general:** [Retention pending](#retention_pending) · [Run cancelled](#cancelled) · [restic missing or too old](#restic_unavailable) · [Unknown error](#unknown)
-- **More help:** [Common real-world issues](#common-real-world-issues) · [Reporting a bug](#reporting-a-bug)
-
 <h2 id="wrong_password">Saved password does not match</h2>
 
 **Code:** `wrong_password` (restic exit 12)
 
 **Message:** *Saved password does not match*
 
-**Cause:** The **Saved password** stored in KWallet / Secret Service does not unlock this repository — for example because the password was rotated from another computer or mistyped earlier.
+**Cause:** The **Saved password** stored in your **Password store** (KWallet / Secret Service) does not unlock this repository — for example because the password was changed on another computer or mistyped earlier.
 
 **What to do:**
 
 - Click **Update Saved Password…** (shown directly on the Overview card, Backup detail, Run detail, or Destination detail / `⋮` menu).
-- Enter the current **Backup password** and click **Verify and Save**. Kestic verifies the password against the repository before updating KWallet. *(This updates only Kestic's saved password; to rotate the password stored inside the repository, use **Change Repository Password…** under **Destinations → Security** once unlocked.)*
-- If you lost your everyday **Backup password**, do not leave your recovery passphrase as the saved password — instead, remove the affected backups (**Remove from Kestic…**) and destination (**Remove Destination…**) from Kestic's configuration (your snapshots stay untouched), then reconnect the destination with **This is a recovery passphrase** checked (see [Move to a new computer & recovery kit](../guides/new-computer.md#adopt-backups-on-a-new-computer)). Kestic automatically generates and saves a fresh everyday **Backup password** in KWallet while keeping your recovery kit offline, and lets you take your backups back over via **Take Backups Over**.
+- Enter the current **Backup password** and click **Verify and Save**. Kestic verifies the password against the repository before updating KWallet. *(This updates only the password Kestic remembers; to change the actual password on the backup repository, use **Change Repository Password…** under **Destinations → Security** once unlocked.)*
+- **Lost your everyday Backup password?** Do not use **Update Saved Password…** with your recovery passphrase. Instead:
+  1. Remove the affected backups (**Remove from Kestic…**) and destination (**Remove Destination…**) from Kestic — your stored snapshots are not touched.
+  2. Reconnect the destination with **This is a recovery passphrase** checked (see [Move to a new computer & recovery kit](../guides/new-computer.md#adopt-backups-on-a-new-computer)).
+  3. Kestic automatically creates and saves a fresh everyday **Backup password** in KWallet (keeping your recovery kit offline) and lets you bring your backups back with **Take Backups Over**.
 
 <h2 id="repo_missing">Repository is missing</h2>
 
@@ -37,12 +32,12 @@ Each section below matches an error reported by Kestic in notifications, run his
 
 **Message:** *Repository is missing*
 
-**Cause:** No restic repository exists at the configured destination path, bucket, or URL.
+**Cause:** No backup repository was found at the folder, drive, cloud bucket, or server address you configured.
 
 **What to do:**
 
-- Check that the destination path, external drive mount, or server URL is correct and that the expected drive is mounted.
-- If the destination is intentionally empty and you want to start a fresh repository, open **Destinations → `⋮` → Edit Connection…** (or **Add Destination**) and initialize a new repository.
+- Check that the destination path, external drive mount, or server URL is correct and that the expected drive is connected and opened.
+- If the destination is intentionally empty and you want to start a fresh repository, open **Destinations → `⋮` → Edit Connection…** (or **Add Destination**) and create a new repository.
 
 <h2 id="locked">Repository is locked</h2>
 
@@ -54,7 +49,7 @@ Each section below matches an error reported by Kestic in notifications, run his
 
 **What to do:**
 
-- If another backup or maintenance run is currently active, wait for it to finish; Kestic retries automatically with backoff (`+5m`, `+15m`, `+60m`).
+- If another backup or maintenance run is currently active, wait for it to finish — Kestic automatically retries after **5 minutes**, **15 minutes**, and **60 minutes**.
 - If you are sure no other `restic` process is using the repository, click **Release Lock…** on the backup/run error banner (or **Unlock…** on the destination's stale-lock banner) to remove the stale lock (`restic unlock`).
 
 <h2 id="destination_unreachable">Destination unreachable, DNS failure, or timeout</h2>
@@ -67,12 +62,12 @@ Each section below matches an error reported by Kestic in notifications, run his
 - *Destination name not found (DNS)*
 - *The server does not respond. Check the address and test again.*
 
-**Cause:** Kestic could not reach the destination server, network share, or external drive.
+**Cause:** Kestic could not reach your external drive, network share, or server (for example, the drive is unplugged, the internet is down, or the server's web address could not be looked up via DNS).
 
 **What to do:**
 
-- Check your internet connection, local network, or VPN — or verify that your external USB drive is plugged in and mounted.
-- Verify the hostname, port, endpoint, or path under **Destinations → `⋮` → Edit Connection…** and click **Test Connection**.
+- Check your internet connection, local network, or VPN — or verify that your external USB drive is plugged in and opened.
+- Double-check the server address, port, or folder path under **Destinations → `⋮` → Edit Connection…** and click **Test Connection**.
 
 <h2 id="source_unavailable">Source unavailable</h2>
 
@@ -80,11 +75,11 @@ Each section below matches an error reported by Kestic in notifications, run his
 
 **Message:** *Source unavailable*
 
-**Cause:** One or more configured **Sources** do not currently exist on disk or live on an unmounted drive.
+**Cause:** One or more folders in your **Sources** do not currently exist or are on a drive that is not connected or opened yet.
 
 **What to do:**
 
-- Plug in or mount the drive containing the source folder, then retry.
+- Plug in or open the drive containing the source folder, then retry.
 - If the folder was intentionally moved or deleted, update the source path in the backup's settings.
 
 <h2 id="auth_failed">Login to the destination failed</h2>
@@ -96,7 +91,7 @@ Each section below matches an error reported by Kestic in notifications, run his
 - *Login to the destination failed*
 - *The server rejected the login with your SSH key. Copy your public key to the server with `ssh-copy-id`, or load the key into the `ssh-agent`. Then test again.*
 
-**Cause:** The storage server or cloud provider rejected the backend credentials (separate from the repository encryption password).
+**Cause:** The storage server or cloud provider rejected your login details (these are separate from your **Backup password**).
 
 **What to do:**
 
@@ -110,7 +105,7 @@ Each section below matches an error reported by Kestic in notifications, run his
 
 **Message:** *Backed up – except some files that Kestic could not read.*
 
-**Cause:** `restic` created a valid snapshot of everything else, but could not read one or more paths (for example because of restrictive file permissions, inaccessible FUSE mounts, or temporary files that disappeared mid-run).
+**Cause:** `restic` created a valid snapshot of everything else, but could not read one or more files or folders (for example files owned by another account, virtual/mounted folders such as FUSE mounts that Kestic cannot access, or temporary files that vanished while the backup was running).
 
 **What to do:**
 
@@ -137,7 +132,7 @@ Each section below matches an error reported by Kestic in notifications, run his
 
 **Message:** *The destination only allows appending. Retention cannot remove old snapshots here.*
 
-**Cause:** The destination server rejected deletion commands (`restic forget`, `restic prune`, or `restic key remove`), typically with HTTP 403, because it is configured in append-only or immutable mode.
+**Cause:** The destination server is set to allow adding new data only and blocks deleting anything (append-only or immutable mode, often returning an `HTTP 403` permission error when Kestic runs `restic forget`, `restic prune`, or `restic key remove`).
 
 **What to do:**
 
@@ -162,7 +157,7 @@ Each section below matches an error reported by Kestic in notifications, run his
 
 **Message:** *The password store (KWallet) is locked. Kestic cannot access the destinations.*
 
-**Cause:** Your desktop **Password store** (Secret Service / KWallet) is locked, so Kestic cannot read the saved **Backup password** or backend credentials.
+**Cause:** Your desktop **Password store** (KDE's KWallet / Secret Service) is locked, so Kestic cannot read your saved **Backup password** or server login details.
 
 **What to do:**
 
@@ -178,12 +173,12 @@ Each section below matches an error reported by Kestic in notifications, run his
 - *restic is too old; Kestic needs at least 0.18.0.*
 - *restic not found; at least 0.18.0 required.*
 
-**Cause:** No `restic` binary meeting Kestic's minimum version (`0.18.0`) was found at the configured **restic source**.
+**Cause:** Kestic could not find a `restic` program matching its minimum version (`0.18.0`) at the configured **restic source**.
 
 **What to do:**
 
 - Open **☰ → Configure Kestic…** and switch **restic source** to **Managed by Kestic** so Kestic downloads and verifies an official restic release automatically.
-- Alternatively, install `restic` `0.18.0` or newer via your distribution, or set a valid custom binary path in **Configure Kestic…**.
+- Alternatively, install `restic` `0.18.0` or newer through your Linux system, or set a valid custom path to `restic` in **Configure Kestic…**.
 
 <h2 id="host_key_unknown">Unknown SSH server</h2>
 
@@ -191,7 +186,7 @@ Each section below matches an error reported by Kestic in notifications, run his
 
 **Message:** *Unknown server*
 
-**Cause:** This SFTP server's SSH host key is not yet recorded in `~/.ssh/known_hosts` or Kestic's own `known_hosts` file.
+**Cause:** Kestic has not seen this SFTP server's security identity (SSH host key) before — it is not yet saved in your trusted servers list (`~/.ssh/known_hosts` or Kestic's own `known_hosts` file).
 
 **What to do:**
 
@@ -203,7 +198,7 @@ Each section below matches an error reported by Kestic in notifications, run his
 
 **Message:** *The server identifies itself differently than before*
 
-**Cause:** The SFTP server presented a different SSH host key than previously trusted. This happens legitimately after a server reinstall or SSH key rotation, but can also indicate a man-in-the-middle attack or a misrouted IP address.
+**Cause:** The SFTP server presented a different SSH host key than previously trusted. This can happen normally after reinstalling a server or replacing its SSH keys, but it can also mean someone is intercepting your connection (a man-in-the-middle attack) or the server address now points to a different machine.
 
 **What to do:**
 
@@ -266,10 +261,10 @@ Each section below matches an error reported by Kestic in notifications, run his
 
 **Cause:** The selected restore target folder is unsafe or unusable — common reasons include:
 
-- a network folder URL (such as `smb://` or `sftp://`) instead of a local mounted path,
+- a network share address (such as `smb://` or `sftp://`) instead of a regular local folder or connected drive,
 - a path inside a configured Kestic repository,
 - Kestic's own configuration or history folder,
-- a missing or unwritable directory, or
+- a folder that does not exist or where you do not have permission to save files, or
 - an expired or missing **Preview** when restoring into an existing non-empty folder.
 
 **What to do:**
@@ -286,7 +281,7 @@ Each section below matches an error reported by Kestic in notifications, run his
 - *Backup command failed*
 - *Backed up with warning*
 
-**Cause:** `restic` exited with an unrecognized exit code or a fatal error message not covered by a dedicated category.
+**Cause:** `restic` stopped with an unexpected error that does not match any of the specific problems listed above.
 
 **What to do:**
 
@@ -298,15 +293,15 @@ Each section below matches an error reported by Kestic in notifications, run his
 
 ### Disk or cache full (`no space left on device`)
 
-- **Destination disk full:** Check available space on your backup drive in Dolphin (or with `df -h`). Run **Destinations → Maintenance → Clean Up (`prune`)** to free space from forgotten snapshots, tighten your retention rules, or exclude unneeded large folders via [Exclude rules](../guides/exclude-rules.md).
-- **Local cache full (`~/.cache/restic`):** `restic` caches repository index metadata under `~/.cache/restic`. If your home drive is nearly full, empty your Trash and free disk space — or clean stale restic cache folders (`restic cache --cleanup` via **Copy Shell Environment**).
+- **Destination disk full:** Check available space on your backup drive in Dolphin (or with `df -h`). Run **Destinations → Maintenance → Clean Up (`prune`)** to free space from already-removed snapshots, tighten your retention rules, or exclude unneeded large folders via [Exclude rules](../guides/exclude-rules.md).
+- **Local cache full (`~/.cache/restic`):** `restic` keeps temporary index files inside `.cache/restic` in your home folder to speed up backups. If your home drive is nearly full, empty your Trash and free disk space — or clean stale restic cache folders (`restic cache --cleanup` via **Copy Shell Environment**).
 
 ### Verification (`check`) errors
 
 If a scheduled or manual **Verify (`check`)** run reports errors:
 
 - Do **not** panic and do **not** delete your repository or run destructive repair commands blindly.
-- Inspect **History → Log** to see whether the error was a temporary read/network glitch or a damaged data pack.
+- Inspect **History → Log** to see whether the error was a temporary read/network glitch or a damaged backup file (data pack).
 - Re-run **Verify** once the network or drive is stable. If corruption persists, follow the [official restic troubleshooting & repair guide](https://restic.readthedocs.io/en/stable/077_troubleshooting.html) using **Copy Shell Environment**.
 
 ### Background service (`kestic daemon`) not running
@@ -325,16 +320,16 @@ Scheduled backups rely on Kestic's background service (`kestic daemon`) running 
 If backups to a USB drive fail with `read-only file system` or permission errors:
 
 - Check for a physical write-protect switch on the drive or SD card adapter.
-- `NTFS` or `exFAT` drives that were unplugged without safely ejecting (or shared with Windows Fast Startup) are often mounted **read-only** by Linux to prevent corruption. Safely unmount and run a file system check, or consider reformatting a dedicated backup drive to `ext4` (after copying off any files you need).
+- Drives formatted for Windows (`NTFS` or `exFAT`) that were unplugged without safely ejecting — or used with Windows Fast Startup — are often opened **read-only** by Linux to prevent data damage. Safely eject and check the drive for errors (for example on Windows or in KDE Partition Manager). If the drive is used only for Linux backups, consider reformatting it to Linux's native `ext4` format (after copying off any files you want to keep).
 
 ## Reporting a bug
 
-When reporting an issue on [GitHub Issues](https://github.com/Swissbite/kestic/issues), attach a redacted diagnostic export so maintainers have your setup context without any secrets:
+When reporting an issue on [GitHub Issues](https://github.com/Swissbite/kestic/issues), attach a diagnostic report — Kestic automatically removes all passwords and secret keys before saving it:
 
 1. Open the main menu (**☰**) in the top-right corner and choose **Export Diagnostics…**.
-2. Wait until Kestic finishes preparing the report, then choose **Save as File…** (default filename `kestic-diagnostics-<YYYY-MM-DD>.txt`, saved with private `0600` permissions).
+2. Wait until Kestic finishes preparing the report, then choose **Save as File…** (default filename `kestic-diagnostics-<YYYY-MM-DD>.txt`, readable only by your user account / `0600` permissions).
 3. Review the plain-text file if you wish, and attach it to your report at [https://github.com/Swissbite/kestic/issues](https://github.com/Swissbite/kestic/issues).
 
-**What is included:** Kestic GUI and background service versions/commits, your restic source/version/path, the last 50 runs with status/exit codes/recorded commands (environment variable names only), up to 7 days / 2,000 lines of `kestic daemon` user journal logs, and `config.toml` without secrets.
+**What is included:** Your Kestic and restic versions, your last 50 backup/maintenance runs and their commands (without secret values), recent background service logs (up to 7 days / 2,000 lines from `kestic daemon`), and your Kestic settings (`config.toml`) with all secrets stripped out.
 
-**What is automatically redacted (`***REDACTED***`):** All saved passwords from KWallet / Secret Service, recovery passphrases, backend access/secret keys, auth tokens, and URL passwords.
+**What is automatically removed (replaced with `***REDACTED***`):** All saved passwords from KWallet / Secret Service, recovery passphrases, server/cloud access keys, login tokens, and passwords inside server URLs.

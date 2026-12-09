@@ -361,12 +361,20 @@ fn issue_543_troubleshooting_factual_and_toc_checks() {
     let html = fs::read_to_string(out.path().join("troubleshooting/index.html"))
         .expect("read troubleshooting/index.html");
 
-    // In-page TOC links to every ErrorKind anchor.
+    // Rendered sidebar sub-navigation links to every ErrorKind anchor (replacing manual Quick jump).
+    let toc_start = html
+        .find("<ul class=\"sidebar-toc\">")
+        .expect("troubleshooting/index.html must render <ul class=\"sidebar-toc\">");
+    let toc_end = html[toc_start..]
+        .find("</ul>")
+        .map(|i| toc_start + i)
+        .expect("closing </ul> for sidebar-toc");
+    let toc_html = &html[toc_start..toc_end];
     for kind in ErrorKind::ALL {
-        let toc_link = format!("(#{})", kind.as_str());
+        let toc_link = format!("href=\"#{}\"", kind.as_str());
         assert!(
-            md.contains(&toc_link),
-            "troubleshooting/index.md in-page TOC missing link to {toc_link}"
+            toc_html.contains(&toc_link),
+            "troubleshooting/index.html sidebar-toc missing link {toc_link}"
         );
     }
 
@@ -511,11 +519,11 @@ fn issue_543_m7_features_and_factual_fixes() {
         "new-computer.md must document Save to Removable Media…"
     );
 
-    let restore = fs::read_to_string(docs_root().join("guides/restore-files.md"))
-        .expect("read restore-files.md");
+    let delete_guide = fs::read_to_string(docs_root().join("guides/delete-snapshots.md"))
+        .expect("read delete-snapshots.md");
     assert!(
-        restore.contains("Delete Permanently"),
-        "restore-files.md must document Delete Snapshots… / Delete Permanently"
+        delete_guide.contains("Delete Permanently"),
+        "delete-snapshots.md must document Delete Snapshots… / Delete Permanently"
     );
 
     let sched = fs::read_to_string(docs_root().join("guides/schedule-and-retention.md"))
@@ -677,5 +685,302 @@ fn issue_543_slug_parity_duplicate_ids_and_main_collision() {
     assert!(
         err.contains("main"),
         "collision error must name reserved id 'main', got: {err}"
+    );
+}
+
+/// Issue #553 (§1.1): zero occurrences of wooden `secret-free` wording across all handbook pages.
+#[test]
+fn issue_553_plain_language_and_structure_checks() {
+    let pages = load_docs(&docs_root()).expect("load handbook docs");
+    for page in &pages {
+        let full = format!("{}\n{}\n{}", page.title, page.description, page.body);
+        assert!(
+            !full.to_ascii_lowercase().contains("secret-free"),
+            "{}: must not use wooden 'secret-free' wording",
+            page.rel_md_path.display()
+        );
+    }
+}
+
+/// Issue #553 (§1.2, AC-M6-01-1): `guides/first-backup.md` matches the 5-step wizard 1:1,
+/// keeps restic check unnumbered under Before you start, and bridges the 5 steps in the intro.
+#[test]
+fn issue_553_first_backup_matches_five_step_wizard() {
+    let pages = load_docs(&docs_root()).expect("load handbook docs");
+    let first = pages
+        .iter()
+        .find(|p| p.slug == "guides/first-backup")
+        .expect("guides/first-backup page");
+
+    let numbered_h2: Vec<&str> = first
+        .headings
+        .iter()
+        .map(|h| h.text.as_str())
+        .filter(|t| t.chars().next().is_some_and(|c| c.is_ascii_digit()))
+        .collect();
+    assert_eq!(
+        numbered_h2.len(),
+        5,
+        "first-backup.md must have exactly 5 numbered wizard H2 steps, got: {numbered_h2:?}"
+    );
+    for (idx, title) in numbered_h2.iter().enumerate() {
+        let expected_prefix = format!("{}. ", idx + 1);
+        assert!(
+            title.starts_with(&expected_prefix),
+            "wizard step {} must start with '{expected_prefix}', got '{title}'",
+            idx + 1
+        );
+    }
+    assert!(
+        !numbered_h2[0].to_ascii_lowercase().contains("restic"),
+        "step 1 must be choosing what to back up, not checking restic: {:?}",
+        numbered_h2[0]
+    );
+    assert!(
+        first.body.contains("Before you start") && first.body.to_ascii_lowercase().contains("five"),
+        "first-backup.md must have an unnumbered Before you start section and introduce the five steps"
+    );
+}
+
+/// Issue #553 (§1.3, §1.4): `guides/delete-snapshots.md` is split out right after
+/// `schedule-and-retention.md`, linked from `index.md`, `schedule-and-retention.md`, and `faq.md`,
+/// while `restore-files.md` stays focused on browsing/restoring without the duplicated callout.
+#[test]
+fn issue_553_delete_snapshots_split_and_faq_single_source() {
+    let pages = load_docs(&docs_root()).expect("load handbook docs");
+    let guide_slugs: Vec<&str> = pages
+        .iter()
+        .filter(|p| p.section == "guides")
+        .map(|p| p.slug.as_str())
+        .collect();
+    let sched_pos = guide_slugs
+        .iter()
+        .position(|s| *s == "guides/schedule-and-retention")
+        .expect("schedule-and-retention in guides");
+    let delete_pos = guide_slugs
+        .iter()
+        .position(|s| *s == "guides/delete-snapshots")
+        .expect("delete-snapshots in guides");
+    assert_eq!(
+        delete_pos,
+        sched_pos + 1,
+        "delete-snapshots must be ordered immediately after schedule-and-retention, got: {guide_slugs:?}"
+    );
+
+    let index_md = fs::read_to_string(docs_root().join("index.md")).expect("read index.md");
+    assert!(
+        index_md.contains("./guides/delete-snapshots.md"),
+        "index.md must list ./guides/delete-snapshots.md"
+    );
+
+    let sched_md = fs::read_to_string(docs_root().join("guides/schedule-and-retention.md"))
+        .expect("read schedule-and-retention.md");
+    assert!(
+        sched_md.contains("./delete-snapshots.md"),
+        "schedule-and-retention.md must link to ./delete-snapshots.md"
+    );
+
+    let restore_md = fs::read_to_string(docs_root().join("guides/restore-files.md"))
+        .expect("read restore-files.md");
+    assert!(
+        !restore_md.contains("Delete snapshots permanently")
+            && !restore_md.contains("Removing a backup vs. deleting snapshots"),
+        "restore-files.md must not duplicate Delete snapshots permanently or the removing-vs-deleting callout"
+    );
+
+    let delete_md = fs::read_to_string(docs_root().join("guides/delete-snapshots.md"))
+        .expect("read delete-snapshots.md");
+    assert!(
+        delete_md.contains("kestic:<backup-id>")
+            && delete_md.contains("Copy Shell Environment")
+            && delete_md.contains("restic forget")
+            && delete_md.contains("--prune"),
+        "delete-snapshots.md must explain kestic:<backup-id> scope and Copy Shell Environment fallback"
+    );
+    assert!(
+        delete_md.contains(
+            "../faq.md#what-is-the-difference-between-removing-a-backup-and-deleting-snapshots"
+        ),
+        "delete-snapshots.md must link to faq.md#what-is-the-difference-between-removing-a-backup-and-deleting-snapshots"
+    );
+
+    let faq_md = fs::read_to_string(docs_root().join("faq.md")).expect("read faq.md");
+    assert!(
+        faq_md.contains("./guides/delete-snapshots.md")
+            && faq_md.contains("Remove from Kestic…")
+            && faq_md.contains("Delete Permanently"),
+        "faq.md must be the single source of truth for removing a backup vs. deleting snapshots and link to ./guides/delete-snapshots.md"
+    );
+}
+
+/// Issue #553 (§1.5): `guides/exclude-rules.md` documents additive combination, exact
+/// `--exclude-file` order, independent CLI flags, folder-vs-`!` behavior, and demotes the `!`
+/// negation trap to `###`.
+#[test]
+fn issue_553_exclude_rules_order_and_subsection() {
+    let pages = load_docs(&docs_root()).expect("load handbook docs");
+    let excludes = pages
+        .iter()
+        .find(|p| p.slug == "guides/exclude-rules")
+        .expect("guides/exclude-rules page");
+    let md = &excludes.body;
+
+    assert!(
+        md.to_ascii_lowercase().contains("combined")
+            || md.to_ascii_lowercase().contains("additive"),
+        "exclude-rules.md must state Exclude These Folders, Templates, and Expert Rules are combined"
+    );
+    for needle in [
+        "--exclude-file",
+        "--exclude-caches",
+        "--one-file-system",
+        "--exclude-larger-than",
+        "--exclude-if-present",
+    ] {
+        assert!(
+            md.contains(needle),
+            "exclude-rules.md must mention {needle}"
+        );
+    }
+    assert!(
+        md.contains("### ") && md.contains("negation trap"),
+        "exclude-rules.md must demote the ! negation trap to an ### subsection"
+    );
+    assert!(
+        !excludes
+            .headings
+            .iter()
+            .any(|h| h.text.to_ascii_lowercase().contains("negation trap")),
+        "the ! negation trap must not be a top-level H2 heading: {:?}",
+        excludes.headings
+    );
+}
+
+/// Issue #553 (§1.6): automatic `<h2>` sub-navigation renders both Markdown `##` and explicit HTML
+/// `<h2 id="...">` headings directly under the active sidebar item in offline HTML and Astro,
+/// `.sidebar` is sticky + scrollable above 820px, and `troubleshooting/index.md` drops `Quick jump`.
+#[test]
+fn issue_553_auto_sidebar_h2_subnav_and_sticky_css() {
+    let css =
+        fs::read_to_string(repo_root().join("site/src/styles/docs.css")).expect("read docs.css");
+    let out = TempDir::new("issue-553-toc");
+    render_offline_html(&docs_root(), out.path(), &css).expect("render offline html");
+
+    // Troubleshooting: manual Quick jump removed; auto sidebar-toc includes HTML <h2 id=...> and Markdown ## headings.
+    let ts_md = fs::read_to_string(docs_root().join("troubleshooting/index.md"))
+        .expect("read troubleshooting/index.md");
+    assert!(
+        !ts_md.contains("## Quick jump"),
+        "troubleshooting/index.md must not keep manual ## Quick jump section"
+    );
+    let ts_html = fs::read_to_string(out.path().join("troubleshooting/index.html"))
+        .expect("read troubleshooting/index.html");
+    let ts_toc_start = ts_html
+        .find("aria-current=\"page\">Troubleshooting</a><ul class=\"sidebar-toc\">")
+        .expect("troubleshooting active nav item must be followed immediately by <ul class=\"sidebar-toc\">");
+    let ts_toc_end = ts_html[ts_toc_start..]
+        .find("</ul>")
+        .map(|i| ts_toc_start + i)
+        .expect("closing </ul> for troubleshooting sidebar-toc");
+    let ts_toc = &ts_html[ts_toc_start..ts_toc_end];
+    for kind in ErrorKind::ALL {
+        assert!(
+            ts_toc.contains(&format!("href=\"#{}\"", kind.as_str())),
+            "troubleshooting sidebar-toc missing HTML h2 anchor #{}",
+            kind.as_str()
+        );
+    }
+    assert!(
+        ts_toc.contains("href=\"#common-real-world-issues\"")
+            && ts_toc.contains("href=\"#reporting-a-bug\""),
+        "troubleshooting sidebar-toc must also include Markdown ## headings"
+    );
+    assert_eq!(
+        ts_html.matches("<ul class=\"sidebar-toc\">").count(),
+        1,
+        "only the active sidebar item should render a sidebar-toc sub-list"
+    );
+
+    // Known limitations: mixes explicit HTML <h2 id="append-only-destinations"> with Markdown ## headings.
+    let limits_html = fs::read_to_string(out.path().join("reference/known-limitations/index.html"))
+        .expect("read known-limitations/index.html");
+    let limits_toc_start = limits_html
+        .find("<ul class=\"sidebar-toc\">")
+        .expect("known-limitations must render sidebar-toc");
+    let limits_toc_end = limits_html[limits_toc_start..]
+        .find("</ul>")
+        .map(|i| limits_toc_start + i)
+        .expect("closing </ul>");
+    let limits_toc = &limits_html[limits_toc_start..limits_toc_end];
+    assert!(
+        limits_toc.contains("href=\"#append-only-destinations\"")
+            && limits_toc.contains("href=\"#per-destination-ca-and-client-certificates\""),
+        "known-limitations sidebar-toc must include both explicit HTML <h2> and Markdown ## headings: {limits_toc}"
+    );
+
+    // Synthetic test: H3 headings are excluded, fenced code blocks ignored, duplicate H2 IDs match body.
+    let syn_src = TempDir::new("issue-553-syn");
+    fs::write(
+        syn_src.path().join("index.md"),
+        "---\ntitle: Home\ndescription: Test\nsection: overview\norder: 1\n---\n\n\
+         <h2 id=\"custom_id\">HTML &amp; Heading</h2>\n\n\
+         ## Repeated\n\n\
+         ### Ignored H3\n\n\
+         ```markdown\n## Ignored In Fence\n<h2 id=\"fake\">Fake</h2>\n```\n\n\
+         ## Repeated\n",
+    )
+    .expect("write synthetic index.md");
+    let syn_out = TempDir::new("issue-553-syn-out");
+    render_offline_html(syn_src.path(), syn_out.path(), "").expect("render synthetic docs");
+    let syn_html = fs::read_to_string(syn_out.path().join("index.html")).expect("read syn html");
+    let syn_toc_start = syn_html
+        .find("<ul class=\"sidebar-toc\">")
+        .expect("synthetic sidebar-toc");
+    let syn_toc_end = syn_html[syn_toc_start..]
+        .find("</ul>")
+        .map(|i| syn_toc_start + i)
+        .expect("closing </ul>");
+    let syn_toc = &syn_html[syn_toc_start..syn_toc_end];
+    assert!(
+        syn_toc.contains("href=\"#custom_id\">HTML &amp; Heading</a>")
+            && syn_toc.contains("href=\"#repeated\">Repeated</a>")
+            && syn_toc.contains("href=\"#repeated-1\">Repeated</a>"),
+        "synthetic sidebar-toc must collect HTML <h2> + deduplicated Markdown ## headings, got:\n{syn_toc}"
+    );
+    assert!(
+        !syn_toc.contains("Ignored H3")
+            && !syn_toc.contains("Ignored In Fence")
+            && !syn_toc.contains("fake"),
+        "synthetic sidebar-toc must exclude H3 and fenced code blocks, got:\n{syn_toc}"
+    );
+
+    // Sticky + scrollable sidebar CSS above 820px and .sidebar-toc styling.
+    assert!(
+        css.contains(".sidebar-toc")
+            && css.contains("border-left:")
+            && css.contains("position: sticky")
+            && css.contains("max-height: calc(100vh - 2rem)")
+            && css.contains("overflow-y: auto"),
+        "docs.css must style .sidebar-toc and sticky scrollable .sidebar above 820px"
+    );
+
+    // Astro page stays Astro 7 compatible (self-contained getStaticPaths) and renders sidebar-toc.
+    let astro = fs::read_to_string(repo_root().join("site/src/pages/docs/[...slug].astro"))
+        .expect("read [...slug].astro");
+    let gsp_start = astro
+        .find("export async function getStaticPaths()")
+        .expect("getStaticPaths in [...slug].astro");
+    let gsp_end = astro[gsp_start..]
+        .find("\n}\n")
+        .map(|i| gsp_start + i)
+        .expect("end of getStaticPaths");
+    let gsp_body = &astro[gsp_start..gsp_end];
+    assert!(
+        !gsp_body.contains("docSlug("),
+        "Astro 7 getStaticPaths() must stay self-contained and not call top-level docSlug()"
+    );
+    assert!(
+        astro.contains("class=\"sidebar-toc\"") && astro.contains("<h2"),
+        "[...slug].astro must collect both Markdown ## and HTML <h2> headings into <ul class=\"sidebar-toc\">"
     );
 }

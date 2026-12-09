@@ -38,8 +38,113 @@ interface Props {
   entry: DocEntry;
 }
 
+interface PageHeading {
+  readonly id: string;
+  readonly text: string;
+}
+
+function slugifyHeading(text: string): string {
+  return text
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N} _-]/gu, "")
+    .replace(/ /g, "-");
+}
+
+function decodeHtmlEntities(text: string): string {
+  return text
+    .replaceAll("&lt;", "<")
+    .replaceAll("&gt;", ">")
+    .replaceAll("&quot;", '"')
+    .replaceAll("&#39;", "'")
+    .replaceAll("&apos;", "'")
+    .replaceAll("&amp;", "&");
+}
+
+function collectH2Headings(rawBody: string): PageHeading[] {
+  const body = rawBody.replaceAll("\r\n", "\n");
+  const headings: PageHeading[] = [];
+  const seen = new Set<string>();
+  let fenceChar = "";
+  let fenceLen = 0;
+
+  for (const line of body.split("\n")) {
+    const trimmed = line.trim();
+    const fenceMatch = /^(`{3,}|~{3,})/.exec(trimmed);
+    if (fenceMatch?.[1] !== undefined) {
+      const marker = fenceMatch[1];
+      if (fenceLen === 0) {
+        fenceChar = marker[0] ?? "";
+        fenceLen = marker.length;
+        continue;
+      }
+      if (marker[0] === fenceChar && marker.length >= fenceLen && trimmed === marker) {
+        fenceChar = "";
+        fenceLen = 0;
+        continue;
+      }
+    }
+    if (fenceLen > 0) {
+      continue;
+    }
+
+    for (const h2Match of line.matchAll(/<h2\b([^>]*)>([\s\S]*?)<\/h2>/gi)) {
+      const attrs = h2Match[1] ?? "";
+      const inner = h2Match[2] ?? "";
+      const idMatch = /(?:^|\s)id=(?:"([^"]+)"|'([^']+)')/.exec(attrs);
+      const id = idMatch?.[1] ?? idMatch?.[2] ?? "";
+      const text = decodeHtmlEntities(inner.replace(/<[^>]+>/g, "")).trim();
+      if (id !== "" && text !== "") {
+        headings.push({ id, text });
+      }
+    }
+
+    for (const idMatch of line.matchAll(/(?:^|[\s<])id=(?:"([^"]+)"|'([^']+)')/g)) {
+      const id = idMatch[1] ?? idMatch[2];
+      if (id !== undefined && id !== "") {
+        seen.add(id);
+      }
+    }
+
+    const headingMatch = /^(#{1,6})\s+(.+)$/.exec(trimmed);
+    if (headingMatch?.[1] !== undefined && headingMatch[2] !== undefined) {
+      const level = headingMatch[1].length;
+      const rawHeading = headingMatch[2].replace(/\s+#+\s*$/, "");
+      const clean = rawHeading
+        .split(/(`[^`]*`)/g)
+        .map((part) => {
+          if (part.startsWith("`") && part.endsWith("`") && part.length >= 2) {
+            return part.slice(1, -1);
+          }
+          return part
+            .replace(/<[^>]+>/g, "")
+            .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+            .replace(/\*+([^*]+)\*+/g, "$1")
+            .replace(/(^|[^\w])_([^_]+)_(?=$|[^\w])/g, "$1$2");
+        })
+        .join("");
+      const base = slugifyHeading(clean);
+      if (base !== "") {
+        let candidate = base;
+        let suffix = 1;
+        while (seen.has(candidate)) {
+          candidate = `${base}-${suffix}`;
+          suffix += 1;
+        }
+        seen.add(candidate);
+        const text = clean.trim();
+        if (level === 2 && text !== "") {
+          headings.push({ id: candidate, text });
+        }
+      }
+    }
+  }
+  return headings;
+}
+
 const { entry } = Astro.props;
 const { Content } = await render(entry);
+const pageHeadings = collectH2Headings(entry.body ?? "");
 
 const allEntries = (await getCollection("docs")).sort(
   (a, b) => a.data.order - b.data.order || docSlug(a).localeCompare(docSlug(b)),
@@ -88,14 +193,24 @@ const homeHref = import.meta.env.BASE_URL;
                   <ul>
                     {items.map((item) => {
                       const slug = docSlug(item);
+                      const isCurrent = slug === currentSlug;
                       return (
                         <li>
                           <a
                             href={docHref(slug)}
-                            aria-current={slug === currentSlug ? "page" : undefined}
+                            aria-current={isCurrent ? "page" : undefined}
                           >
                             {item.data.title}
                           </a>
+                          {isCurrent && pageHeadings.length > 0 && (
+                            <ul class="sidebar-toc">
+                              {pageHeadings.map((heading) => (
+                                <li>
+                                  <a href={`#${heading.id}`}>{heading.text}</a>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
                         </li>
                       );
                     })}

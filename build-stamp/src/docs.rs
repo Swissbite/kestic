@@ -9,6 +9,13 @@ use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
+/// Top-level `<h2>` heading collected from a documentation page for sidebar sub-navigation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DocHeading {
+    pub id: String,
+    pub text: String,
+}
+
 /// Parsed Markdown documentation page.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DocPage {
@@ -20,6 +27,7 @@ pub struct DocPage {
     pub order: u32,
     pub body: String,
     pub anchors: Vec<String>,
+    pub headings: Vec<DocHeading>,
 }
 
 struct RawLink {
@@ -130,7 +138,7 @@ fn parse_page(rel_md_path: &Path, raw: &str) -> Result<DocPage, String> {
     })?;
 
     let slug = slug_from_rel_path(rel_md_path);
-    let anchors = collect_anchors(&body, rel_md_path)?;
+    let (anchors, headings) = collect_anchors_and_headings(&body, rel_md_path)?;
 
     Ok(DocPage {
         slug,
@@ -141,6 +149,7 @@ fn parse_page(rel_md_path: &Path, raw: &str) -> Result<DocPage, String> {
         order,
         body,
         anchors,
+        headings,
     })
 }
 
@@ -247,12 +256,17 @@ impl HeadingSlugger {
     }
 }
 
-fn collect_anchors(body: &str, rel_md_path: &Path) -> Result<Vec<String>, String> {
+fn collect_anchors_and_headings(
+    body: &str,
+    rel_md_path: &Path,
+) -> Result<(Vec<String>, Vec<DocHeading>), String> {
     let mut anchors = Vec::new();
+    let mut headings = Vec::new();
     let mut slugger = HeadingSlugger::new();
 
     let parser = Parser::new_ext(body, parser_options());
     let mut in_heading = false;
+    let mut heading_level = pulldown_cmark::HeadingLevel::H1;
     let mut heading_text = String::new();
     for event in parser {
         match event {
@@ -263,16 +277,25 @@ fn collect_anchors(body: &str, rel_md_path: &Path) -> Result<Vec<String>, String
                     slugger.reserve_explicit(&id, rel_md_path)?;
                     anchors.push(id);
                 }
+                extract_html_h2_headings(&html, &mut headings);
             }
-            Event::Start(Tag::Heading { .. }) => {
+            Event::Start(Tag::Heading { level, .. }) => {
                 in_heading = true;
+                heading_level = level;
                 heading_text.clear();
             }
             Event::End(TagEnd::Heading(_)) => {
                 in_heading = false;
                 let id = slugger.slug(&heading_text, rel_md_path)?;
                 if !id.is_empty() {
-                    anchors.push(id);
+                    anchors.push(id.clone());
+                    let text = heading_text.trim();
+                    if heading_level == pulldown_cmark::HeadingLevel::H2 && !text.is_empty() {
+                        headings.push(DocHeading {
+                            id,
+                            text: text.to_owned(),
+                        });
+                    }
                 }
             }
             Event::Text(t) | Event::Code(t) if in_heading => {
@@ -282,7 +305,70 @@ fn collect_anchors(body: &str, rel_md_path: &Path) -> Result<Vec<String>, String
         }
     }
 
-    Ok(anchors)
+    Ok((anchors, headings))
+}
+
+fn extract_html_h2_headings(html: &str, out: &mut Vec<DocHeading>) {
+    let lower = html.to_ascii_lowercase();
+    let mut offset = 0;
+    while let Some(rel_start) = lower[offset..].find("<h2") {
+        let start = offset + rel_start;
+        let after_tag = &lower[start + 3..];
+        let valid_tag = after_tag
+            .as_bytes()
+            .first()
+            .is_some_and(|b| b.is_ascii_whitespace() || *b == b'>');
+        if !valid_tag {
+            offset = start + 3;
+            continue;
+        }
+        let Some(rel_open_end) = html[start..].find('>') else {
+            break;
+        };
+        let open_end = start + rel_open_end;
+        let attrs = &html[start + 3..open_end];
+        let Some(rel_close) = lower[open_end + 1..].find("</h2>") else {
+            break;
+        };
+        let close_start = open_end + 1 + rel_close;
+        let inner = &html[open_end + 1..close_start];
+        let mut ids = Vec::new();
+        extract_html_ids(attrs, &mut |id| ids.push(id));
+        if let Some(id) = ids.into_iter().find(|id| !id.is_empty()) {
+            let text = decode_html_entities(&strip_html_tags(inner));
+            let trimmed = text.trim();
+            if !trimmed.is_empty() {
+                out.push(DocHeading {
+                    id,
+                    text: trimmed.to_owned(),
+                });
+            }
+        }
+        offset = close_start + 5;
+    }
+}
+
+fn strip_html_tags(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut in_tag = false;
+    for ch in s.chars() {
+        match ch {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            _ if !in_tag => out.push(ch),
+            _ => {}
+        }
+    }
+    out
+}
+
+fn decode_html_entities(s: &str) -> String {
+    s.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&apos;", "'")
+        .replace("&amp;", "&")
 }
 
 fn extract_html_ids(html: &str, push_anchor: &mut impl FnMut(String)) {
@@ -674,16 +760,29 @@ fn render_sidebar_nav(current: &DocPage, all_pages: &[DocPage]) -> String {
         ));
         for item in items {
             let href = rel_href(current, item, None);
-            let aria = if item.slug == current.slug {
+            let is_current = item.slug == current.slug;
+            let aria = if is_current {
                 " aria-current=\"page\""
             } else {
                 ""
             };
             html_out.push_str(&format!(
-                "<li><a href=\"{href}\"{aria}>{}</a></li>",
+                "<li><a href=\"{href}\"{aria}>{}</a>",
                 escape_html(&item.title),
                 href = escape_html(&href)
             ));
+            if is_current && !current.headings.is_empty() {
+                html_out.push_str("<ul class=\"sidebar-toc\">");
+                for heading in &current.headings {
+                    html_out.push_str(&format!(
+                        "<li><a href=\"#{id}\">{text}</a></li>",
+                        id = escape_html(&heading.id),
+                        text = escape_html(&heading.text),
+                    ));
+                }
+                html_out.push_str("</ul>");
+            }
+            html_out.push_str("</li>");
         }
         html_out.push_str("</ul></div>");
     }
