@@ -397,10 +397,18 @@ pub(crate) struct RunWire {
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum RunKindRef<'a> {
-    Backup { backup_id: &'a BackupId },
+    Backup {
+        backup_id: &'a BackupId,
+    },
     Maintenance,
-    Restore { backup_id: Option<&'a BackupId> },
-    Meta { backup_id: Option<&'a BackupId> },
+    Restore {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        backup_id: Option<&'a BackupId>,
+    },
+    Meta {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        backup_id: Option<&'a BackupId>,
+    },
 }
 
 /// Borrowed flat D-Bus wire view of a [`Run`] for zero-allocation serialization.
@@ -500,14 +508,13 @@ impl Run {
 
     /// Reconstructs a validated [`Run`] from a flat SQLite row or wire payload.
     ///
-    /// When `allow_legacy_error_pending` is true (SQLite reads of rows created before `error_kind`
-    /// existed), an `Error` row without `error_kind` or `exit_code` whose `pending_reason` is
-    /// `SourceUnavailable` or `DestinationUnreachable` is normalized into `error_kind`.
-    pub(crate) fn from_wire(
-        wire: RunWire,
-        allow_legacy_error_pending: bool,
-    ) -> Result<Self, ModelError> {
-        let state = state_from_wire(&wire, allow_legacy_error_pending)?;
+    /// When `allow_legacy_sqlite` is true (reading existing `history.db` rows):
+    /// - an `Error` row without `error_kind` or `exit_code` whose `pending_reason` is
+    ///   `SourceUnavailable` or `DestinationUnreachable` is normalized into `error_kind`;
+    /// - an `Interrupted` row that still carries a stale `error_kind` written before interruption
+    ///   discards that `error_kind` so `list_runs()` stays readable across upgrades.
+    pub(crate) fn from_wire(wire: RunWire, allow_legacy_sqlite: bool) -> Result<Self, ModelError> {
+        let state = state_from_wire(&wire, allow_legacy_sqlite)?;
         let payload = payload_from_wire(wire.kind, wire.stats, wire.maintenance, wire.restore)?;
         Ok(Self {
             id: wire.id,
@@ -1042,10 +1049,7 @@ fn payload_from_wire(
     }
 }
 
-fn state_from_wire(
-    wire: &RunWire,
-    allow_legacy_error_pending: bool,
-) -> Result<RunState, ModelError> {
+fn state_from_wire(wire: &RunWire, allow_legacy_sqlite: bool) -> Result<RunState, ModelError> {
     let completion = || RunCompletion {
         finished_at: wire.finished_at,
         duration_ms: wire.duration_ms,
@@ -1125,20 +1129,18 @@ fn state_from_wire(
             }
             let mut error_kind = wire.error_kind;
             if let Some(reason) = wire.pending_reason {
-                let legacy_kind = if allow_legacy_error_pending
-                    && error_kind.is_none()
-                    && wire.exit_code.is_none()
-                {
-                    match reason {
-                        PendingReason::SourceUnavailable => Some(ErrorKind::SourceUnavailable),
-                        PendingReason::DestinationUnreachable => {
-                            Some(ErrorKind::DestinationUnreachable)
+                let legacy_kind =
+                    if allow_legacy_sqlite && error_kind.is_none() && wire.exit_code.is_none() {
+                        match reason {
+                            PendingReason::SourceUnavailable => Some(ErrorKind::SourceUnavailable),
+                            PendingReason::DestinationUnreachable => {
+                                Some(ErrorKind::DestinationUnreachable)
+                            }
+                            _ => None,
                         }
-                        _ => None,
-                    }
-                } else {
-                    None
-                };
+                    } else {
+                        None
+                    };
                 let Some(mapped) = legacy_kind else {
                     return Err(ModelError::InvalidRunState(
                         "error run cannot carry pending_reason".to_string(),
@@ -1164,9 +1166,14 @@ fn state_from_wire(
             Ok(RunState::Cancelled(completion()))
         }
         RunStatus::Interrupted => {
-            if wire.pending_reason.is_some() || wire.error_kind.is_some() {
+            if wire.pending_reason.is_some() {
                 return Err(ModelError::InvalidRunState(
-                    "interrupted run cannot carry pending_reason or error_kind".to_string(),
+                    "interrupted run cannot carry pending_reason".to_string(),
+                ));
+            }
+            if !allow_legacy_sqlite && wire.error_kind.is_some() {
+                return Err(ModelError::InvalidRunState(
+                    "interrupted run cannot carry error_kind".to_string(),
                 ));
             }
             Ok(RunState::Interrupted {

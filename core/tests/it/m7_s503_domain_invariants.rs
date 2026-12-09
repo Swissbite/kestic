@@ -759,7 +759,57 @@ fn ac_m7_503_3_legacy_sqlite_schema_and_dbus_json_compat() {
         2
     );
 
-    // (c) Minimal legacy D-Bus JSON omitting optional fields deserializes cleanly.
+    // (c) Pre-upgrade SQLite row with `status = 'interrupted'`, `interruption_reason = 'stop'`,
+    // and stale `error_kind = 'retention_pending'` loads cleanly without breaking `list_runs()`,
+    // discarding the stale `error_kind`, while strict JSON still rejects it.
+    let v10_dir = TempDir::new().expect("v10 tempdir");
+    let v10_state = v10_dir.path().join("state");
+    fs::create_dir_all(&v10_state).expect("mkdir v10 state");
+    let v10_db = v10_state.join("history.db");
+    {
+        let mut conn = rusqlite::Connection::open(&v10_db).expect("open v10 db");
+        run_migrations(&mut conn, history_migrations()).expect("migrate to latest");
+        conn.execute(
+            "INSERT INTO runs (id, kind, backup_id, destination_id, status, error_kind, interruption_reason, started_at_unix, started_at, finished_at)
+             VALUES ('runaaaa5', 'backup', 'back2222', 'dest2222', 'interrupted', 'retention_pending', 'stop', 1700000200, '2023-11-14T22:16:40Z', '2023-11-14T22:17:00Z')",
+            [],
+        )
+        .expect("seed legacy interrupted+error_kind row");
+    }
+    let v10_history = RunHistory::open(&v10_state).expect("(c) open v10 history");
+    let int_id = RunId::parse("runaaaa5").expect("int id");
+    let loaded_int = v10_history
+        .get_run(&int_id)
+        .expect("(c) load legacy interrupted row with stale error_kind")
+        .expect("(c) legacy interrupted row present");
+    assert_eq!(loaded_int.status(), RunStatus::Interrupted);
+    assert_eq!(
+        loaded_int.interruption_reason(),
+        Some(InterruptionReason::Stop)
+    );
+    assert_eq!(
+        loaded_int.error_kind(),
+        None,
+        "(c) stale error_kind discarded on SQLite load"
+    );
+    assert_eq!(
+        v10_history
+            .list_runs()
+            .expect("(c) list_runs succeeds with legacy interrupted row")
+            .len(),
+        1
+    );
+
+    let mut strict_interrupted_json =
+        serde_json::to_value(&loaded_int).expect("serialize interrupted run");
+    strict_interrupted_json["error_kind"] = serde_json::json!("retention_pending");
+    assert!(
+        serde_json::from_value::<Run>(strict_interrupted_json).is_err(),
+        "(c) strict JSON deserialize still rejects error_kind on interrupted run"
+    );
+
+    // (c) Minimal legacy D-Bus JSON omitting optional fields deserializes cleanly, and serializing
+    // `Restore` / `Meta` with `backup_id: None` omits `"backup_id"` (matching `RunKind` wire format).
     let legacy_json = r#"{
         "id": "runaaaa4",
         "kind": { "kind": "backup", "backup_id": "back2222" },
@@ -774,6 +824,23 @@ fn ac_m7_503_3_legacy_sqlite_schema_and_dbus_json_compat() {
     assert_eq!(decoded.commands().len(), 0);
     assert_eq!(decoded.stats(), None);
     assert_eq!(decoded.interruption_reason(), None);
+
+    let clock = FakeClock::new(datetime!(2026-12-01 10:00:00 UTC));
+    let dest_id = DestinationId::parse("dest2222").expect("dest id");
+    let restore_none = Run::new_restore(&clock, dest_id.clone(), None).expect("restore");
+    let restore_json = serde_json::to_value(&restore_none).expect("serialize restore");
+    assert_eq!(
+        restore_json["kind"],
+        serde_json::json!({ "kind": "restore" }),
+        "(c) Restore with backup_id: None omits backup_id in JSON"
+    );
+    let meta_none = Run::new_meta(&clock, dest_id, None).expect("meta");
+    let meta_json = serde_json::to_value(&meta_none).expect("serialize meta");
+    assert_eq!(
+        meta_json["kind"],
+        serde_json::json!({ "kind": "meta" }),
+        "(c) Meta with backup_id: None omits backup_id in JSON"
+    );
 }
 
 /// AC-M7-503-4 (a), (b): `Destination::validate()`, `Destination::validate_input()`, and

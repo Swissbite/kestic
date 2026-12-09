@@ -861,8 +861,8 @@ pub struct Destination {
     pub maintenance: MaintenanceSchedule,
 }
 
-/// Flat TOML / JSON wire schema for [`Destination`], preserving existing `config.toml` keys and
-/// Flat TOML / D-Bus JSON representation of [`Destination`] for deserialization.
+/// Flat TOML / D-Bus JSON representation of [`Destination`] for deserialization, preserving
+/// existing `config.toml` keys and wire compatibility.
 #[derive(Deserialize)]
 struct DestinationWire {
     id: DestinationId,
