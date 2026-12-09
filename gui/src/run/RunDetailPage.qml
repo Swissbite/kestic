@@ -610,10 +610,11 @@ Kirigami.ScrollablePage {
                         required property string accessibleText
 
                         readonly property bool isDarkBackground: Kirigami.ColorUtils.brightnessForColor(Kirigami.Theme.backgroundColor) === Kirigami.ColorUtils.Dark
+                        readonly property bool isHighlightedOrDown: logRow.highlighted || logRow.down
                         readonly property color errorColor: isDarkBackground
-                            ? Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.negativeTextColor, Kirigami.Theme.textColor, 0.35)
+                            ? Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.negativeTextColor, Kirigami.Theme.textColor, 0.6)
                             : Kirigami.Theme.negativeTextColor
-                        readonly property color rowColor: logRow.highlighted
+                        readonly property color rowColor: logRow.isHighlightedOrDown
                             ? Kirigami.Theme.highlightedTextColor
                             : (logRow.level === "error"
                                 ? logRow.errorColor
@@ -628,11 +629,50 @@ Kirigami.ScrollablePage {
                         Accessible.name: accessibleText
                         onClicked: ListView.view.currentIndex = index
 
-                        // In expert mode the raw line of the log file shows as tooltip.
-                        Controls.ToolTip.visible: appBackend.expert_mode && rawLine !== lineText
+                        // In expert mode the raw line of the log file shows as plain-text tooltip.
+                        readonly property bool wantRawToolTip: appBackend.expert_mode && rawLine !== lineText
                             && (hovered || (ListView.isCurrentItem && runLogsListView.activeFocus))
-                        Controls.ToolTip.text: rawLine
-                        Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
+                        onWantRawToolTipChanged: {
+                            if (wantRawToolTip) {
+                                rawLogTipTimer.restart();
+                            } else {
+                                rawLogTipTimer.stop();
+                                rawLogTip.close();
+                            }
+                        }
+
+                        Timer {
+                            id: rawLogTipTimer
+                            interval: Kirigami.Units.toolTipDelay
+                            onTriggered: if (logRow.wantRawToolTip) rawLogTip.open()
+                        }
+
+                        Controls.ToolTip {
+                            id: rawLogTip
+                            objectName: "runLogRawToolTip"
+                            contentItem: Item {
+                                implicitWidth: Math.min(rawLogTipMetrics.advanceWidth, Kirigami.Units.gridUnit * 28)
+                                implicitHeight: rawLogTipLabel.implicitHeight
+
+                                TextMetrics {
+                                    id: rawLogTipMetrics
+                                    font: Kirigami.Theme.fixedWidthFont
+                                    text: logRow.rawLine
+                                }
+
+                                Controls.Label {
+                                    id: rawLogTipLabel
+                                    objectName: "runLogRawToolTipLabel"
+                                    width: parent.width
+                                    text: logRow.rawLine
+                                    textFormat: Text.PlainText
+                                    wrapMode: Text.Wrap
+                                    font: Kirigami.Theme.fixedWidthFont
+                                    color: Kirigami.Theme.textColor
+                                    Kirigami.Theme.colorSet: rawLogTip.Kirigami.Theme.colorSet
+                                }
+                            }
+                        }
 
                         FocusRing {
                             target: logRow
@@ -658,6 +698,8 @@ Kirigami.ScrollablePage {
                                 objectName: "runLogSeverityIcon"
                                 source: logRow.level === "error" ? "dialog-error-symbolic"
                                     : (logRow.level === "warning" ? "dialog-warning-symbolic" : "")
+                                color: logRow.rowColor
+                                selected: logRow.isHighlightedOrDown
                                 Layout.preferredWidth: Kirigami.Units.iconSizes.small
                                 Layout.preferredHeight: Kirigami.Units.iconSizes.small
                                 Layout.alignment: Qt.AlignTop

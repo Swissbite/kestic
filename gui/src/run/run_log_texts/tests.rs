@@ -320,8 +320,8 @@ fn ac_m7_510_1_snapshots_and_locks_texts() {
     );
     assert!(
         rows.iter()
-            .all(|r| !r.text.contains('{') && !r.text.contains('[')),
-        "(a) no raw JSON brackets in shown texts"
+            .all(|r| r.level == "info" && !r.text.contains('{') && !r.text.contains('[')),
+        "(a) info severity and no raw JSON brackets in shown texts"
     );
     assert_eq!(
         rows[0].raw, snapshots_raw,

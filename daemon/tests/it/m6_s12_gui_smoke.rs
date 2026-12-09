@@ -128,7 +128,7 @@ fn seed_runs(root: &Path, dest: &Destination, backup: &Backup) -> Seeded {
     let text_clean_up_run = write(run, text_log, RunStatus::Ok, 0);
     let first = datetime!(2026-11-30 09:00:00 UTC);
     let json_dark_log: Vec<String> = [
-        r#"[{"time":"2026-11-30T09:00:00Z","tree":"abcd1234","paths":["/home/anna/docs"],"hostname":"h","id":"1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b","short_id":"1a2b3c4d"},{"time":"2026-11-30T09:05:00Z","tree":"efgh5678","paths":["/home/anna/docs"],"hostname":"h","id":"2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c","short_id":"2b3c4d5e"}]"#,
+        r#"[{"time":"2026-11-30T09:00:00Z","tree":"abcd1234","paths":["/home/anna/<b>tag</b>/R&D backup"],"hostname":"h","id":"1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b","short_id":"1a2b3c4d"},{"time":"2026-11-30T09:05:00Z","tree":"efgh5678","paths":["/home/anna/docs"],"hostname":"h","id":"2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c","short_id":"2b3c4d5e"}]"#,
         r#"["0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"]"#,
         "[]",
         r#"{"message_type":"exit_error","code":11,"message":"Unable to create lock in backend: repository is already locked exclusively"}"#,

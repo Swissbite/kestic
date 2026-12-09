@@ -1398,6 +1398,9 @@ void run_m6_smoke_scenario(
         { "m6-49-show-command", [](QQuickWindow* w, QObject* b, const auto& warn, const QString& out, const QString& lang, qint64) {
             run_m6_49_show_command_scene(w, b, warn, out, lang);
         } },
+        { "m6-log-json-dark", [](QQuickWindow* w, QObject*, const auto& warn, const QString& out, const QString& lang, qint64) {
+            run_m6_log_json_dark_scene(w, warn, out, lang);
+        } },
     };
     using PrefixFn = void (*)(QQuickWindow*, const QString&, const std::shared_ptr<QStringList>&, const QString&, const QString&);
     static const NamedScenario<PrefixFn> kM6Prefixes[] = {
@@ -1442,8 +1445,6 @@ void run_m6_smoke_scenario(
         run_a11y_scene(window, backend, scen, warnings, out_path, lang);
     } else if (scen.startsWith(QLatin1String("m6-s09-"))) {
         run_m6_s09_scene(window, backend, scen, warnings, out_path, lang);
-    } else if (scen == QLatin1String("m6-log-json-dark")) {
-        run_m6_log_json_dark_scene(window, warnings, out_path, lang);
     } else if (auto* fn = find_scenario_by_prefix(kM6Prefixes, scen)) {
         fn(window, scen, warnings, out_path, lang);
     } else {

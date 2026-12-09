@@ -321,7 +321,9 @@ fn retention(groups: &[Value]) -> Option<LogMessage> {
     let mut removed = 0;
     for group in groups {
         let group = group.as_object()?;
-        if !group.contains_key("keep") {
+        if !matches!(group.get("keep"), Some(Value::Array(_) | Value::Null))
+            || !matches!(group.get("remove"), Some(Value::Array(_) | Value::Null))
+        {
             return None;
         }
         let count = |key: &str| group.get(key).and_then(Value::as_array).map_or(0, Vec::len);
