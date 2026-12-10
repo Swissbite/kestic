@@ -240,11 +240,17 @@
       readonly heading: HTMLElement;
     }
 
+    interface DetachedToc {
+      readonly anchor: HTMLElement;
+      readonly el: HTMLElement;
+    }
+
     let tocItems: TocItem[] = [];
     let activeTocId = "";
     let lockedId: string | null = null;
     let scrollQueued = false;
     let navToken = 0;
+    let detachedToc: DetachedToc | null = null;
 
     const prefetchCache = new Map<string, Promise<string | null>>();
 
@@ -425,7 +431,7 @@
       event.preventDefault();
       lockedId = id;
       setActiveToc(id, true);
-      scrollToTargetId(id, prefersReducedMotion() ? "auto" : "smooth");
+      scrollToTargetId(id, prefersReducedMotion() ? "instant" : "smooth");
       if (window.location.hash !== hash) {
         try {
           window.history.pushState(null, "", hash);
@@ -451,6 +457,29 @@
         safeSessionSet(SCROLL_KEY, String(sidebar.scrollTop));
       });
     }
+
+    window.addEventListener("pageshow", () => {
+      const main = document.getElementById("main");
+      if (main !== null) {
+        main.classList.remove("is-leaving", "is-entering");
+      }
+      if (detachedToc !== null && detachedToc.anchor.isConnected && sidebar.querySelector("ul.sidebar-toc") === null) {
+        clearTocAnimationStyles(detachedToc.el);
+        detachedToc.anchor.insertAdjacentElement("afterend", detachedToc.el);
+      }
+      detachedToc = null;
+      if (!isHttpProtocol()) {
+        const savedScroll = safeSessionGet(SCROLL_KEY);
+        if (savedScroll !== null) {
+          const parsed = Number(savedScroll);
+          if (Number.isFinite(parsed) && parsed >= 0) {
+            sidebar.scrollTop = parsed;
+          }
+        }
+      }
+      collectTocItems();
+      updateActiveFromScroll();
+    });
 
     collectTocItems();
     if (window.location.hash !== "") {
@@ -485,6 +514,8 @@
       const oldMain = document.getElementById("main");
       const oldActiveLink = sidebar.querySelector<HTMLAnchorElement>("a[aria-current='page']");
       const oldToc = sidebar.querySelector<HTMLElement>("ul.sidebar-toc");
+      detachedToc =
+        oldActiveLink !== null && oldToc !== null ? { anchor: oldActiveLink, el: oldToc } : null;
       const fetchPromise = prefetchPage(targetUrl);
 
       if (oldMain !== null && !prefersReducedMotion()) {
@@ -514,6 +545,7 @@
         return;
       }
 
+      detachedToc = null;
       const importedMain = document.importNode(fetchedMain, true);
       if (!prefersReducedMotion()) {
         importedMain.classList.add("is-entering");
@@ -524,11 +556,25 @@
         document.title = parsed.title;
       }
 
+      // Refresh depth-relative sidebar hrefs from the fetched page so dist-offline/ also works over HTTP.
+      const currentLinks = sidebar.querySelectorAll<HTMLAnchorElement>(".nav-group > ul > li > a[href]");
+      const parsedSidebar = parsed.querySelector<HTMLElement>(".sidebar");
+      const fetchedLinks =
+        parsedSidebar?.querySelectorAll<HTMLAnchorElement>(".nav-group > ul > li > a[href]") ?? [];
+      if (currentLinks.length === fetchedLinks.length) {
+        for (let i = 0; i < currentLinks.length; i += 1) {
+          const nextHref = fetchedLinks[i]?.getAttribute("href");
+          if (nextHref !== null && nextHref !== undefined) {
+            currentLinks[i]?.setAttribute("href", nextHref);
+          }
+        }
+      }
+
       oldActiveLink?.removeAttribute("aria-current");
       targetSidebarLink.setAttribute("aria-current", "page");
       scrollSidebarItemIntoView(sidebar, targetSidebarLink);
 
-      const fetchedToc = parsed.querySelector<HTMLElement>(".sidebar ul.sidebar-toc");
+      const fetchedToc = parsedSidebar?.querySelector<HTMLElement>("ul.sidebar-toc") ?? null;
       if (fetchedToc !== null) {
         const importedToc = document.importNode(fetchedToc, true);
         targetSidebarLink.insertAdjacentElement("afterend", importedToc);
@@ -547,11 +593,11 @@
       const hashId = decodeHashId(targetUrl.hash);
       if (hashId !== null) {
         lockedId = tocItems.some((item) => item.id === hashId) ? hashId : null;
-        scrollToTargetId(hashId, "auto");
+        scrollToTargetId(hashId, "instant");
         updateActiveFromScroll();
       } else {
         lockedId = null;
-        scrollToTop("auto");
+        scrollToTop("instant");
         updateActiveFromScroll();
       }
 
@@ -632,7 +678,7 @@
           const id = decodeHashId(hash);
           if (id !== null) {
             lockedId = tocItems.some((item) => item.id === id) ? id : null;
-            scrollToTargetId(id, prefersReducedMotion() ? "auto" : "smooth");
+            scrollToTargetId(id, prefersReducedMotion() ? "instant" : "smooth");
             updateActiveFromScroll();
             if (window.location.hash !== hash) {
               try {
@@ -644,7 +690,7 @@
           } else {
             lockedId = null;
             clearUrlHash();
-            scrollToTop(prefersReducedMotion() ? "auto" : "smooth");
+            scrollToTop(prefersReducedMotion() ? "instant" : "smooth");
             updateActiveFromScroll();
           }
           return;
@@ -668,11 +714,11 @@
           const id = decodeHashId(targetUrl.hash);
           if (id !== null) {
             lockedId = tocItems.some((item) => item.id === id) ? id : null;
-            scrollToTargetId(id, "auto");
+            scrollToTargetId(id, "instant");
             updateActiveFromScroll();
           } else {
             lockedId = null;
-            scrollToTop("auto");
+            scrollToTop("instant");
             updateActiveFromScroll();
           }
           return;
@@ -693,7 +739,7 @@
           event.preventDefault();
           lockedId = null;
           clearUrlHash();
-          scrollToTop(prefersReducedMotion() ? "auto" : "smooth");
+          scrollToTop(prefersReducedMotion() ? "instant" : "smooth");
           updateActiveFromScroll();
           return;
         }
@@ -709,12 +755,14 @@
         if (main !== null) {
           main.classList.add("is-leaving");
         }
+        const oldActive = sidebar.querySelector<HTMLAnchorElement>("a[aria-current='page']");
         const oldToc = sidebar.querySelector<HTMLElement>("ul.sidebar-toc");
+        detachedToc = oldActive !== null && oldToc !== null ? { anchor: oldActive, el: oldToc } : null;
         void Promise.all([
           collapseToc(oldToc),
           new Promise<void>((resolve) => window.setTimeout(resolve, FADE_MS)),
         ]).then(() => {
-          window.location.assign(link.href);
+          window.location.assign(targetUrl.href);
         });
       });
     }

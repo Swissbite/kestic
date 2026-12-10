@@ -94,6 +94,26 @@ test("verifyOfflineHtmlDir rejects dead same-page and cross-page anchors", () =>
   );
 });
 
+test("verifyOfflineHtmlDir rejects unquoted broken links and unquoted dead anchors", () => {
+  withTempOfflineSite(
+    (dir) => {
+      assert.throws(() => verifyOfflineHtmlDir(dir), /broken relative link|must end in index\.html/);
+    },
+    (dir) => {
+      fs.writeFileSync(path.join(dir, "faq/index.html"), "<a href=does-not-exist.html>Bad</a>", "utf8");
+    },
+  );
+
+  withTempOfflineSite(
+    (dir) => {
+      assert.throws(() => verifyOfflineHtmlDir(dir), /dead same-page anchor '#missing'/);
+    },
+    (dir) => {
+      fs.writeFileSync(path.join(dir, "faq/index.html"), "<a href=#missing>Bad</a>", "utf8");
+    },
+  );
+});
+
 test("verifyOfflineHtmlDir rejects root-relative /kestic/ and /_astro/ paths", () => {
   withTempOfflineSite(
     (dir) => {

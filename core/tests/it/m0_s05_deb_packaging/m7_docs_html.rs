@@ -185,8 +185,8 @@ fn ac_m6_13_1_offline_html_bundled_in_deb() {
 
 /// AC-M6-13-2 (a)–(h) plus Diátaxis Explanation & FAQ: all required chapters are rendered in the
 /// `.deb`, `troubleshooting/index.html` includes every `ErrorKind::ALL` heading anchor and
-/// `<ul class="sidebar-toc">` link, `guides/delete-snapshots/index.html` renders active
-/// `sidebar-toc`, and spec files reflect Astro as the sole online + offline renderer.
+/// `<ul class="sidebar-toc">` link, and `guides/delete-snapshots/index.html` renders active
+/// `sidebar-toc`.
 #[test]
 fn ac_m6_13_2_all_chapters_and_error_kind_anchors_present() {
     for (rel, expected_heading) in [

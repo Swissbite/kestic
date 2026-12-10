@@ -11,18 +11,19 @@ import { fileURLToPath } from "node:url";
 import type { AstroIntegration } from "astro";
 import { collectDocOutline } from "../docs-markdown.ts";
 
-interface SatteriLinkNode {
-  type: "link";
+interface SatteriUrlNode {
+  type: "link" | "definition";
   url: string;
 }
 
 interface SatteriContext {
   fileURL?: URL | string;
-  setField(node: SatteriLinkNode, key: "url", value: string): void;
+  setField(node: SatteriUrlNode, key: "url", value: string): void;
 }
 
 type SatteriPlugin = {
-  link?: (node: SatteriLinkNode, ctx: SatteriContext) => void;
+  link?: (node: SatteriUrlNode, ctx: SatteriContext) => void;
+  definition?: (node: SatteriUrlNode, ctx: SatteriContext) => void;
 };
 
 interface MarkdownProcessorConfig {
@@ -130,18 +131,22 @@ export default function docsLinks(options: DocsLinksOptions = {}): AstroIntegrat
         }
         const plugins = processor.options.mdastPlugins ?? [];
         const base = config.base;
+        const rewriteUrl = (node: SatteriUrlNode, ctx: SatteriContext): void => {
+          if (ctx.fileURL === undefined) {
+            return;
+          }
+          const fromFile =
+            ctx.fileURL instanceof URL
+              ? fileURLToPath(ctx.fileURL)
+              : fileURLToPath(new URL(ctx.fileURL));
+          if (!fromFile.startsWith(docsRoot + path.sep)) {
+            return;
+          }
+          ctx.setField(node, "url", toDocsHref(fromFile, node.url, base, offline));
+        };
         plugins.push({
-          link(node, ctx) {
-            if (ctx.fileURL === undefined) {
-              return;
-            }
-            const fromFile =
-              ctx.fileURL instanceof URL ? fileURLToPath(ctx.fileURL) : fileURLToPath(new URL(ctx.fileURL));
-            if (!fromFile.startsWith(docsRoot + path.sep)) {
-              return;
-            }
-            ctx.setField(node, "url", toDocsHref(fromFile, node.url, base, offline));
-          },
+          link: rewriteUrl,
+          definition: rewriteUrl,
         });
         processor.options.mdastPlugins = plugins;
       },

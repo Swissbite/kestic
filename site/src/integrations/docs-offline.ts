@@ -50,9 +50,9 @@ function extractIds(htmlWithoutScripts: string, relPath: string): Set<string> {
       throw new Error(`${relPath}: empty <a id=...> anchor is forbidden`);
     }
   }
-  const idRe = /\bid\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
+  const idRe = /\bid\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/gi;
   for (const match of htmlWithoutScripts.matchAll(idRe)) {
-    const id = match[1] ?? match[2] ?? "";
+    const id = match[1] ?? match[2] ?? match[3] ?? "";
     if (id === "") {
       throw new Error(`${relPath}: empty id="" attribute is forbidden`);
     }
@@ -98,9 +98,9 @@ function verifyLinksInFile(
   outDir: string,
   pageIds: Map<string, Set<string>>,
 ): void {
-  const linkRe = /<a\b[^>]*\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
+  const linkRe = /<a\b[^>]*\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/gi;
   for (const match of htmlWithoutScripts.matchAll(linkRe)) {
-    const href = (match[1] ?? match[2] ?? "").trim();
+    const href = (match[1] ?? match[2] ?? match[3] ?? "").trim();
     if (href === "") {
       throw new Error(`${relPath}: empty href in <a>`);
     }
