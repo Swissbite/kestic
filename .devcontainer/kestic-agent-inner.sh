@@ -100,7 +100,7 @@ setup() {
     (
         cd "$REPO_DIR"
         KESTIC_BOOTSTRAP_SKIP_APT=1 \
-        KESTIC_BOOTSTRAP_COMPONENTS=rust,restic-0.18.0,restic-latest,rest-server,rclone \
+        KESTIC_BOOTSTRAP_COMPONENTS=rust,restic-0.18.0,restic-latest,rest-server,rclone,pnpm \
             ./scripts/bootstrap.sh
     )
 

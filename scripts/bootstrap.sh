@@ -27,6 +27,10 @@ CARGO_DEB_VERSION="3.8.0"
 # renovate: datasource=crate depName=cargo-nextest
 CARGO_NEXTEST_VERSION="0.9.152"
 CARGO_NEXTEST_SHA256_X86_64="d039b43c3e0958441b6ad0a39c8884d018b3d2e8fb9928f209074b1100b5e17a"
+# Matches packageManager in site/package.json; bump SHA-256 values together with the version.
+PNPM_VERSION="12.26.0"
+PNPM_SHA256_X86_64="1b27412c9d86763b5722a6e563c34f894e9ddcfa8f613d8778a476633b4e4402"
+PNPM_SHA256_ARM64="321767eb7939c3d09577fed77d1c0c1b0802b690000f301382ea0b9297e01c2e"
 
 # Official PGP key fingerprints (trust anchors)
 RESTIC_PGP_FPR="CF8F18F2844575973F79D4E191A6868BD3F7A907"
@@ -440,6 +444,56 @@ install_rclone() {
     echo "[ok] Installed $dest (v${version})"
 }
 
+install_pnpm() {
+    local version="$PNPM_VERSION"
+    local dest="$CARGO_BIN_DIR/pnpm"
+
+    if [[ -x "$dest" ]] && [[ "$("$dest" --version 2>/dev/null || true)" == "$version" ]]; then
+        echo "[ok] pnpm ${version} already installed at $dest"
+        return 0
+    fi
+
+    local pnpm_arch expected_sha256
+    case "$ARCH_RAW" in
+        x86_64)
+            pnpm_arch="x64"
+            expected_sha256="$PNPM_SHA256_X86_64"
+            ;;
+        aarch64)
+            pnpm_arch="arm64"
+            expected_sha256="$PNPM_SHA256_ARM64"
+            ;;
+        *)
+            echo "Unsupported architecture for pnpm: $ARCH_RAW" >&2
+            exit 1
+            ;;
+    esac
+
+    local archive="pnpm-linux-${pnpm_arch}.tar.gz"
+    local url="https://github.com/pnpm/pnpm/releases/download/v${version}/${archive}"
+    local work="$TMP_DIR/pnpm"
+    mkdir -p "$work"
+
+    echo "[pnpm] Downloading pnpm ${version} (${pnpm_arch})"
+    curl -fsSL "$url" -o "$work/${archive}"
+    (
+        cd "$work"
+        printf '%s  %s\n' "$expected_sha256" "$archive" | sha256sum -c -
+    )
+
+    tar -xzf "$work/${archive}" -C "$work"
+    local extracted_bin
+    extracted_bin="$(find "$work" -type f -name pnpm | head -n 1)"
+    if [[ -z "$extracted_bin" ]]; then
+        echo "Could not find pnpm binary inside $archive" >&2
+        exit 1
+    fi
+    chmod 755 "$extracted_bin"
+    mkdir -p "$CARGO_BIN_DIR"
+    mv "$extracted_bin" "$dest"
+    echo "[ok] Installed $dest (${version})"
+}
+
 if has_component "apt"; then
     ensure_apt_packages
 fi
@@ -468,6 +522,10 @@ fi
 
 if has_component "rclone"; then
     install_rclone
+fi
+
+if has_component "pnpm"; then
+    install_pnpm
 fi
 
 echo "Bootstrap complete. Test tools installed in: $TOOLS_DIR"
