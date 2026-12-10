@@ -66,7 +66,6 @@ assets = [
     ["target/release/kestic-archive-keyring.gpg", "usr/share/keyrings/kestic-archive-keyring.gpg", "644"],
     ["target/release/locale/de/LC_MESSAGES/kestic.mo", "usr/share/locale/de/LC_MESSAGES/kestic.mo", "644"],
     ["target/release/kestic.1.gz", "usr/share/man/man1/kestic.1.gz", "644"],
-    ["target/release/docs-html/docs.css", "usr/share/doc/kestic/html/docs.css", "644"],
     ["target/release/docs-html/index.html", "usr/share/doc/kestic/html/index.html", "644"],
     ["target/release/docs-html/explanation/concepts/index.html", "usr/share/doc/kestic/html/explanation/concepts/index.html", "644"],
     ["target/release/docs-html/guides/first-backup/index.html", "usr/share/doc/kestic/html/guides/first-backup/index.html", "644"],

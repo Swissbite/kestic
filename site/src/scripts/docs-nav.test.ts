@@ -1,0 +1,500 @@
+// SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import assert from "node:assert/strict";
+import test from "node:test";
+import vm from "node:vm";
+import { compileDocsNavScript } from "./compile-docs-nav.ts";
+
+class MockClassList {
+  private readonly items = new Set<string>();
+  add(...tokens: string[]): void {
+    for (const t of tokens) this.items.add(t);
+  }
+  remove(...tokens: string[]): void {
+    for (const t of tokens) this.items.delete(t);
+  }
+  contains(token: string): boolean {
+    return this.items.has(token);
+  }
+}
+
+class MockElement {
+  readonly tagName: string;
+  readonly classList = new MockClassList();
+  readonly style: Record<string, string> = {};
+  readonly dataset: Record<string, string> = {};
+  readonly attrs = new Map<string, string>();
+  readonly listeners = new Map<string, Array<(e: unknown) => void>>();
+  children: MockElement[] = [];
+  parent: MockElement | null = null;
+  id = "";
+  scrollHeight = 120;
+  clientHeight = 120;
+  scrollTop = 0;
+  offsetHeight = 120;
+  hidden = false;
+  textContent = "";
+
+  constructor(tagName: string, attrs: Record<string, string> = {}) {
+    this.tagName = tagName.toUpperCase();
+    for (const [k, v] of Object.entries(attrs)) {
+      this.setAttribute(k, v);
+    }
+  }
+
+  get href(): string {
+    return this.attrs.get("href") ?? "";
+  }
+
+  get isConnected(): boolean {
+    let cur: MockElement | null = this;
+    while (cur.parent !== null) cur = cur.parent;
+    return cur.tagName === "HTML" || cur.id === "root";
+  }
+
+  append(...nodes: MockElement[]): void {
+    for (const n of nodes) {
+      n.parent = this;
+      this.children.push(n);
+    }
+  }
+
+  remove(): void {
+    if (this.parent === null) return;
+    this.parent.children = this.parent.children.filter((c) => c !== this);
+    this.parent = null;
+  }
+
+  replaceWith(node: MockElement): void {
+    if (this.parent === null) return;
+    const idx = this.parent.children.indexOf(this);
+    if (idx >= 0) {
+      node.parent = this.parent;
+      this.parent.children[idx] = node;
+      this.parent = null;
+    }
+  }
+
+  insertAdjacentElement(pos: string, el: MockElement): void {
+    if (pos !== "afterend" || this.parent === null) return;
+    const idx = this.parent.children.indexOf(this);
+    el.parent = this.parent;
+    this.parent.children.splice(idx + 1, 0, el);
+  }
+
+  setAttribute(k: string, v: string): void {
+    this.attrs.set(k, v);
+    if (k === "id") this.id = v;
+  }
+
+  getAttribute(k: string): string | null {
+    return this.attrs.get(k) ?? null;
+  }
+
+  removeAttribute(k: string): void {
+    this.attrs.delete(k);
+  }
+
+  hasAttribute(k: string): boolean {
+    return this.attrs.has(k);
+  }
+
+  addEventListener(type: string, fn: (e: unknown) => void): void {
+    const list = this.listeners.get(type) ?? [];
+    list.push(fn);
+    this.listeners.set(type, list);
+  }
+
+  removeEventListener(type: string, fn: (e: unknown) => void): void {
+    const list = this.listeners.get(type) ?? [];
+    this.listeners.set(type, list.filter((f) => f !== fn));
+  }
+
+  dispatch(type: string, event: Record<string, unknown>): void {
+    for (const fn of this.listeners.get(type) ?? []) {
+      fn(event);
+    }
+  }
+
+  contains(other: MockElement | null): boolean {
+    let cur = other;
+    while (cur !== null) {
+      if (cur === this) return true;
+      cur = cur.parent;
+    }
+    return false;
+  }
+
+  matchesSelector(sel: string): boolean {
+    if (sel === "#main") return this.id === "main";
+    if (sel === ".sidebar") return this.attrs.get("class")?.split(" ").includes("sidebar") ?? false;
+    if (sel === ".sidebar-toc" || sel === "ul.sidebar-toc") {
+      return this.attrs.get("class")?.split(" ").includes("sidebar-toc") ?? false;
+    }
+    if (sel === "a[href]") return this.tagName === "A" && this.attrs.has("href");
+    if (sel === ".topbar a.brand[href]") {
+      return (
+        this.tagName === "A" &&
+        this.attrs.has("href") &&
+        (this.attrs.get("class")?.split(" ").includes("brand") ?? false) &&
+        this.closest(".topbar") !== null
+      );
+    }
+    if (sel === ".topbar") return this.attrs.get("class")?.split(" ").includes("topbar") ?? false;
+    if (sel === "a[aria-current='page']") {
+      return this.tagName === "A" && this.attrs.get("aria-current") === "page";
+    }
+    if (sel === ".sidebar-toc a[href^='#']") {
+      return (
+        this.tagName === "A" &&
+        (this.attrs.get("href")?.startsWith("#") ?? false) &&
+        this.closest(".sidebar-toc") !== null
+      );
+    }
+    if (sel === ".nav-group > ul > li > a[href]") {
+      return (
+        this.tagName === "A" &&
+        this.attrs.has("href") &&
+        this.parent?.tagName === "LI" &&
+        this.parent.parent?.tagName === "UL" &&
+        (this.parent.parent.parent?.attrs.get("class")?.includes("nav-group") ?? false)
+      );
+    }
+    return false;
+  }
+
+  closest(sel: string): MockElement | null {
+    let cur: MockElement | null = this;
+    while (cur !== null) {
+      if (cur.matchesSelector(sel)) return cur;
+      cur = cur.parent;
+    }
+    return null;
+  }
+
+  querySelectorAll(sel: string): MockElement[] {
+    const out: MockElement[] = [];
+    const walk = (n: MockElement): void => {
+      for (const c of n.children) {
+        if (c.matchesSelector(sel)) out.push(c);
+        walk(c);
+      }
+    };
+    walk(this);
+    return out;
+  }
+
+  querySelector(sel: string): MockElement | null {
+    return this.querySelectorAll(sel)[0] ?? null;
+  }
+
+  getElementById(id: string): MockElement | null {
+    const walk = (n: MockElement): MockElement | null => {
+      for (const c of n.children) {
+        if (c.id === id) return c;
+        const found = walk(c);
+        if (found !== null) return found;
+      }
+      return null;
+    };
+    return walk(this);
+  }
+
+  getBoundingClientRect(): { top: number; bottom: number; height: number } {
+    const idx = this.parent?.children.indexOf(this) ?? 0;
+    const top = 40 + Math.max(0, idx) * 360;
+    return { top, bottom: top + 30, height: 30 };
+  }
+
+  scrollIntoView(): void {}
+}
+
+function buildPageDom(opts: {
+  activeIdx: number;
+  links: readonly string[];
+  headings: readonly string[];
+  brandHref?: string;
+}): {
+  html: MockElement;
+  sidebar: MockElement;
+  main: MockElement;
+  brand: MockElement;
+  pageLinks: MockElement[];
+} {
+  const html = new MockElement("html");
+  const body = new MockElement("body");
+  const topbar = new MockElement("header", { class: "topbar" });
+  const brand = new MockElement("a", {
+    class: "brand",
+    href: opts.brandHref ?? opts.links[0] ?? "index.html",
+  });
+  topbar.append(brand);
+  const sidebar = new MockElement("nav", { class: "sidebar" });
+  const group = new MockElement("div", { class: "nav-group" });
+  const ul = new MockElement("ul");
+  const pageLinks: MockElement[] = [];
+
+  for (let i = 0; i < opts.links.length; i += 1) {
+    const li = new MockElement("li");
+    const a = new MockElement("a", {
+      href: opts.links[i] ?? "",
+      ...(i === opts.activeIdx ? { "aria-current": "page" } : {}),
+    });
+    li.append(a);
+    if (i === opts.activeIdx && opts.headings.length > 0) {
+      const toc = new MockElement("ul", { class: "sidebar-toc" });
+      for (const h of opts.headings) {
+        const tocLi = new MockElement("li");
+        tocLi.append(new MockElement("a", { href: `#${h}` }));
+        toc.append(tocLi);
+      }
+      li.append(toc);
+    }
+    ul.append(li);
+    pageLinks.push(a);
+  }
+  group.append(ul);
+  sidebar.append(group);
+
+  const main = new MockElement("main", { id: "main" });
+  for (const h of opts.headings) {
+    main.append(new MockElement("h2", { id: h }));
+  }
+  body.append(topbar, sidebar, main);
+  html.append(body);
+  return { html, sidebar, main, brand, pageLinks };
+}
+
+test("docs-nav restores #main and .sidebar-toc on pageshow after file:// click", async () => {
+  const dom = buildPageDom({
+    activeIdx: 0,
+    links: ["index.html", "guides/first-backup/index.html"],
+    headings: ["intro"],
+  });
+  const winListeners = new Map<string, Array<(e: unknown) => void>>();
+  let assignedUrl = "";
+
+  const sandbox: Record<string, unknown> = {
+    URL,
+    Promise,
+    Map,
+    Set,
+    Number,
+    String,
+    Element: MockElement,
+    document: {
+      documentElement: dom.html,
+      readyState: "complete",
+      title: "Kestic Handbook",
+      querySelector: (s: string) => dom.html.querySelector(s),
+      querySelectorAll: (s: string) => dom.html.querySelectorAll(s),
+      getElementById: (id: string) => dom.html.getElementById(id),
+      addEventListener: () => {},
+    },
+    window: {
+      location: {
+        protocol: "file:",
+        href: "file:///usr/share/doc/kestic/html/index.html",
+        pathname: "/usr/share/doc/kestic/html/index.html",
+        hash: "",
+        search: "",
+        assign: (u: string) => {
+          assignedUrl = u;
+        },
+      },
+      history: { state: null, pushState: () => {}, replaceState: () => {} },
+      scrollY: 0,
+      innerHeight: 800,
+      matchMedia: () => ({ matches: false }),
+      requestAnimationFrame: (cb: () => void) => cb(),
+      setTimeout,
+      clearTimeout,
+      scrollTo: () => {},
+      addEventListener: (t: string, fn: (e: unknown) => void) => {
+        const list = winListeners.get(t) ?? [];
+        list.push(fn);
+        winListeners.set(t, list);
+      },
+    },
+  };
+  sandbox["window"] = Object.assign(sandbox["window"] as object, {
+    localStorage: undefined,
+    sessionStorage: undefined,
+  });
+
+  vm.runInNewContext(compileDocsNavScript(), sandbox);
+
+  const secondLink = dom.pageLinks[1];
+  assert.ok(secondLink !== undefined);
+  const fileClick = {
+    button: 0,
+    metaKey: false,
+    ctrlKey: false,
+    shiftKey: false,
+    altKey: false,
+    defaultPrevented: false,
+    target: secondLink,
+    preventDefault() {
+      fileClick.defaultPrevented = true;
+    },
+  };
+  dom.sidebar.dispatch("click", fileClick);
+
+  await new Promise((r) => setTimeout(r, 260));
+  assert.equal(assignedUrl, "file:///usr/share/doc/kestic/html/guides/first-backup/index.html");
+  assert.equal(dom.main.classList.contains("is-leaving"), true);
+  assert.equal(dom.sidebar.querySelector("ul.sidebar-toc"), null);
+
+  for (const fn of winListeners.get("pageshow") ?? []) {
+    fn({ persisted: true });
+  }
+  assert.equal(dom.main.classList.contains("is-leaving"), false);
+  assert.ok(dom.sidebar.querySelector("ul.sidebar-toc") !== null);
+});
+
+test("docs-nav swapPage uses instant scroll and refreshes depth-relative hrefs over HTTP", async () => {
+  const dom = buildPageDom({
+    activeIdx: 0,
+    links: ["index.html", "guides/first-backup/index.html", "troubleshooting/index.html"],
+    headings: ["overview"],
+    brandHref: "index.html",
+  });
+  const docListeners = new Map<string, Array<(e: unknown) => void>>();
+  const winListeners = new Map<string, Array<(e: unknown) => void>>();
+  const scrollCalls: Array<{ top: number; behavior: string }> = [];
+  const winObj: Record<string, unknown> = {
+    location: {
+      protocol: "http:",
+      origin: "http://127.0.0.1:8080",
+      href: "http://127.0.0.1:8080/index.html",
+      pathname: "/index.html",
+      hash: "",
+      search: "",
+      assign: () => {},
+    },
+    history: {
+      state: null,
+      pushState: (_s: unknown, _t: string, url: string) => {
+        const parsed = new URL(url, "http://127.0.0.1:8080/");
+        const loc = winObj["location"] as Record<string, string>;
+        loc["href"] = parsed.href;
+        loc["pathname"] = parsed.pathname;
+        loc["hash"] = parsed.hash;
+      },
+      replaceState: () => {},
+    },
+    scrollY: 1800,
+    innerHeight: 800,
+    matchMedia: () => ({ matches: false }),
+    requestAnimationFrame: (cb: () => void) => cb(),
+    setTimeout,
+    clearTimeout,
+    scrollTo: (opts: { top: number; behavior: string }) => {
+      scrollCalls.push(opts);
+      winObj["scrollY"] = opts.top;
+    },
+    addEventListener: (t: string, fn: (e: unknown) => void) => {
+      const list = winListeners.get(t) ?? [];
+      list.push(fn);
+      winListeners.set(t, list);
+    },
+  };
+
+  const depth2Dom = buildPageDom({
+    activeIdx: 1,
+    links: ["../../index.html", "../../guides/first-backup/index.html", "../../troubleshooting/index.html"],
+    headings: ["step-1", "step-2"],
+    brandHref: "../../index.html",
+  });
+  const depth0Dom = buildPageDom({
+    activeIdx: 0,
+    links: ["index.html", "guides/first-backup/index.html", "troubleshooting/index.html"],
+    headings: ["overview"],
+    brandHref: "index.html",
+  });
+
+  const fetchedUrls: string[] = [];
+  const sandbox: Record<string, unknown> = {
+    URL,
+    Promise,
+    Map,
+    Set,
+    Number,
+    String,
+    Element: MockElement,
+    fetch: async (url: string) => {
+      fetchedUrls.push(url);
+      return { ok: true, text: async () => url };
+    },
+    DOMParser: class {
+      parseFromString(htmlText: string): unknown {
+        const parsedDom = htmlText.includes("/guides/first-backup/") ? depth2Dom : depth0Dom;
+        return {
+          title: htmlText.includes("/guides/first-backup/") ? "First backup" : "Kestic Handbook",
+          getElementById: (id: string) => parsedDom.html.getElementById(id),
+          querySelector: (s: string) => parsedDom.html.querySelector(s),
+          querySelectorAll: (s: string) => parsedDom.html.querySelectorAll(s),
+        };
+      }
+    },
+    document: {
+      documentElement: dom.html,
+      readyState: "complete",
+      title: "Kestic Handbook",
+      importNode: (node: MockElement) => node,
+      querySelector: (s: string) => dom.html.querySelector(s),
+      querySelectorAll: (s: string) => dom.html.querySelectorAll(s),
+      getElementById: (id: string) => dom.html.getElementById(id),
+      addEventListener: (t: string, fn: (e: unknown) => void) => {
+        const list = docListeners.get(t) ?? [];
+        list.push(fn);
+        docListeners.set(t, list);
+      },
+    },
+    window: winObj,
+  };
+
+  vm.runInNewContext(compileDocsNavScript(), sandbox);
+
+  const targetLink = dom.pageLinks[1];
+  assert.ok(targetLink !== undefined);
+  const httpClick = {
+    button: 0,
+    metaKey: false,
+    ctrlKey: false,
+    shiftKey: false,
+    altKey: false,
+    defaultPrevented: false,
+    target: targetLink,
+    preventDefault() {
+      httpClick.defaultPrevented = true;
+    },
+  };
+  for (const fn of docListeners.get("click") ?? []) {
+    fn(httpClick);
+  }
+
+  await new Promise((r) => setTimeout(r, 260));
+  assert.equal(scrollCalls.length, 1);
+  assert.equal(scrollCalls[0]?.top, 0);
+  assert.equal(scrollCalls[0]?.behavior, "instant");
+  assert.equal(dom.brand.getAttribute("href"), "../../index.html");
+  assert.equal(dom.pageLinks[2]?.getAttribute("href"), "../../troubleshooting/index.html");
+  const activeToc = dom.sidebar.querySelector(".sidebar-toc a[href^='#']");
+  assert.equal(activeToc?.getAttribute("aria-current"), "location");
+
+  // Simulate Browser Back from depth 2 to depth 0 via popstate: relative ../../ hrefs must resolve
+  // against currentPageHref (depth 2), not the already-changed window.location.href (depth 0).
+  const loc = winObj["location"] as Record<string, string>;
+  loc["href"] = "http://127.0.0.1:8080/index.html";
+  loc["pathname"] = "/index.html";
+  loc["hash"] = "";
+  for (const fn of winListeners.get("popstate") ?? []) {
+    fn({});
+  }
+  await new Promise((r) => setTimeout(r, 260));
+  assert.equal(fetchedUrls.length, 2);
+  assert.equal(dom.brand.getAttribute("href"), "index.html");
+  assert.equal(dom.pageLinks[2]?.getAttribute("href"), "troubleshooting/index.html");
+});

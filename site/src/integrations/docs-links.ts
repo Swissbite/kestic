@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // Registers a Sätteri mdast plugin that validates all internal `.md` and `#anchor`
-// links under `site/src/content/docs/` and rewrites `.md` links to `/kestic/docs/...`.
+// links under `site/src/content/docs/` and rewrites `.md` links to `/kestic/docs/...`
+// (or relative `.../index.html` paths in offline mode).
 
 import fs from "node:fs";
 import path from "node:path";
@@ -10,18 +11,19 @@ import { fileURLToPath } from "node:url";
 import type { AstroIntegration } from "astro";
 import { collectDocOutline } from "../docs-markdown.ts";
 
-interface SatteriLinkNode {
-  type: "link";
+interface SatteriUrlNode {
+  type: "link" | "definition";
   url: string;
 }
 
 interface SatteriContext {
   fileURL?: URL | string;
-  setField(node: SatteriLinkNode, key: "url", value: string): void;
+  setField(node: SatteriUrlNode, key: "url", value: string): void;
 }
 
 type SatteriPlugin = {
-  link?: (node: SatteriLinkNode, ctx: SatteriContext) => void;
+  link?: (node: SatteriUrlNode, ctx: SatteriContext) => void;
+  definition?: (node: SatteriUrlNode, ctx: SatteriContext) => void;
 };
 
 interface MarkdownProcessorConfig {
@@ -47,7 +49,16 @@ function collectAnchorsFromMarkdown(filePath: string): Set<string> {
   return collectDocOutline(stripFrontmatter(raw)).anchors;
 }
 
-function toDocsHref(fromFile: string, rawUrl: string, base: string): string {
+export interface DocsLinksOptions {
+  readonly offline?: boolean;
+}
+
+function toDocsHref(
+  fromFile: string,
+  rawUrl: string,
+  base: string,
+  offline: boolean,
+): string {
   const trimmed = rawUrl.trim();
   if (trimmed === "") {
     throw new Error(`${fromFile}: empty link URL`);
@@ -95,11 +106,21 @@ function toDocsHref(fromFile: string, rawUrl: string, base: string): string {
   const rel = path.relative(docsRoot, resolved).replaceAll(path.sep, "/");
   const noExt = rel.replace(/\.md$/, "");
   const slug = noExt === "index" ? "" : noExt.replace(/\/index$/, "");
+  if (offline) {
+    const fromRel = path.relative(docsRoot, fromFile).replaceAll(path.sep, "/");
+    const fromNoExt = fromRel.replace(/\.md$/, "");
+    const fromSlug = fromNoExt === "index" ? "" : fromNoExt.replace(/\/index$/, "");
+    const depth = fromSlug === "" ? 0 : fromSlug.split("/").length;
+    const prefix = "../".repeat(depth);
+    const targetPath = slug === "" ? `${prefix}index.html` : `${prefix}${slug}/index.html`;
+    return `${targetPath}${hashPart}`;
+  }
   const cleanBase = base.replace(/\/$/, "");
   return slug === "" ? `${cleanBase}/docs/${hashPart}` : `${cleanBase}/docs/${slug}/${hashPart}`;
 }
 
-export default function docsLinks(): AstroIntegration {
+export default function docsLinks(options: DocsLinksOptions = {}): AstroIntegration {
+  const offline = options.offline === true;
   return {
     name: "kestic-docs-links",
     hooks: {
@@ -110,18 +131,22 @@ export default function docsLinks(): AstroIntegration {
         }
         const plugins = processor.options.mdastPlugins ?? [];
         const base = config.base;
+        const rewriteUrl = (node: SatteriUrlNode, ctx: SatteriContext): void => {
+          if (ctx.fileURL === undefined) {
+            return;
+          }
+          const fromFile =
+            ctx.fileURL instanceof URL
+              ? fileURLToPath(ctx.fileURL)
+              : fileURLToPath(new URL(ctx.fileURL));
+          if (!fromFile.startsWith(docsRoot + path.sep)) {
+            return;
+          }
+          ctx.setField(node, "url", toDocsHref(fromFile, node.url, base, offline));
+        };
         plugins.push({
-          link(node, ctx) {
-            if (ctx.fileURL === undefined) {
-              return;
-            }
-            const fromFile =
-              ctx.fileURL instanceof URL ? fileURLToPath(ctx.fileURL) : fileURLToPath(new URL(ctx.fileURL));
-            if (!fromFile.startsWith(docsRoot + path.sep)) {
-              return;
-            }
-            ctx.setField(node, "url", toDocsHref(fromFile, node.url, base));
-          },
+          link: rewriteUrl,
+          definition: rewriteUrl,
         });
         processor.options.mdastPlugins = plugins;
       },

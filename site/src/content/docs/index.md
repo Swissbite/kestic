@@ -34,9 +34,9 @@ This handbook is organized into four parts — **Explanation**, **How-to guides*
 
 ## Troubleshooting
 
-- [Troubleshooting](./troubleshooting/index.md): Guide to every Kestic error message, common real-world issues, and how to export a privacy-safe diagnostic report (with passwords removed) for bug reports.
+- [Troubleshooting](./troubleshooting/index.md): Guide to every Kestic error message, common real-world issues, local self-diagnosis (**Export Diagnostics…**), and privacy-first bug reporting.
 
 ## Reference & FAQ
 
 - [Known limitations](./reference/known-limitations.md): Current limitations (including append-only destinations) and how to use extra restic options via the shell environment.
-- [Frequently asked questions](./faq.md): Common questions about closing the window, skipped scheduled runs, removing backups vs. deleting snapshots, password storage, updates, and using `restic` in a terminal.
+- [Frequently asked questions](./faq.md): Common questions about closing the window, skipped scheduled runs, removing backups vs. deleting snapshots, password storage, telemetry and privacy, updates, and using `restic` in a terminal.

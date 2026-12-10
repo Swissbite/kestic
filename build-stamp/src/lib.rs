@@ -7,7 +7,6 @@
 //! metainfo.
 
 pub mod commit;
-pub mod docs;
 pub mod metainfo;
 pub mod screenshots;
 pub mod version;

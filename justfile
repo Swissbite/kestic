@@ -123,8 +123,13 @@ deb:
     cargo run --quiet -p kestic-core --example manpage -- "$version" \
         | gzip -n -c > "$target/release/kestic.1.gz"
     rm -rf "$target/release/docs-html"
-    cargo run --quiet -p kestic-build-stamp -- docs \
-        site/src/content/docs "$target/release/docs-html" site/src/styles/docs.css
+    if [ -n "${KESTIC_OFFLINE_DOCS_DIR:-}" ]; then
+        mkdir -p "$target/release/docs-html"
+        cp -a "$KESTIC_OFFLINE_DOCS_DIR/." "$target/release/docs-html/"
+    else
+        just site-offline
+        cp -a site/dist-offline "$target/release/docs-html"
+    fi
     gpg --batch --yes --dearmor \
         -o "$target/release/kestic-archive-keyring.gpg" \
         packaging/apt/kestic-archive-keyring.asc
@@ -232,14 +237,19 @@ _nextest-from-archive archive filter partition="":
 # itself (devEngines.runtime). Screenshots come from target/smoke-artifacts/,
 # so run `just verify` (or the GUI smoke tests) first.
 
-# Check and build the showcase site into site/dist/
-site:
+_site-install:
     pnpm --dir site install --frozen-lockfile
+
+# Check and build the showcase site into site/dist/
+site: _site-install
     pnpm --dir site build
 
+# Build only the self-contained offline handbook into site/dist-offline/
+site-offline: _site-install
+    pnpm --dir site build:offline
+
 # Run the showcase site dev server
-site-dev:
-    pnpm --dir site install --frozen-lockfile
+site-dev: _site-install
     pnpm --dir site dev
 
 # Serve the built showcase site (after `just site`)

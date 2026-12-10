@@ -54,6 +54,12 @@
   --docs-callout-bg: #1b2530;
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
 * {
   box-sizing: border-box;
 }
@@ -109,6 +115,38 @@ button:focus-visible {
   font-size: 1.05rem;
   color: var(--docs-text);
   text-decoration: none;
+}
+
+.theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--docs-border);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--docs-muted);
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.theme-toggle[hidden] {
+  display: none;
+}
+
+.theme-toggle:hover {
+  border-color: var(--docs-text);
+  color: var(--docs-text);
+}
+
+.theme-toggle .dot {
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  background: linear-gradient(90deg, currentColor 50%, transparent 50%);
 }
 
 .layout {
@@ -188,6 +226,7 @@ button:focus-visible {
 }
 
 .sidebar-toc a {
+  position: relative;
   padding: 0.2rem 0.45rem;
   font-size: 0.86rem;
   line-height: 1.35;
@@ -197,6 +236,35 @@ button:focus-visible {
 .sidebar-toc a:hover,
 .sidebar-toc a:focus-visible {
   color: var(--docs-text);
+}
+
+.sidebar-toc a[aria-current="location"],
+.sidebar-toc a[aria-current="location"]:hover {
+  color: var(--docs-accent);
+  background: var(--docs-callout-bg);
+  font-weight: 600;
+}
+
+.sidebar-toc a[aria-current="location"]::before {
+  content: "";
+  position: absolute;
+  left: calc(-0.65rem - 2px);
+  top: 0.15rem;
+  bottom: 0.15rem;
+  width: 2px;
+  background: var(--docs-accent);
+  border-radius: 2px;
+}
+
+.sidebar ul.sidebar-toc.is-animating {
+  overflow: hidden;
+  transition: max-height 180ms ease, opacity 160ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar ul.sidebar-toc.is-animating {
+    transition: none;
+  }
 }
 
 @media (min-width: 821px) {
@@ -216,6 +284,18 @@ button:focus-visible {
   border-radius: 10px;
   padding: 1.75rem 2rem;
   min-width: 0;
+  transition: opacity 95ms ease;
+}
+
+.content.is-leaving,
+.content.is-entering {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .content {
+    transition: none;
+  }
 }
 
 .content h1 {

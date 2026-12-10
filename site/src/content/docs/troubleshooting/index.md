@@ -1,6 +1,6 @@
 ---
 title: Troubleshooting
-description: Guide to every Kestic error message, common real-world issues, and exporting privacy-safe diagnostics (with passwords removed) for bug reports.
+description: Guide to every Kestic error message, common real-world issues, local self-diagnosis (Export Diagnostics…), and privacy-first bug reporting.
 section: troubleshooting
 order: 30
 ---
@@ -322,14 +322,20 @@ If backups to a USB drive fail with `read-only file system` or permission errors
 - Check for a physical write-protect switch on the drive or SD card adapter.
 - Drives formatted for Windows (`NTFS` or `exFAT`) that were unplugged without safely ejecting — or used with Windows Fast Startup — are often opened **read-only** by Linux to prevent data damage. Safely eject and check the drive for errors (for example on Windows or in KDE Partition Manager). If the drive is used only for Linux backups, consider reformatting it to Linux's native `ext4` format (after copying off any files you want to keep).
 
-## Reporting a bug
+## Diagnosing unexpected behavior
 
-When reporting an issue on [GitHub Issues](https://github.com/Swissbite/kestic/issues), attach a diagnostic report — Kestic automatically removes all passwords and secret keys before saving it:
+If a backup or restore behaves unexpectedly, you can inspect Kestic's local state by exporting a diagnostic report for yourself — Kestic sends **no** telemetry, usage data, or automatic crash reports:
 
 1. Open the main menu (**☰**) in the top-right corner and choose **Export Diagnostics…**.
 2. Wait until Kestic finishes preparing the report, then choose **Save as File…** (default filename `kestic-diagnostics-<YYYY-MM-DD>.txt`, readable only by your user account / `0600` permissions).
-3. Review the plain-text file if you wish, and attach it to your report at [https://github.com/Swissbite/kestic/issues](https://github.com/Swissbite/kestic/issues).
 
-**What is included:** Your Kestic and restic versions, your last 50 backup/maintenance runs and their commands (without secret values), recent background service logs (up to 7 days / 2,000 lines from `kestic daemon`), and your Kestic settings (`config.toml`) with all secrets stripped out.
+**What is included:** Your Kestic and restic versions, your last 50 backup and maintenance runs and their commands (without secret values), recent background service logs (up to 7 days / 2,000 lines from `kestic daemon`), and your `config.toml` settings file. `config.toml` holds only non-secret settings — however, **local folder paths, usernames, and server hostnames remain visible** in the report so you can trace what happened.
 
 **What is automatically removed (replaced with `***REDACTED***`):** All saved passwords from KWallet / Secret Service, recovery passphrases, server/cloud access keys, login tokens, and passwords inside server URLs.
+
+## Reporting a bug
+
+> **GitHub Issues are public.** Anyone on the internet can read issues and attachments at [https://github.com/Swissbite/kestic/issues](https://github.com/Swissbite/kestic/issues). Do **not** attach a full diagnostic dump by default.
+
+1. Describe what happened, your Kestic version (**☰ → About Kestic**), the exact error message or code, and the steps to reproduce it.
+2. If you want to share details from a diagnostic report or run log, **only share reviewed or masked excerpts** relevant to the problem — and replace any local paths, usernames, or server hostnames you do not want to publish.

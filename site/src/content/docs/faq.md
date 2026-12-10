@@ -1,6 +1,6 @@
 ---
 title: Frequently asked questions
-description: Answers to common questions about Kestic, closing the window, skipped schedules, removing backups vs. deleting snapshots, passwords, updates, and restic CLI access.
+description: Answers to common questions about Kestic, closing the window, skipped schedules, removing backups vs. deleting snapshots, passwords, telemetry and network privacy, updates, and restic CLI access.
 section: faq
 order: 50
 ---
@@ -45,6 +45,16 @@ Yes. Each backup labels its snapshots internally (`kestic:<backup-id>`), so rete
 ## Why does Kestic require restic 0.18.0 or newer?
 
 Kestic depends on reliable error reporting and machine-readable status output added up to restic 0.18.0 (specifically structured JSON output such as `exit_error`, `check --json`, `tag --json`, and updated exit codes). If your Linux system comes with an older restic package, open **☰ → Configure Kestic…** and choose **Managed by Kestic** so Kestic downloads and verifies an official restic release automatically.
+
+## Does Kestic collect telemetry or send data online?
+
+No. Kestic collects **no** telemetry, usage analytics, or automatic crash reports.
+
+Kestic only opens network connections when you explicitly configure or trigger them:
+
+- **Your configured destinations:** Backups, restores, snapshot queries, connection tests, and maintenance talk directly to the remote destinations you configured (if any).
+- **GitHub (only on explicit action):** Kestic contacts GitHub only if you explicitly download or update a **Managed by Kestic** `restic` release, or if you open the online handbook fallback when the offline handbook is not installed.
+- **Software updates:** Kestic never checks for app updates on its own. Package updates come solely through your normal Linux `apt` updates or **KDE Discover** if you enabled Kestic's signed APT repository during `.deb` installation.
 
 ## How do I keep Kestic up to date?
 

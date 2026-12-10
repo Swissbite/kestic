@@ -1198,3 +1198,37 @@ fn ac_m7_425_2_json_escaped_posix_single_quote_escapes_redact_full_value() {
         );
     }
 }
+
+/// AC-M7-425-2: harmless OpenSSH host-key policy flags (`StrictHostKeyChecking`, `UpdateHostKeys`)
+/// stay intact in diagnostic exports while real secrets on the same line are still redacted.
+#[test]
+fn ac_m7_425_2_preserves_openssh_host_key_flags_while_redacting_secrets() {
+    let input = [
+        "sftp -o UserKnownHostsFile=/tmp/kh -o StrictHostKeyChecking=yes -o UpdateHostKeys=no password=SshLineSecret123",
+        "cmd -o STRICTHOSTKEYCHECKING=yes -o UPDATEHOSTKEYS=no https://alice:UrlPass99@nas.local/repo AWS_SECRET_ACCESS_KEY=AwsSec456",
+    ]
+    .join("\n");
+
+    let out = redact_diagnostic_text(&input, &[]);
+
+    for leaked in ["SshLineSecret123", "UrlPass99", "AwsSec456"] {
+        assert!(
+            !out.contains(leaked),
+            "AC-M7-425-2: secret `{leaked}` must still be redacted:\n{out}"
+        );
+    }
+    assert!(
+        out.contains("-o StrictHostKeyChecking=yes -o UpdateHostKeys=no"),
+        "AC-M7-425-2: StrictHostKeyChecking=yes and UpdateHostKeys=no must stay intact:\n{out}"
+    );
+    assert!(
+        out.contains("-o STRICTHOSTKEYCHECKING=yes -o UPDATEHOSTKEYS=no"),
+        "AC-M7-425-2: uppercase OpenSSH host-key flags must stay intact:\n{out}"
+    );
+    assert!(
+        out.contains("password=***REDACTED***")
+            && out.contains("https://alice:***REDACTED***@nas.local/repo")
+            && out.contains("AWS_SECRET_ACCESS_KEY=***REDACTED***"),
+        "AC-M7-425-2: real secrets on the same line must be replaced with ***REDACTED***:\n{out}"
+    );
+}
