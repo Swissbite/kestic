@@ -43,7 +43,7 @@ A native KDE Plasma desktop app for encrypted backups with [restic](https://rest
 
 - **Guided setup:** Five-step onboarding with ready defaults (home folder, daily schedule, standard retention, common excludes) and a dry-run size estimate before writing anything.
 - **Destinations & restic:** Local folders, external drives, SFTP (with explicit host-key trust), REST, S3, Backblaze B2, Azure, Google Cloud, Swift, and rclone remotes. Uses system `restic >= 0.18.0` or downloads and PGP/SHA-256-verifies a Kestic-managed release.
-- **Background automation:** Hourly (`1`–`23` hours), daily, weekly, and monthly schedules with catch-up after sleep or shutdown, AC power / network / Wi-Fi conditions, retries, overdue alerts, per-destination maintenance (clean up & verify), System Tray, and clean sleep / Plasma logout (`SIGTERM`) lock release.
+- **Background automation:** Hourly (`1`–`23` hours), daily, weekday, weekly, and custom-day schedules with catch-up after sleep or shutdown, AC power / network / Wi-Fi conditions, retries, overdue alerts, per-destination maintenance (clean up & verify, including monthly schedules), System Tray, and graceful sleep / Plasma logout lock release.
 - **Restore, keys & care:** Browse, search, compare, and safely delete snapshots (with preview); restore into a new folder by default (with the target folder shown in Plasma notifications, the restore banner, and run details) or to the original location only after an overwrite preview. Offline ≥128-bit recovery kits (saveable directly to removable media with read-back verification), in-app repository password rotation, and metadata snapshots let you reconnect on a new computer, adopt your backups, and restore your files.
 - **Help, updates & diagnostics:** Built-in offline and online handbook (**F1** anywhere, plus contextual troubleshooting links on error messages), redacted diagnostic bundle export, signed APT repository with DEP-11 metadata for KDE Discover updates, «Show Command» for every restic action, «Copy Shell Environment» for terminal use without exposing secrets (stored in KWallet / Secret Service), readable run logs, `kestic --help` & `man kestic`, full keyboard navigation, and Orca screen-reader support.
 
@@ -54,11 +54,11 @@ Kestic is a young project (`v0.7.0`, Milestone M7 — updates, help and care), d
 ### Security and threat model
 
 - **Keyring-backed credentials:** Repository passwords and backend credentials stay in KWallet (or any `org.freedesktop.secrets` keyring) and are supplied to `restic` on demand via `RESTIC_PASSWORD_COMMAND` (`kestic secret get`) or child-process environment variables.
-- **Zero plaintext secrets in config, logs, or arguments:** Passwords and tokens are never written to configuration files, command-line arguments (`argv`), run logs, exported scripts, or redacted diagnostic bundles; temporary password files used during key operations are created with `0600` permissions in `$XDG_RUNTIME_DIR` and removed immediately afterwards.
-- **Offline ≥128-bit recovery kit:** Every new destination creates an independent ≥128-bit recovery passphrase for offline storage (exported with `0600` permissions or saved to removable media with read-back verification) that Kestic never stores in the keyring.
-- **Verified SFTP host keys:** Connecting to a new SFTP destination requires explicit fingerprint confirmation and stores trusted keys in Kestic's own `known_hosts` file without modifying `~/.ssh/known_hosts`; changed host keys are refused.
+- **Zero plaintext secrets in config, logs, or arguments:** Passwords and tokens are never written to configuration files, command-line arguments (`argv`), run logs, copied shell environments, or redacted diagnostic bundles; temporary password files (used during destination tests, dry runs, and key operations) are created with `0600` permissions inside `0700` directories under `$XDG_RUNTIME_DIR` and removed immediately afterwards (with leftover cleanup on daemon startup).
+- **Offline ≥128-bit recovery kit:** Initializing a new repository creates an independent ≥128-bit recovery passphrase for offline storage (exported with `0600` permissions or saved to removable media with read-back verification) that Kestic does not store in the keyring; only when connecting an existing read-only repository via its recovery passphrase is that passphrase stored in the keyring so restores work.
+- **Verified SFTP host keys:** SFTP checks host keys strictly against Kestic's own `known_hosts` file alongside `~/.ssh/known_hosts` and `/etc/ssh/ssh_known_hosts` without ever modifying the latter two; unknown servers require explicit SHA-256 fingerprint confirmation before saving to Kestic's file, runs refuse changed keys, and entries stored only in Kestic's file can be replaced only after explicit fingerprint comparison in Test Connection.
 - **Staged key rotation:** Changing a repository password or renewing a recovery kit adds the new key, proves it with `restic snapshots`, saves it to the password store (or confirms offline storage), and checks key IDs before removing an old key — always leaving at least one proven working key intact.
-- **Clean lock release on sleep and logout:** On system sleep or Plasma logout (`SIGTERM`), Kestic terminates active `restic` runs cleanly so repository locks are released.
+- **Graceful shutdown on sleep and logout:** On system sleep (`systemd-logind` `PrepareForSleep` delay inhibitor) and Plasma logout (`SIGTERM`, up to a 10 s shared shutdown deadline), Kestic interrupts active `restic` runs cleanly so `restic` can release repository locks before exiting (if a run cannot finish within the system delay or deadline, stale local locks can be unlocked in Kestic).
 
 For attacker assumptions, trust boundaries (including the boundary of processes running as the same user or root), and full risk analysis, see the complete threat model (German) in [docs/spec/architecture.md#bedrohungsmodell-f18](docs/spec/architecture.md#bedrohungsmodell-f18).
 
@@ -84,6 +84,8 @@ For attacker assumptions, trust boundaries (including the boundary of processes 
    ```bash
    ./scripts/bootstrap.sh
    ```
+
+   On non-Debian/Ubuntu distributions, install the Qt 6.10+, KDE Frameworks 6.24+, and Kirigami development packages from your distribution, then run `KESTIC_BOOTSTRAP_SKIP_APT=1 ./scripts/bootstrap.sh` for the Rust toolchain and test binaries (and build the binary with `cargo build --release`).
 
 2. Run the full verification suite (`fmt`, `clippy -D warnings`, `clazy` on the C++ code, `clang-tidy` on the shipped `qt_bridge.cpp`, `.deb` packaging, QML offscreen smoke tests, unit & dual-version integration tests, `cargo deny check`, `reuse lint`):
 
