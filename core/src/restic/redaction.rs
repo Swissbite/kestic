@@ -245,8 +245,9 @@ const SAFE_OPTION_SUFFIXES: [&str; 8] = [
     "_file", "_ref", "_refs", "_via_env", "_path", "_count", "_status", "_kind",
 ];
 
-/// Exact option/config key names referring to public restic key identifiers rather than secrets.
-const SAFE_KEY_ID_NAMES: [&str; 8] = [
+/// Exact option/config key names referring to public restic key identifiers or harmless OpenSSH
+/// host-key policy flags rather than secrets.
+const SAFE_KEY_ID_NAMES: [&str; 10] = [
     "key_id",
     "key_ids",
     "recovery_kit_key_id",
@@ -255,6 +256,8 @@ const SAFE_KEY_ID_NAMES: [&str; 8] = [
     "old_daily_key_id",
     "new_daily_key_id",
     "current_key_id",
+    "stricthostkeychecking",
+    "updatehostkeys",
 ];
 
 /// `address` with the value of every secret `name=value` option replaced by `<password>`.

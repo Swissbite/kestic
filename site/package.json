@@ -14,6 +14,8 @@
     "dev": "astro dev",
     "check": "astro check",
     "build": "astro check && astro build",
+    "build:offline": "node --test src/integrations/docs-offline.test.ts && astro build --config astro.offline.config.ts",
+    "test:offline": "node --test src/integrations/docs-offline.test.ts",
     "preview": "astro preview"
   },
   "dependencies": {

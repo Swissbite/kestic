@@ -1,0 +1,147 @@
+// SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { REQUIRED_OFFLINE_PAGES, verifyOfflineHtmlDir } from "./docs-offline.ts";
+
+function withTempOfflineSite(
+  fn: (dir: string) => void,
+  customize?: (dir: string) => void,
+): void {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kestic-docs-offline-"));
+  try {
+    for (const rel of REQUIRED_OFFLINE_PAGES) {
+      const full = path.join(dir, rel);
+      fs.mkdirSync(path.dirname(full), { recursive: true });
+      const depth = rel === "index.html" ? 0 : rel.split("/").length - 1;
+      const rootPrefix = "../".repeat(depth);
+      const html = `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8" /><title>Test</title><style>body{}</style></head>
+<body>
+  <a href="${rootPrefix}index.html">Home</a>
+  <main id="main"><h2 id="overview">Overview</h2><a href="#overview">Self</a></main>
+  <script>console.log("ok");</script>
+</body>
+</html>`;
+      fs.writeFileSync(full, html, "utf8");
+    }
+    customize?.(dir);
+    fn(dir);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test("verifyOfflineHtmlDir accepts a valid self-contained 13-page handbook", () => {
+  withTempOfflineSite((dir) => {
+    assert.doesNotThrow(() => verifyOfflineHtmlDir(dir));
+  });
+});
+
+test("verifyOfflineHtmlDir rejects missing required page", () => {
+  withTempOfflineSite(
+    (dir) => {
+      assert.throws(() => verifyOfflineHtmlDir(dir), /Missing required offline handbook page: faq\/index\.html/);
+    },
+    (dir) => {
+      fs.rmSync(path.join(dir, "faq/index.html"));
+    },
+  );
+});
+
+test("verifyOfflineHtmlDir rejects broken relative link", () => {
+  withTempOfflineSite(
+    (dir) => {
+      assert.throws(() => verifyOfflineHtmlDir(dir), /broken relative link/);
+    },
+    (dir) => {
+      const target = path.join(dir, "guides/destinations/index.html");
+      fs.writeFileSync(
+        target,
+        '<a href="../../guides/does-not-exist/index.html">Broken</a>',
+        "utf8",
+      );
+    },
+  );
+});
+
+test("verifyOfflineHtmlDir rejects dead same-page and cross-page anchors", () => {
+  withTempOfflineSite(
+    (dir) => {
+      assert.throws(() => verifyOfflineHtmlDir(dir), /dead same-page anchor/);
+    },
+    (dir) => {
+      fs.writeFileSync(path.join(dir, "faq/index.html"), '<a href="#missing-anchor">Bad</a>', "utf8");
+    },
+  );
+
+  withTempOfflineSite(
+    (dir) => {
+      assert.throws(() => verifyOfflineHtmlDir(dir), /dead anchor '#missing-target'/);
+    },
+    (dir) => {
+      fs.writeFileSync(
+        path.join(dir, "guides/destinations/index.html"),
+        '<a href="../../faq/index.html#missing-target">Bad</a>',
+        "utf8",
+      );
+    },
+  );
+});
+
+test("verifyOfflineHtmlDir rejects root-relative /kestic/ and /_astro/ paths", () => {
+  withTempOfflineSite(
+    (dir) => {
+      assert.throws(() => verifyOfflineHtmlDir(dir), /root-relative URL '\/kestic\/docs\/'/);
+    },
+    (dir) => {
+      fs.writeFileSync(path.join(dir, "index.html"), '<a href="/kestic/docs/">Bad</a>', "utf8");
+    },
+  );
+
+  withTempOfflineSite(
+    (dir) => {
+      assert.throws(() => verifyOfflineHtmlDir(dir), /\/_astro\//);
+    },
+    (dir) => {
+      fs.writeFileSync(
+        path.join(dir, "index.html"),
+        '<style>@font-face{src:url(/_astro/font.woff2)}</style>',
+        "utf8",
+      );
+    },
+  );
+});
+
+test("verifyOfflineHtmlDir rejects module scripts and duplicate IDs", () => {
+  withTempOfflineSite(
+    (dir) => {
+      assert.throws(() => verifyOfflineHtmlDir(dir), /<script type="module">/);
+    },
+    (dir) => {
+      fs.writeFileSync(
+        path.join(dir, "index.html"),
+        '<script type="module">export {};</script>',
+        "utf8",
+      );
+    },
+  );
+
+  withTempOfflineSite(
+    (dir) => {
+      assert.throws(() => verifyOfflineHtmlDir(dir), /duplicate id="dup"/);
+    },
+    (dir) => {
+      fs.writeFileSync(
+        path.join(dir, "index.html"),
+        '<h2 id="dup">A</h2><h2 id="dup">B</h2>',
+        "utf8",
+      );
+    },
+  );
+});
