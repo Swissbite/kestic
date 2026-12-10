@@ -2,7 +2,7 @@
 title: Own server with own certificate
 description: Trust a self-signed or private certificate authority system-wide so Kestic can connect to your HTTPS rest-server.
 section: guides
-order: 26
+order: 27
 ---
 <!-- SPDX-FileCopyrightText: 2026 David Däster <david@daester.net> -->
 <!-- SPDX-License-Identifier: CC-BY-SA-4.0 -->

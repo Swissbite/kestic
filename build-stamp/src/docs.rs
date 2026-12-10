@@ -9,6 +9,13 @@ use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
+/// Top-level `<h2>` heading collected from a documentation page for sidebar sub-navigation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DocHeading {
+    pub id: String,
+    pub text: String,
+}
+
 /// Parsed Markdown documentation page.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DocPage {
@@ -20,6 +27,7 @@ pub struct DocPage {
     pub order: u32,
     pub body: String,
     pub anchors: Vec<String>,
+    pub headings: Vec<DocHeading>,
 }
 
 struct RawLink {
@@ -130,7 +138,7 @@ fn parse_page(rel_md_path: &Path, raw: &str) -> Result<DocPage, String> {
     })?;
 
     let slug = slug_from_rel_path(rel_md_path);
-    let anchors = collect_anchors(&body, rel_md_path)?;
+    let (anchors, headings) = collect_anchors_and_headings(&body, rel_md_path)?;
 
     Ok(DocPage {
         slug,
@@ -141,6 +149,7 @@ fn parse_page(rel_md_path: &Path, raw: &str) -> Result<DocPage, String> {
         order,
         body,
         anchors,
+        headings,
     })
 }
 
@@ -247,15 +256,40 @@ impl HeadingSlugger {
     }
 }
 
-fn collect_anchors(body: &str, rel_md_path: &Path) -> Result<Vec<String>, String> {
+fn collect_anchors_and_headings(
+    body: &str,
+    rel_md_path: &Path,
+) -> Result<(Vec<String>, Vec<DocHeading>), String> {
     let mut anchors = Vec::new();
+    let mut headings = Vec::new();
     let mut slugger = HeadingSlugger::new();
 
     let parser = Parser::new_ext(body, parser_options());
     let mut in_heading = false;
+    let mut heading_level = pulldown_cmark::HeadingLevel::H1;
     let mut heading_text = String::new();
+    let mut in_html_block = false;
+    let mut html_block = String::new();
     for event in parser {
         match event {
+            Event::Start(Tag::HtmlBlock) => {
+                in_html_block = true;
+                html_block.clear();
+            }
+            Event::End(TagEnd::HtmlBlock) => {
+                in_html_block = false;
+                let mut html_ids = Vec::new();
+                extract_html_ids(&html_block, &mut |id| html_ids.push(id));
+                for id in html_ids {
+                    slugger.reserve_explicit(&id, rel_md_path)?;
+                    anchors.push(id);
+                }
+                extract_html_h2_headings(&html_block, &mut headings);
+                html_block.clear();
+            }
+            Event::Html(html) if in_html_block => {
+                html_block.push_str(&html);
+            }
             Event::Html(html) | Event::InlineHtml(html) => {
                 let mut html_ids = Vec::new();
                 extract_html_ids(&html, &mut |id| html_ids.push(id));
@@ -263,47 +297,233 @@ fn collect_anchors(body: &str, rel_md_path: &Path) -> Result<Vec<String>, String
                     slugger.reserve_explicit(&id, rel_md_path)?;
                     anchors.push(id);
                 }
+                extract_html_h2_headings(&html, &mut headings);
             }
-            Event::Start(Tag::Heading { .. }) => {
+            Event::Start(Tag::Heading { level, .. }) => {
                 in_heading = true;
+                heading_level = level;
                 heading_text.clear();
             }
             Event::End(TagEnd::Heading(_)) => {
                 in_heading = false;
                 let id = slugger.slug(&heading_text, rel_md_path)?;
                 if !id.is_empty() {
-                    anchors.push(id);
+                    anchors.push(id.clone());
+                    let text = heading_text.trim();
+                    if heading_level == pulldown_cmark::HeadingLevel::H2 && !text.is_empty() {
+                        headings.push(DocHeading {
+                            id,
+                            text: text.to_owned(),
+                        });
+                    }
                 }
             }
             Event::Text(t) | Event::Code(t) if in_heading => {
                 heading_text.push_str(&t);
             }
+            Event::SoftBreak if in_heading => {
+                heading_text.push(' ');
+            }
             _ => {}
         }
     }
 
-    Ok(anchors)
+    Ok((anchors, headings))
+}
+
+fn strip_html_comments(html: &str) -> String {
+    let mut out = String::with_capacity(html.len());
+    let mut offset = 0;
+    while let Some(rel_start) = html[offset..].find("<!--") {
+        let start = offset + rel_start;
+        out.push_str(&html[offset..start]);
+        if let Some(rel_end) = html[start + 4..].find("-->") {
+            offset = start + 4 + rel_end + 3;
+        } else {
+            return out;
+        }
+    }
+    out.push_str(&html[offset..]);
+    out
+}
+
+fn find_tag_end(s: &str, from: usize) -> Option<usize> {
+    let bytes = s.as_bytes();
+    let mut i = from;
+    let mut quote: Option<u8> = None;
+    while i < bytes.len() {
+        let b = bytes[i];
+        match quote {
+            Some(q) if b == q => quote = None,
+            Some(_) => {}
+            None if b == b'"' || b == b'\'' => quote = Some(b),
+            None if b == b'>' => return Some(i),
+            None => {}
+        }
+        i += 1;
+    }
+    None
+}
+
+fn extract_attr_id(attrs: &str) -> Option<String> {
+    let bytes = attrs.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        while i < bytes.len() && (bytes[i].is_ascii_whitespace() || bytes[i] == b'/') {
+            i += 1;
+        }
+        if i >= bytes.len() {
+            break;
+        }
+        let name_start = i;
+        while i < bytes.len()
+            && !bytes[i].is_ascii_whitespace()
+            && bytes[i] != b'='
+            && bytes[i] != b'/'
+            && bytes[i] != b'>'
+        {
+            i += 1;
+        }
+        let name = &attrs[name_start..i];
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i < bytes.len() && bytes[i] == b'=' {
+            i += 1;
+            while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+                i += 1;
+            }
+            if i >= bytes.len() {
+                break;
+            }
+            let val = if bytes[i] == b'"' || bytes[i] == b'\'' {
+                let q = bytes[i];
+                i += 1;
+                let val_start = i;
+                while i < bytes.len() && bytes[i] != q {
+                    i += 1;
+                }
+                let slice = &attrs[val_start..i];
+                if i < bytes.len() {
+                    i += 1;
+                }
+                slice
+            } else {
+                let val_start = i;
+                while i < bytes.len() && !bytes[i].is_ascii_whitespace() && bytes[i] != b'>' {
+                    i += 1;
+                }
+                &attrs[val_start..i]
+            };
+            if name.eq_ignore_ascii_case("id") && !val.is_empty() {
+                return Some(val.to_owned());
+            }
+        }
+    }
+    None
+}
+
+fn extract_html_h2_headings(html: &str, out: &mut Vec<DocHeading>) {
+    let cleaned = strip_html_comments(html);
+    let lower = cleaned.to_ascii_lowercase();
+    let bytes = cleaned.as_bytes();
+    let mut offset = 0;
+    while let Some(rel_lt) = cleaned[offset..].find('<') {
+        let lt = offset + rel_lt;
+        let Some(&next) = bytes.get(lt + 1) else {
+            break;
+        };
+        if !next.is_ascii_alphabetic() {
+            offset = lt + 1;
+            continue;
+        }
+        let mut name_end = lt + 2;
+        while name_end < bytes.len()
+            && (bytes[name_end].is_ascii_alphanumeric() || bytes[name_end] == b'-')
+        {
+            name_end += 1;
+        }
+        let Some(open_end) = find_tag_end(&cleaned, name_end) else {
+            break;
+        };
+        let tag_name = &lower[lt + 1..name_end];
+        if tag_name != "h2" {
+            offset = open_end + 1;
+            continue;
+        }
+        let attrs = &cleaned[name_end..open_end];
+        let Some(rel_close) = lower[open_end + 1..].find("</h2>") else {
+            offset = open_end + 1;
+            continue;
+        };
+        let close_start = open_end + 1 + rel_close;
+        let inner = &cleaned[open_end + 1..close_start];
+        if let Some(id) = extract_attr_id(attrs) {
+            let decoded = decode_html_entities(&strip_html_tags(inner));
+            let text = decoded.split_whitespace().collect::<Vec<_>>().join(" ");
+            if !text.is_empty() {
+                out.push(DocHeading { id, text });
+            }
+        }
+        offset = close_start + 5;
+    }
+}
+
+fn strip_html_tags(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = String::with_capacity(s.len());
+    let mut offset = 0;
+    while let Some(rel_lt) = s[offset..].find('<') {
+        let lt = offset + rel_lt;
+        out.push_str(&s[offset..lt]);
+        let next = bytes.get(lt + 1).copied();
+        let is_tag = next.is_some_and(|b| b.is_ascii_alphabetic() || b == b'/' || b == b'!');
+        if is_tag && let Some(end) = find_tag_end(s, lt + 1) {
+            offset = end + 1;
+        } else {
+            out.push('<');
+            offset = lt + 1;
+        }
+    }
+    out.push_str(&s[offset..]);
+    out
+}
+
+fn decode_html_entities(s: &str) -> String {
+    s.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&apos;", "'")
+        .replace("&amp;", "&")
 }
 
 fn extract_html_ids(html: &str, push_anchor: &mut impl FnMut(String)) {
-    for quote in ['"', '\''] {
-        let pattern = format!("id={quote}");
-        let mut offset = 0;
-        while let Some(rel_pos) = html[offset..].find(&pattern) {
-            let abs_pos = offset + rel_pos;
-            let valid_boundary = abs_pos == 0
-                || html.as_bytes()[abs_pos - 1].is_ascii_whitespace()
-                || html.as_bytes()[abs_pos - 1] == b'<';
-            let after = &html[abs_pos + pattern.len()..];
-            if let Some(end) = after.find(quote) {
-                if valid_boundary {
-                    push_anchor(after[..end].to_owned());
-                }
-                offset = abs_pos + pattern.len() + end + 1;
-            } else {
-                break;
-            }
+    let cleaned = strip_html_comments(html);
+    let bytes = cleaned.as_bytes();
+    let mut offset = 0;
+    while let Some(rel_lt) = cleaned[offset..].find('<') {
+        let lt = offset + rel_lt;
+        let Some(&next) = bytes.get(lt + 1) else {
+            break;
+        };
+        if !next.is_ascii_alphabetic() {
+            offset = lt + 1;
+            continue;
         }
+        let mut name_end = lt + 2;
+        while name_end < bytes.len()
+            && (bytes[name_end].is_ascii_alphanumeric() || bytes[name_end] == b'-')
+        {
+            name_end += 1;
+        }
+        let Some(tag_end) = find_tag_end(&cleaned, name_end) else {
+            break;
+        };
+        if let Some(id) = extract_attr_id(&cleaned[name_end..tag_end]) {
+            push_anchor(id);
+        }
+        offset = tag_end + 1;
     }
 }
 
@@ -528,9 +748,30 @@ fn render_markdown_body(
     let mut heading_level = pulldown_cmark::HeadingLevel::H1;
     let mut events: Vec<Event<'_>> = Vec::new();
     let mut slugger = HeadingSlugger::new();
+    let mut in_html_block = false;
+    let mut html_block = String::new();
 
     for event in Parser::new_ext(&page.body, parser_options()) {
         match event {
+            Event::Start(Tag::HtmlBlock) => {
+                in_html_block = true;
+                html_block.clear();
+                events.push(Event::Start(Tag::HtmlBlock));
+            }
+            Event::End(TagEnd::HtmlBlock) => {
+                in_html_block = false;
+                let mut html_ids = Vec::new();
+                extract_html_ids(&html_block, &mut |id| html_ids.push(id));
+                for id in html_ids {
+                    slugger.reserve_explicit(&id, &page.rel_md_path)?;
+                }
+                html_block.clear();
+                events.push(Event::End(TagEnd::HtmlBlock));
+            }
+            Event::Html(html_frag) if in_html_block => {
+                html_block.push_str(&html_frag);
+                events.push(Event::Html(html_frag));
+            }
             Event::Html(html_frag) => {
                 let mut html_ids = Vec::new();
                 extract_html_ids(&html_frag, &mut |id| html_ids.push(id));
@@ -607,8 +848,10 @@ fn render_markdown_body(
             }
             other => {
                 if in_heading {
-                    if let Event::Text(ref t) | Event::Code(ref t) = other {
-                        heading_text.push_str(t);
+                    match &other {
+                        Event::Text(t) | Event::Code(t) => heading_text.push_str(t),
+                        Event::SoftBreak => heading_text.push(' '),
+                        _ => {}
                     }
                     heading_events.push(other);
                 } else {
@@ -674,16 +917,29 @@ fn render_sidebar_nav(current: &DocPage, all_pages: &[DocPage]) -> String {
         ));
         for item in items {
             let href = rel_href(current, item, None);
-            let aria = if item.slug == current.slug {
+            let is_current = item.slug == current.slug;
+            let aria = if is_current {
                 " aria-current=\"page\""
             } else {
                 ""
             };
             html_out.push_str(&format!(
-                "<li><a href=\"{href}\"{aria}>{}</a></li>",
+                "<li><a href=\"{href}\"{aria}>{}</a>",
                 escape_html(&item.title),
                 href = escape_html(&href)
             ));
+            if is_current && !current.headings.is_empty() {
+                html_out.push_str("<ul class=\"sidebar-toc\">");
+                for heading in &current.headings {
+                    html_out.push_str(&format!(
+                        "<li><a href=\"#{id}\">{text}</a></li>",
+                        id = escape_html(&heading.id),
+                        text = escape_html(&heading.text),
+                    ));
+                }
+                html_out.push_str("</ul>");
+            }
+            html_out.push_str("</li>");
         }
         html_out.push_str("</ul></div>");
     }

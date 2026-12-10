@@ -49,6 +49,7 @@ fn ac_m6_13_1_offline_html_bundled_in_deb() {
         "guides/destinations/index.html",
         "guides/exclude-rules/index.html",
         "guides/schedule-and-retention/index.html",
+        "guides/delete-snapshots/index.html",
         "guides/custom-certificate/index.html",
         "troubleshooting/index.html",
         "reference/known-limitations/index.html",
@@ -75,6 +76,29 @@ fn ac_m6_13_1_offline_html_bundled_in_deb() {
             "troubleshooting/index.html missing anchor {marker}"
         );
     }
+    let ts_toc_start = troubleshooting_html
+        .find("<ul class=\"sidebar-toc\">")
+        .expect("troubleshooting/index.html in .deb must render <ul class=\"sidebar-toc\">");
+    let ts_toc_end = troubleshooting_html[ts_toc_start..]
+        .find("</ul>")
+        .map(|i| ts_toc_start + i)
+        .expect("closing </ul> for sidebar-toc");
+    let ts_toc = &troubleshooting_html[ts_toc_start..ts_toc_end];
+    for kind in ErrorKind::ALL {
+        let link_marker = format!("href=\"#{}\"", kind.as_str());
+        assert!(
+            ts_toc.contains(&link_marker),
+            "troubleshooting/index.html sidebar-toc in .deb missing {link_marker}"
+        );
+    }
+
+    let delete_html = fs::read_to_string(html_root.join("guides/delete-snapshots/index.html"))
+        .expect("read guides/delete-snapshots/index.html");
+    assert!(
+        delete_html
+            .contains("aria-current=\"page\">Delete snapshots</a><ul class=\"sidebar-toc\">"),
+        "guides/delete-snapshots/index.html in .deb must render active sidebar-toc"
+    );
 
     let destinations_html = fs::read_to_string(html_root.join("guides/destinations/index.html"))
         .expect("read guides/destinations/index.html");
