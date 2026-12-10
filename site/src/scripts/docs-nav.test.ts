@@ -133,6 +133,15 @@ class MockElement {
       return this.attrs.get("class")?.split(" ").includes("sidebar-toc") ?? false;
     }
     if (sel === "a[href]") return this.tagName === "A" && this.attrs.has("href");
+    if (sel === ".topbar a.brand[href]") {
+      return (
+        this.tagName === "A" &&
+        this.attrs.has("href") &&
+        (this.attrs.get("class")?.split(" ").includes("brand") ?? false) &&
+        this.closest(".topbar") !== null
+      );
+    }
+    if (sel === ".topbar") return this.attrs.get("class")?.split(" ").includes("topbar") ?? false;
     if (sel === "a[aria-current='page']") {
       return this.tagName === "A" && this.attrs.get("aria-current") === "page";
     }
@@ -205,14 +214,22 @@ function buildPageDom(opts: {
   activeIdx: number;
   links: readonly string[];
   headings: readonly string[];
+  brandHref?: string;
 }): {
   html: MockElement;
   sidebar: MockElement;
   main: MockElement;
+  brand: MockElement;
   pageLinks: MockElement[];
 } {
   const html = new MockElement("html");
   const body = new MockElement("body");
+  const topbar = new MockElement("header", { class: "topbar" });
+  const brand = new MockElement("a", {
+    class: "brand",
+    href: opts.brandHref ?? opts.links[0] ?? "index.html",
+  });
+  topbar.append(brand);
   const sidebar = new MockElement("nav", { class: "sidebar" });
   const group = new MockElement("div", { class: "nav-group" });
   const ul = new MockElement("ul");
@@ -244,9 +261,9 @@ function buildPageDom(opts: {
   for (const h of opts.headings) {
     main.append(new MockElement("h2", { id: h }));
   }
-  body.append(sidebar, main);
+  body.append(topbar, sidebar, main);
   html.append(body);
-  return { html, sidebar, main, pageLinks };
+  return { html, sidebar, main, brand, pageLinks };
 }
 
 test("docs-nav restores #main and .sidebar-toc on pageshow after file:// click", async () => {
@@ -341,8 +358,10 @@ test("docs-nav swapPage uses instant scroll and refreshes depth-relative hrefs o
     activeIdx: 0,
     links: ["index.html", "guides/first-backup/index.html", "troubleshooting/index.html"],
     headings: ["overview"],
+    brandHref: "index.html",
   });
   const docListeners = new Map<string, Array<(e: unknown) => void>>();
+  const winListeners = new Map<string, Array<(e: unknown) => void>>();
   const scrollCalls: Array<{ top: number; behavior: string }> = [];
   const winObj: Record<string, unknown> = {
     location: {
@@ -375,15 +394,27 @@ test("docs-nav swapPage uses instant scroll and refreshes depth-relative hrefs o
       scrollCalls.push(opts);
       winObj["scrollY"] = opts.top;
     },
-    addEventListener: () => {},
+    addEventListener: (t: string, fn: (e: unknown) => void) => {
+      const list = winListeners.get(t) ?? [];
+      list.push(fn);
+      winListeners.set(t, list);
+    },
   };
 
-  const fetchedDom = buildPageDom({
+  const depth2Dom = buildPageDom({
     activeIdx: 1,
     links: ["../../index.html", "../../guides/first-backup/index.html", "../../troubleshooting/index.html"],
     headings: ["step-1", "step-2"],
+    brandHref: "../../index.html",
+  });
+  const depth0Dom = buildPageDom({
+    activeIdx: 0,
+    links: ["index.html", "guides/first-backup/index.html", "troubleshooting/index.html"],
+    headings: ["overview"],
+    brandHref: "index.html",
   });
 
+  const fetchedUrls: string[] = [];
   const sandbox: Record<string, unknown> = {
     URL,
     Promise,
@@ -392,14 +423,18 @@ test("docs-nav swapPage uses instant scroll and refreshes depth-relative hrefs o
     Number,
     String,
     Element: MockElement,
-    fetch: async () => ({ ok: true, text: async () => "<html></html>" }),
+    fetch: async (url: string) => {
+      fetchedUrls.push(url);
+      return { ok: true, text: async () => url };
+    },
     DOMParser: class {
-      parseFromString(): unknown {
+      parseFromString(htmlText: string): unknown {
+        const parsedDom = htmlText.includes("/guides/first-backup/") ? depth2Dom : depth0Dom;
         return {
-          title: "First backup",
-          getElementById: (id: string) => fetchedDom.html.getElementById(id),
-          querySelector: (s: string) => fetchedDom.html.querySelector(s),
-          querySelectorAll: (s: string) => fetchedDom.html.querySelectorAll(s),
+          title: htmlText.includes("/guides/first-backup/") ? "First backup" : "Kestic Handbook",
+          getElementById: (id: string) => parsedDom.html.getElementById(id),
+          querySelector: (s: string) => parsedDom.html.querySelector(s),
+          querySelectorAll: (s: string) => parsedDom.html.querySelectorAll(s),
         };
       }
     },
@@ -444,7 +479,22 @@ test("docs-nav swapPage uses instant scroll and refreshes depth-relative hrefs o
   assert.equal(scrollCalls.length, 1);
   assert.equal(scrollCalls[0]?.top, 0);
   assert.equal(scrollCalls[0]?.behavior, "instant");
+  assert.equal(dom.brand.getAttribute("href"), "../../index.html");
   assert.equal(dom.pageLinks[2]?.getAttribute("href"), "../../troubleshooting/index.html");
   const activeToc = dom.sidebar.querySelector(".sidebar-toc a[href^='#']");
   assert.equal(activeToc?.getAttribute("aria-current"), "location");
+
+  // Simulate Browser Back from depth 2 to depth 0 via popstate: relative ../../ hrefs must resolve
+  // against currentPageHref (depth 2), not the already-changed window.location.href (depth 0).
+  const loc = winObj["location"] as Record<string, string>;
+  loc["href"] = "http://127.0.0.1:8080/index.html";
+  loc["pathname"] = "/index.html";
+  loc["hash"] = "";
+  for (const fn of winListeners.get("popstate") ?? []) {
+    fn({});
+  }
+  await new Promise((r) => setTimeout(r, 260));
+  assert.equal(fetchedUrls.length, 2);
+  assert.equal(dom.brand.getAttribute("href"), "index.html");
+  assert.equal(dom.pageLinks[2]?.getAttribute("href"), "troubleshooting/index.html");
 });

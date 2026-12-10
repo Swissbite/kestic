@@ -118,12 +118,15 @@
     return `${url.origin}${withSlash}`;
   };
 
-  const buildSidebarPageMap = (sidebar: HTMLElement): Map<string, HTMLAnchorElement> => {
+  const buildSidebarPageMap = (
+    sidebar: HTMLElement,
+    baseHref: string,
+  ): Map<string, HTMLAnchorElement> => {
     const map = new Map<string, HTMLAnchorElement>();
     const links = sidebar.querySelectorAll<HTMLAnchorElement>(".nav-group > ul > li > a[href]");
     for (const link of links) {
       try {
-        const url = new URL(link.getAttribute("href") ?? "", window.location.href);
+        const url = new URL(link.getAttribute("href") ?? "", baseHref);
         map.set(normalizePageKey(url), link);
       } catch {
         // Ignore malformed links.
@@ -250,6 +253,7 @@
     let lockedId: string | null = null;
     let scrollQueued = false;
     let navToken = 0;
+    let currentPageHref = window.location.href;
     let detachedToc: DetachedToc | null = null;
 
     const prefetchCache = new Map<string, Promise<string | null>>();
@@ -458,7 +462,7 @@
       });
     }
 
-    window.addEventListener("pageshow", () => {
+    window.addEventListener("pageshow", (event) => {
       const main = document.getElementById("main");
       if (main !== null) {
         main.classList.remove("is-leaving", "is-entering");
@@ -468,7 +472,7 @@
         detachedToc.anchor.insertAdjacentElement("afterend", detachedToc.el);
       }
       detachedToc = null;
-      if (!isHttpProtocol()) {
+      if (!isHttpProtocol() && event.persisted) {
         const savedScroll = safeSessionGet(SCROLL_KEY);
         if (savedScroll !== null) {
           const parsed = Number(savedScroll);
@@ -478,7 +482,11 @@
         }
       }
       collectTocItems();
-      updateActiveFromScroll();
+      if (window.location.hash !== "") {
+        lockToHash(window.location.hash);
+      } else {
+        updateActiveFromScroll();
+      }
     });
 
     collectTocItems();
@@ -502,7 +510,7 @@
     };
 
     const swapPage = async (targetUrl: URL, pushHistory: boolean): Promise<void> => {
-      const pageMap = buildSidebarPageMap(sidebar);
+      const pageMap = buildSidebarPageMap(sidebar, currentPageHref);
       const targetKey = normalizePageKey(targetUrl);
       const targetSidebarLink = pageMap.get(targetKey);
       if (targetSidebarLink === undefined) {
@@ -514,8 +522,9 @@
       const oldMain = document.getElementById("main");
       const oldActiveLink = sidebar.querySelector<HTMLAnchorElement>("a[aria-current='page']");
       const oldToc = sidebar.querySelector<HTMLElement>("ul.sidebar-toc");
-      detachedToc =
-        oldActiveLink !== null && oldToc !== null ? { anchor: oldActiveLink, el: oldToc } : null;
+      if (detachedToc === null && oldActiveLink !== null && oldToc !== null) {
+        detachedToc = { anchor: oldActiveLink, el: oldToc };
+      }
       const fetchPromise = prefetchPage(targetUrl);
 
       if (oldMain !== null && !prefersReducedMotion()) {
@@ -546,6 +555,7 @@
       }
 
       detachedToc = null;
+      currentPageHref = targetUrl.href;
       const importedMain = document.importNode(fetchedMain, true);
       if (!prefersReducedMotion()) {
         importedMain.classList.add("is-entering");
@@ -556,7 +566,17 @@
         document.title = parsed.title;
       }
 
-      // Refresh depth-relative sidebar hrefs from the fetched page so dist-offline/ also works over HTTP.
+      // Refresh depth-relative sidebar and topbar brand hrefs so dist-offline/ also works over HTTP.
+      const currentBrandLinks = document.querySelectorAll<HTMLAnchorElement>(".topbar a.brand[href]");
+      const fetchedBrandLinks = parsed.querySelectorAll<HTMLAnchorElement>(".topbar a.brand[href]");
+      if (currentBrandLinks.length === fetchedBrandLinks.length) {
+        for (let i = 0; i < currentBrandLinks.length; i += 1) {
+          const nextHref = fetchedBrandLinks[i]?.getAttribute("href");
+          if (nextHref !== null && nextHref !== undefined) {
+            currentBrandLinks[i]?.setAttribute("href", nextHref);
+          }
+        }
+      }
       const currentLinks = sidebar.querySelectorAll<HTMLAnchorElement>(".nav-group > ul > li > a[href]");
       const parsedSidebar = parsed.querySelector<HTMLElement>(".sidebar");
       const fetchedLinks =
@@ -613,8 +633,8 @@
         return null;
       }
       try {
-        const url = new URL(rawHref, window.location.href);
-        const pageMap = buildSidebarPageMap(sidebar);
+        const url = new URL(rawHref, currentPageHref);
+        const pageMap = buildSidebarPageMap(sidebar, currentPageHref);
         return pageMap.has(normalizePageKey(url)) ? url : null;
       } catch {
         return null;
@@ -672,7 +692,7 @@
         }
 
         event.preventDefault();
-        const currentUrl = new URL(window.location.href);
+        const currentUrl = new URL(currentPageHref);
         if (normalizePageKey(targetUrl) === normalizePageKey(currentUrl)) {
           const hash = targetUrl.hash;
           const id = decodeHashId(hash);
@@ -683,13 +703,16 @@
             if (window.location.hash !== hash) {
               try {
                 window.history.pushState(null, "", hash);
+                currentPageHref = window.location.href;
               } catch {
                 window.location.hash = hash;
+                currentPageHref = window.location.href;
               }
             }
           } else {
             lockedId = null;
             clearUrlHash();
+            currentPageHref = window.location.href;
             scrollToTop(prefersReducedMotion() ? "instant" : "smooth");
             updateActiveFromScroll();
           }
@@ -701,16 +724,17 @@
 
       window.addEventListener("popstate", () => {
         const targetUrl = new URL(window.location.href);
-        const pageMap = buildSidebarPageMap(sidebar);
+        const pageMap = buildSidebarPageMap(sidebar, currentPageHref);
         if (!pageMap.has(normalizePageKey(targetUrl))) {
           return;
         }
         const currentActive = sidebar.querySelector<HTMLAnchorElement>("a[aria-current='page']");
         const currentKey =
           currentActive !== null
-            ? normalizePageKey(new URL(currentActive.getAttribute("href") ?? "", window.location.href))
+            ? normalizePageKey(new URL(currentActive.getAttribute("href") ?? "", currentPageHref))
             : "";
         if (normalizePageKey(targetUrl) === currentKey) {
+          currentPageHref = targetUrl.href;
           const id = decodeHashId(targetUrl.hash);
           if (id !== null) {
             lockedId = tocItems.some((item) => item.id === id) ? id : null;
@@ -751,18 +775,23 @@
         }
 
         event.preventDefault();
+        const token = ++navToken;
         const main = document.getElementById("main");
         if (main !== null) {
           main.classList.add("is-leaving");
         }
         const oldActive = sidebar.querySelector<HTMLAnchorElement>("a[aria-current='page']");
         const oldToc = sidebar.querySelector<HTMLElement>("ul.sidebar-toc");
-        detachedToc = oldActive !== null && oldToc !== null ? { anchor: oldActive, el: oldToc } : null;
+        if (detachedToc === null && oldActive !== null && oldToc !== null) {
+          detachedToc = { anchor: oldActive, el: oldToc };
+        }
         void Promise.all([
           collapseToc(oldToc),
           new Promise<void>((resolve) => window.setTimeout(resolve, FADE_MS)),
         ]).then(() => {
-          window.location.assign(targetUrl.href);
+          if (token === navToken) {
+            window.location.assign(targetUrl.href);
+          }
         });
       });
     }

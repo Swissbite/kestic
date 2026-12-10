@@ -36,10 +36,84 @@ function collectFiles(root: string, dir: string, out: string[]): void {
   }
 }
 
+function findTagEnd(html: string, from: number): number {
+  let quote = "";
+  for (let i = from; i < html.length; i += 1) {
+    const ch = html[i] ?? "";
+    if (quote !== "") {
+      if (ch === quote) {
+        quote = "";
+      }
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === ">") {
+      return i;
+    }
+  }
+  return -1;
+}
+
+function isTagNameBoundary(ch: string | undefined): boolean {
+  return ch === undefined || ch === ">" || ch === "/" || /\s/.test(ch);
+}
+
+function findClosingTagEnd(
+  html: string,
+  lowerHtml: string,
+  from: number,
+  tagName: string,
+): number {
+  const needle = `</${tagName}`;
+  let idx = lowerHtml.indexOf(needle, from);
+  while (idx !== -1) {
+    const afterName = html[idx + needle.length];
+    if (isTagNameBoundary(afterName)) {
+      const closeGt = findTagEnd(html, idx + needle.length);
+      return closeGt === -1 ? html.length : closeGt + 1;
+    }
+    idx = lowerHtml.indexOf(needle, idx + 2);
+  }
+  return html.length;
+}
+
 function stripScriptsAndStyles(html: string): string {
-  return html
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "")
-    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, "");
+  const lowerHtml = html.toLowerCase();
+  let out = "";
+  let cursor = 0;
+  while (cursor < html.length) {
+    const nextScript = lowerHtml.indexOf("<script", cursor);
+    const nextStyle = lowerHtml.indexOf("<style", cursor);
+    let matchIdx = -1;
+    let tagName = "";
+    if (nextScript !== -1 && (nextStyle === -1 || nextScript < nextStyle)) {
+      matchIdx = nextScript;
+      tagName = "script";
+    } else if (nextStyle !== -1) {
+      matchIdx = nextStyle;
+      tagName = "style";
+    }
+    if (matchIdx === -1) {
+      out += html.slice(cursor);
+      break;
+    }
+    const boundaryCh = html[matchIdx + 1 + tagName.length];
+    if (!isTagNameBoundary(boundaryCh)) {
+      out += html.slice(cursor, matchIdx + 1);
+      cursor = matchIdx + 1;
+      continue;
+    }
+    out += html.slice(cursor, matchIdx);
+    const openEnd = findTagEnd(html, matchIdx + 1 + tagName.length);
+    if (openEnd === -1) {
+      break;
+    }
+    if (html[openEnd - 1] === "/") {
+      cursor = openEnd + 1;
+      continue;
+    }
+    cursor = findClosingTagEnd(html, lowerHtml, openEnd + 1, tagName);
+  }
+  return out;
 }
 
 function extractIds(htmlWithoutScripts: string, relPath: string): Set<string> {
@@ -222,11 +296,22 @@ export default function docsOffline(): AstroIntegration {
         if (!fs.existsSync(docsDir)) {
           throw new Error(`Offline build did not emit handbook pages under ${docsDir}`);
         }
-        const staging = `${outDir}.__docs_tmp_${process.pid}`;
+        const stagingName = `.__docs_tmp_${process.pid}`;
+        const staging = path.join(outDir, stagingName);
         fs.rmSync(staging, { recursive: true, force: true });
-        fs.renameSync(docsDir, staging);
-        fs.rmSync(outDir, { recursive: true, force: true });
-        fs.renameSync(staging, outDir);
+        try {
+          fs.renameSync(docsDir, staging);
+          for (const entry of fs.readdirSync(outDir)) {
+            if (entry !== stagingName) {
+              fs.rmSync(path.join(outDir, entry), { recursive: true, force: true });
+            }
+          }
+          for (const entry of fs.readdirSync(staging)) {
+            fs.renameSync(path.join(staging, entry), path.join(outDir, entry));
+          }
+        } finally {
+          fs.rmSync(staging, { recursive: true, force: true });
+        }
 
         verifyOfflineHtmlDir(outDir);
         logger.info(`verified ${REQUIRED_OFFLINE_PAGES.length} self-contained offline handbook pages in ${outDir}`);

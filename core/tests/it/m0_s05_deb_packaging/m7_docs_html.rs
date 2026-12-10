@@ -6,7 +6,7 @@
 
 use super::{find_deb_package, unpacked_deb_root};
 use kestic_i18n::codes::ErrorKind;
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -181,6 +181,95 @@ fn ac_m6_13_1_offline_html_bundled_in_deb() {
             f.display()
         );
     }
+}
+
+fn expected_html_pages_from_docs_md() -> BTreeSet<String> {
+    let docs_root = repo_root().join("site/src/content/docs");
+    let mut md_files = Vec::new();
+    collect_files(&docs_root, &mut md_files);
+    let mut expected = BTreeSet::new();
+    for path in md_files {
+        if path.extension().and_then(|e| e.to_str()) != Some("md") {
+            continue;
+        }
+        let rel = path
+            .strip_prefix(&docs_root)
+            .expect("under docs root")
+            .to_string_lossy()
+            .replace('\\', "/");
+        let no_ext = rel.strip_suffix(".md").expect("md suffix");
+        let html_rel = if no_ext == "index" {
+            "index.html".to_owned()
+        } else if no_ext.ends_with("/index") {
+            format!("{no_ext}.html")
+        } else {
+            format!("{no_ext}/index.html")
+        };
+        expected.insert(html_rel);
+    }
+    expected
+}
+
+/// AC-M6-13-1 (a): every `.md` page under `site/src/content/docs/` maps 1:1 to both the unpacked
+/// `.deb` `/usr/share/doc/kestic/html/` tree and `gui/Cargo.toml` `[package.metadata.deb] assets`.
+#[test]
+fn ac_m6_13_1_deb_assets_and_html_match_all_docs_markdown() {
+    let expected = expected_html_pages_from_docs_md();
+    assert!(
+        expected.len() >= 13,
+        "expected at least 13 handbook Markdown pages, got {expected:?}"
+    );
+
+    let html_root = unpacked_deb_root().join("usr/share/doc/kestic/html");
+    let mut unpacked_files = Vec::new();
+    collect_files(&html_root, &mut unpacked_files);
+    let actual_deb_html: BTreeSet<String> = unpacked_files
+        .into_iter()
+        .map(|p| {
+            p.strip_prefix(&html_root)
+                .expect("under html root")
+                .to_string_lossy()
+                .replace('\\', "/")
+        })
+        .collect();
+    assert_eq!(
+        actual_deb_html, expected,
+        "unpacked .deb /usr/share/doc/kestic/html/ files must match site/src/content/docs/**/*.md 1:1"
+    );
+
+    let gui_manifest: toml::Table = fs::read_to_string(repo_root().join("gui/Cargo.toml"))
+        .expect("read gui/Cargo.toml")
+        .parse()
+        .expect("parse gui/Cargo.toml");
+    let assets = gui_manifest
+        .get("package")
+        .and_then(|p| p.get("metadata"))
+        .and_then(|m| m.get("deb"))
+        .and_then(|d| d.get("assets"))
+        .and_then(toml::Value::as_array)
+        .expect("gui/Cargo.toml [package.metadata.deb].assets");
+
+    let mut manifest_docs = BTreeSet::new();
+    for item in assets {
+        let pair = item.as_array().expect("asset tuple");
+        let src = pair.first().and_then(toml::Value::as_str).unwrap_or("");
+        let dest = pair.get(1).and_then(toml::Value::as_str).unwrap_or("");
+        if let Some(rel) = src.strip_prefix("target/release/docs-html/") {
+            assert_eq!(
+                dest,
+                format!("usr/share/doc/kestic/html/{rel}"),
+                "gui/Cargo.toml deb asset destination mismatch for {src}"
+            );
+            assert!(
+                manifest_docs.insert(rel.to_owned()),
+                "duplicate docs asset entry in gui/Cargo.toml: {rel}"
+            );
+        }
+    }
+    assert_eq!(
+        manifest_docs, expected,
+        "gui/Cargo.toml docs-html assets must match site/src/content/docs/**/*.md 1:1"
+    );
 }
 
 /// AC-M6-13-2 (a)–(h) plus Diátaxis Explanation & FAQ: all required chapters are rendered in the

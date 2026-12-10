@@ -97,10 +97,19 @@ test("verifyOfflineHtmlDir rejects dead same-page and cross-page anchors", () =>
 test("verifyOfflineHtmlDir rejects unquoted broken links and unquoted dead anchors", () => {
   withTempOfflineSite(
     (dir) => {
-      assert.throws(() => verifyOfflineHtmlDir(dir), /broken relative link|must end in index\.html/);
+      assert.throws(() => verifyOfflineHtmlDir(dir), /must end in index\.html/);
     },
     (dir) => {
       fs.writeFileSync(path.join(dir, "faq/index.html"), "<a href=does-not-exist.html>Bad</a>", "utf8");
+    },
+  );
+
+  withTempOfflineSite(
+    (dir) => {
+      assert.throws(() => verifyOfflineHtmlDir(dir), /broken relative link/);
+    },
+    (dir) => {
+      fs.writeFileSync(path.join(dir, "faq/index.html"), "<a href=missing/index.html>Bad</a>", "utf8");
     },
   );
 
@@ -110,6 +119,25 @@ test("verifyOfflineHtmlDir rejects unquoted broken links and unquoted dead ancho
     },
     (dir) => {
       fs.writeFileSync(path.join(dir, "faq/index.html"), "<a href=#missing>Bad</a>", "utf8");
+    },
+  );
+});
+
+test("verifyOfflineHtmlDir strips script/style closing tags with trailing whitespace and quoted >", () => {
+  withTempOfflineSite(
+    (dir) => {
+      assert.doesNotThrow(() => verifyOfflineHtmlDir(dir));
+    },
+    (dir) => {
+      const html = `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8" /><style data-gt=">">/* <a href="/kestic/ignored"> */</style ></head>
+<body>
+  <main id="main"><h2 id="overview">Overview</h2><a href="#overview">Self</a></main>
+  <script data-gt=">">const s = "<a href=dead.html>";</script >
+</body>
+</html>`;
+      fs.writeFileSync(path.join(dir, "index.html"), html, "utf8");
     },
   );
 });
