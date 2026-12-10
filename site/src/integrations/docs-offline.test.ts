@@ -131,13 +131,27 @@ test("verifyOfflineHtmlDir strips script/style closing tags with trailing whites
     (dir) => {
       const html = `<!doctype html>
 <html lang="en">
-<head><meta charset="utf-8" /><style data-gt=">">/* <a href="/kestic/ignored"> */</style ></head>
+<head><meta charset="utf-8" /><title>İstanbul — Test</title><style data-gt=">">/* İ <a href="/kestic/ignored"> */</style ></head>
 <body>
   <main id="main"><h2 id="overview">Overview</h2><a href="#overview">Self</a></main>
   <script data-gt=">">const s = "<a href=dead.html>";</script >
 </body>
 </html>`;
       fs.writeFileSync(path.join(dir, "index.html"), html, "utf8");
+    },
+  );
+
+  withTempOfflineSite(
+    (dir) => {
+      assert.throws(() => verifyOfflineHtmlDir(dir), /must end in index\.html/);
+    },
+    (dir) => {
+      const html = `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8" /><style>/* İ */</style></head>
+<body><main id="main"><a href="broken.html">Broken</a></main></body>
+</html>`;
+      fs.writeFileSync(path.join(dir, "faq/index.html"), html, "utf8");
     },
   );
 });

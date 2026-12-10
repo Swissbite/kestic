@@ -77,7 +77,8 @@ function findClosingTagEnd(
 }
 
 function stripScriptsAndStyles(html: string): string {
-  const lowerHtml = html.toLowerCase();
+  // Lowercase ASCII only so UTF-16 offsets stay 1:1 with `html` (e.g. U+0130 `İ` expands under `.toLowerCase()`).
+  const lowerHtml = html.replace(/[A-Z]/g, (ch) => ch.toLowerCase());
   let out = "";
   let cursor = 0;
   while (cursor < html.length) {
