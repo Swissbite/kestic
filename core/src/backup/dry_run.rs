@@ -18,6 +18,7 @@ use crate::model::{
     evaluate_exclude_path,
 };
 use crate::mount::{SourceMount, mounts_below_source};
+use crate::restic::command_kinds::for_display;
 use crate::restic::{
     CancelHandle, ResticCommandSpec, ResticRuntime, ResticStreamEvent,
     remove_inherited_restic_access,
@@ -338,11 +339,7 @@ fn run_dry_run_spec<F>(
 where
     F: FnMut(&ResticStreamEvent) + Send,
 {
-    let transparent_command = format!(
-        "{} {}",
-        spec.restic_binary.display(),
-        spec.subcommand_args.join(" ")
-    );
+    let transparent_command = format_dry_run_transparent_command(spec);
 
     let mut files = Vec::new();
     let mut scan_total_files = 0u64;
@@ -414,4 +411,90 @@ where
         cancelled: false,
         transparent_command,
     })
+}
+
+fn format_dry_run_transparent_command(spec: &ResticCommandSpec) -> String {
+    for_display(spec.clone()).to_transparent_shell_command()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::format_dry_run_transparent_command;
+    use crate::model::{Destination, DestinationKind};
+    use crate::restic::ResticCommandSpec;
+    use std::path::PathBuf;
+    use std::process::Command;
+
+    /// Issue #548 / AC-M6-40-9 (b): `BackupDryRunResult::transparent_command` shell-quotes the
+    /// restic binary and every argument (including paths with spaces and quotes) and redacts
+    /// credentials, so Show Command never splits inside a path and `sh`/`bash`/`shlex` round-trip
+    /// back to the exact original argv.
+    #[test]
+    fn issue_548_dry_run_transparent_command_quotes_paths_with_spaces_and_redacts_url_passwords() {
+        let dest = Destination::new(
+            "Generic Repo",
+            DestinationKind::Generic {
+                url: "rclone::webdav,url=https://alice:TopSecret99@nas.example.test/my repo"
+                    .to_string(),
+                env: vec![],
+            },
+        )
+        .expect("generic destination");
+
+        let binary = PathBuf::from("/opt/my restic/bin/restic");
+        let subcommand_args = vec![
+            "backup".to_string(),
+            "--exclude-file".to_string(),
+            "/home/alice bob/.local/state/kestic/excludes/0123.txt".to_string(),
+            "--dry-run".to_string(),
+            "-vv".to_string(),
+            "--".to_string(),
+            "/home/alice bob/My Very Long Document's Folder".to_string(),
+        ];
+        let mut spec =
+            ResticCommandSpec::for_destination(&binary, "kestic", &dest, subcommand_args);
+        spec.low_priority = false;
+        spec.json_output = true;
+
+        let cmd = format_dry_run_transparent_command(&spec);
+        assert!(
+            !cmd.contains("TopSecret99"),
+            "dry-run transparent command must redact URL passwords: {cmd}"
+        );
+        assert!(
+            !cmd.contains('\n'),
+            "dry-run transparent command must stay on one line: {cmd}"
+        );
+
+        let expected_pw = format!("RESTIC_PASSWORD_COMMAND=kestic secret get {}", dest.id);
+        let mut expected = vec![expected_pw, binary.to_string_lossy().into_owned()];
+        expected.extend(super::for_display(spec).restic_argv());
+
+        assert_eq!(
+            shlex::split(&cmd).expect("shlex::split"),
+            expected,
+            "shlex::split must reconstruct exact dry-run argv: {cmd}"
+        );
+        for shell in ["sh", "bash"] {
+            let script = format!("set -- {cmd}; printf '%s\\0' \"$@\"");
+            let out = Command::new(shell)
+                .args(["-c", &script])
+                .output()
+                .expect("spawn shell");
+            assert!(
+                out.status.success(),
+                "{shell} failed on dry-run transparent command `{cmd}`: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            let bytes = out.stdout.strip_suffix(b"\0").unwrap_or(&out.stdout);
+            let parsed: Vec<String> = bytes
+                .split(|&b| b == 0)
+                .map(|s| String::from_utf8(s.to_vec()).expect("utf8"))
+                .collect();
+            assert_eq!(
+                parsed, expected,
+                "{shell} must reconstruct exact dry-run argv: {cmd}"
+            );
+        }
+    }
 }

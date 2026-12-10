@@ -461,6 +461,8 @@ void scene_keyboard_navigation(const Scene& s) {
     QQuickItem* run_cmd_area = tab_to(window, "runCommandTextArea", 10);
     SMOKE_CHECK("M1 keyboard", 132, run_cmd_area, "Tab did not reach runCommandTextArea on Commands tab");
     const QString cmd_before = run_cmd_area->property("text").toString();
+    SMOKE_CHECK("M1 keyboard", 185, !cmd_before.isEmpty() && !cmd_before.contains(QLatin1Char('\n')),
+        QStringLiteral("#548-2 (c): runCommandTextArea must hold a single unwrapped command without newlines: '%1'").arg(cmd_before));
     press_tab(window);
     SMOKE_CHECK2("M1 keyboard", 133, window->activeFocusItem() != run_cmd_area, run_cmd_area->property("text").toString() == cmd_before,
         "Tab was trapped or inserted \\t in runCommandTextArea");
@@ -850,11 +852,15 @@ void install_m1_smoke_check(
                         "Show Command dialog did not open");
                     QObject* cmd_area = child_object(d.window, "showCommandTextArea");
                     const QString cmd_text = cmd_area ? cmd_area->property("text").toString() : QString();
+                    QString unfolded = cmd_text;
+                    unfolded.replace(QStringLiteral("\\\n"), QString());
                     SMOKE_CHECK2("M1", 25, cmd_area,
-                        cmd_text.contains(QStringLiteral("RESTIC_PASSWORD_COMMAND"))
-                            && cmd_text.contains(QStringLiteral(" backup "))
-                            && cmd_text.contains(QStringLiteral("--dry-run --no-lock"))
-                            && cmd_text.contains(QStringLiteral("<snapshot-id>")),
+                        cmd_text.contains(QStringLiteral(" \\\n"))
+                            && !cmd_text.endsWith(QLatin1Char('\\'))
+                            && unfolded.contains(QStringLiteral("RESTIC_PASSWORD_COMMAND"))
+                            && unfolded.contains(QStringLiteral(" backup "))
+                            && unfolded.contains(QStringLiteral("--dry-run --no-lock"))
+                            && unfolded.contains(QStringLiteral("<snapshot-id>")),
                         QStringLiteral("Show Command dialog missing expected backup/forget commands: '%1'").arg(cmd_text));
                     smoke_finish("M1", nullptr, d.screenshot_target, d.out_path);
                     d.finished = true;

@@ -514,7 +514,7 @@ pub(crate) use super::redaction::{
 
 /// `spec` as it is shown: no password inside an address, and the value of a backend variable
 /// from the configuration only where it does not count as a secret.
-fn for_display(mut spec: ResticCommandSpec) -> ResticCommandSpec {
+pub(crate) fn for_display(mut spec: ResticCommandSpec) -> ResticCommandSpec {
     spec.repository_uri = redact_url_passwords(&spec.repository_uri);
     for (name, value) in &mut spec.backend_env {
         *value = if counts_as_secret(name) {
