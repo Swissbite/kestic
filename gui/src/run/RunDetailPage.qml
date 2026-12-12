@@ -452,6 +452,7 @@ Kirigami.ScrollablePage {
                         width: ListView.view.width
                         focusPolicy: Qt.ClickFocus
                         highlighted: ListView.isCurrentItem
+                        readonly property bool shownSelected: highlighted || down
                         Accessible.name: modelData
                         // A click, or Enter (the window activates the focused control), asks to
                         // add the file to the exclude rules like the button of the row.
@@ -472,7 +473,7 @@ Kirigami.ScrollablePage {
                                 font: Kirigami.Theme.fixedWidthFont
                                 elide: Text.ElideMiddle
                                 Layout.fillWidth: true
-                                color: unreadableRow.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                                color: unreadableRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                             }
 
                             Controls.Button {

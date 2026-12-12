@@ -85,6 +85,7 @@ Kirigami.ScrollablePage {
             width: ListView.view.width
             focusPolicy: Qt.ClickFocus
             highlighted: page.selectedDestinationId === destinationId
+            readonly property bool shownSelected: highlighted || down
             Accessible.name: name
             Accessible.description: statusText
             Accessible.selectable: true
@@ -108,7 +109,7 @@ Kirigami.ScrollablePage {
                     iconSize: Kirigami.Units.iconSizes.medium
                     source: row.kindName === "rest" ? "network-server" : (row.kindName === "s3" || row.kindName === "generic") ? "folder-cloud" : "folder"
                     objectName: "destinationRowIcon"
-                    onSelection: row.highlighted
+                    onSelection: row.shownSelected
                 }
 
                 ColumnLayout {
@@ -118,14 +119,14 @@ Kirigami.ScrollablePage {
                     Kirigami.Heading {
                         level: 4
                         text: row.name
-                        color: row.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                        color: row.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                         elide: Text.ElideRight
                         Layout.fillWidth: true
                     }
 
                     Controls.Label {
                         text: i18np("%2 · %1 backup", "%2 · %1 backups", row.backupCount, row.statusText)
-                        color: row.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                        color: row.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                         opacity: 0.8
                         elide: Text.ElideRight
                         Layout.fillWidth: true
@@ -134,7 +135,10 @@ Kirigami.ScrollablePage {
 
                 Kirigami.Icon {
                     source: row.hasProblem ? "emblem-important-symbolic" : row.statusIcon
-                    color: row.hasProblem ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.textColor
+                    color: row.shownSelected
+                        ? Kirigami.Theme.highlightedTextColor
+                        : (row.hasProblem ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.textColor)
+                    selected: row.shownSelected
                     Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
                     Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
                 }

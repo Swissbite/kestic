@@ -619,6 +619,7 @@ Kirigami.Dialog {
                 required property string sizeText
                 width: ListView.view.width
                 highlighted: ListView.isCurrentItem
+                readonly property bool shownSelected: highlighted || down
                 Accessible.name: row.path
                 Accessible.description: row.sizeText.length > 0 ? row.outcomeText + ", " + row.sizeText : row.outcomeText
 
@@ -632,17 +633,20 @@ Kirigami.Dialog {
                         text: row.path
                         textFormat: Text.PlainText
                         elide: Text.ElideMiddle
+                        color: row.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                     }
                     // A column of its own as wide as the longest outcome, so the outcomes line
                     // up; the path gives up the space.
                     Controls.Label {
                         text: row.outcomeText
                         opacity: 0.75
+                        color: row.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                         Layout.preferredWidth: dialog.outcomeColumnWidth
                     }
                     Controls.Label {
                         text: row.sizeText
                         opacity: 0.75
+                        color: row.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                         horizontalAlignment: Text.AlignRight
                         Layout.preferredWidth: Kirigami.Units.gridUnit * 4
                     }

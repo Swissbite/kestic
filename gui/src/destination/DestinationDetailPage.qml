@@ -487,6 +487,7 @@ Kirigami.ScrollablePage {
             objectName: "changeRepoPasswordRow"
             Layout.fillWidth: true
             activeFocusOnTab: true
+            readonly property bool shownSelected: highlighted || down
             text: i18n("Change Repository Password…")
             Accessible.name: text
             Accessible.description: i18n("Change the backup password in this destination")
@@ -509,11 +510,13 @@ Kirigami.ScrollablePage {
                 spacing: Kirigami.Units.smallSpacing
                 Kirigami.Icon {
                     source: "dialog-password-symbolic"
+                    selected: changeRepoPasswordRow.shownSelected
                     Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
                     Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
                 }
                 Controls.Label {
                     text: changeRepoPasswordRow.text
+                    color: changeRepoPasswordRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                     elide: Text.ElideRight
                     Layout.fillWidth: true
                 }

@@ -510,6 +510,7 @@ Kirigami.ScrollablePage {
                 width: ListView.view.width
                 focusPolicy: Qt.ClickFocus
                 highlighted: ListView.isCurrentItem
+                readonly property bool shownSelected: highlighted || down
                 Accessible.name: title
                 Accessible.description: Texts.labelArgs("two_parts", [dateTime, page.compareMode && chosen
                     ? i18n("Chosen to compare")
@@ -593,21 +594,21 @@ Kirigami.ScrollablePage {
                                 objectName: "restoreSnapshotTitle"
                                 text: snapRow.title
                                 font.bold: snapRow.highlighted
-                                color: snapRow.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                                color: snapRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                                 Layout.fillWidth: true
                             }
                             Controls.Label {
                                 visible: appBackend.expert_mode
                                 text: snapRow.shortId
                                 font: Kirigami.Theme.fixedWidthFont
-                                color: snapRow.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                                color: snapRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                                 opacity: 0.7
                             }
                         }
                         Controls.Label {
                             objectName: "restoreSnapshotSubtitle"
                             text: snapRow.subtitle
-                            color: snapRow.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                            color: snapRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                             opacity: 0.75
                             elide: Text.ElideRight
                             Layout.fillWidth: true
@@ -617,7 +618,7 @@ Kirigami.ScrollablePage {
                             visible: appBackend.expert_mode && snapRow.tags !== ""
                             text: snapRow.tags
                             font: Kirigami.Theme.fixedWidthFont
-                            color: snapRow.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                            color: snapRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                             opacity: 0.7
                             elide: Text.ElideRight
                             Layout.fillWidth: true
@@ -629,12 +630,12 @@ Kirigami.ScrollablePage {
                             RowIcon {
                                 objectName: "restoreSnapshotHintIcon"
                                 source: "dialog-information-symbolic"
-                                onSelection: snapRow.highlighted
+                                onSelection: snapRow.shownSelected
                             }
                             Controls.Label {
                                 objectName: "restoreSnapshotHint"
                                 text: snapRow.hint
-                                color: snapRow.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                                color: snapRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                                 opacity: 0.75
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
@@ -645,7 +646,7 @@ Kirigami.ScrollablePage {
                     RowChevron {
                         visible: !page.compareMode && !page.deleteMode
                         objectName: "restoreSnapshotChevron"
-                        onSelection: snapRow.highlighted
+                        onSelection: snapRow.shownSelected
                     }
                 }
             }

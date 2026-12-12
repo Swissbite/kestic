@@ -196,6 +196,7 @@ Kirigami.ScrollablePage {
                 required property bool readOnly
 
                 readonly property bool isCurrent: backupData !== null && destinationId === backupData.destinationId
+                readonly property bool shownSelected: highlighted || down
                 visible: !isCurrent
                 enabled: !readOnly
                 opacity: enabled ? 1.0 : 0.6
@@ -218,6 +219,7 @@ Kirigami.ScrollablePage {
                     spacing: Kirigami.Units.mediumSpacing
                     Kirigami.Icon {
                         source: row.statusIcon
+                        selected: row.shownSelected
                         Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
                         Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
                     }
@@ -226,12 +228,16 @@ Kirigami.ScrollablePage {
                         spacing: 2
                         Controls.Label {
                             text: row.name
+                            textFormat: Text.PlainText
                             font.bold: true
+                            color: row.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                             Layout.fillWidth: true
                         }
                         Controls.Label {
                             text: row.kindLabel + " · " + row.statusText
+                            textFormat: Text.PlainText
                             opacity: 0.75
+                            color: row.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                             Layout.fillWidth: true
                         }
                     }
