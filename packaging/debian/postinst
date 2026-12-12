@@ -70,7 +70,8 @@ if ! parent_has_symlink "$root"; then
             if is_unmodified_managed_file "$sources_file"; then
                 write_sources_file "$sources_dir" "$sources_file"
             fi
-        elif [ -z "$prev_ver" ] || [ "${DEBCONF_RECONFIGURE:-}" = "1" ]; then
+        elif [ -z "$prev_ver" ] || [ "${DEBCONF_RECONFIGURE:-}" = "1" ] \
+            || dpkg --compare-versions -- "$prev_ver" lt "0.7.0" 2>/dev/null; then
             write_sources_file "$sources_dir" "$sources_file"
         fi
     else
