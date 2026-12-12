@@ -275,7 +275,7 @@ Kirigami.ScrollablePage {
                         text: hitRow.subtitle
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
-                        opacity: 0.75
+                        opacity: hitRow.shownSelected ? 1.0 : 0.75
                         color: hitRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                     }
                 }

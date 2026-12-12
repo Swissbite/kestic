@@ -639,13 +639,13 @@ Kirigami.Dialog {
                     // up; the path gives up the space.
                     Controls.Label {
                         text: row.outcomeText
-                        opacity: 0.75
+                        opacity: row.shownSelected ? 1.0 : 0.75
                         color: row.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                         Layout.preferredWidth: dialog.outcomeColumnWidth
                     }
                     Controls.Label {
                         text: row.sizeText
-                        opacity: 0.75
+                        opacity: row.shownSelected ? 1.0 : 0.75
                         color: row.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                         horizontalAlignment: Text.AlignRight
                         Layout.preferredWidth: Kirigami.Units.gridUnit * 4

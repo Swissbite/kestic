@@ -586,7 +586,7 @@ Kirigami.ScrollablePage {
                                 text: (modelData.action === "remove" ? Texts.label("remove") : Texts.label("keep"))
                                     + (modelData.reasons_text !== "" ? " — " + modelData.reasons_text : "")
                                 color: snapRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
-                                opacity: 0.85
+                                opacity: snapRow.shownSelected ? 1.0 : 0.85
                                 wrapMode: Text.WordWrap
                                 Layout.fillWidth: true
                             }

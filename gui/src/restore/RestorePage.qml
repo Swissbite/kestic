@@ -145,7 +145,7 @@ Kirigami.ScrollablePage {
                             objectName: "restoreBackupSubtitle"
                             text: row.subtitle
                             color: row.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
-                            opacity: 0.8
+                            opacity: row.shownSelected ? 1.0 : 0.8
                             wrapMode: Text.Wrap
                             Layout.fillWidth: true
                         }
@@ -249,7 +249,7 @@ Kirigami.ScrollablePage {
                                         text: groupRow.subtitle
                                         textFormat: Text.PlainText
                                         color: groupRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
-                                        opacity: 0.8
+                                        opacity: groupRow.shownSelected ? 1.0 : 0.8
                                         wrapMode: Text.Wrap
                                         Layout.fillWidth: true
                                     }
@@ -257,7 +257,7 @@ Kirigami.ScrollablePage {
                                         objectName: "restoreGroupExplanation"
                                         text: groupRow.explanation
                                         color: groupRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
-                                        opacity: 0.7
+                                        opacity: groupRow.shownSelected ? 1.0 : 0.7
                                         font: Kirigami.Theme.smallFont
                                         wrapMode: Text.Wrap
                                         Layout.fillWidth: true

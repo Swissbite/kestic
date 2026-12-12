@@ -746,7 +746,7 @@ WizardPage {
                                 Controls.Label {
                                     text: destRow.kindLabel + " · " + destRow.statusText
                                     textFormat: Text.PlainText
-                                    opacity: 0.75
+                                    opacity: destRow.shownSelected ? 1.0 : 0.75
                                     color: destRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                                     Layout.fillWidth: true
                                 }

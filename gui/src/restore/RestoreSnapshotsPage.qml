@@ -602,14 +602,14 @@ Kirigami.ScrollablePage {
                                 text: snapRow.shortId
                                 font: Kirigami.Theme.fixedWidthFont
                                 color: snapRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
-                                opacity: 0.7
+                                opacity: snapRow.shownSelected ? 1.0 : 0.7
                             }
                         }
                         Controls.Label {
                             objectName: "restoreSnapshotSubtitle"
                             text: snapRow.subtitle
                             color: snapRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
-                            opacity: 0.75
+                            opacity: snapRow.shownSelected ? 1.0 : 0.75
                             elide: Text.ElideRight
                             Layout.fillWidth: true
                         }
@@ -619,7 +619,7 @@ Kirigami.ScrollablePage {
                             text: snapRow.tags
                             font: Kirigami.Theme.fixedWidthFont
                             color: snapRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
-                            opacity: 0.7
+                            opacity: snapRow.shownSelected ? 1.0 : 0.7
                             elide: Text.ElideRight
                             Layout.fillWidth: true
                         }
@@ -636,7 +636,7 @@ Kirigami.ScrollablePage {
                                 objectName: "restoreSnapshotHint"
                                 text: snapRow.hint
                                 color: snapRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
-                                opacity: 0.75
+                                opacity: snapRow.shownSelected ? 1.0 : 0.75
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
                             }

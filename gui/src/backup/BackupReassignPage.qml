@@ -236,7 +236,7 @@ Kirigami.ScrollablePage {
                         Controls.Label {
                             text: row.kindLabel + " · " + row.statusText
                             textFormat: Text.PlainText
-                            opacity: 0.75
+                            opacity: row.shownSelected ? 1.0 : 0.75
                             color: row.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                             Layout.fillWidth: true
                         }

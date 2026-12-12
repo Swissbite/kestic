@@ -372,7 +372,7 @@ Kirigami.ScrollablePage {
                                 text: row.modelData.latestText
                                 textFormat: Text.PlainText
                                 color: row.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
-                                opacity: 0.75
+                                opacity: row.shownSelected ? 1.0 : 0.75
                                 wrapMode: Text.Wrap
                             }
                             Controls.Label {
@@ -382,7 +382,7 @@ Kirigami.ScrollablePage {
                                 text: row.modelData.unreadableText
                                 textFormat: Text.PlainText
                                 color: row.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
-                                opacity: 0.75
+                                opacity: row.shownSelected ? 1.0 : 0.75
                                 wrapMode: Text.Wrap
                             }
                         }

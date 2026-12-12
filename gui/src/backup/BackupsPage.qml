@@ -218,7 +218,7 @@ Kirigami.ScrollablePage {
                     Controls.Label {
                         text: row.statusText
                         color: row.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
-                        opacity: 0.8
+                        opacity: row.shownSelected ? 1.0 : 0.8
                         elide: Text.ElideRight
                         Layout.fillWidth: true
                         HoverHandler {
@@ -235,7 +235,7 @@ Kirigami.ScrollablePage {
                         visible: !row.isRunning && row.nextScheduledAtText !== ""
                         text: row.nextScheduledAtText
                         color: row.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
-                        opacity: 0.65
+                        opacity: row.shownSelected ? 1.0 : 0.7
                         elide: Text.ElideRight
                         Layout.fillWidth: true
                         HoverHandler {
@@ -251,7 +251,7 @@ Kirigami.ScrollablePage {
                         visible: row.metaPending
                         text: Texts.label("metadata_pending")
                         color: row.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
-                        opacity: 0.75
+                        opacity: row.shownSelected ? 1.0 : 0.75
                         elide: Text.ElideRight
                         Layout.fillWidth: true
                     }

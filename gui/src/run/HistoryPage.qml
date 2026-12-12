@@ -241,18 +241,15 @@ Kirigami.ScrollablePage {
                             ? Texts.labelArgs("two_parts", [runRow.statusText, runRow.summaryText])
                             : Texts.labelArgs("two_parts", [runRow.statusText, runRow.durationText])
                         textFormat: Text.PlainText
-                        opacity: 0.8
+                        opacity: runRow.shownSelected ? 1.0 : 0.8
                         color: runRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                         elide: Text.ElideRight
                         Layout.fillWidth: true
                     }
                 }
 
-                Kirigami.Icon {
-                    source: "go-next-symbolic"
-                    selected: runRow.shownSelected
-                    Layout.preferredWidth: Kirigami.Units.iconSizes.small
-                    Layout.preferredHeight: Kirigami.Units.iconSizes.small
+                RowChevron {
+                    onSelection: runRow.shownSelected
                 }
             }
         }

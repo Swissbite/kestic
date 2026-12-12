@@ -127,7 +127,7 @@ Kirigami.ScrollablePage {
                     Controls.Label {
                         text: i18np("%2 · %1 backup", "%2 · %1 backups", row.backupCount, row.statusText)
                         color: row.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
-                        opacity: 0.8
+                        opacity: row.shownSelected ? 1.0 : 0.8
                         elide: Text.ElideRight
                         Layout.fillWidth: true
                     }
