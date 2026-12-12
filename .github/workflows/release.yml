@@ -360,6 +360,7 @@ jobs:
           name: release-deb
           path: deb-in
       - name: Build and sign APT repository
+        shell: bash
         env:
           APT_GPG_PRIVATE_KEY: ${{ secrets.APT_GPG_PRIVATE_KEY }}
           APT_GPG_PASSPHRASE: ${{ secrets.APT_GPG_PASSPHRASE }}
