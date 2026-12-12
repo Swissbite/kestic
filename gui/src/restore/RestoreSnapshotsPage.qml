@@ -22,8 +22,11 @@ Kirigami.ScrollablePage {
     required property var appBackend
     required property var restoreSnapshotsModel
     required property string backupId
-    // The backup's current state; «Back Up Now» needs it to know whether a run can start.
-    property var backupData: rootWindow.findBackupData(backupId)
+    // Bumped on `modelsUpdated` so `backupData` and destination checks re-evaluate without
+    // breaking the QML binding on `backupId`.
+    property int backupModelRevision: 0
+    // The backup's current state; «Back Up Now» and «Delete…» need it for availability and flags.
+    readonly property var backupData: backupModelRevision >= 0 ? rootWindow.findBackupData(backupId) : null
 
     // Why «Back Up Now» is not offered: Kirigami hides the button of a disabled placeholder action,
     // so the placeholder says the reason instead.
@@ -221,7 +224,7 @@ Kirigami.ScrollablePage {
             if (page.group !== "") page.syncRows();
         }
         function onModelsUpdated() {
-            page.backupData = rootWindow.findBackupData(page.backupId);
+            page.backupModelRevision += 1;
             if (page.pendingDeleteRunId !== "" && appBackend.isRunFinished(page.pendingDeleteRunId)) {
                 page.pendingDeleteRunId = "";
                 page.reload();
@@ -245,6 +248,7 @@ Kirigami.ScrollablePage {
             visible: page.group === ""
             enabled: page.group === "" && !page.compareMode && !page.deleteMode
                 && restoreSnapshotsListView.count >= 1
+                && page.backupModelRevision >= 0
                 && page.backupData !== null
                 && page.destinationCanDelete(page.backupData.destinationId)
             onTriggered: page.startDeleteMode()
@@ -269,6 +273,7 @@ Kirigami.ScrollablePage {
             objectName: "restoreSnapshotsShowCommandAction"
             icon.name: "utilities-terminal-symbolic"
             text: Texts.label("show_command")
+            displayHint: Kirigami.DisplayHint.AlwaysHide
             visible: rootWindow.pageStack.lastItem === page
             enabled: page.backupId !== "" || page.group !== ""
             onTriggered: {
@@ -302,7 +307,8 @@ Kirigami.ScrollablePage {
             id: searchField
             objectName: "snapshotSearchField"
             Layout.fillWidth: true
-            Layout.minimumWidth: Kirigami.Units.gridUnit * 3
+            Layout.minimumWidth: Kirigami.Units.gridUnit * 12
+            Layout.preferredWidth: Kirigami.Units.gridUnit * 12
             placeholderText: Texts.label("search_file_or_folder")
             Accessible.name: Texts.label("search_file_or_folder")
             Accessible.description: i18n("Search in the snapshots of this backup")
@@ -399,12 +405,12 @@ Kirigami.ScrollablePage {
             text: Texts.label("loading_snapshots")
         }
 
-        Kirigami.InlineMessage {
+        LiteralMessage {
             objectName: "restoreSnapshotsError"
             Layout.fillWidth: true
             type: Kirigami.MessageType.Error
             visible: !page.loading && page.errorText !== ""
-            text: page.errorText
+            plainText: page.errorText
             actions: [
                 Kirigami.Action {
                     text: Texts.label("retry")
@@ -482,6 +488,7 @@ Kirigami.ScrollablePage {
                     objectName: "restoreSnapshotSectionDetail"
                     visible: sectionItem.lineBreak >= 0
                     text: visible ? sectionItem.section.substring(sectionItem.lineBreak + 1) : ""
+                    textFormat: Text.PlainText
                     wrapMode: Text.Wrap
                     opacity: 0.75
                     leftPadding: sectionHeader.leftPadding
@@ -592,6 +599,7 @@ Kirigami.ScrollablePage {
                             Controls.Label {
                                 objectName: "restoreSnapshotTitle"
                                 text: snapRow.title
+                                textFormat: Text.PlainText
                                 font.bold: snapRow.highlighted
                                 color: snapRow.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                                 Layout.fillWidth: true
@@ -599,6 +607,7 @@ Kirigami.ScrollablePage {
                             Controls.Label {
                                 visible: appBackend.expert_mode
                                 text: snapRow.shortId
+                                textFormat: Text.PlainText
                                 font: Kirigami.Theme.fixedWidthFont
                                 color: snapRow.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                                 opacity: 0.7
@@ -607,6 +616,7 @@ Kirigami.ScrollablePage {
                         Controls.Label {
                             objectName: "restoreSnapshotSubtitle"
                             text: snapRow.subtitle
+                            textFormat: Text.PlainText
                             color: snapRow.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                             opacity: 0.75
                             elide: Text.ElideRight
@@ -616,6 +626,7 @@ Kirigami.ScrollablePage {
                             objectName: "restoreSnapshotTags"
                             visible: appBackend.expert_mode && snapRow.tags !== ""
                             text: snapRow.tags
+                            textFormat: Text.PlainText
                             font: Kirigami.Theme.fixedWidthFont
                             color: snapRow.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                             opacity: 0.7
@@ -634,6 +645,7 @@ Kirigami.ScrollablePage {
                             Controls.Label {
                                 objectName: "restoreSnapshotHint"
                                 text: snapRow.hint
+                                textFormat: Text.PlainText
                                 color: snapRow.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                                 opacity: 0.75
                                 elide: Text.ElideRight

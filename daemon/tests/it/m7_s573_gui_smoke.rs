@@ -7,19 +7,25 @@
 //!
 //! Verifies across wide/narrow and EN/DE:
 //! - (a) Return and click on «Show All Snapshots» in `BackupDetailPage` switches to the Restore
-//!   tab with the matching backup selected, `RestoreSnapshotsPage` active and focused, and full
-//!   actions (including Delete… from #385).
-//! - (c) `guardDirtyNavigation` blocks tab switch when an editor is dirty, narrow mode pops back
-//!   to `RestorePage` on Esc, error/help action works on `RestoreSnapshotsPage`, and opening the
-//!   second backup directly never double-loads the first backup's snapshots (`firstRestoreId`).
+//!   tab with the matching backup selected, `RestoreSnapshotsPage` active and focused, full
+//!   actions (including Delete… from #385), fresh `backupData` across in-tab switches after
+//!   `modelsUpdated` (read-only vs writable), readable search field width, and V-06 PlainText /
+//!   `LiteralMessage` escaping.
+//! - (c) `guardDirtyNavigation` blocks tab switch when an editor is dirty (Cancel, Save, Discard),
+//!   narrow mode pops back to `RestorePage` on Esc and focuses on re-open, error/help action works
+//!   on `RestoreSnapshotsPage`, and opening the second backup directly never double-loads the first
+//!   backup's snapshots (`firstRestoreId`).
 
 use crate::common;
-use common::m3::{M3Rig, StdFakes, latest_variant, wait_for_state};
+use common::m3::{M3DaemonOpts, M3Rig, StdFakes, latest_variant, spawn_m3_daemon, wait_for_state};
 use common::{find_kestic_binary, run_isolated_test};
+use kestic_core::config::save_config;
 use kestic_core::model::RunStatus;
 use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
+use kestic_test_support::config::load_config;
 use kestic_test_support::gui::{IsolatedEnv, SmokeContext};
 use std::fs;
+use std::sync::Arc;
 use std::time::Duration;
 use time::macros::datetime;
 
@@ -48,13 +54,15 @@ fn m7_s573_unify_snapshots_smoke() {
                     |o| o.enable_scheduler = false,
                 );
                 let alpha = rig.add_backup("Alpha", |_| {});
-                let beta = rig.add_backup("Beta", |_| {});
+                let beta = rig.add_backup("<b>Beta &amp; Work</b>", |_| {});
+                let ro = rig.add_backup("ReadOnly", |_| {});
                 let broken = rig.add_backup("Broken", |_| {});
                 let client = &rig.daemon.client;
 
                 for (fx, name, bytes) in [
                     (&alpha, "alpha.txt", b"ALPHA".as_slice()),
                     (&beta, "beta.txt", b"BETA".as_slice()),
+                    (&ro, "ro.txt", b"RO".as_slice()),
                 ] {
                     fs::write(fx.src_dir.join(name), bytes).unwrap();
                     let run_id = client.start_backup(&fx.backup_id_str).expect("StartBackup");
@@ -66,12 +74,28 @@ fn m7_s573_unify_snapshots_smoke() {
                     });
                 }
 
-                // Removing keys from Broken's repo causes `ListBackupSnapshots` to fail with a
-                // known error kind (`wrong_password`), exercising `restoreSnapshotsHelpAction`.
+                // Mark ReadOnly's destination as read_only = true and restart the daemon so the
+                // GUI receives the read-only flag; remove keys from Broken's repo for wrong_password.
+                let cfg_path = rig.daemon.config_path.clone();
+                let clock = Arc::clone(&rig.clock);
+                let wrapper = rig.wrapper;
+                rig.daemon.stop();
+
+                let mut cfg = load_config(&cfg_path).expect("load config");
+                for d in &mut cfg.destinations {
+                    if d.id == ro.dest.id {
+                        d.read_only = true;
+                    }
+                }
+                save_config(&cfg_path, &cfg).expect("save read_only flag");
                 fs::remove_dir_all(broken.repo_dir.join("keys")).expect("remove keys");
 
+                let mut opts = M3DaemonOpts::new("", KESTIC_BUS_NAME, &wrapper.path, clock);
+                opts.enable_scheduler = false;
+                let daemon = spawn_m3_daemon(&sub_root, opts);
+
                 // Clear wrapper log so only calls triggered during the GUI scene are recorded.
-                fs::write(&rig.wrapper.log, "").expect("clear wrapper log");
+                fs::write(&wrapper.log, "").expect("clear wrapper log");
 
                 let dbus_addr = std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated bus");
                 let scene = "m7-s573-unify-snapshots";
@@ -88,13 +112,14 @@ fn m7_s573_unify_snapshots_smoke() {
                     &[],
                     &[
                         ("KESTIC_SMOKE_BETA_ID", beta.backup_id_str.as_str()),
+                        ("KESTIC_SMOKE_RO_ID", ro.backup_id_str.as_str()),
                         ("KESTIC_SMOKE_BROKEN_ID", broken.backup_id_str.as_str()),
                     ],
                 );
 
                 // AC (c): switching from BackupDetailPage directly to Beta must load Beta's
                 // snapshots without double-loading Alpha (`firstRestoreId`) first.
-                let snap_calls = rig.wrapper.of('S', "snapshots");
+                let snap_calls = wrapper.of('S', "snapshots");
                 let beta_tag = format!("kestic:{}", beta.backup_id_str);
                 let alpha_tag = format!("kestic:{}", alpha.backup_id_str);
                 assert!(
@@ -106,7 +131,7 @@ fn m7_s573_unify_snapshots_smoke() {
                     "{layout}-{lang}: must not double-load firstRestoreId Alpha ({alpha_tag}); calls: {snap_calls:?}"
                 );
 
-                rig.daemon.stop();
+                daemon.stop();
             }
         },
     );

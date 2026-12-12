@@ -138,7 +138,6 @@ int scenario_all_pages(const Ctx& c) {
     const QString bid = backup_id_at(w, 0);
     const QString did = destination_id_at(w, 0);
     CHECK2(4903, !bid.isEmpty(), !did.isEmpty(), "needs one backup and one destination");
-    const QString bname = role_value(model_named(w, "backupsModel"), 0, "name").toString();
 
     struct Tab {
         const char* name;

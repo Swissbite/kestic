@@ -434,11 +434,15 @@ QtObject {
             existing.showSource(backupId, group, title);
         } else {
             while (pageStack.depth > 1) rootWindow.removeTopPageFromStack();
-            pageStack.push(pages.restoreSnapshots.createObject(pageStack, {
+            var pushedSnaps = pages.restoreSnapshots.createObject(pageStack, {
                 backupId: backupId,
                 group: group,
                 backupName: title
-            }));
+            });
+            pageStack.push(pushedSnaps);
+            if (rootWindow.narrowMode) {
+                rootWindow.focusPageContent(pushedSnaps);
+            }
         }
         rootWindow.updatePageStackViewportAndFocusability();
     }
