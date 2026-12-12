@@ -158,8 +158,8 @@ int host_key_replace_checks(QQuickWindow* w, const QString& lang, const QString&
     CHECK(17653, accept != nullptr, "«Accept New Key» missing");
     CHECK_EQ(17654, accept->property("text").toString(), loc(lang, "Accept New Key", "Neuen Schlüssel übernehmen"), "button text");
     QMetaObject::invokeMethod(accept, "trigger");
-    CHECK(17655, wait_until([&] { return banner->property("text").toString() == loc(lang, "No backup here yet – Kestic will create a new one.", "Hier liegt noch kein Backup – Kestic legt ein neues an."); }, 15000),
-          qPrintable(QStringLiteral("(d) the test does not pass after accepting the new key: ") + banner->property("text").toString()));
+    CHECK(17655, wait_until([&] { return banner->property("plainText").toString() == loc(lang, "No backup here yet – Kestic will create a new one.", "Hier liegt noch kein Backup – Kestic legt ein neues an."); }, 15000),
+          qPrintable(QStringLiteral("(d) the test does not pass after accepting the new key: ") + banner->property("plainText").toString()));
     CHECK(17656, !again->property("visible").toBool(), "(d) «Confirm Key Again…» stays after the new key was accepted");
     CHECK(17657, wait_until([&] { return is_closed(dialog); }, 2000), "(d) the dialog stays open");
     return 0;

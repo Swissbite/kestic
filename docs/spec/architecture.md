@@ -104,7 +104,7 @@ Für weitgehend selbständige Arbeit eines Coding-Agenten (z. B. Claude Code) gi
 - SFTP meldet sich nur mit einem SSH-Schlüssel ohne Passphrase oder über den ssh-agent an (`BatchMode=yes`); Kestic speichert keine SSH-Passphrase (nach dem MVP, [milestones/nach-mvp.md](milestones/nach-mvp.md)).
 - Übergabe an restic: NFR-02.
 - **[verifiziert: Referenzsystem]** KWallet stellt `org.freedesktop.secrets` bereit; mit PAM-Entsperrung (`libpam-kwallet5`) ist die Wallet nach dem Login offen, Autostart-Dienste laufen in der Session und erreichen KWallet. `secret-tool` (`libsecret-tools`) ist keine Voraussetzung.
-- Ohne PAM-Entsperrung erkennt `SecretServiceStore` gesperrte Collections (`LockedOrPromptRequired`) und löst über `org.freedesktop.Secret.Prompt` die interaktive Entsperrung (`unlock_interactive()`) aus **[verifiziert: D-Bus-Fake (`daemon/tests/m1_s05_secrets.rs`) + Live-Unlock auf TUXEDO OS; isolierte PAM-freie Session bleibt für M6]** → App erkennt und meldet das (AC-M1-13-5).
+- Ohne PAM-Entsperrung erkennt `SecretServiceStore` gesperrte Collections (`LockedOrPromptRequired`) und löst über `org.freedesktop.Secret.Prompt` die interaktive Entsperrung (`unlock_interactive()`) aus **[verifiziert: D-Bus-Fake (`daemon/tests/it/m1_s05_secrets.rs`) + Live-Unlock auf TUXEDO OS; isolierte PAM-freie Session bleibt für M6]** → App erkennt und meldet das (AC-M1-13-5).
 - Bedrohungsmodell: siehe Abschnitt «Bedrohungsmodell» (F18).
 
 **Flatpak (Phase 2):**
@@ -215,31 +215,31 @@ Verbindliche Ablage neuer und aufgeteilter Module über alle Meilensteine. Begr�
 
 | Bereich | Module in `core/src/<bereich>/` |
 | --- | --- |
-| `backup` | `progress` |
-| `destination` | `credentials`, `generic`, `known_hosts`, `local`, `probe_classify`, `repo_identity`, `s3`, `sftp`, `sftp_probe`, `types` |
-| `keys` | `files`, `flow`, `list`, `password`, `recovery_kit`, `runner`, `secret_text` |
-| `process` | `bounded_command`, `child_guard`, `child_registry`, `hardening`, `watchdog` |
-| `restic` | `classify`, `command_kinds`, `gate`, `install`, `release` |
-| `restore` | `preview`, `target` |
-| `retention` | `form`, `sim`, `timeline` |
-| `run` | `history`, `log` |
-| `schedule` | `form`, `scheduler` |
-| `snapshot` | `diff`, `find`, `list`, `ls`, `presence`, `query_list` |
+| `backup` | `dry_run`, `input`, `progress`, `retention`, `run`, `snapshots`, `source` |
+| `destination` | `connect`, `credentials`, `generic`, `input`, `known_hosts`, `local`, `probe`, `probe_classify`, `repo_identity`, `s3`, `setup`, `sftp`, `sftp_probe`, `types`, `update` |
+| `keys` | `files`, `flow`, `flow_ops`, `flow_types`, `list`, `password`, `recovery_kit`, `runner`, `secret_text`, `write_refusal` |
+| `process` | `bounded_command`, `child_guard`, `child_registry`, `hardening`, `pipe`, `watchdog` |
+| `restic` | `classify`, `command`, `command_kinds`, `exec`, `gate`, `install`, `redaction`, `release` |
+| `restore` | `plan`, `preview`, `target` |
+| `retention` | `form`, `policy`, `sim`, `timeline` |
+| `run` | `errors`, `history`, `log`, `model` |
+| `schedule` | `form`, `scheduler`, `types` |
+| `snapshot` | `delete`, `diff`, `find`, `list`, `ls`, `presence`, `query_list`, `types` |
 
 | Bereich | Module in `daemon/src/service/<bereich>/` |
 | --- | --- |
 | `backup` | `previews`, `runner` |
 | `destination` | `availability`, `connect`, `host_keys`, `update` |
 | `restore` | `preview`, `runner`, `snapshot_queries`, `snapshots` |
-| `run` | `errors`, `progress`, `supervision` |
-| `state` | `cache`, `summary` |
+| `run` | `progress`, `supervision` |
+| `state` | `cache`, `claims`, `ephemeral`, `summary` |
 
 In der GUI liegen die Modelle, Texte und QML-Dateien einer Seite im Ordner ihres Bereichs; die Grenze von drei Dateien zählt die QML-Dateien mit. Neben den Bereichen aus dem Glossar hat die GUI `window` (Hauptfenster, Kopfzeile, Fenster-Dialoge), `wizard` (Assistenten), `settings` (Einstellungen) und `shared` (Bausteine, die mehrere Seiten nutzen, und die Zeilen der Listenmodelle). Die Teile von `KesticApp` bleiben in `gui/src/backend/<modul>.rs`, weil sie private Felder und Helfer von `backend.rs` nutzen; `backend.rs` ist darum keine reine `mod`-Wurzel. Ein Bereich mit `–` hat keine Wurzel und enthält nur QML-Dateien. Die C++-Dateien der Smoke-Szenen liegen in `gui/src/smoke/` neben `smoke.rs`. Jede QML-Datei liegt in einem Bereich dieser Tabelle.
 
 | Bereich | Module in `gui/src/<bereich>/` |
 | --- | --- |
-| `backend` | `backups`, `daemon_call`, `destinations`, `forms`, `previews`, `restic_install`, `restore`, `revisions`, `schedules`, `state`, `system_settings`, `window` |
-| `backup` | `backups_model`, `dto_builders`, `retention_texts`, `retention_timeline_view`, `snapshots_model`, `summary_texts` |
+| `backend` | `backups`, `daemon_call`, `destinations`, `diagnostics`, `forms`, `handbook`, `previews`, `restic_install`, `restore`, `revisions`, `schedules`, `state`, `system_settings`, `window` |
+| `backup` | `backups_model`, `dto_builders`, `retention_texts`, `retention_timeline_view`, `summary_texts` |
 | `destination` | `destination_input`, `destinations_model` |
 | `overview` | `announcements`, `overall_text` |
 | `restore` | `restore_backups_model`, `restore_groups_model`, `restore_preview_model`, `restore_snapshots_model`, `snapshot_browse_model`, `snapshot_diff_model`, `snapshot_query`, `snapshot_search_model` |

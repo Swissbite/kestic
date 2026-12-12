@@ -289,20 +289,7 @@ pub fn parse_secret_get(args: &[String]) -> SecretGet<'_> {
 /// password), `rest`, `s3_access_key`, `s3_secret_key`, or `env_<VARIABLE>` for a secret
 /// variable of a destination of another kind.
 fn is_secret_name(name: &str) -> bool {
-    use crate::destination::credentials::{
-        SECRET_KIND_REST, SECRET_KIND_S3_ACCESS_KEY, SECRET_KIND_S3_SECRET_KEY,
-    };
-    use crate::destination::generic::validate_variable_name;
-    [
-        crate::restic::SECRET_KIND_REPO,
-        SECRET_KIND_REST,
-        SECRET_KIND_S3_ACCESS_KEY,
-        SECRET_KIND_S3_SECRET_KEY,
-    ]
-    .contains(&name)
-        || name
-            .strip_prefix("env_")
-            .is_some_and(|variable| validate_variable_name(variable).is_ok())
+    crate::secrets::SecretKind::parse(name).is_ok()
 }
 
 /// Checks that every argument is an option of `spec`. The argument after a valued option is its

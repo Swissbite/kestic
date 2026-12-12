@@ -97,6 +97,7 @@ ColumnLayout {
     function laneColor(lane) {
         return lane >= 0 && lane < lanes.length
             ? laneColors[lanes[lane].color % laneColors.length]
+            // qml-token-allow: V-05 Fallback color for out-of-range chart lane
             : Kirigami.Theme.disabledTextColor;
     }
 
@@ -226,6 +227,7 @@ ColumnLayout {
                     width: chart.plotWidth
                     y: parent.height - 1
                     height: 1
+                    // qml-token-allow: V-05 1 px chart grid divider line, not an active label
                     color: Kirigami.Theme.disabledTextColor
                     opacity: 0.4
                 }
@@ -475,6 +477,7 @@ ColumnLayout {
                     required property var modelData
                     width: ListView.view.width
                     focusPolicy: Qt.ClickFocus
+                    readonly property bool shownSelected: highlighted || down
                     text: modelData.time_text + " — " + modelData.detail
                     Accessible.name: text
 
@@ -486,16 +489,21 @@ ColumnLayout {
                         spacing: Kirigami.Units.smallSpacing
                         Kirigami.Icon {
                             source: listRow.modelData.keep ? "emblem-ok-symbolic" : "edit-delete-symbolic"
-                            color: listRow.modelData.keep ? Kirigami.Theme.positiveTextColor : Kirigami.Theme.negativeTextColor
+                            color: listRow.shownSelected
+                                ? Kirigami.Theme.highlightedTextColor
+                                : (listRow.modelData.keep ? Kirigami.Theme.positiveTextColor : Kirigami.Theme.negativeTextColor)
+                            selected: listRow.shownSelected
                             Layout.preferredWidth: Kirigami.Units.iconSizes.small
                             Layout.preferredHeight: Kirigami.Units.iconSizes.small
                         }
                         Controls.Label {
                             text: listRow.modelData.time_text
                             font: Kirigami.Theme.fixedWidthFont
+                            color: listRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                         }
                         Controls.Label {
                             text: listRow.modelData.detail
+                            color: listRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                             elide: Text.ElideRight
                             Layout.fillWidth: true
                         }

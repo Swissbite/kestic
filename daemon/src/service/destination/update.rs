@@ -13,247 +13,86 @@ use crate::service::destination::{
     destination_error_result, secret_error_result, test_failure, test_ok,
 };
 use crate::service::error::{
-    KesticServiceErr, map_destination_err, map_provider_err, map_secret_err, parse_setup_mode,
-    refuse_invalid_password,
+    KesticServiceErr, map_config_err, map_destination_err, map_provider_err, map_secret_err,
+    parse_setup_mode, password_problem_err, refuse_invalid_password,
 };
 use crate::service::state::summary::StatePublication;
 use crate::service::state::{DaemonCore, ResticDeps};
 use kestic_core::destination::credentials::BackendCredentials;
-use kestic_core::destination::repo_identity::{
-    RepositoryId, RepositoryMatch, connection_changed, decide, same_server,
+use kestic_core::destination::local::canonicalize_local_path;
+use kestic_core::destination::repo_identity::{RepositoryId, connection_changed};
+use kestic_core::destination::update::{
+    DestinationEditCheck, DestinationEditDeps, DestinationEditError, DestinationEditVerdict,
+    DestinationUpdatePasswordError, apply_destination_edit, check_edited_connection,
+    other_repository_detail, should_remember_repository_id, update_edits_connection,
+    validate_update_password,
 };
-use kestic_core::destination::{
-    DestinationError, DestinationSetupMode, RepoPasswordDelivery,
-    check_existing_repository_with_delivery, local, prepare_repository,
-};
-use kestic_core::model::{Destination, DestinationId, DestinationKind};
-use kestic_core::provider::{ResticProviderError, resolve_and_check};
+use kestic_core::destination::{DestinationSetupMode, prepare_repository};
+use kestic_core::model::{Destination, DestinationId, DestinationInput, DestinationKind};
+use kestic_core::provider::resolve_and_check_in;
 use kestic_core::restic::gate::ResticBinaryGate;
-use kestic_core::restic::{ResticRuntime, SECRET_KIND_REPO};
 use kestic_core::revision::revision_of;
-use kestic_core::secrets::{InMemorySecretStore, SecretError, SecretValue};
+use kestic_core::secrets::{SecretKind, SecretValue};
 use kestic_core::sync::LockUnpoisoned;
 use kestic_i18n::codes::{ConnectionTestCode, DestinationUpdateOutcome};
 use std::sync::{Arc, Mutex};
 
-/// Why an edited connection could not be checked.
-enum EditError {
-    /// A credential the backend needs is neither entered nor saved for this server: the variable
-    /// restic reads it from.
-    CredentialsRequired(String),
-    MissingRepoPassword,
-    NotWritable(String),
-    Secret(SecretError),
-    Restic(ResticProviderError),
-    Destination(DestinationError),
+fn edit_deps(deps: &ResticDeps) -> DestinationEditDeps<'_> {
+    DestinationEditDeps {
+        provider: &deps.provider,
+        kestic_binary: &deps.kestic_binary,
+        secret_store: deps.secret_store.as_ref(),
+        clock: deps.clock.as_ref(),
+        runtime_dir: deps.runtime_dir.as_deref(),
+        ssh_config: deps.ssh_config.as_deref(),
+        program_search_path: deps.program_search_path.as_deref(),
+    }
 }
 
-impl EditError {
-    fn into_test_result(self, clock: &dyn kestic_core::clock::Clock) -> ConnectionTestResultDto {
-        match self {
-            Self::CredentialsRequired(name) => {
-                test_failure(ConnectionTestCode::CredentialsRequired, name)
-            }
-            Self::MissingRepoPassword => {
-                test_failure(ConnectionTestCode::MissingPassword, String::new())
-            }
-            Self::NotWritable(detail) => test_failure(ConnectionTestCode::NotWritable, detail),
-            Self::Secret(err) => secret_error_result(err),
-            Self::Restic(err) => {
-                test_failure(ConnectionTestCode::ResticUnavailable, err.to_string())
-            }
-            Self::Destination(err) => destination_error_result(err, clock),
+fn edit_err_into_test_result(
+    err: DestinationEditError,
+    clock: &dyn kestic_core::clock::Clock,
+) -> ConnectionTestResultDto {
+    match err {
+        DestinationEditError::CredentialsRequired(name) => {
+            test_failure(ConnectionTestCode::CredentialsRequired, name)
         }
-    }
-
-    fn into_service_err(self) -> KesticServiceErr {
-        match self {
-            Self::CredentialsRequired(name) => KesticServiceErr::InvalidInput(format!(
-                "enter the backend credential `{name}` again for this server"
-            )),
-            Self::MissingRepoPassword => {
-                KesticServiceErr::InvalidInput("missing stored repository password".to_string())
-            }
-            Self::NotWritable(detail) => KesticServiceErr::NotWritable(detail),
-            Self::Secret(err) => map_secret_err(err),
-            Self::Restic(err) => map_provider_err(&err),
-            Self::Destination(err) => map_destination_err(err),
+        DestinationEditError::MissingRepoPassword => {
+            test_failure(ConnectionTestCode::MissingPassword, String::new())
         }
-    }
-}
-
-impl From<SecretError> for EditError {
-    fn from(err: SecretError) -> Self {
-        Self::Secret(err)
-    }
-}
-
-impl From<DestinationError> for EditError {
-    fn from(err: DestinationError) -> Self {
-        Self::Destination(err)
-    }
-}
-
-/// An edit of a saved destination to check.
-struct EditCheck<'a> {
-    saved: &'a Destination,
-    edited: &'a Destination,
-    /// Credentials entered in the form.
-    entered: BackendCredentials,
-    stored_id: Option<RepositoryId>,
-    deps: &'a ResticDeps,
-}
-
-/// A checked edit.
-enum EditVerdict {
-    /// The destination's own repository: the credentials to save and the repository ID to store.
-    Same {
-        credentials: BackendCredentials,
-        repository_id: RepositoryId,
-    },
-    /// Another repository, or none Kestic could compare with: the ID found at the edited
-    /// connection and the one Kestic knows, when it knows one.
-    Other {
-        found: RepositoryId,
-        expected: Option<RepositoryId>,
-    },
-}
-
-/// The credentials for the edited connection: the entered ones, completed with the saved ones
-/// only on the same server. Every credential the backend needs must be there; a REST password is
-/// needed only when one was saved for the previous server.
-fn edit_credentials(check: &EditCheck<'_>) -> Result<BackendCredentials, EditError> {
-    let store = check.deps.secret_store.as_ref();
-    let on_same_server = same_server(&check.saved.kind, &check.edited.kind);
-    let credentials = if on_same_server {
-        check.entered.clone().or_stored(check.edited, store)?
-    } else {
-        check.entered.clone()
-    };
-    let Some(missing) = credentials.first_missing(&check.edited.kind) else {
-        return Ok(credentials);
-    };
-    let required = match check.edited.kind {
-        DestinationKind::Rest { .. } => {
-            !on_same_server && !BackendCredentials::load_stored(check.saved, store)?.is_empty()
+        DestinationEditError::NotWritable(detail) => {
+            test_failure(ConnectionTestCode::NotWritable, detail)
         }
-        _ => true,
-    };
-    if required {
-        let name = check
-            .edited
-            .kind
-            .backend_secret_slots()
-            .into_iter()
-            .find(|slot| slot.kind == missing)
-            .map_or(missing, |slot| slot.env_name);
-        return Err(EditError::CredentialsRequired(name));
-    }
-    Ok(credentials)
-}
-
-/// A local folder Kestic is to write the next backups to must be writable.
-fn check_writable(kind: &DestinationKind) -> Result<(), EditError> {
-    let DestinationKind::Local { path } = kind else {
-        return Ok(());
-    };
-    local::probe_writable(path).map_err(|err| EditError::NotWritable(err.to_string()))
-}
-
-/// Checks the edited connection: the login, the saved repository password and the repository
-/// ID. Without a stored ID the saved address is read at the same time, so the check takes no
-/// longer than one connection test.
-fn check_edited_connection(check: &EditCheck<'_>) -> Result<EditVerdict, EditError> {
-    let credentials = edit_credentials(check)?;
-    let changed = connection_changed(&check.saved.kind, &check.edited.kind);
-    if changed && !check.saved.read_only {
-        check_writable(&check.edited.kind)?;
-    }
-    let delivery = if check.saved.password_via_env {
-        RepoPasswordDelivery::Env
-    } else {
-        RepoPasswordDelivery::Command
-    };
-    let store = check.deps.secret_store.as_ref();
-    let password = store
-        .get_secret(check.saved.id.as_str(), SECRET_KIND_REPO)?
-        .ok_or(EditError::MissingRepoPassword)?;
-    let resolved = resolve_and_check(&check.deps.provider).map_err(EditError::Restic)?;
-    let temp_store = InMemorySecretStore::new();
-    let runtime = ResticRuntime {
-        resolved: &resolved,
-        kestic_binary: &check.deps.kestic_binary,
-        secret_store: &temp_store,
-        clock: check.deps.clock.as_ref(),
-        cache_dir: None,
-        runtime_dir: check.deps.runtime_dir.as_deref(),
-        ssh_config: check.deps.ssh_config.as_deref(),
-    };
-    let read_edited = || {
-        check_existing_repository_with_delivery(
-            check.edited,
-            &password,
-            &credentials,
-            &runtime,
-            delivery,
-        )
-    };
-    if !changed {
-        // Another repository at the saved address (the folder was swapped) is not the
-        // destination's own; only creating a new repository in place replaces the known ID.
-        let repository_id = read_edited()?;
-        return Ok(match &check.stored_id {
-            Some(stored) if *stored != repository_id => EditVerdict::Other {
-                found: repository_id,
-                expected: Some(stored.clone()),
-            },
-            _ => EditVerdict::Same {
-                credentials,
-                repository_id,
-            },
-        });
-    }
-    let (found, known) = match &check.stored_id {
-        Some(stored) => (read_edited(), Some(stored.clone())),
-        None => {
-            let saved_credentials = BackendCredentials::load_stored(check.saved, store)?;
-            std::thread::scope(|scope| {
-                let at_saved = scope.spawn(|| {
-                    let saved_store = InMemorySecretStore::new();
-                    let saved_runtime = ResticRuntime {
-                        resolved: &resolved,
-                        kestic_binary: &check.deps.kestic_binary,
-                        secret_store: &saved_store,
-                        clock: check.deps.clock.as_ref(),
-                        cache_dir: None,
-                        runtime_dir: check.deps.runtime_dir.as_deref(),
-                        ssh_config: check.deps.ssh_config.as_deref(),
-                    };
-                    check_existing_repository_with_delivery(
-                        check.saved,
-                        &password,
-                        &saved_credentials,
-                        &saved_runtime,
-                        delivery,
-                    )
-                    .ok()
-                });
-                let found = read_edited();
-                (found, at_saved.join().ok().flatten())
-            })
+        DestinationEditError::Secret(err) => secret_error_result(err),
+        DestinationEditError::Restic(err) => {
+            test_failure(ConnectionTestCode::ResticUnavailable, err.to_string())
         }
-    };
-    let found = found?;
-    Ok(match decide(known.as_ref(), &found) {
-        RepositoryMatch::Same => EditVerdict::Same {
-            credentials,
-            repository_id: found,
-        },
-        RepositoryMatch::Other => EditVerdict::Other {
-            found,
-            expected: known,
-        },
-    })
+        DestinationEditError::Destination(err) => destination_error_result(err, clock),
+    }
+}
+
+fn edit_err_into_service_err(err: DestinationEditError) -> KesticServiceErr {
+    match err {
+        DestinationEditError::CredentialsRequired(name) => KesticServiceErr::InvalidInput(format!(
+            "enter the backend credential `{name}` again for this server"
+        )),
+        DestinationEditError::MissingRepoPassword => {
+            KesticServiceErr::InvalidInput("missing stored repository password".to_string())
+        }
+        DestinationEditError::NotWritable(detail) => KesticServiceErr::NotWritable(detail),
+        DestinationEditError::Secret(err) => map_secret_err(err),
+        DestinationEditError::Restic(err) => map_provider_err(&err),
+        DestinationEditError::Destination(err) => map_destination_err(err),
+    }
+}
+
+fn map_update_password_err(err: DestinationUpdatePasswordError) -> KesticServiceErr {
+    match err {
+        DestinationUpdatePasswordError::ContainsNul => {
+            KesticServiceErr::InvalidInput("repository password must not contain NUL".to_string())
+        }
+        DestinationUpdatePasswordError::InvalidPassword(problem) => password_problem_err(problem),
+    }
 }
 
 /// The connection test of an edit of the saved destination `saved` in mode `connect`; the
@@ -271,15 +110,15 @@ pub(super) fn test_edited_connection(
         .repository_id(&saved.id)
         .ok()
         .flatten();
-    let check = EditCheck {
+    let check = DestinationEditCheck {
         saved,
         edited,
         entered: backend.credentials(),
         stored_id: stored_id.clone(),
-        deps,
+        deps: edit_deps(deps),
     };
     match check_edited_connection(&check) {
-        Ok(EditVerdict::Same { repository_id, .. }) => {
+        Ok(DestinationEditVerdict::Same { repository_id, .. }) => {
             // Same means: equal to the stored ID, or none was stored yet. The version read at
             // an address that is not the saved one says nothing about the saved repository.
             if stored_id.is_none() || !connection_changed(&saved.kind, &edited.kind) {
@@ -287,11 +126,11 @@ pub(super) fn test_edited_connection(
             }
             test_ok()
         }
-        Ok(EditVerdict::Other { found, expected }) => test_failure(
+        Ok(DestinationEditVerdict::Other { found, expected }) => test_failure(
             ConnectionTestCode::OtherRepository,
             other_repository_detail(&found, expected.as_ref()),
         ),
-        Err(err) => err.into_test_result(deps.clock.as_ref()),
+        Err(err) => edit_err_into_test_result(err, deps.clock.as_ref()),
     }
 }
 
@@ -311,16 +150,10 @@ pub(super) fn remember_repository_id(
     if !configured {
         return;
     }
-    match guard.history.repository_id(&dest.id) {
-        Ok(None) => store_repository_id(&guard, dest, id),
-        Ok(Some(known))
-            if known == *id
-                && id.format_version().is_some()
-                && known.format_version() != id.format_version() =>
-        {
-            store_repository_id(&guard, dest, id);
-        }
-        _ => {}
+    if let Ok(stored) = guard.history.repository_id(&dest.id)
+        && should_remember_repository_id(stored.as_ref(), id)
+    {
+        store_repository_id(&guard, dest, id);
     }
 }
 
@@ -370,22 +203,20 @@ pub(crate) fn update_destination_unlocked(
     // Held for the whole call, so the app-managed restic is not replaced between its restic
     // processes.
     let _run_lease = ResticBinaryGate::global().read();
-    let updated: Destination = serde_json::from_str(dest_json)
+    let input: DestinationInput = serde_json::from_str(dest_json)
         .map_err(|e| KesticServiceErr::InvalidInput(format!("invalid destination JSON: {e}")))?;
+    let id = input
+        .id
+        .clone()
+        .ok_or_else(|| KesticServiceErr::InvalidInput("destination id is required".to_string()))?;
     let entered = BackendSecrets::parse(backend_secrets_json)
         .map_err(KesticServiceErr::InvalidInput)?
         .credentials();
-    updated
-        .validate_input()
+    let updated = input
+        .into_destination_with_id(id)
         .map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
     let setup_mode = parse_setup_mode(mode)?;
-    if setup_mode == DestinationSetupMode::InitNew {
-        refuse_invalid_password(repo_password)?;
-    } else if repo_password.contains('\0') {
-        return Err(KesticServiceErr::InvalidInput(
-            "repository password must not contain NUL".to_string(),
-        ));
-    }
+    validate_update_password(setup_mode, repo_password).map_err(map_update_password_err)?;
 
     let (saved, stored_id, deps, changed, _setup) = {
         let mut guard = shared.lock_unpoisoned();
@@ -399,8 +230,7 @@ pub(crate) fn update_destination_unlocked(
         guard.refuse_while_key_flow(&updated.id)?;
         guard.refuse_duplicate(&updated)?;
         let changed = connection_changed(&saved.kind, &updated.kind);
-        let edits_connection =
-            changed || !entered.is_empty() || setup_mode == DestinationSetupMode::InitNew;
+        let edits_connection = update_edits_connection(&saved, &updated, &entered, setup_mode);
         if edits_connection {
             guard.refuse_while_destination_active(&updated.id)?;
         }
@@ -438,15 +268,15 @@ pub(crate) fn update_destination_unlocked(
         }
         init_in_place(&updated, repo_password, &entered, &deps)?
     } else if changed || credentials_entered || verify_connection {
-        let check = EditCheck {
+        let check = DestinationEditCheck {
             saved: &saved,
             edited: &updated,
             entered,
             stored_id,
-            deps: &deps,
+            deps: edit_deps(&deps),
         };
-        match check_edited_connection(&check).map_err(EditError::into_service_err)? {
-            EditVerdict::Same {
+        match check_edited_connection(&check).map_err(edit_err_into_service_err)? {
+            DestinationEditVerdict::Same {
                 credentials,
                 repository_id,
             } => Accepted {
@@ -455,7 +285,9 @@ pub(crate) fn update_destination_unlocked(
                 repository_id: Some(repository_id),
                 new_repository: false,
             },
-            EditVerdict::Other { .. } => return other_repository(shared, &updated.id, revision),
+            DestinationEditVerdict::Other { .. } => {
+                return other_repository(shared, &updated.id, revision);
+            }
         }
     } else {
         Accepted {
@@ -498,15 +330,6 @@ pub(crate) fn update_destination_unlocked(
         DestinationUpdateOutcome::Saved,
         saved_revision,
     ))
-}
-
-/// The `detail` of `OtherRepository`: the short ID found, then the short ID expected, when
-/// Kestic knows one.
-fn other_repository_detail(found: &RepositoryId, expected: Option<&RepositoryId>) -> String {
-    match expected {
-        Some(expected) => format!("{} {}", found.short(), expected.short()),
-        None => found.short().to_string(),
-    }
 }
 
 /// `OtherRepository`: nothing is saved. Also here a destination changed or removed meanwhile is
@@ -567,10 +390,11 @@ fn refuse_stale_revision(saved: &Destination, revision: &str) -> Result<(), Kest
 impl DaemonCore {
     /// Refuses `dest` when another destination uses its location.
     fn refuse_duplicate(&self, dest: &Destination) -> Result<(), KesticServiceErr> {
-        match self
-            .config
-            .find_duplicate_destination(&dest.kind, Some(&dest.id))
-        {
+        match self.config.find_duplicate_destination_with(
+            &dest.kind,
+            Some(&dest.id),
+            canonicalize_local_path,
+        ) {
             Some(existing) => Err(KesticServiceErr::DuplicateLocation(existing.name.clone())),
             None => Ok(()),
         }
@@ -588,7 +412,7 @@ fn init_in_place(
     let store = deps.secret_store.as_ref();
     let password = if repo_password.is_empty() {
         let stored = store
-            .get_secret(dest.id.as_str(), SECRET_KIND_REPO)
+            .get_secret(&dest.id, &SecretKind::Repo)
             .map_err(map_secret_err)?
             .ok_or_else(|| {
                 KesticServiceErr::InvalidInput("missing stored repository password".to_string())
@@ -611,7 +435,8 @@ fn init_in_place(
             "missing backend credential `{kind}`"
         )));
     }
-    let resolved = resolve_and_check(&deps.provider).map_err(|e| map_provider_err(&e))?;
+    let resolved = resolve_and_check_in(&deps.provider, deps.program_search_path.as_deref())
+        .map_err(|e| map_provider_err(&e))?;
     let prepared = prepare_repository(
         dest,
         DestinationSetupMode::InitNew,
@@ -623,7 +448,7 @@ fn init_in_place(
     // The new repository opens only with this password.
     if !repo_password.is_empty() {
         store
-            .set_secret(dest.id.as_str(), SECRET_KIND_REPO, &password)
+            .set_secret(&dest.id, &SecretKind::Repo, &password)
             .map_err(map_secret_err)?;
     }
     Ok(Accepted {
@@ -658,17 +483,11 @@ fn save_update(
     // own and keeps its saved value. The recovery kit belongs to the repository: it is kept for
     // the same repository at a new address and dropped for one created anew.
     let mut updated = updated;
-    let current = &guard.config.destinations[idx];
-    updated.maintenance = current.maintenance.clone();
-    if accepted.new_repository {
-        updated.clear_recovery_kit();
-        updated.read_only = false;
-        updated.password_via_env = false;
-    } else {
-        updated.take_recovery_kit_from(current);
-        updated.read_only = current.read_only;
-        updated.password_via_env = current.password_via_env;
-    }
+    apply_destination_edit(
+        &guard.config.destinations[idx],
+        &mut updated,
+        accepted.new_repository,
+    );
     guard.refuse_while_restoring(&updated.id)?;
     guard.refuse_while_key_flow(&updated.id)?;
     if connection_changed(&saved.kind, &updated.kind)
@@ -677,14 +496,14 @@ fn save_update(
     {
         guard.refuse_while_destination_active(&updated.id)?;
     }
-    guard.refuse_duplicate(&updated)?;
+    let mut next = guard.config.clone();
+    next.update_destination_with(updated.clone(), canonicalize_local_path)
+        .map_err(map_config_err)?;
     let store = Arc::clone(&guard.secret_store);
     let previous = accepted
         .credentials
         .persist(&updated, store.as_ref())
         .map_err(map_secret_err)?;
-    let mut next = guard.config.clone();
-    next.destinations[idx] = updated.clone();
     if let Err(err) = guard.persist_config(next) {
         previous.restore(store.as_ref());
         return Err(err);

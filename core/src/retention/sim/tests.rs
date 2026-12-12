@@ -102,7 +102,7 @@ fn ac_m6_29_1_example_keeps_by_rule() {
 fn ac_m6_29_1_period_rules_cut_strictly() {
     let now = zurich(2026, 11, 29, 12);
     let policy = RetentionPolicy {
-        keep_within_daily: Some("7d".to_string()),
+        keep_within_daily: Some(ResticDuration::parse("7d").expect("7d")),
         ..RetentionPolicy::empty()
     };
     let snaps = apply_policy(&daily_backups(&now, 30), &policy);
@@ -141,10 +141,10 @@ fn ac_m6_29_1_period_months_roll_over_like_restic() {
         "2026-03-29"
     );
     assert_eq!(
-        ResticDuration::parse("1y6m").map(|d| d.to_string()),
+        ResticDuration::parse("1y6m").ok().map(|d| d.to_string()),
         Some("1y6m".to_string())
     );
-    assert_eq!(ResticDuration::parse("30x"), None);
+    assert!(ResticDuration::parse("30x").is_err());
 }
 
 /// AC-M6-29-1 (a): a rule by count with counts left also keeps the oldest snapshot, as restic
@@ -185,7 +185,7 @@ fn ac_m6_29_1_oldest_and_unlimited_like_restic() {
 #[test]
 fn ac_m6_29_1_rules_of_policy_and_reasons() {
     let policy = RetentionPolicy {
-        keep_within_weekly: Some("6m".to_string()),
+        keep_within_weekly: Some(ResticDuration::parse("6m").expect("6m")),
         keep_last: Some(KeepCount::Count(3)),
         ..RetentionPolicy::standard()
     };
@@ -227,7 +227,7 @@ fn ac_m6_29_1_period_rules_keep_the_oldest_like_restic() {
         zurich(2026, 11, 10, 12),
     ];
     let policy = RetentionPolicy {
-        keep_within_yearly: Some("1y".to_string()),
+        keep_within_yearly: Some(ResticDuration::parse("1y").expect("1y")),
         ..RetentionPolicy::empty()
     };
     let snaps = apply_policy(&times, &policy);
@@ -273,7 +273,7 @@ fn ac_m6_29_1_cutoff_in_the_repeated_hour_and_out_of_range() {
     let huge = ResticDuration::parse("9223372036854775807y").expect("parses like restic");
     assert_eq!(huge.before(&latest), None, "an unreachable cutoff");
     let policy = RetentionPolicy {
-        keep_within: Some("9223372036854775807y".to_string()),
+        keep_within: Some(huge),
         ..RetentionPolicy::empty()
     };
     let snaps = apply_policy(&daily_backups(&latest, 10), &policy);

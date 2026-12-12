@@ -1,0 +1,37 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+set -e
+
+is_unmodified_managed_file() {
+    [ -f "$1" ] && [ ! -L "$1" ] || return 1
+    cmp -s "$1" - <<'EOF'
+# Managed by kestic package (debconf: kestic/add-apt-source)
+Types: deb
+URIs: https://swissbite.github.io/kestic/apt
+Suites: stable
+Components: main
+Architectures: amd64
+Signed-By: /usr/share/keyrings/kestic-archive-keyring.gpg
+EOF
+}
+
+parent_has_symlink() {
+    [ -L "${1}/etc" ] || [ -L "${1}/etc/apt" ] || [ -L "${1}/etc/apt/sources.list.d" ]
+}
+
+if [ "${1:-}" = "purge" ]; then
+    root="${DPKG_ROOT:-}"
+    sources_file="${root}/etc/apt/sources.list.d/kestic.sources"
+    if ! parent_has_symlink "$root" && is_unmodified_managed_file "$sources_file"; then
+        rm -f "$sources_file"
+    fi
+    if [ -e /usr/share/debconf/confmodule ]; then
+        . /usr/share/debconf/confmodule
+        db_purge || true
+        db_stop || true
+    fi
+fi
+
+exit 0

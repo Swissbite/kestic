@@ -9,9 +9,10 @@ use crate::mount::{
     MountInspector, normalize_lexical_path, parse_mountinfo, resolve_mount_for_path,
 };
 use kestic_i18n::codes::ConnectionNoteCode;
+use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use thiserror::Error;
 
 /// Filesystem types of CIFS/SMB mounts in `/proc/self/mountinfo`.
@@ -40,23 +41,93 @@ pub(crate) fn kio_address_scheme(text: &str) -> Option<&str> {
     (valid && !scheme.eq_ignore_ascii_case("file")).then_some(scheme)
 }
 
+fn is_valid_display_host(host_part: &str) -> bool {
+    if host_part.is_empty() || !host_part.bytes().any(|b| b.is_ascii_alphanumeric()) {
+        return false;
+    }
+    if host_part.starts_with('[') {
+        let valid_inner = |inner: &str| {
+            !inner.is_empty()
+                && inner
+                    .chars()
+                    .all(|c| c.is_ascii_hexdigit() || matches!(c, ':' | '.' | '%' | '_' | '-'))
+        };
+        if let Some(inner) = host_part
+            .strip_prefix('[')
+            .and_then(|s| s.strip_suffix(']'))
+        {
+            return valid_inner(inner);
+        }
+        return host_part.split_once("]:").is_some_and(|(h, p)| {
+            h.len() > 1 && !p.is_empty() && !p.contains('/') && valid_inner(&h[1..])
+        });
+    }
+    if let Some((host, port)) = host_part.split_once(':') {
+        !host.is_empty()
+            && host
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+            && !port.is_empty()
+            && port.bytes().all(|b| b.is_ascii_digit())
+    } else {
+        host_part
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+    }
+}
+
+fn find_last_display_host_at(rest: &str) -> Option<usize> {
+    let mut best = None;
+    for (rel, _) in rest.match_indices('@') {
+        let after = &rest[rel + 1..];
+        let host_end = after.find(['/', '?', '#']).unwrap_or(after.len());
+        if is_valid_display_host(&after[..host_end]) {
+            best = Some(rel);
+        }
+    }
+    best
+}
+
 /// `address` without user name and password (`smb://user:pw@nas/x` → `smb://nas/x`), so it can
 /// be shown in a message.
 pub(crate) fn address_for_display(address: &str) -> String {
-    let Some((scheme, rest)) = address.split_once("://") else {
+    let (prefix, rest) = if let Some((scheme, rest)) = address.split_once("://") {
+        (format!("{scheme}://"), rest)
+    } else if let Some(scheme) = kio_address_scheme(address)
+        && let Some(after_colon) = address.get(scheme.len() + 1..)
+    {
+        let slashes = after_colon.bytes().take_while(|&b| b == b'/').count();
+        (
+            format!("{scheme}:{}", &after_colon[..slashes]),
+            &after_colon[slashes..],
+        )
+    } else {
         return address.to_string();
     };
-    let authority_end = rest.find('/').unwrap_or(rest.len());
-    if let Some(at) = rest[..authority_end].rfind('@') {
-        return format!("{scheme}://{}", &rest[at + 1..]);
-    }
-    // A password may contain `/`: `user:pa/ss@nas/x`.
-    match rest.find('@') {
-        Some(at) if rest[..authority_end].contains(':') => {
-            format!("{scheme}://{}", &rest[at + 1..])
+    let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let authority = &rest[..authority_end];
+    if authority.starts_with('[')
+        && let Some(close) = authority.find(']')
+        && !authority.contains('@')
+    {
+        let inner = &authority[1..close];
+        let tail = &authority[close + 1..];
+        let valid_port = tail.is_empty()
+            || tail
+                .strip_prefix(':')
+                .is_some_and(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()));
+        if inner.contains(':') && valid_port {
+            return address.to_string();
         }
-        _ => address.to_string(),
     }
+    if authority.contains(':') {
+        if let Some(at) = find_last_display_host_at(rest).or_else(|| rest.rfind('@')) {
+            return format!("{prefix}{}", &rest[at + 1..]);
+        }
+    } else if let Some(at) = authority.rfind('@') {
+        return format!("{prefix}{}", &rest[at + 1..]);
+    }
+    address.to_string()
 }
 
 /// Local folder for the URL or path the folder dialog returns: a `file://` URL becomes its
@@ -101,7 +172,7 @@ pub fn folder_dialog_start(current: &str, home: &Path) -> String {
 
 /// `path` as a `file://` URL; every byte but the unreserved characters and `/` is
 /// percent-encoded.
-fn file_url(path: &Path) -> String {
+pub fn file_url(path: &Path) -> String {
     let mut url = String::from("file://");
     for &byte in path.as_os_str().as_bytes() {
         if byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b'-' | b'.' | b'_' | b'~') {
@@ -141,6 +212,79 @@ fn percent_decode(text: &str) -> Vec<u8> {
         }
     }
     out
+}
+
+const MAX_SYMLINK_HOPS: usize = 40;
+
+enum OwnedComponent {
+    Prefix(OsString),
+    RootDir,
+    CurDir,
+    ParentDir,
+    Normal(OsString),
+}
+
+fn push_path_components_front(queue: &mut VecDeque<OwnedComponent>, path: &Path) {
+    let owned: Vec<OwnedComponent> = path
+        .components()
+        .map(|comp| match comp {
+            Component::Prefix(p) => OwnedComponent::Prefix(p.as_os_str().to_os_string()),
+            Component::RootDir => OwnedComponent::RootDir,
+            Component::CurDir => OwnedComponent::CurDir,
+            Component::ParentDir => OwnedComponent::ParentDir,
+            Component::Normal(n) => OwnedComponent::Normal(n.to_os_string()),
+        })
+        .collect();
+    for item in owned.into_iter().rev() {
+        queue.push_front(item);
+    }
+}
+
+/// Normalizes a local repository path by resolving symlinks component-by-component (including
+/// dangling symlinks and symlinks before missing trailing segments) and normalizing `.`/`..`.
+pub fn canonicalize_local_path(path: &Path) -> PathBuf {
+    if let Ok(canon) = std::fs::canonicalize(path) {
+        return canon;
+    }
+
+    let mut cur = PathBuf::new();
+    let mut queue = VecDeque::new();
+    push_path_components_front(&mut queue, path);
+    let mut hops = 0usize;
+
+    while let Some(comp) = queue.pop_front() {
+        match comp {
+            OwnedComponent::Prefix(p) => cur.push(p),
+            OwnedComponent::RootDir => {
+                cur.clear();
+                cur.push(Path::new("/"));
+            }
+            OwnedComponent::CurDir => {}
+            OwnedComponent::ParentDir => {
+                if matches!(cur.components().next_back(), Some(Component::Normal(_))) {
+                    cur.pop();
+                } else if !cur.has_root() {
+                    cur.push("..");
+                }
+            }
+            OwnedComponent::Normal(name) => {
+                cur.push(name);
+                if let Ok(canon) = std::fs::canonicalize(&cur) {
+                    cur = canon;
+                } else if hops < MAX_SYMLINK_HOPS
+                    && let Ok(target) = std::fs::read_link(&cur)
+                {
+                    hops += 1;
+                    cur.pop();
+                    if target.is_absolute() {
+                        cur.clear();
+                    }
+                    push_path_components_front(&mut queue, &target);
+                }
+            }
+        }
+    }
+    cur
 }
 
 /// Whether Kestic can create files in the folder `path`: it creates and removes an empty file
@@ -264,6 +408,15 @@ mod tests {
         assert_eq!(
             local_path_from_dialog_url("file://nas/share"),
             Err(NotALocalPath("file://nas/share".to_string()))
+        );
+    }
+
+    /// AC-M7-496-1 (a): encodes special path characters into RFC 3986 `file://` URLs.
+    #[test]
+    fn file_url_encodes_special_characters() {
+        assert_eq!(
+            file_url(Path::new("/home/user/Restored/My Folder #1/äöü?100%")),
+            "file:///home/user/Restored/My%20Folder%20%231/%C3%A4%C3%B6%C3%BC%3F100%25"
         );
     }
 

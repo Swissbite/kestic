@@ -51,6 +51,8 @@ const WINDOW_VALUED: &[&str] = &[
     "--smoke-layout",
     #[cfg(feature = "test-harness")]
     "--smoke-lang",
+    #[cfg(feature = "test-harness")]
+    "--fake-now",
 ];
 
 /// Options of the background service: `--autostart` from the session's autostart entry.
@@ -91,6 +93,8 @@ const DAEMON_VALUED: &[&str] = &[
     "--icon-theme-path",
     #[cfg(feature = "test-harness")]
     "--simulate-status",
+    #[cfg(feature = "test-harness")]
+    "--fake-now",
 ];
 
 /// Qt reads its own options from the window's command line, the prefixed ones carry their value

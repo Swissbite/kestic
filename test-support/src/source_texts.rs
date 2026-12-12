@@ -100,3 +100,80 @@ pub fn production_source(file: &Path) -> String {
         src
     }
 }
+
+/// Returns spans in `text` quoted with ASCII apostrophes `'...'`: an apostrophe that does not
+/// follow a letter or digit opens, the next apostrophe that is not followed by a letter or digit
+/// closes.
+pub fn ascii_quoted(text: &str) -> Vec<String> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut found = Vec::new();
+    let mut i = 0;
+    while i < chars.len() {
+        let opens = chars[i] == '\''
+            && (i == 0 || !chars[i - 1].is_alphanumeric())
+            && chars.get(i + 1).is_some_and(|c| !c.is_whitespace());
+        if opens {
+            let close = (i + 1..chars.len()).find(|&j| {
+                chars[j] == '\''
+                    && (chars.get(j + 1).is_none_or(|c| !c.is_alphanumeric())
+                        || (chars.get(j + 1) == Some(&'s')
+                            && chars.get(j + 2).is_none_or(|c| !c.is_alphanumeric())))
+            });
+            if let Some(j) = close {
+                found.push(chars[i..=j].iter().collect());
+                i = j + 1;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    found
+}
+
+/// Every QML file under `<workspace>/gui/src`, sorted by `(file_name, source)`.
+pub fn qml_files(workspace: &Path) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> =
+        crate::workspace::files_with_ext(&workspace.join("gui/src"), "qml")
+            .into_iter()
+            .map(|p| {
+                (
+                    p.file_name()
+                        .expect("file name")
+                        .to_string_lossy()
+                        .into_owned(),
+                    fs::read_to_string(&p).expect("read qml"),
+                )
+            })
+            .collect();
+    out.sort();
+    out
+}
+
+/// The lines of the QML block that opens on line `start` (balanced by `{` / `}`).
+pub fn qml_block(lines: &[&str], start: usize) -> Vec<String> {
+    let (mut opened, mut closed) = (0usize, 0usize);
+    let mut out = Vec::new();
+    for line in &lines[start..] {
+        opened += line.matches('{').count();
+        closed += line.matches('}').count();
+        out.push((*line).to_string());
+        if closed >= opened {
+            break;
+        }
+    }
+    out
+}
+
+/// The lines of a QML `block` at its own brace depth (without nested items).
+pub fn qml_own_lines(block: &[String]) -> Vec<String> {
+    let (mut opened, mut closed) = (0usize, 0usize);
+    let mut out = Vec::new();
+    for line in block {
+        if opened == closed + 1 {
+            out.push(line.clone());
+        }
+        opened += line.matches('{').count();
+        closed += line.matches('}').count();
+    }
+    out
+}

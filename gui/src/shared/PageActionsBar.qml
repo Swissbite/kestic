@@ -55,8 +55,13 @@ Controls.ToolBar {
             objectName: "pageActionsToolBar"
             overflowIconName: "overflow-menu-symbolic"
             visible: bar.actionsShown
-            Layout.fillWidth: !bar.leadingShown
-            Layout.preferredWidth: bar.leadingShown ? implicitWidth : -1
+            // ToolBarLayout's maximumContentWidth omits the overflow button when an AlwaysHide
+            // action is present; reserve space for ⋮ so visible actions do not overflow early.
+            readonly property real fullWidth: maximumContentWidth + Kirigami.Units.gridUnit * 2
+            Layout.fillWidth: true
+            Layout.minimumWidth: Kirigami.Units.gridUnit * 2
+            Layout.preferredWidth: bar.leadingShown ? fullWidth : -1
+            Layout.maximumWidth: bar.leadingShown ? fullWidth : Number.POSITIVE_INFINITY
             actions: bar.ownerPage ? bar.ownerPage.actions : []
             alignment: bar.atBottom ? Qt.AlignCenter : Qt.AlignRight
             display: bar.atBottom ? Controls.Button.TextUnderIcon : Controls.Button.TextBesideIcon

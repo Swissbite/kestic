@@ -4,7 +4,7 @@
 //! Plays a retention policy on a list of snapshot times the way `restic forget` does, without a
 //! repository: which snapshots stay and why.
 
-use crate::retention::{ForgetReason, KeepCount, RetentionPeriod, RetentionPolicy};
+use crate::retention::{ForgetReason, KeepCount, ResticDuration, RetentionPeriod, RetentionPolicy};
 use jiff::civil::Date;
 use jiff::{Span, ZonedDateTime};
 use serde::Serialize;
@@ -108,21 +108,17 @@ impl RetentionRule {
         .filter(|count| *count != KeepCount::Count(0))
     }
 
-    /// The duration of a rule by period in `policy`; `None` when it is off, keeps by count or
-    /// is not a duration restic reads.
+    /// The duration of a rule by period in `policy`; `None` when it is off or keeps by count.
     pub fn duration_in(self, policy: &RetentionPolicy) -> Option<ResticDuration> {
-        let raw = match self {
-            Self::KeepWithin => &policy.keep_within,
-            Self::KeepWithinHourly => &policy.keep_within_hourly,
-            Self::KeepWithinDaily => &policy.keep_within_daily,
-            Self::KeepWithinWeekly => &policy.keep_within_weekly,
-            Self::KeepWithinMonthly => &policy.keep_within_monthly,
-            Self::KeepWithinYearly => &policy.keep_within_yearly,
-            _ => &None,
-        };
-        raw.as_deref()
-            .and_then(ResticDuration::parse)
-            .filter(|d| !d.is_zero())
+        match self {
+            Self::KeepWithin => policy.keep_within,
+            Self::KeepWithinHourly => policy.keep_within_hourly,
+            Self::KeepWithinDaily => policy.keep_within_daily,
+            Self::KeepWithinWeekly => policy.keep_within_weekly,
+            Self::KeepWithinMonthly => policy.keep_within_monthly,
+            Self::KeepWithinYearly => policy.keep_within_yearly,
+            _ => None,
+        }
     }
 
     /// The rules that are on in `policy`, from the finest to the coarsest.
@@ -134,62 +130,22 @@ impl RetentionRule {
     }
 }
 
-/// A duration of a `--keep-within*` rule as restic reads it (`1y6m`, `30d`, `48h`).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct ResticDuration {
-    pub(super) years: i64,
-    pub(super) months: i64,
-    pub(super) days: i64,
-    pub(super) hours: i64,
-}
-
 impl ResticDuration {
-    /// Reads `raw` like restic: number and unit, repeated; a later chunk of the same unit
-    /// replaces the earlier one. `None` for anything else.
-    fn parse(raw: &str) -> Option<Self> {
-        let mut d = Self::default();
-        let mut rest = raw.trim();
-        if rest.is_empty() {
-            return None;
-        }
-        while !rest.is_empty() {
-            let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
-            if digits == 0 {
-                return None;
-            }
-            let num: i64 = rest[..digits].parse().ok()?;
-            let unit = rest[digits..].chars().next()?;
-            match unit {
-                'y' => d.years = num,
-                'm' => d.months = num,
-                'd' => d.days = num,
-                'h' => d.hours = num,
-                _ => return None,
-            }
-            rest = &rest[digits + 1..];
-        }
-        Some(d)
-    }
-
-    fn is_zero(&self) -> bool {
-        *self == Self::default()
-    }
-
     /// The moment this duration before `latest`, computed like restic: the calendar parts as
     /// Go's `AddDate` (an overflowing day rolls into the next month), then the hours.
     pub(super) fn before(&self, latest: &ZonedDateTime) -> Option<ZonedDateTime> {
         let dt = latest.datetime();
         let months = (i64::from(dt.year()) * 12 + i64::from(dt.month()) - 1)
-            .checked_sub(self.years.checked_mul(12)?)?
-            .checked_sub(self.months)?;
+            .checked_sub(self.years().checked_mul(12)?)?
+            .checked_sub(self.months())?;
         let year = i16::try_from(months.div_euclid(12)).ok()?;
         let month = i8::try_from(months.rem_euclid(12) + 1).ok()?;
         let first = Date::new(year, month, 1).ok()?;
-        let days = (i64::from(dt.day()) - 1).checked_sub(self.days)?;
+        let days = (i64::from(dt.day()) - 1).checked_sub(self.days())?;
         let date = first.checked_add(Span::new().try_days(days).ok()?).ok()?;
         let calendar = go_local_time(date.to_datetime(dt.time()), latest.time_zone())?;
         calendar
-            .checked_sub(Span::new().try_hours(self.hours).ok()?)
+            .checked_sub(Span::new().try_hours(self.hours()).ok()?)
             .ok()
     }
 }
@@ -201,23 +157,6 @@ fn go_local_time(dt: jiff::civil::DateTime, tz: &jiff::tz::TimeZone) -> Option<Z
     match ambiguous.offset() {
         jiff::tz::AmbiguousOffset::Fold { .. } => ambiguous.later().ok(),
         _ => ambiguous.compatible().ok(),
-    }
-}
-
-impl std::fmt::Display for ResticDuration {
-    /// As restic writes it in its reasons: the parts that are not zero (`1y6m`, `30d`).
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        for (value, unit) in [
-            (self.years, 'y'),
-            (self.months, 'm'),
-            (self.days, 'd'),
-            (self.hours, 'h'),
-        ] {
-            if value != 0 {
-                write!(f, "{value}{unit}")?;
-            }
-        }
-        Ok(())
     }
 }
 

@@ -210,9 +210,9 @@ jobs:
           key: ${{ steps.setup.outputs.build-cache-key }}
 
   # Parts by nextest test group (.config/nextest.toml); the two large groups are
-  # split (`--partition count`): heavy-integration in halves, gui-smoke, whose
-  # tests run longest, in quarters. `unit` takes every test outside both
-  # groups, so a new test always runs somewhere; deb-check takes the .deb tests.
+  # split (`--partition count`) in quarters (heavy-integration and gui-smoke).
+  # `unit` takes every test outside both groups, so a new test always runs
+  # somewhere; deb-check takes the .deb tests.
   test:
     name: test (${{ matrix.part }})
     needs: [ci-image, scope, build]
@@ -229,13 +229,19 @@ jobs:
           # once, clearly. The integration parts therefore leave them out.
           - part: unit
             first: package(kestic-test-support)
-            filter: not (group(gui-smoke) | group(heavy-integration) | binary(m0_s05_deb_packaging))
+            filter: not (group(gui-smoke) | group(heavy-integration) | test(/^m0_s05_deb_packaging::/))
           - part: integration-1
             filter: group(heavy-integration) & not package(kestic-test-support)
-            partition: count:1/2
+            partition: count:1/4
           - part: integration-2
             filter: group(heavy-integration) & not package(kestic-test-support)
-            partition: count:2/2
+            partition: count:2/4
+          - part: integration-3
+            filter: group(heavy-integration) & not package(kestic-test-support)
+            partition: count:3/4
+          - part: integration-4
+            filter: group(heavy-integration) & not package(kestic-test-support)
+            partition: count:4/4
           - part: gui-1
             filter: group(gui-smoke)
             partition: count:1/4
@@ -272,7 +278,9 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: smoke-artifacts-${{ matrix.part }}
-          path: target/smoke-artifacts/*.png
+          path: |
+            target/smoke-artifacts/*.png
+            target/smoke-artifacts/*.json
           overwrite: true
           if-no-files-found: error
 
@@ -297,7 +305,7 @@ jobs:
           name: kestic-deb
           path: target/debian
       - run: chmod a+r "$RUNNER_TEMP/$ARCHIVE_NAME" && chown -R kesticci:kesticci target
-      - run: .github/scripts/ci-just.sh _nextest-from-archive "$RUNNER_TEMP/$ARCHIVE_NAME" 'binary(m0_s05_deb_packaging)'
+      - run: .github/scripts/ci-just.sh _nextest-from-archive "$RUNNER_TEMP/$ARCHIVE_NAME" 'test(/^m0_s05_deb_packaging::/)'
 
   # The tests that read the specification (ci-scope.sh spec-tests), built on
   # their own, for a pull request that changes docs/spec/ but no code.
@@ -321,14 +329,17 @@ jobs:
     if: always()
     needs: [ci-image, scope, checks, clippy, build, release, test, deb-check, spec-tests]
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-          sparse-checkout: .github/scripts
+          sparse-checkout: |
+            .github/scripts
+            scripts/smoke-gallery.py
       # One artifact with all screenshots, as pages.yml expects. Download and
       # upload again (instead of merging) so that re-running failed jobs works.
       - name: Download GUI smoke screenshots
@@ -338,12 +349,38 @@ jobs:
           pattern: smoke-artifacts-*
           merge-multiple: true
           path: smoke-artifacts
+      - name: Download baseline smoke artifacts for advisory PR diff
+        if: needs.test.result != 'skipped' && github.event_name == 'pull_request'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          base_run="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow verify.yml --branch "$BASE_REF" --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
+          if [ -n "$base_run" ]; then
+            gh run download "$base_run" --repo "$GITHUB_REPOSITORY" --name smoke-artifacts --dir baseline-smoke-artifacts
+          fi
+      - name: Generate static HTML gallery and advisory diff
+        if: needs.test.result != 'skipped'
+        continue-on-error: true
+        timeout-minutes: 3
+        run: |
+          if [ -d baseline-smoke-artifacts ]; then
+            python3 scripts/smoke-gallery.py smoke-artifacts --baseline baseline-smoke-artifacts --timeout-seconds 90
+          else
+            python3 scripts/smoke-gallery.py smoke-artifacts
+          fi
       - name: Upload all GUI smoke screenshots
         if: needs.test.result != 'skipped'
         uses: actions/upload-artifact@v7
         with:
           name: smoke-artifacts
-          path: smoke-artifacts/*.png
+          path: |
+            smoke-artifacts/*.png
+            smoke-artifacts/*.json
+            smoke-artifacts/index.html
+            smoke-artifacts/changed-screenshots.txt
+            smoke-artifacts/diffs/**
           overwrite: true
           if-no-files-found: error
       - name: All jobs succeeded

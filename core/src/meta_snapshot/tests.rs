@@ -9,6 +9,10 @@ const DAILY: &str = "11111111111111111111111111111111111111111111111111111111111
 const RECOVERY: &str = "2222222222222222222222222222222222222222222222222222222222222222";
 const OTHER: &str = "3333333333333333333333333333333333333333333333333333333333333333";
 
+fn key_id(raw: &str) -> KeyId {
+    KeyId::parse(raw).expect("key id")
+}
+
 fn keys(current: &str, ids: &[&str]) -> KeyList {
     let entries: Vec<String> = ids
         .iter()
@@ -34,21 +38,27 @@ fn backup() -> Backup {
 #[test]
 fn keys_name_daily_and_recovery_key() {
     let k = MetaKeys::from_key_list(&keys(DAILY, &[DAILY, RECOVERY]), Some(RECOVERY));
-    assert_eq!(k.daily_key_id.as_deref(), Some(DAILY));
-    assert_eq!(k.recovery_key_id.as_deref(), Some(RECOVERY));
+    assert_eq!(k.daily_key_id.as_ref().map(KeyId::as_str), Some(DAILY));
+    assert_eq!(
+        k.recovery_key_id.as_ref().map(KeyId::as_str),
+        Some(RECOVERY)
+    );
 }
 
 #[test]
 fn keys_opened_with_recovery_passphrase_name_no_daily_key() {
     let k = MetaKeys::from_key_list(&keys(RECOVERY, &[DAILY, RECOVERY]), Some(RECOVERY));
     assert_eq!(k.daily_key_id, None);
-    assert_eq!(k.recovery_key_id.as_deref(), Some(RECOVERY));
+    assert_eq!(
+        k.recovery_key_id.as_ref().map(KeyId::as_str),
+        Some(RECOVERY)
+    );
 }
 
 #[test]
 fn keys_skip_a_recorded_recovery_key_that_is_gone() {
     let k = MetaKeys::from_key_list(&keys(DAILY, &[DAILY]), Some(RECOVERY));
-    assert_eq!(k.daily_key_id.as_deref(), Some(DAILY));
+    assert_eq!(k.daily_key_id.as_ref().map(KeyId::as_str), Some(DAILY));
     assert_eq!(k.recovery_key_id, None);
 }
 
@@ -92,8 +102,8 @@ fn old_daily_key_is_a_listed_daily_key_that_is_not_current() {
     let doc = MetaDocument::new(
         &b,
         MetaKeys {
-            daily_key_id: Some(DAILY.into()),
-            recovery_key_id: Some(RECOVERY.into()),
+            daily_key_id: Some(key_id(DAILY)),
+            recovery_key_id: Some(key_id(RECOVERY)),
         },
     );
     let listed = keys(RECOVERY, &[DAILY, RECOVERY, OTHER]);
@@ -111,15 +121,15 @@ fn old_daily_key_is_never_a_key_named_as_recovery_key() {
     let written_with_recovery_key = MetaDocument::new(
         &b,
         MetaKeys {
-            daily_key_id: Some(RECOVERY.into()),
+            daily_key_id: Some(key_id(RECOVERY)),
             recovery_key_id: None,
         },
     );
     let written_with_daily_key = MetaDocument::new(
         &b,
         MetaKeys {
-            daily_key_id: Some(DAILY.into()),
-            recovery_key_id: Some(RECOVERY.into()),
+            daily_key_id: Some(key_id(DAILY)),
+            recovery_key_id: Some(key_id(RECOVERY)),
         },
     );
     let listed = keys(DAILY, &[DAILY, RECOVERY]);
@@ -141,8 +151,8 @@ fn old_daily_key_requires_current_to_be_recovery_key() {
     let doc_with_kit = MetaDocument::new(
         &b,
         MetaKeys {
-            daily_key_id: Some(OTHER.into()),
-            recovery_key_id: Some(RECOVERY.into()),
+            daily_key_id: Some(key_id(OTHER)),
+            recovery_key_id: Some(key_id(RECOVERY)),
         },
     );
     // Connecting with an everyday key (`DAILY` current) must never offer `OTHER`.
@@ -158,7 +168,7 @@ fn old_daily_key_requires_current_to_be_recovery_key() {
     let doc_without_kit = MetaDocument::new(
         &b,
         MetaKeys {
-            daily_key_id: Some(OTHER.into()),
+            daily_key_id: Some(key_id(OTHER)),
             recovery_key_id: None,
         },
     );
@@ -174,14 +184,14 @@ fn old_daily_key_cross_backup_spoof_and_ambiguous_daily_keys() {
     let doc_recovery = MetaDocument::new(
         &b,
         MetaKeys {
-            daily_key_id: Some(RECOVERY.into()),
-            recovery_key_id: Some(RECOVERY.into()),
+            daily_key_id: Some(key_id(RECOVERY)),
+            recovery_key_id: Some(key_id(RECOVERY)),
         },
     );
     let doc_untrusted = MetaDocument::new(
         &b,
         MetaKeys {
-            daily_key_id: Some(OTHER.into()),
+            daily_key_id: Some(key_id(OTHER)),
             recovery_key_id: None,
         },
     );
@@ -195,15 +205,15 @@ fn old_daily_key_cross_backup_spoof_and_ambiguous_daily_keys() {
     let doc_a = MetaDocument::new(
         &b,
         MetaKeys {
-            daily_key_id: Some(DAILY.into()),
-            recovery_key_id: Some(RECOVERY.into()),
+            daily_key_id: Some(key_id(DAILY)),
+            recovery_key_id: Some(key_id(RECOVERY)),
         },
     );
     let doc_b = MetaDocument::new(
         &b,
         MetaKeys {
-            daily_key_id: Some(OTHER.into()),
-            recovery_key_id: Some(RECOVERY.into()),
+            daily_key_id: Some(key_id(OTHER)),
+            recovery_key_id: Some(key_id(RECOVERY)),
         },
     );
     assert_eq!(

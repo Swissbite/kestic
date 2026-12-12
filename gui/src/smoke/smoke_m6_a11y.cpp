@@ -343,8 +343,6 @@ QList<Screen> all_screens(QQuickWindow* w, const QString& home, const QString& n
         const char* fn = open;
         s << Screen { QString::fromLatin1(label), [w, home, fn] { call(w, fn, { home }); } };
     }
-    s << Screen { QStringLiteral("snapshots"),
-        [w, home] { call(w, "openBackupSnapshotsPage", { home, QStringLiteral("Home") }); } };
     s << Screen { QStringLiteral("destinations"), [w] { switch_tab(w, 2); } };
     s << Screen { QStringLiteral("destination detail"),
         [w, nas] { call(w, "openDestinationDetailById", { nas }); } };
@@ -591,9 +589,6 @@ int rows_scene(QQuickWindow* w, QObject* backend, const QString& lang, const QSt
     status << rows_lacking_roles(w, "runListItem", "runsModel", { QStringLiteral("statusText") });
     dates << rows_lacking_roles(w, "runListItem", "runsModel",
         { QStringLiteral("dayGroup"), QStringLiteral("timeShort") });
-    call(w, "openBackupDetailById", { home });
-    call(w, "openBackupSnapshotsPage", { home, QStringLiteral("Home") });
-    dates << rows_lacking(w, "snapshotListItem", "timeDisplay");
     switch_tab(w, 4);
     call(w, "showRestoreSnapshots", { home, QString(), QStringLiteral("Home") });
     QAbstractItemModel* snaps = model_named(w, "restoreSnapshotsModel");
@@ -829,6 +824,12 @@ int announce_scene(QQuickWindow* w, QObject* backend, const QString& lang, const
     return shot(w, out_path, 1453);
 }
 
+// Combined M6-S41 read-only page a11y suite (AC-M6-41-1 and AC-M6-41-8).
+int pages_suite_scene(QQuickWindow* w, QObject* backend, const QString& lang, const QString& out_path) {
+    CHECK_RC(names_scene(w, backend, lang, QString()));
+    return unique_scene(w, backend, lang, out_path);
+}
+
 } // namespace
 
 int run_a11y_page_scene(QQuickWindow* window, QObject* backend, const QString& scene, const QString& out_path,
@@ -839,6 +840,7 @@ int run_a11y_page_scene(QQuickWindow* window, QObject* backend, const QString& s
         { "m6-a11y-detail-focus", detail_focus_scene },
         { "m6-a11y-choices", choices_scene },
         { "m6-a11y-unique", unique_scene },
+        { "m6-a11y-pages-suite", pages_suite_scene },
         { "m6-a11y-announce", announce_scene },
     };
     if (auto* fn = find_scenario(kScenes, scene)) {

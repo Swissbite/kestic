@@ -128,17 +128,6 @@ Kirigami.ScrollablePage {
 
     Component.onDestruction: rootWindow.forgetPendingCall(foundRequest)
 
-    // Set when the application quits: a warning still being built is then finished at once,
-    // before the engine goes away.
-    property bool quitting: false
-
-    Connections {
-        target: Qt.application
-        function onAboutToQuit() {
-            page.quitting = true;
-        }
-    }
-
     Connections {
         target: page.appBackend
         function onModelsUpdated() {
@@ -424,12 +413,11 @@ Kirigami.ScrollablePage {
                 objectName: "kitHintRepeater"
                 model: page.missingKits
 
-                // Built asynchronously, so a state that brings new warnings never stalls the window.
+                // Built synchronously: at most a few inline banners, avoiding teardown races.
                 delegate: Loader {
                     id: kitHintLoader
                     required property var modelData
                     Layout.fillWidth: true
-                    asynchronous: !page.quitting
                     sourceComponent: Kirigami.InlineMessage {
                         id: kitHint
                         readonly property var modelData: kitHintLoader.modelData

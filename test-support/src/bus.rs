@@ -10,7 +10,7 @@ use std::time::Duration;
 
 /// Configuration of the private session bus (no service activation, so nothing on the host is
 /// started on demand).
-pub const PRIVATE_SESSION_BUS_CONFIG: &str = concat!(
+const PRIVATE_SESSION_BUS_CONFIG: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/fixtures/private-session-bus.xml"
 );
@@ -95,7 +95,7 @@ fn name_has_owner(address: &str, name: &str) -> zbus::Result<bool> {
 
 /// Waits until `name` has an owner on the bus at `address`; panics when `owner` exits first or
 /// `timeout` passes.
-pub fn wait_for_name_owner(address: &str, name: &str, owner: &mut Child, timeout: Duration) {
+pub(crate) fn wait_for_name_owner(address: &str, name: &str, owner: &mut Child, timeout: Duration) {
     wait_until_within(timeout, &format!("D-Bus owner `{name}`"), || {
         if let Some(status) = owner.try_wait().expect("try_wait bus name owner") {
             panic!("process expected to own `{name}` exited early with {status}");

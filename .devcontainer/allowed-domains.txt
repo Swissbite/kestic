@@ -47,3 +47,7 @@ keys.openpgp.org
 
 # rclone releases
 downloads.rclone.org
+
+# Astro site and offline handbook build via pnpm (site/package.json)
+registry.npmjs.org
+nodejs.org

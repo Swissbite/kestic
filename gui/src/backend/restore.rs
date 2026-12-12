@@ -151,6 +151,8 @@ impl qobject::KesticApp {
         self.as_mut().set_restore_snapshots_loading(true);
         self.as_mut()
             .set_restore_snapshots_error(cxx_qt_lib::QString::from(""));
+        self.as_mut()
+            .set_restore_snapshots_error_kind(cxx_qt_lib::QString::default());
         self.as_mut().restore_snapshots_updated();
         let asked = backup_id.clone();
         self.call_daemon(
@@ -190,31 +192,34 @@ impl qobject::KesticApp {
             self.as_mut().restore_overview_updated();
         }
         if snapshots_done {
+            let (backup_id, error, kind) = snapshot_load_outcome();
             self.as_mut().set_restore_snapshots_loading(false);
-        }
-        if snapshots_done {
-            let error = snapshots_error_text();
+            self.as_mut()
+                .set_restore_snapshots_backup_id(cxx_qt_lib::QString::from(&backup_id));
             self.as_mut()
                 .set_restore_snapshots_error(cxx_qt_lib::QString::from(&error));
-        }
-        if snapshots_done {
+            self.as_mut()
+                .set_restore_snapshots_error_kind(cxx_qt_lib::QString::from(kind));
             self.as_mut().restore_snapshots_updated();
         }
     }
 }
 
-/// Error line of the snapshot list: the text of its error code, or the raw detail when the code
-/// names no known cause.
-fn snapshots_error_text() -> String {
+/// Outcome of the last snapshot list load: the backup ID, error text (code text or raw detail),
+/// and error kind code.
+fn snapshot_load_outcome() -> (String, String, &'static str) {
     match &restore_cache().lock_unpoisoned().backup_snapshots {
-        Some((_, Ok(dto))) => dto
-            .current_error
-            .as_ref()
-            .map_or_else(String::new, |raw| match dto.current_error_kind {
-                Some(kind) if kind != ErrorKind::Unknown => tr(&kind.message(None, false)),
-                _ => raw.clone(),
-            }),
-        Some((_, Err(err))) => err.clone(),
-        None => String::new(),
+        Some((backup_id, Ok(dto))) => {
+            let error = dto.current_error.as_ref().map_or_else(String::new, |raw| {
+                match dto.current_error_kind {
+                    Some(kind) if kind != ErrorKind::Unknown => tr(&kind.message(None, false)),
+                    _ => raw.clone(),
+                }
+            });
+            let kind = dto.current_error_kind.map_or("", |k| k.as_str());
+            (backup_id.clone(), error, kind)
+        }
+        Some((backup_id, Err(err))) => (backup_id.clone(), err.clone(), ""),
+        None => (String::new(), String::new(), ""),
     }
 }

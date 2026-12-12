@@ -27,7 +27,7 @@ use std::thread;
 
 /// State of an asynchronous preview.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum PreviewState {
+pub(in crate::service) enum PreviewState {
     Running,
     Done,
     Cancelled,
@@ -46,20 +46,36 @@ impl PreviewState {
     }
 }
 
-/// An asynchronous preview (dry run or retention preview) and its outcome; `T` is the result of
-/// the finished preview.
+/// An asynchronous preview (dry run, retention, or delete preview) and its outcome; `T` is the
+/// result of the finished preview.
 pub(in crate::service) struct PreviewEntry<T> {
-    state: PreviewState,
-    result: Option<T>,
+    pub(in crate::service) state: PreviewState,
+    pub(in crate::service) result: Option<T>,
     /// Error kind and raw detail while the state is `Error`.
-    error: Option<(ErrorKind, String)>,
-    cancel: CancelHandle,
+    pub(in crate::service) error: Option<(ErrorKind, String)>,
+    pub(in crate::service) cancel: CancelHandle,
 }
 
 impl<T> PreviewEntry<T> {
+    /// Creates a new running preview entry with a fresh [`CancelHandle`].
+    pub(in crate::service) fn new_running() -> (Self, CancelHandle) {
+        let cancel = CancelHandle::new();
+        let entry = Self {
+            state: PreviewState::Running,
+            result: None,
+            error: None,
+            cancel: cancel.clone(),
+        };
+        (entry, cancel)
+    }
+
     /// Records the outcome of the worker; `is_cancelled` tells whether an `Ok` result is that of
     /// a cancelled preview.
-    fn finish(&mut self, res: Result<T, BackupRunError>, is_cancelled: impl FnOnce(&T) -> bool) {
+    pub(in crate::service) fn finish(
+        &mut self,
+        res: Result<T, BackupRunError>,
+        is_cancelled: impl FnOnce(&T) -> bool,
+    ) {
         match res {
             Ok(result) => {
                 self.state = if is_cancelled(&result) {
@@ -77,6 +93,19 @@ impl<T> PreviewEntry<T> {
     }
 }
 
+impl<T: Clone> PreviewEntry<T> {
+    /// Converts this entry into a [`PreviewStatusDto`].
+    pub(in crate::service) fn to_status_dto(&self, preview_id: &str) -> PreviewStatusDto<T> {
+        PreviewStatusDto {
+            preview_id: preview_id.to_string(),
+            state: self.state.wire_name().to_string(),
+            result: self.result.clone(),
+            error_kind: self.error.as_ref().map(|(kind, _)| *kind),
+            error_detail: self.error.as_ref().map(|(_, detail)| detail.clone()),
+        }
+    }
+}
+
 type PreviewMap<T> = HashMap<String, PreviewEntry<T>>;
 
 fn preview_status<T: Clone>(
@@ -86,13 +115,7 @@ fn preview_status<T: Clone>(
     let entry = previews
         .get(preview_id)
         .ok_or_else(|| KesticServiceErr::NotFound(preview_id.to_string()))?;
-    Ok(PreviewStatusDto {
-        preview_id: preview_id.to_string(),
-        state: entry.state.wire_name().to_string(),
-        result: entry.result.clone(),
-        error_kind: entry.error.as_ref().map(|(kind, _)| *kind),
-        error_detail: entry.error.as_ref().map(|(_, detail)| detail.clone()),
-    })
+    Ok(entry.to_status_dto(preview_id))
 }
 
 fn cancel_preview<T>(previews: &PreviewMap<T>, preview_id: &str) -> Result<(), KesticServiceErr> {
@@ -109,25 +132,25 @@ impl DaemonCore {
         &self,
         preview_id: &str,
     ) -> Result<BackupDryRunStatusDto, KesticServiceErr> {
-        preview_status(&self.dry_runs, preview_id)
+        preview_status(&self.ephemeral.dry_runs, preview_id)
     }
 
     pub(crate) fn cancel_backup_dry_run(&self, preview_id: &str) -> Result<(), KesticServiceErr> {
-        cancel_preview(&self.dry_runs, preview_id)
+        cancel_preview(&self.ephemeral.dry_runs, preview_id)
     }
 
     pub(crate) fn get_retention_preview_status(
         &self,
         preview_id: &str,
     ) -> Result<RetentionPreviewStatusDto, KesticServiceErr> {
-        preview_status(&self.retention_previews, preview_id)
+        preview_status(&self.ephemeral.retention_previews, preview_id)
     }
 
     pub(crate) fn cancel_retention_preview(
         &self,
         preview_id: &str,
     ) -> Result<(), KesticServiceErr> {
-        cancel_preview(&self.retention_previews, preview_id)
+        cancel_preview(&self.ephemeral.retention_previews, preview_id)
     }
 }
 
@@ -186,7 +209,13 @@ where
     // Held until the preview has ended, so the app-managed restic is not replaced between its
     // restic processes.
     let mut run_lease = ResticBinaryGate::global().read();
-    let resolved = match probe_for_run(&deps.provider, deps.secret_store.as_ref()).1 {
+    let resolved = match probe_for_run(
+        &deps.provider,
+        deps.secret_store.as_ref(),
+        deps.program_search_path.as_deref(),
+    )
+    .1
+    {
         Ok(resolved) => resolved,
         Err(err) => {
             previews(&mut shared.lock_unpoisoned()).remove(&preview_id);
@@ -233,7 +262,7 @@ pub(crate) fn start_backup_dry_run_async(
         if let Some(ex) = override_excludes {
             backup.excludes = ex;
         }
-        let (preview_id, cancel) = register_preview(&mut guard.dry_runs)?;
+        let (preview_id, cancel) = register_preview(&mut guard.ephemeral.dry_runs)?;
         (
             backup,
             dest,
@@ -258,7 +287,7 @@ pub(crate) fn start_backup_dry_run_async(
     };
     launch_preview(
         shared,
-        |core| &mut core.dry_runs,
+        |core| &mut core.ephemeral.dry_runs,
         PreviewLaunch {
             preview_id,
             deps,
@@ -305,7 +334,7 @@ pub(crate) fn start_draft_backup_dry_run_async(
 
     let (deps, state_dir, mount_inspector, preview_id, cancel) = {
         let mut guard = shared.lock_unpoisoned();
-        let (preview_id, cancel) = register_preview(&mut guard.dry_runs)?;
+        let (preview_id, cancel) = register_preview(&mut guard.ephemeral.dry_runs)?;
         (
             guard.restic_deps(),
             guard.state_dir.clone(),
@@ -335,7 +364,7 @@ pub(crate) fn start_draft_backup_dry_run_async(
     };
     launch_preview(
         shared,
-        |core| &mut core.dry_runs,
+        |core| &mut core.ephemeral.dry_runs,
         PreviewLaunch {
             preview_id,
             deps,
@@ -358,7 +387,7 @@ pub(crate) fn start_retention_preview_async(
     let (mut backup, dest, deps, preview_id, cancel) = {
         let mut guard = shared.lock_unpoisoned();
         let (backup, dest) = guard.backup_with_destination(&b_id)?;
-        let (preview_id, cancel) = register_preview(&mut guard.retention_previews)?;
+        let (preview_id, cancel) = register_preview(&mut guard.ephemeral.retention_previews)?;
         (backup, dest, guard.restic_deps(), preview_id, cancel)
     };
     backup.retention = retention;
@@ -368,7 +397,7 @@ pub(crate) fn start_retention_preview_async(
     };
     launch_preview(
         shared,
-        |core| &mut core.retention_previews,
+        |core| &mut core.ephemeral.retention_previews,
         PreviewLaunch {
             preview_id,
             deps,

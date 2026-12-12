@@ -3,5 +3,7 @@
 
 //! Runs: their history and the logs they wrote.
 
+pub mod errors;
 pub mod history;
 pub mod log;
+pub mod model;

@@ -78,11 +78,11 @@ ColumnLayout {
             id: confirmField
             objectName: form.namePrefix + "PasswordConfirmField"
             visible: form.draft.setupMode === "init"
-            Kirigami.FormData.label: i18n("Repeat password*:")
+            Kirigami.FormData.label: Texts.label("repeat_password_label")
             placeholderText: ""
             text: form.draft.repoPasswordConfirm
             onTextChanged: form.draft.repoPasswordConfirm = text
-            Accessible.name: i18n("Repeat backup password")
+            Accessible.name: Texts.label("repeat_backup_password")
         }
 
         FieldError {
@@ -90,7 +90,7 @@ ColumnLayout {
             objectName: form.namePrefix + "PasswordConfirmError"
             field: confirmField
             visible: form.draft.setupMode === "init" && form.draft.repoPasswordConfirm.length > 0 && form.draft.repoPassword !== form.draft.repoPasswordConfirm
-            text: i18n("Passwords do not match.")
+            text: Texts.label("passwords_do_not_match")
         }
     }
 }

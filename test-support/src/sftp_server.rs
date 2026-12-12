@@ -27,7 +27,7 @@ fn sshd_binary() -> PathBuf {
 }
 
 /// Generates an ed25519 key pair at `path` (`path.pub`) without passphrase.
-pub fn generate_key(path: &Path) {
+fn generate_key(path: &Path) {
     let status = Command::new("ssh-keygen")
         .args(["-q", "-t", "ed25519", "-N", "", "-C", "kestic-test", "-f"])
         .arg(path)

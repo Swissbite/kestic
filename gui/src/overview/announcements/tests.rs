@@ -19,10 +19,26 @@ fn sample_backup() -> Backup {
     Backup::new("Documents", Source::folder("/home/u/docs"), dest.id).expect("backup")
 }
 
+fn finish_with_status(run: &mut Run, clock: &FakeClock, status: RunStatus) {
+    match status {
+        RunStatus::Pending => run
+            .defer_to_pending(clock, kestic_core::model::PendingReason::Queued, None)
+            .expect("defer"),
+        RunStatus::Running => {}
+        RunStatus::Ok => run.finish_ok(clock, Some(0)).expect("ok"),
+        RunStatus::Warning => run.finish_warning(clock, Some(3), None).expect("warning"),
+        RunStatus::Error => run.finish_error(clock, Some(1), None).expect("error"),
+        RunStatus::Cancelled => run.finish_cancelled(clock, None).expect("cancelled"),
+        RunStatus::Interrupted => run
+            .finish_interrupted(clock, None, None)
+            .expect("interrupted"),
+    }
+}
+
 fn run(backup: &Backup, status: RunStatus) -> Run {
     let clock = FakeClock::new(datetime!(2026-11-21 15:25:00 UTC));
     let mut run = Run::new_backup(&clock, backup).expect("run");
-    run.status = status;
+    finish_with_status(&mut run, &clock, status);
     run
 }
 
@@ -49,7 +65,7 @@ fn summary_with_cause(
             "available": true,
             "blocked_reason": null,
         },
-        "has_error": last.is_some_and(|r| r.status == RunStatus::Error),
+        "has_error": last.is_some_and(|r| r.status() == RunStatus::Error),
         "error_kind": error_kind,
         "is_overdue": false,
         "error_action": null,
@@ -87,7 +103,8 @@ fn ac_m6_41_10_start_and_end_are_polite() {
     let again = announcer.observe(&[summary(&backup, None, Some(&running))]);
     assert!(again.is_empty(), "the same run announced twice: {again:?}");
     let mut done = running;
-    done.status = RunStatus::Ok;
+    let clock = FakeClock::new(datetime!(2026-11-21 15:26:00 UTC));
+    done.finish_ok(&clock, Some(0)).expect("ok");
     let end = announcer.observe(&[summary(&backup, Some(&done), None)]);
     assert_eq!(
         messages(&end),
@@ -188,7 +205,7 @@ fn destination_of(dest: &Destination, running: bool, last: Option<&Run>) -> Dest
 fn maintenance(dest: &Destination, status: RunStatus) -> Run {
     let clock = FakeClock::new(datetime!(2026-11-21 15:25:00 UTC));
     let mut run = Run::new_maintenance(&clock, dest.id.clone()).expect("run");
-    run.status = status;
+    finish_with_status(&mut run, &clock, status);
     run
 }
 

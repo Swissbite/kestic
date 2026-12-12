@@ -81,6 +81,7 @@ Kirigami.ScrollablePage {
         objectName: rowObjectName
         Layout.fillWidth: true
         activeFocusOnTab: true
+        readonly property bool shownSelected: highlighted || down
         // The row of the detail beside it shows the same text; this name tells the two apart.
         Accessible.name: i18n("Change %1: %2", rowTitle, rowValue)
         onClicked: {
@@ -100,17 +101,20 @@ Kirigami.ScrollablePage {
                 Controls.Label {
                     text: navRow.rowTitle
                     font.bold: true
+                    color: navRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                     Layout.fillWidth: true
                 }
                 Controls.Label {
                     text: navRow.rowValue
                     font: navRow.monospace ? Kirigami.Theme.fixedWidthFont : Kirigami.Theme.defaultFont
+                    color: navRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                     wrapMode: Text.WordWrap
                     Layout.fillWidth: true
                 }
             }
             Kirigami.Icon {
                 source: "go-next-symbolic"
+                selected: navRow.shownSelected
                 Layout.preferredWidth: Kirigami.Units.iconSizes.small
                 Layout.preferredHeight: Kirigami.Units.iconSizes.small
             }

@@ -3,6 +3,7 @@
 
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "astro/config";
+import docsLinks from "./src/integrations/docs-links.ts";
 import screenshots from "./src/integrations/screenshots.ts";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
@@ -21,7 +22,7 @@ export default defineConfig({
   build: {
     inlineStylesheets: "always",
   },
-  integrations: [screenshots()],
+  integrations: [screenshots(), docsLinks()],
   vite: {
     server: {
       // The app icon is imported from packaging/ (single source).

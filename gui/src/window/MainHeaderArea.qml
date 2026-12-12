@@ -17,6 +17,10 @@ ColumnLayout {
     // The restore dialog's model; it follows the restore it started.
     required property var restoreModel
 
+    function focusMainMenuButton() {
+        mainMenuButton.forceActiveFocus();
+    }
+
     // Priority order: Daemon unreachable -> Secret store locked -> restic unavailable
     Kirigami.InlineMessage {
         id: blockingStatusBanner
@@ -72,6 +76,15 @@ ColumnLayout {
                 icon.name: "configure-symbolic"
                 text: Texts.label("settings")
                 onTriggered: headerArea.rootWindow.openSettingsWindow()
+            },
+            Kirigami.Action {
+                id: blockingHelpAction
+                objectName: "blockingHelpAction"
+                visible: headerArea.appBackend.blocking_kind === "secret_store_locked"
+                    || headerArea.appBackend.blocking_kind === "restic_unavailable"
+                icon.name: "help-contents-symbolic"
+                text: Texts.label("help")
+                onTriggered: headerArea.rootWindow.openHelpForErrorKind(headerArea.appBackend.blocking_kind)
             }
         ]
     }
@@ -388,6 +401,7 @@ ColumnLayout {
                             objectName: "breadcrumbCurrentLabel"
                             visible: crumbDelegate.isCurrentCrumb
                             text: crumbDelegate.crumbTitle
+                            textFormat: Text.PlainText
                             font.bold: true
                             // Elides only when the bar is too narrow for the whole trail. The width of
                             // the whole text comes from TextMetrics: the label's implicit width

@@ -19,6 +19,19 @@ pub trait Kestic1 {
     fn get_repository_summary(&self, destination_id: &str) -> zbus::Result<String>;
     fn adopt_backups(&self, destination_id: &str, backup_ids_json: &str) -> zbus::Result<String>;
     fn start_snapshot_query(&self, request_json: &str) -> zbus::Result<String>;
+    fn start_delete_snapshots_preview(
+        &self,
+        destination_id: &str,
+        snapshot_ids_json: &str,
+    ) -> zbus::Result<String>;
+    fn get_delete_snapshots_preview_status(&self, preview_id: &str) -> zbus::Result<String>;
+    fn cancel_delete_snapshots_preview(&self, preview_id: &str) -> zbus::Result<()>;
+    fn delete_snapshots(
+        &self,
+        destination_id: &str,
+        snapshot_ids_json: &str,
+        preview_id: &str,
+    ) -> zbus::Result<String>;
     fn start_restore(&self, request_json: &str) -> zbus::Result<String>;
     fn get_snapshot_query_status(&self, query_id: &str, page_json: &str) -> zbus::Result<String>;
     fn cancel_snapshot_query(&self, query_id: &str) -> zbus::Result<()>;
@@ -68,6 +81,7 @@ pub trait Kestic1 {
         replaces_key_id: &str,
     ) -> zbus::Result<()>;
     fn remove_key(&self, dest_id: &str, key_id: &str) -> zbus::Result<()>;
+    fn change_repository_password(&self, dest_id: &str, new_password: &str) -> zbus::Result<()>;
     fn trust_host_key(&self, host_key_id: &str) -> zbus::Result<()>;
     fn replace_host_key(&self, host_key_id: &str) -> zbus::Result<()>;
     fn remove_destination(&self, dest_id: &str) -> zbus::Result<()>;
@@ -145,6 +159,8 @@ pub trait Kestic1 {
     fn list_known_networks(&self) -> zbus::Result<String>;
     fn list_destination_types(&self) -> zbus::Result<String>;
     fn list_removable_drives(&self) -> zbus::Result<String>;
+    fn export_diagnostics(&self, gui_version: &str, gui_build_commit: &str)
+    -> zbus::Result<String>;
 
     #[zbus(signal)]
     fn status_changed(&self, overall_status_json: &str) -> zbus::Result<()>;

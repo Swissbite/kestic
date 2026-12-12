@@ -62,9 +62,10 @@ impl RunLogsModelRust {
             return Vec::new();
         };
         let mut parsed = self.parsed.borrow_mut();
-        if parsed.run_id != detail.run.id.as_str() || parsed.line_count != detail.log_lines.len() {
+        if parsed.run_id != detail.run.id().as_str() || parsed.line_count != detail.log_lines.len()
+        {
             *parsed = ParsedLog {
-                run_id: detail.run.id.as_str().to_string(),
+                run_id: detail.run.id().as_str().to_string(),
                 line_count: detail.log_lines.len(),
                 rows: log_rows(&detail.log_lines),
             };

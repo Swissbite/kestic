@@ -9,7 +9,7 @@
 use crate::dbus_api::RestoreRequest;
 use crate::dbus_server::{emit_run_updated, emit_status_changed};
 use crate::i18n::{i18n, i18np, tr, tr_text};
-use crate::job_view::JobViewHandle;
+use crate::job_view::{JobDestination, JobViewHandle};
 use crate::notifications::{KesticEvent, send_event_notification};
 use crate::service::backup::runner::{load_dest_secrets, secret_strs};
 use crate::service::error::{
@@ -25,9 +25,11 @@ use crate::service::run::supervision::{
 use crate::service::state::summary::{ActivatedRun, NewActiveRun};
 use crate::service::state::{DaemonCore, Interruption, ResticDeps, STOPPING, probe_for_run};
 use kestic_core::backup::{BackupRunError, SnapshotListAccess};
+use kestic_core::destination::local::file_url;
 use kestic_core::model::{
-    BackupId, DestinationId, PendingReason, RestoreStats, Run, RunId, RunKind, RunStatus,
+    BackupId, DestinationId, PendingReason, RestoreStats, Run, RunId, RunStatus,
 };
+use kestic_core::mount::shorten_home;
 use kestic_core::provider::ResolvedRestic;
 use kestic_core::restic::gate::{ReadLease, ResticBinaryGate};
 use kestic_core::restic::{CancelHandle, ResticStatusMessage, redact_secrets};
@@ -35,18 +37,19 @@ use kestic_core::restore::preview::{
     blocked_above_selection, selection_reaches_folder, special_file_in_selection,
 };
 use kestic_core::restore::target::{
-    PREVIEW_MAX_AGE, TargetCheck, check_target, create_restore_folder, lies_inside,
-    preview_required, remove_empty_folders,
+    PreviewAcceptance, PreviewMatchInput, TargetCheck, check_target, create_restore_folder,
+    evaluate_preview_for_restore, lies_inside, preview_matches, preview_required,
+    remove_empty_folders,
 };
 use kestic_core::restore::{RestorePlan, RestoreRun, RestoreTarget, execute_restore, resolve_plan};
-use kestic_core::run::log::{kestic_error_line, split_timed_line};
+use kestic_core::run::log::kestic_error_line;
 use kestic_core::snapshot::query_list::QueryState;
 use kestic_core::sync::LockUnpoisoned;
 use kestic_core::transfer_speed::TransferSpeed;
 use kestic_i18n::codes::{
     ErrorKind, RestoreTargetCode, RunKindCode, RunProgressPhase, ServiceErrorCode,
 };
-use kestic_i18n::messages::nothing_restored_message;
+use kestic_i18n::messages::{Label, nothing_restored_message};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -60,9 +63,9 @@ pub(in crate::service) struct PendingRestore {
 
 /// What an accepted restore holds until its run ends.
 pub(in crate::service) struct RestoreClaim {
-    destination_id: DestinationId,
+    pub(in crate::service) destination_id: DestinationId,
     /// The resolved target folder; a second restore into it is refused meanwhile.
-    target: PathBuf,
+    pub(in crate::service) target: PathBuf,
 }
 
 /// Everything a restore run needs once it starts.
@@ -152,19 +155,21 @@ fn matching_preview(
     preview_id: Option<&str>,
     setup: &RestoreSetup,
 ) -> Option<PreviewFacts> {
-    let query = core.snapshot_queries.peek(preview_id?)?;
-    if query.state != QueryState::Done {
-        return None;
-    }
-    let fresh = query
-        .finished_at
-        .is_some_and(|t| core.clock.now_utc() - t <= PREVIEW_MAX_AGE);
+    let query = core.ephemeral.snapshot_queries.peek(preview_id?)?;
     let result = query.result.as_ref()?.lock();
     let QueryResult::RestorePreview(preview) = &*result else {
         return None;
     };
     let wanted = fingerprint(&setup.ctx, &setup.params, &setup.target, &setup.check);
-    (fresh && !preview.used && preview.fingerprint == wanted).then(|| PreviewFacts {
+    preview_matches(&PreviewMatchInput {
+        is_done: query.state == QueryState::Done,
+        finished_at: query.finished_at,
+        now: core.clock.now_utc(),
+        used: preview.used,
+        preview_fingerprint: &preview.fingerprint,
+        wanted_fingerprint: &wanted,
+    })
+    .then(|| PreviewFacts {
         dry_run: preview.dry_run,
         target_code: preview.check.code,
         plan: preview.plan.clone(),
@@ -227,24 +232,24 @@ fn prepare_setup(
         request.preview_id.as_deref(),
         &setup,
     );
-    if let Some(f) = facts.as_ref().filter(|f| {
-        matches!(
-            f.target_code,
-            RestoreTargetCode::InsideRepository | RestoreTargetCode::KesticData
-        )
-    }) {
-        return Err(invalid(format!(
-            "{}: {}",
-            f.target_code.as_str(),
-            setup.check.resolved.display()
-        )));
-    }
-    // Where a preview is required, only one that ran the dry runs counts: a preview of a folder
-    // that was empty then lists nothing that would be overwritten now.
-    if required && !facts.as_ref().is_some_and(|f| f.dry_run) {
-        return Err(KesticServiceErr::PreviewRequired(
-            "no finished, fresh preview with these parameters".to_string(),
-        ));
+    match evaluate_preview_for_restore(
+        required,
+        facts.as_ref().map(|f| f.target_code),
+        facts.as_ref().map(|f| f.dry_run),
+    ) {
+        PreviewAcceptance::Accepted => {}
+        PreviewAcceptance::BlockedTarget(code) => {
+            return Err(invalid(format!(
+                "{}: {}",
+                code.as_str(),
+                setup.check.resolved.display()
+            )));
+        }
+        PreviewAcceptance::PreviewRequired => {
+            return Err(KesticServiceErr::PreviewRequired(
+                "no finished, fresh preview with these parameters".to_string(),
+            ));
+        }
     }
     setup.from_preview = facts;
     Ok((setup, deps, supervision))
@@ -270,11 +275,7 @@ fn claim(shared: &Arc<Mutex<DaemonCore>>, setup: &RestoreSetup) -> Result<Run, K
     // A target inside another restore's target, or holding it, would have the two runs write
     // the same files.
     let target = &setup.check.resolved;
-    if guard
-        .restore_claims
-        .values()
-        .any(|c| c.target.starts_with(target) || target.starts_with(&c.target))
-    {
+    if guard.claims.has_overlapping_restore_target(target) {
         return Err(KesticServiceErr::AlreadyRunning(format!(
             "a restore into {} already runs or waits",
             target.display()
@@ -287,14 +288,15 @@ fn claim(shared: &Arc<Mutex<DaemonCore>>, setup: &RestoreSetup) -> Result<Run, K
         .as_ref()
         .and_then(|f| f.backup.as_ref())
         .map(|(id, _)| id.clone());
-    let run = Run::new_restore(
+    let run = Run::new_pending_restore(
         guard.clock.as_ref(),
         setup.ctx.destination.id.clone(),
         backup_id,
+        PendingReason::Queued,
     )
     .map_err(|e| KesticServiceErr::Internal(e.to_string()))?;
-    guard.restore_claims.insert(
-        run.id.clone(),
+    guard.claims.insert_restore_claim(
+        run.id().clone(),
         RestoreClaim {
             destination_id: setup.ctx.destination.id.clone(),
             target: target.clone(),
@@ -315,7 +317,11 @@ fn accept(
     deps: &ResticDeps,
 ) -> Result<ReadyRestic, KesticServiceErr> {
     let mut lease = ResticBinaryGate::global().read();
-    let resolved = match probe_for_run(&deps.provider, deps.secret_store.as_ref()) {
+    let resolved = match probe_for_run(
+        &deps.provider,
+        deps.secret_store.as_ref(),
+        deps.program_search_path.as_deref(),
+    ) {
         (_, Ok(resolved)) => resolved,
         (probe, Err(err)) => {
             shared.lock_unpoisoned().record_probe(probe);
@@ -341,7 +347,7 @@ pub(crate) fn start_restore_async(
         Ok(ready) => ready,
         Err(err) => {
             remove_created_if_empty(&setup);
-            shared.lock_unpoisoned().release_restore(&run.id);
+            shared.lock_unpoisoned().release_restore(run.id());
             return Err(err);
         }
     };
@@ -350,7 +356,7 @@ pub(crate) fn start_restore_async(
     // The daemon stopped meanwhile: nothing would start or clean up this restore any more.
     if guard.stopping() {
         remove_created_if_empty(&setup);
-        guard.release_restore(&run.id);
+        guard.release_restore(run.id());
         return Err(KesticServiceErr::Internal(STOPPING.to_string()));
     }
     // A preview shows what one restore would do; a second restore with it could overwrite
@@ -361,18 +367,17 @@ pub(crate) fn start_restore_async(
         guard.mark_preview_used(id);
     }
     let dest_id = setup.ctx.destination.id.clone();
-    let run_id = run.id.as_str().to_string();
+    let run_id = run.id().as_str().to_string();
     if guard.has_exclusive_run(&dest_id) {
         drop(ready);
-        run.status = RunStatus::Pending;
-        run.pending_reason = Some(PendingReason::Queued);
+        let _ = run.set_restore_stats(base_stats(&setup));
         if let Err(err) = guard.upsert_run_cached(&run, &[]) {
             remove_created_if_empty(&setup);
-            guard.release_restore(&run.id);
+            guard.release_restore(run.id());
             return Err(KesticServiceErr::Internal(err.to_string()));
         }
         let conn = guard.conn.clone();
-        guard.pending_restores.push(PendingRestore {
+        guard.ephemeral.pending_restores.push(PendingRestore {
             run: run.clone(),
             setup,
         });
@@ -397,12 +402,12 @@ fn launch(
     supervision: SupervisionConfig,
     ready: ReadyRestic,
 ) -> Result<(), KesticServiceErr> {
-    run.status = RunStatus::Running;
-    run.pending_reason = None;
-    run.started_at = guard.clock.now_utc();
+    run.start(guard.clock.as_ref())
+        .map_err(|e| KesticServiceErr::Internal(e.to_string()))?;
+    let _ = run.set_restore_stats(base_stats(&setup));
     if let Err(err) = guard.upsert_run_cached(&run, &[]) {
         remove_created_if_empty(&setup);
-        guard.release_restore(&run.id);
+        guard.release_restore(run.id());
         return Err(KesticServiceErr::Internal(err.to_string()));
     }
     let ActivatedRun { cancel, conn_opt } = guard.activate_run(
@@ -437,6 +442,7 @@ impl DaemonCore {
     fn mark_preview_used(&mut self, preview_id: &str) {
         let now = self.clock.now_utc();
         if let Some(result) = self
+            .ephemeral
             .snapshot_queries
             .fetch(preview_id, now)
             .and_then(|q| q.result.as_ref())
@@ -449,48 +455,41 @@ impl DaemonCore {
     /// Removes the empty new folders of the restores still waiting when the daemon stops; their
     /// runs count as interrupted at the next start.
     pub(in crate::service) fn drop_pending_restores(&mut self) {
-        let pending = std::mem::take(&mut self.pending_restores);
+        let pending = std::mem::take(&mut self.ephemeral.pending_restores);
         for p in &pending {
             remove_created_if_empty(&p.setup);
-            self.release_restore(&p.run.id);
+            self.release_restore(p.run.id());
         }
     }
 
     /// Ends the claim of restore `run_id` (its run has ended or never started).
     fn release_restore(&mut self, run_id: &RunId) {
-        self.restore_claims.remove(run_id);
-    }
-
-    /// Whether a restore of `dest_id` starts, waits or runs.
-    pub(in crate::service) fn has_restore_on(&self, dest_id: &DestinationId) -> bool {
-        self.restore_claims
-            .values()
-            .any(|c| &c.destination_id == dest_id)
+        self.claims.release_restore(run_id);
     }
 
     /// Ends the waiting restore `run_id` as cancelled; `false` when no restore waits under it.
     pub(in crate::service) fn cancel_pending_restore(&mut self, run_id: &RunId) -> bool {
-        let Some(pos) = self
-            .pending_restores
-            .iter()
-            .position(|p| &p.run.id == run_id)
-        else {
+        let Some(mut pending) = self.ephemeral.take_pending_restore(run_id) else {
             return false;
         };
-        let PendingRestore { mut run, setup } = self.pending_restores.remove(pos);
         let clock = Arc::clone(&self.clock);
-        run.finish(clock.as_ref(), RunStatus::Cancelled, None);
-        run.summary_message = Some(tr(&ErrorKind::Cancelled.message(None, false)));
-        self.end_pending(&run, &setup);
+        let _ = pending.run.finish_cancelled(clock.as_ref(), None);
+        pending
+            .run
+            .set_summary_message(Some(tr(&ErrorKind::Cancelled.message(None, false))));
+        self.end_pending(&pending.run, &pending.setup);
         true
     }
 
     /// Records the end of a restore that never started and ends its claim.
     fn end_pending(&mut self, run: &Run, setup: &RestoreSetup) {
         remove_created_if_empty(setup);
-        self.release_restore(&run.id);
+        self.release_restore(run.id());
         if let Err(err) = self.upsert_run_cached(run, &[]) {
-            eprintln!("kestic-daemon: failed to record restore {}: {err}", run.id);
+            eprintln!(
+                "kestic-daemon: failed to record restore {}: {err}",
+                run.id()
+            );
         }
         let conn = self.conn.clone();
         self.push_state();
@@ -581,9 +580,9 @@ fn refused_right_before_run(plan: &RestorePlan, setup: &RestoreSetup) -> Option<
 /// Starts the waiting restores of every destination (after waking up).
 pub(in crate::service) fn start_all_pending_restores(shared: &Arc<Mutex<DaemonCore>>) {
     let mut dests: Vec<DestinationId> = Vec::new();
-    for pending in &shared.lock_unpoisoned().pending_restores {
-        if !dests.contains(&pending.run.destination_id) {
-            dests.push(pending.run.destination_id.clone());
+    for pending in &shared.lock_unpoisoned().ephemeral.pending_restores {
+        if !dests.contains(pending.run.destination_id()) {
+            dests.push(pending.run.destination_id().clone());
         }
     }
     for dest in dests {
@@ -598,10 +597,11 @@ pub(in crate::service) fn start_pending_restores(
 ) {
     let waiting: Vec<RunId> = shared
         .lock_unpoisoned()
+        .ephemeral
         .pending_restores
         .iter()
-        .filter(|p| &p.run.destination_id == dest_id)
-        .map(|p| p.run.id.clone())
+        .filter(|p| p.run.destination_id() == dest_id)
+        .map(|p| p.run.id().clone())
         .collect();
     for run_id in waiting {
         start_pending_restore(shared, dest_id, &run_id);
@@ -619,7 +619,12 @@ fn start_pending_restore(shared: &Arc<Mutex<DaemonCore>>, dest_id: &DestinationI
         if guard.sleep_in_progress || guard.stopping() || guard.has_exclusive_run(dest_id) {
             return;
         }
-        let Some(pending) = guard.pending_restores.iter().find(|p| &p.run.id == run_id) else {
+        let Some(pending) = guard
+            .ephemeral
+            .pending_restores
+            .iter()
+            .find(|p| p.run.id() == run_id)
+        else {
             return;
         };
         (pending.setup.clone(), guard.restic_deps())
@@ -630,28 +635,26 @@ fn start_pending_restore(shared: &Arc<Mutex<DaemonCore>>, dest_id: &DestinationI
         .map_err(|reason| (reason, ErrorKind::InvalidTarget))
         .and_then(|()| {
             let mut lease = ResticBinaryGate::global().read();
-            probe_for_run(&deps.provider, deps.secret_store.as_ref())
-                .1
-                .map(|resolved| {
-                    lease.bind(&resolved.binary);
-                    ReadyRestic { resolved, lease }
-                })
-                .map_err(|e| localized_start_failure(&e))
+            probe_for_run(
+                &deps.provider,
+                deps.secret_store.as_ref(),
+                deps.program_search_path.as_deref(),
+            )
+            .1
+            .map(|resolved| {
+                lease.bind(&resolved.binary);
+                ReadyRestic { resolved, lease }
+            })
+            .map_err(|e| localized_start_failure(&e))
         });
     let mut guard = shared.lock_unpoisoned();
-    // Cancelled meanwhile, or started by another caller.
-    let Some(pos) = guard
-        .pending_restores
-        .iter()
-        .position(|p| &p.run.id == run_id)
-    else {
-        return;
-    };
     // Maintenance or a backup's `forget` may have claimed the destination meanwhile.
     if guard.sleep_in_progress || guard.stopping() || guard.has_exclusive_run(dest_id) {
         return;
     }
-    let PendingRestore { mut run, .. } = guard.pending_restores.remove(pos);
+    let Some(PendingRestore { mut run, .. }) = guard.ephemeral.take_pending_restore(run_id) else {
+        return;
+    };
     let supervision = guard.supervision_config();
     let started = ready.and_then(|ready| {
         launch(
@@ -667,13 +670,12 @@ fn start_pending_restore(shared: &Arc<Mutex<DaemonCore>>, dest_id: &DestinationI
     });
     if let Err((text, kind)) = started {
         let clock = Arc::clone(&guard.clock);
-        run.finish(clock.as_ref(), RunStatus::Error, None);
-        run.error_kind = Some(kind);
-        run.summary_message = Some(text);
-        run.restore = Some(RestoreStats {
+        let _ = run.set_restore_stats(RestoreStats {
             error_kind: Some(kind),
             ..base_stats(&setup)
         });
+        run.set_summary_message(Some(text));
+        let _ = run.finish_error(clock.as_ref(), None, Some(kind));
         guard.end_pending(&run, &setup);
         let window_active = guard.window_active;
         drop(guard);
@@ -695,8 +697,8 @@ fn localized_start_failure(err: &KesticServiceErr) -> (String, ErrorKind) {
 /// Tells the user that a restore from `destination_name` ended, with its summary.
 fn notify_restore_finished(destination_name: &str, run: &Run) {
     let title = i18n("Restore from %1 finished").subs(&[destination_name]);
-    let body = run.summary_message.clone().unwrap_or_default();
-    let _ = send_event_notification(restore_finished_event(run.status), &title, &body);
+    let body = run.summary_message().unwrap_or_default();
+    let _ = send_event_notification(restore_finished_event(run.status()), &title, body);
 }
 
 /// The notification event of a restore that ended with `status`: an error stays on screen.
@@ -746,12 +748,10 @@ impl RestoreWorker {
         let Some((backup_id, name)) = backup else {
             return;
         };
-        self.run.kind = RunKind::Restore {
-            backup_id: Some(backup_id),
-        };
+        let _ = self.run.attach_restore_backup(backup_id);
         let mut guard = self.shared.lock_unpoisoned();
         let _ = guard.upsert_run_cached(&self.run, &[]);
-        if let Some(entry) = guard.active_runs.get_mut(&self.run.id) {
+        if let Some(entry) = guard.claims.active_runs.get_mut(self.run.id()) {
             entry.run = self.run.clone();
             entry.backup_name.clone_from(&name);
             entry.progress.backup_name = name;
@@ -768,7 +768,7 @@ impl RestoreWorker {
         let speed = self
             .speed
             .update(self.deps.clock.now_utc(), status.bytes_done.unwrap_or(0));
-        let progress = publish_run_progress(&self.shared, &self.run.id, self.conn.as_ref(), |p| {
+        let progress = publish_run_progress(&self.shared, self.run.id(), self.conn.as_ref(), |p| {
             let total = status.total_bytes.unwrap_or(0);
             p.phase = if total > 0 {
                 RunProgressPhase::ScanFinished
@@ -874,10 +874,17 @@ impl RestoreWorker {
 }
 
 fn restore_worker(mut worker: RestoreWorker) {
-    let mut supervision = RunSupervision::start(
+    let target_path = &worker.setup.check.resolved;
+    let destination = JobDestination {
+        label_name: tr(&Label::Folder.message()),
+        display_path: shorten_home(&target_path.to_string_lossy()),
+        dest_url: file_url(target_path),
+    };
+    let mut supervision = RunSupervision::start_with_destination(
         &worker.supervision,
         &i18n("Restoring from %1").subs(&[&worker.setup.ctx.destination.name]),
         &worker.cancel,
+        Some(destination),
     );
     let outcome = worker.execute(supervision.job_view.as_ref());
     supervision.stop_cancel_watcher();
@@ -888,11 +895,17 @@ fn restore_worker(mut worker: RestoreWorker) {
     );
     let secrets = secret_strs(&secrets_owned);
     let mut run = worker.run.clone();
-    let status = record_outcome(&mut run, &worker.setup, outcome, &secrets, &worker.shared);
-    run.finish(worker.deps.clock.as_ref(), status, run.exit_code);
+    record_and_finish_outcome(
+        &mut run,
+        &worker.setup,
+        outcome,
+        &secrets,
+        &worker.shared,
+        worker.deps.clock.as_ref(),
+    );
     if let Some(jv) = supervision.job_view.take() {
-        let code = u32::from(status != RunStatus::Ok);
-        let _ = jv.terminate(code, run.summary_message.as_deref().unwrap_or_default());
+        let code = u32::from(run.status() != RunStatus::Ok);
+        let _ = jv.terminate(code, run.summary_message().unwrap_or_default());
     }
     if let Some(inh) = supervision.logind.as_mut() {
         inh.release();
@@ -911,16 +924,18 @@ fn base_stats(setup: &RestoreSetup) -> RestoreStats {
     }
 }
 
-/// Fills the result of `run` from the restic outcome and returns its status. A restore that
-/// failed midway keeps its counts, its restic call and restic's output.
-fn record_outcome(
+/// Fills the result of `run` from the restic outcome and transitions it to its terminal state.
+/// A restore that failed midway keeps its counts, its restic call and restic's output.
+fn record_and_finish_outcome(
     run: &mut Run,
     setup: &RestoreSetup,
     outcome: RestoreOutcome,
     secrets: &[&str],
     shared: &Arc<Mutex<DaemonCore>>,
-) -> RunStatus {
+    clock: &dyn kestic_core::clock::Clock,
+) {
     let mut stats = base_stats(setup);
+    let mut exit_code = None;
     let (failure, restic_lines) = match outcome.result {
         Ok(RestoreRun {
             result,
@@ -930,28 +945,34 @@ fn record_outcome(
             stats.files_new = result.files_new;
             stats.files_overwritten = result.files_overwritten;
             stats.bytes_restored = result.bytes_restored;
-            run.exit_code = Some(execution.exit_code);
+            exit_code = Some(execution.exit_code);
             let log_lines = execution.timed_log_lines();
-            run.commands = vec![execution.command_record];
+            run.set_commands(vec![execution.command_record]);
             let Some(err) = failure else {
-                run.log_path = write_log(shared, &run.id, &log_lines, secrets);
-                run.restore = Some(stats);
-                return if result.nothing_matched {
-                    run.summary_message = Some(tr(&nothing_restored_message()));
-                    RunStatus::Warning
+                let log_path = write_log(shared, run.id(), &log_lines, secrets);
+                run.set_log_path(log_path);
+                let _ = run.set_restore_stats(stats);
+                if result.nothing_matched {
+                    run.set_summary_message(Some(tr(&nothing_restored_message())));
+                    let _ = run.finish_warning(clock, exit_code, None);
                 } else {
                     let files = result.files_new + result.files_overwritten;
-                    run.summary_message =
-                        Some(i18np("Restored %1 file", "Restored %1 files", files, &[]));
-                    RunStatus::Ok
-                };
+                    run.set_summary_message(Some(i18np(
+                        "Restored %1 file",
+                        "Restored %1 files",
+                        files,
+                        &[],
+                    )));
+                    let _ = run.finish_ok(clock, exit_code);
+                }
+                return;
             };
             (err, log_lines)
         }
         Err(err) => (err, Vec::new()),
     };
     let had_plan = outcome.plan.is_some();
-    let interruption = shared.lock_unpoisoned().run_interruption(&run.id);
+    let interruption = shared.lock_unpoisoned().run_interruption(run.id());
     match failure {
         // Stopped because the system goes to sleep or the daemon ends: interrupted, not
         // cancelled by the user.
@@ -959,15 +980,19 @@ fn record_outcome(
         _ if interruption == Some(Interruption::Stop)
             || (interruption.is_some() && matches!(failure, BackupRunError::Cancelled)) =>
         {
-            run.interruption_reason = interruption.map(Interruption::reason);
-            run.summary_message = interruption.map(Interruption::summary);
-            run.restore = had_plan.then_some(stats);
-            RunStatus::Interrupted
+            run.set_summary_message(interruption.map(Interruption::summary));
+            if had_plan {
+                let _ = run.set_restore_stats(stats);
+            }
+            let _ =
+                run.finish_interrupted(clock, exit_code, interruption.map(Interruption::reason));
         }
         BackupRunError::Cancelled => {
-            run.summary_message = Some(tr(&ErrorKind::Cancelled.message(None, false)));
-            run.restore = had_plan.then_some(stats);
-            RunStatus::Cancelled
+            run.set_summary_message(Some(tr(&ErrorKind::Cancelled.message(None, false))));
+            if had_plan {
+                let _ = run.set_restore_stats(stats);
+            }
+            let _ = run.finish_cancelled(clock, exit_code);
         }
         err => {
             let text = match &err {
@@ -980,10 +1005,10 @@ fn record_outcome(
             };
             // The stats keep the error code for the run detail, also of a restore that never
             // reached restic.
-            stats.error_kind = Some(backup_run_error_kind(&err));
-            run.error_kind = stats.error_kind;
-            run.restore = Some(stats);
-            run.summary_message = Some(redact_secrets(&text, secrets));
+            let err_kind = Some(backup_run_error_kind(&err));
+            stats.error_kind = err_kind;
+            let _ = run.set_restore_stats(stats);
+            run.set_summary_message(Some(redact_secrets(&text, secrets)));
             let now = shared.lock_unpoisoned().clock.now_utc();
             let mut lines = vec![kestic_error_line(
                 now,
@@ -991,13 +1016,16 @@ fn record_outcome(
             )];
             lines.extend(restic_lines);
             if let BackupRunError::Destination(
-                kestic_core::destination::DestinationError::CommandFailed { exit_code, .. },
+                kestic_core::destination::DestinationError::CommandFailed {
+                    exit_code: code, ..
+                },
             ) = err
             {
-                run.exit_code = Some(exit_code);
+                exit_code = Some(code);
             }
-            run.log_path = write_log(shared, &run.id, &lines, secrets);
-            RunStatus::Error
+            let log_path = write_log(shared, run.id(), &lines, secrets);
+            run.set_log_path(log_path);
+            let _ = run.finish_error(clock, exit_code, err_kind);
         }
     }
 }
@@ -1016,30 +1044,11 @@ fn write_log(
         .ok()
 }
 
-/// The first log line by which restores before `RestoreStats::error_kind` named their error
-/// code.
-const ERROR_KIND_LINE: &str = "error_kind: ";
-
-/// The error code of a restore run: from its stats, for a run stored before they carried it
-/// from the first line of its log; `None` for a restore that did not fail.
-pub(in crate::service) fn restore_error_kind(run: &Run, log_lines: &[String]) -> Option<ErrorKind> {
-    if run.status != RunStatus::Error {
-        return None;
-    }
-    let kind = run.restore.as_ref().and_then(|s| s.error_kind).or_else(|| {
-        log_lines
-            .iter()
-            .find_map(|l| split_timed_line(l).1.strip_prefix(ERROR_KIND_LINE))
-            .and_then(ErrorKind::parse)
-    });
-    Some(kind.unwrap_or(ErrorKind::Unknown))
-}
-
 fn finalize(worker: &RestoreWorker, run: &Run, secrets: &[&str]) {
-    let run_id: RunId = run.id.clone();
+    let run_id: RunId = run.id().clone();
     let (state_dto, window_active) = {
         let mut guard = worker.shared.lock_unpoisoned();
-        guard.active_runs.remove(&run_id);
+        guard.claims.active_runs.remove(&run_id);
         remove_created_if_empty(&worker.setup);
         guard.release_restore(&run_id);
         if let Err(err) = guard.upsert_run_cached(run, secrets) {
@@ -1057,18 +1066,48 @@ fn finalize(worker: &RestoreWorker, run: &Run, secrets: &[&str]) {
 }
 
 #[cfg(test)]
+impl DaemonCore {
+    /// Seeds a pending restore for `dest` so unit tests can verify `KeyFlowMark::drop` runs
+    /// both pending restores and queued backup draining.
+    pub(in crate::service) fn push_test_pending_restore(
+        &mut self,
+        dest: kestic_core::model::Destination,
+        target_dir: &std::path::Path,
+    ) {
+        use kestic_core::schedule::scheduler::TimezoneSpec;
+        use kestic_i18n::codes::RestoreOverwrite;
+
+        let target_str = target_dir.to_string_lossy().into_owned();
+        let ctx = RestoreContext::from_config(&self.config, dest.clone(), TimezoneSpec::System);
+        let target = RestoreTarget::NewFolder { dir: target_str };
+        let check = check_target(&target, ctx.repositories());
+        let params = RestoreParams {
+            snapshot_id: kestic_core::model::SnapshotId::parse(
+                "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            )
+            .expect("snapshot id"),
+            selection: Vec::new(),
+            target: Some(target.clone()),
+            overwrite: RestoreOverwrite::Always,
+        };
+        let run = Run::new_restore(self.clock.as_ref(), dest.id, None).expect("restore run");
+        self.ephemeral.pending_restores.push(PendingRestore {
+            run,
+            setup: RestoreSetup {
+                ctx,
+                params,
+                target,
+                check,
+                from_preview: None,
+                created: Vec::new(),
+            },
+        });
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
-    use kestic_core::clock::FakeClock;
-
-    fn failed_restore(stats_json: &str) -> Run {
-        let clock = FakeClock::new(time::macros::datetime!(2026-11-24 10:00 UTC));
-        let dest = DestinationId::generate().expect("id");
-        let mut run = Run::new_restore(&clock, dest, None).expect("run");
-        run.status = RunStatus::Error;
-        run.restore = serde_json::from_str(stats_json).expect("stats");
-        run
-    }
 
     /// AC-M6-25-2: a restore that ends with an error sends the event that stays on screen; any
     /// other end sends the one that expires.
@@ -1085,34 +1124,6 @@ mod tests {
         assert_eq!(
             restore_finished_event(RunStatus::Warning),
             KesticEvent::RestoreFinished
-        );
-    }
-
-    /// The error code of a failed restore comes from its stats; a row stored before the stats
-    /// carried it reads it as `None` and falls back to the first line of its log.
-    #[test]
-    fn restore_error_kind_from_stats_or_old_log() {
-        let new = failed_restore(r#"{"error_kind":"invalid_target"}"#);
-        assert_eq!(
-            restore_error_kind(&new, &[]),
-            Some(ErrorKind::InvalidTarget),
-            "from the stats"
-        );
-        let old = failed_restore(r#"{"files_new":0,"target_dir":"/t"}"#);
-        assert_eq!(
-            old.restore.as_ref().and_then(|s| s.error_kind),
-            None,
-            "old row"
-        );
-        assert_eq!(
-            restore_error_kind(&old, &["error_kind: path_not_in_snapshot".to_string()]),
-            Some(ErrorKind::PathNotInSnapshot),
-            "from the old log line"
-        );
-        assert_eq!(
-            restore_error_kind(&old, &[]),
-            Some(ErrorKind::Unknown),
-            "neither"
         );
     }
 }

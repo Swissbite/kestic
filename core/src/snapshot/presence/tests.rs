@@ -3,8 +3,7 @@
 
 use super::*;
 use crate::clock::FakeClock;
-use crate::excludes::Source;
-use crate::model::{Backup, Destination, DestinationKind, RunStats};
+use crate::model::{Backup, Destination, DestinationKind, RunStats, SnapshotId, Source};
 use std::path::PathBuf;
 use time::Duration;
 use time::macros::datetime;
@@ -32,12 +31,22 @@ fn backup() -> Backup {
 fn run(backup: &Backup, minutes: i64, status: RunStatus, snapshot_id: Option<&str>) -> Run {
     let clock = FakeClock::new(datetime!(2026-12-01 12:00:00 UTC) + Duration::minutes(minutes));
     let mut run = Run::new_backup(&clock, backup).expect("run");
-    run.status = status;
-    run.finished_at = Some(run.started_at + Duration::minutes(1));
-    run.stats = snapshot_id.map(|id| RunStats {
-        snapshot_id: Some(id.to_string()),
-        ..RunStats::default()
-    });
+    if let Some(id) = snapshot_id {
+        run.set_backup_stats(RunStats {
+            snapshot_id: Some(SnapshotId::parse(id).expect("snapshot id")),
+            ..RunStats::default()
+        })
+        .expect("stats");
+    }
+    clock.advance(std::time::Duration::from_secs(60));
+    match status {
+        RunStatus::Ok => run.finish_ok(&clock, Some(0)).expect("ok"),
+        RunStatus::Warning => run.finish_warning(&clock, Some(3), None).expect("warn"),
+        RunStatus::Error => run.finish_error(&clock, Some(1), None).expect("err"),
+        RunStatus::Cancelled => run.finish_cancelled(&clock, None).expect("cancel"),
+        RunStatus::Interrupted => run.finish_interrupted(&clock, None, None).expect("int"),
+        RunStatus::Pending | RunStatus::Running => {}
+    }
     run
 }
 
@@ -57,14 +66,18 @@ fn snap_at(id: &str, original: Option<&str>, time: &str) -> ResticSnapshot {
 }
 
 /// The expected snapshot of a run of `backup` from 12:10 to 12:11.
-fn expected(backup: &Backup, snapshot_id: &str) -> ExpectedSnapshot {
+fn expected(backup: &Backup, snapshot_id: SnapshotId) -> ExpectedSnapshot {
     ExpectedSnapshot {
         backup_id: backup.id.clone(),
         destination_id: backup.destination_id.clone(),
-        snapshot_id: snapshot_id.to_string(),
+        snapshot_id,
         run_started_at: datetime!(2026-12-01 12:10:00 UTC),
         run_finished_at: datetime!(2026-12-01 12:11:00 UTC),
     }
+}
+
+fn sid(raw: &str) -> SnapshotId {
+    SnapshotId::parse(raw).expect("snapshot id")
 }
 
 /// AC-M6-42-1 (d): the snapshot to check, and its destination, are the ones of the newest Ok or
@@ -87,7 +100,7 @@ fn ac_m6_42_1_d_last_successful_snapshot_is_the_newest_success() {
     ];
     assert_eq!(
         last_successful_snapshot(&runs, &backup.id),
-        Some(expected(&backup, FULL)),
+        Some(expected(&backup, sid(FULL))),
         "(a) a newer failed run and another backup's run are skipped, a warning counts"
     );
     let without_id = vec![
@@ -104,10 +117,16 @@ fn ac_m6_42_1_d_last_successful_snapshot_is_the_newest_success() {
         None,
         "(c) none without a successful run"
     );
+    let empty_stats: RunStats =
+        serde_json::from_str(r#"{"snapshot_id":""}"#).expect("legacy empty snapshot_id");
     assert_eq!(
-        last_successful_snapshot(&[run(&backup, 30, RunStatus::Ok, Some(""))], &backup.id),
+        empty_stats.snapshot_id, None,
+        "(d) an empty JSON snapshot_id deserializes to None"
+    );
+    assert_eq!(
+        last_successful_snapshot(&[run(&backup, 30, RunStatus::Ok, None)], &backup.id),
         None,
-        "(d) an empty recorded ID gives none"
+        "(d) a run without a recorded snapshot ID gives none"
     );
 }
 
@@ -116,13 +135,13 @@ fn ac_m6_42_1_d_last_successful_snapshot_is_the_newest_success() {
 #[test]
 fn ac_m6_42_1_d_snapshot_listed_by_id_or_rewrite() {
     let docs = backup();
-    let want = expected(&docs, FULL);
+    let want = expected(&docs, sid(FULL));
     assert!(
         snapshot_listed(&want, &[snap(FULL, None)]),
         "(a) the full ID is listed"
     );
     assert!(
-        snapshot_listed(&expected(&docs, &FULL[..8]), &[snap(FULL, None)]),
+        snapshot_listed(&expected(&docs, sid(&FULL[..8])), &[snap(FULL, None)]),
         "(b) an abbreviated ID is listed"
     );
     assert!(
@@ -134,8 +153,8 @@ fn ac_m6_42_1_d_snapshot_listed_by_id_or_rewrite() {
         "(d) a snapshot rewritten from it counts as listed"
     );
     assert!(
-        !snapshot_listed(&expected(&docs, ""), &[snap(FULL, None)]),
-        "(e) an empty ID never matches"
+        SnapshotId::parse("").is_err(),
+        "(e) an empty ID is rejected at parse time"
     );
     // A second rewrite names the first rewrite as original, but keeps the time of the run.
     let twice = snap_at(OTHER, Some(&"9".repeat(64)), "2026-12-01T12:10:30Z");
@@ -204,7 +223,7 @@ fn ac_m6_42_1_d_expected_snapshots_only_for_the_listed_destination() {
     );
     assert_eq!(
         found,
-        vec![expected(&docs, FULL)],
+        vec![expected(&docs, sid(FULL))],
         "(b) with ID and run times"
     );
 }
@@ -223,7 +242,7 @@ fn ac_m6_42_1_d_missing_snapshot_recorded_and_cleared() {
     let dest = docs.destination_id.clone();
     let configured = [docs.id.as_str(), other.id.as_str()];
     let runs = vec![run(&docs, 10, RunStatus::Ok, Some(FULL))];
-    let want = [expected(&docs, FULL)];
+    let want = [expected(&docs, sid(FULL))];
     let mut missing = MissingSnapshots::default();
     assert!(
         missing.missing(&runs, &docs.id, &dest).is_none(),
@@ -289,7 +308,7 @@ fn ac_m6_42_1_f_state_from_the_newest_existing_snapshot() {
     let dest = docs.destination_id.clone();
     let configured = [docs.id.as_str(), other.id.as_str()];
     let runs = vec![run(&docs, 10, RunStatus::Ok, Some(FULL))];
-    let want = [expected(&docs, FULL)];
+    let want = [expected(&docs, sid(FULL))];
     let mut missing = MissingSnapshots::default();
 
     let older = vec![
@@ -329,13 +348,12 @@ fn ac_m6_42_1_f_state_from_the_newest_existing_snapshot() {
 #[test]
 fn ac_m6_42_1_g_backup_due_while_the_snapshot_is_missing() {
     use crate::clock::Clock;
-    use crate::retention::Schedule;
     use crate::schedule::scheduler::{TimezoneSpec, catchup_due_slot};
+    use crate::schedule::{Schedule, TimeOfDay};
 
     let utc = TimezoneSpec::Named("UTC".to_string());
     let daily = Schedule::Daily {
-        hour: 12,
-        minute: 0,
+        time: TimeOfDay::NOON,
     };
     // The last success ran at today's slot; the outside forget came right after.
     let clock = FakeClock::new(datetime!(2026-12-01 12:30:00 UTC));
@@ -420,9 +438,8 @@ fn ac_m6_42_1_g_missing_snapshot_due_under_the_usual_run_conditions() {
     };
 
     let mut docs = backup();
-    docs.schedule = crate::retention::Schedule::Daily {
-        hour: 12,
-        minute: 0,
+    docs.schedule = crate::schedule::Schedule::Daily {
+        time: crate::schedule::TimeOfDay::NOON,
     };
     docs.run_conditions.require_ac_power = true;
     let rs = BackupRuntimeState {

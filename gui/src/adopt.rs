@@ -173,7 +173,7 @@ pub(crate) struct AdoptProgress {
 
 /// Whether `run` takes backups over (a metadata run without a backup of its own).
 fn is_adoption(run: &Run) -> bool {
-    matches!(run.kind, RunKind::Meta { backup_id: None })
+    matches!(run.kind(), RunKind::Meta { backup_id: None })
 }
 
 fn is_active(status: RunStatus) -> bool {
@@ -194,20 +194,22 @@ pub(crate) fn adoption_progress(runs: &[Run], dest_id: &str, run_id: &str) -> Ad
     if run_id.is_empty() {
         return runs
             .iter()
-            .find(|r| r.destination_id.as_str() == dest_id && is_adoption(r) && is_active(r.status))
+            .find(|r| {
+                r.destination_id().as_str() == dest_id && is_adoption(r) && is_active(r.status())
+            })
             .map_or_else(
                 || AdoptProgress {
                     waiting: false,
                     ..waiting("")
                 },
-                |r| waiting(r.id.as_str()),
+                |r| waiting(r.id().as_str()),
             );
     }
-    match runs.iter().find(|r| r.id.as_str() == run_id) {
+    match runs.iter().find(|r| r.id().as_str() == run_id) {
         None => waiting(run_id),
-        Some(run) if is_active(run.status) => waiting(run_id),
+        Some(run) if is_active(run.status()) => waiting(run_id),
         Some(run) => {
-            let ok = run.status == RunStatus::Ok;
+            let ok = run.status() == RunStatus::Ok;
             AdoptProgress {
                 run_id: run_id.to_string(),
                 waiting: false,
@@ -215,19 +217,21 @@ pub(crate) fn adoption_progress(runs: &[Run], dest_id: &str, run_id: &str) -> Ad
                 ok,
                 error_text: if ok {
                     String::new()
-                } else if run.status == RunStatus::Interrupted {
-                    run.interruption_reason.map_or_else(
+                } else if run.status() == RunStatus::Interrupted {
+                    run.interruption_reason().map_or_else(
                         || crate::ui_texts::GuiText::Interrupted.text(),
                         |r| crate::i18n::tr(&r.message()),
                     )
                 } else if let Some(kind) = run
-                    .error_kind
+                    .error_kind()
                     .filter(|k| *k != kestic_i18n::codes::ErrorKind::Unknown)
                 {
-                    crate::i18n::tr(&kind.message(run.exit_code, run.status == RunStatus::Warning))
+                    crate::i18n::tr(
+                        &kind.message(run.exit_code(), run.status() == RunStatus::Warning),
+                    )
                 } else {
-                    run.summary_message
-                        .clone()
+                    run.summary_message()
+                        .map(str::to_owned)
                         .filter(|m| !m.is_empty())
                         .unwrap_or_else(|| run_status(run).0)
                 },

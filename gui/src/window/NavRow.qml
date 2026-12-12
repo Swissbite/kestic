@@ -19,6 +19,7 @@ Controls.ItemDelegate {
 
     Layout.fillWidth: true
     activeFocusOnTab: true
+    readonly property bool shownSelected: highlighted || down
     Accessible.name: labelText
     Accessible.description: effect
 
@@ -30,16 +31,19 @@ Controls.ItemDelegate {
         spacing: Kirigami.Units.smallSpacing
         Kirigami.Icon {
             source: navRow.iconSource
+            selected: navRow.shownSelected
             Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
             Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
         }
         Controls.Label {
             text: navRow.labelText
+            color: navRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
             elide: Text.ElideRight
             Layout.fillWidth: true
         }
         Kirigami.Icon {
             source: "go-next-symbolic"
+            selected: navRow.shownSelected
             Layout.preferredWidth: Kirigami.Units.iconSizes.small
             Layout.preferredHeight: Kirigami.Units.iconSizes.small
         }

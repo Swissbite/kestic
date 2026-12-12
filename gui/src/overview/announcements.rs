@@ -40,11 +40,11 @@ pub(crate) struct RunAnnouncer {
 }
 
 fn backup_run(run: Option<&Run>) -> Option<&Run> {
-    run.filter(|r| matches!(r.kind, RunKind::Backup { .. }))
+    run.filter(|r| matches!(r.kind(), RunKind::Backup { .. }))
 }
 
 fn has_ended(run: &Run) -> bool {
-    !matches!(run.status, RunStatus::Running | RunStatus::Pending)
+    !matches!(run.status(), RunStatus::Running | RunStatus::Pending)
 }
 
 fn started(name: &str) -> Announcement {
@@ -56,7 +56,7 @@ fn started(name: &str) -> Announcement {
 
 fn ended(summary: &BackupSummaryDto, run: &Run) -> Announcement {
     let name = summary.backup.name.as_str();
-    if run.status == RunStatus::Error {
+    if run.status() == RunStatus::Error {
         // Without a known cause the outcome alone is the message.
         let message = if summary.error_kind.is_some() {
             i18n("%1: Backup failed: %2").subs(&[name, &localized_last_error(summary)])
@@ -68,8 +68,8 @@ fn ended(summary: &BackupSummaryDto, run: &Run) -> Announcement {
             assertive: true,
         };
     }
-    let status = format_run_status(&run.kind, run.status).0;
-    let cause = if run.status == RunStatus::Warning {
+    let status = format_run_status(&run.kind(), run.status()).0;
+    let cause = if run.status() == RunStatus::Warning {
         localized_last_error(summary)
     } else {
         String::new()
@@ -93,13 +93,13 @@ fn maintenance_started(name: &str) -> Announcement {
 }
 
 fn maintenance_ended(name: &str, run: &Run) -> Announcement {
-    if run.status == RunStatus::Error {
+    if run.status() == RunStatus::Error {
         return Announcement {
             message: i18n(MAINTENANCE_FAILED).subs(&[name]),
             assertive: true,
         };
     }
-    let status = format_run_status(&run.kind, run.status).0;
+    let status = format_run_status(&run.kind(), run.status()).0;
     Announcement {
         message: i18n("%1: Maintenance finished: %2").subs(&[name, &status]),
         assertive: false,
@@ -123,26 +123,26 @@ impl RunAnnouncer {
         let mut now = HashMap::new();
         for summary in backups {
             let active = backup_run(summary.active_run.as_ref())
-                .filter(|r| r.status == RunStatus::Running)
-                .map(|r| r.id.clone());
+                .filter(|r| r.status() == RunStatus::Running)
+                .map(|r| r.id().clone());
             let last = backup_run(summary.last_run.as_ref()).filter(|r| has_ended(r));
             let before = previous
                 .as_ref()
                 .and_then(|p| p.get(summary.backup.id.as_str()));
             let mut seen = SeenRuns {
                 started: before.and_then(|b| b.started.clone()),
-                ended: last.map(|r| r.id.clone()),
+                ended: last.map(|r| r.id().clone()),
             };
             if let Some(before) = before {
-                let new_end = last.filter(|r| before.ended.as_ref() != Some(&r.id));
+                let new_end = last.filter(|r| before.ended.as_ref() != Some(r.id()));
                 // The run that ended comes first, then the one that started after it.
                 if let Some(run) = new_end {
                     let ran = matches!(
-                        run.status,
+                        run.status(),
                         RunStatus::Ok | RunStatus::Warning | RunStatus::Error
                     );
                     // A run that started and ended between two states was not announced yet.
-                    if ran && before.started.as_ref() != Some(&run.id) {
+                    if ran && before.started.as_ref() != Some(run.id()) {
                         out.push(started(&summary.backup.name));
                     }
                     out.push(ended(summary, run));
@@ -154,7 +154,7 @@ impl RunAnnouncer {
                     seen.started = Some(id.clone());
                 }
             } else {
-                seen.started = active.or_else(|| last.map(|r| r.id.clone()));
+                seen.started = active.or_else(|| last.map(|r| r.id().clone()));
             }
             now.insert(summary.backup.id.as_str().to_string(), seen);
         }
@@ -181,7 +181,7 @@ impl RunAnnouncer {
                 .as_ref()
                 .and_then(|p| p.get(summary.destination.id.as_str()));
             if let Some(before) = before {
-                let new_end = last.filter(|r| before.ended.as_ref() != Some(&r.id));
+                let new_end = last.filter(|r| before.ended.as_ref() != Some(r.id()));
                 if let Some(run) = new_end {
                     // A run that started and ended between two states was not announced yet.
                     if !before.running {
@@ -198,7 +198,7 @@ impl RunAnnouncer {
                 summary.destination.id.as_str().to_string(),
                 SeenMaintenance {
                     running: summary.maintenance_running,
-                    ended: last.map(|r| r.id.clone()),
+                    ended: last.map(|r| r.id().clone()),
                 },
             );
         }

@@ -317,7 +317,7 @@ void scene_keyboard_navigation(const Scene& s) {
     SMOKE_CHECK("M1 keyboard", 102, child_item(window, "backupDetailPage"),
         "Return on overviewBackupCard did not open BackupDetailPage");
 
-    // 2. BackupDetailPage -> Tab reaches all 5 rows -> Return on showSnapshotsButton opens BackupSnapshotsPage -> Esc closes
+    // 2. BackupDetailPage -> Tab reaches all 5 rows -> Return on showSnapshotsButton switches to Restore tab with RestoreSnapshotsPage focused
     const QStringList detail_rows = {
         QStringLiteral("showSnapshotsButton"),
         QStringLiteral("editSourceRow"),
@@ -329,18 +329,35 @@ void scene_keyboard_navigation(const Scene& s) {
         SMOKE_CHECK("M1 keyboard", 103, tab_until_object(window, row_name, 25),
             QStringLiteral("BackupDetailPage row missing from Tab chain: %1").arg(row_name));
     }
+    QQuickItem* detail_page = child_item(window, "backupDetailPage");
     QQuickItem* snap_btn = tab_to(window, "showSnapshotsButton", 25);
-    SMOKE_CHECK("M1 keyboard", 104, snap_btn, "Could not Tab back to showSnapshotsButton");
+    SMOKE_CHECK2("M1 keyboard", 104, detail_page, snap_btn,
+        "BackupDetailPage missing or could not Tab back to showSnapshotsButton");
+    const QString detail_bid = detail_page->property("backupId").toString();
     SMOKE_CHECK("M1 keyboard", 178, finish_incubation(window),
-        "asynchronous QML creation did not finish before BackupSnapshotsPage opens");
+        "asynchronous QML creation did not finish before RestoreSnapshotsPage opens");
     send_key(window, Qt::Key_Return);
-    SMOKE_CHECK("M1 keyboard", 105, child_item(window, "backupSnapshotsPage"),
-        "Return on showSnapshotsButton did not open BackupSnapshotsPage");
-    SMOKE_CHECK("M1 keyboard", 168, finish_incubation(window),
-        "asynchronous QML creation did not finish before BackupSnapshotsPage closes");
-    press_until(window, Qt::Key_Escape, [&] { return !child_item(window, "backupSnapshotsPage"); }, 1000);
-    SMOKE_CHECK("M1 keyboard", 106, !child_item(window, "backupSnapshotsPage"),
-        "Esc did not close BackupSnapshotsPage");
+    QQuickItem* restore_snaps = nullptr;
+    wait_until([&] {
+        finish_incubation(window);
+        restore_snaps = child_item(window, "restoreSnapshotsPage");
+        return restore_snaps != nullptr && window->property("activeTab").toInt() == 4;
+    }, 3000);
+    SMOKE_CHECK("M1 keyboard", 105, restore_snaps && window->property("activeTab").toInt() == 4,
+        "Return on showSnapshotsButton did not switch to RestoreSnapshotsPage on Restore tab");
+    SMOKE_CHECK("M1 keyboard", 168, restore_snaps->property("backupId").toString() == detail_bid,
+        "RestoreSnapshotsPage opened with wrong backupId");
+    const bool focus_in_snaps = wait_until([&] {
+        QQuickItem* f = window->activeFocusItem();
+        return f != nullptr && (f == restore_snaps || restore_snaps->isAncestorOf(f));
+    }, 3000);
+    SMOKE_CHECK("M1 keyboard", 106, focus_in_snaps,
+        "Keyboard focus did not land inside RestoreSnapshotsPage");
+    QMetaObject::invokeMethod(window, "openBackupDetailById", Q_ARG(QVariant, detail_bid));
+    wait_until([&] {
+        finish_incubation(window);
+        return child_item(window, "backupDetailPage") != nullptr && window->property("activeTab").toInt() == 1;
+    }, 3000);
 
     // 3. BackupExcludesEditPage -> Simple Mode CheckBox toggles once on Return, dirty Esc -> unsaved dialog -> Esc, then Expert Mode TextArea Tab escape
     QQuickItem* excl_row = tab_to(window, "editExcludesRow", 25);
@@ -461,6 +478,8 @@ void scene_keyboard_navigation(const Scene& s) {
     QQuickItem* run_cmd_area = tab_to(window, "runCommandTextArea", 10);
     SMOKE_CHECK("M1 keyboard", 132, run_cmd_area, "Tab did not reach runCommandTextArea on Commands tab");
     const QString cmd_before = run_cmd_area->property("text").toString();
+    SMOKE_CHECK("M1 keyboard", 185, !cmd_before.isEmpty() && !cmd_before.contains(QLatin1Char('\n')),
+        QStringLiteral("#548-2 (c): runCommandTextArea must hold a single unwrapped command without newlines: '%1'").arg(cmd_before));
     press_tab(window);
     SMOKE_CHECK2("M1 keyboard", 133, window->activeFocusItem() != run_cmd_area, run_cmd_area->property("text").toString() == cmd_before,
         "Tab was trapped or inserted \\t in runCommandTextArea");
@@ -646,8 +665,7 @@ void install_m1_smoke_check(
                 wait_until([&] { return !backup_id_at(w, 0).isEmpty(); }, 5000);
                 const QString bid = backup_id_at(w, 0);
                 if (!bid.isEmpty()) {
-                    const QString bname = role_value(model_named(w, "backupsModel"), 0, "name").toString();
-                    QMetaObject::invokeMethod(w, "openBackupSnapshotsPage", Q_ARG(QVariant, bid), Q_ARG(QVariant, bname));
+                    QMetaObject::invokeMethod(w, "openRestoreSnapshots", Q_ARG(QVariant, bid));
                 }
             } },
             { "history-run-detail", [](QQuickWindow* w, QObject*) {
@@ -810,6 +828,18 @@ void install_m1_smoke_check(
                     run_m6_smoke_scenario(d.window, d.backend, d.warnings, d.scen, d.out_path, d.lang, d.since_load_ms);
                     d.finished = true;
                 } },
+                { "m7-s385-", [](const DispatchCtx& d) {
+                    run_m6_smoke_scenario(d.window, d.backend, d.warnings, d.scen, d.out_path, d.lang, d.since_load_ms);
+                    d.finished = true;
+                } },
+                { "m7-s573-", [](const DispatchCtx& d) {
+                    run_m6_smoke_scenario(d.window, d.backend, d.warnings, d.scen, d.out_path, d.lang, d.since_load_ms);
+                    d.finished = true;
+                } },
+                { "m7-", [](const DispatchCtx& d) {
+                    run_m3_smoke_scenario(d.engine, d.window, d.backend, d.warnings, d.scen, d.out_path, d.lang);
+                    d.finished = true;
+                } },
                 { "blocking-", [](const DispatchCtx& d) {
                     const QString expected_kind = d.scen.mid(QStringLiteral("blocking-").size());
                     const QString actual_kind = d.backend->property("blocking_kind").toString();
@@ -823,6 +853,7 @@ void install_m1_smoke_check(
             };
             static const NamedScenario<DispatchFn> kExactDispatch[] = {
                 { "welcome", [](const DispatchCtx& d) {
+                    wait_until([&] { return !d.backend->property("state_loading").toBool(); }, 5000);
                     QQuickItem* wv = child_item(d.window, "welcomeView");
                     SMOKE_CHECK_VISIBLE("M1", 20, wv, "welcomeView should be visible when unconfigured");
                 } },
@@ -842,11 +873,15 @@ void install_m1_smoke_check(
                         "Show Command dialog did not open");
                     QObject* cmd_area = child_object(d.window, "showCommandTextArea");
                     const QString cmd_text = cmd_area ? cmd_area->property("text").toString() : QString();
+                    QString unfolded = cmd_text;
+                    unfolded.replace(QStringLiteral("\\\n"), QString());
                     SMOKE_CHECK2("M1", 25, cmd_area,
-                        cmd_text.contains(QStringLiteral("RESTIC_PASSWORD_COMMAND"))
-                            && cmd_text.contains(QStringLiteral(" backup "))
-                            && cmd_text.contains(QStringLiteral("--dry-run --no-lock"))
-                            && cmd_text.contains(QStringLiteral("<snapshot-id>")),
+                        cmd_text.contains(QStringLiteral(" \\\n"))
+                            && !cmd_text.endsWith(QLatin1Char('\\'))
+                            && unfolded.contains(QStringLiteral("RESTIC_PASSWORD_COMMAND"))
+                            && unfolded.contains(QStringLiteral(" backup "))
+                            && unfolded.contains(QStringLiteral("--dry-run --no-lock"))
+                            && unfolded.contains(QStringLiteral("<snapshot-id>")),
                         QStringLiteral("Show Command dialog missing expected backup/forget commands: '%1'").arg(cmd_text));
                     smoke_finish("M1", nullptr, d.screenshot_target, d.out_path);
                     d.finished = true;
@@ -856,8 +891,8 @@ void install_m1_smoke_check(
                     SMOKE_CHECK_DISABLED("M1", 26, switch_act, "Switch Destination must be disabled before selecting a destination");
                 } },
                 { "snapshots-previous", [](const DispatchCtx& d) {
-                    QQuickItem* snap_list = child_item(d.window, "snapshotsListView");
-                    SMOKE_CHECK("M1", 27, snap_list, "snapshotsListView not found");
+                    QQuickItem* snap_list = child_item(d.window, "restoreSnapshotsListView");
+                    SMOKE_CHECK("M1", 27, snap_list, "restoreSnapshotsListView not found");
                     const QString earlier_header_prefix = (d.lang == QLatin1String("de"))
                         ? QString::fromUtf8("Frühere Snapshots auf «")
                         : QStringLiteral("Earlier snapshots on ‘");
@@ -865,13 +900,13 @@ void install_m1_smoke_check(
                         QList<QQuickItem*> snap_items;
                         collect_visual_descendants(snap_list, snap_items);
                         for (QQuickItem* it : std::as_const(snap_items)) {
-                            if (it->objectName() == QLatin1String("snapshotSectionHeader")
+                            if (it->objectName() == QLatin1String("restoreSnapshotSectionHeader")
                                 && it->property("text").toString().contains(earlier_header_prefix)) {
                                 return true;
                             }
                         }
                         return false;
-                    }, 2000);
+                    }, 5000);
                     SMOKE_CHECK("M1", 28, found_prev_header, "previous destination snapshots section header not found");
                 } },
                 { "history-run-detail", [](const DispatchCtx& d) {

@@ -65,7 +65,7 @@ const chapters: readonly Chapter[] = [
         },
         {
           term: "Encrypted metadata snapshot",
-          text: "Each backup writes a small secret-free JSON metadata snapshot (kestic-meta:<id>) to the repository so another computer can later adopt your setup.",
+          text: "Each backup writes a small JSON metadata snapshot (kestic-meta:<id>, containing no passwords or credentials) to the repository so another computer can later adopt your setup.",
         },
       ],
     },
@@ -79,7 +79,7 @@ const chapters: readonly Chapter[] = [
     essentials: [
       {
         term: "Schedules and conditions",
-        text: "Run daily, on chosen weekdays, or every few days — with optional checks for AC power, unmetered connections, and allowed Wi-Fi. Missed runs catch up after sleep or shutdown.",
+        text: "Run hourly, daily, on chosen weekdays, or every few days — with optional checks for AC power, unmetered connections, and allowed Wi-Fi. Missed runs catch up after sleep or shutdown.",
       },
       {
         term: "Retention timeline",
@@ -118,7 +118,7 @@ const chapters: readonly Chapter[] = [
     essentials: [
       {
         term: "Browse, search, compare",
-        text: "Browse snapshots folder by folder, search across snapshots by name, or compare two snapshots.",
+        text: "Browse snapshots folder by folder, search across snapshots by name, compare two snapshots, or delete selected snapshots after previewing.",
       },
       {
         term: "Safe overwrite preview",
@@ -126,7 +126,7 @@ const chapters: readonly Chapter[] = [
       },
       {
         term: "Recovery kit and new computer",
-        text: "Every new destination adds a separate ≥128-bit recovery passphrase for offline storage. On a new computer, connect the destination to restore files or adopt your backup setup.",
+        text: "Every new destination adds a separate ≥128-bit recovery passphrase for offline storage (saveable as a file or to removable media with read-back verification). On a new computer, connect the destination to restore files or adopt your backup setup.",
       },
     ],
     details: {
@@ -199,17 +199,17 @@ const powerPoints = [
     text: "Connect existing restic repositories; unassigned and orphaned snapshots can be browsed and restored read-only without Kestic modifying them.",
   },
   {
-    term: "CLI & manual",
-    text: "kestic --help and man kestic cover command-line usage and secret retrieval.",
+    term: "Handbook, diagnostics & CLI",
+    text: "Press F1 anywhere for the built-in offline and online handbook, export redacted diagnostic bundles, or use kestic --help and man kestic.",
   },
 ] as const;
 
 const trustCards = [
   {
     title: "Security & threat model",
-    text: "Offline ≥128-bit recovery kit, key changes tested before removing old keys, and no secrets in config or command arguments.",
-    label: "Read the threat model (German)",
-    href: `${repoUrl}/blob/main/docs/spec/architecture.md#bedrohungsmodell-f18`,
+    text: "Offline ≥128-bit recovery kit, staged key rotation tested before removing old keys, verified SFTP host keys, and no secrets in config, logs, or command arguments.",
+    label: "Security summary & threat model",
+    href: `${repoUrl}/blob/main/README.md#security-and-threat-model`,
   },
   {
     title: "Keyboard & screen reader",
@@ -219,7 +219,7 @@ const trustCards = [
   },
   {
     title: "License & current limits",
-    text: "GPL-3.0-or-later, REUSE-compliant. Append-only (immutable) destinations are not supported in v0.6.0.",
+    text: "GPL-3.0-or-later, REUSE-compliant. Append-only (immutable) destinations are not supported in v0.7.0.",
     label: "Known limitations",
     href: `${repoUrl}/blob/main/README.md#known-limitations`,
   },
@@ -233,10 +233,17 @@ const milestones = [
   { id: "M4", name: "Restore", scope: "Browse, search, and compare snapshots; safe overwrite preview." },
   { id: "M5", name: "Destinations and restic", scope: "SFTP, S3, REST, rclone, and verified Kestic-managed restic." },
   { id: "M6", name: "Onboarding and security", scope: "Five-step onboarding, recovery kit, new-computer restore, retention timeline, accessibility." },
+  {
+    id: "M7",
+    name: "Updates, help and care",
+    scope: "Signed APT repository and KDE Discover updates, built-in F1 offline/online handbook, hourly schedules, snapshot deletion, password rotation, recovery kit on removable media, redacted diagnostic export.",
+  },
 ] as const;
 
+const handbookUrl = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/docs/`;
+const releasesUrl = `${repoUrl}/releases`;
 const buildFromSource = `${repoUrl}#building--testing`;
-const releaseHighlightsUrl = `${repoUrl}/blob/main/docs/releases/v0.6.0.md`;
+const releaseHighlightsUrl = `${repoUrl}/blob/main/docs/releases/v0.7.0.md`;
 const afterMvpUrl = `${repoUrl}/blob/main/docs/spec/milestones/nach-mvp.md`;
 const resticUrl = "https://restic.net";
 
@@ -268,6 +275,7 @@ const navItems: readonly PageNavItem[] = [
         <a href="#features">Features</a>
         <a href="#how">Plain restic</a>
         <a href="#install">Install</a>
+        <a href={handbookUrl}>Handbook</a>
         <ExternalLink href={repoUrl}>GitHub</ExternalLink>
       </nav>
       <ThemeToggle />
@@ -295,6 +303,7 @@ const navItems: readonly PageNavItem[] = [
                   <a class="button primary" href="#install">Install</a>
                 )
               }
+              <a class="button" href={handbookUrl}>Handbook</a>
               <ExternalLink class="button" href={repoUrl}>Source on GitHub</ExternalLink>
             </div>
           </div>
@@ -404,7 +413,7 @@ RESTIC_PASSWORD_COMMAND='kestic secret get k3n8x2qd' \
                 release ? (
                   <>Download <ExternalLink href={release.url}>{release.tag}</ExternalLink> and install it with apt, or build the Debian package from source.</>
                 ) : (
-                  <>Build the Debian package from source.</>
+                  <>Download a prebuilt Debian package from <ExternalLink href={releasesUrl}>GitHub Releases</ExternalLink>, or build it from source.</>
                 )
               }
             </p>
@@ -434,7 +443,16 @@ sudo apt install ./target/debian/kestic_*.deb</code></pre>
               <p class="note">
                 Or open the <code class="mono">.deb</code> in Discover, then launch Kestic from
                 the application menu.{" "}
-                <ExternalLink href={buildFromSource}>Build guide</ExternalLink>
+                <ExternalLink href={buildFromSource}>Build guide</ExternalLink> ·{" "}
+                <a href={handbookUrl}>Handbook</a>
+              </p>
+              <p class="note">
+                <strong>Automatic updates via APT &amp; KDE Discover:</strong> Installing the{" "}
+                <code class="mono">.deb</code> optionally configures the official signed APT
+                repository (<code class="mono">https://swissbite.github.io/kestic/apt</code>, key{" "}
+                <code class="mono">/usr/share/keyrings/kestic-archive-keyring.gpg</code>) via
+                debconf so <code class="mono">apt</code> and KDE Discover deliver future updates
+                and full AppStream metadata automatically.
               </p>
             </div>
           </div>
@@ -442,18 +460,19 @@ sudo apt install ./target/debian/kestic_*.deb</code></pre>
 
         <section id="status" class="section" aria-labelledby="status-title">
           <div class="section-head">
-            <h2 id="status-title">Release v0.6.0</h2>
+            <h2 id="status-title">Release v0.7.0</h2>
             <p>
-              All seven core milestones (M0–M6) are complete — from five-step setup to disaster
-              recovery on a new computer.
+              Eight milestones (M0–M7) are complete — from five-step setup and disaster recovery on
+              a new computer to signed APT updates, a built-in handbook, and everyday care tools.
             </p>
           </div>
           <div class="status-links mono">
-            <ExternalLink href={releaseHighlightsUrl}>v0.6.0 release highlights</ExternalLink>
-            <ExternalLink href={afterMvpUrl}>Planned after v0.6.0 (German)</ExternalLink>
+            <ExternalLink href={releaseHighlightsUrl}>v0.7.0 release highlights</ExternalLink>
+            <a href={handbookUrl}>Online handbook</a>
+            <ExternalLink href={afterMvpUrl}>Planned after v0.7.0 (German)</ExternalLink>
           </div>
           <details class="milestones">
-            <summary class="mono">Milestone history (M0–M6)</summary>
+            <summary class="mono">Milestone history (M0–M7)</summary>
             <ol>
               {
                 milestones.map((m) => (
@@ -476,7 +495,7 @@ sudo apt install ./target/debian/kestic_*.deb</code></pre>
 
   <footer class="site-footer mono">
     <div class="wrap wide footer-inner">
-      <span>Kestic · GPL-3.0-or-later · <ExternalLink href={repoUrl}>Source on GitHub</ExternalLink></span>
+      <span>Kestic · GPL-3.0-or-later · <a href={handbookUrl}>Handbook</a> · <ExternalLink href={repoUrl}>Source on GitHub</ExternalLink></span>
       <span class="mute">
         Built from {screenshotsVersion ?? "main"} @ <ExternalLink href={commitUrl}>{buildShaShort}</ExternalLink> (screenshots rendered by GUI tests).
       </span>

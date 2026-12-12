@@ -535,8 +535,8 @@ msgstr "Keine Dateistatistiken für diesen Lauf verfügbar."
 msgid "%1 · Exit code %2 · %3"
 msgstr "%1 · Beendet mit Code %2 · %3"
 
-#: gui/src/backend/schedules.rs:526 gui/src/backup/BackupSnapshotsPage.qml:64
-#: gui/src/window/MainHeaderArea.qml:35 gui/src/window/MainHeaderArea.qml:49
+#: gui/src/backend/schedules.rs:526 gui/src/window/MainHeaderArea.qml:35
+#: gui/src/window/MainHeaderArea.qml:49
 msgid "Retry"
 msgstr "Erneut versuchen"
 
@@ -606,10 +606,6 @@ msgstr "Lokaler Ordner"
 #: gui/src/wizard/AddDestinationWizard.qml:198 gui/src/wizard/NewBackupWizard.qml:497
 msgid "REST Server"
 msgstr "REST-Server"
-
-#: gui/src/backup/snapshots_model.rs:71
-msgid "Current destination (%1)"
-msgstr "Aktuelles Ziel (%1)"
 
 #: gui/src/ui_texts.rs
 msgid "Earlier snapshots on ‘%1’"
@@ -1440,7 +1436,6 @@ msgstr "Speichern"
 #: gui/src/backup/BackupPreviewPage.qml:173 gui/src/backup/BackupReassignPage.qml:46
 #: gui/src/backup/BackupRetentionPage.qml:376
 #: gui/src/backup/BackupScheduleEditPage.qml:308
-#: gui/src/backup/BackupSnapshotsPage.qml:42
 #: gui/src/backup/BackupSourceEditPage.qml:119
 #: gui/src/destination/DestinationEditPage.qml:151
 #: gui/src/destination/DestinationMaintenancePage.qml:270
@@ -2359,10 +2354,6 @@ msgstr ""
 #: gui/src/backup/BackupScheduleEditPage.qml:625
 msgid "Next 3 Scheduled Runs"
 msgstr "Nächste 3 geplante Läufe"
-
-#: gui/src/backup/BackupSnapshotsPage.qml:12
-msgid "Snapshots · %1"
-msgstr "Snapshots · %1"
 
 #: gui/src/ui_texts.rs
 msgid "Refresh"
@@ -3620,11 +3611,6 @@ msgid_plural "Backed up – except %1 files that Kestic could not read."
 msgstr[0] "Gesichert – bis auf %1 Datei, die Kestic nicht lesen durfte."
 msgstr[1] "Gesichert – bis auf %1 Dateien, die Kestic nicht lesen durfte."
 
-msgid "%1 file · %2"
-msgid_plural "%1 files · %2"
-msgstr[0] "%1 Datei · %2"
-msgstr[1] "%1 Dateien · %2"
-
 msgid "%1 stale lock removed."
 msgid_plural "%1 stale locks removed."
 msgstr[0] "%1 veraltete Sperre entfernt."
@@ -4455,6 +4441,9 @@ msgstr "Dateien wiederherstellen… (kein Ziel verbunden)"
 
 msgid "The chosen folder does not exist in the snapshot"
 msgstr "Der gewählte Ordner fehlt im Snapshot"
+
+msgid "The snapshot no longer exists at the destination"
+msgstr "Der Snapshot existiert am Ziel nicht mehr"
 
 msgid "This folder cannot be used for the restore"
 msgstr "Dieser Ordner lässt sich zum Wiederherstellen nicht verwenden"
@@ -6199,3 +6188,345 @@ msgstr "%1 wiederhergestellt"
 #: gui/src/run/run_texts.rs
 msgid "Folder: %1"
 msgstr "Ordner: %1"
+
+#: gui/src/ui_texts.rs
+msgid "Address copied"
+msgstr "Adresse kopiert"
+
+#: gui/src/ui_texts.rs
+msgid "Handbook"
+msgstr "Handbuch"
+
+#: gui/src/ui_texts.rs
+msgid "Help"
+msgstr "Hilfe"
+
+#: gui/src/window/HandbookUrlDialog.qml
+msgid "No browser could be opened. Copy this address to open it in a browser:"
+msgstr "Es konnte kein Browser geöffnet werden. Kopieren Sie diese Adresse, um sie im Browser zu öffnen:"
+
+#: gui/src/backup/BackupScheduleEditPage.qml
+msgid "Every n hours"
+msgstr "Alle n Stunden"
+
+#: gui/src/backup/BackupScheduleEditPage.qml
+msgid "Interval in hours"
+msgstr "Intervall in Stunden"
+
+#: gui/src/backup/BackupScheduleEditPage.qml
+msgid "hour"
+msgid_plural "hours"
+msgstr[0] "Stunde"
+msgstr[1] "Stunden"
+
+#: gui/src/backup/summary_texts.rs
+msgid "Every hour"
+msgstr "Stündlich"
+
+#: gui/src/backup/summary_texts.rs
+msgid "Every %1 hour"
+msgid_plural "Every %1 hours"
+msgstr[0] "Alle %1 Stunde"
+msgstr[1] "Alle %1 Stunden"
+
+#: gui/src/backend/schedules.rs
+msgid "Interval must be between %1 and %2 hours."
+msgstr "Das Intervall muss zwischen %1 und %2 Stunden liegen."
+
+#: gui/src/restore/RestoreSnapshotsPage.qml
+msgid "Delete…"
+msgstr "Löschen…"
+
+#: gui/src/restore/RestoreSnapshotsPage.qml
+msgid "1 snapshot chosen"
+msgid_plural "%1 snapshots chosen"
+msgstr[0] "1 Snapshot gewählt"
+msgstr[1] "%1 Snapshots gewählt"
+
+#: gui/src/restore/RestoreSnapshotsPage.qml
+msgid "Choose %1 to delete"
+msgstr "%1 zum Löschen wählen"
+
+#: gui/src/restore/RestoreSnapshotsPage.qml
+msgid "Delete Snapshot…"
+msgstr "Snapshot löschen…"
+
+#: gui/src/restore/DeleteSnapshotsDialog.qml
+msgid "Delete Snapshots"
+msgstr "Snapshots löschen"
+
+#: gui/src/restore/DeleteSnapshotsDialog.qml
+msgid "Delete Permanently"
+msgstr "Endgültig löschen"
+
+#: gui/src/restore/DeleteSnapshotsDialog.qml
+msgid "Calculating space to be freed…"
+msgstr "Freizugebender Speicherplatz wird berechnet…"
+
+#: gui/src/restore/DeleteSnapshotsDialog.qml
+msgid "Failed to start delete preview."
+msgstr "Löschvorschau konnte nicht gestartet werden."
+
+#: gui/src/restore/DeleteSnapshotsDialog.qml
+msgid "Failed to load delete preview."
+msgstr "Löschvorschau konnte nicht geladen werden."
+
+#: gui/src/restore/DeleteSnapshotsDialog.qml
+msgid "Failed to delete snapshots."
+msgstr "Snapshots konnten nicht gelöscht werden."
+
+#: gui/src/restore/DeleteSnapshotsDialog.qml
+msgid "This deletes all remaining snapshots of: %1."
+msgstr "Damit werden alle verbleibenden Snapshots entfernt für: %1."
+
+#: gui/src/restore/DeleteSnapshotsDialog.qml
+msgid "1 snapshot will be permanently deleted from %2. This cannot be undone."
+msgid_plural "%1 snapshots will be permanently deleted from %2. This cannot be undone."
+msgstr[0] "1 Snapshot wird endgültig von %2 entfernt. Das lässt sich nicht rückgängig machen."
+msgstr[1] "%1 Snapshots werden endgültig von %2 entfernt. Das lässt sich nicht rückgängig machen."
+
+#: gui/src/restore/DeleteSnapshotsDialog.qml
+msgid "Estimated space freed: %1"
+msgstr "Geschätzter freigegebener Platz: %1"
+
+#: gui/src/restore/DeleteSnapshotsDialog.qml
+msgid "Estimated space freed: unknown"
+msgstr "Geschätzter freigegebener Platz: unbekannt"
+
+#: gui/src/window/MainMenu.qml
+msgid "Export Diagnostics…"
+msgstr "Diagnose exportieren…"
+
+#: gui/src/window/DiagnosticExportDialog.qml
+msgid "Export Diagnostics"
+msgstr "Diagnose exportieren"
+
+#: gui/src/window/DiagnosticExportDialog.qml
+msgid "This file helps investigate issues. It includes settings, recent runs, and recent messages. Passwords and secret keys are removed."
+msgstr "Diese Datei hilft bei der Fehlersuche. Sie enthält Einstellungen, letzte Läufe und Meldungen. Passwörter und Schlüssel werden entfernt."
+
+#: gui/src/window/DiagnosticExportDialog.qml
+msgid "Preparing diagnostic file…"
+msgstr "Diagnosedatei wird vorbereitet…"
+
+#: gui/src/backend/diagnostics.rs
+msgid "Choose a file on this computer."
+msgstr "Bitte eine Datei auf diesem Computer wählen."
+
+#: gui/src/backend/diagnostics.rs
+msgid "Diagnostic file saved to %1"
+msgstr "Diagnosedatei gespeichert unter %1"
+
+#: gui/src/backend/diagnostics.rs
+msgid "The diagnostic file could not be saved: %1"
+msgstr "Die Diagnosedatei konnte nicht gespeichert werden: %1"
+
+#: gui/src/run/run_log_texts.rs
+msgid "Snapshots listed: %1 snapshot"
+msgid_plural "Snapshots listed: %1 snapshots"
+msgstr[0] "Snapshots abgerufen: %1 Snapshot"
+msgstr[1] "Snapshots abgerufen: %1 Snapshots"
+
+#: gui/src/run/run_log_texts.rs
+msgid "Locks listed: %1 lock"
+msgid_plural "Locks listed: %1 locks"
+msgstr[0] "Sperren abgerufen: %1 Sperre"
+msgstr[1] "Sperren abgerufen: %1 Sperren"
+
+#: gui/src/run/run_log_texts.rs
+msgid "restic output: empty list"
+msgstr "restic-Ausgabe: leere Liste"
+
+#: gui/src/run/run_log_texts.rs
+msgid "restic output: %1 entry"
+msgid_plural "restic output: %1 entries"
+msgstr[0] "restic-Ausgabe: %1 Eintrag"
+msgstr[1] "restic-Ausgabe: %1 Einträge"
+
+#: i18n/src/messages.rs
+msgid "The saved kit could not be verified when reading it back: %1"
+msgstr "Das gespeicherte Kit konnte beim Zurücklesen nicht geprüft werden: %1"
+
+#: i18n/src/messages.rs
+msgid "The saved kit could not be verified because the path is not a regular file."
+msgstr "Das gespeicherte Kit konnte nicht geprüft werden, weil der Pfad keine reguläre Datei ist."
+
+#: i18n/src/messages.rs
+msgid "The saved kit did not match when reading it back, so it was removed."
+msgstr "Das gespeicherte Kit stimmte beim Zurücklesen nicht überein und wurde entfernt."
+
+#: i18n/src/messages.rs
+msgid "There is no recovery kit to save yet."
+msgstr "Es gibt noch kein Wiederherstellungs-Kit zum Speichern."
+
+#: i18n/src/messages.rs
+msgid "The selected removable drive is no longer available."
+msgstr "Das gewählte Wechselmedium ist nicht mehr verfügbar."
+
+#: i18n/src/messages.rs
+msgid "Recovery kit saved to “%1” and verified. Safely eject the drive now so the kit stays separate from this computer."
+msgstr "Wiederherstellungs-Kit auf «%1» gespeichert und zurückgelesen. Hängen Sie das Laufwerk jetzt sicher aus, damit das Kit getrennt von diesem Rechner bleibt."
+
+#: i18n/src/messages.rs
+msgid "Recovery kit saved to “%1” and verified, but this folder is part of a backup. Move the kit to a separate drive, delete this copy, and safely eject the drive."
+msgstr "Wiederherstellungs-Kit auf «%1» gespeichert und zurückgelesen, aber dieser Ordner gehört zu einem Backup. Legen Sie das Kit auf einem getrennten Laufwerk ab, löschen Sie diese Kopie und hängen Sie das Laufwerk sicher aus."
+
+#: gui/src/destination/RecoveryKitSheet.qml
+msgid "Save to Removable Media…"
+msgstr "Auf Wechselmedium speichern…"
+
+#: gui/src/destination/RemovableMediaKitDialog.qml
+msgid "Save to Removable Media"
+msgstr "Auf Wechselmedium speichern"
+
+#: gui/src/destination/RemovableMediaKitDialog.qml
+msgid "Save Here"
+msgstr "Hier speichern"
+
+#: gui/src/destination/RemovableMediaKitDialog.qml
+msgid "Choose a mounted removable drive. The kit is written as a private file and verified afterwards."
+msgstr "Wählen Sie ein eingehängtes Wechselmedium. Das Kit wird als private Datei geschrieben und danach zurückgelesen."
+
+#: i18n/src/messages.rs:797
+msgid "The password must be at most 1024 bytes long."
+msgstr "Das Passwort darf höchstens 1024 Bytes lang sein."
+
+#: i18n/src/messages.rs:804
+msgid "The temporary runtime folder is missing or unsafe. Kestic cannot change keys right now."
+msgstr "Der temporäre Laufzeitordner fehlt oder ist unsicher. Kestic kann Schlüssel gerade nicht ändern."
+
+#: i18n/src/messages.rs:808
+msgid "This password is already used by a key in this destination."
+msgstr "Dieses Passwort wird bereits von einem Schlüssel dieses Ziels verwendet."
+
+#: i18n/src/messages.rs:811
+msgid "This password uses an environment variable. Change it via the shell environment."
+msgstr "Dieses Passwort nutzt eine Umgebungsvariable. Ändern Sie es über die Shell-Umgebung."
+
+#: i18n/src/messages.rs:814
+msgid "The saved password does not match. Update the saved password first."
+msgstr "Das gespeicherte Passwort stimmt nicht überein. Aktualisieren Sie zuerst das gespeicherte Passwort."
+
+#: i18n/src/messages.rs:817
+msgid "Could not add the new key. Your existing keys stay unchanged."
+msgstr "Der neue Schlüssel konnte nicht hinzugefügt werden. Ihre bestehenden Schlüssel bleiben unverändert."
+
+#: i18n/src/messages.rs:820
+msgid "Could not verify the new key. Check the destination before trying again."
+msgstr "Der neue Schlüssel konnte nicht geprüft werden. Prüfen Sie das Ziel vor einem neuen Versuch."
+
+#: i18n/src/messages.rs:823
+msgid "The new key did not open the repository. Your old password stays valid."
+msgstr "Der neue Schlüssel hat das Repository nicht geöffnet. Ihr altes Passwort bleibt gültig."
+
+#: i18n/src/messages.rs:826
+msgid "Could not save the new password in your password store. The old password stays valid."
+msgstr "Das neue Passwort konnte nicht im Passwortspeicher gesichert werden. Das alte Passwort bleibt gültig."
+
+#: i18n/src/messages.rs:829
+msgid "Kestic refused to remove this key to protect your access."
+msgstr "Kestic hat das Entfernen dieses Schlüssels verweigert, um Ihren Zugang zu schützen."
+
+#: i18n/src/messages.rs:832
+msgid "The old key could not be removed from the repository yet."
+msgstr "Der alte Schlüssel konnte noch nicht aus dem Repository entfernt werden."
+
+#: i18n/src/messages.rs:835
+msgid "A remaining key went missing during the key change. Check your keys right away."
+msgstr "Ein verbleibender Schlüssel ist beim Schlüsselwechsel verschwunden. Prüfen Sie sofort Ihre Schlüssel."
+
+#: i18n/src/messages.rs:838
+msgid "An earlier recovery kit key is still in the repository. Remove it first."
+msgstr "Ein früherer Schlüssel des Wiederherstellungs-Kits liegt noch im Repository. Entfernen Sie ihn zuerst."
+
+#: i18n/src/messages.rs:841
+msgid "The recovery kit was changed elsewhere in the meantime. Open the page again."
+msgstr "Das Wiederherstellungs-Kit wurde inzwischen anderswo geändert. Öffnen Sie die Seite erneut."
+
+#: i18n/src/messages.rs:844
+msgid "The new recovery kit is active, but the earlier kit key could not be removed yet."
+msgstr "Das neue Wiederherstellungs-Kit ist aktiv, aber der frühere Kit-Schlüssel konnte noch nicht entfernt werden."
+
+#: i18n/src/messages.rs:847
+msgid "An earlier backup password is still in the repository. Remove the old key first."
+msgstr "Ein früheres Backup-Passwort liegt noch im Repository. Entfernen Sie zuerst den alten Schlüssel."
+
+#: i18n/src/messages.rs:850
+msgid "The new password is active and saved, but the old key could not be removed yet."
+msgstr "Das neue Passwort ist aktiv und gespeichert, aber der alte Schlüssel konnte noch nicht entfernt werden."
+
+#: i18n/src/messages.rs:853
+msgid "This destination was changed elsewhere during the key change."
+msgstr "Dieses Ziel wurde während des Schlüsselwechsels anderswo geändert."
+
+#: gui/src/destination/ChangeRepoPasswordDialog.qml:15
+msgid "Change Repository Password"
+msgstr "Repo-Passwort ändern"
+
+#: gui/src/destination/ChangeRepoPasswordDialog.qml:72
+msgid "Repository password changed"
+msgstr "Repo-Passwort geändert"
+
+#: gui/src/destination/ChangeRepoPasswordDialog.qml:75
+msgid "The new password is active and saved, but the old key could not be removed yet. You can remove it under Security."
+msgstr "Das neue Passwort ist aktiv und gespeichert, aber der alte Schlüssel konnte noch nicht entfernt werden. Sie können ihn unter Sicherheit entfernen."
+
+#: gui/src/destination/ChangeRepoPasswordDialog.qml:113
+msgid "Change Password"
+msgstr "Passwort ändern"
+
+#: gui/src/destination/ChangeRepoPasswordDialog.qml:126
+msgid "Changes the backup password in ‘%1’ and updates your password store."
+msgstr "Ändert das Backup-Passwort in «%1» und aktualisiert Ihren Passwortspeicher."
+
+#: gui/src/destination/ChangeRepoPasswordDialog.qml:138
+msgid "Your recovery kit stays valid. Other computers using the old password will lose access."
+msgstr "Ihr Wiederherstellungs-Kit bleibt gültig. Andere Rechner mit dem alten Passwort verlieren den Zugang."
+
+#: gui/src/destination/ChangeRepoPasswordDialog.qml:139
+msgid "Other computers using the old password will lose access."
+msgstr "Andere Rechner mit dem alten Passwort verlieren den Zugang."
+
+#: gui/src/destination/ChangeRepoPasswordDialog.qml:163
+msgid "New password*:"
+msgstr "Neues Passwort*:"
+
+#: gui/src/destination/ChangeRepoPasswordDialog.qml:165
+msgid "New backup password"
+msgstr "Neues Backup-Passwort"
+
+#: gui/src/destination/ChangeRepoPasswordDialog.qml:220
+msgid "Changing password…"
+msgstr "Passwort wird geändert…"
+
+#: gui/src/destination/DestinationDetailPage.qml:465
+msgid "Change the backup password in this destination"
+msgstr "Backup-Passwort in diesem Ziel ändern"
+
+#: gui/src/destination/DestinationDetailPage.qml:474
+msgid "Change Repository Password…"
+msgstr "Repo-Passwort ändern…"
+
+#: gui/src/destination/DestinationDetailPage.qml:488
+msgid "Not available for read-only destinations."
+msgstr "Für schreibgeschützte Ziele nicht verfügbar."
+
+#: gui/src/destination/DestinationDetailPage.qml:490
+msgid "Uses an environment variable – change via the shell environment."
+msgstr "Nutzt eine Umgebungsvariable – über die Shell-Umgebung ändern."
+
+#: gui/src/destination/DestinationDetailPage.qml:491
+msgid "Update the saved password first."
+msgstr "Zuerst das gespeicherte Passwort aktualisieren."
+
+#: gui/src/destination/DestinationDetailPage.qml:505
+msgid "Wait until unlocking finishes."
+msgstr "Warten, bis das Entsperren abgeschlossen ist."
+
+#: gui/src/destination/DestinationDetailPage.qml:506
+msgid "Wait until the old key has been removed."
+msgstr "Warten, bis der alte Schlüssel entfernt ist."
+
+#: gui/src/destination/DestinationDetailPage.qml:516
+msgid "The new password is active, but the old key (%1) is still in the repository."
+msgstr "Das neue Passwort ist aktiv, aber der alte Schlüssel (%1) liegt noch im Repository."

@@ -1,0 +1,277 @@
+// SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+use super::*;
+use kestic_core::clock::FakeClock;
+use kestic_core::model::{Backup, DestinationKind, Source};
+use kestic_i18n::codes::{RunKindCode, RunProgressPhase};
+use std::path::PathBuf;
+use time::macros::datetime;
+
+fn sample_dest() -> Destination {
+    Destination::new(
+        "NAS",
+        DestinationKind::Local {
+            path: PathBuf::from("/tmp/nas"),
+        },
+    )
+    .expect("dest")
+}
+
+fn sample_backup(dest_id: DestinationId) -> Backup {
+    Backup::new("Docs", Source::folder(PathBuf::from("/tmp/docs")), dest_id).expect("backup")
+}
+
+fn progress_for(run: &Run, kind: RunKindCode) -> ActiveRunProgressDto {
+    ActiveRunProgressDto {
+        run_id: run.id().as_str().to_string(),
+        kind,
+        backup_id: run.backup_id().map(|b| b.as_str().to_string()),
+        backup_name: "Docs".to_string(),
+        phase: RunProgressPhase::Scanning,
+        percent_done: 0.0,
+        bytes_done: 0,
+        total_bytes: 0,
+        files_done: 0,
+        speed_bps: 0,
+        seconds_remaining: 0,
+    }
+}
+
+/// AC-M7-511-7 (b): `DestinationClaims` enforces the compatibility matrix across backup, restore,
+/// maintenance, meta/adopt, and key-flow claims.
+#[test]
+fn ac_511_7_destination_claims_compatibility_matrix() {
+    let clock = FakeClock::new(datetime!(2026-12-01 10:00 UTC));
+    let dest = sample_dest();
+    let backup = sample_backup(dest.id.clone());
+    let bid = backup.id.clone();
+    let mut claims = DestinationClaims::default();
+
+    assert!(!claims.has_in_flight_runs_or_claims());
+    assert!(!claims.is_destination_busy(&dest.id));
+    assert!(!claims.has_exclusive_run(&dest.id));
+
+    // Backup run occupies destination for other backups/maintenance, but does NOT block restore.
+    let backup_run = Run::new_backup(&clock, &backup).expect("run");
+    let _cancel = claims.insert_active_run(
+        &backup_run,
+        Some(&bid),
+        "Docs",
+        progress_for(&backup_run, RunKindCode::Backup),
+    );
+    assert!(claims.is_destination_busy(&dest.id));
+    assert!(claims.meta_destination_busy(&dest.id));
+    assert!(!claims.has_exclusive_run(&dest.id));
+    assert!(claims.refuse_while_destination_active(&dest.id).is_err());
+
+    // Restore starts beside non-exclusive backup, then blocks claim_exclusive_phase.
+    let restore_run = Run::new_restore(&clock, dest.id.clone(), None).expect("restore");
+    claims.insert_restore_claim(
+        restore_run.id().clone(),
+        RestoreClaim {
+            destination_id: dest.id.clone(),
+            target: PathBuf::from("/tmp/restore-a"),
+        },
+    );
+    let _rcancel = claims.insert_active_run(
+        &restore_run,
+        None,
+        "NAS",
+        progress_for(&restore_run, RunKindCode::Restore),
+    );
+    assert!(claims.has_active_restore(&dest.id));
+    assert!(claims.has_restore_on(&dest.id));
+    assert!(claims.refuse_while_restoring(&dest.id).is_err());
+    assert!(claims.has_overlapping_restore_target(Path::new("/tmp/restore-a/sub")));
+    assert!(!claims.has_overlapping_restore_target(Path::new("/tmp/restore-ab")));
+    assert!(!claims.claim_exclusive_phase(backup_run.id(), &dest.id));
+
+    // After restore ends, backup can claim exclusive phase and blocks restores.
+    claims.active_runs.remove(restore_run.id());
+    claims.release_restore(restore_run.id());
+    assert!(!claims.has_restore_on(&dest.id));
+    assert!(claims.claim_exclusive_phase(backup_run.id(), &dest.id));
+    assert!(claims.has_exclusive_run(&dest.id));
+
+    // Meta run admits backup until claim_meta_forget promotes it to exclusive.
+    claims.active_runs.clear();
+    let meta_run = Run::new_meta(&clock, dest.id.clone(), Some(bid.clone())).expect("meta");
+    let _mcancel = claims.insert_active_run(
+        &meta_run,
+        None,
+        "Docs",
+        progress_for(&meta_run, RunKindCode::Meta),
+    );
+    assert!(claims.has_active_meta(&dest.id));
+    assert!(claims.refuse_while_meta(&dest).is_err());
+    assert!(!claims.is_destination_busy(&dest.id));
+    assert!(claims.claim_meta_forget(meta_run.id(), &dest.id, false));
+    assert!(claims.is_destination_busy(&dest.id));
+    assert!(claims.has_exclusive_run(&dest.id));
+
+    // Key flow blocks edits/restores and counts as exclusive.
+    claims.active_runs.clear();
+    claims.key_flow_destinations.insert(dest.id.clone());
+    assert!(claims.has_exclusive_run(&dest.id));
+    assert!(claims.meta_destination_busy(&dest.id));
+    assert!(claims.refuse_while_key_flow(&dest.id).is_err());
+}
+
+/// AC-M7-511-7 (b): `interrupt_and_cancel_all` marks active runs with `Interruption::Stop` and
+/// cancels them.
+#[test]
+fn ac_511_7_interrupt_and_cancel_all_marks_and_cancels() {
+    let clock = FakeClock::new(datetime!(2026-12-01 10:00 UTC));
+    let dest = sample_dest();
+    let backup = sample_backup(dest.id);
+    let bid = backup.id.clone();
+    let mut claims = DestinationClaims::default();
+    let run = Run::new_backup(&clock, &backup).expect("run");
+    let cancel = claims.insert_active_run(
+        &run,
+        Some(&bid),
+        "Docs",
+        progress_for(&run, RunKindCode::Backup),
+    );
+    assert!(!cancel.is_cancelled());
+    claims.interrupt_and_cancel_all(Interruption::Stop);
+    assert!(cancel.is_cancelled());
+    assert_eq!(
+        claims
+            .active_runs
+            .get(run.id())
+            .and_then(|e| e.interruption),
+        Some(Interruption::Stop)
+    );
+}
+
+/// Regression: `exclusive_claiming_destinations` is a subset of `claiming_destinations`, so
+/// `has_in_flight_runs_or_claims`, `claim_meta_forget`, and `has_exclusive_run` all observe
+/// exclusive preflight claims, while non-exclusive backup preflight claims never block restores.
+#[test]
+fn exclusive_claim_subset_enforces_in_flight_meta_and_restore_barriers() {
+    let clock = FakeClock::new(datetime!(2026-12-01 10:00 UTC));
+    let dest = sample_dest();
+    let meta_run_id = Run::new_meta(&clock, dest.id.clone(), None)
+        .expect("meta run")
+        .id()
+        .clone();
+    let mut claims = DestinationClaims::default();
+
+    // Non-exclusive claim (normal backup preflight): blocks shutdown/meta-forget, not restores.
+    claims.claiming_destinations.insert(dest.id.clone());
+    assert!(claims.has_in_flight_runs_or_claims());
+    assert!(!claims.claim_meta_forget(&meta_run_id, &dest.id, false));
+    assert!(!claims.has_exclusive_run(&dest.id));
+
+    // Exclusive claim (subset): also blocks restores.
+    claims
+        .exclusive_claiming_destinations
+        .insert(dest.id.clone());
+    assert!(claims.has_in_flight_runs_or_claims());
+    assert!(!claims.claim_meta_forget(&meta_run_id, &dest.id, false));
+    assert!(claims.has_exclusive_run(&dest.id));
+}
+
+/// AC-M7-385-2 / #544: `DestinationClaims::has_any_activity` (backing `DestinationSummaryDto.busy`)
+/// reports `true` for every active run, preflight claim, metadata dispatch/recheck, restore claim,
+/// key flow, and scheduled dispatch on a destination, and `false` for unrelated destinations.
+#[test]
+fn destination_summary_busy_covers_all_active_claims_and_dispatches() {
+    let clock = FakeClock::new(datetime!(2026-12-01 10:00 UTC));
+    let dest = sample_dest();
+    let other = Destination::new(
+        "Other",
+        DestinationKind::Local {
+            path: PathBuf::from("/tmp/other"),
+        },
+    )
+    .expect("other dest");
+    let backup = sample_backup(dest.id.clone());
+    let mut claims = DestinationClaims::default();
+    assert!(!claims.has_any_activity(&dest.id));
+
+    // Active run (restore, which admits backups, still counts as destination activity).
+    let restore_run = Run::new_restore(&clock, dest.id.clone(), None).expect("restore");
+    let _rcancel = claims.insert_active_run(
+        &restore_run,
+        None,
+        "NAS",
+        progress_for(&restore_run, RunKindCode::Restore),
+    );
+    assert!(claims.has_any_activity(&dest.id));
+    assert!(claims.has_in_flight_runs_or_claims());
+    assert!(claims.has_any_active_work());
+    assert!(!claims.has_any_activity(&other.id));
+    claims.active_runs.clear();
+    assert!(!claims.has_any_activity(&dest.id));
+    assert!(!claims.has_in_flight_runs_or_claims());
+    assert!(!claims.has_any_active_work());
+
+    // Preflight claim (`claiming_destinations`).
+    claims.claiming_destinations.insert(dest.id.clone());
+    assert!(claims.has_any_activity(&dest.id));
+    assert!(claims.has_in_flight_runs_or_claims());
+    assert!(claims.has_any_active_work());
+    assert!(!claims.has_any_activity(&other.id));
+    claims.claiming_destinations.clear();
+
+    // Exclusive preflight claim (`exclusive_claiming_destinations`).
+    claims
+        .exclusive_claiming_destinations
+        .insert(dest.id.clone());
+    assert!(claims.has_any_activity(&dest.id));
+    assert!(!claims.has_any_activity(&other.id));
+    claims.exclusive_claiming_destinations.clear();
+
+    // Metadata dispatch / post-backup recheck (`meta_dispatching`): blocks re-exec, not shutdown wait.
+    claims.meta_dispatching.insert(dest.id.clone());
+    assert!(claims.has_any_activity(&dest.id));
+    assert!(claims.has_any_active_work());
+    assert!(!claims.has_in_flight_runs_or_claims());
+    assert!(!claims.has_any_activity(&other.id));
+    claims.meta_dispatching.clear();
+
+    // Restore claim (`restore_claims`): marks summary busy and blocks re-exec, not shutdown wait.
+    claims.insert_restore_claim(
+        restore_run.id().clone(),
+        RestoreClaim {
+            destination_id: dest.id.clone(),
+            target: PathBuf::from("/tmp/restore-busy"),
+        },
+    );
+    assert!(claims.has_any_activity(&dest.id));
+    assert!(claims.has_any_active_work());
+    assert!(!claims.has_in_flight_runs_or_claims());
+    assert!(!claims.has_any_activity(&other.id));
+    claims.release_restore(restore_run.id());
+
+    // Key flow (`key_flow_destinations`): blocks re-exec, not shutdown wait.
+    claims.key_flow_destinations.insert(dest.id.clone());
+    assert!(claims.has_any_activity(&dest.id));
+    assert!(claims.has_any_active_work());
+    assert!(!claims.has_in_flight_runs_or_claims());
+    assert!(!claims.has_any_activity(&other.id));
+    claims.key_flow_destinations.clear();
+
+    // Scheduled dispatch (`scheduled_dispatch`): blocks re-exec, not shutdown wait.
+    claims
+        .scheduled_dispatch
+        .insert(dest.id.clone(), Some(backup.id));
+    assert!(claims.has_any_activity(&dest.id));
+    assert!(claims.has_any_active_work());
+    assert!(!claims.has_in_flight_runs_or_claims());
+    assert!(!claims.has_any_activity(&other.id));
+    claims.scheduled_dispatch.clear();
+
+    // Destination connection (`connecting_dest_ids`): blocks re-exec, not shutdown wait.
+    claims.connecting_dest_ids.insert(dest.id.clone());
+    assert!(claims.has_any_active_work());
+    assert!(!claims.has_in_flight_runs_or_claims());
+    claims.connecting_dest_ids.clear();
+
+    assert!(!claims.has_any_activity(&dest.id));
+    assert!(!claims.has_in_flight_runs_or_claims());
+    assert!(!claims.has_any_active_work());
+}

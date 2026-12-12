@@ -147,7 +147,7 @@ WizardPage {
             if (!ok) {
                 submitting = false;
                 saveError = appBackend.last_action_error;
-                destDraft.showError(saveError);
+                destDraft.showError(saveError, true);
                 return;
             }
             var res = {};
@@ -207,7 +207,7 @@ WizardPage {
             } else {
                 submitting = false;
                 saveError = appBackend.last_action_error;
-                destDraft.showError(saveError);
+                destDraft.showError(saveError, true);
             }
         });
     }

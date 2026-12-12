@@ -7,8 +7,8 @@
 
 use crate::destination::generic::EnteredSecret;
 use crate::destination::{generic, sftp};
-use crate::model::{Destination, DestinationKind};
-use crate::secrets::{SecretError, SecretStore, SecretValue};
+use crate::model::{Destination, DestinationId, DestinationKind};
+use crate::secrets::{SecretError, SecretKind, SecretStore, SecretValue};
 use std::collections::BTreeMap;
 use std::process::Command;
 
@@ -23,14 +23,14 @@ pub const SECRET_KIND_S3_SECRET_KEY: &str = "s3_secret_key";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BackendSecretSlot {
     pub env_name: String,
-    pub kind: String,
+    pub kind: SecretKind,
 }
 
 impl BackendSecretSlot {
-    fn new(env_name: &str, kind: &str) -> Self {
+    fn new(env_name: &str, kind: SecretKind) -> Self {
         Self {
             env_name: env_name.to_string(),
-            kind: kind.to_string(),
+            kind,
         }
     }
 }
@@ -65,10 +65,10 @@ const INHERITED_GENERIC_PREFIXES: [&str; 12] = [
 
 /// The kinds of the fixed credentials, for removing a destination's credentials whatever its
 /// kind was.
-const FIXED_KINDS: [&str; 3] = [
-    SECRET_KIND_REST,
-    SECRET_KIND_S3_ACCESS_KEY,
-    SECRET_KIND_S3_SECRET_KEY,
+const FIXED_KINDS: [SecretKind; 3] = [
+    SecretKind::Rest,
+    SecretKind::S3AccessKey,
+    SecretKind::S3SecretKey,
 ];
 
 impl DestinationKind {
@@ -79,16 +79,20 @@ impl DestinationKind {
             Self::Rest { .. } if self.uses_rest_credentials() => {
                 vec![BackendSecretSlot::new(
                     "RESTIC_REST_PASSWORD",
-                    SECRET_KIND_REST,
+                    SecretKind::Rest,
                 )]
             }
             Self::S3 { .. } => vec![
-                BackendSecretSlot::new("AWS_ACCESS_KEY_ID", SECRET_KIND_S3_ACCESS_KEY),
-                BackendSecretSlot::new("AWS_SECRET_ACCESS_KEY", SECRET_KIND_S3_SECRET_KEY),
+                BackendSecretSlot::new("AWS_ACCESS_KEY_ID", SecretKind::S3AccessKey),
+                BackendSecretSlot::new("AWS_SECRET_ACCESS_KEY", SecretKind::S3SecretKey),
             ],
             Self::Generic { env, .. } => generic::allowed(env)
                 .filter(|v| v.secret)
-                .map(|v| BackendSecretSlot::new(&v.name, &generic::secret_kind(&v.name)))
+                .filter_map(|v| {
+                    SecretKind::generic_env(&v.name)
+                        .ok()
+                        .map(|kind| BackendSecretSlot::new(&v.name, kind))
+                })
                 .collect(),
             Self::Local { .. } | Self::Rest { .. } | Self::Sftp { .. } => Vec::new(),
         }
@@ -142,7 +146,10 @@ impl DestinationKind {
             return None;
         };
         generic::missing_credentials(url, env, |name| {
-            match creds.get(&generic::secret_kind(name)) {
+            match SecretKind::generic_env(name)
+                .ok()
+                .and_then(|kind| creds.get(&kind))
+            {
                 None => EnteredSecret::Missing,
                 Some(value) => value
                     .as_str()
@@ -186,7 +193,7 @@ impl DestinationKind {
 /// Backend credential values for one restic process, by password store kind.
 #[derive(Debug, Clone, Default)]
 pub struct BackendCredentials {
-    values: BTreeMap<String, SecretValue>,
+    values: BTreeMap<SecretKind, SecretValue>,
 }
 
 impl BackendCredentials {
@@ -198,18 +205,18 @@ impl BackendCredentials {
     /// The REST server password, if not empty.
     pub fn rest(password: Option<SecretValue>) -> Self {
         let mut creds = Self::default();
-        creds.set(SECRET_KIND_REST, password);
+        creds.set(SecretKind::Rest, password);
         creds
     }
 
     /// Sets the value of `kind`; `None` or an empty value removes it.
-    pub fn set(&mut self, kind: &str, value: Option<SecretValue>) {
+    pub fn set(&mut self, kind: SecretKind, value: Option<SecretValue>) {
         match value.filter(|v| !v.as_bytes().is_empty()) {
             Some(v) => {
-                self.values.insert(kind.to_string(), v);
+                self.values.insert(kind, v);
             }
             None => {
-                self.values.remove(kind);
+                self.values.remove(&kind);
             }
         }
     }
@@ -220,7 +227,7 @@ impl BackendCredentials {
     }
 
     /// The value of `kind`, if set.
-    pub fn get(&self, kind: &str) -> Option<&SecretValue> {
+    pub fn get(&self, kind: &SecretKind) -> Option<&SecretValue> {
         self.values.get(kind)
     }
 
@@ -228,7 +235,8 @@ impl BackendCredentials {
     pub fn load_stored(dest: &Destination, store: &dyn SecretStore) -> Result<Self, SecretError> {
         let mut creds = Self::default();
         for slot in dest.kind.backend_secret_slots() {
-            creds.set(&slot.kind, store.get_secret(dest.id.as_str(), &slot.kind)?);
+            let val = store.get_secret(&dest.id, &slot.kind)?;
+            creds.set(slot.kind, val);
         }
         Ok(creds)
     }
@@ -242,14 +250,15 @@ impl BackendCredentials {
     ) -> Result<Self, SecretError> {
         for slot in dest.kind.backend_secret_slots() {
             if !self.values.contains_key(&slot.kind) {
-                self.set(&slot.kind, store.get_secret(dest.id.as_str(), &slot.kind)?);
+                let val = store.get_secret(&dest.id, &slot.kind)?;
+                self.set(slot.kind, val);
             }
         }
         Ok(self)
     }
 
     /// Kind of the first credential `kind` needs that is not set.
-    pub fn first_missing(&self, kind: &DestinationKind) -> Option<String> {
+    pub fn first_missing(&self, kind: &DestinationKind) -> Option<SecretKind> {
         kind.backend_secret_slots()
             .into_iter()
             .map(|s| s.kind)
@@ -282,10 +291,10 @@ impl BackendCredentials {
         store: &dyn SecretStore,
     ) -> Result<(), SecretError> {
         for kind in FIXED_KINDS {
-            store.delete_secret(dest.id.as_str(), kind)?;
+            store.delete_secret(&dest.id, &kind)?;
         }
         for slot in dest.kind.backend_secret_slots() {
-            store.delete_secret(dest.id.as_str(), &slot.kind)?;
+            store.delete_secret(&dest.id, &slot.kind)?;
         }
         Ok(())
     }
@@ -297,7 +306,7 @@ impl BackendCredentials {
         new: &Destination,
         store: &dyn SecretStore,
     ) -> Result<(), SecretError> {
-        let kept: Vec<String> = new
+        let kept: Vec<SecretKind> = new
             .kind
             .backend_secret_slots()
             .into_iter()
@@ -305,7 +314,7 @@ impl BackendCredentials {
             .collect();
         for slot in old.kind.backend_secret_slots() {
             if !kept.contains(&slot.kind) {
-                store.delete_secret(old.id.as_str(), &slot.kind)?;
+                store.delete_secret(&old.id, &slot.kind)?;
             }
         }
         Ok(())
@@ -340,15 +349,15 @@ impl BackendCredentials {
 /// when a later step fails: a value is restored, an entry that did not exist is removed.
 #[derive(Debug)]
 pub struct PreviousSecrets {
-    target: String,
-    entries: Vec<(String, Option<SecretValue>)>,
+    target: DestinationId,
+    entries: Vec<(SecretKind, Option<SecretValue>)>,
 }
 
 impl PreviousSecrets {
     /// Nothing replaced yet for `dest`.
     pub fn new(dest: &Destination) -> Self {
         Self {
-            target: dest.id.as_str().to_string(),
+            target: dest.id.clone(),
             entries: Vec::new(),
         }
     }
@@ -357,12 +366,12 @@ impl PreviousSecrets {
     pub fn replace(
         &mut self,
         store: &dyn SecretStore,
-        kind: &str,
+        kind: &SecretKind,
         value: &SecretValue,
     ) -> Result<(), SecretError> {
         let before = store.get_secret(&self.target, kind)?;
         store.set_secret(&self.target, kind, value)?;
-        self.entries.push((kind.to_string(), before));
+        self.entries.push((kind.clone(), before));
         Ok(())
     }
 

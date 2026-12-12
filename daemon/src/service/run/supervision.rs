@@ -6,7 +6,9 @@
 
 use crate::i18n::tr;
 use crate::inhibit::PortalInhibitGuard;
-use crate::job_view::{CAPABILITY_KILLABLE, JobProgress, JobViewCancelGuard, JobViewHandle};
+use crate::job_view::{
+    CAPABILITY_KILLABLE, JobDestination, JobProgress, JobViewCancelGuard, JobViewHandle,
+};
 use crate::monitors::{LogindSleepInhibitor, MonitorBusConfig};
 use crate::notifications::KESTIC_DESKTOP_ENTRY;
 use kestic_core::restic::CancelHandle;
@@ -75,6 +77,16 @@ impl RunSupervision {
         title: &str,
         cancel: &CancelHandle,
     ) -> Self {
+        Self::start_with_destination(config, title, cancel, None)
+    }
+
+    /// Like [`Self::start`], additionally passing target folder metadata to Plasma's job view.
+    pub(in crate::service) fn start_with_destination(
+        config: &SupervisionConfig,
+        title: &str,
+        cancel: &CancelHandle,
+        destination: Option<JobDestination>,
+    ) -> Self {
         let logind = config
             .enable_system_monitors
             .then(|| LogindSleepInhibitor::acquire(&config.monitor_bus))
@@ -86,11 +98,12 @@ impl RunSupervision {
         let job_view = config
             .enable_job_view
             .then(|| {
-                JobViewHandle::request(
+                JobViewHandle::request_with_destination(
                     &config.job_view_dest,
                     KESTIC_DESKTOP_ENTRY,
                     title,
                     CAPABILITY_KILLABLE,
+                    destination,
                 )
                 .ok()
             })

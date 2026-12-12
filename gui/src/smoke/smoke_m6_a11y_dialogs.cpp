@@ -121,6 +121,9 @@ QQuickItem* overflow_button(QQuickWindow* w) {
 // Chooses the item of the open menu of `button` that triggers the action `action` by keyboard.
 bool choose_in_menu(QQuickWindow* w, QQuickItem* button, const char* action) {
     QObject* menu = button->property("menu").value<QObject*>();
+    if (!menu && button->objectName() == QLatin1String("mainMenuButton")) {
+        menu = lookup<QObject>(w, "hamburgerMenu");
+    }
     if (!wait_until([&] { return is_open(menu); }, 3000)) {
         return false;
     }
@@ -288,6 +291,8 @@ QList<DialogCase> dialog_cases(QQuickWindow* w, const Ids& ids) {
             false },
         { QStringLiteral("unsaved source"), [] {}, action("closeSourceAction"), "unsavedSourceDialog", true, nullptr,
             source_back },
+        { QStringLiteral("export diagnostics"), [w] { switch_tab(w, 0); }, item("mainMenuButton"),
+            "diagnosticExportDialog", false, "exportDiagnosticsAction" },
     };
 }
 

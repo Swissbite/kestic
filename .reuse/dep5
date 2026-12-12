@@ -21,3 +21,11 @@ License: BSD-2-Clause
 Files: core/tests/fixtures/*.txt
 Copyright: 2026 David Däster <david@daester.net>
 License: CC0-1.0
+
+Files: packaging/apt/kestic-archive-keyring.asc
+Copyright: 2026 David Däster <david@daester.net>
+License: CC0-1.0
+
+Files: packaging/debian/templates
+Copyright: 2026 David Däster <david@daester.net>
+License: GPL-3.0-or-later

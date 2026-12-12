@@ -4,7 +4,7 @@
 //! The fields of the retention editor: read from a [`RetentionPolicy`], written back to one,
 //! compared with the saved policy and matched against the presets.
 
-use crate::retention::{KeepCount, RetentionPolicy, RetentionPreset};
+use crate::retention::{KeepCount, ResticDuration, RetentionPolicy, RetentionPreset};
 use serde::{Deserialize, Serialize};
 
 /// One count rule of the editor (`--keep-daily 7`, or all with «unlimited»). The number may be
@@ -27,27 +27,6 @@ pub enum DurationUnit {
     Months,
     #[serde(rename = "y")]
     Years,
-}
-
-impl DurationUnit {
-    fn letter(self) -> char {
-        match self {
-            Self::Hours => 'h',
-            Self::Days => 'd',
-            Self::Months => 'm',
-            Self::Years => 'y',
-        }
-    }
-
-    fn from_letter(letter: char) -> Option<Self> {
-        match letter {
-            'h' => Some(Self::Hours),
-            'd' => Some(Self::Days),
-            'm' => Some(Self::Months),
-            'y' => Some(Self::Years),
-            _ => None,
-        }
-    }
 }
 
 /// One duration rule of the editor (`--keep-within-daily 14d`); the number as for
@@ -145,25 +124,29 @@ fn count_rule(value: Option<KeepCount>, default: CountRule) -> CountRule {
 
 /// A duration rule as the editor shows it: one number and one unit (`30d`). A duration the
 /// editor cannot show that way (`1y6m`) is a rule that is off.
-fn within_rule(value: Option<&str>, default: WithinRule) -> WithinRule {
-    let Some(raw) = value.map(str::trim) else {
+fn within_rule(value: Option<ResticDuration>, default: WithinRule) -> WithinRule {
+    let Some(duration) = value else {
         return default;
     };
-    let Some(letter) = raw.chars().last() else {
-        return default;
+    let single = match (
+        duration.years(),
+        duration.months(),
+        duration.days(),
+        duration.hours(),
+    ) {
+        (n, 0, 0, 0) => Some((n, DurationUnit::Years)),
+        (0, n, 0, 0) => Some((n, DurationUnit::Months)),
+        (0, 0, n, 0) => Some((n, DurationUnit::Days)),
+        (0, 0, 0, n) => Some((n, DurationUnit::Hours)),
+        _ => None,
     };
-    let digits = &raw[..raw.len() - letter.len_utf8()];
-    let unit = DurationUnit::from_letter(letter);
-    let num = (!digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
-        .then(|| digits.parse::<i64>().ok())
-        .flatten();
-    match (num, unit) {
-        (Some(num), Some(unit)) => WithinRule {
+    match single {
+        Some((num, unit)) => WithinRule {
             on: true,
             num: num.max(1),
             unit,
         },
-        _ => default,
+        None => default,
     }
 }
 
@@ -180,9 +163,17 @@ fn count_value(rule: CountRule) -> Option<KeepCount> {
     }
 }
 
-fn within_value(rule: WithinRule) -> Option<String> {
-    rule.on
-        .then(|| format!("{}{}", at_least_one(rule.num), rule.unit.letter()))
+fn within_value(rule: WithinRule) -> Option<ResticDuration> {
+    if !rule.on {
+        return None;
+    }
+    let n = i64::from(at_least_one(rule.num));
+    match rule.unit {
+        DurationUnit::Years => ResticDuration::from_parts(n, 0, 0, 0),
+        DurationUnit::Months => ResticDuration::from_parts(0, n, 0, 0),
+        DurationUnit::Days => ResticDuration::from_parts(0, 0, n, 0),
+        DurationUnit::Hours => ResticDuration::from_parts(0, 0, 0, n),
+    }
 }
 
 impl RetentionForm {
@@ -196,27 +187,12 @@ impl RetentionForm {
             keep_weekly: count_rule(policy.keep_weekly, d.keep_weekly),
             keep_monthly: count_rule(policy.keep_monthly, d.keep_monthly),
             keep_yearly: count_rule(policy.keep_yearly, d.keep_yearly),
-            keep_within: within_rule(policy.keep_within.as_deref(), d.keep_within),
-            keep_within_hourly: within_rule(
-                policy.keep_within_hourly.as_deref(),
-                d.keep_within_hourly,
-            ),
-            keep_within_daily: within_rule(
-                policy.keep_within_daily.as_deref(),
-                d.keep_within_daily,
-            ),
-            keep_within_weekly: within_rule(
-                policy.keep_within_weekly.as_deref(),
-                d.keep_within_weekly,
-            ),
-            keep_within_monthly: within_rule(
-                policy.keep_within_monthly.as_deref(),
-                d.keep_within_monthly,
-            ),
-            keep_within_yearly: within_rule(
-                policy.keep_within_yearly.as_deref(),
-                d.keep_within_yearly,
-            ),
+            keep_within: within_rule(policy.keep_within, d.keep_within),
+            keep_within_hourly: within_rule(policy.keep_within_hourly, d.keep_within_hourly),
+            keep_within_daily: within_rule(policy.keep_within_daily, d.keep_within_daily),
+            keep_within_weekly: within_rule(policy.keep_within_weekly, d.keep_within_weekly),
+            keep_within_monthly: within_rule(policy.keep_within_monthly, d.keep_within_monthly),
+            keep_within_yearly: within_rule(policy.keep_within_yearly, d.keep_within_yearly),
         }
     }
 

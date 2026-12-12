@@ -8,6 +8,9 @@ set -euo pipefail
 check="$(cd "$(dirname "$0")" && pwd)/check-hidden-unicode.sh"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
+export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/xdg-config" GIT_CONFIG_NOSYSTEM=1
+unset GIT_CONFIG_GLOBAL
+mkdir -p "$HOME" "$XDG_CONFIG_HOME"
 git -C "$tmp" init -q
 failures=0
 

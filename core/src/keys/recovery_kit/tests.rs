@@ -925,7 +925,7 @@ fn ac_m6_10_1_missing_kit_is_offered() {
 }
 
 /// M6-S10: the overview and tray hint and the kit page decide «has a kit» the same way; an
-/// empty or blank recorded key ID is no kit on both sides.
+/// invalid or blank key ID is rejected by `KeyId::parse` and treated as no kit by `kit_hint`.
 #[test]
 fn m6_s10_one_definition_of_has_a_kit() {
     let mut dest = crate::model::Destination::new(
@@ -935,24 +935,24 @@ fn m6_s10_one_definition_of_has_a_kit() {
         },
     )
     .expect("destination");
-    for (key, has_kit) in [
-        (None, false),
-        (Some(""), false),
-        (Some("  "), false),
-        (Some("4f2a9c"), true),
-    ] {
-        dest.recovery_kit_key_id = key.map(str::to_owned);
+    assert!(KeyId::parse("").is_err(), "empty key ID is rejected");
+    assert!(KeyId::parse("  ").is_err(), "blank key ID is rejected");
+    let valid_key = KeyId::parse("4".repeat(64)).expect("key id");
+    for (key, has_kit) in [(None, false), (Some(valid_key), true)] {
+        dest.recovery_kit = key.map(|k| crate::model::RecoveryKitState::active(k, None, None));
         assert_eq!(
             dest.has_recovery_kit(),
             has_kit,
-            "kit page and «Security» row for {key:?}"
+            "kit page and «Security» row for has_kit={has_kit}"
         );
         assert_eq!(
-            hint(dest.recovery_kit_key_id.as_deref(), true, false, false) == KitHint::HasKit,
+            hint(dest.recovery_kit_key(), true, false, false) == KitHint::HasKit,
             has_kit,
-            "overview and tray for {key:?}"
+            "overview and tray for has_kit={has_kit}"
         );
     }
+    assert_eq!(hint(Some(""), true, false, false), KitHint::Missing);
+    assert_eq!(hint(Some("  "), true, false, false), KitHint::Missing);
 }
 
 /// AC-M6-10-3 (a, b): an unreachable destination, a locked password store and a rejected stored
@@ -1160,4 +1160,227 @@ fn ac_m6_06_10_read_only_hides_kit_hint() {
         KitHint::HasKit,
         "AC-M6-06-10 (a): tray hides Create Recovery Kit when only read-only destinations exist"
     );
+}
+
+/// AC-M7-511-4 (a): `KeyOwner::parse`, `kit_still_applies`, and `refuse_unseen_kit`.
+#[test]
+fn ac_511_4_kit_helpers_applicability_and_unseen_check() {
+    let parsed_simple = KeyOwner::parse("alice@nas").expect("simple owner");
+    assert_eq!(parsed_simple.user(), "alice");
+    assert_eq!(parsed_simple.host(), "nas");
+    let parsed_at_user = KeyOwner::parse("a@b@host").expect("owner with @ in user");
+    assert_eq!(parsed_at_user.user(), "a@b");
+    assert_eq!(parsed_at_user.host(), "host");
+    assert!(KeyOwner::parse("no-at").is_err());
+
+    let mut original = Destination::new(
+        "Repo",
+        DestinationKind::Local {
+            path: PathBuf::from("/backups/a"),
+        },
+    )
+    .expect("dest");
+    let mut renamed = original.clone();
+    renamed.name = "Renamed".to_string();
+    let mut moved = original.clone();
+    moved.kind = DestinationKind::Local {
+        path: PathBuf::from("/backups/b"),
+    };
+    assert!(kit_still_applies(&original, Some(&renamed)));
+    assert!(!kit_still_applies(&original, Some(&moved)));
+    assert!(!kit_still_applies(&original, None));
+
+    let k1 = KeyId::parse("1".repeat(64)).expect("k1");
+    assert!(refuse_unseen_kit(&original, "").is_ok());
+    assert_eq!(
+        refuse_unseen_kit(&original, k1.as_str()),
+        Err(UnseenKitError {
+            expected: k1.as_str().to_string(),
+            recorded: String::new(),
+        })
+    );
+    original.set_active_recovery_kit(
+        crate::model::ActiveRecoveryKit {
+            key_id: k1.clone(),
+            created: None,
+            owner: None,
+        },
+        None,
+    );
+    assert!(refuse_unseen_kit(&original, k1.as_str()).is_ok());
+    assert_eq!(
+        refuse_unseen_kit(&original, ""),
+        Err(UnseenKitError {
+            expected: String::new(),
+            recorded: k1.as_str().to_string(),
+        })
+    );
+}
+
+/// AC-M7-511-4 (a): `kit_to_replace` handles no-kit, unlisted kit, pending removal, missing
+/// metadata, current-key refusal, and valid replacement `OldKit`.
+#[test]
+fn ac_511_4_kit_to_replace_rules() {
+    let k1 = KeyId::parse("1".repeat(64)).expect("k1");
+    let k2 = KeyId::parse("2".repeat(64)).expect("k2");
+    let k3 = KeyId::parse("3".repeat(64)).expect("k3");
+    let owner = KeyOwner::new("alice", "laptop").expect("owner");
+    let keys = KeyList::parse(&format!(
+        r#"[{{"current":true,"id":"{k1}","userName":"alice","hostName":"laptop","created":"2026-12-01 10:00:00"}},
+            {{"current":false,"id":"{k2}","userName":"alice","hostName":"laptop","created":"2026-12-01 10:00:00"}}]"#
+    ))
+    .expect("keys");
+
+    let mut dest = Destination::new(
+        "Repo",
+        DestinationKind::Local {
+            path: PathBuf::from("/backups/a"),
+        },
+    )
+    .expect("dest");
+
+    assert_eq!(kit_to_replace(&dest, &keys, None), Ok(None));
+
+    dest.set_active_recovery_kit(
+        crate::model::ActiveRecoveryKit {
+            key_id: k3.clone(),
+            created: None,
+            owner: None,
+        },
+        None,
+    );
+    assert_eq!(kit_to_replace(&dest, &keys, None), Ok(None));
+
+    dest.set_active_recovery_kit(
+        crate::model::ActiveRecoveryKit {
+            key_id: k2.clone(),
+            created: None,
+            owner: None,
+        },
+        None,
+    );
+    let pending = PendingKeyRemoval {
+        key_id: k3,
+        owner: owner.clone(),
+        created: "2026-12-01 10:00:00".to_string(),
+    };
+    assert_eq!(
+        kit_to_replace(&dest, &keys, Some(&pending)),
+        Err(KitReplaceError::OldKitPending(pending.key_id.clone()))
+    );
+
+    assert_eq!(
+        kit_to_replace(&dest, &keys, None),
+        Err(KitReplaceError::MissingKitMetadata)
+    );
+
+    dest.set_active_recovery_kit(
+        crate::model::ActiveRecoveryKit {
+            key_id: k2.clone(),
+            created: Some("2026-12-01 10:00:00".to_string()),
+            owner: Some(owner.clone()),
+        },
+        None,
+    );
+    let old = kit_to_replace(&dest, &keys, None)
+        .expect("ok")
+        .expect("old kit");
+    assert_eq!(old.id, k2);
+    assert_eq!(old.owner.user(), "alice");
+    assert_eq!(old.owner.host(), "laptop");
+    assert_eq!(old.pending().owner, owner);
+
+    dest.set_active_recovery_kit(
+        crate::model::ActiveRecoveryKit {
+            key_id: k1,
+            created: Some("2026-12-01 10:00:00".to_string()),
+            owner: Some(owner),
+        },
+        None,
+    );
+    assert_eq!(
+        kit_to_replace(&dest, &keys, None),
+        Err(KitReplaceError::RemovalRefused(RemovalRefusal::CurrentKey))
+    );
+}
+
+/// Issue #388 (AC-M7-388-1): `verify_kit_file_contents` accepts exact regular-file matches,
+/// rejects mismatched bytes or symlinks (via `O_NOFOLLOW`), and `write_kit_file_with` removes the
+/// written file when read-back verification fails.
+#[test]
+fn issue_388_read_back_verification_and_failure_cleanup() {
+    use std::os::unix::fs::symlink;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path().canonicalize().expect("canonical");
+    let kit_path = root.join("kit.txt");
+    let res = write_kit_file(&kit_path, "kit-secret-body", &[]);
+    assert_eq!(res, Ok(KitFileWrite::Saved));
+    assert_eq!(
+        verify_kit_file_contents(&kit_path, "kit-secret-body"),
+        Ok(()),
+        "exact content passes read-back verification"
+    );
+    assert_eq!(
+        verify_kit_file_contents(&kit_path, "different-body"),
+        Err(KitFileError::ReadBackMismatch),
+        "mismatched content fails read-back verification"
+    );
+    let link_path = root.join("kit-link.txt");
+    symlink(&kit_path, &link_path).expect("symlink");
+    assert!(
+        verify_kit_file_contents(&link_path, "kit-secret-body").is_err(),
+        "symlink target is rejected by O_NOFOLLOW"
+    );
+
+    let fail_path = root.join("kit-fail.txt");
+    let failed = write_kit_file_with(&fail_path, "kit-secret-body", &[], |_, _| {
+        Err(KitFileError::ReadBackMismatch)
+    });
+    assert_eq!(failed, Err(KitFileError::ReadBackMismatch));
+    assert!(
+        !fail_path.exists(),
+        "file must be removed when read-back verification fails"
+    );
+}
+
+/// Issue #388 (AC-M7-388-2): `write_kit_to_removable_drive` validates an existing directory, writes
+/// `kestic-recovery-kit.txt` with mode 0600 and read-back verification, refuses overwrite, and
+/// detects backup-source overlap.
+#[test]
+fn issue_388_write_kit_to_removable_drive() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path().canonicalize().expect("canonical");
+    let usb = root.join("usb");
+    let home = root.join("home");
+    std::fs::create_dir_all(&usb).expect("usb");
+    std::fs::create_dir_all(&home).expect("home");
+
+    let missing = root.join("unplugged");
+    assert!(
+        write_kit_to_removable_drive(&missing, "kit", std::slice::from_ref(&home)).is_err(),
+        "missing mount point is rejected"
+    );
+
+    let (written_path, outcome) =
+        write_kit_to_removable_drive(&usb, "kit on usb", std::slice::from_ref(&home))
+            .expect("write to usb");
+    assert_eq!(written_path, usb.join(REMOVABLE_KIT_FILENAME));
+    assert_eq!(outcome, KitFileWrite::Saved);
+    assert_eq!(file_mode(&written_path), 0o600);
+    assert_eq!(
+        std::fs::read_to_string(&written_path).expect("read"),
+        "kit on usb"
+    );
+
+    assert_eq!(
+        write_kit_to_removable_drive(&usb, "overwrite", std::slice::from_ref(&home)),
+        Err(KitFileError::Exists),
+        "existing kit file on usb is not overwritten"
+    );
+
+    let (_, inside_outcome) =
+        write_kit_to_removable_drive(&home, "kit in home", std::slice::from_ref(&home))
+            .expect("write inside source");
+    assert_eq!(inside_outcome, KitFileWrite::SavedInsideBackupSource);
 }

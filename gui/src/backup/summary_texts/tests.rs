@@ -6,6 +6,7 @@
 use super::*;
 use crate::backup::retention_texts;
 use crate::time_texts::{format_datetime_display, format_day_group, format_time_short};
+use kestic_core::model::TimeOfDay;
 use time::macros::datetime;
 
 #[test]
@@ -74,9 +75,8 @@ fn finding2_relative_time_uses_singular_for_one() {
 fn finding2_every_n_days_uses_singular_for_one() {
     let schedule = |interval_days| Schedule::EveryNDays {
         interval_days,
-        start_date: "2026-11-21".to_string(),
-        hour: 12,
-        minute: 0,
+        start_date: "2026-11-21".parse().expect("valid date"),
+        time: TimeOfDay::NOON,
     };
     assert_eq!(
         format_schedule_summary(&schedule(1)),
@@ -85,6 +85,18 @@ fn finding2_every_n_days_uses_singular_for_one() {
     assert_eq!(
         format_schedule_summary(&schedule(3)),
         "Every 3 days from 2026-11-21 at 12:00"
+    );
+}
+
+#[test]
+fn ac_m7_211_3_every_n_hours_summary_text() {
+    assert_eq!(
+        format_schedule_summary(&Schedule::EveryNHours { interval_hours: 1 }),
+        "Every hour"
+    );
+    assert_eq!(
+        format_schedule_summary(&Schedule::EveryNHours { interval_hours: 4 }),
+        "Every 4 hours"
     );
 }
 
@@ -232,8 +244,7 @@ fn ac_m6_45_3_a_conditions_summary_names_only_conditions_of_the_destination_type
 }
 
 /// AC-M6-45-5 (a): the question when switching on expert mode and the settings window name
-/// expert mode with the same definition (the glossary and K2 are checked in
-/// `core/tests/m6_s45_expert_mode_definition.rs`).
+/// expert mode with the same definition.
 #[test]
 fn ac_m6_45_5_a_every_description_of_expert_mode_uses_one_definition() {
     let definition = crate::ui_texts::GuiText::ExpertModeDefinition.text();

@@ -210,6 +210,7 @@ Kirigami.ScrollablePage {
             rightPadding: page.rowPadding
             focusPolicy: Qt.ClickFocus
             highlighted: ListView.isCurrentItem
+            readonly property bool shownSelected: highlighted || down
             Accessible.name: path
             Accessible.description: changeText
 
@@ -230,7 +231,7 @@ Kirigami.ScrollablePage {
 
                     Kirigami.Icon {
                         source: changeRow.iconName
-                        selected: changeRow.highlighted
+                        selected: changeRow.shownSelected
                         Layout.preferredWidth: Kirigami.Units.iconSizes.small
                         Layout.preferredHeight: Kirigami.Units.iconSizes.small
                     }
@@ -239,7 +240,7 @@ Kirigami.ScrollablePage {
                         Layout.fillWidth: true
                         text: changeRow.changeText
                         elide: Text.ElideRight
-                        color: changeRow.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                        color: changeRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                     }
                 }
                 // Paths from the snapshot are shown literally, never as rich text.
@@ -248,7 +249,7 @@ Kirigami.ScrollablePage {
                     text: changeRow.path
                     textFormat: Text.PlainText
                     elide: Text.ElideMiddle
-                    color: changeRow.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                    color: changeRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                 }
             }
         }

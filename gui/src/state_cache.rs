@@ -12,8 +12,8 @@ use kestic_core::model::{BackupId, DestinationKind};
 use kestic_core::secrets::SecretValue;
 use kestic_core::sync::LockUnpoisoned;
 use kestic_daemon::dbus_api::{
-    ActiveRunProgressDto, BackupSnapshotsDto, BackupSummaryDto, DaemonStateDto, KESTIC_BUS_NAME,
-    KESTIC_OBJECT_PATH, RunDetailDto,
+    ActiveRunProgressDto, BackupSummaryDto, DaemonStateDto, KESTIC_BUS_NAME, KESTIC_OBJECT_PATH,
+    RunDetailDto,
 };
 use kestic_i18n::codes::BlockedReason;
 use std::collections::HashMap;
@@ -68,7 +68,6 @@ pub(crate) struct SharedGuiState {
     pub(crate) daemon_error: Option<String>,
     pub(crate) state: Option<DaemonStateDto>,
     pub(crate) active_progress: HashMap<String, ActiveRunProgressDto>,
-    pub(crate) snapshots: Option<BackupSnapshotsDto>,
     pub(crate) run_detail: Option<RunDetailDto>,
     /// The cached state or the reachability changed: show it in the window.
     pub(crate) state_fetched: bool,
@@ -133,7 +132,6 @@ impl SharedGuiState {
             daemon_error: None,
             state: None,
             active_progress: HashMap::new(),
-            snapshots: None,
             run_detail: None,
             state_fetched: false,
             progress_dirty: false,

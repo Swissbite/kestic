@@ -2,15 +2,23 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use super::*;
+use jiff::civil::Date;
 
 const TODAY: &str = "2026-11-28";
+
+fn date(raw: &str) -> Date {
+    raw.parse().expect("valid date")
+}
+
+fn time_of_day(hour: u8, minute: u8) -> TimeOfDay {
+    TimeOfDay::new(hour, minute).expect("valid time")
+}
 
 fn every(interval_days: u32, start_date: &str) -> Schedule {
     Schedule::EveryNDays {
         interval_days,
-        start_date: start_date.to_string(),
-        hour: 8,
-        minute: 30,
+        start_date: date(start_date),
+        time: time_of_day(8, 30),
     }
 }
 
@@ -22,9 +30,8 @@ fn every(interval_days: u32, start_date: &str) -> Schedule {
 fn ac_m6_34_2_schedule_form_loads_like_former_qml() {
     let weekly = ScheduleForm::default().load(
         &Schedule::Weekly {
-            weekday: 3,
-            hour: 7,
-            minute: 5,
+            weekday: Weekday::Wednesday,
+            time: time_of_day(7, 5),
         },
         0,
         TODAY,
@@ -37,23 +44,27 @@ fn ac_m6_34_2_schedule_form_loads_like_former_qml() {
     );
     assert_eq!(weekly.weekdays, vec![Weekday::Wednesday], "(c) its weekday");
     assert_eq!((weekly.hour, weekly.minute), (7, 5), "(c) its time");
-    let weekly_zero = ScheduleForm::default().load(
-        &Schedule::Weekly {
-            weekday: 0,
-            hour: 7,
-            minute: 5,
+    let legacy_weekly: Schedule =
+        serde_json::from_str(r#"{"kind":"weekly","weekday":3,"hour":7,"minute":5}"#)
+            .expect("legacy ISO weekday 3");
+    assert_eq!(
+        legacy_weekly,
+        Schedule::Weekly {
+            weekday: Weekday::Wednesday,
+            time: time_of_day(7, 5),
         },
-        0,
-        TODAY,
-        2,
+        "(c) legacy ISO weekday deserializes"
     );
-    assert_eq!(weekly_zero.weekdays, vec![Weekday::Monday], "(c) weekday 0");
+    assert!(
+        serde_json::from_str::<Schedule>(r#"{"kind":"weekly","weekday":0,"hour":7,"minute":5}"#)
+            .is_err(),
+        "(c) invalid weekday 0 rejected on deserialize"
+    );
 
     let no_days = ScheduleForm::default().load(
         &Schedule::SpecificWeekdays {
             weekdays: vec![],
-            hour: 9,
-            minute: 0,
+            time: time_of_day(9, 0),
         },
         0,
         TODAY,
@@ -61,14 +72,20 @@ fn ac_m6_34_2_schedule_form_loads_like_former_qml() {
     );
     assert_eq!(no_days.weekdays, vec![Weekday::Monday], "(c) no weekday");
 
-    let every_n = ScheduleForm::default().load(&every(10, ""), 0, TODAY, 2);
+    let empty_start = ScheduleForm::default().load(&Schedule::ManualOnly, 0, TODAY, 2);
+    assert_eq!(
+        empty_start.start_date, TODAY,
+        "(c) empty start date → today"
+    );
+
+    let every_n = ScheduleForm::default().load(&every(10, TODAY), 0, TODAY, 2);
     assert_eq!(
         every_n.kind,
         ScheduleFormKind::EveryNDays,
         "(c) every n days"
     );
     assert_eq!(every_n.interval_days, 10, "(c) interval");
-    assert_eq!(every_n.start_date, TODAY, "(c) empty start date → today");
+    assert_eq!(every_n.start_date, TODAY, "(c) start date");
 
     let mut edited = ScheduleForm::default().load(&every(10, "2026-01-02"), 0, TODAY, 2);
     edited.hour = 22;
@@ -98,17 +115,24 @@ fn ac_m6_34_2_schedule_form_loads_like_former_qml() {
 fn ac_m6_34_2_schedule_form_writes_like_former_qml() {
     let mut form = ScheduleForm::default();
     assert_eq!(
-        form.to_schedule(),
-        Schedule::Daily {
+        form.to_draft(),
+        ScheduleDraft::Daily {
             hour: 12,
             minute: 0
         },
-        "(c) daily"
+        "(c) daily draft"
+    );
+    assert_eq!(
+        form.to_draft().validate_into_schedule(),
+        Ok(Schedule::Daily {
+            time: TimeOfDay::NOON,
+        }),
+        "(c) daily validated"
     );
     form.kind = ScheduleFormKind::EveryNDays;
     form.start_date = " 2026-03-04 ".to_string();
     assert_eq!(
-        serde_json::to_value(form.to_schedule()).expect("json"),
+        serde_json::to_value(form.to_draft()).expect("json"),
         serde_json::json!({
             "kind": "every_n_days",
             "interval_days": DEFAULT_EVERY_N_DAYS,
@@ -121,7 +145,7 @@ fn ac_m6_34_2_schedule_form_writes_like_former_qml() {
     form.kind = ScheduleFormKind::SpecificWeekdays;
     form.weekdays = vec![Weekday::Friday, Weekday::Monday];
     assert_eq!(
-        serde_json::to_value(form.to_schedule()).expect("json"),
+        serde_json::to_value(form.to_draft()).expect("json"),
         serde_json::json!({
             "kind": "specific_weekdays",
             "weekdays": ["friday", "monday"],
@@ -131,7 +155,7 @@ fn ac_m6_34_2_schedule_form_writes_like_former_qml() {
         "(c) weekdays in the order picked"
     );
     form.kind = ScheduleFormKind::ManualOnly;
-    assert_eq!(form.to_schedule(), Schedule::ManualOnly, "(c) manual");
+    assert_eq!(form.to_draft(), ScheduleDraft::ManualOnly, "(c) manual");
     form.use_global_overdue = false;
     form.custom_overdue_threshold = 4;
     assert_eq!(form.overdue_threshold(), 4, "(c) own threshold");
@@ -145,9 +169,8 @@ fn ac_m6_34_2_schedule_form_writes_like_former_qml() {
 #[test]
 fn ac_m6_34_2_schedule_form_state_detects_changes() {
     let weekly = Schedule::Weekly {
-        weekday: 5,
-        hour: 6,
-        minute: 0,
+        weekday: Weekday::Friday,
+        time: time_of_day(6, 0),
     };
     let form = ScheduleForm::default().load(&weekly, 0, TODAY, 2);
     assert!(
@@ -158,8 +181,7 @@ fn ac_m6_34_2_schedule_form_state_detects_changes() {
 
     let days = Schedule::SpecificWeekdays {
         weekdays: vec![Weekday::Sunday, Weekday::Monday],
-        hour: 6,
-        minute: 0,
+        time: time_of_day(6, 0),
     };
     let mut form = ScheduleForm::default().load(&days, 0, TODAY, 2);
     form.weekdays = vec![Weekday::Monday, Weekday::Sunday];
@@ -167,25 +189,25 @@ fn ac_m6_34_2_schedule_form_state_detects_changes() {
     form.weekdays.push(Weekday::Tuesday);
     assert!(form.state(&days, 0, TODAY).dirty, "(c) a weekday more");
 
-    let saved = every(4, "");
-    let form = ScheduleForm::default().load(&saved, 0, TODAY, 2);
+    let saved = every(4, TODAY);
+    let mut form = ScheduleForm::default().load(&saved, 0, TODAY, 2);
+    form.start_date.clear();
     assert!(
         !form.state(&saved, 0, TODAY).dirty,
-        "(c) empty start = today"
+        "(c) empty draft start date = today"
     );
-    let blank = every(4, "  ");
-    let form_blank = ScheduleForm::default().load(&blank, 0, TODAY, 2);
+    form.start_date = "2026-01-01".to_string();
     assert!(
-        form_blank.state(&blank, 0, TODAY).dirty,
-        "(c) a blank saved start date is not today, the page's start date is"
+        form.state(&saved, 0, TODAY).dirty,
+        "(c) different start date is dirty"
     );
-    let mut form = form;
+    form.start_date = TODAY.to_string();
     form.interval_days = 5;
     let state = form.state(&saved, 0, TODAY);
     assert!(state.dirty, "(c) interval changed");
     assert_eq!(
         state.schedule,
-        Schedule::EveryNDays {
+        ScheduleDraft::EveryNDays {
             interval_days: 5,
             start_date: TODAY.to_string(),
             hour: 8,
@@ -235,9 +257,8 @@ fn ac_m6_34_3_every_n_days_values_match() {
     );
     let every = |interval_days| Schedule::EveryNDays {
         interval_days,
-        start_date: TODAY.to_string(),
-        hour: 12,
-        minute: 0,
+        start_date: date(TODAY),
+        time: TimeOfDay::NOON,
     };
     for n in [0, 1, 366, u32::MAX] {
         assert!(every(n).validate().is_err(), "(a) {n} days are refused");
@@ -255,5 +276,41 @@ fn ac_m6_34_3_every_n_days_values_match() {
             .interval_days_max,
         365,
         "(a) the page's field ends where the range ends"
+    );
+}
+
+#[test]
+fn ac_m7_211_3_every_n_hours_form_roundtrip_and_default() {
+    use crate::schedule::EVERY_N_HOURS_RANGE;
+
+    let form = ScheduleForm::default();
+    assert_eq!(form.interval_hours, 1, "default interval_hours is 1");
+    assert!(EVERY_N_HOURS_RANGE.contains(&form.interval_hours));
+    assert_eq!(
+        form.state(&Schedule::ManualOnly, 0, TODAY)
+            .interval_hours_max,
+        23
+    );
+
+    let loaded =
+        ScheduleForm::default().load(&Schedule::EveryNHours { interval_hours: 6 }, 0, TODAY, 2);
+    assert_eq!(loaded.kind, ScheduleFormKind::EveryNHours);
+    assert_eq!(loaded.interval_hours, 6);
+    assert!(
+        !loaded
+            .state(&Schedule::EveryNHours { interval_hours: 6 }, 0, TODAY)
+            .dirty
+    );
+    assert_eq!(
+        loaded
+            .state(
+                &Schedule::Daily {
+                    time: TimeOfDay::NOON,
+                },
+                0,
+                TODAY
+            )
+            .schedule,
+        ScheduleDraft::EveryNHours { interval_hours: 6 }
     );
 }

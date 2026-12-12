@@ -34,9 +34,13 @@ _static-checks:
     cargo fmt --all -- --check
     just _check-file-sizes
     scripts/test-check-file-sizes.sh
+    scripts/check-qml-tokens.sh
+    scripts/test-check-qml-tokens.sh
+    scripts/test-smoke-gallery.sh
     scripts/test-verify-parallel.sh
     scripts/test-clazy.sh
     scripts/test-clang-tidy.sh
+    scripts/test-build-apt-repo.sh
     cargo deny check
     reuse lint
     .github/scripts/check-hidden-unicode.sh
@@ -118,6 +122,17 @@ deb:
     appstreamcli validate --no-net --explain "$metainfo"
     cargo run --quiet -p kestic-core --example manpage -- "$version" \
         | gzip -n -c > "$target/release/kestic.1.gz"
+    rm -rf "$target/release/docs-html"
+    if [ -n "${KESTIC_OFFLINE_DOCS_DIR:-}" ]; then
+        mkdir -p "$target/release/docs-html"
+        cp -a "$KESTIC_OFFLINE_DOCS_DIR/." "$target/release/docs-html/"
+    else
+        just site-offline
+        cp -a site/dist-offline "$target/release/docs-html"
+    fi
+    gpg --batch --yes --dearmor \
+        -o "$target/release/kestic-archive-keyring.gpg" \
+        packaging/apt/kestic-archive-keyring.asc
     KESTIC_VERSION="$version" \
     CARGO_ENCODED_RUSTFLAGS="$(IFS=$'\x1f'; echo "${rust_flags[*]}")" \
     CFLAGS="${CFLAGS:-} ${c_flags[*]}" \
@@ -153,12 +168,13 @@ _smoke-run:
     XDG_STATE_HOME="$tmpdir/state" \
     XDG_RUNTIME_DIR="$tmpdir/run" \
     LC_ALL= \
-    LANG=C.UTF-8 \
+    LANG=en_US.UTF-8 \
     LANGUAGE=en \
+    KESTIC_TEST_NOW=2026-11-16T12:00:00Z \
     QT_QPA_PLATFORM=offscreen \
     dbus-run-session --config-file=test-support/fixtures/private-session-bus.xml -- bash -c '
         ./target/debug/kestic daemon --no-job-view --no-portal-inhibit --suppress-ui-spawn \
-            --ready-file "$HOME/daemon.ready" &
+            --fake-now 2026-11-16T12:00:00Z --ready-file "$HOME/daemon.ready" &
         daemon=$!
         trap "kill $daemon 2>/dev/null; wait $daemon 2>/dev/null" EXIT
         for _ in $(seq 100); do [ -e "$HOME/daemon.ready" ] && break; sleep 0.1; done
@@ -192,11 +208,18 @@ _spec-tests:
     #!/usr/bin/env bash
     set -euo pipefail
     tests="$(.github/scripts/ci-scope.sh spec-tests)"
-    args=()
-    while read -r package binary; do
-        args+=(-p "$package" --test "$binary")
+    pkgs=()
+    seen=" "
+    filter=""
+    while read -r package module; do
+        if [[ "$seen" != *" $package "* ]]; then
+            pkgs+=(-p "$package")
+            seen+="$package "
+        fi
+        term="(package($package) & test(/^$module::/))"
+        filter="${filter:+$filter | }$term"
     done <<< "$tests"
-    cargo nextest run "${args[@]}"
+    cargo nextest run "${pkgs[@]}" --test it -E "$filter"
 
 # Packs the test binaries of `_build-test-harness` into a nextest archive (CI)
 _nextest-archive archive:
@@ -214,16 +237,25 @@ _nextest-from-archive archive filter partition="":
 # itself (devEngines.runtime). Screenshots come from target/smoke-artifacts/,
 # so run `just verify` (or the GUI smoke tests) first.
 
-# Check and build the showcase site into site/dist/
-site:
+_site-install:
     pnpm --dir site install --frozen-lockfile
+
+# Check and build the showcase site into site/dist/
+site: _site-install
     pnpm --dir site build
 
+# Build only the self-contained offline handbook into site/dist-offline/
+site-offline: _site-install
+    pnpm --dir site build:offline
+
 # Run the showcase site dev server
-site-dev:
-    pnpm --dir site install --frozen-lockfile
+site-dev: _site-install
     pnpm --dir site dev
 
 # Serve the built showcase site (after `just site`)
 site-preview:
     pnpm --dir site preview
+
+# Generate the static HTML screenshot gallery (and optional advisory diff against `baseline`)
+gallery baseline="":
+    python3 scripts/smoke-gallery.py target/smoke-artifacts {{ if baseline == "" { "" } else { "--baseline " + quote(baseline) } }}

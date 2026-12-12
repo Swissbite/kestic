@@ -510,7 +510,7 @@ Kirigami.ScrollablePage {
             Layout.fillWidth: true
             visible: page.stage === "result" && page.outcomeDetail !== ""
             wrapMode: Text.WordWrap
-            color: Kirigami.Theme.disabledTextColor
+            opacity: 0.75
             text: page.outcomeDetail
         }
     }

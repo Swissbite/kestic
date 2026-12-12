@@ -44,17 +44,7 @@ pub(super) fn retention_rule_duration(
     rule: RetentionRule,
     policy: &RetentionPolicy,
 ) -> Option<String> {
-    rule.duration_in(policy)?;
-    let raw = match rule {
-        RetentionRule::KeepWithin => &policy.keep_within,
-        RetentionRule::KeepWithinHourly => &policy.keep_within_hourly,
-        RetentionRule::KeepWithinDaily => &policy.keep_within_daily,
-        RetentionRule::KeepWithinWeekly => &policy.keep_within_weekly,
-        RetentionRule::KeepWithinMonthly => &policy.keep_within_monthly,
-        RetentionRule::KeepWithinYearly => &policy.keep_within_yearly,
-        _ => &None,
-    };
-    raw.as_deref().map(|d| d.trim().to_string())
+    rule.duration_in(policy).map(|d| d.to_string())
 }
 
 /// One rule of `policy` with its value («Last 3», «7 daily», «all yearly», «daily within 14 days»);
@@ -180,7 +170,7 @@ pub(super) fn format_source_kind_label(source: &Source) -> String {
                 GuiText::Drive.text()
             }
         }
-        SourceKind::Folder => GuiText::Folder.text(),
+        SourceKind::Folder => tr(&kestic_i18n::messages::Label::Folder.message()),
     }
 }
 
@@ -283,49 +273,47 @@ fn weekday_plural_label(weekday: Weekday) -> String {
 pub(super) fn format_schedule_summary(schedule: &Schedule) -> String {
     match schedule {
         Schedule::ManualOnly => GuiText::ManualOnly.text(),
-        Schedule::Daily { hour, minute } => {
-            let hhmm = format!("{hour:02}:{minute:02}");
+        Schedule::Daily { time } => {
+            let hhmm = time.to_string();
             i18n("Daily at %1").subs(&[&hhmm])
         }
-        Schedule::SpecificWeekdays {
-            weekdays,
-            hour,
-            minute,
-        } => {
+        Schedule::SpecificWeekdays { weekdays, time } => {
             let mut sorted = weekdays.clone();
             sorted.sort_by_key(|w| w.iso_number());
             sorted.dedup();
             let days: Vec<String> = sorted.into_iter().map(weekday_short_label).collect();
-            let hhmm = format!("{hour:02}:{minute:02}");
+            let hhmm = time.to_string();
             if days.is_empty() {
                 i18n("On weekdays at %1").subs(&[&hhmm])
             } else {
                 i18n("On %1 at %2").subs(&[&days.join(", "), &hhmm])
             }
         }
-        Schedule::Weekly {
-            weekday,
-            hour,
-            minute,
-        } => {
-            let day = Weekday::from_iso_number(*weekday)
-                .map_or_else(|_| weekday.to_string(), weekday_full_label);
-            let hhmm = format!("{hour:02}:{minute:02}");
+        Schedule::Weekly { weekday, time } => {
+            let day = weekday_full_label(*weekday);
+            let hhmm = time.to_string();
             i18n("Weekly on %1 at %2").subs(&[&day, &hhmm])
         }
         Schedule::EveryNDays {
             interval_days,
             start_date,
-            hour,
-            minute,
+            time,
         } => {
-            let hhmm = format!("{hour:02}:{minute:02}");
+            let start = start_date.to_string();
+            let hhmm = time.to_string();
             i18np(
                 "Every %1 day from %2 at %3",
                 "Every %1 days from %2 at %3",
                 *interval_days,
-                &[start_date, &hhmm],
+                &[&start, &hhmm],
             )
+        }
+        Schedule::EveryNHours { interval_hours } => {
+            if *interval_hours == 1 {
+                i18n("Every hour").to_string()
+            } else {
+                i18np("Every %1 hour", "Every %1 hours", *interval_hours, &[])
+            }
         }
     }
 }
@@ -364,25 +352,16 @@ pub(super) fn format_conditions_summary(
 pub(crate) fn format_maintenance_entry(entry: &MaintenanceEntrySchedule) -> String {
     match entry {
         MaintenanceEntrySchedule::ManualOnly => GuiText::ManualOnly.text(),
-        MaintenanceEntrySchedule::Daily { hour, minute } => {
-            let hhmm = format!("{hour:02}:{minute:02}");
+        MaintenanceEntrySchedule::Daily { time } => {
+            let hhmm = time.to_string();
             i18n("Daily at %1").subs(&[&hhmm])
         }
-        MaintenanceEntrySchedule::Weekly {
-            weekday,
-            hour,
-            minute,
-        } => {
-            let hhmm = format!("{hour:02}:{minute:02}");
+        MaintenanceEntrySchedule::Weekly { weekday, time } => {
+            let hhmm = time.to_string();
             i18n("%1 at %2").subs(&[&weekday_plural_label(*weekday), &hhmm])
         }
-        MaintenanceEntrySchedule::Monthly {
-            nth,
-            weekday,
-            hour,
-            minute,
-        } => {
-            let hhmm = format!("{hour:02}:{minute:02}");
+        MaintenanceEntrySchedule::Monthly { nth, weekday, time } => {
+            let hhmm = time.to_string();
             i18n("%1 %2 of the month at %3").subs(&[
                 &nth_weekday_label(*nth),
                 &weekday_full_label(*weekday),

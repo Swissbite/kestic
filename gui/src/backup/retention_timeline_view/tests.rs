@@ -5,7 +5,7 @@
 //! retention timeline.
 
 use super::*;
-use kestic_core::model::KeepCount;
+use kestic_core::model::{KeepCount, ResticDuration};
 use kestic_core::retention::timeline::{Timeline, example_timeline, preview_timeline};
 use kestic_core::schedule::scheduler::TimezoneSpec;
 use time::macros::datetime;
@@ -35,7 +35,7 @@ fn ac_m6_29_5_sentence_per_rule() {
     );
     let policy = RetentionPolicy {
         keep_last: Some(KeepCount::Count(2)),
-        keep_within_weekly: Some("2m".to_string()),
+        keep_within_weekly: Some(ResticDuration::parse("2m").expect("duration")),
         ..RetentionPolicy::empty()
     };
     assert_eq!(
@@ -91,7 +91,7 @@ fn ac_m6_29_5_preview_sentence_with_removed() {
 #[test]
 fn ac_m6_29_4_marks_lanes_and_details() {
     let policy = RetentionPolicy {
-        keep_within_daily: Some("14d".to_string()),
+        keep_within_daily: Some(ResticDuration::parse("14d").expect("duration")),
         ..RetentionPolicy::standard()
     };
     let view = example(&policy);
@@ -168,7 +168,7 @@ fn ac_m6_29_4_top_lane_shares_ticks_on_one_spot() {
 #[test]
 fn ac_m6_29_4_b_lane_view_unit_and_kind() {
     let policy = RetentionPolicy {
-        keep_within_daily: Some("14d".to_string()),
+        keep_within_daily: Some(ResticDuration::parse("14d").expect("duration")),
         ..RetentionPolicy::standard()
     };
     let view = example(&policy);

@@ -73,7 +73,7 @@ Kirigami.Dialog {
             id: removeAction
             objectName: "oldDailyKeyRemoveAction"
             icon.name: "list-remove-symbolic"
-            text: i18n("Remove Old Key")
+            text: Texts.label("remove_old_key")
             buttonRole: Controls.DialogButtonBox.DestructiveRole
             enabled: !dialog.busy && dialog.destId !== "" && dialog.oldKeyId !== "" && dialog.removalToken !== ""
             onTriggered: {
@@ -88,7 +88,7 @@ Kirigami.Dialog {
                         dialog.handled = true;
                         dialog.removalToken = "";
                         dialog.close();
-                        dialog.rootWindow.showToast(i18n("Old key removed"));
+                        dialog.rootWindow.showToast(Texts.label("old_key_removed"));
                     } else {
                         dialog.errorText = dialog.appBackend.last_action_error;
                         Qt.callLater(dialog.focusKeepButton);

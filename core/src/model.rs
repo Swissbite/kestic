@@ -3,13 +3,24 @@
 
 //! Core domain model and glossary types.
 
-use crate::clock::Clock;
+pub use crate::backup::input::*;
+pub use crate::backup::source::{Source, SourceIdentity, SourceKind};
 use crate::destination::generic::{EnvVar, GenericInputError};
+pub use crate::destination::input::*;
 use crate::destination::local::NotALocalPath;
-use crate::destination::{credentials, generic, local, s3, sftp};
+use crate::destination::{generic, local, s3, sftp};
 pub use crate::excludes::*;
+pub use crate::keys::list::{KeyId, KeyOwner};
 use crate::mount::normalize_lexical_path;
 pub use crate::retention::*;
+pub use crate::run::model::*;
+pub(crate) use crate::schedule::DEFAULT_OVERDUE_THRESHOLD;
+pub use crate::schedule::{
+    EVERY_N_DAYS_RANGE, EVERY_N_HOURS_RANGE, NthWeekday, RunConditions, Schedule, TimeOfDay,
+    Weekday,
+};
+pub use crate::secrets::SecretKind;
+pub use crate::snapshot::SnapshotId;
 use crate::snapshot::{BACKUP_TAG_PREFIX, META_TAG_PREFIX};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::{BTreeSet, HashMap};
@@ -18,7 +29,6 @@ use std::ops::Not;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use thiserror::Error;
-use time::OffsetDateTime;
 
 /// Base32 lowercase alphabet (`[a-z2-7]`, RFC 4648 without padding).
 const BASE32_ALPHABET: &[u8; 32] = b"abcdefghijklmnopqrstuvwxyz234567";
@@ -49,6 +59,8 @@ pub enum ModelError {
     /// An SFTP path with a `..` folder in it.
     #[error("{}", kestic_i18n::messages::SFTP_PATH_WITH_PARENT)]
     ParentSegmentInSftpPath,
+    #[error("invalid run state: {0}")]
+    InvalidRunState(String),
 }
 
 fn is_valid_base32_id(raw: &str) -> bool {
@@ -145,6 +157,16 @@ define_entity_id!(
     "Stable 8-char Base32 identifier for a [`Backup`] (`F15`, tag `kestic:<backup-id>`)."
 );
 define_entity_id!(RunId, "Unique 8-char Base32 identifier for a [`Run`].");
+define_entity_id!(
+    OfferToken,
+    "Dedicated ephemeral 8-char Base32 token identifying an old-daily-key removal offer."
+);
+
+impl std::borrow::Borrow<str> for OfferToken {
+    fn borrow(&self) -> &str {
+        self.as_str()
+    }
+}
 
 /// Configured restic executable source (glossary: `ResticProvider`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -206,10 +228,16 @@ fn default_sftp_port() -> u16 {
     sftp::DEFAULT_PORT
 }
 
+#[derive(PartialEq, Eq)]
+enum LocationKey {
+    Local(PathBuf),
+    Remote(String),
+}
+
 impl DestinationKind {
     /// Whether the destination is reached over the network (all but a local directory or drive):
     /// only then do the network run conditions apply (a local directory or drive needs no network).
-    fn is_network(&self) -> bool {
+    pub(crate) fn is_network(&self) -> bool {
         !matches!(self, Self::Local { .. })
     }
 
@@ -263,65 +291,55 @@ impl DestinationKind {
     }
 
     /// Normalized comparison key identifying the target repository location regardless of
-    /// trailing slashes, `.` / `..` segments, symlinks, IDN/Punycode equivalence, or URL host casing.
-    fn canonical_location_key(&self) -> String {
+    /// trailing slashes, `.` / `..` segments, IDN/Punycode equivalence, or URL host casing.
+    /// Local paths stay as raw `PathBuf`s so distinct non-UTF-8 symlink targets never collapse.
+    fn location_key_with(
+        &self,
+        normalize_local: impl Fn(&std::path::Path) -> PathBuf,
+    ) -> LocationKey {
         match self {
-            Self::Local { path } => {
-                format!("local:{}", normalize_local_path(path).to_string_lossy())
+            Self::Local { path } => LocationKey::Local(normalize_local(path)),
+            Self::Rest { url, .. } => {
+                LocationKey::Remote(format!("rest:{}", normalize_rest_url(url)))
             }
-            Self::Rest { url, .. } => format!("rest:{}", normalize_rest_url(url)),
             Self::Sftp {
                 host,
                 port,
                 user,
                 path,
-            } => sftp::location_key(host, *port, user, path),
+            } => LocationKey::Remote(sftp::location_key(host, *port, user, path)),
             Self::S3 {
                 endpoint,
                 bucket,
                 path,
                 ..
-            } => s3::location_key(endpoint, bucket, path.as_deref()),
-            Self::Generic { url, .. } => format!("generic:{}", generic_location(url)),
+            } => LocationKey::Remote(s3::location_key(endpoint, bucket, path.as_deref())),
+            Self::Generic { url, .. } => {
+                LocationKey::Remote(format!("generic:{}", generic_location(url)))
+            }
         }
     }
 
-    /// Returns `true` if `self` and `other` point to the same underlying repository location.
+    /// Returns `true` if `self` and `other` point to the same underlying repository location
+    /// using pure lexical normalization (no filesystem I/O; use [`Self::same_location_with`] when
+    /// disk symlinks must be resolved).
     pub fn same_location(&self, other: &Self) -> bool {
-        self.canonical_location_key() == other.canonical_location_key()
+        self.same_location_with(other, normalize_local_path_lexically)
+    }
+
+    /// Returns `true` if `self` and `other` point to the same underlying repository location,
+    /// using `normalize_local` to normalize [`Self::Local`] paths.
+    pub fn same_location_with(
+        &self,
+        other: &Self,
+        normalize_local: impl Fn(&std::path::Path) -> PathBuf,
+    ) -> bool {
+        self.location_key_with(&normalize_local) == other.location_key_with(&normalize_local)
     }
 }
 
-fn normalize_local_path(path: &std::path::Path) -> PathBuf {
-    if let Ok(canon) = std::fs::canonicalize(path) {
-        return canon;
-    }
-
-    let mut base = PathBuf::new();
-    let mut tail_components: Vec<std::path::Component<'_>> = Vec::new();
-    let raw_components: Vec<std::path::Component<'_>> = path.components().collect();
-
-    // Try canonicalizing the deepest existing prefix so symlinks like `/var` or `/tmp` resolve
-    // consistently even when the leaf directory was deleted from disk.
-    for split in (1..=raw_components.len()).rev() {
-        let prefix: PathBuf = raw_components[..split].iter().collect();
-        if let Ok(canon) = std::fs::canonicalize(&prefix) {
-            base = canon;
-            tail_components = raw_components[split..].to_vec();
-            break;
-        }
-    }
-
-    let components = if base.as_os_str().is_empty() {
-        raw_components
-    } else {
-        let mut combined: Vec<std::path::Component<'_>> = Vec::new();
-        combined.extend(tail_components);
-        combined
-    };
-
-    let mut out = base;
-    for comp in components {
+fn apply_lexical_components(mut out: PathBuf, components: &[std::path::Component<'_>]) -> PathBuf {
+    for &comp in components {
         match comp {
             std::path::Component::CurDir => {}
             std::path::Component::ParentDir => {
@@ -338,6 +356,11 @@ fn normalize_local_path(path: &std::path::Path) -> PathBuf {
         }
     }
     out
+}
+
+pub(crate) fn normalize_local_path_lexically(path: &std::path::Path) -> PathBuf {
+    let raw_components: Vec<std::path::Component<'_>> = path.components().collect();
+    apply_lexical_components(PathBuf::new(), &raw_components)
 }
 
 fn strip_invisible_url_chars(raw: &str) -> String {
@@ -429,16 +452,26 @@ fn normalize_rest_url(raw: &str) -> String {
     )
 }
 
-/// Run conditions as they apply to a destination of `kind`: a local directory or drive needs
-/// no network, so its network conditions are dropped (a local directory or drive needs no network).
-impl RunConditions {
-    pub fn for_destination(mut self, kind: &DestinationKind) -> Self {
-        if !kind.is_network() {
-            self.require_network = false;
-            self.skip_on_metered_network = false;
-            self.allowed_networks.clear();
+/// Per-event notification toggles.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct NotificationSettings {
+    pub on_error: bool,
+    pub on_warning: bool,
+    pub on_overdue: bool,
+    pub on_maintenance_failed: bool,
+    pub on_restic_update: bool,
+}
+
+impl Default for NotificationSettings {
+    fn default() -> Self {
+        Self {
+            on_error: true,
+            on_warning: true,
+            on_overdue: true,
+            on_maintenance_failed: true,
+            on_restic_update: true,
         }
-        self
     }
 }
 
@@ -464,17 +497,17 @@ pub struct DestinationSecretRefs {
 impl DestinationSecretRefs {
     /// Derives canonical Secret Service reference keys for a destination of `kind`.
     pub fn for_destination(id: &DestinationId, kind: &DestinationKind) -> Self {
-        let slot_ref = |wanted: &str| {
+        let slot_ref = |wanted: &SecretKind| {
             kind.backend_secret_slots()
                 .iter()
-                .any(|s| s.kind == wanted)
+                .any(|s| &s.kind == wanted)
                 .then(|| format!("kestic:dest:{id}:{wanted}"))
         };
         Self {
             repo_password_ref: format!("kestic:dest:{id}:repo"),
-            rest_password_ref: slot_ref(credentials::SECRET_KIND_REST),
-            s3_access_key_ref: slot_ref(credentials::SECRET_KIND_S3_ACCESS_KEY),
-            s3_secret_key_ref: slot_ref(credentials::SECRET_KIND_S3_SECRET_KEY),
+            rest_password_ref: slot_ref(&SecretKind::Rest),
+            s3_access_key_ref: slot_ref(&SecretKind::S3AccessKey),
+            s3_secret_key_ref: slot_ref(&SecretKind::S3SecretKey),
             env_refs: match kind {
                 DestinationKind::Generic { env, .. } => env
                     .iter()
@@ -490,82 +523,25 @@ impl DestinationSecretRefs {
     }
 }
 
-/// ISO weekday for calendar schedules.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Weekday {
-    Monday = 1,
-    Tuesday = 2,
-    Wednesday = 3,
-    Thursday = 4,
-    Friday = 5,
-    Saturday = 6,
-    Sunday = 7,
-}
-
-impl Weekday {
-    pub fn from_iso_number(day: u8) -> Result<Self, ModelError> {
-        match day {
-            1 => Ok(Self::Monday),
-            2 => Ok(Self::Tuesday),
-            3 => Ok(Self::Wednesday),
-            4 => Ok(Self::Thursday),
-            5 => Ok(Self::Friday),
-            6 => Ok(Self::Saturday),
-            7 => Ok(Self::Sunday),
-            other => Err(ModelError::InvalidBackup(format!(
-                "weekday must be 1..=7, got {other}"
-            ))),
-        }
-    }
-
-    pub fn iso_number(self) -> u8 {
-        self as u8
-    }
-
-    pub(crate) fn from_jiff(w: jiff::civil::Weekday) -> Self {
-        match w {
-            jiff::civil::Weekday::Monday => Self::Monday,
-            jiff::civil::Weekday::Tuesday => Self::Tuesday,
-            jiff::civil::Weekday::Wednesday => Self::Wednesday,
-            jiff::civil::Weekday::Thursday => Self::Thursday,
-            jiff::civil::Weekday::Friday => Self::Friday,
-            jiff::civil::Weekday::Saturday => Self::Saturday,
-            jiff::civil::Weekday::Sunday => Self::Sunday,
-        }
-    }
-}
-
-/// Ordinal weekday within a month for monthly maintenance schedules.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum NthWeekday {
-    First,
-    Second,
-    Third,
-    Fourth,
-    Last,
-}
-
 /// Calendar schedule for `prune` / `check` destination maintenance.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum MaintenanceEntrySchedule {
     ManualOnly,
     Daily {
-        hour: u8,
-        minute: u8,
+        #[serde(flatten)]
+        time: TimeOfDay,
     },
     Weekly {
         weekday: Weekday,
-        hour: u8,
-        minute: u8,
+        #[serde(flatten)]
+        time: TimeOfDay,
     },
     Monthly {
         nth: NthWeekday,
         weekday: Weekday,
-        hour: u8,
-        minute: u8,
+        #[serde(flatten)]
+        time: TimeOfDay,
     },
 }
 
@@ -573,8 +549,7 @@ impl MaintenanceEntrySchedule {
     fn default_prune() -> Self {
         Self::Weekly {
             weekday: Weekday::Sunday,
-            hour: 12,
-            minute: 0,
+            time: TimeOfDay::NOON,
         }
     }
 
@@ -582,23 +557,11 @@ impl MaintenanceEntrySchedule {
         Self::Monthly {
             nth: NthWeekday::First,
             weekday: Weekday::Sunday,
-            hour: 12,
-            minute: 0,
+            time: TimeOfDay::NOON,
         }
     }
 
     fn validate(&self) -> Result<(), ModelError> {
-        let (hour, minute) = match *self {
-            Self::ManualOnly => return Ok(()),
-            Self::Daily { hour, minute }
-            | Self::Weekly { hour, minute, .. }
-            | Self::Monthly { hour, minute, .. } => (hour, minute),
-        };
-        if hour >= 24 || minute >= 60 {
-            return Err(ModelError::InvalidDestination(format!(
-                "invalid maintenance time {hour:02}:{minute:02}"
-            )));
-        }
         Ok(())
     }
 }
@@ -609,10 +572,6 @@ impl MaintenanceEntrySchedule {
 pub struct MaintenanceSchedule {
     pub prune: MaintenanceEntrySchedule,
     pub check: MaintenanceEntrySchedule,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub prune_interval_days: Option<u32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub check_interval_days: Option<u32>,
 }
 
 impl Default for MaintenanceSchedule {
@@ -620,8 +579,6 @@ impl Default for MaintenanceSchedule {
         Self {
             prune: MaintenanceEntrySchedule::default_prune(),
             check: MaintenanceEntrySchedule::default_check(),
-            prune_interval_days: None,
-            check_interval_days: None,
         }
     }
 }
@@ -647,41 +604,337 @@ fn generic_location(url: &str) -> String {
     }
 }
 
+/// Recorded active recovery kit metadata (the key created or connected as the destination's kit).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActiveRecoveryKit {
+    pub key_id: KeyId,
+    /// `created` of the recovery key as `key list` printed it when the kit was made.
+    pub created: Option<String>,
+    /// Structured `{ user, host }` owner of the recovery key, for the role check before a later removal.
+    pub owner: Option<KeyOwner>,
+}
+
+/// Cohesive recovery-kit state recorded on a [`Destination`].
+///
+/// Always carries at least an `active` kit or a `pending_removal` key (an empty state is
+/// represented as `Destination::recovery_kit == None`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecoveryKitState {
+    pub active: Option<ActiveRecoveryKit>,
+    pub pending_removal: Option<PendingKeyRemoval>,
+}
+
+impl RecoveryKitState {
+    /// Builds a state containing only an active recovery kit.
+    pub fn active(key_id: KeyId, created: Option<String>, owner: Option<KeyOwner>) -> Self {
+        Self {
+            active: Some(ActiveRecoveryKit {
+                key_id,
+                created,
+                owner,
+            }),
+            pending_removal: None,
+        }
+    }
+
+    /// Builds a state containing only a key pending removal (e.g. an aborted first kit flow).
+    pub fn pending_only(pending: PendingKeyRemoval) -> Self {
+        Self {
+            active: None,
+            pending_removal: Some(pending),
+        }
+    }
+
+    /// Validates recovery kit invariants: non-empty state, non-blank metadata, and distinct
+    /// active vs. pending-removal key IDs.
+    pub fn validate(&self) -> Result<(), ModelError> {
+        if self.active.is_none() && self.pending_removal.is_none() {
+            return Err(ModelError::InvalidDestination(
+                "recovery_kit must have an active kit or a pending removal".to_string(),
+            ));
+        }
+        if let Some(active) = &self.active
+            && active
+                .created
+                .as_deref()
+                .is_some_and(|s| s.trim().is_empty())
+        {
+            return Err(ModelError::InvalidDestination(
+                "recovery kit created timestamp must not be empty".to_string(),
+            ));
+        }
+        if let Some(pending) = &self.pending_removal
+            && pending.created.trim().is_empty()
+        {
+            return Err(ModelError::InvalidDestination(
+                "pending recovery key removal created must not be empty".to_string(),
+            ));
+        }
+        if let (Some(active), Some(pending)) = (&self.active, &self.pending_removal)
+            && active.key_id == pending.key_id
+        {
+            return Err(ModelError::InvalidDestination(
+                "recovery kit active key_id must not equal pending_removal key_id".to_string(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// Validation strictness for destination fields.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DestinationValidationMode {
+    /// Load-time / persisted rules: keeps legacy saved configs readable.
+    Persisted,
+    /// Strict entry rules for newly entered, added, or edited destinations.
+    Input,
+}
+
+fn validate_destination_fields(
+    name: &str,
+    kind: &DestinationKind,
+    mode: DestinationValidationMode,
+) -> Result<(), ModelError> {
+    if name.trim().is_empty() {
+        return Err(ModelError::InvalidDestination(
+            "destination name must not be empty".to_string(),
+        ));
+    }
+    match kind {
+        DestinationKind::Local { path } => {
+            if path.as_os_str().is_empty() {
+                return Err(ModelError::InvalidDestination(
+                    "local destination path must not be empty".to_string(),
+                ));
+            }
+            // restic gets the path as text: another path would be written to.
+            let Some(text) = path.to_str().filter(|t| !t.contains('\0')) else {
+                return Err(ModelError::InvalidDestination(format!(
+                    "local destination path must be valid UTF-8 without NUL characters: ‘{}’",
+                    path.display()
+                )));
+            };
+            if local::kio_address_scheme(text).is_some() {
+                return Err(NotALocalPath(local::address_for_display(text)).into());
+            }
+            if !path.is_absolute() {
+                return Err(ModelError::InvalidDestination(format!(
+                    "local destination path must be absolute: ‘{}’",
+                    path.display()
+                )));
+            }
+        }
+        DestinationKind::Rest { url, .. } => {
+            normalize_rest_url_to_ascii(url)?;
+            if mode == DestinationValidationMode::Input {
+                refuse_rest_login(url)?;
+            }
+        }
+        DestinationKind::Sftp {
+            host,
+            port,
+            user,
+            path,
+        } => {
+            sftp::validate(host, *port, user, path)?;
+            if mode == DestinationValidationMode::Input {
+                sftp::refuse_parent_segments(path)?;
+            }
+        }
+        DestinationKind::S3 {
+            endpoint,
+            bucket,
+            path,
+            region,
+        } => {
+            s3::validate(endpoint, bucket, path.as_deref())?;
+            s3::validate_region(region.as_deref())?;
+        }
+        DestinationKind::Generic { url, env } => {
+            generic::validate_url(url)?;
+            match mode {
+                DestinationValidationMode::Persisted => generic::validate_saved_env(env)?,
+                DestinationValidationMode::Input => generic::validate_env(env)?,
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_destination_input_fields(
+    name: &str,
+    kind: &DestinationKind,
+) -> Result<(), ModelError> {
+    validate_destination_fields(name, kind, DestinationValidationMode::Input)
+}
+
 /// Configured backup repository (glossary: `Destination`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Destination {
     pub id: DestinationId,
     pub name: String,
     pub kind: DestinationKind,
     pub secrets: DestinationSecretRefs,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub recovery_kit_key_id: Option<String>,
-    /// `created` of the recovery key as `key list` printed it when the kit was made.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub recovery_kit_created: Option<String>,
-    /// `userName@hostName` of the recovery key, for the role check before a later removal.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub recovery_kit_user_host: Option<String>,
-    /// An old recovery key that still has to be removed after its kit was renewed.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub recovery_kit_pending_removal: Option<PendingKeyRemoval>,
+    /// Cohesive recovery-kit state (active kit and/or key pending removal).
+    pub recovery_kit: Option<RecoveryKitState>,
+    /// An old everyday key that still has to be removed after the repository password was changed.
+    pub daily_key_pending_removal: Option<PendingKeyRemoval>,
     /// Server-owned flag set when connecting to a read-only or append-only repository.
-    #[serde(default, skip_serializing_if = "Not::not")]
     pub read_only: bool,
     /// Server-owned flag set when a read-only destination's password has edge whitespace and must
     /// reach restic via `RESTIC_PASSWORD`.
-    #[serde(default, skip_serializing_if = "Not::not")]
     pub password_via_env: bool,
-    #[serde(default)]
     pub maintenance: MaintenanceSchedule,
+}
+
+/// Flat TOML / D-Bus JSON representation of [`Destination`] for deserialization, preserving
+/// existing `config.toml` keys and wire compatibility.
+#[derive(Deserialize)]
+struct DestinationWire {
+    id: DestinationId,
+    name: String,
+    kind: DestinationKind,
+    secrets: DestinationSecretRefs,
+    #[serde(default)]
+    recovery_kit_key_id: Option<KeyId>,
+    #[serde(default)]
+    recovery_kit_created: Option<String>,
+    #[serde(default)]
+    recovery_kit_user_host: Option<KeyOwner>,
+    #[serde(default)]
+    recovery_kit_pending_removal: Option<PendingKeyRemoval>,
+    #[serde(default)]
+    daily_key_pending_removal: Option<PendingKeyRemoval>,
+    #[serde(default)]
+    read_only: bool,
+    #[serde(default)]
+    password_via_env: bool,
+    #[serde(default)]
+    maintenance: MaintenanceSchedule,
+}
+
+/// Borrowed flat TOML / D-Bus JSON view of [`Destination`] for zero-allocation serialization.
+#[derive(Serialize)]
+struct DestinationWireRef<'a> {
+    id: &'a DestinationId,
+    name: &'a str,
+    kind: &'a DestinationKind,
+    secrets: &'a DestinationSecretRefs,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    recovery_kit_key_id: Option<&'a KeyId>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    recovery_kit_created: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    recovery_kit_user_host: Option<&'a KeyOwner>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    recovery_kit_pending_removal: Option<&'a PendingKeyRemoval>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    daily_key_pending_removal: Option<&'a PendingKeyRemoval>,
+    #[serde(skip_serializing_if = "Not::not")]
+    read_only: bool,
+    #[serde(skip_serializing_if = "Not::not")]
+    password_via_env: bool,
+    maintenance: &'a MaintenanceSchedule,
+}
+
+impl Serialize for Destination {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let active = self.recovery_kit.as_ref().and_then(|s| s.active.as_ref());
+        let pending = self
+            .recovery_kit
+            .as_ref()
+            .and_then(|s| s.pending_removal.as_ref());
+        let wire = DestinationWireRef {
+            id: &self.id,
+            name: &self.name,
+            kind: &self.kind,
+            secrets: &self.secrets,
+            recovery_kit_key_id: active.map(|a| &a.key_id),
+            recovery_kit_created: active.and_then(|a| a.created.as_deref()),
+            recovery_kit_user_host: active.and_then(|a| a.owner.as_ref()),
+            recovery_kit_pending_removal: pending,
+            daily_key_pending_removal: self.daily_key_pending_removal.as_ref(),
+            read_only: self.read_only,
+            password_via_env: self.password_via_env,
+            maintenance: &self.maintenance,
+        };
+        wire.serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for Destination {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let wire = DestinationWire::deserialize(deserializer)?;
+        let active = match wire.recovery_kit_key_id {
+            Some(key_id) => Some(ActiveRecoveryKit {
+                key_id,
+                created: wire.recovery_kit_created,
+                owner: wire.recovery_kit_user_host,
+            }),
+            None => {
+                if wire.recovery_kit_created.is_some() || wire.recovery_kit_user_host.is_some() {
+                    return Err(serde::de::Error::custom(
+                        "recovery_kit_created and recovery_kit_user_host require recovery_kit_key_id",
+                    ));
+                }
+                None
+            }
+        };
+        let recovery_kit = if active.is_some() || wire.recovery_kit_pending_removal.is_some() {
+            let state = RecoveryKitState {
+                active,
+                pending_removal: wire.recovery_kit_pending_removal,
+            };
+            state.validate().map_err(serde::de::Error::custom)?;
+            Some(state)
+        } else {
+            None
+        };
+        if let Some(daily) = &wire.daily_key_pending_removal {
+            daily
+                .validate("pending daily key removal")
+                .map_err(serde::de::Error::custom)?;
+            if let Some(active) = recovery_kit.as_ref().and_then(|s| s.active.as_ref())
+                && active.key_id == daily.key_id
+            {
+                return Err(serde::de::Error::custom(
+                    "recovery kit active key_id must not equal daily_key_pending_removal key_id",
+                ));
+            }
+        }
+        Ok(Self {
+            id: wire.id,
+            name: wire.name,
+            kind: wire.kind,
+            secrets: wire.secrets,
+            recovery_kit,
+            daily_key_pending_removal: wire.daily_key_pending_removal,
+            read_only: wire.read_only,
+            password_via_env: wire.password_via_env,
+            maintenance: wire.maintenance,
+        })
+    }
 }
 
 /// A key that is due for removal, with the data its role is checked against.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PendingKeyRemoval {
-    pub key_id: String,
-    pub user_host: String,
+    pub key_id: KeyId,
+    #[serde(rename = "user_host")]
+    pub owner: KeyOwner,
     pub created: String,
+}
+
+impl PendingKeyRemoval {
+    /// Validates that creation timestamp is non-blank (`key_id` and `owner` are validated types).
+    pub fn validate(&self, label: &str) -> Result<(), ModelError> {
+        if self.created.trim().is_empty() {
+            return Err(ModelError::InvalidDestination(format!(
+                "{label} created must not be empty"
+            )));
+        }
+        Ok(())
+    }
 }
 
 /// The recorded recovery key ID that counts as a kit: an empty or blank entry is no kit.
@@ -690,9 +943,24 @@ pub(crate) fn recorded_kit_key(recovery_kit_key_id: Option<&str>) -> Option<&str
 }
 
 impl Destination {
+    /// The recorded active recovery kit entry, if any.
+    pub fn active_recovery_kit(&self) -> Option<&ActiveRecoveryKit> {
+        self.recovery_kit
+            .as_ref()
+            .and_then(|state| state.active.as_ref())
+    }
+
     /// The ID of the recovery key whose kit was recorded, if the destination has a kit.
     pub fn recovery_kit_key(&self) -> Option<&str> {
-        recorded_kit_key(self.recovery_kit_key_id.as_deref())
+        self.active_recovery_kit()
+            .map(|active| active.key_id.as_str())
+    }
+
+    /// The recovery key still pending removal, if any.
+    pub fn pending_kit_removal(&self) -> Option<&PendingKeyRemoval> {
+        self.recovery_kit
+            .as_ref()
+            .and_then(|state| state.pending_removal.as_ref())
     }
 
     /// Whether a recovery kit is recorded for this destination.
@@ -700,20 +968,52 @@ impl Destination {
         self.recovery_kit_key().is_some()
     }
 
+    /// Records `active` as the active recovery kit, optionally updating `pending_removal`
+    /// (preserves any existing `pending_removal` when `pending` is `None`).
+    pub fn set_active_recovery_kit(
+        &mut self,
+        active: ActiveRecoveryKit,
+        pending: Option<PendingKeyRemoval>,
+    ) {
+        let existing_pending = self
+            .recovery_kit
+            .take()
+            .and_then(|state| state.pending_removal);
+        self.recovery_kit = Some(RecoveryKitState {
+            active: Some(active),
+            pending_removal: pending.or(existing_pending),
+        });
+    }
+
+    /// Records `pending` as a key due for removal, preserving any active recovery kit.
+    pub fn set_pending_kit_removal(&mut self, pending: PendingKeyRemoval) {
+        let active = self.recovery_kit.take().and_then(|state| state.active);
+        self.recovery_kit = Some(RecoveryKitState {
+            active,
+            pending_removal: Some(pending),
+        });
+    }
+
+    /// Clears `pending_removal`, collapsing `recovery_kit` to `None` when no active kit remains.
+    pub fn clear_pending_kit_removal(&mut self) {
+        if let Some(state) = &mut self.recovery_kit {
+            state.pending_removal = None;
+            if state.active.is_none() {
+                self.recovery_kit = None;
+            }
+        }
+    }
+
     /// Forgets the recovery kit and everything recorded with it.
     pub fn clear_recovery_kit(&mut self) {
-        self.recovery_kit_key_id = None;
-        self.recovery_kit_created = None;
-        self.recovery_kit_user_host = None;
-        self.recovery_kit_pending_removal = None;
+        self.recovery_kit = None;
+        self.daily_key_pending_removal = None;
     }
 
     /// Takes the recovery kit and everything recorded with it from `other`.
     pub fn take_recovery_kit_from(&mut self, other: &Destination) {
-        self.recovery_kit_key_id = other.recovery_kit_key_id.clone();
-        self.recovery_kit_created = other.recovery_kit_created.clone();
-        self.recovery_kit_user_host = other.recovery_kit_user_host.clone();
-        self.recovery_kit_pending_removal = other.recovery_kit_pending_removal.clone();
+        self.recovery_kit = other.recovery_kit.clone();
+        self.daily_key_pending_removal = other.daily_key_pending_removal.clone();
     }
 }
 
@@ -736,10 +1036,8 @@ impl Destination {
             id,
             name,
             kind,
-            recovery_kit_key_id: None,
-            recovery_kit_created: None,
-            recovery_kit_user_host: None,
-            recovery_kit_pending_removal: None,
+            recovery_kit: None,
+            daily_key_pending_removal: None,
             read_only: false,
             password_via_env: false,
             maintenance: MaintenanceSchedule::default(),
@@ -748,83 +1046,42 @@ impl Destination {
         Ok(dest)
     }
 
-    /// Validates invariants on this destination.
-    pub(crate) fn validate(&self) -> Result<(), ModelError> {
-        if self.name.trim().is_empty() {
-            return Err(ModelError::InvalidDestination(
-                "destination name must not be empty".to_string(),
-            ));
-        }
-        match &self.kind {
-            DestinationKind::Local { path } => {
-                if path.as_os_str().is_empty() {
-                    return Err(ModelError::InvalidDestination(
-                        "local destination path must not be empty".to_string(),
-                    ));
-                }
-                // restic gets the path as text: another path would be written to.
-                let Some(text) = path.to_str().filter(|t| !t.contains('\0')) else {
-                    return Err(ModelError::InvalidDestination(format!(
-                        "local destination path must be valid UTF-8 without NUL characters: ‘{}’",
-                        path.display()
-                    )));
-                };
-                if local::kio_address_scheme(text).is_some() {
-                    return Err(NotALocalPath(local::address_for_display(text)).into());
-                }
-                if !path.is_absolute() {
-                    return Err(ModelError::InvalidDestination(format!(
-                        "local destination path must be absolute: ‘{}’",
-                        path.display()
-                    )));
-                }
-            }
-            DestinationKind::Rest { url, .. } => {
-                normalize_rest_url_to_ascii(url)?;
-            }
-            DestinationKind::Sftp {
-                host,
-                port,
-                user,
-                path,
-            } => sftp::validate(host, *port, user, path)?,
-            DestinationKind::S3 {
-                endpoint,
-                bucket,
-                path,
-                region,
-            } => {
-                s3::validate(endpoint, bucket, path.as_deref())?;
-                s3::validate_region(region.as_deref())?;
-            }
-            DestinationKind::Generic { url, env } => {
-                generic::validate_url(url)?;
-                generic::validate_saved_env(env)?;
-            }
-        }
+    fn validate_with_mode(&self, mode: DestinationValidationMode) -> Result<(), ModelError> {
+        validate_destination_fields(&self.name, &self.kind, mode)?;
         if self.secrets.repo_password_ref.trim().is_empty() {
             return Err(ModelError::InvalidDestination(
                 "repo_password_ref must not be empty".to_string(),
             ));
         }
+        if let Some(kit) = &self.recovery_kit {
+            kit.validate()?;
+        }
+        if let Some(daily) = &self.daily_key_pending_removal {
+            daily.validate("pending daily key removal")?;
+            if let Some(kit_id) = self.recovery_kit_key()
+                && kit_id == daily.key_id.as_str()
+            {
+                return Err(ModelError::InvalidDestination(
+                    "recovery kit active key_id must not equal daily_key_pending_removal key_id"
+                        .to_string(),
+                ));
+            }
+        }
         self.maintenance.validate()?;
         Ok(())
     }
 
-    /// `Self::validate` plus the rules for a destination that is entered, added or changed: a
-    /// REST address without a user name or password, an SFTP path without `..` folders and no
-    /// reserved name among the variables of a generic destination.
-    /// Loading a config checks only `Self::validate`, so destinations saved before these rules
-    /// keep loading.
+    /// Validates persisted invariants on this destination (load-time rules, secrets reference,
+    /// cohesive `RecoveryKitState`, and maintenance schedule).
+    pub fn validate(&self) -> Result<(), ModelError> {
+        self.validate_with_mode(DestinationValidationMode::Persisted)
+    }
+
+    /// Validates persisted invariants plus the strict entry rules for a destination that is
+    /// entered, added, or changed (no login in REST URL, no `..` in SFTP path, no reserved
+    /// variable names in Generic env).
     pub fn validate_input(&self) -> Result<(), ModelError> {
-        self.validate()?;
-        match &self.kind {
-            DestinationKind::Rest { url, .. } => refuse_rest_login(url)?,
-            DestinationKind::Sftp { path, .. } => sftp::refuse_parent_segments(path)?,
-            DestinationKind::Generic { env, .. } => generic::validate_env(env)?,
-            _ => {}
-        }
-        Ok(())
+        self.validate_with_mode(DestinationValidationMode::Input)
     }
 }
 
@@ -1056,371 +1313,4 @@ pub fn find_nested_source_warnings(
         }
     }
     map
-}
-
-/// Kind of a [`Run`] (glossary: `RunKind`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum RunKind {
-    /// Backup run (`backup` -> `forget`), always tied to a specific [`BackupId`].
-    Backup { backup_id: BackupId },
-    /// Destination maintenance (`forget`, `prune`, `check`), tied only to a [`DestinationId`].
-    Maintenance,
-    /// Restore run, tied to a [`DestinationId`] and optionally a [`BackupId`].
-    Restore {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        backup_id: Option<BackupId>,
-    },
-    /// Metadata snapshot run of a [`DestinationId`], with the [`BackupId`] whose document it
-    /// writes; the record of a backup skipped by «Back Up All Now» has none.
-    Meta {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        backup_id: Option<BackupId>,
-    },
-}
-
-/// Adds `wire_name` / `from_wire_name` to an enum whose serde names are the strings stored in
-/// the history database.
-macro_rules! wire_names {
-    ($name:ident { $($variant:ident => $wire:literal),+ $(,)? }) => {
-        impl $name {
-            /// String stored in the history database.
-            pub fn wire_name(self) -> &'static str {
-                match self {
-                    $(Self::$variant => $wire),+
-                }
-            }
-
-            /// Parses a stored string; `None` when unknown.
-            pub(crate) fn from_wire_name(name: &str) -> Option<Self> {
-                match name {
-                    $($wire => Some(Self::$variant),)+
-                    _ => None,
-                }
-            }
-        }
-    };
-}
-
-/// Lifecycle state of a [`Run`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RunStatus {
-    /// Due, waiting to start (`ausstehend`).
-    Pending,
-    /// Currently executing (`läuft`).
-    Running,
-    /// Completed successfully (`ok`).
-    Ok,
-    /// Completed with warnings, e.g., restic exit 3 (`Warnung`).
-    Warning,
-    /// Failed (`Fehler`).
-    Error,
-    /// Cancelled by user via SIGTERM (`abgebrochen`).
-    Cancelled,
-    /// Interrupted by logout, shutdown, suspend, or process kill (`unterbrochen`).
-    Interrupted,
-}
-
-wire_names!(RunStatus {
-    Pending => "pending",
-    Running => "running",
-    Ok => "ok",
-    Warning => "warning",
-    Error => "error",
-    Cancelled => "cancelled",
-    Interrupted => "interrupted",
-});
-
-/// Reason a [`Run`] is in [`RunStatus::Pending`] (`domain-model.md`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum PendingReason {
-    ConditionNotMet,
-    SourceUnavailable,
-    DestinationUnreachable,
-    Queued,
-    Backoff,
-}
-
-wire_names!(PendingReason {
-    ConditionNotMet => "condition_not_met",
-    SourceUnavailable => "source_unavailable",
-    DestinationUnreachable => "destination_unreachable",
-    Queued => "queued",
-    Backoff => "backoff",
-});
-
-/// Record of an executed restic invocation for a [`Run`].
-///
-/// Must never contain plaintext secret values.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CommandRecord {
-    pub executable: String,
-    pub args: Vec<String>,
-    pub env_keys: Vec<String>,
-    #[serde(with = "time::serde::rfc3339")]
-    pub started_at: OffsetDateTime,
-    pub duration_ms: u64,
-    pub exit_code: i32,
-}
-
-/// Summary statistics parsed from restic `--json` output.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct RunStats {
-    pub files_new: u64,
-    pub files_changed: u64,
-    pub files_unmodified: u64,
-    pub dirs_new: u64,
-    pub dirs_changed: u64,
-    pub dirs_unmodified: u64,
-    pub data_added: u64,
-    pub total_files_processed: u64,
-    pub total_bytes_processed: u64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub snapshot_id: Option<String>,
-}
-
-/// Snapshots the retention of a maintenance run removed for one backup.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct MaintenanceForget {
-    pub backup_id: BackupId,
-    /// Number of snapshots the successful `forget <id…>` was given (0 without one); `None` in
-    /// runs recorded before, whose `forget` output held no readable result.
-    #[serde(default)]
-    pub removed_snapshots: Option<u64>,
-}
-
-/// Outcome of `restic check --json` (its `summary` message).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct CheckSummary {
-    pub num_errors: u64,
-}
-
-/// Result of a maintenance run: pending `forget`s, then `prune`, then `check`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct MaintenanceStats {
-    /// One entry per backup whose pending `forget` succeeded, in run order.
-    pub forgets: Vec<MaintenanceForget>,
-    /// `prune` ran and exited 0.
-    pub pruned: bool,
-    /// Bytes `prune` freed; `None` when its output held no readable size.
-    pub freed_bytes: Option<u64>,
-    /// `check` ran and exited 0.
-    pub checked: bool,
-    /// Parsed `check` summary, also present when `check` found errors.
-    pub check: Option<CheckSummary>,
-}
-
-/// What a successful maintenance run did, for its status line («Aufgeräumt und geprüft»).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MaintenanceOutcome {
-    CleanedUpAndVerified,
-    CleanedUp,
-    Verified,
-    /// Only pending `forget`s ran.
-    RetentionOnly,
-}
-
-impl MaintenanceStats {
-    /// Which maintenance steps completed successfully.
-    pub fn outcome(&self) -> MaintenanceOutcome {
-        match (self.pruned, self.checked) {
-            (true, true) => MaintenanceOutcome::CleanedUpAndVerified,
-            (true, false) => MaintenanceOutcome::CleanedUp,
-            (false, true) => MaintenanceOutcome::Verified,
-            (false, false) => MaintenanceOutcome::RetentionOnly,
-        }
-    }
-}
-
-/// Result of a restore run (`RestoreStats`, stored in `runs.stats_json`).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct RestoreStats {
-    /// Files that did not exist at the target before.
-    pub files_new: u64,
-    pub files_overwritten: u64,
-    /// Existing, different files that stayed (from the preview).
-    pub files_kept: u64,
-    pub bytes_restored: u64,
-    pub target_dir: String,
-    pub overwrite: kestic_i18n::codes::RestoreOverwrite,
-    /// Number of selected entries (0 = the whole snapshot).
-    pub selection_count: u64,
-    /// Why a failed restore failed; `None` otherwise and in rows stored before it existed.
-    pub error_kind: Option<kestic_i18n::codes::ErrorKind>,
-}
-
-/// Single execution record (glossary: `Run`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Run {
-    pub id: RunId,
-    pub kind: RunKind,
-    pub destination_id: DestinationId,
-    pub status: RunStatus,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pending_reason: Option<PendingReason>,
-    #[serde(with = "time::serde::rfc3339")]
-    pub started_at: OffsetDateTime,
-    #[serde(default, with = "time::serde::rfc3339::option")]
-    pub finished_at: Option<OffsetDateTime>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub duration_ms: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub exit_code: Option<i32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub error_kind: Option<kestic_i18n::codes::ErrorKind>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub interruption_reason: Option<kestic_i18n::codes::InterruptionReason>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub summary_message: Option<String>,
-    #[serde(default)]
-    pub commands: Vec<CommandRecord>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub stats: Option<RunStats>,
-    /// Result of a maintenance run; `None` for other run kinds and for maintenance runs
-    /// recorded before this field existed.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub maintenance: Option<MaintenanceStats>,
-    /// Result of a restore run; `None` for other run kinds and before the restore ended.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub restore: Option<RestoreStats>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub log_path: Option<PathBuf>,
-}
-
-impl Run {
-    fn create(
-        clock: &dyn Clock,
-        kind: RunKind,
-        destination_id: DestinationId,
-        status: RunStatus,
-        pending_reason: Option<PendingReason>,
-    ) -> Result<Self, ModelError> {
-        Ok(Self {
-            id: RunId::generate()?,
-            kind,
-            destination_id,
-            status,
-            pending_reason,
-            started_at: clock.now_utc(),
-            finished_at: None,
-            duration_ms: None,
-            exit_code: None,
-            error_kind: None,
-            interruption_reason: None,
-            summary_message: None,
-            commands: Vec::new(),
-            stats: None,
-            maintenance: None,
-            restore: None,
-            log_path: None,
-        })
-    }
-
-    /// Creates a new backup run belonging to `backup` and its `destination_id`.
-    pub fn new_backup(clock: &dyn Clock, backup: &Backup) -> Result<Self, ModelError> {
-        Self::create(
-            clock,
-            RunKind::Backup {
-                backup_id: backup.id.clone(),
-            },
-            backup.destination_id.clone(),
-            RunStatus::Running,
-            None,
-        )
-    }
-
-    /// Creates a pending backup run with a [`PendingReason`].
-    pub fn new_pending_backup(
-        clock: &dyn Clock,
-        backup: &Backup,
-        reason: PendingReason,
-    ) -> Result<Self, ModelError> {
-        Self::create(
-            clock,
-            RunKind::Backup {
-                backup_id: backup.id.clone(),
-            },
-            backup.destination_id.clone(),
-            RunStatus::Pending,
-            Some(reason),
-        )
-    }
-
-    /// Creates a maintenance run belonging to `destination_id`.
-    pub fn new_maintenance(
-        clock: &dyn Clock,
-        destination_id: DestinationId,
-    ) -> Result<Self, ModelError> {
-        Self::create(
-            clock,
-            RunKind::Maintenance,
-            destination_id,
-            RunStatus::Running,
-            None,
-        )
-    }
-
-    /// Creates a restore run belonging to `destination_id` and optionally a [`BackupId`].
-    pub fn new_restore(
-        clock: &dyn Clock,
-        destination_id: DestinationId,
-        backup_id: Option<BackupId>,
-    ) -> Result<Self, ModelError> {
-        Self::create(
-            clock,
-            RunKind::Restore { backup_id },
-            destination_id,
-            RunStatus::Running,
-            None,
-        )
-    }
-
-    /// Creates a metadata snapshot run belonging to `destination_id`, writing the document of
-    /// `backup_id` when it has one.
-    pub fn new_meta(
-        clock: &dyn Clock,
-        destination_id: DestinationId,
-        backup_id: Option<BackupId>,
-    ) -> Result<Self, ModelError> {
-        Self::create(
-            clock,
-            RunKind::Meta { backup_id },
-            destination_id,
-            RunStatus::Running,
-            None,
-        )
-    }
-
-    /// Whether this is a backup run of `backup` (a restore of one of its snapshots is not).
-    pub fn is_backup_run_of(&self, backup: &BackupId) -> bool {
-        matches!(&self.kind, RunKind::Backup { backup_id } if backup_id == backup)
-    }
-
-    /// Returns the associated [`BackupId`], if any.
-    pub fn backup_id(&self) -> Option<&BackupId> {
-        match &self.kind {
-            RunKind::Backup { backup_id } => Some(backup_id),
-            RunKind::Restore { backup_id } | RunKind::Meta { backup_id } => backup_id.as_ref(),
-            RunKind::Maintenance => None,
-        }
-    }
-
-    /// Marks the run finished at `clock.now_utc()` with final status and exit code.
-    pub fn finish(&mut self, clock: &dyn Clock, status: RunStatus, exit_code: Option<i32>) {
-        let now = clock.now_utc();
-        let elapsed_ms = crate::clock::elapsed_ms(self.started_at, now);
-        self.status = status;
-        if status != RunStatus::Pending {
-            self.pending_reason = None;
-        }
-        self.finished_at = Some(now);
-        self.duration_ms = Some(elapsed_ms);
-        self.exit_code = exit_code;
-    }
 }

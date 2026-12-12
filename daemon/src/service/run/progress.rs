@@ -23,7 +23,7 @@ pub(in crate::service) fn publish_run_progress(
 ) -> Option<ActiveRunProgressDto> {
     let progress = {
         let mut guard = shared.lock_unpoisoned();
-        let progress = guard.active_runs.get_mut(run_id).map(|entry| {
+        let progress = guard.claims.active_runs.get_mut(run_id).map(|entry| {
             update(&mut entry.progress);
             entry.progress.clone()
         });

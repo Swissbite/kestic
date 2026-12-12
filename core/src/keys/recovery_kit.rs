@@ -9,15 +9,18 @@
 //! the passphrase has 140 bits. The characters come only from the operating system's random
 //! generator (`getrandom`).
 
+use crate::keys::flow_types::{ExpectedRole, RemovalRefusal, recovery_key_removable};
+use crate::keys::list::{KeyId, KeyList, KeyOwner};
 use crate::keys::password::{
     MAX_PASSWORD_BYTES, PasswordProblem as EntryPasswordProblem, check_password,
 };
 use crate::keys::secret_text::SecretText;
-use crate::model::{DestinationKind, recorded_kit_key};
-use crate::restic::command_kinds::{PASSWORD_PLACEHOLDER, redact_url_passwords};
+use crate::model::{Destination, DestinationKind, PendingKeyRemoval, recorded_kit_key};
+use crate::restic::command_kinds::{redact_option_secrets, redact_url_passwords};
 use kestic_i18n::messages::{self, Message};
+use rustix::fs::{Mode, OFlags, open as rustix_open};
 use std::collections::BTreeMap;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
 use time::OffsetDateTime;
@@ -155,80 +158,58 @@ fn kit_address(kind: &DestinationKind) -> String {
     }
 }
 
-/// Option names whose value is secret in an address such as `rclone::sftp,pass=…:/path` or
-/// `https://host/path?sig=…`.
-const SECRET_OPTION_PARTS: [&str; 12] = [
-    "pass",
-    "pw",
-    "psk",
-    "secret",
-    "token",
-    "bearer",
-    "cookie",
-    "key",
-    "sig",
-    "sas",
-    "auth",
-    "credential",
-];
-
-/// `address` with the value of every `name=value` option whose name looks secret replaced. A
-/// query option (after `?` or `&`) runs to the next `&` or `#`; a connection string option (after
-/// `,` or `;`) runs to the next `,`, `;` or `:`, or to the closing quote of a quoted value.
-fn redact_option_secrets(address: &str) -> String {
-    const STARTS: [char; 4] = [',', '?', '&', ';'];
-    let mut out = String::with_capacity(address.len());
-    let mut rest = address;
-    while let Some(pos) = rest.find(STARTS) {
-        let (head, tail) = rest.split_at(pos + 1);
-        out.push_str(head);
-        let query = matches!(head.chars().last(), Some('?' | '&'));
-        let end = option_end(tail, query);
-        let (option, after) = tail.split_at(end);
-        match option.split_once('=') {
-            Some((name, _)) if is_secret_option(name) => {
-                out.push_str(name);
-                out.push('=');
-                out.push_str(PASSWORD_PLACEHOLDER);
-            }
-            _ => out.push_str(option),
-        }
-        rest = after;
+/// Replaces any 7-group-of-4 recovery passphrase generated from [`PASSPHRASE_ALPHABET`] in
+/// `text` with `replacement`.
+pub(crate) fn redact_recovery_passphrases(text: &str, replacement: &str) -> String {
+    let group_span = PASSPHRASE_GROUP_LEN;
+    let total_len = PASSPHRASE_GROUPS * group_span + (PASSPHRASE_GROUPS - 1);
+    let bytes = text.as_bytes();
+    if bytes.len() < total_len {
+        return text.to_string();
     }
-    out.push_str(rest);
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if i + total_len <= bytes.len()
+            && is_passphrase_boundary(text, i, total_len)
+            && is_recovery_passphrase(&bytes[i..i + total_len])
+        {
+            out.push_str(replacement);
+            i += total_len;
+        } else {
+            let ch = text[i..].chars().next().expect("valid utf8");
+            out.push(ch);
+            i += ch.len_utf8();
+        }
+    }
     out
 }
 
-/// Where the option at the start of `tail` ends: see `redact_option_secrets`.
-fn option_end(tail: &str, query: bool) -> usize {
-    if query {
-        return tail.find(['&', '#']).unwrap_or(tail.len());
-    }
-    let value_start = tail.find('=').map_or(tail.len(), |eq| eq + 1);
-    let ends = |c: char| matches!(c, ',' | ';' | ':' | '?' | '&');
-    match tail.get(value_start..) {
-        Some(value) if value.starts_with('"') => {
-            // rclone writes a quote inside a quoted value as `""`.
-            let mut chars = value.char_indices().skip(1).peekable();
-            while let Some((i, c)) = chars.next() {
-                if c == '"' {
-                    if chars.peek().is_some_and(|&(_, next)| next == '"') {
-                        chars.next();
-                    } else {
-                        return value_start + i + 1;
-                    }
-                }
-            }
-            tail.len()
-        }
-        _ => tail.find(ends).unwrap_or(tail.len()),
-    }
+fn is_passphrase_boundary(text: &str, start: usize, len: usize) -> bool {
+    let bytes = text.as_bytes();
+    let before_ok = start == 0
+        || (!bytes[start - 1].is_ascii_alphanumeric() && bytes[start - 1] != b'-')
+        || crate::diagnostic_redaction::ends_with_escaped_delimiter(&text[..start]);
+    let end = start + len;
+    let after_ok =
+        end == bytes.len() || (!bytes[end].is_ascii_alphanumeric() && bytes[end] != b'-');
+    before_ok && after_ok
 }
 
-fn is_secret_option(name: &str) -> bool {
-    let name = name.trim().to_ascii_lowercase();
-    // `key_file` and the like name a path, which the kit needs to open the repository.
-    !name.ends_with("_file") && SECRET_OPTION_PARTS.iter().any(|part| name.contains(part))
+fn is_recovery_passphrase(slice: &[u8]) -> bool {
+    for group in 0..PASSPHRASE_GROUPS {
+        let base = group * (PASSPHRASE_GROUP_LEN + 1);
+        if group > 0 && slice[base - 1] != b'-' {
+            return false;
+        }
+        if !slice[base..base + PASSPHRASE_GROUP_LEN]
+            .iter()
+            .all(|b| PASSPHRASE_ALPHABET.contains(b))
+        {
+            return false;
+        }
+    }
+    true
 }
 
 /// The key ID as the kit page shows it: the first 8 characters and «…».
@@ -303,12 +284,70 @@ impl KitFileWrite {
     }
 }
 
+/// Default file name when saving a recovery kit directly to a mounted removable drive.
+pub const REMOVABLE_KIT_FILENAME: &str = "kestic-recovery-kit.txt";
+
+/// Verifies that `path` is a regular file (opened with `O_NOFOLLOW`, never following symlinks)
+/// whose bytes match `expected`.
+pub fn verify_kit_file_contents(path: &Path, expected: &str) -> Result<(), KitFileError> {
+    let fd = rustix_open(
+        path,
+        OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+    )
+    .map_err(|e| KitFileError::ReadBackIo(e.to_string()))?;
+    let mut file = std::fs::File::from(fd);
+    let meta = file
+        .metadata()
+        .map_err(|e| KitFileError::ReadBackIo(e.to_string()))?;
+    if !meta.file_type().is_file() {
+        return Err(KitFileError::ReadBackNotRegularFile);
+    }
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)
+        .map_err(|e| KitFileError::ReadBackIo(e.to_string()))?;
+    if bytes != expected.as_bytes() {
+        return Err(KitFileError::ReadBackMismatch);
+    }
+    Ok(())
+}
+
+/// Writes the kit text to `REMOVABLE_KIT_FILENAME` on a mounted removable drive's `mount_point`
+/// with mode 0600, no overwrite, and read-back verification.
+pub fn write_kit_to_removable_drive(
+    mount_point: &Path,
+    text: &str,
+    sources: &[PathBuf],
+) -> Result<(PathBuf, KitFileWrite), KitFileError> {
+    if mount_point.as_os_str().is_empty() || !mount_point.is_dir() {
+        return Err(KitFileError::MountPointUnavailable);
+    }
+    let path = mount_point.join(REMOVABLE_KIT_FILENAME);
+    let outcome = write_kit_file(&path, text, sources)?;
+    Ok((path, outcome))
+}
+
 /// Why a kit file was not written.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum KitFileError {
     /// A file or link of that name exists; the kit never replaces one.
     #[error("the file exists")]
     Exists,
+    /// The chosen kit text is empty.
+    #[error("the kit text is empty")]
+    EmptyText,
+    /// The chosen removable drive mount point is missing or not a directory.
+    #[error("the removable drive is not available")]
+    MountPointUnavailable,
+    /// Reading back the written kit file failed due to an I/O error.
+    #[error("read-back verification failed: {0}")]
+    ReadBackIo(String),
+    /// The written kit path was not a regular file when reading it back.
+    #[error("read-back target is not a regular file")]
+    ReadBackNotRegularFile,
+    /// Reading back the written kit file found mismatched bytes.
+    #[error("read-back contents did not match")]
+    ReadBackMismatch,
     #[error("{0}")]
     Failed(String),
 }
@@ -318,6 +357,13 @@ impl KitFileError {
     pub fn message(&self) -> Message {
         match self {
             Self::Exists => Message::new(messages::KIT_FILE_EXISTS),
+            Self::EmptyText => Message::new(messages::KIT_TEXT_EMPTY),
+            Self::MountPointUnavailable => Message::new(messages::KIT_DRIVE_UNAVAILABLE),
+            Self::ReadBackIo(reason) => {
+                Message::with_args(messages::KIT_FILE_READ_BACK_FAILED, &[reason])
+            }
+            Self::ReadBackNotRegularFile => Message::new(messages::KIT_FILE_READ_BACK_NOT_FILE),
+            Self::ReadBackMismatch => Message::new(messages::KIT_FILE_READ_BACK_MISMATCH),
             Self::Failed(reason) => Message::with_args(messages::KIT_FILE_FAILED, &[reason]),
         }
     }
@@ -373,6 +419,18 @@ pub fn write_kit_file(
     text: &str,
     sources: &[PathBuf],
 ) -> Result<KitFileWrite, KitFileError> {
+    write_kit_file_with(path, text, sources, verify_kit_file_contents)
+}
+
+fn write_kit_file_with(
+    path: &Path,
+    text: &str,
+    sources: &[PathBuf],
+    verify: impl FnOnce(&Path, &str) -> Result<(), KitFileError>,
+) -> Result<KitFileWrite, KitFileError> {
+    if text.trim().is_empty() {
+        return Err(KitFileError::EmptyText);
+    }
     let mut file = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -393,6 +451,9 @@ pub fn write_kit_file(
         // A half-written kit would look valid; the file is removed so nothing is relied on.
         std::fs::remove_file(path).ok();
         KitFileError::Failed(e.to_string())
+    })?;
+    verify(path, text).inspect_err(|_| {
+        std::fs::remove_file(path).ok();
     })?;
     let target = resolved(path);
     let inside_source = sources
@@ -549,6 +610,98 @@ pub fn save_kit_hint_snoozes(state_dir: &Path, snoozes: &KitHintSnoozes) -> std:
         .collect();
     let text = serde_json::to_string(&raw).map_err(std::io::Error::other)?;
     crate::window_state::write_replacing(&kit_hint_snooze_path(state_dir), text.as_bytes())
+}
+
+/// The recorded recovery key a renewal replaces, with the role it is checked against.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OldKit {
+    pub id: KeyId,
+    pub owner: KeyOwner,
+    pub created: String,
+}
+
+impl OldKit {
+    /// Expected role of this key for `key remove`.
+    pub fn role(&self) -> ExpectedRole<'_> {
+        ExpectedRole::RecoveryKey {
+            owner: &self.owner,
+            created: &self.created,
+        }
+    }
+
+    /// Pending removal record persisted if the old key stays behind after renewal.
+    pub fn pending(&self) -> PendingKeyRemoval {
+        PendingKeyRemoval {
+            key_id: self.id.clone(),
+            owner: self.owner.clone(),
+            created: self.created.clone(),
+        }
+    }
+}
+
+/// Why a recorded recovery kit cannot be replaced right now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KitReplaceError {
+    /// Another old recovery key is still marked as due for removal.
+    OldKitPending(KeyId),
+    /// The recorded kit is missing user, host, or creation time metadata.
+    MissingKitMetadata,
+    /// `recovery_key_removable` refused the recorded key.
+    RemovalRefused(RemovalRefusal),
+}
+
+/// The caller named another recovery kit than the one currently recorded.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnseenKitError {
+    pub expected: String,
+    pub recorded: String,
+}
+
+/// Whether the key created for `original` may still be recorded: the destination exists and
+/// points at the same repository as when the flow started.
+pub fn kit_still_applies(original: &Destination, current: Option<&Destination>) -> bool {
+    current.is_some_and(|d| d.kind == original.kind)
+}
+
+/// Refuses a kit request made for another kit than the recorded one.
+pub fn refuse_unseen_kit(dest: &Destination, replaces_key_id: &str) -> Result<(), UnseenKitError> {
+    let recorded = dest.recovery_kit_key().unwrap_or_default();
+    if recorded == replaces_key_id {
+        return Ok(());
+    }
+    Err(UnseenKitError {
+        expected: replaces_key_id.to_owned(),
+        recorded: recorded.to_owned(),
+    })
+}
+
+/// The recovery key a new kit replaces: the recorded kit when it is listed in `keys`, else
+/// `None` (a new kit is then created as the first one). Refused before any key is added when a
+/// key is still due for removal, or when the recorded key could not be removed afterwards.
+pub fn kit_to_replace(
+    dest: &Destination,
+    keys: &KeyList,
+    pending_removal: Option<&PendingKeyRemoval>,
+) -> Result<Option<OldKit>, KitReplaceError> {
+    let Some(active) = dest.active_recovery_kit() else {
+        return Ok(None);
+    };
+    let kit = &active.key_id;
+    if keys.get(kit.as_str()).is_none() {
+        return Ok(None);
+    }
+    if let Some(pending) = pending_removal {
+        return Err(KitReplaceError::OldKitPending(pending.key_id.clone()));
+    }
+    let (Some(owner), Some(created)) = (active.owner.as_ref(), active.created.as_deref()) else {
+        return Err(KitReplaceError::MissingKitMetadata);
+    };
+    recovery_key_removable(keys, kit, owner, created).map_err(KitReplaceError::RemovalRefused)?;
+    Ok(Some(OldKit {
+        id: kit.clone(),
+        owner: owner.clone(),
+        created: created.to_owned(),
+    }))
 }
 
 #[cfg(test)]

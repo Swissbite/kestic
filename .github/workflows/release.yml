@@ -331,14 +331,84 @@ jobs:
           overwrite: true
           if-no-files-found: error
 
+  # Signed suite-structured APT repository with DEP-11 metadata for KDE Discover.
+  # Runs only for full releases on main (vX.Y.Z, latest == true, not dry-run), behind the
+  # protected `apt-release` environment.
+  apt-repo:
+    needs: [prepare, ci-image, build]
+    if: >-
+      !cancelled() && needs.build.result == 'success' &&
+      needs.prepare.outputs.kind == 'release' &&
+      needs.prepare.outputs.latest == 'true' &&
+      needs.prepare.outputs.dry-run != 'true'
+    environment: apt-release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: ${{ needs.ci-image.outputs.image }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-deb
+          path: deb-in
+      - name: Build and sign APT repository
+        env:
+          APT_GPG_PRIVATE_KEY: ${{ secrets.APT_GPG_PRIVATE_KEY }}
+          APT_GPG_PASSPHRASE: ${{ secrets.APT_GPG_PASSPHRASE }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+          work_dir="$(mktemp -d)"
+          trap 'rm -rf "$work_dir"' EXIT
+          chmod 700 "$work_dir"
+          shopt -s nullglob
+          debs=(deb-in/*.deb)
+          if [ "${#debs[@]}" -ne 1 ]; then
+            echo "::error::Expected one .deb for APT repo, found ${#debs[@]}"
+            exit 1
+          fi
+          extra=()
+          if [ -f "docs/releases/${TAG}.md" ]; then
+            extra+=(--release-notes "docs/releases/${TAG}.md")
+          fi
+          python3 scripts/build-apt-repo.py build \
+            --deb "${debs[0]}" \
+            --output "$work_dir/apt" \
+            --svg packaging/icons/hicolor/scalable/apps/kestic.svg \
+            --gpg-key-env APT_GPG_PRIVATE_KEY \
+            --gpg-passphrase-env APT_GPG_PASSPHRASE \
+            --tarball "$RUNNER_TEMP/apt-repo.tar.gz" \
+            "${extra[@]}"
+          python3 scripts/build-apt-repo.py unpack \
+            --tarball "$RUNNER_TEMP/apt-repo.tar.gz" \
+            --dest "$work_dir/verified" \
+            --verify-key packaging/apt/kestic-archive-keyring.asc
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-apt-repo
+          path: ${{ runner.temp }}/apt-repo.tar.gz
+          compression-level: 0
+          overwrite: true
+          if-no-files-found: error
+
   # Like screenshots, this job runs a script from the checkout, so it gets no write permission;
   # attest and publish take its assets as they are.
   sums:
-    needs: [prepare, build, screenshots]
-    # screenshots is skipped for a pre-release of an integration branch.
+    needs: [prepare, build, screenshots, apt-repo]
+    # screenshots is skipped for a pre-release of an integration branch; apt-repo runs only for
+    # non-dry-run full releases (vX.Y.Z).
     if: >-
       !cancelled() && needs.build.result == 'success' &&
-      (needs.screenshots.result == 'success' || needs.screenshots.result == 'skipped')
+      (needs.screenshots.result == 'success' || needs.screenshots.result == 'skipped') &&
+      (needs.apt-repo.result == 'success' || needs.apt-repo.result == 'skipped')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -354,6 +424,11 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           name: release-screenshots
+          path: assets
+      - if: needs.apt-repo.result == 'success'
+        uses: actions/download-artifact@v8
+        with:
+          name: release-apt-repo
           path: assets
 
       - name: Check the package

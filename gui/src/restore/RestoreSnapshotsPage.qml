@@ -22,8 +22,11 @@ Kirigami.ScrollablePage {
     required property var appBackend
     required property var restoreSnapshotsModel
     required property string backupId
-    // The backup's current state; «Back Up Now» needs it to know whether a run can start.
-    property var backupData: rootWindow.findBackupData(backupId)
+    // Bumped on `modelsUpdated` so `backupData` and destination checks re-evaluate without
+    // breaking the QML binding on `backupId`.
+    property int backupModelRevision: 0
+    // The backup's current state; «Back Up Now» and «Delete…» need it for availability and flags.
+    readonly property var backupData: backupModelRevision >= 0 ? rootWindow.findBackupData(backupId) : null
 
     // Why «Back Up Now» is not offered: Kirigami hides the button of a disabled placeholder action,
     // so the placeholder says the reason instead.
@@ -60,6 +63,35 @@ Kirigami.ScrollablePage {
     // The destination of the chosen snapshots; both must be on the same one.
     property string compareDestinationId: ""
 
+    // The list chooses one or more snapshots to delete (on the same destination).
+    property bool deleteMode: false
+    property var deleteIds: []
+    property string deleteDestinationId: ""
+    property string pendingDeleteRunId: ""
+
+    function destinationCanDelete(destId) {
+        if (!destId || page.group !== "") return false;
+        var dest = rootWindow.findDestinationData(destId);
+        return dest !== null && !dest.readOnly && !dest.busy;
+    }
+
+    function handleEscape() {
+        if (page.deleteMode) {
+            page.endDeleteMode();
+            return true;
+        }
+        if (page.compareMode) {
+            page.endCompare();
+            return true;
+        }
+        return false;
+    }
+
+    function destinationNameOf(destId) {
+        var dest = rootWindow.findDestinationData(destId);
+        return dest ? dest.name : "";
+    }
+
     function syncRows() {
         restoreSnapshotsModel.sync();
         groupError = restoreSnapshotsModel.groupError();
@@ -67,6 +99,7 @@ Kirigami.ScrollablePage {
 
     function reload() {
         endCompare();
+        endDeleteMode();
         restoreSnapshotsListView.currentIndex = -1;
         restoreSnapshotsModel.setGroup(group);
         if (group === "") {
@@ -87,6 +120,7 @@ Kirigami.ScrollablePage {
     }
 
     function startCompare() {
+        endDeleteMode();
         compareIds = [];
         compareDestinationId = "";
         compareMode = true;
@@ -97,6 +131,41 @@ Kirigami.ScrollablePage {
         compareMode = false;
         compareIds = [];
         compareDestinationId = "";
+    }
+
+    function startDeleteMode() {
+        endCompare();
+        deleteIds = [];
+        deleteDestinationId = "";
+        deleteMode = true;
+        restoreSnapshotsListView.forceActiveFocus(Qt.TabFocusReason);
+    }
+
+    function endDeleteMode() {
+        deleteMode = false;
+        deleteIds = [];
+        deleteDestinationId = "";
+    }
+
+    function canChooseDelete(row) {
+        return destinationCanDelete(row.destinationId)
+            && (deleteDestinationId === "" || deleteDestinationId === row.destinationId);
+    }
+
+    function toggleDelete(row) {
+        if (deleteIds.indexOf(row.snapshotId) >= 0) {
+            var rest = deleteIds.filter(function(id) { return id !== row.snapshotId; });
+            deleteIds = rest;
+            if (rest.length === 0) deleteDestinationId = "";
+        } else if (canChooseDelete(row)) {
+            deleteIds = deleteIds.concat([row.snapshotId]);
+            deleteDestinationId = row.destinationId;
+        }
+    }
+
+    function openDeleteDialog(destId, ids) {
+        if (!ids || ids.length === 0) return;
+        deleteSnapshotsDialog.openForSnapshots(destId, destinationNameOf(destId), ids);
     }
 
     // Whether the snapshot in `row` can be chosen next to those chosen already.
@@ -155,7 +224,12 @@ Kirigami.ScrollablePage {
             if (page.group !== "") page.syncRows();
         }
         function onModelsUpdated() {
-            page.backupData = rootWindow.findBackupData(page.backupId);
+            page.backupModelRevision += 1;
+            if (page.pendingDeleteRunId !== "" && appBackend.isRunFinished(page.pendingDeleteRunId)) {
+                page.pendingDeleteRunId = "";
+                page.reload();
+                appBackend.loadRestoreOverview();
+            }
         }
     }
 
@@ -164,8 +238,20 @@ Kirigami.ScrollablePage {
             objectName: "restoreCompareAction"
             icon.name: "vcs-diff-symbolic"
             text: i18n("Compare…")
-            enabled: !page.compareMode && restoreSnapshotsListView.count >= 2
+            enabled: !page.compareMode && !page.deleteMode && restoreSnapshotsListView.count >= 2
             onTriggered: page.startCompare()
+        },
+        Kirigami.Action {
+            objectName: "restoreDeleteSnapshotsAction"
+            icon.name: "edit-delete-symbolic"
+            text: i18n("Delete…")
+            visible: page.group === ""
+            enabled: page.group === "" && !page.compareMode && !page.deleteMode
+                && restoreSnapshotsListView.count >= 1
+                && page.backupModelRevision >= 0
+                && page.backupData !== null
+                && page.destinationCanDelete(page.backupData.destinationId)
+            onTriggered: page.startDeleteMode()
         },
         Kirigami.Action {
             objectName: "restoreSnapshotsRefreshAction"
@@ -187,6 +273,7 @@ Kirigami.ScrollablePage {
             objectName: "restoreSnapshotsShowCommandAction"
             icon.name: "utilities-terminal-symbolic"
             text: Texts.label("show_command")
+            displayHint: Kirigami.DisplayHint.AlwaysHide
             visible: rootWindow.pageStack.lastItem === page
             enabled: page.backupId !== "" || page.group !== ""
             onTriggered: {
@@ -220,7 +307,8 @@ Kirigami.ScrollablePage {
             id: searchField
             objectName: "snapshotSearchField"
             Layout.fillWidth: true
-            Layout.minimumWidth: Kirigami.Units.gridUnit * 8
+            Layout.minimumWidth: Kirigami.Units.gridUnit * 12
+            Layout.preferredWidth: Kirigami.Units.gridUnit * 12
             placeholderText: Texts.label("search_file_or_folder")
             Accessible.name: Texts.label("search_file_or_folder")
             Accessible.description: i18n("Search in the snapshots of this backup")
@@ -266,6 +354,39 @@ Kirigami.ScrollablePage {
             }
         }
 
+        Controls.ToolBar {
+            objectName: "deleteModeToolBar"
+            Layout.fillWidth: true
+            visible: page.deleteMode
+            contentItem: RowLayout {
+                spacing: Kirigami.Units.mediumSpacing
+                Controls.Label {
+                    objectName: "deleteChosenLabel"
+                    Layout.fillWidth: true
+                    textFormat: Text.PlainText
+                    text: i18np("1 snapshot chosen", "%1 snapshots chosen", page.deleteIds.length)
+                    elide: Text.ElideRight
+                }
+                Controls.Button {
+                    objectName: "deleteSelectedSnapshotsButton"
+                    icon.name: "edit-delete-symbolic"
+                    text: i18n("Delete…")
+                    enabled: page.deleteIds.length >= 1
+                    onClicked: {
+                        var destId = page.deleteDestinationId;
+                        var ids = page.deleteIds.slice();
+                        page.endDeleteMode();
+                        page.openDeleteDialog(destId, ids);
+                    }
+                }
+                Controls.Button {
+                    objectName: "cancelDeleteModeButton"
+                    text: Texts.label("cancel")
+                    onClicked: page.endDeleteMode()
+                }
+            }
+        }
+
         PageActionsBar {
             Layout.fillWidth: true
             ownerPage: page
@@ -284,16 +405,23 @@ Kirigami.ScrollablePage {
             text: Texts.label("loading_snapshots")
         }
 
-        Kirigami.InlineMessage {
+        LiteralMessage {
             objectName: "restoreSnapshotsError"
             Layout.fillWidth: true
             type: Kirigami.MessageType.Error
             visible: !page.loading && page.errorText !== ""
-            text: page.errorText
+            plainText: page.errorText
             actions: [
                 Kirigami.Action {
                     text: Texts.label("retry")
                     onTriggered: page.group === "" ? page.reload() : appBackend.loadRestoreOverview()
+                },
+                Kirigami.Action {
+                    objectName: "restoreSnapshotsHelpAction"
+                    icon.name: "help-contents-symbolic"
+                    visible: page.group === "" && appBackend.restore_snapshots_error_kind !== ""
+                    text: Texts.label("help")
+                    onTriggered: rootWindow.openHelpForErrorKind(appBackend.restore_snapshots_error_kind)
                 }
             ]
         }
@@ -360,6 +488,7 @@ Kirigami.ScrollablePage {
                     objectName: "restoreSnapshotSectionDetail"
                     visible: sectionItem.lineBreak >= 0
                     text: visible ? sectionItem.section.substring(sectionItem.lineBreak + 1) : ""
+                    textFormat: Text.PlainText
                     wrapMode: Text.Wrap
                     opacity: 0.75
                     leftPadding: sectionHeader.leftPadding
@@ -383,10 +512,12 @@ Kirigami.ScrollablePage {
                 required property string dateTime
 
                 readonly property bool chosen: page.compareIds.indexOf(snapshotId) >= 0
+                readonly property bool chosenForDelete: page.deleteIds.indexOf(snapshotId) >= 0
 
                 width: ListView.view.width
                 focusPolicy: Qt.ClickFocus
                 highlighted: ListView.isCurrentItem
+                readonly property bool shownSelected: highlighted || down
                 Accessible.name: title
                 Accessible.description: Texts.labelArgs("two_parts", [dateTime, page.compareMode && chosen
                     ? i18n("Chosen to compare")
@@ -396,6 +527,8 @@ Kirigami.ScrollablePage {
                     ListView.view.currentIndex = index;
                     if (page.compareMode) {
                         page.toggleCompare(snapRow);
+                    } else if (page.deleteMode) {
+                        page.toggleDelete(snapRow);
                     } else {
                         page.browseRequested(destinationId, snapshotId);
                     }
@@ -407,6 +540,12 @@ Kirigami.ScrollablePage {
                         event.accepted = true;
                     } else if (page.compareMode && event.key === Qt.Key_Escape) {
                         page.endCompare();
+                        event.accepted = true;
+                    } else if (page.deleteMode && event.key === Qt.Key_Space) {
+                        page.toggleDelete(snapRow);
+                        event.accepted = true;
+                    } else if (page.deleteMode && event.key === Qt.Key_Escape) {
+                        page.endDeleteMode();
                         event.accepted = true;
                     } else if (event.key === Qt.Key_Menu
                             || (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier))) {
@@ -442,6 +581,16 @@ Kirigami.ScrollablePage {
                         onToggled: page.toggleCompare(snapRow)
                     }
 
+                    Controls.CheckBox {
+                        objectName: "deleteSnapshotCheck"
+                        visible: page.deleteMode
+                        checked: snapRow.chosenForDelete
+                        enabled: snapRow.chosenForDelete || page.canChooseDelete(snapRow)
+                        focusPolicy: Qt.NoFocus
+                        Accessible.name: i18n("Choose %1 to delete", snapRow.title)
+                        onToggled: page.toggleDelete(snapRow)
+                    }
+
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 2
@@ -451,23 +600,26 @@ Kirigami.ScrollablePage {
                             Controls.Label {
                                 objectName: "restoreSnapshotTitle"
                                 text: snapRow.title
+                                textFormat: Text.PlainText
                                 font.bold: snapRow.highlighted
-                                color: snapRow.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                                color: snapRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                                 Layout.fillWidth: true
                             }
                             Controls.Label {
                                 visible: appBackend.expert_mode
                                 text: snapRow.shortId
+                                textFormat: Text.PlainText
                                 font: Kirigami.Theme.fixedWidthFont
-                                color: snapRow.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
-                                opacity: 0.7
+                                color: snapRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                                opacity: snapRow.shownSelected ? 1.0 : 0.7
                             }
                         }
                         Controls.Label {
                             objectName: "restoreSnapshotSubtitle"
                             text: snapRow.subtitle
-                            color: snapRow.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
-                            opacity: 0.75
+                            textFormat: Text.PlainText
+                            color: snapRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                            opacity: snapRow.shownSelected ? 1.0 : 0.75
                             elide: Text.ElideRight
                             Layout.fillWidth: true
                         }
@@ -475,9 +627,10 @@ Kirigami.ScrollablePage {
                             objectName: "restoreSnapshotTags"
                             visible: appBackend.expert_mode && snapRow.tags !== ""
                             text: snapRow.tags
+                            textFormat: Text.PlainText
                             font: Kirigami.Theme.fixedWidthFont
-                            color: snapRow.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
-                            opacity: 0.7
+                            color: snapRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                            opacity: snapRow.shownSelected ? 1.0 : 0.7
                             elide: Text.ElideRight
                             Layout.fillWidth: true
                         }
@@ -488,13 +641,14 @@ Kirigami.ScrollablePage {
                             RowIcon {
                                 objectName: "restoreSnapshotHintIcon"
                                 source: "dialog-information-symbolic"
-                                onSelection: snapRow.highlighted
+                                onSelection: snapRow.shownSelected
                             }
                             Controls.Label {
                                 objectName: "restoreSnapshotHint"
                                 text: snapRow.hint
-                                color: snapRow.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
-                                opacity: 0.75
+                                textFormat: Text.PlainText
+                                color: snapRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                                opacity: snapRow.shownSelected ? 1.0 : 0.75
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
                             }
@@ -502,9 +656,9 @@ Kirigami.ScrollablePage {
                     }
 
                     RowChevron {
-                        visible: !page.compareMode
+                        visible: !page.compareMode && !page.deleteMode
                         objectName: "restoreSnapshotChevron"
-                        onSelection: snapRow.highlighted
+                        onSelection: snapRow.shownSelected
                     }
                 }
             }
@@ -548,10 +702,27 @@ Kirigami.ScrollablePage {
                 page.rootWindow.showToast(i18n("Snapshot ID copied to clipboard"));
             }
         }
+        Controls.MenuItem {
+            objectName: "deleteSnapshotMenuItem"
+            icon.name: "edit-delete-symbolic"
+            text: i18n("Delete Snapshot…")
+            enabled: page.group === "" && page.destinationCanDelete(snapshotMenu.destinationId)
+            onTriggered: page.openDeleteDialog(snapshotMenu.destinationId, [snapshotMenu.snapshotId])
+        }
 
         onClosed: {
             var item = restoreSnapshotsListView.itemAtIndex(restoreSnapshotsListView.currentIndex);
             if (item) item.forceActiveFocus(Qt.TabFocusReason);
         }
+    }
+
+    DeleteSnapshotsDialog {
+        id: deleteSnapshotsDialog
+        rootWindow: page.rootWindow
+        appBackend: page.appBackend
+        onDeleted: function(runId) {
+            page.pendingDeleteRunId = runId;
+        }
+        onClosedDialog: restoreSnapshotsListView.forceActiveFocus(Qt.TabFocusReason)
     }
 }

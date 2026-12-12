@@ -14,7 +14,7 @@ use crate::time_texts::{cached_daemon_now, cached_today_iso_date};
 use cxx_qt_lib::QString;
 use kestic_core::exclude_form::{ExcludeForm, apply_lint_fix};
 use kestic_core::excludes::{find_other_repositories_in_source, own_repository_exclude_rule};
-use kestic_core::keys::password::is_acceptable_password;
+use kestic_core::keys::password::{PasswordProblem, check_password};
 use kestic_core::maintenance::PrunePreviewSummary;
 use kestic_core::maintenance_form::MaintenanceForm;
 use kestic_core::model::{
@@ -27,6 +27,7 @@ use kestic_core::schedule::form::ScheduleForm;
 use kestic_core::schedule::scheduler::TimezoneSpec;
 use kestic_core::sync::LockUnpoisoned;
 use kestic_i18n::codes::ServiceErrorCode;
+use kestic_i18n::messages::{Message, PASSWORD_TOO_LONG};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::path::Path;
@@ -57,13 +58,13 @@ fn threshold(value: i32) -> u32 {
 }
 
 impl qobject::KesticApp {
-    /// Why `core` refuses an entered password (whitespace at its edges or a control character),
-    /// in the GUI language; empty when it is accepted.
+    /// Why `core` refuses an entered password (whitespace at its edges, control character, or
+    /// exceeding 1024 bytes), in the GUI language; empty when it is accepted.
     pub(super) fn password_problem(&self, password: &QString) -> QString {
-        if is_acceptable_password(&password.to_string()) {
-            QString::default()
-        } else {
-            QString::from(&tr(&ServiceErrorCode::InvalidPassword.message()))
+        match check_password(&password.to_string()) {
+            Ok(()) => QString::default(),
+            Err(PasswordProblem::TooLong) => QString::from(&tr(&Message::new(PASSWORD_TOO_LONG))),
+            Err(_) => QString::from(&tr(&ServiceErrorCode::InvalidPassword.message())),
         }
     }
 

@@ -13,7 +13,9 @@ import net.daester.kestic 1.0
 ListView {
     id: list
 
-    activeFocusOnTab: visible && count > 0
+    // Keep activeFocusOnTab true while focused: Qt 6 warns if a binding flips it to false before
+    // focus leaves a hiding or newly emptied list.
+    activeFocusOnTab: (visible && count > 0) || activeFocus
     keyNavigationEnabled: true
 
     // Without a current row the list holds the focus itself; the first row takes it then, also

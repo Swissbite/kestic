@@ -196,6 +196,7 @@ pub(super) struct LeftoverSweep {
 pub(super) fn remove_install_leftovers(shared: &Arc<Mutex<DaemonCore>>) {
     shared
         .lock_unpoisoned()
+        .ephemeral
         .install_leftovers
         .run_once(default_data_dir().as_deref());
 }
@@ -223,7 +224,8 @@ impl LeftoverSweep {
 impl DaemonCore {
     fn forget_expired_installs(&mut self) {
         let now = self.clock.now_utc();
-        self.restic_installs
+        self.ephemeral
+            .restic_installs
             .retain(|_, progress| !progress.lock_unpoisoned().expired(now));
     }
 
@@ -232,7 +234,8 @@ impl DaemonCore {
         install_id: &str,
     ) -> Result<Arc<Mutex<InstallProgress>>, KesticServiceErr> {
         self.forget_expired_installs();
-        self.restic_installs
+        self.ephemeral
+            .restic_installs
             .get(install_id)
             .cloned()
             .ok_or_else(|| KesticServiceErr::NotFound(install_id.to_string()))
@@ -247,7 +250,8 @@ impl DaemonCore {
 
     /// The `install_id` of the installation that is running.
     pub(super) fn running_restic_install(&self) -> Option<String> {
-        self.restic_installs
+        self.ephemeral
+            .restic_installs
             .iter()
             .find(|(_, progress)| progress.lock_unpoisoned().state == InstallState::Running)
             .map(|(id, _)| id.clone())
@@ -256,7 +260,7 @@ impl DaemonCore {
     /// Cancels every running installation, as `CancelResticInstall` would (the daemon stops).
     pub(super) fn cancel_running_restic_installs(&mut self) {
         let now = self.clock.now_utc();
-        for progress in self.restic_installs.values() {
+        for progress in self.ephemeral.restic_installs.values() {
             let mut progress = progress.lock_unpoisoned();
             if progress.state == InstallState::Running {
                 progress.cancel(now);
@@ -294,12 +298,14 @@ pub(crate) fn start_restic_install_async(
         // A call that arrives right after the bus name was taken may come before the sweep at
         // the start; then it sweeps here, before its worker writes a temp file.
         guard
+            .ephemeral
             .install_leftovers
             .run_once(default_data_dir().as_deref());
         if guard.stopping() {
             return Err(KesticServiceErr::Internal(STOPPING.to_string()));
         }
         let running = guard
+            .ephemeral
             .restic_installs
             .values()
             .any(|progress| progress.lock_unpoisoned().state == InstallState::Running);
@@ -313,6 +319,7 @@ pub(crate) fn start_restic_install_async(
             .map_err(|err| KesticServiceErr::Internal(err.to_string()))?;
         let progress = Arc::new(Mutex::new(InstallProgress::new()));
         guard
+            .ephemeral
             .restic_installs
             .insert(install_id.clone(), Arc::clone(&progress));
         let worker = InstallWorker {
@@ -381,12 +388,22 @@ pub(crate) fn remove_app_managed_restic(
     ) {
         return Ok(());
     }
-    let mut provider = shared.lock_unpoisoned().config.restic_provider.clone();
+    let (mut provider, search_path) = {
+        let guard = shared.lock_unpoisoned();
+        (
+            guard.config.restic_provider.clone(),
+            guard.program_search_path(),
+        )
+    };
     let removed = loop {
         // The check runs restic, so it runs without the lock; the removal then holds the lock,
         // and a source chosen meanwhile is checked again. `SetResticProvider` checks under the
         // same lock that the binary it chose still exists.
-        if is_active_source(&provider, &binary, &ResticLocations::from_env()) {
+        if is_active_source(
+            &provider,
+            &binary,
+            &ResticLocations::from_search_path(search_path.as_deref()),
+        ) {
             return Err(KesticServiceErr::InUse(
                 "the restic managed by Kestic is the restic in use".to_string(),
             ));

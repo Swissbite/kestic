@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Backup source types, exclude rules, linting, and path evaluation.
+//! Exclude rules, linting, and path evaluation.
 
 use crate::model::{Destination, DestinationId, DestinationKind, ModelError};
 use crate::mount::normalize_lexical_path;
@@ -9,76 +9,6 @@ use crate::restore::target::resolve_path;
 use serde::{Deserialize, Serialize};
 use std::env;
 use std::path::{Path, PathBuf};
-
-/// Kind of backup source (glossary: `Source`).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SourceKind {
-    #[default]
-    Folder,
-    Drive,
-}
-
-/// Persistent hardware/mount identity for a removable or mounted drive.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum SourceIdentity {
-    /// Block device filesystem UUID (resolved via udev / `/dev/disk/by-uuid`, never mountinfo).
-    FsUuid { fs_uuid: String },
-    /// Filesystem without UUID (e.g. `nfs4`, `sshfs`, `tmpfs`).
-    MountSource {
-        mount_source: String,
-        fs_type: String,
-    },
-}
-
-/// Backup source directory/drive (glossary: `Source`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Source {
-    pub path: PathBuf,
-    #[serde(default)]
-    pub kind: SourceKind,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub identity: Option<SourceIdentity>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub drive_label: Option<String>,
-}
-
-impl Source {
-    /// Creates a [`Source`] of kind [`SourceKind::Folder`].
-    pub fn folder(path: impl Into<PathBuf>) -> Self {
-        Self {
-            path: path.into(),
-            kind: SourceKind::Folder,
-            identity: None,
-            drive_label: None,
-        }
-    }
-
-    /// Creates a [`Source`] of kind [`SourceKind::Drive`].
-    pub fn drive(path: impl Into<PathBuf>) -> Self {
-        Self {
-            path: path.into(),
-            kind: SourceKind::Drive,
-            identity: None,
-            drive_label: None,
-        }
-    }
-
-    /// Creates a [`Source`] of kind [`SourceKind::Drive`] with detected identity & label.
-    pub fn drive_with_identity(
-        path: impl Into<PathBuf>,
-        identity: Option<SourceIdentity>,
-        drive_label: Option<String>,
-    ) -> Self {
-        Self {
-            path: path.into(),
-            kind: SourceKind::Drive,
-            identity,
-            drive_label,
-        }
-    }
-}
 
 /// Parsed single exclude rule entry (glossary: `ExcludeRule::Negated`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -477,6 +407,17 @@ pub fn lint_exclude_rules(rules: &ExcludeRules) -> Vec<ExcludeLintWarning> {
     warnings
 }
 
+/// Which part of the exclude configuration matched a tested path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExcludeMatchSource {
+    Empty,
+    None,
+    Folder,
+    Trash,
+    Expert,
+}
+
 /// Result of testing a path against [`ExcludeRules`] («Test path…»).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExcludePathTestResult {
@@ -484,7 +425,7 @@ pub struct ExcludePathTestResult {
     pub matched_rule: Option<String>,
     /// 1-based line number in expert `lines` if matched by an expert rule.
     pub matched_line: Option<usize>,
-    pub matched_source: String,
+    pub matched_source: ExcludeMatchSource,
 }
 
 fn expand_home_var(pattern: &str, home_dir: Option<&Path>) -> String {
@@ -643,8 +584,8 @@ struct ExcludeEvalState<'a> {
     excluded: bool,
     matched_rule: Option<String>,
     matched_line: Option<usize>,
-    matched_source: String,
-    ancestor_blocked_by_whole_dir: Option<(String, Option<usize>, String)>,
+    matched_source: ExcludeMatchSource,
+    ancestor_blocked_by_whole_dir: Option<(String, Option<usize>, ExcludeMatchSource)>,
 }
 
 impl<'a> ExcludeEvalState<'a> {
@@ -668,9 +609,9 @@ impl<'a> ExcludeEvalState<'a> {
                 self.excluded = true;
                 self.matched_rule = Some(folder.clone());
                 self.matched_line = None;
-                self.matched_source = "folder".to_string();
+                self.matched_source = ExcludeMatchSource::Folder;
                 self.ancestor_blocked_by_whole_dir =
-                    Some((folder.clone(), None, "folder".to_string()));
+                    Some((folder.clone(), None, ExcludeMatchSource::Folder));
             }
         }
     }
@@ -683,7 +624,7 @@ impl<'a> ExcludeEvalState<'a> {
                 self.excluded = true;
                 self.matched_rule = Some(pat.to_string());
                 self.matched_line = None;
-                self.matched_source = "trash".to_string();
+                self.matched_source = ExcludeMatchSource::Trash;
             }
         }
     }
@@ -711,10 +652,10 @@ impl<'a> ExcludeEvalState<'a> {
                     self.excluded = true;
                     self.matched_rule = Some(pat.clone());
                     self.matched_line = Some(line_no);
-                    self.matched_source = "expert".to_string();
+                    self.matched_source = ExcludeMatchSource::Expert;
                     if hits_strict_ancestor {
                         self.ancestor_blocked_by_whole_dir =
-                            Some((pat, Some(line_no), "expert".to_string()));
+                            Some((pat, Some(line_no), ExcludeMatchSource::Expert));
                     }
                 }
             }
@@ -722,18 +663,18 @@ impl<'a> ExcludeEvalState<'a> {
                 let expanded = expand_home_var(&neg, self.home_dir);
                 let comps = self.select_comps(&expanded);
                 if restic_pattern_matches(&expanded, comps, false, self.ignore_case) {
-                    if let Some((ref blocker_rule, blocker_line, ref blocker_src)) =
+                    if let Some((ref blocker_rule, blocker_line, blocker_src)) =
                         self.ancestor_blocked_by_whole_dir
                     {
                         self.excluded = true;
                         self.matched_rule = Some(blocker_rule.clone());
                         self.matched_line = blocker_line;
-                        self.matched_source = blocker_src.clone();
+                        self.matched_source = blocker_src;
                     } else {
                         self.excluded = false;
                         self.matched_rule = Some(format!("!{neg}"));
                         self.matched_line = Some(line_no);
-                        self.matched_source = "expert".to_string();
+                        self.matched_source = ExcludeMatchSource::Expert;
                     }
                 }
             }
@@ -754,7 +695,7 @@ pub fn evaluate_exclude_path(
             included: true,
             matched_rule: None,
             matched_line: None,
-            matched_source: "empty".to_string(),
+            matched_source: ExcludeMatchSource::Empty,
         };
     }
 
@@ -785,7 +726,7 @@ pub fn evaluate_exclude_path(
         excluded: false,
         matched_rule: None,
         matched_line: None,
-        matched_source: "none".to_string(),
+        matched_source: ExcludeMatchSource::None,
         ancestor_blocked_by_whole_dir: None,
     };
 

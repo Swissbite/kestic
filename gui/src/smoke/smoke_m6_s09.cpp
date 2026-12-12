@@ -292,8 +292,6 @@ QList<Screen> all_mvp_screens(QQuickWindow* w, const QString& home, const QStrin
                      call(w, "openBackupDryRunPreviewPage", { home, QStringLiteral("{}") });
                      settle(w);
                  } };
-    s << Screen { QStringLiteral("snapshots"),
-        [w, home] { call(w, "openBackupSnapshotsPage", { home, QStringLiteral("Home") }); } };
     s << Screen { QStringLiteral("destinations"), [w] { switch_tab(w, 2); } };
     s << Screen { QStringLiteral("destination detail"),
         [w, nas] { call(w, "openDestinationDetailById", { nas }); } };

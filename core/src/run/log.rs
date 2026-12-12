@@ -128,6 +128,12 @@ pub enum LogMessage {
     ExitError { code: Option<i32>, message: String },
     /// The result of `forget --json`: snapshots kept and removed over all groups.
     Retention { kept: usize, removed: usize },
+    /// The result of `snapshots --json`: number of snapshots listed.
+    Snapshots { count: usize },
+    /// The result of `list locks --json`: number of locks listed.
+    Locks { count: usize },
+    /// Any other JSON array output from restic: number of entries.
+    JsonList { count: usize },
     /// A JSON message of a type Kestic does not know: its type and values.
     Unknown {
         message_type: Option<String>,
@@ -220,11 +226,7 @@ fn read_line(raw: &str, state: &mut ReadState) -> LogEntry {
     if trimmed.starts_with('{') || trimmed.starts_with('[') {
         match serde_json::from_str::<Value>(trimmed) {
             Ok(Value::Object(map)) => return read_message(raw, &map, state),
-            Ok(Value::Array(groups)) => {
-                if let Some(message) = retention(&groups) {
-                    return entry(raw, LogSeverity::Info, message);
-                }
-            }
+            Ok(Value::Array(items)) => return read_array(raw, &items),
             _ => {}
         }
     }
@@ -277,13 +279,51 @@ fn text_progress(text: &str) -> Option<(u64, String)> {
     (!rest.is_empty()).then(|| (seconds, rest.to_string()))
 }
 
+/// Summarizes a JSON array line from restic so raw JSON payloads do not flood the log view.
+fn read_array(raw: &str, items: &[Value]) -> LogEntry {
+    let message = if items.is_empty() {
+        LogMessage::JsonList { count: 0 }
+    } else if let Some(msg) = retention(items) {
+        msg
+    } else if is_snapshots_array(items) {
+        LogMessage::Snapshots { count: items.len() }
+    } else if is_locks_array(items) {
+        LogMessage::Locks { count: items.len() }
+    } else {
+        LogMessage::JsonList { count: items.len() }
+    };
+    entry(raw, LogSeverity::Info, message)
+}
+
+fn is_snapshots_array(items: &[Value]) -> bool {
+    items.iter().all(|item| {
+        item.as_object().is_some_and(|map| {
+            map.get("id").is_some_and(Value::is_string)
+                && map.get("time").is_some_and(Value::is_string)
+        })
+    })
+}
+
+fn is_locks_array(items: &[Value]) -> bool {
+    items.iter().all(|item| {
+        item.as_str()
+            .is_some_and(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+            || item.as_object().is_some_and(|map| {
+                map.get("exclusive").is_some_and(Value::is_boolean)
+                    && map.get("hostname").is_some_and(Value::is_string)
+            })
+    })
+}
+
 /// The result of `forget --json`: an array of groups with `keep` and `remove`.
 fn retention(groups: &[Value]) -> Option<LogMessage> {
     let mut kept = 0;
     let mut removed = 0;
     for group in groups {
         let group = group.as_object()?;
-        if !group.contains_key("keep") {
+        if !matches!(group.get("keep"), Some(Value::Array(_) | Value::Null))
+            || !matches!(group.get("remove"), Some(Value::Array(_) | Value::Null))
+        {
             return None;
         }
         let count = |key: &str| group.get(key).and_then(Value::as_array).map_or(0, Vec::len);

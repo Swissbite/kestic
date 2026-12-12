@@ -71,7 +71,7 @@ pub(super) fn stop_after_confirm_quit(core: &Arc<Mutex<DaemonCore>>) {
     while Instant::now() < deadline {
         let idle = {
             let guard = core.lock_unpoisoned();
-            guard.active_runs.is_empty() && guard.claiming_destinations.is_empty()
+            !guard.claims.has_in_flight_runs_or_claims()
         };
         if idle {
             break;
@@ -102,12 +102,9 @@ fn begin_stop(core: &Arc<Mutex<DaemonCore>>, registry: &ChildRegistry) {
 fn mark_and_cancel_for_stop(core: &Arc<Mutex<DaemonCore>>) {
     let mut guard = core.lock_unpoisoned();
     guard.shutdown_flag.store(true, Ordering::SeqCst);
-    for entry in guard.active_runs.values_mut() {
-        entry.interruption = Some(Interruption::Stop);
-    }
-    guard.cancel_any_active_run();
+    guard.claims.interrupt_and_cancel_all(Interruption::Stop);
     guard.cancel_running_restic_installs();
-    let queued: Vec<_> = guard.queued_backups.drain(..).collect();
+    let queued: Vec<_> = guard.ephemeral.queued_backups.drain(..).collect();
     for backup_id in &queued {
         if let Err(err) = guard.history.delete_pending_runs_for_backup(backup_id) {
             eprintln!("kestic-daemon: failed to drop the queue entry of {backup_id}: {err}");
@@ -125,7 +122,7 @@ fn wait_until_idle(
     loop {
         let idle = registry.live_count() == 0 && {
             let guard = core.lock_unpoisoned();
-            guard.active_runs.is_empty() && guard.claiming_destinations.is_empty()
+            !guard.claims.has_in_flight_runs_or_claims()
         };
         if idle {
             return true;

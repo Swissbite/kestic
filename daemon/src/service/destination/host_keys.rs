@@ -202,7 +202,7 @@ impl<'a> SftpSetupGuard<'a> {
     ) -> Self {
         Self {
             shared,
-            token: core.sftp_setups.begin(dest),
+            token: core.claims.sftp_setups.begin(dest),
         }
     }
 }
@@ -210,7 +210,11 @@ impl<'a> SftpSetupGuard<'a> {
 impl Drop for SftpSetupGuard<'_> {
     fn drop(&mut self) {
         if self.token.is_some() {
-            self.shared.lock_unpoisoned().sftp_setups.end(self.token);
+            self.shared
+                .lock_unpoisoned()
+                .claims
+                .sftp_setups
+                .end(self.token);
         }
     }
 }
@@ -221,7 +225,7 @@ fn host_key_users(core: &DaemonCore) -> Vec<Destination> {
     core.config
         .destinations
         .iter()
-        .chain(core.sftp_setups.running.values())
+        .chain(core.claims.sftp_setups.running.values())
         .cloned()
         .collect()
 }

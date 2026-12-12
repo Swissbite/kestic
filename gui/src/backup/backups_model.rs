@@ -48,6 +48,7 @@ model_row!(BackupRow {
     // restic is still finding files: bar without end point, no percentage.
     active_scanning: bool => "activeScanning",
     error_summary: String => "errorSummary",
+    error_kind: String => "errorKind",
     error_action: String => "errorAction",
     schedule_summary: String => "scheduleSummary",
     retention_summary: String => "retentionSummary",
@@ -113,11 +114,10 @@ fn format_last_run_summary(last_run: Option<&Run>) -> String {
         return GuiText::NoRunsYet.text();
     };
     let dur = run
-        .duration_ms
+        .duration_ms()
         .map_or_else(|| String::from("–"), format_duration_ms);
     let added = run
-        .stats
-        .as_ref()
+        .stats()
         .map_or_else(|| String::from("0 B"), |s| format_bytes(s.data_added));
     i18n("%1 · %2 new").subs(&[&dur, &added])
 }
@@ -173,7 +173,7 @@ fn build_backup_row(
         active_run_id: b
             .active_run
             .as_ref()
-            .map_or_default(|r| r.id.as_str().to_string()),
+            .map_or_default(|r| r.id().as_str().to_string()),
         active_percent,
         active_progress_text,
         active_scanning: active_progress.is_some_and(|p| p.phase == RunProgressPhase::Scanning),
@@ -182,6 +182,7 @@ fn build_backup_row(
         } else {
             String::new()
         },
+        error_kind: b.error_kind.map_or_default(|k| k.as_str().to_string()),
         error_action: b.error_action.map_or_default(|a| a.as_str().to_string()),
         schedule_summary: format_schedule_summary(&b.backup.schedule),
         retention_summary: format_retention_summary(&b.backup.retention),
@@ -240,7 +241,7 @@ impl BackupsModelRust {
                 let active_progress = b
                     .active_run
                     .as_ref()
-                    .and_then(|r| guard.active_progress.get(r.id.as_str()));
+                    .and_then(|r| guard.active_progress.get(r.id().as_str()));
                 let destination_kind = state
                     .destinations
                     .iter()

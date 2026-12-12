@@ -711,6 +711,7 @@ WizardPage {
                         enabled: !readOnly
                         opacity: enabled ? 1.0 : 0.6
                         highlighted: page.selectedDestId === destinationId
+                        readonly property bool shownSelected: highlighted || down
                         Accessible.name: name
 
                         onClicked: {
@@ -728,6 +729,7 @@ WizardPage {
                             spacing: Kirigami.Units.mediumSpacing
                             Kirigami.Icon {
                                 source: destRow.statusIcon
+                                selected: destRow.shownSelected
                                 Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
                                 Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
                             }
@@ -736,12 +738,16 @@ WizardPage {
                                 spacing: 2
                                 Controls.Label {
                                     text: destRow.name
+                                    textFormat: Text.PlainText
                                     font.bold: true
+                                    color: destRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                                     Layout.fillWidth: true
                                 }
                                 Controls.Label {
                                     text: destRow.kindLabel + " · " + destRow.statusText
-                                    opacity: 0.75
+                                    textFormat: Text.PlainText
+                                    opacity: destRow.shownSelected ? 1.0 : 0.75
+                                    color: destRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                                     Layout.fillWidth: true
                                 }
                             }

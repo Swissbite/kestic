@@ -3,11 +3,72 @@
 
 //! Secret storage abstraction and in-memory / file fallback backends.
 
+use crate::destination::generic::{GenericInputError, validate_variable_name};
+use crate::model::{DestinationId, ModelError};
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Mutex;
+
+/// Typed kind of a secret stored for a destination in the password store.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum SecretKind {
+    /// Repository password (`"repo"`).
+    Repo,
+    /// REST server password (`"rest"`).
+    Rest,
+    /// S3 access key ID (`"s3_access_key"`).
+    S3AccessKey,
+    /// S3 secret access key (`"s3_secret_key"`).
+    S3SecretKey,
+    /// Secret environment variable of a generic destination (`"env_<VAR>"`).
+    GenericEnv(String),
+}
+
+impl SecretKind {
+    /// Constructs a generic environment variable secret kind after validating the variable name.
+    pub fn generic_env(var_name: &str) -> Result<Self, GenericInputError> {
+        validate_variable_name(var_name)?;
+        Ok(Self::GenericEnv(var_name.to_string()))
+    }
+
+    /// Parses a wire/CLI secret kind name (`repo`, `rest`, `s3_access_key`, `s3_secret_key`,
+    /// or `env_<VALID_VAR>`).
+    pub fn parse(raw: &str) -> Result<Self, ModelError> {
+        match raw {
+            "repo" => Ok(Self::Repo),
+            "rest" => Ok(Self::Rest),
+            "s3_access_key" => Ok(Self::S3AccessKey),
+            "s3_secret_key" => Ok(Self::S3SecretKey),
+            other => match other.strip_prefix("env_") {
+                Some(var_name) => Self::generic_env(var_name).map_err(ModelError::Generic),
+                None => Err(ModelError::InvalidDestination(format!(
+                    "unknown secret kind '{raw}'"
+                ))),
+            },
+        }
+    }
+
+    /// Wire attribute / storage key name (`"repo"`, `"rest"`, `"s3_access_key"`,
+    /// `"s3_secret_key"`, or `"env_<VAR>"`).
+    pub fn key_name(&self) -> Cow<'static, str> {
+        match self {
+            Self::Repo => Cow::Borrowed("repo"),
+            Self::Rest => Cow::Borrowed("rest"),
+            Self::S3AccessKey => Cow::Borrowed("s3_access_key"),
+            Self::S3SecretKey => Cow::Borrowed("s3_secret_key"),
+            Self::GenericEnv(var) => Cow::Owned(format!("env_{var}")),
+        }
+    }
+}
+
+impl fmt::Display for SecretKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.key_name())
+    }
+}
 
 /// Wrapper for secret UTF-8/byte values whose `Debug` output is always redacted
 /// and whose buffer is overwritten with zeros on drop.
@@ -79,17 +140,26 @@ impl std::error::Error for SecretError {}
 pub trait SecretStore {
     fn set_secret(
         &self,
-        target_id: &str,
-        kind: &str,
+        target_id: &DestinationId,
+        kind: &SecretKind,
         value: &SecretValue,
     ) -> Result<(), SecretError>;
-    fn get_secret(&self, target_id: &str, kind: &str) -> Result<Option<SecretValue>, SecretError>;
-    fn delete_secret(&self, target_id: &str, kind: &str) -> Result<(), SecretError>;
+    fn get_secret(
+        &self,
+        target_id: &DestinationId,
+        kind: &SecretKind,
+    ) -> Result<Option<SecretValue>, SecretError>;
+    fn delete_secret(
+        &self,
+        target_id: &DestinationId,
+        kind: &SecretKind,
+    ) -> Result<(), SecretError>;
 
     /// Non-interactive probe checking whether the secret store is unlocked and usable
     /// without blocking on UI prompts.
     fn check_availability(&self) -> Result<(), SecretError> {
-        self.get_secret("kestic_health_probe", "probe").map(|_| ())
+        let probe = DestinationId::parse("aaaaaaaa").expect("static valid probe destination ID");
+        self.get_secret(&probe, &SecretKind::Repo).map(|_| ())
     }
 
     /// Attempts an interactive unlock (e.g. via `org.freedesktop.Secret.Prompt`) when the
@@ -102,7 +172,7 @@ pub trait SecretStore {
 /// In-memory [`SecretStore`] for fast unit tests.
 #[derive(Debug, Default)]
 pub struct InMemorySecretStore {
-    entries: Mutex<BTreeMap<(String, String), Vec<u8>>>,
+    entries: Mutex<BTreeMap<(DestinationId, SecretKind), Vec<u8>>>,
 }
 
 impl InMemorySecretStore {
@@ -114,38 +184,43 @@ impl InMemorySecretStore {
 impl SecretStore for InMemorySecretStore {
     fn set_secret(
         &self,
-        target_id: &str,
-        kind: &str,
+        target_id: &DestinationId,
+        kind: &SecretKind,
         value: &SecretValue,
     ) -> Result<(), SecretError> {
         let mut guard = self
             .entries
             .lock()
             .map_err(|_| SecretError::Io("mutex poisoned".to_string()))?;
-        guard.insert(
-            (target_id.to_string(), kind.to_string()),
-            value.as_bytes().to_vec(),
-        );
+        guard.insert((target_id.clone(), kind.clone()), value.as_bytes().to_vec());
         Ok(())
     }
 
-    fn get_secret(&self, target_id: &str, kind: &str) -> Result<Option<SecretValue>, SecretError> {
+    fn get_secret(
+        &self,
+        target_id: &DestinationId,
+        kind: &SecretKind,
+    ) -> Result<Option<SecretValue>, SecretError> {
         let guard = self
             .entries
             .lock()
             .map_err(|_| SecretError::Io("mutex poisoned".to_string()))?;
         Ok(guard
-            .get(&(target_id.to_string(), kind.to_string()))
+            .get(&(target_id.clone(), kind.clone()))
             .cloned()
             .map(SecretValue::from_bytes))
     }
 
-    fn delete_secret(&self, target_id: &str, kind: &str) -> Result<(), SecretError> {
+    fn delete_secret(
+        &self,
+        target_id: &DestinationId,
+        kind: &SecretKind,
+    ) -> Result<(), SecretError> {
         let mut guard = self
             .entries
             .lock()
             .map_err(|_| SecretError::Io("mutex poisoned".to_string()))?;
-        guard.remove(&(target_id.to_string(), kind.to_string()));
+        guard.remove(&(target_id.clone(), kind.clone()));
         Ok(())
     }
 }
@@ -206,39 +281,40 @@ impl FileSecretStore {
         Ok(())
     }
 
-    fn make_key(target_id: &str, kind: &str) -> Result<String, SecretError> {
-        if target_id.is_empty()
-            || kind.is_empty()
-            || target_id.contains([':', '=', '\n', '\r'])
-            || kind.contains([':', '=', '\n', '\r'])
-        {
-            return Err(SecretError::Io("invalid target_id or kind".to_string()));
-        }
-        Ok(format!("{target_id}:{kind}"))
+    fn make_key(target_id: &DestinationId, kind: &SecretKind) -> String {
+        format!("{target_id}:{kind}")
     }
 }
 
 impl SecretStore for FileSecretStore {
     fn set_secret(
         &self,
-        target_id: &str,
-        kind: &str,
+        target_id: &DestinationId,
+        kind: &SecretKind,
         value: &SecretValue,
     ) -> Result<(), SecretError> {
-        let key = Self::make_key(target_id, kind)?;
+        let key = Self::make_key(target_id, kind);
         let mut map = self.load_map()?;
         map.insert(key, value.as_bytes().to_vec());
         self.save_map(&map)
     }
 
-    fn get_secret(&self, target_id: &str, kind: &str) -> Result<Option<SecretValue>, SecretError> {
-        let key = Self::make_key(target_id, kind)?;
+    fn get_secret(
+        &self,
+        target_id: &DestinationId,
+        kind: &SecretKind,
+    ) -> Result<Option<SecretValue>, SecretError> {
+        let key = Self::make_key(target_id, kind);
         let map = self.load_map()?;
         Ok(map.get(&key).cloned().map(SecretValue::from_bytes))
     }
 
-    fn delete_secret(&self, target_id: &str, kind: &str) -> Result<(), SecretError> {
-        let key = Self::make_key(target_id, kind)?;
+    fn delete_secret(
+        &self,
+        target_id: &DestinationId,
+        kind: &SecretKind,
+    ) -> Result<(), SecretError> {
+        let key = Self::make_key(target_id, kind);
         let mut map = self.load_map()?;
         map.remove(&key);
         self.save_map(&map)
@@ -294,30 +370,35 @@ mod tests {
 
     #[test]
     fn in_memory_and_file_secret_store_roundtrip() {
+        let dest = DestinationId::generate().expect("dest id");
         let mem = InMemorySecretStore::new();
         let val = SecretValue::from_str_secret(strong_password());
-        mem.set_secret("nas", "repo-password", &val).expect("set");
+        mem.set_secret(&dest, &SecretKind::Repo, &val).expect("set");
         assert_eq!(
-            mem.get_secret("nas", "repo-password").expect("get"),
+            mem.get_secret(&dest, &SecretKind::Repo).expect("get"),
             Some(val.clone())
         );
-        mem.delete_secret("nas", "repo-password").expect("delete");
-        assert_eq!(mem.get_secret("nas", "repo-password").expect("get"), None);
+        mem.delete_secret(&dest, &SecretKind::Repo).expect("delete");
+        assert_eq!(mem.get_secret(&dest, &SecretKind::Repo).expect("get"), None);
 
         let tmp = TempDir::new().expect("tempdir");
         let file_store = FileSecretStore::new(tmp.path().join("secrets.hex"));
         file_store
-            .set_secret("nas", "repo-password", &val)
+            .set_secret(&dest, &SecretKind::Repo, &val)
             .expect("set");
         assert_eq!(
-            file_store.get_secret("nas", "repo-password").expect("get"),
+            file_store
+                .get_secret(&dest, &SecretKind::Repo)
+                .expect("get"),
             Some(val)
         );
         file_store
-            .delete_secret("nas", "repo-password")
+            .delete_secret(&dest, &SecretKind::Repo)
             .expect("delete");
         assert_eq!(
-            file_store.get_secret("nas", "repo-password").expect("get"),
+            file_store
+                .get_secret(&dest, &SecretKind::Repo)
+                .expect("get"),
             None
         );
     }

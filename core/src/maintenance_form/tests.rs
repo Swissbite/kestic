@@ -98,14 +98,12 @@ fn ac_m6_34_2_maintenance_form_state_detects_changes() {
             "prune_interval_days":7,"check_interval_days":30}"#,
     );
     let state = MaintenanceForm::from_schedule(&with_intervals).state(&with_intervals);
-    assert!(!state.dirty, "(c) intervals are not compared");
-    assert_eq!(
-        (
-            state.maintenance.prune_interval_days,
-            state.maintenance.check_interval_days
-        ),
-        (None, None),
-        "(c) the editor saves clean up and verify only"
+    assert!(!state.dirty, "(c) legacy interval fields are ignored");
+    let serialized = serde_json::to_value(&state.maintenance).expect("json");
+    assert!(
+        serialized.get("prune_interval_days").is_none()
+            && serialized.get("check_interval_days").is_none(),
+        "(c) the editor saves clean up and verify only: {serialized}"
     );
 }
 

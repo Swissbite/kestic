@@ -94,7 +94,7 @@ impl TestSigningKey {
     }
 
     /// ASCII-armoured detached signature of `data`, as in `SHA256SUMS.asc`.
-    pub fn sign(&self, data: &[u8]) -> Vec<u8> {
+    fn sign(&self, data: &[u8]) -> Vec<u8> {
         let input = self.home.path().join("to-sign");
         std::fs::write(&input, data).expect("write data to sign");
         let input = input.to_string_lossy().into_owned();
@@ -175,7 +175,7 @@ pub fn bzip2_compress(data: &[u8]) -> Vec<u8> {
 }
 
 /// Lower-case hex SHA-256 of `data`.
-pub fn sha256_hex(data: &[u8]) -> String {
+fn sha256_hex(data: &[u8]) -> String {
     Sha256::digest(data)
         .iter()
         .map(|b| format!("{b:02x}"))
@@ -233,7 +233,7 @@ impl ReleaseFiles {
 
 /// A `releases/latest` answer for `version`, shaped like GitHub's (with a download URL that
 /// points elsewhere, which Kestic must ignore).
-pub fn latest_json(version: &str) -> String {
+fn latest_json(version: &str) -> String {
     format!(
         "{{\"tag_name\":\"v{version}\",\"name\":\"restic {version}\",\"draft\":false,\
          \"prerelease\":false,\"assets\":[{{\"name\":\"restic_{version}_linux_amd64.bz2\",\
@@ -271,11 +271,6 @@ pub struct ReleaseMock {
 }
 
 impl ReleaseMock {
-    /// Serves `files` at the paths of GitHub's API and download host.
-    pub fn start(files: &ReleaseFiles) -> Self {
-        Self::start_with(files, Vec::new())
-    }
-
     /// Serves `files`, with `overrides` replacing or adding the answers for their paths.
     pub fn start_with(files: &ReleaseFiles, overrides: Vec<(String, Route)>) -> Self {
         let mut routes: HashMap<String, Route> = HashMap::new();

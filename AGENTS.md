@@ -21,7 +21,7 @@ Kestic ist eine native KDE-Plasma-Desktop-App, die restic-Backups für Endnutzer
 | [docs/spec/architecture.md](docs/spec/architecture.md) | Komponenten, Daemon, Packaging, Secrets, Zeitsteuerung, Tech-Stack, Code-Struktur, Bedrohungsmodell | `daemon`-, Packaging-, System-Stories, Modulablage |
 | [docs/spec/restic-integration.md](docs/spec/restic-integration.md) | restic-Befehle, Flags, JSON, Exit-Codes → Meldungen, Mindestversion | alles, was restic aufruft |
 | [docs/spec/dbus-api.md](docs/spec/dbus-api.md) | Daemon ↔ GUI | D-Bus-, GUI-Stories |
-| [docs/spec/ui/index.md](docs/spec/ui/index.md) + ein Teil aus `docs/spec/ui/` | GUI-Spec (Index + Teil laut «Teile»-Tabelle) | GUI-Stories |
+| [docs/spec/ui/index.md](docs/spec/ui/index.md) + [verfassung.md](docs/spec/ui/verfassung.md) + ein Teil aus `docs/spec/ui/` | GUI-Spec (Index, Verfassung `V-01`–`V-08` + Teil laut «Teile»-Tabelle) | GUI-Stories |
 | [docs/spec/test-strategy.md](docs/spec/test-strategy.md) | Testebenen, AC-Struktur, Testqualität, Fixtures, Isolation | jede Story mit Tests |
 | [docs/spec/manual-acceptance.md](docs/spec/manual-acceptance.md) | Prüfungen, die ein Mensch macht | Meilenstein-Abschluss |
 | [docs/spec/questions.md](docs/spec/questions.md) | offene Fragen (Stop & Ask) | vor jeder Story kurz prüfen |

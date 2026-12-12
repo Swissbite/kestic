@@ -5,8 +5,8 @@
 //! repository can change from outside (`restic forget` in a shell), and the history alone would
 //! keep calling the backup «backed up».
 
-use crate::model::{BackupId, DestinationId, Run, RunKind, RunStatus};
-use crate::snapshot::ResticSnapshot;
+use crate::model::{BackupId, DestinationId, Run, RunStatus};
+use crate::snapshot::{ResticSnapshot, SnapshotId};
 use std::collections::HashMap;
 use time::{Duration, OffsetDateTime};
 
@@ -19,7 +19,7 @@ const RUN_TIME_TOLERANCE: Duration = Duration::minutes(2);
 pub struct ExpectedSnapshot {
     pub backup_id: BackupId,
     pub destination_id: DestinationId,
-    pub snapshot_id: String,
+    pub snapshot_id: SnapshotId,
     /// Start of the run that made it.
     pub(super) run_started_at: OffsetDateTime,
     /// End of that run (its start while it has none).
@@ -33,16 +33,15 @@ pub struct ExpectedSnapshot {
 /// `runs` must be ordered newest first.
 fn last_successful_snapshot(runs: &[Run], backup_id: &BackupId) -> Option<ExpectedSnapshot> {
     let run = runs.iter().find(|r| {
-        matches!(&r.kind, RunKind::Backup { backup_id: id } if id == backup_id)
-            && matches!(r.status, RunStatus::Ok | RunStatus::Warning)
+        r.is_backup_run_of(backup_id) && matches!(r.status(), RunStatus::Ok | RunStatus::Warning)
     })?;
-    let id = run.stats.as_ref()?.snapshot_id.as_deref()?;
-    (!id.is_empty()).then(|| ExpectedSnapshot {
+    let id = run.stats()?.snapshot_id.as_ref()?;
+    Some(ExpectedSnapshot {
         backup_id: backup_id.clone(),
-        destination_id: run.destination_id.clone(),
-        snapshot_id: id.to_string(),
-        run_started_at: run.started_at,
-        run_finished_at: run.finished_at.unwrap_or(run.started_at),
+        destination_id: run.destination_id().clone(),
+        snapshot_id: id.clone(),
+        run_started_at: run.started_at(),
+        run_finished_at: run.finished_at().unwrap_or_else(|| run.started_at()),
     })
 }
 
@@ -51,16 +50,16 @@ fn last_successful_snapshot(runs: &[Run], backup_id: &BackupId) -> Option<Expect
 /// time lies in the run (a second rewrite names only the first rewrite as `original`, but keeps
 /// the time).
 fn snapshot_listed(expected: &ExpectedSnapshot, listed: &[ResticSnapshot]) -> bool {
-    let id = expected.snapshot_id.as_str();
+    let id = &expected.snapshot_id;
     let from = expected.run_started_at - RUN_TIME_TOLERANCE;
     let until = expected.run_finished_at + RUN_TIME_TOLERANCE;
-    !id.is_empty()
-        && listed.iter().any(|s| {
-            s.id.starts_with(id)
-                || s.original.as_deref().is_some_and(|o| o.starts_with(id))
-                || (s.original.is_some()
-                    && s.parsed_time().is_some_and(|t| from <= t && t <= until))
-        })
+    listed.iter().any(|s| {
+        s.id.starts_with(id)
+            || s.original
+                .as_deref()
+                .is_some_and(|o| o.starts_with(id.as_str()))
+            || (s.original.is_some() && s.parsed_time().is_some_and(|t| from <= t && t <= until))
+    })
 }
 
 /// The snapshots to look for when the list of `destination` is read: for each of `backups`, the
@@ -89,7 +88,7 @@ pub struct MissingLastSnapshot {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Recorded {
     destination_id: DestinationId,
-    snapshot_id: String,
+    snapshot_id: SnapshotId,
     missing: MissingLastSnapshot,
 }
 

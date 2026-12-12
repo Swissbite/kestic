@@ -17,7 +17,7 @@ use std::time::Duration;
 use zbus::{Connection, OwnedObjectPath, OwnedVariant, Proxy, Variant};
 
 /// Bus name of the Secret Service.
-pub const SECRET_SERVICE_NAME: &str = "org.freedesktop.secrets";
+const SECRET_SERVICE_NAME: &str = "org.freedesktop.secrets";
 
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(15);
 /// File in the control directory that receives the keyring's stderr.
@@ -28,10 +28,10 @@ const COLLECTION_IFACE: &str = "org.freedesktop.Secret.Collection";
 const PROPERTIES_IFACE: &str = "org.freedesktop.DBus.Properties";
 
 /// Where the keyring keeps its state; every path lies inside the test's isolated tree.
-pub struct KeyringDirs<'a> {
-    pub home: &'a Path,
-    pub data_home: &'a Path,
-    pub runtime_dir: &'a Path,
+pub(crate) struct KeyringDirs<'a> {
+    pub(crate) home: &'a Path,
+    pub(crate) data_home: &'a Path,
+    pub(crate) runtime_dir: &'a Path,
 }
 
 /// A running headless keyring with an unlocked default collection (empty password), killed on
@@ -48,7 +48,7 @@ pub struct HeadlessKeyring {
 impl HeadlessKeyring {
     /// Starts the keyring on the bus at `bus_address` and waits until it owns
     /// `org.freedesktop.secrets`.
-    pub fn start(bus_address: &str, dirs: &KeyringDirs<'_>) -> Self {
+    pub(crate) fn start(bus_address: &str, dirs: &KeyringDirs<'_>) -> Self {
         let control_dir = crate::tools::short_tempdir("kk");
         // gnome-keyring ignores a control directory that others may access.
         fs::set_permissions(control_dir.path(), fs::Permissions::from_mode(0o700))

@@ -8,8 +8,6 @@ pub(super) mod runner;
 
 use super::error::parse_backup_id;
 use super::error::{KesticServiceErr, map_config_err};
-use super::restore::runner::restore_error_kind;
-use super::run::errors::{error_run_kind, run_recovery_action, unreadable_items_from_lines};
 use super::state::DaemonCore;
 use super::state::summary::StatePublication;
 use crate::dbus_api::{ExcludeRulePreviewDto, RunDetailDto};
@@ -17,20 +15,20 @@ use crate::i18n::tr;
 use kestic_core::backup::{exclude_file_path, write_exclude_file_for_destination};
 use kestic_core::config::ConfigError;
 use kestic_core::model::{
-    Backup, BackupId, Destination, DestinationId, ExcludeLintWarning, ExcludePathTestResult,
-    ExcludeRules, NestedSourceConflict, ResticProvider, Run, RunId, RunKind, RunStatus, Schedule,
-    Source, SourceKind, check_nested_sources_for_candidate, evaluate_exclude_path,
-    lint_exclude_rules, literal_exclude_pattern, normalize_folder_rule,
+    Backup, BackupId, BackupInput, Destination, DestinationId, ExcludeLintWarning,
+    ExcludePathTestResult, ExcludeRules, NestedSourceConflict, ResticProvider, Run, RunId, RunKind,
+    RunStatus, Schedule, Source, SourceKind, check_nested_sources_for_candidate,
+    evaluate_exclude_path, lint_exclude_rules, literal_exclude_pattern, normalize_folder_rule,
 };
 use kestic_core::mount::{current_home_dir, detect_source_with};
-use kestic_core::provider::resolve_and_check;
-use kestic_core::restic::{
-    ResticCommandSpec, Transport, classify_exit_for, parse_recorded_invocation,
-};
+use kestic_core::provider::resolve_and_check_in;
+use kestic_core::restic::{ResticCommandSpec, Transport, parse_recorded_invocation, quote_shell};
 use kestic_core::revision::revision_of;
+use kestic_core::run::errors::{
+    restore_error_kind, run_detail_error_info, unreadable_items_from_lines,
+};
 use kestic_core::schedule::scheduler;
 use kestic_core::sync::LockUnpoisoned;
-use kestic_i18n::codes::ErrorKind;
 use kestic_i18n::messages::deleted_destination_message;
 use std::fs;
 use std::path::PathBuf;
@@ -38,10 +36,11 @@ use std::sync::{Arc, Mutex};
 
 impl DaemonCore {
     pub(crate) fn add_backup(&mut self, backup_json: &str) -> Result<String, KesticServiceErr> {
-        let mut backup: Backup = serde_json::from_str(backup_json)
+        let input: BackupInput = serde_json::from_str(backup_json)
             .map_err(|e| KesticServiceErr::InvalidInput(format!("invalid backup JSON: {e}")))?;
-        // Only taking a backup over records where it came from.
-        backup.adopted_from = None;
+        let backup = input
+            .into_new_backup_unvalidated()
+            .map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
         self.insert_backup(backup)
     }
 
@@ -105,37 +104,39 @@ impl DaemonCore {
         backup_json: &str,
         revision: &str,
     ) -> Result<String, KesticServiceErr> {
-        let mut updated: Backup = serde_json::from_str(backup_json)
+        let input: BackupInput = serde_json::from_str(backup_json)
             .map_err(|e| KesticServiceErr::InvalidInput(format!("invalid backup JSON: {e}")))?;
+        let id = input
+            .id
+            .clone()
+            .ok_or_else(|| KesticServiceErr::InvalidInput("backup id is required".to_string()))?;
         let home = current_home_dir();
-        updated.excludes.normalize_folders(home.as_deref());
 
         let idx = self
             .config
             .backups
             .iter()
-            .position(|b| b.id == updated.id)
-            .ok_or_else(|| KesticServiceErr::NotFound(updated.id.as_str().to_string()))?;
+            .position(|b| b.id == id)
+            .ok_or_else(|| KesticServiceErr::NotFound(id.as_str().to_string()))?;
 
         let existing = &self.config.backups[idx];
         if revision_of(existing) != revision {
             return Err(KesticServiceErr::Conflict(format!(
-                "backup {} was changed meanwhile",
-                updated.id
+                "backup {id} was changed meanwhile"
             )));
         }
         if self
             .config
-            .destination(&updated.destination_id)
+            .destination(&input.destination_id)
             .is_some_and(|d| d.read_only)
         {
             return Err(KesticServiceErr::ReadOnlyDestination(
-                updated.destination_id.as_str().to_string(),
+                input.destination_id.as_str().to_string(),
             ));
         }
         let old_schedule = existing.schedule.clone();
-        // Where a backup came from is not the caller's to change.
-        updated.adopted_from = existing.adopted_from.clone();
+        let mut updated = input.apply_to_existing_unvalidated(existing);
+        updated.excludes.normalize_folders(home.as_deref());
         let detected = detect_source_with(
             &updated.source.path,
             home.as_deref(),
@@ -173,7 +174,7 @@ impl DaemonCore {
             if matches!(updated_schedule, Schedule::ManualOnly) {
                 scheduler::clear_backup_backoff(&mut rs);
                 rs.last_overdue_notified_at = None;
-                self.queued_backups.retain(|id| id != &updated_for_file.id);
+                self.ephemeral.remove_queued_backup(&updated_for_file.id);
             } else {
                 scheduler::anchor_backup_schedule_at(&mut rs, now);
             }
@@ -241,9 +242,9 @@ impl DaemonCore {
             other => map_config_err(other),
         })?;
         self.persist_config(next)?;
-        self.source_availability.remove(&id);
-        self.queued_backups.retain(|q| q != &id);
-        self.runs_cache.retain(|r| r.backup_id() != Some(&id));
+        self.probes.source_availability.remove(&id);
+        self.ephemeral.remove_queued_backup(&id);
+        self.caches.runs.retain(|r| r.backup_id() != Some(&id));
         self.meta.remove_backup(&id);
         let _ = fs::remove_file(exclude_file_path(&self.state_dir, &id));
         if let Err(err) = self.clear_backup_state_cached(&id) {
@@ -256,7 +257,7 @@ impl DaemonCore {
     /// `restic version`); see [`get_run_detail_unlocked`].
     fn run_detail_snapshot(&self, run_id: &str) -> Result<RunDetailSnapshot, KesticServiceErr> {
         let id = RunId::parse(run_id).map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
-        let run = if let Some(active) = self.active_runs.get(&id) {
+        let run = if let Some(active) = self.claims.active_runs.get(&id) {
             active.run.clone()
         } else {
             self.history
@@ -267,7 +268,7 @@ impl DaemonCore {
         let backup = run
             .backup_id()
             .and_then(|bid| self.config.backup(bid).cloned());
-        let destination = self.config.destination(&run.destination_id).cloned();
+        let destination = self.config.destination(run.destination_id()).cloned();
         Ok(RunDetailSnapshot {
             backup_name: backup.as_ref().map(|b| b.name.clone()),
             destination_name: destination
@@ -278,6 +279,7 @@ impl DaemonCore {
             destination,
             provider: self.config.restic_provider.clone(),
             kestic_binary: self.kestic_binary.clone(),
+            program_search_path: self.program_search_path(),
             state_dir: self.state_dir.clone(),
         })
     }
@@ -447,6 +449,7 @@ struct RunDetailSnapshot {
     destination: Option<Destination>,
     provider: ResticProvider,
     kestic_binary: PathBuf,
+    program_search_path: Option<std::ffi::OsString>,
     state_dir: PathBuf,
 }
 
@@ -460,7 +463,7 @@ pub(crate) fn get_run_detail_unlocked(
         let guard = shared.lock_unpoisoned();
         guard.run_detail_snapshot(run_id)?
     };
-    let log_lines: Vec<String> = match &snap.run.log_path {
+    let log_lines: Vec<String> = match snap.run.log_path() {
         Some(path) => {
             fs::read_to_string(path).map_or_default(|s| s.lines().map(ToOwned::to_owned).collect())
         }
@@ -471,50 +474,27 @@ pub(crate) fn get_run_detail_unlocked(
 
     let mut error_action = None;
     let mut error_kind = None;
-    let mut error_raw_detail = run.summary_message.clone();
+    let mut error_raw_detail = run.summary_message().map(str::to_owned);
     let mut unreadable_files = Vec::new();
 
-    if matches!(run.kind, RunKind::Restore { .. }) {
+    if matches!(run.kind(), RunKind::Restore { .. }) {
         error_kind = restore_error_kind(&run, &log_lines);
-    } else if matches!(run.status, RunStatus::Error | RunStatus::Warning) {
+    } else if matches!(run.status(), RunStatus::Error | RunStatus::Warning) {
         unreadable_files = unreadable_items_from_lines(log_lines.iter().map(String::as_str));
-        if run.status == RunStatus::Error
-            || run.exit_code == Some(3)
-            || !unreadable_files.is_empty()
-        {
-            let transport = snap
-                .destination
-                .as_ref()
-                .map_or(Transport::Other, |d| Transport::of(&d.kind));
-            let pres = classify_exit_for(
-                transport,
-                run.exit_code.unwrap_or(1),
-                run.summary_message.as_deref(),
-                unreadable_files.clone(),
-                "",
-            );
-            error_action = run_recovery_action(&run, transport, &unreadable_files);
-            error_kind = Some(if run.status == RunStatus::Error {
-                error_run_kind(&run, transport)
-            } else {
-                ErrorKind::IncompleteSnapshot
-            });
-            if error_raw_detail.is_none() {
-                error_raw_detail = pres.raw_detail;
-            }
-        } else if let Some(kind) = run.error_kind {
-            error_kind = Some(kind);
-        } else if run.summary_message.as_deref()
-            == Some(tr(&ErrorKind::AppendOnly.message(None, false)).as_str())
-        {
-            error_kind = Some(ErrorKind::AppendOnly);
-        } else {
-            error_kind = Some(ErrorKind::RetentionPending);
+        let transport = snap
+            .destination
+            .as_ref()
+            .map_or(Transport::Other, |d| Transport::of(&d.kind));
+        let detail = run_detail_error_info(&run, transport, &unreadable_files);
+        error_action = detail.error_action;
+        error_kind = detail.error_kind;
+        if error_raw_detail.is_none() {
+            error_raw_detail = detail.error_raw_detail;
         }
     }
 
     Ok(RunDetailDto {
-        error_exit_code: error_kind.as_ref().and(run.exit_code),
+        error_exit_code: error_kind.as_ref().and(run.exit_code()),
         run,
         backup_name: snap.backup_name,
         destination_name: snap.destination_name,
@@ -529,9 +509,9 @@ pub(crate) fn get_run_detail_unlocked(
 
 fn build_transparent_commands(snap: &RunDetailSnapshot) -> Vec<String> {
     let run = &snap.run;
-    if !run.commands.is_empty() {
+    if !run.commands().is_empty() {
         return run
-            .commands
+            .commands()
             .iter()
             .map(|c| {
                 if let Some(dest) = &snap.destination {
@@ -546,13 +526,18 @@ fn build_transparent_commands(snap: &RunDetailSnapshot) -> Vec<String> {
                     spec.json_output = inv.json_output;
                     spec.to_transparent_shell_command()
                 } else {
-                    format!("{} {}", c.executable, c.args.join(" "))
+                    std::iter::once(c.executable.as_str())
+                        .chain(c.args.iter().map(String::as_str))
+                        .map(quote_shell)
+                        .collect::<Vec<_>>()
+                        .join(" ")
                 }
             })
             .collect();
     }
     if let (Some(backup), Some(dest)) = (&snap.backup, &snap.destination)
-        && let Ok(resolved) = resolve_and_check(&snap.provider)
+        && let Ok(resolved) =
+            resolve_and_check_in(&snap.provider, snap.program_search_path.as_deref())
     {
         return kestic_core::backup::build_backup_command_spec(
             backup,
@@ -568,7 +553,34 @@ fn build_transparent_commands(snap: &RunDetailSnapshot) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::format_exclude_rule_for_item;
+    use super::{RunDetailSnapshot, build_transparent_commands, format_exclude_rule_for_item};
+    use kestic_core::clock::{Clock, FakeClock};
+    use kestic_core::destination::sftp::{KnownHostsPaths, restic_options_for};
+    use kestic_core::model::{Backup, CommandRecord, DestinationId, ResticProvider, Run, Source};
+    use std::path::PathBuf;
+    use std::process::Command;
+    use time::macros::datetime;
+
+    fn parse_argv_with_shell(shell: &str, cmd: &str) -> Vec<String> {
+        let script = format!("set -- {cmd}; printf '%s\\0' \"$@\"");
+        let out = Command::new(shell)
+            .args(["-c", &script])
+            .output()
+            .expect("spawn shell");
+        assert!(
+            out.status.success(),
+            "{shell} failed to parse command `{cmd}`: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let bytes = out.stdout.strip_suffix(b"\0").unwrap_or(&out.stdout);
+        if bytes.is_empty() {
+            return Vec::new();
+        }
+        bytes
+            .split(|&b| b == 0)
+            .map(|s| String::from_utf8(s.to_vec()).expect("utf8 arg"))
+            .collect()
+    }
 
     /// Issue #379: «exclude this item» for a file with `[ ] $` in its name writes an expert rule
     /// that matches exactly that file: (a) it is an expert rule, (b) the name is masked.
@@ -586,5 +598,98 @@ mod tests {
             format!("{}/Beleg \\[1\\] [$]X.txt", dir.path().display()),
             "(b) masked name"
         );
+    }
+
+    /// Issue #548 (#548-2 (a)): when a run's destination was deleted (`destination: None`), the
+    /// History fallback quotes `executable` and every `arg` so `sh` and `bash` reconstruct the
+    /// exact original argv (including spaces, shell metacharacters, SFTP `-o sftp.args=...`, and
+    /// an empty `args` list without trailing whitespace).
+    #[test]
+    fn issue_548_history_fallback_quotes_executable_and_args_round_trip() {
+        let clock = FakeClock::new(datetime!(2026-12-09 12:00:00 UTC));
+        let dest_id = DestinationId::generate().expect("dest id");
+        let backup = Backup::new("Home", Source::folder("/home/alice bob/My Docs"), dest_id)
+            .expect("backup");
+        let mut run = Run::new_backup(&clock, &backup).expect("run");
+
+        let kh_paths = KnownHostsPaths {
+            kestic: PathBuf::from("/home/alice bob/.local/share/kestic/known_hosts"),
+            user: PathBuf::from("/home/alice bob/.ssh/known_hosts"),
+            system: PathBuf::from("/etc/ssh/ssh_known_hosts"),
+            ssh_config: None,
+        };
+        let sftp_opts = restic_options_for(&kh_paths).expect("sftp options");
+
+        let executable = "/opt/my restic/bin/restic".to_string();
+        let mut args = vec![
+            "-r".to_string(),
+            "sftp://alice@nas.local:22//srv/my repo".to_string(),
+        ];
+        args.extend(sftp_opts);
+        args.extend([
+            "--json".to_string(),
+            "backup".to_string(),
+            "--tag".to_string(),
+            "a'b \"c\" $HOME".to_string(),
+            "/home/alice bob/My Docs".to_string(),
+        ]);
+        run.push_command(CommandRecord {
+            executable: executable.clone(),
+            args: args.clone(),
+            env_keys: vec!["RESTIC_PASSWORD_COMMAND".to_string()],
+            started_at: clock.now_utc(),
+            duration_ms: 150,
+            exit_code: 0,
+        });
+        run.push_command(CommandRecord {
+            executable: "/opt/my restic/bin/restic".to_string(),
+            args: Vec::new(),
+            env_keys: Vec::new(),
+            started_at: clock.now_utc(),
+            duration_ms: 10,
+            exit_code: 0,
+        });
+
+        let snap = RunDetailSnapshot {
+            run,
+            backup_name: Some("Home".to_string()),
+            destination_name: "Deleted SFTP".to_string(),
+            backup: None,
+            destination: None,
+            provider: ResticProvider::System,
+            kestic_binary: PathBuf::from("kestic"),
+            program_search_path: None,
+            state_dir: PathBuf::from("/tmp/kestic-state"),
+        };
+
+        let cmds = build_transparent_commands(&snap);
+        assert_eq!(cmds.len(), 2, "(a) one formatted command per CommandRecord");
+        for cmd in &cmds {
+            assert!(
+                !cmd.contains('\n'),
+                "(a) fallback command must not contain unescaped newlines: {cmd:?}"
+            );
+        }
+        assert_eq!(
+            cmds[1], "'/opt/my restic/bin/restic'",
+            "(a) empty args must not leave trailing whitespace"
+        );
+
+        let mut expected_argv = Vec::with_capacity(1 + args.len());
+        expected_argv.push(executable);
+        expected_argv.extend(args);
+        for shell in ["sh", "bash"] {
+            assert_eq!(
+                parse_argv_with_shell(shell, &cmds[0]),
+                expected_argv,
+                "(a) {shell} must parse deleted-destination fallback back to exact argv: {}",
+                cmds[0]
+            );
+            assert_eq!(
+                parse_argv_with_shell(shell, &cmds[1]),
+                vec!["/opt/my restic/bin/restic".to_string()],
+                "(a) {shell} must parse zero-arg command back to exact executable"
+            );
+        }
     }
 }
