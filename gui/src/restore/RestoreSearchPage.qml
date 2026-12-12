@@ -217,6 +217,7 @@ Kirigami.ScrollablePage {
             width: ListView.view.width
             focusPolicy: Qt.ClickFocus
             highlighted: ListView.isCurrentItem
+            readonly property bool shownSelected: highlighted || down
             Accessible.name: shownPath
             Accessible.description: subtitle
 
@@ -253,6 +254,7 @@ Kirigami.ScrollablePage {
 
                 Kirigami.Icon {
                     source: hitRow.iconName
+                    selected: hitRow.shownSelected
                     Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
                     Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
                 }
@@ -266,15 +268,15 @@ Kirigami.ScrollablePage {
                         text: hitRow.shownPath
                         textFormat: Text.PlainText
                         elide: Text.ElideMiddle
-                        color: hitRow.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                        color: hitRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                     }
                     Controls.Label {
                         Layout.fillWidth: true
                         text: hitRow.subtitle
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
-                        opacity: 0.75
-                        color: hitRow.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                        opacity: hitRow.shownSelected ? 1.0 : 0.75
+                        color: hitRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                     }
                 }
                 Controls.Button {

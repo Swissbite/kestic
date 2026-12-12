@@ -108,6 +108,7 @@ Kirigami.ScrollablePage {
                 width: ListView.view.width
                 focusPolicy: Qt.ClickFocus
                 highlighted: page.selectedBackupId === backupId
+                readonly property bool shownSelected: highlighted || down
                 Accessible.name: name
                 Accessible.description: subtitle
 
@@ -135,7 +136,7 @@ Kirigami.ScrollablePage {
                             level: 4
                             text: row.name
                             font.weight: row.highlighted ? Font.Bold : Font.Normal
-                            color: row.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                            color: row.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                             elide: Text.ElideRight
                             Layout.fillWidth: true
                         }
@@ -143,8 +144,8 @@ Kirigami.ScrollablePage {
                         Controls.Label {
                             objectName: "restoreBackupSubtitle"
                             text: row.subtitle
-                            color: row.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
-                            opacity: 0.8
+                            color: row.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                            opacity: row.shownSelected ? 1.0 : 0.8
                             wrapMode: Text.Wrap
                             Layout.fillWidth: true
                         }
@@ -152,7 +153,7 @@ Kirigami.ScrollablePage {
 
                     RowChevron {
                         objectName: "restoreBackupChevron"
-                        onSelection: row.highlighted
+                        onSelection: row.shownSelected
                     }
                 }
             }
@@ -192,6 +193,7 @@ Kirigami.ScrollablePage {
                     width: ListView.view.width
                     focusPolicy: Qt.ClickFocus
                     highlighted: page.selectedGroup === group
+                    readonly property bool shownSelected: highlighted || down
                     Accessible.name: name
                     Accessible.description: subtitle + ". " + explanation
 
@@ -223,7 +225,7 @@ Kirigami.ScrollablePage {
                                 text: groupRow.name
                                 textFormat: Text.PlainText
                                 font.weight: groupRow.highlighted ? Font.Bold : Font.Normal
-                                color: groupRow.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                                color: groupRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
                             }
@@ -236,7 +238,7 @@ Kirigami.ScrollablePage {
                                     objectName: "restoreGroupIcon"
                                     Layout.alignment: Qt.AlignTop
                                     source: groupRow.iconName
-                                    onSelection: groupRow.highlighted
+                                    onSelection: groupRow.shownSelected
                                 }
                                 ColumnLayout {
                                     Layout.fillWidth: true
@@ -246,16 +248,16 @@ Kirigami.ScrollablePage {
                                         objectName: "restoreGroupSubtitle"
                                         text: groupRow.subtitle
                                         textFormat: Text.PlainText
-                                        color: groupRow.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
-                                        opacity: 0.8
+                                        color: groupRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                                        opacity: groupRow.shownSelected ? 1.0 : 0.8
                                         wrapMode: Text.Wrap
                                         Layout.fillWidth: true
                                     }
                                     Controls.Label {
                                         objectName: "restoreGroupExplanation"
                                         text: groupRow.explanation
-                                        color: groupRow.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
-                                        opacity: 0.7
+                                        color: groupRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                                        opacity: groupRow.shownSelected ? 1.0 : 0.7
                                         font: Kirigami.Theme.smallFont
                                         wrapMode: Text.Wrap
                                         Layout.fillWidth: true
@@ -266,7 +268,7 @@ Kirigami.ScrollablePage {
 
                         RowChevron {
                             objectName: "restoreGroupChevron"
-                            onSelection: groupRow.highlighted
+                            onSelection: groupRow.shownSelected
                         }
                     }
                 }

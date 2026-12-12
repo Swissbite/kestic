@@ -573,6 +573,7 @@ Kirigami.ScrollablePage {
             rightPadding: page.rowPadding
             focusPolicy: Qt.ClickFocus
             highlighted: ListView.isCurrentItem
+            readonly property bool shownSelected: highlighted || down
             Accessible.name: name
             Accessible.description: selected ? i18n("Marked for restore") : ""
 
@@ -608,6 +609,7 @@ Kirigami.ScrollablePage {
                 }
                 Kirigami.Icon {
                     source: entryRow.iconName
+                    selected: entryRow.shownSelected
                     Layout.preferredWidth: Kirigami.Units.iconSizes.small
                     Layout.preferredHeight: Kirigami.Units.iconSizes.small
                 }
@@ -617,19 +619,19 @@ Kirigami.ScrollablePage {
                     text: entryRow.name
                     textFormat: Text.PlainText
                     elide: Text.ElideMiddle
-                    color: entryRow.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                    color: entryRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                 }
                 Controls.Label {
                     Layout.preferredWidth: page.sizeColumnWidth
                     horizontalAlignment: Text.AlignRight
                     text: entryRow.sizeText
-                    color: entryRow.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                    color: entryRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                 }
                 Controls.Label {
                     Layout.preferredWidth: page.modifiedColumnWidth
                     Layout.leftMargin: page.columnGap
                     text: entryRow.modifiedText
-                    color: entryRow.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                    color: entryRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                 }
             }
         }
@@ -654,6 +656,7 @@ Kirigami.ScrollablePage {
                 width: ListView.view.width
                 focusPolicy: Qt.ClickFocus
                 highlighted: ListView.isCurrentItem
+                readonly property bool shownSelected: highlighted || down
                 Accessible.name: modelData
 
                 FocusRing {
@@ -664,7 +667,7 @@ Kirigami.ScrollablePage {
                     text: selectedRow.modelData
                     textFormat: Text.PlainText
                     elide: Text.ElideMiddle
-                    color: selectedRow.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                    color: selectedRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                 }
             }
         }

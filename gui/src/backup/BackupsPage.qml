@@ -155,6 +155,7 @@ Kirigami.ScrollablePage {
             width: ListView.view.width
             focusPolicy: Qt.ClickFocus
             highlighted: page.selectedBackupId === backupId
+            readonly property bool shownSelected: highlighted || down
             Accessible.name: name
             Accessible.description: row.metaPending
                 ? Texts.labelArgs("two_parts", [statusText, Texts.label("metadata_pending")])
@@ -197,7 +198,7 @@ Kirigami.ScrollablePage {
                     iconSize: Kirigami.Units.iconSizes.medium
                     source: row.sourceKind === "drive" ? "drive-harddisk" : "folder"
                     objectName: "backupRowSourceIcon"
-                    onSelection: row.highlighted
+                    onSelection: row.shownSelected
                 }
 
                 ColumnLayout {
@@ -209,15 +210,15 @@ Kirigami.ScrollablePage {
                         level: 4
                         text: row.name
                         font.weight: row.highlighted ? Font.Bold : Font.Normal
-                        color: row.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                        color: row.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                         elide: Text.ElideRight
                         Layout.fillWidth: true
                     }
 
                     Controls.Label {
                         text: row.statusText
-                        color: row.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
-                        opacity: 0.8
+                        color: row.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                        opacity: row.shownSelected ? 1.0 : 0.8
                         elide: Text.ElideRight
                         Layout.fillWidth: true
                         HoverHandler {
@@ -233,8 +234,8 @@ Kirigami.ScrollablePage {
                         objectName: "backupRowNextScheduledLabel"
                         visible: !row.isRunning && row.nextScheduledAtText !== ""
                         text: row.nextScheduledAtText
-                        color: row.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
-                        opacity: 0.65
+                        color: row.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                        opacity: row.shownSelected ? 1.0 : 0.7
                         elide: Text.ElideRight
                         Layout.fillWidth: true
                         HoverHandler {
@@ -249,8 +250,8 @@ Kirigami.ScrollablePage {
                         objectName: "backupRowMetaPendingLabel"
                         visible: row.metaPending
                         text: Texts.label("metadata_pending")
-                        color: row.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
-                        opacity: 0.75
+                        color: row.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                        opacity: row.shownSelected ? 1.0 : 0.75
                         elide: Text.ElideRight
                         Layout.fillWidth: true
                     }
@@ -258,7 +259,10 @@ Kirigami.ScrollablePage {
 
                 Kirigami.Icon {
                     source: row.statusIcon
-                    color: rootWindow.iconColorFor(row.statusColorKind, page.Kirigami.Theme)
+                    color: row.shownSelected
+                        ? Kirigami.Theme.highlightedTextColor
+                        : rootWindow.iconColorFor(row.statusColorKind, page.Kirigami.Theme)
+                    selected: row.shownSelected
                     Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
                     Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
                 }

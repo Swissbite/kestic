@@ -188,6 +188,7 @@ Kirigami.ScrollablePage {
             width: ListView.view.width
             focusPolicy: Qt.ClickFocus
             highlighted: page.selectedRunId === runId
+            readonly property bool shownSelected: highlighted || down
             Accessible.name: title
             // The day stands in the section header above the row, which a screen reader skips.
             Accessible.description: Texts.labelArgs("two_parts", [statusText, dayGroup + " " + timeShort])
@@ -212,7 +213,10 @@ Kirigami.ScrollablePage {
 
                 Kirigami.Icon {
                     source: runRow.statusIcon
-                    color: rootWindow.iconColorFor(runRow.statusColorKind, page.Kirigami.Theme)
+                    color: runRow.shownSelected
+                        ? Kirigami.Theme.highlightedTextColor
+                        : rootWindow.iconColorFor(runRow.statusColorKind, page.Kirigami.Theme)
+                    selected: runRow.shownSelected
                     Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
                     Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
                 }
@@ -226,7 +230,7 @@ Kirigami.ScrollablePage {
                         text: Texts.labelArgs("two_parts", [runRow.timeShort, runRow.title])
                         textFormat: Text.PlainText
                         font.bold: true
-                        color: runRow.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                        color: runRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                         elide: Text.ElideRight
                         Layout.fillWidth: true
                     }
@@ -237,17 +241,15 @@ Kirigami.ScrollablePage {
                             ? Texts.labelArgs("two_parts", [runRow.statusText, runRow.summaryText])
                             : Texts.labelArgs("two_parts", [runRow.statusText, runRow.durationText])
                         textFormat: Text.PlainText
-                        opacity: 0.8
-                        color: runRow.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                        opacity: runRow.shownSelected ? 1.0 : 0.8
+                        color: runRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                         elide: Text.ElideRight
                         Layout.fillWidth: true
                     }
                 }
 
-                Kirigami.Icon {
-                    source: "go-next-symbolic"
-                    Layout.preferredWidth: Kirigami.Units.iconSizes.small
-                    Layout.preferredHeight: Kirigami.Units.iconSizes.small
+                RowChevron {
+                    onSelection: runRow.shownSelected
                 }
             }
         }
