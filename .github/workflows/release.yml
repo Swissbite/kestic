@@ -12,8 +12,9 @@
 # is a normal release and becomes «Latest»; only the branch builds and the release candidates are
 # pre-releases, never «Latest».
 #
-# Pre-release: every push to an integration branch m<n> publishes v0.<n>.0-m<n>.<k> (k first-parent
-# commits since the tag m<n>-start); only the newest three of a branch are kept.
+# Pre-release: every push to an integration branch publishes a branch pre-release
+# (`v<major>.<minor>.<patch>-next.<k>` on next-release, or `v0.<n>.0-m<n>.<k>` on legacy m<n>);
+# only the newest three of a branch are kept.
 #
 #   prepare      plans tag and version and writes highlights and stories (release-notes.sh)
 #   ci-image     the CI image of verify.yml
@@ -46,7 +47,7 @@ on:
         type: boolean
         default: true
   push:
-    branches: ["m[0-9]", "m[0-9][0-9]"]
+    branches: [next-release, "m[0-9]", "m[0-9][0-9]"]
 
 permissions:
   contents: read
@@ -137,15 +138,16 @@ jobs:
           done
 
           # The GitHub flags follow from the tag alone, not from the script: a tag without suffix
-          # is a normal release and becomes the latest; a branch build (-m<n>.<k>) or a release
-          # candidate (-rc.<k>) is a pre-release and never the latest. Any other tag stops here.
+          # is a normal release and becomes the latest; a branch build (-next.<k>, -m<n>.<k>) or a
+          # release candidate (-rc.<k>) is a pre-release and never the latest. Any other tag stops
+          # here.
           number='(0|[1-9][0-9]*)'
           if [[ "${value[tag]}" =~ ^v$number\.$number\.$number$ ]]; then
             prerelease=false latest=true
-          elif [[ "${value[tag]}" =~ ^v$number\.$number\.$number-(m[0-9]+|rc)\.[0-9]+$ ]]; then
+          elif [[ "${value[tag]}" =~ ^v$number\.$number\.$number-(m[0-9]+|next|rc)\.[0-9]+$ ]]; then
             prerelease=true latest=false
           else
-            echo "::error::${value[tag]} is no tag v<major>.<minor>.<patch>, -m<n>.<k> or -rc.<k>"
+            echo "::error::${value[tag]} is no tag v<major>.<minor>.<patch>, -next.<k>, -m<n>.<k> or -rc.<k>"
             exit 1
           fi
           if [ "${value[prerelease]}" != "$prerelease" ]; then
@@ -154,10 +156,17 @@ jobs:
           value[prerelease]="$prerelease"
 
           if [ "$kind" = branch ]; then
-            n="${REF_NAME#m}"
-            if ! [[ "${value[tag]}" =~ ^v0\.$n\.0-m$n\.[0-9]+$ ]]; then
-              echo "::error::$REF_NAME may only publish pre-releases v0.$n.0-m$n.<k>, got ${value[tag]}"
-              exit 1
+            if [ "$REF_NAME" = next-release ]; then
+              if ! [[ "${value[tag]}" =~ ^v$number\.$number\.$number-next\.[0-9]+$ ]]; then
+                echo "::error::$REF_NAME may only publish pre-releases v<major>.<minor>.<patch>-next.<k>, got ${value[tag]}"
+                exit 1
+              fi
+            else
+              n="${REF_NAME#m}"
+              if ! [[ "${value[tag]}" =~ ^v0\.$n\.0-m$n\.[0-9]+$ ]]; then
+                echo "::error::$REF_NAME may only publish pre-releases v0.$n.0-m$n.<k>, got ${value[tag]}"
+                exit 1
+              fi
             fi
           fi
 
@@ -649,18 +658,26 @@ jobs:
           DRY_RUN: ${{ needs.prepare.outputs.dry-run }}
         run: |
           set -euo pipefail
-          n="${BRANCH#m}"
-          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate |
-            jq -r --arg re "^v0\\.$n\\.0-m$n\\.[0-9]+$" '.[] | select(.tag_name | test($re)) | .tag_name' |
-            sort -t. -k4,4nr | tail -n +4 |
-            while read -r old; do
-              if [ "$DRY_RUN" = true ]; then
-                echo "Would remove $old"
-              else
-                echo "Removing $old"
-                gh release delete "$old" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes
-              fi
-            done
+          if [ "$BRANCH" = next-release ]; then
+            re='^v[0-9]+\.[0-9]+\.[0-9]+-next\.[0-9]+$'
+            old_tags="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate |
+              jq -r --arg re "$re" '.[] | select(.tag_name | test($re)) | .tag_name' |
+              sort -V -r | tail -n +4)"
+          else
+            n="${BRANCH#m}"
+            old_tags="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate |
+              jq -r --arg re "^v0\\.$n\\.0-m$n\\.[0-9]+$" '.[] | select(.tag_name | test($re)) | .tag_name' |
+              sort -t. -k4,4nr | tail -n +4)"
+          fi
+          while read -r old; do
+            [ -n "$old" ] || continue
+            if [ "$DRY_RUN" = true ]; then
+              echo "Would remove $old"
+            else
+              echo "Removing $old"
+              gh release delete "$old" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes
+            fi
+          done <<< "$old_tags"
 
   # The site picks the newest release at build time (pages.yml). A workflow_dispatch from
   # GITHUB_TOKEN starts a run, other events from it would not; the deploy stays on main.

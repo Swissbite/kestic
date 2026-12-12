@@ -536,6 +536,15 @@ fn ac_m7_385_4_deletes_ids_prunes_records_history_and_vanished_guard() {
                 let newest_id = ids[0].clone();
                 let older_id = ids[1].clone();
 
+                // Pause scheduled backups before deleting so no timed run lands between
+                // `delete_snapshots` and `list_backup_snapshots`.
+                client
+                    .pause_backup(&fx.backup_id_str, &PauseDuration::Indefinite)
+                    .unwrap();
+                wait_for_state(client, TIMEOUT, "dest idle before delete", |s| {
+                    !dest_summary(s, &fx.dest.id).busy
+                });
+
                 let p = client
                     .start_delete_snapshots_preview(dest_id, std::slice::from_ref(&newest_id))
                     .unwrap();
@@ -557,9 +566,6 @@ fn ac_m7_385_4_deletes_ids_prunes_records_history_and_vanished_guard() {
                 assert!(dest_summary(&st, &fx.dest.id).last_prune_at_unix.is_some());
                 assert!(backup_summary(&st, &fx.backup.id).last_snapshot_missing);
 
-                client
-                    .pause_backup(&fx.backup_id_str, &PauseDuration::Indefinite)
-                    .unwrap();
                 wait_for_state(client, TIMEOUT, "dest idle", |s| {
                     !dest_summary(s, &fx.dest.id).busy
                 });

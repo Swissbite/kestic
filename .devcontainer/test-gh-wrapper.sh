@@ -250,6 +250,8 @@ expect refused api -X PATCH repos/Swissbite/kestic/issues/5 --silent --input "$t
 expect refused api repos/Swissbite/kestic/issues/5/labels -F "labels[]=@$tmp/adopted.txt"
 expect refused api repos/Swissbite/kestic/issues/5/labels -F"labels[]=@$tmp/adopted.txt"
 expect passed api -X POST repos/Swissbite/kestic/issues/12/comments --input "$tmp/adopted.json"
+expect passed api --silent -X PATCH repos/Swissbite/kestic/issues/578 -f 'status=In progress'
+expect refused api -X PATCH repos/Swissbite/kestic/issues/578 -f 'status=In progress'
 expect passed issue edit 5 --add-label needs-maintainer
 expect passed issue edit 5 --remove-label adopted
 expect passed issue edit 5 --body 'not adopted yet' --add-label needs-maintainer

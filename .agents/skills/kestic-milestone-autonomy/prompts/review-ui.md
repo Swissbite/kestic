@@ -29,7 +29,8 @@ Keep `must-fix` strictly for objective defects — never for aesthetic taste or 
   - content outside its area, overlapping panels, or a scroll bar hiding content;
   - placeholder, debug or raw text visible to the user (`undefined`, `NaN`, `%1`, an untranslated
     `msgid` in `-de`, raw JSON where the spec shows a table, or unescaped HTML/RichText);
-  - a screen contradicting its UI spec section (missing column, wrong order, wrong glossary term)
+  - a screen contradicting its UI spec section (missing column, wrong order, wrong glossary term,
+    internal jargon, or third-party comparison in visible copy)
     or a regression on a previously working area of the screen.
 - **`should-fix`** – works and matches the spec, but has a clear usability rough edge (e.g. an
   empty state without explanation, a German label that barely fits its container, or unnecessary

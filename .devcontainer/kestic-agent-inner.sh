@@ -185,10 +185,14 @@ start_session() {
         busy) die "$AGENT_DISPLAY_NAME is busy in tmux session '$SESSION' (attach, nudge or stop it first)" ;;
     esac
     mark_turn
+    rm -f "$STATE_DIR/invoked"
     AGENT_CMD=()
     agent_launch_cmd "$mode" "$issue" "$prompt"
     [[ ${#AGENT_CMD[@]} -gt 0 ]] || die "agent driver did not populate AGENT_CMD"
     tmux new-session -d -s "$SESSION" -x 200 -y 50 -c "$REPO_DIR" "${AGENT_CMD[@]}"
+    if declare -F agent_post_start >/dev/null; then
+        agent_post_start "$mode" "$issue" "$prompt"
+    fi
     echo "kestic-agent: $AGENT_DISPLAY_NAME runs in tmux session '$SESSION'"
 }
 
@@ -211,8 +215,10 @@ case "${1:-}" in
         issue="$(issue_number "${2:-}" run)"
         base="$(base_branch "${3:-}")"
         setup
-        start_session start "$issue" "$(start_prompt "$issue" "$base")"
+        mkdir -p "$STATE_DIR"
         printf '%s\n' "$issue" > "$STATE_DIR/issue"
+        gh api --silent -X PATCH "repos/$REPO_SLUG/issues/$issue" -f status="In progress" >/dev/null 2>&1 || true
+        start_session start "$issue" "$(start_prompt "$issue" "$base")"
         ;;
     resume)
         issue="$(issue_number "${2:-}" resume)"

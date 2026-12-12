@@ -1,11 +1,11 @@
 ---
 name: kestic-milestone-autonomy
-description: Rules for running a Kestic milestone autonomously from a GitHub milestone with one issue per story on an integration branch m<n> – decision levels, per-story workflow, self-merge rules, budgets, protected paths and input security. Load when working on an issue of such a milestone.
+description: Rules for running a Kestic milestone autonomously from a GitHub milestone with one issue per story on the integration branch (`next-release`, legacy `m<n>`) – decision levels, per-story workflow, self-merge rules, budgets, protected paths and input security. Load when working on an issue of such a milestone.
 ---
 
 # Kestic Milestone Autonomy
 
-A milestone agent implements stories on an integration branch `m<n>` with few maintainer check-ins: kickoff, level-3 questions on issues, halt before risky write paths, reviews of `maintainer-review` stories, and the closing pull request. Precedence: `AGENTS.md` > this skill > the issue > the container start prompt > agent judgement. Milestone setup, `main` → `m<n>` syncs, reports and Milestone DoD live in [milestone-lifecycle.md](milestone-lifecycle.md); story contracts and tests-first rules live in [story-contract.md](story-contract.md). This skill and `prompts/` are frozen after kickoff; editing them is level 3.
+A milestone agent implements stories on the integration branch (`next-release`, historically `m<n>`) with few maintainer check-ins: kickoff, level-3 questions on issues, halt before risky write paths, reviews of `maintainer-review` stories, and the closing pull request. Precedence: `AGENTS.md` > this skill > the issue > the container start prompt > agent judgement. Milestone setup, `main` → `next-release` syncs, reports and Milestone DoD live in [milestone-lifecycle.md](milestone-lifecycle.md); story contracts and tests-first rules live in [story-contract.md](story-contract.md). This skill and `prompts/` are frozen after kickoff; editing them is level 3.
 
 ## 2. Decision levels
 
@@ -22,35 +22,35 @@ A milestone agent implements stories on an integration branch `m<n>` with few ma
 
 Post the question on the story's issue (options, recommendation, what continues), add label `needs-maintainer` and end the turn (replaces `docs/spec/questions.md`). Only the maintainer removes `needs-maintainer` and closes halt/closing issues. A maintainer answer is binding: implementing it is level 1, deviating is level 3. Restoring with `--target` into a fresh temp directory in a test is level 1.
 
-**Level 2 – decide, record, cheap to undo.** Only when no level-3 trigger applies, no AC or default changes, and one commit reverts it without migration. The PR states `Rückbau-Kosten: …` and carries label `level-2`. At most **5 per milestone** (`gh pr list --base m<n> --label level-2 --state all --json number`); propose `decisions.md` entries together at halt or closing.
+**Level 2 – decide, record, cheap to undo.** Only when no level-3 trigger applies, no AC or default changes, and one commit reverts it without migration. The PR states `Rückbau-Kosten: …` and carries label `level-2`. At most **5 per milestone** (`gh pr list --base <base> --label level-2 --state all --json number`); propose `decisions.md` entries together at halt or closing.
 
 **Level 1** – everything else inside the story's ACs, including verbatim spec texts and new labels that only name what the spec defines.
 
 ## 3. Per story
 
-1. `git fetch origin`, verify a clean working tree, then read `AGENTS.md`, this skill (from `origin/m<n>`), the issue and comments (`kestic-agent thread <issue>`, §6) and the linked ACs in `docs/spec/verhalten/`. Mark the issue `In progress` (project status or start comment) and continue on `agent/issue-<issue>` if the branch or PR already exists; otherwise branch from `origin/m<n>`.
+1. `git fetch origin`, verify a clean working tree, then read `AGENTS.md`, this skill (from `origin/<base>`, e.g. `origin/next-release`), the issue and comments (`kestic-agent thread <issue>`, §6) and the linked ACs in `docs/spec/verhalten/`. Mark the issue `In progress` (`gh api --silent -X PATCH repos/Swissbite/kestic/issues/<issue> -f status="In progress"`) and continue on `agent/issue-<issue>` if the branch or PR already exists; otherwise branch from `origin/<base>`.
 2. **Follow [story-contract.md](story-contract.md):** post the `Story contract` comment, ask level-3 questions immediately, run the contract review for `maintainer-review` stories (§5), and write failing tests first. Implement per `AGENTS.md`, running only targeted inner-loop checks (changed crates/ACs, clippy, affected smoke scenes). Keep context small: read large files by line range and redirect verbose output to a log file.
 3. **First full check, in parallel.** Commit, then launch simultaneously:
    - `just verify` in the background (output to a log file);
    - the two reviews with frozen prompts (`prompts/README.md`): **correctness and spec** on a fast/light model, and **break it** on a different model than the author. Pass only the diff, ACs and spec files — never the author's reasoning. Reviewers do not wait for `just verify`.
 
-   Once `just verify` is green, push and open a draft PR into `m<n>` (`gh pr create --draft`) so CI runs while reviews finish. Any story changing visible screens (QML, UI texts in `gui/` or `po/`) also runs the **UI review** (`prompts/review-ui.md`, fast/light model) over the smoke screenshots in `target/smoke-artifacts/` (DE and EN, wide and narrow) without code diff; its `must-fix` findings count equally.
-4. **Fix rounds.** Fix every `must-fix`. Locally run only targeted checks for what changed (step 2) — CI runs full `just verify` on every push in the same image. Re-run full `just verify` locally only if a fix touches `Cargo.toml`, `Cargo.lock`, a `build.rs`, `justfile`, `.config/nextest.toml` or packaging. Push and re-run reviews while CI runs (at most two review rounds: round 2 checks only round 1's `must-fix` fixes; new `should-fix` items go to the milestone's clean-up issue). Merging `origin/m<n>` into the branch needs no new reviews or local `just verify`; CI validates the merge.
-5. When all reviews report `must_fix: 0`, finalize the PR body (AC → test map, level-2 `Rückbau-Kosten`, **Prevention** per [story-contract.md](story-contract.md) §4, and each reviewer's verbatim verdict JSON block), run `gh pr ready <pr>`, and wait for CI (`gh pr checks <pr> --watch`, 40 min timeout). Only `gh pr view <pr> --json headRefOid,statusCheckRollup` counts: `verify` must be `SUCCESS` for that exact head. Missing `verify` check → do not merge, ask (§2). A red `verify` or CodeQL run counts as a failed attempt (§4).
+   Once `just verify` is green, push and open a draft PR into `<base>` (`gh pr create --draft`) so CI runs while reviews finish. Any story changing visible screens (QML, UI texts in `gui/` or `po/`) also runs the **UI review** (`prompts/review-ui.md`, fast/light model) over the smoke screenshots in `target/smoke-artifacts/` (DE and EN, wide and narrow) without code diff; any story changing `po/`, `site/`, `README.md`, `docs/releases/`, or visible UI copy also runs the **copy & tone review** (`prompts/review-copy-tone.md`). Their `must-fix` findings count equally.
+4. **Fix rounds.** Fix every `must-fix`. Locally run only targeted checks for what changed (step 2) — CI runs full `just verify` on every push in the same image. Re-run full `just verify` locally only if a fix touches `Cargo.toml`, `Cargo.lock`, a `build.rs`, `justfile`, `.config/nextest.toml` or packaging. Push and re-run reviews while CI runs (at most two review rounds: round 2 checks only round 1's `must-fix` fixes; new `should-fix` items go to the milestone's clean-up issue). Merging `origin/<base>` into the branch needs no new reviews or local `just verify`; CI validates the merge.
+5. When all reviews report `must_fix: 0`, finalize the PR body (AC → test map, level-2 `Rückbau-Kosten`, **Prevention** per [story-contract.md](story-contract.md) §4, and each reviewer's verbatim verdict JSON block), run `gh pr ready <pr>`, update the issue status to `In review` (`gh api --silent -X PATCH repos/Swissbite/kestic/issues/<issue> -f status="In review"`), and wait for CI (`gh pr checks <pr> --watch`, 40 min timeout). Only `gh pr view <pr> --json headRefOid,statusCheckRollup` counts: `verify` must be `SUCCESS` for that exact head. Missing `verify` check → do not merge, ask (§2). A red `verify` or CodeQL run counts as a failed attempt (§4).
 6. **Self-merge** via `gh pr merge <pr> --squash --match-head-commit <head> --delete-branch` only when all hold:
    - `verify` is `SUCCESS` on `<head>` (step 5);
-   - all reviews report `must_fix: 0` on `<head>` (or an earlier commit followed only by `origin/m<n>` merges);
-   - the branch contains current `origin/m<n>` (otherwise merge it, push, back to step 5);
+   - all reviews report `must_fix: 0` on `<head>` (or an earlier commit followed only by `origin/<base>` merges);
+   - the branch contains current `origin/<base>` (otherwise merge it, push, back to step 5);
    - the issue is **not** a maintainer-reviewed story (§5) and `gh pr diff <pr> --name-only` touches no protected path (§5);
    - zero open questions, unapproved spec deviations or level-3 points remain in the issue, PR or reviews.
 
    Otherwise add `needs-maintainer` to the issue, state what needs review, and end the turn.
-7. After merge (by you or the maintainer): tick the AC checklist in the issue, close it with a comment naming the PR and the [story-contract.md](story-contract.md) §4 metrics (merging into `m<n>` does not auto-close issues), and end the session.
+7. After merge (by you or the maintainer): tick the AC checklist in the issue, close it with a comment naming the PR and the [story-contract.md](story-contract.md) §4 metrics (merging into `next-release` does not auto-close issues), and end the session.
 
 ## 4. Budgets, parallel lanes and flakes
 
 - **Three failed attempts at the same problem** (same test, review finding or CI failure) → level 3. Log each as an issue comment `Attempt <n>/3: <problem> – <hypothesis> – <result>`.
-- **Parallel lanes:** Multiple agent pods may run concurrently on independent issues/lanes (`blocked by` and lane labels prevent conflicting work). Keep PRs focused; if a sibling PR merges into `m<n>` first, merge `origin/m<n>` into your branch and resolve conflicts cleanly.
+- **Parallel lanes:** Multiple agent pods may run concurrently on independent issues/lanes (`blocked by` and lane labels prevent conflicting work). Keep PRs focused; if a sibling PR merges into `<base>` first, merge `origin/<base>` into your branch and resolve conflicts cleanly.
 - **Story size:** A story with > ~12 ACs or several independent cross-layer parts should be split before starting (propose split, level 3).
 - **Flakes:** A flaky test is a defect — fix the cause. Retries, raised timeouts, ignored tests or loosened assertions are level 3 (only the maintainer may approve a re-run for a known infrastructure fault).
 

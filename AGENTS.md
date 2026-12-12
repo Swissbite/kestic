@@ -40,8 +40,8 @@ Projektspezifische Skills liegen agenten-neutral unter [.agents/skills/](.agents
 | i18n | [kestic-i18n](.agents/skills/kestic-i18n/SKILL.md) | neue/geänderte UI-Strings (`po/de/kestic.po`), `kestic-i18n`, sprachunabhängige Codes, Text-Lints |
 | Packaging | [kestic-packaging](.agents/skills/kestic-packaging/SKILL.md) | `packaging/`, `just deb`, `.deb`-Invariants, Metainfo, systemd-Drop-in |
 | Manuelle Abnahme | [kestic-manual-acceptance](.agents/skills/kestic-manual-acceptance/SKILL.md) | Punkte in [docs/spec/manual-acceptance.md](docs/spec/manual-acceptance.md) mit dem Menschen geprüft werden |
-| Meilenstein-Autonomie | [kestic-milestone-autonomy](.agents/skills/kestic-milestone-autonomy/SKILL.md) | ein Meilenstein weitgehend selbstständig auf einem Integrationsbranch `m<n>` läuft (Story-Alltag in `SKILL.md`, Vertrag in `story-contract.md`, Kickoff/Sync/DoD in `milestone-lifecycle.md`) |
-| Leitstand | [leitstand](.agents/skills/leitstand/SKILL.md) | eine Session die Agenten eines Meilensteins überwacht und als Maintainer auf `m<n>` handelt (Mehr-Instanz-Übergabe in `multi-instance.md`, Instanz-Vorlage [.devcontainer/leitstand.env.example](.devcontainer/leitstand.env.example), Projektwissen unter `LEITSTAND_KNOWLEDGE`) |
+| Meilenstein-Autonomie | [kestic-milestone-autonomy](.agents/skills/kestic-milestone-autonomy/SKILL.md) | ein Meilenstein weitgehend selbstständig auf dem Integrationsbranch `next-release` (historisch `m<n>`) läuft (Story-Alltag in `SKILL.md`, Vertrag in `story-contract.md`, Kickoff/Sync/DoD in `milestone-lifecycle.md`) |
+| Leitstand | [leitstand](.agents/skills/leitstand/SKILL.md) | eine Session die Agenten eines Meilensteins überwacht und als Maintainer auf `next-release` handelt (Mehr-Instanz-Übergabe in `multi-instance.md`, Instanz-Vorlage [.devcontainer/leitstand.env.example](.devcontainer/leitstand.env.example), Projektwissen unter `LEITSTAND_KNOWLEDGE`) |
 
 ## Arbeitsweise
 
@@ -53,7 +53,7 @@ Projektspezifische Skills liegen agenten-neutral unter [.agents/skills/](.agents
 6. `just verify` ausführen. **Grün = Story erledigt.** Sonst nicht als erledigt melden.
 7. Manuelle ACs nicht selbst abhaken, sondern in `manual-acceptance.md` offen lassen (Prüfung mit Schritt-für-Schritt-Anleitung gemäss `kestic-manual-acceptance`).
 8. **Meilenstein-Abschluss (Doku-Sync):** Bei Abschluss eines Meilensteins wird das englische [README.md](README.md) (und etwaige englische Einstiegsdoku) mit dem neuen Meilenstein-Stand abgeglichen; `docs/spec/` bleibt dabei einsprachig Deutsch.
-9. **Meilenstein-Abschluss (Release vorbereiten):** Der Abschluss-PR nach `main` legt die Highlights `docs/releases/<tag>.md` an (`v0.<n>.0` nach M`<n>`, z. B. `v0.7.0` nach M7; `v1.0.0` legt der Maintainer später fest; Format: [docs/releases/README.md](docs/releases/README.md)). Versionen kommen nur aus Git-Tags: keine Versionsnummer in `Cargo.toml` ändern. Tags und Releases legt nur der Release-Workflow an, gestartet vom Maintainer; Agenten können ihn nicht starten.
+9. **Meilenstein-Abschluss (Release vorbereiten):** Der Abschluss-PR nach `main` legt die Highlights `docs/releases/<tag>.md` an (Version laut Maintainer, z. B. `v0.7.1` oder `v0.8.0`; `v1.0.0` legt der Maintainer später fest; Format: [docs/releases/README.md](docs/releases/README.md)). Versionen kommen nur aus Git-Tags: keine Versionsnummer in `Cargo.toml` ändern. Tags und Releases legt nur der Release-Workflow an, gestartet vom Maintainer; Agenten können ihn nicht starten.
 
 ## Prüfbefehl
 
@@ -101,10 +101,24 @@ Bei diesen Punkten **nicht** selbst entscheiden:
 
 - Spec ändern (inkl. Akzeptanzkriterien),
 - neue Abhängigkeit (Crate, Systempaket, Werkzeug),
+- zweite Pipeline, zweiter Parser/Renderer oder zweiter Generator für eine bereits gelöste Aufgabe (siehe «Single Pipeline»),
 - lizenzrelevante Crates,
 - destruktive Operationen gegen Repos, die keine Temp-Repos sind.
 
 Mechanik: Frage in [docs/spec/questions.md](docs/spec/questions.md) eintragen (Datum, Story, Frage, Optionen, Empfehlung), Story als blockiert markieren, mit der nächsten unabhängigen Story weitermachen. In einem Meilenstein-Lauf über GitHub-Issues ([kestic-milestone-autonomy](.agents/skills/kestic-milestone-autonomy/SKILL.md)) steht die Frage stattdessen als Kommentar im Issue der Story, das das Label `needs-maintainer` erhält.
+
+### Single Pipeline (1 Werkzeug pro Aufgabe)
+
+Dieselbe Aufgabe (z. B. Markdown → HTML, Link-/Anker-Auflösung, Validierung, Quoting oder Artefakt-Generierung) wird **nie** in zwei Sprachen oder zwei Pipelines parallel nachgebaut. Das führende Werkzeug besitzt die Pipeline (z. B. `site/` mit Astro & TypeScript für Online- und Offline-Handbuch, ohne `.js`-Dateien unter `site/src/` und ohne zweiten Markdown-Renderer in Rust). Bevor eine zweite Pipeline oder ein zweiter Parser/Renderer eingeführt würde: **Stop & Ask**.
+
+### Stimme & Textkultur (öffentliche Texte)
+
+Öffentliche Texte ([README.md](README.md), `site/`, `docs/releases/`, UI-Texte und Fehlermeldungen):
+
+- **Positiv und ruhig:** beschreiben, was Kestic *tut* und *unterstützt* — keine defensiven Negativlisten («was nicht geht», soweit nicht echte Einschränkung/Sicherheit).
+- **Keine Vergleiche mit Drittprojekten:** andere Backup-Tools oder Desktop-Apps nie als Abgrenzung oder Benchmark nennen.
+- **Alltagssprache ohne Kunstwörter:** verständliche Begriffe statt interner Kürzel oder Kunstwörter (z. B. kein `MVP`, `secret-free`, `zero-knowledge`).
+- **Ehrliche Datenschutz-Hinweise:** klar unterscheiden zwischen Geheimnissen (Passwörter/Tokens bleiben im Passwortspeicher) und sichtbaren Metadaten wie Pfaden oder Hostnamen (z. B. in Logs oder Diagnose-Exporten).
 
 ### Secrets
 

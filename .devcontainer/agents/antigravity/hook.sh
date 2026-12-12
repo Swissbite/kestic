@@ -13,6 +13,8 @@ payload="$(cat || true)"
 
 case "${1:-}" in
     pre-invocation)
+        mkdir -p "$STATE_DIR"
+        date +%s > "$STATE_DIR/invoked"
         # Only start a new turn when coming out of idle (or on first turn), so
         # intermediate model calls inside one turn do not advance the turn
         # timestamp past a maintainer comment posted mid-turn.

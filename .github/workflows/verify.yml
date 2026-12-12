@@ -4,13 +4,13 @@
 name: Verify
 
 on:
-  # Pushes to an integration branch m<n> (story merges, syncs from main) save the
-  # build cache in that branch's scope, so every pull request into m<n> starts
-  # warm instead of building all dependencies anew.
+  # Pushes to an integration branch (next-release or m<n>) save the build cache
+  # in that branch's scope, so every pull request into it starts warm instead of
+  # building all dependencies anew.
   push:
-    branches: [main, "m[0-9]", "m[0-9][0-9]"]
+    branches: [main, next-release, "m[0-9]", "m[0-9][0-9]"]
   pull_request:
-    branches: [main, "m[0-9]", "m[0-9][0-9]"]
+    branches: [main, next-release, "m[0-9]", "m[0-9][0-9]"]
   workflow_dispatch:
   # After the weekly CI image rebuild on main (ci-image.yml): builds the cache
   # of the new week, so the first pull request of the week starts warm.
@@ -21,8 +21,8 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  # Only pull request runs give way to a newer commit; a push run on main or m<n>
-  # finishes, since it saves the cache that the pull requests restore.
+  # Only pull request runs give way to a newer commit; a push run on main or an
+  # integration branch finishes, since it saves the cache that PRs restore.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:

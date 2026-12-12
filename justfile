@@ -36,6 +36,8 @@ _static-checks:
     scripts/test-check-file-sizes.sh
     scripts/check-qml-tokens.sh
     scripts/test-check-qml-tokens.sh
+    scripts/check-guardrails.sh
+    scripts/test-check-guardrails.sh
     scripts/test-smoke-gallery.sh
     scripts/test-verify-parallel.sh
     scripts/test-clazy.sh
@@ -45,6 +47,8 @@ _static-checks:
     reuse lint
     .github/scripts/check-hidden-unicode.sh
     .github/scripts/test-check-hidden-unicode.sh
+    .github/scripts/check-workflow-shells.sh
+    .github/scripts/test-check-workflow-shells.sh
     .devcontainer/test-gh-wrapper.sh
     .devcontainer/test-kestic-agent-watch.sh
     .devcontainer/test-kestic-agent-token.sh
