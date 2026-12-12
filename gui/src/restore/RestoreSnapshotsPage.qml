@@ -413,7 +413,7 @@ Kirigami.ScrollablePage {
                 Kirigami.Action {
                     objectName: "restoreSnapshotsHelpAction"
                     icon.name: "help-contents-symbolic"
-                    visible: appBackend.restore_snapshots_error_kind !== ""
+                    visible: page.group === "" && appBackend.restore_snapshots_error_kind !== ""
                     text: Texts.label("help")
                     onTriggered: rootWindow.openHelpForErrorKind(appBackend.restore_snapshots_error_kind)
                 }

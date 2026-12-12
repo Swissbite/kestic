@@ -459,10 +459,10 @@ void run_slow_edits_scene(QQuickWindow* window, QObject* backend,
         case 5: {
             QElapsedTimer took;
             took.start();
-            QMetaObject::invokeMethod(backend, "loadBackupSnapshots", Q_ARG(QString, bid));
+            QMetaObject::invokeMethod(backend, "loadRestoreSnapshots", Q_ARG(QString, bid));
             if (took.elapsed() >= 100) {
                 poll->stop();
-                smoke_fail("M6", 76, QStringLiteral("(a) loadBackupSnapshots kept the main thread for %1 ms").arg(took.elapsed()));
+                smoke_fail("M6", 76, QStringLiteral("(a) loadRestoreSnapshots kept the main thread for %1 ms").arg(took.elapsed()));
             }
             break;
         }
@@ -506,7 +506,7 @@ void run_slow_edits_scene(QQuickWindow* window, QObject* backend,
             const bool arrived = role_value(model_named(window, "backupsModel"), 0, "name").toString() == QLatin1String("Renamed Documents")
                 && backend->property("default_overdue_threshold").toInt() == 5
                 && !backend->property("selected_run_title").toString().isEmpty()
-                && !backend->property("snapshots_loading").toBool()
+                && !backend->property("restore_snapshots_loading").toBool()
                 && drives_loading && !drives_loading->isVisible();
             if (!arrived) {
                 return;
@@ -577,10 +577,10 @@ void run_slow_order_scene(QQuickWindow* window, QObject* backend,
             QMetaObject::invokeMethod(backend, "loadRunDetail", Q_ARG(QString, run_b));
             break;
         case 2:
-            QMetaObject::invokeMethod(backend, "loadBackupSnapshots", Q_ARG(QString, backup_a));
+            QMetaObject::invokeMethod(backend, "loadRestoreSnapshots", Q_ARG(QString, backup_a));
             break;
         case 3:
-            QMetaObject::invokeMethod(backend, "loadBackupSnapshots", Q_ARG(QString, backup_b));
+            QMetaObject::invokeMethod(backend, "loadRestoreSnapshots", Q_ARG(QString, backup_b));
             break;
         case 4:
             QMetaObject::invokeMethod(backend, "renameBackup", Q_ARG(QString, backup_a), Q_ARG(QString, QStringLiteral("Renamed A")));
@@ -602,8 +602,8 @@ void run_slow_order_scene(QQuickWindow* window, QObject* backend,
             const QString shown_run = backend->property("selected_run_id").toString();
             SMOKE_CHECK("M6", 12190, shown_run == run_b,
                 QStringLiteral("(b) the detail of run %1 shows instead of run B").arg(shown_run));
-            const QString shown_list = backend->property("snapshots_backup_id").toString();
-            SMOKE_CHECK2("M6", 12191, shown_list == backup_b, !backend->property("snapshots_loading").toBool(),
+            const QString shown_list = backend->property("restore_snapshots_backup_id").toString();
+            SMOKE_CHECK2("M6", 12191, shown_list == backup_b, !backend->property("restore_snapshots_loading").toBool(),
                 QStringLiteral("(b) the snapshot list of %1 shows instead of backup B").arg(shown_list));
             const int row = row_of(window, "backupsModel", "backupId", backup_a);
             const QString name = role_value(model_named(window, "backupsModel"), row, "name").toString();

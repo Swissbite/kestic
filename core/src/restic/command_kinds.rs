@@ -269,11 +269,6 @@ pub const COMMAND_SITES: &[CommandSite] = &[
         action_object_name: "restoreShowCommandAction",
     },
     CommandSite {
-        kind: CommandKind::Snapshots,
-        qml_file: "backup/BackupSnapshotsPage.qml",
-        action_object_name: "backupSnapshotsShowCommandAction",
-    },
-    CommandSite {
         kind: CommandKind::Ls,
         qml_file: "restore/RestoreBrowsePage.qml",
         action_object_name: "restoreBrowseShowCommandAction",

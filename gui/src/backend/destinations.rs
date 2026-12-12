@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Destination CRUD, connection testing, password updates, unlocking, snapshot loading and
+//! Destination CRUD, connection testing, password updates, unlocking and
 //! taking backups over from a destination for [`super::qobject::KesticApp`].
 
 use super::daemon_call::Lane;
@@ -51,10 +51,6 @@ use kestic_i18n::codes::{
 use kestic_i18n::messages::{self, Message};
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
-use std::sync::atomic::{AtomicU64, Ordering};
-
-/// How many snapshot lists the window has asked for; a list answers the latest one only.
-static SNAPSHOTS_ASKED: AtomicU64 = AtomicU64::new(0);
 
 fn sftp_not_writable_override<T, E>(
     result: &Result<Result<T, E>, String>,
@@ -914,43 +910,6 @@ impl qobject::KesticApp {
                 (true, String::new())
             },
         )
-    }
-
-    /// Loads the snapshot list of `backup_id`; `snapshotsUpdated` tells QML when it is there.
-    pub(super) fn load_backup_snapshots(mut self: Pin<&mut Self>, backup_id: &QString) {
-        self.as_mut().set_snapshots_loading(true);
-        self.as_mut().set_snapshots_error(QString::from(""));
-        self.as_mut().set_snapshots_error_kind(QString::default());
-        let b_id = backup_id.to_string();
-        let wanted = b_id.clone();
-        let asked = SNAPSHOTS_ASKED.fetch_add(1, Ordering::SeqCst) + 1;
-        self.call_daemon(
-            // A stale reply is dropped (below), so the requests need no order of their own.
-            Lane::Alone,
-            move |client| client.list_backup_snapshots(&b_id),
-            move |mut app, listed| {
-                // Only the list asked for last is shown, whichever backup the earlier ones were for.
-                if SNAPSHOTS_ASKED.load(Ordering::SeqCst) != asked {
-                    return;
-                }
-                let (dto, error, error_kind) = match listed {
-                    Ok(Ok(dto)) => {
-                        let error = dto.current_error.clone().unwrap_or_default();
-                        let kind = dto.current_error_kind.map_or("", |k| k.as_str());
-                        (Some(dto), error, kind)
-                    }
-                    Ok(Err(err)) => (None, dbus_error_text(&err), ""),
-                    Err(_) => (None, daemon_unavailable_text(), ""),
-                };
-                shared_state().lock_unpoisoned().snapshots = dto;
-                app.as_mut().set_snapshots_loading(false);
-                app.as_mut().set_snapshots_error(QString::from(&error));
-                app.as_mut()
-                    .set_snapshots_error_kind(QString::from(error_kind));
-                app.as_mut().set_snapshots_backup_id(QString::from(&wanted));
-                app.as_mut().snapshots_updated();
-            },
-        );
     }
 }
 

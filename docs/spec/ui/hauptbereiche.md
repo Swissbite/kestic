@@ -40,7 +40,7 @@ Aufbau Liste (linke Spalte, ohne Kopfleistentitel):
 
 Aufbau Detail (rechte Spalte), Titel «Persönlicher Ordner» im Breadcrumb, Aktionen in der Kopfzeile der Spalte `[▶ Jetzt sichern]` `[⏸ Pausieren ▾]` `⋮` («Jetzt sichern» nur dort, nicht zusätzlich im Inhalt):
 - Statuszeile «Gesichert · vor 2 Stunden · 312 MB neu»; darunter «Nächstes Backup morgen um 12:00 · nur am Strom und mit Netzwerk».
-- Abschnitt **Snapshots:** «Heute 12:00 · 312 MB neu ›», «Gestern 12:00 · 45 MB neu ›», «Alle 46 Snapshots anzeigen ›» (§8.12).
+- Abschnitt **Snapshots:** «Heute 12:00 · 312 MB neu ›», «Gestern 12:00 · 45 MB neu ›», «Alle 46 Snapshots anzeigen ›» (wechselt direkt in den Tab **Wiederherstellen** mit vorausgewähltem Backup und geöffneter Snapshot-Liste, §7.6 und §8.12; keine eigene doppelte Snapshot-Liste unter «Backups»).
 - Abschnitt **Einstellungen** (je Zeile Wert + `›`): Quelle «~ (Ordner)» (§8.10) · Ausschluss-Regeln «3 Ordner, 2 Vorlagen» (§7.3) · Zeitplan «täglich 12:00 · am Strom, mit Netzwerk» (§7.4) · Aufbewahrung «7 tägliche, 4 wöchentliche, 12 monatliche» (§7.5) · Ziel «NAS (REST-Server)» (§8.8) · «Gesamte Konfiguration anzeigen» (§8.11).
 - **Gefahrenbereich** (FR-48, P3; EN «Danger Zone»): abgesetzter Abschnitt am Seitenende mit negativem Hintergrund, `[Backup komplett löschen…]`; nie im `⋮`-Menü.
 

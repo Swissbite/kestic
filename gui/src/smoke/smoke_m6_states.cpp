@@ -139,9 +139,12 @@ int empty_snapshots_checks(QQuickWindow* w, const QString&, const QString& out_p
     QMetaObject::invokeMethod(w, "openBackupDetailById", Q_ARG(QVariant, backup));
     CHECK(15119, wait_until([&] { return lookup(w, "backupDetailPage") != nullptr && !pages_moving(w); }, 5000),
           "the backup detail did not open");
-    const QVariant name = eval(w, QStringLiteral("backupNameOf(\"%1\")").arg(backup));
-    QMetaObject::invokeMethod(w, "openBackupSnapshotsPage", Q_ARG(QVariant, backup), Q_ARG(QVariant, name));
-    QQuickItem* placeholder = wait_for_placeholder(w, "snapshotsEmptyPlaceholder");
+    QQuickItem* show_btn = lookup(w, "showSnapshotsButton");
+    CHECK(15150, show_btn != nullptr && click_ui_item(w, show_btn, "Show All Snapshots"),
+          "(c) clicking Show All Snapshots failed");
+    CHECK(15151, wait_until([&] { return w->property("activeTab").toInt() == 4; }, 5000),
+          "(c) Show All Snapshots did not switch to the Restore tab");
+    QQuickItem* placeholder = wait_for_placeholder(w, "restoreSnapshotsEmpty");
     CHECK(15112, placeholder != nullptr, "(c) the empty snapshot list shows no placeholder");
     QQuickItem* button = placeholder_button(placeholder);
     CHECK(15113, button != nullptr, "(c) the placeholder of the snapshot list has no button");
@@ -150,27 +153,9 @@ int empty_snapshots_checks(QQuickWindow* w, const QString&, const QString& out_p
     CHECK(15115, button->isEnabled(), "(c) «Back Up Now» is locked");
     CHECK_RC(shot(w, out_path, 15116));
 
-    // The same backup in the restore area.
-    QMetaObject::invokeMethod(w, "openRestoreSnapshots", Q_ARG(QVariant, backup));
-    QQuickItem* restore_placeholder = wait_for_placeholder(w, "restoreSnapshotsEmpty");
-    CHECK(15150, restore_placeholder != nullptr, "(c) the empty snapshot list of the restore area shows no placeholder");
-    QQuickItem* restore_button = placeholder_button(restore_placeholder);
-    CHECK(15151, restore_button != nullptr, "(c) the placeholder of the restore area has no button");
-    CHECK_EQ(15152, restore_button->property("text").toString(),
-             eval(w, QStringLiteral("Texts.label('back_up_now')")).toString(),
-             "(c) the button of the restore area's empty snapshot list");
-    CHECK_RC(shot(w, other_shot(out_path, "empty-snapshots", "empty-snapshots-restore"), 15153));
-    QMetaObject::invokeMethod(w, "openBackupDetailById", Q_ARG(QVariant, backup));
-    CHECK(15154, wait_until([&] { return lookup(w, "backupDetailPage") != nullptr && !pages_moving(w); }, 5000),
-          "the backup detail did not open again");
-    QMetaObject::invokeMethod(w, "openBackupSnapshotsPage", Q_ARG(QVariant, backup), Q_ARG(QVariant, name));
-    placeholder = wait_for_placeholder(w, "snapshotsEmptyPlaceholder");
-    CHECK(15155, placeholder != nullptr, "(c) the empty snapshot list did not open again");
-    button = placeholder_button(placeholder);
-    CHECK(15156, button != nullptr, "(c) the placeholder of the snapshot list lost its button");
     CHECK(15117, click_ui_item(w, button, "Back Up Now"), "click on «Back Up Now» failed");
     // The test holds the run, so it stays active. Kirigami hides the button of a placeholder whose
-    // action is disabled, so neither list offers «Back Up Now» while the run is active.
+    // action is disabled, so the list does not offer «Back Up Now» while the run is active.
     QObject* action = placeholder->property("helpfulAction").value<QObject*>();
     CHECK(15118, action != nullptr, "(c) the placeholder of the snapshot list lost its action");
     CHECK(15157, wait_until([&] { return !action->property("enabled").toBool(); }, 30000),
@@ -180,17 +165,6 @@ int empty_snapshots_checks(QQuickWindow* w, const QString&, const QString& out_p
     CHECK(15170, !placeholder->property("explanation").toString().isEmpty(),
           "(c) the snapshot list does not say why «Back Up Now» is missing during the run");
     CHECK_RC(shot(w, other_shot(out_path, "empty-snapshots", "empty-snapshots-running"), 15172));
-    QMetaObject::invokeMethod(w, "openRestoreSnapshots", Q_ARG(QVariant, backup));
-    restore_placeholder = wait_for_placeholder(w, "restoreSnapshotsEmpty");
-    CHECK(15159, restore_placeholder != nullptr, "(c) the restore area's empty snapshot list did not open again");
-    QObject* restore_action = restore_placeholder->property("helpfulAction").value<QObject*>();
-    CHECK(15167, restore_action != nullptr, "(c) the placeholder of the restore area lost its action");
-    CHECK(15168, !restore_action->property("enabled").toBool(),
-          "(c) «Back Up Now» of the restore area stays enabled while the run is active");
-    CHECK(15169, placeholder_button(restore_placeholder) == nullptr,
-          "(c) the restore area offers «Back Up Now» during the run");
-    CHECK(15171, !restore_placeholder->property("explanation").toString().isEmpty(),
-          "(c) the restore area does not say why «Back Up Now» is missing during the run");
     return 0;
 }
 
@@ -889,20 +863,7 @@ void run_m6_49_show_command_scene(QQuickWindow* window, QObject* backend,
     QMetaObject::invokeMethod(window, "popSubPage");
     QMetaObject::invokeMethod(window, "popSubPage");
 
-    // 4. BackupSnapshotsPage: `snapshots`.
-    QMetaObject::invokeMethod(window, "openBackupSnapshotsPage",
-        Q_ARG(QVariant, backup_id), Q_ARG(QVariant, QStringLiteral("Docs")));
-    QObject* snap_action = nullptr;
-    SMOKE_CHECK("M6", 17727, wait_until([&] {
-        finish_incubation(window);
-        snap_action = window->findChild<QObject*>(QStringLiteral("backupSnapshotsShowCommandAction"));
-        return snap_action != nullptr && !pages_moving(window);
-    }, 10000), "backupSnapshotsShowCommandAction missing");
-    trigger_and_check(17728, 17729, 17730, snap_action, "trigger", { QStringLiteral(" snapshots") },
-        "backupSnapshotsShowCommandAction");
-    QMetaObject::invokeMethod(window, "popSubPage");
-
-    // 5. Restore pages (`RestoreSnapshotsPage`, `RestoreBrowsePage`,
+    // 4. Restore pages (`RestoreSnapshotsPage`, `RestoreBrowsePage`,
     //    `RestoreSearchPage`, `RestoreComparePage`) and `RestoreDialog`.
     a11y::switch_tab(window, 4);
     SMOKE_CHECK("M6", 17731, wait_until([&] {

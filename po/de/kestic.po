@@ -535,8 +535,8 @@ msgstr "Keine Dateistatistiken für diesen Lauf verfügbar."
 msgid "%1 · Exit code %2 · %3"
 msgstr "%1 · Beendet mit Code %2 · %3"
 
-#: gui/src/backend/schedules.rs:526 gui/src/backup/BackupSnapshotsPage.qml:64
-#: gui/src/window/MainHeaderArea.qml:35 gui/src/window/MainHeaderArea.qml:49
+#: gui/src/backend/schedules.rs:526 gui/src/window/MainHeaderArea.qml:35
+#: gui/src/window/MainHeaderArea.qml:49
 msgid "Retry"
 msgstr "Erneut versuchen"
 
@@ -606,10 +606,6 @@ msgstr "Lokaler Ordner"
 #: gui/src/wizard/AddDestinationWizard.qml:198 gui/src/wizard/NewBackupWizard.qml:497
 msgid "REST Server"
 msgstr "REST-Server"
-
-#: gui/src/backup/snapshots_model.rs:71
-msgid "Current destination (%1)"
-msgstr "Aktuelles Ziel (%1)"
 
 #: gui/src/ui_texts.rs
 msgid "Earlier snapshots on ‘%1’"
@@ -1440,7 +1436,6 @@ msgstr "Speichern"
 #: gui/src/backup/BackupPreviewPage.qml:173 gui/src/backup/BackupReassignPage.qml:46
 #: gui/src/backup/BackupRetentionPage.qml:376
 #: gui/src/backup/BackupScheduleEditPage.qml:308
-#: gui/src/backup/BackupSnapshotsPage.qml:42
 #: gui/src/backup/BackupSourceEditPage.qml:119
 #: gui/src/destination/DestinationEditPage.qml:151
 #: gui/src/destination/DestinationMaintenancePage.qml:270
@@ -2359,10 +2354,6 @@ msgstr ""
 #: gui/src/backup/BackupScheduleEditPage.qml:625
 msgid "Next 3 Scheduled Runs"
 msgstr "Nächste 3 geplante Läufe"
-
-#: gui/src/backup/BackupSnapshotsPage.qml:12
-msgid "Snapshots · %1"
-msgstr "Snapshots · %1"
 
 #: gui/src/ui_texts.rs
 msgid "Refresh"
@@ -3619,11 +3610,6 @@ msgid "Backed up – except %1 file that Kestic could not read."
 msgid_plural "Backed up – except %1 files that Kestic could not read."
 msgstr[0] "Gesichert – bis auf %1 Datei, die Kestic nicht lesen durfte."
 msgstr[1] "Gesichert – bis auf %1 Dateien, die Kestic nicht lesen durfte."
-
-msgid "%1 file · %2"
-msgid_plural "%1 files · %2"
-msgstr[0] "%1 Datei · %2"
-msgstr[1] "%1 Dateien · %2"
 
 msgid "%1 stale lock removed."
 msgid_plural "%1 stale locks removed."

@@ -47,7 +47,7 @@ flowchart LR
   BD --> AR[Ausschluss-Regeln] --> AV["Vorschau (Dry-Run)"]
   BD --> ZP[Zeitplan und Laufbedingungen]
   BD --> AB[Aufbewahrung] --> FV["Vorschau (forget --dry-run)"]
-  BD --> BS["Snapshots §8.12"] --> SN
+  BD -. "Alle Snapshots (Tab-Wechsel)" .-> SN
   BD --> ZW["Ziel → Backup einem anderen Ziel zuweisen §8.8"]
   BD --> GK["Gesamte Konfiguration §8.11"]
   BD --> GB["Gefahrenbereich (Abschnitt am Seitenende, P3)"]

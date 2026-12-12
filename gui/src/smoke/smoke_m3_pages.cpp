@@ -214,8 +214,10 @@ int scenario_all_pages(const Ctx& c) {
     }
 
     CHECK(4960, open_detail(w, bid), "backupDetailPage did not open");
-    QMetaObject::invokeMethod(w, "openBackupSnapshotsPage", Q_ARG(QVariant, bid), Q_ARG(QVariant, bname));
-    CHECK(4961, page_visible(w, "backupSnapshotsPage"), "backupSnapshotsPage");
+    QQuickItem* snap_row = find_visual_item(w, QStringLiteral("showSnapshotsButton"));
+    CHECK(4961, snap_row && click_ui_item(w, snap_row, "showSnapshotsButton")
+        && page_visible(w, "restoreSnapshotsPage") && w->property("activeTab").toInt() == 4,
+        "restoreSnapshotsPage via showSnapshotsButton");
     M3_RECORD(4962, 4914, 4990, dump, QStringLiteral("backup-snapshots"), w, "snapshots");
 
     struct DestPage {
