@@ -20,7 +20,7 @@ fn sample_backup() -> Backup {
 
 fn progress_of(run: &Run, percent_done: f64) -> ActiveRunProgressDto {
     ActiveRunProgressDto {
-        run_id: run.id.as_str().to_string(),
+        run_id: run.id().as_str().to_string(),
         kind: Default::default(),
         backup_id: None,
         backup_name: String::new(),
@@ -42,16 +42,20 @@ fn m4_s05_restore_progress_survives_a_state_refresh_beside_a_backup() {
     let clock = kestic_core::clock::FakeClock::new(datetime!(2026-11-23 12:00:00 UTC));
     let backup_run = |status| {
         let mut run = Run::new_backup(&clock, &sample_backup()).expect("run");
-        run.status = status;
+        if status == RunStatus::Ok {
+            run.finish_ok(&clock, Some(0)).expect("ok");
+        }
         run
     };
-    let mut restore = Run::new_restore(&clock, sample_backup().destination_id, None).expect("run");
-    restore.status = RunStatus::Running;
+    let restore = Run::new_restore(&clock, sample_backup().destination_id, None).expect("run");
     let running_backup = backup_run(RunStatus::Running);
     let ended = backup_run(RunStatus::Ok);
     let mut progress = HashMap::from([
-        (restore.id.as_str().to_string(), progress_of(&restore, 40.0)),
-        (ended.id.as_str().to_string(), progress_of(&ended, 100.0)),
+        (
+            restore.id().as_str().to_string(),
+            progress_of(&restore, 40.0),
+        ),
+        (ended.id().as_str().to_string(), progress_of(&ended, 100.0)),
     ]);
 
     retain_active_progress(
@@ -62,16 +66,16 @@ fn m4_s05_restore_progress_survives_a_state_refresh_beside_a_backup() {
     );
 
     assert_eq!(
-        progress.get(restore.id.as_str()).map(|p| p.percent_done),
+        progress.get(restore.id().as_str()).map(|p| p.percent_done),
         Some(40.0),
         "(a)"
     );
     assert_eq!(
         progress
-            .get(running_backup.id.as_str())
+            .get(running_backup.id().as_str())
             .map(|p| p.percent_done),
         Some(5.0),
         "(b)"
     );
-    assert!(!progress.contains_key(ended.id.as_str()), "(c)");
+    assert!(!progress.contains_key(ended.id().as_str()), "(c)");
 }

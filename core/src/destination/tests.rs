@@ -4,12 +4,63 @@
 //! Unit tests of `destination`: connection test time limits, early stops and probe output.
 
 use super::*;
+use crate::destination::credentials::BackendCredentials;
 use crate::destination::generic::EnvVar;
+use crate::destination::known_hosts::{ChangedHostKey, HostKeyError, ScannedHostKey};
+use crate::destination::sftp::{KnownHostsPaths, SshFailure};
+use crate::model::{Destination, DestinationId, DestinationKind};
+use crate::provider::ResolvedRestic;
+use crate::restic::{ResticFailureKind, ResticRuntime};
+use crate::secrets::{SecretError, SecretKind, SecretStore, SecretValue};
 use kestic_test_support::password::{assert_no_secret, strong_password};
+use kestic_test_support::restic_versions::{VersionDependent, all as restic_binaries_all};
 use kestic_test_support::runtime_dir::private_runtime_dir;
 use std::fs;
+use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+fn fake_resolved(binary: PathBuf) -> ResolvedRestic {
+    ResolvedRestic {
+        binary,
+        version: semver::Version::new(0, 18, 0),
+    }
+}
+
+fn test_runtime<'a>(
+    resolved: &'a ResolvedRestic,
+    kestic_binary: &'a Path,
+    secret_store: &'a dyn SecretStore,
+    clock: &'a dyn crate::clock::Clock,
+    runtime_dir: Option<&'a Path>,
+) -> ResticRuntime<'a> {
+    ResticRuntime {
+        resolved,
+        kestic_binary,
+        secret_store,
+        clock,
+        cache_dir: None,
+        runtime_dir,
+        ssh_config: None,
+    }
+}
+
+fn probe_with_timeout<'a>(
+    resolved: &'a ResolvedRestic,
+    kestic_binary: &'a Path,
+    secret_store: &'a dyn SecretStore,
+    clock: &'a dyn crate::clock::Clock,
+    runtime_dir: Option<&'a Path>,
+    timeout: Duration,
+) -> ProbeRuntime<'a> {
+    let runtime = test_runtime(resolved, kestic_binary, secret_store, clock, runtime_dir);
+    ProbeRuntime {
+        timeout: Some(timeout),
+        ..ProbeRuntime::connection_test(&runtime)
+    }
+}
 
 #[test]
 fn retry_duration_is_not_read_as_http_status() {
@@ -132,10 +183,7 @@ fn connection_test_kills_restic_that_ignores_sigterm() {
             pid_file.display()
         ),
     );
-    let resolved = ResolvedRestic {
-        binary: script,
-        version: semver::Version::new(0, 18, 0),
-    };
+    let resolved = fake_resolved(script);
     let dest = Destination::new(
         "Stubborn",
         DestinationKind::Local {
@@ -147,23 +195,20 @@ fn connection_test_kills_restic_that_ignores_sigterm() {
     let helper = dir.path().join("kestic");
     let started = std::time::Instant::now();
 
+    let store = crate::secrets::InMemorySecretStore::default();
     let res = run_with_temp_repo_password_file(
         &dest,
         mode_subcommand(DestinationSetupMode::ConnectExisting),
         &SecretValue::from_str_secret(strong_password()),
         &BackendCredentials::none(),
-        ProbeRuntime {
-            resolved: &resolved,
-            kestic_binary: &helper,
-            clock: &clock,
-            cache_dir: None,
-            runtime_dir: Some(private_runtime_dir()),
-            timeout: Some(Duration::from_secs(1)),
-            stop_on_unreachable: true,
-            host_key_checked: false,
-            max_stdout_bytes: None,
-            ssh_config: None,
-        },
+        probe_with_timeout(
+            &resolved,
+            &helper,
+            &store,
+            &clock,
+            Some(private_runtime_dir()),
+            Duration::from_secs(1),
+        ),
     );
 
     assert!(
@@ -196,10 +241,7 @@ fn connection_test_stops_processes_below_restic() {
             pid_file.display()
         ),
     );
-    let resolved = ResolvedRestic {
-        binary: script,
-        version: semver::Version::new(0, 18, 0),
-    };
+    let resolved = fake_resolved(script);
     let dest = Destination::new(
         "Wrapped",
         DestinationKind::Local {
@@ -211,23 +253,20 @@ fn connection_test_stops_processes_below_restic() {
     let helper = dir.path().join("kestic");
     let started = std::time::Instant::now();
 
+    let store = crate::secrets::InMemorySecretStore::default();
     let res = run_with_temp_repo_password_file(
         &dest,
         mode_subcommand(DestinationSetupMode::ConnectExisting),
         &SecretValue::from_str_secret(strong_password()),
         &BackendCredentials::none(),
-        ProbeRuntime {
-            resolved: &resolved,
-            kestic_binary: &helper,
-            clock: &clock,
-            cache_dir: None,
-            runtime_dir: Some(private_runtime_dir()),
-            timeout: Some(Duration::from_secs(1)),
-            stop_on_unreachable: true,
-            host_key_checked: false,
-            max_stdout_bytes: None,
-            ssh_config: None,
-        },
+        probe_with_timeout(
+            &resolved,
+            &helper,
+            &store,
+            &clock,
+            Some(private_runtime_dir()),
+            Duration::from_secs(1),
+        ),
     );
 
     assert!(
@@ -260,10 +299,7 @@ fn connection_test_does_not_wait_for_output_held_after_restic_ended() {
             pid_file.display()
         ),
     );
-    let resolved = ResolvedRestic {
-        binary: script,
-        version: semver::Version::new(0, 18, 0),
-    };
+    let resolved = fake_resolved(script);
     let dest = Destination::new(
         "Lingering",
         DestinationKind::Local {
@@ -275,23 +311,20 @@ fn connection_test_does_not_wait_for_output_held_after_restic_ended() {
     let helper = dir.path().join("kestic");
     let started = std::time::Instant::now();
 
+    let store = crate::secrets::InMemorySecretStore::default();
     let res = run_with_temp_repo_password_file(
         &dest,
         mode_subcommand(DestinationSetupMode::ConnectExisting),
         &SecretValue::from_str_secret(strong_password()),
         &BackendCredentials::none(),
-        ProbeRuntime {
-            resolved: &resolved,
-            kestic_binary: &helper,
-            clock: &clock,
-            cache_dir: None,
-            runtime_dir: Some(private_runtime_dir()),
-            timeout: Some(Duration::from_secs(1)),
-            stop_on_unreachable: true,
-            host_key_checked: false,
-            max_stdout_bytes: None,
-            ssh_config: None,
-        },
+        probe_with_timeout(
+            &resolved,
+            &helper,
+            &store,
+            &clock,
+            Some(private_runtime_dir()),
+            Duration::from_secs(1),
+        ),
     );
 
     assert!(
@@ -327,10 +360,7 @@ fn connection_test_kills_left_behind_group_member_after_early_exit() {
             pid_file.display(),
         ),
     );
-    let resolved = ResolvedRestic {
-        binary: script,
-        version: semver::Version::new(0, 18, 0),
-    };
+    let resolved = fake_resolved(script);
     let dest = Destination::new(
         "EarlyExit",
         DestinationKind::Local {
@@ -341,23 +371,20 @@ fn connection_test_kills_left_behind_group_member_after_early_exit() {
     let clock = crate::clock::FakeClock::new(time::macros::datetime!(2026-12-01 10:00 UTC));
     let helper = dir.path().join("kestic");
 
+    let store = crate::secrets::InMemorySecretStore::default();
     let res = run_with_temp_repo_password_file(
         &dest,
         mode_subcommand(DestinationSetupMode::ConnectExisting),
         &SecretValue::from_str_secret(strong_password()),
         &BackendCredentials::none(),
-        ProbeRuntime {
-            resolved: &resolved,
-            kestic_binary: &helper,
-            clock: &clock,
-            cache_dir: None,
-            runtime_dir: Some(private_runtime_dir()),
-            timeout: Some(Duration::from_millis(200)),
-            stop_on_unreachable: true,
-            host_key_checked: false,
-            max_stdout_bytes: None,
-            ssh_config: None,
-        },
+        probe_with_timeout(
+            &resolved,
+            &helper,
+            &store,
+            &clock,
+            Some(private_runtime_dir()),
+            Duration::from_millis(200),
+        ),
     );
 
     assert!(
@@ -390,10 +417,7 @@ fn connection_test_does_not_hang_when_stdout_held_open_after_stderr_closes() {
             pid_file.display(),
         ),
     );
-    let resolved = ResolvedRestic {
-        binary: script,
-        version: semver::Version::new(0, 18, 0),
-    };
+    let resolved = fake_resolved(script);
     let dest = Destination::new(
         "StdoutHolder",
         DestinationKind::Local {
@@ -405,23 +429,20 @@ fn connection_test_does_not_hang_when_stdout_held_open_after_stderr_closes() {
     let helper = dir.path().join("kestic");
     let started = std::time::Instant::now();
 
+    let store = crate::secrets::InMemorySecretStore::default();
     let res = run_with_temp_repo_password_file(
         &dest,
         mode_subcommand(DestinationSetupMode::ConnectExisting),
         &SecretValue::from_str_secret(strong_password()),
         &BackendCredentials::none(),
-        ProbeRuntime {
-            resolved: &resolved,
-            kestic_binary: &helper,
-            clock: &clock,
-            cache_dir: None,
-            runtime_dir: Some(private_runtime_dir()),
-            timeout: Some(Duration::from_millis(200)),
-            stop_on_unreachable: true,
-            host_key_checked: false,
-            max_stdout_bytes: None,
-            ssh_config: None,
-        },
+        probe_with_timeout(
+            &resolved,
+            &helper,
+            &store,
+            &clock,
+            Some(private_runtime_dir()),
+            Duration::from_millis(200),
+        ),
     );
 
     assert!(
@@ -454,10 +475,7 @@ fn restic_preflight_waits_out_a_passing_connection_error() {
          echo '{}'\n\
          exit 0\n",
     );
-    let resolved = ResolvedRestic {
-        binary: script,
-        version: semver::Version::new(0, 18, 0),
-    };
+    let resolved = fake_resolved(script);
     let dest = Destination::new(
         "Cloud",
         DestinationKind::Generic {
@@ -491,13 +509,22 @@ fn restic_preflight_waits_out_a_passing_connection_error() {
 fn restic_preflight_passes_when_the_password_store_fails() {
     struct LockedStore;
     impl SecretStore for LockedStore {
-        fn set_secret(&self, _: &str, _: &str, _: &SecretValue) -> Result<(), SecretError> {
+        fn set_secret(
+            &self,
+            _: &DestinationId,
+            _: &SecretKind,
+            _: &SecretValue,
+        ) -> Result<(), SecretError> {
             Err(SecretError::LockedOrPromptRequired("locked".to_string()))
         }
-        fn get_secret(&self, _: &str, _: &str) -> Result<Option<SecretValue>, SecretError> {
+        fn get_secret(
+            &self,
+            _: &DestinationId,
+            _: &SecretKind,
+        ) -> Result<Option<SecretValue>, SecretError> {
             Err(SecretError::LockedOrPromptRequired("locked".to_string()))
         }
-        fn delete_secret(&self, _: &str, _: &str) -> Result<(), SecretError> {
+        fn delete_secret(&self, _: &DestinationId, _: &SecretKind) -> Result<(), SecretError> {
             Err(SecretError::LockedOrPromptRequired("locked".to_string()))
         }
     }
@@ -508,10 +535,7 @@ fn restic_preflight_passes_when_the_password_store_fails() {
         &script,
         &format!("#!/bin/sh\ntouch '{}'\nexit 1\n", marker.display()),
     );
-    let resolved = ResolvedRestic {
-        binary: script,
-        version: semver::Version::new(0, 18, 0),
-    };
+    let resolved = fake_resolved(script);
     let dest = Destination::new(
         "Cloud",
         DestinationKind::Generic {
@@ -526,15 +550,13 @@ fn restic_preflight_passes_when_the_password_store_fails() {
     .expect("destination");
     let clock = crate::clock::FakeClock::new(time::macros::datetime!(2026-12-01 10:00 UTC));
     let helper = dir.path().join("kestic");
-    let runtime = ResticRuntime {
-        resolved: &resolved,
-        kestic_binary: &helper,
-        secret_store: &LockedStore,
-        clock: &clock,
-        cache_dir: None,
-        runtime_dir: Some(private_runtime_dir()),
-        ssh_config: None,
-    };
+    let runtime = test_runtime(
+        &resolved,
+        &helper,
+        &LockedStore,
+        &clock,
+        Some(private_runtime_dir()),
+    );
 
     assert!(
         preflight_check_with_restic(&dest, &runtime).is_ok(),
@@ -560,10 +582,7 @@ fn connection_test_stops_restic_that_does_not_answer() {
             pid_file.display()
         ),
     );
-    let resolved = ResolvedRestic {
-        binary: script,
-        version: semver::Version::new(0, 18, 0),
-    };
+    let resolved = fake_resolved(script);
     let dest = Destination::new(
         "Slow",
         DestinationKind::Local {
@@ -575,23 +594,20 @@ fn connection_test_stops_restic_that_does_not_answer() {
     let helper = dir.path().join("kestic");
     let started = std::time::Instant::now();
 
+    let store = crate::secrets::InMemorySecretStore::default();
     let res = run_with_temp_repo_password_file(
         &dest,
         mode_subcommand(DestinationSetupMode::ConnectExisting),
         &SecretValue::from_str_secret(strong_password()),
         &BackendCredentials::none(),
-        ProbeRuntime {
-            resolved: &resolved,
-            kestic_binary: &helper,
-            clock: &clock,
-            cache_dir: None,
-            runtime_dir: Some(private_runtime_dir()),
-            timeout: Some(Duration::from_secs(1)),
-            stop_on_unreachable: true,
-            host_key_checked: false,
-            max_stdout_bytes: None,
-            ssh_config: None,
-        },
+        probe_with_timeout(
+            &resolved,
+            &helper,
+            &store,
+            &clock,
+            Some(private_runtime_dir()),
+            Duration::from_secs(1),
+        ),
     );
 
     assert!(
@@ -660,10 +676,7 @@ fn setup_connect_stops_early_and_init_runs_to_end() {
          sleep 3\n\
          exit 1\n",
     );
-    let resolved = ResolvedRestic {
-        binary: script,
-        version: semver::Version::new(0, 18, 0),
-    };
+    let resolved = fake_resolved(script);
     let repo = dir.path().join("repo");
     fs::create_dir(&repo).expect("repo dir");
     let dest =
@@ -724,10 +737,7 @@ fn password_update_stops_early_and_keeps_the_stored_password() {
          sleep 30\n\
          exit 1\n",
     );
-    let resolved = ResolvedRestic {
-        binary: script,
-        version: semver::Version::new(0, 18, 0),
-    };
+    let resolved = fake_resolved(script);
     let repo = dir.path().join("repo");
     fs::create_dir(&repo).expect("repo dir");
     let dest =
@@ -736,27 +746,26 @@ fn password_update_stops_early_and_keeps_the_stored_password() {
     let old_password = strong_password();
     store
         .set_secret(
-            dest.id.as_str(),
-            SECRET_KIND_REPO,
+            &dest.id,
+            &SecretKind::Repo,
             &SecretValue::from_str_secret(&old_password),
         )
         .expect("store password");
     let clock = crate::clock::FakeClock::new(time::macros::datetime!(2026-12-01 10:00 UTC));
-    let started = std::time::Instant::now();
+    let started = Instant::now();
 
     let kestic_binary = dir.path().join("kestic");
+    let runtime = test_runtime(
+        &resolved,
+        &kestic_binary,
+        &store,
+        &clock,
+        Some(private_runtime_dir()),
+    );
     let res = verify_and_update_stored_password(
         &dest,
         &SecretValue::from_str_secret(strong_password()),
-        &ResticRuntime {
-            resolved: &resolved,
-            kestic_binary: &kestic_binary,
-            secret_store: &store,
-            clock: &clock,
-            cache_dir: None,
-            runtime_dir: Some(private_runtime_dir()),
-            ssh_config: None,
-        },
+        &runtime,
     );
 
     assert!(
@@ -770,7 +779,7 @@ fn password_update_stops_early_and_keeps_the_stored_password() {
     );
     assert!(
         store
-            .get_secret(dest.id.as_str(), SECRET_KIND_REPO)
+            .get_secret(&dest.id, &SecretKind::Repo)
             .expect("read store")
             .is_some_and(|v| v.as_str().expect("utf-8") == old_password),
         "stored password unchanged"
@@ -786,10 +795,7 @@ fn connection_test_reads_on_after_a_line_that_is_no_utf8() {
         &script,
         "#!/bin/sh\nprintf '\\377\\n' >&2\nexec sleep 60\n",
     );
-    let resolved = ResolvedRestic {
-        binary: script,
-        version: semver::Version::new(0, 18, 0),
-    };
+    let resolved = fake_resolved(script);
     let dest = Destination::new(
         "Slow",
         DestinationKind::Local {
@@ -801,23 +807,20 @@ fn connection_test_reads_on_after_a_line_that_is_no_utf8() {
     let helper = dir.path().join("kestic");
     let started = std::time::Instant::now();
 
+    let store = crate::secrets::InMemorySecretStore::default();
     let res = run_with_temp_repo_password_file(
         &dest,
         mode_subcommand(DestinationSetupMode::ConnectExisting),
         &SecretValue::from_str_secret(strong_password()),
         &BackendCredentials::none(),
-        ProbeRuntime {
-            resolved: &resolved,
-            kestic_binary: &helper,
-            clock: &clock,
-            cache_dir: None,
-            runtime_dir: Some(private_runtime_dir()),
-            timeout: Some(Duration::from_secs(1)),
-            stop_on_unreachable: true,
-            host_key_checked: false,
-            max_stdout_bytes: None,
-            ssh_config: None,
-        },
+        probe_with_timeout(
+            &resolved,
+            &helper,
+            &store,
+            &clock,
+            Some(private_runtime_dir()),
+            Duration::from_secs(1),
+        ),
     );
 
     assert!(
@@ -859,23 +862,21 @@ fn probe_with_script(
     )
     .expect("destination");
     let clock = crate::clock::FakeClock::new(time::macros::datetime!(2026-12-01 10:00 UTC));
+    let store = crate::secrets::InMemorySecretStore::default();
+    let kestic_bin = work.join("kestic");
     run_with_temp_repo_password_file(
         &dest,
         mode_subcommand(DestinationSetupMode::ConnectExisting),
         &SecretValue::from_str_secret(password),
         &BackendCredentials::none(),
-        ProbeRuntime {
-            resolved: &resolved,
-            kestic_binary: &work.join("kestic"),
-            clock: &clock,
-            cache_dir: None,
+        probe_with_timeout(
+            &resolved,
+            &kestic_bin,
+            &store,
+            &clock,
             runtime_dir,
-            timeout: Some(Duration::from_secs(1)),
-            stop_on_unreachable: true,
-            host_key_checked: false,
-            max_stdout_bytes: None,
-            ssh_config: None,
-        },
+            Duration::from_secs(1),
+        ),
     )
 }
 
@@ -1044,10 +1045,7 @@ fn uncheckable_host_key() {
     .expect("config");
     let script = dir.path().join("restic");
     kestic_test_support::tools::write_executable(&script, "#!/bin/sh\nexit 0\n");
-    let resolved = ResolvedRestic {
-        binary: script,
-        version: semver::Version::new(0, 18, 0),
-    };
+    let resolved = fake_resolved(script);
     let dest = Destination::new(
         "Behind",
         DestinationKind::Sftp {
@@ -1242,10 +1240,7 @@ fn abort_on_conclusive_retry_error_does_not_wait_for_lingering_stdout_and_kills_
             pid_file.display(),
         ),
     );
-    let resolved = ResolvedRestic {
-        binary: script,
-        version: semver::Version::new(0, 18, 0),
-    };
+    let resolved = fake_resolved(script);
     let dest = Destination::new(
         "AbortHang",
         DestinationKind::Local {
@@ -1257,23 +1252,20 @@ fn abort_on_conclusive_retry_error_does_not_wait_for_lingering_stdout_and_kills_
     let helper = dir.path().join("kestic");
     let started = std::time::Instant::now();
 
+    let store = crate::secrets::InMemorySecretStore::default();
     let out = run_with_temp_repo_password_file(
         &dest,
         mode_subcommand(DestinationSetupMode::ConnectExisting),
         &SecretValue::from_str_secret(strong_password()),
         &BackendCredentials::none(),
-        ProbeRuntime {
-            resolved: &resolved,
-            kestic_binary: &helper,
-            clock: &clock,
-            cache_dir: None,
-            runtime_dir: Some(private_runtime_dir()),
-            timeout: Some(Duration::from_secs(10)),
-            stop_on_unreachable: true,
-            host_key_checked: false,
-            max_stdout_bytes: None,
-            ssh_config: None,
-        },
+        probe_with_timeout(
+            &resolved,
+            &helper,
+            &store,
+            &clock,
+            Some(private_runtime_dir()),
+            Duration::from_secs(10),
+        ),
     )
     .expect("abort should return conclusive probe output");
 
@@ -1288,4 +1280,186 @@ fn abort_on_conclusive_retry_error_does_not_wait_for_lingering_stdout_and_kills_
         process_ends(pid.trim()),
         "grandchild must be killed after abort"
     );
+}
+
+fn run_mock_dump(script_body: &str, max_bytes: u64) -> (Vec<u8>, Duration) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let script = dir.path().join("restic");
+    kestic_test_support::tools::write_executable(&script, script_body);
+    let resolved = fake_resolved(script);
+    let dest = Destination::new(
+        "OversizedDump",
+        DestinationKind::Local {
+            path: dir.path().to_path_buf(),
+        },
+    )
+    .expect("destination");
+    let clock = crate::clock::FakeClock::new(time::macros::datetime!(2026-12-01 10:00 UTC));
+    let helper = dir.path().join("kestic");
+    let store = crate::secrets::InMemorySecretStore::default();
+    let runtime = ResticRuntime {
+        resolved: &resolved,
+        kestic_binary: &helper,
+        secret_store: &store,
+        clock: &clock,
+        cache_dir: None,
+        runtime_dir: Some(private_runtime_dir()),
+        ssh_config: None,
+    };
+    let started = Instant::now();
+    let bytes = dump_with_password_delivery(
+        &dest,
+        vec![
+            "dump".to_string(),
+            "snap".to_string(),
+            "/kestic-meta.json".to_string(),
+        ],
+        &SecretValue::from_str_secret(strong_password()),
+        &BackendCredentials::none(),
+        &runtime,
+        max_bytes,
+        false,
+    )
+    .expect("dump succeeds once max_bytes + 1 is captured");
+    (bytes, started.elapsed())
+}
+
+/// AC-M7-470-2 (b): `dump_with_password_delivery` closes stdout once `max_bytes + 1` is read,
+/// returning the captured bytes promptly without failing on SIGPIPE.
+#[test]
+fn ac_m7_470_2_dump_closes_oversized_stdout_promptly() {
+    let (bytes, elapsed) = run_mock_dump(
+        "#!/bin/sh\n\
+         i=0\n\
+         while [ \"$i\" -lt 4096 ]; do\n\
+           printf '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'\n\
+           i=$((i + 1))\n\
+         done\n\
+         sleep 30\n",
+        64,
+    );
+    assert!(
+        elapsed < Duration::from_secs(3),
+        "dump stalled instead of closing oversized stdout promptly: {elapsed:?}"
+    );
+    assert_eq!(
+        bytes.len(),
+        65,
+        "dump must stop at max_bytes + 1 rather than buffering/draining the entire stream"
+    );
+}
+
+/// AC-M7-470-2 (b): When a child writes `max_bytes + 1` bytes and then pauses without hitting
+/// a second write/EPIPE, the watchdog stops it promptly instead of waiting 15 s for `NotResponding`.
+#[test]
+fn ac_m7_470_2_dump_stops_child_that_pauses_after_exceeding_cap() {
+    let (bytes, elapsed) = run_mock_dump(
+        "#!/bin/sh\n\
+         printf '%065d' 0\n\
+         sleep 30\n",
+        64,
+    );
+    assert!(
+        elapsed < Duration::from_secs(5),
+        "dump waited for connection-test timeout instead of stopping child promptly: {elapsed:?}"
+    );
+    assert_eq!(bytes.len(), 65);
+}
+
+/// AC-M7-470-2 (b): Real `restic dump --no-lock` on an oversized `/kestic-meta.json` across both
+/// restic 0.18.0 and latest returns `Ok` with `max_bytes + 1` bytes without failing on SIGPIPE.
+#[test]
+fn ac_m7_470_2_dump_real_restic_oversized_file_returns_capped_bytes() {
+    let clock = crate::clock::FakeClock::new(time::macros::datetime!(2026-12-01 10:00 UTC));
+    let store = crate::secrets::InMemorySecretStore::default();
+    let payload = vec![b'M'; 200 * 1024];
+
+    for (label, restic_bin) in
+        restic_binaries_all(VersionDependent::AcceptanceCriterion("AC-M7-470-2"))
+    {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let repo_dir = dir.path().join("repo");
+        let cache_dir = dir.path().join("cache");
+        let home_dir = dir.path().join("home");
+        fs::create_dir_all(&cache_dir).expect("mkdir cache");
+        fs::create_dir_all(&home_dir).expect("mkdir home");
+        let repo = kestic_test_support::repo_template::copy_template_repo(&restic_bin, &repo_dir);
+        let pw = repo.password;
+
+        let mut backup = Command::new(&restic_bin)
+            .args([
+                "--no-cache",
+                "-r",
+                &repo_dir.to_string_lossy(),
+                "backup",
+                "--json",
+                "--stdin",
+                "--stdin-filename",
+                "kestic-meta.json",
+            ])
+            .env("HOME", &home_dir)
+            .env("XDG_CACHE_HOME", &cache_dir)
+            .env("RESTIC_PASSWORD", &pw)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn restic backup --stdin");
+        backup
+            .stdin
+            .take()
+            .expect("stdin")
+            .write_all(&payload)
+            .expect("write 200 KiB payload");
+        let backup_out = backup.wait_with_output().expect("wait restic backup");
+        assert!(
+            backup_out.status.success(),
+            "{label}: restic backup failed: {}",
+            String::from_utf8_lossy(&backup_out.stderr)
+        );
+        let snap_id = String::from_utf8_lossy(&backup_out.stdout)
+            .lines()
+            .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+            .find(|v| v.get("message_type").and_then(|m| m.as_str()) == Some("summary"))
+            .and_then(|v| {
+                v.get("snapshot_id")
+                    .and_then(|s| s.as_str())
+                    .map(ToOwned::to_owned)
+            })
+            .expect("snapshot_id in restic backup JSON");
+
+        let resolved = ResolvedRestic {
+            binary: restic_bin,
+            version: semver::Version::new(0, 18, 0),
+        };
+        let dest = Destination::new("RealDump", DestinationKind::Local { path: repo_dir })
+            .expect("destination");
+        let helper = dir.path().join("kestic");
+        let runtime = ResticRuntime {
+            resolved: &resolved,
+            kestic_binary: &helper,
+            secret_store: &store,
+            clock: &clock,
+            cache_dir: Some(&cache_dir),
+            runtime_dir: Some(private_runtime_dir()),
+            ssh_config: None,
+        };
+
+        let bytes = dump_with_password_delivery(
+            &dest,
+            vec![
+                "dump".into(),
+                "--no-lock".into(),
+                snap_id,
+                "/kestic-meta.json".into(),
+            ],
+            &SecretValue::from_str_secret(&pw),
+            &BackendCredentials::none(),
+            &runtime,
+            64,
+            true,
+        )
+        .unwrap_or_else(|e| panic!("{label}: oversized real dump failed: {e:?}"));
+        assert_eq!(bytes.len(), 65, "{label}: must return max_bytes + 1 bytes");
+    }
 }

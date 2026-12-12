@@ -16,7 +16,7 @@
 #       Reads `<job> <result>` lines (the `needs` of the `verify` job) and fails unless every job
 #       of the scope succeeded and every other job succeeded or was skipped.
 #   ci-scope.sh spec-tests
-#       `<package> <test binary>` of each test that reads files under docs/spec/.
+#       `<package> <test module>` of each test that reads files under docs/spec/.
 #
 # Sourced by test-ci-scope.sh, which tests the functions below.
 
@@ -30,18 +30,13 @@ readonly CI_GATED_JOBS="clippy build release test deb-check spec-tests"
 
 # Tests that read the specification. test-ci-scope.sh fails when a test names a path under
 # docs/spec/ and is missing here.
-readonly CI_SPEC_TESTS="kestic-core m0_s03_cxx_qt_pin
-kestic-core m4_s00_code_structure
-kestic-core m6_s08_threat_model
+readonly CI_SPEC_TESTS="kestic-core m4_s00_code_structure
 kestic-core m6_s22_qt_requirement
-kestic-core m6_s32_spec_contradictions
-kestic-core m6_s45_expert_mode_definition
+kestic-core m6_s42_dbus_api_spec
 kestic-core m6_s47_one_file_system
 kestic-core m6_s61_spec_sync
 kestic-core m6_s67_code_areas
-kestic-core m6_s68_code_structure_adr
 kestic-core spec_verhalten_sync
-kestic-daemon m6_s42_dbus_api_spec
 kestic-i18n m6_s11_error_table"
 
 # Scope of a run: `full`, `spec` or `docs`. $1 is the event name; the changed files come one per

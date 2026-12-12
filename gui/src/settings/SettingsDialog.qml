@@ -23,9 +23,32 @@ Kirigami.ApplicationWindow {
     property string pendingCustomPath: ""
     // Checked each time the window opens, so a program installed in the meantime counts.
     property bool systemSettingsAvailable: false
+    property string settingsErrorText: ""
 
     function showToast(msg) {
         settingsWindow.showPassiveNotification(msg);
+    }
+
+    property string handbookUrlText: ""
+
+    function openHandbookUrlDialog(url) {
+        if (appBackend.hasOpenModalPopup() || resticSourceDialog.opened || settingsCommandDialog.opened || settingsHandbookUrlDialog.opened) {
+            appBackend.copyToClipboard(url);
+            showToast(Texts.label("address_copied") + ": " + url);
+            return;
+        }
+        handbookUrlText = url;
+        settingsHandbookUrlDialog.open();
+    }
+
+    HandbookUrlDialog {
+        id: settingsHandbookUrlDialog
+        objectName: "settingsHandbookUrlDialog"
+        textAreaObjectName: "settingsHandbookUrlTextArea"
+        copyActionObjectName: "settingsHandbookUrlCopyAction"
+        rootWindow: settingsWindow
+        appBackend: settingsWindow.appBackend
+        urlText: settingsWindow.handbookUrlText
     }
 
     ShowCommandDialog {
@@ -67,6 +90,17 @@ Kirigami.ApplicationWindow {
         }
     }
 
+    DaemonAnswer {
+        id: expertModeAnswer
+        backend: settingsWindow.appBackend
+        onAnswered: function(ok, result) {
+            if (!ok) {
+                settingsWindow.settingsErrorText = settingsWindow.appBackend.last_action_error;
+                expertModeSwitch.checked = settingsWindow.appBackend.expert_mode;
+            }
+        }
+    }
+
     function saveSettingsFromUi() {
         appBackend.updateSettings(
             defaultOverdueSpinBox.value,
@@ -79,12 +113,15 @@ Kirigami.ApplicationWindow {
     }
 
     onClosing: function(close) {
+        settingsErrorText = "";
         close.accepted = false;
         visible = false;
     }
 
     // Opens the window; with `section` "restic" it scrolls to the restic section.
     function openWindow(section) {
+        settingsErrorText = "";
+        expertModeSwitch.checked = appBackend.expert_mode;
         visible = true;
         if (Qt.platform.pluginName !== "offscreen") {
             raise();
@@ -141,6 +178,14 @@ Kirigami.ApplicationWindow {
     }
 
     function handleEscape() {
+        if (settingsHandbookUrlDialog.opened || settingsHandbookUrlDialog.visible) {
+            settingsHandbookUrlDialog.close();
+            return true;
+        }
+        if (settingsCommandDialog.opened || settingsCommandDialog.visible) {
+            settingsCommandDialog.close();
+            return true;
+        }
         if (resticSourceDialog.opened || resticSourceDialog.visible) {
             resticSourceDialog.close();
             return true;
@@ -284,6 +329,14 @@ Kirigami.ApplicationWindow {
             spacing: Kirigami.Units.largeSpacing
 
             // Messages stand above the form.
+            LiteralMessage {
+                objectName: "settingsErrorMessage"
+                type: Kirigami.MessageType.Error
+                visible: settingsWindow.settingsErrorText !== ""
+                plainText: settingsWindow.settingsErrorText
+                Layout.fillWidth: true
+            }
+
             Kirigami.InlineMessage {
                 objectName: "resticSwitchMessage"
                 type: Kirigami.MessageType.Information
@@ -344,6 +397,15 @@ Kirigami.ApplicationWindow {
                         icon.name: resticInstallPanel.detailsExpanded ? "go-up-symbolic" : "go-down-symbolic"
                         text: resticInstallPanel.detailsExpanded ? Texts.label("hide_details") : Texts.label("details")
                         onTriggered: resticInstallPanel.detailsExpanded = !resticInstallPanel.detailsExpanded
+                    },
+                    Kirigami.Action {
+                        objectName: "resticInstallHelpAction"
+                        icon.name: "help-contents-symbolic"
+                        text: Texts.label("help")
+                        onTriggered: {
+                            const fallback = appBackend.openHelpForErrorKind("restic_unavailable");
+                            if (fallback !== "") settingsWindow.openHandbookUrlDialog(fallback);
+                        }
                     }
                 ]
             }
@@ -361,7 +423,10 @@ Kirigami.ApplicationWindow {
                     Kirigami.FormData.label: i18n("Expert mode:")
                     checked: appBackend.expert_mode
                     Accessible.name: i18n("Expert mode")
-                    onToggled: appBackend.updateExpertMode(checked)
+                    onToggled: {
+                        settingsWindow.settingsErrorText = "";
+                        expertModeAnswer.track(appBackend.updateExpertMode(checked));
+                    }
                 }
 
                 Controls.Label {

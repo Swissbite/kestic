@@ -299,6 +299,7 @@ Kirigami.ScrollablePage {
                 // The checkbox shows what is selected; the current row is marked only while
                 // the keyboard is in the list.
                 highlighted: ListView.isCurrentItem && ListView.view.activeFocus
+                readonly property bool shownSelected: highlighted || down
                 // A backup that cannot be selected looks inactive and does not react to hover.
                 hoverEnabled: !page.waiting && modelData.selectable
                 opacity: modelData.selectable ? 1 : 0.6
@@ -353,6 +354,7 @@ Kirigami.ScrollablePage {
                                 text: row.modelData.name
                                 textFormat: Text.PlainText
                                 font.bold: true
+                                color: row.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                                 wrapMode: Text.Wrap
                             }
                             Controls.Label {
@@ -360,6 +362,7 @@ Kirigami.ScrollablePage {
                                 visible: text !== ""
                                 text: row.modelData.sourceText
                                 textFormat: Text.PlainText
+                                color: row.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                                 wrapMode: Text.Wrap
                             }
                             Controls.Label {
@@ -368,7 +371,8 @@ Kirigami.ScrollablePage {
                                 visible: text !== ""
                                 text: row.modelData.latestText
                                 textFormat: Text.PlainText
-                                opacity: 0.75
+                                color: row.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                                opacity: row.shownSelected ? 1.0 : 0.75
                                 wrapMode: Text.Wrap
                             }
                             Controls.Label {
@@ -377,7 +381,8 @@ Kirigami.ScrollablePage {
                                 visible: text !== ""
                                 text: row.modelData.unreadableText
                                 textFormat: Text.PlainText
-                                opacity: 0.75
+                                color: row.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                                opacity: row.shownSelected ? 1.0 : 0.75
                                 wrapMode: Text.Wrap
                             }
                         }

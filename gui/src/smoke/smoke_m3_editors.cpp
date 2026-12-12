@@ -148,14 +148,15 @@ int scenario_schedule_defaults(const Ctx& c) {
     CHECK_EQ(3309, spin_text(lookup(w, "scheduleMinuteSpinBox")), QStringLiteral("00"), "minute field is two-digit");
     CHECK(3310, !page->property("dirty").toBool(), "untouched editor must not be dirty");
 
-    // (b) selectable: «daily at», «on weekdays at», «every n days from date» (+ manual only)
-    CHECK(3311, combo->property("count").toInt() == 4, "exactly 4 options (no Hourly)");
+    // (b) selectable: «daily at», «on weekdays at», «every n days from date», «every n hours» (+ manual only)
+    CHECK(3311, combo->property("count").toInt() == 5, "exactly 5 options");
     CHECK_EQ(3312, combo_text(combo, 0), loc(c.lang, "Daily", "Täglich"), "option 0");
     CHECK_EQ(3313, combo_text(combo, 1), loc(c.lang, "On specific weekdays", "An bestimmten Wochentagen"), "option 1");
     CHECK_EQ(3314, combo_text(combo, 2), loc(c.lang, "Every n days", "Alle n Tage"), "option 2");
-    CHECK_EQ(3315, combo_text(combo, 3), loc(c.lang, "Manual only", "Nur manuell"), "option 3");
+    CHECK_EQ(3315, combo_text(combo, 3), loc(c.lang, "Every n hours", "Alle n Stunden"), "option 3");
+    CHECK_EQ(3316, combo_text(combo, 4), loc(c.lang, "Manual only", "Nur manuell"), "option 4");
 
-    return shot(w, c.out_path, 3316);
+    return shot(w, c.out_path, 3317);
 }
 
 // AC-M3-14-2 and AC-M3-14-6 (schedule editor).
@@ -241,6 +242,40 @@ int scenario_schedule_validation(const Ctx& c) {
     };
     const QString unnamed = first_unnamed(w, controls);
     CHECK(3435, unnamed.isEmpty(), qPrintable(QStringLiteral("(b) control without Accessible.name: ") + unnamed));
+
+    // Case 3: every_n_hours (AC-M7-211-3): default 1, hides time/start_date, 0 disables Save.
+    combo->setProperty("currentIndex", 3);
+    QMetaObject::invokeMethod(combo, "activated", Q_ARG(int, 3));
+    wait_until([&] {
+        QQuickItem* hours = lookup(w, "scheduleIntervalHoursSpinBox");
+        return hours && hours->isVisible();
+    }, 2000);
+    QQuickItem* hours_spin = lookup(w, "scheduleIntervalHoursSpinBox");
+    CHECK(3450, hours_spin != nullptr, "scheduleIntervalHoursSpinBox missing");
+    CHECK(3451, hours_spin->property("value").toInt() == 1, "default interval_hours is 1");
+    CHECK(3452, !lookup(w, "scheduleHourSpinBox")->isVisible(), "hour spinbox hidden for every_n_hours");
+    CHECK(3453, !lookup(w, "scheduleStartDatePickerButton")->isVisible(), "start date hidden for every_n_hours");
+    CHECK(3454, wait_until([&] { return save_btn->isEnabled(); }, 1000), "Save enabled for interval_hours 1");
+    CHECK(3455, page->property("previewSlots").toList().size() == 3, "3 preview slots for every_n_hours");
+    CHECK(3456, first_unnamed(w, { QStringLiteral("scheduleIntervalHoursSpinBox") }).isEmpty(),
+          "scheduleIntervalHoursSpinBox must have Accessible.name");
+    hours_spin->setProperty("value", 0);
+    CHECK(3457, wait_until([&] { return !save_btn->isEnabled(); }, 1000), "Save disabled for interval_hours 0");
+    QQuickItem* hours_border = lookup(w, "scheduleIntervalHoursInvalidBorder");
+    CHECK(3458, hours_border != nullptr && hours_border->isVisible(), "hours invalid border visible");
+    CHECK_EQ(3459, banner->property("text").toString(),
+             loc(c.lang, "Interval must be between 1 and 23 hours.", "Das Intervall muss zwischen 1 und 23 Stunden liegen."),
+             "AC-M7-211-3: hours validation message");
+    hours_spin->setProperty("value", 4);
+    CHECK(3460, wait_until([&] { return save_btn->isEnabled(); }, 1000), "Save enabled for interval_hours 4");
+    // Switch back to every_n_days (index 2) before the Tab-focus walk below.
+    combo->setProperty("currentIndex", 2);
+    QMetaObject::invokeMethod(combo, "activated", Q_ARG(int, 2));
+    wait_until([&] {
+        QQuickItem* inv = lookup(w, "scheduleIntervalSpinBox");
+        return inv && inv->isVisible();
+    }, 2000);
+
     combo->forceActiveFocus(Qt::TabFocusReason);
     QCoreApplication::processEvents();
     const QStringList missing = tab_missing(w, controls, 60);

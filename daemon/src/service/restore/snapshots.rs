@@ -17,7 +17,7 @@ use kestic_core::backup::{
 };
 use kestic_core::clock::Clock;
 use kestic_core::model::{BackupId, Destination, DestinationId};
-use kestic_core::provider::{ResolvedRestic, resolve_and_check};
+use kestic_core::provider::{ResolvedRestic, resolve_and_check_in};
 use kestic_core::restic::gate::ResticBinaryGate;
 use kestic_core::secrets::SecretStore;
 use kestic_core::snapshot::list::sort_destination_snapshots;
@@ -124,6 +124,7 @@ fn record_listed_snapshots(
     let publication = {
         let mut guard = shared.lock_unpoisoned();
         guard
+            .caches
             .missing_snapshots
             .record(expected, listed, configured)
             .then(|| guard.state_publication())
@@ -144,7 +145,7 @@ pub(crate) fn list_backup_snapshots_unlocked(
     let (current_dest, other_dests, configured, expected, deps) = {
         let guard = shared.lock_unpoisoned();
         let current_dest = guard.backup_destination(&b_id)?;
-        let expected = expected_snapshots(&guard.runs_cache, [&b_id], &current_dest.id);
+        let expected = expected_snapshots(&guard.caches.runs, [&b_id], &current_dest.id);
         let other_dests: Vec<Destination> = guard
             .config
             .destinations
@@ -168,7 +169,8 @@ pub(crate) fn list_backup_snapshots_unlocked(
     };
     let configured: Vec<&str> = configured.iter().map(String::as_str).collect();
 
-    let resolved = resolve_and_check(&deps.provider).map_err(|e| map_provider_err(&e))?;
+    let resolved = resolve_and_check_in(&deps.provider, deps.program_search_path.as_deref())
+        .map_err(|e| map_provider_err(&e))?;
     run_lease.bind(&resolved.binary);
     let list_deps = ListDeps {
         resolved: &resolved,
@@ -215,11 +217,12 @@ pub(crate) fn list_destination_snapshots_unlocked(
             .iter()
             .filter(|b| b.destination_id == dest.id)
             .map(|b| &b.id);
-        let expected = expected_snapshots(&guard.runs_cache, on_dest, &dest.id);
+        let expected = expected_snapshots(&guard.caches.runs, on_dest, &dest.id);
         (dest, backups, expected, guard.restic_deps())
     };
 
-    let resolved = resolve_and_check(&deps.provider).map_err(|e| map_provider_err(&e))?;
+    let resolved = resolve_and_check_in(&deps.provider, deps.program_search_path.as_deref())
+        .map_err(|e| map_provider_err(&e))?;
     run_lease.bind(&resolved.binary);
     let list_deps = ListDeps {
         resolved: &resolved,

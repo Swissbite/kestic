@@ -97,3 +97,17 @@ fn ac_m6_40_7_b_daemon_dates_follow_qlocale() {
         "(b) tray and card"
     );
 }
+
+#[cfg(feature = "test-harness")]
+#[test]
+fn ac_m7_509_1_parse_test_now_and_current_now() {
+    assert_eq!(
+        parse_test_now("2026-11-16T12:00:00Z").expect("rfc3339"),
+        datetime!(2026-11-16 12:00:00 UTC)
+    );
+    assert_eq!(
+        parse_test_now("1794830400").expect("unix"),
+        datetime!(2026-11-16 12:00:00 UTC)
+    );
+    assert!(parse_test_now("not-a-timestamp").is_err());
+}

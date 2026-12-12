@@ -20,7 +20,7 @@ use crate::ui_texts::GuiText;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QString, QStringList};
 use kestic_core::model::RunStatus;
-use kestic_core::mount::current_home_dir;
+use kestic_core::mount::{current_home_dir, shorten_home, shorten_home_with};
 use kestic_core::restore::target::{code_usable, preview_needed};
 use kestic_core::restore::{
     folder_instead_of_large, folder_instead_of_unmatchable, selection_with_folders_instead,
@@ -115,11 +115,7 @@ fn mode_of(index: i32) -> RestoreOverwrite {
 
 /// `path` with the home folder shown as `~`.
 fn tilde(path: &str) -> String {
-    let home = current_home_dir();
-    match home.as_deref().and_then(Path::to_str) {
-        Some(home) if path.starts_with(&format!("{home}/")) => format!("~{}", &path[home.len()..]),
-        _ => path.to_string(),
-    }
+    shorten_home(path)
 }
 
 fn row_for(entry: &RestorePreviewEntryDto) -> PreviewRow {
@@ -243,11 +239,44 @@ fn run_percent_of(phase: RunProgressPhase, percent_done: f64) -> f64 {
     }
 }
 
+/// Appends «· Folder: <path>» to `base` when `folder` is non-empty, shortening `home` to `~`
+/// and middle-eliding long paths at [`DONE_FOLDER_MAX_CHARS`] while preserving valid trailing
+/// spaces in the folder name.
+fn folder_suffix_with(base: &str, folder: &str, home: Option<&Path>) -> String {
+    if folder.trim().is_empty() {
+        return base.to_string();
+    }
+    let shown = elide_middle(&shorten_home_with(folder, home), DONE_FOLDER_MAX_CHARS);
+    let label = GuiText::FolderColon.with_args(&[&shown]);
+    GuiText::TwoParts.with_args(&[base, &label])
+}
+
+/// Appends «· Folder: <path>» using the current `$HOME`.
+fn folder_suffix(base: &str, folder: &str) -> String {
+    folder_suffix_with(base, folder, current_home_dir().as_deref())
+}
+
 /// What the banner of a running restore shows: its line and the share done for its bar.
-fn running_line(p: &ActiveRunProgressDto) -> (String, f64) {
+fn running_line(p: &ActiveRunProgressDto, target: &str) -> (String, f64) {
     (
-        restore_progress_text(&tr(&active_run_message(&p.info())), p.speed_bps),
+        folder_suffix(
+            &restore_progress_text(&tr(&active_run_message(&p.info())), p.speed_bps),
+            target,
+        ),
         run_percent_of(p.phase, p.percent_done),
+    )
+}
+
+/// Banner line right after a restore starts, before restic emits progress.
+fn starting_restore_text(target: &str) -> String {
+    folder_suffix(&i18n("Restoring files…").to_string(), target)
+}
+
+/// Banner line while a restore waits in the destination queue (`RunStatus::Pending`).
+fn waiting_restore_text(target: &str) -> String {
+    folder_suffix(
+        &tr(&kestic_i18n::codes::PendingReasonCode::Queue.waiting_message("")),
+        target,
     )
 }
 
@@ -308,12 +337,11 @@ fn restored_text(files: u64, folder: &str) -> String {
 
 /// The line shown when a restore run into `folder` ended.
 fn run_end_text(detail: &RunDetailDto, folder: &str) -> String {
-    match detail.run.status {
+    match detail.run.status() {
         RunStatus::Ok => {
             let files = detail
                 .run
-                .restore
-                .as_ref()
+                .restore()
                 .map_or(0, |r| r.files_new + r.files_overwritten);
             restored_text(files, folder)
         }
@@ -323,7 +351,7 @@ fn run_end_text(detail: &RunDetailDto, folder: &str) -> String {
         // start (no reason).
         RunStatus::Interrupted => detail
             .run
-            .interruption_reason
+            .interruption_reason()
             .map_or_else(|| GuiText::Interrupted.text(), |r| tr(&r.message())),
         // The generic text of an unrecognised error names a backup.
         _ => match detail.error_kind {
@@ -676,7 +704,7 @@ impl qobject::RestorePreviewModel {
                     model.as_mut().set_run_target(QString::from(&target));
                     model
                         .as_mut()
-                        .set_run_text(QString::from(&i18n("Restoring files…").to_string()));
+                        .set_run_text(QString::from(&starting_restore_text(&target)));
                     model.as_mut().set_run_percent(-1.0);
                     model.as_mut().set_run_state(QString::from("running"));
                 }
@@ -715,13 +743,19 @@ impl qobject::RestorePreviewModel {
     /// Shows the state of the restore as `detail` has it.
     fn show_run(mut self: Pin<&mut Self>, detail: &RunDetailDto) {
         // A dismissed restore shows nothing any more.
-        if self.run_id.as_deref() != Some(detail.run.id.as_str()) {
+        if self.run_id.as_deref() != Some(detail.run.id().as_str()) {
             return;
         }
-        let run_id = detail.run.id.as_str().to_string();
-        let state = match detail.run.status {
+        let run_id = detail.run.id().as_str().to_string();
+        let target = detail
+            .run
+            .restore()
+            .map(|r| r.target_dir.as_str())
+            .filter(|s| !s.trim().is_empty())
+            .map_or_else(|| self.run_target.to_string(), str::to_owned);
+        let state = match detail.run.status() {
             RunStatus::Pending => {
-                let waiting = tr(&kestic_i18n::codes::PendingReasonCode::Queue.waiting_message(""));
+                let waiting = waiting_restore_text(&target);
                 self.as_mut().set_run_text(QString::from(&waiting));
                 return;
             }
@@ -730,16 +764,22 @@ impl qobject::RestorePreviewModel {
                     .lock_unpoisoned()
                     .active_progress
                     .get(&run_id)
-                    .map(running_line);
-                if let Some((text, percent)) = progress {
-                    self.as_mut().set_run_text(QString::from(&text));
-                    self.as_mut().set_run_percent(percent);
+                    .map(|p| running_line(p, &target));
+                match progress {
+                    Some((text, percent)) => {
+                        self.as_mut().set_run_text(QString::from(&text));
+                        self.as_mut().set_run_percent(percent);
+                    }
+                    None => {
+                        self.as_mut()
+                            .set_run_text(QString::from(&starting_restore_text(&target)));
+                    }
                 }
                 return;
             }
             status => run_state_of(status),
         };
-        let text = run_end_text(detail, &self.run_target.to_string());
+        let text = run_end_text(detail, &target);
         self.as_mut().set_run_text(QString::from(&text));
         self.as_mut().set_run_state(QString::from(state));
     }
@@ -979,9 +1019,30 @@ mod tests {
             kestic_core::clock::FakeClock::new(time::macros::datetime!(2026-11-15 12:00 UTC));
         let dest = kestic_core::model::DestinationId::generate().expect("destination id");
         let mut run = kestic_core::model::Run::new_restore(&clock, dest, None).expect("run");
-        run.status = status;
-        run.interruption_reason = reason;
-        run.summary_message = summary.map(str::to_string);
+        match status {
+            RunStatus::Interrupted => {
+                run.finish_interrupted(&clock, None, reason)
+                    .expect("interrupted");
+            }
+            RunStatus::Error => {
+                run.finish_error(&clock, Some(1), None).expect("error");
+            }
+            RunStatus::Ok => {
+                run.finish_ok(&clock, Some(0)).expect("ok");
+            }
+            RunStatus::Cancelled => {
+                run.finish_cancelled(&clock, None).expect("cancelled");
+            }
+            RunStatus::Warning => {
+                run.finish_warning(&clock, Some(3), None).expect("warning");
+            }
+            RunStatus::Running => {}
+            RunStatus::Pending => {
+                run.defer_to_pending(&clock, kestic_core::model::PendingReason::Queued, None)
+                    .expect("defer");
+            }
+        }
+        run.set_summary_message(summary.map(str::to_string));
         RunDetailDto {
             run,
             backup_name: None,
@@ -1237,15 +1298,83 @@ mod tests {
     /// AC-M6-40-4 (d): the daemon's progress of a running restore reaches the banner's bar.
     #[test]
     fn ac_m6_40_4_restore_progress_from_daemon() {
-        let (_, scanning) = running_line(&progress(RunProgressPhase::Scanning, 0.0, 0));
+        let (_, scanning) = running_line(&progress(RunProgressPhase::Scanning, 0.0, 0), "");
         assert!(
             scanning < 0.0,
             "(d) the bar runs without a share while scanning"
         );
-        let (_, known) = running_line(&progress(RunProgressPhase::ScanFinished, 42.0, 1000));
+        let (_, known) = running_line(&progress(RunProgressPhase::ScanFinished, 42.0, 1000), "");
         assert!(
             (known - 42.0).abs() < f64::EPSILON,
             "(d) the bar shows the share once the total is known"
+        );
+    }
+
+    /// AC-M7-496-2 (a, b): the restore banner includes the target folder concisely during
+    /// start, queue wait and progress updates, eliding long paths in the middle while keeping
+    /// percentage and speed intact.
+    #[test]
+    fn ac_m7_496_2_running_banner_includes_target_folder() {
+        let short = "/tmp/restored-docs";
+        assert_eq!(
+            starting_restore_text(short),
+            "Restoring files… · Folder: /tmp/restored-docs",
+            "(a) starting banner includes target folder"
+        );
+        assert_eq!(
+            starting_restore_text(""),
+            "Restoring files…",
+            "(a) empty target omits folder"
+        );
+        assert_eq!(
+            starting_restore_text("/tmp/dir "),
+            "Restoring files… · Folder: /tmp/dir ",
+            "(a) preserves valid trailing whitespace in folder path"
+        );
+        assert_eq!(
+            folder_suffix_with(
+                "Home: restoring · 46%",
+                "/home/alice/Restored/Home 2026-11-15 12-00",
+                Some(Path::new("/home/alice")),
+            ),
+            "Home: restoring · 46% · Folder: ~/Restored/Home 2026-11-15 12-00",
+            "(a) banner shortens $HOME prefix to ~"
+        );
+        assert_eq!(
+            waiting_restore_text(short),
+            "Waiting: another run on this destination · Folder: /tmp/restored-docs",
+            "(a) waiting banner includes target folder"
+        );
+        let mut p = progress(RunProgressPhase::ScanFinished, 46.0, 1000);
+        p.speed_bps = 4_000_000;
+        let (line, pct) = running_line(&p, short);
+        assert_eq!(
+            line,
+            format!(
+                "Home: restoring · 46% · {}/s · Folder: /tmp/restored-docs",
+                format_bytes(4_000_000)
+            ),
+            "(a, b) running banner keeps percent and speed and adds target folder"
+        );
+        assert!((pct - 46.0).abs() < f64::EPSILON, "(b) percent kept");
+
+        let long = format!("/tmp/start/{}/end-folder", "segment/".repeat(12));
+        let (elided_line, _) = running_line(&p, &long);
+        let folder_part = elided_line
+            .split("Folder: ")
+            .nth(1)
+            .expect("(a) long running line carries Folder:");
+        assert!(
+            folder_part.chars().count() <= DONE_FOLDER_MAX_CHARS,
+            "(a) long target elided to <= {DONE_FOLDER_MAX_CHARS} chars: {folder_part}"
+        );
+        assert!(
+            folder_part.contains('…'),
+            "(a) middle ellipsis: {folder_part}"
+        );
+        assert!(
+            folder_part.starts_with("/tmp/start/") && folder_part.ends_with("/end-folder"),
+            "(a) keeps both ends: {folder_part}"
         );
     }
 }

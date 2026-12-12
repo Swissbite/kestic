@@ -50,9 +50,10 @@ maintainer = "David Däster <david@daester.net>"
 copyright = "2026 David Däster <david@daester.net>"
 license-file = ["../LICENSES/GPL-3.0-or-later.txt", "0"]
 extended-description = "Kestic is a native KDE Plasma desktop application that makes restic backups easy while preserving full restic configuration power."
-depends = "$auto, gpgv, libqt6core6t64 (>= 6.10), libqt6qml6 (>= 6.10), qml6-module-org-kde-kirigami (>= 6.24), qml6-module-org-kde-kirigamiaddons-datetime (>= 1.11), qml6-module-org-kde-kirigamiaddons-tableview (>= 1.11)"
+depends = "$auto, debconf (>= 0.5) | debconf-2.0, gpgv, libqt6core6t64 (>= 6.10), libqt6qml6 (>= 6.10), qml6-module-org-kde-kirigami (>= 6.24), qml6-module-org-kde-kirigamiaddons-datetime (>= 1.11), qml6-module-org-kde-kirigamiaddons-tableview (>= 1.11)"
 recommends = "restic (>= 0.18.0)"
 suggests = "rclone, openssh-client"
+maintainer-scripts = "../packaging/debian"
 assets = [
     ["target/release/kestic", "usr/bin/kestic", "755"],
     ["../packaging/net.daester.Kestic.desktop", "usr/share/applications/net.daester.Kestic.desktop", "644"],
@@ -62,8 +63,22 @@ assets = [
     ["../packaging/kestic.notifyrc", "usr/share/knotifications6/kestic.notifyrc", "644"],
     ["../packaging/icons/hicolor/scalable/apps/kestic.svg", "usr/share/icons/hicolor/scalable/apps/kestic.svg", "644"],
     ["../packaging/icons/hicolor/scalable/status/kestic-symbolic.svg", "usr/share/icons/hicolor/scalable/status/kestic-symbolic.svg", "644"],
+    ["target/release/kestic-archive-keyring.gpg", "usr/share/keyrings/kestic-archive-keyring.gpg", "644"],
     ["target/release/locale/de/LC_MESSAGES/kestic.mo", "usr/share/locale/de/LC_MESSAGES/kestic.mo", "644"],
     ["target/release/kestic.1.gz", "usr/share/man/man1/kestic.1.gz", "644"],
+    ["target/release/docs-html/index.html", "usr/share/doc/kestic/html/index.html", "644"],
+    ["target/release/docs-html/explanation/concepts/index.html", "usr/share/doc/kestic/html/explanation/concepts/index.html", "644"],
+    ["target/release/docs-html/guides/first-backup/index.html", "usr/share/doc/kestic/html/guides/first-backup/index.html", "644"],
+    ["target/release/docs-html/guides/restore-files/index.html", "usr/share/doc/kestic/html/guides/restore-files/index.html", "644"],
+    ["target/release/docs-html/guides/new-computer/index.html", "usr/share/doc/kestic/html/guides/new-computer/index.html", "644"],
+    ["target/release/docs-html/guides/destinations/index.html", "usr/share/doc/kestic/html/guides/destinations/index.html", "644"],
+    ["target/release/docs-html/guides/exclude-rules/index.html", "usr/share/doc/kestic/html/guides/exclude-rules/index.html", "644"],
+    ["target/release/docs-html/guides/schedule-and-retention/index.html", "usr/share/doc/kestic/html/guides/schedule-and-retention/index.html", "644"],
+    ["target/release/docs-html/guides/delete-snapshots/index.html", "usr/share/doc/kestic/html/guides/delete-snapshots/index.html", "644"],
+    ["target/release/docs-html/guides/custom-certificate/index.html", "usr/share/doc/kestic/html/guides/custom-certificate/index.html", "644"],
+    ["target/release/docs-html/troubleshooting/index.html", "usr/share/doc/kestic/html/troubleshooting/index.html", "644"],
+    ["target/release/docs-html/reference/known-limitations/index.html", "usr/share/doc/kestic/html/reference/known-limitations/index.html", "644"],
+    ["target/release/docs-html/faq/index.html", "usr/share/doc/kestic/html/faq/index.html", "644"],
 ]
 
 [lints]

@@ -28,6 +28,37 @@ Kirigami.ScrollablePage {
     // split view never leaks the busy state onto another destination.
     property var unlockingRequests: ({})
     readonly property bool unlocking: Boolean(unlockingRequests[destinationId])
+    // Pending `RemoveKey` calls for `daily_key_pending_removal`, keyed by destination ID.
+    property var removingPendingDailyRequests: ({})
+    readonly property bool removingPendingDailyKey: Boolean(removingPendingDailyRequests[destinationId])
+    property var removePendingDailyErrors: ({})
+    readonly property string removePendingDailyError: removePendingDailyErrors[destinationId] || ""
+
+    function removePendingOldDailyKey() {
+        if (removingPendingDailyKey || currentData === null || currentData.pendingOldDailyKeyId === "" || currentData.readOnly || appBackend.blocking_kind !== "") return;
+        var targetId = destinationId;
+        var keyId = currentData.pendingOldDailyKeyId;
+        var errMap = Object.assign({}, removePendingDailyErrors);
+        delete errMap[targetId];
+        removePendingDailyErrors = errMap;
+        var request = appBackend.removeKey(targetId, keyId);
+        var next = Object.assign({}, removingPendingDailyRequests);
+        next[targetId] = request;
+        removingPendingDailyRequests = next;
+        rootWindow.afterDaemonCallFor(request, page, function(ok) {
+            if (page.removingPendingDailyRequests[targetId] !== request) return;
+            var updated = Object.assign({}, page.removingPendingDailyRequests);
+            delete updated[targetId];
+            page.removingPendingDailyRequests = updated;
+            if (ok) {
+                rootWindow.showToast(Texts.label("old_key_removed"));
+            } else {
+                var errs = Object.assign({}, page.removePendingDailyErrors);
+                errs[targetId] = appBackend.last_action_error;
+                page.removePendingDailyErrors = errs;
+            }
+        });
+    }
 
     function unlockDestination() {
         if (unlocking || currentData === null || currentData.readOnly || appBackend.blocking_kind !== "") return;
@@ -59,12 +90,30 @@ Kirigami.ScrollablePage {
     function refreshFromModel() {
         currentData = rootWindow.findDestinationData(destinationId);
         kitStatus = JSON.parse(appBackend.recoveryKitStatus(destinationId));
+        if ((!currentData || currentData.pendingOldDailyKeyId === "") && removePendingDailyErrors[destinationId]) {
+            var errs = Object.assign({}, removePendingDailyErrors);
+            delete errs[destinationId];
+            removePendingDailyErrors = errs;
+        }
     }
 
     Connections {
         target: appBackend
         function onModelsUpdated() {
             page.refreshFromModel();
+        }
+        function onKeyRemovalRetried(destId, ok, errorText) {
+            if (!page.removePendingDailyErrors[destId]) return;
+            var errs = Object.assign({}, page.removePendingDailyErrors);
+            if (ok) {
+                delete errs[destId];
+                page.removePendingDailyErrors = errs;
+                page.refreshFromModel();
+                rootWindow.showToast(Texts.label("old_key_removed"));
+            } else {
+                errs[destId] = errorText;
+                page.removePendingDailyErrors = errs;
+            }
         }
     }
 
@@ -73,6 +122,10 @@ Kirigami.ScrollablePage {
         var keys = Object.keys(unlockingRequests);
         for (var i = 0; i < keys.length; ++i) {
             rootWindow.forgetPendingCall(unlockingRequests[keys[i]]);
+        }
+        var remKeys = Object.keys(removingPendingDailyRequests);
+        for (var j = 0; j < remKeys.length; ++j) {
+            rootWindow.forgetPendingCall(removingPendingDailyRequests[remKeys[j]]);
         }
     }
 
@@ -176,6 +229,12 @@ Kirigami.ScrollablePage {
                     text: appBackend.recoveryActionLabel("update_stored_password")
                     enabled: !page.unlocking
                     onTriggered: rootWindow.openUpdatePasswordDialog(destinationId, currentData.name)
+                },
+                Kirigami.Action {
+                    objectName: "destPasswordHelpAction"
+                    icon.name: "help-contents-symbolic"
+                    text: Texts.label("help")
+                    onTriggered: rootWindow.openHelpForErrorKind("wrong_password")
                 }
             ]
         }
@@ -202,6 +261,12 @@ Kirigami.ScrollablePage {
                         appBackend.getCommandText("list_locks,cat_lock,unlock", "", destinationId),
                         currentData.name
                     )
+                },
+                Kirigami.Action {
+                    objectName: "destStaleLockHelpAction"
+                    icon.name: "help-contents-symbolic"
+                    text: Texts.label("help")
+                    onTriggered: rootWindow.openHelpForErrorKind("locked")
                 }
             ]
         }
@@ -415,6 +480,108 @@ Kirigami.ScrollablePage {
                         ? i18n("Recovery kit · created on %1", page.kitStatus.created)
                         : i18n("Recovery kit · Key ID %1", page.kitStatus.key_id)
             onClicked: page.openRecoveryKit()
+        }
+
+        Controls.ItemDelegate {
+            id: changeRepoPasswordRow
+            objectName: "changeRepoPasswordRow"
+            Layout.fillWidth: true
+            activeFocusOnTab: true
+            readonly property bool shownSelected: highlighted || down
+            text: i18n("Change Repository Password…")
+            Accessible.name: text
+            Accessible.description: i18n("Change the backup password in this destination")
+            enabled: currentData !== null
+                && !currentData.readOnly
+                && !currentData.passwordViaEnv
+                && !currentData.passwordRejected
+                && !page.unlocking
+                && !page.removingPendingDailyKey
+                && appBackend.blocking_kind === ""
+            onClicked: if (currentData) {
+                rootWindow.openChangeRepoPasswordDialog(destinationId, currentData.name, page.kitStatus.has_kit);
+            }
+
+            FocusRing {
+                target: changeRepoPasswordRow
+            }
+
+            contentItem: RowLayout {
+                spacing: Kirigami.Units.smallSpacing
+                Kirigami.Icon {
+                    source: "dialog-password-symbolic"
+                    selected: changeRepoPasswordRow.shownSelected
+                    Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
+                    Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
+                }
+                Controls.Label {
+                    text: changeRepoPasswordRow.text
+                    color: changeRepoPasswordRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                    elide: Text.ElideRight
+                    Layout.fillWidth: true
+                }
+            }
+        }
+
+        Controls.Label {
+            objectName: "changeRepoPasswordReasonLabel"
+            Layout.fillWidth: true
+            visible: currentData !== null
+                && (currentData.readOnly
+                    || currentData.passwordViaEnv
+                    || currentData.passwordRejected
+                    || appBackend.blocking_kind !== ""
+                    || page.unlocking
+                    || page.removingPendingDailyKey)
+            text: !currentData
+                ? ""
+                : currentData.readOnly
+                    ? i18n("Not available for read-only destinations.")
+                    : currentData.passwordViaEnv
+                        ? i18n("Uses an environment variable – change via the shell environment.")
+                        : currentData.passwordRejected
+                            ? i18n("Update the saved password first.")
+                            : appBackend.blocking_kind !== ""
+                                ? appBackend.blocking_message
+                                : page.unlocking
+                                    ? i18n("Wait until unlocking finishes.")
+                                    : i18n("Wait until the old key has been removed.")
+            textFormat: Text.PlainText
+            opacity: 0.75
+            wrapMode: Text.WordWrap
+        }
+
+        LiteralMessage {
+            objectName: "pendingOldDailyKeyBanner"
+            Layout.fillWidth: true
+            type: Kirigami.MessageType.Warning
+            visible: currentData !== null && currentData.pendingOldDailyKeyId !== ""
+            plainText: currentData
+                ? i18n("The new password is active, but the old key (%1) is still in the repository.", currentData.pendingOldDailyKeyShortId)
+                : ""
+            actions: [
+                Kirigami.Action {
+                    objectName: "removePendingOldDailyKeyAction"
+                    icon.name: "list-remove-symbolic"
+                    text: Texts.label("remove_old_key")
+                    enabled: currentData !== null
+                        && !currentData.readOnly
+                        && !page.unlocking
+                        && !page.removingPendingDailyKey
+                        && appBackend.blocking_kind === ""
+                    onTriggered: page.removePendingOldDailyKey()
+                }
+            ]
+        }
+
+        LiteralMessage {
+            objectName: "removePendingOldDailyKeyError"
+            Layout.fillWidth: true
+            type: Kirigami.MessageType.Error
+            visible: page.removePendingDailyError !== ""
+                && currentData !== null
+                && currentData.pendingOldDailyKeyId !== ""
+            plainText: page.removePendingDailyError
         }
 
         Kirigami.Heading {

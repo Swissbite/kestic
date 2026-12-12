@@ -236,13 +236,26 @@ fn m6_05_orphaned_line_counts_backups() {
 }
 
 fn meta_run(dest: &str, status: RunStatus) -> Run {
+    let clock = FakeClock::new(NOW);
     let mut run = Run::new_meta(
-        &FakeClock::new(NOW),
+        &clock,
         kestic_core::model::DestinationId::parse(dest).expect("dest id"),
         None,
     )
     .expect("run");
-    run.status = status;
+    match status {
+        RunStatus::Running => {}
+        RunStatus::Ok => run.finish_ok(&clock, Some(0)).expect("ok"),
+        RunStatus::Error => run.finish_error(&clock, Some(1), None).expect("error"),
+        RunStatus::Warning => run.finish_warning(&clock, Some(3), None).expect("warning"),
+        RunStatus::Cancelled => run.finish_cancelled(&clock, None).expect("cancelled"),
+        RunStatus::Interrupted => run
+            .finish_interrupted(&clock, None, None)
+            .expect("interrupted"),
+        RunStatus::Pending => run
+            .defer_to_pending(&clock, kestic_core::model::PendingReason::Queued, None)
+            .expect("defer"),
+    }
     run
 }
 
@@ -252,8 +265,9 @@ fn meta_run(dest: &str, status: RunStatus) -> Run {
 /// metadata run of one backup.
 #[test]
 fn m6_05_page_waits_for_the_adoption_run() {
+    let clock = FakeClock::new(NOW);
     let running = meta_run("dddddddd", RunStatus::Running);
-    let id = running.id.as_str().to_string();
+    let id = running.id().as_str().to_string();
     assert!(
         adoption_progress(&[], "dddddddd", &id).waiting,
         "not listed yet"
@@ -264,14 +278,14 @@ fn m6_05_page_waits_for_the_adoption_run() {
     );
 
     let mut ok = running.clone();
-    ok.status = RunStatus::Ok;
+    ok.finish_ok(&clock, Some(0)).expect("ok");
     let progress = adoption_progress(&[ok], "dddddddd", &id);
     assert!(
         !progress.waiting && progress.ended && progress.ok,
         "ended ok: {progress:?}"
     );
     let mut failed = running.clone();
-    failed.status = RunStatus::Error;
+    failed.finish_error(&clock, Some(1), None).expect("error");
     let progress = adoption_progress(&[failed], "dddddddd", &id);
     assert!(
         !progress.waiting && progress.ended && !progress.ok,
@@ -282,8 +296,10 @@ fn m6_05_page_waits_for_the_adoption_run() {
         "the status of a failed run without a reason"
     );
     let mut explained = running.clone();
-    explained.status = RunStatus::Error;
-    explained.summary_message = Some("the destination is locked".to_string());
+    explained
+        .finish_error(&clock, Some(1), None)
+        .expect("error");
+    explained.set_summary_message(Some("the destination is locked".to_string()));
     assert_eq!(
         adoption_progress(&[explained], "dddddddd", &id).error_text,
         "the destination is locked",
@@ -291,27 +307,38 @@ fn m6_05_page_waits_for_the_adoption_run() {
     );
 
     let mut stopped = running.clone();
-    stopped.status = RunStatus::Interrupted;
-    stopped.interruption_reason = Some(kestic_i18n::codes::InterruptionReason::Stop);
-    stopped.summary_message = Some("Unterbrochen, weil Kestic beendet wurde".to_string());
+    stopped
+        .finish_interrupted(
+            &clock,
+            None,
+            Some(kestic_i18n::codes::InterruptionReason::Stop),
+        )
+        .expect("interrupted");
+    stopped.set_summary_message(Some("Unterbrochen, weil Kestic beendet wurde".to_string()));
     assert_eq!(
         adoption_progress(&[stopped], "dddddddd", &id).error_text,
         "Interrupted because Kestic was stopped",
         "interrupted adoption uses interruption_reason (Stop) in GUI locale"
     );
     let mut slept = running.clone();
-    slept.status = RunStatus::Interrupted;
-    slept.interruption_reason = Some(kestic_i18n::codes::InterruptionReason::Sleep);
-    slept.summary_message = Some("Vom Ruhezustand unterbrochen".to_string());
+    slept
+        .finish_interrupted(
+            &clock,
+            None,
+            Some(kestic_i18n::codes::InterruptionReason::Sleep),
+        )
+        .expect("interrupted");
+    slept.set_summary_message(Some("Vom Ruhezustand unterbrochen".to_string()));
     assert_eq!(
         adoption_progress(&[slept], "dddddddd", &id).error_text,
         "Interrupted by system sleep",
         "interrupted adoption uses interruption_reason (Sleep) in GUI locale"
     );
     let mut crashed = running.clone();
-    crashed.status = RunStatus::Interrupted;
-    crashed.interruption_reason = None;
-    crashed.summary_message = Some("Interrupted by system sleep".to_string());
+    crashed
+        .finish_interrupted(&clock, None, None)
+        .expect("interrupted");
+    crashed.set_summary_message(Some("Interrupted by system sleep".to_string()));
     assert_eq!(
         adoption_progress(&[crashed], "dddddddd", &id).error_text,
         "Interrupted",
@@ -327,10 +354,12 @@ fn m6_05_page_waits_for_the_adoption_run() {
         !adoption_progress(&[running], "eeeeeeee", "").waiting,
         "another destination"
     );
-    let mut one_backup = meta_run("dddddddd", RunStatus::Running);
-    one_backup.kind = RunKind::Meta {
-        backup_id: Some(kestic_core::model::BackupId::parse("bbbbcccc").expect("id")),
-    };
+    let one_backup = Run::new_meta(
+        &clock,
+        kestic_core::model::DestinationId::parse("dddddddd").expect("dest id"),
+        Some(kestic_core::model::BackupId::parse("bbbbcccc").expect("id")),
+    )
+    .expect("run");
     assert!(
         !adoption_progress(&[one_backup], "dddddddd", "").waiting,
         "metadata of one backup"
@@ -383,7 +412,6 @@ fn manual_only() -> MaintenanceSchedule {
     MaintenanceSchedule {
         prune: MaintenanceEntrySchedule::ManualOnly,
         check: MaintenanceEntrySchedule::ManualOnly,
-        ..MaintenanceSchedule::default()
     }
 }
 
@@ -526,12 +554,15 @@ fn issue_482_adopt_interrupted_reasons_translate_in_german_gui_locale() {
         cxx_kde_frameworks::ki18n::KLocalizedString::set_application_domain(
             &cxx_qt_lib::QByteArray::from("kestic"),
         );
-        let base = meta_run("dddddddd", RunStatus::Interrupted);
-        let id = base.id.as_str().to_string();
+        let clock = FakeClock::new(NOW);
+        let base = meta_run("dddddddd", RunStatus::Running);
+        let id = base.id().as_str().to_string();
 
         let mut stopped = base.clone();
-        stopped.interruption_reason = Some(InterruptionReason::Stop);
-        stopped.summary_message = Some("Interrupted because Kestic was stopped".to_string());
+        stopped
+            .finish_interrupted(&clock, None, Some(InterruptionReason::Stop))
+            .expect("interrupted");
+        stopped.set_summary_message(Some("Interrupted because Kestic was stopped".to_string()));
         assert_eq!(
             adoption_progress(&[stopped], "dddddddd", &id).error_text,
             "Unterbrochen, weil Kestic beendet wurde",
@@ -539,8 +570,10 @@ fn issue_482_adopt_interrupted_reasons_translate_in_german_gui_locale() {
         );
 
         let mut slept = base.clone();
-        slept.interruption_reason = Some(InterruptionReason::Sleep);
-        slept.summary_message = Some("Interrupted by system sleep".to_string());
+        slept
+            .finish_interrupted(&clock, None, Some(InterruptionReason::Sleep))
+            .expect("interrupted");
+        slept.set_summary_message(Some("Interrupted by system sleep".to_string()));
         assert_eq!(
             adoption_progress(&[slept], "dddddddd", &id).error_text,
             "Vom Ruhezustand unterbrochen",
@@ -548,8 +581,10 @@ fn issue_482_adopt_interrupted_reasons_translate_in_german_gui_locale() {
         );
 
         let mut unknown = base;
-        unknown.interruption_reason = None;
-        unknown.summary_message = Some("Interrupted by system sleep".to_string());
+        unknown
+            .finish_interrupted(&clock, None, None)
+            .expect("interrupted");
+        unknown.set_summary_message(Some("Interrupted by system sleep".to_string()));
         assert_eq!(
             adoption_progress(&[unknown], "dddddddd", &id).error_text,
             "Unterbrochen",

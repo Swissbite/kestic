@@ -21,8 +21,8 @@ use crate::dbus_api::{
 };
 use crate::dbus_server::{emit_run_updated, emit_status_changed};
 use kestic_core::adopt::{
-    AdoptAccess, AdoptRun, AdoptableBackup, execute_adoption, list_adoptable_backups,
-    list_repository_snapshots, mapped_source, summarize_repository,
+    AdoptAccess, AdoptRun, AdoptableBackup, execute_adoption, find_known_backup_id,
+    list_adoptable_backups, list_repository_snapshots, mapped_source, summarize_repository,
 };
 use kestic_core::backup::{BackupRunError, is_forget_lock_failure};
 use kestic_core::destination::DestinationError;
@@ -30,7 +30,7 @@ use kestic_core::maintenance::{current_local_hostname, detect_stale_locks};
 use kestic_core::meta_snapshot::MetaWriteAccess;
 use kestic_core::model::{Backup, BackupId, Destination, DestinationId, Run, RunStatus};
 use kestic_core::mount::current_home_dir;
-use kestic_core::provider::{ResolvedRestic, resolve_and_check};
+use kestic_core::provider::{ResolvedRestic, resolve_and_check_in};
 use kestic_core::restic::gate::ResticBinaryGate;
 use kestic_core::restic::{CancelHandle, ResticRuntime, redact_secrets};
 use kestic_core::run::log::kestic_error_line;
@@ -62,7 +62,8 @@ pub(crate) fn list_adoptable_backups_unlocked(
             .ok_or_else(|| KesticServiceErr::NotFound(destination_id.to_string()))?;
         (dest, guard.config.backups.clone(), guard.restic_deps())
     };
-    let resolved = resolve_and_check(&deps.provider).map_err(|e| map_provider_err(&e))?;
+    let resolved = resolve_and_check_in(&deps.provider, deps.program_search_path.as_deref())
+        .map_err(|e| map_provider_err(&e))?;
     run_lease.bind(&resolved.binary);
     let mut dto = AdoptableBackupsDto {
         destination_id: dest.id.as_str().to_string(),
@@ -111,7 +112,8 @@ pub(crate) fn repository_summary_unlocked(
             .map(|id| id.as_str().to_string());
         (dest, repository_id, guard.restic_deps())
     };
-    let resolved = resolve_and_check(&deps.provider).map_err(|e| map_provider_err(&e))?;
+    let resolved = resolve_and_check_in(&deps.provider, deps.program_search_path.as_deref())
+        .map_err(|e| map_provider_err(&e))?;
     run_lease.bind(&resolved.binary);
     let mut dto = RepositorySummaryDto {
         destination_id: dest.id.as_str().to_string(),
@@ -206,17 +208,10 @@ fn requested_ids(backup_ids_json: &str) -> Result<Vec<BackupId>, KesticServiceEr
 
 /// Refuses IDs that are configured here or that a backup here was taken over from.
 fn refuse_known(guard: &DaemonCore, ids: &[BackupId]) -> Result<(), KesticServiceErr> {
-    for id in ids {
-        let known = guard
-            .config
-            .backups
-            .iter()
-            .any(|b| &b.id == id || b.adopted_from.as_ref() == Some(id));
-        if known {
-            return Err(KesticServiceErr::InvalidInput(format!(
-                "backup {id} is already on this computer"
-            )));
-        }
+    if let Some(id) = find_known_backup_id(&guard.config.backups, ids) {
+        return Err(KesticServiceErr::InvalidInput(format!(
+            "backup {id} is already on this computer"
+        )));
     }
     Ok(())
 }
@@ -247,7 +242,7 @@ fn claim_for_adoption(
     guard.refuse_while_restoring(d_id)?;
     guard.refuse_while_key_flow(d_id)?;
     guard.refuse_while_meta(&dest)?;
-    let claim = guard.claim_destination(shared, &dest, false)?;
+    let claim = guard.claim_exclusive_destination(shared, &dest, false)?;
     Ok(AdoptStart {
         dest,
         deps: guard.restic_deps(),
@@ -269,39 +264,65 @@ pub(crate) fn adopt_backups_async(
     // restic processes.
     let mut run_lease = ResticBinaryGate::global().read();
     let mut start = claim_for_adoption(shared, &d_id, &ids)?;
-    let (probe, resolved) = probe_before_run(
+    let (probe, resolved) = match probe_before_run(
         shared,
         &start.deps.provider,
         start.deps.secret_store.as_ref(),
         &d_id,
         &mut start.claim,
-    )?;
+    ) {
+        Ok(ok) => ok,
+        Err(err) => {
+            start_pending_restores(shared, &d_id);
+            drain_queued_backups_async(shared);
+            return Err(err);
+        }
+    };
     run_lease.bind(&resolved.binary);
 
-    let (run, activated) = {
+    let launch_res = {
         let mut guard = shared.lock_unpoisoned();
         guard.record_probe(probe);
-        let run = Run::new_meta(guard.clock.as_ref(), d_id.clone(), None)
-            .map_err(|e| KesticServiceErr::Internal(e.to_string()))?;
-        guard
-            .upsert_run_cached(&run, &[])
-            .map_err(|e| KesticServiceErr::Internal(e.to_string()))?;
-        let activated = guard.activate_run(
-            NewActiveRun {
-                run: &run,
-                backup_id: None,
-                display_name: &start.dest.name,
-                dest_id: &d_id,
+        match Run::new_meta(guard.clock.as_ref(), d_id.clone(), None) {
+            Err(e) => {
+                guard.release_claim(&d_id, &mut start.claim);
+                guard.push_state();
+                Err(KesticServiceErr::Internal(e.to_string()))
+            }
+            Ok(run) => match guard.upsert_run_cached(&run, &[]) {
+                Err(e) => {
+                    guard.release_claim(&d_id, &mut start.claim);
+                    guard.push_state();
+                    Err(KesticServiceErr::Internal(e.to_string()))
+                }
+                Ok(()) => {
+                    let activated = guard.activate_run(
+                        NewActiveRun {
+                            run: &run,
+                            backup_id: None,
+                            display_name: &start.dest.name,
+                            dest_id: &d_id,
+                        },
+                        Some(&mut start.claim),
+                    );
+                    // `restic tag` takes the exclusive lock: nothing else starts on the destination.
+                    if let Some(entry) = guard.claims.active_runs.get_mut(run.id()) {
+                        entry.exclusive = true;
+                    }
+                    Ok((run, activated))
+                }
             },
-            Some(&mut start.claim),
-        );
-        // `restic tag` takes the exclusive lock: nothing else starts on the destination.
-        if let Some(entry) = guard.active_runs.get_mut(&run.id) {
-            entry.exclusive = true;
         }
-        (run, activated)
     };
-    let run_id = run.id.as_str().to_string();
+    let (run, activated) = match launch_res {
+        Ok(ok) => ok,
+        Err(err) => {
+            start_pending_restores(shared, &d_id);
+            drain_queued_backups_async(shared);
+            return Err(err);
+        }
+    };
+    let run_id = run.id().as_str().to_string();
     let worker = AdoptWorker {
         shared: Arc::clone(shared),
         run,
@@ -347,7 +368,7 @@ impl AdoptWorker {
                 runtime: &runtime,
                 cancel: Some(&self.cancel),
                 extra_env: &[],
-                recovery_kit_key_id: self.dest.recovery_kit_key_id.as_deref(),
+                recovery_kit_key_id: self.dest.recovery_kit_key(),
                 may_forget: &may_forget,
             },
             configured: &configured,
@@ -355,7 +376,7 @@ impl AdoptWorker {
             on_adopted: &mut on_adopted,
         };
         let outcome = execute_adoption(&self.ids, &self.dest, &mut access);
-        let interruption = shared.lock_unpoisoned().run_interruption(&self.run.id);
+        let interruption = shared.lock_unpoisoned().run_interruption(self.run.id());
         let status = adopt_run_status(
             &outcome,
             self.ids.len(),
@@ -384,27 +405,31 @@ impl AdoptWorker {
     ) {
         let mut logs = Vec::new();
         for res in &outcome.results {
-            self.run.commands.push(res.command_record.clone());
+            self.run.push_command(res.command_record.clone());
             logs.extend(res.timed_log_lines());
         }
         let mut exit_code = outcome.results.last().map(|res| res.exit_code);
+        let mut error_kind = None;
         if let Some(err) = &outcome.error {
             let message = redact_secrets(&localized_backup_run_error(err), secrets);
             logs.push(kestic_error_line(self.deps.clock.now_utc(), &message));
-            self.run.summary_message = Some(message);
+            self.run.set_summary_message(Some(message));
             if status == RunStatus::Error {
-                self.run.error_kind = Some(backup_run_error_kind(err));
+                error_kind = Some(backup_run_error_kind(err));
             }
             if matches!(exit_code, None | Some(0)) {
                 exit_code = failed_run_exit_code(err);
             }
         }
-        if let Some(reason) = interruption.filter(|_| status == RunStatus::Interrupted) {
-            self.run.interruption_reason = Some(reason.reason());
-            self.run.summary_message = Some(reason.summary());
-        }
-        let run_id = self.run.id.clone();
-        self.run.log_path = {
+        let interruption_reason =
+            if let Some(reason) = interruption.filter(|_| status == RunStatus::Interrupted) {
+                self.run.set_summary_message(Some(reason.summary()));
+                Some(reason.reason())
+            } else {
+                None
+            };
+        let run_id = self.run.id().clone();
+        let log_path = {
             let guard = self.shared.lock_unpoisoned();
             match guard.history.write_redacted_log(&run_id, &logs, secrets) {
                 Ok(path) => Some(path),
@@ -414,25 +439,38 @@ impl AdoptWorker {
                 }
             }
         };
-        if status == RunStatus::Ok {
-            exit_code = Some(0);
+        self.run.set_log_path(log_path);
+        let clock = self.deps.clock.as_ref();
+        let res = match status {
+            RunStatus::Ok => self.run.finish_ok(clock, Some(0)),
+            RunStatus::Warning => self.run.finish_warning(clock, exit_code, error_kind),
+            RunStatus::Error => self.run.finish_error(clock, exit_code, error_kind),
+            RunStatus::Cancelled => self.run.finish_cancelled(clock, exit_code),
+            RunStatus::Interrupted => {
+                self.run
+                    .finish_interrupted(clock, exit_code, interruption_reason)
+            }
+            RunStatus::Pending | RunStatus::Running => Ok(()),
+        };
+        if let Err(err) = res {
+            eprintln!("kestic-daemon: unexpected adoption run state transition: {err}");
         }
-        self.run.finish(self.deps.clock.as_ref(), status, exit_code);
     }
 
     fn finish(self, detected_stale_locks: Option<usize>, secrets: &[&str]) {
         {
             let mut guard = self.shared.lock_unpoisoned();
-            guard.active_runs.remove(&self.run.id);
+            guard.claims.active_runs.remove(self.run.id());
             if let Some(stale_count) = detected_stale_locks {
                 guard
+                    .caches
                     .dest_stale_locks
                     .insert(self.dest.id.clone(), stale_count);
             }
             if let Err(err) = guard.upsert_run_cached(&self.run, secrets) {
                 eprintln!(
                     "kestic-daemon: failed to record adoption run {} in history: {err}",
-                    self.run.id
+                    self.run.id()
                 );
             }
         }

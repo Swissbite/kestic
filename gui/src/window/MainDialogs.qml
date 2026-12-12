@@ -13,13 +13,16 @@ Item {
     required property var appBackend
 
     readonly property alias showCommandDialog: showCommandDialog
+    readonly property alias handbookUrlDialog: handbookUrlDialog
     readonly property alias updatePasswordDialog: updatePasswordDialog
+    readonly property alias changeRepoPasswordDialog: changeRepoPasswordDialog
     readonly property alias renameBackupDialog: renameBackupDialog
     readonly property alias removeBackupDialog: removeBackupDialog
     readonly property alias removeDestinationDialog: removeDestinationDialog
     readonly property alias quitConfirmDialog: quitConfirmDialog
     readonly property alias conditionOverrideDialog: conditionOverrideDialog
     readonly property alias unsavedTabSwitchDialog: unsavedTabSwitchDialog
+    readonly property alias diagnosticExportDialog: diagnosticExportDialog
 
     ShowCommandDialog {
         id: showCommandDialog
@@ -29,12 +32,25 @@ Item {
         cmdTitle: host.rootWindow.cmdDialogTitle
     }
 
+    HandbookUrlDialog {
+        id: handbookUrlDialog
+        rootWindow: host.rootWindow
+        appBackend: host.appBackend
+        urlText: host.rootWindow.handbookUrlText
+    }
+
     UpdatePasswordDialog {
         id: updatePasswordDialog
         rootWindow: host.rootWindow
         appBackend: host.appBackend
         destId: host.rootWindow.pwdDialogDestId
         destName: host.rootWindow.pwdDialogDestName
+    }
+
+    ChangeRepoPasswordDialog {
+        id: changeRepoPasswordDialog
+        rootWindow: host.rootWindow
+        appBackend: host.appBackend
     }
 
     RenameBackupDialog {
@@ -73,6 +89,12 @@ Item {
 
     UnsavedTabSwitchDialog {
         id: unsavedTabSwitchDialog
+        rootWindow: host.rootWindow
+        appBackend: host.appBackend
+    }
+
+    DiagnosticExportDialog {
+        id: diagnosticExportDialog
         rootWindow: host.rootWindow
         appBackend: host.appBackend
     }

@@ -230,6 +230,7 @@ impl ErrorKind {
             Self::PathNotInSnapshot => {
                 i18n_noop("The chosen folder does not exist in the snapshot")
             }
+            Self::SnapshotMissing => i18n_noop("The snapshot no longer exists at the destination"),
             Self::InvalidTarget => i18n_noop("This folder cannot be used for the restore"),
             Self::Unknown if is_warning => i18n_noop("Backed up with warning"),
             Self::Unknown => {
@@ -793,6 +794,71 @@ impl ServiceErrorCode {
     }
 }
 
+/// Shown when a new password exceeds the 1024-byte limit.
+pub const PASSWORD_TOO_LONG: &str = i18n_noop("The password must be at most 1024 bytes long.");
+
+impl crate::codes::KeyFlowCode {
+    /// Localized text for a specific key-flow failure code.
+    pub fn message(self) -> Message {
+        let msgid = match self {
+            Self::RuntimeDirUnusable => i18n_noop(
+                "The temporary runtime folder is missing or unsafe. Kestic cannot change keys right now.",
+            ),
+            Self::PasswordUnusable => return ServiceErrorCode::InvalidPassword.message(),
+            Self::PasswordInUse => {
+                i18n_noop("This password is already used by a key in this destination.")
+            }
+            Self::PasswordViaEnv => i18n_noop(
+                "This password uses an environment variable. Change it via the shell environment.",
+            ),
+            Self::StoredPasswordWrong => {
+                i18n_noop("The saved password does not match. Update the saved password first.")
+            }
+            Self::NotAdded => {
+                i18n_noop("Could not add the new key. Your existing keys stay unchanged.")
+            }
+            Self::Unverifiable => i18n_noop(
+                "Could not verify the new key. Check the destination before trying again.",
+            ),
+            Self::ProofFailed => {
+                i18n_noop("The new key did not open the repository. Your old password stays valid.")
+            }
+            Self::SecretNotSecured => i18n_noop(
+                "Could not save the new password in your password store. The old password stays valid.",
+            ),
+            Self::RemovalRefused => {
+                i18n_noop("Kestic refused to remove this key to protect your access.")
+            }
+            Self::NotRemoved => {
+                i18n_noop("The old key could not be removed from the repository yet.")
+            }
+            Self::StayingKeyLost => i18n_noop(
+                "A remaining key went missing during the key change. Check your keys right away.",
+            ),
+            Self::OldKitPending => i18n_noop(
+                "An earlier recovery kit key is still in the repository. Remove it first.",
+            ),
+            Self::KitExists => i18n_noop(
+                "The recovery kit was changed elsewhere in the meantime. Open the page again.",
+            ),
+            Self::OldKitKept => i18n_noop(
+                "The new recovery kit is active, but the earlier kit key could not be removed yet.",
+            ),
+            Self::OldDailyKeyPending => i18n_noop(
+                "An earlier backup password is still in the repository. Remove the old key first.",
+            ),
+            Self::OldDailyKeyKept => i18n_noop(
+                "The new password is active and saved, but the old key could not be removed yet.",
+            ),
+            Self::DestinationChanged => {
+                i18n_noop("This destination was changed elsewhere during the key change.")
+            }
+            Self::Failed => return ServiceErrorCode::KeyFlowFailed.message(),
+        };
+        Message::new(msgid)
+    }
+}
+
 impl ResticInstallPhase {
     /// Progress line of a running installation of the restic managed by Kestic.
     pub fn message(self) -> Message {
@@ -951,6 +1017,8 @@ code_enum! {
         Details => "details",
         /// Starts a backup again: in the window and on a notification.
         Retry => "retry",
+        /// Label for a local folder (GUI forms, restore target and Plasma JobView).
+        Folder => "folder",
     }
 }
 
@@ -970,6 +1038,7 @@ impl Label {
             Self::RemoveBackupsFirst => ServiceErrorCode::InUse.message(),
             Self::Details => Message::new(i18n_noop("Details")),
             Self::Retry => Message::new(i18n_noop("Retry")),
+            Self::Folder => Message::new(i18n_noop("Folder")),
         }
     }
 }
@@ -1244,3 +1313,32 @@ pub const KIT_FILE_SOURCES_UNKNOWN: &str =
 
 /// A recovery kit file that could not be written, with the reason.
 pub const KIT_FILE_FAILED: &str = i18n_noop("The kit could not be saved: %1");
+
+/// Read-back verification of a written recovery kit file failed due to an I/O error.
+pub const KIT_FILE_READ_BACK_FAILED: &str =
+    i18n_noop("The saved kit could not be verified when reading it back: %1");
+
+/// Read-back verification found that the target is not a regular file.
+pub const KIT_FILE_READ_BACK_NOT_FILE: &str =
+    i18n_noop("The saved kit could not be verified because the path is not a regular file.");
+
+/// Read-back verification found that the read bytes differed from the written kit.
+pub const KIT_FILE_READ_BACK_MISMATCH: &str =
+    i18n_noop("The saved kit did not match when reading it back, so it was removed.");
+
+/// Refusal to write an empty recovery kit.
+pub const KIT_TEXT_EMPTY: &str = i18n_noop("There is no recovery kit to save yet.");
+
+/// The chosen removable drive mount point is missing or no longer a directory.
+pub const KIT_DRIVE_UNAVAILABLE: &str =
+    i18n_noop("The selected removable drive is no longer available.");
+
+/// Recovery kit written to a removable drive, verified by reading it back, with unmount advice.
+pub const KIT_DRIVE_SAVED: &str = i18n_noop(
+    "Recovery kit saved to “%1” and verified. Safely eject the drive now so the kit stays separate from this computer.",
+);
+
+/// Recovery kit written to a removable drive that is inside a backup source.
+pub const KIT_DRIVE_SAVED_IN_SOURCE: &str = i18n_noop(
+    "Recovery kit saved to “%1” and verified, but this folder is part of a backup. Move the kit to a separate drive, delete this copy, and safely eject the drive.",
+);

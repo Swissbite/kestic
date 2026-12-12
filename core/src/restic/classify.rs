@@ -36,6 +36,8 @@ pub enum ResticFailureKind {
     HostKeyChanged,
     /// HTTPS/TLS: the server's certificate is not trusted by the system.
     CertificateUntrusted,
+    /// The snapshot ID no longer exists in the repository.
+    SnapshotMissing,
     Unknown {
         exit_code: i32,
     },
@@ -75,6 +77,7 @@ impl ResticFailureKind {
             Self::HostKeyUnknown => ErrorKind::HostKeyUnknown,
             Self::HostKeyChanged => ErrorKind::HostKeyChanged,
             Self::CertificateUntrusted => ErrorKind::CertificateUntrusted,
+            Self::SnapshotMissing => ErrorKind::SnapshotMissing,
             Self::IncompleteSnapshot { .. } => ErrorKind::IncompleteSnapshot,
             Self::Cancelled => ErrorKind::Cancelled,
             Self::None | Self::GenericFailure | Self::Unknown { .. } => ErrorKind::Unknown,
@@ -214,7 +217,9 @@ pub fn parse_json_line(line: &str) -> Result<ResticStreamEvent, serde_json::Erro
                 data_added: raw.data_added,
                 total_files_processed: raw.total_files_processed,
                 total_bytes_processed: raw.total_bytes_processed,
-                snapshot_id: raw.snapshot_id,
+                snapshot_id: raw
+                    .snapshot_id
+                    .and_then(|id| crate::snapshot::SnapshotId::parse(id).ok()),
             }))
         }
         Some("error") => {
@@ -328,9 +333,30 @@ pub fn classify_exit_for(
         };
     }
 
+    let snapshot_missing_line = exit_error_msg
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map_or_else(
+            || {
+                raw_stderr
+                    .lines()
+                    .rfind(|l| !l.trim().is_empty() && !l.starts_with("subprocess ssh: "))
+                    .unwrap_or_default()
+                    .trim()
+                    .to_lowercase()
+            },
+            str::to_lowercase,
+        );
+
     let stderr_lower = raw_stderr.to_lowercase();
 
     match exit_code {
+        0 if is_append_only_refusal(&stderr_lower, &detail_lower) => ErrorPresentation {
+            status: RunStatus::Warning,
+            kind: ResticFailureKind::AppendOnly,
+            action: None,
+            raw_detail,
+        },
         0 => ErrorPresentation {
             status: RunStatus::Ok,
             kind: ResticFailureKind::None,
@@ -372,7 +398,13 @@ pub fn classify_exit_for(
             action: Some(RecoveryAction::UpdateStoredPassword),
             raw_detail,
         },
-        1 => classify_exit_1(transport, &detail_lower, &stderr_lower, raw_detail),
+        1 => classify_exit_1(
+            transport,
+            &detail_lower,
+            &stderr_lower,
+            &snapshot_missing_line,
+            raw_detail,
+        ),
         other => ErrorPresentation {
             status: RunStatus::Error,
             kind: ResticFailureKind::Unknown { exit_code: other },
@@ -386,10 +418,13 @@ fn classify_exit_1(
     transport: Transport,
     detail_lower: &str,
     stderr_lower: &str,
+    snapshot_missing_line: &str,
     raw_detail: Option<String>,
 ) -> ErrorPresentation {
     let kind = if detail_lower.contains("x509: certificate signed by unknown authority") {
         ResticFailureKind::CertificateUntrusted
+    } else if is_snapshot_missing_message(snapshot_missing_line) {
+        ResticFailureKind::SnapshotMissing
     } else if is_append_only_refusal(stderr_lower, detail_lower) {
         ResticFailureKind::AppendOnly
     } else if detail_lower.contains("no such host")
@@ -433,6 +468,26 @@ fn classify_exit_1(
         action: None,
         raw_detail,
     }
+}
+
+/// Whether restic's own exit error / final stderr line reports a missing snapshot ID
+/// (`no matching ID found` or `failed to load snapshot …` with a not-found backend cause),
+/// without matching auth, permission, corruption, or network errors.
+fn is_snapshot_missing_message(line_lower: &str) -> bool {
+    let s = line_lower.trim();
+    let s = s.strip_prefix("fatal: ").unwrap_or(s).trim_start();
+    let s = s
+        .strip_prefix("failed to find snapshot: ")
+        .unwrap_or(s)
+        .trim_start();
+    if s.starts_with("no matching id found") {
+        return true;
+    }
+    s.starts_with("failed to load snapshot ")
+        && (s.ends_with(": no such file or directory")
+            || s.ends_with(" does not exist")
+            || s.ends_with("the specified key does not exist.")
+            || s.ends_with("the specified key does not exist"))
 }
 
 /// Text Kestic records when its own host key check stops an SFTP run before restic starts

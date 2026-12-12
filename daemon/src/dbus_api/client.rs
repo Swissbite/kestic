@@ -91,6 +91,14 @@ impl KesticClient {
         self.call_json(async |p| p.get_run_detail(run_id).await)
     }
 
+    pub fn export_diagnostics(
+        &self,
+        gui_version: &str,
+        gui_build_commit: &str,
+    ) -> Result<DiagnosticExportDto, KesticDbusError> {
+        self.call_json(async |p| p.export_diagnostics(gui_version, gui_build_commit).await)
+    }
+
     pub fn list_backup_snapshots(
         &self,
         backup_id: &str,
@@ -279,6 +287,15 @@ impl KesticClient {
     /// Removes the key `dest_id` has recorded as due for removal (`RemoveKey`).
     pub fn remove_key(&self, dest_id: &str, key_id: &str) -> zbus::Result<()> {
         self.with_proxy(async |p| p.remove_key(dest_id, key_id).await)
+    }
+
+    /// Changes the everyday repository password of `dest_id` (`ChangeRepositoryPassword`).
+    pub fn change_repository_password(
+        &self,
+        dest_id: &str,
+        new_password: &str,
+    ) -> zbus::Result<()> {
+        self.with_proxy(async |p| p.change_repository_password(dest_id, new_password).await)
     }
 
     /// Activates the recovery kit the user confirmed as stored safely, replacing the kit
@@ -510,6 +527,44 @@ impl KesticClient {
 
     pub fn run_destination_maintenance(&self, destination_id: &str) -> zbus::Result<String> {
         self.with_proxy(async |p| p.run_destination_maintenance(destination_id).await)
+    }
+
+    pub fn start_delete_snapshots_preview(
+        &self,
+        destination_id: &str,
+        snapshot_ids: &[String],
+    ) -> zbus::Result<String> {
+        let json = serde_json::to_string(snapshot_ids)
+            .map_err(|e| zbus::Error::Failure(format!("failed to serialize snapshot IDs: {e}")))?;
+        self.with_proxy(async |p| {
+            p.start_delete_snapshots_preview(destination_id, json.as_str())
+                .await
+        })
+    }
+
+    pub fn get_delete_snapshots_preview_status(
+        &self,
+        preview_id: &str,
+    ) -> Result<super::DeleteSnapshotsPreviewStatusDto, KesticDbusError> {
+        self.call_json(async |p| p.get_delete_snapshots_preview_status(preview_id).await)
+    }
+
+    pub fn cancel_delete_snapshots_preview(&self, preview_id: &str) -> zbus::Result<()> {
+        self.with_proxy(async |p| p.cancel_delete_snapshots_preview(preview_id).await)
+    }
+
+    pub fn delete_snapshots(
+        &self,
+        destination_id: &str,
+        snapshot_ids: &[String],
+        preview_id: &str,
+    ) -> zbus::Result<String> {
+        let json = serde_json::to_string(snapshot_ids)
+            .map_err(|e| zbus::Error::Failure(format!("failed to serialize snapshot IDs: {e}")))?;
+        self.with_proxy(async |p| {
+            p.delete_snapshots(destination_id, json.as_str(), preview_id)
+                .await
+        })
     }
 
     pub fn pause_global(&self, duration: &PauseDuration) -> zbus::Result<()> {

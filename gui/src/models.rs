@@ -48,11 +48,6 @@ pub(crate) mod qobject {
         #[qobject]
         #[base = QAbstractListModel]
         #[qml_element]
-        type SnapshotsModel = super::SnapshotsModelRust;
-
-        #[qobject]
-        #[base = QAbstractListModel]
-        #[qml_element]
         type RunLogsModel = super::RunLogsModelRust;
 
         #[qobject]
@@ -232,28 +227,6 @@ pub(crate) mod qobject {
         #[inherit]
         fn data_changed_runs(
             self: Pin<&mut RunsModel>,
-            top_left: &QModelIndex,
-            bottom_right: &QModelIndex,
-        );
-
-        #[cxx_name = "beginResetModel"]
-        #[inherit]
-        fn begin_reset_snapshots(self: Pin<&mut SnapshotsModel>);
-        #[cxx_name = "endResetModel"]
-        #[inherit]
-        fn end_reset_snapshots(self: Pin<&mut SnapshotsModel>);
-        #[cxx_name = "index"]
-        #[inherit]
-        fn index_snapshots(
-            self: &SnapshotsModel,
-            row: i32,
-            column: i32,
-            parent: &QModelIndex,
-        ) -> QModelIndex;
-        #[cxx_name = "dataChanged"]
-        #[inherit]
-        fn data_changed_snapshots(
-            self: Pin<&mut SnapshotsModel>,
             top_left: &QModelIndex,
             bottom_right: &QModelIndex,
         );
@@ -520,21 +493,6 @@ pub(crate) mod qobject {
             issues_only: bool,
             query: &QString,
         );
-
-        // SnapshotsModel
-        #[qinvokable]
-        #[cxx_override]
-        fn data(self: &SnapshotsModel, index: &QModelIndex, role: i32) -> QVariant;
-        #[qinvokable]
-        #[cxx_override]
-        #[cxx_name = "roleNames"]
-        fn role_names(self: &SnapshotsModel) -> QHash_i32_QByteArray;
-        #[qinvokable]
-        #[cxx_override]
-        #[cxx_name = "rowCount"]
-        fn row_count(self: &SnapshotsModel, _parent: &QModelIndex) -> i32;
-        #[qinvokable]
-        fn sync(self: Pin<&mut SnapshotsModel>);
 
         // RunLogsModel
         #[qinvokable]
@@ -848,7 +806,6 @@ pub(crate) mod qobject {
 }
 
 pub(crate) use crate::backup::backups_model::BackupsModelRust;
-pub(crate) use crate::backup::snapshots_model::SnapshotsModelRust;
 pub(crate) use crate::destination::destinations_model::DestinationsModelRust;
 pub(crate) use crate::restore::restore_backups_model::RestoreBackupsModelRust;
 pub(crate) use crate::restore::restore_groups_model::RestoreGroupsModelRust;

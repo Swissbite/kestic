@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Destination CRUD, connection testing, password updates, unlocking, snapshot loading and
+//! Destination CRUD, connection testing, password updates, unlocking and
 //! taking backups over from a destination for [`super::qobject::KesticApp`].
 
 use super::daemon_call::Lane;
@@ -33,7 +33,7 @@ use kestic_core::destination::local::{
 use kestic_core::destination::types::cards_ready_first;
 use kestic_core::keys::recovery_kit::{
     KitFileWrite, KitHint, KitHintSnoozes, kit_created_date, kit_file_sources, kit_hint_snoozed,
-    kit_lines, new_kit_passphrase, short_key_id, write_kit_file,
+    kit_lines, new_kit_passphrase, short_key_id, write_kit_file, write_kit_to_removable_drive,
 };
 use kestic_core::maintenance::current_local_hostname;
 use kestic_core::model::{Destination, DestinationId, DestinationKind};
@@ -45,15 +45,12 @@ use kestic_daemon::dbus_api::{
     BackendSecrets, ConnectionTestResultDto, KesticDbusError, KitActivation,
 };
 use kestic_i18n::codes::{
-    ConnectionNoteCode, ConnectionTestCode, DestinationUpdateOutcome, ErrorKind, ServiceErrorCode,
+    ConnectionNoteCode, ConnectionTestCode, DestinationUpdateOutcome, ErrorKind, KeyFlowCode,
+    ServiceErrorCode,
 };
 use kestic_i18n::messages::{self, Message};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
-use std::sync::atomic::{AtomicU64, Ordering};
-
-/// How many snapshot lists the window has asked for; a list answers the latest one only.
-static SNAPSHOTS_ASKED: AtomicU64 = AtomicU64::new(0);
 
 fn sftp_not_writable_override<T, E>(
     result: &Result<Result<T, E>, String>,
@@ -324,6 +321,11 @@ impl qobject::KesticApp {
         )
     }
 
+    pub(super) fn clear_connection_test_error(mut self: Pin<&mut Self>) {
+        self.as_mut()
+            .set_connection_test_error_kind(QString::default());
+    }
+
     pub(super) fn add_destination(
         mut self: Pin<&mut Self>,
         fields_json: &QString,
@@ -335,12 +337,14 @@ impl qobject::KesticApp {
             .as_mut()
             .ok_or_show(build_destination(None, &fields_json.to_string()))
         else {
+            self.as_mut().clear_connection_test_error();
             return 0;
         };
         let Some(backend) = self
             .as_mut()
             .ok_or_show(BackendSecrets::parse(&backend_secrets_json.to_string()))
         else {
+            self.as_mut().clear_connection_test_error();
             return 0;
         };
         let (mode, repo_pw) = (mode.to_string(), repo_pw.to_string());
@@ -351,8 +355,13 @@ impl qobject::KesticApp {
             Lane::slow("add-destination"),
             move |client| client.add_destination(&dest, &mode, &repo_pw, &backend),
             move |mut app, result| {
+                let err_code = connection_test_code_from_dbus(&result);
                 let sftp_err = sftp_not_writable_override(&result, is_sftp);
                 let id = app.as_mut().finish_daemon_action(result, Finish::Plain);
+                if id.is_none() {
+                    app.as_mut()
+                        .set_connection_test_error_kind(QString::from(err_code));
+                }
                 if let Some(msg) = sftp_err {
                     app.as_mut().show_action_error(&msg);
                 }
@@ -373,12 +382,14 @@ impl qobject::KesticApp {
             .as_mut()
             .ok_or_show(build_destination(None, &fields_json.to_string()))
         else {
+            self.as_mut().clear_connection_test_error();
             return 0;
         };
         let Some(backend) = self
             .as_mut()
             .ok_or_show(BackendSecrets::parse(&backend_secrets_json.to_string()))
         else {
+            self.as_mut().clear_connection_test_error();
             return 0;
         };
         let repo_pw = repo_pw.to_string();
@@ -389,8 +400,13 @@ impl qobject::KesticApp {
                 client.connect_destination(&dest, &repo_pw, &backend, as_recovery_passphrase)
             },
             move |mut app, result| {
+                let err_code = connection_test_code_from_dbus(&result);
                 let sftp_err = sftp_not_writable_override(&result, is_sftp);
                 let dto = app.as_mut().finish_daemon_action(result, Finish::Plain);
+                if dto.is_none() {
+                    app.as_mut()
+                        .set_connection_test_error_kind(QString::from(err_code));
+                }
                 if let Some(msg) = sftp_err {
                     app.as_mut().show_action_error(&msg);
                 }
@@ -454,12 +470,14 @@ impl qobject::KesticApp {
             Some(&id.to_string()),
             &fields_json.to_string(),
         )) else {
+            self.as_mut().clear_connection_test_error();
             return 0;
         };
         let Some(backend) = self
             .as_mut()
             .ok_or_show(BackendSecrets::parse(&backend_secrets_json.to_string()))
         else {
+            self.as_mut().clear_connection_test_error();
             return 0;
         };
         let (mode, repo_pw) = (mode.to_string(), repo_pw.to_string());
@@ -495,10 +513,14 @@ impl qobject::KesticApp {
             },
             move |mut app, result| {
                 if is_conflict_reply(&result) {
+                    app.as_mut().clear_connection_test_error();
                     return (false, CONFLICT_ANSWER.to_string());
                 }
+                let err_code = connection_test_code_from_dbus(&result);
                 let sftp_err = sftp_not_writable_override(&result, is_sftp);
                 let Some(result) = app.as_mut().finish_daemon_action(result, Finish::Plain) else {
+                    app.as_mut()
+                        .set_connection_test_error_kind(QString::from(err_code));
                     if let Some(msg) = sftp_err {
                         app.as_mut().show_action_error(&msg);
                     }
@@ -565,6 +587,32 @@ impl qobject::KesticApp {
                 .map(|state| kit_file_sources(&state.config.backups, &chosen_source.to_string()))
         };
         let reply = save_kit_file_reply(&url.to_string(), &text.to_string(), sources.as_deref());
+        QString::from(&reply.to_string())
+    }
+
+    /// Writes the kit `text` to `kestic-recovery-kit.txt` on the mounted removable drive
+    /// `mount_point` with read-back verification, checking against every saved backup source and
+    /// `chosen_source`. Returns JSON `{"status": "saved" | "saved_in_source" | "error", "message": "…", "path": "…"}`.
+    pub(super) fn save_recovery_kit_to_drive(
+        &self,
+        mount_point: &QString,
+        drive_name: &QString,
+        text: &QString,
+        chosen_source: &QString,
+    ) -> QString {
+        let sources: Option<Vec<PathBuf>> = {
+            let guard = shared_state().lock_unpoisoned();
+            guard
+                .state
+                .as_ref()
+                .map(|state| kit_file_sources(&state.config.backups, &chosen_source.to_string()))
+        };
+        let reply = save_kit_to_drive_reply(
+            &mount_point.to_string(),
+            &drive_name.to_string(),
+            &text.to_string(),
+            sources.as_deref(),
+        );
         QString::from(&reply.to_string())
     }
 
@@ -777,6 +825,49 @@ impl qobject::KesticApp {
         )
     }
 
+    /// Changes the everyday repository password of `dest_id` via `ChangeRepositoryPassword`.
+    /// Replies via `daemonCallDone(req, ok, result)`:
+    /// - `(true, "changed")` on full success,
+    /// - `(true, "old_key_kept")` when the new password is active & saved but the old key remains
+    ///   in `daily_key_pending_removal`,
+    /// - `(false, "<localized error>")` when no change took effect.
+    pub(super) fn change_repository_password(
+        self: Pin<&mut Self>,
+        dest_id: &QString,
+        new_pw: &QString,
+    ) -> i32 {
+        let (dest_id, new_pw) = (dest_id.to_string(), new_pw.to_string());
+        self.request_daemon_with(
+            Lane::slow(&format!("password:{dest_id}")),
+            move |client| client.change_repository_password(&dest_id, &new_pw),
+            |_| false,
+            |mut app, result| match result {
+                Ok(Ok(())) => {
+                    request_refresh();
+                    app.as_mut().show_action_error("");
+                    (true, "changed".to_owned())
+                }
+                Ok(Err(err)) => {
+                    let dbus_err = KesticDbusError::from(err);
+                    let text = dbus_error_text(&dbus_err);
+                    app.as_mut().show_action_error("");
+                    if let KesticDbusError::KeyFlowFailed(ref code) = dbus_err
+                        && KeyFlowCode::parse(code) == Some(KeyFlowCode::OldDailyKeyKept)
+                    {
+                        request_refresh();
+                        return (true, "old_key_kept".to_owned());
+                    }
+                    (false, text)
+                }
+                Err(_) => {
+                    let text = daemon_unavailable_text();
+                    app.as_mut().show_action_error("");
+                    (false, text)
+                }
+            },
+        )
+    }
+
     pub(super) fn remove_destination(self: Pin<&mut Self>, dest_id: &QString) -> i32 {
         let dest_id = dest_id.to_string();
         self.request_daemon(
@@ -820,39 +911,6 @@ impl qobject::KesticApp {
             },
         )
     }
-
-    /// Loads the snapshot list of `backup_id`; `snapshotsUpdated` tells QML when it is there.
-    pub(super) fn load_backup_snapshots(mut self: Pin<&mut Self>, backup_id: &QString) {
-        self.as_mut().set_snapshots_loading(true);
-        self.as_mut().set_snapshots_error(QString::from(""));
-        let b_id = backup_id.to_string();
-        let wanted = b_id.clone();
-        let asked = SNAPSHOTS_ASKED.fetch_add(1, Ordering::SeqCst) + 1;
-        self.call_daemon(
-            // A stale reply is dropped (below), so the requests need no order of their own.
-            Lane::Alone,
-            move |client| client.list_backup_snapshots(&b_id),
-            move |mut app, listed| {
-                // Only the list asked for last is shown, whichever backup the earlier ones were for.
-                if SNAPSHOTS_ASKED.load(Ordering::SeqCst) != asked {
-                    return;
-                }
-                let (dto, error) = match listed {
-                    Ok(Ok(dto)) => {
-                        let error = dto.current_error.clone().unwrap_or_default();
-                        (Some(dto), error)
-                    }
-                    Ok(Err(err)) => (None, dbus_error_text(&err)),
-                    Err(_) => (None, daemon_unavailable_text()),
-                };
-                shared_state().lock_unpoisoned().snapshots = dto;
-                app.as_mut().set_snapshots_loading(false);
-                app.as_mut().set_snapshots_error(QString::from(&error));
-                app.as_mut().set_snapshots_backup_id(QString::from(&wanted));
-                app.as_mut().snapshots_updated();
-            },
-        );
-    }
 }
 
 /// The lines of the kit in the GUI language, one per line.
@@ -868,8 +926,8 @@ fn kit_text(name: &str, kind: &DestinationKind, passphrase: &str) -> String {
 /// The kit status of `dest` for the kit page and the «Security» row.
 fn kit_status_json(dest: &Destination) -> serde_json::Value {
     let created = dest
-        .recovery_kit_created
-        .as_deref()
+        .active_recovery_kit()
+        .and_then(|a| a.created.as_deref())
         .and_then(kit_created_date)
         .map_or_default(|date| GuiTimeFormat.date(date, DateLength::Short));
     serde_json::json!({
@@ -878,13 +936,11 @@ fn kit_status_json(dest: &Destination) -> serde_json::Value {
         "full_key_id": dest.recovery_kit_key().unwrap_or_default(),
         "created": created,
         "pending_key_id": dest
-            .recovery_kit_pending_removal
-            .as_ref()
-            .map_or_default(|p| p.key_id.clone()),
+            .pending_kit_removal()
+            .map_or_default(|p| p.key_id.as_str().to_string()),
         "pending_short_key_id": dest
-            .recovery_kit_pending_removal
-            .as_ref()
-            .map_or_default(|p| short_key_id(&p.key_id)),
+            .pending_kit_removal()
+            .map_or_default(|p| short_key_id(p.key_id.as_str())),
     })
 }
 
@@ -900,6 +956,28 @@ fn update_refusal(outcome: DestinationUpdateOutcome) -> Option<ConnectionTestCod
     match outcome {
         DestinationUpdateOutcome::Saved => None,
         DestinationUpdateOutcome::OtherRepository => Some(ConnectionTestCode::OtherRepository),
+    }
+}
+
+fn connection_test_code_from_dbus<T, E>(result: &Result<Result<T, E>, String>) -> &'static str
+where
+    E: Clone + Into<KesticDbusError>,
+{
+    let Ok(Err(err)) = result else {
+        return "";
+    };
+    let dbus_err: KesticDbusError = err.clone().into();
+    match dbus_err {
+        KesticDbusError::WrongPassword(_) => ConnectionTestCode::WrongPassword.as_str(),
+        KesticDbusError::AuthFailed(_) => ConnectionTestCode::AuthFailed.as_str(),
+        KesticDbusError::DestinationUnreachable(_) => {
+            ConnectionTestCode::DestinationUnreachable.as_str()
+        }
+        KesticDbusError::SecretStoreLocked(_) => ConnectionTestCode::SecretStoreLocked.as_str(),
+        KesticDbusError::ResticUnavailable(_) => ConnectionTestCode::ResticUnavailable.as_str(),
+        KesticDbusError::HostKeyUnknown(_) => ConnectionTestCode::UnknownHostKey.as_str(),
+        KesticDbusError::HostKeyChanged(_) => ConnectionTestCode::HostKeyChanged.as_str(),
+        _ => "",
     }
 }
 
@@ -1108,6 +1186,45 @@ impl qobject::KesticApp {
     }
 }
 
+/// Writes the kit text to `kestic-recovery-kit.txt` on the mounted removable drive `mount_point`
+/// and returns structured JSON: `{"status": "saved" | "saved_in_source" | "error", "message": "…", "path": "…"}`.
+fn save_kit_to_drive_reply(
+    mount_point: &str,
+    drive_name: &str,
+    text: &str,
+    sources: Option<&[PathBuf]>,
+) -> serde_json::Value {
+    let Some(sources) = sources else {
+        return serde_json::json!({
+            "status": "error",
+            "message": tr(&Message::new(messages::KIT_FILE_SOURCES_UNKNOWN)),
+            "path": "",
+        });
+    };
+    let display_name = if drive_name.trim().is_empty() {
+        mount_point
+    } else {
+        drive_name.trim()
+    };
+    match write_kit_to_removable_drive(Path::new(mount_point), text, sources) {
+        Ok((path, KitFileWrite::Saved)) => serde_json::json!({
+            "status": "saved",
+            "message": tr(&Message::with_args(messages::KIT_DRIVE_SAVED, &[display_name])),
+            "path": path.to_string_lossy(),
+        }),
+        Ok((path, KitFileWrite::SavedInsideBackupSource)) => serde_json::json!({
+            "status": "saved_in_source",
+            "message": tr(&Message::with_args(messages::KIT_DRIVE_SAVED_IN_SOURCE, &[display_name])),
+            "path": path.to_string_lossy(),
+        }),
+        Err(err) => serde_json::json!({
+            "status": "error",
+            "message": tr(&err.message()),
+            "path": "",
+        }),
+    }
+}
+
 /// Writes the kit text to the dialog URL and returns the structured JSON reply for QML:
 /// `{"status": "saved" | "saved_in_source" | "error", "message": "…"}`.
 fn save_kit_file_reply(url: &str, text: &str, sources: Option<&[PathBuf]>) -> serde_json::Value {
@@ -1143,160 +1260,4 @@ fn save_kit_file_reply(url: &str, text: &str, sources: Option<&[PathBuf]>) -> se
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// AC-M5-05-7 (a), (b): an `UpdateDestination` that found another repository after a passed
-    /// test is not «saved» but shown as another backup destination.
-    #[test]
-    fn ac_m5_05_7_refused_update_is_shown_as_other_repository() {
-        assert_eq!(update_refusal(DestinationUpdateOutcome::Saved), None);
-        assert_eq!(
-            update_refusal(DestinationUpdateOutcome::OtherRepository),
-            Some(ConnectionTestCode::OtherRepository)
-        );
-    }
-
-    /// M6-S10: the kit page and the «Security» row count an empty recorded key ID as no kit,
-    /// as the overview and the tray do.
-    #[test]
-    fn m6_s10_empty_kit_key_is_no_kit_on_the_kit_page() {
-        let mut dest = Destination::new(
-            "NAS",
-            DestinationKind::Local {
-                path: "/srv/repo".into(),
-            },
-        )
-        .expect("destination");
-        dest.recovery_kit_key_id = Some(String::new());
-        assert_eq!(
-            kit_status_json(&dest)["has_kit"],
-            serde_json::json!(false),
-            "an empty key ID is no kit"
-        );
-        dest.recovery_kit_key_id = Some("4f2a9c0b".to_owned());
-        assert_eq!(
-            kit_status_json(&dest)["has_kit"],
-            serde_json::json!(true),
-            "a recorded key ID is a kit"
-        );
-    }
-
-    /// The kit page hands the full ID of the kit it shows to `ActivateRecoveryKit` as the kit it
-    /// replaces, so the daemon can refuse a renewal of a kit the page never showed; without a kit
-    /// it hands an empty ID.
-    #[test]
-    fn kit_page_knows_the_full_id_of_the_shown_kit() {
-        let mut dest = Destination::new(
-            "NAS",
-            DestinationKind::Local {
-                path: "/srv/repo".into(),
-            },
-        )
-        .expect("destination");
-        assert_eq!(
-            kit_status_json(&dest)["full_key_id"],
-            serde_json::json!(""),
-            "no kit: empty ID"
-        );
-        let full = "4f2a9c0b".repeat(8);
-        dest.recovery_kit_key_id = Some(full.clone());
-        assert_eq!(
-            kit_status_json(&dest)["full_key_id"],
-            serde_json::json!(full),
-            "the full recorded ID"
-        );
-    }
-
-    /// AC-M6-03-5 (a), (b), (c): `save_kit_file_reply` returns structured JSON for `saved`,
-    /// `saved_in_source` (incl. percent-encoded `%2e%2e` and `file://localhost`), and `error`
-    /// (unknown sources, non-local URLs, empty URLs, and existing files).
-    #[test]
-    fn ac_m6_03_5_save_kit_file_reply_outcomes() {
-        let dir = kestic_test_support::tools::short_tempdir("kestic-kit-save");
-        let root = dir.path().canonicalize().expect("canonical");
-        let home = root.join("home");
-        let usb = root.join("usb");
-        std::fs::create_dir_all(&home).expect("home");
-        std::fs::create_dir_all(&usb).expect("usb");
-        let sources = vec![home.clone()];
-
-        // Unknown daemon state refuses safely as JSON error.
-        let unknown =
-            save_kit_file_reply(&format!("file://{}/kit.txt", usb.display()), "kit", None);
-        assert_eq!(unknown["status"], "error", "unknown sources -> error");
-        assert!(
-            !unknown["message"].as_str().unwrap_or("").is_empty(),
-            "unknown sources has message"
-        );
-
-        // Non-local URLs return localized error JSON (never raw `not a local path:`).
-        for remote in [
-            "smb://user:pw@nas/share/kit.txt",
-            "file://nas/share/kit.txt",
-        ] {
-            let err = save_kit_file_reply(remote, "kit", Some(&sources));
-            assert_eq!(err["status"], "error", "{remote} -> error");
-            let msg = err["message"].as_str().unwrap_or("");
-            assert!(!msg.is_empty(), "{remote} has message");
-            assert!(
-                !msg.starts_with("not a local path:"),
-                "{remote} must be localized, got {msg:?}"
-            );
-            assert!(!msg.contains("pw"), "{remote} must not leak URL password");
-        }
-
-        // Empty URLs return error JSON.
-        for empty in ["", "file://"] {
-            let err = save_kit_file_reply(empty, "kit", Some(&sources));
-            assert_eq!(err["status"], "error", "{empty:?} -> error");
-            assert!(!err["message"].as_str().unwrap_or("").is_empty());
-        }
-
-        // Outside all sources -> `saved` with empty message.
-        let out_path = usb.join("kit.txt");
-        let saved = save_kit_file_reply(
-            &format!("file://{}", out_path.display()),
-            "kit outside",
-            Some(&sources),
-        );
-        assert_eq!(saved["status"], "saved", "(b) outside -> saved");
-        assert_eq!(saved["message"], "", "(b) outside has no warning");
-        assert_eq!(
-            std::fs::read_to_string(&out_path).expect("read"),
-            "kit outside"
-        );
-
-        // Inside source via percent-encoded `%2e%2e` -> `saved_in_source` with warning.
-        let encoded_url = format!("file://{}/%2e%2e/home/kit-enc.txt", usb.display());
-        let warn = save_kit_file_reply(&encoded_url, "kit enc", Some(&sources));
-        assert_eq!(
-            warn["status"], "saved_in_source",
-            "(a) %2e%2e traversal -> saved_in_source"
-        );
-        assert!(
-            !warn["message"].as_str().unwrap_or("").is_empty(),
-            "(a) warning message present"
-        );
-        assert_eq!(
-            std::fs::read_to_string(home.join("kit-enc.txt")).expect("read"),
-            "kit enc"
-        );
-
-        // `file://localhost/...` inside source -> `saved_in_source`.
-        let localhost_url = format!("file://localhost{}/kit-local.txt", home.display());
-        let warn2 = save_kit_file_reply(&localhost_url, "kit local", Some(&sources));
-        assert_eq!(
-            warn2["status"], "saved_in_source",
-            "(a) file://localhost -> saved_in_source"
-        );
-
-        // Overwriting existing file inside source -> `error`.
-        let exists = save_kit_file_reply(&localhost_url, "overwrite", Some(&sources));
-        assert_eq!(exists["status"], "error", "existing file -> error");
-        assert_eq!(
-            std::fs::read_to_string(home.join("kit-local.txt")).expect("read"),
-            "kit local"
-        );
-    }
-}
+mod tests;

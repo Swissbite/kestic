@@ -9,12 +9,12 @@
 //! other computers still see the old backup as adoptable.
 
 use crate::backup::{BackupRunError, check_command_succeeded, snapshots_args};
+use crate::backup::{Source, SourceKind};
 use crate::clock::Clock;
 use crate::destination::credentials::BackendCredentials;
 use crate::destination::{
     DEFAULT_CONNECT_TIMEOUT, preflight_check_destination, verify_sftp_host_key,
 };
-use crate::excludes::{Source, SourceKind};
 use crate::meta_snapshot::{
     META_FILE_NAME, MetaBackup, MetaDocument, MetaWriteAccess, execute_meta_write,
     parse_meta_document,
@@ -26,7 +26,7 @@ use crate::restic::{
 };
 use crate::restore::target::{HomeMapping, map_to_home};
 use crate::secrets::SecretValue;
-use crate::snapshot::{BACKUP_TAG_PREFIX, ResticSnapshot};
+use crate::snapshot::{BACKUP_TAG_PREFIX, ResticSnapshot, SnapshotId};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, Read};
 use std::path::{Path, PathBuf};
@@ -44,7 +44,7 @@ const RETAG_CHUNK: usize = 1000;
 pub struct AdoptionCandidate {
     pub id: BackupId,
     /// The newest metadata snapshot of the backup.
-    pub(crate) meta_snapshot_id: String,
+    pub(crate) meta_snapshot_id: SnapshotId,
     /// The backup snapshots that carry the backup's ID as their only backup ID.
     pub snapshot_count: usize,
     /// Time of the newest of those snapshots (RFC 3339).
@@ -161,9 +161,7 @@ fn is_unfinished_adoption(child: &AdoptableBackup, parent: &AdoptionCandidate) -
 /// source whose snapshots all moved to a backup taken over from it. An unfinished adoption
 /// ([`is_unfinished_adoption`]) is hidden, too: taking its origin over finishes it.
 fn adoptable(entries: Vec<AdoptableBackup>, configured: &[Backup]) -> Vec<AdoptableBackup> {
-    let mut hidden: BTreeSet<String> = configured
-        .iter()
-        .flat_map(|b| std::iter::once(&b.id).chain(b.adopted_from.as_ref()))
+    let mut hidden: BTreeSet<String> = known_backup_ids(configured)
         .map(|id| id.as_str().to_string())
         .collect();
     let parent = |e: &AdoptableBackup| {
@@ -220,7 +218,7 @@ fn adoptable(entries: Vec<AdoptableBackup>, configured: &[Backup]) -> Vec<Adopta
 
 /// IDs of the backup snapshots whose only `kestic:` tag is the one of `from`; metadata
 /// snapshots and snapshots with any other `kestic:` tag, even one without an ID, are left alone.
-fn snapshots_to_retag(snapshots: &[ResticSnapshot], from: &BackupId) -> Vec<String> {
+fn snapshots_to_retag(snapshots: &[ResticSnapshot], from: &BackupId) -> Vec<SnapshotId> {
     let own = format!("{BACKUP_TAG_PREFIX}{}", from.as_str());
     snapshots
         .iter()
@@ -254,7 +252,7 @@ pub(crate) fn retag_args(from: &str, to: &str, ids: &[String]) -> Vec<String> {
 fn retag_specs(
     from: &BackupId,
     to: &BackupId,
-    snapshot_ids: &[String],
+    snapshot_ids: &[SnapshotId],
     destination: &Destination,
     resolved: &ResolvedRestic,
     kestic_binary: &Path,
@@ -262,7 +260,8 @@ fn retag_specs(
     snapshot_ids
         .chunks(RETAG_CHUNK)
         .map(|ids| {
-            let args = retag_args(&from.to_string(), &to.to_string(), ids);
+            let id_strings: Vec<String> = ids.iter().map(|id| id.as_str().to_string()).collect();
+            let args = retag_args(&from.to_string(), &to.to_string(), &id_strings);
             let mut spec = ResticCommandSpec::for_destination(
                 &resolved.binary,
                 kestic_binary,
@@ -350,7 +349,7 @@ fn read_meta_document(
         return Err(BackupRunError::Cancelled);
     }
     let spec = meta_dump_spec(
-        &candidate.meta_snapshot_id,
+        candidate.meta_snapshot_id.as_str(),
         destination,
         runtime.resolved,
         runtime.kestic_binary,
@@ -404,7 +403,7 @@ pub fn read_meta_documents_with_password_delivery(
         let args = vec![
             "dump".to_string(),
             "--no-lock".to_string(),
-            newest.id.clone(),
+            newest.id.as_str().to_string(),
             format!("/{META_FILE_NAME}"),
         ];
         let Ok(bytes) = crate::destination::dump_with_password_delivery(
@@ -629,7 +628,7 @@ fn adopt_one(
 fn retag_chunk(
     old: &BackupId,
     new: &BackupId,
-    mut ids: Vec<String>,
+    mut ids: Vec<SnapshotId>,
     destination: &Destination,
     access: &AdoptAccess<'_>,
     run: &mut AdoptRun,
@@ -662,8 +661,9 @@ fn retag_chunk(
         };
         let (snapshots, res) = list_snapshots(destination, runtime, cancel)?;
         run.results.push(res);
-        let remaining: BTreeSet<String> = snapshots_to_retag(&snapshots, old).into_iter().collect();
-        let still: Vec<String> = ids
+        let remaining: BTreeSet<SnapshotId> =
+            snapshots_to_retag(&snapshots, old).into_iter().collect();
+        let still: Vec<SnapshotId> = ids
             .iter()
             .filter(|id| remaining.contains(*id))
             .cloned()
@@ -771,6 +771,28 @@ pub fn has_other_host(snapshots: &[ResticSnapshot], this_hostname: &str) -> bool
             .as_deref()
             .is_none_or(|h| h.is_empty() || h != this_hostname)
     })
+}
+
+/// Every backup ID configured here, including the `adopted_from` origins of configured backups.
+fn known_backup_ids(configured: &[Backup]) -> impl Iterator<Item = &BackupId> {
+    configured
+        .iter()
+        .flat_map(|b| std::iter::once(&b.id).chain(b.adopted_from.as_ref()))
+}
+
+/// Whether `id` is already configured on this computer or is the origin (`adopted_from`) of a
+/// configured backup.
+pub fn is_known_backup_id(configured: &[Backup], id: &BackupId) -> bool {
+    known_backup_ids(configured).any(|known| known == id)
+}
+
+/// First ID in `ids` that is already configured here or that a configured backup was adopted
+/// from.
+pub fn find_known_backup_id<'a>(
+    configured: &[Backup],
+    ids: &'a [BackupId],
+) -> Option<&'a BackupId> {
+    ids.iter().find(|id| is_known_backup_id(configured, id))
 }
 
 /// Lists every snapshot of `destination` after checking that it is reachable.

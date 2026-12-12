@@ -14,5 +14,6 @@
 # screenshots copied from the smoke artifacts at build time.
 /site/node_modules/
 /site/dist/
+/site/dist-offline/
 /site/.astro/
 /site/public/screenshots/

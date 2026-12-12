@@ -94,7 +94,7 @@ EditorPage {
                 destDraft.testFeedbackOk = false;
                 rootWindow.showToast(Texts.label("destination_saved"));
             } else if (answer !== "conflict") {
-                destDraft.showError(appBackend.last_action_error);
+                destDraft.showError(appBackend.last_action_error, true);
                 if (appBackend.connection_test_error_kind === "other_repository") {
                     destDraft.connectionVerified = false;
                 }

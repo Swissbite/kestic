@@ -29,9 +29,9 @@ use kestic_core::restore::{
     normalize_selection, resolve_plan,
 };
 use kestic_core::schedule::scheduler::{TimezoneSpec, to_local_offset};
-use kestic_core::snapshot::ResticSnapshot;
 use kestic_core::snapshot::ls::{normalize_snapshot_path, validate_snapshot_id};
 use kestic_core::snapshot::query_list::{HeldResult, PageRequest};
+use kestic_core::snapshot::{ResticSnapshot, SnapshotId};
 use kestic_i18n::codes::{RestoreOverwrite, RestoreTargetCode};
 use kestic_i18n::messages::restored_message;
 use std::path::{Path, PathBuf};
@@ -42,7 +42,7 @@ use time::format_description::well_known::Rfc3339;
 /// A checked restore request: full snapshot ID, normalised selection and target.
 #[derive(Debug, Clone)]
 pub(super) struct RestoreParams {
-    pub snapshot_id: String,
+    pub snapshot_id: SnapshotId,
     pub selection: Vec<String>,
     pub target: Option<RestoreTarget>,
     pub overwrite: RestoreOverwrite,
@@ -57,6 +57,7 @@ pub(super) fn check_params(
     overwrite: RestoreOverwrite,
 ) -> Result<RestoreParams, KesticServiceErr> {
     validate_snapshot_id(snapshot_id).map_err(invalid)?;
+    let snapshot_id = SnapshotId::parse_full(snapshot_id.to_ascii_lowercase()).map_err(invalid)?;
     // restic cannot match a name that is not UTF-8; its folder can be restored instead.
     if let Some((path, folder)) = selection
         .iter()
@@ -85,7 +86,7 @@ pub(super) fn check_params(
         })
         .transpose()?;
     Ok(RestoreParams {
-        snapshot_id: snapshot_id.to_string(),
+        snapshot_id,
         selection,
         target,
         overwrite,
@@ -201,7 +202,7 @@ impl RestoreContext {
         let short_id = snapshot
             .short_id
             .clone()
-            .unwrap_or_else(|| snapshot.id.chars().take(8).collect());
+            .unwrap_or_else(|| snapshot.id.short().to_string());
         suggested_new_folder(&SuggestionInput {
             home: &home,
             words: FolderWords {
@@ -368,10 +369,13 @@ pub(super) fn fingerprint(
 ) -> PreviewFingerprint {
     PreviewFingerprint {
         destination_id: ctx.destination.id.as_str().to_string(),
-        snapshot_id: params.snapshot_id.clone(),
+        snapshot_id: params.snapshot_id.as_str().to_string(),
         selection: params.selection.clone(),
         original: target.is_original(),
         target: check.resolved.clone(),
         overwrite: params.overwrite,
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -92,19 +92,20 @@ check fail "$(verdict_of spec "$(results_with spec spec-tests skipped)")" \
     "AC-M6-14-2 (a): spec-tests skipped in a spec run"
 
 # AC-M6-14-2 (a): every Rust file that names docs/spec/ (or a path part "spec") in a string is a
-# spec test, one test binary in <crate>/tests/, and every spec test exists in its package.
+# spec test, one test module in <crate>/tests/it/, and every spec test exists in its package.
 while IFS= read -r file; do
-    binary="$(basename "$file" .rs)"
-    check true "$([[ "$file" == */tests/"$binary".rs ]] && grep -q " $binary\$" <<< "$CI_SPEC_TESTS" &&
+    module="$(basename "$file" .rs)"
+    check true "$([[ "$file" == */tests/it/"$module".rs ]] && grep -q " $module\$" <<< "$CI_SPEC_TESTS" &&
         echo true || echo false)" "AC-M6-14-2 (a): $file reads docs/spec/ and is in CI_SPEC_TESTS"
 done < <(cd "$root" && git grep -lE '"[^"]*docs/spec|"spec"' -- '*.rs')
-while read -r package binary; do
-    file="$(cd "$root" && git ls-files -- "*/tests/$binary.rs")"
+while read -r package module; do
+    file="$(cd "$root" && git ls-files -- "*/tests/it/$module.rs")"
     crate="${file%%/*}"
     check true "$([ -n "$file" ] && grep -qx "name = \"$package\"" "$root/$crate/Cargo.toml" &&
-        echo true || echo false)" "AC-M6-14-2 (a): spec test $package $binary exists"
+        grep -qx "mod $module;" "$root/$crate/tests/it/main.rs" &&
+        echo true || echo false)" "AC-M6-14-2 (a): spec test $package $module exists"
 done <<< "$CI_SPEC_TESTS"
-check 13 "$(grep -c . <<< "$CI_SPEC_TESTS")" "AC-M6-14-2 (a): number of spec tests"
+check 8 "$(grep -c . <<< "$CI_SPEC_TESTS")" "AC-M6-14-2 (a): number of spec tests"
 
 # AC-M6-14-2 (b): translations, code or anything else runs everything.
 full_lists=(

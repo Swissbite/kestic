@@ -81,6 +81,8 @@ code_enum! {
         CertificateUntrusted => "certificate_untrusted",
         /// A folder chosen for a restore does not exist in the snapshot.
         PathNotInSnapshot => "path_not_in_snapshot",
+        /// The snapshot ID no longer exists in the repository (restic `no matching ID found`).
+        SnapshotMissing => "snapshot_missing",
         /// A restore preview refused its target (`error_detail` is the folder concerned): restic
         /// would fail there or write into another folder. A restore run ends with it when its
         /// target is missing, another folder or needs a preview right before restic writes.
@@ -340,6 +342,8 @@ code_enum! {
         PasswordUnusable => "password_unusable",
         /// A key of the destination already opens with this password.
         PasswordInUse => "password_in_use",
+        /// The destination's password is delivered via environment variable; change it via the shell path.
+        PasswordViaEnv => "password_via_env",
         StoredPasswordWrong => "stored_password_wrong",
         /// Verified: restic stored no key.
         NotAdded => "not_added",
@@ -359,6 +363,11 @@ code_enum! {
         /// The new kit is active, but the key of the previous kit could not be removed and stays
         /// due for removal.
         OldKitKept => "old_kit_kept",
+        /// An old everyday key is still due for removal before changing the password again.
+        OldDailyKeyPending => "old_daily_key_pending",
+        /// The new repository password is active and saved, but the old everyday key could not be
+        /// removed yet and stays due for removal.
+        OldDailyKeyKept => "old_daily_key_kept",
         /// The destination was changed or removed while the flow ran; nothing was recorded.
         DestinationChanged => "destination_changed",
         Failed => "failed",

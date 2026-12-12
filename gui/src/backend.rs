@@ -63,9 +63,6 @@ pub(crate) mod qobject {
         #[qproperty(QString, connection_test_note)]
         #[qproperty(QString, connection_test_host_key)]
         #[qproperty(QString, connection_test_detected_mode)]
-        #[qproperty(bool, snapshots_loading)]
-        #[qproperty(QString, snapshots_backup_id)]
-        #[qproperty(QString, snapshots_error)]
         #[qproperty(QString, selected_run_id)]
         #[qproperty(QString, selected_run_title)]
         #[qproperty(QString, selected_run_status_line)]
@@ -74,6 +71,7 @@ pub(crate) mod qobject {
         #[qproperty(QString, selected_run_status_color)]
         #[qproperty(QString, selected_run_result_summary)]
         #[qproperty(QString, selected_run_error_summary)]
+        #[qproperty(QString, selected_run_error_kind)]
         #[qproperty(QString, selected_run_error_action)]
         #[qproperty(QString, selected_run_error_raw)]
         #[qproperty(QString, selected_run_unreadable_json)]
@@ -91,7 +89,11 @@ pub(crate) mod qobject {
         #[qproperty(bool, quit_has_running_run)]
         #[qproperty(QString, quit_running_backup_name)]
         #[qproperty(QString, dry_run_error)]
+        #[qproperty(QString, dry_run_error_kind)]
         #[qproperty(QString, retention_preview_error)]
+        #[qproperty(QString, retention_preview_error_kind)]
+        #[qproperty(QString, delete_preview_error)]
+        #[qproperty(QString, delete_preview_error_kind)]
         #[qproperty(bool, global_paused)]
         #[qproperty(QString, global_paused_line)]
         #[qproperty(i32, default_overdue_threshold)]
@@ -108,7 +110,9 @@ pub(crate) mod qobject {
         #[qproperty(bool, maintenance_preview_loading)]
         #[qproperty(bool, restore_overview_loading)]
         #[qproperty(bool, restore_snapshots_loading)]
+        #[qproperty(QString, restore_snapshots_backup_id)]
         #[qproperty(QString, restore_snapshots_error)]
+        #[qproperty(QString, restore_snapshots_error_kind)]
         type KesticApp = super::KesticAppRust;
 
         #[qsignal]
@@ -120,10 +124,6 @@ pub(crate) mod qobject {
         #[qsignal]
         #[cxx_name = "daemonCallDone"]
         fn daemon_call_done(self: Pin<&mut KesticApp>, request: i32, ok: bool, result: QString);
-
-        #[qsignal]
-        #[cxx_name = "snapshotsUpdated"]
-        fn snapshots_updated(self: Pin<&mut KesticApp>);
 
         #[qsignal]
         #[cxx_name = "restoreOverviewUpdated"]
@@ -411,6 +411,19 @@ pub(crate) mod qobject {
             chosen_source: &QString,
         ) -> QString;
 
+        /// Saves the kit text to `kestic-recovery-kit.txt` on the mounted removable drive
+        /// `mount_point` with read-back verification; returns JSON
+        /// `{"status": "saved" | "saved_in_source" | "error", "message": "…", "path": "…"}`.
+        #[qinvokable]
+        #[cxx_name = "saveRecoveryKitToDrive"]
+        fn save_recovery_kit_to_drive(
+            self: &KesticApp,
+            mount_point: &QString,
+            drive_name: &QString,
+            text: &QString,
+            chosen_source: &QString,
+        ) -> QString;
+
         /// Activates the confirmed kit in place of the kit `replaces_key_id` (empty for a first
         /// kit); the request answers `active`, `active_old_kit_kept`, `not_active` or
         /// `possibly_not_active`. When `allow_retry` is true and the password store is locked,
@@ -453,6 +466,14 @@ pub(crate) mod qobject {
         #[qinvokable]
         #[cxx_name = "updateDestinationPassword"]
         fn update_destination_password(
+            self: Pin<&mut KesticApp>,
+            dest_id: &QString,
+            new_pw: &QString,
+        ) -> i32;
+
+        #[qinvokable]
+        #[cxx_name = "changeRepositoryPassword"]
+        fn change_repository_password(
             self: Pin<&mut KesticApp>,
             dest_id: &QString,
             new_pw: &QString,
@@ -621,8 +642,54 @@ pub(crate) mod qobject {
         fn cancel_retention_preview(self: Pin<&mut KesticApp>, preview_id: &QString);
 
         #[qinvokable]
+        #[cxx_name = "startDeleteSnapshotsPreview"]
+        fn start_delete_snapshots_preview(
+            self: Pin<&mut KesticApp>,
+            destination_id: &QString,
+            snapshot_ids_json: &QString,
+        ) -> i32;
+
+        #[qinvokable]
+        #[cxx_name = "pollDeleteSnapshotsPreview"]
+        fn poll_delete_snapshots_preview(self: Pin<&mut KesticApp>, preview_id: &QString) -> i32;
+
+        #[qinvokable]
+        #[cxx_name = "cancelDeleteSnapshotsPreview"]
+        fn cancel_delete_snapshots_preview(self: Pin<&mut KesticApp>, preview_id: &QString);
+
+        #[qinvokable]
+        #[cxx_name = "deleteSnapshots"]
+        fn delete_snapshots(
+            self: Pin<&mut KesticApp>,
+            destination_id: &QString,
+            snapshot_ids_json: &QString,
+            preview_id: &QString,
+        ) -> i32;
+
+        #[qinvokable]
+        #[cxx_name = "isRunFinished"]
+        fn is_run_finished(self: &KesticApp, run_id: &QString) -> bool;
+
+        #[qinvokable]
         #[cxx_name = "forgetDaemonCall"]
         fn forget_daemon_call(self: &KesticApp, request: i32);
+
+        /// Default filename (`kestic-diagnostics-<YYYY-MM-DD>.txt`) from `SystemClock`.
+        #[qinvokable]
+        #[cxx_name = "suggestedDiagnosticFilename"]
+        fn suggested_diagnostic_filename(self: &KesticApp) -> QString;
+
+        /// Fetches the redacted diagnostic export from the daemon off the Qt thread; answers with
+        /// JSON `{"suggestedFilename": "…", "suggestedFileUrl": "…", "report": "…"}` on success.
+        #[qinvokable]
+        #[cxx_name = "fetchDiagnostics"]
+        fn fetch_diagnostics(self: Pin<&mut KesticApp>) -> i32;
+
+        /// Writes `report` to the local file selected by `url` with `0600` permissions and
+        /// `create_new`; returns JSON `{"status": "saved" | "error", "message": "…", "path": "…"}`.
+        #[qinvokable]
+        #[cxx_name = "saveDiagnosticFile"]
+        fn save_diagnostic_file(self: &KesticApp, url: &QString, report: &QString) -> QString;
 
         #[qinvokable]
         #[cxx_name = "detectSource"]
@@ -699,10 +766,6 @@ pub(crate) mod qobject {
         ) -> QString;
 
         #[qinvokable]
-        #[cxx_name = "loadBackupSnapshots"]
-        fn load_backup_snapshots(self: Pin<&mut KesticApp>, backup_id: &QString);
-
-        #[qinvokable]
         #[cxx_name = "loadRestoreOverview"]
         fn load_restore_overview(self: Pin<&mut KesticApp>);
 
@@ -744,7 +807,7 @@ pub(crate) mod qobject {
 
         #[qinvokable]
         #[cxx_name = "updateExpertMode"]
-        fn update_expert_mode(self: Pin<&mut KesticApp>, enabled: bool);
+        fn update_expert_mode(self: Pin<&mut KesticApp>, enabled: bool) -> i32;
 
         #[qinvokable]
         #[cxx_name = "copyToClipboard"]
@@ -765,6 +828,30 @@ pub(crate) mod qobject {
         #[qinvokable]
         #[cxx_name = "recoveryActionLabel"]
         fn recovery_action_label(self: &KesticApp, action_code: &QString) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "openHandbook"]
+        fn open_handbook(self: &KesticApp) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "openHelpForErrorKind"]
+        fn open_help_for_error_kind(self: &KesticApp, error_kind: &QString) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "openHelpForConnectionTest"]
+        fn open_help_for_connection_test(self: &KesticApp, code: &QString) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "connectionTestHasHelp"]
+        fn connection_test_has_help(self: &KesticApp, code: &QString) -> bool;
+
+        #[qinvokable]
+        #[cxx_name = "hasOpenModalPopup"]
+        fn has_open_modal_popup(self: &KesticApp) -> bool;
+
+        #[qinvokable]
+        #[cxx_name = "clearConnectionTestError"]
+        fn clear_connection_test_error(self: Pin<&mut KesticApp>);
 
         #[qinvokable]
         #[cxx_name = "pauseGlobal"]
@@ -1001,7 +1088,9 @@ mod daemon_call;
 pub(crate) use daemon_call::finish_pending_calls;
 pub(crate) use daemon_call::{Lane, call_daemon_on, send_to_daemon};
 mod destinations;
+mod diagnostics;
 mod forms;
+mod handbook;
 mod previews;
 mod restic_install;
 pub(crate) mod restore;
@@ -1089,9 +1178,6 @@ pub struct KesticAppRust {
     /// empty.
     connection_test_host_key: QString,
     connection_test_detected_mode: QString,
-    snapshots_loading: bool,
-    snapshots_backup_id: QString,
-    snapshots_error: QString,
     selected_run_id: QString,
     selected_run_title: QString,
     selected_run_status_line: QString,
@@ -1100,6 +1186,7 @@ pub struct KesticAppRust {
     selected_run_status_color: QString,
     selected_run_result_summary: QString,
     selected_run_error_summary: QString,
+    selected_run_error_kind: QString,
     selected_run_error_action: QString,
     selected_run_error_raw: QString,
     selected_run_unreadable_json: QString,
@@ -1118,7 +1205,11 @@ pub struct KesticAppRust {
     quit_has_running_run: bool,
     quit_running_backup_name: QString,
     dry_run_error: QString,
+    dry_run_error_kind: QString,
     retention_preview_error: QString,
+    retention_preview_error_kind: QString,
+    delete_preview_error: QString,
+    delete_preview_error_kind: QString,
     global_paused: bool,
     global_paused_line: QString,
     default_overdue_threshold: i32,
@@ -1135,7 +1226,9 @@ pub struct KesticAppRust {
     maintenance_preview_loading: bool,
     restore_overview_loading: bool,
     restore_snapshots_loading: bool,
+    restore_snapshots_backup_id: QString,
     restore_snapshots_error: QString,
+    restore_snapshots_error_kind: QString,
 }
 
 use crate::i18n::dbus_error_text;

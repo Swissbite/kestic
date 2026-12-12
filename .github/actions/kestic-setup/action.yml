@@ -40,7 +40,7 @@ runs:
     - name: Prepare non-root CI user directories
       shell: bash
       run: |
-        mkdir -p /home/kesticci/.cargo /home/kesticci/.rustup /home/kesticci/.local/share/kestic-dev
+        mkdir -p /home/kesticci/.cargo /home/kesticci/.rustup /home/kesticci/.local/share/kestic-dev /home/kesticci/.local/share/pnpm
         chown -R kesticci:kesticci /home/kesticci "$GITHUB_WORKSPACE"
 
     - name: Restore Rust toolchain and dev tools
@@ -51,6 +51,7 @@ runs:
           /home/kesticci/.cargo/bin
           /home/kesticci/.rustup
           /home/kesticci/.local/share/kestic-dev
+          /home/kesticci/.local/share/pnpm
         key: ${{ runner.os }}-kestic-tools-v1-${{ hashFiles('rust-toolchain.toml', 'scripts/bootstrap.sh') }}
 
     - name: Compute build cache key prefix
@@ -87,7 +88,7 @@ runs:
           set -euo pipefail
           cd '$GITHUB_WORKSPACE'
           KESTIC_BOOTSTRAP_SKIP_APT=1 \
-          KESTIC_BOOTSTRAP_COMPONENTS=rust,restic-0.18.0,restic-latest,rest-server,rclone \
+          KESTIC_BOOTSTRAP_COMPONENTS=rust,restic-0.18.0,restic-latest,rest-server,rclone,pnpm \
           ./scripts/bootstrap.sh
         "
 
@@ -99,4 +100,5 @@ runs:
           /home/kesticci/.cargo/bin
           /home/kesticci/.rustup
           /home/kesticci/.local/share/kestic-dev
+          /home/kesticci/.local/share/pnpm
         key: ${{ steps.tools-cache.outputs.cache-primary-key }}

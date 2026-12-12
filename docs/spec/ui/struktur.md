@@ -18,9 +18,9 @@ Teil von [index.md](index.md) (§4–§5). Verbindlichkeit, Referenz-Datensatz u
 
 Fensteraufbau von oben nach unten: Titelleiste («Kestic») · Zustandsleiste (optional) · Tab-Leiste mit `☰` am rechten Ende · Breadcrumb (ab der zweiten Ebene) · Spalten (Liste │ Detail), jede mit der Kopfzeile ihrer Aktionen und `⋮`. Schmal: eine Zeile mit `☰` am rechten Ende (ab der zweiten Ebene der Breadcrumb) · eine Spalte · Fusszeile mit den Aktionen der Seite · Tab-Leiste.
 
-**Hamburger-Menü** (statisch, ≤ 15 Einträge, nicht passende deaktiviert, Einträge ohne umgesetztes Ziel fehlen, kein «Beenden» – den Daemon beendet nur das Tray, §9.5): Kestic einrichten… (Ctrl+Shift+,) · Über Kestic
+**Hamburger-Menü** (statisch, ≤ 15 Einträge, nicht passende deaktiviert, Einträge ohne umgesetztes Ziel fehlen, kein «Beenden» – den Daemon beendet nur das Tray, §9.5): Kestic einrichten… (Ctrl+Shift+,) · Handbuch (F1) · Diagnose exportieren… · Über Kestic
 
-Das Kürzel hängt an der Aktion des Menüs und wirkt auch bei geschlossenem Menü. Weitere Einträge kommen mit ihren Stories: «Konfiguration als Script exportieren…» (FR-24, M6-S07) und «Handbuch» (F1, M6-S13) sind nach MVP verschoben, ebenso «Tastenkürzel einrichten…» ([nach-mvp.md](../milestones/nach-mvp.md)); bis dahin erscheinen sie nicht. «Zeitpläne pausieren» steht nicht im Menü, sondern in den Aktionen der Übersicht neben «Alle jetzt sichern» und im Tray (Leitlinie 7).
+Das Kürzel hängt an der Aktion des Menüs (bzw. für `F1` global an `Qt.ApplicationShortcut`) und wirkt auch bei geschlossenem Menü. Weitere Einträge kommen mit ihren Stories: «Konfiguration als Script exportieren…» (FR-24, M6-S07) und «Tastenkürzel einrichten…» ([nach-mvp.md](../milestones/nach-mvp.md)) sind nach MVP verschoben; bis dahin erscheinen sie nicht. «Zeitpläne pausieren» steht nicht im Menü, sondern in den Aktionen der Übersicht neben «Alle jetzt sichern» und im Tray (Leitlinie 7).
 
 Keine Doppelbeschriftung (Leitlinie 7): «Alle jetzt sichern» steht nur in der Übersicht, «Neues Backup…» (Ctrl+N) nur im Listenkopf «Backups», «Ziel hinzufügen…» nur im Listenkopf «Ziele»; Ctrl+N wirkt überall.
 
@@ -47,7 +47,7 @@ flowchart LR
   BD --> AR[Ausschluss-Regeln] --> AV["Vorschau (Dry-Run)"]
   BD --> ZP[Zeitplan und Laufbedingungen]
   BD --> AB[Aufbewahrung] --> FV["Vorschau (forget --dry-run)"]
-  BD --> BS["Snapshots §8.12"] --> SN
+  BD -. "Alle Snapshots (Tab-Wechsel)" .-> SN
   BD --> ZW["Ziel → Backup einem anderen Ziel zuweisen §8.8"]
   BD --> GK["Gesamte Konfiguration §8.11"]
   BD --> GB["Gefahrenbereich (Abschnitt am Seitenende, P3)"]

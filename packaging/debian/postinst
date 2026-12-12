@@ -1,0 +1,88 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+set -e
+
+is_unmodified_managed_file() {
+    [ -f "$1" ] && [ ! -L "$1" ] || return 1
+    cmp -s "$1" - <<'EOF'
+# Managed by kestic package (debconf: kestic/add-apt-source)
+Types: deb
+URIs: https://swissbite.github.io/kestic/apt
+Suites: stable
+Components: main
+Architectures: amd64
+Signed-By: /usr/share/keyrings/kestic-archive-keyring.gpg
+EOF
+}
+
+parent_has_symlink() {
+    [ -L "${1}/etc" ] || [ -L "${1}/etc/apt" ] || [ -L "${1}/etc/apt/sources.list.d" ]
+}
+
+write_sources_file() {
+    sources_dir="$1"
+    sources_file="$2"
+    umask 022
+    mkdir -p "$sources_dir"
+    tmp_file="${sources_dir}/.kestic.sources.tmp.$$"
+    trap 'rm -f "$tmp_file"' EXIT
+    cat > "$tmp_file" <<'EOF'
+# Managed by kestic package (debconf: kestic/add-apt-source)
+Types: deb
+URIs: https://swissbite.github.io/kestic/apt
+Suites: stable
+Components: main
+Architectures: amd64
+Signed-By: /usr/share/keyrings/kestic-archive-keyring.gpg
+EOF
+    chmod 0644 "$tmp_file"
+    mv -f "$tmp_file" "$sources_file"
+    trap - EXIT
+}
+
+if [ "${1:-}" != "configure" ]; then
+    exit 0
+fi
+
+prev_ver="${2:-}"
+add_source="true"
+used_debconf="0"
+
+if [ -e /usr/share/debconf/confmodule ]; then
+    . /usr/share/debconf/confmodule
+    used_debconf="1"
+    if db_get kestic/add-apt-source && [ -n "${RET:-}" ]; then
+        add_source="$RET"
+    fi
+fi
+
+root="${DPKG_ROOT:-}"
+sources_dir="${root}/etc/apt/sources.list.d"
+sources_file="${sources_dir}/kestic.sources"
+
+if ! parent_has_symlink "$root"; then
+    if [ "$add_source" = "true" ]; then
+        if [ -L "$sources_file" ]; then
+            :
+        elif [ -e "$sources_file" ]; then
+            if is_unmodified_managed_file "$sources_file"; then
+                write_sources_file "$sources_dir" "$sources_file"
+            fi
+        elif [ -z "$prev_ver" ] || [ "${DEBCONF_RECONFIGURE:-}" = "1" ] \
+            || dpkg --compare-versions -- "$prev_ver" lt "0.7.0" 2>/dev/null; then
+            write_sources_file "$sources_dir" "$sources_file"
+        fi
+    else
+        if is_unmodified_managed_file "$sources_file"; then
+            rm -f "$sources_file"
+        fi
+    fi
+fi
+
+if [ "$used_debconf" = "1" ]; then
+    db_stop || true
+fi
+
+exit 0

@@ -464,62 +464,72 @@ pub struct PreviewFingerprint {
     pub overwrite: RestoreOverwrite,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn folder_names_drop_slashes_control_characters_and_leading_dots() {
-        assert_eq!(sanitize_folder_name("..a/b\nc "), "abc");
-        assert_eq!(sanitize_folder_name(" .x"), "x");
-    }
-
-    #[test]
-    fn long_folder_names_keep_the_time_and_fit_the_file_system() {
-        let name = new_folder_name(
-            &"ö".repeat(200),
-            time::macros::datetime!(2026-11-15 12:00 UTC),
-        );
-        assert!(name.len() <= MAX_NAME_BYTES, "{} bytes", name.len());
-        assert!(name.ends_with(" 2026-11-15 12-00"), "{name}");
-    }
-
-    #[test]
-    fn repositories_below_the_target_are_named_relative_to_it() {
-        let tmp = tempfile::TempDir::new().expect("tempdir");
-        let dir = tmp.path();
-        std::fs::create_dir_all(dir.join("home/vault")).expect("mkdir");
-        let target = std::fs::canonicalize(dir.join("home")).expect("canonical");
-        let below = repositories_below(
-            &target,
-            &[
-                dir.join("home/vault"),
-                dir.join("home"),
-                dir.join("elsewhere"),
-            ],
-        );
-        assert_eq!(below, vec!["/vault".to_string()]);
-    }
-
-    #[test]
-    fn clean_absolute_paths() {
-        assert!(is_clean_absolute("/a/b"));
-        assert!(!is_clean_absolute("a/b"));
-        assert!(!is_clean_absolute("/a/../b"));
-        assert!(!is_clean_absolute(""));
-        assert!(!is_clean_absolute("/a\0"));
-    }
-
-    #[test]
-    fn resolve_path_anchors_relative_paths() {
-        let cwd = std::env::current_dir()
-            .expect("cwd")
-            .canonicalize()
-            .expect("canon cwd");
-        let parent = cwd.parent().expect("cwd parent");
-        assert_eq!(resolve_path(Path::new(".")), cwd);
-        assert_eq!(resolve_path(Path::new("missing/..")), cwd);
-        assert_eq!(resolve_path(Path::new("..")), parent);
-        assert_eq!(resolve_path(Path::new("../repo")), parent.join("repo"));
-    }
+/// Inputs for checking whether a preview is fresh, unused, finished, and matches a restore's
+/// parameters.
+pub struct PreviewMatchInput<'a> {
+    pub is_done: bool,
+    pub finished_at: Option<OffsetDateTime>,
+    pub now: OffsetDateTime,
+    pub used: bool,
+    pub preview_fingerprint: &'a PreviewFingerprint,
+    pub wanted_fingerprint: &'a PreviewFingerprint,
 }
+
+/// Outcome of validating a matched (or absent) preview against the target requirements of
+/// `StartRestore`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PreviewAcceptance {
+    Accepted,
+    BlockedTarget(RestoreTargetCode),
+    PreviewRequired,
+}
+
+/// Whether a preview is done, fresh (within [`PREVIEW_MAX_AGE`]), unused, and matches `wanted`.
+pub fn preview_matches(input: &PreviewMatchInput<'_>) -> bool {
+    input.is_done
+        && input
+            .finished_at
+            .is_some_and(|t| input.now - t <= PREVIEW_MAX_AGE)
+        && !input.used
+        && input.preview_fingerprint == input.wanted_fingerprint
+}
+
+/// Evaluates whether `StartRestore` may proceed with the matched preview (or no preview): refuses
+/// `InsideRepository`/`KesticData` reported by the preview, and requires a dry-run preview when
+/// `preview_required` is true.
+pub fn evaluate_preview_for_restore(
+    preview_required: bool,
+    preview_target_code: Option<RestoreTargetCode>,
+    preview_dry_run: Option<bool>,
+) -> PreviewAcceptance {
+    if let Some(code) = preview_target_code.filter(|c| {
+        matches!(
+            c,
+            RestoreTargetCode::InsideRepository | RestoreTargetCode::KesticData
+        )
+    }) {
+        return PreviewAcceptance::BlockedTarget(code);
+    }
+    if preview_required && !preview_dry_run.unwrap_or(false) {
+        return PreviewAcceptance::PreviewRequired;
+    }
+    PreviewAcceptance::Accepted
+}
+
+/// Whether two resolved restore target folders overlap (one equals or lies inside the other).
+pub fn targets_overlap(a: &Path, b: &Path) -> bool {
+    a.starts_with(b) || b.starts_with(a)
+}
+
+/// Whether `candidate` overlaps with any existing restore target folder.
+pub fn any_target_overlaps<'a>(
+    targets: impl IntoIterator<Item = &'a Path>,
+    candidate: &Path,
+) -> bool {
+    targets
+        .into_iter()
+        .any(|existing| targets_overlap(existing, candidate))
+}
+
+#[cfg(test)]
+mod tests;

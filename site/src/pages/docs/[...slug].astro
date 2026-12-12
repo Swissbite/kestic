@@ -1,0 +1,232 @@
+---
+// SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { getCollection, render, type CollectionEntry } from "astro:content";
+import { collectDocOutline } from "../../docs-markdown.ts";
+import { compileDocsNavScript } from "../../scripts/compile-docs-nav.ts";
+import "../../styles/docs-fonts.css";
+import "../../styles/docs.css";
+
+type DocEntry = CollectionEntry<"docs">;
+
+function docSlug(entry: DocEntry): string {
+  const id = entry.id.replace(/\.md$/, "");
+  if (id === "index") {
+    return "";
+  }
+  return id.replace(/\/index$/, "");
+}
+
+function loadIconDataUri(): string {
+  const fromMeta = fileURLToPath(
+    new URL("../../../../packaging/icons/hicolor/scalable/apps/kestic.svg", import.meta.url),
+  );
+  const fromCwd = path.resolve(process.cwd(), "../packaging/icons/hicolor/scalable/apps/kestic.svg");
+  const fallbackCwd = path.resolve(
+    process.cwd(),
+    "packaging/icons/hicolor/scalable/apps/kestic.svg",
+  );
+  const svgPath = fs.existsSync(fromMeta)
+    ? fromMeta
+    : fs.existsSync(fromCwd)
+      ? fromCwd
+      : fallbackCwd;
+  return `data:image/svg+xml;base64,${fs.readFileSync(svgPath).toString("base64")}`;
+}
+
+export async function getStaticPaths() {
+  const entries = await getCollection("docs");
+  return entries.map((entry) => {
+    const id = entry.id.replace(/\.md$/, "");
+    const slug = id === "index" ? "" : id.replace(/\/index$/, "");
+    return {
+      params: { slug: slug === "" ? undefined : slug },
+      props: { entry },
+    };
+  });
+}
+
+interface Props {
+  entry: DocEntry;
+}
+
+const { entry } = Astro.props;
+const { Content } = await render(entry);
+const pageHeadings = collectDocOutline(entry.body ?? "").h2Headings;
+
+const allEntries = (await getCollection("docs")).sort(
+  (a, b) => a.data.order - b.data.order || docSlug(a).localeCompare(docSlug(b)),
+);
+const currentSlug = docSlug(entry);
+const isOffline = process.env["KESTIC_DOCS_OFFLINE"] === "1";
+
+function docHref(slug: string): string {
+  if (isOffline) {
+    const depth = currentSlug === "" ? 0 : currentSlug.split("/").length;
+    const prefix = "../".repeat(depth);
+    return slug === "" ? `${prefix}index.html` : `${prefix}${slug}/index.html`;
+  }
+  const base = import.meta.env.BASE_URL.replace(/\/$/, "");
+  return slug === "" ? `${base}/docs/` : `${base}/docs/${slug}/`;
+}
+
+const sectionGroups: readonly {
+  readonly keys: readonly DocEntry["data"]["section"][];
+  readonly label: string;
+}[] = [
+  { keys: ["overview"], label: "Overview" },
+  { keys: ["explanation"], label: "Explanation" },
+  { keys: ["guides"], label: "How-to guides" },
+  { keys: ["troubleshooting"], label: "Troubleshooting" },
+  { keys: ["reference", "faq"], label: "Reference & FAQ" },
+];
+
+const pageTitle =
+  currentSlug === "" ? entry.data.title : `${entry.data.title} — Kestic Handbook`;
+const homeHref = import.meta.env.BASE_URL;
+const iconDataUri = loadIconDataUri();
+const docsNavScript = compileDocsNavScript();
+const canonical = isOffline ? null : new URL(Astro.url.pathname, Astro.site);
+const ogImage = isOffline
+  ? null
+  : new URL(`${import.meta.env.BASE_URL.replace(/\/$/, "")}/og-image.png`, Astro.site);
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <script is:inline>
+      // Apply a saved theme before first paint; docs-nav.ts manages the toggle button.
+      try {
+        const theme = localStorage.getItem("kestic-theme");
+        if (theme === "light" || theme === "dark") {
+          document.documentElement.dataset.theme = theme;
+        }
+      } catch {
+        // Storage blocked: follow the system.
+      }
+    </script>
+    <title>{pageTitle}</title>
+    <meta name="description" content={entry.data.description} />
+    {canonical !== null && <link rel="canonical" href={canonical} />}
+    <link rel="icon" type="image/svg+xml" href={iconDataUri} />
+    <meta name="theme-color" content="#f3f1ec" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#141517" media="(prefers-color-scheme: dark)" />
+    {
+      canonical !== null && ogImage !== null && (
+        <>
+          <meta property="og:title" content={pageTitle} />
+          <meta property="og:description" content={entry.data.description} />
+          <meta property="og:type" content="website" />
+          <meta property="og:url" content={canonical} />
+          <meta property="og:site_name" content="Kestic" />
+          <meta property="og:image" content={ogImage} />
+          <meta property="og:image:type" content="image/png" />
+          <meta property="og:image:width" content="1200" />
+          <meta property="og:image:height" content="630" />
+          <meta
+            property="og:image:alt"
+            content="The Kestic logo, a bird over stacked layers, next to the words: kestic. A KDE Plasma desktop app for easy backups with restic."
+          />
+          <meta name="twitter:card" content="summary_large_image" />
+        </>
+      )
+    }
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <header class="topbar">
+      <div>
+        {
+          isOffline ? (
+            <a class="brand" href={docHref("")}>Kestic Handbook</a>
+          ) : (
+            <>
+              <a class="brand" href={homeHref}>kestic</a>
+              {" / "}
+              <a class="brand" href={docHref("")}>Handbook</a>
+            </>
+          )
+        }
+      </div>
+      <button
+        type="button"
+        class="theme-toggle"
+        aria-label="Theme: auto. Switch to light theme"
+        title="Switch to light theme"
+        hidden
+        data-theme-toggle
+      >
+        <span class="dot" aria-hidden="true"></span>
+        <span aria-hidden="true">Theme: <span data-theme-label>auto</span></span>
+      </button>
+    </header>
+    <div class="layout">
+      <nav class="sidebar" aria-label="Handbook navigation">
+        <details class="sidebar-drawer" open>
+          <summary class="sidebar-toggle">Handbook navigation</summary>
+          <div class="sidebar-groups">
+            {
+              sectionGroups.map((group) => {
+                const items = allEntries.filter((item) => group.keys.includes(item.data.section));
+                if (items.length === 0) {
+                  return null;
+                }
+                return (
+                  <div class="nav-group">
+                    <p class="nav-heading">{group.label}</p>
+                    <ul>
+                      {items.map((item) => {
+                        const slug = docSlug(item);
+                        const isCurrent = slug === currentSlug;
+                        return (
+                          <li>
+                            <a
+                              href={docHref(slug)}
+                              aria-current={isCurrent ? "page" : undefined}
+                            >{item.data.title}</a>{isCurrent && pageHeadings.length > 0 && (
+                              <ul class="sidebar-toc">
+                                {pageHeadings.map((heading) => (
+                                  <li>
+                                    <a href={`#${heading.id}`}>{heading.text}</a>
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                );
+              })
+            }
+          </div>
+        </details>
+      </nav>
+      <main id="main" class="content">
+        <article>
+          <h1>{entry.data.title}</h1>
+          <Content />
+        </article>
+      </main>
+    </div>
+    <footer class="docs-footer">
+      <p>
+        Kestic Handbook · Licensed under{" "}
+        <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC-BY-SA-4.0</a>
+        {" · "}
+        <a href="https://github.com/Swissbite/kestic">Kestic on GitHub</a>
+        {" · "}
+        <a href="https://github.com/Swissbite/kestic/issues">Report an issue</a>
+      </p>
+    </footer>
+    <script is:inline set:html={docsNavScript} />
+  </body>
+</html>

@@ -139,9 +139,12 @@ int empty_snapshots_checks(QQuickWindow* w, const QString&, const QString& out_p
     QMetaObject::invokeMethod(w, "openBackupDetailById", Q_ARG(QVariant, backup));
     CHECK(15119, wait_until([&] { return lookup(w, "backupDetailPage") != nullptr && !pages_moving(w); }, 5000),
           "the backup detail did not open");
-    const QVariant name = eval(w, QStringLiteral("backupNameOf(\"%1\")").arg(backup));
-    QMetaObject::invokeMethod(w, "openBackupSnapshotsPage", Q_ARG(QVariant, backup), Q_ARG(QVariant, name));
-    QQuickItem* placeholder = wait_for_placeholder(w, "snapshotsEmptyPlaceholder");
+    QQuickItem* show_btn = lookup(w, "showSnapshotsButton");
+    CHECK(15150, show_btn != nullptr && click_ui_item(w, show_btn, "Show All Snapshots"),
+          "(c) clicking Show All Snapshots failed");
+    CHECK(15151, wait_until([&] { return w->property("activeTab").toInt() == 4; }, 5000),
+          "(c) Show All Snapshots did not switch to the Restore tab");
+    QQuickItem* placeholder = wait_for_placeholder(w, "restoreSnapshotsEmpty");
     CHECK(15112, placeholder != nullptr, "(c) the empty snapshot list shows no placeholder");
     QQuickItem* button = placeholder_button(placeholder);
     CHECK(15113, button != nullptr, "(c) the placeholder of the snapshot list has no button");
@@ -150,27 +153,9 @@ int empty_snapshots_checks(QQuickWindow* w, const QString&, const QString& out_p
     CHECK(15115, button->isEnabled(), "(c) «Back Up Now» is locked");
     CHECK_RC(shot(w, out_path, 15116));
 
-    // The same backup in the restore area.
-    QMetaObject::invokeMethod(w, "openRestoreSnapshots", Q_ARG(QVariant, backup));
-    QQuickItem* restore_placeholder = wait_for_placeholder(w, "restoreSnapshotsEmpty");
-    CHECK(15150, restore_placeholder != nullptr, "(c) the empty snapshot list of the restore area shows no placeholder");
-    QQuickItem* restore_button = placeholder_button(restore_placeholder);
-    CHECK(15151, restore_button != nullptr, "(c) the placeholder of the restore area has no button");
-    CHECK_EQ(15152, restore_button->property("text").toString(),
-             eval(w, QStringLiteral("Texts.label('back_up_now')")).toString(),
-             "(c) the button of the restore area's empty snapshot list");
-    CHECK_RC(shot(w, other_shot(out_path, "empty-snapshots", "empty-snapshots-restore"), 15153));
-    QMetaObject::invokeMethod(w, "openBackupDetailById", Q_ARG(QVariant, backup));
-    CHECK(15154, wait_until([&] { return lookup(w, "backupDetailPage") != nullptr && !pages_moving(w); }, 5000),
-          "the backup detail did not open again");
-    QMetaObject::invokeMethod(w, "openBackupSnapshotsPage", Q_ARG(QVariant, backup), Q_ARG(QVariant, name));
-    placeholder = wait_for_placeholder(w, "snapshotsEmptyPlaceholder");
-    CHECK(15155, placeholder != nullptr, "(c) the empty snapshot list did not open again");
-    button = placeholder_button(placeholder);
-    CHECK(15156, button != nullptr, "(c) the placeholder of the snapshot list lost its button");
     CHECK(15117, click_ui_item(w, button, "Back Up Now"), "click on «Back Up Now» failed");
     // The test holds the run, so it stays active. Kirigami hides the button of a placeholder whose
-    // action is disabled, so neither list offers «Back Up Now» while the run is active.
+    // action is disabled, so the list does not offer «Back Up Now» while the run is active.
     QObject* action = placeholder->property("helpfulAction").value<QObject*>();
     CHECK(15118, action != nullptr, "(c) the placeholder of the snapshot list lost its action");
     CHECK(15157, wait_until([&] { return !action->property("enabled").toBool(); }, 30000),
@@ -180,17 +165,6 @@ int empty_snapshots_checks(QQuickWindow* w, const QString&, const QString& out_p
     CHECK(15170, !placeholder->property("explanation").toString().isEmpty(),
           "(c) the snapshot list does not say why «Back Up Now» is missing during the run");
     CHECK_RC(shot(w, other_shot(out_path, "empty-snapshots", "empty-snapshots-running"), 15172));
-    QMetaObject::invokeMethod(w, "openRestoreSnapshots", Q_ARG(QVariant, backup));
-    restore_placeholder = wait_for_placeholder(w, "restoreSnapshotsEmpty");
-    CHECK(15159, restore_placeholder != nullptr, "(c) the restore area's empty snapshot list did not open again");
-    QObject* restore_action = restore_placeholder->property("helpfulAction").value<QObject*>();
-    CHECK(15167, restore_action != nullptr, "(c) the placeholder of the restore area lost its action");
-    CHECK(15168, !restore_action->property("enabled").toBool(),
-          "(c) «Back Up Now» of the restore area stays enabled while the run is active");
-    CHECK(15169, placeholder_button(restore_placeholder) == nullptr,
-          "(c) the restore area offers «Back Up Now» during the run");
-    CHECK(15171, !restore_placeholder->property("explanation").toString().isEmpty(),
-          "(c) the restore area does not say why «Back Up Now» is missing during the run");
     return 0;
 }
 
@@ -889,20 +863,7 @@ void run_m6_49_show_command_scene(QQuickWindow* window, QObject* backend,
     QMetaObject::invokeMethod(window, "popSubPage");
     QMetaObject::invokeMethod(window, "popSubPage");
 
-    // 4. BackupSnapshotsPage: `snapshots`.
-    QMetaObject::invokeMethod(window, "openBackupSnapshotsPage",
-        Q_ARG(QVariant, backup_id), Q_ARG(QVariant, QStringLiteral("Docs")));
-    QObject* snap_action = nullptr;
-    SMOKE_CHECK("M6", 17727, wait_until([&] {
-        finish_incubation(window);
-        snap_action = window->findChild<QObject*>(QStringLiteral("backupSnapshotsShowCommandAction"));
-        return snap_action != nullptr && !pages_moving(window);
-    }, 10000), "backupSnapshotsShowCommandAction missing");
-    trigger_and_check(17728, 17729, 17730, snap_action, "trigger", { QStringLiteral(" snapshots") },
-        "backupSnapshotsShowCommandAction");
-    QMetaObject::invokeMethod(window, "popSubPage");
-
-    // 5. Restore pages (`RestoreSnapshotsPage`, `RestoreBrowsePage`,
+    // 4. Restore pages (`RestoreSnapshotsPage`, `RestoreBrowsePage`,
     //    `RestoreSearchPage`, `RestoreComparePage`) and `RestoreDialog`.
     a11y::switch_tab(window, 4);
     SMOKE_CHECK("M6", 17731, wait_until([&] {
@@ -1004,6 +965,242 @@ void run_m6_49_show_command_scene(QQuickWindow* window, QObject* backend,
     SMOKE_CHECK("M6", 17761, final_text.contains(QLatin1String(" backup "))
         && final_text.contains(QLatin1String(" forget ")),
         QStringLiteral("wizBackupShowCommandButton incomplete: %1").arg(final_text));
+    QObject* final_area = window->findChild<QObject*>(QStringLiteral("showCommandTextArea"));
+    SMOKE_CHECK("M6", 17762, final_area != nullptr, "showCommandTextArea missing on final dialog");
+    const QString final_wrapped = final_area->property("text").toString();
+    QString final_unfolded = final_wrapped;
+    final_unfolded.replace(QStringLiteral("\\\n"), QString());
+    SMOKE_CHECK("M6", 17763,
+        final_wrapped.contains(QStringLiteral(" \\\n"))
+            && !final_wrapped.endsWith(QLatin1Char('\\'))
+            && final_unfolded == final_text,
+        QStringLiteral("#548-1: wrapped wizard ShowCommandDialog mismatch:\nwrapped:\n%1\nraw:\n%2")
+            .arg(final_wrapped, final_text));
+    settle(window);
+    smoke_finish("M6", warnings.get(), window, out_path);
+}
+
+namespace {
+
+int run_log_json_dark_checks(QQuickWindow* w, const QString& lang) {
+    const QString run_id = qEnvironmentVariable("KESTIC_SMOKE_RUN_ID");
+    QMetaObject::invokeMethod(w, "openRunDetailById", Q_ARG(QVariant, run_id));
+    QObject* backend = child_object(w, "appBackend");
+    const bool loaded = wait_until([&] {
+        finish_incubation(w);
+        return backend && lookup(w, "runDetailPage") != nullptr && lookup(w, "runDetailTabBar") != nullptr
+            && backend->property("selected_run_id").toString() == run_id
+            && !backend->property("selected_run_title").toString().isEmpty();
+    }, 10000);
+    if (!loaded) {
+        smoke_fail("M6", 12870, "the run detail page did not load");
+        return 12870;
+    }
+    lookup<QObject>(w, "runDetailTabBar")->setProperty("currentIndex", 1);
+    finish_incubation(w);
+
+    QAbstractItemModel* logs = model_named(w, "runLogsModel");
+    if (!(logs != nullptr && wait_until([&] { return logs->rowCount() == 4; }, 5000))) {
+        smoke_fail("M6", 12871, "expected 4 log rows");
+        return 12871;
+    }
+    for (int r = 0; r < logs->rowCount(); ++r) {
+        const QString text = role_value(logs, r, "lineText").toString();
+        if (text.contains(QLatin1Char('{')) || text.contains(QLatin1Char('['))
+            || text.contains(QLatin1String("short_id")) || text.contains(QLatin1String("message_type"))) {
+            smoke_fail("M6", 12872, QStringLiteral("(510-1a) row %1 shows raw JSON: %2").arg(r).arg(text));
+            return 12872;
+        }
+    }
+    auto check_eq = [&](int code, const QString& actual, const QString& expected, const char* what) -> bool {
+        if (actual != expected) {
+            smoke_fail("M6", code, QStringLiteral("%1: expected '%2', got '%3'").arg(QLatin1String(what), expected, actual));
+            return false;
+        }
+        return true;
+    };
+    if (!check_eq(12873, role_value(logs, 0, "lineText").toString(),
+                  m3::loc(lang, "Snapshots listed: 2 snapshots", "Snapshots abgerufen: 2 Snapshots"),
+                  "(510-1a) snapshots summary")) return 12873;
+    if (!check_eq(12874, role_value(logs, 1, "lineText").toString(),
+                  m3::loc(lang, "Locks listed: 1 lock", "Sperren abgerufen: 1 Sperre"),
+                  "(510-1a) locks summary")) return 12874;
+    if (!check_eq(12875, role_value(logs, 2, "lineText").toString(),
+                  m3::loc(lang, "restic output: empty list", "restic-Ausgabe: leere Liste"),
+                  "(510-1b) empty list summary")) return 12875;
+    for (int r = 0; r < 3; ++r) {
+        if (!check_eq(12882, role_value(logs, r, "level").toString(), QStringLiteral("info"),
+                      "(510-1a) JSON array row level")) return 12882;
+    }
+
+    // (510-1c): rawLine is preserved, Open Log File points to the raw log file, and expert-mode
+    // tooltip renders rawLine as PlainText without HTML/ampersand mangling.
+    const QString raw_snap = role_value(logs, 0, "rawLine").toString();
+    if (!raw_snap.contains(QLatin1String("<b>tag</b>"))
+        || !raw_snap.contains(QLatin1String("R&D backup"))
+        || !raw_snap.contains(QLatin1String("short_id"))) {
+        smoke_fail("M6", 12883, "(510-1c) rawLine did not preserve raw snapshot JSON");
+        return 12883;
+    }
+    QQuickItem* open_log = find_visible_item_by_text(
+        w->contentItem(), { m3::loc(lang, "Open Log File", "Protokolldatei öffnen") });
+    if (!open_log || !open_log->isEnabled()) {
+        smoke_fail("M6", 12884, "(510-1c) Open Log File button missing or disabled");
+        return 12884;
+    }
+    QFile raw_log_file(backend->property("selected_run_log_path").toString());
+    if (!raw_log_file.open(QIODevice::ReadOnly)
+        || !QString::fromUtf8(raw_log_file.readAll()).contains(QLatin1String("\"short_id\":\"1a2b3c4d\""))) {
+        smoke_fail("M6", 12885, "(510-1c) log file does not hold raw snapshot JSON");
+        return 12885;
+    }
+
+    QQuickItem* list = lookup(w, "runLogsListView");
+    if (!list) {
+        smoke_fail("M6", 12876, "runLogsListView missing");
+        return 12876;
+    }
+    auto find_log_row = [&](int idx) -> QQuickItem* {
+        finish_incubation(w);
+        QMetaObject::invokeMethod(list, "positionViewAtIndex", Q_ARG(int, idx), Q_ARG(int, 0));
+        QCoreApplication::processEvents();
+        auto* content = qvariant_cast<QQuickItem*>(list->property("contentItem"));
+        const QList<QQuickItem*> items = content ? content->childItems() : QList<QQuickItem*>();
+        for (QQuickItem* item : items) {
+            if (item->property("index").isValid() && item->property("index").toInt() == idx
+                && item->property("lineText").isValid()) {
+                return item;
+            }
+        }
+        return nullptr;
+    };
+    QQuickItem* snap_row = nullptr;
+    if (!wait_until([&] {
+        snap_row = find_log_row(0);
+        return snap_row != nullptr;
+    }, 5000)) {
+        smoke_fail("M6", 12886, "snapshot log row missing");
+        return 12886;
+    }
+    const bool prev_expert = backend->property("expert_mode").toBool();
+    backend->setProperty("expert_mode", true);
+    list->setProperty("currentIndex", 0);
+    list->forceActiveFocus();
+    QObject* raw_tip = child_object(snap_row, "runLogRawToolTip");
+    if (!raw_tip || !wait_until([&] { return raw_tip->property("visible").toBool(); }, 3000)) {
+        smoke_fail("M6", 12887, "(510-1c) expert-mode raw tooltip did not open");
+        return 12887;
+    }
+    QObject* tip_label = child_object(raw_tip, "runLogRawToolTipLabel");
+    if (!tip_label || tip_label->property("textFormat").toInt() != Qt::PlainText
+        || tip_label->property("text").toString() != raw_snap) {
+        smoke_fail("M6", 12888, "(510-1c) expert-mode tooltip must use PlainText and preserve rawLine verbatim");
+        return 12888;
+    }
+    backend->setProperty("expert_mode", prev_expert);
+    list->setProperty("currentIndex", -1);
+    lookup<QObject>(w, "runDetailTabBar")->setProperty("currentIndex", 1);
+    wait_until([&] { return !raw_tip->property("visible").toBool(); }, 1000);
+
+    QQuickItem* err_row = nullptr;
+    if (!wait_until([&] {
+        err_row = find_log_row(3);
+        return err_row != nullptr;
+    }, 5000)) {
+        smoke_fail("M6", 12877, "error row missing");
+        return 12877;
+    }
+    QObject* err_label = child_object(err_row, "runLogTextLabel");
+    QObject* sev_label = child_object(err_row, "runLogSeverityLabel");
+    QObject* sev_icon = child_object(err_row, "runLogSeverityIcon");
+    if (!err_label || !sev_label || !sev_icon) {
+        smoke_fail("M6", 12878, "error row labels or icon missing");
+        return 12878;
+    }
+    QQmlExpression neg_expr(qmlContext(err_row), err_row, QStringLiteral("Kirigami.Theme.negativeTextColor"));
+    QQmlExpression bg_expr(qmlContext(err_row), err_row, QStringLiteral("Kirigami.Theme.backgroundColor"));
+    QQmlExpression plain_expr(qmlContext(err_row), err_row, QStringLiteral("Kirigami.Theme.textColor"));
+    QQmlExpression dark_neg_expr(qmlContext(err_row), err_row,
+        QStringLiteral("Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.negativeTextColor, Kirigami.Theme.textColor, 0.6)"));
+    QQmlExpression hover_expr(qmlContext(err_row), err_row, QStringLiteral("Kirigami.Theme.hoverColor"));
+    QQmlExpression hl_expr(qmlContext(err_row), err_row, QStringLiteral("Kirigami.Theme.highlightedTextColor"));
+    const QColor neg = neg_expr.evaluate().value<QColor>();
+    const QColor bg = bg_expr.evaluate().value<QColor>();
+    const QColor plain_text = plain_expr.evaluate().value<QColor>();
+    const QColor expected_dark_neg = dark_neg_expr.evaluate().value<QColor>();
+    const QColor hover_color = hover_expr.evaluate().value<QColor>();
+    const QColor hl_text = hl_expr.evaluate().value<QColor>();
+    const QColor text_color = err_label->property("color").value<QColor>();
+    const QColor sev_color = sev_label->property("color").value<QColor>();
+    const QColor icon_color = sev_icon->property("color").value<QColor>();
+    auto rel_lum = [](const QColor& c) {
+        auto lin = [](double v) { return v <= 0.03928 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); };
+        return 0.2126 * lin(c.redF()) + 0.7152 * lin(c.greenF()) + 0.0722 * lin(c.blueF());
+    };
+    auto contrast_of = [&](const QColor& a, const QColor& b) {
+        const double l1 = std::max(rel_lum(a), rel_lum(b));
+        const double l2 = std::min(rel_lum(a), rel_lum(b));
+        return (l1 + 0.05) / (l2 + 0.05);
+    };
+    const double contrast = contrast_of(text_color, bg);
+    const bool is_dark = rel_lum(bg) < 0.2;
+    const bool expected_dark = qEnvironmentVariable("KESTIC_SMOKE_ICON_THEME") == QLatin1String("breeze-dark");
+    if (is_dark != expected_dark) {
+        smoke_fail("M6", 12889, "(510-2b) dark theme background did not match KESTIC_SMOKE_ICON_THEME");
+        return 12889;
+    }
+    if (is_dark) {
+        if (!(neg.isValid() && expected_dark_neg.isValid()
+              && text_color.rgb() == expected_dark_neg.rgb()
+              && sev_color.rgb() == expected_dark_neg.rgb()
+              && icon_color.rgb() == expected_dark_neg.rgb()
+              && text_color.rgb() != plain_text.rgb()
+              && text_color.rgb() != neg.rgb()
+              && contrast >= 4.5)) {
+            smoke_fail("M6", 12879, QStringLiteral("(510-2a/b) dark error color/contrast invalid (%1, neg=%2 expected=%3 text=%4 sev=%5 icon=%6 bg=%7)")
+                .arg(contrast).arg(neg.name(), expected_dark_neg.name(), text_color.name(), sev_color.name(), icon_color.name(), bg.name()));
+            return 12879;
+        }
+        // Hovered dark error row must still meet >= 4.5:1 against 30% hoverColor tint.
+        const QColor hovered_bg = QColor::fromRgbF(
+            bg.redF() * 0.7 + hover_color.redF() * 0.3,
+            bg.greenF() * 0.7 + hover_color.greenF() * 0.3,
+            bg.blueF() * 0.7 + hover_color.blueF() * 0.3);
+        const double hover_contrast = contrast_of(text_color, hovered_bg);
+        if (hover_contrast < 4.5) {
+            smoke_fail("M6", 12891, QStringLiteral("(510-2b) hovered dark error contrast %1 < 4.5").arg(hover_contrast));
+            return 12891;
+        }
+    } else if (!(neg.isValid() && text_color == neg && sev_color == neg && icon_color == neg)) {
+        smoke_fail("M6", 12890, "(510-2a) error row must use Kirigami.Theme.negativeTextColor");
+        return 12890;
+    }
+    if (text_color == bg) {
+        smoke_fail("M6", 12880, "(510-2b) error text color must differ from background");
+        return 12880;
+    }
+    // Pressed (`down`) error row must switch to highlightedTextColor and invert icon.
+    err_row->setProperty("down", true);
+    QCoreApplication::processEvents();
+    if (err_label->property("color").value<QColor>() != hl_text || !sev_icon->property("selected").toBool()) {
+        smoke_fail("M6", 12892, "(510-2a) pressed error row must use highlightedTextColor and selected icon");
+        return 12892;
+    }
+    err_row->setProperty("down", false);
+    QCoreApplication::processEvents();
+    return 0;
+}
+
+} // namespace
+
+// AC-M7-510-1 and AC-M7-510-2: raw JSON arrays summarized in Info rows, error lines use
+// Kirigami.Theme.negativeTextColor with readable contrast in Breeze Light and Breeze Dark.
+void run_m6_log_json_dark_scene(QQuickWindow* window, const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path, const QString& lang) {
+    const int rc = run_log_json_dark_checks(window, lang);
+    if (rc != 0) {
+        return;
+    }
     settle(window);
     smoke_finish("M6", warnings.get(), window, out_path);
 }

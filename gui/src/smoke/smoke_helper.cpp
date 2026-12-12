@@ -296,6 +296,14 @@ bool save_screenshot(QQuickWindow* window, const QString& out_path) {
         );
         return false;
     }
+    const QString manifest_path = qEnvironmentVariable("KESTIC_SMOKE_MANIFEST");
+    if (!manifest_path.isEmpty()) {
+        QFile mf(manifest_path);
+        if (mf.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text)) {
+            mf.write(out_path.toUtf8());
+            mf.write("\n");
+        }
+    }
     return true;
 }
 
@@ -1058,8 +1066,17 @@ bool finish_incubation(QQmlEngine* engine) {
     }
     QElapsedTimer elapsed;
     elapsed.start();
-    while (controller->incubatingObjectCount() > 0 && elapsed.elapsed() < 2000) {
-        controller->incubateFor(10);
+    int quiet_passes = 0;
+    while (quiet_passes < 3 && elapsed.elapsed() < 5000) {
+        while (controller->incubatingObjectCount() > 0 && elapsed.elapsed() < 5000) {
+            controller->incubateFor(20);
+        }
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+        if (controller->incubatingObjectCount() == 0) {
+            ++quiet_passes;
+        } else {
+            quiet_passes = 0;
+        }
     }
     return controller->incubatingObjectCount() == 0;
 }
@@ -1072,6 +1089,59 @@ void finish_incubation_on_quit(QQmlApplicationEngine& engine) {
     QObject::connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, &engine, [&engine]() {
         finish_incubation(&engine);
     });
+}
+
+void shutdown_smoke_engine(QQmlApplicationEngine& engine) {
+    // Drain any asynchronous QML incubators while the main QQuickWindow and its
+    // QQuickWindowIncubationController are still alive.
+    finish_incubation(&engine);
+    // Hide top-level windows via guarded pointers without sending QCloseEvent (which would
+    // trigger Main.qml's onClosing dirty-navigation dialog after the event loop already exited).
+    const QWindowList windows = QGuiApplication::topLevelWindows();
+    QList<QPointer<QWindow>> win_guards;
+    win_guards.reserve(windows.size());
+    for (QWindow* win : windows) {
+        if (win) {
+            win_guards.append(QPointer<QWindow>(win));
+        }
+    }
+    for (const QPointer<QWindow>& win : win_guards) {
+        if (auto* quick_win = qobject_cast<QQuickWindow*>(win.data())) {
+            while (QQuickItem* focused = quick_win->activeFocusItem()) {
+                focused->setFocus(false);
+                if (quick_win->activeFocusItem() == focused) {
+                    break;
+                }
+            }
+        }
+        if (win) {
+            win->hide();
+        }
+    }
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+    finish_incubation(&engine);
+    // Delete root objects explicitly via QPointer guards so ListView/Loader destructors run before
+    // ~QQmlApplicationEngine(), then unconditionally flush DeferredDelete and drain any remaining
+    // incubation controller across multiple passes.
+    const QList<QObject*> roots = engine.rootObjects();
+    QList<QPointer<QObject>> guards;
+    guards.reserve(roots.size());
+    for (QObject* root : roots) {
+        guards.append(QPointer<QObject>(root));
+    }
+    for (const QPointer<QObject>& root : guards) {
+        if (root) {
+            delete root.data();
+        }
+    }
+    for (int pass = 0; pass < 3; ++pass) {
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+        if (engine.incubationController()) {
+            finish_incubation(&engine);
+        }
+    }
 }
 
 bool wait_until(const std::function<bool()>& pred, int timeout_ms) {

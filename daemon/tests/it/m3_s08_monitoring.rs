@@ -1,0 +1,485 @@
+// SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! M3-S08 monitoring: notifications per event, tray status and progress without GUI, and
+//! "Back up all" with skipped backups (`AC-M3-08-1`, `-2`, `-4`, `-6`).
+
+use crate::common;
+
+use common::m3::{
+    LocalBackupFixture, M3Rig, StdFakes, backup_summary, latest_variant, notifications_for,
+    restic_variants_latest, settle, wait_for_notifications, wait_for_state,
+};
+use common::{
+    click_dbusmenu_item, fetch_dbusmenu_items, read_sni_string_prop, read_sni_tooltip,
+    run_isolated_test,
+};
+use kestic_core::model::{NotificationSettings, RunStatus, Schedule};
+use kestic_core::run::history::RunHistory;
+use kestic_core::secrets::{SecretKind, SecretStore, SecretValue};
+use kestic_i18n::messages::UiText;
+use kestic_test_support::password::strong_password;
+use kestic_test_support::wait::wait_for_value;
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+use std::time::Duration;
+use time::OffsetDateTime;
+use time::macros::datetime;
+
+/// 2026-12-01 11:59:30 Europe/Zurich.
+const BEFORE_SLOT: OffsetDateTime = datetime!(2026-12-01 10:59:30 UTC);
+
+impl M3Rig {
+    /// Manual-only backup without run conditions (so it starts regardless of power/network).
+    fn add_manual(&self, name: &str) -> LocalBackupFixture {
+        self.add_backup(name, |b| {
+            b.schedule = Schedule::ManualOnly;
+            b.run_conditions.require_ac_power = false;
+            b.run_conditions.require_network = false;
+        })
+    }
+
+    fn run_to(&self, fx: &LocalBackupFixture, status: RunStatus) {
+        self.daemon
+            .client
+            .start_backup(&fx.backup_id_str)
+            .expect("manual start");
+        wait_for_state(
+            &self.daemon.client,
+            Duration::from_secs(30),
+            "run end",
+            |s| {
+                let b = backup_summary(s, &fx.backup.id);
+                b.active_run.is_none() && b.last_run.as_ref().is_some_and(|r| r.status() == status)
+            },
+        );
+    }
+}
+
+/// Quiet window before asserting an exact count: one whole scheduler tick plus the
+/// notifications it dispatched.
+fn short_settle(rig: &M3Rig) {
+    rig.clock.wait_ticks(2);
+}
+
+fn make_unreadable_file(src_dir: &Path) -> std::path::PathBuf {
+    let bad = src_dir.join("unreadable.secret");
+    fs::write(&bad, b"cannot read me").expect("write bad file");
+    fs::set_permissions(&bad, fs::Permissions::from_mode(0o000)).expect("chmod 000");
+    bad
+}
+
+fn wait_tooltip(
+    conn: &zbus::Connection,
+    service: &str,
+    label: &str,
+    pred: impl Fn(&str) -> bool,
+) -> String {
+    wait_for_value(
+        Duration::from_secs(10),
+        &format!("tray tooltip ({label})"),
+        || read_sni_tooltip(conn, service).1,
+        |description| pred(description),
+    )
+}
+
+/// AC-M3-08-1 (FR-12): under default settings (a) `Fehler`, `Warnung` and "überfällig" each
+/// produce exactly one notification, (b) `ok` produces none but a tray state and a history entry.
+#[test]
+fn ac_m3_08_1_default_settings_notify_error_warning_overdue_once_and_ok_never() {
+    run_isolated_test(
+        "ac_m3_08_1_default_settings_notify_error_warning_overdue_once_and_ok_never",
+        "KESTIC_M3_08_1_INNER",
+        |root| {
+            let fakes = StdFakes::start_with_power(true, 70.0);
+            let (notif, sni) = (&fakes.notif, &fakes.sni_conn);
+            for variant in restic_variants_latest() {
+                notif.clear();
+                let rig = M3Rig::start(root, &variant, "M3M1", BEFORE_SLOT, |opts| {
+                    opts.enable_scheduler = true
+                });
+                let client = &rig.daemon.client;
+                let sni_service =
+                    common::wait_for_sni_service_at(sni, variant.index, Duration::from_secs(5));
+
+                // (b) ok: no notification, but tray state and history entry.
+                let ok_fx = rig.add_manual("OkBk");
+                rig.run_to(&ok_fx, RunStatus::Ok);
+                short_settle(&rig);
+                assert_eq!(
+                    notif.snapshot().len(),
+                    0,
+                    "{}: (b) an ok run raises no notification: {:?}",
+                    variant.label,
+                    notif.snapshot()
+                );
+                wait_tooltip(client.connection(), &sni_service, "all backed up", |d| {
+                    d == "All data backed up"
+                });
+                let state = client.get_state().expect("GetState");
+                assert!(
+                    state.recent_runs.iter().any(|r| {
+                        r.backup_id() == Some(&ok_fx.backup.id) && r.status() == RunStatus::Ok
+                    }),
+                    "{}: (b) the ok run is in the history",
+                    variant.label
+                );
+
+                // (a) Warning (Exit 3, unreadable file) -> exactly one notification.
+                let warn_fx = rig.add_manual("WarnBk");
+                let bad = make_unreadable_file(&warn_fx.src_dir);
+                rig.run_to(&warn_fx, RunStatus::Warning);
+                wait_for_notifications(notif, "BackupWarning", 1, Duration::from_secs(5));
+                short_settle(&rig);
+                assert_eq!(
+                    notifications_for(notif, "BackupWarning").len(),
+                    1,
+                    "{}: (a) exactly one warning notification",
+                    variant.label
+                );
+                let _ = fs::set_permissions(&bad, fs::Permissions::from_mode(0o644));
+
+                // (a) Error (Exit 12, wrong password) -> exactly one notification.
+                let err_fx = rig.add_manual("ErrBk");
+                common::isolated_secret_store()
+                    .set_secret(
+                        &err_fx.dest.id,
+                        &SecretKind::Repo,
+                        &SecretValue::from_str_secret(strong_password()),
+                    )
+                    .expect("wrong password");
+                rig.run_to(&err_fx, RunStatus::Error);
+                wait_for_notifications(notif, "BackupFailed", 1, Duration::from_secs(5));
+                short_settle(&rig);
+                assert_eq!(
+                    notifications_for(notif, "BackupFailed").len(),
+                    1,
+                    "{}: (a) exactly one error notification",
+                    variant.label
+                );
+
+                // (a) overdue: scheduled backup on battery misses two slots -> exactly one notification.
+                let late_id = rig.add_backup("LateBk", |_| {}).backup.id;
+                rig.clock.set(datetime!(2026-12-01 11:00:05 UTC));
+                wait_for_state(client, Duration::from_secs(10), "late pending", |s| {
+                    backup_summary(s, &late_id)
+                        .pending_primary_code
+                        .map(|c| c.as_str())
+                        == Some("on_battery")
+                });
+                rig.clock.set(datetime!(2026-12-02 11:00:05 UTC));
+                wait_for_notifications(notif, "BackupOverdue", 1, Duration::from_secs(10));
+                settle();
+                assert_eq!(
+                    notifications_for(notif, "BackupOverdue").len(),
+                    1,
+                    "{}: (a) exactly one overdue notification",
+                    variant.label
+                );
+                assert_eq!(
+                    notif.snapshot().len(),
+                    3,
+                    "{}: (a)/(b) only warning, error and overdue notified: {:?}",
+                    variant.label,
+                    notif.snapshot()
+                );
+                rig.daemon.stop();
+            }
+        },
+    );
+}
+
+/// AC-M3-08-2: with the event kind "Warnung" switched off, a run ending with Exit 3
+/// (a) raises no notification and (b) still shows `Warnung` in history and tray.
+#[test]
+fn ac_m3_08_2_disabled_warning_notification_still_shows_warning_in_history_and_tray() {
+    run_isolated_test(
+        "ac_m3_08_2_disabled_warning_notification_still_shows_warning_in_history_and_tray",
+        "KESTIC_M3_08_2_INNER",
+        |root| {
+            let fakes = StdFakes::start_with_power(false, 70.0);
+            let (notif, sni) = (&fakes.notif, &fakes.sni_conn);
+            for variant in restic_variants_latest() {
+                notif.clear();
+                let rig = M3Rig::start(root, &variant, "M3M2", BEFORE_SLOT, |opts| {
+                    opts.enable_scheduler = true
+                });
+                let client = &rig.daemon.client;
+                let sni_service =
+                    common::wait_for_sni_service_at(sni, variant.index, Duration::from_secs(5));
+                client
+                    .update_settings(
+                        2,
+                        7,
+                        &NotificationSettings {
+                            on_warning: false,
+                            ..Default::default()
+                        },
+                    )
+                    .expect("UpdateSettings");
+                let fx = rig.add_manual("WarnBk");
+                let bad = make_unreadable_file(&fx.src_dir);
+                rig.run_to(&fx, RunStatus::Warning);
+                settle();
+                let _ = fs::set_permissions(&bad, fs::Permissions::from_mode(0o644));
+
+                let last = backup_summary(&client.get_state().expect("GetState"), &fx.backup.id)
+                    .last_run
+                    .clone()
+                    .expect("last run");
+                assert_eq!(
+                    last.exit_code(),
+                    Some(3),
+                    "{}: run ended with Exit 3",
+                    variant.label
+                );
+                // (a) no notification at all.
+                assert_eq!(
+                    notif.snapshot().len(),
+                    0,
+                    "{}: (a) warning notification is suppressed: {:?}",
+                    variant.label,
+                    notif.snapshot()
+                );
+                // (b) history and tray still show the warning.
+                let state = client.get_state().expect("GetState");
+                assert!(
+                    state
+                        .recent_runs
+                        .iter()
+                        .any(|r| r.id() == last.id() && r.status() == RunStatus::Warning),
+                    "{}: (b) warning run in the history",
+                    variant.label
+                );
+                wait_tooltip(client.connection(), &sni_service, "warning in tray", |d| {
+                    d.contains("needs attention")
+                });
+                assert_eq!(
+                    read_sni_string_prop(client.connection(), &sni_service, "Status"),
+                    "Active",
+                    "{}: (b) tray is not passive while a warning is shown",
+                    variant.label
+                );
+                rig.daemon.stop();
+            }
+        },
+    );
+}
+
+/// AC-M3-08-4 (NFR-11, NFR-04): with no GUI running, a scheduled run (a) shows status and progress
+/// in the tray and (b) is in the history afterwards.
+#[test]
+fn ac_m3_08_4_scheduled_run_without_gui_shows_tray_progress_and_lands_in_history() {
+    run_isolated_test(
+        "ac_m3_08_4_scheduled_run_without_gui_shows_tray_progress_and_lands_in_history",
+        "KESTIC_M3_08_4_INNER",
+        |root| {
+            let fakes = StdFakes::start_with_power(false, 70.0);
+            let (_notif, sni) = (&fakes.notif, &fakes.sni_conn);
+            for variant in restic_variants_latest() {
+                let rig = M3Rig::start(root, &variant, "M3M4", BEFORE_SLOT, |opts| {
+                    opts.enable_scheduler = true
+                });
+                let client = &rig.daemon.client;
+                let sni_service =
+                    common::wait_for_sni_service_at(sni, variant.index, Duration::from_secs(5));
+                let fx = rig.add_backup("Docs", |_| {});
+                rig.wrapper.hold("backup");
+
+                // No GUI is registered and no window is active; the scheduler starts the run.
+                rig.clock.set(datetime!(2026-12-01 11:00:05 UTC));
+                let running = wait_for_state(client, Duration::from_secs(15), "running", |s| {
+                    backup_summary(s, &fx.backup.id).active_run.is_some()
+                });
+                let run_id = backup_summary(&running, &fx.backup.id)
+                    .active_run
+                    .as_ref()
+                    .map(|r| r.id().clone())
+                    .expect("active run");
+                // (a) tray status and progress while the run is active.
+                let tooltip = wait_tooltip(client.connection(), &sni_service, "progress", |d| {
+                    d.contains("backing up") && d.contains("25%")
+                });
+                assert!(
+                    tooltip.contains("Docs"),
+                    "{}: (a) tray names the running backup: {tooltip:?}",
+                    variant.label
+                );
+                assert_eq!(
+                    read_sni_string_prop(client.connection(), &sni_service, "Status"),
+                    "Active",
+                    "{}: (a) SNI status while running",
+                    variant.label
+                );
+                let menu = fetch_dbusmenu_items(client.connection(), &sni_service);
+                assert!(
+                    menu.iter()
+                        .any(|e| e.label.contains("backing up") && e.label.contains("25%")),
+                    "{}: (a) tray menu shows the progress line: {menu:?}",
+                    variant.label
+                );
+
+                // (b) after the run it is in the history (D-Bus and persisted).
+                rig.wrapper.release("backup");
+                wait_for_state(client, Duration::from_secs(30), "run Ok", |s| {
+                    backup_summary(s, &fx.backup.id)
+                        .last_run
+                        .as_ref()
+                        .is_some_and(|r| r.id() == &run_id && r.status() == RunStatus::Ok)
+                });
+                let detail = client
+                    .get_run_detail(run_id.as_str())
+                    .expect("GetRunDetail");
+                assert_eq!(detail.run.status(), RunStatus::Ok, "{}: (b)", variant.label);
+                let persisted = RunHistory::open(&rig.daemon.state_dir)
+                    .expect("open history")
+                    .get_run(&run_id)
+                    .expect("query run")
+                    .expect("run persisted");
+                assert_eq!(
+                    persisted.status(),
+                    RunStatus::Ok,
+                    "{}: (b) persisted",
+                    variant.label
+                );
+                rig.daemon.stop();
+            }
+        },
+    );
+}
+
+/// AC-M3-08-6 (FR-13b): "Back up all" with one valid backup, one with a missing source and one
+/// with a permanent error (Exit 12) -> (a) only the valid one starts, (b) a message (also in the
+/// history) names the two skipped ones with the reason.
+#[test]
+fn ac_m3_08_6_back_up_all_starts_only_valid_backup_and_reports_skipped_with_reason() {
+    run_isolated_test(
+        "ac_m3_08_6_back_up_all_starts_only_valid_backup_and_reports_skipped_with_reason",
+        "KESTIC_M3_08_6_INNER",
+        |root| {
+            let fakes = StdFakes::start_with_power(false, 70.0);
+            let (notif, sni) = (&fakes.notif, &fakes.sni_conn);
+            let variant = latest_variant();
+            // Scheduler on: the skipped entries of "Back up all" must survive scheduler ticks.
+            let rig = M3Rig::start(root, &variant, "M3M6", BEFORE_SLOT, |opts| {
+                opts.enable_scheduler = true
+            });
+            let client = &rig.daemon.client;
+            let sni_service = common::wait_for_sni_service(sni, Duration::from_secs(5));
+
+            let ok_fx = rig.add_manual("GoodBk");
+            let missing_fx = rig.add_manual("MissingSrc");
+            let err_fx = rig.add_manual("ErrBk");
+            fs::remove_dir_all(&missing_fx.src_dir).expect("remove source");
+            common::isolated_secret_store()
+                .set_secret(
+                    &err_fx.dest.id,
+                    &SecretKind::Repo,
+                    &SecretValue::from_str_secret(strong_password()),
+                )
+                .expect("wrong password");
+            rig.run_to(&err_fx, RunStatus::Error);
+            notif.clear();
+
+            let res = client.start_all_backups().expect("StartAllBackups");
+            // (a) only the valid backup starts.
+            assert_eq!(
+                res.started_run_ids.len(),
+                1,
+                "(a) only GoodBk starts: {res:?}"
+            );
+            wait_for_state(client, Duration::from_secs(30), "GoodBk done", |s| {
+                backup_summary(s, &ok_fx.backup.id)
+                    .last_run
+                    .as_ref()
+                    .is_some_and(|r| r.status() == RunStatus::Ok)
+            });
+            // (b) the two skipped backups are named with their reason.
+            let skipped_ids: Vec<&str> = res.skipped.iter().map(|s| s.backup_id.as_str()).collect();
+            assert_eq!(res.skipped.len(), 2, "(b) two skipped: {res:?}");
+            assert!(
+                skipped_ids.contains(&missing_fx.backup_id_str.as_str()),
+                "(b) missing-source backup is skipped: {res:?}"
+            );
+            assert!(
+                skipped_ids.contains(&err_fx.backup_id_str.as_str()),
+                "(b) erroneous backup is skipped: {res:?}"
+            );
+            let reason_of = |id: &str| {
+                res.skipped
+                    .iter()
+                    .find(|s| s.backup_id == id)
+                    .map(|s| {
+                        let text = match s.reason.text(s.error_kind, s.error_detail.as_deref()) {
+                            UiText::Message(m) => m.english(),
+                            UiText::Raw(raw) => raw,
+                        };
+                        (s.reason.as_str(), text)
+                    })
+                    .expect("skipped entry")
+            };
+            assert_eq!(
+                reason_of(&missing_fx.backup_id_str).0,
+                "source_unavailable",
+                "(b) reason of the missing source"
+            );
+            assert_eq!(
+                reason_of(&err_fx.backup_id_str).0,
+                "permanent_error",
+                "(b) reason of the permanent error"
+            );
+            // (b) "also in the history": still listed after more than one scheduler tick.
+            rig.clock.wait_ticks(3);
+            let history = client.get_state().expect("GetState").recent_runs;
+            assert!(
+                history
+                    .iter()
+                    .any(|r| r.backup_id() == Some(&missing_fx.backup.id)
+                        && r.summary_message().is_some_and(|m| m.contains("Skipped"))),
+                "(b) history lists the skipped backup with the missing source: {history:?}"
+            );
+            assert!(
+                history.iter().any(|r| r
+                    .summary_message()
+                    .is_some_and(|m| m.contains("ErrBk") && m.contains("Skipped"))),
+                "(b) history lists the skipped backup with the permanent error: {history:?}"
+            );
+
+            // The tray entry "Back up all" produces the same message as a notification.
+            let items = fetch_dbusmenu_items(client.connection(), &sni_service);
+            let start_all = items
+                .iter()
+                .find(|m| {
+                    m.label.to_lowercase().contains("back up all") || m.label == "All Backups"
+                })
+                .unwrap_or_else(|| panic!("tray has a 'Back up all' entry: {items:?}"));
+            click_dbusmenu_item(client.connection(), &sni_service, start_all.id);
+            // (b) tray 'Back up all' notifies the skipped backups
+            wait_for_value(
+                Duration::from_secs(5),
+                "(b) a notification of the skipped backups after tray 'Back up all'",
+                || notif.snapshot(),
+                |all| {
+                    all.iter()
+                        .any(|n| n.body.contains("MissingSrc") && n.body.contains("ErrBk"))
+                },
+            );
+            let body = notif
+                .snapshot()
+                .into_iter()
+                .find(|n| n.body.contains("MissingSrc"))
+                .map(|n| n.body)
+                .expect("skipped notification");
+            assert!(
+                body.contains(&reason_of(&missing_fx.backup_id_str).1),
+                "(b) notification names the missing-source reason: {body:?}"
+            );
+            assert!(
+                body.contains(&reason_of(&err_fx.backup_id_str).1),
+                "(b) notification names the error reason: {body:?}"
+            );
+            rig.daemon.stop();
+        },
+    );
+}

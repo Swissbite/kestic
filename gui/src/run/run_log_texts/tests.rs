@@ -295,3 +295,36 @@ fn ac_m6_12_6_accessible_name_begins_with_the_severity() {
         "information rows keep their text"
     );
 }
+
+/// AC-M7-510-1 (a), (b), (c): raw JSON arrays from `snapshots --json`, `list locks --json`,
+/// empty `[]` and other JSON lists become readable sentences without JSON, while keeping `raw`.
+#[test]
+fn ac_m7_510_1_snapshots_and_locks_texts() {
+    let snapshots_raw = r#"[{"time":"2026-11-30T09:00:00Z","tree":"abcd1234","paths":["/home/u/docs"],"hostname":"h","id":"1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b","short_id":"1a2b3c4d"}]"#;
+    let locks_raw = r#"["0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"]"#;
+    let rows = log_rows(&lines(&[
+        snapshots_raw,
+        locks_raw,
+        "[]",
+        r#"[{"foo":"bar"}]"#,
+    ]));
+    assert_eq!(
+        texts(&rows),
+        vec![
+            "Snapshots listed: 1 snapshot",
+            "Locks listed: 2 locks",
+            "restic output: empty list",
+            "restic output: 1 entry",
+        ],
+        "(a, b) readable summaries"
+    );
+    assert!(
+        rows.iter()
+            .all(|r| r.level == "info" && !r.text.contains('{') && !r.text.contains('[')),
+        "(a) info severity and no raw JSON brackets in shown texts"
+    );
+    assert_eq!(
+        rows[0].raw, snapshots_raw,
+        "(c) raw line kept for expert mode"
+    );
+}

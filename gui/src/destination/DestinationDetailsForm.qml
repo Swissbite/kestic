@@ -27,6 +27,7 @@ ColumnLayout {
     property var setupModes: ["init", "connect"]
 
     readonly property var appBackend: draft.appBackend
+    readonly property var hostWindow: Controls.ApplicationWindow.window
 
     // Edit page: the edited connection leads to another repository and is to become a
     // destination of its own.
@@ -331,7 +332,7 @@ ColumnLayout {
             type: drivePicker.loadError !== "" ? Kirigami.MessageType.Error : Kirigami.MessageType.Information
             // Only once the daemon has answered: until then nobody knows whether a drive is there.
             visible: drivePicker.drives.length === 0 && drivePicker.pendingDrives === 0
-            text: drivePicker.loadError !== "" ? drivePicker.loadError : i18n("No removable drive is plugged in.")
+            text: drivePicker.loadError !== "" ? drivePicker.loadError : Texts.label("no_removable_drive")
             actions: [
                 Kirigami.Action {
                     icon.name: "view-refresh-symbolic"
@@ -975,7 +976,7 @@ ColumnLayout {
         text: i18n("Testing the connection…")
     }
 
-    Kirigami.InlineMessage {
+    LiteralMessage {
         objectName: form.namePrefix + "FeedbackBanner"
         Layout.fillWidth: true
         // An unknown server is a question, not an error; a changed host key stays an error.
@@ -983,7 +984,7 @@ ColumnLayout {
             : form.draft.hostKeyCurrent && !form.draft.hostKeyReplaces ? Kirigami.MessageType.Information
             : Kirigami.MessageType.Error
         visible: form.draft.testFeedback !== ""
-        text: form.draft.testFeedback
+        plainText: form.draft.testFeedback
         // «Reachable» has its fixed icon; the other results keep the icon of their type.
         icon.name: form.draft.testFeedbackOk ? "network-connect" : ""
         actions: [
@@ -1031,6 +1032,19 @@ ColumnLayout {
                 visible: !form.draft.testFeedbackOk
                     && form.appBackend.connection_test_error_kind === "secret_store_locked"
                 onTriggered: form.appBackend.unlockSecretStore()
+            },
+            Kirigami.Action {
+                objectName: form.namePrefix + "HelpAction"
+                icon.name: "help-contents-symbolic"
+                text: Texts.label("help")
+                visible: !form.draft.testFeedbackOk
+                    && form.appBackend.connectionTestHasHelp(form.appBackend.connection_test_error_kind)
+                onTriggered: {
+                    var fallbackUrl = form.appBackend.openHelpForConnectionTest(form.appBackend.connection_test_error_kind);
+                    if (fallbackUrl !== "" && form.hostWindow && typeof form.hostWindow.openHandbookUrlDialog === "function") {
+                        form.hostWindow.openHandbookUrlDialog(fallbackUrl);
+                    }
+                }
             }
         ]
     }

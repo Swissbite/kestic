@@ -429,7 +429,8 @@ grep -qx "pr:m6:ready:21:abcdef0" <<< "$out_b" || fail "handover confirmed: inst
 grep -qx "question:m6:#8:2026-12-05T21:05:00Z" <<< "$out_b" || fail "handover confirmed: inst-b missed #8"
 
 LEITSTAND_INSTANCE=inst-b "$here/leitstand-msg.sh" own remove issue:8
-! LEITSTAND_INSTANCE=inst-b "$here/leitstand-msg.sh" own list | grep -q "^issue:8 " || fail "own: remove did not delete issue:8"
+own_list=$(LEITSTAND_INSTANCE=inst-b "$here/leitstand-msg.sh" own list)
+! grep -q "^issue:8 " <<< "$own_list" || fail "own: remove did not delete issue:8"
 
 # 5. Security & hardening: malformed owners keys, symlinks, empty LEITSTAND_DEFAULT_OWNER,
 #    header/body boundary, framing without trailing newline, and agent-issues cleanup.
@@ -470,7 +471,8 @@ framed=$(LEITSTAND_INSTANCE=inst-b "$here/leitstand-msg.sh" read "$no_nl_id")
 grep -qx "no-newline-body" <<< "$framed" || fail "framing: body line merged with END marker"
 grep -q "^=== END LEITSTAND MESSAGE " <<< "$framed" || fail "framing: END marker not on its own line"
 LEITSTAND_INSTANCE=inst-b "$here/leitstand-msg.sh" done "$no_nl_id"
-LEITSTAND_INSTANCE=inst-b "$here/leitstand-msg.sh" read "$no_nl_id" | grep -qx "no-newline-body" || fail "msg: read from done/ failed"
+framed_done=$(LEITSTAND_INSTANCE=inst-b "$here/leitstand-msg.sh" read "$no_nl_id")
+grep -qx "no-newline-body" <<< "$framed_done" || fail "msg: read from done/ failed"
 
 # Empty LEITSTAND_DEFAULT_OWNER= in legacy single-instance env must NOT drop unowned events.
 reset
