@@ -469,8 +469,8 @@ fn check_qml_source(file: &str, text: &str) -> (usize, Vec<String>) {
 }
 
 /// Issue #572 (a), (b): every custom-`contentItem` `ItemDelegate` and `SubtitleDelegate` in
-/// `gui/src/` (excluding `BackupSnapshotsPage.qml`, which is removed by #573) switches text colors
-/// to `Kirigami.Theme.highlightedTextColor` and icon selection state when `highlighted || down`.
+/// `gui/src/` switches text colors to `Kirigami.Theme.highlightedTextColor` and icon selection
+/// state when `highlighted || down`.
 #[test]
 fn m7_s572_all_custom_item_delegates_bind_highlighted_text_and_icon_selection() {
     let files = qml_files(&workspace_root());
@@ -481,9 +481,6 @@ fn m7_s572_all_custom_item_delegates_bind_highlighted_text_and_icon_selection() 
     let mut violations = Vec::new();
 
     for (name, text) in &files {
-        if name == "BackupSnapshotsPage.qml" {
-            continue;
-        }
         let (count, file_violations) = check_qml_source(name, text);
         if count > 0 {
             total_delegates += count;

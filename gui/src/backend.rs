@@ -63,10 +63,6 @@ pub(crate) mod qobject {
         #[qproperty(QString, connection_test_note)]
         #[qproperty(QString, connection_test_host_key)]
         #[qproperty(QString, connection_test_detected_mode)]
-        #[qproperty(bool, snapshots_loading)]
-        #[qproperty(QString, snapshots_backup_id)]
-        #[qproperty(QString, snapshots_error)]
-        #[qproperty(QString, snapshots_error_kind)]
         #[qproperty(QString, selected_run_id)]
         #[qproperty(QString, selected_run_title)]
         #[qproperty(QString, selected_run_status_line)]
@@ -114,6 +110,7 @@ pub(crate) mod qobject {
         #[qproperty(bool, maintenance_preview_loading)]
         #[qproperty(bool, restore_overview_loading)]
         #[qproperty(bool, restore_snapshots_loading)]
+        #[qproperty(QString, restore_snapshots_backup_id)]
         #[qproperty(QString, restore_snapshots_error)]
         #[qproperty(QString, restore_snapshots_error_kind)]
         type KesticApp = super::KesticAppRust;
@@ -127,10 +124,6 @@ pub(crate) mod qobject {
         #[qsignal]
         #[cxx_name = "daemonCallDone"]
         fn daemon_call_done(self: Pin<&mut KesticApp>, request: i32, ok: bool, result: QString);
-
-        #[qsignal]
-        #[cxx_name = "snapshotsUpdated"]
-        fn snapshots_updated(self: Pin<&mut KesticApp>);
 
         #[qsignal]
         #[cxx_name = "restoreOverviewUpdated"]
@@ -773,10 +766,6 @@ pub(crate) mod qobject {
         ) -> QString;
 
         #[qinvokable]
-        #[cxx_name = "loadBackupSnapshots"]
-        fn load_backup_snapshots(self: Pin<&mut KesticApp>, backup_id: &QString);
-
-        #[qinvokable]
         #[cxx_name = "loadRestoreOverview"]
         fn load_restore_overview(self: Pin<&mut KesticApp>);
 
@@ -1189,10 +1178,6 @@ pub struct KesticAppRust {
     /// empty.
     connection_test_host_key: QString,
     connection_test_detected_mode: QString,
-    snapshots_loading: bool,
-    snapshots_backup_id: QString,
-    snapshots_error: QString,
-    snapshots_error_kind: QString,
     selected_run_id: QString,
     selected_run_title: QString,
     selected_run_status_line: QString,
@@ -1241,6 +1226,7 @@ pub struct KesticAppRust {
     maintenance_preview_loading: bool,
     restore_overview_loading: bool,
     restore_snapshots_loading: bool,
+    restore_snapshots_backup_id: QString,
     restore_snapshots_error: QString,
     restore_snapshots_error_kind: QString,
 }

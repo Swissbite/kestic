@@ -1057,15 +1057,9 @@ int scenario_tab_order(const Ctx& c) {
         qPrintable(QStringLiteral("Shift+Tab from the snapshot list reaches the header of its column: ") + focus_name(w)));
     QQuickItem* snapshots_page = visible_item(w, "restoreSnapshotsPage");
     CHECK(10543, snapshots_page != nullptr, "restoreSnapshotsPage missing");
-    QObject* reached = w->activeFocusItem()->property("action").value<QObject*>();
-    const QQmlListReference header_actions(snapshots_page, "actions");
-    bool is_action = false;
-    for (qsizetype i = 0; i < header_actions.count(); ++i) {
-        if (header_actions.at(i) == reached) {
-            is_action = true;
-        }
-    }
-    CHECK(10538, reached != nullptr && is_action,
+    QQuickItem* header = snapshots_page->property("header").value<QQuickItem*>();
+    QQuickItem* toolbar = header ? header->findChild<QQuickItem*>(QStringLiteral("pageActionsToolBar")) : nullptr;
+    CHECK(10538, toolbar != nullptr && lies_in(w->activeFocusItem(), toolbar),
         qPrintable(QStringLiteral("Shift+Tab from the snapshot list reaches an action of its header: ") + focus_name(w)));
 
     CHECK(10539, tab_to(w, "restoreBackupListItem", 40) != nullptr, "Tab reaches the backup list");

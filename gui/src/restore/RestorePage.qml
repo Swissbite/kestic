@@ -135,6 +135,7 @@ Kirigami.ScrollablePage {
                             objectName: "restoreBackupTitle"
                             level: 4
                             text: row.name
+                            textFormat: Text.PlainText
                             font.weight: row.highlighted ? Font.Bold : Font.Normal
                             color: row.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                             elide: Text.ElideRight
@@ -144,6 +145,7 @@ Kirigami.ScrollablePage {
                         Controls.Label {
                             objectName: "restoreBackupSubtitle"
                             text: row.subtitle
+                            textFormat: Text.PlainText
                             color: row.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                             opacity: row.shownSelected ? 1.0 : 0.8
                             wrapMode: Text.Wrap

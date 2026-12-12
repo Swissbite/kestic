@@ -343,8 +343,6 @@ QList<Screen> all_screens(QQuickWindow* w, const QString& home, const QString& n
         const char* fn = open;
         s << Screen { QString::fromLatin1(label), [w, home, fn] { call(w, fn, { home }); } };
     }
-    s << Screen { QStringLiteral("snapshots"),
-        [w, home] { call(w, "openBackupSnapshotsPage", { home, QStringLiteral("Home") }); } };
     s << Screen { QStringLiteral("destinations"), [w] { switch_tab(w, 2); } };
     s << Screen { QStringLiteral("destination detail"),
         [w, nas] { call(w, "openDestinationDetailById", { nas }); } };
@@ -591,9 +589,6 @@ int rows_scene(QQuickWindow* w, QObject* backend, const QString& lang, const QSt
     status << rows_lacking_roles(w, "runListItem", "runsModel", { QStringLiteral("statusText") });
     dates << rows_lacking_roles(w, "runListItem", "runsModel",
         { QStringLiteral("dayGroup"), QStringLiteral("timeShort") });
-    call(w, "openBackupDetailById", { home });
-    call(w, "openBackupSnapshotsPage", { home, QStringLiteral("Home") });
-    dates << rows_lacking(w, "snapshotListItem", "timeDisplay");
     switch_tab(w, 4);
     call(w, "showRestoreSnapshots", { home, QString(), QStringLiteral("Home") });
     QAbstractItemModel* snaps = model_named(w, "restoreSnapshotsModel");

@@ -398,8 +398,28 @@ QtObject {
 
     function showRestoreSnapshots(backupId, group, title) {
         if (rootWindow.navigationLocked()) return;
+        if (rootWindow.guardDirtyNavigation(function() { showRestoreSnapshots(backupId, group, title); })) return;
         if (rootWindow.activeTab !== 4) {
-            performSwitchTab(4);
+            while (wizardPageStack.depth > 0) {
+                closeWizardLayer();
+            }
+            rootWindow.clearSavedFocus();
+            rootWindow.activeTab = 4;
+            rootWindow.syncNavChecked();
+            rootWindow.restoreBackupsModelRef.sync();
+            rootWindow.replaceRootPage(pages.restorePage.createObject(pageStack, {
+                selectedBackupId: backupId,
+                selectedGroup: group
+            }));
+            var snapsFromOtherTab = pages.restoreSnapshots.createObject(pageStack, {
+                backupId: backupId,
+                group: group,
+                backupName: title
+            });
+            pageStack.push(snapsFromOtherTab);
+            rootWindow.updatePageStackViewportAndFocusability();
+            rootWindow.focusPageContent(snapsFromOtherTab);
+            return;
         }
         var list = pageStack.get(0);
         if (list && list.objectName === "restorePage") {
@@ -414,11 +434,15 @@ QtObject {
             existing.showSource(backupId, group, title);
         } else {
             while (pageStack.depth > 1) rootWindow.removeTopPageFromStack();
-            pageStack.push(pages.restoreSnapshots.createObject(pageStack, {
+            var pushedSnaps = pages.restoreSnapshots.createObject(pageStack, {
                 backupId: backupId,
                 group: group,
                 backupName: title
-            }));
+            });
+            pageStack.push(pushedSnaps);
+            if (rootWindow.narrowMode) {
+                rootWindow.focusPageContent(pushedSnaps);
+            }
         }
         rootWindow.updatePageStackViewportAndFocusability();
     }
@@ -479,10 +503,6 @@ QtObject {
 
     function openBackupReassignPage(backupId) {
         rootWindow.pushSubPageAtDepth(pages.backupReassign.createObject(pageStack, { backupId: backupId }), targetDepthForBackupEditor());
-    }
-
-    function openBackupSnapshotsPage(backupId, backupName) {
-        rootWindow.pushSubPageAtDepth(pages.backupSnapshots.createObject(pageStack, { backupId: backupId, backupName: backupName }), 2);
     }
 
     function openBackupFullConfigPage(backupId) {

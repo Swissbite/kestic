@@ -62,6 +62,7 @@ const SMOKE_CPP_FILES: &[&str] = &[
     "src/smoke/smoke_m6_connect.cpp",
     "src/smoke/smoke_m6_host_key.cpp",
     "src/smoke/smoke_m7_s385.cpp",
+    "src/smoke/smoke_m7_s573.cpp",
     "src/smoke/smoke_m7_change_password.cpp",
 ];
 
@@ -109,7 +110,6 @@ const QML_FILES: &[&str] = &[
     "src/backup/RetentionTimeline.qml",
     "src/backup/BackupPreviewPage.qml",
     "src/backup/BackupReassignPage.qml",
-    "src/backup/BackupSnapshotsPage.qml",
     "src/restore/RestorePage.qml",
     "src/restore/RestoreSnapshotsPage.qml",
     "src/restore/RestoreBrowsePage.qml",

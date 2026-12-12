@@ -401,6 +401,7 @@ ColumnLayout {
                             objectName: "breadcrumbCurrentLabel"
                             visible: crumbDelegate.isCurrentCrumb
                             text: crumbDelegate.crumbTitle
+                            textFormat: Text.PlainText
                             font.bold: true
                             // Elides only when the bar is too narrow for the whole trail. The width of
                             // the whole text comes from TextMetrics: the label's implicit width

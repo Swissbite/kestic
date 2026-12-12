@@ -57,6 +57,9 @@ void run_m6_smoke_scenario(
         { "m7-s385-delete-snapshots", [](QQuickWindow* w, QObject*, const auto& warn, const QString& out, const QString& l, qint64) {
             run_m7_s385_delete_snapshots_scene(w, warn, out, l);
         } },
+        { "m7-s573-unify-snapshots", [](QQuickWindow* w, QObject* b, const auto& warn, const QString& out, const QString& l, qint64) {
+            run_m7_s573_unify_snapshots_scene(w, b, warn, out, l);
+        } },
         { "m6-log-json-dark", [](QQuickWindow* w, QObject*, const auto& warn, const QString& out, const QString& l, qint64) {
             run_m6_log_json_dark_scene(w, warn, out, l);
         } },

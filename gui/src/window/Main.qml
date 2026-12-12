@@ -70,7 +70,6 @@ Kirigami.ApplicationWindow {
     readonly property var backupsModelRef: backupsModel
     readonly property var destinationsModelRef: destinationsModel
     readonly property var runsModelRef: runsModel
-    readonly property var snapshotsModelRef: snapshotsModel
     readonly property var runLogsModelRef: runLogsModel
     readonly property var restoreBackupsModelRef: restoreBackupsModel
     readonly property var restoreSnapshotsModelRef: restoreSnapshotsModel
@@ -91,7 +90,6 @@ Kirigami.ApplicationWindow {
         backupsModel.sync();
         destinationsModel.sync();
         runsModel.sync();
-        snapshotsModel.sync();
         runLogsModel.sync();
     }
 
@@ -252,7 +250,6 @@ Kirigami.ApplicationWindow {
         router.openSearchHit(destinationId, snapshotId, folder, path, isDir, snapshotText);
     }
     function openBackupReassignPage(backupId) { router.openBackupReassignPage(backupId); }
-    function openBackupSnapshotsPage(backupId, backupName) { router.openBackupSnapshotsPage(backupId, backupName); }
     function openBackupFullConfigPage(backupId) { router.openBackupFullConfigPage(backupId); }
     function openRunDetailById(runId) { router.openRunDetailById(runId); }
     function openRunDetailFromNotification(runId, fix) { router.openRunDetailFromNotification(runId, fix); }
@@ -404,7 +401,6 @@ Kirigami.ApplicationWindow {
     BackupsModel { id: backupsModel; objectName: "backupsModel" }
     DestinationsModel { id: destinationsModel; objectName: "destinationsModel" }
     RunsModel { id: runsModel; objectName: "runsModel" }
-    SnapshotsModel { id: snapshotsModel; objectName: "snapshotsModel" }
     RunLogsModel { id: runLogsModel; objectName: "runLogsModel" }
     RestoreBackupsModel { id: restoreBackupsModel; objectName: "restoreBackupsModel" }
     RestoreSnapshotsModel { id: restoreSnapshotsModel; objectName: "restoreSnapshotsModel" }
@@ -671,7 +667,6 @@ Kirigami.ApplicationWindow {
             backupConditionsEdit: backupConditionsEditComponent,
             backupPreview: backupPreviewComponent,
             backupReassign: backupReassignComponent,
-            backupSnapshots: backupSnapshotsComponent,
             backupFullConfig: backupFullConfigComponent,
             destinationsPage: destinationsPageComponent,
             destinationDetail: destinationDetailComponent,
@@ -829,15 +824,6 @@ Kirigami.ApplicationWindow {
             rootWindow: root
             appBackend: root.backendRef
             destinationsModel: root.destinationsModelRef
-        }
-    }
-
-    Component {
-        id: backupSnapshotsComponent
-        BackupSnapshotsPage {
-            rootWindow: root
-            appBackend: root.backendRef
-            snapshotsModel: root.snapshotsModelRef
         }
     }
 

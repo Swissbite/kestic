@@ -421,8 +421,7 @@ Kirigami.ScrollablePage {
             iconSource: "view-list-details-symbolic"
             labelText: i18n("Show all snapshots")
             onClicked: {
-                rootWindow.nextTriggerItem = showSnapshotsButton;
-                rootWindow.openBackupSnapshotsPage(backupId, currentData ? currentData.name : "");
+                rootWindow.openRestoreSnapshots(backupId);
             }
         }
 
