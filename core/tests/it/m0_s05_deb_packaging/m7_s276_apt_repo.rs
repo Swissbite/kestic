@@ -607,18 +607,29 @@ fn ac_m7_276_2_debconf_and_maintainer_scripts_manage_apt_source() {
         "(b) sources.list.d must be 0755 even under umask 077"
     );
     let sources_file = sources_dir.join("kestic.sources");
-    assert!(sources_file.is_file(), "(b) kestic.sources not created");
-    let mode = fs::metadata(&sources_file)
+    assert_managed_sources_file(&dpkg_root, &sources_file, "(b)");
+
+    // (c) Symlinks, user-authored files, false preseed, upgrade pre/post-0.7.0, abort-upgrade
+    assert_postinst_safety_cases(tmp.path(), &ctrl, &dpkg_root, &sources_file);
+
+    // (d) postrm remove, upgrade, purge (managed, user-authored, symlink, missing confmodule)
+    assert_postrm_cases(tmp.path(), &ctrl, &dpkg_root, &sources_file);
+}
+
+fn assert_managed_sources_file(dpkg_root: &Path, sources_file: &Path, label: &str) {
+    assert!(sources_file.is_file(), "{label} kestic.sources not created");
+    let mode = fs::metadata(sources_file)
         .expect("stat sources")
         .permissions()
         .mode()
         & 0o777;
     assert_eq!(
         mode, 0o644,
-        "(b) kestic.sources must be 0644 even under umask 077"
+        "{label} kestic.sources must be 0644 even under umask 077"
     );
-    let content = fs::read_to_string(&sources_file).expect("read kestic.sources");
+    let content = fs::read_to_string(sources_file).expect("read kestic.sources");
     for expected in [
+        "# Managed by kestic package (debconf: kestic/add-apt-source)",
         "Types: deb",
         &format!("URIs: {APT_REPO_URL}"),
         "Suites: stable",
@@ -628,58 +639,125 @@ fn ac_m7_276_2_debconf_and_maintainer_scripts_manage_apt_source() {
     ] {
         assert!(
             content.lines().any(|l| l == expected),
-            "(b) missing deb822 line `{expected}` in:\n{content}"
+            "{label} missing deb822 line `{expected}` in:\n{content}"
         );
     }
     assert!(
         !content.contains(&dpkg_root.to_string_lossy().to_string()),
-        "(b) DPKG_ROOT leaked into kestic.sources:\n{content}"
+        "{label} DPKG_ROOT leaked into kestic.sources:\n{content}"
     );
-
-    // (c) Symlinks, user-authored files, false preseed, upgrade Policy 10.7.3, abort-upgrade
-    assert_postinst_safety_cases(tmp.path(), &ctrl, &dpkg_root, &sources_file);
-
-    // (d) postrm remove, upgrade, purge (managed, user-authored, symlink, missing confmodule)
-    assert_postrm_cases(tmp.path(), &ctrl, &dpkg_root, &sources_file);
 }
 
-fn assert_postinst_safety_cases(base: &Path, ctrl: &Path, dpkg_root: &Path, sources_file: &Path) {
-    // Debian Policy 10.7.3: admin deletes kestic.sources -> upgrade must NOT recreate it
-    fs::remove_file(sources_file).expect("admin delete");
-    let upg = run_debconf_script(
+fn assert_postinst_upgrade_cases(ctrl: &Path, dpkg_root: &Path, sources_file: &Path) {
+    // Pre-0.7.0 upgrades (where kestic.sources did not exist yet) with consent true must create it.
+    for prev_ver in ["0.6.0", "0.6.0-1", "0.7.0~m7.34-1"] {
+        fs::remove_file(sources_file).expect("remove sources before pre-0.7.0 upgrade");
+        let upg = run_debconf_script(
+            dpkg_root,
+            &ctrl.join("postinst"),
+            &["configure", prev_ver],
+            &[],
+        );
+        assert!(
+            upg.status.success(),
+            "(c) pre-0.7.0 upgrade postinst ({prev_ver}) failed:\n{}",
+            String::from_utf8_lossy(&upg.stderr)
+        );
+        assert_managed_sources_file(
+            dpkg_root,
+            sources_file,
+            &format!("(c) pre-0.7.0 upgrade ({prev_ver})"),
+        );
+    }
+
+    // Pre-0.7.0 upgrade with preseeded false must not create kestic.sources.
+    fs::remove_file(sources_file).expect("remove sources before pre-0.7.0 false upgrade");
+    let set_false = debconf_communicate(
+        dpkg_root,
+        "en",
+        "SET kestic/add-apt-source false\nFSET kestic/add-apt-source seen true\n",
+    );
+    assert!(
+        set_false.lines().all(|l| l.starts_with("0 ")),
+        "(c) preseed false before pre-0.7.0 upgrade: {set_false}"
+    );
+    let upg_false = run_debconf_script(
         dpkg_root,
         &ctrl.join("postinst"),
         &["configure", "0.6.0-1"],
         &[],
     );
-    assert!(upg.status.success(), "(c) upgrade postinst failed");
+    assert!(
+        upg_false.status.success(),
+        "(c) pre-0.7.0 upgrade postinst with false failed:\n{}",
+        String::from_utf8_lossy(&upg_false.stderr)
+    );
     assert!(
         !sources_file.exists(),
-        "(c) Policy 10.7.3: upgrade must preserve admin deletion"
+        "(c) pre-0.7.0 upgrade with false must not create kestic.sources"
+    );
+    let set_true = debconf_communicate(dpkg_root, "en", "SET kestic/add-apt-source true\n");
+    assert!(
+        set_true.starts_with("0 "),
+        "(c) restore debconf true: {set_true}"
     );
 
-    // abort-upgrade is a no-op
-    let abort = run_debconf_script(
-        dpkg_root,
-        &ctrl.join("postinst"),
-        &["abort-upgrade", "0.6.0-1"],
-        &[],
-    );
-    assert!(abort.status.success(), "(c) abort-upgrade failed");
-    assert!(!sources_file.exists(), "(c) abort-upgrade must be no-op");
+    // Debian Policy 10.7.3: upgrades from >= 0.7.0 (or malformed/option-like prev_ver) must preserve
+    // admin deletion and not recreate kestic.sources.
+    for prev_ver in ["0.7.0", "0.7.0-1", "0.7.1-1", "--help"] {
+        let upg = run_debconf_script(
+            dpkg_root,
+            &ctrl.join("postinst"),
+            &["configure", prev_ver],
+            &[],
+        );
+        assert!(
+            upg.status.success(),
+            "(c) post-0.7.0 upgrade postinst ({prev_ver}) failed:\n{}",
+            String::from_utf8_lossy(&upg.stderr)
+        );
+        assert!(
+            !sources_file.exists(),
+            "(c) Policy 10.7.3: upgrade from {prev_ver} must preserve admin deletion"
+        );
+    }
 
-    // Reconfigure with true recreates the managed file
+    // abort-upgrade is a no-op for both pre- and post-0.7.0 previous versions.
+    for prev_ver in ["0.6.0-1", "0.7.0-1"] {
+        let abort = run_debconf_script(
+            dpkg_root,
+            &ctrl.join("postinst"),
+            &["abort-upgrade", prev_ver],
+            &[],
+        );
+        assert!(
+            abort.status.success(),
+            "(c) abort-upgrade ({prev_ver}) failed:\n{}",
+            String::from_utf8_lossy(&abort.stderr)
+        );
+        assert!(
+            !sources_file.exists(),
+            "(c) abort-upgrade ({prev_ver}) must be no-op"
+        );
+    }
+
+    // Reconfigure with true from >= 0.7.0 recreates the managed file.
     let reconf = run_debconf_script(
         dpkg_root,
         &ctrl.join("postinst"),
-        &["configure", "0.6.0-1"],
+        &["configure", "0.7.0-1"],
         &[("DEBCONF_RECONFIGURE", "1")],
     );
-    assert!(reconf.status.success(), "(c) reconfigure true failed");
     assert!(
-        sources_file.is_file(),
-        "(c) reconfigure true must recreate file"
+        reconf.status.success(),
+        "(c) reconfigure true failed:\n{}",
+        String::from_utf8_lossy(&reconf.stderr)
     );
+    assert_managed_sources_file(dpkg_root, sources_file, "(c) reconfigure true");
+}
+
+fn assert_postinst_safety_cases(base: &Path, ctrl: &Path, dpkg_root: &Path, sources_file: &Path) {
+    assert_postinst_upgrade_cases(ctrl, dpkg_root, sources_file);
 
     // Admin-edited file keeping line 1 header intact must be preserved under both true and false
     let edited_with_header = format!(
@@ -751,26 +829,46 @@ fn assert_postinst_safety_cases(base: &Path, ctrl: &Path, dpkg_root: &Path, sour
     );
 
     let _ = debconf_communicate(dpkg_root, "en", "SET kestic/add-apt-source true\n");
-    let out = run_debconf_script(dpkg_root, &ctrl.join("postinst"), &["configure", ""], &[]);
-    assert!(out.status.success(), "(c) postinst true on custom");
-    assert_eq!(
-        fs::read_to_string(sources_file).expect("read"),
-        custom,
-        "(c) true must keep user file"
-    );
+    for prev_ver in ["", "0.6.0-1"] {
+        let out = run_debconf_script(
+            dpkg_root,
+            &ctrl.join("postinst"),
+            &["configure", prev_ver],
+            &[],
+        );
+        assert!(
+            out.status.success(),
+            "(c) postinst true on custom ({prev_ver})"
+        );
+        assert_eq!(
+            fs::read_to_string(sources_file).expect("read"),
+            custom,
+            "(c) true must keep user file ({prev_ver})"
+        );
+    }
 
     // Symlink (target & dangling) and symlinked sources.list.d dir never followed or removed
     let victim = base.join("victim.txt");
     fs::write(&victim, "untouched\n").expect("write victim");
     fs::remove_file(sources_file).expect("rm custom");
     symlink(&victim, sources_file).expect("symlink kestic.sources");
-    let out = run_debconf_script(dpkg_root, &ctrl.join("postinst"), &["configure", ""], &[]);
-    assert!(out.status.success(), "(c) postinst true on symlink");
-    assert_eq!(
-        fs::read_to_string(&victim).expect("read victim"),
-        "untouched\n",
-        "(c) symlink target modified"
-    );
+    for prev_ver in ["", "0.6.0-1"] {
+        let out = run_debconf_script(
+            dpkg_root,
+            &ctrl.join("postinst"),
+            &["configure", prev_ver],
+            &[],
+        );
+        assert!(
+            out.status.success(),
+            "(c) postinst true on symlink ({prev_ver})"
+        );
+        assert_eq!(
+            fs::read_to_string(&victim).expect("read victim"),
+            "untouched\n",
+            "(c) symlink target modified ({prev_ver})"
+        );
+    }
     let _ = debconf_communicate(dpkg_root, "en", "SET kestic/add-apt-source false\n");
     let out = run_debconf_script(dpkg_root, &ctrl.join("postinst"), &["configure", ""], &[]);
     assert!(out.status.success(), "(c) postinst false on symlink");
@@ -802,12 +900,22 @@ fn assert_postinst_safety_cases(base: &Path, ctrl: &Path, dpkg_root: &Path, sour
     init_isolated_debconf(&sym_root, &ctrl.join("templates"));
     symlink(&external_dir, sym_root.join("etc/apt/sources.list.d"))
         .expect("symlink sources.list.d");
-    let out = run_debconf_script(&sym_root, &ctrl.join("postinst"), &["configure", ""], &[]);
-    assert!(out.status.success(), "(c) postinst on symlinked dir");
-    assert!(
-        !external_dir.join("kestic.sources").exists(),
-        "(c) wrote through symlinked sources.list.d"
-    );
+    for prev_ver in ["", "0.6.0-1"] {
+        let out = run_debconf_script(
+            &sym_root,
+            &ctrl.join("postinst"),
+            &["configure", prev_ver],
+            &[],
+        );
+        assert!(
+            out.status.success(),
+            "(c) postinst on symlinked dir ({prev_ver})"
+        );
+        assert!(
+            !external_dir.join("kestic.sources").exists(),
+            "(c) wrote through symlinked sources.list.d ({prev_ver})"
+        );
+    }
 }
 
 fn assert_postrm_cases(base: &Path, ctrl: &Path, dpkg_root: &Path, sources_file: &Path) {
