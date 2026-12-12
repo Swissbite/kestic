@@ -853,6 +853,7 @@ void install_m1_smoke_check(
             };
             static const NamedScenario<DispatchFn> kExactDispatch[] = {
                 { "welcome", [](const DispatchCtx& d) {
+                    wait_until([&] { return !d.backend->property("state_loading").toBool(); }, 5000);
                     QQuickItem* wv = child_item(d.window, "welcomeView");
                     SMOKE_CHECK_VISIBLE("M1", 20, wv, "welcomeView should be visible when unconfigured");
                 } },
