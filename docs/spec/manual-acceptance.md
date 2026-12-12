@@ -135,11 +135,12 @@ Quelle: [verhalten/schluessel.md](verhalten/schluessel.md), [verhalten/oberflaec
 - [x] **AC-M6-41-11** – wenn die fünf Abläufe aus AC-M6-24-1 (b) und das Tray-Menü mit Orca am Desktop bedient werden, dann liest Orca Namen, Status und Fehler wie in AC-M6-41-1 bis -10, und der Titel des Tray-Eintrags enthält den Gesamtstatus. Orca-Durchlauf der fünf Kernabläufe und des Systemabschnitt-Statustitels live auf Plasma 6.6 abgenommen.
 - [x] **Exit-Kriterium** – neuer Rechner mit Wiederherstellungs-Kit, echtes Ziel (ein zweiter Rechner oder ein frischer Benutzer richtet Kestic mit dem Wiederherstellungs-Kit gegen ein echtes Ziel ein, übernimmt die Backups und stellt eine Datei wieder her). Live gegen ein echtes Synology-SFTP-Ziel abgenommen: mit Wiederherstellungs-Kit neu verbunden, Backups übernommen und 621'041 Dateien sauber wiederhergestellt.
 
-## M7 Handbuch
+## M7 Updates, Hilfe und Pflege
 
 Quelle: [verhalten/plattform-und-qualitaet.md](verhalten/plattform-und-qualitaet.md)
 
-- [ ] **AC-M6-13-6** – *Gegeben* ein Mensch ohne restic-Kenntnisse, *wenn* er mit dem Handbuch allein ein Backup einrichtet und eine Datei wiederherstellt, *dann* (a) findet er die Antworten ohne weitere Hilfe.
-  1. Kestic aus dem `.deb` auf einem System ohne Vorkenntnisse öffnen, mit `F1` oder über das Hauptmenü «Handbuch» das Offline-Handbuch öffnen.
-  2. Allein anhand der Kapitel «Erstes Backup einrichten», «Ziele» und «Dateien wiederherstellen» ein Backup auf ein Test-Ziel einrichten, sichern und eine Datei wiederherstellen.
-  3. Rückmeldung: «geht» oder der Abschnitt, bei dem eine Angabe fehlt oder unklar ist.
+- [x] **AC-M6-13-6** – *Gegeben* ein Mensch ohne restic-Kenntnisse, *wenn* er mit dem Handbuch allein ein Backup einrichtet und eine Datei wiederherstellt, *dann* (a) findet er die Antworten ohne weitere Hilfe. Live auf `v0.7.0-m7.37` (`9620ebdd`) unter TUXEDO OS 24.04 / Plasma 6.6 (TUXEDO Dark) abgenommen: `F1` / `☰ → Handbuch` öffnet das gebündelte Offline-Handbuch, Navigation/Scrollspy/Theme/relative Links und kontextuelle Fehler-Hilfelinks (`troubleshooting/index.html#destination_unreachable`) funktionieren; zudem live Stichproben zu Upgrade-APT-Quelle (`kestic.sources`), einheitlicher Snapshot-Liste inkl. Löschen, TUXEDO-Dark-Kontrast, stündlichem Zeitplan, Passwortwechsel, Wiederherstellungs-Kit auf Wechselmedium, Diagnose-Export (`0600`, `StrictHostKeyChecking` intakt), «Befehl anzeigen» und Restore bestanden.
+- [ ] **AC-M7-276-7** – *Gegeben* ein echtes Voll-Release mit signiertem APT-Repository auf GitHub Pages `/apt/` auf TUXEDO OS / Plasma, *wenn* das `.deb` installiert, die APT-Quelle eingerichtet und KDE Discover bzw. `apt update` ausgeführt wird, *dann* (a) zeigt Discover Name «Kestic», Entwickler, Lizenz `GPL-3.0-or-later`, Icon, Screenshots und Release-Notes, und (b) erkennt `apt upgrade` / Discover Folge-Releases automatisch *(Prüfung nach Veröffentlichung von `v0.7.0`, Teil (b) mit dem ersten Folge-Release)*.
+  1. Nach dem Voll-Release `v0.7.0` im Terminal `sudo apt update` und `apt policy kestic` ausführen; prüfen, dass keine Signaturwarnung erscheint und `https://swissbite.github.io/kestic/apt` gelistet ist.
+  2. KDE Discover öffnen und «Kestic» aufrufen; prüfen, dass Name, Entwickler, Lizenz `GPL-3.0-or-later`, Icon, Screenshots und Release-Notes angezeigt werden.
+  3. Beim nächsten Voll-Release (z. B. `v0.7.1`) prüfen, dass `apt upgrade` bzw. Discover das Update automatisch anbietet.
