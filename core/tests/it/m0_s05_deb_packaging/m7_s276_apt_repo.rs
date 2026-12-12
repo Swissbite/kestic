@@ -607,7 +607,7 @@ fn ac_m7_276_2_debconf_and_maintainer_scripts_manage_apt_source() {
         "(b) sources.list.d must be 0755 even under umask 077"
     );
     let sources_file = sources_dir.join("kestic.sources");
-    assert_managed_sources_file(&dpkg_root, &sources_file, "(b)");
+    assert_managed_sources_file(&dpkg_root, &sources_file, "(b) under umask 077");
 
     // (c) Symlinks, user-authored files, false preseed, upgrade pre/post-0.7.0, abort-upgrade
     assert_postinst_safety_cases(tmp.path(), &ctrl, &dpkg_root, &sources_file);
@@ -623,10 +623,7 @@ fn assert_managed_sources_file(dpkg_root: &Path, sources_file: &Path, label: &st
         .permissions()
         .mode()
         & 0o777;
-    assert_eq!(
-        mode, 0o644,
-        "{label} kestic.sources must be 0644 even under umask 077"
-    );
+    assert_eq!(mode, 0o644, "{label} kestic.sources must be 0644");
     let content = fs::read_to_string(sources_file).expect("read kestic.sources");
     for expected in [
         "# Managed by kestic package (debconf: kestic/add-apt-source)",
