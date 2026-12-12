@@ -477,6 +477,7 @@ ColumnLayout {
                     required property var modelData
                     width: ListView.view.width
                     focusPolicy: Qt.ClickFocus
+                    readonly property bool shownSelected: highlighted || down
                     text: modelData.time_text + " — " + modelData.detail
                     Accessible.name: text
 
@@ -488,16 +489,21 @@ ColumnLayout {
                         spacing: Kirigami.Units.smallSpacing
                         Kirigami.Icon {
                             source: listRow.modelData.keep ? "emblem-ok-symbolic" : "edit-delete-symbolic"
-                            color: listRow.modelData.keep ? Kirigami.Theme.positiveTextColor : Kirigami.Theme.negativeTextColor
+                            color: listRow.shownSelected
+                                ? Kirigami.Theme.highlightedTextColor
+                                : (listRow.modelData.keep ? Kirigami.Theme.positiveTextColor : Kirigami.Theme.negativeTextColor)
+                            selected: listRow.shownSelected
                             Layout.preferredWidth: Kirigami.Units.iconSizes.small
                             Layout.preferredHeight: Kirigami.Units.iconSizes.small
                         }
                         Controls.Label {
                             text: listRow.modelData.time_text
                             font: Kirigami.Theme.fixedWidthFont
+                            color: listRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                         }
                         Controls.Label {
                             text: listRow.modelData.detail
+                            color: listRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                             elide: Text.ElideRight
                             Layout.fillWidth: true
                         }

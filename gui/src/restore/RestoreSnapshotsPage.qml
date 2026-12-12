@@ -517,6 +517,7 @@ Kirigami.ScrollablePage {
                 width: ListView.view.width
                 focusPolicy: Qt.ClickFocus
                 highlighted: ListView.isCurrentItem
+                readonly property bool shownSelected: highlighted || down
                 Accessible.name: title
                 Accessible.description: Texts.labelArgs("two_parts", [dateTime, page.compareMode && chosen
                     ? i18n("Chosen to compare")
@@ -601,7 +602,7 @@ Kirigami.ScrollablePage {
                                 text: snapRow.title
                                 textFormat: Text.PlainText
                                 font.bold: snapRow.highlighted
-                                color: snapRow.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                                color: snapRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                                 Layout.fillWidth: true
                             }
                             Controls.Label {
@@ -609,16 +610,16 @@ Kirigami.ScrollablePage {
                                 text: snapRow.shortId
                                 textFormat: Text.PlainText
                                 font: Kirigami.Theme.fixedWidthFont
-                                color: snapRow.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
-                                opacity: 0.7
+                                color: snapRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                                opacity: snapRow.shownSelected ? 1.0 : 0.7
                             }
                         }
                         Controls.Label {
                             objectName: "restoreSnapshotSubtitle"
                             text: snapRow.subtitle
                             textFormat: Text.PlainText
-                            color: snapRow.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
-                            opacity: 0.75
+                            color: snapRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                            opacity: snapRow.shownSelected ? 1.0 : 0.75
                             elide: Text.ElideRight
                             Layout.fillWidth: true
                         }
@@ -628,8 +629,8 @@ Kirigami.ScrollablePage {
                             text: snapRow.tags
                             textFormat: Text.PlainText
                             font: Kirigami.Theme.fixedWidthFont
-                            color: snapRow.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
-                            opacity: 0.7
+                            color: snapRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                            opacity: snapRow.shownSelected ? 1.0 : 0.7
                             elide: Text.ElideRight
                             Layout.fillWidth: true
                         }
@@ -640,14 +641,14 @@ Kirigami.ScrollablePage {
                             RowIcon {
                                 objectName: "restoreSnapshotHintIcon"
                                 source: "dialog-information-symbolic"
-                                onSelection: snapRow.highlighted
+                                onSelection: snapRow.shownSelected
                             }
                             Controls.Label {
                                 objectName: "restoreSnapshotHint"
                                 text: snapRow.hint
                                 textFormat: Text.PlainText
-                                color: snapRow.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
-                                opacity: 0.75
+                                color: snapRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                                opacity: snapRow.shownSelected ? 1.0 : 0.75
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
                             }
@@ -657,7 +658,7 @@ Kirigami.ScrollablePage {
                     RowChevron {
                         visible: !page.compareMode && !page.deleteMode
                         objectName: "restoreSnapshotChevron"
-                        onSelection: snapRow.highlighted
+                        onSelection: snapRow.shownSelected
                     }
                 }
             }

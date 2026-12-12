@@ -548,6 +548,7 @@ Kirigami.ScrollablePage {
                     required property var modelData
                     width: ListView.view.width
                     focusPolicy: Qt.ClickFocus
+                    readonly property bool shownSelected: highlighted || down
                     Accessible.name: i18n("Snapshot %1: %2", modelData.short_id, modelData.action === "remove" ? Texts.label("remove") : Texts.label("keep"))
 
                     FocusRing {
@@ -559,7 +560,10 @@ Kirigami.ScrollablePage {
 
                         Kirigami.Icon {
                             source: modelData.action === "remove" ? "edit-delete-symbolic" : "emblem-ok-symbolic"
-                            color: modelData.action === "remove" ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.positiveTextColor
+                            color: snapRow.shownSelected
+                                ? Kirigami.Theme.highlightedTextColor
+                                : (modelData.action === "remove" ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.positiveTextColor)
+                            selected: snapRow.shownSelected
                             Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
                             Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
                         }
@@ -572,6 +576,7 @@ Kirigami.ScrollablePage {
                                 objectName: "retentionPreviewSnapshotTime"
                                 text: modelData.short_id + " · " + modelData.time_text
                                 font: Kirigami.Theme.fixedWidthFont
+                                color: snapRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
                             }
@@ -580,7 +585,8 @@ Kirigami.ScrollablePage {
                                 objectName: "retentionPreviewSnapshotResult"
                                 text: (modelData.action === "remove" ? Texts.label("remove") : Texts.label("keep"))
                                     + (modelData.reasons_text !== "" ? " — " + modelData.reasons_text : "")
-                                opacity: 0.85
+                                color: snapRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                                opacity: snapRow.shownSelected ? 1.0 : 0.85
                                 wrapMode: Text.WordWrap
                                 Layout.fillWidth: true
                             }
