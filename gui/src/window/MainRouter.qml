@@ -220,15 +220,31 @@ QtObject {
             }
         } else if (idx === 4) {
             rootWindow.restoreBackupsModelRef.sync();
-            var firstRestoreId = rootWindow.restoreBackupsModelRef.idAt(0);
-            primaryPage = pages.restorePage.createObject(pageStack, { selectedBackupId: firstRestoreId });
+            var restoreBackupCount = rootWindow.restoreBackupsModelRef.rowCount(
+                rootWindow.restoreBackupsModelRef.index(-1, -1));
+            if (restoreBackupCount >= 2) {
+                appBackend.clearRestoreOverviewCache();
+                rootWindow.restoreBackupsModelRef.sync();
+            }
+            var autoSelectId = restoreBackupCount === 1
+                ? rootWindow.restoreBackupsModelRef.idAt(0)
+                : "";
+            primaryPage = pages.restorePage.createObject(pageStack, {
+                selectedBackupId: autoSelectId,
+                autoLoadOverviewOnOpen: restoreBackupCount < 2
+            });
             rootWindow.replaceRootPage(primaryPage);
-            if (!rootWindow.narrowMode && firstRestoreId !== "") {
-                pageStack.push(pages.restoreSnapshots.createObject(pageStack, {
-                    backupId: firstRestoreId,
-                    backupName: rootWindow.backupNameOf(firstRestoreId)
-                }));
-                pageStack.currentIndex = 0;
+            if (!rootWindow.narrowMode) {
+                if (autoSelectId !== "") {
+                    pageStack.push(pages.restoreSnapshots.createObject(pageStack, {
+                        backupId: autoSelectId,
+                        backupName: rootWindow.backupNameOf(autoSelectId)
+                    }));
+                    pageStack.currentIndex = 0;
+                } else if (restoreBackupCount >= 2) {
+                    pageStack.push(pages.restorePlaceholder.createObject(pageStack, {}));
+                    pageStack.currentIndex = 0;
+                }
             }
         } else if (idx === 3) {
             rootWindow.runsModelRef.setFilter("", false, "");
@@ -406,10 +422,13 @@ QtObject {
             rootWindow.clearSavedFocus();
             rootWindow.activeTab = 4;
             rootWindow.syncNavChecked();
+            appBackend.clearRestoreOverviewCache();
             rootWindow.restoreBackupsModelRef.sync();
             rootWindow.replaceRootPage(pages.restorePage.createObject(pageStack, {
                 selectedBackupId: backupId,
-                selectedGroup: group
+                selectedGroup: group,
+                selectedGroupTitle: title,
+                autoLoadOverviewOnOpen: false
             }));
             var snapsFromOtherTab = pages.restoreSnapshots.createObject(pageStack, {
                 backupId: backupId,
@@ -425,6 +444,7 @@ QtObject {
         if (list && list.objectName === "restorePage") {
             list.selectedBackupId = backupId;
             list.selectedGroup = group;
+            list.selectedGroupTitle = title;
         }
         while (pageStack.depth > 2) {
             rootWindow.removeTopPageFromStack();

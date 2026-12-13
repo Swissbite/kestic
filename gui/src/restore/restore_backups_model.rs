@@ -35,14 +35,17 @@ pub(super) fn destination_error_text(dto: &DestinationSnapshotsDto) -> Option<St
     }
 }
 
-/// Second line of a backup in the restore area: its number of snapshots, «loading» or why
-/// the destination could not be read.
+/// Second line of a backup in the restore area: its number of snapshots, «loading», the
+/// destination name before the overview is loaded, or why the destination could not be read.
 fn restore_backup_subtitle(
     backup_id: &str,
+    destination_name: &str,
     destination: Option<&Result<DestinationSnapshotsDto, String>>,
+    overview_loading: bool,
 ) -> String {
     match destination {
-        None => GuiText::LoadingSnapshots.text(),
+        None if overview_loading => GuiText::LoadingSnapshots.text(),
+        None => destination_name.to_string(),
         Some(Err(err)) => err.clone(),
         Some(Ok(dto)) => destination_error_text(dto).unwrap_or_else(|| {
             let count = dto
@@ -72,7 +75,9 @@ impl RestoreBackupsModelRust {
                     name: b.backup.name.clone(),
                     subtitle: restore_backup_subtitle(
                         b.backup.id.as_str(),
+                        &b.destination_name,
                         cache.destinations.get(dest_id),
+                        cache.is_overview_loading(),
                     ),
                 }
             })
@@ -100,3 +105,6 @@ list_model!(
     index: index_restore_backups,
     changed: data_changed_restore_backups,
 );
+
+#[cfg(test)]
+mod tests;

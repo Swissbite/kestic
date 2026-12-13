@@ -294,11 +294,16 @@ ColumnLayout {
         }
     }
 
+    readonly property bool showingRestorePlaceholder: headerArea.pageStackRef.depth === 2
+        && headerArea.pageStackRef.lastItem !== null
+        && headerArea.pageStackRef.lastItem.objectName === "restorePlaceholderPage"
+
     Controls.ToolBar {
         id: breadcrumbToolBar
         objectName: "breadcrumbToolBar"
         Layout.fillWidth: true
-        visible: !headerArea.rootWindow.inWizardLayer && headerArea.rootWindow.breadcrumbRevision >= 0 && headerArea.pageStackRef.depth > 1
+        visible: !headerArea.rootWindow.inWizardLayer && headerArea.rootWindow.breadcrumbRevision >= 0
+            && headerArea.pageStackRef.depth > 1 && !headerArea.showingRestorePlaceholder
         height: visible ? implicitHeight : 0
         position: Controls.ToolBar.Header
 

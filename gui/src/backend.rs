@@ -774,6 +774,10 @@ pub(crate) mod qobject {
         fn load_restore_overview(self: Pin<&mut KesticApp>);
 
         #[qinvokable]
+        #[cxx_name = "clearRestoreOverviewCache"]
+        fn clear_restore_overview_cache(self: Pin<&mut KesticApp>);
+
+        #[qinvokable]
         #[cxx_name = "loadRestoreSnapshots"]
         fn load_restore_snapshots(self: Pin<&mut KesticApp>, backup_id: &QString);
 

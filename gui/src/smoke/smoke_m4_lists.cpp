@@ -95,23 +95,45 @@ int scenario_restore_tab(const Ctx& c) {
     trigger(tab);
     CHECK(5103, wait_until([&] { return w->property("activeTab").toInt() == 4; }, 3000),
         "(b) Restore tab active");
-    CHECK(5104, wait_until([&] { return visible_item(w, "restorePage") != nullptr; }, 3000),
-        "(b) restore page shown");
-    CHECK(5105, wait_until([&] { return !c.backend->property("restore_overview_loading").toBool(); }, 20000),
-        "(b) snapshot counts loaded");
+    QQuickItem* restore_page = nullptr;
+    CHECK(5104, wait_until([&] {
+        restore_page = visible_item(w, "restorePage");
+        return restore_page != nullptr;
+    }, 3000), "(b) restore page shown");
+    CHECK(5105, !c.backend->property("restore_overview_loading").toBool()
+        && !c.backend->property("restore_snapshots_loading").toBool(),
+        "(a) no snapshot loading started automatically with 2 backups");
     finish_incubation(w);
+    CHECK_EQ(5116, restore_page->property("selectedBackupId").toString(), QString(),
+        "(a) no backup preselected with 2 backups");
     CHECK(5106, model_rows(w, "restoreBackupsModel") == 2, "(b) both backups listed");
     QAbstractItemModel* backups = model_named(w, "restoreBackupsModel");
-    CHECK_EQ(5107, role_value(backups, 0, "subtitle").toString(),
-        loc(c.lang, "3 snapshots", "3 Snapshots"), "(b) number of snapshots of the first backup");
-    CHECK_EQ(5115, role_value(backups, 1, "subtitle").toString(),
-        loc(c.lang, "0 snapshots", "0 Snapshots"), "(b) number of snapshots of the second backup");
+    CHECK_EQ(5107, role_value(backups, 0, "subtitle").toString(), QStringLiteral("NAS"),
+        "(a) first backup shows destination name before overview load");
+    CHECK_EQ(5115, role_value(backups, 1, "subtitle").toString(), QStringLiteral("NAS"),
+        "(a) second backup shows destination name before overview load");
+    QAbstractItemModel* groups = model_named(w, "restoreGroupsModel");
+    CHECK(5117, groups != nullptr && groups->rowCount() == 1
+        && role_value(groups, 0, "group").toString() == QLatin1String("check_overview"),
+        "(a) Other snapshots shows check_overview row before overview load");
     const QString refresh = loc(c.lang, "Refresh", "Aktualisieren");
+    CHECK(10504, wait_until([&] { return visible_buttons_labelled(w, refresh) == 1; }, 2000),
+        "RestorePage Refresh action stays visible");
     if (w->property("narrowMode").toBool()) {
-        // One column: the snapshot list opens from the backup row.
-        CHECK(10504, visible_buttons_labelled(w, refresh) == 1, "the backup list can be refreshed");
+        // One column: no placeholder page in narrow mode; Return opens the snapshot list.
+        auto* stack = w->property("pageStack").value<QObject*>();
+        CHECK(5118, stack != nullptr && stack->property("depth").toInt() == 1,
+            "narrow mode does not push restorePlaceholderPage");
         return shot(c, 10503);
     }
+    QQuickItem* placeholder = visible_item(w, "restorePlaceholderPage");
+    CHECK(5119, placeholder != nullptr, "(a) restorePlaceholderPage shown in wide mode");
+    QQuickItem* crumb = lookup(w, "breadcrumbToolBar");
+    CHECK(19230, crumb != nullptr && !crumb->isVisible(),
+        "(a) breadcrumbToolBar suppressed for restorePlaceholderPage");
+    QQuickItem* backup_row = tab_to(w, "restoreBackupListItem", 30);
+    CHECK(19231, backup_row != nullptr, "(b) Tab reaches first backup row");
+    send_key(w, Qt::Key_Return);
     CHECK(5108, wait_for_snapshots(w, c.backend, 3), "(b) snapshots of the first backup listed");
     finish_incubation(w);
     QQuickItem* snapshots_page = visible_item(w, "restoreSnapshotsPage");
@@ -342,6 +364,7 @@ int scenario_restore_keyboard(const Ctx& c) {
         qPrintable(QStringLiteral("Down right after the switch stays on the second backup: ")
             + restore_focus_state(w)));
     send_key(w, Qt::Key_Up);
+    send_key(w, Qt::Key_Return);
     CHECK(5203, wait_for_snapshots(w, c.backend, 3), "snapshots loaded");
     finish_incubation(w);
 

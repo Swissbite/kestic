@@ -275,6 +275,180 @@ int unify_snapshots_checks(QQuickWindow* w, QObject* backend, const QString& out
     return 0;
 }
 
+int restore_placeholder_checks(QQuickWindow* w, QObject* backend, const QString& lang, const QString& out_path) {
+    CHECK(19301, wait_until([&] { return !backup_id_at(w, 0).isEmpty(); }, 10000),
+          "backupsModel did not load");
+    QObject* tab = lookup<QObject>(w, "restoreTabAction");
+    CHECK(19302, tab != nullptr, "restoreTabAction missing");
+    trigger(tab);
+    QQuickItem* restore_page = nullptr;
+    CHECK(19303, wait_until([&] {
+        finish_incubation(w);
+        restore_page = lookup(w, "restorePage");
+        return w->property("activeTab").toInt() == 4 && restore_page != nullptr && restore_page->isVisible()
+            && !pages_moving(w);
+    }, 5000), "Restore tab did not open");
+
+    CHECK(19304, restore_page->property("selectedBackupId").toString().isEmpty(),
+          "AC (a): backup must not be preselected when >= 2 backups exist");
+    CHECK(19305, !backend->property("restore_overview_loading").toBool()
+        && !backend->property("restore_snapshots_loading").toBool(),
+          "AC (a): opening Restore tab must not start snapshot loading");
+
+    QAbstractItemModel* backups = model_named(w, "restoreBackupsModel");
+    CHECK(19306, backups != nullptr && backups->rowCount() >= 2, "expected >= 2 backups");
+    for (int r = 0; r < backups->rowCount(); ++r) {
+        CHECK(19307, !role_value(backups, r, "subtitle").toString().isEmpty()
+            && !role_value(backups, r, "subtitle").toString().contains(QLatin1String("Loading"))
+            && !role_value(backups, r, "subtitle").toString().contains(QLatin1String("Laden")),
+              "Backup row subtitle must show destination name, not Loading");
+    }
+    QAbstractItemModel* groups = model_named(w, "restoreGroupsModel");
+    CHECK(19308, groups != nullptr && groups->rowCount() == 1
+        && role_value(groups, 0, "group").toString() == QLatin1String("check_overview"),
+          "Other snapshots must show clickable check_overview row before load");
+
+    auto* stack = w->property("pageStack").value<QObject*>();
+    CHECK(19309, stack != nullptr, "pageStack missing");
+    const bool narrow = w->property("narrowMode").toBool();
+    if (!narrow) {
+        QQuickItem* placeholder = lookup(w, "restorePlaceholderPage");
+        QQuickItem* msg = lookup(w, "restorePlaceholderMessage");
+        QQuickItem* crumb = lookup(w, "breadcrumbToolBar");
+        QObject* refresh = lookup<QObject>(w, "restoreRefreshAction");
+        CHECK(19310, stack->property("depth").toInt() == 2 && placeholder != nullptr && placeholder->isVisible(),
+              "AC (a): restorePlaceholderPage must be at depth 1 in wide mode");
+        CHECK(19311, msg != nullptr
+            && msg->property("text").toString() == m3::loc(lang, "Select a backup", "Backup auswählen")
+            && msg->property("explanation").toString() == m3::loc(lang,
+                "Choose a backup on the left to browse its snapshots.",
+                "Wählen Sie links ein Backup aus, um seine Snapshots anzuzeigen."),
+              "AC (a): placeholder copy mismatch");
+        CHECK(19312, crumb != nullptr && !crumb->isVisible(),
+              "AC (a): breadcrumbToolBar must be suppressed on restorePlaceholderPage");
+        CHECK(19313, refresh != nullptr && refresh->property("visible").toBool(),
+              "AC (a): restoreRefreshAction must stay visible beside restorePlaceholderPage");
+        CHECK_RC(shot(w, out_path, 19314));
+
+        // Resizing into narrowMode pops restorePlaceholderPage automatically.
+        w->setWidth(400);
+        CHECK(19315, wait_until([&] {
+            finish_incubation(w);
+            return w->property("narrowMode").toBool() && stack->property("depth").toInt() == 1
+                && lookup(w, "restorePlaceholderPage") == nullptr;
+        }, 3000), "Resizing to narrowMode must pop restorePlaceholderPage");
+        w->setWidth(1000);
+        CHECK(19316, wait_until([&] {
+            finish_incubation(w);
+            return !w->property("narrowMode").toBool() && stack->property("depth").toInt() == 2
+                && lookup(w, "restorePlaceholderPage") != nullptr;
+        }, 3000), "Resizing back to wide mode must restore restorePlaceholderPage");
+    } else {
+        CHECK(19317, stack->property("depth").toInt() == 1 && lookup(w, "restorePlaceholderPage") == nullptr,
+              "Narrow mode must not push restorePlaceholderPage");
+        CHECK_RC(shot(w, out_path, 19318));
+    }
+
+    // NFR-09: Tab reaches both the backup list and the check_overview row.
+    CHECK(19319, tab_to(w, "restoreBackupListItem", 30) != nullptr,
+          "NFR-09: Tab did not reach restoreBackupListItem");
+    CHECK(19320, tab_to(w, "restoreGroupListItem", 30) != nullptr,
+          "NFR-09: Tab did not reach check_overview restoreGroupListItem");
+    return 0;
+}
+
+int check_overview_and_select_checks(QQuickWindow* w, QObject* backend, const QString& lang, const QString& out_path) {
+    CHECK(19250, wait_until([&] { return !backup_id_at(w, 0).isEmpty(); }, 10000),
+          "backupsModel did not load");
+    QObject* tab = lookup<QObject>(w, "restoreTabAction");
+    CHECK(19251, tab != nullptr, "restoreTabAction missing");
+    trigger(tab);
+    QQuickItem* restore_page = nullptr;
+    CHECK(19252, wait_until([&] {
+        finish_incubation(w);
+        restore_page = lookup(w, "restorePage");
+        return w->property("activeTab").toInt() == 4 && restore_page != nullptr && restore_page->isVisible()
+            && !pages_moving(w);
+    }, 5000), "Restore tab did not open");
+
+    // 1. Activate check_overview via Return when 0 other snapshots exist: overview loads,
+    //    subtitles update to snapshot counts, and keyboard focus stays inside restorePage.
+    QQuickItem* check_row = tab_to(w, "restoreGroupListItem", 30);
+    CHECK(19253, check_row != nullptr, "Tab did not reach check_overview row");
+    send_key(w, Qt::Key_Return);
+    CHECK(19254, wait_until([&] {
+        finish_incubation(w);
+        QAbstractItemModel* backups = model_named(w, "restoreBackupsModel");
+        QAbstractItemModel* groups = model_named(w, "restoreGroupsModel");
+        return !backend->property("restore_overview_loading").toBool()
+            && backups != nullptr && backups->rowCount() >= 2
+            && role_value(backups, 0, "subtitle").toString() == m3::loc(lang, "0 snapshots", "0 Snapshots")
+            && groups != nullptr && groups->rowCount() == 0;
+    }, 20000), "check_overview did not update subtitles and hide empty Other snapshots");
+    CHECK(19255, wait_until([&] { return focus_inside(w, restore_page); }, 2000),
+          "NFR-09: focus dropped out of restorePage when Other snapshots became empty");
+
+    // 1b. Trigger Refresh via keyboard (Tab to header Refresh button, Return): focus stays inside restorePage.
+    QQuickItem* refresh_btn = tab_to_text(w, m3::loc(lang, "Refresh", "Aktualisieren").toUtf8().constData(), 30);
+    CHECK(19259, refresh_btn != nullptr, "Tab did not reach Refresh button");
+    send_key(w, Qt::Key_Return);
+    CHECK(19260, wait_until([&] {
+        finish_incubation(w);
+        return !backend->property("restore_overview_loading").toBool();
+    }, 20000), "Refresh did not finish");
+    CHECK(19263, wait_until([&] { return focus_inside(w, restore_page); }, 2000),
+          "NFR-09: focus dropped out of restorePage after keyboard Refresh");
+
+    // 2. Activate the first backup via Return (both wide and narrow mode): opens RestoreSnapshotsPage.
+    QQuickItem* backup_row = tab_to(w, "restoreBackupListItem", 30);
+    CHECK(19256, backup_row != nullptr, "Tab did not reach restoreBackupListItem");
+    send_key(w, Qt::Key_Return);
+    CHECK(19257, wait_until([&] {
+        finish_incubation(w);
+        QQuickItem* p = lookup(w, "restoreSnapshotsPage");
+        return p != nullptr && p->isVisible() && !backend->property("restore_snapshots_loading").toBool()
+            && !pages_moving(w);
+    }, 10000), "AC (b): Return on backup row did not open RestoreSnapshotsPage");
+    CHECK_RC(shot(w, out_path, 19258));
+    return 0;
+}
+
+int select_one_backup_without_overview_checks(QQuickWindow* w, QObject* backend, const QString& out_path) {
+    CHECK(19264, wait_until([&] { return !backup_id_at(w, 0).isEmpty(); }, 10000),
+          "backupsModel did not load");
+    QObject* tab = lookup<QObject>(w, "restoreTabAction");
+    CHECK(19265, tab != nullptr, "restoreTabAction missing");
+    trigger(tab);
+    CHECK(19266, wait_until([&] {
+        finish_incubation(w);
+        QQuickItem* rp = lookup(w, "restorePage");
+        return w->property("activeTab").toInt() == 4 && rp != nullptr && rp->isVisible()
+            && !pages_moving(w);
+    }, 5000), "Restore tab did not open");
+
+    QQuickItem* backup_row = tab_to(w, "restoreBackupListItem", 30);
+    CHECK(19267, backup_row != nullptr, "Tab did not reach restoreBackupListItem");
+    send_key(w, Qt::Key_Return);
+    CHECK(19268, wait_until([&] {
+        finish_incubation(w);
+        QQuickItem* p = lookup(w, "restoreSnapshotsPage");
+        return p != nullptr && p->isVisible() && !backend->property("restore_snapshots_loading").toBool()
+            && !pages_moving(w);
+    }, 10000), "Return on Alpha did not open RestoreSnapshotsPage");
+    CHECK(19269, !backend->property("restore_overview_loading").toBool(),
+          "Selecting Alpha must not start loadRestoreOverview");
+    QAbstractItemModel* groups = model_named(w, "restoreGroupsModel");
+    CHECK(19270, groups != nullptr && groups->rowCount() == 1
+        && role_value(groups, 0, "group").toString() == QLatin1String("check_overview"),
+          "Other snapshots must stay on check_overview when selecting a single backup");
+    QAbstractItemModel* backups = model_named(w, "restoreBackupsModel");
+    CHECK(19271, backups != nullptr && backups->rowCount() >= 2
+        && role_value(backups, 1, "subtitle").toString() == QLatin1String("Dest Beta"),
+          "Beta subtitle must stay its destination name when selecting Alpha");
+    CHECK_RC(shot(w, out_path, 19272));
+    return 0;
+}
+
 int view_last_run_checks(QQuickWindow* w, QObject* backend, const QString& out_path, const QString& lang) {
     const QString alpha = qEnvironmentVariable("KESTIC_SMOKE_ALPHA_ID");
     const QString alpha_run = qEnvironmentVariable("KESTIC_SMOKE_ALPHA_RUN_ID");
@@ -396,6 +570,48 @@ void run_m7_s573_unify_snapshots_scene(
 {
     if (const int rc = unify_snapshots_checks(w, backend, out_path)) {
         smoke_fail("M7", rc, QStringLiteral("Issue #573 smoke failed with code %1, see stderr").arg(rc));
+        return;
+    }
+    smoke_finish("M7", warnings.get());
+}
+
+void run_m7_s579_restore_placeholder_scene(
+    QQuickWindow* w,
+    QObject* backend,
+    const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path,
+    const QString& lang)
+{
+    if (const int rc = restore_placeholder_checks(w, backend, lang, out_path)) {
+        smoke_fail("M7", rc, QStringLiteral("Issue #579 smoke failed with code %1, see stderr").arg(rc));
+        return;
+    }
+    smoke_finish("M7", warnings.get());
+}
+
+void run_m7_s579_check_overview_scene(
+    QQuickWindow* w,
+    QObject* backend,
+    const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path,
+    const QString& lang)
+{
+    if (const int rc = check_overview_and_select_checks(w, backend, lang, out_path)) {
+        smoke_fail("M7", rc, QStringLiteral("Issue #579 check_overview smoke failed with code %1, see stderr").arg(rc));
+        return;
+    }
+    smoke_finish("M7", warnings.get());
+}
+
+void run_m7_s579_select_one_scene(
+    QQuickWindow* w,
+    QObject* backend,
+    const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path,
+    const QString&)
+{
+    if (const int rc = select_one_backup_without_overview_checks(w, backend, out_path)) {
+        smoke_fail("M7", rc, QStringLiteral("Issue #579 select_one smoke failed with code %1, see stderr").arg(rc));
         return;
     }
     smoke_finish("M7", warnings.get());

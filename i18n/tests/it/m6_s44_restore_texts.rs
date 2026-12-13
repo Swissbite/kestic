@@ -15,8 +15,10 @@ use std::fs;
 use std::path::PathBuf;
 
 /// German texts of the restore area that say «Ziel» and mean the destination of a backup.
-const DESTINATION_TEXTS: &[&str] =
-    &["Restoring to %1 would write into the repository of a destination"];
+const DESTINATION_TEXTS: &[&str] = &[
+    "Restoring to %1 would write into the repository of a destination",
+    "Check destinations for other snapshots",
+];
 
 /// The production files of the restore area: its pages, models, back end and daemon services.
 /// Their shared texts (`kestic-i18n`, `gui/src/ui_texts.rs`) are added by [`restore_msgids`].

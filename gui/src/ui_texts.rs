@@ -197,6 +197,8 @@ gui_texts! {
     EarlierSnapshotsOn = "earlier_snapshots_on" => i18n_noop("Earlier snapshots on ‘%1’"),
     Loading = "loading" => i18n_noop("Loading…"),
     LoadingSnapshots = "loading_snapshots" => i18n_noop("Loading snapshots…"),
+    CheckOtherSnapshots = "check_other_snapshots" => i18n_noop("Check destinations for other snapshots"),
+    CheckOtherSnapshotsSubtitle = "check_other_snapshots_subtitle" => i18n_noop("Unassigned, orphaned, or other computers’ backups"),
     NoEntriesMatchFilter = "no_entries_match_filter" => i18n_noop("No entries match the filter."),
     NoSnapshotsYet = "no_snapshots_yet" => i18n_noop("No snapshots yet. The first backup is still pending."),
 

@@ -202,6 +202,18 @@ int rows_checks(QQuickWindow* w, const QString&, const QString& out_path) {
 
     QQuickItem* group = lookup(w, "restoreGroupListItem");
     CHECK(14930, group != nullptr && group->isVisible(), "the restore area lists no group");
+    if (group->property("group").toString() == QLatin1String("check_overview")) {
+        CHECK(19261, click_ui_item(w, group, "check_overview row"), "click on check_overview row failed");
+        QObject* backend = child_object(w, "appBackend");
+        CHECK(19262, wait_until([&] {
+            finish_incubation(w);
+            QQuickItem* g = lookup(w, "restoreGroupListItem");
+            return backend && !backend->property("restore_overview_loading").toBool()
+                && g != nullptr && g->isVisible()
+                && g->property("group").toString() != QLatin1String("check_overview");
+        }, 20000), "overview groups did not load after clicking check_overview");
+        group = lookup(w, "restoreGroupListItem");
+    }
     CHECK(14931, click_ui_item(w, group, "restore group row"), "click on the group row failed");
     CHECK(14932, wait_until([&] {
         finish_incubation(w);

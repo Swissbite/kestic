@@ -332,6 +332,27 @@ void run_m7_s573_unify_snapshots_scene(
     const QString& out_path,
     const QString& lang);
 
+void run_m7_s579_restore_placeholder_scene(
+    QQuickWindow* w,
+    QObject* backend,
+    const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path,
+    const QString& lang);
+
+void run_m7_s579_check_overview_scene(
+    QQuickWindow* w,
+    QObject* backend,
+    const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path,
+    const QString& lang);
+
+void run_m7_s579_select_one_scene(
+    QQuickWindow* w,
+    QObject* backend,
+    const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path,
+    const QString& lang);
+
 void run_m8_s556_view_last_run_scene(
     QQuickWindow* w,
     QObject* backend,

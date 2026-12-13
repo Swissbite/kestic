@@ -35,6 +35,12 @@ pub(crate) struct RestoreCache {
     snapshots_done: bool,
 }
 
+impl RestoreCache {
+    pub(crate) fn is_overview_loading(&self) -> bool {
+        self.overview_pending > 0
+    }
+}
+
 pub(crate) fn restore_cache() -> &'static Mutex<RestoreCache> {
     static CACHE: OnceLock<Mutex<RestoreCache>> = OnceLock::new();
     CACHE.get_or_init(Mutex::default)
@@ -85,6 +91,22 @@ pub(super) fn configured_destination_ids() -> Vec<String> {
 }
 
 impl qobject::KesticApp {
+    /// Clears cached destination listings so returning to the Restore tab never shows stale
+    /// snapshot counts or hides «Other snapshots» discovery.
+    pub(super) fn clear_restore_overview_cache(mut self: Pin<&mut Self>) {
+        {
+            let mut cache = restore_cache().lock_unpoisoned();
+            cache.overview_generation += 1;
+            cache.overview_pending = 0;
+            cache.overview_done = false;
+            cache.overview_changed = false;
+            cache.destinations.clear();
+            cache.described_names.clear();
+        }
+        self.as_mut().set_restore_overview_loading(false);
+        self.as_mut().restore_overview_updated();
+    }
+
     /// Loads the snapshots of every destination for the backup list of the restore area. Each
     /// destination is asked in its own thread, so a slow or unreachable one does not hold back
     /// the counts of the others.

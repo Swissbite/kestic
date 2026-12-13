@@ -22,7 +22,11 @@ Kirigami.ScrollablePage {
     property string selectedBackupId: ""
     // The further group shown next to the list (`unassigned`, `orphaned`, `described`).
     property string selectedGroup: ""
+    property string selectedGroupTitle: ""
     property int groupCount: 0
+    property bool autoLoadOverviewOnOpen: true
+    property bool restoreFocusToBackupsOnGroupsEmpty: false
+    property bool restoreFocusToRefreshAfterLoad: false
 
     // The list whose selected row gets the focus when the page is shown again.
     readonly property var primaryList: restoreBackupsListView
@@ -39,12 +43,30 @@ Kirigami.ScrollablePage {
 
     Component.onCompleted: {
         syncModels();
-        appBackend.loadRestoreOverview();
+        if (autoLoadOverviewOnOpen) {
+            appBackend.loadRestoreOverview();
+        }
     }
 
     Connections {
         target: appBackend
-        function onRestoreOverviewUpdated() { page.syncModels(); }
+        function onRestoreOverviewUpdated() {
+            page.syncModels();
+            if (!appBackend.restore_overview_loading) {
+                if (page.groupCount > 0) {
+                    page.restoreFocusToBackupsOnGroupsEmpty = false;
+                }
+                if (page.restoreFocusToRefreshAfterLoad) {
+                    page.restoreFocusToRefreshAfterLoad = false;
+                    if (restoreBackupsListView.count === 0) {
+                        var btn = rootWindow.findActionButton(page, restoreRefreshAction);
+                        if (btn && btn.visible && btn.enabled) {
+                            btn.forceActiveFocus(Qt.TabFocusReason);
+                        }
+                    }
+                }
+            }
+        }
         function onModelsUpdated() { page.syncModels(); }
     }
 
@@ -63,14 +85,27 @@ Kirigami.ScrollablePage {
         }
         actions: [
             Kirigami.Action {
+                id: restoreRefreshAction
                 objectName: "restoreRefreshAction"
                 icon.name: "view-refresh-symbolic"
                 text: Texts.label("refresh")
                 // A page beside this one (the snapshot list) refreshes both; one «Refresh» is
-                // shown in the window.
+                // shown in the window. Keep «Refresh» visible beside the empty placeholder.
                 visible: rootWindow.pageStack.lastItem === page
+                    || (rootWindow.pageStack.lastItem !== null
+                        && rootWindow.pageStack.lastItem.objectName === "restorePlaceholderPage")
                 enabled: !appBackend.restore_overview_loading
-                onTriggered: appBackend.loadRestoreOverview()
+                onTriggered: {
+                    if (rootWindow.activeFocusItem !== null
+                            && rootWindow.isItemInsidePage(rootWindow.activeFocusItem, "restorePage")) {
+                        if (restoreBackupsListView.count > 0) {
+                            restoreBackupsListView.forceActiveFocus(Qt.TabFocusReason);
+                        } else {
+                            page.restoreFocusToRefreshAfterLoad = true;
+                        }
+                    }
+                    appBackend.loadRestoreOverview();
+                }
             }
         ]
     }
@@ -113,9 +148,11 @@ Kirigami.ScrollablePage {
                 Accessible.description: subtitle
 
                 onClicked: {
+                    page.restoreFocusToBackupsOnGroupsEmpty = false;
                     ListView.view.currentIndex = index;
                     page.selectedBackupId = backupId;
                     page.selectedGroup = "";
+                    page.selectedGroupTitle = "";
                     row.forceActiveFocus(Qt.TabFocusReason);
                     rootWindow.openRestoreSnapshots(backupId);
                 }
@@ -180,7 +217,16 @@ Kirigami.ScrollablePage {
                 implicitHeight: contentHeight
                 interactive: false
                 model: page.restoreGroupsModel
-                onCountChanged: page.groupCount = count
+                onCountChanged: {
+                    page.groupCount = count;
+                    if (count === 0 && page.restoreFocusToBackupsOnGroupsEmpty) {
+                        page.restoreFocusToBackupsOnGroupsEmpty = false;
+                        if (rootWindow.activeFocusItem === null
+                                || rootWindow.isItemInsidePage(rootWindow.activeFocusItem, "restorePage")) {
+                            restoreBackupsListView.forceActiveFocus(Qt.TabFocusReason);
+                        }
+                    }
+                }
 
                 delegate: Controls.ItemDelegate {
                     id: groupRow
@@ -197,12 +243,20 @@ Kirigami.ScrollablePage {
                     highlighted: page.selectedGroup === group
                     readonly property bool shownSelected: highlighted || down
                     Accessible.name: name
-                    Accessible.description: subtitle + ". " + explanation
+                    Accessible.description: explanation !== "" ? (subtitle + ". " + explanation) : subtitle
 
                     onClicked: {
+                        if (group === "check_overview") {
+                            page.restoreFocusToBackupsOnGroupsEmpty = groupRepeater.activeFocus
+                                || rootWindow.isItemInsidePage(rootWindow.activeFocusItem, "restorePage");
+                            appBackend.loadRestoreOverview();
+                            return;
+                        }
+                        page.restoreFocusToBackupsOnGroupsEmpty = false;
                         ListView.view.currentIndex = index;
                         page.selectedBackupId = "";
                         page.selectedGroup = group;
+                        page.selectedGroupTitle = name;
                         restoreBackupsListView.currentIndex = -1;
                         groupRow.forceActiveFocus(Qt.TabFocusReason);
                         rootWindow.openRestoreGroup(group, name);
@@ -258,6 +312,8 @@ Kirigami.ScrollablePage {
                                     Controls.Label {
                                         objectName: "restoreGroupExplanation"
                                         text: groupRow.explanation
+                                        textFormat: Text.PlainText
+                                        visible: groupRow.explanation !== ""
                                         color: groupRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                                         opacity: groupRow.shownSelected ? 1.0 : 0.7
                                         font: Kirigami.Theme.smallFont
@@ -270,6 +326,7 @@ Kirigami.ScrollablePage {
 
                         RowChevron {
                             objectName: "restoreGroupChevron"
+                            visible: groupRow.group !== "check_overview"
                             onSelection: groupRow.shownSelected
                         }
                     }

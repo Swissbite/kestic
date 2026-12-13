@@ -108,7 +108,37 @@ Kirigami.ApplicationWindow {
     property alias nextTriggerItem: focusManager.nextTriggerItem
     property alias breadcrumbRevision: focusManager.breadcrumbRevision
 
-    onNarrowModeChanged: focusManager.updatePageStackViewportAndFocusability()
+    onNarrowModeChanged: {
+        if (narrowMode) {
+            var top = pageStack.depth === 2 ? pageStack.lastItem : null;
+            if (top && top.objectName === "restorePlaceholderPage") {
+                removeTopPageFromStack();
+            }
+        } else if (activeTab === 4 && pageStack.depth === 1) {
+            var list = pageStack.get(0);
+            var cnt = restoreBackupsModelRef.rowCount(restoreBackupsModelRef.index(-1, -1));
+            if (list && list.objectName === "restorePage") {
+                if (list.selectedBackupId !== "") {
+                    pageStack.push(restoreSnapshotsComponent.createObject(pageStack, {
+                        backupId: list.selectedBackupId,
+                        backupName: backupNameOf(list.selectedBackupId)
+                    }));
+                    pageStack.currentIndex = 0;
+                } else if (list.selectedGroup !== "") {
+                    pageStack.push(restoreSnapshotsComponent.createObject(pageStack, {
+                        backupId: "",
+                        group: list.selectedGroup,
+                        backupName: list.selectedGroupTitle
+                    }));
+                    pageStack.currentIndex = 0;
+                } else if (cnt >= 2) {
+                    pageStack.push(restorePlaceholderComponent.createObject(pageStack, {}));
+                    pageStack.currentIndex = 0;
+                }
+            }
+        }
+        focusManager.updatePageStackViewportAndFocusability();
+    }
 
     function clearSavedFocus() { focusManager.clearSavedFocus(); }
     function saveFocusForDepth(depth, item) { focusManager.saveFocusForDepth(depth, item); }
@@ -655,6 +685,7 @@ Kirigami.ApplicationWindow {
         pages: ({
             overviewPage: overviewPageComponent,
             restorePage: restorePageComponent,
+            restorePlaceholder: restorePlaceholderComponent,
             restoreSnapshots: restoreSnapshotsComponent,
             restoreCompare: restoreCompareComponent,
             restoreSearch: restoreSearchComponent,
@@ -698,6 +729,11 @@ Kirigami.ApplicationWindow {
             restoreBackupsModel: root.restoreBackupsModelRef
             restoreGroupsModel: root.restoreGroupsModelRef
         }
+    }
+
+    Component {
+        id: restorePlaceholderComponent
+        RestorePlaceholderPage {}
     }
 
     Component {

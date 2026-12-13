@@ -63,6 +63,15 @@ void run_m6_smoke_scenario(
         { "m7-s573-unify-snapshots", [](QQuickWindow* w, QObject* b, const auto& warn, const QString& out, const QString& l, qint64) {
             run_m7_s573_unify_snapshots_scene(w, b, warn, out, l);
         } },
+        { "m7-s579-restore-placeholder", [](QQuickWindow* w, QObject* b, const auto& warn, const QString& out, const QString& l, qint64) {
+            run_m7_s579_restore_placeholder_scene(w, b, warn, out, l);
+        } },
+        { "m7-s579-check-overview", [](QQuickWindow* w, QObject* b, const auto& warn, const QString& out, const QString& l, qint64) {
+            run_m7_s579_check_overview_scene(w, b, warn, out, l);
+        } },
+        { "m7-s579-select-one", [](QQuickWindow* w, QObject* b, const auto& warn, const QString& out, const QString& l, qint64) {
+            run_m7_s579_select_one_scene(w, b, warn, out, l);
+        } },
         { "m8-s556-view-last-run", [](QQuickWindow* w, QObject* b, const auto& warn, const QString& out, const QString& l, qint64) {
             run_m8_s556_view_last_run_scene(w, b, warn, out, l);
         } },
