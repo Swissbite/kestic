@@ -615,7 +615,6 @@ pub(crate) mod qobject {
             root: &QString,
             dir: &QString,
             existing_json: &QString,
-            generation: i32,
         ) -> i32;
 
         #[qinvokable]

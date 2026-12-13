@@ -37,7 +37,6 @@ Kirigami.Dialog {
     property bool showBusy: false
     property bool closing: false
     property string loadError: ""
-    property int latestGeneration: 0
 
     function openPicker(sourcePath, existingFolders) {
         dialog.closing = false;
@@ -56,7 +55,7 @@ Kirigami.Dialog {
         dialog.loading = true;
         dialog.showBusy = false;
         busyDelayTimer.restart();
-        dialog.latestGeneration += 1;
+        folderList.currentIndex = -1;
         dialog.open();
         pickerAnswer.track(
             dialog.appBackend.openExcludeFolderPicker(
@@ -74,13 +73,12 @@ Kirigami.Dialog {
         dialog.loading = true;
         dialog.showBusy = false;
         busyDelayTimer.restart();
-        dialog.latestGeneration += 1;
+        folderList.currentIndex = -1;
         pickerAnswer.track(
             dialog.appBackend.listExcludeSubfolders(
                 dialog.rootDir,
                 targetDir,
-                JSON.stringify(dialog.existingRules),
-                dialog.latestGeneration
+                JSON.stringify(dialog.existingRules)
             )
         );
     }
@@ -150,6 +148,10 @@ Kirigami.Dialog {
 
     function selectedRulesList() {
         return Object.keys(dialog.selectedMap);
+    }
+
+    onOpened: {
+        filterField.forceActiveFocus(Qt.TabFocusReason);
     }
 
     onAboutToHide: {
@@ -345,15 +347,14 @@ Kirigami.Dialog {
             Layout.fillHeight: true
             implicitHeight: Kirigami.Units.gridUnit * 12
 
-            Controls.ScrollView {
+            KeyboardList {
+                id: folderList
+                objectName: "excludePickerFolderList"
                 anchors.fill: parent
                 clip: true
-
-                KeyboardList {
-                    id: folderList
-                    objectName: "excludePickerFolderList"
-                    model: dialog.filteredEntries
-                    currentIndex: -1
+                model: dialog.filteredEntries
+                currentIndex: -1
+                Controls.ScrollBar.vertical: Controls.ScrollBar {}
 
                     delegate: Controls.ItemDelegate {
                         id: row
@@ -458,7 +459,6 @@ Kirigami.Dialog {
                         }
                     }
                 }
-            }
 
             Controls.BusyIndicator {
                 anchors.centerIn: parent

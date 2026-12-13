@@ -120,10 +120,10 @@ pub(crate) fn classify_exclude_status(
     let mut parent_excluded = false;
 
     for existing in existing_rules {
-        let trimmed = existing.trim();
-        if trimmed.is_empty() {
+        if existing.trim().is_empty() {
             continue;
         }
+        let trimmed = existing.trim_start();
         let norm_existing = normalize_folder_rule(trimmed, home_dir);
         let expanded_existing = expand_home_prefix(&norm_existing, home_dir);
         if expanded_rule == expanded_existing {
@@ -406,7 +406,6 @@ impl qobject::KesticApp {
         root: &QString,
         dir: &QString,
         existing_json: &QString,
-        _client_gen: i32,
     ) -> i32 {
         let root_path = PathBuf::from(root.to_string());
         let dir_path = PathBuf::from(dir.to_string());

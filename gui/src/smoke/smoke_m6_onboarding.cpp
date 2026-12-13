@@ -497,17 +497,24 @@ int s01_ux_refinements_checks(QQuickWindow* w, const QString& lang, const QStrin
         CHECK(54953, wait_until([&] {
             return picker_dlg->property("opened").toBool() && !picker_dlg->property("loading").toBool();
         }, 3000), "AC-M8-549-4: wizExcludeFolderPickerDialog opens and loads");
-        QQuickItem* projects_row = lookup(w, "excludePickerRow_1");
-        CHECK(54954, projects_row != nullptr, "AC-M8-549-4: Projects folder row present");
-        projects_row->forceActiveFocus(Qt::TabFocusReason);
+        tab_to(w, [&] {
+            return w->activeFocusItem()
+                && w->activeFocusItem()->objectName() == QLatin1String("excludePickerRow_0");
+        });
+        send_key(w, Qt::Key_Down);
+        QQuickItem* picker_list = lookup(w, "excludePickerFolderList");
+        CHECK(54954, wait_until([&] { return picker_list && picker_list->property("currentIndex").toInt() == 1; }, 1000),
+            "AC-M8-549-4: Down selects Projects folder row");
         send_key(w, Qt::Key_Return);
         CHECK(54955, wait_until([&] {
             return !picker_dlg->property("loading").toBool()
                 && picker_dlg->property("breadcrumbs").toList().size() == 2;
         }, 2000), "AC-M8-549-4: subfolder loads in wizard picker via Return");
-        QQuickItem* sub_row = lookup(w, "excludePickerRow_0");
-        CHECK(54956, sub_row != nullptr, "AC-M8-549-4: subfolder row present in wizard picker");
-        sub_row->forceActiveFocus(Qt::TabFocusReason);
+        tab_to(w, [&] {
+            return w->activeFocusItem()
+                && w->activeFocusItem()->objectName() == QLatin1String("excludePickerRow_0");
+        });
+        CHECK(54956, lookup(w, "excludePickerRow_0") != nullptr, "AC-M8-549-4: subfolder row present in wizard picker");
         send_key(w, Qt::Key_Space);
         CHECK(54957, wait_until([&] { return picker_dlg->property("selectedCount").toInt() == 1; }, 1000),
             "AC-M8-549-4: Space increments selectedCount to 1");
@@ -519,8 +526,11 @@ int s01_ux_refinements_checks(QQuickWindow* w, const QString& lang, const QStrin
         QObject* confirm_act = lookup<QObject>(w, "excludePickerConfirmAction");
         CHECK(54959, confirm_act && confirm_act->property("enabled").toBool(),
             "AC-M8-549-4: excludePickerConfirmAction enabled");
-        CHECK(54960, QMetaObject::invokeMethod(confirm_act, "trigger"),
-            "AC-M8-549-4: confirm wizard exclude picker");
+        tab_to(w, [&] {
+            return w->activeFocusItem()
+                && w->activeFocusItem()->property("action").value<QObject*>() == confirm_act;
+        });
+        send_key(w, Qt::Key_Space);
         CHECK(54961, wait_until([&] { return !picker_dlg->property("opened").toBool(); }, 3000),
             "AC-M8-549-4: wizExcludeFolderPickerDialog closes");
         CHECK(54962, wait_until([&] { return list->property("count").toInt() == count_before + 1; }, 2000),

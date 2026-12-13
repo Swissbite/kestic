@@ -163,6 +163,23 @@ fn issue_549_classify_already_and_parent_excluded() {
         classify_exclude_status("$HOME/foo ", &existing, Some(&home)),
         ExcludeStatus::Available
     );
+    let spaced_existing = vec!["$HOME/foo ".to_string()];
+    assert_eq!(
+        classify_exclude_status("$HOME/foo ", &spaced_existing, Some(&home)),
+        ExcludeStatus::AlreadyExcluded
+    );
+    assert_eq!(
+        classify_exclude_status("$HOME/foo /bar", &spaced_existing, Some(&home)),
+        ExcludeStatus::ParentExcluded
+    );
+    assert_eq!(
+        classify_exclude_status("$HOME/foo", &spaced_existing, Some(&home)),
+        ExcludeStatus::Available
+    );
+    assert_eq!(
+        classify_exclude_status("$HOME/foo/bar", &spaced_existing, Some(&home)),
+        ExcludeStatus::Available
+    );
 
     let dir = tempdir().expect("tempdir");
     let root = dir.path();
