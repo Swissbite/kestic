@@ -5,7 +5,8 @@
 
 use super::{
     ExcludeStatus, FolderPickerEntry, FolderPickerSession, classify_exclude_status,
-    fetch_picker_dir, is_within_picker_root, list_subfolders_one_level, resolve_picker_root,
+    classify_exclude_status_with_pending, fetch_picker_dir, is_within_picker_root,
+    list_subfolders_one_level, resolve_picker_root, toggle_pending_exclude_rule,
 };
 use kestic_core::excludes::merge_exclude_folders;
 use std::ffi::OsString;
@@ -212,13 +213,13 @@ fn issue_549_ram_cache_hits_and_clears_on_close() {
         guard.as_mut().expect("session").reset()
     };
 
-    let first = fetch_picker_dir(&session, gen1, root, root, &[], Some(root)).expect("first");
+    let first = fetch_picker_dir(&session, gen1, root, root, &[], &[], Some(root)).expect("first");
     assert!(!first.from_cache);
     assert_eq!(first.entries.len(), 1);
 
     // Create a second folder on disk; cache hit must not re-read disk.
     fs::create_dir(root.join("two")).expect("mkdir two");
-    let second = fetch_picker_dir(&session, gen1, root, root, &[], Some(root)).expect("second");
+    let second = fetch_picker_dir(&session, gen1, root, root, &[], &[], Some(root)).expect("second");
     assert!(second.from_cache);
     assert_eq!(second.entries.len(), 1);
 
@@ -231,7 +232,7 @@ fn issue_549_ram_cache_hits_and_clears_on_close() {
         let mut guard = session.lock().expect("lock");
         guard.as_mut().expect("session").reset()
     };
-    let third = fetch_picker_dir(&session, gen2, root, root, &[], Some(root)).expect("third");
+    let third = fetch_picker_dir(&session, gen2, root, root, &[], &[], Some(root)).expect("third");
     assert!(!third.from_cache);
     assert_eq!(third.entries.len(), 2);
 }
@@ -254,7 +255,7 @@ fn issue_549_generation_discards_stale_reply() {
     };
     assert!(newer_gen > stale_gen);
 
-    let stale = fetch_picker_dir(&session, stale_gen, root, root, &[], Some(root));
+    let stale = fetch_picker_dir(&session, stale_gen, root, root, &[], &[], Some(root));
     assert!(stale.is_none());
 
     let mut s = FolderPickerSession::new();
@@ -318,5 +319,72 @@ fn issue_549_merge_exclude_folders_deduplicates_and_normalizes() {
             "/var/tmp",
             "$HOME/foo ",
         ]
+    );
+}
+
+#[test]
+fn issue_549_toggle_pending_prunes_children_and_keeps_siblings() {
+    let home = PathBuf::from("/home/testuser");
+    let mut pending = vec![
+        "$HOME/Projects/Advent-of-code/gradle/wrapper".to_string(),
+        "$HOME/Projects/Advent-of-code/build".to_string(),
+        "$HOME/Projects/Advent-of-code-2/cache".to_string(),
+    ];
+
+    // Inner first, then outer: selecting the parent removes nested children, keeps sibling prefix.
+    pending = toggle_pending_exclude_rule(&pending, "$HOME/Projects/Advent-of-code", Some(&home));
+    assert_eq!(
+        pending,
+        vec![
+            "$HOME/Projects/Advent-of-code-2/cache",
+            "$HOME/Projects/Advent-of-code",
+        ]
+    );
+
+    // Toggling the same rule again unchecks it cleanly.
+    pending = toggle_pending_exclude_rule(&pending, "/home/testuser/Projects/Advent-of-code", Some(&home));
+    assert_eq!(pending, vec!["$HOME/Projects/Advent-of-code-2/cache"]);
+}
+
+#[test]
+fn issue_549_classify_pending_parent_excluded() {
+    let home = PathBuf::from("/home/testuser");
+    let existing = vec!["$HOME/.cache".to_string()];
+    let pending = vec!["$HOME/Projects/Advent-of-code".to_string()];
+
+    // Exact pending selection stays Available so the user can uncheck it.
+    assert_eq!(
+        classify_exclude_status_with_pending(
+            "$HOME/Projects/Advent-of-code",
+            &existing,
+            &pending,
+            Some(&home)
+        ),
+        ExcludeStatus::Available
+    );
+    // Strict descendant of pending selection is ParentExcluded.
+    assert_eq!(
+        classify_exclude_status_with_pending(
+            "$HOME/Projects/Advent-of-code/gradle/wrapper",
+            &existing,
+            &pending,
+            Some(&home)
+        ),
+        ExcludeStatus::ParentExcluded
+    );
+    // Sibling with shared string prefix stays Available.
+    assert_eq!(
+        classify_exclude_status_with_pending(
+            "$HOME/Projects/Advent-of-code-2",
+            &existing,
+            &pending,
+            Some(&home)
+        ),
+        ExcludeStatus::Available
+    );
+    // Saved existing rule still takes precedence as AlreadyExcluded.
+    assert_eq!(
+        classify_exclude_status_with_pending("$HOME/.cache", &existing, &pending, Some(&home)),
+        ExcludeStatus::AlreadyExcluded
     );
 }

@@ -615,7 +615,16 @@ pub(crate) mod qobject {
             root: &QString,
             dir: &QString,
             existing_json: &QString,
+            pending_json: &QString,
         ) -> i32;
+
+        #[qinvokable]
+        #[cxx_name = "togglePendingExcludeRule"]
+        fn toggle_pending_exclude_rule(
+            self: &KesticApp,
+            pending_json: &QString,
+            rule: &QString,
+        ) -> QString;
 
         #[qinvokable]
         #[cxx_name = "closeExcludeFolderPicker"]
