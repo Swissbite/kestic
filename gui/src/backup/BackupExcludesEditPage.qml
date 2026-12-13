@@ -100,6 +100,12 @@ EditorPage {
     }
 
     Component.onCompleted: reloadFromDaemon()
+    Component.onDestruction: {
+        if (excludeFolderChooserAnswer.waiting) {
+            page.appBackend.forgetDaemonCall(excludeFolderChooserAnswer.pending);
+            excludeFolderChooserAnswer.pending = 0;
+        }
+    }
 
     // The lint and the path test asked for last; an older answer is not shown.
     DaemonAnswer {
@@ -245,6 +251,7 @@ EditorPage {
         id: excludeFolderChooserAnswer
         backend: page.appBackend
         onAnswered: function(ok, result) {
+            if (page.rootWindow.pageStack.currentItem !== page) return;
             var reply = ok ? page.rootWindow.parseJsonOr(result, null) : null;
             if (reply && reply.outcome === "selected") {
                 page.addExcludeFolders(reply.folders || []);
@@ -256,6 +263,7 @@ EditorPage {
 
     FolderDialog {
         id: addFolderDialog
+        objectName: "addFolderDialog"
         title: i18n("Choose Folder to Exclude")
         currentFolder: page.appBackend.folderDialogStart(
             page.initialData && page.initialData.sourcePath ? page.initialData.sourcePath : ""

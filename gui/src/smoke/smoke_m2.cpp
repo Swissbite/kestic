@@ -71,6 +71,33 @@ void scene_excludes_simple_expert_lint(const Scene& s) {
     SMOKE_CHECK("M2", 204, readonly_info->property("text").toString().contains(QStringLiteral("3")),
         "expertRulesReadonlyInfo must report 3 hidden expert rules");
 
+    // Issue #549: clicking addExcludeFolderButton without a portal falls back to addFolderDialog,
+    // and addExcludeFolders adds multiple folders with deduplication.
+    QObject* add_folder_dlg = child_object(window, "addFolderDialog");
+    SMOKE_CHECK("M2", 12038, add_folder_dlg != nullptr, "addFolderDialog missing");
+    QMetaObject::invokeMethod(add_btn, "click");
+    wait_until([&] { return add_folder_dlg->property("visible").toBool(); }, 2000);
+    SMOKE_CHECK("M2", 12039, add_folder_dlg->property("visible").toBool(),
+        "clicking addExcludeFolderButton without a portal must open addFolderDialog fallback");
+    SMOKE_CHECK("M2", 12040, !add_folder_dlg->property("currentFolder").toString().isEmpty(),
+        "addFolderDialog fallback must set currentFolder");
+    QMetaObject::invokeMethod(add_folder_dlg, "close");
+    wait_until([&] { return !add_folder_dlg->property("visible").toBool(); }, 2000);
+    const QStringList folders_before = excl_page->property("folders").toStringList();
+    const QStringList multi_folders{QStringLiteral("/tmp/multi-a"), QStringLiteral("/tmp/multi-b"), QStringLiteral("/tmp/multi-a")};
+    QMetaObject::invokeMethod(excl_page, "addExcludeFolders",
+        Q_ARG(QVariant, multi_folders));
+    wait_until([&] { return excl_page->property("folders").toStringList().size() == folders_before.size() + 2; }, 1000);
+    const QStringList folders_after = excl_page->property("folders").toStringList();
+    SMOKE_CHECK("M2", 12041,
+        folders_after.size() == folders_before.size() + 2
+            && folders_after.contains(QStringLiteral("/tmp/multi-a"))
+            && folders_after.contains(QStringLiteral("/tmp/multi-b")),
+        "addExcludeFolders must add multiple folders with deduplication");
+    QMetaObject::invokeMethod(excl_page, "removeExcludeFolder", Q_ARG(QVariant, folders_after.size() - 1));
+    QMetaObject::invokeMethod(excl_page, "removeExcludeFolder", Q_ARG(QVariant, folders_after.size() - 2));
+    wait_until([&] { return !excl_page->property("dirty").toBool(); }, 1000);
+
     // AC-M2-02-7: dirty Escape opens unsavedExcludesDialog; clean Escape closes immediately and restores focus to editExcludesRow.
     cache_cb->forceActiveFocus(Qt::TabFocusReason);
     QCoreApplication::processEvents();

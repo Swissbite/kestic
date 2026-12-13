@@ -7,20 +7,35 @@ use super::daemon_call::Lane;
 use super::qobject;
 use cxx_qt_lib::QString;
 use kestic_core::destination::local::local_path_from_dialog_url;
-use kestic_core::excludes::normalize_folder_rule;
-use std::collections::{HashMap, HashSet};
+use kestic_core::excludes::merge_exclude_folders;
+use std::collections::HashMap;
 use std::env;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
-use zbus::export::ordered_stream::OrderedStreamExt;
+use zbus::export::ordered_stream::{self, OrderedStreamExt};
 use zbus::message::Type as MessageType;
-use zbus::{Connection, MatchRule, MessageStream, OwnedObjectPath, OwnedVariant, Proxy, Variant};
+use zbus::names::BusName;
+use zbus::{Connection, MatchRule, MessageStream, OwnedObjectPath, OwnedVariant, Variant};
 
 const PORTAL_BUS_NAME: &str = "org.freedesktop.portal.Desktop";
-const PORTAL_OBJECT_PATH: &str = "/org/freedesktop/portal/desktop";
-const PORTAL_FILE_CHOOSER_IFACE: &str = "org.freedesktop.portal.FileChooser";
 const PORTAL_REQUEST_IFACE: &str = "org.freedesktop.portal.Request";
+const DBUS_BUS_NAME: &str = "org.freedesktop.DBus";
+const DBUS_IFACE: &str = "org.freedesktop.DBus";
+
+#[zbus::proxy(
+    interface = "org.freedesktop.portal.FileChooser",
+    default_service = "org.freedesktop.portal.Desktop",
+    default_path = "/org/freedesktop/portal/desktop"
+)]
+trait FileChooser {
+    fn open_file(
+        &self,
+        parent_window: &str,
+        title: &str,
+        options: HashMap<&str, Variant<'_>>,
+    ) -> zbus::Result<OwnedObjectPath>;
+}
 
 static HANDLE_TOKEN_SEQ: AtomicU64 = AtomicU64::new(1);
 
@@ -35,6 +50,25 @@ pub(crate) enum PortalOutcome {
 fn next_handle_token() -> String {
     let seq = HANDLE_TOKEN_SEQ.fetch_add(1, Ordering::Relaxed);
     format!("kestic_{}_{}", std::process::id(), seq)
+}
+
+/// Resolves a backup's `sourcePath` to an existing directory for the portal's `current_folder`
+/// option; returns `None` when `raw` is empty or contains NUL bytes, or falls back to
+/// `home_dir` if `raw` is relative or has no existing ancestor directory.
+pub(crate) fn resolve_portal_current_folder(raw: &str, home_dir: Option<&Path>) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.contains('\0') {
+        return None;
+    }
+    let path = Path::new(trimmed);
+    if path.is_absolute()
+        && let Some(existing) = path.ancestors().find(|p| p.is_dir())
+    {
+        return Some(existing.to_string_lossy().into_owned());
+    }
+    home_dir
+        .filter(|p| p.is_dir())
+        .map(|p| p.to_string_lossy().into_owned())
 }
 
 fn parse_portal_response(
@@ -60,6 +94,34 @@ fn parse_portal_response(
     }
 }
 
+fn is_portal_owner_lost(msg: &zbus::Message) -> bool {
+    let header = msg.header();
+    let is_name_owner_changed = header
+        .interface()
+        .is_some_and(|iface| iface.as_str() == DBUS_IFACE)
+        && header
+            .member()
+            .is_some_and(|member| member.as_str() == "NameOwnerChanged");
+    if !is_name_owner_changed {
+        return false;
+    }
+    let Ok((name, _old_owner, new_owner)) = msg.body().deserialize::<(String, String, String)>()
+    else {
+        return false;
+    };
+    name == PORTAL_BUS_NAME && new_owner.is_empty()
+}
+
+async fn portal_has_owner(conn: &Connection) -> bool {
+    let Ok(dbus) = zbus::fdo::DBusProxy::new(conn).await else {
+        return false;
+    };
+    let Ok(bus_name) = BusName::try_from(PORTAL_BUS_NAME) else {
+        return false;
+    };
+    matches!(dbus.name_has_owner(bus_name).await, Ok(true))
+}
+
 /// Calls `org.freedesktop.portal.FileChooser.OpenFile` with `directory = true` and
 /// `multiple = true` on `conn`.
 pub(crate) async fn choose_folders_on_connection(
@@ -68,7 +130,7 @@ pub(crate) async fn choose_folders_on_connection(
     current_folder: Option<&str>,
     home_dir: Option<&Path>,
 ) -> PortalOutcome {
-    let Ok(rule) = MatchRule::builder()
+    let Ok(resp_rule) = MatchRule::builder()
         .msg_type(MessageType::Signal)
         .interface(PORTAL_REQUEST_IFACE)
         .member("Response")
@@ -76,19 +138,25 @@ pub(crate) async fn choose_folders_on_connection(
     else {
         return PortalOutcome::Fallback;
     };
-
-    let Ok(mut stream) = MessageStream::for_match_rule(rule, conn, None).await else {
+    let Ok(owner_rule) = MatchRule::builder()
+        .msg_type(MessageType::Signal)
+        .sender(DBUS_BUS_NAME)
+        .interface(DBUS_IFACE)
+        .member("NameOwnerChanged")
+        .arg(0, PORTAL_BUS_NAME)
+        .build()
+    else {
         return PortalOutcome::Fallback;
     };
 
-    let Ok(proxy) = Proxy::new(
-        conn,
-        PORTAL_BUS_NAME,
-        PORTAL_OBJECT_PATH,
-        PORTAL_FILE_CHOOSER_IFACE,
-    )
-    .await
-    else {
+    let Ok(resp_stream) = MessageStream::for_match_rule(resp_rule, conn, None).await else {
+        return PortalOutcome::Fallback;
+    };
+    let Ok(owner_stream) = MessageStream::for_match_rule(owner_rule, conn, None).await else {
+        return PortalOutcome::Fallback;
+    };
+
+    let Ok(proxy) = FileChooserProxy::new(conn).await else {
         return PortalOutcome::Fallback;
     };
 
@@ -99,7 +167,7 @@ pub(crate) async fn choose_folders_on_connection(
     options.insert("multiple", Variant::from(true));
     let folder_bytes = current_folder
         .map(str::trim)
-        .filter(|s| !s.is_empty())
+        .filter(|s| !s.is_empty() && !s.contains('\0') && Path::new(s).is_absolute())
         .map(|s| {
             let mut bytes = s.as_bytes().to_vec();
             bytes.push(0);
@@ -109,17 +177,22 @@ pub(crate) async fn choose_folders_on_connection(
         options.insert("current_folder", Variant::from(bytes.as_slice()));
     }
 
-    let Ok(req_path) = proxy
-        .call::<_, _, OwnedObjectPath>("OpenFile", &("", title, options))
-        .await
-    else {
+    let Ok(req_path) = proxy.open_file("", title, options).await else {
         return PortalOutcome::Fallback;
     };
 
-    while let Some(msg) = stream.next().await {
+    let mut messages = ordered_stream::join(resp_stream, owner_stream);
+    if !portal_has_owner(conn).await {
+        return PortalOutcome::Fallback;
+    }
+
+    while let Some(msg) = messages.next().await {
         let Ok(msg) = msg else {
             continue;
         };
+        if is_portal_owner_lost(&msg) {
+            return PortalOutcome::Fallback;
+        }
         if msg.header().path() != Some(&req_path.as_ref()) {
             continue;
         }
@@ -133,50 +206,6 @@ pub(crate) async fn choose_folders_on_connection(
     }
 
     PortalOutcome::Fallback
-}
-
-/// Normalizes and deduplicates `candidates` against `existing`, preserving order.
-pub(crate) fn merge_exclude_folders(
-    existing: &[String],
-    candidates: &[String],
-    home_dir: Option<&Path>,
-) -> Vec<String> {
-    let mut out = Vec::with_capacity(existing.len() + candidates.len());
-    let mut seen = HashSet::with_capacity(existing.len() + candidates.len());
-
-    for item in existing {
-        let trimmed = item.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        let norm = normalize_folder_rule(trimmed, home_dir);
-        let key = if norm.is_empty() {
-            trimmed.to_string()
-        } else {
-            norm
-        };
-        if seen.insert(key) {
-            out.push(trimmed.to_string());
-        }
-    }
-
-    for item in candidates {
-        let trimmed = item.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        let norm = normalize_folder_rule(trimmed, home_dir);
-        let value = if norm.is_empty() {
-            trimmed.to_string()
-        } else {
-            norm
-        };
-        if seen.insert(value.clone()) {
-            out.push(value);
-        }
-    }
-
-    out
 }
 
 fn portal_outcome_json(outcome: PortalOutcome) -> String {
@@ -210,20 +239,19 @@ impl qobject::KesticApp {
     ) -> i32 {
         let title = title.to_string();
         let current_folder = current_folder.to_string();
-        self.run_background_request(Lane::Alone, move || {
+        self.run_session_bus_request(Lane::Alone, move |conn| async move {
+            let Some(conn) = conn else {
+                return (true, portal_outcome_json(PortalOutcome::Fallback));
+            };
             let home = env::var_os("HOME").map(PathBuf::from);
-            let outcome = zbus::block_on(async move {
-                let Ok(conn) = Connection::session().await else {
-                    return PortalOutcome::Fallback;
-                };
-                choose_folders_on_connection(
-                    &conn,
-                    &title,
-                    Some(current_folder.as_str()),
-                    home.as_deref(),
-                )
-                .await
-            });
+            let resolved_folder = resolve_portal_current_folder(&current_folder, home.as_deref());
+            let outcome = choose_folders_on_connection(
+                &conn,
+                &title,
+                resolved_folder.as_deref(),
+                home.as_deref(),
+            )
+            .await;
             (true, portal_outcome_json(outcome))
         })
     }

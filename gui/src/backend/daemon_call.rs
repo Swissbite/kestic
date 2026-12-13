@@ -6,7 +6,7 @@
 //! things do not wait for each other. Each result goes back to the Qt thread.
 
 use super::{Finish, qobject};
-use crate::daemon_client::{make_client, refresh_state_now};
+use crate::daemon_client::{gui_connection, make_client, refresh_state_now};
 use crate::daemon_events::request_refresh;
 use crate::i18n::{daemon_unavailable_text, dbus_error_text};
 use cxx_qt::{CxxQtThread, Threading};
@@ -204,19 +204,20 @@ fn run_on(lane: Lane, job: Job) {
 }
 
 impl qobject::KesticApp {
-    /// Runs `work` off the Qt thread on `lane` without connecting to the Kestic daemon, returning
+    /// Runs `work` with a session-bus `zbus::Connection` off the Qt thread on `lane`, returning
     /// the request id immediately and delivering `(ok, answer)` via `daemonCallDone`.
-    pub(super) fn run_background_request(
-        self: Pin<&mut Self>,
-        lane: Lane,
-        work: impl FnOnce() -> (bool, String) + Send + 'static,
-    ) -> i32 {
+    pub(super) fn run_session_bus_request<F, Fut>(self: Pin<&mut Self>, lane: Lane, work: F) -> i32
+    where
+        F: FnOnce(Option<zbus::Connection>) -> Fut + Send + 'static,
+        Fut: std::future::Future<Output = (bool, String)>,
+    {
         let request = NEXT_REQUEST.fetch_add(1, Ordering::SeqCst);
         let qt = self.qt_thread();
         run_on(
             lane,
             Box::new(move || {
-                let (ok, answer) = work();
+                let conn = gui_connection().ok();
+                let (ok, answer) = zbus::block_on(work(conn));
                 let _ = qt.queue(move |app| {
                     let forgotten = take_forgotten(request);
                     let (done_ok, done_answer) = if forgotten {

@@ -24,6 +24,7 @@ struct RecordedOpenFile {
 struct FakePortalConfig {
     response_code: u32,
     uris: Vec<String>,
+    emit_response: bool,
 }
 
 struct FakePortalFileChooser {
@@ -58,18 +59,20 @@ impl FakePortalFileChooser {
         let req_path = self.req_path.clone();
         let response_code = self.config.response_code;
         let uris = self.config.uris.clone();
-        std::thread::spawn(move || {
-            zbus::block_on(async move {
-                let emitter = SignalEmitter::new(&conn, req_path.as_str()).expect("emitter");
-                let mut results: HashMap<String, Variant<'_>> = HashMap::new();
-                if response_code == 0 {
-                    results.insert("uris".to_string(), Variant::from(uris));
-                }
-                FakePortalRequest::response(&emitter, response_code, results)
-                    .await
-                    .expect("emit Response");
+        if self.config.emit_response {
+            std::thread::spawn(move || {
+                zbus::block_on(async move {
+                    let emitter = SignalEmitter::new(&conn, req_path.as_str()).expect("emitter");
+                    let mut results: HashMap<String, Variant<'_>> = HashMap::new();
+                    if response_code == 0 {
+                        results.insert("uris".to_string(), Variant::from(uris));
+                    }
+                    FakePortalRequest::response(&emitter, response_code, results)
+                        .await
+                        .expect("emit Response");
+                });
             });
-        });
+        }
 
         self.req_path.clone()
     }
@@ -135,6 +138,7 @@ fn issue_549_portal_multi_folder_selection_and_current_folder() {
                 "file:///tmp/projects".to_string(),
                 "file:///tmp/cache%20dir".to_string(),
             ],
+            emit_response: true,
         },
     );
 
@@ -211,6 +215,7 @@ fn issue_549_portal_cancel_does_not_trigger_fallback() {
         FakePortalConfig {
             response_code: 1,
             uris: vec![],
+            emit_response: true,
         },
     );
 
@@ -254,6 +259,7 @@ fn issue_549_portal_unavailable_and_error_trigger_fallback() {
         FakePortalConfig {
             response_code: 2,
             uris: vec![],
+            emit_response: true,
         },
     );
     let failed = zbus::block_on(async {
@@ -268,4 +274,78 @@ fn issue_549_portal_unavailable_and_error_trigger_fallback() {
         PortalOutcome::Fallback,
         "(d) response == 2 triggers Fallback"
     );
+}
+
+/// Issue #549 (d): if the portal disconnects after returning a request path without emitting
+/// `Response`, `choose_folders_on_connection` returns `PortalOutcome::Fallback` instead of
+/// hanging.
+#[test]
+fn issue_549_portal_disconnect_after_open_file_falls_back() {
+    let bus = PrivateDbusGuard::start();
+    let portal = FakePortalDesktopHandle::start(
+        &bus.address,
+        FakePortalConfig {
+            response_code: 0,
+            uris: vec![],
+            emit_response: false,
+        },
+    );
+    let recorded = Arc::clone(&portal.recorded);
+
+    let (tx, rx) = std::sync::mpsc::channel();
+    let addr = bus.address.clone();
+    std::thread::spawn(move || {
+        let outcome = zbus::block_on(async {
+            let conn = zbus::connection::Builder::address(addr.as_str())
+                .build()
+                .await
+                .expect("client conn");
+            choose_folders_on_connection(&conn, "Exclude Folders", None, None).await
+        });
+        let _ = tx.send(outcome);
+    });
+
+    kestic_test_support::wait::wait_until_within(
+        std::time::Duration::from_secs(5),
+        "OpenFile received by portal fake",
+        || recorded.lock().expect("lock").calls == 1,
+    );
+    drop(portal);
+
+    let outcome = rx
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .expect("portal disconnect must unblock choose_folders_on_connection");
+    assert_eq!(
+        outcome,
+        PortalOutcome::Fallback,
+        "(d) portal disconnect triggers Fallback"
+    );
+}
+
+/// Issue #549: `resolve_portal_current_folder` rejects empty/NUL inputs and resolves relative or
+/// non-existent paths to the nearest existing ancestor directory or `$HOME`.
+#[test]
+fn issue_549_resolve_portal_current_folder_handles_invalid_and_missing_paths() {
+    let base = std::env::temp_dir().join(format!("kestic_fc_test_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let home = base.join("home");
+    let existing = base.join("existing");
+    std::fs::create_dir_all(&home).expect("create home");
+    std::fs::create_dir_all(&existing).expect("create existing");
+
+    assert_eq!(resolve_portal_current_folder("", Some(&home)), None);
+    assert_eq!(
+        resolve_portal_current_folder("/tmp/a\0b", Some(&home)),
+        None
+    );
+    assert_eq!(
+        resolve_portal_current_folder("relative/dir", Some(&home)),
+        Some(home.to_string_lossy().into_owned())
+    );
+    let missing_sub = existing.join("missing_sub/nested");
+    assert_eq!(
+        resolve_portal_current_folder(&missing_sub.to_string_lossy(), Some(&home)),
+        Some(existing.to_string_lossy().into_owned())
+    );
+    let _ = std::fs::remove_dir_all(&base);
 }

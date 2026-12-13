@@ -115,6 +115,50 @@ pub fn normalize_folder_rule(raw: &str, home_dir: Option<&Path>) -> String {
     norm.to_string_lossy().into_owned()
 }
 
+/// Normalizes and deduplicates `candidates` against `existing`, preserving order.
+pub fn merge_exclude_folders(
+    existing: &[String],
+    candidates: &[String],
+    home_dir: Option<&Path>,
+) -> Vec<String> {
+    let mut out = Vec::with_capacity(existing.len() + candidates.len());
+    let mut seen = std::collections::HashSet::with_capacity(existing.len() + candidates.len());
+
+    for item in existing {
+        let trimmed = item.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let norm = normalize_folder_rule(trimmed, home_dir);
+        let key = if norm.is_empty() {
+            trimmed.to_string()
+        } else {
+            norm
+        };
+        if seen.insert(key) {
+            out.push(trimmed.to_string());
+        }
+    }
+
+    for item in candidates {
+        let trimmed = item.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let norm = normalize_folder_rule(trimmed, home_dir);
+        let value = if norm.is_empty() {
+            trimmed.to_string()
+        } else {
+            norm
+        };
+        if seen.insert(value.clone()) {
+            out.push(value);
+        }
+    }
+
+    out
+}
+
 /// A restic exclude pattern that matches exactly `path`: `\` masks `\ [ ] * ?` for restic's
 /// pattern matcher, and `$` becomes `[$]`: restic expands variables in an exclude file but
 /// leaves a `$` before `]` alone, and the class then matches a literal `$`. A line break would

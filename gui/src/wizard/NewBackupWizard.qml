@@ -302,7 +302,7 @@ WizardPage {
             page.appBackend.mergeExcludeFolders(JSON.stringify(existing), JSON.stringify(paths)),
             null
         );
-        if (merged && merged.length !== existing.length) {
+        if (merged && JSON.stringify(merged) !== JSON.stringify(existing)) {
             base.folders = merged;
             onboardingExcludes = base;
             excludesRevision += 1;
@@ -331,7 +331,17 @@ WizardPage {
 
     readonly property bool kitReady: kitActivationDone || (passphrase !== "" && backupKitSheet.kitText !== "" && backupKitSheet.stored)
 
+    function cancelExcludeFolderChooser() {
+        if (wizExcludeFolderChooserAnswer.waiting) {
+            page.appBackend.forgetDaemonCall(wizExcludeFolderChooserAnswer.pending);
+            wizExcludeFolderChooserAnswer.pending = 0;
+        }
+    }
+
     onCurrentStageChanged: {
+        if (currentStage !== "summary") {
+            cancelExcludeFolderChooser();
+        }
         if (currentStage === "dest_security") {
             cancelSummaryDryRun();
             if (passphrase === "") {
@@ -1044,6 +1054,7 @@ WizardPage {
         title: Texts.label("exclude_rules")
         standardButtons: Kirigami.Dialog.Close
         onClosed: {
+            page.cancelExcludeFolderChooser();
             if (page.currentStage === "summary") {
                 page.startSummaryDryRun();
             }
@@ -1100,6 +1111,7 @@ WizardPage {
         id: wizExcludeFolderChooserAnswer
         backend: page.appBackend
         onAnswered: function(ok, result) {
+            if (!excludeFoldersDialog.opened || page.currentStage !== "summary") return;
             var reply = ok ? page.rootWindow.parseJsonOr(result, null) : null;
             if (reply && reply.outcome === "selected") {
                 page.addExcludedFolders(reply.folders || []);
