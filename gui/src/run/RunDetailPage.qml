@@ -22,6 +22,7 @@ Kirigami.ScrollablePage {
     property string pendingExcludeRuleLabel: ""
     property bool pendingExcludeIsDir: false
     property int detailRequest: -1
+    property int modelsUpdateCountWhileLoading: 0
     // The field that Ctrl+F focuses (WindowShortcuts.qml), shown on the tab «Log».
     readonly property Item findField: logSearchField
     // The page opens with the focus on the tab «Result», which reads out the status of the run.
@@ -62,16 +63,35 @@ Kirigami.ScrollablePage {
     // Loads the run's detail; the log filter applies once it has arrived.
     function refreshDetail() {
         rootWindow.forgetPendingCall(detailRequest);
+        modelsUpdateCountWhileLoading = 0;
         detailRequest = appBackend.loadRunDetail(runId);
         rootWindow.afterDaemonCallFor(detailRequest, page, function(ok) {
             detailRequest = -1;
+            var missedUpdate = modelsUpdateCountWhileLoading >= 2;
+            modelsUpdateCountWhileLoading = 0;
             runLogsModel.setFilter(logLevelFilter(), logSearchField.text);
             // Only the answer that filled in this run's detail decides the focus; an answer
             // superseded by a later load has not.
             if (ok && page.notificationFocus !== "" && appBackend.selected_run_id === page.runId) {
                 Qt.callLater(page.applyNotificationFocus);
             }
+            if (missedUpdate && shouldRefreshActiveRun()) {
+                page.refreshDetail();
+            }
         });
+    }
+
+    function shouldRefreshActiveRun() {
+        if (page.runId === "" || appBackend.selected_run_id !== page.runId) return false;
+        if (appBackend.selected_run_status_icon !== "state-sync"
+            && appBackend.selected_run_status_icon !== "chronometer") {
+            return false;
+        }
+        if (appBackend.selected_run_backup_id !== "") {
+            var b = rootWindow.findBackupData(appBackend.selected_run_backup_id);
+            if (b && b.activeRunId === page.runId) return false;
+        }
+        return true;
     }
 
     // Once the detail has loaded, focuses the run's recovery action or, without one, its status;
@@ -147,11 +167,9 @@ Kirigami.ScrollablePage {
         target: appBackend
         function onModelsUpdated() {
             runLogsModel.sync();
-            if (page.detailRequest <= 0
-                && page.runId !== ""
-                && appBackend.selected_run_id === page.runId
-                && (appBackend.selected_run_status_icon === "state-sync"
-                    || appBackend.selected_run_status_icon === "chronometer")) {
+            if (page.detailRequest > 0) {
+                page.modelsUpdateCountWhileLoading += 1;
+            } else if (page.shouldRefreshActiveRun()) {
                 page.refreshDetail();
             }
         }

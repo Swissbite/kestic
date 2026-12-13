@@ -283,8 +283,8 @@ int view_last_run_checks(QQuickWindow* w, QObject* backend, const QString& out_p
     const QString hold_marker = qEnvironmentVariable("KESTIC_SMOKE_HOLD_MARKER");
     CHECK(19201,
           !alpha.isEmpty() && !alpha_run.isEmpty() && !active_run.isEmpty()
-              && !never.isEmpty() && !hold_marker.isEmpty(),
-          "KESTIC_SMOKE_* environment variables missing");
+              && active_run != alpha_run && !never.isEmpty() && !hold_marker.isEmpty(),
+          "KESTIC_SMOKE_* environment variables missing or active_run == alpha_run");
     CHECK(19202, wait_until([&] { return !backup_id_at(w, 0).isEmpty(); }, 10000),
           "backupsModel did not load");
 
@@ -344,6 +344,7 @@ int view_last_run_checks(QQuickWindow* w, QObject* backend, const QString& out_p
         return w->property("activeTab").toInt() == 3
             && rd != nullptr && rd->isVisible()
             && rd->property("runId").toString() == active_run
+            && backend->property("selected_run_id").toString() == active_run
             && tab_bar != nullptr && tab_bar->property("currentIndex").toInt() == 0
             && !pages_moving(w);
     }, 5000), "Return on viewLastRunRow did not open RunDetailPage for active_run on Result tab");
@@ -376,6 +377,7 @@ int view_last_run_checks(QQuickWindow* w, QObject* backend, const QString& out_p
         return w->property("activeTab").toInt() == 3
             && rd != nullptr && rd->isVisible()
             && rd->property("runId").toString() == active_run
+            && backend->property("selected_run_id").toString() == active_run
             && tab_bar != nullptr && tab_bar->property("currentIndex").toInt() == 0
             && !pages_moving(w);
     }, 5000), "Click on viewLastRunRow did not open RunDetailPage on Result tab");
