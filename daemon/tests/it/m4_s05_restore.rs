@@ -24,6 +24,7 @@ use kestic_daemon::dbus_api::{
     BackendSecrets, KesticDbusError, PageFilter, RestoreOutcome, RestoreOverwrite,
     RestorePreviewResultDto, RestoreRequest, RestoreTarget, RestoreTargetCode, SnapshotQueryPage,
 };
+use kestic_i18n::codes::RestoreNoteCode;
 use kestic_test_support::tools::find_lock_file;
 use std::collections::BTreeMap;
 use std::fs;
@@ -181,8 +182,8 @@ fn ac_m4_05_8_only_the_selected_folder_is_restored() {
                 let written: Vec<String> = tree_contents(&target).into_keys().collect();
                 assert_eq!(
                     written,
-                    vec!["deep/y.txt".to_string(), "x.txt".to_string()],
-                    "(a) {}: only the files of docs/",
+                    vec!["docs/deep/y.txt".to_string(), "docs/x.txt".to_string()],
+                    "(a) {}: only the files of docs/, preserving docs/",
                     v.label
                 );
             });
@@ -945,9 +946,11 @@ fn restore_args(fx: &RestoreFixture, run_id: &str) -> Vec<String> {
 }
 
 /// AC-M4-05-18: each of the special names chosen alone and restored (a) brings exactly that one
-/// file; (b) a single chosen folder is its own folder `<snapshot>:<folder>` (literally) in the
-/// call, and (c) every chosen entry is its own `--include=<escaped>` argument (`\ * ? [`
-/// escaped, relative to the folder).
+/// file; (b) a single chosen folder into a new/chosen folder runs from its parent with escaped
+/// `--include=/<name>` (preserving the folder name at the target), while at the original location
+/// it is its own folder `<snapshot>:<folder>` (literally, without `--include`); and (c) every
+/// chosen entry is its own `--include=<escaped>` argument (`\ * ? [` escaped, relative to the
+/// folder).
 #[test]
 fn ac_m4_05_18_special_names_restore_exactly_the_chosen_file() {
     run_isolated_test(
@@ -1002,19 +1005,61 @@ fn ac_m4_05_18_special_names_restore_exactly_the_chosen_file() {
                         .expect("StartRestore");
                     let args = restore_args(fx, &run_id);
                     assert!(
-                        args.contains(&format!("{}:{}", fx.snapshot_id, fx.path("[dir]*"))),
-                        "(b) {}: folder literally in {args:?}",
+                        args.contains(&format!("{}:{}", fx.snapshot_id, fx.path(""))),
+                        "(b) {}: parent folder in {args:?}",
                         v.label
                     );
                     assert!(
-                        !args.iter().any(|a| a.starts_with("--include")),
-                        "(b) {}: no include for a single folder: {args:?}",
+                        args.contains(&"--include=/\\[dir]\\*".to_string()),
+                        "(b) {}: escaped include for single folder in {args:?}",
                         v.label
                     );
                     assert_eq!(
                         tree_contents(&target).keys().collect::<Vec<_>>(),
-                        vec!["inner.txt"],
-                        "(b) {}",
+                        vec!["[dir]*/inner.txt"],
+                        "(b) {} preserves folder name in new folder",
+                        v.label
+                    );
+
+                    // Original location keeps `<snapshot>:<folder>` literally without `--include`.
+                    let orig_inner = fx.src.join("[dir]*/inner.txt");
+                    fs::write(&orig_inner, "modified local").expect("modify inner.txt");
+                    let orig_target = RestoreTarget::Original {
+                        dir: fx.path("[dir]*"),
+                    };
+                    let (preview_id, _) = fx.preview(
+                        &["[dir]*"],
+                        Some(orig_target.clone()),
+                        RestoreOverwrite::Always,
+                    );
+                    let orig_run_id = fx
+                        .start_restore(
+                            &["[dir]*"],
+                            orig_target,
+                            RestoreOverwrite::Always,
+                            Some(&preview_id),
+                        )
+                        .expect("StartRestore original");
+                    let orig_args = restore_args(fx, &orig_run_id);
+                    assert!(
+                        orig_args.contains(&format!("{}:{}", fx.snapshot_id, fx.path("[dir]*"))),
+                        "(b) {}: literal folder at Original in {orig_args:?}",
+                        v.label
+                    );
+                    assert!(
+                        !orig_args.iter().any(|a| a.starts_with("--include")),
+                        "(b) {}: no include for single folder at Original: {orig_args:?}",
+                        v.label
+                    );
+                    assert_eq!(
+                        fs::read_to_string(&orig_inner).expect("read restored inner.txt"),
+                        "inner",
+                        "(b) {}: Original restores directly without doubling folder",
+                        v.label
+                    );
+                    assert!(
+                        !fx.src.join("[dir]*/[dir]*").exists(),
+                        "(b) {}: Original must not nest [dir]*/[dir]*",
                         v.label
                     );
                 },
@@ -2765,10 +2810,10 @@ fn m4_s05_new_folder_is_left_only_with_restored_files() {
 
             let home = std::path::PathBuf::from(std::env::var_os("HOME").expect("HOME"));
             let holder = home.join("Restored");
-            let (_, p) = fx.preview(&["empty"], None, RestoreOverwrite::Never);
+            let (_, p) = fx.preview(&["gone-1.txt", "gone-2.txt"], None, RestoreOverwrite::Never);
             let run_id = fx
                 .start_restore(
-                    &["empty"],
+                    &["gone-1.txt", "gone-2.txt"],
                     p.target.target.clone(),
                     RestoreOverwrite::Never,
                     None,
@@ -3727,6 +3772,228 @@ fn ac_m7_496_3_running_restore_detail_carries_target_dir() {
                 assert_eq!(done.run.status(), RunStatus::Ok, "restore completes");
                 fx.rig.daemon.stop();
             }
+        },
+    );
+}
+
+/// Verifies single-folder restore into a fresh or existing `NewFolder` (#578 (a)).
+fn verify_issue_578_new_and_existing_folder(fx: &RestoreFixture, label: &str) {
+    let single_new = fx.new_dir("single-new");
+    let run_single = fx
+        .start_restore(
+            &["docs"],
+            new_folder(&single_new),
+            RestoreOverwrite::Never,
+            None,
+        )
+        .expect("StartRestore single folder");
+    assert_eq!(fx.wait_run(&run_single).run.status(), RunStatus::Ok);
+    assert_eq!(
+        tree_contents(&single_new).keys().collect::<Vec<_>>(),
+        vec!["docs/deep/y.txt", "docs/x.txt"],
+        "(a) {label}: single folder in NewFolder preserves folder name"
+    );
+
+    let empty_target = fx.new_dir("single-empty");
+    let run_empty = fx
+        .start_restore(
+            &["empty"],
+            new_folder(&empty_target),
+            RestoreOverwrite::Never,
+            None,
+        )
+        .expect("StartRestore single empty folder");
+    assert_eq!(
+        fx.wait_run(&run_empty).run.status(),
+        RunStatus::Ok,
+        "(a) {label}: single empty folder in NewFolder succeeds"
+    );
+    assert!(
+        empty_target.join("empty").is_dir(),
+        "(a) {label}: empty folder name is created inside target"
+    );
+
+    let multi_new = fx.new_dir("multi-new");
+    let run_multi = fx
+        .start_restore(
+            &["a.txt", "docs"],
+            new_folder(&multi_new),
+            RestoreOverwrite::Never,
+            None,
+        )
+        .expect("StartRestore multi selection");
+    assert_eq!(fx.wait_run(&run_multi).run.status(), RunStatus::Ok);
+    assert_eq!(
+        tree_contents(&multi_new).keys().collect::<Vec<_>>(),
+        vec!["a.txt", "docs/deep/y.txt", "docs/x.txt"],
+        "(a) {label}: multi-item restore places docs/ at same relative depth"
+    );
+
+    let existing = fx.new_dir("existing-folder");
+    fs::create_dir_all(existing.join("docs")).expect("mkdir existing/docs");
+    fs::write(existing.join("x.txt"), "root unrelated").expect("write root x.txt");
+    fs::write(existing.join("docs/x.txt"), "existing docs x").expect("write existing docs/x.txt");
+    let (preview_id, preview) = fx.preview(
+        &["docs"],
+        Some(new_folder(&existing)),
+        RestoreOverwrite::Never,
+    );
+    assert_eq!(
+        preview.suggestion.original.mapped_dir.as_deref(),
+        Some(fx.path("docs").as_str()),
+        "(a) {label}: NewFolder preview still suggests <src>/docs as original location"
+    );
+    assert_eq!(
+        (
+            preview.new_files,
+            preview.overwritten_files,
+            preview.kept_files,
+            preview.identical_files
+        ),
+        (1, 0, 1, 0),
+        "(a) {label}: existing folder preview counts (new=1, kept=1): {preview:?}"
+    );
+    assert!(
+        preview
+            .notes
+            .contains(&RestoreNoteCode::FolderMetadataReset),
+        "(a) {label}: existing docs/ triggers folder_metadata_reset: {:?}",
+        preview.notes
+    );
+    let preview_paths: BTreeMap<String, RestoreOutcome> = preview
+        .entries
+        .items
+        .iter()
+        .map(|e| (e.path.clone(), e.outcome))
+        .collect();
+    let expected_docs_x = existing.join("docs/x.txt").to_string_lossy().into_owned();
+    let expected_docs_y = existing
+        .join("docs/deep/y.txt")
+        .to_string_lossy()
+        .into_owned();
+    assert_eq!(
+        preview_paths.get(&expected_docs_x),
+        Some(&RestoreOutcome::Kept),
+        "(a) {label}: preview path {expected_docs_x} in {preview_paths:?}"
+    );
+    assert_eq!(
+        preview_paths.get(&expected_docs_y),
+        Some(&RestoreOutcome::New),
+        "(a) {label}: preview path {expected_docs_y} in {preview_paths:?}"
+    );
+    let run_existing = fx
+        .start_restore(
+            &["docs"],
+            new_folder(&existing),
+            RestoreOverwrite::Never,
+            Some(&preview_id),
+        )
+        .expect("StartRestore existing folder");
+    assert_eq!(fx.wait_run(&run_existing).run.status(), RunStatus::Ok);
+    assert_eq!(
+        fs::read_to_string(existing.join("x.txt")).expect("read root x.txt"),
+        "root unrelated",
+        "(a) {label}: unrelated root x.txt must stay untouched"
+    );
+    assert_eq!(
+        fs::read_to_string(existing.join("docs/x.txt")).expect("read existing docs/x.txt"),
+        "existing docs x",
+        "(a) {label}: kept docs/x.txt unchanged with Never"
+    );
+    assert_eq!(
+        fs::read_to_string(existing.join("docs/deep/y.txt"))
+            .expect("read restored docs/deep/y.txt"),
+        "yy",
+        "(a) {label}: missing docs/deep/y.txt restored inside docs/"
+    );
+}
+
+/// Verifies single-folder original-location restore and unchanged whole-snapshot / single-file
+/// layouts (#578 (b), (c)).
+fn verify_issue_578_original_and_unchanged(fx: &RestoreFixture, label: &str) {
+    fs::write(fx.src.join("docs/x.txt"), "local modified").expect("modify docs/x.txt");
+    let orig_target = RestoreTarget::Original {
+        dir: fx.path("docs"),
+    };
+    let (orig_preview_id, orig_preview) = fx.preview(
+        &["docs"],
+        Some(orig_target.clone()),
+        RestoreOverwrite::Always,
+    );
+    assert_eq!(
+        (
+            orig_preview.new_files,
+            orig_preview.overwritten_files,
+            orig_preview.kept_files,
+            orig_preview.identical_files
+        ),
+        (0, 1, 0, 1),
+        "(b) {label}: Original preview counts: {orig_preview:?}"
+    );
+    let run_orig = fx
+        .start_restore(
+            &["docs"],
+            orig_target,
+            RestoreOverwrite::Always,
+            Some(&orig_preview_id),
+        )
+        .expect("StartRestore original");
+    assert_eq!(fx.wait_run(&run_orig).run.status(), RunStatus::Ok);
+    assert_eq!(
+        fs::read_to_string(fx.src.join("docs/x.txt")).expect("read restored original x.txt"),
+        "x",
+        "(b) {label}: Original restores directly into <src>/docs"
+    );
+    assert!(
+        !fx.src.join("docs/docs").exists(),
+        "(b) {label}: Original must not double folder name docs/docs"
+    );
+
+    let whole_target = fx.new_dir("whole-snapshot");
+    let run_whole = fx
+        .start_restore(
+            &[],
+            new_folder(&whole_target),
+            RestoreOverwrite::Never,
+            None,
+        )
+        .expect("StartRestore whole snapshot");
+    assert_eq!(fx.wait_run(&run_whole).run.status(), RunStatus::Ok);
+    assert_eq!(
+        tree_contents(&whole_target).keys().collect::<Vec<_>>(),
+        vec!["a.txt", "b.bin", "docs/deep/y.txt", "docs/x.txt"],
+        "(c) {label}: whole snapshot unpacks root cleanly"
+    );
+    let file_target = fx.new_dir("single-file");
+    let run_file = fx
+        .start_restore(
+            &["a.txt"],
+            new_folder(&file_target),
+            RestoreOverwrite::Never,
+            None,
+        )
+        .expect("StartRestore single file");
+    assert_eq!(fx.wait_run(&run_file).run.status(), RunStatus::Ok);
+    assert_eq!(
+        tree_contents(&file_target).keys().collect::<Vec<_>>(),
+        vec!["a.txt"],
+        "(c) {label}: single file restores at target root"
+    );
+}
+
+/// #578: restoring a single selected folder into a new/chosen folder preserves the folder name
+/// (`<target>/<folder>/...`) consistently with multi-selection, while original location restores
+/// directly into `<original-path>` and whole-snapshot / single-file restores remain unchanged.
+#[test]
+fn issue_578_single_folder_new_existing_and_original_layouts() {
+    run_isolated_test(
+        "issue_578_single_folder_new_existing_and_original_layouts",
+        "KESTIC_ISSUE_578_INNER",
+        |root| {
+            for_each_variant(root, "I578", small_tree, |fx, v| {
+                verify_issue_578_new_and_existing_folder(fx, v.label);
+                verify_issue_578_original_and_unchanged(fx, v.label);
+            });
         },
     );
 }

@@ -431,9 +431,10 @@ int kit_removable_media_checks(QQuickWindow* w, const QString& lang, const QStri
         row0 = lookup(w, "wizDestRemovableMedia_0");
         return dlg && dlg->property("opened").toBool() && row0 && row0->isVisible();
     }, 5000), "removable media dialog did not list drives");
-    CHECK(16166, m3::count_visible(w, "wizDestRemovableMedia_1") == 1
-        && m3::count_visible(w, "wizDestRemovableMedia_2") == 0,
-        "only the two removable drives are listed, internal drive excluded");
+    CHECK(16166, wait_until([&] {
+        return m3::count_visible(w, "wizDestRemovableMedia_1") == 1
+            && m3::count_visible(w, "wizDestRemovableMedia_2") == 0;
+    }, 5000), "only the two removable drives are listed, internal drive excluded");
     settle(w);
     CHECK_RC(shot(w, other_shot(out_path, "m6-kit-removable-media-", "m6-kit-media-dialog-"), 16167));
 

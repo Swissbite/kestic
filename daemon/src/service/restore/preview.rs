@@ -25,8 +25,8 @@ use kestic_core::restore::target::{
     lies_inside, original_location, preview_required, suggested_new_folder,
 };
 use kestic_core::restore::{
-    RestorePlan, RestoreTarget, folder_instead_of_large, folder_instead_of_unmatchable,
-    normalize_selection, resolve_plan,
+    RestorePlan, RestoreTarget, RestoreTargetKind, folder_instead_of_large,
+    folder_instead_of_unmatchable, normalize_selection, resolve_plan,
 };
 use kestic_core::schedule::scheduler::{TimezoneSpec, to_local_offset};
 use kestic_core::snapshot::ls::{normalize_snapshot_path, validate_snapshot_id};
@@ -272,11 +272,27 @@ pub(super) fn execute_restore_preview(
     cancel: Option<&CancelHandle>,
     limit_bytes: u64,
 ) -> Result<HeldPreview, BackupRunError> {
-    let (snapshot, plan) = resolve_plan(access, &params.snapshot_id, &params.selection, cancel)?;
+    let target_kind = params
+        .target
+        .as_ref()
+        .map_or(RestoreTargetKind::NewFolder, RestoreTarget::kind);
+    let resolved = resolve_plan(
+        access,
+        &params.snapshot_id,
+        &params.selection,
+        target_kind,
+        cancel,
+    )?;
+    let snapshot = resolved.snapshot;
+    let plan = resolved.plan;
     let new_folder = ctx.suggestion(&snapshot);
     let suggestion = RestoreSuggestionDto {
         new_folder: new_folder.to_string_lossy().into_owned(),
-        original: original_location(&plan.folder, &snapshot, current_home_dir().as_deref()),
+        original: original_location(
+            &resolved.original_folder,
+            &snapshot,
+            current_home_dir().as_deref(),
+        ),
     };
     let target = params
         .target

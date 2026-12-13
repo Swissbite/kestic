@@ -14,9 +14,9 @@ use kestic_core::restore::target::{
     FolderWords, SuggestionInput, new_folder_name, original_location, suggested_new_folder,
 };
 use kestic_core::restore::{
-    EntryKind, ProbeCollector, RestoreCall, escape_glob, folder_instead_of_unmatchable,
-    normalize_selection, plan_restore, probe_path, restore_args, selection_is_whole_folder,
-    selection_with_folders_instead, top_folder_seen_from,
+    EntryKind, ProbeCollector, RestoreCall, RestoreTargetKind, escape_glob,
+    folder_instead_of_unmatchable, normalize_selection, plan_restore, probe_path, restore_args,
+    selection_is_whole_folder, selection_with_folders_instead, top_folder_seen_from,
 };
 use kestic_core::run::history::RunHistory;
 use kestic_core::snapshot::ResticSnapshot;
@@ -40,8 +40,13 @@ fn sel(paths: &[&str]) -> Vec<String> {
 /// restic's implicit default `always`, and (c) carries neither `--sparse` nor `--verify`.
 #[test]
 fn ac_m4_05_6_every_restore_call_names_the_overwrite_mode() {
-    let plan =
-        plan_restore(snapshot_id(), &sel(&["/home/u/a.txt"]), EntryKind::Other).expect("plan");
+    let plan = plan_restore(
+        snapshot_id(),
+        &sel(&["/home/u/a.txt"]),
+        EntryKind::Other,
+        RestoreTargetKind::NewFolder,
+    )
+    .expect("plan");
     for mode in RestoreOverwrite::ALL {
         for call in [RestoreCall::DryRun, RestoreCall::Run] {
             let args = restore_args(&plan, Path::new("/t"), mode, call);
@@ -213,33 +218,134 @@ fn root_snapshot() -> ResticSnapshot {
     serde_json::from_str(&raw).expect("snapshot json")
 }
 
-/// AC-M4-05-17 (unit part): (b) every restore runs as `<snapshot>:<common folder of the
-/// selection>` (a single chosen folder is its own), and (c) `--target` is the new or chosen
-/// folder, at the original location the folder of the selection, never `/`, also for a snapshot
-/// of `/` (JSON fixture).
-#[test]
-fn ac_m4_05_17_restore_runs_from_the_common_folder_never_into_root() {
-    let several = sel(&["/home/u/docs/a.txt", "/home/u/docs/sub/b.txt", "/home/u/x"]);
-    assert_eq!(probe_path(&several), "/home/u", "(b) probe of several");
-    let plan = plan_restore(snapshot_id(), &several, EntryKind::Dir).expect("plan");
-    assert_eq!(plan.folder, "/home/u", "(b) common folder");
-    let folder =
-        plan_restore(snapshot_id(), &sel(&["/home/u/docs"]), EntryKind::Dir).expect("plan");
-    assert_eq!(folder.folder, "/home/u/docs", "(b) a folder is its own");
-    assert!(folder.includes.is_empty(), "(b) no include for a folder");
-    let args = restore_args(
-        &folder,
+fn assert_single_folder_and_unchanged_variants() {
+    let folder_new = plan_restore(
+        snapshot_id(),
+        &sel(&["/home/u/docs"]),
+        EntryKind::Dir,
+        RestoreTargetKind::NewFolder,
+    )
+    .expect("plan");
+    assert_eq!(
+        folder_new.folder, "/home/u",
+        "(b) single folder for NewFolder uses parent"
+    );
+    assert_eq!(
+        folder_new.includes,
+        vec!["--include=/docs".to_string()],
+        "(b) single folder for NewFolder uses include"
+    );
+    let args_new = restore_args(
+        &folder_new,
         Path::new("/new"),
         RestoreOverwrite::Never,
         RestoreCall::Run,
     );
-    assert!(args.contains(&format!("{ID}:/home/u/docs")), "(b) {args:?}");
-    let target = args
+    assert!(
+        args_new.contains(&format!("{ID}:/home/u")),
+        "(b) {args_new:?}"
+    );
+    assert!(
+        args_new.contains(&"--include=/docs".to_string()),
+        "(b) {args_new:?}"
+    );
+    let target_new = args_new
         .iter()
         .position(|a| a == "--target")
-        .and_then(|i| args.get(i + 1));
-    assert_eq!(target.map(String::as_str), Some("/new"), "(c) new folder");
+        .and_then(|i| args_new.get(i + 1));
+    assert_eq!(
+        target_new.map(String::as_str),
+        Some("/new"),
+        "(c) new folder"
+    );
 
+    let folder_orig = plan_restore(
+        snapshot_id(),
+        &sel(&["/home/u/docs"]),
+        EntryKind::Dir,
+        RestoreTargetKind::Original,
+    )
+    .expect("plan");
+    assert_eq!(
+        folder_orig.folder, "/home/u/docs",
+        "(b) single folder for Original is its own"
+    );
+    assert!(
+        folder_orig.includes.is_empty(),
+        "(b) no include for single folder at Original"
+    );
+    let args_orig = restore_args(
+        &folder_orig,
+        Path::new("/home/u/docs"),
+        RestoreOverwrite::Never,
+        RestoreCall::Run,
+    );
+    assert!(
+        args_orig.contains(&format!("{ID}:/home/u/docs")),
+        "(b) {args_orig:?}"
+    );
+    assert!(
+        !args_orig.iter().any(|a| a.starts_with("--include")),
+        "(b) no include at Original: {args_orig:?}"
+    );
+    let target_orig = args_orig
+        .iter()
+        .position(|a| a == "--target")
+        .and_then(|i| args_orig.get(i + 1));
+    assert_eq!(
+        target_orig.map(String::as_str),
+        Some("/home/u/docs"),
+        "(c) original folder"
+    );
+
+    let file_new = plan_restore(
+        snapshot_id(),
+        &sel(&["/home/u/a.txt"]),
+        EntryKind::Other,
+        RestoreTargetKind::NewFolder,
+    )
+    .expect("plan");
+    let file_orig = plan_restore(
+        snapshot_id(),
+        &sel(&["/home/u/a.txt"]),
+        EntryKind::Other,
+        RestoreTargetKind::Original,
+    )
+    .expect("plan");
+    assert_eq!(file_new.folder, "/home/u", "(c) single file uses parent");
+    assert_eq!(
+        file_new.includes,
+        vec!["--include=/a.txt".to_string()],
+        "(c) single file include"
+    );
+    assert_eq!(
+        file_orig, file_new,
+        "(c) single file unchanged for Original"
+    );
+
+    let whole_new = plan_restore(
+        snapshot_id(),
+        &[],
+        EntryKind::Dir,
+        RestoreTargetKind::NewFolder,
+    )
+    .expect("plan");
+    let whole_orig = plan_restore(
+        snapshot_id(),
+        &[],
+        EntryKind::Dir,
+        RestoreTargetKind::Original,
+    )
+    .expect("plan");
+    assert_eq!(whole_new.folder, "/", "(c) whole snapshot root");
+    assert!(
+        whole_new.includes.is_empty(),
+        "(c) whole snapshot no include"
+    );
+    assert_eq!(whole_orig, whole_new, "(c) whole snapshot unchanged");
+}
+
+fn assert_root_snapshot_and_top_level_folders() {
     let snapshot = root_snapshot();
     let mut probe = ProbeCollector::new("/");
     probe.push_line(
@@ -249,8 +355,39 @@ fn ac_m4_05_17_restore_runs_from_the_common_folder_never_into_root() {
         .expect("json"),
     );
     assert_eq!(probe.finish().1, EntryKind::Dir, "(c) `/` always exists");
+    let etc_new = plan_restore(
+        snapshot_id(),
+        &sel(&["/etc"]),
+        EntryKind::Dir,
+        RestoreTargetKind::NewFolder,
+    )
+    .expect("plan");
+    assert_eq!(etc_new.folder, "/", "(c) top-level folder NewFolder uses /");
+    assert_eq!(
+        etc_new.includes,
+        vec!["--include=/etc".to_string()],
+        "(c) top-level folder NewFolder include"
+    );
+    let etc_orig = plan_restore(
+        snapshot_id(),
+        &sel(&["/etc"]),
+        EntryKind::Dir,
+        RestoreTargetKind::Original,
+    )
+    .expect("plan");
+    assert_eq!(etc_orig.folder, "/etc", "(c) top-level folder Original");
+    assert!(
+        etc_orig.includes.is_empty(),
+        "(c) top-level folder Original no include"
+    );
     let across = sel(&["/etc/x", "/home/u/y"]);
-    let plan = plan_restore(snapshot_id(), &across, EntryKind::Dir).expect("plan");
+    let plan = plan_restore(
+        snapshot_id(),
+        &across,
+        EntryKind::Dir,
+        RestoreTargetKind::NewFolder,
+    )
+    .expect("plan");
     assert_eq!(plan.folder, "/", "(c) common folder of top-level entries");
     let original = original_location(&plan.folder, &snapshot, None);
     assert!(original.needs_user_choice, "(c) `/` needs a chosen folder");
@@ -263,8 +400,42 @@ fn ac_m4_05_17_restore_runs_from_the_common_folder_never_into_root() {
     );
 }
 
+/// AC-M4-05-17 (unit part): (b) every restore runs as `<snapshot>:<common folder of the
+/// selection>` (a single chosen folder at the original location is its own without `--include`,
+/// while into a new or chosen folder it uses its parent folder with escaped `--include=/<name>`),
+/// and (c) `--target` is the new or chosen folder, at the original location the folder of the
+/// selection, never `/`, also for a snapshot of `/` (JSON fixture).
+#[test]
+fn ac_m4_05_17_restore_runs_from_the_common_folder_never_into_root() {
+    let several = sel(&["/home/u/docs/a.txt", "/home/u/docs/sub/b.txt", "/home/u/x"]);
+    assert_eq!(probe_path(&several), "/home/u", "(b) probe of several");
+    let plan = plan_restore(
+        snapshot_id(),
+        &several,
+        EntryKind::Dir,
+        RestoreTargetKind::NewFolder,
+    )
+    .expect("plan");
+    assert_eq!(plan.folder, "/home/u", "(b) common folder");
+    let plan_several_orig = plan_restore(
+        snapshot_id(),
+        &several,
+        EntryKind::Dir,
+        RestoreTargetKind::Original,
+    )
+    .expect("plan");
+    assert_eq!(
+        plan_several_orig, plan,
+        "(b) multi-selection is unchanged for Original"
+    );
+    assert_single_folder_and_unchanged_variants();
+    assert_root_snapshot_and_top_level_folders();
+}
+
 /// AC-M4-05-18 (unit part): `escape_glob` escapes `\`, `*`, `?` and `[` with `\` and leaves
-/// everything else (spaces, umlauts, line breaks, leading `-`, `]`) alone.
+/// everything else (spaces, umlauts, line breaks, leading `-`, `]`) alone; a single selected
+/// folder uses its parent + escaped `--include=/<name>` for `NewFolder` and its own literal path
+/// without `--include` for `Original`.
 #[test]
 fn ac_m4_05_18_escape_glob_escapes_glob_characters_only() {
     assert_eq!(escape_glob("[x].txt"), "\\[x].txt");
@@ -272,9 +443,40 @@ fn ac_m4_05_18_escape_glob_escapes_glob_characters_only() {
     assert_eq!(escape_glob("back\\slash"), "back\\\\slash");
     assert_eq!(escape_glob("-dash"), "-dash");
     assert_eq!(escape_glob("new\nline ü.txt"), "new\nline ü.txt");
-    let plan = plan_restore(snapshot_id(), &sel(&["/d/[x].txt"]), EntryKind::Other).expect("plan");
+    let plan = plan_restore(
+        snapshot_id(),
+        &sel(&["/d/[x].txt"]),
+        EntryKind::Other,
+        RestoreTargetKind::NewFolder,
+    )
+    .expect("plan");
     assert_eq!(plan.folder, "/d");
     assert_eq!(plan.includes, vec!["--include=/\\[x].txt".to_string()]);
+    let dir_new = plan_restore(
+        snapshot_id(),
+        &sel(&["/d/[dir]*"]),
+        EntryKind::Dir,
+        RestoreTargetKind::NewFolder,
+    )
+    .expect("plan");
+    assert_eq!(dir_new.folder, "/d", "(b) single folder NewFolder parent");
+    assert_eq!(
+        dir_new.includes,
+        vec!["--include=/\\[dir]\\*".to_string()],
+        "(b) single folder NewFolder escaped include"
+    );
+    let dir_orig = plan_restore(
+        snapshot_id(),
+        &sel(&["/d/[dir]*"]),
+        EntryKind::Dir,
+        RestoreTargetKind::Original,
+    )
+    .expect("plan");
+    assert_eq!(dir_orig.folder, "/d/[dir]*", "(b) single folder Original");
+    assert!(
+        dir_orig.includes.is_empty(),
+        "(b) single folder Original has no include"
+    );
 }
 
 /// AC-M4-05-22 (b, c): «outdated» means older than the newest version the tests run against,
