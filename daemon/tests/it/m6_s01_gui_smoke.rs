@@ -555,3 +555,69 @@ fn ac_m6_01_16_source_step_excludes_own_and_warns_other_repo_gui_smoke() {
         },
     );
 }
+
+/// AC-M6-01-14 (b), AC-M8-549-4: `NewBackupWizard` native multi-folder picker
+/// (`ExcludeFolderPickerDialog`) opened from `wizExcludeAddFolderButton` navigates into a
+/// subfolder via keyboard, selects it with `Space`, and adds it to the wizard exclude list.
+#[test]
+fn issue_549_wizard_exclude_picker_gui_smoke() {
+    run_isolated_test(
+        "issue_549_wizard_exclude_picker_gui_smoke",
+        "KESTIC_M6_S01_WIZ_PICKER_INNER",
+        |root| {
+            let home = root.join("home");
+            let xdg_cfg = root.join("xdg-config");
+            let repo = root.join("repo");
+            fs::create_dir_all(home.join("Downloads")).expect("Downloads");
+            fs::create_dir_all(home.join("Projects/sub1")).expect("Projects/sub1");
+            fs::create_dir_all(&xdg_cfg).expect("xdg_cfg");
+            fs::create_dir_all(&repo).expect("repo");
+            fs::write(
+                xdg_cfg.join("user-dirs.dirs"),
+                "XDG_DOWNLOAD_DIR=\"$HOME/Downloads\"\n",
+            )
+            .expect("user-dirs.dirs");
+
+            let _fakes = StdFakes::start();
+            let rig = M3Rig::start_on(
+                root,
+                &latest_variant(),
+                "",
+                KESTIC_BUS_NAME,
+                datetime!(2026-12-05 10:00:00 UTC),
+                |o| o.enable_scheduler = false,
+            );
+            let home_str = home.to_string_lossy().into_owned();
+            let cfg_str = xdg_cfg.to_string_lossy().into_owned();
+            let repo_str = repo.to_string_lossy().into_owned();
+            let pw = strong_password();
+
+            let iso = kestic_test_support::gui::IsolatedEnv::adopt(root);
+            let dbus_addr =
+                std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
+            let ctx = kestic_test_support::gui::SmokeContext {
+                kestic_bin: &common::find_kestic_binary(),
+                iso: &iso,
+                dbus_addr: &dbus_addr,
+            };
+            for (layout, lang) in [("wide", "en"), ("narrow", "de")] {
+                ctx.run_ephemeral_with_env(
+                    "m6-kit-s01-ux-refinements",
+                    layout,
+                    lang,
+                    &[],
+                    &[
+                        ("HOME", &home_str),
+                        ("XDG_CONFIG_HOME", &cfg_str),
+                        ("KESTIC_SMOKE_DEST_NAME", "Wizard Picker Vault"),
+                        ("KESTIC_SMOKE_FOLDER", &repo_str),
+                        ("KESTIC_SMOKE_NEW_PASSWORD", &pw),
+                        ("KESTIC_SMOKE_WIZ_PICKER", "1"),
+                    ],
+                );
+            }
+
+            rig.daemon.stop();
+        },
+    );
+}

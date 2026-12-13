@@ -5,9 +5,10 @@
 //! each rule reaches, on a compressed time axis with «now» at the right edge (x = 1).
 
 use crate::backup::ForgetPreviewResult;
-use crate::retention::sim::{RetentionRule, apply_policy, daily_backups};
+use crate::retention::sim::{RetentionRule, apply_policy, schedule_backups};
 use crate::retention::{ForgetReason, KeepCount, RetentionPeriod, RetentionPolicy};
 use crate::schedule::scheduler::TimezoneSpec;
+use crate::schedule::types::Schedule;
 use jiff::{Span, Timestamp, ZonedDateTime};
 use time::OffsetDateTime;
 
@@ -110,13 +111,19 @@ pub fn example_timeline(
     now: OffsetDateTime,
     tz: &TimezoneSpec,
 ) -> Timeline {
+    example_timeline_for_schedule(policy, &Schedule::default_scheduled(), now, tz)
+}
+
+/// The timeline of `policy` on `schedule` over two years up to `now`, in the time zone `tz`.
+/// Only the snapshots that stay are on it.
+pub fn example_timeline_for_schedule(
+    policy: &RetentionPolicy,
+    schedule: &Schedule,
+    now: OffsetDateTime,
+    tz: &TimezoneSpec,
+) -> Timeline {
     let now = to_zoned(now, tz);
-    let days = now
-        .checked_sub(Span::new().years(EXAMPLE_YEARS))
-        .ok()
-        .and_then(|start| (now.date() - start.date()).get_days().try_into().ok())
-        .unwrap_or(730);
-    let entries = apply_policy(&daily_backups(&now, days), policy)
+    let entries = apply_policy(&schedule_backups(&now, EXAMPLE_YEARS, schedule), policy)
         .into_iter()
         .filter(|s| s.keep)
         .map(|s| Entry {

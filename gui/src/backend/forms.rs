@@ -22,7 +22,7 @@ use kestic_core::model::{
 };
 use kestic_core::mount::current_home_dir;
 use kestic_core::retention::form::RetentionForm;
-use kestic_core::retention::timeline::{example_timeline, preview_timeline};
+use kestic_core::retention::timeline::{example_timeline_for_schedule, preview_timeline};
 use kestic_core::schedule::form::ScheduleForm;
 use kestic_core::schedule::scheduler::TimezoneSpec;
 use kestic_core::sync::LockUnpoisoned;
@@ -83,12 +83,26 @@ impl qobject::KesticApp {
         }
     }
 
-    /// The timeline of the rules `policy_json` on one backup a day over two years, as the
+    /// The timeline of the rules `policy_json` on `schedule_json` over two years, as the
     /// retention page draws it.
-    pub(super) fn retention_timeline_example(&self, policy_json: &QString) -> QString {
+    pub(super) fn retention_timeline_example(
+        &self,
+        policy_json: &QString,
+        schedule_json: &QString,
+    ) -> QString {
         let policy = saved_policy(policy_json);
-        let timeline = example_timeline(&policy, cached_daemon_now(), &TimezoneSpec::System);
-        to_qml(&timeline_view(&timeline, &policy, TimelineSource::Example))
+        let schedule = saved_schedule(schedule_json);
+        let timeline = example_timeline_for_schedule(
+            &policy,
+            &schedule,
+            cached_daemon_now(),
+            &TimezoneSpec::System,
+        );
+        to_qml(&timeline_view(
+            &timeline,
+            &policy,
+            TimelineSource::Example(&schedule),
+        ))
     }
 
     /// The timeline of a retention preview: its rows `snapshots_json` (time, action and reasons

@@ -722,7 +722,7 @@ void install_m1_smoke_check(
 
             const bool de = lang == QLatin1String("de");
             const QString overview_label = de ? QStringLiteral("Übersicht") : QStringLiteral("Overview");
-            const QString restore_label = de ? QStringLiteral("Wiederherstellen") : QStringLiteral("Restore");
+            const QString restore_label = QStringLiteral("Snapshots");
             const QStringList required_tabs = de
                 ? QStringList {
                     overview_label,
@@ -836,8 +836,16 @@ void install_m1_smoke_check(
                     run_m6_smoke_scenario(d.window, d.backend, d.warnings, d.scen, d.out_path, d.lang, d.since_load_ms);
                     d.finished = true;
                 } },
+                { "m7-s579-", [](const DispatchCtx& d) {
+                    run_m6_smoke_scenario(d.window, d.backend, d.warnings, d.scen, d.out_path, d.lang, d.since_load_ms);
+                    d.finished = true;
+                } },
                 { "m7-", [](const DispatchCtx& d) {
                     run_m3_smoke_scenario(d.engine, d.window, d.backend, d.warnings, d.scen, d.out_path, d.lang);
+                    d.finished = true;
+                } },
+                { "m8-", [](const DispatchCtx& d) {
+                    run_m6_smoke_scenario(d.window, d.backend, d.warnings, d.scen, d.out_path, d.lang, d.since_load_ms);
                     d.finished = true;
                 } },
                 { "blocking-", [](const DispatchCtx& d) {

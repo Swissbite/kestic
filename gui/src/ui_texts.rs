@@ -81,12 +81,13 @@ gui_texts! {
     AddNewDestinationEllipsis = "add_new_destination_ellipsis" => i18n_noop("Add New Destination…"),
     ChooseSourceFolderTitle = "choose_source_folder_title" => i18n_noop("Choose Source Folder"),
     ChooseSourceFolder = "choose_source_folder" => i18n_noop("Choose source folder"),
+    ClearSelection = "clear_selection" => i18n_noop("Clear Selection"),
     TakeBackupsOver = "take_backups_over" => i18n_noop("Take Backups Over"),
 
     // Areas and sections
     AboutKestic = "about_kestic" => i18n_noop("About Kestic"),
     Overview = "overview" => i18n_noop("Overview"),
-    Restore = "restore" => i18n_noop("Restore"),
+    Snapshots = "snapshots" => i18n_noop("Snapshots"),
     RestoreEllipsis = "restore_ellipsis" => i18n_noop("Restore…"),
     Backups = "backups" => i18n_noop("Backups"),
     Destinations = "destinations" => i18n_noop("Destinations"),
@@ -197,6 +198,8 @@ gui_texts! {
     EarlierSnapshotsOn = "earlier_snapshots_on" => i18n_noop("Earlier snapshots on ‘%1’"),
     Loading = "loading" => i18n_noop("Loading…"),
     LoadingSnapshots = "loading_snapshots" => i18n_noop("Loading snapshots…"),
+    CheckOtherSnapshots = "check_other_snapshots" => i18n_noop("Check destinations for other snapshots"),
+    CheckOtherSnapshotsSubtitle = "check_other_snapshots_subtitle" => i18n_noop("Unassigned, orphaned, or other computers’ backups"),
     NoEntriesMatchFilter = "no_entries_match_filter" => i18n_noop("No entries match the filter."),
     NoSnapshotsYet = "no_snapshots_yet" => i18n_noop("No snapshots yet. The first backup is still pending."),
 

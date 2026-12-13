@@ -108,7 +108,37 @@ Kirigami.ApplicationWindow {
     property alias nextTriggerItem: focusManager.nextTriggerItem
     property alias breadcrumbRevision: focusManager.breadcrumbRevision
 
-    onNarrowModeChanged: focusManager.updatePageStackViewportAndFocusability()
+    onNarrowModeChanged: {
+        if (narrowMode) {
+            var top = pageStack.depth === 2 ? pageStack.lastItem : null;
+            if (top && top.objectName === "restorePlaceholderPage") {
+                removeTopPageFromStack();
+            }
+        } else if (activeTab === 4 && pageStack.depth === 1) {
+            var list = pageStack.get(0);
+            var cnt = restoreBackupsModelRef.rowCount(restoreBackupsModelRef.index(-1, -1));
+            if (list && list.objectName === "restorePage") {
+                if (list.selectedBackupId !== "") {
+                    pageStack.push(restoreSnapshotsComponent.createObject(pageStack, {
+                        backupId: list.selectedBackupId,
+                        backupName: backupNameOf(list.selectedBackupId)
+                    }));
+                    pageStack.currentIndex = 0;
+                } else if (list.selectedGroup !== "") {
+                    pageStack.push(restoreSnapshotsComponent.createObject(pageStack, {
+                        backupId: "",
+                        group: list.selectedGroup,
+                        backupName: list.selectedGroupTitle
+                    }));
+                    pageStack.currentIndex = 0;
+                } else if (cnt >= 2) {
+                    pageStack.push(restorePlaceholderComponent.createObject(pageStack, {}));
+                    pageStack.currentIndex = 0;
+                }
+            }
+        }
+        focusManager.updatePageStackViewportAndFocusability();
+    }
 
     function clearSavedFocus() { focusManager.clearSavedFocus(); }
     function saveFocusForDepth(depth, item) { focusManager.saveFocusForDepth(depth, item); }
@@ -124,7 +154,8 @@ Kirigami.ApplicationWindow {
     function findActionButton(item, act) { return focusManager.findActionButton(item, act); }
     function focusPageContent(pageItem, preferSelection) { focusManager.focusPageContent(pageItem, preferSelection); }
     function pushSubPageAtDepth(pageObj, targetDepth) { focusManager.pushSubPageAtDepth(pageObj, targetDepth); }
-    function popSubPage() { focusManager.popSubPage(); }
+    function popSubPage() { focusManager.popSubPage(false); }
+    function popSubPageWithoutFocusRestore() { focusManager.popSubPage(true); }
     function replaceRootPage(pageObj) { focusManager.replaceRootPage(pageObj); }
 
     // Daemon calls that QML waits for: request id → what to do with the answer.
@@ -241,6 +272,7 @@ Kirigami.ApplicationWindow {
     }
 
     function openRestoreSnapshots(backupId) { router.openRestoreSnapshots(backupId); }
+    function openBackupSnapshotBrowser(backupId, snapMeta) { router.openBackupSnapshotBrowser(backupId, snapMeta); }
     function openRestoreGroup(group, name) { router.openRestoreGroup(group, name); }
     function showRestoreSnapshots(backupId, group, title) { router.showRestoreSnapshots(backupId, group, title); }
     function openSnapshotBrowser(destinationId, snapshotId) { router.openSnapshotBrowser(destinationId, snapshotId); }
@@ -514,7 +546,7 @@ Kirigami.ApplicationWindow {
             readonly property int tabIndex: 4
             objectName: "restoreTabAction"
             icon.name: "document-revert-symbolic"
-            text: Texts.label("restore")
+            text: Texts.label("snapshots")
             checked: root.activeTab === 4
             onTriggered: root.switchTab(4)
         },
@@ -654,6 +686,7 @@ Kirigami.ApplicationWindow {
         pages: ({
             overviewPage: overviewPageComponent,
             restorePage: restorePageComponent,
+            restorePlaceholder: restorePlaceholderComponent,
             restoreSnapshots: restoreSnapshotsComponent,
             restoreCompare: restoreCompareComponent,
             restoreSearch: restoreSearchComponent,
@@ -697,6 +730,11 @@ Kirigami.ApplicationWindow {
             restoreBackupsModel: root.restoreBackupsModelRef
             restoreGroupsModel: root.restoreGroupsModelRef
         }
+    }
+
+    Component {
+        id: restorePlaceholderComponent
+        RestorePlaceholderPage {}
     }
 
     Component {

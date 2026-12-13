@@ -1,0 +1,79 @@
+# SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+# SPDX-License-Identifier: BSD-2-Clause
+
+name: Bug report
+description: Report unexpected behavior or a problem in Kestic.
+title: "[Bug]: "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting an issue. Checking the [Troubleshooting guide](https://swissbite.github.io/kestic/docs/troubleshooting/) first may help resolve common destination or connection errors right away.
+        If you attach a bundle from **☰ → Export Diagnostics…**, passwords and access tokens are redacted automatically, while file paths and hostnames can still appear — please review the archive before uploading.
+
+  - type: textarea
+    id: what_happened
+    attributes:
+      label: What happened?
+      description: Describe the unexpected behavior and what you expected to see instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: How can the issue be reproduced?
+      placeholder: |
+        1. Open ...
+        2. Click ...
+        3. Observe ...
+    validations:
+      required: true
+
+  - type: input
+    id: kestic_version
+    attributes:
+      label: Kestic version
+      description: Shown in ☰ → About Kestic or via `kestic --version`.
+      placeholder: e.g. 0.7.1
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Operating system & desktop
+      description: Your distribution and desktop environment / Plasma version.
+      placeholder: e.g. TUXEDO OS 24.04, KDE Plasma 6.6
+    validations:
+      required: true
+
+  - type: input
+    id: restic_version
+    attributes:
+      label: restic version
+      description: Shown in Configure Kestic → restic, or via `restic version`.
+      placeholder: e.g. 0.20.0
+
+  - type: dropdown
+    id: destination_type
+    attributes:
+      label: Destination type
+      description: Which kind of destination is affected (if applicable)?
+      options:
+        - Other / not applicable
+        - Local folder or external drive
+        - SFTP (SSH)
+        - REST server
+        - S3 / cloud storage
+        - rclone remote
+
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Logs or diagnostics
+      description: Optional output from History → Log or a reviewed diagnostics bundle.
+      render: text

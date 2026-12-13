@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
+import { collectDocOutline } from "../docs-markdown.ts";
 import { compileDocsNavScript } from "./compile-docs-nav.ts";
 
 class MockClassList {
@@ -47,6 +48,18 @@ class MockElement {
     return this.attrs.get("href") ?? "";
   }
 
+  get open(): boolean {
+    return this.hasAttribute("open");
+  }
+
+  set open(value: boolean) {
+    if (value) {
+      this.setAttribute("open", "");
+    } else {
+      this.removeAttribute("open");
+    }
+  }
+
   get isConnected(): boolean {
     let cur: MockElement | null = this;
     while (cur.parent !== null) cur = cur.parent;
@@ -86,6 +99,11 @@ class MockElement {
   setAttribute(k: string, v: string): void {
     this.attrs.set(k, v);
     if (k === "id") this.id = v;
+    if (k === "class") {
+      for (const token of v.split(/\s+/).filter(Boolean)) {
+        this.classList.add(token);
+      }
+    }
   }
 
   getAttribute(k: string): string | null {
@@ -129,8 +147,20 @@ class MockElement {
   matchesSelector(sel: string): boolean {
     if (sel === "#main") return this.id === "main";
     if (sel === ".sidebar") return this.attrs.get("class")?.split(" ").includes("sidebar") ?? false;
-    if (sel === ".sidebar-toc" || sel === "ul.sidebar-toc") {
-      return this.attrs.get("class")?.split(" ").includes("sidebar-toc") ?? false;
+    if (sel === ".sidebar-drawer") {
+      return this.attrs.get("class")?.split(" ").includes("sidebar-drawer") ?? false;
+    }
+    if (sel === ".page-toc" || sel === "aside.page-toc") {
+      return this.attrs.get("class")?.split(" ").includes("page-toc") ?? false;
+    }
+    if (sel === ".page-toc-drawer") {
+      return this.attrs.get("class")?.split(" ").includes("page-toc-drawer") ?? false;
+    }
+    if (sel === ".page-toc-heading") {
+      return this.attrs.get("class")?.split(" ").includes("page-toc-heading") ?? false;
+    }
+    if (sel === ".page-toc-list" || sel === "ul.page-toc-list") {
+      return this.attrs.get("class")?.split(" ").includes("page-toc-list") ?? false;
     }
     if (sel === "a[href]") return this.tagName === "A" && this.attrs.has("href");
     if (sel === ".topbar a.brand[href]") {
@@ -145,11 +175,11 @@ class MockElement {
     if (sel === "a[aria-current='page']") {
       return this.tagName === "A" && this.attrs.get("aria-current") === "page";
     }
-    if (sel === ".sidebar-toc a[href^='#']") {
+    if (sel === ".page-toc-list a[href^='#']") {
       return (
         this.tagName === "A" &&
         (this.attrs.get("href")?.startsWith("#") ?? false) &&
-        this.closest(".sidebar-toc") !== null
+        this.closest(".page-toc-list") !== null
       );
     }
     if (sel === ".nav-group > ul > li > a[href]") {
@@ -219,6 +249,7 @@ function buildPageDom(opts: {
   html: MockElement;
   sidebar: MockElement;
   main: MockElement;
+  pageToc: MockElement | null;
   brand: MockElement;
   pageLinks: MockElement[];
 } {
@@ -231,6 +262,7 @@ function buildPageDom(opts: {
   });
   topbar.append(brand);
   const sidebar = new MockElement("nav", { class: "sidebar" });
+  const sidebarDrawer = new MockElement("details", { class: "sidebar-drawer", open: "" });
   const group = new MockElement("div", { class: "nav-group" });
   const ul = new MockElement("ul");
   const pageLinks: MockElement[] = [];
@@ -242,31 +274,41 @@ function buildPageDom(opts: {
       ...(i === opts.activeIdx ? { "aria-current": "page" } : {}),
     });
     li.append(a);
-    if (i === opts.activeIdx && opts.headings.length > 0) {
-      const toc = new MockElement("ul", { class: "sidebar-toc" });
-      for (const h of opts.headings) {
-        const tocLi = new MockElement("li");
-        tocLi.append(new MockElement("a", { href: `#${h}` }));
-        toc.append(tocLi);
-      }
-      li.append(toc);
-    }
     ul.append(li);
     pageLinks.push(a);
   }
   group.append(ul);
-  sidebar.append(group);
+  sidebarDrawer.append(group);
+  sidebar.append(sidebarDrawer);
 
   const main = new MockElement("main", { id: "main" });
   for (const h of opts.headings) {
     main.append(new MockElement("h2", { id: h }));
   }
-  body.append(topbar, sidebar, main);
+
+  let pageToc: MockElement | null = null;
+  if (opts.headings.length > 0) {
+    pageToc = new MockElement("aside", { class: "page-toc", "aria-label": "On this page" });
+    const drawer = new MockElement("details", { class: "page-toc-drawer", open: "" });
+    const summary = new MockElement("summary", { class: "page-toc-heading" });
+    summary.textContent = "On this page";
+    const tocList = new MockElement("ul", { class: "page-toc-list" });
+    for (const h of opts.headings) {
+      const tocLi = new MockElement("li");
+      tocLi.append(new MockElement("a", { href: `#${h}` }));
+      tocList.append(tocLi);
+    }
+    drawer.append(summary, tocList);
+    pageToc.append(drawer);
+    body.append(topbar, sidebar, main, pageToc);
+  } else {
+    body.append(topbar, sidebar, main);
+  }
   html.append(body);
-  return { html, sidebar, main, brand, pageLinks };
+  return { html, sidebar, main, pageToc, brand, pageLinks };
 }
 
-test("docs-nav restores #main and .sidebar-toc on pageshow after file:// click", async () => {
+test("docs-nav restores #main and .page-toc on pageshow after file:// click", async () => {
   const dom = buildPageDom({
     activeIdx: 0,
     links: ["index.html", "guides/first-backup/index.html"],
@@ -344,13 +386,14 @@ test("docs-nav restores #main and .sidebar-toc on pageshow after file:// click",
   await new Promise((r) => setTimeout(r, 260));
   assert.equal(assignedUrl, "file:///usr/share/doc/kestic/html/guides/first-backup/index.html");
   assert.equal(dom.main.classList.contains("is-leaving"), true);
-  assert.equal(dom.sidebar.querySelector("ul.sidebar-toc"), null);
+  assert.equal(dom.pageToc?.classList.contains("is-leaving"), true);
 
   for (const fn of winListeners.get("pageshow") ?? []) {
     fn({ persisted: true });
   }
   assert.equal(dom.main.classList.contains("is-leaving"), false);
-  assert.ok(dom.sidebar.querySelector("ul.sidebar-toc") !== null);
+  assert.equal(dom.pageToc?.classList.contains("is-leaving"), false);
+  assert.ok(dom.html.querySelector(".page-toc-list") !== null);
 });
 
 test("docs-nav swapPage uses instant scroll and refreshes depth-relative hrefs over HTTP", async () => {
@@ -481,8 +524,11 @@ test("docs-nav swapPage uses instant scroll and refreshes depth-relative hrefs o
   assert.equal(scrollCalls[0]?.behavior, "instant");
   assert.equal(dom.brand.getAttribute("href"), "../../index.html");
   assert.equal(dom.pageLinks[2]?.getAttribute("href"), "../../troubleshooting/index.html");
-  const activeToc = dom.sidebar.querySelector(".sidebar-toc a[href^='#']");
-  assert.equal(activeToc?.getAttribute("aria-current"), "location");
+  assert.equal(dom.sidebar.querySelector(".page-toc-list"), null);
+  const tocLinks = dom.html.querySelectorAll(".page-toc-list a[href^='#']");
+  assert.equal(tocLinks.length, 2);
+  assert.equal(tocLinks[0]?.getAttribute("href"), "#step-1");
+  assert.equal(tocLinks[0]?.getAttribute("aria-current"), "location");
 
   // Simulate Browser Back from depth 2 to depth 0 via popstate: relative ../../ hrefs must resolve
   // against currentPageHref (depth 2), not the already-changed window.location.href (depth 0).
@@ -497,4 +543,596 @@ test("docs-nav swapPage uses instant scroll and refreshes depth-relative hrefs o
   assert.equal(fetchedUrls.length, 2);
   assert.equal(dom.brand.getAttribute("href"), "index.html");
   assert.equal(dom.pageLinks[2]?.getAttribute("href"), "troubleshooting/index.html");
+  const backTocLinks = dom.html.querySelectorAll(".page-toc-list a[href^='#']");
+  assert.equal(backTocLinks.length, 1);
+  assert.equal(backTocLinks[0]?.getAttribute("href"), "#overview");
+});
+
+test("docs-nav updates aria-current='location' in .page-toc on scroll and anchor click", () => {
+  const dom = buildPageDom({
+    activeIdx: 0,
+    links: ["index.html"],
+    headings: ["sec-1", "sec-2", "sec-3"],
+  });
+  const docListeners = new Map<string, Array<(e: unknown) => void>>();
+  const winListeners = new Map<string, Array<(e: unknown) => void>>();
+
+  const h1 = dom.main.getElementById("sec-1");
+  const h2 = dom.main.getElementById("sec-2");
+  const h3 = dom.main.getElementById("sec-3");
+  assert.ok(h1 !== null && h2 !== null && h3 !== null);
+
+  let top1 = 40;
+  let top2 = 400;
+  let top3 = 800;
+  h1.getBoundingClientRect = () => ({ top: top1, bottom: top1 + 30, height: 30 });
+  h2.getBoundingClientRect = () => ({ top: top2, bottom: top2 + 30, height: 30 });
+  h3.getBoundingClientRect = () => ({ top: top3, bottom: top3 + 30, height: 30 });
+
+  const loc: Record<string, string> = {
+    protocol: "https:",
+    origin: "https://example.org",
+    href: "https://example.org/index.html",
+    pathname: "/index.html",
+    hash: "",
+    search: "",
+  };
+  const sandbox: Record<string, unknown> = {
+    URL,
+    Promise,
+    Map,
+    Set,
+    Number,
+    String,
+    Element: MockElement,
+    document: {
+      documentElement: dom.html,
+      readyState: "complete",
+      title: "Kestic Handbook",
+      querySelector: (s: string) => dom.html.querySelector(s),
+      querySelectorAll: (s: string) => dom.html.querySelectorAll(s),
+      getElementById: (id: string) => dom.html.getElementById(id),
+      addEventListener: (t: string, fn: (e: unknown) => void) => {
+        const list = docListeners.get(t) ?? [];
+        list.push(fn);
+        docListeners.set(t, list);
+      },
+    },
+    window: {
+      location: loc,
+      history: {
+        state: null,
+        pushState: (_s: unknown, _t: string, url: string) => {
+          loc["hash"] = url;
+        },
+        replaceState: () => {},
+      },
+      scrollY: 0,
+      innerHeight: 800,
+      matchMedia: () => ({ matches: false }),
+      requestAnimationFrame: (cb: () => void) => cb(),
+      setTimeout,
+      clearTimeout,
+      scrollTo: () => {},
+      addEventListener: (t: string, fn: (e: unknown) => void) => {
+        const list = winListeners.get(t) ?? [];
+        list.push(fn);
+        winListeners.set(t, list);
+      },
+    },
+  };
+
+  vm.runInNewContext(compileDocsNavScript(), sandbox);
+
+  const tocLinks = dom.html.querySelectorAll(".page-toc-list a[href^='#']");
+  assert.equal(tocLinks.length, 3);
+  assert.equal(tocLinks[0]?.getAttribute("aria-current"), "location");
+
+  // Scroll down so sec-2 is above threshold and sec-3 is below.
+  top1 = -300;
+  top2 = 60;
+  top3 = 500;
+  for (const fn of winListeners.get("scroll") ?? []) {
+    fn({});
+  }
+  assert.equal(tocLinks[0]?.getAttribute("aria-current"), null);
+  assert.equal(tocLinks[1]?.getAttribute("aria-current"), "location");
+  assert.equal(tocLinks[2]?.getAttribute("aria-current"), null);
+
+  // Click #sec-3 in the right-hand TOC.
+  const sec3Link = tocLinks[2];
+  assert.ok(sec3Link !== undefined);
+  const clickEvent = {
+    button: 0,
+    metaKey: false,
+    ctrlKey: false,
+    shiftKey: false,
+    altKey: false,
+    defaultPrevented: false,
+    target: sec3Link,
+    preventDefault() {
+      clickEvent.defaultPrevented = true;
+    },
+  };
+  for (const fn of docListeners.get("click") ?? []) {
+    fn(clickEvent);
+  }
+  assert.equal(clickEvent.defaultPrevented, true);
+  assert.equal(tocLinks[1]?.getAttribute("aria-current"), null);
+  assert.equal(tocLinks[2]?.getAttribute("aria-current"), "location");
+  assert.equal(loc["hash"], "#sec-3");
+});
+
+test("collectDocOutline returns H2-only headings and excludes H1 and H3-H6", () => {
+  const md = [
+    "# Page Title",
+    "",
+    "## First Section",
+    "### Nested Subsection",
+    "#### Deep Heading",
+    "## Second Section",
+  ].join("\n");
+  const outline = collectDocOutline(md);
+  assert.deepEqual(
+    outline.h2Headings.map((h) => h.id),
+    ["first-section", "second-section"],
+  );
+  assert.equal(outline.anchors.has("nested-subsection"), true);
+});
+
+test("docs-nav keeps .page-toc-drawer open and skips summary tab order at >= 1180px", () => {
+  const dom = buildPageDom({
+    activeIdx: 0,
+    links: ["index.html"],
+    headings: ["intro"],
+  });
+  const docListeners = new Map<string, Array<{ fn: (e: unknown) => void; capture: boolean }>>();
+  const winListeners = new Map<string, Array<(e: unknown) => void>>();
+  let isWide = false;
+
+  const sandbox: Record<string, unknown> = {
+    URL,
+    Promise,
+    Map,
+    Set,
+    Number,
+    String,
+    Element: MockElement,
+    document: {
+      documentElement: dom.html,
+      readyState: "complete",
+      title: "Kestic Handbook",
+      querySelector: (s: string) => dom.html.querySelector(s),
+      querySelectorAll: (s: string) => dom.html.querySelectorAll(s),
+      getElementById: (id: string) => dom.html.getElementById(id),
+      addEventListener: (t: string, fn: (e: unknown) => void, capture = false) => {
+        const list = docListeners.get(t) ?? [];
+        list.push({ fn, capture: Boolean(capture) });
+        docListeners.set(t, list);
+      },
+    },
+    window: {
+      location: {
+        protocol: "https:",
+        origin: "https://example.org",
+        href: "https://example.org/index.html",
+        pathname: "/index.html",
+        hash: "",
+        search: "",
+      },
+      history: { state: null, pushState: () => {}, replaceState: () => {} },
+      scrollY: 0,
+      innerHeight: 900,
+      matchMedia: (query: string) => ({
+        get matches() {
+          return query === "(min-width: 1180px)" ? isWide : false;
+        },
+      }),
+      requestAnimationFrame: (cb: () => void) => cb(),
+      setTimeout,
+      clearTimeout,
+      scrollTo: () => {},
+      addEventListener: (t: string, fn: (e: unknown) => void) => {
+        const list = winListeners.get(t) ?? [];
+        list.push(fn);
+        winListeners.set(t, list);
+      },
+    },
+  };
+
+  vm.runInNewContext(compileDocsNavScript(), sandbox);
+
+  const drawer = dom.html.querySelector(".page-toc-drawer");
+  const heading = dom.html.querySelector(".page-toc-heading");
+  assert.ok(drawer !== null && heading !== null);
+
+  // On narrow viewport, user can collapse the drawer and summary is in tab order.
+  assert.equal(heading.getAttribute("tabindex"), null);
+  drawer.open = false;
+
+  // Resizing to >= 1180px re-opens the drawer and removes summary from tab order.
+  isWide = true;
+  for (const fn of winListeners.get("resize") ?? []) {
+    fn({});
+  }
+  assert.equal(drawer.open, true);
+  assert.equal(heading.getAttribute("tabindex"), "-1");
+
+  // A toggle event trying to close the drawer at >= 1180px is immediately reverted (and uses capture).
+  const toggleEntries = docListeners.get("toggle") ?? [];
+  assert.equal(toggleEntries.some((entry) => entry.capture), true);
+  drawer.open = false;
+  for (const entry of toggleEntries) {
+    entry.fn({ target: drawer });
+  }
+  assert.equal(drawer.open, true);
+
+  // Resizing back below 1180px restores summary tab order.
+  isWide = false;
+  for (const fn of winListeners.get("resize") ?? []) {
+    fn({});
+  }
+  assert.equal(heading.getAttribute("tabindex"), null);
+});
+
+test("docs-nav swapPage removes .page-toc when target has no headings and restores it on back", async () => {
+  const dom = buildPageDom({
+    activeIdx: 0,
+    links: ["index.html", "empty/index.html"],
+    headings: ["intro"],
+  });
+  const docListeners = new Map<string, Array<(e: unknown) => void>>();
+  const winListeners = new Map<string, Array<(e: unknown) => void>>();
+  const winObj: Record<string, unknown> = {
+    location: {
+      protocol: "http:",
+      origin: "http://127.0.0.1:8080",
+      href: "http://127.0.0.1:8080/index.html",
+      pathname: "/index.html",
+      hash: "",
+      search: "",
+    },
+    history: {
+      state: null,
+      pushState: (_s: unknown, _t: string, url: string) => {
+        const parsed = new URL(url, "http://127.0.0.1:8080/");
+        const loc = winObj["location"] as Record<string, string>;
+        loc["href"] = parsed.href;
+        loc["pathname"] = parsed.pathname;
+      },
+      replaceState: () => {},
+    },
+    scrollY: 0,
+    innerHeight: 800,
+    matchMedia: () => ({ matches: false }),
+    requestAnimationFrame: (cb: () => void) => cb(),
+    setTimeout,
+    clearTimeout,
+    scrollTo: () => {},
+    addEventListener: (t: string, fn: (e: unknown) => void) => {
+      const list = winListeners.get(t) ?? [];
+      list.push(fn);
+      winListeners.set(t, list);
+    },
+  };
+
+  const emptyDom = buildPageDom({
+    activeIdx: 1,
+    links: ["../index.html", "../empty/index.html"],
+    headings: [],
+  });
+  const homeDom = buildPageDom({
+    activeIdx: 0,
+    links: ["index.html", "empty/index.html"],
+    headings: ["intro"],
+  });
+
+  const sandbox: Record<string, unknown> = {
+    URL,
+    Promise,
+    Map,
+    Set,
+    Number,
+    String,
+    Element: MockElement,
+    fetch: async (url: string) => ({ ok: true, text: async () => url }),
+    DOMParser: class {
+      parseFromString(htmlText: string): unknown {
+        const parsedDom = htmlText.includes("/empty/") ? emptyDom : homeDom;
+        return {
+          title: htmlText.includes("/empty/") ? "Empty" : "Home",
+          getElementById: (id: string) => parsedDom.html.getElementById(id),
+          querySelector: (s: string) => parsedDom.html.querySelector(s),
+          querySelectorAll: (s: string) => parsedDom.html.querySelectorAll(s),
+        };
+      }
+    },
+    document: {
+      documentElement: dom.html,
+      readyState: "complete",
+      title: "Home",
+      importNode: (node: MockElement) => node,
+      querySelector: (s: string) => dom.html.querySelector(s),
+      querySelectorAll: (s: string) => dom.html.querySelectorAll(s),
+      getElementById: (id: string) => dom.html.getElementById(id),
+      addEventListener: (t: string, fn: (e: unknown) => void) => {
+        const list = docListeners.get(t) ?? [];
+        list.push(fn);
+        docListeners.set(t, list);
+      },
+    },
+    window: winObj,
+  };
+
+  vm.runInNewContext(compileDocsNavScript(), sandbox);
+  assert.ok(dom.html.querySelector(".page-toc") !== null);
+
+  const emptyLink = dom.pageLinks[1];
+  assert.ok(emptyLink !== undefined);
+  for (const fn of docListeners.get("click") ?? []) {
+    fn({
+      button: 0,
+      metaKey: false,
+      ctrlKey: false,
+      shiftKey: false,
+      altKey: false,
+      defaultPrevented: false,
+      target: emptyLink,
+      preventDefault() {},
+    });
+  }
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(dom.html.querySelector(".page-toc"), null);
+
+  const loc = winObj["location"] as Record<string, string>;
+  loc["href"] = "http://127.0.0.1:8080/index.html";
+  loc["pathname"] = "/index.html";
+  for (const fn of winListeners.get("popstate") ?? []) {
+    fn({});
+  }
+  await new Promise((r) => setTimeout(r, 200));
+  assert.ok(dom.html.querySelector(".page-toc") !== null);
+  assert.equal(dom.html.querySelectorAll(".page-toc-list a[href^='#']").length, 1);
+});
+
+test("docs-nav closes .sidebar-drawer on init at <= 820px and keeps it open at >= 821px", () => {
+  const runInit = (isMobile: boolean): boolean => {
+    const dom = buildPageDom({
+      activeIdx: 0,
+      links: ["index.html", "guides/first-backup/index.html"],
+      headings: ["intro"],
+    });
+    const sandbox: Record<string, unknown> = {
+      URL,
+      Promise,
+      Map,
+      Set,
+      Number,
+      String,
+      Element: MockElement,
+      document: {
+        documentElement: dom.html,
+        readyState: "complete",
+        title: "Kestic Handbook",
+        querySelector: (s: string) => dom.html.querySelector(s),
+        querySelectorAll: (s: string) => dom.html.querySelectorAll(s),
+        getElementById: (id: string) => dom.html.getElementById(id),
+        addEventListener: () => {},
+      },
+      window: {
+        location: {
+          protocol: "https:",
+          origin: "https://example.org",
+          href: "https://example.org/index.html",
+          pathname: "/index.html",
+          hash: "",
+          search: "",
+        },
+        history: { state: null, pushState: () => {}, replaceState: () => {} },
+        scrollY: 0,
+        innerHeight: 800,
+        matchMedia: (query: string) => ({
+          matches: query === "(max-width: 820px)" ? isMobile : false,
+        }),
+        requestAnimationFrame: (cb: () => void) => cb(),
+        setTimeout,
+        clearTimeout,
+        scrollTo: () => {},
+        addEventListener: () => {},
+      },
+    };
+    vm.runInNewContext(compileDocsNavScript(), sandbox);
+    const drawer = dom.html.querySelector(".sidebar-drawer");
+    assert.ok(drawer !== null);
+    return drawer.open;
+  };
+
+  assert.equal(runInit(true), false);
+  assert.equal(runInit(false), true);
+});
+
+test("docs-nav collapses .sidebar-drawer after sidebar link click at <= 820px (http and offline)", async () => {
+  // 1. HTTP soft navigation (swapPage + same-page click)
+  const dom = buildPageDom({
+    activeIdx: 0,
+    links: ["index.html", "guides/first-backup/index.html"],
+    headings: ["intro"],
+  });
+  const targetDom = buildPageDom({
+    activeIdx: 1,
+    links: ["../index.html", "index.html"],
+    headings: ["step-1"],
+  });
+  const docListeners = new Map<string, Array<(e: unknown) => void>>();
+  const winObj: Record<string, unknown> = {
+    location: {
+      protocol: "http:",
+      origin: "http://127.0.0.1:8080",
+      href: "http://127.0.0.1:8080/index.html",
+      pathname: "/index.html",
+      hash: "",
+      search: "",
+    },
+    history: {
+      state: null,
+      pushState: (_s: unknown, _t: string, url: string) => {
+        const loc = winObj["location"] as Record<string, string>;
+        loc["href"] = new URL(url, loc["href"]).href;
+        loc["pathname"] = new URL(loc["href"]).pathname;
+      },
+      replaceState: () => {},
+    },
+    scrollY: 0,
+    innerHeight: 800,
+    matchMedia: (query: string) => ({ matches: query === "(max-width: 820px)" }),
+    requestAnimationFrame: (cb: () => void) => cb(),
+    setTimeout,
+    clearTimeout,
+    scrollTo: () => {},
+    addEventListener: () => {},
+  };
+
+  vm.runInNewContext(compileDocsNavScript(), {
+    URL,
+    Promise,
+    Map,
+    Set,
+    Number,
+    String,
+    Element: MockElement,
+    fetch: async (url: string) => ({ ok: true, text: async () => url }),
+    DOMParser: class {
+      parseFromString(): unknown {
+        return {
+          title: "First backup",
+          getElementById: (id: string) => targetDom.html.getElementById(id),
+          querySelector: (s: string) => targetDom.html.querySelector(s),
+          querySelectorAll: (s: string) => targetDom.html.querySelectorAll(s),
+        };
+      }
+    },
+    document: {
+      documentElement: dom.html,
+      readyState: "complete",
+      title: "Kestic Handbook",
+      importNode: (node: MockElement) => node,
+      querySelector: (s: string) => dom.html.querySelector(s),
+      querySelectorAll: (s: string) => dom.html.querySelectorAll(s),
+      getElementById: (id: string) => dom.html.getElementById(id),
+      addEventListener: (t: string, fn: (e: unknown) => void) => {
+        const list = docListeners.get(t) ?? [];
+        list.push(fn);
+        docListeners.set(t, list);
+      },
+    },
+    window: winObj,
+  });
+
+  const drawer = dom.html.querySelector(".sidebar-drawer");
+  assert.ok(drawer !== null);
+  assert.equal(drawer.open, false);
+
+  // User opens the drawer, then taps a sidebar link to another page.
+  drawer.open = true;
+  const secondLink = dom.pageLinks[1];
+  assert.ok(secondLink !== undefined);
+  for (const fn of docListeners.get("click") ?? []) {
+    fn({
+      button: 0,
+      metaKey: false,
+      ctrlKey: false,
+      shiftKey: false,
+      altKey: false,
+      defaultPrevented: false,
+      target: secondLink,
+      preventDefault() {},
+    });
+  }
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(drawer.open, false);
+
+  // User opens the drawer again and taps the current page link.
+  drawer.open = true;
+  for (const fn of docListeners.get("click") ?? []) {
+    fn({
+      button: 0,
+      metaKey: false,
+      ctrlKey: false,
+      shiftKey: false,
+      altKey: false,
+      defaultPrevented: false,
+      target: secondLink,
+      preventDefault() {},
+    });
+  }
+  assert.equal(drawer.open, false);
+
+  // 2. Offline file:// navigation
+  const offlineDom = buildPageDom({
+    activeIdx: 0,
+    links: ["index.html", "guides/first-backup/index.html"],
+    headings: ["intro"],
+  });
+  let assignedHref = "";
+  vm.runInNewContext(compileDocsNavScript(), {
+    URL,
+    Promise,
+    Map,
+    Set,
+    Number,
+    String,
+    Element: MockElement,
+    document: {
+      documentElement: offlineDom.html,
+      readyState: "complete",
+      title: "Kestic Handbook",
+      querySelector: (s: string) => offlineDom.html.querySelector(s),
+      querySelectorAll: (s: string) => offlineDom.html.querySelectorAll(s),
+      getElementById: (id: string) => offlineDom.html.getElementById(id),
+      addEventListener: () => {},
+    },
+    window: {
+      location: {
+        protocol: "file:",
+        origin: "null",
+        href: "file:///docs/index.html",
+        pathname: "/docs/index.html",
+        hash: "",
+        search: "",
+        assign: (href: string) => {
+          assignedHref = href;
+        },
+      },
+      history: { state: null, pushState: () => {}, replaceState: () => {} },
+      scrollY: 0,
+      innerHeight: 800,
+      matchMedia: (query: string) => ({ matches: query === "(max-width: 820px)" }),
+      requestAnimationFrame: (cb: () => void) => cb(),
+      setTimeout,
+      clearTimeout,
+      scrollTo: () => {},
+      addEventListener: () => {},
+    },
+  });
+
+  const offlineDrawer = offlineDom.html.querySelector(".sidebar-drawer");
+  assert.ok(offlineDrawer !== null);
+  assert.equal(offlineDrawer.open, false);
+  offlineDrawer.open = true;
+
+  const offlineLink = offlineDom.pageLinks[1];
+  assert.ok(offlineLink !== undefined);
+  offlineDom.sidebar.dispatch("click", {
+    button: 0,
+    metaKey: false,
+    ctrlKey: false,
+    shiftKey: false,
+    altKey: false,
+    defaultPrevented: false,
+    target: offlineLink,
+    preventDefault() {},
+  });
+  assert.equal(offlineDrawer.open, false);
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(assignedHref, "file:///docs/guides/first-backup/index.html");
 });

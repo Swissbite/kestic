@@ -34,7 +34,7 @@ The milestone, its issues (state, labels, comments) and the pull requests are th
 ## 4. Definition of Done of a milestone
 
 - All stories done: non-manual ACs green as automated tests in `just verify`; manual ACs open in `docs/spec/manual-acceptance.md` with step-by-step instructions.
-- Exit criteria of the milestone met (`docs/spec/backlog.md` and `docs/spec/verhalten/`).
+- Exit criteria of the milestone met (`docs/spec/verhalten/`).
 - Milestone review: `prompts/review-milestone-quality.md` plus the story review prompts over `git diff <start>..origin/next-release`, and `prompts/review-ui.md` over all smoke screenshots; findings fixed in one clean-up PR (maintainer-reviewed).
 - English `README.md` updated to match the milestone (`AGENTS.md` step 8).
 - Release highlights added at `docs/releases/<tag>.md` following `docs/releases/README.md` (`AGENTS.md` step 9; never bump versions in `Cargo.toml` — versions come from Git tags).

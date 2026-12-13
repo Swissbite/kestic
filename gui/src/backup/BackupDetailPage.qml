@@ -28,6 +28,7 @@ Kirigami.ScrollablePage {
     property var nestedWarnings: []
     property var otherRepoWarnings: []
     property var lintWarnings: []
+    property var snapshotPreview: ({ loading: false, totalCount: 0, rows: [] })
     property int detectRequest: -1
 
     function findActionButton(item, act) {
@@ -64,14 +65,44 @@ Kirigami.ScrollablePage {
         }
     }
 
+    function readSnapshotPreview() {
+        snapshotPreview = rootWindow.parseJsonOr(
+            appBackend.backupSnapshotPreviewJson(backupId),
+            { loading: false, totalCount: 0, rows: [] }
+        );
+    }
+
+    function requestSnapshotPreview() {
+        readSnapshotPreview();
+        if (backupId !== "") {
+            appBackend.loadBackupSnapshotPreview(backupId);
+        }
+    }
+
     Connections {
         target: appBackend
         function onModelsUpdated() {
             page.refreshFromModel();
+            if (page.backupId !== "") {
+                appBackend.refreshBackupSnapshotPreviewIfChanged(page.backupId);
+            }
+        }
+        function onBackupSnapshotPreviewUpdated(updatedBackupId) {
+            if (updatedBackupId === page.backupId) {
+                page.readSnapshotPreview();
+            }
         }
     }
 
-    Component.onCompleted: refreshFromModel()
+    onBackupIdChanged: {
+        refreshFromModel();
+        requestSnapshotPreview();
+    }
+
+    Component.onCompleted: {
+        refreshFromModel();
+        requestSnapshotPreview();
+    }
     Component.onDestruction: rootWindow.forgetPendingCall(detectRequest)
 
     // The page shows its actions in its own bars (PageActionsBar.qml), not in Kirigami's.
@@ -408,18 +439,75 @@ Kirigami.ScrollablePage {
             }
         }
 
+        NavRow {
+            id: viewLastRunRow
+            objectName: "viewLastRunRow"
+            readonly property string targetRunId: currentData
+                ? (currentData.activeRunId !== "" ? currentData.activeRunId : currentData.lastRunId)
+                : ""
+            visible: currentData !== null && targetRunId !== ""
+            effect: i18n("View last run")
+            iconSource: "view-history-symbolic"
+            labelText: i18n("View last run")
+            onClicked: {
+                if (targetRunId !== "") {
+                    rootWindow.openRunDetailById(targetRunId);
+                }
+            }
+        }
+
         Kirigami.Heading {
             level: 3
             Layout.topMargin: Kirigami.Units.largeSpacing
-            text: i18n("Snapshots")
+            text: Texts.label("snapshots")
+        }
+
+        RowLayout {
+            id: snapshotPreviewLoadingRow
+            objectName: "snapshotPreviewLoadingRow"
+            visible: page.snapshotPreview.loading && page.snapshotPreview.rows.length === 0
+            spacing: Kirigami.Units.smallSpacing
+            Layout.fillWidth: true
+
+            Controls.BusyIndicator {
+                implicitWidth: Kirigami.Units.iconSizes.small
+                implicitHeight: Kirigami.Units.iconSizes.small
+                running: visible
+            }
+
+            Controls.Label {
+                text: Texts.label("loading_snapshots")
+                textFormat: Text.PlainText
+                opacity: 0.75
+                Layout.fillWidth: true
+            }
+        }
+
+        Repeater {
+            model: page.snapshotPreview.rows || []
+
+            delegate: NavRow {
+                required property var modelData
+                required property int index
+                objectName: "snapshotPreviewRow" + index
+                effect: i18n("Browse snapshot")
+                iconSource: "document-revert-symbolic"
+                labelText: modelData.label
+                onClicked: {
+                    rootWindow.openBackupSnapshotBrowser(page.backupId, modelData);
+                }
+            }
         }
 
         NavRow {
             id: showSnapshotsButton
             objectName: "showSnapshotsButton"
-            effect: i18n("Show all snapshots")
+            readonly property string showLabel: page.snapshotPreview.totalCount > 0
+                ? i18np("Show %1 snapshot", "Show all %1 snapshots", page.snapshotPreview.totalCount)
+                : i18n("Show all snapshots")
+            effect: showLabel
             iconSource: "view-list-details-symbolic"
-            labelText: i18n("Show all snapshots")
+            labelText: showLabel
             onClicked: {
                 rootWindow.openRestoreSnapshots(backupId);
             }

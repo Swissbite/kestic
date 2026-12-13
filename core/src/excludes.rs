@@ -93,11 +93,25 @@ pub fn validate_exclude_larger_than(raw: &str) -> Result<String, ModelError> {
 
 /// Normalizes a simple folder exclude rule (`$HOME/...` when under `home_dir`, else absolute).
 pub fn normalize_folder_rule(raw: &str, home_dir: Option<&Path>) -> String {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
+    if raw.trim().is_empty() {
         return String::new();
     }
-    if trimmed == "$HOME" || trimmed.starts_with("$HOME/") {
+    let trimmed = raw.trim_start();
+    if trimmed == "$HOME" {
+        return "$HOME".to_string();
+    }
+    if let Some(rel) = trimmed.strip_prefix("$HOME/") {
+        if let Some(home) = home_dir {
+            let norm = normalize_lexical_path(&home.join(rel));
+            let norm_home = normalize_lexical_path(home);
+            if norm == norm_home {
+                return "$HOME".to_string();
+            }
+            if let Ok(stripped) = norm.strip_prefix(&norm_home) {
+                return format!("$HOME/{}", stripped.to_string_lossy());
+            }
+            return norm.to_string_lossy().into_owned();
+        }
         return trimmed.trim_end_matches('/').to_string();
     }
 
@@ -113,6 +127,59 @@ pub fn normalize_folder_rule(raw: &str, home_dir: Option<&Path>) -> String {
         }
     }
     norm.to_string_lossy().into_owned()
+}
+
+/// Normalizes and deduplicates `candidates` against `existing`, preserving order.
+pub fn merge_exclude_folders(
+    existing: &[String],
+    candidates: &[String],
+    home_dir: Option<&Path>,
+) -> Vec<String> {
+    let mut out = Vec::with_capacity(existing.len() + candidates.len());
+    let mut seen = std::collections::HashSet::with_capacity(existing.len() + candidates.len());
+
+    for item in existing {
+        if item.trim().is_empty() {
+            continue;
+        }
+        let trimmed = item.trim_start();
+        let norm = normalize_folder_rule(trimmed, home_dir);
+        let key = if norm.is_empty() {
+            trimmed.to_string()
+        } else {
+            norm
+        };
+        if seen.insert(key) {
+            out.push(trimmed.to_string());
+        }
+    }
+
+    for item in candidates {
+        if item.contains(['\n', '\r', '\0']) || item.trim().is_empty() {
+            continue;
+        }
+        let trimmed = item.trim_start();
+        if trimmed.is_empty() || trimmed.starts_with(['!', '#']) {
+            continue;
+        }
+        let is_valid_prefix =
+            trimmed.starts_with('/') || trimmed == "$HOME" || trimmed.starts_with("$HOME/");
+        let has_parent_ref = trimmed.split('/').any(|c| c == "..");
+        if !is_valid_prefix || has_parent_ref {
+            continue;
+        }
+        let norm = normalize_folder_rule(trimmed, home_dir);
+        let value = if norm.is_empty() {
+            trimmed.to_string()
+        } else {
+            norm
+        };
+        if seen.insert(value.clone()) {
+            out.push(value);
+        }
+    }
+
+    out
 }
 
 /// A restic exclude pattern that matches exactly `path`: `\` masks `\ [ ] * ?` for restic's

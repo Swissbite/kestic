@@ -63,6 +63,7 @@ const SMOKE_CPP_FILES: &[&str] = &[
     "src/smoke/smoke_m6_host_key.cpp",
     "src/smoke/smoke_m7_s385.cpp",
     "src/smoke/smoke_m7_s573.cpp",
+    "src/smoke/smoke_m8_s574.cpp",
     "src/smoke/smoke_m7_change_password.cpp",
 ];
 
@@ -83,6 +84,7 @@ const QML_FILES: &[&str] = &[
     "src/window/MainBottomNavBar.qml",
     "src/window/MainMenu.qml",
     "src/shared/DaemonAnswer.qml",
+    "src/shared/ExcludeFolderPickerDialog.qml",
     "src/window/MainHeaderArea.qml",
     "src/window/MainDialogs.qml",
     "src/window/HandbookUrlDialog.qml",
@@ -111,6 +113,7 @@ const QML_FILES: &[&str] = &[
     "src/backup/BackupPreviewPage.qml",
     "src/backup/BackupReassignPage.qml",
     "src/restore/RestorePage.qml",
+    "src/restore/RestorePlaceholderPage.qml",
     "src/restore/RestoreSnapshotsPage.qml",
     "src/restore/RestoreBrowsePage.qml",
     "src/restore/RestoreSearchPage.qml",

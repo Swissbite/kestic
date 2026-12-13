@@ -477,8 +477,9 @@ int s01_ux_refinements_checks(QQuickWindow* w, const QString& lang, const QStrin
     CHECK(171592, rm_btn && click_ui_item(w, rm_btn, "Remove excluded folder"), "AC-M6-01-14(b): remove folder");
     CHECK(171593, wait_until([&] { return list->property("count").toInt() == count_before - 1; }, 3000),
         "AC-M6-01-14(b): list updates when folder removed");
-    QObject* add_folder_dlg = lookup<QObject>(w, "wizExcludeAddFolderDialog");
-    CHECK(171594, add_folder_dlg != nullptr, "AC-M6-01-14(b): wizExcludeAddFolderDialog present");
+    QQuickWindow* picker_win = qobject_cast<QQuickWindow*>(lookup<QObject>(w, "wizExcludeFolderPickerDialog"));
+    QObject* picker_dlg = picker_win;
+    CHECK(171594, picker_win != nullptr, "AC-M6-01-14(b): wizExcludeFolderPickerDialog present");
     QMetaObject::invokeMethod(wizard, "addExcludedFolderUrl",
         Q_ARG(QVariant, QStringLiteral("file:///tmp/extra-dir")));
     CHECK(171595, wait_until([&] { return list->property("count").toInt() == count_before; }, 3000),
@@ -489,6 +490,86 @@ int s01_ux_refinements_checks(QQuickWindow* w, const QString& lang, const QStrin
         Q_ARG(QVariant, QStringLiteral("smb://host/share")));
     CHECK(171597, list->property("count").toInt() == count_before,
         "AC-M6-01-14(b): non-local URL rejected");
+    QQuickItem* wiz_add_btn = lookup(w, "wizExcludeAddFolderButton");
+    if (qEnvironmentVariable("KESTIC_SMOKE_WIZ_PICKER") == QLatin1String("1")) {
+        CHECK(54951, wiz_add_btn != nullptr, "AC-M8-549-4: wizExcludeAddFolderButton present");
+        CHECK(54952, click_ui_item(w, wiz_add_btn, "Open exclude folder picker"),
+            "AC-M8-549-4: click wizExcludeAddFolderButton");
+        CHECK(54953, wait_until([&] {
+            return picker_win->isVisible() && !picker_dlg->property("loading").toBool();
+        }, 3000), "AC-M8-549-4: wizExcludeFolderPickerDialog opens and loads");
+        picker_win->requestActivate();
+        wait_until([&] { return picker_win->isActive(); }, 1000);
+        tab_to(picker_win, [&] {
+            return picker_win->activeFocusItem()
+                && picker_win->activeFocusItem()->objectName() == QLatin1String("excludePickerRow_0");
+        });
+        send_key(picker_win, Qt::Key_Down);
+        QQuickItem* picker_list = lookup(picker_win, "excludePickerFolderList");
+        CHECK(54954, wait_until([&] { return picker_list && picker_list->property("currentIndex").toInt() == 1; }, 1000),
+            "AC-M8-549-4: Down selects Projects folder row");
+        send_key(picker_win, Qt::Key_Return);
+        CHECK(54955, wait_until([&] {
+            return !picker_dlg->property("loading").toBool()
+                && picker_dlg->property("breadcrumbs").toList().size() == 2;
+        }, 2000), "AC-M8-549-4: subfolder loads in wizard picker via Return");
+        tab_to(picker_win, [&] {
+            return picker_win->activeFocusItem()
+                && picker_win->activeFocusItem()->objectName() == QLatin1String("excludePickerRow_0");
+        });
+        CHECK(54956, lookup(picker_win, "excludePickerRow_0") != nullptr, "AC-M8-549-4: subfolder row present in wizard picker");
+        send_key(picker_win, Qt::Key_Space);
+        CHECK(54957, wait_until([&] { return picker_dlg->property("selectedCount").toInt() == 1; }, 1000),
+            "AC-M8-549-4: Space increments selectedCount to 1");
+        send_key(picker_win, Qt::Key_Backspace);
+        CHECK(54958, wait_until([&] {
+            return !picker_dlg->property("loading").toBool()
+                && picker_dlg->property("breadcrumbs").toList().size() == 1;
+        }, 2000), "AC-M8-549-4: Backspace returns to root");
+        QQuickItem* confirm_btn = lookup(picker_win, "excludePickerConfirmAction");
+        CHECK(54959, confirm_btn && confirm_btn->isEnabled(),
+            "AC-M8-549-4: excludePickerConfirmAction enabled");
+        tab_to(picker_win, [&] {
+            return picker_win->activeFocusItem() == confirm_btn;
+        });
+        send_key(picker_win, Qt::Key_Space);
+        CHECK(54961, wait_until([&] { return !picker_win->isVisible(); }, 3000),
+            "AC-M8-549-4: wizExcludeFolderPickerDialog closes");
+        CHECK(54962, wait_until([&] { return list->property("count").toInt() == count_before + 1; }, 2000),
+            "AC-M8-549-4: wizard exclude list includes selected subfolder");
+        CHECK(54963, wait_until([&] { return w->activeFocusItem() == wiz_add_btn; }, 1000),
+            "AC-M8-549-4(c): focus returns to wizExcludeAddFolderButton");
+        settle(w);
+        if (!out_path.isEmpty()) {
+            CHECK(54964, save_screenshot(w, out_path), "wizard exclude picker screenshot");
+        }
+        return 0;
+    }
+    CHECK(54911, wiz_add_btn && click_ui_item(w, wiz_add_btn, "Add exclude folder"),
+        "Issue #549: click wizExcludeAddFolderButton");
+    CHECK(54912, wait_until([&] {
+        return picker_win->isVisible() && !picker_dlg->property("loading").toBool();
+    }, 3000), "Issue #549: wizExcludeFolderPickerDialog opens and loads");
+    picker_win->requestActivate();
+    wait_until([&] { return picker_win->isActive(); }, 1000);
+    send_key(picker_win, Qt::Key_Escape);
+    CHECK(54915, wait_until([&] { return !picker_win->isVisible(); }, 3000),
+        "wizExcludeFolderPickerDialog closes on Esc");
+    CHECK(54919, excl_dlg->property("opened").toBool(),
+        "AC-M8-549-4(c): Esc on wizExcludeFolderPickerDialog keeps wizExcludeFoldersDialog open");
+    QMetaObject::invokeMethod(wizard, "addExcludedFolderUrl",
+        Q_ARG(QVariant, QStringLiteral("file://") + wizard->property("sourcePath").toString() + QStringLiteral("/.cache")));
+    CHECK(54916, list->property("count").toInt() == count_before,
+        "Issue #549: addExcludedFolderUrl normalizes and deduplicates $HOME/.cache");
+    const QStringList multi_folders{QStringLiteral("/tmp/extra-multi-1"), QStringLiteral("/tmp/extra-multi-2"), QStringLiteral("/tmp/extra-multi-1")};
+    QMetaObject::invokeMethod(wizard, "addExcludedFolders",
+        Q_ARG(QVariant, multi_folders));
+    CHECK(54917, wait_until([&] { return list->property("count").toInt() == count_before + 2; }, 3000),
+        "Issue #549: addExcludedFolders adds multiple folders with deduplication");
+    QMetaObject::invokeMethod(wizard, "removeExcludedFolder", Q_ARG(QVariant, count_before + 1));
+    QMetaObject::invokeMethod(wizard, "removeExcludedFolder", Q_ARG(QVariant, count_before));
+    CHECK(54918, wait_until([&] { return list->property("count").toInt() == count_before; }, 3000),
+        "Issue #549: clean up extra multi-selected folders");
     CHECK(17160, QMetaObject::invokeMethod(excl_dlg, "close"), "close folder list dialog");
     CHECK(171600, wait_until([&] { return !excl_dlg->property("visible").toBool(); }, 3000),
         "folder list dialog finishes closing");

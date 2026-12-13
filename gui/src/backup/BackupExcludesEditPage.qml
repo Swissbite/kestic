@@ -3,7 +3,6 @@
 
 import QtQuick
 import QtQuick.Controls as Controls
-import QtQuick.Dialogs
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import net.daester.kestic 1.0
@@ -100,6 +99,17 @@ EditorPage {
     }
 
     Component.onCompleted: reloadFromDaemon()
+    Component.onDestruction: excludeFolderPickerDialog.close()
+
+    Connections {
+        target: page.rootWindow.pageStack
+        function onDepthChanged() {
+            var stack = page.rootWindow.pageStack;
+            if (!stack || stack.depth === 0 || stack.get(stack.depth - 1) !== page) {
+                excludeFolderPickerDialog.close();
+            }
+        }
+    }
 
     // The lint and the path test asked for last; an older answer is not shown.
     DaemonAnswer {
@@ -124,11 +134,17 @@ EditorPage {
     }
 
     function addExcludeFolder(rawPath) {
-        var trimmed = (rawPath || "").trim();
-        if (trimmed === "") return;
-        var normalized = appBackend.normalizeExcludeFolder(trimmed) || trimmed;
-        if (folders.indexOf(normalized) === -1) {
-            folders = folders.concat([normalized]);
+        addExcludeFolders([rawPath]);
+    }
+
+    function addExcludeFolders(paths) {
+        if (!paths || paths.length === 0) return;
+        var merged = rootWindow.parseJsonOr(
+            appBackend.mergeExcludeFolders(JSON.stringify(folders), JSON.stringify(paths)),
+            null
+        );
+        if (merged) {
+            folders = merged;
         }
     }
 
@@ -230,23 +246,20 @@ EditorPage {
         }
     ]
 
-    FolderDialog {
-        id: addFolderDialog
-        title: i18n("Choose Folder to Exclude")
-        onAccepted: {
-            var reply = page.rootWindow.parseJsonOr(
-                page.appBackend.localFolderFromUrl(selectedFolder.toString()),
-                null
-            );
-            if (reply && reply.path && reply.path.length > 0) {
-                page.addExcludeFolder(reply.path);
-            }
+    ExcludeFolderPickerDialog {
+        id: excludeFolderPickerDialog
+        objectName: "excludeFolderPickerDialog"
+        rootWindow: page.rootWindow
+        appBackend: page.appBackend
+        returnFocusTarget: addExcludeFolderButton
+        onFoldersSelected: function(rules) {
+            page.addExcludeFolders(rules);
         }
     }
 
     unsavedObjectName: "unsavedExcludesDialog"
     unsavedSubtitle: i18n("You have unsaved changes to exclude rules.")
-    extraDialogs: [enableExpertModeDialog]
+    extraDialogs: [enableExpertModeDialog, excludeFolderPickerDialog]
 
     onUnsavedSaveRequested: {
         page.saveForGuard(function(ok) {
@@ -311,8 +324,16 @@ EditorPage {
                 objectName: "addExcludeFolderButton"
                 icon.name: "list-add-symbolic"
                 text: Texts.label("add_folder_ellipsis")
-                Accessible.name: i18n("Add folder to exclude")
-                onClicked: addFolderDialog.open()
+                Accessible.name: i18n("Add folders to exclude")
+                onClicked: {
+                    var existing = page.autoExcludeFolder !== ""
+                        ? page.folders.concat([page.autoExcludeFolder])
+                        : page.folders;
+                    excludeFolderPickerDialog.openPicker(
+                        page.initialData && page.initialData.sourcePath ? page.initialData.sourcePath : "",
+                        existing
+                    );
+                }
             }
         }
 
@@ -376,6 +397,7 @@ EditorPage {
 
                 Controls.Label {
                     text: modelData
+                    textFormat: Text.PlainText
                     font: Kirigami.Theme.fixedWidthFont
                     elide: Text.ElideMiddle
                     Layout.fillWidth: true

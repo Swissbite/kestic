@@ -79,7 +79,7 @@ check true "$(grep -qx '    just _check-file-sizes' <<< "$static_checks" && echo
 check pass "$(verdict_of docs "$(results_for docs)")" "AC-M6-14-1 (c): verdict of a docs run"
 
 # AC-M6-14-2 (a): the specification alone runs the tests that read it.
-check spec "$(scope_of "docs/spec/backlog.md")" "AC-M6-14-2 (a): scope of docs/spec only"
+check spec "$(scope_of "docs/spec/verhalten/index.md")" "AC-M6-14-2 (a): scope of docs/spec only"
 check spec "$(scope_of "docs/spec/adr/0001-tech-stack-rust-cxx-qt-kirigami.md
 README.md
 site/src/screenshots.ts")" "AC-M6-14-2 (a): scope of docs/spec with docs and site"
@@ -174,7 +174,7 @@ check docs "$(in_repo changed_files HEAD^ HEAD | grep -v '^docs/spec/' | ci_scop
 # AC-M6-14-3 (a), (b): pushes and other events run everything, whatever changed.
 for event in push workflow_dispatch workflow_run schedule; do
     check full "$(scope_of "README.md" "$event")" "AC-M6-14-3 (a): scope of $event with README.md"
-    check full "$(scope_of "docs/spec/backlog.md" "$event")" "AC-M6-14-3 (a): scope of $event with docs/spec"
+    check full "$(scope_of "docs/spec/verhalten/index.md" "$event")" "AC-M6-14-3 (a): scope of $event with docs/spec"
 done
 check "scope=full" "$(ci_scope_main outputs push 2> /dev/null | head -n 1)" \
     "AC-M6-14-3 (a): outputs of a push compare no files"

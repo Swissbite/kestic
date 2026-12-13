@@ -341,7 +341,9 @@ public:
         }
         const QString obj_name = target_win->objectName();
         if (obj_name != QLatin1String("kesticMainWindow")
-            && obj_name != QLatin1String("settingsWindow")) {
+            && obj_name != QLatin1String("settingsWindow")
+            && obj_name != QLatin1String("excludeFolderPickerDialog")
+            && obj_name != QLatin1String("wizExcludeFolderPickerDialog")) {
             return QObject::eventFilter(watched, event);
         }
 
@@ -362,7 +364,9 @@ public:
 
         if (key == Qt::Key_Escape) {
             QVariant handled = false;
-            if (obj_name == QLatin1String("settingsWindow")) {
+            if (obj_name == QLatin1String("settingsWindow")
+                || obj_name == QLatin1String("excludeFolderPickerDialog")
+                || obj_name == QLatin1String("wizExcludeFolderPickerDialog")) {
                 QMetaObject::invokeMethod(
                     win,
                     "handleEscape",

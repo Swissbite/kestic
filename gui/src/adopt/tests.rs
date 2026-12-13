@@ -121,7 +121,7 @@ fn m6_05_unreadable_unchanged_source_and_orphaned_line() {
     assert_eq!(orphaned_text(0), "", "no line without orphaned backups");
     assert_eq!(
         orphaned_text(2),
-        "Orphaned: 2 backups without a description – searchable under ‘Restore › Orphaned’.",
+        "Orphaned: 2 backups without a description – searchable under ‘Snapshots › Orphaned’.",
         "orphaned line"
     );
 }

@@ -151,7 +151,7 @@ fn tab_stops_in(block: &[&str]) -> Vec<usize> {
 /// The `Repeater`s with Tab-stop rows that AC-M4-01-7 exempts, as file and the reason in the
 /// comment line right above them (`// Not a list: <reason>`). The cards of the destination
 /// types are two `Repeater`s, the ready types and those that need a program.
-const EXEMPTIONS: [(&str, &str); 19] = [
+const EXEMPTIONS: [(&str, &str); 20] = [
     (
         "BackupConditionsEditPage.qml",
         "form rows, one check box per known network.",
@@ -218,6 +218,10 @@ const EXEMPTIONS: [(&str, &str); 19] = [
         "the backup cards, a card grid; each card is a Tab stop of its own.",
     ),
     ("RestoreBrowsePage.qml", "the path row, a row of buttons."),
+    (
+        "ExcludeFolderPickerDialog.qml",
+        "the path row, a row of breadcrumb buttons.",
+    ),
     (
         "RunDetailPage.qml",
         "one card per command, each with its text to read and copy.",

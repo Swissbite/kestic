@@ -190,15 +190,7 @@ const ogImage = isOffline
                             <a
                               href={docHref(slug)}
                               aria-current={isCurrent ? "page" : undefined}
-                            >{item.data.title}</a>{isCurrent && pageHeadings.length > 0 && (
-                              <ul class="sidebar-toc">
-                                {pageHeadings.map((heading) => (
-                                  <li>
-                                    <a href={`#${heading.id}`}>{heading.text}</a>
-                                  </li>
-                                ))}
-                              </ul>
-                            )}
+                            >{item.data.title}</a>
                           </li>
                         );
                       })}
@@ -216,6 +208,22 @@ const ogImage = isOffline
           <Content />
         </article>
       </main>
+      {
+        pageHeadings.length > 0 && (
+          <aside class="page-toc" aria-label="On this page">
+            <details class="page-toc-drawer" open>
+              <summary class="page-toc-heading">On this page</summary>
+              <ul class="page-toc-list">
+                {pageHeadings.map((heading) => (
+                  <li>
+                    <a href={`#${heading.id}`}>{heading.text}</a>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          </aside>
+        )
+      }
     </div>
     <footer class="docs-footer">
       <p>

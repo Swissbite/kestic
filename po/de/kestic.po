@@ -1574,9 +1574,19 @@ msgstr "Ausschluss-Regeln überprüfen…"
 msgid "Snapshots"
 msgstr "Snapshots"
 
-#: gui/src/backup/BackupDetailPage.qml:382 gui/src/backup/BackupDetailPage.qml:406
+#: gui/src/backup/BackupDetailPage.qml
 msgid "Show all snapshots"
 msgstr "Alle Snapshots anzeigen"
+
+#: gui/src/backup/BackupDetailPage.qml
+msgid "Show %1 snapshot"
+msgid_plural "Show all %1 snapshots"
+msgstr[0] "%1 Snapshot anzeigen"
+msgstr[1] "Alle %1 Snapshots anzeigen"
+
+#: gui/src/backup/BackupDetailPage.qml
+msgid "Browse snapshot"
+msgstr "Snapshot durchsuchen"
 
 #: gui/src/backup/BackupDetailPage.qml:420 gui/src/window/MainHeaderArea.qml:65
 msgid "Settings"
@@ -1687,9 +1697,9 @@ msgstr "Ausschluss-Regeln gespeichert"
 msgid "Preview…"
 msgstr "Vorschau…"
 
-#: gui/src/backup/BackupExcludesEditPage.qml:270
-msgid "Choose Folder to Exclude"
-msgstr "Auszuschliessenden Ordner wählen"
+#: gui/src/shared/ExcludeFolderPickerDialog.qml
+msgid "Choose Folders to Exclude"
+msgstr "Auszuschliessende Ordner wählen"
 
 #: gui/src/backup/BackupExcludesEditPage.qml:282
 #: gui/src/backup/BackupRetentionPage.qml:415
@@ -1722,10 +1732,6 @@ msgstr "Diese Ordner ausschliessen"
 #: gui/src/backup/BackupExcludesEditPage.qml:345
 msgid "Add Folder…"
 msgstr "Ordner hinzufügen…"
-
-#: gui/src/backup/BackupExcludesEditPage.qml:346
-msgid "Add folder to exclude"
-msgstr "Auszuschliessenden Ordner hinzufügen"
 
 #: gui/src/backup/BackupExcludesEditPage.qml:353
 msgid "No folders excluded yet."
@@ -4168,10 +4174,6 @@ msgstr ""
 msgid "Could not save restic in the data folder of Kestic."
 msgstr "restic konnte nicht im Datenordner von Kestic gespeichert werden."
 
-#: gui/src/ui_texts.rs
-msgid "Restore"
-msgstr "Wiederherstellen"
-
 #: gui/src/restore/RestorePage.qml
 msgid "Which backup?"
 msgstr "Aus welchem Backup?"
@@ -4270,7 +4272,7 @@ msgstr "Filtern"
 msgid "Show Selection"
 msgstr "Auswahl anzeigen"
 
-#: gui/src/restore/RestoreBrowsePage.qml
+#: gui/src/ui_texts.rs
 msgid "Clear Selection"
 msgstr "Auswahl aufheben"
 
@@ -5053,6 +5055,36 @@ msgstr[0] "Mit einem Backup pro Tag bleibt %1 Snapshot: %2."
 msgstr[1] "Mit einem Backup pro Tag bleiben %1 Snapshots: %2."
 
 #: gui/src/backup/retention_timeline_view.rs
+msgid "With one backup per hour, %1 snapshot is kept: %2."
+msgid_plural "With one backup per hour, %1 snapshots are kept: %2."
+msgstr[0] "Mit einem Backup pro Stunde bleibt %1 Snapshot: %2."
+msgstr[1] "Mit einem Backup pro Stunde bleiben %1 Snapshots: %2."
+
+#: gui/src/backup/retention_timeline_view.rs
+msgid "With a backup every %2 hours, %1 snapshot is kept: %3."
+msgid_plural "With a backup every %2 hours, %1 snapshots are kept: %3."
+msgstr[0] "Mit einem Backup alle %2 Stunden bleibt %1 Snapshot: %3."
+msgstr[1] "Mit einem Backup alle %2 Stunden bleiben %1 Snapshots: %3."
+
+#: gui/src/backup/retention_timeline_view.rs
+msgid "With one backup a week, %1 snapshot is kept: %2."
+msgid_plural "With one backup a week, %1 snapshots are kept: %2."
+msgstr[0] "Mit einem Backup pro Woche bleibt %1 Snapshot: %2."
+msgstr[1] "Mit einem Backup pro Woche bleiben %1 Snapshots: %2."
+
+#: gui/src/backup/retention_timeline_view.rs
+msgid "With a backup every %2 days, %1 snapshot is kept: %3."
+msgid_plural "With a backup every %2 days, %1 snapshots are kept: %3."
+msgstr[0] "Mit einem Backup alle %2 Tage bleibt %1 Snapshot: %3."
+msgstr[1] "Mit einem Backup alle %2 Tage bleiben %1 Snapshots: %3."
+
+#: gui/src/backup/retention_timeline_view.rs
+msgid "With %2 backups a week, %1 snapshot is kept: %3."
+msgid_plural "With %2 backups a week, %1 snapshots are kept: %3."
+msgstr[0] "Mit %2 Backups pro Woche bleibt %1 Snapshot: %3."
+msgstr[1] "Mit %2 Backups pro Woche bleiben %1 Snapshots: %3."
+
+#: gui/src/backup/retention_timeline_view.rs
 msgid "%1 snapshot is kept: %2."
 msgid_plural "%1 snapshots are kept: %2."
 msgstr[0] "%1 Snapshot bleibt: %2."
@@ -5709,16 +5741,16 @@ msgstr[1] "%1 Snapshots erhalten neue IDs."
 
 #: gui/src/adopt.rs
 msgid ""
-"Orphaned: %1 backup without a description – searchable under ‘Restore › "
+"Orphaned: %1 backup without a description – searchable under ‘Snapshots › "
 "Orphaned’."
 msgid_plural ""
-"Orphaned: %1 backups without a description – searchable under ‘Restore › "
+"Orphaned: %1 backups without a description – searchable under ‘Snapshots › "
 "Orphaned’."
 msgstr[0] ""
-"Verwaist: %1 Backup ohne Beschreibung – unter «Wiederherstellen › Verwaist» "
+"Verwaist: %1 Backup ohne Beschreibung – unter «Snapshots › Verwaist» "
 "durchsuchbar."
 msgstr[1] ""
-"Verwaist: %1 Backups ohne Beschreibung – unter «Wiederherstellen › Verwaist» "
+"Verwaist: %1 Backups ohne Beschreibung – unter «Snapshots › Verwaist» "
 "durchsuchbar."
 
 #: gui/src/destination/AdoptBackupsPage.qml
@@ -5976,8 +6008,8 @@ msgstr "Ändern…"
 msgid "First Backup Is Running"
 msgstr "Erstes Backup läuft"
 
-#: gui/src/wizard/NewBackupWizard.qml
-msgid "Exclude Folder"
+#: gui/src/shared/ExcludeFolderPickerDialog.qml
+msgid "Exclude Folders"
 msgstr "Ordner ausschliessen"
 
 #: gui/src/wizard/NewBackupWizard.qml
@@ -6530,3 +6562,91 @@ msgstr "Warten, bis der alte Schlüssel entfernt ist."
 #: gui/src/destination/DestinationDetailPage.qml:516
 msgid "The new password is active, but the old key (%1) is still in the repository."
 msgstr "Das neue Passwort ist aktiv, aber der alte Schlüssel (%1) liegt noch im Repository."
+
+#: gui/src/restore/RestorePlaceholderPage.qml:20
+msgid "Select a backup"
+msgstr "Backup auswählen"
+
+#: gui/src/restore/RestorePlaceholderPage.qml:21
+msgid "Choose a backup on the left to browse its snapshots."
+msgstr "Wählen Sie links ein Backup aus, um seine Snapshots anzuzeigen."
+
+#: gui/src/ui_texts.rs:200
+msgid "Check destinations for other snapshots"
+msgstr "Ziele nach weiteren Snapshots durchsuchen"
+
+#: gui/src/ui_texts.rs:201
+msgid "Unassigned, orphaned, or other computers’ backups"
+msgstr "Nicht zugeordnete, verwaiste oder Backups anderer Rechner"
+
+#: gui/src/backup/BackupDetailPage.qml:418
+msgid "View last run"
+msgstr "Letzten Lauf anzeigen"
+
+#: gui/src/backup/BackupExcludesEditPage.qml
+msgid "Add folders to exclude"
+msgstr "Auszuschliessende Ordner hinzufügen"
+
+#: gui/src/shared/ExcludeFolderPickerDialog.qml
+msgid "Exclude %1 Folder"
+msgid_plural "Exclude %1 Folders"
+msgstr[0] "%1 Ordner ausschliessen"
+msgstr[1] "%1 Ordner ausschliessen"
+
+#: gui/src/shared/ExcludeFolderPickerDialog.qml
+msgid "Filter folders"
+msgstr "Ordner filtern"
+
+#: gui/src/shared/ExcludeFolderPickerDialog.qml
+msgid "Show hidden folders"
+msgstr "Versteckte Ordner anzeigen"
+
+#: gui/src/shared/ExcludeFolderPickerDialog.qml
+msgid "Already excluded"
+msgstr "Bereits ausgeschlossen"
+
+#: gui/src/shared/ExcludeFolderPickerDialog.qml
+msgid "Parent excluded"
+msgstr "Übergeordneter Ordner ausgeschlossen"
+
+#: gui/src/shared/ExcludeFolderPickerDialog.qml
+msgid "Select %1"
+msgstr "%1 auswählen"
+
+#: gui/src/shared/ExcludeFolderPickerDialog.qml
+msgid "No matching folders."
+msgstr "Keine passenden Ordner."
+
+#: gui/src/shared/ExcludeFolderPickerDialog.qml
+msgid "No subfolders."
+msgstr "Keine Unterordner."
+
+#: gui/src/shared/ExcludeFolderPickerDialog.qml
+msgid "No folders selected"
+msgstr "Keine Ordner ausgewählt"
+
+#: gui/src/shared/ExcludeFolderPickerDialog.qml
+msgid "%1 folder selected"
+msgid_plural "%1 folders selected"
+msgstr[0] "%1 Ordner ausgewählt"
+msgstr[1] "%1 Ordner ausgewählt"
+
+#: gui/src/backend/file_chooser.rs
+msgid "This folder is outside the backup source."
+msgstr "Dieser Ordner liegt ausserhalb der Backup-Quelle."
+
+#: gui/src/backend/file_chooser.rs
+msgid "Could not open folder: %1"
+msgstr "Ordner konnte nicht geöffnet werden: %1"
+
+#: gui/src/backend/file_chooser.rs
+msgid "This folder name is not supported in exclude rules."
+msgstr "Dieser Ordnername wird in Ausschluss-Regeln nicht unterstützt."
+
+#: gui/src/shared/ExcludeFolderPickerDialog.qml
+msgid "Could not load folders."
+msgstr "Ordner konnten nicht geladen werden."
+
+#: gui/src/shared/ExcludeFolderPickerDialog.qml
+msgid "Selected for exclusion"
+msgstr "Zum Ausschliessen gewählt"

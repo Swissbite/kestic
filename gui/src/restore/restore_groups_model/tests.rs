@@ -178,3 +178,45 @@ fn ac_m6_05_9_foreign_backups_on_top() {
         "(c7)"
     );
 }
+
+#[test]
+fn unloaded_overview_shows_clickable_check_row_when_destinations_exist() {
+    let unloaded = [LoadedDestination {
+        listed: None,
+        names: None,
+    }];
+    let rows = compute_group_rows(&unloaded, false, false);
+    assert_eq!(
+        codes(&rows),
+        vec!["check_overview"],
+        "unloaded destinations show single check_overview row"
+    );
+    assert_eq!(rows[0].icon_name, "view-refresh-symbolic");
+    assert_eq!(rows[0].name, GuiText::CheckOtherSnapshots.text());
+    assert_eq!(
+        rows[0].subtitle,
+        GuiText::CheckOtherSnapshotsSubtitle.text()
+    );
+    assert_eq!(rows[0].explanation, "");
+    assert!(compute_group_rows(&[], false, false).is_empty());
+    let loading = compute_group_rows(&unloaded, false, true);
+    assert_eq!(codes(&loading), vec!["unassigned", "orphaned"]);
+}
+
+#[test]
+fn partial_unloaded_overview_never_shows_loading_and_offers_check_row() {
+    let empty = listing("d1", 0, false, Vec::new());
+    let partial = [
+        answered(&empty),
+        LoadedDestination {
+            listed: None,
+            names: None,
+        },
+    ];
+    let rows = compute_group_rows(&partial, false, false);
+    assert_eq!(codes(&rows), vec!["check_overview"]);
+    assert!(
+        rows.iter()
+            .all(|r| r.subtitle != GuiText::LoadingSnapshots.text())
+    );
+}

@@ -830,14 +830,20 @@ EditorPage {
             Layout.topMargin: Kirigami.Units.largeSpacing
         }
 
-        // What the rules keep with one backup a day over two years; follows every change of the
-        // fields.
+        // What the rules keep with the backup's schedule over two years; follows every change of
+        // the fields and initialData.
         RetentionTimeline {
             id: retentionTimeline
             Layout.fillWidth: true
             visible: page.hasAnyRule
             timeline: page.hasAnyRule
-                ? page.rootWindow.parseJsonOr(appBackend.retentionTimelineExample(page.currentPolicyJson()), ({}))
+                ? page.rootWindow.parseJsonOr(
+                    appBackend.retentionTimelineExample(
+                        page.currentPolicyJson(),
+                        page.initialData ? page.initialData.scheduleJson : ""
+                    ),
+                    ({})
+                )
                 : ({})
         }
 

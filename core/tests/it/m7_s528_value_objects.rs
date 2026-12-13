@@ -18,7 +18,9 @@ use kestic_core::model::{
     PendingKeyRemoval, RecoveryKitState, ResticDuration, RetentionPolicy, RetentionReach, Run,
     RunStats, Schedule, SnapshotId, Source, TimeOfDay, Weekday,
 };
-use kestic_core::restore::{EntryKind, RestorePlan, normalize_selection, plan_restore};
+use kestic_core::restore::{
+    EntryKind, RestorePlan, RestoreTargetKind, normalize_selection, plan_restore,
+};
 use kestic_core::retention::form::{DurationUnit, RetentionForm};
 use kestic_core::retention::sim::RetentionRule;
 use kestic_core::run::history::RunHistory;
@@ -107,7 +109,13 @@ fn ac_m7_528_1_a_snapshot_id_invariants_and_wire_compat() {
 
     // `RestorePlan` serde round-trip preserves `SnapshotId`.
     let sel = normalize_selection(&["/home/alice/doc.txt".to_string()]).expect("sel");
-    let plan = plan_restore(full_snap.clone(), &sel, EntryKind::Other).expect("plan");
+    let plan = plan_restore(
+        full_snap.clone(),
+        &sel,
+        EntryKind::Other,
+        RestoreTargetKind::NewFolder,
+    )
+    .expect("plan");
     let plan_json = serde_json::to_string(&plan).expect("serialize RestorePlan");
     let plan_rt: RestorePlan = serde_json::from_str(&plan_json).expect("deserialize RestorePlan");
     assert_eq!(plan_rt, plan, "(a) RestorePlan serde round-trip");

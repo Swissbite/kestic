@@ -37,6 +37,7 @@ Controls.ItemDelegate {
         }
         Controls.Label {
             text: navRow.labelText
+            textFormat: Text.PlainText
             color: navRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
             elide: Text.ElideRight
             Layout.fillWidth: true

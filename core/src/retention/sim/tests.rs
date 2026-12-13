@@ -279,3 +279,124 @@ fn ac_m6_29_1_cutoff_in_the_repeated_hour_and_out_of_range() {
     let snaps = apply_policy(&daily_backups(&latest, 10), &policy);
     assert!(snaps.iter().all(|s| s.keep), "every snapshot is within it");
 }
+
+/// AC-M6-29-6 (a), (b): `schedule_backups` generates snapshots according to the configured
+/// `Schedule` over 2 years, and `EveryNHours` every 2 hours with `keep_within_hourly: 24h` keeps
+/// 12 hourly snapshots under the strict `>` cutoff.
+#[test]
+fn ac_m6_29_6_schedule_backups_hourly_and_coarser() {
+    use crate::schedule::types::{TimeOfDay, Weekday};
+    let now = zurich(2026, 11, 29, 12);
+
+    // (a) Every 2 hours over 2 years: 12 hourly snapshots kept within 24h (0h, -2h, ..., -22h).
+    let hourly_2h = schedule_backups(&now, 2, &Schedule::EveryNHours { interval_hours: 2 });
+    assert_eq!(hourly_2h.len(), 730 * 12, "(a) every 2h over 2 years");
+    let policy = RetentionPolicy {
+        keep_within_hourly: Some(ResticDuration::parse("24h").expect("24h")),
+        ..RetentionPolicy::empty()
+    };
+    let kept: Vec<_> = apply_policy(&hourly_2h, &policy)
+        .into_iter()
+        .filter(|s| s.keep)
+        .collect();
+    assert_eq!(kept.len(), 12, "(a) 12 hourly snapshots kept within 24h");
+
+    // (a) Every 1 hour over 2 years: 17520 slots.
+    let hourly_1h = schedule_backups(&now, 2, &Schedule::EveryNHours { interval_hours: 1 });
+    assert_eq!(hourly_1h.len(), 730 * 24, "(a) every 1h over 2 years");
+
+    // (b) Daily and ManualOnly fall back to 1 backup per day.
+    assert_eq!(
+        schedule_backups(&now, 2, &Schedule::ManualOnly).len(),
+        730,
+        "(b) ManualOnly falls back to daily"
+    );
+    assert_eq!(
+        schedule_backups(
+            &now,
+            2,
+            &Schedule::Daily {
+                time: TimeOfDay::NOON
+            }
+        )
+        .len(),
+        730,
+        "(b) Daily generates 1 backup per day"
+    );
+
+    // (b) Weekly: 1 backup per week over 2 years.
+    let weekly = schedule_backups(
+        &now,
+        2,
+        &Schedule::Weekly {
+            weekday: Weekday::Sunday,
+            time: TimeOfDay::NOON,
+        },
+    );
+    assert_eq!(weekly.len(), 105, "(b) Weekly generates 1 backup per week");
+
+    // (b) EveryNDays: 1 backup every 3 days over 2 years.
+    let every_3d = schedule_backups(
+        &now,
+        2,
+        &Schedule::EveryNDays {
+            interval_days: 3,
+            start_date: jiff::civil::date(2026, 1, 1),
+            time: TimeOfDay::NOON,
+        },
+    );
+    assert_eq!(
+        every_3d.len(),
+        244,
+        "(b) EveryNDays(3) generates 244 backups"
+    );
+
+    // (b) SpecificWeekdays: configured weekdays, empty -> daily, 7 -> daily.
+    let two_days = schedule_backups(
+        &now,
+        2,
+        &Schedule::SpecificWeekdays {
+            weekdays: vec![Weekday::Monday, Weekday::Thursday],
+            time: TimeOfDay::NOON,
+        },
+    );
+    assert!(
+        (208..=210).contains(&two_days.len()),
+        "(b) 2 weekdays/week over 2 years: {}",
+        two_days.len()
+    );
+    assert_eq!(
+        schedule_backups(
+            &now,
+            2,
+            &Schedule::SpecificWeekdays {
+                weekdays: Vec::new(),
+                time: TimeOfDay::NOON,
+            }
+        )
+        .len(),
+        730,
+        "(b) empty SpecificWeekdays falls back to daily"
+    );
+    assert_eq!(
+        schedule_backups(
+            &now,
+            2,
+            &Schedule::SpecificWeekdays {
+                weekdays: vec![
+                    Weekday::Monday,
+                    Weekday::Tuesday,
+                    Weekday::Wednesday,
+                    Weekday::Thursday,
+                    Weekday::Friday,
+                    Weekday::Saturday,
+                    Weekday::Sunday,
+                ],
+                time: TimeOfDay::NOON,
+            }
+        )
+        .len(),
+        730,
+        "(b) 7 weekdays treated as daily"
+    );
+}

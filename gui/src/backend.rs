@@ -211,6 +211,10 @@ pub(crate) mod qobject {
             error: QString,
         );
 
+        #[qsignal]
+        #[cxx_name = "backupSnapshotPreviewUpdated"]
+        fn backup_snapshot_preview_updated(self: Pin<&mut KesticApp>, backup_id: QString);
+
         #[qinvokable]
         fn initialize(self: Pin<&mut KesticApp>);
 
@@ -597,6 +601,44 @@ pub(crate) mod qobject {
         fn normalize_exclude_folder(self: &KesticApp, folder_path: &QString) -> QString;
 
         #[qinvokable]
+        #[cxx_name = "openExcludeFolderPicker"]
+        fn open_exclude_folder_picker(
+            self: Pin<&mut KesticApp>,
+            source_path: &QString,
+            existing_json: &QString,
+        ) -> i32;
+
+        #[qinvokable]
+        #[cxx_name = "listExcludeSubfolders"]
+        fn list_exclude_subfolders(
+            self: Pin<&mut KesticApp>,
+            root: &QString,
+            dir: &QString,
+            existing_json: &QString,
+            pending_json: &QString,
+        ) -> i32;
+
+        #[qinvokable]
+        #[cxx_name = "togglePendingExcludeRule"]
+        fn toggle_pending_exclude_rule(
+            self: &KesticApp,
+            pending_json: &QString,
+            rule: &QString,
+        ) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "closeExcludeFolderPicker"]
+        fn close_exclude_folder_picker(self: &KesticApp);
+
+        #[qinvokable]
+        #[cxx_name = "mergeExcludeFolders"]
+        fn merge_exclude_folders(
+            self: &KesticApp,
+            existing_json: &QString,
+            candidates_json: &QString,
+        ) -> QString;
+
+        #[qinvokable]
         #[cxx_name = "startBackupDryRun"]
         fn start_backup_dry_run(
             self: Pin<&mut KesticApp>,
@@ -722,6 +764,10 @@ pub(crate) mod qobject {
         fn load_run_detail(self: Pin<&mut KesticApp>, run_id: &QString) -> i32;
 
         #[qinvokable]
+        #[cxx_name = "runStatusIcon"]
+        fn run_status_icon(self: &KesticApp, run_id: &QString) -> QString;
+
+        #[qinvokable]
         #[cxx_name = "getBackupTransparentCommand"]
         fn get_backup_transparent_command(self: &KesticApp, backup_id: &QString) -> QString;
 
@@ -770,8 +816,27 @@ pub(crate) mod qobject {
         fn load_restore_overview(self: Pin<&mut KesticApp>);
 
         #[qinvokable]
+        #[cxx_name = "clearRestoreOverviewCache"]
+        fn clear_restore_overview_cache(self: Pin<&mut KesticApp>);
+
+        #[qinvokable]
         #[cxx_name = "loadRestoreSnapshots"]
         fn load_restore_snapshots(self: Pin<&mut KesticApp>, backup_id: &QString);
+
+        #[qinvokable]
+        #[cxx_name = "loadBackupSnapshotPreview"]
+        fn load_backup_snapshot_preview(self: Pin<&mut KesticApp>, backup_id: &QString);
+
+        #[qinvokable]
+        #[cxx_name = "refreshBackupSnapshotPreviewIfChanged"]
+        fn refresh_backup_snapshot_preview_if_changed(
+            self: Pin<&mut KesticApp>,
+            backup_id: &QString,
+        );
+
+        #[qinvokable]
+        #[cxx_name = "backupSnapshotPreviewJson"]
+        fn backup_snapshot_preview_json(self: &KesticApp, backup_id: &QString) -> QString;
 
         #[qinvokable]
         #[cxx_name = "resticMinimumVersion"]
@@ -955,7 +1020,11 @@ pub(crate) mod qobject {
 
         #[qinvokable]
         #[cxx_name = "retentionTimelineExample"]
-        fn retention_timeline_example(self: &KesticApp, policy_json: &QString) -> QString;
+        fn retention_timeline_example(
+            self: &KesticApp,
+            policy_json: &QString,
+            schedule_json: &QString,
+        ) -> QString;
 
         #[qinvokable]
         #[cxx_name = "retentionTimelinePreview"]
@@ -1089,6 +1158,7 @@ pub(crate) use daemon_call::finish_pending_calls;
 pub(crate) use daemon_call::{Lane, call_daemon_on, send_to_daemon};
 mod destinations;
 mod diagnostics;
+mod file_chooser;
 mod forms;
 mod handbook;
 mod previews;

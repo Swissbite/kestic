@@ -263,6 +263,7 @@ Kirigami.ScrollablePage {
                     Layout.fillWidth: true
                     visible: text !== ""
                     elide: Text.ElideRight
+                    textFormat: Text.PlainText
                     text: page.snapshotTitle === "" ? page.snapshotSummary
                         : page.snapshotSummary === "" ? page.snapshotTitle
                         : Texts.labelArgs("two_parts", [page.snapshotTitle, page.snapshotSummary])
@@ -274,6 +275,7 @@ Kirigami.ScrollablePage {
                     visible: page.appBackend.expert_mode
                     elide: Text.ElideMiddle
                     opacity: 0.75
+                    textFormat: Text.PlainText
                     text: page.snapshotTags === ""
                         ? i18n("ID %1", page.snapshotId)
                         : i18n("ID %1 · Tags %2", page.snapshotId, page.snapshotTags)
@@ -446,7 +448,7 @@ Kirigami.ScrollablePage {
                 }
                 Controls.Button {
                     objectName: "clearSelectionButton"
-                    text: i18n("Clear Selection")
+                    text: Texts.label("clear_selection")
                     onClicked: snapshotBrowseModel.clearSelection()
                 }
             }
