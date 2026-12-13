@@ -172,12 +172,16 @@
   };
 
   const syncWidePageTocDrawer = (): void => {
-    if (!wideViewportQuery.matches) {
+    const drawer = document.querySelector<HTMLDetailsElement>(".page-toc-drawer");
+    if (drawer === null) {
       return;
     }
-    const drawer = document.querySelector<HTMLDetailsElement>(".page-toc-drawer");
-    if (drawer !== null) {
+    const heading = drawer.querySelector<HTMLElement>(".page-toc-heading");
+    if (wideViewportQuery.matches) {
       drawer.open = true;
+      heading?.setAttribute("tabindex", "-1");
+    } else {
+      heading?.removeAttribute("tabindex");
     }
   };
 
@@ -365,6 +369,21 @@
       syncWidePageTocDrawer();
       scheduleScrollUpdate();
     });
+    document.addEventListener(
+      "toggle",
+      (event) => {
+        const target = event.target instanceof Element ? event.target : null;
+        if (
+          wideViewportQuery.matches &&
+          target !== null &&
+          target.classList.contains("page-toc-drawer") &&
+          !(target as HTMLDetailsElement).open
+        ) {
+          (target as HTMLDetailsElement).open = true;
+        }
+      },
+      true,
+    );
     window.addEventListener("hashchange", () => {
       lockToHash(window.location.hash);
     });

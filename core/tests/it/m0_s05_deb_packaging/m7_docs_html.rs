@@ -138,6 +138,9 @@ fn ac_m6_13_1_offline_html_bundled_in_deb() {
         assert!(
             raw.contains("<style>")
                 && raw.contains(".page-toc")
+                && raw.contains("1180px")
+                && raw.contains("1179.98px")
+                && raw.contains("scrollbar-width")
                 && raw.contains("[aria-current=location]")
                 && raw.contains("--docs-callout-bg")
                 && raw.contains("prefers-reduced-motion"),
@@ -343,6 +346,25 @@ fn ac_m6_13_2_all_chapters_and_error_kind_anchors_present() {
             "troubleshooting/index.html page-toc-list in .deb missing {link_marker}"
         );
     }
+    assert!(
+        !ts_toc.contains("href=\"#disk-or-cache-full-no-space-left-on-device\"")
+            && !ts_toc.contains("href=\"#external-usb-drive-mounted-read-only\""),
+        "troubleshooting/index.html page-toc-list must remain H2-only and exclude H3 anchors"
+    );
+
+    let destinations_html = read_deb_html("guides/destinations/index.html");
+    let dest_toc_start = destinations_html
+        .find("<ul class=\"page-toc-list\">")
+        .expect("guides/destinations/index.html in .deb must render <ul class=\"page-toc-list\">");
+    let dest_toc_end = destinations_html[dest_toc_start..]
+        .find("</ul>")
+        .map(|i| dest_toc_start + i)
+        .expect("closing </ul> for destinations page-toc-list");
+    let dest_toc = &destinations_html[dest_toc_start..dest_toc_end];
+    assert!(
+        !dest_toc.contains("href=\"#rest-server\""),
+        "guides/destinations/index.html page-toc-list must remain H2-only and exclude H3 #rest-server"
+    );
 
     let ru_start = troubleshooting_html
         .find("<h2 id=\"restic_unavailable\">")

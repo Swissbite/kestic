@@ -248,7 +248,7 @@ button:focus-visible {
   list-style: none;
   margin: 0;
   padding: 0 0 0 0.65rem;
-  border-left: 2px solid var(--docs-border);
+  box-shadow: inset 2px 0 0 var(--docs-border);
 }
 
 .page-toc-list li {
@@ -282,7 +282,7 @@ button:focus-visible {
 .page-toc-list a[aria-current="location"]::before {
   content: "";
   position: absolute;
-  left: calc(-0.65rem - 2px);
+  left: -0.65rem;
   top: 0.15rem;
   bottom: 0.15rem;
   width: 2px;
@@ -475,7 +475,7 @@ button:focus-visible {
   color: var(--docs-accent);
 }
 
-@media (max-width: 1179px) {
+@media (max-width: 1179.98px) {
   .layout {
     max-width: 1120px;
     grid-template-columns: 240px minmax(0, 1fr);
@@ -495,6 +495,10 @@ button:focus-visible {
   .content {
     grid-column: 2;
     grid-row: 2;
+  }
+
+  .layout:not(:has(.page-toc)) .content {
+    grid-row: 1;
   }
 
   .page-toc-drawer {
@@ -597,10 +601,6 @@ button:focus-visible {
 
   .nav-group {
     margin-bottom: 0.25rem;
-  }
-
-  .content {
-    padding: 1.25rem;
   }
 
   .content table {
