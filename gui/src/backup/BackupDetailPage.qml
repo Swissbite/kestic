@@ -408,6 +408,23 @@ Kirigami.ScrollablePage {
             }
         }
 
+        NavRow {
+            id: viewLastRunRow
+            objectName: "viewLastRunRow"
+            readonly property string targetRunId: currentData
+                ? (currentData.activeRunId !== "" ? currentData.activeRunId : currentData.lastRunId)
+                : ""
+            visible: currentData !== null && targetRunId !== ""
+            effect: i18n("View last run")
+            iconSource: "view-history-symbolic"
+            labelText: i18n("View last run")
+            onClicked: {
+                if (targetRunId !== "") {
+                    rootWindow.openRunDetailById(targetRunId);
+                }
+            }
+        }
+
         Kirigami.Heading {
             level: 3
             Layout.topMargin: Kirigami.Units.largeSpacing
