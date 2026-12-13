@@ -5,9 +5,12 @@
 //! retention timeline.
 
 use super::*;
-use kestic_core::model::{KeepCount, ResticDuration};
-use kestic_core::retention::timeline::{Timeline, example_timeline, preview_timeline};
+use kestic_core::model::{KeepCount, ResticDuration, Schedule};
+use kestic_core::retention::timeline::{
+    Timeline, example_timeline, example_timeline_for_schedule, preview_timeline,
+};
 use kestic_core::schedule::scheduler::TimezoneSpec;
+use kestic_core::schedule::types::{TimeOfDay, Weekday};
 use time::macros::datetime;
 
 fn zurich() -> TimezoneSpec {
@@ -19,7 +22,12 @@ fn timeline_of(policy: &RetentionPolicy) -> Timeline {
 }
 
 fn example(policy: &RetentionPolicy) -> TimelineView {
-    timeline_view(&timeline_of(policy), policy, TimelineSource::Example)
+    let schedule = Schedule::default_scheduled();
+    timeline_view(
+        &timeline_of(policy),
+        policy,
+        TimelineSource::Example(&schedule),
+    )
 }
 
 /// AC-M6-29-5 (a): below the chart a sentence gives the numbers per rule: the example with one
@@ -191,5 +199,119 @@ fn ac_m6_29_4_b_lane_view_unit_and_kind() {
     assert_eq!(
         view.top_ticks[0].lane, 0,
         "(b) the newest, kept by every rule, takes the lane of «7 daily»"
+    );
+}
+
+/// AC-M6-29-6 (a)–(c): the summary sentence below the chart reflects the backup's configured
+/// schedule, and `EveryNHours(1)` with `KeepLast::Unlimited` keeps all 17520 snapshots while
+/// bounding the serialized `snapshots` list.
+#[test]
+fn ac_m6_29_6_schedule_sentences_and_unlimited_cap() {
+    let hourly_policy = RetentionPolicy {
+        keep_within_hourly: Some(ResticDuration::parse("24h").expect("24h")),
+        ..RetentionPolicy::empty()
+    };
+    let every_2h = Schedule::EveryNHours { interval_hours: 2 };
+    let tl_2h = example_timeline_for_schedule(
+        &hourly_policy,
+        &every_2h,
+        datetime!(2026-11-29 11:00:00 UTC),
+        &zurich(),
+    );
+    let view_2h = timeline_view(&tl_2h, &hourly_policy, TimelineSource::Example(&every_2h));
+    assert_eq!(
+        view_2h.sentence,
+        "With a backup every 2 hours, 12 snapshots are kept: 12 hourly within 24 hours.",
+        "(c) every 2 hours sentence"
+    );
+
+    let every_1h = Schedule::EveryNHours { interval_hours: 1 };
+    let tl_1h = example_timeline_for_schedule(
+        &hourly_policy,
+        &every_1h,
+        datetime!(2026-11-29 11:00:00 UTC),
+        &zurich(),
+    );
+    let view_1h = timeline_view(&tl_1h, &hourly_policy, TimelineSource::Example(&every_1h));
+    assert_eq!(
+        view_1h.sentence,
+        "With one backup per hour, 24 snapshots are kept: 24 hourly within 24 hours.",
+        "(c) every 1 hour sentence"
+    );
+
+    let one_latest = RetentionPolicy {
+        keep_last: Some(KeepCount::Count(1)),
+        ..RetentionPolicy::empty()
+    };
+    let weekly = Schedule::Weekly {
+        weekday: Weekday::Sunday,
+        time: TimeOfDay::NOON,
+    };
+    let tl_weekly = example_timeline_for_schedule(
+        &one_latest,
+        &weekly,
+        datetime!(2026-11-29 11:00:00 UTC),
+        &zurich(),
+    );
+    assert_eq!(
+        timeline_view(&tl_weekly, &one_latest, TimelineSource::Example(&weekly)).sentence,
+        "With one backup a week, 1 snapshot is kept: 1 latest.",
+        "(c) weekly singular sentence"
+    );
+
+    let every_3d: Schedule = serde_json::from_str(
+        r#"{"kind":"every_n_days","interval_days":3,"start_date":"2026-01-01","hour":12,"minute":0}"#,
+    )
+    .expect("every_3d schedule");
+    let tl_3d = example_timeline_for_schedule(
+        &one_latest,
+        &every_3d,
+        datetime!(2026-11-29 11:00:00 UTC),
+        &zurich(),
+    );
+    assert_eq!(
+        timeline_view(&tl_3d, &one_latest, TimelineSource::Example(&every_3d)).sentence,
+        "With a backup every 3 days, 1 snapshot is kept: 1 latest.",
+        "(c) every N days sentence"
+    );
+
+    let three_per_week = Schedule::SpecificWeekdays {
+        weekdays: vec![Weekday::Monday, Weekday::Wednesday, Weekday::Friday],
+        time: TimeOfDay::NOON,
+    };
+    let tl_3w = example_timeline_for_schedule(
+        &one_latest,
+        &three_per_week,
+        datetime!(2026-11-29 11:00:00 UTC),
+        &zurich(),
+    );
+    assert_eq!(
+        timeline_view(
+            &tl_3w,
+            &one_latest,
+            TimelineSource::Example(&three_per_week)
+        )
+        .sentence,
+        "With 3 backups a week, 1 snapshot is kept: 1 latest.",
+        "(c) specific weekdays sentence"
+    );
+
+    // Unlimited on 1h schedule caps serialized snapshots while keeping exact `kept` count.
+    let unlimited = RetentionPolicy {
+        keep_last: Some(KeepCount::Unlimited),
+        ..RetentionPolicy::empty()
+    };
+    let tl_unlim = example_timeline_for_schedule(
+        &unlimited,
+        &every_1h,
+        datetime!(2026-11-29 11:00:00 UTC),
+        &zurich(),
+    );
+    let view_unlim = timeline_view(&tl_unlim, &unlimited, TimelineSource::Example(&every_1h));
+    assert_eq!(view_unlim.kept, 730 * 24, "(a) exact kept count preserved");
+    assert!(
+        view_unlim.snapshots.len() < 4000,
+        "(a) serialized snapshots capped: {}",
+        view_unlim.snapshots.len()
     );
 }

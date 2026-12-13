@@ -428,3 +428,62 @@ fn ac_m6_29_3_preview_timeline_from_forget_result() {
         "the newest snapshot is a day old: left of «now»"
     );
 }
+
+/// AC-M6-29-6 (a), (b): `example_timeline_for_schedule` simulates the backup's configured schedule
+/// and keeps 12 hourly snapshots for `EveryNHours(2)` with `keep_within_hourly: 24h`, as well as
+/// handling `EveryNHours(1)` with `KeepLast::Unlimited`.
+#[test]
+fn ac_m6_29_6_example_timeline_for_schedule() {
+    use crate::schedule::types::TimeOfDay;
+
+    let hourly_policy = RetentionPolicy {
+        keep_within_hourly: Some(dur("24h")),
+        ..RetentionPolicy::empty()
+    };
+    let timeline = example_timeline_for_schedule(
+        &hourly_policy,
+        &Schedule::EveryNHours { interval_hours: 2 },
+        now(),
+        &zurich(),
+    );
+    assert_eq!(timeline.kept, 12, "(a) 12 hourly snapshots kept within 24h");
+    assert_eq!(
+        timeline.lanes.len(),
+        1,
+        "(a) one lane for keep_within_hourly"
+    );
+    assert_eq!(timeline.lanes[0].snapshots.len(), 12);
+
+    // (a) 1h + Unlimited stays snappy and keeps all 17520 snapshots.
+    let unlimited_policy = RetentionPolicy {
+        keep_last: Some(KeepCount::Unlimited),
+        ..RetentionPolicy::empty()
+    };
+    let unlimited = example_timeline_for_schedule(
+        &unlimited_policy,
+        &Schedule::EveryNHours { interval_hours: 1 },
+        now(),
+        &zurich(),
+    );
+    assert_eq!(
+        unlimited.kept,
+        730 * 24,
+        "(a) all 17520 hourly snapshots kept"
+    );
+
+    // (b) Daily matches `example_timeline`.
+    let standard = RetentionPolicy::standard();
+    assert_eq!(
+        example_timeline_for_schedule(
+            &standard,
+            &Schedule::Daily {
+                time: TimeOfDay::NOON
+            },
+            now(),
+            &zurich(),
+        )
+        .kept,
+        example_timeline(&standard, now(), &zurich()).kept,
+        "(b) Daily matches example_timeline"
+    );
+}

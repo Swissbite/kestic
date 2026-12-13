@@ -963,7 +963,11 @@ pub(crate) mod qobject {
 
         #[qinvokable]
         #[cxx_name = "retentionTimelineExample"]
-        fn retention_timeline_example(self: &KesticApp, policy_json: &QString) -> QString;
+        fn retention_timeline_example(
+            self: &KesticApp,
+            policy_json: &QString,
+            schedule_json: &QString,
+        ) -> QString;
 
         #[qinvokable]
         #[cxx_name = "retentionTimelinePreview"]

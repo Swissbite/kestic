@@ -510,6 +510,30 @@ int timeline_preview_checks(QQuickWindow* w, const QString&, const QString& out_
     return shot(w, out_path, 2963);
 }
 
+// AC-M6-29-6: an hourly/2-hourly backup shows multiple hourly ticks and the updated sentence on
+// BackupRetentionPage.
+int timeline_hourly_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
+    QQuickItem* page = open_backup_editor(w, "editRetentionRow", "backupRetentionPage");
+    CHECK(29400, page != nullptr, "the retention page did not open");
+    QQuickItem* timeline = item(w, "retentionTimeline");
+    QQuickItem* chart = item(w, "retentionTimelineChart");
+    CHECK2(29401, timeline != nullptr, chart != nullptr, "the timeline is missing");
+    CHECK(29402, wait_until([&] { return chart->isVisible() && chart->height() > 0 && lane_count(timeline) == 1; }, 3000),
+          "(a) one lane for keep_within_hourly");
+    const int kept = timeline_of(timeline).value(QStringLiteral("kept")).toInt();
+    CHECK_EQ(29403, QString::number(kept), QStringLiteral("12"), "(a) 2-hourly keeps 12 hourly snapshots within 24h");
+    QObject* top = lookup<QObject>(w, "retentionTimelineTopTicks");
+    CHECK2(29404, top != nullptr, top && top->property("count").toInt() == 12, "(b) top lane shows 12 hourly ticks");
+    const QString sentence = sentence_of(timeline);
+    const QString expected_prefix = lang == QLatin1String("de")
+        ? QStringLiteral("Mit einem Backup alle 2 Stunden bleiben 12 Snapshots:")
+        : QStringLiteral("With a backup every 2 hours, 12 snapshots are kept:");
+    CHECK(29405, sentence.contains(expected_prefix),
+          qPrintable(QStringLiteral("(c) unexpected hourly sentence: ") + sentence));
+    w->grabWindow();
+    return shot(w, out_path, 29406);
+}
+
 } // namespace
 
 void run_timeline_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
@@ -518,6 +542,7 @@ void run_timeline_scene(QQuickWindow* window, const QString& scene, const std::s
         { "m6-timeline-example", timeline_example_checks },
         { "m6-timeline-preview", timeline_preview_checks },
         { "m6-timeline-units", timeline_units_checks },
+        { "m6-timeline-hourly", timeline_hourly_checks },
     };
     int rc = -1;
     if (auto* fn = find_scenario(kScenarios, scene)) {

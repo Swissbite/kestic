@@ -234,3 +234,50 @@ fn ac_m6_29_3_timeline_preview() {
         },
     );
 }
+
+/// AC-M6-29-6: a 2-hourly backup with `keep_within_hourly: 24h` shows 12 hourly ticks and the
+/// updated schedule-aware sentence on `BackupRetentionPage` in EN and DE.
+#[test]
+fn ac_m6_29_6_hourly_timeline() {
+    run_isolated_test(
+        "ac_m6_29_6_hourly_timeline",
+        "KESTIC_M6_29_6_INNER",
+        |root| {
+            let _fakes = StdFakes::start_with(FakeSetup::default());
+            let rig = rig(root);
+            let (dest, _) = common::m3::add_local_destination(
+                &rig.daemon.client,
+                &rig.variant.bin,
+                &root.join("repo"),
+                "Disk",
+                |_| {},
+            );
+            let backup = common::m3::add_folder_backup(
+                &rig.daemon.client,
+                &root.join("Documents"),
+                &dest.id,
+                "Documents",
+                |b| {
+                    b.schedule = kestic_core::model::Schedule::EveryNHours { interval_hours: 2 };
+                    b.retention = kestic_core::model::RetentionPolicy {
+                        keep_within_hourly: Some(
+                            kestic_core::model::ResticDuration::parse("24h").expect("24h"),
+                        ),
+                        ..kestic_core::model::RetentionPolicy::empty()
+                    };
+                },
+            );
+            for lang in ["en", "de"] {
+                smoke(
+                    root,
+                    "m6-timeline-hourly",
+                    "wide",
+                    lang,
+                    "m6-timeline-hourly",
+                    &backup,
+                );
+            }
+            rig.daemon.stop();
+        },
+    );
+}
