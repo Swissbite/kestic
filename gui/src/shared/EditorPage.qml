@@ -25,6 +25,10 @@ Kirigami.ScrollablePage {
     property string unsavedSubtitle: ""
     // Dialogs of the page that Escape closes before the «Save changes?» prompt.
     property var extraDialogs: []
+    function hasOpenPageDialog() {
+        if (unsavedDialogItem.opened) return true;
+        return extraDialogs.some(function(dlg) { return dlg && dlg.opened; });
+    }
     // The revision of the backup or destination from the page's opening (not bound to the
     // state: a change made elsewhere must not slip into it); the save sends it.
     property string revision: ""

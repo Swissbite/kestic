@@ -99,7 +99,25 @@ EditorPage {
         }
     }
 
+    function cancelExcludeFolderChooser() {
+        if (excludeFolderChooserAnswer.waiting) {
+            page.appBackend.forgetDaemonCall(excludeFolderChooserAnswer.pending);
+            excludeFolderChooserAnswer.pending = 0;
+        }
+    }
+
     Component.onCompleted: reloadFromDaemon()
+    Component.onDestruction: cancelExcludeFolderChooser()
+
+    Connections {
+        target: page.rootWindow.pageStack
+        function onDepthChanged() {
+            var stack = page.rootWindow.pageStack;
+            if (!stack || stack.depth === 0 || stack.get(stack.depth - 1) !== page) {
+                page.cancelExcludeFolderChooser();
+            }
+        }
+    }
 
     // The lint and the path test asked for last; an older answer is not shown.
     DaemonAnswer {
@@ -124,11 +142,17 @@ EditorPage {
     }
 
     function addExcludeFolder(rawPath) {
-        var trimmed = (rawPath || "").trim();
-        if (trimmed === "") return;
-        var normalized = appBackend.normalizeExcludeFolder(trimmed) || trimmed;
-        if (folders.indexOf(normalized) === -1) {
-            folders = folders.concat([normalized]);
+        addExcludeFolders([rawPath]);
+    }
+
+    function addExcludeFolders(paths) {
+        if (!paths || paths.length === 0) return;
+        var merged = rootWindow.parseJsonOr(
+            appBackend.mergeExcludeFolders(JSON.stringify(folders), JSON.stringify(paths)),
+            null
+        );
+        if (merged) {
+            folders = merged;
         }
     }
 
@@ -230,9 +254,33 @@ EditorPage {
         }
     ]
 
+    DaemonAnswer {
+        id: excludeFolderChooserAnswer
+        objectName: "excludeFolderChooserAnswer"
+        backend: page.appBackend
+        onAnswered: function(ok, result) {
+            if (!page.visible || page.saving || page.hasOpenPageDialog() || page.rootWindow.inWizardLayer || page.rootWindow.hasOpenModalDialog() || page.appBackend.hasOpenModalPopup()) return;
+            var stack = page.rootWindow.pageStack;
+            if (!stack || stack.depth === 0 || stack.get(stack.depth - 1) !== page) return;
+            var reply = ok ? page.rootWindow.parseJsonOr(result, null) : null;
+            if (reply && reply.outcome === "selected") {
+                page.addExcludeFolders(reply.folders || []);
+            } else if (!reply || reply.outcome === "fallback") {
+                addFolderDialog.currentFolder = page.appBackend.folderDialogStart(
+                    page.initialData && page.initialData.sourcePath ? page.initialData.sourcePath : ""
+                );
+                addFolderDialog.open();
+            }
+        }
+    }
+
     FolderDialog {
         id: addFolderDialog
+        objectName: "addFolderDialog"
         title: i18n("Choose Folder to Exclude")
+        currentFolder: page.appBackend.folderDialogStart(
+            page.initialData && page.initialData.sourcePath ? page.initialData.sourcePath : ""
+        )
         onAccepted: {
             var reply = page.rootWindow.parseJsonOr(
                 page.appBackend.localFolderFromUrl(selectedFolder.toString()),
@@ -240,6 +288,13 @@ EditorPage {
             );
             if (reply && reply.path && reply.path.length > 0) {
                 page.addExcludeFolder(reply.path);
+            }
+            addExcludeFolderButton.forceActiveFocus(Qt.TabFocusReason);
+        }
+        onRejected: addExcludeFolderButton.forceActiveFocus(Qt.TabFocusReason)
+        onVisibleChanged: {
+            if (!visible && page.visible) {
+                addExcludeFolderButton.forceActiveFocus(Qt.TabFocusReason);
             }
         }
     }
@@ -312,7 +367,15 @@ EditorPage {
                 icon.name: "list-add-symbolic"
                 text: Texts.label("add_folder_ellipsis")
                 Accessible.name: i18n("Add folder to exclude")
-                onClicked: addFolderDialog.open()
+                onClicked: {
+                    if (excludeFolderChooserAnswer.waiting) return;
+                    excludeFolderChooserAnswer.track(
+                        page.appBackend.chooseExcludeFolders(
+                            i18n("Choose Folders to Exclude"),
+                            page.initialData && page.initialData.sourcePath ? page.initialData.sourcePath : ""
+                        )
+                    );
+                }
             }
         }
 
@@ -376,6 +439,7 @@ EditorPage {
 
                 Controls.Label {
                     text: modelData
+                    textFormat: Text.PlainText
                     font: Kirigami.Theme.fixedWidthFont
                     elide: Text.ElideMiddle
                     Layout.fillWidth: true

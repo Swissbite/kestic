@@ -489,6 +489,56 @@ int s01_ux_refinements_checks(QQuickWindow* w, const QString& lang, const QStrin
         Q_ARG(QVariant, QStringLiteral("smb://host/share")));
     CHECK(171597, list->property("count").toInt() == count_before,
         "AC-M6-01-14(b): non-local URL rejected");
+    QQuickItem* wiz_add_btn = lookup(w, "wizExcludeAddFolderButton");
+    if (qEnvironmentVariable("KESTIC_SMOKE_WIZ_PORTAL") == QLatin1String("1")) {
+        QObject* wiz_answer = lookup<QObject>(w, "wizExcludeFolderChooserAnswer");
+        CHECK(54931, wiz_add_btn && wiz_answer, "Issue #549: wizard portal controls present");
+        CHECK(54932, click_ui_item(w, wiz_add_btn, "Add exclude folder (portal select)"),
+            "Issue #549: click wizExcludeAddFolderButton for portal Response(0)");
+        CHECK(54933, wait_until([&] { return list->property("count").toInt() == count_before + 2; }, 3000),
+            "Issue #549: wizard portal Response(0) adds multiple folders");
+        CHECK(54934, !add_folder_dlg->property("visible").toBool(),
+            "Issue #549: wizard portal Response(0) does not open FolderDialog");
+        CHECK(54935, click_ui_item(w, wiz_add_btn, "Add exclude folder (portal cancel)"),
+            "Issue #549: click wizExcludeAddFolderButton for portal Response(1)");
+        CHECK(54936, wait_until([&] { return wiz_answer->property("pending").toInt() == 0; }, 3000),
+            "Issue #549: wizard portal Response(1) completes");
+        QCoreApplication::processEvents();
+        CHECK(54937, !add_folder_dlg->property("visible").toBool() && list->property("count").toInt() == count_before + 2,
+            "Issue #549: wizard portal Response(1) cancel does not open FolderDialog or change list");
+        CHECK(54938, click_ui_item(w, wiz_add_btn, "Add exclude folder (portal error)"),
+            "Issue #549: click wizExcludeAddFolderButton for portal Response(2)");
+        CHECK(54939, wait_until([&] { return add_folder_dlg->property("visible").toBool(); }, 3000),
+            "Issue #549: wizard portal Response(2) error opens wizExcludeAddFolderDialog fallback");
+        CHECK(54940, QMetaObject::invokeMethod(add_folder_dlg, "reject"), "close wizExcludeAddFolderDialog");
+        CHECK(54941, wait_until([&] { return !add_folder_dlg->property("visible").toBool(); }, 3000),
+            "wizExcludeAddFolderDialog finishes closing");
+        settle(w);
+        CHECK(54942, save_screenshot(w, out_path), "wizard portal excludes screenshot");
+        return 0;
+    }
+    CHECK(54911, wiz_add_btn && click_ui_item(w, wiz_add_btn, "Add exclude folder"),
+        "Issue #549: click wizExcludeAddFolderButton");
+    CHECK(54912, wait_until([&] { return add_folder_dlg->property("visible").toBool(); }, 3000),
+        "Issue #549: wizExcludeAddFolderDialog fallback opens when no portal owns the bus");
+    CHECK(54913, !add_folder_dlg->property("currentFolder").toString().isEmpty(),
+        "Issue #549: wizExcludeAddFolderDialog fallback sets currentFolder");
+    CHECK(54914, QMetaObject::invokeMethod(add_folder_dlg, "reject"), "close wizExcludeAddFolderDialog");
+    CHECK(54915, wait_until([&] { return !add_folder_dlg->property("visible").toBool(); }, 3000),
+        "wizExcludeAddFolderDialog finishes closing");
+    QMetaObject::invokeMethod(wizard, "addExcludedFolderUrl",
+        Q_ARG(QVariant, QStringLiteral("file://") + wizard->property("sourcePath").toString() + QStringLiteral("/.cache")));
+    CHECK(54916, list->property("count").toInt() == count_before,
+        "Issue #549: fallback FolderDialog normalizes and deduplicates $HOME/.cache");
+    const QStringList multi_folders{QStringLiteral("/tmp/extra-multi-1"), QStringLiteral("/tmp/extra-multi-2"), QStringLiteral("/tmp/extra-multi-1")};
+    QMetaObject::invokeMethod(wizard, "addExcludedFolders",
+        Q_ARG(QVariant, multi_folders));
+    CHECK(54917, wait_until([&] { return list->property("count").toInt() == count_before + 2; }, 3000),
+        "Issue #549: addExcludedFolders adds multiple folders with deduplication");
+    QMetaObject::invokeMethod(wizard, "removeExcludedFolder", Q_ARG(QVariant, count_before + 1));
+    QMetaObject::invokeMethod(wizard, "removeExcludedFolder", Q_ARG(QVariant, count_before));
+    CHECK(54918, wait_until([&] { return list->property("count").toInt() == count_before; }, 3000),
+        "Issue #549: clean up extra multi-selected folders");
     CHECK(17160, QMetaObject::invokeMethod(excl_dlg, "close"), "close folder list dialog");
     CHECK(171600, wait_until([&] { return !excl_dlg->property("visible").toBool(); }, 3000),
         "folder list dialog finishes closing");
