@@ -5,7 +5,7 @@
 // (no ESM imports/exports, works identically over https:// and file://):
 // 1. Theme toggle (auto -> light -> dark, persisted in localStorage)
 // 2. Scrollspy + hash-locked active chapter highlight (aria-current="location")
-// 3. Smooth .sidebar-toc open/close transitions and scrollTop preservation
+// 3. Smooth .page-toc transitions and scrollTop preservation
 // 4. Zero-flicker DOMParser + importNode soft navigation on http:/https: with file:// fallback
 
 (() => {
@@ -17,10 +17,9 @@
 
   const THEME_KEY = "kestic-theme";
   const SCROLL_KEY = "kestic-docs-sidebar-scroll";
-  const ANIMATE_TOC_KEY = "kestic-docs-animate-toc";
   const FADE_MS = 95;
-  const TOC_TRANSITION_MS = 220;
   const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const wideViewportQuery = window.matchMedia("(min-width: 1180px)");
 
   const prefersReducedMotion = (): boolean => reducedMotionQuery.matches;
 
@@ -149,84 +148,41 @@
     return !link.hasAttribute("download");
   };
 
-  const scrollSidebarItemIntoView = (sidebar: HTMLElement | null, link: HTMLElement): void => {
-    if (sidebar === null || sidebar.scrollHeight <= sidebar.clientHeight + 2) {
+  const scrollContainerItemIntoView = (container: HTMLElement | null, link: HTMLElement): void => {
+    if (container === null || container.scrollHeight <= container.clientHeight + 2) {
       return;
     }
-    const sidebarRect = sidebar.getBoundingClientRect();
+    const containerRect = container.getBoundingClientRect();
     const linkRect = link.getBoundingClientRect();
     const pad = 12;
-    if (linkRect.top < sidebarRect.top + pad) {
-      sidebar.scrollTop -= sidebarRect.top + pad - linkRect.top;
-    } else if (linkRect.bottom > sidebarRect.bottom - pad) {
-      sidebar.scrollTop += linkRect.bottom - (sidebarRect.bottom - pad);
+    if (linkRect.top < containerRect.top + pad) {
+      container.scrollTop -= containerRect.top + pad - linkRect.top;
+    } else if (linkRect.bottom > containerRect.bottom - pad) {
+      container.scrollTop += linkRect.bottom - (containerRect.bottom - pad);
     }
   };
 
-  const clearTocAnimationStyles = (toc: HTMLElement): void => {
-    toc.classList.remove("is-animating");
-    toc.style.maxHeight = "";
-    toc.style.opacity = "";
+  const scrollTocItemIntoView = (link: HTMLElement): void => {
+    const tocList = document.querySelector<HTMLElement>(".page-toc-list");
+    if (tocList !== null && tocList.scrollHeight > tocList.clientHeight + 2) {
+      scrollContainerItemIntoView(tocList, link);
+      return;
+    }
+    scrollContainerItemIntoView(document.querySelector<HTMLElement>(".page-toc"), link);
   };
 
-  const waitForTransitionOrTimeout = (el: HTMLElement, ms: number): Promise<void> =>
-    new Promise((resolve) => {
-      let settled = false;
-      const done = (): void => {
-        if (settled) {
-          return;
-        }
-        settled = true;
-        el.removeEventListener("transitionend", onEnd);
-        window.clearTimeout(timer);
-        resolve();
-      };
-      const onEnd = (event: TransitionEvent): void => {
-        if (event.target === el) {
-          done();
-        }
-      };
-      el.addEventListener("transitionend", onEnd);
-      const timer = window.setTimeout(done, ms);
-    });
-
-  const collapseToc = async (toc: HTMLElement | null): Promise<void> => {
-    if (toc === null) {
+  const syncWidePageTocDrawer = (): void => {
+    const drawer = document.querySelector<HTMLDetailsElement>(".page-toc-drawer");
+    if (drawer === null) {
       return;
     }
-    if (prefersReducedMotion()) {
-      toc.remove();
-      return;
+    const heading = drawer.querySelector<HTMLElement>(".page-toc-heading");
+    if (wideViewportQuery.matches) {
+      drawer.open = true;
+      heading?.setAttribute("tabindex", "-1");
+    } else {
+      heading?.removeAttribute("tabindex");
     }
-    const height = toc.getBoundingClientRect().height || toc.scrollHeight;
-    toc.classList.add("is-animating");
-    toc.style.maxHeight = `${height}px`;
-    toc.style.opacity = "1";
-    // Force layout so the transition from full height to 0 starts cleanly.
-    void toc.offsetHeight;
-    toc.style.maxHeight = "0px";
-    toc.style.opacity = "0";
-    await waitForTransitionOrTimeout(toc, TOC_TRANSITION_MS);
-    toc.remove();
-  };
-
-  const expandToc = (toc: HTMLElement | null): void => {
-    if (toc === null || prefersReducedMotion()) {
-      return;
-    }
-    const targetHeight = toc.scrollHeight;
-    if (targetHeight <= 0) {
-      return;
-    }
-    toc.classList.add("is-animating");
-    toc.style.maxHeight = "0px";
-    toc.style.opacity = "0";
-    void toc.offsetHeight;
-    toc.style.maxHeight = `${targetHeight}px`;
-    toc.style.opacity = "1";
-    void waitForTransitionOrTimeout(toc, TOC_TRANSITION_MS).then(() => {
-      clearTocAnimationStyles(toc);
-    });
   };
 
   const initDocsNav = (): void => {
@@ -243,18 +199,12 @@
       readonly heading: HTMLElement;
     }
 
-    interface DetachedToc {
-      readonly anchor: HTMLElement;
-      readonly el: HTMLElement;
-    }
-
     let tocItems: TocItem[] = [];
     let activeTocId = "";
     let lockedId: string | null = null;
     let scrollQueued = false;
     let navToken = 0;
     let currentPageHref = window.location.href;
-    let detachedToc: DetachedToc | null = null;
 
     const prefetchCache = new Map<string, Promise<string | null>>();
 
@@ -278,7 +228,7 @@
         if (item.id === id) {
           item.link.setAttribute("aria-current", "location");
           if (ensureVisible) {
-            scrollSidebarItemIntoView(sidebar, item.link);
+            scrollTocItemIntoView(item.link);
           }
         } else {
           item.link.removeAttribute("aria-current");
@@ -293,7 +243,7 @@
       if (main === null) {
         return;
       }
-      const links = sidebar.querySelectorAll<HTMLAnchorElement>(".sidebar-toc a[href^='#']");
+      const links = document.querySelectorAll<HTMLAnchorElement>(".page-toc-list a[href^='#']");
       for (const link of links) {
         const id = decodeHashId(link.getAttribute("href") ?? "");
         if (id === null) {
@@ -333,7 +283,7 @@
         return;
       }
       if (lockedId !== null && tocItems.some((item) => item.id === lockedId)) {
-        setActiveToc(lockedId, false);
+        setActiveToc(lockedId, true);
         return;
       }
       setActiveToc(computeScrollspyId(), true);
@@ -397,7 +347,7 @@
     window.addEventListener("touchmove", unlockFromUserScroll, { passive: true });
     window.addEventListener("mousedown", (event) => {
       const target = event.target instanceof Element ? event.target : null;
-      if (target === null || target.closest(".sidebar-toc") === null) {
+      if (target === null || target.closest(".page-toc") === null) {
         unlockFromUserScroll();
       }
     });
@@ -415,15 +365,33 @@
       }
     });
     window.addEventListener("scroll", scheduleScrollUpdate, { passive: true });
-    window.addEventListener("resize", scheduleScrollUpdate);
+    window.addEventListener("resize", () => {
+      syncWidePageTocDrawer();
+      scheduleScrollUpdate();
+    });
+    document.addEventListener(
+      "toggle",
+      (event) => {
+        const target = event.target instanceof Element ? event.target : null;
+        if (
+          wideViewportQuery.matches &&
+          target !== null &&
+          target.classList.contains("page-toc-drawer") &&
+          !(target as HTMLDetailsElement).open
+        ) {
+          (target as HTMLDetailsElement).open = true;
+        }
+      },
+      true,
+    );
     window.addEventListener("hashchange", () => {
       lockToHash(window.location.hash);
     });
 
     // Lock clicked in-page TOC links immediately (and handle same-page smooth scrolling).
-    sidebar.addEventListener("click", (event) => {
+    document.addEventListener("click", (event) => {
       const target = event.target instanceof Element ? event.target : null;
-      const tocLink = target?.closest<HTMLAnchorElement>(".sidebar-toc a[href^='#']") ?? null;
+      const tocLink = target?.closest<HTMLAnchorElement>(".page-toc-list a[href^='#']") ?? null;
       if (tocLink === null || !shouldInterceptLink(tocLink, event)) {
         return;
       }
@@ -453,10 +421,6 @@
           sidebar.scrollTop = parsed;
         }
       }
-      if (safeSessionGet(ANIMATE_TOC_KEY) === "1") {
-        safeSessionSet(ANIMATE_TOC_KEY, null);
-        expandToc(sidebar.querySelector<HTMLElement>("ul.sidebar-toc"));
-      }
       window.addEventListener("pagehide", () => {
         safeSessionSet(SCROLL_KEY, String(sidebar.scrollTop));
       });
@@ -467,11 +431,10 @@
       if (main !== null) {
         main.classList.remove("is-leaving", "is-entering");
       }
-      if (detachedToc !== null && detachedToc.anchor.isConnected && sidebar.querySelector("ul.sidebar-toc") === null) {
-        clearTocAnimationStyles(detachedToc.el);
-        detachedToc.anchor.insertAdjacentElement("afterend", detachedToc.el);
+      const pageToc = document.querySelector<HTMLElement>(".page-toc");
+      if (pageToc !== null) {
+        pageToc.classList.remove("is-leaving", "is-entering");
       }
-      detachedToc = null;
       if (!isHttpProtocol() && event.persisted) {
         const savedScroll = safeSessionGet(SCROLL_KEY);
         if (savedScroll !== null) {
@@ -481,6 +444,7 @@
           }
         }
       }
+      syncWidePageTocDrawer();
       collectTocItems();
       if (window.location.hash !== "") {
         lockToHash(window.location.hash);
@@ -489,6 +453,7 @@
       }
     });
 
+    syncWidePageTocDrawer();
     collectTocItems();
     if (window.location.hash !== "") {
       lockToHash(window.location.hash);
@@ -521,24 +486,21 @@
       const token = ++navToken;
       const oldMain = document.getElementById("main");
       const oldActiveLink = sidebar.querySelector<HTMLAnchorElement>("a[aria-current='page']");
-      const oldToc = sidebar.querySelector<HTMLElement>("ul.sidebar-toc");
-      if (detachedToc === null && oldActiveLink !== null && oldToc !== null) {
-        detachedToc = { anchor: oldActiveLink, el: oldToc };
-      }
+      const oldToc = document.querySelector<HTMLElement>(".page-toc");
       const fetchPromise = prefetchPage(targetUrl);
 
-      if (oldMain !== null && !prefersReducedMotion()) {
-        oldMain.classList.add("is-leaving");
+      if (!prefersReducedMotion()) {
+        oldMain?.classList.add("is-leaving");
+        oldToc?.classList.add("is-leaving");
       }
       const fadeOutPromise =
-        oldMain !== null && !prefersReducedMotion()
+        (oldMain !== null || oldToc !== null) && !prefersReducedMotion()
           ? new Promise<void>((resolve) => {
               window.setTimeout(resolve, FADE_MS);
             })
           : Promise.resolve();
-      const collapsePromise = collapseToc(oldToc);
 
-      const [html] = await Promise.all([fetchPromise, fadeOutPromise, collapsePromise]);
+      const [html] = await Promise.all([fetchPromise, fadeOutPromise]);
       if (token !== navToken) {
         return;
       }
@@ -554,7 +516,6 @@
         return;
       }
 
-      detachedToc = null;
       currentPageHref = targetUrl.href;
       const importedMain = document.importNode(fetchedMain, true);
       if (!prefersReducedMotion()) {
@@ -592,14 +553,24 @@
 
       oldActiveLink?.removeAttribute("aria-current");
       targetSidebarLink.setAttribute("aria-current", "page");
-      scrollSidebarItemIntoView(sidebar, targetSidebarLink);
+      scrollContainerItemIntoView(sidebar, targetSidebarLink);
 
-      const fetchedToc = parsedSidebar?.querySelector<HTMLElement>("ul.sidebar-toc") ?? null;
+      const fetchedToc = parsed.querySelector<HTMLElement>(".page-toc");
+      let importedToc: HTMLElement | null = null;
       if (fetchedToc !== null) {
-        const importedToc = document.importNode(fetchedToc, true);
-        targetSidebarLink.insertAdjacentElement("afterend", importedToc);
-        expandToc(importedToc);
+        importedToc = document.importNode(fetchedToc, true);
+        if (!prefersReducedMotion()) {
+          importedToc.classList.add("is-entering");
+        }
+        if (oldToc !== null) {
+          oldToc.replaceWith(importedToc);
+        } else {
+          importedMain.insertAdjacentElement("afterend", importedToc);
+        }
+      } else {
+        oldToc?.remove();
       }
+      syncWidePageTocDrawer();
 
       if (pushHistory) {
         try {
@@ -624,6 +595,7 @@
       if (!prefersReducedMotion()) {
         window.requestAnimationFrame(() => {
           importedMain.classList.remove("is-entering");
+          importedToc?.classList.remove("is-entering");
         });
       }
     };
@@ -648,7 +620,7 @@
         if (link === null) {
           return;
         }
-        if (sidebar.contains(link) && link.closest(".sidebar-toc") !== null) {
+        if (link.closest(".page-toc") !== null) {
           return;
         }
         const url = resolveKnownHandbookUrl(link.getAttribute("href"));
@@ -678,7 +650,7 @@
         if (link === null || !shouldInterceptLink(link, event)) {
           return;
         }
-        if (sidebar.contains(link) && link.closest(".sidebar-toc") !== null) {
+        if (link.closest(".page-toc") !== null) {
           return;
         }
         const inSidebar = sidebar.contains(link);
@@ -769,7 +741,6 @@
         }
 
         safeSessionSet(SCROLL_KEY, String(sidebar.scrollTop));
-        safeSessionSet(ANIMATE_TOC_KEY, "1");
         if (prefersReducedMotion()) {
           return;
         }
@@ -777,18 +748,10 @@
         event.preventDefault();
         const token = ++navToken;
         const main = document.getElementById("main");
-        if (main !== null) {
-          main.classList.add("is-leaving");
-        }
-        const oldActive = sidebar.querySelector<HTMLAnchorElement>("a[aria-current='page']");
-        const oldToc = sidebar.querySelector<HTMLElement>("ul.sidebar-toc");
-        if (detachedToc === null && oldActive !== null && oldToc !== null) {
-          detachedToc = { anchor: oldActive, el: oldToc };
-        }
-        void Promise.all([
-          collapseToc(oldToc),
-          new Promise<void>((resolve) => window.setTimeout(resolve, FADE_MS)),
-        ]).then(() => {
+        const pageToc = document.querySelector<HTMLElement>(".page-toc");
+        main?.classList.add("is-leaving");
+        pageToc?.classList.add("is-leaving");
+        void new Promise<void>((resolve) => window.setTimeout(resolve, FADE_MS)).then(() => {
           if (token === navToken) {
             window.location.assign(targetUrl.href);
           }

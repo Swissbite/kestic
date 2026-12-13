@@ -454,7 +454,7 @@ impl BackupProgressReporter<'_> {
         let elapsed_secs = u64::try_from(self.clock.now_unix_secs() - self.start_unix)
             .unwrap_or(0)
             .max(1);
-        let p = self.tracker.update(st, elapsed_secs);
+        let p = self.tracker.update(st);
 
         if let Some(jv) = self.job_view {
             update_job_view(

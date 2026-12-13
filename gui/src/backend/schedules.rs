@@ -256,6 +256,21 @@ impl qobject::KesticApp {
         );
     }
 
+    /// Returns the status icon name for `run_id` from the cached daemon state, or empty if
+    /// unavailable.
+    pub(super) fn run_status_icon(&self, run_id: &QString) -> QString {
+        let run_id = run_id.to_string();
+        let guard = shared_state().lock_unpoisoned();
+        let Some(state) = &guard.state else {
+            return QString::default();
+        };
+        state
+            .recent_runs
+            .iter()
+            .find(|r| r.id().as_str() == run_id)
+            .map_or_else(QString::default, |r| QString::from(run_status(r).1))
+    }
+
     /// Loads the detail of the run `run_id`; the request's result says whether it arrived (the
     /// `selected_run_*` properties then hold it).
     pub(super) fn load_run_detail(mut self: Pin<&mut Self>, run_id: &QString) -> i32 {

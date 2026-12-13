@@ -844,6 +844,10 @@ void install_m1_smoke_check(
                     run_m3_smoke_scenario(d.engine, d.window, d.backend, d.warnings, d.scen, d.out_path, d.lang);
                     d.finished = true;
                 } },
+                { "m8-", [](const DispatchCtx& d) {
+                    run_m6_smoke_scenario(d.window, d.backend, d.warnings, d.scen, d.out_path, d.lang, d.since_load_ms);
+                    d.finished = true;
+                } },
                 { "blocking-", [](const DispatchCtx& d) {
                     const QString expected_kind = d.scen.mid(QStringLiteral("blocking-").size());
                     const QString actual_kind = d.backend->property("blocking_kind").toString();

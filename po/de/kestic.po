@@ -6546,3 +6546,7 @@ msgstr "Ziele nach weiteren Snapshots durchsuchen"
 #: gui/src/ui_texts.rs:201
 msgid "Unassigned, orphaned, or other computers’ backups"
 msgstr "Nicht zugeordnete, verwaiste oder Backups anderer Rechner"
+
+#: gui/src/backup/BackupDetailPage.qml:418
+msgid "View last run"
+msgstr "Letzten Lauf anzeigen"

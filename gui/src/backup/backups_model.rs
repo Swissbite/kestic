@@ -21,7 +21,7 @@ use crate::time_texts::{daemon_now, format_exact_unix};
 use crate::ui_texts::GuiText;
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::{QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant};
-use kestic_core::model::{DestinationKind, RetentionPreset, Run, SourceKind};
+use kestic_core::model::{DestinationKind, RetentionPreset, Run, RunStatus, SourceKind};
 use kestic_core::sync::LockUnpoisoned;
 use kestic_daemon::dbus_api::{ActiveRunProgressDto, BackupSummaryDto, RunProgressPhase};
 use time::OffsetDateTime;
@@ -37,6 +37,7 @@ model_row!(BackupRow {
     status_icon: String => "statusIcon",
     status_color_kind: String => "statusColorKind",
     last_run_summary: String => "lastRunSummary",
+    last_run_id: String => "lastRunId",
     availability_reason: String => "availabilityReason",
     available: bool => "available",
     has_error: bool => "hasError",
@@ -165,6 +166,11 @@ fn build_backup_row(
         status_icon,
         status_color_kind,
         last_run_summary,
+        last_run_id: b
+            .last_run
+            .as_ref()
+            .filter(|r| r.status() != RunStatus::Pending || r.duration_ms().is_some())
+            .map_or_default(|r| r.id().as_str().to_string()),
         availability_reason: localized_availability_reason(&b.availability),
         available: b.availability.available,
         has_error: b.has_error,
@@ -291,7 +297,8 @@ impl qobject::BackupsModel {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kestic_core::model::{Backup, Destination, DestinationKind, Source};
+    use kestic_core::clock::FakeClock;
+    use kestic_core::model::{Backup, Destination, DestinationKind, PendingReason, Source};
     use time::macros::datetime;
 
     #[test]
@@ -351,6 +358,119 @@ mod tests {
         assert!(
             !row_synced.meta_pending,
             "(a) meta_pending=false propagates"
+        );
+    }
+
+    #[test]
+    fn issue_556_backup_row_exposes_last_run_id() {
+        let dest = Destination::new(
+            "NAS",
+            DestinationKind::Local {
+                path: "/srv/nas".into(),
+            },
+        )
+        .expect("dest");
+        let backup = Backup::new("Documents", Source::folder("/home/u/docs"), dest.id).expect("b");
+        let clock = FakeClock::new(datetime!(2026-12-01 11:00:00 UTC));
+        let run = Run::new_backup(&clock, &backup).expect("run");
+        let expected_run_id = run.id().as_str().to_string();
+        let pending_run =
+            Run::new_pending_backup(&clock, &backup, PendingReason::DestinationUnreachable)
+                .expect("pending run");
+        let active_run = Run::new_backup(&clock, &backup).expect("active run");
+        let expected_active_id = active_run.id().as_str().to_string();
+
+        let make_dto = |last_run: Option<&Run>, active: Option<&Run>| -> BackupSummaryDto {
+            serde_json::from_value(serde_json::json!({
+                "backup": backup,
+                "revision": "r1",
+                "destination_name": "NAS",
+                "last_run": last_run,
+                "active_run": active,
+                "availability": {
+                    "backup_id": backup.id.as_str(),
+                    "source_available": true,
+                    "destination_available": true,
+                    "available": true,
+                    "blocked_reason": null,
+                    "source_status": null
+                },
+                "is_overdue": false,
+                "next_scheduled_at_unix": null,
+                "last_success_at_unix": null,
+                "has_error": false,
+                "error_kind": null,
+                "error_detail": null,
+                "error_exit_code": null,
+                "error_action": null,
+                "pending_forget": false,
+                "nested_warnings": [],
+                "exclude_lint_warnings": [],
+                "is_paused": false,
+                "paused_since_unix": null,
+                "paused_until_unix": null,
+                "pending_primary_code": null,
+                "pending_reason_codes": [],
+                "pending_retry_at_unix": null,
+                "snapshot_missing": false,
+                "unreadable_files": [],
+                "meta_pending": false
+            }))
+            .expect("dto")
+        };
+
+        let now = datetime!(2026-12-01 12:00:00 UTC);
+        let row_none = build_backup_row(&make_dto(None, None), None, None, now, 7);
+        assert_eq!(row_none.last_run_id, "", "AC-1(a) empty when no last run");
+        assert_eq!(
+            row_none.active_run_id, "",
+            "AC-1(a) empty when no active run"
+        );
+
+        let row_pending = build_backup_row(&make_dto(Some(&pending_run), None), None, None, now, 7);
+        assert_eq!(
+            row_pending.last_run_id, "",
+            "AC-3 synthetic Pending run is not exposed as last_run_id"
+        );
+
+        let mut deferred_run = Run::new_backup(&clock, &backup).expect("deferred run");
+        let expected_deferred_id = deferred_run.id().as_str().to_string();
+        deferred_run
+            .defer_to_pending(
+                &FakeClock::new(datetime!(2026-12-01 11:01:00 UTC)),
+                PendingReason::Backoff,
+                Some(11),
+            )
+            .expect("defer_to_pending");
+        let row_deferred =
+            build_backup_row(&make_dto(Some(&deferred_run), None), None, None, now, 7);
+        assert_eq!(
+            row_deferred.last_run_id, expected_deferred_id,
+            "AC-1(a) deferred Pending run with recorded execution exposes last_run_id"
+        );
+
+        let row_some = build_backup_row(&make_dto(Some(&run), None), None, None, now, 7);
+        assert_eq!(
+            row_some.last_run_id, expected_run_id,
+            "AC-1(a) exposes last_run id when present"
+        );
+
+        let row_active_only =
+            build_backup_row(&make_dto(None, Some(&active_run)), None, None, now, 7);
+        assert_eq!(
+            row_active_only.active_run_id, expected_active_id,
+            "AC-2 exposes active_run_id when running without prior run"
+        );
+
+        let row_both =
+            build_backup_row(&make_dto(Some(&run), Some(&active_run)), None, None, now, 7);
+        assert_eq!(
+            row_both.last_run_id, expected_run_id,
+            "AC-2 preserves last_run_id alongside active_run_id"
+        );
+        assert_eq!(
+            row_both.active_run_id, expected_active_id,
+            "AC-2 exposes active_run_id alongside last_run_id"
         );
     }
 }
