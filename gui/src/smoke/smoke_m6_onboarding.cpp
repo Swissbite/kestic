@@ -477,8 +477,9 @@ int s01_ux_refinements_checks(QQuickWindow* w, const QString& lang, const QStrin
     CHECK(171592, rm_btn && click_ui_item(w, rm_btn, "Remove excluded folder"), "AC-M6-01-14(b): remove folder");
     CHECK(171593, wait_until([&] { return list->property("count").toInt() == count_before - 1; }, 3000),
         "AC-M6-01-14(b): list updates when folder removed");
-    QObject* picker_dlg = lookup<QObject>(w, "wizExcludeFolderPickerDialog");
-    CHECK(171594, picker_dlg != nullptr, "AC-M6-01-14(b): wizExcludeFolderPickerDialog present");
+    QQuickWindow* picker_win = qobject_cast<QQuickWindow*>(lookup<QObject>(w, "wizExcludeFolderPickerDialog"));
+    QObject* picker_dlg = picker_win;
+    CHECK(171594, picker_win != nullptr, "AC-M6-01-14(b): wizExcludeFolderPickerDialog present");
     QMetaObject::invokeMethod(wizard, "addExcludedFolderUrl",
         Q_ARG(QVariant, QStringLiteral("file:///tmp/extra-dir")));
     CHECK(171595, wait_until([&] { return list->property("count").toInt() == count_before; }, 3000),
@@ -495,43 +496,44 @@ int s01_ux_refinements_checks(QQuickWindow* w, const QString& lang, const QStrin
         CHECK(54952, click_ui_item(w, wiz_add_btn, "Open exclude folder picker"),
             "AC-M8-549-4: click wizExcludeAddFolderButton");
         CHECK(54953, wait_until([&] {
-            return picker_dlg->property("opened").toBool() && !picker_dlg->property("loading").toBool();
+            return picker_win->isVisible() && !picker_dlg->property("loading").toBool();
         }, 3000), "AC-M8-549-4: wizExcludeFolderPickerDialog opens and loads");
-        tab_to(w, [&] {
-            return w->activeFocusItem()
-                && w->activeFocusItem()->objectName() == QLatin1String("excludePickerRow_0");
+        picker_win->requestActivate();
+        wait_until([&] { return picker_win->isActive(); }, 1000);
+        tab_to(picker_win, [&] {
+            return picker_win->activeFocusItem()
+                && picker_win->activeFocusItem()->objectName() == QLatin1String("excludePickerRow_0");
         });
-        send_key(w, Qt::Key_Down);
-        QQuickItem* picker_list = lookup(w, "excludePickerFolderList");
+        send_key(picker_win, Qt::Key_Down);
+        QQuickItem* picker_list = lookup(picker_win, "excludePickerFolderList");
         CHECK(54954, wait_until([&] { return picker_list && picker_list->property("currentIndex").toInt() == 1; }, 1000),
             "AC-M8-549-4: Down selects Projects folder row");
-        send_key(w, Qt::Key_Return);
+        send_key(picker_win, Qt::Key_Return);
         CHECK(54955, wait_until([&] {
             return !picker_dlg->property("loading").toBool()
                 && picker_dlg->property("breadcrumbs").toList().size() == 2;
         }, 2000), "AC-M8-549-4: subfolder loads in wizard picker via Return");
-        tab_to(w, [&] {
-            return w->activeFocusItem()
-                && w->activeFocusItem()->objectName() == QLatin1String("excludePickerRow_0");
+        tab_to(picker_win, [&] {
+            return picker_win->activeFocusItem()
+                && picker_win->activeFocusItem()->objectName() == QLatin1String("excludePickerRow_0");
         });
-        CHECK(54956, lookup(w, "excludePickerRow_0") != nullptr, "AC-M8-549-4: subfolder row present in wizard picker");
-        send_key(w, Qt::Key_Space);
+        CHECK(54956, lookup(picker_win, "excludePickerRow_0") != nullptr, "AC-M8-549-4: subfolder row present in wizard picker");
+        send_key(picker_win, Qt::Key_Space);
         CHECK(54957, wait_until([&] { return picker_dlg->property("selectedCount").toInt() == 1; }, 1000),
             "AC-M8-549-4: Space increments selectedCount to 1");
-        send_key(w, Qt::Key_Backspace);
+        send_key(picker_win, Qt::Key_Backspace);
         CHECK(54958, wait_until([&] {
             return !picker_dlg->property("loading").toBool()
                 && picker_dlg->property("breadcrumbs").toList().size() == 1;
         }, 2000), "AC-M8-549-4: Backspace returns to root");
-        QObject* confirm_act = lookup<QObject>(w, "excludePickerConfirmAction");
-        CHECK(54959, confirm_act && confirm_act->property("enabled").toBool(),
+        QQuickItem* confirm_btn = lookup(picker_win, "excludePickerConfirmAction");
+        CHECK(54959, confirm_btn && confirm_btn->isEnabled(),
             "AC-M8-549-4: excludePickerConfirmAction enabled");
-        tab_to(w, [&] {
-            return w->activeFocusItem()
-                && w->activeFocusItem()->property("action").value<QObject*>() == confirm_act;
+        tab_to(picker_win, [&] {
+            return picker_win->activeFocusItem() == confirm_btn;
         });
-        send_key(w, Qt::Key_Space);
-        CHECK(54961, wait_until([&] { return !picker_dlg->property("opened").toBool(); }, 3000),
+        send_key(picker_win, Qt::Key_Space);
+        CHECK(54961, wait_until([&] { return !picker_win->isVisible(); }, 3000),
             "AC-M8-549-4: wizExcludeFolderPickerDialog closes");
         CHECK(54962, wait_until([&] { return list->property("count").toInt() == count_before + 1; }, 2000),
             "AC-M8-549-4: wizard exclude list includes selected subfolder");
@@ -546,10 +548,12 @@ int s01_ux_refinements_checks(QQuickWindow* w, const QString& lang, const QStrin
     CHECK(54911, wiz_add_btn && click_ui_item(w, wiz_add_btn, "Add exclude folder"),
         "Issue #549: click wizExcludeAddFolderButton");
     CHECK(54912, wait_until([&] {
-        return picker_dlg->property("opened").toBool() && !picker_dlg->property("loading").toBool();
+        return picker_win->isVisible() && !picker_dlg->property("loading").toBool();
     }, 3000), "Issue #549: wizExcludeFolderPickerDialog opens and loads");
-    send_key(w, Qt::Key_Escape);
-    CHECK(54915, wait_until([&] { return !picker_dlg->property("opened").toBool(); }, 3000),
+    picker_win->requestActivate();
+    wait_until([&] { return picker_win->isActive(); }, 1000);
+    send_key(picker_win, Qt::Key_Escape);
+    CHECK(54915, wait_until([&] { return !picker_win->isVisible(); }, 3000),
         "wizExcludeFolderPickerDialog closes on Esc");
     CHECK(54919, excl_dlg->property("opened").toBool(),
         "AC-M8-549-4(c): Esc on wizExcludeFolderPickerDialog keeps wizExcludeFoldersDialog open");

@@ -7,15 +7,21 @@ import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import net.daester.kestic 1.0
 
-Kirigami.Dialog {
+// Movable, resizable, root-scoped modal window for selecting multiple folders to exclude.
+Kirigami.ApplicationWindow {
     id: dialog
     objectName: "excludeFolderPickerDialog"
     title: i18n("Choose Folders to Exclude")
-    standardButtons: Kirigami.Dialog.Cancel
-    padding: Kirigami.Units.largeSpacing
-    preferredWidth: Math.min(Kirigami.Units.gridUnit * 34, dialog.rootWindow.width - Kirigami.Units.gridUnit * 2)
-    preferredHeight: Math.min(Kirigami.Units.gridUnit * 28, dialog.rootWindow.height - Kirigami.Units.gridUnit * 2)
-    y: parent ? Math.max(0, Math.round((parent.height - height) / 2)) : 0
+    flags: Qt.Dialog
+    modality: Qt.WindowModal
+    transientParent: dialog.rootWindow
+    visible: false
+    width: Math.round(Kirigami.Units.gridUnit * 38)
+    height: Math.round(Kirigami.Units.gridUnit * 30)
+    minimumWidth: Math.round(Kirigami.Units.gridUnit * 24)
+    minimumHeight: Math.round(Kirigami.Units.gridUnit * 20)
+
+    readonly property bool opened: visible
 
     required property var rootWindow
     required property var appBackend
@@ -29,7 +35,7 @@ Kirigami.Dialog {
     property var allEntries: []
     property var filteredEntries: []
     property var breadcrumbs: []
-    property var selectedMap: ({})
+    property var selectedList: []
     property int selectedCount: 0
     property bool showHidden: false
     property string filterText: ""
@@ -37,6 +43,15 @@ Kirigami.Dialog {
     property bool showBusy: false
     property bool closing: false
     property string loadError: ""
+
+    Component.onCompleted: {
+        quitAction.enabled = false;
+        for (const obj of pageStack.data) {
+            if (String(obj).startsWith("QQuickShortcut") && obj.sequences.indexOf(StandardKey.Back) >= 0) {
+                obj.enabled = false;
+            }
+        }
+    }
 
     function openPicker(sourcePath, existingFolders) {
         dialog.closing = false;
@@ -46,7 +61,7 @@ Kirigami.Dialog {
         dialog.allEntries = [];
         dialog.filteredEntries = [];
         dialog.breadcrumbs = [];
-        dialog.selectedMap = ({});
+        dialog.selectedList = [];
         dialog.selectedCount = 0;
         dialog.showHidden = false;
         dialog.filterText = "";
@@ -56,13 +71,53 @@ Kirigami.Dialog {
         dialog.showBusy = false;
         busyDelayTimer.restart();
         folderList.currentIndex = -1;
-        dialog.open();
+        dialog.visible = true;
+        if (Qt.platform.pluginName !== "offscreen") {
+            dialog.raise();
+        }
+        dialog.requestActivate();
+        filterField.forceActiveFocus(Qt.TabFocusReason);
         pickerAnswer.track(
             dialog.appBackend.openExcludeFolderPicker(
                 sourcePath || "",
                 JSON.stringify(dialog.existingRules)
             )
         );
+    }
+
+    function closePicker() {
+        if (!dialog.visible && !dialog.closing) return;
+        dialog.closing = true;
+        busyDelayTimer.stop();
+        dialog.showBusy = false;
+        dialog.loading = false;
+        if (pickerAnswer.waiting) {
+            dialog.appBackend.forgetDaemonCall(pickerAnswer.pending);
+            pickerAnswer.pending = 0;
+        }
+        dialog.appBackend.closeExcludeFolderPicker();
+        dialog.allEntries = [];
+        dialog.filteredEntries = [];
+        dialog.breadcrumbs = [];
+        dialog.selectedList = [];
+        dialog.selectedCount = 0;
+        dialog.visible = false;
+        dialog.closing = false;
+        if (dialog.returnFocusTarget && dialog.returnFocusTarget.visible) {
+            if (dialog.rootWindow && dialog.rootWindow.requestActivate) {
+                dialog.rootWindow.requestActivate();
+            }
+            dialog.returnFocusTarget.forceActiveFocus(Qt.TabFocusReason);
+        }
+    }
+
+    function close() {
+        dialog.closePicker();
+    }
+
+    onClosing: function(close) {
+        close.accepted = false;
+        dialog.closePicker();
     }
 
     function navigateTo(targetDir) {
@@ -78,7 +133,8 @@ Kirigami.Dialog {
             dialog.appBackend.listExcludeSubfolders(
                 dialog.rootDir,
                 targetDir,
-                JSON.stringify(dialog.existingRules)
+                JSON.stringify(dialog.existingRules),
+                JSON.stringify(dialog.selectedList)
             )
         );
     }
@@ -87,6 +143,9 @@ Kirigami.Dialog {
         if (dialog.breadcrumbs.length <= 1) return;
         var parentCrumb = dialog.breadcrumbs[dialog.breadcrumbs.length - 2];
         if (parentCrumb && parentCrumb.path) {
+            if (dialog.activeFocusItem && dialog.activeFocusItem.objectName.indexOf("excludePickerCrumb_") === 0) {
+                filterField.forceActiveFocus(Qt.TabFocusReason);
+            }
             dialog.navigateTo(parentCrumb.path);
         }
     }
@@ -126,56 +185,56 @@ Kirigami.Dialog {
     }
 
     function isSelected(rule) {
-        return dialog.selectedMap[rule] === true;
+        return dialog.selectedList.indexOf(rule) !== -1;
     }
 
     function toggleRule(rule) {
         if (!rule) return;
-        var next = Object.assign({}, dialog.selectedMap);
-        if (next[rule]) {
-            delete next[rule];
-        } else {
-            next[rule] = true;
-        }
-        dialog.selectedMap = next;
-        dialog.selectedCount = Object.keys(next).length;
+        var nextJson = dialog.appBackend.togglePendingExcludeRule(
+            JSON.stringify(dialog.selectedList),
+            rule
+        );
+        var next = dialog.rootWindow.parseJsonOr(nextJson, dialog.selectedList);
+        dialog.selectedList = next;
+        dialog.selectedCount = next.length;
     }
 
     function clearSelection() {
-        dialog.selectedMap = ({});
+        dialog.selectedList = [];
         dialog.selectedCount = 0;
+        if (dialog.currentDir && dialog.rootDir) {
+            dialog.loadError = "";
+            dialog.loading = true;
+            pickerAnswer.track(
+                dialog.appBackend.listExcludeSubfolders(
+                    dialog.rootDir,
+                    dialog.currentDir,
+                    JSON.stringify(dialog.existingRules),
+                    JSON.stringify(dialog.selectedList)
+                )
+            );
+        }
     }
 
     function selectedRulesList() {
-        return Object.keys(dialog.selectedMap);
+        return dialog.selectedList.slice();
     }
 
-    onOpened: {
-        filterField.forceActiveFocus(Qt.TabFocusReason);
+    ReturnActivator {
+        id: returnActivator
     }
 
-    onAboutToHide: {
-        dialog.closing = true;
+    function canActivateFocusedControlWithReturn() {
+        return returnActivator.canActivate(dialog.activeFocusItem);
     }
 
-    onClosed: {
-        dialog.closing = false;
-        busyDelayTimer.stop();
-        dialog.showBusy = false;
-        dialog.loading = false;
-        if (pickerAnswer.waiting) {
-            dialog.appBackend.forgetDaemonCall(pickerAnswer.pending);
-            pickerAnswer.pending = 0;
-        }
-        dialog.appBackend.closeExcludeFolderPicker();
-        dialog.allEntries = [];
-        dialog.filteredEntries = [];
-        dialog.breadcrumbs = [];
-        dialog.selectedMap = ({});
-        dialog.selectedCount = 0;
-        if (dialog.returnFocusTarget && dialog.returnFocusTarget.visible) {
-            dialog.returnFocusTarget.forceActiveFocus(Qt.TabFocusReason);
-        }
+    function activateFocusedControlWithReturn() {
+        returnActivator.activate(dialog.activeFocusItem);
+    }
+
+    function handleEscape() {
+        dialog.closePicker();
+        return true;
     }
 
     Component.onDestruction: {
@@ -214,12 +273,21 @@ Kirigami.Dialog {
             dialog.allEntries = reply.entries || [];
             dialog.rebuildBreadcrumbs();
             dialog.applyFilter();
+            if (folderList.activeFocus && folderList.count > 0 && folderList.currentIndex < 0) {
+                folderList.enterFirstRowIfNone();
+            }
         }
     }
 
     Shortcut {
+        sequence: "Escape"
+        enabled: dialog.visible
+        onActivated: dialog.closePicker()
+    }
+
+    Shortcut {
         sequence: "Ctrl+H"
-        enabled: dialog.opened
+        enabled: dialog.visible
         onActivated: {
             dialog.showHidden = !dialog.showHidden;
             dialog.applyFilter();
@@ -228,133 +296,145 @@ Kirigami.Dialog {
 
     Shortcut {
         sequence: "Alt+Up"
-        enabled: dialog.opened
+        enabled: dialog.visible
         onActivated: dialog.navigateUp()
     }
 
     Shortcut {
         sequence: "Backspace"
-        enabled: dialog.opened && !filterField.activeFocus
+        enabled: dialog.visible && !filterField.activeFocus
         onActivated: dialog.navigateUp()
     }
 
-    customFooterActions: [
-        DialogAction {
-            id: confirmExcludeAction
-            objectName: "excludePickerConfirmAction"
-            icon.name: "list-add-symbolic"
-            text: dialog.selectedCount > 0
-                ? i18np("Exclude %1 Folder", "Exclude %1 Folders", dialog.selectedCount)
-                : i18n("Exclude Folders")
-            enabled: dialog.selectedCount > 0
-            highlighted: true
-            onTriggered: {
-                dialog.foldersSelected(dialog.selectedRulesList());
-                dialog.close();
-            }
-        }
-    ]
-    footer: DialogFooter { dialog: dialog }
+    pageStack.globalToolBar.style: Kirigami.ApplicationHeaderStyle.None
+    pageStack.initialPage: Kirigami.Page {
+        title: dialog.title
+        padding: Kirigami.Units.largeSpacing
+        globalToolBarStyle: Kirigami.ApplicationHeaderStyle.None
 
-    ColumnLayout {
-        spacing: Kirigami.Units.smallSpacing
-
-        // Clickable root-scoped path breadcrumb
-        Flow {
-            id: breadcrumbFlow
-            objectName: "excludePickerBreadcrumbs"
-            Layout.fillWidth: true
+        ColumnLayout {
+            anchors.fill: parent
             spacing: Kirigami.Units.smallSpacing
 
-            // Not a list: the path row, a row of breadcrumb buttons.
-            Repeater {
-                model: dialog.breadcrumbs
-                delegate: RowLayout {
-                    required property int index
-                    required property var modelData
-                    spacing: Kirigami.Units.smallSpacing
-
-                    Controls.Label {
-                        visible: index > 0
-                        text: "›"
-                        opacity: 0.75
-                    }
-
-                    Controls.AbstractButton {
-                        id: crumbBtn
-                        objectName: "excludePickerCrumb_" + index
-                        enabled: index < dialog.breadcrumbs.length - 1
-                        Layout.maximumWidth: Kirigami.Units.gridUnit * 12
-                        Accessible.name: modelData.label
-                        onClicked: {
-                            filterField.forceActiveFocus(Qt.TabFocusReason);
-                            dialog.navigateTo(modelData.path);
-                        }
-                        FocusRing { target: crumbBtn }
-                        contentItem: Controls.Label {
-                            text: modelData.label
-                            textFormat: Text.PlainText
-                            elide: Text.ElideMiddle
-                            color: index < dialog.breadcrumbs.length - 1 ? Kirigami.Theme.linkColor : Kirigami.Theme.textColor
-                            font.underline: crumbBtn.hovered && index < dialog.breadcrumbs.length - 1
-                            opacity: index < dialog.breadcrumbs.length - 1 ? 1.0 : 0.75
-                        }
-                    }
+            Keys.onPressed: function(event) {
+                if (event.key === Qt.Key_Escape) {
+                    dialog.closePicker();
+                    event.accepted = true;
+                } else if (event.key === Qt.Key_H && (event.modifiers & Qt.ControlModifier)) {
+                    dialog.showHidden = !dialog.showHidden;
+                    dialog.applyFilter();
+                    event.accepted = true;
+                } else if (event.key === Qt.Key_Up && (event.modifiers & Qt.AltModifier)) {
+                    dialog.navigateUp();
+                    event.accepted = true;
+                } else if (event.key === Qt.Key_Backspace && !filterField.activeFocus) {
+                    dialog.navigateUp();
+                    event.accepted = true;
                 }
             }
-        }
 
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: Kirigami.Units.smallSpacing
-
-            FilterField {
-                id: filterField
-                objectName: "excludePickerFilterField"
+            // Clickable root-scoped path breadcrumb
+            Flow {
+                id: breadcrumbFlow
+                objectName: "excludePickerBreadcrumbs"
                 Layout.fillWidth: true
-                filterName: i18n("Filter folders")
-                onFilterRequested: function(text) {
-                    dialog.filterText = text;
-                    dialog.applyFilter();
+                spacing: Kirigami.Units.smallSpacing
+
+                // Not a list: the path row, a row of breadcrumb buttons.
+                Repeater {
+                    model: dialog.breadcrumbs
+                    delegate: RowLayout {
+                        required property int index
+                        required property var modelData
+                        spacing: Kirigami.Units.smallSpacing
+
+                        Controls.Label {
+                            visible: index > 0
+                            text: "›"
+                            opacity: 0.75
+                        }
+
+                        Controls.AbstractButton {
+                            id: crumbBtn
+                            objectName: "excludePickerCrumb_" + index
+                            enabled: index < dialog.breadcrumbs.length - 1
+                            Layout.maximumWidth: Kirigami.Units.gridUnit * 12
+                            Accessible.name: modelData.label
+                            onClicked: {
+                                filterField.forceActiveFocus(Qt.TabFocusReason);
+                                dialog.navigateTo(modelData.path);
+                            }
+                            FocusRing { target: crumbBtn }
+                            contentItem: Controls.Label {
+                                text: modelData.label
+                                textFormat: Text.PlainText
+                                elide: Text.ElideMiddle
+                                color: index < dialog.breadcrumbs.length - 1 ? Kirigami.Theme.linkColor : Kirigami.Theme.textColor
+                                font.underline: crumbBtn.hovered && index < dialog.breadcrumbs.length - 1
+                                opacity: index < dialog.breadcrumbs.length - 1 ? 1.0 : 0.75
+                            }
+                        }
+                    }
                 }
             }
 
-            Controls.CheckBox {
-                id: showHiddenCheck
-                objectName: "excludePickerShowHiddenCheck"
-                text: i18n("Show hidden folders")
-                Accessible.name: text
-                checked: dialog.showHidden
-                onToggled: {
-                    dialog.showHidden = checked;
-                    checked = Qt.binding(function() { return dialog.showHidden; });
-                    dialog.applyFilter();
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Kirigami.Units.smallSpacing
+
+                FilterField {
+                    id: filterField
+                    objectName: "excludePickerFilterField"
+                    Layout.fillWidth: true
+                    filterName: i18n("Filter folders")
+                    onFilterRequested: function(text) {
+                        dialog.filterText = text;
+                        dialog.applyFilter();
+                    }
+                }
+
+                Controls.CheckBox {
+                    id: showHiddenCheck
+                    objectName: "excludePickerShowHiddenCheck"
+                    text: i18n("Show hidden folders")
+                    Accessible.name: text
+                    checked: dialog.showHidden
+                    onToggled: {
+                        dialog.showHidden = checked;
+                        checked = Qt.binding(function() { return dialog.showHidden; });
+                        dialog.applyFilter();
+                    }
                 }
             }
-        }
 
-        LiteralMessage {
-            id: pickerErrorBanner
-            objectName: "excludePickerErrorBanner"
-            Layout.fillWidth: true
-            type: Kirigami.MessageType.Information
-            visible: dialog.loadError !== ""
-            plainText: dialog.loadError
-        }
+            LiteralMessage {
+                id: pickerErrorBanner
+                objectName: "excludePickerErrorBanner"
+                Layout.fillWidth: true
+                type: Kirigami.MessageType.Information
+                visible: dialog.loadError !== ""
+                plainText: dialog.loadError
+            }
 
-        Item {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            implicitHeight: Kirigami.Units.gridUnit * 12
+            Kirigami.Separator {
+                Layout.fillWidth: true
+            }
 
-            KeyboardList {
-                id: folderList
-                objectName: "excludePickerFolderList"
-                anchors.fill: parent
+            Item {
+                id: listContainer
+                objectName: "excludePickerListContainer"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
                 clip: true
-                model: dialog.filteredEntries
-                currentIndex: -1
-                Controls.ScrollBar.vertical: Controls.ScrollBar {}
+
+                KeyboardList {
+                    id: folderList
+                    objectName: "excludePickerFolderList"
+                    anchors.fill: parent
+                    clip: true
+                    model: dialog.filteredEntries
+                    currentIndex: -1
+                    Controls.ScrollBar.vertical: Controls.ScrollBar {}
 
                     delegate: Controls.ItemDelegate {
                         id: row
@@ -461,52 +541,81 @@ Kirigami.Dialog {
                     }
                 }
 
-            Controls.BusyIndicator {
-                anchors.centerIn: parent
-                running: dialog.showBusy
-                visible: dialog.showBusy
+                Controls.BusyIndicator {
+                    anchors.centerIn: parent
+                    running: dialog.showBusy
+                    visible: dialog.showBusy
+                }
+
+                Kirigami.PlaceholderMessage {
+                    anchors.centerIn: parent
+                    width: parent.width - Kirigami.Units.largeSpacing * 2
+                    visible: !dialog.loading && dialog.loadError === "" && dialog.filteredEntries.length === 0
+                    text: dialog.filterText.trim() !== ""
+                        ? i18n("No matching folders.")
+                        : i18n("No subfolders.")
+                }
             }
 
-            Kirigami.PlaceholderMessage {
-                anchors.centerIn: parent
-                width: parent.width - Kirigami.Units.largeSpacing * 2
-                visible: !dialog.loading && dialog.loadError === "" && dialog.filteredEntries.length === 0
-                text: dialog.filterText.trim() !== ""
-                    ? i18n("No matching folders.")
-                    : i18n("No subfolders.")
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Kirigami.Units.smallSpacing
+
+                Controls.Label {
+                    id: selectionSummaryLabel
+                    objectName: "excludePickerSelectionSummary"
+                    Layout.fillWidth: true
+                    text: dialog.selectedCount === 0
+                        ? i18n("No folders selected")
+                        : i18np("%1 folder selected", "%1 folders selected", dialog.selectedCount)
+                    elide: Text.ElideRight
+                    opacity: 0.75
+                }
+
+                Controls.Button {
+                    id: clearSelectionButton
+                    objectName: "excludePickerClearButton"
+                    text: Texts.label("clear_selection")
+                    enabled: dialog.selectedCount > 0
+                    Accessible.name: text
+                    onClicked: {
+                        if (folderList.count > 0) {
+                            folderList.forceActiveFocus(Qt.TabFocusReason);
+                        } else {
+                            filterField.forceActiveFocus(Qt.TabFocusReason);
+                        }
+                        dialog.clearSelection();
+                    }
+                }
+            }
+        }
+    }
+
+    footer: Controls.DialogButtonBox {
+        Controls.Button {
+            id: confirmExcludeButton
+            objectName: "excludePickerConfirmAction"
+            icon.name: "list-add-symbolic"
+            text: dialog.selectedCount > 0
+                ? i18np("Exclude %1 Folder", "Exclude %1 Folders", dialog.selectedCount)
+                : i18n("Exclude Folders")
+            enabled: dialog.selectedCount > 0
+            highlighted: true
+            Accessible.name: text
+            Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.AcceptRole
+            onClicked: {
+                dialog.foldersSelected(dialog.selectedRulesList());
+                dialog.closePicker();
             }
         }
 
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: Kirigami.Units.smallSpacing
-
-            Controls.Label {
-                id: selectionSummaryLabel
-                objectName: "excludePickerSelectionSummary"
-                Layout.fillWidth: true
-                text: dialog.selectedCount === 0
-                    ? i18n("No folders selected")
-                    : i18np("%1 folder selected", "%1 folders selected", dialog.selectedCount)
-                elide: Text.ElideRight
-                opacity: 0.75
-            }
-
-            Controls.Button {
-                id: clearSelectionButton
-                objectName: "excludePickerClearButton"
-                text: Texts.label("clear_selection")
-                enabled: dialog.selectedCount > 0
-                Accessible.name: text
-                onClicked: {
-                    if (folderList.count > 0) {
-                        folderList.forceActiveFocus(Qt.TabFocusReason);
-                    } else {
-                        filterField.forceActiveFocus(Qt.TabFocusReason);
-                    }
-                    dialog.clearSelection();
-                }
-            }
+        Controls.Button {
+            objectName: "excludePickerCancelButton"
+            text: Texts.label("cancel")
+            icon.name: "dialog-cancel-symbolic"
+            Accessible.name: text
+            Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.RejectRole
+            onClicked: dialog.closePicker()
         }
     }
 }

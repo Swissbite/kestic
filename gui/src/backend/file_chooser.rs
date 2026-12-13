@@ -141,6 +141,91 @@ pub(crate) fn classify_exclude_status(
     }
 }
 
+/// Classifies `rule` against both saved `existing_rules` and in-dialog `pending_rules`.
+/// A strict ancestor in `pending_rules` yields [`ExcludeStatus::ParentExcluded`], while an exact
+/// match in `pending_rules` stays [`ExcludeStatus::Available`] so the user can uncheck it.
+pub(crate) fn classify_exclude_status_with_pending(
+    rule: &str,
+    existing_rules: &[String],
+    pending_rules: &[String],
+    home_dir: Option<&Path>,
+) -> ExcludeStatus {
+    let saved_status = classify_exclude_status(rule, existing_rules, home_dir);
+    if saved_status != ExcludeStatus::Available || rule.is_empty() {
+        return saved_status;
+    }
+    let expanded_rule = expand_home_prefix(rule, home_dir);
+    for pending in pending_rules {
+        if pending.trim().is_empty() {
+            continue;
+        }
+        let trimmed = pending.trim_start();
+        let norm_pending = normalize_folder_rule(trimmed, home_dir);
+        let expanded_pending = expand_home_prefix(&norm_pending, home_dir);
+        if expanded_rule != expanded_pending && expanded_rule.starts_with(&expanded_pending) {
+            return ExcludeStatus::ParentExcluded;
+        }
+    }
+    ExcludeStatus::Available
+}
+
+/// Toggles `rule` inside the in-dialog pending selection list. Adding a parent folder prunes any
+/// already-pending strict descendants beneath it.
+pub(crate) fn toggle_pending_exclude_rule(
+    pending_rules: &[String],
+    rule: &str,
+    home_dir: Option<&Path>,
+) -> Vec<String> {
+    if rule.trim().is_empty() {
+        return pending_rules.to_vec();
+    }
+    let trimmed = rule.trim_start();
+    let norm_rule = normalize_folder_rule(trimmed, home_dir);
+    let stored_rule = if norm_rule.is_empty() {
+        trimmed.to_string()
+    } else {
+        norm_rule
+    };
+    let expanded_rule = expand_home_prefix(&stored_rule, home_dir);
+
+    let already_selected = pending_rules.iter().any(|existing| {
+        if existing.trim().is_empty() {
+            return false;
+        }
+        let norm_existing = normalize_folder_rule(existing.trim_start(), home_dir);
+        expand_home_prefix(&norm_existing, home_dir) == expanded_rule
+    });
+
+    if already_selected {
+        return pending_rules
+            .iter()
+            .filter(|existing| {
+                if existing.trim().is_empty() {
+                    return false;
+                }
+                let norm_existing = normalize_folder_rule(existing.trim_start(), home_dir);
+                expand_home_prefix(&norm_existing, home_dir) != expanded_rule
+            })
+            .cloned()
+            .collect();
+    }
+
+    let mut out: Vec<String> = pending_rules
+        .iter()
+        .filter(|existing| {
+            if existing.trim().is_empty() {
+                return false;
+            }
+            let norm_existing = normalize_folder_rule(existing.trim_start(), home_dir);
+            let expanded_existing = expand_home_prefix(&norm_existing, home_dir);
+            !(expanded_existing != expanded_rule && expanded_existing.starts_with(&expanded_rule))
+        })
+        .cloned()
+        .collect();
+    out.push(stored_rule);
+    out
+}
+
 fn dir_escapes_via_symlink(norm_root: &Path, norm_dir: &Path) -> bool {
     if let Ok(rel) = norm_dir.strip_prefix(norm_root) {
         let mut acc = norm_root.to_path_buf();
@@ -197,7 +282,6 @@ pub(crate) fn list_subfolders_one_level(
     let read_dir = fs::read_dir(&norm_dir)
         .map_err(|err| i18n("Could not open folder: %1").subs(&[&err.to_string()]))?;
 
-    let parent_rule = normalize_folder_rule(&norm_dir.to_string_lossy(), home_dir);
     let mut entries = Vec::new();
     for item in read_dir {
         let Ok(entry) = item else {
@@ -214,11 +298,7 @@ pub(crate) fn list_subfolders_one_level(
         }
         let path_buf = entry.path();
         let path_str = path_buf.to_string_lossy().into_owned();
-        let rule = if parent_rule == "/" {
-            format!("/{name}")
-        } else {
-            format!("{parent_rule}/{name}")
-        };
+        let rule = normalize_folder_rule(&path_str, home_dir);
         entries.push(FolderPickerEntry {
             is_hidden: name.starts_with('.'),
             name,
@@ -289,13 +369,19 @@ fn with_session<T>(f: impl FnOnce(&mut FolderPickerSession) -> T) -> T {
 fn classify_entries(
     entries: &[FolderPickerEntry],
     existing_rules: &[String],
+    pending_rules: &[String],
     home_dir: Option<&Path>,
 ) -> Vec<FolderPickerEntry> {
     entries
         .iter()
         .map(|entry| {
             let mut classified = entry.clone();
-            classified.status = classify_exclude_status(&entry.rule, existing_rules, home_dir);
+            classified.status = classify_exclude_status_with_pending(
+                &entry.rule,
+                existing_rules,
+                pending_rules,
+                home_dir,
+            );
             classified
         })
         .collect()
@@ -309,6 +395,7 @@ pub(crate) fn fetch_picker_dir(
     root: &Path,
     dir: &Path,
     existing_rules: &[String],
+    pending_rules: &[String],
     home_dir: Option<&Path>,
 ) -> Option<FolderListingReply> {
     let norm_root = normalize_lexical_path(root);
@@ -329,7 +416,7 @@ pub(crate) fn fetch_picker_dir(
                 generation,
                 root: norm_root.to_string_lossy().into_owned(),
                 dir: norm_dir.to_string_lossy().into_owned(),
-                entries: classify_entries(cached, existing_rules, home_dir),
+                entries: classify_entries(cached, existing_rules, pending_rules, home_dir),
                 from_cache: true,
                 error: String::new(),
             });
@@ -355,7 +442,7 @@ pub(crate) fn fetch_picker_dir(
                 generation,
                 root: norm_root.to_string_lossy().into_owned(),
                 dir: norm_dir.to_string_lossy().into_owned(),
-                entries: classify_entries(&raw_entries, existing_rules, home_dir),
+                entries: classify_entries(&raw_entries, existing_rules, pending_rules, home_dir),
                 from_cache: false,
                 error: String::new(),
             })
@@ -392,6 +479,7 @@ impl qobject::KesticApp {
                 &root,
                 &root,
                 &existing,
+                &[],
                 home.as_deref(),
             ) else {
                 return (false, String::new());
@@ -406,11 +494,14 @@ impl qobject::KesticApp {
         root: &QString,
         dir: &QString,
         existing_json: &QString,
+        pending_json: &QString,
     ) -> i32 {
         let root_path = PathBuf::from(root.to_string());
         let dir_path = PathBuf::from(dir.to_string());
         let existing: Vec<String> =
             serde_json::from_str(&existing_json.to_string()).unwrap_or_default();
+        let pending: Vec<String> =
+            serde_json::from_str(&pending_json.to_string()).unwrap_or_default();
         let generation = with_session(FolderPickerSession::next_generation);
         self.run_background_answer(Lane::Alone, move || {
             let home = current_home_dir();
@@ -420,12 +511,27 @@ impl qobject::KesticApp {
                 &root_path,
                 &dir_path,
                 &existing,
+                &pending,
                 home.as_deref(),
             ) else {
                 return (false, String::new());
             };
             (true, serde_json::to_string(&reply).unwrap_or_default())
         })
+    }
+
+    /// Toggles `rule` in `pending_json`, pruning nested children when a parent is selected.
+    pub(super) fn toggle_pending_exclude_rule(
+        &self,
+        pending_json: &QString,
+        rule: &QString,
+    ) -> QString {
+        let pending: Vec<String> =
+            serde_json::from_str(&pending_json.to_string()).unwrap_or_default();
+        let home = current_home_dir();
+        let next = toggle_pending_exclude_rule(&pending, &rule.to_string(), home.as_deref());
+        let json = serde_json::to_string(&next).unwrap_or_else(|_| "[]".to_string());
+        QString::from(&json)
     }
 
     /// Clears the per-dialog RAM cache and invalidates in-flight folder loads.
