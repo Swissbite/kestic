@@ -66,6 +66,9 @@ void run_m6_smoke_scenario(
         { "m7-s579-check-overview", [](QQuickWindow* w, QObject* b, const auto& warn, const QString& out, const QString& l, qint64) {
             run_m7_s579_check_overview_scene(w, b, warn, out, l);
         } },
+        { "m7-s579-select-one", [](QQuickWindow* w, QObject* b, const auto& warn, const QString& out, const QString& l, qint64) {
+            run_m7_s579_select_one_scene(w, b, warn, out, l);
+        } },
         { "m6-log-json-dark", [](QQuickWindow* w, QObject*, const auto& warn, const QString& out, const QString& l, qint64) {
             run_m6_log_json_dark_scene(w, warn, out, l);
         } },

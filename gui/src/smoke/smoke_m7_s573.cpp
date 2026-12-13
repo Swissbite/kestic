@@ -410,6 +410,42 @@ int check_overview_and_select_checks(QQuickWindow* w, QObject* backend, const QS
     return 0;
 }
 
+int select_one_backup_without_overview_checks(QQuickWindow* w, QObject* backend, const QString& out_path) {
+    CHECK(19264, wait_until([&] { return !backup_id_at(w, 0).isEmpty(); }, 10000),
+          "backupsModel did not load");
+    QObject* tab = lookup<QObject>(w, "restoreTabAction");
+    CHECK(19265, tab != nullptr, "restoreTabAction missing");
+    trigger(tab);
+    CHECK(19266, wait_until([&] {
+        finish_incubation(w);
+        QQuickItem* rp = lookup(w, "restorePage");
+        return w->property("activeTab").toInt() == 4 && rp != nullptr && rp->isVisible()
+            && !pages_moving(w);
+    }, 5000), "Restore tab did not open");
+
+    QQuickItem* backup_row = tab_to(w, "restoreBackupListItem", 30);
+    CHECK(19267, backup_row != nullptr, "Tab did not reach restoreBackupListItem");
+    send_key(w, Qt::Key_Return);
+    CHECK(19268, wait_until([&] {
+        finish_incubation(w);
+        QQuickItem* p = lookup(w, "restoreSnapshotsPage");
+        return p != nullptr && p->isVisible() && !backend->property("restore_snapshots_loading").toBool()
+            && !pages_moving(w);
+    }, 10000), "Return on Alpha did not open RestoreSnapshotsPage");
+    CHECK(19269, !backend->property("restore_overview_loading").toBool(),
+          "Selecting Alpha must not start loadRestoreOverview");
+    QAbstractItemModel* groups = model_named(w, "restoreGroupsModel");
+    CHECK(19270, groups != nullptr && groups->rowCount() == 1
+        && role_value(groups, 0, "group").toString() == QLatin1String("check_overview"),
+          "Other snapshots must stay on check_overview when selecting a single backup");
+    QAbstractItemModel* backups = model_named(w, "restoreBackupsModel");
+    CHECK(19271, backups != nullptr && backups->rowCount() >= 2
+        && role_value(backups, 1, "subtitle").toString() == QLatin1String("Dest Beta"),
+          "Beta subtitle must stay its destination name when selecting Alpha");
+    CHECK_RC(shot(w, out_path, 19272));
+    return 0;
+}
+
 } // namespace
 
 void run_m7_s573_unify_snapshots_scene(
@@ -449,6 +485,20 @@ void run_m7_s579_check_overview_scene(
 {
     if (const int rc = check_overview_and_select_checks(w, backend, lang, out_path)) {
         smoke_fail("M7", rc, QStringLiteral("Issue #579 check_overview smoke failed with code %1, see stderr").arg(rc));
+        return;
+    }
+    smoke_finish("M7", warnings.get());
+}
+
+void run_m7_s579_select_one_scene(
+    QQuickWindow* w,
+    QObject* backend,
+    const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path,
+    const QString&)
+{
+    if (const int rc = select_one_backup_without_overview_checks(w, backend, out_path)) {
+        smoke_fail("M7", rc, QStringLiteral("Issue #579 select_one smoke failed with code %1, see stderr").arg(rc));
         return;
     }
     smoke_finish("M7", warnings.get());

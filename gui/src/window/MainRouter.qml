@@ -422,6 +422,7 @@ QtObject {
             rootWindow.clearSavedFocus();
             rootWindow.activeTab = 4;
             rootWindow.syncNavChecked();
+            appBackend.clearRestoreOverviewCache();
             rootWindow.restoreBackupsModelRef.sync();
             rootWindow.replaceRootPage(pages.restorePage.createObject(pageStack, {
                 selectedBackupId: backupId,

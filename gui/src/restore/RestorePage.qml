@@ -26,6 +26,7 @@ Kirigami.ScrollablePage {
     property int groupCount: 0
     property bool autoLoadOverviewOnOpen: true
     property bool restoreFocusToBackupsOnGroupsEmpty: false
+    property bool restoreFocusToRefreshAfterLoad: false
 
     // The list whose selected row gets the focus when the page is shown again.
     readonly property var primaryList: restoreBackupsListView
@@ -51,8 +52,19 @@ Kirigami.ScrollablePage {
         target: appBackend
         function onRestoreOverviewUpdated() {
             page.syncModels();
-            if (!appBackend.restore_overview_loading && page.groupCount > 0) {
-                page.restoreFocusToBackupsOnGroupsEmpty = false;
+            if (!appBackend.restore_overview_loading) {
+                if (page.groupCount > 0) {
+                    page.restoreFocusToBackupsOnGroupsEmpty = false;
+                }
+                if (page.restoreFocusToRefreshAfterLoad) {
+                    page.restoreFocusToRefreshAfterLoad = false;
+                    if (restoreBackupsListView.count === 0) {
+                        var btn = rootWindow.findActionButton(page, restoreRefreshAction);
+                        if (btn && btn.visible && btn.enabled) {
+                            btn.forceActiveFocus(Qt.TabFocusReason);
+                        }
+                    }
+                }
             }
         }
         function onModelsUpdated() { page.syncModels(); }
@@ -73,6 +85,7 @@ Kirigami.ScrollablePage {
         }
         actions: [
             Kirigami.Action {
+                id: restoreRefreshAction
                 objectName: "restoreRefreshAction"
                 icon.name: "view-refresh-symbolic"
                 text: Texts.label("refresh")
@@ -85,7 +98,11 @@ Kirigami.ScrollablePage {
                 onTriggered: {
                     if (rootWindow.activeFocusItem !== null
                             && rootWindow.isItemInsidePage(rootWindow.activeFocusItem, "restorePage")) {
-                        restoreBackupsListView.forceActiveFocus(Qt.TabFocusReason);
+                        if (restoreBackupsListView.count > 0) {
+                            restoreBackupsListView.forceActiveFocus(Qt.TabFocusReason);
+                        } else {
+                            page.restoreFocusToRefreshAfterLoad = true;
+                        }
                     }
                     appBackend.loadRestoreOverview();
                 }

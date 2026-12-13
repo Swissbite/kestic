@@ -161,8 +161,8 @@ fn m7_s579_restore_placeholder_smoke() {
                     datetime!(2026-12-13 10:00:00 UTC),
                     |o| o.enable_scheduler = false,
                 );
-                let _alpha = rig.add_backup("Alpha", |_| {});
-                let _beta = rig.add_backup("Beta", |_| {});
+                let alpha = rig.add_backup("Alpha", |_| {});
+                let beta = rig.add_backup("Beta", |_| {});
 
                 fs::write(&rig.wrapper.log, "").expect("clear wrapper log");
 
@@ -187,6 +187,34 @@ fn m7_s579_restore_placeholder_smoke() {
                 assert!(
                     snap_calls.is_empty(),
                     "{layout}-{lang}: expected zero restic snapshots calls, got {snap_calls:?}"
+                );
+
+                // AC (b): selecting Alpha via Return from fresh Restore tab loads ONLY Alpha's
+                // snapshots (no Beta, no unfiltered destination overview).
+                fs::write(&rig.wrapper.log, "").expect("clear wrapper log before select-one");
+                SmokeContext {
+                    kestic_bin: &find_kestic_binary(),
+                    iso: &IsolatedEnv::adopt(&sub_root),
+                    dbus_addr: &dbus_addr,
+                }
+                .run(
+                    "m7-s579-select-one",
+                    layout,
+                    lang,
+                    &format!("target/smoke-artifacts/m7-s579-select-one-{layout}-{lang}.png"),
+                    &[],
+                );
+                let select_calls = rig.wrapper.of('S', "snapshots");
+                let alpha_tag = format!("kestic:{}", alpha.backup_id_str);
+                let beta_tag = format!("kestic:{}", beta.backup_id_str);
+                assert!(
+                    !select_calls.is_empty()
+                        && select_calls.iter().all(|e| e.detail.contains(&alpha_tag)),
+                    "{layout}-{lang}: selecting Alpha must only query {alpha_tag}, got {select_calls:?}"
+                );
+                assert!(
+                    !select_calls.iter().any(|e| e.detail.contains(&beta_tag)),
+                    "{layout}-{lang}: selecting Alpha must not query {beta_tag}: {select_calls:?}"
                 );
 
                 // AC (b) + NFR-09: activating check_overview retains focus when 0 other snapshots
