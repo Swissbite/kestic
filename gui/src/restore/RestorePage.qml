@@ -22,6 +22,7 @@ Kirigami.ScrollablePage {
     property string selectedBackupId: ""
     // The further group shown next to the list (`unassigned`, `orphaned`, `described`).
     property string selectedGroup: ""
+    property string selectedGroupTitle: ""
     property int groupCount: 0
     property bool autoLoadOverviewOnOpen: true
     property bool restoreFocusToBackupsOnGroupsEmpty: false
@@ -124,9 +125,11 @@ Kirigami.ScrollablePage {
                 Accessible.description: subtitle
 
                 onClicked: {
+                    page.restoreFocusToBackupsOnGroupsEmpty = false;
                     ListView.view.currentIndex = index;
                     page.selectedBackupId = backupId;
                     page.selectedGroup = "";
+                    page.selectedGroupTitle = "";
                     row.forceActiveFocus(Qt.TabFocusReason);
                     rootWindow.openRestoreSnapshots(backupId);
                 }
@@ -195,7 +198,10 @@ Kirigami.ScrollablePage {
                     page.groupCount = count;
                     if (count === 0 && page.restoreFocusToBackupsOnGroupsEmpty) {
                         page.restoreFocusToBackupsOnGroupsEmpty = false;
-                        restoreBackupsListView.forceActiveFocus(Qt.TabFocusReason);
+                        if (rootWindow.activeFocusItem === null
+                                || rootWindow.isItemInsidePage(rootWindow.activeFocusItem, "restorePage")) {
+                            restoreBackupsListView.forceActiveFocus(Qt.TabFocusReason);
+                        }
                     }
                 }
 
@@ -223,9 +229,11 @@ Kirigami.ScrollablePage {
                             appBackend.loadRestoreOverview();
                             return;
                         }
+                        page.restoreFocusToBackupsOnGroupsEmpty = false;
                         ListView.view.currentIndex = index;
                         page.selectedBackupId = "";
                         page.selectedGroup = group;
+                        page.selectedGroupTitle = name;
                         restoreBackupsListView.currentIndex = -1;
                         groupRow.forceActiveFocus(Qt.TabFocusReason);
                         rootWindow.openRestoreGroup(group, name);
@@ -281,6 +289,7 @@ Kirigami.ScrollablePage {
                                     Controls.Label {
                                         objectName: "restoreGroupExplanation"
                                         text: groupRow.explanation
+                                        textFormat: Text.PlainText
                                         visible: groupRow.explanation !== ""
                                         color: groupRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                                         opacity: groupRow.shownSelected ? 1.0 : 0.7

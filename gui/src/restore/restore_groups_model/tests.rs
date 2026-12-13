@@ -202,3 +202,21 @@ fn unloaded_overview_shows_clickable_check_row_when_destinations_exist() {
     let loading = compute_group_rows(&unloaded, false, true);
     assert_eq!(codes(&loading), vec!["unassigned", "orphaned"]);
 }
+
+#[test]
+fn partial_unloaded_overview_never_shows_loading_and_offers_check_row() {
+    let empty = listing("d1", 0, false, Vec::new());
+    let partial = [
+        answered(&empty),
+        LoadedDestination {
+            listed: None,
+            names: None,
+        },
+    ];
+    let rows = compute_group_rows(&partial, false, false);
+    assert_eq!(codes(&rows), vec!["check_overview"]);
+    assert!(
+        rows.iter()
+            .all(|r| r.subtitle != GuiText::LoadingSnapshots.text())
+    );
+}

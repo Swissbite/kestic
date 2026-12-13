@@ -117,14 +117,21 @@ Kirigami.ApplicationWindow {
         } else if (activeTab === 4 && pageStack.depth === 1) {
             var list = pageStack.get(0);
             var cnt = restoreBackupsModelRef.rowCount(restoreBackupsModelRef.index(-1, -1));
-            if (list && list.objectName === "restorePage" && cnt >= 2) {
+            if (list && list.objectName === "restorePage") {
                 if (list.selectedBackupId !== "") {
                     pageStack.push(restoreSnapshotsComponent.createObject(pageStack, {
                         backupId: list.selectedBackupId,
                         backupName: backupNameOf(list.selectedBackupId)
                     }));
                     pageStack.currentIndex = 0;
-                } else if (list.selectedGroup === "") {
+                } else if (list.selectedGroup !== "") {
+                    pageStack.push(restoreSnapshotsComponent.createObject(pageStack, {
+                        backupId: "",
+                        group: list.selectedGroup,
+                        backupName: list.selectedGroupTitle
+                    }));
+                    pageStack.currentIndex = 0;
+                } else if (cnt >= 2) {
                     pageStack.push(restorePlaceholderComponent.createObject(pageStack, {}));
                     pageStack.currentIndex = 0;
                 }

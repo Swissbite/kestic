@@ -192,6 +192,16 @@ fn group_rows(loaded: &[LoadedDestination<'_>], without_own_backup: bool) -> Vec
     rows
 }
 
+fn check_overview_row() -> RestoreGroupRow {
+    RestoreGroupRow {
+        group: "check_overview".to_string(),
+        name: GuiText::CheckOtherSnapshots.text(),
+        subtitle: GuiText::CheckOtherSnapshotsSubtitle.text(),
+        explanation: String::new(),
+        icon_name: "view-refresh-symbolic".to_string(),
+    }
+}
+
 fn compute_group_rows(
     loaded: &[LoadedDestination<'_>],
     without_own_backup: bool,
@@ -200,14 +210,18 @@ fn compute_group_rows(
     if loaded.is_empty() {
         return Vec::new();
     }
-    if !overview_loading && loaded.iter().all(|d| d.listed.is_none()) {
-        return vec![RestoreGroupRow {
-            group: "check_overview".to_string(),
-            name: GuiText::CheckOtherSnapshots.text(),
-            subtitle: GuiText::CheckOtherSnapshotsSubtitle.text(),
-            explanation: String::new(),
-            icon_name: "view-refresh-symbolic".to_string(),
-        }];
+    if !overview_loading && loaded.iter().any(|d| d.listed.is_none()) {
+        let cached: Vec<LoadedDestination<'_>> = loaded
+            .iter()
+            .filter(|d| d.listed.is_some())
+            .map(|d| LoadedDestination {
+                listed: d.listed,
+                names: d.names,
+            })
+            .collect();
+        let mut rows = group_rows(&cached, without_own_backup);
+        rows.push(check_overview_row());
+        return rows;
     }
     group_rows(loaded, without_own_backup)
 }

@@ -422,6 +422,7 @@ QtObject {
             rootWindow.replaceRootPage(pages.restorePage.createObject(pageStack, {
                 selectedBackupId: backupId,
                 selectedGroup: group,
+                selectedGroupTitle: title,
                 autoLoadOverviewOnOpen: false
             }));
             var snapsFromOtherTab = pages.restoreSnapshots.createObject(pageStack, {
@@ -438,6 +439,7 @@ QtObject {
         if (list && list.objectName === "restorePage") {
             list.selectedBackupId = backupId;
             list.selectedGroup = group;
+            list.selectedGroupTitle = title;
         }
         while (pageStack.depth > 2) {
             rootWindow.removeTopPageFromStack();
