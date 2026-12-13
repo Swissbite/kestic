@@ -23,6 +23,7 @@ Kirigami.ScrollablePage {
     // The further group shown next to the list (`unassigned`, `orphaned`, `described`).
     property string selectedGroup: ""
     property int groupCount: 0
+    property bool autoLoadOverviewOnOpen: true
 
     // The list whose selected row gets the focus when the page is shown again.
     readonly property var primaryList: restoreBackupsListView
@@ -39,7 +40,9 @@ Kirigami.ScrollablePage {
 
     Component.onCompleted: {
         syncModels();
-        appBackend.loadRestoreOverview();
+        if (autoLoadOverviewOnOpen) {
+            appBackend.loadRestoreOverview();
+        }
     }
 
     Connections {
@@ -67,8 +70,10 @@ Kirigami.ScrollablePage {
                 icon.name: "view-refresh-symbolic"
                 text: Texts.label("refresh")
                 // A page beside this one (the snapshot list) refreshes both; one «Refresh» is
-                // shown in the window.
+                // shown in the window. Keep «Refresh» visible beside the empty placeholder.
                 visible: rootWindow.pageStack.lastItem === page
+                    || (rootWindow.pageStack.lastItem !== null
+                        && rootWindow.pageStack.lastItem.objectName === "restorePlaceholderPage")
                 enabled: !appBackend.restore_overview_loading
                 onTriggered: appBackend.loadRestoreOverview()
             }
@@ -197,9 +202,13 @@ Kirigami.ScrollablePage {
                     highlighted: page.selectedGroup === group
                     readonly property bool shownSelected: highlighted || down
                     Accessible.name: name
-                    Accessible.description: subtitle + ". " + explanation
+                    Accessible.description: explanation !== "" ? (subtitle + ". " + explanation) : subtitle
 
                     onClicked: {
+                        if (group === "check_overview") {
+                            appBackend.loadRestoreOverview();
+                            return;
+                        }
                         ListView.view.currentIndex = index;
                         page.selectedBackupId = "";
                         page.selectedGroup = group;
@@ -258,6 +267,7 @@ Kirigami.ScrollablePage {
                                     Controls.Label {
                                         objectName: "restoreGroupExplanation"
                                         text: groupRow.explanation
+                                        visible: groupRow.explanation !== ""
                                         color: groupRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                                         opacity: groupRow.shownSelected ? 1.0 : 0.7
                                         font: Kirigami.Theme.smallFont

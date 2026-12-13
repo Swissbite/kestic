@@ -136,3 +136,61 @@ fn m7_s573_unify_snapshots_smoke() {
         },
     );
 }
+
+#[test]
+fn m7_s579_restore_placeholder_smoke() {
+    run_isolated_test(
+        "m7_s579_restore_placeholder_smoke",
+        "KESTIC_M7_579_GUI_INNER",
+        |root| {
+            let variant = latest_variant();
+            for (layout, lang) in [
+                ("wide", "en"),
+                ("wide", "de"),
+                ("narrow", "en"),
+                ("narrow", "de"),
+            ] {
+                let sub_root = root.join(format!("{layout}-{lang}"));
+                fs::create_dir_all(&sub_root).unwrap();
+                let _fakes = StdFakes::start();
+                let rig = M3Rig::start_on(
+                    &sub_root,
+                    &variant,
+                    "",
+                    KESTIC_BUS_NAME,
+                    datetime!(2026-12-13 10:00:00 UTC),
+                    |o| o.enable_scheduler = false,
+                );
+                let _alpha = rig.add_backup("Alpha", |_| {});
+                let _beta = rig.add_backup("Beta", |_| {});
+
+                fs::write(&rig.wrapper.log, "").expect("clear wrapper log");
+
+                let dbus_addr = std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated bus");
+                let scene = "m7-s579-restore-placeholder";
+                SmokeContext {
+                    kestic_bin: &find_kestic_binary(),
+                    iso: &IsolatedEnv::adopt(&sub_root),
+                    dbus_addr: &dbus_addr,
+                }
+                .run(
+                    scene,
+                    layout,
+                    lang,
+                    &format!("target/smoke-artifacts/{scene}-{layout}-{lang}.png"),
+                    &[],
+                );
+
+                // AC (a): switching to the Restore tab with >= 2 backups must trigger zero
+                // `restic snapshots` calls.
+                let snap_calls = rig.wrapper.of('S', "snapshots");
+                assert!(
+                    snap_calls.is_empty(),
+                    "{layout}-{lang}: expected zero restic snapshots calls, got {snap_calls:?}"
+                );
+
+                rig.daemon.stop();
+            }
+        },
+    );
+}

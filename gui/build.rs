@@ -111,6 +111,7 @@ const QML_FILES: &[&str] = &[
     "src/backup/BackupPreviewPage.qml",
     "src/backup/BackupReassignPage.qml",
     "src/restore/RestorePage.qml",
+    "src/restore/RestorePlaceholderPage.qml",
     "src/restore/RestoreSnapshotsPage.qml",
     "src/restore/RestoreBrowsePage.qml",
     "src/restore/RestoreSearchPage.qml",

@@ -135,7 +135,7 @@ inline int open_restore_snapshots(const Ctx& c, int snapshots = 2) {
     CHECK(11003, wait_until([&] { return !c.backend->property("restore_overview_loading").toBool(); }, 20000),
         "snapshot counts loaded");
     finish_incubation(w);
-    if (w->property("narrowMode").toBool()) {
+    if (w->property("narrowMode").toBool() || model_rows(w, "restoreBackupsModel") >= 2) {
         QQuickItem* backup_row = tab_to(w, "restoreBackupListItem", 30);
         CHECK(11004, backup_row != nullptr, "Tab did not reach the backup row");
         send_key(w, Qt::Key_Return);

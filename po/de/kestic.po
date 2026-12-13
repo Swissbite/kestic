@@ -6530,3 +6530,19 @@ msgstr "Warten, bis der alte Schlüssel entfernt ist."
 #: gui/src/destination/DestinationDetailPage.qml:516
 msgid "The new password is active, but the old key (%1) is still in the repository."
 msgstr "Das neue Passwort ist aktiv, aber der alte Schlüssel (%1) liegt noch im Repository."
+
+#: gui/src/restore/RestorePlaceholderPage.qml:20
+msgid "Select a backup"
+msgstr "Backup auswählen"
+
+#: gui/src/restore/RestorePlaceholderPage.qml:21
+msgid "Choose a backup on the left to browse its snapshots."
+msgstr "Wählen Sie links ein Backup aus, um seine Snapshots anzuzeigen."
+
+#: gui/src/ui_texts.rs:200
+msgid "Check destinations for other snapshots"
+msgstr "Ziele nach weiteren Snapshots durchsuchen"
+
+#: gui/src/ui_texts.rs:201
+msgid "Unassigned, orphaned, or other computers’ backups"
+msgstr "Nicht zugeordnete, verwaiste oder Backups anderer Rechner"

@@ -192,6 +192,26 @@ fn group_rows(loaded: &[LoadedDestination<'_>], without_own_backup: bool) -> Vec
     rows
 }
 
+fn compute_group_rows(
+    loaded: &[LoadedDestination<'_>],
+    without_own_backup: bool,
+    overview_loading: bool,
+) -> Vec<RestoreGroupRow> {
+    if loaded.is_empty() {
+        return Vec::new();
+    }
+    if !overview_loading && loaded.iter().all(|d| d.listed.is_none()) {
+        return vec![RestoreGroupRow {
+            group: "check_overview".to_string(),
+            name: GuiText::CheckOtherSnapshots.text(),
+            subtitle: GuiText::CheckOtherSnapshotsSubtitle.text(),
+            explanation: String::new(),
+            icon_name: "view-refresh-symbolic".to_string(),
+        }];
+    }
+    group_rows(loaded, without_own_backup)
+}
+
 /// One row per backup of another computer in the destinations `listed`, named after its
 /// metadata snapshot.
 fn described_backup_rows(
@@ -258,7 +278,7 @@ impl RestoreGroupsModelRust {
                 names: cache.described_names.get(id),
             })
             .collect();
-        group_rows(&loaded, without_own)
+        compute_group_rows(&loaded, without_own, cache.is_overview_loading())
     }
 }
 

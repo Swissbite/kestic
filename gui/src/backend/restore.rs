@@ -35,6 +35,12 @@ pub(crate) struct RestoreCache {
     snapshots_done: bool,
 }
 
+impl RestoreCache {
+    pub(crate) fn is_overview_loading(&self) -> bool {
+        self.overview_pending > 0
+    }
+}
+
 pub(crate) fn restore_cache() -> &'static Mutex<RestoreCache> {
     static CACHE: OnceLock<Mutex<RestoreCache>> = OnceLock::new();
     CACHE.get_or_init(Mutex::default)
