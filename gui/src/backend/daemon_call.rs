@@ -6,7 +6,7 @@
 //! things do not wait for each other. Each result goes back to the Qt thread.
 
 use super::{Finish, qobject};
-use crate::daemon_client::{gui_connection, make_client, refresh_state_now};
+use crate::daemon_client::{make_client, refresh_state_now};
 use crate::daemon_events::request_refresh;
 use crate::i18n::{daemon_unavailable_text, dbus_error_text};
 use cxx_qt::{CxxQtThread, Threading};
@@ -32,15 +32,10 @@ static NEXT_REQUEST: AtomicI32 = AtomicI32::new(1);
 
 /// Requests whose asker has gone (`forgetDaemonCall`): what their answer started is undone.
 static FORGOTTEN: Mutex<BTreeSet<i32>> = Mutex::new(BTreeSet::new());
-/// Optional cancel hooks for in-flight requests (such as closing a portal FileChooser request).
-static CANCEL_HOOKS: Mutex<BTreeMap<i32, Box<dyn FnOnce() + Send>>> = Mutex::new(BTreeMap::new());
 
 /// Notes that nobody waits for `request` any more.
 fn forget_request(request: i32) {
     FORGOTTEN.lock_unpoisoned().insert(request);
-    if let Some(hook) = CANCEL_HOOKS.lock_unpoisoned().remove(&request) {
-        hook();
-    }
 }
 
 /// Whether nobody waits for `request` any more, without removing it.
@@ -209,33 +204,19 @@ fn run_on(lane: Lane, job: Job) {
 }
 
 impl qobject::KesticApp {
-    /// Runs `work` with a session-bus `zbus::Connection` off the Qt thread on `lane`, registering
-    /// `on_forget` to cancel in-flight work if `forgetDaemonCall` is called, and delivering
-    /// `(ok, answer)` via `daemonCallDone`.
-    pub(super) fn run_session_bus_request<F, Fut>(
+    /// Runs `work` off the Qt thread on `lane` and delivers `(ok, answer)` via `daemonCallDone`.
+    pub(super) fn run_background_answer(
         self: Pin<&mut Self>,
         lane: Lane,
-        on_forget: impl FnOnce() + Send + 'static,
-        work: F,
-    ) -> i32
-    where
-        F: FnOnce(Option<zbus::Connection>) -> Fut + Send + 'static,
-        Fut: std::future::Future<Output = (bool, String)>,
-    {
+        work: impl FnOnce() -> (bool, String) + Send + 'static,
+    ) -> i32 {
         let request = NEXT_REQUEST.fetch_add(1, Ordering::SeqCst);
-        CANCEL_HOOKS
-            .lock_unpoisoned()
-            .insert(request, Box::new(on_forget));
         let qt = self.qt_thread();
         run_on(
             lane,
             Box::new(move || {
-                let conn = gui_connection().ok();
-                let (ok, answer) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    zbus::block_on(work(conn))
-                }))
-                .unwrap_or((false, String::new()));
-                CANCEL_HOOKS.lock_unpoisoned().remove(&request);
+                let (ok, answer) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work))
+                    .unwrap_or((false, String::new()));
                 let _ = qt.queue(move |app| {
                     let forgotten = take_forgotten(request);
                     let (done_ok, done_answer) = if forgotten {

@@ -448,7 +448,7 @@ Kirigami.ScrollablePage {
                 }
                 Controls.Button {
                     objectName: "clearSelectionButton"
-                    text: i18n("Clear Selection")
+                    text: Texts.label("clear_selection")
                     onClicked: snapshotBrowseModel.clearSelection()
                 }
             }

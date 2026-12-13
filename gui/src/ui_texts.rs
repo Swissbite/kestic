@@ -81,6 +81,7 @@ gui_texts! {
     AddNewDestinationEllipsis = "add_new_destination_ellipsis" => i18n_noop("Add New Destination…"),
     ChooseSourceFolderTitle = "choose_source_folder_title" => i18n_noop("Choose Source Folder"),
     ChooseSourceFolder = "choose_source_folder" => i18n_noop("Choose source folder"),
+    ClearSelection = "clear_selection" => i18n_noop("Clear Selection"),
     TakeBackupsOver = "take_backups_over" => i18n_noop("Take Backups Over"),
 
     // Areas and sections

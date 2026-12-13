@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+# SPDX-License-Identifier: BSD-2-Clause
+
+blank_issues_enabled: true
+contact_links:
+  - name: Handbook & Troubleshooting
+    url: https://swissbite.github.io/kestic/docs/troubleshooting/
+    about: Check common error explanations and troubleshooting steps before filing a report.
+  - name: Known Limitations
+    url: https://swissbite.github.io/kestic/docs/reference/known-limitations/
+    about: Review documented platform and release limitations.

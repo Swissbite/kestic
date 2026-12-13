@@ -1,0 +1,41 @@
+# SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+# SPDX-License-Identifier: BSD-2-Clause
+
+name: Feature request
+description: Suggest an improvement or new capability for Kestic.
+title: "[Feature]: "
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for sharing an idea to improve Kestic. Please keep requests focused on one workflow or problem at a time.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What backup or restore workflow is currently difficult or missing?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: Describe how Kestic should behave from a user's perspective.
+    validations:
+      required: true
+
+  - type: textarea
+    id: restic_context
+    attributes:
+      label: Related restic command or option (optional)
+      description: If restic already supports this from the command line, feel free to note the command or flags.
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Additional context or alternatives (optional)
+      description: Any workarounds you use today, screenshots, or edge cases to keep in mind.

@@ -93,10 +93,10 @@ pub fn validate_exclude_larger_than(raw: &str) -> Result<String, ModelError> {
 
 /// Normalizes a simple folder exclude rule (`$HOME/...` when under `home_dir`, else absolute).
 pub fn normalize_folder_rule(raw: &str, home_dir: Option<&Path>) -> String {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
+    if raw.trim().is_empty() {
         return String::new();
     }
+    let trimmed = raw.trim_start();
     if trimmed == "$HOME" {
         return "$HOME".to_string();
     }
@@ -139,10 +139,10 @@ pub fn merge_exclude_folders(
     let mut seen = std::collections::HashSet::with_capacity(existing.len() + candidates.len());
 
     for item in existing {
-        let trimmed = item.trim();
-        if trimmed.is_empty() {
+        if item.trim().is_empty() {
             continue;
         }
+        let trimmed = item.trim_start();
         let norm = normalize_folder_rule(trimmed, home_dir);
         let key = if norm.is_empty() {
             trimmed.to_string()
@@ -155,10 +155,10 @@ pub fn merge_exclude_folders(
     }
 
     for item in candidates {
-        if item.contains(['\n', '\r', '\0']) {
+        if item.contains(['\n', '\r', '\0']) || item.trim().is_empty() {
             continue;
         }
-        let trimmed = item.trim();
+        let trimmed = item.trim_start();
         if trimmed.is_empty() || trimmed.starts_with(['!', '#']) {
             continue;
         }
