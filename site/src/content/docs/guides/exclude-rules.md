@@ -28,7 +28,7 @@ You can remove or customize any of the user-configurable defaults at any time un
 
 Without enabling Expert Mode, **Backup → Exclude Rules** gives you straightforward controls organized into **Exclude These Folders** and **Templates**:
 
-- **Exclude These Folders (`Add Folder…`):** Pick specific folders to skip (paths inside your home folder are stored as `$HOME/...`).
+- **Exclude These Folders (`Add Folder…`):** Browse your backup source to select one or more folders to skip, filter by name, or show hidden folders; already excluded folders are marked in the list (paths inside your home folder are stored as `$HOME/...`).
 - **Templates:**
   - **Exclude cache folders (with `CACHEDIR.TAG`)** (`--exclude-caches`): skips cache folders marked with `CACHEDIR.TAG`.
   - **Only this file system** (`--one-file-system`): skips other drives and mounts underneath a source folder.

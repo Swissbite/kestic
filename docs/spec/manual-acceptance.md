@@ -1,6 +1,6 @@
 # Manuelle Abnahme
 
-Prüfungen, die ein Mensch auf dem Referenzsystem (TUXEDO OS mit Plasma) machen muss: alle ACs mit «Test: manuell» (auch kombiniert mit automatisierten Ebenen) und die manuellen Exit-Kriterien je Meilenstein. Der genaue Wortlaut steht im jeweiligen AC; Teil von [backlog.md](backlog.md).
+Prüfungen, die ein Mensch auf dem Referenzsystem (TUXEDO OS mit Plasma) machen muss: alle ACs mit «Test: manuell» (auch kombiniert mit automatisierten Ebenen) und die manuellen Exit-Kriterien je Meilenstein. Der genaue Wortlaut steht im jeweiligen AC; Teil von [verhalten/index.md](verhalten/index.md).
 
 ## M0 Spike
 

@@ -72,7 +72,7 @@ Alle Beispiele in Text und Mockups beziehen sich auf diesen Stand: **Sonntag, 15
 | Überfällig | nach 2 verpassten Terminen, Anzahl einstellbar (§7.4) | [glossary.md](../glossary.md) «überfällig» |
 | Undo-Frist (harmlose Fälle) | 10 Sekunden; nie für «Aus Kestic entfernen…» oder «Ziel entfernen» (dort Bestätigungsdialog) | §12.3 |
 
-IDs: FR/NFR = Anforderungen, AC = Akzeptanzkriterien, M…-S = Meilenstein-Stories ([backlog.md](../backlog.md)), E/F/Q/P = bestätigte Festlegungen in den Spec-Dateien (an der fachlichen Stelle erklärt), K/U = Festlegungen dieses Dokuments (§14).
+IDs: FR/NFR = Anforderungen, AC = Akzeptanzkriterien, M…-S = Meilenstein-Stories ([verhalten/index.md](../verhalten/index.md)), E/F/Q/P = bestätigte Festlegungen in den Spec-Dateien (an der fachlichen Stelle erklärt), K/U = Festlegungen dieses Dokuments (§14).
 
 ## 1. Leitlinien
 

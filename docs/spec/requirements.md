@@ -2,7 +2,7 @@
 
 **Prio** (bestätigt 2026-11-15): MVP | P2 (Phase 2) | Luxus | P3 (zuletzt). Anforderungen mit zwei Prioritäten sind in getrennte IDs aufgeteilt. Die FRs sind nach Bereich gruppiert (Ziele, Backups, Ausführung, Restore, Sicherheit, Betrieb) (Q9); die IDs bleiben unverändert und stabil.
 
-Akzeptanzkriterien je Anforderung stehen nach Fachbereich gegliedert in [verhalten/](verhalten/) (Übersicht in [backlog.md](backlog.md)); jedes AC nennt die referenzierten FR/NFR-IDs in Klammern.
+Akzeptanzkriterien je Anforderung stehen nach Fachbereich gegliedert in [verhalten/](verhalten/) (Übersicht in [verhalten/index.md](verhalten/index.md)); jedes AC nennt die referenzierten FR/NFR-IDs in Klammern.
 
 ## Funktional
 
