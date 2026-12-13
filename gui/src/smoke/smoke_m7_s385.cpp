@@ -180,7 +180,8 @@ namespace {
 
 QList<QQuickItem*> visible_snapshot_rows(QQuickWindow* w) {
     QList<QQuickItem*> rows;
-    for (QObject* obj : m3::objects_named(w, "restoreSnapshotListItem")) {
+    const QList<QObject*> all = m3::objects_named(w, "restoreSnapshotListItem");
+    for (QObject* obj : all) {
         if (auto* row = qobject_cast<QQuickItem*>(obj); row && row->isVisible()) {
             rows.append(row);
         }
@@ -244,6 +245,13 @@ int hide_actions_checks(QQuickWindow* w, const QString& lang, const QString& out
           "AC (b): restoreDeleteSnapshotsAction stayed visible while RestoreBrowsePage is open");
     CHECK(19515, ref_act->property("visible").toBool(),
           "AC (b): restoreSnapshotsRefreshAction hid while RestoreBrowsePage is open");
+    QQuickItem* search_field = lookup(w, "snapshotSearchField");
+    CHECK(19535, search_field != nullptr, "snapshotSearchField missing");
+    const bool wide = !w->property("narrowMode").toBool();
+    if (wide) {
+        CHECK(19536, search_field->isVisible(),
+              "AC (b): snapshotSearchField hid in wide mode while RestoreBrowsePage is open");
+    }
     CHECK_RC(shot(w, out_path, 19516));
 
     // AC (a): returning via Esc restores Compare and Delete.
@@ -255,7 +263,7 @@ int hide_actions_checks(QQuickWindow* w, const QString& lang, const QString& out
             && del_act->property("visible").toBool();
     }, 5000), "AC (a): returning from RestoreBrowsePage did not restore Compare/Delete actions");
 
-    // AC (b): open RestoreSearchPage -> Compare/Delete hide, Refresh remains visible.
+    // AC (b): open RestoreSearchPage -> Compare/Delete hide, Refresh (and Search in wide) remain visible.
     QMetaObject::invokeMethod(page, "searchRequested",
         Q_ARG(QVariant, page->property("backupId")),
         Q_ARG(QVariant, QVariant(QStringLiteral("a.bin"))));
@@ -264,16 +272,24 @@ int hide_actions_checks(QQuickWindow* w, const QString& lang, const QString& out
         return lookup(w, "restoreSearchPage") != nullptr;
     }, 8000), "restoreSearchPage did not open");
     CHECK(19519, !cmp_act->property("visible").toBool() && !del_act->property("visible").toBool()
-          && ref_act->property("visible").toBool(),
-          "AC (b): Compare/Delete did not hide or Refresh hid while RestoreSearchPage is open");
+          && ref_act->property("visible").toBool() && (!wide || search_field->isVisible()),
+          "AC (b): Compare/Delete did not hide or Refresh/Search hid while RestoreSearchPage is open");
     QMetaObject::invokeMethod(w, "popSubPage");
     CHECK(19520, wait_until([&] {
         finish_incubation(w);
-        return lookup(w, "restoreSearchPage") == nullptr && cmp_act->property("visible").toBool();
+        return lookup(w, "restoreSearchPage") == nullptr
+            && cmp_act->property("visible").toBool()
+            && del_act->property("visible").toBool();
     }, 5000), "popSubPage from RestoreSearchPage failed");
 
-    // AC (b): open RestoreComparePage -> Compare/Delete hide, Refresh remains visible.
+    // AC (b) & (c): open RestoreBrowsePage, then trigger context-menu Compare while Browse is open
+    // -> closes RestoreBrowsePage and opens RestoreComparePage; Compare/Delete stay hidden.
     rows = visible_snapshot_rows(w);
+    CHECK(19537, click_ui_item(w, rows[0], "snapshot row 0"), "open browse before compare failed");
+    CHECK(19538, wait_until([&] {
+        finish_incubation(w);
+        return lookup(w, "restoreBrowsePage") != nullptr;
+    }, 8000), "restoreBrowsePage did not open before compare");
     QMetaObject::invokeMethod(page, "openSnapshotMenu",
         Q_ARG(QVariant, QVariant::fromValue(rows[0])), Q_ARG(QVariant, QVariant()), Q_ARG(QVariant, QVariant()));
     QObject* cmp_item = lookup<QObject>(w, "compareWithPreviousMenuItem");
@@ -281,13 +297,13 @@ int hide_actions_checks(QQuickWindow* w, const QString& lang, const QString& out
     QMetaObject::invokeMethod(cmp_item, "triggered");
     CHECK(19522, wait_until([&] {
         finish_incubation(w);
-        return lookup(w, "restoreComparePage") != nullptr;
-    }, 8000), "restoreComparePage did not open");
+        return lookup(w, "restoreBrowsePage") == nullptr && lookup(w, "restoreComparePage") != nullptr;
+    }, 8000), "AC (c): context-menu Compare did not replace RestoreBrowsePage with RestoreComparePage");
     CHECK(19523, !cmp_act->property("visible").toBool() && !del_act->property("visible").toBool()
-          && ref_act->property("visible").toBool(),
-          "AC (b): Compare/Delete did not hide or Refresh hid while RestoreComparePage is open");
+          && ref_act->property("visible").toBool() && (!wide || search_field->isVisible()),
+          "AC (b): Compare/Delete did not hide or Refresh/Search hid while RestoreComparePage is open");
 
-    // AC (c): context menu Delete while RestoreBrowsePage is open closes the sub-page.
+    // AC (c): context menu Delete while RestoreBrowsePage is open closes the sub-page without stealing focus.
     QMetaObject::invokeMethod(w, "popSubPage");
     CHECK(19534, wait_until([&] {
         finish_incubation(w);
@@ -309,13 +325,23 @@ int hide_actions_checks(QQuickWindow* w, const QString& lang, const QString& out
         finish_incubation(w);
         return lookup(w, "restoreBrowsePage") == nullptr && is_open(dlg);
     }, 5000), "AC (c): context-menu Delete did not close RestoreBrowsePage");
-    send_key(w, Qt::Key_Escape);
-    CHECK(19528, wait_until([&] {
-        finish_incubation(w);
-        return is_closed(dlg);
-    }, 3000), "deleteSnapshotsDialog did not close on Esc");
+    QCoreApplication::processEvents();
+    QQuickItem* focus_after_del = w->activeFocusItem();
+    CHECK(19539, !focus_after_del || focus_after_del->objectName() != QLatin1String("restoreSnapshotListItem"),
+          "AC (c): popSubPage stole focus back to restoreSnapshotListItem behind deleteSnapshotsDialog");
+    send_key(w, Qt::Key_Return);
+    QCoreApplication::processEvents();
+    CHECK(19540, lookup(w, "restoreBrowsePage") == nullptr,
+          "AC (c): Key_Return behind deleteSnapshotsDialog re-opened RestoreBrowsePage");
+    if (is_open(dlg)) {
+        send_key(w, Qt::Key_Escape);
+        CHECK(19528, wait_until([&] {
+            finish_incubation(w);
+            return is_closed(dlg);
+        }, 3000), "deleteSnapshotsDialog did not close on Esc");
+    }
 
-    // AC (c): startDeleteMode while RestoreBrowsePage is open pops it; drill-down clears modes.
+    // AC (c): startDeleteMode and startCompare while RestoreBrowsePage is open pop it; drill-down clears modes.
     rows = visible_snapshot_rows(w);
     CHECK(19529, click_ui_item(w, rows[0], "snapshot row 0"), "open browse for mode check failed");
     CHECK(19530, wait_until([&] {
@@ -339,6 +365,25 @@ int hide_actions_checks(QQuickWindow* w, const QString& lang, const QString& out
         finish_incubation(w);
         return lookup(w, "restoreBrowsePage") != nullptr && !page->property("deleteMode").toBool();
     }, 8000), "AC (c): drill-down did not clear deleteMode");
+
+    // startCompare while RestoreBrowsePage is open pops it; drill-down clears compareMode & compareSnapshotCheck.
+    QMetaObject::invokeMethod(page, "startCompare");
+    CHECK(19541, wait_until([&] {
+        finish_incubation(w);
+        return lookup(w, "restoreBrowsePage") == nullptr
+            && page->property("compareMode").toBool()
+            && m3::count_visible(w, "compareSnapshotCheck") >= 2;
+    }, 5000), "AC (c): startCompare did not close RestoreBrowsePage");
+    rows = visible_snapshot_rows(w);
+    QMetaObject::invokeMethod(page, "openSnapshotMenu",
+        Q_ARG(QVariant, QVariant::fromValue(rows[0])), Q_ARG(QVariant, QVariant()), Q_ARG(QVariant, QVariant()));
+    QMetaObject::invokeMethod(browse_item, "triggered");
+    CHECK(19542, wait_until([&] {
+        finish_incubation(w);
+        return lookup(w, "restoreBrowsePage") != nullptr
+            && !page->property("compareMode").toBool()
+            && m3::count_visible(w, "compareSnapshotCheck") == 0;
+    }, 8000), "AC (c): drill-down did not clear compareMode");
 
     return 0;
 }

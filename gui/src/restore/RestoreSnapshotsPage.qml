@@ -77,10 +77,14 @@ Kirigami.ScrollablePage {
         }
     }
 
-    function ensureActiveColumn() {
+    function ensureActiveColumn(skipFocusRestore) {
         while (rootWindow.pageStack.lastItem !== page && rootWindow.pageStack.depth > 1) {
             var prevDepth = rootWindow.pageStack.depth;
-            rootWindow.popSubPage();
+            if (skipFocusRestore) {
+                rootWindow.popSubPageWithoutFocusRestore();
+            } else {
+                rootWindow.popSubPage();
+            }
             if (rootWindow.pageStack.depth >= prevDepth) break;
         }
     }
@@ -293,7 +297,7 @@ Kirigami.ScrollablePage {
             icon.name: "utilities-terminal-symbolic"
             text: Texts.label("show_command")
             displayHint: Kirigami.DisplayHint.AlwaysHide
-            visible: rootWindow.pageStack.lastItem === page
+            visible: page.isActiveColumn
             enabled: page.backupId !== "" || page.group !== ""
             onTriggered: {
                 var described = page.group === "described" || page.group.indexOf("described:") === 0;
@@ -739,14 +743,16 @@ Kirigami.ScrollablePage {
             text: i18n("Delete Snapshot…")
             enabled: page.group === "" && page.destinationCanDelete(snapshotMenu.destinationId)
             onTriggered: {
-                page.ensureActiveColumn();
+                page.ensureActiveColumn(true);
                 page.openDeleteDialog(snapshotMenu.destinationId, [snapshotMenu.snapshotId]);
             }
         }
 
         onClosed: {
-            var item = restoreSnapshotsListView.itemAtIndex(restoreSnapshotsListView.currentIndex);
-            if (item) item.forceActiveFocus(Qt.TabFocusReason);
+            if (!deleteSnapshotsDialog.visible) {
+                var item = restoreSnapshotsListView.itemAtIndex(restoreSnapshotsListView.currentIndex);
+                if (item) item.forceActiveFocus(Qt.TabFocusReason);
+            }
         }
     }
 
