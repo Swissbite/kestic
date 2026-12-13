@@ -266,6 +266,7 @@ Kirigami.Dialog {
             Layout.fillWidth: true
             spacing: Kirigami.Units.smallSpacing
 
+            // Not a list: the path row, a row of breadcrumb buttons.
             Repeater {
                 model: dialog.breadcrumbs
                 delegate: RowLayout {
@@ -294,9 +295,7 @@ Kirigami.Dialog {
                             text: modelData.label
                             textFormat: Text.PlainText
                             elide: Text.ElideMiddle
-                            color: index < dialog.breadcrumbs.length - 1
-                                ? Kirigami.Theme.linkColor
-                                : Kirigami.Theme.textColor
+                            color: index < dialog.breadcrumbs.length - 1 ? Kirigami.Theme.linkColor : Kirigami.Theme.textColor
                             font.underline: crumbBtn.hovered && index < dialog.breadcrumbs.length - 1
                             opacity: index < dialog.breadcrumbs.length - 1 ? 1.0 : 0.75
                         }
