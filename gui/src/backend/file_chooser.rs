@@ -135,7 +135,10 @@ fn parse_portal_response(
                 .unwrap_or_default();
             let raw_paths: Vec<String> = uris
                 .iter()
-                .filter(|uri| uri.starts_with("file://"))
+                .filter(|uri| {
+                    uri.get(..7)
+                        .is_some_and(|s| s.eq_ignore_ascii_case("file://"))
+                })
                 .filter_map(|uri| local_path_from_dialog_url(uri).ok())
                 .filter(|p| p.is_absolute())
                 .map(|p| p.to_string_lossy().into_owned())
@@ -165,7 +168,9 @@ fn portal_owner_changed_away(msg: &zbus::Message, tracked_owner: Option<&str>) -
     if name != PORTAL_BUS_NAME {
         return false;
     }
-    new_owner.is_empty() || tracked_owner.is_some_and(|tracked| old_owner == tracked)
+    tracked_owner.is_some_and(|tracked| {
+        old_owner == tracked && (new_owner.is_empty() || new_owner != tracked)
+    })
 }
 
 async fn portal_owner(conn: &Connection) -> Option<String> {

@@ -101,12 +101,18 @@ pub fn normalize_folder_rule(raw: &str, home_dir: Option<&Path>) -> String {
         return "$HOME".to_string();
     }
     if let Some(rel) = trimmed.strip_prefix("$HOME/") {
-        let norm_rel = normalize_lexical_path(Path::new(rel));
-        let rel_str = norm_rel.to_string_lossy();
-        if rel_str.is_empty() || rel_str == "." {
-            return "$HOME".to_string();
+        if let Some(home) = home_dir {
+            let norm = normalize_lexical_path(&home.join(rel));
+            let norm_home = normalize_lexical_path(home);
+            if norm == norm_home {
+                return "$HOME".to_string();
+            }
+            if let Ok(stripped) = norm.strip_prefix(&norm_home) {
+                return format!("$HOME/{}", stripped.to_string_lossy());
+            }
+            return norm.to_string_lossy().into_owned();
         }
-        return format!("$HOME/{rel_str}");
+        return trimmed.trim_end_matches('/').to_string();
     }
 
     let path = Path::new(trimmed);

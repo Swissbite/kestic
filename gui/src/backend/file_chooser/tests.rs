@@ -455,6 +455,26 @@ fn issue_549_rejects_malformed_uris_and_normalizes_home_dotdot() {
         vec!["$HOME/a/../b".to_string()],
         "normalizes $HOME/a/../b to $HOME/b for deduplication and drops invalid candidates"
     );
+
+    assert_eq!(
+        kestic_core::excludes::normalize_folder_rule("$HOME/..", Some(&home)),
+        "/home",
+        "$HOME/.. must resolve to /home, not clamp to $HOME"
+    );
+    assert_eq!(
+        kestic_core::excludes::normalize_folder_rule("$HOME/../../etc", Some(&home)),
+        "/etc",
+        "$HOME/../../etc must resolve to /etc"
+    );
+    assert_eq!(
+        merge_exclude_folders(
+            &["$HOME/../../etc".to_string()],
+            &["/etc".to_string()],
+            Some(&home),
+        ),
+        vec!["$HOME/../../etc".to_string()],
+        "$HOME/../../etc deduplicates against /etc"
+    );
 }
 
 /// Issue #549: if `org.freedesktop.portal.Desktop` transfers ownership to another connection
