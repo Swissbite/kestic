@@ -24,6 +24,7 @@ Kirigami.ScrollablePage {
     property string selectedGroup: ""
     property int groupCount: 0
     property bool autoLoadOverviewOnOpen: true
+    property bool restoreFocusToBackupsOnGroupsEmpty: false
 
     // The list whose selected row gets the focus when the page is shown again.
     readonly property var primaryList: restoreBackupsListView
@@ -47,7 +48,12 @@ Kirigami.ScrollablePage {
 
     Connections {
         target: appBackend
-        function onRestoreOverviewUpdated() { page.syncModels(); }
+        function onRestoreOverviewUpdated() {
+            page.syncModels();
+            if (!appBackend.restore_overview_loading && page.groupCount > 0) {
+                page.restoreFocusToBackupsOnGroupsEmpty = false;
+            }
+        }
         function onModelsUpdated() { page.syncModels(); }
     }
 
@@ -185,7 +191,13 @@ Kirigami.ScrollablePage {
                 implicitHeight: contentHeight
                 interactive: false
                 model: page.restoreGroupsModel
-                onCountChanged: page.groupCount = count
+                onCountChanged: {
+                    page.groupCount = count;
+                    if (count === 0 && page.restoreFocusToBackupsOnGroupsEmpty) {
+                        page.restoreFocusToBackupsOnGroupsEmpty = false;
+                        restoreBackupsListView.forceActiveFocus(Qt.TabFocusReason);
+                    }
+                }
 
                 delegate: Controls.ItemDelegate {
                     id: groupRow
@@ -206,6 +218,8 @@ Kirigami.ScrollablePage {
 
                     onClicked: {
                         if (group === "check_overview") {
+                            page.restoreFocusToBackupsOnGroupsEmpty = groupRepeater.activeFocus
+                                || rootWindow.isItemInsidePage(rootWindow.activeFocusItem, "restorePage");
                             appBackend.loadRestoreOverview();
                             return;
                         }
@@ -280,6 +294,7 @@ Kirigami.ScrollablePage {
 
                         RowChevron {
                             objectName: "restoreGroupChevron"
+                            visible: groupRow.group !== "check_overview"
                             onSelection: groupRow.shownSelected
                         }
                     }

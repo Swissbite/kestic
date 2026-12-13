@@ -553,9 +553,10 @@ int find_restore_checks(QQuickWindow* w, const QString& home) {
     switch_tab(w, 4);
     if (narrow) {
         CHECK_RC(expect_find(w, { 2662, 2663, 2664 }, nullptr, "restore backup list"));
-        QMetaObject::invokeMethod(w, "openRestoreSnapshots", Q_ARG(QVariant, home));
-        settle(w);
-    } else {
+    }
+    QMetaObject::invokeMethod(w, "openRestoreSnapshots", Q_ARG(QVariant, home));
+    settle(w);
+    if (!narrow) {
         focus_page(w, page_at(w, 0));
     }
     CHECK(2607, wait_until([&] { return !id_at(w, "restoreSnapshotsModel", "snapshotId", 0).isEmpty(); }, 15000),
@@ -755,7 +756,7 @@ int toolbar_menu_checks(QQuickWindow* w, const QString& home, const QString& out
 // the row.
 int snapshot_row_checks(QQuickWindow* w, const QString& home) {
     switch_tab(w, 4);
-    if (w->property("narrowMode").toBool()) {
+    if (w->property("narrowMode").toBool() || lookup(w, "restoreSnapshotsPage") == nullptr) {
         QMetaObject::invokeMethod(w, "openRestoreSnapshots", Q_ARG(QVariant, home));
         settle(w);
     }

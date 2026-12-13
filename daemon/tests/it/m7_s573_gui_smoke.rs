@@ -189,6 +189,21 @@ fn m7_s579_restore_placeholder_smoke() {
                     "{layout}-{lang}: expected zero restic snapshots calls, got {snap_calls:?}"
                 );
 
+                // AC (b) + NFR-09: activating check_overview retains focus when 0 other snapshots
+                // exist, and pressing Return on Alpha opens RestoreSnapshotsPage in wide & narrow.
+                SmokeContext {
+                    kestic_bin: &find_kestic_binary(),
+                    iso: &IsolatedEnv::adopt(&sub_root),
+                    dbus_addr: &dbus_addr,
+                }
+                .run(
+                    "m7-s579-check-overview",
+                    layout,
+                    lang,
+                    &format!("target/smoke-artifacts/m7-s579-check-overview-{layout}-{lang}.png"),
+                    &[],
+                );
+
                 rig.daemon.stop();
             }
         },

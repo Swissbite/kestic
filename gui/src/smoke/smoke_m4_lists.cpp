@@ -129,10 +129,10 @@ int scenario_restore_tab(const Ctx& c) {
     QQuickItem* placeholder = visible_item(w, "restorePlaceholderPage");
     CHECK(5119, placeholder != nullptr, "(a) restorePlaceholderPage shown in wide mode");
     QQuickItem* crumb = lookup(w, "breadcrumbToolBar");
-    CHECK(5120, crumb != nullptr && !crumb->isVisible(),
+    CHECK(19230, crumb != nullptr && !crumb->isVisible(),
         "(a) breadcrumbToolBar suppressed for restorePlaceholderPage");
     QQuickItem* backup_row = tab_to(w, "restoreBackupListItem", 30);
-    CHECK(5121, backup_row != nullptr, "(b) Tab reaches first backup row");
+    CHECK(19231, backup_row != nullptr, "(b) Tab reaches first backup row");
     send_key(w, Qt::Key_Return);
     CHECK(5108, wait_for_snapshots(w, c.backend, 3), "(b) snapshots of the first backup listed");
     finish_incubation(w);
@@ -364,6 +364,7 @@ int scenario_restore_keyboard(const Ctx& c) {
         qPrintable(QStringLiteral("Down right after the switch stays on the second backup: ")
             + restore_focus_state(w)));
     send_key(w, Qt::Key_Up);
+    send_key(w, Qt::Key_Return);
     CHECK(5203, wait_for_snapshots(w, c.backend, 3), "snapshots loaded");
     finish_incubation(w);
 
