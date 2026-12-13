@@ -46,6 +46,23 @@ with unusual data and like an attacker controlling file names inside a snapshot:
   PID, killing SFTP/rclone transport children before restic can release remote repository locks,
   or orphaned child processes when `SIGTERM` is ignored.
 
+## Mandatory guardrail `must-fix` checks
+
+Also flag any of the following as `must-fix` with concrete file/line evidence:
+
+- **Single Pipeline / No Duplicate Engines:** re-implementing an existing pipeline (e.g. Markdown
+  rendering, HTML/link generation, validation, escaping, or artifact building) in a second
+  language or parallel engine instead of reusing the single owning pipeline without maintainer
+  approval.
+- **Deleted-Test Audit:** any deleted, commented-out, or weakened test/assertion in existing tests
+  that is not explicitly required by an approved AC or spec change.
+- **Staging & `reuse lint` Safety:** creating temporary/staging files inside tracked or repo-root
+  directories where a parallel `reuse lint` run can fail on missing headers — staging belongs only
+  in gitignored directories (`target/`) or `/tmp`.
+- **No Regex HTML Tag Stripping in JS/TS:** stripping or sanitizing HTML tags via regex (e.g.
+  `replace(/<[^>]*>/g, "")`) triggers CodeQL `js/bad-tag-filter` — must use proper DOM/AST
+  parsing or text extraction.
+
 For each AC give: the attack, what happens (by reading the code or by trying it in a temp
 directory), and whether a test covers it. An attack that succeeds and is not covered is
 `must-fix` with a `suggested_test` that fails today. If you are convinced an AC cannot be

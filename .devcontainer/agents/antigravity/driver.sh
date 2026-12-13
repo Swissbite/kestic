@@ -74,6 +74,34 @@ agent_launch_cmd() {
     AGENT_CMD+=(-i "$prompt")
 }
 
+# agy with --remote-control can drop its initial `-i` prompt before the TUI is
+# ready. Wait briefly for PreInvocation/Stop hooks; if neither fires, paste the
+# initial prompt once via tmux bracketed paste instead of blind post-start nudging.
+agent_post_start() {
+    local _mode="$1" _issue="$2" prompt="$3"
+    [[ "${KESTIC_AGENT_REMOTE_CONTROL:-1}" != 0 ]] || return 0
+    [[ -n "$prompt" ]] || return 0
+    local wait_secs="${KESTIC_AGENT_PROMPT_WAIT:-20}"
+    local poll_secs="${KESTIC_AGENT_PROMPT_POLL:-1}"
+    local elapsed=0
+    while ((elapsed < wait_secs)); do
+        if [[ -e "$STATE_DIR/invoked" || -e "$STATE_DIR/idle" ]]; then
+            return 0
+        fi
+        tmux has-session -t "$SESSION" 2>/dev/null || return 0
+        [[ "$(tmux list-panes -t "$SESSION" -F '#{pane_dead}' 2>/dev/null)" == 0 ]] || return 0
+        sleep "$poll_secs"
+        elapsed=$((elapsed + poll_secs))
+    done
+    [[ -e "$STATE_DIR/invoked" || -e "$STATE_DIR/idle" ]] && return 0
+    tmux has-session -t "$SESSION" 2>/dev/null || return 0
+    [[ "$(tmux list-panes -t "$SESSION" -F '#{pane_dead}' 2>/dev/null)" == 0 ]] || return 0
+    printf '%s' "$prompt" | tmux load-buffer -b kestic-init - 2>/dev/null || return 0
+    tmux paste-buffer -p -d -b kestic-init -t "$SESSION" 2>/dev/null || return 0
+    sleep 0.2
+    tmux send-keys -t "$SESSION" Enter 2>/dev/null || true
+}
+
 agent_limit_reset() {
     echo 0
 }

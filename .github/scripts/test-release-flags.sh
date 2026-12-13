@@ -122,8 +122,10 @@ reply() {
 }
 case "${args[0]} ${args[1]}" in
     "api repos/owner/kestic/milestones?state=all&per_page=100")
-        reply '[{"title":"M6 Onboarding and security","number":6,"html_url":"https://example.invalid/milestone/6"}]' ;;
+        reply '[{"title":"M6 Onboarding and security","number":6,"html_url":"https://example.invalid/milestone/6"},{"title":"Snapshots & UX polish","number":10,"html_url":"https://example.invalid/milestone/10"}]' ;;
     "api repos/owner/kestic/issues?milestone=6&state=all&per_page=100") reply '[]' ;;
+    "api repos/owner/kestic/issues?milestone=10&state=all&per_page=100")
+        reply '[{"number":578,"title":"Preserve folder name when restoring a single folder","state":"closed","state_reason":"completed","html_url":"https://example.invalid/issues/578"},{"number":590,"title":"Closing: Snapshots & UX polish","state":"closed","state_reason":"completed","html_url":"https://example.invalid/issues/590"}]' ;;
     "api repos/owner/kestic/commits/"*/pulls) reply '[]' ;;
     "api repos/owner/kestic/git/ref/tags/"*) exit 1 ;;
     "api -X")
@@ -294,6 +296,35 @@ plan_row workflow_dispatch main major v1.0.0 false true AC-M6-16-1
 plan_row workflow_dispatch main prerelease v0.6.0-rc.1 true false AC-M6-16-2
 plan_row workflow_dispatch main preminor v0.7.0-rc.1 true false AC-M6-16-2
 plan_row push m6 "" v0.6.0-m6.2 true false AC-M6-16-2
+plan_row push next-release "" v0.5.1-next.3 true false AC-M6-16-2
+
+# Thematic milestones (without M<n> prefix) work for 0.x minor and patch releases, and multiple
+# milestones are allowed when title is set.
+printf -- '---\nmilestones:\n  - Snapshots & UX polish\n---\n\nHighlights for thematic release.\n' \
+    > "$repo/docs/releases/v0.6.0.md"
+printf -- '---\nmilestones:\n  - Snapshots & UX polish\n---\n\nPatch highlights.\n' \
+    > "$repo/docs/releases/v0.6.1.md"
+git_t commit -q -am "thematic milestone highlights"
+git_t update-ref refs/remotes/origin/main HEAD
+head="$(git_t rev-parse HEAD)"
+check pass "$(run_plan workflow_dispatch main minor)" "thematic 0.x minor milestone succeeds"
+check "v0.6.0 – Snapshots & UX polish" "$(output title "$tmp/plan/out")" "thematic 0.x minor uses milestone title"
+check true "$(has '#578' "$(cat "$tmp/runner/notes/notes-head.md")")" "thematic milestone includes closed issue #578"
+check false "$(has '#590' "$(cat "$tmp/runner/notes/notes-head.md")")" "thematic milestone excludes Closing meta-issue #590"
+git_t tag v0.6.0 HEAD~1
+check pass "$(run_plan workflow_dispatch main patch)" "thematic 0.x patch milestone succeeds"
+check "v0.6.1 – Snapshots & UX polish" "$(output title "$tmp/plan/out")" "thematic 0.x patch uses milestone title"
+git_t tag -d v0.6.0 >/dev/null
+printf -- '---\ntitle: Combined release\nmilestones:\n  - M6 Onboarding and security\n  - Snapshots & UX polish\n---\n\nCombined highlights.\n' \
+    > "$repo/docs/releases/v0.6.0.md"
+git_t commit -q -am "multi milestone highlights"
+git_t update-ref refs/remotes/origin/main HEAD
+head="$(git_t rev-parse HEAD)"
+check pass "$(run_plan workflow_dispatch main minor)" "0.x release with multiple milestones and explicit title succeeds"
+check "v0.6.0 – Combined release" "$(output title "$tmp/plan/out")" "multi milestone uses explicit title"
+git_t reset -q --hard HEAD~2
+git_t update-ref refs/remotes/origin/main HEAD
+head="$(git_t rev-parse HEAD)"
 
 # AC-M6-16-1, AC-M6-16-2: the flags come from the tag even when the planning script on main
 # still marks every 0.x version as a pre-release; it only gets a warning.

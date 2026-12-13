@@ -256,16 +256,65 @@ fi
     printf '%s\n' "${AGENT_CMD[@]}" | grep -qx -- '--continue' || fail "antigravity driver: resume missing --continue"
     ! printf '%s\n' "${AGENT_CMD[@]}" | grep -qx -- '--remote-control' || fail "antigravity driver: REMOTE_CONTROL=0 ignored"
     [[ "$(agent_limit_reset 100 "anything")" == 0 ]] || fail "antigravity driver: limit_reset should return 0"
+
+    # agent_post_start: skips paste when PreInvocation created $STATE_DIR/invoked;
+    # pastes prompt via tmux load-buffer/paste-buffer when neither invoked nor idle appeared.
+    agy_state="$tmp/agy-post-start"
+    agy_tmux_log="$tmp/agy-tmux.log"
+    mkdir -p "$agy_state" "$tmp/agy-bin"
+    cat > "$tmp/agy-bin/tmux" <<'FAKE'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$FAKE_TMUX_LOG"
+case "$1" in
+    list-panes) echo "${FAKE_PANE_DEAD:-0}" ;;
+    load-buffer) cat > "$FAKE_TMUX_BUF" ;;
+esac
+exit 0
+FAKE
+    chmod +x "$tmp/agy-bin/tmux"
+    (
+        export PATH="$tmp/agy-bin:$PATH" STATE_DIR="$agy_state" SESSION="agent" \
+            KESTIC_AGENT_REMOTE_CONTROL=1 KESTIC_AGENT_PROMPT_WAIT=1 KESTIC_AGENT_PROMPT_POLL=1 \
+            FAKE_TMUX_LOG="$agy_tmux_log" FAKE_TMUX_BUF="$tmp/agy-tmux.buf"
+        : > "$agy_tmux_log"
+        touch "$agy_state/invoked"
+        agent_post_start start 55 "hello world"
+        ! grep -q 'load-buffer\|paste-buffer\|send-keys' "$agy_tmux_log" \
+            || fail "antigravity driver: post_start pasted even though invoked existed"
+        rm -f "$agy_state/invoked" "$tmp/agy-tmux.buf"
+        : > "$agy_tmux_log"
+        FAKE_PANE_DEAD=1 agent_post_start start 55 "hello world"
+        ! grep -q 'load-buffer\|paste-buffer\|send-keys' "$agy_tmux_log" \
+            || fail "antigravity driver: post_start pasted into a dead pane"
+        rm -f "$tmp/agy-tmux.buf"
+        : > "$agy_tmux_log"
+        agent_post_start start 55 "hello world"
+        grep -qx 'load-buffer -b kestic-init -' "$agy_tmux_log" || fail "antigravity driver: post_start did not call tmux load-buffer"
+        grep -qx 'paste-buffer -p -d -b kestic-init -t agent' "$agy_tmux_log" || fail "antigravity driver: post_start did not call tmux paste-buffer"
+        grep -qx 'send-keys -t agent Enter' "$agy_tmux_log" || fail "antigravity driver: post_start did not press Enter"
+        [[ "$(cat "$tmp/agy-tmux.buf")" == "hello world" ]] || fail "antigravity driver: pasted prompt mismatch"
+        cat > "$tmp/agy-bin/tmux" <<'FAKE'
+#!/usr/bin/env bash
+case "$1" in
+    list-panes) echo 0 ;;
+    send-keys) exit 1 ;;
+esac
+exit 0
+FAKE
+        chmod +x "$tmp/agy-bin/tmux"
+        agent_post_start start 55 "hello world" || fail "antigravity driver: post_start failed when send-keys failed"
+    ) || failures=$((failures + 1))
 )
 
 # --- 6. Antigravity hook.sh + stale-idle nudge turn advancement ---------------
 export HOME="$tmp/home-hook"
 mkdir -p "$HOME/.kestic-agent"
 export KESTIC_AGENT_BIN="$here/kestic-agent-inner.sh" KESTIC_AGENT_DRIVER_DIR="$here/agents/antigravity"
-# First PreInvocation with no turn file yet creates turn
+# First PreInvocation with no turn file yet creates turn and invoked marker
 out="$(printf '{"invocationNum":1}\n' | "$here/agents/antigravity/hook.sh" pre-invocation)"
 [[ "$out" == '{}' ]] || fail "antigravity hook pre-invocation(first): expected {}, got '$out'"
 [[ -s "$HOME/.kestic-agent/turn" ]] || fail "antigravity hook pre-invocation(first): did not create turn"
+[[ -s "$HOME/.kestic-agent/invoked" ]] || fail "antigravity hook pre-invocation(first): did not create invoked marker"
 echo 1000 > "$HOME/.kestic-agent/turn"
 # Busy mid-turn: PreInvocation must NOT advance turn timestamp
 out="$(printf '{"invocationNum":2}\n' | "$here/agents/antigravity/hook.sh" pre-invocation)"

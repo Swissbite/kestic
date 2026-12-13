@@ -27,10 +27,13 @@ next() {
 # Debian form, the same as build-stamp/src/version.rs gives for a tagged commit.
 check 0.4.0 "$(debian_version v0.4.0)" "debian of a release"
 check 0.4.0~m4.3 "$(debian_version v0.4.0-m4.3)" "debian of a branch pre-release"
+check 0.7.1~next.10 "$(debian_version v0.7.1-next.10)" "debian of a next-release pre-release"
 check 1.0.0~rc.2 "$(debian_version v1.0.0-rc.2)" "debian of a release candidate"
 if debian_version v0.4 > /dev/null; then check fail ok "debian of an invalid tag"; fi
 stamp="$(cargo run --quiet -p kestic-build-stamp -- --tag v0.4.0-m4.3)"
 check "$stamp" "$(debian_version v0.4.0-m4.3)" "same Debian form as kestic-build-stamp"
+stamp_next="$(cargo run --quiet -p kestic-build-stamp -- --tag v0.7.1-next.10)"
+check "$stamp_next" "$(debian_version v0.7.1-next.10)" "next-release tag matches kestic-build-stamp"
 check 1 "$(tag_major v1.2.3-rc.1)" "major"
 check 2 "$(tag_minor v1.2.3-rc.1)" "minor"
 check 3 "$(tag_patch v1.2.3-rc.1)" "patch"
@@ -60,6 +63,10 @@ check v0.4.1-rc.1 "$(next prepatch v0.4.0)" "prepatch"
 check v0.4.0-rc.2 "$(next prerelease v0.4.0-rc.1 v0.4.0-m4.12)" "prerelease after a release candidate"
 check v0.4.0-rc.1 "$(next prerelease v0.4.0-m4.12)" "prerelease after a branch pre-release"
 check v0.4.1-rc.1 "$(next prerelease v0.4.0)" "prerelease after a release"
+check v0.7.1 "$(next patch v0.7.1-next.10 v0.7.0)" "patch after a next-release pre-release"
+check v0.8.0 "$(next minor v0.7.1-next.10 v0.7.0)" "minor after a next-release pre-release"
+check v1.0.0 "$(next major v0.7.1-next.10 v0.7.0)" "major after a next-release pre-release"
+check v0.7.1-rc.1 "$(next prerelease v0.7.1-next.10 v0.7.0)" "prerelease after a next-release pre-release"
 if next sideways v0.4.0 > /dev/null 2>&1; then check fail ok "unknown bump"; fi
 
 if [ "$failures" -ne 0 ]; then

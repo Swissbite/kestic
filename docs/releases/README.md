@@ -7,9 +7,11 @@ Kestic's version numbers come only from Git tags `v<major>.<minor>.<patch>[-<pre
 | `v0.4.0-m4.<k>` | automatically, on every merge into the integration branch `m4` (pre-release) |
 | `v0.4.0` | after milestone M4, started by the maintainer |
 | `v0.5.0` | after M5 |
-| `v0.6.0` | after M6 (end of the MVP scope; `v1.0.0` is decided by the maintainer later) |
+| `v0.6.0` | after M6 (`v1.0.0` is decided by the maintainer later) |
+| `v0.7.0` | after M7 |
+| `v0.7.1-next.<k>` | automatically, on every merge into `next-release` (pre-release) |
 
-A version without a suffix (`v0.6.0`, later `v1.x`) is a normal GitHub release marked «Latest». Only the branch builds `v0.<n>.0-m<n>.<k>` and the release candidates `-rc.<k>` are pre-releases, never «Latest». In apt, `0.4.0` replaces every `0.4.0~m4.<k>`.
+A version without a suffix (`v0.6.0`, later `v1.x`) is a normal GitHub release marked «Latest». Only the branch builds (`-next.<k>` on `next-release`, legacy `v0.<n>.0-m<n>.<k>`) and the release candidates `-rc.<k>` are pre-releases, never «Latest». In apt, `0.7.1` replaces every `0.7.1~next.<k>`.
 
 ## Starting a release (maintainer only)
 
@@ -26,8 +28,8 @@ Agents cannot start the workflow: the agents' GitHub App only has `actions: read
 
 ## Pre-releases of an integration branch
 
-Every push to `m<n>` (normally a merged story pull request) publishes `v0.<n>.0-m<n>.<k>`, where `k` is the number of first-parent commits since the tag `m<n>-start`. The maintainer sets that tag on the start commit when creating the branch; without it the run fails. The branch needs this workflow, so merge `main` into it once this workflow is on `main`. Its notes list:
-- the closed story issues of milestone M`<n>` that the merged pull request refers to (`#<n>` in its title or body);
+Every push to `next-release` (normally a merged pull request) publishes `v<next-patch>-next.<k>`, where `<next-patch>` is the next patch version after the highest release tag on `main` and `k` is the number of first-parent commits since that release tag. Legacy `m<n>` branches continue to publish `v0.<n>.0-m<n>.<k>` relative to `m<n>-start`. Its notes list:
+- the closed milestone issues that the merged pull request refers to (`#<n>` in its title or body);
 - the pull requests since the previous pre-release of the branch.
 
 No highlights file is needed, and the workflow does not wait for Verify: the pull request was green before the merge. Only the newest three pre-releases per branch stay; older ones are deleted together with their tags.
@@ -48,13 +50,13 @@ Kestic 0.4.0 brings your data back: …
 ```
 
 - **Front matter**, strictly in this form:
-  - `milestones:` lists GitHub milestones by their exact title, one `  - <title>` line each; a title without a matching milestone is an error. A `0.x.0` release names exactly one, and it must be milestone `M<minor>` (`v0.4.0` → `M4 …`). From `1.0.0` on, the file may name several. Patch releases (`patch > 0`, e.g. `v0.5.1`) may omit `milestones:` when `title:` is set, so maintenance releases do not repeat the milestone's stories.
-  - `title:` (optional) is the release title after the tag. Without it the title is the milestone title: `v0.4.0 – M4 Restore`. It is required when the file names no milestone or several milestones.
+  - `milestones:` lists GitHub milestones by their exact title (thematic or legacy `M<n> …`), one `  - <title>` line each; a title without a matching milestone is an error. Patch releases (`patch > 0`, e.g. `v0.5.1`) may omit `milestones:` when `title:` is set, so maintenance releases do not repeat a milestone's stories.
+  - `title:` (optional) is the release title after the tag. Without it, a single milestone sets the title (`v0.7.1 – Snapshots & UX polish`). It is required when the file names no milestone or several milestones.
   - Any other line in the front matter is an error.
 - **Body** (required): the highlights in Markdown, written for users, in English. Say what users can do now; leave out story IDs, internal names and anything the generated parts already list.
 
 ## What the release notes contain
 
 1. The body of the highlights file.
-2. **Stories:** every closed story issue (title `M<n>-S<nn>: …`, closed as completed) of the named milestones, each with a link, and a link to the milestone. The workflow warns about open stories.
+2. **Stories:** every closed non-PR issue (closed as completed) of the named milestones, each with a link, and a link to the milestone. The workflow warns about open issues.
 3. GitHub's generated notes: all pull requests since the previous release without a pre-release suffix (for a branch pre-release: since the branch's previous pre-release), grouped by label as configured in [`.github/release.yml`](../../.github/release.yml).

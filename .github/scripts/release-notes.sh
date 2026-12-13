@@ -9,9 +9,10 @@
 #       the highlights file docs/releases/<tag>.md (format in docs/releases/README.md); a release
 #       candidate uses docs/releases/v<major>.<minor>.<patch>.md when it exists.
 #   release-notes.sh branch <branch> <commit> <out-dir>
-#       A pre-release of the integration branch m<n>: v0.<n>.0-m<n>.<k>, k being the number of
-#       first-parent commits since the tag m<n>-start. Its notes name the closed story issues
-#       that the pull request merged by <commit> refers to.
+#       A pre-release of an integration branch: `next-release` publishes
+#       `v<next-patch>-next.<k>` (k first-parent commits since the latest release tag on main),
+#       and legacy `m<n>` publishes `v0.<n>.0-m<n>.<k>`. Its notes name the closed issues that the
+#       pull request merged by <commit> refers to.
 #
 # Writes <out-dir>/notes-head.md and prints only `key=value` lines to stdout, for $GITHUB_OUTPUT: tag, version
 # (Debian form), prerelease, title, previous-tag (start of GitHub's generated notes). Needs git
@@ -95,8 +96,7 @@ release_notes() {
     mapfile -t milestones < <(printf '%s\n' "$parsed" | awk -F'\t' '$1 == "milestone" { print $2 }')
     title="$(printf '%s\n' "$parsed" | awk -F'\t' '$1 == "title" { print $2; exit }')"
 
-    local minor patch
-    minor="$(tag_minor "$tag")"
+    local patch
     patch="$(tag_patch "$tag")"
     if [ "${#milestones[@]}" -eq 0 ]; then
         [ "$patch" -gt 0 ] || error "$highlights names no milestone (front matter key milestones)"
@@ -105,12 +105,6 @@ release_notes() {
         return
     fi
 
-    if [ "$(tag_major "$tag")" -eq 0 ]; then
-        # A 0.x release belongs to at most one milestone: v0.<n>.<patch> to M<n>.
-        [ "${#milestones[@]}" -eq 1 ] || error "$highlights: a 0.x release names exactly one milestone"
-        [[ "${milestones[0]}" == "M$minor "* ]] ||
-            error "$highlights: $tag belongs to milestone M$minor, but the file names '${milestones[0]}'"
-    fi
     if [ -z "$title" ]; then
         [ "${#milestones[@]}" -eq 1 ] || error "$highlights: set title when naming several milestones"
         title="${milestones[0]}"
@@ -124,12 +118,18 @@ release_notes() {
         number="$(jq -r .number <<<"$milestone")"
         url="$(jq -r .html_url <<<"$milestone")"
 
-        # Story issues are titled `M<n>-S<nn>: …`; pull requests and other issues are left out.
+        # Non-PR issues of the milestone (excluding legacy `M<n>:` and thematic milestone
+        # meta-issues for halt, closing, milestone review or audit), ordered with legacy
+        # `M<n>-S<nn>:` stories first and thematic issues afterwards by issue number.
         stories="$(gh api "repos/$repo/issues?milestone=$number&state=all&per_page=100" --paginate |
             jq -s '[.[][] | select(.pull_request == null)
-                          | select(.title | test("^M[0-9]+-S[0-9]+:"))
-                          | . + (.title | capture("^M(?<m>[0-9]+)-S(?<s>[0-9]+)") | {m: (.m | tonumber), s: (.s | tonumber)})]
-                   | sort_by(.m, .s)')"
+                          | select((.title | test("^(?:M[0-9]+:\\s*)?(?:halt|closing|milestone review|audit)\\b"; "i")) | not)
+                          | . + (if (.title | test("^M[0-9]+-S[0-9]+:")) then
+                                   (.title | capture("^M(?<m>[0-9]+)-S(?<s>[0-9]+)") | {g: 0, m: (.m | tonumber), s: (.s | tonumber)})
+                                 else
+                                   {g: 1, m: 0, s: .number}
+                                 end)]
+                   | sort_by(.g, .m, .s, .number)')"
         open="$(jq -r '[.[] | select(.state == "open") | .title] | join("; ")' <<<"$stories")"
         [ -z "$open" ] || warning "Milestone '$name' still has open stories: $open"
 
@@ -148,7 +148,7 @@ case "$kind" in
         bump="$2"
         # A release tag on this commit means it was released already, or a run with this commit
         # is being re-run as a whole; re-running only the failed jobs keeps the planned tag.
-        released="$(git tag --points-at "$commit" --list 'v*' | grep -v -- '-m[0-9]' || true)"
+        released="$(git tag --points-at "$commit" --list 'v*' | grep -vE -- '-(m[0-9]+|next)\.' || true)"
         [ -z "$released" ] ||
             error "$commit already carries $released. To finish a failed release, re-run its failed jobs."
         tags="$(git tag --merged origin/main --list 'v*')"
@@ -166,46 +166,82 @@ case "$kind" in
         ;;
     branch)
         branch="$2"
-        [[ "$branch" =~ ^m([0-9]+)$ ]] || error "'$branch' is no integration branch m<n>"
-        n="${BASH_REMATCH[1]}"
-        start="m$n-start"
-        git rev-parse -q --verify "refs/tags/$start" >/dev/null || error "Tag $start is missing"
-        git merge-base --is-ancestor "$start" "$commit" || error "$commit does not descend from $start"
-        k="$(git rev-list --first-parent --count "$start..$commit")"
-        tag="v0.$n.0-m$n.$k"
-        if existing="$(git rev-parse -q --verify "refs/tags/$tag^{commit}")" &&
-            [ "$existing" != "$commit" ]; then
-            error "Tag $tag exists already on another commit ($existing)"
-        fi
+        if [ "$branch" = next-release ]; then
+            base_release="$(git tag --merged origin/main --list 'v*' | grep -v -- - | max_tag || true)"
+            next_patch="$(next_tag patch <<<"$base_release")"
+            if [ -n "$base_release" ]; then
+                git merge-base --is-ancestor "$base_release" "$commit" ||
+                    error "$commit does not descend from $base_release"
+                k="$(git rev-list --first-parent --count "$base_release..$commit")"
+            else
+                k="$(git rev-list --first-parent --count "$commit")"
+            fi
+            tag="${next_patch}-next.${k}"
+            if existing="$(git rev-parse -q --verify "refs/tags/$tag^{commit}")" &&
+                [ "$existing" != "$commit" ]; then
+                error "Tag $tag exists already on another commit ($existing)"
+            fi
 
-        short="$(git rev-parse --short=7 "$commit")"
-        milestone="$(jq -c --arg p "M$n " '[.[] | select(.title | startswith($p))] | first // empty' <<<"$all_milestones")"
-        if [ -n "$milestone" ]; then
-            title="$(jq -r .title <<<"$milestone")"
-            printf 'Pre-release of milestone [%s](%s), built from %s. The release v0.%s.0 replaces it.\n' \
-                "$title" "$(jq -r .html_url <<<"$milestone")" "$short" "$n" >>"$head"
+            short="$(git rev-parse --short=7 "$commit")"
+            title="next-release"
+            printf 'Pre-release from branch `next-release`, built from %s. The next release on `main` replaces it.\n' \
+                "$short" >>"$head"
+
+            printf '\n## Stories in this pre-release\n\n' >>"$head"
+            pulls="$(gh api "repos/$repo/commits/$commit/pulls" --jq '.[] | select(.merged_at != null) | .number')"
+            refs="$(for pull in $pulls; do
+                gh api "repos/$repo/pulls/$pull" --jq '"\(.title)\n\(.body // "")"' | grep -o '#[0-9]\+' || true
+            done | tr -d '#' | sort -un)"
+            for ref in $refs; do
+                gh api "repos/$repo/issues/$ref" 2>/dev/null |
+                    jq -c '[select(.pull_request == null and .state == "closed" and (.state_reason // "completed") == "completed")]' || true
+            done | issue_list >>"$head"
+
+            previous="$(git tag --list "${next_patch}-next.*" --merged "$commit" | grep -vx -- "$tag" | max_tag || true)"
+            previous="${previous:-$base_release}"
+        elif [[ "$branch" =~ ^m([0-9]+)$ ]]; then
+            n="${BASH_REMATCH[1]}"
+            start="m$n-start"
+            git rev-parse -q --verify "refs/tags/$start" >/dev/null || error "Tag $start is missing"
+            git merge-base --is-ancestor "$start" "$commit" || error "$commit does not descend from $start"
+            k="$(git rev-list --first-parent --count "$start..$commit")"
+            tag="v0.$n.0-m$n.$k"
+            if existing="$(git rev-parse -q --verify "refs/tags/$tag^{commit}")" &&
+                [ "$existing" != "$commit" ]; then
+                error "Tag $tag exists already on another commit ($existing)"
+            fi
+
+            short="$(git rev-parse --short=7 "$commit")"
+            milestone="$(jq -c --arg p "M$n " '[.[] | select(.title | startswith($p))] | first // empty' <<<"$all_milestones")"
+            if [ -n "$milestone" ]; then
+                title="$(jq -r .title <<<"$milestone")"
+                printf 'Pre-release of milestone [%s](%s), built from %s. The release v0.%s.0 replaces it.\n' \
+                    "$title" "$(jq -r .html_url <<<"$milestone")" "$short" "$n" >>"$head"
+            else
+                title=""
+                printf 'Pre-release of milestone M%s, built from %s. The release v0.%s.0 replaces it.\n' \
+                    "$n" "$short" "$n" >>"$head"
+            fi
+
+            # Story issues of this milestone that the pull request merged by this commit refers to
+            # (`#<n>` in title or body) and that are closed. Closing keywords do not link issues to
+            # pull requests into a branch other than main, so the references are read directly.
+            printf '\n## Stories in this pre-release\n\n' >>"$head"
+            pulls="$(gh api "repos/$repo/commits/$commit/pulls" --jq '.[] | select(.merged_at != null) | .number')"
+            refs="$(for pull in $pulls; do
+                gh api "repos/$repo/pulls/$pull" --jq '"\(.title)\n\(.body // "")"' | grep -o '#[0-9]\+' || true
+            done | tr -d '#' | sort -un)"
+            # A reference to nothing (404) is skipped.
+            for ref in $refs; do
+                gh api "repos/$repo/issues/$ref" 2>/dev/null | jq -c --arg p "^M$n-S[0-9]+:" \
+                    '[select(.pull_request == null and .state == "closed" and (.state_reason // "completed") == "completed" and (.title | test($p)))]' || true
+            done | issue_list >>"$head"
+
+            previous="$(git tag --list "v0.$n.0-m$n.*" --merged "$commit" | grep -vx -- "$tag" | max_tag || true)"
+            previous="${previous:-$start}"
         else
-            title=""
-            printf 'Pre-release of milestone M%s, built from %s. The release v0.%s.0 replaces it.\n' \
-                "$n" "$short" "$n" >>"$head"
+            error "'$branch' is no integration branch (expected next-release or m<n>)"
         fi
-
-        # Story issues of this milestone that the pull request merged by this commit refers to
-        # (`#<n>` in title or body) and that are closed. Closing keywords do not link issues to
-        # pull requests into a branch other than main, so the references are read directly.
-        printf '\n## Stories in this pre-release\n\n' >>"$head"
-        pulls="$(gh api "repos/$repo/commits/$commit/pulls" --jq '.[] | select(.merged_at != null) | .number')"
-        refs="$(for pull in $pulls; do
-            gh api "repos/$repo/pulls/$pull" --jq '"\(.title)\n\(.body // "")"' | grep -o '#[0-9]\+' || true
-        done | tr -d '#' | sort -un)"
-        # A reference to nothing (404) is skipped.
-        for ref in $refs; do
-            gh api "repos/$repo/issues/$ref" 2>/dev/null | jq -c --arg p "^M$n-S[0-9]+:" \
-                '[select(.pull_request == null and .state == "closed" and (.title | test($p)))]' || true
-        done | issue_list >>"$head"
-
-        previous="$(git tag --list "v0.$n.0-m$n.*" --merged "$commit" | grep -vx -- "$tag" | max_tag || true)"
-        previous="${previous:-$start}"
         ;;
     *)
         error "unknown kind '$kind'"

@@ -28,6 +28,12 @@ Judge whether the next person can understand, change and trust this code.
   `test-support`, no sleeps where a condition can be awaited, deterministic order.
 - **Size:** functions near 150 lines or files near 1500 lines that this change pushes towards
   the limit.
+- **Single pipeline & tool ownership:** no duplicated parser/renderer/generator across languages
+  (e.g. `site/src/` stays pure TypeScript without `.js` files; no secondary Markdown renderer in
+  Rust; online and offline handbook share one pipeline).
+- **Public copy & tone (`README.md`, `site/`, `docs/releases/`):** positive, calm everyday language,
+  glossary-compliant, honest privacy claims, no third-party tool comparisons, no `MVP` / `secret-free`
+  buzzwords.
 
 Do not report correctness bugs or spec gaps unless you are sure no other reviewer would see
 them. Answer in the verdict format of `prompts/README.md` with `"reviewer": "quality"`.
