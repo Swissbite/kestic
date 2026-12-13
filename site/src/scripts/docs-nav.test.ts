@@ -99,6 +99,11 @@ class MockElement {
   setAttribute(k: string, v: string): void {
     this.attrs.set(k, v);
     if (k === "id") this.id = v;
+    if (k === "class") {
+      for (const token of v.split(/\s+/).filter(Boolean)) {
+        this.classList.add(token);
+      }
+    }
   }
 
   getAttribute(k: string): string | null {
@@ -676,7 +681,7 @@ test("docs-nav keeps .page-toc-drawer open and skips summary tab order at >= 118
     links: ["index.html"],
     headings: ["intro"],
   });
-  const docListeners = new Map<string, Array<(e: unknown) => void>>();
+  const docListeners = new Map<string, Array<{ fn: (e: unknown) => void; capture: boolean }>>();
   const winListeners = new Map<string, Array<(e: unknown) => void>>();
   let isWide = false;
 
@@ -695,9 +700,9 @@ test("docs-nav keeps .page-toc-drawer open and skips summary tab order at >= 118
       querySelector: (s: string) => dom.html.querySelector(s),
       querySelectorAll: (s: string) => dom.html.querySelectorAll(s),
       getElementById: (id: string) => dom.html.getElementById(id),
-      addEventListener: (t: string, fn: (e: unknown) => void) => {
+      addEventListener: (t: string, fn: (e: unknown) => void, capture = false) => {
         const list = docListeners.get(t) ?? [];
-        list.push(fn);
+        list.push({ fn, capture: Boolean(capture) });
         docListeners.set(t, list);
       },
     },
@@ -748,10 +753,12 @@ test("docs-nav keeps .page-toc-drawer open and skips summary tab order at >= 118
   assert.equal(drawer.open, true);
   assert.equal(heading.getAttribute("tabindex"), "-1");
 
-  // A toggle event trying to close the drawer at >= 1180px is immediately reverted.
+  // A toggle event trying to close the drawer at >= 1180px is immediately reverted (and uses capture).
+  const toggleEntries = docListeners.get("toggle") ?? [];
+  assert.equal(toggleEntries.some((entry) => entry.capture), true);
   drawer.open = false;
-  for (const fn of docListeners.get("toggle") ?? []) {
-    fn({ target: drawer });
+  for (const entry of toggleEntries) {
+    entry.fn({ target: drawer });
   }
   assert.equal(drawer.open, true);
 
