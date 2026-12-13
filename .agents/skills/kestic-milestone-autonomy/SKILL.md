@@ -62,7 +62,7 @@ Any change to these paths is level 3 and requires maintainer review before merge
 - CI, build & tooling: `.github/`, `.devcontainer/`, `justfile`, `clippy.toml`, `deny.toml`, `rustfmt.toml`, `rust-toolchain.toml`, every `Cargo.toml`, `Cargo.lock`, every `build.rs`, `.cargo/`, `.config/`, `.reuse/`, `LICENSES/`, `.gitattributes`, `scripts/`, `packaging/`, `site/package.json`, `site/pnpm-lock.yaml`;
 - existing fixtures under `core/tests/fixtures/`.
 
-Allowed without review: new fixtures under `core/tests/fixtures/m<n>/` and adding new test binaries to `heavy-integration` or `gui-smoke` in `.config/nextest.toml`. `docs/spec/backlog.md` (status line) and `docs/spec/manual-acceptance.md` change only through the closing issue.
+Allowed without review: new fixtures under `core/tests/fixtures/m<n>/` and adding new test binaries to `heavy-integration` or `gui-smoke` in `.config/nextest.toml`. `docs/spec/manual-acceptance.md` changes only through the closing issue.
 
 **Maintainer-reviewed stories:** Every PR of an issue labelled `maintainer-review` (assigned at kickoff for risky write paths — user data, credentials/host-keys, restic binary management, key lifecycle, metadata/tag rewriting) and the milestone review's clean-up PR. See [milestone-lifecycle.md](milestone-lifecycle.md) for halt and closing approvals.
 

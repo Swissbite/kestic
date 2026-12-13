@@ -1,6 +1,6 @@
 # Nach MVP
 
-Teil von [backlog.md](../backlog.md).
+Teil von [verhalten/index.md](../verhalten/index.md).
 
 Noch nicht in Meilensteine geschnitten. Sortiert nach dem Leitprinzip (Entscheid 2026-12-02): «GUI» für Funktionen der Oberfläche, «Shell-Weg» für Profi-Optionen über den dokumentierten Shell-Weg statt exotischer GUI-Optionen, und «Gestrichen» für abgelöste oder entfallene Punkte. Reihenfolge innerhalb der Gruppen offen.
 

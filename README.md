@@ -68,7 +68,7 @@ For attacker assumptions, trust boundaries (including the boundary of processes 
 - **Website & Handbook:** [swissbite.github.io/kestic](https://swissbite.github.io/kestic/) ([Handbook](https://swissbite.github.io/kestic/docs/)), built from [site/](site/) with screenshots rendered by the GUI test suite.
 - **Releases & highlights:** [GitHub Releases](https://github.com/Swissbite/kestic/releases) · [docs/releases/v0.7.1.md](docs/releases/v0.7.1.md) · [docs/releases/v0.7.0.md](docs/releases/v0.7.0.md) · [docs/releases/v0.6.0.md](docs/releases/v0.6.0.md)
 - **Accessibility statement:** [ACCESSIBILITY.md](ACCESSIBILITY.md)
-- **Specification (German):** [docs/spec/](docs/spec/) — start at [backlog.md](docs/spec/backlog.md) and [requirements.md](docs/spec/requirements.md). Internal working specifications under `docs/spec/` are maintained exclusively in German.
+- **Specification (German):** [docs/spec/](docs/spec/) — start at [verhalten/index.md](docs/spec/verhalten/index.md) and [requirements.md](docs/spec/requirements.md). Internal working specifications under `docs/spec/` are maintained exclusively in German.
 - **UI specification (German):** [docs/spec/ui/index.md](docs/spec/ui/index.md)
 - **Agent & contributor guide:** [AGENTS.md](AGENTS.md)
 

@@ -12,7 +12,7 @@ Kestic ist eine native KDE-Plasma-Desktop-App, die restic-Backups für Endnutzer
 
 | Datei | Inhalt | Laden, wenn … |
 | --- | --- | --- |
-| [docs/spec/backlog.md](docs/spec/backlog.md) | Übersicht der Funktionsbereiche, Meilenstein-Stand, Definition of Done | immer (kurz) |
+| [docs/spec/verhalten/index.md](docs/spec/verhalten/index.md) | Übersicht der Funktionsbereiche, Definition of Done, AC-Format | immer (kurz) |
 | `docs/spec/verhalten/<bereich>.md` | Akzeptanzkriterien (Verhaltensvertrag) nach Funktionsbereich (Meilensteine und Stories liegen auf GitHub) | der Funktionsbereich der Story |
 | [docs/spec/glossary.md](docs/spec/glossary.md) | verbindliche Begriffe UI ↔ Code ↔ restic | immer (Begriffe nie selbst erfinden) |
 | [docs/spec/requirements.md](docs/spec/requirements.md) | FR/NFR mit IDs, Prioritäten, Festlegungen | die IDs, die die Story nennt |
