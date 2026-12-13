@@ -20,6 +20,7 @@
   const FADE_MS = 95;
   const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
   const wideViewportQuery = window.matchMedia("(min-width: 1180px)");
+  const mobileSidebarQuery = window.matchMedia("(max-width: 820px)");
 
   const prefersReducedMotion = (): boolean => reducedMotionQuery.matches;
 
@@ -182,6 +183,18 @@
       heading?.setAttribute("tabindex", "-1");
     } else {
       heading?.removeAttribute("tabindex");
+    }
+  };
+
+  const syncMobileSidebarDrawer = (collapseOnly = false): void => {
+    const drawer = document.querySelector<HTMLDetailsElement>(".sidebar-drawer");
+    if (drawer === null) {
+      return;
+    }
+    if (mobileSidebarQuery.matches) {
+      drawer.open = false;
+    } else if (!collapseOnly) {
+      drawer.open = true;
     }
   };
 
@@ -367,6 +380,7 @@
     window.addEventListener("scroll", scheduleScrollUpdate, { passive: true });
     window.addEventListener("resize", () => {
       syncWidePageTocDrawer();
+      syncMobileSidebarDrawer();
       scheduleScrollUpdate();
     });
     document.addEventListener(
@@ -445,6 +459,7 @@
         }
       }
       syncWidePageTocDrawer();
+      syncMobileSidebarDrawer();
       collectTocItems();
       if (window.location.hash !== "") {
         lockToHash(window.location.hash);
@@ -454,6 +469,7 @@
     });
 
     syncWidePageTocDrawer();
+    syncMobileSidebarDrawer();
     collectTocItems();
     if (window.location.hash !== "") {
       lockToHash(window.location.hash);
@@ -553,6 +569,7 @@
 
       oldActiveLink?.removeAttribute("aria-current");
       targetSidebarLink.setAttribute("aria-current", "page");
+      syncMobileSidebarDrawer(true);
       scrollContainerItemIntoView(sidebar, targetSidebarLink);
 
       const fetchedToc = parsed.querySelector<HTMLElement>(".page-toc");
@@ -664,6 +681,9 @@
         }
 
         event.preventDefault();
+        if (inSidebar) {
+          syncMobileSidebarDrawer(true);
+        }
         const currentUrl = new URL(currentPageHref);
         if (normalizePageKey(targetUrl) === normalizePageKey(currentUrl)) {
           const hash = targetUrl.hash;
@@ -729,6 +749,7 @@
         if (link === null || !shouldInterceptLink(link, event)) {
           return;
         }
+        syncMobileSidebarDrawer(true);
         const targetUrl = new URL(link.getAttribute("href") ?? "", window.location.href);
         const currentUrl = new URL(window.location.href);
         if (targetUrl.pathname === currentUrl.pathname) {
