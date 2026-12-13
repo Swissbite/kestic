@@ -32,10 +32,15 @@ static NEXT_REQUEST: AtomicI32 = AtomicI32::new(1);
 
 /// Requests whose asker has gone (`forgetDaemonCall`): what their answer started is undone.
 static FORGOTTEN: Mutex<BTreeSet<i32>> = Mutex::new(BTreeSet::new());
+/// Optional cancel hooks for in-flight requests (such as closing a portal FileChooser request).
+static CANCEL_HOOKS: Mutex<BTreeMap<i32, Box<dyn FnOnce() + Send>>> = Mutex::new(BTreeMap::new());
 
 /// Notes that nobody waits for `request` any more.
 fn forget_request(request: i32) {
     FORGOTTEN.lock_unpoisoned().insert(request);
+    if let Some(hook) = CANCEL_HOOKS.lock_unpoisoned().remove(&request) {
+        hook();
+    }
 }
 
 /// Whether nobody waits for `request` any more, without removing it.
@@ -204,20 +209,30 @@ fn run_on(lane: Lane, job: Job) {
 }
 
 impl qobject::KesticApp {
-    /// Runs `work` with a session-bus `zbus::Connection` off the Qt thread on `lane`, returning
-    /// the request id immediately and delivering `(ok, answer)` via `daemonCallDone`.
-    pub(super) fn run_session_bus_request<F, Fut>(self: Pin<&mut Self>, lane: Lane, work: F) -> i32
+    /// Runs `work` with a session-bus `zbus::Connection` off the Qt thread on `lane`, registering
+    /// `on_forget` to cancel in-flight work if `forgetDaemonCall` is called, and delivering
+    /// `(ok, answer)` via `daemonCallDone`.
+    pub(super) fn run_session_bus_request<F, Fut>(
+        self: Pin<&mut Self>,
+        lane: Lane,
+        on_forget: impl FnOnce() + Send + 'static,
+        work: F,
+    ) -> i32
     where
         F: FnOnce(Option<zbus::Connection>) -> Fut + Send + 'static,
         Fut: std::future::Future<Output = (bool, String)>,
     {
         let request = NEXT_REQUEST.fetch_add(1, Ordering::SeqCst);
+        CANCEL_HOOKS
+            .lock_unpoisoned()
+            .insert(request, Box::new(on_forget));
         let qt = self.qt_thread();
         run_on(
             lane,
             Box::new(move || {
                 let conn = gui_connection().ok();
                 let (ok, answer) = zbus::block_on(work(conn));
+                CANCEL_HOOKS.lock_unpoisoned().remove(&request);
                 let _ = qt.queue(move |app| {
                     let forgotten = take_forgotten(request);
                     let (done_ok, done_answer) = if forgotten {

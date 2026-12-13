@@ -141,6 +141,9 @@ pub fn merge_exclude_folders(
     }
 
     for item in candidates {
+        if item.contains(['\n', '\r', '\0']) {
+            continue;
+        }
         let trimmed = item.trim();
         if trimmed.is_empty() {
             continue;

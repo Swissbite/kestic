@@ -5,15 +5,23 @@
 
 use super::*;
 use kestic_test_support::bus::PrivateDbusGuard;
+use kestic_test_support::wait::wait_until_within;
 use std::collections::HashMap;
+use std::env::temp_dir;
+use std::fs::{create_dir_all, remove_dir_all};
 use std::path::PathBuf;
+use std::process;
+use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
 use zbus::object_server::SignalEmitter;
 use zbus::{OwnedObjectPath, OwnedVariant, Variant, interface};
 
 #[derive(Default)]
 struct RecordedOpenFile {
     calls: usize,
+    close_calls: usize,
     title: String,
     directory: Option<bool>,
     multiple: Option<bool>,
@@ -60,7 +68,7 @@ impl FakePortalFileChooser {
         let response_code = self.config.response_code;
         let uris = self.config.uris.clone();
         if self.config.emit_response {
-            std::thread::spawn(move || {
+            thread::spawn(move || {
                 zbus::block_on(async move {
                     let emitter = SignalEmitter::new(&conn, req_path.as_str()).expect("emitter");
                     let mut results: HashMap<String, Variant<'_>> = HashMap::new();
@@ -78,7 +86,9 @@ impl FakePortalFileChooser {
     }
 }
 
-struct FakePortalRequest;
+struct FakePortalRequest {
+    recorded: Arc<Mutex<RecordedOpenFile>>,
+}
 
 #[interface(name = "org.freedesktop.portal.Request")]
 impl FakePortalRequest {
@@ -89,7 +99,9 @@ impl FakePortalRequest {
         results: HashMap<String, Variant<'_>>,
     ) -> zbus::Result<()>;
 
-    fn close(&self) {}
+    fn close(&self) {
+        self.recorded.lock().expect("lock recorded").close_calls += 1;
+    }
 }
 
 struct FakePortalDesktopHandle {
@@ -108,11 +120,14 @@ impl FakePortalDesktopHandle {
             req_path: req_path.clone(),
             recorded: Arc::clone(&recorded),
         };
+        let request = FakePortalRequest {
+            recorded: Arc::clone(&recorded),
+        };
         let conn = zbus::block_on(async move {
             zbus::connection::Builder::address(address)
                 .name("org.freedesktop.portal.Desktop")
                 .serve_at("/org/freedesktop/portal/desktop", chooser)
-                .serve_at(req_path, FakePortalRequest)
+                .serve_at(req_path, request)
                 .build()
                 .await
                 .expect("build fake portal desktop")
@@ -151,6 +166,7 @@ fn issue_549_portal_multi_folder_selection_and_current_folder() {
             &conn,
             "Choose Folders to Exclude",
             Some("/home/alice/src"),
+            None,
             None,
         )
         .await
@@ -224,7 +240,7 @@ fn issue_549_portal_cancel_does_not_trigger_fallback() {
             .build()
             .await
             .expect("client conn");
-        choose_folders_on_connection(&conn, "Exclude Folders", None, None).await
+        choose_folders_on_connection(&conn, "Exclude Folders", None, None, None).await
     });
 
     assert_eq!(
@@ -245,7 +261,7 @@ fn issue_549_portal_unavailable_and_error_trigger_fallback() {
             .build()
             .await
             .expect("client conn");
-        choose_folders_on_connection(&conn, "Exclude Folders", None, None).await
+        choose_folders_on_connection(&conn, "Exclude Folders", None, None, None).await
     });
     assert_eq!(
         unavailable,
@@ -267,7 +283,7 @@ fn issue_549_portal_unavailable_and_error_trigger_fallback() {
             .build()
             .await
             .expect("client conn");
-        choose_folders_on_connection(&conn, "Exclude Folders", None, None).await
+        choose_folders_on_connection(&conn, "Exclude Folders", None, None, None).await
     });
     assert_eq!(
         failed,
@@ -292,28 +308,28 @@ fn issue_549_portal_disconnect_after_open_file_falls_back() {
     );
     let recorded = Arc::clone(&portal.recorded);
 
-    let (tx, rx) = std::sync::mpsc::channel();
+    let (tx, rx) = channel();
     let addr = bus.address.clone();
-    std::thread::spawn(move || {
+    thread::spawn(move || {
         let outcome = zbus::block_on(async {
             let conn = zbus::connection::Builder::address(addr.as_str())
                 .build()
                 .await
                 .expect("client conn");
-            choose_folders_on_connection(&conn, "Exclude Folders", None, None).await
+            choose_folders_on_connection(&conn, "Exclude Folders", None, None, None).await
         });
         let _ = tx.send(outcome);
     });
 
-    kestic_test_support::wait::wait_until_within(
-        std::time::Duration::from_secs(5),
+    wait_until_within(
+        Duration::from_secs(5),
         "OpenFile received by portal fake",
         || recorded.lock().expect("lock").calls == 1,
     );
     drop(portal);
 
     let outcome = rx
-        .recv_timeout(std::time::Duration::from_secs(5))
+        .recv_timeout(Duration::from_secs(5))
         .expect("portal disconnect must unblock choose_folders_on_connection");
     assert_eq!(
         outcome,
@@ -322,16 +338,65 @@ fn issue_549_portal_disconnect_after_open_file_falls_back() {
     );
 }
 
+/// Issue #549: cancelling an in-flight portal request closes `org.freedesktop.portal.Request`
+/// and unblocks `choose_folders_on_connection` immediately.
+#[test]
+fn issue_549_portal_cancel_via_forget_closes_request_and_unblocks() {
+    let bus = PrivateDbusGuard::start();
+    let portal = FakePortalDesktopHandle::start(
+        &bus.address,
+        FakePortalConfig {
+            response_code: 0,
+            uris: vec![],
+            emit_response: false,
+        },
+    );
+    let recorded = Arc::clone(&portal.recorded);
+    let cancel = PortalCancel::new();
+    let cancel_worker = Arc::clone(&cancel);
+
+    let (tx, rx) = channel();
+    let addr = bus.address.clone();
+    thread::spawn(move || {
+        let outcome = zbus::block_on(async {
+            let conn = zbus::connection::Builder::address(addr.as_str())
+                .build()
+                .await
+                .expect("client conn");
+            choose_folders_on_connection(&conn, "Exclude Folders", None, None, Some(&cancel_worker))
+                .await
+        });
+        let _ = tx.send(outcome);
+    });
+
+    wait_until_within(
+        Duration::from_secs(5),
+        "OpenFile received by portal fake",
+        || recorded.lock().expect("lock").calls == 1,
+    );
+    cancel.cancel();
+
+    let outcome = rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("cancel must unblock choose_folders_on_connection");
+    assert_eq!(outcome, PortalOutcome::Cancelled);
+    assert_eq!(
+        recorded.lock().expect("lock").close_calls,
+        1,
+        "Request.Close must be called on portal request"
+    );
+}
+
 /// Issue #549: `resolve_portal_current_folder` rejects empty/NUL inputs and resolves relative or
 /// non-existent paths to the nearest existing ancestor directory or `$HOME`.
 #[test]
 fn issue_549_resolve_portal_current_folder_handles_invalid_and_missing_paths() {
-    let base = std::env::temp_dir().join(format!("kestic_fc_test_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&base);
+    let base = temp_dir().join(format!("kestic_fc_test_{}", process::id()));
+    let _ = remove_dir_all(&base);
     let home = base.join("home");
     let existing = base.join("existing");
-    std::fs::create_dir_all(&home).expect("create home");
-    std::fs::create_dir_all(&existing).expect("create existing");
+    create_dir_all(&home).expect("create home");
+    create_dir_all(&existing).expect("create existing");
 
     assert_eq!(resolve_portal_current_folder("", Some(&home)), None);
     assert_eq!(
@@ -347,5 +412,5 @@ fn issue_549_resolve_portal_current_folder_handles_invalid_and_missing_paths() {
         resolve_portal_current_folder(&missing_sub.to_string_lossy(), Some(&home)),
         Some(existing.to_string_lossy().into_owned())
     );
-    let _ = std::fs::remove_dir_all(&base);
+    let _ = remove_dir_all(&base);
 }

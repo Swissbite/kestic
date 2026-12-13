@@ -251,7 +251,8 @@ EditorPage {
         id: excludeFolderChooserAnswer
         backend: page.appBackend
         onAnswered: function(ok, result) {
-            if (page.rootWindow.pageStack.currentItem !== page) return;
+            var stack = page.rootWindow.pageStack;
+            if (!stack || stack.depth === 0 || stack.get(stack.depth - 1) !== page) return;
             var reply = ok ? page.rootWindow.parseJsonOr(result, null) : null;
             if (reply && reply.outcome === "selected") {
                 page.addExcludeFolders(reply.folders || []);
@@ -275,6 +276,13 @@ EditorPage {
             );
             if (reply && reply.path && reply.path.length > 0) {
                 page.addExcludeFolder(reply.path);
+            }
+            addExcludeFolderButton.forceActiveFocus(Qt.TabFocusReason);
+        }
+        onRejected: addExcludeFolderButton.forceActiveFocus(Qt.TabFocusReason)
+        onVisibleChanged: {
+            if (!visible && page.visible) {
+                addExcludeFolderButton.forceActiveFocus(Qt.TabFocusReason);
             }
         }
     }
@@ -347,13 +355,15 @@ EditorPage {
                 icon.name: "list-add-symbolic"
                 text: Texts.label("add_folder_ellipsis")
                 Accessible.name: i18n("Add folder to exclude")
-                enabled: !excludeFolderChooserAnswer.waiting
-                onClicked: excludeFolderChooserAnswer.track(
-                    page.appBackend.chooseExcludeFolders(
-                        i18n("Choose Folders to Exclude"),
-                        page.initialData && page.initialData.sourcePath ? page.initialData.sourcePath : ""
-                    )
-                )
+                onClicked: {
+                    if (excludeFolderChooserAnswer.waiting) return;
+                    excludeFolderChooserAnswer.track(
+                        page.appBackend.chooseExcludeFolders(
+                            i18n("Choose Folders to Exclude"),
+                            page.initialData && page.initialData.sourcePath ? page.initialData.sourcePath : ""
+                        )
+                    );
+                }
             }
         }
 
@@ -417,6 +427,7 @@ EditorPage {
 
                 Controls.Label {
                     text: modelData
+                    textFormat: Text.PlainText
                     font: Kirigami.Theme.fixedWidthFont
                     elide: Text.ElideMiddle
                     Layout.fillWidth: true

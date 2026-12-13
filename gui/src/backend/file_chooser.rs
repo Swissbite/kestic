@@ -8,11 +8,15 @@ use super::qobject;
 use cxx_qt_lib::QString;
 use kestic_core::destination::local::local_path_from_dialog_url;
 use kestic_core::excludes::merge_exclude_folders;
+use kestic_core::mount::current_home_dir;
+use kestic_core::sync::LockUnpoisoned;
 use std::collections::HashMap;
-use std::env;
-use std::path::{Path, PathBuf};
-use std::pin::Pin;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::future::poll_fn;
+use std::path::Path;
+use std::pin::{Pin, pin};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::task::{Poll, Waker};
 use zbus::export::ordered_stream::{self, OrderedStreamExt};
 use zbus::message::Type as MessageType;
 use zbus::names::BusName;
@@ -22,6 +26,8 @@ const PORTAL_BUS_NAME: &str = "org.freedesktop.portal.Desktop";
 const PORTAL_REQUEST_IFACE: &str = "org.freedesktop.portal.Request";
 const DBUS_BUS_NAME: &str = "org.freedesktop.DBus";
 const DBUS_IFACE: &str = "org.freedesktop.DBus";
+
+static HANDLE_TOKEN_SEQ: AtomicU64 = AtomicU64::new(1);
 
 #[zbus::proxy(
     interface = "org.freedesktop.portal.FileChooser",
@@ -37,7 +43,52 @@ trait FileChooser {
     ) -> zbus::Result<OwnedObjectPath>;
 }
 
-static HANDLE_TOKEN_SEQ: AtomicU64 = AtomicU64::new(1);
+#[zbus::proxy(
+    interface = "org.freedesktop.portal.Request",
+    default_service = "org.freedesktop.portal.Desktop"
+)]
+trait PortalRequest {
+    fn close(&self) -> zbus::Result<()>;
+}
+
+/// Cancellation token for an in-flight portal `FileChooser` request.
+#[derive(Default)]
+pub(crate) struct PortalCancel {
+    cancelled: AtomicBool,
+    waker: Mutex<Option<Waker>>,
+}
+
+impl PortalCancel {
+    pub(crate) fn new() -> Arc<Self> {
+        Arc::new(Self::default())
+    }
+
+    pub(crate) fn cancel(&self) {
+        self.cancelled.store(true, Ordering::SeqCst);
+        if let Some(waker) = self.waker.lock_unpoisoned().take() {
+            waker.wake();
+        }
+    }
+
+    pub(crate) fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::SeqCst)
+    }
+
+    async fn wait(&self) {
+        poll_fn(|cx| {
+            if self.is_cancelled() {
+                return Poll::Ready(());
+            }
+            *self.waker.lock_unpoisoned() = Some(cx.waker().clone());
+            if self.is_cancelled() {
+                Poll::Ready(())
+            } else {
+                Poll::Pending
+            }
+        })
+        .await;
+    }
+}
 
 /// Outcome of requesting multi-folder selection via the XDG Desktop Portal.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -122,6 +173,16 @@ async fn portal_has_owner(conn: &Connection) -> bool {
     matches!(dbus.name_has_owner(bus_name).await, Ok(true))
 }
 
+async fn close_portal_request(conn: &Connection, req_path: &OwnedObjectPath) {
+    if let Ok(proxy) = PortalRequestProxy::builder(conn)
+        .path(req_path.as_str())
+        .build()
+        .await
+    {
+        let _ = proxy.close().await;
+    }
+}
+
 /// Calls `org.freedesktop.portal.FileChooser.OpenFile` with `directory = true` and
 /// `multiple = true` on `conn`.
 pub(crate) async fn choose_folders_on_connection(
@@ -129,7 +190,12 @@ pub(crate) async fn choose_folders_on_connection(
     title: &str,
     current_folder: Option<&str>,
     home_dir: Option<&Path>,
+    cancel: Option<&PortalCancel>,
 ) -> PortalOutcome {
+    if cancel.is_some_and(PortalCancel::is_cancelled) {
+        return PortalOutcome::Cancelled;
+    }
+
     let Ok(resp_rule) = MatchRule::builder()
         .msg_type(MessageType::Signal)
         .interface(PORTAL_REQUEST_IFACE)
@@ -181,12 +247,44 @@ pub(crate) async fn choose_folders_on_connection(
         return PortalOutcome::Fallback;
     };
 
+    if cancel.is_some_and(PortalCancel::is_cancelled) {
+        close_portal_request(conn, &req_path).await;
+        return PortalOutcome::Cancelled;
+    }
+
     let mut messages = ordered_stream::join(resp_stream, owner_stream);
     if !portal_has_owner(conn).await {
         return PortalOutcome::Fallback;
     }
 
-    while let Some(msg) = messages.next().await {
+    loop {
+        let next_msg = {
+            let mut msg_fut = pin!(messages.next());
+            let mut cancel_fut = pin!(async {
+                match cancel {
+                    Some(c) => c.wait().await,
+                    None => poll_fn(|_| Poll::<()>::Pending).await,
+                }
+            });
+            poll_fn(|cx| {
+                if cancel_fut.as_mut().poll(cx).is_ready() {
+                    return Poll::Ready(None);
+                }
+                match msg_fut.as_mut().poll(cx) {
+                    Poll::Ready(item) => Poll::Ready(Some(item)),
+                    Poll::Pending => Poll::Pending,
+                }
+            })
+            .await
+        };
+
+        let Some(stream_item) = next_msg else {
+            close_portal_request(conn, &req_path).await;
+            return PortalOutcome::Cancelled;
+        };
+        let Some(msg) = stream_item else {
+            break;
+        };
         let Ok(msg) = msg else {
             continue;
         };
@@ -239,21 +337,29 @@ impl qobject::KesticApp {
     ) -> i32 {
         let title = title.to_string();
         let current_folder = current_folder.to_string();
-        self.run_session_bus_request(Lane::Alone, move |conn| async move {
-            let Some(conn) = conn else {
-                return (true, portal_outcome_json(PortalOutcome::Fallback));
-            };
-            let home = env::var_os("HOME").map(PathBuf::from);
-            let resolved_folder = resolve_portal_current_folder(&current_folder, home.as_deref());
-            let outcome = choose_folders_on_connection(
-                &conn,
-                &title,
-                resolved_folder.as_deref(),
-                home.as_deref(),
-            )
-            .await;
-            (true, portal_outcome_json(outcome))
-        })
+        let cancel = PortalCancel::new();
+        let cancel_on_forget = Arc::clone(&cancel);
+        self.run_session_bus_request(
+            Lane::Alone,
+            move || cancel_on_forget.cancel(),
+            move |conn| async move {
+                let Some(conn) = conn else {
+                    return (true, portal_outcome_json(PortalOutcome::Fallback));
+                };
+                let home = current_home_dir();
+                let resolved_folder =
+                    resolve_portal_current_folder(&current_folder, home.as_deref());
+                let outcome = choose_folders_on_connection(
+                    &conn,
+                    &title,
+                    resolved_folder.as_deref(),
+                    home.as_deref(),
+                    Some(&cancel),
+                )
+                .await;
+                (true, portal_outcome_json(outcome))
+            },
+        )
     }
 
     /// Normalizes and deduplicates `candidates_json` against `existing_json` (JSON arrays of
@@ -267,7 +373,7 @@ impl qobject::KesticApp {
             serde_json::from_str(&existing_json.to_string()).unwrap_or_default();
         let candidates: Vec<String> =
             serde_json::from_str(&candidates_json.to_string()).unwrap_or_default();
-        let home = env::var_os("HOME").map(PathBuf::from);
+        let home = current_home_dir();
         let merged = merge_exclude_folders(&existing, &candidates, home.as_deref());
         QString::from(&serde_json::to_string(&merged).unwrap_or_else(|_| "[]".to_string()))
     }

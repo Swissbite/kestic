@@ -117,6 +117,7 @@ WizardPage {
     property int wizardActionRequest: -1
     Component.onDestruction: {
         cancelSummaryDryRun();
+        cancelExcludeFolderChooser();
         rootWindow.forgetPendingCall(wizardActionRequest);
     }
 
@@ -284,14 +285,7 @@ WizardPage {
     }
 
     function addExcludedFolder(folderPath) {
-        var base = onboardingExcludes ? Object.assign({}, onboardingExcludes) : { folders: [], lines: [], exclude_caches: true, exclude_trash: true, one_file_system: true };
-        var folders = base.folders ? base.folders.slice() : [];
-        if (folders.indexOf(folderPath) === -1) {
-            folders.push(folderPath);
-            base.folders = folders;
-            onboardingExcludes = base;
-            excludesRevision += 1;
-        }
+        addExcludedFolders([folderPath]);
     }
 
     function addExcludedFolders(paths) {
@@ -976,6 +970,7 @@ WizardPage {
                         Controls.Label {
                             objectName: "wizSummaryExcludesLabel"
                             text: page.summaryExcludesText()
+                            textFormat: Text.PlainText
                             wrapMode: Text.WordWrap
                             Layout.fillWidth: true
                         }
@@ -1085,14 +1080,17 @@ WizardPage {
                 spacing: Kirigami.Units.smallSpacing
 
                 Controls.Button {
+                    id: wizExcludeAddFolderButton
                     objectName: "wizExcludeAddFolderButton"
                     icon.name: "folder-new-symbolic"
                     text: Texts.label("add_folder_ellipsis")
                     Accessible.name: text
-                    enabled: !wizExcludeFolderChooserAnswer.waiting
-                    onClicked: wizExcludeFolderChooserAnswer.track(
-                        page.appBackend.chooseExcludeFolders(i18n("Exclude Folders"), page.sourcePath)
-                    )
+                    onClicked: {
+                        if (wizExcludeFolderChooserAnswer.waiting) return;
+                        wizExcludeFolderChooserAnswer.track(
+                            page.appBackend.chooseExcludeFolders(i18n("Exclude Folders"), page.sourcePath)
+                        );
+                    }
                 }
 
                 Controls.Button {
@@ -1126,7 +1124,16 @@ WizardPage {
         objectName: "wizExcludeAddFolderDialog"
         title: i18n("Exclude Folder")
         currentFolder: page.appBackend.folderDialogStart(page.sourcePath)
-        onAccepted: page.addExcludedFolderUrl(selectedFolder.toString())
+        onAccepted: {
+            page.addExcludedFolderUrl(selectedFolder.toString());
+            wizExcludeAddFolderButton.forceActiveFocus(Qt.TabFocusReason);
+        }
+        onRejected: wizExcludeAddFolderButton.forceActiveFocus(Qt.TabFocusReason)
+        onVisibleChanged: {
+            if (!visible && excludeFoldersDialog.opened) {
+                wizExcludeAddFolderButton.forceActiveFocus(Qt.TabFocusReason);
+            }
+        }
     }
 
     footerButtons: [
