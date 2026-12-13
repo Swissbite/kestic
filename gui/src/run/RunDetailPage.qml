@@ -87,11 +87,7 @@ Kirigami.ScrollablePage {
             && appBackend.selected_run_status_icon !== "chronometer") {
             return false;
         }
-        if (appBackend.selected_run_backup_id !== "") {
-            var b = rootWindow.findBackupData(appBackend.selected_run_backup_id);
-            if (b && b.activeRunId === page.runId) return false;
-        }
-        return true;
+        return appBackend.runStateIsFinal(page.runId);
     }
 
     // Once the detail has loaded, focuses the run's recovery action or, without one, its status;

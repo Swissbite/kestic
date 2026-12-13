@@ -21,7 +21,7 @@ use crate::time_texts::{daemon_now, format_exact_unix};
 use crate::ui_texts::GuiText;
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::{QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant};
-use kestic_core::model::{DestinationKind, RetentionPreset, Run, SourceKind};
+use kestic_core::model::{DestinationKind, RetentionPreset, Run, RunStatus, SourceKind};
 use kestic_core::sync::LockUnpoisoned;
 use kestic_daemon::dbus_api::{ActiveRunProgressDto, BackupSummaryDto, RunProgressPhase};
 use time::OffsetDateTime;
@@ -169,7 +169,7 @@ fn build_backup_row(
         last_run_id: b
             .last_run
             .as_ref()
-            .filter(|r| r.status() != kestic_core::model::RunStatus::Pending)
+            .filter(|r| r.status() != RunStatus::Pending)
             .map_or_default(|r| r.id().as_str().to_string()),
         availability_reason: localized_availability_reason(&b.availability),
         available: b.availability.available,
@@ -297,7 +297,8 @@ impl qobject::BackupsModel {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kestic_core::model::{Backup, Destination, DestinationKind, Source};
+    use kestic_core::clock::FakeClock;
+    use kestic_core::model::{Backup, Destination, DestinationKind, PendingReason, Source};
     use time::macros::datetime;
 
     #[test]
@@ -370,15 +371,12 @@ mod tests {
         )
         .expect("dest");
         let backup = Backup::new("Documents", Source::folder("/home/u/docs"), dest.id).expect("b");
-        let clock = kestic_core::clock::FakeClock::new(datetime!(2026-12-01 11:00:00 UTC));
+        let clock = FakeClock::new(datetime!(2026-12-01 11:00:00 UTC));
         let run = Run::new_backup(&clock, &backup).expect("run");
         let expected_run_id = run.id().as_str().to_string();
-        let pending_run = Run::new_pending_backup(
-            &clock,
-            &backup,
-            kestic_core::model::PendingReason::DestinationUnreachable,
-        )
-        .expect("pending run");
+        let pending_run =
+            Run::new_pending_backup(&clock, &backup, PendingReason::DestinationUnreachable)
+                .expect("pending run");
         let active_run = Run::new_backup(&clock, &backup).expect("active run");
         let expected_active_id = active_run.id().as_str().to_string();
 
