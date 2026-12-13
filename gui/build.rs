@@ -63,6 +63,7 @@ const SMOKE_CPP_FILES: &[&str] = &[
     "src/smoke/smoke_m6_host_key.cpp",
     "src/smoke/smoke_m7_s385.cpp",
     "src/smoke/smoke_m7_s573.cpp",
+    "src/smoke/smoke_m8_s574.cpp",
     "src/smoke/smoke_m7_change_password.cpp",
 ];
 

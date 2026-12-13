@@ -272,6 +272,7 @@ Kirigami.ApplicationWindow {
     }
 
     function openRestoreSnapshots(backupId) { router.openRestoreSnapshots(backupId); }
+    function openBackupSnapshotBrowser(backupId, snapMeta) { router.openBackupSnapshotBrowser(backupId, snapMeta); }
     function openRestoreGroup(group, name) { router.openRestoreGroup(group, name); }
     function showRestoreSnapshots(backupId, group, title) { router.showRestoreSnapshots(backupId, group, title); }
     function openSnapshotBrowser(destinationId, snapshotId) { router.openSnapshotBrowser(destinationId, snapshotId); }
@@ -545,7 +546,7 @@ Kirigami.ApplicationWindow {
             readonly property int tabIndex: 4
             objectName: "restoreTabAction"
             icon.name: "document-revert-symbolic"
-            text: Texts.label("restore")
+            text: Texts.label("snapshots")
             checked: root.activeTab === 4
             onTriggered: root.switchTab(4)
         },

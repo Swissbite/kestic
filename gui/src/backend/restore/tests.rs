@@ -1,0 +1,274 @@
+// SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+use super::*;
+use kestic_core::snapshot::ResticSnapshot;
+use kestic_daemon::dbus_api::SnapshotSummaryDto;
+use time::macros::datetime;
+
+fn sample_snapshot(id: &str, time_rfc3339: &str, data_added: u64) -> SnapshotSummaryDto {
+    let snap: ResticSnapshot = serde_json::from_value(serde_json::json!({
+        "id": id,
+        "short_id": id.chars().take(8).collect::<String>(),
+        "time": time_rfc3339,
+        "hostname": "notebook",
+        "paths": ["/home/user"],
+        "tags": ["kestic:b1"],
+        "summary": {
+            "data_added": data_added,
+            "total_bytes_processed": data_added.saturating_mul(2),
+            "total_duration": 12.0
+        }
+    }))
+    .expect("sample ResticSnapshot");
+    SnapshotSummaryDto::from(snap)
+}
+
+/// AC (b): `BackupDetailPage` snapshot preview takes at most the 2 latest snapshots, formats
+/// them with time and size, and exposes metadata needed to open `RestoreBrowsePage`.
+#[test]
+fn ac_m8_574_b_preview_formats_latest_two_snapshots_and_caches_per_backup() {
+    let now = datetime!(2026-11-15 14:32:00 UTC);
+    let dto = Ok(BackupSnapshotsDto {
+        backup_id: "b1".to_string(),
+        current_destination_name: "NAS".to_string(),
+        current_snapshots: vec![
+            sample_snapshot("1111111111111111", "2026-11-15T12:00:00Z", 1_048_576),
+            sample_snapshot("2222222222222222", "2026-11-14T12:00:00Z", 524_288),
+            sample_snapshot("3333333333333333", "2026-11-10T12:00:00Z", 262_144),
+        ],
+        current_error: None,
+        current_error_kind: None,
+        previous_destinations: Vec::new(),
+    });
+    let preview = build_backup_snapshot_preview(&dto, "dest-nas", now);
+    assert!(!preview.loading, "loaded preview is not loading");
+    assert_eq!(
+        preview.total_count, 3,
+        "total_count reflects all 3 snapshots"
+    );
+    assert_eq!(
+        preview.rows.len(),
+        2,
+        "preview shows only the 2 latest snapshots"
+    );
+    assert_eq!(preview.rows[0].snapshot_id, "1111111111111111");
+    assert_eq!(preview.rows[0].destination_id, "dest-nas");
+    assert_eq!(preview.rows[0].start_dir, "/home/user");
+    assert!(
+        preview.rows[0].label.contains("new"),
+        "preview label includes size: {}",
+        preview.rows[0].label
+    );
+    assert!(
+        !preview.rows[0].date_time.is_empty(),
+        "date_time for breadcrumb"
+    );
+    assert!(
+        !preview.rows[0].header_summary.is_empty(),
+        "header_summary for browser"
+    );
+    assert_eq!(preview.rows[1].snapshot_id, "2222222222222222");
+}
+
+/// AC (b): offline/error responses fall back silently to an empty preview (only Show all snapshots).
+#[test]
+fn ac_m8_574_b_preview_silent_fallback_on_error_and_independent_of_restore_model() {
+    let now = datetime!(2026-11-15 14:32:00 UTC);
+    let err_dto: Result<BackupSnapshotsDto, String> = Err("daemon offline".to_string());
+    let err_preview = build_backup_snapshot_preview(&err_dto, "dest-nas", now);
+    assert!(!err_preview.loading);
+    assert_eq!(err_preview.total_count, 0);
+    assert!(err_preview.rows.is_empty());
+
+    let dto_with_error = Ok(BackupSnapshotsDto {
+        backup_id: "b1".to_string(),
+        current_destination_name: "NAS".to_string(),
+        current_snapshots: Vec::new(),
+        current_error: Some("connection refused".to_string()),
+        current_error_kind: None,
+        previous_destinations: Vec::new(),
+    });
+    let partial_preview = build_backup_snapshot_preview(&dto_with_error, "dest-nas", now);
+    assert!(!partial_preview.loading);
+    assert_eq!(partial_preview.total_count, 0);
+    assert!(partial_preview.rows.is_empty());
+
+    // Independence from RestoreCache::backup_snapshots (RestoreSnapshotsModel).
+    let target = PreviewTarget {
+        destination_id: "dest-nas".to_string(),
+        last_run_id: "run-1".to_string(),
+        destination_revision: "rev-1".to_string(),
+        last_maintenance_run_id: "maint-1".to_string(),
+        destination_reachable: true,
+    };
+    let mut cache = RestoreCache {
+        backup_snapshots: Some(("b2".to_string(), Err("other".to_string()))),
+        ..Default::default()
+    };
+    cache.backup_previews.insert(
+        "b1".to_string(),
+        BackupPreviewEntry {
+            loading: false,
+            generation: 1,
+            target,
+            result: Some(dto_with_error),
+        },
+    );
+    assert_eq!(
+        cache.backup_snapshots.as_ref().map(|(id, _)| id.as_str()),
+        Some("b2"),
+        "preview cache never overwrites RestoreSnapshotsModel cache"
+    );
+}
+
+/// AC (b): preview cache invalidates on destination, run, revision, maintenance, or reachability
+/// changes, retries errors on revisit, and bumps generation on in-flight target changes.
+#[test]
+fn ac_m8_574_b_preview_cache_invalidation_and_inflight_generation() {
+    let target = PreviewTarget {
+        destination_id: "dest-nas".to_string(),
+        last_run_id: "run-1".to_string(),
+        destination_revision: "rev-1".to_string(),
+        last_maintenance_run_id: "maint-1".to_string(),
+        destination_reachable: true,
+    };
+
+    // Cache hit / invalidation rules (including destination revision, maintenance, reachability, and in-flight bump).
+    let ok_dto = Ok(BackupSnapshotsDto {
+        backup_id: "b1".to_string(),
+        current_destination_name: "NAS".to_string(),
+        current_snapshots: vec![sample_snapshot(
+            "1111111111111111",
+            "2026-11-15T12:00:00Z",
+            1024,
+        )],
+        current_error: None,
+        current_error_kind: None,
+        previous_destinations: Vec::new(),
+    });
+    let ok_entry = BackupPreviewEntry {
+        loading: false,
+        generation: 1,
+        target: target.clone(),
+        result: Some(ok_dto),
+    };
+    assert!(is_preview_cache_hit(&ok_entry, &target, true));
+    assert!(!is_preview_cache_hit(
+        &ok_entry,
+        &PreviewTarget {
+            destination_id: "dest-other".to_string(),
+            ..target.clone()
+        },
+        true
+    ));
+    assert!(!is_preview_cache_hit(
+        &ok_entry,
+        &PreviewTarget {
+            last_run_id: "run-2".to_string(),
+            ..target.clone()
+        },
+        true
+    ));
+    assert!(!is_preview_cache_hit(
+        &ok_entry,
+        &PreviewTarget {
+            destination_revision: "rev-2".to_string(),
+            ..target.clone()
+        },
+        true
+    ));
+    assert!(!is_preview_cache_hit(
+        &ok_entry,
+        &PreviewTarget {
+            last_maintenance_run_id: "maint-2".to_string(),
+            ..target.clone()
+        },
+        true
+    ));
+    assert!(!is_preview_cache_hit(
+        &ok_entry,
+        &PreviewTarget {
+            destination_reachable: false,
+            ..target.clone()
+        },
+        true
+    ));
+
+    // Error entry: page revisit (retry_errors = true) retries, periodic tick (retry_errors = false) does not storm.
+    let err_entry = BackupPreviewEntry {
+        result: Some(Err("offline".to_string())),
+        ..ok_entry
+    };
+    assert!(!is_preview_cache_hit(&err_entry, &target, true));
+    assert!(is_preview_cache_hit(&err_entry, &target, false));
+    assert!(!is_preview_cache_hit(
+        &err_entry,
+        &PreviewTarget {
+            destination_reachable: false,
+            ..target.clone()
+        },
+        false
+    ));
+    let dto_err_entry = BackupPreviewEntry {
+        result: Some(Ok(BackupSnapshotsDto {
+            backup_id: "b1".to_string(),
+            current_destination_name: "NAS".to_string(),
+            current_snapshots: Vec::new(),
+            current_error: Some("connection refused".to_string()),
+            current_error_kind: None,
+            previous_destinations: Vec::new(),
+        })),
+        ..err_entry
+    };
+    assert!(!is_preview_cache_hit(&dto_err_entry, &target, true));
+    assert!(is_preview_cache_hit(&dto_err_entry, &target, false));
+
+    // Running/Pending vs finished run key: unfinished runs produce empty key so completion invalidates the cache.
+    assert_eq!(
+        finished_run_key(kestic_core::model::RunStatus::Pending, "run-9"),
+        ""
+    );
+    assert_eq!(
+        finished_run_key(kestic_core::model::RunStatus::Running, "run-9"),
+        ""
+    );
+    assert_eq!(
+        finished_run_key(kestic_core::model::RunStatus::Ok, "run-9"),
+        "run-9"
+    );
+
+    // In-flight invalidation & periodic tick on error entry.
+    let mut race_cache = RestoreCache::default();
+    race_cache
+        .backup_previews
+        .insert("b_err".to_string(), dto_err_entry);
+    assert_eq!(
+        prepare_preview_load(&mut race_cache, "b_err", target.clone(), false),
+        PreviewLoadAction::CacheHit
+    );
+    assert_eq!(
+        prepare_preview_load(&mut race_cache, "b_err", target.clone(), true),
+        PreviewLoadAction::Fetch(2)
+    );
+    assert_eq!(
+        prepare_preview_load(&mut race_cache, "b1", target.clone(), true),
+        PreviewLoadAction::Fetch(1)
+    );
+    assert_eq!(
+        prepare_preview_load(&mut race_cache, "b1", target.clone(), true),
+        PreviewLoadAction::AlreadyLoading
+    );
+    assert_eq!(
+        prepare_preview_load(
+            &mut race_cache,
+            "b1",
+            PreviewTarget {
+                last_run_id: "run-2".to_string(),
+                ..target
+            },
+            true
+        ),
+        PreviewLoadAction::Fetch(2)
+    );
+}

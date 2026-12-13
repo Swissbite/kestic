@@ -60,7 +60,7 @@ Eine Abbildung für Fenster, Tray, Benachrichtigung. Immer Icon **und** Text, Fa
 | `backoff` | Wartet: nächster Versuch um 14:20 | Waiting: next attempt at 2:20 PM |
 
 - Schema: «Wartet: ‹was fehlt›» / «Waiting: ‹what is missing›», einheitlich in GUI, Tray und Verlauf.
-- **Rangfolge bei mehreren Gründen:** Quelle nicht verfügbar > Ziel nicht erreichbar > Laufbedingung (Strom > Netzwerk > getaktet > erlaubtes Netzwerk) > Warteschlange > Backoff. Angezeigt wird der erste Grund, im Tooltip alle. In der Ansicht «Wiederherstellen» zählt nur das Ziel (dort liegen die Snapshots).
+- **Rangfolge bei mehreren Gründen:** Quelle nicht verfügbar > Ziel nicht erreichbar > Laufbedingung (Strom > Netzwerk > getaktet > erlaubtes Netzwerk) > Warteschlange > Backoff. Angezeigt wird der erste Grund, im Tooltip alle. In der Ansicht «Snapshots» zählt nur das Ziel (dort liegen die Snapshots).
 
 ### 6.4 Ziel-Zustände
 

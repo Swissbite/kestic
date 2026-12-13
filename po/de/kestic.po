@@ -1574,9 +1574,19 @@ msgstr "Ausschluss-Regeln überprüfen…"
 msgid "Snapshots"
 msgstr "Snapshots"
 
-#: gui/src/backup/BackupDetailPage.qml:382 gui/src/backup/BackupDetailPage.qml:406
+#: gui/src/backup/BackupDetailPage.qml
 msgid "Show all snapshots"
 msgstr "Alle Snapshots anzeigen"
+
+#: gui/src/backup/BackupDetailPage.qml
+msgid "Show %1 snapshot"
+msgid_plural "Show all %1 snapshots"
+msgstr[0] "%1 Snapshot anzeigen"
+msgstr[1] "Alle %1 Snapshots anzeigen"
+
+#: gui/src/backup/BackupDetailPage.qml
+msgid "Browse snapshot"
+msgstr "Snapshot durchsuchen"
 
 #: gui/src/backup/BackupDetailPage.qml:420 gui/src/window/MainHeaderArea.qml:65
 msgid "Settings"
@@ -4172,10 +4182,6 @@ msgstr ""
 msgid "Could not save restic in the data folder of Kestic."
 msgstr "restic konnte nicht im Datenordner von Kestic gespeichert werden."
 
-#: gui/src/ui_texts.rs
-msgid "Restore"
-msgstr "Wiederherstellen"
-
 #: gui/src/restore/RestorePage.qml
 msgid "Which backup?"
 msgstr "Aus welchem Backup?"
@@ -5713,16 +5719,16 @@ msgstr[1] "%1 Snapshots erhalten neue IDs."
 
 #: gui/src/adopt.rs
 msgid ""
-"Orphaned: %1 backup without a description – searchable under ‘Restore › "
+"Orphaned: %1 backup without a description – searchable under ‘Snapshots › "
 "Orphaned’."
 msgid_plural ""
-"Orphaned: %1 backups without a description – searchable under ‘Restore › "
+"Orphaned: %1 backups without a description – searchable under ‘Snapshots › "
 "Orphaned’."
 msgstr[0] ""
-"Verwaist: %1 Backup ohne Beschreibung – unter «Wiederherstellen › Verwaist» "
+"Verwaist: %1 Backup ohne Beschreibung – unter «Snapshots › Verwaist» "
 "durchsuchbar."
 msgstr[1] ""
-"Verwaist: %1 Backups ohne Beschreibung – unter «Wiederherstellen › Verwaist» "
+"Verwaist: %1 Backups ohne Beschreibung – unter «Snapshots › Verwaist» "
 "durchsuchbar."
 
 #: gui/src/destination/AdoptBackupsPage.qml

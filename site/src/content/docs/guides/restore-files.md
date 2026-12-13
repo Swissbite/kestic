@@ -11,12 +11,12 @@ Kestic lets you recover a single accidentally deleted file, an older version of 
 
 ## Quick recipes: what to click
 
-- **Recover one deleted file:** Open **Restore** → select your backup → use **Search** (or click a snapshot from *before* the file was deleted) → select the file → click **Restore…** → keep the default **Into a new folder** → click **Restore Now** → click **Open Folder**.
-- **Recover an older version of a folder:** Open **Restore** → select your backup → pick the date you want → browse to and select the folder → click **Restore…** → restore **Into a new folder** first so you can inspect the files in Dolphin safely before replacing anything.
+- **Recover one deleted file:** Open **Snapshots** → select your backup → use **Search** (or click a snapshot from *before* the file was deleted) → select the file → click **Restore…** → keep the default **Into a new folder** → click **Restore Now** → click **Open Folder**.
+- **Recover an older version of a folder:** Open **Snapshots** → select your backup → pick the date you want → browse to and select the folder → click **Restore…** → restore **Into a new folder** first so you can inspect the files in Dolphin safely before replacing anything.
 
 ## Browse, compare, or search snapshots
 
-1. Open **Restore** from the navigation bar (or open a backup and jump to its snapshots).
+1. Open **Snapshots** from the navigation bar (or open a backup and jump to its snapshots).
 2. Choose a backup to see its snapshots ordered by date and time.
    - **Browse:** Select a snapshot to look through its folders and pick specific files or folders.
    - **Compare:** Select two snapshots and click **Compare** (`restic diff`) to see which files were added, modified, or removed between those two points in time.

@@ -9,7 +9,7 @@ Teil von [index.md](index.md) (§4–§5). Verbindlichkeit, Referenz-Datensatz u
 - **Tab-Leiste:** fünf nicht-lineare Ziele als `Kirigami.NavigationTabBar` über dem Inhalt (Desktop), unter dem Inhalt bei schmalem Fenster.
 - **Innerhalb eines Ziels:** `pageStack` Liste → Detail (Spalten nebeneinander, wenn Platz; sonst gestapelt mit «Zurück»).
 - **Hamburger-Menü:** Knopf `☰` (`application-menu`, Name «Hauptmenü» für Screenreader) am rechten Ende der obersten Kopfzeile, auf allen Seiten an derselben Stelle: breit rechts neben der Tab-Leiste, schmal (Tabs unten) am rechten Ende der Breadcrumb-Zeile, auf einer Hauptseite (ohne Breadcrumb) allein in einer Zeile an derselben Stelle; im Assistenten ausgeblendet. Ein Klick, Leertaste oder Enter öffnet das Menü darunter, Pfeiltasten wählen, Esc schliesst. Kirigamis eigener Menü-Knopf (`GlobalDrawer` mit `isMenu`) erscheint nur in der Seitenkopfleiste der ersten Seite, die Kestic zugunsten von Tab-Leiste und Breadcrumb ausblendet; daher ein eigener Knopf mit `Controls.Menu` (AC-M1-13-8).
-- **Seitenaktionen:** Im breiten Fenster trägt jede Spalte, deren Seite sichtbare Aktionen hat, oben eine Kopfzeile mit diesen Aktionen, rechtsbündig, Text neben dem Icon, der Rest hinter `⋮`. Die Kopfzeile trägt keinen Titel; der steht nach den Regeln zu «Seitentitel» im Breadcrumb. Eine Seite ohne sichtbare Aktionen hat keine Kopfzeile, und keine Spalte hat eine Aktionsleiste am unteren Rand. Im schmalen Fenster stehen die Aktionen in der Fusszeile unter der Seite (Text unter dem Icon). Die Auswahlleisten in «Wiederherstellen» (zum Vergleich gewählte Snapshots, zum Wiederherstellen gewählte Dateien) sind keine Seitenaktionen und bleiben am unteren Rand.
+- **Seitenaktionen:** Im breiten Fenster trägt jede Spalte, deren Seite sichtbare Aktionen hat, oben eine Kopfzeile mit diesen Aktionen, rechtsbündig, Text neben dem Icon, der Rest hinter `⋮`. Die Kopfzeile trägt keinen Titel; der steht nach den Regeln zu «Seitentitel» im Breadcrumb. Eine Seite ohne sichtbare Aktionen hat keine Kopfzeile, und keine Spalte hat eine Aktionsleiste am unteren Rand. Im schmalen Fenster stehen die Aktionen in der Fusszeile unter der Seite (Text unter dem Icon). Die Auswahlleisten in «Snapshots» (zum Vergleich gewählte Snapshots, zum Wiederherstellen gewählte Dateien) sind keine Seitenaktionen und bleiben am unteren Rand.
 - **Zustandsleiste** (§6.1) über den Tabs, nur wenn nötig.
 - **Seitentitel:** Die fünf Hauptseiten haben keinen (Leitlinie 7). Detailseiten neben einer Liste tragen den Objektnamen («Persönlicher Ordner»). Tiefere Unterseiten zeigen statt eines Titels den Breadcrumb in der Kopfleiste («Backups › Persönlicher Ordner › Aufbewahrung»), nie beides. Assistenten tragen ihren Namen als Titel.
 - **Fenstertitel** immer «Kestic» (auch mit Unterseiten und Assistenten); Einstellungsfenster «Kestic einrichten», Dialogfenster «Über Kestic».
@@ -27,7 +27,7 @@ Keine Doppelbeschriftung (Leitlinie 7): «Alle jetzt sichern» steht nur in der 
 | Ziel | Icon | Inhalt | FR |
 | --- | --- | --- | --- |
 | **Übersicht** (Startansicht) | `dashboard-show` | Gesamtstatus, Karte pro Backup, Hinweise | FR-12, FR-13a |
-| **Wiederherstellen** | `document-revert` | Backup → Snapshot → Durchsuchen/Suchen → Wiederherstellen; nicht zugeordnete und verwaiste Snapshots | FR-06, FR-07, FR-10, FR-36, P20 |
+| **Snapshots** | `document-revert` | Backup → Snapshot → Durchsuchen/Suchen → Wiederherstellen; nicht zugeordnete und verwaiste Snapshots | FR-06, FR-07, FR-10, FR-36, P20 |
 | **Backups** | `folder-sync` | Liste → Backup-Detail → Editoren | FR-02–05, FR-13, FR-17, FR-28, FR-29, FR-31 |
 | **Ziele** | `network-server` | Liste → Ziel-Detail (Verbindung, Wartung, Kit, Übernehmen) | FR-01, FR-11, FR-15, FR-19, FR-35, FR-45, FR-49 |
 | **Verlauf** | `view-history` | alle Läufe → Lauf-Detail (Ergebnis, Log, Befehle) | FR-18, FR-34, FR-37, F4 |
@@ -37,7 +37,7 @@ Keine Doppelbeschriftung (Leitlinie 7): «Alle jetzt sichern» steht nur in der 
 ```mermaid
 flowchart LR
   UE[Übersicht]
-  WH[Wiederherstellen] --> SN["Snapshots (Backup)"] --> DU[Durchsuchen] --> RD["Dialog «Auswahl wiederherstellen»"]
+  WH[Snapshots] --> SN["Snapshots (Backup)"] --> DU[Durchsuchen] --> RD["Dialog «Auswahl wiederherstellen»"]
   SN --> VG["Vergleichen (2 Snapshots)"]
   WH --> NZ["Nicht zugeordnete Snapshots §8.14"] --> SN
   WH --> VW["Verwaiste Snapshots §8.14"] --> SN

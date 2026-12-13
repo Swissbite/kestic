@@ -13,7 +13,7 @@ In normal use, automatic [Retention](./schedule-and-retention.md#retention) remo
 
 ## Delete specific snapshots in Kestic
 
-1. Open **Restore** and select your backup.
+1. Open **Snapshots** and select your backup.
 2. Choose what to delete:
    - **One snapshot:** Open that snapshot's menu and choose **Delete Snapshot…**.
    - **Multiple snapshots:** Click **Delete…** in the toolbar, select the snapshots you want to remove (on the same destination), and continue.

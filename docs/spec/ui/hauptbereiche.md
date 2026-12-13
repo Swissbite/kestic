@@ -40,7 +40,7 @@ Aufbau Liste (linke Spalte, ohne Kopfleistentitel):
 
 Aufbau Detail (rechte Spalte), Titel «Persönlicher Ordner» im Breadcrumb, Aktionen in der Kopfzeile der Spalte `[▶ Jetzt sichern]` `[⏸ Pausieren ▾]` `⋮` («Jetzt sichern» nur dort, nicht zusätzlich im Inhalt):
 - Statuszeile «Gesichert · vor 2 Stunden · 312 MB neu»; darunter «Nächstes Backup morgen um 12:00 · nur am Strom und mit Netzwerk».
-- Abschnitt **Snapshots:** «Heute 12:00 · 312 MB neu ›», «Gestern 12:00 · 45 MB neu ›», «Alle 46 Snapshots anzeigen ›» (wechselt direkt in den Tab **Wiederherstellen** mit vorausgewähltem Backup und geöffneter Snapshot-Liste, §7.6 und §8.12; keine eigene doppelte Snapshot-Liste unter «Backups»).
+- Abschnitt **Snapshots:** die 2 neuesten Snapshots («Heute 12:00 · 312 MB neu ›», «Gestern 12:00 · 45 MB neu ›» – Klick öffnet direkt den Snapshot-Browser `Snapshots › <Backup> › <Datum>`), darunter «Alle 46 Snapshots anzeigen ›» (wechselt direkt in den Tab **Snapshots** mit vorausgewähltem Backup und geöffneter Snapshot-Liste, §7.6 und §8.12; keine eigene doppelte Snapshot-Liste unter «Backups»). Bei laufendem Abruf ruhiger Ladehinweis; bei Fehler oder Offline-Zustand stiller Rückfall auf «Alle Snapshots anzeigen ›».
 - Abschnitt **Einstellungen** (je Zeile Wert + `›`): Quelle «~ (Ordner)» (§8.10) · Ausschluss-Regeln «3 Ordner, 2 Vorlagen» (§7.3) · Zeitplan «täglich 12:00 · am Strom, mit Netzwerk» (§7.4) · Aufbewahrung «7 tägliche, 4 wöchentliche, 12 monatliche» (§7.5) · Ziel «NAS (REST-Server)» (§8.8) · «Gesamte Konfiguration anzeigen» (§8.11).
 - **Gefahrenbereich** (FR-48, P3; EN «Danger Zone»): abgesetzter Abschnitt am Seitenende mit negativem Hintergrund, `[Backup komplett löschen…]`; nie im `⋮`-Menü.
 
@@ -119,7 +119,7 @@ Aufbau, Breadcrumb «Backups › Persönlicher Ordner › Aufbewahrung», Aktion
 - **Vorschau** (`forget --dry-run`): Tabelle Snapshot · Ergebnis («Behalten» `emblem-ok-symbolic` / «Entfernen» `edit-delete`) · Grund («täglich», «monatlich», «jüngster»).
 - **Bestätigung beim Speichern** (P10): würde die Vorschau Snapshots entfernen, `PromptDialog` «n Snapshots werden beim nächsten Lauf endgültig entfernt» mit Liste; sonst ohne Dialog.
 
-### 7.6 Wiederherstellen (FR-06, FR-07, FR-10, FR-36, F5, F6, P18–P20)
+### 7.6 Snapshots (FR-06, FR-07, FR-10, FR-36, F5, F6, P18–P20)
 
 ![restore select light](assets/kestic-restore-select-light.png)
 ![restore light](assets/kestic-restore-light.png)
@@ -133,7 +133,7 @@ Aufbau, Breadcrumb «Backups › Persönlicher Ordner › Aufbewahrung», Aktion
 - Links «Aus welchem Backup?»: je Backup Name · Anzahl Snapshots (bzw. Zielname vor dem Abruf) · `›` (Persönlicher Ordner 46, Fotos 12, Projekte 30); Abschnitt «Weitere Snapshots»: «Nicht zugeordnet (FR-36) · 8 ›», «Verwaist (FR-49, P20) · 2 ›» (§8.14).
 - Rechts Titel «Persönlicher Ordner», Aktion `[Vergleichen…]`: Suchfeld «Datei oder Ordner suchen» (P18; Beschreibung für Screenreader: «In Snapshots dieses Backups suchen») fest im Kopf der Seite, ausserhalb des scrollenden Inhalts (Return startet die Suche, Ctrl+F setzt den Fokus hinein). Wie auf jeder Seite scrollt ein Bedienelement, das den Fokus erhält (Tab, Shift+Tab, Ctrl+F oder programmatisch), in den sichtbaren Teil seiner Seite. Snapshots nach Datum gruppiert (Heute 12:00 · 312 MB neu; Gestern 12:00 · 45 MB neu; Diese Woche: Mo 09.11. 12:00 …).
 
-**Durchsuchen** (Liste mit Breadcrumb wie die Detailansicht in Dolphin, keine Baumansicht – HIG, U8), Breadcrumb in der Kopfleiste «Wiederherstellen › Persönlicher Ordner › 15.11.2026 12:00», Aktion `[Auswahl wiederherstellen…]`:
+**Durchsuchen** (Liste mit Breadcrumb wie die Detailansicht in Dolphin, keine Baumansicht – HIG, U8), Breadcrumb in der Kopfleiste «Snapshots › Persönlicher Ordner › 15.11.2026 12:00», Aktion `[Auswahl wiederherstellen…]`:
 - Pfadzeile «⌂ › home › user › Dokumente» + Feld «Filtern».
 - Tabelle: Checkbox · Name · Grösse · Geändert (z. B. `[✓]` Steuern · – · 03.11.2026; `[ ]` Lebenslauf.odt · 48 KB · 12.10.2026). Im Tabellenkopf links von «Name» ein dreiwertiges Kästchen «Alles auswählen» (keine / einige / alle markiert), dazu Ctrl+A: markiert alle Einträge des gezeigten Ordners, auch noch nicht geladene, bei einem Filter die passenden; ein Klick bei «alle» hebt die Markierung des Ordners auf (AC-M4-03-8). Grösse und Geändert sind so breit wie ihr längster Text, damit der Name in einer schmalen Spalte Platz hat.
 - Auswahlzeile «3 Elemente ausgewählt (2 hier, 1 in ‹Bilder›) · [Auswahl anzeigen] · [Auswahl aufheben]».

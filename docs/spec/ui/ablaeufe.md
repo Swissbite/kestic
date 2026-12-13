@@ -22,7 +22,7 @@ flowchart LR
   S3 -->|neues Repo| S4a["4a Passwort"] --> S4b["4b Wiederherstellungs-Kit"] --> S5["5 Zusammenfassung"]
   S3 -->|"Repo existiert (4a entfällt)"| S4b
   S5 -->|"Jetzt sichern / Speichern, später sichern"| E["init + key add, speichern"]
-  W -->|"Vorhandenes Backup verbinden…"| N2["Ziel-Typ"] --> N3["Details"] --> N4["Alltags-Passwort oder Kit-Passphrase"] --> N5["Backups übernehmen §8.3"] --> N6["bei Kit-Passphrase: neues Alltags-Passwort"] --> N7["Bereich Wiederherstellen"]
+  W -->|"Vorhandenes Backup verbinden…"| N2["Ziel-Typ"] --> N3["Details"] --> N4["Alltags-Passwort oder Kit-Passphrase"] --> N5["Backups übernehmen §8.3"] --> N6["bei Kit-Passphrase: neues Alltags-Passwort"] --> N7["Bereich Snapshots"]
 ```
 
 **Willkommen** (Startansicht ohne Konfiguration, zentriert): App-Icon (128 px) · «Willkommen bei Kestic» · «Kestic sichert Ihre Dateien regelmässig und verschlüsselt auf ein Laufwerk, einen Server oder in die Cloud.» · `[Erstes Backup anlegen]` (Hauptaktion) · Link «Vorhandenes Backup verbinden…».
@@ -59,7 +59,7 @@ flowchart LR
 | Vorhandenes Backup verbinden | 4: Ziel-Typ · Details · Passwort oder Kit-Passphrase · Backups übernehmen; bei Kit-Passphrase 5 (neues Alltags-Passwort) |
 
 - **Erst beim Abschluss** (Schritt 5) legt Kestic Repo (`init`) und Recovery-Key (`key add` mit der Passphrase aus 4b) an und speichert Passwort und Konfiguration. Abbruch vorher hinterlässt nichts im Ziel. Scheitert `key add` beim Abschluss, versucht Kestic es mit **derselben** Passphrase erneut (Kit bleibt gültig) und meldet sonst klar, dass das Kit noch nicht aktiv ist (Ziel-Detail zeigt «Kit fehlt»).
-- **Neuer Rechner** («Vorhandenes Backup verbinden…», FR-39, FR-49, F7): Ziel-Typ → Details → Alltags-Passwort **oder** Kit-Passphrase → Backups übernehmen (§8.3) → bei Kit-Passphrase neues Alltags-Passwort (F7) und Angebot, das alte zu entfernen → Bereich «Wiederherstellen».
+- **Neuer Rechner** («Vorhandenes Backup verbinden…», FR-39, FR-49, F7): Ziel-Typ → Details → Alltags-Passwort **oder** Kit-Passphrase → Backups übernehmen (§8.3) → bei Kit-Passphrase neues Alltags-Passwort (F7) und Angebot, das alte zu entfernen → Bereich «Snapshots».
 
 ### 9.2 Assistent «Neues Backup» (FR-28, FR-31)
 

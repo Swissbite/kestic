@@ -74,7 +74,7 @@ fn parse_group_code(code: &str) -> (Option<SnapshotGroup>, Option<(String, Strin
 
 /// Size of a snapshot: the newly written data («312 MB new»), the processed data when the
 /// summary lacks it, or «unknown» without a summary.
-pub(super) fn snapshot_size_text(s: &SnapshotSummaryDto) -> String {
+pub(crate) fn snapshot_size_text(s: &SnapshotSummaryDto) -> String {
     match SnapshotSize::from_summary(s.data_added, s.total_bytes_processed) {
         SnapshotSize::NewData(bytes) => i18n("%1 new").subs(&[&format_bytes(bytes)]),
         SnapshotSize::Processed(bytes) => format_bytes(bytes),
@@ -93,7 +93,7 @@ pub(super) fn snapshot_subtitle(s: &SnapshotSummaryDto) -> String {
 }
 
 /// Size, duration (when known) and host of a snapshot, for the header of the snapshot browser.
-fn snapshot_header_summary(s: &SnapshotSummaryDto) -> String {
+pub(crate) fn snapshot_header_summary(s: &SnapshotSummaryDto) -> String {
     let mut text = snapshot_size_text(s);
     if let Some(secs) = s.duration_seconds {
         text =
@@ -121,7 +121,7 @@ fn weekday_text(day: time::Weekday) -> String {
 /// Title and group of a snapshot taken at `t`: «12:00» under «Today» or «Yesterday», the
 /// weekday with the locale date and time under «This Week» (Monday to the day before yesterday),
 /// otherwise date and time under «Earlier».
-pub(super) fn day_section(t: OffsetDateTime, now: OffsetDateTime) -> (String, String) {
+pub(crate) fn day_section(t: OffsetDateTime, now: OffsetDateTime) -> (String, String) {
     let date = to_local(t).date();
     let today = to_local(now).date();
     if date == today || today.previous_day() == Some(date) {
@@ -139,7 +139,7 @@ pub(super) fn day_section(t: OffsetDateTime, now: OffsetDateTime) -> (String, St
     (format_datetime_display(t), i18n("Earlier").to_string())
 }
 
-fn parse_time(s: &SnapshotSummaryDto) -> Option<OffsetDateTime> {
+pub(crate) fn parse_time(s: &SnapshotSummaryDto) -> Option<OffsetDateTime> {
     OffsetDateTime::parse(&s.time, &Rfc3339).ok()
 }
 

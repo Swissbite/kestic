@@ -722,7 +722,7 @@ void install_m1_smoke_check(
 
             const bool de = lang == QLatin1String("de");
             const QString overview_label = de ? QStringLiteral("Übersicht") : QStringLiteral("Overview");
-            const QString restore_label = de ? QStringLiteral("Wiederherstellen") : QStringLiteral("Restore");
+            const QString restore_label = QStringLiteral("Snapshots");
             const QStringList required_tabs = de
                 ? QStringList {
                     overview_label,

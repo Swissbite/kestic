@@ -116,8 +116,8 @@ Das Hauptfenster ist nie Voraussetzung für einen Lauf (NFR-04). Fenster schlies
 | --- | --- | --- | --- |
 | K1 | Tray vs. HIG | Tray-Eintrag immer registriert; SNI-Status und Overlay nach §10.1 | [decisions.md](../decisions.md), NFR-11, [architecture.md](../architecture.md) («Komponenten und Ausführung»), [architecture.md](../architecture.md) («Zeitsteuerung, Laufbedingungen und Fehlerbehandlung»), M1-S11, AC-M1-11-1, AC-M3-07-4 |
 | K2 | Expertenmodus | «Befehl anzeigen» für alle; Expertenmodus nur Darstellungsart (restic-Syntax, restic-Begriffe, IDs und Tags, Expertenoptionen), in-place, Einschalten per Bestätigung | [decisions.md](../decisions.md), FR-34, Glossar |
-| K3 | Navigation | `NavigationTabBar` mit 5 festen Bereichen (Übersicht, Wiederherstellen, Backups, Ziele, Verlauf), unabhängig von der Anzahl Backups oder Ziele | M1-S13, AC-M1-13-1 |
-| U1 | Navigationsziele | Übersicht (Start), Wiederherstellen, Backups, Ziele, Verlauf; Hamburger-Menü; Zustandsleiste | M1-S13 (M1 ohne «Wiederherstellen») |
+| K3 | Navigation | `NavigationTabBar` mit 5 festen Bereichen (Übersicht, Snapshots, Backups, Ziele, Verlauf), unabhängig von der Anzahl Backups oder Ziele | M1-S13, AC-M1-13-1 |
+| U1 | Navigationsziele | Übersicht (Start), Snapshots, Backups, Ziele, Verlauf; Hamburger-Menü; Zustandsleiste | M1-S13 (M1 ohne «Snapshots») |
 | U2 | Formulare + Abhängigkeit | `Kirigami.FormLayout`; Kirigami Addons nur `dateandtime`, `tableview`; `Depends` `qml6-module-org-kde-kirigamiaddons-datetime` und `-tableview` (>= 1.11) | [architecture.md](../architecture.md) («Native Pakete»), AC-M1-17-1 bzw. M2/M4 |
 | U3 | Einstellungen | eigenes Fenster, eine FormLayout-Seite, sofort wirksam ausser Aktionen mit Folgen (Knopf) | – |
 | U4 | Breadcrumbs und Seitenaktionen | eigene Breadcrumb-Zeile über den Spalten; Seitenaktionen in einer eigenen Leiste jeder Seite, breit als Kopfzeile ihrer Spalte, schmal als Fusszeile ([struktur.md](struktur.md) §4.1) | Spike, M6-S39 |

@@ -34,7 +34,7 @@ Seite «Wiederherstellungs-Kit»: Statuszeile «Kit vorhanden · erzeugt am 01.1
 Aufbau, Breadcrumb «Ziele › NAS › Backups übernehmen», Aktion `[Ausgewählte übernehmen]`:
 - Einleitung «Kestic hat auf diesem Ziel Backups gefunden, die auf diesem Rechner nicht angelegt sind.»
 - Je Backup Checkbox, Name, «Quelle ‹alt› → ‹neu›», «letzter Snapshot vor n Tagen von Rechner ‹Host›». Beispiel: `[✓]` Dokumente · `/home/owner/Dokumente → /home/user/Dokumente` · vor 2 Tagen von «notebook-alt», mit Warnung «Jünger als 7 Tage und von einem anderen Rechner: Übernehmen heisst, dass der andere Rechner dieses Backup nicht mehr ausführen soll.»; `[ ]` Musik · `/home/owner/Musik → /home/user/Musik` · vor 40 Tagen von «notebook-alt».
-- Zeile «Verwaist: 2 Backups ohne Beschreibung – unter ‹Wiederherstellen › Verwaist› durchsuchbar.»
+- Zeile «Verwaist: 2 Backups ohne Beschreibung – unter ‹Snapshots › Verwaist› durchsuchbar.»
 
 Regeln: Übernommene Backups erhalten eine neue ID, ihre Snapshots wechseln zu ihr (FR-49); ein schon übernommenes Backup erscheint nicht mehr; die Quelle wird ggf. auf den Heimordner des Benutzers abgebildet (z. B. `/home/<neu>/…`, F6) und vor dem Übernehmen angezeigt. Leer: «Keine weiteren Backups auf diesem Ziel».
 

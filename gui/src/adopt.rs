@@ -129,15 +129,15 @@ pub(crate) fn confirm_text(snapshot_count: u64) -> String {
     )
 }
 
-/// «Orphaned: n backups without a description – searchable under ‘Restore › Orphaned’.»;
+/// «Orphaned: n backups without a description – searchable under ‘Snapshots › Orphaned’.»;
 /// empty without orphaned backups.
 pub(crate) fn orphaned_text(count: usize) -> String {
     if count == 0 {
         return String::new();
     }
     i18np(
-        "Orphaned: %1 backup without a description – searchable under ‘Restore › Orphaned’.",
-        "Orphaned: %1 backups without a description – searchable under ‘Restore › Orphaned’.",
+        "Orphaned: %1 backup without a description – searchable under ‘Snapshots › Orphaned’.",
+        "Orphaned: %1 backups without a description – searchable under ‘Snapshots › Orphaned’.",
         count,
         &[],
     )

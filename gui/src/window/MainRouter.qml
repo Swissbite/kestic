@@ -412,9 +412,10 @@ QtObject {
         showRestoreSnapshots("", group, name);
     }
 
-    function showRestoreSnapshots(backupId, group, title) {
+    function showRestoreSnapshots(backupId, group, title, focusSnaps) {
+        if (focusSnaps === undefined) focusSnaps = true;
         if (rootWindow.navigationLocked()) return;
-        if (rootWindow.guardDirtyNavigation(function() { showRestoreSnapshots(backupId, group, title); })) return;
+        if (rootWindow.guardDirtyNavigation(function() { showRestoreSnapshots(backupId, group, title, focusSnaps); })) return;
         if (rootWindow.activeTab !== 4) {
             while (wizardPageStack.depth > 0) {
                 closeWizardLayer();
@@ -437,7 +438,9 @@ QtObject {
             });
             pageStack.push(snapsFromOtherTab);
             rootWindow.updatePageStackViewportAndFocusability();
-            rootWindow.focusPageContent(snapsFromOtherTab);
+            if (focusSnaps) {
+                rootWindow.focusPageContent(snapsFromOtherTab);
+            }
             return;
         }
         var list = pageStack.get(0);
@@ -477,6 +480,25 @@ QtObject {
             snapshotTitle: snap ? snap.dateTime : "",
             snapshotSummary: snap ? snap.headerSummary : "",
             snapshotTags: snap ? snap.tags : ""
+        }), 2);
+    }
+
+    function openBackupSnapshotBrowser(backupId, snapMeta) {
+        if (rootWindow.navigationLocked()) return;
+        if (rootWindow.guardDirtyNavigation(function() { openBackupSnapshotBrowser(backupId, snapMeta); })) return;
+        showRestoreSnapshots(backupId, "", rootWindow.backupNameOf(backupId), false);
+        if (!snapMeta) return;
+        var destId = snapMeta.destinationId || "";
+        var snapId = snapMeta.snapshotId || "";
+        var startDir = snapMeta.startDir || "/";
+        rootWindow.pushSubPageAtDepth(pages.restoreBrowse.createObject(pageStack, {
+            destinationId: destId,
+            snapshotId: snapId,
+            startDir: startDir,
+            topDir: startDir,
+            snapshotTitle: snapMeta.dateTime || "",
+            snapshotSummary: snapMeta.headerSummary || "",
+            snapshotTags: snapMeta.tags || ""
         }), 2);
     }
 

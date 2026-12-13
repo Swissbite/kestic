@@ -90,7 +90,7 @@ int scenario_restore_tab(const Ctx& c) {
     QQuickWindow* w = c.window;
     QObject* tab = lookup<QObject>(w, "restoreTabAction");
     CHECK(5101, tab != nullptr, "restoreTabAction missing");
-    CHECK_EQ(5102, tab->property("text").toString(), loc(c.lang, "Restore", "Wiederherstellen"),
+    CHECK_EQ(5102, tab->property("text").toString(), QStringLiteral("Snapshots"),
         "(a) tab label");
     trigger(tab);
     CHECK(5103, wait_until([&] { return w->property("activeTab").toInt() == 4; }, 3000),
@@ -345,7 +345,7 @@ QString restore_focus_state(QQuickWindow* w) {
 /// comparing and restoring can be started.
 int scenario_restore_keyboard(const Ctx& c) {
     QQuickWindow* w = c.window;
-    QQuickItem* tab_button = tab_to_text(w, loc(c.lang, "Restore", "Wiederherstellen").toUtf8().constData(), 30);
+    QQuickItem* tab_button = tab_to_text(w, "Snapshots", 30);
     CHECK(5201, tab_button != nullptr, "Tab did not reach the Restore tab");
     send_key(w, Qt::Key_Return);
     CHECK(5202, wait_until([&] { return w->property("activeTab").toInt() == 4; }, 3000),

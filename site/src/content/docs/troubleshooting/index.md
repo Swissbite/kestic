@@ -236,7 +236,7 @@ Each section below matches an error reported by Kestic in notifications, run his
 
 **What to do:**
 
-- Pick a different snapshot date, or use **Restore → Search** to find which snapshots contain the file.
+- Pick a different snapshot date, or use **Snapshots → Search** to find which snapshots contain the file.
 
 <h2 id="snapshot_missing">Snapshot no longer exists</h2>
 
@@ -248,7 +248,7 @@ Each section below matches an error reported by Kestic in notifications, run his
 
 **What to do:**
 
-- Refresh the snapshot list in **Restore** and choose an available snapshot.
+- Refresh the snapshot list in **Snapshots** and choose an available snapshot.
 
 <h2 id="invalid_target">Invalid restore target</h2>
 
