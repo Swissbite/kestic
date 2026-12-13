@@ -385,6 +385,17 @@ int check_overview_and_select_checks(QQuickWindow* w, QObject* backend, const QS
     CHECK(19255, wait_until([&] { return focus_inside(w, restore_page); }, 2000),
           "NFR-09: focus dropped out of restorePage when Other snapshots became empty");
 
+    // 1b. Trigger Refresh via keyboard (Tab to header Refresh button, Return): focus stays inside restorePage.
+    QQuickItem* refresh_btn = tab_to_text(w, m3::loc(lang, "Refresh", "Aktualisieren").toUtf8().constData(), 30);
+    CHECK(19259, refresh_btn != nullptr, "Tab did not reach Refresh button");
+    send_key(w, Qt::Key_Return);
+    CHECK(19260, wait_until([&] {
+        finish_incubation(w);
+        return !backend->property("restore_overview_loading").toBool();
+    }, 20000), "Refresh did not finish");
+    CHECK(19263, wait_until([&] { return focus_inside(w, restore_page); }, 2000),
+          "NFR-09: focus dropped out of restorePage after keyboard Refresh");
+
     // 2. Activate the first backup via Return (both wide and narrow mode): opens RestoreSnapshotsPage.
     QQuickItem* backup_row = tab_to(w, "restoreBackupListItem", 30);
     CHECK(19256, backup_row != nullptr, "Tab did not reach restoreBackupListItem");

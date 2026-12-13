@@ -82,7 +82,13 @@ Kirigami.ScrollablePage {
                     || (rootWindow.pageStack.lastItem !== null
                         && rootWindow.pageStack.lastItem.objectName === "restorePlaceholderPage")
                 enabled: !appBackend.restore_overview_loading
-                onTriggered: appBackend.loadRestoreOverview()
+                onTriggered: {
+                    if (rootWindow.activeFocusItem !== null
+                            && rootWindow.isItemInsidePage(rootWindow.activeFocusItem, "restorePage")) {
+                        restoreBackupsListView.forceActiveFocus(Qt.TabFocusReason);
+                    }
+                    appBackend.loadRestoreOverview();
+                }
             }
         ]
     }

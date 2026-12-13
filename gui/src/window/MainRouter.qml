@@ -222,6 +222,10 @@ QtObject {
             rootWindow.restoreBackupsModelRef.sync();
             var restoreBackupCount = rootWindow.restoreBackupsModelRef.rowCount(
                 rootWindow.restoreBackupsModelRef.index(-1, -1));
+            if (restoreBackupCount >= 2) {
+                appBackend.clearRestoreOverviewCache();
+                rootWindow.restoreBackupsModelRef.sync();
+            }
             var autoSelectId = restoreBackupCount === 1
                 ? rootWindow.restoreBackupsModelRef.idAt(0)
                 : "";
