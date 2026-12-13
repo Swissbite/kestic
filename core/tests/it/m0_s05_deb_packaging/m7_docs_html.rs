@@ -137,7 +137,10 @@ fn ac_m6_13_1_offline_html_bundled_in_deb() {
         );
         assert!(
             raw.contains("<style>")
-                && raw.contains(".sidebar-toc")
+                && raw.contains(".page-toc")
+                && raw.contains("1180px")
+                && raw.contains("1179.98px")
+                && raw.contains("scrollbar-width")
                 && raw.contains("[aria-current=location]")
                 && raw.contains("--docs-callout-bg")
                 && raw.contains("prefers-reduced-motion"),
@@ -272,10 +275,11 @@ fn ac_m6_13_1_deb_assets_and_html_match_all_docs_markdown() {
     );
 }
 
-/// AC-M6-13-2 (a)–(h) plus Diátaxis Explanation & FAQ: all required chapters are rendered in the
-/// `.deb`, `troubleshooting/index.html` includes every `ErrorKind::ALL` heading anchor and
-/// `<ul class="sidebar-toc">` link, and `guides/delete-snapshots/index.html` renders active
-/// `sidebar-toc`.
+/// AC-M6-13-2 (a)–(h) plus Diátaxis Explanation & FAQ, and #568 3-column layout: all required
+/// chapters are rendered in the `.deb`, `troubleshooting/index.html` includes every
+/// `ErrorKind::ALL` heading anchor and `<ul class="page-toc-list">` link (while left `.sidebar`
+/// has no nested `.sidebar-toc`), and `guides/delete-snapshots/index.html` renders active
+/// `page-toc`.
 #[test]
 fn ac_m6_13_2_all_chapters_and_error_kind_anchors_present() {
     for (rel, expected_heading) in [
@@ -328,20 +332,39 @@ fn ac_m6_13_2_all_chapters_and_error_kind_anchors_present() {
     }
 
     let ts_toc_start = troubleshooting_html
-        .find("<ul class=\"sidebar-toc\">")
-        .expect("troubleshooting/index.html in .deb must render <ul class=\"sidebar-toc\">");
+        .find("<ul class=\"page-toc-list\">")
+        .expect("troubleshooting/index.html in .deb must render <ul class=\"page-toc-list\">");
     let ts_toc_end = troubleshooting_html[ts_toc_start..]
         .find("</ul>")
         .map(|i| ts_toc_start + i)
-        .expect("closing </ul> for sidebar-toc");
+        .expect("closing </ul> for page-toc-list");
     let ts_toc = &troubleshooting_html[ts_toc_start..ts_toc_end];
     for kind in ErrorKind::ALL {
         let link_marker = format!("href=\"#{}\"", kind.as_str());
         assert!(
             ts_toc.contains(&link_marker),
-            "troubleshooting/index.html sidebar-toc in .deb missing {link_marker}"
+            "troubleshooting/index.html page-toc-list in .deb missing {link_marker}"
         );
     }
+    assert!(
+        !ts_toc.contains("href=\"#disk-or-cache-full-no-space-left-on-device\"")
+            && !ts_toc.contains("href=\"#external-usb-drive-mounted-read-only\""),
+        "troubleshooting/index.html page-toc-list must remain H2-only and exclude H3 anchors"
+    );
+
+    let destinations_html = read_deb_html("guides/destinations/index.html");
+    let dest_toc_start = destinations_html
+        .find("<ul class=\"page-toc-list\">")
+        .expect("guides/destinations/index.html in .deb must render <ul class=\"page-toc-list\">");
+    let dest_toc_end = destinations_html[dest_toc_start..]
+        .find("</ul>")
+        .map(|i| dest_toc_start + i)
+        .expect("closing </ul> for destinations page-toc-list");
+    let dest_toc = &destinations_html[dest_toc_start..dest_toc_end];
+    assert!(
+        !dest_toc.contains("href=\"#rest-server\""),
+        "guides/destinations/index.html page-toc-list must remain H2-only and exclude H3 #rest-server"
+    );
 
     let ru_start = troubleshooting_html
         .find("<h2 id=\"restic_unavailable\">")
@@ -360,9 +383,14 @@ fn ac_m6_13_2_all_chapters_and_error_kind_anchors_present() {
 
     let delete_html = read_deb_html("guides/delete-snapshots/index.html");
     assert!(
-        delete_html
-            .contains("aria-current=\"page\">Delete snapshots</a><ul class=\"sidebar-toc\">"),
-        "guides/delete-snapshots/index.html in .deb must render active sidebar-toc"
+        delete_html.contains("aria-current=\"page\">Delete snapshots</a></li>"),
+        "guides/delete-snapshots/index.html in .deb must keep left nav free of nested page headings"
+    );
+    assert!(
+        delete_html.contains("<aside class=\"page-toc\" aria-label=\"On this page\">")
+            && delete_html.contains("<details class=\"page-toc-drawer\" open>")
+            && delete_html.contains("<ul class=\"page-toc-list\">"),
+        "guides/delete-snapshots/index.html in .deb must render dedicated .page-toc drawer"
     );
 }
 
