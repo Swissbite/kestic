@@ -102,24 +102,23 @@ void scene_excludes_simple_expert_lint(const Scene& s) {
     add_btn = child_item(window, "addExcludeFolderButton");
     wait_until([&] { return add_btn && window->activeFocusItem() == add_btn; }, 1000);
 
-    // Issue #549: activating addExcludeFolderButton via keyboard without a portal falls back to
-    // addFolderDialog and restores focus to addExcludeFolderButton on close; addExcludeFolders
-    // adds multiple folders with deduplication.
-    QObject* add_folder_dlg = child_object(window, "addFolderDialog");
-    SMOKE_CHECK("M2", 54901, add_folder_dlg != nullptr, "addFolderDialog missing");
+    // Issue #549: activating addExcludeFolderButton via keyboard opens excludeFolderPickerDialog
+    // and restores focus to addExcludeFolderButton on close; addExcludeFolders adds multiple
+    // folders with deduplication.
+    QObject* picker_dlg = child_object(window, "excludeFolderPickerDialog");
+    SMOKE_CHECK("M2", 54901, picker_dlg != nullptr, "excludeFolderPickerDialog missing");
     send_key(window, Qt::Key_Space);
-    wait_until([&] { return add_folder_dlg->property("visible").toBool(); }, 2000);
-    SMOKE_CHECK("M2", 54902, add_folder_dlg->property("visible").toBool(),
-        "activating addExcludeFolderButton without a portal must open addFolderDialog fallback");
-    SMOKE_CHECK("M2", 54903, !add_folder_dlg->property("currentFolder").toString().isEmpty(),
-        "addFolderDialog fallback must set currentFolder");
-    QMetaObject::invokeMethod(add_folder_dlg, "reject");
-    wait_until([&] { return !add_folder_dlg->property("visible").toBool(); }, 2000);
+    wait_until([&] { return picker_dlg->property("opened").toBool(); }, 2000);
+    SMOKE_CHECK("M2", 54902, picker_dlg->property("opened").toBool(),
+        "activating addExcludeFolderButton must open excludeFolderPickerDialog");
+    wait_until([&] { return !picker_dlg->property("loading").toBool(); }, 2000);
+    QMetaObject::invokeMethod(picker_dlg, "reject");
+    wait_until([&] { return !picker_dlg->property("opened").toBool(); }, 2000);
     window->requestActivate();
     QCoreApplication::processEvents();
     wait_until([&] { return window->activeFocusItem() == add_btn; }, 1000);
     SMOKE_CHECK("M2", 54904, window->activeFocusItem() == add_btn,
-        "closing addFolderDialog fallback must restore focus to addExcludeFolderButton");
+        "closing excludeFolderPickerDialog must restore focus to addExcludeFolderButton");
     const QStringList folders_before = excl_page->property("folders").toStringList();
     const QStringList multi_folders{QStringLiteral("/tmp/multi-a"), QStringLiteral("/tmp/multi-b"), QStringLiteral("/tmp/multi-a")};
     QMetaObject::invokeMethod(excl_page, "addExcludeFolders",
@@ -700,7 +699,7 @@ void scene_drive_unmounted_nested_and_full_config(const Scene& s) {
     smoke_finish("M2", warnings.get(), window, out_path);
 }
 
-void scene_portal_excludes(const Scene& s) {
+void scene_exclude_picker(const Scene& s) {
     QQuickWindow* window = s.window;
     const auto& warnings = s.warnings;
     const QString& out_path = s.out_path;
@@ -716,32 +715,88 @@ void scene_portal_excludes(const Scene& s) {
 
     QQuickItem* excl_page = child_item(window, "backupExcludesEditPage");
     QQuickItem* add_btn = child_item(window, "addExcludeFolderButton");
-    QObject* add_folder_dlg = child_object(window, "addFolderDialog");
-    QObject* chooser_answer = child_object(window, "excludeFolderChooserAnswer");
-    SMOKE_CHECK("M2", 54921, excl_page && add_btn && add_folder_dlg && chooser_answer,
-        "BackupExcludesEditPage controls missing for portal check");
+    QObject* picker_dlg = child_object(window, "excludeFolderPickerDialog");
+    SMOKE_CHECK("M2", 54921, excl_page && add_btn && picker_dlg,
+        "BackupExcludesEditPage controls missing for exclude picker check");
     wait_until([&] { return window->activeFocusItem() == add_btn; }, 1000);
 
+    wait_until([&] { return excl_page->property("folders").toStringList().size() == 1; }, 2000);
     const QStringList initial_folders = excl_page->property("folders").toStringList();
     send_key(window, Qt::Key_Space);
-    wait_until([&] { return excl_page->property("folders").toStringList().size() == initial_folders.size() + 2; }, 3000);
-    const QStringList after_select = excl_page->property("folders").toStringList();
-    SMOKE_CHECK("M2", 54922,
-        after_select.contains(QStringLiteral("/tmp/portal-a"))
-            && after_select.contains(QStringLiteral("/tmp/portal-b"))
-            && !add_folder_dlg->property("visible").toBool(),
-        "portal Response(0) must add all selected folders without opening FolderDialog fallback");
+    wait_until([&] { return picker_dlg->property("opened").toBool() && !picker_dlg->property("loading").toBool(); }, 3000);
+    SMOKE_CHECK("M2", 54922, picker_dlg->property("opened").toBool(),
+        "excludeFolderPickerDialog did not open");
 
-    send_key(window, Qt::Key_Space);
-    SMOKE_CHECK("M2", 54925, wait_until([&] { return chooser_answer->property("pending").toInt() == 0; }, 3000),
-        "portal Response(1) cancel did not complete");
+    QQuickItem* folder_list = child_item(window, "excludePickerFolderList");
+    SMOKE_CHECK("M2", 54923, folder_list && folder_list->property("count").toInt() == 3,
+        "1-level listing must show 3 non-hidden dirs (alpha, already_excluded, beta) and skip files/symlinks");
+    wait_until([&] { return lookup<QQuickItem>(window, "excludePickerCheck_1") != nullptr; }, 1000);
+    QQuickItem* already_chk = lookup<QQuickItem>(window, "excludePickerCheck_1");
+    SMOKE_CHECK("M2", 54924, already_chk && !already_chk->property("enabled").toBool(),
+        "already-excluded folder checkbox must be disabled");
+
+    // Toggle hidden folders with Ctrl+H
+    send_key(window, Qt::Key_H, Qt::ControlModifier);
+    wait_until([&] { return folder_list->property("count").toInt() == 4; }, 1000);
+    SMOKE_CHECK("M2", 54925, folder_list->property("count").toInt() == 4,
+        "Ctrl+H must show .hidden_dir");
+    send_key(window, Qt::Key_H, Qt::ControlModifier);
+    wait_until([&] { return folder_list->property("count").toInt() == 3; }, 1000);
+
+    // Navigate into alpha, select sub_a, navigate back up, verify root boundary
+    QQuickItem* alpha_row = lookup<QQuickItem>(window, "excludePickerRow_0");
+    SMOKE_CHECK("M2", 54926, alpha_row != nullptr, "alpha row missing");
+    click_ui_item(window, alpha_row, "enter alpha");
+    wait_until([&] {
+        return !picker_dlg->property("loading").toBool()
+            && picker_dlg->property("currentDir").toString().endsWith(QLatin1String("/alpha"));
+    }, 2000);
+    QQuickItem* sub_a_chk = lookup<QQuickItem>(window, "excludePickerCheck_0");
+    SMOKE_CHECK("M2", 54927, sub_a_chk != nullptr, "sub_a checkbox missing");
+    click_ui_item(window, sub_a_chk, "check sub_a");
+    wait_until([&] { return picker_dlg->property("selectedCount").toInt() == 1; }, 1000);
+
+    QMetaObject::invokeMethod(picker_dlg, "navigateUp");
+    wait_until([&] {
+        return !picker_dlg->property("loading").toBool()
+            && picker_dlg->property("currentDir").toString() == picker_dlg->property("rootDir").toString();
+    }, 2000);
+    QMetaObject::invokeMethod(picker_dlg, "navigateUp");
     QCoreApplication::processEvents();
-    SMOKE_CHECK("M2", 54923, !add_folder_dlg->property("visible").toBool(),
-        "portal Response(1) cancel must not open FolderDialog fallback");
-    SMOKE_CHECK("M2", 54924, excl_page->property("folders").toStringList() == after_select,
-        "portal Response(1) cancel must leave excluded folders unchanged");
+    SMOKE_CHECK("M2", 54928,
+        picker_dlg->property("currentDir").toString() == picker_dlg->property("rootDir").toString(),
+        "cannot navigate above scoped sourcePath root");
 
-    smoke_finish("M2", warnings.get(), window, out_path);
+    // Navigate into beta, select sub_b
+    QQuickItem* beta_row = lookup<QQuickItem>(window, "excludePickerRow_2");
+    SMOKE_CHECK("M2", 54929, beta_row != nullptr, "beta row missing");
+    click_ui_item(window, beta_row, "enter beta");
+    wait_until([&] {
+        return !picker_dlg->property("loading").toBool()
+            && picker_dlg->property("currentDir").toString().endsWith(QLatin1String("/beta"));
+    }, 2000);
+    QQuickItem* sub_b_chk = lookup<QQuickItem>(window, "excludePickerCheck_0");
+    SMOKE_CHECK("M2", 54930, sub_b_chk != nullptr, "sub_b checkbox missing");
+    click_ui_item(window, sub_b_chk, "check sub_b");
+    wait_until([&] { return picker_dlg->property("selectedCount").toInt() == 2; }, 1000);
+
+    if (!out_path.isEmpty()) {
+        QCoreApplication::processEvents();
+        save_screenshot(window, out_path);
+    }
+
+    QObject* confirm_act = child_object(window, "excludePickerConfirmAction");
+    SMOKE_CHECK("M2", 54931, confirm_act && confirm_act->property("enabled").toBool(),
+        "excludePickerConfirmAction must be enabled with 2 selected folders");
+    QMetaObject::invokeMethod(confirm_act, "trigger");
+    wait_until([&] { return !picker_dlg->property("opened").toBool(); }, 2000);
+    wait_until([&] { return excl_page->property("folders").toStringList().size() == initial_folders.size() + 2; }, 2000);
+    const QStringList after_select = excl_page->property("folders").toStringList();
+    SMOKE_CHECK("M2", 54932,
+        after_select.size() == initial_folders.size() + 2,
+        "confirming ExcludeFolderPickerDialog must add both cross-folder selections");
+
+    smoke_finish("M2", warnings.get(), window, QString());
 }
 
 } // namespace
@@ -763,7 +818,7 @@ void run_m2_smoke_scenario(
         { "m2-keyboard-nav", scene_keyboard_nav },
         { "m2-exit3-unreadable-and-add-exclude", scene_exit3_unreadable_and_add_exclude },
         { "m2-drive-unmounted-nested-and-full-config", scene_drive_unmounted_nested_and_full_config },
-        { "m2-portal-excludes", scene_portal_excludes },
+        { "m2-exclude-picker", scene_exclude_picker },
     };
     if (auto* fn = find_scenario(kScenarios, scen)) {
         fn(Scene {window, backend, warnings, out_path, lang});

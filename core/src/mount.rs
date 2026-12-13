@@ -313,7 +313,7 @@ fn same_device(a: &Path, b: &Path) -> bool {
 }
 
 /// Normalizes a path lexically by resolving `.` and `..` without touching disk symlinks.
-pub(crate) fn normalize_lexical_path(path: &Path) -> PathBuf {
+pub fn normalize_lexical_path(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for comp in path.components() {
         match comp {

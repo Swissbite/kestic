@@ -1,399 +1,410 @@
 // SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! XDG Desktop Portal `org.freedesktop.portal.FileChooser` client for multi-folder selection.
+//! Root-scoped, 1-level async folder browser backend for the exclude folder picker.
 
 use super::daemon_call::Lane;
 use super::qobject;
+use crate::i18n::i18n;
 use cxx_qt_lib::QString;
-use kestic_core::destination::local::local_path_from_dialog_url;
-use kestic_core::excludes::merge_exclude_folders;
-use kestic_core::mount::current_home_dir;
+use kestic_core::excludes::{merge_exclude_folders, normalize_folder_rule};
+use kestic_core::mount::{current_home_dir, normalize_lexical_path};
 use kestic_core::sync::LockUnpoisoned;
+use serde::Serialize;
 use std::collections::HashMap;
-use std::future::poll_fn;
-use std::path::Path;
-use std::pin::{Pin, pin};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
-use std::task::{Poll, Waker};
-use zbus::export::ordered_stream::{self, OrderedStreamExt};
-use zbus::message::Type as MessageType;
-use zbus::names::BusName;
-use zbus::{Connection, MatchRule, MessageStream, OwnedObjectPath, OwnedVariant, Variant};
+use std::fs;
+use std::path::{Component, Path, PathBuf};
+use std::pin::Pin;
+use std::sync::Mutex;
 
-const PORTAL_BUS_NAME: &str = "org.freedesktop.portal.Desktop";
-const PORTAL_REQUEST_IFACE: &str = "org.freedesktop.portal.Request";
-const DBUS_BUS_NAME: &str = "org.freedesktop.DBus";
-const DBUS_IFACE: &str = "org.freedesktop.DBus";
-
-static HANDLE_TOKEN_SEQ: AtomicU64 = AtomicU64::new(1);
-
-#[zbus::proxy(
-    interface = "org.freedesktop.portal.FileChooser",
-    default_service = "org.freedesktop.portal.Desktop",
-    default_path = "/org/freedesktop/portal/desktop"
-)]
-trait FileChooser {
-    fn open_file(
-        &self,
-        parent_window: &str,
-        title: &str,
-        options: HashMap<&str, Variant<'_>>,
-    ) -> zbus::Result<OwnedObjectPath>;
+/// Exclusion status of a folder relative to already configured exclude rules.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ExcludeStatus {
+    Available,
+    AlreadyExcluded,
+    ParentExcluded,
 }
 
-#[zbus::proxy(
-    interface = "org.freedesktop.portal.Request",
-    default_service = "org.freedesktop.portal.Desktop"
-)]
-trait PortalRequest {
-    fn close(&self) -> zbus::Result<()>;
+/// Single direct subdirectory entry returned by the 1-level folder browser.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct FolderPickerEntry {
+    pub(crate) name: String,
+    pub(crate) path: String,
+    pub(crate) rule: String,
+    pub(crate) is_hidden: bool,
+    pub(crate) status: ExcludeStatus,
 }
 
-/// Cancellation token for an in-flight portal `FileChooser` request.
-#[derive(Default)]
-pub(crate) struct PortalCancel {
-    cancelled: AtomicBool,
-    waker: Mutex<Option<Waker>>,
+/// JSON payload delivered to QML for a folder-listing request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct FolderListingReply {
+    pub(crate) generation: u64,
+    pub(crate) root: String,
+    pub(crate) dir: String,
+    pub(crate) entries: Vec<FolderPickerEntry>,
+    pub(crate) from_cache: bool,
+    pub(crate) error: String,
 }
 
-impl PortalCancel {
-    pub(crate) fn new() -> Arc<Self> {
-        Arc::new(Self::default())
+fn expand_home_prefix(raw: &str, home_dir: Option<&Path>) -> PathBuf {
+    let trimmed = raw.trim();
+    if let Some(home) = home_dir {
+        if trimmed == "$HOME" || trimmed == "~" {
+            return normalize_lexical_path(home);
+        }
+        if let Some(rel) = trimmed
+            .strip_prefix("$HOME/")
+            .or_else(|| trimmed.strip_prefix("~/"))
+        {
+            return normalize_lexical_path(&home.join(rel));
+        }
     }
+    normalize_lexical_path(Path::new(trimmed))
+}
 
-    pub(crate) fn cancel(&self) {
-        self.cancelled.store(true, Ordering::SeqCst);
-        if let Some(waker) = self.waker.lock_unpoisoned().take() {
-            waker.wake();
+/// Resolves the scoped root directory for the exclude picker from `source_path`,
+/// falling back to the nearest existing ancestor directory or `home_dir`.
+pub(crate) fn resolve_picker_root(source_path: &str, home_dir: Option<&Path>) -> PathBuf {
+    let trimmed = source_path.trim();
+    if !trimmed.is_empty() {
+        let candidate = expand_home_prefix(trimmed, home_dir);
+        if candidate.is_absolute() {
+            for ancestor in candidate.ancestors() {
+                if ancestor.is_dir() {
+                    return normalize_lexical_path(ancestor);
+                }
+            }
+        }
+    }
+    if let Some(home) = home_dir
+        && home.is_dir()
+    {
+        return normalize_lexical_path(home);
+    }
+    PathBuf::from("/")
+}
+
+/// Returns `true` when `candidate` is lexically inside `root` (or equal to `root`),
+/// rejecting `..` traversal and paths outside `root`.
+pub(crate) fn is_within_picker_root(root: &Path, candidate: &Path) -> bool {
+    if candidate
+        .components()
+        .any(|c| matches!(c, Component::ParentDir))
+    {
+        return false;
+    }
+    let norm_root = normalize_lexical_path(root);
+    let norm_candidate = normalize_lexical_path(candidate);
+    norm_candidate.starts_with(&norm_root)
+}
+
+/// Classifies `rule` against `existing_rules` as available, already excluded, or parent excluded.
+pub(crate) fn classify_exclude_status(
+    rule: &str,
+    existing_rules: &[String],
+    home_dir: Option<&Path>,
+) -> ExcludeStatus {
+    let norm_rule = normalize_folder_rule(rule, home_dir);
+    if norm_rule.is_empty() {
+        return ExcludeStatus::Available;
+    }
+    let expanded_rule = expand_home_prefix(&norm_rule, home_dir);
+    let mut parent_excluded = false;
+
+    for existing in existing_rules {
+        let trimmed = existing.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let norm_existing = normalize_folder_rule(trimmed, home_dir);
+        if norm_existing == norm_rule {
+            return ExcludeStatus::AlreadyExcluded;
+        }
+        let expanded_existing = expand_home_prefix(&norm_existing, home_dir);
+        if expanded_rule != expanded_existing && expanded_rule.starts_with(&expanded_existing) {
+            parent_excluded = true;
         }
     }
 
-    pub(crate) fn is_cancelled(&self) -> bool {
-        self.cancelled.load(Ordering::SeqCst)
+    if parent_excluded {
+        ExcludeStatus::ParentExcluded
+    } else {
+        ExcludeStatus::Available
     }
+}
 
-    async fn wait(&self) {
-        poll_fn(|cx| {
-            if self.is_cancelled() {
-                return Poll::Ready(());
-            }
-            *self.waker.lock_unpoisoned() = Some(cx.waker().clone());
-            if self.is_cancelled() {
-                Poll::Ready(())
+fn is_real_directory(entry: &fs::DirEntry) -> bool {
+    match entry.file_type() {
+        Ok(ft) => {
+            if ft.is_symlink() || ft.is_file() {
+                false
+            } else if ft.is_dir() {
+                true
             } else {
-                Poll::Pending
+                // DT_UNKNOWN or special entry: fall back to symlink_metadata (never follows symlinks).
+                fs::symlink_metadata(entry.path()).is_ok_and(|meta| meta.is_dir())
             }
-        })
-        .await;
+        }
+        Err(_) => false,
     }
 }
 
-/// Outcome of requesting multi-folder selection via the XDG Desktop Portal.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum PortalOutcome {
-    Selected(Vec<String>),
-    Cancelled,
-    Fallback,
+/// Lists direct subdirectories of `dir` (1-level `read_dir`, skipping files and symlinks),
+/// sorted case-insensitively.
+pub(crate) fn list_subfolders_one_level(
+    root: &Path,
+    dir: &Path,
+    home_dir: Option<&Path>,
+) -> Result<Vec<FolderPickerEntry>, String> {
+    if !is_within_picker_root(root, dir) {
+        return Err(i18n("This folder is outside the backup source.").to_string());
+    }
+    let norm_dir = normalize_lexical_path(dir);
+    let read_dir = fs::read_dir(&norm_dir)
+        .map_err(|err| i18n("Could not open folder: %1").subs(&[&err.to_string()]))?;
+
+    let mut entries = Vec::new();
+    for item in read_dir {
+        let Ok(entry) = item else {
+            continue;
+        };
+        if !is_real_directory(&entry) {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let path_buf = entry.path();
+        let path_str = path_buf.to_string_lossy().into_owned();
+        let rule = normalize_folder_rule(&path_str, home_dir);
+        entries.push(FolderPickerEntry {
+            is_hidden: name.starts_with('.'),
+            name,
+            path: path_str,
+            rule,
+            status: ExcludeStatus::Available,
+        });
+    }
+
+    entries.sort_by(|a, b| {
+        a.name
+            .to_lowercase()
+            .cmp(&b.name.to_lowercase())
+            .then_with(|| a.name.cmp(&b.name))
+    });
+    Ok(entries)
 }
 
-fn next_handle_token() -> String {
-    let seq = HANDLE_TOKEN_SEQ.fetch_add(1, Ordering::Relaxed);
-    format!("kestic_{}_{}", std::process::id(), seq)
+/// Per-dialog RAM session cache and generation tracker for the exclude folder picker.
+#[derive(Default)]
+pub(crate) struct FolderPickerSession {
+    latest_generation: u64,
+    cache: HashMap<PathBuf, Vec<FolderPickerEntry>>,
 }
 
-/// Resolves a backup's `sourcePath` to an existing directory for the portal's `current_folder`
-/// option; returns `None` when `raw` is empty or contains NUL bytes, or falls back to
-/// `home_dir` if `raw` is relative or has no existing ancestor directory.
-pub(crate) fn resolve_portal_current_folder(raw: &str, home_dir: Option<&Path>) -> Option<String> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() || trimmed.contains('\0') {
+impl FolderPickerSession {
+    pub(crate) fn new() -> Self {
+        Self::default()
+    }
+
+    pub(crate) fn reset(&mut self) -> u64 {
+        self.cache.clear();
+        self.latest_generation += 1;
+        self.latest_generation
+    }
+
+    pub(crate) fn close(&mut self) {
+        self.cache.clear();
+        self.latest_generation += 1;
+    }
+
+    pub(crate) fn next_generation(&mut self) -> u64 {
+        self.latest_generation += 1;
+        self.latest_generation
+    }
+
+    pub(crate) fn cached_entries(&self, dir: &Path) -> Option<&[FolderPickerEntry]> {
+        self.cache.get(dir).map(Vec::as_slice)
+    }
+
+    pub(crate) fn store_if_current(
+        &mut self,
+        generation: u64,
+        dir: PathBuf,
+        entries: Vec<FolderPickerEntry>,
+    ) -> bool {
+        if generation != self.latest_generation {
+            return false;
+        }
+        self.cache.insert(dir, entries);
+        true
+    }
+}
+
+static PICKER_SESSION: Mutex<Option<FolderPickerSession>> = Mutex::new(None);
+
+fn with_session<T>(f: impl FnOnce(&mut FolderPickerSession) -> T) -> T {
+    let mut guard = PICKER_SESSION.lock_unpoisoned();
+    let session = guard.get_or_insert_with(FolderPickerSession::new);
+    f(session)
+}
+
+fn classify_entries(
+    entries: &[FolderPickerEntry],
+    existing_rules: &[String],
+    home_dir: Option<&Path>,
+) -> Vec<FolderPickerEntry> {
+    entries
+        .iter()
+        .map(|entry| {
+            let mut classified = entry.clone();
+            classified.status = classify_exclude_status(&entry.rule, existing_rules, home_dir);
+            classified
+        })
+        .collect()
+}
+
+/// Fetches `dir` within `root` for `generation`, using the RAM cache on hit or `read_dir` on miss,
+/// and discarding stale generations.
+pub(crate) fn fetch_picker_dir(
+    session_mutex: &Mutex<Option<FolderPickerSession>>,
+    generation: u64,
+    root: &Path,
+    dir: &Path,
+    existing_rules: &[String],
+    home_dir: Option<&Path>,
+) -> Option<FolderListingReply> {
+    let norm_root = normalize_lexical_path(root);
+    let norm_dir = normalize_lexical_path(dir);
+
+    {
+        let mut guard = session_mutex.lock_unpoisoned();
+        let session = guard.get_or_insert_with(FolderPickerSession::new);
+        if generation < session.latest_generation {
+            return None;
+        }
+        if is_within_picker_root(&norm_root, &norm_dir)
+            && let Some(cached) = session.cached_entries(&norm_dir)
+        {
+            return Some(FolderListingReply {
+                generation,
+                root: norm_root.to_string_lossy().into_owned(),
+                dir: norm_dir.to_string_lossy().into_owned(),
+                entries: classify_entries(cached, existing_rules, home_dir),
+                from_cache: true,
+                error: String::new(),
+            });
+        }
+    }
+
+    let listing = list_subfolders_one_level(&norm_root, &norm_dir, home_dir);
+
+    let mut guard = session_mutex.lock_unpoisoned();
+    let session = guard.get_or_insert_with(FolderPickerSession::new);
+    if generation < session.latest_generation {
         return None;
     }
-    let path = Path::new(trimmed);
-    if path.is_absolute()
-        && let Some(existing) = path.ancestors().find(|p| p.is_dir())
-    {
-        return Some(existing.to_string_lossy().into_owned());
-    }
-    home_dir
-        .filter(|p| p.is_dir())
-        .map(|p| p.to_string_lossy().into_owned())
-}
 
-fn parse_portal_response(
-    response_code: u32,
-    results: &HashMap<String, OwnedVariant>,
-    home_dir: Option<&Path>,
-) -> PortalOutcome {
-    match response_code {
-        0 => {
-            let uris: Vec<String> = results
-                .get("uris")
-                .and_then(|v| Vec::<String>::try_from(v.clone()).ok())
-                .unwrap_or_default();
-            let raw_paths: Vec<String> = uris
-                .iter()
-                .filter(|uri| {
-                    uri.get(..7)
-                        .is_some_and(|s| s.eq_ignore_ascii_case("file://"))
-                })
-                .filter_map(|uri| local_path_from_dialog_url(uri).ok())
-                .filter(|p| p.is_absolute())
-                .map(|p| p.to_string_lossy().into_owned())
-                .collect();
-            PortalOutcome::Selected(merge_exclude_folders(&[], &raw_paths, home_dir))
-        }
-        1 => PortalOutcome::Cancelled,
-        _ => PortalOutcome::Fallback,
-    }
-}
-
-fn portal_owner_changed_away(msg: &zbus::Message, tracked_owner: Option<&str>) -> bool {
-    let header = msg.header();
-    let is_name_owner_changed = header
-        .interface()
-        .is_some_and(|iface| iface.as_str() == DBUS_IFACE)
-        && header
-            .member()
-            .is_some_and(|member| member.as_str() == "NameOwnerChanged");
-    if !is_name_owner_changed {
-        return false;
-    }
-    let Ok((name, old_owner, new_owner)) = msg.body().deserialize::<(String, String, String)>()
-    else {
-        return false;
-    };
-    if name != PORTAL_BUS_NAME {
-        return false;
-    }
-    tracked_owner.is_some_and(|tracked| {
-        old_owner == tracked && (new_owner.is_empty() || new_owner != tracked)
-    })
-}
-
-async fn portal_owner(conn: &Connection) -> Option<String> {
-    let dbus = zbus::fdo::DBusProxy::new(conn).await.ok()?;
-    let bus_name = BusName::try_from(PORTAL_BUS_NAME).ok()?;
-    dbus.get_name_owner(bus_name)
-        .await
-        .ok()
-        .map(|owner| owner.to_string())
-}
-
-async fn close_portal_request(conn: &Connection, req_path: &OwnedObjectPath) {
-    if let Ok(proxy) = PortalRequestProxy::builder(conn)
-        .path(req_path.as_str())
-        .build()
-        .await
-    {
-        let _ = proxy.close().await;
-    }
-}
-
-/// Calls `org.freedesktop.portal.FileChooser.OpenFile` with `directory = true` and
-/// `multiple = true` on `conn`.
-pub(crate) async fn choose_folders_on_connection(
-    conn: &Connection,
-    title: &str,
-    current_folder: Option<&str>,
-    home_dir: Option<&Path>,
-    cancel: Option<&PortalCancel>,
-) -> PortalOutcome {
-    if cancel.is_some_and(PortalCancel::is_cancelled) {
-        return PortalOutcome::Cancelled;
-    }
-
-    let Ok(resp_rule) = MatchRule::builder()
-        .msg_type(MessageType::Signal)
-        .interface(PORTAL_REQUEST_IFACE)
-        .member("Response")
-        .build()
-    else {
-        return PortalOutcome::Fallback;
-    };
-    let Ok(owner_rule) = MatchRule::builder()
-        .msg_type(MessageType::Signal)
-        .sender(DBUS_BUS_NAME)
-        .interface(DBUS_IFACE)
-        .member("NameOwnerChanged")
-        .arg(0, PORTAL_BUS_NAME)
-        .build()
-    else {
-        return PortalOutcome::Fallback;
-    };
-
-    let Ok(resp_stream) = MessageStream::for_match_rule(resp_rule, conn, None).await else {
-        return PortalOutcome::Fallback;
-    };
-    let Ok(owner_stream) = MessageStream::for_match_rule(owner_rule, conn, None).await else {
-        return PortalOutcome::Fallback;
-    };
-
-    let Ok(proxy) = FileChooserProxy::new(conn).await else {
-        return PortalOutcome::Fallback;
-    };
-
-    let pre_owner = portal_owner(conn).await;
-
-    let token = next_handle_token();
-    let mut options: HashMap<&str, Variant<'_>> = HashMap::new();
-    options.insert("handle_token", Variant::from(token.as_str()));
-    options.insert("directory", Variant::from(true));
-    options.insert("multiple", Variant::from(true));
-    let folder_bytes = current_folder
-        .map(str::trim)
-        .filter(|s| !s.is_empty() && !s.contains('\0') && Path::new(s).is_absolute())
-        .map(|s| {
-            let mut bytes = s.as_bytes().to_vec();
-            bytes.push(0);
-            bytes
-        });
-    if let Some(ref bytes) = folder_bytes {
-        options.insert("current_folder", Variant::from(bytes.as_slice()));
-    }
-
-    let Ok(req_path) = proxy.open_file("", title, options).await else {
-        return PortalOutcome::Fallback;
-    };
-
-    if cancel.is_some_and(PortalCancel::is_cancelled) {
-        close_portal_request(conn, &req_path).await;
-        return PortalOutcome::Cancelled;
-    }
-
-    let post_owner = portal_owner(conn).await;
-    let mut messages = ordered_stream::join(resp_stream, owner_stream);
-    if post_owner.is_none() || (pre_owner.is_some() && pre_owner != post_owner) {
-        while let Some(msg) = poll_fn(|cx| {
-            let mut next_fut = pin!(messages.next());
-            match next_fut.as_mut().poll(cx) {
-                Poll::Ready(item) => Poll::Ready(item),
-                Poll::Pending => Poll::Ready(None),
-            }
-        })
-        .await
-        {
-            if let Ok(msg) = msg
-                && msg.header().path() == Some(&req_path.as_ref())
-                && let Ok((code, results)) = msg
-                    .body()
-                    .deserialize::<(u32, HashMap<String, OwnedVariant>)>()
-            {
-                return parse_portal_response(code, &results, home_dir);
-            }
-        }
-        return PortalOutcome::Fallback;
-    }
-
-    loop {
-        let next_msg = {
-            let mut msg_fut = pin!(messages.next());
-            let mut cancel_fut = pin!(async {
-                match cancel {
-                    Some(c) => c.wait().await,
-                    None => poll_fn(|_| Poll::<()>::Pending).await,
-                }
-            });
-            poll_fn(|cx| {
-                if cancel_fut.as_mut().poll(cx).is_ready() {
-                    return Poll::Ready(None);
-                }
-                match msg_fut.as_mut().poll(cx) {
-                    Poll::Ready(item) => Poll::Ready(Some(item)),
-                    Poll::Pending => Poll::Pending,
-                }
+    match listing {
+        Ok(raw_entries) => {
+            session.store_if_current(generation, norm_dir.clone(), raw_entries.clone());
+            Some(FolderListingReply {
+                generation,
+                root: norm_root.to_string_lossy().into_owned(),
+                dir: norm_dir.to_string_lossy().into_owned(),
+                entries: classify_entries(&raw_entries, existing_rules, home_dir),
+                from_cache: false,
+                error: String::new(),
             })
-            .await
-        };
-
-        let Some(stream_item) = next_msg else {
-            close_portal_request(conn, &req_path).await;
-            return PortalOutcome::Cancelled;
-        };
-        let Some(msg) = stream_item else {
-            break;
-        };
-        let Ok(msg) = msg else {
-            continue;
-        };
-        if portal_owner_changed_away(&msg, post_owner.as_deref()) {
-            return PortalOutcome::Fallback;
         }
-        if msg.header().path() != Some(&req_path.as_ref()) {
-            continue;
-        }
-        let Ok((code, results)) = msg
-            .body()
-            .deserialize::<(u32, HashMap<String, OwnedVariant>)>()
-        else {
-            return PortalOutcome::Fallback;
-        };
-        return parse_portal_response(code, &results, home_dir);
-    }
-
-    PortalOutcome::Fallback
-}
-
-fn portal_outcome_json(outcome: PortalOutcome) -> String {
-    match outcome {
-        PortalOutcome::Selected(folders) => serde_json::json!({
-            "outcome": "selected",
-            "folders": folders,
-        })
-        .to_string(),
-        PortalOutcome::Cancelled => serde_json::json!({
-            "outcome": "cancelled",
-            "folders": [],
-        })
-        .to_string(),
-        PortalOutcome::Fallback => serde_json::json!({
-            "outcome": "fallback",
-            "folders": [],
-        })
-        .to_string(),
+        Err(error) => Some(FolderListingReply {
+            generation,
+            root: norm_root.to_string_lossy().into_owned(),
+            dir: norm_dir.to_string_lossy().into_owned(),
+            entries: Vec::new(),
+            from_cache: false,
+            error,
+        }),
     }
 }
 
 impl qobject::KesticApp {
-    /// Opens the XDG Desktop Portal `FileChooser.OpenFile` (`directory: true`, `multiple: true`)
-    /// asynchronously and emits `daemonCallDone(request, true, json)` with
-    /// `{"outcome": "selected"|"cancelled"|"fallback", "folders": [...]}`.
-    pub(super) fn choose_exclude_folders(
+    /// Opens a fresh exclude folder picker session for `source_path` and lists the scoped root
+    /// off the Qt thread, delivering [`FolderListingReply`] JSON via `daemonCallDone`.
+    pub(super) fn open_exclude_folder_picker(
         self: Pin<&mut Self>,
-        title: &QString,
-        current_folder: &QString,
+        source_path: &QString,
+        existing_json: &QString,
     ) -> i32 {
-        let title = title.to_string();
-        let current_folder = current_folder.to_string();
-        let cancel = PortalCancel::new();
-        let cancel_on_forget = Arc::clone(&cancel);
-        self.run_session_bus_request(
-            Lane::Alone,
-            move || cancel_on_forget.cancel(),
-            move |conn| async move {
-                let Some(conn) = conn else {
-                    return (true, portal_outcome_json(PortalOutcome::Fallback));
-                };
-                let home = current_home_dir();
-                let resolved_folder =
-                    resolve_portal_current_folder(&current_folder, home.as_deref());
-                let outcome = choose_folders_on_connection(
-                    &conn,
-                    &title,
-                    resolved_folder.as_deref(),
-                    home.as_deref(),
-                    Some(&cancel),
-                )
-                .await;
-                (true, portal_outcome_json(outcome))
-            },
-        )
+        let source = source_path.to_string();
+        let existing: Vec<String> =
+            serde_json::from_str(&existing_json.to_string()).unwrap_or_default();
+        let generation = with_session(FolderPickerSession::reset);
+        self.run_background_answer(Lane::Alone, move || {
+            let home = current_home_dir();
+            let root = resolve_picker_root(&source, home.as_deref());
+            let reply = fetch_picker_dir(
+                &PICKER_SESSION,
+                generation,
+                &root,
+                &root,
+                &existing,
+                home.as_deref(),
+            )
+            .unwrap_or_else(|| FolderListingReply {
+                generation,
+                root: root.to_string_lossy().into_owned(),
+                dir: root.to_string_lossy().into_owned(),
+                entries: Vec::new(),
+                from_cache: false,
+                error: String::new(),
+            });
+            (true, serde_json::to_string(&reply).unwrap_or_default())
+        })
     }
 
-    /// Normalizes and deduplicates `candidates_json` against `existing_json` (JSON arrays of
-    /// strings), returning the merged JSON array.
+    /// Lists direct subfolders of `dir` inside `root` off the Qt thread.
+    pub(super) fn list_exclude_subfolders(
+        self: Pin<&mut Self>,
+        root: &QString,
+        dir: &QString,
+        existing_json: &QString,
+        _client_gen: i32,
+    ) -> i32 {
+        let root_path = PathBuf::from(root.to_string());
+        let dir_path = PathBuf::from(dir.to_string());
+        let existing: Vec<String> =
+            serde_json::from_str(&existing_json.to_string()).unwrap_or_default();
+        let generation = with_session(FolderPickerSession::next_generation);
+        self.run_background_answer(Lane::Alone, move || {
+            let home = current_home_dir();
+            let reply = fetch_picker_dir(
+                &PICKER_SESSION,
+                generation,
+                &root_path,
+                &dir_path,
+                &existing,
+                home.as_deref(),
+            )
+            .unwrap_or_else(|| FolderListingReply {
+                generation,
+                root: root_path.to_string_lossy().into_owned(),
+                dir: dir_path.to_string_lossy().into_owned(),
+                entries: Vec::new(),
+                from_cache: false,
+                error: String::new(),
+            });
+            (true, serde_json::to_string(&reply).unwrap_or_default())
+        })
+    }
+
+    /// Clears the per-dialog RAM cache and invalidates in-flight folder loads.
+    pub(super) fn close_exclude_folder_picker(&self) {
+        with_session(FolderPickerSession::close);
+    }
+
+    /// Normalizes and deduplicates `candidates_json` against `existing_json`.
     pub(super) fn merge_exclude_folders(
         &self,
         existing_json: &QString,
@@ -405,7 +416,8 @@ impl qobject::KesticApp {
             serde_json::from_str(&candidates_json.to_string()).unwrap_or_default();
         let home = current_home_dir();
         let merged = merge_exclude_folders(&existing, &candidates, home.as_deref());
-        QString::from(&serde_json::to_string(&merged).unwrap_or_else(|_| "[]".to_string()))
+        let json = serde_json::to_string(&merged).unwrap_or_else(|_| "[]".to_string());
+        QString::from(&json)
     }
 }
 

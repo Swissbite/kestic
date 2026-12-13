@@ -6594,3 +6594,59 @@ msgstr "Nicht zugeordnete, verwaiste oder Backups anderer Rechner"
 #: gui/src/backup/BackupDetailPage.qml:418
 msgid "View last run"
 msgstr "Letzten Lauf anzeigen"
+
+#: gui/src/backup/BackupExcludesEditPage.qml
+msgid "Add folders to exclude"
+msgstr "Auszuschliessende Ordner hinzufügen"
+
+#: gui/src/shared/ExcludeFolderPickerDialog.qml
+msgid "Exclude %1 Folder"
+msgid_plural "Exclude %1 Folders"
+msgstr[0] "%1 Ordner ausschliessen"
+msgstr[1] "%1 Ordner ausschliessen"
+
+#: gui/src/shared/ExcludeFolderPickerDialog.qml
+msgid "Filter folders"
+msgstr "Ordner filtern"
+
+#: gui/src/shared/ExcludeFolderPickerDialog.qml
+msgid "Show hidden folders"
+msgstr "Versteckte Ordner anzeigen"
+
+#: gui/src/shared/ExcludeFolderPickerDialog.qml
+msgid "Already excluded"
+msgstr "Bereits ausgeschlossen"
+
+#: gui/src/shared/ExcludeFolderPickerDialog.qml
+msgid "Parent excluded"
+msgstr "Übergeordneter Ordner ausgeschlossen"
+
+#: gui/src/shared/ExcludeFolderPickerDialog.qml
+msgid "Select %1"
+msgstr "%1 auswählen"
+
+#: gui/src/shared/ExcludeFolderPickerDialog.qml
+msgid "No matching folders."
+msgstr "Keine passenden Ordner."
+
+#: gui/src/shared/ExcludeFolderPickerDialog.qml
+msgid "No subfolders."
+msgstr "Keine Unterordner."
+
+#: gui/src/shared/ExcludeFolderPickerDialog.qml
+msgid "No folders selected"
+msgstr "Keine Ordner ausgewählt"
+
+#: gui/src/shared/ExcludeFolderPickerDialog.qml
+msgid "%1 folder selected"
+msgid_plural "%1 folders selected"
+msgstr[0] "%1 Ordner ausgewählt"
+msgstr[1] "%1 Ordner ausgewählt"
+
+#: gui/src/backend/file_chooser.rs
+msgid "This folder is outside the backup source."
+msgstr "Dieser Ordner liegt ausserhalb der Backup-Quelle."
+
+#: gui/src/backend/file_chooser.rs
+msgid "Could not open folder: %1"
+msgstr "Ordner konnte nicht geöffnet werden: %1"

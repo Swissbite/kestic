@@ -117,7 +117,7 @@ WizardPage {
     property int wizardActionRequest: -1
     Component.onDestruction: {
         cancelSummaryDryRun();
-        cancelExcludeFolderChooser();
+        wizExcludeFolderPickerDialog.close();
         rootWindow.forgetPendingCall(wizardActionRequest);
     }
 
@@ -325,16 +325,9 @@ WizardPage {
 
     readonly property bool kitReady: kitActivationDone || (passphrase !== "" && backupKitSheet.kitText !== "" && backupKitSheet.stored)
 
-    function cancelExcludeFolderChooser() {
-        if (wizExcludeFolderChooserAnswer.waiting) {
-            page.appBackend.forgetDaemonCall(wizExcludeFolderChooserAnswer.pending);
-            wizExcludeFolderChooserAnswer.pending = 0;
-        }
-    }
-
     onCurrentStageChanged: {
         if (currentStage !== "summary") {
-            cancelExcludeFolderChooser();
+            wizExcludeFolderPickerDialog.close();
         }
         if (currentStage === "dest_security") {
             cancelSummaryDryRun();
@@ -1049,7 +1042,7 @@ WizardPage {
         title: Texts.label("exclude_rules")
         standardButtons: Kirigami.Dialog.Close
         onClosed: {
-            page.cancelExcludeFolderChooser();
+            wizExcludeFolderPickerDialog.close();
             if (page.currentStage === "summary") {
                 page.startSummaryDryRun();
             }
@@ -1094,10 +1087,10 @@ WizardPage {
                     text: Texts.label("add_folder_ellipsis")
                     Accessible.name: text
                     onClicked: {
-                        if (wizExcludeFolderChooserAnswer.waiting) return;
-                        wizExcludeFolderChooserAnswer.track(
-                            page.appBackend.chooseExcludeFolders(i18n("Exclude Folders"), page.sourcePath)
-                        );
+                        var existing = page.onboardingExcludes && page.onboardingExcludes.folders
+                            ? page.onboardingExcludes.folders
+                            : [];
+                        wizExcludeFolderPickerDialog.openPicker(page.sourcePath, existing);
                     }
                 }
 
@@ -1113,36 +1106,14 @@ WizardPage {
         }
     }
 
-    DaemonAnswer {
-        id: wizExcludeFolderChooserAnswer
-        objectName: "wizExcludeFolderChooserAnswer"
-        backend: page.appBackend
-        onAnswered: function(ok, result) {
-            if (!excludeFoldersDialog.opened || page.currentStage !== "summary") return;
-            var reply = ok ? page.rootWindow.parseJsonOr(result, null) : null;
-            if (reply && reply.outcome === "selected") {
-                page.addExcludedFolders(reply.folders || []);
-            } else if (!reply || reply.outcome === "fallback") {
-                excludeAddFolderDialog.currentFolder = page.appBackend.folderDialogStart(page.sourcePath);
-                excludeAddFolderDialog.open();
-            }
-        }
-    }
-
-    FolderDialog {
-        id: excludeAddFolderDialog
-        objectName: "wizExcludeAddFolderDialog"
-        title: i18n("Exclude Folder")
-        currentFolder: page.appBackend.folderDialogStart(page.sourcePath)
-        onAccepted: {
-            page.addExcludedFolderUrl(selectedFolder.toString());
-            wizExcludeAddFolderButton.forceActiveFocus(Qt.TabFocusReason);
-        }
-        onRejected: wizExcludeAddFolderButton.forceActiveFocus(Qt.TabFocusReason)
-        onVisibleChanged: {
-            if (!visible && excludeFoldersDialog.opened) {
-                wizExcludeAddFolderButton.forceActiveFocus(Qt.TabFocusReason);
-            }
+    ExcludeFolderPickerDialog {
+        id: wizExcludeFolderPickerDialog
+        objectName: "wizExcludeFolderPickerDialog"
+        rootWindow: page.rootWindow
+        appBackend: page.appBackend
+        returnFocusTarget: wizExcludeAddFolderButton
+        onFoldersSelected: function(rules) {
+            page.addExcludedFolders(rules);
         }
     }
 
