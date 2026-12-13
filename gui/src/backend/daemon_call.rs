@@ -204,6 +204,33 @@ fn run_on(lane: Lane, job: Job) {
 }
 
 impl qobject::KesticApp {
+    /// Runs `work` off the Qt thread on `lane` without connecting to the Kestic daemon, returning
+    /// the request id immediately and delivering `(ok, answer)` via `daemonCallDone`.
+    pub(super) fn run_background_request(
+        self: Pin<&mut Self>,
+        lane: Lane,
+        work: impl FnOnce() -> (bool, String) + Send + 'static,
+    ) -> i32 {
+        let request = NEXT_REQUEST.fetch_add(1, Ordering::SeqCst);
+        let qt = self.qt_thread();
+        run_on(
+            lane,
+            Box::new(move || {
+                let (ok, answer) = work();
+                let _ = qt.queue(move |app| {
+                    let forgotten = take_forgotten(request);
+                    let (done_ok, done_answer) = if forgotten {
+                        (false, String::new())
+                    } else {
+                        (ok, answer)
+                    };
+                    app.daemon_call_done(request, done_ok, QString::from(&done_answer));
+                });
+            }),
+        );
+        request
+    }
+
     /// Runs `call` with a client of the daemon on `lane`, off the Qt thread, then `then` with its
     /// result on the Qt thread; `Err` means there is no connection to the bus.
     pub(super) fn call_daemon<T: Send + 'static>(

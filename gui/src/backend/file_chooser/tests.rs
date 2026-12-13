@@ -1,0 +1,271 @@
+// SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Tests for the XDG Desktop Portal `FileChooser` client and exclude-folder deduplication.
+
+use super::*;
+use kestic_test_support::bus::PrivateDbusGuard;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use zbus::object_server::SignalEmitter;
+use zbus::{OwnedObjectPath, OwnedVariant, Variant, interface};
+
+#[derive(Default)]
+struct RecordedOpenFile {
+    calls: usize,
+    title: String,
+    directory: Option<bool>,
+    multiple: Option<bool>,
+    current_folder: Option<Vec<u8>>,
+}
+
+#[derive(Clone)]
+struct FakePortalConfig {
+    response_code: u32,
+    uris: Vec<String>,
+}
+
+struct FakePortalFileChooser {
+    config: FakePortalConfig,
+    req_path: OwnedObjectPath,
+    recorded: Arc<Mutex<RecordedOpenFile>>,
+}
+
+#[interface(name = "org.freedesktop.portal.FileChooser")]
+impl FakePortalFileChooser {
+    async fn open_file(
+        &self,
+        #[zbus(connection)] conn: &Connection,
+        _parent_window: &str,
+        title: &str,
+        options: HashMap<String, OwnedVariant>,
+    ) -> OwnedObjectPath {
+        {
+            let mut rec = self.recorded.lock().expect("lock recorded");
+            rec.calls += 1;
+            rec.title = title.to_string();
+            rec.directory = options
+                .get("directory")
+                .and_then(|v| bool::try_from(v).ok());
+            rec.multiple = options.get("multiple").and_then(|v| bool::try_from(v).ok());
+            rec.current_folder = options
+                .get("current_folder")
+                .and_then(|v| Vec::<u8>::try_from(v.clone()).ok());
+        }
+
+        let conn = conn.clone();
+        let req_path = self.req_path.clone();
+        let response_code = self.config.response_code;
+        let uris = self.config.uris.clone();
+        std::thread::spawn(move || {
+            zbus::block_on(async move {
+                let emitter = SignalEmitter::new(&conn, req_path.as_str()).expect("emitter");
+                let mut results: HashMap<String, Variant<'_>> = HashMap::new();
+                if response_code == 0 {
+                    results.insert("uris".to_string(), Variant::from(uris));
+                }
+                FakePortalRequest::response(&emitter, response_code, results)
+                    .await
+                    .expect("emit Response");
+            });
+        });
+
+        self.req_path.clone()
+    }
+}
+
+struct FakePortalRequest;
+
+#[interface(name = "org.freedesktop.portal.Request")]
+impl FakePortalRequest {
+    #[zbus(signal)]
+    async fn response(
+        emitter: &SignalEmitter<'_>,
+        response: u32,
+        results: HashMap<String, Variant<'_>>,
+    ) -> zbus::Result<()>;
+
+    fn close(&self) {}
+}
+
+struct FakePortalDesktopHandle {
+    _conn: Connection,
+    recorded: Arc<Mutex<RecordedOpenFile>>,
+}
+
+impl FakePortalDesktopHandle {
+    fn start(address: &str, config: FakePortalConfig) -> Self {
+        let recorded = Arc::new(Mutex::new(RecordedOpenFile::default()));
+        let req_path =
+            OwnedObjectPath::try_from("/org/freedesktop/portal/desktop/request/kestic/1")
+                .expect("req path");
+        let chooser = FakePortalFileChooser {
+            config,
+            req_path: req_path.clone(),
+            recorded: Arc::clone(&recorded),
+        };
+        let conn = zbus::block_on(async move {
+            zbus::connection::Builder::address(address)
+                .name("org.freedesktop.portal.Desktop")
+                .serve_at("/org/freedesktop/portal/desktop", chooser)
+                .serve_at(req_path, FakePortalRequest)
+                .build()
+                .await
+                .expect("build fake portal desktop")
+        });
+        Self {
+            _conn: conn,
+            recorded,
+        }
+    }
+}
+
+/// Issue #549 (a): portal `FileChooser.OpenFile` is called with `directory=true`,
+/// `multiple=true`, and `current_folder` set to the backup's source folder, and returns all
+/// selected local folders.
+#[test]
+fn issue_549_portal_multi_folder_selection_and_current_folder() {
+    let bus = PrivateDbusGuard::start();
+    let _portal = FakePortalDesktopHandle::start(
+        &bus.address,
+        FakePortalConfig {
+            response_code: 0,
+            uris: vec![
+                "file:///tmp/projects".to_string(),
+                "file:///tmp/cache%20dir".to_string(),
+            ],
+        },
+    );
+
+    let outcome = zbus::block_on(async {
+        let conn = zbus::connection::Builder::address(bus.address.as_str())
+            .build()
+            .await
+            .expect("client conn");
+        choose_folders_on_connection(
+            &conn,
+            "Choose Folders to Exclude",
+            Some("/home/alice/src"),
+            None,
+        )
+        .await
+    });
+
+    assert_eq!(
+        outcome,
+        PortalOutcome::Selected(vec![
+            "/tmp/projects".to_string(),
+            "/tmp/cache dir".to_string(),
+        ]),
+        "(a) returns all selected local folder paths"
+    );
+
+    let rec = _portal.recorded.lock().expect("lock");
+    assert_eq!(rec.calls, 1, "(a) OpenFile called once");
+    assert_eq!(
+        rec.title, "Choose Folders to Exclude",
+        "(a) title forwarded"
+    );
+    assert_eq!(rec.directory, Some(true), "(a) directory=true");
+    assert_eq!(rec.multiple, Some(true), "(a) multiple=true");
+    assert_eq!(
+        rec.current_folder.as_deref(),
+        Some(b"/home/alice/src\0".as_slice()),
+        "(a) current_folder is nul-terminated source folder"
+    );
+}
+
+/// Issue #549 (b): merging selected folders normalizes paths and deduplicates both within the
+/// selection and against existing excluded folders.
+#[test]
+fn issue_549_merge_exclude_folders_deduplicates_and_normalizes() {
+    let home = PathBuf::from("/home/alice");
+    let existing = vec!["$HOME/projects".to_string(), "/tmp/vms".to_string()];
+    let candidates = vec![
+        "/home/alice/projects".to_string(),
+        "/tmp/vms/".to_string(),
+        "/tmp/cache".to_string(),
+        "/tmp/cache".to_string(),
+    ];
+
+    let merged = merge_exclude_folders(&existing, &candidates, Some(&home));
+    assert_eq!(
+        merged,
+        vec![
+            "$HOME/projects".to_string(),
+            "/tmp/vms".to_string(),
+            "/tmp/cache".to_string(),
+        ],
+        "(b) deduplicated and normalized"
+    );
+}
+
+/// Issue #549 (c): user cancel (`response == 1`) returns `PortalOutcome::Cancelled` and never
+/// triggers the `FolderDialog` fallback.
+#[test]
+fn issue_549_portal_cancel_does_not_trigger_fallback() {
+    let bus = PrivateDbusGuard::start();
+    let _portal = FakePortalDesktopHandle::start(
+        &bus.address,
+        FakePortalConfig {
+            response_code: 1,
+            uris: vec![],
+        },
+    );
+
+    let outcome = zbus::block_on(async {
+        let conn = zbus::connection::Builder::address(bus.address.as_str())
+            .build()
+            .await
+            .expect("client conn");
+        choose_folders_on_connection(&conn, "Exclude Folders", None, None).await
+    });
+
+    assert_eq!(
+        outcome,
+        PortalOutcome::Cancelled,
+        "(c) response == 1 yields Cancelled, not Fallback"
+    );
+}
+
+/// Issue #549 (d): when no portal owns `org.freedesktop.portal.Desktop`, or when the portal
+/// returns an error response (`response == 2`), `choose_folders_on_connection` returns
+/// `PortalOutcome::Fallback`.
+#[test]
+fn issue_549_portal_unavailable_and_error_trigger_fallback() {
+    let empty_bus = PrivateDbusGuard::start();
+    let unavailable = zbus::block_on(async {
+        let conn = zbus::connection::Builder::address(empty_bus.address.as_str())
+            .build()
+            .await
+            .expect("client conn");
+        choose_folders_on_connection(&conn, "Exclude Folders", None, None).await
+    });
+    assert_eq!(
+        unavailable,
+        PortalOutcome::Fallback,
+        "(d) missing portal owner triggers Fallback"
+    );
+
+    let error_bus = PrivateDbusGuard::start();
+    let _portal = FakePortalDesktopHandle::start(
+        &error_bus.address,
+        FakePortalConfig {
+            response_code: 2,
+            uris: vec![],
+        },
+    );
+    let failed = zbus::block_on(async {
+        let conn = zbus::connection::Builder::address(error_bus.address.as_str())
+            .build()
+            .await
+            .expect("client conn");
+        choose_folders_on_connection(&conn, "Exclude Folders", None, None).await
+    });
+    assert_eq!(
+        failed,
+        PortalOutcome::Fallback,
+        "(d) response == 2 triggers Fallback"
+    );
+}

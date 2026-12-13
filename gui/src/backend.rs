@@ -597,6 +597,22 @@ pub(crate) mod qobject {
         fn normalize_exclude_folder(self: &KesticApp, folder_path: &QString) -> QString;
 
         #[qinvokable]
+        #[cxx_name = "chooseExcludeFolders"]
+        fn choose_exclude_folders(
+            self: Pin<&mut KesticApp>,
+            title: &QString,
+            current_folder: &QString,
+        ) -> i32;
+
+        #[qinvokable]
+        #[cxx_name = "mergeExcludeFolders"]
+        fn merge_exclude_folders(
+            self: &KesticApp,
+            existing_json: &QString,
+            candidates_json: &QString,
+        ) -> QString;
+
+        #[qinvokable]
         #[cxx_name = "startBackupDryRun"]
         fn start_backup_dry_run(
             self: Pin<&mut KesticApp>,
@@ -1089,6 +1105,7 @@ pub(crate) use daemon_call::finish_pending_calls;
 pub(crate) use daemon_call::{Lane, call_daemon_on, send_to_daemon};
 mod destinations;
 mod diagnostics;
+mod file_chooser;
 mod forms;
 mod handbook;
 mod previews;

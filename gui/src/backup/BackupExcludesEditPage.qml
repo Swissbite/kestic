@@ -132,6 +132,17 @@ EditorPage {
         }
     }
 
+    function addExcludeFolders(paths) {
+        if (!paths || paths.length === 0) return;
+        var merged = rootWindow.parseJsonOr(
+            appBackend.mergeExcludeFolders(JSON.stringify(folders), JSON.stringify(paths)),
+            null
+        );
+        if (merged) {
+            folders = merged;
+        }
+    }
+
     function removeExcludeFolder(idx) {
         if (idx >= 0 && idx < folders.length) {
             folders = folders.filter((_, i) => i !== idx);
@@ -230,9 +241,25 @@ EditorPage {
         }
     ]
 
+    DaemonAnswer {
+        id: excludeFolderChooserAnswer
+        backend: page.appBackend
+        onAnswered: function(ok, result) {
+            var reply = ok ? page.rootWindow.parseJsonOr(result, null) : null;
+            if (reply && reply.outcome === "selected") {
+                page.addExcludeFolders(reply.folders || []);
+            } else if (!reply || reply.outcome === "fallback") {
+                addFolderDialog.open();
+            }
+        }
+    }
+
     FolderDialog {
         id: addFolderDialog
         title: i18n("Choose Folder to Exclude")
+        currentFolder: page.appBackend.folderDialogStart(
+            page.initialData && page.initialData.sourcePath ? page.initialData.sourcePath : ""
+        )
         onAccepted: {
             var reply = page.rootWindow.parseJsonOr(
                 page.appBackend.localFolderFromUrl(selectedFolder.toString()),
@@ -312,7 +339,13 @@ EditorPage {
                 icon.name: "list-add-symbolic"
                 text: Texts.label("add_folder_ellipsis")
                 Accessible.name: i18n("Add folder to exclude")
-                onClicked: addFolderDialog.open()
+                enabled: !excludeFolderChooserAnswer.waiting
+                onClicked: excludeFolderChooserAnswer.track(
+                    page.appBackend.chooseExcludeFolders(
+                        i18n("Choose Folders to Exclude"),
+                        page.initialData && page.initialData.sourcePath ? page.initialData.sourcePath : ""
+                    )
+                )
             }
         }
 

@@ -294,6 +294,21 @@ WizardPage {
         }
     }
 
+    function addExcludedFolders(paths) {
+        if (!paths || paths.length === 0) return;
+        var base = onboardingExcludes ? Object.assign({}, onboardingExcludes) : { folders: [], lines: [], exclude_caches: true, exclude_trash: true, one_file_system: true };
+        var existing = base.folders ? base.folders.slice() : [];
+        var merged = page.rootWindow.parseJsonOr(
+            page.appBackend.mergeExcludeFolders(JSON.stringify(existing), JSON.stringify(paths)),
+            null
+        );
+        if (merged && merged.length !== existing.length) {
+            base.folders = merged;
+            onboardingExcludes = base;
+            excludesRevision += 1;
+        }
+    }
+
     function addExcludedFolderUrl(urlString) {
         var res = page.rootWindow.parseJsonOr(
             page.appBackend.localFolderFromUrl(urlString),
@@ -1063,7 +1078,10 @@ WizardPage {
                     icon.name: "folder-new-symbolic"
                     text: Texts.label("add_folder_ellipsis")
                     Accessible.name: text
-                    onClicked: excludeAddFolderDialog.open()
+                    enabled: !wizExcludeFolderChooserAnswer.waiting
+                    onClicked: wizExcludeFolderChooserAnswer.track(
+                        page.appBackend.chooseExcludeFolders(i18n("Exclude Folders"), page.sourcePath)
+                    )
                 }
 
                 Controls.Button {
@@ -1078,10 +1096,24 @@ WizardPage {
         }
     }
 
+    DaemonAnswer {
+        id: wizExcludeFolderChooserAnswer
+        backend: page.appBackend
+        onAnswered: function(ok, result) {
+            var reply = ok ? page.rootWindow.parseJsonOr(result, null) : null;
+            if (reply && reply.outcome === "selected") {
+                page.addExcludedFolders(reply.folders || []);
+            } else if (!reply || reply.outcome === "fallback") {
+                excludeAddFolderDialog.open();
+            }
+        }
+    }
+
     FolderDialog {
         id: excludeAddFolderDialog
         objectName: "wizExcludeAddFolderDialog"
         title: i18n("Exclude Folder")
+        currentFolder: page.appBackend.folderDialogStart(page.sourcePath)
         onAccepted: page.addExcludedFolderUrl(selectedFolder.toString())
     }
 
