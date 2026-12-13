@@ -124,7 +124,8 @@ Kirigami.ApplicationWindow {
     function findActionButton(item, act) { return focusManager.findActionButton(item, act); }
     function focusPageContent(pageItem, preferSelection) { focusManager.focusPageContent(pageItem, preferSelection); }
     function pushSubPageAtDepth(pageObj, targetDepth) { focusManager.pushSubPageAtDepth(pageObj, targetDepth); }
-    function popSubPage() { focusManager.popSubPage(); }
+    function popSubPage() { focusManager.popSubPage(false); }
+    function popSubPageWithoutFocusRestore() { focusManager.popSubPage(true); }
     function replaceRootPage(pageObj) { focusManager.replaceRootPage(pageObj); }
 
     // Daemon calls that QML waits for: request id → what to do with the answer.

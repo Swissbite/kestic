@@ -541,17 +541,21 @@ QtObject {
         focusPageContent(pageObj);
     }
 
-    function popSubPage() {
+    function popSubPage(skipFocusRestore) {
         if (pageStack.depth <= 1) return;
         if (rootWindow.lockedPageFrom(pageStack.depth - 1) !== null) return;
         var targetDepth = pageStack.depth - 1;
-        var restoreItem = takeSavedFocusForDepth(targetDepth);
+        var restoreItem = skipFocusRestore ? null : takeSavedFocusForDepth(targetDepth);
         pendingRestoreFocusItem = restoreItem;
         removeTopPageFromStack();
         if (pageStack.depth > 0) {
             pageStack.currentIndex = pageStack.depth - 1;
         }
         updatePageStackViewportAndFocusability();
+        if (skipFocusRestore) {
+            focusRestoreTimer.stop();
+            return;
+        }
         Qt.callLater(function() {
             updatePageStackViewportAndFocusability();
             if (restoreItem && restoreItem.visible && restoreItem.enabled) {
