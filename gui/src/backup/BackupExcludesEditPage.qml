@@ -99,11 +99,23 @@ EditorPage {
         }
     }
 
-    Component.onCompleted: reloadFromDaemon()
-    Component.onDestruction: {
+    function cancelExcludeFolderChooser() {
         if (excludeFolderChooserAnswer.waiting) {
             page.appBackend.forgetDaemonCall(excludeFolderChooserAnswer.pending);
             excludeFolderChooserAnswer.pending = 0;
+        }
+    }
+
+    Component.onCompleted: reloadFromDaemon()
+    Component.onDestruction: cancelExcludeFolderChooser()
+
+    Connections {
+        target: page.rootWindow.pageStack
+        function onDepthChanged() {
+            var stack = page.rootWindow.pageStack;
+            if (!stack || stack.depth === 0 || stack.get(stack.depth - 1) !== page) {
+                page.cancelExcludeFolderChooser();
+            }
         }
     }
 
@@ -247,13 +259,16 @@ EditorPage {
         objectName: "excludeFolderChooserAnswer"
         backend: page.appBackend
         onAnswered: function(ok, result) {
-            if (page.saving || enableExpertModeDialog.opened) return;
+            if (page.saving || page.rootWindow.hasOpenModalDialog() || page.appBackend.hasOpenModalPopup()) return;
             var stack = page.rootWindow.pageStack;
             if (!stack || stack.depth === 0 || stack.get(stack.depth - 1) !== page) return;
             var reply = ok ? page.rootWindow.parseJsonOr(result, null) : null;
             if (reply && reply.outcome === "selected") {
                 page.addExcludeFolders(reply.folders || []);
             } else if (!reply || reply.outcome === "fallback") {
+                addFolderDialog.currentFolder = page.appBackend.folderDialogStart(
+                    page.initialData && page.initialData.sourcePath ? page.initialData.sourcePath : ""
+                );
                 addFolderDialog.open();
             }
         }

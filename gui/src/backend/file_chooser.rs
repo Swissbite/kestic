@@ -19,6 +19,7 @@ use std::sync::{Arc, Mutex};
 use std::task::{Poll, Waker};
 use zbus::export::ordered_stream::{self, OrderedStreamExt};
 use zbus::message::Type as MessageType;
+use zbus::names::BusName;
 use zbus::{Connection, MatchRule, MessageStream, OwnedObjectPath, OwnedVariant, Variant};
 
 const PORTAL_BUS_NAME: &str = "org.freedesktop.portal.Desktop";
@@ -162,6 +163,16 @@ fn is_portal_owner_lost(msg: &zbus::Message) -> bool {
     name == PORTAL_BUS_NAME && new_owner.is_empty()
 }
 
+async fn portal_has_owner(conn: &Connection) -> bool {
+    let Ok(dbus) = zbus::fdo::DBusProxy::new(conn).await else {
+        return false;
+    };
+    let Ok(bus_name) = BusName::try_from(PORTAL_BUS_NAME) else {
+        return false;
+    };
+    matches!(dbus.name_has_owner(bus_name).await, Ok(true))
+}
+
 async fn close_portal_request(conn: &Connection, req_path: &OwnedObjectPath) {
     if let Ok(proxy) = PortalRequestProxy::builder(conn)
         .path(req_path.as_str())
@@ -207,9 +218,6 @@ pub(crate) async fn choose_folders_on_connection(
     let Ok(resp_stream) = MessageStream::for_match_rule(resp_rule, conn, None).await else {
         return PortalOutcome::Fallback;
     };
-    let Ok(owner_stream) = MessageStream::for_match_rule(owner_rule, conn, None).await else {
-        return PortalOutcome::Fallback;
-    };
 
     let Ok(proxy) = FileChooserProxy::new(conn).await else {
         return PortalOutcome::Fallback;
@@ -241,7 +249,31 @@ pub(crate) async fn choose_folders_on_connection(
         return PortalOutcome::Cancelled;
     }
 
+    let Ok(owner_stream) = MessageStream::for_match_rule(owner_rule, conn, None).await else {
+        return PortalOutcome::Fallback;
+    };
     let mut messages = ordered_stream::join(resp_stream, owner_stream);
+    if !portal_has_owner(conn).await {
+        while let Some(msg) = poll_fn(|cx| {
+            let mut next_fut = pin!(messages.next());
+            match next_fut.as_mut().poll(cx) {
+                Poll::Ready(item) => Poll::Ready(item),
+                Poll::Pending => Poll::Ready(None),
+            }
+        })
+        .await
+        {
+            if let Ok(msg) = msg
+                && msg.header().path() == Some(&req_path.as_ref())
+                && let Ok((code, results)) = msg
+                    .body()
+                    .deserialize::<(u32, HashMap<String, OwnedVariant>)>()
+            {
+                return parse_portal_response(code, &results, home_dir);
+            }
+        }
+        return PortalOutcome::Fallback;
+    }
 
     loop {
         let next_msg = {

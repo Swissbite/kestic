@@ -1113,6 +1113,7 @@ WizardPage {
 
     DaemonAnswer {
         id: wizExcludeFolderChooserAnswer
+        objectName: "wizExcludeFolderChooserAnswer"
         backend: page.appBackend
         onAnswered: function(ok, result) {
             if (!excludeFoldersDialog.opened || page.currentStage !== "summary") return;
@@ -1120,6 +1121,7 @@ WizardPage {
             if (reply && reply.outcome === "selected") {
                 page.addExcludedFolders(reply.folders || []);
             } else if (!reply || reply.outcome === "fallback") {
+                excludeAddFolderDialog.currentFolder = page.appBackend.folderDialogStart(page.sourcePath);
                 excludeAddFolderDialog.open();
             }
         }

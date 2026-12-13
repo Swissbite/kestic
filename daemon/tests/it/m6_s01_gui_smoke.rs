@@ -555,3 +555,178 @@ fn ac_m6_01_16_source_step_excludes_own_and_warns_other_repo_gui_smoke() {
         },
     );
 }
+
+#[derive(Default)]
+struct WizPortalState {
+    calls: usize,
+    first_directory: Option<bool>,
+    first_multiple: Option<bool>,
+    first_current_folder: Option<Vec<u8>>,
+}
+
+struct FakeWizPortalChooser {
+    state: std::sync::Arc<std::sync::Mutex<WizPortalState>>,
+    req_path: zbus::OwnedObjectPath,
+}
+
+#[zbus::interface(name = "org.freedesktop.portal.FileChooser")]
+impl FakeWizPortalChooser {
+    async fn open_file(
+        &self,
+        #[zbus(connection)] conn: &zbus::Connection,
+        _parent_window: &str,
+        _title: &str,
+        options: std::collections::HashMap<String, zbus::OwnedVariant>,
+    ) -> zbus::OwnedObjectPath {
+        let call_index = {
+            let mut st = self.state.lock().expect("lock portal state");
+            st.calls += 1;
+            if st.calls == 1 {
+                st.first_directory = options
+                    .get("directory")
+                    .and_then(|v| bool::try_from(v).ok());
+                st.first_multiple = options.get("multiple").and_then(|v| bool::try_from(v).ok());
+                st.first_current_folder = options
+                    .get("current_folder")
+                    .and_then(|v| Vec::<u8>::try_from(v.clone()).ok());
+            }
+            st.calls
+        };
+        let conn = conn.clone();
+        let req_path = self.req_path.clone();
+        std::thread::spawn(move || {
+            zbus::block_on(async move {
+                let emitter = zbus::object_server::SignalEmitter::new(&conn, req_path.as_str())
+                    .expect("emitter");
+                let mut results: std::collections::HashMap<String, zbus::Variant<'_>> =
+                    std::collections::HashMap::new();
+                let code = match call_index {
+                    1 => {
+                        results.insert(
+                            "uris".to_string(),
+                            zbus::Variant::from(vec![
+                                "file:///tmp/wiz-portal-a".to_string(),
+                                "file:///tmp/wiz-portal-b".to_string(),
+                            ]),
+                        );
+                        0
+                    }
+                    2 => 1,
+                    _ => 2,
+                };
+                FakeWizPortalRequest::response(&emitter, code, results)
+                    .await
+                    .expect("emit Response");
+            });
+        });
+        self.req_path.clone()
+    }
+}
+
+struct FakeWizPortalRequest;
+
+#[zbus::interface(name = "org.freedesktop.portal.Request")]
+impl FakeWizPortalRequest {
+    #[zbus(signal)]
+    async fn response(
+        emitter: &zbus::object_server::SignalEmitter<'_>,
+        response: u32,
+        results: std::collections::HashMap<String, zbus::Variant<'_>>,
+    ) -> zbus::Result<()>;
+
+    fn close(&self) {}
+}
+
+/// Issue #549: `NewBackupWizard` portal multi-select (`response == 0`), cancel-without-fallback
+/// (`response == 1`), and error fallback (`response == 2`) through `wizExcludeAddFolderButton`
+/// and `wizExcludeFolderChooserAnswer`.
+#[test]
+fn issue_549_wizard_portal_excludes_gui_smoke() {
+    run_isolated_test(
+        "issue_549_wizard_portal_excludes_gui_smoke",
+        "KESTIC_M6_S01_WIZ_PORTAL_INNER",
+        |root| {
+            let home = root.join("home");
+            let xdg_cfg = root.join("xdg-config");
+            let repo = root.join("repo");
+            fs::create_dir_all(home.join("Downloads")).expect("Downloads");
+            fs::create_dir_all(&xdg_cfg).expect("xdg_cfg");
+            fs::create_dir_all(&repo).expect("repo");
+            fs::write(
+                xdg_cfg.join("user-dirs.dirs"),
+                "XDG_DOWNLOAD_DIR=\"$HOME/Downloads\"\n",
+            )
+            .expect("user-dirs.dirs");
+
+            let _fakes = StdFakes::start();
+            let portal_state =
+                std::sync::Arc::new(std::sync::Mutex::new(WizPortalState::default()));
+            let req_path =
+                zbus::OwnedObjectPath::try_from("/org/freedesktop/portal/desktop/request/kestic/1")
+                    .expect("req path");
+            let chooser = FakeWizPortalChooser {
+                state: std::sync::Arc::clone(&portal_state),
+                req_path: req_path.clone(),
+            };
+            let _portal_conn = zbus::block_on(async move {
+                let conn = zbus::Connection::session().await.expect("session");
+                conn.object_server()
+                    .at("/org/freedesktop/portal/desktop", chooser)
+                    .await
+                    .expect("serve chooser");
+                conn.object_server()
+                    .at(req_path, FakeWizPortalRequest)
+                    .await
+                    .expect("serve request");
+                conn.request_name("org.freedesktop.portal.Desktop")
+                    .await
+                    .expect("request portal name");
+                conn
+            });
+
+            let rig = M3Rig::start_on(
+                root,
+                &latest_variant(),
+                "",
+                KESTIC_BUS_NAME,
+                datetime!(2026-12-05 10:00:00 UTC),
+                |o| o.enable_scheduler = false,
+            );
+            let home_str = home.to_string_lossy().into_owned();
+            let cfg_str = xdg_cfg.to_string_lossy().into_owned();
+            let repo_str = repo.to_string_lossy().into_owned();
+            let pw = strong_password();
+
+            smoke(
+                root,
+                "m6-kit-s01-ux-refinements",
+                ("wide", "en"),
+                &[
+                    ("HOME", &home_str),
+                    ("XDG_CONFIG_HOME", &cfg_str),
+                    ("KESTIC_SMOKE_DEST_NAME", "Wizard Portal Vault"),
+                    ("KESTIC_SMOKE_FOLDER", &repo_str),
+                    ("KESTIC_SMOKE_NEW_PASSWORD", &pw),
+                    ("KESTIC_SMOKE_WIZ_PORTAL", "1"),
+                ],
+            );
+
+            rig.daemon.stop();
+
+            let st = portal_state.lock().expect("lock portal state");
+            assert_eq!(
+                st.calls, 3,
+                "expected 3 portal calls (select, cancel, error)"
+            );
+            assert_eq!(st.first_directory, Some(true), "directory=true");
+            assert_eq!(st.first_multiple, Some(true), "multiple=true");
+            let mut expected_folder = home_str.as_bytes().to_vec();
+            expected_folder.push(0);
+            assert_eq!(
+                st.first_current_folder.as_deref(),
+                Some(expected_folder.as_slice()),
+                "current_folder set to wizard sourcePath ($HOME)"
+            );
+        },
+    );
+}
