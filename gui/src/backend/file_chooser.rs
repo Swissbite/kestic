@@ -50,29 +50,31 @@ pub(crate) struct FolderListingReply {
 }
 
 fn expand_home_prefix(raw: &str, home_dir: Option<&Path>) -> PathBuf {
-    let trimmed = raw.trim();
     if let Some(home) = home_dir {
-        if trimmed == "$HOME" || trimmed == "~" {
+        if raw == "$HOME" || raw == "~" {
             return normalize_lexical_path(home);
         }
-        if let Some(rel) = trimmed
+        if let Some(rel) = raw
             .strip_prefix("$HOME/")
-            .or_else(|| trimmed.strip_prefix("~/"))
+            .or_else(|| raw.strip_prefix("~/"))
         {
             return normalize_lexical_path(&home.join(rel));
         }
     }
-    normalize_lexical_path(Path::new(trimmed))
+    normalize_lexical_path(Path::new(raw))
 }
 
 /// Resolves the scoped root directory for the exclude picker from `source_path`,
-/// falling back to the nearest existing ancestor directory or `home_dir`.
+/// falling back to the nearest existing non-root ancestor directory or `home_dir`.
 pub(crate) fn resolve_picker_root(source_path: &str, home_dir: Option<&Path>) -> PathBuf {
     let trimmed = source_path.trim();
     if !trimmed.is_empty() {
         let candidate = expand_home_prefix(trimmed, home_dir);
+        if candidate == Path::new("/") {
+            return PathBuf::from("/");
+        }
         if candidate.is_absolute() {
-            for ancestor in candidate.ancestors() {
+            for ancestor in candidate.ancestors().take_while(|p| *p != Path::new("/")) {
                 if ancestor.is_dir() {
                     return normalize_lexical_path(ancestor);
                 }
@@ -107,11 +109,10 @@ pub(crate) fn classify_exclude_status(
     existing_rules: &[String],
     home_dir: Option<&Path>,
 ) -> ExcludeStatus {
-    let norm_rule = normalize_folder_rule(rule, home_dir);
-    if norm_rule.is_empty() {
+    if rule.is_empty() {
         return ExcludeStatus::Available;
     }
-    let expanded_rule = expand_home_prefix(&norm_rule, home_dir);
+    let expanded_rule = expand_home_prefix(rule, home_dir);
     let mut parent_excluded = false;
 
     for existing in existing_rules {
@@ -120,11 +121,11 @@ pub(crate) fn classify_exclude_status(
             continue;
         }
         let norm_existing = normalize_folder_rule(trimmed, home_dir);
-        if norm_existing == norm_rule {
+        let expanded_existing = expand_home_prefix(&norm_existing, home_dir);
+        if expanded_rule == expanded_existing {
             return ExcludeStatus::AlreadyExcluded;
         }
-        let expanded_existing = expand_home_prefix(&norm_existing, home_dir);
-        if expanded_rule != expanded_existing && expanded_rule.starts_with(&expanded_existing) {
+        if expanded_rule.starts_with(&expanded_existing) {
             parent_excluded = true;
         }
     }
@@ -134,6 +135,25 @@ pub(crate) fn classify_exclude_status(
     } else {
         ExcludeStatus::Available
     }
+}
+
+fn dir_escapes_via_symlink(norm_root: &Path, norm_dir: &Path) -> bool {
+    if let Ok(rel) = norm_dir.strip_prefix(norm_root) {
+        let mut acc = norm_root.to_path_buf();
+        for comp in rel.components() {
+            acc.push(comp);
+            if fs::symlink_metadata(&acc).is_ok_and(|m| m.file_type().is_symlink()) {
+                return true;
+            }
+        }
+    }
+    if let (Ok(canon_root), Ok(canon_dir)) =
+        (fs::canonicalize(norm_root), fs::canonicalize(norm_dir))
+        && !canon_dir.starts_with(&canon_root)
+    {
+        return true;
+    }
+    false
 }
 
 fn is_real_directory(entry: &fs::DirEntry) -> bool {
@@ -162,10 +182,15 @@ pub(crate) fn list_subfolders_one_level(
     if !is_within_picker_root(root, dir) {
         return Err(i18n("This folder is outside the backup source.").to_string());
     }
+    let norm_root = normalize_lexical_path(root);
     let norm_dir = normalize_lexical_path(dir);
+    if dir_escapes_via_symlink(&norm_root, &norm_dir) {
+        return Err(i18n("This folder is outside the backup source.").to_string());
+    }
     let read_dir = fs::read_dir(&norm_dir)
         .map_err(|err| i18n("Could not open folder: %1").subs(&[&err.to_string()]))?;
 
+    let parent_rule = normalize_folder_rule(&norm_dir.to_string_lossy(), home_dir);
     let mut entries = Vec::new();
     for item in read_dir {
         let Ok(entry) = item else {
@@ -174,10 +199,19 @@ pub(crate) fn list_subfolders_one_level(
         if !is_real_directory(&entry) {
             continue;
         }
-        let name = entry.file_name().to_string_lossy().into_owned();
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        if name.contains(['\n', '\r', '\0']) {
+            continue;
+        }
         let path_buf = entry.path();
         let path_str = path_buf.to_string_lossy().into_owned();
-        let rule = normalize_folder_rule(&path_str, home_dir);
+        let rule = if parent_rule == "/" {
+            format!("/{name}")
+        } else {
+            format!("{parent_rule}/{name}")
+        };
         entries.push(FolderPickerEntry {
             is_hidden: name.starts_with('.'),
             name,
@@ -187,12 +221,7 @@ pub(crate) fn list_subfolders_one_level(
         });
     }
 
-    entries.sort_by(|a, b| {
-        a.name
-            .to_lowercase()
-            .cmp(&b.name.to_lowercase())
-            .then_with(|| a.name.cmp(&b.name))
-    });
+    entries.sort_by_cached_key(|entry| (entry.name.to_lowercase(), entry.name.clone()));
     Ok(entries)
 }
 
@@ -277,6 +306,7 @@ pub(crate) fn fetch_picker_dir(
 ) -> Option<FolderListingReply> {
     let norm_root = normalize_lexical_path(root);
     let norm_dir = normalize_lexical_path(dir);
+    let raw_within_root = is_within_picker_root(root, dir);
 
     {
         let mut guard = session_mutex.lock_unpoisoned();
@@ -284,7 +314,8 @@ pub(crate) fn fetch_picker_dir(
         if generation < session.latest_generation {
             return None;
         }
-        if is_within_picker_root(&norm_root, &norm_dir)
+        if raw_within_root
+            && !dir_escapes_via_symlink(&norm_root, &norm_dir)
             && let Some(cached) = session.cached_entries(&norm_dir)
         {
             return Some(FolderListingReply {
@@ -298,7 +329,11 @@ pub(crate) fn fetch_picker_dir(
         }
     }
 
-    let listing = list_subfolders_one_level(&norm_root, &norm_dir, home_dir);
+    let listing = if raw_within_root {
+        list_subfolders_one_level(&norm_root, &norm_dir, home_dir)
+    } else {
+        Err(i18n("This folder is outside the backup source.").to_string())
+    };
 
     let mut guard = session_mutex.lock_unpoisoned();
     let session = guard.get_or_insert_with(FolderPickerSession::new);
@@ -344,22 +379,16 @@ impl qobject::KesticApp {
         self.run_background_answer(Lane::Alone, move || {
             let home = current_home_dir();
             let root = resolve_picker_root(&source, home.as_deref());
-            let reply = fetch_picker_dir(
+            let Some(reply) = fetch_picker_dir(
                 &PICKER_SESSION,
                 generation,
                 &root,
                 &root,
                 &existing,
                 home.as_deref(),
-            )
-            .unwrap_or_else(|| FolderListingReply {
-                generation,
-                root: root.to_string_lossy().into_owned(),
-                dir: root.to_string_lossy().into_owned(),
-                entries: Vec::new(),
-                from_cache: false,
-                error: String::new(),
-            });
+            ) else {
+                return (false, String::new());
+            };
             (true, serde_json::to_string(&reply).unwrap_or_default())
         })
     }
@@ -379,22 +408,16 @@ impl qobject::KesticApp {
         let generation = with_session(FolderPickerSession::next_generation);
         self.run_background_answer(Lane::Alone, move || {
             let home = current_home_dir();
-            let reply = fetch_picker_dir(
+            let Some(reply) = fetch_picker_dir(
                 &PICKER_SESSION,
                 generation,
                 &root_path,
                 &dir_path,
                 &existing,
                 home.as_deref(),
-            )
-            .unwrap_or_else(|| FolderListingReply {
-                generation,
-                root: root_path.to_string_lossy().into_owned(),
-                dir: dir_path.to_string_lossy().into_owned(),
-                entries: Vec::new(),
-                from_cache: false,
-                error: String::new(),
-            });
+            ) else {
+                return (false, String::new());
+            };
             (true, serde_json::to_string(&reply).unwrap_or_default())
         })
     }

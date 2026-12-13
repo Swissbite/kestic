@@ -491,41 +491,45 @@ int s01_ux_refinements_checks(QQuickWindow* w, const QString& lang, const QStrin
         "AC-M6-01-14(b): non-local URL rejected");
     QQuickItem* wiz_add_btn = lookup(w, "wizExcludeAddFolderButton");
     if (qEnvironmentVariable("KESTIC_SMOKE_WIZ_PICKER") == QLatin1String("1")) {
-        CHECK(54931, wiz_add_btn != nullptr, "Issue #549: wizExcludeAddFolderButton present");
-        CHECK(54932, click_ui_item(w, wiz_add_btn, "Open exclude folder picker"),
-            "Issue #549: click wizExcludeAddFolderButton");
-        CHECK(54933, wait_until([&] {
+        CHECK(54951, wiz_add_btn != nullptr, "AC-M8-549-4: wizExcludeAddFolderButton present");
+        CHECK(54952, click_ui_item(w, wiz_add_btn, "Open exclude folder picker"),
+            "AC-M8-549-4: click wizExcludeAddFolderButton");
+        CHECK(54953, wait_until([&] {
             return picker_dlg->property("opened").toBool() && !picker_dlg->property("loading").toBool();
-        }, 3000), "Issue #549: wizExcludeFolderPickerDialog opens and loads");
+        }, 3000), "AC-M8-549-4: wizExcludeFolderPickerDialog opens and loads");
         QQuickItem* projects_row = lookup(w, "excludePickerRow_1");
-        CHECK(54934, projects_row && click_ui_item(w, projects_row, "Enter Projects folder"),
-            "Issue #549: navigate into Projects subfolder");
-        CHECK(54935, wait_until([&] {
+        CHECK(54954, projects_row != nullptr, "AC-M8-549-4: Projects folder row present");
+        projects_row->forceActiveFocus(Qt::TabFocusReason);
+        send_key(w, Qt::Key_Return);
+        CHECK(54955, wait_until([&] {
             return !picker_dlg->property("loading").toBool()
                 && picker_dlg->property("breadcrumbs").toList().size() == 2;
-        }, 2000), "Issue #549: subfolder loads in wizard picker");
-        QQuickItem* chk0 = lookup(w, "excludePickerCheck_0");
-        CHECK(54936, chk0 && click_ui_item(w, chk0, "Select subfolder"),
-            "Issue #549: check subfolder in wizard picker");
-        CHECK(54937, wait_until([&] { return picker_dlg->property("selectedCount").toInt() == 1; }, 1000),
-            "Issue #549: selectedCount increments to 1");
-        QMetaObject::invokeMethod(picker_dlg, "navigateUp");
-        CHECK(54938, wait_until([&] {
+        }, 2000), "AC-M8-549-4: subfolder loads in wizard picker via Return");
+        QQuickItem* sub_row = lookup(w, "excludePickerRow_0");
+        CHECK(54956, sub_row != nullptr, "AC-M8-549-4: subfolder row present in wizard picker");
+        sub_row->forceActiveFocus(Qt::TabFocusReason);
+        send_key(w, Qt::Key_Space);
+        CHECK(54957, wait_until([&] { return picker_dlg->property("selectedCount").toInt() == 1; }, 1000),
+            "AC-M8-549-4: Space increments selectedCount to 1");
+        send_key(w, Qt::Key_Backspace);
+        CHECK(54958, wait_until([&] {
             return !picker_dlg->property("loading").toBool()
                 && picker_dlg->property("breadcrumbs").toList().size() == 1;
-        }, 2000), "Issue #549: navigateUp returns to root");
+        }, 2000), "AC-M8-549-4: Backspace returns to root");
         QObject* confirm_act = lookup<QObject>(w, "excludePickerConfirmAction");
-        CHECK(54939, confirm_act && confirm_act->property("enabled").toBool(),
-            "Issue #549: excludePickerConfirmAction enabled");
-        CHECK(54940, QMetaObject::invokeMethod(confirm_act, "trigger"),
-            "Issue #549: confirm wizard exclude picker");
-        CHECK(54941, wait_until([&] { return !picker_dlg->property("opened").toBool(); }, 3000),
-            "Issue #549: wizExcludeFolderPickerDialog closes");
-        CHECK(54942, wait_until([&] { return list->property("count").toInt() == count_before + 1; }, 2000),
-            "Issue #549: wizard exclude list includes selected subfolder");
+        CHECK(54959, confirm_act && confirm_act->property("enabled").toBool(),
+            "AC-M8-549-4: excludePickerConfirmAction enabled");
+        CHECK(54960, QMetaObject::invokeMethod(confirm_act, "trigger"),
+            "AC-M8-549-4: confirm wizard exclude picker");
+        CHECK(54961, wait_until([&] { return !picker_dlg->property("opened").toBool(); }, 3000),
+            "AC-M8-549-4: wizExcludeFolderPickerDialog closes");
+        CHECK(54962, wait_until([&] { return list->property("count").toInt() == count_before + 1; }, 2000),
+            "AC-M8-549-4: wizard exclude list includes selected subfolder");
+        CHECK(54963, wait_until([&] { return w->activeFocusItem() == wiz_add_btn; }, 1000),
+            "AC-M8-549-4(c): focus returns to wizExcludeAddFolderButton");
         settle(w);
         if (!out_path.isEmpty()) {
-            CHECK(54943, save_screenshot(w, out_path), "wizard exclude picker screenshot");
+            CHECK(54964, save_screenshot(w, out_path), "wizard exclude picker screenshot");
         }
         return 0;
     }

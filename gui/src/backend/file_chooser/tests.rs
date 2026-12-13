@@ -8,9 +8,11 @@ use super::{
     fetch_picker_dir, is_within_picker_root, list_subfolders_one_level, resolve_picker_root,
 };
 use kestic_core::excludes::merge_exclude_folders;
+use std::ffi::OsString;
 use std::fs;
+use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::{PermissionsExt, symlink};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -37,6 +39,8 @@ fn tempdir() -> Result<TempDir, std::io::Error> {
     Ok(TempDir(path))
 }
 
+/// AC-M8-549-1 (b), AC-M8-549-4: 1-level `read_dir` skips files, symlinks, non-UTF-8 and
+/// newline names, does not recurse, and sorts case-insensitively.
 #[test]
 fn issue_549_one_level_listing_skips_files_and_symlinks() {
     let dir = tempdir().expect("tempdir");
@@ -45,6 +49,9 @@ fn issue_549_one_level_listing_skips_files_and_symlinks() {
     fs::create_dir(root.join("Alpha")).expect("mkdir Alpha");
     fs::create_dir(root.join(".cache")).expect("mkdir .cache");
     fs::create_dir(root.join("Alpha/nested_only")).expect("mkdir nested");
+    fs::create_dir(root.join("bad\ndir")).expect("mkdir newline dir");
+    fs::create_dir(root.join(OsString::from_vec(b"bad\xffdir".to_vec())))
+        .expect("mkdir non-utf8 dir");
     fs::write(root.join("file.txt"), b"hello").expect("write file");
     symlink(root.join("Alpha"), root.join("link_to_alpha")).expect("symlink");
 
@@ -57,12 +64,17 @@ fn issue_549_one_level_listing_skips_files_and_symlinks() {
     assert_eq!(entries[2].rule, "$HOME/zebra");
 }
 
+/// AC-M8-549-1 (a), (b): root resolution falls back to nearest existing non-root ancestor or
+/// `$HOME`, and rejects `..` traversal, outside-root paths, and symlink escapes.
 #[test]
 fn issue_549_root_containment_rejects_escape_and_resolves_fallback() {
     let dir = tempdir().expect("tempdir");
     let home = dir.path().join("home");
     let source = home.join("Projects");
+    let outside = dir.path().join("outside");
     fs::create_dir_all(&source).expect("mkdir source");
+    fs::create_dir_all(&outside).expect("mkdir outside");
+    symlink(&outside, source.join("escape")).expect("symlink escape");
 
     assert_eq!(
         resolve_picker_root(&source.to_string_lossy(), Some(&home)),
@@ -72,6 +84,11 @@ fn issue_549_root_containment_rejects_escape_and_resolves_fallback() {
         resolve_picker_root(&source.join("missing/sub").to_string_lossy(), Some(&home)),
         source
     );
+    assert_eq!(
+        resolve_picker_root("/nonexistent-top-xyz-549/sub", Some(&home)),
+        home
+    );
+    assert_eq!(resolve_picker_root("/", Some(&home)), Path::new("/"));
     assert_eq!(resolve_picker_root("", Some(&home)), home);
 
     assert!(is_within_picker_root(&source, &source));
@@ -84,8 +101,12 @@ fn issue_549_root_containment_rejects_escape_and_resolves_fallback() {
 
     let err = list_subfolders_one_level(&source, &home, Some(&home)).expect_err("outside root");
     assert!(!err.is_empty());
+    let sym_err =
+        list_subfolders_one_level(&source, &source.join("escape"), Some(&home)).expect_err("sym");
+    assert!(!sym_err.is_empty());
 }
 
+/// AC-M8-549-1 (c): unreadable directories return a calm error without crashing.
 #[test]
 fn issue_549_unreadable_dir_returns_calm_error() {
     let dir = tempdir().expect("tempdir");
@@ -97,17 +118,19 @@ fn issue_549_unreadable_dir_returns_calm_error() {
     let result = list_subfolders_one_level(root, &locked, Some(root));
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).expect("restore perms");
 
-    // When running as non-root, read_dir fails calmly with a non-empty message.
     let err = result.expect_err("unreadable dir should return calm error");
     assert!(!err.is_empty());
 }
 
+/// AC-M8-549-3 (a): classifies `AlreadyExcluded`, `ParentExcluded`, and `Available`, preserving
+/// trailing-space folder names as distinct from trimmed rules.
 #[test]
 fn issue_549_classify_already_and_parent_excluded() {
     let home = PathBuf::from("/home/testuser");
     let existing = vec![
         "$HOME/Projects".to_string(),
         "/var/cache/custom".to_string(),
+        "$HOME/foo".to_string(),
     ];
 
     assert_eq!(
@@ -130,8 +153,21 @@ fn issue_549_classify_already_and_parent_excluded() {
         classify_exclude_status("$HOME/Documents", &existing, Some(&home)),
         ExcludeStatus::Available
     );
+    assert_eq!(
+        classify_exclude_status("$HOME/foo ", &existing, Some(&home)),
+        ExcludeStatus::Available
+    );
+
+    let dir = tempdir().expect("tempdir");
+    let root = dir.path();
+    fs::create_dir(root.join("foo ")).expect("mkdir trailing space");
+    let entries = list_subfolders_one_level(root, root, Some(root)).expect("list");
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].rule, "$HOME/foo ");
 }
 
+/// AC-M8-549-2 (a): RAM session cache serves repeated folder visits without disk I/O and clears
+/// on close.
 #[test]
 fn issue_549_ram_cache_hits_and_clears_on_close() {
     let dir = tempdir().expect("tempdir");
@@ -168,6 +204,7 @@ fn issue_549_ram_cache_hits_and_clears_on_close() {
     assert_eq!(third.entries.len(), 2);
 }
 
+/// AC-M8-549-2 (b): monotonic generation counter discards stale async replies.
 #[test]
 fn issue_549_generation_discards_stale_reply() {
     let dir = tempdir().expect("tempdir");
@@ -206,6 +243,8 @@ fn issue_549_generation_discards_stale_reply() {
     assert!(s.cached_entries(root).is_none());
 }
 
+/// AC-M8-549-3 (b): `merge_exclude_folders` normalizes with `$HOME`, deduplicates, and rejects
+/// invalid/traversal candidates.
 #[test]
 fn issue_549_merge_exclude_folders_deduplicates_and_normalizes() {
     let home = PathBuf::from("/home/testuser");
@@ -216,11 +255,16 @@ fn issue_549_merge_exclude_folders_deduplicates_and_normalizes() {
         "$HOME/Projects".to_string(),
         "/var/tmp/".to_string(),
         "/home/testuser/Downloads/../Music".to_string(),
+        "!negated".to_string(),
+        "#comment".to_string(),
+        "relative/dir".to_string(),
+        "$HOME/..".to_string(),
+        "$HOME/../../etc".to_string(),
     ];
 
     let merged = merge_exclude_folders(&existing, &candidates, Some(&home));
     assert_eq!(
         merged,
-        vec!["$HOME/.cache", "/var/log", "$HOME/Projects", "/var/tmp",]
+        vec!["$HOME/.cache", "/var/log", "$HOME/Projects", "/var/tmp"]
     );
 }

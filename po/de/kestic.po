@@ -1697,11 +1697,7 @@ msgstr "Ausschluss-Regeln gespeichert"
 msgid "Preview…"
 msgstr "Vorschau…"
 
-#: gui/src/backup/BackupExcludesEditPage.qml:235
-msgid "Choose Folder to Exclude"
-msgstr "Auszuschliessenden Ordner wählen"
-
-#: gui/src/backup/BackupExcludesEditPage.qml:328
+#: gui/src/shared/ExcludeFolderPickerDialog.qml
 msgid "Choose Folders to Exclude"
 msgstr "Auszuschliessende Ordner wählen"
 
@@ -1736,10 +1732,6 @@ msgstr "Diese Ordner ausschliessen"
 #: gui/src/backup/BackupExcludesEditPage.qml:345
 msgid "Add Folder…"
 msgstr "Ordner hinzufügen…"
-
-#: gui/src/backup/BackupExcludesEditPage.qml:346
-msgid "Add folder to exclude"
-msgstr "Auszuschliessenden Ordner hinzufügen"
 
 #: gui/src/backup/BackupExcludesEditPage.qml:353
 msgid "No folders excluded yet."
@@ -4280,7 +4272,7 @@ msgstr "Filtern"
 msgid "Show Selection"
 msgstr "Auswahl anzeigen"
 
-#: gui/src/restore/RestoreBrowsePage.qml
+#: gui/src/ui_texts.rs
 msgid "Clear Selection"
 msgstr "Auswahl aufheben"
 
@@ -6016,11 +6008,7 @@ msgstr "Ändern…"
 msgid "First Backup Is Running"
 msgstr "Erstes Backup läuft"
 
-#: gui/src/wizard/NewBackupWizard.qml
-msgid "Exclude Folder"
-msgstr "Ordner ausschliessen"
-
-#: gui/src/wizard/NewBackupWizard.qml
+#: gui/src/shared/ExcludeFolderPickerDialog.qml
 msgid "Exclude Folders"
 msgstr "Ordner ausschliessen"
 

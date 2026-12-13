@@ -556,9 +556,9 @@ fn ac_m6_01_16_source_step_excludes_own_and_warns_other_repo_gui_smoke() {
     );
 }
 
-/// Issue #549: `NewBackupWizard` native multi-folder picker (`ExcludeFolderPickerDialog`)
-/// opened from `wizExcludeAddFolderButton` navigates into a subfolder, selects it, and adds it
-/// to the wizard exclude list.
+/// AC-M6-01-14 (b), AC-M8-549-4: `NewBackupWizard` native multi-folder picker
+/// (`ExcludeFolderPickerDialog`) opened from `wizExcludeAddFolderButton` navigates into a
+/// subfolder via keyboard, selects it with `Space`, and adds it to the wizard exclude list.
 #[test]
 fn issue_549_wizard_exclude_picker_gui_smoke() {
     run_isolated_test(

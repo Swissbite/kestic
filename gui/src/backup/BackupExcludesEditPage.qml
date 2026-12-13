@@ -326,9 +326,12 @@ EditorPage {
                 text: Texts.label("add_folder_ellipsis")
                 Accessible.name: i18n("Add folders to exclude")
                 onClicked: {
+                    var existing = page.autoExcludeFolder !== ""
+                        ? page.folders.concat([page.autoExcludeFolder])
+                        : page.folders;
                     excludeFolderPickerDialog.openPicker(
                         page.initialData && page.initialData.sourcePath ? page.initialData.sourcePath : "",
-                        page.folders
+                        existing
                     );
                 }
             }

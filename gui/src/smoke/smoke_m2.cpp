@@ -114,8 +114,6 @@ void scene_excludes_simple_expert_lint(const Scene& s) {
     wait_until([&] { return !picker_dlg->property("loading").toBool(); }, 2000);
     QMetaObject::invokeMethod(picker_dlg, "reject");
     wait_until([&] { return !picker_dlg->property("opened").toBool(); }, 2000);
-    window->requestActivate();
-    QCoreApplication::processEvents();
     wait_until([&] { return window->activeFocusItem() == add_btn; }, 1000);
     SMOKE_CHECK("M2", 54904, window->activeFocusItem() == add_btn,
         "closing excludeFolderPickerDialog must restore focus to addExcludeFolderButton");
@@ -728,56 +726,138 @@ void scene_exclude_picker(const Scene& s) {
         "excludeFolderPickerDialog did not open");
 
     QQuickItem* folder_list = child_item(window, "excludePickerFolderList");
-    SMOKE_CHECK("M2", 54923, folder_list && folder_list->property("count").toInt() == 3,
-        "1-level listing must show 3 non-hidden dirs (alpha, already_excluded, beta) and skip files/symlinks");
+    SMOKE_CHECK("M2", 54923, folder_list && folder_list->property("count").toInt() == 4,
+        "AC-M8-549-1(b): 1-level listing must show 4 non-hidden dirs (alpha, already_excluded, beta, locked) and skip files/symlinks");
     wait_until([&] { return lookup<QQuickItem>(window, "excludePickerCheck_1") != nullptr; }, 1000);
     QQuickItem* already_chk = lookup<QQuickItem>(window, "excludePickerCheck_1");
-    SMOKE_CHECK("M2", 54924, already_chk && !already_chk->property("enabled").toBool(),
-        "already-excluded folder checkbox must be disabled");
+    QQuickItem* already_status = lookup<QQuickItem>(window, "excludePickerStatus_1");
+    const QString expected_already = s.lang == QLatin1String("de")
+        ? QStringLiteral("Bereits ausgeschlossen")
+        : QStringLiteral("Already excluded");
+    SMOKE_CHECK("M2", 54924,
+        already_chk && !already_chk->property("enabled").toBool()
+            && already_status && already_status->property("text").toString() == expected_already,
+        "AC-M8-549-3(a): already-excluded folder checkbox must be disabled with hint text");
 
-    // Toggle hidden folders with Ctrl+H
-    send_key(window, Qt::Key_H, Qt::ControlModifier);
-    wait_until([&] { return folder_list->property("count").toInt() == 4; }, 1000);
-    SMOKE_CHECK("M2", 54925, folder_list->property("count").toInt() == 4,
-        "Ctrl+H must show .hidden_dir");
-    send_key(window, Qt::Key_H, Qt::ControlModifier);
-    wait_until([&] { return folder_list->property("count").toInt() == 3; }, 1000);
-
-    // Navigate into alpha, select sub_a, navigate back up, verify root boundary
-    QQuickItem* alpha_row = lookup<QQuickItem>(window, "excludePickerRow_0");
-    SMOKE_CHECK("M2", 54926, alpha_row != nullptr, "alpha row missing");
-    click_ui_item(window, alpha_row, "enter alpha");
+    // Keyboard: move into already_excluded (index 1) and verify ParentExcluded disabled state
+    QQuickItem* already_row = lookup<QQuickItem>(window, "excludePickerRow_1");
+    SMOKE_CHECK("M2", 54933, already_row != nullptr, "already_excluded row missing");
+    already_row->forceActiveFocus(Qt::TabFocusReason);
+    folder_list->setProperty("currentIndex", 1);
+    send_key(window, Qt::Key_Return);
     wait_until([&] {
         return !picker_dlg->property("loading").toBool()
-            && picker_dlg->property("currentDir").toString().endsWith(QLatin1String("/alpha"));
+            && picker_dlg->property("currentDir").toString().endsWith(QLatin1String("/already_excluded"));
     }, 2000);
-    QQuickItem* sub_a_chk = lookup<QQuickItem>(window, "excludePickerCheck_0");
-    SMOKE_CHECK("M2", 54927, sub_a_chk != nullptr, "sub_a checkbox missing");
-    click_ui_item(window, sub_a_chk, "check sub_a");
-    wait_until([&] { return picker_dlg->property("selectedCount").toInt() == 1; }, 1000);
-
-    QMetaObject::invokeMethod(picker_dlg, "navigateUp");
+    wait_until([&] { return lookup<QQuickItem>(window, "excludePickerCheck_0") != nullptr; }, 1000);
+    QQuickItem* parent_chk = lookup<QQuickItem>(window, "excludePickerCheck_0");
+    QQuickItem* parent_status = lookup<QQuickItem>(window, "excludePickerStatus_0");
+    const QString expected_parent = s.lang == QLatin1String("de")
+        ? QStringLiteral("\u00dcbergeordneter Ordner ausgeschlossen")
+        : QStringLiteral("Parent excluded");
+    SMOKE_CHECK("M2", 54934,
+        parent_chk && !parent_chk->property("enabled").toBool()
+            && parent_status && parent_status->property("text").toString() == expected_parent,
+        "AC-M8-549-3(a): parent-excluded child checkbox must be disabled with hint text");
+    send_key(window, Qt::Key_Backspace);
     wait_until([&] {
         return !picker_dlg->property("loading").toBool()
             && picker_dlg->property("currentDir").toString() == picker_dlg->property("rootDir").toString();
     }, 2000);
-    QMetaObject::invokeMethod(picker_dlg, "navigateUp");
+
+    // Navigate into unreadable locked dir (index 3), verify calm error banner, Backspace back up
+    QQuickItem* locked_row = lookup<QQuickItem>(window, "excludePickerRow_3");
+    SMOKE_CHECK("M2", 54935, locked_row != nullptr, "locked row missing");
+    locked_row->forceActiveFocus(Qt::TabFocusReason);
+    folder_list->setProperty("currentIndex", 3);
+    send_key(window, Qt::Key_Return);
+    wait_until([&] {
+        QQuickItem* banner = lookup<QQuickItem>(window, "excludePickerErrorBanner");
+        return !picker_dlg->property("loading").toBool() && banner && banner->isVisible();
+    }, 2000);
+    QQuickItem* err_banner = lookup<QQuickItem>(window, "excludePickerErrorBanner");
+    SMOKE_CHECK("M2", 54936, err_banner && err_banner->isVisible() && !err_banner->property("plainText").toString().isEmpty(),
+        "AC-M8-549-1(c): unreadable directory must show excludePickerErrorBanner");
+    send_key(window, Qt::Key_Backspace);
+    wait_until([&] {
+        return !picker_dlg->property("loading").toBool()
+            && picker_dlg->property("currentDir").toString() == picker_dlg->property("rootDir").toString();
+    }, 2000);
+
+    // Toggle hidden folders with Ctrl+H
+    send_key(window, Qt::Key_H, Qt::ControlModifier);
+    wait_until([&] { return folder_list->property("count").toInt() == 5; }, 1000);
+    SMOKE_CHECK("M2", 54925, folder_list->property("count").toInt() == 5,
+        "AC-M8-549-4: Ctrl+H must show .hidden_dir");
+    send_key(window, Qt::Key_H, Qt::ControlModifier);
+    wait_until([&] { return folder_list->property("count").toInt() == 4; }, 1000);
+
+    // Keyboard: enter alpha (index 0), check literal R&D <b>x</b> breadcrumb, then Space-select sub_a (index 1)
+    QQuickItem* alpha_row = lookup<QQuickItem>(window, "excludePickerRow_0");
+    SMOKE_CHECK("M2", 54926, alpha_row != nullptr, "alpha row missing");
+    alpha_row->forceActiveFocus(Qt::TabFocusReason);
+    folder_list->setProperty("currentIndex", 0);
+    send_key(window, Qt::Key_Return);
+    wait_until([&] {
+        return !picker_dlg->property("loading").toBool()
+            && picker_dlg->property("currentDir").toString().endsWith(QLatin1String("/alpha"));
+    }, 2000);
+    wait_until([&] { return lookup<QQuickItem>(window, "excludePickerRow_1") != nullptr; }, 1000);
+    QQuickItem* rnd_row = lookup<QQuickItem>(window, "excludePickerRow_0");
+    SMOKE_CHECK("M2", 54937, rnd_row != nullptr, "R&D row missing");
+    rnd_row->forceActiveFocus(Qt::TabFocusReason);
+    folder_list->setProperty("currentIndex", 0);
+    send_key(window, Qt::Key_Return);
+    wait_until([&] {
+        return !picker_dlg->property("loading").toBool()
+            && picker_dlg->property("currentDir").toString().endsWith(QLatin1String("/R&D <b>x</b>"));
+    }, 2000);
+    QQuickItem* rnd_crumb = lookup<QQuickItem>(window, "excludePickerCrumb_2");
+    SMOKE_CHECK("M2", 54938, rnd_crumb != nullptr, "R&D breadcrumb missing");
+    send_key(window, Qt::Key_Backspace);
+    wait_until([&] {
+        return !picker_dlg->property("loading").toBool()
+            && picker_dlg->property("currentDir").toString().endsWith(QLatin1String("/alpha"));
+    }, 2000);
+
+    QQuickItem* sub_a_row = lookup<QQuickItem>(window, "excludePickerRow_1");
+    SMOKE_CHECK("M2", 54927, sub_a_row != nullptr, "sub_a row missing");
+    sub_a_row->forceActiveFocus(Qt::TabFocusReason);
+    folder_list->setProperty("currentIndex", 1);
+    send_key(window, Qt::Key_Space);
+    wait_until([&] { return picker_dlg->property("selectedCount").toInt() == 1; }, 1000);
+    SMOKE_CHECK("M2", 54939,
+        picker_dlg->property("selectedCount").toInt() == 1
+            && picker_dlg->property("currentDir").toString().endsWith(QLatin1String("/alpha")),
+        "AC-M8-549-4: Space on focused folder row must toggle selection without navigating");
+
+    send_key(window, Qt::Key_Backspace);
+    wait_until([&] {
+        return !picker_dlg->property("loading").toBool()
+            && picker_dlg->property("currentDir").toString() == picker_dlg->property("rootDir").toString();
+    }, 2000);
+    send_key(window, Qt::Key_Backspace);
     QCoreApplication::processEvents();
     SMOKE_CHECK("M2", 54928,
         picker_dlg->property("currentDir").toString() == picker_dlg->property("rootDir").toString(),
-        "cannot navigate above scoped sourcePath root");
+        "AC-M8-549-1(a): Backspace at scoped sourcePath root must stay at root");
 
-    // Navigate into beta, select sub_b
+    // Keyboard: navigate into beta (index 2), Space-select sub_b
     QQuickItem* beta_row = lookup<QQuickItem>(window, "excludePickerRow_2");
     SMOKE_CHECK("M2", 54929, beta_row != nullptr, "beta row missing");
-    click_ui_item(window, beta_row, "enter beta");
+    beta_row->forceActiveFocus(Qt::TabFocusReason);
+    folder_list->setProperty("currentIndex", 2);
+    send_key(window, Qt::Key_Return);
     wait_until([&] {
         return !picker_dlg->property("loading").toBool()
             && picker_dlg->property("currentDir").toString().endsWith(QLatin1String("/beta"));
     }, 2000);
-    QQuickItem* sub_b_chk = lookup<QQuickItem>(window, "excludePickerCheck_0");
-    SMOKE_CHECK("M2", 54930, sub_b_chk != nullptr, "sub_b checkbox missing");
-    click_ui_item(window, sub_b_chk, "check sub_b");
+    wait_until([&] { return lookup<QQuickItem>(window, "excludePickerRow_0") != nullptr; }, 1000);
+    QQuickItem* sub_b_row = lookup<QQuickItem>(window, "excludePickerRow_0");
+    SMOKE_CHECK("M2", 54930, sub_b_row != nullptr, "sub_b row missing");
+    sub_b_row->forceActiveFocus(Qt::TabFocusReason);
+    folder_list->setProperty("currentIndex", 0);
+    send_key(window, Qt::Key_Space);
     wait_until([&] { return picker_dlg->property("selectedCount").toInt() == 2; }, 1000);
 
     if (!out_path.isEmpty()) {
@@ -794,7 +874,10 @@ void scene_exclude_picker(const Scene& s) {
     const QStringList after_select = excl_page->property("folders").toStringList();
     SMOKE_CHECK("M2", 54932,
         after_select.size() == initial_folders.size() + 2,
-        "confirming ExcludeFolderPickerDialog must add both cross-folder selections");
+        "AC-M8-549-4(b): confirming ExcludeFolderPickerDialog must add both cross-folder selections");
+    wait_until([&] { return window->activeFocusItem() == add_btn; }, 1000);
+    SMOKE_CHECK("M2", 54940, window->activeFocusItem() == add_btn,
+        "AC-M8-549-4(c): confirming ExcludeFolderPickerDialog must restore focus to addExcludeFolderButton");
 
     smoke_finish("M2", warnings.get(), window, QString());
 }

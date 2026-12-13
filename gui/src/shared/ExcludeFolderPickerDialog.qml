@@ -35,10 +35,12 @@ Kirigami.Dialog {
     property string filterText: ""
     property bool loading: false
     property bool showBusy: false
+    property bool closing: false
     property string loadError: ""
     property int latestGeneration: 0
 
     function openPicker(sourcePath, existingFolders) {
+        dialog.closing = false;
         dialog.existingRules = existingFolders || [];
         dialog.rootDir = "";
         dialog.currentDir = "";
@@ -150,10 +152,19 @@ Kirigami.Dialog {
         return Object.keys(dialog.selectedMap);
     }
 
+    onAboutToHide: {
+        dialog.closing = true;
+    }
+
     onClosed: {
+        dialog.closing = false;
         busyDelayTimer.stop();
         dialog.showBusy = false;
         dialog.loading = false;
+        if (pickerAnswer.waiting) {
+            dialog.appBackend.forgetDaemonCall(pickerAnswer.pending);
+            pickerAnswer.pending = 0;
+        }
         dialog.appBackend.closeExcludeFolderPicker();
         dialog.allEntries = [];
         dialog.filteredEntries = [];
@@ -178,12 +189,12 @@ Kirigami.Dialog {
         objectName: "excludePickerAnswer"
         backend: dialog.appBackend
         onAnswered: function(ok, result) {
-            if (!dialog.visible) return;
-            var reply = ok ? dialog.rootWindow.parseJsonOr(result, null) : null;
-            if (!reply) return;
+            if (!dialog.visible || dialog.closing) return;
             busyDelayTimer.stop();
             dialog.loading = false;
             dialog.showBusy = false;
+            var reply = ok ? dialog.rootWindow.parseJsonOr(result, null) : null;
+            if (!reply) return;
             dialog.rootDir = reply.root || "";
             dialog.currentDir = reply.dir || "";
             dialog.loadError = reply.error || "";
@@ -205,6 +216,12 @@ Kirigami.Dialog {
     Shortcut {
         sequence: "Alt+Up"
         enabled: dialog.opened
+        onActivated: dialog.navigateUp()
+    }
+
+    Shortcut {
+        sequence: "Backspace"
+        enabled: dialog.opened && !filterField.activeFocus
         onActivated: dialog.navigateUp()
     }
 
@@ -249,12 +266,23 @@ Kirigami.Dialog {
                         opacity: 0.75
                     }
 
-                    Controls.ToolButton {
+                    Controls.AbstractButton {
+                        id: crumbBtn
                         objectName: "excludePickerCrumb_" + index
-                        text: modelData.label
                         enabled: index < dialog.breadcrumbs.length - 1
+                        Layout.maximumWidth: Kirigami.Units.gridUnit * 12
                         Accessible.name: modelData.label
                         onClicked: dialog.navigateTo(modelData.path)
+                        contentItem: Controls.Label {
+                            text: modelData.label
+                            textFormat: Text.PlainText
+                            elide: Text.ElideMiddle
+                            color: index < dialog.breadcrumbs.length - 1
+                                ? Kirigami.Theme.linkColor
+                                : Kirigami.Theme.textColor
+                            font.underline: crumbBtn.hovered && index < dialog.breadcrumbs.length - 1
+                            opacity: index < dialog.breadcrumbs.length - 1 ? 1.0 : 0.75
+                        }
                     }
                 }
             }
@@ -269,7 +297,7 @@ Kirigami.Dialog {
                 objectName: "excludePickerFilterField"
                 Layout.fillWidth: true
                 filterName: i18n("Filter folders")
-                onTextChanged: {
+                onFilterRequested: function(text) {
                     dialog.filterText = text;
                     dialog.applyFilter();
                 }
@@ -288,13 +316,13 @@ Kirigami.Dialog {
             }
         }
 
-        Kirigami.InlineMessage {
+        LiteralMessage {
             id: pickerErrorBanner
             objectName: "excludePickerErrorBanner"
             Layout.fillWidth: true
             type: Kirigami.MessageType.Information
             visible: dialog.loadError !== ""
-            text: dialog.loadError
+            plainText: dialog.loadError
         }
 
         Item {
@@ -311,34 +339,6 @@ Kirigami.Dialog {
                     objectName: "excludePickerFolderList"
                     model: dialog.filteredEntries
                     currentIndex: -1
-
-                    Keys.onSpacePressed: function(event) {
-                        var item = dialog.filteredEntries[folderList.currentIndex];
-                        if (item && item.status === "available") {
-                            dialog.toggleRule(item.rule);
-                        }
-                        event.accepted = true;
-                    }
-                    Keys.onReturnPressed: function(event) {
-                        var item = dialog.filteredEntries[folderList.currentIndex];
-                        if (item) {
-                            dialog.navigateTo(item.path);
-                        }
-                        event.accepted = true;
-                    }
-                    Keys.onEnterPressed: function(event) {
-                        var item = dialog.filteredEntries[folderList.currentIndex];
-                        if (item) {
-                            dialog.navigateTo(item.path);
-                        }
-                        event.accepted = true;
-                    }
-                    Keys.onPressed: function(event) {
-                        if (event.key === Qt.Key_Backspace) {
-                            dialog.navigateUp();
-                            event.accepted = true;
-                        }
-                    }
 
                     delegate: Controls.ItemDelegate {
                         id: row
@@ -360,10 +360,27 @@ Kirigami.Dialog {
                                 : ""
                         )
 
+                        Keys.onSpacePressed: function(event) {
+                            if (!row.isDisabled) {
+                                dialog.toggleRule(row.modelData.rule);
+                            }
+                            event.accepted = true;
+                        }
+                        Keys.onReturnPressed: function(event) {
+                            dialog.navigateTo(row.modelData.path);
+                            event.accepted = true;
+                        }
+                        Keys.onEnterPressed: function(event) {
+                            dialog.navigateTo(row.modelData.path);
+                            event.accepted = true;
+                        }
+
                         onClicked: {
                             folderList.currentIndex = index;
                             dialog.navigateTo(modelData.path);
                         }
+
+                        FocusRing { target: row }
 
                         contentItem: RowLayout {
                             spacing: Kirigami.Units.smallSpacing
@@ -380,10 +397,9 @@ Kirigami.Dialog {
                                 }
                             }
 
-                            Kirigami.Icon {
+                            RowIcon {
                                 source: "folder-symbolic"
-                                Layout.preferredWidth: Kirigami.Units.iconSizes.small
-                                Layout.preferredHeight: Kirigami.Units.iconSizes.small
+                                onSelection: row.shownSelected
                                 opacity: row.isDisabled ? 0.6 : 1.0
                             }
 
@@ -403,6 +419,7 @@ Kirigami.Dialog {
                                 }
 
                                 Controls.Label {
+                                    objectName: "excludePickerStatus_" + row.index
                                     visible: row.isDisabled
                                     text: row.modelData.status === "already_excluded"
                                         ? i18n("Already excluded")
@@ -457,7 +474,7 @@ Kirigami.Dialog {
                 opacity: 0.75
             }
 
-            Controls.ToolButton {
+            Controls.Button {
                 id: clearSelectionButton
                 objectName: "excludePickerClearButton"
                 text: Texts.label("clear_selection")

@@ -540,23 +540,30 @@ fn m2_gui_smoke_drive_unmounted_nested_and_full_config_en_de_narrow() {
     }
 }
 
-/// Issue #549: end-to-end GUI smoke test for `ExcludeFolderPickerDialog` verifying 1-level
-/// listing (files/symlinks skipped), hidden toggle (`Ctrl+H`), already-excluded disabled row,
-/// root boundary, cross-folder multi-selection, and wide/narrow EN/DE screenshots.
+/// AC-M2-02-1, AC-M8-549-1, AC-M8-549-2, AC-M8-549-3, AC-M8-549-4: end-to-end GUI smoke test for
+/// `ExcludeFolderPickerDialog` verifying 1-level listing (files/symlinks skipped), unreadable dir
+/// banner (`chmod 000`), hidden toggle (`Ctrl+H`), already-excluded and parent-excluded disabled
+/// rows with hint texts, root boundary, literal `&`/markup breadcrumb, keyboard navigation
+/// (`Space`, `Return`, `Backspace`), cross-folder multi-selection, focus return, and wide/narrow
+/// EN/DE screenshots.
 #[test]
 fn issue_549_excludes_picker_multi_select_and_keyboard_gui_smoke() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
     let fx = SmokeFixture::new("m2-exclude-picker", common::latest_restic());
     let iso = &fx.iso;
     let restic = &fx.restic;
 
     let src_dir = iso.root.join("src_picker");
     let repo_dir = iso.root.join("repo_picker");
+    fs::create_dir_all(src_dir.join("alpha/R&D <b>x</b>")).expect("create alpha/R&D");
     fs::create_dir_all(src_dir.join("alpha/sub_a")).expect("create alpha/sub_a");
     fs::create_dir_all(src_dir.join("beta/sub_b")).expect("create beta/sub_b");
     fs::create_dir_all(src_dir.join(".hidden_dir")).expect("create .hidden_dir");
-    fs::create_dir_all(src_dir.join("already_excluded")).expect("create already_excluded");
+    fs::create_dir_all(src_dir.join("already_excluded/child"))
+        .expect("create already_excluded/child");
+    let locked_dir = src_dir.join("locked");
+    fs::create_dir_all(&locked_dir).expect("create locked");
     fs::write(src_dir.join("readme.txt"), b"ignore file").expect("write readme.txt");
-    use std::os::unix::fs::symlink;
     symlink(src_dir.join("alpha"), src_dir.join("link_dir")).expect("create symlink");
 
     let (dest, _pw) = local_destination(&fx, "Vault", &repo_dir);
@@ -578,6 +585,7 @@ fn issue_549_excludes_picker_multi_select_and_keyboard_gui_smoke() {
     };
     save_config(&iso.config_path(), &cfg).expect("save picker fixture");
 
+    fs::set_permissions(&locked_dir, fs::Permissions::from_mode(0o000)).expect("chmod 000");
     for (layout, lang, shot) in [
         (
             "wide",
@@ -593,4 +601,5 @@ fn issue_549_excludes_picker_multi_select_and_keyboard_gui_smoke() {
         let _daemon = fx.daemon(lang);
         fx.ctx().run("m2-exclude-picker", layout, lang, shot, &[]);
     }
+    fs::set_permissions(&locked_dir, fs::Permissions::from_mode(0o755)).expect("restore perms");
 }
