@@ -12,6 +12,9 @@
 #include "src/smoke/smoke_helper.h"
 #include "src/smoke/smoke_m3_util.h"
 #include "src/smoke/smoke_m6.h"
+#include <QAccessible>
+#include <QAccessibleInterface>
+#include <QFile>
 #include <QQuickItem>
 
 namespace kestic::smoke {
@@ -272,12 +275,16 @@ int unify_snapshots_checks(QQuickWindow* w, QObject* backend, const QString& out
     return 0;
 }
 
-int view_last_run_checks(QQuickWindow* w, const QString& out_path, const QString& lang) {
+int view_last_run_checks(QQuickWindow* w, QObject* backend, const QString& out_path, const QString& lang) {
     const QString alpha = qEnvironmentVariable("KESTIC_SMOKE_ALPHA_ID");
     const QString alpha_run = qEnvironmentVariable("KESTIC_SMOKE_ALPHA_RUN_ID");
+    const QString active_run = qEnvironmentVariable("KESTIC_SMOKE_ACTIVE_RUN_ID");
     const QString never = qEnvironmentVariable("KESTIC_SMOKE_NEVER_ID");
-    CHECK(19201, !alpha.isEmpty() && !alpha_run.isEmpty() && !never.isEmpty(),
-          "KESTIC_SMOKE_ALPHA_ID / ALPHA_RUN_ID / NEVER_ID missing");
+    const QString hold_marker = qEnvironmentVariable("KESTIC_SMOKE_HOLD_MARKER");
+    CHECK(19201,
+          !alpha.isEmpty() && !alpha_run.isEmpty() && !active_run.isEmpty()
+              && !never.isEmpty() && !hold_marker.isEmpty(),
+          "KESTIC_SMOKE_* environment variables missing");
     CHECK(19202, wait_until([&] { return !backup_id_at(w, 0).isEmpty(); }, 10000),
           "backupsModel did not load");
 
@@ -293,7 +300,9 @@ int view_last_run_checks(QQuickWindow* w, const QString& out_path, const QString
     CHECK(19204, never_row != nullptr && !never_row->isVisible(),
           "viewLastRunRow must be hidden when backup has never run");
 
-    // AC-1 & AC-4: backup with recorded run shows viewLastRunRow with localized label & Accessible.name.
+    // AC-1 & AC-2: while Alpha has an active run AND a prior completed run, viewLastRunRow is
+    // visible, accessible, placed below the status block and before Snapshots, and Return opens
+    // RunDetailPage for active_run (not alpha_run).
     QMetaObject::invokeMethod(w, "openBackupDetailById", Q_ARG(QVariant, alpha));
     CHECK(19205, wait_until([&] {
         finish_incubation(w);
@@ -311,10 +320,22 @@ int view_last_run_checks(QQuickWindow* w, const QString& out_path, const QString
     CHECK(19207, view_row->property("labelText").toString() == expected_label,
           qPrintable(QStringLiteral("Unexpected viewLastRunRow label: %1")
               .arg(view_row->property("labelText").toString())));
-    CHECK(19208, finish_incubation(w), "incubation did not finish before BackupDetailPage shot");
-    CHECK_RC(shot(w, out_path, 19209));
+    QAccessibleInterface* iface = QAccessible::queryAccessibleInterface(view_row);
+    CHECK(19214, iface != nullptr && iface->text(QAccessible::Name) == expected_label
+              && !iface->text(QAccessible::Description).isEmpty(),
+          "viewLastRunRow missing Accessible.name or Accessible.description (NFR-09)");
 
-    // AC-2: Return on viewLastRunRow opens RunDetailPage on the Result tab (currentIndex == 0).
+    QQuickItem* status_line = lookup(w, "backupDetailStatusLine");
+    QQuickItem* snaps_btn = lookup(w, "showSnapshotsButton");
+    CHECK(19215, status_line != nullptr && snaps_btn != nullptr,
+          "backupDetailStatusLine or showSnapshotsButton missing");
+    const QRectF status_rect = status_line->mapRectToScene(QRectF(0, 0, status_line->width(), status_line->height()));
+    const QRectF row_rect = view_row->mapRectToScene(QRectF(0, 0, view_row->width(), view_row->height()));
+    const QRectF snaps_rect = snaps_btn->mapRectToScene(QRectF(0, 0, snaps_btn->width(), snaps_btn->height()));
+    CHECK(19216, row_rect.top() >= status_rect.bottom() - 0.5 && row_rect.bottom() <= snaps_rect.top() + 0.5,
+          "viewLastRunRow is not positioned between status block and Snapshots");
+
+    // Return opens RunDetailPage on active_run while it is still running.
     send_key(w, Qt::Key_Return);
     CHECK(19210, wait_until([&] {
         finish_incubation(w);
@@ -322,21 +343,31 @@ int view_last_run_checks(QQuickWindow* w, const QString& out_path, const QString
         QQuickItem* tab_bar = lookup(w, "runDetailTabBar");
         return w->property("activeTab").toInt() == 3
             && rd != nullptr && rd->isVisible()
-            && rd->property("runId").toString() == alpha_run
+            && rd->property("runId").toString() == active_run
             && tab_bar != nullptr && tab_bar->property("currentIndex").toInt() == 0
             && !pages_moving(w);
-    }, 5000), "Return on viewLastRunRow did not open RunDetailPage on Result tab");
+    }, 5000), "Return on viewLastRunRow did not open RunDetailPage for active_run on Result tab");
 
-    // Also verify mouse click on viewLastRunRow navigates to RunDetailPage.
+    // Release the held backup and verify RunDetailPage refreshes live to the finished Ok state.
+    QFile::remove(hold_marker);
+    CHECK(19217, wait_until([&] {
+        return backend->property("selected_run_status_icon").toString() == QLatin1String("state-ok");
+    }, 15000), "RunDetailPage did not refresh from Running to finished Ok state");
+
+    // Reopen Alpha (now idle with lastRunId == active_run), capture screenshot, and verify click.
     QMetaObject::invokeMethod(w, "openBackupDetailById", Q_ARG(QVariant, alpha));
     CHECK(19211, wait_until([&] {
         finish_incubation(w);
         QQuickItem* detail = lookup(w, "backupDetailPage");
-        return detail && detail->isVisible() && detail->property("backupId").toString() == alpha
-            && !pages_moving(w);
+        return detail != nullptr && detail->isVisible()
+            && detail->property("backupId").toString() == alpha && !pages_moving(w);
     }, 5000), "BackupDetailPage did not reopen for click test");
-    QQuickItem* click_row = lookup(w, "viewLastRunRow");
-    CHECK(19212, click_row != nullptr && click_ui_item(w, click_row, "viewLastRunRow"),
+    QQuickItem* click_row = tab_to(w, "viewLastRunRow", 30);
+    CHECK(19218, click_row != nullptr && click_row->isVisible(),
+          "viewLastRunRow not visible after run completed");
+    CHECK(19208, finish_incubation(w), "incubation did not finish before BackupDetailPage shot");
+    CHECK_RC(shot(w, out_path, 19209));
+    CHECK(19212, click_ui_item(w, click_row, "viewLastRunRow"),
           "Clicking viewLastRunRow failed");
     CHECK(19213, wait_until([&] {
         finish_incubation(w);
@@ -344,7 +375,7 @@ int view_last_run_checks(QQuickWindow* w, const QString& out_path, const QString
         QQuickItem* tab_bar = lookup(w, "runDetailTabBar");
         return w->property("activeTab").toInt() == 3
             && rd != nullptr && rd->isVisible()
-            && rd->property("runId").toString() == alpha_run
+            && rd->property("runId").toString() == active_run
             && tab_bar != nullptr && tab_bar->property("currentIndex").toInt() == 0
             && !pages_moving(w);
     }, 5000), "Click on viewLastRunRow did not open RunDetailPage on Result tab");
@@ -370,11 +401,12 @@ void run_m7_s573_unify_snapshots_scene(
 
 void run_m8_s556_view_last_run_scene(
     QQuickWindow* w,
+    QObject* backend,
     const std::shared_ptr<QStringList>& warnings,
     const QString& out_path,
     const QString& lang)
 {
-    if (const int rc = view_last_run_checks(w, out_path, lang)) {
+    if (const int rc = view_last_run_checks(w, backend, out_path, lang)) {
         smoke_fail("M8", rc, QStringLiteral("Issue #556 smoke failed with code %1, see stderr").arg(rc));
         return;
     }

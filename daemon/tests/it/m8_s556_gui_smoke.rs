@@ -60,6 +60,22 @@ fn m8_s556_view_last_run_smoke() {
                         .is_some_and(|r| r.status() == RunStatus::Ok)
                 });
 
+                // Start a second run on Alpha held by the wrapper so both lastRunId and activeRunId
+                // exist simultaneously, verifying activeRunId priority and live Result refresh.
+                rig.wrapper.hold("backup");
+                let active_run_id = client
+                    .start_backup(&alpha.backup_id_str)
+                    .expect("StartBackup active");
+                wait_for_state(client, Duration::from_secs(30), "backup active", |s| {
+                    s.backups.iter().any(|b| {
+                        b.backup.id.as_str() == alpha.backup_id_str
+                            && b.active_run
+                                .as_ref()
+                                .is_some_and(|r| r.id().as_str() == active_run_id)
+                    })
+                });
+                let hold_marker = format!("{}.backup", rig.wrapper.hold.display());
+
                 let dbus_addr = std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated bus");
                 let scene = "m8-s556-view-last-run";
                 SmokeContext {
@@ -76,10 +92,13 @@ fn m8_s556_view_last_run_smoke() {
                     &[
                         ("KESTIC_SMOKE_ALPHA_ID", alpha.backup_id_str.as_str()),
                         ("KESTIC_SMOKE_ALPHA_RUN_ID", alpha_run_id.as_str()),
+                        ("KESTIC_SMOKE_ACTIVE_RUN_ID", active_run_id.as_str()),
                         ("KESTIC_SMOKE_NEVER_ID", never.backup_id_str.as_str()),
+                        ("KESTIC_SMOKE_HOLD_MARKER", hold_marker.as_str()),
                     ],
                 );
 
+                rig.wrapper.release("backup");
                 rig.daemon.stop();
             }
         },

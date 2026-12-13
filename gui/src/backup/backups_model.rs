@@ -169,6 +169,7 @@ fn build_backup_row(
         last_run_id: b
             .last_run
             .as_ref()
+            .filter(|r| r.status() != kestic_core::model::RunStatus::Pending)
             .map_or_default(|r| r.id().as_str().to_string()),
         availability_reason: localized_availability_reason(&b.availability),
         available: b.availability.available,
@@ -372,14 +373,22 @@ mod tests {
         let clock = kestic_core::clock::FakeClock::new(datetime!(2026-12-01 11:00:00 UTC));
         let run = Run::new_backup(&clock, &backup).expect("run");
         let expected_run_id = run.id().as_str().to_string();
+        let pending_run = Run::new_pending_backup(
+            &clock,
+            &backup,
+            kestic_core::model::PendingReason::DestinationUnreachable,
+        )
+        .expect("pending run");
+        let active_run = Run::new_backup(&clock, &backup).expect("active run");
+        let expected_active_id = active_run.id().as_str().to_string();
 
-        let make_dto = |last_run: Option<&Run>| -> BackupSummaryDto {
+        let make_dto = |last_run: Option<&Run>, active: Option<&Run>| -> BackupSummaryDto {
             serde_json::from_value(serde_json::json!({
                 "backup": backup,
                 "revision": "r1",
                 "destination_name": "NAS",
                 "last_run": last_run,
-                "active_run": null,
+                "active_run": active,
                 "availability": {
                     "backup_id": backup.id.as_str(),
                     "source_available": true,
@@ -413,13 +422,41 @@ mod tests {
         };
 
         let now = datetime!(2026-12-01 12:00:00 UTC);
-        let row_none = build_backup_row(&make_dto(None), None, None, now, 7);
+        let row_none = build_backup_row(&make_dto(None, None), None, None, now, 7);
         assert_eq!(row_none.last_run_id, "", "AC-1(a) empty when no last run");
+        assert_eq!(
+            row_none.active_run_id, "",
+            "AC-1(a) empty when no active run"
+        );
 
-        let row_some = build_backup_row(&make_dto(Some(&run)), None, None, now, 7);
+        let row_pending = build_backup_row(&make_dto(Some(&pending_run), None), None, None, now, 7);
+        assert_eq!(
+            row_pending.last_run_id, "",
+            "AC-3 synthetic Pending run is not exposed as last_run_id"
+        );
+
+        let row_some = build_backup_row(&make_dto(Some(&run), None), None, None, now, 7);
         assert_eq!(
             row_some.last_run_id, expected_run_id,
             "AC-1(a) exposes last_run id when present"
+        );
+
+        let row_active_only =
+            build_backup_row(&make_dto(None, Some(&active_run)), None, None, now, 7);
+        assert_eq!(
+            row_active_only.active_run_id, expected_active_id,
+            "AC-2 exposes active_run_id when running without prior run"
+        );
+
+        let row_both =
+            build_backup_row(&make_dto(Some(&run), Some(&active_run)), None, None, now, 7);
+        assert_eq!(
+            row_both.last_run_id, expected_run_id,
+            "AC-2 preserves last_run_id alongside active_run_id"
+        );
+        assert_eq!(
+            row_both.active_run_id, expected_active_id,
+            "AC-2 exposes active_run_id alongside last_run_id"
         );
     }
 }
