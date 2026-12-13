@@ -283,7 +283,7 @@
         return;
       }
       if (lockedId !== null && tocItems.some((item) => item.id === lockedId)) {
-        setActiveToc(lockedId, false);
+        setActiveToc(lockedId, true);
         return;
       }
       setActiveToc(computeScrollspyId(), true);
