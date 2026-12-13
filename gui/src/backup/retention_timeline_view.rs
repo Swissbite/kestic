@@ -9,18 +9,18 @@ use crate::backup::summary_texts::{retention_rule_duration, retention_rule_text}
 use crate::i18n::{i18n, i18np};
 use crate::time_texts::format_datetime_display;
 use kestic_core::backup::{ForgetPreviewResult, ForgetPreviewSnapshot};
-use kestic_core::model::RetentionPolicy;
+use kestic_core::model::{RetentionPolicy, Schedule};
 use kestic_core::retention::sim::RetentionRule;
 use kestic_core::retention::timeline::{
     AxisMark, MarkUnit, Timeline, TimelineLane, TimelineSnapshot,
 };
 use serde::Serialize;
 
-/// Where the timeline comes from: the example on the assumed schedule, or the preview of the
+/// Where the timeline comes from: the example on the backup's schedule, or the preview of the
 /// destination's snapshots.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum TimelineSource {
-    Example,
+pub(crate) enum TimelineSource<'a> {
+    Example(&'a Schedule),
     Preview,
 }
 
@@ -129,12 +129,55 @@ fn rule_count_text(rule: RetentionRule, n: usize, policy: &RetentionPolicy) -> S
     }
 }
 
+enum ExampleCadence {
+    Daily,
+    Hourly,
+    EveryNHours(u32),
+    Weekly,
+    EveryNDays(u32),
+    PerWeek(usize),
+}
+
+fn example_cadence(schedule: &Schedule) -> ExampleCadence {
+    match schedule {
+        Schedule::ManualOnly | Schedule::Daily { .. } => ExampleCadence::Daily,
+        Schedule::EveryNHours { interval_hours } => {
+            let n = (*interval_hours).max(1);
+            if n == 1 {
+                ExampleCadence::Hourly
+            } else {
+                ExampleCadence::EveryNHours(n)
+            }
+        }
+        Schedule::Weekly { .. } => ExampleCadence::Weekly,
+        Schedule::EveryNDays { interval_days, .. } => {
+            let n = (*interval_days).max(1);
+            if n == 1 {
+                ExampleCadence::Daily
+            } else {
+                ExampleCadence::EveryNDays(n)
+            }
+        }
+        Schedule::SpecificWeekdays { weekdays, .. } => {
+            let mut active = [false; 7];
+            for w in weekdays {
+                active[(*w as usize) - 1] = true;
+            }
+            match active.iter().filter(|&&on| on).count() {
+                0 | 7 => ExampleCadence::Daily,
+                1 => ExampleCadence::Weekly,
+                n => ExampleCadence::PerWeek(n),
+            }
+        }
+    }
+}
+
 /// The sentence below the chart: how many snapshots stay, by their finest rule, and in the
 /// preview how many would be removed.
 fn timeline_sentence(
     timeline: &Timeline,
     policy: &RetentionPolicy,
-    source: TimelineSource,
+    source: TimelineSource<'_>,
 ) -> String {
     let mut parts: Vec<String> = timeline
         .lanes
@@ -152,12 +195,53 @@ fn timeline_sentence(
     }
     let parts = parts.join(", ");
     match source {
-        TimelineSource::Example => i18np(
-            "With one backup a day, %1 snapshot is kept: %2.",
-            "With one backup a day, %1 snapshots are kept: %2.",
-            timeline.kept,
-            &[&parts],
-        ),
+        TimelineSource::Example(schedule) => match example_cadence(schedule) {
+            ExampleCadence::Daily => i18np(
+                "With one backup a day, %1 snapshot is kept: %2.",
+                "With one backup a day, %1 snapshots are kept: %2.",
+                timeline.kept,
+                &[&parts],
+            ),
+            ExampleCadence::Hourly => i18np(
+                "With one backup per hour, %1 snapshot is kept: %2.",
+                "With one backup per hour, %1 snapshots are kept: %2.",
+                timeline.kept,
+                &[&parts],
+            ),
+            ExampleCadence::EveryNHours(n) => {
+                let n_str = n.to_string();
+                i18np(
+                    "With a backup every %2 hours, %1 snapshot is kept: %3.",
+                    "With a backup every %2 hours, %1 snapshots are kept: %3.",
+                    timeline.kept,
+                    &[&n_str, &parts],
+                )
+            }
+            ExampleCadence::Weekly => i18np(
+                "With one backup a week, %1 snapshot is kept: %2.",
+                "With one backup a week, %1 snapshots are kept: %2.",
+                timeline.kept,
+                &[&parts],
+            ),
+            ExampleCadence::EveryNDays(n) => {
+                let n_str = n.to_string();
+                i18np(
+                    "With a backup every %2 days, %1 snapshot is kept: %3.",
+                    "With a backup every %2 days, %1 snapshots are kept: %3.",
+                    timeline.kept,
+                    &[&n_str, &parts],
+                )
+            }
+            ExampleCadence::PerWeek(n) => {
+                let n_str = n.to_string();
+                i18np(
+                    "With %2 backups a week, %1 snapshot is kept: %3.",
+                    "With %2 backups a week, %1 snapshots are kept: %3.",
+                    timeline.kept,
+                    &[&n_str, &parts],
+                )
+            }
+        },
         TimelineSource::Preview => {
             let kept = i18np(
                 "%1 snapshot is kept: %2.",
@@ -245,8 +329,16 @@ fn top_ticks(timeline: &Timeline) -> Vec<TickView> {
 pub(crate) fn timeline_view(
     timeline: &Timeline,
     policy: &RetentionPolicy,
-    source: TimelineSource,
+    source: TimelineSource<'_>,
 ) -> TimelineView {
+    let snapshots =
+        if matches!(source, TimelineSource::Example(_)) && timeline.snapshots.len() > 2000 {
+            let mut filtered: Vec<&TimelineSnapshot> = timeline.snapshots.iter().collect();
+            filtered.dedup_by(|b, a| tick_step(a.x) == tick_step(b.x));
+            filtered.into_iter().map(snapshot_view).collect()
+        } else {
+            timeline.snapshots.iter().map(snapshot_view).collect()
+        };
     TimelineView {
         marks: timeline
             .marks
@@ -261,7 +353,7 @@ pub(crate) fn timeline_view(
             .iter()
             .map(|lane| lane_view(lane, timeline, policy))
             .collect(),
-        snapshots: timeline.snapshots.iter().map(snapshot_view).collect(),
+        snapshots,
         top_ticks: top_ticks(timeline),
         sentence: timeline_sentence(timeline, policy, source),
         kept: timeline.kept,

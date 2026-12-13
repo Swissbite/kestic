@@ -5063,6 +5063,36 @@ msgstr[0] "Mit einem Backup pro Tag bleibt %1 Snapshot: %2."
 msgstr[1] "Mit einem Backup pro Tag bleiben %1 Snapshots: %2."
 
 #: gui/src/backup/retention_timeline_view.rs
+msgid "With one backup per hour, %1 snapshot is kept: %2."
+msgid_plural "With one backup per hour, %1 snapshots are kept: %2."
+msgstr[0] "Mit einem Backup pro Stunde bleibt %1 Snapshot: %2."
+msgstr[1] "Mit einem Backup pro Stunde bleiben %1 Snapshots: %2."
+
+#: gui/src/backup/retention_timeline_view.rs
+msgid "With a backup every %2 hours, %1 snapshot is kept: %3."
+msgid_plural "With a backup every %2 hours, %1 snapshots are kept: %3."
+msgstr[0] "Mit einem Backup alle %2 Stunden bleibt %1 Snapshot: %3."
+msgstr[1] "Mit einem Backup alle %2 Stunden bleiben %1 Snapshots: %3."
+
+#: gui/src/backup/retention_timeline_view.rs
+msgid "With one backup a week, %1 snapshot is kept: %2."
+msgid_plural "With one backup a week, %1 snapshots are kept: %2."
+msgstr[0] "Mit einem Backup pro Woche bleibt %1 Snapshot: %2."
+msgstr[1] "Mit einem Backup pro Woche bleiben %1 Snapshots: %2."
+
+#: gui/src/backup/retention_timeline_view.rs
+msgid "With a backup every %2 days, %1 snapshot is kept: %3."
+msgid_plural "With a backup every %2 days, %1 snapshots are kept: %3."
+msgstr[0] "Mit einem Backup alle %2 Tage bleibt %1 Snapshot: %3."
+msgstr[1] "Mit einem Backup alle %2 Tage bleiben %1 Snapshots: %3."
+
+#: gui/src/backup/retention_timeline_view.rs
+msgid "With %2 backups a week, %1 snapshot is kept: %3."
+msgid_plural "With %2 backups a week, %1 snapshots are kept: %3."
+msgstr[0] "Mit %2 Backups pro Woche bleibt %1 Snapshot: %3."
+msgstr[1] "Mit %2 Backups pro Woche bleiben %1 Snapshots: %3."
+
+#: gui/src/backup/retention_timeline_view.rs
 msgid "%1 snapshot is kept: %2."
 msgid_plural "%1 snapshots are kept: %2."
 msgstr[0] "%1 Snapshot bleibt: %2."

@@ -5,6 +5,7 @@
 //! repository: which snapshots stay and why.
 
 use crate::retention::{ForgetReason, KeepCount, ResticDuration, RetentionPeriod, RetentionPolicy};
+use crate::schedule::types::Schedule;
 use jiff::civil::Date;
 use jiff::{Span, ZonedDateTime};
 use serde::Serialize;
@@ -330,6 +331,62 @@ pub(super) fn daily_backups(now: &ZonedDateTime, days: u32) -> Vec<ZonedDateTime
     (0..days)
         .filter_map(|k| now.checked_sub(Span::new().days(i64::from(k))).ok())
         .collect()
+}
+
+/// Simulated backups over `years` years back from `now` according to `schedule`.
+pub(super) fn schedule_backups(
+    now: &ZonedDateTime,
+    years: i64,
+    schedule: &Schedule,
+) -> Vec<ZonedDateTime> {
+    let days = now
+        .checked_sub(Span::new().years(years))
+        .ok()
+        .and_then(|start| (now.date() - start.date()).get_days().try_into().ok())
+        .unwrap_or(730);
+    match schedule {
+        Schedule::ManualOnly | Schedule::Daily { .. } => daily_backups(now, days),
+        Schedule::EveryNHours { interval_hours } => {
+            let step = i64::from((*interval_hours).max(1));
+            let total_hours = i64::from(days) * 24;
+            (0..)
+                .map(|k| k * step)
+                .take_while(|&h| h < total_hours)
+                .filter_map(|h| now.checked_sub(Span::new().hours(h)).ok())
+                .collect()
+        }
+        Schedule::Weekly { .. } => (0..)
+            .map(|k| k * 7)
+            .take_while(|&d| d < days)
+            .filter_map(|d| now.checked_sub(Span::new().days(i64::from(d))).ok())
+            .collect(),
+        Schedule::EveryNDays { interval_days, .. } => {
+            let step = (*interval_days).max(1);
+            (0..)
+                .map(|k| k * step)
+                .take_while(|&d| d < days)
+                .filter_map(|d| now.checked_sub(Span::new().days(i64::from(d))).ok())
+                .collect()
+        }
+        Schedule::SpecificWeekdays { weekdays, .. } => {
+            let mut active = [false; 7];
+            for w in weekdays {
+                active[(*w as usize) - 1] = true;
+            }
+            let count = active.iter().filter(|&&on| on).count();
+            if count == 0 || count == 7 {
+                return daily_backups(now, days);
+            }
+            (0..days)
+                .filter_map(|k| now.checked_sub(Span::new().days(i64::from(k))).ok())
+                .filter(|dt| {
+                    usize::try_from(dt.weekday().to_monday_one_offset() - 1)
+                        .ok()
+                        .is_some_and(|idx| active[idx])
+                })
+                .collect()
+        }
+    }
 }
 
 #[cfg(test)]
