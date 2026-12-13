@@ -790,6 +790,13 @@ pub(crate) mod qobject {
         fn load_backup_snapshot_preview(self: Pin<&mut KesticApp>, backup_id: &QString);
 
         #[qinvokable]
+        #[cxx_name = "refreshBackupSnapshotPreviewIfChanged"]
+        fn refresh_backup_snapshot_preview_if_changed(
+            self: Pin<&mut KesticApp>,
+            backup_id: &QString,
+        );
+
+        #[qinvokable]
         #[cxx_name = "backupSnapshotPreviewJson"]
         fn backup_snapshot_preview_json(self: &KesticApp, backup_id: &QString) -> QString;
 

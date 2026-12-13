@@ -23,13 +23,117 @@ use std::collections::HashMap;
 use std::pin::Pin;
 use std::sync::{Mutex, OnceLock};
 
+/// Target state that a cached backup snapshot preview is valid for.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub(crate) struct PreviewTarget {
+    pub(crate) destination_id: String,
+    pub(crate) last_run_id: String,
+    pub(crate) destination_revision: String,
+    pub(crate) last_maintenance_run_id: String,
+    pub(crate) destination_reachable: bool,
+}
+
 /// Cached snapshot preview state for one backup in `BackupDetailPage`.
 #[derive(Default)]
 pub(crate) struct BackupPreviewEntry {
     pub(crate) loading: bool,
     pub(crate) generation: u64,
-    pub(crate) destination_id: String,
+    pub(crate) target: PreviewTarget,
     pub(crate) result: Option<Result<BackupSnapshotsDto, String>>,
+}
+
+/// Decision for `prepare_preview_load`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PreviewLoadAction {
+    AlreadyLoading,
+    CacheHit,
+    Fetch(u64),
+}
+
+/// Returns whether `entry` is a valid cached preview hit for `target`.
+/// When `retry_errors` is true (page open/revisit), errors and offline responses never hit;
+/// when false (periodic `modelsUpdated` tick), an unchanged target does not re-fetch errors.
+pub(crate) fn is_preview_cache_hit(
+    entry: &BackupPreviewEntry,
+    target: &PreviewTarget,
+    retry_errors: bool,
+) -> bool {
+    if entry.target != *target {
+        return false;
+    }
+    if retry_errors {
+        matches!(&entry.result, Some(Ok(dto)) if dto.current_error.is_none())
+    } else {
+        entry.result.is_some()
+    }
+}
+
+/// Decides whether `backup_id` should reuse the cache, wait for an in-flight request, or start
+/// a new fetch (bumping `generation` if an in-flight request is for an outdated target).
+pub(crate) fn prepare_preview_load(
+    cache: &mut RestoreCache,
+    backup_id: &str,
+    target: PreviewTarget,
+    retry_errors: bool,
+) -> PreviewLoadAction {
+    let entry = cache
+        .backup_previews
+        .entry(backup_id.to_string())
+        .or_default();
+    if entry.loading && entry.target == target {
+        return PreviewLoadAction::AlreadyLoading;
+    }
+    if !entry.loading && is_preview_cache_hit(entry, &target, retry_errors) {
+        return PreviewLoadAction::CacheHit;
+    }
+    entry.loading = true;
+    entry.generation += 1;
+    entry.target = target;
+    entry.result = None;
+    PreviewLoadAction::Fetch(entry.generation)
+}
+
+pub(crate) fn finished_run_key(status: kestic_core::model::RunStatus, id: &str) -> String {
+    if matches!(
+        status,
+        kestic_core::model::RunStatus::Pending | kestic_core::model::RunStatus::Running
+    ) {
+        String::new()
+    } else {
+        id.to_string()
+    }
+}
+
+/// Reads the current `PreviewTarget` for `backup_id` from `shared_state()`.
+fn backup_preview_target(backup_id: &str) -> PreviewTarget {
+    let guard = shared_state().lock_unpoisoned();
+    let Some(state) = guard.state.as_ref() else {
+        return PreviewTarget::default();
+    };
+    let Some(backup) = state
+        .backups
+        .iter()
+        .find(|b| b.backup.id.as_str() == backup_id)
+    else {
+        return PreviewTarget::default();
+    };
+    let dest_id = backup.backup.destination_id.as_str();
+    let dest = state
+        .destinations
+        .iter()
+        .find(|d| d.destination.id.as_str() == dest_id);
+    PreviewTarget {
+        destination_id: dest_id.to_string(),
+        last_run_id: backup
+            .last_run
+            .as_ref()
+            .map_or_default(|r| finished_run_key(r.status(), r.id().as_str())),
+        destination_revision: dest.map_or_default(|d| d.revision.clone()),
+        last_maintenance_run_id: dest
+            .and_then(|d| d.last_maintenance_run.as_ref())
+            .map_or_default(|r| finished_run_key(r.status(), r.id().as_str())),
+        destination_reachable: dest.is_some_and(|d| d.availability.reachable),
+    }
 }
 
 /// Snapshot lists loaded for the restore area.
@@ -222,36 +326,45 @@ impl qobject::KesticApp {
     /// Loads the compact 2-snapshot preview for `BackupDetailPage` (cached per `backup_id`,
     /// independent of `RestoreSnapshotsModel`).
     pub(super) fn load_backup_snapshot_preview(
+        self: Pin<&mut Self>,
+        backup_id: &cxx_qt_lib::QString,
+    ) {
+        self.load_backup_snapshot_preview_with_mode(backup_id, true);
+    }
+
+    /// Refreshes the snapshot preview only if `PreviewTarget` changed (used on `modelsUpdated`
+    /// so periodic ticks do not re-spawn failing/offline calls).
+    pub(super) fn refresh_backup_snapshot_preview_if_changed(
+        self: Pin<&mut Self>,
+        backup_id: &cxx_qt_lib::QString,
+    ) {
+        self.load_backup_snapshot_preview_with_mode(backup_id, false);
+    }
+
+    fn load_backup_snapshot_preview_with_mode(
         mut self: Pin<&mut Self>,
         backup_id: &cxx_qt_lib::QString,
+        retry_errors: bool,
     ) {
         let id = backup_id.to_string();
         if id.is_empty() {
             return;
         }
-        let destination_id = shared_state()
-            .lock_unpoisoned()
-            .state
-            .as_ref()
-            .and_then(|s| s.backups.iter().find(|b| b.backup.id.as_str() == id))
-            .map(|b| b.backup.destination_id.as_str().to_string())
-            .unwrap_or_default();
-        let generation = {
+        let target = backup_preview_target(&id);
+        let action = {
             let mut cache = restore_cache().lock_unpoisoned();
-            let entry = cache.backup_previews.entry(id.clone()).or_default();
-            if entry.loading {
+            prepare_preview_load(&mut cache, &id, target, retry_errors)
+        };
+        let generation = match action {
+            PreviewLoadAction::AlreadyLoading => return,
+            PreviewLoadAction::CacheHit => {
+                if retry_errors {
+                    self.as_mut()
+                        .backup_snapshot_preview_updated(cxx_qt_lib::QString::from(&id));
+                }
                 return;
             }
-            if entry.result.is_some() {
-                drop(cache);
-                self.as_mut()
-                    .backup_snapshot_preview_updated(cxx_qt_lib::QString::from(&id));
-                return;
-            }
-            entry.loading = true;
-            entry.generation += 1;
-            entry.destination_id = destination_id;
-            entry.generation
+            PreviewLoadAction::Fetch(next_gen) => next_gen,
         };
         self.as_mut()
             .backup_snapshot_preview_updated(cxx_qt_lib::QString::from(&id));
@@ -287,6 +400,7 @@ impl qobject::KesticApp {
         backup_id: &cxx_qt_lib::QString,
     ) -> cxx_qt_lib::QString {
         let id = backup_id.to_string();
+        let now = cached_daemon_now();
         let preview = {
             let cache = restore_cache().lock_unpoisoned();
             match cache.backup_previews.get(&id) {
@@ -296,11 +410,9 @@ impl qobject::KesticApp {
                     rows: Vec::new(),
                 },
                 Some(entry) => match &entry.result {
-                    Some(res) => build_backup_snapshot_preview(
-                        res,
-                        &entry.destination_id,
-                        cached_daemon_now(),
-                    ),
+                    Some(res) => {
+                        build_backup_snapshot_preview(res, &entry.target.destination_id, now)
+                    }
                     None => BackupSnapshotPreview::default(),
                 },
                 None => BackupSnapshotPreview::default(),
@@ -329,6 +441,12 @@ impl qobject::KesticApp {
         }
         if snapshots_done {
             let (backup_id, error, kind) = snapshot_load_outcome();
+            if !backup_id.is_empty() {
+                restore_cache()
+                    .lock_unpoisoned()
+                    .backup_previews
+                    .remove(&backup_id);
+            }
             self.as_mut().set_restore_snapshots_loading(false);
             self.as_mut()
                 .set_restore_snapshots_backup_id(cxx_qt_lib::QString::from(&backup_id));

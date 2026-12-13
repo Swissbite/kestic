@@ -83,6 +83,9 @@ Kirigami.ScrollablePage {
         target: appBackend
         function onModelsUpdated() {
             page.refreshFromModel();
+            if (page.backupId !== "") {
+                appBackend.refreshBackupSnapshotPreviewIfChanged(page.backupId);
+            }
         }
         function onBackupSnapshotPreviewUpdated(updatedBackupId) {
             if (updatedBackupId === page.backupId) {
@@ -487,7 +490,7 @@ Kirigami.ScrollablePage {
                 required property var modelData
                 required property int index
                 objectName: "snapshotPreviewRow" + index
-                effect: modelData.label
+                effect: i18n("Browse snapshot")
                 iconSource: "document-revert-symbolic"
                 labelText: modelData.label
                 onClicked: {
@@ -500,7 +503,7 @@ Kirigami.ScrollablePage {
             id: showSnapshotsButton
             objectName: "showSnapshotsButton"
             readonly property string showLabel: page.snapshotPreview.totalCount > 0
-                ? i18np("Show all %1 snapshot", "Show all %1 snapshots", page.snapshotPreview.totalCount)
+                ? i18np("Show %1 snapshot", "Show all %1 snapshots", page.snapshotPreview.totalCount)
                 : i18n("Show all snapshots")
             effect: showLabel
             iconSource: "view-list-details-symbolic"

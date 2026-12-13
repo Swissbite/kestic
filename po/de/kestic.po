@@ -1579,10 +1579,14 @@ msgid "Show all snapshots"
 msgstr "Alle Snapshots anzeigen"
 
 #: gui/src/backup/BackupDetailPage.qml
-msgid "Show all %1 snapshot"
+msgid "Show %1 snapshot"
 msgid_plural "Show all %1 snapshots"
-msgstr[0] "Alle %1 Snapshot anzeigen"
+msgstr[0] "%1 Snapshot anzeigen"
 msgstr[1] "Alle %1 Snapshots anzeigen"
+
+#: gui/src/backup/BackupDetailPage.qml
+msgid "Browse snapshot"
+msgstr "Snapshot durchsuchen"
 
 #: gui/src/backup/BackupDetailPage.qml:420 gui/src/window/MainHeaderArea.qml:65
 msgid "Settings"
@@ -4173,10 +4177,6 @@ msgstr ""
 #: i18n/src/messages.rs:570
 msgid "Could not save restic in the data folder of Kestic."
 msgstr "restic konnte nicht im Datenordner von Kestic gespeichert werden."
-
-#: gui/src/ui_texts.rs
-msgid "Restore"
-msgstr "Wiederherstellen"
 
 #: gui/src/restore/RestorePage.qml
 msgid "Which backup?"

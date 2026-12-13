@@ -67,8 +67,31 @@ fn m8_s574_snapshots_tab_and_backup_preview() {
                     });
                 }
 
-                // Remove Offline's repository directory so ListBackupSnapshots fails on it.
-                let _ = fs::remove_dir_all(&offline.repo_dir);
+                // Give Offline 1 real snapshot before removing its repository so fallback is
+                // genuinely due to the offline/broken repository rather than 0 snapshots.
+                fs::write(offline.src_dir.join("off.bin"), b"OFF").unwrap();
+                let off_run_id = client
+                    .start_backup(&offline.backup_id_str)
+                    .expect("StartBackup Offline");
+                wait_for_state(client, Duration::from_secs(30), "offline backup ok", |s| {
+                    s.recent_runs
+                        .iter()
+                        .find(|r| r.id().as_str() == off_run_id)
+                        .is_some_and(|r| r.status() == RunStatus::Ok)
+                });
+                fs::remove_dir_all(&offline.repo_dir).expect("remove offline repo");
+
+                // Hold `snapshots` so the smoke scene can observe the calm loading state before
+                // releasing it.
+                rig.wrapper.hold("snapshots");
+                let hold_marker = format!("{}.snapshots", rig.wrapper.hold.display());
+                let alpha_tag = format!("kestic:{}", alpha.backup_id_str);
+                let before_alpha_calls = rig
+                    .wrapper
+                    .of('S', "snapshots")
+                    .into_iter()
+                    .filter(|inv| inv.detail.contains(&alpha_tag))
+                    .count();
 
                 let dbus_addr = std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated bus");
                 let scene = "m8-s574-snapshots-preview";
@@ -83,7 +106,22 @@ fn m8_s574_snapshots_tab_and_backup_preview() {
                     lang,
                     &format!("target/smoke-artifacts/{scene}-{layout}-{lang}.png"),
                     &[],
-                    &[],
+                    &[("KESTIC_SMOKE_HOLD_SNAPSHOTS", hold_marker.as_str())],
+                );
+
+                // Alpha was opened twice in BackupDetailPage (cached on 2nd visit) and once via
+                // openBackupSnapshotBrowser -> RestoreSnapshotsPage, so Alpha's tag sees
+                // exactly 2 `restic snapshots` calls during the smoke run (1 preview + 1 full list).
+                let after_alpha_calls: Vec<_> = rig
+                    .wrapper
+                    .of('S', "snapshots")
+                    .into_iter()
+                    .filter(|inv| inv.detail.contains(&alpha_tag))
+                    .collect();
+                let alpha_smoke_calls = after_alpha_calls.len() - before_alpha_calls;
+                assert_eq!(
+                    alpha_smoke_calls, 2,
+                    "{layout}-{lang}: expected 1 cached preview + 1 RestoreSnapshotsPage call for Alpha during smoke, got {alpha_smoke_calls}: {after_alpha_calls:?}"
                 );
                 rig.daemon.stop();
             }
