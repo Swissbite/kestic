@@ -127,8 +127,10 @@ fn ac_m3_12_1_run_is_announced_with_progress_and_completion_status() {
                         .lock()
                         .expect("lock")
                         .iter()
-                        .any(|(processed, total, _)| *processed == 1_048_576 && *total == 4_194_304),
-                    "{}: (b) processed and total bytes are reported: {:?}",
+                        .any(|(processed, total, speed)| *processed == 1_048_576
+                            && *total == 4_194_304
+                            && *speed == (4_194_304 - 1_048_576) / 30),
+                    "{}: (b) processed, total bytes and aligned speed are reported: {:?}",
                     variant.label,
                     rec.sizes.lock().expect("lock")
                 );
@@ -347,6 +349,68 @@ fn progress_view_and_signal_show_no_percentage_while_restic_still_finds_files() 
                 "(e) amount looked through"
             );
             assert_eq!(progress.files_done, 3500, "(e) files looked through");
+
+            drop(signals);
+            rig.wrapper.release("backup");
+            rig.daemon.stop();
+        },
+    );
+}
+
+/// #569 AC (a), (b): `JobViewV3` and `RunProgress` share the remaining-rate speed when
+/// `seconds_remaining > 0`, and both reset `speed_bps` to 0 when `seconds_remaining` becomes `None`.
+#[test]
+fn scan_finished_job_view_and_signal_share_remaining_rate_speed_and_clear_on_none() {
+    run_isolated_test(
+        "scan_finished_job_view_and_signal_share_remaining_rate_speed_and_clear_on_none",
+        "KESTIC_569_SPEED_INNER",
+        |root| {
+            let job_view = FakeJobViewHandle::start(JOB_VIEW_DEST);
+            let _fakes = StdFakes::start();
+            let rec = &job_view.recorder;
+            let variant = latest_variant();
+            let (rig, fx) = start_rig(root, &variant, "M3SP");
+            let client = &rig.daemon.client;
+            let signals = KesticSignalCollector::start(
+                &variant.bus_name("M3SP"),
+                KESTIC_OBJECT_PATH,
+                KESTIC_INTERFACE_V1,
+            );
+            rig.wrapper.hold_with_output(
+                "backup",
+                concat!(
+                    r#"{"message_type":"status","percent_done":0.54,"total_files":100000,"#,
+                    r#""files_done":90000,"total_bytes":55100000000,"bytes_done":29900000000,"#,
+                    r#""seconds_elapsed":180,"seconds_remaining":520}"#,
+                    "\n",
+                    r#"{"message_type":"status","percent_done":1.0,"total_files":100000,"#,
+                    r#""files_done":100000,"total_bytes":55100000000,"bytes_done":55100000000,"#,
+                    r#""seconds_elapsed":700}"#,
+                    "\n",
+                ),
+            );
+
+            let run_id = client.start_backup(&fx.backup_id_str).expect("start run");
+            let expected_speed = (55_100_000_000_u64 - 29_900_000_000_u64) / 520;
+            wait_until("JobViewV3 receives aligned speed and then 0", || {
+                let sizes = rec.sizes.lock().expect("lock");
+                sizes.iter().any(|(_, _, s)| *s == expected_speed)
+                    && sizes.iter().any(|(p, t, s)| *p == *t && *t > 0 && *s == 0)
+            });
+
+            signals.wait_until(Duration::from_secs(10), |sigs| {
+                let for_run: Vec<_> = sigs
+                    .iter()
+                    .filter_map(|s| match s {
+                        CapturedKesticSignal::RunProgress(p) if p.run_id == run_id => Some(p),
+                        _ => None,
+                    })
+                    .collect();
+                for_run.iter().any(|p| p.speed_bps == expected_speed)
+                    && for_run
+                        .iter()
+                        .any(|p| p.seconds_remaining == 0 && p.speed_bps == 0)
+            });
 
             drop(signals);
             rig.wrapper.release("backup");

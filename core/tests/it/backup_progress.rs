@@ -123,6 +123,27 @@ fn progress_stays_in_scan_until_seconds_remaining_then_shows_percent_without_fal
         Some(12),
         "time left after the scan"
     );
+    // (g) Speed after scan matches remaining-rate speed when seconds_remaining > 0, and 0 when None.
+    for (p, st) in shown[first_remaining..]
+        .iter()
+        .zip(&lines[first_remaining..])
+    {
+        let expected_speed = match st.seconds_remaining.filter(|s| *s > 0) {
+            Some(sr) => {
+                let remaining = st
+                    .total_bytes
+                    .unwrap_or(0)
+                    .saturating_sub(st.bytes_done.unwrap_or(0));
+                if remaining > 0 {
+                    (remaining / sr).max(1)
+                } else {
+                    0
+                }
+            }
+            None => 0,
+        };
+        assert_eq!(p.speed_bps, expected_speed, "fixture speed after scan");
+    }
 }
 
 #[test]
@@ -256,7 +277,7 @@ fn real_restic_backup_progress_follows_seconds_remaining_and_never_falls() {
             assert_eq!(p.phase, RunProgressPhase::Scanning, "{label}: phase");
             assert_eq!(p.percent_done, 0.0, "{label}: percent while scanning");
         }
-        // (c) From seconds_remaining on: scan finished, with restic's percentage and time left.
+        // (c) From seconds_remaining on: scan finished, with restic's percentage, time left and speed.
         for (p, st) in shown[first_remaining..]
             .iter()
             .zip(&lines[first_remaining..])
@@ -267,6 +288,21 @@ fn real_restic_backup_progress_follows_seconds_remaining_and_never_falls() {
                 st.seconds_remaining.filter(|s| *s > 0),
                 "{label}: time left follows restic"
             );
+            let expected_speed = match st.seconds_remaining.filter(|s| *s > 0) {
+                Some(sr) => {
+                    let remaining = st
+                        .total_bytes
+                        .unwrap_or(0)
+                        .saturating_sub(st.bytes_done.unwrap_or(0));
+                    if remaining > 0 {
+                        (remaining / sr).max(1)
+                    } else {
+                        0
+                    }
+                }
+                None => 0,
+            };
+            assert_eq!(p.speed_bps, expected_speed, "{label}: speed after scan");
         }
         // (d) The shown percentage never falls, and it grows after the scan.
         assert_eq!(

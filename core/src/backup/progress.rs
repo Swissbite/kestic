@@ -197,6 +197,13 @@ mod tests {
         let p_none = t.update(&status(0.9, None));
         assert_eq!(p_none.phase, RunProgressPhase::ScanFinished);
         assert_eq!(p_none.speed_bps, 0);
+        assert_eq!(p_none.seconds_remaining, None);
+
+        // Some(0) in ScanFinished is also treated as unknown -> speed_bps = 0.
+        let p_zero = t.update(&status(0.95, Some(0)));
+        assert_eq!(p_zero.phase, RunProgressPhase::ScanFinished);
+        assert_eq!(p_zero.speed_bps, 0);
+        assert_eq!(p_zero.seconds_remaining, None);
 
         // Also 0 when total_bytes <= bytes_done (no remaining bytes) even if seconds_remaining > 0.
         let done = ResticStatusMessage {
