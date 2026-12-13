@@ -1066,17 +1066,19 @@ WizardPage {
                 Layout.preferredHeight: Kirigami.Units.gridUnit * 8
                 model: page.excludesRevision >= 0 && page.onboardingExcludes && page.onboardingExcludes.folders ? page.onboardingExcludes.folders : []
                 delegate: Controls.ItemDelegate {
+                    id: excludeFolderRow
                     width: ListView.view.width
                     focusPolicy: Qt.ClickFocus
                     text: modelData
                     highlighted: ListView.isCurrentItem
+                    readonly property bool shownSelected: highlighted || down
                     Accessible.name: modelData
                     onClicked: ListView.view.currentIndex = index
                     contentItem: Controls.Label {
                         text: modelData
                         textFormat: Text.PlainText
                         elide: Text.ElideMiddle
-                        color: parent.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                        color: excludeFolderRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                     }
                 }
             }
