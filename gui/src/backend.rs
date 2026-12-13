@@ -722,8 +722,8 @@ pub(crate) mod qobject {
         fn load_run_detail(self: Pin<&mut KesticApp>, run_id: &QString) -> i32;
 
         #[qinvokable]
-        #[cxx_name = "runStateIsFinal"]
-        fn run_state_is_final(self: &KesticApp, run_id: &QString) -> bool;
+        #[cxx_name = "runStatusIcon"]
+        fn run_status_icon(self: &KesticApp, run_id: &QString) -> QString;
 
         #[qinvokable]
         #[cxx_name = "getBackupTransparentCommand"]

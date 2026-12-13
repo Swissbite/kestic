@@ -24,7 +24,7 @@ use cxx_qt::CxxQtType;
 use cxx_qt_lib::QString;
 use kestic_core::model::{
     BackupId, EVERY_N_DAYS_RANGE, EVERY_N_HOURS_RANGE, MaintenanceSchedule, NotificationSettings,
-    RunConditions, RunStatus, Schedule,
+    RunConditions, Schedule,
 };
 use kestic_core::schedule::form::{ScheduleDraft, ScheduleDraftError};
 use kestic_core::schedule::scheduler::PauseDuration;
@@ -256,21 +256,23 @@ impl qobject::KesticApp {
         );
     }
 
-    /// Loads the detail of the run `run_id`; the request's result says whether it arrived (the
-    /// `selected_run_*` properties then hold it).
-    pub(super) fn run_state_is_final(&self, run_id: &QString) -> bool {
+    /// Returns the status icon name for `run_id` from the cached daemon state, or empty if
+    /// unavailable.
+    pub(super) fn run_status_icon(&self, run_id: &QString) -> QString {
         let run_id = run_id.to_string();
         let guard = shared_state().lock_unpoisoned();
         let Some(state) = &guard.state else {
-            return false;
+            return QString::default();
         };
         state
             .recent_runs
             .iter()
             .find(|r| r.id().as_str() == run_id)
-            .is_some_and(|r| !matches!(r.status(), RunStatus::Running | RunStatus::Pending))
+            .map_or_else(QString::default, |r| QString::from(run_status(r).1))
     }
 
+    /// Loads the detail of the run `run_id`; the request's result says whether it arrived (the
+    /// `selected_run_*` properties then hold it).
     pub(super) fn load_run_detail(mut self: Pin<&mut Self>, run_id: &QString) -> i32 {
         if self.selected_run_id() != run_id {
             self.as_mut().clear_run_detail(run_id);

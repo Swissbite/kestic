@@ -169,7 +169,7 @@ fn build_backup_row(
         last_run_id: b
             .last_run
             .as_ref()
-            .filter(|r| r.status() != RunStatus::Pending)
+            .filter(|r| r.status() != RunStatus::Pending || r.duration_ms().is_some())
             .map_or_default(|r| r.id().as_str().to_string()),
         availability_reason: localized_availability_reason(&b.availability),
         available: b.availability.available,
@@ -431,6 +431,22 @@ mod tests {
         assert_eq!(
             row_pending.last_run_id, "",
             "AC-3 synthetic Pending run is not exposed as last_run_id"
+        );
+
+        let mut deferred_run = Run::new_backup(&clock, &backup).expect("deferred run");
+        let expected_deferred_id = deferred_run.id().as_str().to_string();
+        deferred_run
+            .defer_to_pending(
+                &FakeClock::new(datetime!(2026-12-01 11:01:00 UTC)),
+                PendingReason::Backoff,
+                Some(11),
+            )
+            .expect("defer_to_pending");
+        let row_deferred =
+            build_backup_row(&make_dto(Some(&deferred_run), None), None, None, now, 7);
+        assert_eq!(
+            row_deferred.last_run_id, expected_deferred_id,
+            "AC-1(a) deferred Pending run with recorded execution exposes last_run_id"
         );
 
         let row_some = build_backup_row(&make_dto(Some(&run), None), None, None, now, 7);

@@ -75,7 +75,7 @@ Kirigami.ScrollablePage {
             if (ok && page.notificationFocus !== "" && appBackend.selected_run_id === page.runId) {
                 Qt.callLater(page.applyNotificationFocus);
             }
-            if (missedUpdate && shouldRefreshActiveRun()) {
+            if (ok && missedUpdate && shouldRefreshActiveRun()) {
                 page.refreshDetail();
             }
         });
@@ -83,11 +83,10 @@ Kirigami.ScrollablePage {
 
     function shouldRefreshActiveRun() {
         if (page.runId === "" || appBackend.selected_run_id !== page.runId) return false;
-        if (appBackend.selected_run_status_icon !== "state-sync"
-            && appBackend.selected_run_status_icon !== "chronometer") {
-            return false;
-        }
-        return appBackend.runStateIsFinal(page.runId);
+        var icon = appBackend.selected_run_status_icon;
+        if (icon !== "state-sync" && icon !== "chronometer") return false;
+        var latestIcon = appBackend.runStatusIcon(page.runId);
+        return latestIcon !== "" && latestIcon !== icon;
     }
 
     // Once the detail has loaded, focuses the run's recovery action or, without one, its status;
