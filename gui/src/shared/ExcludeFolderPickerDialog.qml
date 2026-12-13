@@ -143,6 +143,9 @@ Kirigami.ApplicationWindow {
         if (dialog.breadcrumbs.length <= 1) return;
         var parentCrumb = dialog.breadcrumbs[dialog.breadcrumbs.length - 2];
         if (parentCrumb && parentCrumb.path) {
+            if (dialog.activeFocusItem && dialog.activeFocusItem.objectName.indexOf("excludePickerCrumb_") === 0) {
+                filterField.forceActiveFocus(Qt.TabFocusReason);
+            }
             dialog.navigateTo(parentCrumb.path);
         }
     }
@@ -199,10 +202,39 @@ Kirigami.ApplicationWindow {
     function clearSelection() {
         dialog.selectedList = [];
         dialog.selectedCount = 0;
+        if (dialog.currentDir && dialog.rootDir) {
+            dialog.loadError = "";
+            dialog.loading = true;
+            pickerAnswer.track(
+                dialog.appBackend.listExcludeSubfolders(
+                    dialog.rootDir,
+                    dialog.currentDir,
+                    JSON.stringify(dialog.existingRules),
+                    JSON.stringify(dialog.selectedList)
+                )
+            );
+        }
     }
 
     function selectedRulesList() {
         return dialog.selectedList.slice();
+    }
+
+    ReturnActivator {
+        id: returnActivator
+    }
+
+    function canActivateFocusedControlWithReturn() {
+        return returnActivator.canActivate(dialog.activeFocusItem);
+    }
+
+    function activateFocusedControlWithReturn() {
+        returnActivator.activate(dialog.activeFocusItem);
+    }
+
+    function handleEscape() {
+        dialog.closePicker();
+        return true;
     }
 
     Component.onDestruction: {
@@ -241,6 +273,9 @@ Kirigami.ApplicationWindow {
             dialog.allEntries = reply.entries || [];
             dialog.rebuildBreadcrumbs();
             dialog.applyFilter();
+            if (folderList.activeFocus && folderList.count > 0 && folderList.currentIndex < 0) {
+                folderList.enterFirstRowIfNone();
+            }
         }
     }
 

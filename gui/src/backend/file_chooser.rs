@@ -282,7 +282,7 @@ pub(crate) fn list_subfolders_one_level(
     let read_dir = fs::read_dir(&norm_dir)
         .map_err(|err| i18n("Could not open folder: %1").subs(&[&err.to_string()]))?;
 
-    let parent_rule = normalize_folder_rule(&norm_dir.to_string_lossy(), home_dir);
+    let _ = normalize_folder_rule(&norm_dir.to_string_lossy(), home_dir);
     let mut entries = Vec::new();
     for item in read_dir {
         let Ok(entry) = item else {
@@ -299,11 +299,7 @@ pub(crate) fn list_subfolders_one_level(
         }
         let path_buf = entry.path();
         let path_str = path_buf.to_string_lossy().into_owned();
-        let rule = if parent_rule == "/" {
-            format!("/{name}")
-        } else {
-            format!("{parent_rule}/{name}")
-        };
+        let rule = normalize_folder_rule(&path_str, home_dir);
         entries.push(FolderPickerEntry {
             is_hidden: name.starts_with('.'),
             name,

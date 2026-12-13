@@ -323,6 +323,8 @@ fn issue_549_merge_exclude_folders_deduplicates_and_normalizes() {
     );
 }
 
+/// AC-M8-549-3 (b): selecting a parent folder prunes nested pending child selections while
+/// keeping sibling folders, and toggling the same normalized rule again unchecks it.
 #[test]
 fn issue_549_toggle_pending_prunes_children_and_keeps_siblings() {
     let home = PathBuf::from("/home/testuser");
@@ -351,6 +353,8 @@ fn issue_549_toggle_pending_prunes_children_and_keeps_siblings() {
     assert_eq!(pending, vec!["$HOME/Projects/Advent-of-code-2/cache"]);
 }
 
+/// AC-M8-549-3 (a): navigating into a folder whose ancestor is pending marks its children as
+/// `ParentExcluded` while keeping the pending folder itself `Available` and uncheckable.
 #[test]
 fn issue_549_classify_pending_parent_excluded() {
     let home = PathBuf::from("/home/testuser");
@@ -392,4 +396,21 @@ fn issue_549_classify_pending_parent_excluded() {
         classify_exclude_status_with_pending("$HOME/.cache", &existing, &pending, Some(&home)),
         ExcludeStatus::AlreadyExcluded
     );
+}
+
+/// AC-M8-549-3 (b): browsing from an ancestor of `$HOME` produces `"$HOME"` as `entry.rule` so
+/// toggling it in pending selection matches the UI checkbox state.
+#[test]
+fn issue_549_ancestor_browse_home_rule_matches_pending_toggle() {
+    let dir = tempdir().expect("tempdir");
+    let parent = dir.path().join("home");
+    let home = parent.join("alice");
+    fs::create_dir_all(&home).expect("mkdir home");
+
+    let entries = list_subfolders_one_level(&parent, &parent, Some(&home)).expect("list");
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].rule, "$HOME");
+
+    let pending = toggle_pending_exclude_rule(&[], &entries[0].rule, Some(&home));
+    assert!(pending.contains(&entries[0].rule));
 }

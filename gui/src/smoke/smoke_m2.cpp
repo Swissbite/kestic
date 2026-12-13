@@ -112,8 +112,9 @@ void scene_excludes_simple_expert_lint(const Scene& s) {
     SMOKE_CHECK("M2", 54902, picker_dlg->property("opened").toBool(),
         "activating addExcludeFolderButton must open excludeFolderPickerDialog");
     wait_until([&] { return !picker_dlg->property("loading").toBool(); }, 2000);
-    QMetaObject::invokeMethod(picker_dlg, "reject");
-    wait_until([&] { return !picker_dlg->property("opened").toBool(); }, 2000);
+    QMetaObject::invokeMethod(picker_dlg, "close");
+    SMOKE_CHECK("M2", 54903, wait_until([&] { return !picker_dlg->property("opened").toBool(); }, 2000),
+        "closing excludeFolderPickerDialog must close it");
     wait_until([&] { return window->activeFocusItem() == add_btn; }, 1000);
     SMOKE_CHECK("M2", 54904, window->activeFocusItem() == add_btn,
         "closing excludeFolderPickerDialog must restore focus to addExcludeFolderButton");
@@ -941,23 +942,22 @@ void scene_exclude_picker(const Scene& s) {
             && pending_parent_status && pending_parent_status->property("text").toString() == expected_parent,
         "AC-M8-549-3(a): child of pending parent selection must be disabled with Parent excluded hint");
 
-    // Navigate back up, uncheck alpha, re-enter alpha and select sub_a for cross-folder confirmation
-    send_key(picker_win, Qt::Key_Up, Qt::AltModifier);
-    wait_until([&] {
-        return !picker_dlg->property("loading").toBool()
-            && picker_dlg->property("currentDir").toString() == picker_dlg->property("rootDir").toString();
-    }, 2000);
+    // Clear Selection while inside alpha must re-enable sub_a immediately via cache re-classification
     tab_to(picker_win, [&] {
         return picker_win->activeFocusItem()
-            && picker_win->activeFocusItem()->objectName() == QLatin1String("excludePickerRow_0");
+            && picker_win->activeFocusItem()->objectName() == QLatin1String("excludePickerClearButton");
     });
-    send_key(picker_win, Qt::Key_Space);
-    wait_until([&] { return picker_dlg->property("selectedCount").toInt() == 0; }, 1000);
     send_key(picker_win, Qt::Key_Return);
-    wait_until([&] {
+    const bool reenabled_ok = wait_until([&] {
+        QQuickItem* chk = lookup<QQuickItem>(picker_win, "excludePickerCheck_1");
         return !picker_dlg->property("loading").toBool()
-            && picker_dlg->property("currentDir").toString().endsWith(QLatin1String("/alpha"));
+            && picker_dlg->property("selectedCount").toInt() == 0
+            && chk && chk->property("enabled").toBool();
     }, 2000);
+    SMOKE_CHECK("M2", 54976, reenabled_ok,
+        "AC-M8-549-3: Clear Selection while viewing pending parent folder must re-enable children");
+
+    // Select sub_a for cross-folder confirmation (already inside alpha)
     tab_to(picker_win, [&] {
         return picker_win->activeFocusItem()
             && picker_win->activeFocusItem()->objectName() == QLatin1String("excludePickerRow_0");
@@ -1029,7 +1029,7 @@ void scene_exclude_picker(const Scene& s) {
     tab_to(picker_win, [&] {
         return picker_win->activeFocusItem() == confirm_btn;
     });
-    send_key(picker_win, Qt::Key_Space);
+    send_key(picker_win, Qt::Key_Return);
     wait_until([&] { return !picker_win->isVisible(); }, 2000);
     wait_until([&] { return excl_page->property("folders").toStringList().size() == initial_folders.size() + 2; }, 2000);
     const QStringList after_select = excl_page->property("folders").toStringList();
