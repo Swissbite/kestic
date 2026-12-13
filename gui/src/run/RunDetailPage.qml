@@ -147,7 +147,11 @@ Kirigami.ScrollablePage {
         target: appBackend
         function onModelsUpdated() {
             runLogsModel.sync();
-            if (page.runId !== "" && appBackend.selected_run_id === page.runId) {
+            if (page.detailRequest <= 0
+                && page.runId !== ""
+                && appBackend.selected_run_id === page.runId
+                && (appBackend.selected_run_status_icon === "state-sync"
+                    || appBackend.selected_run_status_icon === "chronometer")) {
                 page.refreshDetail();
             }
         }
