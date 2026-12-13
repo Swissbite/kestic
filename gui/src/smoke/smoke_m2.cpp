@@ -1022,7 +1022,7 @@ void scene_exclude_picker(const Scene& s) {
         SMOKE_CHECK("M2", 54975, save_screenshot(picker_win, resized_path), "save resized exclude picker screenshot");
     }
 
-    // Tab to footer Exclude button and confirm via keyboard Space
+    // Tab to footer Exclude button and confirm via keyboard Return
     QQuickItem* confirm_btn = child_item(picker_win, "excludePickerConfirmAction");
     SMOKE_CHECK("M2", 54931, confirm_btn && confirm_btn->isEnabled(),
         "excludePickerConfirmAction must be enabled with 2 selected folders");

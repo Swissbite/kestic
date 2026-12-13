@@ -282,7 +282,6 @@ pub(crate) fn list_subfolders_one_level(
     let read_dir = fs::read_dir(&norm_dir)
         .map_err(|err| i18n("Could not open folder: %1").subs(&[&err.to_string()]))?;
 
-    let _ = normalize_folder_rule(&norm_dir.to_string_lossy(), home_dir);
     let mut entries = Vec::new();
     for item in read_dir {
         let Ok(entry) = item else {
