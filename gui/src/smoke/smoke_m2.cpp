@@ -797,7 +797,7 @@ void scene_exclude_picker(const Scene& s) {
     // Toggle hidden folders via mouse click, then Ctrl+H (verifies QML binding stays intact)
     QQuickItem* show_hidden_chk = lookup<QQuickItem>(window, "excludePickerShowHiddenCheck");
     SMOKE_CHECK("M2", 54944, show_hidden_chk != nullptr, "excludePickerShowHiddenCheck missing");
-    click_ui_item(window, show_hidden_chk, "click Show hidden folders");
+    SMOKE_CLICK("M2", 54970, window, show_hidden_chk, "click Show hidden folders");
     wait_until([&] { return folder_list->property("count").toInt() == 5; }, 1000);
     SMOKE_CHECK("M2", 54925, folder_list->property("count").toInt() == 5 && show_hidden_chk->property("checked").toBool(),
         "AC-M8-549-4: clicking Show hidden folders must show .hidden_dir");
@@ -872,10 +872,18 @@ void scene_exclude_picker(const Scene& s) {
     // Click checkbox of sub_a, then Tab to Clear Selection, activate with Space, verify check cleared and focus kept
     QQuickItem* sub_a_chk = lookup<QQuickItem>(window, "excludePickerCheck_1");
     SMOKE_CHECK("M2", 54946, sub_a_chk != nullptr, "sub_a checkbox missing");
-    click_ui_item(window, sub_a_chk, "click sub_a checkbox");
-    wait_until([&] { return picker_dlg->property("selectedCount").toInt() == 0; }, 1000);
-    click_ui_item(window, sub_a_chk, "re-click sub_a checkbox");
-    wait_until([&] { return picker_dlg->property("selectedCount").toInt() == 1; }, 1000);
+    SMOKE_CLICK("M2", 54947, window, sub_a_chk, "click sub_a checkbox");
+    const bool unchecked_ok = wait_until([&] {
+        return picker_dlg->property("selectedCount").toInt() == 0 && !sub_a_chk->property("checked").toBool();
+    }, 1000);
+    SMOKE_CHECK("M2", 54948, unchecked_ok,
+        "AC-M8-549-4: clicking checked sub_a checkbox must uncheck and decrement selectedCount");
+    SMOKE_CLICK("M2", 54949, window, sub_a_chk, "re-click sub_a checkbox");
+    const bool rechecked_ok = wait_until([&] {
+        return picker_dlg->property("selectedCount").toInt() == 1 && sub_a_chk->property("checked").toBool();
+    }, 1000);
+    SMOKE_CHECK("M2", 54950, rechecked_ok,
+        "AC-M8-549-4: re-clicking sub_a checkbox must re-check and increment selectedCount");
     tab_to(window, [&] {
         return window->activeFocusItem()
             && window->activeFocusItem()->objectName() == QLatin1String("excludePickerClearButton");
@@ -932,7 +940,7 @@ void scene_exclude_picker(const Scene& s) {
 
     if (!out_path.isEmpty()) {
         QCoreApplication::processEvents();
-        save_screenshot(window, out_path);
+        SMOKE_CHECK("M2", 54971, save_screenshot(window, out_path), "save exclude picker screenshot");
     }
 
     // Tab to footer Exclude button and confirm via keyboard Space
