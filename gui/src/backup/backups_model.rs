@@ -37,6 +37,7 @@ model_row!(BackupRow {
     status_icon: String => "statusIcon",
     status_color_kind: String => "statusColorKind",
     last_run_summary: String => "lastRunSummary",
+    last_run_id: String => "lastRunId",
     availability_reason: String => "availabilityReason",
     available: bool => "available",
     has_error: bool => "hasError",
@@ -165,6 +166,10 @@ fn build_backup_row(
         status_icon,
         status_color_kind,
         last_run_summary,
+        last_run_id: b
+            .last_run
+            .as_ref()
+            .map_or_default(|r| r.id().as_str().to_string()),
         availability_reason: localized_availability_reason(&b.availability),
         available: b.availability.available,
         has_error: b.has_error,
@@ -351,6 +356,70 @@ mod tests {
         assert!(
             !row_synced.meta_pending,
             "(a) meta_pending=false propagates"
+        );
+    }
+
+    #[test]
+    fn issue_556_backup_row_exposes_last_run_id() {
+        let dest = Destination::new(
+            "NAS",
+            DestinationKind::Local {
+                path: "/srv/nas".into(),
+            },
+        )
+        .expect("dest");
+        let backup = Backup::new("Documents", Source::folder("/home/u/docs"), dest.id).expect("b");
+        let clock = kestic_core::clock::FakeClock::new(datetime!(2026-12-01 11:00:00 UTC));
+        let run = Run::new_backup(&clock, &backup).expect("run");
+        let expected_run_id = run.id().as_str().to_string();
+
+        let make_dto = |last_run: Option<&Run>| -> BackupSummaryDto {
+            serde_json::from_value(serde_json::json!({
+                "backup": backup,
+                "revision": "r1",
+                "destination_name": "NAS",
+                "last_run": last_run,
+                "active_run": null,
+                "availability": {
+                    "backup_id": backup.id.as_str(),
+                    "source_available": true,
+                    "destination_available": true,
+                    "available": true,
+                    "blocked_reason": null,
+                    "source_status": null
+                },
+                "is_overdue": false,
+                "next_scheduled_at_unix": null,
+                "last_success_at_unix": null,
+                "has_error": false,
+                "error_kind": null,
+                "error_detail": null,
+                "error_exit_code": null,
+                "error_action": null,
+                "pending_forget": false,
+                "nested_warnings": [],
+                "exclude_lint_warnings": [],
+                "is_paused": false,
+                "paused_since_unix": null,
+                "paused_until_unix": null,
+                "pending_primary_code": null,
+                "pending_reason_codes": [],
+                "pending_retry_at_unix": null,
+                "snapshot_missing": false,
+                "unreadable_files": [],
+                "meta_pending": false
+            }))
+            .expect("dto")
+        };
+
+        let now = datetime!(2026-12-01 12:00:00 UTC);
+        let row_none = build_backup_row(&make_dto(None), None, None, now, 7);
+        assert_eq!(row_none.last_run_id, "", "AC-1(a) empty when no last run");
+
+        let row_some = build_backup_row(&make_dto(Some(&run)), None, None, now, 7);
+        assert_eq!(
+            row_some.last_run_id, expected_run_id,
+            "AC-1(a) exposes last_run id when present"
         );
     }
 }

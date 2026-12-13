@@ -272,6 +272,86 @@ int unify_snapshots_checks(QQuickWindow* w, QObject* backend, const QString& out
     return 0;
 }
 
+int view_last_run_checks(QQuickWindow* w, const QString& out_path, const QString& lang) {
+    const QString alpha = qEnvironmentVariable("KESTIC_SMOKE_ALPHA_ID");
+    const QString alpha_run = qEnvironmentVariable("KESTIC_SMOKE_ALPHA_RUN_ID");
+    const QString never = qEnvironmentVariable("KESTIC_SMOKE_NEVER_ID");
+    CHECK(19201, !alpha.isEmpty() && !alpha_run.isEmpty() && !never.isEmpty(),
+          "KESTIC_SMOKE_ALPHA_ID / ALPHA_RUN_ID / NEVER_ID missing");
+    CHECK(19202, wait_until([&] { return !backup_id_at(w, 0).isEmpty(); }, 10000),
+          "backupsModel did not load");
+
+    // AC-3: backup that has never run hides viewLastRunRow cleanly.
+    QMetaObject::invokeMethod(w, "openBackupDetailById", Q_ARG(QVariant, never));
+    CHECK(19203, wait_until([&] {
+        finish_incubation(w);
+        QQuickItem* detail = lookup(w, "backupDetailPage");
+        return detail && detail->isVisible() && detail->property("backupId").toString() == never
+            && !pages_moving(w);
+    }, 5000), "BackupDetailPage did not open for NeverRun");
+    QQuickItem* never_row = lookup(w, "viewLastRunRow");
+    CHECK(19204, never_row != nullptr && !never_row->isVisible(),
+          "viewLastRunRow must be hidden when backup has never run");
+
+    // AC-1 & AC-4: backup with recorded run shows viewLastRunRow with localized label & Accessible.name.
+    QMetaObject::invokeMethod(w, "openBackupDetailById", Q_ARG(QVariant, alpha));
+    CHECK(19205, wait_until([&] {
+        finish_incubation(w);
+        QQuickItem* detail = lookup(w, "backupDetailPage");
+        return detail && detail->isVisible() && detail->property("backupId").toString() == alpha
+            && !pages_moving(w);
+    }, 5000), "BackupDetailPage did not open for Alpha");
+
+    QQuickItem* view_row = tab_to(w, "viewLastRunRow", 30);
+    CHECK(19206, view_row != nullptr && view_row->isVisible(),
+          "Could not Tab to visible viewLastRunRow");
+    const QString expected_label = (lang == QLatin1String("de"))
+        ? QStringLiteral("Letzten Lauf anzeigen")
+        : QStringLiteral("View last run");
+    CHECK(19207, view_row->property("labelText").toString() == expected_label,
+          qPrintable(QStringLiteral("Unexpected viewLastRunRow label: %1")
+              .arg(view_row->property("labelText").toString())));
+    CHECK(19208, finish_incubation(w), "incubation did not finish before BackupDetailPage shot");
+    CHECK_RC(shot(w, out_path, 19209));
+
+    // AC-2: Return on viewLastRunRow opens RunDetailPage on the Result tab (currentIndex == 0).
+    send_key(w, Qt::Key_Return);
+    CHECK(19210, wait_until([&] {
+        finish_incubation(w);
+        QQuickItem* rd = lookup(w, "runDetailPage");
+        QQuickItem* tab_bar = lookup(w, "runDetailTabBar");
+        return w->property("activeTab").toInt() == 3
+            && rd != nullptr && rd->isVisible()
+            && rd->property("runId").toString() == alpha_run
+            && tab_bar != nullptr && tab_bar->property("currentIndex").toInt() == 0
+            && !pages_moving(w);
+    }, 5000), "Return on viewLastRunRow did not open RunDetailPage on Result tab");
+
+    // Also verify mouse click on viewLastRunRow navigates to RunDetailPage.
+    QMetaObject::invokeMethod(w, "openBackupDetailById", Q_ARG(QVariant, alpha));
+    CHECK(19211, wait_until([&] {
+        finish_incubation(w);
+        QQuickItem* detail = lookup(w, "backupDetailPage");
+        return detail && detail->isVisible() && detail->property("backupId").toString() == alpha
+            && !pages_moving(w);
+    }, 5000), "BackupDetailPage did not reopen for click test");
+    QQuickItem* click_row = lookup(w, "viewLastRunRow");
+    CHECK(19212, click_row != nullptr && click_ui_item(w, click_row, "viewLastRunRow"),
+          "Clicking viewLastRunRow failed");
+    CHECK(19213, wait_until([&] {
+        finish_incubation(w);
+        QQuickItem* rd = lookup(w, "runDetailPage");
+        QQuickItem* tab_bar = lookup(w, "runDetailTabBar");
+        return w->property("activeTab").toInt() == 3
+            && rd != nullptr && rd->isVisible()
+            && rd->property("runId").toString() == alpha_run
+            && tab_bar != nullptr && tab_bar->property("currentIndex").toInt() == 0
+            && !pages_moving(w);
+    }, 5000), "Click on viewLastRunRow did not open RunDetailPage on Result tab");
+
+    return 0;
+}
+
 } // namespace
 
 void run_m7_s573_unify_snapshots_scene(
@@ -286,6 +366,19 @@ void run_m7_s573_unify_snapshots_scene(
         return;
     }
     smoke_finish("M7", warnings.get());
+}
+
+void run_m8_s556_view_last_run_scene(
+    QQuickWindow* w,
+    const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path,
+    const QString& lang)
+{
+    if (const int rc = view_last_run_checks(w, out_path, lang)) {
+        smoke_fail("M8", rc, QStringLiteral("Issue #556 smoke failed with code %1, see stderr").arg(rc));
+        return;
+    }
+    smoke_finish("M8", warnings.get());
 }
 
 } // namespace kestic::smoke

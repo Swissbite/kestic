@@ -326,4 +326,10 @@ void run_m7_s573_unify_snapshots_scene(
     const QString& out_path,
     const QString& lang);
 
+void run_m8_s556_view_last_run_scene(
+    QQuickWindow* w,
+    const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path,
+    const QString& lang);
+
 } // namespace kestic::smoke

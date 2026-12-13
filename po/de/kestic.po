@@ -6530,3 +6530,7 @@ msgstr "Warten, bis der alte Schlüssel entfernt ist."
 #: gui/src/destination/DestinationDetailPage.qml:516
 msgid "The new password is active, but the old key (%1) is still in the repository."
 msgstr "Das neue Passwort ist aktiv, aber der alte Schlüssel (%1) liegt noch im Repository."
+
+#: gui/src/backup/BackupDetailPage.qml:421
+msgid "View last run"
+msgstr "Letzten Lauf anzeigen"
