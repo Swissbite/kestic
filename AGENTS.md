@@ -24,7 +24,6 @@ Kestic ist eine native KDE-Plasma-Desktop-App, die restic-Backups für Endnutzer
 | [docs/spec/ui/index.md](docs/spec/ui/index.md) + [verfassung.md](docs/spec/ui/verfassung.md) + ein Teil aus `docs/spec/ui/` | GUI-Spec (Index, Verfassung `V-01`–`V-08` + Teil laut «Teile»-Tabelle) | GUI-Stories |
 | [docs/spec/test-strategy.md](docs/spec/test-strategy.md) | Testebenen, AC-Struktur, Testqualität, Fixtures, Isolation | jede Story mit Tests |
 | [docs/spec/manual-acceptance.md](docs/spec/manual-acceptance.md) | Prüfungen, die ein Mensch macht | Meilenstein-Abschluss |
-| [docs/spec/questions.md](docs/spec/questions.md) | offene Fragen (Stop & Ask) | vor jeder Story kurz prüfen |
 
 Sprache der Spec: Deutsch (Schweizer Rechtschreibung, ohne Eszett). Code, Bezeichner und `msgid` auf Englisch, deutsche Übersetzung in `.po` (U11).
 
@@ -105,7 +104,7 @@ Bei diesen Punkten **nicht** selbst entscheiden:
 - lizenzrelevante Crates,
 - destruktive Operationen gegen Repos, die keine Temp-Repos sind.
 
-Mechanik: Frage in [docs/spec/questions.md](docs/spec/questions.md) eintragen (Datum, Story, Frage, Optionen, Empfehlung), Story als blockiert markieren, mit der nächsten unabhängigen Story weitermachen. In einem Meilenstein-Lauf über GitHub-Issues ([kestic-milestone-autonomy](.agents/skills/kestic-milestone-autonomy/SKILL.md)) steht die Frage stattdessen als Kommentar im Issue der Story, das das Label `needs-maintainer` erhält.
+Mechanik: In einem Meilenstein-Lauf über GitHub-Issues ([kestic-milestone-autonomy](.agents/skills/kestic-milestone-autonomy/SKILL.md)) die Frage als Kommentar im Issue der Story festhalten (Optionen und Empfehlung nennen), das Label `needs-maintainer` setzen und mit der nächsten unabhängigen Story weitermachen; im interaktiven Betrieb direkt nachfragen.
 
 ### Single Pipeline (1 Werkzeug pro Aufgabe)
 

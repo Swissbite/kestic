@@ -9,7 +9,7 @@ all-features = true
 # checking every dependency.
 unmaintained = "all"
 ignore = [
-    # Temporär für ksni 0.3.7 (zieht zbus 5.19.0 transitiv); siehe docs/spec/questions.md (M0-S07 Option A).
+    # Temporär für ksni 0.3.7 (zieht zbus 5.19.0 transitiv); siehe docs/spec/adr/0001-tech-stack-rust-cxx-qt-kirigami.md.
     "RUSTSEC-2026-0370",
     "RUSTSEC-2026-0371",
     "RUSTSEC-2026-0372",

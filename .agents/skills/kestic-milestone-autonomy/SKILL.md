@@ -20,7 +20,7 @@ A milestone agent implements stories on the integration branch (`next-release`, 
 - everything under «Stop & Ask» in `AGENTS.md` (spec, dependencies/tools, licences, destructive operations), secrets and permissions;
 - a protected path (§5), this skill or its prompts, or three failed attempts at the same problem (§4).
 
-Post the question on the story's issue (options, recommendation, what continues), add label `needs-maintainer` and end the turn (replaces `docs/spec/questions.md`). Only the maintainer removes `needs-maintainer` and closes halt/closing issues. A maintainer answer is binding: implementing it is level 1, deviating is level 3. Restoring with `--target` into a fresh temp directory in a test is level 1.
+Post the question on the story's issue (options, recommendation, what continues), add label `needs-maintainer` and end the turn. Only the maintainer removes `needs-maintainer` and closes halt/closing issues. A maintainer answer is binding: implementing it is level 1, deviating is level 3. Restoring with `--target` into a fresh temp directory in a test is level 1.
 
 **Level 2 – decide, record, cheap to undo.** Only when no level-3 trigger applies, no AC or default changes, and one commit reverts it without migration. The PR states `Rückbau-Kosten: …` and carries label `level-2`. At most **5 per milestone** (`gh pr list --base <base> --label level-2 --state all --json number`); propose `decisions.md` entries together at halt or closing.
 
