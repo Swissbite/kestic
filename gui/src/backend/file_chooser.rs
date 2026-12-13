@@ -67,9 +67,13 @@ fn expand_home_prefix(raw: &str, home_dir: Option<&Path>) -> PathBuf {
 /// Resolves the scoped root directory for the exclude picker from `source_path`,
 /// falling back to the nearest existing non-root ancestor directory or `home_dir`.
 pub(crate) fn resolve_picker_root(source_path: &str, home_dir: Option<&Path>) -> PathBuf {
-    let trimmed = source_path.trim();
-    if !trimmed.is_empty() {
-        let candidate = expand_home_prefix(trimmed, home_dir);
+    if !source_path.trim().is_empty() {
+        let raw = if Path::new(source_path).is_dir() {
+            source_path
+        } else {
+            source_path.trim_start()
+        };
+        let candidate = expand_home_prefix(raw, home_dir);
         if candidate == Path::new("/") {
             return PathBuf::from("/");
         }
@@ -184,6 +188,9 @@ pub(crate) fn list_subfolders_one_level(
     }
     let norm_root = normalize_lexical_path(root);
     let norm_dir = normalize_lexical_path(dir);
+    if norm_dir.to_string_lossy().contains(['\n', '\r', '\0']) {
+        return Err(i18n("This folder name is not supported in exclude rules.").to_string());
+    }
     if dir_escapes_via_symlink(&norm_root, &norm_dir) {
         return Err(i18n("This folder is outside the backup source.").to_string());
     }

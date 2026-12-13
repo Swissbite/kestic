@@ -88,6 +88,12 @@ fn issue_549_root_containment_rejects_escape_and_resolves_fallback() {
         resolve_picker_root("/nonexistent-top-xyz-549/sub", Some(&home)),
         home
     );
+    let spaced_src = home.join("src ");
+    fs::create_dir_all(&spaced_src).expect("mkdir spaced_src");
+    assert_eq!(
+        resolve_picker_root(&spaced_src.to_string_lossy(), Some(&home)),
+        spaced_src
+    );
     assert_eq!(resolve_picker_root("/", Some(&home)), Path::new("/"));
     assert_eq!(resolve_picker_root("", Some(&home)), home);
 
@@ -160,10 +166,19 @@ fn issue_549_classify_already_and_parent_excluded() {
 
     let dir = tempdir().expect("tempdir");
     let root = dir.path();
-    fs::create_dir(root.join("foo ")).expect("mkdir trailing space");
+    fs::create_dir_all(root.join("foo /bar")).expect("mkdir trailing space");
     let entries = list_subfolders_one_level(root, root, Some(root)).expect("list");
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].rule, "$HOME/foo ");
+    let sub_entries =
+        list_subfolders_one_level(root, &root.join("foo "), Some(root)).expect("list sub");
+    assert_eq!(sub_entries.len(), 1);
+    assert_eq!(sub_entries[0].rule, "$HOME/foo /bar");
+
+    fs::create_dir_all(root.join("bad\nroot/sub")).expect("mkdir bad newline root");
+    let nl_err =
+        list_subfolders_one_level(root, &root.join("bad\nroot"), Some(root)).expect_err("newline");
+    assert!(!nl_err.is_empty());
 }
 
 /// AC-M8-549-2 (a): RAM session cache serves repeated folder visits without disk I/O and clears
@@ -243,18 +258,31 @@ fn issue_549_generation_discards_stale_reply() {
     assert!(s.cached_entries(root).is_none());
 }
 
-/// AC-M8-549-3 (b): `merge_exclude_folders` normalizes with `$HOME`, deduplicates, and rejects
-/// invalid/traversal candidates.
+/// AC-M8-549-3 (b): `merge_exclude_folders` normalizes with `$HOME`, deduplicates, preserves
+/// trailing spaces in folder rules, and rejects invalid/traversal candidates.
 #[test]
 fn issue_549_merge_exclude_folders_deduplicates_and_normalizes() {
+    use kestic_core::excludes::normalize_folder_rule;
     let home = PathBuf::from("/home/testuser");
-    let existing = vec!["$HOME/.cache".to_string(), "/var/log".to_string()];
+    assert_eq!(normalize_folder_rule("$HOME/..", Some(&home)), "/home");
+    assert_eq!(
+        normalize_folder_rule("$HOME/../../etc", Some(&home)),
+        "/etc"
+    );
+
+    let existing = vec![
+        "$HOME/.cache".to_string(),
+        "/var/log".to_string(),
+        "$HOME/../../etc".to_string(),
+    ];
     let candidates = vec![
         "/home/testuser/.cache".to_string(),
         "/home/testuser/Projects".to_string(),
         "$HOME/Projects".to_string(),
         "/var/tmp/".to_string(),
         "/home/testuser/Downloads/../Music".to_string(),
+        "/etc".to_string(),
+        "$HOME/foo ".to_string(),
         "!negated".to_string(),
         "#comment".to_string(),
         "relative/dir".to_string(),
@@ -265,6 +293,13 @@ fn issue_549_merge_exclude_folders_deduplicates_and_normalizes() {
     let merged = merge_exclude_folders(&existing, &candidates, Some(&home));
     assert_eq!(
         merged,
-        vec!["$HOME/.cache", "/var/log", "$HOME/Projects", "/var/tmp"]
+        vec![
+            "$HOME/.cache",
+            "/var/log",
+            "$HOME/../../etc",
+            "$HOME/Projects",
+            "/var/tmp",
+            "$HOME/foo ",
+        ]
     );
 }

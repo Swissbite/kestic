@@ -595,25 +595,27 @@ fn issue_549_wizard_exclude_picker_gui_smoke() {
             let iso = kestic_test_support::gui::IsolatedEnv::adopt(root);
             let dbus_addr =
                 std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
-            kestic_test_support::gui::SmokeContext {
+            let ctx = kestic_test_support::gui::SmokeContext {
                 kestic_bin: &common::find_kestic_binary(),
                 iso: &iso,
                 dbus_addr: &dbus_addr,
+            };
+            for (layout, lang) in [("wide", "en"), ("narrow", "de")] {
+                ctx.run_ephemeral_with_env(
+                    "m6-kit-s01-ux-refinements",
+                    layout,
+                    lang,
+                    &[],
+                    &[
+                        ("HOME", &home_str),
+                        ("XDG_CONFIG_HOME", &cfg_str),
+                        ("KESTIC_SMOKE_DEST_NAME", "Wizard Picker Vault"),
+                        ("KESTIC_SMOKE_FOLDER", &repo_str),
+                        ("KESTIC_SMOKE_NEW_PASSWORD", &pw),
+                        ("KESTIC_SMOKE_WIZ_PICKER", "1"),
+                    ],
+                );
             }
-            .run_ephemeral_with_env(
-                "m6-kit-s01-ux-refinements",
-                "wide",
-                "en",
-                &[],
-                &[
-                    ("HOME", &home_str),
-                    ("XDG_CONFIG_HOME", &cfg_str),
-                    ("KESTIC_SMOKE_DEST_NAME", "Wizard Picker Vault"),
-                    ("KESTIC_SMOKE_FOLDER", &repo_str),
-                    ("KESTIC_SMOKE_NEW_PASSWORD", &pw),
-                    ("KESTIC_SMOKE_WIZ_PICKER", "1"),
-                ],
-            );
 
             rig.daemon.stop();
         },

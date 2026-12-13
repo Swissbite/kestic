@@ -538,9 +538,11 @@ int s01_ux_refinements_checks(QQuickWindow* w, const QString& lang, const QStrin
     CHECK(54912, wait_until([&] {
         return picker_dlg->property("opened").toBool() && !picker_dlg->property("loading").toBool();
     }, 3000), "Issue #549: wizExcludeFolderPickerDialog opens and loads");
-    CHECK(54914, QMetaObject::invokeMethod(picker_dlg, "reject"), "close wizExcludeFolderPickerDialog");
+    send_key(w, Qt::Key_Escape);
     CHECK(54915, wait_until([&] { return !picker_dlg->property("opened").toBool(); }, 3000),
-        "wizExcludeFolderPickerDialog finishes closing");
+        "wizExcludeFolderPickerDialog closes on Esc");
+    CHECK(54919, excl_dlg->property("opened").toBool(),
+        "AC-M8-549-4(c): Esc on wizExcludeFolderPickerDialog keeps wizExcludeFoldersDialog open");
     QMetaObject::invokeMethod(wizard, "addExcludedFolderUrl",
         Q_ARG(QVariant, QStringLiteral("file://") + wizard->property("sourcePath").toString() + QStringLiteral("/.cache")));
     CHECK(54916, list->property("count").toInt() == count_before,

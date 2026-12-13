@@ -759,13 +759,15 @@ void scene_exclude_picker(const Scene& s) {
         parent_chk && !parent_chk->property("enabled").toBool()
             && parent_status && parent_status->property("text").toString() == expected_parent,
         "AC-M8-549-3(a): parent-excluded child checkbox must be disabled with hint text");
-    send_key(window, Qt::Key_Backspace);
+    send_key(window, Qt::Key_Up, Qt::AltModifier);
     wait_until([&] {
         return !picker_dlg->property("loading").toBool()
             && picker_dlg->property("currentDir").toString() == picker_dlg->property("rootDir").toString();
     }, 2000);
 
-    // Navigate into unreadable locked dir (index 3), verify calm error banner, Backspace back up
+    // Navigate into unreadable locked dir (index 3), verify calm error banner, Alt+Up back up
+    QMetaObject::invokeMethod(folder_list, "positionViewAtIndex", Q_ARG(int, 3), Q_ARG(int, 2));
+    wait_until([&] { return lookup<QQuickItem>(window, "excludePickerRow_3") != nullptr; }, 1000);
     QQuickItem* locked_row = lookup<QQuickItem>(window, "excludePickerRow_3");
     SMOKE_CHECK("M2", 54935, locked_row != nullptr, "locked row missing");
     locked_row->forceActiveFocus(Qt::TabFocusReason);
@@ -778,7 +780,7 @@ void scene_exclude_picker(const Scene& s) {
     QQuickItem* err_banner = lookup<QQuickItem>(window, "excludePickerErrorBanner");
     SMOKE_CHECK("M2", 54936, err_banner && err_banner->isVisible() && !err_banner->property("plainText").toString().isEmpty(),
         "AC-M8-549-1(c): unreadable directory must show excludePickerErrorBanner");
-    send_key(window, Qt::Key_Backspace);
+    send_key(window, Qt::Key_Up, Qt::AltModifier);
     wait_until([&] {
         return !picker_dlg->property("loading").toBool()
             && picker_dlg->property("currentDir").toString() == picker_dlg->property("rootDir").toString();
@@ -831,7 +833,7 @@ void scene_exclude_picker(const Scene& s) {
             && picker_dlg->property("currentDir").toString().endsWith(QLatin1String("/alpha")),
         "AC-M8-549-4: Space on focused folder row must toggle selection without navigating");
 
-    send_key(window, Qt::Key_Backspace);
+    send_key(window, Qt::Key_Up, Qt::AltModifier);
     wait_until([&] {
         return !picker_dlg->property("loading").toBool()
             && picker_dlg->property("currentDir").toString() == picker_dlg->property("rootDir").toString();
@@ -878,6 +880,15 @@ void scene_exclude_picker(const Scene& s) {
     wait_until([&] { return window->activeFocusItem() == add_btn; }, 1000);
     SMOKE_CHECK("M2", 54940, window->activeFocusItem() == add_btn,
         "AC-M8-549-4(c): confirming ExcludeFolderPickerDialog must restore focus to addExcludeFolderButton");
+
+    // Reopen with Space and close with Esc to verify Esc closes and restores focus
+    send_key(window, Qt::Key_Space);
+    wait_until([&] { return picker_dlg->property("opened").toBool() && !picker_dlg->property("loading").toBool(); }, 2000);
+    send_key(window, Qt::Key_Escape);
+    wait_until([&] { return !picker_dlg->property("opened").toBool(); }, 2000);
+    wait_until([&] { return window->activeFocusItem() == add_btn; }, 1000);
+    SMOKE_CHECK("M2", 54941, window->activeFocusItem() == add_btn,
+        "AC-M8-549-4(c): Esc on ExcludeFolderPickerDialog must restore focus to addExcludeFolderButton");
 
     smoke_finish("M2", warnings.get(), window, QString());
 }

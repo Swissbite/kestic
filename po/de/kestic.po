@@ -6638,3 +6638,15 @@ msgstr "Dieser Ordner liegt ausserhalb der Backup-Quelle."
 #: gui/src/backend/file_chooser.rs
 msgid "Could not open folder: %1"
 msgstr "Ordner konnte nicht geöffnet werden: %1"
+
+#: gui/src/backend/file_chooser.rs
+msgid "This folder name is not supported in exclude rules."
+msgstr "Dieser Ordnername wird in Ausschluss-Regeln nicht unterstützt."
+
+#: gui/src/shared/ExcludeFolderPickerDialog.qml
+msgid "Could not load folders."
+msgstr "Ordner konnten nicht geladen werden."
+
+#: gui/src/shared/ExcludeFolderPickerDialog.qml
+msgid "Selected for exclusion"
+msgstr "Zum Ausschliessen gewählt"

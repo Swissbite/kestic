@@ -57,13 +57,13 @@ Kirigami.Dialog {
         dialog.showBusy = false;
         busyDelayTimer.restart();
         dialog.latestGeneration += 1;
+        dialog.open();
         pickerAnswer.track(
             dialog.appBackend.openExcludeFolderPicker(
                 sourcePath || "",
                 JSON.stringify(dialog.existingRules)
             )
         );
-        dialog.open();
     }
 
     function navigateTo(targetDir) {
@@ -176,6 +176,14 @@ Kirigami.Dialog {
         }
     }
 
+    Component.onDestruction: {
+        if (pickerAnswer.waiting) {
+            dialog.appBackend.forgetDaemonCall(pickerAnswer.pending);
+            pickerAnswer.pending = 0;
+        }
+        dialog.appBackend.closeExcludeFolderPicker();
+    }
+
     Timer {
         id: busyDelayTimer
         interval: 150
@@ -194,7 +202,10 @@ Kirigami.Dialog {
             dialog.loading = false;
             dialog.showBusy = false;
             var reply = ok ? dialog.rootWindow.parseJsonOr(result, null) : null;
-            if (!reply) return;
+            if (!reply) {
+                dialog.loadError = i18n("Could not load folders.");
+                return;
+            }
             dialog.rootDir = reply.root || "";
             dialog.currentDir = reply.dir || "";
             dialog.loadError = reply.error || "";
@@ -272,7 +283,11 @@ Kirigami.Dialog {
                         enabled: index < dialog.breadcrumbs.length - 1
                         Layout.maximumWidth: Kirigami.Units.gridUnit * 12
                         Accessible.name: modelData.label
-                        onClicked: dialog.navigateTo(modelData.path)
+                        onClicked: {
+                            filterField.forceActiveFocus(Qt.TabFocusReason);
+                            dialog.navigateTo(modelData.path);
+                        }
+                        FocusRing { target: crumbBtn }
                         contentItem: Controls.Label {
                             text: modelData.label
                             textFormat: Text.PlainText
@@ -359,6 +374,8 @@ Kirigami.Dialog {
                                     : i18n("Parent excluded")) + ")"
                                 : ""
                         )
+
+                        Accessible.description: row.isChecked ? i18n("Selected for exclusion") : ""
 
                         Keys.onSpacePressed: function(event) {
                             if (!row.isDisabled) {
@@ -480,7 +497,14 @@ Kirigami.Dialog {
                 text: Texts.label("clear_selection")
                 enabled: dialog.selectedCount > 0
                 Accessible.name: text
-                onClicked: dialog.clearSelection()
+                onClicked: {
+                    if (folderList.count > 0) {
+                        folderList.forceActiveFocus(Qt.TabFocusReason);
+                    } else {
+                        filterField.forceActiveFocus(Qt.TabFocusReason);
+                    }
+                    dialog.clearSelection();
+                }
             }
         }
     }
