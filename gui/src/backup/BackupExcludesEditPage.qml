@@ -130,12 +130,7 @@ EditorPage {
     }
 
     function addExcludeFolder(rawPath) {
-        var trimmed = (rawPath || "").trim();
-        if (trimmed === "") return;
-        var normalized = appBackend.normalizeExcludeFolder(trimmed) || trimmed;
-        if (folders.indexOf(normalized) === -1) {
-            folders = folders.concat([normalized]);
-        }
+        addExcludeFolders([rawPath]);
     }
 
     function addExcludeFolders(paths) {
@@ -249,8 +244,10 @@ EditorPage {
 
     DaemonAnswer {
         id: excludeFolderChooserAnswer
+        objectName: "excludeFolderChooserAnswer"
         backend: page.appBackend
         onAnswered: function(ok, result) {
+            if (page.saving || enableExpertModeDialog.opened) return;
             var stack = page.rootWindow.pageStack;
             if (!stack || stack.depth === 0 || stack.get(stack.depth - 1) !== page) return;
             var reply = ok ? page.rootWindow.parseJsonOr(result, null) : null;

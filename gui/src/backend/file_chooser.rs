@@ -19,7 +19,6 @@ use std::sync::{Arc, Mutex};
 use std::task::{Poll, Waker};
 use zbus::export::ordered_stream::{self, OrderedStreamExt};
 use zbus::message::Type as MessageType;
-use zbus::names::BusName;
 use zbus::{Connection, MatchRule, MessageStream, OwnedObjectPath, OwnedVariant, Variant};
 
 const PORTAL_BUS_NAME: &str = "org.freedesktop.portal.Desktop";
@@ -163,16 +162,6 @@ fn is_portal_owner_lost(msg: &zbus::Message) -> bool {
     name == PORTAL_BUS_NAME && new_owner.is_empty()
 }
 
-async fn portal_has_owner(conn: &Connection) -> bool {
-    let Ok(dbus) = zbus::fdo::DBusProxy::new(conn).await else {
-        return false;
-    };
-    let Ok(bus_name) = BusName::try_from(PORTAL_BUS_NAME) else {
-        return false;
-    };
-    matches!(dbus.name_has_owner(bus_name).await, Ok(true))
-}
-
 async fn close_portal_request(conn: &Connection, req_path: &OwnedObjectPath) {
     if let Ok(proxy) = PortalRequestProxy::builder(conn)
         .path(req_path.as_str())
@@ -253,9 +242,6 @@ pub(crate) async fn choose_folders_on_connection(
     }
 
     let mut messages = ordered_stream::join(resp_stream, owner_stream);
-    if !portal_has_owner(conn).await {
-        return PortalOutcome::Fallback;
-    }
 
     loop {
         let next_msg = {

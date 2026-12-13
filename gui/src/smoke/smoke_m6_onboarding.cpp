@@ -490,27 +490,27 @@ int s01_ux_refinements_checks(QQuickWindow* w, const QString& lang, const QStrin
     CHECK(171597, list->property("count").toInt() == count_before,
         "AC-M6-01-14(b): non-local URL rejected");
     QQuickItem* wiz_add_btn = lookup(w, "wizExcludeAddFolderButton");
-    CHECK(171901, wiz_add_btn && click_ui_item(w, wiz_add_btn, "Add exclude folder"),
+    CHECK(54911, wiz_add_btn && click_ui_item(w, wiz_add_btn, "Add exclude folder"),
         "Issue #549: click wizExcludeAddFolderButton");
-    CHECK(171902, wait_until([&] { return add_folder_dlg->property("visible").toBool(); }, 3000),
+    CHECK(54912, wait_until([&] { return add_folder_dlg->property("visible").toBool(); }, 3000),
         "Issue #549: wizExcludeAddFolderDialog fallback opens when no portal owns the bus");
-    CHECK(171903, !add_folder_dlg->property("currentFolder").toString().isEmpty(),
+    CHECK(54913, !add_folder_dlg->property("currentFolder").toString().isEmpty(),
         "Issue #549: wizExcludeAddFolderDialog fallback sets currentFolder");
-    CHECK(171904, QMetaObject::invokeMethod(add_folder_dlg, "reject"), "close wizExcludeAddFolderDialog");
-    CHECK(171905, wait_until([&] { return !add_folder_dlg->property("visible").toBool(); }, 3000),
+    CHECK(54914, QMetaObject::invokeMethod(add_folder_dlg, "reject"), "close wizExcludeAddFolderDialog");
+    CHECK(54915, wait_until([&] { return !add_folder_dlg->property("visible").toBool(); }, 3000),
         "wizExcludeAddFolderDialog finishes closing");
     QMetaObject::invokeMethod(wizard, "addExcludedFolderUrl",
         Q_ARG(QVariant, QStringLiteral("file://") + wizard->property("sourcePath").toString() + QStringLiteral("/.cache")));
-    CHECK(171906, list->property("count").toInt() == count_before,
+    CHECK(54916, list->property("count").toInt() == count_before,
         "Issue #549: fallback FolderDialog normalizes and deduplicates $HOME/.cache");
     const QStringList multi_folders{QStringLiteral("/tmp/extra-multi-1"), QStringLiteral("/tmp/extra-multi-2"), QStringLiteral("/tmp/extra-multi-1")};
     QMetaObject::invokeMethod(wizard, "addExcludedFolders",
         Q_ARG(QVariant, multi_folders));
-    CHECK(171907, wait_until([&] { return list->property("count").toInt() == count_before + 2; }, 3000),
+    CHECK(54917, wait_until([&] { return list->property("count").toInt() == count_before + 2; }, 3000),
         "Issue #549: addExcludedFolders adds multiple folders with deduplication");
     QMetaObject::invokeMethod(wizard, "removeExcludedFolder", Q_ARG(QVariant, count_before + 1));
     QMetaObject::invokeMethod(wizard, "removeExcludedFolder", Q_ARG(QVariant, count_before));
-    CHECK(171908, wait_until([&] { return list->property("count").toInt() == count_before; }, 3000),
+    CHECK(54918, wait_until([&] { return list->property("count").toInt() == count_before; }, 3000),
         "Issue #549: clean up extra multi-selected folders");
     CHECK(17160, QMetaObject::invokeMethod(excl_dlg, "close"), "close folder list dialog");
     CHECK(171600, wait_until([&] { return !excl_dlg->property("visible").toBool(); }, 3000),

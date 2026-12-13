@@ -539,3 +539,147 @@ fn m2_gui_smoke_drive_unmounted_nested_and_full_config_en_de_narrow() {
         );
     }
 }
+
+#[derive(Default)]
+struct PortalSmokeState {
+    calls: usize,
+    first_directory: Option<bool>,
+    first_multiple: Option<bool>,
+    first_current_folder: Option<Vec<u8>>,
+}
+
+struct FakePortalSmokeChooser {
+    state: std::sync::Arc<std::sync::Mutex<PortalSmokeState>>,
+    req_path: zbus::OwnedObjectPath,
+}
+
+#[zbus::interface(name = "org.freedesktop.portal.FileChooser")]
+impl FakePortalSmokeChooser {
+    async fn open_file(
+        &self,
+        #[zbus(connection)] conn: &zbus::Connection,
+        _parent_window: &str,
+        _title: &str,
+        options: std::collections::HashMap<String, zbus::OwnedVariant>,
+    ) -> zbus::OwnedObjectPath {
+        let call_index = {
+            let mut st = self.state.lock().expect("lock portal state");
+            st.calls += 1;
+            if st.calls == 1 {
+                st.first_directory = options
+                    .get("directory")
+                    .and_then(|v| bool::try_from(v).ok());
+                st.first_multiple = options.get("multiple").and_then(|v| bool::try_from(v).ok());
+                st.first_current_folder = options
+                    .get("current_folder")
+                    .and_then(|v| Vec::<u8>::try_from(v.clone()).ok());
+            }
+            st.calls
+        };
+        let conn = conn.clone();
+        let req_path = self.req_path.clone();
+        std::thread::spawn(move || {
+            zbus::block_on(async move {
+                let emitter = zbus::object_server::SignalEmitter::new(&conn, req_path.as_str())
+                    .expect("emitter");
+                let mut results: std::collections::HashMap<String, zbus::Variant<'_>> =
+                    std::collections::HashMap::new();
+                let code = if call_index == 1 {
+                    results.insert(
+                        "uris".to_string(),
+                        zbus::Variant::from(vec![
+                            "file:///tmp/portal-a".to_string(),
+                            "file:///tmp/portal-b".to_string(),
+                        ]),
+                    );
+                    0
+                } else {
+                    1
+                };
+                FakePortalSmokeRequest::response(&emitter, code, results)
+                    .await
+                    .expect("emit Response");
+            });
+        });
+        self.req_path.clone()
+    }
+}
+
+struct FakePortalSmokeRequest;
+
+#[zbus::interface(name = "org.freedesktop.portal.Request")]
+impl FakePortalSmokeRequest {
+    #[zbus(signal)]
+    async fn response(
+        emitter: &zbus::object_server::SignalEmitter<'_>,
+        response: u32,
+        results: std::collections::HashMap<String, zbus::Variant<'_>>,
+    ) -> zbus::Result<()>;
+
+    fn close(&self) {}
+}
+
+/// Issue #549: end-to-end GUI smoke test with an isolated `org.freedesktop.portal.Desktop` fake
+/// verifying multi-folder selection (`response == 0`, `current_folder` = backup source) and user
+/// cancel (`response == 1`, no `FolderDialog` fallback) through `KesticApp` + `DaemonAnswer`.
+#[test]
+fn issue_549_portal_excludes_selected_and_cancel_gui_smoke() {
+    let fx = SmokeFixture::new("m2-portal-excludes", common::latest_restic());
+    let iso = &fx.iso;
+    let restic = &fx.restic;
+
+    let src_dir = iso.root.join("src_portal");
+    let repo_dir = iso.root.join("repo_portal");
+    fs::create_dir_all(&src_dir).expect("create src_dir");
+    let (dest, _pw) = local_destination(&fx, "Vault", &repo_dir);
+    let backup =
+        Backup::new("Portal Test", Source::folder(&src_dir), dest.id.clone()).expect("backup");
+    let cfg = AppConfig {
+        restic_provider: ResticProvider::Custom {
+            path: restic.clone(),
+        },
+        destinations: vec![dest],
+        backups: vec![backup],
+        ..AppConfig::default()
+    };
+    save_config(&iso.config_path(), &cfg).expect("save portal fixture");
+
+    let portal_state = std::sync::Arc::new(std::sync::Mutex::new(PortalSmokeState::default()));
+    let req_path =
+        zbus::OwnedObjectPath::try_from("/org/freedesktop/portal/desktop/request/kestic/1")
+            .expect("req path");
+    let chooser = FakePortalSmokeChooser {
+        state: std::sync::Arc::clone(&portal_state),
+        req_path: req_path.clone(),
+    };
+    let portal_addr = fx.dbus.address.clone();
+    let _portal_conn = zbus::block_on(async move {
+        zbus::connection::Builder::address(portal_addr.as_str())
+            .name("org.freedesktop.portal.Desktop")
+            .serve_at("/org/freedesktop/portal/desktop", chooser)
+            .serve_at(req_path, FakePortalSmokeRequest)
+            .build()
+            .await
+            .expect("build fake portal")
+    });
+
+    let _daemon = fx.daemon("en");
+    let png = "target/smoke-artifacts/m2-portal-excludes-wide-en.png";
+    fx.ctx().run("m2-portal-excludes", "wide", "en", png, &[]);
+    remove_smoke_png(png);
+
+    let st = portal_state.lock().expect("lock portal state");
+    assert_eq!(
+        st.calls, 2,
+        "expected 2 portal OpenFile calls (select + cancel)"
+    );
+    assert_eq!(st.first_directory, Some(true), "directory=true");
+    assert_eq!(st.first_multiple, Some(true), "multiple=true");
+    let mut expected_folder = src_dir.to_string_lossy().as_bytes().to_vec();
+    expected_folder.push(0);
+    assert_eq!(
+        st.first_current_folder.as_deref(),
+        Some(expected_folder.as_slice()),
+        "current_folder set to backup source folder"
+    );
+}

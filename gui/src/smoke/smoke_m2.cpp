@@ -106,19 +106,19 @@ void scene_excludes_simple_expert_lint(const Scene& s) {
     // addFolderDialog and restores focus to addExcludeFolderButton on close; addExcludeFolders
     // adds multiple folders with deduplication.
     QObject* add_folder_dlg = child_object(window, "addFolderDialog");
-    SMOKE_CHECK("M2", 12901, add_folder_dlg != nullptr, "addFolderDialog missing");
+    SMOKE_CHECK("M2", 54901, add_folder_dlg != nullptr, "addFolderDialog missing");
     send_key(window, Qt::Key_Space);
     wait_until([&] { return add_folder_dlg->property("visible").toBool(); }, 2000);
-    SMOKE_CHECK("M2", 12902, add_folder_dlg->property("visible").toBool(),
+    SMOKE_CHECK("M2", 54902, add_folder_dlg->property("visible").toBool(),
         "activating addExcludeFolderButton without a portal must open addFolderDialog fallback");
-    SMOKE_CHECK("M2", 12903, !add_folder_dlg->property("currentFolder").toString().isEmpty(),
+    SMOKE_CHECK("M2", 54903, !add_folder_dlg->property("currentFolder").toString().isEmpty(),
         "addFolderDialog fallback must set currentFolder");
     QMetaObject::invokeMethod(add_folder_dlg, "reject");
     wait_until([&] { return !add_folder_dlg->property("visible").toBool(); }, 2000);
     window->requestActivate();
     QCoreApplication::processEvents();
     wait_until([&] { return window->activeFocusItem() == add_btn; }, 1000);
-    SMOKE_CHECK("M2", 12904, window->activeFocusItem() == add_btn,
+    SMOKE_CHECK("M2", 54904, window->activeFocusItem() == add_btn,
         "closing addFolderDialog fallback must restore focus to addExcludeFolderButton");
     const QStringList folders_before = excl_page->property("folders").toStringList();
     const QStringList multi_folders{QStringLiteral("/tmp/multi-a"), QStringLiteral("/tmp/multi-b"), QStringLiteral("/tmp/multi-a")};
@@ -126,7 +126,7 @@ void scene_excludes_simple_expert_lint(const Scene& s) {
         Q_ARG(QVariant, multi_folders));
     wait_until([&] { return excl_page->property("folders").toStringList().size() == folders_before.size() + 2; }, 1000);
     const QStringList folders_after = excl_page->property("folders").toStringList();
-    SMOKE_CHECK("M2", 12905,
+    SMOKE_CHECK("M2", 54905,
         folders_after.size() == folders_before.size() + 2
             && folders_after.contains(QStringLiteral("/tmp/multi-a"))
             && folders_after.contains(QStringLiteral("/tmp/multi-b")),
@@ -700,6 +700,49 @@ void scene_drive_unmounted_nested_and_full_config(const Scene& s) {
     smoke_finish("M2", warnings.get(), window, out_path);
 }
 
+void scene_portal_excludes(const Scene& s) {
+    QQuickWindow* window = s.window;
+    const auto& warnings = s.warnings;
+    const QString& out_path = s.out_path;
+    const QString bid = backup_id_at(window, 0);
+    SMOKE_CHECK("M2", 54920, !bid.isEmpty(), "no backup found in backupsModel");
+    QMetaObject::invokeMethod(window, "openBackupDetailById", Q_ARG(QVariant, bid));
+    wait_until([&] { return child_item(window, "editExcludesRow") != nullptr; }, 2000);
+    wait_until([&] { return !pages_moving(window); }, 2000);
+    QQuickItem* excl_row = child_item(window, "editExcludesRow");
+    QMetaObject::invokeMethod(window, "focusItemInPageStack", Q_ARG(QVariant, QVariant::fromValue<QObject*>(excl_row)));
+    wait_until([&] { return window->activeFocusItem() == excl_row; }, 500);
+    press_until(window, Qt::Key_Return, [&] { return child_item(window, "backupExcludesEditPage") != nullptr; }, 1000);
+
+    QQuickItem* excl_page = child_item(window, "backupExcludesEditPage");
+    QQuickItem* add_btn = child_item(window, "addExcludeFolderButton");
+    QObject* add_folder_dlg = child_object(window, "addFolderDialog");
+    QObject* chooser_answer = child_object(window, "excludeFolderChooserAnswer");
+    SMOKE_CHECK("M2", 54921, excl_page && add_btn && add_folder_dlg && chooser_answer,
+        "BackupExcludesEditPage controls missing for portal check");
+    wait_until([&] { return window->activeFocusItem() == add_btn; }, 1000);
+
+    const QStringList initial_folders = excl_page->property("folders").toStringList();
+    send_key(window, Qt::Key_Space);
+    wait_until([&] { return excl_page->property("folders").toStringList().size() == initial_folders.size() + 2; }, 3000);
+    const QStringList after_select = excl_page->property("folders").toStringList();
+    SMOKE_CHECK("M2", 54922,
+        after_select.contains(QStringLiteral("/tmp/portal-a"))
+            && after_select.contains(QStringLiteral("/tmp/portal-b"))
+            && !add_folder_dlg->property("visible").toBool(),
+        "portal Response(0) must add all selected folders without opening FolderDialog fallback");
+
+    send_key(window, Qt::Key_Space);
+    wait_until([&] { return chooser_answer->property("pending").toInt() == 0; }, 3000);
+    QCoreApplication::processEvents();
+    SMOKE_CHECK("M2", 54923, !add_folder_dlg->property("visible").toBool(),
+        "portal Response(1) cancel must not open FolderDialog fallback");
+    SMOKE_CHECK("M2", 54924, excl_page->property("folders").toStringList() == after_select,
+        "portal Response(1) cancel must leave excluded folders unchanged");
+
+    smoke_finish("M2", warnings.get(), window, out_path);
+}
+
 } // namespace
 
 void run_m2_smoke_scenario(
@@ -719,6 +762,7 @@ void run_m2_smoke_scenario(
         { "m2-keyboard-nav", scene_keyboard_nav },
         { "m2-exit3-unreadable-and-add-exclude", scene_exit3_unreadable_and_add_exclude },
         { "m2-drive-unmounted-nested-and-full-config", scene_drive_unmounted_nested_and_full_config },
+        { "m2-portal-excludes", scene_portal_excludes },
     };
     if (auto* fn = find_scenario(kScenarios, scen)) {
         fn(Scene {window, backend, warnings, out_path, lang});

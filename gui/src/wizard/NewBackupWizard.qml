@@ -1072,6 +1072,12 @@ WizardPage {
                     highlighted: ListView.isCurrentItem
                     Accessible.name: modelData
                     onClicked: ListView.view.currentIndex = index
+                    contentItem: Controls.Label {
+                        text: modelData
+                        textFormat: Text.PlainText
+                        elide: Text.ElideMiddle
+                        color: parent.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                    }
                 }
             }
 

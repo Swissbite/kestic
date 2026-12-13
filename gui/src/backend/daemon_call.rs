@@ -231,7 +231,10 @@ impl qobject::KesticApp {
             lane,
             Box::new(move || {
                 let conn = gui_connection().ok();
-                let (ok, answer) = zbus::block_on(work(conn));
+                let (ok, answer) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    zbus::block_on(work(conn))
+                }))
+                .unwrap_or((false, String::new()));
                 CANCEL_HOOKS.lock_unpoisoned().remove(&request);
                 let _ = qt.queue(move |app| {
                     let forgotten = take_forgotten(request);
