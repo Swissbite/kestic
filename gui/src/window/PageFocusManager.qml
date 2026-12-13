@@ -177,7 +177,7 @@ QtObject {
             case 1: return Texts.label("backups");
             case 2: return Texts.label("destinations");
             case 3: return Texts.label("history");
-            case 4: return Texts.label("restore");
+            case 4: return Texts.label("snapshots");
             default: return Texts.label("overview");
             }
         }

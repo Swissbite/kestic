@@ -1574,9 +1574,15 @@ msgstr "Ausschluss-Regeln überprüfen…"
 msgid "Snapshots"
 msgstr "Snapshots"
 
-#: gui/src/backup/BackupDetailPage.qml:382 gui/src/backup/BackupDetailPage.qml:406
+#: gui/src/backup/BackupDetailPage.qml
 msgid "Show all snapshots"
 msgstr "Alle Snapshots anzeigen"
+
+#: gui/src/backup/BackupDetailPage.qml
+msgid "Show all %1 snapshot"
+msgid_plural "Show all %1 snapshots"
+msgstr[0] "Alle %1 Snapshot anzeigen"
+msgstr[1] "Alle %1 Snapshots anzeigen"
 
 #: gui/src/backup/BackupDetailPage.qml:420 gui/src/window/MainHeaderArea.qml:65
 msgid "Settings"
@@ -5709,16 +5715,16 @@ msgstr[1] "%1 Snapshots erhalten neue IDs."
 
 #: gui/src/adopt.rs
 msgid ""
-"Orphaned: %1 backup without a description – searchable under ‘Restore › "
+"Orphaned: %1 backup without a description – searchable under ‘Snapshots › "
 "Orphaned’."
 msgid_plural ""
-"Orphaned: %1 backups without a description – searchable under ‘Restore › "
+"Orphaned: %1 backups without a description – searchable under ‘Snapshots › "
 "Orphaned’."
 msgstr[0] ""
-"Verwaist: %1 Backup ohne Beschreibung – unter «Wiederherstellen › Verwaist» "
+"Verwaist: %1 Backup ohne Beschreibung – unter «Snapshots › Verwaist» "
 "durchsuchbar."
 msgstr[1] ""
-"Verwaist: %1 Backups ohne Beschreibung – unter «Wiederherstellen › Verwaist» "
+"Verwaist: %1 Backups ohne Beschreibung – unter «Snapshots › Verwaist» "
 "durchsuchbar."
 
 #: gui/src/destination/AdoptBackupsPage.qml

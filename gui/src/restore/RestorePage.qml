@@ -12,7 +12,7 @@ import net.daester.kestic 1.0
 Kirigami.ScrollablePage {
     id: page
     objectName: "restorePage"
-    title: Texts.label("restore")
+    title: Texts.label("snapshots")
 
     required property var rootWindow
     required property var appBackend

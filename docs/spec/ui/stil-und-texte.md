@@ -52,7 +52,7 @@ Teil von [index.md](index.md) (§11–§13). Verbindlichkeit, Referenz-Datensatz
 | Schlüssel | EN (msgid) | DE |
 | --- | --- | --- |
 | nav.overview | Overview | Übersicht |
-| nav.restore | Restore | Wiederherstellen |
+| nav.snapshots | Snapshots | Snapshots |
 | nav.backups | Backups | Backups |
 | nav.destinations | Destinations | Ziele |
 | nav.history | History | Verlauf |

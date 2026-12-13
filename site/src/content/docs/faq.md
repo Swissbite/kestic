@@ -25,7 +25,7 @@ As soon as conditions are met again, Kestic catches up automatically — or you 
 ## What is the difference between removing a backup and deleting snapshots?
 
 - **Remove from Kestic…** (or **Remove Destination…**) only removes Kestic's local entry and automatic schedule on this computer. It **never** deletes any files or snapshots stored on your backup drive, server, or cloud destination.
-- **Delete… / Delete Snapshot… → Delete Permanently** in **Restore** permanently deletes the selected snapshot version(s) from the repository (`restic forget` + `restic prune`) after showing a preview of affected snapshots and estimated space freed, and cannot be undone. See [Delete snapshots](./guides/delete-snapshots.md) for details.
+- **Delete… / Delete Snapshot… → Delete Permanently** in **Snapshots** permanently deletes the selected snapshot version(s) from the repository (`restic forget` + `restic prune`) after showing a preview of affected snapshots and estimated space freed, and cannot be undone. See [Delete snapshots](./guides/delete-snapshots.md) for details.
 
 ## Does Kestic store my passwords in plain text?
 

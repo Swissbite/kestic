@@ -211,6 +211,10 @@ pub(crate) mod qobject {
             error: QString,
         );
 
+        #[qsignal]
+        #[cxx_name = "backupSnapshotPreviewUpdated"]
+        fn backup_snapshot_preview_updated(self: Pin<&mut KesticApp>, backup_id: QString);
+
         #[qinvokable]
         fn initialize(self: Pin<&mut KesticApp>);
 
@@ -780,6 +784,14 @@ pub(crate) mod qobject {
         #[qinvokable]
         #[cxx_name = "loadRestoreSnapshots"]
         fn load_restore_snapshots(self: Pin<&mut KesticApp>, backup_id: &QString);
+
+        #[qinvokable]
+        #[cxx_name = "loadBackupSnapshotPreview"]
+        fn load_backup_snapshot_preview(self: Pin<&mut KesticApp>, backup_id: &QString);
+
+        #[qinvokable]
+        #[cxx_name = "backupSnapshotPreviewJson"]
+        fn backup_snapshot_preview_json(self: &KesticApp, backup_id: &QString) -> QString;
 
         #[qinvokable]
         #[cxx_name = "resticMinimumVersion"]

@@ -86,7 +86,7 @@ gui_texts! {
     // Areas and sections
     AboutKestic = "about_kestic" => i18n_noop("About Kestic"),
     Overview = "overview" => i18n_noop("Overview"),
-    Restore = "restore" => i18n_noop("Restore"),
+    Snapshots = "snapshots" => i18n_noop("Snapshots"),
     RestoreEllipsis = "restore_ellipsis" => i18n_noop("Restore…"),
     Backups = "backups" => i18n_noop("Backups"),
     Destinations = "destinations" => i18n_noop("Destinations"),

@@ -65,11 +65,11 @@ If you already know `restic`, this table shows where each restic concept and act
 | `restic forget --keep-*` (`--group-by tags`) | Backup → **Retention** (presets, custom counts and `--keep-within*` spans, interactive preview showing which rule keeps each snapshot) |
 | `restic prune` and `restic check` | Destination → **Maintenance** (**Clean Up** and **Verify**, scheduled per destination or triggered manually) |
 | `restic unlock` | Error banner → **Release Lock…** (backup/run) or **Unlock…** (destination) when a stale lock blocks a run |
-| `restic ls`, `find`, `diff`, `restore` | **Restore** (browse, **Search**, **Compare**, **Restore…** with dry-run **Preview** before any overwrite) |
-| `restic forget <id>` + `prune` (manual deletion) | **Restore** → snapshot list → **Delete…** / **Delete Snapshot…** (with space-freed preview before **Delete Permanently**; see [Delete snapshots](../guides/delete-snapshots.md)) |
+| `restic ls`, `find`, `diff`, `restore` | **Snapshots** (browse, **Search**, **Compare**, **Restore…** with dry-run **Preview** before any overwrite) |
+| `restic forget <id>` + `prune` (manual deletion) | **Snapshots** → snapshot list → **Delete…** / **Delete Snapshot…** (with space-freed preview before **Delete Permanently**; see [Delete snapshots](../guides/delete-snapshots.md)) |
 | `restic key add` / `key remove` (rotation) | Destination → **Security** → **Recovery Kit** and **Change Repository Password…** *(rotates safely via staged `key add` + `key remove`)* |
 | Exact command line & arguments | **Show Command** (available in `⋮` menus and action dialogs everywhere, even outside Expert Mode) and **History → Commands** |
 | `RESTIC_REPOSITORY`, `RESTIC_PASSWORD_COMMAND`, backend env vars | Destination `⋮` → **Copy Shell Environment** (uses `kestic secret get`, never exposes plaintext secrets) |
-| Non-Kestic / untagged snapshots | **Restore → Other snapshots** (browsable and restorable; Kestic never modifies or retags them) |
+| Non-Kestic / untagged snapshots | **Snapshots → Other snapshots** (browsable and restorable; Kestic never modifies or retags them) |
 
 Missing a restic option you rely on? Kestic may not expose a setting for it yet — you can run it anytime via **Copy Shell Environment**, or open a feature request on [GitHub](https://github.com/Swissbite/kestic/issues) if it matters for your workflow.

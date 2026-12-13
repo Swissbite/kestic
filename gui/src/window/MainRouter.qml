@@ -480,6 +480,25 @@ QtObject {
         }), 2);
     }
 
+    function openBackupSnapshotBrowser(backupId, snapMeta) {
+        if (rootWindow.navigationLocked()) return;
+        if (rootWindow.guardDirtyNavigation(function() { openBackupSnapshotBrowser(backupId, snapMeta); })) return;
+        showRestoreSnapshots(backupId, "", rootWindow.backupNameOf(backupId));
+        if (!snapMeta) return;
+        var destId = snapMeta.destinationId || "";
+        var snapId = snapMeta.snapshotId || "";
+        var startDir = snapMeta.startDir || "/";
+        rootWindow.pushSubPageAtDepth(pages.restoreBrowse.createObject(pageStack, {
+            destinationId: destId,
+            snapshotId: snapId,
+            startDir: startDir,
+            topDir: startDir,
+            snapshotTitle: snapMeta.dateTime || "",
+            snapshotSummary: snapMeta.headerSummary || "",
+            snapshotTags: snapMeta.tags || ""
+        }), 2);
+    }
+
     function openSnapshotCompare(destinationId, fromId, toId) {
         var from = rootWindow.restoreSnapshotsModelRef.rowMap(fromId);
         var to = rootWindow.restoreSnapshotsModelRef.rowMap(toId);

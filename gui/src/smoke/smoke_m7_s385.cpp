@@ -20,7 +20,7 @@ using m3::loc;
 
 int delete_snapshots_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
     QQuickItem* tab = tab_to_text(
-        w, loc(lang, "Restore", "Wiederherstellen").toUtf8().constData(), 30);
+        w, "Snapshots", 30);
     CHECK(19001, tab != nullptr, "Restore tab not found");
     CHECK(19002, click_ui_item(w, tab, "Restore tab"), "switch to Restore tab failed");
     // In narrow mode, RestoreBackupPage opens first; wait for either snapshots or backup row.
@@ -189,9 +189,9 @@ QList<QQuickItem*> visible_snapshot_rows(QQuickWindow* w) {
     return rows;
 }
 
-int open_restore_snapshots_page(QQuickWindow* w, const QString& lang) {
+int open_restore_snapshots_page(QQuickWindow* w, const QString& /*lang*/) {
     QQuickItem* tab = tab_to_text(
-        w, loc(lang, "Restore", "Wiederherstellen").toUtf8().constData(), 30);
+        w, "Snapshots", 30);
     CHECK(19501, tab != nullptr, "Restore tab not found");
     CHECK(19502, click_ui_item(w, tab, "Restore tab"), "switch to Restore tab failed");
     CHECK(19503, wait_until([&] {
