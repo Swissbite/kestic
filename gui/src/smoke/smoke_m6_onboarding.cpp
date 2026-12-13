@@ -477,8 +477,8 @@ int s01_ux_refinements_checks(QQuickWindow* w, const QString& lang, const QStrin
     CHECK(171592, rm_btn && click_ui_item(w, rm_btn, "Remove excluded folder"), "AC-M6-01-14(b): remove folder");
     CHECK(171593, wait_until([&] { return list->property("count").toInt() == count_before - 1; }, 3000),
         "AC-M6-01-14(b): list updates when folder removed");
-    QObject* add_folder_dlg = lookup<QObject>(w, "wizExcludeAddFolderDialog");
-    CHECK(171594, add_folder_dlg != nullptr, "AC-M6-01-14(b): wizExcludeAddFolderDialog present");
+    QObject* picker_dlg = lookup<QObject>(w, "wizExcludeFolderPickerDialog");
+    CHECK(171594, picker_dlg != nullptr, "AC-M6-01-14(b): wizExcludeFolderPickerDialog present");
     QMetaObject::invokeMethod(wizard, "addExcludedFolderUrl",
         Q_ARG(QVariant, QStringLiteral("file:///tmp/extra-dir")));
     CHECK(171595, wait_until([&] { return list->property("count").toInt() == count_before; }, 3000),
@@ -490,46 +490,73 @@ int s01_ux_refinements_checks(QQuickWindow* w, const QString& lang, const QStrin
     CHECK(171597, list->property("count").toInt() == count_before,
         "AC-M6-01-14(b): non-local URL rejected");
     QQuickItem* wiz_add_btn = lookup(w, "wizExcludeAddFolderButton");
-    if (qEnvironmentVariable("KESTIC_SMOKE_WIZ_PORTAL") == QLatin1String("1")) {
-        QObject* wiz_answer = lookup<QObject>(w, "wizExcludeFolderChooserAnswer");
-        CHECK(54931, wiz_add_btn && wiz_answer, "Issue #549: wizard portal controls present");
-        CHECK(54932, click_ui_item(w, wiz_add_btn, "Add exclude folder (portal select)"),
-            "Issue #549: click wizExcludeAddFolderButton for portal Response(0)");
-        CHECK(54933, wait_until([&] { return list->property("count").toInt() == count_before + 2; }, 3000),
-            "Issue #549: wizard portal Response(0) adds multiple folders");
-        CHECK(54934, !add_folder_dlg->property("visible").toBool(),
-            "Issue #549: wizard portal Response(0) does not open FolderDialog");
-        CHECK(54935, click_ui_item(w, wiz_add_btn, "Add exclude folder (portal cancel)"),
-            "Issue #549: click wizExcludeAddFolderButton for portal Response(1)");
-        CHECK(54936, wait_until([&] { return wiz_answer->property("pending").toInt() == 0; }, 3000),
-            "Issue #549: wizard portal Response(1) completes");
-        QCoreApplication::processEvents();
-        CHECK(54937, !add_folder_dlg->property("visible").toBool() && list->property("count").toInt() == count_before + 2,
-            "Issue #549: wizard portal Response(1) cancel does not open FolderDialog or change list");
-        CHECK(54938, click_ui_item(w, wiz_add_btn, "Add exclude folder (portal error)"),
-            "Issue #549: click wizExcludeAddFolderButton for portal Response(2)");
-        CHECK(54939, wait_until([&] { return add_folder_dlg->property("visible").toBool(); }, 3000),
-            "Issue #549: wizard portal Response(2) error opens wizExcludeAddFolderDialog fallback");
-        CHECK(54940, QMetaObject::invokeMethod(add_folder_dlg, "reject"), "close wizExcludeAddFolderDialog");
-        CHECK(54941, wait_until([&] { return !add_folder_dlg->property("visible").toBool(); }, 3000),
-            "wizExcludeAddFolderDialog finishes closing");
+    if (qEnvironmentVariable("KESTIC_SMOKE_WIZ_PICKER") == QLatin1String("1")) {
+        CHECK(54951, wiz_add_btn != nullptr, "AC-M8-549-4: wizExcludeAddFolderButton present");
+        CHECK(54952, click_ui_item(w, wiz_add_btn, "Open exclude folder picker"),
+            "AC-M8-549-4: click wizExcludeAddFolderButton");
+        CHECK(54953, wait_until([&] {
+            return picker_dlg->property("opened").toBool() && !picker_dlg->property("loading").toBool();
+        }, 3000), "AC-M8-549-4: wizExcludeFolderPickerDialog opens and loads");
+        tab_to(w, [&] {
+            return w->activeFocusItem()
+                && w->activeFocusItem()->objectName() == QLatin1String("excludePickerRow_0");
+        });
+        send_key(w, Qt::Key_Down);
+        QQuickItem* picker_list = lookup(w, "excludePickerFolderList");
+        CHECK(54954, wait_until([&] { return picker_list && picker_list->property("currentIndex").toInt() == 1; }, 1000),
+            "AC-M8-549-4: Down selects Projects folder row");
+        send_key(w, Qt::Key_Return);
+        CHECK(54955, wait_until([&] {
+            return !picker_dlg->property("loading").toBool()
+                && picker_dlg->property("breadcrumbs").toList().size() == 2;
+        }, 2000), "AC-M8-549-4: subfolder loads in wizard picker via Return");
+        tab_to(w, [&] {
+            return w->activeFocusItem()
+                && w->activeFocusItem()->objectName() == QLatin1String("excludePickerRow_0");
+        });
+        CHECK(54956, lookup(w, "excludePickerRow_0") != nullptr, "AC-M8-549-4: subfolder row present in wizard picker");
+        send_key(w, Qt::Key_Space);
+        CHECK(54957, wait_until([&] { return picker_dlg->property("selectedCount").toInt() == 1; }, 1000),
+            "AC-M8-549-4: Space increments selectedCount to 1");
+        send_key(w, Qt::Key_Backspace);
+        CHECK(54958, wait_until([&] {
+            return !picker_dlg->property("loading").toBool()
+                && picker_dlg->property("breadcrumbs").toList().size() == 1;
+        }, 2000), "AC-M8-549-4: Backspace returns to root");
+        QObject* confirm_act = lookup<QObject>(w, "excludePickerConfirmAction");
+        CHECK(54959, confirm_act && confirm_act->property("enabled").toBool(),
+            "AC-M8-549-4: excludePickerConfirmAction enabled");
+        tab_to(w, [&] {
+            return w->activeFocusItem()
+                && w->activeFocusItem()->property("action").value<QObject*>() == confirm_act;
+        });
+        send_key(w, Qt::Key_Space);
+        CHECK(54961, wait_until([&] { return !picker_dlg->property("opened").toBool(); }, 3000),
+            "AC-M8-549-4: wizExcludeFolderPickerDialog closes");
+        CHECK(54962, wait_until([&] { return list->property("count").toInt() == count_before + 1; }, 2000),
+            "AC-M8-549-4: wizard exclude list includes selected subfolder");
+        CHECK(54963, wait_until([&] { return w->activeFocusItem() == wiz_add_btn; }, 1000),
+            "AC-M8-549-4(c): focus returns to wizExcludeAddFolderButton");
         settle(w);
-        CHECK(54942, save_screenshot(w, out_path), "wizard portal excludes screenshot");
+        if (!out_path.isEmpty()) {
+            CHECK(54964, save_screenshot(w, out_path), "wizard exclude picker screenshot");
+        }
         return 0;
     }
     CHECK(54911, wiz_add_btn && click_ui_item(w, wiz_add_btn, "Add exclude folder"),
         "Issue #549: click wizExcludeAddFolderButton");
-    CHECK(54912, wait_until([&] { return add_folder_dlg->property("visible").toBool(); }, 3000),
-        "Issue #549: wizExcludeAddFolderDialog fallback opens when no portal owns the bus");
-    CHECK(54913, !add_folder_dlg->property("currentFolder").toString().isEmpty(),
-        "Issue #549: wizExcludeAddFolderDialog fallback sets currentFolder");
-    CHECK(54914, QMetaObject::invokeMethod(add_folder_dlg, "reject"), "close wizExcludeAddFolderDialog");
-    CHECK(54915, wait_until([&] { return !add_folder_dlg->property("visible").toBool(); }, 3000),
-        "wizExcludeAddFolderDialog finishes closing");
+    CHECK(54912, wait_until([&] {
+        return picker_dlg->property("opened").toBool() && !picker_dlg->property("loading").toBool();
+    }, 3000), "Issue #549: wizExcludeFolderPickerDialog opens and loads");
+    send_key(w, Qt::Key_Escape);
+    CHECK(54915, wait_until([&] { return !picker_dlg->property("opened").toBool(); }, 3000),
+        "wizExcludeFolderPickerDialog closes on Esc");
+    CHECK(54919, excl_dlg->property("opened").toBool(),
+        "AC-M8-549-4(c): Esc on wizExcludeFolderPickerDialog keeps wizExcludeFoldersDialog open");
     QMetaObject::invokeMethod(wizard, "addExcludedFolderUrl",
         Q_ARG(QVariant, QStringLiteral("file://") + wizard->property("sourcePath").toString() + QStringLiteral("/.cache")));
     CHECK(54916, list->property("count").toInt() == count_before,
-        "Issue #549: fallback FolderDialog normalizes and deduplicates $HOME/.cache");
+        "Issue #549: addExcludedFolderUrl normalizes and deduplicates $HOME/.cache");
     const QStringList multi_folders{QStringLiteral("/tmp/extra-multi-1"), QStringLiteral("/tmp/extra-multi-2"), QStringLiteral("/tmp/extra-multi-1")};
     QMetaObject::invokeMethod(wizard, "addExcludedFolders",
         Q_ARG(QVariant, multi_folders));

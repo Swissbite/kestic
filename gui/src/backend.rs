@@ -601,12 +601,25 @@ pub(crate) mod qobject {
         fn normalize_exclude_folder(self: &KesticApp, folder_path: &QString) -> QString;
 
         #[qinvokable]
-        #[cxx_name = "chooseExcludeFolders"]
-        fn choose_exclude_folders(
+        #[cxx_name = "openExcludeFolderPicker"]
+        fn open_exclude_folder_picker(
             self: Pin<&mut KesticApp>,
-            title: &QString,
-            current_folder: &QString,
+            source_path: &QString,
+            existing_json: &QString,
         ) -> i32;
+
+        #[qinvokable]
+        #[cxx_name = "listExcludeSubfolders"]
+        fn list_exclude_subfolders(
+            self: Pin<&mut KesticApp>,
+            root: &QString,
+            dir: &QString,
+            existing_json: &QString,
+        ) -> i32;
+
+        #[qinvokable]
+        #[cxx_name = "closeExcludeFolderPicker"]
+        fn close_exclude_folder_picker(self: &KesticApp);
 
         #[qinvokable]
         #[cxx_name = "mergeExcludeFolders"]

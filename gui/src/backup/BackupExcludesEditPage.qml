@@ -3,7 +3,6 @@
 
 import QtQuick
 import QtQuick.Controls as Controls
-import QtQuick.Dialogs
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import net.daester.kestic 1.0
@@ -99,22 +98,15 @@ EditorPage {
         }
     }
 
-    function cancelExcludeFolderChooser() {
-        if (excludeFolderChooserAnswer.waiting) {
-            page.appBackend.forgetDaemonCall(excludeFolderChooserAnswer.pending);
-            excludeFolderChooserAnswer.pending = 0;
-        }
-    }
-
     Component.onCompleted: reloadFromDaemon()
-    Component.onDestruction: cancelExcludeFolderChooser()
+    Component.onDestruction: excludeFolderPickerDialog.close()
 
     Connections {
         target: page.rootWindow.pageStack
         function onDepthChanged() {
             var stack = page.rootWindow.pageStack;
             if (!stack || stack.depth === 0 || stack.get(stack.depth - 1) !== page) {
-                page.cancelExcludeFolderChooser();
+                excludeFolderPickerDialog.close();
             }
         }
     }
@@ -254,54 +246,20 @@ EditorPage {
         }
     ]
 
-    DaemonAnswer {
-        id: excludeFolderChooserAnswer
-        objectName: "excludeFolderChooserAnswer"
-        backend: page.appBackend
-        onAnswered: function(ok, result) {
-            if (!page.visible || page.saving || page.hasOpenPageDialog() || page.rootWindow.inWizardLayer || page.rootWindow.hasOpenModalDialog() || page.appBackend.hasOpenModalPopup()) return;
-            var stack = page.rootWindow.pageStack;
-            if (!stack || stack.depth === 0 || stack.get(stack.depth - 1) !== page) return;
-            var reply = ok ? page.rootWindow.parseJsonOr(result, null) : null;
-            if (reply && reply.outcome === "selected") {
-                page.addExcludeFolders(reply.folders || []);
-            } else if (!reply || reply.outcome === "fallback") {
-                addFolderDialog.currentFolder = page.appBackend.folderDialogStart(
-                    page.initialData && page.initialData.sourcePath ? page.initialData.sourcePath : ""
-                );
-                addFolderDialog.open();
-            }
-        }
-    }
-
-    FolderDialog {
-        id: addFolderDialog
-        objectName: "addFolderDialog"
-        title: i18n("Choose Folder to Exclude")
-        currentFolder: page.appBackend.folderDialogStart(
-            page.initialData && page.initialData.sourcePath ? page.initialData.sourcePath : ""
-        )
-        onAccepted: {
-            var reply = page.rootWindow.parseJsonOr(
-                page.appBackend.localFolderFromUrl(selectedFolder.toString()),
-                null
-            );
-            if (reply && reply.path && reply.path.length > 0) {
-                page.addExcludeFolder(reply.path);
-            }
-            addExcludeFolderButton.forceActiveFocus(Qt.TabFocusReason);
-        }
-        onRejected: addExcludeFolderButton.forceActiveFocus(Qt.TabFocusReason)
-        onVisibleChanged: {
-            if (!visible && page.visible) {
-                addExcludeFolderButton.forceActiveFocus(Qt.TabFocusReason);
-            }
+    ExcludeFolderPickerDialog {
+        id: excludeFolderPickerDialog
+        objectName: "excludeFolderPickerDialog"
+        rootWindow: page.rootWindow
+        appBackend: page.appBackend
+        returnFocusTarget: addExcludeFolderButton
+        onFoldersSelected: function(rules) {
+            page.addExcludeFolders(rules);
         }
     }
 
     unsavedObjectName: "unsavedExcludesDialog"
     unsavedSubtitle: i18n("You have unsaved changes to exclude rules.")
-    extraDialogs: [enableExpertModeDialog]
+    extraDialogs: [enableExpertModeDialog, excludeFolderPickerDialog]
 
     onUnsavedSaveRequested: {
         page.saveForGuard(function(ok) {
@@ -366,14 +324,14 @@ EditorPage {
                 objectName: "addExcludeFolderButton"
                 icon.name: "list-add-symbolic"
                 text: Texts.label("add_folder_ellipsis")
-                Accessible.name: i18n("Add folder to exclude")
+                Accessible.name: i18n("Add folders to exclude")
                 onClicked: {
-                    if (excludeFolderChooserAnswer.waiting) return;
-                    excludeFolderChooserAnswer.track(
-                        page.appBackend.chooseExcludeFolders(
-                            i18n("Choose Folders to Exclude"),
-                            page.initialData && page.initialData.sourcePath ? page.initialData.sourcePath : ""
-                        )
+                    var existing = page.autoExcludeFolder !== ""
+                        ? page.folders.concat([page.autoExcludeFolder])
+                        : page.folders;
+                    excludeFolderPickerDialog.openPicker(
+                        page.initialData && page.initialData.sourcePath ? page.initialData.sourcePath : "",
+                        existing
                     );
                 }
             }
