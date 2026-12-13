@@ -794,13 +794,18 @@ void scene_exclude_picker(const Scene& s) {
             && picker_dlg->property("currentDir").toString() == picker_dlg->property("rootDir").toString();
     }, 2000);
 
-    // Toggle hidden folders with Ctrl+H
-    send_key(window, Qt::Key_H, Qt::ControlModifier);
+    // Toggle hidden folders via mouse click, then Ctrl+H (verifies QML binding stays intact)
+    QQuickItem* show_hidden_chk = lookup<QQuickItem>(window, "excludePickerShowHiddenCheck");
+    SMOKE_CHECK("M2", 54944, show_hidden_chk != nullptr, "excludePickerShowHiddenCheck missing");
+    click_ui_item(window, show_hidden_chk, "click Show hidden folders");
     wait_until([&] { return folder_list->property("count").toInt() == 5; }, 1000);
-    SMOKE_CHECK("M2", 54925, folder_list->property("count").toInt() == 5,
-        "AC-M8-549-4: Ctrl+H must show .hidden_dir");
+    SMOKE_CHECK("M2", 54925, folder_list->property("count").toInt() == 5 && show_hidden_chk->property("checked").toBool(),
+        "AC-M8-549-4: clicking Show hidden folders must show .hidden_dir");
     send_key(window, Qt::Key_H, Qt::ControlModifier);
     wait_until([&] { return folder_list->property("count").toInt() == 4; }, 1000);
+    SMOKE_CHECK("M2", 54945,
+        folder_list->property("count").toInt() == 4 && !show_hidden_chk->property("checked").toBool(),
+        "AC-M8-549-4: Ctrl+H after mouse toggle must uncheck excludePickerShowHiddenCheck");
 
     // Keyboard: Tab to alpha (index 0), enter, check R&D <b>x</b> breadcrumb, activate crumb_0 via Space
     tab_to(window, [&] {
@@ -831,12 +836,14 @@ void scene_exclude_picker(const Scene& s) {
             && window->activeFocusItem()->objectName() == QLatin1String("excludePickerCrumb_0");
     });
     send_key(window, Qt::Key_Space);
-    wait_until([&] {
+    const bool crumb_ok = wait_until([&] {
         return !picker_dlg->property("loading").toBool()
             && picker_dlg->property("currentDir").toString() == picker_dlg->property("rootDir").toString();
     }, 2000);
-    SMOKE_CHECK("M2", 54942, window->activeFocusItem() != nullptr,
-        "AC-M8-549-4: activating breadcrumb must keep focus on an enabled control");
+    SMOKE_CHECK("M2", 54942,
+        crumb_ok && window->activeFocusItem() && window->activeFocusItem()->isEnabled()
+            && window->activeFocusItem()->objectName() == QLatin1String("excludePickerFilterField"),
+        "AC-M8-549-4: activating breadcrumb must move focus to excludePickerFilterField");
 
     // Re-enter alpha, Space-select sub_a, test Clear Selection via keyboard, then re-select sub_a
     tab_to(window, [&] {
@@ -862,15 +869,25 @@ void scene_exclude_picker(const Scene& s) {
             && picker_dlg->property("currentDir").toString().endsWith(QLatin1String("/alpha")),
         "AC-M8-549-4: Space on focused folder row must toggle selection without navigating");
 
-    // Tab to Clear Selection, activate with Space, verify selection cleared and focus kept
+    // Click checkbox of sub_a, then Tab to Clear Selection, activate with Space, verify check cleared and focus kept
+    QQuickItem* sub_a_chk = lookup<QQuickItem>(window, "excludePickerCheck_1");
+    SMOKE_CHECK("M2", 54946, sub_a_chk != nullptr, "sub_a checkbox missing");
+    click_ui_item(window, sub_a_chk, "click sub_a checkbox");
+    wait_until([&] { return picker_dlg->property("selectedCount").toInt() == 0; }, 1000);
+    click_ui_item(window, sub_a_chk, "re-click sub_a checkbox");
+    wait_until([&] { return picker_dlg->property("selectedCount").toInt() == 1; }, 1000);
     tab_to(window, [&] {
         return window->activeFocusItem()
             && window->activeFocusItem()->objectName() == QLatin1String("excludePickerClearButton");
     });
     send_key(window, Qt::Key_Space);
-    wait_until([&] { return picker_dlg->property("selectedCount").toInt() == 0; }, 1000);
-    SMOKE_CHECK("M2", 54943, window->activeFocusItem() != nullptr,
-        "AC-M8-549-4: activating Clear Selection must keep focus on an enabled control");
+    const bool cleared_ok = wait_until([&] { return picker_dlg->property("selectedCount").toInt() == 0; }, 1000);
+    QQuickItem* sub_a_chk_after = lookup<QQuickItem>(window, "excludePickerCheck_1");
+    SMOKE_CHECK("M2", 54943,
+        cleared_ok && sub_a_chk_after && !sub_a_chk_after->property("checked").toBool()
+            && window->activeFocusItem() && window->activeFocusItem()->isEnabled()
+            && window->activeFocusItem()->objectName() == QLatin1String("excludePickerRow_1"),
+        "AC-M8-549-4: Clear Selection after mouse check must uncheck box and keep focus on enabled row");
 
     // Re-select sub_a via keyboard
     tab_to(window, [&] {

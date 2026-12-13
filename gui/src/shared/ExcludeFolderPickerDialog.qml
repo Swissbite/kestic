@@ -328,6 +328,7 @@ Kirigami.Dialog {
                 checked: dialog.showHidden
                 onToggled: {
                     dialog.showHidden = checked;
+                    checked = Qt.binding(function() { return dialog.showHidden; });
                     dialog.applyFilter();
                 }
             }
@@ -412,6 +413,7 @@ Kirigami.Dialog {
                                 onToggled: {
                                     folderList.currentIndex = row.index;
                                     dialog.toggleRule(row.modelData.rule);
+                                    checked = Qt.binding(function() { return row.isChecked; });
                                 }
                             }
 
