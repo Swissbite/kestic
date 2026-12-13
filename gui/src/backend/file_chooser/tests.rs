@@ -219,7 +219,8 @@ fn issue_549_ram_cache_hits_and_clears_on_close() {
 
     // Create a second folder on disk; cache hit must not re-read disk.
     fs::create_dir(root.join("two")).expect("mkdir two");
-    let second = fetch_picker_dir(&session, gen1, root, root, &[], &[], Some(root)).expect("second");
+    let second =
+        fetch_picker_dir(&session, gen1, root, root, &[], &[], Some(root)).expect("second");
     assert!(second.from_cache);
     assert_eq!(second.entries.len(), 1);
 
@@ -342,7 +343,11 @@ fn issue_549_toggle_pending_prunes_children_and_keeps_siblings() {
     );
 
     // Toggling the same rule again unchecks it cleanly.
-    pending = toggle_pending_exclude_rule(&pending, "/home/testuser/Projects/Advent-of-code", Some(&home));
+    pending = toggle_pending_exclude_rule(
+        &pending,
+        "/home/testuser/Projects/Advent-of-code",
+        Some(&home),
+    );
     assert_eq!(pending, vec!["$HOME/Projects/Advent-of-code-2/cache"]);
 }
 
