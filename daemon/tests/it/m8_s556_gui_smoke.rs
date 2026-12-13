@@ -50,7 +50,9 @@ fn m8_s556_view_last_run_smoke() {
                 let client = &rig.daemon.client;
 
                 fs::write(alpha.src_dir.join("alpha.txt"), b"ALPHA").unwrap();
-                let alpha_run_id = client.start_backup(&alpha.backup_id_str).expect("StartBackup");
+                let alpha_run_id = client
+                    .start_backup(&alpha.backup_id_str)
+                    .expect("StartBackup");
                 wait_for_state(client, Duration::from_secs(30), "backup ok", |s| {
                     s.recent_runs
                         .iter()
