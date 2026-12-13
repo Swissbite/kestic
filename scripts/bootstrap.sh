@@ -18,7 +18,7 @@ RESTIC_LATEST_VERSION="0.20.0"
 # renovate: datasource=github-releases depName=restic/rest-server
 REST_SERVER_VERSION="0.15.0"
 # renovate: datasource=github-releases depName=rclone/rclone
-RCLONE_VERSION="1.76.0"
+RCLONE_VERSION="1.76.1"
 # renovate: datasource=crate depName=cargo-deny
 CARGO_DENY_VERSION="0.22.3"
 # renovate: datasource=crate depName=cargo-deb
