@@ -38,7 +38,7 @@ fn fixture(name: &str) -> Vec<ResticStatusMessage> {
 
 fn track(lines: &[ResticStatusMessage]) -> Vec<BackupProgress> {
     let mut tracker = BackupProgressTracker::new();
-    lines.iter().map(|st| tracker.update(st, 1)).collect()
+    lines.iter().map(|st| tracker.update(st)).collect()
 }
 
 /// Largest drop of a percentage between two consecutive lines (0 when it never falls).
