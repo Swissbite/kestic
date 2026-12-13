@@ -117,6 +117,7 @@ WizardPage {
     property int wizardActionRequest: -1
     Component.onDestruction: {
         cancelSummaryDryRun();
+        cancelExcludeFolderChooser();
         rootWindow.forgetPendingCall(wizardActionRequest);
     }
 
@@ -284,11 +285,19 @@ WizardPage {
     }
 
     function addExcludedFolder(folderPath) {
+        addExcludedFolders([folderPath]);
+    }
+
+    function addExcludedFolders(paths) {
+        if (!paths || paths.length === 0) return;
         var base = onboardingExcludes ? Object.assign({}, onboardingExcludes) : { folders: [], lines: [], exclude_caches: true, exclude_trash: true, one_file_system: true };
-        var folders = base.folders ? base.folders.slice() : [];
-        if (folders.indexOf(folderPath) === -1) {
-            folders.push(folderPath);
-            base.folders = folders;
+        var existing = base.folders ? base.folders.slice() : [];
+        var merged = page.rootWindow.parseJsonOr(
+            page.appBackend.mergeExcludeFolders(JSON.stringify(existing), JSON.stringify(paths)),
+            null
+        );
+        if (merged && JSON.stringify(merged) !== JSON.stringify(existing)) {
+            base.folders = merged;
             onboardingExcludes = base;
             excludesRevision += 1;
         }
@@ -316,7 +325,17 @@ WizardPage {
 
     readonly property bool kitReady: kitActivationDone || (passphrase !== "" && backupKitSheet.kitText !== "" && backupKitSheet.stored)
 
+    function cancelExcludeFolderChooser() {
+        if (wizExcludeFolderChooserAnswer.waiting) {
+            page.appBackend.forgetDaemonCall(wizExcludeFolderChooserAnswer.pending);
+            wizExcludeFolderChooserAnswer.pending = 0;
+        }
+    }
+
     onCurrentStageChanged: {
+        if (currentStage !== "summary") {
+            cancelExcludeFolderChooser();
+        }
         if (currentStage === "dest_security") {
             cancelSummaryDryRun();
             if (passphrase === "") {
@@ -951,6 +970,7 @@ WizardPage {
                         Controls.Label {
                             objectName: "wizSummaryExcludesLabel"
                             text: page.summaryExcludesText()
+                            textFormat: Text.PlainText
                             wrapMode: Text.WordWrap
                             Layout.fillWidth: true
                         }
@@ -1029,6 +1049,7 @@ WizardPage {
         title: Texts.label("exclude_rules")
         standardButtons: Kirigami.Dialog.Close
         onClosed: {
+            page.cancelExcludeFolderChooser();
             if (page.currentStage === "summary") {
                 page.startSummaryDryRun();
             }
@@ -1045,12 +1066,20 @@ WizardPage {
                 Layout.preferredHeight: Kirigami.Units.gridUnit * 8
                 model: page.excludesRevision >= 0 && page.onboardingExcludes && page.onboardingExcludes.folders ? page.onboardingExcludes.folders : []
                 delegate: Controls.ItemDelegate {
+                    id: excludeFolderRow
                     width: ListView.view.width
                     focusPolicy: Qt.ClickFocus
                     text: modelData
                     highlighted: ListView.isCurrentItem
+                    readonly property bool shownSelected: highlighted || down
                     Accessible.name: modelData
                     onClicked: ListView.view.currentIndex = index
+                    contentItem: Controls.Label {
+                        text: modelData
+                        textFormat: Text.PlainText
+                        elide: Text.ElideMiddle
+                        color: excludeFolderRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                    }
                 }
             }
 
@@ -1059,11 +1088,17 @@ WizardPage {
                 spacing: Kirigami.Units.smallSpacing
 
                 Controls.Button {
+                    id: wizExcludeAddFolderButton
                     objectName: "wizExcludeAddFolderButton"
                     icon.name: "folder-new-symbolic"
                     text: Texts.label("add_folder_ellipsis")
                     Accessible.name: text
-                    onClicked: excludeAddFolderDialog.open()
+                    onClicked: {
+                        if (wizExcludeFolderChooserAnswer.waiting) return;
+                        wizExcludeFolderChooserAnswer.track(
+                            page.appBackend.chooseExcludeFolders(i18n("Exclude Folders"), page.sourcePath)
+                        );
+                    }
                 }
 
                 Controls.Button {
@@ -1078,11 +1113,37 @@ WizardPage {
         }
     }
 
+    DaemonAnswer {
+        id: wizExcludeFolderChooserAnswer
+        objectName: "wizExcludeFolderChooserAnswer"
+        backend: page.appBackend
+        onAnswered: function(ok, result) {
+            if (!excludeFoldersDialog.opened || page.currentStage !== "summary") return;
+            var reply = ok ? page.rootWindow.parseJsonOr(result, null) : null;
+            if (reply && reply.outcome === "selected") {
+                page.addExcludedFolders(reply.folders || []);
+            } else if (!reply || reply.outcome === "fallback") {
+                excludeAddFolderDialog.currentFolder = page.appBackend.folderDialogStart(page.sourcePath);
+                excludeAddFolderDialog.open();
+            }
+        }
+    }
+
     FolderDialog {
         id: excludeAddFolderDialog
         objectName: "wizExcludeAddFolderDialog"
         title: i18n("Exclude Folder")
-        onAccepted: page.addExcludedFolderUrl(selectedFolder.toString())
+        currentFolder: page.appBackend.folderDialogStart(page.sourcePath)
+        onAccepted: {
+            page.addExcludedFolderUrl(selectedFolder.toString());
+            wizExcludeAddFolderButton.forceActiveFocus(Qt.TabFocusReason);
+        }
+        onRejected: wizExcludeAddFolderButton.forceActiveFocus(Qt.TabFocusReason)
+        onVisibleChanged: {
+            if (!visible && excludeFoldersDialog.opened) {
+                wizExcludeAddFolderButton.forceActiveFocus(Qt.TabFocusReason);
+            }
+        }
     }
 
     footerButtons: [
