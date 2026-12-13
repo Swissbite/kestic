@@ -259,7 +259,7 @@ EditorPage {
         objectName: "excludeFolderChooserAnswer"
         backend: page.appBackend
         onAnswered: function(ok, result) {
-            if (page.saving || page.rootWindow.hasOpenModalDialog() || page.appBackend.hasOpenModalPopup()) return;
+            if (!page.visible || page.saving || page.hasOpenPageDialog() || page.rootWindow.inWizardLayer || page.rootWindow.hasOpenModalDialog() || page.appBackend.hasOpenModalPopup()) return;
             var stack = page.rootWindow.pageStack;
             if (!stack || stack.depth === 0 || stack.get(stack.depth - 1) !== page) return;
             var reply = ok ? page.rootWindow.parseJsonOr(result, null) : null;

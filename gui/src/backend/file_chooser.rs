@@ -135,7 +135,9 @@ fn parse_portal_response(
                 .unwrap_or_default();
             let raw_paths: Vec<String> = uris
                 .iter()
+                .filter(|uri| uri.starts_with("file://"))
                 .filter_map(|uri| local_path_from_dialog_url(uri).ok())
+                .filter(|p| p.is_absolute())
                 .map(|p| p.to_string_lossy().into_owned())
                 .collect();
             PortalOutcome::Selected(merge_exclude_folders(&[], &raw_paths, home_dir))
@@ -145,7 +147,7 @@ fn parse_portal_response(
     }
 }
 
-fn is_portal_owner_lost(msg: &zbus::Message) -> bool {
+fn portal_owner_changed_away(msg: &zbus::Message, tracked_owner: Option<&str>) -> bool {
     let header = msg.header();
     let is_name_owner_changed = header
         .interface()
@@ -156,21 +158,23 @@ fn is_portal_owner_lost(msg: &zbus::Message) -> bool {
     if !is_name_owner_changed {
         return false;
     }
-    let Ok((name, _old_owner, new_owner)) = msg.body().deserialize::<(String, String, String)>()
+    let Ok((name, old_owner, new_owner)) = msg.body().deserialize::<(String, String, String)>()
     else {
         return false;
     };
-    name == PORTAL_BUS_NAME && new_owner.is_empty()
+    if name != PORTAL_BUS_NAME {
+        return false;
+    }
+    new_owner.is_empty() || tracked_owner.is_some_and(|tracked| old_owner == tracked)
 }
 
-async fn portal_has_owner(conn: &Connection) -> bool {
-    let Ok(dbus) = zbus::fdo::DBusProxy::new(conn).await else {
-        return false;
-    };
-    let Ok(bus_name) = BusName::try_from(PORTAL_BUS_NAME) else {
-        return false;
-    };
-    matches!(dbus.name_has_owner(bus_name).await, Ok(true))
+async fn portal_owner(conn: &Connection) -> Option<String> {
+    let dbus = zbus::fdo::DBusProxy::new(conn).await.ok()?;
+    let bus_name = BusName::try_from(PORTAL_BUS_NAME).ok()?;
+    dbus.get_name_owner(bus_name)
+        .await
+        .ok()
+        .map(|owner| owner.to_string())
 }
 
 async fn close_portal_request(conn: &Connection, req_path: &OwnedObjectPath) {
@@ -218,10 +222,15 @@ pub(crate) async fn choose_folders_on_connection(
     let Ok(resp_stream) = MessageStream::for_match_rule(resp_rule, conn, None).await else {
         return PortalOutcome::Fallback;
     };
+    let Ok(owner_stream) = MessageStream::for_match_rule(owner_rule, conn, None).await else {
+        return PortalOutcome::Fallback;
+    };
 
     let Ok(proxy) = FileChooserProxy::new(conn).await else {
         return PortalOutcome::Fallback;
     };
+
+    let pre_owner = portal_owner(conn).await;
 
     let token = next_handle_token();
     let mut options: HashMap<&str, Variant<'_>> = HashMap::new();
@@ -249,11 +258,9 @@ pub(crate) async fn choose_folders_on_connection(
         return PortalOutcome::Cancelled;
     }
 
-    let Ok(owner_stream) = MessageStream::for_match_rule(owner_rule, conn, None).await else {
-        return PortalOutcome::Fallback;
-    };
+    let post_owner = portal_owner(conn).await;
     let mut messages = ordered_stream::join(resp_stream, owner_stream);
-    if !portal_has_owner(conn).await {
+    if post_owner.is_none() || (pre_owner.is_some() && pre_owner != post_owner) {
         while let Some(msg) = poll_fn(|cx| {
             let mut next_fut = pin!(messages.next());
             match next_fut.as_mut().poll(cx) {
@@ -306,7 +313,7 @@ pub(crate) async fn choose_folders_on_connection(
         let Ok(msg) = msg else {
             continue;
         };
-        if is_portal_owner_lost(&msg) {
+        if portal_owner_changed_away(&msg, post_owner.as_deref()) {
             return PortalOutcome::Fallback;
         }
         if msg.header().path() != Some(&req_path.as_ref()) {

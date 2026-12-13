@@ -97,8 +97,16 @@ pub fn normalize_folder_rule(raw: &str, home_dir: Option<&Path>) -> String {
     if trimmed.is_empty() {
         return String::new();
     }
-    if trimmed == "$HOME" || trimmed.starts_with("$HOME/") {
-        return trimmed.trim_end_matches('/').to_string();
+    if trimmed == "$HOME" {
+        return "$HOME".to_string();
+    }
+    if let Some(rel) = trimmed.strip_prefix("$HOME/") {
+        let norm_rel = normalize_lexical_path(Path::new(rel));
+        let rel_str = norm_rel.to_string_lossy();
+        if rel_str.is_empty() || rel_str == "." {
+            return "$HOME".to_string();
+        }
+        return format!("$HOME/{rel_str}");
     }
 
     let path = Path::new(trimmed);
@@ -145,7 +153,13 @@ pub fn merge_exclude_folders(
             continue;
         }
         let trimmed = item.trim();
-        if trimmed.is_empty() {
+        if trimmed.is_empty() || trimmed.starts_with(['!', '#']) {
+            continue;
+        }
+        let is_valid_prefix =
+            trimmed.starts_with('/') || trimmed == "$HOME" || trimmed.starts_with("$HOME/");
+        let has_parent_ref = trimmed.split('/').any(|c| c == "..");
+        if !is_valid_prefix || has_parent_ref {
             continue;
         }
         let norm = normalize_folder_rule(trimmed, home_dir);

@@ -414,3 +414,107 @@ fn issue_549_resolve_portal_current_folder_handles_invalid_and_missing_paths() {
     );
     let _ = remove_dir_all(&base);
 }
+
+/// Issue #549: `parse_portal_response` and `merge_exclude_folders` reject non-`file://`,
+/// relative, `..`, `!`, and `#` inputs, and normalize `$HOME/a/../b` before deduplicating.
+#[test]
+fn issue_549_rejects_malformed_uris_and_normalizes_home_dotdot() {
+    let mut results = HashMap::new();
+    results.insert(
+        "uris".to_string(),
+        OwnedVariant::try_from(Variant::from(vec![
+            "file:///tmp/a".to_string(),
+            "!secret".to_string(),
+            "#note".to_string(),
+            "..".to_string(),
+            "relative/dir".to_string(),
+            "smb://nas/share".to_string(),
+        ]))
+        .expect("uris variant"),
+    );
+    assert_eq!(
+        parse_portal_response(0, &results, None),
+        PortalOutcome::Selected(vec!["/tmp/a".to_string()]),
+        "only valid file:// absolute paths are accepted"
+    );
+
+    let home = PathBuf::from("/home/alice");
+    let merged = merge_exclude_folders(
+        &["$HOME/a/../b".to_string()],
+        &[
+            "/home/alice/b".to_string(),
+            "!bad".to_string(),
+            "#comment".to_string(),
+            "..".to_string(),
+            "relative/dir".to_string(),
+        ],
+        Some(&home),
+    );
+    assert_eq!(
+        merged,
+        vec!["$HOME/a/../b".to_string()],
+        "normalizes $HOME/a/../b to $HOME/b for deduplication and drops invalid candidates"
+    );
+}
+
+/// Issue #549: if `org.freedesktop.portal.Desktop` transfers ownership to another connection
+/// after `OpenFile` without emitting `Response`, `choose_folders_on_connection` returns
+/// `PortalOutcome::Fallback`.
+#[test]
+fn issue_549_portal_owner_transfer_after_open_file_falls_back() {
+    let bus = PrivateDbusGuard::start();
+    let portal = FakePortalDesktopHandle::start(
+        &bus.address,
+        FakePortalConfig {
+            response_code: 0,
+            uris: vec![],
+            emit_response: false,
+        },
+    );
+    let recorded = Arc::clone(&portal.recorded);
+
+    let (tx, rx) = channel();
+    let addr = bus.address.clone();
+    thread::spawn(move || {
+        let outcome = zbus::block_on(async {
+            let conn = zbus::connection::Builder::address(addr.as_str())
+                .build()
+                .await
+                .expect("client conn");
+            choose_folders_on_connection(&conn, "Exclude Folders", None, None, None).await
+        });
+        let _ = tx.send(outcome);
+    });
+
+    wait_until_within(
+        Duration::from_secs(5),
+        "OpenFile received by portal fake",
+        || recorded.lock().expect("lock").calls == 1,
+    );
+
+    // Transfer ownership to a new connection before dropping the first one.
+    let addr2 = bus.address.clone();
+    let _replacement = zbus::block_on(async move {
+        zbus::connection::Builder::address(addr2.as_str())
+            .allow_name_replacements(true)
+            .build()
+            .await
+            .expect("replacement conn")
+    });
+    drop(portal);
+    zbus::block_on(async {
+        _replacement
+            .request_name("org.freedesktop.portal.Desktop")
+            .await
+            .expect("take over portal name");
+    });
+
+    let outcome = rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("owner transfer must unblock choose_folders_on_connection");
+    assert_eq!(
+        outcome,
+        PortalOutcome::Fallback,
+        "portal ownership transfer triggers Fallback"
+    );
+}

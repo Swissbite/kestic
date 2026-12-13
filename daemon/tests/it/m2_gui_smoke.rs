@@ -664,9 +664,8 @@ fn issue_549_portal_excludes_selected_and_cancel_gui_smoke() {
     });
 
     let _daemon = fx.daemon("en");
-    let png = "target/smoke-artifacts/m2-portal-excludes-wide-en.png";
-    fx.ctx().run("m2-portal-excludes", "wide", "en", png, &[]);
-    remove_smoke_png(png);
+    fx.ctx()
+        .run_ephemeral("m2-portal-excludes", "wide", "en", &[]);
 
     let st = portal_state.lock().expect("lock portal state");
     assert_eq!(

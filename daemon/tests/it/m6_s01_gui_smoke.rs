@@ -697,10 +697,19 @@ fn issue_549_wizard_portal_excludes_gui_smoke() {
             let repo_str = repo.to_string_lossy().into_owned();
             let pw = strong_password();
 
-            smoke(
-                root,
+            let iso = kestic_test_support::gui::IsolatedEnv::adopt(root);
+            let dbus_addr =
+                std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
+            kestic_test_support::gui::SmokeContext {
+                kestic_bin: &common::find_kestic_binary(),
+                iso: &iso,
+                dbus_addr: &dbus_addr,
+            }
+            .run_ephemeral_with_env(
                 "m6-kit-s01-ux-refinements",
-                ("wide", "en"),
+                "wide",
+                "en",
+                &[],
                 &[
                     ("HOME", &home_str),
                     ("XDG_CONFIG_HOME", &cfg_str),

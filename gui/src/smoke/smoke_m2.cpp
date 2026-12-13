@@ -733,7 +733,8 @@ void scene_portal_excludes(const Scene& s) {
         "portal Response(0) must add all selected folders without opening FolderDialog fallback");
 
     send_key(window, Qt::Key_Space);
-    wait_until([&] { return chooser_answer->property("pending").toInt() == 0; }, 3000);
+    SMOKE_CHECK("M2", 54925, wait_until([&] { return chooser_answer->property("pending").toInt() == 0; }, 3000),
+        "portal Response(1) cancel did not complete");
     QCoreApplication::processEvents();
     SMOKE_CHECK("M2", 54923, !add_folder_dlg->property("visible").toBool(),
         "portal Response(1) cancel must not open FolderDialog fallback");
