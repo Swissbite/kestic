@@ -13,6 +13,7 @@ fn includes_keep_an_exclamation_mark() {
         SnapshotId::parse("a1b2c3d4").expect("snapshot id"),
         &sel(&["/d/!x", "/d/a!b"]),
         EntryKind::Dir,
+        RestoreTargetKind::NewFolder,
     )
     .expect("plan");
     assert_eq!(plan.folder, "/d");

@@ -13,7 +13,9 @@ use kestic_core::provider::ResolvedRestic;
 use kestic_core::restore::preview::{
     PreviewRun, SnapshotTree, TreeNode, execute_preview, special_file_in_selection,
 };
-use kestic_core::restore::{EntryKind, RestorePlan, normalize_selection, plan_restore};
+use kestic_core::restore::{
+    EntryKind, RestorePlan, RestoreTargetKind, normalize_selection, plan_restore,
+};
 use kestic_core::secrets::InMemorySecretStore;
 use kestic_i18n::codes::RestoreOverwrite;
 use kestic_test_support::runtime_dir::private_runtime_dir;
@@ -30,7 +32,13 @@ const ID: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd
 fn plan_of_null() -> (RestorePlan, Vec<String>) {
     let selection = normalize_selection(&["/home/u/null".to_string()]).expect("selection");
     let id = SnapshotId::parse_full(ID).expect("valid snapshot id");
-    let plan = plan_restore(id, &selection, EntryKind::Other).expect("plan");
+    let plan = plan_restore(
+        id,
+        &selection,
+        EntryKind::Other,
+        RestoreTargetKind::NewFolder,
+    )
+    .expect("plan");
     (plan, selection)
 }
 

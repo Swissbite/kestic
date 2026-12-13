@@ -14,9 +14,10 @@ pub mod target;
 
 pub(crate) use plan::restore_args_raw;
 pub use plan::{
-    EntryKind, ProbeCollector, RestoreCall, RestorePlan, RestoreRun, RestoreRunResult,
-    RestoreTarget, escape_glob, execute_restore, folder_instead_of_large,
-    folder_instead_of_unmatchable, normalize_selection, plan_restore, probe_path, resolve_plan,
-    restore_args, selection_is_whole_folder, selection_with_folders_instead, top_folder_seen_from,
+    EntryKind, ProbeCollector, ResolvedPlan, RestoreCall, RestorePlan, RestoreRun,
+    RestoreRunResult, RestoreTarget, RestoreTargetKind, escape_glob, execute_restore,
+    folder_instead_of_large, folder_instead_of_unmatchable, normalize_selection, plan_restore,
+    probe_path, resolve_plan, restore_args, selection_is_whole_folder,
+    selection_with_folders_instead, top_folder_seen_from,
 };
 use plan::{RestoreLine, check_restore_succeeded, parse_restore_line, selected_paths};

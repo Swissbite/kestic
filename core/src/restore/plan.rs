@@ -20,6 +20,13 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::Path;
 
+/// Whether a restore writes into a new (or chosen) folder or into the original location.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RestoreTargetKind {
+    NewFolder,
+    Original,
+}
+
 /// Where a restore writes: a new (or chosen) folder, or the original location of the
 /// selection (its common folder, possibly mapped to the user's home).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -38,6 +45,13 @@ impl RestoreTarget {
 
     pub fn is_original(&self) -> bool {
         matches!(self, Self::Original { .. })
+    }
+
+    pub fn kind(&self) -> RestoreTargetKind {
+        match self {
+            Self::NewFolder { .. } => RestoreTargetKind::NewFolder,
+            Self::Original { .. } => RestoreTargetKind::Original,
+        }
     }
 }
 
@@ -214,9 +228,20 @@ pub enum EntryKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RestorePlan {
     pub snapshot_id: SnapshotId,
-    /// The common folder of the selection (a single selected folder is its own).
+    /// The common folder of the selection; for a single selected folder, itself at the original
+    /// location and its parent folder otherwise.
     pub folder: String,
     pub includes: Vec<String>,
+}
+
+/// The resolved restore plan together with its snapshot and the folder used when restoring to
+/// the original location (which differs from `plan.folder` for a single selected folder
+/// restored into a new or chosen folder).
+#[derive(Debug, Clone)]
+pub struct ResolvedPlan {
+    pub snapshot: ResticSnapshot,
+    pub plan: RestorePlan,
+    pub original_folder: String,
 }
 
 /// Builds the plan of a normalised `selection` from the kind of the probed path
@@ -225,6 +250,7 @@ pub fn plan_restore(
     snapshot_id: SnapshotId,
     selection: &[String],
     probed: EntryKind,
+    target_kind: RestoreTargetKind,
 ) -> Result<RestorePlan, BackupRunError> {
     let probe = probe_path(selection);
     if probed == EntryKind::Missing {
@@ -232,7 +258,9 @@ pub fn plan_restore(
     }
     let (folder, includes) = match selection {
         [] => ("/".to_string(), Vec::new()),
-        [single] if probed == EntryKind::Dir => (single.clone(), Vec::new()),
+        [single] if probed == EntryKind::Dir && target_kind == RestoreTargetKind::Original => {
+            (single.clone(), Vec::new())
+        }
         [single] => {
             let folder = parent_dir(single).to_string();
             let include = include_pattern(&folder, single);
@@ -290,21 +318,34 @@ pub fn resolve_plan(
     access: &SnapshotListAccess<'_>,
     snapshot_id: &SnapshotId,
     selection: &[String],
+    target_kind: RestoreTargetKind,
     cancel: Option<&CancelHandle>,
-) -> Result<(ResticSnapshot, RestorePlan), BackupRunError> {
+) -> Result<ResolvedPlan, BackupRunError> {
     let probe = probe_path(selection);
     let (snapshot, kind) = probe_snapshot_path(access, snapshot_id.as_str(), &probe, cancel)?;
-    let mut plan = plan_restore(snapshot_id.clone(), selection, kind)?;
+    let mut plan = plan_restore(snapshot_id.clone(), selection, kind, target_kind)?;
+    let mut original_folder = plan_restore(
+        snapshot_id.clone(),
+        selection,
+        kind,
+        RestoreTargetKind::Original,
+    )?
+    .folder;
     if selection.is_empty() {
         let common = start_dir(&snapshot.paths);
         if common != "/"
             && probe_snapshot_path(access, snapshot_id.as_str(), &common, cancel)?.1
                 == EntryKind::Dir
         {
-            plan.folder = common;
+            plan.folder = common.clone();
+            original_folder = common;
         }
     }
-    Ok((snapshot, plan))
+    Ok(ResolvedPlan {
+        snapshot,
+        plan,
+        original_folder,
+    })
 }
 
 /// A dry run (preview: nothing is written, no lock) or the restore itself (with or without lock).
