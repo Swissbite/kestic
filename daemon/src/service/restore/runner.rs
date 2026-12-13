@@ -827,11 +827,12 @@ impl RestoreWorker {
                 &access,
                 &self.setup.params.snapshot_id,
                 &self.setup.params.selection,
+                self.setup.target.kind(),
                 Some(&self.cancel),
             ) {
-                Ok((snapshot, plan)) => {
-                    self.set_backup(self.setup.ctx.backup_of(&snapshot));
-                    plan
+                Ok(resolved) => {
+                    self.set_backup(self.setup.ctx.backup_of(&resolved.snapshot));
+                    resolved.plan
                 }
                 Err(err) => {
                     return RestoreOutcome::failed(err);

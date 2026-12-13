@@ -15,7 +15,7 @@ use kestic_core::model::{
 use kestic_core::provider::ResolvedRestic;
 use kestic_core::restic::parse_recorded_invocation;
 use kestic_core::restore::{
-    EntryKind, RestoreCall, normalize_selection, plan_restore, restore_args,
+    EntryKind, RestoreCall, RestoreTargetKind, normalize_selection, plan_restore, restore_args,
 };
 use kestic_core::secrets::InMemorySecretStore;
 use kestic_core::snapshot::ResticSnapshot;
@@ -146,7 +146,13 @@ fn ac_m4_07_6_commands_on_foreign_snapshots_only_read() {
         let id = snap.id.as_str();
         calls.push(ls_args(id, "/home/user"));
         calls.push(find_args(&[id], "*a.txt*"));
-        let plan = plan_restore(snap.id.clone(), &selection, EntryKind::Other).expect("plan");
+        let plan = plan_restore(
+            snap.id.clone(),
+            &selection,
+            EntryKind::Other,
+            RestoreTargetKind::NewFolder,
+        )
+        .expect("plan");
         for call in [RestoreCall::DryRun, RestoreCall::Run] {
             calls.push(restore_args(
                 &plan,
