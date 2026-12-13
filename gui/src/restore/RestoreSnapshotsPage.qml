@@ -69,6 +69,22 @@ Kirigami.ScrollablePage {
     property string deleteDestinationId: ""
     property string pendingDeleteRunId: ""
 
+    readonly property bool isActiveColumn: rootWindow.pageStack.lastItem === page
+    onIsActiveColumnChanged: {
+        if (!isActiveColumn) {
+            endCompare();
+            endDeleteMode();
+        }
+    }
+
+    function ensureActiveColumn() {
+        while (rootWindow.pageStack.lastItem !== page && rootWindow.pageStack.depth > 1) {
+            var prevDepth = rootWindow.pageStack.depth;
+            rootWindow.popSubPage();
+            if (rootWindow.pageStack.depth >= prevDepth) break;
+        }
+    }
+
     function destinationCanDelete(destId) {
         if (!destId || page.group !== "") return false;
         var dest = rootWindow.findDestinationData(destId);
@@ -120,6 +136,7 @@ Kirigami.ScrollablePage {
     }
 
     function startCompare() {
+        ensureActiveColumn();
         endDeleteMode();
         compareIds = [];
         compareDestinationId = "";
@@ -134,6 +151,7 @@ Kirigami.ScrollablePage {
     }
 
     function startDeleteMode() {
+        ensureActiveColumn();
         endCompare();
         deleteIds = [];
         deleteDestinationId = "";
@@ -238,6 +256,7 @@ Kirigami.ScrollablePage {
             objectName: "restoreCompareAction"
             icon.name: "vcs-diff-symbolic"
             text: i18n("Compare…")
+            visible: page.isActiveColumn
             enabled: !page.compareMode && !page.deleteMode && restoreSnapshotsListView.count >= 2
             onTriggered: page.startCompare()
         },
@@ -245,7 +264,7 @@ Kirigami.ScrollablePage {
             objectName: "restoreDeleteSnapshotsAction"
             icon.name: "edit-delete-symbolic"
             text: i18n("Delete…")
-            visible: page.group === ""
+            visible: page.isActiveColumn && page.group === ""
             enabled: page.group === "" && !page.compareMode && !page.deleteMode
                 && restoreSnapshotsListView.count >= 1
                 && page.backupModelRevision >= 0
@@ -320,7 +339,11 @@ Kirigami.ScrollablePage {
             Controls.ToolTip.visible: text.length === 0 && (hovered || activeFocus)
             autoAccept: false
             onAccepted: {
-                if (text.trim() !== "") page.searchRequested(page.backupId, text);
+                if (text.trim() !== "") {
+                    page.endCompare();
+                    page.endDeleteMode();
+                    page.searchRequested(page.backupId, text);
+                }
             }
         }
     }
@@ -677,15 +700,23 @@ Kirigami.ScrollablePage {
             objectName: "browseSnapshotMenuItem"
             icon.name: "document-open-folder-symbolic"
             text: i18n("Browse")
-            onTriggered: page.browseRequested(snapshotMenu.destinationId, snapshotMenu.snapshotId)
+            onTriggered: {
+                page.endCompare();
+                page.endDeleteMode();
+                page.browseRequested(snapshotMenu.destinationId, snapshotMenu.snapshotId);
+            }
         }
         Controls.MenuItem {
             objectName: "compareWithPreviousMenuItem"
             icon.name: "vcs-diff-symbolic"
             text: i18n("Compare with Previous")
             enabled: snapshotMenu.previousSnapshotId !== ""
-            onTriggered: page.compareRequested(snapshotMenu.destinationId,
-                snapshotMenu.previousSnapshotId, snapshotMenu.snapshotId)
+            onTriggered: {
+                page.endCompare();
+                page.endDeleteMode();
+                page.compareRequested(snapshotMenu.destinationId,
+                    snapshotMenu.previousSnapshotId, snapshotMenu.snapshotId);
+            }
         }
         Controls.MenuItem {
             objectName: "restoreSnapshotMenuItem"
@@ -707,7 +738,10 @@ Kirigami.ScrollablePage {
             icon.name: "edit-delete-symbolic"
             text: i18n("Delete Snapshot…")
             enabled: page.group === "" && page.destinationCanDelete(snapshotMenu.destinationId)
-            onTriggered: page.openDeleteDialog(snapshotMenu.destinationId, [snapshotMenu.snapshotId])
+            onTriggered: {
+                page.ensureActiveColumn();
+                page.openDeleteDialog(snapshotMenu.destinationId, [snapshotMenu.snapshotId]);
+            }
         }
 
         onClosed: {

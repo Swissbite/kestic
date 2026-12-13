@@ -176,4 +176,186 @@ void run_m7_s385_delete_snapshots_scene(
     smoke_finish("M7", warnings.get());
 }
 
+namespace {
+
+QList<QQuickItem*> visible_snapshot_rows(QQuickWindow* w) {
+    QList<QQuickItem*> rows;
+    for (QObject* obj : m3::objects_named(w, "restoreSnapshotListItem")) {
+        if (auto* row = qobject_cast<QQuickItem*>(obj); row && row->isVisible()) {
+            rows.append(row);
+        }
+    }
+    return rows;
+}
+
+int open_restore_snapshots_page(QQuickWindow* w, const QString& lang) {
+    QQuickItem* tab = tab_to_text(
+        w, loc(lang, "Restore", "Wiederherstellen").toUtf8().constData(), 30);
+    CHECK(19501, tab != nullptr, "Restore tab not found");
+    CHECK(19502, click_ui_item(w, tab, "Restore tab"), "switch to Restore tab failed");
+    CHECK(19503, wait_until([&] {
+        finish_incubation(w);
+        if (m3::count_visible(w, "restoreSnapshotListItem") >= 2) {
+            return true;
+        }
+        QQuickItem* b_row = lookup(w, "restoreBackupListItem");
+        return b_row && b_row->isVisible();
+    }, 5000), "Restore page did not load");
+    if (m3::count_visible(w, "restoreSnapshotListItem") < 2) {
+        QQuickItem* b_row = lookup(w, "restoreBackupListItem");
+        if (b_row && b_row->isVisible()) {
+            CHECK(19504, click_ui_item(w, b_row, "restore backup row"), "click backup row failed");
+        }
+    }
+    CHECK(19505, wait_until([&] {
+        finish_incubation(w);
+        return m3::count_visible(w, "restoreSnapshotListItem") >= 2;
+    }, 8000), "RestoreSnapshotsPage did not load 2 snapshots");
+    return 0;
+}
+
+int hide_actions_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
+    if (const int rc = open_restore_snapshots_page(w, lang)) {
+        return rc;
+    }
+    QQuickItem* page = lookup(w, "restoreSnapshotsPage");
+    CHECK(19506, page != nullptr, "restoreSnapshotsPage missing");
+    QObject* cmp_act = lookup<QObject>(w, "restoreCompareAction");
+    QObject* del_act = lookup<QObject>(w, "restoreDeleteSnapshotsAction");
+    QObject* ref_act = lookup<QObject>(w, "restoreSnapshotsRefreshAction");
+    CHECK(19507, cmp_act && cmp_act->property("visible").toBool() && cmp_act->property("enabled").toBool(),
+          "AC (a): restoreCompareAction should be visible and enabled on active RestoreSnapshotsPage");
+    CHECK(19508, del_act && del_act->property("visible").toBool() && del_act->property("enabled").toBool(),
+          "AC (a): restoreDeleteSnapshotsAction should be visible and enabled on active RestoreSnapshotsPage");
+    CHECK(19509, ref_act && ref_act->property("visible").toBool(),
+          "AC (a): restoreSnapshotsRefreshAction should be visible");
+
+    // AC (b): open RestoreBrowsePage -> Compare/Delete hide, Refresh remains visible.
+    QList<QQuickItem*> rows = visible_snapshot_rows(w);
+    CHECK(19510, rows.size() >= 2, "expected at least 2 visible snapshot rows");
+    CHECK(19511, click_ui_item(w, rows[0], "snapshot row 0"), "click snapshot row 0 failed");
+    CHECK(19512, wait_until([&] {
+        finish_incubation(w);
+        return lookup(w, "restoreBrowsePage") != nullptr;
+    }, 8000), "restoreBrowsePage did not open");
+    CHECK(19513, !cmp_act->property("visible").toBool(),
+          "AC (b): restoreCompareAction stayed visible while RestoreBrowsePage is open");
+    CHECK(19514, !del_act->property("visible").toBool(),
+          "AC (b): restoreDeleteSnapshotsAction stayed visible while RestoreBrowsePage is open");
+    CHECK(19515, ref_act->property("visible").toBool(),
+          "AC (b): restoreSnapshotsRefreshAction hid while RestoreBrowsePage is open");
+    CHECK_RC(shot(w, out_path, 19516));
+
+    // AC (a): returning via Esc restores Compare and Delete.
+    send_key(w, Qt::Key_Escape);
+    CHECK(19517, wait_until([&] {
+        finish_incubation(w);
+        return lookup(w, "restoreBrowsePage") == nullptr
+            && cmp_act->property("visible").toBool()
+            && del_act->property("visible").toBool();
+    }, 5000), "AC (a): returning from RestoreBrowsePage did not restore Compare/Delete actions");
+
+    // AC (b): open RestoreSearchPage -> Compare/Delete hide, Refresh remains visible.
+    QMetaObject::invokeMethod(page, "searchRequested",
+        Q_ARG(QVariant, page->property("backupId")),
+        Q_ARG(QVariant, QVariant(QStringLiteral("a.bin"))));
+    CHECK(19518, wait_until([&] {
+        finish_incubation(w);
+        return lookup(w, "restoreSearchPage") != nullptr;
+    }, 8000), "restoreSearchPage did not open");
+    CHECK(19519, !cmp_act->property("visible").toBool() && !del_act->property("visible").toBool()
+          && ref_act->property("visible").toBool(),
+          "AC (b): Compare/Delete did not hide or Refresh hid while RestoreSearchPage is open");
+    QMetaObject::invokeMethod(w, "popSubPage");
+    CHECK(19520, wait_until([&] {
+        finish_incubation(w);
+        return lookup(w, "restoreSearchPage") == nullptr && cmp_act->property("visible").toBool();
+    }, 5000), "popSubPage from RestoreSearchPage failed");
+
+    // AC (b): open RestoreComparePage -> Compare/Delete hide, Refresh remains visible.
+    rows = visible_snapshot_rows(w);
+    QMetaObject::invokeMethod(page, "openSnapshotMenu",
+        Q_ARG(QVariant, QVariant::fromValue(rows[0])), Q_ARG(QVariant, QVariant()), Q_ARG(QVariant, QVariant()));
+    QObject* cmp_item = lookup<QObject>(w, "compareWithPreviousMenuItem");
+    CHECK(19521, cmp_item && cmp_item->property("enabled").toBool(), "compareWithPreviousMenuItem disabled");
+    QMetaObject::invokeMethod(cmp_item, "triggered");
+    CHECK(19522, wait_until([&] {
+        finish_incubation(w);
+        return lookup(w, "restoreComparePage") != nullptr;
+    }, 8000), "restoreComparePage did not open");
+    CHECK(19523, !cmp_act->property("visible").toBool() && !del_act->property("visible").toBool()
+          && ref_act->property("visible").toBool(),
+          "AC (b): Compare/Delete did not hide or Refresh hid while RestoreComparePage is open");
+
+    // AC (c): context menu Delete while RestoreBrowsePage is open closes the sub-page.
+    QMetaObject::invokeMethod(w, "popSubPage");
+    CHECK(19534, wait_until([&] {
+        finish_incubation(w);
+        return lookup(w, "restoreComparePage") == nullptr;
+    }, 5000), "popSubPage from RestoreComparePage failed");
+    rows = visible_snapshot_rows(w);
+    CHECK(19524, click_ui_item(w, rows[0], "snapshot row 0"), "re-open browse failed");
+    CHECK(19525, wait_until([&] {
+        finish_incubation(w);
+        return lookup(w, "restoreBrowsePage") != nullptr;
+    }, 8000), "restoreBrowsePage did not re-open");
+    QMetaObject::invokeMethod(page, "openSnapshotMenu",
+        Q_ARG(QVariant, QVariant::fromValue(rows[0])), Q_ARG(QVariant, QVariant()), Q_ARG(QVariant, QVariant()));
+    QObject* del_item = lookup<QObject>(w, "deleteSnapshotMenuItem");
+    CHECK(19526, del_item && del_item->property("enabled").toBool(), "deleteSnapshotMenuItem disabled");
+    QMetaObject::invokeMethod(del_item, "triggered");
+    QObject* dlg = lookup<QObject>(w, "deleteSnapshotsDialog");
+    CHECK(19527, dlg && wait_until([&] {
+        finish_incubation(w);
+        return lookup(w, "restoreBrowsePage") == nullptr && is_open(dlg);
+    }, 5000), "AC (c): context-menu Delete did not close RestoreBrowsePage");
+    send_key(w, Qt::Key_Escape);
+    CHECK(19528, wait_until([&] {
+        finish_incubation(w);
+        return is_closed(dlg);
+    }, 3000), "deleteSnapshotsDialog did not close on Esc");
+
+    // AC (c): startDeleteMode while RestoreBrowsePage is open pops it; drill-down clears modes.
+    rows = visible_snapshot_rows(w);
+    CHECK(19529, click_ui_item(w, rows[0], "snapshot row 0"), "open browse for mode check failed");
+    CHECK(19530, wait_until([&] {
+        finish_incubation(w);
+        return lookup(w, "restoreBrowsePage") != nullptr;
+    }, 8000), "restoreBrowsePage did not open for mode check");
+    QMetaObject::invokeMethod(page, "startDeleteMode");
+    CHECK(19531, wait_until([&] {
+        finish_incubation(w);
+        return lookup(w, "restoreBrowsePage") == nullptr && page->property("deleteMode").toBool();
+    }, 5000), "AC (c): startDeleteMode did not close RestoreBrowsePage");
+
+    // Drill-down via context menu Browse clears deleteMode.
+    rows = visible_snapshot_rows(w);
+    QMetaObject::invokeMethod(page, "openSnapshotMenu",
+        Q_ARG(QVariant, QVariant::fromValue(rows[0])), Q_ARG(QVariant, QVariant()), Q_ARG(QVariant, QVariant()));
+    QObject* browse_item = lookup<QObject>(w, "browseSnapshotMenuItem");
+    CHECK(19532, browse_item != nullptr, "browseSnapshotMenuItem missing");
+    QMetaObject::invokeMethod(browse_item, "triggered");
+    CHECK(19533, wait_until([&] {
+        finish_incubation(w);
+        return lookup(w, "restoreBrowsePage") != nullptr && !page->property("deleteMode").toBool();
+    }, 8000), "AC (c): drill-down did not clear deleteMode");
+
+    return 0;
+}
+
+} // namespace
+
+void run_m8_s577_hide_actions_scene(
+    QQuickWindow* w,
+    const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path,
+    const QString& lang)
+{
+    if (const int rc = hide_actions_checks(w, lang, out_path)) {
+        smoke_fail("M8", rc, QStringLiteral("AC-M8-577 failed with code %1, see stderr").arg(rc));
+        return;
+    }
+    smoke_finish("M8", warnings.get());
+}
+
 } // namespace kestic::smoke
