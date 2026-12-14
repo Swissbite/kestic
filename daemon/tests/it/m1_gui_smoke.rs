@@ -122,13 +122,7 @@ fn m1_gui_smoke_welcome_wide_narrow_en_and_de() {
         serde_json::json!([]),
         "AC-M7-509-2 (a) dynamic_regions"
     );
-    ctx.run(
-        "welcome",
-        "narrow",
-        "en",
-        "target/smoke-artifacts/m1-welcome-narrow-en.png",
-        &[],
-    );
+    ctx.run_ephemeral("welcome", "narrow", "en", &[]);
     ctx.run(
         "welcome",
         "narrow",
@@ -239,13 +233,7 @@ fn m1_gui_smoke_populated_workflows_show_cmd_history_wizard_quit() {
         "target/smoke-artifacts/m1-backups-show-cmd.png",
         &[],
     );
-    ctx.run(
-        "destinations-reassign",
-        "wide",
-        "en",
-        "target/smoke-artifacts/m1-destinations-reassign.png",
-        &[],
-    );
+    ctx.run_ephemeral("destinations-reassign", "wide", "en", &[]);
     ctx.run(
         "history-run-detail",
         "wide",
@@ -253,20 +241,9 @@ fn m1_gui_smoke_populated_workflows_show_cmd_history_wizard_quit() {
         "target/smoke-artifacts/m1-history-run-detail.png",
         &[],
     );
-    ctx.run(
-        "wizard-validation",
-        "wide",
-        "en",
-        "target/smoke-artifacts/m1-wizard-validation.png",
-        &[],
-    );
-    ctx.run(
-        "quit-dialog",
-        "wide",
-        "en",
-        "target/smoke-artifacts/m1-quit-dialog.png",
-        &["--confirm-quit"],
-    );
+    ctx.run_ephemeral("wizard-validation", "wide", "en", &[]);
+    ctx.run_ephemeral("quit-dialog", "wide", "en", &["--confirm-quit"]);
+    ctx.run_ephemeral("keyboard-navigation", "wide", "en", &[]);
 }
 
 #[test]
@@ -328,13 +305,8 @@ fn m1_gui_smoke_manual_run_blocked_when_source_missing() {
     save_config(&iso.config_path(), &cfg).expect("save cfg");
 
     let _daemon = fx.daemon("en");
-    fx.ctx().run(
-        "manual-run-blocked",
-        "wide",
-        "en",
-        "target/smoke-artifacts/m1-manual-run-blocked.png",
-        &[],
-    );
+    fx.ctx()
+        .run_ephemeral("manual-run-blocked", "wide", "en", &[]);
 }
 
 #[test]
@@ -353,11 +325,10 @@ fn m1_gui_e2e_create_destination_and_backup_with_real_restic() {
     let repo_pw = strong_password();
     let repo_str = repo_dir.to_string_lossy().into_owned();
     let src_str = src_dir.to_string_lossy().into_owned();
-    fx.ctx().run_with_env(
+    fx.ctx().run_ephemeral_with_env(
         "e2e-wizard-backup",
         "wide",
         "en",
-        "target/smoke-artifacts/m1-e2e-wizard-backup.png",
         &[],
         &[
             ("KESTIC_SMOKE_REPO_DIR", &repo_str),
@@ -410,11 +381,10 @@ fn m1_gui_e2e_setup_first_backup_with_real_restic() {
     let repo_pw = strong_password();
     let repo_str = repo_dir.to_string_lossy().into_owned();
     let src_str = src_dir.to_string_lossy().into_owned();
-    fx.ctx().run_with_env(
+    fx.ctx().run_ephemeral_with_env(
         "e2e-first-backup",
         "wide",
         "en",
-        "target/smoke-artifacts/m1-e2e-first-backup.png",
         &[],
         &[
             ("KESTIC_SMOKE_REPO_DIR", &repo_str),
@@ -467,32 +437,11 @@ fn m1_gui_e2e_destination_edit_reinit_and_nested_wizard_single_column() {
 
     let _daemon = fx.daemon("en");
 
-    fx.ctx().run(
-        "e2e-edit-reinit-and-nested-wizard",
-        "wide",
-        "en",
-        "target/smoke-artifacts/m1-e2e-edit-reinit-nested.png",
-        &[],
-    );
+    fx.ctx()
+        .run_ephemeral("e2e-edit-reinit-and-nested-wizard", "wide", "en", &[]);
 
     assert!(
         repo_dir.join("config").is_file(),
         "saving DestinationEditPage after switching to Create New Repository must initialize real restic repo"
-    );
-}
-
-#[test]
-fn m1_gui_smoke_keyboard_navigation() {
-    let fx = SmokeFixture::new("kbd-nav", common::latest_restic());
-    setup_populated_fixture(&fx);
-
-    let _daemon = fx.daemon("en");
-
-    fx.ctx().run(
-        "keyboard-navigation",
-        "wide",
-        "en",
-        "target/smoke-artifacts/m1-keyboard-navigation.png",
-        &[],
     );
 }

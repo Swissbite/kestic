@@ -1108,10 +1108,7 @@ int scenario_tab_order(const Ctx& c) {
     }, 5000), qPrintable(QStringLiteral("«Backups» shows the list with the focus and the detail page: ") + focus_name(w)));
     finish_incubation(w);
     // The round starts on a button of the navigation, a Tab stop that stays the same item.
-    for (int i = 0; i < 10 && tab_region(w, w->activeFocusItem()) != QLatin1String("navigation"); ++i) {
-        press_backtab(w);
-    }
-    CHECK(10542, tab_region(w, w->activeFocusItem()) == QLatin1String("navigation"),
+    CHECK(10542, backtab_to(w, [&] { return tab_region(w, w->activeFocusItem()) == QLatin1String("navigation"); }, 10),
         qPrintable(QStringLiteral("Shift+Tab from the list of «Backups» reaches the navigation: ") + focus_name(w)));
     const QStringList backups_round = tab_round_regions(w, 60);
     const QStringList backups_expected { QStringLiteral("navigation"), QStringLiteral("backupsListPage header"),
