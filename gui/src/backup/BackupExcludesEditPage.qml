@@ -420,6 +420,18 @@ EditorPage {
             }
         }
 
+        Controls.Label {
+            id: excludesFutureOnlyHint
+            objectName: "excludesFutureOnlyHint"
+            Layout.fillWidth: true
+            Layout.preferredWidth: 0
+            Layout.maximumWidth: parent.width
+            font: Kirigami.Theme.smallFont
+            wrapMode: Text.WordWrap
+            opacity: 0.75
+            text: i18n("Changes apply to future backups only. Existing snapshots do not change.")
+        }
+
         // Section: Templates
         Kirigami.Heading {
             level: 3
