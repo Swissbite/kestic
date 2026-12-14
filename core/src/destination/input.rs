@@ -6,7 +6,7 @@
 use crate::destination::update::apply_destination_edit;
 use crate::model::{
     Destination, DestinationId, DestinationKind, DestinationSecretRefs, MaintenanceSchedule,
-    ModelError, validate_destination_input_fields,
+    ModelError, UntaggedRetentionConfig, validate_destination_input_fields,
 };
 use serde::{Deserialize, Serialize};
 
@@ -72,6 +72,7 @@ impl DestinationInput {
             read_only: false,
             password_via_env: false,
             maintenance: MaintenanceSchedule::default(),
+            untagged_retention: UntaggedRetentionConfig::default(),
         };
         dest.validate_input()?;
         Ok(dest)
@@ -96,6 +97,7 @@ impl DestinationInput {
             read_only: false,
             password_via_env: false,
             maintenance: MaintenanceSchedule::default(),
+            untagged_retention: UntaggedRetentionConfig::default(),
         };
         apply_destination_edit(current, &mut updated, new_repository);
         updated.validate_input()?;

@@ -13,19 +13,20 @@ use crate::service::{
     add_exclude_rule_for_item_unlocked, adopt_backups_async, build_diagnostic_report_unlocked,
     change_repository_password_unlocked, connect_destination_unlocked, delete_snapshots_async,
     detect_source_unlocked, dismiss_old_daily_key_offer_unlocked, drain_queued_backups_async,
-    format_exclude_rule_for_item, get_run_detail_unlocked, list_adoptable_backups_unlocked,
-    list_backup_snapshots_unlocked, list_destination_snapshots_unlocked,
-    preview_destination_maintenance_unlocked, refresh_availability_unlocked,
-    refresh_probe_unlocked, remove_app_managed_restic, remove_destination_unlocked,
-    remove_key_unlocked, remove_old_daily_key_unlocked, replace_host_key_unlocked,
-    repository_summary_unlocked, run_destination_maintenance_async, set_restic_provider_unlocked,
-    start_all_backups_async, start_backup_async, start_backup_dry_run_async,
-    start_backup_override_async, start_delete_snapshots_preview_async,
-    start_draft_backup_dry_run_async, start_restic_install_async, start_restore_async,
-    start_retention_preview_async, start_snapshot_query_async,
-    test_destination_connection_unlocked, trigger_background_availability_probe,
-    trust_host_key_unlocked, unlock_destination_async, update_destination_password_unlocked,
-    update_destination_unlocked, window_closed,
+    execute_foreign_cleanup_async, format_exclude_rule_for_item,
+    get_foreign_cleanup_inventory_unlocked, get_run_detail_unlocked,
+    list_adoptable_backups_unlocked, list_backup_snapshots_unlocked,
+    list_destination_snapshots_unlocked, preview_destination_maintenance_unlocked,
+    refresh_availability_unlocked, refresh_probe_unlocked, remove_app_managed_restic,
+    remove_destination_unlocked, remove_key_unlocked, remove_old_daily_key_unlocked,
+    replace_host_key_unlocked, repository_summary_unlocked, run_destination_maintenance_async,
+    set_restic_provider_unlocked, start_all_backups_async, start_backup_async,
+    start_backup_dry_run_async, start_backup_override_async, start_delete_snapshots_preview_async,
+    start_draft_backup_dry_run_async, start_foreign_cleanup_preview_async,
+    start_restic_install_async, start_restore_async, start_retention_preview_async,
+    start_snapshot_query_async, test_destination_connection_unlocked,
+    trigger_background_availability_probe, trust_host_key_unlocked, unlock_destination_async,
+    update_destination_password_unlocked, update_destination_unlocked, window_closed,
 };
 use crate::single_instance::{InstanceAcquire, SingleInstanceLock};
 
@@ -825,6 +826,69 @@ impl KesticDbusV1Service {
             .map_err(KesticDbusError::from)
     }
 
+    #[zbus(name = "GetForeignCleanupInventory")]
+    async fn get_foreign_cleanup_inventory(
+        &self,
+        destination_id: &str,
+    ) -> Result<String, KesticDbusError> {
+        let id = destination_id.to_string();
+        let inv = self
+            .blocking(move |core| get_foreign_cleanup_inventory_unlocked(core, &id))
+            .await??;
+        to_json_arg(&inv)
+    }
+
+    #[zbus(name = "StartForeignCleanupPreview")]
+    async fn start_foreign_cleanup_preview(
+        &self,
+        destination_id: &str,
+        foreign_backup_ids_json: &str,
+        orphaned_meta_old_ids_json: &str,
+    ) -> Result<String, KesticDbusError> {
+        let id = destination_id.to_string();
+        let f_ids = foreign_backup_ids_json.to_string();
+        let o_ids = orphaned_meta_old_ids_json.to_string();
+        self.blocking(move |core| start_foreign_cleanup_preview_async(core, &id, &f_ids, &o_ids))
+            .await?
+            .map_err(KesticDbusError::from)
+    }
+
+    #[zbus(name = "GetForeignCleanupPreviewStatus")]
+    async fn get_foreign_cleanup_preview_status(
+        &self,
+        preview_id: &str,
+    ) -> Result<String, KesticDbusError> {
+        let guard = self.core.lock_unpoisoned();
+        let st = guard.get_foreign_cleanup_preview_status(preview_id)?;
+        to_json_arg(&st)
+    }
+
+    #[zbus(name = "CancelForeignCleanupPreview")]
+    async fn cancel_foreign_cleanup_preview(
+        &self,
+        preview_id: &str,
+    ) -> Result<(), KesticDbusError> {
+        let guard = self.core.lock_unpoisoned();
+        Ok(guard.cancel_foreign_cleanup_preview(preview_id)?)
+    }
+
+    #[zbus(name = "ExecuteForeignCleanup")]
+    async fn execute_foreign_cleanup(
+        &self,
+        destination_id: &str,
+        foreign_backup_ids_json: &str,
+        orphaned_meta_old_ids_json: &str,
+        preview_id: &str,
+    ) -> Result<String, KesticDbusError> {
+        let id = destination_id.to_string();
+        let f_ids = foreign_backup_ids_json.to_string();
+        let o_ids = orphaned_meta_old_ids_json.to_string();
+        let p_id = preview_id.to_string();
+        self.blocking(move |core| execute_foreign_cleanup_async(core, &id, &f_ids, &o_ids, &p_id))
+            .await?
+            .map_err(KesticDbusError::from)
+    }
+
     #[zbus(name = "PauseGlobal")]
     async fn pause_global(&self, duration_json: &str) -> Result<(), KesticDbusError> {
         self.mutate_unit(|core| core.pause_global(duration_json))
@@ -894,6 +958,18 @@ impl KesticDbusV1Service {
     ) -> Result<(), KesticDbusError> {
         self.mutate_unit(|core| {
             core.update_destination_maintenance(destination_id, maintenance_json)
+        })
+        .await
+    }
+
+    #[zbus(name = "UpdateDestinationUntaggedRetention")]
+    async fn update_destination_untagged_retention(
+        &self,
+        destination_id: &str,
+        config_json: &str,
+    ) -> Result<(), KesticDbusError> {
+        self.mutate_unit(|core| {
+            core.update_destination_untagged_retention(destination_id, config_json)
         })
         .await
     }

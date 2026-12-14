@@ -7,12 +7,15 @@ use super::run::{BackupRunError, check_command_succeeded};
 use crate::destination::{
     DEFAULT_CONNECT_TIMEOUT, preflight_check_destination, preflight_check_with_restic,
 };
-use crate::model::{Backup, BackupId, Destination, ModelError, RunStatus};
+use crate::model::{Backup, BackupId, Destination, ModelError, RunStatus, UntaggedRetentionConfig};
 use crate::provider::ResolvedRestic;
 use crate::restic::{
     CancelHandle, ResticCommandSpec, ResticExecutionResult, ResticFailureKind, ResticRuntime,
 };
-use crate::snapshot::{BACKUP_TAG_PREFIX, ResticSnapshot, deserialize_null_default};
+use crate::snapshot::delete::MAX_DELETE_SNAPSHOT_IDS;
+use crate::snapshot::{
+    BACKUP_TAG_PREFIX, META_TAG_PREFIX, ResticSnapshot, deserialize_null_default,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io::ErrorKind;
@@ -175,8 +178,18 @@ pub fn parse_forget_json_output(
     backup_id: &BackupId,
     log_lines: &[String],
 ) -> Result<ForgetPreviewResult, serde_json::Error> {
+    parse_forget_json_output_with(backup_id.as_str(), log_lines, |snap| {
+        removable_by(snap, backup_id)
+    })
+}
+
+fn parse_forget_json_output_with(
+    label: &str,
+    log_lines: &[String],
+    can_remove: impl Fn(&ResticSnapshot) -> bool,
+) -> Result<ForgetPreviewResult, serde_json::Error> {
     let mut result = ForgetPreviewResult {
-        backup_id: backup_id.as_str().to_string(),
+        backup_id: label.to_string(),
         snapshots: Vec::new(),
         keep_count: 0,
         remove_count: 0,
@@ -205,7 +218,7 @@ pub fn parse_forget_json_output(
             }
 
             for snap in group.remove {
-                let action = if removable_by(&snap, backup_id) {
+                let action = if can_remove(&snap) {
                     result.remove_count += 1;
                     "remove"
                 } else {
@@ -273,6 +286,13 @@ fn read_forget_plan(
     backup_id: &BackupId,
     res: &ResticExecutionResult,
 ) -> Result<ForgetPreviewResult, BackupRunError> {
+    read_forget_plan_with(res, |lines| parse_forget_json_output(backup_id, lines))
+}
+
+fn read_forget_plan_with(
+    res: &ResticExecutionResult,
+    parse: impl FnOnce(&[String]) -> Result<ForgetPreviewResult, serde_json::Error>,
+) -> Result<ForgetPreviewResult, BackupRunError> {
     if res.stdout_json_array.is_none() && !res.log_lines.iter().all(|l| l.trim().is_empty()) {
         return Err(BackupRunError::Io(std::io::Error::new(
             ErrorKind::InvalidData,
@@ -284,7 +304,7 @@ fn read_forget_plan(
         .iter()
         .map(|line| line.0.clone())
         .collect();
-    Ok(parse_forget_json_output(backup_id, &lines)?)
+    Ok(parse(&lines)?)
 }
 
 /// One retention run of a backup: the plan, then one `restic forget <id…>` with the snapshots
@@ -316,7 +336,10 @@ impl RetentionRun {
     /// Whether the retention is done: not cancelled, no error and the deciding call ended with
     /// exit 0.
     pub fn succeeded(&self) -> bool {
-        !self.cancelled && self.error.is_none() && self.last().exit_code == 0
+        !self.cancelled
+            && self.error.is_none()
+            && self.last().exit_code == 0
+            && self.last().presentation.kind != ResticFailureKind::AppendOnly
     }
 
     /// Number of snapshots removed; `None` unless the run succeeded.
@@ -386,3 +409,175 @@ pub fn execute_retention(
 pub fn is_forget_lock_failure(res: &ResticExecutionResult) -> bool {
     res.exit_code == 11 || res.presentation.kind == ResticFailureKind::RepositoryLocked
 }
+
+/// Builds the plan of an opt-in untagged/custom-tag destination retention run:
+/// `restic forget --group-by host,paths [--tag <custom>] --keep-… --dry-run --no-lock`.
+/// Never passes `--group-by tags` or `--unsafe-allow-remove-all`.
+pub fn build_untagged_forget_plan_command_spec(
+    config: &UntaggedRetentionConfig,
+    destination: &Destination,
+    resolved: &ResolvedRestic,
+    kestic_binary: &Path,
+) -> Result<ResticCommandSpec, BackupRunError> {
+    config.validate()?;
+    let mut args = vec![
+        "forget".to_string(),
+        "--group-by".to_string(),
+        "host,paths".to_string(),
+    ];
+    if let Some(tag) = config
+        .tag_filter
+        .as_deref()
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+    {
+        args.push("--tag".to_string());
+        args.push(tag.to_string());
+    }
+    args.extend(config.policy.to_forget_args());
+    args.push("--dry-run".to_string());
+    args.push("--no-lock".to_string());
+
+    let mut spec =
+        ResticCommandSpec::for_destination(&resolved.binary, kestic_binary, destination, args);
+    spec.low_priority = false;
+    Ok(spec)
+}
+
+/// Whether untagged/custom-tag retention may remove `snap`: it must have zero `kestic:*` or
+/// `kestic-meta:*` tags (and must not be a metadata snapshot), and if `tag_filter` is set,
+/// must carry that exact tag.
+pub fn untagged_removable(snap: &ResticSnapshot, tag_filter: Option<&str>) -> bool {
+    if snap.is_meta()
+        || snap
+            .tags
+            .iter()
+            .any(|t| t.starts_with(BACKUP_TAG_PREFIX) || t.starts_with(META_TAG_PREFIX))
+    {
+        return false;
+    }
+    match tag_filter.map(str::trim).filter(|t| !t.is_empty()) {
+        Some(tag) => snap.tags.iter().any(|t| t == tag),
+        None => true,
+    }
+}
+
+/// Parses `restic forget --dry-run --json` output for untagged/custom-tag destination retention,
+/// keeping any snapshot that has `kestic:*` or `kestic-meta:*` tags.
+pub fn parse_untagged_forget_json_output(
+    tag_filter: Option<&str>,
+    log_lines: &[String],
+) -> Result<ForgetPreviewResult, serde_json::Error> {
+    parse_forget_json_output_with("", log_lines, |snap| untagged_removable(snap, tag_filter))
+}
+
+/// Outcome of an opt-in untagged/custom-tag retention run on a destination.
+#[derive(Debug)]
+pub struct UntaggedRetentionRun {
+    pub plan: ResticExecutionResult,
+    pub forgets: Vec<ResticExecutionResult>,
+    pub forget_ids: Vec<String>,
+    pub cancelled: bool,
+    pub error: Option<BackupRunError>,
+}
+
+impl UntaggedRetentionRun {
+    pub fn succeeded(&self) -> bool {
+        !self.cancelled
+            && self.error.is_none()
+            && self.last().exit_code == 0
+            && self.last().presentation.kind != ResticFailureKind::AppendOnly
+    }
+
+    pub fn last(&self) -> &ResticExecutionResult {
+        self.forgets.last().unwrap_or(&self.plan)
+    }
+}
+
+/// Executes opt-in untagged/custom-tag retention on `destination` when enabled, chunking
+/// `forget <id…>` in batches of `MAX_DELETE_SNAPSHOT_IDS`.
+pub fn execute_untagged_retention(
+    destination: &Destination,
+    runtime: &ResticRuntime<'_>,
+    cancel: Option<&CancelHandle>,
+    extra_env: &[(&str, &str)],
+) -> Result<Option<UntaggedRetentionRun>, BackupRunError> {
+    if !destination.untagged_retention.enabled {
+        return Ok(None);
+    }
+    preflight_check_destination(destination, DEFAULT_CONNECT_TIMEOUT)?;
+    let spec = build_untagged_forget_plan_command_spec(
+        &destination.untagged_retention,
+        destination,
+        runtime.resolved,
+        runtime.kestic_binary,
+    )?
+    .with_cache_dir(runtime.cache_dir);
+    let plan = runtime.run(&spec, destination, cancel, extra_env, |_| {})?;
+    let mut run = UntaggedRetentionRun {
+        cancelled: plan.cancelled,
+        plan,
+        forgets: Vec::new(),
+        forget_ids: Vec::new(),
+        error: None,
+    };
+    if run.cancelled || run.plan.exit_code != 0 {
+        return Ok(Some(run));
+    }
+
+    let ids = match read_forget_plan_with(&run.plan, |lines| {
+        parse_untagged_forget_json_output(
+            destination.untagged_retention.tag_filter.as_deref(),
+            lines,
+        )
+    }) {
+        Ok(parsed) => parsed.removal_ids(),
+        Err(err) => {
+            run.error = Some(err);
+            return Ok(Some(run));
+        }
+    };
+    if ids.is_empty() {
+        return Ok(Some(run));
+    }
+
+    for chunk in ids.chunks(MAX_DELETE_SNAPSHOT_IDS) {
+        if cancel.is_some_and(CancelHandle::is_cancelled) {
+            run.cancelled = true;
+            return Ok(Some(run));
+        }
+        match build_forget_ids_command_spec(
+            destination,
+            chunk,
+            runtime.resolved,
+            runtime.kestic_binary,
+        )
+        .and_then(|spec| {
+            let spec = spec.with_cache_dir(runtime.cache_dir);
+            Ok(runtime.run(&spec, destination, cancel, extra_env, |_| {})?)
+        }) {
+            Ok(res) => {
+                let failed = res.exit_code != 0;
+                let cancelled = res.cancelled && failed;
+                run.forget_ids.extend(chunk.iter().cloned());
+                run.forgets.push(res);
+                if cancelled {
+                    run.cancelled = true;
+                    return Ok(Some(run));
+                }
+                if failed {
+                    return Ok(Some(run));
+                }
+            }
+            Err(err) => {
+                run.error = Some(err);
+                return Ok(Some(run));
+            }
+        }
+    }
+
+    Ok(Some(run))
+}
+
+#[cfg(test)]
+mod tests;
