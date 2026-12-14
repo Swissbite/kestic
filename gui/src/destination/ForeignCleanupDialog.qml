@@ -16,7 +16,7 @@ Kirigami.Dialog {
     anchors.centerIn: parent
     readonly property bool cancelTakesFocus: true
     title: i18n("Clean up foreign snapshots")
-    standardButtons: Kirigami.Dialog.Cancel
+    standardButtons: Kirigami.Dialog.NoButton
     padding: Kirigami.Units.largeSpacing
 
     required property var rootWindow
@@ -70,7 +70,7 @@ Kirigami.Dialog {
 
     function focusCancel() {
         if (footer && footer.buttonFor) {
-            var cancelBtn = footer.buttonFor(standardButton(Kirigami.Dialog.Cancel));
+            var cancelBtn = footer.buttonFor(cancelAction);
             if (cancelBtn) cancelBtn.forceActiveFocus();
         }
     }
@@ -231,6 +231,13 @@ Kirigami.Dialog {
                     );
                 }
             }
+        },
+        DialogAction {
+            id: cancelAction
+            objectName: "foreignCleanupCancelAction"
+            icon.name: "dialog-cancel-symbolic"
+            text: Texts.label("cancel")
+            onTriggered: dialog.reject()
         }
     ]
     footer: DialogFooter { dialog: dialog }
@@ -256,9 +263,10 @@ Kirigami.Dialog {
         }
 
         LiteralMessage {
+            objectName: "foreignCleanupErrorBanner"
             visible: dialog.inventoryError !== "" || dialog.previewError !== ""
             type: Kirigami.MessageType.Error
-            text: dialog.inventoryError !== "" ? dialog.inventoryError : dialog.previewError
+            plainText: dialog.inventoryError !== "" ? dialog.inventoryError : dialog.previewError
             Layout.fillWidth: true
         }
 
@@ -382,19 +390,20 @@ Kirigami.Dialog {
                 textFormat: Text.PlainText
                 Layout.fillWidth: true
             }
+        }
 
-            Controls.Button {
-                objectName: "foreignCleanupBackButton"
-                icon.name: "go-previous-symbolic"
-                text: Texts.label("back")
-                enabled: !dialog.executing
-                Accessible.name: Texts.label("back")
-                onClicked: {
-                    dialog.cancelOngoing();
-                    dialog.inPreviewStep = false;
-                    dialog.previewResult = null;
-                    dialog.previewError = "";
-                }
+        Controls.Button {
+            objectName: "foreignCleanupBackButton"
+            visible: dialog.inPreviewStep && !dialog.previewLoading
+            icon.name: "go-previous-symbolic"
+            text: Texts.label("back")
+            enabled: !dialog.executing
+            Accessible.name: Texts.label("back")
+            onClicked: {
+                dialog.cancelOngoing();
+                dialog.inPreviewStep = false;
+                dialog.previewResult = null;
+                dialog.previewError = "";
             }
         }
     }

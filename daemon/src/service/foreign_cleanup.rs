@@ -50,6 +50,7 @@ pub(in crate::service) struct ForeignCleanupPreviewEntry {
     pub(in crate::service) destination_id: DestinationId,
     pub(in crate::service) foreign_backup_ids: Vec<String>,
     pub(in crate::service) orphaned_meta_old_ids: Vec<String>,
+    pub(in crate::service) previewed_snapshot_ids: Vec<String>,
     pub(in crate::service) completed_at: Option<OffsetDateTime>,
     pub(in crate::service) consumed: bool,
 }
@@ -139,6 +140,7 @@ pub(crate) fn start_foreign_cleanup_preview_async(
                 destination_id: d_id,
                 foreign_backup_ids: foreign_ids.clone(),
                 orphaned_meta_old_ids: orphaned_ids.clone(),
+                previewed_snapshot_ids: Vec::new(),
                 completed_at: None,
                 consumed: false,
             },
@@ -180,6 +182,15 @@ pub(crate) fn start_foreign_cleanup_preview_async(
         {
             match outcome {
                 Ok(preview) => {
+                    let mut pinned = std::collections::BTreeSet::new();
+                    for g in &preview.selected_foreign_backups {
+                        pinned.extend(g.snapshot_ids.iter().cloned());
+                        pinned.extend(g.meta_snapshot_ids.iter().cloned());
+                    }
+                    for g in &preview.selected_orphaned_meta {
+                        pinned.extend(g.snapshot_ids.iter().cloned());
+                    }
+                    slot.previewed_snapshot_ids = pinned.into_iter().collect();
                     slot.entry.state = if cancel.is_cancelled() {
                         PreviewState::Cancelled
                     } else {
@@ -237,6 +248,7 @@ struct CleanupClaimContext {
     deps: ResticDeps,
     supervision: SupervisionConfig,
     claim_guard: DestinationClaimGuard,
+    previewed_snapshot_ids: Vec<String>,
 }
 
 fn validate_preview(
@@ -296,6 +308,11 @@ fn claim_cleanup_destination(
     guard.refuse_while_meta(&dest)?;
     guard.claims.refuse_while_destination_active(d_id)?;
     validate_preview(&guard, preview_id, d_id, foreign_ids, orphaned_ids)?;
+    let previewed_snapshot_ids = guard
+        .ephemeral
+        .foreign_cleanup_previews
+        .get(preview_id)
+        .map_or_default(|s| s.previewed_snapshot_ids.clone());
     let claim_guard = guard.claim_exclusive_destination(shared, &dest, false)?;
     Ok(CleanupClaimContext {
         dest,
@@ -303,6 +320,7 @@ fn claim_cleanup_destination(
         deps: guard.restic_deps(),
         supervision: guard.supervision_config(),
         claim_guard,
+        previewed_snapshot_ids,
     })
 }
 
@@ -530,7 +548,17 @@ fn run_cleanup_steps(
         &args.foreign_ids,
         &args.orphaned_ids,
     ) {
-        Ok((_, _, ids)) => ids,
+        Ok((_, _, ids)) => {
+            let pinned: std::collections::BTreeSet<&str> = args
+                .ctx
+                .previewed_snapshot_ids
+                .iter()
+                .map(String::as_str)
+                .collect();
+            ids.into_iter()
+                .filter(|id| pinned.contains(id.as_str()))
+                .collect::<Vec<_>>()
+        }
         Err(err) => {
             record_cleanup_err(&mut out, &err, secret_strs, clock);
             return out;

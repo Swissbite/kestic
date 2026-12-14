@@ -225,3 +225,104 @@ fn ac_m8_547_2_untagged_forget_plan_and_strict_filter() {
     };
     assert!(ok_run.succeeded());
 }
+
+#[cfg(unix)]
+#[test]
+fn ac_m8_547_3_b_untagged_retention_chunks_over_1000_ids() {
+    use crate::clock::FakeClock;
+    use crate::secrets::{InMemorySecretStore, SecretKind, SecretStore, SecretValue};
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let log_file = dir.path().join("invocations.log");
+    let fake_restic = dir.path().join("restic");
+
+    let snaps_json: Vec<serde_json::Value> = (0..1005)
+        .map(|i| {
+            let full = format!("{i:064x}");
+            let short = format!("{i:08x}");
+            serde_json::json!({
+                "id": full,
+                "short_id": short,
+                "time": "2026-12-01T12:00:00Z",
+                "hostname": "host-a",
+                "paths": ["/home/user"],
+                "tags": []
+            })
+        })
+        .collect();
+    let plan_line = serde_json::json!([{
+        "keep": [],
+        "remove": snaps_json,
+        "reasons": []
+    }])
+    .to_string();
+    let plan_file = dir.path().join("plan.json");
+    std::fs::write(&plan_file, format!("{plan_line}\n")).expect("write plan");
+
+    let script = format!(
+        "#!/bin/sh\necho \"$*\" >> \"{}\"\ncase \"$*\" in\n  *--dry-run*) cat \"{}\" ;;\n  *) ;;\nesac\nexit 0\n",
+        log_file.display(),
+        plan_file.display()
+    );
+    std::fs::write(&fake_restic, script).expect("write script");
+    std::fs::set_permissions(&fake_restic, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+
+    let mut dest = sample_destination();
+    dest.kind = DestinationKind::Local {
+        path: dir.path().join("repo"),
+    };
+    std::fs::create_dir_all(dir.path().join("repo")).expect("mkdir repo");
+    dest.untagged_retention = UntaggedRetentionConfig {
+        enabled: true,
+        tag_filter: None,
+        policy: RetentionPolicy::economical(),
+    };
+    let resolved = ResolvedRestic {
+        binary: fake_restic,
+        version: Version::new(0, 20, 0),
+    };
+    let kestic_bin = PathBuf::from("/bin/true");
+    let secret_store = InMemorySecretStore::new();
+    secret_store
+        .set_secret(
+            &dest.id,
+            &SecretKind::Repo,
+            &SecretValue::from_str_secret("pw"),
+        )
+        .expect("set secret");
+    let clock = FakeClock::new(time::macros::datetime!(2026-12-01 12:00 UTC));
+    let runtime = ResticRuntime {
+        resolved: &resolved,
+        kestic_binary: &kestic_bin,
+        secret_store: &secret_store,
+        clock: &clock,
+        cache_dir: None,
+        runtime_dir: None,
+        ssh_config: None,
+    };
+
+    let run = execute_untagged_retention(&dest, &runtime, None, &[])
+        .expect("execute")
+        .expect("enabled");
+    assert!(run.succeeded());
+    assert_eq!(run.forgets.len(), 2);
+    assert_eq!(
+        run.forgets[0]
+            .command_record
+            .args
+            .iter()
+            .filter(|a| a.len() == 64)
+            .count(),
+        1000
+    );
+    assert_eq!(
+        run.forgets[1]
+            .command_record
+            .args
+            .iter()
+            .filter(|a| a.len() == 64)
+            .count(),
+        5
+    );
+}

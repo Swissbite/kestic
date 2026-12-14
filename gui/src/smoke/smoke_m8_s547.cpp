@@ -30,7 +30,7 @@ int s547_cleanup_checks(
     QQuickWindow* w,
     QObject* backend,
     const QString& out_path,
-    const QString& /*lang*/)
+    const QString& lang)
 {
     CHECK(19701, wait_until([&] { return child_item(w, "overviewPage") != nullptr; }, 5000),
           "overviewPage did not appear");
@@ -114,11 +114,14 @@ int s547_cleanup_checks(
         finish_incubation(w);
         QObject* confirm = lookup<QObject>(w, "foreignCleanupConfirmAction");
         QQuickItem* preview_group = lookup(w, "foreignPreviewGroup_foraaaaa");
+        QQuickItem* focus_item = w->activeFocusItem();
         return confirm != nullptr && confirm->property("enabled").toBool()
             && preview_group != nullptr && preview_group->isVisible()
             && lookup(w, "foreignCleanupBackButton") != nullptr
-            && lookup(w, "foreignCleanupBackButton")->isVisible();
-    }, 15000), "foreignCleanupConfirmAction / preview group did not become visible after preview");
+            && lookup(w, "foreignCleanupBackButton")->isVisible()
+            && focus_item != nullptr
+            && focus_item->property("text").toString().contains(loc(lang, "Cancel", "Abbrechen"));
+    }, 15000), "foreignCleanupConfirmAction / preview group / cancel focus did not settle after preview");
 
     if (!out_path.isEmpty()) {
         save_screenshot(w, out_path);

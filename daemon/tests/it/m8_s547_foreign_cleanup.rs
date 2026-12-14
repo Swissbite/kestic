@@ -72,6 +72,76 @@ fn create_tagged_snapshot(
     );
 }
 
+fn assert_read_only_rejected(
+    client: &KesticClient,
+    restic_bin: &Path,
+    root: &Path,
+    password: &str,
+    selected_foreign: &[String],
+) {
+    let ro_dir = root.join("ro-repo");
+    fs::create_dir_all(&ro_dir).expect("mkdir ro");
+    let init_ro = Command::new(restic_bin)
+        .env("RESTIC_REPOSITORY", &ro_dir)
+        .env("RESTIC_PASSWORD", password)
+        .args(["init"])
+        .output()
+        .expect("init ro");
+    assert!(init_ro.status.success());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        for sub in ["", "locks", "data", "index", "keys", "snapshots"] {
+            let p = if sub.is_empty() {
+                ro_dir.clone()
+            } else {
+                ro_dir.join(sub)
+            };
+            if p.exists() {
+                fs::set_permissions(&p, fs::Permissions::from_mode(0o555)).expect("chmod ro");
+            }
+        }
+    }
+    let ro_dest_id = kestic_core::model::DestinationId::parse("destrooo").unwrap();
+    let ro_dest = kestic_core::model::Destination {
+        id: ro_dest_id.clone(),
+        name: "RO".to_string(),
+        kind: kestic_core::model::DestinationKind::Local {
+            path: ro_dir.clone(),
+        },
+        secrets: kestic_core::model::DestinationSecretRefs::for_destination(
+            &ro_dest_id,
+            &kestic_core::model::DestinationKind::Local { path: ro_dir },
+        ),
+        recovery_kit: None,
+        daily_key_pending_removal: None,
+        read_only: false,
+        password_via_env: false,
+        maintenance: Default::default(),
+        untagged_retention: Default::default(),
+    };
+    let connected_ro = client
+        .connect_destination(&ro_dest, password, &Default::default(), true)
+        .expect("connect ro");
+    assert!(connected_ro.read_only);
+    let err_ro_preview = client
+        .start_foreign_cleanup_preview(connected_ro.destination_id.as_str(), selected_foreign, &[])
+        .unwrap_err();
+    assert_dbus_error_name(
+        &err_ro_preview,
+        "net.daester.Kestic.Error.ReadOnlyDestination",
+    );
+    let err_ro_exec = client
+        .execute_foreign_cleanup(
+            connected_ro.destination_id.as_str(),
+            selected_foreign,
+            &[],
+            "any",
+        )
+        .unwrap_err();
+    assert_dbus_error_name(&err_ro_exec, "net.daester.Kestic.Error.ReadOnlyDestination");
+}
+
 #[test]
 fn ac_m8_547_5_dbus_foreign_cleanup_preview_and_execute() {
     run_isolated_test(
@@ -188,6 +258,9 @@ fn ac_m8_547_5_dbus_foreign_cleanup_preview_and_execute() {
                 .list_backup_snapshots(fx.backup.id.as_str())
                 .expect("own backup snaps");
             assert_eq!(backup_snaps.current_snapshots.len(), 1);
+
+            // Read-only destination rejects StartForeignCleanupPreview and ExecuteForeignCleanup.
+            assert_read_only_rejected(client, restic_bin, root, &fx.password, &selected_foreign);
         },
     );
 }

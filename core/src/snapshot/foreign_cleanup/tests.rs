@@ -114,3 +114,85 @@ fn ac_m8_547_4_foreign_cleanup_planner_and_orphaned_meta() {
     assert_eq!(chunks[0].len(), 1000);
     assert_eq!(chunks[1].len(), 5);
 }
+
+#[cfg(unix)]
+#[test]
+fn ac_m8_547_5_b_foreign_cleanup_forget_chunks_over_1000_ids() {
+    use crate::clock::FakeClock;
+    use crate::model::{
+        DestinationKind, DestinationSecretRefs, MaintenanceSchedule, UntaggedRetentionConfig,
+    };
+    use crate::provider::ResolvedRestic;
+    use crate::secrets::{InMemorySecretStore, SecretKind, SecretStore, SecretValue};
+    use semver::Version;
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let fake_restic = dir.path().join("restic");
+    std::fs::write(&fake_restic, "#!/bin/sh\nexit 0\n").expect("write script");
+    std::fs::set_permissions(&fake_restic, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    let repo = dir.path().join("repo");
+    std::fs::create_dir_all(&repo).expect("mkdir repo");
+
+    let dest_id = DestinationId::parse("destaaaa").expect("id");
+    let kind = DestinationKind::Local { path: repo };
+    let dest = Destination {
+        id: dest_id.clone(),
+        name: "Local".to_string(),
+        kind: kind.clone(),
+        secrets: DestinationSecretRefs::for_destination(&dest_id, &kind),
+        recovery_kit: None,
+        daily_key_pending_removal: None,
+        read_only: false,
+        password_via_env: false,
+        maintenance: MaintenanceSchedule::default(),
+        untagged_retention: UntaggedRetentionConfig::default(),
+    };
+    let resolved = ResolvedRestic {
+        binary: fake_restic,
+        version: Version::new(0, 20, 0),
+    };
+    let kestic_bin = PathBuf::from("/bin/true");
+    let secret_store = InMemorySecretStore::new();
+    secret_store
+        .set_secret(
+            &dest.id,
+            &SecretKind::Repo,
+            &SecretValue::from_str_secret("pw"),
+        )
+        .expect("set secret");
+    let clock = FakeClock::new(time::macros::datetime!(2026-12-01 12:00 UTC));
+    let runtime = ResticRuntime {
+        resolved: &resolved,
+        kestic_binary: &kestic_bin,
+        secret_store: &secret_store,
+        clock: &clock,
+        cache_dir: None,
+        runtime_dir: None,
+        ssh_config: None,
+    };
+
+    let ids: Vec<String> = (0..1005).map(|i| format!("{i:064x}")).collect();
+    let out = execute_foreign_cleanup_forget_chunked_runs(&dest, &ids, &runtime, None, &[]);
+    assert!(!out.cancelled);
+    assert!(out.error.is_none());
+    assert_eq!(out.results.len(), 2);
+    assert_eq!(
+        out.results[0]
+            .command_record
+            .args
+            .iter()
+            .filter(|a| a.len() == 64)
+            .count(),
+        1000
+    );
+    assert_eq!(
+        out.results[1]
+            .command_record
+            .args
+            .iter()
+            .filter(|a| a.len() == 64)
+            .count(),
+        5
+    );
+}
