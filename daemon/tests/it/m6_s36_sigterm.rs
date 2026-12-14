@@ -22,8 +22,8 @@ use common::m3::{
 use common::m4::{RawSnapshot, backup_dir};
 use common::release::serve;
 use common::{
-    find_kestic_binary, run_isolated_test, start_fake_notifications, start_fake_sni_watcher,
-    wait_for_file,
+    find_kestic_binary, run_isolated_test_with_keyring, start_fake_notifications,
+    start_fake_sni_watcher, wait_for_file,
 };
 use kestic_core::config::{AppConfig, save_config};
 use kestic_core::destination::sftp::KnownHostsPaths;
@@ -206,7 +206,7 @@ fn lock_files(repo_dir: &Path) -> usize {
 /// AC-M6-36-1 (a)–(e): a scheduled backup ends cleanly when the daemon process gets `SIGTERM`.
 #[test]
 fn ac_m6_36_1_sigterm_ends_a_backup_cleanly() {
-    run_isolated_test(
+    run_isolated_test_with_keyring(
         "ac_m6_36_1_sigterm_ends_a_backup_cleanly",
         "KESTIC_M6_36_1_INNER",
         |root| {
@@ -575,7 +575,7 @@ fn make_busy(root: &Path, rig: &SignalRig, variant: &ResticVariant) -> Busy {
 /// starts after the signal, and a running restic installation is cancelled.
 #[test]
 fn ac_m6_36_2_sigterm_stops_every_restic_process() {
-    run_isolated_test(
+    run_isolated_test_with_keyring(
         "ac_m6_36_2_sigterm_stops_every_restic_process",
         "KESTIC_M6_36_2_INNER",
         |root| {
@@ -712,7 +712,7 @@ fn ac_m6_36_2_sigterm_stops_every_restic_process() {
 /// AC-M6-36-2 (e): a backup stopped in its `forget` keeps that `forget` pending.
 #[test]
 fn ac_m6_36_2_e_forget_interrupted_keeps_forget_pending() {
-    run_isolated_test(
+    run_isolated_test_with_keyring(
         "ac_m6_36_2_e_forget_interrupted_keeps_forget_pending",
         "KESTIC_M6_36_2E_INNER",
         |root| {
@@ -752,7 +752,7 @@ fn ac_m6_36_2_e_forget_interrupted_keeps_forget_pending() {
 /// with everything it started.
 #[test]
 fn ac_m6_36_3_one_deadline_then_sigkill_of_the_tree() {
-    run_isolated_test(
+    run_isolated_test_with_keyring(
         "ac_m6_36_3_one_deadline_then_sigkill_of_the_tree",
         "KESTIC_M6_36_3_INNER",
         |root| {
@@ -867,7 +867,7 @@ fn ac_m6_36_3_one_deadline_then_sigkill_of_the_tree() {
 /// AC-M6-36-4 (d): a second `SIGTERM` does not move the deadline.
 #[test]
 fn ac_m6_36_4_d_second_sigterm_keeps_the_deadline() {
-    run_isolated_test(
+    run_isolated_test_with_keyring(
         "ac_m6_36_4_d_second_sigterm_keeps_the_deadline",
         "KESTIC_M6_36_4D_INNER",
         |root| {
@@ -914,7 +914,7 @@ fn ac_m6_36_4_d_second_sigterm_keeps_the_deadline() {
 /// and when its binary was just replaced; a second daemon takes over at once.
 #[test]
 fn ac_m6_36_4_sigterm_lifecycle() {
-    run_isolated_test(
+    run_isolated_test_with_keyring(
         "ac_m6_36_4_sigterm_lifecycle",
         "KESTIC_M6_36_4_INNER",
         |root| {
@@ -1056,7 +1056,7 @@ fn ac_m6_36_4_f_signal_handler_without_unsafe() {
 /// `InterruptionReason::Stop` instead of `Cancelled` or a reasonless crash-recovery entry.
 #[test]
 fn issue_482_confirm_quit_interrupts_active_backup_with_stop_reason() {
-    run_isolated_test(
+    run_isolated_test_with_keyring(
         "issue_482_confirm_quit_interrupts_active_backup_with_stop_reason",
         "KESTIC_ISSUE_482_CONFIRM_QUIT_INNER",
         |root| {
@@ -1181,7 +1181,7 @@ fn assert_no_sftp_locks_and_exclusive_ok(
 /// zero locks and no leftover processes.
 #[test]
 fn sftp_cancel_and_daemon_sigterm_leave_no_stale_locks() {
-    run_isolated_test(
+    run_isolated_test_with_keyring(
         "sftp_cancel_and_daemon_sigterm_leave_no_stale_locks",
         "KESTIC_M6_485_SFTP_SIGTERM_INNER",
         |root| {

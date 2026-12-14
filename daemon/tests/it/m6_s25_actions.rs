@@ -42,7 +42,7 @@ fn fake_gui(root: &Path) -> (PathBuf, PathBuf) {
         &program,
         &format!(
             "#!/bin/sh\nif [ \"$1\" = secret ]; then exec \"{}\" \"$@\"; fi\nprintf 'ARG:%s\\n' \"$*\" >> \"{}\"\n",
-            common::find_kestic_binary().display(),
+            common::isolated_kestic_helper(root).display(),
             log.display()
         ),
     );

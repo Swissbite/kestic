@@ -9,7 +9,7 @@
 use crate::common;
 
 use common::m3::{LockableSecretStore, M3DaemonOpts, StdFakes, daemon_paths, spawn_m3_daemon};
-use common::{find_kestic_binary, restic_binaries_latest, run_isolated_test};
+use common::{find_kestic_binary, restic_binaries_latest, run_isolated_test_with_keyring};
 use kestic_core::config::{AppConfig, save_config};
 use kestic_core::destination::credentials::BackendCredentials;
 use kestic_core::destination::{DestinationSetupMode, setup_destination};
@@ -35,7 +35,7 @@ use std::time::Duration;
 
 #[test]
 fn ac_m6_11_3_b_c_gui_unlock_resumes_blocked_backup() {
-    run_isolated_test(
+    run_isolated_test_with_keyring(
         "ac_m6_11_3_b_c_gui_unlock_resumes_blocked_backup",
         "KESTIC_M6_S11_GUI_UNLOCK_INNER",
         |root| {
@@ -146,7 +146,7 @@ fn ac_m6_11_3_b_c_gui_unlock_resumes_blocked_backup() {
 
 #[test]
 fn ac_m6_11_3_a_b_c_connection_test_and_kit_unlock() {
-    run_isolated_test(
+    run_isolated_test_with_keyring(
         "ac_m6_11_3_a_b_c_connection_test_and_kit_unlock",
         "KESTIC_M6_S11_CONN_KIT_UNLOCK_INNER",
         |root| {

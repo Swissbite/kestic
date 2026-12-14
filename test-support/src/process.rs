@@ -146,6 +146,30 @@ pub fn run_in_isolated_process(test_name: &str, inner_env: &str, body: impl FnOn
     );
 }
 
+/// Applies `set` and `remove` to the current process's environment when running inside a
+/// single-test nextest process (`NEXTEST=1`).
+pub fn apply_isolated_env<K, V>(set: &[(K, V)], remove: &[&str])
+where
+    K: AsRef<std::ffi::OsStr>,
+    V: AsRef<std::ffi::OsStr>,
+{
+    assert_eq!(
+        std::env::var_os("NEXTEST").as_deref(),
+        Some("1".as_ref()),
+        "apply_isolated_env requires NEXTEST=1"
+    );
+    // SAFETY: Each nextest test runs in its own OS process; this is called before any
+    // background threads are spawned by the test body.
+    unsafe {
+        for key in remove {
+            std::env::remove_var(key);
+        }
+        for (key, val) in set {
+            std::env::set_var(key, val);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -97,7 +97,7 @@ pub fn restic_cache_dir(root: &Path) -> PathBuf {
     dir
 }
 
-fn write_secret_get_helper(dir: &Path, secrets_hex_path: &Path) -> PathBuf {
+pub fn write_secret_get_helper(dir: &Path, secrets_hex_path: &Path) -> PathBuf {
     let script_path = dir.join("kestic-helper");
     let script = format!(
         r#"#!/usr/bin/env python3

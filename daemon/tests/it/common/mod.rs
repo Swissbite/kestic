@@ -56,12 +56,19 @@ pub fn restic_binaries_all(reason: VersionDependent) -> Vec<(&'static str, PathB
 }
 
 /// Re-execs the current test (`test_name --exact`) inside an isolated subprocess with its own
-/// private `dbus-daemon`, an unlocked headless keyring on it, isolated XDG directories and
-/// resolved restic tools.
+/// private `dbus-daemon`, isolated XDG directories and resolved restic tools. Under `NEXTEST=1`
+/// (each test already runs in its own OS process), isolation is applied in-process without
+/// spawning a redundant child. `HeadlessKeyring` is opt-in via [`run_isolated_test_with_keyring`].
 ///
 /// This guarantees zero process-global environment races across parallel Cargo test threads (`AC-M1-Q-1`).
 pub fn run_isolated_test(test_name: &str, inner_env: &str, body: impl FnOnce(&Path)) {
-    run_isolated(test_name, inner_env, false, &[], body);
+    run_isolated(test_name, inner_env, false, false, &[], body);
+}
+
+/// Like [`run_isolated_test`], and also starts a headless Secret Service (`gnome-keyring-daemon`)
+/// on the private session bus for tests that exercise Secret Service or `kestic secret get`.
+pub fn run_isolated_test_with_keyring(test_name: &str, inner_env: &str, body: impl FnOnce(&Path)) {
+    run_isolated(test_name, inner_env, false, true, &[], body);
 }
 
 /// File below the test root that holds the secrets of [`run_isolated_test_planted`], one per
@@ -82,7 +89,7 @@ pub fn run_isolated_test_planted(
     let planted: Vec<String> = (0..count)
         .map(|_| kestic_test_support::password::strong_password())
         .collect();
-    run_isolated(test_name, inner_env, false, &planted, |root| {
+    run_isolated(test_name, inner_env, false, false, &planted, |root| {
         let text = std::fs::read_to_string(root.join(PLANTED_FILE)).expect("planted secrets");
         let secrets: Vec<String> = text.lines().map(str::to_owned).collect();
         body(root, &secrets);
@@ -100,13 +107,63 @@ pub fn run_isolated_test_with_system_programs(
     inner_env: &str,
     body: impl FnOnce(&Path),
 ) {
-    run_isolated(test_name, inner_env, true, &[], body);
+    run_isolated(test_name, inner_env, true, false, &[], body);
+}
+
+const KEYRING_ENV: &str = "KESTIC_TEST_KEYRING";
+const SECRET_FILE_ENV: &str = "KESTIC_TEST_SECRET_FILE";
+
+fn build_isolated_env_vars(
+    dirs: &gui::IsolatedEnv,
+    dbus_addr: &str,
+    system_programs_first: bool,
+    with_keyring: bool,
+) -> Vec<(String, std::ffi::OsString)> {
+    let tools_dir = dev_tools_bin_dir();
+    let rest_server = rest_server_binary();
+    let mut vars: Vec<(String, std::ffi::OsString)> = vec![
+        ("DBUS_SESSION_BUS_ADDRESS".into(), dbus_addr.into()),
+        ("HOME".into(), dirs.home.as_os_str().to_owned()),
+        ("XDG_CONFIG_HOME".into(), dirs.cfg.as_os_str().to_owned()),
+        ("XDG_DATA_HOME".into(), dirs.data.as_os_str().to_owned()),
+        ("XDG_CACHE_HOME".into(), dirs.cache.as_os_str().to_owned()),
+        ("RESTIC_CACHE_DIR".into(), dirs.cache.as_os_str().to_owned()),
+        ("XDG_STATE_HOME".into(), dirs.state.as_os_str().to_owned()),
+        ("XDG_RUNTIME_DIR".into(), dirs.run.as_os_str().to_owned()),
+        (ISOLATED_BUS_ENV.into(), dbus_addr.into()),
+        ("KESTIC_TEST_ROOT".into(), dirs.root.as_os_str().to_owned()),
+        ("KESTIC_TOOLS_DIR".into(), tools_dir.into_os_string()),
+        ("KESTIC_REST_SERVER".into(), rest_server.into_os_string()),
+        (
+            KEYRING_ENV.into(),
+            if with_keyring { "1" } else { "0" }.into(),
+        ),
+        (
+            SECRET_FILE_ENV.into(),
+            dirs.root.join("secrets.hex").into_os_string(),
+        ),
+        ("LC_ALL".into(), "C.UTF-8".into()),
+        ("LANG".into(), "C.UTF-8".into()),
+        ("LANGUAGE".into(), "en".into()),
+    ];
+    for (k, v) in restic_versions::child_process_env() {
+        vars.push((k.to_owned(), v.into_os_string()));
+    }
+    if system_programs_first {
+        let programs = dirs.root.join(SYSTEM_PROGRAMS_DIR);
+        std::fs::create_dir_all(&programs).expect("mkdir system programs");
+        let mut path = vec![programs];
+        path.extend(env::split_paths(&env::var_os("PATH").unwrap_or_default()));
+        vars.push(("PATH".into(), env::join_paths(path).expect("PATH")));
+    }
+    vars
 }
 
 fn run_isolated(
     test_name: &str,
     inner_env: &str,
     system_programs_first: bool,
+    with_keyring: bool,
     planted: &[String],
     body: impl FnOnce(&Path),
 ) {
@@ -118,9 +175,20 @@ fn run_isolated(
 
     let dirs = gui::IsolatedEnv::create(inner_env, None);
     let dbus = PrivateDbusGuard::start();
-    let _keyring = dirs.start_keyring(&dbus.address);
-    let tools_dir = dev_tools_bin_dir();
-    let rest_server = rest_server_binary();
+    let _keyring = with_keyring.then(|| dirs.start_keyring(&dbus.address));
+    let env_vars =
+        build_isolated_env_vars(&dirs, &dbus.address, system_programs_first, with_keyring);
+
+    if env::var_os("NEXTEST").as_deref() == Some("1".as_ref()) && planted.is_empty() {
+        let mut in_proc_vars = env_vars;
+        in_proc_vars.push((inner_env.to_owned(), "1".into()));
+        kestic_test_support::process::apply_isolated_env(
+            &in_proc_vars,
+            &["GNOME_KEYRING_CONTROL", "SSH_AUTH_SOCK"],
+        );
+        body(&dirs.root);
+        return;
+    }
 
     let current_exe = env::current_exe().expect("current test executable");
     let exact_name = kestic_test_support::process::resolve_exact_test_name(&current_exe, test_name);
@@ -130,32 +198,10 @@ fn run_isolated(
         .env_remove("GNOME_KEYRING_CONTROL")
         .env_remove("SSH_AUTH_SOCK")
         .env(inner_env, "1")
-        .env("DBUS_SESSION_BUS_ADDRESS", &dbus.address)
-        .env("HOME", &dirs.home)
-        .env("XDG_CONFIG_HOME", &dirs.cfg)
-        .env("XDG_DATA_HOME", &dirs.data)
-        .env("XDG_CACHE_HOME", &dirs.cache)
-        .env("RESTIC_CACHE_DIR", &dirs.cache)
-        .env("XDG_STATE_HOME", &dirs.state)
-        .env("XDG_RUNTIME_DIR", &dirs.run)
-        .env(ISOLATED_BUS_ENV, &dbus.address)
-        .env("KESTIC_TEST_ROOT", &dirs.root)
-        .env("KESTIC_TOOLS_DIR", &tools_dir)
-        .envs(restic_versions::child_process_env())
-        .env("KESTIC_REST_SERVER", &rest_server)
-        .env("LC_ALL", "C.UTF-8")
-        .env("LANG", "C.UTF-8")
-        .env("LANGUAGE", "en");
+        .envs(env_vars);
     if !planted.is_empty() {
         std::fs::write(dirs.root.join(PLANTED_FILE), planted.join("\n")).expect("plant secrets");
         cmd.arg("--nocapture");
-    }
-    if system_programs_first {
-        let programs = dirs.root.join(SYSTEM_PROGRAMS_DIR);
-        std::fs::create_dir_all(&programs).expect("mkdir system programs");
-        let mut path = vec![programs];
-        path.extend(env::split_paths(&env::var_os("PATH").unwrap_or_default()));
-        cmd.env("PATH", env::join_paths(path).expect("PATH"));
     }
 
     let out = output_within(cmd, ISOLATED_TEST_LIMIT);
@@ -285,10 +331,87 @@ fn kill_descendants(root: u32) {
 /// Private session bus address of the isolated test, as handed to the re-exec'd child.
 const ISOLATED_BUS_ENV: &str = "KESTIC_TEST_ISOLATED_BUS";
 
-/// The Secret Service store of the isolated test: the headless keyring [`run_isolated_test`]
-/// started on the private session bus. Panics anywhere else, so no test reaches the user's
-/// real wallet.
-pub fn isolated_secret_store() -> SecretServiceStore {
+/// Secret store used by an isolated daemon test: Secret Service when started with
+/// [`run_isolated_test_with_keyring`], otherwise a per-test [`FileSecretStore`].
+pub enum TestSecretStore {
+    Service(SecretServiceStore),
+    File(kestic_core::secrets::FileSecretStore),
+}
+
+impl kestic_core::secrets::SecretStore for TestSecretStore {
+    fn set_secret(
+        &self,
+        target_id: &kestic_core::model::DestinationId,
+        kind: &kestic_core::secrets::SecretKind,
+        value: &kestic_core::secrets::SecretValue,
+    ) -> Result<(), kestic_core::secrets::SecretError> {
+        match self {
+            Self::Service(s) => s.set_secret(target_id, kind, value),
+            Self::File(s) => s.set_secret(target_id, kind, value),
+        }
+    }
+
+    fn get_secret(
+        &self,
+        target_id: &kestic_core::model::DestinationId,
+        kind: &kestic_core::secrets::SecretKind,
+    ) -> Result<Option<kestic_core::secrets::SecretValue>, kestic_core::secrets::SecretError> {
+        match self {
+            Self::Service(s) => s.get_secret(target_id, kind),
+            Self::File(s) => s.get_secret(target_id, kind),
+        }
+    }
+
+    fn delete_secret(
+        &self,
+        target_id: &kestic_core::model::DestinationId,
+        kind: &kestic_core::secrets::SecretKind,
+    ) -> Result<(), kestic_core::secrets::SecretError> {
+        match self {
+            Self::Service(s) => s.delete_secret(target_id, kind),
+            Self::File(s) => s.delete_secret(target_id, kind),
+        }
+    }
+
+    fn check_availability(&self) -> Result<(), kestic_core::secrets::SecretError> {
+        match self {
+            Self::Service(s) => s.check_availability(),
+            Self::File(s) => s.check_availability(),
+        }
+    }
+
+    fn unlock_interactive(&self) -> Result<(), kestic_core::secrets::SecretError> {
+        match self {
+            Self::Service(s) => s.unlock_interactive(),
+            Self::File(s) => s.unlock_interactive(),
+        }
+    }
+}
+
+/// Whether the current isolated test opted into a headless Secret Service keyring.
+pub fn keyring_enabled() -> bool {
+    env::var_os(KEYRING_ENV).as_deref() == Some("1".as_ref())
+}
+
+fn secret_file_path() -> PathBuf {
+    PathBuf::from(env::var_os(SECRET_FILE_ENV).expect("KESTIC_TEST_SECRET_FILE set"))
+}
+
+/// The `kestic` binary for `RESTIC_PASSWORD_COMMAND` in an isolated test: the real `kestic`
+/// binary when [`keyring_enabled`], otherwise a lightweight `kestic-helper` script reading the
+/// test's [`FileSecretStore`].
+pub fn isolated_kestic_helper(root: &Path) -> PathBuf {
+    if keyring_enabled() {
+        find_kestic_binary()
+    } else {
+        smoke_rig::write_secret_get_helper(root, &secret_file_path())
+    }
+}
+
+/// The secret store of the isolated test: the headless keyring when started with
+/// [`run_isolated_test_with_keyring`], or the per-test [`FileSecretStore`] otherwise. Panics
+/// outside an isolated test, so no test reaches the user's real wallet.
+pub fn isolated_secret_store() -> TestSecretStore {
     let isolated_bus = env::var(ISOLATED_BUS_ENV)
         .expect("isolated_secret_store() is only available inside run_isolated_test");
     assert_eq!(
@@ -296,7 +419,13 @@ pub fn isolated_secret_store() -> SecretServiceStore {
         Some(isolated_bus.as_str()),
         "the session bus must be the private bus of the isolated test"
     );
-    SecretServiceStore::default()
+    if keyring_enabled() {
+        TestSecretStore::Service(SecretServiceStore::default())
+    } else {
+        TestSecretStore::File(kestic_core::secrets::FileSecretStore::new(
+            secret_file_path(),
+        ))
+    }
 }
 
 /// Asks the in-process daemon behind `client` to quit, asserts a clean shutdown and waits until
@@ -325,7 +454,7 @@ pub fn sandbox_run_config(root: &Path) -> DaemonRunConfig {
         ready_file: Some(root.join("daemon.ready")),
         config_path: Some(root.join("cfg").join("kestic").join("config.toml")),
         state_dir: Some(root.join("state").join("kestic")),
-        kestic_binary: Some(find_kestic_binary()),
+        kestic_binary: Some(isolated_kestic_helper(root)),
         secret_store: Some(Arc::new(isolated_secret_store())),
         suppress_ui_spawn: true,
         enable_job_view: false,
