@@ -639,6 +639,15 @@ pub(crate) mod qobject {
         ) -> QString;
 
         #[qinvokable]
+        #[cxx_name = "hasExcludedDescendant"]
+        fn has_excluded_descendant(
+            self: &KesticApp,
+            existing_json: &QString,
+            pending_json: &QString,
+            rule: &QString,
+        ) -> bool;
+
+        #[qinvokable]
         #[cxx_name = "startBackupDryRun"]
         fn start_backup_dry_run(
             self: Pin<&mut KesticApp>,

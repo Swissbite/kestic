@@ -8,7 +8,7 @@ use super::{
     classify_exclude_status_with_pending, fetch_picker_dir, is_within_picker_root,
     list_subfolders_one_level, resolve_picker_root, toggle_pending_exclude_rule,
 };
-use kestic_core::excludes::merge_exclude_folders;
+use kestic_core::excludes::{has_excluded_descendant, merge_exclude_folders};
 use std::ffi::OsString;
 use std::fs;
 use std::os::unix::ffi::OsStringExt;
@@ -413,4 +413,52 @@ fn issue_549_ancestor_browse_home_rule_matches_pending_toggle() {
 
     let pending = toggle_pending_exclude_rule(&[], &entries[0].rule, Some(&home));
     assert!(pending.contains(&entries[0].rule));
+}
+
+/// Issue #610 (2a): `has_excluded_descendant` returns true when a saved or pending rule is a
+/// strict descendant of `rule`, and false for exact matches, sibling prefixes, or unrelated paths.
+#[test]
+fn issue_610_has_excluded_descendant_checks_saved_and_pending() {
+    let home = PathBuf::from("/home/testuser");
+    let existing = vec![
+        "/home/testuser/Projects/Advent-of-code/gradle/wrapper".to_string(),
+        "$HOME/Projects/Advent-of-code-2/cache".to_string(),
+    ];
+    let pending = vec!["$HOME/Documents/Taxes/2025".to_string()];
+
+    // Strict descendant in existing rules (with /home/... vs $HOME normalization).
+    assert!(has_excluded_descendant(
+        "$HOME/Projects/Advent-of-code",
+        &existing,
+        &pending,
+        Some(&home),
+    ));
+    // Strict descendant in pending rules.
+    assert!(has_excluded_descendant(
+        "$HOME/Documents",
+        &existing,
+        &pending,
+        Some(&home),
+    ));
+    // Exact match is not a strict descendant.
+    assert!(!has_excluded_descendant(
+        "$HOME/Documents/Taxes/2025",
+        &existing,
+        &pending,
+        Some(&home),
+    ));
+    // Sibling prefix must not false-positive.
+    assert!(!has_excluded_descendant(
+        "$HOME/Projects/Advent-of-code-3",
+        &existing,
+        &pending,
+        Some(&home),
+    ));
+    // Unrelated folder is false.
+    assert!(!has_excluded_descendant(
+        "$HOME/Music",
+        &existing,
+        &pending,
+        Some(&home),
+    ));
 }
