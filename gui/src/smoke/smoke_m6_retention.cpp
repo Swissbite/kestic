@@ -564,7 +564,7 @@ int retention_hourly_hint_checks(QQuickWindow* w, const QString& lang, const QSt
 
 // Issue #384 (M6-S64): BackupRetentionPage hides the hint when the backup has an hourly
 // (EveryNHours(1)) schedule even with an active hourly retention rule.
-int retention_hourly_schedule_ok_checks(QQuickWindow* w, const QString& /*lang*/, const QString& /*out_path*/) {
+int retention_hourly_schedule_ok_checks(QQuickWindow* w, const QString& /*lang*/, const QString& out_path) {
     QQuickItem* page = open_backup_editor(w, "editRetentionRow", "backupRetentionPage");
     CHECK(26410, page != nullptr, "the retention page did not open");
     QQuickItem* hint = item(w, "retentionHourlyScheduleHint");
@@ -572,7 +572,8 @@ int retention_hourly_schedule_ok_checks(QQuickWindow* w, const QString& /*lang*/
     CHECK2(26411, hint != nullptr, keep_hourly != nullptr, "retention hint or keepHourlyCheck missing");
     CHECK(26412, keep_hourly->property("checked").toBool(), "hourly retention rule is active");
     CHECK(26413, !hint->isVisible(), "(b) hint stays hidden when schedule is EveryNHours(1)");
-    return 0;
+    w->grabWindow();
+    return shot(w, out_path, 26414);
 }
 
 // Issue #384 (M6-S64): BackupScheduleEditPage shows a non-blocking counterpart hint when changing a
@@ -619,13 +620,14 @@ int schedule_hourly_hint_checks(QQuickWindow* w, const QString& lang, const QStr
 
 // Issue #384 (M6-S64): BackupScheduleEditPage keeps the hint hidden when the backup has no hourly
 // retention rules (e.g. Standard preset on Daily).
-int schedule_non_hourly_retention_checks(QQuickWindow* w, const QString& /*lang*/, const QString& /*out_path*/) {
+int schedule_non_hourly_retention_checks(QQuickWindow* w, const QString& /*lang*/, const QString& out_path) {
     QQuickItem* page = open_backup_editor(w, "editScheduleRow", "backupScheduleEditPage");
     CHECK(26440, page != nullptr, "the schedule page did not open");
     QQuickItem* hint = item(w, "scheduleHourlyRetentionHint");
     CHECK(26441, hint != nullptr, "schedule hint missing");
     CHECK(26442, !hint->isVisible(), "hint stays hidden when no hourly retention rule is set");
-    return 0;
+    w->grabWindow();
+    return shot(w, out_path, 26443);
 }
 
 } // namespace
