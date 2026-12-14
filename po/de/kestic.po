@@ -6650,3 +6650,7 @@ msgstr "Ordner konnten nicht geladen werden."
 #: gui/src/shared/ExcludeFolderPickerDialog.qml
 msgid "Selected for exclusion"
 msgstr "Zum Ausschliessen gewählt"
+
+#: gui/src/shared/ExcludeFolderPickerDialog.qml
+msgid "Contains excluded subfolders"
+msgstr "Enthält ausgeschlossene Unterordner"

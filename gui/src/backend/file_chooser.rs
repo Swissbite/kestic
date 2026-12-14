@@ -7,7 +7,9 @@ use super::daemon_call::Lane;
 use super::qobject;
 use crate::i18n::i18n;
 use cxx_qt_lib::QString;
-use kestic_core::excludes::{merge_exclude_folders, normalize_folder_rule};
+use kestic_core::excludes::{
+    expand_folder_rule_path, has_excluded_descendant, merge_exclude_folders, normalize_folder_rule,
+};
 use kestic_core::mount::{current_home_dir, normalize_lexical_path};
 use kestic_core::sync::LockUnpoisoned;
 use serde::Serialize;
@@ -50,18 +52,7 @@ pub(crate) struct FolderListingReply {
 }
 
 fn expand_home_prefix(raw: &str, home_dir: Option<&Path>) -> PathBuf {
-    if let Some(home) = home_dir {
-        if raw == "$HOME" || raw == "~" {
-            return normalize_lexical_path(home);
-        }
-        if let Some(rel) = raw
-            .strip_prefix("$HOME/")
-            .or_else(|| raw.strip_prefix("~/"))
-        {
-            return normalize_lexical_path(&home.join(rel));
-        }
-    }
-    normalize_lexical_path(Path::new(raw))
+    expand_folder_rule_path(raw, home_dir)
 }
 
 /// Resolves the scoped root directory for the exclude picker from `source_path`,
@@ -553,6 +544,22 @@ impl qobject::KesticApp {
         let merged = merge_exclude_folders(&existing, &candidates, home.as_deref());
         let json = serde_json::to_string(&merged).unwrap_or_else(|_| "[]".to_string());
         QString::from(&json)
+    }
+
+    /// Returns `true` when any rule in `existing_json` or `pending_json` is a strict descendant
+    /// of `rule`.
+    pub(super) fn has_excluded_descendant(
+        &self,
+        existing_json: &QString,
+        pending_json: &QString,
+        rule: &QString,
+    ) -> bool {
+        let existing: Vec<String> =
+            serde_json::from_str(&existing_json.to_string()).unwrap_or_default();
+        let pending: Vec<String> =
+            serde_json::from_str(&pending_json.to_string()).unwrap_or_default();
+        let home = current_home_dir();
+        has_excluded_descendant(&rule.to_string(), &existing, &pending, home.as_deref())
     }
 }
 

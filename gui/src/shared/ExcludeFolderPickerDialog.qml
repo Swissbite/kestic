@@ -188,6 +188,15 @@ Kirigami.ApplicationWindow {
         return dialog.selectedList.indexOf(rule) !== -1;
     }
 
+    function hasExcludedDescendant(rule) {
+        if (!rule) return false;
+        return dialog.appBackend.hasExcludedDescendant(
+            JSON.stringify(dialog.existingRules),
+            JSON.stringify(dialog.selectedList),
+            rule
+        );
+    }
+
     function toggleRule(rule) {
         if (!rule) return;
         var nextJson = dialog.appBackend.togglePendingExcludeRule(
@@ -443,6 +452,10 @@ Kirigami.ApplicationWindow {
                         readonly property bool shownSelected: highlighted || down
                         readonly property bool isDisabled: modelData.status !== "available"
                         readonly property bool isChecked: dialog.isSelected(modelData.rule)
+                        readonly property bool isPartiallyChecked: !row.isDisabled
+                            && !row.isChecked
+                            && dialog.hasExcludedDescendant(modelData.rule)
+                        readonly property string partialHintText: i18n("Contains excluded subfolders")
 
                         objectName: "excludePickerRow_" + index
                         width: ListView.view.width
@@ -453,10 +466,12 @@ Kirigami.ApplicationWindow {
                                 ? " (" + (modelData.status === "already_excluded"
                                     ? i18n("Already excluded")
                                     : i18n("Parent excluded")) + ")"
-                                : ""
+                                : (row.isPartiallyChecked ? " (" + row.partialHintText + ")" : "")
                         )
 
-                        Accessible.description: row.isChecked ? i18n("Selected for exclusion") : ""
+                        Accessible.description: row.isChecked
+                            ? i18n("Selected for exclusion")
+                            : (row.isPartiallyChecked ? row.partialHintText : "")
 
                         Keys.onSpacePressed: function(event) {
                             if (!row.isDisabled) {
@@ -485,14 +500,21 @@ Kirigami.ApplicationWindow {
 
                             Controls.CheckBox {
                                 objectName: "excludePickerCheck_" + row.index
-                                checked: row.isChecked
+                                checkState: row.isChecked
+                                    ? Qt.Checked
+                                    : (row.isPartiallyChecked ? Qt.PartiallyChecked : Qt.Unchecked)
                                 enabled: !row.isDisabled
                                 focusPolicy: Qt.NoFocus
                                 Accessible.name: i18n("Select %1", row.modelData.name)
+                                Accessible.description: row.isPartiallyChecked ? row.partialHintText : ""
                                 onToggled: {
                                     folderList.currentIndex = row.index;
                                     dialog.toggleRule(row.modelData.rule);
-                                    checked = Qt.binding(function() { return row.isChecked; });
+                                    checkState = Qt.binding(function() {
+                                        return row.isChecked
+                                            ? Qt.Checked
+                                            : (row.isPartiallyChecked ? Qt.PartiallyChecked : Qt.Unchecked);
+                                    });
                                 }
                             }
 

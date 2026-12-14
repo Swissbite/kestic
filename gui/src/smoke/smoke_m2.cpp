@@ -909,12 +909,17 @@ void scene_exclude_picker(const Scene& s) {
     send_key(picker_win, Qt::Key_Space);
     wait_until([&] { return picker_dlg->property("selectedCount").toInt() == 1; }, 1000);
 
-    // Inner first, then outer: navigate up to root, select alpha, verify sub_a is pruned (count stays 1)
+    // Inner first, then outer: navigate up to root, verify alpha shows PartiallyChecked, then select alpha
     send_key(picker_win, Qt::Key_Up, Qt::AltModifier);
     wait_until([&] {
         return !picker_dlg->property("loading").toBool()
             && picker_dlg->property("currentDir").toString() == picker_dlg->property("rootDir").toString();
     }, 2000);
+    wait_until([&] { return lookup<QQuickItem>(picker_win, "excludePickerCheck_0") != nullptr; }, 1000);
+    QQuickItem* alpha_partial_chk = lookup<QQuickItem>(picker_win, "excludePickerCheck_0");
+    SMOKE_CHECK("M2", 61001,
+        alpha_partial_chk && alpha_partial_chk->property("checkState").toInt() == Qt::PartiallyChecked,
+        "Issue #610(2a): parent alpha with pending child sub_a must show Qt::PartiallyChecked");
     tab_to(picker_win, [&] {
         return picker_win->activeFocusItem()
             && picker_win->activeFocusItem()->objectName() == QLatin1String("excludePickerRow_0");
@@ -923,7 +928,8 @@ void scene_exclude_picker(const Scene& s) {
     const bool pruned_ok = wait_until([&] {
         return picker_dlg->property("selectedCount").toInt() == 1
             && picker_dlg->property("selectedList").toStringList().size() == 1
-            && picker_dlg->property("selectedList").toStringList().constFirst().endsWith(QLatin1String("/alpha"));
+            && picker_dlg->property("selectedList").toStringList().constFirst().endsWith(QLatin1String("/alpha"))
+            && alpha_partial_chk->property("checkState").toInt() == Qt::Checked;
     }, 1000);
     SMOKE_CHECK("M2", 54973, pruned_ok,
         "AC-M8-549-3(b): selecting parent alpha must prune already-pending child sub_a");
@@ -1040,7 +1046,58 @@ void scene_exclude_picker(const Scene& s) {
     SMOKE_CHECK("M2", 54940, window->activeFocusItem() == add_btn,
         "AC-M8-549-4(c): confirming ExcludeFolderPickerDialog must restore focus to addExcludeFolderButton");
 
+    // Reopen with Space: verify saved subfolders mark alpha/beta PartiallyChecked, then select & confirm alpha to prune alpha/sub_a
+    send_key(window, Qt::Key_Space);
+    wait_until([&] { return picker_win->isVisible() && !picker_dlg->property("loading").toBool(); }, 2000);
+    picker_win->requestActivate();
+    wait_until([&] { return picker_win->isActive(); }, 1000);
+    wait_until([&] { return lookup<QQuickItem>(picker_win, "excludePickerCheck_0") != nullptr; }, 1000);
+    QQuickItem* saved_alpha_chk = lookup<QQuickItem>(picker_win, "excludePickerCheck_0");
+    QQuickItem* saved_beta_chk = lookup<QQuickItem>(picker_win, "excludePickerCheck_2");
+    SMOKE_CHECK("M2", 61002,
+        saved_alpha_chk && saved_alpha_chk->property("checkState").toInt() == Qt::PartiallyChecked
+            && saved_beta_chk && saved_beta_chk->property("checkState").toInt() == Qt::PartiallyChecked,
+        "Issue #610(2a): parents with saved excluded subfolders must show Qt::PartiallyChecked");
+    tab_to(picker_win, [&] {
+        return picker_win->activeFocusItem()
+            && picker_win->activeFocusItem()->objectName() == QLatin1String("excludePickerRow_0");
+    });
+    send_key(picker_win, Qt::Key_Space);
+    wait_until([&] { return picker_dlg->property("selectedCount").toInt() == 1; }, 1000);
+    SMOKE_CHECK("M2", 61003,
+        saved_alpha_chk->property("checkState").toInt() == Qt::Checked,
+        "Issue #610(2b): selecting partially-checked alpha must transition it to Qt::Checked");
+    tab_to(picker_win, [&] {
+        return picker_win->activeFocusItem() == confirm_btn;
+    });
+    send_key(picker_win, Qt::Key_Return);
+    wait_until([&] { return !picker_win->isVisible(); }, 2000);
+    wait_until([&] {
+        const QStringList folders = excl_page->property("folders").toStringList();
+        const bool has_alpha = std::any_of(folders.cbegin(), folders.cend(), [](const QString& f) {
+            return f.endsWith(QLatin1String("/alpha"));
+        });
+        const bool has_sub_a = std::any_of(folders.cbegin(), folders.cend(), [](const QString& f) {
+            return f.endsWith(QLatin1String("/alpha/sub_a"));
+        });
+        return has_alpha && !has_sub_a;
+    }, 2000);
+    const QStringList after_parent_prune = excl_page->property("folders").toStringList();
+    const bool has_alpha_after = std::any_of(after_parent_prune.cbegin(), after_parent_prune.cend(), [](const QString& f) {
+        return f.endsWith(QLatin1String("/alpha"));
+    });
+    const bool has_sub_a_after = std::any_of(after_parent_prune.cbegin(), after_parent_prune.cend(), [](const QString& f) {
+        return f.endsWith(QLatin1String("/alpha/sub_a"));
+    });
+    const bool has_sub_b_after = std::any_of(after_parent_prune.cbegin(), after_parent_prune.cend(), [](const QString& f) {
+        return f.endsWith(QLatin1String("/beta/sub_b"));
+    });
+    SMOKE_CHECK("M2", 61004,
+        has_alpha_after && !has_sub_a_after && has_sub_b_after,
+        "Issue #610(1): confirming parent alpha across sessions must prune alpha/sub_a and keep beta/sub_b");
+
     // Reopen with Space and close with Esc to verify Esc closes and restores focus
+    wait_until([&] { return window->activeFocusItem() == add_btn; }, 1000);
     send_key(window, Qt::Key_Space);
     wait_until([&] { return picker_win->isVisible() && !picker_dlg->property("loading").toBool(); }, 2000);
     picker_win->requestActivate();
