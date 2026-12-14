@@ -352,15 +352,7 @@ int form_host_key_checks(QQuickWindow* w, const QString& lang, const QString& ou
     QObject* dialog = lookup<QObject>(w, "wizDestHostKeyDialog");
     CHECK(2058, wait_until([&] { return is_open(dialog); }, 15000), "«Trust This Server?» did not open");
     wait_until([&] { return dialog->property("opacity").toDouble() >= 0.99; }, 1000);
-    QQuickItem* print = nullptr;
-    for (int i = 0; i < 40; ++i) {
-        QQuickItem* focus = w->activeFocusItem();
-        if (focus && focus->objectName() == QLatin1String("wizDestHostKeyFingerprint")) {
-            print = focus;
-            break;
-        }
-        press_tab(w);
-    }
+    QQuickItem* print = tab_to(w, "wizDestHostKeyFingerprint", 40);
     CHECK(2059, print != nullptr, qPrintable(QStringLiteral("(a) Tab does not reach the fingerprint: ") + describe_focus_item(w->activeFocusItem())));
     send_key(w, Qt::Key_A, Qt::ControlModifier, QStringLiteral("a"));
     CHECK_EQ(2060, print->property("selectedText").toString(), fingerprint, "(b) Ctrl+A does not select the fingerprint");

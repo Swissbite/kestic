@@ -270,6 +270,16 @@ inline bool tab_to(QWindow* window, const std::function<bool()>& pred, int max_t
     return pred();
 }
 
+// Presses Shift+Tab up to `max_tabs` times until `pred` holds; returns its final value.
+inline bool backtab_to(QWindow* window, const std::function<bool()>& pred, int max_tabs = 16) {
+    for (int i = 0; i < max_tabs; ++i) {
+        if (pred()) return true;
+        send_key(window, Qt::Key_Backtab, Qt::ShiftModifier);
+        if (wait_until(pred, 120)) return true;
+    }
+    return pred();
+}
+
 // Every object called `name` below `window`: the QObject tree plus the visual item tree
 // (Repeater delegates and menus are only reachable through one of them).
 QList<QObject*> objects_named(QQuickWindow* window, const char* name);
