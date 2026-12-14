@@ -481,29 +481,6 @@ impl qobject::KesticApp {
         QString::from(&shortened)
     }
 
-    pub(super) fn mounts_below_source(
-        &self,
-        source_path: &QString,
-        one_file_system: bool,
-    ) -> QString {
-        let trimmed = source_path.to_string();
-        let trimmed = trimmed.trim();
-        if trimmed.is_empty() {
-            return QString::from("[]");
-        }
-        let Ok(info) =
-            kestic_core::mount::read_mountinfo_lossy(std::path::Path::new("/proc/self/mountinfo"))
-        else {
-            return QString::from("[]");
-        };
-        let mounts = kestic_core::mount::mounts_below_source(
-            std::path::Path::new(trimmed),
-            &info,
-            one_file_system,
-        );
-        QString::from(&crate::backup::dto_builders::json_or(&mounts, "[]"))
-    }
-
     pub(super) fn recovery_action_label(&self, action_code: &QString) -> QString {
         let label = match kestic_core::restic::RecoveryAction::parse(&action_code.to_string()) {
             Some(action) => crate::i18n::tr(&action.label_message()),

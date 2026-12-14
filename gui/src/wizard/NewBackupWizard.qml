@@ -105,13 +105,10 @@ WizardPage {
     onDraftDryRunMountsChanged: updateExcludedMounts()
 
     function excludedMountsText() {
-        var mounts = draftDryRunState === "done"
-            ? draftDryRunMounts
-            : rootWindow.parseJsonOr(appBackend.mountsBelowSource(sourcePath.trim(), page.oneFileSystem), []);
-        if (!mounts || mounts.length === 0) return "";
+        if (!page.oneFileSystem || !draftDryRunMounts || draftDryRunMounts.length === 0) return "";
         var excluded = [];
-        for (var i = 0; i < mounts.length; ++i) {
-            var m = mounts[i];
+        for (var i = 0; i < draftDryRunMounts.length; ++i) {
+            var m = draftDryRunMounts[i];
             if (m && !m.will_be_backed_up && m.mount_point) {
                 excluded.push(appBackend.shortenHomePath(m.mount_point));
             }
@@ -147,6 +144,9 @@ WizardPage {
             draftPreviewId = "";
         }
         draftDryRunPollRequest = 0;
+        draftDryRunState = "";
+        draftDryRunBytes = 0;
+        draftDryRunFiles = 0;
         draftDryRunMounts = [];
     }
 

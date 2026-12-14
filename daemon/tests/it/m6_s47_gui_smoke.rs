@@ -378,6 +378,10 @@ fn ac_m6_47b_4_vorlagen_switch_off_and_save_removes_flag() {
                 |s| {
                     let summary = backup_summary(s, &home_id);
                     summary.active_run.is_none()
+                        && summary
+                            .last_run
+                            .as_ref()
+                            .is_some_and(|run| run.status() == RunStatus::Ok)
                         && s.recent_runs
                             .iter()
                             .filter(|run| run.backup_id() == Some(&home_id))
@@ -403,6 +407,14 @@ fn ac_m6_47b_4_vorlagen_switch_off_and_save_removes_flag() {
                 .client
                 .get_run_detail(run_id.as_str())
                 .expect("get_run_detail");
+            assert!(
+                detail
+                    .transparent_commands
+                    .iter()
+                    .any(|cmd| cmd.contains(" backup ")),
+                "second run must record a backup command: {:?}",
+                detail.transparent_commands
+            );
             assert!(
                 !detail
                     .transparent_commands
