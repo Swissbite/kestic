@@ -468,6 +468,45 @@ fn ac_m6_47c_2_dry_run_mount_states_with_real_restic() {
             Some(SourceMountState::BackedUp),
             "{label}: mount under symlinked source parent is BackedUp"
         );
+
+        // Symlinked CACHEDIR.TAG inside a mount point with exclude_caches = true.
+        let sym_cache_mnt = real_sub.join("sym_cache");
+        let real_tag = sym_root.path().join("real_tag");
+        fs::create_dir_all(&sym_cache_mnt).expect("sym_cache_mnt");
+        fs::write(&real_tag, b"Signature: 8a477f597d28d172789f06886806bc55\n").expect("real_tag");
+        symlink(&real_tag, sym_cache_mnt.join("CACHEDIR.TAG")).expect("symlink CACHEDIR.TAG");
+        fs::write(sym_cache_mnt.join("ignored.bin"), b"skip").expect("ignored.bin");
+        let canonical_sym_cache = fs::canonicalize(&sym_cache_mnt).expect("canonical sym_cache");
+        let sym_cache_mi = format!(
+            "30 22 8:2 / {src} rw - ext4 /dev/sda2 rw\n\
+             31 30 8:3 / {mnt} rw - ext4 /dev/sdb1 rw\n",
+            src = canonical_sub.display(),
+            mnt = canonical_sym_cache.display(),
+        );
+        let sym_cache_inspector = FixedMountinfo(sym_cache_mi);
+        let mut sym_cache_backup =
+            Backup::new("SymCache", Source::folder(&real_sub), dest.id.clone()).expect("backup");
+        sym_cache_backup.excludes.exclude_caches = true;
+        let sym_cache_ctx = BackupExecutionContext {
+            state_dir: &state,
+            home_dir: None,
+            inspector: &sym_cache_inspector,
+            cancel: None,
+            extra_env: &[],
+        };
+        let sym_cache_res = execute_backup_dry_run_with(
+            &sym_cache_backup,
+            &dest,
+            &rig.runtime(),
+            &sym_cache_ctx,
+            |_| {},
+        )
+        .expect("sym cache dry run");
+        assert_eq!(
+            sym_cache_res.mounts.first().map(|m| m.state),
+            Some(SourceMountState::Excluded),
+            "{label}: mount with symlinked CACHEDIR.TAG is Excluded"
+        );
     }
 
     // Nested same-device mount inside another-device mount under --one-file-system.

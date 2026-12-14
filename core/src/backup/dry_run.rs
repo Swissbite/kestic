@@ -453,8 +453,8 @@ fn canonicalize_dry_run_paths(
 }
 
 fn has_valid_cachedir_tag(tag_path: &Path) -> Option<bool> {
-    let meta = fs::symlink_metadata(tag_path).ok()?;
-    if !meta.file_type().is_file() {
+    let meta = fs::metadata(tag_path).ok()?;
+    if !meta.is_file() {
         return Some(false);
     }
     let mut f = fs::File::open(tag_path).ok()?;
@@ -755,13 +755,23 @@ mod tests {
         let m_header_ok = tmp.path().join("header_ok");
         let m_header_miss = tmp.path().join("header_miss");
         let m_dangling = tmp.path().join("dangling");
+        let m_sym_cache = tmp.path().join("sym_cache");
+        let valid_tag_target = tmp.path().join("real_cachedir_tag");
         std::fs::create_dir_all(&m_header_ok).expect("header_ok");
         std::fs::create_dir_all(&m_header_miss).expect("header_miss");
         std::fs::create_dir_all(&m_dangling).expect("dangling");
+        std::fs::create_dir_all(&m_sym_cache).expect("sym_cache");
+        std::fs::write(
+            &valid_tag_target,
+            "Signature: 8a477f597d28d172789f06886806bc55\n",
+        )
+        .expect("write valid_tag_target");
         std::fs::write(m_header_ok.join(".skip"), "SKIP_ME\n").expect("write header_ok");
         std::fs::write(m_header_miss.join(".skip"), "OTHER\n").expect("write header_miss");
         std::os::unix::fs::symlink("/nonexistent-target", m_dangling.join(".dangling"))
             .expect("dangling symlink");
+        std::os::unix::fs::symlink(&valid_tag_target, m_sym_cache.join("CACHEDIR.TAG"))
+            .expect("symlinked CACHEDIR.TAG");
 
         let disk_mounts = vec![
             SourceMount {
@@ -779,6 +789,11 @@ mod tests {
                 will_be_backed_up: true,
                 state: SourceMountState::BackedUp,
             },
+            SourceMount {
+                mount_point: m_sym_cache.to_string_lossy().into_owned(),
+                will_be_backed_up: true,
+                state: SourceMountState::BackedUp,
+            },
         ];
         let disk_files = vec![
             m_header_ok.join(".skip").to_string_lossy().into_owned(),
@@ -788,8 +803,12 @@ mod tests {
                 .to_string_lossy()
                 .into_owned(),
         ];
-        let disk_dirs = vec![m_dangling.to_string_lossy().into_owned()];
+        let disk_dirs = vec![
+            m_dangling.to_string_lossy().into_owned(),
+            m_sym_cache.to_string_lossy().into_owned(),
+        ];
         let disk_excludes = ExcludeRules {
+            exclude_caches: true,
             exclude_if_present: vec![" .skip:SKIP_ME ".to_string(), ".dangling".to_string()],
             ..Default::default()
         };
@@ -809,6 +828,11 @@ mod tests {
             disk_derived[2].state,
             SourceMountState::Excluded,
             "(c) dangling symlink marker excludes mount"
+        );
+        assert_eq!(
+            disk_derived[3].state,
+            SourceMountState::Excluded,
+            "(c) symlinked CACHEDIR.TAG excludes mount"
         );
     }
 }
