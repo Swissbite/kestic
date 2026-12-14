@@ -8,10 +8,11 @@ use crate::model::{DestinationId, ModelError};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fmt;
-use std::fs;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
 use std::path::PathBuf;
 use std::sync::{
-    Arc, Mutex,
+    Arc, Mutex, OnceLock,
     atomic::{AtomicUsize, Ordering},
 };
 
@@ -233,15 +234,24 @@ impl SecretStore for InMemorySecretStore {
 #[derive(Debug, Clone)]
 pub struct FileSecretStore {
     path: PathBuf,
-    lock: Arc<Mutex<()>>,
 }
 
 impl FileSecretStore {
     pub fn new(path: impl Into<PathBuf>) -> Self {
-        Self {
-            path: path.into(),
-            lock: Arc::new(Mutex::new(())),
-        }
+        Self { path: path.into() }
+    }
+
+    fn path_lock(&self) -> Arc<Mutex<()>> {
+        static LOCKS: OnceLock<Mutex<BTreeMap<PathBuf, Arc<Mutex<()>>>>> = OnceLock::new();
+        let key = self
+            .path
+            .parent()
+            .and_then(|p| fs::canonicalize(p).ok())
+            .and_then(|p| self.path.file_name().map(|n| p.join(n)))
+            .unwrap_or_else(|| self.path.clone());
+        let map = LOCKS.get_or_init(|| Mutex::new(BTreeMap::new()));
+        let mut guard = map.lock().unwrap_or_else(|err| err.into_inner());
+        Arc::clone(guard.entry(key).or_insert_with(|| Arc::new(Mutex::new(()))))
     }
 
     fn load_map(&self) -> Result<BTreeMap<String, Vec<u8>>, SecretError> {
@@ -289,14 +299,19 @@ impl FileSecretStore {
             Some(parent) => parent.join(tmp_name),
             None => PathBuf::from(tmp_name),
         };
-        fs::write(&tmp_path, content)
+        let mut file = {
+            let mut opts = OpenOptions::new();
+            opts.create_new(true).write(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                opts.mode(0o600);
+            }
+            opts.open(&tmp_path)
+                .map_err(|err| SecretError::Io(format!("create {}: {err}", tmp_path.display())))?
+        };
+        file.write_all(content.as_bytes())
             .map_err(|err| SecretError::Io(format!("write {}: {err}", tmp_path.display())))?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&tmp_path, fs::Permissions::from_mode(0o600))
-                .map_err(|err| SecretError::Io(format!("chmod {}: {err}", tmp_path.display())))?;
-        }
         fs::rename(&tmp_path, &self.path)
             .map_err(|err| SecretError::Io(format!("rename {}: {err}", self.path.display())))?;
         Ok(())
@@ -314,7 +329,8 @@ impl SecretStore for FileSecretStore {
         kind: &SecretKind,
         value: &SecretValue,
     ) -> Result<(), SecretError> {
-        let _guard = self.lock.lock().unwrap_or_else(|err| err.into_inner());
+        let lock = self.path_lock();
+        let _guard = lock.lock().unwrap_or_else(|err| err.into_inner());
         let key = Self::make_key(target_id, kind);
         let mut map = self.load_map()?;
         map.insert(key, value.as_bytes().to_vec());
@@ -336,7 +352,8 @@ impl SecretStore for FileSecretStore {
         target_id: &DestinationId,
         kind: &SecretKind,
     ) -> Result<(), SecretError> {
-        let _guard = self.lock.lock().unwrap_or_else(|err| err.into_inner());
+        let lock = self.path_lock();
+        let _guard = lock.lock().unwrap_or_else(|err| err.into_inner());
         let key = Self::make_key(target_id, kind);
         let mut map = self.load_map()?;
         map.remove(&key);
@@ -429,7 +446,8 @@ mod tests {
     #[test]
     fn file_secret_store_concurrent_writes_and_reads_are_atomic() {
         let tmp = TempDir::new().expect("tempdir");
-        let store = FileSecretStore::new(tmp.path().join("secrets.hex"));
+        let path = tmp.path().join("secrets.hex");
+        let store = FileSecretStore::new(&path);
         let keep_id = DestinationId::parse("aaaaaaaa").expect("id1");
         let churn_id = DestinationId::parse("bbbbbbbb").expect("id2");
         let keep_val = SecretValue::from_str_secret("keep-secret-value".to_string());
@@ -439,19 +457,21 @@ mod tests {
             .expect("seed keep");
 
         std::thread::scope(|scope| {
-            let s1 = store.clone();
+            let p1 = path.clone();
             let k1 = keep_id.clone();
             let v1 = keep_val.clone();
             scope.spawn(move || {
+                let s1 = FileSecretStore::new(p1);
                 for _ in 0..40 {
                     s1.set_secret(&k1, &SecretKind::Repo, &v1)
                         .expect("writer 1 set");
                 }
             });
-            let s2 = store.clone();
+            let p2 = path.clone();
             let c2 = churn_id.clone();
             let v2 = churn_val.clone();
             scope.spawn(move || {
+                let s2 = FileSecretStore::new(p2);
                 for _ in 0..40 {
                     s2.set_secret(&c2, &SecretKind::Repo, &v2)
                         .expect("writer 2 set");
@@ -459,10 +479,11 @@ mod tests {
                         .expect("writer 2 delete");
                 }
             });
-            let s3 = store.clone();
+            let p3 = path.clone();
             let k3 = keep_id.clone();
             let v3 = keep_val.clone();
             scope.spawn(move || {
+                let s3 = FileSecretStore::new(p3);
                 for _ in 0..80 {
                     let got = s3.get_secret(&k3, &SecretKind::Repo).expect("reader get");
                     assert_eq!(got, Some(v3.clone()));

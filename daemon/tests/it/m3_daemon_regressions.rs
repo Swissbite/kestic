@@ -482,33 +482,49 @@ fn m3_mid_run_network_drop_is_pending_not_permanent_error() {
     );
 }
 
-fn check_m3_pause_overflow_returns_invalid_input_without_panic(rig: &M3Rig) {
-    let client = &rig.daemon.client;
-    let bid_str = rig.add_backup("PauseBk", |_| {}).backup_id_str;
+#[test]
+fn m3_pause_overflow_returns_invalid_input_without_panic() {
+    run_isolated_test(
+        "m3_pause_overflow_returns_invalid_input_without_panic",
+        "KESTIC_M3_REG_PAUSE_INNER",
+        |root| {
+            let _sni_conn = start_fake_sni_watcher();
+            let rig = M3Rig::start(
+                root,
+                &latest_variant(),
+                "M3RegPause",
+                datetime!(2026-12-01 10:00:00 UTC),
+                |o| {
+                    o.enable_monitors = false;
+                    o.enable_scheduler = false;
+                },
+            );
+            let client = &rig.daemon.client;
+            let bid_str = rig.add_backup("PauseBk", |_| {}).backup_id_str;
 
-    let err_global_max = client
-        .pause_global(&PauseDuration::Hours { hours: u32::MAX })
-        .expect_err("PauseGlobal(u32::MAX) must fail cleanly");
-    assert_dbus_error_name(&err_global_max, "net.daester.Kestic.Error.InvalidInput");
+            let err_global_max = client
+                .pause_global(&PauseDuration::Hours { hours: u32::MAX })
+                .expect_err("PauseGlobal(u32::MAX) must fail cleanly");
+            assert_dbus_error_name(&err_global_max, "net.daester.Kestic.Error.InvalidInput");
 
-    let err_global_zero = client
-        .pause_global(&PauseDuration::Hours { hours: 0 })
-        .expect_err("PauseGlobal(0h) must fail cleanly");
-    assert_dbus_error_name(&err_global_zero, "net.daester.Kestic.Error.InvalidInput");
+            let err_global_zero = client
+                .pause_global(&PauseDuration::Hours { hours: 0 })
+                .expect_err("PauseGlobal(0h) must fail cleanly");
+            assert_dbus_error_name(&err_global_zero, "net.daester.Kestic.Error.InvalidInput");
 
-    let err_backup_max = client
-        .pause_backup(&bid_str, &PauseDuration::Hours { hours: u32::MAX })
-        .expect_err("PauseBackup(u32::MAX) must fail cleanly");
-    assert_dbus_error_name(&err_backup_max, "net.daester.Kestic.Error.InvalidInput");
+            let err_backup_max = client
+                .pause_backup(&bid_str, &PauseDuration::Hours { hours: u32::MAX })
+                .expect_err("PauseBackup(u32::MAX) must fail cleanly");
+            assert_dbus_error_name(&err_backup_max, "net.daester.Kestic.Error.InvalidInput");
 
-    let state = client
-        .get_state()
-        .expect("daemon remains alive after invalid pause");
-    assert!(!state.overall.paused);
-    rig.daemon
-        .client
-        .remove_backup(&bid_str)
-        .expect("cleanup PauseBk");
+            let state = client
+                .get_state()
+                .expect("daemon remains alive after invalid pause");
+            assert!(!state.overall.paused);
+
+            rig.daemon.stop();
+        },
+    );
 }
 
 #[test]
@@ -1877,7 +1893,6 @@ fn m3_s04_state_dtos_carry_stable_codes() {
                     o.enable_monitors = false;
                 },
             );
-            check_m3_pause_overflow_returns_invalid_input_without_panic(&rig);
             let client = &rig.daemon.client;
             let clock = &rig.clock;
 

@@ -167,13 +167,15 @@ fn run_isolated(
     planted: &[String],
     body: impl FnOnce(&Path),
 ) {
-    if env::var_os(inner_env).as_deref() == Some("1".as_ref()) {
+    static IN_PROCESS_USED: AtomicBool = AtomicBool::new(false);
+    if env::var_os(inner_env).as_deref() == Some("1".as_ref())
+        && !IN_PROCESS_USED.load(Ordering::SeqCst)
+    {
         let root = PathBuf::from(env::var_os("KESTIC_TEST_ROOT").expect("KESTIC_TEST_ROOT set"));
         body(&root);
         return;
     }
 
-    static IN_PROCESS_USED: AtomicBool = AtomicBool::new(false);
     let dirs = gui::IsolatedEnv::create(inner_env, None);
     let dbus = PrivateDbusGuard::start();
     let env_vars =
