@@ -97,7 +97,7 @@ pub fn restic_cache_dir(root: &Path) -> PathBuf {
     dir
 }
 
-fn write_secret_get_helper(dir: &Path, secrets_hex_path: &Path) -> PathBuf {
+pub fn write_secret_get_helper(dir: &Path, secrets_hex_path: &Path) -> PathBuf {
     let script_path = dir.join("kestic-helper");
     let script = format!(
         r#"#!/usr/bin/env python3
@@ -120,7 +120,14 @@ sys.exit(1)
 "#,
         path = secrets_hex_path.to_string_lossy()
     );
-    tools::write_executable(&script_path, &script);
+    if std::fs::read_to_string(&script_path).is_ok_and(|existing| existing == script) {
+        return script_path;
+    }
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    let tmp = dir.join(format!("kestic-helper.{}.{n}", std::process::id()));
+    tools::write_executable(&tmp, &script);
+    std::fs::rename(&tmp, &script_path).expect("install kestic-helper");
     script_path
 }
 

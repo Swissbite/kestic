@@ -264,7 +264,17 @@ inline bool press_until(QWindow* window, int key, const std::function<bool()>& p
 inline bool tab_to(QWindow* window, const std::function<bool()>& pred, int max_tabs = 16) {
     for (int i = 0; i < max_tabs; ++i) {
         if (pred()) return true;
-        send_key(window, Qt::Key_Tab);
+        press_tab(window);
+        if (wait_until(pred, 120)) return true;
+    }
+    return pred();
+}
+
+// Presses Shift+Tab up to `max_tabs` times until `pred` holds; returns its final value.
+inline bool backtab_to(QWindow* window, const std::function<bool()>& pred, int max_tabs = 16) {
+    for (int i = 0; i < max_tabs; ++i) {
+        if (pred()) return true;
+        send_key(window, Qt::Key_Backtab, Qt::ShiftModifier);
         if (wait_until(pred, 120)) return true;
     }
     return pred();

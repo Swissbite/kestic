@@ -8,9 +8,13 @@ use crate::model::{DestinationId, ModelError};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fmt;
-use std::fs;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{
+    Arc, Mutex, OnceLock,
+    atomic::{AtomicUsize, Ordering},
+};
 
 /// Typed kind of a secret stored for a destination in the password store.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -237,6 +241,19 @@ impl FileSecretStore {
         Self { path: path.into() }
     }
 
+    fn path_lock(&self) -> Arc<Mutex<()>> {
+        static LOCKS: OnceLock<Mutex<BTreeMap<PathBuf, Arc<Mutex<()>>>>> = OnceLock::new();
+        let key = self
+            .path
+            .parent()
+            .and_then(|p| fs::canonicalize(p).ok())
+            .and_then(|p| self.path.file_name().map(|n| p.join(n)))
+            .unwrap_or_else(|| self.path.clone());
+        let map = LOCKS.get_or_init(|| Mutex::new(BTreeMap::new()));
+        let mut guard = map.lock().unwrap_or_else(|err| err.into_inner());
+        Arc::clone(guard.entry(key).or_insert_with(|| Arc::new(Mutex::new(()))))
+    }
+
     fn load_map(&self) -> Result<BTreeMap<String, Vec<u8>>, SecretError> {
         if !self.path.exists() {
             return Ok(BTreeMap::new());
@@ -270,14 +287,33 @@ impl FileSecretStore {
             content.push_str(&encode_hex(val));
             content.push('\n');
         }
-        fs::write(&self.path, content)
-            .map_err(|err| SecretError::Io(format!("write {}: {err}", self.path.display())))?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&self.path, fs::Permissions::from_mode(0o600))
-                .map_err(|err| SecretError::Io(format!("chmod {}: {err}", self.path.display())))?;
-        }
+        let file_name = self
+            .path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("secrets.hex");
+        static NEXT_TMP: AtomicUsize = AtomicUsize::new(0);
+        let seq = NEXT_TMP.fetch_add(1, Ordering::Relaxed);
+        let tmp_name = format!(".{file_name}.tmp.{}.{seq}", std::process::id());
+        let tmp_path = match self.path.parent() {
+            Some(parent) => parent.join(tmp_name),
+            None => PathBuf::from(tmp_name),
+        };
+        let mut file = {
+            let mut opts = OpenOptions::new();
+            opts.create_new(true).write(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                opts.mode(0o600);
+            }
+            opts.open(&tmp_path)
+                .map_err(|err| SecretError::Io(format!("create {}: {err}", tmp_path.display())))?
+        };
+        file.write_all(content.as_bytes())
+            .map_err(|err| SecretError::Io(format!("write {}: {err}", tmp_path.display())))?;
+        fs::rename(&tmp_path, &self.path)
+            .map_err(|err| SecretError::Io(format!("rename {}: {err}", self.path.display())))?;
         Ok(())
     }
 
@@ -293,6 +329,8 @@ impl SecretStore for FileSecretStore {
         kind: &SecretKind,
         value: &SecretValue,
     ) -> Result<(), SecretError> {
+        let lock = self.path_lock();
+        let _guard = lock.lock().unwrap_or_else(|err| err.into_inner());
         let key = Self::make_key(target_id, kind);
         let mut map = self.load_map()?;
         map.insert(key, value.as_bytes().to_vec());
@@ -314,6 +352,8 @@ impl SecretStore for FileSecretStore {
         target_id: &DestinationId,
         kind: &SecretKind,
     ) -> Result<(), SecretError> {
+        let lock = self.path_lock();
+        let _guard = lock.lock().unwrap_or_else(|err| err.into_inner());
         let key = Self::make_key(target_id, kind);
         let mut map = self.load_map()?;
         map.remove(&key);
@@ -399,6 +439,68 @@ mod tests {
             file_store
                 .get_secret(&dest, &SecretKind::Repo)
                 .expect("get"),
+            None
+        );
+    }
+
+    #[test]
+    fn file_secret_store_concurrent_writes_and_reads_are_atomic() {
+        let tmp = TempDir::new().expect("tempdir");
+        let path = tmp.path().join("secrets.hex");
+        let store = FileSecretStore::new(&path);
+        let keep_id = DestinationId::parse("aaaaaaaa").expect("id1");
+        let churn_id = DestinationId::parse("bbbbbbbb").expect("id2");
+        let keep_val = SecretValue::from_str_secret("keep-secret-value".to_string());
+        let churn_val = SecretValue::from_str_secret("churn-secret-value".to_string());
+        store
+            .set_secret(&keep_id, &SecretKind::Repo, &keep_val)
+            .expect("seed keep");
+
+        std::thread::scope(|scope| {
+            let p1 = path.clone();
+            let k1 = keep_id.clone();
+            let v1 = keep_val.clone();
+            scope.spawn(move || {
+                let s1 = FileSecretStore::new(p1);
+                for _ in 0..40 {
+                    s1.set_secret(&k1, &SecretKind::Repo, &v1)
+                        .expect("writer 1 set");
+                }
+            });
+            let p2 = path.clone();
+            let c2 = churn_id.clone();
+            let v2 = churn_val.clone();
+            scope.spawn(move || {
+                let s2 = FileSecretStore::new(p2);
+                for _ in 0..40 {
+                    s2.set_secret(&c2, &SecretKind::Repo, &v2)
+                        .expect("writer 2 set");
+                    s2.delete_secret(&c2, &SecretKind::Repo)
+                        .expect("writer 2 delete");
+                }
+            });
+            let p3 = path.clone();
+            let k3 = keep_id.clone();
+            let v3 = keep_val.clone();
+            scope.spawn(move || {
+                let s3 = FileSecretStore::new(p3);
+                for _ in 0..80 {
+                    let got = s3.get_secret(&k3, &SecretKind::Repo).expect("reader get");
+                    assert_eq!(got, Some(v3.clone()));
+                }
+            });
+        });
+
+        assert_eq!(
+            store
+                .get_secret(&keep_id, &SecretKind::Repo)
+                .expect("final keep"),
+            Some(keep_val)
+        );
+        assert_eq!(
+            store
+                .get_secret(&churn_id, &SecretKind::Repo)
+                .expect("final churn"),
             None
         );
     }

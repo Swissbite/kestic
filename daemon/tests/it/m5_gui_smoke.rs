@@ -55,6 +55,23 @@ fn run_m5_gui_smoke(
     .run_with_env(scenario, layout, lang, screenshot_rel, &[], extra_env);
 }
 
+fn run_m5_gui_smoke_ephemeral(
+    root: &Path,
+    scenario: &str,
+    layout: &str,
+    lang: &str,
+    extra_env: &[(&str, &str)],
+) {
+    let iso = kestic_test_support::gui::IsolatedEnv::adopt(root);
+    let dbus_addr = std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
+    kestic_test_support::gui::SmokeContext {
+        kestic_bin: &common::find_kestic_binary(),
+        iso: &iso,
+        dbus_addr: &dbus_addr,
+    }
+    .run_ephemeral_with_env(scenario, layout, lang, &[], extra_env);
+}
+
 /// A program directory holding only a stand-in for `ssh`, and a daemon that searches it.
 fn start_with_ssh_only(root: &Path) -> (M3Rig, StdFakes, PathBuf) {
     start_with_ssh_only_and(root, |_| {})
@@ -92,23 +109,25 @@ fn ready(types: &[DestinationTypeDto], kind: DestinationTypeCode) -> bool {
         .ready
 }
 
-/// AC-M5-04-1 and AC-M5-04-3 (GUI smoke): with `ssh` and without `rclone` in the daemon's
-/// `PATH`, `ListDestinationTypes` reports (a) SFTP ready and (b) rclone needing installation;
-/// the wizard shows (a) the ready cards under «Ready», (b) rclone under «Needs Installation» and
-/// (c) the ready cards first; the opened rclone entry shows (AC-M5-04-3 a) the package `rclone`,
-/// (b) no «Open in Discover», as rclone has no AppStream component, and (c)
-/// `sudo apt install rclone`.
-/// The C++ scenario checks each part; screenshots in English and German, wide and narrow.
+/// Consolidated M5-S02/S03/S04 destination wizard types and forms suite on one shared
+/// `start_with_ssh_only` daemon:
+/// - AC-M5-04-1 & AC-M5-04-3: `ListDestinationTypes` reports SFTP ready and rclone needing
+///   installation; wizard shows ready cards first and rclone install help (`rclone`, no Discover,
+///   `sudo apt install rclone`). Keeps `m5-destination-types-wide-en.png` (`packaging/screenshots.tsv`).
+/// - AC-M5-04-4: «Check Again» finds `rclone` added later. Keeps `m5-destination-types-check-again`
+///   light + dark wide/en (`site/src/screenshots.ts`).
+/// - AC-M5-02-3: S3 form against `rclone serve s3` (wrong key action, missing bucket, nothing saved).
+/// - AC-M5-03-1/4/7/8: generic Cloud Storage form (B2, reserved vars, missing credentials).
+/// - M5-S03 rclone card: opens generic form asking for rclone remote only.
 #[test]
-fn ac_m5_04_1_and_3_wizard_lists_ready_types_first_and_install_help() {
+fn ac_m5_02_03_04_destination_wizard_types_and_forms() {
     run_isolated_test(
-        "ac_m5_04_1_and_3_wizard_lists_ready_types_first_and_install_help",
+        "ac_m5_02_03_04_destination_wizard_types_and_forms",
         "KESTIC_M5_GUI_TYPES_INNER",
         |root| {
-            let (rig, _fakes, _programs) = start_with_ssh_only(root);
-            let types = rig
-                .daemon
-                .client
+            let (rig, _fakes, programs) = start_with_ssh_only(root);
+            let client = &rig.daemon.client;
+            let types = client
                 .list_destination_types()
                 .expect("ListDestinationTypes");
             // (a)
@@ -121,41 +140,26 @@ fn ac_m5_04_1_and_3_wizard_lists_ready_types_first_and_install_help() {
                 !ready(&types, DestinationTypeCode::Rclone),
                 "(b) rclone needs installation over D-Bus"
             );
-            for (layout, lang) in [("wide", "en"), ("wide", "de"), ("narrow", "en")] {
-                run_m5_gui_smoke(
-                    root,
-                    "m5-destination-types",
-                    layout,
-                    lang,
-                    &smoke_artifact("destination-types", layout, lang),
-                    &[],
-                );
-            }
-            rig.daemon.stop();
-        },
-    );
-}
-
-/// AC-M5-04-4: rclone put into the daemon's `PATH` afterwards; (a) the next
-/// `ListDestinationTypes` reports it ready, and in the wizard «Check Again» moves the open
-/// rclone entry under «Ready».
-#[test]
-fn ac_m5_04_4_check_again_finds_rclone_added_later() {
-    run_isolated_test(
-        "ac_m5_04_4_check_again_finds_rclone_added_later",
-        "KESTIC_M5_GUI_CHECK_AGAIN_INNER",
-        |root| {
-            let (rig, _fakes, programs) = start_with_ssh_only(root);
-            let client = &rig.daemon.client;
-            assert!(
-                !ready(
-                    &client.list_destination_types().expect("list"),
-                    DestinationTypeCode::Rclone
-                ),
-                "precondition: rclone missing"
+            run_m5_gui_smoke(
+                root,
+                "m5-destination-types",
+                "wide",
+                "en",
+                &smoke_artifact("destination-types", "wide", "en"),
+                &[],
             );
+            run_m5_gui_smoke(
+                root,
+                "m5-destination-types",
+                "wide",
+                "de",
+                &smoke_artifact("destination-types", "wide", "de"),
+                &[],
+            );
+            run_m5_gui_smoke_ephemeral(root, "m5-destination-types", "narrow", "en", &[]);
+
+            // AC-M5-04-4: Check Again finds rclone added later
             write_executable(&programs.join("rclone"), "#!/bin/sh\nexit 0\n");
-            // (a) over D-Bus
             assert!(
                 ready(
                     &client.list_destination_types().expect("list again"),
@@ -163,10 +167,13 @@ fn ac_m5_04_4_check_again_finds_rclone_added_later() {
                 ),
                 "(a) rclone ready on the next call"
             );
-
             fs::remove_file(programs.join("rclone")).expect("remove rclone again");
             let program_dir = programs.to_str().expect("utf-8 path");
-            for (lang, dark) in [("en", false), ("de", false), ("en", true)] {
+            for (lang, dark, persistent) in [
+                ("en", false, true),
+                ("de", false, false),
+                ("en", true, true),
+            ] {
                 let cfg_dir = IsolatedEnv::adopt(root).cfg;
                 set_dark_theme(&cfg_dir, dark);
                 let shot = if dark {
@@ -178,14 +185,24 @@ fn ac_m5_04_4_check_again_finds_rclone_added_later() {
                 if dark {
                     env.push(DARK_ICON_THEME_ENV);
                 }
-                run_m5_gui_smoke(
-                    root,
-                    "m5-destination-types-check-again",
-                    "wide",
-                    lang,
-                    &smoke_artifact(shot, "wide", lang),
-                    &env,
-                );
+                if persistent {
+                    run_m5_gui_smoke(
+                        root,
+                        "m5-destination-types-check-again",
+                        "wide",
+                        lang,
+                        &smoke_artifact(shot, "wide", lang),
+                        &env,
+                    );
+                } else {
+                    run_m5_gui_smoke_ephemeral(
+                        root,
+                        "m5-destination-types-check-again",
+                        "wide",
+                        lang,
+                        &env,
+                    );
+                }
                 set_dark_theme(&cfg_dir, false);
                 if dark {
                     assert_smoke_png(
@@ -195,6 +212,59 @@ fn ac_m5_04_4_check_again_finds_rclone_added_later() {
                 }
                 fs::remove_file(programs.join("rclone")).expect("the scenario wrote rclone");
             }
+
+            // M5-S02: S3 form against rclone serve s3
+            let server = S3ServerGuard::start(&root.join("s3-data"), "other");
+            let s3_env = [
+                ("KESTIC_SMOKE_S3_ENDPOINT", server.endpoint.as_str()),
+                ("KESTIC_SMOKE_S3_ACCESS_KEY", server.access_key.as_str()),
+                ("KESTIC_SMOKE_S3_SECRET_KEY", server.secret_key.as_str()),
+            ];
+            run_m5_gui_smoke(
+                root,
+                "m5-s3-form",
+                "wide",
+                "en",
+                &smoke_artifact("s3-form-wrong-key", "wide", "en"),
+                &s3_env,
+            );
+            for (layout, lang) in [("wide", "de"), ("narrow", "en")] {
+                run_m5_gui_smoke_ephemeral(root, "m5-s3-form", layout, lang, &s3_env);
+            }
+
+            // M5-S03: Generic Cloud Storage form
+            run_m5_gui_smoke(
+                root,
+                "m5-generic-form",
+                "wide",
+                "en",
+                &smoke_artifact("generic-form", "wide", "en"),
+                &[],
+            );
+            for (layout, lang) in [("wide", "de"), ("narrow", "en")] {
+                run_m5_gui_smoke_ephemeral(root, "m5-generic-form", layout, lang, &[]);
+            }
+
+            // M5-S03: rclone form with rclone present
+            write_executable(&programs.join("rclone"), "#!/bin/sh\nexit 0\n");
+            run_m5_gui_smoke(
+                root,
+                "m5-rclone-form",
+                "wide",
+                "en",
+                &smoke_artifact("rclone-form", "wide", "en"),
+                &[],
+            );
+            for (layout, lang) in [("wide", "de"), ("narrow", "en")] {
+                run_m5_gui_smoke_ephemeral(root, "m5-rclone-form", layout, lang, &[]);
+            }
+
+            let state = client.get_state().expect("GetState");
+            assert!(
+                state.destinations.is_empty(),
+                "wizard form checks must save no destinations: {:?}",
+                state.destinations
+            );
             rig.daemon.stop();
         },
     );
@@ -227,15 +297,16 @@ fn m5_05_1_gui_drive_type_offers_the_removable_drive() {
                 });
             }
             let (rig, _fakes, _programs) = start_with_ssh_only(root);
-            for (layout, lang) in [("wide", "en"), ("wide", "de"), ("narrow", "en")] {
-                run_m5_gui_smoke(
-                    root,
-                    "m5-drive-list",
-                    layout,
-                    lang,
-                    &smoke_artifact("drive-list", layout, lang),
-                    &[],
-                );
+            run_m5_gui_smoke(
+                root,
+                "m5-drive-list",
+                "wide",
+                "en",
+                &smoke_artifact("drive-list", "wide", "en"),
+                &[],
+            );
+            for (layout, lang) in [("wide", "de"), ("narrow", "en")] {
+                run_m5_gui_smoke_ephemeral(root, "m5-drive-list", layout, lang, &[]);
             }
             rig.daemon.stop();
         },
@@ -269,14 +340,7 @@ fn ac_m4_01_7_drive_list_is_one_tab_stop() {
                 });
             }
             let (rig, _fakes, _programs) = start_with_ssh_only(root);
-            run_m5_gui_smoke(
-                root,
-                "m5-drive-list-keys",
-                "wide",
-                "en",
-                &smoke_artifact("drive-list-keys", "wide", "en"),
-                &[],
-            );
+            run_m5_gui_smoke_ephemeral(root, "m5-drive-list-keys", "wide", "en", &[]);
             rig.daemon.stop();
         },
     );
@@ -332,101 +396,6 @@ fn m5_05_2_gui_cifs_warning_needs_confirmation() {
     );
 }
 
-/// M5-S02 (GUI part of `AC-M5-02-3`; D-Bus in `m5_s02_s3`): the card «Cloud Storage» offers
-/// «S3-Compatible Storage» and opens the S3 form; against `rclone serve s3` a wrong secret key
-/// (a) shows what to do and the action «Check Keys», and the right key passes the test and names
-/// the bucket that does not exist yet. (b) No destination is saved by the tests. Screenshots of
-/// the path hint, the failed test and the missing bucket in English and German, wide and narrow.
-#[test]
-fn m5_02_3_gui_s3_form_wrong_secret_key_shows_action() {
-    run_isolated_test(
-        "m5_02_3_gui_s3_form_wrong_secret_key_shows_action",
-        "KESTIC_M5_GUI_S3_INNER",
-        |root| {
-            let (rig, _fakes, _programs) = start_with_ssh_only(root);
-            // The buckets `kestic-en` and `kestic-de` of the scenario do not exist yet.
-            let server = S3ServerGuard::start(&root.join("s3-data"), "other");
-            for (layout, lang) in [("wide", "en"), ("wide", "de"), ("narrow", "en")] {
-                run_m5_gui_smoke(
-                    root,
-                    "m5-s3-form",
-                    layout,
-                    lang,
-                    &smoke_artifact("s3-form-wrong-key", layout, lang),
-                    &[
-                        ("KESTIC_SMOKE_S3_ENDPOINT", &server.endpoint),
-                        ("KESTIC_SMOKE_S3_ACCESS_KEY", &server.access_key),
-                        ("KESTIC_SMOKE_S3_SECRET_KEY", &server.secret_key),
-                    ],
-                );
-            }
-            // (b)
-            let state = rig.daemon.client.get_state().expect("GetState");
-            assert!(
-                state.destinations.is_empty(),
-                "(b) {:?}",
-                state.destinations
-            );
-            rig.daemon.stop();
-        },
-    );
-}
-
-/// M5-S03 (GUI parts of AC-M5-03-1 (c), AC-M5-03-4, AC-M5-03-7 (b) and AC-M5-03-8 (a)): «Cloud
-/// Storage» offers B2, Azure, Google Cloud and Swift; B2 opens the generic form with `b2:`; an
-/// unknown scheme, a reserved variable and an `azure:` or `gs:` URL without a credential variable
-/// keep «Test Connection» locked with `core`'s message; «Geheim» starts as the name suggests and
-/// can be switched. No destination is saved. Screenshots of the filled form, of the refused
-/// variable and of the missing credential variable in English and German, wide and narrow.
-#[test]
-fn m5_03_gui_generic_form() {
-    run_isolated_test(
-        "m5_03_gui_generic_form",
-        "KESTIC_M5_GUI_GENERIC_INNER",
-        |root| {
-            let (rig, _fakes, _programs) = start_with_ssh_only(root);
-            for (layout, lang) in [("wide", "en"), ("wide", "de"), ("narrow", "en")] {
-                run_m5_gui_smoke(
-                    root,
-                    "m5-generic-form",
-                    layout,
-                    lang,
-                    &smoke_artifact("generic-form", layout, lang),
-                    &[],
-                );
-            }
-            let state = rig.daemon.client.get_state().expect("GetState");
-            assert!(state.destinations.is_empty(), "no destination saved");
-            rig.daemon.stop();
-        },
-    );
-}
-
-/// M5-S03 (GUI): with `rclone` installed, the rclone card opens the generic form asking for the
-/// rclone remote only. Screenshots in English and German, wide and narrow.
-#[test]
-fn m5_03_gui_rclone_form() {
-    run_isolated_test(
-        "m5_03_gui_rclone_form",
-        "KESTIC_M5_GUI_RCLONE_INNER",
-        |root| {
-            let (rig, _fakes, programs) = start_with_ssh_only(root);
-            write_executable(&programs.join("rclone"), "#!/bin/sh\nexit 0\n");
-            for (layout, lang) in [("wide", "en"), ("wide", "de"), ("narrow", "en")] {
-                run_m5_gui_smoke(
-                    root,
-                    "m5-rclone-form",
-                    layout,
-                    lang,
-                    &smoke_artifact("rclone-form", layout, lang),
-                    &[],
-                );
-            }
-            rig.daemon.stop();
-        },
-    );
-}
-
 /// M5-S01 (GUI parts of AC-M5-01-1 and AC-M5-01-4 (a)): the SFTP form with host, port, user,
 /// path and the hint on the SSH key and the ssh-agent; the connection test against an unknown
 /// server asks with key type and SHA256 fingerprint, and «Trust Server» lets the test pass. The
@@ -460,22 +429,31 @@ fn m5_01_gui_sftp_form_asks_to_trust_an_unknown_server() {
                 .unwrap_or_default()
                 .to_string();
             let port = server.port.to_string();
-            for (layout, lang) in [("wide", "en"), ("wide", "de"), ("narrow", "en")] {
+            for (layout, lang, persistent) in [
+                ("wide", "en", true),
+                ("wide", "de", false),
+                ("narrow", "en", false),
+            ] {
                 let _ = fs::remove_file(&paths.kestic);
                 let repo = root.join(format!("sftp-repo-{layout}-{lang}"));
-                run_m5_gui_smoke(
-                    root,
-                    "m5-sftp-form",
-                    layout,
-                    lang,
-                    &smoke_artifact("sftp-form", layout, lang),
-                    &[
-                        ("KESTIC_SMOKE_SFTP_PORT", &port),
-                        ("KESTIC_SMOKE_SFTP_USER", &server.user),
-                        ("KESTIC_SMOKE_SFTP_PATH", &repo.to_string_lossy()),
-                        ("KESTIC_SMOKE_SFTP_FINGERPRINT", &fingerprint),
-                    ],
-                );
+                let sftp_env = [
+                    ("KESTIC_SMOKE_SFTP_PORT", port.as_str()),
+                    ("KESTIC_SMOKE_SFTP_USER", server.user.as_str()),
+                    ("KESTIC_SMOKE_SFTP_PATH", &repo.to_string_lossy()),
+                    ("KESTIC_SMOKE_SFTP_FINGERPRINT", fingerprint.as_str()),
+                ];
+                if persistent {
+                    run_m5_gui_smoke(
+                        root,
+                        "m5-sftp-form",
+                        layout,
+                        lang,
+                        &smoke_artifact("sftp-form", layout, lang),
+                        &sftp_env,
+                    );
+                } else {
+                    run_m5_gui_smoke_ephemeral(root, "m5-sftp-form", layout, lang, &sftp_env);
+                }
                 assert_eq!(
                     fs::read_to_string(&paths.kestic).expect("trusted key written"),
                     format!("{}\n", server.known_hosts_line()),
@@ -522,19 +500,34 @@ fn ac_m5_05_7_gui_other_repository_message_and_add_as_new() {
                 .output()
                 .expect("restic init");
             assert!(out.status.success(), "restic init: {out:?}");
-            for (layout, lang) in [("wide", "en"), ("wide", "de"), ("narrow", "en")] {
-                run_m5_gui_smoke(
-                    root,
-                    "m5-edit-other-repository",
-                    layout,
-                    lang,
-                    &smoke_artifact("edit-other-repository", layout, lang),
-                    &[
-                        ("KESTIC_SMOKE_DEST_ID", dest.id.as_str()),
-                        ("KESTIC_SMOKE_DEST_NAME", &dest.name),
-                        ("KESTIC_SMOKE_OTHER_PATH", &other.to_string_lossy()),
-                    ],
-                );
+            for (layout, lang, persistent) in [
+                ("wide", "en", true),
+                ("wide", "de", false),
+                ("narrow", "en", false),
+            ] {
+                let edit_env = [
+                    ("KESTIC_SMOKE_DEST_ID", dest.id.as_str()),
+                    ("KESTIC_SMOKE_DEST_NAME", dest.name.as_str()),
+                    ("KESTIC_SMOKE_OTHER_PATH", &other.to_string_lossy()),
+                ];
+                if persistent {
+                    run_m5_gui_smoke(
+                        root,
+                        "m5-edit-other-repository",
+                        layout,
+                        lang,
+                        &smoke_artifact("edit-other-repository", layout, lang),
+                        &edit_env,
+                    );
+                } else {
+                    run_m5_gui_smoke_ephemeral(
+                        root,
+                        "m5-edit-other-repository",
+                        layout,
+                        lang,
+                        &edit_env,
+                    );
+                }
             }
             let config =
                 kestic_test_support::config::load_config(&rig.daemon.config_path).expect("config");
@@ -607,14 +600,13 @@ fn start_with_old_system_restic(root: &Path) -> M3Rig {
 
 /// Runs `m5-restic-install-error` with a click on `button`, in English and German; each run
 /// expects the text of its language.
-fn run_install_error(root: &Path, name: &str, button: &str, texts: [(&str, &str); 2]) {
+fn run_install_error(root: &Path, button: &str, texts: [(&str, &str); 2]) {
     for (lang, expected) in texts {
-        run_m5_gui_smoke(
+        run_m5_gui_smoke_ephemeral(
             root,
             "m5-restic-install-error",
             "wide",
             lang,
-            &smoke_artifact(name, "wide", lang),
             &[
                 ("KESTIC_SMOKE_RESTIC_BUTTON", button),
                 ("KESTIC_SMOKE_EXPECT_ERROR", expected),
@@ -623,46 +615,73 @@ fn run_install_error(root: &Path, name: &str, button: &str, texts: [(&str, &str)
     }
 }
 
-/// AC-M5-06-12 (b): system restic 0.16.4 and no app-managed restic; the window offers (b1)
-/// «Download restic…» in the blocking bar and (b2) «Download restic» in the restic section of
-/// the settings (the C++ scenario checks each); the release server was not asked (precondition
-/// (a) holds while the GUI shows the offer). Screenshots in English and German, wide and narrow.
+/// Consolidated AC-M5-06-12 (b) and AC-M5-07-3 on one shared `start_with_old_system_restic`
+/// daemon:
+/// - AC-M5-06-12 (b): system restic 0.16.4 offers «Download restic…» in the blocking bar and
+///   «Download restic» in settings without touching the release server.
+/// - AC-M5-07-3: «Automatic» with 0.16.4 explains why 0.18.0 is needed and offers «Download restic».
 #[test]
-fn ac_m5_06_12_b_gui_offers_download() {
+fn ac_m5_06_12_b_and_07_3_restic_download_offer_and_too_old() {
     run_isolated_test_with_system_programs(
-        "ac_m5_06_12_b_gui_offers_download",
+        "ac_m5_06_12_b_and_07_3_restic_download_offer_and_too_old",
         "KESTIC_M5_GUI_RESTIC_OFFER_INNER",
         |root| {
             let key = TestSigningKey::generate("kestic-test-release");
             let mock = serve(&ReleaseFiles::signed(RELEASE, &key), &key, Vec::new());
             let rig = start_with_old_system_restic(root);
-            for (layout, lang) in [("wide", "en"), ("wide", "de"), ("narrow", "en")] {
-                // The GUI runs in this crate's folder: the path must be absolute.
-                let settings_shot = if layout == "wide" {
-                    workspace_root()
-                        .join(smoke_artifact(
-                            "restic-download-offer-settings",
-                            layout,
-                            lang,
-                        ))
-                        .to_string_lossy()
-                        .into_owned()
+
+            let settings_shot = workspace_root()
+                .join(smoke_artifact(
+                    "restic-download-offer-settings",
+                    "wide",
+                    "en",
+                ))
+                .to_string_lossy()
+                .into_owned();
+            run_m5_gui_smoke(
+                root,
+                "m5-restic-download-offer",
+                "wide",
+                "en",
+                &smoke_artifact("restic-download-offer", "wide", "en"),
+                &[("KESTIC_SMOKE_SETTINGS_SHOT", &settings_shot)],
+            );
+            for (layout, lang) in [("wide", "de"), ("narrow", "en")] {
+                let eph_settings_shot = if layout == "wide" {
+                    let p = root.join(format!(
+                        "ephemeral-shots/m5-restic-download-offer-settings-{layout}-{lang}.png"
+                    ));
+                    fs::create_dir_all(p.parent().expect("parent")).expect("mkdir ephemeral-shots");
+                    p.to_string_lossy().into_owned()
                 } else {
                     String::new()
                 };
-                run_m5_gui_smoke(
+                run_m5_gui_smoke_ephemeral(
                     root,
                     "m5-restic-download-offer",
                     layout,
                     lang,
-                    &smoke_artifact("restic-download-offer", layout, lang),
-                    &[("KESTIC_SMOKE_SETTINGS_SHOT", &settings_shot)],
+                    &[("KESTIC_SMOKE_SETTINGS_SHOT", &eph_settings_shot)],
                 );
             }
             assert_eq!(
                 mock.requests(),
                 Vec::<String>::new(),
                 "(a) no release access"
+            );
+
+            run_m5_gui_smoke(
+                root,
+                "m5-restic-too-old",
+                "wide",
+                "en",
+                &smoke_artifact("restic-too-old", "wide", "en"),
+                &[],
+            );
+            run_m5_gui_smoke_ephemeral(root, "m5-restic-too-old", "wide", "de", &[]);
+            assert!(
+                !managed_restic().exists(),
+                "(b) nothing downloaded before a click"
             );
             rig.daemon.stop();
         },
@@ -684,7 +703,6 @@ fn ac_m5_06_4_gui_signature_message() {
             let rig = start_with_old_system_restic(root);
             run_install_error(
                 root,
-                "restic-signature-error",
                 "downloadResticButton",
                 [
                     (
@@ -732,7 +750,6 @@ fn ac_m5_06_5_gui_checksum_message() {
             let rig = start_with_source(root, Some(source.clone()));
             run_install_error(
                 root,
-                "restic-checksum-error",
                 "updateResticButton",
                 [
                     (
@@ -772,7 +789,6 @@ fn ac_m5_06_6_gui_network_message() {
             let before = rig.daemon.client.get_state().expect("state").config;
             run_install_error(
                 root,
-                "restic-network-error",
                 "downloadResticButton",
                 [
                     (
@@ -863,35 +879,6 @@ fn install_managed(version: &str) -> PathBuf {
     fs::create_dir_all(binary.parent().expect("data dir")).expect("data dir");
     replace_executable(&binary, &json_restic(version));
     binary
-}
-
-/// AC-M5-07-3 (GUI smoke): «Automatic», system restic 0.16.4, no app-managed restic; the
-/// restic section (a) explains why 0.18.0 is needed and names 0.16.4 as too old, and (b)
-/// offers «Download restic» (the C++ scenario checks each). Screenshots in English and German.
-#[test]
-fn ac_m5_07_3_gui_explains_minimum_and_offers_download() {
-    run_isolated_test_with_system_programs(
-        "ac_m5_07_3_gui_explains_minimum_and_offers_download",
-        "KESTIC_M5_GUI_RESTIC_TOO_OLD_INNER",
-        |root| {
-            let rig = start_with_old_system_restic(root);
-            for lang in ["en", "de"] {
-                run_m5_gui_smoke(
-                    root,
-                    "m5-restic-too-old",
-                    "wide",
-                    lang,
-                    &smoke_artifact("restic-too-old", "wide", lang),
-                    &[],
-                );
-            }
-            assert!(
-                !managed_restic().exists(),
-                "(b) nothing downloaded before a click"
-            );
-            rig.daemon.stop();
-        },
-    );
 }
 
 /// AC-M5-07-4 (GUI smoke): system restic 0.18.1 and app-managed 0.19.1 under «Automatic»; the
@@ -1015,12 +1002,11 @@ fn ac_m5_07_5_gui_refused_delete_keeps_the_binary() {
             let rig = start_with_source(root, Some(ResticProvider::AppManaged));
             let dir = managed.parent().expect("data dir").to_path_buf();
             fs::set_permissions(&dir, fs::Permissions::from_mode(0o555)).expect("read-only");
-            run_m5_gui_smoke(
+            run_m5_gui_smoke_ephemeral(
                 root,
                 "m5-restic-switch",
                 "wide",
                 "en",
-                &smoke_artifact("restic-switch-refused", "wide", "en"),
                 &[
                     ("KESTIC_SMOKE_SYSTEM_RESTIC", &system.to_string_lossy()),
                     ("KESTIC_SMOKE_EXPECT_REMOVE_FAILURE", "1"),
@@ -1045,14 +1031,7 @@ fn restic_source_dialog_downloads_then_switches() {
             let key = TestSigningKey::generate("kestic-test-release");
             let _mock = serve(&ReleaseFiles::signed(RELEASE, &key), &key, Vec::new());
             let rig = start_with_source(root, None);
-            run_m5_gui_smoke(
-                root,
-                "m5-restic-source-download",
-                "wide",
-                "en",
-                &smoke_artifact("restic-source-download", "wide", "en"),
-                &[],
-            );
+            run_m5_gui_smoke_ephemeral(root, "m5-restic-source-download", "wide", "en", &[]);
             let state = rig.daemon.client.get_state().expect("state");
             assert_eq!(state.config.restic_provider, ResticProvider::AppManaged);
             assert_eq!(

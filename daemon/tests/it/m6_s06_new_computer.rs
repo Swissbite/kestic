@@ -13,13 +13,13 @@ use crate::common;
 
 use common::VersionDependent;
 use common::m3::{
-    LockableSecretStore, M3DaemonOpts, M3Rig, ResticVariant, TickClock, add_local_backup,
+    LockableSecretStore, M3Daemon, M3DaemonOpts, M3Rig, ResticVariant, TickClock, add_local_backup,
     assert_dbus_error_name, dbus_error_kind, latest_variant, restic_repo_cmd, restic_variants_all,
     spawn_m3_daemon,
 };
 use common::m4::small_tree;
 use common::revision::UpdateNow;
-use common::{isolated_secret_store, run_isolated_test};
+use common::{isolated_secret_store, run_isolated_test, run_isolated_test_with_keyring};
 use kestic_core::keys::files::{FlowKind, FlowRecord, KeyRuntimeDir};
 use kestic_core::keys::list::KeyList;
 use kestic_core::keys::password::is_acceptable_password;
@@ -673,9 +673,9 @@ fn ac_m6_06_1_connect_concurrent_same_repo_and_dest_id_races() {
 /// `UpdateDestination` preserves server-owned `read_only` and `password_via_env` flags on
 /// same-repo `"connect"` and resets them to `false` on `"init"`.
 #[test]
-fn ac_m6_06_1_update_destination_and_forged_flag_guards() {
+fn ac_m6_06_1_and_2_wrong_passphrase_and_forged_flag_guards() {
     run_isolated_test(
-        "ac_m6_06_1_update_destination_and_forged_flag_guards",
+        "ac_m6_06_1_and_2_wrong_passphrase_and_forged_flag_guards",
         "KESTIC_M6_06_FLAG_GUARD_INNER",
         |root| {
             let variant = latest_variant();
@@ -687,6 +687,7 @@ fn ac_m6_06_1_update_destination_and_forged_flag_guards() {
                 root,
                 M3DaemonOpts::on_request("FG", &variant.bus_name("S06_FLAG1"), &variant.bin),
             );
+            check_ac_m6_06_2_wrong_passphrase_saves_nothing(&daemon, &repo);
 
             // Recovery connect clears forged `recovery_kit_pending_removal`.
             let repo_rec = work.join("repo-forged-rec");
@@ -872,53 +873,37 @@ fn verify_add_and_connect_id_race(ctx: &AddConnectRaceCtx<'_>) {
 /// AC-M6-06-2: Given a wrong passphrase/password, when connecting via `ConnectDestination`,
 /// then (a) restic exits 12 and D-Bus returns `WrongPassword`, (b) `ServiceErrorCode::WrongPassword`
 /// maps to the «wrong password» text, and (c) neither destination nor secret is saved.
-#[test]
-fn ac_m6_06_2_wrong_passphrase_saves_nothing() {
-    run_isolated_test(
-        "ac_m6_06_2_wrong_passphrase_saves_nothing",
-        "KESTIC_M6_06_2_INNER",
-        |root| {
-            let variant = latest_variant();
-            let work = root.join("work");
-            let repo = work.join("repo");
-            init_repo_with_kit(&variant.bin, &repo, &DAILY_PW, Some(&KIT_PW), &work);
-            let daemon = spawn_m3_daemon(
-                root,
-                M3DaemonOpts::on_request("B2", &variant.bus_name("S06_2"), &variant.bin),
-            );
-            let client = &daemon.client;
-            let dest = local_dest("WrongPwRepo", &repo);
-            let wrong_pw = format!("{}-wrong", strong_password());
+fn check_ac_m6_06_2_wrong_passphrase_saves_nothing(daemon: &M3Daemon, repo: &Path) {
+    let client = &daemon.client;
+    let dest = local_dest("WrongPwRepo", repo);
+    let wrong_pw = format!("{}-wrong", strong_password());
 
-            // (a) Wrong password/passphrase fails with WrongPassword (Exit 12).
-            let err = client
-                .connect_destination(&dest, &wrong_pw, &BackendSecrets::default(), true)
-                .expect_err("(a) wrong passphrase refused");
-            assert_dbus_error_name(&err, "net.daester.Kestic.Error.WrongPassword");
+    // (a) Wrong password/passphrase fails with WrongPassword (Exit 12).
+    let err = client
+        .connect_destination(&dest, &wrong_pw, &BackendSecrets::default(), true)
+        .expect_err("(a) wrong passphrase refused");
+    assert_dbus_error_name(&err, "net.daester.Kestic.Error.WrongPassword");
 
-            // (b) ServiceErrorCode::WrongPassword maps to the wrong-password message.
-            let msg = ServiceErrorCode::WrongPassword.message();
-            assert!(
-                msg.msgid.to_lowercase().contains("password"),
-                "(b) wrong-password message: {}",
-                msg.msgid
-            );
+    // (b) ServiceErrorCode::WrongPassword maps to the wrong-password message.
+    let msg = ServiceErrorCode::WrongPassword.message();
+    assert!(
+        msg.msgid.to_lowercase().contains("password"),
+        "(b) wrong-password message: {}",
+        msg.msgid
+    );
 
-            // (c) Neither destination nor secret was saved.
-            let state = client.get_state().expect("GetState");
-            assert!(
-                state.destinations.is_empty(),
-                "(c) no destination saved in state"
-            );
-            let cfg = load_test_config(&daemon.config_path).expect("config");
-            assert!(cfg.destinations.is_empty(), "(c) no destination in config");
-            assert_eq!(
-                stored_repo_password(dest.id.as_str()),
-                None,
-                "(c) no secret stored"
-            );
-            daemon.stop();
-        },
+    // (c) Neither destination nor secret was saved.
+    let state = client.get_state().expect("GetState");
+    assert!(
+        state.destinations.is_empty(),
+        "(c) no destination saved in state"
+    );
+    let cfg = load_test_config(&daemon.config_path).expect("config");
+    assert!(cfg.destinations.is_empty(), "(c) no destination in config");
+    assert_eq!(
+        stored_repo_password(dest.id.as_str()),
+        None,
+        "(c) no secret stored"
     );
 }
 
@@ -929,7 +914,7 @@ fn ac_m6_06_2_wrong_passphrase_saves_nothing() {
 /// restic 0.18.0 and current.
 #[test]
 fn ac_m6_06_3_recovery_passphrase_adds_new_daily_key_and_never_stores_passphrase() {
-    run_isolated_test(
+    run_isolated_test_with_keyring(
         "ac_m6_06_3_recovery_passphrase_adds_new_daily_key_and_never_stores_passphrase",
         "KESTIC_M6_06_3_INNER",
         |root| {
@@ -2146,7 +2131,7 @@ fn ac_m6_06_7_b_prove_new_daily_key_before_remove() {
 /// `key remove`; a failing SecretStore leaves all old keys untouched and saves nothing.
 #[test]
 fn ac_m6_06_7_c_secret_store_failure_leaves_keys_untouched() {
-    run_isolated_test(
+    run_isolated_test_with_keyring(
         "ac_m6_06_7_c_secret_store_failure_leaves_keys_untouched",
         "KESTIC_M6_06_7C_INNER",
         |root| {

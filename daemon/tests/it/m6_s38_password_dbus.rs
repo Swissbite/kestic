@@ -467,7 +467,7 @@ fn ac_m6_38_3_add_destination_connect_edge_whitespace() {
 /// trims what `kestic secret get` prints).
 #[test]
 fn ac_m6_38_4_dbus_stored_edge_space_loads_and_runs() {
-    common::run_isolated_test(
+    common::run_isolated_test_with_keyring(
         "ac_m6_38_4_dbus_stored_edge_space_loads_and_runs",
         "KESTIC_M6_38_4_INNER",
         |root| {

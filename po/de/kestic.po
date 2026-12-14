@@ -6651,6 +6651,10 @@ msgstr "Ordner konnten nicht geladen werden."
 msgid "Selected for exclusion"
 msgstr "Zum Ausschliessen gewählt"
 
+#: gui/src/shared/ExcludeFolderPickerDialog.qml
+msgid "Contains excluded subfolders"
+msgstr "Enthält ausgeschlossene Unterordner"
+
 #: gui/src/destination/DestinationMaintenancePage.qml
 msgid "Standard (7 daily, 4 weekly, 12 monthly)"
 msgstr "Standard (7 tägliche, 4 wöchentliche, 12 monatliche)"

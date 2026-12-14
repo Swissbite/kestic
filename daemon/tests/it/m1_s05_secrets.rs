@@ -3,7 +3,7 @@
 
 use crate::common;
 
-use common::{find_kestic_binary, run_isolated_test};
+use common::{find_kestic_binary, run_isolated_test_with_keyring};
 use kestic_core::model::DestinationId;
 use kestic_core::secrets::{FileSecretStore, SecretError, SecretKind, SecretStore, SecretValue};
 use kestic_daemon::secrets::SecretServiceStore;
@@ -28,7 +28,7 @@ fn kestic_cmd(args: &[&str]) -> Command {
 /// through `RESTIC_PASSWORD_COMMAND`), against the headless keyring on the private session bus.
 #[test]
 fn ac_m1_05_1_05_2_05_3_05_4_kestic_secret_get_over_isolated_dbus_keyring_and_restic() {
-    run_isolated_test(
+    run_isolated_test_with_keyring(
         "ac_m1_05_1_05_2_05_3_05_4_kestic_secret_get_over_isolated_dbus_keyring_and_restic",
         "KESTIC_M1_S05_SECRET_GET_INNER",
         |root| {
@@ -92,7 +92,7 @@ fn ac_m1_05_1_05_2_05_3_05_4_kestic_secret_get_over_isolated_dbus_keyring_and_re
 /// (b) replaced by a new value and (c) deleted, after which it reads as absent.
 #[test]
 fn ac_m1_05_1_secret_service_set_replace_and_delete_on_headless_keyring() {
-    run_isolated_test(
+    run_isolated_test_with_keyring(
         "ac_m1_05_1_secret_service_set_replace_and_delete_on_headless_keyring",
         "KESTIC_M1_S05_KEYRING_INNER",
         |_root| {
@@ -145,7 +145,7 @@ fn ac_m1_05_1_secret_service_set_replace_and_delete_on_headless_keyring() {
 /// availability check succeeds.
 #[test]
 fn ac_m1_05_1_parallel_short_lived_clients_keep_the_keyring_serving() {
-    run_isolated_test(
+    run_isolated_test_with_keyring(
         "ac_m1_05_1_parallel_short_lived_clients_keep_the_keyring_serving",
         "KESTIC_M1_S05_PARALLEL_INNER",
         |_root| {
@@ -342,7 +342,7 @@ impl FakeSecretPrompt {
 /// hanging; (c) a dismissed unlock prompt keeps it locked; (d) an accepted prompt unlocks it.
 #[test]
 fn ac_m1_05_1_locked_collection_reports_prompt_required_until_the_prompt_is_accepted() {
-    run_isolated_test(
+    run_isolated_test_with_keyring(
         "ac_m1_05_1_locked_collection_reports_prompt_required_until_the_prompt_is_accepted",
         "KESTIC_M1_S05_LOCKED_INNER",
         |_root| {
@@ -417,7 +417,7 @@ fn ac_m1_05_1_locked_collection_reports_prompt_required_until_the_prompt_is_acce
 /// 1 on missing/invalid destination ID with empty stdout, 2 on unknown secret kind).
 #[test]
 fn ac_m7_528_4_b_secret_service_attributes_and_cli_exit_codes() {
-    run_isolated_test(
+    run_isolated_test_with_keyring(
         "ac_m7_528_4_b_secret_service_attributes_and_cli_exit_codes",
         "KESTIC_M7_528_4B_INNER",
         |_root| {
