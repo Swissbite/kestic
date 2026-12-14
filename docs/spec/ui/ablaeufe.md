@@ -36,7 +36,7 @@ flowchart LR
 | 3 Ziel-Details | Formular je Typ (`FormLayout`, Felder §8.9; Label «Server-Passwort»), `[Verbindung prüfen]` | Vorher Zustandsprüfung §6.1 (Passwortspeicher, restic). Erkennt «Repo existiert» → «Vorhandenes Ziel verbinden» (Passwort prüfen). SFTP-Host-Key → §8.7. Generisches Formular: pro Umgebungsvariable Switch «Geheim», Default an bei `KEY`/`SECRET`/`TOKEN`/`PASS` (auch `PASSWORD`)/`SAS`/`CREDENTIAL` (P22) |
 | 4a Passwort | «Mit diesem Passwort wird das Backup verschlüsselt. Kestic merkt es sich im Passwortspeicher.» Felder «Backup-Passwort» + «Wiederholen» oder `[Sicheres Passwort erzeugen]` | entfällt beim Verbinden eines vorhandenen Ziels (Passwort aus Schritt 3) |
 | 4b Wiederherstellungs-Kit | «Ohne dieses Gerät oder bei vergessenem Passwort kommen Sie nur mit dem Kit an Ihre Daten.» Kit anzeigen, `[Als Datei speichern…]` (Drucken erst nach dem MVP, FR-35, [nach-mvp.md](../milestones/nach-mvp.md)), Pflicht-Checkbox | Passphrase lokal erzeugt (≥ 128 Bit, P25), noch nicht im Repo |
-| 5 Zusammenfassung | Quelle, Ziel, Zeitplan (täglich), Ausschlüsse (Cache-Ordner, Papierkorb, Download-Ordner, Cache-markierte Ordner; P29), Aufbewahrung «7 tägliche, 4 wöchentliche, 12 monatliche», je mit `[Ändern…]`; Grössenschätzung (Dry-Run im Hintergrund) und Erwartung erstes Backup. Liegen unter der Quelle Einhängepunkte, nennt die Zusammenfassung sie als ‹nicht gesichert, anderes Dateisystem›; abschaltbar unter Vorlagen. | Hauptaktion `[Jetzt sichern]`; zweite `[Speichern, später sichern]` |
+| 5 Zusammenfassung | Quelle, Ziel, Zeitplan (täglich), Ausschlüsse (Cache-Ordner, Papierkorb, Download-Ordner, Cache-markierte Ordner; P29), Aufbewahrung «7 tägliche, 4 wöchentliche, 12 monatliche», je mit `[Ändern…]`; Grössenschätzung (Dry-Run im Hintergrund) und Erwartung erstes Backup. Liegen unter der Quelle Einhängepunkte, nennt die Zusammenfassung sie als ‹nicht gesichert›; «Nur dieses Dateisystem» ist direkt im Assistenten sowie unter Vorlagen abschaltbar. | Hauptaktion `[Jetzt sichern]`; zweite `[Speichern, später sichern]` |
 
 **Ziel-Typ (Schritt 2) → Formular (§8.9):**
 
@@ -65,7 +65,7 @@ flowchart LR
 
 ![newbackup light](assets/kestic-newbackup-light.png)
 
-Lineare Seitenfolge, vollflächig ohne Tab-Leiste (wie alle Assistenten): (1) Quelle wählen · (2) Ziel: Liste der bestehenden Ziele (vorausgewählt: das einzige bzw. zuletzt benutzte) + «Neues Ziel hinzufügen…» (→ §9.3, danach zurück) · (3) Zusammenfassung mit Defaults wie §9.1 Schritt 5 und Name (Default: Ordnername). Liegen unter der Quelle Einhängepunkte, nennt die Zusammenfassung sie als ‹nicht gesichert, anderes Dateisystem›; abschaltbar unter Vorlagen. Verschachtelte Quelle auf dasselbe Ziel (FR-31) → `InlineMessage` (Warning) in Schritt 1 bzw. 3, nur Hinweis. Abschluss `[Jetzt sichern]` / `[Speichern, später sichern]`.
+Lineare Seitenfolge, vollflächig ohne Tab-Leiste (wie alle Assistenten): (1) Quelle wählen · (2) Ziel: Liste der bestehenden Ziele (vorausgewählt: das einzige bzw. zuletzt benutzte) + «Neues Ziel hinzufügen…» (→ §9.3, danach zurück) · (3) Zusammenfassung mit Defaults wie §9.1 Schritt 5 und Name (Default: Ordnername). Liegen unter der Quelle Einhängepunkte, nennt die Zusammenfassung sie als ‹nicht gesichert›; «Nur dieses Dateisystem» ist direkt im Assistenten sowie unter Vorlagen abschaltbar. Verschachtelte Quelle auf dasselbe Ziel (FR-31) → `InlineMessage` (Warning) in Schritt 1 bzw. 3, nur Hinweis. Abschluss `[Jetzt sichern]` / `[Speichern, später sichern]`.
 
 ### 9.3 Assistent «Ziel hinzufügen» (FR-01, FR-15, FR-35)
 

@@ -819,6 +819,11 @@ int wizard_mounts_checks(QQuickWindow* w, const QString& lang, const QString& ou
             qPrintable(QStringLiteral("(a) wrong label text: %1").arg(text)));
         CHECK(14751, text.contains(expect_mount),
             qPrintable(QStringLiteral("(a) mount missing in text: %1").arg(text)));
+        if (w->width() >= 900) {
+            const QString narrow = narrow_forms(wiz);
+            CHECK(14759, narrow.isEmpty(),
+                qPrintable(QStringLiteral("(a) wide summary FormLayout collapsed: %1").arg(narrow)));
+        }
         const int rc = shot(w, out_path, 14752);
         if (rc != 0) return rc;
         // Unchecking «Only this file system» clears the excluded mounts line.
@@ -833,6 +838,52 @@ int wizard_mounts_checks(QQuickWindow* w, const QString& lang, const QString& ou
         CHECK(14757, mounts_label == nullptr || !mounts_label->isVisible(), "(b) wizSummaryMountsLabel must be hidden when no mounts exist");
         return shot(w, out_path, 14758);
     }
+}
+
+// AC-M6-47b-1: «Neues Backup» saves `one_file_system = true` (and handles CRLF exclude lines).
+int wizard_new_backup_save_checks(QQuickWindow* w, const QString& /*lang*/, const QString& out_path) {
+    const QString source = qEnvironmentVariable("KESTIC_SMOKE_SOURCE");
+    CHECK(14760, !source.isEmpty(), "KESTIC_SMOKE_SOURCE is missing");
+    QMetaObject::invokeMethod(w, "openNewBackupWizard", Q_ARG(QVariant, false));
+    QQuickItem* wiz = nullptr;
+    CHECK(14761, wait_until([&] {
+        return !pages_moving(w) && (wiz = child_item(w, "newBackupWizard")) != nullptr;
+    }, 5000), "newBackupWizard did not open");
+    wiz->setProperty("sourcePath", source);
+    wiz->setProperty("backupName", QStringLiteral("WizardOFS"));
+    QMetaObject::invokeMethod(wiz, "refreshSourceMetadata");
+    CHECK(14762, click_ui_item(w, child_item(w, "wizBackupNextButton"), "wizBackupNextButton"), "step 1 next failed");
+    CHECK(14763, wait_until([&] { return wiz->property("currentStage").toString() == QLatin1String("choose_dest"); }, 5000), "did not reach choose_dest");
+    CHECK(14764, click_ui_item(w, child_item(w, "wizBackupNextButton"), "wizBackupNextButton"), "step 2 next failed");
+    CHECK(14765, wait_until([&] { return wiz->property("currentStage").toString() == QLatin1String("summary"); }, 5000), "did not reach summary");
+    QQuickItem* ofs_check = child_item(w, "wizOneFileSystemCheck");
+    CHECK(14766, ofs_check != nullptr && ofs_check->property("checked").toBool(), "wizOneFileSystemCheck must start checked");
+    QQuickItem* excludes_area = child_item(w, "wizBackupExcludesArea");
+    CHECK(14778, excludes_area != nullptr, "wizBackupExcludesArea not found");
+    excludes_area->setProperty("text", QStringLiteral("*.tmp\r\n.cache"));
+    QQuickItem* save_btn = child_item(w, "wizBackupSaveLaterButton");
+    CHECK(14767, save_btn != nullptr && save_btn->isEnabled(), "wizBackupSaveLaterButton not enabled");
+    CHECK(14768, click_ui_item(w, save_btn, "wizBackupSaveLaterButton"), "click wizBackupSaveLaterButton failed");
+    CHECK(14769, wait_until([&] { return !w->property("inWizardLayer").toBool(); }, 10000), "wizard did not close after save");
+    return shot(w, out_path, 14770);
+}
+
+// AC-M6-47b-4: switching «Only this file system» off on «Vorlagen» and saving persists `one_file_system = false`.
+int vorlagen_save_off_checks(QQuickWindow* w, const QString& /*lang*/, const QString& out_path) {
+    wait_until([&] { return !backup_id_at(w, 0).isEmpty(); }, 5000);
+    const QString backup = backup_id_at(w, 0);
+    QMetaObject::invokeMethod(w, "openBackupDetailById", Q_ARG(QVariant, backup));
+    QMetaObject::invokeMethod(w, "openBackupExcludesPage", Q_ARG(QVariant, backup));
+    wait_until([&] { return child_item(w, "oneFileSystemCheckbox") != nullptr; }, 5000);
+    QQuickItem* box = child_item(w, "oneFileSystemCheckbox");
+    CHECK(14771, box != nullptr && box->property("checked").toBool(), "oneFileSystemCheckbox must start checked");
+    CHECK(14772, click_ui_item(w, box, "oneFileSystemCheckbox"), "click oneFileSystemCheckbox failed");
+    CHECK(14773, !box->property("checked").toBool(), "oneFileSystemCheckbox must uncheck");
+    QQuickItem* page = child_item(w, "backupExcludesEditPage");
+    CHECK(14774, page != nullptr && page->property("dirty").toBool(), "page must be dirty after toggle");
+    CHECK(14775, QMetaObject::invokeMethod(page, "saveForGuard", Q_ARG(QVariant, QVariant())), "saveForGuard failed");
+    CHECK(14776, wait_until([&] { return !page->property("dirty").toBool() && !page->property("saving").toBool(); }, 10000), "excludes page did not finish saving");
+    return shot(w, out_path, 14777);
 }
 
 } // namespace
@@ -853,6 +904,8 @@ void run_forms_scene(QQuickWindow* window, const QString& scene, const std::shar
         { "m6-forms-copy-snapshot-id", copy_snapshot_id_checks },
         { "m6-forms-s50-snapshots", s50_snapshots_checks },
         { "m6-forms-wizard-mounts", wizard_mounts_checks },
+        { "m6-forms-wizard-new-backup-save", wizard_new_backup_save_checks },
+        { "m6-forms-vorlagen-save-off", vorlagen_save_off_checks },
     };
     int rc = present_scene_checks(window, scene, lang, out_path);
     if (rc < 0) {

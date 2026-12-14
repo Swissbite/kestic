@@ -199,6 +199,13 @@ Akzeptanzkriterien für Domänenmodell, Konfiguration, Quellen, Ausschluss-Regel
 - **AC-M6-47-2** (#107, B13 (i)) – *Gegeben* Einhängepunkte unterhalb der Quelle (Fixture von `/proc/self/mountinfo`), *wenn* die Vorschau (Dry-Run) gezeigt wird, *dann* (a) listet sie diese Einhängepunkte, und (b) sagt sie je Punkt, ob er gesichert wird (abhängig von «Nur dieses Dateisystem») · Test: Unit (Fixture) + GUI-Smoke
 - **AC-M6-47-3** (#107, B13 (ii)) – *Gegeben* «Pfad testen» in den Ausschluss-Regeln, *wenn* das Ergebnis erscheint, *dann* (a) nennt es die Optionen, die es nicht prüft (Marker-Dateien, `--exclude-caches`, Grössenregel), sofern sie für das Backup gesetzt sind · Test: GUI-Smoke + Unit
 
+## «Nur dieses Dateisystem» als Vorgabe für neue Backups (#353) (M6-S47b)
+
+- **AC-M6-47b-1** (#353) – *Gegeben* ein neues Backup aus dem Onboarding oder «Neues Backup», *wenn* es gespeichert wird, *dann* (a) ist `one_file_system` gesetzt (sofern im Assistenten nicht abgeschaltet), und (b) enthält sein Backup-Aufruf `--one-file-system` · Test: Integration
+- **AC-M6-47b-2** (#353) – *Gegeben* eine vor dieser Änderung gespeicherte Konfiguration ohne das Feld, *wenn* sie geladen wird, *dann* (a) bleibt die Option aus · Test: Unit
+- **AC-M6-47b-3** (#353) – *Gegeben* eine Quelle mit einem Einhängepunkt darunter, *wenn* die Zusammenfassung des Assistenten erscheint, *dann* (a) nennt sie diesen Einhängepunkt als nicht gesichert, und (b) ohne Einhängepunkt darunter gibt es keine solche Zeile · Test: GUI-Smoke (feste mountinfo)
+- **AC-M6-47b-4** (#353) – *Gegeben* ein Backup mit eingeschalteter Option, *wenn* der Benutzer sie unter «Vorlagen» abschaltet und speichert, *dann* (a) hat der nächste Aufruf kein `--one-file-system` · Test: Integration
+
 ## «Befehl anzeigen» für jede Aktion (#107, B16) (M6-S49)
 
 - **AC-M6-49-1** (FR-34, #107, B16) – *Gegeben* jede Aktion, die restic aufruft, darunter `forget` nach dem Backup und in der Vorschau der Aufbewahrung, `prune` und `check` und die Vorschau der Wartung, `restore` und seine Vorschau, das ⋮-Menü eines Ziels und die Zusammenfassungen der Assistenten, *wenn* der Benutzer «Befehl anzeigen» wählt, *dann* (a) gibt es die Aktion dort, und (b) zeigt sie den Aufruf, wie Kestic ihn startet · Test: GUI-Smoke + D-Bus

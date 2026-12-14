@@ -896,6 +896,18 @@ pub(crate) mod qobject {
         fn home_dir(self: &KesticApp) -> QString;
 
         #[qinvokable]
+        #[cxx_name = "shortenHomePath"]
+        fn shorten_home_path(self: &KesticApp, path: &QString) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "mountsBelowSource"]
+        fn mounts_below_source(
+            self: &KesticApp,
+            source_path: &QString,
+            one_file_system: bool,
+        ) -> QString;
+
+        #[qinvokable]
         #[cxx_name = "buildBackupConfigTomlSnippet"]
         fn build_backup_config_toml_snippet(self: &KesticApp, backup_id: &QString) -> QString;
 
