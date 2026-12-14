@@ -465,7 +465,7 @@ Kirigami.ScrollablePage {
             objectName: "foreignCleanupRow"
             effect: i18n("Remove foreign or orphaned snapshots")
             iconSource: "edit-clear-history-symbolic"
-            labelText: i18n("Clean up foreign snapshots…")
+            labelText: foreignCleanupDialog.title
             enabled: currentData !== null && !currentData.readOnly && !currentData.busy
             onClicked: foreignCleanupDialog.openForDestination()
         }

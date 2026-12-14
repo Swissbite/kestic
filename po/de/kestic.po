@@ -6703,10 +6703,6 @@ msgstr "Optionaler Tag-Filter für nicht zugeordnete Snapshots"
 msgid "Remove foreign or orphaned snapshots"
 msgstr "Fremde oder verwaiste Snapshots entfernen"
 
-#: gui/src/destination/DestinationDetailPage.qml
-msgid "Clean up foreign snapshots…"
-msgstr "Fremde Snapshots aufräumen…"
-
 #: gui/src/destination/ForeignCleanupDialog.qml
 msgid "Clean up foreign snapshots"
 msgstr "Fremde Snapshots aufräumen"
