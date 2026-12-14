@@ -6780,3 +6780,11 @@ msgstr "• Verwaiste Metadaten von %1 (übernommen als %2)"
 #: gui/src/destination/ForeignCleanupDialog.qml
 msgid "Estimated freed space: %1"
 msgstr "Geschätzter freigegebener Speicher: %1"
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid "This backup runs less than hourly. Hourly retention rules act like daily ones here."
+msgstr "Dieses Backup läuft seltener als stündlich. Stündliche Regeln wirken deshalb wie tägliche."
+
+#: gui/src/backup/BackupScheduleEditPage.qml
+msgid "Hourly retention rules are set for this backup. With this schedule, they act like daily ones."
+msgstr "Für dieses Backup sind stündliche Aufbewahrungsregeln aktiv. Mit diesem Zeitplan wirken sie wie tägliche."

@@ -22,8 +22,9 @@ use kestic_core::model::{
 };
 use kestic_core::mount::current_home_dir;
 use kestic_core::retention::form::RetentionForm;
+use kestic_core::retention::hourly_rule_meets_slower_schedule_draft;
 use kestic_core::retention::timeline::{example_timeline_for_schedule, preview_timeline};
-use kestic_core::schedule::form::ScheduleForm;
+use kestic_core::schedule::form::{ScheduleDraft, ScheduleForm};
 use kestic_core::schedule::scheduler::TimezoneSpec;
 use kestic_core::sync::LockUnpoisoned;
 use kestic_i18n::codes::ServiceErrorCode;
@@ -81,6 +82,20 @@ impl qobject::KesticApp {
             Some(form) => to_qml(&form.state(&saved_policy(saved_json))),
             None => QString::from("{}"),
         }
+    }
+
+    /// Whether `policy_json` configures an hourly retention rule while `schedule_json` runs less
+    /// often than once per hour.
+    pub(super) fn hourly_rule_meets_slower_schedule(
+        &self,
+        policy_json: &QString,
+        schedule_json: &QString,
+    ) -> bool {
+        let policy = saved_policy(policy_json);
+        let Some(schedule) = parsed::<ScheduleDraft>(schedule_json) else {
+            return false;
+        };
+        hourly_rule_meets_slower_schedule_draft(&policy, &schedule)
     }
 
     /// The timeline of the rules `policy_json` on `schedule_json` over two years, as the

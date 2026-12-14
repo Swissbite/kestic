@@ -131,6 +131,8 @@ EditorPage {
     }
 
     readonly property bool hasAnyRule: formState.has_rule === true
+    readonly property bool hourlyScheduleHintVisible: initialData !== null
+        && appBackend.hourlyRuleMeetsSlowerSchedule(currentPolicyJson(), initialData.scheduleJson)
 
     dirty: initialData !== null && formState.dirty === true
 
@@ -412,6 +414,15 @@ EditorPage {
             text: !page.hasAnyRule
                 ? i18n("At least one retention rule must be active.")
                 : page.validationError
+        }
+
+        Kirigami.InlineMessage {
+            id: retentionHourlyScheduleHint
+            objectName: "retentionHourlyScheduleHint"
+            Layout.fillWidth: true
+            type: Kirigami.MessageType.Information
+            visible: page.hourlyScheduleHintVisible
+            text: i18n("This backup runs less than hourly. Hourly retention rules act like daily ones here.")
         }
 
         // The preset starts at the page margin like the table below it.

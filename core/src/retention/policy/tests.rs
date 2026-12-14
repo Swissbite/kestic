@@ -67,3 +67,110 @@ fn ac_m2_06_2_unknown_forget_reasons_are_not_read() {
     assert_eq!(ForgetReason::parse("within soon"), None);
     assert_eq!(ForgetReason::parse("oldest last snapshot"), None);
 }
+
+/// AC-M6-64-1: hourly retention rules (`keep_hourly > 0`, `Unlimited`, or `keep_within_hourly`)
+/// paired with a less-than-hourly schedule trigger the condition; `EveryNHours(1)` and policies
+/// without hourly rules do not.
+#[test]
+fn ac_m6_64_1_hourly_rule_meets_slower_schedule_condition() {
+    use crate::schedule::form::ScheduleDraft;
+    use crate::schedule::{Schedule, TimeOfDay, Weekday};
+    use jiff::civil::date;
+
+    let mut with_count = RetentionPolicy::empty();
+    with_count.keep_hourly = Some(KeepCount::Count(6));
+    let mut with_unlimited = RetentionPolicy::empty();
+    with_unlimited.keep_hourly = Some(KeepCount::Unlimited);
+    let mut with_within = RetentionPolicy::empty();
+    with_within.keep_within_hourly = Some(ResticDuration::parse("48h").unwrap());
+    let mut with_zero = RetentionPolicy::empty();
+    with_zero.keep_hourly = Some(KeepCount::Count(0));
+    let standard = RetentionPolicy::standard();
+
+    // (a) RetentionPolicy::has_hourly_rule()
+    assert!(with_count.has_hourly_rule(), "(a) keep_hourly > 0");
+    assert!(
+        with_unlimited.has_hourly_rule(),
+        "(a) keep_hourly unlimited"
+    );
+    assert!(with_within.has_hourly_rule(), "(a) keep_within_hourly");
+    assert!(!with_zero.has_hourly_rule(), "(a) keep_hourly == 0 is off");
+    assert!(
+        !standard.has_hourly_rule(),
+        "(a) standard has no hourly rule"
+    );
+
+    // (b) Schedule::is_less_than_hourly() & ScheduleDraft::is_less_than_hourly()
+    let hourly = Schedule::EveryNHours { interval_hours: 1 };
+    let every_2h = Schedule::EveryNHours { interval_hours: 2 };
+    let daily = Schedule::Daily {
+        time: TimeOfDay::NOON,
+    };
+    let weekdays = Schedule::SpecificWeekdays {
+        weekdays: vec![Weekday::Monday, Weekday::Thursday],
+        time: TimeOfDay::NOON,
+    };
+    let weekly = Schedule::Weekly {
+        weekday: Weekday::Sunday,
+        time: TimeOfDay::NOON,
+    };
+    let every_3d = Schedule::EveryNDays {
+        interval_days: 3,
+        start_date: date(2026, 12, 1),
+        time: TimeOfDay::NOON,
+    };
+    let manual = Schedule::ManualOnly;
+
+    assert!(
+        !hourly.is_less_than_hourly(),
+        "(b) EveryNHours(1) is hourly"
+    );
+    assert!(
+        every_2h.is_less_than_hourly(),
+        "(b) EveryNHours(>1) is slower"
+    );
+    assert!(daily.is_less_than_hourly(), "(b) Daily is slower");
+    assert!(
+        weekdays.is_less_than_hourly(),
+        "(b) SpecificWeekdays is slower"
+    );
+    assert!(weekly.is_less_than_hourly(), "(b) Weekly is slower");
+    assert!(every_3d.is_less_than_hourly(), "(b) EveryNDays is slower");
+    assert!(manual.is_less_than_hourly(), "(b) ManualOnly is slower");
+
+    assert!(
+        !ScheduleDraft::EveryNHours { interval_hours: 0 }.is_less_than_hourly(),
+        "(b) EveryNHours(0) draft is invalid, not slower"
+    );
+    assert!(
+        !ScheduleDraft::EveryNHours { interval_hours: 1 }.is_less_than_hourly(),
+        "(b) EveryNHours(1) draft is hourly"
+    );
+    assert!(
+        ScheduleDraft::EveryNHours { interval_hours: 2 }.is_less_than_hourly(),
+        "(b) EveryNHours(2) draft is slower"
+    );
+    assert!(
+        ScheduleDraft::Daily {
+            hour: 12,
+            minute: 0
+        }
+        .is_less_than_hourly(),
+        "(b) Daily draft is slower"
+    );
+
+    // (c) Combined condition
+    assert!(!hourly_rule_meets_slower_schedule(&with_count, &hourly));
+    assert!(hourly_rule_meets_slower_schedule(&with_count, &every_2h));
+    assert!(hourly_rule_meets_slower_schedule(&with_count, &daily));
+    assert!(hourly_rule_meets_slower_schedule(&with_within, &manual));
+    assert!(!hourly_rule_meets_slower_schedule(&standard, &daily));
+    assert!(!hourly_rule_meets_slower_schedule_draft(
+        &with_count,
+        &ScheduleDraft::EveryNHours { interval_hours: 1 }
+    ));
+    assert!(hourly_rule_meets_slower_schedule_draft(
+        &with_count,
+        &ScheduleDraft::ManualOnly
+    ));
+}
