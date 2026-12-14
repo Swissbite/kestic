@@ -618,7 +618,7 @@ int preview_excluded_mount_checks(QQuickWindow* w, const QString& lang, const QS
     QMetaObject::invokeMethod(w, "openBackupDryRunPreviewPage", Q_ARG(QVariant, backup), Q_ARG(QVariant, QString()));
     wait_until([&] { return child_item(w, "backupPreviewPage") != nullptr; }, 5000);
     QQuickItem* page = child_item(w, "backupPreviewPage");
-    CHECK(14730, page != nullptr, "the preview did not open");
+    CHECK(24730, page != nullptr, "the preview did not open");
     wait_until([&] { return page->property("dryRunState").toString() == QLatin1String("done"); }, 15000);
     wait_until([&] { return child_item(w, "dryRunMountsHeading") != nullptr && child_item(w, "dryRunMountsHeading")->isVisible(); }, 3000);
 
@@ -630,7 +630,7 @@ int preview_excluded_mount_checks(QQuickWindow* w, const QString& lang, const QS
         if (item->objectName() == QLatin1String("dryRunMountRow")) {
             ++rows;
         } else if (item->objectName() == QLatin1String("dryRunMountPath")) {
-            CHECK(14735, item->property("textFormat").toInt() == Qt::PlainText, "mount path label must use Text.PlainText");
+            CHECK(24735, item->property("textFormat").toInt() == Qt::PlainText, "mount path label must use Text.PlainText");
         } else if (item->objectName() == QLatin1String("dryRunMountState")) {
             texts << item->property("text").toString();
         }
@@ -641,10 +641,10 @@ int preview_excluded_mount_checks(QQuickWindow* w, const QString& lang, const QS
                                      : QStringLiteral("Not backed up (excluded)");
     const QString backed_up_text = de ? QStringLiteral("Wird gesichert")
                                       : QStringLiteral("Will be backed up");
-    CHECK(14731, rows == 2, "the preview does not show one row per mount point");
-    CHECK(14732, texts.contains(excluded_text), "(a) the excluded mount does not say excluded");
-    CHECK(14733, texts.contains(backed_up_text), "the included empty mount is not named as backed up");
-    return shot(w, out_path, 14734);
+    CHECK(24731, rows == 2, "the preview does not show one row per mount point");
+    CHECK(24732, texts.contains(excluded_text), "(a) the excluded mount does not say excluded");
+    CHECK(24733, texts.contains(backed_up_text), "the included empty mount is not named as backed up");
+    return shot(w, out_path, 24734);
 }
 
 
