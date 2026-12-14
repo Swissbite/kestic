@@ -31,7 +31,7 @@ As soon as conditions are met again, Kestic catches up automatically — or you 
 
 No. Changing **Exclude Rules** only affects **future backups** — existing snapshots in your repository remain unchanged. Newly excluded files disappear once older snapshots age out through your [retention policy](./guides/schedule-and-retention.md), or if you delete specific snapshots under **Snapshots** (see [Delete snapshots](./guides/delete-snapshots.md)).
 
-If you want to strip newly excluded paths from existing snapshots immediately, open **Destinations → `⋮` → Copy Shell Environment** and run `restic rewrite --forget` in a terminal (see [Exclude rules](./guides/exclude-rules.md)).
+If you want to strip newly excluded paths from existing snapshots immediately, open **Destinations → `⋮` → Copy Shell Environment** and run `restic rewrite` in a terminal with `--tag kestic:<backup-id>` (or specific snapshot IDs) and `--exclude` or `--exclude-file` (pattern excludes only; preview with `--dry-run` first, then run `--forget` followed by `restic prune` to reclaim disk space).
 
 ## Does Kestic store my passwords in plain text?
 

@@ -1741,7 +1741,7 @@ msgstr "Noch keine Ordner ausgeschlossen."
 msgid "Remove excluded folder %1"
 msgstr "Ausgeschlossenen Ordner %1 entfernen"
 
-#: gui/src/backup/BackupExcludesEditPage.qml:429
+#: gui/src/backup/BackupExcludesEditPage.qml:430
 msgid "Changes apply to future backups only. Existing snapshots do not change."
 msgstr "Änderungen gelten nur für zukünftige Backups. Bestehende Snapshots ändern sich nicht."
 

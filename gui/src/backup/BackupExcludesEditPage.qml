@@ -424,6 +424,8 @@ EditorPage {
             id: excludesFutureOnlyHint
             objectName: "excludesFutureOnlyHint"
             Layout.fillWidth: true
+            Layout.preferredWidth: 0
+            Layout.maximumWidth: parent.width
             font: Kirigami.Theme.smallFont
             wrapMode: Text.WordWrap
             opacity: 0.75
