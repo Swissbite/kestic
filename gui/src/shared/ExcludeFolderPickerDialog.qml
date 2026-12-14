@@ -466,7 +466,7 @@ Kirigami.ApplicationWindow {
                                 ? " (" + (modelData.status === "already_excluded"
                                     ? i18n("Already excluded")
                                     : i18n("Parent excluded")) + ")"
-                                : (row.isPartiallyChecked ? " (" + row.partialHintText + ")" : "")
+                                : ""
                         )
 
                         Accessible.description: row.isChecked

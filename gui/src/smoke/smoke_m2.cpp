@@ -3,6 +3,7 @@
 
 #include "src/smoke/smoke_common.h"
 
+#include <QAccessible>
 #include <QJSValue>
 #include <QRegularExpression>
 
@@ -1052,21 +1053,31 @@ void scene_exclude_picker(const Scene& s) {
     picker_win->requestActivate();
     wait_until([&] { return picker_win->isActive(); }, 1000);
     wait_until([&] { return lookup<QQuickItem>(picker_win, "excludePickerCheck_0") != nullptr; }, 1000);
+    QQuickItem* saved_alpha_row = lookup<QQuickItem>(picker_win, "excludePickerRow_0");
     QQuickItem* saved_alpha_chk = lookup<QQuickItem>(picker_win, "excludePickerCheck_0");
     QQuickItem* saved_beta_chk = lookup<QQuickItem>(picker_win, "excludePickerCheck_2");
+    const QString expected_partial = s.lang == QLatin1String("de")
+        ? QStringLiteral("Enthält ausgeschlossene Unterordner")
+        : QStringLiteral("Contains excluded subfolders");
     SMOKE_CHECK("M2", 61002,
         saved_alpha_chk && saved_alpha_chk->property("checkState").toInt() == Qt::PartiallyChecked
             && saved_beta_chk && saved_beta_chk->property("checkState").toInt() == Qt::PartiallyChecked,
         "Issue #610(2a): parents with saved excluded subfolders must show Qt::PartiallyChecked");
-    tab_to(picker_win, [&] {
-        return picker_win->activeFocusItem()
-            && picker_win->activeFocusItem()->objectName() == QLatin1String("excludePickerRow_0");
-    });
-    send_key(picker_win, Qt::Key_Space);
+    if (!QAccessible::isActive()) {
+        QAccessible::setActive(true);
+    }
+    auto* row_iface = saved_alpha_row ? QAccessible::queryAccessibleInterface(saved_alpha_row) : nullptr;
+    auto* chk_iface = saved_alpha_chk ? QAccessible::queryAccessibleInterface(saved_alpha_chk) : nullptr;
+    const QString row_desc = row_iface ? row_iface->text(QAccessible::Description) : QString();
+    const QString chk_desc = chk_iface ? chk_iface->text(QAccessible::Description) : QString();
+    SMOKE_CHECK("M2", 61005,
+        saved_alpha_row && row_desc == expected_partial && chk_desc == expected_partial,
+        "Issue #610(2a): partially-checked row and checkbox must expose accessible hint text");
+    SMOKE_CLICK("M2", 61006, picker_win, saved_alpha_chk, "click partially-checked alpha checkbox");
     wait_until([&] { return picker_dlg->property("selectedCount").toInt() == 1; }, 1000);
     SMOKE_CHECK("M2", 61003,
         saved_alpha_chk->property("checkState").toInt() == Qt::Checked,
-        "Issue #610(2b): selecting partially-checked alpha must transition it to Qt::Checked");
+        "Issue #610(2b): clicking partially-checked alpha must transition it to Qt::Checked");
     tab_to(picker_win, [&] {
         return picker_win->activeFocusItem() == confirm_btn;
     });

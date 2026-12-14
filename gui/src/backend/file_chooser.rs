@@ -64,7 +64,18 @@ pub(crate) fn resolve_picker_root(source_path: &str, home_dir: Option<&Path>) ->
         } else {
             source_path.trim_start()
         };
-        let candidate = expand_home_prefix(raw, home_dir);
+        let candidate = if let Some(home) = home_dir
+            && (raw == "~" || raw.starts_with("~/"))
+        {
+            let rest = raw.strip_prefix("~/").unwrap_or("");
+            if rest.is_empty() {
+                normalize_lexical_path(home)
+            } else {
+                normalize_lexical_path(&home.join(rest))
+            }
+        } else {
+            expand_home_prefix(raw, home_dir)
+        };
         if candidate == Path::new("/") {
             return PathBuf::from("/");
         }
