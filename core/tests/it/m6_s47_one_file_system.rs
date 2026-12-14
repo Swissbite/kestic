@@ -292,3 +292,80 @@ fn ac_m6_47_1_c_onboarding_sets_one_file_system() {
         "(c) onboarding backup command includes --one-file-system"
     );
 }
+
+/// AC-M6-47b-2 (a): a config saved before this change without `one_file_system` loads with it off.
+#[test]
+fn ac_m6_47b_2_old_config_without_field_keeps_one_file_system_off() {
+    let mut cfg = kestic_core::config::AppConfig::default();
+    let dest = Destination::new(
+        "Vault",
+        kestic_core::model::DestinationKind::Local {
+            path: "/srv/vault".into(),
+        },
+    )
+    .expect("dest");
+    let dest_id = dest.id.clone();
+    cfg.destinations.push(dest);
+    let backup = Backup::new("Docs", Source::folder("/home/u/docs"), dest_id).expect("backup");
+    let backup_id = backup.id.clone();
+    cfg.backups.push(backup);
+
+    let toml_text = toml::to_string(&cfg).expect("serialize");
+    let without_field: String = toml_text
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("one_file_system"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        !without_field.contains("one_file_system"),
+        "fixture must omit one_file_system"
+    );
+
+    let loaded: kestic_core::config::AppConfig =
+        toml::from_str(&without_field).expect("deserialize old config");
+    let loaded_backup = loaded.backup(&backup_id).expect("loaded backup");
+    assert!(
+        !loaded_backup.excludes.one_file_system,
+        "(a) old config without one_file_system loads with the option off"
+    );
+}
+
+/// AC-M6-47b-4 (a): a backup with `one_file_system` on, switched off on «Vorlagen» (`ExcludeForm`)
+/// and saved, has no `--one-file-system` on the next call.
+#[test]
+fn ac_m6_47b_4_switching_off_on_vorlagen_removes_flag() {
+    let tmp = TempDir::new().expect("tempdir");
+    let src = tmp.path().join("src");
+    fs::create_dir_all(&src).expect("src");
+    let (_label, restic_bin) = common::restic_binaries_latest()
+        .into_iter()
+        .next()
+        .expect("restic binary");
+    let rig = ResticRig::new(tmp.path(), &restic_bin, datetime!(2026-12-01 12:00:00 UTC));
+    let (dest, _pw) = rig.local_repo("Local", &tmp.path().join("repo"));
+    let mut backup = Backup::new("Docs", Source::folder(&src), dest.id.clone()).expect("backup");
+    backup.excludes.one_file_system = true;
+
+    let mut form = ExcludeForm::from_rules(&backup.excludes);
+    assert!(form.one_file_system, "starts enabled");
+    form.one_file_system = false;
+    backup.excludes = form.to_rules();
+
+    let spec = build_backup_command_spec_with_home(
+        &backup,
+        &dest,
+        &tmp.path().join("state"),
+        &rig.resolved,
+        &rig.helper,
+        None,
+    )
+    .expect("spec");
+    assert!(
+        !spec
+            .subcommand_args
+            .iter()
+            .any(|a| a == "--one-file-system"),
+        "(a) next call has no --one-file-system: {:?}",
+        spec.subcommand_args
+    );
+}

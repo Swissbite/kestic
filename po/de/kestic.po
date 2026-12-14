@@ -6654,3 +6654,15 @@ msgstr "Zum Ausschliessen gewählt"
 #: gui/src/shared/ExcludeFolderPickerDialog.qml
 msgid "Contains excluded subfolders"
 msgstr "Enthält ausgeschlossene Unterordner"
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "File system:"
+msgstr "Dateisystem:"
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "Other file systems:"
+msgstr "Andere Dateisysteme:"
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "Not backed up: %1"
+msgstr "Nicht gesichert: %1"

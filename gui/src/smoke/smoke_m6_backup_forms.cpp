@@ -788,6 +788,53 @@ int repo_in_source_checks(QQuickWindow* w, const QString& lang, const QString& o
     return shot(w, out_path, 14663);
 }
 
+// AC-M6-47b-3 (a)(b): the wizard summary names mounts below the source as not backed up when
+// present in mountinfo, and shows no such line when there are none.
+int wizard_mounts_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
+    const QString source = qEnvironmentVariable("KESTIC_SMOKE_SOURCE");
+    CHECK(14740, !source.isEmpty(), "KESTIC_SMOKE_SOURCE is missing");
+    const QString expect_mount = qEnvironmentVariable("KESTIC_SMOKE_EXPECT_MOUNT");
+    QMetaObject::invokeMethod(w, "openNewBackupWizard", Q_ARG(QVariant, false));
+    QQuickItem* wiz = nullptr;
+    CHECK(14741, wait_until([&] {
+        return !pages_moving(w) && (wiz = child_item(w, "newBackupWizard")) != nullptr;
+    }, 5000), "newBackupWizard did not open");
+    wiz->setProperty("sourcePath", source);
+    QMetaObject::invokeMethod(wiz, "refreshSourceMetadata");
+    CHECK(14742, click_ui_item(w, child_item(w, "wizBackupNextButton"), "wizBackupNextButton"), "step 1 next failed");
+    CHECK(14743, wait_until([&] { return wiz->property("currentStage").toString() == QLatin1String("choose_dest"); }, 5000), "did not reach choose_dest");
+    CHECK(14744, click_ui_item(w, child_item(w, "wizBackupNextButton"), "wizBackupNextButton"), "step 2 next failed");
+    CHECK(14745, wait_until([&] { return wiz->property("currentStage").toString() == QLatin1String("summary"); }, 5000), "did not reach summary");
+    CHECK(14746, wait_until([&] { return wiz->property("draftDryRunState").toString() == QLatin1String("done"); }, 15000), "draft dry run did not finish");
+
+    QQuickItem* ofs_check = child_item(w, "wizOneFileSystemCheck");
+    CHECK(14747, ofs_check != nullptr && ofs_check->isVisible(), "wizOneFileSystemCheck not visible");
+    CHECK(14748, ofs_check->property("checked").toBool(), "wizOneFileSystemCheck must start checked");
+
+    QQuickItem* mounts_label = child_item(w, "wizSummaryMountsLabel");
+    if (!expect_mount.isEmpty()) {
+        CHECK(14749, mounts_label != nullptr && mounts_label->isVisible(), "(a) wizSummaryMountsLabel not visible");
+        const QString text = mounts_label->property("text").toString();
+        CHECK(14750, text_has(mounts_label, "Not backed up:", "Nicht gesichert:", lang),
+            qPrintable(QStringLiteral("(a) wrong label text: %1").arg(text)));
+        CHECK(14751, text.contains(expect_mount),
+            qPrintable(QStringLiteral("(a) mount missing in text: %1").arg(text)));
+        const int rc = shot(w, out_path, 14752);
+        if (rc != 0) return rc;
+        // Unchecking «Only this file system» clears the excluded mounts line.
+        show_on_page(w, "newBackupWizard", ofs_check);
+        wait_settled(w, ofs_check);
+        CHECK(14753, click_ui_item(w, ofs_check, "wizOneFileSystemCheck"), "uncheck wizOneFileSystemCheck failed");
+        CHECK(14754, !ofs_check->property("checked").toBool(), "wizOneFileSystemCheck must uncheck");
+        CHECK(14755, wait_until([&] { return wiz->property("draftDryRunState").toString() == QLatin1String("done"); }, 15000), "second draft dry run did not finish");
+        CHECK(14756, !mounts_label->isVisible(), "wizSummaryMountsLabel must hide when one_file_system is off");
+        return 0;
+    } else {
+        CHECK(14757, mounts_label == nullptr || !mounts_label->isVisible(), "(b) wizSummaryMountsLabel must be hidden when no mounts exist");
+        return shot(w, out_path, 14758);
+    }
+}
+
 } // namespace
 
 QString form_problems_in(QQuickItem* root, int& message_count) {
@@ -805,6 +852,7 @@ void run_forms_scene(QQuickWindow* window, const QString& scene, const std::shar
         { "m6-forms-browse-header", browse_header_checks },
         { "m6-forms-copy-snapshot-id", copy_snapshot_id_checks },
         { "m6-forms-s50-snapshots", s50_snapshots_checks },
+        { "m6-forms-wizard-mounts", wizard_mounts_checks },
     };
     int rc = present_scene_checks(window, scene, lang, out_path);
     if (rc < 0) {

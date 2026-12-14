@@ -12,9 +12,12 @@ use crate::common;
 use common::m3::{M3Rig, StdFakes, backup_summary, latest_variant, wait_for_state};
 use common::run_isolated_test;
 use kestic_core::model::{RunConditions, RunStatus};
+use kestic_core::mount::{FakeMountInspector, FakeMountState};
 use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 use time::macros::datetime;
 
@@ -150,5 +153,84 @@ fn ac_m6_47_2_preview_lists_mount_points() {
         "ac_m6_47_2_preview_lists_mount_points",
         "KESTIC_M6_47_2_INNER",
         |root| scene_with_backups(root, "m6-forms-preview-mounts", WIDE_EN_DE),
+    );
+}
+
+/// AC-M6-47b-3 (a)(b): the wizard summary names mounts below the source as not backed up with a
+/// fixed mountinfo, and shows no such line when there are none.
+#[test]
+fn ac_m6_47b_3_wizard_summary_names_excluded_mounts() {
+    run_isolated_test(
+        "ac_m6_47b_3_wizard_summary_names_excluded_mounts",
+        "KESTIC_M6_47B_3_INNER",
+        |root| {
+            let fakes = StdFakes::start();
+            let mounts = Arc::new(FakeMountInspector::new(FakeMountState {
+                mountinfo: String::new(),
+                device_uuids: HashMap::new(),
+                empty_dirs: HashMap::new(),
+            }));
+            let mounts_for_rig = Arc::clone(&mounts);
+            let rig = M3Rig::start_on(
+                root,
+                &latest_variant(),
+                "",
+                KESTIC_BUS_NAME,
+                datetime!(2026-12-01 10:00:00 UTC),
+                move |o| {
+                    o.enable_scheduler = false;
+                    o.mount_inspector = Some(mounts_for_rig);
+                },
+            );
+            let dest = rig.add_destination("NAS", |_| {});
+            let home = rig.add_backup_to(&dest, "Home", |b| {
+                b.run_conditions = no_conditions();
+                b.excludes.one_file_system = true;
+            });
+            let source = home.source.path.clone();
+            fs::write(source.join("file-1.txt"), "kestic").expect("write source file");
+            let real_source = fs::canonicalize(&source).expect("canonical source");
+            let nas_str = real_source.join("NAS").to_string_lossy().into_owned();
+            let source_str = source.to_string_lossy().into_owned();
+
+            // (a) With a mount below the source on another device, the wizard summary names it.
+            mounts.update(|st| {
+                st.mountinfo = format!(
+                    "20 1 8:1 / / rw,relatime shared:1 - ext4 /dev/sda1 rw\n\
+                     35 20 8:17 / {nas_str} rw,relatime shared:2 - fuse.sshfs nas:/share rw\n"
+                );
+            });
+            for (layout, lang) in &[("wide", "en"), ("wide", "de"), ("narrow", "de")] {
+                smoke(
+                    root,
+                    "m6-forms-wizard-mounts",
+                    layout,
+                    lang,
+                    &[
+                        ("KESTIC_SMOKE_SOURCE", source_str.as_str()),
+                        ("KESTIC_SMOKE_EXPECT_MOUNT", "NAS"),
+                    ],
+                );
+            }
+
+            // (b) With no mount below the source, no such line is shown.
+            mounts.update(|st| {
+                st.mountinfo =
+                    "20 1 8:1 / / rw,relatime shared:1 - ext4 /dev/sda1 rw\n".to_string();
+            });
+            smoke(
+                root,
+                "m6-forms-wizard-mounts",
+                "wide",
+                "en",
+                &[
+                    ("KESTIC_SMOKE_SOURCE", source_str.as_str()),
+                    ("KESTIC_SMOKE_EXPECT_MOUNT", ""),
+                ],
+            );
+
+            rig.daemon.stop();
+            drop(fakes);
+        },
     );
 }

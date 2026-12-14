@@ -53,6 +53,8 @@ WizardPage {
     property string backupName: ""
     property string excludesText: ""
     property var onboardingExcludes: null
+    property bool oneFileSystem: true
+    property var draftDryRunMounts: []
     property bool nameManuallyEdited: false
     property string saveErrorText: ""
     property string detectedSourceKind: "folder"
@@ -79,10 +81,27 @@ WizardPage {
                 exclude_larger_than: onboardingExcludes.exclude_larger_than || null,
                 ignore_case: !!onboardingExcludes.ignore_case,
                 exclude_if_present: onboardingExcludes.exclude_if_present || [],
-                one_file_system: !!onboardingExcludes.one_file_system
+                one_file_system: page.oneFileSystem
             };
         }
-        return { lines: lines };
+        return { lines: lines, one_file_system: page.oneFileSystem };
+    }
+
+    function excludedMountsText() {
+        if (!draftDryRunMounts || draftDryRunMounts.length === 0) return "";
+        var home = appBackend.homeDir();
+        var excluded = [];
+        for (var i = 0; i < draftDryRunMounts.length; ++i) {
+            var m = draftDryRunMounts[i];
+            if (m && !m.will_be_backed_up && m.mount_point) {
+                var mp = m.mount_point;
+                if (home !== "" && (mp === home || mp.indexOf(home + "/") === 0)) {
+                    mp = "~" + mp.slice(home.length);
+                }
+                excluded.push(mp);
+            }
+        }
+        return excluded.join(", ");
     }
 
     function startSummaryDryRun() {
@@ -91,6 +110,7 @@ WizardPage {
         draftDryRunState = "running";
         draftDryRunBytes = 0;
         draftDryRunFiles = 0;
+        draftDryRunMounts = [];
         var localDest = (integratedDestFlow && (destDraft.typeCard === "folder" || destDraft.typeCard === "drive"))
             ? destDraft.location.trim()
             : "";
@@ -112,6 +132,7 @@ WizardPage {
             draftPreviewId = "";
         }
         draftDryRunPollRequest = 0;
+        draftDryRunMounts = [];
     }
 
     property int wizardActionRequest: -1
@@ -163,6 +184,7 @@ WizardPage {
                     page.draftDryRunState = "done";
                     page.draftDryRunBytes = st.result.total_bytes || 0;
                     page.draftDryRunFiles = st.result.total_files || 0;
+                    page.draftDryRunMounts = st.result.mounts || [];
                     page.draftPreviewId = "";
                     draftPollTimer.stop();
                 } else if (st.state === "error" || st.state === "cancelled") {
@@ -476,19 +498,12 @@ WizardPage {
             selectedDestId = createdDestId;
             selectedDestName = destDraft.name.trim();
         }
-        var request = integratedDestFlow
-            ? appBackend.addBackupWithExcludes(
-                backupName.trim(),
-                sourcePath.trim(),
-                targetDestId,
-                JSON.stringify(effectiveExcludesObj())
-            )
-            : appBackend.addBackup(
-                backupName.trim(),
-                sourcePath.trim(),
-                targetDestId,
-                excludesText
-            );
+        var request = appBackend.addBackupWithExcludes(
+            backupName.trim(),
+            sourcePath.trim(),
+            targetDestId,
+            JSON.stringify(effectiveExcludesObj())
+        );
         wizardActionRequest = request;
         rootWindow.afterDaemonCallFor(request, page, function(ok, createdId) {
             wizardActionRequest = -1;
@@ -521,6 +536,9 @@ WizardPage {
         backupName = deriveDefaultName(sourcePath);
         if (integratedDestFlow) {
             onboardingExcludes = rootWindow.parseJsonOr(appBackend.onboardingDefaultExcludesJson(), null);
+            oneFileSystem = onboardingExcludes ? !!onboardingExcludes.one_file_system : true;
+        } else {
+            oneFileSystem = true;
         }
         preselectFirstDestinationIfNeeded();
         refreshSourceMetadata();
@@ -977,6 +995,38 @@ WizardPage {
                         }
                     }
 
+                    Controls.CheckBox {
+                        id: wizOneFileSystemCheck
+                        objectName: "wizOneFileSystemCheck"
+                        Kirigami.FormData.label: i18n("File system:")
+                        enabled: !page.locked
+                        text: Texts.label("only_this_file_system")
+                        checked: page.oneFileSystem
+                        Accessible.name: Texts.label("only_this_file_system")
+                        onToggled: {
+                            page.oneFileSystem = checked;
+                            if (page.onboardingExcludes) {
+                                var base = Object.assign({}, page.onboardingExcludes);
+                                base.one_file_system = checked;
+                                page.onboardingExcludes = base;
+                            }
+                            if (page.currentStage === "summary") {
+                                page.startSummaryDryRun();
+                            }
+                        }
+                    }
+
+                    Controls.Label {
+                        id: wizSummaryMountsLabel
+                        objectName: "wizSummaryMountsLabel"
+                        Layout.fillWidth: true
+                        Kirigami.FormData.label: i18n("Other file systems:")
+                        visible: page.excludedMountsText() !== ""
+                        text: i18n("Not backed up: %1", page.excludedMountsText())
+                        textFormat: Text.PlainText
+                        wrapMode: Text.WordWrap
+                    }
+
                     Controls.ScrollView {
                         Kirigami.FormData.label: i18n("Exclude rules:")
                         visible: !page.integratedDestFlow || page.appBackend.expert_mode
@@ -1139,7 +1189,7 @@ WizardPage {
                         sourcePath: page.sourcePath,
                         excludesInput: page.integratedDestFlow ? JSON.stringify(page.effectiveExcludesObj()) : page.excludesText,
                         excludesIsJson: page.integratedDestFlow,
-                        oneFileSystem: page.integratedDestFlow ? page.onboardingExcludes.one_file_system : false
+                        oneFileSystem: page.oneFileSystem
                     })
                 ),
                 page.backupName.trim()
