@@ -749,8 +749,17 @@ mod tests {
             !derived[5].will_be_backed_up,
             "(c) will_be_backed_up false for .nobackup"
         );
+    }
 
-        // Additional marker edge cases: `:header`, untrimmed whitespace, dangling symlink.
+    /// AC-M6-47c-1 (a)(c): disk-based marker edge cases (`:header`, untrimmed whitespace,
+    /// dangling symlink, symlinked `CACHEDIR.TAG`).
+    #[test]
+    fn ac_m6_47c_1_disk_marker_and_symlink_edge_cases() {
+        use super::derive_mount_states;
+        use crate::model::ExcludeRules;
+        use crate::mount::{SourceMount, SourceMountState};
+        use std::os::unix::fs::symlink;
+
         let tmp = tempfile::TempDir::new().expect("tempdir");
         let m_header_ok = tmp.path().join("header_ok");
         let m_header_miss = tmp.path().join("header_miss");
@@ -768,9 +777,8 @@ mod tests {
         .expect("write valid_tag_target");
         std::fs::write(m_header_ok.join(".skip"), "SKIP_ME\n").expect("write header_ok");
         std::fs::write(m_header_miss.join(".skip"), "OTHER\n").expect("write header_miss");
-        std::os::unix::fs::symlink("/nonexistent-target", m_dangling.join(".dangling"))
-            .expect("dangling symlink");
-        std::os::unix::fs::symlink(&valid_tag_target, m_sym_cache.join("CACHEDIR.TAG"))
+        symlink("/nonexistent-target", m_dangling.join(".dangling")).expect("dangling symlink");
+        symlink(&valid_tag_target, m_sym_cache.join("CACHEDIR.TAG"))
             .expect("symlinked CACHEDIR.TAG");
 
         let disk_mounts = vec![

@@ -425,8 +425,16 @@ fn ac_m6_47c_2_dry_run_mount_states_with_real_restic() {
                 }
             }
         }
+    }
+}
 
-        // Symlinked ancestor of backup.source.path + nested same-device mount under another-device mount.
+/// AC-M6-47c-2 (b)(c): symlinked ancestor of `backup.source.path`, symlinked `CACHEDIR.TAG`,
+/// and nested same-device mount under another-device mount with `--one-file-system`.
+#[test]
+fn ac_m6_47c_2_symlinked_source_and_nested_mount_edge_cases() {
+    for (label, restic_bin) in
+        common::restic_binaries_all(common::VersionDependent::AcceptanceCriterion("AC-M6-47c-2"))
+    {
         let sym_root = TempDir::new().expect("sym_root");
         let real_parent = sym_root.path().join("real_parent");
         let real_sub = real_parent.join("sub");
