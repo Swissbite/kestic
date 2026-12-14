@@ -534,8 +534,8 @@ int timeline_hourly_checks(QQuickWindow* w, const QString& lang, const QString& 
     return shot(w, out_path, 29406);
 }
 
-// AC-M6-64-2: BackupRetentionPage shows a non-blocking hint when an hourly retention rule is
-// active and the backup runs less than hourly, and hides it when hourly rules are off.
+// Issue #384 (M6-S64): BackupRetentionPage shows a non-blocking hint when an hourly retention rule
+// is active and the backup runs less than hourly, and hides it when hourly rules are off.
 int retention_hourly_hint_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
     QQuickItem* page = open_backup_editor(w, "editRetentionRow", "backupRetentionPage");
     CHECK(6400, page != nullptr, "the retention page did not open");
@@ -562,7 +562,20 @@ int retention_hourly_hint_checks(QQuickWindow* w, const QString& lang, const QSt
     return 0;
 }
 
-// AC-M6-64-3: BackupScheduleEditPage shows a non-blocking counterpart hint when changing a
+// Issue #384 (M6-S64): BackupRetentionPage hides the hint when the backup has an hourly
+// (EveryNHours(1)) schedule even with an active hourly retention rule.
+int retention_hourly_schedule_ok_checks(QQuickWindow* w, const QString& /*lang*/, const QString& /*out_path*/) {
+    QQuickItem* page = open_backup_editor(w, "editRetentionRow", "backupRetentionPage");
+    CHECK(6410, page != nullptr, "the retention page did not open");
+    QQuickItem* hint = item(w, "retentionHourlyScheduleHint");
+    QQuickItem* keep_hourly = item(w, "keepHourlyCheck");
+    CHECK2(6411, hint != nullptr, keep_hourly != nullptr, "retention hint or keepHourlyCheck missing");
+    CHECK(6412, keep_hourly->property("checked").toBool(), "hourly retention rule is active");
+    CHECK(6413, !hint->isVisible(), "(b) hint stays hidden when schedule is EveryNHours(1)");
+    return 0;
+}
+
+// Issue #384 (M6-S64): BackupScheduleEditPage shows a non-blocking counterpart hint when changing a
 // backup with hourly retention to a less-than-hourly schedule, and hides it for EveryNHours(1).
 int schedule_hourly_hint_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
     QQuickItem* page = open_backup_editor(w, "editScheduleRow", "backupScheduleEditPage");
@@ -604,6 +617,17 @@ int schedule_hourly_hint_checks(QQuickWindow* w, const QString& lang, const QStr
     return 0;
 }
 
+// Issue #384 (M6-S64): BackupScheduleEditPage keeps the hint hidden when the backup has no hourly
+// retention rules (e.g. Standard preset on Daily).
+int schedule_non_hourly_retention_checks(QQuickWindow* w, const QString& /*lang*/, const QString& /*out_path*/) {
+    QQuickItem* page = open_backup_editor(w, "editScheduleRow", "backupScheduleEditPage");
+    CHECK(6440, page != nullptr, "the schedule page did not open");
+    QQuickItem* hint = item(w, "scheduleHourlyRetentionHint");
+    CHECK(6441, hint != nullptr, "schedule hint missing");
+    CHECK(6442, !hint->isVisible(), "hint stays hidden when no hourly retention rule is set");
+    return 0;
+}
+
 } // namespace
 
 void run_timeline_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
@@ -614,7 +638,9 @@ void run_timeline_scene(QQuickWindow* window, const QString& scene, const std::s
         { "m6-timeline-units", timeline_units_checks },
         { "m6-timeline-hourly", timeline_hourly_checks },
         { "m6-s64-retention-hourly-hint", retention_hourly_hint_checks },
+        { "m6-s64-retention-hourly-ok", retention_hourly_schedule_ok_checks },
         { "m6-s64-schedule-hourly-hint", schedule_hourly_hint_checks },
+        { "m6-s64-schedule-non-hourly-retention", schedule_non_hourly_retention_checks },
     };
     int rc = -1;
     if (auto* fn = find_scenario(kScenarios, scene)) {

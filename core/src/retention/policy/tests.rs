@@ -68,11 +68,11 @@ fn ac_m2_06_2_unknown_forget_reasons_are_not_read() {
     assert_eq!(ForgetReason::parse("oldest last snapshot"), None);
 }
 
-/// AC-M6-64-1: hourly retention rules (`keep_hourly > 0`, `Unlimited`, or `keep_within_hourly`)
-/// paired with a less-than-hourly schedule trigger the condition; `EveryNHours(1)` and policies
-/// without hourly rules do not.
+/// Issue #384 (M6-S64): hourly retention rules (`keep_hourly > 0`, `Unlimited`, or
+/// `keep_within_hourly`) paired with a less-than-hourly schedule trigger the condition;
+/// `EveryNHours(1)` and policies without hourly rules do not.
 #[test]
-fn ac_m6_64_1_hourly_rule_meets_slower_schedule_condition() {
+fn m6_s64_hourly_rule_meets_slower_schedule_condition() {
     use crate::schedule::form::ScheduleDraft;
     use crate::schedule::{Schedule, TimeOfDay, Weekday};
     use jiff::civil::date;
@@ -157,6 +157,34 @@ fn ac_m6_64_1_hourly_rule_meets_slower_schedule_condition() {
         }
         .is_less_than_hourly(),
         "(b) Daily draft is slower"
+    );
+    assert!(
+        ScheduleDraft::SpecificWeekdays {
+            weekdays: vec![Weekday::Monday],
+            hour: 12,
+            minute: 0,
+        }
+        .is_less_than_hourly(),
+        "(b) SpecificWeekdays draft is slower"
+    );
+    assert!(
+        ScheduleDraft::Weekly {
+            weekday: Weekday::Sunday,
+            hour: 12,
+            minute: 0,
+        }
+        .is_less_than_hourly(),
+        "(b) Weekly draft is slower"
+    );
+    assert!(
+        ScheduleDraft::EveryNDays {
+            interval_days: 3,
+            start_date: "2026-12-01".to_string(),
+            hour: 12,
+            minute: 0,
+        }
+        .is_less_than_hourly(),
+        "(b) EveryNDays draft is slower"
     );
 
     // (c) Combined condition

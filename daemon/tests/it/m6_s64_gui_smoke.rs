@@ -45,8 +45,9 @@ fn smoke(root: &Path, scene: &str, layout: &str, lang: &str, shot: &str, backup:
     );
 }
 
-/// AC-M6-64-2: BackupRetentionPage shows a non-blocking hint when an hourly retention rule is
-/// active and the backup runs less than hourly (DE and EN, wide and narrow).
+/// Issue #384 (M6-S64): BackupRetentionPage shows a non-blocking hint when an hourly retention
+/// rule is active and the backup runs less than hourly (DE and EN, wide and narrow), and hides it
+/// when the schedule is EveryNHours(1).
 #[test]
 fn m6_s64_retention_hourly_hint() {
     run_isolated_test(
@@ -84,12 +85,35 @@ fn m6_s64_retention_hourly_hint() {
                     &backup,
                 );
             }
+
+            let hourly_backup = common::m3::add_folder_backup(
+                &rig.daemon.client,
+                &root.join("HourlyDocs"),
+                &dest.id,
+                "HourlyDocs",
+                |b| {
+                    b.schedule = Schedule::EveryNHours { interval_hours: 1 };
+                    b.retention = RetentionPolicy {
+                        keep_hourly: Some(KeepCount::Count(24)),
+                        ..RetentionPolicy::standard()
+                    };
+                },
+            );
+            smoke(
+                root,
+                "m6-s64-retention-hourly-ok",
+                "wide",
+                "en",
+                "m6-s64-retention-hourly-ok",
+                &hourly_backup,
+            );
         },
     );
 }
 
-/// AC-M6-64-3: BackupScheduleEditPage shows a non-blocking counterpart hint when changing a
-/// backup with hourly retention to a less-than-hourly schedule (DE and EN, wide and narrow).
+/// Issue #384 (M6-S64): BackupScheduleEditPage shows a non-blocking counterpart hint when changing
+/// a backup with hourly retention to a less-than-hourly schedule (DE and EN, wide and narrow),
+/// and keeps it hidden when no hourly retention rule is configured.
 #[test]
 fn m6_s64_schedule_hourly_hint() {
     run_isolated_test(
@@ -133,6 +157,22 @@ fn m6_s64_schedule_hourly_hint() {
                     &backup,
                 );
             }
+
+            let standard_backup = common::m3::add_folder_backup(
+                &rig.daemon.client,
+                &root.join("StandardDocs"),
+                &dest.id,
+                "StandardDocs",
+                |_| {},
+            );
+            smoke(
+                root,
+                "m6-s64-schedule-non-hourly-retention",
+                "wide",
+                "en",
+                "m6-s64-schedule-non-hourly-retention",
+                &standard_backup,
+            );
         },
     );
 }

@@ -4,6 +4,8 @@
 //! Retention policies, parsed restic durations, and `restic forget` reasons.
 
 use crate::model::ModelError;
+use crate::schedule::Schedule;
+use crate::schedule::form::ScheduleDraft;
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 use std::fmt;
 use std::str::FromStr;
@@ -598,17 +600,14 @@ impl RetentionPolicy {
 }
 
 /// Whether `policy` has an hourly rule while `schedule` runs less often than once per hour.
-pub fn hourly_rule_meets_slower_schedule(
-    policy: &RetentionPolicy,
-    schedule: &crate::schedule::Schedule,
-) -> bool {
+pub fn hourly_rule_meets_slower_schedule(policy: &RetentionPolicy, schedule: &Schedule) -> bool {
     policy.has_hourly_rule() && schedule.is_less_than_hourly()
 }
 
 /// Whether `policy` has an hourly rule while `schedule` draft runs less often than once per hour.
 pub fn hourly_rule_meets_slower_schedule_draft(
     policy: &RetentionPolicy,
-    schedule: &crate::schedule::form::ScheduleDraft,
+    schedule: &ScheduleDraft,
 ) -> bool {
     policy.has_hourly_rule() && schedule.is_less_than_hourly()
 }
