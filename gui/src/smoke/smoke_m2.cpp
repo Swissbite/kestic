@@ -57,11 +57,23 @@ void scene_excludes_simple_expert_lint(const Scene& s) {
     QQuickItem* readonly_info = child_item(window, "expertRulesReadonlyInfo");
     QQuickItem* add_btn = child_item(window, "addExcludeFolderButton");
     QQuickItem* cache_cb = child_item(window, "excludeCachesCheckbox");
+    QQuickItem* future_hint = child_item(window, "excludesFutureOnlyHint");
     SMOKE_CHECK("M2", 202, excl_page, "backupExcludesEditPage missing");
     SMOKE_CHECK("M2", 12032, expert_sec, "excludeExpertSection missing");
     SMOKE_CHECK("M2", 12033, readonly_info, "expertRulesReadonlyInfo missing");
     SMOKE_CHECK("M2", 12034, add_btn, "addExcludeFolderButton missing");
     SMOKE_CHECK("M2", 12035, cache_cb, "excludeCachesCheckbox missing");
+    SMOKE_CHECK("M2", 45601, future_hint && future_hint->isVisible(),
+        "excludesFutureOnlyHint must be visible on BackupExcludesEditPage");
+    const QString expected_future = s.lang == QLatin1String("de")
+        ? QStringLiteral("zukünftige Backups")
+        : QStringLiteral("future backups only");
+    const QString expected_snapshots = s.lang == QLatin1String("de")
+        ? QStringLiteral("Bestehende Snapshots")
+        : QStringLiteral("Existing snapshots");
+    const QString future_text = future_hint->property("text").toString();
+    SMOKE_CHECK2("M2", 45602, future_text.contains(expected_future), future_text.contains(expected_snapshots),
+        "excludesFutureOnlyHint must explain future backups only and unchanged existing snapshots");
     // In the narrow window Kirigami enables the new page only as it slides into view; the focus
     // follows within a few frames.
     wait_until([&] { return window->activeFocusItem() == add_btn; }, 1000);

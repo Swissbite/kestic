@@ -27,6 +27,12 @@ As soon as conditions are met again, Kestic catches up automatically — or you 
 - **Remove from Kestic…** (or **Remove Destination…**) only removes Kestic's local entry and automatic schedule on this computer. It **never** deletes any files or snapshots stored on your backup drive, server, or cloud destination.
 - **Delete… / Delete Snapshot… → Delete Permanently** in **Snapshots** permanently deletes the selected snapshot version(s) from the repository (`restic forget` + `restic prune`) after showing a preview of affected snapshots and estimated space freed, and cannot be undone. See [Delete snapshots](./guides/delete-snapshots.md) for details.
 
+## Do exclude rule changes remove files from existing snapshots?
+
+No. Changing **Exclude Rules** only affects **future backups** — existing snapshots in your repository remain unchanged. Newly excluded files disappear once older snapshots age out through your [retention policy](./guides/schedule-and-retention.md), or if you delete specific snapshots under **Snapshots** (see [Delete snapshots](./guides/delete-snapshots.md)).
+
+If you want to strip newly excluded paths from existing snapshots immediately, open **Destinations → `⋮` → Copy Shell Environment** and run `restic rewrite --forget` in a terminal (see [Exclude rules](./guides/exclude-rules.md)).
+
 ## Does Kestic store my passwords in plain text?
 
 No. Your **Backup password** and any server or cloud login details (such as REST passwords, S3 keys, or custom server secrets) are stored only in your desktop **Password store** (KDE's KWallet / Secret Service). They are never written to Kestic's settings files (`config.toml`), run logs, commands, or diagnostic reports.
