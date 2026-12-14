@@ -5,8 +5,8 @@ use crate::common;
 
 use common::m3::connect_local_repo;
 use common::{
-    find_kestic_binary, restic_binaries_latest, run_isolated_test, start_fake_sni_watcher,
-    wait_for_file, wait_for_sni_service,
+    find_kestic_binary, restic_binaries_latest, run_isolated_test_with_keyring,
+    start_fake_sni_watcher, wait_for_file, wait_for_sni_service,
 };
 use kestic_core::model::{Backup, Destination, DestinationKind, ResticProvider, Source};
 use kestic_test_support::config::load_config;
@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 
 #[test]
 fn ac_m1_12_1_12_2_12_3_daemon_autostart_lifecycle() {
-    run_isolated_test(
+    run_isolated_test_with_keyring(
         "ac_m1_12_1_12_2_12_3_daemon_autostart_lifecycle",
         "KESTIC_M1_S12_AUTOSTART",
         |root| {

@@ -20,6 +20,7 @@ use common::m3::{
 };
 use common::{
     CapturedKesticSignal, KesticSignalCollector, isolated_secret_store, run_isolated_test,
+    run_isolated_test_with_keyring,
 };
 use kestic_core::destination::generic::EnvVar;
 use kestic_core::model::{Backup, BackupId, Destination, DestinationKind, RunStatus, Source};
@@ -142,7 +143,7 @@ impl GenericRig {
 /// backup creates a snapshot.
 #[test]
 fn ac_m5_03_2_secret_variable_in_secret_service_and_restic_environment() {
-    run_isolated_test(
+    run_isolated_test_with_keyring(
         "ac_m5_03_2_secret_variable_in_secret_service_and_restic_environment",
         "KESTIC_M5_03_2_INNER",
         |root| {

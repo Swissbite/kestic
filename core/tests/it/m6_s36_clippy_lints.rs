@@ -532,7 +532,7 @@ fn ac_m6_36_11_workspace_lints() {
     let strict: Vec<&String> = clippy
         .iter()
         .filter(|l| {
-            l.contains("--workspace")
+            (l.contains("--workspace") || l.contains("-p kestic-gui"))
                 && l.contains("--all-targets")
                 && l.ends_with("-- -D warnings")
         })
@@ -545,10 +545,20 @@ fn ac_m6_36_11_workspace_lints() {
     assert_eq!(
         strict
             .iter()
-            .filter(|l| l.contains("--features kestic-gui/test-harness"))
+            .filter(
+                |l| l.contains("--workspace") && l.contains("--features kestic-gui/test-harness")
+            )
             .count(),
         1,
-        "AC-M6-36-11 (e): one strict clippy run with the test harness, found {clippy:#?}"
+        "AC-M6-36-11 (e): one strict workspace clippy run with the test harness, found {clippy:#?}"
+    );
+    assert_eq!(
+        strict
+            .iter()
+            .filter(|l| !l.contains("test-harness"))
+            .count(),
+        1,
+        "AC-M6-36-11 (e): one strict clippy run without the test harness, found {clippy:#?}"
     );
     assert!(
         verify_recipe_runs_clippy(&justfile),

@@ -23,7 +23,6 @@ use kestic_daemon::dbus_api::{
     KESTIC_BUS_NAME, KESTIC_INTERFACE_V1, KESTIC_OBJECT_PATH, OverallStatusDto,
 };
 use kestic_daemon::notifications::KESTIC_DESKTOP_ENTRY;
-use kestic_daemon::secrets::SecretServiceStore;
 use kestic_daemon::service::{DaemonOutcome, DaemonRunConfig, run_daemon};
 use kestic_i18n::codes::BlockedReason;
 use kestic_test_support::config::load_config;
@@ -744,7 +743,7 @@ fn unlock_secret_store_over_dbus_clears_blocking_and_emits_status_changed() {
 /// The test keyring, except that an interactive unlock waits until the test opens the gate, so
 /// an `UnlockSecretStore` call is still under way while the daemon stops.
 struct GatedUnlockStore {
-    inner: SecretServiceStore,
+    inner: common::TestSecretStore,
     entered: Mutex<mpsc::Sender<()>>,
     gate: Mutex<mpsc::Receiver<()>>,
 }

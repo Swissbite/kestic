@@ -111,7 +111,6 @@ fn assert_real_daemon_sni_state(
         ready_file: Some(ready_file.clone()),
         config_path: Some(cfg_path),
         state_dir: Some(state_dir),
-        kestic_binary: Some(ctx.kestic_bin.to_path_buf()),
         ..sandbox_run_config(ctx.root)
     };
 
@@ -148,7 +147,6 @@ fn assert_running_backup_sni_state(ctx: &mut SniTestCtx<'_>) {
         ready_file: Some(ready_file.clone()),
         config_path: Some(cfg_path),
         state_dir: Some(state_dir),
-        kestic_binary: Some(ctx.kestic_bin.to_path_buf()),
         ..sandbox_run_config(ctx.root)
     };
     let handle = thread::spawn(move || run_daemon(&run_cfg));

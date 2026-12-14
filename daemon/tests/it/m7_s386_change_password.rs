@@ -32,7 +32,6 @@ use kestic_core::restic::quote_shell;
 use kestic_core::restore::RestoreTarget;
 use kestic_core::secrets::{SecretError, SecretKind, SecretStore, SecretValue};
 use kestic_daemon::dbus_api::{BackendSecrets, KesticDbusError, RestoreRequest};
-use kestic_daemon::secrets::SecretServiceStore;
 use kestic_i18n::codes::{RestoreOverwrite, ServiceErrorCode};
 use kestic_test_support::config::load_config;
 use kestic_test_support::password::{assert_no_secret, strong_password};
@@ -150,7 +149,7 @@ fn key_flow_code(err: &zbus::Error) -> String {
 }
 
 struct LockOnSetStore {
-    inner: SecretServiceStore,
+    inner: common::TestSecretStore,
     locked_after_set: AtomicBool,
     lock_gets_once_triggered: bool,
 }

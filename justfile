@@ -68,7 +68,7 @@ _static-checks:
 _clippy:
     #!/usr/bin/env bash
     set -euo pipefail
-    cargo clippy --workspace --all-targets -- -D warnings
+    cargo clippy -p kestic-gui --all-targets -- -D warnings
     messages="$(mktemp)"
     trap 'rm -f "$messages"' EXIT
     {

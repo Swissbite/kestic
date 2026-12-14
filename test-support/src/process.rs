@@ -146,6 +146,42 @@ pub fn run_in_isolated_process(test_name: &str, inner_env: &str, body: impl FnOn
     );
 }
 
+/// Applies `set` and `remove` to the current process's environment when running inside a
+/// single-test nextest process (`NEXTEST=1` and `NEXTEST_RUN_ID` set). Panics if called more
+/// than once in the same process.
+pub fn apply_isolated_env<K, V>(set: &[(K, V)], remove: &[&str])
+where
+    K: AsRef<std::ffi::OsStr>,
+    V: AsRef<std::ffi::OsStr>,
+{
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static APPLIED: AtomicBool = AtomicBool::new(false);
+
+    assert_eq!(
+        std::env::var_os("NEXTEST").as_deref(),
+        Some("1".as_ref()),
+        "apply_isolated_env requires NEXTEST=1"
+    );
+    assert!(
+        std::env::var_os("NEXTEST_RUN_ID").is_some_and(|v| !v.is_empty()),
+        "apply_isolated_env requires NEXTEST_RUN_ID"
+    );
+    assert!(
+        !APPLIED.swap(true, Ordering::SeqCst),
+        "apply_isolated_env may only be called once per test process"
+    );
+    // SAFETY: Each nextest test runs in its own OS process; this is called once before any
+    // background threads are spawned by the test body.
+    unsafe {
+        for key in remove {
+            std::env::remove_var(key);
+        }
+        for (key, val) in set {
+            std::env::set_var(key, val);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -214,6 +250,36 @@ mod tests {
         assert_eq!(
             handle_partial.join().expect("helper thread panicked"),
             "process::tests::resolve_exact_test_name_lists_binary_when_thread_name_differs"
+        );
+    }
+
+    #[test]
+    fn apply_isolated_env_sets_and_removes_once_under_nextest() {
+        const INNER: &str = "KESTIC_TEST_APPLY_ISOLATED_ENV_INNER";
+        if env::var_os(INNER).as_deref() == Some("1".as_ref()) {
+            apply_isolated_env(&[("KESTIC_UNIT_SET", "ok")], &["KESTIC_UNIT_REMOVE"]);
+            assert_eq!(env::var("KESTIC_UNIT_SET").as_deref(), Ok("ok"));
+            assert!(env::var_os("KESTIC_UNIT_REMOVE").is_none());
+            return;
+        }
+        let exe = env::current_exe().expect("current test executable");
+        let exact = resolve_exact_test_name(
+            &exe,
+            "process::tests::apply_isolated_env_sets_and_removes_once_under_nextest",
+        );
+        let out = Command::new(&exe)
+            .args([exact.as_str(), "--exact"])
+            .env(INNER, "1")
+            .env("NEXTEST", "1")
+            .env("NEXTEST_RUN_ID", "unit-test")
+            .env("KESTIC_UNIT_REMOVE", "stale")
+            .output()
+            .expect("spawn isolated env unit test");
+        assert!(
+            out.status.success(),
+            "apply_isolated_env unit test failed:\n{}\n{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
         );
     }
 }

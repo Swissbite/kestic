@@ -28,7 +28,6 @@ use kestic_daemon::dbus_api::{
     KesticClient,
 };
 use kestic_daemon::monitors::MonitorBusConfig;
-use kestic_daemon::secrets::SecretServiceStore;
 use kestic_daemon::service::{DaemonOutcome, DaemonRunConfig, run_daemon};
 use kestic_test_support::bus::test_bus_name;
 pub use kestic_test_support::process::KillOnDrop;
@@ -237,7 +236,10 @@ pub fn spawn_m3_daemon(root: &Path, opts: M3DaemonOpts<'_>) -> M3Daemon {
         config_path: Some(config_path.clone()),
         state_dir: Some(state_dir.clone()),
         suppress_ui_spawn: opts.gui_binary.is_none(),
-        kestic_binary: Some(opts.gui_binary.unwrap_or_else(find_kestic_binary)),
+        kestic_binary: Some(
+            opts.gui_binary
+                .unwrap_or_else(|| super::isolated_kestic_helper(root)),
+        ),
         clock: opts.clock,
         secret_store: Some(
             opts.secret_store
@@ -548,7 +550,7 @@ pub fn assert_dbus_error_name(err: &zbus::Error, expected_name: &str) {
 /// probes fail with `LockedOrPromptRequired`; `unlock_interactive` unlocks it. Counts the
 /// availability probes.
 pub struct LockableSecretStore {
-    inner: SecretServiceStore,
+    inner: super::TestSecretStore,
     pub locked: Arc<AtomicBool>,
     pub availability_checks: Arc<AtomicUsize>,
 }
