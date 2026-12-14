@@ -370,6 +370,7 @@ Kirigami.ScrollablePage {
                         Layout.fillWidth: true
                         Controls.Label {
                             text: modelData.path
+                            textFormat: Text.PlainText
                             font: Kirigami.Theme.fixedWidthFont
                             elide: Text.ElideMiddle
                             Layout.fillWidth: true
@@ -396,7 +397,9 @@ Kirigami.ScrollablePage {
                         objectName: "dryRunMountRow"
                         Layout.fillWidth: true
                         Controls.Label {
+                            objectName: "dryRunMountPath"
                             text: modelData.mount_point
+                            textFormat: Text.PlainText
                             font: Kirigami.Theme.fixedWidthFont
                             elide: Text.ElideMiddle
                             Layout.fillWidth: true
@@ -439,6 +442,7 @@ Kirigami.ScrollablePage {
                         required property string modelData
                         width: ListView.view.width
                         text: modelData
+                        textFormat: Text.PlainText
                         font: Kirigami.Theme.fixedWidthFont
                         elide: Text.ElideMiddle
                     }

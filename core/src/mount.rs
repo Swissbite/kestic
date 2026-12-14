@@ -295,11 +295,18 @@ pub fn mounts_below_source(
     // The kernel lists real paths, so a source behind a symlink is resolved first.
     let source = fs::canonicalize(source).unwrap_or_else(|_| normalize_lexical_path(source));
     let entries = parse_mountinfo(mountinfo);
+    let mut skipped_ancestors: Vec<PathBuf> = Vec::new();
     mounts_below_resolved(&source, mountinfo)
         .into_iter()
         .map(|point| {
-            let will_be_backed_up =
-                !one_file_system || same_device_with_mountinfo(&source, &point, &entries);
+            let blocked_by_ancestor = skipped_ancestors
+                .iter()
+                .any(|ancestor| point.starts_with(ancestor));
+            let will_be_backed_up = !one_file_system
+                || (!blocked_by_ancestor && same_device_with_mountinfo(&source, &point, &entries));
+            if one_file_system && !will_be_backed_up {
+                skipped_ancestors.push(point.clone());
+            }
             SourceMount {
                 will_be_backed_up,
                 state: if will_be_backed_up {

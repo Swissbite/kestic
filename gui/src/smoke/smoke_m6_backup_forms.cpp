@@ -629,6 +629,8 @@ int preview_excluded_mount_checks(QQuickWindow* w, const QString& lang, const QS
     for (const QQuickItem* item : std::as_const(items)) {
         if (item->objectName() == QLatin1String("dryRunMountRow")) {
             ++rows;
+        } else if (item->objectName() == QLatin1String("dryRunMountPath")) {
+            CHECK(14735, item->property("textFormat").toInt() == Qt::PlainText, "mount path label must use Text.PlainText");
         } else if (item->objectName() == QLatin1String("dryRunMountState")) {
             texts << item->property("text").toString();
         }

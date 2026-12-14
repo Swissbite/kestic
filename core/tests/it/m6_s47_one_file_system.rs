@@ -425,5 +425,73 @@ fn ac_m6_47c_2_dry_run_mount_states_with_real_restic() {
                 }
             }
         }
+
+        // Symlinked ancestor of backup.source.path + nested same-device mount under another-device mount.
+        let sym_root = TempDir::new().expect("sym_root");
+        let real_parent = sym_root.path().join("real_parent");
+        let real_sub = real_parent.join("sub");
+        let real_mnt = real_sub.join("mnt");
+        fs::create_dir_all(&real_mnt).expect("real_mnt");
+        fs::write(real_mnt.join("hello.txt"), b"hi").expect("hello.txt");
+        let sym_parent = sym_root.path().join("sym_parent");
+        symlink(&real_parent, &sym_parent).expect("symlink parent");
+        let canonical_sub = fs::canonicalize(&real_sub).expect("canonical sub");
+        let canonical_mnt = fs::canonicalize(&real_mnt).expect("canonical mnt");
+        let sym_mountinfo = format!(
+            "30 22 8:2 / {src} rw - ext4 /dev/sda2 rw\n\
+             31 30 8:3 / {mnt} rw - ext4 /dev/sdb1 rw\n",
+            src = canonical_sub.display(),
+            mnt = canonical_mnt.display(),
+        );
+        let sym_inspector = FixedMountinfo(sym_mountinfo);
+        let dir = TempDir::new().expect("sym repo tempdir");
+        let rig = ResticRig::new(dir.path(), &restic_bin, datetime!(2026-12-01 12:00:00 UTC));
+        let (dest, _pw) = rig.local_repo("Local", &dir.path().join("repo"));
+        let backup = Backup::new(
+            "SymTest",
+            Source::folder(sym_parent.join("sub")),
+            dest.id.clone(),
+        )
+        .expect("sym backup");
+        let state = dir.path().join("state");
+        let ctx = BackupExecutionContext {
+            state_dir: &state,
+            home_dir: None,
+            inspector: &sym_inspector,
+            cancel: None,
+            extra_env: &[],
+        };
+        let sym_res = execute_backup_dry_run_with(&backup, &dest, &rig.runtime(), &ctx, |_| {})
+            .expect("sym dry run");
+        assert_eq!(
+            sym_res.mounts.first().map(|m| m.state),
+            Some(SourceMountState::BackedUp),
+            "{label}: mount under symlinked source parent is BackedUp"
+        );
     }
+
+    // Nested same-device mount inside another-device mount under --one-file-system.
+    let nested_mi = "\
+30 22 8:2 / /src rw - ext4 /dev/sda2 rw
+31 30 8:3 / /src/other rw - ext4 /dev/sdb1 rw
+32 31 8:2 /bind /src/other/bind rw - ext4 /dev/sda2 rw
+";
+    let nested_mounts = mounts_below_source(Path::new("/src"), nested_mi, true);
+    let nested_derived = kestic_core::backup::derive_mount_states(
+        &nested_mounts,
+        &[],
+        &[],
+        &ExcludeRules {
+            one_file_system: true,
+            ..Default::default()
+        },
+    );
+    assert_eq!(
+        nested_derived
+            .iter()
+            .find(|m| m.mount_point == "/src/other/bind")
+            .map(|m| m.state),
+        Some(SourceMountState::OnlyThisFileSystem),
+        "nested same-device mount under blocked other-device mount is OnlyThisFileSystem"
+    );
 }
