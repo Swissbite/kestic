@@ -19,7 +19,7 @@ use common::m3::{
     assert_dbus_error_name, latest_variant, restic_variants_all, restic_variants_latest,
     seed_local_destination, spawn_m3_daemon, wait_for_state,
 };
-use common::{isolated_secret_store, run_isolated_test};
+use common::{isolated_secret_store, run_isolated_test, run_isolated_test_with_keyring};
 use kestic_core::destination::generic::EnvVar;
 use kestic_core::destination::repo_identity::RepositoryId;
 use kestic_core::destination::sftp::KnownHostsPaths;
@@ -938,7 +938,7 @@ fn ac_m5_01_6_sftp_path_change_is_checked_before_saving() {
 /// nothing. Saved keys never go to another endpoint.
 #[test]
 fn ac_m5_02_5_s3_change_is_checked_and_keys_stay_in_secret_service() {
-    run_isolated_test(
+    run_isolated_test_with_keyring(
         "ac_m5_02_5_s3_change_is_checked_and_keys_stay_in_secret_service",
         "KESTIC_M5_09_025_INNER",
         |root| {

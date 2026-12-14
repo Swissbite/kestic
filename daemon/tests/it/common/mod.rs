@@ -173,22 +173,28 @@ fn run_isolated(
         return;
     }
 
+    static IN_PROCESS_USED: AtomicBool = AtomicBool::new(false);
     let dirs = gui::IsolatedEnv::create(inner_env, None);
     let dbus = PrivateDbusGuard::start();
-    let _keyring = with_keyring.then(|| dirs.start_keyring(&dbus.address));
     let env_vars =
         build_isolated_env_vars(&dirs, &dbus.address, system_programs_first, with_keyring);
 
-    if env::var_os("NEXTEST").as_deref() == Some("1".as_ref()) && planted.is_empty() {
+    if env::var_os("NEXTEST").as_deref() == Some("1".as_ref())
+        && env::var_os("NEXTEST_RUN_ID").is_some_and(|v| !v.is_empty())
+        && planted.is_empty()
+        && !IN_PROCESS_USED.swap(true, Ordering::SeqCst)
+    {
         let mut in_proc_vars = env_vars;
         in_proc_vars.push((inner_env.to_owned(), "1".into()));
         kestic_test_support::process::apply_isolated_env(
             &in_proc_vars,
             &["GNOME_KEYRING_CONTROL", "SSH_AUTH_SOCK"],
         );
+        let _keyring = with_keyring.then(|| dirs.start_keyring(&dbus.address));
         body(&dirs.root);
         return;
     }
+    let _keyring = with_keyring.then(|| dirs.start_keyring(&dbus.address));
 
     let current_exe = env::current_exe().expect("current test executable");
     let exact_name = kestic_test_support::process::resolve_exact_test_name(&current_exe, test_name);

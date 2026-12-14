@@ -616,6 +616,11 @@ fn check_ac_m4_05_15_default_target_needs_no_dry_run_and_targets_are_checked(
         "(b) {}",
         v.label
     );
+    let home = std::path::PathBuf::from(std::env::var_os("HOME").expect("HOME"));
+    let restored = home.join("Restored");
+    if restored.exists() {
+        fs::remove_dir_all(&restored).expect("clean up ~/Restored");
+    }
 
     let full = fx.new_dir("full");
     fs::create_dir_all(&full).expect("mkdir full");
@@ -1570,6 +1575,11 @@ fn check_ac_m4_05_12_restore_run_carries_its_backup_from_the_start(
         .any(|r| r.id().as_str() == run_id);
     assert!(of_backup, "(d) {}: in the runs of the backup", v.label);
     assert!(of_dest, "(d) {}: in the runs of the destination", v.label);
+    let home = std::path::PathBuf::from(std::env::var_os("HOME").expect("HOME"));
+    let restored = home.join("Restored");
+    if restored.exists() {
+        fs::remove_dir_all(&restored).expect("clean up ~/Restored");
+    }
 }
 
 /// A restore waiting for maintenance can be cancelled: it ends `cancelled` and never starts.
@@ -1726,13 +1736,12 @@ fn m4_s05_shared_preview_and_cleanup() {
         "m4_s05_shared_preview_and_cleanup",
         "KESTIC_M4_S05_SHARED_2_INNER",
         |root| {
-            let variant = common::m3::latest_variant();
-            let fx = RestoreFixture::start(root, &variant, "M4R2S", small_tree, |_| {});
-            check_m4_s05_preview_walks_only_the_selected_entries(&fx);
-            check_m4_s05_selection_across_folders_previews_its_folders_as_folders(&fx, &variant);
-            check_m4_s05_new_folder_is_left_only_with_restored_files(&fx);
-            check_m4_s05_preview_counts_for_one_restore(&fx);
-            fx.rig.daemon.stop();
+            for_each_variant(root, "M4R2S", small_tree, |fx, v| {
+                check_m4_s05_preview_walks_only_the_selected_entries(fx);
+                check_m4_s05_selection_across_folders_previews_its_folders_as_folders(fx, v);
+                check_m4_s05_new_folder_is_left_only_with_restored_files(fx);
+                check_m4_s05_preview_counts_for_one_restore(fx);
+            });
         },
     );
 }
@@ -2761,6 +2770,7 @@ fn check_m4_s05_new_folder_is_left_only_with_restored_files(fx: &RestoreFixture)
     fx.rig.wrapper.clear_fail("version");
 
     let cancelled = fx.new_dir("cancelled");
+    let starts_before = fx.rig.wrapper.of('S', "restore").len();
     fx.rig.wrapper.hold("restore");
     let run_id = fx
         .start_restore(
@@ -2770,9 +2780,12 @@ fn check_m4_s05_new_folder_is_left_only_with_restored_files(fx: &RestoreFixture)
             None,
         )
         .expect("StartRestore");
-    fx.rig
-        .wrapper
-        .wait_for('S', "restore", 1, std::time::Duration::from_secs(30));
+    fx.rig.wrapper.wait_for(
+        'S',
+        "restore",
+        starts_before + 1,
+        std::time::Duration::from_secs(30),
+    );
     fx.rig.daemon.client.cancel_run(&run_id).expect("CancelRun");
     assert_eq!(fx.wait_run(&run_id).run.status(), RunStatus::Cancelled);
     fx.rig.wrapper.release("restore");

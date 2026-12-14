@@ -120,7 +120,12 @@ sys.exit(1)
 "#,
         path = secrets_hex_path.to_string_lossy()
     );
-    tools::write_executable(&script_path, &script);
+    if std::fs::read_to_string(&script_path).is_ok_and(|existing| existing == script) {
+        return script_path;
+    }
+    let tmp = dir.join(format!("kestic-helper.{}", std::process::id()));
+    tools::write_executable(&tmp, &script);
+    std::fs::rename(&tmp, &script_path).expect("install kestic-helper");
     script_path
 }
 
