@@ -13,7 +13,7 @@ mod snapshots;
 pub mod source;
 
 pub use dry_run::{
-    BackupDryRunResult, ExcludedFolderEstimate, execute_backup_dry_run_with,
+    BackupDryRunResult, ExcludedFolderEstimate, derive_mount_states, execute_backup_dry_run_with,
     execute_ephemeral_backup_dry_run,
 };
 pub(crate) use retention::forget_ids_args;

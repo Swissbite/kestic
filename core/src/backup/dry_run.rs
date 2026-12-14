@@ -17,7 +17,7 @@ use crate::model::{
     Backup, Destination, DestinationKind, ExcludeRules, RunId, RunStatus, Source,
     evaluate_exclude_path,
 };
-use crate::mount::{SourceMount, mounts_below_source};
+use crate::mount::{SourceMount, SourceMountState, mounts_below_source};
 use crate::restic::command_kinds::for_display;
 use crate::restic::{
     CancelHandle, ResticCommandSpec, ResticRuntime, ResticStreamEvent,
@@ -26,7 +26,7 @@ use crate::restic::{
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs::{self, DirBuilder, OpenOptions};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -342,6 +342,7 @@ where
     let transparent_command = format_dry_run_transparent_command(spec);
 
     let mut files = Vec::new();
+    let mut included_dirs = Vec::new();
     let mut scan_total_files = 0u64;
     let mut scan_total_bytes = 0u64;
 
@@ -354,8 +355,13 @@ where
                 if let Some(ds) = vs.data_size {
                     scan_total_bytes = ds;
                 }
-            } else if !vs.item.is_empty() && !vs.item.ends_with('/') {
-                files.push(vs.item.clone());
+            } else if !vs.item.is_empty() {
+                if let Some(dir) = vs.item.strip_suffix('/') {
+                    let dir = if dir.is_empty() { "/" } else { dir };
+                    included_dirs.push(dir.to_string());
+                } else {
+                    files.push(vs.item.clone());
+                }
             }
         }
         on_event(ev);
@@ -393,10 +399,11 @@ where
         };
 
     let largest_excluded_folders = compute_largest_excluded_folders(backup, ctx.home_dir, 10);
-    let mounts = ctx.inspector.read_mountinfo().map_or_else(
+    let raw_mounts = ctx.inspector.read_mountinfo().map_or_else(
         |_| Vec::new(),
         |info| mounts_below_source(&backup.source.path, &info, backup.excludes.one_file_system),
     );
+    let mounts = derive_mount_states(&raw_mounts, &files, &included_dirs, &backup.excludes);
 
     Ok(BackupDryRunResult {
         total_files,
@@ -411,6 +418,75 @@ where
         cancelled: false,
         transparent_command,
     })
+}
+
+const CACHEDIR_TAG_SIGNATURE: &[u8] = b"Signature: 8a477f597d28d172789f06886806bc55";
+
+fn has_valid_cachedir_tag(tag_path: &Path) -> Option<bool> {
+    let mut f = fs::File::open(tag_path).ok()?;
+    let mut buf = [0u8; CACHEDIR_TAG_SIGNATURE.len()];
+    let n = f.read(&mut buf).ok()?;
+    Some(n == CACHEDIR_TAG_SIGNATURE.len() && buf == CACHEDIR_TAG_SIGNATURE)
+}
+
+fn is_excluded_by_marker(mount_path: &Path, files: &[String], excludes: &ExcludeRules) -> bool {
+    if excludes.exclude_caches {
+        let tag_path = mount_path.join("CACHEDIR.TAG");
+        match has_valid_cachedir_tag(&tag_path) {
+            Some(true) => return true,
+            Some(false) => {}
+            None => {
+                if files.iter().any(|f| Path::new(f) == tag_path) {
+                    return true;
+                }
+            }
+        }
+    }
+    for marker in &excludes.exclude_if_present {
+        let marker_path = mount_path.join(marker);
+        if marker_path.exists() || files.iter().any(|f| Path::new(f) == marker_path) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Derives each mount's [`SourceMountState`] and `will_be_backed_up` from the dry-run output
+/// (`files` and `included_dirs`) and the backup's exclude rules (`exclude_caches`,
+/// `exclude_if_present`).
+pub fn derive_mount_states(
+    mounts: &[SourceMount],
+    files: &[String],
+    included_dirs: &[String],
+    excludes: &ExcludeRules,
+) -> Vec<SourceMount> {
+    mounts
+        .iter()
+        .map(|mount| {
+            if !mount.will_be_backed_up {
+                return SourceMount {
+                    mount_point: mount.mount_point.clone(),
+                    will_be_backed_up: false,
+                    state: SourceMountState::OnlyThisFileSystem,
+                };
+            }
+            let mount_path = Path::new(&mount.mount_point);
+            let backed_up = !is_excluded_by_marker(mount_path, files, excludes)
+                && (files.iter().any(|f| Path::new(f).starts_with(mount_path))
+                    || included_dirs
+                        .iter()
+                        .any(|d| Path::new(d).starts_with(mount_path)));
+            SourceMount {
+                mount_point: mount.mount_point.clone(),
+                will_be_backed_up: backed_up,
+                state: if backed_up {
+                    SourceMountState::BackedUp
+                } else {
+                    SourceMountState::Excluded
+                },
+            }
+        })
+        .collect()
 }
 
 fn format_dry_run_transparent_command(spec: &ResticCommandSpec) -> String {
@@ -496,5 +572,117 @@ mod tests {
                 "{shell} must reconstruct exact dry-run argv: {cmd}"
             );
         }
+    }
+
+    /// AC-M6-47c-1 (a)(b)(c): derives mount state from dry-run files/dirs, `--one-file-system`,
+    /// and marker files (`CACHEDIR.TAG` / `--exclude-if-present`).
+    #[test]
+    fn ac_m6_47c_1_derives_mount_states_from_dry_run_and_markers() {
+        use super::derive_mount_states;
+        use crate::model::ExcludeRules;
+        use crate::mount::{SourceMount, SourceMountState};
+
+        let mounts = vec![
+            SourceMount {
+                mount_point: "/src/backed".to_string(),
+                will_be_backed_up: true,
+                state: SourceMountState::BackedUp,
+            },
+            SourceMount {
+                mount_point: "/src/empty_ok".to_string(),
+                will_be_backed_up: true,
+                state: SourceMountState::BackedUp,
+            },
+            SourceMount {
+                mount_point: "/src/other_fs".to_string(),
+                will_be_backed_up: false,
+                state: SourceMountState::OnlyThisFileSystem,
+            },
+            SourceMount {
+                mount_point: "/src/excluded".to_string(),
+                will_be_backed_up: true,
+                state: SourceMountState::BackedUp,
+            },
+            SourceMount {
+                mount_point: "/src/cachedir".to_string(),
+                will_be_backed_up: true,
+                state: SourceMountState::BackedUp,
+            },
+            SourceMount {
+                mount_point: "/src/nobackup".to_string(),
+                will_be_backed_up: true,
+                state: SourceMountState::BackedUp,
+            },
+        ];
+        let files = vec![
+            "/src/backed/file.txt".to_string(),
+            "/src/excluded_sibling/file.txt".to_string(),
+            "/src/cachedir/CACHEDIR.TAG".to_string(),
+            "/src/nobackup/.nobackup".to_string(),
+        ];
+        let included_dirs = vec![
+            "/src/empty_ok".to_string(),
+            "/src/cachedir".to_string(),
+            "/src/nobackup".to_string(),
+        ];
+        let excludes = ExcludeRules {
+            exclude_caches: true,
+            exclude_if_present: vec![".nobackup".to_string()],
+            ..Default::default()
+        };
+
+        let derived = derive_mount_states(&mounts, &files, &included_dirs, &excludes);
+        assert_eq!(derived.len(), 6);
+
+        assert_eq!(
+            derived[0].state,
+            SourceMountState::BackedUp,
+            "(a) file below mount"
+        );
+        assert!(derived[0].will_be_backed_up, "(a) will_be_backed_up true");
+
+        assert_eq!(
+            derived[1].state,
+            SourceMountState::BackedUp,
+            "(a) empty mount dir listed"
+        );
+        assert!(
+            derived[1].will_be_backed_up,
+            "(a) will_be_backed_up true for empty dir"
+        );
+
+        assert_eq!(
+            derived[2].state,
+            SourceMountState::OnlyThisFileSystem,
+            "(b) other filesystem takes precedence over excluded"
+        );
+        assert!(!derived[2].will_be_backed_up, "(b) will_be_backed_up false");
+
+        assert_eq!(
+            derived[3].state,
+            SourceMountState::Excluded,
+            "(c) no entries and option off -> excluded (sibling prefix must not match)"
+        );
+        assert!(!derived[3].will_be_backed_up, "(c) will_be_backed_up false");
+
+        assert_eq!(
+            derived[4].state,
+            SourceMountState::Excluded,
+            "(c) CACHEDIR.TAG excludes mount even though marker itself is listed"
+        );
+        assert!(
+            !derived[4].will_be_backed_up,
+            "(c) will_be_backed_up false for CACHEDIR.TAG"
+        );
+
+        assert_eq!(
+            derived[5].state,
+            SourceMountState::Excluded,
+            "(c) --exclude-if-present marker excludes mount even though marker itself is listed"
+        );
+        assert!(
+            !derived[5].will_be_backed_up,
+            "(c) will_be_backed_up false for .nobackup"
+        );
     }
 }

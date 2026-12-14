@@ -13,7 +13,9 @@ use kestic_core::backup::{
 use kestic_core::exclude_form::ExcludeForm;
 use kestic_core::excludes::onboarding_default_excludes;
 use kestic_core::model::{Backup, Destination, ExcludeRules, Source};
-use kestic_core::mount::{MountInspector, SourceMount, mounts_below_source, read_mountinfo_lossy};
+use kestic_core::mount::{
+    MountInspector, SourceMount, SourceMountState, mounts_below_source, read_mountinfo_lossy,
+};
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::Path;
@@ -119,6 +121,7 @@ fn ac_m6_47_2_dry_run_carries_mounts_for_the_option() {
     fs::write(src.path().join("a.txt"), b"x").expect("write file");
     let real = fs::canonicalize(src.path()).expect("canonical source");
     let other = real.join("other");
+    fs::create_dir(&other).expect("create other dir");
     let mountinfo = format!(
         "30 22 8:2 / {} rw - ext4 /dev/sda2 rw\n31 30 8:3 / {} rw - ext4 /dev/sdb1 rw\n",
         real.display(),
@@ -146,6 +149,11 @@ fn ac_m6_47_2_dry_run_carries_mounts_for_the_option() {
             vec![SourceMount {
                 mount_point: other.to_string_lossy().into_owned(),
                 will_be_backed_up: !flag,
+                state: if flag {
+                    SourceMountState::OnlyThisFileSystem
+                } else {
+                    SourceMountState::BackedUp
+                },
             }],
             "(b) the mount below the source is listed, backed up only without the option"
         );
@@ -291,4 +299,131 @@ fn ac_m6_47_1_c_onboarding_sets_one_file_system() {
             .any(|a| a == "--one-file-system"),
         "(c) onboarding backup command includes --one-file-system"
     );
+}
+
+/// AC-M6-47c-2 (a)(b)(c): real temp repo against restic 0.18.0 and current:
+/// (a) a path below an excluded folder does not appear in `files` and its mount is `Excluded`;
+/// (b) an empty, non-excluded mount folder is `BackedUp`;
+/// (c) mounts with `CACHEDIR.TAG` (`--exclude-caches`) or `.nobackup` (`--exclude-if-present`)
+/// are `Excluded`, and `--one-file-system` takes precedence over excluded.
+#[test]
+fn ac_m6_47c_2_dry_run_mount_states_with_real_restic() {
+    for (label, restic_bin) in
+        common::restic_binaries_all(common::VersionDependent::AcceptanceCriterion("AC-M6-47c-2"))
+    {
+        let src = TempDir::new().expect("source dir");
+        let real = fs::canonicalize(src.path()).expect("canonical source");
+        let excluded_parent = real.join("mounts");
+        let excluded_mount = excluded_parent.join("nas");
+        let empty_mount = real.join("empty_ok");
+        let cache_mount = real.join("cache_mnt");
+        let marker_mount = real.join("marker_mnt");
+        fs::create_dir_all(&excluded_mount).expect("create excluded mount");
+        fs::create_dir_all(&empty_mount).expect("create empty mount");
+        fs::create_dir_all(&cache_mount).expect("create cache mount");
+        fs::create_dir_all(&marker_mount).expect("create marker mount");
+
+        fs::write(real.join("keep.txt"), b"keep").expect("write keep.txt");
+        fs::write(excluded_mount.join("secret.txt"), b"skip").expect("write secret.txt");
+        fs::write(
+            cache_mount.join("CACHEDIR.TAG"),
+            b"Signature: 8a477f597d28d172789f06886806bc55\n",
+        )
+        .expect("write CACHEDIR.TAG");
+        fs::write(cache_mount.join("cached.bin"), b"cache").expect("write cached.bin");
+        fs::write(marker_mount.join(".nobackup"), b"").expect("write .nobackup");
+        fs::write(marker_mount.join("ignored.txt"), b"ignored").expect("write ignored.txt");
+
+        let mountinfo = format!(
+            "30 22 8:2 / {src} rw - ext4 /dev/sda2 rw\n\
+             31 30 8:3 / {excl} rw - ext4 /dev/sdb1 rw\n\
+             32 30 8:4 / {empty} rw - ext4 /dev/sdc1 rw\n\
+             33 30 8:5 / {cache} rw - ext4 /dev/sdd1 rw\n\
+             34 30 8:6 / {marker} rw - ext4 /dev/sde1 rw\n",
+            src = real.display(),
+            excl = excluded_mount.display(),
+            empty = empty_mount.display(),
+            cache = cache_mount.display(),
+            marker = marker_mount.display(),
+        );
+        let inspector = FixedMountinfo(mountinfo);
+
+        for one_fs in [false, true] {
+            let dir = TempDir::new().expect("repo tempdir");
+            let rig = ResticRig::new(dir.path(), &restic_bin, datetime!(2026-12-01 12:00:00 UTC));
+            let (dest, _pw) = rig.local_repo("Local", &dir.path().join("repo"));
+            let mut backup =
+                Backup::new("Test", Source::folder(&real), dest.id.clone()).expect("backup");
+            backup.excludes = ExcludeRules {
+                folders: vec![excluded_parent.to_string_lossy().into_owned()],
+                one_file_system: one_fs,
+                exclude_caches: true,
+                exclude_if_present: vec![".nobackup".to_string()],
+                ..Default::default()
+            };
+            let state = dir.path().join("state");
+            let ctx = BackupExecutionContext {
+                state_dir: &state,
+                home_dir: None,
+                inspector: &inspector,
+                cancel: None,
+                extra_env: &[],
+            };
+            let res = execute_backup_dry_run_with(&backup, &dest, &rig.runtime(), &ctx, |_| {})
+                .expect("dry run");
+
+            assert!(
+                !res.files.iter().any(|f| f.ends_with("secret.txt")),
+                "{label} (one_fs={one_fs}): (a) path below excluded folder absent from files"
+            );
+            assert!(
+                res.files.iter().any(|f| f.ends_with("keep.txt")),
+                "{label} (one_fs={one_fs}): keep.txt included in files"
+            );
+
+            let state_of = |p: &Path| {
+                let s = p.to_string_lossy();
+                res.mounts
+                    .iter()
+                    .find(|m| m.mount_point == s.as_ref())
+                    .map(|m| m.state)
+            };
+
+            if !one_fs {
+                assert_eq!(
+                    state_of(&excluded_mount),
+                    Some(SourceMountState::Excluded),
+                    "{label}: (a) mount under excluded folder is Excluded"
+                );
+                assert_eq!(
+                    state_of(&empty_mount),
+                    Some(SourceMountState::BackedUp),
+                    "{label}: (b) empty non-excluded mount is BackedUp"
+                );
+                assert_eq!(
+                    state_of(&cache_mount),
+                    Some(SourceMountState::Excluded),
+                    "{label}: (c) mount with CACHEDIR.TAG is Excluded"
+                );
+                assert_eq!(
+                    state_of(&marker_mount),
+                    Some(SourceMountState::Excluded),
+                    "{label}: (c) mount with .nobackup is Excluded"
+                );
+            } else {
+                for (name, p) in [
+                    ("excluded_mount", &excluded_mount),
+                    ("empty_mount", &empty_mount),
+                    ("cache_mount", &cache_mount),
+                    ("marker_mount", &marker_mount),
+                ] {
+                    assert_eq!(
+                        state_of(p),
+                        Some(SourceMountState::OnlyThisFileSystem),
+                        "{label}: (c) --one-file-system takes precedence over excluded for {name}"
+                    );
+                }
+            }
+        }
+    }
 }
