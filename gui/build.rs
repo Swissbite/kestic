@@ -64,6 +64,7 @@ const SMOKE_CPP_FILES: &[&str] = &[
     "src/smoke/smoke_m7_s385.cpp",
     "src/smoke/smoke_m7_s573.cpp",
     "src/smoke/smoke_m8_s574.cpp",
+    "src/smoke/smoke_m8_s547.cpp",
     "src/smoke/smoke_m7_change_password.cpp",
 ];
 
@@ -127,6 +128,7 @@ const QML_FILES: &[&str] = &[
     "src/destination/DestinationDetailPage.qml",
     "src/destination/DestinationEditPage.qml",
     "src/destination/DestinationMaintenancePage.qml",
+    "src/destination/ForeignCleanupDialog.qml",
     "src/run/HistoryPage.qml",
     "src/run/RunDetailPage.qml",
     "src/destination/DestinationDraft.qml",

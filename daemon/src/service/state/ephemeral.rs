@@ -7,6 +7,7 @@
 
 use crate::service::backup::previews::PreviewEntry;
 use crate::service::destination::connect::OldDailyKeyOffer;
+use crate::service::foreign_cleanup::ForeignCleanupPreviewEntry;
 use crate::service::restic_install::{InstallMap, LeftoverSweep};
 use crate::service::restore::runner::PendingRestore;
 use crate::service::restore::snapshot_queries::SharedResult;
@@ -25,6 +26,7 @@ pub(in crate::service) struct EphemeralWorkflows {
     pub(in crate::service) dry_runs: HashMap<String, PreviewEntry<BackupDryRunResult>>,
     pub(in crate::service) retention_previews: HashMap<String, PreviewEntry<ForgetPreviewResult>>,
     pub(in crate::service) delete_previews: HashMap<String, DeletePreviewEntry>,
+    pub(in crate::service) foreign_cleanup_previews: HashMap<String, ForeignCleanupPreviewEntry>,
     pub(in crate::service) snapshot_queries: QueryStore<SharedResult>,
     /// Installations of the restic managed by Kestic by `install_id`.
     pub(in crate::service) restic_installs: InstallMap,
@@ -43,6 +45,7 @@ impl EphemeralWorkflows {
             dry_runs: HashMap::new(),
             retention_previews: HashMap::new(),
             delete_previews: HashMap::new(),
+            foreign_cleanup_previews: HashMap::new(),
             snapshot_queries: QueryStore::new(query_limits),
             restic_installs: HashMap::new(),
             install_leftovers: LeftoverSweep::default(),

@@ -574,6 +574,55 @@ pub struct MaintenanceSchedule {
     pub check: MaintenanceEntrySchedule,
 }
 
+/// Opt-in retention configuration for untagged (non-Kestic) snapshots on a [`Destination`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UntaggedRetentionConfig {
+    pub enabled: bool,
+    /// Optional custom tag filter (must not start with `kestic:` or `kestic-meta:`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tag_filter: Option<String>,
+    pub policy: RetentionPolicy,
+}
+
+impl Default for UntaggedRetentionConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            tag_filter: None,
+            policy: RetentionPolicy::standard(),
+        }
+    }
+}
+
+impl UntaggedRetentionConfig {
+    /// Returns `true` when this config equals the default disabled state.
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Validates the optional custom tag filter and retention policy.
+    pub fn validate(&self) -> Result<(), ModelError> {
+        if let Some(tag) = &self.tag_filter {
+            let trimmed = tag.trim();
+            if trimmed.is_empty()
+                || tag.contains('\0')
+                || tag.contains('\n')
+                || tag.contains('\r')
+                || trimmed.starts_with(crate::snapshot::BACKUP_TAG_PREFIX)
+                || trimmed.starts_with(crate::snapshot::META_TAG_PREFIX)
+            {
+                return Err(ModelError::InvalidDestination(
+                    "untagged retention custom tag must be non-empty and must not use kestic: or kestic-meta: prefixes"
+                        .to_string(),
+                ));
+            }
+        }
+        self.policy.validate()?;
+        Ok(())
+    }
+}
+
 impl Default for MaintenanceSchedule {
     fn default() -> Self {
         Self {
@@ -785,6 +834,8 @@ pub struct Destination {
     /// reach restic via `RESTIC_PASSWORD`.
     pub password_via_env: bool,
     pub maintenance: MaintenanceSchedule,
+    /// Opt-in automatic retention for snapshots without any `kestic:` / `kestic-meta:` tag.
+    pub untagged_retention: UntaggedRetentionConfig,
 }
 
 /// Flat TOML / D-Bus JSON representation of [`Destination`] for deserialization, preserving
@@ -811,6 +862,8 @@ struct DestinationWire {
     password_via_env: bool,
     #[serde(default)]
     maintenance: MaintenanceSchedule,
+    #[serde(default)]
+    untagged_retention: UntaggedRetentionConfig,
 }
 
 /// Borrowed flat TOML / D-Bus JSON view of [`Destination`] for zero-allocation serialization.
@@ -835,6 +888,8 @@ struct DestinationWireRef<'a> {
     #[serde(skip_serializing_if = "Not::not")]
     password_via_env: bool,
     maintenance: &'a MaintenanceSchedule,
+    #[serde(skip_serializing_if = "UntaggedRetentionConfig::is_default")]
+    untagged_retention: &'a UntaggedRetentionConfig,
 }
 
 impl Serialize for Destination {
@@ -857,6 +912,7 @@ impl Serialize for Destination {
             read_only: self.read_only,
             password_via_env: self.password_via_env,
             maintenance: &self.maintenance,
+            untagged_retention: &self.untagged_retention,
         };
         wire.serialize(serializer)
     }
@@ -912,6 +968,7 @@ impl<'de> Deserialize<'de> for Destination {
             read_only: wire.read_only,
             password_via_env: wire.password_via_env,
             maintenance: wire.maintenance,
+            untagged_retention: wire.untagged_retention,
         })
     }
 }
@@ -1041,6 +1098,7 @@ impl Destination {
             read_only: false,
             password_via_env: false,
             maintenance: MaintenanceSchedule::default(),
+            untagged_retention: UntaggedRetentionConfig::default(),
         };
         dest.validate()?;
         Ok(dest)
@@ -1068,6 +1126,9 @@ impl Destination {
             }
         }
         self.maintenance.validate()?;
+        if !self.untagged_retention.is_default() {
+            self.untagged_retention.validate()?;
+        }
         Ok(())
     }
 

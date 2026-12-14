@@ -63,6 +63,9 @@ void run_m6_smoke_scenario(
         { "m8-s574-snapshots-preview", [](QQuickWindow* w, QObject* b, const auto& warn, const QString& out, const QString& l, qint64) {
             run_m8_s574_snapshots_preview_scene(w, b, warn, out, l);
         } },
+        { "m8-s547-cleanup", [](QQuickWindow* w, QObject* b, const auto& warn, const QString& out, const QString& l, qint64) {
+            run_m8_s547_cleanup_scene(w, b, warn, out, l);
+        } },
         { "m7-s573-unify-snapshots", [](QQuickWindow* w, QObject* b, const auto& warn, const QString& out, const QString& l, qint64) {
             run_m7_s573_unify_snapshots_scene(w, b, warn, out, l);
         } },

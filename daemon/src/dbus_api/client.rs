@@ -567,6 +567,64 @@ impl KesticClient {
         })
     }
 
+    pub fn get_foreign_cleanup_inventory(
+        &self,
+        destination_id: &str,
+    ) -> Result<
+        kestic_core::snapshot::foreign_cleanup::ForeignCleanupInventory,
+        super::KesticDbusError,
+    > {
+        self.call_json(async |p| p.get_foreign_cleanup_inventory(destination_id).await)
+    }
+
+    pub fn start_foreign_cleanup_preview(
+        &self,
+        destination_id: &str,
+        foreign_backup_ids: &[String],
+        orphaned_meta_old_ids: &[String],
+    ) -> zbus::Result<String> {
+        let f_json = serde_json::to_string(foreign_backup_ids).map_err(|e| {
+            zbus::Error::Failure(format!("failed to serialize foreign_backup_ids: {e}"))
+        })?;
+        let o_json = serde_json::to_string(orphaned_meta_old_ids).map_err(|e| {
+            zbus::Error::Failure(format!("failed to serialize orphaned_meta_old_ids: {e}"))
+        })?;
+        self.with_proxy(async |p| {
+            p.start_foreign_cleanup_preview(destination_id, f_json.as_str(), o_json.as_str())
+                .await
+        })
+    }
+
+    pub fn get_foreign_cleanup_preview_status(
+        &self,
+        preview_id: &str,
+    ) -> Result<super::ForeignCleanupPreviewStatusDto, super::KesticDbusError> {
+        self.call_json(async |p| p.get_foreign_cleanup_preview_status(preview_id).await)
+    }
+
+    pub fn cancel_foreign_cleanup_preview(&self, preview_id: &str) -> zbus::Result<()> {
+        self.with_proxy(async |p| p.cancel_foreign_cleanup_preview(preview_id).await)
+    }
+
+    pub fn execute_foreign_cleanup(
+        &self,
+        destination_id: &str,
+        foreign_backup_ids: &[String],
+        orphaned_meta_old_ids: &[String],
+        preview_id: &str,
+    ) -> zbus::Result<String> {
+        let f_json = serde_json::to_string(foreign_backup_ids).map_err(|e| {
+            zbus::Error::Failure(format!("failed to serialize foreign_backup_ids: {e}"))
+        })?;
+        let o_json = serde_json::to_string(orphaned_meta_old_ids).map_err(|e| {
+            zbus::Error::Failure(format!("failed to serialize orphaned_meta_old_ids: {e}"))
+        })?;
+        self.with_proxy(async |p| {
+            p.execute_foreign_cleanup(destination_id, f_json.as_str(), o_json.as_str(), preview_id)
+                .await
+        })
+    }
+
     pub fn pause_global(&self, duration: &PauseDuration) -> zbus::Result<()> {
         let json = to_failure_arg("duration", duration)?;
         self.with_proxy(async |p| p.pause_global(json.as_str()).await)
@@ -608,6 +666,18 @@ impl KesticClient {
         let json = to_failure_arg("maintenance", maintenance)?;
         self.with_proxy(async |p| {
             p.update_destination_maintenance(destination_id, json.as_str())
+                .await
+        })
+    }
+
+    pub fn update_destination_untagged_retention(
+        &self,
+        destination_id: &str,
+        config: &kestic_core::model::UntaggedRetentionConfig,
+    ) -> zbus::Result<()> {
+        let json = to_failure_arg("untagged_retention", config)?;
+        self.with_proxy(async |p| {
+            p.update_destination_untagged_retention(destination_id, json.as_str())
                 .await
         })
     }

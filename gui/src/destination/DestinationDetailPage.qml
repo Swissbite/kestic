@@ -460,6 +460,24 @@ Kirigami.ScrollablePage {
             }
         }
 
+        NavRow {
+            id: foreignCleanupRow
+            objectName: "foreignCleanupRow"
+            effect: i18n("Remove foreign or orphaned snapshots")
+            iconSource: "edit-clear-history-symbolic"
+            labelText: i18n("Clean up foreign snapshots…")
+            enabled: currentData !== null && !currentData.readOnly && !currentData.busy
+            onClicked: foreignCleanupDialog.openForDestination()
+        }
+
+        ForeignCleanupDialog {
+            id: foreignCleanupDialog
+            rootWindow: page.rootWindow
+            appBackend: page.appBackend
+            destinationId: page.destinationId
+            destinationName: currentData ? currentData.name : ""
+        }
+
         Kirigami.Heading {
             level: 3
             Layout.topMargin: Kirigami.Units.largeSpacing

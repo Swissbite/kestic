@@ -23,6 +23,7 @@ use kestic_core::secrets::SecretValue;
 use kestic_core::snapshot::delete::DeleteSnapshotsPreview;
 pub use kestic_core::snapshot::diff::DiffChange as DiffChangeDto;
 pub use kestic_core::snapshot::find::{FindHit as FindHitDto, FindScope};
+use kestic_core::snapshot::foreign_cleanup::ForeignCleanupPreview;
 pub use kestic_core::snapshot::ls::LsEntry as LsEntryDto;
 pub use kestic_core::snapshot::query_list::{PageFilter, PageRequest as SnapshotQueryPage};
 use kestic_core::snapshot::{ResticSnapshot, SnapshotSummary};
@@ -1157,6 +1158,9 @@ pub(crate) type RetentionPreviewStatusDto = PreviewStatusDto<ForgetPreviewResult
 
 /// Delete-snapshots preview status returned by `GetDeleteSnapshotsPreviewStatus`.
 pub type DeleteSnapshotsPreviewStatusDto = PreviewStatusDto<DeleteSnapshotsPreview>;
+
+/// Foreign cleanup preview status returned by `GetForeignCleanupPreviewStatus`.
+pub type ForeignCleanupPreviewStatusDto = PreviewStatusDto<ForeignCleanupPreview>;
 
 /// Preview of the exclude rule generated for an unreadable path.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -8,6 +8,7 @@
 pub mod delete;
 pub mod diff;
 pub mod find;
+pub mod foreign_cleanup;
 pub mod list;
 pub mod ls;
 pub mod presence;

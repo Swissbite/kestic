@@ -1,0 +1,130 @@
+// SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "src/smoke/smoke_common.h"
+#include "src/smoke/smoke_helper.h"
+#include "src/smoke/smoke_m3_util.h"
+#include "src/smoke/smoke_m6.h"
+#include "src/smoke/smoke_m6_a11y.h"
+
+#include <QAbstractItemModel>
+#include <QMetaObject>
+#include <QQuickItem>
+#include <QQuickWindow>
+#include <QVariant>
+#include <memory>
+
+namespace kestic::smoke {
+
+namespace {
+
+using m3::loc;
+
+QString first_destination_id(QQuickWindow* w) {
+    auto* m = w->property("destinationsModelRef").value<QAbstractItemModel*>();
+    if (!m || m->rowCount() <= 0) return {};
+    return role_value(m, 0, "destinationId").toString();
+}
+
+int s547_cleanup_checks(
+    QQuickWindow* w,
+    QObject* backend,
+    const QString& out_path,
+    const QString& /*lang*/)
+{
+    CHECK(19701, wait_until([&] { return child_item(w, "overviewPage") != nullptr; }, 5000),
+          "overviewPage did not appear");
+    CHECK(19702, backend != nullptr, "appBackend missing");
+
+    const QString dest_id = first_destination_id(w);
+    CHECK(19703, !dest_id.isEmpty(), "first destinationId missing");
+    QMetaObject::invokeMethod(w, "openDestinationDetailById", Q_ARG(QVariant, dest_id));
+    CHECK(19705, wait_until([&] {
+        finish_incubation(w);
+        return !pages_moving(w) && lookup(w, "destinationDetailPage") != nullptr;
+    }, 5000), "destinationDetailPage did not appear");
+
+    // (a) Open DestinationMaintenancePage and verify opt-in untagged retention controls.
+    QQuickItem* edit_maint_row = lookup(w, "editMaintenanceRow");
+    CHECK(19706, edit_maint_row != nullptr, "editMaintenanceRow missing");
+    show_on_page(w, "destinationDetailPage", edit_maint_row);
+    click_ui_item(w, edit_maint_row, "editMaintenanceRow");
+    CHECK(19707, wait_until([&] {
+        finish_incubation(w);
+        return !pages_moving(w) && lookup(w, "destinationMaintenancePage") != nullptr;
+    }, 5000), "destinationMaintenancePage did not appear");
+
+    QQuickItem* untagged_switch = lookup(w, "untaggedRetentionSwitch");
+    CHECK(19708, untagged_switch != nullptr, "untaggedRetentionSwitch missing");
+    CHECK(19709, !untagged_switch->property("checked").toBool(),
+          "untaggedRetentionSwitch must default to off");
+    show_on_page(w, "destinationMaintenancePage", untagged_switch);
+
+    click_ui_item(w, untagged_switch, "untaggedRetentionSwitch");
+    CHECK(19710, wait_until([&] {
+        finish_incubation(w);
+        auto* warn = lookup(w, "untaggedRetentionWarning");
+        auto* preset = lookup(w, "untaggedRetentionPresetCombo");
+        auto* tag_field = lookup(w, "untaggedTagFilterField");
+        return warn != nullptr && warn->isVisible()
+            && preset != nullptr && preset->isVisible()
+            && tag_field != nullptr && tag_field->isVisible();
+    }, 5000), "untagged retention warning/preset/tag fields did not become visible");
+    show_on_page(w, "destinationMaintenancePage", lookup(w, "untaggedTagFilterField"));
+
+    if (!out_path.isEmpty()) {
+        save_screenshot(w, out_path);
+    }
+
+    // Pop back to DestinationDetailPage and open ForeignCleanupDialog.
+    QMetaObject::invokeMethod(w, "popSubPage");
+    CHECK(19711, wait_until([&] {
+        finish_incubation(w);
+        return !pages_moving(w)
+            && lookup(w, "destinationDetailPage") != nullptr
+            && lookup(w, "foreignCleanupRow") != nullptr;
+    }, 5000), "did not return to destinationDetailPage");
+
+    QQuickItem* cleanup_row = lookup(w, "foreignCleanupRow");
+    show_on_page(w, "destinationDetailPage", cleanup_row);
+    click_ui_item(w, cleanup_row, "foreignCleanupRow");
+    CHECK(19712, wait_until([&] {
+        finish_incubation(w);
+        auto* check = lookup(w, "foreignBackupCheck_foraaaaa");
+        return check != nullptr && check->isVisible();
+    }, 15000), "foreignBackupCheck_foraaaaa did not appear in ForeignCleanupDialog");
+
+    click_ui_item(w, lookup(w, "foreignBackupCheck_foraaaaa"), "foreignBackupCheck_foraaaaa");
+    QObject* preview_btn = lookup<QObject>(w, "foreignCleanupConfirmAction");
+    CHECK(19713, preview_btn != nullptr && preview_btn->property("enabled").toBool(),
+          "foreignCleanupConfirmAction (Preview) not enabled after selecting foreign backup");
+    QMetaObject::invokeMethod(preview_btn, "trigger");
+
+    CHECK(19714, wait_until([&] {
+        finish_incubation(w);
+        QObject* confirm = lookup<QObject>(w, "foreignCleanupConfirmAction");
+        return confirm != nullptr && confirm->property("enabled").toBool()
+            && lookup(w, "foreignCleanupBackButton") != nullptr
+            && lookup(w, "foreignCleanupBackButton")->isVisible();
+    }, 15000), "foreignCleanupConfirmAction did not become enabled after preview");
+
+    return 0;
+}
+
+} // namespace
+
+void run_m8_s547_cleanup_scene(
+    QQuickWindow* w,
+    QObject* backend,
+    const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path,
+    const QString& lang)
+{
+    if (int rc = s547_cleanup_checks(w, backend, out_path, lang); rc != 0) {
+        smoke_fail("M8-547", rc, QStringLiteral("M8-547 cleanup check failed"));
+        return;
+    }
+    smoke_finish("M8-547", warnings.get());
+}
+
+} // namespace kestic::smoke

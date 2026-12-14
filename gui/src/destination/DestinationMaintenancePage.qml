@@ -16,7 +16,11 @@ EditorPage {
 
     property var initialData: null
     property string savedMaintenanceJson: "{}"
+    property string savedUntaggedJson: "{}"
     property bool hydrating: false
+    property bool untaggedEnabled: false
+    property string untaggedTagFilter: ""
+    property string untaggedPolicyPreset: "standard"
 
     // Clean up and verify; loading the saved schedule fills them in.
     property string pruneKind: "manual_only"
@@ -77,10 +81,40 @@ EditorPage {
     }
 
     readonly property bool pruneDirty: initialData !== null && formState.prune_dirty === true
+    readonly property var untaggedPolicyPresets: [
+        { key: "standard", label: i18n("Standard (7 daily, 4 weekly, 12 monthly)") },
+        { key: "economical", label: i18n("Economical (7 daily, 4 weekly)") },
+        { key: "last_5", label: i18n("Keep last 5 snapshots") }
+    ]
 
-    dirty: initialData !== null && formState.dirty === true
+    function currentUntaggedConfig() {
+        var policy = { keep_daily: 7, keep_weekly: 4, keep_monthly: 12 };
+        if (untaggedPolicyPreset === "economical") {
+            policy = { keep_daily: 7, keep_weekly: 4 };
+        } else if (untaggedPolicyPreset === "last_5") {
+            policy = { keep_last: 5 };
+        }
+        var trimmed = untaggedTagFilter.trim();
+        var cfg = { enabled: untaggedEnabled, policy: policy };
+        if (trimmed !== "") {
+            cfg.tag_filter = trimmed;
+        }
+        return cfg;
+    }
 
-    function loadFromSaved(maintJson) {
+    function presetForPolicy(policy) {
+        if (!policy) return "standard";
+        if (policy.keep_last === 5 && !policy.keep_daily) return "last_5";
+        if (policy.keep_daily === 7 && policy.keep_weekly === 4 && !policy.keep_monthly) return "economical";
+        return "standard";
+    }
+
+    readonly property bool untaggedDirty: initialData !== null
+        && JSON.stringify(currentUntaggedConfig()) !== JSON.stringify(rootWindow.parseJsonOr(savedUntaggedJson, { enabled: false, policy: { keep_daily: 7, keep_weekly: 4, keep_monthly: 12 } }))
+
+    dirty: initialData !== null && (formState.dirty === true || untaggedDirty)
+
+    function loadFromSaved(maintJson, untaggedJson) {
         hydrating = true;
         var form = rootWindow.parseJsonOr(appBackend.maintenanceFormJson(maintJson), {});
         pruneKind = form.prune.kind;
@@ -93,6 +127,10 @@ EditorPage {
         checkWeekday = form.check.weekday;
         checkHour = form.check.hour;
         checkMinute = form.check.minute;
+        var uCfg = rootWindow.parseJsonOr(untaggedJson || "{}", {});
+        untaggedEnabled = uCfg.enabled === true;
+        untaggedTagFilter = uCfg.tag_filter || "";
+        untaggedPolicyPreset = presetForPolicy(uCfg.policy);
         hydrating = false;
     }
 
@@ -103,13 +141,16 @@ EditorPage {
             return;
         }
         saving = true;
-        page.callDaemon(appBackend.updateDestinationMaintenance(destinationId, currentMaintJson()), function(ok) {
+        var maintChanged = formState.dirty === true;
+        var untaggedChanged = page.untaggedDirty;
+        function finishAfterAll(ok) {
             saving = false;
             if (ok) {
                 initialData = rootWindow.findDestinationData(destinationId);
                 if (initialData) {
                     savedMaintenanceJson = initialData.maintenanceJson;
-                    loadFromSaved(savedMaintenanceJson);
+                    savedUntaggedJson = initialData.untaggedRetentionJson || "{}";
+                    loadFromSaved(savedMaintenanceJson, savedUntaggedJson);
                 }
                 rootWindow.showToast(i18n("Maintenance schedule saved"));
                 if (popOnSuccess && rootWindow.pageStack.currentItem === page) {
@@ -117,7 +158,25 @@ EditorPage {
                 }
             }
             if (done) done(ok);
-        });
+        }
+        function saveUntagged() {
+            if (!untaggedChanged) {
+                finishAfterAll(true);
+                return;
+            }
+            page.callDaemon(
+                appBackend.updateDestinationUntaggedRetention(destinationId, JSON.stringify(currentUntaggedConfig())),
+                finishAfterAll
+            );
+        }
+        if (maintChanged) {
+            page.callDaemon(appBackend.updateDestinationMaintenance(destinationId, currentMaintJson()), function(ok) {
+                if (ok) saveUntagged();
+                else finishAfterAll(false);
+            });
+        } else {
+            saveUntagged();
+        }
     }
 
     Connections {
@@ -165,9 +224,10 @@ EditorPage {
         initialData = rootWindow.findDestinationData(destinationId);
         if (initialData) {
             savedMaintenanceJson = initialData.maintenanceJson;
-            loadFromSaved(savedMaintenanceJson);
+            savedUntaggedJson = initialData.untaggedRetentionJson || "{}";
+            loadFromSaved(savedMaintenanceJson, savedUntaggedJson);
         } else {
-            loadFromSaved("{}");
+            loadFromSaved("{}", "{}");
         }
     }
 
@@ -475,6 +535,57 @@ EditorPage {
                     onValueModified: if (!page.hydrating) page.checkMinute = value
                     onValueChanged: if (!page.hydrating && page.checkMinute !== value) page.checkMinute = value
                 }
+            }
+
+            Kirigami.Separator {
+                Kirigami.FormData.isSection: true
+                Kirigami.FormData.label: i18n("Untagged snapshots")
+            }
+
+            Controls.Switch {
+                id: untaggedRetentionSwitch
+                objectName: "untaggedRetentionSwitch"
+                Kirigami.FormData.label: i18n("Automatic retention:")
+                text: i18n("Also clean up untagged snapshots")
+                checked: page.untaggedEnabled
+                Accessible.name: i18n("Also clean up untagged snapshots")
+                onToggled: if (!page.hydrating) page.untaggedEnabled = checked
+            }
+
+            Kirigami.InlineMessage {
+                objectName: "untaggedRetentionWarning"
+                visible: page.untaggedEnabled
+                type: Kirigami.MessageType.Warning
+                text: i18n("Only snapshots without Kestic tags are included, grouped by computer and folder. Backups managed by Kestic remain untouched.")
+                implicitWidth: 0
+                Layout.fillWidth: true
+            }
+
+            Controls.ComboBox {
+                id: untaggedRetentionPresetCombo
+                objectName: "untaggedRetentionPresetCombo"
+                visible: page.untaggedEnabled
+                Kirigami.FormData.label: i18n("Keep:")
+                model: page.untaggedPolicyPresets
+                textRole: "label"
+                valueRole: "key"
+                focusPolicy: Qt.StrongFocus
+                Accessible.name: i18n("Untagged snapshot retention rule")
+                currentIndex: page.indexOfOption(page.untaggedPolicyPresets, page.untaggedPolicyPreset)
+                onActivated: function(idx) { page.untaggedPolicyPreset = page.untaggedPolicyPresets[idx].key; }
+            }
+
+            Controls.TextField {
+                id: untaggedTagFilterField
+                objectName: "untaggedTagFilterField"
+                visible: page.untaggedEnabled
+                Kirigami.FormData.label: i18n("Only with tag (optional):")
+                placeholderText: i18n("All non-Kestic snapshots")
+                text: page.untaggedTagFilter
+                implicitWidth: 0
+                Layout.fillWidth: true
+                Accessible.name: i18n("Optional tag filter for untagged snapshots")
+                onTextEdited: if (!page.hydrating) page.untaggedTagFilter = text
             }
         }
     }

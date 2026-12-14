@@ -1,0 +1,324 @@
+// SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import QtQuick
+import QtQuick.Controls as Controls
+import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
+import net.daester.kestic 1.0
+
+// Guided cleanup dialog for foreign Kestic backups and orphaned metadata snapshots.
+Kirigami.Dialog {
+    id: dialog
+    objectName: "foreignCleanupDialog"
+    readonly property bool cancelTakesFocus: true
+    title: i18n("Clean up foreign snapshots")
+    standardButtons: Kirigami.Dialog.Cancel
+    padding: Kirigami.Units.largeSpacing
+
+    required property var rootWindow
+    required property var appBackend
+    required property string destinationId
+    required property string destinationName
+
+    property bool loadingInventory: false
+    property string inventoryError: ""
+    property var foreignGroups: []
+    property var orphanedMetaGroups: []
+    property var selectedForeignIds: []
+    property var selectedOrphanedIds: []
+
+    property bool inPreviewStep: false
+    property bool previewLoading: false
+    property int startRequest: 0
+    property int pollRequest: 0
+    property int executeRequest: 0
+    property string previewId: ""
+    property var previewResult: null
+    property string previewError: ""
+    property bool executing: false
+    property string pendingRunId: ""
+
+    function resetState() {
+        loadingInventory = false;
+        inventoryError = "";
+        foreignGroups = [];
+        orphanedMetaGroups = [];
+        selectedForeignIds = [];
+        selectedOrphanedIds = [];
+        inPreviewStep = false;
+        previewLoading = false;
+        startRequest = 0;
+        pollRequest = 0;
+        executeRequest = 0;
+        previewId = "";
+        previewResult = null;
+        previewError = "";
+        executing = false;
+        pendingRunId = "";
+    }
+
+    function openForDestination() {
+        resetState();
+        loadingInventory = true;
+        open();
+        appBackend.loadForeignCleanupInventory(destinationId);
+    }
+
+    function toggleId(listProp, idStr, checked) {
+        var next = listProp.slice();
+        var idx = next.indexOf(idStr);
+        if (checked && idx < 0) next.push(idStr);
+        else if (!checked && idx >= 0) next.splice(idx, 1);
+        return next;
+    }
+
+    function startPreview() {
+        if (selectedForeignIds.length === 0 && selectedOrphanedIds.length === 0) return;
+        inPreviewStep = true;
+        previewLoading = true;
+        previewError = "";
+        previewResult = null;
+        previewId = "";
+        pollRequest = 0;
+        startRequest = appBackend.startForeignCleanupPreview(
+            destinationId,
+            JSON.stringify(selectedForeignIds),
+            JSON.stringify(selectedOrphanedIds)
+        );
+    }
+
+    Connections {
+        target: appBackend
+        function onForeignCleanupInventoryReady(destId, invJson, errMsg) {
+            if (!dialog.visible || destId !== dialog.destinationId) return;
+            dialog.loadingInventory = false;
+            dialog.inventoryError = errMsg;
+            if (errMsg === "") {
+                var parsed = rootWindow.parseJsonOr(invJson, {});
+                dialog.foreignGroups = parsed.foreign_backups || [];
+                dialog.orphanedMetaGroups = parsed.orphaned_meta || [];
+            }
+        }
+        function onDaemonCallDone(requestId, ok, payload) {
+            if (!dialog.visible) return;
+            if (requestId === dialog.startRequest) {
+                dialog.startRequest = 0;
+                if (ok && payload !== "") {
+                    dialog.previewId = payload;
+                    dialog.pollRequest = appBackend.pollForeignCleanupPreview(dialog.previewId);
+                } else {
+                    dialog.previewLoading = false;
+                    dialog.previewError = appBackend.foreign_cleanup_preview_error || i18n("Preview failed");
+                }
+                return;
+            }
+            if (requestId === dialog.pollRequest) {
+                dialog.pollRequest = 0;
+                if (ok && payload !== "") {
+                    var st = rootWindow.parseJsonOr(payload, {});
+                    if (st.state === "running") {
+                        pollTimer.restart();
+                    } else if (st.state === "done") {
+                        dialog.previewLoading = false;
+                        dialog.previewResult = st.result;
+                    } else {
+                        dialog.previewLoading = false;
+                        dialog.previewError = st.error_detail || appBackend.foreign_cleanup_preview_error || i18n("Preview failed");
+                    }
+                } else {
+                    dialog.previewLoading = false;
+                    dialog.previewError = appBackend.foreign_cleanup_preview_error || i18n("Preview failed");
+                }
+                return;
+            }
+            if (requestId === dialog.executeRequest) {
+                dialog.executeRequest = 0;
+                dialog.executing = false;
+                if (ok && payload !== "") {
+                    dialog.pendingRunId = payload;
+                    rootWindow.showToast(i18n("Foreign snapshot cleanup started"));
+                    dialog.close();
+                } else {
+                    dialog.previewError = appBackend.foreign_cleanup_preview_error || i18n("Cleanup failed");
+                }
+            }
+        }
+    }
+
+    Timer {
+        id: pollTimer
+        interval: 250
+        repeat: false
+        onTriggered: {
+            if (dialog.visible && dialog.previewLoading && dialog.previewId !== "") {
+                dialog.pollRequest = appBackend.pollForeignCleanupPreview(dialog.previewId);
+            }
+        }
+    }
+
+    onRejected: {
+        if (previewId !== "" && previewLoading) {
+            appBackend.cancelForeignCleanupPreview(previewId);
+        }
+    }
+
+    customFooterActions: [
+        DialogAction {
+            objectName: "foreignCleanupShowCommandAction"
+            icon.name: "utilities-terminal-symbolic"
+            text: Texts.label("show_command")
+            enabled: dialog.inPreviewStep && dialog.previewResult !== null
+            onTriggered: rootWindow.openShowCommandDialog(
+                dialog.previewResult.transparent_command,
+                dialog.destinationName
+            )
+        },
+        DialogAction {
+            objectName: "foreignCleanupConfirmAction"
+            icon.name: dialog.inPreviewStep ? "edit-delete-symbolic" : "view-preview-symbolic"
+            text: dialog.inPreviewStep ? i18n("Delete Selected Snapshots") : i18n("Preview")
+            enabled: dialog.inPreviewStep
+                ? (!dialog.previewLoading && dialog.previewResult !== null && !dialog.executing)
+                : (!dialog.loadingInventory && (dialog.selectedForeignIds.length > 0 || dialog.selectedOrphanedIds.length > 0))
+            onTriggered: {
+                if (!dialog.inPreviewStep) {
+                    dialog.startPreview();
+                } else {
+                    dialog.executing = true;
+                    dialog.executeRequest = appBackend.executeForeignCleanup(
+                        dialog.destinationId,
+                        JSON.stringify(dialog.selectedForeignIds),
+                        JSON.stringify(dialog.selectedOrphanedIds),
+                        dialog.previewId
+                    );
+                }
+            }
+        }
+    ]
+    footer: DialogFooter { dialog: dialog }
+
+    ColumnLayout {
+        implicitWidth: Kirigami.Units.gridUnit * 28
+        spacing: Kirigami.Units.mediumSpacing
+
+        RowLayout {
+            visible: dialog.loadingInventory || dialog.previewLoading
+            spacing: Kirigami.Units.smallSpacing
+            Controls.BusyIndicator {
+                running: dialog.loadingInventory || dialog.previewLoading
+                implicitWidth: Kirigami.Units.iconSizes.smallMedium
+                implicitHeight: Kirigami.Units.iconSizes.smallMedium
+            }
+            Controls.Label {
+                text: dialog.loadingInventory ? i18n("Loading foreign snapshots…") : i18n("Calculating cleanup preview…")
+                textFormat: Text.PlainText
+            }
+        }
+
+        Kirigami.InlineMessage {
+            visible: dialog.inventoryError !== "" || dialog.previewError !== ""
+            type: Kirigami.MessageType.Error
+            text: dialog.inventoryError !== "" ? dialog.inventoryError : dialog.previewError
+            Layout.fillWidth: true
+        }
+
+        Controls.Label {
+            visible: !dialog.inPreviewStep && !dialog.loadingInventory && dialog.inventoryError === ""
+                && dialog.foreignGroups.length === 0 && dialog.orphanedMetaGroups.length === 0
+            text: i18n("No foreign backups or orphaned metadata snapshots were found on this destination.")
+            textFormat: Text.PlainText
+            wrapMode: Text.WordWrap
+            Layout.fillWidth: true
+        }
+
+        // Selection step
+        ColumnLayout {
+            visible: !dialog.inPreviewStep && !dialog.loadingInventory
+                && (dialog.foreignGroups.length > 0 || dialog.orphanedMetaGroups.length > 0)
+            spacing: Kirigami.Units.smallSpacing
+            Layout.fillWidth: true
+
+            Controls.Label {
+                text: i18n("Select the foreign backups or orphaned metadata snapshots to remove permanently from this destination:")
+                textFormat: Text.PlainText
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+
+            Repeater {
+                model: dialog.foreignGroups
+                delegate: Controls.CheckBox {
+                    required property var modelData
+                    objectName: "foreignBackupCheck_" + modelData.backup_id
+                    checked: dialog.selectedForeignIds.indexOf(modelData.backup_id) >= 0
+                    text: i18np(
+                        "Backup %1 (%2) · %3 snapshot",
+                        "Backup %1 (%2) · %3 snapshots",
+                        modelData.backup_id,
+                        modelData.hostnames.length > 0 ? modelData.hostnames.join(", ") : i18n("unknown computer"),
+                        modelData.snapshot_count
+                    )
+                    Accessible.name: text
+                    Layout.fillWidth: true
+                    onToggled: dialog.selectedForeignIds = dialog.toggleId(dialog.selectedForeignIds, modelData.backup_id, checked)
+                }
+            }
+
+            Repeater {
+                model: dialog.orphanedMetaGroups
+                delegate: Controls.CheckBox {
+                    required property var modelData
+                    objectName: "orphanedMetaCheck_" + modelData.old_backup_id
+                    checked: dialog.selectedOrphanedIds.indexOf(modelData.old_backup_id) >= 0
+                    text: i18n("Orphaned metadata of %1 (adopted by %2)", modelData.old_backup_id, modelData.adopted_by_backup_id)
+                    Accessible.name: text
+                    Layout.fillWidth: true
+                    onToggled: dialog.selectedOrphanedIds = dialog.toggleId(dialog.selectedOrphanedIds, modelData.old_backup_id, checked)
+                }
+            }
+        }
+
+        // Preview step
+        ColumnLayout {
+            visible: dialog.inPreviewStep && dialog.previewResult !== null
+            spacing: Kirigami.Units.smallSpacing
+            Layout.fillWidth: true
+
+            Kirigami.InlineMessage {
+                visible: true
+                type: Kirigami.MessageType.Warning
+                text: i18np(
+                    "%1 snapshot will be permanently deleted from this destination. Deleted snapshots cannot be restored.",
+                    "%1 snapshots will be permanently deleted from this destination. Deleted snapshots cannot be restored.",
+                    dialog.previewResult ? dialog.previewResult.total_snapshot_count : 0
+                )
+                Layout.fillWidth: true
+            }
+
+            Controls.Label {
+                visible: dialog.previewResult && dialog.previewResult.has_estimated_freed
+                text: dialog.previewResult ? i18n("Estimated freed space: %1", dialog.previewResult.estimated_freed_text) : ""
+                textFormat: Text.PlainText
+                Layout.fillWidth: true
+            }
+
+            Controls.Button {
+                objectName: "foreignCleanupBackButton"
+                icon.name: "go-previous-symbolic"
+                text: Texts.label("back")
+                enabled: !dialog.executing
+                Accessible.name: Texts.label("back")
+                onClicked: {
+                    if (dialog.previewId !== "" && dialog.previewLoading) {
+                        appBackend.cancelForeignCleanupPreview(dialog.previewId);
+                    }
+                    dialog.inPreviewStep = false;
+                    dialog.previewLoading = false;
+                    dialog.previewResult = null;
+                    dialog.previewError = "";
+                }
+            }
+        }
+    }
+}

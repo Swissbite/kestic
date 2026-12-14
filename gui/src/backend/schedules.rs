@@ -97,6 +97,33 @@ impl qobject::KesticApp {
         )
     }
 
+    pub(super) fn update_destination_untagged_retention(
+        mut self: Pin<&mut Self>,
+        dest_id: &QString,
+        config_json: &QString,
+    ) -> i32 {
+        let Some(cfg) = self
+            .as_mut()
+            .parse_json_or_err::<kestic_core::model::UntaggedRetentionConfig>(config_json)
+        else {
+            return 0;
+        };
+        if self.as_mut().ok_or_show(cfg.validate()).is_none() {
+            return 0;
+        }
+        let dest_id = dest_id.to_string();
+        self.request_daemon(
+            Lane::settings(),
+            move |client| client.update_destination_untagged_retention(&dest_id, &cfg),
+            |app, result| {
+                (
+                    app.finish_daemon_action(result, Finish::Plain).is_some(),
+                    String::new(),
+                )
+            },
+        )
+    }
+
     pub(super) fn update_backup_schedule(
         mut self: Pin<&mut Self>,
         backup_id: &QString,

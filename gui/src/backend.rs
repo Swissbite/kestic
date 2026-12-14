@@ -94,6 +94,8 @@ pub(crate) mod qobject {
         #[qproperty(QString, retention_preview_error_kind)]
         #[qproperty(QString, delete_preview_error)]
         #[qproperty(QString, delete_preview_error_kind)]
+        #[qproperty(QString, foreign_cleanup_preview_error)]
+        #[qproperty(QString, foreign_cleanup_preview_error_kind)]
         #[qproperty(bool, global_paused)]
         #[qproperty(QString, global_paused_line)]
         #[qproperty(i32, default_overdue_threshold)]
@@ -186,6 +188,15 @@ pub(crate) mod qobject {
             self: Pin<&mut KesticApp>,
             dest_id: QString,
             summary_json: QString,
+            error_message: QString,
+        );
+
+        #[qsignal]
+        #[cxx_name = "foreignCleanupInventoryReady"]
+        fn foreign_cleanup_inventory_ready(
+            self: Pin<&mut KesticApp>,
+            dest_id: QString,
+            inventory_json: QString,
             error_message: QString,
         );
 
@@ -709,6 +720,37 @@ pub(crate) mod qobject {
         ) -> i32;
 
         #[qinvokable]
+        #[cxx_name = "loadForeignCleanupInventory"]
+        fn load_foreign_cleanup_inventory(self: Pin<&mut KesticApp>, destination_id: &QString);
+
+        #[qinvokable]
+        #[cxx_name = "startForeignCleanupPreview"]
+        fn start_foreign_cleanup_preview(
+            self: Pin<&mut KesticApp>,
+            destination_id: &QString,
+            foreign_backup_ids_json: &QString,
+            orphaned_meta_old_ids_json: &QString,
+        ) -> i32;
+
+        #[qinvokable]
+        #[cxx_name = "pollForeignCleanupPreview"]
+        fn poll_foreign_cleanup_preview(self: Pin<&mut KesticApp>, preview_id: &QString) -> i32;
+
+        #[qinvokable]
+        #[cxx_name = "cancelForeignCleanupPreview"]
+        fn cancel_foreign_cleanup_preview(self: Pin<&mut KesticApp>, preview_id: &QString);
+
+        #[qinvokable]
+        #[cxx_name = "executeForeignCleanup"]
+        fn execute_foreign_cleanup(
+            self: Pin<&mut KesticApp>,
+            destination_id: &QString,
+            foreign_backup_ids_json: &QString,
+            orphaned_meta_old_ids_json: &QString,
+            preview_id: &QString,
+        ) -> i32;
+
+        #[qinvokable]
         #[cxx_name = "isRunFinished"]
         fn is_run_finished(self: &KesticApp, run_id: &QString) -> bool;
 
@@ -956,6 +998,14 @@ pub(crate) mod qobject {
             self: Pin<&mut KesticApp>,
             dest_id: &QString,
             maintenance_json: &QString,
+        ) -> i32;
+
+        #[qinvokable]
+        #[cxx_name = "updateDestinationUntaggedRetention"]
+        fn update_destination_untagged_retention(
+            self: Pin<&mut KesticApp>,
+            dest_id: &QString,
+            config_json: &QString,
         ) -> i32;
 
         #[qinvokable]
@@ -1280,6 +1330,8 @@ pub struct KesticAppRust {
     retention_preview_error_kind: QString,
     delete_preview_error: QString,
     delete_preview_error_kind: QString,
+    foreign_cleanup_preview_error: QString,
+    foreign_cleanup_preview_error_kind: QString,
     global_paused: bool,
     global_paused_line: QString,
     default_overdue_threshold: i32,

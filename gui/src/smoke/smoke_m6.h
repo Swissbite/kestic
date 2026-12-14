@@ -332,6 +332,13 @@ void run_m8_s574_snapshots_preview_scene(
     const QString& out_path,
     const QString& lang);
 
+void run_m8_s547_cleanup_scene(
+    QQuickWindow* w,
+    QObject* backend,
+    const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path,
+    const QString& lang);
+
 void run_m7_s573_unify_snapshots_scene(
     QQuickWindow* w,
     QObject* backend,
