@@ -182,8 +182,11 @@ fn run_isolated(
     if env::var_os("NEXTEST").as_deref() == Some("1".as_ref())
         && env::var_os("NEXTEST_RUN_ID").is_some_and(|v| !v.is_empty())
         && planted.is_empty()
-        && !IN_PROCESS_USED.swap(true, Ordering::SeqCst)
     {
+        assert!(
+            !IN_PROCESS_USED.swap(true, Ordering::SeqCst),
+            "run_isolated_test may only be called once per test under NEXTEST=1"
+        );
         let mut in_proc_vars = env_vars;
         in_proc_vars.push((inner_env.to_owned(), "1".into()));
         kestic_test_support::process::apply_isolated_env(

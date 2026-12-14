@@ -552,6 +552,14 @@ fn ac_m6_36_11_workspace_lints() {
         1,
         "AC-M6-36-11 (e): one strict workspace clippy run with the test harness, found {clippy:#?}"
     );
+    assert_eq!(
+        strict
+            .iter()
+            .filter(|l| !l.contains("test-harness"))
+            .count(),
+        1,
+        "AC-M6-36-11 (e): one strict clippy run without the test harness, found {clippy:#?}"
+    );
     assert!(
         verify_recipe_runs_clippy(&justfile),
         "AC-M6-36-11 (e): verify recipe in justfile runs _clippy"
