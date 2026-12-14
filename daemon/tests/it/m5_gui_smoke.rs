@@ -647,12 +647,21 @@ fn ac_m5_06_12_b_and_07_3_restic_download_offer_and_too_old() {
                 &[("KESTIC_SMOKE_SETTINGS_SHOT", &settings_shot)],
             );
             for (layout, lang) in [("wide", "de"), ("narrow", "en")] {
+                let eph_settings_shot = if layout == "wide" {
+                    let p = root.join(format!(
+                        "ephemeral-shots/m5-restic-download-offer-settings-{layout}-{lang}.png"
+                    ));
+                    fs::create_dir_all(p.parent().expect("parent")).expect("mkdir ephemeral-shots");
+                    p.to_string_lossy().into_owned()
+                } else {
+                    String::new()
+                };
                 run_m5_gui_smoke_ephemeral(
                     root,
                     "m5-restic-download-offer",
                     layout,
                     lang,
-                    &[("KESTIC_SMOKE_SETTINGS_SHOT", "")],
+                    &[("KESTIC_SMOKE_SETTINGS_SHOT", &eph_settings_shot)],
                 );
             }
             assert_eq!(

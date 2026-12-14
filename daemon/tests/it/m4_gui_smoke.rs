@@ -153,10 +153,10 @@ fn ac_m4_01_4_6_8_restore_tab_keyboard_and_menu() {
             }
             for lang in ["en", "de"] {
                 run_m4_gui_smoke_ephemeral(root, "m4-restore-keyboard", "wide", lang);
+                run_m4_gui_smoke_ephemeral(root, "m4-tab-order", "wide", lang);
+                run_m4_gui_smoke_ephemeral(root, "m4-focus-in-view", "wide", lang);
+                run_m4_gui_smoke_ephemeral(root, "m4-snapshot-right-click", "wide", lang);
             }
-            run_m4_gui_smoke_ephemeral(root, "m4-tab-order", "wide", "en");
-            run_m4_gui_smoke_ephemeral(root, "m4-focus-in-view", "wide", "en");
-            run_m4_gui_smoke_ephemeral(root, "m4-snapshot-right-click", "wide", "en");
             rig.daemon.stop();
         },
     );
@@ -264,8 +264,10 @@ fn ac_m4_01_7_9_03_3_5_8_browse_list_and_keyboard() {
                 );
             }
 
-            run_m4_gui_smoke_ephemeral(root, "m4-list-tab-stop", "wide", "en");
-            run_m4_gui_smoke_ephemeral(root, "m4-breakpoint", "wide", "en");
+            for lang in ["en", "de"] {
+                run_m4_gui_smoke_ephemeral(root, "m4-list-tab-stop", "wide", lang);
+                run_m4_gui_smoke_ephemeral(root, "m4-breakpoint", "wide", lang);
+            }
             for (layout, lang) in [("wide", "en"), ("narrow", "de")] {
                 run_m4_gui_smoke_ephemeral(root, "m4-browse-select-all", layout, lang);
             }
@@ -1114,13 +1116,13 @@ fn ac_m4_07_2_unassigned_snapshot_browses_and_restores_like_a_kestic_one() {
     );
 }
 
-/// AC-M4-01-7 (b): in a snapshot list with more rows than fit, the current row stays in view
-/// after Down to the last row, and Page Down moves by about one visible page (scene
-/// `m4-list-page-keys`, 30 snapshots).
+/// AC-M4-01-7 (b) & AC-M4-01-4 (b): in a snapshot list with more rows than fit, the current row
+/// stays in view after Down/Page Down (`m4-list-page-keys`, 30 snapshots), and Shift+Tab from
+/// End reaches the fixed search field in the header (`m4-search-field-fixed`).
 #[test]
-fn ac_m4_01_7_b_snapshot_list_keeps_the_current_row_in_view() {
+fn ac_m4_01_7_b_and_01_4_b_snapshot_list_and_search_field_in_view() {
     run_isolated_test(
-        "ac_m4_01_7_b_snapshot_list_keeps_the_current_row_in_view",
+        "ac_m4_01_7_b_and_01_4_b_snapshot_list_and_search_field_in_view",
         "KESTIC_AC_M4_01_7_B_INNER",
         |root| {
             let times: Vec<String> = (1..=30)
@@ -1129,8 +1131,10 @@ fn ac_m4_01_7_b_snapshot_list_keeps_the_current_row_in_view() {
             let snapshots: Vec<(&str, &str)> =
                 times.iter().map(|t| (t.as_str(), "laptop")).collect();
             let (rig, _fakes) = restore_env_with(root, &snapshots);
-            run_m4_gui_smoke_ephemeral(root, "m4-list-page-keys", "wide", "en");
-            run_m4_gui_smoke_ephemeral(root, "m4-search-field-fixed", "wide", "en");
+            for lang in ["en", "de"] {
+                run_m4_gui_smoke_ephemeral(root, "m4-list-page-keys", "wide", lang);
+                run_m4_gui_smoke_ephemeral(root, "m4-search-field-fixed", "wide", lang);
+            }
             rig.daemon.stop();
         },
     );
@@ -1211,8 +1215,8 @@ fn ac_m4_05_26_restore_all_from_a_search_hit() {
     );
 }
 
-/// AC-M4-05-27 & AC-M4-05-28: restore dialog Tab order (wide/en) and network folder refusal
-/// (wide/en, wide/de) on one shared `restore_dialog_env`.
+/// AC-M4-05-27 & AC-M4-05-28: restore dialog Tab order and network folder refusal (wide/en,
+/// wide/de) on one shared `restore_dialog_env`.
 #[test]
 fn ac_m4_05_27_and_28_restore_dialog_tab_order_and_network_folder() {
     run_isolated_test(
@@ -1220,8 +1224,8 @@ fn ac_m4_05_27_and_28_restore_dialog_tab_order_and_network_folder() {
         "KESTIC_AC_M4_05_27_INNER",
         |root| {
             let (rig, _fakes, _release) = restore_dialog_env(root, &latest_variant());
-            run_m4_gui_smoke_ephemeral(root, "m4-restore-dialog-tab", "wide", "en");
             for lang in ["en", "de"] {
+                run_m4_gui_smoke_ephemeral(root, "m4-restore-dialog-tab", "wide", lang);
                 run_m4_gui_smoke_ephemeral(root, "m4-restore-network-folder", "wide", lang);
             }
             rig.daemon.stop();
