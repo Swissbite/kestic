@@ -575,7 +575,7 @@ pub struct MaintenanceSchedule {
 }
 
 /// Opt-in retention configuration for untagged (non-Kestic) snapshots on a [`Destination`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct UntaggedRetentionConfig {
     pub enabled: bool,
@@ -583,16 +583,6 @@ pub struct UntaggedRetentionConfig {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tag_filter: Option<String>,
     pub policy: RetentionPolicy,
-}
-
-impl Default for UntaggedRetentionConfig {
-    fn default() -> Self {
-        Self {
-            enabled: false,
-            tag_filter: None,
-            policy: RetentionPolicy::standard(),
-        }
-    }
 }
 
 impl UntaggedRetentionConfig {
@@ -609,6 +599,7 @@ impl UntaggedRetentionConfig {
                 || tag.contains('\0')
                 || tag.contains('\n')
                 || tag.contains('\r')
+                || trimmed.contains(',')
                 || trimmed.starts_with(crate::snapshot::BACKUP_TAG_PREFIX)
                 || trimmed.starts_with(crate::snapshot::META_TAG_PREFIX)
             {

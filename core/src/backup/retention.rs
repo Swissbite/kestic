@@ -12,6 +12,7 @@ use crate::provider::ResolvedRestic;
 use crate::restic::{
     CancelHandle, ResticCommandSpec, ResticExecutionResult, ResticFailureKind, ResticRuntime,
 };
+use crate::snapshot::delete::MAX_DELETE_SNAPSHOT_IDS;
 use crate::snapshot::{
     BACKUP_TAG_PREFIX, META_TAG_PREFIX, ResticSnapshot, deserialize_null_default,
 };
@@ -335,7 +336,10 @@ impl RetentionRun {
     /// Whether the retention is done: not cancelled, no error and the deciding call ended with
     /// exit 0.
     pub fn succeeded(&self) -> bool {
-        !self.cancelled && self.error.is_none() && self.last().exit_code == 0
+        !self.cancelled
+            && self.error.is_none()
+            && self.last().exit_code == 0
+            && self.last().presentation.kind != ResticFailureKind::AppendOnly
     }
 
     /// Number of snapshots removed; `None` unless the run succeeded.
@@ -479,7 +483,10 @@ pub struct UntaggedRetentionRun {
 
 impl UntaggedRetentionRun {
     pub fn succeeded(&self) -> bool {
-        !self.cancelled && self.error.is_none() && self.last().exit_code == 0
+        !self.cancelled
+            && self.error.is_none()
+            && self.last().exit_code == 0
+            && self.last().presentation.kind != ResticFailureKind::AppendOnly
     }
 
     pub fn last(&self) -> &ResticExecutionResult {
@@ -534,7 +541,7 @@ pub fn execute_untagged_retention(
         return Ok(Some(run));
     }
 
-    for chunk in ids.chunks(crate::snapshot::delete::MAX_DELETE_SNAPSHOT_IDS) {
+    for chunk in ids.chunks(MAX_DELETE_SNAPSHOT_IDS) {
         if cancel.is_some_and(CancelHandle::is_cancelled) {
             run.cancelled = true;
             return Ok(Some(run));

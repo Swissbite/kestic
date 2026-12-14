@@ -91,8 +91,8 @@ secrets = { repo_password_ref = "kestic/dest/destaaaa/repo" }
     assert!(!cfg.destinations[0].untagged_retention.enabled);
     assert_eq!(cfg.destinations[0].untagged_retention, def);
 
-    // (b) Rejects kestic: / kestic-meta: / empty / whitespace custom tags.
-    for bad_tag in ["", "   ", "kestic:abc", "kestic-meta:abc", "kestic:"] {
+    // (b) Rejects kestic: / kestic-meta: / empty / whitespace / comma custom tags.
+    for bad_tag in ["", "   ", "a,b", "kestic:abc", "kestic-meta:abc", "kestic:"] {
         let bad = UntaggedRetentionConfig {
             enabled: true,
             tag_filter: Some(bad_tag.to_string()),
@@ -181,4 +181,47 @@ fn ac_m8_547_2_untagged_forget_plan_and_strict_filter() {
     assert!(removal_ids.contains(&"b".repeat(64)));
     assert!(!removal_ids.contains(&"d".repeat(64)));
     assert!(!removal_ids.contains(&"e".repeat(64)));
+
+    // (c) AppendOnly on exit 0 (restic 0.18.0) is not treated as succeeded.
+    let mut dummy_res = crate::restic::ResticExecutionResult {
+        command_record: crate::model::CommandRecord {
+            executable: "restic".to_string(),
+            args: vec!["forget".to_string()],
+            env_keys: Vec::new(),
+            started_at: OffsetDateTime::UNIX_EPOCH,
+            duration_ms: 100,
+            exit_code: 0,
+        },
+        exit_code: 0,
+        cancelled: false,
+        stats: None,
+        log_lines: Vec::new(),
+        log_times: Vec::new(),
+        errors: Vec::new(),
+        stdout_json_array: None,
+        presentation: crate::restic::ErrorPresentation {
+            status: RunStatus::Warning,
+            kind: ResticFailureKind::AppendOnly,
+            action: None,
+            raw_detail: Some("403 Forbidden".to_string()),
+        },
+    };
+    let append_only_run = UntaggedRetentionRun {
+        plan: dummy_res.clone(),
+        forgets: Vec::new(),
+        forget_ids: Vec::new(),
+        cancelled: false,
+        error: None,
+    };
+    assert!(!append_only_run.succeeded());
+    dummy_res.presentation.kind = ResticFailureKind::None;
+    dummy_res.presentation.status = RunStatus::Ok;
+    let ok_run = UntaggedRetentionRun {
+        plan: dummy_res,
+        forgets: Vec::new(),
+        forget_ids: Vec::new(),
+        cancelled: false,
+        error: None,
+    };
+    assert!(ok_run.succeeded());
 }

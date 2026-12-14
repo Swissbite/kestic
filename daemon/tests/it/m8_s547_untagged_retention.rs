@@ -71,14 +71,34 @@ fn ac_m8_547_3_maintenance_untagged_retention_and_kestic_protection() {
             let dest_id = fx.dest.id.as_str();
             let restic_bin = &rig.variant.bin;
 
-            // Create 1 Kestic backup snapshot (+ meta) first.
+            // Create 1 Kestic backup snapshot + explicit kestic-meta snapshot.
             let run_id = client.start_backup(fx.backup.id.as_str()).expect("backup");
             let b_run = wait_for_run_finished(client, &run_id);
             assert_eq!(b_run.status(), RunStatus::Ok);
 
-            // Create 3 untagged snapshots in the same repo with the same host & path.
+            let meta_src = root.join("meta-src");
+            fs::create_dir_all(&meta_src).expect("mkdir meta");
+            fs::write(meta_src.join("meta.json"), b"{}").expect("write meta");
+            let meta_tag = format!("kestic-meta:{}", fx.backup.id.as_str());
+            let meta_out = Command::new(restic_bin)
+                .env("RESTIC_REPOSITORY", &fx.repo_dir)
+                .env("RESTIC_PASSWORD", &fx.password)
+                .args([
+                    "backup",
+                    meta_src.to_str().expect("utf8 path"),
+                    "--host",
+                    "legacy-host",
+                    "--tag",
+                    &meta_tag,
+                ])
+                .output()
+                .expect("create meta snap");
+            assert!(meta_out.status.success());
+
             let legacy_src = root.join("legacy-src");
             fs::create_dir_all(&legacy_src).expect("mkdir");
+
+            // Create 3 untagged snapshots in the same repo with the same host & path.
             fs::write(legacy_src.join("a.txt"), b"v1").expect("write");
             create_untagged_snapshot(
                 restic_bin,
@@ -134,7 +154,8 @@ fn ac_m8_547_3_maintenance_untagged_retention_and_kestic_protection() {
             let m2_run = wait_for_run_finished(client, &m2);
             assert_eq!(m2_run.status(), RunStatus::Ok);
 
-            // (c) Only 1 untagged snapshot remains; Kestic backup snapshot is untouched.
+            // (c) Only 1 untagged snapshot remains; Kestic backup snapshot AND kestic-meta:*
+            // snapshots remain untouched in the repository.
             let listed_after = client
                 .list_destination_snapshots(dest_id)
                 .expect("list after");
@@ -143,6 +164,32 @@ fn ac_m8_547_3_maintenance_untagged_retention_and_kestic_protection() {
                 .list_backup_snapshots(fx.backup.id.as_str())
                 .expect("backup snaps");
             assert_eq!(backup_snaps.current_snapshots.len(), 1);
+
+            let raw_out = Command::new(restic_bin)
+                .env("RESTIC_REPOSITORY", &fx.repo_dir)
+                .env("RESTIC_PASSWORD", &fx.password)
+                .args(["snapshots", "--json"])
+                .output()
+                .expect("raw restic snapshots");
+            assert!(raw_out.status.success());
+            let raw_snaps: Vec<serde_json::Value> =
+                serde_json::from_slice(&raw_out.stdout).expect("parse snapshots json");
+            let meta_tag = format!("kestic-meta:{}", fx.backup.id.as_str());
+            assert!(
+                raw_snaps.iter().any(|s| {
+                    s["tags"]
+                        .as_array()
+                        .is_some_and(|t| t.iter().any(|v| v.as_str() == Some(meta_tag.as_str())))
+                }),
+                "kestic-meta snapshot must remain untouched"
+            );
+            assert!(
+                m2_run
+                    .commands()
+                    .iter()
+                    .any(|c| c.args.windows(2).any(|w| w == ["--group-by", "host,paths"])),
+                "maintenance run must record untagged --group-by host,paths forget command"
+            );
         },
     );
 }

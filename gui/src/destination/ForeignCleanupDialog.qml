@@ -11,6 +11,9 @@ import net.daester.kestic 1.0
 Kirigami.Dialog {
     id: dialog
     objectName: "foreignCleanupDialog"
+    parent: Controls.Overlay.overlay
+    modal: true
+    anchors.centerIn: parent
     readonly property bool cancelTakesFocus: true
     title: i18n("Clean up foreign snapshots")
     standardButtons: Kirigami.Dialog.Cancel
@@ -65,6 +68,29 @@ Kirigami.Dialog {
         appBackend.loadForeignCleanupInventory(destinationId);
     }
 
+    function focusCancel() {
+        if (footer && footer.buttonFor) {
+            var cancelBtn = footer.buttonFor(standardButton(Kirigami.Dialog.Cancel));
+            if (cancelBtn) cancelBtn.forceActiveFocus();
+        }
+    }
+
+    function cancelOngoing() {
+        pollTimer.stop();
+        if (startRequest !== 0) {
+            appBackend.forgetDaemonCall(startRequest);
+            startRequest = 0;
+        }
+        if (pollRequest !== 0) {
+            appBackend.forgetDaemonCall(pollRequest);
+            pollRequest = 0;
+        }
+        if (previewLoading && previewId !== "") {
+            appBackend.cancelForeignCleanupPreview(previewId);
+        }
+        previewLoading = false;
+    }
+
     function toggleId(listProp, idStr, checked) {
         var next = listProp.slice();
         var idx = next.indexOf(idStr);
@@ -88,6 +114,9 @@ Kirigami.Dialog {
         );
     }
 
+    onOpened: focusCancel()
+    onRejected: cancelOngoing()
+
     Connections {
         target: appBackend
         function onForeignCleanupInventoryReady(destId, invJson, errMsg) {
@@ -101,20 +130,27 @@ Kirigami.Dialog {
             }
         }
         function onDaemonCallDone(requestId, ok, payload) {
-            if (!dialog.visible) return;
             if (requestId === dialog.startRequest) {
                 dialog.startRequest = 0;
+                if (!dialog.visible || !dialog.previewLoading) {
+                    if (ok && payload !== "") {
+                        appBackend.cancelForeignCleanupPreview(payload);
+                    }
+                    return;
+                }
                 if (ok && payload !== "") {
                     dialog.previewId = payload;
                     dialog.pollRequest = appBackend.pollForeignCleanupPreview(dialog.previewId);
                 } else {
                     dialog.previewLoading = false;
                     dialog.previewError = appBackend.foreign_cleanup_preview_error || i18n("Preview failed");
+                    dialog.focusCancel();
                 }
                 return;
             }
             if (requestId === dialog.pollRequest) {
                 dialog.pollRequest = 0;
+                if (!dialog.visible || !dialog.previewLoading) return;
                 if (ok && payload !== "") {
                     var st = rootWindow.parseJsonOr(payload, {});
                     if (st.state === "running") {
@@ -122,13 +158,16 @@ Kirigami.Dialog {
                     } else if (st.state === "done") {
                         dialog.previewLoading = false;
                         dialog.previewResult = st.result;
+                        dialog.focusCancel();
                     } else {
                         dialog.previewLoading = false;
-                        dialog.previewError = st.error_detail || appBackend.foreign_cleanup_preview_error || i18n("Preview failed");
+                        dialog.previewError = appBackend.foreign_cleanup_preview_error || st.error_detail || i18n("Preview failed");
+                        dialog.focusCancel();
                     }
                 } else {
                     dialog.previewLoading = false;
                     dialog.previewError = appBackend.foreign_cleanup_preview_error || i18n("Preview failed");
+                    dialog.focusCancel();
                 }
                 return;
             }
@@ -141,6 +180,7 @@ Kirigami.Dialog {
                     dialog.close();
                 } else {
                     dialog.previewError = appBackend.foreign_cleanup_preview_error || i18n("Cleanup failed");
+                    dialog.focusCancel();
                 }
             }
         }
@@ -154,12 +194,6 @@ Kirigami.Dialog {
             if (dialog.visible && dialog.previewLoading && dialog.previewId !== "") {
                 dialog.pollRequest = appBackend.pollForeignCleanupPreview(dialog.previewId);
             }
-        }
-    }
-
-    onRejected: {
-        if (previewId !== "" && previewLoading) {
-            appBackend.cancelForeignCleanupPreview(previewId);
         }
     }
 
@@ -177,7 +211,10 @@ Kirigami.Dialog {
         DialogAction {
             objectName: "foreignCleanupConfirmAction"
             icon.name: dialog.inPreviewStep ? "edit-delete-symbolic" : "view-preview-symbolic"
-            text: dialog.inPreviewStep ? i18n("Delete Selected Snapshots") : i18n("Preview")
+            text: dialog.inPreviewStep ? i18n("Delete Foreign Snapshots") : i18n("Preview")
+            buttonRole: dialog.inPreviewStep
+                ? Controls.DialogButtonBox.DestructiveRole
+                : Controls.DialogButtonBox.AcceptRole
             enabled: dialog.inPreviewStep
                 ? (!dialog.previewLoading && dialog.previewResult !== null && !dialog.executing)
                 : (!dialog.loadingInventory && (dialog.selectedForeignIds.length > 0 || dialog.selectedOrphanedIds.length > 0))
@@ -199,7 +236,7 @@ Kirigami.Dialog {
     footer: DialogFooter { dialog: dialog }
 
     ColumnLayout {
-        implicitWidth: Kirigami.Units.gridUnit * 28
+        implicitWidth: Math.min(Kirigami.Units.gridUnit * 28, Math.max(Kirigami.Units.gridUnit * 18, rootWindow.width - Kirigami.Units.largeSpacing * 4))
         spacing: Kirigami.Units.mediumSpacing
 
         RowLayout {
@@ -213,10 +250,12 @@ Kirigami.Dialog {
             Controls.Label {
                 text: dialog.loadingInventory ? i18n("Loading foreign snapshots…") : i18n("Calculating cleanup preview…")
                 textFormat: Text.PlainText
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
             }
         }
 
-        Kirigami.InlineMessage {
+        LiteralMessage {
             visible: dialog.inventoryError !== "" || dialog.previewError !== ""
             type: Kirigami.MessageType.Error
             text: dialog.inventoryError !== "" ? dialog.inventoryError : dialog.previewError
@@ -246,35 +285,46 @@ Kirigami.Dialog {
                 Layout.fillWidth: true
             }
 
-            Repeater {
-                model: dialog.foreignGroups
-                delegate: Controls.CheckBox {
-                    required property var modelData
-                    objectName: "foreignBackupCheck_" + modelData.backup_id
-                    checked: dialog.selectedForeignIds.indexOf(modelData.backup_id) >= 0
-                    text: i18np(
-                        "Backup %1 (%2) · %3 snapshot",
-                        "Backup %1 (%2) · %3 snapshots",
-                        modelData.backup_id,
-                        modelData.hostnames.length > 0 ? modelData.hostnames.join(", ") : i18n("unknown computer"),
-                        modelData.snapshot_count
-                    )
-                    Accessible.name: text
-                    Layout.fillWidth: true
-                    onToggled: dialog.selectedForeignIds = dialog.toggleId(dialog.selectedForeignIds, modelData.backup_id, checked)
-                }
-            }
+            Controls.ScrollView {
+                Layout.fillWidth: true
+                Layout.maximumHeight: Kirigami.Units.gridUnit * 12
+                Controls.ScrollBar.horizontal.policy: Controls.ScrollBar.AlwaysOff
 
-            Repeater {
-                model: dialog.orphanedMetaGroups
-                delegate: Controls.CheckBox {
-                    required property var modelData
-                    objectName: "orphanedMetaCheck_" + modelData.old_backup_id
-                    checked: dialog.selectedOrphanedIds.indexOf(modelData.old_backup_id) >= 0
-                    text: i18n("Orphaned metadata of %1 (adopted by %2)", modelData.old_backup_id, modelData.adopted_by_backup_id)
-                    Accessible.name: text
-                    Layout.fillWidth: true
-                    onToggled: dialog.selectedOrphanedIds = dialog.toggleId(dialog.selectedOrphanedIds, modelData.old_backup_id, checked)
+                ColumnLayout {
+                    width: parent.width
+                    spacing: Kirigami.Units.smallSpacing
+
+                    Repeater {
+                        model: dialog.foreignGroups
+                        delegate: Controls.CheckBox {
+                            required property var modelData
+                            objectName: "foreignBackupCheck_" + modelData.backup_id
+                            checked: dialog.selectedForeignIds.indexOf(modelData.backup_id) >= 0
+                            text: i18np(
+                                "%1 snapshot · %2 (%3)",
+                                "%1 snapshots · %2 (%3)",
+                                modelData.snapshot_count,
+                                modelData.backup_id,
+                                modelData.hostnames.length > 0 ? modelData.hostnames.join(", ") : i18n("unknown computer")
+                            )
+                            Accessible.name: text
+                            Layout.fillWidth: true
+                            onToggled: dialog.selectedForeignIds = dialog.toggleId(dialog.selectedForeignIds, modelData.backup_id, checked)
+                        }
+                    }
+
+                    Repeater {
+                        model: dialog.orphanedMetaGroups
+                        delegate: Controls.CheckBox {
+                            required property var modelData
+                            objectName: "orphanedMetaCheck_" + modelData.old_backup_id
+                            checked: dialog.selectedOrphanedIds.indexOf(modelData.old_backup_id) >= 0
+                            text: i18n("Orphaned metadata of %1 (adopted by %2)", modelData.old_backup_id, modelData.adopted_by_backup_id)
+                            Accessible.name: text
+                            Layout.fillWidth: true
+                            onToggled: dialog.selectedOrphanedIds = dialog.toggleId(dialog.selectedOrphanedIds, modelData.old_backup_id, checked)
+                        }
+                    }
                 }
             }
         }
@@ -296,6 +346,36 @@ Kirigami.Dialog {
                 Layout.fillWidth: true
             }
 
+            Repeater {
+                model: dialog.previewResult ? dialog.previewResult.selected_foreign_backups : []
+                delegate: Controls.Label {
+                    required property var modelData
+                    objectName: "foreignPreviewGroup_" + modelData.backup_id
+                    text: i18np(
+                        "• %1 snapshot · %2 (%3)",
+                        "• %1 snapshots · %2 (%3)",
+                        modelData.snapshot_count,
+                        modelData.backup_id,
+                        modelData.hostnames.length > 0 ? modelData.hostnames.join(", ") : i18n("unknown computer")
+                    )
+                    textFormat: Text.PlainText
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
+                }
+            }
+
+            Repeater {
+                model: dialog.previewResult ? dialog.previewResult.selected_orphaned_meta : []
+                delegate: Controls.Label {
+                    required property var modelData
+                    objectName: "orphanedMetaPreview_" + modelData.old_backup_id
+                    text: i18n("• Orphaned metadata of %1 (adopted by %2)", modelData.old_backup_id, modelData.adopted_by_backup_id)
+                    textFormat: Text.PlainText
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
+                }
+            }
+
             Controls.Label {
                 visible: dialog.previewResult && dialog.previewResult.has_estimated_freed
                 text: dialog.previewResult ? i18n("Estimated freed space: %1", dialog.previewResult.estimated_freed_text) : ""
@@ -310,11 +390,8 @@ Kirigami.Dialog {
                 enabled: !dialog.executing
                 Accessible.name: Texts.label("back")
                 onClicked: {
-                    if (dialog.previewId !== "" && dialog.previewLoading) {
-                        appBackend.cancelForeignCleanupPreview(dialog.previewId);
-                    }
+                    dialog.cancelOngoing();
                     dialog.inPreviewStep = false;
-                    dialog.previewLoading = false;
                     dialog.previewResult = null;
                     dialog.previewError = "";
                 }

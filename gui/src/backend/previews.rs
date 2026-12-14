@@ -15,6 +15,7 @@ use crate::state_cache::shared_state;
 use crate::time_texts::format_datetime_display;
 use cxx_qt_lib::QString;
 use kestic_core::model::{ExcludeRules, RetentionPolicy, normalize_folder_rule};
+use kestic_core::snapshot::foreign_cleanup::{ForeignBackupGroup, OrphanedMetaGroup};
 use kestic_core::sync::LockUnpoisoned;
 use kestic_daemon::dbus_api::{KesticClient, KesticDbusError, PreviewStatusDto};
 use serde::Serialize;
@@ -670,8 +671,8 @@ fn retention_status(
 
 #[derive(Clone, Serialize)]
 struct ForeignCleanupPreviewView {
-    selected_foreign_backups: Vec<kestic_core::snapshot::foreign_cleanup::ForeignBackupGroup>,
-    selected_orphaned_meta: Vec<kestic_core::snapshot::foreign_cleanup::OrphanedMetaGroup>,
+    selected_foreign_backups: Vec<ForeignBackupGroup>,
+    selected_orphaned_meta: Vec<OrphanedMetaGroup>,
     total_snapshot_count: usize,
     has_estimated_freed: bool,
     estimated_freed_text: String,

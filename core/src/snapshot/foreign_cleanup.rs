@@ -8,6 +8,7 @@ use crate::backup::{BackupRunError, build_forget_ids_command_spec, check_command
 use crate::destination::preflight_check_with_restic;
 use crate::maintenance::{build_prune_command_spec, parse_prune_freed_bytes};
 use crate::model::{Backup, Destination, ModelError, RunStatus};
+use crate::restic::command_kinds::for_display;
 use crate::restic::{CancelHandle, ResticExecutionResult, ResticRuntime};
 use crate::snapshot::ResticSnapshot;
 use crate::snapshot::delete::{
@@ -52,6 +53,19 @@ pub struct ForeignCleanupPreview {
     pub total_snapshot_count: usize,
     pub estimated_freed_bytes: Option<u64>,
     pub transparent_command: String,
+}
+
+/// Validated selection of foreign backup groups, orphaned metadata groups, and deduplicated
+/// snapshot IDs to delete.
+pub type SelectedForeignCleanup = (Vec<ForeignBackupGroup>, Vec<OrphanedMetaGroup>, Vec<String>);
+
+/// Result of running `restic forget <id…>` in chunks of `MAX_DELETE_SNAPSHOT_IDS`, preserving
+/// already-completed chunk results even if a later chunk is cancelled or fails.
+#[derive(Debug, Default)]
+pub struct ChunkedForgetOutcome {
+    pub results: Vec<ResticExecutionResult>,
+    pub cancelled: bool,
+    pub error: Option<BackupRunError>,
 }
 
 /// Inventories foreign `kestic:<id>` backups and orphaned `kestic-meta:<old>` snapshots.
@@ -151,7 +165,7 @@ pub fn validate_and_select_foreign_cleanup(
     backups: &[Backup],
     foreign_backup_ids: &[String],
     orphaned_meta_old_ids: &[String],
-) -> Result<(Vec<ForeignBackupGroup>, Vec<OrphanedMetaGroup>, Vec<String>), BackupRunError> {
+) -> Result<SelectedForeignCleanup, BackupRunError> {
     if foreign_backup_ids.is_empty() && orphaned_meta_old_ids.is_empty() {
         return Err(ModelError::InvalidBackup(
             "foreign cleanup requires at least one selected group".into(),
@@ -255,26 +269,22 @@ pub fn execute_foreign_cleanup_preview(
 
     let mut cmd_parts = Vec::new();
     for chunk in all_ids.chunks(MAX_DELETE_SNAPSHOT_IDS) {
-        cmd_parts.push(
-            build_forget_ids_command_spec(
-                destination,
-                chunk,
-                runtime.resolved,
-                runtime.kestic_binary,
-            )?
-            .to_transparent_shell_command(),
-        );
-    }
-    cmd_parts.push(
-        build_prune_command_spec(
+        let spec = build_forget_ids_command_spec(
             destination,
-            false,
-            false,
+            chunk,
             runtime.resolved,
             runtime.kestic_binary,
-        )
-        .to_transparent_shell_command(),
+        )?;
+        cmd_parts.push(for_display(spec).to_transparent_shell_command());
+    }
+    let prune_spec = build_prune_command_spec(
+        destination,
+        false,
+        false,
+        runtime.resolved,
+        runtime.kestic_binary,
     );
+    cmd_parts.push(for_display(prune_spec).to_transparent_shell_command());
 
     Ok(ForeignCleanupPreview {
         selected_foreign_backups: selected_foreign,
@@ -286,72 +296,55 @@ pub fn execute_foreign_cleanup_preview(
 }
 
 /// Executes `restic forget <id…>` chunked into batches of `MAX_DELETE_SNAPSHOT_IDS` (1000),
-/// returning each chunk's execution result so the daemon can record commands and logs.
+/// returning every completed chunk's execution result even if a later chunk is cancelled or fails.
 pub fn execute_foreign_cleanup_forget_chunked_runs(
     destination: &Destination,
     ids: &[String],
     runtime: &ResticRuntime<'_>,
     cancel: Option<&CancelHandle>,
     extra_env: &[(&str, &str)],
-) -> Result<Vec<ResticExecutionResult>, BackupRunError> {
+) -> ChunkedForgetOutcome {
+    let mut out = ChunkedForgetOutcome::default();
     if ids.is_empty() {
-        return Ok(Vec::new());
+        return out;
     }
-    let mut results = Vec::new();
     for chunk in ids.chunks(MAX_DELETE_SNAPSHOT_IDS) {
         if cancel.is_some_and(CancelHandle::is_cancelled) {
-            return Err(BackupRunError::Cancelled);
+            out.cancelled = true;
+            return out;
         }
-        let spec = build_forget_ids_command_spec(
+        let spec = match build_forget_ids_command_spec(
             destination,
             chunk,
             runtime.resolved,
             runtime.kestic_binary,
-        )?
-        .with_cache_dir(runtime.cache_dir);
-        let res = runtime.run(&spec, destination, cancel, extra_env, |_| {})?;
-        let failed = res.exit_code != 0;
-        let cancelled = res.cancelled && failed;
-        results.push(res);
-        if cancelled {
-            return Err(BackupRunError::Cancelled);
-        }
-        if failed {
-            break;
+        ) {
+            Ok(s) => s.with_cache_dir(runtime.cache_dir),
+            Err(err) => {
+                out.error = Some(err);
+                return out;
+            }
+        };
+        match runtime.run(&spec, destination, cancel, extra_env, |_| {}) {
+            Ok(res) => {
+                let failed = res.exit_code != 0;
+                let cancelled = res.cancelled && failed;
+                out.results.push(res);
+                if cancelled {
+                    out.cancelled = true;
+                    return out;
+                }
+                if failed {
+                    return out;
+                }
+            }
+            Err(err) => {
+                out.error = Some(BackupRunError::Runner(err));
+                return out;
+            }
         }
     }
-    Ok(results)
-}
-
-/// Executes `restic forget <id…>` chunked into batches of `MAX_DELETE_SNAPSHOT_IDS` (1000).
-pub fn execute_foreign_cleanup_forget_chunked(
-    destination: &Destination,
-    ids: &[String],
-    runtime: &ResticRuntime<'_>,
-    cancel: Option<&CancelHandle>,
-    extra_env: &[(&str, &str)],
-) -> Result<usize, BackupRunError> {
-    if ids.is_empty() {
-        return Ok(0);
-    }
-    for chunk in ids.chunks(MAX_DELETE_SNAPSHOT_IDS) {
-        if cancel.is_some_and(CancelHandle::is_cancelled) {
-            return Err(BackupRunError::Cancelled);
-        }
-        let spec = build_forget_ids_command_spec(
-            destination,
-            chunk,
-            runtime.resolved,
-            runtime.kestic_binary,
-        )?
-        .with_cache_dir(runtime.cache_dir);
-        let res = runtime.run(&spec, destination, cancel, extra_env, |_| {})?;
-        if res.cancelled && res.exit_code != 0 {
-            return Err(BackupRunError::Cancelled);
-        }
-        check_command_succeeded(&res)?;
-    }
-    Ok(ids.len())
+    out
 }
 
 #[cfg(test)]

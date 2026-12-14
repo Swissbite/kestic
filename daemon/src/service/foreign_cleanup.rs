@@ -21,14 +21,13 @@ use super::state::{
 use crate::dbus_api::ForeignCleanupPreviewStatusDto;
 use crate::dbus_server::{emit_run_updated, emit_status_changed};
 use crate::i18n::tr;
-use crate::monitors::LogindSleepInhibitor;
 use kestic_core::backup::BackupRunError;
 use kestic_core::destination::preflight_check_with_restic;
 use kestic_core::maintenance::{detect_stale_locks, execute_prune, parse_prune_freed_bytes};
 use kestic_core::model::{Backup, Destination, DestinationId, Run, RunId, RunStatus};
 use kestic_core::provider::ResolvedRestic;
 use kestic_core::restic::gate::ResticBinaryGate;
-use kestic_core::restic::{CancelHandle, ResticFailureKind, redact_secrets};
+use kestic_core::restic::{CancelHandle, ResticFailureKind, ResticRuntime, redact_secrets};
 use kestic_core::run::log::kestic_error_line;
 use kestic_core::run::model::MaintenanceStats;
 use kestic_core::snapshot::delete::list_destination_snapshots_for_delete;
@@ -273,6 +272,102 @@ fn validate_preview(
     Ok(())
 }
 
+fn claim_cleanup_destination(
+    shared: &Arc<Mutex<DaemonCore>>,
+    d_id: &DestinationId,
+    destination_id: &str,
+    foreign_ids: &[String],
+    orphaned_ids: &[String],
+    preview_id: &str,
+) -> Result<CleanupClaimContext, KesticServiceErr> {
+    let mut guard = shared.lock_unpoisoned();
+    let dest = guard
+        .config
+        .destination(d_id)
+        .cloned()
+        .ok_or_else(|| KesticServiceErr::NotFound(destination_id.to_string()))?;
+    if dest.read_only {
+        return Err(KesticServiceErr::ReadOnlyDestination(
+            dest.id.as_str().to_string(),
+        ));
+    }
+    guard.claims.refuse_while_restoring(d_id)?;
+    guard.claims.refuse_while_key_flow(d_id)?;
+    guard.refuse_while_meta(&dest)?;
+    guard.claims.refuse_while_destination_active(d_id)?;
+    validate_preview(&guard, preview_id, d_id, foreign_ids, orphaned_ids)?;
+    let claim_guard = guard.claim_exclusive_destination(shared, &dest, false)?;
+    Ok(CleanupClaimContext {
+        dest,
+        backups: guard.config.backups.clone(),
+        deps: guard.restic_deps(),
+        supervision: guard.supervision_config(),
+        claim_guard,
+    })
+}
+
+struct LaunchedCleanupRun {
+    run: Run,
+    cancel: CancelHandle,
+    bus: Option<Connection>,
+    host_key_failure: Option<(ErrorKind, String)>,
+}
+
+fn launch_cleanup_run(
+    guard: &mut DaemonCore,
+    d_id: &DestinationId,
+    ctx: &mut CleanupClaimContext,
+    foreign_ids: &[String],
+    orphaned_ids: &[String],
+    preview_id: &str,
+    preflight_res: Result<(), kestic_core::destination::DestinationError>,
+) -> Result<LaunchedCleanupRun, KesticServiceErr> {
+    if guard.stopping() {
+        return Err(KesticServiceErr::Internal(STOPPING.to_string()));
+    }
+    if guard.claims.has_restore_on(d_id) {
+        return Err(KesticServiceErr::RestoreRunning(format!(
+            "a restore from destination {} runs or waits",
+            d_id
+        )));
+    }
+    let host_key_failure = match preflight_res {
+        Err(err) if err.stops_before_restic() => {
+            let b_err = BackupRunError::Destination(err);
+            Some((
+                backup_run_error_kind(&b_err),
+                localized_backup_run_error(&b_err),
+            ))
+        }
+        Err(err) => return Err(KesticServiceErr::DestinationUnreachable(err.to_string())),
+        Ok(()) => None,
+    };
+    validate_preview(guard, preview_id, d_id, foreign_ids, orphaned_ids)?;
+    let run = Run::new_maintenance(guard.clock.as_ref(), d_id.clone())
+        .map_err(|e| KesticServiceErr::Internal(e.to_string()))?;
+    guard
+        .upsert_run_cached(&run, &[])
+        .map_err(|e| KesticServiceErr::Internal(e.to_string()))?;
+    if let Some(slot) = guard.ephemeral.foreign_cleanup_previews.get_mut(preview_id) {
+        slot.consumed = true;
+    }
+    let ActivatedRun { cancel, conn_opt } = guard.activate_run(
+        NewActiveRun {
+            run: &run,
+            backup_id: None,
+            display_name: &ctx.dest.name,
+            dest_id: d_id,
+        },
+        Some(&mut ctx.claim_guard),
+    );
+    Ok(LaunchedCleanupRun {
+        run,
+        cancel,
+        bus: conn_opt,
+        host_key_failure,
+    })
+}
+
 /// Executes guided foreign cleanup after verifying and consuming `preview_id`.
 pub(crate) fn execute_foreign_cleanup_async(
     shared: &Arc<Mutex<DaemonCore>>,
@@ -292,28 +387,14 @@ pub(crate) fn execute_foreign_cleanup_async(
     }
 
     let mut run_lease = ResticBinaryGate::global().read();
-    let mut ctx = {
-        let mut guard = shared.lock_unpoisoned();
-        let dest = guard
-            .config
-            .destination(&d_id)
-            .cloned()
-            .ok_or_else(|| KesticServiceErr::NotFound(destination_id.to_string()))?;
-        if dest.read_only {
-            return Err(KesticServiceErr::ReadOnlyDestination(
-                dest.id.as_str().to_string(),
-            ));
-        }
-        validate_preview(&guard, preview_id, &d_id, &foreign_ids, &orphaned_ids)?;
-        let claim_guard = guard.claim_destination(shared, &dest, false)?;
-        CleanupClaimContext {
-            dest,
-            backups: guard.config.backups.clone(),
-            deps: guard.restic_deps(),
-            supervision: guard.supervision_config(),
-            claim_guard,
-        }
-    };
+    let mut ctx = claim_cleanup_destination(
+        shared,
+        &d_id,
+        destination_id,
+        &foreign_ids,
+        &orphaned_ids,
+        preview_id,
+    )?;
 
     let (probe, resolved) = match probe_before_run(
         shared,
@@ -335,80 +416,28 @@ pub(crate) fn execute_foreign_cleanup_async(
     let launch_res = {
         let mut guard = shared.lock_unpoisoned();
         guard.record_probe(probe);
-        if guard.stopping() {
+        let res = launch_cleanup_run(
+            &mut guard,
+            &d_id,
+            &mut ctx,
+            &foreign_ids,
+            &orphaned_ids,
+            preview_id,
+            preflight_res,
+        );
+        if res.is_err() {
             guard.release_claim(&d_id, &mut ctx.claim_guard);
             guard.push_state();
-            Err(KesticServiceErr::Internal(STOPPING.to_string()))
-        } else if guard.claims.has_restore_on(&d_id) {
-            guard.release_claim(&d_id, &mut ctx.claim_guard);
-            guard.push_state();
-            Err(KesticServiceErr::RestoreRunning(format!(
-                "a restore from destination {} runs or waits",
-                d_id
-            )))
-        } else {
-            let host_key_failure = match preflight_res {
-                Err(err) if err.stops_before_restic() => {
-                    let b_err = BackupRunError::Destination(err);
-                    Ok(Some((
-                        backup_run_error_kind(&b_err),
-                        localized_backup_run_error(&b_err),
-                    )))
-                }
-                Err(err) => {
-                    guard.release_claim(&d_id, &mut ctx.claim_guard);
-                    guard.push_state();
-                    Err(KesticServiceErr::DestinationUnreachable(err.to_string()))
-                }
-                Ok(()) => Ok(None),
-            };
-            match host_key_failure {
-                Err(e) => Err(e),
-                Ok(hkf) => {
-                    match validate_preview(&guard, preview_id, &d_id, &foreign_ids, &orphaned_ids) {
-                        Err(e) => {
-                            guard.release_claim(&d_id, &mut ctx.claim_guard);
-                            guard.push_state();
-                            Err(e)
-                        }
-                        Ok(()) => match Run::new_maintenance(guard.clock.as_ref(), d_id.clone())
-                            .map_err(|e| KesticServiceErr::Internal(e.to_string()))
-                            .and_then(|run| {
-                                guard
-                                    .upsert_run_cached(&run, &[])
-                                    .map(|()| run)
-                                    .map_err(|e| KesticServiceErr::Internal(e.to_string()))
-                            }) {
-                            Err(e) => {
-                                guard.release_claim(&d_id, &mut ctx.claim_guard);
-                                guard.push_state();
-                                Err(e)
-                            }
-                            Ok(run) => {
-                                if let Some(slot) =
-                                    guard.ephemeral.foreign_cleanup_previews.get_mut(preview_id)
-                                {
-                                    slot.consumed = true;
-                                }
-                                let ActivatedRun { cancel, conn_opt } = guard.activate_run(
-                                    NewActiveRun {
-                                        run: &run,
-                                        backup_id: None,
-                                        display_name: &ctx.dest.name,
-                                        dest_id: &d_id,
-                                    },
-                                    Some(&mut ctx.claim_guard),
-                                );
-                                Ok((run, cancel, conn_opt, hkf))
-                            }
-                        },
-                    }
-                }
-            }
         }
+        res
     };
 
-    let (run, cancel, bus, host_key_failure) = match launch_res {
+    let LaunchedCleanupRun {
+        run,
+        cancel,
+        bus,
+        host_key_failure,
+    } = match launch_res {
         Ok(ok) => ok,
         Err(err) => {
             start_pending_restores(shared, &d_id);
@@ -418,25 +447,6 @@ pub(crate) fn execute_foreign_cleanup_async(
     };
     let run_id = run.id().as_str().to_string();
 
-    if let Some((kind, detail)) = host_key_failure {
-        let mut failed_run = run;
-        failed_run.set_summary_message(Some(detail));
-        let mut guard = shared.lock_unpoisoned();
-        let _ = failed_run.finish_error(guard.clock.as_ref(), Some(1), Some(kind));
-        let _ = guard.upsert_run_cached(&failed_run, &[]);
-        guard.claims.active_runs.remove(failed_run.id());
-        guard.release_claim(&d_id, &mut ctx.claim_guard);
-        let state_dto = guard.push_tray_state();
-        drop(guard);
-        if let Some(conn) = bus.as_ref() {
-            emit_run_updated(conn, &failed_run);
-            emit_status_changed(conn, &state_dto);
-        }
-        start_pending_restores(shared, &d_id);
-        drain_queued_backups_async(shared);
-        return Ok(run_id);
-    }
-
     let worker_args = CleanupWorkerArgs {
         shared_worker: Arc::clone(shared),
         ctx,
@@ -445,6 +455,7 @@ pub(crate) fn execute_foreign_cleanup_async(
         resolved,
         run,
         cancel,
+        host_key_failure,
         bus,
     };
     thread::spawn(move || {
@@ -463,7 +474,171 @@ struct CleanupWorkerArgs {
     resolved: ResolvedRestic,
     run: Run,
     cancel: CancelHandle,
+    host_key_failure: Option<(ErrorKind, String)>,
     bus: Option<Connection>,
+}
+
+struct CleanupExecOutcome {
+    combined_logs: Vec<String>,
+    stats: MaintenanceStats,
+    last_exit: i32,
+    failed: bool,
+    error_kind: Option<ErrorKind>,
+    failure_detail: Option<String>,
+    detected_stale_locks: Option<usize>,
+    prune_succeeded_at: Option<OffsetDateTime>,
+}
+
+fn run_cleanup_steps(
+    args: &CleanupWorkerArgs,
+    runtime: &ResticRuntime<'_>,
+    secret_strs: &[&str],
+    run: &mut Run,
+) -> CleanupExecOutcome {
+    let dest = &args.ctx.dest;
+    let clock = args.ctx.deps.clock.as_ref();
+    let mut out = CleanupExecOutcome {
+        combined_logs: Vec::new(),
+        stats: MaintenanceStats::default(),
+        last_exit: 0,
+        failed: false,
+        error_kind: None,
+        failure_detail: None,
+        detected_stale_locks: None,
+        prune_succeeded_at: None,
+    };
+
+    if let Some((kind, detail)) = &args.host_key_failure {
+        out.failed = true;
+        out.last_exit = 1;
+        out.error_kind = Some(*kind);
+        out.failure_detail = Some(detail.clone());
+        return out;
+    }
+
+    let snapshots =
+        match list_destination_snapshots_for_delete(dest, runtime, Some(&args.cancel), &[]) {
+            Ok(s) => s,
+            Err(err) => {
+                record_cleanup_err(&mut out, &err, secret_strs, clock);
+                return out;
+            }
+        };
+    let all_ids = match validate_and_select_foreign_cleanup(
+        &snapshots,
+        &args.ctx.backups,
+        &args.foreign_ids,
+        &args.orphaned_ids,
+    ) {
+        Ok((_, _, ids)) => ids,
+        Err(err) => {
+            record_cleanup_err(&mut out, &err, secret_strs, clock);
+            return out;
+        }
+    };
+
+    let chunked = execute_foreign_cleanup_forget_chunked_runs(
+        dest,
+        &all_ids,
+        runtime,
+        Some(&args.cancel),
+        &[],
+    );
+    for res in &chunked.results {
+        run.push_command(res.command_record.clone());
+        out.combined_logs.extend(res.timed_log_lines());
+        out.last_exit = res.exit_code;
+        if res.presentation.kind == ResticFailureKind::AppendOnly {
+            out.failed = true;
+            out.error_kind = Some(ErrorKind::AppendOnly);
+            out.failure_detail = Some(tr(&ErrorKind::AppendOnly.message(None, false)));
+            break;
+        }
+        if res.exit_code != 0 && !args.cancel.is_cancelled() {
+            out.failed = true;
+            out.error_kind = Some(res.presentation.kind.error_kind());
+            out.failure_detail = Some(redact_secrets(
+                &res.presentation.detail_or_summary(),
+                secret_strs,
+            ));
+            if (res.exit_code == 11 || res.presentation.kind == ResticFailureKind::RepositoryLocked)
+                && let Ok(lock_class) = detect_stale_locks(dest, runtime, &[])
+            {
+                out.detected_stale_locks = Some(unlockable_stale_lock_count(&lock_class));
+            }
+            break;
+        }
+    }
+    if let Some(err) = chunked.error {
+        record_cleanup_err(&mut out, &err, secret_strs, clock);
+    }
+
+    if !out.failed && !chunked.cancelled && !args.cancel.is_cancelled() {
+        run_cleanup_prune(
+            dest,
+            runtime,
+            &args.cancel,
+            secret_strs,
+            clock,
+            run,
+            &mut out,
+        );
+    }
+    out
+}
+
+fn record_cleanup_err(
+    out: &mut CleanupExecOutcome,
+    err: &BackupRunError,
+    secret_strs: &[&str],
+    clock: &dyn kestic_core::clock::Clock,
+) {
+    out.failed = true;
+    out.last_exit = 1;
+    out.error_kind = Some(backup_run_error_kind(err));
+    let msg = redact_secrets(&run_error_detail(err), secret_strs);
+    out.failure_detail = Some(msg.clone());
+    out.combined_logs
+        .push(kestic_error_line(clock.now_utc(), &msg));
+}
+
+fn run_cleanup_prune(
+    dest: &Destination,
+    runtime: &ResticRuntime<'_>,
+    cancel: &CancelHandle,
+    secret_strs: &[&str],
+    clock: &dyn kestic_core::clock::Clock,
+    run: &mut Run,
+    out: &mut CleanupExecOutcome,
+) {
+    match execute_prune(dest, runtime, Some(cancel), &[]) {
+        Ok(res) => {
+            run.push_command(res.command_record.clone());
+            out.combined_logs.extend(res.timed_log_lines());
+            out.last_exit = res.exit_code;
+            if res.presentation.kind == ResticFailureKind::AppendOnly {
+                out.failed = true;
+                out.error_kind = Some(ErrorKind::AppendOnly);
+                out.failure_detail = Some(tr(&ErrorKind::AppendOnly.message(None, false)));
+            } else if res.exit_code == 0 {
+                out.stats.pruned = true;
+                out.stats.freed_bytes = parse_prune_freed_bytes(&res.log_lines);
+                out.prune_succeeded_at = Some(clock.now_utc());
+            } else if !cancel.is_cancelled() {
+                out.failed = true;
+                out.error_kind = Some(res.presentation.kind.error_kind());
+                out.failure_detail = Some(redact_secrets(
+                    &res.presentation.detail_or_summary(),
+                    secret_strs,
+                ));
+            }
+        }
+        Err(err) => {
+            if !cancel.is_cancelled() {
+                record_cleanup_err(out, &err, secret_strs, clock);
+            }
+        }
+    }
 }
 
 fn execute_cleanup_worker(mut args: CleanupWorkerArgs) {
@@ -471,119 +646,11 @@ fn execute_cleanup_worker(mut args: CleanupWorkerArgs) {
     let runtime = args.ctx.deps.runtime(&args.resolved);
     let secrets_owned = load_dest_secrets(dest, args.ctx.deps.secret_store.as_ref());
     let secret_strs = secret_strs(&secrets_owned);
-    let _logind_sleep_guard = LogindSleepInhibitor::acquire(&args.ctx.supervision.monitor_bus);
     let mut supervision = RunSupervision::start(&args.ctx.supervision, &dest.name, &args.cancel);
 
     let mut run = args.run.clone();
-    let mut combined_logs = Vec::new();
-    let mut stats = MaintenanceStats::default();
-    let mut last_exit = 0;
-    let mut failed = false;
-    let mut error_kind = None;
-    let mut failure_detail = None;
-    let mut detected_stale_locks = None;
-    let mut prune_succeeded_at = None;
-
-    match list_destination_snapshots_for_delete(dest, &runtime, Some(&args.cancel), &[]) {
-        Ok(snapshots) => match validate_and_select_foreign_cleanup(
-            &snapshots,
-            &args.ctx.backups,
-            &args.foreign_ids,
-            &args.orphaned_ids,
-        ) {
-            Ok((_, _, all_ids)) => {
-                match execute_foreign_cleanup_forget_chunked_runs(
-                    dest,
-                    &all_ids,
-                    &runtime,
-                    Some(&args.cancel),
-                    &[],
-                ) {
-                    Ok(results) => {
-                        for res in results {
-                            run.push_command(res.command_record.clone());
-                            combined_logs.extend(res.timed_log_lines());
-                            last_exit = res.exit_code;
-                            if res.presentation.kind == ResticFailureKind::AppendOnly {
-                                failed = true;
-                                error_kind = Some(ErrorKind::AppendOnly);
-                                failure_detail =
-                                    Some(tr(&ErrorKind::AppendOnly.message(None, false)));
-                                break;
-                            }
-                            if res.exit_code != 0 {
-                                failed = true;
-                                error_kind = Some(res.presentation.kind.error_kind());
-                                failure_detail = Some(redact_secrets(
-                                    &res.presentation.detail_or_summary(),
-                                    &secret_strs,
-                                ));
-                                if (res.exit_code == 11
-                                    || res.presentation.kind == ResticFailureKind::RepositoryLocked)
-                                    && let Ok(lock_class) = detect_stale_locks(dest, &runtime, &[])
-                                {
-                                    detected_stale_locks =
-                                        Some(unlockable_stale_lock_count(&lock_class));
-                                }
-                                break;
-                            }
-                        }
-                    }
-                    Err(err) => {
-                        failed = true;
-                        last_exit = 1;
-                        error_kind = Some(backup_run_error_kind(&err));
-                        let msg = redact_secrets(&run_error_detail(&err), &secret_strs);
-                        failure_detail = Some(msg.clone());
-                        combined_logs.push(kestic_error_line(args.ctx.deps.clock.now_utc(), &msg));
-                    }
-                }
-            }
-            Err(err) => {
-                failed = true;
-                last_exit = 1;
-                error_kind = Some(backup_run_error_kind(&err));
-                let msg = redact_secrets(&run_error_detail(&err), &secret_strs);
-                failure_detail = Some(msg.clone());
-                combined_logs.push(kestic_error_line(args.ctx.deps.clock.now_utc(), &msg));
-            }
-        },
-        Err(err) => {
-            failed = true;
-            last_exit = 1;
-            error_kind = Some(backup_run_error_kind(&err));
-            let msg = redact_secrets(&run_error_detail(&err), &secret_strs);
-            failure_detail = Some(msg.clone());
-            combined_logs.push(kestic_error_line(args.ctx.deps.clock.now_utc(), &msg));
-        }
-    }
-
-    if !failed && !args.cancel.is_cancelled() {
-        match execute_prune(dest, &runtime, Some(&args.cancel), &[]) {
-            Ok(res) => {
-                run.push_command(res.command_record.clone());
-                combined_logs.extend(res.timed_log_lines());
-                last_exit = res.exit_code;
-                if res.exit_code == 0 {
-                    stats.freed_bytes = parse_prune_freed_bytes(&res.log_lines);
-                    prune_succeeded_at = Some(args.ctx.deps.clock.now_utc());
-                } else {
-                    failed = true;
-                    error_kind = Some(res.presentation.kind.error_kind());
-                    failure_detail = Some(redact_secrets(
-                        &res.presentation.detail_or_summary(),
-                        &secret_strs,
-                    ));
-                }
-            }
-            Err(err) => {
-                failed = true;
-                last_exit = 1;
-                error_kind = Some(backup_run_error_kind(&err));
-                failure_detail = Some(redact_secrets(&run_error_detail(&err), &secret_strs));
-            }
-        }
-    }
+    let out = run_cleanup_steps(&args, &runtime, &secret_strs, &mut run);
+    supervision.stop_cancel_watcher();
 
     let interruption = args
         .shared_worker
@@ -596,8 +663,8 @@ fn execute_cleanup_worker(mut args: CleanupWorkerArgs) {
         RunStatus::Interrupted
     } else if args.cancel.is_cancelled() {
         RunStatus::Cancelled
-    } else if failed {
-        if error_kind == Some(ErrorKind::AppendOnly) {
+    } else if out.failed {
+        if out.error_kind == Some(ErrorKind::AppendOnly) {
             RunStatus::Warning
         } else {
             RunStatus::Error
@@ -608,26 +675,26 @@ fn execute_cleanup_worker(mut args: CleanupWorkerArgs) {
     if let Some(cause) = interruption {
         run.set_summary_message(Some(cause.summary()));
     } else if run.summary_message().is_none() {
-        run.set_summary_message(failure_detail.clone());
+        run.set_summary_message(out.failure_detail.clone());
     }
 
-    let log_path = if combined_logs.is_empty() {
+    let log_path = if out.combined_logs.is_empty() {
         None
     } else {
         args.shared_worker
             .lock_unpoisoned()
             .history
-            .write_redacted_log(run.id(), &combined_logs, &secret_strs)
+            .write_redacted_log(run.id(), &out.combined_logs, &secret_strs)
             .ok()
     };
     run.set_log_path(log_path);
-    let _ = run.set_maintenance_stats(stats);
+    let _ = run.set_maintenance_stats(out.stats);
     let clock = args.ctx.deps.clock.as_ref();
-    let exit_code = Some(last_exit);
+    let exit_code = Some(out.last_exit);
     let _ = match status {
         RunStatus::Ok => run.finish_ok(clock, exit_code),
-        RunStatus::Warning => run.finish_warning(clock, exit_code, error_kind),
-        RunStatus::Error => run.finish_error(clock, exit_code, error_kind),
+        RunStatus::Warning => run.finish_warning(clock, exit_code, out.error_kind),
+        RunStatus::Error => run.finish_error(clock, exit_code, out.error_kind),
         RunStatus::Cancelled => run.finish_cancelled(clock, exit_code),
         RunStatus::Interrupted => {
             run.finish_interrupted(clock, exit_code, interruption.map(|c| c.reason()))
@@ -642,13 +709,13 @@ fn execute_cleanup_worker(mut args: CleanupWorkerArgs) {
 
     let (state_dto, notif_settings) = {
         let mut guard = args.shared_worker.lock_unpoisoned();
-        if let Some(stale_count) = detected_stale_locks {
+        if let Some(stale_count) = out.detected_stale_locks {
             guard
                 .caches
                 .dest_stale_locks
                 .insert(dest.id.clone(), stale_count);
         }
-        if let Some(ts) = prune_succeeded_at {
+        if let Some(ts) = out.prune_succeeded_at {
             let mut ds = guard.load_destination_maintenance_state(&dest.id);
             ds.last_prune_at = Some(ts);
             let _ = guard.store_destination_maintenance_state(&dest.id, &ds);

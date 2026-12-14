@@ -21,6 +21,8 @@ EditorPage {
     property bool untaggedEnabled: false
     property string untaggedTagFilter: ""
     property string untaggedPolicyPreset: "standard"
+    property var savedUntaggedPolicy: ({ keep_daily: 7, keep_weekly: 4, keep_monthly: 12 })
+    property bool untaggedPresetChanged: false
 
     // Clean up and verify; loading the saved schedule fills them in.
     property string pruneKind: "manual_only"
@@ -88,17 +90,19 @@ EditorPage {
     ]
 
     function currentUntaggedConfig() {
-        var policy = { keep_daily: 7, keep_weekly: 4, keep_monthly: 12 };
-        if (untaggedPolicyPreset === "economical") {
-            policy = { keep_daily: 7, keep_weekly: 4 };
-        } else if (untaggedPolicyPreset === "last_5") {
-            policy = { keep_last: 5 };
-        }
+        var policy = page.untaggedPresetChanged
+            ? (untaggedPolicyPreset === "economical"
+                ? { keep_daily: 7, keep_weekly: 4 }
+                : (untaggedPolicyPreset === "last_5"
+                    ? { keep_last: 5 }
+                    : { keep_daily: 7, keep_weekly: 4, keep_monthly: 12 }))
+            : page.savedUntaggedPolicy;
         var trimmed = untaggedTagFilter.trim();
-        var cfg = { enabled: untaggedEnabled, policy: policy };
+        var cfg = { enabled: untaggedEnabled };
         if (trimmed !== "") {
             cfg.tag_filter = trimmed;
         }
+        cfg.policy = policy;
         return cfg;
     }
 
@@ -109,8 +113,23 @@ EditorPage {
         return "standard";
     }
 
-    readonly property bool untaggedDirty: initialData !== null
-        && JSON.stringify(currentUntaggedConfig()) !== JSON.stringify(rootWindow.parseJsonOr(savedUntaggedJson, { enabled: false, policy: { keep_daily: 7, keep_weekly: 4, keep_monthly: 12 } }))
+    function normalizedSavedUntagged() {
+        var parsed = rootWindow.parseJsonOr(savedUntaggedJson, {});
+        return {
+            enabled: parsed.enabled === true,
+            tag_filter: (parsed.tag_filter || "").trim(),
+            policy: parsed.policy || { keep_daily: 7, keep_weekly: 4, keep_monthly: 12 }
+        };
+    }
+
+    readonly property bool untaggedDirty: {
+        if (initialData === null) return false;
+        var saved = normalizedSavedUntagged();
+        var trimmedTag = untaggedTagFilter.trim();
+        return untaggedEnabled !== saved.enabled
+            || trimmedTag !== saved.tag_filter
+            || untaggedPresetChanged;
+    }
 
     dirty: initialData !== null && (formState.dirty === true || untaggedDirty)
 
@@ -130,7 +149,9 @@ EditorPage {
         var uCfg = rootWindow.parseJsonOr(untaggedJson || "{}", {});
         untaggedEnabled = uCfg.enabled === true;
         untaggedTagFilter = uCfg.tag_filter || "";
+        savedUntaggedPolicy = uCfg.policy || { keep_daily: 7, keep_weekly: 4, keep_monthly: 12 };
         untaggedPolicyPreset = presetForPolicy(uCfg.policy);
+        untaggedPresetChanged = false;
         hydrating = false;
     }
 
@@ -343,7 +364,7 @@ EditorPage {
 
     onUnsavedSaveRequested: page.requestSave(true)
     onUnsavedDiscardRequested: {
-        page.loadFromSaved(page.savedMaintenanceJson);
+        page.loadFromSaved(page.savedMaintenanceJson, page.savedUntaggedJson);
         rootWindow.popSubPage();
     }
 
@@ -539,16 +560,16 @@ EditorPage {
 
             Kirigami.Separator {
                 Kirigami.FormData.isSection: true
-                Kirigami.FormData.label: i18n("Untagged snapshots")
+                Kirigami.FormData.label: i18n("Unassigned snapshots")
             }
 
             Controls.Switch {
                 id: untaggedRetentionSwitch
                 objectName: "untaggedRetentionSwitch"
                 Kirigami.FormData.label: i18n("Automatic retention:")
-                text: i18n("Also clean up untagged snapshots")
+                text: i18n("Also clean up unassigned snapshots")
                 checked: page.untaggedEnabled
-                Accessible.name: i18n("Also clean up untagged snapshots")
+                Accessible.name: i18n("Also clean up unassigned snapshots")
                 onToggled: if (!page.hydrating) page.untaggedEnabled = checked
             }
 
@@ -570,9 +591,12 @@ EditorPage {
                 textRole: "label"
                 valueRole: "key"
                 focusPolicy: Qt.StrongFocus
-                Accessible.name: i18n("Untagged snapshot retention rule")
+                Accessible.name: i18n("Unassigned snapshot retention rule")
                 currentIndex: page.indexOfOption(page.untaggedPolicyPresets, page.untaggedPolicyPreset)
-                onActivated: function(idx) { page.untaggedPolicyPreset = page.untaggedPolicyPresets[idx].key; }
+                onActivated: function(idx) {
+                    page.untaggedPolicyPreset = page.untaggedPolicyPresets[idx].key;
+                    page.untaggedPresetChanged = true;
+                }
             }
 
             Controls.TextField {
@@ -584,7 +608,7 @@ EditorPage {
                 text: page.untaggedTagFilter
                 implicitWidth: 0
                 Layout.fillWidth: true
-                Accessible.name: i18n("Optional tag filter for untagged snapshots")
+                Accessible.name: i18n("Optional tag filter for unassigned snapshots")
                 onTextEdited: if (!page.hydrating) page.untaggedTagFilter = text
             }
         }

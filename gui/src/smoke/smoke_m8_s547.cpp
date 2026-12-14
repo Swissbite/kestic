@@ -70,11 +70,21 @@ int s547_cleanup_checks(
             && preset != nullptr && preset->isVisible()
             && tag_field != nullptr && tag_field->isVisible();
     }, 5000), "untagged retention warning/preset/tag fields did not become visible");
-    show_on_page(w, "destinationMaintenancePage", lookup(w, "untaggedTagFilterField"));
+    QQuickItem* tag_field = lookup(w, "untaggedTagFilterField");
+    show_on_page(w, "destinationMaintenancePage", tag_field);
+    tag_field->setProperty("text", QStringLiteral("legacy"));
+    QMetaObject::invokeMethod(tag_field, "textEdited");
 
-    if (!out_path.isEmpty()) {
-        save_screenshot(w, out_path);
-    }
+    // Save with tag_filter and verify page.dirty returns to false.
+    QObject* save_act = lookup<QObject>(w, "saveMaintenanceAction");
+    CHECK(19715, save_act != nullptr && save_act->property("enabled").toBool(),
+          "saveMaintenanceAction not enabled after enabling unassigned retention");
+    QMetaObject::invokeMethod(save_act, "trigger");
+    CHECK(19716, wait_until([&] {
+        finish_incubation(w);
+        QQuickItem* maint_page = lookup(w, "destinationMaintenancePage");
+        return maint_page != nullptr && !maint_page->property("dirty").toBool();
+    }, 10000), "destinationMaintenancePage stayed dirty after saving tag_filter");
 
     // Pop back to DestinationDetailPage and open ForeignCleanupDialog.
     QMetaObject::invokeMethod(w, "popSubPage");
@@ -103,10 +113,16 @@ int s547_cleanup_checks(
     CHECK(19714, wait_until([&] {
         finish_incubation(w);
         QObject* confirm = lookup<QObject>(w, "foreignCleanupConfirmAction");
+        QQuickItem* preview_group = lookup(w, "foreignPreviewGroup_foraaaaa");
         return confirm != nullptr && confirm->property("enabled").toBool()
+            && preview_group != nullptr && preview_group->isVisible()
             && lookup(w, "foreignCleanupBackButton") != nullptr
             && lookup(w, "foreignCleanupBackButton")->isVisible();
-    }, 15000), "foreignCleanupConfirmAction did not become enabled after preview");
+    }, 15000), "foreignCleanupConfirmAction / preview group did not become visible after preview");
+
+    if (!out_path.isEmpty()) {
+        save_screenshot(w, out_path);
+    }
 
     return 0;
 }

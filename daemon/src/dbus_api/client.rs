@@ -5,6 +5,7 @@
 
 use super::proxy::Kestic1Proxy;
 use super::*;
+use kestic_core::snapshot::foreign_cleanup::ForeignCleanupInventory;
 use kestic_i18n::codes::KeyFlowCode;
 
 /// Synchronous D-Bus client for `net.daester.Kestic1` used by the GUI and D-Bus integration tests.
@@ -570,10 +571,7 @@ impl KesticClient {
     pub fn get_foreign_cleanup_inventory(
         &self,
         destination_id: &str,
-    ) -> Result<
-        kestic_core::snapshot::foreign_cleanup::ForeignCleanupInventory,
-        super::KesticDbusError,
-    > {
+    ) -> Result<ForeignCleanupInventory, super::KesticDbusError> {
         self.call_json(async |p| p.get_foreign_cleanup_inventory(destination_id).await)
     }
 

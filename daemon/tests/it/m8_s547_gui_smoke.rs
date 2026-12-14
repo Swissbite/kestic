@@ -42,24 +42,26 @@ fn m8_s547_destination_untagged_and_foreign_cleanup() {
                 );
                 let fx = rig.add_backup("Home", |_| {});
 
-                // Seed a foreign backup snapshot `kestic:foraaaaa` in the repo.
+                // Seed 2 foreign backup snapshots `kestic:foraaaaa` (exercises plural i18np).
                 let foreign_src = sub_root.join("foreign-src");
                 fs::create_dir_all(&foreign_src).unwrap();
-                fs::write(foreign_src.join("f.txt"), b"foreign").unwrap();
-                let out = Command::new(&variant.bin)
-                    .env("RESTIC_REPOSITORY", &fx.repo_dir)
-                    .env("RESTIC_PASSWORD", &fx.password)
-                    .args([
-                        "backup",
-                        foreign_src.to_str().unwrap(),
-                        "--host",
-                        "other-laptop",
-                        "--tag",
-                        "kestic:foraaaaa",
-                    ])
-                    .output()
-                    .unwrap();
-                assert!(out.status.success());
+                for (fname, content) in [("f1.txt", b"foreign1"), ("f2.txt", b"foreign2")] {
+                    fs::write(foreign_src.join(fname), content).unwrap();
+                    let out = Command::new(&variant.bin)
+                        .env("RESTIC_REPOSITORY", &fx.repo_dir)
+                        .env("RESTIC_PASSWORD", &fx.password)
+                        .args([
+                            "backup",
+                            foreign_src.to_str().unwrap(),
+                            "--host",
+                            "other-laptop",
+                            "--tag",
+                            "kestic:foraaaaa",
+                        ])
+                        .output()
+                        .unwrap();
+                    assert!(out.status.success());
+                }
 
                 let dbus_addr = std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated bus");
                 let scene = "m8-s547-cleanup";

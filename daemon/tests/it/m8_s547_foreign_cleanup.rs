@@ -141,12 +141,28 @@ fn ac_m8_547_5_dbus_foreign_cleanup_preview_and_execute() {
             assert_eq!(preview_st.state, "done");
             let preview = preview_st.result.expect("preview result");
             assert_eq!(preview.total_snapshot_count, 3); // 2 data + 1 meta
+            assert_eq!(preview.selected_foreign_backups.len(), 1);
+            assert_eq!(preview.selected_foreign_backups[0].backup_id, "foraaaaa");
+            assert_eq!(
+                preview.selected_foreign_backups[0].hostnames,
+                vec!["other-laptop"]
+            );
+            assert!(preview.estimated_freed_bytes.is_some());
 
-            // (b) Execution without valid preview_id is rejected with PreviewRequired.
+            // (b) Execution without valid preview_id or with mismatched selection is rejected.
             let err = client
                 .execute_foreign_cleanup(dest_id, &selected_foreign, &selected_meta, "bad-id")
                 .unwrap_err();
             assert_dbus_error_name(&err, "net.daester.Kestic.Error.PreviewRequired");
+            let err_mismatch = client
+                .execute_foreign_cleanup(
+                    dest_id,
+                    &["other111".to_string()],
+                    &selected_meta,
+                    &preview_id,
+                )
+                .unwrap_err();
+            assert_dbus_error_name(&err_mismatch, "net.daester.Kestic.Error.PreviewRequired");
 
             // Execute with valid preview_id deletes foreign data + meta snapshots, leaves own backup.
             let run_id = client
@@ -154,6 +170,14 @@ fn ac_m8_547_5_dbus_foreign_cleanup_preview_and_execute() {
                 .expect("execute foreign cleanup");
             let run = wait_for_run_finished(client, &run_id);
             assert_eq!(run.status(), RunStatus::Ok);
+            let stats = run.maintenance().expect("maintenance stats");
+            assert!(stats.pruned, "prune must be recorded in MaintenanceStats");
+
+            // Reusing consumed preview_id is rejected.
+            let err_reuse = client
+                .execute_foreign_cleanup(dest_id, &selected_foreign, &selected_meta, &preview_id)
+                .unwrap_err();
+            assert_dbus_error_name(&err_reuse, "net.daester.Kestic.Error.PreviewRequired");
 
             let inv_after = client
                 .get_foreign_cleanup_inventory(dest_id)

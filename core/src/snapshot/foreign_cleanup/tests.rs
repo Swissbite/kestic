@@ -85,4 +85,32 @@ fn ac_m8_547_4_foreign_cleanup_planner_and_orphaned_meta() {
     assert_eq!(inv.orphaned_meta[0].old_backup_id, "oldaaaaa");
     assert_eq!(inv.orphaned_meta[0].adopted_by_backup_id, "newaaaaa");
     assert_eq!(inv.orphaned_meta[0].snapshot_ids, vec!["2".repeat(64)]);
+
+    // (c) > 1000 snapshots for a foreign backup are all selected and chunked at MAX_DELETE_SNAPSHOT_IDS.
+    let many_snaps: Vec<ResticSnapshot> = (0..1005)
+        .map(|i| {
+            let full = format!("{i:064x}");
+            ResticSnapshot {
+                id: SnapshotId::parse(full).expect("hex id"),
+                short_id: Some(format!("{i:08x}")),
+                time: "2026-12-01T12:00:00Z".to_string(),
+                hostname: Some("workstation".to_string()),
+                username: Some("user".to_string()),
+                uid: Some(1000),
+                paths: vec!["/home/user/docs".to_string()],
+                tags: vec!["kestic:forccccc".to_string()],
+                program_version: None,
+                summary: None,
+                original: None,
+            }
+        })
+        .collect();
+    let (_, _, all_ids) =
+        validate_and_select_foreign_cleanup(&many_snaps, &backups, &["forccccc".to_string()], &[])
+            .expect("select 1005");
+    assert_eq!(all_ids.len(), 1005);
+    let chunks: Vec<&[String]> = all_ids.chunks(MAX_DELETE_SNAPSHOT_IDS).collect();
+    assert_eq!(chunks.len(), 2);
+    assert_eq!(chunks[0].len(), 1000);
+    assert_eq!(chunks[1].len(), 5);
 }
