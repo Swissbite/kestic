@@ -39,6 +39,7 @@ Kirigami.Dialog {
     property string previewId: ""
     property var previewResult: null
     property string previewError: ""
+    readonly property string previewErrorKind: appBackend.foreign_cleanup_preview_error_kind
     property bool executing: false
     property string pendingRunId: ""
 
@@ -295,42 +296,57 @@ Kirigami.Dialog {
 
             Controls.ScrollView {
                 Layout.fillWidth: true
-                Layout.maximumHeight: Kirigami.Units.gridUnit * 12
+                Layout.preferredHeight: Math.min(selectionList.contentHeight + Kirigami.Units.smallSpacing, Kirigami.Units.gridUnit * 12)
                 Controls.ScrollBar.horizontal.policy: Controls.ScrollBar.AlwaysOff
 
-                ColumnLayout {
-                    width: parent.width
-                    spacing: Kirigami.Units.smallSpacing
-
-                    Repeater {
-                        model: dialog.foreignGroups
-                        delegate: Controls.CheckBox {
-                            required property var modelData
-                            objectName: "foreignBackupCheck_" + modelData.backup_id
-                            checked: dialog.selectedForeignIds.indexOf(modelData.backup_id) >= 0
-                            text: i18np(
-                                "%1 snapshot · %2 (%3)",
-                                "%1 snapshots · %2 (%3)",
-                                modelData.snapshot_count,
-                                modelData.backup_id,
-                                modelData.hostnames.length > 0 ? modelData.hostnames.join(", ") : i18n("unknown computer")
-                            )
-                            Accessible.name: text
-                            Layout.fillWidth: true
-                            onToggled: dialog.selectedForeignIds = dialog.toggleId(dialog.selectedForeignIds, modelData.backup_id, checked)
+                KeyboardList {
+                    id: selectionList
+                    objectName: "foreignCleanupSelectionList"
+                    model: {
+                        var items = [];
+                        for (var i = 0; i < dialog.foreignGroups.length; ++i) {
+                            var fg = dialog.foreignGroups[i];
+                            items.push({
+                                kind: "foreign",
+                                itemId: fg.backup_id,
+                                label: i18np(
+                                    "%1 snapshot · %2 (%3)",
+                                    "%1 snapshots · %2 (%3)",
+                                    fg.snapshot_count,
+                                    fg.backup_id,
+                                    fg.hostnames.length > 0 ? fg.hostnames.join(", ") : i18n("unknown computer")
+                                )
+                            });
                         }
+                        for (var j = 0; j < dialog.orphanedMetaGroups.length; ++j) {
+                            var og = dialog.orphanedMetaGroups[j];
+                            items.push({
+                                kind: "orphaned_meta",
+                                itemId: og.old_backup_id,
+                                label: i18n("Orphaned metadata of %1 (adopted by %2)", og.old_backup_id, og.adopted_by_backup_id)
+                            });
+                        }
+                        return items;
                     }
-
-                    Repeater {
-                        model: dialog.orphanedMetaGroups
-                        delegate: Controls.CheckBox {
-                            required property var modelData
-                            objectName: "orphanedMetaCheck_" + modelData.old_backup_id
-                            checked: dialog.selectedOrphanedIds.indexOf(modelData.old_backup_id) >= 0
-                            text: i18n("Orphaned metadata of %1 (adopted by %2)", modelData.old_backup_id, modelData.adopted_by_backup_id)
-                            Accessible.name: text
-                            Layout.fillWidth: true
-                            onToggled: dialog.selectedOrphanedIds = dialog.toggleId(dialog.selectedOrphanedIds, modelData.old_backup_id, checked)
+                    delegate: Controls.CheckDelegate {
+                        required property var modelData
+                        required property int index
+                        objectName: modelData.kind === "foreign"
+                            ? "foreignBackupCheck_" + modelData.itemId
+                            : "orphanedMetaCheck_" + modelData.itemId
+                        width: ListView.view.width
+                        focusPolicy: Qt.ClickFocus
+                        checked: modelData.kind === "foreign"
+                            ? dialog.selectedForeignIds.indexOf(modelData.itemId) >= 0
+                            : dialog.selectedOrphanedIds.indexOf(modelData.itemId) >= 0
+                        text: modelData.label
+                        Accessible.name: text
+                        onToggled: {
+                            if (modelData.kind === "foreign") {
+                                dialog.selectedForeignIds = dialog.toggleId(dialog.selectedForeignIds, modelData.itemId, checked);
+                            } else {
+                                dialog.selectedOrphanedIds = dialog.toggleId(dialog.selectedOrphanedIds, modelData.itemId, checked);
+                            }
                         }
                     }
                 }

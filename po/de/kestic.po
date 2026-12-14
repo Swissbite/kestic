@@ -6664,7 +6664,7 @@ msgid "Keep last 5 snapshots"
 msgstr "Letzte 5 Snapshots behalten"
 
 #: gui/src/destination/DestinationMaintenancePage.qml
-msgid "Unassigned snapshots"
+msgid "Unassigned Snapshots"
 msgstr "Nicht zugeordnete Snapshots"
 
 #: gui/src/destination/DestinationMaintenancePage.qml

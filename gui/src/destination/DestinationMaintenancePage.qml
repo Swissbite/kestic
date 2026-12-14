@@ -113,7 +113,7 @@ EditorPage {
         return "standard";
     }
 
-    function normalizedSavedUntagged() {
+    function savedUntaggedFields() {
         var parsed = rootWindow.parseJsonOr(savedUntaggedJson, {});
         return {
             enabled: parsed.enabled === true,
@@ -124,7 +124,7 @@ EditorPage {
 
     readonly property bool untaggedDirty: {
         if (initialData === null) return false;
-        var saved = normalizedSavedUntagged();
+        var saved = savedUntaggedFields();
         var trimmedTag = untaggedTagFilter.trim();
         return untaggedEnabled !== saved.enabled
             || trimmedTag !== saved.tag_filter
@@ -133,7 +133,7 @@ EditorPage {
 
     dirty: initialData !== null && (formState.dirty === true || untaggedDirty)
 
-    function loadFromSaved(maintJson, untaggedJson) {
+    function loadFromSaved(maintJson) {
         hydrating = true;
         var form = rootWindow.parseJsonOr(appBackend.maintenanceFormJson(maintJson), {});
         pruneKind = form.prune.kind;
@@ -146,7 +146,7 @@ EditorPage {
         checkWeekday = form.check.weekday;
         checkHour = form.check.hour;
         checkMinute = form.check.minute;
-        var uCfg = rootWindow.parseJsonOr(untaggedJson || "{}", {});
+        var uCfg = rootWindow.parseJsonOr(savedUntaggedJson || "{}", {});
         untaggedEnabled = uCfg.enabled === true;
         untaggedTagFilter = uCfg.tag_filter || "";
         savedUntaggedPolicy = uCfg.policy || { keep_daily: 7, keep_weekly: 4, keep_monthly: 12 };
@@ -171,7 +171,7 @@ EditorPage {
                 if (initialData) {
                     savedMaintenanceJson = initialData.maintenanceJson;
                     savedUntaggedJson = initialData.untaggedRetentionJson || "{}";
-                    loadFromSaved(savedMaintenanceJson, savedUntaggedJson);
+                    loadFromSaved(savedMaintenanceJson);
                 }
                 rootWindow.showToast(i18n("Maintenance schedule saved"));
                 if (popOnSuccess && rootWindow.pageStack.currentItem === page) {
@@ -246,9 +246,10 @@ EditorPage {
         if (initialData) {
             savedMaintenanceJson = initialData.maintenanceJson;
             savedUntaggedJson = initialData.untaggedRetentionJson || "{}";
-            loadFromSaved(savedMaintenanceJson, savedUntaggedJson);
+            loadFromSaved(savedMaintenanceJson);
         } else {
-            loadFromSaved("{}", "{}");
+            savedUntaggedJson = "{}";
+            loadFromSaved("{}");
         }
     }
 
@@ -364,7 +365,7 @@ EditorPage {
 
     onUnsavedSaveRequested: page.requestSave(true)
     onUnsavedDiscardRequested: {
-        page.loadFromSaved(page.savedMaintenanceJson, page.savedUntaggedJson);
+        page.loadFromSaved(page.savedMaintenanceJson);
         rootWindow.popSubPage();
     }
 
@@ -560,7 +561,7 @@ EditorPage {
 
             Kirigami.Separator {
                 Kirigami.FormData.isSection: true
-                Kirigami.FormData.label: i18n("Unassigned snapshots")
+                Kirigami.FormData.label: i18n("Unassigned Snapshots")
             }
 
             Controls.Switch {
