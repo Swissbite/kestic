@@ -194,6 +194,7 @@ fn ac_m6_47b_3_wizard_summary_names_excluded_mounts() {
             });
             let source = home.source.path;
             fs::write(source.join("file-1.txt"), "kestic").expect("write source file");
+            fs::create_dir_all(source.join("NAS")).expect("create NAS dir");
             let real_source = fs::canonicalize(&source).expect("canonical source");
             let nas_str = real_source.join("NAS").to_string_lossy().into_owned();
             let source_str = source.to_string_lossy().into_owned();

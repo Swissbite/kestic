@@ -282,11 +282,22 @@ pub fn mounts_below_source(
 ) -> Vec<SourceMount> {
     // The kernel lists real paths, so a source behind a symlink is resolved first.
     let source = fs::canonicalize(source).unwrap_or_else(|_| normalize_lexical_path(source));
+    let entries = parse_mountinfo(mountinfo);
+    let source_dev = resolve_mount_for_path(&source, &entries).map(|e| e.major_minor.as_str());
     mounts_below_resolved(&source, mountinfo)
         .into_iter()
-        .map(|point| SourceMount {
-            will_be_backed_up: !one_file_system || same_device(&source, &point),
-            mount_point: point.to_string_lossy().into_owned(),
+        .map(|point| {
+            let on_same_device = match (
+                source_dev,
+                resolve_mount_for_path(&point, &entries).map(|e| e.major_minor.as_str()),
+            ) {
+                (Some(s), Some(p)) => s == p,
+                _ => same_device(&source, &point),
+            };
+            SourceMount {
+                will_be_backed_up: !one_file_system || on_same_device,
+                mount_point: point.to_string_lossy().into_owned(),
+            }
         })
         .collect()
 }
