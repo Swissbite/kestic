@@ -110,15 +110,23 @@ fn spawn_stderr_drain(stderr: Option<std::process::ChildStderr>) -> Arc<Mutex<Ve
 fn unmount_point_with_fusermount(
     mount_point: &Path,
     fusermount_bin: &Path,
+    lazy_on_ebusy: bool,
 ) -> Result<(), MountError> {
-    let fusermount_ok = Command::new(fusermount_bin)
+    let mut fusermount_ok = Command::new(fusermount_bin)
         .arg("-u")
         .arg(mount_point)
         .status()
         .is_ok_and(|s| s.success());
+    if !fusermount_ok && lazy_on_ebusy && is_mounted_in_proc(mount_point) {
+        fusermount_ok = Command::new(fusermount_bin)
+            .arg("-uz")
+            .arg(mount_point)
+            .status()
+            .is_ok_and(|s| s.success());
+    }
     if !fusermount_ok && is_mounted_in_proc(mount_point) {
         return Err(MountError::Io(format!(
-            "fusermount3 -u failed for {}",
+            "fusermount -u failed for {}",
             mount_point.display()
         )));
     }
@@ -136,6 +144,7 @@ fn unmount_child_and_cleanup(
     child_slot: &mut Option<ChildGuard>,
     mount_point: &Path,
     fusermount_bin: &Path,
+    lazy_on_ebusy: bool,
 ) -> Result<(), MountError> {
     if let Some(child) = child_slot.as_mut() {
         let child_pid = { child.lock().id() };
@@ -155,11 +164,18 @@ fn unmount_child_and_cleanup(
         }
 
         if !exited || is_mounted_in_proc(mount_point) {
-            let fusermount_ok = Command::new(fusermount_bin)
+            let mut fusermount_ok = Command::new(fusermount_bin)
                 .arg("-u")
                 .arg(mount_point)
                 .status()
                 .is_ok_and(|s| s.success());
+            if !fusermount_ok && lazy_on_ebusy && is_mounted_in_proc(mount_point) {
+                fusermount_ok = Command::new(fusermount_bin)
+                    .arg("-uz")
+                    .arg(mount_point)
+                    .status()
+                    .is_ok_and(|s| s.success());
+            }
             if !exited {
                 if let Some(pid) = pid_from_u32(child_pid) {
                     let _ = kill_process(pid, Signal::TERM);
@@ -179,7 +195,7 @@ fn unmount_child_and_cleanup(
                     *child_slot = None;
                 }
                 return Err(MountError::Io(format!(
-                    "fusermount3 -u failed for {}",
+                    "fusermount -u failed for {}",
                     mount_point.display()
                 )));
             }
@@ -190,7 +206,7 @@ fn unmount_child_and_cleanup(
         }
         *child_slot = None;
     } else {
-        return unmount_point_with_fusermount(mount_point, fusermount_bin);
+        return unmount_point_with_fusermount(mount_point, fusermount_bin, lazy_on_ebusy);
     }
 
     match fs::remove_dir(mount_point) {
@@ -248,8 +264,12 @@ impl FuseMountDriver for SystemFuseMountDriver {
                     .map_or_default(|g| String::from_utf8_lossy(&g).into_owned());
                 let code = status.code().unwrap_or(1);
                 let detail = redact_secrets(raw_stderr.trim(), &redact_refs);
-                let kind = classify_exit_for(spec.transport, code, None, Vec::new(), &detail).kind;
                 let _ = fs::remove_dir(mount_point);
+                let lower = detail.to_ascii_lowercase();
+                if lower.contains("fusermount") || lower.contains("/dev/fuse") {
+                    return Err(MountError::FuseUnavailable(detail));
+                }
+                let kind = classify_exit_for(spec.transport, code, None, Vec::new(), &detail).kind;
                 return Err(MountError::ResticFailed {
                     kind,
                     detail: if detail.is_empty() {
@@ -271,7 +291,7 @@ impl FuseMountDriver for SystemFuseMountDriver {
 
             if shutdown_flag.load(Ordering::Acquire) || Instant::now() >= deadline {
                 let mut slot = Some(child);
-                let _ = unmount_child_and_cleanup(&mut slot, mount_point, &fusermount_bin);
+                let _ = unmount_child_and_cleanup(&mut slot, mount_point, &fusermount_bin, true);
                 return Err(MountError::Io(
                     "timed out or stopped while waiting for restic mount".into(),
                 ));
@@ -299,7 +319,25 @@ impl MountedHandle for SystemMountedHandle {
     }
 
     fn unmount(&mut self) -> Result<(), MountError> {
-        unmount_child_and_cleanup(&mut self.child, &self.mount_point, &self.fusermount_bin)
+        unmount_child_and_cleanup(
+            &mut self.child,
+            &self.mount_point,
+            &self.fusermount_bin,
+            false,
+        )
+    }
+}
+
+impl Drop for SystemMountedHandle {
+    fn drop(&mut self) {
+        if self.child.is_some() {
+            let _ = unmount_child_and_cleanup(
+                &mut self.child,
+                &self.mount_point,
+                &self.fusermount_bin,
+                true,
+            );
+        }
     }
 }
 
@@ -314,19 +352,17 @@ fn check_dev_fuse() -> Result<(), MountError> {
 
 fn find_fusermount() -> Result<PathBuf, MountError> {
     let path_var = env::var_os("PATH").unwrap_or_default();
-    for name in ["fusermount3", "fusermount"] {
-        for dir in env::split_paths(&path_var) {
-            let candidate = dir.join(name);
-            if let Ok(meta) = fs::metadata(&candidate)
-                && meta.is_file()
-                && meta.permissions().mode() & 0o111 != 0
-            {
-                return Ok(candidate);
-            }
+    for dir in env::split_paths(&path_var) {
+        let candidate = dir.join("fusermount");
+        if let Ok(meta) = fs::metadata(&candidate)
+            && meta.is_file()
+            && meta.permissions().mode() & 0o111 != 0
+        {
+            return Ok(candidate);
         }
     }
     Err(MountError::FuseUnavailable(
-        "fusermount3 was not found in PATH".into(),
+        "fusermount was not found in PATH".into(),
     ))
 }
 
@@ -436,12 +472,19 @@ pub fn ensure_mount_point(
     Ok(target)
 }
 
+/// Builds the `restic mount` subcommand arguments (`--no-lock` when `read_only` is `true`).
+pub fn mount_args_for(mount_point: &Path, read_only: bool) -> Vec<String> {
+    let mut args = vec!["mount".to_string()];
+    if read_only {
+        args.push("--no-lock".to_string());
+    }
+    args.push(mount_point.to_string_lossy().into_owned());
+    args
+}
+
 /// Builds the `restic mount` subcommand arguments (default shared lock, no `--no-lock`).
 pub fn mount_args(mount_point: &Path) -> Vec<String> {
-    vec![
-        "mount".to_string(),
-        mount_point.to_string_lossy().into_owned(),
-    ]
+    mount_args_for(mount_point, false)
 }
 
 /// Builds the [`ResticCommandSpec`] for `restic mount` on `dest`.
@@ -456,7 +499,7 @@ pub fn build_mount_command_spec(
         &resolved.binary,
         kestic_binary,
         dest,
-        mount_args(mount_point),
+        mount_args_for(mount_point, dest.read_only),
     )
     .with_ssh_config(ssh_config);
     spec.low_priority = false;

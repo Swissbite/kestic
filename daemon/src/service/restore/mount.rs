@@ -98,8 +98,12 @@ fn map_mount_error(err: MountError) -> KesticServiceErr {
         }
         MountError::ResticFailed { kind, detail } => match kind {
             ResticFailureKind::WrongPassword => KesticServiceErr::WrongPassword(detail),
-            ResticFailureKind::BackendAuthFailed => KesticServiceErr::AuthFailed(detail),
-            ResticFailureKind::DestinationUnreachable | ResticFailureKind::DnsResolutionFailed => {
+            ResticFailureKind::BackendAuthFailed | ResticFailureKind::CertificateUntrusted => {
+                KesticServiceErr::AuthFailed(detail)
+            }
+            ResticFailureKind::DestinationUnreachable
+            | ResticFailureKind::DnsResolutionFailed
+            | ResticFailureKind::RepositoryMissing => {
                 KesticServiceErr::DestinationUnreachable(detail)
             }
             ResticFailureKind::RepositoryLocked => KesticServiceErr::AlreadyRunning(detail),
@@ -116,17 +120,30 @@ fn try_reuse_or_clear_stale_mount(
     dest_id: &DestinationId,
     snapshot_id: &Option<String>,
 ) -> Result<Option<MountDestinationResultDto>, KesticServiceErr> {
-    let alive_mount_point: Option<PathBuf> = {
+    let alive_mount: Option<(PathBuf, MountingGuard)> = {
         let mut guard = shared.lock_unpoisoned();
-        guard
+        if let Some(mp) = guard
             .active_mounts
             .get_mut(dest_id)
             .and_then(|e| e.handle.is_alive().then(|| e.mount_point.clone()))
+        {
+            if guard.claims.mounting_destinations.contains(dest_id) {
+                return Err(KesticServiceErr::AlreadyRunning(format!(
+                    "destination {dest_id} is currently mounting or unmounting"
+                )));
+            }
+            guard.claims.mounting_destinations.insert(dest_id.clone());
+            Some((mp, MountingGuard::new(shared.clone(), dest_id.clone())))
+        } else {
+            None
+        }
     };
-    if let Some(mount_point) = alive_mount_point {
+    if let Some((mount_point, mut reuse_guard)) = alive_mount {
         // Resolve FUSE path outside DaemonCore mutex so slow FUSE never stalls the daemon.
         let open_path = resolve_open_path(&mount_point, snapshot_id.as_deref());
         let mut guard = shared.lock_unpoisoned();
+        guard.claims.mounting_destinations.remove(dest_id);
+        reuse_guard.disarm();
         if let Some(existing) = guard.active_mounts.get_mut(dest_id) {
             existing.open_path = open_path.clone();
             existing.snapshot_short_id = snapshot_id

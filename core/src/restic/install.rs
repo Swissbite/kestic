@@ -284,7 +284,7 @@ fn replace_when_idle(
     };
     observer.phase(ResticInstallPhase::WaitingForRuns);
     let lease = gate
-        .replace_when_idle(&|| observer.cancelled())
+        .replace_when_idle_for(&prepared.target, &|| observer.cancelled())
         .ok_or(InstallError::Cancelled)?;
     if !observer.begin_replace() {
         return Err(InstallError::Cancelled);

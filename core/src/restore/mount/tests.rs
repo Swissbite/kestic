@@ -63,7 +63,7 @@ fn ac_m8_552_1_mount_args_shared_lock_and_show_command() {
         binary: PathBuf::from("/usr/bin/restic"),
         version: semver::Version::new(0, 18, 0),
     };
-    let dest = Destination {
+    let mut dest = Destination {
         id: DestinationId::parse("33333333").expect("id"),
         name: "S3 Backup".into(),
         kind: DestinationKind::S3 {
@@ -109,6 +109,19 @@ fn ac_m8_552_1_mount_args_shared_lock_and_show_command() {
     assert!(cmd_text.contains("mount"));
     assert!(!cmd_text.contains("--no-lock"));
     assert!(cmd_text.contains("kestic secret get"));
+
+    // Read-only destinations pass --no-lock so restic mount does not fail trying to write a lock.
+    dest.read_only = true;
+    let ro_spec =
+        build_mount_command_spec(&resolved, Path::new("/usr/bin/kestic"), &dest, &mp, None);
+    assert_eq!(
+        ro_spec.subcommand_args,
+        vec![
+            "mount".to_string(),
+            "--no-lock".to_string(),
+            mp.to_string_lossy().into_owned()
+        ]
+    );
 }
 
 #[test]
