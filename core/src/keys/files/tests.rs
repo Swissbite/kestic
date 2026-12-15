@@ -235,7 +235,7 @@ fn ac_m6_02_10_flow_records() {
         !fs::read_dir(base.path().join("kestic/key-flows"))
             .expect("list")
             .flatten()
-            .any(|e| e.file_name().to_string_lossy().starts_with(".tmp")),
+            .any(|e| e.file_name().to_string_lossy().ends_with(".tmp")),
         "no temp file left"
     );
 

@@ -111,3 +111,51 @@ fn ac_m7_503_3_unit_legacy_sqlite_vs_strict_json_wire() {
         Some(ErrorKind::DestinationUnreachable)
     );
 }
+
+#[test]
+fn removed_snapshot_ids_extracts_only_successful_non_dry_run_forget_ids() {
+    let (clock, _dest, backup) = sample_backup();
+    let mut run = Run::new_backup(&clock, &backup).expect("run");
+    let now = clock.now_utc();
+    let id_ok_1 = "a".repeat(64);
+    let id_ok_2 = "b".repeat(64);
+    let id_dry = "c".repeat(64);
+    let id_fail = "d".repeat(64);
+    let id_backup = "e".repeat(64);
+    let make_cmd = |args: Vec<String>, exit_code: i32| CommandRecord {
+        executable: "restic".into(),
+        args,
+        env_keys: Vec::new(),
+        started_at: now,
+        duration_ms: 10,
+        exit_code,
+    };
+
+    // Non-forget command ignored.
+    run.push_command(make_cmd(vec!["backup".into(), id_backup], 0));
+    // Dry-run forget ignored.
+    run.push_command(make_cmd(
+        vec!["forget".into(), "--dry-run".into(), id_dry],
+        0,
+    ));
+    // Failed forget ignored.
+    run.push_command(make_cmd(vec!["forget".into(), id_fail], 1));
+    // Successful forget keeps only 64-hex args after `forget`.
+    run.push_command(make_cmd(
+        vec![
+            "-r".into(),
+            "f".repeat(64),
+            "forget".into(),
+            "--prune".into(),
+            id_ok_1.clone(),
+            "not-a-hex-id".into(),
+            id_ok_2.clone(),
+        ],
+        0,
+    ));
+
+    assert_eq!(
+        run.removed_snapshot_ids(),
+        vec![id_ok_1.as_str(), id_ok_2.as_str()]
+    );
+}

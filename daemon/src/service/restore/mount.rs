@@ -145,9 +145,7 @@ fn try_reuse_or_clear_stale_mount(
         reuse_guard.disarm();
         if let Some(existing) = guard.active_mounts.get_mut(dest_id) {
             existing.open_path = open_path.clone();
-            existing.snapshot_short_id = snapshot_id
-                .as_deref()
-                .map(|id| id.chars().take(8).collect());
+            existing.snapshot_short_id = snapshot_id.as_deref().map(|id| short_id(id).to_string());
             existing.snapshot_id = snapshot_id.clone();
             let result = MountDestinationResultDto {
                 destination_id: dest_id.to_string(),

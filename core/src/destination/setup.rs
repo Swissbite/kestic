@@ -864,3 +864,6 @@ fn map_execution_failure(dest: &Destination, res: &ResticExecutionResult) -> Des
         },
     }
 }
+
+#[cfg(test)]
+mod tests;
