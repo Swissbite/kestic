@@ -72,7 +72,8 @@ impl FuseMountDriver for SmokeMountDriver {
         _shutdown_flag: &AtomicBool,
     ) -> Result<Box<dyn MountedHandle>, MountError> {
         self.check_fuse_available()?;
-        fs::create_dir_all(mount_point).map_err(|e| MountError::Io(e.to_string()))?;
+        fs::create_dir_all(mount_point.join("snapshots"))
+            .map_err(|e| MountError::Io(e.to_string()))?;
         Ok(Box::new(SmokeMountedHandle {
             mount_point: mount_point.to_path_buf(),
             unmount_busy_marker: self.unmount_busy_marker.clone(),

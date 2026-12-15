@@ -8,6 +8,9 @@
 #include "src/smoke/smoke_m6_a11y.h"
 
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QMetaObject>
 #include <QQuickItem>
 #include <QQuickWindow>
@@ -47,11 +50,17 @@ int mount_checks(
     // Trigger Mount as Folder… via restoreMountAction.
     QObject* mount_action = child_object(w, "restoreMountAction");
     CHECK(24804, mount_action != nullptr, "restoreMountAction missing");
+    const QString expected_mount_label =
+        (lang == "de") ? QStringLiteral("Als Ordner einhängen…") : QStringLiteral("Mount as Folder…");
+    const QString expected_open_in_folder_label =
+        (lang == "de") ? QStringLiteral("Im Ordner öffnen") : QStringLiteral("Open in Folder");
+    CHECK(24847, mount_action->property("text").toString() == expected_mount_label,
+          "restoreMountAction should show Mount as Folder… when unmounted");
     CHECK(24805, wait_until([&] { return mount_action->property("enabled").toBool(); }, 5000),
           "restoreMountAction remained disabled");
     QMetaObject::invokeMethod(mount_action, "trigger");
 
-    // Active mount banner appears with literal destination name, Open Folder, Show Command, and Unmount.
+    // Active mount banner appears with literal destination name, Open Folder (snapshots/), Show Command, and Unmount.
     QQuickItem* banner = nullptr;
     CHECK(24806, wait_until([&] {
         banner = lookup<QQuickItem>(w, "activeMountBanner");
@@ -63,6 +72,15 @@ int mount_checks(
     QObject* open_folder = lookup<QObject>(w, "activeMountOpenFolderAction");
     CHECK(24816, open_folder != nullptr && open_folder->property("enabled").toBool(),
           "activeMountOpenFolderAction missing or disabled");
+    {
+        const QByteArray mounts_raw = backend->property("active_mounts_json").toString().toUtf8();
+        const QJsonArray mounts = QJsonDocument::fromJson(mounts_raw).array();
+        CHECK(24848, mounts.size() == 1
+                  && mounts.at(0).toObject().value("open_path").toString().endsWith("/snapshots"),
+              "activeMountBanner open_path must end with /snapshots");
+    }
+    CHECK(24849, mount_action->property("text").toString() == expected_open_in_folder_label,
+          "restoreMountAction should switch to Open in Folder when mounted");
 
     if (!out_path.isEmpty()) {
         CHECK_RC(shot(w, out_path, 24814));
@@ -112,10 +130,22 @@ int mount_checks(
     QObject* browse_mount_action = child_object(w, "restoreBrowseMountAction");
     CHECK(24826, browse_mount_action != nullptr && browse_mount_action->property("enabled").toBool(),
           "restoreBrowseMountAction missing or disabled");
+    CHECK(24850, browse_mount_action->property("text").toString() == expected_mount_label
+              && browse_mount_action->property("displayHint").toInt() != 0,
+          "restoreBrowseMountAction must be Mount as Folder… with AlwaysHide when unmounted");
     QMetaObject::invokeMethod(browse_mount_action, "trigger");
     CHECK(24827, wait_until([&] {
         return backend->property("active_mount_count").toInt() == 1;
     }, 5000), "restoreBrowseMountAction did not mount");
+    CHECK(24851, wait_until([&] {
+        return browse_mount_action->property("text").toString() == expected_open_in_folder_label
+            && browse_mount_action->property("displayHint").toInt() == 0;
+    }, 5000), "restoreBrowseMountAction did not promote to visible Open in Folder when mounted");
+    if (!out_path.isEmpty()) {
+        QString browse_shot = out_path;
+        browse_shot.replace(".png", "-browse-mounted.png");
+        CHECK_RC(shot(w, browse_shot, 24852));
+    }
     QObject* unmount_from_browse = lookup<QObject>(w, "activeMountUnmountAction");
     CHECK(24828, unmount_from_browse != nullptr, "activeMountUnmountAction missing after browse mount");
     QMetaObject::invokeMethod(unmount_from_browse, "trigger");

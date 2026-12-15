@@ -508,18 +508,24 @@ impl qobject::KesticApp {
                                 .as_ref()
                                 .map_or_default(|s| s.active_mounts.clone())
                         };
+                        let banner_open_path = kestic_core::restore::mount::resolve_open_path(
+                            std::path::Path::new(&dto.mount_point),
+                            None,
+                        )
+                        .to_string_lossy()
+                        .into_owned();
                         if let Some(existing) = mounts
                             .iter_mut()
                             .find(|m| m.destination_id == dto.destination_id)
                         {
                             existing.mount_point = dto.mount_point.clone();
-                            existing.open_path = dto.open_path.clone();
+                            existing.open_path = banner_open_path;
                         } else {
                             mounts.push(ActiveMountDto {
                                 destination_id: dto.destination_id,
                                 destination_name: dest_name,
                                 mount_point: dto.mount_point,
-                                open_path: dto.open_path,
+                                open_path: banner_open_path,
                                 snapshot_id: None,
                                 snapshot_short_id: None,
                                 backup_id: None,
@@ -530,6 +536,8 @@ impl qobject::KesticApp {
                         app.as_mut().apply_active_mounts(&mounts);
                         app.as_mut().set_mount_error_text(QString::from(""));
                         app.as_mut().set_mount_just_succeeded(true);
+                        app.as_mut()
+                            .mount_open_folder_requested(QString::from(&dto.open_path));
                     }
                     Ok(Err(msg)) | Err(msg) => {
                         app.as_mut().set_mount_error_text(QString::from(&msg));

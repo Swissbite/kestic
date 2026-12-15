@@ -142,11 +142,12 @@ fn try_reuse_or_clear_stale_mount(
     if let Some((mount_point, mut reuse_guard)) = alive_mount {
         // Resolve FUSE path outside DaemonCore mutex so slow FUSE never stalls the daemon.
         let open_path = resolve_open_path(&mount_point, snapshot_id.as_deref());
+        let banner_open_path = resolve_open_path(&mount_point, None);
         let mut guard = shared.lock_unpoisoned();
         guard.claims.mounting_destinations.remove(dest_id);
         reuse_guard.disarm();
         if let Some(existing) = guard.active_mounts.get_mut(dest_id) {
-            existing.open_path = open_path.clone();
+            existing.open_path = banner_open_path;
             existing.snapshot_short_id = snapshot_id.as_deref().map(|id| short_id(id).to_string());
             existing.snapshot_id = snapshot_id.clone();
             let result = MountDestinationResultDto {
@@ -314,6 +315,7 @@ pub(crate) fn mount_destination(
         )
         .map_err(map_mount_error)?;
     let open_path = resolve_open_path(&mount_point, snapshot_id.as_deref());
+    let banner_open_path = resolve_open_path(&mount_point, None);
 
     let (result, publication) = {
         let mut guard = shared.lock_unpoisoned();
@@ -336,7 +338,7 @@ pub(crate) fn mount_destination(
             destination_id: dest_id.clone(),
             destination_name: dest.name.clone(),
             mount_point: mount_point.to_path_buf(),
-            open_path: open_path.clone(),
+            open_path: banner_open_path,
             snapshot_id,
             snapshot_short_id,
             mounted_at_unix: clock.now_utc().unix_timestamp(),

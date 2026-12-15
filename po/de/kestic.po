@@ -6833,6 +6833,10 @@ msgstr "Aushängen (%1)"
 msgid "Mount as Folder…"
 msgstr "Als Ordner einhängen…"
 
+#: gui/src/ui_texts.rs
+msgid "Open in Folder"
+msgstr "Im Ordner öffnen"
+
 #: gui/src/restore/ActiveMountBanner.qml
 msgid "Mounted read-only: %1 (%2)"
 msgstr "Schreibgeschützt eingehängt: %1 (%2)"

@@ -110,6 +110,7 @@ impl FuseMountDriver for FakeMountDriver {
             .store(spec.json_output, Ordering::SeqCst);
         *self.state.last_mount_point.lock().unwrap() = Some(mount_point.to_path_buf());
         if self.state.create_snapshots_dir.load(Ordering::SeqCst) {
+            fs::create_dir_all(mount_point.join("snapshots")).expect("create snapshots dir");
             fs::create_dir_all(mount_point.join("ids/a1b2c3d4")).expect("create ids dir");
         }
         Ok(Box::new(FakeMountedHandle {
@@ -391,6 +392,72 @@ fn ac_m8_625_2_unmount_busy_preserves_mount_and_force_unmount_clears_it() {
                     .expect("dest summary")
                     .busy
             );
+        },
+    );
+}
+
+#[test]
+fn ac_m8_627_2_reuse_returns_snapshot_open_path_while_banner_stays_snapshots() {
+    run_isolated_test(
+        "ac_m8_627_2_reuse_returns_snapshot_open_path_while_banner_stays_snapshots",
+        "KESTIC_M8_627_2_INNER",
+        |root| {
+            let _fakes = StdFakes::start();
+            let fake_state = Arc::new(FakeMountState {
+                fuse_available: AtomicBool::new(true),
+                alive: AtomicBool::new(true),
+                create_snapshots_dir: AtomicBool::new(true),
+                ..Default::default()
+            });
+            let driver = Arc::new(FakeMountDriver {
+                state: Arc::clone(&fake_state),
+            });
+            let rig = M3Rig::start(root, &latest_variant(), "docs", START, |opts| {
+                opts.mount_driver = Some(driver);
+            });
+            let fx = rig.add_backup("Home", |_| {});
+            let client = &rig.daemon.client;
+            let dest_id = fx.dest.id.as_str();
+
+            let snap_id = "a1b2c3d4e5f60718293a4b5c6d7e8f9011223344556677889900aabbccddeeff";
+            let first = client
+                .mount_destination(dest_id, snap_id)
+                .expect("initial MountDestination");
+            assert!(first.open_path.ends_with("ids/a1b2c3d4"));
+            assert_eq!(fake_state.start_calls.load(Ordering::SeqCst), 1);
+
+            // (b) Banner/tray open_path stays <mount_point>/snapshots even when mounted with a snapshot.
+            let state = client.get_state().expect("get_state");
+            assert_eq!(state.active_mounts.len(), 1);
+            assert!(
+                state.active_mounts[0].open_path.ends_with("/snapshots"),
+                "expected active_mounts[0].open_path to end with /snapshots, got {}",
+                state.active_mounts[0].open_path
+            );
+
+            // (a) Reusing the active mount with a snapshot_id returns the snapshot-specific open_path
+            // without remounting, while active_mounts[0].open_path remains <mount_point>/snapshots.
+            let reused = client
+                .mount_destination(dest_id, snap_id)
+                .expect("reuse MountDestination");
+            assert_eq!(fake_state.start_calls.load(Ordering::SeqCst), 1);
+            assert!(reused.open_path.ends_with("ids/a1b2c3d4"));
+
+            let state_after = client.get_state().expect("get_state after reuse");
+            assert!(
+                state_after.active_mounts[0]
+                    .open_path
+                    .ends_with("/snapshots"),
+                "expected active_mounts[0].open_path to remain /snapshots, got {}",
+                state_after.active_mounts[0].open_path
+            );
+
+            // Reusing with empty snapshot_id returns <mount_point>/snapshots.
+            let reused_root = client
+                .mount_destination(dest_id, "")
+                .expect("reuse MountDestination without snapshot");
+            assert_eq!(fake_state.start_calls.load(Ordering::SeqCst), 1);
+            assert!(reused_root.open_path.ends_with("/snapshots"));
         },
     );
 }
