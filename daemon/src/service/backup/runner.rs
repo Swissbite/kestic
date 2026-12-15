@@ -31,12 +31,12 @@ use crate::service::state::summary::{ActivatedRun, NewActiveRun};
 use crate::service::state::{DaemonCore, Interruption, ResticDeps, STOPPING, probe_before_run};
 use kestic_core::backup::progress::BackupProgressTracker;
 use kestic_core::backup::{
-    BackupExecutionContext, BackupRunError, RetentionRun, execute_backup_with_inspector,
+    BackupExecutionContext, BackupRunError, RetentionRun, execute_backup_after_host_key_check,
     execute_retention, is_forget_lock_failure,
 };
 use kestic_core::clock::Clock;
-use kestic_core::destination::{DestinationError, preflight_check_with_restic, reachability};
-use kestic_core::maintenance::detect_stale_locks;
+use kestic_core::destination::{DestinationError, preflight_check_with_restic};
+use kestic_core::maintenance::detect_stale_locks_after_host_key_check;
 use kestic_core::model::{
     Backup, BackupId, Destination, DestinationId, PendingReason, Run, RunId, RunStatus,
 };
@@ -339,13 +339,13 @@ fn start_backup_internal(
         &ctx.mount_inspector,
     );
     let source_ok = source_status.is_ok();
-    let dest_res = if source_ok {
-        reachability(preflight_check_with_restic(
-            &ctx.dest,
-            &ctx.deps.runtime(&resolved),
-        ))
+    let (dest_res, preflight_stop_err) = if source_ok {
+        match preflight_check_with_restic(&ctx.dest, &ctx.deps.runtime(&resolved)) {
+            Err(err) if err.stops_before_restic() => (Ok(()), Some(err)),
+            other => (other, None),
+        }
     } else {
-        Ok(())
+        (Ok(()), None)
     };
     let unmet_conditions =
         if source_ok && dest_res.is_ok() && !is_scheduled && !allow_condition_override {
@@ -420,6 +420,7 @@ fn start_backup_internal(
             cancel: launched.cancel,
             is_scheduled,
             conn_opt: launched.conn_opt,
+            preflight_stop_err,
         });
     });
 
@@ -435,6 +436,7 @@ struct BackupWorkerArgs {
     cancel: CancelHandle,
     is_scheduled: bool,
     conn_opt: Option<Connection>,
+    preflight_stop_err: Option<DestinationError>,
 }
 
 struct BackupProgressReporter<'a> {
@@ -511,6 +513,7 @@ fn execute_backup_worker(args: BackupWorkerArgs) {
         cancel,
         is_scheduled,
         conn_opt,
+        preflight_stop_err,
     } = args;
 
     let mut supervision = RunSupervision::start(
@@ -541,12 +544,15 @@ fn execute_backup_worker(args: BackupWorkerArgs) {
         conn_opt: conn_opt.as_ref(),
         tracker: BackupProgressTracker::new(),
     };
-    let exec_res =
-        execute_backup_with_inspector(&ctx.backup, &ctx.dest, &runtime, &exec_ctx, |ev| {
+    let exec_res = if let Some(err) = preflight_stop_err {
+        Err(BackupRunError::Destination(err))
+    } else {
+        execute_backup_after_host_key_check(&ctx.backup, &ctx.dest, &runtime, &exec_ctx, |ev| {
             if let ResticStreamEvent::Status(st) = ev {
                 reporter.report(st);
             }
-        });
+        })
+    };
     supervision.stop_cancel_watcher();
 
     let interruption = shared_worker.lock_unpoisoned().run_interruption(&run_id);
@@ -784,7 +790,7 @@ fn process_backup_success_result(
         && (backup_exit == 11
             || matches!(res.presentation.kind, ResticFailureKind::RepositoryLocked))
     {
-        if let Ok(lock_class) = detect_stale_locks(dest, runtime, &[]) {
+        if let Ok(lock_class) = detect_stale_locks_after_host_key_check(dest, runtime, &[]) {
             detected_stale_locks = Some(unlockable_stale_lock_count(&lock_class));
         }
         if is_scheduled {
@@ -976,7 +982,8 @@ fn run_post_backup_forget(
                 *out.primary_forget_state = Some(!is_append_only);
                 *out.status = RunStatus::Warning;
                 if is_forget_lock_failure(f_res)
-                    && let Ok(lock_class) = detect_stale_locks(dest, runtime, &[])
+                    && let Ok(lock_class) =
+                        detect_stale_locks_after_host_key_check(dest, runtime, &[])
                 {
                     *out.detected_stale_locks = Some(unlockable_stale_lock_count(&lock_class));
                 }

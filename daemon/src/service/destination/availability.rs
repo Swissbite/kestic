@@ -13,7 +13,8 @@ use crate::service::state::{
 };
 use kestic_core::backup::BackupRunError;
 use kestic_core::destination::{
-    DEFAULT_CONNECT_TIMEOUT, preflight_check_destination, preflight_check_with_restic, reachability,
+    DEFAULT_CONNECT_TIMEOUT, preflight_availability_with_restic, preflight_check_destination,
+    reachability,
 };
 use kestic_core::maintenance::{LockClassification, detect_stale_locks, execute_unlock};
 use kestic_core::model::{Backup, Destination, DestinationId};
@@ -26,6 +27,7 @@ use kestic_core::sync::LockUnpoisoned;
 use kestic_i18n::codes::BlockedReason;
 use std::collections::HashSet;
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::Duration;
@@ -324,8 +326,12 @@ pub(crate) fn refresh_availability_unlocked(
     snapshot
 }
 
-/// Checks `destinations` with `restic cat config` on a background thread, one after the other,
-/// then stores their availability and publishes the state. One such thread runs at a time.
+/// Maximum number of background restic availability probes running concurrently.
+const MAX_CONCURRENT_AVAILABILITY_PROBES: usize = 4;
+
+/// Checks `destinations` with `restic cat config` on background threads (bounded by
+/// [`MAX_CONCURRENT_AVAILABILITY_PROBES`]) without running `ssh-keyscan`, then stores their
+/// availability and publishes the state.
 fn spawn_restic_availability_checks(
     shared: Arc<Mutex<DaemonCore>>,
     destinations: Vec<Destination>,
@@ -341,21 +347,42 @@ fn spawn_restic_availability_checks(
         }
         let mut updates = Vec::new();
         if let Some(restic) = resolved.as_ref() {
-            for dest in &destinations {
-                let res = reachability(preflight_check_with_restic(dest, &deps.runtime(restic)));
-                let checked_at = deps.clock.now_utc().unix_timestamp();
-                updates.push(DestinationAvailabilityDto::from_probe(
-                    &dest.id, &res, checked_at,
-                ));
-            }
+            let worker_count = destinations.len().min(MAX_CONCURRENT_AVAILABILITY_PROBES);
+            let next_idx = AtomicUsize::new(0);
+            let (tx, rx) = mpsc::channel();
+            thread::scope(|scope| {
+                for _ in 0..worker_count {
+                    let next_idx = &next_idx;
+                    let destinations = &destinations;
+                    let deps = &deps;
+                    let tx = tx.clone();
+                    scope.spawn(move || {
+                        while let Some(dest) = {
+                            let i = next_idx.fetch_add(1, Ordering::Relaxed);
+                            destinations.get(i)
+                        } {
+                            let res = reachability(preflight_availability_with_restic(
+                                dest,
+                                &deps.runtime(restic),
+                            ));
+                            let checked_at = deps.clock.now_utc().unix_timestamp();
+                            let dto =
+                                DestinationAvailabilityDto::from_probe(&dest.id, &res, checked_at);
+                            let _ = tx.send((dest.id.clone(), dto));
+                        }
+                    });
+                }
+            });
+            drop(tx);
+            updates.extend(rx);
         }
         let publication = {
             let mut guard = shared.lock_unpoisoned();
             guard.probes.restic_availability_in_flight = false;
-            for (dest, dto) in destinations.iter().zip(updates) {
+            for (dest_id, dto) in updates {
                 // A run that started meanwhile has its own, newer result.
-                if !destination_in_use(&guard, &dest.id) {
-                    guard.probes.dest_availability.insert(dest.id.clone(), dto);
+                if !destination_in_use(&guard, &dest_id) {
+                    guard.probes.dest_availability.insert(dest_id, dto);
                 }
             }
             guard.state_publication()

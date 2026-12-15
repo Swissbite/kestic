@@ -23,7 +23,9 @@ use super::state::summary::NewActiveRun;
 use super::state::{DaemonCore, Interruption, ResticDeps, probe_for_run};
 use crate::dbus_api::DestinationAvailabilityDto;
 use crate::dbus_server::{emit_run_updated, emit_status_changed};
-use kestic_core::backup::{BackupRunError, SnapshotListAccess, list_meta_snapshots_for_backup};
+use kestic_core::backup::{
+    BackupRunError, SnapshotListAccess, list_meta_snapshots_after_host_key_check,
+};
 use kestic_core::destination::DestinationError;
 use kestic_core::meta_snapshot::{
     MetaWriteAccess, MetaWriteRun, execute_meta_forget, execute_meta_write, try_meta_fingerprint,
@@ -814,7 +816,7 @@ fn recheck_listing(
     runtime: &ResticRuntime<'_>,
     mut dispatch_guard: MetaDispatchGuard,
 ) {
-    let listing = list_meta_snapshots_for_backup(
+    let listing = list_meta_snapshots_after_host_key_check(
         backup_id,
         &SnapshotListAccess {
             destination: dest,

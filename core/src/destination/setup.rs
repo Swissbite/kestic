@@ -190,12 +190,33 @@ pub fn preflight_check_with_restic(
     dest: &Destination,
     runtime: &ResticRuntime<'_>,
 ) -> Result<(), DestinationError> {
+    preflight_check_with_restic_inner(dest, runtime, true)
+}
+
+/// Like [`preflight_check_with_restic`], without invoking `ssh-keyscan` beforehand. Used by
+/// background availability probes and the pre-launch reachability check of a backup run (where
+/// `execute_backup_with_inspector` verifies the host key once before `restic backup`); `restic`
+/// itself still runs with `StrictHostKeyChecking=yes`.
+pub fn preflight_availability_with_restic(
+    dest: &Destination,
+    runtime: &ResticRuntime<'_>,
+) -> Result<(), DestinationError> {
+    preflight_check_with_restic_inner(dest, runtime, false)
+}
+
+fn preflight_check_with_restic_inner(
+    dest: &Destination,
+    runtime: &ResticRuntime<'_>,
+    verify_host_key: bool,
+) -> Result<(), DestinationError> {
     preflight_check_destination(dest, DEFAULT_CONNECT_TIMEOUT)?;
     if !dest.kind.needs_restic_preflight() {
         return Ok(());
     }
     let started = Instant::now();
-    verify_sftp_host_key(dest, runtime.ssh_config)?;
+    if verify_host_key {
+        verify_sftp_host_key(dest, runtime.ssh_config)?;
+    }
     // A locked password store says nothing about the destination; the run reports it.
     let Ok(backend) = BackendCredentials::load_stored(dest, runtime.secret_store) else {
         return Ok(());
