@@ -43,9 +43,7 @@ ColumnLayout {
         delegate: LiteralMessage {
             required property var modelData
             required property int index
-            objectName: index === 0
-                ? "activeMountBanner"
-                : ("activeMountBanner_" + modelData.destination_id)
+            objectName: "activeMountBanner"
             Layout.fillWidth: true
             position: Kirigami.InlineMessage.Position.Header
             type: mountBannerRoot.appBackend.mount_just_succeeded
@@ -60,9 +58,7 @@ ColumnLayout {
             )
             actions: [
                 Kirigami.Action {
-                    objectName: index === 0
-                        ? "activeMountOpenFolderAction"
-                        : ("activeMountOpenFolderAction_" + modelData.destination_id)
+                    objectName: "activeMountOpenFolderAction"
                     icon.name: "document-open-folder-symbolic"
                     text: Texts.label("open_folder")
                     enabled: modelData.open_path !== ""
@@ -71,9 +67,7 @@ ColumnLayout {
                             .split("/").map(encodeURIComponent).join("/"))
                 },
                 Kirigami.Action {
-                    objectName: index === 0
-                        ? "activeMountShowCommandAction"
-                        : ("activeMountShowCommandAction_" + modelData.destination_id)
+                    objectName: "activeMountShowCommandAction"
                     icon.name: "utilities-terminal-symbolic"
                     text: Texts.label("show_command")
                     enabled: modelData.destination_id !== ""
@@ -87,9 +81,7 @@ ColumnLayout {
                     )
                 },
                 Kirigami.Action {
-                    objectName: index === 0
-                        ? "activeMountUnmountAction"
-                        : ("activeMountUnmountAction_" + modelData.destination_id)
+                    objectName: "activeMountUnmountAction"
                     icon.name: "media-eject-symbolic"
                     text: i18n("Unmount")
                     enabled: !mountBannerRoot.appBackend.mount_busy

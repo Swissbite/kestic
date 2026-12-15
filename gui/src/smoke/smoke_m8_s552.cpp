@@ -54,13 +54,13 @@ int mount_checks(
     // Active mount banner appears with literal destination name, Open Folder, Show Command, and Unmount.
     QQuickItem* banner = nullptr;
     CHECK(24806, wait_until([&] {
-        banner = child_item(w, "activeMountBanner");
+        banner = lookup<QQuickItem>(w, "activeMountBanner");
         return banner != nullptr && banner->property("visible").toBool()
             && backend->property("active_mount_count").toInt() == 1;
     }, 5000), "activeMountBanner did not appear");
     CHECK(24815, banner->property("plainText").toString().contains("NAS <1> & Docs"),
           "activeMountBanner plainText missing literal destination name");
-    QObject* open_folder = child_object(w, "activeMountOpenFolderAction");
+    QObject* open_folder = lookup<QObject>(w, "activeMountOpenFolderAction");
     CHECK(24816, open_folder != nullptr && open_folder->property("enabled").toBool(),
           "activeMountOpenFolderAction missing or disabled");
 
@@ -69,7 +69,7 @@ int mount_checks(
     }
 
     // Show Command displays exact restic mount call without --no-lock.
-    QObject* show_cmd = child_object(w, "activeMountShowCommandAction");
+    QObject* show_cmd = lookup<QObject>(w, "activeMountShowCommandAction");
     CHECK(24807, show_cmd != nullptr, "activeMountShowCommandAction missing");
     QMetaObject::invokeMethod(show_cmd, "trigger");
     CHECK(24808, wait_until([&] {
@@ -90,7 +90,7 @@ int mount_checks(
     }, 5000), "showCommandDialog did not close");
 
     // Unmount via activeMountUnmountAction.
-    QObject* unmount_action = child_object(w, "activeMountUnmountAction");
+    QObject* unmount_action = lookup<QObject>(w, "activeMountUnmountAction");
     CHECK(24812, unmount_action != nullptr, "activeMountUnmountAction missing");
     QMetaObject::invokeMethod(unmount_action, "trigger");
     CHECK(24813, wait_until([&] {
@@ -116,7 +116,7 @@ int mount_checks(
     CHECK(24827, wait_until([&] {
         return backend->property("active_mount_count").toInt() == 1;
     }, 5000), "restoreBrowseMountAction did not mount");
-    QObject* unmount_from_browse = child_object(w, "activeMountUnmountAction");
+    QObject* unmount_from_browse = lookup<QObject>(w, "activeMountUnmountAction");
     CHECK(24828, unmount_from_browse != nullptr, "activeMountUnmountAction missing after browse mount");
     QMetaObject::invokeMethod(unmount_from_browse, "trigger");
     CHECK(24829, wait_until([&] {

@@ -112,6 +112,7 @@ impl KesticDbusV1Service {
 
     #[zbus(name = "GetState")]
     fn get_state(&self) -> Result<String, KesticDbusError> {
+        super::service::reap_dead_mounts(&self.core);
         let guard = self.core.lock_unpoisoned();
         let (state_dto, _) = guard.build_state_and_tray();
         to_json_arg(&state_dto)

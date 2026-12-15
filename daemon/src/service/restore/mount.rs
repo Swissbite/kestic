@@ -304,6 +304,34 @@ pub(crate) fn unmount_destination(
     Ok(())
 }
 
+/// Removes any dead mount entries (`!handle.is_alive()`), unmounts them, and publishes state.
+pub(crate) fn reap_dead_mounts(shared: &Arc<Mutex<DaemonCore>>) {
+    let dead: Vec<ActiveMountEntry> = {
+        let mut guard = shared.lock_unpoisoned();
+        let dead_ids: Vec<DestinationId> = guard
+            .active_mounts
+            .iter_mut()
+            .filter_map(|(id, entry)| (!entry.handle.is_alive()).then(|| id.clone()))
+            .collect();
+        if dead_ids.is_empty() {
+            return;
+        }
+        let mut removed = Vec::with_capacity(dead_ids.len());
+        for id in dead_ids {
+            guard.claims.mounted_destinations.remove(&id);
+            if let Some(entry) = guard.active_mounts.remove(&id) {
+                removed.push(entry);
+            }
+        }
+        removed
+    };
+    for mut entry in dead {
+        let _ = entry.handle.unmount();
+    }
+    let publication = shared.lock_unpoisoned().state_publication();
+    publication.publish();
+}
+
 /// Unmounts all active FUSE mounts during daemon shutdown.
 pub(in crate::service) fn unmount_all_on_shutdown(shared: &Arc<Mutex<DaemonCore>>) {
     let entries: Vec<ActiveMountEntry> = {

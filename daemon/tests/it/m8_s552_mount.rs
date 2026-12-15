@@ -186,13 +186,24 @@ fn ac_m8_552_2_mount_unmount_and_fuse_error() {
                 .expect_err("remove must be blocked while mounted");
             assert_dbus_error_name(&rm_err, "net.daester.Kestic.Error.AlreadyRunning");
 
-            // If mount dies externally (is_alive() == false), MountDestination remounts cleanly.
+            // If mount dies externally (is_alive() == false), get_state reaps it and exclusive ops are unblocked.
             fake_state.alive.store(false, Ordering::SeqCst);
+            let reaped_state = client.get_state().expect("get_state reaps dead mount");
+            assert!(reaped_state.active_mounts.is_empty());
+            assert!(
+                !reaped_state
+                    .destinations
+                    .iter()
+                    .find(|d| d.destination.id.as_str() == dest_id)
+                    .expect("dest summary")
+                    .busy
+            );
+            // Remount cleanly for unmount error & success checks.
+            fake_state.alive.store(true, Ordering::SeqCst);
             let _ = client
                 .mount_destination(dest_id, "")
-                .expect("remount dead handle");
+                .expect("remount after dead handle reaped");
             assert_eq!(fake_state.start_calls.load(Ordering::SeqCst), 2);
-            fake_state.alive.store(true, Ordering::SeqCst);
 
             // If unmount fails, active_mounts & busy remain consistent.
             fake_state.unmount_should_fail.store(true, Ordering::SeqCst);

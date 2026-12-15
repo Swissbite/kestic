@@ -370,24 +370,27 @@ fn existing_private_dir(path: &Path, meta: &fs::Metadata, uid: u32) -> Result<()
 }
 
 fn validate_runtime_base(runtime_dir: Option<&Path>) -> Result<(PathBuf, u32), MountError> {
-    let base = runtime_dir
+    let raw = runtime_dir
         .filter(|p| !p.as_os_str().is_empty())
         .ok_or_else(|| MountError::RuntimeDirUnusable("$XDG_RUNTIME_DIR is not set".into()))?;
-    if !base.is_absolute() {
-        return Err(unusable(base, "not an absolute path"));
+    if !raw.is_absolute() {
+        return Err(unusable(raw, "not an absolute path"));
     }
+    // Strip trailing `/` or `/.` so `lstat` inspects a symlink itself rather than its target.
+    let base: PathBuf = raw.components().collect();
     let uid = getuid().as_raw();
-    let meta = fs::symlink_metadata(base).map_err(|_| unusable(base, "does not exist"))?;
+    let meta = fs::symlink_metadata(&base).map_err(|_| unusable(&base, "does not exist"))?;
     if meta.file_type().is_symlink() || !meta.is_dir() {
-        return Err(unusable(base, "not a directory"));
+        return Err(unusable(&base, "not a directory"));
     }
     if meta.uid() != uid {
-        return Err(unusable(base, "owned by another user"));
+        return Err(unusable(&base, "owned by another user"));
     }
     if meta.mode() & 0o077 != 0 {
-        return Err(unusable(base, "others can enter it"));
+        return Err(unusable(&base, "others can enter it"));
     }
-    Ok((base.to_path_buf(), uid))
+    let canonical = fs::canonicalize(&base).map_err(|e| MountError::Io(e.to_string()))?;
+    Ok((canonical, uid))
 }
 
 /// Ensures `$XDG_RUNTIME_DIR/kestic/mounts/<dest-id>` exists with `0700` permissions.

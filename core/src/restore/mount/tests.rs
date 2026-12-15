@@ -35,11 +35,15 @@ fn ac_m8_552_1_mountpoint_permissions_and_validation() {
     let err = ensure_mount_point(None, &dest_id).expect_err("missing runtime dir must fail");
     assert!(matches!(err, MountError::RuntimeDirUnusable(_)));
 
-    // Symlinked runtime dir fails closed.
+    // Symlinked runtime dir fails closed (both with and without trailing slash).
     let link_path = tmp.path().join("sym-runtime");
     symlink(tmp.path(), &link_path).expect("symlink");
     let err = ensure_mount_point(Some(&link_path), &dest_id).expect_err("symlink must fail");
     assert!(matches!(err, MountError::RuntimeDirUnusable(_)));
+    let link_slash = PathBuf::from(format!("{}/", link_path.display()));
+    let err_slash =
+        ensure_mount_point(Some(&link_slash), &dest_id).expect_err("symlink with / must fail");
+    assert!(matches!(err_slash, MountError::RuntimeDirUnusable(_)));
 }
 
 #[test]
