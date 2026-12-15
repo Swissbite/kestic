@@ -201,6 +201,16 @@ Kirigami.ScrollablePage {
                     rootWindow.popupMenuAt(globalPauseMenu, source);
                 }
             }
+        },
+        Kirigami.Action {
+            id: overviewCheckConnectionAction
+            objectName: "overviewCheckConnectionAction"
+            icon.name: "view-refresh-symbolic"
+            text: Texts.label("check_connection")
+            visible: appBackend.has_config_file && appBackend.has_unreachable_destination
+            enabled: appBackend.blocking_kind !== "daemon_unreachable"
+            tooltip: Texts.label("check_connection")
+            onTriggered: appBackend.checkAvailability(true)
         }
     ]
 
@@ -515,6 +525,7 @@ Kirigami.ScrollablePage {
                         required property string statusColorKind
                         required property string availabilityReason
                         required property bool available
+                        required property bool destinationAvailable
                         required property bool hasError
                         required property bool isRunning
                         required property string activeRunId
@@ -714,6 +725,18 @@ Kirigami.ScrollablePage {
                                     enabled: appBackend.blocking_kind === ""
                                     Accessible.name: i18n("Update Saved Password for %1", card.name)
                                     onClicked: rootWindow.openUpdatePasswordDialog(card.destinationId, card.destinationName)
+                                }
+
+                                Controls.Button {
+                                    objectName: "overviewCheckConnectionButton"
+                                    visible: !card.isRunning && !card.destinationAvailable
+                                        && !(card.hasError && card.errorAction === "update_stored_password")
+                                    icon.name: "view-refresh-symbolic"
+                                    text: Texts.label("check_connection")
+                                    enabled: appBackend.blocking_kind !== "daemon_unreachable"
+                                    Accessible.name: Texts.label("check_connection")
+                                    Accessible.description: card.destinationName
+                                    onClicked: appBackend.checkAvailability(true)
                                 }
 
                                 Controls.Button {

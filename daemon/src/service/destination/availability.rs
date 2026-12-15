@@ -22,6 +22,8 @@ use kestic_core::mount::{
 };
 use kestic_core::provider::resolve_and_check_in;
 use kestic_core::restic::gate::ResticBinaryGate;
+use kestic_core::run::history::BackoffKind;
+use kestic_core::schedule::scheduler;
 use kestic_core::sync::LockUnpoisoned;
 use kestic_i18n::codes::BlockedReason;
 use std::collections::HashSet;
@@ -31,6 +33,28 @@ use std::thread;
 use std::time::Duration;
 
 impl DaemonCore {
+    /// Clears `BackoffKind::Network` on backups whose destination is currently reachable,
+    /// preserving any other backoff reason (such as `BackoffKind::Lock`).
+    pub(in crate::service) fn clear_network_backoff_for_reachable_destinations(&mut self) {
+        for backup in self.config.backups.clone() {
+            let dest_ok = self
+                .probes
+                .dest_availability
+                .get(&backup.destination_id)
+                .is_none_or(|d| d.reachable);
+            if !dest_ok {
+                continue;
+            }
+            let mut rs = self.load_backup_runtime_state(&backup.id);
+            if rs.backoff_kind == Some(BackoffKind::Network)
+                && (rs.backoff_until.is_some() || rs.backoff_attempt > 0)
+            {
+                scheduler::clear_backup_backoff(&mut rs);
+                let _ = self.store_backup_runtime_state(&backup.id, &rs);
+            }
+        }
+    }
+
     /// Refreshes availability if `force == true` or > 60 s elapsed since last check.
     pub fn refresh_availability_if_needed(&mut self, force: bool) -> AvailabilitySnapshotDto {
         let now = self.clock.now_utc();
@@ -315,6 +339,7 @@ pub(crate) fn refresh_availability_unlocked(
         guard.probes.source_availability.insert(id, status);
     }
     guard.probes.last_availability_check = Some(now);
+    guard.clear_network_backoff_for_reachable_destinations();
     let snapshot = guard.current_availability_snapshot();
     if !restic_checks.is_empty() && !guard.probes.restic_availability_in_flight {
         guard.probes.restic_availability_in_flight = true;
@@ -358,6 +383,7 @@ fn spawn_restic_availability_checks(
                     guard.probes.dest_availability.insert(dest.id.clone(), dto);
                 }
             }
+            guard.clear_network_backoff_for_reachable_destinations();
             guard.state_publication()
         };
         publication.publish();

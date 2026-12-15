@@ -54,6 +54,7 @@ pub(crate) mod qobject {
         #[qproperty(QString, overall_color_kind)]
         #[qproperty(bool, backups_have_attention)]
         #[qproperty(bool, destinations_have_attention)]
+        #[qproperty(bool, has_unreachable_destination)]
         #[qproperty(i32, backups_count)]
         #[qproperty(QString, back_up_all_hint)]
         #[qproperty(QString, manual_run_blocked_message)]
@@ -1296,6 +1297,7 @@ pub struct KesticAppRust {
     overall_color_kind: QString,
     backups_have_attention: bool,
     destinations_have_attention: bool,
+    has_unreachable_destination: bool,
     backups_count: i32,
     back_up_all_hint: QString,
     manual_run_blocked_message: QString,
