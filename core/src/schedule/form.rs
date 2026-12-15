@@ -74,6 +74,19 @@ pub enum ScheduleDraftError {
 }
 
 impl ScheduleDraft {
+    /// Whether this schedule draft runs less often than once per hour.
+    ///
+    /// An unvalidated `EveryNHours { interval_hours: 0 }` is treated as invalid rather than
+    /// slower than hourly so the editor does not stack a hint onto the range error.
+    pub fn is_less_than_hourly(&self) -> bool {
+        !matches!(
+            self,
+            Self::EveryNHours {
+                interval_hours: 0 | 1
+            }
+        )
+    }
+
     /// Converts a validated [`Schedule`] into its equivalent editor draft.
     pub fn from_schedule(schedule: &Schedule) -> Self {
         match schedule {

@@ -12,9 +12,11 @@ use crate::common;
 use common::m3::{M3Rig, StdFakes, backup_summary, latest_variant, wait_for_state};
 use common::run_isolated_test;
 use kestic_core::model::{RunConditions, RunStatus};
+use kestic_core::mount::{FakeMountInspector, FakeMountState, MountInspector};
 use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 use time::macros::datetime;
 
@@ -150,5 +152,70 @@ fn ac_m6_47_2_preview_lists_mount_points() {
         "ac_m6_47_2_preview_lists_mount_points",
         "KESTIC_M6_47_2_INNER",
         |root| scene_with_backups(root, "m6-forms-preview-mounts", WIDE_EN_DE),
+    );
+}
+
+/// AC-M6-47c-3 (a): the preview with a mount under an excluded folder (fixed mountinfo) shows
+/// «Not backed up (excluded)» / «Wird nicht gesichert (ausgeschlossen)». English and German.
+#[test]
+fn ac_m6_47c_3_preview_shows_excluded_mount_state() {
+    run_isolated_test(
+        "ac_m6_47c_3_preview_shows_excluded_mount_state",
+        "KESTIC_M6_47C_3_INNER",
+        |root| {
+            let fakes = StdFakes::start();
+            let mounts = Arc::new(FakeMountInspector::new(FakeMountState::default()));
+            let mounts_for_rig = Arc::clone(&mounts);
+            let rig = M3Rig::start_on(
+                root,
+                &latest_variant(),
+                "",
+                KESTIC_BUS_NAME,
+                datetime!(2026-12-01 10:00:00 UTC),
+                |o| {
+                    o.enable_scheduler = false;
+                    o.mount_inspector = Some(mounts_for_rig as Arc<dyn MountInspector>);
+                },
+            );
+            let dest = rig.add_destination("NAS", |_| {});
+            let home = rig.add_backup_to(&dest, "Home", |b| {
+                b.run_conditions = no_conditions();
+                b.excludes.one_file_system = false;
+            });
+            let src = fs::canonicalize(&home.source.path).expect("canonical source");
+            let excluded_parent = src.join("mounts");
+            let excluded_mount = excluded_parent.join("nas");
+            let empty_mount = src.join("empty_ok");
+            fs::create_dir_all(&excluded_mount).expect("create excluded mount");
+            fs::create_dir_all(&empty_mount).expect("create empty mount");
+            fs::write(src.join("keep.txt"), "kestic").expect("write keep.txt");
+            fs::write(excluded_mount.join("secret.txt"), "skip").expect("write secret.txt");
+
+            let mut updated = home;
+            updated.excludes.folders = vec![excluded_parent.to_string_lossy().into_owned()];
+            let state = rig.daemon.client.get_state().expect("get_state");
+            let rev = &backup_summary(&state, &updated.id).revision;
+            rig.daemon
+                .client
+                .update_backup(&updated, rev)
+                .expect("update backup excludes");
+
+            mounts.update(|st| {
+                st.mountinfo = format!(
+                    "30 22 8:2 / {src} rw - ext4 /dev/sda2 rw\n\
+                     31 30 8:3 / {excl} rw - ext4 /dev/sdb1 rw\n\
+                     32 30 8:4 / {empty} rw - ext4 /dev/sdc1 rw\n",
+                    src = src.display(),
+                    excl = excluded_mount.display(),
+                    empty = empty_mount.display(),
+                );
+            });
+
+            for (layout, lang) in WIDE_EN_DE {
+                smoke(root, "m6-forms-preview-excluded-mount", layout, lang, &[]);
+            }
+            rig.daemon.stop();
+            drop(fakes);
+        },
     );
 }

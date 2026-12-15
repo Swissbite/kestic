@@ -370,6 +370,7 @@ Kirigami.ScrollablePage {
                         Layout.fillWidth: true
                         Controls.Label {
                             text: modelData.path
+                            textFormat: Text.PlainText
                             font: Kirigami.Theme.fixedWidthFont
                             elide: Text.ElideMiddle
                             Layout.fillWidth: true
@@ -396,16 +397,26 @@ Kirigami.ScrollablePage {
                         objectName: "dryRunMountRow"
                         Layout.fillWidth: true
                         Controls.Label {
+                            objectName: "dryRunMountPath"
                             text: modelData.mount_point
+                            textFormat: Text.PlainText
                             font: Kirigami.Theme.fixedWidthFont
                             elide: Text.ElideMiddle
                             Layout.fillWidth: true
                         }
                         Controls.Label {
                             objectName: "dryRunMountState"
-                            text: modelData.will_be_backed_up
-                                ? i18n("Will be backed up")
-                                : i18n("Not backed up (only this file system)")
+                            text: {
+                                const st = modelData.state
+                                    || (modelData.will_be_backed_up ? "backed_up" : "only_this_file_system");
+                                if (st === "backed_up") {
+                                    return i18n("Will be backed up");
+                                }
+                                if (st === "excluded") {
+                                    return i18n("Not backed up (excluded)");
+                                }
+                                return i18n("Not backed up (only this file system)");
+                            }
                             opacity: 0.8
                         }
                     }
@@ -431,6 +442,7 @@ Kirigami.ScrollablePage {
                         required property string modelData
                         width: ListView.view.width
                         text: modelData
+                        textFormat: Text.PlainText
                         font: Kirigami.Theme.fixedWidthFont
                         elide: Text.ElideMiddle
                     }

@@ -105,6 +105,9 @@ void run_m6_smoke_scenario(
         { "m6-timeline-", [](QQuickWindow* w, const QString& s, const auto& warn, const QString& out, const QString& l) {
             run_timeline_scene(w, s, warn, out, l);
         } },
+        { "m6-s64-", [](QQuickWindow* w, const QString& s, const auto& warn, const QString& out, const QString& l) {
+            run_timeline_scene(w, s, warn, out, l);
+        } },
         { "m6-settings-", [](QQuickWindow* w, const QString& s, const auto& warn, const QString& out, const QString& l) {
             run_settings_scene(w, s, warn, out, l);
         } },
