@@ -7,10 +7,10 @@
 use crate::common;
 
 use common::m3::{
-    M3Daemon, M3DaemonOpts, ResticVariant, ResticWrapper, StdFakes, assert_dbus_error_name,
-    backup_summary, connect_rest_repo, dest_summary, latest_variant, notifications_for,
-    restic_variants_latest, runtime_state, settle, spawn_m3_daemon, wait_for_backoff_attempt,
-    wait_for_notifications, wait_for_state,
+    FakeSetup, M3Daemon, M3DaemonOpts, ResticVariant, ResticWrapper, StdFakes,
+    assert_dbus_error_name, backup_summary, connect_rest_repo, dest_summary, latest_variant,
+    notifications_for, restic_variants_latest, runtime_state, settle, spawn_m3_daemon,
+    wait_for_backoff_attempt, wait_for_notifications, wait_for_state,
 };
 use common::{
     CapturedKesticSignal, KesticSignalCollector, fetch_dbusmenu_items, run_isolated_test,
@@ -606,6 +606,143 @@ fn ac_m3_04_11_network_change_renews_precheck_at_most_once_per_60_seconds() {
                     .checked_at_unix
                     > checked_first,
                 "(c) a new check happened"
+            );
+            rig.daemon.stop();
+        },
+    );
+}
+
+/// #555-1/#555-2/#555-4: direct Wi-Fi-to-Wi-Fi switch (staying `network_connected == true`)
+/// re-probes a cached-unreachable NAS destination, clears `BackoffKind::Network`, and restores
+/// availability even within the 60 s availability cache window.
+#[test]
+fn m8_wifi_to_wifi_switch_reprobes_and_clears_network_backoff() {
+    run_isolated_test(
+        "m8_wifi_to_wifi_switch_reprobes_and_clears_network_backoff",
+        "KESTIC_M8_555_WIFI_INNER",
+        |root| {
+            let fakes = StdFakes::start_with(FakeSetup {
+                known_networks: &["Office", "Home"],
+                ..FakeSetup::default()
+            });
+            let nm = &fakes.nm;
+            nm.update(true, false, Some("Office"));
+
+            let variant = latest_variant();
+            let mut rig = start_rest_rig(root, &variant, "M8Wifi", BEFORE_SLOT);
+            let client = rig.daemon.client.clone();
+
+            // Stop NAS/REST server and cache unreachable status on Office Wi-Fi.
+            rig.rest.stop();
+            let avail_down = client.check_availability(true).expect("CheckAvailability");
+            assert!(
+                avail_down.destinations.iter().all(|d| !d.reachable),
+                "precondition: destination cached unreachable on Office Wi-Fi"
+            );
+
+            // Trigger scheduled slot 10 s later (still inside 60 s cache TTL) -> Network backoff.
+            rig.clock.set(SLOT_1);
+            rig.wait_pending_unreachable();
+            wait_for_backoff_attempt(
+                &rig.daemon.state_dir,
+                &rig.backup_id,
+                1,
+                Duration::from_secs(10),
+            );
+            let stuck = client.get_state().expect("GetState");
+            assert!(
+                !backup_summary(&stuck, &rig.backup_id)
+                    .availability
+                    .available,
+                "precondition: Back Up Now disabled while unreachable"
+            );
+
+            // Laptop switches directly from Office Wi-Fi to Home Wi-Fi without going offline.
+            rig.restart_rest_server();
+            nm.update(true, false, Some("Home"));
+
+            // Destination is re-probed immediately, BackoffKind::Network cleared, backup runs.
+            let recovered = wait_for_state(&client, Duration::from_secs(15), "recovered", |s| {
+                dest_summary(s, &rig.dest_id).availability.reachable
+                    && backup_summary(s, &rig.backup_id)
+                        .last_run
+                        .as_ref()
+                        .is_some_and(|r| r.status() == RunStatus::Ok)
+            });
+            assert!(
+                dest_summary(&recovered, &rig.dest_id)
+                    .availability
+                    .reachable,
+                "destination must become reachable after Wi-Fi switch"
+            );
+            assert!(
+                backup_summary(&recovered, &rig.backup_id)
+                    .availability
+                    .available,
+                "backup availability must be restored after Wi-Fi switch"
+            );
+            rig.daemon.stop();
+        },
+    );
+}
+
+/// #555-1: `network_metered` transition while staying `network_connected == true` re-probes
+/// destinations, and rapid NetworkManager flaps within 60 s are debounced.
+#[test]
+fn m8_metered_transition_while_online_reprobes_with_debounce() {
+    run_isolated_test(
+        "m8_metered_transition_while_online_reprobes_with_debounce",
+        "KESTIC_M8_555_METERED_INNER",
+        |root| {
+            let fakes = StdFakes::start_with(FakeSetup {
+                known_networks: &["Hotspot"],
+                ..FakeSetup::default()
+            });
+            let nm = &fakes.nm;
+            nm.update(true, true, Some("Hotspot"));
+
+            let variant = latest_variant();
+            let mut rig = start_rest_rig(
+                root,
+                &variant,
+                "M8Meter",
+                datetime!(2026-12-01 07:00:00 UTC),
+            );
+            let client = rig.daemon.client.clone();
+
+            rig.rest.stop();
+            let avail_down = client.check_availability(true).expect("CheckAvailability");
+            assert!(
+                avail_down.destinations.iter().all(|d| !d.reachable),
+                "precondition: unreachable on metered connection"
+            );
+
+            // Server is reachable now; switch metered -> unmetered while staying connected.
+            rig.restart_rest_server();
+            rig.clock.advance(Duration::from_secs(5));
+            nm.update(true, false, Some("Hotspot"));
+            let after_unmetered =
+                wait_for_state(&client, Duration::from_secs(10), "reachable", |s| {
+                    dest_summary(s, &rig.dest_id).availability.reachable
+                });
+            let checked_at_switch = dest_summary(&after_unmetered, &rig.dest_id)
+                .availability
+                .checked_at_unix;
+
+            // Rapid flap 20 s later with server stopped must be debounced (no probe spam).
+            rig.rest.stop();
+            rig.clock.advance(Duration::from_secs(20));
+            nm.update(true, true, Some("Hotspot"));
+            settle();
+            let after_flap = client.get_state().expect("GetState");
+            let avail_after_flap = &dest_summary(&after_flap, &rig.dest_id).availability;
+            assert!(
+                avail_after_flap.reachable,
+                "rapid flap within 60 s must be debounced"
+            );
+            assert_eq!(
+                avail_after_flap.checked_at_unix, checked_at_switch,
+                "debounced flap must not update probe timestamp"
             );
             rig.daemon.stop();
         },
