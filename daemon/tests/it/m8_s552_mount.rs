@@ -76,6 +76,7 @@ impl FuseMountDriver for FakeMountDriver {
         _dest: &Destination,
         _secret_store: &dyn SecretStore,
         mount_point: &Path,
+        _shutdown_flag: &AtomicBool,
     ) -> Result<Box<dyn MountedHandle>, MountError> {
         self.check_fuse_available()?;
         self.state.start_calls.fetch_add(1, Ordering::SeqCst);

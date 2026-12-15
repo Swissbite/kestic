@@ -164,3 +164,20 @@ fn ac_m8_552_2_unmount_retry_runs_fusermount_when_child_already_taken() {
     );
     assert!(!mp.exists());
 }
+
+#[test]
+fn ac_m8_552_2_lossy_mountinfo_detects_mount_with_non_utf8_lines() {
+    let tmp = TempDir::new().expect("tempdir");
+    let mp = tmp.path().join("kestic/mounts/22222222");
+    let mountinfo = tmp.path().join("mountinfo");
+    let mut bytes = b"99 25 0:49 / /mnt/bad\xffpath rw,nosuid - tmpfs tmpfs rw\n".to_vec();
+    bytes.extend_from_slice(
+        format!(
+            "100 25 0:50 / {} rw,nosuid,nodev - fuse.restic restic rw\n",
+            mp.display()
+        )
+        .as_bytes(),
+    );
+    fs::write(&mountinfo, bytes).expect("write mountinfo");
+    assert!(is_mounted_in_proc_file(&mountinfo, &mp));
+}

@@ -20,6 +20,7 @@ use kestic_test_support::gui::{IsolatedEnv, SmokeContext};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use time::macros::datetime;
 
 struct SmokeMountedHandle {
@@ -58,6 +59,7 @@ impl FuseMountDriver for SmokeMountDriver {
         _dest: &Destination,
         _secret_store: &dyn SecretStore,
         mount_point: &Path,
+        _shutdown_flag: &AtomicBool,
     ) -> Result<Box<dyn MountedHandle>, MountError> {
         self.check_fuse_available()?;
         fs::create_dir_all(mount_point).map_err(|e| MountError::Io(e.to_string()))?;

@@ -4,7 +4,7 @@
 //! Read-only FUSE mounting via `restic mount` under `$XDG_RUNTIME_DIR/kestic/mounts/<dest-id>`.
 
 use crate::model::{Destination, DestinationId};
-use crate::mount::parse_mountinfo;
+use crate::mount::{parse_mountinfo, read_mountinfo_lossy};
 use crate::process::child_guard::ChildGuard;
 use crate::provider::ResolvedRestic;
 use crate::restic::exec::spawn_mount_process;
@@ -20,6 +20,7 @@ use std::io::Read;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -61,6 +62,7 @@ pub trait FuseMountDriver: Send + Sync {
         dest: &Destination,
         secret_store: &dyn SecretStore,
         mount_point: &Path,
+        shutdown_flag: &AtomicBool,
     ) -> Result<Box<dyn MountedHandle>, MountError>;
 }
 
@@ -130,56 +132,66 @@ fn unmount_point_with_fusermount(
 }
 
 fn unmount_child_and_cleanup(
-    mut child: ChildGuard,
+    child_slot: &mut Option<ChildGuard>,
     mount_point: &Path,
     fusermount_bin: &Path,
 ) -> Result<(), MountError> {
-    let child_pid = { child.lock().id() };
-    if let Some(pid) = pid_from_u32(child_pid) {
-        let _ = kill_process(pid, Signal::INT);
-    }
-
-    let deadline = Instant::now() + UNMOUNT_GRACE;
-    let mut exited = false;
-    while Instant::now() < deadline {
-        if matches!(child.lock().try_wait(), Ok(Some(_))) {
-            child.mark_waited();
-            exited = true;
-            break;
+    if let Some(child) = child_slot.as_mut() {
+        let child_pid = { child.lock().id() };
+        if let Some(pid) = pid_from_u32(child_pid) {
+            let _ = kill_process(pid, Signal::INT);
         }
-        thread::sleep(MOUNT_POLL_INTERVAL);
-    }
 
-    if !exited || is_mounted_in_proc(mount_point) {
-        let fusermount_ok = Command::new(fusermount_bin)
-            .arg("-u")
-            .arg(mount_point)
-            .status()
-            .is_ok_and(|s| s.success());
-        if !exited {
-            if let Some(pid) = pid_from_u32(child_pid) {
-                let _ = kill_process(pid, Signal::TERM);
+        let deadline = Instant::now() + UNMOUNT_GRACE;
+        let mut exited = false;
+        while Instant::now() < deadline {
+            if matches!(child.lock().try_wait(), Ok(Some(_))) {
+                child.mark_waited();
+                exited = true;
+                break;
             }
-            let term_deadline = Instant::now() + Duration::from_secs(2);
-            while Instant::now() < term_deadline {
-                if matches!(child.lock().try_wait(), Ok(Some(_))) {
-                    child.mark_waited();
-                    exited = true;
-                    break;
+            thread::sleep(MOUNT_POLL_INTERVAL);
+        }
+
+        if !exited || is_mounted_in_proc(mount_point) {
+            let fusermount_ok = Command::new(fusermount_bin)
+                .arg("-u")
+                .arg(mount_point)
+                .status()
+                .is_ok_and(|s| s.success());
+            if !exited {
+                if let Some(pid) = pid_from_u32(child_pid) {
+                    let _ = kill_process(pid, Signal::TERM);
                 }
-                thread::sleep(MOUNT_POLL_INTERVAL);
+                let term_deadline = Instant::now() + Duration::from_secs(2);
+                while Instant::now() < term_deadline {
+                    if matches!(child.lock().try_wait(), Ok(Some(_))) {
+                        child.mark_waited();
+                        exited = true;
+                        break;
+                    }
+                    thread::sleep(MOUNT_POLL_INTERVAL);
+                }
+            }
+            if !fusermount_ok && is_mounted_in_proc(mount_point) {
+                if exited {
+                    *child_slot = None;
+                }
+                return Err(MountError::Io(format!(
+                    "fusermount3 -u failed for {}",
+                    mount_point.display()
+                )));
             }
             if !exited {
-                let _ = child.lock().kill();
-                let _ = child.wait();
+                return Err(MountError::Io(format!(
+                    "restic mount did not exit cleanly for {}",
+                    mount_point.display()
+                )));
             }
         }
-        if !fusermount_ok && is_mounted_in_proc(mount_point) {
-            return Err(MountError::Io(format!(
-                "fusermount3 -u failed for {}",
-                mount_point.display()
-            )));
-        }
+        *child_slot = None;
+    } else {
+        return unmount_point_with_fusermount(mount_point, fusermount_bin);
     }
 
     match fs::remove_dir(mount_point) {
@@ -205,6 +217,7 @@ impl FuseMountDriver for SystemFuseMountDriver {
         dest: &Destination,
         secret_store: &dyn SecretStore,
         mount_point: &Path,
+        shutdown_flag: &AtomicBool,
     ) -> Result<Box<dyn MountedHandle>, MountError> {
         check_dev_fuse()?;
         let fusermount_bin = find_fusermount()?;
@@ -257,10 +270,11 @@ impl FuseMountDriver for SystemFuseMountDriver {
                 }));
             }
 
-            if Instant::now() >= deadline {
-                let _ = unmount_child_and_cleanup(child, mount_point, &fusermount_bin);
+            if shutdown_flag.load(Ordering::Acquire) || Instant::now() >= deadline {
+                let mut slot = Some(child);
+                let _ = unmount_child_and_cleanup(&mut slot, mount_point, &fusermount_bin);
                 return Err(MountError::Io(
-                    "timed out waiting for restic mount to become ready".into(),
+                    "timed out or stopped while waiting for restic mount".into(),
                 ));
             }
 
@@ -286,10 +300,7 @@ impl MountedHandle for SystemMountedHandle {
     }
 
     fn unmount(&mut self) -> Result<(), MountError> {
-        let Some(child) = self.child.take() else {
-            return unmount_point_with_fusermount(&self.mount_point, &self.fusermount_bin);
-        };
-        unmount_child_and_cleanup(child, &self.mount_point, &self.fusermount_bin)
+        unmount_child_and_cleanup(&mut self.child, &self.mount_point, &self.fusermount_bin)
     }
 }
 
@@ -320,13 +331,17 @@ fn find_fusermount() -> Result<PathBuf, MountError> {
     ))
 }
 
-fn is_mounted_in_proc(mount_point: &Path) -> bool {
-    let Ok(raw) = fs::read_to_string("/proc/self/mountinfo") else {
+fn is_mounted_in_proc_file(mountinfo_path: &Path, mount_point: &Path) -> bool {
+    let Ok(raw) = read_mountinfo_lossy(mountinfo_path) else {
         return false;
     };
     parse_mountinfo(&raw)
         .into_iter()
         .any(|entry| entry.mount_point == mount_point)
+}
+
+fn is_mounted_in_proc(mount_point: &Path) -> bool {
+    is_mounted_in_proc_file(Path::new("/proc/self/mountinfo"), mount_point)
 }
 
 fn unusable(path: &Path, why: &str) -> MountError {

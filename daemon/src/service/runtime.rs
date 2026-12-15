@@ -95,6 +95,7 @@ pub fn run_daemon(config: &DaemonRunConfig) -> Result<DaemonOutcome, String> {
     // background and publishes its result, which updates the open menu.
     let about_to_show_hook: Arc<dyn Fn() -> Option<KesticTrayState> + Send + Sync> =
         Arc::new(move || {
+            super::restore::mount::reap_dead_mounts(&core_for_about);
             trigger_background_availability_probe(Arc::clone(&core_for_about));
             Some(core_for_about.lock_unpoisoned().build_state_and_tray().1)
         });
@@ -247,6 +248,7 @@ fn run_daemon_event_loop(ctx: DaemonLoopContext<'_>) -> LoopExit {
 
         if state.last_sched_tick.elapsed() >= Duration::from_secs(1) {
             state.last_sched_tick = Instant::now();
+            super::restore::mount::reap_dead_mounts(core);
             prune_expired_offers_locked(core);
             if config.enable_scheduler {
                 tick_scheduler_async(core);
