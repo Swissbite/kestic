@@ -510,10 +510,9 @@ impl qobject::KesticApp {
                                 .as_ref()
                                 .map_or_default(|s| s.active_mounts.clone())
                         };
-                        let banner_open_path =
-                            resolve_open_path(Path::new(&dto.mount_point), None)
-                                .to_string_lossy()
-                                .into_owned();
+                        let banner_open_path = resolve_open_path(Path::new(&dto.mount_point), None)
+                            .to_string_lossy()
+                            .into_owned();
                         if let Some(existing) = mounts
                             .iter_mut()
                             .find(|m| m.destination_id == dto.destination_id)
