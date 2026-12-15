@@ -14,7 +14,6 @@ use common::run_isolated_test;
 use kestic_core::model::{RunConditions, RunStatus};
 use kestic_core::mount::{FakeMountInspector, FakeMountState, MountInspector};
 use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
-use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
