@@ -4,9 +4,19 @@
 //! A restic wrapper for the key flows (create, renew, remove a recovery key) that logs each call
 //! to `calls.log` and fails single steps on marker files.
 
+use super::m3::{assert_dbus_error_name, dbus_error_kind};
 use kestic_core::restic::quote_shell;
 use kestic_test_support::tools::write_executable;
 use std::path::{Path, PathBuf};
+
+/// The `KeyFlowCode` carried by a `net.daester.Kestic.Error.KeyFlowFailed` D-Bus reply.
+pub fn key_flow_code(err: &zbus::Error) -> String {
+    assert_dbus_error_name(err, "net.daester.Kestic.Error.KeyFlowFailed");
+    match err {
+        zbus::Error::MethodError(_, Some(message), _) => message.clone(),
+        other => panic!("no message: {}", dbus_error_kind(other)),
+    }
+}
 
 /// A restic wrapper that logs the arguments of every call and fails on marker files:
 /// `fail-add` (`key add`, before storing), `fail-proof` (every `snapshots` with a password

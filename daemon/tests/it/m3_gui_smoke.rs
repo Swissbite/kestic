@@ -17,7 +17,7 @@ use common::revision::UpdateNow;
 
 use common::m3::{
     FakeSetup, M3Rig, StdFakes, backup_summary, connect_local_repo, connect_rest_repo,
-    latest_variant, wait_for_state,
+    latest_variant, no_run_conditions as no_conditions, wait_for_state,
 };
 use common::{find_kestic_binary, run_isolated_test};
 use kestic_core::clock::FakeClock;
@@ -102,14 +102,6 @@ fn make_source(root: &Path, name: &str) -> PathBuf {
     fs::create_dir_all(&dir).expect("mkdir source");
     fs::write(dir.join("note.txt"), name.as_bytes()).expect("write source file");
     dir
-}
-
-fn no_conditions() -> RunConditions {
-    RunConditions {
-        require_ac_power: false,
-        require_network: false,
-        ..RunConditions::default()
-    }
 }
 
 fn smoke_artifact(name: &str, layout: &str, lang: &str) -> String {

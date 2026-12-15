@@ -9,9 +9,11 @@
 
 use crate::common;
 
-use common::m3::{M3Rig, StdFakes, backup_summary, latest_variant, wait_for_state};
+use common::m3::{
+    M3Rig, StdFakes, backup_summary, latest_variant, no_run_conditions, wait_for_state,
+};
 use common::run_isolated_test;
-use kestic_core::model::{Backup, RunConditions, RunStatus};
+use kestic_core::model::{Backup, RunStatus};
 use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
 use kestic_test_support::workspace::{files_with_ext, workspace_root};
 use std::collections::BTreeSet;
@@ -40,11 +42,7 @@ fn start(root: &Path) -> Rig {
 }
 
 fn no_conditions(b: &mut Backup) {
-    b.run_conditions = RunConditions {
-        require_ac_power: false,
-        require_network: false,
-        ..RunConditions::default()
-    };
+    b.run_conditions = no_run_conditions();
 }
 
 /// Waits until the last run of `backup` ended with `status`.

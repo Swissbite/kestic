@@ -5,7 +5,6 @@ import QtQuick
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import net.daester.kestic 1.0
-import "../shared"
 
 ColumnLayout {
     id: mountBannerRoot
@@ -35,11 +34,10 @@ ColumnLayout {
     }
 
     Repeater {
-        model: {
-            var raw = mountBannerRoot.appBackend.active_mounts_json;
-            if (!raw || raw === "") return [];
-            try { return JSON.parse(raw); } catch (e) { return []; }
-        }
+        model: mountBannerRoot.rootWindow.parseJsonOr(
+            mountBannerRoot.appBackend.active_mounts_json,
+            []
+        )
         delegate: LiteralMessage {
             required property var modelData
             required property int index

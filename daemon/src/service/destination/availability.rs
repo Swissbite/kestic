@@ -12,6 +12,7 @@ use crate::service::state::{
     refresh_restic_probe_unlocked,
 };
 use kestic_core::backup::BackupRunError;
+use kestic_core::clock::Clock;
 use kestic_core::destination::{
     DEFAULT_CONNECT_TIMEOUT, preflight_availability_with_restic, preflight_check_destination,
     reachability,
@@ -62,7 +63,10 @@ impl DaemonCore {
     }
 
     /// Refreshes availability if `force == true` or > 60 s elapsed since last check.
-    pub fn refresh_availability_if_needed(&mut self, force: bool) -> AvailabilitySnapshotDto {
+    pub(in crate::service) fn refresh_availability_if_needed(
+        &mut self,
+        force: bool,
+    ) -> AvailabilitySnapshotDto {
         let now = self.clock.now_utc();
         let should_run = self.probes.availability_refresh_due(now, force);
 
@@ -276,6 +280,18 @@ fn destination_in_use(core: &DaemonCore, dest_id: &DestinationId) -> bool {
     core.claims.destination_in_use(dest_id)
 }
 
+struct AvailabilityRefreshPlan {
+    destinations: Vec<Destination>,
+    backups: Vec<Backup>,
+    mount_inspector: Arc<dyn MountInspector>,
+    clock: Arc<dyn Clock>,
+    deps: ResticDeps,
+    busy: HashSet<DestinationId>,
+    prev_checked: std::collections::HashMap<DestinationId, u64>,
+    sync_gen: u64,
+    restic_gen: u64,
+}
+
 /// Refreshes the availability of all destinations and sources. The destinations only restic can
 /// reach (up to 15 s each) are checked afterwards in the background by
 /// [`spawn_restic_availability_checks`], so no caller waits for them.
@@ -283,39 +299,23 @@ pub(crate) fn refresh_availability_unlocked(
     shared: &Arc<Mutex<DaemonCore>>,
     force: bool,
 ) -> AvailabilitySnapshotDto {
-    let (
-        should_run,
-        destinations,
-        backups,
-        mount_inspector,
-        clock,
-        current_snapshot,
-        deps,
-        busy,
-        prev_checked,
-        sync_gen,
-        restic_gen,
-    ) = {
+    let plan = {
         let mut guard = shared.lock_unpoisoned();
         let now = guard.clock.now_utc();
-        let should_run = guard.probes.availability_refresh_due(now, force);
-        let (sync_gen, restic_gen) = if should_run {
-            guard.probes.sync_availability_generation += 1;
-            let has_restic = guard
-                .config
-                .destinations
-                .iter()
-                .any(|d| d.kind.needs_restic_preflight());
-            if has_restic {
-                guard.probes.restic_availability_generation += 1;
-            }
-            (
-                guard.probes.sync_availability_generation,
-                guard.probes.restic_availability_generation,
-            )
-        } else {
-            (0, 0)
-        };
+        if !guard.probes.availability_refresh_due(now, force) {
+            return guard.current_availability_snapshot();
+        }
+        guard.probes.sync_availability_generation += 1;
+        let has_restic = guard
+            .config
+            .destinations
+            .iter()
+            .any(|d| d.kind.needs_restic_preflight());
+        if has_restic {
+            guard.probes.restic_availability_generation += 1;
+        }
+        let sync_gen = guard.probes.sync_availability_generation;
+        let restic_gen = guard.probes.restic_availability_generation;
         let busy: HashSet<DestinationId> = guard
             .config
             .destinations
@@ -329,24 +329,30 @@ pub(crate) fn refresh_availability_unlocked(
             .iter()
             .map(|d| (d.id.clone(), guard.probes.dest_availability_seq(&d.id)))
             .collect();
-        (
-            should_run,
-            guard.config.destinations.clone(),
-            guard.config.backups.clone(),
-            Arc::clone(&guard.mount_inspector),
-            Arc::clone(&guard.clock),
-            guard.current_availability_snapshot(),
-            guard.restic_deps(),
+        AvailabilityRefreshPlan {
+            destinations: guard.config.destinations.clone(),
+            backups: guard.config.backups.clone(),
+            mount_inspector: Arc::clone(&guard.mount_inspector),
+            clock: Arc::clone(&guard.clock),
+            deps: guard.restic_deps(),
             busy,
             prev_checked,
             sync_gen,
             restic_gen,
-        )
+        }
     };
 
-    if !should_run {
-        return current_snapshot;
-    }
+    let AvailabilityRefreshPlan {
+        destinations,
+        backups,
+        mount_inspector,
+        clock,
+        deps,
+        busy,
+        prev_checked,
+        sync_gen,
+        restic_gen,
+    } = plan;
     // A system restic updated meanwhile may now be recent enough (or an app-managed one gone).
     refresh_restic_probe_unlocked(shared);
 

@@ -10,12 +10,12 @@ use crate::backup::summary_texts::format_pause_line;
 use crate::daemon_client::initialize_and_sync;
 use crate::daemon_events::{attach_gui_thread, request_refresh, start_daemon_in_background};
 use crate::i18n::{daemon_unavailable_text, i18n};
-use crate::overview::announcements::Announcement;
+use crate::overview::announcements::{Announcement, RunAnnouncer};
 use crate::overview::overall_text::{
     back_up_all_hint, localized_blocking_message, overall_headline, overall_subtitle,
 };
 use crate::settings::restic_install_view::onboarding_restic_version_message;
-use crate::settings::restic_section_view::restic_section_view;
+use crate::settings::restic_section_view::{PendingSwitch, restic_section_view};
 use crate::state_cache::{BlockedAction, DetailRequest, lookup_backup_summary, shared_state};
 use crate::status_texts::{
     format_overall_visual, localized_condition_override_message, localized_manual_block_message,
@@ -33,6 +33,134 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Counts the calls of `window_active`, so a queued call knows whether a newer one came.
 static WINDOW_GENERATION: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Default)]
+pub struct KesticAppRust {
+    /// Runs of each backup in the last state, to announce what changed.
+    pub(super) run_announcer: RunAnnouncer,
+    pub(super) has_config_file: bool,
+    pub(super) expert_mode: bool,
+    pub(super) daemon_version: QString,
+    pub(super) daemon_build_commit: QString,
+    pub(super) daemon_reachable: bool,
+    pub(super) state_loading: bool,
+    pub(super) restic_valid: bool,
+    pub(super) restic_version: QString,
+    pub(super) restic_binary_path: QString,
+    pub(super) restic_provider_kind: QString,
+    pub(super) restic_source_text: QString,
+    pub(super) restic_version_text: QString,
+    pub(super) restic_program_text: QString,
+    pub(super) restic_available_text: QString,
+    pub(super) restic_problem_text: QString,
+    pub(super) restic_problem_detail: QString,
+    pub(super) restic_explain_minimum: bool,
+    pub(super) onboarding_restic_message: QString,
+    pub(super) restic_offer_switch: bool,
+    pub(super) restic_offer_remove: bool,
+    pub(super) restic_uses_app_managed: bool,
+    pub(super) restic_app_managed_installed: bool,
+    /// Why the last switch or removal in the restic section failed.
+    pub(super) restic_action_error: QString,
+    pub(super) restic_offer_download: bool,
+    pub(super) restic_offer_update: bool,
+    pub(super) restic_offer_enabled: bool,
+    /// `""` before the first installation of this session, else the state of the last one.
+    pub(super) restic_install_state: QString,
+    pub(super) restic_install_phase_text: QString,
+    pub(super) restic_install_progress: f64,
+    pub(super) restic_install_cancellable: bool,
+    pub(super) restic_install_result: QString,
+    pub(super) restic_install_error: QString,
+    pub(super) restic_install_error_detail: QString,
+    /// `install_id` of the last installation started from this GUI.
+    pub(super) restic_install_id: String,
+    /// The switch to «Managed by Kestic» that waits for the installation the source dialog
+    /// started.
+    pub(super) restic_switch_after_install: PendingSwitch,
+    /// An installation was asked for and its id has not arrived yet.
+    pub(super) restic_install_starting: bool,
+    /// A status of the installation was asked for and has not arrived yet.
+    pub(super) restic_install_polling: bool,
+    pub(super) blocking_kind: QString,
+    pub(super) blocking_message: QString,
+    pub(super) overall_headline: QString,
+    pub(super) overall_subtitle: QString,
+    pub(super) overall_icon: QString,
+    pub(super) overall_color_kind: QString,
+    pub(super) backups_have_attention: bool,
+    pub(super) destinations_have_attention: bool,
+    pub(super) has_unreachable_destination: bool,
+    pub(super) backups_count: i32,
+    pub(super) back_up_all_hint: QString,
+    pub(super) manual_run_blocked_message: QString,
+    pub(super) connection_test_ok: bool,
+    pub(super) connection_test_message: QString,
+    pub(super) connection_test_error_kind: QString,
+    pub(super) connection_test_note: QString,
+    /// `HostKeyDto` as JSON when the last connection test reported `unknown_host_key`, else
+    /// empty.
+    pub(super) connection_test_host_key: QString,
+    pub(super) connection_test_detected_mode: QString,
+    pub(super) selected_run_id: QString,
+    pub(super) selected_run_title: QString,
+    pub(super) selected_run_status_line: QString,
+    pub(super) selected_run_subtitle: QString,
+    pub(super) selected_run_status_icon: QString,
+    pub(super) selected_run_status_color: QString,
+    pub(super) selected_run_result_summary: QString,
+    pub(super) selected_run_error_summary: QString,
+    pub(super) selected_run_error_kind: QString,
+    pub(super) selected_run_error_action: QString,
+    pub(super) selected_run_error_raw: QString,
+    pub(super) selected_run_unreadable_json: QString,
+    /// Rows of the clean-up table of a maintenance run (`prune --json`), as JSON.
+    pub(super) selected_run_clean_up_json: QString,
+    pub(super) selected_run_commands_json: QString,
+    pub(super) selected_run_transparent_command: QString,
+    pub(super) selected_run_log_path: QString,
+    pub(super) selected_run_backup_id: QString,
+    pub(super) last_action_error: QString,
+    pub(super) active_mount_count: i32,
+    pub(super) active_mounts_json: QString,
+    pub(super) mount_busy: bool,
+    pub(super) mount_error_text: QString,
+    pub(super) mount_just_succeeded: bool,
+    pub(super) show_about_on_start: bool,
+    pub(super) show_restore_on_start: bool,
+    pub(super) show_run_on_start: QString,
+    pub(super) show_run_fix_on_start: bool,
+    pub(super) show_backup_on_start: QString,
+    pub(super) quit_has_running_run: bool,
+    pub(super) quit_running_backup_name: QString,
+    pub(super) dry_run_error: QString,
+    pub(super) dry_run_error_kind: QString,
+    pub(super) retention_preview_error: QString,
+    pub(super) retention_preview_error_kind: QString,
+    pub(super) delete_preview_error: QString,
+    pub(super) delete_preview_error_kind: QString,
+    pub(super) foreign_cleanup_preview_error: QString,
+    pub(super) foreign_cleanup_preview_error_kind: QString,
+    pub(super) global_paused: bool,
+    pub(super) global_paused_line: QString,
+    pub(super) default_overdue_threshold: i32,
+    pub(super) manual_only_hint_days: i32,
+    pub(super) notif_on_error: bool,
+    pub(super) notif_on_warning: bool,
+    pub(super) notif_on_overdue: bool,
+    pub(super) notif_on_maintenance_failed: bool,
+    pub(super) notif_on_restic_update: bool,
+    pub(super) start_all_skipped_message: QString,
+    pub(super) condition_override_backup_id: QString,
+    pub(super) condition_override_backup_name: QString,
+    pub(super) condition_override_message: QString,
+    pub(super) maintenance_preview_loading: bool,
+    pub(super) restore_overview_loading: bool,
+    pub(super) restore_snapshots_loading: bool,
+    pub(super) restore_snapshots_backup_id: QString,
+    pub(super) restore_snapshots_error: QString,
+    pub(super) restore_snapshots_error_kind: QString,
+}
 
 impl qobject::KesticApp {
     pub(super) fn initialize(mut self: Pin<&mut Self>) {
@@ -156,7 +284,38 @@ impl qobject::KesticApp {
         }
     }
 
-    fn handle_pending_blocked(mut self: Pin<&mut Self>, backup_id: &str, reason: BlockedReason) {
+    pub(super) fn report_manual_run_blocked(
+        mut self: Pin<&mut Self>,
+        backup_id: &str,
+        backup_name: &str,
+        unmet_text: Option<&str>,
+        reason: BlockedReason,
+    ) {
+        if reason == BlockedReason::ConditionNotMet {
+            let msg = localized_condition_override_message(backup_name, unmet_text);
+            self.as_mut()
+                .set_condition_override_backup_id(QString::from(backup_id));
+            self.as_mut()
+                .set_condition_override_backup_name(QString::from(backup_name));
+            self.as_mut()
+                .set_condition_override_message(QString::from(&msg));
+            self.as_mut().condition_override_requested(
+                QString::from(backup_id),
+                QString::from(backup_name),
+                QString::from(&msg),
+            );
+        } else {
+            let msg = localized_manual_block_message(backup_name, reason);
+            self.as_mut()
+                .set_manual_run_blocked_message(QString::from(&msg));
+            self.as_mut().announce(&Announcement {
+                message: msg,
+                assertive: true,
+            });
+        }
+    }
+
+    fn handle_pending_blocked(self: Pin<&mut Self>, backup_id: &str, reason: BlockedReason) {
         let (backup_name, unmet_text) = {
             let guard = shared_state().lock_unpoisoned();
             guard
@@ -168,28 +327,7 @@ impl qobject::KesticApp {
                     |b| (b.backup.name.clone(), localized_unmet_conditions(b)),
                 )
         };
-        if reason == BlockedReason::ConditionNotMet {
-            let msg = localized_condition_override_message(&backup_name, unmet_text.as_deref());
-            self.as_mut()
-                .set_condition_override_backup_id(QString::from(backup_id));
-            self.as_mut()
-                .set_condition_override_backup_name(QString::from(&backup_name));
-            self.as_mut()
-                .set_condition_override_message(QString::from(&msg));
-            self.as_mut().condition_override_requested(
-                QString::from(backup_id),
-                QString::from(&backup_name),
-                QString::from(&msg),
-            );
-        } else {
-            let msg = localized_manual_block_message(&backup_name, reason);
-            self.as_mut()
-                .set_manual_run_blocked_message(QString::from(&msg));
-            self.as_mut().announce(&Announcement {
-                message: msg,
-                assertive: true,
-            });
-        }
+        self.report_manual_run_blocked(backup_id, &backup_name, unmet_text.as_deref(), reason);
     }
 
     fn apply_unreachable_state(mut self: Pin<&mut Self>) {
@@ -243,11 +381,10 @@ impl qobject::KesticApp {
         self.as_mut().set_notif_on_warning(true);
         self.as_mut().set_notif_on_overdue(true);
         self.as_mut().set_notif_on_maintenance_failed(true);
-        self.as_mut().set_notif_on_restic_update(false);
+        self.as_mut().rust_mut().notif_on_restic_update = false;
         self.as_mut().set_restic_offer_switch(false);
         self.as_mut().set_restic_offer_remove(false);
         self.as_mut().apply_active_mounts(&[]);
-        self.as_mut().set_mount_just_succeeded(false);
         self.as_mut().update_restic_offer();
         self.as_mut().models_updated();
     }
@@ -274,7 +411,7 @@ impl qobject::KesticApp {
         self.announcement_requested(QString::from(&announcement.message), announcement.assertive);
     }
 
-    fn apply_active_mounts(
+    pub(super) fn apply_active_mounts(
         mut self: Pin<&mut Self>,
         mounts: &[kestic_daemon::dbus_api::ActiveMountDto],
     ) {
@@ -425,8 +562,8 @@ impl qobject::KesticApp {
             .set_notif_on_overdue(state.config.notifications.on_overdue);
         self.as_mut()
             .set_notif_on_maintenance_failed(state.config.notifications.on_maintenance_failed);
-        self.as_mut()
-            .set_notif_on_restic_update(state.config.notifications.on_restic_update);
+        self.as_mut().rust_mut().notif_on_restic_update =
+            state.config.notifications.on_restic_update;
 
         self.as_mut().models_updated();
     }

@@ -6,7 +6,7 @@
 //! M6-S36: the smoke harness sends its input through Qt Test, not through private Qt symbols, and
 //! only the test-harness build adds Qt Test.
 
-use kestic_test_support::workspace::workspace_root;
+use kestic_test_support::workspace::{files_with_ext, workspace_root};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -14,26 +14,16 @@ const SOURCE_EXTENSIONS: [&str; 7] = ["cpp", "cc", "cxx", "h", "hh", "hpp", "rs"
 
 /// Every source file below `gui/src`, with its text.
 fn gui_sources() -> Vec<(PathBuf, String)> {
+    let root = workspace_root().join("gui/src");
     let mut out = Vec::new();
-    collect(&workspace_root().join("gui/src"), &mut out);
-    assert!(out.len() > 10, "precondition: the sources are found");
-    out
-}
-
-fn collect(dir: &Path, out: &mut Vec<(PathBuf, String)>) {
-    for entry in fs::read_dir(dir).expect("read dir").map_while(Result::ok) {
-        let path = entry.path();
-        if path.is_dir() {
-            collect(&path, out);
-        } else if path
-            .extension()
-            .and_then(|e| e.to_str())
-            .is_some_and(|e| SOURCE_EXTENSIONS.contains(&e))
-        {
+    for ext in SOURCE_EXTENSIONS {
+        for path in files_with_ext(&root, ext) {
             let text = fs::read_to_string(&path).expect("read source");
             out.push((path, text));
         }
     }
+    assert!(out.len() > 10, "precondition: the sources are found");
+    out
 }
 
 /// `line` without a `//` comment and without `/* … */` comments that start and end on it.

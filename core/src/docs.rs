@@ -23,13 +23,6 @@ pub struct DocTarget {
     pub anchor: Option<&'static str>,
 }
 
-/// Resolves `target` against the default installed offline HTML directory, falling back to the
-/// online handbook URL.
-#[must_use]
-pub fn resolve_doc_url(target: DocTarget) -> String {
-    resolve_doc_url_with_root(target, Path::new(OFFLINE_DOCS_DIR))
-}
-
 fn encode_file_url(path: &Path) -> String {
     let abs = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let raw = abs.to_string_lossy();

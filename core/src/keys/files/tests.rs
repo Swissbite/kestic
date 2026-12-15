@@ -3,7 +3,7 @@
 
 use super::*;
 use kestic_test_support::password::strong_password;
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{MetadataExt, symlink};
 
 /// A fresh directory standing in for `$XDG_RUNTIME_DIR` (mode 0700).
 fn runtime_dir() -> tempfile::TempDir {

@@ -6,6 +6,7 @@
 use crate::dbus_api::{BackupDryRunStatusDto, PreviewStatusDto, RetentionPreviewStatusDto};
 use crate::service::error::{
     KesticServiceErr, backup_run_error_kind, map_backup_run_err, parse_backup_id,
+    service_error_kind,
 };
 use crate::service::state::{
     DaemonCore, ResticDeps, probe_for_run, resolve_restic_recording_probe,
@@ -24,6 +25,33 @@ use kestic_i18n::codes::ErrorKind;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::thread;
+use time::Duration;
+
+/// How long a completed consumable preview (`delete_previews` / `foreign_cleanup_previews`) stays
+/// valid before expiring.
+pub(in crate::service) const CONSUMABLE_PREVIEW_TTL: Duration = Duration::minutes(10);
+
+/// Runs a consumable preview body under a read lease of [`ResticBinaryGate`], resolving restic
+/// and normalizing failures to `(cancelled, ErrorKind, detail)`.
+pub(in crate::service) fn run_consumable_preview<T>(
+    shared: &Arc<Mutex<DaemonCore>>,
+    deps: &ResticDeps,
+    cancel: &CancelHandle,
+    work: impl FnOnce(&ResticRuntime<'_>) -> Result<T, BackupRunError>,
+) -> Result<T, (bool, ErrorKind, String)> {
+    let mut run_lease = ResticBinaryGate::global().read();
+    match resolve_restic_recording_probe(shared, deps) {
+        Ok(resolved) => {
+            run_lease.bind(&resolved.binary);
+            let runtime = deps.runtime(&resolved);
+            work(&runtime).map_err(|err| {
+                let cancelled = cancel.is_cancelled() || matches!(err, BackupRunError::Cancelled);
+                (cancelled, backup_run_error_kind(&err), err.to_string())
+            })
+        }
+        Err(err) => Err((false, service_error_kind(&err), err.to_string())),
+    }
+}
 
 /// State of an asynchronous preview.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

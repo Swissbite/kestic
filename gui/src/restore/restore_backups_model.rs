@@ -5,7 +5,6 @@
 //! backup?») with the number of snapshots on their destination.
 
 use crate::backend::restore::restore_cache;
-use crate::i18n::tr;
 use crate::models::qobject;
 use crate::shared::rows::{id_at, row_of};
 use crate::state_cache::shared_state;
@@ -14,7 +13,6 @@ use cxx_qt::CxxQtType;
 use cxx_qt_lib::{QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant};
 use kestic_core::sync::LockUnpoisoned;
 use kestic_daemon::dbus_api::DestinationSnapshotsDto;
-use kestic_i18n::codes::ErrorKind;
 
 model_row!(RestoreBackupRow {
     backup_id: String => "backupId",
@@ -29,10 +27,7 @@ pub struct RestoreBackupsModelRust {
 
 /// Why the snapshots of a destination could not be listed; `None` when they were.
 pub(super) fn destination_error_text(dto: &DestinationSnapshotsDto) -> Option<String> {
-    match dto.error_kind? {
-        ErrorKind::Unknown => Some(dto.error_detail.clone().unwrap_or_default()),
-        kind => Some(tr(&kind.message(None, false))),
-    }
+    crate::status_texts::listing_error_text(dto.error_kind, dto.error_detail.as_deref())
 }
 
 /// Second line of a backup in the restore area: its number of snapshots, «loading», the

@@ -3,7 +3,9 @@
 
 //! Integration tests for Issue #547 (Part 1): Opt-in untagged/custom-tag destination retention.
 
-use crate::common::m3::{M3Rig, StdFakes, latest_variant, wait_for_state};
+use crate::common::m3::{
+    M3Rig, StdFakes, latest_variant, wait_for_run_finished as wait_run_finished,
+};
 use crate::common::run_isolated_test;
 use kestic_core::model::{RunStatus, UntaggedRetentionConfig};
 use kestic_core::retention::{KeepCount, RetentionPolicy};
@@ -19,16 +21,7 @@ const START: OffsetDateTime = datetime!(2026-12-10 09:00:00 UTC);
 const TIMEOUT: Duration = Duration::from_secs(90);
 
 fn wait_for_run_finished(client: &KesticClient, run_id: &str) -> kestic_core::model::Run {
-    let st = wait_for_state(client, TIMEOUT, "run finished", |s| {
-        s.recent_runs
-            .iter()
-            .find(|r| r.id().as_str() == run_id)
-            .is_some_and(|r| !matches!(r.status(), RunStatus::Pending | RunStatus::Running))
-    });
-    st.recent_runs
-        .into_iter()
-        .find(|r| r.id().as_str() == run_id)
-        .expect("run present")
+    wait_run_finished(client, run_id, TIMEOUT)
 }
 
 fn create_untagged_snapshot(

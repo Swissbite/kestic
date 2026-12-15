@@ -6,9 +6,9 @@
 //! M6-S33: the GUI calls the daemon only through the client generated with `#[proxy]`, never
 //! by a method name as text (`AC-M6-33-2` (b)).
 
-use kestic_test_support::workspace::workspace_root;
+use kestic_test_support::workspace::{files_with_ext, workspace_root};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 /// Calls that name the D-Bus method as text, in source without whitespace.
 const TEXTUAL_CALLS: [&str; 10] = [
@@ -23,17 +23,6 @@ const TEXTUAL_CALLS: [&str; 10] = [
     "Proxy::new_owned(",
     "Proxy::builder(",
 ];
-
-fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
-    for entry in fs::read_dir(dir).unwrap_or_else(|e| panic!("read_dir {}: {e}", dir.display())) {
-        let path = entry.expect("dir entry").path();
-        if path.is_dir() {
-            rust_files(&path, out);
-        } else if path.extension().is_some_and(|ext| ext == "rs") {
-            out.push(path);
-        }
-    }
-}
 
 /// Source text without comment lines and without any whitespace, so a call split over lines
 /// is found as well.
@@ -65,9 +54,8 @@ fn contains_call(source: &str, pattern: &str) -> bool {
 #[test]
 fn ac_m6_33_2b_daemon_calls_go_through_generated_proxy() {
     let root = workspace_root();
-    let mut files = Vec::new();
-    rust_files(&root.join("gui/src"), &mut files);
-    rust_files(&root.join("daemon/src/dbus_api"), &mut files);
+    let mut files = files_with_ext(&root.join("gui/src"), "rs");
+    files.extend(files_with_ext(&root.join("daemon/src/dbus_api"), "rs"));
     let mut offenders = Vec::new();
     for file in &files {
         let source = compact(&fs::read_to_string(file).expect("read source"));
@@ -147,8 +135,7 @@ const DAEMON_MODULES: [&str; 3] = [
 #[test]
 fn ac_m6_33_1_gui_reaches_the_daemon_only_off_the_qt_thread() {
     let root = workspace_root();
-    let mut files = Vec::new();
-    rust_files(&root.join("gui/src"), &mut files);
+    let files = files_with_ext(&root.join("gui/src"), "rs");
     let mut found = Vec::new();
     for file in &files {
         let rel = file

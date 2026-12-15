@@ -81,6 +81,25 @@ pub enum DestinationError {
 }
 
 impl DestinationError {
+    /// Restic failure classification behind a destination error, if it carries one.
+    pub fn failure_kind(&self) -> Option<ResticFailureKind> {
+        match self {
+            Self::Unreachable(_) | Self::NotResponding(_) => {
+                Some(ResticFailureKind::DestinationUnreachable)
+            }
+            Self::AuthFailed(_) | Self::SshKeyRejected(_) => {
+                Some(ResticFailureKind::BackendAuthFailed)
+            }
+            Self::WrongPassword => Some(ResticFailureKind::WrongPassword),
+            Self::HostKeyUnknown(_) => Some(ResticFailureKind::HostKeyUnknown),
+            Self::HostKeyChanged(_) => Some(ResticFailureKind::HostKeyChanged),
+            Self::UntrustedTls(_) => Some(ResticFailureKind::CertificateUntrusted),
+            Self::RepositoryMissing(_) => Some(ResticFailureKind::RepositoryMissing),
+            Self::CommandFailed { kind, .. } => Some(kind.clone()),
+            _ => None,
+        }
+    }
+
     /// Whether an SFTP server answered with a host key that is unknown or changed: it is
     /// reachable, but restic must not connect to it.
     fn is_host_key_problem(&self) -> bool {

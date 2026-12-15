@@ -109,36 +109,26 @@ fn read_udev_fs_identity(major_minor: &str) -> Option<(String, Option<String>)> 
     uuid.map(|u| (u, label))
 }
 
+fn find_symlink_for_device(dir: &Path, target: &Path) -> Option<String> {
+    let entries = fs::read_dir(dir).ok()?;
+    for entry in entries.flatten() {
+        if let Ok(resolved) = fs::canonicalize(entry.path())
+            && resolved == target
+        {
+            return Some(entry.file_name().to_string_lossy().into_owned());
+        }
+    }
+    None
+}
+
 fn read_dev_disk_by_uuid(mount_source: &str) -> Option<(String, Option<String>)> {
     if !mount_source.starts_with("/dev/") {
         return None;
     }
     let target = fs::canonicalize(mount_source).ok()?;
-    let by_uuid = Path::new("/dev/disk/by-uuid");
-    let entries = fs::read_dir(by_uuid).ok()?;
-    let mut found_uuid = None;
-    for entry in entries.flatten() {
-        if let Ok(resolved) = fs::canonicalize(entry.path())
-            && resolved == target
-        {
-            found_uuid = Some(entry.file_name().to_string_lossy().into_owned());
-            break;
-        }
-    }
-    let uuid = found_uuid?;
-
-    let mut found_label = None;
-    if let Ok(label_entries) = fs::read_dir("/dev/disk/by-label") {
-        for entry in label_entries.flatten() {
-            if let Ok(resolved) = fs::canonicalize(entry.path())
-                && resolved == target
-            {
-                found_label = Some(entry.file_name().to_string_lossy().into_owned());
-                break;
-            }
-        }
-    }
-    Some((uuid, found_label))
+    let uuid = find_symlink_for_device(Path::new("/dev/disk/by-uuid"), &target)?;
+    let label = find_symlink_for_device(Path::new("/dev/disk/by-label"), &target);
+    Some((uuid, label))
 }
 
 /// Configurable thread-safe fake [`MountInspector`] for unit and D-Bus integration tests.
@@ -296,7 +286,7 @@ pub fn mounts_below_source(
     let source = fs::canonicalize(source).unwrap_or_else(|_| normalize_lexical_path(source));
     let entries = parse_mountinfo(mountinfo);
     let mut skipped_ancestors: Vec<PathBuf> = Vec::new();
-    mounts_below_resolved(&source, mountinfo)
+    mounts_below_entries(&source, &entries)
         .into_iter()
         .map(|point| {
             let blocked_by_ancestor = skipped_ancestors
@@ -330,16 +320,20 @@ fn same_device_with_mountinfo(source: &Path, point: &Path, entries: &[MountEntry
     same_device(source, point)
 }
 
-/// Mount points strictly below `resolved_root` in `mountinfo`, sorted and deduplicated.
-pub(crate) fn mounts_below_resolved(resolved_root: &Path, mountinfo: &str) -> Vec<PathBuf> {
-    let mut points: Vec<PathBuf> = parse_mountinfo(mountinfo)
-        .into_iter()
+fn mounts_below_entries(resolved_root: &Path, entries: &[MountEntry]) -> Vec<PathBuf> {
+    let mut points: Vec<PathBuf> = entries
+        .iter()
         .map(|entry| normalize_lexical_path(&entry.mount_point))
         .filter(|point| *point != resolved_root && point.starts_with(resolved_root))
         .collect();
     points.sort();
     points.dedup();
     points
+}
+
+/// Mount points strictly below `resolved_root` in `mountinfo`, sorted and deduplicated.
+pub(crate) fn mounts_below_resolved(resolved_root: &Path, mountinfo: &str) -> Vec<PathBuf> {
+    mounts_below_entries(resolved_root, &parse_mountinfo(mountinfo))
 }
 
 /// Whether `a` and `b` are on one device; `false` if either cannot be read.

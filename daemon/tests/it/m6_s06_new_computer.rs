@@ -12,10 +12,11 @@
 use crate::common;
 
 use common::VersionDependent;
+use common::key_flow::key_flow_code as zbus_key_flow_code;
 use common::m3::{
     LockableSecretStore, M3Daemon, M3DaemonOpts, M3Rig, ResticVariant, TickClock, add_local_backup,
     assert_dbus_error_name, dbus_error_kind, latest_variant, restic_repo_cmd, restic_variants_all,
-    spawn_m3_daemon,
+    spawn_m3_daemon, wait_run_status,
 };
 use common::m4::small_tree;
 use common::revision::UpdateNow;
@@ -32,8 +33,8 @@ use kestic_core::model::{
 use kestic_core::restic::quote_shell;
 use kestic_core::secrets::{SecretError, SecretKind, SecretStore, SecretValue};
 use kestic_daemon::dbus_api::{
-    BackendSecrets, KESTIC_OBJECT_PATH, KesticClient, KesticDbusError, KitActivation,
-    RestoreOverwrite, RestoreRequest, RestoreTarget,
+    BackendSecrets, KESTIC_OBJECT_PATH, KesticClient, KitActivation, RestoreOverwrite,
+    RestoreRequest, RestoreTarget,
 };
 use kestic_i18n::codes::{DestinationUpdateOutcome, KeyRole, ServiceErrorCode};
 use kestic_test_support::config::load_config as load_test_config;
@@ -274,13 +275,6 @@ fn local_dest(name: &str, repo: &Path) -> Destination {
     .expect("local dest")
 }
 
-fn key_flow_code(err: &KesticDbusError) -> String {
-    match err {
-        KesticDbusError::KeyFlowFailed(code) => code.clone(),
-        other => panic!("expected KeyFlowFailed, got {:?}", other.code()),
-    }
-}
-
 fn kit_activation_code(act: &KitActivation) -> String {
     match act {
         KitActivation::Active => "active".to_string(),
@@ -288,11 +282,6 @@ fn kit_activation_code(act: &KitActivation) -> String {
         KitActivation::NotActive(err) => format!("not_active({:?})", err.code()),
         KitActivation::PossiblyNotActive(err) => format!("possibly_not_active({:?})", err.code()),
     }
-}
-
-fn zbus_key_flow_code(err: &zbus::Error) -> String {
-    assert_dbus_error_name(err, "net.daester.Kestic.Error.KeyFlowFailed");
-    key_flow_code(&KesticDbusError::from(err.clone()))
 }
 
 fn stored_repo_password(dest_id: &str) -> Option<String> {
@@ -304,18 +293,7 @@ fn stored_repo_password(dest_id: &str) -> Option<String> {
 }
 
 fn wait_run(client: &KesticClient, run_id: &str) -> RunStatus {
-    let is_terminal = |s: RunStatus| !matches!(s, RunStatus::Pending | RunStatus::Running);
-    wait_until_within(TIMEOUT, "run finishes", || {
-        client
-            .get_run_detail(run_id)
-            .ok()
-            .is_some_and(|d| is_terminal(d.run.status()))
-    });
-    client
-        .get_run_detail(run_id)
-        .expect("run detail")
-        .run
-        .status()
+    wait_run_status(client, run_id, TIMEOUT)
 }
 
 /// AC-M6-06-1: Given an empty instance B, when connecting with address + daily password OR

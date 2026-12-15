@@ -12,7 +12,7 @@ use common::VersionDependent;
 use common::m3::{
     LocalBackupFixture, M3Rig, ResticVariant, StdFakes, assert_dbus_error_name, backup_summary,
     dest_summary, hold_repo_lock, latest_variant, restic_repo_cmd, restic_variants_all,
-    restic_variants_latest, wait_for_state, write_incompressible_dataset,
+    restic_variants_latest, wait_for_run_finished, wait_for_state, write_incompressible_dataset,
 };
 use common::run_isolated_test;
 use kestic_core::maintenance::current_local_hostname;
@@ -201,17 +201,7 @@ fn connect(b: &M3Rig, fx: &LocalBackupFixture) -> Destination {
 
 /// Waits until run `run_id` ended and returns its status.
 fn wait_run(client: &KesticClient, run_id: &str) -> RunStatus {
-    let ended = wait_for_state(client, TIMEOUT, "run ended", |s| {
-        s.recent_runs
-            .iter()
-            .any(|r| r.id().as_str() == run_id && r.status() != RunStatus::Running)
-    });
-    ended
-        .recent_runs
-        .into_iter()
-        .find(|r| r.id().as_str() == run_id)
-        .expect("the run")
-        .status()
+    wait_for_run_finished(client, run_id, TIMEOUT).status()
 }
 
 /// Starts backup `id` and waits until its run ended ok.

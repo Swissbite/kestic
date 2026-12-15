@@ -16,7 +16,7 @@ use kestic_core::backup::{exclude_file_path, write_exclude_file_for_destination}
 use kestic_core::config::ConfigError;
 use kestic_core::model::{
     Backup, BackupId, BackupInput, Destination, DestinationId, ExcludeLintWarning,
-    ExcludePathTestResult, ExcludeRules, NestedSourceConflict, ResticProvider, Run, RunId, RunKind,
+    ExcludePathTestResult, ExcludeRules, NestedSourceConflict, ResticProvider, Run, RunKind,
     RunStatus, Schedule, Source, SourceKind, check_nested_sources_for_candidate,
     evaluate_exclude_path, lint_exclude_rules, literal_exclude_pattern, normalize_folder_rule,
 };
@@ -256,7 +256,7 @@ impl DaemonCore {
     /// Collects everything a run detail needs under the `DaemonCore` lock (no file I/O, no
     /// `restic version`); see [`get_run_detail_unlocked`].
     fn run_detail_snapshot(&self, run_id: &str) -> Result<RunDetailSnapshot, KesticServiceErr> {
-        let id = RunId::parse(run_id).map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
+        let id = super::error::parse_run_id(run_id)?;
         let run = if let Some(active) = self.claims.active_runs.get(&id) {
             active.run.clone()
         } else {

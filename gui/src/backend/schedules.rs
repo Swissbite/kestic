@@ -85,16 +85,9 @@ impl qobject::KesticApp {
             return 0;
         }
         let dest_id = dest_id.to_string();
-        self.request_daemon(
-            Lane::settings(),
-            move |client| client.update_destination_maintenance(&dest_id, &maint),
-            |app, result| {
-                (
-                    app.finish_daemon_action(result, Finish::Plain).is_some(),
-                    String::new(),
-                )
-            },
-        )
+        self.request_daemon_ok(Lane::settings(), Finish::Plain, move |client| {
+            client.update_destination_maintenance(&dest_id, &maint)
+        })
     }
 
     pub(super) fn update_destination_untagged_retention(
@@ -112,16 +105,9 @@ impl qobject::KesticApp {
             return 0;
         }
         let dest_id = dest_id.to_string();
-        self.request_daemon(
-            Lane::settings(),
-            move |client| client.update_destination_untagged_retention(&dest_id, &cfg),
-            |app, result| {
-                (
-                    app.finish_daemon_action(result, Finish::Plain).is_some(),
-                    String::new(),
-                )
-            },
-        )
+        self.request_daemon_ok(Lane::settings(), Finish::Plain, move |client| {
+            client.update_destination_untagged_retention(&dest_id, &cfg)
+        })
     }
 
     pub(super) fn update_backup_schedule(
@@ -182,18 +168,11 @@ impl qobject::KesticApp {
             on_overdue,
             on_maintenance_failed,
             // No control in the settings changes it, so it keeps its stored value.
-            on_restic_update: *self.notif_on_restic_update(),
+            on_restic_update: self.rust().notif_on_restic_update,
         };
-        self.request_daemon(
-            Lane::settings(),
-            move |client| client.update_settings(threshold, hint_days, &notifications),
-            |app, result| {
-                (
-                    app.finish_daemon_action(result, Finish::Plain).is_some(),
-                    String::new(),
-                )
-            },
-        )
+        self.request_daemon_ok(Lane::settings(), Finish::Plain, move |client| {
+            client.update_settings(threshold, hint_days, &notifications)
+        })
     }
 
     /// Sets the source of restic; the request succeeds once the daemon took it.
@@ -501,10 +480,7 @@ impl qobject::KesticApp {
     }
 
     pub(super) fn shorten_home_path(&self, path: &QString) -> QString {
-        let home = env::var_os("HOME")
-            .filter(|v| !v.is_empty())
-            .map(std::path::PathBuf::from);
-        let shortened = kestic_core::mount::shorten_home_with(&path.to_string(), home.as_deref());
+        let shortened = kestic_core::mount::shorten_home(&path.to_string());
         QString::from(&shortened)
     }
 

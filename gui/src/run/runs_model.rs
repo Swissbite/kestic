@@ -70,15 +70,19 @@ impl RunsModelRust {
                     .find(|b| &b.backup.id == bid)
                     .map(|b| b.backup.name.as_str())
             });
-            let deleted_destination =
-                crate::i18n::tr(&kestic_i18n::messages::deleted_destination_message());
             let dest_name = state
                 .destinations
                 .iter()
                 .find(|d| &d.destination.id == run.destination_id())
-                .map_or(deleted_destination.as_str(), |d| {
-                    d.destination.name.as_str()
-                });
+                .map_or_else(
+                    || {
+                        std::borrow::Cow::Owned(crate::i18n::tr(
+                            &kestic_i18n::messages::deleted_destination_message(),
+                        ))
+                    },
+                    |d| std::borrow::Cow::Borrowed(d.destination.name.as_str()),
+                );
+            let dest_name = dest_name.as_ref();
 
             let title = format_run_kind_name(run, backup_name, dest_name);
             let summary_text = run_summary_text(run);

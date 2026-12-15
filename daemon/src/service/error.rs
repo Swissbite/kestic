@@ -9,7 +9,7 @@ use kestic_core::backup::BackupRunError;
 use kestic_core::config::ConfigError;
 use kestic_core::destination::{DestinationError, DestinationSetupMode};
 use kestic_core::keys::password::{PasswordProblem, check_password};
-use kestic_core::model::BackupId;
+use kestic_core::model::{BackupId, DestinationId, RunId};
 use kestic_core::mount::SourceCheckResult;
 use kestic_core::provider::ResticProviderError;
 use kestic_core::restic::{ResticFailureKind, ResticRunError};
@@ -56,6 +56,16 @@ pub(super) fn refuse_invalid_password(password: &str) -> Result<(), KesticServic
 /// Parses a backup id received over D-Bus.
 pub(super) fn parse_backup_id(raw: &str) -> Result<BackupId, KesticServiceErr> {
     BackupId::parse(raw).map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))
+}
+
+/// Parses a destination id received over D-Bus.
+pub(super) fn parse_destination_id(raw: &str) -> Result<DestinationId, KesticServiceErr> {
+    DestinationId::parse(raw).map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))
+}
+
+/// Parses a run id received over D-Bus.
+pub(super) fn parse_run_id(raw: &str) -> Result<RunId, KesticServiceErr> {
+    RunId::parse(raw).map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))
 }
 
 /// Internal service error mapped to `net.daester.Kestic.Error.*` D-Bus errors.
@@ -269,24 +279,6 @@ pub(super) fn localized_source_check_reason(status: &SourceCheckResult) -> Strin
     tr(&SourceStatus::message(status.status_code()))
 }
 
-/// Restic failure behind a destination error, if the error carries one.
-fn destination_failure(err: &DestinationError) -> Option<ResticFailureKind> {
-    match err {
-        DestinationError::Unreachable(_) | DestinationError::NotResponding(_) => {
-            Some(ResticFailureKind::DestinationUnreachable)
-        }
-        DestinationError::AuthFailed(_) => Some(ResticFailureKind::BackendAuthFailed),
-        DestinationError::WrongPassword => Some(ResticFailureKind::WrongPassword),
-        DestinationError::SshKeyRejected(_) => Some(ResticFailureKind::BackendAuthFailed),
-        DestinationError::HostKeyUnknown(_) => Some(ResticFailureKind::HostKeyUnknown),
-        DestinationError::HostKeyChanged(_) => Some(ResticFailureKind::HostKeyChanged),
-        DestinationError::UntrustedTls(_) => Some(ResticFailureKind::CertificateUntrusted),
-        DestinationError::RepositoryMissing(_) => Some(ResticFailureKind::RepositoryMissing),
-        DestinationError::CommandFailed { kind, .. } => Some(kind.clone()),
-        _ => None,
-    }
-}
-
 /// Error kind of a failed run or preview (`BackupDryRunStatusDto`, `RetentionPreviewStatusDto`);
 /// the raw detail is `err.to_string()`.
 pub(super) fn backup_run_error_kind(err: &BackupRunError) -> ErrorKind {
@@ -300,9 +292,9 @@ pub(super) fn backup_run_error_kind(err: &BackupRunError) -> ErrorKind {
         | BackupRunError::Destination(DestinationError::Runner(ResticRunError::Secret(_))) => {
             ErrorKind::SecretStoreLocked
         }
-        BackupRunError::Destination(dest_err) => {
-            destination_failure(dest_err).map_or(ErrorKind::Unknown, |kind| kind.error_kind())
-        }
+        BackupRunError::Destination(dest_err) => dest_err
+            .failure_kind()
+            .map_or(ErrorKind::Unknown, |kind| kind.error_kind()),
         _ => ErrorKind::Unknown,
     }
 }
@@ -336,12 +328,12 @@ pub(super) fn localized_backup_run_error(err: &BackupRunError) -> String {
         // can stand.
         BackupRunError::Destination(
             dest_err @ (DestinationError::HostKeyUnknown(_) | DestinationError::HostKeyChanged(_)),
-        ) => destination_failure(dest_err).map_or_else(
+        ) => dest_err.failure_kind().map_or_else(
             || dest_err.to_string(),
             |kind| format!("{dest_err} ({})", localized_failure_summary(&kind)),
         ),
         err if credentials_not_entered(err).is_some() => run_error_detail(err),
-        BackupRunError::Destination(dest_err) => destination_failure(dest_err).map_or_else(
+        BackupRunError::Destination(dest_err) => dest_err.failure_kind().map_or_else(
             || dest_err.to_string(),
             |kind| localized_failure_summary(&kind),
         ),

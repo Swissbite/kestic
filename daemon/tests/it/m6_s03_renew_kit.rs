@@ -11,7 +11,7 @@
 use crate::common;
 use common::VersionDependent;
 
-use common::key_flow::logging_restic;
+use common::key_flow::{key_flow_code, logging_restic};
 use common::m3::{
     M3Daemon, M3DaemonOpts, add_local_destination, assert_dbus_error_name, dbus_error_kind,
     restic_variants_all, restic_variants_latest, spawn_m3_daemon,
@@ -155,15 +155,6 @@ impl Rig {
         self.daemon
             .client
             .activate_kit(self.id(), passphrase, &self.recorded_kit())
-    }
-}
-
-/// The `KeyFlowCode` of a `KeyFlowFailed` reply.
-fn key_flow_code(err: &zbus::Error) -> String {
-    assert_dbus_error_name(err, "net.daester.Kestic.Error.KeyFlowFailed");
-    match err {
-        zbus::Error::MethodError(_, Some(message), _) => message.clone(),
-        other => panic!("no message: {}", dbus_error_kind(other)),
     }
 }
 

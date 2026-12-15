@@ -11,7 +11,7 @@ use crate::common;
 use common::VersionDependent;
 use common::m3::{
     M3DaemonOpts, M3Rig, ResticVariant, assert_dbus_error_name, backup_summary, dest_summary,
-    latest_variant, restic_variants_all, spawn_m3_daemon, wait_for_state,
+    latest_variant, restic_variants_all, spawn_m3_daemon, wait_for_state, wait_run_status,
 };
 use common::m4::small_tree;
 use common::revision::{backup_revision, destination_revision};
@@ -38,7 +38,6 @@ use kestic_test_support::config::load_config;
 use kestic_test_support::password::{assert_no_secret, strong_password};
 use kestic_test_support::repo_template::{copy_template_repo_with_passwords, write_exclusive_lock};
 use kestic_test_support::tools::{RestServerGuard, write_executable};
-use kestic_test_support::wait::wait_until_within;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
@@ -273,17 +272,7 @@ fn stored_repo_password(dest_id: &str) -> Option<String> {
 }
 
 fn wait_run(client: &KesticClient, run_id: &str) -> RunStatus {
-    wait_until_within(TIMEOUT, "run finishes", || {
-        client
-            .get_run_detail(run_id)
-            .ok()
-            .is_some_and(|d| !matches!(d.run.status(), RunStatus::Pending | RunStatus::Running))
-    });
-    client
-        .get_run_detail(run_id)
-        .expect("run detail")
-        .run
-        .status()
+    wait_run_status(client, run_id, TIMEOUT)
 }
 
 fn local_dest(name: &str, repo: &Path) -> Destination {

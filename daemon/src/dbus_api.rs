@@ -674,13 +674,12 @@ pub struct SnapshotQueryRequest {
 }
 
 impl SnapshotQueryRequest {
-    /// Lists `dir` of snapshot `snapshot_id` (one level).
-    pub fn ls(destination_id: &str, snapshot_id: &str, dir: &str) -> Self {
+    fn base(kind: SnapshotQueryKind, destination_id: &str) -> Self {
         Self {
-            kind: SnapshotQueryKind::Ls,
+            kind,
             destination_id: destination_id.to_string(),
-            snapshot_id: Some(snapshot_id.to_string()),
-            dir: Some(dir.to_string()),
+            snapshot_id: None,
+            dir: None,
             pattern: None,
             scope: None,
             from_snapshot_id: None,
@@ -688,40 +687,33 @@ impl SnapshotQueryRequest {
             selection: None,
             target: None,
             overwrite: None,
+        }
+    }
+
+    /// Lists `dir` of snapshot `snapshot_id` (one level).
+    pub fn ls(destination_id: &str, snapshot_id: &str, dir: &str) -> Self {
+        Self {
+            snapshot_id: Some(snapshot_id.to_string()),
+            dir: Some(dir.to_string()),
+            ..Self::base(SnapshotQueryKind::Ls, destination_id)
         }
     }
 
     /// Searches the snapshots of `scope` for paths that contain `text`.
     pub fn find(destination_id: &str, scope: FindScope, text: &str) -> Self {
         Self {
-            kind: SnapshotQueryKind::Find,
-            destination_id: destination_id.to_string(),
-            snapshot_id: None,
-            dir: None,
             pattern: Some(text.to_string()),
             scope: Some(scope),
-            from_snapshot_id: None,
-            to_snapshot_id: None,
-            selection: None,
-            target: None,
-            overwrite: None,
+            ..Self::base(SnapshotQueryKind::Find, destination_id)
         }
     }
 
     /// Compares snapshot `from` with snapshot `to`.
     pub fn diff(destination_id: &str, from: &str, to: &str) -> Self {
         Self {
-            kind: SnapshotQueryKind::Diff,
-            destination_id: destination_id.to_string(),
-            snapshot_id: None,
-            dir: None,
-            pattern: None,
-            scope: None,
             from_snapshot_id: Some(from.to_string()),
             to_snapshot_id: Some(to.to_string()),
-            selection: None,
-            target: None,
-            overwrite: None,
+            ..Self::base(SnapshotQueryKind::Diff, destination_id)
         }
     }
 
@@ -735,17 +727,11 @@ impl SnapshotQueryRequest {
         overwrite: RestoreOverwrite,
     ) -> Self {
         Self {
-            kind: SnapshotQueryKind::RestorePreview,
-            destination_id: destination_id.to_string(),
             snapshot_id: Some(snapshot_id.to_string()),
-            dir: None,
-            pattern: None,
-            scope: None,
-            from_snapshot_id: None,
-            to_snapshot_id: None,
             selection: Some(selection.to_vec()),
             target,
             overwrite: Some(overwrite),
+            ..Self::base(SnapshotQueryKind::RestorePreview, destination_id)
         }
     }
 }

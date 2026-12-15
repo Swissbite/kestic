@@ -20,12 +20,6 @@ namespace {
 
 using m3::loc;
 
-QString first_destination_id(QQuickWindow* w) {
-    auto* m = w->property("destinationsModelRef").value<QAbstractItemModel*>();
-    if (!m || m->rowCount() <= 0) return {};
-    return role_value(m, 0, "destinationId").toString();
-}
-
 int s547_cleanup_checks(
     QQuickWindow* w,
     QObject* backend,
@@ -36,7 +30,7 @@ int s547_cleanup_checks(
           "overviewPage did not appear");
     CHECK(19702, backend != nullptr, "appBackend missing");
 
-    const QString dest_id = first_destination_id(w);
+    const QString dest_id = destination_id_at(w, 0);
     CHECK(19703, !dest_id.isEmpty(), "first destinationId missing");
     QMetaObject::invokeMethod(w, "openDestinationDetailById", Q_ARG(QVariant, dest_id));
     CHECK(19705, wait_until([&] {

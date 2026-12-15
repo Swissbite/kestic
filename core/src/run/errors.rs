@@ -48,7 +48,7 @@ pub struct RunDetailErrorInfo {
 
 /// Converts a structured [`ErrorKind`] directly into its [`ErrorPresentation`] without inspecting
 /// localized summary strings.
-pub fn presentation_from_error_kind(
+fn presentation_from_error_kind(
     kind: ErrorKind,
     exit_code: i32,
     unreadable_items: Vec<String>,

@@ -5,6 +5,7 @@
 //! `known_hosts` files say about it (`ssh-keygen -F`), which keys the server shows
 //! (`ssh-keyscan`), and Kestic's own `known_hosts` file, the only one Kestic writes.
 
+use crate::atomic_fs::{AtomicWriteOptions, write_atomic};
 use crate::destination::sftp;
 use crate::destination::sftp::{
     DEFAULT_PORT, KnownHostsPathError, KnownHostsPaths, SshFailure, ssh_config_args, ssh_host,
@@ -12,8 +13,6 @@ use crate::destination::sftp::{
 use crate::process::bounded_command::output_with_stdin;
 use crate::sync::LockUnpoisoned;
 use std::fs;
-use std::io::Write;
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Mutex, mpsc};
@@ -963,31 +962,20 @@ fn read_existing(path: &Path) -> Result<Vec<u8>, HostKeyError> {
 /// Replaces `path` with `content`: a new file only the owner can read (`0600`) in the same
 /// folder, synced, then renamed over the old one, and the folder synced.
 fn write_atomically(path: &Path, content: &[u8]) -> Result<(), HostKeyError> {
-    let dir = path
-        .parent()
-        .ok_or_else(|| std::io::Error::other("known_hosts path has no folder"))?;
-    fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(dir)?;
-    let nonce =
-        crate::model::RunId::generate().map_err(|e| std::io::Error::other(e.to_string()))?;
-    let temp = dir.join(format!(".known_hosts.{nonce}.tmp"));
-    let written = (|| -> std::io::Result<()> {
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&temp)?;
-        file.write_all(content)?;
-        file.sync_all()?;
-        fs::rename(&temp, path)?;
-        fs::File::open(dir)?.sync_all()
-    })();
-    if written.is_err() {
-        let _ = fs::remove_file(&temp);
+    if path.parent().is_none() {
+        return Err(std::io::Error::other("known_hosts path has no folder").into());
     }
-    Ok(written?)
+    write_atomic(
+        path,
+        content,
+        AtomicWriteOptions {
+            temp_prefix: "known_hosts",
+            file_mode: Some(0o600),
+            dir_mode: Some(0o700),
+            sync_parent_dir: true,
+        },
+    )?;
+    Ok(())
 }
 
 #[cfg(test)]

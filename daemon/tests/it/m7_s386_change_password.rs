@@ -14,10 +14,10 @@ use crate::common;
 
 use common::VersionDependent;
 use common::isolated_secret_store;
-use common::key_flow::logging_restic;
+use common::key_flow::{key_flow_code, logging_restic};
 use common::m3::{
     LockableSecretStore, M3Daemon, M3DaemonOpts, add_local_destination, assert_dbus_error_name,
-    dbus_error_kind, restic_variants_all, restic_variants_latest, spawn_m3_daemon,
+    restic_variants_all, restic_variants_latest, spawn_m3_daemon,
 };
 use common::run_isolated_test;
 use kestic_core::config::save_config;
@@ -137,14 +137,6 @@ impl Rig {
 
     fn heal(&self, marker: &str) {
         let _ = fs::remove_file(self.work.join(marker));
-    }
-}
-
-fn key_flow_code(err: &zbus::Error) -> String {
-    assert_dbus_error_name(err, "net.daester.Kestic.Error.KeyFlowFailed");
-    match err {
-        zbus::Error::MethodError(_, Some(message), _) => message.clone(),
-        other => panic!("no message: {}", dbus_error_kind(other)),
     }
 }
 

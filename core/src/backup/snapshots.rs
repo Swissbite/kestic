@@ -62,7 +62,25 @@ pub struct SnapshotListAccess<'a> {
     pub ssh_config: Option<&'a Path>,
 }
 
-impl SnapshotListAccess<'_> {
+impl<'a> SnapshotListAccess<'a> {
+    /// Builds a [`SnapshotListAccess`] for `destination` from an existing [`ResticRuntime`].
+    pub fn from_runtime(
+        runtime: &'a ResticRuntime<'a>,
+        destination: &'a Destination,
+        extra_env: &'a [(&'a str, &'a str)],
+    ) -> Self {
+        Self {
+            destination,
+            resolved: runtime.resolved,
+            kestic_binary: runtime.kestic_binary,
+            secret_store: runtime.secret_store,
+            clock: runtime.clock,
+            extra_env,
+            runtime_dir: runtime.runtime_dir,
+            ssh_config: runtime.ssh_config,
+        }
+    }
+
     fn runtime(&self) -> ResticRuntime<'_> {
         ResticRuntime {
             resolved: self.resolved,

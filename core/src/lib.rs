@@ -7,6 +7,7 @@
 //! Core domain logic, restic integration, configuration, and scheduling for Kestic.
 
 pub mod adopt;
+pub(crate) mod atomic_fs;
 pub mod backup;
 pub mod build_info;
 pub mod cli;
@@ -33,6 +34,7 @@ pub mod restore;
 pub mod retention;
 pub mod revision;
 pub mod run;
+pub(crate) mod runtime_dir;
 pub mod schedule;
 pub mod secrets;
 pub mod snapshot;
