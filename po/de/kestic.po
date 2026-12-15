@@ -6840,3 +6840,19 @@ msgstr "Schreibgeschützt eingehängt: %1 (%2)"
 #: gui/src/restore/ActiveMountBanner.qml
 msgid "Unmount"
 msgstr "Aushängen"
+
+#: i18n/src/messages.rs
+msgid "The mounted folder is still in use."
+msgstr "Der eingehängte Ordner wird noch verwendet."
+
+#: gui/src/restore/ActiveMountBanner.qml
+msgid "Force Unmount?"
+msgstr "Aushängen erzwingen?"
+
+#: gui/src/restore/ActiveMountBanner.qml
+msgid "Force Unmount"
+msgstr "Aushängen erzwingen"
+
+#: gui/src/restore/ActiveMountBanner.qml
+msgid "The mounted folder is still in use (for example by the file manager). Force unmount?"
+msgstr "Der eingehängte Ordner wird noch verwendet (zum Beispiel vom Dateimanager). Aushängen erzwingen?"

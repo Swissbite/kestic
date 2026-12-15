@@ -123,6 +123,57 @@ int mount_checks(
         return backend->property("active_mount_count").toInt() == 0;
     }, 5000), "unmount after browse mount failed");
 
+    // AC-M8-625-3: Unmount when folder is busy opens confirmation dialog; Cancel keeps mount;
+    // confirming Force Unmount calls ForceUnmountDestination and clears banner.
+    const QString busy_marker_path = qEnvironmentVariable("KESTIC_SMOKE_UNMOUNT_BUSY_MARKER");
+    CHECK(24830, !busy_marker_path.isEmpty(), "KESTIC_SMOKE_UNMOUNT_BUSY_MARKER missing");
+    {
+        QFile busy_marker(busy_marker_path);
+        CHECK(24831, busy_marker.open(QIODevice::WriteOnly), "failed to create unmount busy marker");
+    }
+    QMetaObject::invokeMethod(mount_action, "trigger");
+    CHECK(24832, wait_until([&] {
+        return backend->property("active_mount_count").toInt() == 1;
+    }, 5000), "mount did not become active for busy-unmount test");
+
+    QObject* busy_unmount_action = lookup<QObject>(w, "activeMountUnmountAction");
+    CHECK(24833, busy_unmount_action != nullptr, "activeMountUnmountAction missing for busy test");
+    QMetaObject::invokeMethod(busy_unmount_action, "trigger");
+
+    QObject* busy_dialog = nullptr;
+    CHECK(24834, wait_until([&] {
+        busy_dialog = child_object(w, "mountBusyDialog");
+        return is_open(busy_dialog);
+    }, 5000), "mountBusyDialog did not open on MountBusy");
+    QQuickItem* busy_err_banner = child_item(w, "mountErrorBanner");
+    CHECK(24835, busy_err_banner == nullptr || !busy_err_banner->property("visible").toBool(),
+          "mountErrorBanner must stay hidden when MountBusy dialog opens");
+    CHECK(24836, backend->property("active_mount_count").toInt() == 1,
+          "active mount must remain active when MountBusy dialog opens");
+
+    // Cancel (Esc) keeps the mount active.
+    CHECK(24837, press_until(w, Qt::Key_Escape, [&] { return is_closed(busy_dialog); }, 2000),
+          "mountBusyDialog did not close on Escape");
+    CHECK(24838, backend->property("active_mount_count").toInt() == 1,
+          "mount must stay active after cancelling force unmount");
+
+    // Re-trigger Unmount and confirm Force Unmount.
+    QMetaObject::invokeMethod(busy_unmount_action, "trigger");
+    CHECK(24839, wait_until([&] {
+        return is_open(busy_dialog);
+    }, 5000), "mountBusyDialog did not reopen");
+    if (!out_path.isEmpty()) {
+        QString dialog_shot = out_path;
+        dialog_shot.replace(".png", "-busy-dialog.png");
+        CHECK_RC(shot(w, dialog_shot, 24840));
+    }
+    QObject* force_action = child_object(w, "mountBusyForceAction");
+    CHECK(24841, force_action != nullptr, "mountBusyForceAction missing");
+    QMetaObject::invokeMethod(force_action, "trigger");
+    CHECK(24842, wait_until([&] {
+        return backend->property("active_mount_count").toInt() == 0;
+    }, 5000), "ForceUnmountDestination did not clear active mount");
+
     // AC-M8-552-5 (c): Trigger FuseUnavailable error, close banner, and re-trigger to verify binding survives close.
     const QString marker_path = qEnvironmentVariable("KESTIC_SMOKE_FUSE_FAIL_MARKER");
     CHECK(24817, !marker_path.isEmpty(), "KESTIC_SMOKE_FUSE_FAIL_MARKER missing");

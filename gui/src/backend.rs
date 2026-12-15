@@ -86,6 +86,7 @@ pub(crate) mod qobject {
         #[qproperty(QString, active_mounts_json)]
         #[qproperty(bool, mount_busy)]
         #[qproperty(QString, mount_error_text)]
+        #[qproperty(QString, mount_busy_destination_id)]
         #[qproperty(bool, mount_just_succeeded)]
         #[qproperty(bool, show_about_on_start)]
         #[qproperty(bool, show_restore_on_start)]
@@ -953,6 +954,14 @@ pub(crate) mod qobject {
         #[qinvokable]
         #[cxx_name = "unmountDestination"]
         fn unmount_destination(self: Pin<&mut KesticApp>, destination_id: &QString);
+
+        #[qinvokable]
+        #[cxx_name = "forceUnmountDestination"]
+        fn force_unmount_destination(self: Pin<&mut KesticApp>, destination_id: &QString);
+
+        #[qinvokable]
+        #[cxx_name = "dismissMountBusyPrompt"]
+        fn dismiss_mount_busy_prompt(self: Pin<&mut KesticApp>);
 
         #[qinvokable]
         #[cxx_name = "clearMountFeedback"]

@@ -25,6 +25,7 @@ use time::macros::datetime;
 
 struct SmokeMountedHandle {
     mount_point: PathBuf,
+    unmount_busy_marker: PathBuf,
 }
 
 impl MountedHandle for SmokeMountedHandle {
@@ -33,6 +34,14 @@ impl MountedHandle for SmokeMountedHandle {
     }
 
     fn unmount(&mut self) -> Result<(), MountError> {
+        if self.unmount_busy_marker.exists() {
+            return Err(MountError::Busy("Device or resource busy".into()));
+        }
+        let _ = fs::remove_dir_all(&self.mount_point);
+        Ok(())
+    }
+
+    fn unmount_force(&mut self) -> Result<(), MountError> {
         let _ = fs::remove_dir_all(&self.mount_point);
         Ok(())
     }
@@ -40,6 +49,7 @@ impl MountedHandle for SmokeMountedHandle {
 
 struct SmokeMountDriver {
     fuse_fail_marker: PathBuf,
+    unmount_busy_marker: PathBuf,
 }
 
 impl FuseMountDriver for SmokeMountDriver {
@@ -65,6 +75,7 @@ impl FuseMountDriver for SmokeMountDriver {
         fs::create_dir_all(mount_point).map_err(|e| MountError::Io(e.to_string()))?;
         Ok(Box::new(SmokeMountedHandle {
             mount_point: mount_point.to_path_buf(),
+            unmount_busy_marker: self.unmount_busy_marker.clone(),
         }))
     }
 }
@@ -85,6 +96,7 @@ fn ac_m8_552_5_gui_mount_banner_and_show_command() {
                 let sub_root = root.join(format!("{layout}-{lang}"));
                 fs::create_dir_all(&sub_root).unwrap();
                 let fuse_fail_marker = sub_root.join("fuse-fail.marker");
+                let unmount_busy_marker = sub_root.join("unmount-busy.marker");
                 let _fakes = StdFakes::start();
                 let rig = M3Rig::start_on(
                     &sub_root,
@@ -96,6 +108,7 @@ fn ac_m8_552_5_gui_mount_banner_and_show_command() {
                         o.enable_scheduler = false;
                         o.mount_driver = Some(Arc::new(SmokeMountDriver {
                             fuse_fail_marker: fuse_fail_marker.clone(),
+                            unmount_busy_marker: unmount_busy_marker.clone(),
                         }));
                     },
                 );
@@ -153,6 +166,7 @@ fn ac_m8_552_5_gui_mount_banner_and_show_command() {
                 let scene = "m8-s552-mount";
                 let screenshot = format!("target/smoke-artifacts/{scene}-{layout}-{lang}.png");
                 let marker_str = fuse_fail_marker.to_string_lossy().into_owned();
+                let busy_marker_str = unmount_busy_marker.to_string_lossy().into_owned();
                 SmokeContext {
                     kestic_bin: &find_kestic_binary(),
                     iso: &IsolatedEnv::adopt(&sub_root),
@@ -164,7 +178,10 @@ fn ac_m8_552_5_gui_mount_banner_and_show_command() {
                     lang,
                     &screenshot,
                     &[],
-                    &[("KESTIC_SMOKE_FUSE_FAIL_MARKER", marker_str.as_str())],
+                    &[
+                        ("KESTIC_SMOKE_FUSE_FAIL_MARKER", marker_str.as_str()),
+                        ("KESTIC_SMOKE_UNMOUNT_BUSY_MARKER", busy_marker_str.as_str()),
+                    ],
                 );
                 assert!(
                     Path::new(&screenshot).exists() || Path::new("..").join(&screenshot).exists(),

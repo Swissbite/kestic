@@ -110,6 +110,7 @@ fn map_mount_error(err: MountError) -> KesticServiceErr {
             ResticFailureKind::HostKeyChanged => KesticServiceErr::HostKeyChanged(detail),
             _ => KesticServiceErr::Internal(detail),
         },
+        MountError::Busy(msg) => KesticServiceErr::MountBusy(msg),
         MountError::Io(msg) => KesticServiceErr::Internal(msg),
     }
 }
@@ -351,10 +352,10 @@ pub(crate) fn mount_destination(
     Ok(result)
 }
 
-/// Unmounts an active FUSE mount for `dest_id_raw`.
-pub(crate) fn unmount_destination(
+fn unmount_destination_impl(
     shared: &Arc<Mutex<DaemonCore>>,
     dest_id_raw: &str,
+    force: bool,
 ) -> Result<(), KesticServiceErr> {
     let dest_id = parse_destination_id(dest_id_raw)?;
 
@@ -376,7 +377,11 @@ pub(crate) fn unmount_destination(
     };
 
     let mut mounting_guard = MountingGuard::new(shared.clone(), dest_id.clone());
-    let unmount_res = entry.handle.unmount();
+    let unmount_res = if force {
+        entry.handle.unmount_force()
+    } else {
+        entry.handle.unmount()
+    };
 
     let publication = finish_unmount_attempt(
         shared,
@@ -390,6 +395,22 @@ pub(crate) fn unmount_destination(
 
     publication.publish();
     Ok(())
+}
+
+/// Unmounts an active FUSE mount for `dest_id_raw`.
+pub(crate) fn unmount_destination(
+    shared: &Arc<Mutex<DaemonCore>>,
+    dest_id_raw: &str,
+) -> Result<(), KesticServiceErr> {
+    unmount_destination_impl(shared, dest_id_raw, false)
+}
+
+/// Forces an unmount of an active FUSE mount for `dest_id_raw`.
+pub(crate) fn force_unmount_destination(
+    shared: &Arc<Mutex<DaemonCore>>,
+    dest_id_raw: &str,
+) -> Result<(), KesticServiceErr> {
+    unmount_destination_impl(shared, dest_id_raw, true)
 }
 
 /// Removes any dead mount entries (`!handle.is_alive()`), unmounts them, and publishes state.

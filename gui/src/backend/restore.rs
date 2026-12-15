@@ -547,29 +547,52 @@ impl qobject::KesticApp {
         }
         let dest_for_cb = dest.clone();
         self.as_mut().set_mount_busy(true);
+        self.as_mut()
+            .set_mount_busy_destination_id(QString::from(""));
+        self.as_mut().call_daemon(
+            Lane::Alone,
+            move |client| match client.unmount_destination(&dest) {
+                Ok(()) => Ok(()),
+                Err(kestic_daemon::dbus_api::KesticDbusError::MountBusy(_)) => Err(None),
+                Err(e) => Err(Some(tr(&e.code().message()))),
+            },
+            move |mut app, res| {
+                app.as_mut().set_mount_busy(false);
+                match res {
+                    Ok(Ok(())) => finish_unmount_success(app, &dest_for_cb),
+                    Ok(Err(None)) => {
+                        app.as_mut().set_mount_error_text(QString::from(""));
+                        app.as_mut()
+                            .set_mount_busy_destination_id(QString::from(&dest_for_cb));
+                    }
+                    Ok(Err(Some(msg))) | Err(msg) => {
+                        app.as_mut().set_mount_error_text(QString::from(&msg));
+                    }
+                }
+            },
+        );
+    }
+
+    pub(super) fn force_unmount_destination(mut self: Pin<&mut Self>, destination_id: &QString) {
+        let dest = destination_id.to_string();
+        if dest.is_empty() {
+            return;
+        }
+        let dest_for_cb = dest.clone();
+        self.as_mut().set_mount_busy(true);
+        self.as_mut()
+            .set_mount_busy_destination_id(QString::from(""));
         self.as_mut().call_daemon(
             Lane::Alone,
             move |client| {
                 client
-                    .unmount_destination(&dest)
+                    .force_unmount_destination(&dest)
                     .map_err(|e| tr(&e.code().message()))
             },
             move |mut app, res| {
                 app.as_mut().set_mount_busy(false);
                 match res {
-                    Ok(Ok(())) => {
-                        let mut mounts = {
-                            let guard = shared_state().lock_unpoisoned();
-                            guard
-                                .state
-                                .as_ref()
-                                .map_or_default(|s| s.active_mounts.clone())
-                        };
-                        mounts.retain(|m| m.destination_id != dest_for_cb);
-                        app.as_mut().apply_active_mounts(&mounts);
-                        app.as_mut().set_mount_error_text(QString::from(""));
-                        app.as_mut().set_mount_just_succeeded(false);
-                    }
+                    Ok(Ok(())) => finish_unmount_success(app, &dest_for_cb),
                     Ok(Err(msg)) | Err(msg) => {
                         app.as_mut().set_mount_error_text(QString::from(&msg));
                     }
@@ -578,10 +601,31 @@ impl qobject::KesticApp {
         );
     }
 
+    pub(super) fn dismiss_mount_busy_prompt(mut self: Pin<&mut Self>) {
+        self.as_mut()
+            .set_mount_busy_destination_id(QString::from(""));
+    }
+
     pub(super) fn clear_mount_feedback(mut self: Pin<&mut Self>) {
         self.as_mut().set_mount_error_text(QString::from(""));
         self.as_mut().set_mount_just_succeeded(false);
     }
+}
+
+fn finish_unmount_success(mut app: Pin<&mut qobject::KesticApp>, dest_id: &str) {
+    let mut mounts = {
+        let guard = shared_state().lock_unpoisoned();
+        guard
+            .state
+            .as_ref()
+            .map_or_default(|s| s.active_mounts.clone())
+    };
+    mounts.retain(|m| m.destination_id != dest_id);
+    app.as_mut().apply_active_mounts(&mounts);
+    app.as_mut().set_mount_error_text(QString::from(""));
+    app.as_mut()
+        .set_mount_busy_destination_id(QString::from(""));
+    app.as_mut().set_mount_just_succeeded(false);
 }
 
 /// Outcome of the last snapshot list load: the backup ID, error text (code text or raw detail),

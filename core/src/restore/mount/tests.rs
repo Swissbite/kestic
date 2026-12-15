@@ -410,3 +410,71 @@ fn ac_m8_552_2_classify_mount_exit_error_detects_fuse_and_restic_failures() {
         }
     ));
 }
+
+#[test]
+fn ac_m8_625_1_non_forced_unmount_ebusy_preserves_child_and_force_cleans_up() {
+    let tmp = TempDir::new().expect("tempdir");
+    let mp = tmp.path().join("mp");
+    fs::create_dir_all(&mp).expect("mkdir mp");
+    let mountinfo = tmp.path().join("mountinfo");
+    fs::write(
+        &mountinfo,
+        format!(
+            "100 25 0:50 / {} rw,nosuid,nodev - fuse.restic restic rw\n",
+            mp.display()
+        ),
+    )
+    .expect("write mountinfo");
+
+    let fake_fusermount = tmp.path().join("fusermount");
+    let calls_file = tmp.path().join("calls");
+    let script = format!(
+        "#!/bin/sh\necho \"$1\" >> '{}'\nif [ \"$1\" = \"-u\" ]; then\n  echo \"/usr/bin/fusermount: failed to unmount {}: Device or resource busy\" >&2\n  exit 1\nfi\nexit 0\n",
+        calls_file.display(),
+        mp.display()
+    );
+    fs::write(&fake_fusermount, script).expect("write script");
+    fs::set_permissions(&fake_fusermount, fs::Permissions::from_mode(0o755)).expect("chmod");
+
+    let mut cmd = Command::new("sh");
+    cmd.arg("-c")
+        .arg("trap '' INT; echo ready; while :; do sleep 1; done")
+        .stdout(std::process::Stdio::piped());
+    let child = ChildGuard::spawn(&mut cmd).expect("spawn trapped sh");
+    {
+        use std::io::{BufRead, BufReader};
+        let stdout = child.lock().stdout.take().expect("piped stdout");
+        let mut line = String::new();
+        BufReader::new(stdout)
+            .read_line(&mut line)
+            .expect("read ready line");
+        assert_eq!(line.trim(), "ready");
+    }
+    let mut slot = Some(child);
+
+    // (a) Non-forced unmount on EBUSY returns MountError::Busy and keeps child_slot intact.
+    let err = unmount_child_and_cleanup_in(&mut slot, &mp, &fake_fusermount, false, &mountinfo)
+        .expect_err("non-forced -u should return MountError::Busy");
+    assert!(matches!(err, MountError::Busy(_)));
+    let child = slot
+        .as_mut()
+        .expect("child_slot must remain intact when mount is busy");
+    assert!(
+        matches!(child.lock().try_wait(), Ok(None)),
+        "child process must still be alive after EBUSY"
+    );
+    assert!(mp.exists(), "mountpoint must still exist after EBUSY");
+
+    // (b) Forced unmount (lazy_on_ebusy = true) uses -uz, terminates child, and removes mountpoint.
+    unmount_child_and_cleanup_in(&mut slot, &mp, &fake_fusermount, true, &mountinfo)
+        .expect("forced unmount should succeed");
+    assert!(slot.is_none());
+    assert!(!mp.exists());
+    assert_eq!(
+        fs::read_to_string(&calls_file)
+            .expect("calls")
+            .lines()
+            .collect::<Vec<_>>(),
+        vec!["-u", "-u", "-uz"]
+    );
+}

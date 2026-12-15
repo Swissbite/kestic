@@ -49,6 +49,8 @@ pub enum MountError {
         kind: ResticFailureKind,
         detail: String,
     },
+    #[error("mountpoint is busy: {0}")]
+    Busy(String),
     #[error("mount I/O error: {0}")]
     Io(String),
 }
@@ -81,6 +83,11 @@ pub trait MountedHandle: Send {
     /// Unmounts on daemon shutdown, allowing lazy `-uz` fallback on `EBUSY` in a single pass.
     fn unmount_for_shutdown(&mut self) -> Result<(), MountError> {
         self.unmount()
+    }
+
+    /// Forces an unmount (`fusermount -uz` fallback on `EBUSY`) and removes the mountpoint.
+    fn unmount_force(&mut self) -> Result<(), MountError> {
+        self.unmount_for_shutdown()
     }
 }
 
@@ -116,25 +123,77 @@ fn spawn_stderr_drain(
     (buf, handle)
 }
 
+enum FusermountOutcome {
+    Unmounted,
+    Busy(String),
+    Failed(String),
+}
+
+fn is_ebusy_stderr(stderr: &str) -> bool {
+    let lower = stderr.to_ascii_lowercase();
+    lower.contains("device or resource busy") || lower.contains("ebusy")
+}
+
 fn run_fusermount(
     fusermount_bin: &Path,
     mount_point: &Path,
     lazy_on_ebusy: bool,
     mountinfo_path: &Path,
-) -> bool {
-    let mut ok = Command::new(fusermount_bin)
+) -> FusermountOutcome {
+    let output = Command::new(fusermount_bin)
         .arg("-u")
         .arg(mount_point)
-        .status()
-        .is_ok_and(|s| s.success());
-    if !ok && lazy_on_ebusy && is_mounted_in_proc_file(mountinfo_path, mount_point) {
-        ok = Command::new(fusermount_bin)
+        .env("LC_ALL", "C")
+        .output();
+    let (ok, stderr_text) = match output {
+        Ok(out) => (
+            out.status.success(),
+            String::from_utf8_lossy(&out.stderr).trim().to_string(),
+        ),
+        Err(err) => (false, err.to_string()),
+    };
+    if ok || !is_mounted_in_proc_file(mountinfo_path, mount_point) {
+        return FusermountOutcome::Unmounted;
+    }
+    if lazy_on_ebusy {
+        let lazy_output = Command::new(fusermount_bin)
             .arg("-uz")
             .arg(mount_point)
-            .status()
-            .is_ok_and(|s| s.success());
+            .env("LC_ALL", "C")
+            .output();
+        let (lazy_ok, lazy_stderr) = match lazy_output {
+            Ok(out) => (
+                out.status.success(),
+                String::from_utf8_lossy(&out.stderr).trim().to_string(),
+            ),
+            Err(err) => (false, err.to_string()),
+        };
+        if lazy_ok || !is_mounted_in_proc_file(mountinfo_path, mount_point) {
+            return FusermountOutcome::Unmounted;
+        }
+        let detail = if lazy_stderr.is_empty() {
+            format!("fusermount -uz failed for {}", mount_point.display())
+        } else {
+            format!(
+                "fusermount -uz failed for {}: {lazy_stderr}",
+                mount_point.display()
+            )
+        };
+        return FusermountOutcome::Failed(detail);
     }
-    ok
+    let detail = if stderr_text.is_empty() {
+        format!("fusermount -u failed for {}", mount_point.display())
+    } else {
+        format!(
+            "fusermount -u failed for {}: {stderr_text}",
+            mount_point.display()
+        )
+    };
+    if is_ebusy_stderr(&stderr_text) {
+        FusermountOutcome::Busy(detail)
+    } else {
+        FusermountOutcome::Failed(detail)
+    }
 }
 
 fn remove_mount_dir(mount_point: &Path) -> Result<(), MountError> {
@@ -166,14 +225,11 @@ fn unmount_point_with_fusermount_in(
     lazy_on_ebusy: bool,
     mountinfo_path: &Path,
 ) -> Result<(), MountError> {
-    let fusermount_ok = run_fusermount(fusermount_bin, mount_point, lazy_on_ebusy, mountinfo_path);
-    if !fusermount_ok && is_mounted_in_proc_file(mountinfo_path, mount_point) {
-        return Err(MountError::Io(format!(
-            "fusermount -u failed for {}",
-            mount_point.display()
-        )));
+    match run_fusermount(fusermount_bin, mount_point, lazy_on_ebusy, mountinfo_path) {
+        FusermountOutcome::Unmounted => remove_mount_dir(mount_point),
+        FusermountOutcome::Busy(msg) => Err(MountError::Busy(msg)),
+        FusermountOutcome::Failed(msg) => Err(MountError::Io(msg)),
     }
-    remove_mount_dir(mount_point)
 }
 
 fn unmount_child_and_cleanup_in(
@@ -195,8 +251,11 @@ fn unmount_child_and_cleanup_in(
             exited = wait_for_child_exit(child, UNMOUNT_GRACE);
 
             if !exited || is_mounted_in_proc_file(mountinfo_path, mount_point) {
-                let fusermount_ok =
+                let outcome =
                     run_fusermount(fusermount_bin, mount_point, lazy_on_ebusy, mountinfo_path);
+                if let FusermountOutcome::Busy(msg) = outcome {
+                    return Err(MountError::Busy(msg));
+                }
                 if !exited {
                     if let Some(pid) = pid_from_u32(child_pid) {
                         let _ = kill_process(pid, Signal::TERM);
@@ -207,12 +266,9 @@ fn unmount_child_and_cleanup_in(
                     send_sigkill_to_group(child_pid);
                     let _ = child.wait();
                 }
-                if !fusermount_ok && is_mounted_in_proc_file(mountinfo_path, mount_point) {
+                if let FusermountOutcome::Failed(msg) = outcome {
                     *child_slot = None;
-                    return Err(MountError::Io(format!(
-                        "fusermount -u failed for {}",
-                        mount_point.display()
-                    )));
+                    return Err(MountError::Io(msg));
                 }
             }
             *child_slot = None;
@@ -355,6 +411,10 @@ impl MountedHandle for SystemMountedHandle {
             &self.fusermount_bin,
             true,
         )
+    }
+
+    fn unmount_force(&mut self) -> Result<(), MountError> {
+        self.unmount_for_shutdown()
     }
 }
 

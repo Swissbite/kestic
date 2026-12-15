@@ -431,6 +431,8 @@ code_enum! {
         ReadOnlyDestination => "ReadOnlyDestination",
         /// FUSE (`fusermount3` or `/dev/fuse`) is missing or unusable.
         FuseUnavailable => "FuseUnavailable",
+        /// The mounted folder is still in use (`EBUSY`).
+        MountBusy => "MountBusy",
         Internal => "Internal",
         /// No D-Bus error name: the daemon could not be reached (transport error, set by the GUI).
         DaemonUnreachable => "DaemonUnreachable",

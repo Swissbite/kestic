@@ -125,6 +125,7 @@ pub struct KesticAppRust {
     pub(super) active_mounts_json: QString,
     pub(super) mount_busy: bool,
     pub(super) mount_error_text: QString,
+    pub(super) mount_busy_destination_id: QString,
     pub(super) mount_just_succeeded: bool,
     pub(super) show_about_on_start: bool,
     pub(super) show_restore_on_start: bool,
