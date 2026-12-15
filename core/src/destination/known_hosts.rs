@@ -200,6 +200,17 @@ fn resolve_target(
     resolve_target_within(host, port, user, config, TOOL_TIMEOUT)
 }
 
+/// Checks the ssh configuration for `host`, `port`, and `user` via `ssh -G` without
+/// connecting to the server (`ssh-keyscan`), so `ProxyJump` / unusable names are still caught.
+pub(super) fn check_sftp_ssh_config(
+    host: &str,
+    port: u16,
+    user: &str,
+    ssh_config: Option<&Path>,
+) -> Result<(), HostKeyError> {
+    resolve_target(host, port, user, ssh_config).map(|_| ())
+}
+
 /// [`resolve_target`] that stops ssh after `limit` (the user's configuration may run commands).
 fn resolve_target_within(
     host: &str,

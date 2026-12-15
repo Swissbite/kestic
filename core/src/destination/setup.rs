@@ -84,7 +84,15 @@ impl DestinationError {
     /// Whether an SFTP server answered with a host key that is unknown or changed: it is
     /// reachable, but restic must not connect to it.
     fn is_host_key_problem(&self) -> bool {
-        matches!(self, Self::HostKeyUnknown(_) | Self::HostKeyChanged(_))
+        matches!(
+            self,
+            Self::HostKeyUnknown(_)
+                | Self::HostKeyChanged(_)
+                | Self::CommandFailed {
+                    kind: ResticFailureKind::HostKeyUnknown | ResticFailureKind::HostKeyChanged,
+                    ..
+                }
+        )
     }
 
     /// ssh's line when an SFTP server accepted the login but refused the SFTP subsystem: the
@@ -193,10 +201,12 @@ pub fn preflight_check_with_restic(
     preflight_check_with_restic_inner(dest, runtime, true)
 }
 
-/// Like [`preflight_check_with_restic`], without invoking `ssh-keyscan` beforehand. Used by
-/// background availability probes and the pre-launch reachability check of a backup run (where
-/// `execute_backup_with_inspector` verifies the host key once before `restic backup`); `restic`
-/// itself still runs with `StrictHostKeyChecking=yes`.
+/// Like [`preflight_check_with_restic`], without invoking `ssh-keyscan` beforehand (while still
+/// checking `ssh -G` configuration such as `ProxyJump`). Used by background availability probes
+/// (`spawn_restic_availability_checks`) and by post-backup lock/snapshot checks after the backup
+/// run already verified the host key (`detect_stale_locks_after_host_key_check`,
+/// `list_meta_snapshots_after_host_key_check`); `restic` itself still runs with
+/// `StrictHostKeyChecking=yes`.
 pub fn preflight_availability_with_restic(
     dest: &Destination,
     runtime: &ResticRuntime<'_>,
@@ -216,6 +226,11 @@ fn preflight_check_with_restic_inner(
     let started = Instant::now();
     if verify_host_key {
         verify_sftp_host_key(dest, runtime.ssh_config)?;
+    } else if let DestinationKind::Sftp {
+        host, port, user, ..
+    } = &dest.kind
+    {
+        super::known_hosts::check_sftp_ssh_config(host, *port, user, runtime.ssh_config)?;
     }
     // A locked password store says nothing about the destination; the run reports it.
     let Ok(backend) = BackendCredentials::load_stored(dest, runtime.secret_store) else {
@@ -237,7 +252,12 @@ fn preflight_check_with_restic_inner(
             err @ (DestinationError::Unreachable(_)
             | DestinationError::NotResponding(_)
             | DestinationError::HostKeyUnknown(_)
-            | DestinationError::HostKeyChanged(_)),
+            | DestinationError::HostKeyChanged(_)
+            | DestinationError::HostKeyCheck(_)
+            | DestinationError::CommandFailed {
+                kind: ResticFailureKind::HostKeyUnknown | ResticFailureKind::HostKeyChanged,
+                ..
+            }),
         ) => Err(err),
         _ => Ok(()),
     }

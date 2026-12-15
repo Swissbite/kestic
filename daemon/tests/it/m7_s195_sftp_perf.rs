@@ -103,7 +103,7 @@ fn trust_and_add(client: &KesticClient, dest: &Destination, password: &str) {
 fn r1_sftp_backup_verifies_host_key_at_most_once() {
     run_isolated_test_with_system_programs(
         "r1_sftp_backup_verifies_host_key_at_most_once",
-        "en",
+        "KESTIC_M7_195_R1_INNER",
         |root| {
             let variant = latest_variant();
             let keyscan_log = install_keyscan_spy(root, 0);
@@ -115,6 +115,7 @@ fn r1_sftp_backup_verifies_host_key_at_most_once() {
             let bus = variant.bus_name("sftp-once");
             let opts = M3DaemonOpts {
                 ssh_config: Some(server.ssh_config.clone()),
+                enable_meta_snapshots: true,
                 ..M3DaemonOpts::on_request(&sub, &bus, &wrapper.path)
             };
             let daemon = spawn_m3_daemon(root, opts);
@@ -128,8 +129,8 @@ fn r1_sftp_backup_verifies_host_key_at_most_once() {
             let src_dir = dir.join("src");
             fs::create_dir_all(&src_dir).expect("mkdir src");
             fs::write(src_dir.join("hello.txt"), b"hello sftp\n").expect("write src");
-            let backup = Backup::new("SFTP Backup", Source::folder(src_dir), dest.id)
-                .expect("backup");
+            let backup =
+                Backup::new("SFTP Backup", Source::folder(src_dir), dest.id).expect("backup");
             daemon.client.add_backup(&backup).expect("AddBackup");
 
             // (a) Normal backup run: at most 1x ssh-keyscan across preflight + backup + post-run.
@@ -205,6 +206,7 @@ fn r1_sftp_backup_verifies_host_key_at_most_once() {
                 calls_c <= 1,
                 "(c) unreachable SFTP server must invoke ssh-keyscan at most once, got {calls_c}"
             );
+            daemon.stop();
         },
     );
 }
@@ -228,7 +230,7 @@ fn install_slow_cat_restic_wrapper(dir: &Path, real_restic: &Path, cat_delay_ms:
 fn r2_concurrent_availability_skips_keyscan_and_maps_ids() {
     run_isolated_test_with_system_programs(
         "r2_concurrent_availability_skips_keyscan_and_maps_ids",
-        "en",
+        "KESTIC_M7_195_R2_INNER",
         |root| {
             let variant: ResticVariant = latest_variant();
             let keyscan_log = install_keyscan_spy(root, 150);
@@ -238,7 +240,7 @@ fn r2_concurrent_availability_skips_keyscan_and_maps_ids() {
             let mut server_down = SftpServerGuard::start(&dir.join("sshd-down"));
 
             let slow_restic =
-                install_slow_cat_restic_wrapper(&dir.join("slow-bin"), &variant.bin, 450);
+                install_slow_cat_restic_wrapper(&dir.join("slow-bin"), &variant.bin, 1000);
             let wrapper = ResticWrapper::create(&dir.join("wrapper"), &slow_restic);
 
             // Merge ssh_config of both servers into one file for the daemon.
@@ -304,10 +306,10 @@ fn r2_concurrent_availability_skips_keyscan_and_maps_ids() {
             let elapsed = started.elapsed();
             let keyscan_calls = keyscan_call_count(&keyscan_log);
             eprintln!(
-                "[M1 measurement] 4 SFTP availability checks (450ms probe + 150ms keyscan spy): elapsed={elapsed:?}, keyscan_calls={keyscan_calls}"
+                "[M1 measurement] 4 SFTP availability checks (1000ms probe + 150ms keyscan spy): elapsed={elapsed:?}, keyscan_calls={keyscan_calls}"
             );
 
-            // (a) Concurrent execution: 4 probes of 450ms must finish well below sequential (~6s).
+            // (a) Concurrent execution: 4 probes of 1000ms must finish well below sequential (>= 4s).
             assert!(
                 elapsed < Duration::from_millis(2500),
                 "(a) expected concurrent availability checks < 2500ms, took {elapsed:?}"
@@ -329,6 +331,74 @@ fn r2_concurrent_availability_skips_keyscan_and_maps_ids() {
                 "(c) stopped destination {} marked reachable",
                 dest_down.id
             );
+            daemon.stop();
+        },
+    );
+}
+
+#[test]
+fn r3_proxy_jump_availability_is_reachable_without_keyscan() {
+    run_isolated_test_with_system_programs(
+        "r3_proxy_jump_availability_is_reachable_without_keyscan",
+        "KESTIC_M7_195_R3_INNER",
+        |root| {
+            let variant = latest_variant();
+            let keyscan_log = install_keyscan_spy(root, 0);
+
+            let dir = root.join(variant.sub("proxy-jump"));
+            let server = SftpServerGuard::start(&dir.join("sshd"));
+            let wrapper = ResticWrapper::create(&dir.join("wrapper"), &variant.bin);
+            let ssh_cfg = dir.join("jump_ssh_config");
+            fs::copy(&server.ssh_config, &ssh_cfg).expect("copy ssh_config");
+
+            let sub = variant.sub("proxy-jump");
+            let bus = variant.bus_name("proxy-jump");
+            let opts = M3DaemonOpts {
+                ssh_config: Some(ssh_cfg.clone()),
+                ..M3DaemonOpts::on_request(&sub, &bus, &wrapper.path)
+            };
+            let daemon = spawn_m3_daemon(root, opts);
+
+            let repo_dir = dir.join("repo");
+            fs::create_dir_all(&repo_dir).expect("mkdir repo");
+            let dest = sftp_dest("SFTP-Jump", &server, &repo_dir);
+            let pw = strong_password();
+            trust_and_add(&daemon.client, &dest, &pw);
+
+            // Switch ssh_config to use ProxyJump; background availability must still treat it as
+            // reachable without invoking ssh-keyscan.
+            let orig_cfg = fs::read_to_string(&ssh_cfg).expect("read ssh_config");
+            fs::write(
+                &ssh_cfg,
+                format!("Host *\n  ProxyJump gateway.invalid\n{orig_cfg}"),
+            )
+            .expect("write ProxyJump ssh_config");
+
+            clear_log(&keyscan_log);
+            let _ = daemon
+                .client
+                .check_availability(true)
+                .expect("CheckAvailability");
+            let before_unix = time::OffsetDateTime::now_utc().unix_timestamp() - 1;
+            let state = wait_for_state(
+                &daemon.client,
+                Duration::from_secs(10),
+                "ProxyJump availability",
+                |s| {
+                    let a = &dest_summary(s, &dest.id).availability;
+                    a.reachable && a.checked_at_unix >= before_unix
+                },
+            );
+            assert!(
+                dest_summary(&state, &dest.id).availability.reachable,
+                "ProxyJump SFTP destination must be treated as reachable"
+            );
+            assert_eq!(
+                keyscan_call_count(&keyscan_log),
+                0,
+                "background availability must not invoke ssh-keyscan"
+            );
+            daemon.stop();
         },
     );
 }

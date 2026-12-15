@@ -345,17 +345,15 @@ fn spawn_restic_availability_checks(
         if let Some(restic) = &resolved {
             run_lease.bind(&restic.binary);
         }
-        let mut updates = Vec::new();
         if let Some(restic) = resolved.as_ref() {
             let worker_count = destinations.len().min(MAX_CONCURRENT_AVAILABILITY_PROBES);
             let next_idx = AtomicUsize::new(0);
-            let (tx, rx) = mpsc::channel();
             thread::scope(|scope| {
                 for _ in 0..worker_count {
                     let next_idx = &next_idx;
                     let destinations = &destinations;
                     let deps = &deps;
-                    let tx = tx.clone();
+                    let shared = &shared;
                     scope.spawn(move || {
                         while let Some(dest) = {
                             let i = next_idx.fetch_add(1, Ordering::Relaxed);
@@ -368,23 +366,33 @@ fn spawn_restic_availability_checks(
                             let checked_at = deps.clock.now_utc().unix_timestamp();
                             let dto =
                                 DestinationAvailabilityDto::from_probe(&dest.id, &res, checked_at);
-                            let _ = tx.send((dest.id.clone(), dto));
+                            let mut guard = shared.lock_unpoisoned();
+                            let still_current = guard
+                                .config
+                                .destinations
+                                .iter()
+                                .any(|d| d.id == dest.id && d == dest);
+                            let fresher_or_equal = guard
+                                .probes
+                                .dest_availability
+                                .get(&dest.id)
+                                .is_none_or(|prev| prev.checked_at_unix <= dto.checked_at_unix);
+                            // A run that started meanwhile or finished later has its own, newer
+                            // result; an edited/removed destination must not get stale status.
+                            if still_current
+                                && !destination_in_use(&guard, &dest.id)
+                                && fresher_or_equal
+                            {
+                                guard.probes.dest_availability.insert(dest.id.clone(), dto);
+                            }
                         }
                     });
                 }
             });
-            drop(tx);
-            updates.extend(rx);
         }
         let publication = {
             let mut guard = shared.lock_unpoisoned();
             guard.probes.restic_availability_in_flight = false;
-            for (dest_id, dto) in updates {
-                // A run that started meanwhile has its own, newer result.
-                if !destination_in_use(&guard, &dest_id) {
-                    guard.probes.dest_availability.insert(dest_id, dto);
-                }
-            }
             guard.state_publication()
         };
         publication.publish();
