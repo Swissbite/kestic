@@ -231,6 +231,7 @@ impl qobject::KesticApp {
         self.as_mut().set_overall_subtitle(QString::from(""));
         self.as_mut().set_backups_have_attention(false);
         self.as_mut().set_destinations_have_attention(false);
+        self.as_mut().set_has_unreachable_destination(false);
         self.as_mut().set_backups_count(0);
         self.as_mut().set_back_up_all_hint(QString::from(""));
         self.as_mut().set_global_paused(false);
@@ -377,6 +378,9 @@ impl qobject::KesticApp {
             .set_backups_have_attention(state.overall.backups_have_attention);
         self.as_mut()
             .set_destinations_have_attention(state.overall.destinations_have_attention);
+        self.as_mut().set_has_unreachable_destination(
+            state.destinations.iter().any(|d| !d.availability.reachable),
+        );
         self.as_mut()
             .set_backups_count(i32::try_from(state.backups.len()).unwrap_or(0));
         let said = self

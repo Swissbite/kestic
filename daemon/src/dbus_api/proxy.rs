@@ -121,6 +121,8 @@ pub trait Kestic1 {
     fn confirm_quit(&self) -> zbus::Result<()>;
     fn unlock_secret_store(&self) -> zbus::Result<bool>;
     fn detect_source(&self, path: &str) -> zbus::Result<String>;
+    fn mounts_below_source(&self, source_path: &str, one_file_system: bool)
+    -> zbus::Result<String>;
     fn check_nested_sources(
         &self,
         candidate_id: &str,

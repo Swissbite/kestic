@@ -5,7 +5,7 @@
 
 use super::run::{BackupRunError, check_command_succeeded};
 use crate::clock::Clock;
-use crate::destination::preflight_check_with_restic;
+use crate::destination::{preflight_availability_with_restic, preflight_check_with_restic};
 use crate::model::{BackupId, Destination};
 use crate::provider::ResolvedRestic;
 use crate::restic::{
@@ -26,7 +26,7 @@ pub fn list_snapshots_for_backup(
         "--tag".to_string(),
         format!("{BACKUP_TAG_PREFIX}{backup_id}"),
     ];
-    run_snapshots_listing(access, &filter)
+    run_snapshots_listing(access, &filter, true)
 }
 
 /// Lists the metadata snapshots of `backup_id` (tag `kestic-meta:<id>`).
@@ -35,7 +35,17 @@ pub fn list_meta_snapshots_for_backup(
     access: &SnapshotListAccess<'_>,
 ) -> Result<Vec<ResticSnapshot>, BackupRunError> {
     let filter = ["--tag".to_string(), format!("{META_TAG_PREFIX}{backup_id}")];
-    run_snapshots_listing(access, &filter)
+    run_snapshots_listing(access, &filter, true)
+}
+
+/// Like [`list_meta_snapshots_for_backup`], without re-running `ssh-keyscan` when the caller
+/// already verified the SFTP host key in the same run.
+pub fn list_meta_snapshots_after_host_key_check(
+    backup_id: &BackupId,
+    access: &SnapshotListAccess<'_>,
+) -> Result<Vec<ResticSnapshot>, BackupRunError> {
+    let filter = ["--tag".to_string(), format!("{META_TAG_PREFIX}{backup_id}")];
+    run_snapshots_listing(access, &filter, false)
 }
 
 /// What a `restic snapshots` call needs to reach a destination.
@@ -188,14 +198,19 @@ pub(crate) fn run_reading(
 pub fn list_destination_snapshots(
     access: &SnapshotListAccess<'_>,
 ) -> Result<Vec<ResticSnapshot>, BackupRunError> {
-    run_snapshots_listing(access, &[])
+    run_snapshots_listing(access, &[], true)
 }
 
 fn run_snapshots_listing(
     access: &SnapshotListAccess<'_>,
     filter: &[String],
+    verify_host_key: bool,
 ) -> Result<Vec<ResticSnapshot>, BackupRunError> {
-    preflight_check_with_restic(access.destination, &access.runtime())?;
+    if verify_host_key {
+        preflight_check_with_restic(access.destination, &access.runtime())?;
+    } else {
+        preflight_availability_with_restic(access.destination, &access.runtime())?;
+    }
 
     let spec = spec_for(access, snapshots_args(filter), Priority::Normal);
 

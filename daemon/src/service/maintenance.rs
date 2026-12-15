@@ -237,7 +237,7 @@ fn run_destination_maintenance_internal(
             };
             let dto =
                 DestinationAvailabilityDto::from_probe(&d_id, &reachable, now.unix_timestamp());
-            guard.probes.dest_availability.insert(d_id.clone(), dto);
+            guard.probes.record_dest_availability(d_id.clone(), dto);
 
             let host_key_failure = match preflight_res {
                 Err(err) if err.stops_before_restic() => {

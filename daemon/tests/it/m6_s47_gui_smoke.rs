@@ -85,7 +85,14 @@ fn rig_with_backups(root: &Path, one_file_system: bool) -> (Rig, PathBuf) {
     (r, src)
 }
 
-fn smoke(root: &Path, scene: &str, layout: &str, lang: &str, env: &[(&str, &str)]) {
+fn smoke_to(
+    root: &Path,
+    scene: &str,
+    layout: &str,
+    lang: &str,
+    out_path: &str,
+    env: &[(&str, &str)],
+) {
     let iso = kestic_test_support::gui::IsolatedEnv::adopt(root);
     let dbus_addr = std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
     kestic_test_support::gui::SmokeContext {
@@ -93,14 +100,12 @@ fn smoke(root: &Path, scene: &str, layout: &str, lang: &str, env: &[(&str, &str)
         iso: &iso,
         dbus_addr: &dbus_addr,
     }
-    .run_with_env(
-        scene,
-        layout,
-        lang,
-        &format!("target/smoke-artifacts/{scene}-{layout}-{lang}.png"),
-        &[],
-        env,
-    );
+    .run_with_env(scene, layout, lang, out_path, &[], env);
+}
+
+fn smoke(root: &Path, scene: &str, layout: &str, lang: &str, env: &[(&str, &str)]) {
+    let out = format!("target/smoke-artifacts/{scene}-{layout}-{lang}.png");
+    smoke_to(root, scene, layout, lang, &out, env);
 }
 
 const WIDE_EN_DE: &[(&str, &str)] = &[("wide", "en"), ("wide", "de")];
@@ -152,6 +157,83 @@ fn ac_m6_47_2_preview_lists_mount_points() {
         "ac_m6_47_2_preview_lists_mount_points",
         "KESTIC_M6_47_2_INNER",
         |root| scene_with_backups(root, "m6-forms-preview-mounts", WIDE_EN_DE),
+    );
+}
+
+/// AC-M6-47b-3 (a)(b): the wizard summary names mounts below the source as not backed up with a
+/// fixed mountinfo, and shows no such line when there are none.
+#[test]
+fn ac_m6_47b_3_wizard_summary_names_excluded_mounts() {
+    run_isolated_test(
+        "ac_m6_47b_3_wizard_summary_names_excluded_mounts",
+        "KESTIC_M6_47B_3_INNER",
+        |root| {
+            let fakes = StdFakes::start();
+            let mounts = Arc::new(FakeMountInspector::new(FakeMountState::default()));
+            let mounts_for_rig = Arc::clone(&mounts);
+            let rig = M3Rig::start_on(
+                root,
+                &latest_variant(),
+                "",
+                KESTIC_BUS_NAME,
+                datetime!(2026-12-01 10:00:00 UTC),
+                |o| {
+                    o.enable_scheduler = false;
+                    o.mount_inspector = Some(mounts_for_rig as Arc<dyn MountInspector>);
+                },
+            );
+            let dest = rig.add_destination("NAS", |_| {});
+            let home = rig.add_backup_to(&dest, "Home", |b| {
+                b.run_conditions = no_conditions();
+                b.excludes.one_file_system = true;
+            });
+            let source = home.source.path;
+            fs::write(source.join("file-1.txt"), "kestic").expect("write source file");
+            fs::create_dir_all(source.join("NAS")).expect("create NAS dir");
+            let real_source = fs::canonicalize(&source).expect("canonical source");
+            let nas_str = real_source.join("NAS").to_string_lossy().into_owned();
+            let source_str = source.to_string_lossy().into_owned();
+
+            // (a) With a mount below the source on another device, the wizard summary names it.
+            mounts.update(|st| {
+                st.mountinfo = format!(
+                    "20 1 8:1 / / rw,relatime shared:1 - ext4 /dev/sda1 rw\n\
+                     35 20 8:17 / {nas_str} rw,relatime shared:2 - fuse.sshfs nas:/share rw\n"
+                );
+            });
+            for (layout, lang) in &[("wide", "en"), ("wide", "de"), ("narrow", "de")] {
+                smoke(
+                    root,
+                    "m6-forms-wizard-mounts",
+                    layout,
+                    lang,
+                    &[
+                        ("KESTIC_SMOKE_SOURCE", source_str.as_str()),
+                        ("KESTIC_SMOKE_EXPECT_MOUNT", "NAS"),
+                    ],
+                );
+            }
+
+            // (b) With no mount below the source, no such line is shown (keep wide-en.png from (a)).
+            mounts.update(|st| {
+                st.mountinfo =
+                    "20 1 8:1 / / rw,relatime shared:1 - ext4 /dev/sda1 rw\n".to_string();
+            });
+            smoke_to(
+                root,
+                "m6-forms-wizard-mounts",
+                "wide",
+                "en",
+                "target/smoke-artifacts/m6-forms-wizard-mounts-none-wide-en.png",
+                &[
+                    ("KESTIC_SMOKE_SOURCE", source_str.as_str()),
+                    ("KESTIC_SMOKE_EXPECT_MOUNT", ""),
+                ],
+            );
+
+            rig.daemon.stop();
+            drop(fakes);
+        },
     );
 }
 
@@ -216,6 +298,192 @@ fn ac_m6_47c_3_preview_shows_excluded_mount_state() {
             }
             rig.daemon.stop();
             drop(fakes);
+        },
+    );
+}
+/// AC-M6-47b-1 (a)(b) integration: saving a new backup from «Neues Backup» sets
+/// `one_file_system = true`, handles CRLF exclude lines, and runs restic with `--one-file-system`.
+#[test]
+fn ac_m6_47b_1_new_backup_saves_one_file_system_and_runs_restic() {
+    run_isolated_test(
+        "ac_m6_47b_1_new_backup_saves_one_file_system_and_runs_restic",
+        "KESTIC_M6_47B_1_INNER",
+        |root| {
+            let r = start(root);
+            let _dest = r.rig.add_destination("NAS", |_| {});
+            let source = root.join("wizard-src");
+            fs::create_dir_all(&source).expect("create wizard-src");
+            fs::write(source.join("hello.txt"), "kestic").expect("write hello.txt");
+            let source_str = source.to_string_lossy().into_owned();
+
+            smoke(
+                root,
+                "m6-forms-wizard-new-backup-save",
+                "wide",
+                "en",
+                &[("KESTIC_SMOKE_SOURCE", source_str.as_str())],
+            );
+
+            let state = r.rig.daemon.client.get_state().expect("get_state");
+            let saved = state
+                .backups
+                .iter()
+                .find(|b| b.backup.name == "WizardOFS")
+                .expect("WizardOFS backup saved");
+            assert!(
+                saved.backup.excludes.one_file_system,
+                "(a) saved backup has one_file_system = true"
+            );
+            assert_eq!(
+                saved.backup.excludes.lines,
+                vec!["*.tmp".to_string(), ".cache".to_string()],
+                "CRLF exclude lines are trimmed cleanly"
+            );
+            let backup_id = saved.backup.id.clone();
+
+            let revision = saved.revision.clone();
+            r.rig
+                .daemon
+                .client
+                .update_backup(
+                    &{
+                        let mut b = saved.backup.clone();
+                        b.run_conditions = no_conditions();
+                        b
+                    },
+                    &revision,
+                )
+                .expect("disable run conditions");
+            r.rig
+                .daemon
+                .client
+                .start_backup(backup_id.as_str())
+                .expect("start WizardOFS");
+            wait_for_state(
+                &r.rig.daemon.client,
+                Duration::from_secs(30),
+                "WizardOFS ran",
+                |s| {
+                    let summary = backup_summary(s, &backup_id);
+                    summary.active_run.is_none()
+                        && summary
+                            .last_run
+                            .as_ref()
+                            .is_some_and(|run| run.status() == RunStatus::Ok)
+                },
+            );
+            let state = r
+                .rig
+                .daemon
+                .client
+                .get_state()
+                .expect("get_state after run");
+            let run_id = backup_summary(&state, &backup_id)
+                .last_run
+                .as_ref()
+                .expect("last_run")
+                .id()
+                .clone();
+            let detail = r
+                .rig
+                .daemon
+                .client
+                .get_run_detail(run_id.as_str())
+                .expect("get_run_detail");
+            assert!(
+                detail
+                    .transparent_commands
+                    .iter()
+                    .any(|cmd| cmd.contains("--one-file-system")),
+                "(b) backup call contains --one-file-system: {:?}",
+                detail.transparent_commands
+            );
+            r.rig.daemon.stop();
+        },
+    );
+}
+
+/// AC-M6-47b-4 (a) integration: switching «Only this file system» off on «Vorlagen» and saving
+/// removes `--one-file-system` from the next real restic backup call.
+#[test]
+fn ac_m6_47b_4_vorlagen_switch_off_and_save_removes_flag() {
+    run_isolated_test(
+        "ac_m6_47b_4_vorlagen_switch_off_and_save_removes_flag",
+        "KESTIC_M6_47B_4_INNER",
+        |root| {
+            let (r, _src) = rig_with_backups(root, true);
+            smoke(root, "m6-forms-vorlagen-save-off", "wide", "en", &[]);
+
+            let state = r.rig.daemon.client.get_state().expect("get_state");
+            let home = state
+                .backups
+                .iter()
+                .find(|b| b.backup.name == "Home")
+                .expect("Home backup");
+            assert!(
+                !home.backup.excludes.one_file_system,
+                "one_file_system saved as false"
+            );
+            let home_id = home.backup.id.clone();
+
+            r.rig
+                .daemon
+                .client
+                .start_backup(home_id.as_str())
+                .expect("start Home after save");
+            wait_for_state(
+                &r.rig.daemon.client,
+                Duration::from_secs(30),
+                "Home second run",
+                |s| {
+                    let summary = backup_summary(s, &home_id);
+                    summary.active_run.is_none()
+                        && summary
+                            .last_run
+                            .as_ref()
+                            .is_some_and(|run| run.status() == RunStatus::Ok)
+                        && s.recent_runs
+                            .iter()
+                            .filter(|run| run.backup_id() == Some(&home_id))
+                            .count()
+                            >= 2
+                },
+            );
+            let state = r
+                .rig
+                .daemon
+                .client
+                .get_state()
+                .expect("get_state after 2nd run");
+            let run_id = backup_summary(&state, &home_id)
+                .last_run
+                .as_ref()
+                .expect("last_run")
+                .id()
+                .clone();
+            let detail = r
+                .rig
+                .daemon
+                .client
+                .get_run_detail(run_id.as_str())
+                .expect("get_run_detail");
+            assert!(
+                detail
+                    .transparent_commands
+                    .iter()
+                    .any(|cmd| cmd.contains(" backup ")),
+                "second run must record a backup command: {:?}",
+                detail.transparent_commands
+            );
+            assert!(
+                !detail
+                    .transparent_commands
+                    .iter()
+                    .any(|cmd| cmd.contains("--one-file-system")),
+                "(a) next call has no --one-file-system: {:?}",
+                detail.transparent_commands
+            );
+            r.rig.daemon.stop();
         },
     );
 }

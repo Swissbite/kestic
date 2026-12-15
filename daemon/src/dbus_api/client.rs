@@ -423,6 +423,14 @@ impl KesticClient {
         self.call_json(async |p| p.detect_source(path).await)
     }
 
+    pub fn mounts_below_source(
+        &self,
+        source_path: &str,
+        one_file_system: bool,
+    ) -> Result<Vec<kestic_core::mount::SourceMount>, KesticDbusError> {
+        self.call_json(async |p| p.mounts_below_source(source_path, one_file_system).await)
+    }
+
     pub fn check_nested_sources(
         &self,
         candidate_id: &str,

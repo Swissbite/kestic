@@ -326,9 +326,40 @@ pub fn execute_backup_with_inspector<F>(
 where
     F: FnMut(&ResticStreamEvent) + Send,
 {
+    execute_backup_inner(backup, destination, runtime, ctx, true, on_event)
+}
+
+/// Like [`execute_backup_with_inspector`], without re-running `ssh-keyscan` when the caller
+/// already verified the SFTP host key in the same run.
+pub fn execute_backup_after_host_key_check<F>(
+    backup: &Backup,
+    destination: &Destination,
+    runtime: &ResticRuntime<'_>,
+    ctx: &BackupExecutionContext<'_>,
+    on_event: F,
+) -> Result<ResticExecutionResult, BackupRunError>
+where
+    F: FnMut(&ResticStreamEvent) + Send,
+{
+    execute_backup_inner(backup, destination, runtime, ctx, false, on_event)
+}
+
+fn execute_backup_inner<F>(
+    backup: &Backup,
+    destination: &Destination,
+    runtime: &ResticRuntime<'_>,
+    ctx: &BackupExecutionContext<'_>,
+    verify_host_key: bool,
+    on_event: F,
+) -> Result<ResticExecutionResult, BackupRunError>
+where
+    F: FnMut(&ResticStreamEvent) + Send,
+{
     check_source_available_with(backup, ctx.home_dir, ctx.inspector)?;
     preflight_check_destination(destination, DEFAULT_CONNECT_TIMEOUT)?;
-    verify_sftp_host_key(destination, runtime.ssh_config)?;
+    if verify_host_key {
+        verify_sftp_host_key(destination, runtime.ssh_config)?;
+    }
 
     let spec = build_backup_command_spec_with_home(
         backup,
