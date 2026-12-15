@@ -30,6 +30,12 @@ struct FakeMountState {
     start_calls: AtomicUsize,
     unmount_calls: AtomicUsize,
     force_unmount_calls: AtomicUsize,
+    unmount_gate: Mutex<
+        Option<(
+            std::sync::mpsc::Sender<()>,
+            Arc<Mutex<Option<std::sync::mpsc::Receiver<()>>>>,
+        )>,
+    >,
     last_args: Mutex<Vec<String>>,
     last_low_priority: AtomicBool,
     last_json_output: AtomicBool,
@@ -48,6 +54,10 @@ impl MountedHandle for FakeMountedHandle {
     }
 
     fn unmount(&mut self) -> Result<(), MountError> {
+        if let Some((entered_tx, release_rx)) = self.state.unmount_gate.lock().unwrap().take() {
+            let _ = entered_tx.send(());
+            let _ = release_rx.lock().unwrap().take().unwrap().recv();
+        }
         if self.state.unmount_should_return_busy.load(Ordering::SeqCst) {
             return Err(MountError::Busy("Device or resource busy".into()));
         }
@@ -332,9 +342,26 @@ fn ac_m8_625_2_unmount_busy_preserves_mount_and_force_unmount_clears_it() {
                 .mount_destination(dest_id, "")
                 .expect("MountDestination");
 
-            // (a) UnmountDestination returns MountBusy while keeping the mount active.
-            let err = client
-                .unmount_destination(dest_id)
+            // (a) UnmountDestination returns MountBusy while keeping the mount active
+            // (including during an in-flight unmount() call).
+            let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+            let (release_tx, release_rx) = std::sync::mpsc::channel();
+            *fake_state.unmount_gate.lock().unwrap() =
+                Some((entered_tx, Arc::new(Mutex::new(Some(release_rx)))));
+            let unmount_thread = {
+                let client_bg = client.clone();
+                let dest_bg = dest_id.to_string();
+                std::thread::spawn(move || client_bg.unmount_destination(&dest_bg))
+            };
+            entered_rx
+                .recv_timeout(Duration::from_secs(5))
+                .expect("unmount did not enter handle");
+            let mid_state = client.get_state().expect("get_state during unmount");
+            assert_eq!(mid_state.active_mounts.len(), 1);
+            release_tx.send(()).expect("release unmount gate");
+            let err = unmount_thread
+                .join()
+                .expect("join unmount")
                 .expect_err("MountBusy expected");
             assert!(
                 matches!(err, KesticDbusError::MountBusy(_)),

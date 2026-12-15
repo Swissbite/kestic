@@ -438,9 +438,9 @@ fn ac_m8_625_1_non_forced_unmount_ebusy_preserves_child_and_force_cleans_up() {
 
     let mut cmd = Command::new("sh");
     cmd.arg("-c")
-        .arg("trap '' INT; echo ready; while :; do sleep 1; done")
+        .arg("echo ready; sleep 30")
         .stdout(std::process::Stdio::piped());
-    let child = ChildGuard::spawn(&mut cmd).expect("spawn trapped sh");
+    let child = ChildGuard::spawn(&mut cmd).expect("spawn sleep");
     {
         use std::io::{BufRead, BufReader};
         let stdout = child.lock().stdout.take().expect("piped stdout");
@@ -452,9 +452,14 @@ fn ac_m8_625_1_non_forced_unmount_ebusy_preserves_child_and_force_cleans_up() {
     }
     let mut slot = Some(child);
 
-    // (a) Non-forced unmount on EBUSY returns MountError::Busy and keeps child_slot intact.
+    // (a) Non-forced unmount on EBUSY returns MountError::Busy immediately without killing child.
+    let start = Instant::now();
     let err = unmount_child_and_cleanup_in(&mut slot, &mp, &fake_fusermount, false, &mountinfo)
         .expect_err("non-forced -u should return MountError::Busy");
+    assert!(
+        start.elapsed() < Duration::from_secs(2),
+        "non-forced EBUSY unmount should return without waiting UNMOUNT_GRACE"
+    );
     assert!(matches!(err, MountError::Busy(_)));
     let child = slot
         .as_mut()

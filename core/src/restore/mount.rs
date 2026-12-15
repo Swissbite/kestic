@@ -243,6 +243,34 @@ fn unmount_child_and_cleanup_in(
         let mut exited = matches!(child.lock().try_wait(), Ok(Some(_)));
         if exited {
             child.mark_waited();
+            *child_slot = None;
+        } else if !lazy_on_ebusy {
+            // Probe fusermount -u while restic mount is still alive so an EBUSY mount returns
+            // immediately without killing the child or stalling for UNMOUNT_GRACE.
+            let outcome = run_fusermount(fusermount_bin, mount_point, false, mountinfo_path);
+            if let FusermountOutcome::Busy(msg) = outcome {
+                return Err(MountError::Busy(msg));
+            }
+            let child_pid = { child.lock().id() };
+            if let Some(pid) = pid_from_u32(child_pid) {
+                let _ = kill_process(pid, Signal::INT);
+            }
+            exited = wait_for_child_exit(child, UNMOUNT_GRACE);
+            if !exited {
+                if let Some(pid) = pid_from_u32(child_pid) {
+                    let _ = kill_process(pid, Signal::TERM);
+                }
+                exited = wait_for_child_exit(child, Duration::from_secs(2));
+            }
+            if !exited {
+                send_sigkill_to_group(child_pid);
+                let _ = child.wait();
+            }
+            *child_slot = None;
+            if let FusermountOutcome::Failed(msg) = outcome {
+                return Err(MountError::Io(msg));
+            }
+            return remove_mount_dir(mount_point);
         } else {
             let child_pid = { child.lock().id() };
             if let Some(pid) = pid_from_u32(child_pid) {
@@ -251,11 +279,7 @@ fn unmount_child_and_cleanup_in(
             exited = wait_for_child_exit(child, UNMOUNT_GRACE);
 
             if !exited || is_mounted_in_proc_file(mountinfo_path, mount_point) {
-                let outcome =
-                    run_fusermount(fusermount_bin, mount_point, lazy_on_ebusy, mountinfo_path);
-                if let FusermountOutcome::Busy(msg) = outcome {
-                    return Err(MountError::Busy(msg));
-                }
+                let outcome = run_fusermount(fusermount_bin, mount_point, true, mountinfo_path);
                 if !exited {
                     if let Some(pid) = pid_from_u32(child_pid) {
                         let _ = kill_process(pid, Signal::TERM);
@@ -274,7 +298,6 @@ fn unmount_child_and_cleanup_in(
             *child_slot = None;
             return remove_mount_dir(mount_point);
         }
-        *child_slot = None;
     }
     unmount_point_with_fusermount_in(mount_point, fusermount_bin, lazy_on_ebusy, mountinfo_path)
 }

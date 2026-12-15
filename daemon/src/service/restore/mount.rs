@@ -29,6 +29,7 @@ pub(in crate::service) struct ActiveMountEntry {
     pub(in crate::service) snapshot_short_id: Option<String>,
     pub(in crate::service) mounted_at_unix: i64,
     pub(in crate::service) handle: Box<dyn MountedHandle>,
+    pub(in crate::service) dead_reap_busy: bool,
 }
 
 impl ActiveMountEntry {
@@ -212,6 +213,7 @@ fn finish_unmount_attempt(
     remove_mounted_claim_on_ok: bool,
 ) -> Result<StatePublication, KesticServiceErr> {
     let mut guard = shared.lock_unpoisoned();
+    guard.unmounting_mounts.remove(dest_id);
     if let Err(err) = unmount_res {
         if !guard.shutdown_flag.load(Ordering::Acquire) {
             guard.claims.mounting_destinations.remove(dest_id);
@@ -220,6 +222,9 @@ fn finish_unmount_attempt(
                 guard.claims.mounted_destinations.insert(dest_id.clone());
             }
             guard.active_mounts.insert(dest_id.clone(), entry);
+            let publication = guard.state_publication();
+            drop(guard);
+            publication.publish();
         } else {
             // Keep mounting_destinations held until unmount_for_shutdown() completes so daemon
             // shutdown does not exit before lazy -uz cleanup runs.
@@ -336,6 +341,7 @@ pub(crate) fn mount_destination(
             snapshot_short_id,
             mounted_at_unix: clock.now_utc().unix_timestamp(),
             handle,
+            dead_reap_busy: false,
         };
         guard.active_mounts.insert(dest_id.clone(), entry);
         guard.claims.mounted_destinations.insert(dest_id);
@@ -373,6 +379,9 @@ fn unmount_destination_impl(
             return Ok(());
         };
         guard.claims.mounting_destinations.insert(dest_id.clone());
+        guard
+            .unmounting_mounts
+            .insert(dest_id.clone(), entry.to_dto());
         entry
     };
 
@@ -422,8 +431,10 @@ pub(crate) fn reap_dead_mounts(shared: &Arc<Mutex<DaemonCore>>) {
             .active_mounts
             .iter_mut()
             .filter_map(|(id, entry)| {
-                (!core.claims.mounting_destinations.contains(id) && !entry.handle.is_alive())
-                    .then(|| id.clone())
+                (!core.claims.mounting_destinations.contains(id)
+                    && !entry.dead_reap_busy
+                    && !entry.handle.is_alive())
+                .then(|| id.clone())
             })
             .collect();
         if dead_ids.is_empty() {
@@ -450,10 +461,13 @@ pub(crate) fn reap_dead_mounts(shared: &Arc<Mutex<DaemonCore>>) {
             entry.handle.unmount()
         };
         let mut guard = shared.lock_unpoisoned();
-        if res.is_err() {
+        if let Err(err) = res {
             if !guard.shutdown_flag.load(Ordering::Acquire) {
                 guard.claims.mounting_destinations.remove(&id);
                 reap_guard.disarm();
+                if matches!(err, MountError::Busy(_)) {
+                    entry.dead_reap_busy = true;
+                }
                 guard.active_mounts.insert(id.clone(), entry);
                 guard.claims.mounted_destinations.insert(id);
             } else {

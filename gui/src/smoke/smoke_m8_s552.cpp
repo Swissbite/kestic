@@ -146,14 +146,20 @@ int mount_checks(
         return is_open(busy_dialog);
     }, 5000), "mountBusyDialog did not open on MountBusy");
     QQuickItem* busy_err_banner = child_item(w, "mountErrorBanner");
-    CHECK(24835, busy_err_banner == nullptr || !busy_err_banner->property("visible").toBool(),
+    CHECK(24835, busy_err_banner != nullptr && !busy_err_banner->property("visible").toBool(),
           "mountErrorBanner must stay hidden when MountBusy dialog opens");
     CHECK(24836, backend->property("active_mount_count").toInt() == 1,
           "active mount must remain active when MountBusy dialog opens");
 
-    // Cancel (Esc) keeps the mount active.
-    CHECK(24837, press_until(w, Qt::Key_Escape, [&] { return is_closed(busy_dialog); }, 2000),
-          "mountBusyDialog did not close on Escape");
+    // Cancel takes initial focus (cancelTakesFocus = true) and Return cancels without unmounting.
+    const QString expected_cancel = (lang == "de") ? QStringLiteral("Abbrechen") : QStringLiteral("Cancel");
+    CHECK(24843, wait_until([&] {
+        QQuickItem* f = a11y::focused(w);
+        return f != nullptr && f->property("text").toString().remove(QLatin1Char('&')) == expected_cancel;
+    }, 2000), "Cancel button did not receive initial focus on mountBusyDialog");
+    send_key(w, Qt::Key_Return);
+    CHECK(24837, wait_until([&] { return is_closed(busy_dialog); }, 2000),
+          "mountBusyDialog did not close on Return (Cancel default)");
     CHECK(24838, backend->property("active_mount_count").toInt() == 1,
           "mount must stay active after cancelling force unmount");
 

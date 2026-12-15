@@ -423,6 +423,11 @@ impl qobject::KesticApp {
         if mounts.is_empty() {
             self.as_mut().set_mount_just_succeeded(false);
         }
+        let busy_dest = self.mount_busy_destination_id().to_string();
+        if !busy_dest.is_empty() && !mounts.iter().any(|m| m.destination_id == busy_dest) {
+            self.as_mut()
+                .set_mount_busy_destination_id(QString::from(""));
+        }
     }
 
     pub(super) fn apply_cached_state(mut self: Pin<&mut Self>) {

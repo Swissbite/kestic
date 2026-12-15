@@ -104,12 +104,14 @@ ColumnLayout {
         }
     }
 
-    Kirigami.PromptDialog {
+    Kirigami.Dialog {
         id: mountBusyDialog
         objectName: "mountBusyDialog"
+        // Forcing unmount can break open file handles in the file manager: Cancel takes focus.
+        readonly property bool cancelTakesFocus: true
         parent: Controls.Overlay.overlay
-        modal: true
-        focus: true
+        y: parent ? Math.round((parent.height - height) / 2) : 0
+        padding: Kirigami.Units.largeSpacing
         title: i18n("Force Unmount?")
         standardButtons: Kirigami.Dialog.Cancel
         customFooterActions: [
@@ -127,10 +129,10 @@ ColumnLayout {
         ]
         footer: DialogFooter { dialog: mountBusyDialog }
         onRejected: mountBannerRoot.appBackend.dismissMountBusyPrompt()
+        onClosed: mountBannerRoot.appBackend.dismissMountBusyPrompt()
 
         ColumnLayout {
             implicitWidth: Kirigami.Units.gridUnit * 24
-            Layout.topMargin: Kirigami.Units.largeSpacing
             spacing: Kirigami.Units.mediumSpacing
 
             Controls.Label {

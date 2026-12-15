@@ -318,18 +318,19 @@ impl DaemonCore {
             backups: backup_summaries,
             destinations: dest_summaries,
             recent_runs,
-            active_mounts: self
-                .sorted_active_mounts()
-                .into_iter()
-                .map(super::super::restore::mount::ActiveMountEntry::to_dto)
-                .collect(),
+            active_mounts: self.sorted_active_mount_dtos(),
         };
 
         (state, tray_state)
     }
 
-    fn sorted_active_mounts(&self) -> Vec<&super::super::restore::mount::ActiveMountEntry> {
-        let mut mounts: Vec<_> = self.active_mounts.values().collect();
+    fn sorted_active_mount_dtos(&self) -> Vec<crate::dbus_api::ActiveMountDto> {
+        let mut mounts: Vec<_> = self
+            .active_mounts
+            .values()
+            .map(super::super::restore::mount::ActiveMountEntry::to_dto)
+            .chain(self.unmounting_mounts.values().cloned())
+            .collect();
         mounts.sort_by(|a, b| {
             a.mounted_at_unix
                 .cmp(&b.mounted_at_unix)
@@ -671,12 +672,12 @@ impl DaemonCore {
             });
 
         let active_mounts: Vec<TrayMountItem> = self
-            .sorted_active_mounts()
+            .sorted_active_mount_dtos()
             .into_iter()
             .map(|m| TrayMountItem {
-                destination_id: m.destination_id.to_string(),
-                destination_name: m.destination_name.clone(),
-                open_path: m.open_path.to_string_lossy().into_owned(),
+                destination_id: m.destination_id,
+                destination_name: m.destination_name,
+                open_path: m.open_path,
             })
             .collect();
 
