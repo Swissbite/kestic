@@ -177,6 +177,7 @@ fn ac_m8_552_2_unmount_retry_runs_fusermount_when_child_already_taken() {
         _lease: None,
         mount_point: mp.clone(),
         fusermount_bin: fake_fusermount,
+        mountinfo_path: PathBuf::from(PROC_MOUNTINFO),
     };
     handle.unmount().expect("retry unmount");
     assert_eq!(
@@ -268,6 +269,7 @@ fn ac_m8_552_2_is_alive_marks_exited_child_waited_and_clears_slot() {
         _lease: None,
         mount_point: mp.clone(),
         fusermount_bin: fake_fusermount,
+        mountinfo_path: PathBuf::from(PROC_MOUNTINFO),
     };
 
     for _ in 0..200 {
@@ -450,18 +452,26 @@ fn ac_m8_625_1_non_forced_unmount_ebusy_preserves_child_and_force_cleans_up() {
             .expect("read ready line");
         assert_eq!(line.trim(), "ready");
     }
-    let mut slot = Some(child);
+    let mut handle = SystemMountedHandle {
+        child: Some(child),
+        _lease: None,
+        mount_point: mp.clone(),
+        fusermount_bin: fake_fusermount,
+        mountinfo_path: mountinfo,
+    };
 
     // (a) Non-forced unmount on EBUSY returns MountError::Busy immediately without killing child.
     let start = Instant::now();
-    let err = unmount_child_and_cleanup_in(&mut slot, &mp, &fake_fusermount, false, &mountinfo)
+    let err = handle
+        .unmount()
         .expect_err("non-forced -u should return MountError::Busy");
     assert!(
         start.elapsed() < Duration::from_secs(2),
         "non-forced EBUSY unmount should return without waiting UNMOUNT_GRACE"
     );
     assert!(matches!(err, MountError::Busy(_)));
-    let child = slot
+    let child = handle
+        .child
         .as_mut()
         .expect("child_slot must remain intact when mount is busy");
     assert!(
@@ -470,10 +480,11 @@ fn ac_m8_625_1_non_forced_unmount_ebusy_preserves_child_and_force_cleans_up() {
     );
     assert!(mp.exists(), "mountpoint must still exist after EBUSY");
 
-    // (b) Forced unmount (lazy_on_ebusy = true) uses -uz, terminates child, and removes mountpoint.
-    unmount_child_and_cleanup_in(&mut slot, &mp, &fake_fusermount, true, &mountinfo)
+    // (b) Forced unmount (unmount_force) uses -uz, terminates child, and removes mountpoint.
+    handle
+        .unmount_force()
         .expect("forced unmount should succeed");
-    assert!(slot.is_none());
+    assert!(handle.child.is_none());
     assert!(!mp.exists());
     assert_eq!(
         fs::read_to_string(&calls_file)

@@ -444,6 +444,7 @@ pub(crate) fn reap_dead_mounts(shared: &Arc<Mutex<DaemonCore>>) {
         for id in dead_ids {
             if let Some(entry) = guard.active_mounts.remove(&id) {
                 guard.claims.mounting_destinations.insert(id.clone());
+                guard.unmounting_mounts.insert(id.clone(), entry.to_dto());
                 removed.push((id.clone(), entry, MountingGuard::new(shared.clone(), id)));
             }
         }
@@ -461,6 +462,7 @@ pub(crate) fn reap_dead_mounts(shared: &Arc<Mutex<DaemonCore>>) {
             entry.handle.unmount()
         };
         let mut guard = shared.lock_unpoisoned();
+        guard.unmounting_mounts.remove(&id);
         if let Err(err) = res {
             if !guard.shutdown_flag.load(Ordering::Acquire) {
                 guard.claims.mounting_destinations.remove(&id);

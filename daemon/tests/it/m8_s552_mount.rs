@@ -14,12 +14,15 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use time::OffsetDateTime;
 use time::macros::datetime;
 
 const START: OffsetDateTime = datetime!(2026-12-15 00:00:00 UTC);
+
+type UnmountGate = (Sender<()>, Arc<Mutex<Option<Receiver<()>>>>);
 
 #[derive(Default)]
 struct FakeMountState {
@@ -30,12 +33,7 @@ struct FakeMountState {
     start_calls: AtomicUsize,
     unmount_calls: AtomicUsize,
     force_unmount_calls: AtomicUsize,
-    unmount_gate: Mutex<
-        Option<(
-            std::sync::mpsc::Sender<()>,
-            Arc<Mutex<Option<std::sync::mpsc::Receiver<()>>>>,
-        )>,
-    >,
+    unmount_gate: Mutex<Option<UnmountGate>>,
     last_args: Mutex<Vec<String>>,
     last_low_priority: AtomicBool,
     last_json_output: AtomicBool,
@@ -344,8 +342,8 @@ fn ac_m8_625_2_unmount_busy_preserves_mount_and_force_unmount_clears_it() {
 
             // (a) UnmountDestination returns MountBusy while keeping the mount active
             // (including during an in-flight unmount() call).
-            let (entered_tx, entered_rx) = std::sync::mpsc::channel();
-            let (release_tx, release_rx) = std::sync::mpsc::channel();
+            let (entered_tx, entered_rx) = mpsc::channel();
+            let (release_tx, release_rx) = mpsc::channel();
             *fake_state.unmount_gate.lock().unwrap() =
                 Some((entered_tx, Arc::new(Mutex::new(Some(release_rx)))));
             let unmount_thread = {

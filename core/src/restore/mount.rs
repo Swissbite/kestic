@@ -378,6 +378,7 @@ impl FuseMountDriver for SystemFuseMountDriver {
                     child: Some(child),
                     mount_point: mount_point.to_path_buf(),
                     fusermount_bin,
+                    mountinfo_path: PathBuf::from(PROC_MOUNTINFO),
                 }));
             }
 
@@ -399,6 +400,7 @@ struct SystemMountedHandle {
     _lease: Option<ReadLease<'static>>,
     mount_point: PathBuf,
     fusermount_bin: PathBuf,
+    mountinfo_path: PathBuf,
 }
 
 impl MountedHandle for SystemMountedHandle {
@@ -419,20 +421,22 @@ impl MountedHandle for SystemMountedHandle {
     }
 
     fn unmount(&mut self) -> Result<(), MountError> {
-        unmount_child_and_cleanup(
+        unmount_child_and_cleanup_in(
             &mut self.child,
             &self.mount_point,
             &self.fusermount_bin,
             false,
+            &self.mountinfo_path,
         )
     }
 
     fn unmount_for_shutdown(&mut self) -> Result<(), MountError> {
-        unmount_child_and_cleanup(
+        unmount_child_and_cleanup_in(
             &mut self.child,
             &self.mount_point,
             &self.fusermount_bin,
             true,
+            &self.mountinfo_path,
         )
     }
 
@@ -443,12 +447,14 @@ impl MountedHandle for SystemMountedHandle {
 
 impl Drop for SystemMountedHandle {
     fn drop(&mut self) {
-        if self.child.is_some() || is_mounted_in_proc(&self.mount_point) {
-            let _ = unmount_child_and_cleanup(
+        if self.child.is_some() || is_mounted_in_proc_file(&self.mountinfo_path, &self.mount_point)
+        {
+            let _ = unmount_child_and_cleanup_in(
                 &mut self.child,
                 &self.mount_point,
                 &self.fusermount_bin,
                 true,
+                &self.mountinfo_path,
             );
         }
     }

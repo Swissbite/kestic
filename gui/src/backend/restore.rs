@@ -614,7 +614,10 @@ impl qobject::KesticApp {
 
 fn finish_unmount_success(mut app: Pin<&mut qobject::KesticApp>, dest_id: &str) {
     let mut mounts = {
-        let guard = shared_state().lock_unpoisoned();
+        let mut guard = shared_state().lock_unpoisoned();
+        if let Some(state) = guard.state.as_mut() {
+            state.active_mounts.retain(|m| m.destination_id != dest_id);
+        }
         guard
             .state
             .as_ref()
