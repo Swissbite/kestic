@@ -379,8 +379,7 @@ fn start_backup_internal(
             );
             guard
                 .probes
-                .dest_availability
-                .insert(ctx.dest.id.clone(), dto);
+                .record_dest_availability(ctx.dest.id.clone(), dto);
         }
 
         if !source_ok || dest_res.is_err() {
@@ -1068,7 +1067,7 @@ fn finalize_backup_run_state(
         let finish_now = ctx.deps.clock.now_utc();
         if let Some(kind) = outcome.transient_backoff_kind {
             if kind == BackoffKind::Network {
-                guard.probes.dest_availability.insert(
+                guard.probes.record_dest_availability(
                     ctx.dest.id.clone(),
                     DestinationAvailabilityDto {
                         destination_id: ctx.dest.id.as_str().to_string(),

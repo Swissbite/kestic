@@ -476,7 +476,7 @@ fn handle_mount_changed(core: &Arc<Mutex<DaemonCore>>, config: &DaemonRunConfig)
                 guard.probes.source_availability.insert(id, status);
             }
             for (id, dto) in dest_updates {
-                guard.probes.dest_availability.insert(id, dto);
+                guard.probes.record_dest_availability(id, dto);
             }
             guard.state_publication()
         };

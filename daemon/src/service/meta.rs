@@ -724,7 +724,7 @@ fn finalize_meta_run(
                 .finished_at()
                 .unwrap_or_else(|| run.started_at())
                 .unix_timestamp();
-            guard.probes.dest_availability.insert(
+            guard.probes.record_dest_availability(
                 dest.id.clone(),
                 DestinationAvailabilityDto {
                     destination_id: dest.id.as_str().to_string(),

@@ -50,7 +50,7 @@ impl DaemonCore {
             {
                 let res = reachability(preflight_check_destination(dest, DEFAULT_CONNECT_TIMEOUT));
                 let dto = DestinationAvailabilityDto::from_probe(&dest.id, &res, now_unix);
-                self.probes.dest_availability.insert(dest.id.clone(), dto);
+                self.probes.record_dest_availability(dest.id.clone(), dto);
             }
 
             for backup in &self.config.backups {
@@ -276,20 +276,11 @@ pub(crate) fn refresh_availability_unlocked(
             .filter(|d| destination_in_use(&guard, &d.id))
             .map(|d| d.id.clone())
             .collect();
-        let prev_checked: std::collections::HashMap<DestinationId, Option<i64>> = guard
+        let prev_checked: std::collections::HashMap<DestinationId, u64> = guard
             .config
             .destinations
             .iter()
-            .map(|d| {
-                (
-                    d.id.clone(),
-                    guard
-                        .probes
-                        .dest_availability
-                        .get(&d.id)
-                        .map(|p| p.checked_at_unix),
-                )
-            })
+            .map(|d| (d.id.clone(), guard.probes.dest_availability_seq(&d.id)))
             .collect();
         (
             should_run,
@@ -320,8 +311,8 @@ pub(crate) fn refresh_availability_unlocked(
             // A destination in a run is being written to: restic needs no second connection,
             // and a busy uplink must not make it look unreachable.
             if !busy.contains(&dest.id) {
-                let expected_prev = prev_checked.get(&dest.id).copied().flatten();
-                restic_checks.push((dest.clone(), expected_prev));
+                let expected_seq = prev_checked.get(&dest.id).copied().unwrap_or(0);
+                restic_checks.push((dest.clone(), expected_seq));
             }
             continue;
         }
@@ -338,7 +329,7 @@ pub(crate) fn refresh_availability_unlocked(
 
     let mut guard = shared.lock_unpoisoned();
     for (id, dto) in dest_updates {
-        guard.probes.dest_availability.insert(id, dto);
+        guard.probes.record_dest_availability(id, dto);
     }
     for (id, status) in source_updates {
         guard.probes.source_availability.insert(id, status);
@@ -361,7 +352,7 @@ const MAX_CONCURRENT_AVAILABILITY_PROBES: usize = 4;
 /// availability and publishes the state.
 fn spawn_restic_availability_checks(
     shared: Arc<Mutex<DaemonCore>>,
-    destinations: Vec<(Destination, Option<i64>)>,
+    destinations: Vec<(Destination, u64)>,
     deps: ResticDeps,
 ) {
     thread::spawn(move || {
@@ -382,7 +373,7 @@ fn spawn_restic_availability_checks(
                     let deps = &deps;
                     let shared = &shared;
                     scope.spawn(move || {
-                        while let Some((dest, expected_prev)) = {
+                        while let Some((dest, expected_seq)) = {
                             let i = next_idx.fetch_add(1, Ordering::Relaxed);
                             destinations.get(i)
                         } {
@@ -399,18 +390,14 @@ fn spawn_restic_availability_checks(
                                 .destinations
                                 .iter()
                                 .any(|d| d.id == dest.id && d == dest);
-                            let current_prev = guard
-                                .probes
-                                .dest_availability
-                                .get(&dest.id)
-                                .map(|p| p.checked_at_unix);
+                            let current_seq = guard.probes.dest_availability_seq(&dest.id);
                             // A run that started meanwhile or finished after the probe started
                             // updated `dest_availability`; do not overwrite it with a stale probe.
                             if still_current
                                 && !destination_in_use(&guard, &dest.id)
-                                && current_prev == *expected_prev
+                                && current_seq == *expected_seq
                             {
-                                guard.probes.dest_availability.insert(dest.id.clone(), dto);
+                                guard.probes.record_dest_availability(dest.id.clone(), dto);
                             }
                         }
                     });
