@@ -15,6 +15,7 @@ use crate::state_cache::shared_state;
 use crate::time_texts::format_datetime_display;
 use cxx_qt_lib::QString;
 use kestic_core::model::{ExcludeRules, RetentionPolicy, normalize_folder_rule};
+use kestic_core::snapshot::foreign_cleanup::{ForeignBackupGroup, OrphanedMetaGroup};
 use kestic_core::sync::LockUnpoisoned;
 use kestic_daemon::dbus_api::{KesticClient, KesticDbusError, PreviewStatusDto};
 use serde::Serialize;
@@ -52,6 +53,12 @@ const DELETE_SNAPSHOTS: PreviewSlots = PreviewSlots {
     error: qobject::KesticApp::set_delete_preview_error,
     error_kind: qobject::KesticApp::set_delete_preview_error_kind,
     cancel: |client, pid| client.cancel_delete_snapshots_preview(pid).map(drop),
+};
+
+const FOREIGN_CLEANUP: PreviewSlots = PreviewSlots {
+    error: qobject::KesticApp::set_foreign_cleanup_preview_error,
+    error_kind: qobject::KesticApp::set_foreign_cleanup_preview_error_kind,
+    cancel: |client, pid| client.cancel_foreign_cleanup_preview(pid).map(drop),
 };
 
 impl qobject::KesticApp {
@@ -340,6 +347,162 @@ impl qobject::KesticApp {
         )
     }
 
+    pub(super) fn load_foreign_cleanup_inventory(self: Pin<&mut Self>, destination_id: &QString) {
+        let dest_id = destination_id.to_string();
+        let dest_id_for_signal = dest_id.clone();
+        self.call_daemon(
+            Lane::slow(&format!("foreign-inventory:{dest_id}")),
+            move |client| client.get_foreign_cleanup_inventory(&dest_id),
+            move |mut app, res| match res {
+                Ok(Ok(inv)) => {
+                    let json = serde_json::to_string(&inv).unwrap_or_else(|_| "{}".to_string());
+                    app.as_mut().foreign_cleanup_inventory_ready(
+                        QString::from(&dest_id_for_signal),
+                        QString::from(&json),
+                        QString::from(""),
+                    );
+                }
+                Ok(Err(err)) => {
+                    let msg = dbus_error_text(&err);
+                    app.as_mut().foreign_cleanup_inventory_ready(
+                        QString::from(&dest_id_for_signal),
+                        QString::from("{}"),
+                        QString::from(&msg),
+                    );
+                }
+                Err(_err) => {
+                    let msg = daemon_unavailable_text();
+                    app.as_mut().foreign_cleanup_inventory_ready(
+                        QString::from(&dest_id_for_signal),
+                        QString::from("{}"),
+                        QString::from(&msg),
+                    );
+                }
+            },
+        );
+    }
+
+    pub(super) fn start_foreign_cleanup_preview(
+        mut self: Pin<&mut Self>,
+        destination_id: &QString,
+        foreign_backup_ids_json: &QString,
+        orphaned_meta_old_ids_json: &QString,
+    ) -> i32 {
+        let foreign_ids: Vec<String> =
+            match serde_json::from_str(&foreign_backup_ids_json.to_string()) {
+                Ok(v) => v,
+                Err(err) => {
+                    self.as_mut()
+                        .preview_failed(&FOREIGN_CLEANUP, &err.to_string());
+                    return 0;
+                }
+            };
+        let orphaned_ids: Vec<String> =
+            match serde_json::from_str(&orphaned_meta_old_ids_json.to_string()) {
+                Ok(v) => v,
+                Err(err) => {
+                    self.as_mut()
+                        .preview_failed(&FOREIGN_CLEANUP, &err.to_string());
+                    return 0;
+                }
+            };
+        let dest_id = destination_id.to_string();
+        let lane = Lane::slow(&format!("foreign-preview:{dest_id}"));
+        self.start_preview(&FOREIGN_CLEANUP, lane, move |client| {
+            client.start_foreign_cleanup_preview(&dest_id, &foreign_ids, &orphaned_ids)
+        })
+    }
+
+    pub(super) fn poll_foreign_cleanup_preview(self: Pin<&mut Self>, preview_id: &QString) -> i32 {
+        self.poll_preview(&FOREIGN_CLEANUP, preview_id, |client, pid| {
+            let status = client.get_foreign_cleanup_preview_status(pid)?;
+            let result = status.result.as_ref().map(|r| {
+                let (has_estimated_freed, estimated_freed_text) = match r.estimated_freed_bytes {
+                    Some(bytes) => (true, format_bytes(bytes)),
+                    None => (false, String::new()),
+                };
+                ForeignCleanupPreviewView {
+                    selected_foreign_backups: r.selected_foreign_backups.clone(),
+                    selected_orphaned_meta: r.selected_orphaned_meta.clone(),
+                    total_snapshot_count: r.total_snapshot_count,
+                    has_estimated_freed,
+                    estimated_freed_text,
+                    transparent_command: r.transparent_command.clone(),
+                }
+            });
+            Ok(PreviewStatusDto {
+                preview_id: status.preview_id,
+                state: status.state,
+                result,
+                error_kind: status.error_kind,
+                error_detail: status.error_detail,
+            })
+        })
+    }
+
+    pub(super) fn cancel_foreign_cleanup_preview(self: Pin<&mut Self>, preview_id: &QString) {
+        let pid = preview_id.to_string();
+        if pid.is_empty() {
+            return;
+        }
+        send_to_daemon(Lane::Alone, move |client| {
+            let _ = client.cancel_foreign_cleanup_preview(&pid);
+        });
+    }
+
+    pub(super) fn execute_foreign_cleanup(
+        mut self: Pin<&mut Self>,
+        destination_id: &QString,
+        foreign_backup_ids_json: &QString,
+        orphaned_meta_old_ids_json: &QString,
+        preview_id: &QString,
+    ) -> i32 {
+        self.as_mut()
+            .set_foreign_cleanup_preview_error(QString::from(""));
+        self.as_mut()
+            .set_foreign_cleanup_preview_error_kind(QString::default());
+        let foreign_ids: Vec<String> =
+            match serde_json::from_str(&foreign_backup_ids_json.to_string()) {
+                Ok(v) => v,
+                Err(err) => {
+                    self.as_mut()
+                        .preview_failed(&FOREIGN_CLEANUP, &err.to_string());
+                    return 0;
+                }
+            };
+        let orphaned_ids: Vec<String> =
+            match serde_json::from_str(&orphaned_meta_old_ids_json.to_string()) {
+                Ok(v) => v,
+                Err(err) => {
+                    self.as_mut()
+                        .preview_failed(&FOREIGN_CLEANUP, &err.to_string());
+                    return 0;
+                }
+            };
+        let dest_id = destination_id.to_string();
+        let p_id = preview_id.to_string();
+        self.request_daemon_with_cancel(
+            Lane::Alone,
+            move |client| {
+                client.execute_foreign_cleanup(&dest_id, &foreign_ids, &orphaned_ids, &p_id)
+            },
+            |_| false,
+            |mut app, res| match res {
+                Ok(Ok(run_id)) => (true, run_id),
+                Ok(Err(err)) => {
+                    let msg = dbus_error_text(&err);
+                    app.as_mut().preview_failed(&FOREIGN_CLEANUP, &msg);
+                    (false, String::new())
+                }
+                Err(_err) => {
+                    let msg = daemon_unavailable_text();
+                    app.as_mut().preview_failed(&FOREIGN_CLEANUP, &msg);
+                    (false, String::new())
+                }
+            },
+        )
+    }
+
     pub(super) fn is_run_finished(&self, run_id: &QString) -> bool {
         let id = run_id.to_string();
         let guard = shared_state().lock_unpoisoned();
@@ -518,6 +681,16 @@ fn retention_status(
         error_kind: status.error_kind,
         error_detail: status.error_detail,
     })
+}
+
+#[derive(Clone, Serialize)]
+struct ForeignCleanupPreviewView {
+    selected_foreign_backups: Vec<ForeignBackupGroup>,
+    selected_orphaned_meta: Vec<OrphanedMetaGroup>,
+    total_snapshot_count: usize,
+    has_estimated_freed: bool,
+    estimated_freed_text: String,
+    transparent_command: String,
 }
 
 #[derive(Clone, Serialize)]

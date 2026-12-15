@@ -24,7 +24,9 @@ use crate::dbus_server::{emit_run_updated, emit_status_changed};
 use crate::i18n::{i18n, tr, tr_text};
 use crate::monitors::LogindSleepInhibitor;
 use crate::notifications::{KesticEvent, maintenance_actions, send_configured_notification};
-use kestic_core::backup::{BackupRunError, execute_retention, is_forget_lock_failure};
+use kestic_core::backup::{
+    BackupRunError, execute_retention, execute_untagged_retention, is_forget_lock_failure,
+};
 use kestic_core::clock::Clock;
 use kestic_core::destination::{DestinationError, preflight_check_with_restic};
 use kestic_core::maintenance::{
@@ -546,6 +548,61 @@ fn run_maintenance_operations(
                     }
                 }
             }
+            Err(err) => {
+                out.forget_failed = true;
+                out.last_exit = 1;
+                out.error_kind = Some(backup_run_error_kind(&err));
+                let msg = redact_secrets(&run_error_detail(&err), secret_strs);
+                out.failure_detail = Some(msg.clone());
+                out.combined_logs
+                    .push(kestic_error_line(clock.now_utc(), &msg));
+            }
+        }
+    }
+
+    if dest.untagged_retention.enabled && !cancel.is_cancelled() {
+        match execute_untagged_retention(dest, runtime, Some(cancel), &[]) {
+            Ok(Some(retention)) => {
+                run.push_command(retention.plan.command_record.clone());
+                out.combined_logs.extend(retention.plan.timed_log_lines());
+                for f in &retention.forgets {
+                    run.push_command(f.command_record.clone());
+                    out.combined_logs.extend(f.timed_log_lines());
+                }
+                let res = retention.last();
+                out.last_exit = res.exit_code;
+                if let Some(err) = &retention.error {
+                    out.last_exit = 1;
+                    let msg = redact_secrets(&run_error_detail(err), secret_strs);
+                    out.failure_detail = Some(msg.clone());
+                    out.combined_logs
+                        .push(kestic_error_line(clock.now_utc(), &msg));
+                }
+                if !retention.succeeded() {
+                    out.forget_failed = true;
+                    out.error_kind = Some(
+                        if res.presentation.kind
+                            == kestic_core::restic::ResticFailureKind::AppendOnly
+                        {
+                            out.failure_detail =
+                                Some(tr(&ErrorKind::AppendOnly.message(None, false)));
+                            ErrorKind::AppendOnly
+                        } else if res.presentation.kind
+                            == kestic_core::restic::ResticFailureKind::None
+                        {
+                            ErrorKind::RetentionPending
+                        } else {
+                            res.presentation.kind.error_kind()
+                        },
+                    );
+                    if is_forget_lock_failure(res)
+                        && let Ok(lock_class) = detect_stale_locks(dest, runtime, &[])
+                    {
+                        out.detected_stale_locks = Some(unlockable_stale_lock_count(&lock_class));
+                    }
+                }
+            }
+            Ok(None) => {}
             Err(err) => {
                 out.forget_failed = true;
                 out.last_exit = 1;

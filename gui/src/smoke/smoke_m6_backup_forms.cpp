@@ -610,6 +610,43 @@ int preview_mounts_checks(QQuickWindow* w, const QString& lang, const QString& o
     return shot(w, out_path, 14727);
 }
 
+// AC-M6-47c-3 (a): the preview with a mount under an excluded folder shows «Not backed up (excluded)».
+int preview_excluded_mount_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
+    wait_until([&] { return !backup_id_at(w, 0).isEmpty(); }, 5000);
+    const QString backup = backup_id_at(w, 0);
+    QMetaObject::invokeMethod(w, "openBackupDetailById", Q_ARG(QVariant, backup));
+    QMetaObject::invokeMethod(w, "openBackupDryRunPreviewPage", Q_ARG(QVariant, backup), Q_ARG(QVariant, QString()));
+    wait_until([&] { return child_item(w, "backupPreviewPage") != nullptr; }, 5000);
+    QQuickItem* page = child_item(w, "backupPreviewPage");
+    CHECK(24730, page != nullptr, "the preview did not open");
+    wait_until([&] { return page->property("dryRunState").toString() == QLatin1String("done"); }, 15000);
+    wait_until([&] { return child_item(w, "dryRunMountsHeading") != nullptr && child_item(w, "dryRunMountsHeading")->isVisible(); }, 3000);
+
+    QList<QQuickItem*> items;
+    collect_visual_descendants(page, items);
+    int rows = 0;
+    QStringList texts;
+    for (const QQuickItem* item : std::as_const(items)) {
+        if (item->objectName() == QLatin1String("dryRunMountRow")) {
+            ++rows;
+        } else if (item->objectName() == QLatin1String("dryRunMountPath")) {
+            CHECK(24735, item->property("textFormat").toInt() == Qt::PlainText, "mount path label must use Text.PlainText");
+        } else if (item->objectName() == QLatin1String("dryRunMountState")) {
+            texts << item->property("text").toString();
+        }
+    }
+
+    const bool de = lang == QLatin1String("de");
+    const QString excluded_text = de ? QStringLiteral("Wird nicht gesichert (ausgeschlossen)")
+                                     : QStringLiteral("Not backed up (excluded)");
+    const QString backed_up_text = de ? QStringLiteral("Wird gesichert")
+                                      : QStringLiteral("Will be backed up");
+    CHECK(24731, rows == 2, "the preview does not show one row per mount point");
+    CHECK(24732, texts.contains(excluded_text), "(a) the excluded mount does not say excluded");
+    CHECK(24733, texts.contains(backed_up_text), "the included empty mount is not named as backed up");
+    return shot(w, out_path, 24734);
+}
+
 
 // AC-M6-50-1 (a) to (c): the run detail of a backup run with retention names the created snapshot,
 // the removed one and the start time of every command.
@@ -907,6 +944,7 @@ void run_forms_scene(QQuickWindow* window, const QString& scene, const std::shar
         { "m6-forms-edit-pages", edit_pages_checks },
         { "m6-forms-one-file-system", one_file_system_checks },
         { "m6-forms-preview-mounts", preview_mounts_checks },
+        { "m6-forms-preview-excluded-mount", preview_excluded_mount_checks },
         { "m6-forms-repo-in-source", repo_in_source_checks },
         { "m6-forms-run-detail-snapshots", run_detail_snapshots_checks },
         { "m6-forms-browse-header", browse_header_checks },

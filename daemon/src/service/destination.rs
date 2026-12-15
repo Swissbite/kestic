@@ -41,7 +41,7 @@ use kestic_core::destination::{
 use kestic_core::maintenance::current_local_hostname;
 use kestic_core::model::{
     Destination, DestinationId, DestinationInput, DestinationKind, MaintenanceSchedule, ModelError,
-    ResticProvider,
+    ResticProvider, UntaggedRetentionConfig,
 };
 use kestic_core::provider::resolve_and_check_in;
 use kestic_core::restic::gate::ResticBinaryGate;
@@ -144,6 +144,37 @@ impl DaemonCore {
             self.clock.now_utc(),
         );
         let _ = self.store_destination_maintenance_state(&d_id, &ds);
+        Ok(())
+    }
+
+    pub(crate) fn update_destination_untagged_retention(
+        &mut self,
+        destination_id: &str,
+        config_json: &str,
+    ) -> Result<(), KesticServiceErr> {
+        let d_id = DestinationId::parse(destination_id)
+            .map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
+        let config: UntaggedRetentionConfig = serde_json::from_str(config_json).map_err(|e| {
+            KesticServiceErr::InvalidInput(format!("invalid untagged retention JSON: {e}"))
+        })?;
+        config
+            .validate()
+            .map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
+        let idx = self
+            .config
+            .destinations
+            .iter()
+            .position(|d| d.id == d_id)
+            .ok_or_else(|| KesticServiceErr::NotFound(destination_id.to_string()))?;
+        if self.config.destinations[idx].read_only {
+            return Err(KesticServiceErr::ReadOnlyDestination(
+                d_id.as_str().to_string(),
+            ));
+        }
+        let mut next = self.config.clone();
+        next.destinations[idx].untagged_retention = config;
+        self.persist_config(next)?;
+        self.ensure_baselines();
         Ok(())
     }
 }

@@ -13,14 +13,15 @@ mod snapshots;
 pub mod source;
 
 pub use dry_run::{
-    BackupDryRunResult, ExcludedFolderEstimate, execute_backup_dry_run_with,
+    BackupDryRunResult, ExcludedFolderEstimate, derive_mount_states, execute_backup_dry_run_with,
     execute_ephemeral_backup_dry_run,
 };
 pub(crate) use retention::forget_ids_args;
 pub use retention::{
-    ForgetPreviewResult, ForgetPreviewSnapshot, RetentionRun, build_forget_ids_command_spec,
-    build_forget_plan_command_spec, execute_forget_dry_run_with, execute_retention,
-    is_forget_lock_failure, parse_forget_json_output,
+    ForgetPreviewResult, ForgetPreviewSnapshot, RetentionRun, UntaggedRetentionRun,
+    build_forget_ids_command_spec, build_forget_plan_command_spec, execute_forget_dry_run_with,
+    execute_retention, execute_untagged_retention, is_forget_lock_failure,
+    parse_forget_json_output,
 };
 pub use run::{
     BackupExecutionContext, BackupRunError, build_backup_command_spec,

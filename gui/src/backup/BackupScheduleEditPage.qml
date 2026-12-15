@@ -89,6 +89,8 @@ EditorPage {
     }
 
     readonly property int effectiveOverdueThreshold: formState.overdue_threshold || 0
+    readonly property bool hourlyRetentionHintVisible: initialData !== null
+        && appBackend.hourlyRuleMeetsSlowerSchedule(initialData.retentionJson, currentScheduleJson())
     dirty: initialData !== null && formState.dirty === true
 
     function refreshPreview() {
@@ -243,6 +245,15 @@ EditorPage {
             type: Kirigami.MessageType.Error
             visible: appBackend.last_action_error !== ""
             text: appBackend.last_action_error
+        }
+
+        Kirigami.InlineMessage {
+            id: scheduleHourlyRetentionHint
+            objectName: "scheduleHourlyRetentionHint"
+            Layout.fillWidth: true
+            type: Kirigami.MessageType.Information
+            visible: page.hourlyRetentionHintVisible
+            text: i18n("Hourly retention rules are set for this backup. With this schedule, they act like daily ones.")
         }
 
         Kirigami.FormLayout {

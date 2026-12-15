@@ -265,11 +265,23 @@ pub(crate) fn parse_mountinfo(content: &str) -> Vec<MountEntry> {
     entries
 }
 
+/// Derived backup status of a mount point below the backup source.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SourceMountState {
+    #[default]
+    BackedUp,
+    OnlyThisFileSystem,
+    Excluded,
+}
+
 /// A mount point below a backup's source and whether the backup includes it.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SourceMount {
     pub mount_point: String,
     pub will_be_backed_up: bool,
+    #[serde(default)]
+    pub state: SourceMountState,
 }
 
 /// The mount points strictly below `source` in `mountinfo`, sorted, once each. With
@@ -283,23 +295,39 @@ pub fn mounts_below_source(
     // The kernel lists real paths, so a source behind a symlink is resolved first.
     let source = fs::canonicalize(source).unwrap_or_else(|_| normalize_lexical_path(source));
     let entries = parse_mountinfo(mountinfo);
-    let source_dev = resolve_mount_for_path(&source, &entries).map(|e| e.major_minor.as_str());
+    let mut skipped_ancestors: Vec<PathBuf> = Vec::new();
     mounts_below_resolved(&source, mountinfo)
         .into_iter()
         .map(|point| {
-            let on_same_device = match (
-                source_dev,
-                resolve_mount_for_path(&point, &entries).map(|e| e.major_minor.as_str()),
-            ) {
-                (Some(s), Some(p)) => s == p,
-                _ => same_device(&source, &point),
-            };
+            let blocked_by_ancestor = skipped_ancestors
+                .iter()
+                .any(|ancestor| point.starts_with(ancestor));
+            let will_be_backed_up = !one_file_system
+                || (!blocked_by_ancestor && same_device_with_mountinfo(&source, &point, &entries));
+            if one_file_system && !will_be_backed_up {
+                skipped_ancestors.push(point.clone());
+            }
             SourceMount {
-                will_be_backed_up: !one_file_system || on_same_device,
+                will_be_backed_up,
+                state: if will_be_backed_up {
+                    SourceMountState::BackedUp
+                } else {
+                    SourceMountState::OnlyThisFileSystem
+                },
                 mount_point: point.to_string_lossy().into_owned(),
             }
         })
         .collect()
+}
+
+fn same_device_with_mountinfo(source: &Path, point: &Path, entries: &[MountEntry]) -> bool {
+    if let (Some(src_entry), Some(pt_entry)) = (
+        resolve_mount_for_path(source, entries),
+        resolve_mount_for_path(point, entries),
+    ) {
+        return src_entry.major_minor == pt_entry.major_minor;
+    }
+    same_device(source, point)
 }
 
 /// Mount points strictly below `resolved_root` in `mountinfo`, sorted and deduplicated.

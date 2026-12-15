@@ -37,6 +37,7 @@ model_row!(DestinationRow {
     has_problem: bool => "hasProblem",
     pending_forget_count: i32 => "pendingForgetCount",
     maintenance_json: String => "maintenanceJson",
+    untagged_retention_json: String => "untaggedRetentionJson",
     prune_summary: String => "pruneSummary",
     check_summary: String => "checkSummary",
     next_prune_at_text: String => "nextPruneAtText",
@@ -127,6 +128,7 @@ fn build_destination_row(
         .filter(|b| b.backup.destination_id == d.destination.id && b.pending_forget)
         .count();
     let maintenance_json = json_or(&d.destination.maintenance, "{}");
+    let untagged_retention_json = json_or(&d.destination.untagged_retention, "{}");
     let last_prune_at_text = format_day_time_unix(d.last_prune_at_unix, now);
     let last_check_at_text = format_day_time_unix(d.last_check_at_unix, now);
     DestinationRow {
@@ -145,6 +147,7 @@ fn build_destination_row(
         has_problem: d.has_problem,
         pending_forget_count: i32::try_from(pending_forget_count).unwrap_or(i32::MAX),
         maintenance_json,
+        untagged_retention_json,
         prune_summary: format_maintenance_entry(&d.destination.maintenance.prune),
         check_summary: format_maintenance_entry(&d.destination.maintenance.check),
         next_prune_at_text: format_day_time_unix(d.next_prune_at_unix, now),

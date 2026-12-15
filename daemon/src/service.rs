@@ -12,6 +12,7 @@ mod close_hint;
 mod destination;
 mod diagnostics;
 mod error;
+mod foreign_cleanup;
 mod maintenance;
 mod meta;
 mod recovery_kit;
@@ -54,6 +55,10 @@ pub(crate) use destination::{
     update_destination_password_unlocked,
 };
 pub(crate) use diagnostics::build_diagnostic_report_unlocked;
+pub(crate) use foreign_cleanup::{
+    execute_foreign_cleanup_async, get_foreign_cleanup_inventory_unlocked,
+    start_foreign_cleanup_preview_async,
+};
 pub(crate) use maintenance::{run_destination_maintenance_async, start_all_backups_async};
 pub(crate) use recovery_kit::{KitRequest, activate_recovery_kit_unlocked, remove_key_unlocked};
 pub(crate) use restic_install::{remove_app_managed_restic, start_restic_install_async};

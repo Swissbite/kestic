@@ -10,5 +10,6 @@ pub mod timeline;
 
 pub use policy::{
     ForgetReason, KeepCount, ResticDuration, RetentionPeriod, RetentionPolicy, RetentionPreset,
-    RetentionReach, validate_restic_duration,
+    RetentionReach, hourly_rule_meets_slower_schedule, hourly_rule_meets_slower_schedule_draft,
+    validate_restic_duration,
 };

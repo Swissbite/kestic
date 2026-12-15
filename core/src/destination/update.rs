@@ -191,10 +191,12 @@ pub fn apply_destination_edit(
         updated.clear_recovery_kit();
         updated.read_only = false;
         updated.password_via_env = false;
+        updated.untagged_retention = crate::model::UntaggedRetentionConfig::default();
     } else {
         updated.take_recovery_kit_from(current);
         updated.read_only = current.read_only;
         updated.password_via_env = current.password_via_env;
+        updated.untagged_retention = current.untagged_retention.clone();
     }
 }
 
