@@ -205,7 +205,7 @@ pub(crate) fn mount_destination(
             .cloned()
             .ok_or_else(|| KesticServiceErr::NotFound(dest_id_raw.to_string()))?;
 
-        if guard.claims.mounting_destinations.contains(&dest_id)
+        if guard.claims.has_active_mount(&dest_id)
             || guard.claims.has_exclusive_run(&dest_id)
             || guard.claims.has_active_meta(&dest_id)
             || guard.claims.claiming_destinations.contains(&dest_id)
@@ -253,16 +253,36 @@ pub(crate) fn mount_destination(
         .map_err(map_mount_error)?;
     let open_path = resolve_open_path(&mount_point, snapshot_id.as_deref());
 
+    let shutting_down = {
+        let guard = shared.lock_unpoisoned();
+        guard.shutdown_flag.load(Ordering::Acquire)
+    };
+    if shutting_down {
+        let _ = handle.unmount();
+        shared
+            .lock_unpoisoned()
+            .claims
+            .mounting_destinations
+            .remove(&dest_id);
+        mounting_guard.disarm();
+        return Err(KesticServiceErr::Internal("daemon is stopping".to_string()));
+    }
+
     let (result, publication) = {
         let mut guard = shared.lock_unpoisoned();
-        guard.claims.mounting_destinations.remove(&dest_id);
-        mounting_guard.disarm();
-
         if guard.shutdown_flag.load(Ordering::Acquire) {
             drop(guard);
             let _ = handle.unmount();
+            shared
+                .lock_unpoisoned()
+                .claims
+                .mounting_destinations
+                .remove(&dest_id);
+            mounting_guard.disarm();
             return Err(KesticServiceErr::Internal("daemon is stopping".to_string()));
         }
+        guard.claims.mounting_destinations.remove(&dest_id);
+        mounting_guard.disarm();
 
         let snapshot_short_id = snapshot_id
             .as_deref()
@@ -340,30 +360,46 @@ pub(crate) fn unmount_destination(
 
 /// Removes any dead mount entries (`!handle.is_alive()`), unmounts them, and publishes state.
 pub(crate) fn reap_dead_mounts(shared: &Arc<Mutex<DaemonCore>>) {
-    let dead: Vec<ActiveMountEntry> = {
+    let dead: Vec<(DestinationId, ActiveMountEntry)> = {
         let mut guard = shared.lock_unpoisoned();
-        let dead_ids: Vec<DestinationId> = guard
+        let core = &mut *guard;
+        let dead_ids: Vec<DestinationId> = core
             .active_mounts
             .iter_mut()
-            .filter_map(|(id, entry)| (!entry.handle.is_alive()).then(|| id.clone()))
+            .filter_map(|(id, entry)| {
+                (!core.claims.mounting_destinations.contains(id) && !entry.handle.is_alive())
+                    .then(|| id.clone())
+            })
             .collect();
         if dead_ids.is_empty() {
             return;
         }
         let mut removed = Vec::with_capacity(dead_ids.len());
         for id in dead_ids {
-            guard.claims.mounted_destinations.remove(&id);
             if let Some(entry) = guard.active_mounts.remove(&id) {
-                removed.push(entry);
+                guard.claims.mounting_destinations.insert(id.clone());
+                removed.push((id, entry));
             }
         }
         removed
     };
-    for mut entry in dead {
-        let _ = entry.handle.unmount();
+    let mut any_reaped = false;
+    for (id, mut entry) in dead {
+        let res = entry.handle.unmount();
+        let mut guard = shared.lock_unpoisoned();
+        guard.claims.mounting_destinations.remove(&id);
+        if res.is_err() {
+            guard.active_mounts.insert(id.clone(), entry);
+            guard.claims.mounted_destinations.insert(id);
+        } else {
+            guard.claims.mounted_destinations.remove(&id);
+            any_reaped = true;
+        }
     }
-    let publication = shared.lock_unpoisoned().state_publication();
-    publication.publish();
+    if any_reaped {
+        let publication = shared.lock_unpoisoned().state_publication();
+        publication.publish();
+    }
 }
 
 /// Unmounts all active FUSE mounts during daemon shutdown.

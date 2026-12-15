@@ -11,6 +11,7 @@ use crate::restic::exec::spawn_mount_process;
 use crate::restic::gate::ReadLease;
 use crate::restic::{
     ResticCommandSpec, ResticFailureKind, ResticRunError, classify_exit_for, redact_secrets,
+    send_sigkill_to_live_process_group,
 };
 use crate::secrets::{SecretError, SecretStore};
 use rustix::process::{Pid, Signal, getuid, kill_process};
@@ -183,10 +184,8 @@ fn unmount_child_and_cleanup(
                 )));
             }
             if !exited {
-                return Err(MountError::Io(format!(
-                    "restic mount did not exit cleanly for {}",
-                    mount_point.display()
-                )));
+                send_sigkill_to_live_process_group(child_pid);
+                let _ = child.wait();
             }
         }
         *child_slot = None;
