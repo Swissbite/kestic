@@ -12,7 +12,7 @@ use kestic_core::model::{
     BackupId, CommandRecord, MaintenanceOutcome, MaintenanceStats, RestoreStats, Run, RunKind,
     RunStats, RunStatus,
 };
-use kestic_core::mount::{current_home_dir, shorten_home_with};
+use kestic_core::mount::shorten_home;
 use kestic_i18n::messages::completed_message;
 
 /// Page title: «Run on …» for backups, «Maintenance on …» for maintenance runs,
@@ -145,24 +145,14 @@ pub(crate) fn command_meta(record: &CommandRecord) -> String {
 }
 
 /// First eight characters of a snapshot ID, the short ID restic shows.
-fn short_snapshot_id(id: &str) -> String {
-    id.chars().take(8).collect()
+fn short_snapshot_id(id: &str) -> &str {
+    kestic_core::snapshot::short_id(id)
 }
 
 /// The snapshots a `forget <id…>` of the run removed (full IDs); the plan with `--dry-run` and
 /// any other command removes none.
 fn removed_snapshot_ids(run: &Run) -> Vec<&str> {
-    run.commands()
-        .iter()
-        .filter(|c| c.exit_code == 0 && !c.args.iter().any(|a| a == "--dry-run"))
-        .filter_map(|c| {
-            let at = c.args.iter().position(|a| a == "forget")?;
-            Some(c.args[at + 1..].iter())
-        })
-        .flatten()
-        .map(String::as_str)
-        .filter(|a| a.len() == 64 && a.bytes().all(|b| b.is_ascii_hexdigit()))
-        .collect()
+    run.removed_snapshot_ids()
 }
 
 /// Result lines of a backup run: the statistics, the created snapshot and the removed ones.
@@ -176,7 +166,7 @@ fn backup_result(run: &Run, s: &RunStats) -> String {
         ]),
     ];
     if let Some(id) = &s.snapshot_id {
-        lines.push(i18n("Snapshot created: %1").subs(&[&short_snapshot_id(id.as_str())]));
+        lines.push(i18n("Snapshot created: %1").subs(&[short_snapshot_id(id.as_str())]));
     }
     let removed = removed_snapshot_ids(run);
     if !removed.is_empty() {
@@ -251,7 +241,7 @@ fn restore_context_lines(
 ) -> Vec<String> {
     let mut lines = Vec::new();
     if !stats.target_dir.trim().is_empty() {
-        let folder = shorten_home_with(&stats.target_dir, current_home_dir().as_deref());
+        let folder = shorten_home(&stats.target_dir);
         lines.push(GuiText::FolderColon.with_args(&[&folder]));
     }
     if let Some(bid) = backup_id {

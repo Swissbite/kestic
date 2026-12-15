@@ -101,6 +101,15 @@ impl DestinationClaims {
         self.mounted_destinations.contains(dest_id) || self.mounting_destinations.contains(dest_id)
     }
 
+    /// Whether a conflicting mount, exclusive run, key flow, meta operation, or preflight claim
+    /// currently prevents starting a new FUSE mount on `dest_id`.
+    pub(in crate::service) fn is_busy_for_mount(&self, dest_id: &DestinationId) -> bool {
+        self.has_active_mount(dest_id)
+            || self.has_exclusive_run(dest_id)
+            || self.has_active_meta(dest_id)
+            || self.claiming_destinations.contains(dest_id)
+    }
+
     /// Whether any run, claim, meta, restore, or mount currently uses `dest_id`.
     pub(in crate::service) fn destination_in_use(&self, dest_id: &DestinationId) -> bool {
         self.is_destination_busy(dest_id)

@@ -716,20 +716,20 @@ fn handle_tray_action(
             });
         }
         TrayAction::OpenWindow => {
-            let gui_live = is_gui_live(core, conn);
-            emit_show_window_requested(conn);
-            spawn_gui_unless_live(core, config, gui_live, &GuiStart::Window);
+            open_gui(core, conn, config, &GuiStart::Window, |c| {
+                emit_show_window_requested(c);
+            });
         }
         TrayAction::OpenRestore => {
-            let gui_live = is_gui_live(core, conn);
-            // A GUI that does not know `ShowRestoreRequested` yet still shows its window.
-            emit_show_window_requested(conn);
-            emit_show_restore_requested(conn);
-            spawn_gui_unless_live(core, config, gui_live, &GuiStart::Restore);
+            open_gui(core, conn, config, &GuiStart::Restore, |c| {
+                // A GUI that does not know `ShowRestoreRequested` yet still shows its window.
+                emit_show_window_requested(c);
+                emit_show_restore_requested(c);
+            });
         }
         TrayAction::OpenMountedFolder(path) => {
-            std::thread::spawn(move || {
-                if let Ok(mut child) = std::process::Command::new("xdg-open")
+            thread::spawn(move || {
+                if let Ok(mut child) = Command::new("xdg-open")
                     .arg(&path)
                     .stdin(std::process::Stdio::null())
                     .stdout(std::process::Stdio::null())
@@ -742,34 +742,38 @@ fn handle_tray_action(
         }
         TrayAction::UnmountDestination(dest_id) => {
             let shared = Arc::clone(core);
-            std::thread::spawn(move || {
+            thread::spawn(move || {
                 if super::restore::mount::unmount_destination(&shared, &dest_id).is_err() {
                     eprintln!("kestic-daemon: tray unmount for {dest_id} failed");
                 }
             });
         }
         TrayAction::OpenAbout => {
-            let gui_live = is_gui_live(core, conn);
-            // A GUI that does not know `ShowAboutRequested` yet still shows its window.
-            emit_show_window_requested(conn);
-            emit_show_about_requested(conn);
-            spawn_gui_unless_live(core, config, gui_live, &GuiStart::About);
+            open_gui(core, conn, config, &GuiStart::About, |c| {
+                // A GUI that does not know `ShowAboutRequested` yet still shows its window.
+                emit_show_window_requested(c);
+                emit_show_about_requested(c);
+            });
         }
         TrayAction::OpenRun { run_id, fix } => {
-            let gui_live = is_gui_live(core, conn);
-            emit_show_window_requested(conn);
-            emit_show_run_requested(conn, &run_id, fix);
-            spawn_gui_unless_live(core, config, gui_live, &GuiStart::Run { run_id, fix });
+            let start = GuiStart::Run {
+                run_id: run_id.clone(),
+                fix,
+            };
+            open_gui(core, conn, config, &start, |c| {
+                emit_show_window_requested(c);
+                emit_show_run_requested(c, &run_id, fix);
+            });
         }
         TrayAction::OpenBackup(backup_id) => {
-            let gui_live = is_gui_live(core, conn);
-            emit_show_window_requested(conn);
-            emit_show_backup_requested(conn, &backup_id);
-            spawn_gui_unless_live(core, config, gui_live, &GuiStart::Backup(backup_id));
+            let start = GuiStart::Backup(backup_id.clone());
+            open_gui(core, conn, config, &start, |c| {
+                emit_show_window_requested(c);
+                emit_show_backup_requested(c, &backup_id);
+            });
         }
         TrayAction::RequestQuit => {
             // Never terminate immediately; ask user via warning confirmation first.
-            let gui_live = is_gui_live(core, conn);
             let (has_running, running_name) = {
                 let guard = core.lock_unpoisoned();
                 let first_active = guard.claims.active_runs.values().find(|e| !e.is_meta());
@@ -778,10 +782,23 @@ fn handle_tray_action(
                     first_active.map_or_default(|a| a.backup_name.clone()),
                 )
             };
-            emit_quit_confirmation_requested(conn, has_running, &running_name);
-            spawn_gui_unless_live(core, config, gui_live, &GuiStart::ConfirmQuit);
+            open_gui(core, conn, config, &GuiStart::ConfirmQuit, |c| {
+                emit_quit_confirmation_requested(c, has_running, &running_name);
+            });
         }
     }
+}
+
+fn open_gui(
+    core: &Arc<Mutex<DaemonCore>>,
+    conn: &Connection,
+    config: &DaemonRunConfig,
+    start: &GuiStart,
+    emit: impl FnOnce(&Connection),
+) {
+    let gui_live = is_gui_live(core, conn);
+    emit(conn);
+    spawn_gui_unless_live(core, config, gui_live, start);
 }
 
 #[cfg(test)]

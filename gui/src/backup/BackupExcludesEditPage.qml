@@ -133,10 +133,6 @@ EditorPage {
         lintAnswer.track(appBackend.lintExcludes(currentExcludesJson()));
     }
 
-    function addExcludeFolder(rawPath) {
-        addExcludeFolders([rawPath]);
-    }
-
     function addExcludeFolders(paths) {
         if (!paths || paths.length === 0) return;
         var merged = rootWindow.parseJsonOr(

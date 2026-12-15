@@ -73,6 +73,14 @@ pub(crate) fn initialize_and_sync() {
     }
 }
 
+fn mark_daemon_unreachable(error: String) {
+    let mut guard = shared_state().lock_unpoisoned();
+    guard.daemon_reachable = false;
+    guard.daemon_error = Some(error);
+    guard.first_fetch_pending = false;
+    guard.state_fetched = true;
+}
+
 /// Ensures the daemon is running (spawning `kestic daemon` without `--autostart` when needed,
 /// and waiting for it) and loads its state. It waits, so the Qt thread calls it only when the
 /// daemon already runs.
@@ -85,11 +93,7 @@ pub(crate) fn ensure_daemon_and_refresh() {
     let client = match make_client() {
         Ok(c) => c,
         Err(err) => {
-            let mut guard = shared_state().lock_unpoisoned();
-            guard.daemon_reachable = false;
-            guard.daemon_error = Some(err);
-            guard.first_fetch_pending = false;
-            guard.state_fetched = true;
+            mark_daemon_unreachable(err);
             return;
         }
     };
@@ -110,22 +114,14 @@ pub(crate) fn ensure_daemon_and_refresh() {
         match cmd.spawn() {
             Ok(mut child) => owned = wait_for_daemon(&client, &mut child),
             Err(err) => {
-                let mut guard = shared_state().lock_unpoisoned();
-                guard.daemon_reachable = false;
-                guard.daemon_error = Some(err.to_string());
-                guard.first_fetch_pending = false;
-                guard.state_fetched = true;
+                mark_daemon_unreachable(err.to_string());
                 return;
             }
         }
     }
 
     if !owned {
-        let mut guard = shared_state().lock_unpoisoned();
-        guard.daemon_reachable = false;
-        guard.daemon_error = Some(i18n("The background service did not start.").to_string());
-        guard.first_fetch_pending = false;
-        guard.state_fetched = true;
+        mark_daemon_unreachable(i18n("The background service did not start.").to_string());
         return;
     }
 
@@ -187,11 +183,7 @@ pub(crate) fn refresh_state_now() {
     let client = match make_client() {
         Ok(c) => c,
         Err(err) => {
-            let mut guard = shared_state().lock_unpoisoned();
-            guard.daemon_reachable = false;
-            guard.daemon_error = Some(err);
-            guard.first_fetch_pending = false;
-            guard.state_fetched = true;
+            mark_daemon_unreachable(err);
             return;
         }
     };
@@ -226,13 +218,7 @@ pub(crate) fn refresh_state_now() {
             }
         }
         Err(err) => {
-            {
-                let mut guard = shared_state().lock_unpoisoned();
-                guard.daemon_reachable = false;
-                guard.daemon_error = Some(err.to_string());
-                guard.first_fetch_pending = false;
-                guard.state_fetched = true;
-            }
+            mark_daemon_unreachable(err.to_string());
             daemon_events::retry_while_unreachable();
         }
     }

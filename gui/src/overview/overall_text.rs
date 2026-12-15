@@ -58,18 +58,7 @@ pub(crate) fn overall_subtitle(state: &DaemonStateDto) -> String {
 /// Whether the last run failed in a way only the user can fix; «Back Up All Now» skips such a
 /// backup but starts one whose last run failed for a passing cause.
 fn has_permanent_error(b: &BackupSummaryDto) -> bool {
-    b.has_error
-        && matches!(
-            b.error_kind,
-            Some(
-                ErrorKind::WrongPassword
-                    | ErrorKind::RepoMissing
-                    | ErrorKind::AuthFailed
-                    | ErrorKind::HostKeyUnknown
-                    | ErrorKind::HostKeyChanged
-                    | ErrorKind::CertificateUntrusted
-            )
-        )
+    b.has_error && b.error_kind.is_some_and(ErrorKind::is_permanent)
 }
 
 /// The hint shown before «Back Up All Now» when it cannot start every backup right now (source

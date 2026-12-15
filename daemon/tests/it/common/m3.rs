@@ -13,8 +13,8 @@ use kestic_core::destination::credentials::BackendCredentials;
 use kestic_core::destination::{DestinationSetupMode, setup_destination};
 use kestic_core::diagnostics::JournalReader;
 use kestic_core::model::{
-    Backup, BackupId, Destination, DestinationId, DestinationKind, ResticProvider, RunStatus,
-    Schedule, Source, TimeOfDay,
+    Backup, BackupId, Destination, DestinationId, DestinationKind, ResticProvider, Run,
+    RunConditions, RunStatus, Schedule, Source, TimeOfDay,
 };
 use kestic_core::mount::MountInspector;
 use kestic_core::provider::check_binary_version;
@@ -510,6 +510,44 @@ where
                 .collect::<Vec<_>>()
         )
     })
+}
+
+/// Waits until `run_id` appears in `recent_runs` with a terminal status and returns it.
+pub fn wait_for_run_finished(client: &KesticClient, run_id: &str, timeout: Duration) -> Run {
+    let st = wait_for_state(client, timeout, "run finished", |s| {
+        s.recent_runs
+            .iter()
+            .find(|r| r.id().as_str() == run_id)
+            .is_some_and(|r| !matches!(r.status(), RunStatus::Pending | RunStatus::Running))
+    });
+    st.recent_runs
+        .into_iter()
+        .find(|r| r.id().as_str() == run_id)
+        .expect("run present")
+}
+
+/// Polls `GetRunDetail` until `run_id` reaches a terminal status and returns that status.
+pub fn wait_run_status(client: &KesticClient, run_id: &str, timeout: Duration) -> RunStatus {
+    wait_until_within(timeout, "run finishes", || {
+        client
+            .get_run_detail(run_id)
+            .ok()
+            .is_some_and(|d| !matches!(d.run.status(), RunStatus::Pending | RunStatus::Running))
+    });
+    client
+        .get_run_detail(run_id)
+        .expect("run detail")
+        .run
+        .status()
+}
+
+/// Run conditions with both AC-power and network checks turned off.
+pub fn no_run_conditions() -> RunConditions {
+    RunConditions {
+        require_ac_power: false,
+        require_network: false,
+        ..RunConditions::default()
+    }
 }
 
 pub fn backup_summary<'a>(state: &'a DaemonStateDto, id: &BackupId) -> &'a BackupSummaryDto {

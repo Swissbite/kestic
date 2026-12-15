@@ -11,9 +11,12 @@
 
 use crate::common;
 
-use common::m3::{FakeSetup, M3Rig, StdFakes, backup_summary, latest_variant, wait_for_state};
+use common::m3::{
+    FakeSetup, M3Rig, StdFakes, backup_summary, latest_variant, no_run_conditions as no_conditions,
+    wait_for_state,
+};
 use common::{find_kestic_binary, run_isolated_test};
-use kestic_core::model::{BackupId, RunConditions, RunStatus, Schedule};
+use kestic_core::model::{BackupId, RunStatus, Schedule};
 use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
 use kestic_test_support::gui::{
     DARK_ICON_THEME_ENV, IsolatedEnv, SmokeContext, assert_smoke_png, set_dark_theme,
@@ -28,14 +31,6 @@ fn start(root: &Path, at: time::OffsetDateTime) -> M3Rig {
     M3Rig::start_on(root, &latest_variant(), "", KESTIC_BUS_NAME, at, |o| {
         o.enable_scheduler = false;
     })
-}
-
-fn no_conditions() -> RunConditions {
-    RunConditions {
-        require_ac_power: false,
-        require_network: false,
-        ..RunConditions::default()
-    }
 }
 
 /// Starts `id` and waits until its run ended successfully.

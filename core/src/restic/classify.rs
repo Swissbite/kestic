@@ -49,15 +49,7 @@ impl ResticFailureKind {
     /// failures (e.g. disk full, unknown errors) are alerted at once but do not
     /// block the next regular slot.
     pub fn is_permanent(&self) -> bool {
-        matches!(
-            self,
-            Self::WrongPassword
-                | Self::RepositoryMissing
-                | Self::BackendAuthFailed
-                | Self::HostKeyUnknown
-                | Self::HostKeyChanged
-                | Self::CertificateUntrusted
-        )
+        self.error_kind().is_permanent()
     }
 
     /// Stable, locale-independent error-kind code used in D-Bus DTOs (`error_kind`).

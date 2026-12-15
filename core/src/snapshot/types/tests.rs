@@ -60,3 +60,16 @@ fn ac_m6_50_2_c_no_duration_without_usable_times() {
     let old: Vec<ResticSnapshot> = serde_json::from_str(raw).expect("fixture");
     assert!(old[0].summary.is_none(), "(c) pre-0.17 has no summary");
 }
+
+#[test]
+fn short_id_truncates_safely_on_char_boundaries() {
+    assert_eq!(short_id(""), "");
+    assert_eq!(short_id("abc123"), "abc123");
+    assert_eq!(short_id("12345678"), "12345678");
+    assert_eq!(
+        short_id("abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"),
+        "abcdef01"
+    );
+    // Multi-byte UTF-8 characters must not panic on byte boundaries.
+    assert_eq!(short_id("äöüÄÖÜßéxyz"), "äöüÄÖÜßé");
+}

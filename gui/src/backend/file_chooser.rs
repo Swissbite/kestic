@@ -7,37 +7,24 @@ use super::daemon_call::Lane;
 use super::qobject;
 use crate::i18n::i18n;
 use cxx_qt_lib::QString;
-use kestic_core::excludes::{
-    expand_folder_rule_path, has_excluded_descendant, merge_exclude_folders, normalize_folder_rule,
+#[cfg(test)]
+pub(crate) use kestic_core::exclude_form::{
+    ExcludeStatus, classify_exclude_status, is_within_picker_root,
 };
+use kestic_core::exclude_form::{
+    FolderListingError, FolderPickerEntry, classify_exclude_status_with_pending,
+    dir_escapes_via_symlink, is_within_picker_root as core_is_within_picker_root,
+    list_subfolders_one_level as core_list_subfolders_one_level, resolve_picker_root,
+    toggle_pending_exclude_rule,
+};
+use kestic_core::excludes::{has_excluded_descendant, merge_exclude_folders};
 use kestic_core::mount::{current_home_dir, normalize_lexical_path};
 use kestic_core::sync::LockUnpoisoned;
 use serde::Serialize;
 use std::collections::HashMap;
-use std::fs;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::Mutex;
-
-/// Exclusion status of a folder relative to already configured exclude rules.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum ExcludeStatus {
-    Available,
-    AlreadyExcluded,
-    ParentExcluded,
-}
-
-/// Single direct subdirectory entry returned by the 1-level folder browser.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct FolderPickerEntry {
-    pub(crate) name: String,
-    pub(crate) path: String,
-    pub(crate) rule: String,
-    pub(crate) is_hidden: bool,
-    pub(crate) status: ExcludeStatus,
-}
 
 /// JSON payload delivered to QML for a folder-listing request.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -51,267 +38,25 @@ pub(crate) struct FolderListingReply {
     pub(crate) error: String,
 }
 
-fn expand_home_prefix(raw: &str, home_dir: Option<&Path>) -> PathBuf {
-    expand_folder_rule_path(raw, home_dir)
-}
-
-/// Resolves the scoped root directory for the exclude picker from `source_path`,
-/// falling back to the nearest existing non-root ancestor directory or `home_dir`.
-pub(crate) fn resolve_picker_root(source_path: &str, home_dir: Option<&Path>) -> PathBuf {
-    if !source_path.trim().is_empty() {
-        let raw = if Path::new(source_path).is_dir() {
-            source_path
-        } else {
-            source_path.trim_start()
-        };
-        let candidate = if let Some(home) = home_dir
-            && (raw == "~" || raw.starts_with("~/"))
-        {
-            let rest = raw.strip_prefix("~/").unwrap_or("");
-            if rest.is_empty() {
-                normalize_lexical_path(home)
-            } else {
-                normalize_lexical_path(&home.join(rest))
-            }
-        } else {
-            expand_home_prefix(raw, home_dir)
-        };
-        if candidate == Path::new("/") {
-            return PathBuf::from("/");
+fn format_listing_error(err: FolderListingError) -> String {
+    match err {
+        FolderListingError::OutsideSource => {
+            i18n("This folder is outside the backup source.").to_string()
         }
-        if candidate.is_absolute() {
-            for ancestor in candidate.ancestors().take_while(|p| *p != Path::new("/")) {
-                if ancestor.is_dir() {
-                    return normalize_lexical_path(ancestor);
-                }
-            }
+        FolderListingError::UnsupportedName => {
+            i18n("This folder name is not supported in exclude rules.").to_string()
         }
-    }
-    if let Some(home) = home_dir
-        && home.is_dir()
-    {
-        return normalize_lexical_path(home);
-    }
-    PathBuf::from("/")
-}
-
-/// Returns `true` when `candidate` is lexically inside `root` (or equal to `root`),
-/// rejecting `..` traversal and paths outside `root`.
-pub(crate) fn is_within_picker_root(root: &Path, candidate: &Path) -> bool {
-    if candidate
-        .components()
-        .any(|c| matches!(c, Component::ParentDir))
-    {
-        return false;
-    }
-    let norm_root = normalize_lexical_path(root);
-    let norm_candidate = normalize_lexical_path(candidate);
-    norm_candidate.starts_with(&norm_root)
-}
-
-/// Classifies `rule` against `existing_rules` as available, already excluded, or parent excluded.
-pub(crate) fn classify_exclude_status(
-    rule: &str,
-    existing_rules: &[String],
-    home_dir: Option<&Path>,
-) -> ExcludeStatus {
-    if rule.is_empty() {
-        return ExcludeStatus::Available;
-    }
-    let expanded_rule = expand_home_prefix(rule, home_dir);
-    let mut parent_excluded = false;
-
-    for existing in existing_rules {
-        if existing.trim().is_empty() {
-            continue;
-        }
-        let trimmed = existing.trim_start();
-        let norm_existing = normalize_folder_rule(trimmed, home_dir);
-        let expanded_existing = expand_home_prefix(&norm_existing, home_dir);
-        if expanded_rule == expanded_existing {
-            return ExcludeStatus::AlreadyExcluded;
-        }
-        if expanded_rule.starts_with(&expanded_existing) {
-            parent_excluded = true;
-        }
-    }
-
-    if parent_excluded {
-        ExcludeStatus::ParentExcluded
-    } else {
-        ExcludeStatus::Available
+        FolderListingError::Io(detail) => i18n("Could not open folder: %1").subs(&[&detail]),
     }
 }
 
-/// Classifies `rule` against both saved `existing_rules` and in-dialog `pending_rules`.
-/// A strict ancestor in `pending_rules` yields [`ExcludeStatus::ParentExcluded`], while an exact
-/// match in `pending_rules` stays [`ExcludeStatus::Available`] so the user can uncheck it.
-pub(crate) fn classify_exclude_status_with_pending(
-    rule: &str,
-    existing_rules: &[String],
-    pending_rules: &[String],
-    home_dir: Option<&Path>,
-) -> ExcludeStatus {
-    let saved_status = classify_exclude_status(rule, existing_rules, home_dir);
-    if saved_status != ExcludeStatus::Available || rule.is_empty() {
-        return saved_status;
-    }
-    let expanded_rule = expand_home_prefix(rule, home_dir);
-    for pending in pending_rules {
-        if pending.trim().is_empty() {
-            continue;
-        }
-        let trimmed = pending.trim_start();
-        let norm_pending = normalize_folder_rule(trimmed, home_dir);
-        let expanded_pending = expand_home_prefix(&norm_pending, home_dir);
-        if expanded_rule != expanded_pending && expanded_rule.starts_with(&expanded_pending) {
-            return ExcludeStatus::ParentExcluded;
-        }
-    }
-    ExcludeStatus::Available
-}
-
-/// Toggles `rule` inside the in-dialog pending selection list. Adding a parent folder prunes any
-/// already-pending strict descendants beneath it.
-pub(crate) fn toggle_pending_exclude_rule(
-    pending_rules: &[String],
-    rule: &str,
-    home_dir: Option<&Path>,
-) -> Vec<String> {
-    if rule.trim().is_empty() {
-        return pending_rules.to_vec();
-    }
-    let trimmed = rule.trim_start();
-    let norm_rule = normalize_folder_rule(trimmed, home_dir);
-    let stored_rule = if norm_rule.is_empty() {
-        trimmed.to_string()
-    } else {
-        norm_rule
-    };
-    let expanded_rule = expand_home_prefix(&stored_rule, home_dir);
-
-    let already_selected = pending_rules.iter().any(|existing| {
-        if existing.trim().is_empty() {
-            return false;
-        }
-        let norm_existing = normalize_folder_rule(existing.trim_start(), home_dir);
-        expand_home_prefix(&norm_existing, home_dir) == expanded_rule
-    });
-
-    if already_selected {
-        return pending_rules
-            .iter()
-            .filter(|existing| {
-                if existing.trim().is_empty() {
-                    return false;
-                }
-                let norm_existing = normalize_folder_rule(existing.trim_start(), home_dir);
-                expand_home_prefix(&norm_existing, home_dir) != expanded_rule
-            })
-            .cloned()
-            .collect();
-    }
-
-    let mut out: Vec<String> = pending_rules
-        .iter()
-        .filter(|existing| {
-            if existing.trim().is_empty() {
-                return false;
-            }
-            let norm_existing = normalize_folder_rule(existing.trim_start(), home_dir);
-            let expanded_existing = expand_home_prefix(&norm_existing, home_dir);
-            !(expanded_existing != expanded_rule && expanded_existing.starts_with(&expanded_rule))
-        })
-        .cloned()
-        .collect();
-    out.push(stored_rule);
-    out
-}
-
-fn dir_escapes_via_symlink(norm_root: &Path, norm_dir: &Path) -> bool {
-    if let Ok(rel) = norm_dir.strip_prefix(norm_root) {
-        let mut acc = norm_root.to_path_buf();
-        for comp in rel.components() {
-            acc.push(comp);
-            if fs::symlink_metadata(&acc).is_ok_and(|m| m.file_type().is_symlink()) {
-                return true;
-            }
-        }
-    }
-    if let (Ok(canon_root), Ok(canon_dir)) =
-        (fs::canonicalize(norm_root), fs::canonicalize(norm_dir))
-        && !canon_dir.starts_with(&canon_root)
-    {
-        return true;
-    }
-    false
-}
-
-fn is_real_directory(entry: &fs::DirEntry) -> bool {
-    match entry.file_type() {
-        Ok(ft) => {
-            if ft.is_symlink() || ft.is_file() {
-                false
-            } else if ft.is_dir() {
-                true
-            } else {
-                // DT_UNKNOWN or special entry: fall back to symlink_metadata (never follows symlinks).
-                fs::symlink_metadata(entry.path()).is_ok_and(|meta| meta.is_dir())
-            }
-        }
-        Err(_) => false,
-    }
-}
-
-/// Lists direct subdirectories of `dir` (1-level `read_dir`, skipping files and symlinks),
-/// sorted case-insensitively.
+/// Lists direct subdirectories of `dir`, mapping domain errors to localized UI text.
 pub(crate) fn list_subfolders_one_level(
     root: &Path,
     dir: &Path,
     home_dir: Option<&Path>,
 ) -> Result<Vec<FolderPickerEntry>, String> {
-    if !is_within_picker_root(root, dir) {
-        return Err(i18n("This folder is outside the backup source.").to_string());
-    }
-    let norm_root = normalize_lexical_path(root);
-    let norm_dir = normalize_lexical_path(dir);
-    if norm_dir.to_string_lossy().contains(['\n', '\r', '\0']) {
-        return Err(i18n("This folder name is not supported in exclude rules.").to_string());
-    }
-    if dir_escapes_via_symlink(&norm_root, &norm_dir) {
-        return Err(i18n("This folder is outside the backup source.").to_string());
-    }
-    let read_dir = fs::read_dir(&norm_dir)
-        .map_err(|err| i18n("Could not open folder: %1").subs(&[&err.to_string()]))?;
-
-    let mut entries = Vec::new();
-    for item in read_dir {
-        let Ok(entry) = item else {
-            continue;
-        };
-        if !is_real_directory(&entry) {
-            continue;
-        }
-        let Ok(name) = entry.file_name().into_string() else {
-            continue;
-        };
-        if name.contains(['\n', '\r', '\0']) {
-            continue;
-        }
-        let path_buf = entry.path();
-        let path_str = path_buf.to_string_lossy().into_owned();
-        let rule = normalize_folder_rule(&path_str, home_dir);
-        entries.push(FolderPickerEntry {
-            is_hidden: name.starts_with('.'),
-            name,
-            path: path_str,
-            rule,
-            status: ExcludeStatus::Available,
-        });
-    }
-
-    entries.sort_by_cached_key(|entry| (entry.name.to_lowercase(), entry.name.clone()));
-    Ok(entries)
+    core_list_subfolders_one_level(root, dir, home_dir).map_err(format_listing_error)
 }
 
 /// Per-dialog RAM session cache and generation tracker for the exclude folder picker.
@@ -402,7 +147,7 @@ pub(crate) fn fetch_picker_dir(
 ) -> Option<FolderListingReply> {
     let norm_root = normalize_lexical_path(root);
     let norm_dir = normalize_lexical_path(dir);
-    let raw_within_root = is_within_picker_root(root, dir);
+    let raw_within_root = core_is_within_picker_root(root, dir);
 
     {
         let mut guard = session_mutex.lock_unpoisoned();
@@ -428,7 +173,7 @@ pub(crate) fn fetch_picker_dir(
     let listing = if raw_within_root {
         list_subfolders_one_level(&norm_root, &norm_dir, home_dir)
     } else {
-        Err(i18n("This folder is outside the backup source.").to_string())
+        Err(format_listing_error(FolderListingError::OutsideSource))
     };
 
     let mut guard = session_mutex.lock_unpoisoned();

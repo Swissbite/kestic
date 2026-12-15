@@ -4,8 +4,11 @@
 //! The fields of the exclude rules editor: read from [`ExcludeRules`], written back to them
 //! and compared with the saved ones.
 
-use crate::excludes::ExcludeRules;
+use crate::excludes::{ExcludeRules, expand_folder_rule_path, normalize_folder_rule};
+use crate::mount::normalize_lexical_path;
 use serde::{Deserialize, Serialize};
+use std::fs::{self, DirEntry};
+use std::path::{Component, Path, PathBuf};
 
 /// The unit of the size limit (`--exclude-larger-than 500M`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -217,6 +220,287 @@ pub fn apply_lint_fix(lines_text: &str, parent_rule: &str, suggested_fix: &str) 
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// Exclusion status of a folder relative to already configured exclude rules.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExcludeStatus {
+    Available,
+    AlreadyExcluded,
+    ParentExcluded,
+}
+
+/// Single direct subdirectory entry returned by the 1-level folder browser.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderPickerEntry {
+    pub name: String,
+    pub path: String,
+    pub rule: String,
+    pub is_hidden: bool,
+    pub status: ExcludeStatus,
+}
+
+/// Domain error when listing subfolders inside the exclude folder picker.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FolderListingError {
+    OutsideSource,
+    UnsupportedName,
+    Io(String),
+}
+
+fn expand_normalized_rule(raw: &str, home_dir: Option<&Path>) -> Option<PathBuf> {
+    if raw.trim().is_empty() {
+        return None;
+    }
+    let norm = normalize_folder_rule(raw.trim_start(), home_dir);
+    Some(expand_folder_rule_path(&norm, home_dir))
+}
+
+/// Resolves the scoped root directory for the exclude picker from `source_path`,
+/// falling back to the nearest existing non-root ancestor directory or `home_dir`.
+pub fn resolve_picker_root(source_path: &str, home_dir: Option<&Path>) -> PathBuf {
+    if !source_path.trim().is_empty() {
+        let raw = if Path::new(source_path).is_dir() {
+            source_path
+        } else {
+            source_path.trim_start()
+        };
+        let candidate = if let Some(home) = home_dir
+            && (raw == "~" || raw.starts_with("~/"))
+        {
+            let rest = raw.strip_prefix("~/").unwrap_or("");
+            if rest.is_empty() {
+                normalize_lexical_path(home)
+            } else {
+                normalize_lexical_path(&home.join(rest))
+            }
+        } else {
+            expand_folder_rule_path(raw, home_dir)
+        };
+        if candidate == Path::new("/") {
+            return PathBuf::from("/");
+        }
+        if candidate.is_absolute() {
+            for ancestor in candidate.ancestors().take_while(|p| *p != Path::new("/")) {
+                if ancestor.is_dir() {
+                    return normalize_lexical_path(ancestor);
+                }
+            }
+        }
+    }
+    if let Some(home) = home_dir
+        && home.is_dir()
+    {
+        return normalize_lexical_path(home);
+    }
+    PathBuf::from("/")
+}
+
+/// Returns `true` when `candidate` is lexically inside `root` (or equal to `root`),
+/// rejecting `..` traversal and paths outside `root`.
+pub fn is_within_picker_root(root: &Path, candidate: &Path) -> bool {
+    if candidate
+        .components()
+        .any(|c| matches!(c, Component::ParentDir))
+    {
+        return false;
+    }
+    let norm_root = normalize_lexical_path(root);
+    let norm_candidate = normalize_lexical_path(candidate);
+    norm_candidate.starts_with(&norm_root)
+}
+
+/// Classifies `rule` against `existing_rules` as available, already excluded, or parent excluded.
+pub fn classify_exclude_status(
+    rule: &str,
+    existing_rules: &[String],
+    home_dir: Option<&Path>,
+) -> ExcludeStatus {
+    if rule.is_empty() {
+        return ExcludeStatus::Available;
+    }
+    let expanded_rule = expand_folder_rule_path(rule, home_dir);
+    let mut parent_excluded = false;
+
+    for existing in existing_rules {
+        let Some(expanded_existing) = expand_normalized_rule(existing, home_dir) else {
+            continue;
+        };
+        if expanded_rule == expanded_existing {
+            return ExcludeStatus::AlreadyExcluded;
+        }
+        if expanded_rule.starts_with(&expanded_existing) {
+            parent_excluded = true;
+        }
+    }
+
+    if parent_excluded {
+        ExcludeStatus::ParentExcluded
+    } else {
+        ExcludeStatus::Available
+    }
+}
+
+/// Classifies `rule` against both saved `existing_rules` and in-dialog `pending_rules`.
+/// A strict ancestor in `pending_rules` yields [`ExcludeStatus::ParentExcluded`], while an exact
+/// match in `pending_rules` stays [`ExcludeStatus::Available`] so the user can uncheck it.
+pub fn classify_exclude_status_with_pending(
+    rule: &str,
+    existing_rules: &[String],
+    pending_rules: &[String],
+    home_dir: Option<&Path>,
+) -> ExcludeStatus {
+    let saved_status = classify_exclude_status(rule, existing_rules, home_dir);
+    if saved_status != ExcludeStatus::Available || rule.is_empty() {
+        return saved_status;
+    }
+    let expanded_rule = expand_folder_rule_path(rule, home_dir);
+    for pending in pending_rules {
+        let Some(expanded_pending) = expand_normalized_rule(pending, home_dir) else {
+            continue;
+        };
+        if expanded_rule != expanded_pending && expanded_rule.starts_with(&expanded_pending) {
+            return ExcludeStatus::ParentExcluded;
+        }
+    }
+    ExcludeStatus::Available
+}
+
+/// Toggles `rule` inside the in-dialog pending selection list. Adding a parent folder prunes any
+/// already-pending strict descendants beneath it.
+pub fn toggle_pending_exclude_rule(
+    pending_rules: &[String],
+    rule: &str,
+    home_dir: Option<&Path>,
+) -> Vec<String> {
+    if rule.trim().is_empty() {
+        return pending_rules.to_vec();
+    }
+    let trimmed = rule.trim_start();
+    let norm_rule = normalize_folder_rule(trimmed, home_dir);
+    let stored_rule = if norm_rule.is_empty() {
+        trimmed.to_string()
+    } else {
+        norm_rule
+    };
+    let expanded_rule = expand_folder_rule_path(&stored_rule, home_dir);
+
+    let already_selected = pending_rules
+        .iter()
+        .filter_map(|existing| expand_normalized_rule(existing, home_dir))
+        .any(|expanded| expanded == expanded_rule);
+
+    if already_selected {
+        return pending_rules
+            .iter()
+            .filter(|existing| {
+                expand_normalized_rule(existing, home_dir)
+                    .is_some_and(|expanded| expanded != expanded_rule)
+            })
+            .cloned()
+            .collect();
+    }
+
+    let mut out: Vec<String> = pending_rules
+        .iter()
+        .filter(|existing| {
+            expand_normalized_rule(existing, home_dir).is_some_and(|expanded| {
+                !(expanded != expanded_rule && expanded.starts_with(&expanded_rule))
+            })
+        })
+        .cloned()
+        .collect();
+    out.push(stored_rule);
+    out
+}
+
+/// Returns `true` when `norm_dir` traverses a symlink below `norm_root` or resolves outside it.
+pub fn dir_escapes_via_symlink(norm_root: &Path, norm_dir: &Path) -> bool {
+    if let Ok(rel) = norm_dir.strip_prefix(norm_root) {
+        let mut acc = norm_root.to_path_buf();
+        for comp in rel.components() {
+            acc.push(comp);
+            if fs::symlink_metadata(&acc).is_ok_and(|m| m.file_type().is_symlink()) {
+                return true;
+            }
+        }
+    }
+    if let (Ok(canon_root), Ok(canon_dir)) =
+        (fs::canonicalize(norm_root), fs::canonicalize(norm_dir))
+        && !canon_dir.starts_with(&canon_root)
+    {
+        return true;
+    }
+    false
+}
+
+fn is_real_directory(entry: &DirEntry) -> bool {
+    match entry.file_type() {
+        Ok(ft) => {
+            if ft.is_symlink() || ft.is_file() {
+                false
+            } else if ft.is_dir() {
+                true
+            } else {
+                // DT_UNKNOWN or special entry: fall back to symlink_metadata (never follows symlinks).
+                fs::symlink_metadata(entry.path()).is_ok_and(|meta| meta.is_dir())
+            }
+        }
+        Err(_) => false,
+    }
+}
+
+/// Lists direct subdirectories of `dir` (1-level `read_dir`, skipping files and symlinks),
+/// sorted case-insensitively.
+pub fn list_subfolders_one_level(
+    root: &Path,
+    dir: &Path,
+    home_dir: Option<&Path>,
+) -> Result<Vec<FolderPickerEntry>, FolderListingError> {
+    if !is_within_picker_root(root, dir) {
+        return Err(FolderListingError::OutsideSource);
+    }
+    let norm_root = normalize_lexical_path(root);
+    let norm_dir = normalize_lexical_path(dir);
+    if norm_dir.to_string_lossy().contains(['\n', '\r', '\0']) {
+        return Err(FolderListingError::UnsupportedName);
+    }
+    if dir_escapes_via_symlink(&norm_root, &norm_dir) {
+        return Err(FolderListingError::OutsideSource);
+    }
+    let read_dir =
+        fs::read_dir(&norm_dir).map_err(|err| FolderListingError::Io(err.to_string()))?;
+
+    let mut entries = Vec::new();
+    for item in read_dir {
+        let Ok(entry) = item else {
+            continue;
+        };
+        if !is_real_directory(&entry) {
+            continue;
+        }
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        if name.contains(['\n', '\r', '\0']) {
+            continue;
+        }
+        let path_buf = entry.path();
+        let path_str = path_buf.to_string_lossy().into_owned();
+        let rule = normalize_folder_rule(&path_str, home_dir);
+        entries.push(FolderPickerEntry {
+            is_hidden: name.starts_with('.'),
+            name,
+            path: path_str,
+            rule,
+            status: ExcludeStatus::Available,
+        });
+    }
+
+    entries.sort_by_cached_key(|entry| (entry.name.to_lowercase(), entry.name.clone()));
+    Ok(entries)
 }
 
 #[cfg(test)]

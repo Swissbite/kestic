@@ -8,7 +8,7 @@
 
 use std::sync::RwLock;
 use std::time::{Duration, SystemTime};
-use time::OffsetDateTime;
+pub use time::OffsetDateTime;
 
 /// Wall-clock source for timestamps across `core` and `daemon`.
 pub trait Clock: Send + Sync {

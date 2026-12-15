@@ -9,7 +9,8 @@ use crate::common;
 use common::VersionDependent;
 use common::m3::{
     M3Rig, ResticVariant, StdFakes, assert_dbus_error_name, backup_summary, dest_summary,
-    latest_variant, restic_variants_all, wait_for_state,
+    latest_variant, restic_variants_all, wait_for_run_finished as wait_run_finished,
+    wait_for_state,
 };
 use common::run_isolated_test;
 use kestic_core::model::{Destination, DestinationKind, RunKind, RunStatus, Source};
@@ -57,16 +58,7 @@ fn wait_for_preview_done(
 }
 
 fn wait_for_run_finished(client: &KesticClient, run_id: &str) -> kestic_core::model::Run {
-    let st = wait_for_state(client, TIMEOUT, "run finished", |s| {
-        s.recent_runs
-            .iter()
-            .find(|r| r.id().as_str() == run_id)
-            .is_some_and(|r| !matches!(r.status(), RunStatus::Pending | RunStatus::Running))
-    });
-    st.recent_runs
-        .into_iter()
-        .find(|r| r.id().as_str() == run_id)
-        .expect("run present")
+    wait_run_finished(client, run_id, TIMEOUT)
 }
 
 fn run_backup_and_list_ids(

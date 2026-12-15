@@ -6,7 +6,7 @@
 //! M4-S00: the code layout of architecture.md §Code-Struktur, read from the source tree. File
 //! and function sizes, sub-statement (b), are checked by `just verify` and clippy.
 
-use kestic_test_support::workspace::workspace_root;
+use kestic_test_support::workspace::{files_with_ext, workspace_root};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -48,17 +48,6 @@ fn without_comments(source: &str) -> String {
         .map(|l| l.split("//").next().unwrap_or_default())
         .collect::<Vec<_>>()
         .join("\n")
-}
-
-fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
-    for entry in fs::read_dir(dir).unwrap_or_else(|e| panic!("read_dir {}: {e}", dir.display())) {
-        let path = entry.expect("dir entry").path();
-        if path.is_dir() {
-            rust_files(&path, out);
-        } else if path.extension().is_some_and(|ext| ext == "rs") {
-            out.push(path);
-        }
-    }
 }
 
 fn relative(path: &Path) -> String {
@@ -218,8 +207,7 @@ fn ac_m4_00_1_a_one_file_per_gui_model() {
     );
 
     let root = workspace_root();
-    let mut files = Vec::new();
-    rust_files(&root.join("gui/src"), &mut files);
+    let files = files_with_ext(&root.join("gui/src"), "rs");
     let sources: Vec<(String, String)> = files
         .iter()
         .map(|f| {

@@ -106,20 +106,11 @@ impl DaemonCore {
         Ok(removed)
     }
 
-    pub(crate) fn update_destination_maintenance(
-        &mut self,
+    fn editable_destination_index(
+        &self,
         destination_id: &str,
-        maintenance_json: &str,
-    ) -> Result<(), KesticServiceErr> {
-        let d_id = DestinationId::parse(destination_id)
-            .map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
-        let maintenance: MaintenanceSchedule =
-            serde_json::from_str(maintenance_json).map_err(|e| {
-                KesticServiceErr::InvalidInput(format!("invalid maintenance JSON: {e}"))
-            })?;
-        maintenance
-            .validate()
-            .map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
+    ) -> Result<(DestinationId, usize), KesticServiceErr> {
+        let d_id = super::error::parse_destination_id(destination_id)?;
         let idx = self
             .config
             .destinations
@@ -131,6 +122,22 @@ impl DaemonCore {
                 d_id.as_str().to_string(),
             ));
         }
+        Ok((d_id, idx))
+    }
+
+    pub(crate) fn update_destination_maintenance(
+        &mut self,
+        destination_id: &str,
+        maintenance_json: &str,
+    ) -> Result<(), KesticServiceErr> {
+        let maintenance: MaintenanceSchedule =
+            serde_json::from_str(maintenance_json).map_err(|e| {
+                KesticServiceErr::InvalidInput(format!("invalid maintenance JSON: {e}"))
+            })?;
+        maintenance
+            .validate()
+            .map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
+        let (d_id, idx) = self.editable_destination_index(destination_id)?;
         let old = self.config.destinations[idx].maintenance.clone();
         let mut next = self.config.clone();
         next.destinations[idx].maintenance = maintenance.clone();
@@ -153,25 +160,13 @@ impl DaemonCore {
         destination_id: &str,
         config_json: &str,
     ) -> Result<(), KesticServiceErr> {
-        let d_id = DestinationId::parse(destination_id)
-            .map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
         let config: UntaggedRetentionConfig = serde_json::from_str(config_json).map_err(|e| {
             KesticServiceErr::InvalidInput(format!("invalid untagged retention JSON: {e}"))
         })?;
         config
             .validate()
             .map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
-        let idx = self
-            .config
-            .destinations
-            .iter()
-            .position(|d| d.id == d_id)
-            .ok_or_else(|| KesticServiceErr::NotFound(destination_id.to_string()))?;
-        if self.config.destinations[idx].read_only {
-            return Err(KesticServiceErr::ReadOnlyDestination(
-                d_id.as_str().to_string(),
-            ));
-        }
+        let (_, idx) = self.editable_destination_index(destination_id)?;
         let mut next = self.config.clone();
         next.destinations[idx].untagged_retention = config;
         self.persist_config(next)?;

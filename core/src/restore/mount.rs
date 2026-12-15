@@ -13,12 +13,14 @@ use crate::restic::{
     ResticCommandSpec, ResticFailureKind, ResticRunError, classify_exit_for, redact_secrets,
     send_sigkill_to_group,
 };
+use crate::runtime_dir::{RuntimeDirError, ensure_private_dir, validate_runtime_base};
 use crate::secrets::{SecretError, SecretStore};
-use rustix::process::{Pid, Signal, getuid, kill_process};
+use crate::snapshot::short_id;
+use rustix::process::{Pid, Signal, kill_process};
 use std::env;
-use std::fs::{self, DirBuilder, OpenOptions};
-use std::io::Read;
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+use std::fs::{self, OpenOptions};
+use std::io::{self, Read};
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -114,38 +116,64 @@ fn spawn_stderr_drain(
     (buf, handle)
 }
 
+fn run_fusermount(
+    fusermount_bin: &Path,
+    mount_point: &Path,
+    lazy_on_ebusy: bool,
+    mountinfo_path: &Path,
+) -> bool {
+    let mut ok = Command::new(fusermount_bin)
+        .arg("-u")
+        .arg(mount_point)
+        .status()
+        .is_ok_and(|s| s.success());
+    if !ok && lazy_on_ebusy && is_mounted_in_proc_file(mountinfo_path, mount_point) {
+        ok = Command::new(fusermount_bin)
+            .arg("-uz")
+            .arg(mount_point)
+            .status()
+            .is_ok_and(|s| s.success());
+    }
+    ok
+}
+
+fn remove_mount_dir(mount_point: &Path) -> Result<(), MountError> {
+    match fs::remove_dir(mount_point) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(MountError::Io(format!(
+            "failed to remove mountpoint {}: {e}",
+            mount_point.display()
+        ))),
+    }
+}
+
+fn wait_for_child_exit(child: &mut ChildGuard, grace: Duration) -> bool {
+    let deadline = Instant::now() + grace;
+    while Instant::now() < deadline {
+        if matches!(child.lock().try_wait(), Ok(Some(_))) {
+            child.mark_waited();
+            return true;
+        }
+        thread::sleep(MOUNT_POLL_INTERVAL);
+    }
+    false
+}
+
 fn unmount_point_with_fusermount_in(
     mount_point: &Path,
     fusermount_bin: &Path,
     lazy_on_ebusy: bool,
     mountinfo_path: &Path,
 ) -> Result<(), MountError> {
-    let mut fusermount_ok = Command::new(fusermount_bin)
-        .arg("-u")
-        .arg(mount_point)
-        .status()
-        .is_ok_and(|s| s.success());
-    if !fusermount_ok && lazy_on_ebusy && is_mounted_in_proc_file(mountinfo_path, mount_point) {
-        fusermount_ok = Command::new(fusermount_bin)
-            .arg("-uz")
-            .arg(mount_point)
-            .status()
-            .is_ok_and(|s| s.success());
-    }
+    let fusermount_ok = run_fusermount(fusermount_bin, mount_point, lazy_on_ebusy, mountinfo_path);
     if !fusermount_ok && is_mounted_in_proc_file(mountinfo_path, mount_point) {
         return Err(MountError::Io(format!(
             "fusermount -u failed for {}",
             mount_point.display()
         )));
     }
-    match fs::remove_dir(mount_point) {
-        Ok(()) => Ok(()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(MountError::Io(format!(
-            "failed to remove mountpoint {}: {e}",
-            mount_point.display()
-        ))),
-    }
+    remove_mount_dir(mount_point)
 }
 
 fn unmount_child_and_cleanup_in(
@@ -164,46 +192,16 @@ fn unmount_child_and_cleanup_in(
             if let Some(pid) = pid_from_u32(child_pid) {
                 let _ = kill_process(pid, Signal::INT);
             }
-
-            let deadline = Instant::now() + UNMOUNT_GRACE;
-            while Instant::now() < deadline {
-                if matches!(child.lock().try_wait(), Ok(Some(_))) {
-                    child.mark_waited();
-                    exited = true;
-                    break;
-                }
-                thread::sleep(MOUNT_POLL_INTERVAL);
-            }
+            exited = wait_for_child_exit(child, UNMOUNT_GRACE);
 
             if !exited || is_mounted_in_proc_file(mountinfo_path, mount_point) {
-                let mut fusermount_ok = Command::new(fusermount_bin)
-                    .arg("-u")
-                    .arg(mount_point)
-                    .status()
-                    .is_ok_and(|s| s.success());
-                if !fusermount_ok
-                    && lazy_on_ebusy
-                    && is_mounted_in_proc_file(mountinfo_path, mount_point)
-                {
-                    fusermount_ok = Command::new(fusermount_bin)
-                        .arg("-uz")
-                        .arg(mount_point)
-                        .status()
-                        .is_ok_and(|s| s.success());
-                }
+                let fusermount_ok =
+                    run_fusermount(fusermount_bin, mount_point, lazy_on_ebusy, mountinfo_path);
                 if !exited {
                     if let Some(pid) = pid_from_u32(child_pid) {
                         let _ = kill_process(pid, Signal::TERM);
                     }
-                    let term_deadline = Instant::now() + Duration::from_secs(2);
-                    while Instant::now() < term_deadline {
-                        if matches!(child.lock().try_wait(), Ok(Some(_))) {
-                            child.mark_waited();
-                            exited = true;
-                            break;
-                        }
-                        thread::sleep(MOUNT_POLL_INTERVAL);
-                    }
+                    exited = wait_for_child_exit(child, Duration::from_secs(2));
                 }
                 if !exited {
                     send_sigkill_to_group(child_pid);
@@ -218,14 +216,7 @@ fn unmount_child_and_cleanup_in(
                 }
             }
             *child_slot = None;
-            return match fs::remove_dir(mount_point) {
-                Ok(()) => Ok(()),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-                Err(e) => Err(MountError::Io(format!(
-                    "failed to remove mountpoint {}: {e}",
-                    mount_point.display()
-                ))),
-            };
+            return remove_mount_dir(mount_point);
         }
         *child_slot = None;
     }
@@ -440,66 +431,22 @@ fn is_mounted_in_proc(mount_point: &Path) -> bool {
     is_mounted_in_proc_file(Path::new("/proc/self/mountinfo"), mount_point)
 }
 
-fn unusable(path: &Path, why: &str) -> MountError {
-    MountError::RuntimeDirUnusable(format!("{}: {why}", path.display()))
-}
-
-fn private_dir(path: &Path, uid: u32) -> Result<(), MountError> {
-    match fs::symlink_metadata(path) {
-        Ok(meta) => existing_private_dir(path, &meta, uid),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            match DirBuilder::new().mode(0o700).create(path) {
-                Ok(()) => {
-                    fs::set_permissions(path, fs::Permissions::from_mode(0o700))
-                        .map_err(|err| MountError::Io(err.to_string()))?;
-                    Ok(())
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                    let meta = fs::symlink_metadata(path)
-                        .map_err(|err| MountError::Io(err.to_string()))?;
-                    existing_private_dir(path, &meta, uid)
-                }
-                Err(e) => Err(MountError::Io(e.to_string())),
+impl From<RuntimeDirError> for MountError {
+    fn from(err: RuntimeDirError) -> Self {
+        match err {
+            RuntimeDirError::Missing => {
+                Self::RuntimeDirUnusable("$XDG_RUNTIME_DIR is not set".into())
             }
+            RuntimeDirError::Unusable(msg) => Self::RuntimeDirUnusable(msg),
+            RuntimeDirError::Io(e) => Self::Io(e.to_string()),
         }
-        Err(e) => Err(MountError::Io(e.to_string())),
     }
 }
 
-fn existing_private_dir(path: &Path, meta: &fs::Metadata, uid: u32) -> Result<(), MountError> {
-    if meta.file_type().is_symlink() || !meta.is_dir() {
-        return Err(unusable(path, "not a directory"));
-    }
-    if meta.uid() != uid {
-        return Err(unusable(path, "owned by another user"));
-    }
-    if meta.mode() & 0o777 != 0o700 {
-        fs::set_permissions(path, fs::Permissions::from_mode(0o700))
-            .map_err(|err| MountError::Io(err.to_string()))?;
-    }
-    Ok(())
-}
-
-fn validate_runtime_base(runtime_dir: Option<&Path>) -> Result<(PathBuf, u32), MountError> {
-    let raw = runtime_dir
-        .filter(|p| !p.as_os_str().is_empty())
-        .ok_or_else(|| MountError::RuntimeDirUnusable("$XDG_RUNTIME_DIR is not set".into()))?;
-    if !raw.is_absolute() {
-        return Err(unusable(raw, "not an absolute path"));
-    }
-    // Strip trailing `/` or `/.` so `lstat` inspects a symlink itself rather than its target.
-    let base: PathBuf = raw.components().collect();
-    let uid = getuid().as_raw();
-    let meta = fs::symlink_metadata(&base).map_err(|_| unusable(&base, "does not exist"))?;
-    if meta.file_type().is_symlink() || !meta.is_dir() {
-        return Err(unusable(&base, "not a directory"));
-    }
-    if meta.uid() != uid {
-        return Err(unusable(&base, "owned by another user"));
-    }
-    if meta.mode() & 0o077 != 0 {
-        return Err(unusable(&base, "others can enter it"));
-    }
+fn validate_canonical_runtime_base(
+    runtime_dir: Option<&Path>,
+) -> Result<(PathBuf, u32), MountError> {
+    let (base, uid) = validate_runtime_base(runtime_dir)?;
     let canonical = fs::canonicalize(&base).map_err(|e| MountError::Io(e.to_string()))?;
     Ok((canonical, uid))
 }
@@ -515,31 +462,26 @@ pub fn ensure_mount_point(
             "invalid destination id '{id}'"
         )));
     }
-    let (base, uid) = validate_runtime_base(runtime_dir)?;
+    let (base, uid) = validate_canonical_runtime_base(runtime_dir)?;
     let kestic = base.join("kestic");
     let mounts = kestic.join("mounts");
     let target = mounts.join(id);
     for dir in [&kestic, &mounts] {
-        private_dir(dir, uid)?;
+        ensure_private_dir(dir, uid)?;
     }
     let stale_or_mounted = is_mounted_in_proc(&target)
         || fs::symlink_metadata(&target)
             .err()
             .is_some_and(|e| e.raw_os_error() == Some(107));
     if stale_or_mounted && let Ok(fusermount_bin) = find_fusermount() {
-        let ok = Command::new(&fusermount_bin)
-            .arg("-u")
-            .arg(&target)
-            .status()
-            .is_ok_and(|s| s.success());
-        if !ok && is_mounted_in_proc(&target) {
-            let _ = Command::new(fusermount_bin)
-                .arg("-uz")
-                .arg(&target)
-                .status();
-        }
+        let _ = run_fusermount(
+            &fusermount_bin,
+            &target,
+            true,
+            Path::new("/proc/self/mountinfo"),
+        );
     }
-    private_dir(&target, uid)?;
+    ensure_private_dir(&target, uid)?;
     Ok(target)
 }
 
@@ -554,7 +496,8 @@ pub fn mount_args_for(mount_point: &Path, read_only: bool) -> Vec<String> {
 }
 
 /// Builds the `restic mount` subcommand arguments (default shared lock, no `--no-lock`).
-pub fn mount_args(mount_point: &Path) -> Vec<String> {
+#[cfg(test)]
+pub(crate) fn mount_args(mount_point: &Path) -> Vec<String> {
     mount_args_for(mount_point, false)
 }
 
@@ -583,11 +526,11 @@ pub fn resolve_open_path(mount_point: &Path, snapshot_id: Option<&str>) -> PathB
     let Some(id) = snapshot_id.filter(|s| !s.is_empty()) else {
         return mount_point.to_path_buf();
     };
-    let short_id: String = id.chars().take(8).collect();
+    let short = short_id(id);
     for candidate in [
         mount_point.join("snapshots").join(id),
-        mount_point.join("snapshots").join(&short_id),
-        mount_point.join("ids").join(&short_id),
+        mount_point.join("snapshots").join(short),
+        mount_point.join("ids").join(short),
         mount_point.join("ids").join(id),
     ] {
         if candidate.is_dir() {
@@ -602,7 +545,7 @@ pub fn cleanup_orphaned_mountpoints(
     runtime_dir: Option<&Path>,
     mountinfo: &str,
 ) -> Result<usize, MountError> {
-    let (base, _) = match validate_runtime_base(runtime_dir) {
+    let (base, _) = match validate_canonical_runtime_base(runtime_dir) {
         Ok(v) => v,
         Err(_) => return Ok(0),
     };

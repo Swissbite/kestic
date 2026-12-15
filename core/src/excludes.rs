@@ -7,7 +7,6 @@ use crate::model::{Destination, DestinationId, DestinationKind, ModelError};
 use crate::mount::normalize_lexical_path;
 use crate::restore::target::resolve_path;
 use serde::{Deserialize, Serialize};
-use std::env;
 use std::path::{Path, PathBuf};
 
 /// Parsed single exclude rule entry (glossary: `ExcludeRule::Negated`).
@@ -92,6 +91,30 @@ pub fn validate_exclude_larger_than(raw: &str) -> Result<String, ModelError> {
 }
 
 /// Normalizes a simple folder exclude rule (`$HOME/...` when under `home_dir`, else absolute).
+fn relativize_to_home(norm: &Path, home_dir: Option<&Path>) -> String {
+    if let Some(home) = home_dir {
+        let norm_home = normalize_lexical_path(home);
+        if norm == norm_home {
+            return "$HOME".to_string();
+        }
+        if let Ok(rel) = norm.strip_prefix(&norm_home) {
+            return format!("$HOME/{}", rel.to_string_lossy());
+        }
+    }
+    norm.to_string_lossy().into_owned()
+}
+
+fn normalize_and_expand_rule(trimmed: &str, home_dir: Option<&Path>) -> (String, PathBuf) {
+    let norm = normalize_folder_rule(trimmed, home_dir);
+    let key = if norm.is_empty() {
+        trimmed.to_string()
+    } else {
+        norm
+    };
+    let expanded = expand_folder_rule_path(&key, home_dir);
+    (key, expanded)
+}
+
 pub fn normalize_folder_rule(raw: &str, home_dir: Option<&Path>) -> String {
     if raw.trim().is_empty() {
         return String::new();
@@ -107,30 +130,13 @@ pub fn normalize_folder_rule(raw: &str, home_dir: Option<&Path>) -> String {
         }
         if let Some(home) = home_dir {
             let norm = normalize_lexical_path(&home.join(rel));
-            let norm_home = normalize_lexical_path(home);
-            if norm == norm_home {
-                return "$HOME".to_string();
-            }
-            if let Ok(stripped) = norm.strip_prefix(&norm_home) {
-                return format!("$HOME/{}", stripped.to_string_lossy());
-            }
-            return norm.to_string_lossy().into_owned();
+            return relativize_to_home(&norm, Some(home));
         }
         return format!("$HOME/{}", rel.trim_end_matches('/'));
     }
 
-    let path = Path::new(trimmed);
-    let norm = normalize_lexical_path(path);
-    if let Some(home) = home_dir {
-        let norm_home = normalize_lexical_path(home);
-        if norm == norm_home {
-            return "$HOME".to_string();
-        }
-        if let Ok(rel) = norm.strip_prefix(&norm_home) {
-            return format!("$HOME/{}", rel.to_string_lossy());
-        }
-    }
-    norm.to_string_lossy().into_owned()
+    let norm = normalize_lexical_path(Path::new(trimmed));
+    relativize_to_home(&norm, home_dir)
 }
 
 /// Expands `$HOME` against `home_dir` and normalizes lexical `.` / `..` components.
@@ -168,13 +174,7 @@ pub fn merge_exclude_folders(
             continue;
         }
         let trimmed = item.trim_start();
-        let norm = normalize_folder_rule(trimmed, home_dir);
-        let key = if norm.is_empty() {
-            trimmed.to_string()
-        } else {
-            norm
-        };
-        let expanded = expand_folder_rule_path(&key, home_dir);
+        let (key, expanded) = normalize_and_expand_rule(trimmed, home_dir);
         if seen.insert(key.clone()) {
             entries.push((key, expanded, trimmed.to_string()));
         }
@@ -194,13 +194,7 @@ pub fn merge_exclude_folders(
         if !is_valid_prefix || has_parent_ref {
             continue;
         }
-        let norm = normalize_folder_rule(trimmed, home_dir);
-        let value = if norm.is_empty() {
-            trimmed.to_string()
-        } else {
-            norm
-        };
-        let expanded_value = expand_folder_rule_path(&value, home_dir);
+        let (value, expanded_value) = normalize_and_expand_rule(trimmed, home_dir);
         let covered_by_existing_parent = entries
             .iter()
             .any(|(_, existing_expanded, _)| expanded_value.starts_with(existing_expanded));
@@ -234,14 +228,7 @@ pub fn has_excluded_descendant(
     if rule.trim().is_empty() {
         return false;
     }
-    let trimmed_rule = rule.trim_start();
-    let norm_rule = normalize_folder_rule(trimmed_rule, home_dir);
-    let parent_key = if norm_rule.is_empty() {
-        trimmed_rule
-    } else {
-        &norm_rule
-    };
-    let parent_expanded = expand_folder_rule_path(parent_key, home_dir);
+    let (_, parent_expanded) = normalize_and_expand_rule(rule.trim_start(), home_dir);
 
     existing_rules
         .iter()
@@ -254,13 +241,7 @@ pub fn has_excluded_descendant(
             if trimmed.starts_with(['!', '#']) {
                 return false;
             }
-            let norm_candidate = normalize_folder_rule(trimmed, home_dir);
-            let candidate_key = if norm_candidate.is_empty() {
-                trimmed
-            } else {
-                &norm_candidate
-            };
-            let candidate_expanded = expand_folder_rule_path(candidate_key, home_dir);
+            let (_, candidate_expanded) = normalize_and_expand_rule(trimmed, home_dir);
             candidate_expanded != parent_expanded
                 && candidate_expanded.starts_with(&parent_expanded)
         })
@@ -583,7 +564,7 @@ fn expand_home_var(pattern: &str, home_dir: Option<&Path>) -> String {
     if let Some(home) = home_dir {
         let home_str = home.to_string_lossy();
         pattern.replace("$HOME", &home_str)
-    } else if let Some(home) = env::var_os("HOME").filter(|v| !v.is_empty()) {
+    } else if let Some(home) = crate::mount::current_home_dir() {
         pattern.replace("$HOME", &home.to_string_lossy())
     } else {
         pattern.to_string()
@@ -1058,130 +1039,4 @@ pub fn onboarding_default_excludes(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn folder_rule_line_escapes_leading_bang_and_hash() {
-        assert_eq!(folder_rule_line("!secret"), "\\!secret");
-        assert_eq!(folder_rule_line("#notes"), "\\#notes");
-        assert_eq!(folder_rule_line("$HOME/!secret"), "$HOME/!secret");
-    }
-
-    #[test]
-    fn validate_rejects_control_chars_and_leading_bang_or_hash_in_rules() {
-        for bad in [
-            ExcludeRules {
-                folders: vec!["!secret".to_string()],
-                ..ExcludeRules::default()
-            },
-            ExcludeRules {
-                folders: vec!["#notes".to_string()],
-                ..ExcludeRules::default()
-            },
-            ExcludeRules {
-                folders: vec!["/tmp/a\0b".to_string()],
-                ..ExcludeRules::default()
-            },
-            ExcludeRules {
-                lines: vec!["*.tmp\n*.log".to_string()],
-                ..ExcludeRules::default()
-            },
-            ExcludeRules {
-                lines: vec!["*.tmp\r*.log".to_string()],
-                ..ExcludeRules::default()
-            },
-            ExcludeRules {
-                lines: vec!["*.tmp\0".to_string()],
-                ..ExcludeRules::default()
-            },
-        ] {
-            assert!(bad.validate().is_err(), "must reject: {bad:?}");
-        }
-    }
-
-    /// Issue #610 (1): `merge_exclude_folders` prunes already-saved strict child rules when a
-    /// parent folder is confirmed in a later session, including `$HOME` vs `/home/...` equivalence,
-    /// while keeping sibling prefixes intact.
-    #[test]
-    fn issue_610_merge_exclude_folders_prunes_strict_children() {
-        let home = PathBuf::from("/home/testuser");
-        let existing = vec![
-            "$HOME/Projects/Advent-of-code/gradle/wrapper".to_string(),
-            "/home/testuser/Projects/Advent-of-code/build".to_string(),
-            "$HOME/Projects/Advent-of-code-2/cache".to_string(),
-            "/var/log".to_string(),
-        ];
-        let candidates = vec!["/home/testuser/Projects/Advent-of-code".to_string()];
-
-        let merged = merge_exclude_folders(&existing, &candidates, Some(&home));
-        assert_eq!(
-            merged,
-            vec![
-                "$HOME/Projects/Advent-of-code-2/cache",
-                "/var/log",
-                "$HOME/Projects/Advent-of-code",
-            ]
-        );
-    }
-
-    /// Issue #610 (1, 2): `$HOME//...` double slashes normalize under `$HOME`, `~/` stays literal,
-    /// and parent+child candidates are pruned regardless of order.
-    #[test]
-    fn issue_610_double_slash_tilde_and_parent_before_child() {
-        let home = PathBuf::from("/home/testuser");
-
-        // Double slash after $HOME/ must not drop home_dir.
-        assert!(has_excluded_descendant(
-            "$HOME/Projects/alpha",
-            &["$HOME//Projects/alpha/sub_a".to_string()],
-            &[],
-            Some(&home),
-        ));
-        assert_eq!(
-            merge_exclude_folders(
-                &["$HOME//Projects/alpha/sub_a".to_string()],
-                &["$HOME/Projects/alpha".to_string()],
-                Some(&home),
-            ),
-            vec!["$HOME/Projects/alpha"]
-        );
-
-        // Literal `~/` is not `$HOME/` in restic exclude rules.
-        assert!(!has_excluded_descendant(
-            "$HOME/Projects/alpha",
-            &["~/Projects/alpha/sub_a".to_string()],
-            &[],
-            Some(&home),
-        ));
-        assert_eq!(
-            merge_exclude_folders(
-                &["~/Projects/alpha/sub_a".to_string()],
-                &["$HOME/Projects/alpha".to_string()],
-                Some(&home),
-            ),
-            vec!["~/Projects/alpha/sub_a", "$HOME/Projects/alpha"]
-        );
-
-        // Parent before child in candidates or already in existing skips redundant child.
-        assert_eq!(
-            merge_exclude_folders(
-                &["$HOME/Projects/alpha".to_string()],
-                &["$HOME/Projects/alpha/sub_a".to_string()],
-                Some(&home),
-            ),
-            vec!["$HOME/Projects/alpha"]
-        );
-        assert_eq!(
-            merge_exclude_folders(
-                &[],
-                &[
-                    "$HOME/Projects/alpha".to_string(),
-                    "$HOME/Projects/alpha/sub_a".to_string(),
-                ],
-                Some(&home),
-            ),
-            vec!["$HOME/Projects/alpha"]
-        );
-    }
-}
+mod tests;

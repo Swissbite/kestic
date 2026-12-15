@@ -9,9 +9,11 @@
 
 use crate::common;
 
-use common::m3::{M3Rig, StdFakes, backup_summary, latest_variant, wait_for_state};
+use common::m3::{
+    M3Rig, StdFakes, backup_summary, latest_variant, no_run_conditions, wait_for_state,
+};
 use common::{fetch_dbusmenu_items, run_isolated_test, wait_for_sni_service};
-use kestic_core::model::{Backup, RunConditions, RunStatus};
+use kestic_core::model::{Backup, RunStatus};
 use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
 use kestic_test_support::wait::wait_until_within;
 use std::fs;
@@ -20,11 +22,7 @@ use std::time::Duration;
 use time::macros::datetime;
 
 fn no_conditions(b: &mut Backup) {
-    b.run_conditions = RunConditions {
-        require_ac_power: false,
-        require_network: false,
-        ..RunConditions::default()
-    };
+    b.run_conditions = no_run_conditions();
 }
 
 /// The texts of the card: next backup, its tooltip, status line, its tooltip.

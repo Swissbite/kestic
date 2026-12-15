@@ -9,24 +9,17 @@
 use crate::common;
 
 use common::m3::{
-    M3Rig, StdFakes, add_local_destination, backup_summary, latest_variant, wait_for_state,
+    M3Rig, StdFakes, add_local_destination, backup_summary, latest_variant,
+    no_run_conditions as no_conditions, wait_for_state,
 };
 use common::run_isolated_test;
-use kestic_core::model::{Backup, RunConditions, RunStatus};
+use kestic_core::model::{Backup, RunStatus};
 use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
 use std::fs;
 use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
 use time::macros::datetime;
-
-fn no_conditions() -> RunConditions {
-    RunConditions {
-        require_ac_power: false,
-        require_network: false,
-        ..RunConditions::default()
-    }
-}
 
 fn run_home_once(r: &M3Rig, home: &Backup) {
     let before = backup_summary(&r.daemon.client.get_state().expect("state"), &home.id)

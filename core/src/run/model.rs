@@ -777,6 +777,21 @@ impl Run {
         &self.commands
     }
 
+    /// Full 64-hex snapshot IDs removed by a successful non-dry-run `forget` command in this run.
+    pub fn removed_snapshot_ids(&self) -> Vec<&str> {
+        self.commands
+            .iter()
+            .filter(|c| c.exit_code == 0 && !c.args.iter().any(|a| a == "--dry-run"))
+            .filter_map(|c| {
+                let at = c.args.iter().position(|a| a == "forget")?;
+                Some(c.args[at + 1..].iter())
+            })
+            .flatten()
+            .map(String::as_str)
+            .filter(|a| a.len() == 64 && a.bytes().all(|b| b.is_ascii_hexdigit()))
+            .collect()
+    }
+
     /// Backup statistics, present only for [`RunKind::Backup`].
     pub fn stats(&self) -> Option<&RunStats> {
         match &self.payload {

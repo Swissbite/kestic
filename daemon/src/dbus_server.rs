@@ -226,9 +226,8 @@ impl KesticDbusV1Service {
         let snap = snapshot_id.to_string();
         let dto = self
             .blocking(move |core| super::service::mount_destination(core, &dest, &snap))
-            .await?
-            .map_err(KesticDbusError::from)?;
-        serde_json::to_string(&dto).map_err(|e| KesticDbusError::Internal(e.to_string()))
+            .await??;
+        to_json_arg(&dto)
     }
 
     #[zbus(name = "UnmountDestination")]
@@ -388,7 +387,7 @@ impl KesticDbusV1Service {
             })
             .await??;
         publication.publish_async().await;
-        serde_json::to_string(&result).map_err(|e| KesticDbusError::Internal(e.to_string()))
+        to_json_arg(&result)
     }
 
     /// Creates or renews the recovery kit of a destination; the GUI generated `passphrase` and

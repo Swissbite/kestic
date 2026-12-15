@@ -159,3 +159,18 @@ fn ac_m7_385_5_classify_exit_0_append_only_refusal() {
     assert_eq!(pres.status, RunStatus::Warning);
     assert_eq!(pres.kind, ResticFailureKind::AppendOnly);
 }
+
+#[test]
+fn is_snapshot_missing_error_matches_only_missing_snapshot_errors() {
+    let dest = sample_dest();
+    let b1 = sample_backup("A", &dest.id);
+    let err = plan_delete_snapshots(&[hex_id('a')], &[], std::slice::from_ref(&b1))
+        .expect_err("missing snapshot should error");
+    assert!(is_snapshot_missing_error(&err));
+    assert!(!is_snapshot_missing_error(&BackupRunError::InvalidModel(
+        ModelError::InvalidBackup("snapshot_ids must not be empty".to_string())
+    )));
+    assert!(!is_snapshot_missing_error(&BackupRunError::InvalidModel(
+        ModelError::InvalidDestination("other".to_string())
+    )));
+}

@@ -304,7 +304,7 @@ pub(crate) fn redact_option_secrets_with(text: &str, placeholder: &str) -> Strin
         let end = option_end(tail, query);
         let (option, after) = tail.split_at(end);
         match option.split_once('=') {
-            Some((name, _)) if is_secret_option(name) => {
+            Some((name, _)) if has_secret_keyword(name) => {
                 out.push_str(name);
                 out.push('=');
                 out.push_str(placeholder);
@@ -323,7 +323,7 @@ fn looks_like_option_prefix(segment: &str) -> bool {
         .unwrap_or("");
     token
         .split_once('=')
-        .is_some_and(|(name, _)| is_secret_option(name))
+        .is_some_and(|(name, _)| has_secret_keyword(name))
 }
 
 /// Where the option at the start of `tail` ends: see `redact_option_secrets_with`.
@@ -337,7 +337,7 @@ fn option_end(tail: &str, query: bool) -> usize {
             && name
                 .chars()
                 .any(|c| matches!(c, '&' | '#' | '"' | '\'' | '\\')))
-        || !is_secret_option(name)
+        || !has_secret_keyword(name)
     {
         return 0;
     }
@@ -694,16 +694,21 @@ pub(crate) fn find_multiline_close(slice: &str, delim: &str) -> Option<usize> {
     None
 }
 
+fn count_backslashes(bytes: &[u8], start: usize) -> usize {
+    let mut count = 1;
+    while bytes.get(start + count) == Some(&b'\\') {
+        count += 1;
+    }
+    count
+}
+
 /// Finds the end of the enclosing JSON-escaped string (before an unescaped `"` or line break).
 pub(crate) fn find_unescaped_json_string_end(after: &str) -> usize {
     let bytes = after.as_bytes();
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'\\' {
-            let mut bs = 1;
-            while bytes.get(i + bs) == Some(&b'\\') {
-                bs += 1;
-            }
+            let bs = count_backslashes(bytes, i);
             if bytes.get(i + bs) == Some(&b'"') {
                 if bs.is_multiple_of(2) {
                     return i + bs;
@@ -736,10 +741,7 @@ pub(crate) fn find_json_escaped_multiline_close(slice: &str) -> Option<usize> {
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'\\' {
-            let mut bs = 1;
-            while bytes.get(i + bs) == Some(&b'\\') {
-                bs += 1;
-            }
+            let bs = count_backslashes(bytes, i);
             if bytes.get(i + bs) == Some(&b'"') {
                 if bs.is_multiple_of(2) {
                     return None;
@@ -792,10 +794,7 @@ pub(crate) fn quoted_value_end(value: &str) -> Option<usize> {
                 return Some(i);
             }
             if b == b'\\' {
-                let mut bs = 1;
-                while bytes.get(i + bs) == Some(&b'\\') {
-                    bs += 1;
-                }
+                let bs = count_backslashes(bytes, i);
                 if bytes.get(i + bs) == Some(&b'"') {
                     match bs % 4 {
                         1 => {
@@ -903,8 +902,4 @@ pub(crate) fn has_secret_keyword(name: &str) -> bool {
     words
         .iter()
         .any(|word| SECRET_WORD_TOKENS.contains(&word.as_str()))
-}
-
-fn is_secret_option(name: &str) -> bool {
-    has_secret_keyword(name)
 }

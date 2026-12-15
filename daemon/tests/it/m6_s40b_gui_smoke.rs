@@ -10,11 +10,12 @@
 use crate::common;
 
 use common::m3::{
-    M3Rig, StdFakes, add_local_destination, backup_summary, latest_variant, wait_for_state,
+    M3Rig, StdFakes, add_local_destination, backup_summary, latest_variant, no_run_conditions,
+    wait_for_state,
 };
 use common::m4::{RawSnapshot, write_snapshot};
 use common::run_isolated_test;
-use kestic_core::model::{Backup, Destination, RunConditions, RunStatus};
+use kestic_core::model::{Backup, Destination, RunStatus};
 use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -42,11 +43,7 @@ fn start(root: &Path) -> Rig {
 }
 
 fn no_conditions(b: &mut Backup) {
-    b.run_conditions = RunConditions {
-        require_ac_power: false,
-        require_network: false,
-        ..RunConditions::default()
-    };
+    b.run_conditions = no_run_conditions();
 }
 
 /// Starts `backup` and waits until its run ended with `status`; returns the run id.

@@ -129,7 +129,10 @@ Kirigami.Dialog {
             } else if (request === dialog.pollRequest) {
                 dialog.pollRequest = 0;
                 if (!dialog.visible || !dialog.previewLoading) return;
-                if (!ok || result === "") {
+                var st = (ok && result !== "")
+                    ? dialog.rootWindow.parseJsonOr(result, null)
+                    : null;
+                if (!st) {
                     dialog.previewLoading = false;
                     dialog.errorText = dialog.appBackend.delete_preview_error !== ""
                         ? dialog.appBackend.delete_preview_error
@@ -137,7 +140,6 @@ Kirigami.Dialog {
                     dialog.focusCancel();
                     return;
                 }
-                var st = JSON.parse(result);
                 if (st.state === "running") {
                     pollTimer.start();
                 } else if (st.state === "done" && st.result) {

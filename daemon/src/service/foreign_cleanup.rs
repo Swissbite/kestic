@@ -3,17 +3,22 @@
 
 //! Guided foreign backup (`kestic:<id>`) and orphaned metadata (`kestic-meta:<old>`) cleanup.
 
-use super::backup::previews::{PreviewEntry, PreviewState};
+use super::backup::previews::{
+    CONSUMABLE_PREVIEW_TTL, PreviewEntry, PreviewState, run_consumable_preview,
+};
 use super::backup::runner::{load_dest_secrets, secret_strs};
 use super::destination::availability::{
     DestinationClaimGuard, drain_queued_backups_async, unlockable_stale_lock_count,
 };
 use super::error::{
-    KesticServiceErr, backup_run_error_kind, localized_backup_run_error, run_error_detail,
-    service_error_kind,
+    KesticServiceErr, backup_run_error_kind, localized_backup_run_error, parse_destination_id,
+    run_error_detail,
 };
+use super::maintenance::run_standalone_prune_step;
 use super::restore::runner::start_pending_restores;
-use super::run::supervision::{RunSupervision, SupervisionConfig};
+use super::run::supervision::{
+    RunSupervision, SupervisionConfig, finish_run_with_status, write_run_log_best_effort,
+};
 use super::state::summary::{ActivatedRun, NewActiveRun};
 use super::state::{
     DaemonCore, ResticDeps, STOPPING, probe_before_run, resolve_restic_recording_probe,
@@ -23,7 +28,7 @@ use crate::dbus_server::{emit_run_updated, emit_status_changed};
 use crate::i18n::tr;
 use kestic_core::backup::BackupRunError;
 use kestic_core::destination::preflight_check_with_restic;
-use kestic_core::maintenance::{detect_stale_locks, execute_prune, parse_prune_freed_bytes};
+use kestic_core::maintenance::detect_stale_locks;
 use kestic_core::model::{Backup, Destination, DestinationId, Run, RunId, RunStatus};
 use kestic_core::provider::ResolvedRestic;
 use kestic_core::restic::gate::ResticBinaryGate;
@@ -40,10 +45,8 @@ use kestic_core::sync::LockUnpoisoned;
 use kestic_i18n::codes::ErrorKind;
 use std::sync::{Arc, Mutex};
 use std::thread;
-use time::{Duration, OffsetDateTime};
+use time::OffsetDateTime;
 use zbus::Connection;
-
-const PREVIEW_TTL: Duration = Duration::minutes(10);
 
 pub(in crate::service) struct ForeignCleanupPreviewEntry {
     pub(in crate::service) entry: PreviewEntry<ForeignCleanupPreview>,
@@ -53,10 +56,6 @@ pub(in crate::service) struct ForeignCleanupPreviewEntry {
     pub(in crate::service) previewed_snapshot_ids: Vec<String>,
     pub(in crate::service) completed_at: Option<OffsetDateTime>,
     pub(in crate::service) consumed: bool,
-}
-
-fn parse_dest_id(destination_id: &str) -> Result<DestinationId, KesticServiceErr> {
-    DestinationId::parse(destination_id).map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))
 }
 
 fn parse_string_list_json(json: &str, label: &str) -> Result<Vec<String>, KesticServiceErr> {
@@ -72,7 +71,7 @@ pub(crate) fn get_foreign_cleanup_inventory_unlocked(
     shared: &Arc<Mutex<DaemonCore>>,
     destination_id: &str,
 ) -> Result<ForeignCleanupInventory, KesticServiceErr> {
-    let d_id = parse_dest_id(destination_id)?;
+    let d_id = parse_destination_id(destination_id)?;
     let (dest, backups, deps) = {
         let guard = shared.lock_unpoisoned();
         let dest = guard
@@ -100,7 +99,7 @@ pub(crate) fn start_foreign_cleanup_preview_async(
     foreign_backup_ids_json: &str,
     orphaned_meta_old_ids_json: &str,
 ) -> Result<String, KesticServiceErr> {
-    let d_id = parse_dest_id(destination_id)?;
+    let d_id = parse_destination_id(destination_id)?;
     let foreign_ids = parse_string_list_json(foreign_backup_ids_json, "foreign_backup_ids_json")?;
     let orphaned_ids =
         parse_string_list_json(orphaned_meta_old_ids_json, "orphaned_meta_old_ids_json")?;
@@ -128,10 +127,11 @@ pub(crate) fn start_foreign_cleanup_preview_async(
             .as_str()
             .to_string();
         let now = guard.clock.now_utc();
-        guard
-            .ephemeral
-            .foreign_cleanup_previews
-            .retain(|_, p| !p.consumed && p.completed_at.is_none_or(|t| (now - t) <= PREVIEW_TTL));
+        guard.ephemeral.foreign_cleanup_previews.retain(|_, p| {
+            !p.consumed
+                && p.completed_at
+                    .is_none_or(|t| (now - t) <= CONSUMABLE_PREVIEW_TTL)
+        });
         let (entry, cancel) = PreviewEntry::new_running();
         guard.ephemeral.foreign_cleanup_previews.insert(
             preview_id.clone(),
@@ -151,28 +151,17 @@ pub(crate) fn start_foreign_cleanup_preview_async(
     let shared_worker = Arc::clone(shared);
     let preview_id_worker = preview_id.clone();
     thread::spawn(move || {
-        let mut run_lease = ResticBinaryGate::global().read();
-        let outcome = match resolve_restic_recording_probe(&shared_worker, &deps) {
-            Ok(resolved) => {
-                run_lease.bind(&resolved.binary);
-                let runtime = deps.runtime(&resolved);
-                execute_foreign_cleanup_preview(
-                    &dest,
-                    &backups,
-                    &foreign_ids,
-                    &orphaned_ids,
-                    &runtime,
-                    Some(&cancel),
-                    &[],
-                )
-                .map_err(|err| {
-                    let cancelled =
-                        cancel.is_cancelled() || matches!(err, BackupRunError::Cancelled);
-                    (cancelled, backup_run_error_kind(&err), err.to_string())
-                })
-            }
-            Err(err) => Err((false, service_error_kind(&err), err.to_string())),
-        };
+        let outcome = run_consumable_preview(&shared_worker, &deps, &cancel, |runtime| {
+            execute_foreign_cleanup_preview(
+                &dest,
+                &backups,
+                &foreign_ids,
+                &orphaned_ids,
+                runtime,
+                Some(&cancel),
+                &[],
+            )
+        });
         let mut guard = shared_worker.lock_unpoisoned();
         let now = guard.clock.now_utc();
         if let Some(slot) = guard
@@ -269,7 +258,9 @@ fn validate_preview(
         .foreign_cleanup_previews
         .get(preview_id)
         .ok_or_else(|| KesticServiceErr::PreviewRequired("unknown preview_id".into()))?;
-    let fresh = slot.completed_at.is_some_and(|ts| now - ts <= PREVIEW_TTL);
+    let fresh = slot
+        .completed_at
+        .is_some_and(|ts| now - ts <= CONSUMABLE_PREVIEW_TTL);
     if slot.consumed
         || slot.entry.state != PreviewState::Done
         || &slot.destination_id != d_id
@@ -395,7 +386,7 @@ pub(crate) fn execute_foreign_cleanup_async(
     orphaned_meta_old_ids_json: &str,
     preview_id: &str,
 ) -> Result<String, KesticServiceErr> {
-    let d_id = parse_dest_id(destination_id)?;
+    let d_id = parse_destination_id(destination_id)?;
     let foreign_ids = parse_string_list_json(foreign_backup_ids_json, "foreign_backup_ids_json")?;
     let orphaned_ids =
         parse_string_list_json(orphaned_meta_old_ids_json, "orphaned_meta_old_ids_json")?;
@@ -603,15 +594,26 @@ fn run_cleanup_steps(
     }
 
     if !out.failed && !chunked.cancelled && !args.cancel.is_cancelled() {
-        run_cleanup_prune(
+        let prune = run_standalone_prune_step(
             dest,
             runtime,
             &args.cancel,
             secret_strs,
             clock,
             run,
-            &mut out,
+            &mut out.combined_logs,
         );
+        out.last_exit = prune.last_exit;
+        if prune.pruned {
+            out.stats.pruned = true;
+            out.stats.freed_bytes = prune.freed_bytes;
+            out.prune_succeeded_at = prune.prune_succeeded_at;
+        }
+        if prune.failed {
+            out.failed = true;
+            out.error_kind = prune.error_kind;
+            out.failure_detail = prune.failure_detail;
+        }
     }
     out
 }
@@ -629,45 +631,6 @@ fn record_cleanup_err(
     out.failure_detail = Some(msg.clone());
     out.combined_logs
         .push(kestic_error_line(clock.now_utc(), &msg));
-}
-
-fn run_cleanup_prune(
-    dest: &Destination,
-    runtime: &ResticRuntime<'_>,
-    cancel: &CancelHandle,
-    secret_strs: &[&str],
-    clock: &dyn kestic_core::clock::Clock,
-    run: &mut Run,
-    out: &mut CleanupExecOutcome,
-) {
-    match execute_prune(dest, runtime, Some(cancel), &[]) {
-        Ok(res) => {
-            run.push_command(res.command_record.clone());
-            out.combined_logs.extend(res.timed_log_lines());
-            out.last_exit = res.exit_code;
-            if res.presentation.kind == ResticFailureKind::AppendOnly {
-                out.failed = true;
-                out.error_kind = Some(ErrorKind::AppendOnly);
-                out.failure_detail = Some(tr(&ErrorKind::AppendOnly.message(None, false)));
-            } else if res.exit_code == 0 {
-                out.stats.pruned = true;
-                out.stats.freed_bytes = parse_prune_freed_bytes(&res.log_lines);
-                out.prune_succeeded_at = Some(clock.now_utc());
-            } else if !cancel.is_cancelled() {
-                out.failed = true;
-                out.error_kind = Some(res.presentation.kind.error_kind());
-                out.failure_detail = Some(redact_secrets(
-                    &res.presentation.detail_or_summary(),
-                    secret_strs,
-                ));
-            }
-        }
-        Err(err) => {
-            if !cancel.is_cancelled() {
-                record_cleanup_err(out, &err, secret_strs, clock);
-            }
-        }
-    }
 }
 
 fn execute_cleanup_worker(mut args: CleanupWorkerArgs) {
@@ -710,31 +673,26 @@ fn execute_cleanup_worker(mut args: CleanupWorkerArgs) {
     let log_path = if out.combined_logs.is_empty() {
         None
     } else {
-        args.shared_worker
-            .lock_unpoisoned()
-            .history
-            .write_redacted_log(run.id(), &out.combined_logs, &secret_strs)
-            .ok()
+        write_run_log_best_effort(
+            &args.shared_worker,
+            run.id(),
+            &out.combined_logs,
+            &secret_strs,
+            "foreign cleanup",
+        )
     };
     run.set_log_path(log_path);
     let _ = run.set_maintenance_stats(out.stats);
-    let clock = args.ctx.deps.clock.as_ref();
-    let exit_code = Some(out.last_exit);
-    let _ = match status {
-        RunStatus::Ok => run.finish_ok(clock, exit_code),
-        RunStatus::Warning => run.finish_warning(clock, exit_code, out.error_kind),
-        RunStatus::Error => run.finish_error(clock, exit_code, out.error_kind),
-        RunStatus::Cancelled => run.finish_cancelled(clock, exit_code),
-        RunStatus::Interrupted => {
-            run.finish_interrupted(clock, exit_code, interruption.map(|c| c.reason()))
-        }
-        RunStatus::Pending | RunStatus::Running => Ok(()),
-    };
-
-    if let Some(jv) = supervision.job_view.take() {
-        let jv_code = if status == RunStatus::Ok { 0 } else { 1 };
-        let _ = jv.terminate(jv_code, run.summary_message().unwrap_or(""));
-    }
+    finish_run_with_status(
+        &mut run,
+        args.ctx.deps.clock.as_ref(),
+        status,
+        Some(out.last_exit),
+        out.error_kind,
+        interruption.map(|c| c.reason()),
+        "foreign cleanup",
+    );
+    supervision.terminate_job_view(status, run.summary_message().unwrap_or(""));
 
     let (state_dto, notif_settings) = {
         let mut guard = args.shared_worker.lock_unpoisoned();

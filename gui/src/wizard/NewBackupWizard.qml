@@ -409,9 +409,6 @@ WizardPage {
         }
     }
 
-    // A kit file saved for the previous source may lie in the new one: that passphrase is
-    // dropped, and the kit stage shows a new kit that has to be saved and confirmed again.
-
     // Read by the offscreen smoke.
     readonly property alias draft: destDraft
 

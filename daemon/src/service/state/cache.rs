@@ -36,6 +36,17 @@ pub(in crate::service) struct StateCaches {
 }
 
 impl StateCaches {
+    /// Returns the most recent finished (neither `Pending` nor `Running`) backup run of `backup_id`.
+    pub(in crate::service) fn last_finished_backup_run(
+        &self,
+        backup_id: &BackupId,
+    ) -> Option<&Run> {
+        self.runs.iter().find(|r| {
+            r.is_backup_run_of(backup_id)
+                && !matches!(r.status(), RunStatus::Pending | RunStatus::Running)
+        })
+    }
+
     /// Initializes caches from startup history and logs.
     pub(in crate::service) fn new(
         runs: Vec<Run>,

@@ -12,14 +12,16 @@
 //!
 //! Without a usable `$XDG_RUNTIME_DIR` no key flow runs; there is no fallback to `/tmp`.
 
+use crate::atomic_fs::{AtomicWriteOptions, write_atomic};
 use crate::keys::secret_text::SecretText;
 use crate::model::DestinationId;
+use crate::runtime_dir::{RuntimeDirError, ensure_private_dir, validate_runtime_base};
 use crate::secrets::SecretValue;
 use serde::{Deserialize, Serialize};
 use std::ffi::OsStr;
 use std::fs;
 use std::io::Write;
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 /// Why the runtime directory cannot hold a password.
@@ -51,43 +53,14 @@ pub struct KeyRuntimeDir {
 const PW_PREFIX: &str = "pw-";
 const RECORD_PREFIX: &str = "key-flow-";
 
-fn unusable(path: &Path, why: &str) -> KeyFilesError {
-    KeyFilesError::RuntimeDirUnusable(format!("{}: {why}", path.display()))
-}
-
-/// A directory below the runtime directory: created with 0700, or, if it exists, a real
-/// directory (no symlink) of this user, narrowed to 0700.
-fn private_dir(path: &Path, uid: u32) -> Result<(), KeyFilesError> {
-    match fs::symlink_metadata(path) {
-        Ok(meta) => existing_private_dir(path, &meta, uid),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            match fs::DirBuilder::new().mode(0o700).create(path) {
-                Ok(()) => {
-                    fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
-                    Ok(())
-                }
-                // Another caller created it in between: check it like any existing directory.
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                    existing_private_dir(path, &fs::symlink_metadata(path)?, uid)
-                }
-                Err(e) => Err(e.into()),
-            }
+impl From<RuntimeDirError> for KeyFilesError {
+    fn from(err: RuntimeDirError) -> Self {
+        match err {
+            RuntimeDirError::Missing => Self::RuntimeDirMissing,
+            RuntimeDirError::Unusable(msg) => Self::RuntimeDirUnusable(msg),
+            RuntimeDirError::Io(e) => Self::Io(e.to_string()),
         }
-        Err(e) => Err(e.into()),
     }
-}
-
-fn existing_private_dir(path: &Path, meta: &fs::Metadata, uid: u32) -> Result<(), KeyFilesError> {
-    if meta.file_type().is_symlink() || !meta.is_dir() {
-        return Err(unusable(path, "not a directory"));
-    }
-    if meta.uid() != uid {
-        return Err(unusable(path, "owned by another user"));
-    }
-    if meta.mode() & 0o777 != 0o700 {
-        fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
-    }
-    Ok(())
 }
 
 impl KeyRuntimeDir {
@@ -95,31 +68,14 @@ impl KeyRuntimeDir {
     /// directory of this user that no one else can enter. Then creates or checks `kestic/`,
     /// `kestic/pw/` and `kestic/key-flows/`.
     pub fn open(xdg_runtime_dir: Option<&OsStr>) -> Result<Self, KeyFilesError> {
-        let raw = xdg_runtime_dir
-            .filter(|v| !v.is_empty())
-            .ok_or(KeyFilesError::RuntimeDirMissing)?;
-        let base = Path::new(raw);
-        if !base.is_absolute() {
-            return Err(unusable(base, "not an absolute path"));
-        }
-        let uid = rustix::process::getuid().as_raw();
-        let meta = fs::symlink_metadata(base).map_err(|_| unusable(base, "does not exist"))?;
-        if meta.file_type().is_symlink() || !meta.is_dir() {
-            return Err(unusable(base, "not a directory"));
-        }
-        if meta.uid() != uid {
-            return Err(unusable(base, "owned by another user"));
-        }
-        if meta.mode() & 0o077 != 0 {
-            return Err(unusable(base, "others can enter it"));
-        }
+        let (base, uid) = validate_runtime_base(xdg_runtime_dir.map(Path::new))?;
         let kestic = base.join("kestic");
         let dir = Self {
             pw: kestic.join("pw"),
             flows: kestic.join("key-flows"),
         };
         for path in [&kestic, &dir.pw, &dir.flows] {
-            private_dir(path, uid)?;
+            ensure_private_dir(path, uid)?;
         }
         Ok(dir)
     }
@@ -215,24 +171,18 @@ impl KeyRuntimeDir {
     pub(super) fn write_record(&self, record: &FlowRecord) -> Result<(), KeyFilesError> {
         let destination = DestinationId::parse(record.destination_id.clone())
             .map_err(|e| KeyFilesError::Io(e.to_string()))?;
-        let nonce =
-            crate::model::RunId::generate().map_err(|e| KeyFilesError::Random(e.to_string()))?;
-        let tmp = self.flows.join(format!(".tmp-{nonce}"));
         let json = serde_json::to_vec(record).map_err(|e| KeyFilesError::Io(e.to_string()))?;
-        let written = (|| -> std::io::Result<()> {
-            let mut file = fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .open(&tmp)?;
-            file.write_all(&json)?;
-            file.sync_all()?;
-            fs::rename(&tmp, self.record_path(&destination))
-        })();
-        if written.is_err() {
-            let _ = fs::remove_file(&tmp);
-        }
-        written.map_err(Into::into)
+        write_atomic(
+            &self.record_path(&destination),
+            &json,
+            AtomicWriteOptions {
+                temp_prefix: "key-flow",
+                file_mode: Some(0o600),
+                dir_mode: None,
+                sync_parent_dir: false,
+            },
+        )
+        .map_err(Into::into)
     }
 
     /// Removes the record of `destination`, if any.

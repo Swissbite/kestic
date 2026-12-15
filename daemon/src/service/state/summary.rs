@@ -318,22 +318,24 @@ impl DaemonCore {
             backups: backup_summaries,
             destinations: dest_summaries,
             recent_runs,
-            active_mounts: {
-                let mut mounts: Vec<_> = self
-                    .active_mounts
-                    .values()
-                    .map(super::super::restore::mount::ActiveMountEntry::to_dto)
-                    .collect();
-                mounts.sort_by(|a, b| {
-                    a.mounted_at_unix
-                        .cmp(&b.mounted_at_unix)
-                        .then_with(|| a.destination_id.cmp(&b.destination_id))
-                });
-                mounts
-            },
+            active_mounts: self
+                .sorted_active_mounts()
+                .into_iter()
+                .map(super::super::restore::mount::ActiveMountEntry::to_dto)
+                .collect(),
         };
 
         (state, tray_state)
+    }
+
+    fn sorted_active_mounts(&self) -> Vec<&super::super::restore::mount::ActiveMountEntry> {
+        let mut mounts: Vec<_> = self.active_mounts.values().collect();
+        mounts.sort_by(|a, b| {
+            a.mounted_at_unix
+                .cmp(&b.mounted_at_unix)
+                .then_with(|| a.destination_id.cmp(&b.destination_id))
+        });
+        mounts
     }
 
     fn build_backup_summary(
@@ -359,12 +361,7 @@ impl DaemonCore {
 
         let last_run = self
             .caches
-            .runs
-            .iter()
-            .find(|r| {
-                r.is_backup_run_of(&backup.id)
-                    && !matches!(r.status(), RunStatus::Pending | RunStatus::Running)
-            })
+            .last_finished_backup_run(&backup.id)
             .cloned()
             .or_else(|| {
                 self.caches
@@ -673,26 +670,15 @@ impl DaemonCore {
                 ))
             });
 
-        let mut active_mounts: Vec<_> = self
-            .active_mounts
-            .values()
-            .map(|m| {
-                (
-                    m.mounted_at_unix,
-                    TrayMountItem {
-                        destination_id: m.destination_id.to_string(),
-                        destination_name: m.destination_name.clone(),
-                        open_path: m.open_path.to_string_lossy().into_owned(),
-                    },
-                )
+        let active_mounts: Vec<TrayMountItem> = self
+            .sorted_active_mounts()
+            .into_iter()
+            .map(|m| TrayMountItem {
+                destination_id: m.destination_id.to_string(),
+                destination_name: m.destination_name.clone(),
+                open_path: m.open_path.to_string_lossy().into_owned(),
             })
             .collect();
-        active_mounts.sort_by(|(ta, a), (tb, b)| {
-            ta.cmp(tb)
-                .then_with(|| a.destination_id.cmp(&b.destination_id))
-        });
-        let active_mounts: Vec<TrayMountItem> =
-            active_mounts.into_iter().map(|(_, item)| item).collect();
 
         KesticTrayState {
             status: overall.tray_status,

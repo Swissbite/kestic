@@ -77,6 +77,7 @@ pub(super) type ProbeTuple = (
 
 /// What a restic call needs from [`DaemonCore`], cloned out so the lock is released while the
 /// call runs.
+#[derive(Clone)]
 pub(super) struct ResticDeps {
     pub(super) provider: ResticProvider,
     pub(super) kestic_binary: PathBuf,
@@ -252,7 +253,7 @@ impl ActiveRunEntry {
     }
 
     pub(super) fn is_meta(&self) -> bool {
-        super::meta::is_meta_kind(&self.run.kind())
+        matches!(self.run.kind(), RunKind::Meta { .. })
     }
 
     /// A metadata run outside its `forget` lets a backup start beside it.
@@ -455,12 +456,18 @@ impl DaemonCore {
         &self,
         id: &BackupId,
     ) -> Result<(Backup, Destination), KesticServiceErr> {
-        let dest = self.backup_destination(id)?;
         let backup = self
             .config
             .backup(id)
             .cloned()
             .ok_or_else(|| KesticServiceErr::NotFound(id.as_str().to_string()))?;
+        let dest = self
+            .config
+            .destination(&backup.destination_id)
+            .cloned()
+            .ok_or_else(|| {
+                KesticServiceErr::NotFound(backup.destination_id.as_str().to_string())
+            })?;
         Ok((backup, dest))
     }
 
@@ -624,7 +631,7 @@ impl DaemonCore {
         tr(&PendingReasonCode::from(item).waiting_message(&hint))
     }
 
-    fn persist_config_without_probe(&mut self, next: AppConfig) -> Result<(), KesticServiceErr> {
+    pub(super) fn persist_config(&mut self, next: AppConfig) -> Result<(), KesticServiceErr> {
         if let Some(ref load_err) = self.config_load_error {
             return Err(KesticServiceErr::InvalidInput(format!(
                 "refusing to overwrite incompatible config.toml: {load_err}"
@@ -635,10 +642,6 @@ impl DaemonCore {
         self.has_config_file = true;
         self.probes.last_availability_check = None;
         Ok(())
-    }
-
-    pub(super) fn persist_config(&mut self, next: AppConfig) -> Result<(), KesticServiceErr> {
-        self.persist_config_without_probe(next)
     }
 
     pub(crate) fn set_window_active_state(&mut self, active: bool, page: &str) {
@@ -655,7 +658,7 @@ impl DaemonCore {
     /// Cancels the active run `run_id`, or a restore that still waits for maintenance (it ends
     /// as cancelled without starting).
     pub(crate) fn cancel_run(&mut self, run_id: &str) -> Result<(), KesticServiceErr> {
-        let id = RunId::parse(run_id).map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
+        let id = super::error::parse_run_id(run_id)?;
         if let Some(entry) = self.claims.active_runs.get(&id) {
             entry.cancel.cancel();
             return Ok(());

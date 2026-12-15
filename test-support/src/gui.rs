@@ -287,8 +287,10 @@ impl SmokeContext<'_> {
         });
     }
 
-    /// Like [`Self::run_starting_daemon`], writing screenshots to `self.iso.root/ephemeral-shots/`
-    /// instead of `target/smoke-artifacts/`.
+    /// Runs a scene in which the GUI starts the daemon itself, writing screenshots to
+    /// `self.iso.root/ephemeral-shots/` instead of `target/smoke-artifacts/`. That daemon
+    /// outlives the GUI and inherits its output, so the output goes to files (waiting for the end
+    /// of a pipe would wait for the daemon) and the daemon's own lines are not counted.
     pub fn run_ephemeral_starting_daemon(
         &self,
         scenario: &str,
@@ -352,30 +354,6 @@ impl SmokeContext<'_> {
             );
         }
         outcome.stderr
-    }
-
-    /// Like [`Self::run_with_env`] for a scene in which the GUI starts the daemon itself. That
-    /// daemon outlives the GUI and inherits its output, so the output goes to files (waiting for
-    /// the end of a pipe would wait for the daemon) and the daemon's own lines are not counted.
-    pub fn run_starting_daemon(
-        &self,
-        scenario: &str,
-        layout: &str,
-        lang: &str,
-        screenshot_rel: &str,
-        extra_args: &[&str],
-        extra_env: &[(&str, &str)],
-    ) {
-        let screenshot = fresh_screenshot_path(screenshot_rel);
-        self.run_starting_daemon_at_path(&SmokeRun {
-            scenario,
-            layout,
-            lang,
-            screenshot: &screenshot,
-            extra_args,
-            extra_env,
-            write_sidecars: true,
-        });
     }
 
     fn run_starting_daemon_at_path(&self, req: &SmokeRun<'_>) {

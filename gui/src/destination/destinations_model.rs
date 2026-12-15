@@ -171,7 +171,7 @@ fn build_destination_row(
             .destination
             .daily_key_pending_removal
             .as_ref()
-            .map_or_default(|p| p.key_id.as_str().chars().take(8).collect()),
+            .map_or_default(|p| kestic_core::snapshot::short_id(p.key_id.as_str()).to_owned()),
         busy: d.busy,
         repository_id: d.repository_id.clone().unwrap_or_default(),
         repository_format_version: d.repository_format_version.map_or(0, i32::from),
