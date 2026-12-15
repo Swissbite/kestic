@@ -149,15 +149,13 @@ fn r1_sftp_backup_verifies_host_key_at_most_once() {
                         .is_some_and(|r| r.status() == RunStatus::Ok)
                 });
             let elapsed = started.elapsed();
-            // Give any post-backup recheck a moment to settle.
-            std::thread::sleep(Duration::from_millis(300));
             let calls_a = keyscan_call_count(&keyscan_log);
             eprintln!(
                 "[M1 measurement] normal SFTP backup: keyscan_calls={calls_a}, elapsed={elapsed:?}"
             );
-            assert!(
-                calls_a <= 1,
-                "(a) expected at most 1 ssh-keyscan per backup run, got {calls_a}; state={ok_state:?}"
+            assert_eq!(
+                calls_a, 1,
+                "(a) expected exactly 1 ssh-keyscan per backup run, got {calls_a}; state={ok_state:?}"
             );
 
             // (b) Changed host key: stops before `restic backup` with HostKeyChanged, <= 1x keyscan.
@@ -188,9 +186,9 @@ fn r1_sftp_backup_verifies_host_key_at_most_once() {
                 !backup_ran,
                 "(b) restic backup must not start on changed host key"
             );
-            assert!(
-                calls_b <= 1,
-                "(b) expected at most 1 ssh-keyscan on changed host key, got {calls_b}; state={err_state:?}"
+            assert_eq!(
+                calls_b, 1,
+                "(b) expected exactly 1 ssh-keyscan on changed host key, got {calls_b}; state={err_state:?}"
             );
 
             // (c) Stopped sshd: preflight fails with ManualRunBlocked and <= 1 ssh-keyscan call.
@@ -346,7 +344,7 @@ fn r3_proxy_jump_availability_is_reachable_without_keyscan() {
             let keyscan_log = install_keyscan_spy(root, 0);
 
             let dir = root.join(variant.sub("proxy-jump"));
-            let server = SftpServerGuard::start(&dir.join("sshd"));
+            let mut server = SftpServerGuard::start(&dir.join("sshd"));
             let wrapper = ResticWrapper::create(&dir.join("wrapper"), &variant.bin);
             let ssh_cfg = dir.join("jump_ssh_config");
             fs::copy(&server.ssh_config, &ssh_cfg).expect("copy ssh_config");
@@ -365,8 +363,22 @@ fn r3_proxy_jump_availability_is_reachable_without_keyscan() {
             let pw = strong_password();
             trust_and_add(&daemon.client, &dest, &pw);
 
-            // Switch ssh_config to use ProxyJump; background availability must still treat it as
-            // reachable without invoking ssh-keyscan.
+            // Force `dest` into `reachable == false` first so the ProxyJump transition is
+            // proven to come from the background probe rather than the initial fallback.
+            server.stop();
+            let _ = daemon
+                .client
+                .check_availability(true)
+                .expect("CheckAvailability (down)");
+            wait_for_state(
+                &daemon.client,
+                Duration::from_secs(10),
+                "SFTP unreachable",
+                |s| !dest_summary(s, &dest.id).availability.reachable,
+            );
+
+            // Switch ssh_config to use ProxyJump; background availability must now mark it
+            // reachable again without invoking ssh-keyscan.
             let orig_cfg = fs::read_to_string(&ssh_cfg).expect("read ssh_config");
             fs::write(
                 &ssh_cfg,
@@ -378,16 +390,12 @@ fn r3_proxy_jump_availability_is_reachable_without_keyscan() {
             let _ = daemon
                 .client
                 .check_availability(true)
-                .expect("CheckAvailability");
-            let before_unix = time::OffsetDateTime::now_utc().unix_timestamp() - 1;
+                .expect("CheckAvailability (ProxyJump)");
             let state = wait_for_state(
                 &daemon.client,
                 Duration::from_secs(10),
                 "ProxyJump availability",
-                |s| {
-                    let a = &dest_summary(s, &dest.id).availability;
-                    a.reachable && a.checked_at_unix >= before_unix
-                },
+                |s| dest_summary(s, &dest.id).availability.reachable,
             );
             assert!(
                 dest_summary(&state, &dest.id).availability.reachable,
