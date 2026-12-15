@@ -66,8 +66,8 @@ int mount_checks(
         snap_list_pre = child_item(w, "restoreSnapshotsListView");
         return snap_list_pre != nullptr && snap_list_pre->property("count").toInt() > 0;
     }, 5000), "restoreSnapshotsListView did not load before context menu check");
-    snap_list_pre->setProperty("currentIndex", 0);
-    snap_list_pre->forceActiveFocus(Qt::TabFocusReason);
+    QQuickItem* snap_row = tab_to(w, "restoreSnapshotListItem", 60);
+    CHECK(24869, snap_row != nullptr, "Tab did not reach restoreSnapshotListItem");
     send_key(w, Qt::Key_Menu);
     QObject* ctx_menu = nullptr;
     CHECK(24856, wait_until([&] {
@@ -116,8 +116,7 @@ int mount_checks(
     // Check snapshotContextMenu mountSnapshotMenuItem switches to Open in Folder when mounted,
     // and triggering it emits mountOpenFolderRequested with the snapshot path while banner stays /snapshots.
     open_spy.clear();
-    snap_list_pre->setProperty("currentIndex", 0);
-    snap_list_pre->forceActiveFocus(Qt::TabFocusReason);
+    snap_row->forceActiveFocus(Qt::TabFocusReason);
     send_key(w, Qt::Key_Menu);
     CHECK(24859, wait_until([&] { return is_open(ctx_menu); }, 3000),
           "snapshotContextMenu did not open when mounted");
