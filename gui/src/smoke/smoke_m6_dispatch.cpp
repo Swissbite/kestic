@@ -81,6 +81,9 @@ void run_m6_smoke_scenario(
         { "m8-s556-view-last-run", [](QQuickWindow* w, QObject* b, const auto& warn, const QString& out, const QString& l, qint64) {
             run_m8_s556_view_last_run_scene(w, b, warn, out, l);
         } },
+        { "m8-s555-unreachable-refresh", [](QQuickWindow* w, QObject* b, const auto& warn, const QString& out, const QString& l, qint64) {
+            run_m8_s555_unreachable_refresh_scene(w, b, warn, out, l);
+        } },
         { "m6-log-json-dark", [](QQuickWindow* w, QObject*, const auto& warn, const QString& out, const QString& l, qint64) {
             run_m6_log_json_dark_scene(w, warn, out, l);
         } },

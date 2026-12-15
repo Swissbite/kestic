@@ -631,4 +631,86 @@ void run_m8_s556_view_last_run_scene(
     smoke_finish("M8", warnings.get());
 }
 
+static int unreachable_refresh_checks(
+    QQuickWindow* w,
+    QObject* backend,
+    const QString& out_path,
+    const QString& lang)
+{
+    const QString restart_req = qEnvironmentVariable("KESTIC_SMOKE_RESTART_REQ");
+    const QString restart_done = qEnvironmentVariable("KESTIC_SMOKE_RESTART_DONE");
+
+    if (!wait_until([&] {
+            return lookup(w, "overviewPage") != nullptr
+                && backend->property("has_unreachable_destination").toBool()
+                && lookup(w, "overviewCheckConnectionButton") != nullptr
+                && lookup(w, "overviewBackUpNowButton") != nullptr;
+        }, 15000)) {
+        return 55501;
+    }
+
+    QQuickItem* check_btn = lookup(w, "overviewCheckConnectionButton");
+    QQuickItem* backup_btn = lookup(w, "overviewBackUpNowButton");
+    QObject* check_action = w->findChild<QObject*>(QStringLiteral("overviewCheckConnectionAction"));
+    if (!check_btn || !check_btn->isVisible() || !check_btn->isEnabled()) {
+        return 55502;
+    }
+    if (!backup_btn || !backup_btn->isVisible() || backup_btn->isEnabled()) {
+        return 55503;
+    }
+    if (!check_action || !check_action->property("visible").toBool() || !check_action->property("enabled").toBool()) {
+        return 55504;
+    }
+    const QString expected_label = (lang == QLatin1String("de"))
+        ? QStringLiteral("Verbindung pr\u00fcfen")
+        : QStringLiteral("Check Connection");
+    if (check_btn->property("text").toString() != expected_label) {
+        return 55505;
+    }
+
+    if (!out_path.isEmpty() && !save_screenshot(w, out_path)) {
+        return 55506;
+    }
+
+    if (!restart_req.isEmpty() && !restart_done.isEmpty()) {
+        QFile req(restart_req);
+        if (!req.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+            return 55507;
+        }
+        req.write("go");
+        req.close();
+        if (!wait_until([&] { return QFile::exists(restart_done); }, 10000)) {
+            return 55508;
+        }
+
+        if (!QMetaObject::invokeMethod(check_btn, "clicked")) {
+            return 55509;
+        }
+        if (!wait_until([&] {
+                QQuickItem* b = lookup(w, "overviewBackUpNowButton");
+                QQuickItem* c = lookup(w, "overviewCheckConnectionButton");
+                return !backend->property("has_unreachable_destination").toBool()
+                    && b && b->isEnabled()
+                    && (!c || !c->isVisible());
+            }, 15000)) {
+            return 55510;
+        }
+    }
+    return 0;
+}
+
+void run_m8_s555_unreachable_refresh_scene(
+    QQuickWindow* w,
+    QObject* backend,
+    const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path,
+    const QString& lang)
+{
+    if (const int rc = unreachable_refresh_checks(w, backend, out_path, lang)) {
+        smoke_fail("M8", rc, QStringLiteral("Issue #555 smoke failed with code %1, see stderr").arg(rc));
+        return;
+    }
+    smoke_finish("M8", warnings.get());
+}
+
 } // namespace kestic::smoke

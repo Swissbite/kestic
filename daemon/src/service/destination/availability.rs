@@ -23,6 +23,8 @@ use kestic_core::mount::{
 };
 use kestic_core::provider::resolve_and_check_in;
 use kestic_core::restic::gate::ResticBinaryGate;
+use kestic_core::run::history::BackoffKind;
+use kestic_core::schedule::scheduler;
 use kestic_core::sync::LockUnpoisoned;
 use kestic_i18n::codes::BlockedReason;
 use std::collections::HashSet;
@@ -33,6 +35,32 @@ use std::thread;
 use std::time::Duration;
 
 impl DaemonCore {
+    /// Clears `BackoffKind::Network` on backups whose destination is currently reachable,
+    /// preserving any other backoff reason (such as `BackoffKind::Lock`).
+    pub(in crate::service) fn clear_network_backoff_for_reachable_destinations(&mut self) {
+        for backup in self.config.backups.clone() {
+            let dest_ok = match self.probes.dest_availability.get(&backup.destination_id) {
+                Some(d) => d.reachable,
+                None => self
+                    .config
+                    .destinations
+                    .iter()
+                    .find(|d| d.id == backup.destination_id)
+                    .is_some_and(|d| !d.kind.needs_restic_preflight()),
+            };
+            if !dest_ok {
+                continue;
+            }
+            let mut rs = self.load_backup_runtime_state(&backup.id);
+            if rs.backoff_kind == Some(BackoffKind::Network)
+                && (rs.backoff_until.is_some() || rs.backoff_attempt > 0)
+            {
+                scheduler::clear_backup_backoff(&mut rs);
+                let _ = self.store_backup_runtime_state(&backup.id, &rs);
+            }
+        }
+    }
+
     /// Refreshes availability if `force == true` or > 60 s elapsed since last check.
     pub fn refresh_availability_if_needed(&mut self, force: bool) -> AvailabilitySnapshotDto {
         let now = self.clock.now_utc();
@@ -265,10 +293,29 @@ pub(crate) fn refresh_availability_unlocked(
         deps,
         busy,
         prev_checked,
+        sync_gen,
+        restic_gen,
     ) = {
-        let guard = shared.lock_unpoisoned();
+        let mut guard = shared.lock_unpoisoned();
         let now = guard.clock.now_utc();
         let should_run = guard.probes.availability_refresh_due(now, force);
+        let (sync_gen, restic_gen) = if should_run {
+            guard.probes.sync_availability_generation += 1;
+            let has_restic = guard
+                .config
+                .destinations
+                .iter()
+                .any(|d| d.kind.needs_restic_preflight());
+            if has_restic {
+                guard.probes.restic_availability_generation += 1;
+            }
+            (
+                guard.probes.sync_availability_generation,
+                guard.probes.restic_availability_generation,
+            )
+        } else {
+            (0, 0)
+        };
         let busy: HashSet<DestinationId> = guard
             .config
             .destinations
@@ -292,6 +339,8 @@ pub(crate) fn refresh_availability_unlocked(
             guard.restic_deps(),
             busy,
             prev_checked,
+            sync_gen,
+            restic_gen,
         )
     };
 
@@ -328,18 +377,27 @@ pub(crate) fn refresh_availability_unlocked(
     }
 
     let mut guard = shared.lock_unpoisoned();
-    for (id, dto) in dest_updates {
-        guard.probes.record_dest_availability(id, dto);
+    if guard.probes.sync_availability_generation == sync_gen {
+        for (id, dto) in dest_updates {
+            if !destination_in_use(&guard, &id) {
+                guard.probes.record_dest_availability(id, dto);
+            }
+        }
+        for (id, status) in source_updates {
+            guard.probes.source_availability.insert(id, status);
+        }
+        guard.probes.last_availability_check = Some(now);
+        guard.clear_network_backoff_for_reachable_destinations();
     }
-    for (id, status) in source_updates {
-        guard.probes.source_availability.insert(id, status);
-    }
-    guard.probes.last_availability_check = Some(now);
     let snapshot = guard.current_availability_snapshot();
-    if !restic_checks.is_empty() && !guard.probes.restic_availability_in_flight {
-        guard.probes.restic_availability_in_flight = true;
-        drop(guard);
-        spawn_restic_availability_checks(Arc::clone(shared), restic_checks, deps);
+    if !restic_checks.is_empty() && guard.probes.restic_availability_generation == restic_gen {
+        if guard.probes.restic_availability_in_flight {
+            guard.probes.restic_availability_rerun = true;
+        } else {
+            guard.probes.restic_availability_in_flight = true;
+            drop(guard);
+            spawn_restic_availability_checks(shared, restic_checks, deps, restic_gen);
+        }
     }
     snapshot
 }
@@ -351,10 +409,12 @@ const MAX_CONCURRENT_AVAILABILITY_PROBES: usize = 4;
 /// [`MAX_CONCURRENT_AVAILABILITY_PROBES`]) without running `ssh-keyscan`, then stores their
 /// availability and publishes the state.
 fn spawn_restic_availability_checks(
-    shared: Arc<Mutex<DaemonCore>>,
+    shared: &Arc<Mutex<DaemonCore>>,
     destinations: Vec<(Destination, u64)>,
     deps: ResticDeps,
+    my_gen: u64,
 ) {
+    let shared = Arc::clone(shared);
     thread::spawn(move || {
         let mut run_lease = ResticBinaryGate::global().read();
         // Without a usable restic the destinations keep their last status.
@@ -393,7 +453,8 @@ fn spawn_restic_availability_checks(
                             let current_seq = guard.probes.dest_availability_seq(&dest.id);
                             // A run that started meanwhile or finished after the probe started
                             // updated `dest_availability`; do not overwrite it with a stale probe.
-                            if still_current
+                            if guard.probes.restic_availability_generation == my_gen
+                                && still_current
                                 && !destination_in_use(&guard, &dest.id)
                                 && current_seq == *expected_seq
                             {
@@ -404,10 +465,36 @@ fn spawn_restic_availability_checks(
                 }
             });
         }
+        drop(run_lease);
         let publication = {
             let mut guard = shared.lock_unpoisoned();
-            guard.probes.restic_availability_in_flight = false;
-            guard.state_publication()
+            if guard.probes.restic_availability_rerun
+                || guard.probes.restic_availability_generation != my_gen
+            {
+                guard.probes.restic_availability_rerun = false;
+                let next_gen = guard.probes.restic_availability_generation;
+                let next_checks: Vec<(Destination, u64)> = guard
+                    .config
+                    .destinations
+                    .iter()
+                    .filter(|d| {
+                        d.kind.needs_restic_preflight() && !destination_in_use(&guard, &d.id)
+                    })
+                    .map(|d| (d.clone(), guard.probes.dest_availability_seq(&d.id)))
+                    .collect();
+                if !next_checks.is_empty() {
+                    let next_deps = guard.restic_deps();
+                    drop(guard);
+                    spawn_restic_availability_checks(&shared, next_checks, next_deps, next_gen);
+                    return;
+                }
+                guard.probes.restic_availability_in_flight = false;
+                guard.state_publication()
+            } else {
+                guard.probes.restic_availability_in_flight = false;
+                guard.clear_network_backoff_for_reachable_destinations();
+                guard.state_publication()
+            }
         };
         publication.publish();
     });

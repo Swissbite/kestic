@@ -2975,6 +2975,10 @@ msgstr "%1 → %2"
 msgid "Back Up Now: %1"
 msgstr "Jetzt sichern: %1"
 
+#: gui/src/overview/OverviewPage.qml:737
+msgid "Check Connection: %1"
+msgstr "Verbindung prüfen: %1"
+
 #: gui/src/overview/OverviewPage.qml:379
 msgid "Update Saved Password for %1"
 msgstr "Gespeichertes Passwort für %1 aktualisieren"
@@ -6662,6 +6666,22 @@ msgstr "Zum Ausschliessen gewählt"
 #: gui/src/shared/ExcludeFolderPickerDialog.qml
 msgid "Contains excluded subfolders"
 msgstr "Enthält ausgeschlossene Unterordner"
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "File system:"
+msgstr "Dateisystem:"
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "Other file systems:"
+msgstr "Andere Dateisysteme:"
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "Not backed up: %1"
+msgstr "Nicht gesichert: %1"
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "Daily at 12:00 · Standard retention (7 daily, 4 weekly, 12 monthly) · Cache, Trash and Downloads excluded"
+msgstr "Täglich um 12:00 · Standard-Aufbewahrung (7 tägliche, 4 wöchentliche, 12 monatliche) · Cache, Papierkorb und Downloads ausgeschlossen"
 
 #: gui/src/destination/DestinationMaintenancePage.qml
 msgid "Standard (7 daily, 4 weekly, 12 monthly)"

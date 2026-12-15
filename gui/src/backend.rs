@@ -54,6 +54,7 @@ pub(crate) mod qobject {
         #[qproperty(QString, overall_color_kind)]
         #[qproperty(bool, backups_have_attention)]
         #[qproperty(bool, destinations_have_attention)]
+        #[qproperty(bool, has_unreachable_destination)]
         #[qproperty(i32, backups_count)]
         #[qproperty(QString, back_up_all_hint)]
         #[qproperty(QString, manual_run_blocked_message)]
@@ -789,6 +790,14 @@ pub(crate) mod qobject {
         fn detect_source(self: Pin<&mut KesticApp>, path: &QString) -> i32;
 
         #[qinvokable]
+        #[cxx_name = "mountsBelowSource"]
+        fn mounts_below_source(
+            self: Pin<&mut KesticApp>,
+            source_path: &QString,
+            one_file_system: bool,
+        ) -> i32;
+
+        #[qinvokable]
         #[cxx_name = "addExcludeFolderToBackup"]
         fn add_exclude_folder_to_backup(
             self: Pin<&mut KesticApp>,
@@ -936,6 +945,10 @@ pub(crate) mod qobject {
         #[qinvokable]
         #[cxx_name = "homeDir"]
         fn home_dir(self: &KesticApp) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "shortenHomePath"]
+        fn shorten_home_path(self: &KesticApp, path: &QString) -> QString;
 
         #[qinvokable]
         #[cxx_name = "buildBackupConfigTomlSnippet"]
@@ -1304,6 +1317,7 @@ pub struct KesticAppRust {
     overall_color_kind: QString,
     backups_have_attention: bool,
     destinations_have_attention: bool,
+    has_unreachable_destination: bool,
     backups_count: i32,
     back_up_all_hint: QString,
     manual_run_blocked_message: QString,

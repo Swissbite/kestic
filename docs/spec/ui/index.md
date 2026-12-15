@@ -67,7 +67,7 @@ Alle Beispiele in Text und Mockups beziehen sich auf diesen Stand: **Sonntag, 15
 | --- | --- | --- |
 | Zeitplan neues Backup | täglich 12:00, nur am Strom und mit Netzwerk | [requirements.md](../requirements.md) FR-03, FR-13 (P35) |
 | Aufbewahrung | 7 tägliche, 4 wöchentliche, 12 monatliche (Vorlage «Standard») | [requirements.md](../requirements.md) FR-05 |
-| Ausschlüsse neues Backup | `$HOME/.cache`, Papierkorb `$HOME/.local/share/Trash`, Download-Ordner (`xdg-user-dir DOWNLOAD`), `--exclude-caches` | [requirements.md](../requirements.md) FR-38 (P29) |
+| Ausschlüsse neues Backup | `$HOME/.cache`, Papierkorb `$HOME/.local/share/Trash`, Download-Ordner (`xdg-user-dir DOWNLOAD`), `--exclude-caches`, «Nur dieses Dateisystem» (`--one-file-system`) | [requirements.md](../requirements.md) FR-38 (P29) |
 | Wartung | Aufräumen sonntags 12:00, Prüfen am ersten Sonntag im Monat 12:00; nur am Strom, nicht getaktet | [requirements.md](../requirements.md) FR-45, FR-11 (P15, F11) |
 | Überfällig | nach 2 verpassten Terminen, Anzahl einstellbar (§7.4) | [glossary.md](../glossary.md) «überfällig» |
 | Undo-Frist (harmlose Fälle) | 10 Sekunden; nie für «Aus Kestic entfernen…» oder «Ziel entfernen» (dort Bestätigungsdialog) | §12.3 |
