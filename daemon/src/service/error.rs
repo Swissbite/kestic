@@ -98,6 +98,8 @@ pub(crate) enum KesticServiceErr {
     InvalidPassword(String),
     /// A write operation was refused because the destination is read-only.
     ReadOnlyDestination(String),
+    /// FUSE (`fusermount3` or `/dev/fuse`) is missing or unusable.
+    FuseUnavailable(String),
     Internal(String),
 }
 
@@ -123,6 +125,7 @@ impl std::fmt::Display for KesticServiceErr {
             | Self::NotWritable(m)
             | Self::InvalidPassword(m)
             | Self::ReadOnlyDestination(m)
+            | Self::FuseUnavailable(m)
             | Self::Internal(m) => f.write_str(m),
             Self::ManualRunBlocked(reason) => f.write_str(reason.as_str()),
             Self::KeyFlowFailed(code, detail) => write!(f, "{}: {detail}", code.as_str()),
@@ -171,6 +174,7 @@ impl From<KesticServiceErr> for KesticDbusError {
             KesticServiceErr::NotWritable(m) => KesticDbusError::NotWritable(m),
             KesticServiceErr::InvalidPassword(m) => KesticDbusError::InvalidPassword(m),
             KesticServiceErr::ReadOnlyDestination(m) => KesticDbusError::ReadOnlyDestination(m),
+            KesticServiceErr::FuseUnavailable(m) => KesticDbusError::FuseUnavailable(m),
             KesticServiceErr::Internal(m) => KesticDbusError::Internal(m),
         }
     }

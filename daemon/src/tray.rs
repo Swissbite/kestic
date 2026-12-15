@@ -58,6 +58,10 @@ pub(crate) enum TrayAction {
     OpenWindow,
     /// Opens the main window on the tab «Restore».
     OpenRestore,
+    /// Opens the mounted folder of an active FUSE mount.
+    OpenMountedFolder(String),
+    /// Unmounts an active FUSE mount by destination ID.
+    UnmountDestination(String),
     OpenAbout,
     RequestQuit,
 }
@@ -68,6 +72,14 @@ pub struct TrayBackupItem {
     pub backup_id: String,
     pub label: String,
     pub(crate) enabled: bool,
+}
+
+/// Active FUSE mount entry shown in the tray menu.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrayMountItem {
+    pub destination_id: String,
+    pub destination_name: String,
+    pub open_path: String,
 }
 
 /// Computes `(TrayStatus, overlay_icon_name)` strictly following `docs/spec/ui/tray-und-benachrichtigungen.md`:
@@ -128,6 +140,7 @@ pub struct KesticTrayState {
     pub next_backup_line: Option<String>,
     pub global_paused: bool,
     pub backups: Vec<TrayBackupItem>,
+    pub active_mounts: Vec<TrayMountItem>,
     pub blocking_active: bool,
     /// «Create Recovery Kit…» over all destinations (see [`combined_kit_hint`]).
     pub recovery_kit: KitHint,
@@ -148,6 +161,7 @@ impl Default for KesticTrayState {
             next_backup_line: None,
             global_paused: false,
             backups: Vec::new(),
+            active_mounts: Vec::new(),
             blocking_active: false,
             recovery_kit: KitHint::HasKit,
         }
@@ -434,6 +448,37 @@ impl KesticTray {
         .into()
     }
 
+    fn push_active_mount_items(&self, items: &mut Vec<MenuItem<Self>>) {
+        for mount in &self.state.active_mounts {
+            let open_path = mount.open_path.clone();
+            items.push(
+                StandardItem {
+                    label: i18n("Open Mounted Folder (%1)").subs(&[&mount.destination_name]),
+                    icon_name: "folder-open".to_string(),
+                    enabled: true,
+                    activate: Box::new(move |this: &mut Self| {
+                        this.emit(TrayAction::OpenMountedFolder(open_path.clone()));
+                    }),
+                    ..Default::default()
+                }
+                .into(),
+            );
+            let dest_id = mount.destination_id.clone();
+            items.push(
+                StandardItem {
+                    label: i18n("Unmount (%1)").subs(&[&mount.destination_name]),
+                    icon_name: "media-eject".to_string(),
+                    enabled: true,
+                    activate: Box::new(move |this: &mut Self| {
+                        this.emit(TrayAction::UnmountDestination(dest_id.clone()));
+                    }),
+                    ..Default::default()
+                }
+                .into(),
+            );
+        }
+    }
+
     /// «Create Recovery Kit…»: enabled when a destination without a kit can get one now; it
     /// opens the window, whose overview leads to the kit. Blocked, it names the reason; with no
     /// kit missing it is disabled without one.
@@ -477,6 +522,7 @@ impl KesticTray {
             .into(),
         );
         items.push(self.build_restore_item());
+        self.push_active_mount_items(&mut items);
         items.push(MenuItem::Separator);
         items.push(
             StandardItem {
@@ -675,5 +721,41 @@ mod tests {
         });
 
         assert_eq!(labels, vec!["1 backup failed".to_string(), run_line]);
+    }
+
+    #[test]
+    fn ac_m8_552_5_tray_active_mount_items() {
+        let (tx, _rx) = std::sync::mpsc::channel();
+        let tray = KesticTray {
+            state: KesticTrayState {
+                active_mounts: vec![TrayMountItem {
+                    destination_id: "22222222".to_string(),
+                    destination_name: "NAS".to_string(),
+                    open_path: "/run/user/1000/kestic/mounts/22222222/ids/a1b2c3d4".to_string(),
+                }],
+                ..KesticTrayState::default()
+            },
+            action_tx: Some(tx),
+            quit_tx: None,
+            about_to_show: None,
+        };
+        let items = tray.build_menu();
+        let labels: Vec<String> = items
+            .into_iter()
+            .filter_map(|item| match item {
+                MenuItem::Standard(std_item) => Some(std_item.label),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            labels
+                .iter()
+                .any(|l| l.contains("NAS") && l.contains("Open"))
+        );
+        assert!(
+            labels
+                .iter()
+                .any(|l| l.contains("NAS") && l.contains("Unmount"))
+        );
     }
 }

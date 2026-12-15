@@ -220,6 +220,15 @@ Kirigami.ScrollablePage {
                 snapshotBrowseModel.restoreSelection())
         },
         Kirigami.Action {
+            objectName: "restoreBrowseMountAction"
+            icon.name: "folder-open-symbolic"
+            text: Texts.label("mount_as_folder")
+            displayHint: Kirigami.DisplayHint.AlwaysHide
+            visible: rootWindow.pageStack.lastItem === page
+            enabled: !appBackend.mount_busy && page.destinationId !== ""
+            onTriggered: appBackend.mountDestination(page.destinationId, page.snapshotId)
+        },
+        Kirigami.Action {
             objectName: "restoreBrowseShowCommandAction"
             icon.name: "utilities-terminal-symbolic"
             text: Texts.label("show_command")

@@ -1,0 +1,107 @@
+// SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Issue #552 offscreen GUI smoke test:
+//! - «Mount as Folder…» (`restoreMountAction`) mounts via `FuseMountDriver`, shows
+//!   `activeMountBanner` with Open Folder / Show Command / Unmount, opens `ShowCommandDialog`
+//!   with `restic mount` (no `--no-lock`), and unmounts cleanly in EN/DE wide & narrow layouts.
+
+use crate::common;
+use common::m3::{M3Rig, StdFakes, latest_variant};
+use common::{find_kestic_binary, run_isolated_test};
+use kestic_core::model::{Destination, KeepCount};
+use kestic_core::restic::ResticCommandSpec;
+use kestic_core::restore::mount::{FuseMountDriver, MountError, MountedHandle};
+use kestic_core::secrets::SecretStore;
+use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
+use kestic_test_support::gui::{IsolatedEnv, SmokeContext};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use time::macros::datetime;
+
+struct SmokeMountedHandle {
+    mount_point: PathBuf,
+}
+
+impl MountedHandle for SmokeMountedHandle {
+    fn is_alive(&mut self) -> bool {
+        true
+    }
+
+    fn unmount(&mut self) -> Result<(), MountError> {
+        let _ = fs::remove_dir_all(&self.mount_point);
+        Ok(())
+    }
+}
+
+struct SmokeMountDriver;
+
+impl FuseMountDriver for SmokeMountDriver {
+    fn check_fuse_available(&self) -> Result<(), MountError> {
+        Ok(())
+    }
+
+    fn start_mount(
+        &self,
+        _spec: &ResticCommandSpec,
+        _dest: &Destination,
+        _secret_store: &dyn SecretStore,
+        mount_point: &Path,
+    ) -> Result<Box<dyn MountedHandle>, MountError> {
+        fs::create_dir_all(mount_point).map_err(|e| MountError::Io(e.to_string()))?;
+        Ok(Box::new(SmokeMountedHandle {
+            mount_point: mount_point.to_path_buf(),
+        }))
+    }
+}
+
+#[test]
+fn ac_m8_552_5_gui_mount_banner_and_show_command() {
+    run_isolated_test(
+        "ac_m8_552_5_gui_mount_banner_and_show_command",
+        "KESTIC_M8_552_GUI_INNER",
+        |root| {
+            let variant = latest_variant();
+            for (layout, lang) in [
+                ("wide", "en"),
+                ("wide", "de"),
+                ("narrow", "en"),
+                ("narrow", "de"),
+            ] {
+                let sub_root = root.join(format!("{layout}-{lang}"));
+                fs::create_dir_all(&sub_root).unwrap();
+                let _fakes = StdFakes::start();
+                let rig = M3Rig::start_on(
+                    &sub_root,
+                    &variant,
+                    "",
+                    KESTIC_BUS_NAME,
+                    datetime!(2026-12-15 00:00:00 UTC),
+                    |o| {
+                        o.enable_scheduler = false;
+                        o.mount_driver = Some(Arc::new(SmokeMountDriver));
+                    },
+                );
+                let _alpha = rig.add_backup("Alpha", |b| {
+                    b.retention.keep_last = Some(KeepCount::Unlimited);
+                });
+
+                let dbus_addr = std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated bus");
+                let scene = "m8-s552-mount";
+                let screenshot = format!("target/smoke-artifacts/{scene}-{layout}-{lang}.png");
+                SmokeContext {
+                    kestic_bin: &find_kestic_binary(),
+                    iso: &IsolatedEnv::adopt(&sub_root),
+                    dbus_addr: &dbus_addr,
+                }
+                .run_with_env(scene, layout, lang, &screenshot, &[], &[]);
+                assert!(
+                    Path::new(&screenshot).exists() || Path::new("..").join(&screenshot).exists(),
+                    "screenshot {screenshot} missing"
+                );
+                rig.daemon.stop();
+            }
+        },
+    );
+}

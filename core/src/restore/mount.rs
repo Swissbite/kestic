@@ -1,0 +1,412 @@
+// SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Read-only FUSE mounting via `restic mount` under `$XDG_RUNTIME_DIR/kestic/mounts/<dest-id>`.
+
+use crate::model::{Destination, DestinationId};
+use crate::mount::parse_mountinfo;
+use crate::process::child_guard::ChildGuard;
+use crate::provider::ResolvedRestic;
+use crate::restic::exec::spawn_mount_process;
+use crate::restic::gate::ReadLease;
+use crate::restic::{ResticCommandSpec, ResticFailureKind, classify_exit_for, redact_secrets};
+use crate::secrets::SecretStore;
+// remove unused ErrorKind import
+use rustix::process::{Pid, Signal, getuid, kill_process};
+use std::env;
+use std::fs::{self, DirBuilder, OpenOptions};
+use std::io::Read;
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::thread;
+use std::time::{Duration, Instant};
+
+const MOUNT_READY_TIMEOUT: Duration = Duration::from_secs(15);
+const MOUNT_POLL_INTERVAL: Duration = Duration::from_millis(50);
+const UNMOUNT_GRACE: Duration = Duration::from_secs(5);
+
+/// Errors from FUSE mount/unmount and mountpoint management.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum MountError {
+    #[error("FUSE is not available: {0}")]
+    FuseUnavailable(String),
+    #[error("$XDG_RUNTIME_DIR is not usable for mountpoints: {0}")]
+    RuntimeDirUnusable(String),
+    #[error("invalid destination or snapshot id for mount: {0}")]
+    InvalidInput(String),
+    #[error("restic mount failed ({kind:?}): {detail}")]
+    ResticFailed {
+        kind: ResticFailureKind,
+        detail: String,
+    },
+    #[error("mount I/O error: {0}")]
+    Io(String),
+}
+
+/// Abstracts OS FUSE availability checks and `restic mount` process lifecycle for CI tests.
+pub trait FuseMountDriver: Send + Sync {
+    /// Checks whether FUSE (`/dev/fuse` and `fusermount3`) is available on this system.
+    fn check_fuse_available(&self) -> Result<(), MountError>;
+
+    /// Starts `restic mount` for `spec` on `mount_point` and waits until it is mounted.
+    fn start_mount(
+        &self,
+        spec: &ResticCommandSpec,
+        dest: &Destination,
+        secret_store: &dyn SecretStore,
+        mount_point: &Path,
+    ) -> Result<Box<dyn MountedHandle>, MountError>;
+}
+
+/// Handle to a running `restic mount` instance.
+pub trait MountedHandle: Send {
+    /// Returns whether the underlying mount process is still alive.
+    fn is_alive(&mut self) -> bool;
+
+    /// Cleanly unmounts the FUSE filesystem (`SIGINT`/`SIGTERM`, `fusermount3 -u` fallback)
+    /// and removes the empty mountpoint directory.
+    fn unmount(&mut self) -> Result<(), MountError>;
+}
+
+/// Production FUSE mount driver using `/dev/fuse`, `fusermount3`, and `restic mount`.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct SystemFuseMountDriver;
+
+impl FuseMountDriver for SystemFuseMountDriver {
+    fn check_fuse_available(&self) -> Result<(), MountError> {
+        check_dev_fuse()?;
+        let _ = find_fusermount()?;
+        Ok(())
+    }
+
+    fn start_mount(
+        &self,
+        spec: &ResticCommandSpec,
+        dest: &Destination,
+        secret_store: &dyn SecretStore,
+        mount_point: &Path,
+    ) -> Result<Box<dyn MountedHandle>, MountError> {
+        check_dev_fuse()?;
+        let fusermount_bin = find_fusermount()?;
+
+        let (lease, mut child, redact_values) = spawn_mount_process(spec, dest, secret_store)
+            .map_err(|e| MountError::Io(e.to_string()))?;
+        let redact_refs: Vec<&str> = redact_values.iter().map(String::as_str).collect();
+        let deadline = Instant::now() + MOUNT_READY_TIMEOUT;
+
+        loop {
+            let exited_status = {
+                let mut guard = child.lock();
+                guard
+                    .try_wait()
+                    .map_err(|e| MountError::Io(e.to_string()))?
+            };
+            if let Some(status) = exited_status {
+                child.mark_waited();
+                let mut stderr_buf = String::new();
+                if let Some(mut stderr) = child.lock().stderr.take() {
+                    let _ = stderr.read_to_string(&mut stderr_buf);
+                }
+                let code = status.code().unwrap_or(1);
+                let detail = redact_secrets(stderr_buf.trim(), &redact_refs);
+                let kind = classify_exit_for(spec.transport, code, None, Vec::new(), &detail).kind;
+                let _ = fs::remove_dir(mount_point);
+                return Err(MountError::ResticFailed {
+                    kind,
+                    detail: if detail.is_empty() {
+                        format!("restic mount exited with status {code}")
+                    } else {
+                        detail
+                    },
+                });
+            }
+
+            if is_mounted_in_proc(mount_point) {
+                return Ok(Box::new(SystemMountedHandle {
+                    _lease: Some(lease),
+                    child: Some(child),
+                    mount_point: mount_point.to_path_buf(),
+                    fusermount_bin,
+                }));
+            }
+
+            if Instant::now() >= deadline {
+                {
+                    let mut guard = child.lock();
+                    let _ = guard.kill();
+                }
+                let _ = child.wait();
+                let _ = fs::remove_dir(mount_point);
+                return Err(MountError::Io(
+                    "timed out waiting for restic mount to become ready".into(),
+                ));
+            }
+
+            thread::sleep(MOUNT_POLL_INTERVAL);
+        }
+    }
+}
+
+struct SystemMountedHandle {
+    _lease: Option<ReadLease<'static>>,
+    child: Option<ChildGuard>,
+    mount_point: PathBuf,
+    fusermount_bin: PathBuf,
+}
+
+impl MountedHandle for SystemMountedHandle {
+    fn is_alive(&mut self) -> bool {
+        let Some(child) = self.child.as_mut() else {
+            return false;
+        };
+        let mut guard = child.lock();
+        matches!(guard.try_wait(), Ok(None))
+    }
+
+    fn unmount(&mut self) -> Result<(), MountError> {
+        let Some(mut child) = self.child.take() else {
+            let _ = fs::remove_dir(&self.mount_point);
+            return Ok(());
+        };
+
+        let child_pid = { child.lock().id() };
+        if let Some(pid) = Pid::from_raw(child_pid as i32) {
+            let _ = kill_process(pid, Signal::INT);
+        }
+
+        let deadline = Instant::now() + UNMOUNT_GRACE;
+        let mut exited = false;
+        while Instant::now() < deadline {
+            if matches!(child.lock().try_wait(), Ok(Some(_))) {
+                child.mark_waited();
+                exited = true;
+                break;
+            }
+            thread::sleep(MOUNT_POLL_INTERVAL);
+        }
+
+        if !exited || is_mounted_in_proc(&self.mount_point) {
+            let _ = Command::new(&self.fusermount_bin)
+                .arg("-u")
+                .arg(&self.mount_point)
+                .status();
+            if !exited {
+                if let Some(pid) = Pid::from_raw(child_pid as i32) {
+                    let _ = kill_process(pid, Signal::TERM);
+                }
+                let term_deadline = Instant::now() + Duration::from_secs(2);
+                while Instant::now() < term_deadline {
+                    if matches!(child.lock().try_wait(), Ok(Some(_))) {
+                        child.mark_waited();
+                        exited = true;
+                        break;
+                    }
+                    thread::sleep(MOUNT_POLL_INTERVAL);
+                }
+                if !exited {
+                    let _ = child.lock().kill();
+                    let _ = child.wait();
+                }
+            }
+        }
+
+        let _ = fs::remove_dir(&self.mount_point);
+        Ok(())
+    }
+}
+
+fn check_dev_fuse() -> Result<(), MountError> {
+    OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open("/dev/fuse")
+        .map(|_| ())
+        .map_err(|e| MountError::FuseUnavailable(format!("/dev/fuse is not usable: {e}")))
+}
+
+fn find_fusermount() -> Result<PathBuf, MountError> {
+    let path_var = env::var_os("PATH").unwrap_or_default();
+    for name in ["fusermount3", "fusermount"] {
+        for dir in env::split_paths(&path_var) {
+            let candidate = dir.join(name);
+            if let Ok(meta) = fs::metadata(&candidate)
+                && meta.is_file()
+                && meta.permissions().mode() & 0o111 != 0
+            {
+                return Ok(candidate);
+            }
+        }
+    }
+    Err(MountError::FuseUnavailable(
+        "fusermount3 was not found in PATH".into(),
+    ))
+}
+
+fn is_mounted_in_proc(mount_point: &Path) -> bool {
+    let Ok(raw) = fs::read_to_string("/proc/self/mountinfo") else {
+        return false;
+    };
+    parse_mountinfo(&raw)
+        .into_iter()
+        .any(|entry| entry.mount_point == mount_point)
+}
+
+fn unusable(path: &Path, why: &str) -> MountError {
+    MountError::RuntimeDirUnusable(format!("{}: {why}", path.display()))
+}
+
+fn private_dir(path: &Path, uid: u32) -> Result<(), MountError> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) => existing_private_dir(path, &meta, uid),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            match DirBuilder::new().mode(0o700).create(path) {
+                Ok(()) => {
+                    fs::set_permissions(path, fs::Permissions::from_mode(0o700))
+                        .map_err(|err| MountError::Io(err.to_string()))?;
+                    Ok(())
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                    let meta = fs::symlink_metadata(path)
+                        .map_err(|err| MountError::Io(err.to_string()))?;
+                    existing_private_dir(path, &meta, uid)
+                }
+                Err(e) => Err(MountError::Io(e.to_string())),
+            }
+        }
+        Err(e) => Err(MountError::Io(e.to_string())),
+    }
+}
+
+fn existing_private_dir(path: &Path, meta: &fs::Metadata, uid: u32) -> Result<(), MountError> {
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        return Err(unusable(path, "not a directory"));
+    }
+    if meta.uid() != uid {
+        return Err(unusable(path, "owned by another user"));
+    }
+    if meta.mode() & 0o777 != 0o700 {
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700))
+            .map_err(|err| MountError::Io(err.to_string()))?;
+    }
+    Ok(())
+}
+
+fn validate_runtime_base(runtime_dir: Option<&Path>) -> Result<(PathBuf, u32), MountError> {
+    let base = runtime_dir
+        .filter(|p| !p.as_os_str().is_empty())
+        .ok_or_else(|| MountError::RuntimeDirUnusable("$XDG_RUNTIME_DIR is not set".into()))?;
+    if !base.is_absolute() {
+        return Err(unusable(base, "not an absolute path"));
+    }
+    let uid = getuid().as_raw();
+    let meta = fs::symlink_metadata(base).map_err(|_| unusable(base, "does not exist"))?;
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        return Err(unusable(base, "not a directory"));
+    }
+    if meta.uid() != uid {
+        return Err(unusable(base, "owned by another user"));
+    }
+    if meta.mode() & 0o077 != 0 {
+        return Err(unusable(base, "others can enter it"));
+    }
+    Ok((base.to_path_buf(), uid))
+}
+
+/// Ensures `$XDG_RUNTIME_DIR/kestic/mounts/<dest-id>` exists with `0700` permissions.
+pub fn ensure_mount_point(
+    runtime_dir: Option<&Path>,
+    destination_id: &DestinationId,
+) -> Result<PathBuf, MountError> {
+    let id = destination_id.as_str();
+    if id.is_empty() || id.contains('/') || id.contains('\\') || id == "." || id == ".." {
+        return Err(MountError::InvalidInput(format!(
+            "invalid destination id '{id}'"
+        )));
+    }
+    let (base, uid) = validate_runtime_base(runtime_dir)?;
+    let kestic = base.join("kestic");
+    let mounts = kestic.join("mounts");
+    let target = mounts.join(id);
+    for dir in [&kestic, &mounts, &target] {
+        private_dir(dir, uid)?;
+    }
+    Ok(target)
+}
+
+/// Builds the `restic mount` subcommand arguments (default shared lock, no `--no-lock`).
+pub fn mount_args(mount_point: &Path) -> Vec<String> {
+    vec![
+        "mount".to_string(),
+        mount_point.to_string_lossy().into_owned(),
+    ]
+}
+
+/// Builds the [`ResticCommandSpec`] for `restic mount` on `dest`.
+pub fn build_mount_command_spec(
+    resolved: &ResolvedRestic,
+    kestic_binary: &Path,
+    dest: &Destination,
+    mount_point: &Path,
+) -> ResticCommandSpec {
+    ResticCommandSpec::for_destination(
+        &resolved.binary,
+        kestic_binary,
+        dest,
+        mount_args(mount_point),
+    )
+}
+
+/// Resolves the folder path to open in the file manager for a mounted repository.
+pub fn resolve_open_path(mount_point: &Path, snapshot_id: Option<&str>) -> PathBuf {
+    let Some(id) = snapshot_id.filter(|s| !s.is_empty()) else {
+        return mount_point.to_path_buf();
+    };
+    let short_id = &id[..id.len().min(8)];
+    for candidate in [
+        mount_point.join("snapshots").join(id),
+        mount_point.join("snapshots").join(short_id),
+        mount_point.join("ids").join(short_id),
+        mount_point.join("ids").join(id),
+    ] {
+        if candidate.is_dir() {
+            return candidate;
+        }
+    }
+    mount_point.to_path_buf()
+}
+
+/// Removes empty, unmounted orphaned directories under `$XDG_RUNTIME_DIR/kestic/mounts/`.
+pub fn cleanup_orphaned_mountpoints(
+    runtime_dir: Option<&Path>,
+    mountinfo: &str,
+) -> Result<usize, MountError> {
+    let (base, _) = match validate_runtime_base(runtime_dir) {
+        Ok(v) => v,
+        Err(_) => return Ok(0),
+    };
+    let mounts = base.join("kestic").join("mounts");
+    let Ok(entries) = fs::read_dir(&mounts) else {
+        return Ok(0);
+    };
+    let mounted: Vec<PathBuf> = parse_mountinfo(mountinfo)
+        .into_iter()
+        .map(|e| e.mount_point)
+        .collect();
+    let mut removed = 0;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if mounted.iter().any(|m| m == &path) {
+            continue;
+        }
+        if fs::symlink_metadata(&path).is_ok_and(|m| !m.file_type().is_symlink() && m.is_dir())
+            && fs::remove_dir(&path).is_ok()
+        {
+            removed += 1;
+        }
+    }
+    Ok(removed)
+}
+
+#[cfg(test)]
+mod tests;

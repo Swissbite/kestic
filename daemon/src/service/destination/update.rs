@@ -227,6 +227,7 @@ pub(crate) fn update_destination_unlocked(
             .ok_or_else(|| KesticServiceErr::NotFound(updated.id.as_str().to_string()))?;
         refuse_stale_revision(&saved, revision)?;
         guard.refuse_while_restoring(&updated.id)?;
+        guard.claims.refuse_while_mounted(&updated.id)?;
         guard.refuse_while_key_flow(&updated.id)?;
         guard.refuse_duplicate(&updated)?;
         let changed = connection_changed(&saved.kind, &updated.kind);
@@ -489,6 +490,7 @@ fn save_update(
         accepted.new_repository,
     );
     guard.refuse_while_restoring(&updated.id)?;
+    guard.claims.refuse_while_mounted(&updated.id)?;
     guard.refuse_while_key_flow(&updated.id)?;
     if connection_changed(&saved.kind, &updated.kind)
         || accepted.credentials_entered

@@ -4,6 +4,7 @@
 //! Restore area: snapshot lists, snapshot queries (browse, search, compare), restore preview and
 //! restore runs.
 
+pub(super) mod mount;
 mod preview;
 pub(super) mod runner;
 pub(super) mod snapshot_queries;

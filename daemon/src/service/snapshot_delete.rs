@@ -259,6 +259,7 @@ fn claim_delete_destination(
         ));
     }
     guard.claims.refuse_while_restoring(d_id)?;
+    guard.claims.refuse_while_mounted(d_id)?;
     guard.claims.refuse_while_key_flow(d_id)?;
     guard.refuse_while_meta(&dest)?;
     guard.claims.refuse_while_destination_active(d_id)?;
@@ -315,7 +316,7 @@ pub(crate) fn delete_snapshots_async(
             guard.release_claim(&d_id, &mut ctx.claim_guard);
             guard.push_state();
             Err(KesticServiceErr::Internal(STOPPING.to_string()))
-        } else if guard.claims.has_restore_on(&d_id) {
+        } else if guard.claims.has_restore_on(&d_id) || guard.claims.has_active_mount(&d_id) {
             guard.release_claim(&d_id, &mut ctx.claim_guard);
             guard.push_state();
             Err(KesticServiceErr::RestoreRunning(format!(

@@ -97,6 +97,7 @@ fn claim_maintenance_destination(
         ));
     }
     guard.claims.refuse_while_restoring(d_id)?;
+    guard.claims.refuse_while_mounted(d_id)?;
     guard.refuse_while_meta(&dest)?;
     let claim_guard = guard.claim_exclusive_destination(shared, &dest, is_scheduled)?;
     Ok(MaintenanceClaimContext {
@@ -140,7 +141,7 @@ fn launch_maintenance_run_record(
 ) -> Result<LaunchedMaintenanceRun, KesticServiceErr> {
     // A restore that started while maintenance was being prepared keeps the destination: the
     // exclusive lock of `prune` would fail against its lock.
-    if guard.claims.has_restore_on(d_id) {
+    if guard.claims.has_restore_on(d_id) || guard.claims.has_active_mount(d_id) {
         guard.release_claim(d_id, claim_guard);
         guard.push_state();
         return Err(KesticServiceErr::RestoreRunning(format!(

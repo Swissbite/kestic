@@ -25,6 +25,7 @@ use crate::meta_snapshot::{meta_backup_args, meta_forget_args};
 use crate::model::{Backup, Destination, DestinationKind, ModelError};
 use crate::provider::ResolvedRestic;
 use crate::restic::{INHERITED_RESTIC_ACCESS, ResticCommandSpec, quote_shell};
+use crate::restore::mount::mount_args;
 use crate::restore::preview::walk_args_raw;
 use crate::restore::{RestoreCall, restore_args_raw};
 use crate::snapshot::diff::diff_args;
@@ -39,6 +40,8 @@ const SNAPSHOT_ID_PLACEHOLDER: &str = "<snapshot-id>";
 const FOLDER_PLACEHOLDER: &str = "<folder>";
 /// Shown where a restore needs its target folder.
 const TARGET_PLACEHOLDER: &str = "<target-folder>";
+/// Shown where `restic mount` mounts the repository.
+const MOUNT_POINT_PLACEHOLDER: &str = "<mount-point>";
 /// Shown where the call needs the ID of a lock.
 const LOCK_ID_PLACEHOLDER: &str = "<lock-id>";
 /// Shown where a search needs its pattern.
@@ -91,6 +94,8 @@ pub enum CommandKind {
     Restore,
     /// `restic restore --dry-run`, the preview of a restore.
     RestoreDryRun,
+    /// `restic mount`, read-only FUSE mount.
+    Mount,
     /// `restic snapshots`.
     Snapshots,
     /// `restic ls` for one folder.
@@ -107,7 +112,7 @@ pub enum CommandKind {
 
 impl CommandKind {
     /// Every kind, in the order of the list above.
-    pub const ALL: [Self; 27] = [
+    pub const ALL: [Self; 28] = [
         Self::Backup,
         Self::BackupDryRun,
         Self::ForgetPlan,
@@ -129,6 +134,7 @@ impl CommandKind {
         Self::CatConfig,
         Self::Restore,
         Self::RestoreDryRun,
+        Self::Mount,
         Self::Snapshots,
         Self::Ls,
         Self::LsRecursive,
@@ -161,6 +167,7 @@ impl CommandKind {
             Self::CatConfig => "cat_config",
             Self::Restore => "restore",
             Self::RestoreDryRun => "restore_dry_run",
+            Self::Mount => "mount",
             Self::Snapshots => "snapshots",
             Self::Ls => "ls",
             Self::LsRecursive => "ls_recursive",
@@ -262,6 +269,11 @@ pub const COMMAND_SITES: &[CommandSite] = &[
         kind: CommandKind::RestoreDryRun,
         qml_file: "restore/RestoreDialog.qml",
         action_object_name: "restoreShowCommandAction",
+    },
+    CommandSite {
+        kind: CommandKind::Mount,
+        qml_file: "restore/ActiveMountBanner.qml",
+        action_object_name: "activeMountShowCommandAction",
     },
     CommandSite {
         kind: CommandKind::LsRecursive,
@@ -476,6 +488,7 @@ fn command_spec(
             false,
             true,
         ),
+        CommandKind::Mount => plain(mount_args(Path::new(MOUNT_POINT_PLACEHOLDER)), false, false),
         CommandKind::Snapshots => {
             let filter: Vec<String> = backup.map_or_default(|b| vec!["--tag".to_string(), b.tag()]);
             plain(snapshots_args(&filter), false, true)

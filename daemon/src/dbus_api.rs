@@ -87,6 +87,7 @@ pub enum KesticDbusError {
     NotWritable(String),
     InvalidPassword(String),
     ReadOnlyDestination(String),
+    FuseUnavailable(String),
     Internal(String),
 }
 
@@ -116,6 +117,7 @@ impl KesticDbusError {
             Self::NotWritable(_) => ServiceErrorCode::NotWritable,
             Self::InvalidPassword(_) => ServiceErrorCode::InvalidPassword,
             Self::ReadOnlyDestination(_) => ServiceErrorCode::ReadOnlyDestination,
+            Self::FuseUnavailable(_) => ServiceErrorCode::FuseUnavailable,
             Self::Internal(_) => ServiceErrorCode::Internal,
         }
     }
@@ -431,6 +433,30 @@ pub struct DaemonStateDto {
     pub backups: Vec<BackupSummaryDto>,
     pub destinations: Vec<DestinationSummaryDto>,
     pub recent_runs: Vec<Run>,
+    #[serde(default)]
+    pub active_mounts: Vec<ActiveMountDto>,
+}
+
+/// Active read-only FUSE mount reported in `DaemonStateDto`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ActiveMountDto {
+    pub destination_id: String,
+    pub destination_name: String,
+    pub mount_point: String,
+    pub open_path: String,
+    pub snapshot_id: Option<String>,
+    pub snapshot_short_id: Option<String>,
+    pub backup_id: Option<String>,
+    pub backup_name: Option<String>,
+    pub mounted_at_unix: i64,
+}
+
+/// Result of `MountDestination`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MountDestinationResultDto {
+    pub destination_id: String,
+    pub mount_point: String,
+    pub open_path: String,
 }
 
 /// Detailed run view returned by `GetRunDetail`.

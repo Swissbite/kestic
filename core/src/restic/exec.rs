@@ -345,6 +345,34 @@ pub(crate) fn spawn_gated_restic(
     Ok((lease, guard))
 }
 
+/// Spawns a long-lived `restic mount` process under the binary gate and [`ChildGuard`],
+/// returning the gate lease, child guard, and secret values for error redaction.
+pub(crate) fn spawn_mount_process(
+    spec: &ResticCommandSpec,
+    destination: &crate::model::Destination,
+    secret_store: &dyn SecretStore,
+) -> Result<(ReadLease<'static>, ChildGuard, Vec<String>), ResticRunError> {
+    let secrets = resolve_restic_secrets(destination, Some(secret_store))?;
+    let mut prepared = build_restic_command(
+        spec,
+        &secrets.backend,
+        secrets.repo_password_for_redaction.as_ref(),
+        &[],
+    )?;
+    prepared.cmd.stdout(Stdio::null()).stderr(Stdio::piped());
+
+    let mut redact_values: Vec<String> = Vec::new();
+    if let Some(s) = secrets.repo_password_for_redaction.as_ref() {
+        redact_values.push(s.as_str()?.to_string());
+    }
+    for s in secrets.backend.redaction_values() {
+        redact_values.push(s.to_string());
+    }
+
+    let (lease, guard) = spawn_gated_restic(&mut prepared.cmd, &spec.restic_binary)?;
+    Ok((lease, guard, redact_values))
+}
+
 fn build_restic_command(
     spec: &ResticCommandSpec,
     backend: &BackendCredentials,

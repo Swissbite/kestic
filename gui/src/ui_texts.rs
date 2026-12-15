@@ -73,6 +73,8 @@ gui_texts! {
     TextFilesFilter = "text_files_filter" => i18n_noop("Text files (*.txt)"),
     Settings = "settings" => i18n_noop("Settings"),
     ShowCommand = "show_command" => i18n_noop("Show Command"),
+    OpenFolder = "open_folder" => i18n_noop("Open Folder"),
+    MountAsFolder = "mount_as_folder" => i18n_noop("Mount as Folder…"),
     UnlockEllipsis = "unlock_ellipsis" => i18n_noop("Unlock…"),
     SetUpFirstBackup = "set_up_first_backup" => i18n_noop("Set Up First Backup"),
     SetUpFirstBackupEllipsis = "set_up_first_backup_ellipsis" => i18n_noop("Set Up First Backup…"),

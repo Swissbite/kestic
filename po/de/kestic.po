@@ -6788,3 +6788,27 @@ msgstr "• Verwaiste Metadaten von %1 (übernommen als %2)"
 #: gui/src/destination/ForeignCleanupDialog.qml
 msgid "Estimated freed space: %1"
 msgstr "Geschätzter freigegebener Speicher: %1"
+
+#: i18n/src/messages.rs
+msgid "Mounting as a folder is not available. FUSE (fusermount3 or /dev/fuse) is missing or cannot be used."
+msgstr "Als Ordner einhängen ist nicht verfügbar. FUSE (fusermount3 oder /dev/fuse) fehlt oder ist nicht nutzbar."
+
+#: daemon/src/tray.rs
+msgid "Open Mounted Folder (%1)"
+msgstr "Eingehängten Ordner öffnen (%1)"
+
+#: daemon/src/tray.rs
+msgid "Unmount (%1)"
+msgstr "Aushängen (%1)"
+
+#: gui/src/ui_texts.rs
+msgid "Mount as Folder…"
+msgstr "Als Ordner einhängen…"
+
+#: gui/src/restore/ActiveMountBanner.qml
+msgid "Mounted read-only: %1 (%2)"
+msgstr "Schreibgeschützt eingehängt: %1 (%2)"
+
+#: gui/src/restore/ActiveMountBanner.qml
+msgid "Unmount"
+msgstr "Aushängen"

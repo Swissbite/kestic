@@ -461,6 +461,90 @@ impl qobject::KesticApp {
                 .backup_snapshot_preview_updated(cxx_qt_lib::QString::from(&id));
         }
     }
+
+    pub fn mount_destination(
+        mut self: Pin<&mut Self>,
+        destination_id: &cxx_qt_lib::QString,
+        snapshot_id: &cxx_qt_lib::QString,
+    ) {
+        let dest = destination_id.to_string();
+        let snap = snapshot_id.to_string();
+        if dest.is_empty() {
+            return;
+        }
+        self.as_mut().set_mount_busy(true);
+        self.as_mut()
+            .set_mount_error_text(cxx_qt_lib::QString::from(""));
+        self.as_mut().call_daemon(
+            Lane::Alone,
+            move |client| {
+                client
+                    .mount_destination(&dest, &snap)
+                    .map_err(|e| crate::i18n::tr(&e.code().message()))
+            },
+            |mut app, res| {
+                app.as_mut().set_mount_busy(false);
+                match res {
+                    Ok(Ok(dto)) => {
+                        app.as_mut().set_active_mount_count(1);
+                        app.as_mut()
+                            .set_active_mount_destination_id(cxx_qt_lib::QString::from(
+                                &dto.destination_id,
+                            ));
+                        app.as_mut()
+                            .set_active_mount_point(cxx_qt_lib::QString::from(&dto.mount_point));
+                        app.as_mut()
+                            .set_active_mount_open_path(cxx_qt_lib::QString::from(&dto.open_path));
+                        app.as_mut()
+                            .set_mount_error_text(cxx_qt_lib::QString::from(""));
+                        app.as_mut().set_mount_just_succeeded(true);
+                    }
+                    Ok(Err(msg)) | Err(msg) => {
+                        app.as_mut()
+                            .set_mount_error_text(cxx_qt_lib::QString::from(&msg));
+                        app.as_mut().set_mount_just_succeeded(false);
+                    }
+                }
+            },
+        );
+    }
+
+    pub fn unmount_destination(mut self: Pin<&mut Self>, destination_id: &cxx_qt_lib::QString) {
+        let dest = destination_id.to_string();
+        if dest.is_empty() {
+            return;
+        }
+        self.as_mut().set_mount_busy(true);
+        self.as_mut().call_daemon(
+            Lane::Alone,
+            move |client| {
+                client
+                    .unmount_destination(&dest)
+                    .map_err(|e| crate::i18n::tr(&e.code().message()))
+            },
+            |mut app, res| {
+                app.as_mut().set_mount_busy(false);
+                match res {
+                    Ok(Ok(())) => {
+                        app.as_mut().set_active_mount_count(0);
+                        app.as_mut()
+                            .set_mount_error_text(cxx_qt_lib::QString::from(""));
+                        app.as_mut().set_mount_just_succeeded(false);
+                    }
+                    Ok(Err(msg)) | Err(msg) => {
+                        app.as_mut()
+                            .set_mount_error_text(cxx_qt_lib::QString::from(&msg));
+                    }
+                }
+            },
+        );
+    }
+
+    pub fn clear_mount_feedback(mut self: Pin<&mut Self>) {
+        self.as_mut()
+            .set_mount_error_text(cxx_qt_lib::QString::from(""));
+        self.as_mut().set_mount_just_succeeded(false);
+    }
 }
 
 /// Outcome of the last snapshot list load: the backup ID, error text (code text or raw detail),

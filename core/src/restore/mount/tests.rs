@@ -1,0 +1,132 @@
+// SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+use super::*;
+use crate::model::{Destination, DestinationId, DestinationKind, DestinationSecretRefs};
+use crate::provider::ResolvedRestic;
+use crate::restic::command_kinds::{CommandContext, CommandKind, show_command};
+use std::fs;
+use std::os::unix::fs::{PermissionsExt, symlink};
+use tempfile::TempDir;
+
+#[test]
+fn ac_m8_552_1_mountpoint_permissions_and_validation() {
+    let tmp = TempDir::new().expect("tempdir");
+    fs::set_permissions(tmp.path(), fs::Permissions::from_mode(0o700)).expect("chmod");
+    let dest_id = DestinationId::parse("22222222").expect("dest id");
+
+    // (a) Private 0700 directory under $XDG_RUNTIME_DIR/kestic/mounts/<dest-id>.
+    let mp = ensure_mount_point(Some(tmp.path()), &dest_id).expect("mount point");
+    assert_eq!(mp, tmp.path().join("kestic/mounts/22222222"));
+    assert_eq!(
+        fs::metadata(&mp).expect("meta").permissions().mode() & 0o777,
+        0o700
+    );
+    assert_eq!(
+        fs::metadata(tmp.path().join("kestic/mounts"))
+            .expect("mounts meta")
+            .permissions()
+            .mode()
+            & 0o777,
+        0o700
+    );
+
+    // Missing runtime dir fails closed.
+    let err = ensure_mount_point(None, &dest_id).expect_err("missing runtime dir must fail");
+    assert!(matches!(err, MountError::RuntimeDirUnusable(_)));
+
+    // Symlinked runtime dir fails closed.
+    let link_path = tmp.path().join("sym-runtime");
+    symlink(tmp.path(), &link_path).expect("symlink");
+    let err = ensure_mount_point(Some(&link_path), &dest_id).expect_err("symlink must fail");
+    assert!(matches!(err, MountError::RuntimeDirUnusable(_)));
+}
+
+#[test]
+fn ac_m8_552_1_mount_args_shared_lock_and_show_command() {
+    let tmp = TempDir::new().expect("tempdir");
+    let mp = tmp.path().join("kestic/mounts/33333333");
+
+    // (b) Exact restic mount args without --no-lock (default shared lock).
+    let args = mount_args(&mp);
+    assert_eq!(
+        args,
+        vec!["mount".to_string(), mp.to_string_lossy().into_owned()]
+    );
+    assert!(!args.iter().any(|a| a == "--no-lock"));
+
+    let resolved = ResolvedRestic {
+        binary: PathBuf::from("/usr/bin/restic"),
+        version: semver::Version::new(0, 18, 0),
+    };
+    let dest = Destination {
+        id: DestinationId::parse("33333333").expect("id"),
+        name: "S3 Backup".into(),
+        kind: DestinationKind::S3 {
+            endpoint: "https://s3.example.com".into(),
+            bucket: "my-bucket".into(),
+            path: None,
+            region: None,
+        },
+        secrets: DestinationSecretRefs {
+            repo_password_ref: "ref:repo".into(),
+            rest_password_ref: None,
+            s3_access_key_ref: None,
+            s3_secret_key_ref: None,
+            env_refs: Default::default(),
+        },
+        recovery_kit: None,
+        daily_key_pending_removal: None,
+        read_only: false,
+        password_via_env: false,
+        maintenance: Default::default(),
+        untagged_retention: Default::default(),
+    };
+    let spec = build_mount_command_spec(&resolved, Path::new("/usr/bin/kestic"), &dest, &mp);
+    assert_eq!(spec.subcommand_args, args);
+    assert!(
+        spec.backend_secret_slots
+            .iter()
+            .all(|slot| !slot.env_name.is_empty())
+    );
+
+    // (c) Show Command formats exact restic mount call without secrets.
+    let ctx = CommandContext {
+        destination: &dest,
+        backup: None,
+        resolved: &resolved,
+        kestic_binary: Path::new("/usr/bin/kestic"),
+        state_dir: tmp.path(),
+    };
+    let cmd_text = show_command(CommandKind::Mount, &ctx).expect("show_command Mount");
+    assert!(cmd_text.contains("restic"));
+    assert!(cmd_text.contains("mount"));
+    assert!(!cmd_text.contains("--no-lock"));
+    assert!(cmd_text.contains("kestic secret get"));
+}
+
+#[test]
+fn ac_m8_552_4_startup_cleanup_orphaned_mountpoints() {
+    let tmp = TempDir::new().expect("tempdir");
+    fs::set_permissions(tmp.path(), fs::Permissions::from_mode(0o700)).expect("chmod");
+    let mounts_dir = tmp.path().join("kestic/mounts");
+    fs::create_dir_all(&mounts_dir).expect("mkdir");
+
+    let orphan_empty = mounts_dir.join("orphan-empty");
+    let active_mount = mounts_dir.join("active-dest");
+    let non_empty = mounts_dir.join("non-empty");
+    fs::create_dir_all(&orphan_empty).expect("mkdir orphan");
+    fs::create_dir_all(&active_mount).expect("mkdir active");
+    fs::create_dir_all(&non_empty).expect("mkdir non_empty");
+    fs::write(non_empty.join("keep.txt"), b"x").expect("write");
+
+    let mountinfo = format!(
+        "100 25 0:50 / {} rw,nosuid,nodev - fuse.restic restic rw\n",
+        active_mount.display()
+    );
+    let removed = cleanup_orphaned_mountpoints(Some(tmp.path()), &mountinfo).expect("cleanup");
+    assert_eq!(removed, 1);
+    assert!(!orphan_empty.exists());
+    assert!(active_mount.exists());
+    assert!(non_empty.exists());
+}

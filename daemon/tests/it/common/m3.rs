@@ -111,6 +111,7 @@ pub struct M3DaemonOpts<'a> {
     /// Secret store of the daemon; defaults to the isolated test keyring.
     pub secret_store: Option<Arc<dyn SecretStore + Send + Sync>>,
     pub mount_inspector: Option<Arc<dyn MountInspector>>,
+    pub mount_driver: Option<Arc<dyn kestic_core::restore::mount::FuseMountDriver>>,
     pub timezone: TimezoneSpec,
     pub enable_monitors: bool,
     pub enable_scheduler: bool,
@@ -153,6 +154,7 @@ impl<'a> M3DaemonOpts<'a> {
             clock,
             secret_store: None,
             mount_inspector: None,
+            mount_driver: None,
             timezone: TimezoneSpec::Named("Europe/Zurich".to_string()),
             enable_monitors: true,
             enable_scheduler: true,
@@ -246,6 +248,7 @@ pub fn spawn_m3_daemon(root: &Path, opts: M3DaemonOpts<'_>) -> M3Daemon {
                 .unwrap_or_else(|| Arc::new(super::isolated_secret_store())),
         ),
         mount_inspector: opts.mount_inspector,
+        mount_driver: opts.mount_driver,
         enable_job_view: opts.enable_job_view,
         enable_portal_inhibit: opts.enable_portal_inhibit,
         timezone: opts.timezone,

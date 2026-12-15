@@ -12,7 +12,9 @@ use crate::dbus_api::{
 use crate::dbus_server::{emit_run_updated, emit_status_changed, emit_status_changed_async};
 use crate::i18n::{DaemonTimeFormat, i18n, tr};
 use crate::service::destination::availability::DestinationClaimGuard;
-use crate::tray::{KesticTrayState, TrayBackupItem, TrayHandle, compute_tray_presentation};
+use crate::tray::{
+    KesticTrayState, TrayBackupItem, TrayHandle, TrayMountItem, compute_tray_presentation,
+};
 use kestic_core::keys::recovery_kit::combined_kit_hint;
 use kestic_core::model::{
     Backup, BackupId, Destination, DestinationId, NestedSourceConflict, Run, RunId, RunKind,
@@ -316,6 +318,11 @@ impl DaemonCore {
             backups: backup_summaries,
             destinations: dest_summaries,
             recent_runs,
+            active_mounts: self
+                .active_mounts
+                .values()
+                .map(super::super::restore::mount::ActiveMountEntry::to_dto)
+                .collect(),
         };
 
         (state, tray_state)
@@ -657,6 +664,16 @@ impl DaemonCore {
                 ))
             });
 
+        let active_mounts = self
+            .active_mounts
+            .values()
+            .map(|m| TrayMountItem {
+                destination_id: m.destination_id.to_string(),
+                destination_name: m.destination_name.clone(),
+                open_path: m.open_path.to_string_lossy().into_owned(),
+            })
+            .collect();
+
         KesticTrayState {
             status: overall.tray_status,
             icon_name: "kestic-symbolic".to_string(),
@@ -670,6 +687,7 @@ impl DaemonCore {
             next_backup_line: tray_next_backup_line,
             global_paused: global_pause.is_some(),
             backups: tray_backups,
+            active_mounts,
             blocking_active: blocking.is_some(),
             recovery_kit: combined_kit_hint(
                 destinations.iter().map(|d| d.kit_hint(secret_store_locked)),

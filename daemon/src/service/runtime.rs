@@ -76,6 +76,7 @@ pub fn run_daemon(config: &DaemonRunConfig) -> Result<DaemonOutcome, String> {
     super::restic_install::remove_install_leftovers(&core);
     // Likewise only the name-holding daemon looks at the key-flow files of an earlier one.
     super::recovery_kit::inspect_key_flow_files(&core);
+    super::restore::mount::cleanup_orphaned_mounts_on_startup(&core.lock_unpoisoned());
 
     eprintln!(
         "{}",
@@ -727,6 +728,20 @@ fn handle_tray_action(
             emit_show_window_requested(conn);
             emit_show_restore_requested(conn);
             spawn_gui_unless_live(core, config, gui_live, &GuiStart::Restore);
+        }
+        TrayAction::OpenMountedFolder(path) => {
+            let _ = std::process::Command::new("xdg-open")
+                .arg(&path)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn();
+        }
+        TrayAction::UnmountDestination(dest_id) => {
+            let shared = Arc::clone(core);
+            std::thread::spawn(move || {
+                let _ = super::restore::mount::unmount_destination(&shared, &dest_id);
+            });
         }
         TrayAction::OpenAbout => {
             let gui_live = is_gui_live(core, conn);

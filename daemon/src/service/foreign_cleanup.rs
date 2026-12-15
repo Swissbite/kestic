@@ -304,6 +304,7 @@ fn claim_cleanup_destination(
         ));
     }
     guard.claims.refuse_while_restoring(d_id)?;
+    guard.claims.refuse_while_mounted(d_id)?;
     guard.claims.refuse_while_key_flow(d_id)?;
     guard.refuse_while_meta(&dest)?;
     guard.claims.refuse_while_destination_active(d_id)?;
@@ -343,7 +344,7 @@ fn launch_cleanup_run(
     if guard.stopping() {
         return Err(KesticServiceErr::Internal(STOPPING.to_string()));
     }
-    if guard.claims.has_restore_on(d_id) {
+    if guard.claims.has_restore_on(d_id) || guard.claims.has_active_mount(d_id) {
         return Err(KesticServiceErr::RestoreRunning(format!(
             "a restore from destination {} runs or waits",
             d_id

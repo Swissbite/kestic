@@ -245,6 +245,14 @@ impl qobject::KesticApp {
         self.as_mut().set_notif_on_restic_update(false);
         self.as_mut().set_restic_offer_switch(false);
         self.as_mut().set_restic_offer_remove(false);
+        self.as_mut().set_active_mount_count(0);
+        self.as_mut()
+            .set_active_mount_destination_id(QString::from(""));
+        self.as_mut()
+            .set_active_mount_destination_name(QString::from(""));
+        self.as_mut().set_active_mount_point(QString::from(""));
+        self.as_mut().set_active_mount_open_path(QString::from(""));
+        self.as_mut().set_mount_just_succeeded(false);
         self.as_mut().update_restic_offer();
         self.as_mut().models_updated();
     }
@@ -299,6 +307,26 @@ impl qobject::KesticApp {
 
         let now = daemon_now(&state);
         self.as_mut().set_has_config_file(state.has_config_file);
+        self.as_mut()
+            .set_active_mount_count(state.active_mounts.len() as i32);
+        if let Some(m) = state.active_mounts.first() {
+            self.as_mut()
+                .set_active_mount_destination_id(QString::from(&m.destination_id));
+            self.as_mut()
+                .set_active_mount_destination_name(QString::from(&m.destination_name));
+            self.as_mut()
+                .set_active_mount_point(QString::from(&m.mount_point));
+            self.as_mut()
+                .set_active_mount_open_path(QString::from(&m.open_path));
+        } else {
+            self.as_mut()
+                .set_active_mount_destination_id(QString::from(""));
+            self.as_mut()
+                .set_active_mount_destination_name(QString::from(""));
+            self.as_mut().set_active_mount_point(QString::from(""));
+            self.as_mut().set_active_mount_open_path(QString::from(""));
+            self.as_mut().set_mount_just_succeeded(false);
+        }
         self.as_mut().set_expert_mode(state.config.expert_mode);
         self.as_mut()
             .set_daemon_version(QString::from(&state.daemon_version));

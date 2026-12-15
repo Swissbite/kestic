@@ -293,6 +293,27 @@ Kirigami.ScrollablePage {
             }
         },
         Kirigami.Action {
+            objectName: "restoreMountAction"
+            icon.name: "folder-open-symbolic"
+            text: Texts.label("mount_as_folder")
+            displayHint: Kirigami.DisplayHint.AlwaysHide
+            visible: page.isActiveColumn
+            enabled: !appBackend.mount_busy
+                && ((page.backupData !== null && page.backupData.destinationId !== "")
+                    || page.group.indexOf("described:") === 0)
+            onTriggered: {
+                var destId = "";
+                if (page.backupData !== null && page.backupData.destinationId !== "") {
+                    destId = page.backupData.destinationId;
+                } else if (page.group.indexOf("described:") === 0) {
+                    destId = page.group.split(":")[1] || "";
+                }
+                if (destId !== "") {
+                    appBackend.mountDestination(destId, "");
+                }
+            }
+        },
+        Kirigami.Action {
             objectName: "restoreSnapshotsShowCommandAction"
             icon.name: "utilities-terminal-symbolic"
             text: Texts.label("show_command")
@@ -727,6 +748,14 @@ Kirigami.ScrollablePage {
             icon.name: "document-revert-symbolic"
             text: Texts.label("restore_ellipsis")
             onTriggered: page.restoreRequested(snapshotMenu.destinationId, snapshotMenu.snapshotId)
+        }
+        Controls.MenuItem {
+            objectName: "mountSnapshotMenuItem"
+            icon.name: "folder-open-symbolic"
+            text: Texts.label("mount_as_folder")
+            enabled: !page.appBackend.mount_busy && snapshotMenu.destinationId !== ""
+            onTriggered: page.appBackend.mountDestination(
+                snapshotMenu.destinationId, snapshotMenu.snapshotId)
         }
         Controls.MenuItem {
             objectName: "copySnapshotIdMenuItem"
