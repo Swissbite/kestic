@@ -477,7 +477,7 @@ Kirigami.ScrollablePage {
         Kirigami.PlaceholderMessage {
             objectName: "restoreSnapshotsEmpty"
             Layout.fillWidth: true
-            Layout.topMargin: Kirigami.Units.gridUnit * 2
+            Layout.topMargin: Kirigami.Units.largeSpacing
             visible: !page.loading && restoreSnapshotsListView.count === 0 && page.errorText === ""
             icon.name: "view-history"
             text: page.group === "unassigned" ? i18n("No unassigned snapshots")

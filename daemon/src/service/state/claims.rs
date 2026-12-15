@@ -210,7 +210,9 @@ impl DestinationClaims {
 
     /// Whether any active run or destination claim is still in flight (shutdown wait check).
     pub(in crate::service) fn has_in_flight_runs_or_claims(&self) -> bool {
-        !self.active_runs.is_empty() || !self.claiming_destinations.is_empty()
+        !self.active_runs.is_empty()
+            || !self.claiming_destinations.is_empty()
+            || !self.mounting_destinations.is_empty()
     }
 
     /// Whether any run, claim, key flow, metadata dispatch, restore, scheduled dispatch, or

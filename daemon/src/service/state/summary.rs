@@ -528,12 +528,13 @@ impl DaemonCore {
             .iter()
             .filter(|b| b.destination_id == dest.id && self.is_pending_forget_cached(&b.id))
             .count();
-        // Maintenance waits for every other run on the destination, restores included.
-        let dest_busy = self
-            .claims
-            .active_runs
-            .values()
-            .any(|e| e.run.destination_id() == &dest.id);
+        // Maintenance waits for every other run on the destination, restores and mounts included.
+        let dest_busy = self.claims.has_active_mount(&dest.id)
+            || self
+                .claims
+                .active_runs
+                .values()
+                .any(|e| e.run.destination_id() == &dest.id);
         let m_eval = evaluate_destination_maintenance(
             &DestinationMaintenanceEvalInput {
                 destination: dest,

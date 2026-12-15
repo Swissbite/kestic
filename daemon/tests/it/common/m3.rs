@@ -19,6 +19,7 @@ use kestic_core::model::{
 use kestic_core::mount::MountInspector;
 use kestic_core::provider::check_binary_version;
 use kestic_core::restic::ResticRuntime;
+use kestic_core::restore::mount::FuseMountDriver;
 use kestic_core::run::history::{BackupRuntimeState, RunHistory};
 use kestic_core::schedule::scheduler::TimezoneSpec;
 use kestic_core::secrets::{SecretError, SecretKind, SecretStore, SecretValue};
@@ -111,7 +112,7 @@ pub struct M3DaemonOpts<'a> {
     /// Secret store of the daemon; defaults to the isolated test keyring.
     pub secret_store: Option<Arc<dyn SecretStore + Send + Sync>>,
     pub mount_inspector: Option<Arc<dyn MountInspector>>,
-    pub mount_driver: Option<Arc<dyn kestic_core::restore::mount::FuseMountDriver>>,
+    pub mount_driver: Option<Arc<dyn FuseMountDriver>>,
     pub timezone: TimezoneSpec,
     pub enable_monitors: bool,
     pub enable_scheduler: bool,

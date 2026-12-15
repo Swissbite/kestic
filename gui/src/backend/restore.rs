@@ -472,6 +472,19 @@ impl qobject::KesticApp {
         if dest.is_empty() {
             return;
         }
+        let dest_name = {
+            let guard = super::shared_state().lock_unpoisoned();
+            guard
+                .state
+                .as_ref()
+                .and_then(|s| {
+                    s.destinations
+                        .iter()
+                        .find(|d| d.destination.id.as_str() == dest)
+                        .map(|d| d.destination.name.clone())
+                })
+                .unwrap_or_default()
+        };
         self.as_mut().set_mount_busy(true);
         self.as_mut()
             .set_mount_error_text(cxx_qt_lib::QString::from(""));
@@ -482,15 +495,26 @@ impl qobject::KesticApp {
                     .mount_destination(&dest, &snap)
                     .map_err(|e| crate::i18n::tr(&e.code().message()))
             },
-            |mut app, res| {
+            move |mut app, res| {
                 app.as_mut().set_mount_busy(false);
                 match res {
                     Ok(Ok(dto)) => {
-                        app.as_mut().set_active_mount_count(1);
+                        let count = {
+                            let guard = super::shared_state().lock_unpoisoned();
+                            guard.state.as_ref().map_or(1, |s| {
+                                i32::try_from(s.active_mounts.len()).unwrap_or(1).max(1)
+                            })
+                        };
+                        app.as_mut().set_active_mount_count(count);
                         app.as_mut()
                             .set_active_mount_destination_id(cxx_qt_lib::QString::from(
                                 &dto.destination_id,
                             ));
+                        if !dest_name.is_empty() {
+                            app.as_mut().set_active_mount_destination_name(
+                                cxx_qt_lib::QString::from(&dest_name),
+                            );
+                        }
                         app.as_mut()
                             .set_active_mount_point(cxx_qt_lib::QString::from(&dto.mount_point));
                         app.as_mut()
@@ -526,7 +550,14 @@ impl qobject::KesticApp {
                 app.as_mut().set_mount_busy(false);
                 match res {
                     Ok(Ok(())) => {
-                        app.as_mut().set_active_mount_count(0);
+                        let count = {
+                            let guard = super::shared_state().lock_unpoisoned();
+                            guard
+                                .state
+                                .as_ref()
+                                .map_or(0, |s| i32::try_from(s.active_mounts.len()).unwrap_or(0))
+                        };
+                        app.as_mut().set_active_mount_count(count);
                         app.as_mut()
                             .set_mount_error_text(cxx_qt_lib::QString::from(""));
                         app.as_mut().set_mount_just_succeeded(false);

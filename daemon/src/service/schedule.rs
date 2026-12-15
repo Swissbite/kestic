@@ -270,7 +270,7 @@ fn plan_scheduler_tick(guard: &mut DaemonCore) -> TickPlan {
             .config
             .destinations
             .iter()
-            .filter(|d| guard.has_active_meta(&d.id))
+            .filter(|d| guard.has_active_meta(&d.id) || guard.claims.has_active_mount(&d.id))
             .map(|d| d.id.clone()),
     );
 

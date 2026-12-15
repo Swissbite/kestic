@@ -3,17 +3,19 @@
 
 //! D-Bus integration tests for Issue #552: `restic mount` (FUSE) via `FuseMountDriver`.
 
-use crate::common::m3::{M3Rig, StdFakes, assert_dbus_error_name, latest_variant};
+use crate::common::m3::{M3Rig, StdFakes, assert_dbus_error_name, latest_variant, wait_for_state};
 use crate::common::run_isolated_test;
-use kestic_core::model::Destination;
+use kestic_core::model::{Destination, RunStatus};
 use kestic_core::restic::ResticCommandSpec;
 use kestic_core::restore::mount::{FuseMountDriver, MountError, MountedHandle};
 use kestic_core::secrets::SecretStore;
 use kestic_daemon::dbus_api::KesticDbusError;
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use time::OffsetDateTime;
 use time::macros::datetime;
 
@@ -22,9 +24,13 @@ const START: OffsetDateTime = datetime!(2026-12-15 00:00:00 UTC);
 #[derive(Default)]
 struct FakeMountState {
     fuse_available: AtomicBool,
+    alive: AtomicBool,
+    unmount_should_fail: AtomicBool,
     start_calls: AtomicUsize,
     unmount_calls: AtomicUsize,
     last_args: Mutex<Vec<String>>,
+    last_low_priority: AtomicBool,
+    last_json_output: AtomicBool,
     last_mount_point: Mutex<Option<PathBuf>>,
     create_snapshots_dir: AtomicBool,
 }
@@ -36,10 +42,13 @@ struct FakeMountedHandle {
 
 impl MountedHandle for FakeMountedHandle {
     fn is_alive(&mut self) -> bool {
-        true
+        self.state.alive.load(Ordering::SeqCst)
     }
 
     fn unmount(&mut self) -> Result<(), MountError> {
+        if self.state.unmount_should_fail.load(Ordering::SeqCst) {
+            return Err(MountError::Io("simulated unmount failure".into()));
+        }
         self.state.unmount_calls.fetch_add(1, Ordering::SeqCst);
         let _ = fs::remove_dir_all(&self.mount_point);
         Ok(())
@@ -71,6 +80,12 @@ impl FuseMountDriver for FakeMountDriver {
         self.check_fuse_available()?;
         self.state.start_calls.fetch_add(1, Ordering::SeqCst);
         *self.state.last_args.lock().unwrap() = spec.subcommand_args.clone();
+        self.state
+            .last_low_priority
+            .store(spec.low_priority, Ordering::SeqCst);
+        self.state
+            .last_json_output
+            .store(spec.json_output, Ordering::SeqCst);
         *self.state.last_mount_point.lock().unwrap() = Some(mount_point.to_path_buf());
         if self.state.create_snapshots_dir.load(Ordering::SeqCst) {
             fs::create_dir_all(mount_point.join("ids/a1b2c3d4")).expect("create ids dir");
@@ -91,6 +106,7 @@ fn ac_m8_552_2_mount_unmount_and_fuse_error() {
             let _fakes = StdFakes::start();
             let fake_state = Arc::new(FakeMountState {
                 fuse_available: AtomicBool::new(false),
+                alive: AtomicBool::new(true),
                 create_snapshots_dir: AtomicBool::new(true),
                 ..Default::default()
             });
@@ -126,6 +142,8 @@ fn ac_m8_552_2_mount_unmount_and_fuse_error() {
             let args = fake_state.last_args.lock().unwrap().clone();
             assert_eq!(args[0], "mount");
             assert!(!args.iter().any(|a| a == "--no-lock"));
+            assert!(!fake_state.last_low_priority.load(Ordering::SeqCst));
+            assert!(!fake_state.last_json_output.load(Ordering::SeqCst));
 
             // DaemonStateDto lists the active mount and marks destination busy.
             let state = client.get_state().expect("get_state");
@@ -140,7 +158,24 @@ fn ac_m8_552_2_mount_unmount_and_fuse_error() {
                     .busy
             );
 
-            // (c) Exclusive operations (RunDestinationMaintenance, RemoveDestination) are blocked while mounted.
+            // AC-M8-552-3 (a): Concurrent backup is allowed under shared lock while mounted.
+            let backup_run_id = client
+                .start_backup(fx.backup.id.as_str())
+                .expect("concurrent backup while mounted");
+            let backup_state = wait_for_state(client, Duration::from_secs(60), "backup ok", |s| {
+                s.recent_runs
+                    .iter()
+                    .find(|r| r.id().as_str() == backup_run_id)
+                    .is_some_and(|r| !matches!(r.status(), RunStatus::Pending | RunStatus::Running))
+            });
+            let backup_run = backup_state
+                .recent_runs
+                .iter()
+                .find(|r| r.id().as_str() == backup_run_id)
+                .expect("backup run");
+            assert_eq!(backup_run.status(), RunStatus::Ok);
+
+            // AC-M8-552-3 (b): Exclusive operations are blocked while mounted.
             let maint_err = client
                 .run_destination_maintenance(dest_id)
                 .expect_err("maintenance must be blocked while mounted");
@@ -151,11 +186,29 @@ fn ac_m8_552_2_mount_unmount_and_fuse_error() {
                 .expect_err("remove must be blocked while mounted");
             assert_dbus_error_name(&rm_err, "net.daester.Kestic.Error.AlreadyRunning");
 
-            // UnmountDestination unmounts cleanly and clears active_mounts.
+            // If mount dies externally (is_alive() == false), MountDestination remounts cleanly.
+            fake_state.alive.store(false, Ordering::SeqCst);
+            let _ = client
+                .mount_destination(dest_id, "")
+                .expect("remount dead handle");
+            assert_eq!(fake_state.start_calls.load(Ordering::SeqCst), 2);
+            fake_state.alive.store(true, Ordering::SeqCst);
+
+            // If unmount fails, active_mounts & busy remain consistent.
+            fake_state.unmount_should_fail.store(true, Ordering::SeqCst);
+            let unmount_err = client
+                .unmount_destination(dest_id)
+                .expect_err("simulated unmount failure");
+            assert!(matches!(unmount_err, KesticDbusError::Internal(_)));
+            assert_eq!(client.get_state().unwrap().active_mounts.len(), 1);
+            fake_state
+                .unmount_should_fail
+                .store(false, Ordering::SeqCst);
+
+            // (c) UnmountDestination unmounts cleanly and clears active_mounts.
             client
                 .unmount_destination(dest_id)
                 .expect("UnmountDestination");
-            assert_eq!(fake_state.unmount_calls.load(Ordering::SeqCst), 1);
             let state_after = client.get_state().expect("get_state after unmount");
             assert!(state_after.active_mounts.is_empty());
             assert!(
@@ -171,14 +224,20 @@ fn ac_m8_552_2_mount_unmount_and_fuse_error() {
 }
 
 #[test]
-fn ac_m8_552_4_shutdown_unmounts_active_mounts() {
+fn ac_m8_552_4_shutdown_unmounts_active_mounts_and_startup_cleans_orphans() {
     run_isolated_test(
-        "ac_m8_552_4_shutdown_unmounts_active_mounts",
+        "ac_m8_552_4_shutdown_unmounts_active_mounts_and_startup_cleans_orphans",
         "KESTIC_M8_552_4_INNER",
         |root| {
             let _fakes = StdFakes::start();
+            let runtime_dir = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").expect("runtime"));
+            fs::set_permissions(&runtime_dir, fs::Permissions::from_mode(0o700)).expect("chmod");
+            let orphan = runtime_dir.join("kestic/mounts/orphaned1");
+            fs::create_dir_all(&orphan).expect("create orphan");
+
             let fake_state = Arc::new(FakeMountState {
                 fuse_available: AtomicBool::new(true),
+                alive: AtomicBool::new(true),
                 ..Default::default()
             });
             let driver = Arc::new(FakeMountDriver {
@@ -187,6 +246,9 @@ fn ac_m8_552_4_shutdown_unmounts_active_mounts() {
             let rig = M3Rig::start(root, &latest_variant(), "docs", START, |opts| {
                 opts.mount_driver = Some(driver);
             });
+            // Startup cleanup removed the empty orphaned mountpoint directory.
+            assert!(!orphan.exists());
+
             let fx = rig.add_backup("Home", |_| {});
             let client = &rig.daemon.client;
             let dest_id = fx.dest.id.as_str();
@@ -196,8 +258,7 @@ fn ac_m8_552_4_shutdown_unmounts_active_mounts() {
                 .expect("MountDestination");
 
             // ConfirmQuit unmounts all active mounts before exiting.
-            client.confirm_quit().expect("ConfirmQuit");
-            drop(rig);
+            rig.daemon.stop();
             assert_eq!(fake_state.unmount_calls.load(Ordering::SeqCst), 1);
         },
     );

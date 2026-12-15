@@ -22,11 +22,14 @@ ColumnLayout {
         position: Kirigami.InlineMessage.Position.Header
         type: Kirigami.MessageType.Error
         visible: mountBannerRoot.appBackend.mount_error_text !== ""
-        text: mountBannerRoot.appBackend.mount_error_text
+        plainText: mountBannerRoot.appBackend.mount_error_text
         showCloseButton: true
         onVisibleChanged: {
             if (!visible && mountBannerRoot.appBackend.mount_error_text !== "") {
                 mountBannerRoot.appBackend.clearMountFeedback();
+                visible = Qt.binding(function() {
+                    return mountBannerRoot.appBackend.mount_error_text !== "";
+                });
             }
         }
     }
@@ -41,7 +44,7 @@ ColumnLayout {
             : Kirigami.MessageType.Information
         visible: mountBannerRoot.appBackend.active_mount_count > 0
         icon.name: "folder-open-symbolic"
-        text: i18n(
+        plainText: i18n(
             "Mounted read-only: %1 (%2)",
             mountBannerRoot.appBackend.active_mount_destination_name,
             mountBannerRoot.appBackend.active_mount_point

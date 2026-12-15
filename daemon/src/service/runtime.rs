@@ -730,12 +730,17 @@ fn handle_tray_action(
             spawn_gui_unless_live(core, config, gui_live, &GuiStart::Restore);
         }
         TrayAction::OpenMountedFolder(path) => {
-            let _ = std::process::Command::new("xdg-open")
-                .arg(&path)
-                .stdin(std::process::Stdio::null())
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .spawn();
+            std::thread::spawn(move || {
+                if let Ok(mut child) = std::process::Command::new("xdg-open")
+                    .arg(&path)
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .spawn()
+                {
+                    let _ = child.wait();
+                }
+            });
         }
         TrayAction::UnmountDestination(dest_id) => {
             let shared = Arc::clone(core);

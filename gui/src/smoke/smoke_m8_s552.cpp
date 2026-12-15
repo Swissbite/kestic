@@ -7,6 +7,7 @@
 #include "src/smoke/smoke_m6.h"
 #include "src/smoke/smoke_m6_a11y.h"
 
+#include <QFile>
 #include <QMetaObject>
 #include <QQuickItem>
 #include <QQuickWindow>
@@ -50,12 +51,18 @@ int mount_checks(
           "restoreMountAction remained disabled");
     QMetaObject::invokeMethod(mount_action, "trigger");
 
-    // Active mount banner appears with Open Folder, Show Command, and Unmount.
+    // Active mount banner appears with literal destination name, Open Folder, Show Command, and Unmount.
+    QQuickItem* banner = nullptr;
     CHECK(19706, wait_until([&] {
-        auto* banner = child_item(w, "activeMountBanner");
+        banner = child_item(w, "activeMountBanner");
         return banner != nullptr && banner->property("visible").toBool()
             && backend->property("active_mount_count").toInt() == 1;
     }, 5000), "activeMountBanner did not appear");
+    CHECK(19715, banner->property("plainText").toString().contains("NAS <1> & Docs"),
+          "activeMountBanner plainText missing literal destination name");
+    QObject* open_folder = child_object(w, "activeMountOpenFolderAction");
+    CHECK(19716, open_folder != nullptr && open_folder->property("enabled").toBool(),
+          "activeMountOpenFolderAction missing or disabled");
 
     if (!out_path.isEmpty()) {
         CHECK_RC(shot(w, out_path, 19714));
@@ -90,9 +97,32 @@ int mount_checks(
         return backend->property("active_mount_count").toInt() == 0;
     }, 5000), "activeMountBanner did not clear after unmount");
 
-    // Verify FUSE unavailable error banner when mount fails (second trigger with fuse_available=false).
-    // Note: in the smoke test harness, the first mount succeeded; the test harness can also test
-    // FuseUnavailable if desired, or we check lang is non-empty.
+    // AC-M8-552-5 (c): Trigger FuseUnavailable error, close banner, and re-trigger to verify binding survives close.
+    const QString marker_path = qEnvironmentVariable("KESTIC_SMOKE_FUSE_FAIL_MARKER");
+    CHECK(19717, !marker_path.isEmpty(), "KESTIC_SMOKE_FUSE_FAIL_MARKER missing");
+    {
+        QFile marker(marker_path);
+        CHECK(19718, marker.open(QIODevice::WriteOnly), "failed to create fuse fail marker");
+    }
+    QMetaObject::invokeMethod(mount_action, "trigger");
+    QQuickItem* err_banner = nullptr;
+    CHECK(19719, wait_until([&] {
+        err_banner = child_item(w, "mountErrorBanner");
+        return err_banner != nullptr && err_banner->property("visible").toBool();
+    }, 5000), "mountErrorBanner did not appear on FuseUnavailable");
+    CHECK(19720, err_banner->property("plainText").toString().contains("FUSE"),
+          "mountErrorBanner did not mention FUSE");
+
+    err_banner->setProperty("visible", false);
+    CHECK(19721, wait_until([&] {
+        return backend->property("mount_error_text").toString().isEmpty();
+    }, 5000), "mountErrorBanner close did not clear mount_error_text");
+
+    QMetaObject::invokeMethod(mount_action, "trigger");
+    CHECK(19722, wait_until([&] {
+        return err_banner->property("visible").toBool();
+    }, 5000), "mountErrorBanner did not reappear after closing");
+
     Q_UNUSED(lang);
     return 0;
 }

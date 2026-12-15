@@ -725,7 +725,7 @@ mod tests {
 
     #[test]
     fn ac_m8_552_5_tray_active_mount_items() {
-        let (tx, _rx) = std::sync::mpsc::channel();
+        let (tx, _rx) = mpsc::channel();
         let tray = KesticTray {
             state: KesticTrayState {
                 active_mounts: vec![TrayMountItem {

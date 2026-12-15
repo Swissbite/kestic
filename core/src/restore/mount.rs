@@ -9,9 +9,10 @@ use crate::process::child_guard::ChildGuard;
 use crate::provider::ResolvedRestic;
 use crate::restic::exec::spawn_mount_process;
 use crate::restic::gate::ReadLease;
-use crate::restic::{ResticCommandSpec, ResticFailureKind, classify_exit_for, redact_secrets};
-use crate::secrets::SecretStore;
-// remove unused ErrorKind import
+use crate::restic::{
+    ResticCommandSpec, ResticFailureKind, ResticRunError, classify_exit_for, redact_secrets,
+};
+use crate::secrets::{SecretError, SecretStore};
 use rustix::process::{Pid, Signal, getuid, kill_process};
 use std::env;
 use std::fs::{self, DirBuilder, OpenOptions};
@@ -19,18 +20,22 @@ use std::io::Read;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
 const MOUNT_READY_TIMEOUT: Duration = Duration::from_secs(15);
 const MOUNT_POLL_INTERVAL: Duration = Duration::from_millis(50);
 const UNMOUNT_GRACE: Duration = Duration::from_secs(5);
+const MAX_STDERR_BYTES: usize = 64 * 1024;
 
 /// Errors from FUSE mount/unmount and mountpoint management.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum MountError {
     #[error("FUSE is not available: {0}")]
     FuseUnavailable(String),
+    #[error("password store is locked: {0}")]
+    SecretStoreLocked(String),
     #[error("$XDG_RUNTIME_DIR is not usable for mountpoints: {0}")]
     RuntimeDirUnusable(String),
     #[error("invalid destination or snapshot id for mount: {0}")]
@@ -73,6 +78,95 @@ pub trait MountedHandle: Send {
 #[derive(Debug, Default, Clone, Copy)]
 pub struct SystemFuseMountDriver;
 
+fn pid_from_u32(pid: u32) -> Option<Pid> {
+    i32::try_from(pid).ok().and_then(Pid::from_raw)
+}
+
+fn spawn_stderr_drain(stderr: Option<std::process::ChildStderr>) -> Arc<Mutex<Vec<u8>>> {
+    let buf = Arc::new(Mutex::new(Vec::new()));
+    if let Some(mut stream) = stderr {
+        let sink = Arc::clone(&buf);
+        thread::spawn(move || {
+            let mut chunk = [0u8; 4096];
+            while let Ok(n) = stream.read(&mut chunk) {
+                if n == 0 {
+                    break;
+                }
+                if let Ok(mut guard) = sink.lock()
+                    && guard.len() < MAX_STDERR_BYTES
+                {
+                    let take = (MAX_STDERR_BYTES - guard.len()).min(n);
+                    guard.extend_from_slice(&chunk[..take]);
+                }
+            }
+        });
+    }
+    buf
+}
+
+fn unmount_child_and_cleanup(
+    mut child: ChildGuard,
+    mount_point: &Path,
+    fusermount_bin: &Path,
+) -> Result<(), MountError> {
+    let child_pid = { child.lock().id() };
+    if let Some(pid) = pid_from_u32(child_pid) {
+        let _ = kill_process(pid, Signal::INT);
+    }
+
+    let deadline = Instant::now() + UNMOUNT_GRACE;
+    let mut exited = false;
+    while Instant::now() < deadline {
+        if matches!(child.lock().try_wait(), Ok(Some(_))) {
+            child.mark_waited();
+            exited = true;
+            break;
+        }
+        thread::sleep(MOUNT_POLL_INTERVAL);
+    }
+
+    if !exited || is_mounted_in_proc(mount_point) {
+        let fusermount_ok = Command::new(fusermount_bin)
+            .arg("-u")
+            .arg(mount_point)
+            .status()
+            .is_ok_and(|s| s.success());
+        if !exited {
+            if let Some(pid) = pid_from_u32(child_pid) {
+                let _ = kill_process(pid, Signal::TERM);
+            }
+            let term_deadline = Instant::now() + Duration::from_secs(2);
+            while Instant::now() < term_deadline {
+                if matches!(child.lock().try_wait(), Ok(Some(_))) {
+                    child.mark_waited();
+                    exited = true;
+                    break;
+                }
+                thread::sleep(MOUNT_POLL_INTERVAL);
+            }
+            if !exited {
+                let _ = child.lock().kill();
+                let _ = child.wait();
+            }
+        }
+        if !fusermount_ok && is_mounted_in_proc(mount_point) {
+            return Err(MountError::Io(format!(
+                "fusermount3 -u failed for {}",
+                mount_point.display()
+            )));
+        }
+    }
+
+    match fs::remove_dir(mount_point) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(MountError::Io(format!(
+            "failed to remove mountpoint {}: {e}",
+            mount_point.display()
+        ))),
+    }
+}
+
 impl FuseMountDriver for SystemFuseMountDriver {
     fn check_fuse_available(&self) -> Result<(), MountError> {
         check_dev_fuse()?;
@@ -91,7 +185,14 @@ impl FuseMountDriver for SystemFuseMountDriver {
         let fusermount_bin = find_fusermount()?;
 
         let (lease, mut child, redact_values) = spawn_mount_process(spec, dest, secret_store)
-            .map_err(|e| MountError::Io(e.to_string()))?;
+            .map_err(|e| match e {
+                ResticRunError::Secret(SecretError::LockedOrPromptRequired(m)) => {
+                    MountError::SecretStoreLocked(m)
+                }
+                other => MountError::Io(other.to_string()),
+            })?;
+        let stderr_stream = child.lock().stderr.take();
+        let stderr_buf = spawn_stderr_drain(stderr_stream);
         let redact_refs: Vec<&str> = redact_values.iter().map(String::as_str).collect();
         let deadline = Instant::now() + MOUNT_READY_TIMEOUT;
 
@@ -104,12 +205,12 @@ impl FuseMountDriver for SystemFuseMountDriver {
             };
             if let Some(status) = exited_status {
                 child.mark_waited();
-                let mut stderr_buf = String::new();
-                if let Some(mut stderr) = child.lock().stderr.take() {
-                    let _ = stderr.read_to_string(&mut stderr_buf);
-                }
+                thread::sleep(Duration::from_millis(20));
+                let raw_stderr = stderr_buf
+                    .lock()
+                    .map_or_default(|g| String::from_utf8_lossy(&g).into_owned());
                 let code = status.code().unwrap_or(1);
-                let detail = redact_secrets(stderr_buf.trim(), &redact_refs);
+                let detail = redact_secrets(raw_stderr.trim(), &redact_refs);
                 let kind = classify_exit_for(spec.transport, code, None, Vec::new(), &detail).kind;
                 let _ = fs::remove_dir(mount_point);
                 return Err(MountError::ResticFailed {
@@ -132,12 +233,7 @@ impl FuseMountDriver for SystemFuseMountDriver {
             }
 
             if Instant::now() >= deadline {
-                {
-                    let mut guard = child.lock();
-                    let _ = guard.kill();
-                }
-                let _ = child.wait();
-                let _ = fs::remove_dir(mount_point);
+                let _ = unmount_child_and_cleanup(child, mount_point, &fusermount_bin);
                 return Err(MountError::Io(
                     "timed out waiting for restic mount to become ready".into(),
                 ));
@@ -165,54 +261,14 @@ impl MountedHandle for SystemMountedHandle {
     }
 
     fn unmount(&mut self) -> Result<(), MountError> {
-        let Some(mut child) = self.child.take() else {
-            let _ = fs::remove_dir(&self.mount_point);
-            return Ok(());
+        let Some(child) = self.child.take() else {
+            match fs::remove_dir(&self.mount_point) {
+                Ok(()) => return Ok(()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+                Err(e) => return Err(MountError::Io(e.to_string())),
+            }
         };
-
-        let child_pid = { child.lock().id() };
-        if let Some(pid) = Pid::from_raw(child_pid as i32) {
-            let _ = kill_process(pid, Signal::INT);
-        }
-
-        let deadline = Instant::now() + UNMOUNT_GRACE;
-        let mut exited = false;
-        while Instant::now() < deadline {
-            if matches!(child.lock().try_wait(), Ok(Some(_))) {
-                child.mark_waited();
-                exited = true;
-                break;
-            }
-            thread::sleep(MOUNT_POLL_INTERVAL);
-        }
-
-        if !exited || is_mounted_in_proc(&self.mount_point) {
-            let _ = Command::new(&self.fusermount_bin)
-                .arg("-u")
-                .arg(&self.mount_point)
-                .status();
-            if !exited {
-                if let Some(pid) = Pid::from_raw(child_pid as i32) {
-                    let _ = kill_process(pid, Signal::TERM);
-                }
-                let term_deadline = Instant::now() + Duration::from_secs(2);
-                while Instant::now() < term_deadline {
-                    if matches!(child.lock().try_wait(), Ok(Some(_))) {
-                        child.mark_waited();
-                        exited = true;
-                        break;
-                    }
-                    thread::sleep(MOUNT_POLL_INTERVAL);
-                }
-                if !exited {
-                    let _ = child.lock().kill();
-                    let _ = child.wait();
-                }
-            }
-        }
-
-        let _ = fs::remove_dir(&self.mount_point);
-        Ok(())
+        unmount_child_and_cleanup(child, &self.mount_point, &self.fusermount_bin)
     }
 }
 
@@ -348,13 +404,18 @@ pub fn build_mount_command_spec(
     kestic_binary: &Path,
     dest: &Destination,
     mount_point: &Path,
+    ssh_config: Option<&Path>,
 ) -> ResticCommandSpec {
-    ResticCommandSpec::for_destination(
+    let mut spec = ResticCommandSpec::for_destination(
         &resolved.binary,
         kestic_binary,
         dest,
         mount_args(mount_point),
     )
+    .with_ssh_config(ssh_config);
+    spec.low_priority = false;
+    spec.json_output = false;
+    spec
 }
 
 /// Resolves the folder path to open in the file manager for a mounted repository.
@@ -362,11 +423,11 @@ pub fn resolve_open_path(mount_point: &Path, snapshot_id: Option<&str>) -> PathB
     let Some(id) = snapshot_id.filter(|s| !s.is_empty()) else {
         return mount_point.to_path_buf();
     };
-    let short_id = &id[..id.len().min(8)];
+    let short_id: String = id.chars().take(8).collect();
     for candidate in [
         mount_point.join("snapshots").join(id),
-        mount_point.join("snapshots").join(short_id),
-        mount_point.join("ids").join(short_id),
+        mount_point.join("snapshots").join(&short_id),
+        mount_point.join("ids").join(&short_id),
         mount_point.join("ids").join(id),
     ] {
         if candidate.is_dir() {

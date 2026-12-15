@@ -82,8 +82,10 @@ fn ac_m8_552_1_mount_args_shared_lock_and_show_command() {
         maintenance: Default::default(),
         untagged_retention: Default::default(),
     };
-    let spec = build_mount_command_spec(&resolved, Path::new("/usr/bin/kestic"), &dest, &mp);
+    let spec = build_mount_command_spec(&resolved, Path::new("/usr/bin/kestic"), &dest, &mp, None);
     assert_eq!(spec.subcommand_args, args);
+    assert!(!spec.low_priority);
+    assert!(!spec.json_output);
     assert!(
         spec.backend_secret_slots
             .iter()

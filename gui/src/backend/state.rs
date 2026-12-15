@@ -308,7 +308,7 @@ impl qobject::KesticApp {
         let now = daemon_now(&state);
         self.as_mut().set_has_config_file(state.has_config_file);
         self.as_mut()
-            .set_active_mount_count(state.active_mounts.len() as i32);
+            .set_active_mount_count(i32::try_from(state.active_mounts.len()).unwrap_or(i32::MAX));
         if let Some(m) = state.active_mounts.first() {
             self.as_mut()
                 .set_active_mount_destination_id(QString::from(&m.destination_id));

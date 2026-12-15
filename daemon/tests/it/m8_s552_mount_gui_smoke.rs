@@ -3,8 +3,10 @@
 
 //! Issue #552 offscreen GUI smoke test:
 //! - «Mount as Folder…» (`restoreMountAction`) mounts via `FuseMountDriver`, shows
-//!   `activeMountBanner` with Open Folder / Show Command / Unmount, opens `ShowCommandDialog`
-//!   with `restic mount` (no `--no-lock`), and unmounts cleanly in EN/DE wide & narrow layouts.
+//!   `activeMountBanner` with literal destination name (`NAS <1> & Docs`), Open Folder, Show
+//!   Command, and Unmount, opens `ShowCommandDialog` with `restic mount` (no `--no-lock`),
+//!   verifies `FuseUnavailable` error banner (including closing and re-triggering), and checks
+//!   `restoreBrowseMountAction` in EN/DE wide & narrow layouts.
 
 use crate::common;
 use common::m3::{M3Rig, StdFakes, latest_variant};
@@ -35,11 +37,19 @@ impl MountedHandle for SmokeMountedHandle {
     }
 }
 
-struct SmokeMountDriver;
+struct SmokeMountDriver {
+    fuse_fail_marker: PathBuf,
+}
 
 impl FuseMountDriver for SmokeMountDriver {
     fn check_fuse_available(&self) -> Result<(), MountError> {
-        Ok(())
+        if self.fuse_fail_marker.exists() {
+            Err(MountError::FuseUnavailable(
+                "fusermount3 missing in smoke test".into(),
+            ))
+        } else {
+            Ok(())
+        }
     }
 
     fn start_mount(
@@ -49,6 +59,7 @@ impl FuseMountDriver for SmokeMountDriver {
         _secret_store: &dyn SecretStore,
         mount_point: &Path,
     ) -> Result<Box<dyn MountedHandle>, MountError> {
+        self.check_fuse_available()?;
         fs::create_dir_all(mount_point).map_err(|e| MountError::Io(e.to_string()))?;
         Ok(Box::new(SmokeMountedHandle {
             mount_point: mount_point.to_path_buf(),
@@ -71,6 +82,7 @@ fn ac_m8_552_5_gui_mount_banner_and_show_command() {
             ] {
                 let sub_root = root.join(format!("{layout}-{lang}"));
                 fs::create_dir_all(&sub_root).unwrap();
+                let fuse_fail_marker = sub_root.join("fuse-fail.marker");
                 let _fakes = StdFakes::start();
                 let rig = M3Rig::start_on(
                     &sub_root,
@@ -80,22 +92,55 @@ fn ac_m8_552_5_gui_mount_banner_and_show_command() {
                     datetime!(2026-12-15 00:00:00 UTC),
                     |o| {
                         o.enable_scheduler = false;
-                        o.mount_driver = Some(Arc::new(SmokeMountDriver));
+                        o.mount_driver = Some(Arc::new(SmokeMountDriver {
+                            fuse_fail_marker: fuse_fail_marker.clone(),
+                        }));
                     },
                 );
-                let _alpha = rig.add_backup("Alpha", |b| {
+                let alpha = rig.add_backup("Alpha", |b| {
                     b.retention.keep_last = Some(KeepCount::Unlimited);
                 });
+                let mut updated_dest = alpha.dest;
+                updated_dest.name = "NAS <1> & Docs".to_string();
+                let rev = rig
+                    .daemon
+                    .client
+                    .get_state()
+                    .unwrap()
+                    .destinations
+                    .into_iter()
+                    .find(|d| d.destination.id == updated_dest.id)
+                    .unwrap()
+                    .revision;
+                rig.daemon
+                    .client
+                    .update_destination(
+                        &updated_dest,
+                        "connect",
+                        "",
+                        &Default::default(),
+                        false,
+                        &rev,
+                    )
+                    .expect("rename destination");
 
                 let dbus_addr = std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated bus");
                 let scene = "m8-s552-mount";
                 let screenshot = format!("target/smoke-artifacts/{scene}-{layout}-{lang}.png");
+                let marker_str = fuse_fail_marker.to_string_lossy().into_owned();
                 SmokeContext {
                     kestic_bin: &find_kestic_binary(),
                     iso: &IsolatedEnv::adopt(&sub_root),
                     dbus_addr: &dbus_addr,
                 }
-                .run_with_env(scene, layout, lang, &screenshot, &[], &[]);
+                .run_with_env(
+                    scene,
+                    layout,
+                    lang,
+                    &screenshot,
+                    &[],
+                    &[("KESTIC_SMOKE_FUSE_FAIL_MARKER", marker_str.as_str())],
+                );
                 assert!(
                     Path::new(&screenshot).exists() || Path::new("..").join(&screenshot).exists(),
                     "screenshot {screenshot} missing"
