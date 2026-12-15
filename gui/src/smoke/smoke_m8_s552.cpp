@@ -123,7 +123,8 @@ int mount_checks(
           "snapshotContextMenu did not open when mounted");
     CHECK(24860, ctx_mount_item->property("text").toString() == expected_open_in_folder_label,
           "mountSnapshotMenuItem should switch to Open in Folder when mounted");
-    QMetaObject::invokeMethod(ctx_mount_item, "trigger");
+    QMetaObject::invokeMethod(ctx_mount_item, "triggered");
+    QMetaObject::invokeMethod(ctx_menu, "close");
     CHECK(24861, wait_until([&] { return open_spy.count() >= 1; }, 5000),
           "mountSnapshotMenuItem did not emit mountOpenFolderRequested");
     CHECK(24862, open_spy.last().at(0).toString().endsWith(expected_snap_suffix),

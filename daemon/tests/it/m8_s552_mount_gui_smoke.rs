@@ -172,10 +172,10 @@ fn ac_m8_552_5_gui_mount_banner_and_show_command() {
                 let snaps = rig
                     .daemon
                     .client
-                    .list_backup_snapshots(alpha.backup.id.as_str(), false)
+                    .list_backup_snapshots(alpha.backup.id.as_str())
                     .expect("list_backup_snapshots");
                 let short_id = snaps
-                    .snapshots
+                    .current_snapshots
                     .first()
                     .expect("snapshot created")
                     .short_id
