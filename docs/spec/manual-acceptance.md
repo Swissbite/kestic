@@ -146,3 +146,9 @@ Quelle: [verhalten/plattform-und-qualitaet.md](verhalten/plattform-und-qualitaet
   1. Nach dem Voll-Release `v0.7.0` im Terminal `sudo apt update` und `apt policy kestic` ausführen; prüfen, dass keine Signaturwarnung erscheint und `https://swissbite.github.io/kestic/apt` gelistet ist.
   2. KDE Discover öffnen und «Kestic» aufrufen; prüfen, dass Name, Entwickler, Lizenz `GPL-3.0-or-later`, Icon, Screenshots und Release-Notes angezeigt werden.
   3. Beim nächsten Voll-Release (z. B. `v0.7.1`) prüfen, dass `apt upgrade` bzw. Discover das Update automatisch anbietet.
+
+## M8 – Snapshot/Ziel schreibgeschützt einhängen (`restic mount` / FUSE, #552)
+
+Quelle: [verhalten/wiederherstellen.md](verhalten/wiederherstellen.md)
+
+- [ ] **AC-M8-552-real** – *Gegeben* ein TUXEDO OS / Plasma-System mit `fuse3`, *wenn* ein Snapshot über «Als Ordner einhängen…» eingehängt wird, *dann* (a) hängt `restic mount` das Ziel unter `$XDG_RUNTIME_DIR/kestic/mounts/<dest-id>` (`0700`) ein, (b) öffnet «Ordner öffnen» Dolphin direkt im Snapshot-Ordner (schreibgeschützt), und (c) räumt «Aushängen», «Kestic beenden…» bzw. das Abmelden der Plasma-Session den Mount sauber ohne verbleibende Locks ab.

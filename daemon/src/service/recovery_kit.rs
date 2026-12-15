@@ -139,6 +139,7 @@ impl KeyFlowSession {
             }
             check(&dest)?;
             guard.refuse_while_restoring(id)?;
+            guard.claims.refuse_while_mounted(id)?;
             guard.refuse_while_key_flow(id)?;
             guard.refuse_while_meta(&dest)?;
             let claim = guard.claim_destination(shared, &dest, false)?;

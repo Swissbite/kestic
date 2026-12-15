@@ -83,6 +83,7 @@ impl DaemonCore {
         let id = DestinationId::parse(dest_id)
             .map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
         self.refuse_while_restoring(&id)?;
+        self.claims.refuse_while_mounted(&id)?;
         self.refuse_while_key_flow(&id)?;
         self.refuse_while_destination_active(&id)?;
         let mut next = self.config.clone();
@@ -810,6 +811,7 @@ pub(crate) fn update_destination_password_unlocked(
             .cloned()
             .ok_or_else(|| KesticServiceErr::NotFound(dest_id.to_string()))?;
         guard.refuse_while_restoring(&id)?;
+        guard.claims.refuse_while_mounted(&id)?;
         guard.refuse_while_key_flow(&id)?;
         guard.refuse_while_meta(&dest)?;
         let claim = guard.claim_destination(shared, &dest, false)?;

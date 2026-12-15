@@ -75,6 +75,7 @@ pub fn run_daemon(config: &DaemonRunConfig) -> Result<DaemonOutcome, String> {
     super::restic_install::remove_install_leftovers(&core);
     // Likewise only the name-holding daemon looks at the key-flow files of an earlier one.
     super::recovery_kit::inspect_key_flow_files(&core);
+    super::restore::mount::cleanup_orphaned_mounts_on_startup(&core.lock_unpoisoned());
 
     eprintln!(
         "{}",
@@ -93,6 +94,7 @@ pub fn run_daemon(config: &DaemonRunConfig) -> Result<DaemonOutcome, String> {
     // background and publishes its result, which updates the open menu.
     let about_to_show_hook: Arc<dyn Fn() -> Option<KesticTrayState> + Send + Sync> =
         Arc::new(move || {
+            super::restore::mount::reap_dead_mounts(&core_for_about);
             trigger_background_availability_probe(Arc::clone(&core_for_about));
             Some(core_for_about.lock_unpoisoned().build_state_and_tray().1)
         });
@@ -245,6 +247,7 @@ fn run_daemon_event_loop(ctx: DaemonLoopContext<'_>) -> LoopExit {
 
         if state.last_sched_tick.elapsed() >= Duration::from_secs(1) {
             state.last_sched_tick = Instant::now();
+            super::restore::mount::reap_dead_mounts(core);
             prune_expired_offers_locked(core);
             if config.enable_scheduler {
                 tick_scheduler_async(core);
@@ -723,6 +726,27 @@ fn handle_tray_action(
             emit_show_window_requested(conn);
             emit_show_restore_requested(conn);
             spawn_gui_unless_live(core, config, gui_live, &GuiStart::Restore);
+        }
+        TrayAction::OpenMountedFolder(path) => {
+            std::thread::spawn(move || {
+                if let Ok(mut child) = std::process::Command::new("xdg-open")
+                    .arg(&path)
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .spawn()
+                {
+                    let _ = child.wait();
+                }
+            });
+        }
+        TrayAction::UnmountDestination(dest_id) => {
+            let shared = Arc::clone(core);
+            std::thread::spawn(move || {
+                if super::restore::mount::unmount_destination(&shared, &dest_id).is_err() {
+                    eprintln!("kestic-daemon: tray unmount for {dest_id} failed");
+                }
+            });
         }
         TrayAction::OpenAbout => {
             let gui_live = is_gui_live(core, conn);

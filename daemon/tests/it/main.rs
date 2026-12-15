@@ -130,6 +130,8 @@ mod m7_s573_gui_smoke;
 mod m8_s547_foreign_cleanup;
 mod m8_s547_gui_smoke;
 mod m8_s547_untagged_retention;
+mod m8_s552_mount;
+mod m8_s552_mount_gui_smoke;
 mod m8_s555_gui_smoke;
 mod m8_s556_gui_smoke;
 mod m8_s574_gui_smoke;

@@ -240,6 +240,7 @@ fn claim_for_adoption(
     }
     refuse_known(&guard, ids)?;
     guard.refuse_while_restoring(d_id)?;
+    guard.claims.refuse_while_mounted(d_id)?;
     guard.refuse_while_key_flow(d_id)?;
     guard.refuse_while_meta(&dest)?;
     let claim = guard.claim_exclusive_destination(shared, &dest, false)?;

@@ -41,6 +41,43 @@ fn progress_for(run: &Run, kind: RunKindCode) -> ActiveRunProgressDto {
 /// AC-M7-511-7 (b): `DestinationClaims` enforces the compatibility matrix across backup, restore,
 /// maintenance, meta/adopt, and key-flow claims.
 #[test]
+fn ac_m8_552_3_claims_shared_lock_and_busy() {
+    let clock = FakeClock::new(time::OffsetDateTime::UNIX_EPOCH);
+    let dest = sample_dest();
+    let backup = sample_backup(dest.id.clone());
+    let bid = backup.id.clone();
+    let mut claims = DestinationClaims::default();
+
+    claims.mounted_destinations.insert(dest.id.clone());
+    assert!(claims.has_active_mount(&dest.id));
+    assert!(claims.has_any_activity(&dest.id));
+    assert!(claims.has_any_active_work());
+
+    // Shared lock: concurrent backups and restores are allowed.
+    assert!(!claims.is_destination_busy(&dest.id));
+    assert!(!claims.has_exclusive_run(&dest.id));
+
+    // Exclusive operations are blocked while mounted.
+    assert!(claims.refuse_while_mounted(&dest.id).is_err());
+    let backup_run = Run::new_backup(&clock, &backup).expect("run");
+    let _cancel = claims.insert_active_run(
+        &backup_run,
+        Some(&bid),
+        "Docs",
+        progress_for(&backup_run, RunKindCode::Backup),
+    );
+    assert!(!claims.claim_exclusive_phase(backup_run.id(), &dest.id));
+    assert!(!claims.claim_meta_forget(backup_run.id(), &dest.id, false));
+
+    // Unmount clears busy/exclusive block.
+    claims.active_runs.clear();
+    claims.mounted_destinations.remove(&dest.id);
+    assert!(!claims.has_active_mount(&dest.id));
+    assert!(!claims.has_any_activity(&dest.id));
+    assert!(claims.refuse_while_mounted(&dest.id).is_ok());
+}
+
+#[test]
 fn ac_511_7_destination_claims_compatibility_matrix() {
     let clock = FakeClock::new(datetime!(2026-12-01 10:00 UTC));
     let dest = sample_dest();

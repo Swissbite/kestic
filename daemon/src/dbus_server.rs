@@ -113,6 +113,7 @@ impl KesticDbusV1Service {
 
     #[zbus(name = "GetState")]
     fn get_state(&self) -> Result<String, KesticDbusError> {
+        super::service::reap_dead_mounts(&self.core);
         let guard = self.core.lock_unpoisoned();
         let (state_dto, _) = guard.build_state_and_tray();
         to_json_arg(&state_dto)
@@ -211,6 +212,29 @@ impl KesticDbusV1Service {
     async fn start_restore(&self, request_json: &str) -> Result<String, KesticDbusError> {
         let req = request_json.to_string();
         self.blocking(move |core| start_restore_async(core, &req))
+            .await?
+            .map_err(KesticDbusError::from)
+    }
+
+    #[zbus(name = "MountDestination")]
+    async fn mount_destination(
+        &self,
+        destination_id: &str,
+        snapshot_id: &str,
+    ) -> Result<String, KesticDbusError> {
+        let dest = destination_id.to_string();
+        let snap = snapshot_id.to_string();
+        let dto = self
+            .blocking(move |core| super::service::mount_destination(core, &dest, &snap))
+            .await?
+            .map_err(KesticDbusError::from)?;
+        serde_json::to_string(&dto).map_err(|e| KesticDbusError::Internal(e.to_string()))
+    }
+
+    #[zbus(name = "UnmountDestination")]
+    async fn unmount_destination(&self, destination_id: &str) -> Result<(), KesticDbusError> {
+        let dest = destination_id.to_string();
+        self.blocking(move |core| super::service::unmount_destination(core, &dest))
             .await?
             .map_err(KesticDbusError::from)
     }

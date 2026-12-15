@@ -82,6 +82,11 @@ pub(crate) mod qobject {
         #[qproperty(QString, selected_run_log_path)]
         #[qproperty(QString, selected_run_backup_id)]
         #[qproperty(QString, last_action_error)]
+        #[qproperty(i32, active_mount_count)]
+        #[qproperty(QString, active_mounts_json)]
+        #[qproperty(bool, mount_busy)]
+        #[qproperty(QString, mount_error_text)]
+        #[qproperty(bool, mount_just_succeeded)]
         #[qproperty(bool, show_about_on_start)]
         #[qproperty(bool, show_restore_on_start)]
         #[qproperty(QString, show_run_on_start)]
@@ -943,6 +948,22 @@ pub(crate) mod qobject {
         fn confirm_quit(self: Pin<&mut KesticApp>) -> i32;
 
         #[qinvokable]
+        #[cxx_name = "mountDestination"]
+        fn mount_destination(
+            self: Pin<&mut KesticApp>,
+            destination_id: &QString,
+            snapshot_id: &QString,
+        );
+
+        #[qinvokable]
+        #[cxx_name = "unmountDestination"]
+        fn unmount_destination(self: Pin<&mut KesticApp>, destination_id: &QString);
+
+        #[qinvokable]
+        #[cxx_name = "clearMountFeedback"]
+        fn clear_mount_feedback(self: Pin<&mut KesticApp>);
+
+        #[qinvokable]
         #[cxx_name = "homeDir"]
         fn home_dir(self: &KesticApp) -> QString;
 
@@ -1348,6 +1369,11 @@ pub struct KesticAppRust {
     selected_run_log_path: QString,
     selected_run_backup_id: QString,
     last_action_error: QString,
+    active_mount_count: i32,
+    active_mounts_json: QString,
+    mount_busy: bool,
+    mount_error_text: QString,
+    mount_just_succeeded: bool,
     show_about_on_start: bool,
     show_restore_on_start: bool,
     show_run_on_start: QString,

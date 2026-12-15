@@ -225,11 +225,12 @@ impl DaemonCore {
         if self.meta.recheck_due.contains(&key) {
             return Some(MetaWork::Recheck);
         }
-        let alone = !self
-            .claims
-            .active_runs
-            .values()
-            .any(|e| e.run.destination_id() == &dest.id);
+        let alone = !self.claims.has_active_mount(&dest.id)
+            && !self
+                .claims
+                .active_runs
+                .values()
+                .any(|e| e.run.destination_id() == &dest.id);
         (self.meta.forget_due.contains(&key) && alone).then_some(MetaWork::Forget)
     }
 }

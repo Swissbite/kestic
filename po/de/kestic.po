@@ -6816,3 +6816,27 @@ msgstr "Dieses Backup läuft seltener als stündlich. Stündliche Regeln wirken 
 #: gui/src/backup/BackupScheduleEditPage.qml
 msgid "Hourly retention rules are set for this backup. With this schedule, they act like daily ones."
 msgstr "Für dieses Backup sind stündliche Aufbewahrungsregeln aktiv. Mit diesem Zeitplan wirken sie wie tägliche."
+
+#: i18n/src/messages.rs
+msgid "Mounting as a folder is not available. FUSE (fusermount or /dev/fuse) is missing or cannot be used."
+msgstr "Als Ordner einhängen ist nicht verfügbar. FUSE (fusermount oder /dev/fuse) fehlt oder ist nicht nutzbar."
+
+#: daemon/src/tray.rs
+msgid "Open Mounted Folder (%1)"
+msgstr "Eingehängten Ordner öffnen (%1)"
+
+#: daemon/src/tray.rs
+msgid "Unmount (%1)"
+msgstr "Aushängen (%1)"
+
+#: gui/src/ui_texts.rs
+msgid "Mount as Folder…"
+msgstr "Als Ordner einhängen…"
+
+#: gui/src/restore/ActiveMountBanner.qml
+msgid "Mounted read-only: %1 (%2)"
+msgstr "Schreibgeschützt eingehängt: %1 (%2)"
+
+#: gui/src/restore/ActiveMountBanner.qml
+msgid "Unmount"
+msgstr "Aushängen"

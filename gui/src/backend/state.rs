@@ -246,6 +246,8 @@ impl qobject::KesticApp {
         self.as_mut().set_notif_on_restic_update(false);
         self.as_mut().set_restic_offer_switch(false);
         self.as_mut().set_restic_offer_remove(false);
+        self.as_mut().apply_active_mounts(&[]);
+        self.as_mut().set_mount_just_succeeded(false);
         self.as_mut().update_restic_offer();
         self.as_mut().models_updated();
     }
@@ -270,6 +272,19 @@ impl qobject::KesticApp {
     /// Hands `announcement` to the screen reader.
     pub(super) fn announce(self: Pin<&mut Self>, announcement: &Announcement) {
         self.announcement_requested(QString::from(&announcement.message), announcement.assertive);
+    }
+
+    fn apply_active_mounts(
+        mut self: Pin<&mut Self>,
+        mounts: &[kestic_daemon::dbus_api::ActiveMountDto],
+    ) {
+        self.as_mut()
+            .set_active_mount_count(i32::try_from(mounts.len()).unwrap_or(i32::MAX));
+        let json = serde_json::to_string(mounts).unwrap_or_else(|_| "[]".to_string());
+        self.as_mut().set_active_mounts_json(QString::from(&json));
+        if mounts.is_empty() {
+            self.as_mut().set_mount_just_succeeded(false);
+        }
     }
 
     pub(super) fn apply_cached_state(mut self: Pin<&mut Self>) {
@@ -300,6 +315,7 @@ impl qobject::KesticApp {
 
         let now = daemon_now(&state);
         self.as_mut().set_has_config_file(state.has_config_file);
+        self.as_mut().apply_active_mounts(&state.active_mounts);
         self.as_mut().set_expert_mode(state.config.expert_mode);
         self.as_mut()
             .set_daemon_version(QString::from(&state.daemon_version));

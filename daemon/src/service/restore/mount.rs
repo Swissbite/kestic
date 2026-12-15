@@ -1,0 +1,530 @@
+// SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Read-only FUSE mounting via `restic mount` (`MountDestination` / `UnmountDestination`).
+
+use crate::dbus_api::{ActiveMountDto, MountDestinationResultDto};
+use crate::service::error::KesticServiceErr;
+use crate::service::state::{DaemonCore, resolve_restic_recording_probe};
+use kestic_core::model::{BackupId, DestinationId};
+use kestic_core::restic::ResticFailureKind;
+use kestic_core::restore::mount::{
+    MountError, MountedHandle, build_mount_command_spec, cleanup_orphaned_mountpoints,
+    ensure_mount_point, resolve_open_path,
+};
+use kestic_core::sync::LockUnpoisoned;
+use std::path::PathBuf;
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
+
+/// Active FUSE mount held by the daemon.
+pub(in crate::service) struct ActiveMountEntry {
+    pub(in crate::service) destination_id: DestinationId,
+    pub(in crate::service) destination_name: String,
+    pub(in crate::service) mount_point: PathBuf,
+    pub(in crate::service) open_path: PathBuf,
+    pub(in crate::service) snapshot_id: Option<String>,
+    pub(in crate::service) snapshot_short_id: Option<String>,
+    pub(in crate::service) backup_id: Option<BackupId>,
+    pub(in crate::service) backup_name: Option<String>,
+    pub(in crate::service) mounted_at_unix: i64,
+    pub(in crate::service) handle: Box<dyn MountedHandle>,
+}
+
+impl ActiveMountEntry {
+    pub(in crate::service) fn to_dto(&self) -> ActiveMountDto {
+        ActiveMountDto {
+            destination_id: self.destination_id.to_string(),
+            destination_name: self.destination_name.clone(),
+            mount_point: self.mount_point.to_string_lossy().into_owned(),
+            open_path: self.open_path.to_string_lossy().into_owned(),
+            snapshot_id: self.snapshot_id.clone(),
+            snapshot_short_id: self.snapshot_short_id.clone(),
+            backup_id: self.backup_id.as_ref().map(ToString::to_string),
+            backup_name: self.backup_name.clone(),
+            mounted_at_unix: self.mounted_at_unix,
+        }
+    }
+}
+
+struct MountingGuard {
+    shared: Arc<Mutex<DaemonCore>>,
+    dest_id: DestinationId,
+    active: bool,
+}
+
+impl MountingGuard {
+    fn new(shared: Arc<Mutex<DaemonCore>>, dest_id: DestinationId) -> Self {
+        Self {
+            shared,
+            dest_id,
+            active: true,
+        }
+    }
+
+    fn disarm(&mut self) {
+        self.active = false;
+    }
+}
+
+impl Drop for MountingGuard {
+    fn drop(&mut self) {
+        if self.active {
+            let mut guard = self.shared.lock_unpoisoned();
+            guard.claims.mounting_destinations.remove(&self.dest_id);
+        }
+    }
+}
+
+fn validate_snapshot_id(raw: &str) -> Result<Option<String>, KesticServiceErr> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    if trimmed.len() < 8 || trimmed.len() > 64 || !trimmed.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(KesticServiceErr::InvalidInput(format!(
+            "invalid snapshot id '{trimmed}'"
+        )));
+    }
+    Ok(Some(trimmed.to_ascii_lowercase()))
+}
+
+fn map_mount_error(err: MountError) -> KesticServiceErr {
+    match err {
+        MountError::FuseUnavailable(msg) => KesticServiceErr::FuseUnavailable(msg),
+        MountError::SecretStoreLocked(msg) => KesticServiceErr::SecretStoreLocked(msg),
+        MountError::RuntimeDirUnusable(msg) | MountError::InvalidInput(msg) => {
+            KesticServiceErr::InvalidInput(msg)
+        }
+        MountError::ResticFailed { kind, detail } => match kind {
+            ResticFailureKind::WrongPassword => KesticServiceErr::WrongPassword(detail),
+            ResticFailureKind::BackendAuthFailed => KesticServiceErr::AuthFailed(detail),
+            ResticFailureKind::DestinationUnreachable
+            | ResticFailureKind::DnsResolutionFailed
+            | ResticFailureKind::CertificateUntrusted
+            | ResticFailureKind::RepositoryMissing => {
+                KesticServiceErr::DestinationUnreachable(detail)
+            }
+            ResticFailureKind::RepositoryLocked => KesticServiceErr::AlreadyRunning(detail),
+            ResticFailureKind::HostKeyUnknown => KesticServiceErr::HostKeyUnknown(detail),
+            ResticFailureKind::HostKeyChanged => KesticServiceErr::HostKeyChanged(detail),
+            _ => KesticServiceErr::Internal(detail),
+        },
+        MountError::Io(msg) => KesticServiceErr::Internal(msg),
+    }
+}
+
+fn try_reuse_or_clear_stale_mount(
+    shared: &Arc<Mutex<DaemonCore>>,
+    dest_id: &DestinationId,
+    snapshot_id: &Option<String>,
+) -> Result<Option<MountDestinationResultDto>, KesticServiceErr> {
+    let alive_mount: Option<(PathBuf, MountingGuard)> = {
+        let mut guard = shared.lock_unpoisoned();
+        if let Some(mp) = guard
+            .active_mounts
+            .get_mut(dest_id)
+            .and_then(|e| e.handle.is_alive().then(|| e.mount_point.clone()))
+        {
+            if guard.claims.mounting_destinations.contains(dest_id) {
+                return Err(KesticServiceErr::AlreadyRunning(format!(
+                    "destination {dest_id} is currently mounting or unmounting"
+                )));
+            }
+            guard.claims.mounting_destinations.insert(dest_id.clone());
+            Some((mp, MountingGuard::new(shared.clone(), dest_id.clone())))
+        } else {
+            None
+        }
+    };
+    if let Some((mount_point, mut reuse_guard)) = alive_mount {
+        // Resolve FUSE path outside DaemonCore mutex so slow FUSE never stalls the daemon.
+        let open_path = resolve_open_path(&mount_point, snapshot_id.as_deref());
+        let mut guard = shared.lock_unpoisoned();
+        guard.claims.mounting_destinations.remove(dest_id);
+        reuse_guard.disarm();
+        if let Some(existing) = guard.active_mounts.get_mut(dest_id) {
+            existing.open_path = open_path.clone();
+            existing.snapshot_short_id = snapshot_id
+                .as_deref()
+                .map(|id| id.chars().take(8).collect());
+            existing.snapshot_id = snapshot_id.clone();
+            let result = MountDestinationResultDto {
+                destination_id: dest_id.to_string(),
+                mount_point: existing.mount_point.to_string_lossy().into_owned(),
+                open_path: open_path.to_string_lossy().into_owned(),
+            };
+            let publication = guard.state_publication();
+            drop(guard);
+            publication.publish();
+            return Ok(Some(result));
+        }
+    }
+
+    let stale_entry: Option<(ActiveMountEntry, MountingGuard)> = {
+        let mut guard = shared.lock_unpoisoned();
+        if guard
+            .active_mounts
+            .get_mut(dest_id)
+            .is_some_and(|e| !e.handle.is_alive())
+        {
+            if guard.claims.mounting_destinations.contains(dest_id) {
+                return Err(KesticServiceErr::AlreadyRunning(format!(
+                    "destination {dest_id} is busy"
+                )));
+            }
+            guard.claims.mounting_destinations.insert(dest_id.clone());
+            guard.claims.mounted_destinations.remove(dest_id);
+            guard
+                .active_mounts
+                .remove(dest_id)
+                .map(|entry| (entry, MountingGuard::new(shared.clone(), dest_id.clone())))
+        } else {
+            None
+        }
+    };
+    if let Some((mut dead, mut stale_guard)) = stale_entry {
+        let unmount_res = dead.handle.unmount();
+        let publication = {
+            let mut guard = shared.lock_unpoisoned();
+            if let Err(err) = unmount_res {
+                if !guard.shutdown_flag.load(Ordering::Acquire) {
+                    guard.claims.mounting_destinations.remove(dest_id);
+                    stale_guard.disarm();
+                    guard.claims.mounted_destinations.insert(dest_id.clone());
+                    guard.active_mounts.insert(dest_id.clone(), dead);
+                } else {
+                    // Keep mounting_destinations held until unmount_for_shutdown() completes so
+                    // daemon shutdown does not exit before lazy -uz cleanup runs.
+                    drop(guard);
+                    let _ = dead.handle.unmount_for_shutdown();
+                    shared
+                        .lock_unpoisoned()
+                        .claims
+                        .mounting_destinations
+                        .remove(dest_id);
+                    stale_guard.disarm();
+                }
+                return Err(map_mount_error(err));
+            }
+            guard.claims.mounting_destinations.remove(dest_id);
+            stale_guard.disarm();
+            guard.state_publication()
+        };
+        publication.publish();
+    }
+    Ok(None)
+}
+
+/// Mounts a destination repository read-only via `restic mount` and returns the mountpoint and
+/// folder path to open.
+pub(crate) fn mount_destination(
+    shared: &Arc<Mutex<DaemonCore>>,
+    dest_id_raw: &str,
+    snapshot_id_raw: &str,
+) -> Result<MountDestinationResultDto, KesticServiceErr> {
+    let dest_id = DestinationId::parse(dest_id_raw)
+        .map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
+    let snapshot_id = validate_snapshot_id(snapshot_id_raw)?;
+
+    if let Some(reused) = try_reuse_or_clear_stale_mount(shared, &dest_id, &snapshot_id)? {
+        return Ok(reused);
+    }
+
+    let (dest, deps, runtime_dir, driver, secret_store, clock, shutdown_flag) = {
+        let mut guard = shared.lock_unpoisoned();
+        if guard.shutdown_flag.load(Ordering::Acquire) {
+            return Err(KesticServiceErr::Internal("daemon is stopping".to_string()));
+        }
+        let dest = guard
+            .config
+            .destination(&dest_id)
+            .cloned()
+            .ok_or_else(|| KesticServiceErr::NotFound(dest_id_raw.to_string()))?;
+
+        if guard.claims.has_active_mount(&dest_id)
+            || guard.claims.has_exclusive_run(&dest_id)
+            || guard.claims.has_active_meta(&dest_id)
+            || guard.claims.claiming_destinations.contains(&dest_id)
+            || guard.claims.key_flow_destinations.contains(&dest_id)
+        {
+            return Err(KesticServiceErr::AlreadyRunning(format!(
+                "destination {dest_id} is busy"
+            )));
+        }
+
+        let driver = guard.mount_driver.clone();
+        driver.check_fuse_available().map_err(map_mount_error)?;
+        let deps = guard.restic_deps();
+        guard.claims.mounting_destinations.insert(dest_id.clone());
+        (
+            dest,
+            deps,
+            guard.runtime_dir.clone(),
+            driver,
+            guard.secret_store.clone(),
+            guard.clock.clone(),
+            guard.shutdown_flag.clone(),
+        )
+    };
+
+    let mut mounting_guard = MountingGuard::new(shared.clone(), dest_id.clone());
+    let mount_point =
+        ensure_mount_point(runtime_dir.as_deref(), &dest_id).map_err(map_mount_error)?;
+    let resolved = resolve_restic_recording_probe(shared, &deps)?;
+    let spec = build_mount_command_spec(
+        &resolved,
+        &deps.kestic_binary,
+        &dest,
+        &mount_point,
+        deps.ssh_config.as_deref(),
+    );
+    let mut handle = driver
+        .start_mount(
+            &spec,
+            &dest,
+            secret_store.as_ref(),
+            &mount_point,
+            &shutdown_flag,
+        )
+        .map_err(map_mount_error)?;
+    let open_path = resolve_open_path(&mount_point, snapshot_id.as_deref());
+
+    let shutting_down = {
+        let guard = shared.lock_unpoisoned();
+        guard.shutdown_flag.load(Ordering::Acquire)
+    };
+    if shutting_down {
+        let _ = handle.unmount_for_shutdown();
+        shared
+            .lock_unpoisoned()
+            .claims
+            .mounting_destinations
+            .remove(&dest_id);
+        mounting_guard.disarm();
+        return Err(KesticServiceErr::Internal("daemon is stopping".to_string()));
+    }
+
+    let (result, publication) = {
+        let mut guard = shared.lock_unpoisoned();
+        if guard.shutdown_flag.load(Ordering::Acquire) {
+            drop(guard);
+            let _ = handle.unmount_for_shutdown();
+            shared
+                .lock_unpoisoned()
+                .claims
+                .mounting_destinations
+                .remove(&dest_id);
+            mounting_guard.disarm();
+            return Err(KesticServiceErr::Internal("daemon is stopping".to_string()));
+        }
+        guard.claims.mounting_destinations.remove(&dest_id);
+        mounting_guard.disarm();
+
+        let snapshot_short_id = snapshot_id
+            .as_deref()
+            .map(|id| id.chars().take(8).collect());
+        let entry = ActiveMountEntry {
+            destination_id: dest_id.clone(),
+            destination_name: dest.name.clone(),
+            mount_point: mount_point.to_path_buf(),
+            open_path: open_path.clone(),
+            snapshot_id,
+            snapshot_short_id,
+            backup_id: None,
+            backup_name: None,
+            mounted_at_unix: clock.now_utc().unix_timestamp(),
+            handle,
+        };
+        guard.active_mounts.insert(dest_id.clone(), entry);
+        guard.claims.mounted_destinations.insert(dest_id);
+
+        let dto = MountDestinationResultDto {
+            destination_id: dest.id.to_string(),
+            mount_point: mount_point.to_string_lossy().into_owned(),
+            open_path: open_path.to_string_lossy().into_owned(),
+        };
+        (dto, guard.state_publication())
+    };
+
+    publication.publish();
+    Ok(result)
+}
+
+/// Unmounts an active FUSE mount for `dest_id_raw`.
+pub(crate) fn unmount_destination(
+    shared: &Arc<Mutex<DaemonCore>>,
+    dest_id_raw: &str,
+) -> Result<(), KesticServiceErr> {
+    let dest_id = DestinationId::parse(dest_id_raw)
+        .map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
+
+    let mut entry = {
+        let mut guard = shared.lock_unpoisoned();
+        if guard.claims.mounting_destinations.contains(&dest_id) {
+            return Err(KesticServiceErr::AlreadyRunning(format!(
+                "destination {dest_id} is currently mounting or unmounting"
+            )));
+        }
+        let Some(entry) = guard.active_mounts.remove(&dest_id) else {
+            if guard.config.destination(&dest_id).is_none() {
+                return Err(KesticServiceErr::NotFound(dest_id_raw.to_string()));
+            }
+            return Ok(());
+        };
+        guard.claims.mounting_destinations.insert(dest_id.clone());
+        entry
+    };
+
+    let mut mounting_guard = MountingGuard::new(shared.clone(), dest_id.clone());
+    let unmount_res = entry.handle.unmount();
+
+    let publication = {
+        let mut guard = shared.lock_unpoisoned();
+        if let Err(err) = unmount_res {
+            if !guard.shutdown_flag.load(Ordering::Acquire) {
+                guard.claims.mounting_destinations.remove(&dest_id);
+                mounting_guard.disarm();
+                guard.active_mounts.insert(dest_id, entry);
+            } else {
+                drop(guard);
+                let _ = entry.handle.unmount_for_shutdown();
+                shared
+                    .lock_unpoisoned()
+                    .claims
+                    .mounting_destinations
+                    .remove(&dest_id);
+                mounting_guard.disarm();
+            }
+            return Err(map_mount_error(err));
+        }
+        guard.claims.mounting_destinations.remove(&dest_id);
+        mounting_guard.disarm();
+        guard.claims.mounted_destinations.remove(&dest_id);
+        guard.state_publication()
+    };
+
+    publication.publish();
+    Ok(())
+}
+
+/// Removes any dead mount entries (`!handle.is_alive()`), unmounts them, and publishes state.
+pub(crate) fn reap_dead_mounts(shared: &Arc<Mutex<DaemonCore>>) {
+    let dead: Vec<(DestinationId, ActiveMountEntry, MountingGuard)> = {
+        let mut guard = shared.lock_unpoisoned();
+        let core = &mut *guard;
+        let dead_ids: Vec<DestinationId> = core
+            .active_mounts
+            .iter_mut()
+            .filter_map(|(id, entry)| {
+                (!core.claims.mounting_destinations.contains(id) && !entry.handle.is_alive())
+                    .then(|| id.clone())
+            })
+            .collect();
+        if dead_ids.is_empty() {
+            return;
+        }
+        let mut removed = Vec::with_capacity(dead_ids.len());
+        for id in dead_ids {
+            if let Some(entry) = guard.active_mounts.remove(&id) {
+                guard.claims.mounting_destinations.insert(id.clone());
+                removed.push((id.clone(), entry, MountingGuard::new(shared.clone(), id)));
+            }
+        }
+        removed
+    };
+    let mut any_reaped = false;
+    for (id, mut entry, mut reap_guard) in dead {
+        let already_stopping = shared
+            .lock_unpoisoned()
+            .shutdown_flag
+            .load(Ordering::Acquire);
+        let res = if already_stopping {
+            entry.handle.unmount_for_shutdown()
+        } else {
+            entry.handle.unmount()
+        };
+        let mut guard = shared.lock_unpoisoned();
+        if res.is_err() {
+            if !guard.shutdown_flag.load(Ordering::Acquire) {
+                guard.claims.mounting_destinations.remove(&id);
+                reap_guard.disarm();
+                guard.active_mounts.insert(id.clone(), entry);
+                guard.claims.mounted_destinations.insert(id);
+            } else {
+                guard.claims.mounted_destinations.remove(&id);
+                if !already_stopping {
+                    drop(guard);
+                    let _ = entry.handle.unmount_for_shutdown();
+                    shared
+                        .lock_unpoisoned()
+                        .claims
+                        .mounting_destinations
+                        .remove(&id);
+                } else {
+                    guard.claims.mounting_destinations.remove(&id);
+                }
+                reap_guard.disarm();
+                any_reaped = true;
+            }
+        } else {
+            guard.claims.mounting_destinations.remove(&id);
+            reap_guard.disarm();
+            guard.claims.mounted_destinations.remove(&id);
+            any_reaped = true;
+        }
+    }
+    if any_reaped {
+        let publication = shared.lock_unpoisoned().state_publication();
+        publication.publish();
+    }
+}
+
+/// Unmounts all active FUSE mounts during daemon shutdown.
+pub(in crate::service) fn unmount_all_on_shutdown(shared: &Arc<Mutex<DaemonCore>>) {
+    let entries: Vec<ActiveMountEntry> = {
+        let mut guard = shared.lock_unpoisoned();
+        guard.claims.mounted_destinations.clear();
+        guard
+            .active_mounts
+            .drain()
+            .map(|(_, entry)| entry)
+            .collect()
+    };
+    for mut entry in entries {
+        let _ = entry.handle.unmount_for_shutdown();
+    }
+}
+
+/// Removes empty, unmounted orphaned directories under `$XDG_RUNTIME_DIR/kestic/mounts/` at
+/// daemon startup.
+pub(in crate::service) fn cleanup_orphaned_mounts_on_startup(core: &DaemonCore) {
+    let mountinfo = core.mount_inspector.read_mountinfo().unwrap_or_default();
+    let _ = cleanup_orphaned_mountpoints(core.runtime_dir.as_deref(), &mountinfo);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ac_m8_552_2_map_mount_error_maps_certificate_and_missing_repo_to_unreachable() {
+        let cert_err = map_mount_error(MountError::ResticFailed {
+            kind: ResticFailureKind::CertificateUntrusted,
+            detail: "x509 unknown authority".to_string(),
+        });
+        assert!(matches!(
+            cert_err,
+            KesticServiceErr::DestinationUnreachable(_)
+        ));
+
+        let missing_err = map_mount_error(MountError::ResticFailed {
+            kind: ResticFailureKind::RepositoryMissing,
+            detail: "repository does not exist".to_string(),
+        });
+        assert!(matches!(
+            missing_err,
+            KesticServiceErr::DestinationUnreachable(_)
+        ));
+    }
+}

@@ -414,6 +414,8 @@ code_enum! {
         InvalidPassword => "InvalidPassword",
         /// A write operation was refused because the destination is read-only.
         ReadOnlyDestination => "ReadOnlyDestination",
+        /// FUSE (`fusermount3` or `/dev/fuse`) is missing or unusable.
+        FuseUnavailable => "FuseUnavailable",
         Internal => "Internal",
         /// No D-Bus error name: the daemon could not be reached (transport error, set by the GUI).
         DaemonUnreachable => "DaemonUnreachable",

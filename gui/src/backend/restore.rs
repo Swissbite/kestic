@@ -461,6 +461,142 @@ impl qobject::KesticApp {
                 .backup_snapshot_preview_updated(cxx_qt_lib::QString::from(&id));
         }
     }
+
+    pub fn mount_destination(
+        mut self: Pin<&mut Self>,
+        destination_id: &cxx_qt_lib::QString,
+        snapshot_id: &cxx_qt_lib::QString,
+    ) {
+        let dest = destination_id.to_string();
+        let snap = snapshot_id.to_string();
+        if dest.is_empty() {
+            return;
+        }
+        let dest_name = {
+            let guard = super::shared_state().lock_unpoisoned();
+            guard
+                .state
+                .as_ref()
+                .and_then(|s| {
+                    s.destinations
+                        .iter()
+                        .find(|d| d.destination.id.as_str() == dest)
+                        .map(|d| d.destination.name.clone())
+                })
+                .unwrap_or_default()
+        };
+        self.as_mut().set_mount_busy(true);
+        self.as_mut()
+            .set_mount_error_text(cxx_qt_lib::QString::from(""));
+        self.as_mut().call_daemon(
+            Lane::Alone,
+            move |client| {
+                client
+                    .mount_destination(&dest, &snap)
+                    .map_err(|e| crate::i18n::tr(&e.code().message()))
+            },
+            move |mut app, res| {
+                app.as_mut().set_mount_busy(false);
+                match res {
+                    Ok(Ok(dto)) => {
+                        let mut mounts = {
+                            let guard = super::shared_state().lock_unpoisoned();
+                            guard
+                                .state
+                                .as_ref()
+                                .map_or_default(|s| s.active_mounts.clone())
+                        };
+                        if let Some(existing) = mounts
+                            .iter_mut()
+                            .find(|m| m.destination_id == dto.destination_id)
+                        {
+                            existing.mount_point = dto.mount_point.clone();
+                            existing.open_path = dto.open_path.clone();
+                        } else {
+                            mounts.push(kestic_daemon::dbus_api::ActiveMountDto {
+                                destination_id: dto.destination_id,
+                                destination_name: dest_name,
+                                mount_point: dto.mount_point,
+                                open_path: dto.open_path,
+                                snapshot_id: None,
+                                snapshot_short_id: None,
+                                backup_id: None,
+                                backup_name: None,
+                                mounted_at_unix: 0,
+                            });
+                        }
+                        app.as_mut().set_active_mount_count(
+                            i32::try_from(mounts.len()).unwrap_or(i32::MAX),
+                        );
+                        let json =
+                            serde_json::to_string(&mounts).unwrap_or_else(|_| "[]".to_string());
+                        app.as_mut()
+                            .set_active_mounts_json(cxx_qt_lib::QString::from(&json));
+                        app.as_mut()
+                            .set_mount_error_text(cxx_qt_lib::QString::from(""));
+                        app.as_mut().set_mount_just_succeeded(true);
+                    }
+                    Ok(Err(msg)) | Err(msg) => {
+                        app.as_mut()
+                            .set_mount_error_text(cxx_qt_lib::QString::from(&msg));
+                        app.as_mut().set_mount_just_succeeded(false);
+                    }
+                }
+            },
+        );
+    }
+
+    pub fn unmount_destination(mut self: Pin<&mut Self>, destination_id: &cxx_qt_lib::QString) {
+        let dest = destination_id.to_string();
+        if dest.is_empty() {
+            return;
+        }
+        let dest_for_cb = dest.clone();
+        self.as_mut().set_mount_busy(true);
+        self.as_mut().call_daemon(
+            Lane::Alone,
+            move |client| {
+                client
+                    .unmount_destination(&dest)
+                    .map_err(|e| crate::i18n::tr(&e.code().message()))
+            },
+            move |mut app, res| {
+                app.as_mut().set_mount_busy(false);
+                match res {
+                    Ok(Ok(())) => {
+                        let mut mounts = {
+                            let guard = super::shared_state().lock_unpoisoned();
+                            guard
+                                .state
+                                .as_ref()
+                                .map_or_default(|s| s.active_mounts.clone())
+                        };
+                        mounts.retain(|m| m.destination_id != dest_for_cb);
+                        app.as_mut().set_active_mount_count(
+                            i32::try_from(mounts.len()).unwrap_or(i32::MAX),
+                        );
+                        let json =
+                            serde_json::to_string(&mounts).unwrap_or_else(|_| "[]".to_string());
+                        app.as_mut()
+                            .set_active_mounts_json(cxx_qt_lib::QString::from(&json));
+                        app.as_mut()
+                            .set_mount_error_text(cxx_qt_lib::QString::from(""));
+                        app.as_mut().set_mount_just_succeeded(false);
+                    }
+                    Ok(Err(msg)) | Err(msg) => {
+                        app.as_mut()
+                            .set_mount_error_text(cxx_qt_lib::QString::from(&msg));
+                    }
+                }
+            },
+        );
+    }
+
+    pub fn clear_mount_feedback(mut self: Pin<&mut Self>) {
+        self.as_mut()
+            .set_mount_error_text(cxx_qt_lib::QString::from(""));
+        self.as_mut().set_mount_just_succeeded(false);
+    }
 }
 
 /// Outcome of the last snapshot list load: the backup ID, error text (code text or raw detail),

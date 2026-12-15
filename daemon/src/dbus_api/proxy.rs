@@ -49,6 +49,8 @@ pub trait Kestic1 {
         preview_id: &str,
     ) -> zbus::Result<String>;
     fn start_restore(&self, request_json: &str) -> zbus::Result<String>;
+    fn mount_destination(&self, destination_id: &str, snapshot_id: &str) -> zbus::Result<String>;
+    fn unmount_destination(&self, destination_id: &str) -> zbus::Result<()>;
     fn get_snapshot_query_status(&self, query_id: &str, page_json: &str) -> zbus::Result<String>;
     fn cancel_snapshot_query(&self, query_id: &str) -> zbus::Result<()>;
     fn test_destination_connection(

@@ -238,3 +238,9 @@ Gerüst; wächst je Meilenstein, vollständig in M6-S11. Unbekannte Exit-Codes g
 | Snapshot fehlt im Ziel (`no matching ID found` / `failed to load snapshot …`) | `Fehler` | «Der Snapshot existiert am Ziel nicht mehr» (`snapshot_missing`) | «The snapshot no longer exists at the destination» (`snapshot_missing`) | – |
 
 Texte DE/EN und alle weiteren Fälle (DNS, Auth am Backend, Timeout) ergänzt die jeweilige Story; Abschluss M6-S11.
+
+## Schreibgeschütztes Einhängen (`restic mount`, #552)
+
+- **Aufruf:** `restic mount <mount_point>` mit Standard-Shared-Lock (kein `--no-lock`, ausser `--no-lock` bei `read_only = true`), Passwort über `RESTIC_PASSWORD_COMMAND` bzw. geschützte Backend-Umgebung (NFR-02).
+- **Einhängepunkt:** Benutzerprivates Verzeichnis `$XDG_RUNTIME_DIR/kestic/mounts/<dest-id>` mit Rechten `0700` (ohne `/tmp`-Rückfall).
+- **Aushängen:** `SIGINT`/`SIGTERM` an `restic mount` mit `fusermount -u`-Rückfall (und `-uz` beim Daemon-Ende); anschliessend wird das leere Verzeichnis entfernt (auch beim Daemon-Ende / Abmelden sowie für verwaiste leere Verzeichnisse beim Daemon-Start).

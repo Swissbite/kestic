@@ -222,7 +222,7 @@ Verbindliche Ablage neuer und aufgeteilter Module √ºber alle Meilensteine. Begr√
 | `keys` | `files`, `flow`, `flow_ops`, `flow_types`, `list`, `password`, `recovery_kit`, `runner`, `secret_text`, `write_refusal` |
 | `process` | `bounded_command`, `child_guard`, `child_registry`, `hardening`, `pipe`, `watchdog` |
 | `restic` | `classify`, `command`, `command_kinds`, `exec`, `gate`, `install`, `redaction`, `release` |
-| `restore` | `plan`, `preview`, `target` |
+| `restore` | `mount`, `plan`, `preview`, `target` |
 | `retention` | `form`, `policy`, `sim`, `timeline` |
 | `run` | `errors`, `history`, `log`, `model` |
 | `schedule` | `form`, `scheduler`, `types` |
@@ -232,7 +232,7 @@ Verbindliche Ablage neuer und aufgeteilter Module √ºber alle Meilensteine. Begr√
 | --- | --- |
 | `backup` | `previews`, `runner` |
 | `destination` | `availability`, `connect`, `host_keys`, `update` |
-| `restore` | `preview`, `runner`, `snapshot_queries`, `snapshots` |
+| `restore` | `mount`, `preview`, `runner`, `snapshot_queries`, `snapshots` |
 | `run` | `progress`, `supervision` |
 | `state` | `cache`, `claims`, `ephemeral`, `summary` |
 
