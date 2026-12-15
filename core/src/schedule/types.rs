@@ -231,6 +231,11 @@ impl Schedule {
         }
     }
 
+    /// Whether this schedule runs less often than once per hour.
+    pub fn is_less_than_hourly(&self) -> bool {
+        !matches!(self, Self::EveryNHours { interval_hours: 1 })
+    }
+
     pub fn validate(&self) -> Result<(), ModelError> {
         match self {
             Self::ManualOnly | Self::Daily { .. } | Self::Weekly { .. } => Ok(()),

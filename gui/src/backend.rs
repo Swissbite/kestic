@@ -1102,6 +1102,14 @@ pub(crate) mod qobject {
         ) -> QString;
 
         #[qinvokable]
+        #[cxx_name = "hourlyRuleMeetsSlowerSchedule"]
+        fn hourly_rule_meets_slower_schedule(
+            self: &KesticApp,
+            policy_json: &QString,
+            schedule_json: &QString,
+        ) -> bool;
+
+        #[qinvokable]
         #[cxx_name = "scheduleFormJson"]
         fn schedule_form_json(
             self: &KesticApp,
