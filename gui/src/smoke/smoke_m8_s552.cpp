@@ -23,103 +23,103 @@ int mount_checks(
     const QString& out_path,
     const QString& lang)
 {
-    CHECK(19701, wait_until([&] { return child_item(w, "overviewPage") != nullptr; }, 5000),
+    CHECK(24801, wait_until([&] { return child_item(w, "overviewPage") != nullptr; }, 5000),
           "overviewPage did not appear");
-    CHECK(19702, backend != nullptr, "appBackend missing");
+    CHECK(24802, backend != nullptr, "appBackend missing");
 
     // Switch to Snapshots tab; in wide mode with 1 backup it auto-opens RestoreSnapshotsPage,
     // while in narrow single-column mode we activate the first backup in restoreBackupsListView.
     QMetaObject::invokeMethod(w, "switchTab", Q_ARG(QVariant, 4));
     if (!wait_until([&] { return child_item(w, "restoreSnapshotsPage") != nullptr; }, 1500)) {
         QQuickItem* list = nullptr;
-        CHECK(19703, wait_until([&] {
+        CHECK(24803, wait_until([&] {
             list = child_item(w, "restoreBackupsListView");
             return list != nullptr && list->property("count").toInt() > 0;
         }, 5000), "restoreBackupsListView did not load");
         list->setProperty("currentIndex", 0);
         list->forceActiveFocus(Qt::TabFocusReason);
         send_key(w, Qt::Key_Return);
-        CHECK(19703, wait_until([&] {
+        CHECK(24823, wait_until([&] {
             return child_item(w, "restoreSnapshotsPage") != nullptr;
         }, 5000), "restoreSnapshotsPage did not appear in narrow mode");
     }
 
     // Trigger Mount as Folder… via restoreMountAction.
     QObject* mount_action = child_object(w, "restoreMountAction");
-    CHECK(19704, mount_action != nullptr, "restoreMountAction missing");
-    CHECK(19705, wait_until([&] { return mount_action->property("enabled").toBool(); }, 5000),
+    CHECK(24804, mount_action != nullptr, "restoreMountAction missing");
+    CHECK(24805, wait_until([&] { return mount_action->property("enabled").toBool(); }, 5000),
           "restoreMountAction remained disabled");
     QMetaObject::invokeMethod(mount_action, "trigger");
 
     // Active mount banner appears with literal destination name, Open Folder, Show Command, and Unmount.
     QQuickItem* banner = nullptr;
-    CHECK(19706, wait_until([&] {
+    CHECK(24806, wait_until([&] {
         banner = child_item(w, "activeMountBanner");
         return banner != nullptr && banner->property("visible").toBool()
             && backend->property("active_mount_count").toInt() == 1;
     }, 5000), "activeMountBanner did not appear");
-    CHECK(19715, banner->property("plainText").toString().contains("NAS <1> & Docs"),
+    CHECK(24815, banner->property("plainText").toString().contains("NAS <1> & Docs"),
           "activeMountBanner plainText missing literal destination name");
     QObject* open_folder = child_object(w, "activeMountOpenFolderAction");
-    CHECK(19716, open_folder != nullptr && open_folder->property("enabled").toBool(),
+    CHECK(24816, open_folder != nullptr && open_folder->property("enabled").toBool(),
           "activeMountOpenFolderAction missing or disabled");
 
     if (!out_path.isEmpty()) {
-        CHECK_RC(shot(w, out_path, 19714));
+        CHECK_RC(shot(w, out_path, 24814));
     }
 
     // Show Command displays exact restic mount call without --no-lock.
     QObject* show_cmd = child_object(w, "activeMountShowCommandAction");
-    CHECK(19707, show_cmd != nullptr, "activeMountShowCommandAction missing");
+    CHECK(24807, show_cmd != nullptr, "activeMountShowCommandAction missing");
     QMetaObject::invokeMethod(show_cmd, "trigger");
-    CHECK(19708, wait_until([&] {
+    CHECK(24808, wait_until([&] {
         auto* dlg = child_object(w, "showCommandDialog");
         return dlg != nullptr && dlg->property("visible").toBool();
     }, 5000), "showCommandDialog did not open");
     QObject* cmd_area = child_object(w, "showCommandTextArea");
-    CHECK(19709, cmd_area != nullptr, "showCommandTextArea missing");
+    CHECK(24809, cmd_area != nullptr, "showCommandTextArea missing");
     const QString cmd_text = cmd_area->property("text").toString();
-    CHECK(19710, cmd_text.contains("restic") && cmd_text.contains("mount") && !cmd_text.contains("--no-lock"),
+    CHECK(24810, cmd_text.contains("restic") && cmd_text.contains("mount") && !cmd_text.contains("--no-lock"),
           "unexpected mount command text");
 
     // Close ShowCommandDialog with Esc.
     send_key(w, Qt::Key_Escape);
-    CHECK(19711, wait_until([&] {
+    CHECK(24811, wait_until([&] {
         auto* dlg = child_object(w, "showCommandDialog");
         return dlg == nullptr || !dlg->property("visible").toBool();
     }, 5000), "showCommandDialog did not close");
 
     // Unmount via activeMountUnmountAction.
     QObject* unmount_action = child_object(w, "activeMountUnmountAction");
-    CHECK(19712, unmount_action != nullptr, "activeMountUnmountAction missing");
+    CHECK(24812, unmount_action != nullptr, "activeMountUnmountAction missing");
     QMetaObject::invokeMethod(unmount_action, "trigger");
-    CHECK(19713, wait_until([&] {
+    CHECK(24813, wait_until([&] {
         return backend->property("active_mount_count").toInt() == 0;
     }, 5000), "activeMountBanner did not clear after unmount");
 
     // AC-M8-552-5 (c): Trigger FuseUnavailable error, close banner, and re-trigger to verify binding survives close.
     const QString marker_path = qEnvironmentVariable("KESTIC_SMOKE_FUSE_FAIL_MARKER");
-    CHECK(19717, !marker_path.isEmpty(), "KESTIC_SMOKE_FUSE_FAIL_MARKER missing");
+    CHECK(24817, !marker_path.isEmpty(), "KESTIC_SMOKE_FUSE_FAIL_MARKER missing");
     {
         QFile marker(marker_path);
-        CHECK(19718, marker.open(QIODevice::WriteOnly), "failed to create fuse fail marker");
+        CHECK(24818, marker.open(QIODevice::WriteOnly), "failed to create fuse fail marker");
     }
     QMetaObject::invokeMethod(mount_action, "trigger");
     QQuickItem* err_banner = nullptr;
-    CHECK(19719, wait_until([&] {
+    CHECK(24819, wait_until([&] {
         err_banner = child_item(w, "mountErrorBanner");
         return err_banner != nullptr && err_banner->property("visible").toBool();
     }, 5000), "mountErrorBanner did not appear on FuseUnavailable");
-    CHECK(19720, err_banner->property("plainText").toString().contains("FUSE"),
+    CHECK(24820, err_banner->property("plainText").toString().contains("FUSE"),
           "mountErrorBanner did not mention FUSE");
 
     err_banner->setProperty("visible", false);
-    CHECK(19721, wait_until([&] {
+    CHECK(24821, wait_until([&] {
         return backend->property("mount_error_text").toString().isEmpty();
     }, 5000), "mountErrorBanner close did not clear mount_error_text");
 
     QMetaObject::invokeMethod(mount_action, "trigger");
-    CHECK(19722, wait_until([&] {
+    CHECK(24822, wait_until([&] {
         return err_banner->property("visible").toBool();
     }, 5000), "mountErrorBanner did not reappear after closing");
 
