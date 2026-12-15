@@ -159,3 +159,34 @@ fn ac_m5_07_5_removal_and_replacement_exclude_each_other() {
     assert_eq!(started_rx.recv_timeout(DONE), Ok(()));
     reader.join().expect("reader");
 }
+
+/// AC-M8-552-2: `replace_when_idle_for` ignores leases bound to a different binary (e.g. system
+/// `restic mount`) while still waiting on leases bound to the target binary or unbound leases.
+#[test]
+fn ac_m8_552_2_replace_when_idle_for_ignores_other_binaries() {
+    let gate: &'static ResticBinaryGate = Box::leak(Box::new(ResticBinaryGate::new()));
+    let app = Path::new("/data/kestic/restic");
+    let system = Path::new("/usr/bin/restic");
+
+    let system_lease = gate.read_for(system);
+    let replace = gate
+        .replace_when_idle_for(app, &|| false)
+        .expect("other binary must not block app-managed replacement");
+    drop(replace);
+
+    let app_lease = gate.read_for(app);
+    assert!(
+        gate.replace_when_idle_for(app, &|| true).is_none(),
+        "cancelled replace must stop waiting when target binary is in use"
+    );
+    let (sender, receiver) = mpsc::channel();
+    let replacer = thread::spawn(move || {
+        let lease = gate.replace_when_idle_for(app, &|| false);
+        sender.send(lease.is_some()).expect("send");
+    });
+    assert!(receiver.recv_timeout(BLOCKED).is_err());
+    drop(app_lease);
+    assert_eq!(receiver.recv_timeout(DONE), Ok(true));
+    replacer.join().expect("replacer");
+    drop(system_lease);
+}

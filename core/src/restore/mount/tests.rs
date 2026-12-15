@@ -122,6 +122,17 @@ fn ac_m8_552_1_mount_args_shared_lock_and_show_command() {
             mp.to_string_lossy().into_owned()
         ]
     );
+    let ro_ctx = CommandContext {
+        destination: &dest,
+        backup: None,
+        resolved: &resolved,
+        kestic_binary: Path::new("/usr/bin/kestic"),
+        state_dir: tmp.path(),
+    };
+    let ro_cmd_text =
+        show_command(CommandKind::Mount, &ro_ctx).expect("show_command Mount read_only");
+    assert!(ro_cmd_text.contains("--no-lock"));
+    assert!(!ro_cmd_text.contains("ref:repo"));
 }
 
 #[test]
@@ -193,4 +204,103 @@ fn ac_m8_552_2_lossy_mountinfo_detects_mount_with_non_utf8_lines() {
     );
     fs::write(&mountinfo, bytes).expect("write mountinfo");
     assert!(is_mounted_in_proc_file(&mountinfo, &mp));
+}
+
+#[test]
+fn ac_m8_552_4_ebusy_unmount_falls_back_to_lazy_uz_and_removes_mountpoint() {
+    let tmp = TempDir::new().expect("tempdir");
+    let mp = tmp.path().join("mp");
+    fs::create_dir_all(&mp).expect("mkdir mp");
+    let mountinfo = tmp.path().join("mountinfo");
+    fs::write(
+        &mountinfo,
+        format!(
+            "100 25 0:50 / {} rw,nosuid,nodev - fuse.restic restic rw\n",
+            mp.display()
+        ),
+    )
+    .expect("write mountinfo");
+
+    let fake_fusermount = tmp.path().join("fusermount");
+    let calls_file = tmp.path().join("calls");
+    let script = format!(
+        "#!/bin/sh\necho \"$1\" >> '{}'\nif [ \"$1\" = \"-u\" ]; then\n  exit 1\nfi\nexit 0\n",
+        calls_file.display()
+    );
+    fs::write(&fake_fusermount, script).expect("write script");
+    fs::set_permissions(&fake_fusermount, fs::Permissions::from_mode(0o755)).expect("chmod");
+
+    let mut cmd = Command::new("sh");
+    cmd.arg("-c").arg("sleep 30");
+    let child = ChildGuard::spawn(&mut cmd).expect("spawn sleep");
+    let mut child_slot = Some(child);
+
+    // First unmount (non-lazy) fails on -u, leaving mountinfo entry present and child_slot cleared.
+    let err =
+        unmount_child_and_cleanup_in(&mut child_slot, &mp, &fake_fusermount, false, &mountinfo)
+            .expect_err("non-lazy -u should fail on EBUSY");
+    assert!(matches!(err, MountError::Io(_)));
+    assert!(child_slot.is_none());
+
+    // Shutdown/drop retry with lazy_on_ebusy = true falls back to -uz and removes mountpoint.
+    unmount_child_and_cleanup_in(&mut child_slot, &mp, &fake_fusermount, true, &mountinfo)
+        .expect("lazy -uz fallback should succeed");
+    let calls = fs::read_to_string(&calls_file).expect("calls");
+    assert_eq!(calls.lines().collect::<Vec<_>>(), vec!["-u", "-u", "-uz"]);
+    assert!(!mp.exists());
+}
+
+#[test]
+fn ac_m8_552_2_is_alive_marks_exited_child_waited_and_clears_slot() {
+    let tmp = TempDir::new().expect("tempdir");
+    let mp = tmp.path().join("mp");
+    fs::create_dir_all(&mp).expect("mkdir mp");
+    let fake_fusermount = tmp.path().join("fusermount");
+    fs::write(&fake_fusermount, "#!/bin/sh\nexit 0\n").expect("write");
+    fs::set_permissions(&fake_fusermount, fs::Permissions::from_mode(0o755)).expect("chmod");
+
+    let mut cmd = Command::new("sh");
+    cmd.arg("-c").arg("exit 0");
+    let child = ChildGuard::spawn(&mut cmd).expect("spawn exit 0");
+
+    let mut handle = SystemMountedHandle {
+        _lease: None,
+        child: Some(child),
+        mount_point: mp.clone(),
+        fusermount_bin: fake_fusermount,
+    };
+
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while handle.is_alive() && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(!handle.is_alive());
+    assert!(handle.child.is_none());
+    handle.unmount().expect("unmount after exit");
+    assert!(!mp.exists());
+}
+
+#[test]
+fn ac_m8_552_2_classify_mount_exit_error_detects_fuse_and_restic_failures() {
+    let fuse_err = classify_mount_exit_error(
+        crate::restic::Transport::Other,
+        1,
+        "exec: \"fusermount\": executable file not found in $PATH",
+        &[],
+    );
+    assert!(matches!(fuse_err, MountError::FuseUnavailable(_)));
+
+    let cert_err = classify_mount_exit_error(
+        crate::restic::Transport::Other,
+        1,
+        "Fatal: tls: failed to verify certificate: x509: certificate signed by unknown authority",
+        &[],
+    );
+    assert!(matches!(
+        cert_err,
+        MountError::ResticFailed {
+            kind: crate::restic::ResticFailureKind::CertificateUntrusted,
+            ..
+        }
+    ));
 }

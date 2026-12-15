@@ -98,11 +98,10 @@ fn map_mount_error(err: MountError) -> KesticServiceErr {
         }
         MountError::ResticFailed { kind, detail } => match kind {
             ResticFailureKind::WrongPassword => KesticServiceErr::WrongPassword(detail),
-            ResticFailureKind::BackendAuthFailed | ResticFailureKind::CertificateUntrusted => {
-                KesticServiceErr::AuthFailed(detail)
-            }
+            ResticFailureKind::BackendAuthFailed => KesticServiceErr::AuthFailed(detail),
             ResticFailureKind::DestinationUnreachable
             | ResticFailureKind::DnsResolutionFailed
+            | ResticFailureKind::CertificateUntrusted
             | ResticFailureKind::RepositoryMissing => {
                 KesticServiceErr::DestinationUnreachable(detail)
             }
@@ -185,13 +184,15 @@ fn try_reuse_or_clear_stale_mount(
         }
     };
     if let Some((mut dead, mut stale_guard)) = stale_entry {
-        let _ = dead.handle.unmount();
-        shared
-            .lock_unpoisoned()
-            .claims
-            .mounting_destinations
-            .remove(dest_id);
+        let unmount_res = dead.handle.unmount();
+        let mut guard = shared.lock_unpoisoned();
+        guard.claims.mounting_destinations.remove(dest_id);
         stale_guard.disarm();
+        if let Err(err) = unmount_res {
+            guard.claims.mounted_destinations.insert(dest_id.clone());
+            guard.active_mounts.insert(dest_id.clone(), dead);
+            return Err(map_mount_error(err));
+        }
     }
     Ok(None)
 }
@@ -440,4 +441,30 @@ pub(in crate::service) fn unmount_all_on_shutdown(shared: &Arc<Mutex<DaemonCore>
 pub(in crate::service) fn cleanup_orphaned_mounts_on_startup(core: &DaemonCore) {
     let mountinfo = core.mount_inspector.read_mountinfo().unwrap_or_default();
     let _ = cleanup_orphaned_mountpoints(core.runtime_dir.as_deref(), &mountinfo);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ac_m8_552_2_map_mount_error_maps_certificate_and_missing_repo_to_unreachable() {
+        let cert_err = map_mount_error(MountError::ResticFailed {
+            kind: ResticFailureKind::CertificateUntrusted,
+            detail: "x509 unknown authority".to_string(),
+        });
+        assert!(matches!(
+            cert_err,
+            KesticServiceErr::DestinationUnreachable(_)
+        ));
+
+        let missing_err = map_mount_error(MountError::ResticFailed {
+            kind: ResticFailureKind::RepositoryMissing,
+            detail: "repository does not exist".to_string(),
+        });
+        assert!(matches!(
+            missing_err,
+            KesticServiceErr::DestinationUnreachable(_)
+        ));
+    }
 }

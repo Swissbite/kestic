@@ -6790,8 +6790,8 @@ msgid "Estimated freed space: %1"
 msgstr "Geschätzter freigegebener Speicher: %1"
 
 #: i18n/src/messages.rs
-msgid "Mounting as a folder is not available. FUSE (fusermount3 or /dev/fuse) is missing or cannot be used."
-msgstr "Als Ordner einhängen ist nicht verfügbar. FUSE (fusermount3 oder /dev/fuse) fehlt oder ist nicht nutzbar."
+msgid "Mounting as a folder is not available. FUSE (fusermount or /dev/fuse) is missing or cannot be used."
+msgstr "Als Ordner einhängen ist nicht verfügbar. FUSE (fusermount oder /dev/fuse) fehlt oder ist nicht nutzbar."
 
 #: daemon/src/tray.rs
 msgid "Open Mounted Folder (%1)"

@@ -788,7 +788,7 @@ impl ServiceErrorCode {
             ),
             Self::ReadOnlyDestination => i18n_noop("This destination is read-only."),
             Self::FuseUnavailable => i18n_noop(
-                "Mounting as a folder is not available. FUSE (fusermount3 or /dev/fuse) is missing or cannot be used.",
+                "Mounting as a folder is not available. FUSE (fusermount or /dev/fuse) is missing or cannot be used.",
             ),
             Self::Internal => i18n_noop("Internal error in the background service."),
             Self::DaemonUnreachable => i18n_noop("Background service unavailable."),

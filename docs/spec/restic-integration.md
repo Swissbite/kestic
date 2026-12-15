@@ -241,6 +241,6 @@ Texte DE/EN und alle weiteren Fälle (DNS, Auth am Backend, Timeout) ergänzt di
 
 ## Schreibgeschütztes Einhängen (`restic mount`, #552)
 
-- **Aufruf:** `restic mount <mount_point>` mit Standard-Shared-Lock (kein `--no-lock`), Passwort über `RESTIC_PASSWORD_COMMAND` bzw. geschützte Backend-Umgebung (NFR-02).
+- **Aufruf:** `restic mount <mount_point>` mit Standard-Shared-Lock (kein `--no-lock`, ausser `--no-lock` bei `read_only = true`), Passwort über `RESTIC_PASSWORD_COMMAND` bzw. geschützte Backend-Umgebung (NFR-02).
 - **Einhängepunkt:** Benutzerprivates Verzeichnis `$XDG_RUNTIME_DIR/kestic/mounts/<dest-id>` mit Rechten `0700` (ohne `/tmp`-Rückfall).
-- **Aushängen:** `SIGINT`/`SIGTERM` an `restic mount` mit `fusermount3 -u`-Rückfall; anschliessend wird das leere Verzeichnis entfernt (auch beim Daemon-Ende / Abmelden sowie für verwaiste leere Verzeichnisse beim Daemon-Start).
+- **Aushängen:** `SIGINT`/`SIGTERM` an `restic mount` mit `fusermount -u`-Rückfall (und `-uz` beim Daemon-Ende); anschliessend wird das leere Verzeichnis entfernt (auch beim Daemon-Ende / Abmelden sowie für verwaiste leere Verzeichnisse beim Daemon-Start).

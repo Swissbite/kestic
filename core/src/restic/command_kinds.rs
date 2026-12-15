@@ -25,7 +25,7 @@ use crate::meta_snapshot::{meta_backup_args, meta_forget_args};
 use crate::model::{Backup, Destination, DestinationKind, ModelError};
 use crate::provider::ResolvedRestic;
 use crate::restic::{INHERITED_RESTIC_ACCESS, ResticCommandSpec, quote_shell};
-use crate::restore::mount::mount_args;
+use crate::restore::mount::mount_args_for;
 use crate::restore::preview::walk_args_raw;
 use crate::restore::{RestoreCall, restore_args_raw};
 use crate::snapshot::diff::diff_args;
@@ -488,7 +488,11 @@ fn command_spec(
             false,
             true,
         ),
-        CommandKind::Mount => plain(mount_args(Path::new(MOUNT_POINT_PLACEHOLDER)), false, false),
+        CommandKind::Mount => plain(
+            mount_args_for(Path::new(MOUNT_POINT_PLACEHOLDER), destination.read_only),
+            false,
+            false,
+        ),
         CommandKind::Snapshots => {
             let filter: Vec<String> = backup.map_or_default(|b| vec!["--tag".to_string(), b.tag()]);
             plain(snapshots_args(&filter), false, true)

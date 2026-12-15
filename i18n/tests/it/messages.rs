@@ -688,7 +688,7 @@ fn every_service_error_code_maps_to_its_msgid() {
         (
             S::FuseUnavailable,
             Some(
-                "Mounting as a folder is not available. FUSE (fusermount3 or /dev/fuse) is missing or cannot be used.",
+                "Mounting as a folder is not available. FUSE (fusermount or /dev/fuse) is missing or cannot be used.",
             ),
         ),
         (
