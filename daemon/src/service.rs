@@ -34,7 +34,7 @@ pub(crate) use backup::previews::{
 pub(crate) use backup::runner::{start_backup_async, start_backup_override_async};
 pub(crate) use backup::{
     add_exclude_rule_for_item_unlocked, detect_source_unlocked, format_exclude_rule_for_item,
-    get_run_detail_unlocked,
+    get_run_detail_unlocked, mounts_below_source_unlocked,
 };
 pub(crate) use change_password::change_repository_password_unlocked;
 pub(crate) use close_hint::window_closed;

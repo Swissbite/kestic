@@ -833,6 +833,15 @@ int wizard_mounts_checks(QQuickWindow* w, const QString& lang, const QString& ou
         CHECK(24754, !ofs_check->property("checked").toBool(), "wizOneFileSystemCheck must uncheck");
         CHECK(24755, wait_until([&] { return wiz->property("draftDryRunState").toString() == QLatin1String("done"); }, 15000), "second draft dry run did not finish");
         CHECK(24756, !mounts_label->isVisible(), "wizSummaryMountsLabel must hide when one_file_system is off");
+        // Re-check with an invalid exclude pattern so dry-run errors: mounts must still show via MountsBelowSource.
+        QQuickItem* excludes_area = child_item(w, "wizBackupExcludesArea");
+        if (excludes_area != nullptr) {
+            excludes_area->setProperty("text", QStringLiteral("["));
+        }
+        CHECK(24780, click_ui_item(w, ofs_check, "wizOneFileSystemCheck"), "re-check wizOneFileSystemCheck failed");
+        CHECK(24781, wait_until([&] { return wiz->property("draftDryRunState").toString() == QLatin1String("error"); }, 15000), "invalid pattern dry run must error");
+        CHECK(24782, mounts_label->isVisible() && mounts_label->property("text").toString().contains(expect_mount),
+            "(a) wizSummaryMountsLabel must still show mount when dry-run errors");
         return 0;
     } else {
         CHECK(24757, mounts_label == nullptr || !mounts_label->isVisible(), "(b) wizSummaryMountsLabel must be hidden when no mounts exist");

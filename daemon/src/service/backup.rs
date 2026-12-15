@@ -398,6 +398,28 @@ pub(crate) fn detect_source_unlocked(
     ))
 }
 
+/// Lists mount points strictly below `source_path` using the daemon's `MountInspector` without
+/// holding the core lock, so a hanging mount blocks only this call.
+pub(crate) fn mounts_below_source_unlocked(
+    shared: &Arc<Mutex<DaemonCore>>,
+    source_path: &str,
+    one_file_system: bool,
+) -> Result<Vec<kestic_core::mount::SourceMount>, KesticServiceErr> {
+    let trimmed = source_path.trim();
+    if trimmed.is_empty() {
+        return Ok(Vec::new());
+    }
+    let inspector = Arc::clone(&shared.lock_unpoisoned().mount_inspector);
+    let Ok(info) = inspector.read_mountinfo() else {
+        return Ok(Vec::new());
+    };
+    Ok(kestic_core::mount::mounts_below_source(
+        std::path::Path::new(trimmed),
+        &info,
+        one_file_system,
+    ))
+}
+
 /// The exclusion rule for `item_path`: a folder rule for a directory, an expert rule line
 /// otherwise, taken literally. Looks at the item on disk, so callers run it without the core's
 /// lock.

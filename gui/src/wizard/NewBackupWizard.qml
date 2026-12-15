@@ -87,10 +87,21 @@ WizardPage {
         return { lines: lines, one_file_system: page.oneFileSystem };
     }
 
+    property var wizardMounts: []
     property string excludedMounts: ""
 
     function updateExcludedMounts() {
         excludedMounts = excludedMountsText();
+    }
+
+    function refreshMounts() {
+        var trimmed = sourcePath.trim();
+        if (trimmed === "") {
+            mountsAnswer.pending = 0;
+            wizardMounts = [];
+            return;
+        }
+        mountsAnswer.track(appBackend.mountsBelowSource(trimmed, page.oneFileSystem));
     }
 
     onSourcePathChanged: {
@@ -100,15 +111,20 @@ WizardPage {
         backupKitSheet.kitText = "";
         backupKitSheet.stored = false;
     }
-    onOneFileSystemChanged: updateExcludedMounts()
+    onOneFileSystemChanged: {
+        updateExcludedMounts();
+        refreshMounts();
+    }
+    onWizardMountsChanged: updateExcludedMounts()
     onDraftDryRunStateChanged: updateExcludedMounts()
     onDraftDryRunMountsChanged: updateExcludedMounts()
 
     function excludedMountsText() {
-        if (!page.oneFileSystem || !draftDryRunMounts || draftDryRunMounts.length === 0) return "";
+        var mounts = (wizardMounts && wizardMounts.length > 0) ? wizardMounts : draftDryRunMounts;
+        if (!page.oneFileSystem || !mounts || mounts.length === 0) return "";
         var excluded = [];
-        for (var i = 0; i < draftDryRunMounts.length; ++i) {
-            var m = draftDryRunMounts[i];
+        for (var i = 0; i < mounts.length; ++i) {
+            var m = mounts[i];
             if (m && !m.will_be_backed_up && m.mount_point) {
                 excluded.push(appBackend.shortenHomePath(m.mount_point));
             }
@@ -218,11 +234,14 @@ WizardPage {
             detectedDriveLabel = "";
             nestedWarnings = [];
             otherRepoWarnings = [];
+            wizardMounts = [];
             detectAnswer.pending = 0;
             nestedAnswer.pending = 0;
+            mountsAnswer.pending = 0;
             return;
         }
         detectAnswer.track(appBackend.detectSource(trimmed));
+        refreshMounts();
         var ownDest = integratedDestFlow ? "" : selectedDestId;
         var excludesJson = JSON.stringify(effectiveExcludesObj());
         otherRepoWarnings = rootWindow.parseJsonOr(
@@ -255,6 +274,16 @@ WizardPage {
         backend: page.appBackend
         onAnswered: function(ok, result) {
             page.nestedWarnings = page.rootWindow.parseJsonOr(result, []);
+        }
+    }
+
+    DaemonAnswer {
+        id: mountsAnswer
+        backend: page.appBackend
+        onAnswered: function(ok, result) {
+            if (ok) {
+                page.wizardMounts = page.rootWindow.parseJsonOr(result, []);
+            }
         }
     }
 
