@@ -500,6 +500,14 @@ impl qobject::KesticApp {
         QString::from(&home)
     }
 
+    pub(super) fn shorten_home_path(&self, path: &QString) -> QString {
+        let home = env::var_os("HOME")
+            .filter(|v| !v.is_empty())
+            .map(std::path::PathBuf::from);
+        let shortened = kestic_core::mount::shorten_home_with(&path.to_string(), home.as_deref());
+        QString::from(&shortened)
+    }
+
     pub(super) fn recovery_action_label(&self, action_code: &QString) -> QString {
         let label = match kestic_core::restic::RecoveryAction::parse(&action_code.to_string()) {
             Some(action) => crate::i18n::tr(&action.label_message()),

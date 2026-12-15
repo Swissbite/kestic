@@ -790,6 +790,14 @@ pub(crate) mod qobject {
         fn detect_source(self: Pin<&mut KesticApp>, path: &QString) -> i32;
 
         #[qinvokable]
+        #[cxx_name = "mountsBelowSource"]
+        fn mounts_below_source(
+            self: Pin<&mut KesticApp>,
+            source_path: &QString,
+            one_file_system: bool,
+        ) -> i32;
+
+        #[qinvokable]
         #[cxx_name = "addExcludeFolderToBackup"]
         fn add_exclude_folder_to_backup(
             self: Pin<&mut KesticApp>,
@@ -937,6 +945,10 @@ pub(crate) mod qobject {
         #[qinvokable]
         #[cxx_name = "homeDir"]
         fn home_dir(self: &KesticApp) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "shortenHomePath"]
+        fn shorten_home_path(self: &KesticApp, path: &QString) -> QString;
 
         #[qinvokable]
         #[cxx_name = "buildBackupConfigTomlSnippet"]

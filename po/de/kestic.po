@@ -6667,6 +6667,22 @@ msgstr "Zum Ausschliessen gewählt"
 msgid "Contains excluded subfolders"
 msgstr "Enthält ausgeschlossene Unterordner"
 
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "File system:"
+msgstr "Dateisystem:"
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "Other file systems:"
+msgstr "Andere Dateisysteme:"
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "Not backed up: %1"
+msgstr "Nicht gesichert: %1"
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "Daily at 12:00 · Standard retention (7 daily, 4 weekly, 12 monthly) · Cache, Trash and Downloads excluded"
+msgstr "Täglich um 12:00 · Standard-Aufbewahrung (7 tägliche, 4 wöchentliche, 12 monatliche) · Cache, Papierkorb und Downloads ausgeschlossen"
+
 #: gui/src/destination/DestinationMaintenancePage.qml
 msgid "Standard (7 daily, 4 weekly, 12 monthly)"
 msgstr "Standard (7 tägliche, 4 wöchentliche, 12 monatliche)"

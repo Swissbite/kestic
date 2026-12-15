@@ -633,6 +633,20 @@ impl qobject::KesticApp {
         })
     }
 
+    /// Mount points strictly below `source_path` (`Vec<SourceMount>`) as JSON in the request's
+    /// result (`"[]"` after a failure).
+    pub(super) fn mounts_below_source(
+        self: Pin<&mut Self>,
+        source_path: &QString,
+        one_file_system: bool,
+    ) -> i32 {
+        let path = source_path.to_string().trim().to_string();
+        self.ask_daemon(Lane::Alone, move |client| {
+            let mounts = client.mounts_below_source(&path, one_file_system).ok();
+            Some(mounts.map_or_else(|| "[]".to_string(), |m| json_or(&m, "[]")))
+        })
+    }
+
     /// The backups whose sources overlap the candidate's, as a JSON list in the request's result
     /// (`[]` after a failure).
     pub(super) fn check_nested_sources(

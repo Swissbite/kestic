@@ -27,11 +27,13 @@ pub(crate) fn build_new_backup(
     detected_source: Option<Source>,
     dest_kind: Option<&DestinationKind>,
 ) -> Result<Backup, String> {
+    let mut excludes = ExcludeRules::from_text(excludes_text);
+    excludes.one_file_system = true;
     build_new_backup_with_excludes(
         name,
         source_path,
         dest_id,
-        ExcludeRules::from_text(excludes_text),
+        excludes,
         detected_source,
         dest_kind,
     )

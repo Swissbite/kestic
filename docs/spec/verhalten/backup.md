@@ -208,6 +208,13 @@ Akzeptanzkriterien für Domänenmodell, Konfiguration, Quellen, Ausschluss-Regel
 - **AC-M6-47c-2** (#355) – *Gegeben* ein echtes Temp-Repo und eine Quelle mit ausgeschlossenem Unterordner, *wenn* der Probelauf läuft, *dann* (a) fehlt ein Pfad unterhalb des ausgeschlossenen Ordners in `files` und der Einhängepunkt gilt als ausgeschlossen, (b) gilt ein leerer, nicht ausgeschlossener Einhängepunkt als gesichert, und (c) gelten Einhängepunkte mit `CACHEDIR.TAG` bzw. `--exclude-if-present` als ausgeschlossen, wobei `--one-file-system` Vorrang vor Ausschluss hat · Test: Integration (restic 0.18.0 und aktuell)
 - **AC-M6-47c-3** (#355) – *Gegeben* die Vorschau mit einem Einhängepunkt unterhalb eines ausgeschlossenen Ordners (festes `mountinfo`), *wenn* sie angezeigt wird, *dann* (a) zeigt die Zeile «Wird nicht gesichert (ausgeschlossen)» · Test: GUI-Smoke (Screenshot)
 
+## «Nur dieses Dateisystem» als Vorgabe für neue Backups (#353) (M6-S47b)
+
+- **AC-M6-47b-1** (#353) – *Gegeben* ein neues Backup aus dem Onboarding oder «Neues Backup», *wenn* es gespeichert wird, *dann* (a) ist `one_file_system` gesetzt (sofern im Assistenten nicht abgeschaltet), und (b) enthält sein Backup-Aufruf `--one-file-system` · Test: Integration
+- **AC-M6-47b-2** (#353) – *Gegeben* eine vor dieser Änderung gespeicherte Konfiguration ohne das Feld, *wenn* sie geladen wird, *dann* (a) bleibt die Option aus · Test: Unit
+- **AC-M6-47b-3** (#353) – *Gegeben* eine Quelle mit einem Einhängepunkt darunter, *wenn* die Zusammenfassung des Assistenten erscheint, *dann* (a) nennt sie diesen Einhängepunkt als nicht gesichert, und (b) ohne Einhängepunkt darunter gibt es keine solche Zeile · Test: GUI-Smoke (feste mountinfo)
+- **AC-M6-47b-4** (#353) – *Gegeben* ein Backup mit eingeschalteter Option, *wenn* der Benutzer sie unter «Vorlagen» abschaltet und speichert, *dann* (a) hat der nächste Aufruf kein `--one-file-system` · Test: Integration
+
 ## «Befehl anzeigen» für jede Aktion (#107, B16) (M6-S49)
 
 - **AC-M6-49-1** (FR-34, #107, B16) – *Gegeben* jede Aktion, die restic aufruft, darunter `forget` nach dem Backup und in der Vorschau der Aufbewahrung, `prune` und `check` und die Vorschau der Wartung, `restore` und seine Vorschau, das ⋮-Menü eines Ziels und die Zusammenfassungen der Assistenten, *wenn* der Benutzer «Befehl anzeigen» wählt, *dann* (a) gibt es die Aktion dort, und (b) zeigt sie den Aufruf, wie Kestic ihn startet · Test: GUI-Smoke + D-Bus

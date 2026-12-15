@@ -16,12 +16,13 @@ use crate::service::{
     execute_foreign_cleanup_async, format_exclude_rule_for_item,
     get_foreign_cleanup_inventory_unlocked, get_run_detail_unlocked,
     list_adoptable_backups_unlocked, list_backup_snapshots_unlocked,
-    list_destination_snapshots_unlocked, preview_destination_maintenance_unlocked,
-    refresh_availability_unlocked, refresh_probe_unlocked, remove_app_managed_restic,
-    remove_destination_unlocked, remove_key_unlocked, remove_old_daily_key_unlocked,
-    replace_host_key_unlocked, repository_summary_unlocked, run_destination_maintenance_async,
-    set_restic_provider_unlocked, start_all_backups_async, start_backup_async,
-    start_backup_dry_run_async, start_backup_override_async, start_delete_snapshots_preview_async,
+    list_destination_snapshots_unlocked, mounts_below_source_unlocked,
+    preview_destination_maintenance_unlocked, refresh_availability_unlocked,
+    refresh_probe_unlocked, remove_app_managed_restic, remove_destination_unlocked,
+    remove_key_unlocked, remove_old_daily_key_unlocked, replace_host_key_unlocked,
+    repository_summary_unlocked, run_destination_maintenance_async, set_restic_provider_unlocked,
+    start_all_backups_async, start_backup_async, start_backup_dry_run_async,
+    start_backup_override_async, start_delete_snapshots_preview_async,
     start_draft_backup_dry_run_async, start_foreign_cleanup_preview_async,
     start_restic_install_async, start_restore_async, start_retention_preview_async,
     start_snapshot_query_async, test_destination_connection_unlocked,
@@ -616,6 +617,19 @@ impl KesticDbusV1Service {
             .blocking(move |core| detect_source_unlocked(core, &path))
             .await??;
         to_json_arg(&src)
+    }
+
+    #[zbus(name = "MountsBelowSource")]
+    async fn mounts_below_source(
+        &self,
+        source_path: &str,
+        one_file_system: bool,
+    ) -> Result<String, KesticDbusError> {
+        let source_path = source_path.to_string();
+        let mounts = self
+            .blocking(move |core| mounts_below_source_unlocked(core, &source_path, one_file_system))
+            .await??;
+        to_json_arg(&mounts)
     }
 
     #[zbus(name = "CheckNestedSources")]
