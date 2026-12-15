@@ -511,7 +511,7 @@ impl qobject::KesticApp {
                     Ok(Ok((dto, banner_open_path))) => {
                         let mounts = {
                             let mut guard = shared_state().lock_unpoisoned();
-                            let mounts = if let Some(state) = guard.state.as_mut() {
+                            if let Some(state) = guard.state.as_mut() {
                                 if let Some(existing) = state
                                     .active_mounts
                                     .iter_mut()
@@ -545,8 +545,7 @@ impl qobject::KesticApp {
                                     backup_name: None,
                                     mounted_at_unix: 0,
                                 }]
-                            };
-                            mounts
+                            }
                         };
                         app.as_mut().apply_active_mounts(&mounts);
                         app.as_mut().set_mount_error_text(QString::from(""));
