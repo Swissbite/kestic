@@ -308,14 +308,29 @@ fn ac_m8_552_4_unmount_kills_sigint_sigterm_ignoring_child_and_single_pass_shutd
 
     let mut cmd = Command::new("sh");
     cmd.arg("-c")
-        .arg("trap '' INT TERM; while :; do sleep 1; done");
+        .arg("trap '' INT TERM; echo ready; while :; do sleep 1; done")
+        .stdout(std::process::Stdio::piped());
     let child = ChildGuard::spawn(&mut cmd).expect("spawn trapped sh");
+    {
+        use std::io::{BufRead, BufReader};
+        let stdout = child.lock().stdout.take().expect("piped stdout");
+        let mut line = String::new();
+        BufReader::new(stdout)
+            .read_line(&mut line)
+            .expect("read ready line");
+        assert_eq!(line.trim(), "ready");
+    }
     let mut slot = Some(child);
 
     let start = Instant::now();
     unmount_child_and_cleanup_in(&mut slot, &mp, &fake_fusermount, true, &mountinfo)
         .expect("single-pass lazy unmount should kill stubborn child and remove mountpoint");
-    assert!(start.elapsed() < Duration::from_secs(12));
+    let elapsed = start.elapsed();
+    assert!(
+        elapsed >= Duration::from_secs(7),
+        "expected SIGINT (5s) + SIGTERM (2s) grace periods before SIGKILL, got {elapsed:?}"
+    );
+    assert!(elapsed < Duration::from_secs(12));
     assert!(slot.is_none());
     assert!(!mp.exists());
     assert_eq!(

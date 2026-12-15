@@ -193,6 +193,9 @@ fn try_reuse_or_clear_stale_mount(
                 if !guard.shutdown_flag.load(Ordering::Acquire) {
                     guard.claims.mounted_destinations.insert(dest_id.clone());
                     guard.active_mounts.insert(dest_id.clone(), dead);
+                } else {
+                    drop(guard);
+                    let _ = dead.handle.unmount_for_shutdown();
                 }
                 return Err(map_mount_error(err));
             }
@@ -282,7 +285,7 @@ pub(crate) fn mount_destination(
         guard.shutdown_flag.load(Ordering::Acquire)
     };
     if shutting_down {
-        let _ = handle.unmount();
+        let _ = handle.unmount_for_shutdown();
         shared
             .lock_unpoisoned()
             .claims
@@ -296,7 +299,7 @@ pub(crate) fn mount_destination(
         let mut guard = shared.lock_unpoisoned();
         if guard.shutdown_flag.load(Ordering::Acquire) {
             drop(guard);
-            let _ = handle.unmount();
+            let _ = handle.unmount_for_shutdown();
             shared
                 .lock_unpoisoned()
                 .claims
@@ -373,6 +376,9 @@ pub(crate) fn unmount_destination(
         if let Err(err) = unmount_res {
             if !guard.shutdown_flag.load(Ordering::Acquire) {
                 guard.active_mounts.insert(dest_id, entry);
+            } else {
+                drop(guard);
+                let _ = entry.handle.unmount_for_shutdown();
             }
             return Err(map_mount_error(err));
         }
@@ -415,8 +421,15 @@ pub(crate) fn reap_dead_mounts(shared: &Arc<Mutex<DaemonCore>>) {
         let mut guard = shared.lock_unpoisoned();
         guard.claims.mounting_destinations.remove(&id);
         if res.is_err() {
-            guard.active_mounts.insert(id.clone(), entry);
-            guard.claims.mounted_destinations.insert(id);
+            if !guard.shutdown_flag.load(Ordering::Acquire) {
+                guard.active_mounts.insert(id.clone(), entry);
+                guard.claims.mounted_destinations.insert(id);
+            } else {
+                guard.claims.mounted_destinations.remove(&id);
+                drop(guard);
+                let _ = entry.handle.unmount_for_shutdown();
+                any_reaped = true;
+            }
         } else {
             guard.claims.mounted_destinations.remove(&id);
             any_reaped = true;
