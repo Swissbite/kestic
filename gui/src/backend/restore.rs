@@ -16,6 +16,7 @@ use crate::time_texts::{
 };
 use crate::ui_texts::GuiText;
 use cxx_qt_lib::QString;
+use kestic_core::restore::mount::resolve_open_path;
 use kestic_core::snapshot::ls::start_dir;
 use kestic_core::sync::LockUnpoisoned;
 use kestic_daemon::dbus_api::{
@@ -23,6 +24,7 @@ use kestic_daemon::dbus_api::{
 };
 use kestic_i18n::codes::ErrorKind;
 use std::collections::HashMap;
+use std::path::Path;
 use std::pin::Pin;
 use std::sync::{Mutex, OnceLock};
 
@@ -508,12 +510,10 @@ impl qobject::KesticApp {
                                 .as_ref()
                                 .map_or_default(|s| s.active_mounts.clone())
                         };
-                        let banner_open_path = kestic_core::restore::mount::resolve_open_path(
-                            std::path::Path::new(&dto.mount_point),
-                            None,
-                        )
-                        .to_string_lossy()
-                        .into_owned();
+                        let banner_open_path =
+                            resolve_open_path(Path::new(&dto.mount_point), None)
+                                .to_string_lossy()
+                                .into_owned();
                         if let Some(existing) = mounts
                             .iter_mut()
                             .find(|m| m.destination_id == dto.destination_id)
