@@ -458,6 +458,33 @@ fn ac_m8_627_2_reuse_returns_snapshot_open_path_while_banner_stays_snapshots() {
                 .expect("reuse MountDestination without snapshot");
             assert_eq!(fake_state.start_calls.load(Ordering::SeqCst), 1);
             assert!(reused_root.open_path.ends_with("/snapshots"));
+
+            // Unmount, disable snapshots/ directory, mount with "" first then reuse with snap_id:
+            // banner open_path falls back to <mount_point>, while reuse returns ids/<short_id>.
+            client
+                .unmount_destination(dest_id)
+                .expect("unmount before fallback check");
+            fake_state
+                .create_snapshots_dir
+                .store(false, Ordering::SeqCst);
+            let fallback_mount = client
+                .mount_destination(dest_id, "")
+                .expect("mount without snapshots dir");
+            assert_eq!(fallback_mount.open_path, fallback_mount.mount_point);
+            let fallback_state = client.get_state().expect("get_state fallback");
+            assert_eq!(
+                fallback_state.active_mounts[0].open_path,
+                fallback_mount.mount_point
+            );
+            let fallback_reuse = client
+                .mount_destination(dest_id, snap_id)
+                .expect("reuse without snapshots dir");
+            assert_eq!(fallback_reuse.open_path, fallback_mount.mount_point);
+            let fallback_state_after = client.get_state().expect("get_state fallback after reuse");
+            assert_eq!(
+                fallback_state_after.active_mounts[0].open_path,
+                fallback_mount.mount_point
+            );
         },
     );
 }

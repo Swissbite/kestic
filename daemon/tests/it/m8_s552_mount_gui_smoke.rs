@@ -19,8 +19,8 @@ use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
 use kestic_test_support::gui::{IsolatedEnv, SmokeContext};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex};
 use time::macros::datetime;
 
 struct SmokeMountedHandle {
@@ -50,6 +50,7 @@ impl MountedHandle for SmokeMountedHandle {
 struct SmokeMountDriver {
     fuse_fail_marker: PathBuf,
     unmount_busy_marker: PathBuf,
+    snapshot_short_id: Arc<Mutex<Option<String>>>,
 }
 
 impl FuseMountDriver for SmokeMountDriver {
@@ -74,6 +75,10 @@ impl FuseMountDriver for SmokeMountDriver {
         self.check_fuse_available()?;
         fs::create_dir_all(mount_point.join("snapshots"))
             .map_err(|e| MountError::Io(e.to_string()))?;
+        if let Some(short) = self.snapshot_short_id.lock().unwrap().as_deref() {
+            fs::create_dir_all(mount_point.join("ids").join(short))
+                .map_err(|e| MountError::Io(e.to_string()))?;
+        }
         Ok(Box::new(SmokeMountedHandle {
             mount_point: mount_point.to_path_buf(),
             unmount_busy_marker: self.unmount_busy_marker.clone(),
@@ -98,6 +103,7 @@ fn ac_m8_552_5_gui_mount_banner_and_show_command() {
                 fs::create_dir_all(&sub_root).unwrap();
                 let fuse_fail_marker = sub_root.join("fuse-fail.marker");
                 let unmount_busy_marker = sub_root.join("unmount-busy.marker");
+                let snapshot_short_id = Arc::new(Mutex::new(None));
                 let _fakes = StdFakes::start();
                 let rig = M3Rig::start_on(
                     &sub_root,
@@ -110,6 +116,7 @@ fn ac_m8_552_5_gui_mount_banner_and_show_command() {
                         o.mount_driver = Some(Arc::new(SmokeMountDriver {
                             fuse_fail_marker: fuse_fail_marker.clone(),
                             unmount_busy_marker: unmount_busy_marker.clone(),
+                            snapshot_short_id: Arc::clone(&snapshot_short_id),
                         }));
                     },
                 );
@@ -162,6 +169,18 @@ fn ac_m8_552_5_gui_mount_banner_and_show_command() {
                         .iter()
                         .any(|r| r.id().as_str() == run_id && r.status() == RunStatus::Ok)
                 );
+                let snaps = rig
+                    .daemon
+                    .client
+                    .list_backup_snapshots(alpha.backup.id.as_str(), false)
+                    .expect("list_backup_snapshots");
+                let short_id = snaps
+                    .snapshots
+                    .first()
+                    .expect("snapshot created")
+                    .short_id
+                    .clone();
+                *snapshot_short_id.lock().unwrap() = Some(short_id.clone());
 
                 let dbus_addr = std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated bus");
                 let scene = "m8-s552-mount";
@@ -182,6 +201,7 @@ fn ac_m8_552_5_gui_mount_banner_and_show_command() {
                     &[
                         ("KESTIC_SMOKE_FUSE_FAIL_MARKER", marker_str.as_str()),
                         ("KESTIC_SMOKE_UNMOUNT_BUSY_MARKER", busy_marker_str.as_str()),
+                        ("KESTIC_SMOKE_SNAPSHOT_SHORT_ID", short_id.as_str()),
                     ],
                 );
                 assert!(
