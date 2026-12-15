@@ -205,18 +205,16 @@ fn unmount_child_and_cleanup_in(
                         thread::sleep(MOUNT_POLL_INTERVAL);
                     }
                 }
+                if !exited {
+                    send_sigkill_to_group(child_pid);
+                    let _ = child.wait();
+                }
                 if !fusermount_ok && is_mounted_in_proc_file(mountinfo_path, mount_point) {
-                    if exited {
-                        *child_slot = None;
-                    }
+                    *child_slot = None;
                     return Err(MountError::Io(format!(
                         "fusermount -u failed for {}",
                         mount_point.display()
                     )));
-                }
-                if !exited {
-                    send_sigkill_to_group(child_pid);
-                    let _ = child.wait();
                 }
             }
             *child_slot = None;

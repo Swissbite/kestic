@@ -187,18 +187,28 @@ fn try_reuse_or_clear_stale_mount(
         let unmount_res = dead.handle.unmount();
         let publication = {
             let mut guard = shared.lock_unpoisoned();
-            guard.claims.mounting_destinations.remove(dest_id);
-            stale_guard.disarm();
             if let Err(err) = unmount_res {
                 if !guard.shutdown_flag.load(Ordering::Acquire) {
+                    guard.claims.mounting_destinations.remove(dest_id);
+                    stale_guard.disarm();
                     guard.claims.mounted_destinations.insert(dest_id.clone());
                     guard.active_mounts.insert(dest_id.clone(), dead);
                 } else {
+                    // Keep mounting_destinations held until unmount_for_shutdown() completes so
+                    // daemon shutdown does not exit before lazy -uz cleanup runs.
                     drop(guard);
                     let _ = dead.handle.unmount_for_shutdown();
+                    shared
+                        .lock_unpoisoned()
+                        .claims
+                        .mounting_destinations
+                        .remove(dest_id);
+                    stale_guard.disarm();
                 }
                 return Err(map_mount_error(err));
             }
+            guard.claims.mounting_destinations.remove(dest_id);
+            stale_guard.disarm();
             guard.state_publication()
         };
         publication.publish();
@@ -371,17 +381,25 @@ pub(crate) fn unmount_destination(
 
     let publication = {
         let mut guard = shared.lock_unpoisoned();
-        guard.claims.mounting_destinations.remove(&dest_id);
-        mounting_guard.disarm();
         if let Err(err) = unmount_res {
             if !guard.shutdown_flag.load(Ordering::Acquire) {
+                guard.claims.mounting_destinations.remove(&dest_id);
+                mounting_guard.disarm();
                 guard.active_mounts.insert(dest_id, entry);
             } else {
                 drop(guard);
                 let _ = entry.handle.unmount_for_shutdown();
+                shared
+                    .lock_unpoisoned()
+                    .claims
+                    .mounting_destinations
+                    .remove(&dest_id);
+                mounting_guard.disarm();
             }
             return Err(map_mount_error(err));
         }
+        guard.claims.mounting_destinations.remove(&dest_id);
+        mounting_guard.disarm();
         guard.claims.mounted_destinations.remove(&dest_id);
         guard.state_publication()
     };
@@ -392,7 +410,7 @@ pub(crate) fn unmount_destination(
 
 /// Removes any dead mount entries (`!handle.is_alive()`), unmounts them, and publishes state.
 pub(crate) fn reap_dead_mounts(shared: &Arc<Mutex<DaemonCore>>) {
-    let dead: Vec<(DestinationId, ActiveMountEntry)> = {
+    let dead: Vec<(DestinationId, ActiveMountEntry, MountingGuard)> = {
         let mut guard = shared.lock_unpoisoned();
         let core = &mut *guard;
         let dead_ids: Vec<DestinationId> = core
@@ -410,27 +428,48 @@ pub(crate) fn reap_dead_mounts(shared: &Arc<Mutex<DaemonCore>>) {
         for id in dead_ids {
             if let Some(entry) = guard.active_mounts.remove(&id) {
                 guard.claims.mounting_destinations.insert(id.clone());
-                removed.push((id, entry));
+                removed.push((id.clone(), entry, MountingGuard::new(shared.clone(), id)));
             }
         }
         removed
     };
     let mut any_reaped = false;
-    for (id, mut entry) in dead {
-        let res = entry.handle.unmount();
+    for (id, mut entry, mut reap_guard) in dead {
+        let already_stopping = shared
+            .lock_unpoisoned()
+            .shutdown_flag
+            .load(Ordering::Acquire);
+        let res = if already_stopping {
+            entry.handle.unmount_for_shutdown()
+        } else {
+            entry.handle.unmount()
+        };
         let mut guard = shared.lock_unpoisoned();
-        guard.claims.mounting_destinations.remove(&id);
         if res.is_err() {
             if !guard.shutdown_flag.load(Ordering::Acquire) {
+                guard.claims.mounting_destinations.remove(&id);
+                reap_guard.disarm();
                 guard.active_mounts.insert(id.clone(), entry);
                 guard.claims.mounted_destinations.insert(id);
             } else {
                 guard.claims.mounted_destinations.remove(&id);
-                drop(guard);
-                let _ = entry.handle.unmount_for_shutdown();
+                if !already_stopping {
+                    drop(guard);
+                    let _ = entry.handle.unmount_for_shutdown();
+                    shared
+                        .lock_unpoisoned()
+                        .claims
+                        .mounting_destinations
+                        .remove(&id);
+                } else {
+                    guard.claims.mounting_destinations.remove(&id);
+                }
+                reap_guard.disarm();
                 any_reaped = true;
             }
         } else {
+            guard.claims.mounting_destinations.remove(&id);
+            reap_guard.disarm();
             guard.claims.mounted_destinations.remove(&id);
             any_reaped = true;
         }

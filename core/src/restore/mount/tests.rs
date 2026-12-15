@@ -343,6 +343,50 @@ fn ac_m8_552_4_unmount_kills_sigint_sigterm_ignoring_child_and_single_pass_shutd
 }
 
 #[test]
+fn ac_m8_552_4_failed_lazy_unmount_still_sigkills_stubborn_child_on_single_call() {
+    let tmp = TempDir::new().expect("tempdir");
+    let mp = tmp.path().join("mp");
+    fs::create_dir_all(&mp).expect("mkdir mp");
+    let mountinfo = tmp.path().join("mountinfo");
+    fs::write(
+        &mountinfo,
+        format!(
+            "100 25 0:50 / {} rw,nosuid,nodev - fuse.restic restic rw\n",
+            mp.display()
+        ),
+    )
+    .expect("write mountinfo");
+
+    let fake_fusermount = tmp.path().join("fusermount");
+    fs::write(&fake_fusermount, "#!/bin/sh\nexit 1\n").expect("write script");
+    fs::set_permissions(&fake_fusermount, fs::Permissions::from_mode(0o755)).expect("chmod");
+
+    let mut cmd = Command::new("sh");
+    cmd.arg("-c")
+        .arg("trap '' INT TERM; echo ready; while :; do sleep 1; done")
+        .stdout(std::process::Stdio::piped());
+    let child = ChildGuard::spawn(&mut cmd).expect("spawn trapped sh");
+    {
+        use std::io::{BufRead, BufReader};
+        let stdout = child.lock().stdout.take().expect("piped stdout");
+        let mut line = String::new();
+        BufReader::new(stdout)
+            .read_line(&mut line)
+            .expect("read ready line");
+        assert_eq!(line.trim(), "ready");
+    }
+    let mut slot = Some(child);
+
+    let err = unmount_child_and_cleanup_in(&mut slot, &mp, &fake_fusermount, true, &mountinfo)
+        .expect_err("both -u and -uz fail");
+    assert!(matches!(err, MountError::Io(_)));
+    assert!(
+        slot.is_none(),
+        "stubborn child must be SIGKILLed and reaped on the single call"
+    );
+}
+
+#[test]
 fn ac_m8_552_2_classify_mount_exit_error_detects_fuse_and_restic_failures() {
     let fuse_err = classify_mount_exit_error(
         crate::restic::Transport::Other,
