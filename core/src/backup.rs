@@ -26,15 +26,15 @@ pub use retention::{
 pub use run::{
     BackupExecutionContext, BackupRunError, build_backup_command_spec,
     build_backup_command_spec_with_home, check_source_available_with, default_state_dir,
-    exclude_file_path, execute_backup_with_inspector, write_exclude_file_for_destination,
-    write_exclude_file_with_home,
+    exclude_file_path, execute_backup_after_host_key_check, execute_backup_with_inspector,
+    write_exclude_file_for_destination, write_exclude_file_with_home,
 };
 pub(crate) use run::{build_backup_command_spec_for_display, check_command_succeeded};
 pub(crate) use snapshots::{
     Priority, run_reading, run_streaming, run_streaming_to_end, snapshots_args,
 };
 pub use snapshots::{
-    SnapshotListAccess, list_destination_snapshots, list_meta_snapshots_for_backup,
-    list_snapshots_for_backup,
+    SnapshotListAccess, list_destination_snapshots, list_meta_snapshots_after_host_key_check,
+    list_meta_snapshots_for_backup, list_snapshots_for_backup,
 };
 pub use source::{Source, SourceIdentity, SourceKind};

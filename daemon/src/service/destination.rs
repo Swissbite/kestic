@@ -99,7 +99,7 @@ impl DaemonCore {
         self.persist_config(next)?;
         clear_offers_for(self, &id);
         remove_destination_secrets(&removed, self.secret_store.as_ref()).map_err(map_secret_err)?;
-        self.probes.dest_availability.remove(&id);
+        self.probes.remove_dest_availability(&id);
         self.caches.dest_stale_locks.remove(&id);
         let _ = self.clear_destination_state_cached(&id);
         Ok(removed)

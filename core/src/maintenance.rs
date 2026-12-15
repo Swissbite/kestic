@@ -6,8 +6,8 @@
 
 use crate::backup::{BackupRunError, check_command_succeeded};
 use crate::destination::{
-    DEFAULT_CONNECT_TIMEOUT, DestinationError, preflight_check_destination,
-    preflight_check_with_restic, verify_sftp_host_key,
+    DEFAULT_CONNECT_TIMEOUT, DestinationError, preflight_availability_with_restic,
+    preflight_check_destination, preflight_check_with_restic, verify_sftp_host_key,
 };
 use crate::model::{CheckSummary, Destination, RunStatus};
 use crate::provider::ResolvedRestic;
@@ -509,8 +509,13 @@ fn list_and_inspect_locks(
     destination: &Destination,
     runtime: &ResticRuntime<'_>,
     extra_env: &[(&str, &str)],
+    verify_host_key: bool,
 ) -> Result<Vec<RepoLockInfo>, BackupRunError> {
-    preflight_check_with_restic(destination, runtime)?;
+    if verify_host_key {
+        preflight_check_with_restic(destination, runtime)?;
+    } else {
+        preflight_availability_with_restic(destination, runtime)?;
+    }
     let mut list_spec = ResticCommandSpec::for_destination(
         &runtime.resolved.binary,
         runtime.kestic_binary,
@@ -570,7 +575,7 @@ pub fn detect_stale_locks_with<F>(
 where
     F: Fn(u32) -> bool,
 {
-    let locks = list_and_inspect_locks(destination, runtime, extra_env)?;
+    let locks = list_and_inspect_locks(destination, runtime, extra_env, true)?;
     Ok(classify_locks(&locks, local_hostname, is_pid_alive))
 }
 
@@ -582,6 +587,18 @@ pub fn detect_stale_locks(
 ) -> Result<LockClassification, BackupRunError> {
     let host = current_local_hostname();
     detect_stale_locks_with(destination, runtime, &host, is_local_pid_alive, extra_env)
+}
+
+/// Like [`detect_stale_locks`], without re-running `ssh-keyscan` when the caller already verified
+/// the SFTP host key in the same run.
+pub fn detect_stale_locks_after_host_key_check(
+    destination: &Destination,
+    runtime: &ResticRuntime<'_>,
+    extra_env: &[(&str, &str)],
+) -> Result<LockClassification, BackupRunError> {
+    let host = current_local_hostname();
+    let locks = list_and_inspect_locks(destination, runtime, extra_env, false)?;
+    Ok(classify_locks(&locks, &host, is_local_pid_alive))
 }
 
 /// Executes `restic unlock` on `destination` ONLY if lock inspection confirms stale local locks

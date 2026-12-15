@@ -23,7 +23,10 @@ use super::state::summary::NewActiveRun;
 use super::state::{DaemonCore, Interruption, ResticDeps, probe_for_run};
 use crate::dbus_api::DestinationAvailabilityDto;
 use crate::dbus_server::{emit_run_updated, emit_status_changed};
-use kestic_core::backup::{BackupRunError, SnapshotListAccess, list_meta_snapshots_for_backup};
+use kestic_core::backup::{
+    BackupRunError, SnapshotListAccess, list_meta_snapshots_after_host_key_check,
+    list_meta_snapshots_for_backup,
+};
 use kestic_core::destination::DestinationError;
 use kestic_core::meta_snapshot::{
     MetaWriteAccess, MetaWriteRun, execute_meta_forget, execute_meta_write, try_meta_fingerprint,
@@ -435,7 +438,14 @@ fn run_deferred_recheck(
         (dest, guard.restic_deps())
     };
     let runtime = deps.runtime(resolved);
-    recheck_listing(shared, &dispatch.backup_id, &dest, &runtime, dispatch_guard);
+    recheck_listing(
+        shared,
+        &dispatch.backup_id,
+        &dest,
+        &runtime,
+        dispatch_guard,
+        true,
+    );
 }
 
 /// Records the run and makes it active, unless the situation changed since the tick chose it.
@@ -714,7 +724,7 @@ fn finalize_meta_run(
                 .finished_at()
                 .unwrap_or_else(|| run.started_at())
                 .unix_timestamp();
-            guard.probes.dest_availability.insert(
+            guard.probes.record_dest_availability(
                 dest.id.clone(),
                 DestinationAvailabilityDto {
                     destination_id: dest.id.as_str().to_string(),
@@ -801,7 +811,7 @@ pub(super) fn run_post_backup_recheck(
     runtime: &ResticRuntime<'_>,
     dispatch_guard: MetaDispatchGuard,
 ) {
-    recheck_listing(shared, backup_id, dest, runtime, dispatch_guard);
+    recheck_listing(shared, backup_id, dest, runtime, dispatch_guard, false);
 }
 
 /// Lists the metadata snapshots of `backup_id` on `dest` while holding the destination in
@@ -813,20 +823,23 @@ fn recheck_listing(
     dest: &Destination,
     runtime: &ResticRuntime<'_>,
     mut dispatch_guard: MetaDispatchGuard,
+    verify_host_key: bool,
 ) {
-    let listing = list_meta_snapshots_for_backup(
-        backup_id,
-        &SnapshotListAccess {
-            destination: dest,
-            resolved: runtime.resolved,
-            kestic_binary: runtime.kestic_binary,
-            secret_store: runtime.secret_store,
-            clock: runtime.clock,
-            extra_env: &[],
-            runtime_dir: runtime.runtime_dir,
-            ssh_config: runtime.ssh_config,
-        },
-    );
+    let access = SnapshotListAccess {
+        destination: dest,
+        resolved: runtime.resolved,
+        kestic_binary: runtime.kestic_binary,
+        secret_store: runtime.secret_store,
+        clock: runtime.clock,
+        extra_env: &[],
+        runtime_dir: runtime.runtime_dir,
+        ssh_config: runtime.ssh_config,
+    };
+    let listing = if verify_host_key {
+        list_meta_snapshots_for_backup(backup_id, &access)
+    } else {
+        list_meta_snapshots_after_host_key_check(backup_id, &access)
+    };
     let pub_state = {
         let mut guard = shared.lock_unpoisoned();
         guard.claims.meta_dispatching.remove(&dest.id);

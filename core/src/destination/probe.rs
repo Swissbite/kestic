@@ -279,16 +279,24 @@ pub(super) fn run_with_repo_password(
             SshFailure::KeyRejected(line) => {
                 return Err(DestinationError::SshKeyRejected(line));
             }
-            SshFailure::HostKeyVerificationFailed(_) | SshFailure::HostKeyChanged(_)
-                if check_host_key_here =>
-            {
-                verify_sftp_host_key(dest, probe.runtime.ssh_config)?;
+            SshFailure::HostKeyVerificationFailed(line) => {
+                if check_host_key_here {
+                    verify_sftp_host_key(dest, probe.runtime.ssh_config)?;
+                }
+                result.presentation.kind = ResticFailureKind::HostKeyUnknown;
+                result.presentation.raw_detail = Some(line);
+            }
+            SshFailure::HostKeyChanged(line) => {
+                if check_host_key_here {
+                    verify_sftp_host_key(dest, probe.runtime.ssh_config)?;
+                }
+                result.presentation.kind = ResticFailureKind::HostKeyChanged;
+                result.presentation.raw_detail = Some(line);
             }
             SshFailure::SubsystemRefused(line) => {
                 result.presentation.kind = ResticFailureKind::DestinationUnreachable;
                 result.presentation.raw_detail = Some(line);
             }
-            _ => {}
         }
     }
     res
