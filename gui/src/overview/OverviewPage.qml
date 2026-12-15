@@ -734,7 +734,7 @@ Kirigami.ScrollablePage {
                                     icon.name: "view-refresh-symbolic"
                                     text: Texts.label("check_connection")
                                     enabled: appBackend.blocking_kind !== "daemon_unreachable"
-                                    Accessible.name: Texts.label("check_connection")
+                                    Accessible.name: i18n("Check Connection: %1", card.name)
                                     Accessible.description: card.destinationName
                                     onClicked: appBackend.checkAvailability(true)
                                 }

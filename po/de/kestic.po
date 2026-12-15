@@ -2975,6 +2975,10 @@ msgstr "%1 → %2"
 msgid "Back Up Now: %1"
 msgstr "Jetzt sichern: %1"
 
+#: gui/src/overview/OverviewPage.qml:737
+msgid "Check Connection: %1"
+msgstr "Verbindung prüfen: %1"
+
 #: gui/src/overview/OverviewPage.qml:379
 msgid "Update Saved Password for %1"
 msgstr "Gespeichertes Passwort für %1 aktualisieren"

@@ -65,15 +65,18 @@ fn m8_s555_overview_unreachable_refresh_smoke() {
                     .check_availability(true)
                     .expect("CheckAvailability");
                 assert!(avail.destinations.iter().any(|d| !d.reachable));
-                wait_for_state(&rig.daemon.client, Duration::from_secs(10), "unreachable", |s| {
-                    s.destinations.iter().any(|d| !d.availability.reachable)
-                });
+                wait_for_state(
+                    &rig.daemon.client,
+                    Duration::from_secs(10),
+                    "unreachable",
+                    |s| s.destinations.iter().any(|d| !d.availability.reachable),
+                );
 
                 let restart_req = sub_root.join("restart.req");
                 let restart_done = sub_root.join("restart.done");
                 let req_bg = restart_req.clone();
                 let done_bg = restart_done.clone();
-                let rest_data_bg = rest_data.clone();
+                let rest_data_bg = rest_data;
                 let restarter = thread::spawn(move || {
                     wait_until_within(Duration::from_secs(20), "restart request", || {
                         req_bg.exists()

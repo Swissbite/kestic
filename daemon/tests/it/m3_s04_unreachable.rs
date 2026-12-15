@@ -643,10 +643,17 @@ fn m8_wifi_to_wifi_switch_reprobes_and_clears_network_backoff() {
             // Trigger scheduled slot 10 s later (still inside 60 s cache TTL) -> Network backoff.
             rig.clock.set(SLOT_1);
             rig.wait_pending_unreachable();
-            wait_for_backoff_attempt(&rig.daemon.state_dir, &rig.backup_id, 1, Duration::from_secs(10));
+            wait_for_backoff_attempt(
+                &rig.daemon.state_dir,
+                &rig.backup_id,
+                1,
+                Duration::from_secs(10),
+            );
             let stuck = client.get_state().expect("GetState");
             assert!(
-                !backup_summary(&stuck, &rig.backup_id).availability.available,
+                !backup_summary(&stuck, &rig.backup_id)
+                    .availability
+                    .available,
                 "precondition: Back Up Now disabled while unreachable"
             );
 
@@ -663,7 +670,9 @@ fn m8_wifi_to_wifi_switch_reprobes_and_clears_network_backoff() {
                         .is_some_and(|r| r.status() == RunStatus::Ok)
             });
             assert!(
-                dest_summary(&recovered, &rig.dest_id).availability.reachable,
+                dest_summary(&recovered, &rig.dest_id)
+                    .availability
+                    .reachable,
                 "destination must become reachable after Wi-Fi switch"
             );
             assert!(
@@ -693,8 +702,12 @@ fn m8_metered_transition_while_online_reprobes_with_debounce() {
             nm.update(true, true, Some("Hotspot"));
 
             let variant = latest_variant();
-            let mut rig =
-                start_rest_rig(root, &variant, "M8Meter", datetime!(2026-12-01 07:00:00 UTC));
+            let mut rig = start_rest_rig(
+                root,
+                &variant,
+                "M8Meter",
+                datetime!(2026-12-01 07:00:00 UTC),
+            );
             let client = rig.daemon.client.clone();
 
             rig.rest.stop();
