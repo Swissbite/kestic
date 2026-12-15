@@ -177,7 +177,7 @@ fn ac_m8_552_2_unmount_retry_runs_fusermount_when_child_already_taken() {
         _lease: None,
         mount_point: mp.clone(),
         fusermount_bin: fake_fusermount,
-        mountinfo_path: PathBuf::from(PROC_MOUNTINFO),
+        mountinfo_path: PathBuf::from("/proc/self/mountinfo"),
     };
     handle.unmount().expect("retry unmount");
     assert_eq!(
@@ -269,7 +269,7 @@ fn ac_m8_552_2_is_alive_marks_exited_child_waited_and_clears_slot() {
         _lease: None,
         mount_point: mp.clone(),
         fusermount_bin: fake_fusermount,
-        mountinfo_path: PathBuf::from(PROC_MOUNTINFO),
+        mountinfo_path: PathBuf::from("/proc/self/mountinfo"),
     };
 
     for _ in 0..200 {

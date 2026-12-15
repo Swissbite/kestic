@@ -378,7 +378,7 @@ impl FuseMountDriver for SystemFuseMountDriver {
                     child: Some(child),
                     mount_point: mount_point.to_path_buf(),
                     fusermount_bin,
-                    mountinfo_path: PathBuf::from(PROC_MOUNTINFO),
+                    mountinfo_path: PathBuf::from("/proc/self/mountinfo"),
                 }));
             }
 
