@@ -117,33 +117,9 @@ impl ResticBinaryGate {
     /// The replace lease, as soon as no read lease is held; `None` once `cancelled` returns true
     /// while waiting.
     pub fn replace_when_idle(&self, cancelled: &dyn Fn() -> bool) -> Option<ReplaceLease<'_>> {
-        self.wait_and_acquire_replace(None, cancelled)
-    }
-
-    /// The replace lease for `binary`, as soon as no read lease may run `binary`; `None` once
-    /// `cancelled` returns true while waiting.
-    pub(super) fn replace_when_idle_for(
-        &self,
-        binary: &Path,
-        cancelled: &dyn Fn() -> bool,
-    ) -> Option<ReplaceLease<'_>> {
-        let key = binary_key(binary);
-        self.wait_and_acquire_replace(Some(&key), cancelled)
-    }
-
-    fn wait_and_acquire_replace(
-        &self,
-        target: Option<&Path>,
-        cancelled: &dyn Fn() -> bool,
-    ) -> Option<ReplaceLease<'_>> {
         let mut state = self.lock();
         // Only one installation runs at a time; a second one waits like a reader would.
-        while state.replacing
-            || match target {
-                Some(key) => state.may_run(key),
-                None => state.readers > 0,
-            }
-        {
+        while state.readers > 0 || state.replacing {
             if cancelled() {
                 return None;
             }
