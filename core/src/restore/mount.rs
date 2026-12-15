@@ -131,7 +131,10 @@ enum FusermountOutcome {
 
 fn is_ebusy_stderr(stderr: &str) -> bool {
     let lower = stderr.to_ascii_lowercase();
-    lower.contains("device or resource busy") || lower.contains("ebusy")
+    lower.contains("resource busy")
+        || lower.contains("target is busy")
+        || lower.contains("mount point is busy")
+        || lower.contains("ebusy")
 }
 
 fn run_fusermount(
@@ -267,7 +270,9 @@ fn unmount_child_and_cleanup_in(
                 let _ = child.wait();
             }
             *child_slot = None;
-            if let FusermountOutcome::Failed(msg) = outcome {
+            if let FusermountOutcome::Failed(msg) = outcome
+                && is_mounted_in_proc_file(mountinfo_path, mount_point)
+            {
                 return Err(MountError::Io(msg));
             }
             return remove_mount_dir(mount_point);

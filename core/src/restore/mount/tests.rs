@@ -493,4 +493,7 @@ fn ac_m8_625_1_non_forced_unmount_ebusy_preserves_child_and_force_cleans_up() {
             .collect::<Vec<_>>(),
         vec!["-u", "-u", "-uz"]
     );
+    assert!(is_ebusy_stderr("umount: /tmp/mp: target is busy."));
+    assert!(is_ebusy_stderr("mount point is busy"));
+    assert!(is_ebusy_stderr("Resource busy"));
 }
