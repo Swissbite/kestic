@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import QtQuick
-import QtQuick.Controls as Controls
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import net.daester.kestic 1.0
@@ -90,57 +89,6 @@ ColumnLayout {
                     )
                 }
             ]
-        }
-    }
-
-    Connections {
-        target: mountBannerRoot.appBackend
-        function onMount_busy_destination_idChanged() {
-            if (mountBannerRoot.appBackend.mount_busy_destination_id !== "") {
-                mountBusyDialog.open();
-            } else {
-                mountBusyDialog.close();
-            }
-        }
-    }
-
-    Kirigami.Dialog {
-        id: mountBusyDialog
-        objectName: "mountBusyDialog"
-        // Forcing unmount can break open file handles in the file manager: Cancel takes focus.
-        readonly property bool cancelTakesFocus: true
-        parent: Controls.Overlay.overlay
-        y: parent ? Math.round((parent.height - height) / 2) : 0
-        padding: Kirigami.Units.largeSpacing
-        title: i18n("Force Unmount?")
-        standardButtons: Kirigami.Dialog.Cancel
-        customFooterActions: [
-            DialogAction {
-                objectName: "mountBusyForceAction"
-                icon.name: "media-eject-symbolic"
-                text: i18n("Force Unmount")
-                onTriggered: {
-                    var destId = mountBannerRoot.appBackend.mount_busy_destination_id;
-                    mountBusyDialog.close();
-                    mountBannerRoot.appBackend.dismissMountBusyPrompt();
-                    mountBannerRoot.appBackend.forceUnmountDestination(destId);
-                }
-            }
-        ]
-        footer: DialogFooter { dialog: mountBusyDialog }
-        onRejected: mountBannerRoot.appBackend.dismissMountBusyPrompt()
-        onClosed: mountBannerRoot.appBackend.dismissMountBusyPrompt()
-
-        ColumnLayout {
-            implicitWidth: Kirigami.Units.gridUnit * 24
-            spacing: Kirigami.Units.mediumSpacing
-
-            Controls.Label {
-                Layout.fillWidth: true
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-                text: i18n("The mounted folder is still in use (for example by the file manager). Force unmount?")
-            }
         }
     }
 }

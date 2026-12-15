@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import QtQuick
+import QtQuick.Controls as Controls
+import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
 import net.daester.kestic 1.0
 
 // Window-level modal dialogs owned by `Main.qml`.
@@ -97,5 +100,60 @@ Item {
         id: diagnosticExportDialog
         rootWindow: host.rootWindow
         appBackend: host.appBackend
+    }
+
+    Connections {
+        target: host.appBackend
+        function onMount_busy_destination_idChanged() {
+            if (host.appBackend.mount_busy_destination_id !== "") {
+                mountBusyDialog.open();
+            } else if (mountBusyDialog.opened) {
+                mountBusyDialog.close();
+            }
+        }
+    }
+
+    Kirigami.Dialog {
+        id: mountBusyDialog
+        objectName: "mountBusyDialog"
+        // Forcing unmount can break open file handles in the file manager: Cancel takes focus.
+        readonly property bool cancelTakesFocus: true
+        y: parent ? Math.round((parent.height - height) / 2) : 0
+        padding: Kirigami.Units.largeSpacing
+        title: i18n("Force Unmount?")
+        standardButtons: Kirigami.Dialog.Cancel
+        customFooterActions: [
+            DialogAction {
+                objectName: "mountBusyForceAction"
+                icon.name: "media-eject-symbolic"
+                text: i18n("Force Unmount")
+                onTriggered: {
+                    var destId = host.appBackend.mount_busy_destination_id;
+                    mountBusyDialog.close();
+                    Qt.callLater(function() {
+                        host.appBackend.dismissMountBusyPrompt();
+                        host.appBackend.forceUnmountDestination(destId);
+                    });
+                }
+            }
+        ]
+        footer: DialogFooter { dialog: mountBusyDialog }
+        onClosed: {
+            if (host.appBackend.mount_busy_destination_id !== "") {
+                host.appBackend.dismissMountBusyPrompt();
+            }
+        }
+
+        ColumnLayout {
+            implicitWidth: Kirigami.Units.gridUnit * 24
+            spacing: Kirigami.Units.mediumSpacing
+
+            Controls.Label {
+                Layout.fillWidth: true
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                text: i18n("The mounted folder is still in use (for example by the file manager). Force unmount?")
+            }
+        }
     }
 }

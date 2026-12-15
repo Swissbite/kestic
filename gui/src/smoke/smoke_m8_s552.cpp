@@ -131,7 +131,7 @@ int mount_checks(
         QFile busy_marker(busy_marker_path);
         CHECK(24831, busy_marker.open(QIODevice::WriteOnly), "failed to create unmount busy marker");
     }
-    QMetaObject::invokeMethod(mount_action, "trigger");
+    QMetaObject::invokeMethod(child_object(w, "restoreMountAction"), "trigger");
     CHECK(24832, wait_until([&] {
         return backend->property("active_mount_count").toInt() == 1;
     }, 5000), "mount did not become active for busy-unmount test");
@@ -158,15 +158,17 @@ int mount_checks(
         return f != nullptr && f->property("text").toString().remove(QLatin1Char('&')) == expected_cancel;
     }, 2000), "Cancel button did not receive initial focus on mountBusyDialog");
     send_key(w, Qt::Key_Return);
-    CHECK(24837, wait_until([&] { return is_closed(busy_dialog); }, 2000),
+    CHECK(24837, wait_until([&] { return is_closed(child_object(w, "mountBusyDialog")); }, 2000),
           "mountBusyDialog did not close on Return (Cancel default)");
     CHECK(24838, backend->property("active_mount_count").toInt() == 1,
           "mount must stay active after cancelling force unmount");
 
     // Re-trigger Unmount and confirm Force Unmount.
-    QMetaObject::invokeMethod(busy_unmount_action, "trigger");
+    QObject* reopen_unmount_action = lookup<QObject>(w, "activeMountUnmountAction");
+    CHECK(24844, reopen_unmount_action != nullptr, "activeMountUnmountAction missing on reopen");
+    QMetaObject::invokeMethod(reopen_unmount_action, "trigger");
     CHECK(24839, wait_until([&] {
-        return is_open(busy_dialog);
+        return is_open(child_object(w, "mountBusyDialog"));
     }, 5000), "mountBusyDialog did not reopen");
     if (!out_path.isEmpty()) {
         QString dialog_shot = out_path;
@@ -187,7 +189,9 @@ int mount_checks(
         QFile marker(marker_path);
         CHECK(24818, marker.open(QIODevice::WriteOnly), "failed to create fuse fail marker");
     }
-    QMetaObject::invokeMethod(mount_action, "trigger");
+    QObject* retry_mount_action = child_object(w, "restoreMountAction");
+    CHECK(24845, retry_mount_action != nullptr, "restoreMountAction missing for FuseUnavailable check");
+    QMetaObject::invokeMethod(retry_mount_action, "trigger");
     QQuickItem* err_banner = nullptr;
     CHECK(24819, wait_until([&] {
         err_banner = child_item(w, "mountErrorBanner");
@@ -201,9 +205,12 @@ int mount_checks(
         return backend->property("mount_error_text").toString().isEmpty();
     }, 5000), "mountErrorBanner close did not clear mount_error_text");
 
-    QMetaObject::invokeMethod(mount_action, "trigger");
+    QObject* retrigger_mount_action = child_object(w, "restoreMountAction");
+    CHECK(24846, retrigger_mount_action != nullptr, "restoreMountAction missing on re-trigger");
+    QMetaObject::invokeMethod(retrigger_mount_action, "trigger");
     CHECK(24822, wait_until([&] {
-        return err_banner->property("visible").toBool();
+        QQuickItem* banner_again = child_item(w, "mountErrorBanner");
+        return banner_again != nullptr && banner_again->property("visible").toBool();
     }, 5000), "mountErrorBanner did not reappear after closing");
 
     Q_UNUSED(lang);
