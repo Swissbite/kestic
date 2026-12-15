@@ -11,7 +11,7 @@ use crate::restic::exec::spawn_mount_process;
 use crate::restic::gate::ReadLease;
 use crate::restic::{
     ResticCommandSpec, ResticFailureKind, ResticRunError, classify_exit_for, redact_secrets,
-    send_sigkill_to_live_process_group,
+    send_sigkill_to_group,
 };
 use crate::secrets::{SecretError, SecretStore};
 use rustix::process::{Pid, Signal, getuid, kill_process};
@@ -72,9 +72,14 @@ pub trait MountedHandle: Send {
     /// Returns whether the underlying mount process is still alive.
     fn is_alive(&mut self) -> bool;
 
-    /// Cleanly unmounts the FUSE filesystem (`SIGINT`/`SIGTERM`, `fusermount3 -u` fallback)
+    /// Cleanly unmounts the FUSE filesystem (`SIGINT`/`SIGTERM`, `fusermount -u` fallback)
     /// and removes the empty mountpoint directory.
     fn unmount(&mut self) -> Result<(), MountError>;
+
+    /// Unmounts on daemon shutdown, allowing lazy `-uz` fallback on `EBUSY` in a single pass.
+    fn unmount_for_shutdown(&mut self) -> Result<(), MountError> {
+        self.unmount()
+    }
 }
 
 /// Production FUSE mount driver using `/dev/fuse`, `fusermount3`, and `restic mount`.
@@ -210,7 +215,7 @@ fn unmount_child_and_cleanup_in(
                     )));
                 }
                 if !exited {
-                    send_sigkill_to_live_process_group(child_pid);
+                    send_sigkill_to_group(child_pid);
                     let _ = child.wait();
                 }
             }
@@ -322,8 +327,8 @@ impl FuseMountDriver for SystemFuseMountDriver {
 }
 
 struct SystemMountedHandle {
-    _lease: Option<ReadLease<'static>>,
     child: Option<ChildGuard>,
+    _lease: Option<ReadLease<'static>>,
     mount_point: PathBuf,
     fusermount_bin: PathBuf,
 }
@@ -351,6 +356,15 @@ impl MountedHandle for SystemMountedHandle {
             &self.mount_point,
             &self.fusermount_bin,
             false,
+        )
+    }
+
+    fn unmount_for_shutdown(&mut self) -> Result<(), MountError> {
+        unmount_child_and_cleanup(
+            &mut self.child,
+            &self.mount_point,
+            &self.fusermount_bin,
+            true,
         )
     }
 }

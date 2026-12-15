@@ -173,8 +173,8 @@ fn ac_m8_552_2_unmount_retry_runs_fusermount_when_child_already_taken() {
     fs::set_permissions(&fake_fusermount, fs::Permissions::from_mode(0o755)).expect("chmod");
 
     let mut handle = SystemMountedHandle {
-        _lease: None,
         child: None,
+        _lease: None,
         mount_point: mp.clone(),
         fusermount_bin: fake_fusermount,
     };
@@ -264,20 +264,67 @@ fn ac_m8_552_2_is_alive_marks_exited_child_waited_and_clears_slot() {
     let child = ChildGuard::spawn(&mut cmd).expect("spawn exit 0");
 
     let mut handle = SystemMountedHandle {
-        _lease: None,
         child: Some(child),
+        _lease: None,
         mount_point: mp.clone(),
         fusermount_bin: fake_fusermount,
     };
 
-    let deadline = Instant::now() + Duration::from_secs(2);
-    while handle.is_alive() && Instant::now() < deadline {
+    for _ in 0..200 {
+        if !handle.is_alive() {
+            break;
+        }
         thread::sleep(Duration::from_millis(10));
     }
     assert!(!handle.is_alive());
     assert!(handle.child.is_none());
     handle.unmount().expect("unmount after exit");
     assert!(!mp.exists());
+}
+
+#[test]
+fn ac_m8_552_4_unmount_kills_sigint_sigterm_ignoring_child_and_single_pass_shutdown() {
+    let tmp = TempDir::new().expect("tempdir");
+    let mp = tmp.path().join("mp");
+    fs::create_dir_all(&mp).expect("mkdir mp");
+    let mountinfo = tmp.path().join("mountinfo");
+    fs::write(
+        &mountinfo,
+        format!(
+            "100 25 0:50 / {} rw,nosuid,nodev - fuse.restic restic rw\n",
+            mp.display()
+        ),
+    )
+    .expect("write mountinfo");
+
+    let fake_fusermount = tmp.path().join("fusermount");
+    let calls_file = tmp.path().join("calls");
+    let script = format!(
+        "#!/bin/sh\necho \"$1\" >> '{}'\nif [ \"$1\" = \"-u\" ]; then\n  exit 1\nfi\nexit 0\n",
+        calls_file.display()
+    );
+    fs::write(&fake_fusermount, script).expect("write script");
+    fs::set_permissions(&fake_fusermount, fs::Permissions::from_mode(0o755)).expect("chmod");
+
+    let mut cmd = Command::new("sh");
+    cmd.arg("-c")
+        .arg("trap '' INT TERM; while :; do sleep 1; done");
+    let child = ChildGuard::spawn(&mut cmd).expect("spawn trapped sh");
+    let mut slot = Some(child);
+
+    let start = Instant::now();
+    unmount_child_and_cleanup_in(&mut slot, &mp, &fake_fusermount, true, &mountinfo)
+        .expect("single-pass lazy unmount should kill stubborn child and remove mountpoint");
+    assert!(start.elapsed() < Duration::from_secs(12));
+    assert!(slot.is_none());
+    assert!(!mp.exists());
+    assert_eq!(
+        fs::read_to_string(&calls_file)
+            .expect("calls")
+            .lines()
+            .collect::<Vec<_>>(),
+        vec!["-u", "-uz"]
+    );
 }
 
 #[test]

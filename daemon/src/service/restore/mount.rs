@@ -185,14 +185,20 @@ fn try_reuse_or_clear_stale_mount(
     };
     if let Some((mut dead, mut stale_guard)) = stale_entry {
         let unmount_res = dead.handle.unmount();
-        let mut guard = shared.lock_unpoisoned();
-        guard.claims.mounting_destinations.remove(dest_id);
-        stale_guard.disarm();
-        if let Err(err) = unmount_res {
-            guard.claims.mounted_destinations.insert(dest_id.clone());
-            guard.active_mounts.insert(dest_id.clone(), dead);
-            return Err(map_mount_error(err));
-        }
+        let publication = {
+            let mut guard = shared.lock_unpoisoned();
+            guard.claims.mounting_destinations.remove(dest_id);
+            stale_guard.disarm();
+            if let Err(err) = unmount_res {
+                if !guard.shutdown_flag.load(Ordering::Acquire) {
+                    guard.claims.mounted_destinations.insert(dest_id.clone());
+                    guard.active_mounts.insert(dest_id.clone(), dead);
+                }
+                return Err(map_mount_error(err));
+            }
+            guard.state_publication()
+        };
+        publication.publish();
     }
     Ok(None)
 }
@@ -365,7 +371,9 @@ pub(crate) fn unmount_destination(
         guard.claims.mounting_destinations.remove(&dest_id);
         mounting_guard.disarm();
         if let Err(err) = unmount_res {
-            guard.active_mounts.insert(dest_id, entry);
+            if !guard.shutdown_flag.load(Ordering::Acquire) {
+                guard.active_mounts.insert(dest_id, entry);
+            }
             return Err(map_mount_error(err));
         }
         guard.claims.mounted_destinations.remove(&dest_id);
@@ -432,7 +440,7 @@ pub(in crate::service) fn unmount_all_on_shutdown(shared: &Arc<Mutex<DaemonCore>
             .collect()
     };
     for mut entry in entries {
-        let _ = entry.handle.unmount();
+        let _ = entry.handle.unmount_for_shutdown();
     }
 }
 
