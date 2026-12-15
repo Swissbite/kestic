@@ -691,6 +691,7 @@ fn every_service_error_code_maps_to_its_msgid() {
                 "Mounting as a folder is not available. FUSE (fusermount or /dev/fuse) is missing or cannot be used.",
             ),
         ),
+        (S::MountBusy, Some("The mounted folder is still in use.")),
         (
             S::Internal,
             Some("Internal error in the background service."),

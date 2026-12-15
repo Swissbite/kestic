@@ -52,6 +52,7 @@ fn every_named_variant() -> Vec<KesticDbusError> {
         KesticDbusError::InvalidPassword(d()),
         KesticDbusError::ReadOnlyDestination(d()),
         KesticDbusError::FuseUnavailable(d()),
+        KesticDbusError::MountBusy(d()),
         KesticDbusError::Internal(d()),
     ]
 }

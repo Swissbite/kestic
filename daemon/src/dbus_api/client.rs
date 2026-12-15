@@ -185,6 +185,12 @@ impl KesticClient {
             .map_err(KesticDbusError::from)
     }
 
+    /// Forces an unmount of an active FUSE mount for `destination_id` (`fusermount -uz`).
+    pub fn force_unmount_destination(&self, destination_id: &str) -> Result<(), KesticDbusError> {
+        self.with_proxy(async |p| p.force_unmount_destination(destination_id).await)
+            .map_err(KesticDbusError::from)
+    }
+
     pub fn test_destination_connection(
         &self,
         dest: &Destination,

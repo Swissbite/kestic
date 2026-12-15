@@ -790,6 +790,7 @@ impl ServiceErrorCode {
             Self::FuseUnavailable => i18n_noop(
                 "Mounting as a folder is not available. FUSE (fusermount or /dev/fuse) is missing or cannot be used.",
             ),
+            Self::MountBusy => i18n_noop("The mounted folder is still in use."),
             Self::Internal => i18n_noop("Internal error in the background service."),
             Self::DaemonUnreachable => i18n_noop("Background service unavailable."),
         };

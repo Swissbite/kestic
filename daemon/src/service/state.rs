@@ -276,6 +276,8 @@ pub struct DaemonCore {
     pub(super) mount_inspector: Arc<dyn MountInspector>,
     pub(in crate::service) mount_driver: Arc<dyn FuseMountDriver>,
     pub(in crate::service) active_mounts: HashMap<DestinationId, ActiveMountEntry>,
+    pub(in crate::service) unmounting_mounts:
+        HashMap<DestinationId, crate::dbus_api::ActiveMountDto>,
     pub(in crate::service) journal_reader: Arc<dyn JournalReader>,
     pub(super) config: AppConfig,
     pub(in crate::service) has_config_file: bool,
@@ -396,6 +398,7 @@ impl DaemonCore {
             mount_inspector,
             mount_driver,
             active_mounts: HashMap::new(),
+            unmounting_mounts: HashMap::new(),
             journal_reader,
             config,
             has_config_file,

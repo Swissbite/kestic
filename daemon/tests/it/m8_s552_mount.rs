@@ -14,6 +14,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use time::OffsetDateTime;
@@ -21,13 +22,18 @@ use time::macros::datetime;
 
 const START: OffsetDateTime = datetime!(2026-12-15 00:00:00 UTC);
 
+type UnmountGate = (Sender<()>, Arc<Mutex<Option<Receiver<()>>>>);
+
 #[derive(Default)]
 struct FakeMountState {
     fuse_available: AtomicBool,
     alive: AtomicBool,
     unmount_should_fail: AtomicBool,
+    unmount_should_return_busy: AtomicBool,
     start_calls: AtomicUsize,
     unmount_calls: AtomicUsize,
+    force_unmount_calls: AtomicUsize,
+    unmount_gate: Mutex<Option<UnmountGate>>,
     last_args: Mutex<Vec<String>>,
     last_low_priority: AtomicBool,
     last_json_output: AtomicBool,
@@ -46,10 +52,25 @@ impl MountedHandle for FakeMountedHandle {
     }
 
     fn unmount(&mut self) -> Result<(), MountError> {
+        if let Some((entered_tx, release_rx)) = self.state.unmount_gate.lock().unwrap().take() {
+            let _ = entered_tx.send(());
+            let _ = release_rx.lock().unwrap().take().unwrap().recv();
+        }
+        if self.state.unmount_should_return_busy.load(Ordering::SeqCst) {
+            return Err(MountError::Busy("Device or resource busy".into()));
+        }
         if self.state.unmount_should_fail.load(Ordering::SeqCst) {
             return Err(MountError::Io("simulated unmount failure".into()));
         }
         self.state.unmount_calls.fetch_add(1, Ordering::SeqCst);
+        let _ = fs::remove_dir_all(&self.mount_point);
+        Ok(())
+    }
+
+    fn unmount_force(&mut self) -> Result<(), MountError> {
+        self.state
+            .force_unmount_calls
+            .fetch_add(1, Ordering::SeqCst);
         let _ = fs::remove_dir_all(&self.mount_point);
         Ok(())
     }
@@ -288,6 +309,88 @@ fn ac_m8_552_4_shutdown_unmounts_active_mounts_and_startup_cleans_orphans() {
             // ConfirmQuit unmounts all active mounts before exiting.
             rig.daemon.stop();
             assert_eq!(fake_state.unmount_calls.load(Ordering::SeqCst), 1);
+        },
+    );
+}
+
+#[test]
+fn ac_m8_625_2_unmount_busy_preserves_mount_and_force_unmount_clears_it() {
+    run_isolated_test(
+        "ac_m8_625_2_unmount_busy_preserves_mount_and_force_unmount_clears_it",
+        "KESTIC_M8_625_2_INNER",
+        |root| {
+            let _fakes = StdFakes::start();
+            let fake_state = Arc::new(FakeMountState {
+                fuse_available: AtomicBool::new(true),
+                alive: AtomicBool::new(true),
+                unmount_should_return_busy: AtomicBool::new(true),
+                ..Default::default()
+            });
+            let driver = Arc::new(FakeMountDriver {
+                state: Arc::clone(&fake_state),
+            });
+            let rig = M3Rig::start(root, &latest_variant(), "docs", START, |opts| {
+                opts.mount_driver = Some(driver);
+            });
+            let fx = rig.add_backup("Home", |_| {});
+            let client = &rig.daemon.client;
+            let dest_id = fx.dest.id.as_str();
+
+            let _ = client
+                .mount_destination(dest_id, "")
+                .expect("MountDestination");
+
+            // (a) UnmountDestination returns MountBusy while keeping the mount active
+            // (including during an in-flight unmount() call).
+            let (entered_tx, entered_rx) = mpsc::channel();
+            let (release_tx, release_rx) = mpsc::channel();
+            *fake_state.unmount_gate.lock().unwrap() =
+                Some((entered_tx, Arc::new(Mutex::new(Some(release_rx)))));
+            let unmount_thread = {
+                let client_bg = client.clone();
+                let dest_bg = dest_id.to_string();
+                std::thread::spawn(move || client_bg.unmount_destination(&dest_bg))
+            };
+            entered_rx
+                .recv_timeout(Duration::from_secs(5))
+                .expect("unmount did not enter handle");
+            let mid_state = client.get_state().expect("get_state during unmount");
+            assert_eq!(mid_state.active_mounts.len(), 1);
+            release_tx.send(()).expect("release unmount gate");
+            let err = unmount_thread
+                .join()
+                .expect("join unmount")
+                .expect_err("MountBusy expected");
+            assert!(
+                matches!(err, KesticDbusError::MountBusy(_)),
+                "expected MountBusy, got {err:?}"
+            );
+            let state = client.get_state().expect("get_state");
+            assert_eq!(state.active_mounts.len(), 1);
+            assert!(
+                state
+                    .destinations
+                    .iter()
+                    .find(|d| d.destination.id.as_str() == dest_id)
+                    .expect("dest summary")
+                    .busy
+            );
+
+            // (b) ForceUnmountDestination unmounts and clears active_mounts and busy.
+            client
+                .force_unmount_destination(dest_id)
+                .expect("ForceUnmountDestination");
+            assert_eq!(fake_state.force_unmount_calls.load(Ordering::SeqCst), 1);
+            let state = client.get_state().expect("get_state after force unmount");
+            assert!(state.active_mounts.is_empty());
+            assert!(
+                !state
+                    .destinations
+                    .iter()
+                    .find(|d| d.destination.id.as_str() == dest_id)
+                    .expect("dest summary")
+                    .busy
+            );
         },
     );
 }

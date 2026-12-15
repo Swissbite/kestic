@@ -229,6 +229,9 @@ private:
             opener.menu_button = menu->property("parent").value<QQuickItem*>();
         }
         QPointer<QQuickItem> root(overlay_child_of(dialog));
+        if (!root) {
+            return;
+        }
         QPointer<QObject> guard(dialog);
         opener.closing = connect(root, &QQuickItem::visibleChanged, this, [this, guard, root] {
             if (root && !root->isVisible()) {

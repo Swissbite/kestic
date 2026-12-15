@@ -125,6 +125,7 @@ pub struct KesticAppRust {
     pub(super) active_mounts_json: QString,
     pub(super) mount_busy: bool,
     pub(super) mount_error_text: QString,
+    pub(super) mount_busy_destination_id: QString,
     pub(super) mount_just_succeeded: bool,
     pub(super) show_about_on_start: bool,
     pub(super) show_restore_on_start: bool,
@@ -421,6 +422,11 @@ impl qobject::KesticApp {
         self.as_mut().set_active_mounts_json(QString::from(&json));
         if mounts.is_empty() {
             self.as_mut().set_mount_just_succeeded(false);
+        }
+        let busy_dest = self.mount_busy_destination_id().to_string();
+        if !busy_dest.is_empty() && !mounts.iter().any(|m| m.destination_id == busy_dest) {
+            self.as_mut()
+                .set_mount_busy_destination_id(QString::from(""));
         }
     }
 

@@ -88,6 +88,7 @@ pub enum KesticDbusError {
     InvalidPassword(String),
     ReadOnlyDestination(String),
     FuseUnavailable(String),
+    MountBusy(String),
     Internal(String),
 }
 
@@ -118,6 +119,7 @@ impl KesticDbusError {
             Self::InvalidPassword(_) => ServiceErrorCode::InvalidPassword,
             Self::ReadOnlyDestination(_) => ServiceErrorCode::ReadOnlyDestination,
             Self::FuseUnavailable(_) => ServiceErrorCode::FuseUnavailable,
+            Self::MountBusy(_) => ServiceErrorCode::MountBusy,
             Self::Internal(_) => ServiceErrorCode::Internal,
         }
     }
