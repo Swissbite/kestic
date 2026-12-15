@@ -318,11 +318,19 @@ impl DaemonCore {
             backups: backup_summaries,
             destinations: dest_summaries,
             recent_runs,
-            active_mounts: self
-                .active_mounts
-                .values()
-                .map(super::super::restore::mount::ActiveMountEntry::to_dto)
-                .collect(),
+            active_mounts: {
+                let mut mounts: Vec<_> = self
+                    .active_mounts
+                    .values()
+                    .map(super::super::restore::mount::ActiveMountEntry::to_dto)
+                    .collect();
+                mounts.sort_by(|a, b| {
+                    a.mounted_at_unix
+                        .cmp(&b.mounted_at_unix)
+                        .then_with(|| a.destination_id.cmp(&b.destination_id))
+                });
+                mounts
+            },
         };
 
         (state, tray_state)
@@ -665,15 +673,26 @@ impl DaemonCore {
                 ))
             });
 
-        let active_mounts = self
+        let mut active_mounts: Vec<_> = self
             .active_mounts
             .values()
-            .map(|m| TrayMountItem {
-                destination_id: m.destination_id.to_string(),
-                destination_name: m.destination_name.clone(),
-                open_path: m.open_path.to_string_lossy().into_owned(),
+            .map(|m| {
+                (
+                    m.mounted_at_unix,
+                    TrayMountItem {
+                        destination_id: m.destination_id.to_string(),
+                        destination_name: m.destination_name.clone(),
+                        open_path: m.open_path.to_string_lossy().into_owned(),
+                    },
+                )
             })
             .collect();
+        active_mounts.sort_by(|(ta, a), (tb, b)| {
+            ta.cmp(tb)
+                .then_with(|| a.destination_id.cmp(&b.destination_id))
+        });
+        let active_mounts: Vec<TrayMountItem> =
+            active_mounts.into_iter().map(|(_, item)| item).collect();
 
         KesticTrayState {
             status: overall.tray_status,

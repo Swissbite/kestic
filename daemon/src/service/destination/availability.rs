@@ -573,6 +573,7 @@ pub(crate) fn unlock_destination_async(
             )));
         }
         guard.refuse_while_meta(&dest)?;
+        guard.claims.refuse_while_mounted(&dest.id)?;
 
         guard.claims.claiming_destinations.insert(d_id.clone());
         (

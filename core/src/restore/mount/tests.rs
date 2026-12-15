@@ -132,3 +132,31 @@ fn ac_m8_552_4_startup_cleanup_orphaned_mountpoints() {
     assert!(active_mount.exists());
     assert!(non_empty.exists());
 }
+
+#[test]
+fn ac_m8_552_2_unmount_retry_runs_fusermount_when_child_already_taken() {
+    let tmp = TempDir::new().expect("tempdir");
+    let mp = tmp.path().join("mp");
+    fs::create_dir_all(&mp).expect("mkdir mp");
+    let fake_fusermount = tmp.path().join("fusermount3");
+    let calls_file = tmp.path().join("calls");
+    let script = format!("#!/bin/sh\necho x >> '{}'\nexit 0\n", calls_file.display());
+    fs::write(&fake_fusermount, script).expect("write script");
+    fs::set_permissions(&fake_fusermount, fs::Permissions::from_mode(0o755)).expect("chmod");
+
+    let mut handle = SystemMountedHandle {
+        _lease: None,
+        child: None,
+        mount_point: mp.clone(),
+        fusermount_bin: fake_fusermount,
+    };
+    handle.unmount().expect("retry unmount");
+    assert_eq!(
+        fs::read_to_string(&calls_file)
+            .expect("calls")
+            .lines()
+            .count(),
+        1
+    );
+    assert!(!mp.exists());
+}

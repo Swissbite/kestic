@@ -82,10 +82,7 @@ pub(crate) mod qobject {
         #[qproperty(QString, selected_run_backup_id)]
         #[qproperty(QString, last_action_error)]
         #[qproperty(i32, active_mount_count)]
-        #[qproperty(QString, active_mount_destination_id)]
-        #[qproperty(QString, active_mount_destination_name)]
-        #[qproperty(QString, active_mount_point)]
-        #[qproperty(QString, active_mount_open_path)]
+        #[qproperty(QString, active_mounts_json)]
         #[qproperty(bool, mount_busy)]
         #[qproperty(QString, mount_error_text)]
         #[qproperty(bool, mount_just_succeeded)]
@@ -1351,10 +1348,7 @@ pub struct KesticAppRust {
     selected_run_backup_id: QString,
     last_action_error: QString,
     active_mount_count: i32,
-    active_mount_destination_id: QString,
-    active_mount_destination_name: QString,
-    active_mount_point: QString,
-    active_mount_open_path: QString,
+    active_mounts_json: QString,
     mount_busy: bool,
     mount_error_text: QString,
     mount_just_succeeded: bool,

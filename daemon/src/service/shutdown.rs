@@ -38,9 +38,9 @@ pub(super) fn stop_requested(signal: Option<&Arc<AtomicBool>>) -> bool {
 /// Stops every run and child process after `SIGTERM`, which arrived at `signal_at`, and records
 /// the runs that have not ended as interrupted.
 pub(super) fn stop_after_signal(core: &Arc<Mutex<DaemonCore>>, signal_at: Instant) {
-    super::restore::mount::unmount_all_on_shutdown(core);
     let registry = ChildRegistry::global();
     begin_stop(core, registry);
+    super::restore::mount::unmount_all_on_shutdown(core);
     let deadline = signal_at + STOP_DEADLINE;
     if !wait_until_idle(core, registry, deadline) {
         let killed = registry.kill_remaining();
@@ -67,8 +67,8 @@ pub(super) fn stop_after_signal(core: &Arc<Mutex<DaemonCore>>, signal_at: Instan
 /// for workers to record their runs as interrupted (`Stop`), and marks any remaining unfinished
 /// runs (e.g. pending restores) as interrupted with `Stop`.
 pub(super) fn stop_after_confirm_quit(core: &Arc<Mutex<DaemonCore>>) {
-    super::restore::mount::unmount_all_on_shutdown(core);
     mark_and_cancel_for_stop(core);
+    super::restore::mount::unmount_all_on_shutdown(core);
     let deadline = Instant::now() + STOP_DEADLINE;
     while Instant::now() < deadline {
         let idle = {

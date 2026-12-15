@@ -104,6 +104,31 @@ fn spawn_stderr_drain(stderr: Option<std::process::ChildStderr>) -> Arc<Mutex<Ve
     buf
 }
 
+fn unmount_point_with_fusermount(
+    mount_point: &Path,
+    fusermount_bin: &Path,
+) -> Result<(), MountError> {
+    let fusermount_ok = Command::new(fusermount_bin)
+        .arg("-u")
+        .arg(mount_point)
+        .status()
+        .is_ok_and(|s| s.success());
+    if !fusermount_ok && is_mounted_in_proc(mount_point) {
+        return Err(MountError::Io(format!(
+            "fusermount3 -u failed for {}",
+            mount_point.display()
+        )));
+    }
+    match fs::remove_dir(mount_point) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(MountError::Io(format!(
+            "failed to remove mountpoint {}: {e}",
+            mount_point.display()
+        ))),
+    }
+}
+
 fn unmount_child_and_cleanup(
     mut child: ChildGuard,
     mount_point: &Path,
@@ -262,11 +287,7 @@ impl MountedHandle for SystemMountedHandle {
 
     fn unmount(&mut self) -> Result<(), MountError> {
         let Some(child) = self.child.take() else {
-            match fs::remove_dir(&self.mount_point) {
-                Ok(()) => return Ok(()),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-                Err(e) => return Err(MountError::Io(e.to_string())),
-            }
+            return unmount_point_with_fusermount(&self.mount_point, &self.fusermount_bin);
         };
         unmount_child_and_cleanup(child, &self.mount_point, &self.fusermount_bin)
     }
@@ -384,9 +405,17 @@ pub fn ensure_mount_point(
     let kestic = base.join("kestic");
     let mounts = kestic.join("mounts");
     let target = mounts.join(id);
-    for dir in [&kestic, &mounts, &target] {
+    for dir in [&kestic, &mounts] {
         private_dir(dir, uid)?;
     }
+    let stale_or_mounted = is_mounted_in_proc(&target)
+        || fs::symlink_metadata(&target)
+            .err()
+            .is_some_and(|e| e.raw_os_error() == Some(107));
+    if stale_or_mounted && let Ok(fusermount_bin) = find_fusermount() {
+        let _ = Command::new(fusermount_bin).arg("-u").arg(&target).status();
+    }
+    private_dir(&target, uid)?;
     Ok(target)
 }
 

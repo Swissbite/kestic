@@ -34,55 +34,71 @@ ColumnLayout {
         }
     }
 
-    LiteralMessage {
-        id: activeMountBanner
-        objectName: "activeMountBanner"
-        Layout.fillWidth: true
-        position: Kirigami.InlineMessage.Position.Header
-        type: mountBannerRoot.appBackend.mount_just_succeeded
-            ? Kirigami.MessageType.Positive
-            : Kirigami.MessageType.Information
-        visible: mountBannerRoot.appBackend.active_mount_count > 0
-        icon.name: "folder-open-symbolic"
-        plainText: i18n(
-            "Mounted read-only: %1 (%2)",
-            mountBannerRoot.appBackend.active_mount_destination_name,
-            mountBannerRoot.appBackend.active_mount_point
-        )
-        actions: [
-            Kirigami.Action {
-                objectName: "activeMountOpenFolderAction"
-                icon.name: "document-open-folder-symbolic"
-                text: Texts.label("open_folder")
-                enabled: mountBannerRoot.appBackend.active_mount_open_path !== ""
-                onTriggered: Qt.openUrlExternally("file://"
-                    + mountBannerRoot.appBackend.active_mount_open_path
-                        .split("/").map(encodeURIComponent).join("/"))
-            },
-            Kirigami.Action {
-                objectName: "activeMountShowCommandAction"
-                icon.name: "utilities-terminal-symbolic"
-                text: Texts.label("show_command")
-                enabled: mountBannerRoot.appBackend.active_mount_destination_id !== ""
-                onTriggered: mountBannerRoot.rootWindow.openShowCommandDialog(
-                    mountBannerRoot.appBackend.getCommandText(
-                        "mount",
-                        "",
-                        mountBannerRoot.appBackend.active_mount_destination_id
-                    ),
-                    mountBannerRoot.appBackend.active_mount_destination_name
-                )
-            },
-            Kirigami.Action {
-                objectName: "activeMountUnmountAction"
-                icon.name: "media-eject-symbolic"
-                text: i18n("Unmount")
-                enabled: !mountBannerRoot.appBackend.mount_busy
-                    && mountBannerRoot.appBackend.active_mount_destination_id !== ""
-                onTriggered: mountBannerRoot.appBackend.unmountDestination(
-                    mountBannerRoot.appBackend.active_mount_destination_id
-                )
-            }
-        ]
+    Repeater {
+        model: {
+            var raw = mountBannerRoot.appBackend.active_mounts_json;
+            if (!raw || raw === "") return [];
+            try { return JSON.parse(raw); } catch (e) { return []; }
+        }
+        delegate: LiteralMessage {
+            required property var modelData
+            required property int index
+            objectName: index === 0
+                ? "activeMountBanner"
+                : ("activeMountBanner_" + modelData.destination_id)
+            Layout.fillWidth: true
+            position: Kirigami.InlineMessage.Position.Header
+            type: mountBannerRoot.appBackend.mount_just_succeeded
+                ? Kirigami.MessageType.Positive
+                : Kirigami.MessageType.Information
+            visible: true
+            icon.name: "folder-open-symbolic"
+            plainText: i18n(
+                "Mounted read-only: %1 (%2)",
+                modelData.destination_name,
+                modelData.mount_point
+            )
+            actions: [
+                Kirigami.Action {
+                    objectName: index === 0
+                        ? "activeMountOpenFolderAction"
+                        : ("activeMountOpenFolderAction_" + modelData.destination_id)
+                    icon.name: "document-open-folder-symbolic"
+                    text: Texts.label("open_folder")
+                    enabled: modelData.open_path !== ""
+                    onTriggered: Qt.openUrlExternally("file://"
+                        + modelData.open_path
+                            .split("/").map(encodeURIComponent).join("/"))
+                },
+                Kirigami.Action {
+                    objectName: index === 0
+                        ? "activeMountShowCommandAction"
+                        : ("activeMountShowCommandAction_" + modelData.destination_id)
+                    icon.name: "utilities-terminal-symbolic"
+                    text: Texts.label("show_command")
+                    enabled: modelData.destination_id !== ""
+                    onTriggered: mountBannerRoot.rootWindow.openShowCommandDialog(
+                        mountBannerRoot.appBackend.getCommandText(
+                            "mount",
+                            "",
+                            modelData.destination_id
+                        ),
+                        modelData.destination_name
+                    )
+                },
+                Kirigami.Action {
+                    objectName: index === 0
+                        ? "activeMountUnmountAction"
+                        : ("activeMountUnmountAction_" + modelData.destination_id)
+                    icon.name: "media-eject-symbolic"
+                    text: i18n("Unmount")
+                    enabled: !mountBannerRoot.appBackend.mount_busy
+                        && modelData.destination_id !== ""
+                    onTriggered: mountBannerRoot.appBackend.unmountDestination(
+                        modelData.destination_id
+                    )
+                }
+            ]
+        }
     }
 }

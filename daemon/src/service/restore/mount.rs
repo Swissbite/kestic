@@ -103,6 +103,8 @@ fn map_mount_error(err: MountError) -> KesticServiceErr {
                 KesticServiceErr::DestinationUnreachable(detail)
             }
             ResticFailureKind::RepositoryLocked => KesticServiceErr::AlreadyRunning(detail),
+            ResticFailureKind::HostKeyUnknown => KesticServiceErr::HostKeyUnknown(detail),
+            ResticFailureKind::HostKeyChanged => KesticServiceErr::HostKeyChanged(detail),
             _ => KesticServiceErr::Internal(detail),
         },
         MountError::Io(msg) => KesticServiceErr::Internal(msg),
@@ -120,7 +122,7 @@ pub(crate) fn mount_destination(
         .map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
     let snapshot_id = validate_snapshot_id(snapshot_id_raw)?;
 
-    let stale_entry: Option<ActiveMountEntry> = {
+    let stale_entry: Option<(ActiveMountEntry, MountingGuard)> = {
         let mut guard = shared.lock_unpoisoned();
         if let Some(existing) = guard.active_mounts.get_mut(&dest_id) {
             if existing.handle.is_alive() {
@@ -140,18 +142,36 @@ pub(crate) fn mount_destination(
                 publication.publish();
                 return Ok(result);
             }
+            if guard.claims.mounting_destinations.contains(&dest_id) {
+                return Err(KesticServiceErr::AlreadyRunning(format!(
+                    "destination {dest_id} is busy"
+                )));
+            }
+            guard.claims.mounting_destinations.insert(dest_id.clone());
             guard.claims.mounted_destinations.remove(&dest_id);
-            guard.active_mounts.remove(&dest_id)
+            guard
+                .active_mounts
+                .remove(&dest_id)
+                .map(|entry| (entry, MountingGuard::new(shared.clone(), dest_id.clone())))
         } else {
             None
         }
     };
-    if let Some(mut dead) = stale_entry {
+    if let Some((mut dead, mut stale_guard)) = stale_entry {
         let _ = dead.handle.unmount();
+        shared
+            .lock_unpoisoned()
+            .claims
+            .mounting_destinations
+            .remove(&dest_id);
+        stale_guard.disarm();
     }
 
     let (dest, deps, mount_point, driver, secret_store, clock) = {
         let mut guard = shared.lock_unpoisoned();
+        if guard.shutdown_flag.load(Ordering::Acquire) {
+            return Err(KesticServiceErr::Internal("daemon is stopping".to_string()));
+        }
         let dest = guard
             .config
             .destination(&dest_id)

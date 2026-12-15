@@ -499,26 +499,39 @@ impl qobject::KesticApp {
                 app.as_mut().set_mount_busy(false);
                 match res {
                     Ok(Ok(dto)) => {
-                        let count = {
+                        let mut mounts = {
                             let guard = super::shared_state().lock_unpoisoned();
-                            guard.state.as_ref().map_or(1, |s| {
-                                i32::try_from(s.active_mounts.len()).unwrap_or(1).max(1)
-                            })
+                            guard
+                                .state
+                                .as_ref()
+                                .map_or_default(|s| s.active_mounts.clone())
                         };
-                        app.as_mut().set_active_mount_count(count);
-                        app.as_mut()
-                            .set_active_mount_destination_id(cxx_qt_lib::QString::from(
-                                &dto.destination_id,
-                            ));
-                        if !dest_name.is_empty() {
-                            app.as_mut().set_active_mount_destination_name(
-                                cxx_qt_lib::QString::from(&dest_name),
-                            );
+                        if let Some(existing) = mounts
+                            .iter_mut()
+                            .find(|m| m.destination_id == dto.destination_id)
+                        {
+                            existing.mount_point = dto.mount_point.clone();
+                            existing.open_path = dto.open_path.clone();
+                        } else {
+                            mounts.push(kestic_daemon::dbus_api::ActiveMountDto {
+                                destination_id: dto.destination_id,
+                                destination_name: dest_name,
+                                mount_point: dto.mount_point,
+                                open_path: dto.open_path,
+                                snapshot_id: None,
+                                snapshot_short_id: None,
+                                backup_id: None,
+                                backup_name: None,
+                                mounted_at_unix: 0,
+                            });
                         }
+                        app.as_mut().set_active_mount_count(
+                            i32::try_from(mounts.len()).unwrap_or(i32::MAX),
+                        );
+                        let json =
+                            serde_json::to_string(&mounts).unwrap_or_else(|_| "[]".to_string());
                         app.as_mut()
-                            .set_active_mount_point(cxx_qt_lib::QString::from(&dto.mount_point));
-                        app.as_mut()
-                            .set_active_mount_open_path(cxx_qt_lib::QString::from(&dto.open_path));
+                            .set_active_mounts_json(cxx_qt_lib::QString::from(&json));
                         app.as_mut()
                             .set_mount_error_text(cxx_qt_lib::QString::from(""));
                         app.as_mut().set_mount_just_succeeded(true);
@@ -538,6 +551,7 @@ impl qobject::KesticApp {
         if dest.is_empty() {
             return;
         }
+        let dest_for_cb = dest.clone();
         self.as_mut().set_mount_busy(true);
         self.as_mut().call_daemon(
             Lane::Alone,
@@ -546,18 +560,25 @@ impl qobject::KesticApp {
                     .unmount_destination(&dest)
                     .map_err(|e| crate::i18n::tr(&e.code().message()))
             },
-            |mut app, res| {
+            move |mut app, res| {
                 app.as_mut().set_mount_busy(false);
                 match res {
                     Ok(Ok(())) => {
-                        let count = {
+                        let mut mounts = {
                             let guard = super::shared_state().lock_unpoisoned();
                             guard
                                 .state
                                 .as_ref()
-                                .map_or(0, |s| i32::try_from(s.active_mounts.len()).unwrap_or(0))
+                                .map_or_default(|s| s.active_mounts.clone())
                         };
-                        app.as_mut().set_active_mount_count(count);
+                        mounts.retain(|m| m.destination_id != dest_for_cb);
+                        app.as_mut().set_active_mount_count(
+                            i32::try_from(mounts.len()).unwrap_or(i32::MAX),
+                        );
+                        let json =
+                            serde_json::to_string(&mounts).unwrap_or_else(|_| "[]".to_string());
+                        app.as_mut()
+                            .set_active_mounts_json(cxx_qt_lib::QString::from(&json));
                         app.as_mut()
                             .set_mount_error_text(cxx_qt_lib::QString::from(""));
                         app.as_mut().set_mount_just_succeeded(false);

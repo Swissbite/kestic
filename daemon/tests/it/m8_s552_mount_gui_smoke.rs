@@ -9,9 +9,9 @@
 //!   `restoreBrowseMountAction` in EN/DE wide & narrow layouts.
 
 use crate::common;
-use common::m3::{M3Rig, StdFakes, latest_variant};
+use common::m3::{M3Rig, StdFakes, latest_variant, wait_for_state};
 use common::{find_kestic_binary, run_isolated_test};
-use kestic_core::model::{Destination, KeepCount};
+use kestic_core::model::{Destination, KeepCount, RunStatus};
 use kestic_core::restic::ResticCommandSpec;
 use kestic_core::restore::mount::{FuseMountDriver, MountError, MountedHandle};
 use kestic_core::secrets::SecretStore;
@@ -123,6 +123,29 @@ fn ac_m8_552_5_gui_mount_banner_and_show_command() {
                         &rev,
                     )
                     .expect("rename destination");
+
+                // Create 1 snapshot so RestoreBrowsePage can be opened and tested.
+                let run_id = rig
+                    .daemon
+                    .client
+                    .start_backup(alpha.backup.id.as_str())
+                    .expect("start_backup");
+                let st = wait_for_state(
+                    &rig.daemon.client,
+                    std::time::Duration::from_secs(60),
+                    "backup ok",
+                    |s| {
+                        s.recent_runs
+                            .iter()
+                            .find(|r| r.id().as_str() == run_id)
+                            .is_some_and(|r| r.status() == RunStatus::Ok)
+                    },
+                );
+                assert!(
+                    st.recent_runs
+                        .iter()
+                        .any(|r| r.id().as_str() == run_id && r.status() == RunStatus::Ok)
+                );
 
                 let dbus_addr = std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated bus");
                 let scene = "m8-s552-mount";

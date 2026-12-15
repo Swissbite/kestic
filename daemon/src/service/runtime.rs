@@ -745,7 +745,9 @@ fn handle_tray_action(
         TrayAction::UnmountDestination(dest_id) => {
             let shared = Arc::clone(core);
             std::thread::spawn(move || {
-                let _ = super::restore::mount::unmount_destination(&shared, &dest_id);
+                if let Err(err) = super::restore::mount::unmount_destination(&shared, &dest_id) {
+                    eprintln!("kestic-daemon: tray unmount for {dest_id} failed: {err}");
+                }
             });
         }
         TrayAction::OpenAbout => {

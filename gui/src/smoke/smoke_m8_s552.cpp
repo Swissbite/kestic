@@ -97,6 +97,32 @@ int mount_checks(
         return backend->property("active_mount_count").toInt() == 0;
     }, 5000), "activeMountBanner did not clear after unmount");
 
+    // Open the snapshot in RestoreBrowsePage and test restoreBrowseMountAction.
+    QQuickItem* snap_list = nullptr;
+    CHECK(24824, wait_until([&] {
+        snap_list = child_item(w, "restoreSnapshotsListView");
+        return snap_list != nullptr && snap_list->property("count").toInt() > 0;
+    }, 5000), "restoreSnapshotsListView did not load snapshot");
+    snap_list->setProperty("currentIndex", 0);
+    snap_list->forceActiveFocus(Qt::TabFocusReason);
+    send_key(w, Qt::Key_Return);
+    CHECK(24825, wait_until([&] {
+        return child_item(w, "restoreBrowsePage") != nullptr;
+    }, 5000), "restoreBrowsePage did not open");
+    QObject* browse_mount_action = child_object(w, "restoreBrowseMountAction");
+    CHECK(24826, browse_mount_action != nullptr && browse_mount_action->property("enabled").toBool(),
+          "restoreBrowseMountAction missing or disabled");
+    QMetaObject::invokeMethod(browse_mount_action, "trigger");
+    CHECK(24827, wait_until([&] {
+        return backend->property("active_mount_count").toInt() == 1;
+    }, 5000), "restoreBrowseMountAction did not mount");
+    QObject* unmount_from_browse = child_object(w, "activeMountUnmountAction");
+    CHECK(24828, unmount_from_browse != nullptr, "activeMountUnmountAction missing after browse mount");
+    QMetaObject::invokeMethod(unmount_from_browse, "trigger");
+    CHECK(24829, wait_until([&] {
+        return backend->property("active_mount_count").toInt() == 0;
+    }, 5000), "unmount after browse mount failed");
+
     // AC-M8-552-5 (c): Trigger FuseUnavailable error, close banner, and re-trigger to verify binding survives close.
     const QString marker_path = qEnvironmentVariable("KESTIC_SMOKE_FUSE_FAIL_MARKER");
     CHECK(24817, !marker_path.isEmpty(), "KESTIC_SMOKE_FUSE_FAIL_MARKER missing");
