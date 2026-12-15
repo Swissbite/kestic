@@ -96,9 +96,9 @@ WizardPage {
 
     function refreshMounts() {
         var trimmed = sourcePath.trim();
+        wizardMounts = [];
         if (trimmed === "") {
             mountsAnswer.pending = 0;
-            wizardMounts = [];
             return;
         }
         mountsAnswer.track(appBackend.mountsBelowSource(trimmed, page.oneFileSystem));
@@ -120,7 +120,7 @@ WizardPage {
     onDraftDryRunMountsChanged: updateExcludedMounts()
 
     function excludedMountsText() {
-        var mounts = (wizardMounts && wizardMounts.length > 0) ? wizardMounts : draftDryRunMounts;
+        var mounts = (draftDryRunState === "done") ? draftDryRunMounts : wizardMounts;
         if (!page.oneFileSystem || !mounts || mounts.length === 0) return "";
         var excluded = [];
         for (var i = 0; i < mounts.length; ++i) {
@@ -281,9 +281,7 @@ WizardPage {
         id: mountsAnswer
         backend: page.appBackend
         onAnswered: function(ok, result) {
-            if (ok) {
-                page.wizardMounts = page.rootWindow.parseJsonOr(result, []);
-            }
+            page.wizardMounts = ok ? page.rootWindow.parseJsonOr(result, []) : [];
         }
     }
 
@@ -402,6 +400,7 @@ WizardPage {
             }
             backupKitSheet.kitText = passphrase === "" ? "" : appBackend.recoveryKitText(destDraft.fieldsJson(), passphrase);
         } else if (currentStage === "summary") {
+            refreshMounts();
             startSummaryDryRun();
         } else {
             cancelSummaryDryRun();
