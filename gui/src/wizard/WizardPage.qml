@@ -112,7 +112,13 @@ Kirigami.ScrollablePage {
         rightPadding: Kirigami.Units.largeSpacing
         contentItem: Item {
             id: footerRow
-            implicitHeight: footerRowLayout.implicitHeight
+            implicitHeight: footerCol.implicitHeight
+
+            readonly property real totalAllWidth:
+                (backBtn.visible ? backBtn.implicitWidth + Kirigami.Units.smallSpacing : 0)
+                + stepButtons.contentButtonsWidth
+                + (cancelBtn.visible ? Kirigami.Units.smallSpacing + cancelBtn.implicitWidth : 0)
+            readonly property bool wrapped: width > 0 && totalAllWidth > width
 
             // A disabled button takes no click; the click reaches this row.
             TapHandler {
@@ -125,25 +131,26 @@ Kirigami.ScrollablePage {
                 }
             }
 
-            RowLayout {
-                id: footerRowLayout
+            ColumnLayout {
+                id: footerCol
                 anchors.fill: parent
                 spacing: Kirigami.Units.smallSpacing
 
                 Item {
+                    id: wrappedStepSlot
                     Layout.fillWidth: true
+                    visible: footerRow.wrapped && stepButtons.contentButtonsWidth > 0
+                    implicitHeight: visible ? stepButtons.implicitHeight : 0
                 }
 
-                Flow {
-                    id: footerFlow
-                    readonly property real totalLeadingWidth:
-                        (backBtn.visible ? backBtn.implicitWidth + spacing : 0)
-                        + stepButtons.contentButtonsWidth
-                    readonly property real maxFlowWidth: Math.max(0, footerRow.width
-                        - (cancelBtn.visible ? cancelBtn.implicitWidth + footerRowLayout.spacing * 2 : 0))
-                    Layout.preferredWidth: Math.min(totalLeadingWidth, maxFlowWidth)
-                    Layout.maximumWidth: maxFlowWidth
+                RowLayout {
+                    id: footerRowLayout
+                    Layout.fillWidth: true
                     spacing: Kirigami.Units.smallSpacing
+
+                    Item {
+                        Layout.fillWidth: true
+                    }
 
                     Controls.Button {
                         id: backBtn
@@ -168,25 +175,37 @@ Kirigami.ScrollablePage {
                             }
                             return total;
                         }
-                        width: Math.min(contentButtonsWidth, footerFlow.Layout.maximumWidth)
+                        layoutDirection: footerRow.wrapped ? Qt.RightToLeft : Qt.LeftToRight
+                        Layout.preferredWidth: Math.min(contentButtonsWidth, footerRow.width)
+                        width: Math.min(contentButtonsWidth, footerRow.width)
                         spacing: Kirigami.Units.smallSpacing
                     }
-                }
 
-                Controls.Button {
-                    id: cancelBtn
-                    objectName: "wizardCancelButton"
-                    text: Texts.label("cancel")
-                    visible: !wizard.locked
-                    Layout.alignment: Qt.AlignBottom
-                    Accessible.name: text
-                    onClicked: {
-                        if (wizard.hasInput) {
-                            discardDialog.open();
-                        } else {
-                            wizard.rootWindow.closeWizardLayer();
+                    Controls.Button {
+                        id: cancelBtn
+                        objectName: "wizardCancelButton"
+                        text: Texts.label("cancel")
+                        visible: !wizard.locked
+                        Accessible.name: text
+                        onClicked: {
+                            if (wizard.hasInput) {
+                                discardDialog.open();
+                            } else {
+                                wizard.rootWindow.closeWizardLayer();
+                            }
                         }
                     }
+                }
+            }
+
+            states: State {
+                name: "wrapped"
+                when: footerRow.wrapped
+                ParentChange {
+                    target: stepButtons
+                    parent: wrappedStepSlot
+                    x: wrappedStepSlot.width - stepButtons.width
+                    y: 0
                 }
             }
         }

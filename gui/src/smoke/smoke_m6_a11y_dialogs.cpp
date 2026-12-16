@@ -1081,6 +1081,24 @@ int restore_scene(QQuickWindow* w, QObject*, const QString& lang, const QString&
     press_on(w, restore);
     QObject* dlg = wait_open(w, "restoreDialog");
     CHECK(1537, dlg && preview_done(dlg), "the restore dialog checked the new folder");
+    if (w->property("narrowMode").toBool()) {
+        CHECK(1558, dlg->property("width").toDouble() <= w->width() + 1.0,
+            qPrintable(QStringLiteral("narrow restoreDialog width %1 exceeds window width %2")
+                .arg(dlg->property("width").toDouble()).arg(w->width())));
+        auto* footer = dlg->property("footer").value<QQuickItem*>();
+        CHECK(1559, footer != nullptr, "restoreDialog has a footer");
+        const qreal footer_left = footer->mapToScene(QPointF(0, 0)).x();
+        const qreal footer_right = footer->mapToScene(QPointF(footer->width(), 0)).x();
+        const qreal footer_bottom = footer->mapToScene(QPointF(0, footer->height())).y();
+        const QList<FooterButton> r_buttons = footer_buttons(dlg);
+        for (const FooterButton& b : r_buttons) {
+            const qreal btn_right = b.left + b.item->width();
+            const qreal btn_bottom = b.top + b.item->height();
+            CHECK(1560, b.left >= footer_left - 1.0 && btn_right <= footer_right + 1.0
+                && btn_bottom <= footer_bottom + 1.0,
+                qPrintable(QStringLiteral("restoreDialog button «%1» overflows footer").arg(b.text)));
+        }
+    }
     QObject* model = preview_model(dlg);
 
     QObject* new_folder = lookup<QObject>(w, "restoreNewFolderRadio");

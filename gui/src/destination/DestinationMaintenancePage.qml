@@ -301,7 +301,6 @@ EditorPage {
                 objectName: "prunePreviewShowCommandAction"
                 icon.name: "utilities-terminal-symbolic"
                 text: Texts.label("show_command")
-                buttonRole: Controls.DialogButtonBox.ActionRole
                 onTriggered: rootWindow.openShowCommandDialog(
                     appBackend.getCommandText("prune_dry_run", "", destinationId),
                     page.initialData ? page.initialData.name : ""
@@ -374,11 +373,11 @@ EditorPage {
         width: parent.width
         spacing: Kirigami.Units.largeSpacing
 
-        Kirigami.InlineMessage {
+        LiteralMessage {
             Layout.fillWidth: true
             type: Kirigami.MessageType.Error
             visible: appBackend.last_action_error !== ""
-            text: appBackend.last_action_error
+            plainText: appBackend.last_action_error
         }
 
         Kirigami.FormLayout {
