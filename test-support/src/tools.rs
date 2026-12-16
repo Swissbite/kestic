@@ -135,25 +135,43 @@ pub fn free_loopback_port() -> u16 {
     listener.local_addr().expect("local addr").port()
 }
 
-/// Path of the compiled German catalog (`target/locale/de/LC_MESSAGES/kestic.mo`).
-pub fn built_german_catalog() -> PathBuf {
+/// Directory containing compiled gettext catalogs (`target/locale`).
+pub fn built_locale_dir() -> PathBuf {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .expect("crate has workspace root parent");
     env::var_os("CARGO_TARGET_DIR")
         .filter(|v| !v.is_empty())
         .map_or_else(|| root.join("target"), PathBuf::from)
-        .join("locale/de/LC_MESSAGES/kestic.mo")
+        .join("locale")
 }
 
-/// Copies the compiled German catalog, if built, to `<data_dir>/locale/de/LC_MESSAGES/` so the
-/// EN and DE runs of a process using `XDG_DATA_HOME=<data_dir>` both find it.
-pub(crate) fn install_german_catalog(data_dir: &Path) {
-    let built = built_german_catalog();
-    if built.is_file() {
-        let dest_dir = data_dir.join("locale/de/LC_MESSAGES");
-        fs::create_dir_all(&dest_dir).expect("mkdir locale dir");
-        fs::copy(&built, dest_dir.join("kestic.mo")).expect("copy kestic.mo");
+/// Path of the compiled catalog for `lang` (`target/locale/<lang>/LC_MESSAGES/kestic.mo`).
+pub fn built_catalog(lang: &str) -> PathBuf {
+    built_locale_dir().join(lang).join("LC_MESSAGES/kestic.mo")
+}
+
+/// Path of the compiled German catalog (`target/locale/de/LC_MESSAGES/kestic.mo`).
+pub fn built_german_catalog() -> PathBuf {
+    built_catalog("de")
+}
+
+/// Copies all compiled catalogs under `target/locale/<lang>/LC_MESSAGES/kestic.mo` to
+/// `<data_dir>/locale/<lang>/LC_MESSAGES/` so processes using `XDG_DATA_HOME=<data_dir>` find
+/// every built locale (`de`, `de_CH`, `de_LI`, and any other language under `po/`).
+pub(crate) fn install_compiled_catalogs(data_dir: &Path) {
+    let locale_root = built_locale_dir();
+    let Ok(entries) = fs::read_dir(&locale_root) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let lang = entry.file_name();
+        let built = entry.path().join("LC_MESSAGES/kestic.mo");
+        if built.is_file() {
+            let dest_dir = data_dir.join("locale").join(&lang).join("LC_MESSAGES");
+            fs::create_dir_all(&dest_dir).expect("mkdir locale dir");
+            fs::copy(&built, dest_dir.join("kestic.mo")).expect("copy kestic.mo");
+        }
     }
 }
 

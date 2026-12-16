@@ -25,13 +25,21 @@ impl DaemonTranslator for PoTranslator {
     }
 }
 
-/// Makes the daemon of this test process speak `lang`: German from `po/de/kestic.po`, any
-/// other language English (the msgids).
+/// Makes the daemon of this test process speak `lang`: standard German from `po/de/kestic.po`,
+/// Swiss/Liechtenstein German (`de_CH`, `de_LI`) with `ß -> ss`, `„…“` -> `«…»`, and `%1%`, or
+/// English (the msgids) for any other language.
 pub fn set_daemon_language(lang: &str) {
     if lang == "de" {
         set_daemon_translator(Arc::new(PoTranslator {
             messages: translations(&catalog(&workspace_root())),
         }));
+    } else if lang == "de_CH" || lang == "de_LI" {
+        let mut messages = translations(&catalog(&workspace_root()));
+        for val in messages.values_mut() {
+            *val = val.replace('ß', "ss").replace('„', "«").replace('“', "»");
+        }
+        messages.insert("%1%".to_string(), "%1%".to_string());
+        set_daemon_translator(Arc::new(PoTranslator { messages }));
     } else {
         set_daemon_translator(Arc::new(PassthroughTranslator));
     }

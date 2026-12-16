@@ -230,8 +230,8 @@ fn assert_refusal_text(detail: Option<&str>, folder: &str, case: &str) {
     assert_eq!(
         german,
         format!(
-            "Wiederherstellen nach {folder} ist nicht sicher möglich. Stattdessen «In neuen \
-             Ordner» wählen."
+            "Wiederherstellen nach {folder} ist nicht sicher möglich. Stattdessen „In neuen \
+             Ordner“ wählen."
         ),
         "(c) {case}: German"
     );

@@ -555,7 +555,7 @@ int kit_hint_checks(QQuickWindow* w, const QString& lang, const QString& out_pat
     wait_message_shown(w, hint);
     const QString text = hint->property("text").toString();
     const QString message = escaped_markup(m3::loc(lang, "For the destination ‘%1’ there is no recovery kit.",
-                                               "Für das Ziel «%1» gibt es kein Wiederherstellungs-Kit.")
+                                               "Für das Ziel „%1“ gibt es kein Wiederherstellungs-Kit.")
                                                .arg(name))
         + QStringLiteral("<br>")
         + m3::loc(lang, "Without the kit, the data cannot be read if the password is lost.",
@@ -624,7 +624,7 @@ int connect_summary_checks(QQuickWindow* w, const QString& lang, const QString& 
         m3::loc(lang, "Repository ID: %1", "Repository-ID: %1").arg(repo_id), "(a) the repository ID");
     CHECK_EQ(16507, text_of("wizDestSummarySnapshots"), m3::loc(lang, "4 snapshots", "4 Snapshots"), "(a) the snapshots");
     CHECK_EQ(16508, text_of("wizDestSummaryHost_0"),
-        m3::loc(lang, "‘%1’: 2 Kestic backups", "«%1»: 2 Kestic-Backups").arg(host), "(a) the backups of the other computer");
+        m3::loc(lang, "‘%1’: 2 Kestic backups", "„%1“: 2 Kestic-Backups").arg(host), "(a) the backups of the other computer");
     CHECK(16509, lookup(w, "wizDestSummaryHost_1") == nullptr, "a computer without Kestic backups is listed");
     CHECK_EQ(16510, text_of("wizDestSummaryUntagged"),
         m3::loc(lang, "1 snapshot without a Kestic tag", "1 Snapshot ohne Kestic-Tag"), "(a) the snapshots without a tag");
@@ -700,7 +700,7 @@ int found_restore_checks(QQuickWindow* w, const QString& lang, const QString& ou
         m3::loc(lang, "Backup without a readable description", "Backup ohne lesbare Beschreibung"),
         "(c) the backup without a readable description");
     CHECK_EQ(16551, role_value(groups, named_row, "subtitle").toString(),
-        m3::loc(lang, "2 snapshots from computer ‘alt’", "2 Snapshots von Rechner «alt»"), "(c) count and computer");
+        m3::loc(lang, "2 snapshots from computer ‘alt’", "2 Snapshots von Rechner „alt“"), "(c) count and computer");
     CHECK_EQ(16552, role_value(groups, named_row, "explanation").toString(),
         m3::loc(lang, "Backup not configured here", "Backup hier nicht angelegt"), "(b) the explanation");
     // The click on «Restore Files» leaves the pointer over a row; only the selection may show.
@@ -735,7 +735,7 @@ int found_checks(QQuickWindow* w, const QString& lang, const QString& out_path) 
     CHECK(16535, found_answered(w), "the overview did not ask the destinations");
     CHECK(16536, m3::count_visible(w, "foundBackupsView") == 1, "(a) no found backups");
     CHECK_EQ(16537, lookup(w, "foundBackupsHeading")->property("text").toString(),
-        m3::loc(lang, "Backups found on ‘NAS’", "Backups auf «NAS» gefunden"), "(a) the heading");
+        m3::loc(lang, "Backups found on ‘NAS’", "Backups auf „NAS“ gefunden"), "(a) the heading");
     CHECK(16538, m3::count_visible(w, "welcomeView") == 0, "(b) the welcome view is shown");
     QQuickItem* restore = lookup(w, "foundRestoreButton");
     QQuickItem* adopt = lookup(w, "foundAdoptButton");

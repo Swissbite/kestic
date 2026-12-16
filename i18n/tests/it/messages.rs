@@ -881,7 +881,7 @@ fn ac_m6_20_codes_distinct_wording_de_and_en() {
         name.english()
     );
     assert!(
-        de.get(name.msgid).is_some_and(|t| t.contains("«%1»")),
+        de.get(name.msgid).is_some_and(|t| t.contains("„%1“")),
         "AC-M6-20-2 (b) German unusable name placeholder"
     );
 
@@ -898,7 +898,7 @@ fn ac_m6_20_codes_distinct_wording_de_and_en() {
         path.english()
     );
     assert!(
-        de.get(path.msgid).is_some_and(|t| t.contains("«%1»")),
+        de.get(path.msgid).is_some_and(|t| t.contains("„%1“")),
         "AC-M6-20-2 (b) German unquotable path placeholder"
     );
 

@@ -85,6 +85,11 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "expert mode names the restic command",
     ),
     (
+        "prune",
+        "Repository maintenance (prune or check) failed",
+        "kestic.notifyrc event comment",
+    ),
+    (
         "klartext",
         "Enthält das Passwort im Klartext – ausdrucken oder auf einem getrennten, sicheren Medium aufbewahren, nicht im gesicherten Ordner.",
         "the kit warning is given word for word by the specification",

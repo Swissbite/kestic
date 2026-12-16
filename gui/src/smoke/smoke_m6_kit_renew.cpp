@@ -199,7 +199,7 @@ int kit_renew_kept_checks(QQuickWindow* w, const QString& lang, const QString& o
     CHECK_EQ(16243, result->property("text").toString(),
         m3::loc(lang,
             "The new kit is active. The previous kit could not be invalidated yet and still opens the backups. After “Close”, invalidate it with “Invalidate Earlier Kit Now…”.",
-            "Das neue Kit ist aktiv. Das bisherige Kit liess sich noch nicht ungültig machen und öffnet die Backups weiterhin. Machen Sie es nach «Schliessen» mit «Früheres Kit jetzt ungültig machen…» ungültig."),
+            "Das neue Kit ist aktiv. Das bisherige Kit ließ sich noch nicht ungültig machen und öffnet die Backups weiterhin. Machen Sie es nach „Schließen“ mit „Früheres Kit jetzt ungültig machen…“ ungültig."),
         "the result when the old key stays");
     wait_message_shown(w, result);
     CHECK_RC(shot(w, other_shot(out_path, "m6-kit-renew-kept-", "m6-kit-renew-kept-result-"), 16244));

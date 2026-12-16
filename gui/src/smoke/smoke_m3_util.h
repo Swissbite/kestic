@@ -33,7 +33,16 @@ using Scenario = ::kestic::smoke::NamedScenario<ScenarioFn>;
 
 /// English or German text depending on the smoke language.
 inline QString loc(const QString& lang, const char* en, const char* de) {
-    return QString::fromUtf8(lang == QLatin1String("de") ? de : en);
+    const bool is_de = lang == QLatin1String("de") || lang.startsWith(QLatin1String("de_"));
+    return QString::fromUtf8(is_de ? de : en);
+}
+
+/// English, standard German, or Swiss/Liechtenstein German text depending on the smoke language.
+inline QString loc_variant(const QString& lang, const char* en, const char* de, const char* de_ch) {
+    if (lang == QLatin1String("de_CH") || lang == QLatin1String("de_LI")) {
+        return QString::fromUtf8(de_ch);
+    }
+    return loc(lang, en, de);
 }
 
 inline int row_by_name(QAbstractItemModel* model, const QString& name) {

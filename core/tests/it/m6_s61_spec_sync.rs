@@ -122,3 +122,83 @@ fn ac_m6_61_3_expert_mode_rule_in_ui_index_and_non_hidden_checks() {
         "(d) commandsTabButton must not gate Commands tab on expert_mode:\n{tab_block}"
     );
 }
+
+/// AC-M9-216-5 (Spec): `AGENTS.md`, `docs/spec/requirements.md` (`NFR-06`),
+/// `docs/spec/ui/index.md` (`U11`), `docs/spec/ui/stil-und-texte.md`, `docs/spec/decisions.md`,
+/// and `docs/spec/verhalten/oberflaeche.md` document standard-German `po/de/kestic.po` (`ß`,
+/// `„…“`) and build-generated `de_CH`/`de_LI` (`ss`, `«…»`, `%1%`) while keeping `docs/spec/`
+/// itself in Swiss spelling without `ß`.
+#[test]
+fn ac_m9_216_5_spec_documents_catalog_spelling_and_stays_swiss_german() {
+    let agents = read("AGENTS.md");
+    assert!(
+        agents.contains("po/de/kestic.po")
+            && agents.contains("de_CH")
+            && agents.contains("msgfilter"),
+        "AGENTS.md must document standard-German po/de/kestic.po and build-generated de_CH"
+    );
+
+    let reqs = read("docs/spec/requirements.md");
+    let nfr06 = reqs
+        .lines()
+        .find(|l| l.starts_with("| NFR-06 |"))
+        .expect("NFR-06 row in docs/spec/requirements.md");
+    assert!(
+        nfr06.contains("de_CH") && nfr06.contains("po/kestic.pot"),
+        "NFR-06 must document generated de_CH and po/kestic.pot"
+    );
+
+    let ui_index = read("docs/spec/ui/index.md");
+    let u11 = ui_index
+        .lines()
+        .find(|l| l.starts_with("| U11 |"))
+        .expect("U11 row in docs/spec/ui/index.md");
+    assert!(
+        u11.contains("Standarddeutsch") && u11.contains("de_CH") && u11.contains("de_LI"),
+        "U11 must document Standarddeutsch in po/de and generated de_CH/de_LI"
+    );
+
+    let stil = read("docs/spec/ui/stil-und-texte.md");
+    assert!(
+        !stil.contains("folgt der KDE-Übersetzungspraxis (de_DE) **[angenommen]**"),
+        "docs/spec/ui/stil-und-texte.md must remove tentative [angenommen] marker on catalog spelling"
+    );
+    assert!(
+        stil.contains("de_CH") && stil.contains("de_LI"),
+        "docs/spec/ui/stil-und-texte.md must document generated de_CH and de_LI"
+    );
+
+    let decisions = read("docs/spec/decisions.md");
+    assert!(
+        decisions.contains("Übersetzungskataloge (i18n)"),
+        "docs/spec/decisions.md must have an Übersetzungskataloge (i18n) row"
+    );
+
+    let oberflaeche = read("docs/spec/verhalten/oberflaeche.md");
+    for id in [
+        "AC-M9-216-1",
+        "AC-M9-216-2",
+        "AC-M9-216-3",
+        "AC-M9-216-4",
+        "AC-M9-216-5",
+    ] {
+        assert!(
+            oberflaeche.contains(id),
+            "docs/spec/verhalten/oberflaeche.md missing {id}"
+        );
+    }
+
+    for spec_rel in [
+        "docs/spec/requirements.md",
+        "docs/spec/ui/index.md",
+        "docs/spec/ui/stil-und-texte.md",
+        "docs/spec/decisions.md",
+        "docs/spec/verhalten/oberflaeche.md",
+    ] {
+        let content = read(spec_rel);
+        assert!(
+            !content.contains('ß'),
+            "{spec_rel} must stay in Swiss German without `ß`"
+        );
+    }
+}
