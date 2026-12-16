@@ -45,7 +45,6 @@ Kirigami.Dialog {
             objectName: "updatePasswordShowCommandAction"
             icon.name: "utilities-terminal-symbolic"
             text: Texts.label("show_command")
-            buttonRole: Controls.DialogButtonBox.ActionRole
             enabled: dialog.destId !== ""
             onTriggered: dialog.rootWindow.openShowCommandDialog(
                 dialog.appBackend.getCommandText("cat_config", "", dialog.destId),
@@ -68,6 +67,7 @@ Kirigami.Dialog {
 
         Controls.Label {
             text: i18n("The saved password for ‘%1’ does not match. Here you only change the saved password, not the password of the destination.", dialog.destName)
+            textFormat: Text.PlainText
             wrapMode: Text.WordWrap
             Layout.fillWidth: true
         }

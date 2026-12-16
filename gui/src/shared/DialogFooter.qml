@@ -90,7 +90,7 @@ Item {
         anchors.fill: parent
         standardButtons: root.dialog.standardButtons
         position: Controls.DialogButtonBox.Footer
-        alignment: root.wrapped ? 0 : Qt.AlignRight
+        alignment: Qt.AlignRight
         padding: Kirigami.Units.largeSpacing
 
         onRejected: root.dialog.reject()

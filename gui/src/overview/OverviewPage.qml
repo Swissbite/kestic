@@ -407,14 +407,14 @@ Kirigami.ScrollablePage {
             Layout.fillWidth: true
             spacing: Kirigami.Units.largeSpacing
 
-            Kirigami.InlineMessage {
+            LiteralMessage {
                 id: startAllSkippedBanner
                 objectName: "startAllSkippedBanner"
                 Layout.fillWidth: true
                 type: Kirigami.MessageType.Information
                 visible: appBackend.start_all_skipped_message !== ""
                 showCloseButton: true
-                text: appBackend.start_all_skipped_message
+                plainText: appBackend.start_all_skipped_message
                 onVisibleChanged: if (!visible && appBackend.start_all_skipped_message !== "") appBackend.dismissStartAllSkipped()
             }
 

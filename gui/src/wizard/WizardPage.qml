@@ -112,7 +112,7 @@ Kirigami.ScrollablePage {
         rightPadding: Kirigami.Units.largeSpacing
         contentItem: Item {
             id: footerRow
-            implicitHeight: footerFlow.implicitHeight
+            implicitHeight: footerRowLayout.implicitHeight
 
             // A disabled button takes no click; the click reaches this row.
             TapHandler {
@@ -126,6 +126,7 @@ Kirigami.ScrollablePage {
             }
 
             RowLayout {
+                id: footerRowLayout
                 anchors.fill: parent
                 spacing: Kirigami.Units.smallSpacing
 
@@ -139,7 +140,7 @@ Kirigami.ScrollablePage {
                         (backBtn.visible ? backBtn.implicitWidth + spacing : 0)
                         + stepButtons.contentButtonsWidth
                     readonly property real maxFlowWidth: Math.max(0, footerRow.width
-                        - (cancelBtn.visible ? cancelBtn.implicitWidth + footerFlow.spacing : 0))
+                        - (cancelBtn.visible ? cancelBtn.implicitWidth + footerRowLayout.spacing * 2 : 0))
                     Layout.preferredWidth: Math.min(totalLeadingWidth, maxFlowWidth)
                     Layout.maximumWidth: maxFlowWidth
                     spacing: Kirigami.Units.smallSpacing

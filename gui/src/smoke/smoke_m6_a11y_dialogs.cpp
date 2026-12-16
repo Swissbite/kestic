@@ -579,9 +579,12 @@ void check_order(QQuickWindow* w, QObject* dialog, const QString& label, int lay
         return;
     }
     for (int i = 0; i < buttons.size(); ++i) {
-        // A discarding button keeps its own place (macOS: at the leading edge).
+        // Discarding and utility action buttons keep their own place (macOS: at the leading edge).
         constexpr int destructive_role = 2;
-        if (i != cancel && (confirm_first || buttons[i].role != destructive_role) && (i < cancel) != confirm_first) {
+        constexpr int action_role = 3;
+        const bool mac_leading = !confirm_first
+            && (buttons[i].role == destructive_role || buttons[i].role == action_role);
+        if (i != cancel && !mac_leading && (i < cancel) != confirm_first) {
             found << QStringLiteral("%1: «%2» lies %3 of «%4»")
                          .arg(label, buttons[i].text, i < cancel ? QStringLiteral("left") : QStringLiteral("right"),
                              buttons[cancel].text);

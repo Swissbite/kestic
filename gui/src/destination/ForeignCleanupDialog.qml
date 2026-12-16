@@ -204,7 +204,6 @@ Kirigami.Dialog {
             objectName: "foreignCleanupShowCommandAction"
             icon.name: "utilities-terminal-symbolic"
             text: Texts.label("show_command")
-            buttonRole: Controls.DialogButtonBox.ActionRole
             enabled: dialog.inPreviewStep && dialog.previewResult !== null
             onTriggered: rootWindow.openShowCommandDialog(
                 dialog.previewResult.transparent_command,

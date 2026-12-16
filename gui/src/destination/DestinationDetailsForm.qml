@@ -166,12 +166,14 @@ ColumnLayout {
                     objectName: form.namePrefix + "HostKeyServer"
                     Kirigami.FormData.label: Texts.label("server_label")
                     text: form.draft.hostKey ? form.draft.hostKey.host + (form.draft.hostKey.port === 22 ? "" : ":" + form.draft.hostKey.port) : ""
+                    textFormat: Text.PlainText
                 }
 
                 Controls.Label {
                     objectName: form.namePrefix + "HostKeyType"
                     Kirigami.FormData.label: i18n("Key type:")
                     text: form.draft.hostKey ? form.draft.hostKey.key_type : ""
+                    textFormat: Text.PlainText
                 }
 
                 TabNavTextArea {
