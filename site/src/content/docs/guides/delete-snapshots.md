@@ -30,15 +30,14 @@ Deleting a snapshot never breaks any other snapshot — `restic` keeps every dat
 
 ## Which snapshots Kestic can delete
 
-For safety, Kestic only deletes data snapshots created or taken over by Kestic for a backup configured on **this** computer (tagged `kestic:<backup-id>`).
+By default, Kestic only deletes data snapshots created or taken over by Kestic for a backup configured on **this** computer (tagged `kestic:<backup-id>`), keeping unassigned snapshots, foreign-computer backups, and metadata snapshots (`kestic-meta:*`) untouched.
 
-Snapshots that Kestic will not delete (keeps read-only):
+When you want Kestic to clean up those other snapshots on a destination:
 
-- **Unassigned or external snapshots** created outside Kestic (shown under **Other snapshots**),
-- **Snapshots belonging to backups not configured on this computer** (for example from another machine sharing the same destination), and
-- **Metadata snapshots** (`kestic-meta:*`, tiny snapshots holding only your backup settings).
+- **Automatic unassigned retention:** Under **Destination → Maintenance → Unassigned Snapshots**, turn on **Also clean up unassigned snapshots**, pick a retention rule, and optionally filter by tag.
+- **Guided foreign-snapshot cleanup:** Use the destination's **Clean up foreign snapshots** dialog to select foreign Kestic backups or orphaned metadata snapshots and preview the space freed (`restic forget --dry-run`) before confirming **Delete Foreign Snapshots**.
 
-If you ever need to delete an unassigned or external snapshot from the repository, use [Copy Shell Environment](./new-computer.md#terminal-use-alongside-kestic) in a terminal and run:
+To delete a single unassigned or external snapshot manually from a terminal, use [Copy Shell Environment](./new-computer.md#terminal-use-alongside-kestic) and run:
 
 ```bash
 restic forget <snapshot-id> --prune
