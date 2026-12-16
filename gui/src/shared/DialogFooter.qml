@@ -20,6 +20,22 @@ Item {
     implicitWidth: box.implicitWidth
     implicitHeight: box.implicitHeight
 
+    readonly property real availableButtonWidth: Math.max(0, width - box.leftPadding - box.rightPadding)
+    readonly property bool wrapped: {
+        if (availableButtonWidth <= 0) return false;
+        var total = 0;
+        var visibleCount = 0;
+        for (var i = 0; i < box.count; ++i) {
+            var item = box.itemAt(i);
+            if (item && item.visible) {
+                if (visibleCount > 0) total += box.spacing;
+                total += item.implicitWidth;
+                visibleCount += 1;
+            }
+        }
+        return visibleCount > 1 && total > availableButtonWidth;
+    }
+
     // The button that triggers `action`, or null.
     function buttonFor(action) {
         for (var i = 0; i < buttons.count; ++i) {
@@ -27,6 +43,19 @@ Item {
             if (button && button.action === action) return button;
         }
         return null;
+    }
+
+    Binding {
+        target: box.contentItem
+        property: "orientation"
+        value: root.wrapped ? ListView.Vertical : ListView.Horizontal
+        when: box.contentItem && box.contentItem.hasOwnProperty("orientation")
+    }
+    Binding {
+        target: box.contentItem
+        property: "implicitHeight"
+        value: box.contentItem ? box.contentItem.contentHeight : 0
+        when: root.wrapped && box.contentItem && box.contentItem.hasOwnProperty("contentHeight")
     }
 
     Controls.DialogButtonBox {

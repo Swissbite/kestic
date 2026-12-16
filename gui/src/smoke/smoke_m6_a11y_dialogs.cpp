@@ -296,15 +296,17 @@ QList<DialogCase> dialog_cases(QQuickWindow* w, const Ids& ids) {
     };
 }
 
-// A shown button of the footer of a dialog: its text, role in the button box and left edge.
+// A shown button of the footer of a dialog: its text, role in the button box, top and left edge.
 struct FooterButton {
     QString text;
     int role;
     qreal left;
+    qreal top;
     QQuickItem* item;
 };
 
-// The shown buttons of the footer of `dialog` that have a role, left to right.
+// The shown buttons of the footer of `dialog` that have a role, in reading order (top to
+// bottom when wrapped, left to right on a row).
 QList<FooterButton> footer_buttons(QObject* dialog) {
     QList<FooterButton> found;
     auto* footer = dialog->property("footer").value<QQuickItem*>();
@@ -318,12 +320,18 @@ QList<FooterButton> footer_buttons(QObject* dialog) {
         }
         for (QObject* child : it->children()) {
             if (child->inherits("QQuickDialogButtonBoxAttached")) {
+                const QPointF pos = it->mapToScene(QPointF(0, 0));
                 found.append({ it->property("text").toString(), child->property("buttonRole").toInt(),
-                    it->mapToScene(QPointF(0, 0)).x(), it });
+                    pos.x(), pos.y(), it });
             }
         }
     }
-    std::sort(found.begin(), found.end(), [](const FooterButton& a, const FooterButton& b) { return a.left < b.left; });
+    std::sort(found.begin(), found.end(), [](const FooterButton& a, const FooterButton& b) {
+        if (std::abs(a.top - b.top) >= 1.0) {
+            return a.top < b.top;
+        }
+        return a.left < b.left;
+    });
     return found;
 }
 
@@ -574,6 +582,27 @@ void check_dialog_order(QQuickWindow* w, QObject* dialog, const QString& label, 
     check_order(w, dialog, label, mac_layout, false, f.confirm_last);
     if (QObject* box = footer_box(dialog)) {
         box->setProperty("buttonLayout", kde_layout);
+    }
+    settle(w);
+    auto* footer = dialog->property("footer").value<QQuickItem*>();
+    if (footer) {
+        const qreal footer_right = footer->mapToScene(QPointF(footer->width(), 0)).x();
+        const qreal footer_left = footer->mapToScene(QPointF(0, 0)).x();
+        const QList<FooterButton> current_buttons = footer_buttons(dialog);
+        for (const FooterButton& b : current_buttons) {
+            const qreal btn_right = b.left + b.item->width();
+            if (b.left < footer_left - 1.0 || btn_right > footer_right + 1.0) {
+                f.roles << QStringLiteral("%1: footer button «%2» overflows footer (%3..%4 vs %5..%6)")
+                               .arg(label, b.text)
+                               .arg(b.left).arg(btn_right).arg(footer_left).arg(footer_right);
+            }
+        }
+    }
+    if (w->property("narrowMode").toBool() && dialog->property("width").toDouble() > w->width() + 1.0) {
+        f.roles << QStringLiteral("%1: narrow dialog width %2 exceeds window width %3")
+                       .arg(label)
+                       .arg(dialog->property("width").toDouble())
+                       .arg(w->width());
     }
 }
 

@@ -277,8 +277,10 @@ Kirigami.ScrollablePage {
             Layout.fillWidth: true
             leftPadding: Kirigami.Units.largeSpacing
             rightPadding: Kirigami.Units.largeSpacing
+            topPadding: page.rootWindow.narrowMode ? Kirigami.Units.smallSpacing : Kirigami.Units.mediumSpacing
+            bottomPadding: page.rootWindow.narrowMode ? Kirigami.Units.smallSpacing : Kirigami.Units.mediumSpacing
             contentItem: ColumnLayout {
-                spacing: Kirigami.Units.smallSpacing
+                spacing: page.rootWindow.narrowMode ? 0 : Kirigami.Units.smallSpacing
 
                 Controls.Label {
                     objectName: "browseSnapshotHeader"
@@ -379,7 +381,9 @@ Kirigami.ScrollablePage {
                                     // The button's own text and icon stay empty: the desktop style paints
                                     // them in its background, beneath the content item below, so every
                                     // folder would be drawn twice. The content item draws the folder.
-                                    padding: Kirigami.Units.smallSpacing
+                                    padding: page.rootWindow.narrowMode ? 0 : Kirigami.Units.smallSpacing
+                                    leftPadding: Kirigami.Units.smallSpacing
+                                    rightPadding: Kirigami.Units.smallSpacing
                                     checkable: false
                                     font.bold: crumb.isCurrent
                                     activeFocusOnTab: true
@@ -454,6 +458,8 @@ Kirigami.ScrollablePage {
             visible: snapshotBrowseModel.selection_count > 0
             leftPadding: Kirigami.Units.largeSpacing
             rightPadding: Kirigami.Units.largeSpacing
+            topPadding: page.rootWindow.narrowMode ? Kirigami.Units.smallSpacing : Kirigami.Units.mediumSpacing
+            bottomPadding: page.rootWindow.narrowMode ? Kirigami.Units.smallSpacing : Kirigami.Units.mediumSpacing
             contentItem: RowLayout {
                 spacing: Kirigami.Units.mediumSpacing
                 Controls.Label {
@@ -525,6 +531,8 @@ Kirigami.ScrollablePage {
                 Controls.CheckBox {
                     id: selectAllCheck
                     objectName: "browseSelectAllCheck"
+                    topPadding: page.rootWindow.narrowMode ? 0 : Kirigami.Units.smallSpacing
+                    bottomPadding: page.rootWindow.narrowMode ? 0 : Kirigami.Units.smallSpacing
                     tristate: true
                     focusPolicy: Qt.NoFocus
                     enabled: snapshotBrowseModel.state === "done" && !snapshotBrowseModel.too_large
@@ -595,6 +603,8 @@ Kirigami.ScrollablePage {
             width: ListView.view.width
             leftPadding: page.rowPadding
             rightPadding: page.rowPadding
+            topPadding: page.rootWindow.narrowMode ? 0 : Kirigami.Units.smallSpacing
+            bottomPadding: page.rootWindow.narrowMode ? 0 : Kirigami.Units.smallSpacing
             focusPolicy: Qt.ClickFocus
             highlighted: ListView.isCurrentItem
             readonly property bool shownSelected: highlighted || down

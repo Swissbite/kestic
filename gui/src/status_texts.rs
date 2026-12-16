@@ -281,17 +281,19 @@ pub(crate) fn backup_status_tooltip(summary: &BackupSummaryDto, status_icon: &st
 pub(crate) fn format_destination_status(
     summary: &DestinationSummaryDto,
     now: OffsetDateTime,
-) -> (String, String) {
+) -> (String, String, &'static str) {
     if summary.password_rejected {
         return (
             tr(&ErrorKind::WrongPassword.message(None, false)),
             "state-error".to_string(),
+            "negative",
         );
     }
     if summary.has_stale_lock {
         return (
             i18n("Lock from an interrupted run").to_string(),
             "object-locked".to_string(),
+            "neutral",
         );
     }
     if !summary.availability.reachable {
@@ -301,7 +303,7 @@ pub(crate) fn format_destination_status(
         } else {
             unreachable
         };
-        return (text, "network-disconnect".to_string());
+        return (text, "network-disconnect".to_string(), "negative");
     }
     let checked =
         OffsetDateTime::from_unix_timestamp(summary.availability.checked_at_unix).unwrap_or(now);
@@ -311,7 +313,7 @@ pub(crate) fn format_destination_status(
     } else {
         i18n("Reachable · last checked %1").subs(&[&rel])
     };
-    (text, "network-connect".to_string())
+    (text, "network-connect".to_string(), "positive")
 }
 
 pub(crate) fn format_overall_visual(kind: OverallStatusKind) -> (&'static str, &'static str) {

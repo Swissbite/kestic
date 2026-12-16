@@ -704,53 +704,57 @@ Kirigami.ScrollablePage {
                                 Layout.fillWidth: true
                                 spacing: Kirigami.Units.smallSpacing
 
-                                Controls.Button {
-                                    objectName: "overviewBackUpNowButton"
-                                    visible: !card.isRunning && !(card.hasError && card.errorAction === "update_stored_password")
-                                    icon.name: "media-playback-start-symbolic"
-                                    text: Texts.label("back_up_now")
-                                    enabled: card.available && appBackend.blocking_kind === ""
-                                    Accessible.name: i18n("Back Up Now: %1", card.name)
-                                    Accessible.description: enabled ? "" : (appBackend.blocking_kind !== ""
-                                        ? appBackend.blocking_message
-                                        : card.availabilityReason)
-                                    onClicked: appBackend.startBackup(card.backupId)
-                                }
+                                Flow {
+                                    Layout.fillWidth: true
+                                    spacing: Kirigami.Units.smallSpacing
 
-                                Controls.Button {
-                                    objectName: "overviewUpdatePasswordButton"
-                                    visible: !card.isRunning && card.hasError && card.errorAction === "update_stored_password"
-                                    icon.name: "dialog-password-symbolic"
-                                    text: appBackend.recoveryActionLabel("update_stored_password")
-                                    enabled: appBackend.blocking_kind === ""
-                                    Accessible.name: i18n("Update Saved Password for %1", card.name)
-                                    onClicked: rootWindow.openUpdatePasswordDialog(card.destinationId, card.destinationName)
-                                }
+                                    Controls.Button {
+                                        objectName: "overviewBackUpNowButton"
+                                        visible: !card.isRunning && !(card.hasError && card.errorAction === "update_stored_password")
+                                        icon.name: "media-playback-start-symbolic"
+                                        text: Texts.label("back_up_now")
+                                        enabled: card.available && appBackend.blocking_kind === ""
+                                        Accessible.name: i18n("Back Up Now: %1", card.name)
+                                        Accessible.description: enabled ? "" : (appBackend.blocking_kind !== ""
+                                            ? appBackend.blocking_message
+                                            : card.availabilityReason)
+                                        onClicked: appBackend.startBackup(card.backupId)
+                                    }
 
-                                Controls.Button {
-                                    objectName: "overviewCheckConnectionButton"
-                                    visible: !card.isRunning && !card.destinationAvailable
-                                        && !(card.hasError && card.errorAction === "update_stored_password")
-                                    icon.name: "view-refresh-symbolic"
-                                    text: Texts.label("check_connection")
-                                    enabled: appBackend.blocking_kind !== "daemon_unreachable"
-                                    Accessible.name: i18n("Check Connection: %1", card.name)
-                                    Accessible.description: card.destinationName
-                                    onClicked: appBackend.checkAvailability(true)
-                                }
+                                    Controls.Button {
+                                        objectName: "overviewUpdatePasswordButton"
+                                        visible: !card.isRunning && card.hasError && card.errorAction === "update_stored_password"
+                                        icon.name: "dialog-password-symbolic"
+                                        text: appBackend.recoveryActionLabel("update_stored_password")
+                                        enabled: appBackend.blocking_kind === ""
+                                        Accessible.name: i18n("Update Saved Password for %1", card.name)
+                                        onClicked: rootWindow.openUpdatePasswordDialog(card.destinationId, card.destinationName)
+                                    }
 
-                                Controls.Button {
-                                    visible: card.isRunning
-                                    icon.name: "process-stop-symbolic"
-                                    text: Texts.label("cancel")
-                                    Accessible.name: i18n("Cancel backup %1", card.name)
-                                    onClicked: appBackend.cancelRun(card.activeRunId)
-                                }
+                                    Controls.Button {
+                                        objectName: "overviewCheckConnectionButton"
+                                        visible: !card.isRunning && !card.destinationAvailable
+                                            && !(card.hasError && card.errorAction === "update_stored_password")
+                                        icon.name: "view-refresh-symbolic"
+                                        text: Texts.label("check_connection")
+                                        enabled: appBackend.blocking_kind !== "daemon_unreachable"
+                                        Accessible.name: i18n("Check Connection: %1", card.name)
+                                        Accessible.description: card.destinationName
+                                        onClicked: appBackend.checkAvailability(true)
+                                    }
 
-                                Item { Layout.fillWidth: true }
+                                    Controls.Button {
+                                        visible: card.isRunning
+                                        icon.name: "process-stop-symbolic"
+                                        text: Texts.label("cancel")
+                                        Accessible.name: i18n("Cancel backup %1", card.name)
+                                        onClicked: appBackend.cancelRun(card.activeRunId)
+                                    }
+                                }
 
                                 Controls.ToolButton {
                                     id: cardMenuButton
+                                    Layout.alignment: Qt.AlignBottom
                                     objectName: "overviewCardMenuButton"
                                     icon.name: "overflow-menu-symbolic"
                                     text: i18n("More actions for %1", card.name)

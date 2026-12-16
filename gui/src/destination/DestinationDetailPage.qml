@@ -329,6 +329,7 @@ Kirigami.ScrollablePage {
 
             Kirigami.Icon {
                 source: currentData ? currentData.statusIcon : "network-connect"
+                color: rootWindow.iconColorFor(currentData ? currentData.statusColorKind : "text", page.Kirigami.Theme)
                 Layout.preferredWidth: Kirigami.Units.iconSizes.small
                 Layout.preferredHeight: Kirigami.Units.iconSizes.small
             }
@@ -359,15 +360,20 @@ Kirigami.ScrollablePage {
 
         Kirigami.FormLayout {
             id: detailsForm
+            Layout.fillWidth: true
             Controls.Label {
                 Kirigami.FormData.label: i18n("Type:")
                 text: currentData ? currentData.kindLabel : ""
+                wrapMode: Text.WordWrap
+                Layout.minimumWidth: 0
+                Layout.fillWidth: true
             }
             Controls.Label {
                 Kirigami.FormData.label: i18n("Location:")
                 text: currentData ? currentData.location : ""
                 textFormat: Text.PlainText
                 // A path or address has no spaces to break at; it wraps within the column.
+                Layout.minimumWidth: 0
                 Layout.fillWidth: true
                 wrapMode: Text.WrapAnywhere
             }
@@ -376,10 +382,16 @@ Kirigami.ScrollablePage {
                 Kirigami.FormData.label: Texts.label("username_label")
                 text: currentData ? currentData.username : ""
                 textFormat: Text.PlainText
+                wrapMode: Text.WrapAnywhere
+                Layout.minimumWidth: 0
+                Layout.fillWidth: true
             }
             Controls.Label {
                 Kirigami.FormData.label: i18n("Backups:")
                 text: currentData ? i18np("%1 configured backup", "%1 configured backups", currentData.backupCount) : ""
+                wrapMode: Text.WordWrap
+                Layout.minimumWidth: 0
+                Layout.fillWidth: true
             }
             // Why «Remove Destination…» in the ⋮ menu is disabled.
             Controls.Label {
@@ -388,8 +400,8 @@ Kirigami.ScrollablePage {
                 text: page.removeBlockedText
                 opacity: 0.75
                 wrapMode: Text.WordWrap
+                Layout.minimumWidth: 0
                 Layout.fillWidth: true
-                Layout.preferredWidth: Kirigami.Units.gridUnit * 18
             }
         }
 
@@ -410,40 +422,54 @@ Kirigami.ScrollablePage {
                 Kirigami.FormData.label: Texts.label("status_label")
                 text: currentData ? currentData.maintenanceStatusText : ""
                 wrapMode: Text.WordWrap
+                Layout.minimumWidth: 0
+                Layout.fillWidth: true
             }
             Controls.Label {
                 Kirigami.FormData.label: i18n("Clean up:")
                 text: currentData ? currentData.pruneSummary : ""
                 wrapMode: Text.WordWrap
+                Layout.minimumWidth: 0
+                Layout.fillWidth: true
             }
             Controls.Label {
                 visible: currentData !== null && currentData.lastPruneAtText !== ""
                 Kirigami.FormData.label: i18n("Last clean up:")
                 text: currentData ? currentData.lastPruneAtText : ""
                 wrapMode: Text.WordWrap
+                Layout.minimumWidth: 0
+                Layout.fillWidth: true
             }
             Controls.Label {
                 visible: currentData !== null && currentData.nextPruneAtText !== ""
                 Kirigami.FormData.label: i18n("Next clean up:")
                 text: currentData ? currentData.nextPruneAtText : ""
                 wrapMode: Text.WordWrap
+                Layout.minimumWidth: 0
+                Layout.fillWidth: true
             }
             Controls.Label {
                 Kirigami.FormData.label: i18n("Verify:")
                 text: currentData ? currentData.checkSummary : ""
                 wrapMode: Text.WordWrap
+                Layout.minimumWidth: 0
+                Layout.fillWidth: true
             }
             Controls.Label {
                 visible: currentData !== null && currentData.lastCheckAtText !== ""
                 Kirigami.FormData.label: i18n("Last verify:")
                 text: currentData ? currentData.lastCheckAtText : ""
                 wrapMode: Text.WordWrap
+                Layout.minimumWidth: 0
+                Layout.fillWidth: true
             }
             Controls.Label {
                 visible: currentData !== null && currentData.nextCheckAtText !== ""
                 Kirigami.FormData.label: i18n("Next verify:")
                 text: currentData ? currentData.nextCheckAtText : ""
                 wrapMode: Text.WordWrap
+                Layout.minimumWidth: 0
+                Layout.fillWidth: true
             }
         }
 

@@ -322,7 +322,7 @@ EditorPage {
         footer: DialogFooter { dialog: pruneConfirmDialog }
 
         ColumnLayout {
-            implicitWidth: Kirigami.Units.gridUnit * 26
+            implicitWidth: Math.min(Kirigami.Units.gridUnit * 26, Math.max(Kirigami.Units.gridUnit * 18, page.rootWindow.width - Kirigami.Units.largeSpacing * 4))
             spacing: Kirigami.Units.mediumSpacing
 
             Controls.Label {
@@ -392,6 +392,8 @@ EditorPage {
                 id: pruneFrequencyCombo
                 objectName: "pruneFrequencyCombo"
                 Kirigami.FormData.label: Texts.label("frequency_label")
+                implicitWidth: 0
+                Layout.fillWidth: true
                 model: page.freqOptions
                 textRole: "label"
                 valueRole: "key"
@@ -480,6 +482,8 @@ EditorPage {
                 id: checkFrequencyCombo
                 objectName: "checkFrequencyCombo"
                 Kirigami.FormData.label: Texts.label("frequency_label")
+                implicitWidth: 0
+                Layout.fillWidth: true
                 model: page.freqOptions
                 textRole: "label"
                 valueRole: "key"
@@ -569,6 +573,8 @@ EditorPage {
                 objectName: "untaggedRetentionSwitch"
                 Kirigami.FormData.label: i18n("Automatic retention:")
                 text: i18n("Also clean up unassigned snapshots")
+                implicitWidth: 0
+                Layout.fillWidth: true
                 checked: page.untaggedEnabled
                 Accessible.name: i18n("Also clean up unassigned snapshots")
                 onToggled: if (!page.hydrating) page.untaggedEnabled = checked
@@ -588,6 +594,8 @@ EditorPage {
                 objectName: "untaggedRetentionPresetCombo"
                 visible: page.untaggedEnabled
                 Kirigami.FormData.label: i18n("Keep:")
+                implicitWidth: 0
+                Layout.fillWidth: true
                 model: page.untaggedPolicyPresets
                 textRole: "label"
                 valueRole: "key"

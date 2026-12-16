@@ -369,6 +369,7 @@ Kirigami.ScrollablePage {
 
                 Kirigami.Icon {
                     source: currentData ? currentData.statusIcon : "state-information"
+                    color: rootWindow.iconColorFor(currentData ? currentData.statusColorKind : "text", page.Kirigami.Theme)
                     Layout.preferredWidth: Kirigami.Units.iconSizes.small
                     Layout.preferredHeight: Kirigami.Units.iconSizes.small
                 }

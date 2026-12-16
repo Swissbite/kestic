@@ -985,6 +985,7 @@ ColumnLayout {
             : Kirigami.MessageType.Error
         visible: form.draft.testFeedback !== ""
         plainText: form.draft.testFeedback
+        breakSentences: !form.draft.testFeedbackOk
         // «Reachable» has its fixed icon; the other results keep the icon of their type.
         icon.name: form.draft.testFeedbackOk ? "network-connect" : ""
         actions: [

@@ -80,6 +80,7 @@ Kirigami.ScrollablePage {
             required property int backupCount
             required property string statusText
             required property string statusIcon
+            required property string statusColorKind
             required property bool hasProblem
 
             width: ListView.view.width
@@ -137,7 +138,7 @@ Kirigami.ScrollablePage {
                     source: row.hasProblem ? "emblem-important-symbolic" : row.statusIcon
                     color: row.shownSelected
                         ? Kirigami.Theme.highlightedTextColor
-                        : (row.hasProblem ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.textColor)
+                        : rootWindow.iconColorFor(row.statusColorKind, page.Kirigami.Theme)
                     selected: row.shownSelected
                     Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
                     Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium

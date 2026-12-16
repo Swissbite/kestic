@@ -143,8 +143,9 @@ Kirigami.ScrollablePage {
                     onClicked: wizard.backClicked()
                 }
 
-                Row {
+                Flow {
                     id: stepButtons
+                    width: Math.min(implicitWidth, footerFlow.width)
                     spacing: Kirigami.Units.smallSpacing
                 }
 

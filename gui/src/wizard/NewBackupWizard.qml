@@ -770,6 +770,7 @@ WizardPage {
                         required property string kindLabel
                         required property string statusText
                         required property string statusIcon
+                        required property string statusColorKind
                         required property bool readOnly
 
                         width: ListView.view.width
@@ -794,6 +795,9 @@ WizardPage {
                             spacing: Kirigami.Units.mediumSpacing
                             Kirigami.Icon {
                                 source: destRow.statusIcon
+                                color: destRow.shownSelected
+                                    ? Kirigami.Theme.highlightedTextColor
+                                    : rootWindow.iconColorFor(destRow.statusColorKind, page.Kirigami.Theme)
                                 selected: destRow.shownSelected
                                 Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
                                 Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
