@@ -139,8 +139,10 @@ Kirigami.ScrollablePage {
                 Item {
                     id: wrappedStepSlot
                     Layout.fillWidth: true
-                    visible: footerRow.wrapped && stepButtons.contentButtonsWidth > 0
-                    implicitHeight: visible ? stepButtons.implicitHeight : 0
+                    visible: footerRow.wrapped && (backBtn.visible || stepButtons.contentButtonsWidth > 0)
+                    implicitHeight: visible
+                        ? stepButtons.y + stepButtons.implicitHeight
+                        : 0
                 }
 
                 RowLayout {
@@ -175,7 +177,7 @@ Kirigami.ScrollablePage {
                             }
                             return total;
                         }
-                        layoutDirection: footerRow.wrapped ? Qt.RightToLeft : Qt.LeftToRight
+                        layoutDirection: Qt.LeftToRight
                         Layout.preferredWidth: Math.min(contentButtonsWidth, footerRow.width)
                         width: Math.min(contentButtonsWidth, footerRow.width)
                         spacing: Kirigami.Units.smallSpacing
@@ -202,10 +204,18 @@ Kirigami.ScrollablePage {
                 name: "wrapped"
                 when: footerRow.wrapped
                 ParentChange {
+                    target: backBtn
+                    parent: wrappedStepSlot
+                    x: Math.max(0, wrappedStepSlot.width - stepButtons.width - backBtn.width - Kirigami.Units.smallSpacing)
+                    y: 0
+                }
+                ParentChange {
                     target: stepButtons
                     parent: wrappedStepSlot
                     x: wrappedStepSlot.width - stepButtons.width
-                    y: 0
+                    y: (backBtn.visible && stepButtons.width + backBtn.width + Kirigami.Units.smallSpacing > wrappedStepSlot.width)
+                        ? backBtn.height + Kirigami.Units.smallSpacing
+                        : 0
                 }
             }
         }

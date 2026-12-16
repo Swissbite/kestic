@@ -73,6 +73,12 @@ Item {
     }
     Binding {
         target: box.contentItem
+        property: "implicitWidth"
+        value: root.availableButtonWidth
+        when: root.wrapped && box.contentItem && box.contentItem.hasOwnProperty("implicitWidth")
+    }
+    Binding {
+        target: box.contentItem
         property: "orientation"
         value: root.wrapped ? ListView.Vertical : ListView.Horizontal
         when: box.contentItem && box.contentItem.hasOwnProperty("orientation")
@@ -113,10 +119,13 @@ Item {
         Repeater {
             id: buttons
             model: root.dialog.customFooterActions
+                ? root.dialog.customFooterActions.filter(function(a) { return a && a.visible !== false; })
+                : []
             delegate: Controls.Button {
                 required property var modelData
-                width: root.availableButtonWidth > 0 ? Math.min(implicitWidth, root.availableButtonWidth) : implicitWidth
-                height: implicitHeight
+                visible: modelData.visible !== false
+                width: visible ? (root.availableButtonWidth > 0 ? Math.min(implicitWidth, root.availableButtonWidth) : implicitWidth) : 0
+                height: visible ? implicitHeight : 0
                 action: modelData
                 highlighted: modelData.highlighted === true
                 Controls.DialogButtonBox.buttonRole: modelData.buttonRole !== undefined

@@ -59,12 +59,14 @@ Kirigami.PromptDialog {
                 objectName: dialog.namePrefix + "HostKeyReplaceServer"
                 Kirigami.FormData.label: Texts.label("server_label")
                 text: dialog.key ? dialog.key.host + (dialog.key.port === 22 ? "" : ":" + dialog.key.port) : ""
+                textFormat: Text.PlainText
             }
 
             Controls.Label {
                 objectName: dialog.namePrefix + "HostKeyReplaceOldType"
                 Kirigami.FormData.label: i18n("Stored key:")
                 text: dialog.key && dialog.key.old_key_type !== undefined ? dialog.key.old_key_type : ""
+                textFormat: Text.PlainText
             }
 
             TabNavTextArea {
@@ -90,6 +92,7 @@ Kirigami.PromptDialog {
                 objectName: dialog.namePrefix + "HostKeyReplaceNewType"
                 Kirigami.FormData.label: i18n("New key:")
                 text: dialog.key ? dialog.key.key_type : ""
+                textFormat: Text.PlainText
             }
 
             TabNavTextArea {

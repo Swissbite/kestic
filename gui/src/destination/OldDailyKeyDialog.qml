@@ -114,12 +114,12 @@ Kirigami.Dialog {
             text: i18n("Every computer and every script using this password will no longer have access.")
         }
 
-        Kirigami.InlineMessage {
+        LiteralMessage {
             objectName: "oldDailyKeyError"
             Layout.fillWidth: true
             visible: dialog.errorText !== ""
             type: Kirigami.MessageType.Error
-            text: dialog.errorText
+            plainText: dialog.errorText
         }
 
         Controls.Label {

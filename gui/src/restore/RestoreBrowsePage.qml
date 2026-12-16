@@ -409,6 +409,8 @@ Kirigami.ScrollablePage {
                                             verticalAlignment: Text.AlignVCenter
                                             text: crumbButton.label
                                             textFormat: Text.PlainText
+                                            maximumLineCount: 1
+                                            elide: Text.ElideRight
                                             font: crumbButton.font
                                         }
                                     }
@@ -652,6 +654,7 @@ Kirigami.ScrollablePage {
                     Layout.fillWidth: true
                     text: entryRow.name
                     textFormat: Text.PlainText
+                    maximumLineCount: 1
                     elide: Text.ElideMiddle
                     color: entryRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                 }

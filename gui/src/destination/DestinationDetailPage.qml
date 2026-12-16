@@ -25,6 +25,7 @@ Kirigami.ScrollablePage {
         Controls.Label {
             id: inner
             width: parent.width
+            textFormat: Text.PlainText
             wrapMode: Text.WordWrap
         }
     }
@@ -366,6 +367,7 @@ Kirigami.ScrollablePage {
         Controls.Label {
             objectName: "destRepositoryLabel"
             Layout.fillWidth: true
+            textFormat: Text.PlainText
             visible: currentData !== null && currentData.repositoryId !== ""
             text: !currentData || currentData.repositoryId === ""
                 ? ""

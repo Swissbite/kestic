@@ -262,12 +262,12 @@ Kirigami.ScrollablePage {
             text: Texts.label("metadata_pending_detail")
         }
 
-        Kirigami.InlineMessage {
+        LiteralMessage {
             objectName: "backupDetailErrorBanner"
             Layout.fillWidth: true
             type: currentData && currentData.hasError ? Kirigami.MessageType.Error : Kirigami.MessageType.Warning
             visible: currentData !== null && (currentData.hasError || currentData.errorKind !== "") && currentData.errorSummary !== ""
-            text: currentData ? currentData.errorSummary : ""
+            plainText: currentData ? currentData.errorSummary : ""
             actions: [
                 Kirigami.Action {
                     visible: currentData !== null && currentData.errorAction !== ""
@@ -298,25 +298,25 @@ Kirigami.ScrollablePage {
             ]
         }
 
-        Kirigami.InlineMessage {
+        LiteralMessage {
             id: nestedSourceWarningBanner
             objectName: "nestedSourceWarningBanner"
             Layout.fillWidth: true
             type: Kirigami.MessageType.Warning
             visible: page.nestedWarnings.length > 0
-            text: page.nestedWarnings.length > 0
+            plainText: page.nestedWarnings.length > 0
                 ? Texts.labelArgs("source_overlap", [page.nestedWarnings[0].other_backup_name,
                        page.nestedWarnings[0].other_source_path])
                 : ""
         }
 
-        Kirigami.InlineMessage {
+        LiteralMessage {
             id: otherRepoWarningBanner
             objectName: "otherRepoWarningBanner"
             Layout.fillWidth: true
             type: Kirigami.MessageType.Warning
             visible: page.otherRepoWarnings.length > 0
-            text: page.otherRepoWarnings.length > 0
+            plainText: page.otherRepoWarnings.length > 0
                 ? Texts.labelArgs("source_contains_repo", [page.otherRepoWarnings[0].destination_name])
                 : ""
             actions: [
@@ -338,12 +338,12 @@ Kirigami.ScrollablePage {
             ]
         }
 
-        Kirigami.InlineMessage {
+        LiteralMessage {
             objectName: "backupDetailLintWarningBanner"
             Layout.fillWidth: true
             type: Kirigami.MessageType.Warning
             visible: page.lintWarnings.length > 0
-            text: page.lintWarnings.length > 0
+            plainText: page.lintWarnings.length > 0
                 ? i18n("Exclude rule warning on line %1: ‘%2’ has no effect with ‘%3’.",
                        page.lintWarnings[0].line_number,
                        page.lintWarnings[0].rule,
@@ -377,6 +377,7 @@ Kirigami.ScrollablePage {
                 Controls.Label {
                     objectName: "backupDetailStatusLine"
                     text: page.focusDescription
+                    textFormat: Text.PlainText
                     color: Kirigami.Theme.textColor
                     wrapMode: Text.WordWrap
                     Layout.fillWidth: true

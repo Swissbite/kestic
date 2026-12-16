@@ -618,6 +618,7 @@ Kirigami.ScrollablePage {
                                 Controls.Label {
                                     objectName: "cardStatusLabel"
                                     text: card.statusText
+                                    textFormat: Text.PlainText
                                     color: Kirigami.Theme.textColor
                                     wrapMode: Text.WordWrap
                                     Layout.fillWidth: true
@@ -641,6 +642,7 @@ Kirigami.ScrollablePage {
                                     .join("\n")
                                 visible: !card.isRunning && reasons !== ""
                                 text: reasons
+                                textFormat: Text.PlainText
                                 opacity: 0.8
                                 wrapMode: Text.WordWrap
                                 Layout.fillWidth: true
@@ -654,6 +656,7 @@ Kirigami.ScrollablePage {
                                     && (card.statusText + "\n" + card.pendingReasonsText).toLowerCase()
                                         .indexOf(card.availabilityReason.toLowerCase()) < 0
                                 text: card.availabilityReason
+                                textFormat: Text.PlainText
                                 opacity: 0.8
                                 wrapMode: Text.WordWrap
                                 Layout.fillWidth: true
