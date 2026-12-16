@@ -91,14 +91,20 @@ int s547_cleanup_checks(
 
     QQuickItem* cleanup_row = lookup(w, "foreignCleanupRow");
     show_on_page(w, "destinationDetailPage", cleanup_row);
-    click_ui_item(w, cleanup_row, "foreignCleanupRow");
+    CHECK(19717, click_ui_item(w, cleanup_row, "foreignCleanupRow"),
+          "failed to click foreignCleanupRow");
     CHECK(19712, wait_until([&] {
         finish_incubation(w);
+        QObject* dialog = lookup<QObject>(w, "foreignCleanupDialog");
         auto* check = lookup(w, "foreignBackupCheck_foraaaaa");
-        return check != nullptr && check->isVisible();
+        return is_open(dialog)
+            && dialog->property("opacity").toDouble() >= 0.99
+            && !dialog->property("loadingInventory").toBool()
+            && check != nullptr && check->isVisible();
     }, 15000), "foreignBackupCheck_foraaaaa did not appear in ForeignCleanupDialog");
 
-    click_ui_item(w, lookup(w, "foreignBackupCheck_foraaaaa"), "foreignBackupCheck_foraaaaa");
+    CHECK(19718, click_ui_item(w, lookup(w, "foreignBackupCheck_foraaaaa"), "foreignBackupCheck_foraaaaa"),
+          "failed to click foreignBackupCheck_foraaaaa");
     QObject* preview_btn = lookup<QObject>(w, "foreignCleanupConfirmAction");
     CHECK(19713, preview_btn != nullptr && preview_btn->property("enabled").toBool(),
           "foreignCleanupConfirmAction (Preview) not enabled after selecting foreign backup");
