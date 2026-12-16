@@ -251,7 +251,7 @@ int scenario_foreign(const Ctx& c) {
     CHECK(10511, wait_for_group(w, c.backend, unassigned, 1), "Return opens the unassigned snapshots");
     QAbstractItemModel* snaps = model_named(w, "restoreSnapshotsModel");
     CHECK_EQ(10512, role_value(snaps, 0, "sectionName").toString(),
-        loc(c.lang, "Unassigned on ‘NAS’\n1 snapshot", "Nicht zugeordnet auf «NAS»\n1 Snapshot"),
+        loc(c.lang, "Unassigned on ‘NAS’\n1 snapshot", "Nicht zugeordnet auf „NAS“\n1 Snapshot"),
         "grouped by destination, with the number of snapshots");
     const QString not_managed = loc(c.lang, "Not managed by Kestic", "Von Kestic nicht verwaltet");
     if (int rc = check_hints(w, not_managed)) {
@@ -264,7 +264,7 @@ int scenario_foreign(const Ctx& c) {
     CHECK(8302, wait_for_group(w, c.backend, orphaned, 1), "the orphaned snapshots are listed");
     CHECK(8303, role_value(snaps, 0, "sectionName").toString().startsWith(
         loc(c.lang, "Backup without description on ‘NAS’\n1 snapshot · latest ",
-            "Backup ohne Beschreibung auf «NAS»\n1 Snapshot · zuletzt ")),
+            "Backup ohne Beschreibung auf „NAS“\n1 Snapshot · zuletzt ")),
         "orphaned backup with its number of snapshots and newest snapshot");
     if (int rc = check_hints(w, not_managed)) {
         return rc;

@@ -103,8 +103,8 @@ fn ac_m6_37_1_unknown_call_exits_2_without_gui_or_daemon() {
                 ),
                 (
                     "de",
-                    "Unbekannte Option «--dameon».",
-                    "Unbekannter Befehl «deamon».",
+                    "Unbekannte Option „--dameon“.",
+                    "Unbekannter Befehl „deamon“.",
                 ),
             ] {
                 let mut window = vec!["--dameon"];

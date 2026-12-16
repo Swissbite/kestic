@@ -359,7 +359,7 @@ int scenario_cifs_note(const Ctx& c) {
     CHECK_EQ(5304, note->property("text").toString(),
              loc(c.lang,
                  "This folder is on a CIFS/SMB network share. restic advises against repositories on such shares. Use ‘NAS / Server via SSH’ instead.",
-                 "Dieser Ordner liegt auf einer CIFS/SMB-Netzwerkfreigabe. restic rät von Repositorys auf solchen Freigaben ab. Verwenden Sie stattdessen «NAS / Server per SSH»."),
+                 "Dieser Ordner liegt auf einer CIFS/SMB-Netzwerkfreigabe. restic rät von Repositorys auf solchen Freigaben ab. Verwenden Sie stattdessen „NAS / Server per SSH“."),
              "AC-M5-05-2 (a): warning text");
     CHECK2(5305, confirm != nullptr, confirm->isVisible(), "AC-M5-05-2 (b): confirmation missing");
     CHECK(12094, !next->isEnabled(), "AC-M5-05-2: «Next» enabled before the confirmation");
@@ -453,7 +453,7 @@ int scenario_s3_form(const Ctx& c) {
     CHECK(12106, wait_until([&] { return path_error && path_error->isVisible(); }, 2000), "no hint for a path with a space");
     CHECK_EQ(12107, path_error->property("text").toString(),
              loc(c.lang, "Use no spaces, quotes, #, ? or %, and no empty, . or .. parts.",
-                 "Verwenden Sie keine Leerzeichen, Anführungszeichen, #, ? oder % und keine leeren, «.»- oder «..»-Teile."),
+                 "Verwenden Sie keine Leerzeichen, Anführungszeichen, #, ? oder % und keine leeren, „.“- oder „..“-Teile."),
              "path hint text");
     scroll_into_view(w, path_error);
     wait_until([&] { return path_error->property("opacity").toDouble() >= 0.99; }, 2000);
@@ -513,7 +513,7 @@ int scenario_s3_form(const Ctx& c) {
     CHECK_EQ(5451, banner->property("plainText").toString(),
              loc(c.lang,
                  "No backup here yet – Kestic will create a new one.\nBucket ‘kestic-en’ does not exist yet. Kestic creates it when the destination is added.",
-                 "Hier liegt noch kein Backup – Kestic legt ein neues an.\nBucket «kestic-de» gibt es noch nicht; Kestic legt ihn beim Anlegen des Ziels an."),
+                 "Hier liegt noch kein Backup – Kestic legt ein neues an.\nBucket „kestic-de“ gibt es noch nicht; Kestic legt ihn beim Anlegen des Ziels an."),
              "result of the passed test names the missing bucket");
     CHECK(5452, count_visible(w, "wizDestNoteConfirmCheck") == 0, "the missing bucket needs no confirmation");
     scroll_into_view(w, banner);
@@ -605,7 +605,7 @@ int scenario_sftp_form(const Ctx& c) {
     CHECK(5631, wait_until([&] { return user_error && user_error->isVisible(); }, 2000), "no hint for the user name «anna;id»");
     CHECK_EQ(5632, user_error->property("text").toString(),
              loc(c.lang, "Enter the user name on the server: only letters, digits, ‘.’, ‘_’ and ‘-’.",
-                 "Geben Sie den Benutzernamen auf dem Server ein: nur Buchstaben, Ziffern, «.», «_» und «-»."),
+                 "Geben Sie den Benutzernamen auf dem Server ein: nur Buchstaben, Ziffern, „.“, „_“ und „-“."),
              "hint for the user name");
     CHECK(5633, !lookup(w, "wizDestTestButton")->isEnabled(), "«Test Connection» enabled for «anna;id»");
     // The hint wraps within the form's width (the German text is longer than a narrow window).

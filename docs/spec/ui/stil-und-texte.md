@@ -44,7 +44,7 @@ Teil von [index.md](index.md) (§11–§13). Verbindlichkeit, Referenz-Datensatz
 - «…» nur, wenn vor der Wirkung weitere Eingaben nötig sind; Knopf mit Popup-Menü mit «▾».
 - Einheiten ausgeschrieben («4 Minuten 12 Sekunden»); Abkürzungen nur bei Platzmangel (Listen, Tray). Zahlen/Grössen über Locale. Plural über `i18ncp`. 50 % Textwachstum einplanen.
 - Im einfachen Modus keine restic-Wörter: «Aufräumen» statt `prune`, «Prüfen» statt `check`, «Ausnahme» statt Negation, «Sperre» statt Lock; restic-Begriffe in Klammern nur im Expertenmodus. «Snapshot» bleibt (Glossar).
-- **Quellsprache der Strings (msgid) ist Englisch**; Deutsch kommt aus der `.po`-Datei (U11). Die deutsche Übersetzung folgt der KDE-Übersetzungspraxis (de_DE) **[angenommen]**; die Spec ist DE-CH.
+- **Quellsprache der Strings (msgid) ist Englisch**; Deutsch kommt aus `po/de/kestic.po` in Standarddeutsch (mit Eszett, deutschen Anführungszeichen `„…“` und `%1 %`, U11). Die Varianten `de_CH` und `de_LI` werden beim Build via `msgfilter` erzeugt (`ss` statt Eszett, `«…»` und `%1%`); die Spec selbst bleibt DE-CH.
 - Glossar-Treue: «Fortschrittsanzeige» (nicht «Job»), «Zu Ausschluss-Regeln hinzufügen» (nicht «Auslassen/Ignorieren»), «Kit erzeugen» (nicht «erstellen»), «Jetzt sichern» (nicht «Backup starten»), «Passwortspeicher» (KWallet bzw. Secret Service), «Systemabschnitt» (Plasma-Begriff für den System-Tray, nicht für einen Einstellungsbereich), «Lauf» (nicht «Vorgang»). **Einstellungen:** Der Menüeintrag heisst nach KDE-Standardaktion «Kestic einrichten…» (EN «Configure Kestic…»), das Fenster trägt denselben Titel; im Text dieser Spec heisst es «Einstellungen».
 
 ### 12.2 Kerntexte (msgid EN / DE)
