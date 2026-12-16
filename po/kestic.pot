@@ -5554,6 +5554,12 @@ msgid "Encrypted backup manager for Plasma powered by restic (%1)"
 msgstr ""
 
 #: gui/src/window/MainAboutPage.qml
+msgid ""
+"The name Kestic combines KDE and restic. Kestic is an independent project "
+"and is not affiliated with KDE e.V. or the restic project."
+msgstr ""
+
+#: gui/src/window/MainAboutPage.qml
 msgid "Version"
 msgstr ""
 

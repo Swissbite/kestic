@@ -74,7 +74,7 @@ Kirigami.AboutPage {
         "version": BuildInfo.appVersion(),
         "homepage": BuildInfo.homepageUrl(),
         "bugAddress": BuildInfo.issuesUrl(),
-        "otherText": "",
+        "otherText": i18n("The name Kestic combines KDE and restic. Kestic is an independent project and is not affiliated with KDE e.V. or the restic project."),
         "copyrightStatement": "© 2026 David Däster",
         "desktopFileName": "net.daester.Kestic",
         "authors": [{ "name": "David Däster", "task": "", "emailAddress": "", "webAddress": "", "ocsUsername": "" }],
