@@ -5,14 +5,17 @@
 //! lane: calls about the same thing run in the order the user made them, calls about different
 //! things do not wait for each other. Each result goes back to the Qt thread.
 
-use super::{Finish, qobject};
+use super::qobject;
 use crate::daemon_client::{make_client, refresh_state_now};
 use crate::daemon_events::request_refresh;
-use crate::i18n::{daemon_unavailable_text, dbus_error_text};
+use crate::i18n::{daemon_unavailable_text, dbus_error_text, not_found_text};
+use crate::state_cache::{lookup_backup_summary, shared_state};
 use cxx_qt::{CxxQtThread, Threading};
 use cxx_qt_lib::QString;
+use kestic_core::model::Backup;
 use kestic_core::sync::LockUnpoisoned;
 use kestic_daemon::dbus_api::{KesticClient, KesticDbusError};
+use serde::de::DeserializeOwned;
 use std::collections::{BTreeMap, BTreeSet};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicUsize, Ordering};
@@ -20,6 +23,15 @@ use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
+
+/// What a finished daemon call from QML does besides refreshing the state.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Finish {
+    /// Only clear or show the error line.
+    Plain,
+    /// A failure is also shown as a passive notification.
+    NotifyOnError,
+}
 
 type Job = Box<dyn FnOnce() + Send>;
 
@@ -267,12 +279,30 @@ impl qobject::KesticApp {
         self.request_daemon_with(lane, call, |_| true, then)
     }
 
-    /// Like [`Self::request_daemon`], with the state fetched anew before `then` only when
-    /// `fetch_state(&result)` holds (see [`Self::call_daemon_with`]); a list that changes nothing
-    /// passes `|_| false`.
-    pub(super) fn request_daemon_with<T: Send + 'static>(
+    /// Like [`Self::request_daemon`] for actions whose only result is success/error reporting via
+    /// [`Self::finish_daemon_action`].
+    pub(super) fn request_daemon_ok<T, E>(
         self: Pin<&mut Self>,
         lane: Lane,
+        finish: Finish,
+        call: impl FnOnce(&KesticClient) -> Result<T, E> + Send + 'static,
+    ) -> i32
+    where
+        T: Send + 'static,
+        E: Clone + Into<KesticDbusError> + Send + 'static,
+    {
+        self.request_daemon(lane, call, move |app, result| {
+            (
+                app.finish_daemon_action(result, finish).is_some(),
+                String::new(),
+            )
+        })
+    }
+
+    fn request_daemon_inner<T: Send + 'static>(
+        self: Pin<&mut Self>,
+        lane: Lane,
+        run_then_when_forgotten: bool,
         call: impl FnOnce(&KesticClient) -> T + Send + 'static,
         fetch_state: impl FnOnce(&T) -> bool + Send + 'static,
         then: impl FnOnce(Pin<&mut Self>, Result<T, String>) -> (bool, String) + Send + 'static,
@@ -286,8 +316,16 @@ impl qobject::KesticApp {
             fetch
         };
         self.call_daemon_with(lane, call, fetch_state, move |mut app, result| {
-            let forgotten = take_forgotten(request);
-            let (ok, answer) = if forgotten {
+            let (ok, answer) = if run_then_when_forgotten {
+                let forgotten = is_forgotten(request);
+                let (ok, answer) = then(app.as_mut(), result);
+                let _ = take_forgotten(request);
+                if forgotten {
+                    (false, String::new())
+                } else {
+                    (ok, answer)
+                }
+            } else if take_forgotten(request) {
                 (false, String::new())
             } else {
                 then(app.as_mut(), result)
@@ -301,6 +339,19 @@ impl qobject::KesticApp {
         request
     }
 
+    /// Like [`Self::request_daemon`], with the state fetched anew before `then` only when
+    /// `fetch_state(&result)` holds (see [`Self::call_daemon_with`]); a list that changes nothing
+    /// passes `|_| false`.
+    pub(super) fn request_daemon_with<T: Send + 'static>(
+        self: Pin<&mut Self>,
+        lane: Lane,
+        call: impl FnOnce(&KesticClient) -> T + Send + 'static,
+        fetch_state: impl FnOnce(&T) -> bool + Send + 'static,
+        then: impl FnOnce(Pin<&mut Self>, Result<T, String>) -> (bool, String) + Send + 'static,
+    ) -> i32 {
+        self.request_daemon_inner(lane, false, call, fetch_state, then)
+    }
+
     /// Like [`Self::request_daemon_with`], but still runs `then` when the caller forgot `request`
     /// so `then` can consume `take_forgotten(request)` and cancel work already started on the
     /// daemon (such as a preview); `daemonCallDone` still fires with `ok = false` and an empty
@@ -312,29 +363,73 @@ impl qobject::KesticApp {
         fetch_state: impl FnOnce(&T) -> bool + Send + 'static,
         then: impl FnOnce(Pin<&mut Self>, Result<T, String>) -> (bool, String) + Send + 'static,
     ) -> i32 {
-        let request = NEXT_REQUEST.fetch_add(1, Ordering::SeqCst);
-        let fetched = Arc::new(AtomicBool::new(false));
-        let fetched_in_worker = Arc::clone(&fetched);
-        let fetch_state = move |result: &T| {
-            let fetch = fetch_state(result);
-            fetched_in_worker.store(fetch, Ordering::SeqCst);
-            fetch
-        };
-        self.call_daemon_with(lane, call, fetch_state, move |mut app, result| {
-            let forgotten = is_forgotten(request);
-            let (ok, answer) = then(app.as_mut(), result);
-            let _ = take_forgotten(request);
-            if fetched.load(Ordering::SeqCst) {
-                app.as_mut().apply_cached_state();
+        self.request_daemon_inner(lane, true, call, fetch_state, then)
+    }
+
+    /// Shows `text` in the action error line.
+    pub(super) fn show_action_error(mut self: Pin<&mut Self>, text: &str) {
+        self.as_mut().set_last_action_error(QString::from(text));
+    }
+
+    /// The value of `result`; otherwise shows the error text and returns `None`.
+    pub(super) fn ok_or_show<T, E: ToString>(
+        mut self: Pin<&mut Self>,
+        result: Result<T, E>,
+    ) -> Option<T> {
+        match result {
+            Ok(value) => Some(value),
+            Err(err) => {
+                self.as_mut().show_action_error(&err.to_string());
+                None
             }
-            let (done_ok, done_answer) = if forgotten {
-                (false, String::new())
-            } else {
-                (ok, answer)
-            };
-            app.daemon_call_done(request, done_ok, QString::from(&done_answer));
-        });
-        request
+        }
+    }
+
+    /// Like [`Self::ok_or_show`] for a failed daemon call.
+    pub(super) fn ok_or_show_dbus<T, E>(mut self: Pin<&mut Self>, result: Result<T, E>) -> Option<T>
+    where
+        E: Clone + Into<KesticDbusError>,
+    {
+        match result {
+            Ok(value) => Some(value),
+            Err(err) => {
+                self.as_mut().show_action_error(&dbus_error_text(&err));
+                None
+            }
+        }
+    }
+
+    /// The configured backup `backup_id`; shows "not found" if there is none.
+    pub(super) fn existing_backup_or_err(
+        mut self: Pin<&mut Self>,
+        backup_id: &str,
+    ) -> Option<Backup> {
+        let existing = {
+            let guard = shared_state().lock_unpoisoned();
+            guard
+                .state
+                .as_ref()
+                .and_then(|s| lookup_backup_summary(s, backup_id))
+                .map(|b| b.backup.clone())
+        };
+        if existing.is_none() {
+            self.as_mut().show_action_error(&not_found_text());
+        }
+        existing
+    }
+
+    /// Parses `json` from QML; shows the parse error if it is malformed.
+    pub(super) fn parse_json_or_err<T: DeserializeOwned>(
+        mut self: Pin<&mut Self>,
+        json: &QString,
+    ) -> Option<T> {
+        match serde_json::from_str(&json.to_string()) {
+            Ok(value) => Some(value),
+            Err(err) => {
+                self.as_mut().show_action_error(&err.to_string());
+                None
+            }
+        }
     }
 
     /// Nobody waits for `request` any more (its page closed); a preview its answer started is

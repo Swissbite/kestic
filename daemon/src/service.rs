@@ -12,6 +12,7 @@ mod close_hint;
 mod destination;
 mod diagnostics;
 mod error;
+mod foreign_cleanup;
 mod maintenance;
 mod meta;
 mod recovery_kit;
@@ -34,7 +35,7 @@ pub(crate) use backup::previews::{
 pub(crate) use backup::runner::{start_backup_async, start_backup_override_async};
 pub(crate) use backup::{
     add_exclude_rule_for_item_unlocked, detect_source_unlocked, format_exclude_rule_for_item,
-    get_run_detail_unlocked,
+    get_run_detail_unlocked, mounts_below_source_unlocked,
 };
 pub(crate) use change_password::change_repository_password_unlocked;
 pub(crate) use close_hint::window_closed;
@@ -54,9 +55,16 @@ pub(crate) use destination::{
     update_destination_password_unlocked,
 };
 pub(crate) use diagnostics::build_diagnostic_report_unlocked;
+pub(crate) use foreign_cleanup::{
+    execute_foreign_cleanup_async, get_foreign_cleanup_inventory_unlocked,
+    start_foreign_cleanup_preview_async,
+};
 pub(crate) use maintenance::{run_destination_maintenance_async, start_all_backups_async};
 pub(crate) use recovery_kit::{KitRequest, activate_recovery_kit_unlocked, remove_key_unlocked};
 pub(crate) use restic_install::{remove_app_managed_restic, start_restic_install_async};
+pub(crate) use restore::mount::{
+    force_unmount_destination, mount_destination, reap_dead_mounts, unmount_destination,
+};
 pub(crate) use restore::runner::start_restore_async;
 pub(crate) use restore::snapshot_queries::start_snapshot_query_async;
 pub(crate) use restore::snapshots::{

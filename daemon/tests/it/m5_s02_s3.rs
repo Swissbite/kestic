@@ -19,6 +19,7 @@ use common::m3::{
 };
 use common::{
     CapturedKesticSignal, KesticSignalCollector, isolated_secret_store, run_isolated_test,
+    run_isolated_test_with_keyring,
 };
 use kestic_core::destination::DEFAULT_CONNECT_TIMEOUT;
 use kestic_core::model::{Backup, BackupId, Destination, DestinationKind, RunStatus, Source};
@@ -186,7 +187,7 @@ fn ac_m5_02_1_s3_destination_is_initialised_and_backup_creates_snapshot_in_bucke
 /// arguments (the backup still reaches the bucket, so restic got them from the environment).
 #[test]
 fn ac_m5_02_2_keys_only_in_secret_service_and_never_in_restic_arguments() {
-    run_isolated_test(
+    run_isolated_test_with_keyring(
         "ac_m5_02_2_keys_only_in_secret_service_and_never_in_restic_arguments",
         "KESTIC_M5_02_2_INNER",
         |root| {

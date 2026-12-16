@@ -11,9 +11,15 @@ use crate::job_view::{
 };
 use crate::monitors::{LogindSleepInhibitor, MonitorBusConfig};
 use crate::notifications::KESTIC_DESKTOP_ENTRY;
+use crate::service::state::DaemonCore;
+use kestic_core::clock::Clock;
+use kestic_core::model::{Run, RunId, RunStatus};
 use kestic_core::restic::CancelHandle;
-use kestic_i18n::codes::{RunKindCode, RunProgressPhase};
+use kestic_core::sync::LockUnpoisoned;
+use kestic_i18n::codes::{ErrorKind, InterruptionReason, RunKindCode, RunProgressPhase};
 use kestic_i18n::messages::{ActiveRunInfo, active_run_message, rounded_percent};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 
 /// Run progress values shown in Plasma's job view.
 pub(in crate::service) struct JobViewProgress<'a> {
@@ -123,5 +129,56 @@ impl RunSupervision {
     /// Stops listening for the job view's cancel button.
     pub(in crate::service) fn stop_cancel_watcher(&mut self) {
         drop(self.cancel_guard.take());
+    }
+
+    /// Terminates the Plasma job view if one is active for this run.
+    pub(in crate::service) fn terminate_job_view(&mut self, status: RunStatus, summary: &str) {
+        if let Some(jv) = self.job_view.take() {
+            let code = if status == RunStatus::Ok { 0 } else { 1 };
+            let _ = jv.terminate(code, summary);
+        }
+    }
+}
+
+/// Applies the terminal state transition corresponding to `status` on `run`, logging unexpected
+/// transition errors under `context`.
+pub(in crate::service) fn finish_run_with_status(
+    run: &mut Run,
+    clock: &dyn Clock,
+    status: RunStatus,
+    exit_code: Option<i32>,
+    error_kind: Option<ErrorKind>,
+    interruption_reason: Option<InterruptionReason>,
+    context: &str,
+) {
+    let res = match status {
+        RunStatus::Ok => run.finish_ok(clock, exit_code),
+        RunStatus::Warning => run.finish_warning(clock, exit_code, error_kind),
+        RunStatus::Error => run.finish_error(clock, exit_code, error_kind),
+        RunStatus::Cancelled => run.finish_cancelled(clock, exit_code),
+        RunStatus::Interrupted => run.finish_interrupted(clock, exit_code, interruption_reason),
+        RunStatus::Pending | RunStatus::Running => Ok(()),
+    };
+    if let Err(err) = res {
+        eprintln!("kestic-daemon: unexpected {context} run state transition: {err}");
+    }
+}
+
+/// Writes redacted timed log lines for `run_id`, returning `None` if writing fails (logging to
+/// stderr under `context`).
+pub(in crate::service) fn write_run_log_best_effort(
+    shared: &Arc<Mutex<DaemonCore>>,
+    run_id: &RunId,
+    lines: &[String],
+    secret_strs: &[&str],
+    context: &str,
+) -> Option<PathBuf> {
+    let guard = shared.lock_unpoisoned();
+    match guard.history.write_redacted_log(run_id, lines, secret_strs) {
+        Ok(path) => Some(path),
+        Err(err) => {
+            eprintln!("kestic-daemon: failed to write {context} log for run {run_id}: {err}");
+            None
+        }
     }
 }

@@ -1741,6 +1741,10 @@ msgstr "Noch keine Ordner ausgeschlossen."
 msgid "Remove excluded folder %1"
 msgstr "Ausgeschlossenen Ordner %1 entfernen"
 
+#: gui/src/backup/BackupExcludesEditPage.qml:430
+msgid "Changes apply to future backups only. Existing snapshots do not change."
+msgstr "Änderungen gelten nur für zukünftige Backups. Bestehende Snapshots ändern sich nicht."
+
 #: gui/src/backup/BackupExcludesEditPage.qml:395
 msgid "Templates"
 msgstr "Vorlagen"
@@ -2970,6 +2974,10 @@ msgstr "%1 → %2"
 #: gui/src/overview/OverviewPage.qml:365
 msgid "Back Up Now: %1"
 msgstr "Jetzt sichern: %1"
+
+#: gui/src/overview/OverviewPage.qml:737
+msgid "Check Connection: %1"
+msgstr "Verbindung prüfen: %1"
 
 #: gui/src/overview/OverviewPage.qml:379
 msgid "Update Saved Password for %1"
@@ -5394,6 +5402,10 @@ msgstr "Wird gesichert"
 msgid "Not backed up (only this file system)"
 msgstr "Wird nicht gesichert (nur dieses Dateisystem)"
 
+#: gui/src/backup/BackupPreviewPage.qml
+msgid "Not backed up (excluded)"
+msgstr "Wird nicht gesichert (ausgeschlossen)"
+
 #: gui/src/backup/summary_texts.rs
 msgid "this file system only"
 msgstr "nur dieses Dateisystem"
@@ -6650,3 +6662,201 @@ msgstr "Ordner konnten nicht geladen werden."
 #: gui/src/shared/ExcludeFolderPickerDialog.qml
 msgid "Selected for exclusion"
 msgstr "Zum Ausschliessen gewählt"
+
+#: gui/src/shared/ExcludeFolderPickerDialog.qml
+msgid "Contains excluded subfolders"
+msgstr "Enthält ausgeschlossene Unterordner"
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "File system:"
+msgstr "Dateisystem:"
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "Other file systems:"
+msgstr "Andere Dateisysteme:"
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "Not backed up: %1"
+msgstr "Nicht gesichert: %1"
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "Daily at 12:00 · Standard retention (7 daily, 4 weekly, 12 monthly) · Cache, Trash and Downloads excluded"
+msgstr "Täglich um 12:00 · Standard-Aufbewahrung (7 tägliche, 4 wöchentliche, 12 monatliche) · Cache, Papierkorb und Downloads ausgeschlossen"
+
+#: gui/src/destination/DestinationMaintenancePage.qml
+msgid "Standard (7 daily, 4 weekly, 12 monthly)"
+msgstr "Standard (7 tägliche, 4 wöchentliche, 12 monatliche)"
+
+#: gui/src/destination/DestinationMaintenancePage.qml
+msgid "Economical (7 daily, 4 weekly)"
+msgstr "Sparsam (7 tägliche, 4 wöchentliche)"
+
+#: gui/src/destination/DestinationMaintenancePage.qml
+msgid "Keep last 5 snapshots"
+msgstr "Letzte 5 Snapshots behalten"
+
+#: gui/src/destination/DestinationMaintenancePage.qml
+msgid "Unassigned Snapshots"
+msgstr "Nicht zugeordnete Snapshots"
+
+#: gui/src/destination/DestinationMaintenancePage.qml
+msgid "Automatic retention:"
+msgstr "Automatische Aufbewahrung:"
+
+#: gui/src/destination/DestinationMaintenancePage.qml
+msgid "Also clean up unassigned snapshots"
+msgstr "Auch nicht zugeordnete Snapshots bereinigen"
+
+#: gui/src/destination/DestinationMaintenancePage.qml
+msgid "Only snapshots without Kestic tags are included, grouped by computer and folder. Backups managed by Kestic remain untouched."
+msgstr "Es werden nur Snapshots ohne Kestic-Tags einbezogen, gruppiert nach Rechner und Ordner. Von Kestic verwaltete Backups bleiben unangetastet."
+
+#: gui/src/destination/DestinationMaintenancePage.qml
+msgid "Keep:"
+msgstr "Behalten:"
+
+#: gui/src/destination/DestinationMaintenancePage.qml
+msgid "Unassigned snapshot retention rule"
+msgstr "Aufbewahrungsregel für nicht zugeordnete Snapshots"
+
+#: gui/src/destination/DestinationMaintenancePage.qml
+msgid "Only with tag (optional):"
+msgstr "Nur mit Tag (optional):"
+
+#: gui/src/destination/DestinationMaintenancePage.qml
+msgid "All non-Kestic snapshots"
+msgstr "Alle Snapshots ohne Kestic-Tag"
+
+#: gui/src/destination/DestinationMaintenancePage.qml
+msgid "Optional tag filter for unassigned snapshots"
+msgstr "Optionaler Tag-Filter für nicht zugeordnete Snapshots"
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "Remove foreign or orphaned snapshots"
+msgstr "Fremde oder verwaiste Snapshots entfernen"
+
+#: gui/src/destination/ForeignCleanupDialog.qml
+msgid "Clean up foreign snapshots"
+msgstr "Fremde Snapshots aufräumen"
+
+#: gui/src/destination/ForeignCleanupDialog.qml
+msgid "Preview failed"
+msgstr "Vorschau fehlgeschlagen"
+
+#: gui/src/destination/ForeignCleanupDialog.qml
+msgid "Foreign snapshot cleanup started"
+msgstr "Bereinigung fremder Snapshots gestartet"
+
+#: gui/src/destination/ForeignCleanupDialog.qml
+msgid "Cleanup failed"
+msgstr "Bereinigung fehlgeschlagen"
+
+#: gui/src/destination/ForeignCleanupDialog.qml
+msgid "Preview"
+msgstr "Vorschau"
+
+#: gui/src/destination/ForeignCleanupDialog.qml
+msgid "Delete Foreign Snapshots"
+msgstr "Fremde Snapshots löschen"
+
+#: gui/src/destination/ForeignCleanupDialog.qml
+msgid "Loading foreign snapshots…"
+msgstr "Lade fremde Snapshots…"
+
+#: gui/src/destination/ForeignCleanupDialog.qml
+msgid "Calculating cleanup preview…"
+msgstr "Berechne Löschvorschau…"
+
+#: gui/src/destination/ForeignCleanupDialog.qml
+msgid "No foreign backups or orphaned metadata snapshots were found on this destination."
+msgstr "Auf diesem Ziel wurden keine fremden Backups oder verwaisten Metadaten-Snapshots gefunden."
+
+#: gui/src/destination/ForeignCleanupDialog.qml
+msgid "Select the foreign backups or orphaned metadata snapshots to remove permanently from this destination:"
+msgstr "Wählen Sie die fremden Backups oder verwaisten Metadaten-Snapshots, die dauerhaft von diesem Ziel gelöscht werden sollen:"
+
+#: gui/src/destination/ForeignCleanupDialog.qml
+msgid "%1 snapshot · %2 (%3)"
+msgid_plural "%1 snapshots · %2 (%3)"
+msgstr[0] "%1 Snapshot · %2 (%3)"
+msgstr[1] "%1 Snapshots · %2 (%3)"
+
+#: gui/src/destination/ForeignCleanupDialog.qml
+msgid "unknown computer"
+msgstr "unbekannter Rechner"
+
+#: gui/src/destination/ForeignCleanupDialog.qml
+msgid "Orphaned metadata of %1 (adopted by %2)"
+msgstr "Verwaiste Metadaten von %1 (übernommen als %2)"
+
+#: gui/src/destination/ForeignCleanupDialog.qml
+msgid "%1 snapshot will be permanently deleted from this destination. Deleted snapshots cannot be restored."
+msgid_plural "%1 snapshots will be permanently deleted from this destination. Deleted snapshots cannot be restored."
+msgstr[0] "%1 Snapshot wird dauerhaft von diesem Ziel gelöscht. Gelöschte Snapshots können nicht wiederhergestellt werden."
+msgstr[1] "%1 Snapshots werden dauerhaft von diesem Ziel gelöscht. Gelöschte Snapshots können nicht wiederhergestellt werden."
+
+#: gui/src/destination/ForeignCleanupDialog.qml
+msgid "• %1 snapshot · %2 (%3)"
+msgid_plural "• %1 snapshots · %2 (%3)"
+msgstr[0] "• %1 Snapshot · %2 (%3)"
+msgstr[1] "• %1 Snapshots · %2 (%3)"
+
+#: gui/src/destination/ForeignCleanupDialog.qml
+msgid "• Orphaned metadata of %1 (adopted by %2)"
+msgstr "• Verwaiste Metadaten von %1 (übernommen als %2)"
+
+#: gui/src/destination/ForeignCleanupDialog.qml
+msgid "Estimated freed space: %1"
+msgstr "Geschätzter freigegebener Speicher: %1"
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid "This backup runs less than hourly. Hourly retention rules act like daily ones here."
+msgstr "Dieses Backup läuft seltener als stündlich. Stündliche Regeln wirken deshalb wie tägliche."
+
+#: gui/src/backup/BackupScheduleEditPage.qml
+msgid "Hourly retention rules are set for this backup. With this schedule, they act like daily ones."
+msgstr "Für dieses Backup sind stündliche Aufbewahrungsregeln aktiv. Mit diesem Zeitplan wirken sie wie tägliche."
+
+#: i18n/src/messages.rs
+msgid "Mounting as a folder is not available. FUSE (fusermount or /dev/fuse) is missing or cannot be used."
+msgstr "Als Ordner einhängen ist nicht verfügbar. FUSE (fusermount oder /dev/fuse) fehlt oder ist nicht nutzbar."
+
+#: daemon/src/tray.rs
+msgid "Open Mounted Folder (%1)"
+msgstr "Eingehängten Ordner öffnen (%1)"
+
+#: daemon/src/tray.rs
+msgid "Unmount (%1)"
+msgstr "Aushängen (%1)"
+
+#: gui/src/ui_texts.rs
+msgid "Mount as Folder…"
+msgstr "Als Ordner einhängen…"
+
+#: gui/src/ui_texts.rs
+msgid "Open in Folder"
+msgstr "Im Ordner öffnen"
+
+#: gui/src/restore/ActiveMountBanner.qml
+msgid "Mounted read-only: %1 (%2)"
+msgstr "Schreibgeschützt eingehängt: %1 (%2)"
+
+#: gui/src/restore/ActiveMountBanner.qml
+msgid "Unmount"
+msgstr "Aushängen"
+
+#: i18n/src/messages.rs
+msgid "The mounted folder is still in use."
+msgstr "Der eingehängte Ordner wird noch verwendet."
+
+#: gui/src/restore/ActiveMountBanner.qml
+msgid "Force Unmount?"
+msgstr "Aushängen erzwingen?"
+
+#: gui/src/restore/ActiveMountBanner.qml
+msgid "Force Unmount"
+msgstr "Aushängen erzwingen"
+
+#: gui/src/restore/ActiveMountBanner.qml
+msgid "The mounted folder is still in use (for example by the file manager). Force unmount?"
+msgstr "Der eingehängte Ordner wird noch verwendet (zum Beispiel vom Dateimanager). Aushängen erzwingen?"

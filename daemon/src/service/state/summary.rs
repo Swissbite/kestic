@@ -12,7 +12,9 @@ use crate::dbus_api::{
 use crate::dbus_server::{emit_run_updated, emit_status_changed, emit_status_changed_async};
 use crate::i18n::{DaemonTimeFormat, i18n, tr};
 use crate::service::destination::availability::DestinationClaimGuard;
-use crate::tray::{KesticTrayState, TrayBackupItem, TrayHandle, compute_tray_presentation};
+use crate::tray::{
+    KesticTrayState, TrayBackupItem, TrayHandle, TrayMountItem, compute_tray_presentation,
+};
 use kestic_core::keys::recovery_kit::combined_kit_hint;
 use kestic_core::model::{
     Backup, BackupId, Destination, DestinationId, NestedSourceConflict, Run, RunId, RunKind,
@@ -316,9 +318,25 @@ impl DaemonCore {
             backups: backup_summaries,
             destinations: dest_summaries,
             recent_runs,
+            active_mounts: self.sorted_active_mount_dtos(),
         };
 
         (state, tray_state)
+    }
+
+    fn sorted_active_mount_dtos(&self) -> Vec<crate::dbus_api::ActiveMountDto> {
+        let mut mounts: Vec<_> = self
+            .active_mounts
+            .values()
+            .map(super::super::restore::mount::ActiveMountEntry::to_dto)
+            .chain(self.unmounting_mounts.values().cloned())
+            .collect();
+        mounts.sort_by(|a, b| {
+            a.mounted_at_unix
+                .cmp(&b.mounted_at_unix)
+                .then_with(|| a.destination_id.cmp(&b.destination_id))
+        });
+        mounts
     }
 
     fn build_backup_summary(
@@ -344,12 +362,7 @@ impl DaemonCore {
 
         let last_run = self
             .caches
-            .runs
-            .iter()
-            .find(|r| {
-                r.is_backup_run_of(&backup.id)
-                    && !matches!(r.status(), RunStatus::Pending | RunStatus::Running)
-            })
+            .last_finished_backup_run(&backup.id)
             .cloned()
             .or_else(|| {
                 self.caches
@@ -521,12 +534,13 @@ impl DaemonCore {
             .iter()
             .filter(|b| b.destination_id == dest.id && self.is_pending_forget_cached(&b.id))
             .count();
-        // Maintenance waits for every other run on the destination, restores included.
-        let dest_busy = self
-            .claims
-            .active_runs
-            .values()
-            .any(|e| e.run.destination_id() == &dest.id);
+        // Maintenance waits for every other run on the destination, restores and mounts included.
+        let dest_busy = self.claims.has_active_mount(&dest.id)
+            || self
+                .claims
+                .active_runs
+                .values()
+                .any(|e| e.run.destination_id() == &dest.id);
         let m_eval = evaluate_destination_maintenance(
             &DestinationMaintenanceEvalInput {
                 destination: dest,
@@ -657,6 +671,16 @@ impl DaemonCore {
                 ))
             });
 
+        let active_mounts: Vec<TrayMountItem> = self
+            .sorted_active_mount_dtos()
+            .into_iter()
+            .map(|m| TrayMountItem {
+                destination_id: m.destination_id,
+                destination_name: m.destination_name,
+                open_path: m.open_path,
+            })
+            .collect();
+
         KesticTrayState {
             status: overall.tray_status,
             icon_name: "kestic-symbolic".to_string(),
@@ -670,6 +694,7 @@ impl DaemonCore {
             next_backup_line: tray_next_backup_line,
             global_paused: global_pause.is_some(),
             backups: tray_backups,
+            active_mounts,
             blocking_active: blocking.is_some(),
             recovery_kit: combined_kit_hint(
                 destinations.iter().map(|d| d.kit_hint(secret_store_locked)),

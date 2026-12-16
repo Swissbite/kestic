@@ -16,14 +16,11 @@ use crate::backup::dto_builders::{
 use crate::daemon_events::request_refresh;
 use crate::destination::destination_input::build_destination;
 use crate::i18n::{daemon_unavailable_text, i18n, not_found_text};
-use crate::overview::announcements::{Announcement, refused_start};
+use crate::overview::announcements::refused_start;
 use crate::state_cache::{
     BlockedAction, cached_destination_kind, lookup_backup_summary, shared_state,
 };
-use crate::status_texts::{
-    localized_condition_override_message, localized_manual_block_message,
-    localized_start_all_summary, localized_unmet_conditions,
-};
+use crate::status_texts::{localized_start_all_summary, localized_unmet_conditions};
 use cxx_qt_lib::QString;
 use kestic_core::config::AppConfig;
 use kestic_core::model::{
@@ -154,28 +151,7 @@ impl qobject::KesticApp {
                 None => (b_id.to_string(), code, None),
             }
         };
-        if reason_code == BlockedReason::ConditionNotMet {
-            let msg = localized_condition_override_message(&backup_name, unmet_text.as_deref());
-            self.as_mut()
-                .set_condition_override_backup_id(QString::from(b_id));
-            self.as_mut()
-                .set_condition_override_backup_name(QString::from(&backup_name));
-            self.as_mut()
-                .set_condition_override_message(QString::from(&msg));
-            self.as_mut().condition_override_requested(
-                QString::from(b_id),
-                QString::from(&backup_name),
-                QString::from(&msg),
-            );
-        } else {
-            let msg = localized_manual_block_message(&backup_name, reason_code);
-            self.as_mut()
-                .set_manual_run_blocked_message(QString::from(&msg));
-            self.as_mut().announce(&Announcement {
-                message: msg,
-                assertive: true,
-            });
-        }
+        self.report_manual_run_blocked(b_id, &backup_name, unmet_text.as_deref(), reason_code);
     }
 
     pub(super) fn start_backup_override(self: Pin<&mut Self>, backup_id: &QString) {
@@ -300,10 +276,8 @@ impl qobject::KesticApp {
     }
 
     pub(super) fn onboarding_default_excludes_json(&self) -> QString {
-        let home = std::env::var_os("HOME")
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from);
-        let xdg_cfg = std::env::var_os("XDG_CONFIG_HOME")
+        let home = kestic_core::mount::current_home_dir();
+        let xdg_cfg = env::var_os("XDG_CONFIG_HOME")
             .filter(|v| !v.is_empty())
             .map(PathBuf::from);
         let rules =
@@ -344,13 +318,11 @@ impl qobject::KesticApp {
         dest_id: &QString,
         excludes_json: &QString,
     ) -> i32 {
-        let excludes: ExcludeRules = match serde_json::from_str(&excludes_json.to_string()) {
-            Ok(rules) => rules,
-            Err(err) => {
-                self.as_mut()
-                    .set_last_action_error(QString::from(&err.to_string()));
-                return 0;
-            }
+        let Some(excludes) = self
+            .as_mut()
+            .parse_json_or_err::<ExcludeRules>(excludes_json)
+        else {
+            return 0;
         };
         let (name, src_str, dest_id) = (
             name.to_string(),
@@ -516,16 +488,9 @@ impl qobject::KesticApp {
         new_name: &QString,
     ) -> i32 {
         let (b_id, name) = (backup_id.to_string(), new_name.to_string());
-        self.request_daemon(
-            Lane::backup(&b_id),
-            move |client| client.rename_backup(&b_id, &name),
-            |app, result| {
-                (
-                    app.finish_daemon_action(result, Finish::Plain).is_some(),
-                    String::new(),
-                )
-            },
-        )
+        self.request_daemon_ok(Lane::backup(&b_id), Finish::Plain, move |client| {
+            client.rename_backup(&b_id, &name)
+        })
     }
 
     pub(super) fn reassign_backup(
@@ -534,30 +499,16 @@ impl qobject::KesticApp {
         new_dest_id: &QString,
     ) -> i32 {
         let (b_id, dest_id) = (backup_id.to_string(), new_dest_id.to_string());
-        self.request_daemon(
-            Lane::backup(&b_id),
-            move |client| client.reassign_backup(&b_id, &dest_id),
-            |app, result| {
-                (
-                    app.finish_daemon_action(result, Finish::Plain).is_some(),
-                    String::new(),
-                )
-            },
-        )
+        self.request_daemon_ok(Lane::backup(&b_id), Finish::Plain, move |client| {
+            client.reassign_backup(&b_id, &dest_id)
+        })
     }
 
     pub(super) fn remove_backup(self: Pin<&mut Self>, backup_id: &QString) -> i32 {
         let b_id = backup_id.to_string();
-        self.request_daemon(
-            Lane::backup(&b_id),
-            move |client| client.remove_backup(&b_id),
-            |app, result| {
-                (
-                    app.finish_daemon_action(result, Finish::Plain).is_some(),
-                    String::new(),
-                )
-            },
-        )
+        self.request_daemon_ok(Lane::backup(&b_id), Finish::Plain, move |client| {
+            client.remove_backup(&b_id)
+        })
     }
 
     pub(super) fn add_exclude_path_to_backup(
@@ -666,22 +617,14 @@ impl qobject::KesticApp {
         overwrite_mode: &QString,
         preview_required: bool,
     ) -> QString {
-        let overwrite = match overwrite_mode.to_string().as_str() {
-            "if-newer" | "if_newer" => RestoreOverwrite::IfNewer,
-            "if-changed" | "if_changed" => RestoreOverwrite::IfChanged,
-            "always" => RestoreOverwrite::Always,
-            _ => RestoreOverwrite::Never,
-        };
+        let normalized_mode = overwrite_mode.to_string().replace('-', "_");
+        let overwrite =
+            RestoreOverwrite::parse(&normalized_mode).unwrap_or(RestoreOverwrite::Never);
         let guard = shared_state().lock_unpoisoned();
         let Some(state) = guard.state.as_ref() else {
             return QString::default();
         };
-        let Some(resolved) = Some(&state.restic_status)
-            .filter(|status| status.valid)
-            .and_then(|status| {
-                resolved_from_report(status.binary_path.as_deref()?, status.version.as_deref()?)
-            })
-        else {
+        let Some(resolved) = resolved_restic_from_state(state) else {
             return QString::default();
         };
         let Some(destination) = DestinationId::parse(destination_id.to_string())
@@ -690,9 +633,7 @@ impl qobject::KesticApp {
         else {
             return QString::default();
         };
-        let state_dir = kestic_core::backup::default_state_dir()
-            .unwrap_or_else(|_| PathBuf::from("~/.local/state/kestic"));
-        let exe = env::current_exe().unwrap_or_else(|_| PathBuf::from("kestic"));
+        let (state_dir, exe) = default_command_env();
         let ctx = CommandContext {
             destination,
             backup: None,
@@ -775,6 +716,23 @@ fn parse_command_kinds(raw: &str) -> Option<Vec<CommandKind>> {
 ///
 /// The restic is the one the daemon checked last: running `restic version` here would block the
 /// window for as long as restic takes.
+fn resolved_restic_from_state(
+    state: &kestic_daemon::dbus_api::DaemonStateDto,
+) -> Option<ResolvedRestic> {
+    Some(&state.restic_status)
+        .filter(|status| status.valid)
+        .and_then(|status| {
+            resolved_from_report(status.binary_path.as_deref()?, status.version.as_deref()?)
+        })
+}
+
+fn default_command_env() -> (PathBuf, PathBuf) {
+    let state_dir = kestic_core::backup::default_state_dir()
+        .unwrap_or_else(|_| PathBuf::from("~/.local/state/kestic"));
+    let exe = env::current_exe().unwrap_or_else(|_| PathBuf::from("kestic"));
+    (state_dir, exe)
+}
+
 fn command_texts(
     kinds: &[CommandKind],
     backup_id: Option<&QString>,
@@ -784,12 +742,7 @@ fn command_texts(
     let guard = shared_state().lock_unpoisoned();
     if kinds == [CommandKind::Version] {
         if let Some(state) = guard.state.as_ref() {
-            if let Some(resolved) = Some(&state.restic_status)
-                .filter(|status| status.valid)
-                .and_then(|status| {
-                    resolved_from_report(status.binary_path.as_deref()?, status.version.as_deref()?)
-                })
-            {
+            if let Some(resolved) = resolved_restic_from_state(state) {
                 return show_version_command(&resolved);
             }
             let binary = state
@@ -805,12 +758,7 @@ fn command_texts(
     let Some(state) = guard.state.as_ref() else {
         return String::new();
     };
-    let resolved = Some(&state.restic_status)
-        .filter(|status| status.valid)
-        .and_then(|status| {
-            resolved_from_report(status.binary_path.as_deref()?, status.version.as_deref()?)
-        });
-    let Some(resolved) = resolved else {
+    let Some(resolved) = resolved_restic_from_state(state) else {
         return String::new();
     };
     let backup_id_str = backup_id.map(QString::to_string);
@@ -857,9 +805,7 @@ fn render_command_texts(
     let Some(destination) = destination else {
         return String::new();
     };
-    let state_dir = kestic_core::backup::default_state_dir()
-        .unwrap_or_else(|_| PathBuf::from("~/.local/state/kestic"));
-    let exe = env::current_exe().unwrap_or_else(|_| PathBuf::from("kestic"));
+    let (state_dir, exe) = default_command_env();
     let effective_backup = with_retention.as_ref().or(backup).or_else(|| {
         kinds
             .contains(&CommandKind::ForgetPlan)
@@ -905,12 +851,7 @@ fn wizard_command_texts(
     let Some(state) = guard.state.as_ref() else {
         return String::new();
     };
-    let Some(resolved) = Some(&state.restic_status)
-        .filter(|status| status.valid)
-        .and_then(|status| {
-            resolved_from_report(status.binary_path.as_deref()?, status.version.as_deref()?)
-        })
-    else {
+    let Some(resolved) = resolved_restic_from_state(state) else {
         return String::new();
     };
     wizard_command_texts_for(
@@ -975,9 +916,7 @@ fn wizard_command_texts_for(
     } else {
         None
     };
-    let state_dir = kestic_core::backup::default_state_dir()
-        .unwrap_or_else(|_| PathBuf::from("~/.local/state/kestic"));
-    let exe = env::current_exe().unwrap_or_else(|_| PathBuf::from("kestic"));
+    let (state_dir, exe) = default_command_env();
     let ctx = CommandContext {
         destination,
         backup: draft_backup.as_ref(),
@@ -993,179 +932,4 @@ fn wizard_command_texts_for(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use kestic_core::config::AppConfig;
-
-    #[test]
-    fn ac_m6_49_1_wizard_command_texts_preserves_braced_excludes_and_one_file_system() {
-        let config = AppConfig::default();
-        let resolved = resolved_from_report("/usr/bin/restic", "0.18.0").expect("resolved restic");
-        let fields = r#"{"kind":"local","name":"Wiz","location":"/tmp/wiz-repo"}"#;
-        let braced = WizardBackupDraft {
-            name: "Docs".into(),
-            source_path: "/tmp/src".into(),
-            excludes_input: "{*.tmp,*.bak}".into(),
-            excludes_is_json: false,
-            one_file_system: false,
-        };
-        let cmd = wizard_command_texts_for(
-            &config,
-            &resolved,
-            &[CommandKind::Backup],
-            "",
-            fields,
-            &braced,
-        );
-        assert!(
-            cmd.contains("--exclude-file"),
-            "(a) braced exclude pattern must not be dropped: {cmd}"
-        );
-        assert!(
-            !cmd.contains("--one-file-system"),
-            "(b) unchecked one_file_system must not emit --one-file-system: {cmd}"
-        );
-
-        let json_draft = WizardBackupDraft {
-            name: "Docs".into(),
-            source_path: "/tmp/src".into(),
-            excludes_input: r#"{"lines":[],"one_file_system":false}"#.into(),
-            excludes_is_json: true,
-            one_file_system: false,
-        };
-        let cmd_json = wizard_command_texts_for(
-            &config,
-            &resolved,
-            &[CommandKind::Backup],
-            "",
-            fields,
-            &json_draft,
-        );
-        assert!(
-            !cmd_json.contains("--one-file-system"),
-            "(c) JSON excludes with one_file_system: false must not emit --one-file-system: {cmd_json}"
-        );
-    }
-
-    #[test]
-    fn ac_m6_49_1_retention_command_shows_only_dry_run_forget_plan() {
-        use kestic_core::model::{Destination, DestinationKind, KeepCount};
-
-        let mut config = AppConfig::default();
-        let dest = Destination::new(
-            "Local",
-            DestinationKind::Local {
-                path: PathBuf::from("/tmp/ret-repo"),
-            },
-        )
-        .expect("local destination");
-        let dest_id = dest.id.clone();
-        config.destinations.push(dest);
-
-        let mut backup = Backup::new("Docs", Source::folder(PathBuf::from("/tmp/src")), dest_id)
-            .expect("backup");
-        let backup_id = backup.id.as_str().to_string();
-        backup.retention = RetentionPolicy {
-            keep_daily: Some(KeepCount::Count(7)),
-            ..RetentionPolicy::default()
-        };
-        config.backups.push(backup);
-
-        let resolved = resolved_from_report("/usr/bin/restic", "0.18.0").expect("resolved restic");
-        let draft_retention = RetentionPolicy {
-            keep_last: Some(KeepCount::Count(2)),
-            keep_daily: Some(KeepCount::Count(3)),
-            ..RetentionPolicy::default()
-        };
-
-        let cmd = render_command_texts(
-            &config,
-            &resolved,
-            &RETENTION_COMMAND_KINDS,
-            Some(&backup_id),
-            None,
-            Some(draft_retention),
-        );
-        assert!(
-            cmd.contains(" forget "),
-            "(a) retention command must show forget plan: {cmd}"
-        );
-        assert!(
-            cmd.contains("--dry-run --no-lock"),
-            "(b) retention command must be dry-run without lock: {cmd}"
-        );
-        assert!(
-            cmd.contains("--keep-last 2")
-                && cmd.contains("--keep-daily 3")
-                && !cmd.contains("--keep-daily 7"),
-            "(b2) retention command must reflect draft policy rather than saved policy: {cmd}"
-        );
-        assert!(
-            !cmd.contains("<snapshot-id>"),
-            "(c) retention command must not show destructive forget <snapshot-id>: {cmd}"
-        );
-        assert_eq!(
-            cmd.lines().count(),
-            1,
-            "(d) retention command must be a single line: {cmd}"
-        );
-    }
-
-    #[test]
-    fn ac_m6_49_1_backup_transparent_command_includes_backup_plan_and_forget_snapshots() {
-        use kestic_core::model::{Destination, DestinationKind, KeepCount};
-
-        let mut config = AppConfig::default();
-        let dest = Destination::new(
-            "Local",
-            DestinationKind::Local {
-                path: PathBuf::from("/tmp/bak-repo"),
-            },
-        )
-        .expect("local destination");
-        let dest_id = dest.id.clone();
-        config.destinations.push(dest);
-
-        let mut backup = Backup::new("Docs", Source::folder(PathBuf::from("/tmp/src")), dest_id)
-            .expect("backup");
-        let backup_id = backup.id.as_str().to_string();
-        backup.retention = RetentionPolicy {
-            keep_daily: Some(KeepCount::Count(7)),
-            ..RetentionPolicy::default()
-        };
-        config.backups.push(backup);
-
-        let resolved = resolved_from_report("/usr/bin/restic", "0.18.0").expect("resolved restic");
-        let cmd = render_command_texts(
-            &config,
-            &resolved,
-            &BACKUP_TRANSPARENT_COMMAND_KINDS,
-            Some(&backup_id),
-            None,
-            None,
-        );
-        let lines: Vec<&str> = cmd.lines().collect();
-        assert_eq!(
-            lines.len(),
-            3,
-            "(a) backup transparent command must emit 3 lines (backup, forget plan, forget snapshots): {cmd}"
-        );
-        assert!(
-            lines[0].contains(" backup "),
-            "(b) first line must be backup: {}",
-            lines[0]
-        );
-        assert!(
-            lines[1].contains(" forget ") && lines[1].contains("--dry-run --no-lock"),
-            "(c) second line must be dry-run forget plan: {}",
-            lines[1]
-        );
-        assert!(
-            lines[2].contains(" forget ")
-                && lines[2].contains("<snapshot-id>")
-                && !lines[2].contains("--dry-run"),
-            "(d) third line must be forget <snapshot-id> without --dry-run: {}",
-            lines[2]
-        );
-    }
-}
+mod tests;

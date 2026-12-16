@@ -17,7 +17,7 @@ use crate::model::{
     Backup, Destination, DestinationKind, ExcludeRules, RunId, RunStatus, Source,
     evaluate_exclude_path,
 };
-use crate::mount::{SourceMount, mounts_below_source};
+use crate::mount::{SourceMount, SourceMountState, mounts_below_source, normalize_lexical_path};
 use crate::restic::command_kinds::for_display;
 use crate::restic::{
     CancelHandle, ResticCommandSpec, ResticRuntime, ResticStreamEvent,
@@ -26,7 +26,7 @@ use crate::restic::{
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs::{self, DirBuilder, OpenOptions};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -342,6 +342,7 @@ where
     let transparent_command = format_dry_run_transparent_command(spec);
 
     let mut files = Vec::new();
+    let mut included_dirs = Vec::new();
     let mut scan_total_files = 0u64;
     let mut scan_total_bytes = 0u64;
 
@@ -354,8 +355,13 @@ where
                 if let Some(ds) = vs.data_size {
                     scan_total_bytes = ds;
                 }
-            } else if !vs.item.is_empty() && !vs.item.ends_with('/') {
-                files.push(vs.item.clone());
+            } else if !vs.item.is_empty() {
+                if let Some(dir) = vs.item.strip_suffix('/') {
+                    let dir = if dir.is_empty() { "/" } else { dir };
+                    included_dirs.push(dir.to_string());
+                } else {
+                    files.push(vs.item.clone());
+                }
             }
         }
         on_event(ev);
@@ -393,10 +399,13 @@ where
         };
 
     let largest_excluded_folders = compute_largest_excluded_folders(backup, ctx.home_dir, 10);
-    let mounts = ctx.inspector.read_mountinfo().map_or_else(
+    let raw_mounts = ctx.inspector.read_mountinfo().map_or_else(
         |_| Vec::new(),
         |info| mounts_below_source(&backup.source.path, &info, backup.excludes.one_file_system),
     );
+    let (norm_files, norm_dirs) =
+        canonicalize_dry_run_paths(&backup.source.path, &files, &included_dirs);
+    let mounts = derive_mount_states(&raw_mounts, &norm_files, &norm_dirs, &backup.excludes);
 
     Ok(BackupDryRunResult {
         total_files,
@@ -411,6 +420,138 @@ where
         cancelled: false,
         transparent_command,
     })
+}
+
+const CACHEDIR_TAG_SIGNATURE: &[u8] = b"Signature: 8a477f597d28d172789f06886806bc55";
+
+fn canonicalize_dry_run_paths(
+    raw_source: &Path,
+    files: &[String],
+    included_dirs: &[String],
+) -> (Vec<String>, Vec<String>) {
+    let Ok(canonical_source) = fs::canonicalize(raw_source) else {
+        return (files.to_vec(), included_dirs.to_vec());
+    };
+    let lexical_source = normalize_lexical_path(raw_source);
+    if canonical_source == lexical_source {
+        return (files.to_vec(), included_dirs.to_vec());
+    }
+    let remap = |p: &String| -> String {
+        let path = Path::new(p);
+        if let Ok(rel) = path.strip_prefix(&lexical_source) {
+            canonical_source.join(rel).to_string_lossy().into_owned()
+        } else if let Ok(rel) = path.strip_prefix(raw_source) {
+            canonical_source.join(rel).to_string_lossy().into_owned()
+        } else {
+            p.clone()
+        }
+    };
+    (
+        files.iter().map(remap).collect(),
+        included_dirs.iter().map(remap).collect(),
+    )
+}
+
+fn has_valid_cachedir_tag(tag_path: &Path) -> Option<bool> {
+    let meta = fs::metadata(tag_path).ok()?;
+    if !meta.is_file() {
+        return Some(false);
+    }
+    let mut f = fs::File::open(tag_path).ok()?;
+    let mut buf = [0u8; CACHEDIR_TAG_SIGNATURE.len()];
+    let ok = f.read_exact(&mut buf).is_ok() && buf == CACHEDIR_TAG_SIGNATURE;
+    Some(ok)
+}
+
+fn marker_matches_header(marker_path: &Path, header: &str) -> bool {
+    let Ok(meta) = fs::metadata(marker_path) else {
+        return false;
+    };
+    if !meta.is_file() {
+        return false;
+    }
+    let Ok(mut f) = fs::File::open(marker_path) else {
+        return false;
+    };
+    let expected = header.as_bytes();
+    let mut buf = vec![0u8; expected.len()];
+    f.read_exact(&mut buf).is_ok() && buf == expected
+}
+
+fn is_excluded_by_marker(mount_path: &Path, files: &[String], excludes: &ExcludeRules) -> bool {
+    if excludes.exclude_caches {
+        let tag_path = mount_path.join("CACHEDIR.TAG");
+        match has_valid_cachedir_tag(&tag_path) {
+            Some(true) => return true,
+            Some(false) => {}
+            None => {
+                if files.iter().any(|f| Path::new(f) == tag_path) {
+                    return true;
+                }
+            }
+        }
+    }
+    for raw_marker in &excludes.exclude_if_present {
+        let trimmed = raw_marker.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let (filename, header) = match trimmed.split_once(':') {
+            Some((f, h)) => (f, Some(h)),
+            None => (trimmed, None),
+        };
+        let marker_path = mount_path.join(filename);
+        if fs::symlink_metadata(&marker_path).is_ok() {
+            let matched = match header {
+                None => true,
+                Some(h) => marker_matches_header(&marker_path, h),
+            };
+            if matched {
+                return true;
+            }
+        } else if files.iter().any(|f| Path::new(f) == marker_path) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Derives each mount's [`SourceMountState`] and `will_be_backed_up` from the dry-run output
+/// (`files` and `included_dirs`) and the backup's exclude rules (`exclude_caches`,
+/// `exclude_if_present`).
+pub fn derive_mount_states(
+    mounts: &[SourceMount],
+    files: &[String],
+    included_dirs: &[String],
+    excludes: &ExcludeRules,
+) -> Vec<SourceMount> {
+    mounts
+        .iter()
+        .map(|mount| {
+            if !mount.will_be_backed_up {
+                return SourceMount {
+                    mount_point: mount.mount_point.clone(),
+                    will_be_backed_up: false,
+                    state: SourceMountState::OnlyThisFileSystem,
+                };
+            }
+            let mount_path = Path::new(&mount.mount_point);
+            let backed_up = !is_excluded_by_marker(mount_path, files, excludes)
+                && (files.iter().any(|f| Path::new(f).starts_with(mount_path))
+                    || included_dirs
+                        .iter()
+                        .any(|d| Path::new(d).starts_with(mount_path)));
+            SourceMount {
+                mount_point: mount.mount_point.clone(),
+                will_be_backed_up: backed_up,
+                state: if backed_up {
+                    SourceMountState::BackedUp
+                } else {
+                    SourceMountState::Excluded
+                },
+            }
+        })
+        .collect()
 }
 
 fn format_dry_run_transparent_command(spec: &ResticCommandSpec) -> String {
@@ -496,5 +637,210 @@ mod tests {
                 "{shell} must reconstruct exact dry-run argv: {cmd}"
             );
         }
+    }
+
+    /// AC-M6-47c-1 (a)(b)(c): derives mount state from dry-run files/dirs, `--one-file-system`,
+    /// and marker files (`CACHEDIR.TAG` / `--exclude-if-present`).
+    #[test]
+    fn ac_m6_47c_1_derives_mount_states_from_dry_run_and_markers() {
+        use super::derive_mount_states;
+        use crate::model::ExcludeRules;
+        use crate::mount::{SourceMount, SourceMountState};
+
+        let mounts = vec![
+            SourceMount {
+                mount_point: "/src/backed".to_string(),
+                will_be_backed_up: true,
+                state: SourceMountState::BackedUp,
+            },
+            SourceMount {
+                mount_point: "/src/empty_ok".to_string(),
+                will_be_backed_up: true,
+                state: SourceMountState::BackedUp,
+            },
+            SourceMount {
+                mount_point: "/src/other_fs".to_string(),
+                will_be_backed_up: false,
+                state: SourceMountState::OnlyThisFileSystem,
+            },
+            SourceMount {
+                mount_point: "/src/excluded".to_string(),
+                will_be_backed_up: true,
+                state: SourceMountState::BackedUp,
+            },
+            SourceMount {
+                mount_point: "/src/cachedir".to_string(),
+                will_be_backed_up: true,
+                state: SourceMountState::BackedUp,
+            },
+            SourceMount {
+                mount_point: "/src/nobackup".to_string(),
+                will_be_backed_up: true,
+                state: SourceMountState::BackedUp,
+            },
+        ];
+        let files = vec![
+            "/src/backed/file.txt".to_string(),
+            "/src/excluded_sibling/file.txt".to_string(),
+            "/src/cachedir/CACHEDIR.TAG".to_string(),
+            "/src/nobackup/.nobackup".to_string(),
+        ];
+        let included_dirs = vec![
+            "/src/empty_ok".to_string(),
+            "/src/cachedir".to_string(),
+            "/src/nobackup".to_string(),
+        ];
+        let excludes = ExcludeRules {
+            exclude_caches: true,
+            exclude_if_present: vec![".nobackup".to_string()],
+            ..Default::default()
+        };
+
+        let derived = derive_mount_states(&mounts, &files, &included_dirs, &excludes);
+        assert_eq!(derived.len(), 6);
+
+        assert_eq!(
+            derived[0].state,
+            SourceMountState::BackedUp,
+            "(a) file below mount"
+        );
+        assert!(derived[0].will_be_backed_up, "(a) will_be_backed_up true");
+
+        assert_eq!(
+            derived[1].state,
+            SourceMountState::BackedUp,
+            "(a) empty mount dir listed"
+        );
+        assert!(
+            derived[1].will_be_backed_up,
+            "(a) will_be_backed_up true for empty dir"
+        );
+
+        assert_eq!(
+            derived[2].state,
+            SourceMountState::OnlyThisFileSystem,
+            "(b) other filesystem takes precedence over excluded"
+        );
+        assert!(!derived[2].will_be_backed_up, "(b) will_be_backed_up false");
+
+        assert_eq!(
+            derived[3].state,
+            SourceMountState::Excluded,
+            "(c) no entries and option off -> excluded (sibling prefix must not match)"
+        );
+        assert!(!derived[3].will_be_backed_up, "(c) will_be_backed_up false");
+
+        assert_eq!(
+            derived[4].state,
+            SourceMountState::Excluded,
+            "(c) CACHEDIR.TAG excludes mount even though marker itself is listed"
+        );
+        assert!(
+            !derived[4].will_be_backed_up,
+            "(c) will_be_backed_up false for CACHEDIR.TAG"
+        );
+
+        assert_eq!(
+            derived[5].state,
+            SourceMountState::Excluded,
+            "(c) --exclude-if-present marker excludes mount even though marker itself is listed"
+        );
+        assert!(
+            !derived[5].will_be_backed_up,
+            "(c) will_be_backed_up false for .nobackup"
+        );
+    }
+
+    /// AC-M6-47c-1 (a)(c): disk-based marker edge cases (`:header`, untrimmed whitespace,
+    /// dangling symlink, symlinked `CACHEDIR.TAG`).
+    #[test]
+    fn ac_m6_47c_1_disk_marker_and_symlink_edge_cases() {
+        use super::derive_mount_states;
+        use crate::model::ExcludeRules;
+        use crate::mount::{SourceMount, SourceMountState};
+        use std::os::unix::fs::symlink;
+
+        let tmp = tempfile::TempDir::new().expect("tempdir");
+        let m_header_ok = tmp.path().join("header_ok");
+        let m_header_miss = tmp.path().join("header_miss");
+        let m_dangling = tmp.path().join("dangling");
+        let m_sym_cache = tmp.path().join("sym_cache");
+        let valid_tag_target = tmp.path().join("real_cachedir_tag");
+        std::fs::create_dir_all(&m_header_ok).expect("header_ok");
+        std::fs::create_dir_all(&m_header_miss).expect("header_miss");
+        std::fs::create_dir_all(&m_dangling).expect("dangling");
+        std::fs::create_dir_all(&m_sym_cache).expect("sym_cache");
+        std::fs::write(
+            &valid_tag_target,
+            "Signature: 8a477f597d28d172789f06886806bc55\n",
+        )
+        .expect("write valid_tag_target");
+        std::fs::write(m_header_ok.join(".skip"), "SKIP_ME\n").expect("write header_ok");
+        std::fs::write(m_header_miss.join(".skip"), "OTHER\n").expect("write header_miss");
+        symlink("/nonexistent-target", m_dangling.join(".dangling")).expect("dangling symlink");
+        symlink(&valid_tag_target, m_sym_cache.join("CACHEDIR.TAG"))
+            .expect("symlinked CACHEDIR.TAG");
+
+        let disk_mounts = vec![
+            SourceMount {
+                mount_point: m_header_ok.to_string_lossy().into_owned(),
+                will_be_backed_up: true,
+                state: SourceMountState::BackedUp,
+            },
+            SourceMount {
+                mount_point: m_header_miss.to_string_lossy().into_owned(),
+                will_be_backed_up: true,
+                state: SourceMountState::BackedUp,
+            },
+            SourceMount {
+                mount_point: m_dangling.to_string_lossy().into_owned(),
+                will_be_backed_up: true,
+                state: SourceMountState::BackedUp,
+            },
+            SourceMount {
+                mount_point: m_sym_cache.to_string_lossy().into_owned(),
+                will_be_backed_up: true,
+                state: SourceMountState::BackedUp,
+            },
+        ];
+        let disk_files = vec![
+            m_header_ok.join(".skip").to_string_lossy().into_owned(),
+            m_header_miss.join(".skip").to_string_lossy().into_owned(),
+            m_header_miss
+                .join("keep.txt")
+                .to_string_lossy()
+                .into_owned(),
+        ];
+        let disk_dirs = vec![
+            m_dangling.to_string_lossy().into_owned(),
+            m_sym_cache.to_string_lossy().into_owned(),
+        ];
+        let disk_excludes = ExcludeRules {
+            exclude_caches: true,
+            exclude_if_present: vec![" .skip:SKIP_ME ".to_string(), ".dangling".to_string()],
+            ..Default::default()
+        };
+        let disk_derived =
+            derive_mount_states(&disk_mounts, &disk_files, &disk_dirs, &disk_excludes);
+        assert_eq!(
+            disk_derived[0].state,
+            SourceMountState::Excluded,
+            "(c) untrimmed marker with matching :header excludes mount"
+        );
+        assert_eq!(
+            disk_derived[1].state,
+            SourceMountState::BackedUp,
+            "(a) marker with non-matching :header does not exclude mount"
+        );
+        assert_eq!(
+            disk_derived[2].state,
+            SourceMountState::Excluded,
+            "(c) dangling symlink marker excludes mount"
+        );
+        assert_eq!(
+            disk_derived[3].state,
+            SourceMountState::Excluded,
+            "(c) symlinked CACHEDIR.TAG excludes mount"
+        );
     }
 }

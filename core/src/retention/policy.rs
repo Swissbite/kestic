@@ -4,6 +4,8 @@
 //! Retention policies, parsed restic durations, and `restic forget` reasons.
 
 use crate::model::ModelError;
+use crate::schedule::Schedule;
+use crate::schedule::form::ScheduleDraft;
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 use std::fmt;
 use std::str::FromStr;
@@ -584,6 +586,30 @@ impl fmt::Display for ForgetReason {
             }
         }
     }
+}
+
+impl RetentionPolicy {
+    /// Whether an hourly retention rule (`keep_hourly` or `keep_within_hourly`) is active.
+    pub fn has_hourly_rule(&self) -> bool {
+        let count_active = matches!(
+            self.keep_hourly,
+            Some(KeepCount::Unlimited) | Some(KeepCount::Count(1..))
+        );
+        count_active || self.keep_within_hourly.is_some()
+    }
+}
+
+/// Whether `policy` has an hourly rule while `schedule` runs less often than once per hour.
+pub fn hourly_rule_meets_slower_schedule(policy: &RetentionPolicy, schedule: &Schedule) -> bool {
+    policy.has_hourly_rule() && schedule.is_less_than_hourly()
+}
+
+/// Whether `policy` has an hourly rule while `schedule` draft runs less often than once per hour.
+pub fn hourly_rule_meets_slower_schedule_draft(
+    policy: &RetentionPolicy,
+    schedule: &ScheduleDraft,
+) -> bool {
+    policy.has_hourly_rule() && schedule.is_less_than_hourly()
 }
 
 #[cfg(test)]

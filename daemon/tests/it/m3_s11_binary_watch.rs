@@ -11,7 +11,9 @@ use common::m3::{
     KillOnDrop, backup_summary, connect_local_repo, latest_variant, wait_for_state,
     write_incompressible_dataset,
 };
-use common::{find_kestic_binary, run_isolated_test, start_fake_sni_watcher, wait_for_file};
+use common::{
+    find_kestic_binary, run_isolated_test_with_keyring, start_fake_sni_watcher, wait_for_file,
+};
 use kestic_core::model::{
     Backup, BackupId, Destination, DestinationKind, ResticProvider, RunStatus, Schedule, Source,
 };
@@ -28,7 +30,7 @@ use std::time::Duration;
 /// only once per replacement.
 #[test]
 fn ac_m3_11_1_to_11_3_binary_replacement_restarts_daemon_idle_or_after_backup() {
-    run_isolated_test(
+    run_isolated_test_with_keyring(
         "ac_m3_11_1_to_11_3_binary_replacement_restarts_daemon_idle_or_after_backup",
         "KESTIC_M3_S11_INNER",
         |root| {
@@ -170,7 +172,7 @@ fn checkout_short_commit() -> String {
 /// build runs. (c) `-dirty` and (d) `unknown`: `m3_s11_build_label.rs`.
 #[test]
 fn s11_startup_line_names_version_and_build_commit() {
-    run_isolated_test(
+    run_isolated_test_with_keyring(
         "s11_startup_line_names_version_and_build_commit",
         "KESTIC_M3_S11_STARTUP_LINE",
         |root| {

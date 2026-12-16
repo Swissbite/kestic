@@ -23,12 +23,15 @@ use super::state::summary::NewActiveRun;
 use super::state::{DaemonCore, Interruption, ResticDeps, probe_for_run};
 use crate::dbus_api::DestinationAvailabilityDto;
 use crate::dbus_server::{emit_run_updated, emit_status_changed};
-use kestic_core::backup::{BackupRunError, SnapshotListAccess, list_meta_snapshots_for_backup};
+use kestic_core::backup::{
+    BackupRunError, SnapshotListAccess, list_meta_snapshots_after_host_key_check,
+    list_meta_snapshots_for_backup,
+};
 use kestic_core::destination::DestinationError;
 use kestic_core::meta_snapshot::{
     MetaWriteAccess, MetaWriteRun, execute_meta_forget, execute_meta_write, try_meta_fingerprint,
 };
-use kestic_core::model::{Backup, BackupId, Destination, DestinationId, Run, RunKind, RunStatus};
+use kestic_core::model::{Backup, BackupId, Destination, DestinationId, Run, RunStatus};
 use kestic_core::provider::ResolvedRestic;
 use kestic_core::restic::gate::ResticBinaryGate;
 use kestic_core::restic::{CancelHandle, ResticFailureKind, ResticRuntime, redact_secrets};
@@ -97,6 +100,15 @@ impl MetaTracker {
         self.retry_gates.remove(id);
         self.forget_due.retain(|(backup, _)| backup != id);
         self.recheck_due.retain(|(backup, _)| backup != id);
+    }
+
+    /// Forgets metadata state associated with `dest_id`.
+    pub(super) fn remove_destination(&mut self, dest_id: &DestinationId) {
+        self.written.retain(|(_, dest), _| dest != dest_id);
+        self.retry_gates
+            .retain(|_, gate| &gate.destination != dest_id);
+        self.forget_due.retain(|(_, dest)| dest != dest_id);
+        self.recheck_due.retain(|(_, dest)| dest != dest_id);
     }
 }
 
@@ -222,11 +234,12 @@ impl DaemonCore {
         if self.meta.recheck_due.contains(&key) {
             return Some(MetaWork::Recheck);
         }
-        let alone = !self
-            .claims
-            .active_runs
-            .values()
-            .any(|e| e.run.destination_id() == &dest.id);
+        let alone = !self.claims.has_active_mount(&dest.id)
+            && !self
+                .claims
+                .active_runs
+                .values()
+                .any(|e| e.run.destination_id() == &dest.id);
         (self.meta.forget_due.contains(&key) && alone).then_some(MetaWork::Forget)
     }
 }
@@ -435,7 +448,14 @@ fn run_deferred_recheck(
         (dest, guard.restic_deps())
     };
     let runtime = deps.runtime(resolved);
-    recheck_listing(shared, &dispatch.backup_id, &dest, &runtime, dispatch_guard);
+    recheck_listing(
+        shared,
+        &dispatch.backup_id,
+        &dest,
+        &runtime,
+        dispatch_guard,
+        true,
+    );
 }
 
 /// Records the run and makes it active, unless the situation changed since the tick chose it.
@@ -572,16 +592,9 @@ fn execute_meta_run(shared: &Arc<Mutex<DaemonCore>>, start: MetaStart, resolved:
         } else {
             None
         };
-    let log_path = {
-        let guard = shared.lock_unpoisoned();
-        match guard.history.write_redacted_log(&run_id, &logs, &secrets) {
-            Ok(path) => Some(path),
-            Err(err) => {
-                eprintln!("kestic-daemon: failed to write metadata run log {run_id}: {err}");
-                None
-            }
-        }
-    };
+    let log_path = super::run::supervision::write_run_log_best_effort(
+        shared, &run_id, &logs, &secrets, "metadata",
+    );
     run.set_log_path(log_path);
     // A destination that did not answer leaves no restic exit code worth showing; an error found
     // before or between the restic calls is recorded like that of a backup run, so the run's
@@ -593,18 +606,15 @@ fn execute_meta_run(shared: &Arc<Mutex<DaemonCore>>, start: MetaStart, resolved:
         }
         _ => exit_code,
     };
-    let clock = deps.clock.as_ref();
-    let res = match status {
-        RunStatus::Ok => run.finish_ok(clock, exit_code),
-        RunStatus::Warning => run.finish_warning(clock, exit_code, error_kind),
-        RunStatus::Error => run.finish_error(clock, exit_code, error_kind),
-        RunStatus::Cancelled => run.finish_cancelled(clock, exit_code),
-        RunStatus::Interrupted => run.finish_interrupted(clock, exit_code, interruption_reason),
-        RunStatus::Pending | RunStatus::Running => Ok(()),
-    };
-    if let Err(err) = res {
-        eprintln!("kestic-daemon: unexpected metadata run state transition: {err}");
-    }
+    super::run::supervision::finish_run_with_status(
+        &mut run,
+        deps.clock.as_ref(),
+        status,
+        exit_code,
+        error_kind,
+        interruption_reason,
+        "metadata",
+    );
     if work == MetaWork::Forget {
         finalize_meta_forget(shared, &run, &backup, &dest, &secrets);
     } else {
@@ -714,7 +724,7 @@ fn finalize_meta_run(
                 .finished_at()
                 .unwrap_or_else(|| run.started_at())
                 .unix_timestamp();
-            guard.probes.dest_availability.insert(
+            guard.probes.record_dest_availability(
                 dest.id.clone(),
                 DestinationAvailabilityDto {
                     destination_id: dest.id.as_str().to_string(),
@@ -801,7 +811,7 @@ pub(super) fn run_post_backup_recheck(
     runtime: &ResticRuntime<'_>,
     dispatch_guard: MetaDispatchGuard,
 ) {
-    recheck_listing(shared, backup_id, dest, runtime, dispatch_guard);
+    recheck_listing(shared, backup_id, dest, runtime, dispatch_guard, false);
 }
 
 /// Lists the metadata snapshots of `backup_id` on `dest` while holding the destination in
@@ -813,20 +823,14 @@ fn recheck_listing(
     dest: &Destination,
     runtime: &ResticRuntime<'_>,
     mut dispatch_guard: MetaDispatchGuard,
+    verify_host_key: bool,
 ) {
-    let listing = list_meta_snapshots_for_backup(
-        backup_id,
-        &SnapshotListAccess {
-            destination: dest,
-            resolved: runtime.resolved,
-            kestic_binary: runtime.kestic_binary,
-            secret_store: runtime.secret_store,
-            clock: runtime.clock,
-            extra_env: &[],
-            runtime_dir: runtime.runtime_dir,
-            ssh_config: runtime.ssh_config,
-        },
-    );
+    let access = SnapshotListAccess::from_runtime(runtime, dest, &[]);
+    let listing = if verify_host_key {
+        list_meta_snapshots_for_backup(backup_id, &access)
+    } else {
+        list_meta_snapshots_after_host_key_check(backup_id, &access)
+    };
     let pub_state = {
         let mut guard = shared.lock_unpoisoned();
         guard.claims.meta_dispatching.remove(&dest.id);
@@ -892,16 +896,5 @@ pub(super) fn reset_destination(shared: &Arc<Mutex<DaemonCore>>, dest_id: &Desti
     if let Err(err) = guard.history.delete_meta_states_of_destination(dest_id) {
         eprintln!("kestic-daemon: failed to reset the metadata snapshot state of {dest_id}: {err}");
     }
-    guard.meta.written.retain(|(_, dest), _| dest != dest_id);
-    guard
-        .meta
-        .retry_gates
-        .retain(|_, gate| &gate.destination != dest_id);
-    guard.meta.forget_due.retain(|(_, dest)| dest != dest_id);
-    guard.meta.recheck_due.retain(|(_, dest)| dest != dest_id);
-}
-
-/// Whether `kind` is a metadata run.
-pub(super) fn is_meta_kind(kind: &RunKind) -> bool {
-    matches!(kind, RunKind::Meta { .. })
+    guard.meta.remove_destination(dest_id);
 }

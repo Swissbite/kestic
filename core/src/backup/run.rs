@@ -3,12 +3,13 @@
 
 //! Backup execution, exclude-file generation, and backup command-spec construction.
 
+use crate::atomic_fs::{AtomicWriteOptions, write_atomic};
 use crate::destination::{
     DEFAULT_CONNECT_TIMEOUT, DestinationError, explain_sftp_failure, preflight_check_destination,
     verify_sftp_host_key,
 };
 use crate::excludes::own_repository_exclude_rule;
-use crate::model::{Backup, BackupId, Destination, ModelError, RunId, RunStatus};
+use crate::model::{Backup, BackupId, Destination, ModelError, RunStatus};
 use crate::mount::{MountInspector, SourceCheckResult, check_source_status_with, current_home_dir};
 use crate::provider::ResolvedRestic;
 use crate::restic::{
@@ -17,7 +18,6 @@ use crate::restic::{
 };
 use std::env;
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use thiserror::Error;
 
@@ -51,8 +51,8 @@ pub enum BackupRunError {
 pub fn default_state_dir() -> Result<PathBuf, BackupRunError> {
     let base = if let Some(xdg) = env::var_os("XDG_STATE_HOME").filter(|v| !v.is_empty()) {
         PathBuf::from(xdg)
-    } else if let Some(home) = env::var_os("HOME").filter(|v| !v.is_empty()) {
-        PathBuf::from(home).join(".local").join("state")
+    } else if let Some(home) = current_home_dir() {
+        home.join(".local").join("state")
     } else {
         return Err(BackupRunError::MissingStateDir);
     };
@@ -70,34 +70,19 @@ pub(super) fn write_exclude_file_at(
     destination: Option<&Destination>,
     home_dir: Option<&Path>,
 ) -> Result<(), BackupRunError> {
-    let parent = path
-        .parent()
-        .expect("exclude file path always has parent directory");
-    fs::create_dir_all(parent)?;
-
     let auto_rule = destination
         .and_then(|dest| own_repository_exclude_rule(&backup.source.path, dest, home_dir));
     let content = backup
         .excludes
         .to_exclude_file_contents_with_auto(home_dir, auto_rule.as_deref());
-    let nonce = RunId::generate().map_err(|e| std::io::Error::other(e.to_string()))?;
-    let tmp = parent.join(format!(".{}.{nonce}.tmp", backup.id));
-
-    let write_res = (|| -> std::io::Result<()> {
-        let mut f = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&tmp)?;
-        f.write_all(content.as_bytes())?;
-        f.sync_all()?;
-        drop(f);
-        fs::rename(&tmp, path)?;
-        Ok(())
-    })();
-    if write_res.is_err() {
-        let _ = fs::remove_file(&tmp);
-    }
-    write_res?;
+    write_atomic(
+        path,
+        content.as_bytes(),
+        AtomicWriteOptions {
+            temp_prefix: backup.id.as_str(),
+            ..Default::default()
+        },
+    )?;
     Ok(())
 }
 
@@ -326,9 +311,40 @@ pub fn execute_backup_with_inspector<F>(
 where
     F: FnMut(&ResticStreamEvent) + Send,
 {
+    execute_backup_inner(backup, destination, runtime, ctx, true, on_event)
+}
+
+/// Like [`execute_backup_with_inspector`], without re-running `ssh-keyscan` when the caller
+/// already verified the SFTP host key in the same run.
+pub fn execute_backup_after_host_key_check<F>(
+    backup: &Backup,
+    destination: &Destination,
+    runtime: &ResticRuntime<'_>,
+    ctx: &BackupExecutionContext<'_>,
+    on_event: F,
+) -> Result<ResticExecutionResult, BackupRunError>
+where
+    F: FnMut(&ResticStreamEvent) + Send,
+{
+    execute_backup_inner(backup, destination, runtime, ctx, false, on_event)
+}
+
+fn execute_backup_inner<F>(
+    backup: &Backup,
+    destination: &Destination,
+    runtime: &ResticRuntime<'_>,
+    ctx: &BackupExecutionContext<'_>,
+    verify_host_key: bool,
+    on_event: F,
+) -> Result<ResticExecutionResult, BackupRunError>
+where
+    F: FnMut(&ResticStreamEvent) + Send,
+{
     check_source_available_with(backup, ctx.home_dir, ctx.inspector)?;
     preflight_check_destination(destination, DEFAULT_CONNECT_TIMEOUT)?;
-    verify_sftp_host_key(destination, runtime.ssh_config)?;
+    if verify_host_key {
+        verify_sftp_host_key(destination, runtime.ssh_config)?;
+    }
 
     let spec = build_backup_command_spec_with_home(
         backup,

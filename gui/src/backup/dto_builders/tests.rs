@@ -115,3 +115,44 @@ fn ac_m6_47_1_c_onboarding_sets_one_file_system() {
         "(c) 7/4/12 retention"
     );
 }
+
+/// AC-M6-47b-1 (a)(b): a new backup from «Neues Backup» (`build_new_backup`) defaults
+/// `one_file_system` to `true` and its backup call contains `--one-file-system`.
+#[test]
+fn ac_m6_47b_1_new_backup_defaults_to_one_file_system() {
+    let local = DestinationKind::Local {
+        path: "/srv/vault".into(),
+    };
+    let dest = Destination::new("Vault", local.clone()).expect("dest");
+    let backup = build_new_backup(
+        "Docs",
+        "/home/u/docs",
+        dest.id.as_str(),
+        "",
+        None,
+        Some(&local),
+    )
+    .expect("new backup");
+    assert!(
+        backup.excludes.one_file_system,
+        "(a) new backup defaults one_file_system to true"
+    );
+    let resolved = kestic_core::provider::resolved_from_report("/usr/bin/restic", "0.18.0")
+        .expect("resolved restic");
+    let spec = kestic_core::backup::build_backup_command_spec_with_home(
+        &backup,
+        &dest,
+        std::path::Path::new("/tmp/kestic-state"),
+        &resolved,
+        std::path::Path::new("/usr/bin/kestic"),
+        Some(std::path::Path::new("/home/u")),
+    )
+    .expect("backup command spec");
+    assert!(
+        spec.subcommand_args
+            .iter()
+            .any(|arg| arg == "--one-file-system"),
+        "(b) backup call contains --one-file-system: {:?}",
+        spec.subcommand_args
+    );
+}

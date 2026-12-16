@@ -296,10 +296,7 @@ int scenario_drive_list_keys(const Ctx& c) {
     CHECK(12086, wait_until([&] { return count_visible(w, "wizDestDrive_1") == 1; }, 3000), "the two drives are not offered");
     QQuickItem* list = lookup(w, "wizDestDriveList");
     CHECK(12087, list != nullptr && list->isVisible(), "the drives are no list");
-    for (int i = 0; i < 40 && !lies_in(w->activeFocusItem(), list); ++i) {
-        press_tab(w);
-    }
-    CHECK(12088, focused_row_of(w, list) == 0,
+    CHECK(12088, tab_to(w, [&] { return lies_in(w->activeFocusItem(), list); }, 40) && focused_row_of(w, list) == 0,
           qPrintable(QStringLiteral("(a) Tab enters the drives on the first one: ") + describe_focus_item(w->activeFocusItem())));
     CHECK(5233, press_until(w, Qt::Key_Down, [&] { return focused_row_of(w, list) == 1; }, 500),
           qPrintable(QStringLiteral("(b) Down moves to the second drive: ") + describe_focus_item(w->activeFocusItem())));

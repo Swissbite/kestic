@@ -16,6 +16,15 @@ const MIN_SNAPSHOT_ID_LEN: usize = 8;
 /// Full length of a SHA-256 restic snapshot ID.
 const FULL_SNAPSHOT_ID_LEN: usize = 64;
 
+/// Returns at most the first 8 Unicode scalar values of an identifier (snapshot, key, or
+/// repository ID) without allocating.
+pub fn short_id(id: &str) -> &str {
+    match id.char_indices().nth(MIN_SNAPSHOT_ID_LEN) {
+        Some((end, _)) => &id[..end],
+        None => id,
+    }
+}
+
 fn is_lowercase_hex(raw: &str) -> bool {
     raw.bytes()
         .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))

@@ -25,18 +25,18 @@ use crate::service::meta::{MetaDispatchGuard, claim_post_backup_recheck, run_pos
 use crate::service::restore::runner::start_pending_restores;
 use crate::service::run::progress::publish_run_progress;
 use crate::service::run::supervision::{
-    JobViewProgress, RunSupervision, SupervisionConfig, update_job_view,
+    JobViewProgress, RunSupervision, SupervisionConfig, update_job_view, write_run_log_best_effort,
 };
 use crate::service::state::summary::{ActivatedRun, NewActiveRun};
 use crate::service::state::{DaemonCore, Interruption, ResticDeps, STOPPING, probe_before_run};
 use kestic_core::backup::progress::BackupProgressTracker;
 use kestic_core::backup::{
-    BackupExecutionContext, BackupRunError, RetentionRun, execute_backup_with_inspector,
+    BackupExecutionContext, BackupRunError, RetentionRun, execute_backup_after_host_key_check,
     execute_retention, is_forget_lock_failure,
 };
 use kestic_core::clock::Clock;
-use kestic_core::destination::{DestinationError, preflight_check_with_restic, reachability};
-use kestic_core::maintenance::detect_stale_locks;
+use kestic_core::destination::{DestinationError, preflight_check_with_restic};
+use kestic_core::maintenance::detect_stale_locks_after_host_key_check;
 use kestic_core::model::{
     Backup, BackupId, Destination, DestinationId, PendingReason, Run, RunId, RunStatus,
 };
@@ -339,13 +339,13 @@ fn start_backup_internal(
         &ctx.mount_inspector,
     );
     let source_ok = source_status.is_ok();
-    let dest_res = if source_ok {
-        reachability(preflight_check_with_restic(
-            &ctx.dest,
-            &ctx.deps.runtime(&resolved),
-        ))
+    let (dest_res, preflight_stop_err) = if source_ok {
+        match preflight_check_with_restic(&ctx.dest, &ctx.deps.runtime(&resolved)) {
+            Err(err) if err.stops_before_restic() => (Ok(()), Some(err)),
+            other => (other, None),
+        }
     } else {
-        Ok(())
+        (Ok(()), None)
     };
     let unmet_conditions =
         if source_ok && dest_res.is_ok() && !is_scheduled && !allow_condition_override {
@@ -379,8 +379,7 @@ fn start_backup_internal(
             );
             guard
                 .probes
-                .dest_availability
-                .insert(ctx.dest.id.clone(), dto);
+                .record_dest_availability(ctx.dest.id.clone(), dto);
         }
 
         if !source_ok || dest_res.is_err() {
@@ -420,6 +419,7 @@ fn start_backup_internal(
             cancel: launched.cancel,
             is_scheduled,
             conn_opt: launched.conn_opt,
+            preflight_stop_err,
         });
     });
 
@@ -435,6 +435,7 @@ struct BackupWorkerArgs {
     cancel: CancelHandle,
     is_scheduled: bool,
     conn_opt: Option<Connection>,
+    preflight_stop_err: Option<DestinationError>,
 }
 
 struct BackupProgressReporter<'a> {
@@ -511,6 +512,7 @@ fn execute_backup_worker(args: BackupWorkerArgs) {
         cancel,
         is_scheduled,
         conn_opt,
+        preflight_stop_err,
     } = args;
 
     let mut supervision = RunSupervision::start(
@@ -541,12 +543,15 @@ fn execute_backup_worker(args: BackupWorkerArgs) {
         conn_opt: conn_opt.as_ref(),
         tracker: BackupProgressTracker::new(),
     };
-    let exec_res =
-        execute_backup_with_inspector(&ctx.backup, &ctx.dest, &runtime, &exec_ctx, |ev| {
+    let exec_res = if let Some(err) = preflight_stop_err {
+        Err(BackupRunError::Destination(err))
+    } else {
+        execute_backup_after_host_key_check(&ctx.backup, &ctx.dest, &runtime, &exec_ctx, |ev| {
             if let ResticStreamEvent::Status(st) = ev {
                 reporter.report(st);
             }
-        });
+        })
+    };
     supervision.stop_cancel_watcher();
 
     let interruption = shared_worker.lock_unpoisoned().run_interruption(&run_id);
@@ -784,7 +789,7 @@ fn process_backup_success_result(
         && (backup_exit == 11
             || matches!(res.presentation.kind, ResticFailureKind::RepositoryLocked))
     {
-        if let Ok(lock_class) = detect_stale_locks(dest, runtime, &[]) {
+        if let Ok(lock_class) = detect_stale_locks_after_host_key_check(dest, runtime, &[]) {
             detected_stale_locks = Some(unlockable_stale_lock_count(&lock_class));
         }
         if is_scheduled {
@@ -836,24 +841,23 @@ fn process_backup_success_result(
             pending_other_backups,
             run,
             &mut combined_logs,
-            (cancel, backup_exit, secret_strs, &mut forget_out),
+            PostForgetContext {
+                cancel,
+                backup_exit,
+                secret_strs,
+                out: &mut forget_out,
+            },
         );
     }
 
     let unreadable_items = unreadable_items_from_lines(combined_logs.iter().map(String::as_str));
-    let log_path = {
-        let guard = shared_worker.lock_unpoisoned();
-        guard
-            .history
-            .write_redacted_log(run.id(), &combined_logs, secret_strs)
-            .map_err(|err| {
-                eprintln!(
-                    "kestic-daemon: failed to write redacted log for run {}: {err}",
-                    run.id()
-                );
-            })
-            .ok()
-    };
+    let log_path = write_run_log_best_effort(
+        shared_worker,
+        run.id(),
+        &combined_logs,
+        secret_strs,
+        "redacted",
+    );
     run.set_log_path(log_path);
     run.set_summary_message(summary.clone());
     let (jv_code, jv_msg) = match status {
@@ -938,6 +942,13 @@ struct PostForgetOutcome<'a> {
     detected_stale_locks: &'a mut Option<usize>,
 }
 
+struct PostForgetContext<'a> {
+    cancel: &'a CancelHandle,
+    backup_exit: i32,
+    secret_strs: &'a [&'a str],
+    out: &'a mut PostForgetOutcome<'a>,
+}
+
 fn run_post_backup_forget(
     backup: &Backup,
     dest: &Destination,
@@ -945,9 +956,14 @@ fn run_post_backup_forget(
     pending_other_backups: &[Backup],
     run: &mut Run,
     combined_logs: &mut Vec<String>,
-    extra: (&CancelHandle, i32, &[&str], &mut PostForgetOutcome<'_>),
+    ctx: PostForgetContext<'_>,
 ) {
-    let (cancel, backup_exit, secret_strs, out) = extra;
+    let PostForgetContext {
+        cancel,
+        backup_exit,
+        secret_strs,
+        out,
+    } = ctx;
     match execute_retention(backup, dest, runtime, Some(cancel), &[]) {
         Ok(retention) => {
             record_retention(&retention, run, combined_logs);
@@ -976,7 +992,8 @@ fn run_post_backup_forget(
                 *out.primary_forget_state = Some(!is_append_only);
                 *out.status = RunStatus::Warning;
                 if is_forget_lock_failure(f_res)
-                    && let Ok(lock_class) = detect_stale_locks(dest, runtime, &[])
+                    && let Ok(lock_class) =
+                        detect_stale_locks_after_host_key_check(dest, runtime, &[])
                 {
                     *out.detected_stale_locks = Some(unlockable_stale_lock_count(&lock_class));
                 }
@@ -1061,7 +1078,7 @@ fn finalize_backup_run_state(
         let finish_now = ctx.deps.clock.now_utc();
         if let Some(kind) = outcome.transient_backoff_kind {
             if kind == BackoffKind::Network {
-                guard.probes.dest_availability.insert(
+                guard.probes.record_dest_availability(
                     ctx.dest.id.clone(),
                     DestinationAvailabilityDto {
                         destination_id: ctx.dest.id.as_str().to_string(),

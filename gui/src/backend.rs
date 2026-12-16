@@ -54,6 +54,7 @@ pub(crate) mod qobject {
         #[qproperty(QString, overall_color_kind)]
         #[qproperty(bool, backups_have_attention)]
         #[qproperty(bool, destinations_have_attention)]
+        #[qproperty(bool, has_unreachable_destination)]
         #[qproperty(i32, backups_count)]
         #[qproperty(QString, back_up_all_hint)]
         #[qproperty(QString, manual_run_blocked_message)]
@@ -81,6 +82,12 @@ pub(crate) mod qobject {
         #[qproperty(QString, selected_run_log_path)]
         #[qproperty(QString, selected_run_backup_id)]
         #[qproperty(QString, last_action_error)]
+        #[qproperty(i32, active_mount_count)]
+        #[qproperty(QString, active_mounts_json)]
+        #[qproperty(bool, mount_busy)]
+        #[qproperty(QString, mount_error_text)]
+        #[qproperty(QString, mount_busy_destination_id)]
+        #[qproperty(bool, mount_just_succeeded)]
         #[qproperty(bool, show_about_on_start)]
         #[qproperty(bool, show_restore_on_start)]
         #[qproperty(QString, show_run_on_start)]
@@ -94,6 +101,8 @@ pub(crate) mod qobject {
         #[qproperty(QString, retention_preview_error_kind)]
         #[qproperty(QString, delete_preview_error)]
         #[qproperty(QString, delete_preview_error_kind)]
+        #[qproperty(QString, foreign_cleanup_preview_error)]
+        #[qproperty(QString, foreign_cleanup_preview_error_kind)]
         #[qproperty(bool, global_paused)]
         #[qproperty(QString, global_paused_line)]
         #[qproperty(i32, default_overdue_threshold)]
@@ -102,7 +111,6 @@ pub(crate) mod qobject {
         #[qproperty(bool, notif_on_warning)]
         #[qproperty(bool, notif_on_overdue)]
         #[qproperty(bool, notif_on_maintenance_failed)]
-        #[qproperty(bool, notif_on_restic_update)]
         #[qproperty(QString, start_all_skipped_message)]
         #[qproperty(QString, condition_override_backup_id)]
         #[qproperty(QString, condition_override_backup_name)]
@@ -181,11 +189,24 @@ pub(crate) mod qobject {
         );
 
         #[qsignal]
+        #[cxx_name = "mountOpenFolderRequested"]
+        fn mount_open_folder_requested(self: Pin<&mut KesticApp>, path: QString);
+
+        #[qsignal]
         #[cxx_name = "maintenancePreviewReady"]
         fn maintenance_preview_ready(
             self: Pin<&mut KesticApp>,
             dest_id: QString,
             summary_json: QString,
+            error_message: QString,
+        );
+
+        #[qsignal]
+        #[cxx_name = "foreignCleanupInventoryReady"]
+        fn foreign_cleanup_inventory_ready(
+            self: Pin<&mut KesticApp>,
+            dest_id: QString,
+            inventory_json: QString,
             error_message: QString,
         );
 
@@ -597,10 +618,6 @@ pub(crate) mod qobject {
         ) -> i32;
 
         #[qinvokable]
-        #[cxx_name = "normalizeExcludeFolder"]
-        fn normalize_exclude_folder(self: &KesticApp, folder_path: &QString) -> QString;
-
-        #[qinvokable]
         #[cxx_name = "openExcludeFolderPicker"]
         fn open_exclude_folder_picker(
             self: Pin<&mut KesticApp>,
@@ -637,6 +654,15 @@ pub(crate) mod qobject {
             existing_json: &QString,
             candidates_json: &QString,
         ) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "hasExcludedDescendant"]
+        fn has_excluded_descendant(
+            self: &KesticApp,
+            existing_json: &QString,
+            pending_json: &QString,
+            rule: &QString,
+        ) -> bool;
 
         #[qinvokable]
         #[cxx_name = "startBackupDryRun"]
@@ -709,6 +735,37 @@ pub(crate) mod qobject {
         ) -> i32;
 
         #[qinvokable]
+        #[cxx_name = "loadForeignCleanupInventory"]
+        fn load_foreign_cleanup_inventory(self: Pin<&mut KesticApp>, destination_id: &QString);
+
+        #[qinvokable]
+        #[cxx_name = "startForeignCleanupPreview"]
+        fn start_foreign_cleanup_preview(
+            self: Pin<&mut KesticApp>,
+            destination_id: &QString,
+            foreign_backup_ids_json: &QString,
+            orphaned_meta_old_ids_json: &QString,
+        ) -> i32;
+
+        #[qinvokable]
+        #[cxx_name = "pollForeignCleanupPreview"]
+        fn poll_foreign_cleanup_preview(self: Pin<&mut KesticApp>, preview_id: &QString) -> i32;
+
+        #[qinvokable]
+        #[cxx_name = "cancelForeignCleanupPreview"]
+        fn cancel_foreign_cleanup_preview(self: Pin<&mut KesticApp>, preview_id: &QString);
+
+        #[qinvokable]
+        #[cxx_name = "executeForeignCleanup"]
+        fn execute_foreign_cleanup(
+            self: Pin<&mut KesticApp>,
+            destination_id: &QString,
+            foreign_backup_ids_json: &QString,
+            orphaned_meta_old_ids_json: &QString,
+            preview_id: &QString,
+        ) -> i32;
+
+        #[qinvokable]
         #[cxx_name = "isRunFinished"]
         fn is_run_finished(self: &KesticApp, run_id: &QString) -> bool;
 
@@ -736,6 +793,14 @@ pub(crate) mod qobject {
         #[qinvokable]
         #[cxx_name = "detectSource"]
         fn detect_source(self: Pin<&mut KesticApp>, path: &QString) -> i32;
+
+        #[qinvokable]
+        #[cxx_name = "mountsBelowSource"]
+        fn mounts_below_source(
+            self: Pin<&mut KesticApp>,
+            source_path: &QString,
+            one_file_system: bool,
+        ) -> i32;
 
         #[qinvokable]
         #[cxx_name = "addExcludeFolderToBackup"]
@@ -883,8 +948,36 @@ pub(crate) mod qobject {
         fn confirm_quit(self: Pin<&mut KesticApp>) -> i32;
 
         #[qinvokable]
+        #[cxx_name = "mountDestination"]
+        fn mount_destination(
+            self: Pin<&mut KesticApp>,
+            destination_id: &QString,
+            snapshot_id: &QString,
+        );
+
+        #[qinvokable]
+        #[cxx_name = "unmountDestination"]
+        fn unmount_destination(self: Pin<&mut KesticApp>, destination_id: &QString);
+
+        #[qinvokable]
+        #[cxx_name = "forceUnmountDestination"]
+        fn force_unmount_destination(self: Pin<&mut KesticApp>, destination_id: &QString);
+
+        #[qinvokable]
+        #[cxx_name = "dismissMountBusyPrompt"]
+        fn dismiss_mount_busy_prompt(self: Pin<&mut KesticApp>);
+
+        #[qinvokable]
+        #[cxx_name = "clearMountFeedback"]
+        fn clear_mount_feedback(self: Pin<&mut KesticApp>);
+
+        #[qinvokable]
         #[cxx_name = "homeDir"]
         fn home_dir(self: &KesticApp) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "shortenHomePath"]
+        fn shorten_home_path(self: &KesticApp, path: &QString) -> QString;
 
         #[qinvokable]
         #[cxx_name = "buildBackupConfigTomlSnippet"]
@@ -956,6 +1049,14 @@ pub(crate) mod qobject {
             self: Pin<&mut KesticApp>,
             dest_id: &QString,
             maintenance_json: &QString,
+        ) -> i32;
+
+        #[qinvokable]
+        #[cxx_name = "updateDestinationUntaggedRetention"]
+        fn update_destination_untagged_retention(
+            self: Pin<&mut KesticApp>,
+            dest_id: &QString,
+            config_json: &QString,
         ) -> i32;
 
         #[qinvokable]
@@ -1041,6 +1142,14 @@ pub(crate) mod qobject {
             form_json: &QString,
             saved_json: &QString,
         ) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "hourlyRuleMeetsSlowerSchedule"]
+        fn hourly_rule_meets_slower_schedule(
+            self: &KesticApp,
+            policy_json: &QString,
+            schedule_json: &QString,
+        ) -> bool;
 
         #[qinvokable]
         #[cxx_name = "scheduleFormJson"]
@@ -1154,6 +1263,7 @@ pub(crate) mod qobject {
 
 mod backups;
 mod daemon_call;
+use daemon_call::Finish;
 pub(crate) use daemon_call::finish_pending_calls;
 pub(crate) use daemon_call::{Lane, call_daemon_on, send_to_daemon};
 mod destinations;
@@ -1167,209 +1277,8 @@ pub(crate) mod restore;
 mod revisions;
 mod schedules;
 mod state;
+use state::KesticAppRust;
 mod system_settings;
 mod window;
 
-use crate::i18n::not_found_text;
-use crate::overview::announcements::RunAnnouncer;
-use crate::settings::restic_section_view::PendingSwitch;
-use crate::state_cache::{lookup_backup_summary, shared_state};
-use cxx_qt_lib::QString;
-use kestic_core::model::Backup;
-use kestic_core::sync::LockUnpoisoned;
-use kestic_daemon::dbus_api::KesticDbusError;
-use serde::de::DeserializeOwned;
-use std::pin::Pin;
-
-#[derive(Default)]
-pub struct KesticAppRust {
-    /// Runs of each backup in the last state, to announce what changed.
-    run_announcer: RunAnnouncer,
-    has_config_file: bool,
-    expert_mode: bool,
-    daemon_version: QString,
-    daemon_build_commit: QString,
-    daemon_reachable: bool,
-    state_loading: bool,
-    restic_valid: bool,
-    restic_version: QString,
-    restic_binary_path: QString,
-    restic_provider_kind: QString,
-    restic_source_text: QString,
-    restic_version_text: QString,
-    restic_program_text: QString,
-    restic_available_text: QString,
-    restic_problem_text: QString,
-    restic_problem_detail: QString,
-    restic_explain_minimum: bool,
-    onboarding_restic_message: QString,
-    restic_offer_switch: bool,
-    restic_offer_remove: bool,
-    restic_uses_app_managed: bool,
-    restic_app_managed_installed: bool,
-    /// Why the last switch or removal in the restic section failed.
-    restic_action_error: QString,
-    restic_offer_download: bool,
-    restic_offer_update: bool,
-    restic_offer_enabled: bool,
-    /// `""` before the first installation of this session, else the state of the last one.
-    restic_install_state: QString,
-    restic_install_phase_text: QString,
-    restic_install_progress: f64,
-    restic_install_cancellable: bool,
-    restic_install_result: QString,
-    restic_install_error: QString,
-    restic_install_error_detail: QString,
-    /// `install_id` of the last installation started from this GUI.
-    restic_install_id: String,
-    /// The switch to «Managed by Kestic» that waits for the installation the source dialog
-    /// started.
-    restic_switch_after_install: PendingSwitch,
-    /// An installation was asked for and its id has not arrived yet.
-    restic_install_starting: bool,
-    /// A status of the installation was asked for and has not arrived yet.
-    restic_install_polling: bool,
-    blocking_kind: QString,
-    blocking_message: QString,
-    overall_headline: QString,
-    overall_subtitle: QString,
-    overall_icon: QString,
-    overall_color_kind: QString,
-    backups_have_attention: bool,
-    destinations_have_attention: bool,
-    backups_count: i32,
-    back_up_all_hint: QString,
-    manual_run_blocked_message: QString,
-    connection_test_ok: bool,
-    connection_test_message: QString,
-    connection_test_error_kind: QString,
-    connection_test_note: QString,
-    /// `HostKeyDto` as JSON when the last connection test reported `unknown_host_key`, else
-    /// empty.
-    connection_test_host_key: QString,
-    connection_test_detected_mode: QString,
-    selected_run_id: QString,
-    selected_run_title: QString,
-    selected_run_status_line: QString,
-    selected_run_subtitle: QString,
-    selected_run_status_icon: QString,
-    selected_run_status_color: QString,
-    selected_run_result_summary: QString,
-    selected_run_error_summary: QString,
-    selected_run_error_kind: QString,
-    selected_run_error_action: QString,
-    selected_run_error_raw: QString,
-    selected_run_unreadable_json: QString,
-    /// Rows of the clean-up table of a maintenance run (`prune --json`), as JSON.
-    selected_run_clean_up_json: QString,
-    selected_run_commands_json: QString,
-    selected_run_transparent_command: QString,
-    selected_run_log_path: QString,
-    selected_run_backup_id: QString,
-    last_action_error: QString,
-    show_about_on_start: bool,
-    show_restore_on_start: bool,
-    show_run_on_start: QString,
-    show_run_fix_on_start: bool,
-    show_backup_on_start: QString,
-    quit_has_running_run: bool,
-    quit_running_backup_name: QString,
-    dry_run_error: QString,
-    dry_run_error_kind: QString,
-    retention_preview_error: QString,
-    retention_preview_error_kind: QString,
-    delete_preview_error: QString,
-    delete_preview_error_kind: QString,
-    global_paused: bool,
-    global_paused_line: QString,
-    default_overdue_threshold: i32,
-    manual_only_hint_days: i32,
-    notif_on_error: bool,
-    notif_on_warning: bool,
-    notif_on_overdue: bool,
-    notif_on_maintenance_failed: bool,
-    notif_on_restic_update: bool,
-    start_all_skipped_message: QString,
-    condition_override_backup_id: QString,
-    condition_override_backup_name: QString,
-    condition_override_message: QString,
-    maintenance_preview_loading: bool,
-    restore_overview_loading: bool,
-    restore_snapshots_loading: bool,
-    restore_snapshots_backup_id: QString,
-    restore_snapshots_error: QString,
-    restore_snapshots_error_kind: QString,
-}
-
 use crate::i18n::dbus_error_text;
-
-/// What a finished daemon call from QML does besides refreshing the state.
-#[derive(Clone, Copy, PartialEq)]
-enum Finish {
-    /// Only clear or show the error line.
-    Plain,
-    /// A failure is also shown as a passive notification.
-    NotifyOnError,
-}
-
-impl qobject::KesticApp {
-    /// Shows `text` in the action error line.
-    fn show_action_error(mut self: Pin<&mut Self>, text: &str) {
-        self.as_mut().set_last_action_error(QString::from(text));
-    }
-
-    /// The value of `result`; otherwise shows the error text and returns `None`.
-    fn ok_or_show<T, E: ToString>(mut self: Pin<&mut Self>, result: Result<T, E>) -> Option<T> {
-        match result {
-            Ok(value) => Some(value),
-            Err(err) => {
-                self.as_mut().show_action_error(&err.to_string());
-                None
-            }
-        }
-    }
-
-    /// Like [`Self::ok_or_show`] for a failed daemon call.
-    fn ok_or_show_dbus<T, E>(mut self: Pin<&mut Self>, result: Result<T, E>) -> Option<T>
-    where
-        E: Clone + Into<KesticDbusError>,
-    {
-        match result {
-            Ok(value) => Some(value),
-            Err(err) => {
-                self.as_mut().show_action_error(&dbus_error_text(&err));
-                None
-            }
-        }
-    }
-
-    /// The configured backup `backup_id`; shows "not found" if there is none.
-    fn existing_backup_or_err(mut self: Pin<&mut Self>, backup_id: &str) -> Option<Backup> {
-        let existing = {
-            let guard = shared_state().lock_unpoisoned();
-            guard
-                .state
-                .as_ref()
-                .and_then(|s| lookup_backup_summary(s, backup_id))
-                .map(|b| b.backup.clone())
-        };
-        if existing.is_none() {
-            self.as_mut().show_action_error(&not_found_text());
-        }
-        existing
-    }
-
-    /// Parses `json` from QML; shows the parse error if it is malformed.
-    fn parse_json_or_err<T: DeserializeOwned>(
-        mut self: Pin<&mut Self>,
-        json: &QString,
-    ) -> Option<T> {
-        match serde_json::from_str(&json.to_string()) {
-            Ok(value) => Some(value),
-            Err(err) => {
-                self.as_mut().show_action_error(&err.to_string());
-                None
-            }
-        }
-    }
-}

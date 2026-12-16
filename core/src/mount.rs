@@ -109,36 +109,26 @@ fn read_udev_fs_identity(major_minor: &str) -> Option<(String, Option<String>)> 
     uuid.map(|u| (u, label))
 }
 
+fn find_symlink_for_device(dir: &Path, target: &Path) -> Option<String> {
+    let entries = fs::read_dir(dir).ok()?;
+    for entry in entries.flatten() {
+        if let Ok(resolved) = fs::canonicalize(entry.path())
+            && resolved == target
+        {
+            return Some(entry.file_name().to_string_lossy().into_owned());
+        }
+    }
+    None
+}
+
 fn read_dev_disk_by_uuid(mount_source: &str) -> Option<(String, Option<String>)> {
     if !mount_source.starts_with("/dev/") {
         return None;
     }
     let target = fs::canonicalize(mount_source).ok()?;
-    let by_uuid = Path::new("/dev/disk/by-uuid");
-    let entries = fs::read_dir(by_uuid).ok()?;
-    let mut found_uuid = None;
-    for entry in entries.flatten() {
-        if let Ok(resolved) = fs::canonicalize(entry.path())
-            && resolved == target
-        {
-            found_uuid = Some(entry.file_name().to_string_lossy().into_owned());
-            break;
-        }
-    }
-    let uuid = found_uuid?;
-
-    let mut found_label = None;
-    if let Ok(label_entries) = fs::read_dir("/dev/disk/by-label") {
-        for entry in label_entries.flatten() {
-            if let Ok(resolved) = fs::canonicalize(entry.path())
-                && resolved == target
-            {
-                found_label = Some(entry.file_name().to_string_lossy().into_owned());
-                break;
-            }
-        }
-    }
-    Some((uuid, found_label))
+    let uuid = find_symlink_for_device(Path::new("/dev/disk/by-uuid"), &target)?;
+    let label = find_symlink_for_device(Path::new("/dev/disk/by-label"), &target);
+    Some((uuid, label))
 }
 
 /// Configurable thread-safe fake [`MountInspector`] for unit and D-Bus integration tests.
@@ -265,11 +255,23 @@ pub(crate) fn parse_mountinfo(content: &str) -> Vec<MountEntry> {
     entries
 }
 
+/// Derived backup status of a mount point below the backup source.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SourceMountState {
+    #[default]
+    BackedUp,
+    OnlyThisFileSystem,
+    Excluded,
+}
+
 /// A mount point below a backup's source and whether the backup includes it.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SourceMount {
     pub mount_point: String,
     pub will_be_backed_up: bool,
+    #[serde(default)]
+    pub state: SourceMountState,
 }
 
 /// The mount points strictly below `source` in `mountinfo`, sorted, once each. With
@@ -282,25 +284,56 @@ pub fn mounts_below_source(
 ) -> Vec<SourceMount> {
     // The kernel lists real paths, so a source behind a symlink is resolved first.
     let source = fs::canonicalize(source).unwrap_or_else(|_| normalize_lexical_path(source));
-    mounts_below_resolved(&source, mountinfo)
+    let entries = parse_mountinfo(mountinfo);
+    let mut skipped_ancestors: Vec<PathBuf> = Vec::new();
+    mounts_below_entries(&source, &entries)
         .into_iter()
-        .map(|point| SourceMount {
-            will_be_backed_up: !one_file_system || same_device(&source, &point),
-            mount_point: point.to_string_lossy().into_owned(),
+        .map(|point| {
+            let blocked_by_ancestor = skipped_ancestors
+                .iter()
+                .any(|ancestor| point.starts_with(ancestor));
+            let will_be_backed_up = !one_file_system
+                || (!blocked_by_ancestor && same_device_with_mountinfo(&source, &point, &entries));
+            if one_file_system && !will_be_backed_up {
+                skipped_ancestors.push(point.clone());
+            }
+            SourceMount {
+                will_be_backed_up,
+                state: if will_be_backed_up {
+                    SourceMountState::BackedUp
+                } else {
+                    SourceMountState::OnlyThisFileSystem
+                },
+                mount_point: point.to_string_lossy().into_owned(),
+            }
         })
         .collect()
 }
 
-/// Mount points strictly below `resolved_root` in `mountinfo`, sorted and deduplicated.
-pub(crate) fn mounts_below_resolved(resolved_root: &Path, mountinfo: &str) -> Vec<PathBuf> {
-    let mut points: Vec<PathBuf> = parse_mountinfo(mountinfo)
-        .into_iter()
+fn same_device_with_mountinfo(source: &Path, point: &Path, entries: &[MountEntry]) -> bool {
+    if let (Some(src_entry), Some(pt_entry)) = (
+        resolve_mount_for_path(source, entries),
+        resolve_mount_for_path(point, entries),
+    ) {
+        return src_entry.major_minor == pt_entry.major_minor;
+    }
+    same_device(source, point)
+}
+
+fn mounts_below_entries(resolved_root: &Path, entries: &[MountEntry]) -> Vec<PathBuf> {
+    let mut points: Vec<PathBuf> = entries
+        .iter()
         .map(|entry| normalize_lexical_path(&entry.mount_point))
         .filter(|point| *point != resolved_root && point.starts_with(resolved_root))
         .collect();
     points.sort();
     points.dedup();
     points
+}
+
+/// Mount points strictly below `resolved_root` in `mountinfo`, sorted and deduplicated.
+pub(crate) fn mounts_below_resolved(resolved_root: &Path, mountinfo: &str) -> Vec<PathBuf> {
+    mounts_below_entries(resolved_root, &parse_mountinfo(mountinfo))
 }
 
 /// Whether `a` and `b` are on one device; `false` if either cannot be read.

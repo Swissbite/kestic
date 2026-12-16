@@ -421,6 +421,10 @@ fn m5_s04_deb_suggests_rclone_and_openssh_client_only() {
         suggests.contains(&"openssh-client".to_string()),
         "Suggests lacks openssh-client:\n{control}"
     );
+    assert!(
+        suggests.contains(&"fuse3".to_string()),
+        "Suggests lacks fuse3:\n{control}"
+    );
     for field in ["Depends", "Recommends"] {
         let packages = control_field(&control, field);
         assert!(
@@ -430,6 +434,10 @@ fn m5_s04_deb_suggests_rclone_and_openssh_client_only() {
         assert!(
             !packages.contains(&"openssh-client".to_string()),
             "{field} must not name openssh-client:\n{control}"
+        );
+        assert!(
+            !packages.contains(&"fuse3".to_string()),
+            "{field} must not name fuse3:\n{control}"
         );
     }
 }

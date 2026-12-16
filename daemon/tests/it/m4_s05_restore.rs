@@ -46,41 +46,57 @@ fn outcomes(p: &RestorePreviewResultDto) -> BTreeMap<String, RestoreOutcome> {
         .collect()
 }
 
-/// AC-M4-05-2: a restore into a new, empty folder (a) writes `a.txt` with identical content
-/// there and (b) ends with `ok`.
+/// Consolidated M4-S05 new-folder restores, default target, path validation, and run metadata
+/// on a shared `small_tree` fixture.
 #[test]
-fn ac_m4_05_2_restore_into_new_folder_writes_identical_file() {
+fn m4_s05_shared_new_folder_and_target_validation() {
     run_isolated_test(
-        "ac_m4_05_2_restore_into_new_folder_writes_identical_file",
-        "KESTIC_AC_M4_05_2_INNER",
+        "m4_s05_shared_new_folder_and_target_validation",
+        "KESTIC_M4_S05_SHARED_1_INNER",
         |root| {
-            for_each_variant(root, "M4R2", small_tree, |fx, v| {
-                let target = fx.new_dir("new");
-                let run_id = fx
-                    .start_restore(
-                        &["a.txt"],
-                        RestoreTarget::NewFolder {
-                            dir: target.to_string_lossy().into_owned(),
-                        },
-                        RestoreOverwrite::Never,
-                        None,
-                    )
-                    .expect("StartRestore");
-                let detail = fx.wait_run(&run_id);
-                assert_eq!(
-                    fs::read_to_string(target.join("a.txt")).expect("a.txt restored"),
-                    "hello",
-                    "(a) {}: identical content",
-                    v.label
-                );
-                assert_eq!(
-                    detail.run.status(),
-                    RunStatus::Ok,
-                    "(b) {}: {detail:?}",
-                    v.label
-                );
+            for_each_variant(root, "M4R1", small_tree, |fx, v| {
+                check_ac_m4_05_2_restore_into_new_folder_writes_identical_file(fx, v);
+                check_ac_m4_05_8_only_the_selected_folder_is_restored(fx, v);
+                check_ac_m4_05_13_restored_folder_is_created_only_by_start_restore(fx, v);
+                check_ac_m4_05_15_default_target_needs_no_dry_run_and_targets_are_checked(fx, v);
+                check_ac_m4_05_17_invalid_paths_refused_and_missing_folder_is_an_error(fx, v);
+                check_ac_m4_05_19_selection_matching_nothing_ends_with_warning(fx, v);
+                check_ac_m4_05_21_symlinked_target_folder_is_allowed_and_resolved(fx, v);
+                check_ac_m4_05_12_restore_run_carries_its_backup_from_the_start(fx, v);
             });
         },
+    );
+}
+
+/// AC-M4-05-2: a restore into a new, empty folder (a) writes `a.txt` with identical content
+/// there and (b) ends with `ok`.
+fn check_ac_m4_05_2_restore_into_new_folder_writes_identical_file(
+    fx: &RestoreFixture,
+    v: &ResticVariant,
+) {
+    let target = fx.new_dir("new");
+    let run_id = fx
+        .start_restore(
+            &["a.txt"],
+            RestoreTarget::NewFolder {
+                dir: target.to_string_lossy().into_owned(),
+            },
+            RestoreOverwrite::Never,
+            None,
+        )
+        .expect("StartRestore");
+    let detail = fx.wait_run(&run_id);
+    assert_eq!(
+        fs::read_to_string(target.join("a.txt")).expect("a.txt restored"),
+        "hello",
+        "(a) {}: identical content",
+        v.label
+    );
+    assert_eq!(
+        detail.run.status(),
+        RunStatus::Ok,
+        "(b) {}: {detail:?}",
+        v.label
     );
 }
 
@@ -147,47 +163,38 @@ fn ac_m4_05_3_original_location_keeps_differing_file_by_default() {
 }
 
 /// AC-M4-05-8: with only `docs/` selected, (a) only files below `docs/` are written.
-#[test]
-fn ac_m4_05_8_only_the_selected_folder_is_restored() {
-    run_isolated_test(
-        "ac_m4_05_8_only_the_selected_folder_is_restored",
-        "KESTIC_AC_M4_05_8_INNER",
-        |root| {
-            for_each_variant(root, "M4R8", small_tree, |fx, v| {
-                let target = fx.new_dir("docs-only");
-                let run_id = fx
-                    .start_restore(
-                        &["docs"],
-                        RestoreTarget::NewFolder {
-                            dir: target.to_string_lossy().into_owned(),
-                        },
-                        RestoreOverwrite::Never,
-                        None,
-                    )
-                    .expect("StartRestore");
-                assert_eq!(fx.wait_run(&run_id).run.status(), RunStatus::Ok);
-                {
-                    use std::os::unix::fs::PermissionsExt;
-                    let mode = fs::metadata(&target)
-                        .expect("target metadata")
-                        .permissions()
-                        .mode();
-                    assert_eq!(
-                        mode & 0o077,
-                        0,
-                        "{}: new restore folder must be private (0o700), got {mode:o}",
-                        v.label
-                    );
-                }
-                let written: Vec<String> = tree_contents(&target).into_keys().collect();
-                assert_eq!(
-                    written,
-                    vec!["docs/deep/y.txt".to_string(), "docs/x.txt".to_string()],
-                    "(a) {}: only the files of docs/, preserving docs/",
-                    v.label
-                );
-            });
-        },
+fn check_ac_m4_05_8_only_the_selected_folder_is_restored(fx: &RestoreFixture, v: &ResticVariant) {
+    let target = fx.new_dir("docs-only");
+    let run_id = fx
+        .start_restore(
+            &["docs"],
+            RestoreTarget::NewFolder {
+                dir: target.to_string_lossy().into_owned(),
+            },
+            RestoreOverwrite::Never,
+            None,
+        )
+        .expect("StartRestore");
+    assert_eq!(fx.wait_run(&run_id).run.status(), RunStatus::Ok);
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(&target)
+            .expect("target metadata")
+            .permissions()
+            .mode();
+        assert_eq!(
+            mode & 0o077,
+            0,
+            "{}: new restore folder must be private (0o700), got {mode:o}",
+            v.label
+        );
+    }
+    let written: Vec<String> = tree_contents(&target).into_keys().collect();
+    assert_eq!(
+        written,
+        vec!["docs/deep/y.txt".to_string(), "docs/x.txt".to_string()],
+        "(a) {}: only the files of docs/, preserving docs/",
+        v.label
     );
 }
 
@@ -563,113 +570,116 @@ fn restore_runs(fx: &RestoreFixture) -> usize {
 /// preview is mandatory. A file as target is (f) `not_a_directory`, a folder without write
 /// permission (g) `not_writable`, a folder inside the repository of a local destination
 /// (h) `inside_repository`, each as status, not as error.
-#[test]
-fn ac_m4_05_15_default_target_needs_no_dry_run_and_targets_are_checked() {
-    run_isolated_test(
-        "ac_m4_05_15_default_target_needs_no_dry_run_and_targets_are_checked",
-        "KESTIC_AC_M4_05_15_INNER",
-        |root| {
-            for_each_variant(root, "M4R15", small_tree, |fx, v| {
-                let (_, p) = fx.preview(&["a.txt"], None, RestoreOverwrite::Never);
-                assert!(dry_runs(fx).is_empty(), "(a) {}: no dry run", v.label);
-                assert_eq!(
-                    (
-                        p.new_files,
-                        p.overwritten_files,
-                        p.kept_files,
-                        p.identical_files
-                    ),
-                    (0, 0, 0, 0),
-                    "(a) {}: empty counts",
-                    v.label
-                );
-                assert_eq!(p.entries.total, 0, "(a) {}: no entries", v.label);
-                assert!(p.notes.is_empty(), "(a) {}: no notes", v.label);
-                assert_eq!(
-                    p.target.check.code,
-                    RestoreTargetCode::Ok,
-                    "(a) {}",
-                    v.label
-                );
-                assert_eq!(
-                    p.target.target.dir(),
-                    p.suggestion.new_folder,
-                    "(a) {}: suggested folder",
-                    v.label
-                );
-                let run_id = fx
-                    .start_restore(&["a.txt"], p.target.target, RestoreOverwrite::Never, None)
-                    .expect("(b) StartRestore without preview");
-                assert_eq!(
-                    fx.wait_run(&run_id).run.status(),
-                    RunStatus::Ok,
-                    "(b) {}",
-                    v.label
-                );
+fn check_ac_m4_05_15_default_target_needs_no_dry_run_and_targets_are_checked(
+    fx: &RestoreFixture,
+    v: &ResticVariant,
+) {
+    let dry_before = dry_runs(fx).len();
+    let (_, p) = fx.preview(&["a.txt"], None, RestoreOverwrite::Never);
+    assert_eq!(
+        dry_runs(fx).len(),
+        dry_before,
+        "(a) {}: no dry run",
+        v.label
+    );
+    assert_eq!(
+        (
+            p.new_files,
+            p.overwritten_files,
+            p.kept_files,
+            p.identical_files
+        ),
+        (0, 0, 0, 0),
+        "(a) {}: empty counts",
+        v.label
+    );
+    assert_eq!(p.entries.total, 0, "(a) {}: no entries", v.label);
+    assert!(p.notes.is_empty(), "(a) {}: no notes", v.label);
+    assert_eq!(
+        p.target.check.code,
+        RestoreTargetCode::Ok,
+        "(a) {}",
+        v.label
+    );
+    assert_eq!(
+        p.target.target.dir(),
+        p.suggestion.new_folder,
+        "(a) {}: suggested folder",
+        v.label
+    );
+    let run_id = fx
+        .start_restore(&["a.txt"], p.target.target, RestoreOverwrite::Never, None)
+        .expect("(b) StartRestore without preview");
+    assert_eq!(
+        fx.wait_run(&run_id).run.status(),
+        RunStatus::Ok,
+        "(b) {}",
+        v.label
+    );
+    let home = std::path::PathBuf::from(std::env::var_os("HOME").expect("HOME"));
+    let restored = home.join("Restored");
+    if restored.exists() {
+        fs::remove_dir_all(&restored).expect("clean up ~/Restored");
+    }
 
-                let full = fx.new_dir("full");
-                fs::create_dir_all(&full).expect("mkdir full");
-                fs::write(full.join("other.txt"), "x").expect("write other");
-                let err = fx
-                    .start_restore(&["a.txt"], new_folder(&full), RestoreOverwrite::Never, None)
-                    .expect_err("(d) preview required");
-                assert_eq!(
-                    err.code(),
-                    kestic_i18n::codes::ServiceErrorCode::PreviewRequired,
-                    "(d) {}",
-                    v.label
-                );
-                let (_, p) =
-                    fx.preview(&["a.txt"], Some(new_folder(&full)), RestoreOverwrite::Never);
-                assert_eq!(
-                    p.target.check.code,
-                    RestoreTargetCode::ExistsNotEmpty,
-                    "(d) {}",
-                    v.label
-                );
+    let full = fx.new_dir("full");
+    fs::create_dir_all(&full).expect("mkdir full");
+    fs::write(full.join("other.txt"), "x").expect("write other");
+    let err = fx
+        .start_restore(&["a.txt"], new_folder(&full), RestoreOverwrite::Never, None)
+        .expect_err("(d) preview required");
+    assert_eq!(
+        err.code(),
+        kestic_i18n::codes::ServiceErrorCode::PreviewRequired,
+        "(d) {}",
+        v.label
+    );
+    let (_, p) = fx.preview(&["a.txt"], Some(new_folder(&full)), RestoreOverwrite::Never);
+    assert_eq!(
+        p.target.check.code,
+        RestoreTargetCode::ExistsNotEmpty,
+        "(d) {}",
+        v.label
+    );
 
-                let file = fx.new_dir("a-file");
-                fs::create_dir_all(file.parent().expect("parent")).expect("mkdir");
-                fs::write(&file, "x").expect("write file");
-                let (_, p) =
-                    fx.preview(&["a.txt"], Some(new_folder(&file)), RestoreOverwrite::Never);
-                assert_eq!(
-                    p.target.check.code,
-                    RestoreTargetCode::NotADirectory,
-                    "(f) {}",
-                    v.label
-                );
+    let file = fx.new_dir("a-file");
+    fs::create_dir_all(file.parent().expect("parent")).expect("mkdir");
+    fs::write(&file, "x").expect("write file");
+    let (_, p) = fx.preview(&["a.txt"], Some(new_folder(&file)), RestoreOverwrite::Never);
+    assert_eq!(
+        p.target.check.code,
+        RestoreTargetCode::NotADirectory,
+        "(f) {}",
+        v.label
+    );
 
-                let locked = fx.new_dir("locked");
-                fs::create_dir_all(&locked).expect("mkdir locked");
-                set_mode(&locked, 0o555);
-                let (_, p) = fx.preview(
-                    &["a.txt"],
-                    Some(new_folder(&locked)),
-                    RestoreOverwrite::Never,
-                );
-                set_mode(&locked, 0o755);
-                assert_eq!(
-                    p.target.check.code,
-                    RestoreTargetCode::NotWritable,
-                    "(g) {}",
-                    v.label
-                );
+    let locked = fx.new_dir("locked");
+    fs::create_dir_all(&locked).expect("mkdir locked");
+    set_mode(&locked, 0o555);
+    let (_, p) = fx.preview(
+        &["a.txt"],
+        Some(new_folder(&locked)),
+        RestoreOverwrite::Never,
+    );
+    set_mode(&locked, 0o755);
+    assert_eq!(
+        p.target.check.code,
+        RestoreTargetCode::NotWritable,
+        "(g) {}",
+        v.label
+    );
 
-                let in_repo = fx.repo.join("restored-here");
-                let (_, p) = fx.preview(
-                    &["a.txt"],
-                    Some(new_folder(&in_repo)),
-                    RestoreOverwrite::Never,
-                );
-                assert_eq!(
-                    p.target.check.code,
-                    RestoreTargetCode::InsideRepository,
-                    "(h) {}",
-                    v.label
-                );
-            });
-        },
+    let in_repo = fx.repo.join("restored-here");
+    let (_, p) = fx.preview(
+        &["a.txt"],
+        Some(new_folder(&in_repo)),
+        RestoreOverwrite::Never,
+    );
+    assert_eq!(
+        p.target.check.code,
+        RestoreTargetCode::InsideRepository,
+        "(h) {}",
+        v.label
     );
 }
 
@@ -823,90 +833,83 @@ fn ac_m4_05_16_notes_for_owner_hard_links_and_symlinks() {
 /// one with NUL, as selection, folder or target, is refused with `InvalidInput` without calling
 /// restic; (d) a folder missing in the snapshot is the error `path_not_in_snapshot`, not a
 /// success with 0 files.
-#[test]
-fn ac_m4_05_17_invalid_paths_refused_and_missing_folder_is_an_error() {
-    run_isolated_test(
-        "ac_m4_05_17_invalid_paths_refused_and_missing_folder_is_an_error",
-        "KESTIC_AC_M4_05_17_INNER",
-        |root| {
-            let v = common::m3::latest_variant();
-            let fx = RestoreFixture::start(root, &v, "M4R17", small_tree, |_| {});
-            let client = &fx.rig.daemon.client;
-            let started = fx.rig.wrapper.started_repo_count();
-            let bad = format!("{}/../x", fx.path(""));
-            let as_selection = client.start_snapshot_query(
-                &kestic_daemon::dbus_api::SnapshotQueryRequest::restore_preview(
-                    fx.dest.id.as_str(),
-                    &fx.snapshot_id,
-                    std::slice::from_ref(&bad),
-                    None,
-                    RestoreOverwrite::Never,
-                ),
-            );
-            let as_target = fx.start_restore(
-                &["a.txt"],
-                RestoreTarget::NewFolder { dir: bad.clone() },
-                RestoreOverwrite::Never,
-                None,
-            );
-            let as_folder =
-                client.start_snapshot_query(&kestic_daemon::dbus_api::SnapshotQueryRequest::ls(
-                    fx.dest.id.as_str(),
-                    &fx.snapshot_id,
-                    &bad,
-                ));
-            for (what, res) in [
-                ("selection", as_selection),
-                ("target", as_target),
-                ("folder", as_folder),
-            ] {
-                let err = res.expect_err("must be refused");
-                assert_eq!(
-                    err.code(),
-                    kestic_i18n::codes::ServiceErrorCode::InvalidInput,
-                    "(a) {}: {what} {bad:?}",
-                    v.label
-                );
-            }
-            assert_eq!(
-                fx.rig.wrapper.started_repo_count(),
-                started,
-                "(a) {}: no restic call",
-                v.label
-            );
+fn check_ac_m4_05_17_invalid_paths_refused_and_missing_folder_is_an_error(
+    fx: &RestoreFixture,
+    v: &ResticVariant,
+) {
+    let client = &fx.rig.daemon.client;
+    let started = fx.rig.wrapper.started_repo_count();
+    let bad = format!("{}/../x", fx.path(""));
+    let as_selection = client.start_snapshot_query(
+        &kestic_daemon::dbus_api::SnapshotQueryRequest::restore_preview(
+            fx.dest.id.as_str(),
+            &fx.snapshot_id,
+            std::slice::from_ref(&bad),
+            None,
+            RestoreOverwrite::Never,
+        ),
+    );
+    let as_target = fx.start_restore(
+        &["a.txt"],
+        RestoreTarget::NewFolder { dir: bad.clone() },
+        RestoreOverwrite::Never,
+        None,
+    );
+    let as_folder =
+        client.start_snapshot_query(&kestic_daemon::dbus_api::SnapshotQueryRequest::ls(
+            fx.dest.id.as_str(),
+            &fx.snapshot_id,
+            &bad,
+        ));
+    for (what, res) in [
+        ("selection", as_selection),
+        ("target", as_target),
+        ("folder", as_folder),
+    ] {
+        let err = res.expect_err("must be refused");
+        assert_eq!(
+            err.code(),
+            kestic_i18n::codes::ServiceErrorCode::InvalidInput,
+            "(a) {}: {what} {bad:?}",
+            v.label
+        );
+    }
+    assert_eq!(
+        fx.rig.wrapper.started_repo_count(),
+        started,
+        "(a) {}: no restic call",
+        v.label
+    );
 
-            let id = fx.start_preview(&["nope"], None, RestoreOverwrite::Never);
-            let st = fx.wait_query(&id, &big_page());
-            assert_eq!(st.state, "error", "(d) {}: {st:?}", v.label);
-            assert_eq!(
-                st.error_kind,
-                Some(kestic_i18n::codes::ErrorKind::PathNotInSnapshot),
-                "(d) {}",
-                v.label
-            );
-            let run_id = fx
-                .start_restore(
-                    &["nope"],
-                    new_folder(&fx.new_dir("missing")),
-                    RestoreOverwrite::Never,
-                    None,
-                )
-                .expect("StartRestore");
-            let detail = fx.wait_run(&run_id);
-            assert_eq!(
-                detail.run.status(),
-                RunStatus::Error,
-                "(d) {}: {detail:?}",
-                v.label
-            );
-            assert_eq!(
-                detail.error_kind,
-                Some(kestic_i18n::codes::ErrorKind::PathNotInSnapshot),
-                "(d) {}: {detail:?}",
-                v.label
-            );
-            fx.rig.daemon.stop();
-        },
+    let id = fx.start_preview(&["nope"], None, RestoreOverwrite::Never);
+    let st = fx.wait_query(&id, &big_page());
+    assert_eq!(st.state, "error", "(d) {}: {st:?}", v.label);
+    assert_eq!(
+        st.error_kind,
+        Some(kestic_i18n::codes::ErrorKind::PathNotInSnapshot),
+        "(d) {}",
+        v.label
+    );
+    let run_id = fx
+        .start_restore(
+            &["nope"],
+            new_folder(&fx.new_dir("missing")),
+            RestoreOverwrite::Never,
+            None,
+        )
+        .expect("StartRestore");
+    let detail = fx.wait_run(&run_id);
+    assert_eq!(
+        detail.run.status(),
+        RunStatus::Error,
+        "(d) {}: {detail:?}",
+        v.label
+    );
+    assert_eq!(
+        detail.error_kind,
+        Some(kestic_i18n::codes::ErrorKind::PathNotInSnapshot),
+        "(d) {}: {detail:?}",
+        v.label
     );
 }
 
@@ -1070,69 +1073,56 @@ fn ac_m4_05_18_special_names_restore_exactly_the_chosen_file() {
 
 /// AC-M4-05-19: a restore whose selection matches nothing (restic: exit 0 without numbers)
 /// (a) ends with `Warnung` («Nothing restored») and (b) never with `ok`.
-#[test]
-fn ac_m4_05_19_selection_matching_nothing_ends_with_warning() {
-    run_isolated_test(
-        "ac_m4_05_19_selection_matching_nothing_ends_with_warning",
-        "KESTIC_AC_M4_05_19_INNER",
-        |root| {
-            for_each_variant(root, "M4R19", small_tree, |fx, v| {
-                let run_id = fx
-                    .start_restore(
-                        &["gone-1.txt", "gone-2.txt"],
-                        new_folder(&fx.new_dir("nothing")),
-                        RestoreOverwrite::Never,
-                        None,
-                    )
-                    .expect("StartRestore");
-                let detail = fx.wait_run(&run_id);
-                assert_eq!(
-                    detail.run.status(),
-                    RunStatus::Warning,
-                    "(a) {}: {detail:?}",
-                    v.label
-                );
-                assert_eq!(
-                    detail.run.summary_message(),
-                    Some("Nothing restored"),
-                    "(a) {}",
-                    v.label
-                );
-                assert_ne!(detail.run.status(), RunStatus::Ok, "(b) {}", v.label);
-            });
-        },
+fn check_ac_m4_05_19_selection_matching_nothing_ends_with_warning(
+    fx: &RestoreFixture,
+    v: &ResticVariant,
+) {
+    let run_id = fx
+        .start_restore(
+            &["gone-1.txt", "gone-2.txt"],
+            new_folder(&fx.new_dir("nothing")),
+            RestoreOverwrite::Never,
+            None,
+        )
+        .expect("StartRestore");
+    let detail = fx.wait_run(&run_id);
+    assert_eq!(
+        detail.run.status(),
+        RunStatus::Warning,
+        "(a) {}: {detail:?}",
+        v.label
     );
+    assert_eq!(
+        detail.run.summary_message(),
+        Some("Nothing restored"),
+        "(a) {}",
+        v.label
+    );
+    assert_ne!(detail.run.status(), RunStatus::Ok, "(b) {}", v.label);
 }
 
 /// AC-M4-05-21: a target folder that is a symbolic link to another folder (a) is allowed, and
 /// (b) the preview names the resolved folder.
-#[test]
-fn ac_m4_05_21_symlinked_target_folder_is_allowed_and_resolved() {
-    run_isolated_test(
-        "ac_m4_05_21_symlinked_target_folder_is_allowed_and_resolved",
-        "KESTIC_AC_M4_05_21_INNER",
-        |root| {
-            for_each_variant(root, "M4R21", small_tree, |fx, v| {
-                let real = fx.new_dir("real");
-                fs::create_dir_all(&real).expect("mkdir real");
-                let link = fx.new_dir("link");
-                symlink(&real, &link).expect("symlink");
-                let (_, p) =
-                    fx.preview(&["a.txt"], Some(new_folder(&link)), RestoreOverwrite::Never);
-                assert_eq!(
-                    p.target.check.code,
-                    RestoreTargetCode::Ok,
-                    "(a) {}",
-                    v.label
-                );
-                assert_eq!(
-                    Path::new(&p.target.check.detail),
-                    fs::canonicalize(&real).expect("canonical"),
-                    "(b) {}",
-                    v.label
-                );
-            });
-        },
+fn check_ac_m4_05_21_symlinked_target_folder_is_allowed_and_resolved(
+    fx: &RestoreFixture,
+    v: &ResticVariant,
+) {
+    let real = fx.new_dir("real");
+    fs::create_dir_all(&real).expect("mkdir real");
+    let link = fx.new_dir("link");
+    symlink(&real, &link).expect("symlink");
+    let (_, p) = fx.preview(&["a.txt"], Some(new_folder(&link)), RestoreOverwrite::Never);
+    assert_eq!(
+        p.target.check.code,
+        RestoreTargetCode::Ok,
+        "(a) {}",
+        v.label
+    );
+    assert_eq!(
+        Path::new(&p.target.check.detail),
+        fs::canonicalize(&real).expect("canonical"),
+        "(b) {}",
+        v.label
     );
 }
 
@@ -1506,97 +1496,90 @@ fn ac_m4_05_20_maintenance_waits_for_running_restore() {
 /// AC-M4-05-13 (integration part, temp home): the preview suggests
 /// `~/Restored/<backup> <snapshot time>` and (e) the daemon creates `~/Restored` only with
 /// «Restore Now» (`StartRestore`).
-#[test]
-fn ac_m4_05_13_restored_folder_is_created_only_by_start_restore() {
-    run_isolated_test(
-        "ac_m4_05_13_restored_folder_is_created_only_by_start_restore",
-        "KESTIC_AC_M4_05_13_INNER",
-        |root| {
-            for_each_variant(root, "M4R13", small_tree, |fx, v| {
-                let home = std::path::PathBuf::from(std::env::var_os("HOME").expect("HOME"));
-                let parent = home.join("Restored");
-                let (_, p) = fx.preview(&["a.txt"], None, RestoreOverwrite::Never);
-                assert_eq!(
-                    Path::new(&p.suggestion.new_folder),
-                    parent.join("Home 2026-11-15 13-00"),
-                    "(a) {}: name from backup and local snapshot time",
-                    v.label
-                );
-                assert!(
-                    !parent.exists(),
-                    "(e) {}: not created by the preview",
-                    v.label
-                );
-                let run_id = fx
-                    .start_restore(
-                        &["a.txt"],
-                        p.target.target.clone(),
-                        RestoreOverwrite::Never,
-                        None,
-                    )
-                    .expect("StartRestore");
-                assert_eq!(fx.wait_run(&run_id).run.status(), RunStatus::Ok);
-                assert!(
-                    Path::new(&p.suggestion.new_folder).join("a.txt").is_file(),
-                    "(e) {}: created by StartRestore",
-                    v.label
-                );
-                fs::remove_dir_all(&parent).expect("clean up for the next variant");
-            });
-        },
+fn check_ac_m4_05_13_restored_folder_is_created_only_by_start_restore(
+    fx: &RestoreFixture,
+    v: &ResticVariant,
+) {
+    let home = std::path::PathBuf::from(std::env::var_os("HOME").expect("HOME"));
+    let parent = home.join("Restored");
+    let (_, p) = fx.preview(&["a.txt"], None, RestoreOverwrite::Never);
+    assert_eq!(
+        Path::new(&p.suggestion.new_folder),
+        parent.join("Home 2026-11-15 13-00"),
+        "(a) {}: name from backup and local snapshot time",
+        v.label
     );
+    assert!(
+        !parent.exists(),
+        "(e) {}: not created by the preview",
+        v.label
+    );
+    let run_id = fx
+        .start_restore(
+            &["a.txt"],
+            p.target.target.clone(),
+            RestoreOverwrite::Never,
+            None,
+        )
+        .expect("StartRestore");
+    assert_eq!(fx.wait_run(&run_id).run.status(), RunStatus::Ok);
+    assert!(
+        Path::new(&p.suggestion.new_folder).join("a.txt").is_file(),
+        "(e) {}: created by StartRestore",
+        v.label
+    );
+    fs::remove_dir_all(&parent).expect("clean up for the next check");
 }
 
 /// AC-M4-05-12 (on the daemon): a restore from a snapshot with `kestic:b1`, started with the
 /// dialog's preview, (c) carries `b1` from its creation on and (d) shows in the runs of `b1`
 /// and of the destination.
-#[test]
-fn ac_m4_05_12_restore_run_carries_its_backup_from_the_start() {
-    run_isolated_test(
-        "ac_m4_05_12_restore_run_carries_its_backup_from_the_start",
-        "KESTIC_AC_M4_05_12_INNER",
-        |root| {
-            for_each_variant(root, "M4R12", small_tree, |fx, v| {
-                fx.rig.wrapper.hold("restore");
-                let (id, p) = fx.preview(&["a.txt"], None, RestoreOverwrite::Never);
-                let run_id = fx
-                    .start_restore(
-                        &["a.txt"],
-                        p.target.target,
-                        RestoreOverwrite::Never,
-                        Some(&id),
-                    )
-                    .expect("StartRestore");
-                let first = fx
-                    .rig
-                    .daemon
-                    .client
-                    .get_run_detail(&run_id)
-                    .expect("detail");
-                assert_eq!(
-                    first.run.backup_id(),
-                    Some(&fx.backup.id),
-                    "(c) {}: backup from the start",
-                    v.label
-                );
-                fx.rig.wrapper.release("restore");
-                assert_eq!(fx.wait_run(&run_id).run.status(), RunStatus::Ok);
-                let state = fx.rig.daemon.client.get_state().expect("GetState");
-                let of_backup = state
-                    .recent_runs
-                    .iter()
-                    .filter(|r| r.backup_id() == Some(&fx.backup.id))
-                    .any(|r| r.id().as_str() == run_id);
-                let of_dest = state
-                    .recent_runs
-                    .iter()
-                    .filter(|r| r.destination_id() == &fx.dest.id)
-                    .any(|r| r.id().as_str() == run_id);
-                assert!(of_backup, "(d) {}: in the runs of the backup", v.label);
-                assert!(of_dest, "(d) {}: in the runs of the destination", v.label);
-            });
-        },
+fn check_ac_m4_05_12_restore_run_carries_its_backup_from_the_start(
+    fx: &RestoreFixture,
+    v: &ResticVariant,
+) {
+    fx.rig.wrapper.hold("restore");
+    let (id, p) = fx.preview(&["a.txt"], None, RestoreOverwrite::Never);
+    let run_id = fx
+        .start_restore(
+            &["a.txt"],
+            p.target.target,
+            RestoreOverwrite::Never,
+            Some(&id),
+        )
+        .expect("StartRestore");
+    let first = fx
+        .rig
+        .daemon
+        .client
+        .get_run_detail(&run_id)
+        .expect("detail");
+    assert_eq!(
+        first.run.backup_id(),
+        Some(&fx.backup.id),
+        "(c) {}: backup from the start",
+        v.label
     );
+    fx.rig.wrapper.release("restore");
+    assert_eq!(fx.wait_run(&run_id).run.status(), RunStatus::Ok);
+    let state = fx.rig.daemon.client.get_state().expect("GetState");
+    let of_backup = state
+        .recent_runs
+        .iter()
+        .filter(|r| r.backup_id() == Some(&fx.backup.id))
+        .any(|r| r.id().as_str() == run_id);
+    let of_dest = state
+        .recent_runs
+        .iter()
+        .filter(|r| r.destination_id() == &fx.dest.id)
+        .any(|r| r.id().as_str() == run_id);
+    assert!(of_backup, "(d) {}: in the runs of the backup", v.label);
+    assert!(of_dest, "(d) {}: in the runs of the destination", v.label);
+    let home = std::path::PathBuf::from(std::env::var_os("HOME").expect("HOME"));
+    let restored = home.join("Restored");
+    if restored.exists() {
+        fs::remove_dir_all(&restored).expect("clean up ~/Restored");
+    }
 }
 
 /// A restore waiting for maintenance can be cancelled: it ends `cancelled` and never starts.
@@ -1745,34 +1728,62 @@ fn m4_s05_backup_retention_waits_for_a_running_restore() {
     );
 }
 
-/// With `never`, restic still puts a folder of the snapshot in place of a file at the target;
-/// the preview counts that file as overwritten instead of reporting nothing.
+/// Consolidated M4-S05 preview walk, cross-folder selection, empty-folder cleanup, and
+/// single-use preview on a shared `small_tree` fixture.
 #[test]
-fn m4_s05_folder_replacing_a_file_counts_as_overwritten() {
+fn m4_s05_shared_preview_and_cleanup() {
     run_isolated_test(
-        "m4_s05_folder_replacing_a_file_counts_as_overwritten",
-        "KESTIC_M4_S05_TYPE_CONFLICT_INNER",
+        "m4_s05_shared_preview_and_cleanup",
+        "KESTIC_M4_S05_SHARED_2_INNER",
         |root| {
-            for_each_variant(root, "M4RT", small_tree, |fx, v| {
-                fs::remove_dir(fx.src.join("empty")).expect("remove empty folder");
-                fs::write(fx.src.join("empty"), "precious").expect("file in its place");
-                let (_, p) = fx.preview(&[], Some(fx.original()), RestoreOverwrite::Never);
-                assert_eq!(
-                    outcomes(&p).get("empty"),
-                    Some(&RestoreOutcome::Overwritten),
-                    "{}: the file is replaced: {p:?}",
-                    v.label
-                );
-                assert!(p.overwritten_files >= 1, "{}: counted", v.label);
-                assert!(
-                    !p.notes.contains(
-                        &kestic_daemon::dbus_api::RestoreNoteCode::NothingSelectedMatches
-                    ),
-                    "{}: something matches",
-                    v.label
-                );
+            for_each_variant(root, "M4R2S", small_tree, |fx, v| {
+                check_m4_s05_preview_walks_only_the_selected_entries(fx);
+                check_m4_s05_selection_across_folders_previews_its_folders_as_folders(fx, v);
+                check_m4_s05_new_folder_is_left_only_with_restored_files(fx);
+                check_m4_s05_preview_counts_for_one_restore(fx);
             });
         },
+    );
+}
+
+/// Consolidated M4-S05 type-conflict previews (`empty`, `docs`, `a.txt` are disjoint) on a
+/// shared `small_tree` fixture.
+#[test]
+fn m4_s05_shared_type_conflict_previews() {
+    run_isolated_test(
+        "m4_s05_shared_type_conflict_previews",
+        "KESTIC_M4_S05_SHARED_3_INNER",
+        |root| {
+            for_each_variant(root, "M4R3S", small_tree, |fx, v| {
+                check_m4_s05_folder_replacing_a_file_counts_as_overwritten(fx, v);
+                check_m4_s05_symlink_replaced_by_folder_counts_as_overwritten(fx, v);
+                check_m4_s05_file_over_a_folder_with_content_is_refused(fx, v);
+            });
+        },
+    );
+}
+
+/// With `never`, restic still puts a folder of the snapshot in place of a file at the target;
+/// the preview counts that file as overwritten instead of reporting nothing.
+fn check_m4_s05_folder_replacing_a_file_counts_as_overwritten(
+    fx: &RestoreFixture,
+    v: &ResticVariant,
+) {
+    fs::remove_dir(fx.src.join("empty")).expect("remove empty folder");
+    fs::write(fx.src.join("empty"), "precious").expect("file in its place");
+    let (_, p) = fx.preview(&[], Some(fx.original()), RestoreOverwrite::Never);
+    assert_eq!(
+        outcomes(&p).get("empty"),
+        Some(&RestoreOutcome::Overwritten),
+        "{}: the file is replaced: {p:?}",
+        v.label
+    );
+    assert!(p.overwritten_files >= 1, "{}: counted", v.label);
+    assert!(
+        !p.notes
+            .contains(&kestic_daemon::dbus_api::RestoreNoteCode::NothingSelectedMatches),
+        "{}: something matches",
+        v.label
     );
 }
 
@@ -1877,40 +1888,34 @@ fn m4_s05_failed_restore_leaves_the_backup_status_alone() {
 /// A symbolic link at the target where the snapshot has a folder is replaced by a real folder,
 /// also with `never`: the preview counts it as overwritten, adds the note `symlink_in_target`,
 /// and does not judge the files behind the link.
-#[test]
-fn m4_s05_symlink_replaced_by_folder_counts_as_overwritten() {
-    run_isolated_test(
-        "m4_s05_symlink_replaced_by_folder_counts_as_overwritten",
-        "KESTIC_M4_S05_SYMLINK_DIR_INNER",
-        |root| {
-            for_each_variant(root, "M4RL", small_tree, |fx, v| {
-                let elsewhere = fx.new_dir("elsewhere");
-                fs::create_dir_all(&elsewhere).expect("mkdir elsewhere");
-                fs::write(elsewhere.join("x.txt"), "x").expect("same content behind the link");
-                fs::remove_dir_all(fx.src.join("docs")).expect("remove docs");
-                symlink(&elsewhere, fx.src.join("docs")).expect("symlink");
-                let (_, p) = fx.preview(&[], Some(fx.original()), RestoreOverwrite::Never);
-                let o = outcomes(&p);
-                assert_eq!(
-                    o.get("docs"),
-                    Some(&RestoreOutcome::Overwritten),
-                    "{}: {p:?}",
-                    v.label
-                );
-                assert_eq!(
-                    o.get("x.txt"),
-                    Some(&RestoreOutcome::New),
-                    "{}: not judged through the link",
-                    v.label
-                );
-                assert!(
-                    p.notes
-                        .contains(&kestic_daemon::dbus_api::RestoreNoteCode::SymlinkInTarget),
-                    "{}: note",
-                    v.label
-                );
-            });
-        },
+fn check_m4_s05_symlink_replaced_by_folder_counts_as_overwritten(
+    fx: &RestoreFixture,
+    v: &ResticVariant,
+) {
+    let elsewhere = fx.new_dir("elsewhere");
+    fs::create_dir_all(&elsewhere).expect("mkdir elsewhere");
+    fs::write(elsewhere.join("x.txt"), "x").expect("same content behind the link");
+    fs::remove_dir_all(fx.src.join("docs")).expect("remove docs");
+    symlink(&elsewhere, fx.src.join("docs")).expect("symlink");
+    let (_, p) = fx.preview(&[], Some(fx.original()), RestoreOverwrite::Never);
+    let o = outcomes(&p);
+    assert_eq!(
+        o.get("docs"),
+        Some(&RestoreOutcome::Overwritten),
+        "{}: {p:?}",
+        v.label
+    );
+    assert_eq!(
+        o.get("x.txt"),
+        Some(&RestoreOutcome::New),
+        "{}: not judged through the link",
+        v.label
+    );
+    assert!(
+        p.notes
+            .contains(&kestic_daemon::dbus_api::RestoreNoteCode::SymlinkInTarget),
+        "{}: note",
+        v.label
     );
 }
 
@@ -1952,64 +1957,55 @@ fn m4_s05_folder_with_content_over_a_file_previews() {
 /// (a) the preview refuses the target; with `never` restic leaves the folder alone, so (b) the
 /// preview counts the file as kept and (c) the restore ends `ok` with (d) the folder, its mode
 /// and its content unchanged.
-#[test]
-fn m4_s05_file_over_a_folder_with_content_is_refused() {
-    run_isolated_test(
-        "m4_s05_file_over_a_folder_with_content_is_refused",
-        "KESTIC_M4_S05_FILE_OVER_DIR_INNER",
-        |root| {
-            use std::os::unix::fs::PermissionsExt;
-            for_each_variant(root, "M4RB", small_tree, |fx, v| {
-                fs::remove_file(fx.src.join("a.txt")).expect("remove a.txt");
-                fs::create_dir_all(fx.src.join("a.txt/inner")).expect("folder in its place");
-                fs::write(fx.src.join("a.txt/inner/f"), "keep").expect("content");
-                let mode = || {
-                    fs::metadata(fx.src.join("a.txt"))
-                        .expect("folder")
-                        .permissions()
-                        .mode()
-                };
-                let before = mode();
-                for overwrite in [RestoreOverwrite::Always, RestoreOverwrite::IfChanged] {
-                    let id = fx.start_preview(&["a.txt"], Some(fx.original()), overwrite);
-                    let st = fx.wait_query(&id, &big_page());
-                    assert_eq!(
-                        st.state, "error",
-                        "(a) {} {overwrite:?}: refused: {st:?}",
-                        v.label
-                    );
-                }
-                let (id, p) = fx.preview(&["a.txt"], Some(fx.original()), RestoreOverwrite::Never);
-                assert_eq!(
-                    outcomes(&p).get("a.txt"),
-                    Some(&RestoreOutcome::Kept),
-                    "(b) {}",
-                    v.label
-                );
-                let run_id = fx
-                    .start_restore(
-                        &["a.txt"],
-                        fx.original(),
-                        RestoreOverwrite::Never,
-                        Some(&id),
-                    )
-                    .expect("StartRestore");
-                let detail = fx.wait_run(&run_id);
-                assert_eq!(
-                    detail.run.status(),
-                    RunStatus::Ok,
-                    "(c) {}: {detail:?}",
-                    v.label
-                );
-                assert_eq!(mode(), before, "(d) {}: the folder keeps its mode", v.label);
-                assert_eq!(
-                    fs::read_to_string(fx.src.join("a.txt/inner/f")).expect("content"),
-                    "keep",
-                    "(d) {}: content kept",
-                    v.label
-                );
-            });
-        },
+fn check_m4_s05_file_over_a_folder_with_content_is_refused(fx: &RestoreFixture, v: &ResticVariant) {
+    use std::os::unix::fs::PermissionsExt;
+    fs::remove_file(fx.src.join("a.txt")).expect("remove a.txt");
+    fs::create_dir_all(fx.src.join("a.txt/inner")).expect("folder in its place");
+    fs::write(fx.src.join("a.txt/inner/f"), "keep").expect("content");
+    let mode = || {
+        fs::metadata(fx.src.join("a.txt"))
+            .expect("folder")
+            .permissions()
+            .mode()
+    };
+    let before = mode();
+    for overwrite in [RestoreOverwrite::Always, RestoreOverwrite::IfChanged] {
+        let id = fx.start_preview(&["a.txt"], Some(fx.original()), overwrite);
+        let st = fx.wait_query(&id, &big_page());
+        assert_eq!(
+            st.state, "error",
+            "(a) {} {overwrite:?}: refused: {st:?}",
+            v.label
+        );
+    }
+    let (id, p) = fx.preview(&["a.txt"], Some(fx.original()), RestoreOverwrite::Never);
+    assert_eq!(
+        outcomes(&p).get("a.txt"),
+        Some(&RestoreOutcome::Kept),
+        "(b) {}",
+        v.label
+    );
+    let run_id = fx
+        .start_restore(
+            &["a.txt"],
+            fx.original(),
+            RestoreOverwrite::Never,
+            Some(&id),
+        )
+        .expect("StartRestore");
+    let detail = fx.wait_run(&run_id);
+    assert_eq!(
+        detail.run.status(),
+        RunStatus::Ok,
+        "(c) {}: {detail:?}",
+        v.label
+    );
+    assert_eq!(mode(), before, "(d) {}: the folder keeps its mode", v.label);
+    assert_eq!(
+        fs::read_to_string(fx.src.join("a.txt/inner/f")).expect("content"),
+        "keep",
+        "(d) {}: content kept",
+        v.label
     );
 }
 
@@ -2717,118 +2713,102 @@ fn m4_s05_target_is_checked_again_right_before_the_run() {
 /// The walk of a preview reads only the selected entries: the recursive `restic ls` names
 /// (a) the one selected file and (b) both selected entries of a selection of two, never their
 /// common folder, and (c) the whole folder only when nothing is selected.
-#[test]
-fn m4_s05_preview_walks_only_the_selected_entries() {
-    run_isolated_test(
-        "m4_s05_preview_walks_only_the_selected_entries",
-        "KESTIC_M4_S05_WALK_INNER",
-        |root| {
-            let variant = common::m3::latest_variant();
-            let fx = RestoreFixture::start(root, &variant, "M4RW", small_tree, |_| {});
-            let walks = || -> Vec<String> {
-                fx.rig
-                    .wrapper
-                    .of('S', "ls")
-                    .into_iter()
-                    .map(|e| e.detail)
-                    .filter(|d| d.contains("--recursive"))
-                    .collect()
-            };
-            let walked = |before: usize| -> Vec<String> {
-                let all = walks();
-                assert_eq!(all.len(), before + 1, "one walk per preview: {all:?}");
-                all[before]
-                    .split(' ')
-                    .skip_while(|a| *a != fx.snapshot_id)
-                    .skip(1)
-                    .map(str::to_string)
-                    .collect()
-            };
-            let before = walks().len();
-            fx.preview(&["a.txt"], Some(fx.original()), RestoreOverwrite::Never);
-            assert_eq!(walked(before), vec![fx.path("a.txt")], "(a)");
-            let before = walks().len();
-            fx.preview(
-                &["a.txt", "docs"],
-                Some(fx.original()),
-                RestoreOverwrite::Never,
-            );
-            assert_eq!(
-                walked(before),
-                vec![fx.path("a.txt"), fx.path("docs")],
-                "(b)"
-            );
-            let before = walks().len();
-            fx.preview(&[], Some(fx.original()), RestoreOverwrite::Never);
-            assert_eq!(walked(before), vec![fx.path("")], "(c)");
-            fx.rig.daemon.stop();
-        },
+fn check_m4_s05_preview_walks_only_the_selected_entries(fx: &RestoreFixture) {
+    let walks = || -> Vec<String> {
+        fx.rig
+            .wrapper
+            .of('S', "ls")
+            .into_iter()
+            .map(|e| e.detail)
+            .filter(|d| d.contains("--recursive"))
+            .collect()
+    };
+    let walked = |before: usize| -> Vec<String> {
+        let all = walks();
+        assert_eq!(all.len(), before + 1, "one walk per preview: {all:?}");
+        all[before]
+            .split(' ')
+            .skip_while(|a| *a != fx.snapshot_id)
+            .skip(1)
+            .map(str::to_string)
+            .collect()
+    };
+    let before = walks().len();
+    fx.preview(&["a.txt"], Some(fx.original()), RestoreOverwrite::Never);
+    assert_eq!(walked(before), vec![fx.path("a.txt")], "(a)");
+    let before = walks().len();
+    fx.preview(
+        &["a.txt", "docs"],
+        Some(fx.original()),
+        RestoreOverwrite::Never,
     );
+    assert_eq!(
+        walked(before),
+        vec![fx.path("a.txt"), fx.path("docs")],
+        "(b)"
+    );
+    let before = walks().len();
+    fx.preview(&[], Some(fx.original()), RestoreOverwrite::Never);
+    assert_eq!(walked(before), vec![fx.path("")], "(c)");
 }
 
 /// The new folder of a restore is created only after restic was probed and removed again
 /// while it is empty: (a) a start that fails at the probe leaves no folder, (b) a cancelled
 /// restore and (c) a restore that restores nothing leave no empty folder, (d) neither does the
 /// folder holding it (`~/Restored`) that the restore created.
-#[test]
-fn m4_s05_new_folder_is_left_only_with_restored_files() {
-    run_isolated_test(
-        "m4_s05_new_folder_is_left_only_with_restored_files",
-        "KESTIC_M4_S05_NO_EMPTY_FOLDER_INNER",
-        |root| {
-            let variant = common::m3::latest_variant();
-            let fx = RestoreFixture::start(root, &variant, "M4RE", small_tree, |_| {});
-            let probe_failed = fx.new_dir("probe-failed");
-            fx.rig.wrapper.fail("version", 1, "restic: broken");
-            let refused = fx.start_restore(
-                &["a.txt"],
-                new_folder(&probe_failed),
-                RestoreOverwrite::Never,
-                None,
-            );
-            assert!(refused.is_err(), "(a) {refused:?}");
-            assert!(!probe_failed.exists(), "(a) no folder after a failed probe");
-            fx.rig.wrapper.clear_fail("version");
-
-            let cancelled = fx.new_dir("cancelled");
-            fx.rig.wrapper.hold("restore");
-            let run_id = fx
-                .start_restore(
-                    &["a.txt"],
-                    new_folder(&cancelled),
-                    RestoreOverwrite::Never,
-                    None,
-                )
-                .expect("StartRestore");
-            fx.rig
-                .wrapper
-                .wait_for('S', "restore", 1, std::time::Duration::from_secs(30));
-            fx.rig.daemon.client.cancel_run(&run_id).expect("CancelRun");
-            assert_eq!(fx.wait_run(&run_id).run.status(), RunStatus::Cancelled);
-            fx.rig.wrapper.release("restore");
-            assert!(!cancelled.exists(), "(b) no empty folder after a cancel");
-
-            let home = std::path::PathBuf::from(std::env::var_os("HOME").expect("HOME"));
-            let holder = home.join("Restored");
-            let (_, p) = fx.preview(&["gone-1.txt", "gone-2.txt"], None, RestoreOverwrite::Never);
-            let run_id = fx
-                .start_restore(
-                    &["gone-1.txt", "gone-2.txt"],
-                    p.target.target.clone(),
-                    RestoreOverwrite::Never,
-                    None,
-                )
-                .expect("StartRestore");
-            let detail = fx.wait_run(&run_id);
-            assert_eq!(detail.run.status(), RunStatus::Warning, "(c) {detail:?}");
-            assert!(
-                !Path::new(&p.suggestion.new_folder).exists(),
-                "(c) no empty new folder"
-            );
-            assert!(!holder.exists(), "(d) no empty ~/Restored");
-            fx.rig.daemon.stop();
-        },
+fn check_m4_s05_new_folder_is_left_only_with_restored_files(fx: &RestoreFixture) {
+    let probe_failed = fx.new_dir("probe-failed");
+    fx.rig.wrapper.fail("version", 1, "restic: broken");
+    let refused = fx.start_restore(
+        &["a.txt"],
+        new_folder(&probe_failed),
+        RestoreOverwrite::Never,
+        None,
     );
+    assert!(refused.is_err(), "(a) {refused:?}");
+    assert!(!probe_failed.exists(), "(a) no folder after a failed probe");
+    fx.rig.wrapper.clear_fail("version");
+
+    let cancelled = fx.new_dir("cancelled");
+    let starts_before = fx.rig.wrapper.of('S', "restore").len();
+    fx.rig.wrapper.hold("restore");
+    let run_id = fx
+        .start_restore(
+            &["a.txt"],
+            new_folder(&cancelled),
+            RestoreOverwrite::Never,
+            None,
+        )
+        .expect("StartRestore");
+    fx.rig.wrapper.wait_for(
+        'S',
+        "restore",
+        starts_before + 1,
+        std::time::Duration::from_secs(30),
+    );
+    fx.rig.daemon.client.cancel_run(&run_id).expect("CancelRun");
+    assert_eq!(fx.wait_run(&run_id).run.status(), RunStatus::Cancelled);
+    fx.rig.wrapper.release("restore");
+    assert!(!cancelled.exists(), "(b) no empty folder after a cancel");
+
+    let home = std::path::PathBuf::from(std::env::var_os("HOME").expect("HOME"));
+    let holder = home.join("Restored");
+    let (_, p) = fx.preview(&["gone-1.txt", "gone-2.txt"], None, RestoreOverwrite::Never);
+    let run_id = fx
+        .start_restore(
+            &["gone-1.txt", "gone-2.txt"],
+            p.target.target.clone(),
+            RestoreOverwrite::Never,
+            None,
+        )
+        .expect("StartRestore");
+    let detail = fx.wait_run(&run_id);
+    assert_eq!(detail.run.status(), RunStatus::Warning, "(c) {detail:?}");
+    assert!(
+        !Path::new(&p.suggestion.new_folder).exists(),
+        "(c) no empty new folder"
+    );
+    assert!(!holder.exists(), "(d) no empty ~/Restored");
 }
 
 /// While a restore runs from a destination, (a) `RemoveDestination` and (b)
@@ -2951,44 +2931,38 @@ fn m4_s05_selection_of_folders_only_is_restored() {
 /// preview ends without refusing its target, (b) counts the two files only and (c) notes that
 /// the existing folders get the snapshot's metadata; into a folder with content (d) both files
 /// are new and nothing else is counted.
-#[test]
-fn m4_s05_selection_across_folders_previews_its_folders_as_folders() {
-    run_isolated_test(
-        "m4_s05_selection_across_folders_previews_its_folders_as_folders",
-        "KESTIC_M4_S05_ACROSS_FOLDERS_INNER",
-        |root| {
-            for_each_variant(root, "M4RA", small_tree, |fx, v| {
-                let selection = ["a.txt", "docs/deep/y.txt"];
-                let id = fx.start_preview(&selection, Some(fx.original()), RestoreOverwrite::Never);
-                let st = fx.wait_query(&id, &big_page());
-                assert_eq!(st.state, "done", "(a) {}: {st:?}", v.label);
-                let (_, p) = fx.preview(&selection, Some(fx.original()), RestoreOverwrite::Never);
-                assert_eq!(p.entries.total, 2, "(b) {}: {:?}", v.label, p.entries.items);
-                assert_eq!(p.identical_files, 2, "(b) {}", v.label);
-                assert!(
-                    p.notes
-                        .contains(&kestic_daemon::dbus_api::RestoreNoteCode::FolderMetadataReset),
-                    "(c) {}: {:?}",
-                    v.label,
-                    p.notes
-                );
-                let target = fx.new_dir("with-content");
-                fs::create_dir_all(&target).expect("mkdir target");
-                fs::write(target.join("other.txt"), "other").expect("content");
-                let (_, into) = fx.preview(
-                    &selection,
-                    Some(new_folder(&target)),
-                    RestoreOverwrite::Never,
-                );
-                assert_eq!(
-                    into.new_files, 2,
-                    "(d) {}: {:?}",
-                    v.label, into.entries.items
-                );
-                assert_eq!(into.entries.total, 2, "(d) {}", v.label);
-            });
-        },
+fn check_m4_s05_selection_across_folders_previews_its_folders_as_folders(
+    fx: &RestoreFixture,
+    v: &ResticVariant,
+) {
+    let selection = ["a.txt", "docs/deep/y.txt"];
+    let id = fx.start_preview(&selection, Some(fx.original()), RestoreOverwrite::Never);
+    let st = fx.wait_query(&id, &big_page());
+    assert_eq!(st.state, "done", "(a) {}: {st:?}", v.label);
+    let (_, p) = fx.preview(&selection, Some(fx.original()), RestoreOverwrite::Never);
+    assert_eq!(p.entries.total, 2, "(b) {}: {:?}", v.label, p.entries.items);
+    assert_eq!(p.identical_files, 2, "(b) {}", v.label);
+    assert!(
+        p.notes
+            .contains(&kestic_daemon::dbus_api::RestoreNoteCode::FolderMetadataReset),
+        "(c) {}: {:?}",
+        v.label,
+        p.notes
     );
+    let target = fx.new_dir("with-content");
+    fs::create_dir_all(&target).expect("mkdir target");
+    fs::write(target.join("other.txt"), "other").expect("content");
+    let (_, into) = fx.preview(
+        &selection,
+        Some(new_folder(&target)),
+        RestoreOverwrite::Never,
+    );
+    assert_eq!(
+        into.new_files, 2,
+        "(d) {}: {:?}",
+        v.label, into.entries.items
+    );
+    assert_eq!(into.entries.total, 2, "(d) {}", v.label);
 }
 
 /// The refusal of AC-M4-05-25, repeated right before the run: a folder above the selected
@@ -3161,39 +3135,33 @@ fn m4_s05_update_racing_a_restore_keeps_the_stored_password() {
 /// A preview counts for one restore: after a restore with it was accepted, (a) a second
 /// `StartRestore` with the same preview is refused with `PreviewRequired`, and (b) restic
 /// restored once only.
-#[test]
-fn m4_s05_preview_counts_for_one_restore() {
-    run_isolated_test(
-        "m4_s05_preview_counts_for_one_restore",
-        "KESTIC_M4_S05_PREVIEW_ONCE_INNER",
-        |root| {
-            let variant = common::m3::latest_variant();
-            let fx = RestoreFixture::start(root, &variant, "M4RO", small_tree, |_| {});
-            let (preview_id, _) =
-                fx.preview(&["a.txt"], Some(fx.original()), RestoreOverwrite::Always);
-            let run_id = fx
-                .start_restore(
-                    &["a.txt"],
-                    fx.original(),
-                    RestoreOverwrite::Always,
-                    Some(&preview_id),
-                )
-                .expect("first StartRestore");
-            assert_eq!(fx.wait_run(&run_id).run.status(), RunStatus::Ok);
-            fs::write(fx.src.join("a.txt"), "edited after the restore").expect("edit a.txt");
-            let again = fx.start_restore(
-                &["a.txt"],
-                fx.original(),
-                RestoreOverwrite::Always,
-                Some(&preview_id),
-            );
-            assert!(
-                matches!(again, Err(KesticDbusError::PreviewRequired(_))),
-                "(a) the used preview is refused: {again:?}"
-            );
-            assert_eq!(real_restores(&fx), 1, "(b) one restic restore only");
-            fx.rig.daemon.stop();
-        },
+fn check_m4_s05_preview_counts_for_one_restore(fx: &RestoreFixture) {
+    let real_before = real_restores(fx);
+    let (preview_id, _) = fx.preview(&["a.txt"], Some(fx.original()), RestoreOverwrite::Always);
+    let run_id = fx
+        .start_restore(
+            &["a.txt"],
+            fx.original(),
+            RestoreOverwrite::Always,
+            Some(&preview_id),
+        )
+        .expect("first StartRestore");
+    assert_eq!(fx.wait_run(&run_id).run.status(), RunStatus::Ok);
+    fs::write(fx.src.join("a.txt"), "edited after the restore").expect("edit a.txt");
+    let again = fx.start_restore(
+        &["a.txt"],
+        fx.original(),
+        RestoreOverwrite::Always,
+        Some(&preview_id),
+    );
+    assert!(
+        matches!(again, Err(KesticDbusError::PreviewRequired(_))),
+        "(a) the used preview is refused: {again:?}"
+    );
+    assert_eq!(
+        real_restores(fx) - real_before,
+        1,
+        "(b) one restic restore only"
     );
 }
 

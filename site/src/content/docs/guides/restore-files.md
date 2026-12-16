@@ -54,8 +54,16 @@ While a restore is running — and once it finishes — Kestic shows both progre
 2. **KDE Plasma Progress view:** Shows the active restore and target folder in Plasma's notification area (including Plasma's cancel button).
 3. **History → Run Details:** The **Result** tab records the target folder, backup, destination, and outcome even while the restore is still in progress.
 
+## Mount a snapshot as a folder (Dolphin)
+
+When you want to inspect or copy files directly in **Dolphin** without restoring an entire folder first, you can mount a snapshot's destination read-only via `restic mount` (requires `fuse3`):
+
+1. Open **Snapshots**, pick a snapshot (or open a snapshot to browse it), and choose **Mount as Folder…** from the snapshot menu or browse toolbar.
+2. Once mounted, click **Open Folder** in the mount banner or **Open in Folder** in the snapshot toolbar or menu to open the snapshot folder read-only in Dolphin.
+3. Click **Unmount** in the mount banner or System Tray when you are done. If Dolphin or a terminal still has a file or folder open inside the mount, Kestic asks whether to **Force Unmount**.
+
 ## Other snapshots (unassigned)
 
-If a destination contains snapshots created outside Kestic (for example with `restic` directly) or snapshots whose backup is no longer configured on this computer, Kestic lists them under **Other snapshots**. You can browse, search, compare, and restore from them freely; Kestic keeps them read-only and never modifies or changes their tags unless you explicitly take a backup over.
+If a destination contains snapshots created outside Kestic (for example with `restic` directly) or snapshots whose backup is no longer configured on this computer, Kestic lists them under **Other snapshots**. You can browse, mount, search, compare, and restore from them freely; Kestic keeps them read-only unless you explicitly enable unassigned retention or use guided cleanup.
 
-For advanced command-line restore options (such as browsing a repository as a virtual folder via `restic mount` / FUSE), see the [official restic restore documentation](https://restic.readthedocs.io/en/stable/050_restore.html) and [Copy Shell Environment](./new-computer.md#terminal-use-alongside-kestic).
+For advanced command-line options, see the [official restic restore documentation](https://restic.readthedocs.io/en/stable/050_restore.html) and [Copy Shell Environment](./new-computer.md#terminal-use-alongside-kestic).

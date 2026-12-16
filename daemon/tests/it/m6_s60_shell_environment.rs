@@ -11,7 +11,9 @@
 use crate::common;
 use common::VersionDependent;
 
-use common::{find_kestic_binary, isolated_secret_store, restic_binaries_all, run_isolated_test};
+use common::{
+    find_kestic_binary, isolated_secret_store, restic_binaries_all, run_isolated_test_with_keyring,
+};
 use kestic_core::destination::credentials::{SECRET_KIND_REST, SECRET_KIND_S3_ACCESS_KEY};
 use kestic_core::model::{Destination, DestinationId, DestinationKind};
 use kestic_core::provider::check_binary_version;
@@ -158,7 +160,7 @@ fn run_as_copied(saved: &Saved, restic: &Path, source: &Path, what: &str) {
 /// destination, with restic 0.18.0 and the current version.
 #[test]
 fn ac_m6_60_1_and_2_commands_and_environment_run_as_copied() {
-    run_isolated_test(
+    run_isolated_test_with_keyring(
         "ac_m6_60_1_and_2_commands_and_environment_run_as_copied",
         "KESTIC_M6_60_1_INNER",
         |root| {
@@ -226,7 +228,7 @@ fn kestic(args: &[&str]) -> Output {
 /// with exit 1; neither prints anything on stdout.
 #[test]
 fn ac_m6_60_4_secret_get_help_and_names() {
-    run_isolated_test(
+    run_isolated_test_with_keyring(
         "ac_m6_60_4_secret_get_help_and_names",
         "KESTIC_M6_60_4_INNER",
         |_root| {
@@ -290,7 +292,7 @@ fn ac_m6_60_4_secret_get_help_and_names() {
 /// destination and nothing of the other one; a name saved only for B ends with exit 1 for A.
 #[test]
 fn ac_m6_60_4_secret_get_per_destination() {
-    run_isolated_test(
+    run_isolated_test_with_keyring(
         "ac_m6_60_4_secret_get_per_destination",
         "KESTIC_M6_60_4_PER_DESTINATION_INNER",
         |_root| {

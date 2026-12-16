@@ -33,8 +33,7 @@ use kestic_core::keys::files::KeyRuntimeDir;
 use kestic_core::model::{BackupId, DestinationKind};
 use kestic_core::mount::{check_source_status_with, current_home_dir};
 use kestic_core::process::hardening;
-use kestic_core::run::history::BackoffKind;
-use kestic_core::schedule::scheduler::{self, SystemEnvironment};
+use kestic_core::schedule::scheduler::SystemEnvironment;
 use kestic_core::sync::LockUnpoisoned;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -76,6 +75,7 @@ pub fn run_daemon(config: &DaemonRunConfig) -> Result<DaemonOutcome, String> {
     super::restic_install::remove_install_leftovers(&core);
     // Likewise only the name-holding daemon looks at the key-flow files of an earlier one.
     super::recovery_kit::inspect_key_flow_files(&core);
+    super::restore::mount::cleanup_orphaned_mounts_on_startup(&core.lock_unpoisoned());
 
     eprintln!(
         "{}",
@@ -94,6 +94,7 @@ pub fn run_daemon(config: &DaemonRunConfig) -> Result<DaemonOutcome, String> {
     // background and publishes its result, which updates the open menu.
     let about_to_show_hook: Arc<dyn Fn() -> Option<KesticTrayState> + Send + Sync> =
         Arc::new(move || {
+            super::restore::mount::reap_dead_mounts(&core_for_about);
             trigger_background_availability_probe(Arc::clone(&core_for_about));
             Some(core_for_about.lock_unpoisoned().build_state_and_tray().1)
         });
@@ -246,6 +247,7 @@ fn run_daemon_event_loop(ctx: DaemonLoopContext<'_>) -> LoopExit {
 
         if state.last_sched_tick.elapsed() >= Duration::from_secs(1) {
             state.last_sched_tick = Instant::now();
+            super::restore::mount::reap_dead_mounts(core);
             prune_expired_offers_locked(core);
             if config.enable_scheduler {
                 tick_scheduler_async(core);
@@ -372,6 +374,29 @@ fn handle_system_monitor_event(
     }
 }
 
+fn should_force_network_probe(
+    old_env: &SystemEnvironment,
+    new_env: &SystemEnvironment,
+    now: time::OffsetDateTime,
+    last_probe: &mut Option<time::OffsetDateTime>,
+) -> bool {
+    let network_switched = new_env.network_connected
+        && (!old_env.network_connected
+            || old_env.network_metered != new_env.network_metered
+            || old_env.active_networks != new_env.active_networks);
+    if !network_switched {
+        return false;
+    }
+    let cooldown_elapsed = match *last_probe {
+        None => true,
+        Some(prev) => (now - prev) > time::Duration::seconds(AVAILABILITY_CACHE_TTL_SECS),
+    };
+    if cooldown_elapsed {
+        *last_probe = Some(now);
+    }
+    cooldown_elapsed
+}
+
 fn handle_environment_changed(
     core: &Arc<Mutex<DaemonCore>>,
     config: &DaemonRunConfig,
@@ -384,23 +409,13 @@ fn handle_environment_changed(
         let network_changed = old_env.network_connected != new_env.network_connected
             || old_env.network_metered != new_env.network_metered
             || old_env.active_networks != new_env.active_networks;
-        let network_just_came_online = !old_env.network_connected && new_env.network_connected;
-        guard.system_env = new_env;
-
+        let now = guard.clock.now_utc();
         let force_probe = if network_changed {
-            let now = guard.clock.now_utc();
-            let cooldown_elapsed = match *last_network_reconnect_probe {
-                None => true,
-                Some(prev) => (now - prev) > time::Duration::seconds(AVAILABILITY_CACHE_TTL_SECS),
-            };
-            let force = network_just_came_online && cooldown_elapsed;
-            if force {
-                *last_network_reconnect_probe = Some(now);
-            }
-            force
+            should_force_network_probe(&old_env, &new_env, now, last_network_reconnect_probe)
         } else {
             false
         };
+        guard.system_env = new_env;
         (guard.state_publication(), network_changed, force_probe)
     };
     publication.publish();
@@ -412,23 +427,7 @@ fn handle_environment_changed(
             let _ = refresh_availability_unlocked(&core_bg, force_probe);
             let publication = {
                 let mut guard = core_bg.lock_unpoisoned();
-                for backup in guard.config.backups.clone() {
-                    let dest_ok = guard
-                        .probes
-                        .dest_availability
-                        .get(&backup.destination_id)
-                        .is_none_or(|d| d.reachable);
-                    if !dest_ok {
-                        continue;
-                    }
-                    let mut rs = guard.load_backup_runtime_state(&backup.id);
-                    if rs.backoff_kind == Some(BackoffKind::Network)
-                        && (rs.backoff_until.is_some() || rs.backoff_attempt > 0)
-                    {
-                        scheduler::clear_backup_backoff(&mut rs);
-                        let _ = guard.store_backup_runtime_state(&backup.id, &rs);
-                    }
-                }
+                guard.clear_network_backoff_for_reachable_destinations();
                 guard.state_publication()
             };
             publication.publish();
@@ -476,7 +475,7 @@ fn handle_mount_changed(core: &Arc<Mutex<DaemonCore>>, config: &DaemonRunConfig)
                 guard.probes.source_availability.insert(id, status);
             }
             for (id, dto) in dest_updates {
-                guard.probes.dest_availability.insert(id, dto);
+                guard.probes.record_dest_availability(id, dto);
             }
             guard.state_publication()
         };
@@ -717,39 +716,64 @@ fn handle_tray_action(
             });
         }
         TrayAction::OpenWindow => {
-            let gui_live = is_gui_live(core, conn);
-            emit_show_window_requested(conn);
-            spawn_gui_unless_live(core, config, gui_live, &GuiStart::Window);
+            open_gui(core, conn, config, &GuiStart::Window, |c| {
+                emit_show_window_requested(c);
+            });
         }
         TrayAction::OpenRestore => {
-            let gui_live = is_gui_live(core, conn);
-            // A GUI that does not know `ShowRestoreRequested` yet still shows its window.
-            emit_show_window_requested(conn);
-            emit_show_restore_requested(conn);
-            spawn_gui_unless_live(core, config, gui_live, &GuiStart::Restore);
+            open_gui(core, conn, config, &GuiStart::Restore, |c| {
+                // A GUI that does not know `ShowRestoreRequested` yet still shows its window.
+                emit_show_window_requested(c);
+                emit_show_restore_requested(c);
+            });
+        }
+        TrayAction::OpenMountedFolder(path) => {
+            thread::spawn(move || {
+                if let Ok(mut child) = Command::new("xdg-open")
+                    .arg(&path)
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .spawn()
+                {
+                    let _ = child.wait();
+                }
+            });
+        }
+        TrayAction::UnmountDestination(dest_id) => {
+            let shared = Arc::clone(core);
+            thread::spawn(move || {
+                if super::restore::mount::unmount_destination(&shared, &dest_id).is_err() {
+                    eprintln!("kestic-daemon: tray unmount for {dest_id} failed");
+                }
+            });
         }
         TrayAction::OpenAbout => {
-            let gui_live = is_gui_live(core, conn);
-            // A GUI that does not know `ShowAboutRequested` yet still shows its window.
-            emit_show_window_requested(conn);
-            emit_show_about_requested(conn);
-            spawn_gui_unless_live(core, config, gui_live, &GuiStart::About);
+            open_gui(core, conn, config, &GuiStart::About, |c| {
+                // A GUI that does not know `ShowAboutRequested` yet still shows its window.
+                emit_show_window_requested(c);
+                emit_show_about_requested(c);
+            });
         }
         TrayAction::OpenRun { run_id, fix } => {
-            let gui_live = is_gui_live(core, conn);
-            emit_show_window_requested(conn);
-            emit_show_run_requested(conn, &run_id, fix);
-            spawn_gui_unless_live(core, config, gui_live, &GuiStart::Run { run_id, fix });
+            let start = GuiStart::Run {
+                run_id: run_id.clone(),
+                fix,
+            };
+            open_gui(core, conn, config, &start, |c| {
+                emit_show_window_requested(c);
+                emit_show_run_requested(c, &run_id, fix);
+            });
         }
         TrayAction::OpenBackup(backup_id) => {
-            let gui_live = is_gui_live(core, conn);
-            emit_show_window_requested(conn);
-            emit_show_backup_requested(conn, &backup_id);
-            spawn_gui_unless_live(core, config, gui_live, &GuiStart::Backup(backup_id));
+            let start = GuiStart::Backup(backup_id.clone());
+            open_gui(core, conn, config, &start, |c| {
+                emit_show_window_requested(c);
+                emit_show_backup_requested(c, &backup_id);
+            });
         }
         TrayAction::RequestQuit => {
             // Never terminate immediately; ask user via warning confirmation first.
-            let gui_live = is_gui_live(core, conn);
             let (has_running, running_name) = {
                 let guard = core.lock_unpoisoned();
                 let first_active = guard.claims.active_runs.values().find(|e| !e.is_meta());
@@ -758,8 +782,97 @@ fn handle_tray_action(
                     first_active.map_or_default(|a| a.backup_name.clone()),
                 )
             };
-            emit_quit_confirmation_requested(conn, has_running, &running_name);
-            spawn_gui_unless_live(core, config, gui_live, &GuiStart::ConfirmQuit);
+            open_gui(core, conn, config, &GuiStart::ConfirmQuit, |c| {
+                emit_quit_confirmation_requested(c, has_running, &running_name);
+            });
         }
+    }
+}
+
+fn open_gui(
+    core: &Arc<Mutex<DaemonCore>>,
+    conn: &Connection,
+    config: &DaemonRunConfig,
+    start: &GuiStart,
+    emit: impl FnOnce(&Connection),
+) {
+    let gui_live = is_gui_live(core, conn);
+    emit(conn);
+    spawn_gui_unless_live(core, config, gui_live, start);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use time::macros::datetime;
+
+    fn env(connected: bool, metered: bool, active: &[&str]) -> SystemEnvironment {
+        SystemEnvironment {
+            network_connected: connected,
+            network_metered: metered,
+            active_networks: active.iter().map(|s| (*s).to_string()).collect(),
+            ..SystemEnvironment::desktop_connected()
+        }
+    }
+
+    #[test]
+    fn should_force_network_probe_handles_wifi_switch_metered_and_debounce() {
+        let t0 = datetime!(2026-12-01 10:00:00 UTC);
+        let mut last = None;
+
+        // Offline -> online forces probe and records timestamp.
+        assert!(should_force_network_probe(
+            &env(false, false, &[]),
+            &env(true, false, &["Office"]),
+            t0,
+            &mut last,
+        ));
+        assert_eq!(last, Some(t0));
+
+        // Rapid Wi-Fi switch within 60 s cooldown is debounced.
+        assert!(!should_force_network_probe(
+            &env(true, false, &["Office"]),
+            &env(true, false, &["Home"]),
+            t0 + time::Duration::seconds(30),
+            &mut last,
+        ));
+        assert_eq!(last, Some(t0));
+
+        // Wi-Fi-to-Wi-Fi switch after cooldown forces probe even while staying connected.
+        let t1 = t0 + time::Duration::seconds(61);
+        assert!(should_force_network_probe(
+            &env(true, false, &["Office"]),
+            &env(true, false, &["Home"]),
+            t1,
+            &mut last,
+        ));
+        assert_eq!(last, Some(t1));
+
+        // Metered transition after cooldown forces probe even while staying connected.
+        let t2 = t1 + time::Duration::seconds(61);
+        assert!(should_force_network_probe(
+            &env(true, true, &["Home"]),
+            &env(true, false, &["Home"]),
+            t2,
+            &mut last,
+        ));
+        assert_eq!(last, Some(t2));
+
+        // Identical network state does not force probe.
+        let t3 = t2 + time::Duration::seconds(61);
+        assert!(!should_force_network_probe(
+            &env(true, false, &["Home"]),
+            &env(true, false, &["Home"]),
+            t3,
+            &mut last,
+        ));
+
+        // Going offline does not force probe.
+        assert!(!should_force_network_probe(
+            &env(true, false, &["Home"]),
+            &env(false, false, &[]),
+            t3,
+            &mut last,
+        ));
     }
 }

@@ -16,7 +16,7 @@ use kestic_core::backup::{exclude_file_path, write_exclude_file_for_destination}
 use kestic_core::config::ConfigError;
 use kestic_core::model::{
     Backup, BackupId, BackupInput, Destination, DestinationId, ExcludeLintWarning,
-    ExcludePathTestResult, ExcludeRules, NestedSourceConflict, ResticProvider, Run, RunId, RunKind,
+    ExcludePathTestResult, ExcludeRules, NestedSourceConflict, ResticProvider, Run, RunKind,
     RunStatus, Schedule, Source, SourceKind, check_nested_sources_for_candidate,
     evaluate_exclude_path, lint_exclude_rules, literal_exclude_pattern, normalize_folder_rule,
 };
@@ -256,7 +256,7 @@ impl DaemonCore {
     /// Collects everything a run detail needs under the `DaemonCore` lock (no file I/O, no
     /// `restic version`); see [`get_run_detail_unlocked`].
     fn run_detail_snapshot(&self, run_id: &str) -> Result<RunDetailSnapshot, KesticServiceErr> {
-        let id = RunId::parse(run_id).map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
+        let id = super::error::parse_run_id(run_id)?;
         let run = if let Some(active) = self.claims.active_runs.get(&id) {
             active.run.clone()
         } else {
@@ -395,6 +395,28 @@ pub(crate) fn detect_source_unlocked(
         std::path::Path::new(trimmed),
         home.as_deref(),
         inspector.as_ref(),
+    ))
+}
+
+/// Lists mount points strictly below `source_path` using the daemon's `MountInspector` without
+/// holding the core lock, so a hanging mount blocks only this call.
+pub(crate) fn mounts_below_source_unlocked(
+    shared: &Arc<Mutex<DaemonCore>>,
+    source_path: &str,
+    one_file_system: bool,
+) -> Result<Vec<kestic_core::mount::SourceMount>, KesticServiceErr> {
+    let trimmed = source_path.trim();
+    if trimmed.is_empty() {
+        return Ok(Vec::new());
+    }
+    let inspector = Arc::clone(&shared.lock_unpoisoned().mount_inspector);
+    let Ok(info) = inspector.read_mountinfo() else {
+        return Ok(Vec::new());
+    };
+    Ok(kestic_core::mount::mounts_below_source(
+        std::path::Path::new(trimmed),
+        &info,
+        one_file_system,
     ))
 }
 

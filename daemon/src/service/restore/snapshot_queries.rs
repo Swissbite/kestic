@@ -300,16 +300,8 @@ pub(crate) fn start_snapshot_query_async(
     let id = query_id.clone();
     thread::spawn(move || {
         let _run_lease = run_lease;
-        let access = SnapshotListAccess {
-            destination: &dest,
-            resolved: &resolved,
-            kestic_binary: &deps.kestic_binary,
-            secret_store: deps.secret_store.as_ref(),
-            clock: deps.clock.as_ref(),
-            extra_env: &[],
-            runtime_dir: deps.runtime_dir.as_deref(),
-            ssh_config: deps.ssh_config.as_deref(),
-        };
+        let runtime = deps.runtime(&resolved);
+        let access = SnapshotListAccess::from_runtime(&runtime, &dest, &[]);
         let res = match &query.work {
             QueryWork::Ls { snapshot_id, dir } => {
                 execute_ls(&access, snapshot_id, dir, Some(&cancel), limit_bytes)

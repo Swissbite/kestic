@@ -4,28 +4,30 @@
 //! Targeted snapshot deletion (`StartDeleteSnapshotsPreview`, `DeleteSnapshots`) with atomic
 //! preview consumption, exclusive `DestinationClaims`, and `0.18.0`/`0.20.0` safety checks.
 
-use super::backup::previews::{PreviewEntry, PreviewState};
+use super::backup::previews::{
+    CONSUMABLE_PREVIEW_TTL, PreviewEntry, PreviewState, run_consumable_preview,
+};
 use super::backup::runner::{load_dest_secrets, secret_strs};
 use super::destination::availability::{
     DestinationClaimGuard, drain_queued_backups_async, unlockable_stale_lock_count,
 };
 use super::error::{
-    KesticServiceErr, backup_run_error_kind, localized_backup_run_error, run_error_detail,
-    service_error_kind,
+    KesticServiceErr, backup_run_error_kind, localized_backup_run_error, parse_destination_id,
+    run_error_detail,
 };
+use super::maintenance::run_standalone_prune_step;
 use super::restore::runner::start_pending_restores;
-use super::run::supervision::{RunSupervision, SupervisionConfig};
-use super::state::summary::{ActivatedRun, NewActiveRun};
-use super::state::{
-    DaemonCore, ResticDeps, STOPPING, probe_before_run, resolve_restic_recording_probe,
+use super::run::supervision::{
+    RunSupervision, SupervisionConfig, finish_run_with_status, write_run_log_best_effort,
 };
+use super::state::summary::{ActivatedRun, NewActiveRun};
+use super::state::{DaemonCore, ResticDeps, STOPPING, probe_before_run};
 use crate::dbus_api::DeleteSnapshotsPreviewStatusDto;
 use crate::dbus_server::{emit_run_updated, emit_status_changed};
 use crate::i18n::tr;
-use crate::monitors::LogindSleepInhibitor;
 use kestic_core::backup::BackupRunError;
 use kestic_core::destination::preflight_check_with_restic;
-use kestic_core::maintenance::{detect_stale_locks, execute_prune, parse_prune_freed_bytes};
+use kestic_core::maintenance::detect_stale_locks;
 use kestic_core::model::{
     Backup, BackupId, Destination, DestinationId, MaintenanceForget, MaintenanceStats, Run, RunId,
     RunStatus,
@@ -37,7 +39,8 @@ use kestic_core::run::log::kestic_error_line;
 use kestic_core::snapshot::ResticSnapshot;
 use kestic_core::snapshot::delete::{
     DeleteSnapshotsPreview, execute_delete_forget_ids, execute_delete_snapshots_preview,
-    list_destination_snapshots_for_delete, plan_delete_snapshots, validate_delete_snapshot_ids,
+    is_snapshot_missing_error, list_destination_snapshots_for_delete, plan_delete_snapshots,
+    validate_delete_snapshot_ids,
 };
 use kestic_core::snapshot::presence::expected_snapshots;
 use kestic_core::sync::LockUnpoisoned;
@@ -45,10 +48,8 @@ use kestic_i18n::codes::ErrorKind;
 use std::collections::{BTreeMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use time::{Duration, OffsetDateTime};
+use time::OffsetDateTime;
 use zbus::Connection;
-
-const PREVIEW_TTL: Duration = Duration::minutes(10);
 
 /// Stored delete-snapshots preview bound to a destination and sorted snapshot IDs.
 pub(in crate::service) struct DeletePreviewEntry {
@@ -65,17 +66,13 @@ fn parse_snapshot_ids_json(json: &str) -> Result<Vec<String>, KesticServiceErr> 
     validate_delete_snapshot_ids(&raw).map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))
 }
 
-fn parse_dest_id(destination_id: &str) -> Result<DestinationId, KesticServiceErr> {
-    DestinationId::parse(destination_id).map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))
-}
-
 /// Starts an asynchronous `--no-lock` preview for deleting `snapshot_ids_json` on `destination_id`.
 pub(crate) fn start_delete_snapshots_preview_async(
     shared: &Arc<Mutex<DaemonCore>>,
     destination_id: &str,
     snapshot_ids_json: &str,
 ) -> Result<String, KesticServiceErr> {
-    let d_id = parse_dest_id(destination_id)?;
+    let d_id = parse_destination_id(destination_id)?;
     let canonical_ids = parse_snapshot_ids_json(snapshot_ids_json)?;
 
     let (dest, backups, deps, preview_id, cancel) = {
@@ -96,10 +93,11 @@ pub(crate) fn start_delete_snapshots_preview_async(
             .as_str()
             .to_string();
         let now = guard.clock.now_utc();
-        guard
-            .ephemeral
-            .delete_previews
-            .retain(|_, p| !p.consumed && p.completed_at.is_none_or(|t| (now - t) <= PREVIEW_TTL));
+        guard.ephemeral.delete_previews.retain(|_, p| {
+            !p.consumed
+                && p.completed_at
+                    .is_none_or(|t| (now - t) <= CONSUMABLE_PREVIEW_TTL)
+        });
         let (entry, cancel) = PreviewEntry::new_running();
         guard.ephemeral.delete_previews.insert(
             preview_id.clone(),
@@ -117,27 +115,16 @@ pub(crate) fn start_delete_snapshots_preview_async(
     let shared_worker = Arc::clone(shared);
     let preview_id_worker = preview_id.clone();
     thread::spawn(move || {
-        let mut run_lease = ResticBinaryGate::global().read();
-        let outcome = match resolve_restic_recording_probe(&shared_worker, &deps) {
-            Ok(resolved) => {
-                run_lease.bind(&resolved.binary);
-                let runtime = deps.runtime(&resolved);
-                execute_delete_snapshots_preview(
-                    &dest,
-                    &canonical_ids,
-                    &backups,
-                    &runtime,
-                    Some(&cancel),
-                    &[],
-                )
-                .map_err(|err| {
-                    let cancelled =
-                        cancel.is_cancelled() || matches!(err, BackupRunError::Cancelled);
-                    (cancelled, backup_run_error_kind(&err), err.to_string())
-                })
-            }
-            Err(err) => Err((false, service_error_kind(&err), err.to_string())),
-        };
+        let outcome = run_consumable_preview(&shared_worker, &deps, &cancel, |runtime| {
+            execute_delete_snapshots_preview(
+                &dest,
+                &canonical_ids,
+                &backups,
+                runtime,
+                Some(&cancel),
+                &[],
+            )
+        });
         let mut guard = shared_worker.lock_unpoisoned();
         let now = guard.clock.now_utc();
         if let Some(slot) = guard.ephemeral.delete_previews.get_mut(&preview_id_worker) {
@@ -220,7 +207,9 @@ fn validate_preview(
         .get(preview_id)
         .ok_or_else(|| KesticServiceErr::PreviewRequired("unknown preview_id".into()))?;
 
-    let fresh = slot.completed_at.is_some_and(|ts| now - ts <= PREVIEW_TTL);
+    let fresh = slot
+        .completed_at
+        .is_some_and(|ts| now - ts <= CONSUMABLE_PREVIEW_TTL);
     if slot.consumed
         || slot.entry.state != PreviewState::Done
         || &slot.destination_id != d_id
@@ -259,6 +248,7 @@ fn claim_delete_destination(
         ));
     }
     guard.claims.refuse_while_restoring(d_id)?;
+    guard.claims.refuse_while_mounted(d_id)?;
     guard.claims.refuse_while_key_flow(d_id)?;
     guard.refuse_while_meta(&dest)?;
     guard.claims.refuse_while_destination_active(d_id)?;
@@ -284,7 +274,7 @@ pub(crate) fn delete_snapshots_async(
     snapshot_ids_json: &str,
     preview_id: &str,
 ) -> Result<String, KesticServiceErr> {
-    let d_id = parse_dest_id(destination_id)?;
+    let d_id = parse_destination_id(destination_id)?;
     let canonical_ids = parse_snapshot_ids_json(snapshot_ids_json)?;
 
     let mut run_lease = ResticBinaryGate::global().read();
@@ -315,7 +305,7 @@ pub(crate) fn delete_snapshots_async(
             guard.release_claim(&d_id, &mut ctx.claim_guard);
             guard.push_state();
             Err(KesticServiceErr::Internal(STOPPING.to_string()))
-        } else if guard.claims.has_restore_on(&d_id) {
+        } else if guard.claims.has_restore_on(&d_id) || guard.claims.has_active_mount(&d_id) {
             guard.release_claim(&d_id, &mut ctx.claim_guard);
             guard.push_state();
             Err(KesticServiceErr::RestoreRunning(format!(
@@ -430,6 +420,22 @@ struct DeleteOutcome {
     failed: bool,
 }
 
+fn record_delete_err(
+    out: &mut DeleteOutcome,
+    err: &BackupRunError,
+    error_kind: ErrorKind,
+    secret_strs: &[&str],
+    clock: &dyn kestic_core::clock::Clock,
+) {
+    out.last_exit = 1;
+    out.error_kind = Some(error_kind);
+    let msg = redact_secrets(&run_error_detail(err), secret_strs);
+    out.failure_detail = Some(msg.clone());
+    out.combined_logs
+        .push(kestic_error_line(clock.now_utc(), &msg));
+    out.failed = true;
+}
+
 fn run_delete_steps(
     args: &DeleteWorkerArgs,
     runtime: &ResticRuntime<'_>,
@@ -458,31 +464,25 @@ fn run_delete_steps(
     ) {
         Ok(snaps) => snaps,
         Err(err) => {
-            out.last_exit = 1;
-            out.error_kind = Some(backup_run_error_kind(&err));
-            let msg = redact_secrets(&run_error_detail(&err), secret_strs);
-            out.failure_detail = Some(msg.clone());
-            out.combined_logs
-                .push(kestic_error_line(clock.now_utc(), &msg));
-            out.failed = true;
+            record_delete_err(
+                &mut out,
+                &err,
+                backup_run_error_kind(&err),
+                secret_strs,
+                clock,
+            );
             return out;
         }
     };
     let targets = match plan_delete_snapshots(&args.canonical_ids, &snapshots, &args.ctx.backups) {
         Ok((targets, _)) => targets,
         Err(err) => {
-            out.last_exit = 1;
-            let detail = run_error_detail(&err);
-            out.error_kind = Some(if detail.contains("not found on destination") {
+            let kind = if is_snapshot_missing_error(&err) {
                 ErrorKind::SnapshotMissing
             } else {
                 ErrorKind::Unknown
-            });
-            let msg = redact_secrets(&detail, secret_strs);
-            out.failure_detail = Some(msg.clone());
-            out.combined_logs
-                .push(kestic_error_line(clock.now_utc(), &msg));
-            out.failed = true;
+            };
+            record_delete_err(&mut out, &err, kind, secret_strs, clock);
             return out;
         }
     };
@@ -497,13 +497,13 @@ fn run_delete_steps(
     ) {
         Ok(res) => res,
         Err(err) => {
-            out.last_exit = 1;
-            out.error_kind = Some(backup_run_error_kind(&err));
-            let msg = redact_secrets(&run_error_detail(&err), secret_strs);
-            out.failure_detail = Some(msg.clone());
-            out.combined_logs
-                .push(kestic_error_line(clock.now_utc(), &msg));
-            out.failed = true;
+            record_delete_err(
+                &mut out,
+                &err,
+                backup_run_error_kind(&err),
+                secret_strs,
+                clock,
+            );
             return out;
         }
     };
@@ -550,39 +550,25 @@ fn run_delete_steps(
         return out;
     }
 
-    match execute_prune(&args.ctx.dest, runtime, Some(&args.cancel), &[]) {
-        Ok(prune_res) => {
-            run.push_command(prune_res.command_record.clone());
-            out.combined_logs.extend(prune_res.timed_log_lines());
-            out.last_exit = prune_res.exit_code;
-            if prune_res.presentation.kind == ResticFailureKind::AppendOnly {
-                out.failed = true;
-                out.error_kind = Some(ErrorKind::AppendOnly);
-                out.failure_detail = Some(tr(&ErrorKind::AppendOnly.message(None, false)));
-            } else if prune_res.exit_code == 0 {
-                out.stats.pruned = true;
-                out.stats.freed_bytes = parse_prune_freed_bytes(&prune_res.log_lines);
-                out.prune_succeeded_at = Some(clock.now_utc());
-            } else if !args.cancel.is_cancelled() {
-                out.failed = true;
-                out.error_kind = Some(prune_res.presentation.kind.error_kind());
-                out.failure_detail = Some(redact_secrets(
-                    &prune_res.presentation.detail_or_summary(),
-                    secret_strs,
-                ));
-            }
-        }
-        Err(err) => {
-            if !args.cancel.is_cancelled() {
-                out.failed = true;
-                out.last_exit = 1;
-                out.error_kind = Some(backup_run_error_kind(&err));
-                let msg = redact_secrets(&run_error_detail(&err), secret_strs);
-                out.failure_detail = Some(msg.clone());
-                out.combined_logs
-                    .push(kestic_error_line(clock.now_utc(), &msg));
-            }
-        }
+    let prune = run_standalone_prune_step(
+        &args.ctx.dest,
+        runtime,
+        &args.cancel,
+        secret_strs,
+        clock,
+        run,
+        &mut out.combined_logs,
+    );
+    out.last_exit = prune.last_exit;
+    if prune.pruned {
+        out.stats.pruned = true;
+        out.stats.freed_bytes = prune.freed_bytes;
+        out.prune_succeeded_at = prune.prune_succeeded_at;
+    }
+    if prune.failed {
+        out.failed = true;
+        out.error_kind = prune.error_kind;
+        out.failure_detail = prune.failure_detail;
     }
 
     out
@@ -593,11 +579,11 @@ fn execute_delete_worker(mut args: DeleteWorkerArgs) {
     let runtime = args.ctx.deps.runtime(&args.resolved);
     let secrets_owned = load_dest_secrets(dest, args.ctx.deps.secret_store.as_ref());
     let secret_strs = secret_strs(&secrets_owned);
-    let logind_sleep_guard = LogindSleepInhibitor::acquire(&args.ctx.supervision.monitor_bus);
     let mut supervision = RunSupervision::start(&args.ctx.supervision, &dest.name, &args.cancel);
 
     let mut run = args.run.clone();
     let out = run_delete_steps(&args, &runtime, &secret_strs, &mut run);
+    supervision.stop_cancel_watcher();
 
     let interruption = args
         .shared_worker
@@ -628,31 +614,26 @@ fn execute_delete_worker(mut args: DeleteWorkerArgs) {
     let log_path = if out.combined_logs.is_empty() {
         None
     } else {
-        args.shared_worker
-            .lock_unpoisoned()
-            .history
-            .write_redacted_log(run.id(), &out.combined_logs, &secret_strs)
-            .ok()
+        write_run_log_best_effort(
+            &args.shared_worker,
+            run.id(),
+            &out.combined_logs,
+            &secret_strs,
+            "snapshot delete",
+        )
     };
     run.set_log_path(log_path);
     let _ = run.set_maintenance_stats(out.stats.clone());
-    let clock = args.ctx.deps.clock.as_ref();
-    let exit_code = Some(out.last_exit);
-    let _ = match status {
-        RunStatus::Ok => run.finish_ok(clock, exit_code),
-        RunStatus::Warning => run.finish_warning(clock, exit_code, out.error_kind),
-        RunStatus::Error => run.finish_error(clock, exit_code, out.error_kind),
-        RunStatus::Cancelled => run.finish_cancelled(clock, exit_code),
-        RunStatus::Interrupted => {
-            run.finish_interrupted(clock, exit_code, interruption.map(|c| c.reason()))
-        }
-        RunStatus::Pending | RunStatus::Running => Ok(()),
-    };
-
-    if let Some(jv) = supervision.job_view.take() {
-        let jv_code = if status == RunStatus::Ok { 0 } else { 1 };
-        let _ = jv.terminate(jv_code, run.summary_message().unwrap_or(""));
-    }
+    finish_run_with_status(
+        &mut run,
+        args.ctx.deps.clock.as_ref(),
+        status,
+        Some(out.last_exit),
+        out.error_kind,
+        interruption.map(|c| c.reason()),
+        "snapshot delete",
+    );
+    supervision.terminate_job_view(status, run.summary_message().unwrap_or(""));
 
     let (state_dto, notif_settings) = {
         let mut guard = args.shared_worker.lock_unpoisoned();
@@ -692,7 +673,7 @@ fn execute_delete_worker(mut args: DeleteWorkerArgs) {
         (state_dto, notif_settings)
     };
 
-    if let Some(mut inh) = logind_sleep_guard {
+    if let Some(inh) = supervision.logind.as_mut() {
         inh.release();
     }
     if status == RunStatus::Error {

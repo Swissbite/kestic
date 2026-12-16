@@ -8,6 +8,7 @@
 //! every call names `--overwrite` explicitly. This module is the only place that builds the
 //! arguments of `restic restore`.
 
+pub mod mount;
 mod plan;
 pub mod preview;
 pub mod target;

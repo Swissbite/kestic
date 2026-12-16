@@ -84,6 +84,13 @@ pub fn validate_delete_snapshot_ids(ids: &[String]) -> Result<Vec<String>, Backu
     Ok(seen.into_iter().collect())
 }
 
+const SNAPSHOT_NOT_FOUND_SUFFIX: &str = "not found on destination";
+
+/// Returns whether `err` indicates that a targeted snapshot no longer exists on the destination.
+pub fn is_snapshot_missing_error(err: &BackupRunError) -> bool {
+    matches!(err, BackupRunError::InvalidModel(ModelError::InvalidBackup(detail)) if detail.ends_with(SNAPSHOT_NOT_FOUND_SUFFIX))
+}
+
 /// Verifies every ID in `ids` exists in `snapshots`, is not a metadata snapshot, and belongs solely
 /// to one configured backup in `backups`. Also computes per-backup all-snapshots-deleted warnings.
 pub fn plan_delete_snapshots(
@@ -102,7 +109,7 @@ pub fn plan_delete_snapshots(
 
     for id in &canonical {
         let snap = snap_by_id.get(id.as_str()).copied().ok_or_else(|| {
-            ModelError::InvalidBackup(format!("snapshot {id} not found on destination"))
+            ModelError::InvalidBackup(format!("snapshot {id} {SNAPSHOT_NOT_FOUND_SUFFIX}"))
         })?;
         if snap.is_meta() {
             return Err(ModelError::InvalidBackup(format!(

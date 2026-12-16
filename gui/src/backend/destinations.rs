@@ -293,37 +293,68 @@ impl qobject::KesticApp {
     /// Trusts the SFTP host key the last connection test showed (`TrustHostKey`).
     pub(super) fn trust_host_key(self: Pin<&mut Self>, host_key_id: &QString) -> i32 {
         let key = host_key_id.to_string();
-        self.request_daemon(
-            Lane::settings(),
-            move |client| client.trust_host_key(&key),
-            |app, result| {
-                (
-                    app.finish_daemon_action(result, Finish::Plain).is_some(),
-                    String::new(),
-                )
-            },
-        )
+        self.request_daemon_ok(Lane::settings(), Finish::Plain, move |client| {
+            client.trust_host_key(&key)
+        })
     }
 
     /// Replaces the changed SFTP host key in Kestic's known_hosts with the one the last
     /// connection test showed (`ReplaceHostKey`).
     pub(super) fn replace_host_key(self: Pin<&mut Self>, host_key_id: &QString) -> i32 {
         let key = host_key_id.to_string();
-        self.request_daemon(
-            Lane::settings(),
-            move |client| client.replace_host_key(&key),
-            |app, result| {
-                (
-                    app.finish_daemon_action(result, Finish::Plain).is_some(),
-                    String::new(),
-                )
-            },
-        )
+        self.request_daemon_ok(Lane::settings(), Finish::Plain, move |client| {
+            client.replace_host_key(&key)
+        })
     }
 
     pub(super) fn clear_connection_test_error(mut self: Pin<&mut Self>) {
         self.as_mut()
             .set_connection_test_error_kind(QString::default());
+    }
+
+    fn parse_destination_and_secrets(
+        mut self: Pin<&mut Self>,
+        id: Option<&str>,
+        fields_json: &QString,
+        backend_secrets_json: &QString,
+    ) -> Option<(Destination, BackendSecrets)> {
+        let Some(dest) = self
+            .as_mut()
+            .ok_or_show(build_destination(id, &fields_json.to_string()))
+        else {
+            self.as_mut().clear_connection_test_error();
+            return None;
+        };
+        let Some(backend) = self
+            .as_mut()
+            .ok_or_show(BackendSecrets::parse(&backend_secrets_json.to_string()))
+        else {
+            self.as_mut().clear_connection_test_error();
+            return None;
+        };
+        Some((dest, backend))
+    }
+
+    fn finish_destination_mutation<T, E>(
+        mut self: Pin<&mut Self>,
+        result: Result<Result<T, E>, String>,
+        is_sftp: bool,
+    ) -> Option<T>
+    where
+        E: Clone + Into<KesticDbusError>,
+    {
+        let err_code = connection_test_code_from_dbus(&result);
+        let sftp_err = sftp_not_writable_override(&result, is_sftp);
+        let value = self.as_mut().finish_daemon_action(result, Finish::Plain);
+        if value.is_none() {
+            self.as_mut()
+                .set_connection_test_error_kind(QString::from(err_code));
+        }
+        if let Some(msg) = sftp_err {
+            self.as_mut().show_action_error(&msg);
+        }
+        self.as_mut().apply_cached_state();
+        value
     }
 
     pub(super) fn add_destination(
@@ -333,18 +364,10 @@ impl qobject::KesticApp {
         repo_pw: &QString,
         backend_secrets_json: &QString,
     ) -> i32 {
-        let Some(dest) = self
-            .as_mut()
-            .ok_or_show(build_destination(None, &fields_json.to_string()))
+        let Some((dest, backend)) =
+            self.as_mut()
+                .parse_destination_and_secrets(None, fields_json, backend_secrets_json)
         else {
-            self.as_mut().clear_connection_test_error();
-            return 0;
-        };
-        let Some(backend) = self
-            .as_mut()
-            .ok_or_show(BackendSecrets::parse(&backend_secrets_json.to_string()))
-        else {
-            self.as_mut().clear_connection_test_error();
             return 0;
         };
         let (mode, repo_pw) = (mode.to_string(), repo_pw.to_string());
@@ -354,18 +377,8 @@ impl qobject::KesticApp {
         self.request_daemon(
             Lane::slow("add-destination"),
             move |client| client.add_destination(&dest, &mode, &repo_pw, &backend),
-            move |mut app, result| {
-                let err_code = connection_test_code_from_dbus(&result);
-                let sftp_err = sftp_not_writable_override(&result, is_sftp);
-                let id = app.as_mut().finish_daemon_action(result, Finish::Plain);
-                if id.is_none() {
-                    app.as_mut()
-                        .set_connection_test_error_kind(QString::from(err_code));
-                }
-                if let Some(msg) = sftp_err {
-                    app.as_mut().show_action_error(&msg);
-                }
-                app.as_mut().apply_cached_state();
+            move |app, result| {
+                let id = app.finish_destination_mutation(result, is_sftp);
                 (id.is_some(), id.unwrap_or_default())
             },
         )
@@ -378,18 +391,10 @@ impl qobject::KesticApp {
         backend_secrets_json: &QString,
         as_recovery_passphrase: bool,
     ) -> i32 {
-        let Some(dest) = self
-            .as_mut()
-            .ok_or_show(build_destination(None, &fields_json.to_string()))
+        let Some((dest, backend)) =
+            self.as_mut()
+                .parse_destination_and_secrets(None, fields_json, backend_secrets_json)
         else {
-            self.as_mut().clear_connection_test_error();
-            return 0;
-        };
-        let Some(backend) = self
-            .as_mut()
-            .ok_or_show(BackendSecrets::parse(&backend_secrets_json.to_string()))
-        else {
-            self.as_mut().clear_connection_test_error();
             return 0;
         };
         let repo_pw = repo_pw.to_string();
@@ -399,22 +404,9 @@ impl qobject::KesticApp {
             move |client| {
                 client.connect_destination(&dest, &repo_pw, &backend, as_recovery_passphrase)
             },
-            move |mut app, result| {
-                let err_code = connection_test_code_from_dbus(&result);
-                let sftp_err = sftp_not_writable_override(&result, is_sftp);
-                let dto = app.as_mut().finish_daemon_action(result, Finish::Plain);
-                if dto.is_none() {
-                    app.as_mut()
-                        .set_connection_test_error_kind(QString::from(err_code));
-                }
-                if let Some(msg) = sftp_err {
-                    app.as_mut().show_action_error(&msg);
-                }
-                app.as_mut().apply_cached_state();
-                match dto {
-                    Some(res) => (true, json_or(&res, "{}")),
-                    None => (false, String::new()),
-                }
+            move |app, result| match app.finish_destination_mutation(result, is_sftp) {
+                Some(res) => (true, json_or(&res, "{}")),
+                None => (false, String::new()),
             },
         )
     }
@@ -430,13 +422,10 @@ impl qobject::KesticApp {
             key_id.to_string(),
             removal_token.to_string(),
         );
-        self.request_daemon(
+        self.request_daemon_ok(
             Lane::slow(&format!("remove-old-daily-key:{dest_id}")),
+            Finish::Plain,
             move |client| client.remove_old_daily_key(&dest_id, &key_id, &removal_token),
-            |app, result| {
-                let removed = app.finish_daemon_action(result, Finish::Plain).is_some();
-                (removed, String::new())
-            },
         )
     }
 
@@ -445,13 +434,10 @@ impl qobject::KesticApp {
         removal_token: &QString,
     ) -> i32 {
         let removal_token = removal_token.to_string();
-        self.request_daemon(
+        self.request_daemon_ok(
             Lane::slow("dismiss-old-daily-key-offer"),
+            Finish::Plain,
             move |client| client.dismiss_old_daily_key_offer(&removal_token),
-            |app, result| {
-                let dismissed = app.finish_daemon_action(result, Finish::Plain).is_some();
-                (dismissed, String::new())
-            },
         )
     }
 
@@ -466,18 +452,12 @@ impl qobject::KesticApp {
     ) -> i32 {
         // The page adds the revision of its opening to the fields.
         let revision = revision_of_fields(&fields_json.to_string());
-        let Some(dest) = self.as_mut().ok_or_show(build_destination(
-            Some(&id.to_string()),
-            &fields_json.to_string(),
-        )) else {
-            self.as_mut().clear_connection_test_error();
-            return 0;
-        };
-        let Some(backend) = self
-            .as_mut()
-            .ok_or_show(BackendSecrets::parse(&backend_secrets_json.to_string()))
-        else {
-            self.as_mut().clear_connection_test_error();
+        let id_str = id.to_string();
+        let Some((dest, backend)) = self.as_mut().parse_destination_and_secrets(
+            Some(&id_str),
+            fields_json,
+            backend_secrets_json,
+        ) else {
             return 0;
         };
         let (mode, repo_pw) = (mode.to_string(), repo_pw.to_string());
@@ -579,13 +559,7 @@ impl qobject::KesticApp {
         chosen_source: &QString,
     ) -> QString {
         // Without the daemon's state the backup sources are unknown, so we cannot warn reliably.
-        let sources: Option<Vec<PathBuf>> = {
-            let guard = shared_state().lock_unpoisoned();
-            guard
-                .state
-                .as_ref()
-                .map(|state| kit_file_sources(&state.config.backups, &chosen_source.to_string()))
-        };
+        let sources = cached_kit_file_sources(&chosen_source.to_string());
         let reply = save_kit_file_reply(&url.to_string(), &text.to_string(), sources.as_deref());
         QString::from(&reply.to_string())
     }
@@ -600,13 +574,7 @@ impl qobject::KesticApp {
         text: &QString,
         chosen_source: &QString,
     ) -> QString {
-        let sources: Option<Vec<PathBuf>> = {
-            let guard = shared_state().lock_unpoisoned();
-            guard
-                .state
-                .as_ref()
-                .map(|state| kit_file_sources(&state.config.backups, &chosen_source.to_string()))
-        };
+        let sources = cached_kit_file_sources(&chosen_source.to_string());
         let reply = save_kit_to_drive_reply(
             &mount_point.to_string(),
             &drive_name.to_string(),
@@ -870,16 +838,10 @@ impl qobject::KesticApp {
 
     pub(super) fn remove_destination(self: Pin<&mut Self>, dest_id: &QString) -> i32 {
         let dest_id = dest_id.to_string();
-        self.request_daemon(
+        self.request_daemon_ok(
             Lane::slow(&format!("remove-destination:{dest_id}")),
+            Finish::NotifyOnError,
             move |client| client.remove_destination(&dest_id),
-            |app, result| {
-                (
-                    app.finish_daemon_action(result, Finish::NotifyOnError)
-                        .is_some(),
-                    String::new(),
-                )
-            },
         )
     }
 
@@ -922,7 +884,14 @@ fn kit_text(name: &str, kind: &DestinationKind, passphrase: &str) -> String {
         .join("\n")
 }
 
-/// `f` applied to the cached destination `dest_id`, if the window knows it.
+fn cached_kit_file_sources(chosen_source: &str) -> Option<Vec<PathBuf>> {
+    let guard = shared_state().lock_unpoisoned();
+    guard
+        .state
+        .as_ref()
+        .map(|state| kit_file_sources(&state.config.backups, chosen_source))
+}
+
 /// The kit status of `dest` for the kit page and the «Security» row.
 fn kit_status_json(dest: &Destination) -> serde_json::Value {
     let created = dest
@@ -944,6 +913,7 @@ fn kit_status_json(dest: &Destination) -> serde_json::Value {
     })
 }
 
+/// `f` applied to the cached destination `dest_id`, if the window knows it.
 fn with_cached_destination<T>(dest_id: &str, f: impl FnOnce(&Destination) -> T) -> Option<T> {
     let id = DestinationId::parse(dest_id.to_owned()).ok()?;
     let guard = shared_state().lock_unpoisoned();
@@ -992,32 +962,21 @@ fn kit_outcome_detail(err: &KesticDbusError) -> String {
 }
 
 fn kit_activation_outcome(result: Result<KitActivation, String>) -> (&'static str, String, bool) {
-    match result {
-        Ok(KitActivation::Active) => ("active", String::new(), false),
-        Ok(KitActivation::ActiveOldKitKept(err)) => {
-            let locked = matches!(err, KesticDbusError::SecretStoreLocked(_));
-            ("active_old_kit_kept", kit_outcome_detail(&err), locked)
-        }
-        Ok(KitActivation::NotActive(err)) => {
-            let locked = matches!(err, KesticDbusError::SecretStoreLocked(_));
-            ("not_active", kit_outcome_detail(&err), locked)
-        }
-        Ok(KitActivation::PossiblyNotActive(err)) => {
-            let locked = matches!(err, KesticDbusError::SecretStoreLocked(_));
-            ("possibly_not_active", kit_outcome_detail(&err), locked)
-        }
-        Err(_) => ("possibly_not_active", daemon_unavailable_text(), false),
-    }
+    let (status, err) = match result {
+        Ok(KitActivation::Active) => return ("active", String::new(), false),
+        Ok(KitActivation::ActiveOldKitKept(err)) => ("active_old_kit_kept", err),
+        Ok(KitActivation::NotActive(err)) => ("not_active", err),
+        Ok(KitActivation::PossiblyNotActive(err)) => ("possibly_not_active", err),
+        Err(_) => return ("possibly_not_active", daemon_unavailable_text(), false),
+    };
+    let locked = matches!(err, KesticDbusError::SecretStoreLocked(_));
+    (status, kit_outcome_detail(&err), locked)
 }
 
 /// Why a listing of the daemon failed: the message of `kind`, or the daemon's own detail when
 /// the kind is unknown; empty without a failure.
 fn listing_error_text(kind: Option<ErrorKind>, detail: Option<&str>) -> String {
-    match kind {
-        None => String::new(),
-        Some(ErrorKind::Unknown) => detail.unwrap_or_default().to_string(),
-        Some(kind) => tr(&kind.message(None, false)),
-    }
+    crate::status_texts::listing_error_text(kind, detail).unwrap_or_default()
 }
 
 impl qobject::KesticApp {

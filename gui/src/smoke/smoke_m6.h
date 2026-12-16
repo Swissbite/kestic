@@ -332,6 +332,20 @@ void run_m8_s574_snapshots_preview_scene(
     const QString& out_path,
     const QString& lang);
 
+void run_m8_s552_mount_scene(
+    QQuickWindow* w,
+    QObject* backend,
+    const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path,
+    const QString& lang);
+
+void run_m8_s547_cleanup_scene(
+    QQuickWindow* w,
+    QObject* backend,
+    const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path,
+    const QString& lang);
+
 void run_m7_s573_unify_snapshots_scene(
     QQuickWindow* w,
     QObject* backend,
@@ -361,6 +375,13 @@ void run_m7_s579_select_one_scene(
     const QString& lang);
 
 void run_m8_s556_view_last_run_scene(
+    QQuickWindow* w,
+    QObject* backend,
+    const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path,
+    const QString& lang);
+
+void run_m8_s555_unreachable_refresh_scene(
     QQuickWindow* w,
     QObject* backend,
     const std::shared_ptr<QStringList>& warnings,

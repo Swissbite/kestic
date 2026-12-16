@@ -7,7 +7,7 @@
 //! in architecture.md §Code-Struktur name, unit tests sit in `<module>/tests.rs`, and every QML
 //! file imports its own module.
 
-use kestic_test_support::workspace::workspace_root;
+use kestic_test_support::workspace::{files_with_ext, workspace_root};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -211,17 +211,6 @@ fn ac_m6_67_6_c_gui_has_no_path_attribute_and_no_tests_suffix() {
     assert_no_path_attribute_and_no_tests_suffix("gui/src", 50);
 }
 
-fn qml_files(dir: &Path, out: &mut Vec<PathBuf>) {
-    for entry in fs::read_dir(dir).expect("read dir") {
-        let path = entry.expect("dir entry").path();
-        if path.is_dir() {
-            qml_files(&path, out);
-        } else if path.extension().is_some_and(|ext| ext == "qml") {
-            out.push(path);
-        }
-    }
-}
-
 /// Exactly `import net.daester.kestic 1.0`: an import with a prefix (`as K`) would not make the
 /// types visible without that prefix.
 fn imports_own_module(line: &str) -> bool {
@@ -233,8 +222,7 @@ fn imports_own_module(line: &str) -> bool {
 /// the types of the own module without that import only in the file's own folder.
 #[test]
 fn ac_m6_67_5_every_qml_file_imports_the_module() {
-    let mut files = Vec::new();
-    qml_files(&workspace_root().join("gui/src"), &mut files);
+    let files = files_with_ext(&workspace_root().join("gui/src"), "qml");
     assert!(files.len() > 50, "QML files not found");
 
     let missing: Vec<String> = files
@@ -258,8 +246,7 @@ fn ac_m6_67_5_every_qml_file_imports_the_module() {
 fn ac_m6_67_6_d_every_qml_file_lies_in_an_area() {
     let src = workspace_root().join("gui/src");
     let areas = spec_areas("gui/src");
-    let mut files = Vec::new();
-    qml_files(&src, &mut files);
+    let files = files_with_ext(&src, "qml");
     assert!(files.len() > 50, "QML files not found");
 
     let outside: Vec<String> = files

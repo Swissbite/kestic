@@ -13,12 +13,13 @@ use kestic_core::destination::credentials::BackendCredentials;
 use kestic_core::destination::{DestinationSetupMode, setup_destination};
 use kestic_core::diagnostics::JournalReader;
 use kestic_core::model::{
-    Backup, BackupId, Destination, DestinationId, DestinationKind, ResticProvider, RunStatus,
-    Schedule, Source, TimeOfDay,
+    Backup, BackupId, Destination, DestinationId, DestinationKind, ResticProvider, Run,
+    RunConditions, RunStatus, Schedule, Source, TimeOfDay,
 };
 use kestic_core::mount::MountInspector;
 use kestic_core::provider::check_binary_version;
 use kestic_core::restic::ResticRuntime;
+use kestic_core::restore::mount::FuseMountDriver;
 use kestic_core::run::history::{BackupRuntimeState, RunHistory};
 use kestic_core::schedule::scheduler::TimezoneSpec;
 use kestic_core::secrets::{SecretError, SecretKind, SecretStore, SecretValue};
@@ -28,7 +29,6 @@ use kestic_daemon::dbus_api::{
     KesticClient,
 };
 use kestic_daemon::monitors::MonitorBusConfig;
-use kestic_daemon::secrets::SecretServiceStore;
 use kestic_daemon::service::{DaemonOutcome, DaemonRunConfig, run_daemon};
 use kestic_test_support::bus::test_bus_name;
 pub use kestic_test_support::process::KillOnDrop;
@@ -112,6 +112,7 @@ pub struct M3DaemonOpts<'a> {
     /// Secret store of the daemon; defaults to the isolated test keyring.
     pub secret_store: Option<Arc<dyn SecretStore + Send + Sync>>,
     pub mount_inspector: Option<Arc<dyn MountInspector>>,
+    pub mount_driver: Option<Arc<dyn FuseMountDriver>>,
     pub timezone: TimezoneSpec,
     pub enable_monitors: bool,
     pub enable_scheduler: bool,
@@ -154,6 +155,7 @@ impl<'a> M3DaemonOpts<'a> {
             clock,
             secret_store: None,
             mount_inspector: None,
+            mount_driver: None,
             timezone: TimezoneSpec::Named("Europe/Zurich".to_string()),
             enable_monitors: true,
             enable_scheduler: true,
@@ -237,13 +239,17 @@ pub fn spawn_m3_daemon(root: &Path, opts: M3DaemonOpts<'_>) -> M3Daemon {
         config_path: Some(config_path.clone()),
         state_dir: Some(state_dir.clone()),
         suppress_ui_spawn: opts.gui_binary.is_none(),
-        kestic_binary: Some(opts.gui_binary.unwrap_or_else(find_kestic_binary)),
+        kestic_binary: Some(
+            opts.gui_binary
+                .unwrap_or_else(|| super::isolated_kestic_helper(root)),
+        ),
         clock: opts.clock,
         secret_store: Some(
             opts.secret_store
                 .unwrap_or_else(|| Arc::new(super::isolated_secret_store())),
         ),
         mount_inspector: opts.mount_inspector,
+        mount_driver: opts.mount_driver,
         enable_job_view: opts.enable_job_view,
         enable_portal_inhibit: opts.enable_portal_inhibit,
         timezone: opts.timezone,
@@ -506,6 +512,44 @@ where
     })
 }
 
+/// Waits until `run_id` appears in `recent_runs` with a terminal status and returns it.
+pub fn wait_for_run_finished(client: &KesticClient, run_id: &str, timeout: Duration) -> Run {
+    let st = wait_for_state(client, timeout, "run finished", |s| {
+        s.recent_runs
+            .iter()
+            .find(|r| r.id().as_str() == run_id)
+            .is_some_and(|r| !matches!(r.status(), RunStatus::Pending | RunStatus::Running))
+    });
+    st.recent_runs
+        .into_iter()
+        .find(|r| r.id().as_str() == run_id)
+        .expect("run present")
+}
+
+/// Polls `GetRunDetail` until `run_id` reaches a terminal status and returns that status.
+pub fn wait_run_status(client: &KesticClient, run_id: &str, timeout: Duration) -> RunStatus {
+    wait_until_within(timeout, "run finishes", || {
+        client
+            .get_run_detail(run_id)
+            .ok()
+            .is_some_and(|d| !matches!(d.run.status(), RunStatus::Pending | RunStatus::Running))
+    });
+    client
+        .get_run_detail(run_id)
+        .expect("run detail")
+        .run
+        .status()
+}
+
+/// Run conditions with both AC-power and network checks turned off.
+pub fn no_run_conditions() -> RunConditions {
+    RunConditions {
+        require_ac_power: false,
+        require_network: false,
+        ..RunConditions::default()
+    }
+}
+
 pub fn backup_summary<'a>(state: &'a DaemonStateDto, id: &BackupId) -> &'a BackupSummaryDto {
     state
         .backups
@@ -548,7 +592,7 @@ pub fn assert_dbus_error_name(err: &zbus::Error, expected_name: &str) {
 /// probes fail with `LockedOrPromptRequired`; `unlock_interactive` unlocks it. Counts the
 /// availability probes.
 pub struct LockableSecretStore {
-    inner: SecretServiceStore,
+    inner: super::TestSecretStore,
     pub locked: Arc<AtomicBool>,
     pub availability_checks: Arc<AtomicUsize>,
 }

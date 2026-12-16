@@ -63,6 +63,12 @@ void run_m6_smoke_scenario(
         { "m8-s574-snapshots-preview", [](QQuickWindow* w, QObject* b, const auto& warn, const QString& out, const QString& l, qint64) {
             run_m8_s574_snapshots_preview_scene(w, b, warn, out, l);
         } },
+        { "m8-s552-mount", [](QQuickWindow* w, QObject* b, const auto& warn, const QString& out, const QString& l, qint64) {
+            run_m8_s552_mount_scene(w, b, warn, out, l);
+        } },
+        { "m8-s547-cleanup", [](QQuickWindow* w, QObject* b, const auto& warn, const QString& out, const QString& l, qint64) {
+            run_m8_s547_cleanup_scene(w, b, warn, out, l);
+        } },
         { "m7-s573-unify-snapshots", [](QQuickWindow* w, QObject* b, const auto& warn, const QString& out, const QString& l, qint64) {
             run_m7_s573_unify_snapshots_scene(w, b, warn, out, l);
         } },
@@ -77,6 +83,9 @@ void run_m6_smoke_scenario(
         } },
         { "m8-s556-view-last-run", [](QQuickWindow* w, QObject* b, const auto& warn, const QString& out, const QString& l, qint64) {
             run_m8_s556_view_last_run_scene(w, b, warn, out, l);
+        } },
+        { "m8-s555-unreachable-refresh", [](QQuickWindow* w, QObject* b, const auto& warn, const QString& out, const QString& l, qint64) {
+            run_m8_s555_unreachable_refresh_scene(w, b, warn, out, l);
         } },
         { "m6-log-json-dark", [](QQuickWindow* w, QObject*, const auto& warn, const QString& out, const QString& l, qint64) {
             run_m6_log_json_dark_scene(w, warn, out, l);
@@ -97,6 +106,9 @@ void run_m6_smoke_scenario(
             run_layout_scene(w, s, warn, out, l);
         } },
         { "m6-timeline-", [](QQuickWindow* w, const QString& s, const auto& warn, const QString& out, const QString& l) {
+            run_timeline_scene(w, s, warn, out, l);
+        } },
+        { "m6-s64-", [](QQuickWindow* w, const QString& s, const auto& warn, const QString& out, const QString& l) {
             run_timeline_scene(w, s, warn, out, l);
         } },
         { "m6-settings-", [](QQuickWindow* w, const QString& s, const auto& warn, const QString& out, const QString& l) {

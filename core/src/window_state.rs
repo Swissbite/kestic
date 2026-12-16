@@ -4,10 +4,9 @@
 //! The size and position of the main window between starts, kept in
 //! `$XDG_STATE_HOME/kestic/window.toml`.
 
+use crate::atomic_fs::{AtomicWriteOptions, write_atomic};
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::io::Write;
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 /// The window as it was last left: its size and, where the platform lets an application place
@@ -111,28 +110,17 @@ pub fn save_window_geometry(
 
 /// Replaces the state file `path` with `content` in one step (private temp file, then rename).
 pub(crate) fn write_replacing(path: &Path, content: &[u8]) -> std::io::Result<()> {
-    let dir = path
-        .parent()
-        .ok_or_else(|| std::io::Error::other("state file path has no folder"))?;
-    fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(dir)?;
-    let nonce =
-        crate::model::RunId::generate().map_err(|e| std::io::Error::other(e.to_string()))?;
-    let temp = dir.join(format!(".state.{nonce}.tmp"));
-    let written = (|| -> std::io::Result<()> {
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&temp)?;
-        file.write_all(content)?;
-        file.sync_all()?;
-        fs::rename(&temp, path)
-    })();
-    if written.is_err() {
-        let _ = fs::remove_file(&temp);
+    if path.parent().is_none() {
+        return Err(std::io::Error::other("state file path has no folder"));
     }
-    written
+    write_atomic(
+        path,
+        content,
+        AtomicWriteOptions {
+            temp_prefix: "state",
+            file_mode: Some(0o600),
+            dir_mode: Some(0o700),
+            sync_parent_dir: false,
+        },
+    )
 }

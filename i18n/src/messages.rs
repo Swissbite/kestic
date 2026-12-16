@@ -787,6 +787,10 @@ impl ServiceErrorCode {
                 "The password must not start or end with a space or contain control characters (line break, tab).",
             ),
             Self::ReadOnlyDestination => i18n_noop("This destination is read-only."),
+            Self::FuseUnavailable => i18n_noop(
+                "Mounting as a folder is not available. FUSE (fusermount or /dev/fuse) is missing or cannot be used.",
+            ),
+            Self::MountBusy => i18n_noop("The mounted folder is still in use."),
             Self::Internal => i18n_noop("Internal error in the background service."),
             Self::DaemonUnreachable => i18n_noop("Background service unavailable."),
         };

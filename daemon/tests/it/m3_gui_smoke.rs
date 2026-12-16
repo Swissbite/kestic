@@ -17,7 +17,7 @@ use common::revision::UpdateNow;
 
 use common::m3::{
     FakeSetup, M3Rig, StdFakes, backup_summary, connect_local_repo, connect_rest_repo,
-    latest_variant, wait_for_state,
+    latest_variant, no_run_conditions as no_conditions, wait_for_state,
 };
 use common::{find_kestic_binary, run_isolated_test};
 use kestic_core::clock::FakeClock;
@@ -59,6 +59,16 @@ fn run_m3_gui_smoke_with_env(
 }
 
 fn run_m3_gui_smoke_ephemeral(root: &Path, scenario: &str, layout: &str, lang: &str) {
+    run_m3_gui_smoke_ephemeral_with_env(root, scenario, layout, lang, &[]);
+}
+
+fn run_m3_gui_smoke_ephemeral_with_env(
+    root: &Path,
+    scenario: &str,
+    layout: &str,
+    lang: &str,
+    extra_env: &[(&str, &str)],
+) {
     let iso = kestic_test_support::gui::IsolatedEnv::adopt(root);
     let dbus_addr = std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
     kestic_test_support::gui::SmokeContext {
@@ -66,7 +76,7 @@ fn run_m3_gui_smoke_ephemeral(root: &Path, scenario: &str, layout: &str, lang: &
         iso: &iso,
         dbus_addr: &dbus_addr,
     }
-    .run_ephemeral(scenario, layout, lang, &[]);
+    .run_ephemeral_with_env(scenario, layout, lang, &[], extra_env);
 }
 
 /// Notification, StatusNotifierWatcher, UPower and NetworkManager fakes (active network
@@ -92,14 +102,6 @@ fn make_source(root: &Path, name: &str) -> PathBuf {
     fs::create_dir_all(&dir).expect("mkdir source");
     fs::write(dir.join("note.txt"), name.as_bytes()).expect("write source file");
     dir
-}
-
-fn no_conditions() -> RunConditions {
-    RunConditions {
-        require_ac_power: false,
-        require_network: false,
-        ..RunConditions::default()
-    }
 }
 
 fn smoke_artifact(name: &str, layout: &str, lang: &str) -> String {
@@ -173,15 +175,19 @@ fn status_rows_env(root: &Path) -> (M3Rig, StdFakes) {
     (rig, fakes)
 }
 
-/// AC-M3-08-3: ok / waiting / overdue backups with status, reason and next slot.
+/// Consolidated `status_rows_env` suite:
+/// - AC-M3-08-3: ok / waiting / overdue backups with status, reason and next slot. Keeps
+///   `m3-overview-status-wide-en.png` (`packaging/screenshots.tsv`).
+/// - AC-M1-13-8 (b): main menu is identical over a configured overview.
+/// - AC-M6-13-3: Handbook menu and F1 open offline HTML, web fallback, or copy-URL dialog.
 #[test]
-fn m3_08_3_overview_lists_ok_waiting_and_overdue_with_status_reason_and_next_slot() {
+fn m3_08_3_and_m1_13_8_and_m6_13_3_configured_overview_menu_and_handbook() {
     run_isolated_test(
-        "m3_08_3_overview_lists_ok_waiting_and_overdue_with_status_reason_and_next_slot",
+        "m3_08_3_and_m1_13_8_and_m6_13_3_configured_overview_menu_and_handbook",
         "KESTIC_M3_GUI_STATUS_ROWS_INNER",
         |root| {
             let (rig, _fakes) = status_rows_env(root);
-            for (layout, lang) in [("wide", "en"), ("wide", "de"), ("narrow", "en")] {
+            for (layout, lang) in [("wide", "en"), ("wide", "de")] {
                 run_m3_gui_smoke(
                     root,
                     "m3-overview-status-rows",
@@ -190,6 +196,88 @@ fn m3_08_3_overview_lists_ok_waiting_and_overdue_with_status_reason_and_next_slo
                     &smoke_artifact("overview-status", layout, lang),
                 );
             }
+            run_m3_gui_smoke_ephemeral(root, "m3-overview-status-rows", "narrow", "en");
+
+            for lang in ["en", "de"] {
+                run_m3_gui_smoke_ephemeral(root, "m3-main-menu-configured", "wide", lang);
+            }
+
+            let offline_dir = root.join("offline-docs");
+            fs::create_dir_all(offline_dir.join("troubleshooting")).expect("mkdir troubleshooting");
+            fs::create_dir_all(offline_dir.join("guides/custom-certificate"))
+                .expect("mkdir custom-certificate");
+            fs::write(offline_dir.join("index.html"), "<html></html>").expect("write index");
+            fs::write(
+                offline_dir.join("troubleshooting/index.html"),
+                "<html></html>",
+            )
+            .expect("write troubleshooting");
+            fs::write(
+                offline_dir.join("guides/custom-certificate/index.html"),
+                "<html></html>",
+            )
+            .expect("write custom-certificate");
+
+            let offline_str = offline_dir.to_string_lossy().into_owned();
+            let offline_url = format!("file://{offline_str}/index.html");
+            let log_offline = root.join("url-log-offline.txt");
+            let log_offline_str = log_offline.to_string_lossy().into_owned();
+            run_m3_gui_smoke_ephemeral_with_env(
+                root,
+                "m3-handbook-f1",
+                "wide",
+                "en",
+                &[
+                    ("KESTIC_SMOKE_OFFLINE_DOCS_DIR", &offline_str),
+                    ("KESTIC_SMOKE_URL_LOG", &log_offline_str),
+                    ("KESTIC_SMOKE_EXPECTED_URL", &offline_url),
+                ],
+            );
+
+            let missing_dir = root.join("no-offline-docs");
+            let missing_str = missing_dir.to_string_lossy().into_owned();
+            let web_url = "https://swissbite.github.io/kestic/docs/";
+            let log_web = root.join("url-log-web.txt");
+            let log_web_str = log_web.to_string_lossy().into_owned();
+            run_m3_gui_smoke_ephemeral_with_env(
+                root,
+                "m3-handbook-f1",
+                "wide",
+                "de",
+                &[
+                    ("KESTIC_SMOKE_OFFLINE_DOCS_DIR", &missing_str),
+                    ("KESTIC_SMOKE_URL_LOG", &log_web_str),
+                    ("KESTIC_SMOKE_EXPECTED_URL", web_url),
+                ],
+            );
+
+            for (layout, lang, persistent) in [
+                ("wide", "en", true),
+                ("wide", "de", false),
+                ("narrow", "en", false),
+            ] {
+                let log_fail = root.join(format!("url-log-fail-{layout}-{lang}.txt"));
+                let log_fail_str = log_fail.to_string_lossy().into_owned();
+                let env = [
+                    ("KESTIC_SMOKE_OFFLINE_DOCS_DIR", missing_str.as_str()),
+                    ("KESTIC_SMOKE_URL_LOG", log_fail_str.as_str()),
+                    ("KESTIC_SMOKE_EXPECTED_URL", web_url),
+                    ("KESTIC_SMOKE_URL_FAIL", "1"),
+                ];
+                if persistent {
+                    run_m3_gui_smoke_with_env(
+                        root,
+                        "m3-handbook-f1",
+                        layout,
+                        lang,
+                        &smoke_artifact("handbook-url-dialog", layout, lang),
+                        &env,
+                    );
+                } else {
+                    run_m3_gui_smoke_ephemeral_with_env(root, "m3-handbook-f1", layout, lang, &env);
+                }
+            }
+
             rig.daemon.stop();
         },
     );
@@ -338,46 +426,29 @@ fn pause_all_fixture(root: &Path) -> PauseAllFixture {
     }
 }
 
-/// AC-M3-14-4 (global): pause menu with four choices, localized pause line and resume button
-/// (checked by the `m3-overview-pause` scenario).
+/// Consolidated `pause_all_fixture` suite:
+/// - AC-M3-08-6 (b): «Back Up All Now» starts only the startable backup and names skipped ones.
+/// - AC-M3-14-4 (global): pause menu with four choices, localized pause line and resume button.
 #[test]
-fn m3_14_4_global_pause_menu_pause_line_and_resume_button() {
+fn m3_08_6_and_m3_14_4_back_up_all_and_global_pause() {
     run_isolated_test(
-        "m3_14_4_global_pause_menu_pause_line_and_resume_button",
+        "m3_08_6_and_m3_14_4_back_up_all_and_global_pause",
         "KESTIC_M3_GUI_PAUSE_ALL_INNER",
         |root| {
             let fixture = pause_all_fixture(root);
-            for lang in ["en", "de"] {
-                run_m3_gui_smoke(
-                    root,
-                    "m3-overview-pause",
-                    "wide",
-                    lang,
-                    &smoke_artifact("overview-pause", "wide", lang),
-                );
-            }
-            fixture.rig.daemon.stop();
-        },
-    );
-}
-
-/// AC-M3-08-6 (b): «Back Up All Now» starts only the startable backup and names the skipped ones.
-#[test]
-fn m3_08_6_back_up_all_skips_error_and_unavailable_backups() {
-    run_isolated_test(
-        "m3_08_6_back_up_all_skips_error_and_unavailable_backups",
-        "KESTIC_M3_GUI_START_ALL_INNER",
-        |root| {
-            let fixture = pause_all_fixture(root);
             let client = &fixture.rig.daemon.client;
-            for lang in ["en", "de"] {
-                run_m3_gui_smoke(
-                    root,
-                    "m3-overview-start-all",
-                    "wide",
-                    lang,
-                    &smoke_artifact("overview-start-all", "wide", lang),
-                );
+            for (lang, persistent) in [("en", true), ("de", false)] {
+                if persistent {
+                    run_m3_gui_smoke(
+                        root,
+                        "m3-overview-start-all",
+                        "wide",
+                        lang,
+                        &smoke_artifact("overview-start-all", "wide", lang),
+                    );
+                } else {
+                    run_m3_gui_smoke_ephemeral(root, "m3-overview-start-all", "wide", lang);
+                }
                 // (a) only the third backup (`Documents`) was started, the skipped ones were not.
                 let state = wait_for_state(client, Duration::from_secs(20), "idle", |s| {
                     backup_summary(s, &fixture.docs_id).active_run.is_none()
@@ -393,6 +464,14 @@ fn m3_08_6_back_up_all_skips_error_and_unavailable_backups() {
                     "(a) the permanent-error backup must not start a new run"
                 );
             }
+            run_m3_gui_smoke(
+                root,
+                "m3-overview-pause",
+                "wide",
+                "en",
+                &smoke_artifact("overview-pause", "wide", "en"),
+            );
+            run_m3_gui_smoke_ephemeral(root, "m3-overview-pause", "wide", "de");
             fixture.rig.daemon.stop();
         },
     );
@@ -657,23 +736,42 @@ fn m3_14_3_6_9_conditions_editor_suite() {
     );
 }
 
-/// AC-M3-14-4 (per backup) and AC-M3-14-6 (pause menu operated by keyboard only).
+/// Consolidated `editor_env` behavioral/a11y suite on one shared `editor_env`:
+/// - AC-M3-14-4 / AC-M3-14-6: backup pause menu offers four choices and works by keyboard.
+/// - Finding 2.3: singular list headers (`1 Backup`, `1 Destination`) and remove hint.
+/// - Settings dialog: monitoring and notification controls persist.
+/// - Editor guard: covers pages above the editor and window close (`[Save]` persists excludes).
+/// - AC-M0-11-8: Ctrl+Shift+B in backup detail starts «Back Up Now» (overview starts nothing).
 #[test]
-fn m3_14_4_14_6_backup_pause_menu_offers_four_choices_and_works_by_keyboard() {
+fn m3_editor_env_menu_settings_guard_and_shortcut_suite() {
     run_isolated_test(
-        "m3_14_4_14_6_backup_pause_menu_offers_four_choices_and_works_by_keyboard",
+        "m3_editor_env_menu_settings_guard_and_shortcut_suite",
         "KESTIC_M3_GUI_PAUSE_MENU_INNER",
         |root| {
-            let (rig, _fakes, _dest, _id) = editor_env(root);
+            let (rig, _fakes, _dest, id) = editor_env(root);
+
             for lang in ["en", "de"] {
-                run_m3_gui_smoke(
+                run_m3_gui_smoke_ephemeral(root, "m3-pause-menu-keyboard", "wide", lang);
+                run_m3_gui_smoke_ephemeral(
                     root,
-                    "m3-pause-menu-keyboard",
+                    "m3-singular-counts-and-remove-hint",
                     "wide",
                     lang,
-                    &smoke_artifact("pause-menu", "wide", lang),
                 );
             }
+
+            run_m3_gui_smoke_ephemeral(root, "m3-settings-monitoring", "wide", "en");
+            let saved = load_config(&rig.daemon.config_path).expect("load config");
+            assert_eq!(saved.default_overdue_threshold, 4);
+            assert!(!saved.notifications.on_overdue);
+
+            run_m3_gui_smoke_ephemeral(root, "m3-editor-guard-paths", "wide", "en");
+            assert!(
+                saved_backup(&rig, &id).excludes.exclude_caches,
+                "(b) [Save] in the prompt persisted the edited exclude rules"
+            );
+
+            run_m3_gui_smoke_ephemeral(root, "m3-backup-now-shortcut", "wide", "en");
             rig.daemon.stop();
         },
     );
@@ -732,58 +830,7 @@ fn m3_14_5_14_6_05_7_maintenance_editor_suite() {
                 .client
                 .update_destination_maintenance(&dest.id.to_string(), &Default::default())
                 .expect("reset maintenance");
-            run_m3_gui_smoke(
-                root,
-                "m3-maintenance-editor-prune-confirm",
-                "wide",
-                "de",
-                &smoke_artifact("prune-confirm", "wide", "de"),
-            );
-            rig.daemon.stop();
-        },
-    );
-}
-
-/// Settings dialog: monitoring and notification controls persist.
-#[test]
-fn m3_settings_monitoring_and_notification_controls_persist() {
-    run_isolated_test(
-        "m3_settings_monitoring_and_notification_controls_persist",
-        "KESTIC_M3_GUI_SETTINGS_INNER",
-        |root| {
-            let (rig, _fakes, _dest, _id) = editor_env(root);
-            run_m3_gui_smoke(
-                root,
-                "m3-settings-monitoring",
-                "wide",
-                "en",
-                &smoke_artifact("settings", "wide", "en"),
-            );
-            let saved = load_config(&rig.daemon.config_path).expect("load config");
-            assert_eq!(saved.default_overdue_threshold, 4);
-            assert!(!saved.notifications.on_overdue);
-            rig.daemon.stop();
-        },
-    );
-}
-
-/// AC-M0-11-8: Ctrl+Shift+B in the backup detail page starts "Back Up Now" for the shown
-/// backup, and the action shows the shortcut (a real key press in the product window). On the
-/// overview, where no backup is open, it starts nothing.
-#[test]
-fn ac_m0_11_8_ctrl_shift_b_starts_back_up_now_in_the_detail_page() {
-    run_isolated_test(
-        "ac_m0_11_8_ctrl_shift_b_starts_back_up_now_in_the_detail_page",
-        "KESTIC_M3_GUI_BACKUP_NOW_SHORTCUT_INNER",
-        |root| {
-            let (rig, _fakes, _dest, _id) = editor_env(root);
-            run_m3_gui_smoke(
-                root,
-                "m3-backup-now-shortcut",
-                "wide",
-                "en",
-                &smoke_artifact("backup-now-shortcut", "wide", "en"),
-            );
+            run_m3_gui_smoke_ephemeral(root, "m3-maintenance-editor-prune-confirm", "wide", "de");
             rig.daemon.stop();
         },
     );
@@ -871,32 +918,6 @@ fn every_page_shows_simple_texts_in_the_gui_language() {
     );
 }
 
-/// Leaving a dirty editor asks first on every path: (a) the breadcrumb while the exclude-rule
-/// preview sits on top of the editor, (b) [Save] in that prompt saves the editor below the
-/// preview, (c) closing the window.
-#[test]
-fn m3_editor_guard_covers_pages_above_the_editor_and_window_close() {
-    run_isolated_test(
-        "m3_editor_guard_covers_pages_above_the_editor_and_window_close",
-        "KESTIC_M3_GUI_EDITOR_GUARD_INNER",
-        |root| {
-            let (rig, _fakes, _dest, id) = editor_env(root);
-            run_m3_gui_smoke(
-                root,
-                "m3-editor-guard-paths",
-                "wide",
-                "en",
-                &smoke_artifact("editor-guard-paths", "wide", "en"),
-            );
-            assert!(
-                saved_backup(&rig, &id).excludes.exclude_caches,
-                "(b) [Save] in the prompt persisted the edited exclude rules"
-            );
-            rig.daemon.stop();
-        },
-    );
-}
-
 /// AC-M3-05-9: the run detail page of a maintenance run shows (a) the title «Maintenance on …»,
 /// (b) the status line «Cleaned up and verified · …», (c) the destination below it, and in the
 /// «Result» tab (d) the removed snapshots per backup, (e) the freed space and (f) the check
@@ -960,31 +981,6 @@ fn ac_m3_05_9_maintenance_run_detail_shows_steps_freed_space_and_check_result() 
     );
 }
 
-/// With one backup on one destination the list headers use the
-/// singular («1 Backup», «1 Destination» / «1 Ziel»), and the hint why the destination cannot
-/// be removed is the tooltip of the disabled «Remove Destination…» action and, since AC-M6-43-4,
-/// also a line in the page body. The C++ scenario checks each text in English and German.
-#[test]
-fn finding2_3_singular_list_headers_and_remove_hint_only_on_the_action() {
-    run_isolated_test(
-        "finding2_3_singular_list_headers_and_remove_hint_only_on_the_action",
-        "KESTIC_FINDING2_3_INNER",
-        |root| {
-            let (rig, _fakes, _dest, _id) = editor_env(root);
-            for lang in ["en", "de"] {
-                run_m3_gui_smoke(
-                    root,
-                    "m3-singular-counts-and-remove-hint",
-                    "wide",
-                    lang,
-                    &smoke_artifact("singular-counts-remove-hint", "wide", lang),
-                );
-            }
-            rig.daemon.stop();
-        },
-    );
-}
-
 /// The destination detail page shows «Maintenance running» while a scheduled maintenance run is
 /// active (its `prune` is held) and resets it after the run has ended, without any action in the
 /// GUI.
@@ -1026,12 +1022,11 @@ fn finding4_destination_page_resets_maintenance_running_after_the_run() {
                 });
                 // Ends the helper thread also when the scene fails before writing the marker.
                 let _end_helper = SetOnDrop(&scene_ended);
-                run_m3_gui_smoke_with_env(
+                run_m3_gui_smoke_ephemeral_with_env(
                     root,
                     "m3-maintenance-status-reset",
                     "wide",
                     "en",
-                    &smoke_artifact("maintenance-status-reset", "wide", "en"),
                     &[("KESTIC_SMOKE_MARKER", marker.to_str().expect("utf-8 path"))],
                 );
             });
@@ -1098,30 +1093,6 @@ fn ac_m1_13_8_main_menu_button_works_with_mouse_and_keyboard() {
     );
 }
 
-/// AC-M1-13-8 (b): the menu is static. Over an overview with three backups (ok, waiting,
-/// overdue) it holds exactly the same four entries as over the welcome screen. Screenshots of the
-/// open menu in English and German.
-#[test]
-fn ac_m1_13_8_main_menu_is_the_same_over_a_configured_overview() {
-    run_isolated_test(
-        "ac_m1_13_8_main_menu_is_the_same_over_a_configured_overview",
-        "KESTIC_M1_MAIN_MENU_CONFIGURED_INNER",
-        |root| {
-            let (rig, _fakes) = status_rows_env(root);
-            for lang in ["en", "de"] {
-                run_m3_gui_smoke(
-                    root,
-                    "m3-main-menu-configured",
-                    "wide",
-                    lang,
-                    &smoke_artifact("main-menu-configured", "wide", lang),
-                );
-            }
-            rig.daemon.stop();
-        },
-    );
-}
-
 /// AC-M1-13-9: «About Kestic» with a background service of another build shows (a) the hint
 /// to reopen Kestic, (b) a clean commit as a link to its GitHub page and (c) a `-dirty` commit
 /// as text without a link. Started from the tray (`--show-about`), (d) the About window opens and
@@ -1135,12 +1106,11 @@ fn ac_m1_13_9_about_page_links_commits_and_flags_another_build() {
         |root| {
             let (rig, _fakes) = empty_env(root);
             for lang in ["en", "de"] {
-                run_m3_gui_smoke_with_env(
+                run_m3_gui_smoke_ephemeral_with_env(
                     root,
                     "m3-about-builds-differ",
                     "wide",
                     lang,
-                    &smoke_artifact("about-builds-differ", "wide", lang),
                     &build_env(),
                 );
             }
@@ -1307,91 +1277,6 @@ fn load_destination(
         .destination(id)
         .cloned()
         .expect("destination")
-}
-
-/// AC-M6-13-3: (a) Main Menu «Handbook» and F1 open bundled offline HTML when installed, falling
-/// back to `https://swissbite.github.io/kestic/docs/` when absent; (b) F1 works identically on
-/// every tab, settings window, and wizard; (c) without a browser, Kestic shows the URL to copy.
-#[test]
-fn ac_m6_13_3_handbook_menu_and_f1_open_url_or_show_copy_dialog() {
-    run_isolated_test(
-        "ac_m6_13_3_handbook_menu_and_f1_open_url_or_show_copy_dialog",
-        "KESTIC_M6_13_3_HANDBOOK_INNER",
-        |root| {
-            let (rig, _fakes) = status_rows_env(root);
-
-            let offline_dir = root.join("offline-docs");
-            fs::create_dir_all(offline_dir.join("troubleshooting")).expect("mkdir troubleshooting");
-            fs::create_dir_all(offline_dir.join("guides/custom-certificate"))
-                .expect("mkdir custom-certificate");
-            fs::write(offline_dir.join("index.html"), "<html></html>").expect("write index");
-            fs::write(
-                offline_dir.join("troubleshooting/index.html"),
-                "<html></html>",
-            )
-            .expect("write troubleshooting");
-            fs::write(
-                offline_dir.join("guides/custom-certificate/index.html"),
-                "<html></html>",
-            )
-            .expect("write custom-certificate");
-
-            let offline_str = offline_dir.to_string_lossy().into_owned();
-            let offline_url = format!("file://{offline_str}/index.html");
-            let log_offline = root.join("url-log-offline.txt");
-            let log_offline_str = log_offline.to_string_lossy().into_owned();
-            run_m3_gui_smoke_with_env(
-                root,
-                "m3-handbook-f1",
-                "wide",
-                "en",
-                &smoke_artifact("handbook-offline", "wide", "en"),
-                &[
-                    ("KESTIC_SMOKE_OFFLINE_DOCS_DIR", &offline_str),
-                    ("KESTIC_SMOKE_URL_LOG", &log_offline_str),
-                    ("KESTIC_SMOKE_EXPECTED_URL", &offline_url),
-                ],
-            );
-
-            let missing_dir = root.join("no-offline-docs");
-            let missing_str = missing_dir.to_string_lossy().into_owned();
-            let web_url = "https://swissbite.github.io/kestic/docs/";
-            let log_web = root.join("url-log-web.txt");
-            let log_web_str = log_web.to_string_lossy().into_owned();
-            run_m3_gui_smoke_with_env(
-                root,
-                "m3-handbook-f1",
-                "wide",
-                "de",
-                &smoke_artifact("handbook-web", "wide", "de"),
-                &[
-                    ("KESTIC_SMOKE_OFFLINE_DOCS_DIR", &missing_str),
-                    ("KESTIC_SMOKE_URL_LOG", &log_web_str),
-                    ("KESTIC_SMOKE_EXPECTED_URL", web_url),
-                ],
-            );
-
-            for (layout, lang) in [("wide", "en"), ("wide", "de"), ("narrow", "en")] {
-                let log_fail = root.join(format!("url-log-fail-{layout}-{lang}.txt"));
-                let log_fail_str = log_fail.to_string_lossy().into_owned();
-                run_m3_gui_smoke_with_env(
-                    root,
-                    "m3-handbook-f1",
-                    layout,
-                    lang,
-                    &smoke_artifact("handbook-url-dialog", layout, lang),
-                    &[
-                        ("KESTIC_SMOKE_OFFLINE_DOCS_DIR", &missing_str),
-                        ("KESTIC_SMOKE_URL_LOG", &log_fail_str),
-                        ("KESTIC_SMOKE_EXPECTED_URL", web_url),
-                        ("KESTIC_SMOKE_URL_FAIL", "1"),
-                    ],
-                );
-            }
-
-            rig.daemon.stop();
-        },
-    );
 }
 
 /// AC-M6-13-5 (c): Error banners on RunDetailPage and BackupDetailPage (Error + Exit 3 Warning,

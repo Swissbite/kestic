@@ -133,10 +133,6 @@ EditorPage {
         lintAnswer.track(appBackend.lintExcludes(currentExcludesJson()));
     }
 
-    function addExcludeFolder(rawPath) {
-        addExcludeFolders([rawPath]);
-    }
-
     function addExcludeFolders(paths) {
         if (!paths || paths.length === 0) return;
         var merged = rootWindow.parseJsonOr(
@@ -418,6 +414,18 @@ EditorPage {
                     }
                 }
             }
+        }
+
+        Controls.Label {
+            id: excludesFutureOnlyHint
+            objectName: "excludesFutureOnlyHint"
+            Layout.fillWidth: true
+            Layout.preferredWidth: 0
+            Layout.maximumWidth: parent.width
+            font: Kirigami.Theme.smallFont
+            wrapMode: Text.WordWrap
+            opacity: 0.75
+            text: i18n("Changes apply to future backups only. Existing snapshots do not change.")
         }
 
         // Section: Templates

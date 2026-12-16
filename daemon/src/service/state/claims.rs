@@ -25,6 +25,8 @@ pub(in crate::service) struct DestinationClaims {
     pub(in crate::service) scheduled_dispatch: HashMap<DestinationId, Option<BackupId>>,
     pub(in crate::service) meta_dispatching: HashSet<DestinationId>,
     pub(in crate::service) restore_claims: HashMap<RunId, RestoreClaim>,
+    pub(in crate::service) mounted_destinations: HashSet<DestinationId>,
+    pub(in crate::service) mounting_destinations: HashSet<DestinationId>,
     pub(in crate::service) sftp_setups: SftpSetups,
 }
 
@@ -94,11 +96,26 @@ impl DestinationClaims {
             })
     }
 
-    /// Whether any run, claim, meta, or restore currently uses `dest_id`.
+    /// Whether a FUSE mount is active or starting on `dest_id`.
+    pub(in crate::service) fn has_active_mount(&self, dest_id: &DestinationId) -> bool {
+        self.mounted_destinations.contains(dest_id) || self.mounting_destinations.contains(dest_id)
+    }
+
+    /// Whether a conflicting mount, exclusive run, key flow, meta operation, or preflight claim
+    /// currently prevents starting a new FUSE mount on `dest_id`.
+    pub(in crate::service) fn is_busy_for_mount(&self, dest_id: &DestinationId) -> bool {
+        self.has_active_mount(dest_id)
+            || self.has_exclusive_run(dest_id)
+            || self.has_active_meta(dest_id)
+            || self.claiming_destinations.contains(dest_id)
+    }
+
+    /// Whether any run, claim, meta, restore, or mount currently uses `dest_id`.
     pub(in crate::service) fn destination_in_use(&self, dest_id: &DestinationId) -> bool {
         self.is_destination_busy(dest_id)
             || self.has_active_meta(dest_id)
             || self.has_restore_on(dest_id)
+            || self.has_active_mount(dest_id)
     }
 
     /// Whether any active run, preflight claim, metadata dispatch/recheck, restore claim,
@@ -119,7 +136,10 @@ impl DestinationClaims {
         run_id: &RunId,
         dest_id: &DestinationId,
     ) -> bool {
-        if self.has_active_restore(dest_id) || self.has_active_meta(dest_id) {
+        if self.has_active_restore(dest_id)
+            || self.has_active_meta(dest_id)
+            || self.has_active_mount(dest_id)
+        {
             return false;
         }
         if let Some(entry) = self.active_runs.get_mut(run_id) {
@@ -143,6 +163,7 @@ impl DestinationClaims {
             || self.claiming_destinations.contains(dest_id)
             || self.scheduled_dispatch.contains_key(dest_id)
             || self.key_flow_destinations.contains(dest_id)
+            || self.has_active_mount(dest_id)
             || stopping
         {
             return false;
@@ -198,7 +219,9 @@ impl DestinationClaims {
 
     /// Whether any active run or destination claim is still in flight (shutdown wait check).
     pub(in crate::service) fn has_in_flight_runs_or_claims(&self) -> bool {
-        !self.active_runs.is_empty() || !self.claiming_destinations.is_empty()
+        !self.active_runs.is_empty()
+            || !self.claiming_destinations.is_empty()
+            || !self.mounting_destinations.is_empty()
     }
 
     /// Whether any run, claim, key flow, metadata dispatch, restore, scheduled dispatch, or
@@ -211,6 +234,8 @@ impl DestinationClaims {
             || !self.restore_claims.is_empty()
             || !self.scheduled_dispatch.is_empty()
             || !self.connecting_dest_ids.is_empty()
+            || !self.mounted_destinations.is_empty()
+            || !self.mounting_destinations.is_empty()
     }
 
     /// Refuses while a restore on `dest_id` starts, waits, or runs.
@@ -221,6 +246,19 @@ impl DestinationClaims {
         if self.has_restore_on(dest_id) {
             return Err(KesticServiceErr::RestoreRunning(format!(
                 "a restore from destination {dest_id} runs or waits"
+            )));
+        }
+        Ok(())
+    }
+
+    /// Refuses exclusive operations while `dest_id` is mounted or mounting via FUSE.
+    pub(in crate::service) fn refuse_while_mounted(
+        &self,
+        dest_id: &DestinationId,
+    ) -> Result<(), KesticServiceErr> {
+        if self.has_active_mount(dest_id) {
+            return Err(KesticServiceErr::AlreadyRunning(format!(
+                "destination {dest_id} is currently mounted as a folder"
             )));
         }
         Ok(())

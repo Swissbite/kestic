@@ -22,8 +22,9 @@ use kestic_core::model::{
 };
 use kestic_core::mount::current_home_dir;
 use kestic_core::retention::form::RetentionForm;
+use kestic_core::retention::hourly_rule_meets_slower_schedule_draft;
 use kestic_core::retention::timeline::{example_timeline_for_schedule, preview_timeline};
-use kestic_core::schedule::form::ScheduleForm;
+use kestic_core::schedule::form::{ScheduleDraft, ScheduleForm};
 use kestic_core::schedule::scheduler::TimezoneSpec;
 use kestic_core::sync::LockUnpoisoned;
 use kestic_i18n::codes::ServiceErrorCode;
@@ -57,6 +58,15 @@ fn threshold(value: i32) -> u32 {
     u32::try_from(value).unwrap_or(0)
 }
 
+fn hourly_hint_applies(policy_json: &str, schedule_json: &str) -> bool {
+    let policy: RetentionPolicy =
+        serde_json::from_str(policy_json).unwrap_or_else(|_| RetentionPolicy::empty());
+    let Ok(schedule) = serde_json::from_str::<ScheduleDraft>(schedule_json) else {
+        return false;
+    };
+    hourly_rule_meets_slower_schedule_draft(&policy, &schedule)
+}
+
 impl qobject::KesticApp {
     /// Why `core` refuses an entered password (whitespace at its edges, control character, or
     /// exceeding 1024 bytes), in the GUI language; empty when it is accepted.
@@ -81,6 +91,16 @@ impl qobject::KesticApp {
             Some(form) => to_qml(&form.state(&saved_policy(saved_json))),
             None => QString::from("{}"),
         }
+    }
+
+    /// Whether `policy_json` configures an hourly retention rule while `schedule_json` runs less
+    /// often than once per hour.
+    pub(super) fn hourly_rule_meets_slower_schedule(
+        &self,
+        policy_json: &QString,
+        schedule_json: &QString,
+    ) -> bool {
+        hourly_hint_applies(&policy_json.to_string(), &schedule_json.to_string())
     }
 
     /// The timeline of the rules `policy_json` on `schedule_json` over two years, as the
@@ -308,4 +328,31 @@ fn prune_preview_text(summary: Option<PrunePreviewSummary>) -> String {
         parts.push(i18n("The preview reported no data to remove.").to_string());
     }
     parts.join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::hourly_hint_applies;
+
+    #[test]
+    fn hourly_hint_json_edge_cases() {
+        assert!(!hourly_hint_applies("", ""));
+        assert!(!hourly_hint_applies(
+            "{bad",
+            r#"{"kind":"daily","hour":12,"minute":0}"#
+        ));
+        assert!(!hourly_hint_applies(r#"{"keep_hourly":24}"#, "{bad"));
+        assert!(hourly_hint_applies(
+            r#"{"keep_within_hourly":"48h"}"#,
+            r#"{"kind":"daily","hour":12,"minute":0}"#
+        ));
+        assert!(hourly_hint_applies(
+            r#"{"keep_hourly":"unlimited"}"#,
+            r#"{"kind":"weekly","weekday":7,"hour":12,"minute":0}"#
+        ));
+        assert!(!hourly_hint_applies(
+            r#"{"keep_hourly":"unlimited"}"#,
+            r#"{"kind":"every_n_hours","interval_hours":1}"#
+        ));
+    }
 }

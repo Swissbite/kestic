@@ -8,9 +8,8 @@
 //! for JobView without polling, and daemon/core error handling never matches translated summary
 //! strings.
 
-use kestic_test_support::workspace::workspace_root;
+use kestic_test_support::workspace::{files_with_ext, workspace_root};
 use std::fs;
-use std::path::Path;
 
 fn read(rel: &str) -> String {
     fs::read_to_string(workspace_root().join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"))
@@ -18,22 +17,13 @@ fn read(rel: &str) -> String {
 
 /// The files below `rel` with extension `ext`, as (path, text).
 fn files(rel: &str, ext: &str) -> Vec<(String, String)> {
-    fn walk(dir: &Path, ext: &str, out: &mut Vec<(String, String)>) {
-        for entry in fs::read_dir(dir).unwrap_or_else(|e| panic!("read_dir {}: {e}", dir.display()))
-        {
-            let path = entry.expect("dir entry").path();
-            if path.is_dir() {
-                walk(&path, ext, out);
-            } else if path.extension().is_some_and(|x| x == ext) {
-                let text = fs::read_to_string(&path).expect("read source");
-                out.push((path.to_string_lossy().into_owned(), text));
-            }
-        }
-    }
-    let mut out = Vec::new();
-    walk(&workspace_root().join(rel), ext, &mut out);
-    out.sort();
-    out
+    files_with_ext(&workspace_root().join(rel), ext)
+        .into_iter()
+        .map(|path| {
+            let text = fs::read_to_string(&path).expect("read source");
+            (path.to_string_lossy().into_owned(), text)
+        })
+        .collect()
 }
 
 /// Whether `text` contains `word` with no identifier character on either side.

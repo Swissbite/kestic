@@ -147,13 +147,7 @@ fn m2_gui_smoke_excludes_simple_expert_and_lint_wide_narrow_en_de() {
     save_config(&iso.config_path(), &initial_cfg).expect("reset config for narrow/de");
     {
         let _daemon = fx.daemon("de");
-        ctx.run(
-            "m2-excludes-simple-expert-lint",
-            "narrow",
-            "de",
-            "target/smoke-artifacts/m2-excludes-narrow-de.png",
-            &[],
-        );
+        ctx.run_ephemeral("m2-excludes-simple-expert-lint", "narrow", "de", &[]);
     }
     assert_persisted_excludes("narrow/de");
 }
@@ -175,6 +169,7 @@ fn m2_gui_smoke_dry_run_preview_real_restic() {
         restic_provider: ResticProvider::Custom {
             path: restic.clone(),
         },
+        expert_mode: true,
         destinations: vec![dest],
         backups: vec![backup],
         ..AppConfig::default()
@@ -201,6 +196,8 @@ fn m2_gui_smoke_dry_run_preview_real_restic() {
         0,
         "dry-run preview must NOT create any real restic snapshot"
     );
+
+    fx.ctx().run_ephemeral("m2-keyboard-nav", "wide", "en", &[]);
 }
 
 /// The retention editor with the preview before saving.
@@ -298,13 +295,7 @@ fn m2_gui_smoke_retention_editor_preview_confirm_en_de_narrow() {
     save_config(&iso.config_path(), &initial_cfg).expect("reset config for narrow/de");
     {
         let _daemon = fx.daemon("de");
-        ctx.run(
-            "m2-retention-editor-preview-confirm",
-            "narrow",
-            "de",
-            "target/smoke-artifacts/m2-retention-narrow-de.png",
-            &[],
-        );
+        ctx.run_ephemeral("m2-retention-editor-preview-confirm", "narrow", "de", &[]);
     }
     assert_retention_saved_and_intact("narrow/de");
 
@@ -346,40 +337,6 @@ fn m2_gui_smoke_retention_editor_preview_confirm_en_de_narrow() {
             .unwrap_or("")
             .contains("m2_gui_smoke_retention"),
         "AC-M7-509-2 (a) sibling test_name"
-    );
-}
-
-#[test]
-fn m2_gui_smoke_keyboard_navigation() {
-    let fx = SmokeFixture::new("kbd-nav", common::latest_restic());
-    let (restic, iso) = (&fx.restic, &fx.iso);
-    let repo_dir = iso.root.join("repo-kbd");
-    let src_dir = iso.root.join("src-kbd");
-    fs::create_dir_all(&src_dir).expect("mkdir src");
-    fs::write(src_dir.join("doc.txt"), b"keyboard nav").expect("write doc.txt");
-
-    let (dest, _repo_pw) = local_destination(&fx, "Kbd Vault", &repo_dir);
-    let backup = Backup::new("Documents", Source::folder(&src_dir), dest.id.clone()).expect("bk");
-
-    let cfg = AppConfig {
-        restic_provider: ResticProvider::Custom {
-            path: restic.clone(),
-        },
-        expert_mode: true,
-        destinations: vec![dest],
-        backups: vec![backup],
-        ..AppConfig::default()
-    };
-    save_config(&iso.config_path(), &cfg).expect("save kbd nav config");
-
-    let _daemon = fx.daemon("en");
-
-    fx.ctx().run(
-        "m2-keyboard-nav",
-        "wide",
-        "en",
-        "target/smoke-artifacts/m2-keyboard-nav-en.png",
-        &[],
     );
 }
 
@@ -433,13 +390,8 @@ fn m2_gui_smoke_exit3_unreadable_and_add_exclude() {
 
     let _daemon = fx.daemon("en");
 
-    fx.ctx().run(
-        "m2-exit3-unreadable-and-add-exclude",
-        "wide",
-        "en",
-        "target/smoke-artifacts/m2-exit3-run-detail-en.png",
-        &[],
-    );
+    fx.ctx()
+        .run_ephemeral("m2-exit3-unreadable-and-add-exclude", "wide", "en", &[]);
 
     let saved = load_config(&iso.config_path()).expect("reload exit3 config");
     assert!(
@@ -527,13 +479,10 @@ fn m2_gui_smoke_drive_unmounted_nested_and_full_config_en_de_narrow() {
     // eingehängt») in the GUI language.
     for (daemon_lang, gui_lang) in [("de", "en"), ("en", "de")] {
         let _daemon = fx.daemon(daemon_lang);
-        ctx.run_with_env(
+        ctx.run_ephemeral_with_env(
             "m2-drive-unmounted-nested-and-full-config",
             "wide",
             gui_lang,
-            &format!(
-                "target/smoke-artifacts/m2-full-config-wide-{gui_lang}-daemon-{daemon_lang}.png"
-            ),
             &[],
             &smoke_env,
         );
@@ -586,20 +535,20 @@ fn issue_549_excludes_picker_multi_select_and_keyboard_gui_smoke() {
     save_config(&iso.config_path(), &cfg).expect("save picker fixture");
 
     fs::set_permissions(&locked_dir, fs::Permissions::from_mode(0o000)).expect("chmod 000");
-    for (layout, lang, shot) in [
-        (
-            "wide",
-            "en",
-            "target/smoke-artifacts/m2-exclude-picker-wide-en.png",
-        ),
-        (
-            "narrow",
-            "de",
-            "target/smoke-artifacts/m2-exclude-picker-narrow-de.png",
-        ),
-    ] {
+    for (layout, lang, persistent) in [("wide", "en", true), ("narrow", "de", false)] {
         let _daemon = fx.daemon(lang);
-        fx.ctx().run("m2-exclude-picker", layout, lang, shot, &[]);
+        if persistent {
+            fx.ctx().run(
+                "m2-exclude-picker",
+                layout,
+                lang,
+                "target/smoke-artifacts/m2-exclude-picker-wide-en.png",
+                &[],
+            );
+        } else {
+            fx.ctx()
+                .run_ephemeral("m2-exclude-picker", layout, lang, &[]);
+        }
     }
     fs::set_permissions(&locked_dir, fs::Permissions::from_mode(0o755)).expect("restore perms");
 }

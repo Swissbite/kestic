@@ -31,6 +31,15 @@ Kirigami.ScrollablePage {
     property bool focusIsDir: false
     // The folder a restore of the whole snapshot runs from: the common folder of its paths.
     property string topDir: ""
+    readonly property bool destinationMounted: {
+        var mounts = rootWindow.parseJsonOr(appBackend.active_mounts_json, []);
+        for (var i = 0; i < mounts.length; ++i) {
+            if (mounts[i].destination_id === page.destinationId) {
+                return true;
+            }
+        }
+        return false;
+    }
 
     // The list whose selected row gets the focus when the page is shown again.
     readonly property var primaryList: browseListView
@@ -218,6 +227,19 @@ Kirigami.ScrollablePage {
             tooltip: enabled ? "" : i18n("Select files or folders first")
             onTriggered: page.restoreRequested(page.destinationId, page.snapshotId,
                 snapshotBrowseModel.restoreSelection())
+        },
+        Kirigami.Action {
+            objectName: "restoreBrowseMountAction"
+            icon.name: "folder-open-symbolic"
+            text: page.destinationMounted
+                ? Texts.label("open_in_folder")
+                : Texts.label("mount_as_folder")
+            displayHint: page.destinationMounted
+                ? Kirigami.DisplayHint.NoPreference
+                : Kirigami.DisplayHint.AlwaysHide
+            visible: rootWindow.pageStack.lastItem === page
+            enabled: !appBackend.mount_busy && page.destinationId !== ""
+            onTriggered: appBackend.mountDestination(page.destinationId, page.snapshotId)
         },
         Kirigami.Action {
             objectName: "restoreBrowseShowCommandAction"

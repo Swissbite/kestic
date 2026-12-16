@@ -42,6 +42,27 @@ Kirigami.ScrollablePage {
     // Why destinations of the group could not be listed.
     property string groupError: ""
 
+    readonly property string mountDestinationId: {
+        if (page.backupData !== null && page.backupData.destinationId !== "") {
+            return page.backupData.destinationId;
+        }
+        if (page.group.indexOf("described:") === 0) {
+            return page.group.split(":")[1] || "";
+        }
+        return "";
+    }
+
+    function isDestinationMounted(destId, mountsJson) {
+        if (destId === "") return false;
+        var mounts = rootWindow.parseJsonOr(mountsJson, []);
+        for (var i = 0; i < mounts.length; ++i) {
+            if (mounts[i].destination_id === destId) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     readonly property bool loading: group === ""
         ? appBackend.restore_snapshots_loading : appBackend.restore_overview_loading
     readonly property string errorText: group === "" ? appBackend.restore_snapshots_error : groupError
@@ -293,6 +314,21 @@ Kirigami.ScrollablePage {
             }
         },
         Kirigami.Action {
+            objectName: "restoreMountAction"
+            icon.name: "folder-open-symbolic"
+            text: page.isDestinationMounted(page.mountDestinationId, appBackend.active_mounts_json)
+                ? Texts.label("open_in_folder")
+                : Texts.label("mount_as_folder")
+            displayHint: Kirigami.DisplayHint.AlwaysHide
+            visible: page.isActiveColumn
+            enabled: !appBackend.mount_busy && page.mountDestinationId !== ""
+            onTriggered: {
+                if (page.mountDestinationId !== "") {
+                    appBackend.mountDestination(page.mountDestinationId, "");
+                }
+            }
+        },
+        Kirigami.Action {
             objectName: "restoreSnapshotsShowCommandAction"
             icon.name: "utilities-terminal-symbolic"
             text: Texts.label("show_command")
@@ -456,7 +492,7 @@ Kirigami.ScrollablePage {
         Kirigami.PlaceholderMessage {
             objectName: "restoreSnapshotsEmpty"
             Layout.fillWidth: true
-            Layout.topMargin: Kirigami.Units.gridUnit * 2
+            Layout.topMargin: Kirigami.Units.largeSpacing
             visible: !page.loading && restoreSnapshotsListView.count === 0 && page.errorText === ""
             icon.name: "view-history"
             text: page.group === "unassigned" ? i18n("No unassigned snapshots")
@@ -727,6 +763,16 @@ Kirigami.ScrollablePage {
             icon.name: "document-revert-symbolic"
             text: Texts.label("restore_ellipsis")
             onTriggered: page.restoreRequested(snapshotMenu.destinationId, snapshotMenu.snapshotId)
+        }
+        Controls.MenuItem {
+            objectName: "mountSnapshotMenuItem"
+            icon.name: "folder-open-symbolic"
+            text: page.isDestinationMounted(snapshotMenu.destinationId, page.appBackend.active_mounts_json)
+                ? Texts.label("open_in_folder")
+                : Texts.label("mount_as_folder")
+            enabled: !page.appBackend.mount_busy && snapshotMenu.destinationId !== ""
+            onTriggered: page.appBackend.mountDestination(
+                snapshotMenu.destinationId, snapshotMenu.snapshotId)
         }
         Controls.MenuItem {
             objectName: "copySnapshotIdMenuItem"

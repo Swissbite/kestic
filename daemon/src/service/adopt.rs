@@ -240,6 +240,7 @@ fn claim_for_adoption(
     }
     refuse_known(&guard, ids)?;
     guard.refuse_while_restoring(d_id)?;
+    guard.claims.refuse_while_mounted(d_id)?;
     guard.refuse_while_key_flow(d_id)?;
     guard.refuse_while_meta(&dest)?;
     let claim = guard.claim_exclusive_destination(shared, &dest, false)?;
@@ -429,32 +430,28 @@ impl AdoptWorker {
                 None
             };
         let run_id = self.run.id().clone();
-        let log_path = {
-            let guard = self.shared.lock_unpoisoned();
-            match guard.history.write_redacted_log(&run_id, &logs, secrets) {
-                Ok(path) => Some(path),
-                Err(err) => {
-                    eprintln!("kestic-daemon: failed to write adoption run log {run_id}: {err}");
-                    None
-                }
-            }
-        };
+        let log_path = super::run::supervision::write_run_log_best_effort(
+            &self.shared,
+            &run_id,
+            &logs,
+            secrets,
+            "adoption",
+        );
         self.run.set_log_path(log_path);
-        let clock = self.deps.clock.as_ref();
-        let res = match status {
-            RunStatus::Ok => self.run.finish_ok(clock, Some(0)),
-            RunStatus::Warning => self.run.finish_warning(clock, exit_code, error_kind),
-            RunStatus::Error => self.run.finish_error(clock, exit_code, error_kind),
-            RunStatus::Cancelled => self.run.finish_cancelled(clock, exit_code),
-            RunStatus::Interrupted => {
-                self.run
-                    .finish_interrupted(clock, exit_code, interruption_reason)
-            }
-            RunStatus::Pending | RunStatus::Running => Ok(()),
+        let final_exit = if status == RunStatus::Ok {
+            Some(0)
+        } else {
+            exit_code
         };
-        if let Err(err) = res {
-            eprintln!("kestic-daemon: unexpected adoption run state transition: {err}");
-        }
+        super::run::supervision::finish_run_with_status(
+            &mut self.run,
+            self.deps.clock.as_ref(),
+            status,
+            final_exit,
+            error_kind,
+            interruption_reason,
+            "adoption",
+        );
     }
 
     fn finish(self, detected_stale_locks: Option<usize>, secrets: &[&str]) {

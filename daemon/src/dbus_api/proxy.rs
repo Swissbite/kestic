@@ -32,7 +32,26 @@ pub trait Kestic1 {
         snapshot_ids_json: &str,
         preview_id: &str,
     ) -> zbus::Result<String>;
+    fn get_foreign_cleanup_inventory(&self, destination_id: &str) -> zbus::Result<String>;
+    fn start_foreign_cleanup_preview(
+        &self,
+        destination_id: &str,
+        foreign_backup_ids_json: &str,
+        orphaned_meta_old_ids_json: &str,
+    ) -> zbus::Result<String>;
+    fn get_foreign_cleanup_preview_status(&self, preview_id: &str) -> zbus::Result<String>;
+    fn cancel_foreign_cleanup_preview(&self, preview_id: &str) -> zbus::Result<()>;
+    fn execute_foreign_cleanup(
+        &self,
+        destination_id: &str,
+        foreign_backup_ids_json: &str,
+        orphaned_meta_old_ids_json: &str,
+        preview_id: &str,
+    ) -> zbus::Result<String>;
     fn start_restore(&self, request_json: &str) -> zbus::Result<String>;
+    fn mount_destination(&self, destination_id: &str, snapshot_id: &str) -> zbus::Result<String>;
+    fn unmount_destination(&self, destination_id: &str) -> zbus::Result<()>;
+    fn force_unmount_destination(&self, destination_id: &str) -> zbus::Result<()>;
     fn get_snapshot_query_status(&self, query_id: &str, page_json: &str) -> zbus::Result<String>;
     fn cancel_snapshot_query(&self, query_id: &str) -> zbus::Result<()>;
     fn test_destination_connection(
@@ -103,6 +122,8 @@ pub trait Kestic1 {
     fn confirm_quit(&self) -> zbus::Result<()>;
     fn unlock_secret_store(&self) -> zbus::Result<bool>;
     fn detect_source(&self, path: &str) -> zbus::Result<String>;
+    fn mounts_below_source(&self, source_path: &str, one_file_system: bool)
+    -> zbus::Result<String>;
     fn check_nested_sources(
         &self,
         candidate_id: &str,
@@ -149,6 +170,11 @@ pub trait Kestic1 {
         &self,
         destination_id: &str,
         maintenance_json: &str,
+    ) -> zbus::Result<()>;
+    fn update_destination_untagged_retention(
+        &self,
+        destination_id: &str,
+        config_json: &str,
     ) -> zbus::Result<()>;
     fn update_settings(
         &self,

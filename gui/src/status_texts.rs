@@ -85,8 +85,19 @@ fn unavailable_status(
 
 /// Status line of a backup whose last run was interrupted, translated in the GUI locale from the
 /// persisted [`InterruptionReason`] code (`None` falls back to neutral «Interrupted»).
-fn interrupted_status_text(reason: Option<InterruptionReason>) -> String {
+pub(crate) fn interrupted_status_text(reason: Option<InterruptionReason>) -> String {
     reason.map_or_else(|| GuiText::Interrupted.text(), |r| tr(&r.message()))
+}
+
+/// Localized error text for a failed snapshot listing (`error_kind` + optional raw `error_detail`).
+pub(crate) fn listing_error_text(
+    error_kind: Option<ErrorKind>,
+    error_detail: Option<&str>,
+) -> Option<String> {
+    match error_kind? {
+        ErrorKind::Unknown => Some(error_detail.unwrap_or_default().to_string()),
+        kind => Some(tr(&kind.message(None, false))),
+    }
 }
 
 /// Status line, icon and colour of a backup card; `manual_only_hint_days` is the setting

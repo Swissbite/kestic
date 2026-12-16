@@ -3,15 +3,16 @@
 
 //! TOML configuration persistence with `config_version` checks.
 
+use crate::atomic_fs::{AtomicWriteOptions, write_atomic};
 use crate::manual_hint::DEFAULT_MANUAL_ONLY_HINT_DAYS;
 use crate::model::{
     Backup, BackupId, DEFAULT_OVERDUE_THRESHOLD, Destination, DestinationId, DestinationKind,
-    KeepCount, ModelError, NotificationSettings, ResticProvider, RetentionPolicy, RunId,
+    KeepCount, ModelError, NotificationSettings, ResticProvider, RetentionPolicy,
 };
+use crate::mount::current_home_dir;
 use crate::restic::install;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 use thiserror::Error;
@@ -344,8 +345,8 @@ pub fn default_data_dir() -> Option<PathBuf> {
 pub fn default_config_path() -> Result<PathBuf, ConfigError> {
     let base = if let Some(xdg) = env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {
         PathBuf::from(xdg)
-    } else if let Some(home) = env::var_os("HOME").filter(|v| !v.is_empty()) {
-        PathBuf::from(home).join(".config")
+    } else if let Some(home) = current_home_dir() {
+        home.join(".config")
     } else {
         return Err(ConfigError::MissingConfigDir);
     };
@@ -487,36 +488,18 @@ pub fn load_optional_config(path: &Path) -> Result<Option<AppConfig>, ConfigErro
 pub fn save_config(path: &Path, config: &AppConfig) -> Result<(), ConfigError> {
     config.validate()?;
     let serialized = toml::to_string_pretty(config)?;
-
-    let parent = path
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    fs::create_dir_all(parent)?;
-
-    let nonce = RunId::generate()?;
     let file_name = path
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or("config.toml");
-    let tmp_path = parent.join(format!(".{file_name}.{nonce}.tmp"));
-
-    let write_res = (|| -> std::io::Result<()> {
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&tmp_path)?;
-        file.write_all(serialized.as_bytes())?;
-        file.sync_all()?;
-        drop(file);
-        fs::rename(&tmp_path, path)?;
-        Ok(())
-    })();
-
-    if write_res.is_err() {
-        let _ = fs::remove_file(&tmp_path);
-    }
-    write_res?;
+    write_atomic(
+        path,
+        serialized.as_bytes(),
+        AtomicWriteOptions {
+            temp_prefix: file_name,
+            ..Default::default()
+        },
+    )?;
     Ok(())
 }
 

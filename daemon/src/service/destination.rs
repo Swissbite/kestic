@@ -41,7 +41,7 @@ use kestic_core::destination::{
 use kestic_core::maintenance::current_local_hostname;
 use kestic_core::model::{
     Destination, DestinationId, DestinationInput, DestinationKind, MaintenanceSchedule, ModelError,
-    ResticProvider,
+    ResticProvider, UntaggedRetentionConfig,
 };
 use kestic_core::provider::resolve_and_check_in;
 use kestic_core::restic::gate::ResticBinaryGate;
@@ -83,6 +83,7 @@ impl DaemonCore {
         let id = DestinationId::parse(dest_id)
             .map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
         self.refuse_while_restoring(&id)?;
+        self.claims.refuse_while_mounted(&id)?;
         self.refuse_while_key_flow(&id)?;
         self.refuse_while_destination_active(&id)?;
         let mut next = self.config.clone();
@@ -99,26 +100,17 @@ impl DaemonCore {
         self.persist_config(next)?;
         clear_offers_for(self, &id);
         remove_destination_secrets(&removed, self.secret_store.as_ref()).map_err(map_secret_err)?;
-        self.probes.dest_availability.remove(&id);
+        self.probes.remove_dest_availability(&id);
         self.caches.dest_stale_locks.remove(&id);
         let _ = self.clear_destination_state_cached(&id);
         Ok(removed)
     }
 
-    pub(crate) fn update_destination_maintenance(
-        &mut self,
+    fn editable_destination_index(
+        &self,
         destination_id: &str,
-        maintenance_json: &str,
-    ) -> Result<(), KesticServiceErr> {
-        let d_id = DestinationId::parse(destination_id)
-            .map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
-        let maintenance: MaintenanceSchedule =
-            serde_json::from_str(maintenance_json).map_err(|e| {
-                KesticServiceErr::InvalidInput(format!("invalid maintenance JSON: {e}"))
-            })?;
-        maintenance
-            .validate()
-            .map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
+    ) -> Result<(DestinationId, usize), KesticServiceErr> {
+        let d_id = super::error::parse_destination_id(destination_id)?;
         let idx = self
             .config
             .destinations
@@ -130,6 +122,22 @@ impl DaemonCore {
                 d_id.as_str().to_string(),
             ));
         }
+        Ok((d_id, idx))
+    }
+
+    pub(crate) fn update_destination_maintenance(
+        &mut self,
+        destination_id: &str,
+        maintenance_json: &str,
+    ) -> Result<(), KesticServiceErr> {
+        let maintenance: MaintenanceSchedule =
+            serde_json::from_str(maintenance_json).map_err(|e| {
+                KesticServiceErr::InvalidInput(format!("invalid maintenance JSON: {e}"))
+            })?;
+        maintenance
+            .validate()
+            .map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
+        let (d_id, idx) = self.editable_destination_index(destination_id)?;
         let old = self.config.destinations[idx].maintenance.clone();
         let mut next = self.config.clone();
         next.destinations[idx].maintenance = maintenance.clone();
@@ -144,6 +152,25 @@ impl DaemonCore {
             self.clock.now_utc(),
         );
         let _ = self.store_destination_maintenance_state(&d_id, &ds);
+        Ok(())
+    }
+
+    pub(crate) fn update_destination_untagged_retention(
+        &mut self,
+        destination_id: &str,
+        config_json: &str,
+    ) -> Result<(), KesticServiceErr> {
+        let config: UntaggedRetentionConfig = serde_json::from_str(config_json).map_err(|e| {
+            KesticServiceErr::InvalidInput(format!("invalid untagged retention JSON: {e}"))
+        })?;
+        config
+            .validate()
+            .map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
+        let (_, idx) = self.editable_destination_index(destination_id)?;
+        let mut next = self.config.clone();
+        next.destinations[idx].untagged_retention = config;
+        self.persist_config(next)?;
+        self.ensure_baselines();
         Ok(())
     }
 }
@@ -779,6 +806,7 @@ pub(crate) fn update_destination_password_unlocked(
             .cloned()
             .ok_or_else(|| KesticServiceErr::NotFound(dest_id.to_string()))?;
         guard.refuse_while_restoring(&id)?;
+        guard.claims.refuse_while_mounted(&id)?;
         guard.refuse_while_key_flow(&id)?;
         guard.refuse_while_meta(&dest)?;
         let claim = guard.claim_destination(shared, &dest, false)?;

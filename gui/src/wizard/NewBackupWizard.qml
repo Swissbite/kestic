@@ -53,6 +53,8 @@ WizardPage {
     property string backupName: ""
     property string excludesText: ""
     property var onboardingExcludes: null
+    property bool oneFileSystem: true
+    property var draftDryRunMounts: []
     property bool nameManuallyEdited: false
     property string saveErrorText: ""
     property string detectedSourceKind: "folder"
@@ -69,7 +71,7 @@ WizardPage {
     property int draftDryRunFiles: 0
 
     function effectiveExcludesObj() {
-        var lines = excludesText.trim() === "" ? [] : excludesText.split("\n");
+        var lines = excludesText.trim() === "" ? [] : excludesText.replace(/\r\n?/g, "\n").split("\n");
         if (onboardingExcludes) {
             return {
                 folders: onboardingExcludes.folders || [],
@@ -79,10 +81,55 @@ WizardPage {
                 exclude_larger_than: onboardingExcludes.exclude_larger_than || null,
                 ignore_case: !!onboardingExcludes.ignore_case,
                 exclude_if_present: onboardingExcludes.exclude_if_present || [],
-                one_file_system: !!onboardingExcludes.one_file_system
+                one_file_system: page.oneFileSystem
             };
         }
-        return { lines: lines };
+        return { lines: lines, one_file_system: page.oneFileSystem };
+    }
+
+    property var wizardMounts: []
+    property string excludedMounts: ""
+
+    function updateExcludedMounts() {
+        excludedMounts = excludedMountsText();
+    }
+
+    function refreshMounts() {
+        var trimmed = sourcePath.trim();
+        wizardMounts = [];
+        if (trimmed === "") {
+            mountsAnswer.pending = 0;
+            return;
+        }
+        mountsAnswer.track(appBackend.mountsBelowSource(trimmed, page.oneFileSystem));
+    }
+
+    onSourcePathChanged: {
+        updateExcludedMounts();
+        if (passphrase === "" || kitActivationDone) return;
+        passphrase = "";
+        backupKitSheet.kitText = "";
+        backupKitSheet.stored = false;
+    }
+    onOneFileSystemChanged: {
+        updateExcludedMounts();
+        refreshMounts();
+    }
+    onWizardMountsChanged: updateExcludedMounts()
+    onDraftDryRunStateChanged: updateExcludedMounts()
+    onDraftDryRunMountsChanged: updateExcludedMounts()
+
+    function excludedMountsText() {
+        var mounts = (draftDryRunState === "done") ? draftDryRunMounts : wizardMounts;
+        if (!page.oneFileSystem || !mounts || mounts.length === 0) return "";
+        var excluded = [];
+        for (var i = 0; i < mounts.length; ++i) {
+            var m = mounts[i];
+            if (m && !m.will_be_backed_up && m.mount_point) {
+                excluded.push(appBackend.shortenHomePath(m.mount_point));
+            }
+        }
+        return excluded.join(", ");
     }
 
     function startSummaryDryRun() {
@@ -91,6 +138,7 @@ WizardPage {
         draftDryRunState = "running";
         draftDryRunBytes = 0;
         draftDryRunFiles = 0;
+        draftDryRunMounts = [];
         var localDest = (integratedDestFlow && (destDraft.typeCard === "folder" || destDraft.typeCard === "drive"))
             ? destDraft.location.trim()
             : "";
@@ -112,6 +160,10 @@ WizardPage {
             draftPreviewId = "";
         }
         draftDryRunPollRequest = 0;
+        draftDryRunState = "";
+        draftDryRunBytes = 0;
+        draftDryRunFiles = 0;
+        draftDryRunMounts = [];
     }
 
     property int wizardActionRequest: -1
@@ -163,6 +215,7 @@ WizardPage {
                     page.draftDryRunState = "done";
                     page.draftDryRunBytes = st.result.total_bytes || 0;
                     page.draftDryRunFiles = st.result.total_files || 0;
+                    page.draftDryRunMounts = st.result.mounts || [];
                     page.draftPreviewId = "";
                     draftPollTimer.stop();
                 } else if (st.state === "error" || st.state === "cancelled") {
@@ -181,11 +234,14 @@ WizardPage {
             detectedDriveLabel = "";
             nestedWarnings = [];
             otherRepoWarnings = [];
+            wizardMounts = [];
             detectAnswer.pending = 0;
             nestedAnswer.pending = 0;
+            mountsAnswer.pending = 0;
             return;
         }
         detectAnswer.track(appBackend.detectSource(trimmed));
+        refreshMounts();
         var ownDest = integratedDestFlow ? "" : selectedDestId;
         var excludesJson = JSON.stringify(effectiveExcludesObj());
         otherRepoWarnings = rootWindow.parseJsonOr(
@@ -218,6 +274,14 @@ WizardPage {
         backend: page.appBackend
         onAnswered: function(ok, result) {
             page.nestedWarnings = page.rootWindow.parseJsonOr(result, []);
+        }
+    }
+
+    DaemonAnswer {
+        id: mountsAnswer
+        backend: page.appBackend
+        onAnswered: function(ok, result) {
+            page.wizardMounts = ok ? page.rootWindow.parseJsonOr(result, []) : [];
         }
     }
 
@@ -336,21 +400,13 @@ WizardPage {
             }
             backupKitSheet.kitText = passphrase === "" ? "" : appBackend.recoveryKitText(destDraft.fieldsJson(), passphrase);
         } else if (currentStage === "summary") {
+            refreshMounts();
             startSummaryDryRun();
         } else {
             cancelSummaryDryRun();
             // A changed address or type makes another kit: it has to be confirmed again.
             backupKitSheet.stored = false;
         }
-    }
-
-    // A kit file saved for the previous source may lie in the new one: that passphrase is
-    // dropped, and the kit stage shows a new kit that has to be saved and confirmed again.
-    onSourcePathChanged: {
-        if (passphrase === "" || kitActivationDone) return;
-        passphrase = "";
-        backupKitSheet.kitText = "";
-        backupKitSheet.stored = false;
     }
 
     // Read by the offscreen smoke.
@@ -476,19 +532,12 @@ WizardPage {
             selectedDestId = createdDestId;
             selectedDestName = destDraft.name.trim();
         }
-        var request = integratedDestFlow
-            ? appBackend.addBackupWithExcludes(
-                backupName.trim(),
-                sourcePath.trim(),
-                targetDestId,
-                JSON.stringify(effectiveExcludesObj())
-            )
-            : appBackend.addBackup(
-                backupName.trim(),
-                sourcePath.trim(),
-                targetDestId,
-                excludesText
-            );
+        var request = appBackend.addBackupWithExcludes(
+            backupName.trim(),
+            sourcePath.trim(),
+            targetDestId,
+            JSON.stringify(effectiveExcludesObj())
+        );
         wizardActionRequest = request;
         rootWindow.afterDaemonCallFor(request, page, function(ok, createdId) {
             wizardActionRequest = -1;
@@ -521,9 +570,13 @@ WizardPage {
         backupName = deriveDefaultName(sourcePath);
         if (integratedDestFlow) {
             onboardingExcludes = rootWindow.parseJsonOr(appBackend.onboardingDefaultExcludesJson(), null);
+            oneFileSystem = onboardingExcludes ? !!onboardingExcludes.one_file_system : true;
+        } else {
+            oneFileSystem = true;
         }
         preselectFirstDestinationIfNeeded();
         refreshSourceMetadata();
+        updateExcludedMounts();
     }
 
     Connections {
@@ -914,24 +967,47 @@ WizardPage {
                         Accessible.name: i18n("Backup name")
                     }
 
-                    Controls.Label {
+                    Item {
+                        implicitWidth: 0
+                        Layout.fillWidth: true
+                        implicitHeight: wizSummarySourceLabel.implicitHeight
                         Kirigami.FormData.label: Texts.label("source_label")
-                        text: page.sourcePath
-                        wrapMode: Text.WordWrap
-                    }
 
-                    Controls.Label {
-                        Kirigami.FormData.label: i18n("Destination:")
-                        text: page.integratedDestFlow ? destDraft.name.trim() : page.selectedDestName
+                        Controls.Label {
+                            id: wizSummarySourceLabel
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            text: page.sourcePath
+                            textFormat: Text.PlainText
+                            wrapMode: Text.WordWrap
+                        }
                     }
 
                     Controls.Label {
                         Layout.fillWidth: true
-                        Kirigami.FormData.label: i18n("Defaults:")
-                        text: page.integratedDestFlow
-                            ? i18n("Daily at 12:00 · Standard retention (7 daily, 4 weekly, 12 monthly) · This file system only · Cache, Trash and Downloads excluded")
-                            : i18n("Daily at 12:00 (AC power & network) · Standard retention (7 daily, 4 weekly, 12 monthly)")
+                        Kirigami.FormData.label: i18n("Destination:")
+                        text: page.integratedDestFlow ? destDraft.name.trim() : page.selectedDestName
+                        textFormat: Text.PlainText
                         wrapMode: Text.WordWrap
+                    }
+
+                    Item {
+                        implicitWidth: 0
+                        Layout.fillWidth: true
+                        implicitHeight: wizSummaryDefaultsLabel.implicitHeight
+                        Kirigami.FormData.label: i18n("Defaults:")
+
+                        Controls.Label {
+                            id: wizSummaryDefaultsLabel
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            text: page.integratedDestFlow
+                                ? (page.oneFileSystem
+                                    ? i18n("Daily at 12:00 · Standard retention (7 daily, 4 weekly, 12 monthly) · This file system only · Cache, Trash and Downloads excluded")
+                                    : i18n("Daily at 12:00 · Standard retention (7 daily, 4 weekly, 12 monthly) · Cache, Trash and Downloads excluded"))
+                                : i18n("Daily at 12:00 (AC power & network) · Standard retention (7 daily, 4 weekly, 12 monthly)")
+                            wrapMode: Text.WordWrap
+                        }
                     }
 
                     Controls.Label {
@@ -974,6 +1050,46 @@ WizardPage {
                             enabled: !page.locked
                             Accessible.name: text
                             onClicked: excludeFoldersDialog.open()
+                        }
+                    }
+
+                    Controls.CheckBox {
+                        id: wizOneFileSystemCheck
+                        objectName: "wizOneFileSystemCheck"
+                        Kirigami.FormData.label: i18n("File system:")
+                        enabled: !page.locked
+                        text: Texts.label("only_this_file_system")
+                        checked: page.oneFileSystem
+                        Accessible.name: Texts.label("only_this_file_system")
+                        onToggled: {
+                            page.oneFileSystem = checked;
+                            if (page.onboardingExcludes) {
+                                var base = Object.assign({}, page.onboardingExcludes);
+                                base.one_file_system = checked;
+                                page.onboardingExcludes = base;
+                            }
+                            if (page.currentStage === "summary") {
+                                page.startSummaryDryRun();
+                            }
+                        }
+                    }
+
+                    Item {
+                        implicitWidth: 0
+                        Layout.fillWidth: true
+                        implicitHeight: wizSummaryMountsLabel.implicitHeight
+                        Kirigami.FormData.label: i18n("Other file systems:")
+                        visible: page.excludedMounts !== ""
+
+                        Controls.Label {
+                            id: wizSummaryMountsLabel
+                            objectName: "wizSummaryMountsLabel"
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            visible: page.excludedMounts !== ""
+                            text: i18n("Not backed up: %1", page.excludedMounts)
+                            textFormat: Text.PlainText
+                            wrapMode: Text.WordWrap
                         }
                     }
 
@@ -1139,7 +1255,7 @@ WizardPage {
                         sourcePath: page.sourcePath,
                         excludesInput: page.integratedDestFlow ? JSON.stringify(page.effectiveExcludesObj()) : page.excludesText,
                         excludesIsJson: page.integratedDestFlow,
-                        oneFileSystem: page.integratedDestFlow ? page.onboardingExcludes.one_file_system : false
+                        oneFileSystem: page.oneFileSystem
                     })
                 ),
                 page.backupName.trim()

@@ -23,6 +23,7 @@ use kestic_core::secrets::SecretValue;
 use kestic_core::snapshot::delete::DeleteSnapshotsPreview;
 pub use kestic_core::snapshot::diff::DiffChange as DiffChangeDto;
 pub use kestic_core::snapshot::find::{FindHit as FindHitDto, FindScope};
+use kestic_core::snapshot::foreign_cleanup::ForeignCleanupPreview;
 pub use kestic_core::snapshot::ls::LsEntry as LsEntryDto;
 pub use kestic_core::snapshot::query_list::{PageFilter, PageRequest as SnapshotQueryPage};
 use kestic_core::snapshot::{ResticSnapshot, SnapshotSummary};
@@ -86,6 +87,8 @@ pub enum KesticDbusError {
     NotWritable(String),
     InvalidPassword(String),
     ReadOnlyDestination(String),
+    FuseUnavailable(String),
+    MountBusy(String),
     Internal(String),
 }
 
@@ -115,6 +118,8 @@ impl KesticDbusError {
             Self::NotWritable(_) => ServiceErrorCode::NotWritable,
             Self::InvalidPassword(_) => ServiceErrorCode::InvalidPassword,
             Self::ReadOnlyDestination(_) => ServiceErrorCode::ReadOnlyDestination,
+            Self::FuseUnavailable(_) => ServiceErrorCode::FuseUnavailable,
+            Self::MountBusy(_) => ServiceErrorCode::MountBusy,
             Self::Internal(_) => ServiceErrorCode::Internal,
         }
     }
@@ -430,6 +435,30 @@ pub struct DaemonStateDto {
     pub backups: Vec<BackupSummaryDto>,
     pub destinations: Vec<DestinationSummaryDto>,
     pub recent_runs: Vec<Run>,
+    #[serde(default)]
+    pub active_mounts: Vec<ActiveMountDto>,
+}
+
+/// Active read-only FUSE mount reported in `DaemonStateDto`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ActiveMountDto {
+    pub destination_id: String,
+    pub destination_name: String,
+    pub mount_point: String,
+    pub open_path: String,
+    pub snapshot_id: Option<String>,
+    pub snapshot_short_id: Option<String>,
+    pub backup_id: Option<String>,
+    pub backup_name: Option<String>,
+    pub mounted_at_unix: i64,
+}
+
+/// Result of `MountDestination`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MountDestinationResultDto {
+    pub destination_id: String,
+    pub mount_point: String,
+    pub open_path: String,
 }
 
 /// Detailed run view returned by `GetRunDetail`.
@@ -647,13 +676,12 @@ pub struct SnapshotQueryRequest {
 }
 
 impl SnapshotQueryRequest {
-    /// Lists `dir` of snapshot `snapshot_id` (one level).
-    pub fn ls(destination_id: &str, snapshot_id: &str, dir: &str) -> Self {
+    fn base(kind: SnapshotQueryKind, destination_id: &str) -> Self {
         Self {
-            kind: SnapshotQueryKind::Ls,
+            kind,
             destination_id: destination_id.to_string(),
-            snapshot_id: Some(snapshot_id.to_string()),
-            dir: Some(dir.to_string()),
+            snapshot_id: None,
+            dir: None,
             pattern: None,
             scope: None,
             from_snapshot_id: None,
@@ -661,40 +689,33 @@ impl SnapshotQueryRequest {
             selection: None,
             target: None,
             overwrite: None,
+        }
+    }
+
+    /// Lists `dir` of snapshot `snapshot_id` (one level).
+    pub fn ls(destination_id: &str, snapshot_id: &str, dir: &str) -> Self {
+        Self {
+            snapshot_id: Some(snapshot_id.to_string()),
+            dir: Some(dir.to_string()),
+            ..Self::base(SnapshotQueryKind::Ls, destination_id)
         }
     }
 
     /// Searches the snapshots of `scope` for paths that contain `text`.
     pub fn find(destination_id: &str, scope: FindScope, text: &str) -> Self {
         Self {
-            kind: SnapshotQueryKind::Find,
-            destination_id: destination_id.to_string(),
-            snapshot_id: None,
-            dir: None,
             pattern: Some(text.to_string()),
             scope: Some(scope),
-            from_snapshot_id: None,
-            to_snapshot_id: None,
-            selection: None,
-            target: None,
-            overwrite: None,
+            ..Self::base(SnapshotQueryKind::Find, destination_id)
         }
     }
 
     /// Compares snapshot `from` with snapshot `to`.
     pub fn diff(destination_id: &str, from: &str, to: &str) -> Self {
         Self {
-            kind: SnapshotQueryKind::Diff,
-            destination_id: destination_id.to_string(),
-            snapshot_id: None,
-            dir: None,
-            pattern: None,
-            scope: None,
             from_snapshot_id: Some(from.to_string()),
             to_snapshot_id: Some(to.to_string()),
-            selection: None,
-            target: None,
-            overwrite: None,
+            ..Self::base(SnapshotQueryKind::Diff, destination_id)
         }
     }
 
@@ -708,17 +729,11 @@ impl SnapshotQueryRequest {
         overwrite: RestoreOverwrite,
     ) -> Self {
         Self {
-            kind: SnapshotQueryKind::RestorePreview,
-            destination_id: destination_id.to_string(),
             snapshot_id: Some(snapshot_id.to_string()),
-            dir: None,
-            pattern: None,
-            scope: None,
-            from_snapshot_id: None,
-            to_snapshot_id: None,
             selection: Some(selection.to_vec()),
             target,
             overwrite: Some(overwrite),
+            ..Self::base(SnapshotQueryKind::RestorePreview, destination_id)
         }
     }
 }
@@ -1157,6 +1172,9 @@ pub(crate) type RetentionPreviewStatusDto = PreviewStatusDto<ForgetPreviewResult
 
 /// Delete-snapshots preview status returned by `GetDeleteSnapshotsPreviewStatus`.
 pub type DeleteSnapshotsPreviewStatusDto = PreviewStatusDto<DeleteSnapshotsPreview>;
+
+/// Foreign cleanup preview status returned by `GetForeignCleanupPreviewStatus`.
+pub type ForeignCleanupPreviewStatusDto = PreviewStatusDto<ForeignCleanupPreview>;
 
 /// Preview of the exclude rule generated for an unreadable path.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

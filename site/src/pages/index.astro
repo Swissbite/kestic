@@ -117,8 +117,8 @@ const chapters: readonly Chapter[] = [
     lede: "Recover a single file without touching the rest, or bring your backups to a fresh install.",
     essentials: [
       {
-        term: "Browse, search, compare",
-        text: "Browse snapshots folder by folder, search across snapshots by name, compare two snapshots, or delete selected snapshots after previewing.",
+        term: "Browse, search, compare, and mount",
+        text: "Browse snapshots folder by folder, mount them read-only in Dolphin (restic mount over FUSE), search across snapshots by name, compare two snapshots, or delete selected snapshots after previewing.",
       },
       {
         term: "Safe overwrite preview",
@@ -196,7 +196,7 @@ const powerPoints = [
   },
   {
     term: "Existing repositories",
-    text: "Connect existing restic repositories; unassigned and orphaned snapshots can be browsed and restored read-only without Kestic modifying them.",
+    text: "Connect existing restic repositories; unassigned and orphaned snapshots can be browsed, mounted, and restored read-only, or cleaned up via opt-in destination retention and the guided foreign-snapshot cleanup dialog.",
   },
   {
     term: "Handbook, diagnostics & CLI",
@@ -219,7 +219,7 @@ const trustCards = [
   },
   {
     title: "License & current limits",
-    text: "GPL-3.0-or-later, REUSE-compliant. Append-only (immutable) destinations are not supported in v0.7.1.",
+    text: "GPL-3.0-or-later, REUSE-compliant. Append-only (immutable) destinations are not supported in v0.8.0.",
     label: "Known limitations",
     href: `${repoUrl}/blob/main/README.md#known-limitations`,
   },
@@ -243,12 +243,17 @@ const milestones = [
     name: "Snapshots & UX polish",
     scope: "Snapshots tab, recent snapshot preview and direct last-run link on backup details, multi-select exclude folders, schedule-aware retention timeline, folder-preserving restore, and three-column handbook layout.",
   },
+  {
+    id: "v0.8.0",
+    name: "Mount, excludes & NAS",
+    scope: "Read-only FUSE mount and Dolphin integration, opt-in unassigned retention and guided foreign-snapshot cleanup, default same-file-system exclude with mount preview, and faster SFTP/network re-probing.",
+  },
 ] as const;
 
 const handbookUrl = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/docs/`;
 const releasesUrl = `${repoUrl}/releases`;
 const buildFromSource = `${repoUrl}#building--testing`;
-const releaseHighlightsUrl = `${repoUrl}/blob/main/docs/releases/v0.7.1.md`;
+const releaseHighlightsUrl = `${repoUrl}/blob/main/docs/releases/v0.8.0.md`;
 const afterMvpUrl = `${repoUrl}/blob/main/docs/spec/milestones/nach-mvp.md`;
 const resticUrl = "https://restic.net";
 
@@ -465,20 +470,20 @@ sudo apt install ./target/debian/kestic_*.deb</code></pre>
 
         <section id="status" class="section" aria-labelledby="status-title">
           <div class="section-head">
-            <h2 id="status-title">Release v0.7.1</h2>
+            <h2 id="status-title">Release v0.8.0</h2>
             <p>
-              Eight milestones (M0–M7) and the v0.7.1 polish release are complete — from five-step
-              setup and disaster recovery on a new computer to signed APT updates, a built-in
-              handbook, and everyday snapshot care.
+              Eight milestones (M0–M7), v0.7.1, and v0.8.0 (Mount, excludes &amp; NAS) are complete —
+              from five-step setup and disaster recovery on a new computer to signed APT updates, a
+              built-in handbook, read-only FUSE mounting in Dolphin, and reliable NAS handling.
             </p>
           </div>
           <div class="status-links mono">
-            <ExternalLink href={releaseHighlightsUrl}>v0.7.1 release highlights</ExternalLink>
+            <ExternalLink href={releaseHighlightsUrl}>v0.8.0 release highlights</ExternalLink>
             <a href={handbookUrl}>Online handbook</a>
-            <ExternalLink href={afterMvpUrl}>Planned after v0.7.1 (German)</ExternalLink>
+            <ExternalLink href={afterMvpUrl}>Planned after v0.8.0 (German)</ExternalLink>
           </div>
           <details class="milestones">
-            <summary class="mono">Milestone history (M0–M7, v0.7.1)</summary>
+            <summary class="mono">Milestone history (M0–M7, v0.7.1, v0.8.0)</summary>
             <ol>
               {
                 milestones.map((m) => (

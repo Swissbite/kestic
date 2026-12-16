@@ -5,21 +5,21 @@
 //! and source detection / nested-warning checks for [`super::qobject::KesticApp`].
 
 use super::daemon_call::{Lane, send_to_daemon, take_forgotten};
-use super::{dbus_error_text, qobject};
+use super::qobject;
 use crate::backup::dto_builders::json_or;
 use crate::backup::retention_texts::{RetentionPreviewView, retention_preview_view};
 use crate::backup::summary_texts::format_bytes;
 use crate::daemon_events::wake_gui;
-use crate::i18n::{daemon_unavailable_text, tr_text};
+use crate::i18n::{daemon_unavailable_text, dbus_error_text, tr_text};
 use crate::state_cache::shared_state;
 use crate::time_texts::format_datetime_display;
 use cxx_qt_lib::QString;
-use kestic_core::model::{ExcludeRules, RetentionPolicy, normalize_folder_rule};
+use kestic_core::model::{ExcludeRules, RetentionPolicy};
+use kestic_core::snapshot::foreign_cleanup::{ForeignBackupGroup, OrphanedMetaGroup};
 use kestic_core::sync::LockUnpoisoned;
 use kestic_daemon::dbus_api::{KesticClient, KesticDbusError, PreviewStatusDto};
 use serde::Serialize;
-use std::env;
-use std::path::PathBuf;
+use serde::de::DeserializeOwned;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI32, Ordering};
@@ -52,6 +52,12 @@ const DELETE_SNAPSHOTS: PreviewSlots = PreviewSlots {
     error: qobject::KesticApp::set_delete_preview_error,
     error_kind: qobject::KesticApp::set_delete_preview_error_kind,
     cancel: |client, pid| client.cancel_delete_snapshots_preview(pid).map(drop),
+};
+
+const FOREIGN_CLEANUP: PreviewSlots = PreviewSlots {
+    error: qobject::KesticApp::set_foreign_cleanup_preview_error,
+    error_kind: qobject::KesticApp::set_foreign_cleanup_preview_error_kind,
+    cancel: |client, pid| client.cancel_foreign_cleanup_preview(pid).map(drop),
 };
 
 impl qobject::KesticApp {
@@ -215,12 +221,6 @@ impl qobject::KesticApp {
         )
     }
 
-    pub(super) fn normalize_exclude_folder(&self, folder_path: &QString) -> QString {
-        let home = env::var_os("HOME").map(PathBuf::from);
-        let normalized = normalize_folder_rule(&folder_path.to_string(), home.as_deref());
-        QString::from(&normalized)
-    }
-
     pub(super) fn start_backup_dry_run(
         mut self: Pin<&mut Self>,
         backup_id: &QString,
@@ -287,18 +287,95 @@ impl qobject::KesticApp {
         })
     }
 
-    pub(super) fn poll_delete_snapshots_preview(self: Pin<&mut Self>, preview_id: &QString) -> i32 {
-        self.poll_preview(&DELETE_SNAPSHOTS, preview_id, delete_preview_status)
+    fn parse_preview_json<T: DeserializeOwned>(
+        mut self: Pin<&mut Self>,
+        slots: &'static PreviewSlots,
+        json: &QString,
+    ) -> Option<T> {
+        match serde_json::from_str(&json.to_string()) {
+            Ok(v) => Some(v),
+            Err(err) => {
+                self.as_mut().preview_failed(slots, &err.to_string());
+                None
+            }
+        }
     }
 
-    pub(super) fn cancel_delete_snapshots_preview(self: Pin<&mut Self>, preview_id: &QString) {
+    fn cancel_preview_quietly(slots: &'static PreviewSlots, preview_id: &QString) {
         let pid = preview_id.to_string();
         if pid.is_empty() {
             return;
         }
         send_to_daemon(Lane::Alone, move |client| {
-            let _ = client.cancel_delete_snapshots_preview(&pid);
+            let _ = (slots.cancel)(client, &pid);
         });
+    }
+
+    fn cancel_preview_and_poll<T>(
+        self: Pin<&mut Self>,
+        slots: &'static PreviewSlots,
+        preview_id: &QString,
+        label: &'static str,
+        poll: fn(&KesticClient, &str) -> Result<PreviewStatusDto<T>, KesticDbusError>,
+    ) where
+        T: Serialize + Send + 'static,
+    {
+        let pid = preview_id.to_string();
+        if pid.is_empty() {
+            return;
+        }
+        // Alone: a cancel never waits for the polls.
+        self.call_daemon(
+            Lane::Alone,
+            move |client| {
+                // A preview that ended meanwhile needs no cancel; the status tells.
+                if let Err(err) = (slots.cancel)(client, &pid) {
+                    eprintln!("kestic: cancelling {label} failed: {err}");
+                }
+                poll(client, &pid)
+            },
+            move |app, status| {
+                app.show_preview_status(slots, status);
+            },
+        );
+    }
+
+    fn execute_preview_action<E>(
+        mut self: Pin<&mut Self>,
+        slots: &'static PreviewSlots,
+        call: impl FnOnce(&KesticClient) -> Result<String, E> + Send + 'static,
+    ) -> i32
+    where
+        E: Clone + Into<KesticDbusError> + Send + 'static,
+    {
+        (slots.error)(self.as_mut(), QString::from(""));
+        (slots.error_kind)(self.as_mut(), QString::default());
+        self.request_daemon_with_cancel(
+            Lane::Alone,
+            call,
+            |_| false,
+            move |mut app, res| match res {
+                Ok(Ok(run_id)) => (true, run_id),
+                Ok(Err(err)) => {
+                    let msg = dbus_error_text(&err);
+                    app.as_mut().preview_failed(slots, &msg);
+                    (false, String::new())
+                }
+                Err(_) => {
+                    let msg = daemon_unavailable_text();
+                    app.as_mut().preview_failed(slots, &msg);
+                    (false, String::new())
+                }
+            },
+        )
+    }
+
+    pub(super) fn poll_delete_snapshots_preview(self: Pin<&mut Self>, preview_id: &QString) -> i32 {
+        self.poll_preview(&DELETE_SNAPSHOTS, preview_id, delete_preview_status)
+    }
+
+    pub(super) fn cancel_delete_snapshots_preview(self: Pin<&mut Self>, preview_id: &QString) {
+        Self::cancel_preview_quietly(&DELETE_SNAPSHOTS, preview_id);
     }
 
     pub(super) fn delete_snapshots(
@@ -307,37 +384,134 @@ impl qobject::KesticApp {
         snapshot_ids_json: &QString,
         preview_id: &QString,
     ) -> i32 {
-        self.as_mut().set_delete_preview_error(QString::from(""));
-        self.as_mut()
-            .set_delete_preview_error_kind(QString::default());
-        let ids: Vec<String> = match serde_json::from_str(&snapshot_ids_json.to_string()) {
-            Ok(v) => v,
-            Err(err) => {
-                self.as_mut()
-                    .preview_failed(&DELETE_SNAPSHOTS, &err.to_string());
-                return 0;
-            }
+        let Some(ids) = self
+            .as_mut()
+            .parse_preview_json::<Vec<String>>(&DELETE_SNAPSHOTS, snapshot_ids_json)
+        else {
+            return 0;
         };
         let dest_id = destination_id.to_string();
         let p_id = preview_id.to_string();
-        self.request_daemon_with_cancel(
-            Lane::Alone,
-            move |client| client.delete_snapshots(&dest_id, &ids, &p_id),
-            |_| false,
-            |mut app, res| match res {
-                Ok(Ok(run_id)) => (true, run_id),
+        self.execute_preview_action(&DELETE_SNAPSHOTS, move |client| {
+            client.delete_snapshots(&dest_id, &ids, &p_id)
+        })
+    }
+
+    pub(super) fn load_foreign_cleanup_inventory(self: Pin<&mut Self>, destination_id: &QString) {
+        let dest_id = destination_id.to_string();
+        let dest_id_for_signal = dest_id.clone();
+        self.call_daemon(
+            Lane::slow(&format!("foreign-inventory:{dest_id}")),
+            move |client| client.get_foreign_cleanup_inventory(&dest_id),
+            move |mut app, res| match res {
+                Ok(Ok(inv)) => {
+                    let json = serde_json::to_string(&inv).unwrap_or_else(|_| "{}".to_string());
+                    app.as_mut().foreign_cleanup_inventory_ready(
+                        QString::from(&dest_id_for_signal),
+                        QString::from(&json),
+                        QString::from(""),
+                    );
+                }
                 Ok(Err(err)) => {
                     let msg = dbus_error_text(&err);
-                    app.as_mut().preview_failed(&DELETE_SNAPSHOTS, &msg);
-                    (false, String::new())
+                    app.as_mut().foreign_cleanup_inventory_ready(
+                        QString::from(&dest_id_for_signal),
+                        QString::from("{}"),
+                        QString::from(&msg),
+                    );
                 }
                 Err(_err) => {
                     let msg = daemon_unavailable_text();
-                    app.as_mut().preview_failed(&DELETE_SNAPSHOTS, &msg);
-                    (false, String::new())
+                    app.as_mut().foreign_cleanup_inventory_ready(
+                        QString::from(&dest_id_for_signal),
+                        QString::from("{}"),
+                        QString::from(&msg),
+                    );
                 }
             },
-        )
+        );
+    }
+
+    pub(super) fn start_foreign_cleanup_preview(
+        mut self: Pin<&mut Self>,
+        destination_id: &QString,
+        foreign_backup_ids_json: &QString,
+        orphaned_meta_old_ids_json: &QString,
+    ) -> i32 {
+        let Some(foreign_ids) = self
+            .as_mut()
+            .parse_preview_json::<Vec<String>>(&FOREIGN_CLEANUP, foreign_backup_ids_json)
+        else {
+            return 0;
+        };
+        let Some(orphaned_ids) = self
+            .as_mut()
+            .parse_preview_json::<Vec<String>>(&FOREIGN_CLEANUP, orphaned_meta_old_ids_json)
+        else {
+            return 0;
+        };
+        let dest_id = destination_id.to_string();
+        let lane = Lane::slow(&format!("foreign-preview:{dest_id}"));
+        self.start_preview(&FOREIGN_CLEANUP, lane, move |client| {
+            client.start_foreign_cleanup_preview(&dest_id, &foreign_ids, &orphaned_ids)
+        })
+    }
+
+    pub(super) fn poll_foreign_cleanup_preview(self: Pin<&mut Self>, preview_id: &QString) -> i32 {
+        self.poll_preview(&FOREIGN_CLEANUP, preview_id, |client, pid| {
+            let status = client.get_foreign_cleanup_preview_status(pid)?;
+            let result = status.result.as_ref().map(|r| {
+                let (has_estimated_freed, estimated_freed_text) = match r.estimated_freed_bytes {
+                    Some(bytes) => (true, format_bytes(bytes)),
+                    None => (false, String::new()),
+                };
+                ForeignCleanupPreviewView {
+                    selected_foreign_backups: r.selected_foreign_backups.clone(),
+                    selected_orphaned_meta: r.selected_orphaned_meta.clone(),
+                    total_snapshot_count: r.total_snapshot_count,
+                    has_estimated_freed,
+                    estimated_freed_text,
+                    transparent_command: r.transparent_command.clone(),
+                }
+            });
+            Ok(PreviewStatusDto {
+                preview_id: status.preview_id,
+                state: status.state,
+                result,
+                error_kind: status.error_kind,
+                error_detail: status.error_detail,
+            })
+        })
+    }
+
+    pub(super) fn cancel_foreign_cleanup_preview(self: Pin<&mut Self>, preview_id: &QString) {
+        Self::cancel_preview_quietly(&FOREIGN_CLEANUP, preview_id);
+    }
+
+    pub(super) fn execute_foreign_cleanup(
+        mut self: Pin<&mut Self>,
+        destination_id: &QString,
+        foreign_backup_ids_json: &QString,
+        orphaned_meta_old_ids_json: &QString,
+        preview_id: &QString,
+    ) -> i32 {
+        let Some(foreign_ids) = self
+            .as_mut()
+            .parse_preview_json::<Vec<String>>(&FOREIGN_CLEANUP, foreign_backup_ids_json)
+        else {
+            return 0;
+        };
+        let Some(orphaned_ids) = self
+            .as_mut()
+            .parse_preview_json::<Vec<String>>(&FOREIGN_CLEANUP, orphaned_meta_old_ids_json)
+        else {
+            return 0;
+        };
+        let dest_id = destination_id.to_string();
+        let p_id = preview_id.to_string();
+        self.execute_preview_action(&FOREIGN_CLEANUP, move |client| {
+            client.execute_foreign_cleanup(&dest_id, &foreign_ids, &orphaned_ids, &p_id)
+        })
     }
 
     pub(super) fn is_run_finished(&self, run_id: &QString) -> bool {
@@ -357,23 +531,11 @@ impl qobject::KesticApp {
 
     /// Cancels the dry run; its status shows what happened.
     pub(super) fn cancel_backup_dry_run(self: Pin<&mut Self>, preview_id: &QString) {
-        let pid = preview_id.to_string();
-        if pid.is_empty() {
-            return;
-        }
-        // Alone: a cancel never waits for the polls.
-        self.call_daemon(
-            Lane::Alone,
-            move |client| {
-                // A preview that ended meanwhile needs no cancel; the status tells.
-                if let Err(err) = client.cancel_backup_dry_run(&pid) {
-                    eprintln!("kestic: cancelling the dry run failed: {err}");
-                }
-                client.get_backup_dry_run_status(&pid)
-            },
-            |app, status| {
-                app.show_preview_status(&DRY_RUN, status);
-            },
+        self.cancel_preview_and_poll(
+            &DRY_RUN,
+            preview_id,
+            "the dry run",
+            KesticClient::get_backup_dry_run_status,
         );
     }
 
@@ -391,12 +553,11 @@ impl qobject::KesticApp {
         backup_id: &QString,
         retention_json: &QString,
     ) -> i32 {
-        let retention = match serde_json::from_str::<RetentionPolicy>(&retention_json.to_string()) {
-            Ok(r) => r,
-            Err(err) => {
-                self.as_mut().preview_failed(&RETENTION, &err.to_string());
-                return 0;
-            }
+        let Some(retention) = self
+            .as_mut()
+            .parse_preview_json::<RetentionPolicy>(&RETENTION, retention_json)
+        else {
+            return 0;
         };
         let backup_id = backup_id.to_string();
         let lane = Lane::slow(&format!("retention-preview:{backup_id}"));
@@ -413,23 +574,11 @@ impl qobject::KesticApp {
 
     /// Cancels the retention preview; its status shows what happened.
     pub(super) fn cancel_retention_preview(self: Pin<&mut Self>, preview_id: &QString) {
-        let pid = preview_id.to_string();
-        if pid.is_empty() {
-            return;
-        }
-        // Alone: a cancel never waits for the polls.
-        self.call_daemon(
-            Lane::Alone,
-            move |client| {
-                // A preview that ended meanwhile needs no cancel; the status tells.
-                if let Err(err) = client.cancel_retention_preview(&pid) {
-                    eprintln!("kestic: cancelling the retention preview failed: {err}");
-                }
-                retention_status(client, &pid)
-            },
-            |app, status| {
-                app.show_preview_status(&RETENTION, status);
-            },
+        self.cancel_preview_and_poll(
+            &RETENTION,
+            preview_id,
+            "the retention preview",
+            retention_status,
         );
     }
 
@@ -470,6 +619,20 @@ impl qobject::KesticApp {
         })
     }
 
+    /// Mount points strictly below `source_path` (`Vec<SourceMount>`) as JSON in the request's
+    /// result (`"[]"` after a failure).
+    pub(super) fn mounts_below_source(
+        self: Pin<&mut Self>,
+        source_path: &QString,
+        one_file_system: bool,
+    ) -> i32 {
+        let path = source_path.to_string().trim().to_string();
+        self.ask_daemon(Lane::Alone, move |client| {
+            let mounts = client.mounts_below_source(&path, one_file_system).ok();
+            Some(mounts.map_or_else(|| "[]".to_string(), |m| json_or(&m, "[]")))
+        })
+    }
+
     /// The backups whose sources overlap the candidate's, as a JSON list in the request's result
     /// (`[]` after a failure).
     pub(super) fn check_nested_sources(
@@ -504,6 +667,16 @@ fn retention_status(
         error_kind: status.error_kind,
         error_detail: status.error_detail,
     })
+}
+
+#[derive(Clone, Serialize)]
+struct ForeignCleanupPreviewView {
+    selected_foreign_backups: Vec<ForeignBackupGroup>,
+    selected_orphaned_meta: Vec<OrphanedMetaGroup>,
+    total_snapshot_count: usize,
+    has_estimated_freed: bool,
+    estimated_freed_text: String,
+    transparent_command: String,
 }
 
 #[derive(Clone, Serialize)]

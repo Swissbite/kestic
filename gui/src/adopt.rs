@@ -218,10 +218,7 @@ pub(crate) fn adoption_progress(runs: &[Run], dest_id: &str, run_id: &str) -> Ad
                 error_text: if ok {
                     String::new()
                 } else if run.status() == RunStatus::Interrupted {
-                    run.interruption_reason().map_or_else(
-                        || crate::ui_texts::GuiText::Interrupted.text(),
-                        |r| crate::i18n::tr(&r.message()),
-                    )
+                    crate::status_texts::interrupted_status_text(run.interruption_reason())
                 } else if let Some(kind) = run
                     .error_kind()
                     .filter(|k| *k != kestic_i18n::codes::ErrorKind::Unknown)
@@ -262,7 +259,7 @@ pub(crate) struct SummaryView {
 
 /// The short form of a repository ID, as `restic` prints it.
 fn short_repository_id(id: &str) -> &str {
-    id.get(..8).unwrap_or(id)
+    kestic_core::snapshot::short_id(id)
 }
 
 fn host_line(hostname: &str, backup_count: u64, this_computer: bool) -> String {

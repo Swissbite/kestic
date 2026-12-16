@@ -7,7 +7,6 @@ use crate::model::{Destination, DestinationId, DestinationKind, ModelError};
 use crate::mount::normalize_lexical_path;
 use crate::restore::target::resolve_path;
 use serde::{Deserialize, Serialize};
-use std::env;
 use std::path::{Path, PathBuf};
 
 /// Parsed single exclude rule entry (glossary: `ExcludeRule::Negated`).
@@ -92,31 +91,7 @@ pub fn validate_exclude_larger_than(raw: &str) -> Result<String, ModelError> {
 }
 
 /// Normalizes a simple folder exclude rule (`$HOME/...` when under `home_dir`, else absolute).
-pub fn normalize_folder_rule(raw: &str, home_dir: Option<&Path>) -> String {
-    if raw.trim().is_empty() {
-        return String::new();
-    }
-    let trimmed = raw.trim_start();
-    if trimmed == "$HOME" {
-        return "$HOME".to_string();
-    }
-    if let Some(rel) = trimmed.strip_prefix("$HOME/") {
-        if let Some(home) = home_dir {
-            let norm = normalize_lexical_path(&home.join(rel));
-            let norm_home = normalize_lexical_path(home);
-            if norm == norm_home {
-                return "$HOME".to_string();
-            }
-            if let Ok(stripped) = norm.strip_prefix(&norm_home) {
-                return format!("$HOME/{}", stripped.to_string_lossy());
-            }
-            return norm.to_string_lossy().into_owned();
-        }
-        return trimmed.trim_end_matches('/').to_string();
-    }
-
-    let path = Path::new(trimmed);
-    let norm = normalize_lexical_path(path);
+fn relativize_to_home(norm: &Path, home_dir: Option<&Path>) -> String {
     if let Some(home) = home_dir {
         let norm_home = normalize_lexical_path(home);
         if norm == norm_home {
@@ -129,13 +104,69 @@ pub fn normalize_folder_rule(raw: &str, home_dir: Option<&Path>) -> String {
     norm.to_string_lossy().into_owned()
 }
 
-/// Normalizes and deduplicates `candidates` against `existing`, preserving order.
+fn normalize_and_expand_rule(trimmed: &str, home_dir: Option<&Path>) -> (String, PathBuf) {
+    let norm = normalize_folder_rule(trimmed, home_dir);
+    let key = if norm.is_empty() {
+        trimmed.to_string()
+    } else {
+        norm
+    };
+    let expanded = expand_folder_rule_path(&key, home_dir);
+    (key, expanded)
+}
+
+pub fn normalize_folder_rule(raw: &str, home_dir: Option<&Path>) -> String {
+    if raw.trim().is_empty() {
+        return String::new();
+    }
+    let trimmed = raw.trim_start();
+    if trimmed == "$HOME" {
+        return "$HOME".to_string();
+    }
+    if let Some(rel) = trimmed.strip_prefix("$HOME/") {
+        let rel = rel.trim_start_matches('/');
+        if rel.is_empty() {
+            return "$HOME".to_string();
+        }
+        if let Some(home) = home_dir {
+            let norm = normalize_lexical_path(&home.join(rel));
+            return relativize_to_home(&norm, Some(home));
+        }
+        return format!("$HOME/{}", rel.trim_end_matches('/'));
+    }
+
+    let norm = normalize_lexical_path(Path::new(trimmed));
+    relativize_to_home(&norm, home_dir)
+}
+
+/// Expands `$HOME` against `home_dir` and normalizes lexical `.` / `..` components.
+/// Does not expand `~` (restic exclude files treat `~` literally).
+pub fn expand_folder_rule_path(raw: &str, home_dir: Option<&Path>) -> PathBuf {
+    let trimmed = raw.trim_start();
+    if let Some(home) = home_dir {
+        if trimmed == "$HOME" {
+            return normalize_lexical_path(home);
+        }
+        if let Some(rel) = trimmed.strip_prefix("$HOME/") {
+            let rel = rel.trim_start_matches('/');
+            if rel.is_empty() {
+                return normalize_lexical_path(home);
+            }
+            return normalize_lexical_path(&home.join(rel));
+        }
+    }
+    normalize_lexical_path(Path::new(trimmed))
+}
+
+/// Normalizes and deduplicates `candidates` against `existing`, preserving order and pruning
+/// already-saved strict child rules beneath newly added parent folders.
 pub fn merge_exclude_folders(
     existing: &[String],
     candidates: &[String],
     home_dir: Option<&Path>,
 ) -> Vec<String> {
-    let mut out = Vec::with_capacity(existing.len() + candidates.len());
+    let mut entries: Vec<(String, PathBuf, String)> =
+        Vec::with_capacity(existing.len() + candidates.len());
     let mut seen = std::collections::HashSet::with_capacity(existing.len() + candidates.len());
 
     for item in existing {
@@ -143,14 +174,9 @@ pub fn merge_exclude_folders(
             continue;
         }
         let trimmed = item.trim_start();
-        let norm = normalize_folder_rule(trimmed, home_dir);
-        let key = if norm.is_empty() {
-            trimmed.to_string()
-        } else {
-            norm
-        };
-        if seen.insert(key) {
-            out.push(trimmed.to_string());
+        let (key, expanded) = normalize_and_expand_rule(trimmed, home_dir);
+        if seen.insert(key.clone()) {
+            entries.push((key, expanded, trimmed.to_string()));
         }
     }
 
@@ -168,18 +194,57 @@ pub fn merge_exclude_folders(
         if !is_valid_prefix || has_parent_ref {
             continue;
         }
-        let norm = normalize_folder_rule(trimmed, home_dir);
-        let value = if norm.is_empty() {
-            trimmed.to_string()
-        } else {
-            norm
-        };
+        let (value, expanded_value) = normalize_and_expand_rule(trimmed, home_dir);
+        let covered_by_existing_parent = entries
+            .iter()
+            .any(|(_, existing_expanded, _)| expanded_value.starts_with(existing_expanded));
+        if covered_by_existing_parent {
+            continue;
+        }
+        entries.retain(|(existing_key, existing_expanded, _)| {
+            let is_child = existing_expanded != &expanded_value
+                && existing_expanded.starts_with(&expanded_value);
+            if is_child {
+                seen.remove(existing_key);
+            }
+            !is_child
+        });
         if seen.insert(value.clone()) {
-            out.push(value);
+            entries.push((value.clone(), expanded_value, value));
         }
     }
 
-    out
+    entries.into_iter().map(|(_, _, raw)| raw).collect()
+}
+
+/// Returns `true` when any rule in `existing_rules` or `pending_rules` is a strict descendant
+/// of `rule` (after normalizing `$HOME` / `home_dir`).
+pub fn has_excluded_descendant(
+    rule: &str,
+    existing_rules: &[String],
+    pending_rules: &[String],
+    home_dir: Option<&Path>,
+) -> bool {
+    if rule.trim().is_empty() {
+        return false;
+    }
+    let (_, parent_expanded) = normalize_and_expand_rule(rule.trim_start(), home_dir);
+
+    existing_rules
+        .iter()
+        .chain(pending_rules.iter())
+        .any(|candidate| {
+            if candidate.trim().is_empty() {
+                return false;
+            }
+            let trimmed = candidate.trim_start();
+            if trimmed.starts_with(['!', '#']) {
+                return false;
+            }
+            let (_, candidate_expanded) = normalize_and_expand_rule(trimmed, home_dir);
+            candidate_expanded != parent_expanded
+                && candidate_expanded.starts_with(&parent_expanded)
+        })
 }
 
 /// A restic exclude pattern that matches exactly `path`: `\` masks `\ [ ] * ?` for restic's
@@ -499,7 +564,7 @@ fn expand_home_var(pattern: &str, home_dir: Option<&Path>) -> String {
     if let Some(home) = home_dir {
         let home_str = home.to_string_lossy();
         pattern.replace("$HOME", &home_str)
-    } else if let Some(home) = env::var_os("HOME").filter(|v| !v.is_empty()) {
+    } else if let Some(home) = crate::mount::current_home_dir() {
         pattern.replace("$HOME", &home.to_string_lossy())
     } else {
         pattern.to_string()
@@ -974,45 +1039,4 @@ pub fn onboarding_default_excludes(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn folder_rule_line_escapes_leading_bang_and_hash() {
-        assert_eq!(folder_rule_line("!secret"), "\\!secret");
-        assert_eq!(folder_rule_line("#notes"), "\\#notes");
-        assert_eq!(folder_rule_line("$HOME/!secret"), "$HOME/!secret");
-    }
-
-    #[test]
-    fn validate_rejects_control_chars_and_leading_bang_or_hash_in_rules() {
-        for bad in [
-            ExcludeRules {
-                folders: vec!["!secret".to_string()],
-                ..ExcludeRules::default()
-            },
-            ExcludeRules {
-                folders: vec!["#notes".to_string()],
-                ..ExcludeRules::default()
-            },
-            ExcludeRules {
-                folders: vec!["/tmp/a\0b".to_string()],
-                ..ExcludeRules::default()
-            },
-            ExcludeRules {
-                lines: vec!["*.tmp\n*.log".to_string()],
-                ..ExcludeRules::default()
-            },
-            ExcludeRules {
-                lines: vec!["*.tmp\r*.log".to_string()],
-                ..ExcludeRules::default()
-            },
-            ExcludeRules {
-                lines: vec!["*.tmp\0".to_string()],
-                ..ExcludeRules::default()
-            },
-        ] {
-            assert!(bad.validate().is_err(), "must reject: {bad:?}");
-        }
-    }
-}
+mod tests;

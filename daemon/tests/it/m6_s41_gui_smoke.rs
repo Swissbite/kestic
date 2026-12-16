@@ -12,9 +12,12 @@
 
 use crate::common;
 
-use common::m3::{M3Rig, StdFakes, backup_summary, latest_variant, wait_for_state};
+use common::m3::{
+    M3Rig, StdFakes, backup_summary, latest_variant, no_run_conditions as no_conditions,
+    wait_for_state,
+};
 use common::run_isolated_test;
-use kestic_core::model::{RunConditions, RunStatus};
+use kestic_core::model::RunStatus;
 use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
 use std::fs;
 use std::path::Path;
@@ -38,14 +41,6 @@ fn start(root: &Path) -> Rig {
         |o| o.enable_scheduler = false,
     );
     Rig { rig, _fakes: fakes }
-}
-
-fn no_conditions() -> RunConditions {
-    RunConditions {
-        require_ac_power: false,
-        require_network: false,
-        ..RunConditions::default()
-    }
 }
 
 /// The daemon with the destination «NAS» and the backups «Home» (seven files, run once, so that

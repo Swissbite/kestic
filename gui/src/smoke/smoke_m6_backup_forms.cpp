@@ -610,6 +610,43 @@ int preview_mounts_checks(QQuickWindow* w, const QString& lang, const QString& o
     return shot(w, out_path, 14727);
 }
 
+// AC-M6-47c-3 (a): the preview with a mount under an excluded folder shows «Not backed up (excluded)».
+int preview_excluded_mount_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
+    wait_until([&] { return !backup_id_at(w, 0).isEmpty(); }, 5000);
+    const QString backup = backup_id_at(w, 0);
+    QMetaObject::invokeMethod(w, "openBackupDetailById", Q_ARG(QVariant, backup));
+    QMetaObject::invokeMethod(w, "openBackupDryRunPreviewPage", Q_ARG(QVariant, backup), Q_ARG(QVariant, QString()));
+    wait_until([&] { return child_item(w, "backupPreviewPage") != nullptr; }, 5000);
+    QQuickItem* page = child_item(w, "backupPreviewPage");
+    CHECK(24730, page != nullptr, "the preview did not open");
+    wait_until([&] { return page->property("dryRunState").toString() == QLatin1String("done"); }, 15000);
+    wait_until([&] { return child_item(w, "dryRunMountsHeading") != nullptr && child_item(w, "dryRunMountsHeading")->isVisible(); }, 3000);
+
+    QList<QQuickItem*> items;
+    collect_visual_descendants(page, items);
+    int rows = 0;
+    QStringList texts;
+    for (const QQuickItem* item : std::as_const(items)) {
+        if (item->objectName() == QLatin1String("dryRunMountRow")) {
+            ++rows;
+        } else if (item->objectName() == QLatin1String("dryRunMountPath")) {
+            CHECK(24735, item->property("textFormat").toInt() == Qt::PlainText, "mount path label must use Text.PlainText");
+        } else if (item->objectName() == QLatin1String("dryRunMountState")) {
+            texts << item->property("text").toString();
+        }
+    }
+
+    const bool de = lang == QLatin1String("de");
+    const QString excluded_text = de ? QStringLiteral("Wird nicht gesichert (ausgeschlossen)")
+                                     : QStringLiteral("Not backed up (excluded)");
+    const QString backed_up_text = de ? QStringLiteral("Wird gesichert")
+                                      : QStringLiteral("Will be backed up");
+    CHECK(24731, rows == 2, "the preview does not show one row per mount point");
+    CHECK(24732, texts.contains(excluded_text), "(a) the excluded mount does not say excluded");
+    CHECK(24733, texts.contains(backed_up_text), "the included empty mount is not named as backed up");
+    return shot(w, out_path, 24734);
+}
+
 
 // AC-M6-50-1 (a) to (c): the run detail of a backup run with retention names the created snapshot,
 // the removed one and the start time of every command.
@@ -788,6 +825,113 @@ int repo_in_source_checks(QQuickWindow* w, const QString& lang, const QString& o
     return shot(w, out_path, 14663);
 }
 
+// AC-M6-47b-3 (a)(b): the wizard summary names mounts below the source as not backed up when
+// present in mountinfo, and shows no such line when there are none.
+int wizard_mounts_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
+    const QString source = qEnvironmentVariable("KESTIC_SMOKE_SOURCE");
+    CHECK(24740, !source.isEmpty(), "KESTIC_SMOKE_SOURCE is missing");
+    const QString expect_mount = qEnvironmentVariable("KESTIC_SMOKE_EXPECT_MOUNT");
+    QMetaObject::invokeMethod(w, "openNewBackupWizard", Q_ARG(QVariant, false));
+    QQuickItem* wiz = nullptr;
+    CHECK(24741, wait_until([&] {
+        return !pages_moving(w) && (wiz = child_item(w, "newBackupWizard")) != nullptr;
+    }, 5000), "newBackupWizard did not open");
+    wiz->setProperty("sourcePath", source);
+    QMetaObject::invokeMethod(wiz, "refreshSourceMetadata");
+    CHECK(24742, click_ui_item(w, child_item(w, "wizBackupNextButton"), "wizBackupNextButton"), "step 1 next failed");
+    CHECK(24743, wait_until([&] { return wiz->property("currentStage").toString() == QLatin1String("choose_dest"); }, 5000), "did not reach choose_dest");
+    CHECK(24744, click_ui_item(w, child_item(w, "wizBackupNextButton"), "wizBackupNextButton"), "step 2 next failed");
+    CHECK(24745, wait_until([&] { return wiz->property("currentStage").toString() == QLatin1String("summary"); }, 5000), "did not reach summary");
+    CHECK(24746, wait_until([&] { return wiz->property("draftDryRunState").toString() == QLatin1String("done"); }, 15000), "draft dry run did not finish");
+
+    QQuickItem* ofs_check = child_item(w, "wizOneFileSystemCheck");
+    CHECK(24747, ofs_check != nullptr && ofs_check->isVisible(), "wizOneFileSystemCheck not visible");
+    CHECK(24748, ofs_check->property("checked").toBool(), "wizOneFileSystemCheck must start checked");
+
+    QQuickItem* mounts_label = child_item(w, "wizSummaryMountsLabel");
+    if (!expect_mount.isEmpty()) {
+        CHECK(24749, mounts_label != nullptr && mounts_label->isVisible(), "(a) wizSummaryMountsLabel not visible");
+        const QString text = mounts_label->property("text").toString();
+        CHECK(24750, text_has(mounts_label, "Not backed up:", "Nicht gesichert:", lang),
+            qPrintable(QStringLiteral("(a) wrong label text: %1").arg(text)));
+        CHECK(24751, text.contains(expect_mount),
+            qPrintable(QStringLiteral("(a) mount missing in text: %1").arg(text)));
+        if (w->width() >= 900) {
+            const QString narrow = narrow_forms(wiz);
+            CHECK(24759, narrow.isEmpty(),
+                qPrintable(QStringLiteral("(a) wide summary FormLayout collapsed: %1").arg(narrow)));
+        }
+        const int rc = shot(w, out_path, 24752);
+        if (rc != 0) return rc;
+        // Unchecking «Only this file system» clears the excluded mounts line.
+        show_on_page(w, "newBackupWizard", ofs_check);
+        wait_settled(w, ofs_check);
+        CHECK(24753, click_ui_item(w, ofs_check, "wizOneFileSystemCheck"), "uncheck wizOneFileSystemCheck failed");
+        CHECK(24754, !ofs_check->property("checked").toBool(), "wizOneFileSystemCheck must uncheck");
+        CHECK(24755, wait_until([&] { return wiz->property("draftDryRunState").toString() == QLatin1String("done"); }, 15000), "second draft dry run did not finish");
+        CHECK(24756, !mounts_label->isVisible(), "wizSummaryMountsLabel must hide when one_file_system is off");
+        // Re-check with an invalid exclude pattern so dry-run errors: mounts must still show via MountsBelowSource.
+        QQuickItem* excludes_area = child_item(w, "wizBackupExcludesArea");
+        if (excludes_area != nullptr) {
+            excludes_area->setProperty("text", QStringLiteral("["));
+        }
+        CHECK(24780, click_ui_item(w, ofs_check, "wizOneFileSystemCheck"), "re-check wizOneFileSystemCheck failed");
+        CHECK(24781, wait_until([&] { return wiz->property("draftDryRunState").toString() == QLatin1String("error"); }, 15000), "invalid pattern dry run must error");
+        CHECK(24782, mounts_label->isVisible() && mounts_label->property("text").toString().contains(expect_mount),
+            "(a) wizSummaryMountsLabel must still show mount when dry-run errors");
+        return 0;
+    } else {
+        CHECK(24757, mounts_label == nullptr || !mounts_label->isVisible(), "(b) wizSummaryMountsLabel must be hidden when no mounts exist");
+        return shot(w, out_path, 24758);
+    }
+}
+
+// AC-M6-47b-1: «Neues Backup» saves `one_file_system = true` (and handles CRLF exclude lines).
+int wizard_new_backup_save_checks(QQuickWindow* w, const QString& /*lang*/, const QString& out_path) {
+    const QString source = qEnvironmentVariable("KESTIC_SMOKE_SOURCE");
+    CHECK(24760, !source.isEmpty(), "KESTIC_SMOKE_SOURCE is missing");
+    QMetaObject::invokeMethod(w, "openNewBackupWizard", Q_ARG(QVariant, false));
+    QQuickItem* wiz = nullptr;
+    CHECK(24761, wait_until([&] {
+        return !pages_moving(w) && (wiz = child_item(w, "newBackupWizard")) != nullptr;
+    }, 5000), "newBackupWizard did not open");
+    wiz->setProperty("sourcePath", source);
+    wiz->setProperty("backupName", QStringLiteral("WizardOFS"));
+    QMetaObject::invokeMethod(wiz, "refreshSourceMetadata");
+    CHECK(24762, click_ui_item(w, child_item(w, "wizBackupNextButton"), "wizBackupNextButton"), "step 1 next failed");
+    CHECK(24763, wait_until([&] { return wiz->property("currentStage").toString() == QLatin1String("choose_dest"); }, 5000), "did not reach choose_dest");
+    CHECK(24764, click_ui_item(w, child_item(w, "wizBackupNextButton"), "wizBackupNextButton"), "step 2 next failed");
+    CHECK(24765, wait_until([&] { return wiz->property("currentStage").toString() == QLatin1String("summary"); }, 5000), "did not reach summary");
+    QQuickItem* ofs_check = child_item(w, "wizOneFileSystemCheck");
+    CHECK(24766, ofs_check != nullptr && ofs_check->property("checked").toBool(), "wizOneFileSystemCheck must start checked");
+    QQuickItem* excludes_area = child_item(w, "wizBackupExcludesArea");
+    CHECK(24778, excludes_area != nullptr, "wizBackupExcludesArea not found");
+    excludes_area->setProperty("text", QStringLiteral("*.tmp\r\n.cache"));
+    QQuickItem* save_btn = child_item(w, "wizBackupSaveLaterButton");
+    CHECK(24767, save_btn != nullptr && save_btn->isEnabled(), "wizBackupSaveLaterButton not enabled");
+    CHECK(24768, click_ui_item(w, save_btn, "wizBackupSaveLaterButton"), "click wizBackupSaveLaterButton failed");
+    CHECK(24769, wait_until([&] { return !w->property("inWizardLayer").toBool(); }, 10000), "wizard did not close after save");
+    return shot(w, out_path, 24770);
+}
+
+// AC-M6-47b-4: switching «Only this file system» off on «Vorlagen» and saving persists `one_file_system = false`.
+int vorlagen_save_off_checks(QQuickWindow* w, const QString& /*lang*/, const QString& out_path) {
+    wait_until([&] { return !backup_id_at(w, 0).isEmpty(); }, 5000);
+    const QString backup = backup_id_at(w, 0);
+    QMetaObject::invokeMethod(w, "openBackupDetailById", Q_ARG(QVariant, backup));
+    QMetaObject::invokeMethod(w, "openBackupExcludesPage", Q_ARG(QVariant, backup));
+    wait_until([&] { return child_item(w, "oneFileSystemCheckbox") != nullptr; }, 5000);
+    QQuickItem* box = child_item(w, "oneFileSystemCheckbox");
+    CHECK(24771, box != nullptr && box->property("checked").toBool(), "oneFileSystemCheckbox must start checked");
+    CHECK(24772, click_ui_item(w, box, "oneFileSystemCheckbox"), "click oneFileSystemCheckbox failed");
+    CHECK(24773, !box->property("checked").toBool(), "oneFileSystemCheckbox must uncheck");
+    QQuickItem* page = child_item(w, "backupExcludesEditPage");
+    CHECK(24774, page != nullptr && page->property("dirty").toBool(), "page must be dirty after toggle");
+    CHECK(24775, QMetaObject::invokeMethod(page, "saveForGuard", Q_ARG(QVariant, QVariant())), "saveForGuard failed");
+    CHECK(24776, wait_until([&] { return !page->property("dirty").toBool() && !page->property("saving").toBool(); }, 10000), "excludes page did not finish saving");
+    return shot(w, out_path, 24777);
+}
+
 } // namespace
 
 QString form_problems_in(QQuickItem* root, int& message_count) {
@@ -800,11 +944,15 @@ void run_forms_scene(QQuickWindow* window, const QString& scene, const std::shar
         { "m6-forms-edit-pages", edit_pages_checks },
         { "m6-forms-one-file-system", one_file_system_checks },
         { "m6-forms-preview-mounts", preview_mounts_checks },
+        { "m6-forms-preview-excluded-mount", preview_excluded_mount_checks },
         { "m6-forms-repo-in-source", repo_in_source_checks },
         { "m6-forms-run-detail-snapshots", run_detail_snapshots_checks },
         { "m6-forms-browse-header", browse_header_checks },
         { "m6-forms-copy-snapshot-id", copy_snapshot_id_checks },
         { "m6-forms-s50-snapshots", s50_snapshots_checks },
+        { "m6-forms-wizard-mounts", wizard_mounts_checks },
+        { "m6-forms-wizard-new-backup-save", wizard_new_backup_save_checks },
+        { "m6-forms-vorlagen-save-off", vorlagen_save_off_checks },
     };
     int rc = present_scene_checks(window, scene, lang, out_path);
     if (rc < 0) {

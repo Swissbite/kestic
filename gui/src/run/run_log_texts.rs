@@ -196,8 +196,8 @@ fn message_text(message: &LogMessage) -> String {
                 ]);
             match snapshot_id {
                 Some(id) => {
-                    let short: String = id.chars().take(8).collect();
-                    let snapshot = i18n("Snapshot %1").subs(&[&short]);
+                    let short = kestic_core::snapshot::short_id(id);
+                    let snapshot = i18n("Snapshot %1").subs(&[short]);
                     GuiText::TwoParts.with_args(&[&text, &snapshot])
                 }
                 None => text,

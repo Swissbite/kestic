@@ -226,10 +226,7 @@ impl RunHistory {
         let row = self
             .conn
             .query_row(
-                "SELECT id, kind, backup_id, destination_id, status, pending_reason,
-                        started_at, finished_at, duration_ms, exit_code,
-                        summary_message, stats_json, log_path, error_kind, interruption_reason
-                 FROM runs WHERE id = ?1",
+                &format!("SELECT {RUN_SELECT_COLUMNS} FROM runs WHERE id = ?1"),
                 params![id.as_str()],
                 read_run_row,
             )
@@ -246,13 +243,9 @@ impl RunHistory {
 
     /// Lists all runs ordered newest first without loading child `commands`.
     fn list_runs_without_commands(&self) -> Result<Vec<Run>, HistoryError> {
-        let mut stmt = self.conn.prepare(
-            "SELECT id, kind, backup_id, destination_id, status, pending_reason,
-                    started_at, finished_at, duration_ms, exit_code,
-                    summary_message, stats_json, log_path, error_kind, interruption_reason
-             FROM runs
-             ORDER BY started_at_unix DESC, rowid DESC",
-        )?;
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {RUN_SELECT_COLUMNS} FROM runs ORDER BY started_at_unix DESC, rowid DESC"
+        ))?;
         let rows = stmt.query_map([], read_run_row)?;
         let mut runs = Vec::new();
         for row in rows {
@@ -391,16 +384,15 @@ impl RunHistory {
 
     /// Returns whether `backup_id` currently has a pending `forget` («forget pending»).
     pub fn is_pending_forget(&self, backup_id: &BackupId) -> Result<bool, HistoryError> {
-        let mut stmt = self
+        let val: Option<i64> = self
             .conn
-            .prepare("SELECT pending_forget FROM backup_state WHERE backup_id = ?1")?;
-        let mut rows = stmt.query(params![backup_id.as_str()])?;
-        if let Some(row) = rows.next()? {
-            let val: i64 = row.get(0)?;
-            Ok(val != 0)
-        } else {
-            Ok(false)
-        }
+            .query_row(
+                "SELECT pending_forget FROM backup_state WHERE backup_id = ?1",
+                params![backup_id.as_str()],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(val.is_some_and(|v| v != 0))
     }
 
     /// Removes the per-backup state rows (run state and metadata state) when a backup is deleted.
@@ -734,39 +726,11 @@ impl RunHistory {
              WHERE run_id = ?1
              ORDER BY seq ASC",
         )?;
-        let rows = stmt.query_map(params![run_id.as_str()], |row| {
-            let executable: String = row.get(0)?;
-            let args_json: String = row.get(1)?;
-            let env_keys_json: String = row.get(2)?;
-            let started_at_raw: String = row.get(3)?;
-            let duration_ms: i64 = row.get(4)?;
-            let exit_code: i32 = row.get(5)?;
-            Ok((
-                executable,
-                args_json,
-                env_keys_json,
-                started_at_raw,
-                duration_ms,
-                exit_code,
-            ))
-        })?;
+        let rows = stmt.query_map(params![run_id.as_str()], |row| read_command_row(row, 0))?;
 
         let mut commands = Vec::new();
         for item in rows {
-            let (executable, args_json, env_keys_json, started_at_raw, duration_ms, exit_code) =
-                item?;
-            let args: Vec<String> = serde_json::from_str(&args_json)?;
-            let env_keys: Vec<String> = serde_json::from_str(&env_keys_json)?;
-            let started_at = OffsetDateTime::parse(&started_at_raw, &Rfc3339)
-                .map_err(|e| HistoryError::Time(e.to_string()))?;
-            commands.push(CommandRecord {
-                executable,
-                args,
-                env_keys,
-                started_at,
-                duration_ms: from_sql_int(4, duration_ms)?,
-                exit_code,
-            });
+            commands.push(decode_command_row(item?, 4)?);
         }
         Ok(commands)
     }
@@ -779,47 +743,53 @@ impl RunHistory {
              FROM run_commands
              ORDER BY run_id ASC, seq ASC",
         )?;
-        let rows = stmt.query_map([], read_grouped_command_row)?;
-        collect_grouped_commands(rows)
+        let rows = stmt.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, read_command_row(row, 1)?))
+        })?;
+        let mut map: HashMap<String, Vec<CommandRecord>> = HashMap::new();
+        for item in rows {
+            let (run_id, raw) = item?;
+            map.entry(run_id)
+                .or_default()
+                .push(decode_command_row(raw, 5)?);
+        }
+        Ok(map)
     }
 }
 
-type RawGroupedCommandRow = (String, String, String, String, String, i64, i32);
+const RUN_SELECT_COLUMNS: &str = "id, kind, backup_id, destination_id, status, pending_reason,
+    started_at, finished_at, duration_ms, exit_code,
+    summary_message, stats_json, log_path, error_kind, interruption_reason";
 
-fn read_grouped_command_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<RawGroupedCommandRow> {
+type RawCommandRow = (String, String, String, String, i64, i32);
+
+fn read_command_row(row: &rusqlite::Row<'_>, offset: usize) -> rusqlite::Result<RawCommandRow> {
     Ok((
-        row.get(0)?,
-        row.get(1)?,
-        row.get(2)?,
-        row.get(3)?,
-        row.get(4)?,
-        row.get(5)?,
-        row.get(6)?,
+        row.get(offset)?,
+        row.get(offset + 1)?,
+        row.get(offset + 2)?,
+        row.get(offset + 3)?,
+        row.get(offset + 4)?,
+        row.get(offset + 5)?,
     ))
 }
 
-fn collect_grouped_commands<I>(rows: I) -> Result<HashMap<String, Vec<CommandRecord>>, HistoryError>
-where
-    I: Iterator<Item = rusqlite::Result<RawGroupedCommandRow>>,
-{
-    let mut map: HashMap<String, Vec<CommandRecord>> = HashMap::new();
-    for item in rows {
-        let (run_id, executable, args_json, env_keys_json, started_at_raw, duration_ms, exit_code) =
-            item?;
-        let args: Vec<String> = serde_json::from_str(&args_json)?;
-        let env_keys: Vec<String> = serde_json::from_str(&env_keys_json)?;
-        let started_at = OffsetDateTime::parse(&started_at_raw, &Rfc3339)
-            .map_err(|e| HistoryError::Time(e.to_string()))?;
-        map.entry(run_id).or_default().push(CommandRecord {
-            executable,
-            args,
-            env_keys,
-            started_at,
-            duration_ms: from_sql_int(5, duration_ms)?,
-            exit_code,
-        });
-    }
-    Ok(map)
+fn decode_command_row(
+    (executable, args_json, env_keys_json, started_at_raw, duration_ms, exit_code): RawCommandRow,
+    duration_col: usize,
+) -> Result<CommandRecord, HistoryError> {
+    let args: Vec<String> = serde_json::from_str(&args_json)?;
+    let env_keys: Vec<String> = serde_json::from_str(&env_keys_json)?;
+    let started_at = OffsetDateTime::parse(&started_at_raw, &Rfc3339)
+        .map_err(|e| HistoryError::Time(e.to_string()))?;
+    Ok(CommandRecord {
+        executable,
+        args,
+        env_keys,
+        started_at,
+        duration_ms: from_sql_int(duration_col, duration_ms)?,
+        exit_code,
+    })
 }
 
 /// Persistent pause interval.

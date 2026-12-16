@@ -24,7 +24,9 @@ use crate::dbus_server::{emit_run_updated, emit_status_changed};
 use crate::i18n::{i18n, tr, tr_text};
 use crate::monitors::LogindSleepInhibitor;
 use crate::notifications::{KesticEvent, maintenance_actions, send_configured_notification};
-use kestic_core::backup::{BackupRunError, execute_retention, is_forget_lock_failure};
+use kestic_core::backup::{
+    BackupRunError, execute_retention, execute_untagged_retention, is_forget_lock_failure,
+};
 use kestic_core::clock::Clock;
 use kestic_core::destination::{DestinationError, preflight_check_with_restic};
 use kestic_core::maintenance::{
@@ -95,6 +97,7 @@ fn claim_maintenance_destination(
         ));
     }
     guard.claims.refuse_while_restoring(d_id)?;
+    guard.claims.refuse_while_mounted(d_id)?;
     guard.refuse_while_meta(&dest)?;
     let claim_guard = guard.claim_exclusive_destination(shared, &dest, is_scheduled)?;
     Ok(MaintenanceClaimContext {
@@ -138,7 +141,7 @@ fn launch_maintenance_run_record(
 ) -> Result<LaunchedMaintenanceRun, KesticServiceErr> {
     // A restore that started while maintenance was being prepared keeps the destination: the
     // exclusive lock of `prune` would fail against its lock.
-    if guard.claims.has_restore_on(d_id) {
+    if guard.claims.has_restore_on(d_id) || guard.claims.has_active_mount(d_id) {
         guard.release_claim(d_id, claim_guard);
         guard.push_state();
         return Err(KesticServiceErr::RestoreRunning(format!(
@@ -234,7 +237,7 @@ fn run_destination_maintenance_internal(
             };
             let dto =
                 DestinationAvailabilityDto::from_probe(&d_id, &reachable, now.unix_timestamp());
-            guard.probes.dest_availability.insert(d_id.clone(), dto);
+            guard.probes.record_dest_availability(d_id.clone(), dto);
 
             let host_key_failure = match preflight_res {
                 Err(err) if err.stops_before_restic() => {
@@ -403,19 +406,13 @@ fn execute_maintenance_worker(args: MaintenanceWorkerArgs) {
 
     let interruption = shared_worker.lock_unpoisoned().run_interruption(&run_id);
 
-    let log_path = {
-        let guard = shared_worker.lock_unpoisoned();
-        match guard
-            .history
-            .write_redacted_log(&run_id, &ops.combined_logs, &secret_strs)
-        {
-            Ok(path) => Some(path),
-            Err(err) => {
-                eprintln!("kestic-daemon: failed to write maintenance log for run {run_id}: {err}");
-                None
-            }
-        }
-    };
+    let log_path = super::run::supervision::write_run_log_best_effort(
+        &shared_worker,
+        &run_id,
+        &ops.combined_logs,
+        &secret_strs,
+        "maintenance",
+    );
     run.set_log_path(log_path);
 
     let status = if interruption.is_some() {
@@ -439,25 +436,16 @@ fn execute_maintenance_worker(args: MaintenanceWorkerArgs) {
         None
     };
     let _ = run.set_maintenance_stats(std::mem::take(&mut ops.stats));
-    let clock = ctx.deps.clock.as_ref();
-    let res = match status {
-        RunStatus::Ok => run.finish_ok(clock, Some(ops.last_exit)),
-        RunStatus::Warning => run.finish_warning(clock, Some(ops.last_exit), ops.error_kind),
-        RunStatus::Error => run.finish_error(clock, Some(ops.last_exit), ops.error_kind),
-        RunStatus::Cancelled => run.finish_cancelled(clock, Some(ops.last_exit)),
-        RunStatus::Interrupted => {
-            run.finish_interrupted(clock, Some(ops.last_exit), interruption_reason)
-        }
-        RunStatus::Pending | RunStatus::Running => Ok(()),
-    };
-    if let Err(err) = res {
-        eprintln!("kestic-daemon: unexpected maintenance run state transition: {err}");
-    }
-
-    if let Some(jv) = supervision.job_view.take() {
-        let jv_code = if status == RunStatus::Ok { 0 } else { 1 };
-        let _ = jv.terminate(jv_code, run.summary_message().unwrap_or(""));
-    }
+    super::run::supervision::finish_run_with_status(
+        &mut run,
+        ctx.deps.clock.as_ref(),
+        status,
+        Some(ops.last_exit),
+        ops.error_kind,
+        interruption_reason,
+        "maintenance",
+    );
+    supervision.terminate_job_view(status, run.summary_message().unwrap_or(""));
 
     finalize_maintenance_run_state(MaintenanceFinalizeInput {
         shared_worker: &shared_worker,
@@ -484,6 +472,138 @@ struct MaintenanceOpsInput<'a> {
     run_check: bool,
 }
 
+#[derive(Clone, Copy)]
+struct RetentionStepOutcome<'a> {
+    last: &'a kestic_core::restic::ResticExecutionResult,
+    error: Option<&'a kestic_core::backup::BackupRunError>,
+    succeeded: bool,
+    removed_count: Option<u64>,
+}
+
+fn record_retention_failure_or_success(
+    step: RetentionStepOutcome<'_>,
+    backup_id: Option<&BackupId>,
+    input: &MaintenanceOpsInput<'_>,
+    out: &mut MaintenanceOpOutcome,
+) {
+    let res = step.last;
+    out.last_exit = res.exit_code;
+    if let Some(err) = step.error {
+        out.last_exit = 1;
+        let msg = redact_secrets(&run_error_detail(err), input.secret_strs);
+        out.failure_detail = Some(msg.clone());
+        out.combined_logs
+            .push(kestic_error_line(input.clock.now_utc(), &msg));
+    }
+    if step.succeeded {
+        if let Some(id) = backup_id {
+            out.cleared_ids.push(id.clone());
+            out.stats.forgets.push(MaintenanceForget {
+                backup_id: id.clone(),
+                removed_snapshots: step.removed_count,
+            });
+        }
+    } else {
+        out.forget_failed = true;
+        out.error_kind = Some(
+            if res.presentation.kind == kestic_core::restic::ResticFailureKind::AppendOnly {
+                out.failure_detail = Some(tr(&ErrorKind::AppendOnly.message(None, false)));
+                ErrorKind::AppendOnly
+            } else if res.presentation.kind == kestic_core::restic::ResticFailureKind::None {
+                ErrorKind::RetentionPending
+            } else {
+                res.presentation.kind.error_kind()
+            },
+        );
+        if is_forget_lock_failure(res)
+            && let Ok(lock_class) = detect_stale_locks(input.dest, input.runtime, &[])
+        {
+            out.detected_stale_locks = Some(unlockable_stale_lock_count(&lock_class));
+        }
+    }
+}
+
+fn record_retention_err(
+    err: &kestic_core::backup::BackupRunError,
+    input: &MaintenanceOpsInput<'_>,
+    out: &mut MaintenanceOpOutcome,
+) {
+    out.forget_failed = true;
+    out.last_exit = 1;
+    out.error_kind = Some(backup_run_error_kind(err));
+    let msg = redact_secrets(&run_error_detail(err), input.secret_strs);
+    out.failure_detail = Some(msg.clone());
+    out.combined_logs
+        .push(kestic_error_line(input.clock.now_utc(), &msg));
+}
+
+/// Outcome of a standalone `prune` step executed after snapshot deletion or foreign cleanup.
+pub(super) struct StandalonePruneOutcome {
+    pub(super) last_exit: i32,
+    pub(super) failed: bool,
+    pub(super) error_kind: Option<ErrorKind>,
+    pub(super) failure_detail: Option<String>,
+    pub(super) pruned: bool,
+    pub(super) freed_bytes: Option<u64>,
+    pub(super) prune_succeeded_at: Option<OffsetDateTime>,
+}
+
+/// Runs `restic prune`, appends its command and timed logs to `run`/`combined_logs`, and returns
+/// the classified outcome.
+pub(super) fn run_standalone_prune_step(
+    dest: &Destination,
+    runtime: &ResticRuntime<'_>,
+    cancel: &CancelHandle,
+    secret_strs: &[&str],
+    clock: &dyn Clock,
+    run: &mut Run,
+    combined_logs: &mut Vec<String>,
+) -> StandalonePruneOutcome {
+    let mut out = StandalonePruneOutcome {
+        last_exit: 0,
+        failed: false,
+        error_kind: None,
+        failure_detail: None,
+        pruned: false,
+        freed_bytes: None,
+        prune_succeeded_at: None,
+    };
+    match execute_prune(dest, runtime, Some(cancel), &[]) {
+        Ok(res) => {
+            run.push_command(res.command_record.clone());
+            combined_logs.extend(res.timed_log_lines());
+            out.last_exit = res.exit_code;
+            if res.presentation.kind == kestic_core::restic::ResticFailureKind::AppendOnly {
+                out.failed = true;
+                out.error_kind = Some(ErrorKind::AppendOnly);
+                out.failure_detail = Some(tr(&ErrorKind::AppendOnly.message(None, false)));
+            } else if res.exit_code == 0 {
+                out.pruned = true;
+                out.freed_bytes = parse_prune_freed_bytes(&res.log_lines);
+                out.prune_succeeded_at = Some(clock.now_utc());
+            } else if !cancel.is_cancelled() {
+                out.failed = true;
+                out.error_kind = Some(res.presentation.kind.error_kind());
+                out.failure_detail = Some(redact_secrets(
+                    &res.presentation.detail_or_summary(),
+                    secret_strs,
+                ));
+            }
+        }
+        Err(err) => {
+            if !cancel.is_cancelled() {
+                out.failed = true;
+                out.last_exit = 1;
+                out.error_kind = Some(backup_run_error_kind(&err));
+                let msg = redact_secrets(&run_error_detail(&err), secret_strs);
+                out.failure_detail = Some(msg.clone());
+                combined_logs.push(kestic_error_line(clock.now_utc(), &msg));
+            }
+        }
+    }
+    out
+}
+
 fn run_maintenance_operations(
     input: MaintenanceOpsInput<'_>,
     run: &mut Run,
@@ -493,10 +613,9 @@ fn run_maintenance_operations(
         runtime,
         pending_backups,
         cancel,
-        clock,
-        secret_strs,
         run_prune,
         run_check,
+        ..
     } = input;
     let mut out = MaintenanceOpOutcome::empty();
 
@@ -507,54 +626,45 @@ fn run_maintenance_operations(
         match execute_retention(b, dest, runtime, Some(cancel), &[]) {
             Ok(retention) => {
                 record_retention(&retention, run, &mut out.combined_logs);
-                let res = retention.last();
-                out.last_exit = res.exit_code;
-                if let Some(err) = &retention.error {
-                    out.last_exit = 1;
-                    let msg = redact_secrets(&run_error_detail(err), secret_strs);
-                    out.failure_detail = Some(msg.clone());
-                    out.combined_logs
-                        .push(kestic_error_line(clock.now_utc(), &msg));
-                }
-                if retention.succeeded() {
-                    out.cleared_ids.push(b.id.clone());
-                    out.stats.forgets.push(MaintenanceForget {
-                        backup_id: b.id.clone(),
-                        removed_snapshots: retention.removed_count(),
-                    });
-                } else {
-                    out.forget_failed = true;
-                    out.error_kind = Some(
-                        if res.presentation.kind
-                            == kestic_core::restic::ResticFailureKind::AppendOnly
-                        {
-                            out.failure_detail =
-                                Some(tr(&ErrorKind::AppendOnly.message(None, false)));
-                            ErrorKind::AppendOnly
-                        } else if res.presentation.kind
-                            == kestic_core::restic::ResticFailureKind::None
-                        {
-                            ErrorKind::RetentionPending
-                        } else {
-                            res.presentation.kind.error_kind()
-                        },
-                    );
-                    if is_forget_lock_failure(res)
-                        && let Ok(lock_class) = detect_stale_locks(dest, runtime, &[])
-                    {
-                        out.detected_stale_locks = Some(unlockable_stale_lock_count(&lock_class));
-                    }
-                }
+                record_retention_failure_or_success(
+                    RetentionStepOutcome {
+                        last: retention.last(),
+                        error: retention.error.as_ref(),
+                        succeeded: retention.succeeded(),
+                        removed_count: retention.removed_count(),
+                    },
+                    Some(&b.id),
+                    &input,
+                    &mut out,
+                );
             }
-            Err(err) => {
-                out.forget_failed = true;
-                out.last_exit = 1;
-                out.error_kind = Some(backup_run_error_kind(&err));
-                let msg = redact_secrets(&run_error_detail(&err), secret_strs);
-                out.failure_detail = Some(msg.clone());
-                out.combined_logs
-                    .push(kestic_error_line(clock.now_utc(), &msg));
+            Err(err) => record_retention_err(&err, &input, &mut out),
+        }
+    }
+
+    if dest.untagged_retention.enabled && !cancel.is_cancelled() {
+        match execute_untagged_retention(dest, runtime, Some(cancel), &[]) {
+            Ok(Some(retention)) => {
+                run.push_command(retention.plan.command_record.clone());
+                out.combined_logs.extend(retention.plan.timed_log_lines());
+                for f in &retention.forgets {
+                    run.push_command(f.command_record.clone());
+                    out.combined_logs.extend(f.timed_log_lines());
+                }
+                record_retention_failure_or_success(
+                    RetentionStepOutcome {
+                        last: retention.last(),
+                        error: retention.error.as_ref(),
+                        succeeded: retention.succeeded(),
+                        removed_count: None,
+                    },
+                    None,
+                    &input,
+                    &mut out,
+                );
             }
+            Ok(None) => {}
+            Err(err) => record_retention_err(&err, &input, &mut out),
         }
     }
 
@@ -848,12 +958,7 @@ fn collect_start_all_entries(shared: &Arc<Mutex<DaemonCore>>) -> Vec<StartAllEnt
                     (!unmet.is_empty()).then(|| guard.localized_unmet_conditions(&unmet));
                 let has_error = guard
                     .caches
-                    .runs
-                    .iter()
-                    .find(|r| {
-                        r.is_backup_run_of(&s.backup.id)
-                            && !matches!(r.status(), RunStatus::Pending | RunStatus::Running)
-                    })
+                    .last_finished_backup_run(&s.backup.id)
                     .is_some_and(|r| {
                         run_blocks_schedule(
                             r,

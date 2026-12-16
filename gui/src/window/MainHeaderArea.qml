@@ -169,11 +169,17 @@ ColumnLayout {
                 objectName: "restoreRunOpenFolderAction"
                 visible: headerArea.restoreModel.run_state === "ok"
                 icon.name: "document-open-folder-symbolic"
-                text: i18n("Open Folder")
+                text: Texts.label("open_folder")
                 onTriggered: Qt.openUrlExternally("file://"
                     + headerArea.restoreModel.run_target.split("/").map(encodeURIComponent).join("/"))
             }
         ]
+    }
+
+    ActiveMountBanner {
+        Layout.fillWidth: true
+        appBackend: headerArea.appBackend
+        rootWindow: headerArea.rootWindow
     }
 
     Kirigami.InlineMessage {

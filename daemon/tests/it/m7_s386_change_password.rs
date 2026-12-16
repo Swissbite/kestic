@@ -14,10 +14,10 @@ use crate::common;
 
 use common::VersionDependent;
 use common::isolated_secret_store;
-use common::key_flow::logging_restic;
+use common::key_flow::{key_flow_code, logging_restic};
 use common::m3::{
     LockableSecretStore, M3Daemon, M3DaemonOpts, add_local_destination, assert_dbus_error_name,
-    dbus_error_kind, restic_variants_all, restic_variants_latest, spawn_m3_daemon,
+    restic_variants_all, restic_variants_latest, spawn_m3_daemon,
 };
 use common::run_isolated_test;
 use kestic_core::config::save_config;
@@ -32,7 +32,6 @@ use kestic_core::restic::quote_shell;
 use kestic_core::restore::RestoreTarget;
 use kestic_core::secrets::{SecretError, SecretKind, SecretStore, SecretValue};
 use kestic_daemon::dbus_api::{BackendSecrets, KesticDbusError, RestoreRequest};
-use kestic_daemon::secrets::SecretServiceStore;
 use kestic_i18n::codes::{RestoreOverwrite, ServiceErrorCode};
 use kestic_test_support::config::load_config;
 use kestic_test_support::password::{assert_no_secret, strong_password};
@@ -141,16 +140,8 @@ impl Rig {
     }
 }
 
-fn key_flow_code(err: &zbus::Error) -> String {
-    assert_dbus_error_name(err, "net.daester.Kestic.Error.KeyFlowFailed");
-    match err {
-        zbus::Error::MethodError(_, Some(message), _) => message.clone(),
-        other => panic!("no message: {}", dbus_error_kind(other)),
-    }
-}
-
 struct LockOnSetStore {
-    inner: SecretServiceStore,
+    inner: common::TestSecretStore,
     locked_after_set: AtomicBool,
     lock_gets_once_triggered: bool,
 }

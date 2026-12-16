@@ -8,7 +8,7 @@
 
 use crate::common;
 
-use common::{find_kestic_binary, isolated_secret_store, run_isolated_test};
+use common::{find_kestic_binary, isolated_secret_store, run_isolated_test_with_keyring};
 use kestic_core::model::DestinationId;
 use kestic_core::secrets::{SecretKind, SecretStore, SecretValue};
 use kestic_test_support::password::strong_password;
@@ -87,7 +87,7 @@ fn smoke_args<'a>(lang: &'a str, screenshot: &'a str) -> [&'a str; 8] {
 /// (d) name the unknown option or command.
 #[test]
 fn ac_m6_37_1_unknown_call_exits_2_without_gui_or_daemon() {
-    run_isolated_test(
+    run_isolated_test_with_keyring(
         "ac_m6_37_1_unknown_call_exits_2_without_gui_or_daemon",
         "KESTIC_M6_37_1_INNER",
         |root| {
@@ -167,7 +167,7 @@ fn unusual_arguments(screenshot: &Path) {
 /// never `kestic secret`.
 #[test]
 fn ac_m6_37_3_message_lists_public_calls() {
-    run_isolated_test(
+    run_isolated_test_with_keyring(
         "ac_m6_37_3_message_lists_public_calls",
         "KESTIC_M6_37_3_INNER",
         |_root| {
@@ -202,7 +202,7 @@ fn ac_m6_37_3_message_lists_public_calls() {
 /// (exit 1 for an unknown id), and `kestic` opens the window.
 #[test]
 fn ac_m6_37_4_a_known_calls_unchanged() {
-    run_isolated_test(
+    run_isolated_test_with_keyring(
         "ac_m6_37_4_a_known_calls_unchanged",
         "KESTIC_M6_37_4_A_INNER",
         |root| {
@@ -310,7 +310,7 @@ fn window(root: &Path) {
 /// `kestic secret get`), and is translated in English and German.
 #[test]
 fn ac_m6_13_8_help_exits_0_and_lists_all_calls() {
-    run_isolated_test(
+    run_isolated_test_with_keyring(
         "ac_m6_13_8_help_exits_0_and_lists_all_calls",
         "KESTIC_M6_13_8_INNER",
         |root| {
@@ -354,7 +354,7 @@ fn ac_m6_13_8_help_exits_0_and_lists_all_calls() {
 /// with a `FakeClock` pinned to `<ts>`.
 #[test]
 fn ac_m7_509_1_fake_now_used_by_daemon() {
-    run_isolated_test(
+    run_isolated_test_with_keyring(
         "ac_m7_509_1_fake_now_used_by_daemon",
         "KESTIC_M7_509_1_INNER",
         |root| {
@@ -471,7 +471,7 @@ fn ac_m7_509_1_fake_now_used_by_daemon() {
 /// timestamps via `KESTIC_TEST_NOW` to a GUI-spawned daemon.
 #[test]
 fn ac_m7_509_1_gui_fake_now_validation_and_spawn() {
-    run_isolated_test(
+    run_isolated_test_with_keyring(
         "ac_m7_509_1_gui_fake_now_validation_and_spawn",
         "KESTIC_M7_509_1_GUI_INNER",
         |root| {

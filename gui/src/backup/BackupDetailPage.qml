@@ -31,21 +31,10 @@ Kirigami.ScrollablePage {
     property var snapshotPreview: ({ loading: false, totalCount: 0, rows: [] })
     property int detectRequest: -1
 
-    function findActionButton(item, act) {
-        if (!item || !item.visible) return null;
-        if (item.action === act && item.width > 0) return item;
-        var children = item.children ? item.children : [];
-        for (var i = 0; i < children.length; ++i) {
-            var found = findActionButton(children[i], act);
-            if (found) return found;
-        }
-        return null;
-    }
-
     function pauseMenuAnchor(source) {
         if (source && typeof source.mapToItem === "function" && source.visible) return source;
         var bar = rootWindow.narrowMode ? detailActionsFooter : detailActionsHeader;
-        return findActionButton(bar, backupDetailPauseAction) || bar;
+        return rootWindow.findActionButton(bar, backupDetailPauseAction) || bar;
     }
 
     function refreshFromModel() {

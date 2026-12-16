@@ -15,11 +15,16 @@ use crate::time_texts::{
     cached_daemon_now, format_datetime_display, format_day_group, format_time_short, to_local,
 };
 use crate::ui_texts::GuiText;
+use cxx_qt_lib::QString;
+use kestic_core::restore::mount::resolve_open_path;
 use kestic_core::snapshot::ls::start_dir;
 use kestic_core::sync::LockUnpoisoned;
-use kestic_daemon::dbus_api::{BackupSnapshotsDto, DestinationSnapshotsDto, KesticClient};
+use kestic_daemon::dbus_api::{
+    ActiveMountDto, BackupSnapshotsDto, DestinationSnapshotsDto, KesticClient,
+};
 use kestic_i18n::codes::ErrorKind;
 use std::collections::HashMap;
+use std::path::Path;
 use std::pin::Pin;
 use std::sync::{Mutex, OnceLock};
 
@@ -461,6 +466,191 @@ impl qobject::KesticApp {
                 .backup_snapshot_preview_updated(cxx_qt_lib::QString::from(&id));
         }
     }
+
+    pub(super) fn mount_destination(
+        mut self: Pin<&mut Self>,
+        destination_id: &QString,
+        snapshot_id: &QString,
+    ) {
+        let dest = destination_id.to_string();
+        let snap = snapshot_id.to_string();
+        if dest.is_empty() {
+            return;
+        }
+        let dest_name = {
+            let guard = shared_state().lock_unpoisoned();
+            guard
+                .state
+                .as_ref()
+                .and_then(|s| {
+                    s.destinations
+                        .iter()
+                        .find(|d| d.destination.id.as_str() == dest)
+                        .map(|d| d.destination.name.clone())
+                })
+                .unwrap_or_default()
+        };
+        self.as_mut().set_mount_busy(true);
+        self.as_mut().set_mount_error_text(QString::from(""));
+        self.as_mut().call_daemon(
+            Lane::Alone,
+            move |client| {
+                client
+                    .mount_destination(&dest, &snap)
+                    .map(|dto| {
+                        let banner_open_path = resolve_open_path(Path::new(&dto.mount_point), None)
+                            .to_string_lossy()
+                            .into_owned();
+                        (dto, banner_open_path)
+                    })
+                    .map_err(|e| tr(&e.code().message()))
+            },
+            move |mut app, res| {
+                app.as_mut().set_mount_busy(false);
+                match res {
+                    Ok(Ok((dto, banner_open_path))) => {
+                        let mounts = {
+                            let mut guard = shared_state().lock_unpoisoned();
+                            if let Some(state) = guard.state.as_mut() {
+                                if let Some(existing) = state
+                                    .active_mounts
+                                    .iter_mut()
+                                    .find(|m| m.destination_id == dto.destination_id)
+                                {
+                                    existing.mount_point = dto.mount_point.clone();
+                                    existing.open_path = banner_open_path;
+                                } else {
+                                    state.active_mounts.push(ActiveMountDto {
+                                        destination_id: dto.destination_id,
+                                        destination_name: dest_name,
+                                        mount_point: dto.mount_point,
+                                        open_path: banner_open_path,
+                                        snapshot_id: None,
+                                        snapshot_short_id: None,
+                                        backup_id: None,
+                                        backup_name: None,
+                                        mounted_at_unix: 0,
+                                    });
+                                }
+                                state.active_mounts.clone()
+                            } else {
+                                vec![ActiveMountDto {
+                                    destination_id: dto.destination_id,
+                                    destination_name: dest_name,
+                                    mount_point: dto.mount_point,
+                                    open_path: banner_open_path,
+                                    snapshot_id: None,
+                                    snapshot_short_id: None,
+                                    backup_id: None,
+                                    backup_name: None,
+                                    mounted_at_unix: 0,
+                                }]
+                            }
+                        };
+                        app.as_mut().apply_active_mounts(&mounts);
+                        app.as_mut().set_mount_error_text(QString::from(""));
+                        app.as_mut().set_mount_just_succeeded(true);
+                        app.as_mut()
+                            .mount_open_folder_requested(QString::from(&dto.open_path));
+                    }
+                    Ok(Err(msg)) | Err(msg) => {
+                        app.as_mut().set_mount_error_text(QString::from(&msg));
+                        app.as_mut().set_mount_just_succeeded(false);
+                    }
+                }
+            },
+        );
+    }
+
+    pub(super) fn unmount_destination(mut self: Pin<&mut Self>, destination_id: &QString) {
+        let dest = destination_id.to_string();
+        if dest.is_empty() {
+            return;
+        }
+        let dest_for_cb = dest.clone();
+        self.as_mut().set_mount_busy(true);
+        self.as_mut()
+            .set_mount_busy_destination_id(QString::from(""));
+        self.as_mut().call_daemon(
+            Lane::Alone,
+            move |client| match client.unmount_destination(&dest) {
+                Ok(()) => Ok(()),
+                Err(kestic_daemon::dbus_api::KesticDbusError::MountBusy(_)) => Err(None),
+                Err(e) => Err(Some(tr(&e.code().message()))),
+            },
+            move |mut app, res| {
+                app.as_mut().set_mount_busy(false);
+                match res {
+                    Ok(Ok(())) => finish_unmount_success(app, &dest_for_cb),
+                    Ok(Err(None)) => {
+                        app.as_mut().set_mount_error_text(QString::from(""));
+                        app.as_mut()
+                            .set_mount_busy_destination_id(QString::from(&dest_for_cb));
+                    }
+                    Ok(Err(Some(msg))) | Err(msg) => {
+                        app.as_mut().set_mount_error_text(QString::from(&msg));
+                    }
+                }
+            },
+        );
+    }
+
+    pub(super) fn force_unmount_destination(mut self: Pin<&mut Self>, destination_id: &QString) {
+        let dest = destination_id.to_string();
+        if dest.is_empty() {
+            return;
+        }
+        let dest_for_cb = dest.clone();
+        self.as_mut().set_mount_busy(true);
+        self.as_mut()
+            .set_mount_busy_destination_id(QString::from(""));
+        self.as_mut().call_daemon(
+            Lane::Alone,
+            move |client| {
+                client
+                    .force_unmount_destination(&dest)
+                    .map_err(|e| tr(&e.code().message()))
+            },
+            move |mut app, res| {
+                app.as_mut().set_mount_busy(false);
+                match res {
+                    Ok(Ok(())) => finish_unmount_success(app, &dest_for_cb),
+                    Ok(Err(msg)) | Err(msg) => {
+                        app.as_mut().set_mount_error_text(QString::from(&msg));
+                    }
+                }
+            },
+        );
+    }
+
+    pub(super) fn dismiss_mount_busy_prompt(mut self: Pin<&mut Self>) {
+        self.as_mut()
+            .set_mount_busy_destination_id(QString::from(""));
+    }
+
+    pub(super) fn clear_mount_feedback(mut self: Pin<&mut Self>) {
+        self.as_mut().set_mount_error_text(QString::from(""));
+        self.as_mut().set_mount_just_succeeded(false);
+    }
+}
+
+fn finish_unmount_success(mut app: Pin<&mut qobject::KesticApp>, dest_id: &str) {
+    let mut mounts = {
+        let mut guard = shared_state().lock_unpoisoned();
+        if let Some(state) = guard.state.as_mut() {
+            state.active_mounts.retain(|m| m.destination_id != dest_id);
+        }
+        guard
+            .state
+            .as_ref()
+            .map_or_default(|s| s.active_mounts.clone())
+    };
+    mounts.retain(|m| m.destination_id != dest_id);
+    app.as_mut().apply_active_mounts(&mounts);
+    app.as_mut().set_mount_error_text(QString::from(""));
+    app.as_mut()
+        .set_mount_busy_destination_id(QString::from(""));
+    app.as_mut().set_mount_just_succeeded(false);
 }
 
 /// Outcome of the last snapshot list load: the backup ID, error text (code text or raw detail),

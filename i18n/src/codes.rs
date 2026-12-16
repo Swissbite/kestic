@@ -92,6 +92,21 @@ code_enum! {
     }
 }
 
+impl ErrorKind {
+    /// Whether this error needs user intervention before further scheduled runs can succeed.
+    pub fn is_permanent(self) -> bool {
+        matches!(
+            self,
+            Self::WrongPassword
+                | Self::RepoMissing
+                | Self::AuthFailed
+                | Self::HostKeyUnknown
+                | Self::HostKeyChanged
+                | Self::CertificateUntrusted
+        )
+    }
+}
+
 code_enum! {
     /// Why the daemon stopped a run (`Run.interruption_reason`).
     InterruptionReason {
@@ -414,6 +429,10 @@ code_enum! {
         InvalidPassword => "InvalidPassword",
         /// A write operation was refused because the destination is read-only.
         ReadOnlyDestination => "ReadOnlyDestination",
+        /// FUSE (`fusermount3` or `/dev/fuse`) is missing or unusable.
+        FuseUnavailable => "FuseUnavailable",
+        /// The mounted folder is still in use (`EBUSY`).
+        MountBusy => "MountBusy",
         Internal => "Internal",
         /// No D-Bus error name: the daemon could not be reached (transport error, set by the GUI).
         DaemonUnreachable => "DaemonUnreachable",
@@ -717,6 +736,21 @@ mod tests {
         for v in InterruptionReason::ALL {
             assert_eq!(InterruptionReason::parse(v.as_str()), Some(v));
             assert_eq!(InterruptionReason::parse("nope"), None);
+        }
+    }
+
+    #[test]
+    fn error_kind_permanent_classification() {
+        let permanent = [
+            ErrorKind::WrongPassword,
+            ErrorKind::RepoMissing,
+            ErrorKind::AuthFailed,
+            ErrorKind::HostKeyUnknown,
+            ErrorKind::HostKeyChanged,
+            ErrorKind::CertificateUntrusted,
+        ];
+        for kind in ErrorKind::ALL {
+            assert_eq!(kind.is_permanent(), permanent.contains(&kind), "{kind:?}");
         }
     }
 }

@@ -54,6 +54,27 @@ fn run_m4_gui_smoke_env(
     .run_with_env(scenario, layout, lang, screenshot_rel, &[], env);
 }
 
+fn run_m4_gui_smoke_ephemeral(root: &Path, scenario: &str, layout: &str, lang: &str) {
+    run_m4_gui_smoke_ephemeral_env(root, scenario, layout, lang, &[]);
+}
+
+fn run_m4_gui_smoke_ephemeral_env(
+    root: &Path,
+    scenario: &str,
+    layout: &str,
+    lang: &str,
+    env: &[(&str, &str)],
+) {
+    let iso = kestic_test_support::gui::IsolatedEnv::adopt(root);
+    let dbus_addr = std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
+    kestic_test_support::gui::SmokeContext {
+        kestic_bin: &find_kestic_binary(),
+        iso: &iso,
+        dbus_addr: &dbus_addr,
+    }
+    .run_ephemeral_with_env(scenario, layout, lang, &[], env);
+}
+
 fn smoke_artifact(name: &str, layout: &str, lang: &str) -> String {
     format!("target/smoke-artifacts/m4-{name}-{layout}-{lang}.png")
 }
@@ -109,12 +130,15 @@ fn restore_env_with(root: &Path, snapshots: &[(&str, &str)]) -> (M3Rig, StdFakes
     (rig, fakes)
 }
 
-/// AC-M4-01-6: (a) the tab bar shows «Restore» between «Overview» and «Backups» (checked by
-/// every scene, wide and narrow), (b) the area opens the snapshot selection.
+/// Consolidated M4-S01 snapshot-list & keyboard/menu suite on one shared `restore_env`:
+/// - AC-M4-01-6: (a) «Restore» tab between «Overview» and «Backups», (b) opens snapshot selection.
+/// - AC-M4-01-4: snapshot list works with keyboard alone (select, browse, compare, restore).
+/// - AC-M4-01-4 (b): Tab order follows visible order; focused control scrolls into view.
+/// - AC-M4-01-8: right-click opens snapshot menu every time.
 #[test]
-fn ac_m4_01_6_restore_tab_between_overview_and_backups_opens_snapshot_selection() {
+fn ac_m4_01_4_6_8_restore_tab_keyboard_and_menu() {
     run_isolated_test(
-        "ac_m4_01_6_restore_tab_between_overview_and_backups_opens_snapshot_selection",
+        "ac_m4_01_4_6_8_restore_tab_keyboard_and_menu",
         "KESTIC_AC_M4_01_6_INNER",
         |root| {
             let (rig, _fakes) = restore_env(root);
@@ -127,28 +151,11 @@ fn ac_m4_01_6_restore_tab_between_overview_and_backups_opens_snapshot_selection(
                     &smoke_artifact("restore-snapshot-list", layout, lang),
                 );
             }
-            rig.daemon.stop();
-        },
-    );
-}
-
-/// AC-M4-01-4 (smoke part): with the keyboard alone (a) every snapshot can be selected and
-/// (b) browsing, comparing and restoring can be started from the snapshot list.
-#[test]
-fn ac_m4_01_4_snapshot_list_works_with_the_keyboard_alone() {
-    run_isolated_test(
-        "ac_m4_01_4_snapshot_list_works_with_the_keyboard_alone",
-        "KESTIC_AC_M4_01_4_INNER",
-        |root| {
-            let (rig, _fakes) = restore_env(root);
             for lang in ["en", "de"] {
-                run_m4_gui_smoke(
-                    root,
-                    "m4-restore-keyboard",
-                    "wide",
-                    lang,
-                    &smoke_artifact("restore-keyboard", "wide", lang),
-                );
+                run_m4_gui_smoke_ephemeral(root, "m4-restore-keyboard", "wide", lang);
+                run_m4_gui_smoke_ephemeral(root, "m4-tab-order", "wide", lang);
+                run_m4_gui_smoke_ephemeral(root, "m4-focus-in-view", "wide", lang);
+                run_m4_gui_smoke_ephemeral(root, "m4-snapshot-right-click", "wide", lang);
             }
             rig.daemon.stop();
         },
@@ -204,44 +211,33 @@ fn browse_env_in(root: &Path, trees: &Path, limits: QueryLimits) -> (M3Rig, StdF
     (rig, fakes)
 }
 
-/// AC-M4-03-3 (smoke part) and AC-M4-03-1 (a) on screen: with the keyboard alone the folder
-/// list (a) opens sub-folders, (b) the path row leads back to every folder above (no tree), and
-/// (c) entries can be marked for restore; the list shows name, size and modification time.
+/// Consolidated M4-S03 folder-browsing suite on one shared `browse_env`:
+/// - AC-M4-03-3 & AC-M4-03-1 (a, b): keyboard folder browsing, path row, mark entries, no `restic mount`.
+///   Keeps `m4-restore-browse-wide-en.png` (`packaging/screenshots.tsv`).
+/// - AC-M4-03-2 (c) & AC-M4-03-5: page-by-page loading while scrolling (1 000 entries, 1 `restic ls`).
+/// - AC-M4-01-7: every list is one Tab stop.
+/// - AC-M4-01-9: tab bar and columns switch at one width (`m4-breakpoint`).
+/// - AC-M4-03-8: header checkbox and Ctrl+A select every entry of the folder shown.
 #[test]
-fn ac_m4_03_3_browse_folders_and_mark_entries_with_the_keyboard() {
+fn ac_m4_01_7_9_03_3_5_8_browse_list_and_keyboard() {
     run_isolated_test(
-        "ac_m4_03_3_browse_folders_and_mark_entries_with_the_keyboard",
+        "ac_m4_01_7_9_03_3_5_8_browse_list_and_keyboard",
         "KESTIC_AC_M4_03_3_INNER",
         |root| {
             let (rig, _fakes) = browse_env(root, QueryLimits::default());
-            for (layout, lang) in [("wide", "en"), ("narrow", "de")] {
-                run_m4_gui_smoke(
-                    root,
-                    "m4-browse-keyboard",
-                    layout,
-                    lang,
-                    &smoke_artifact("restore-browse", layout, lang),
-                );
-            }
+            run_m4_gui_smoke(
+                root,
+                "m4-browse-keyboard",
+                "wide",
+                "en",
+                &smoke_artifact("restore-browse", "wide", "en"),
+            );
+            run_m4_gui_smoke_ephemeral(root, "m4-browse-keyboard", "narrow", "de");
             assert!(
                 rig.wrapper.of('S', "mount").is_empty(),
                 "AC-M4-03-1 (b): browsing never uses restic mount"
             );
-            rig.daemon.stop();
-        },
-    );
-}
 
-/// AC-M4-03-2 (c) and AC-M4-03-5 (smoke part): the view keeps reacting to input while the top
-/// folder with 1 000 entries loads; it names 1 000 before scrolling, fetches pages of at most
-/// 200 while scrolling and reaches every entry exactly once.
-#[test]
-fn ac_m4_03_5_folder_list_loads_page_by_page_while_scrolling() {
-    run_isolated_test(
-        "ac_m4_03_5_folder_list_loads_page_by_page_while_scrolling",
-        "KESTIC_AC_M4_03_5_INNER",
-        |root| {
-            let (rig, _fakes) = browse_env(root, QueryLimits::default());
             for lang in ["en", "de"] {
                 // Holds `restic ls` until the scene has typed into the window while it loads.
                 rig.wrapper.hold("ls");
@@ -252,12 +248,11 @@ fn ac_m4_03_5_folder_list_loads_page_by_page_while_scrolling() {
                     let typed = typed.clone();
                     std::thread::spawn(move || release_ls_when_typed(&hold_prefix, &typed))
                 };
-                run_m4_gui_smoke_env(
+                run_m4_gui_smoke_ephemeral_env(
                     root,
                     "m4-browse-paging",
                     "wide",
                     lang,
-                    &smoke_artifact("restore-browse-paging", "wide", lang),
                     &[("KESTIC_SMOKE_TYPED_MARKER", &typed.to_string_lossy())],
                 );
                 release.join().expect("release thread");
@@ -267,6 +262,14 @@ fn ac_m4_03_5_folder_list_loads_page_by_page_while_scrolling() {
                     1,
                     "AC-M4-03-5: one restic ls for the folder, all pages from the daemon"
                 );
+            }
+
+            for lang in ["en", "de"] {
+                run_m4_gui_smoke_ephemeral(root, "m4-list-tab-stop", "wide", lang);
+                run_m4_gui_smoke_ephemeral(root, "m4-breakpoint", "wide", lang);
+            }
+            for (layout, lang) in [("wide", "en"), ("narrow", "de")] {
+                run_m4_gui_smoke_ephemeral(root, "m4-browse-select-all", layout, lang);
             }
             rig.daemon.stop();
         },
@@ -299,13 +302,7 @@ fn ac_m4_03_7_list_over_the_limit_shows_too_many_entries() {
             };
             let (rig, _fakes) = browse_env(root, limits);
             for lang in ["en", "de"] {
-                run_m4_gui_smoke(
-                    root,
-                    "m4-browse-too-large",
-                    "wide",
-                    lang,
-                    &smoke_artifact("restore-browse-too-large", "wide", lang),
-                );
+                run_m4_gui_smoke_ephemeral(root, "m4-browse-too-large", "wide", lang);
             }
             rig.daemon.stop();
         },
@@ -321,13 +318,7 @@ fn m4_s03_leaving_a_loading_folder_stops_restic_ls() {
         |root| {
             let (rig, _fakes) = browse_env(root, QueryLimits::default());
             rig.wrapper.hold("ls");
-            run_m4_gui_smoke(
-                root,
-                "m4-browse-leave",
-                "wide",
-                "en",
-                &smoke_artifact("restore-browse-leave", "wide", "en"),
-            );
+            run_m4_gui_smoke_ephemeral(root, "m4-browse-leave", "wide", "en");
             // The assertion below reports a missing SIGTERM, after the hold is released.
             try_poll_every(Duration::from_secs(15), Duration::from_millis(50), || {
                 (!rig.wrapper.of('T', "ls").is_empty()).then_some(())
@@ -411,72 +402,42 @@ fn search_env(root: &Path) -> (M3Rig, StdFakes) {
     (rig, fakes)
 }
 
-/// AC-M4-04-1 (smoke part): Ctrl+F, «bericht.pdf» and Return list (a) two hits with path and
-/// snapshot date, and (b) Return on a hit opens it selected in the folder list of its snapshot.
+/// Consolidated M4-S04 search suite on one shared `search_env`:
+/// - AC-M4-04-1: Ctrl+F, «bericht.pdf» and Return list two hits and open in folder list.
+/// - AC-M6-44-4: search field placeholder, «Restore…» next to «Show», relative path, deleted-file hint.
+/// - AC-M4-04-2: search without hits shows «No hits for ‹…›» and no error.
+/// - AC-M4-01-4 (b): search results have one field and a one-line header (`m4-search-header`).
 #[test]
-fn ac_m4_04_1_search_hits_open_in_the_folder_list() {
+fn ac_m4_04_and_01_4_b_search_results_and_actions() {
     run_isolated_test(
-        "ac_m4_04_1_search_hits_open_in_the_folder_list",
+        "ac_m4_04_and_01_4_b_search_results_and_actions",
         "KESTIC_AC_M4_04_1_INNER",
         |root| {
             let (rig, _fakes) = search_env(root);
+            run_m4_gui_smoke(
+                root,
+                "m4-search",
+                "wide",
+                "en",
+                &smoke_artifact("restore-search", "wide", "en"),
+            );
+            run_m4_gui_smoke_ephemeral(root, "m4-search", "narrow", "de");
             for (layout, lang) in [("wide", "en"), ("narrow", "de")] {
-                run_m4_gui_smoke(
-                    root,
-                    "m4-search",
-                    layout,
-                    lang,
-                    &smoke_artifact("restore-search", layout, lang),
-                );
+                run_m4_gui_smoke_ephemeral(root, "m4-search-hit-restore", layout, lang);
             }
-            rig.daemon.stop();
-        },
-    );
-}
-
-/// AC-M6-44-4: the search field reads (c) «Search for a file or folder»; each hit shows (a)
-/// «Restore…» next to «Show», which opens the restore dialog for the hit, and (b) its path
-/// relative to the backed-up folder; (d) the hits explain how to find a deleted file (scene
-/// `m4-search-hit-restore` in `smoke_m4_browse.cpp`).
-#[test]
-fn ac_m6_44_4_search_hits_restore_directly() {
-    run_isolated_test(
-        "ac_m6_44_4_search_hits_restore_directly",
-        "KESTIC_AC_M6_44_4_INNER",
-        |root| {
-            for (layout, lang) in [("wide", "en"), ("narrow", "de")] {
-                let sub = root.join(format!("{layout}-{lang}"));
-                std::fs::create_dir_all(&sub).expect("mkdir scene root");
-                let (rig, _fakes) = search_env(&sub);
-                run_m4_gui_smoke(
-                    root,
-                    "m4-search-hit-restore",
-                    layout,
-                    lang,
-                    &smoke_artifact("restore-search-hit-restore", layout, lang),
-                );
-                rig.daemon.stop();
-            }
-        },
-    );
-}
-
-/// AC-M4-04-2 (smoke part): a search without hits shows (a) «No hits for ‹…›» and (b) no error.
-#[test]
-fn ac_m4_04_2_search_without_hits_shows_no_hits() {
-    run_isolated_test(
-        "ac_m4_04_2_search_without_hits_shows_no_hits",
-        "KESTIC_AC_M4_04_2_INNER",
-        |root| {
-            let (rig, _fakes) = search_env(root);
             for lang in ["en", "de"] {
-                run_m4_gui_smoke(
+                run_m4_gui_smoke_ephemeral(root, "m4-search-none", "wide", lang);
+            }
+            let hold_find = format!("{}.find", rig.wrapper.hold.display());
+            for (layout, lang) in [("wide", "en"), ("wide", "de"), ("narrow", "de")] {
+                run_m4_gui_smoke_ephemeral_env(
                     root,
-                    "m4-search-none",
-                    "wide",
+                    "m4-search-header",
+                    layout,
                     lang,
-                    &smoke_artifact("restore-search-none", "wide", lang),
+                    &[("KESTIC_SMOKE_HOLD_FIND", &hold_find)],
                 );
+                rig.wrapper.release("find");
             }
             rig.daemon.stop();
         },
@@ -492,13 +453,7 @@ fn m4_s04_cancelling_a_search_stops_restic_find() {
         |root| {
             let (rig, _fakes) = search_env(root);
             rig.wrapper.hold("find");
-            run_m4_gui_smoke(
-                root,
-                "m4-search-cancel",
-                "wide",
-                "en",
-                &smoke_artifact("restore-search-cancelled", "wide", "en"),
-            );
+            run_m4_gui_smoke_ephemeral(root, "m4-search-cancel", "wide", "en");
             // The assertion below reports a missing SIGTERM, after the hold is released.
             try_poll_every(Duration::from_secs(15), Duration::from_millis(50), || {
                 (!rig.wrapper.of('T', "find").is_empty()).then_some(())
@@ -575,47 +530,26 @@ fn compare_env(root: &Path) -> (M3Rig, StdFakes) {
     (rig, fakes)
 }
 
-/// AC-M4-02-1 and AC-M4-02-4 (smoke part): two snapshots chosen with «Compare…» show (a)
-/// `a.txt` as changed, `b.txt` as new and `c.txt` as removed; the chip «New» leaves exactly the
-/// 3 added files while the numbers of the other kinds stay.
+/// Consolidated M4-S02 compare suite on one shared `compare_env`:
+/// - AC-M4-02-1 & AC-M4-02-4: changed, new and removed files with filter chips.
+/// - AC-M4-02-3: two identical snapshots show «No differences».
 #[test]
-fn ac_m4_02_1_compare_shows_changed_new_and_removed_files() {
+fn ac_m4_02_1_3_compare_snapshots_and_identical() {
     run_isolated_test(
-        "ac_m4_02_1_compare_shows_changed_new_and_removed_files",
+        "ac_m4_02_1_3_compare_snapshots_and_identical",
         "KESTIC_AC_M4_02_1_SMOKE_INNER",
         |root| {
             let (rig, _fakes) = compare_env(root);
-            for (layout, lang) in [("wide", "en"), ("narrow", "de")] {
-                run_m4_gui_smoke(
-                    root,
-                    "m4-compare",
-                    layout,
-                    lang,
-                    &smoke_artifact("restore-compare", layout, lang),
-                );
-            }
-            rig.daemon.stop();
-        },
-    );
-}
-
-/// AC-M4-02-3 (smoke part): comparing two identical snapshots shows (a) «No differences»
-/// rather than an empty list.
-#[test]
-fn ac_m4_02_3_identical_snapshots_show_no_differences() {
-    run_isolated_test(
-        "ac_m4_02_3_identical_snapshots_show_no_differences",
-        "KESTIC_AC_M4_02_3_SMOKE_INNER",
-        |root| {
-            let (rig, _fakes) = compare_env(root);
+            run_m4_gui_smoke(
+                root,
+                "m4-compare",
+                "wide",
+                "en",
+                &smoke_artifact("restore-compare", "wide", "en"),
+            );
+            run_m4_gui_smoke_ephemeral(root, "m4-compare", "narrow", "de");
             for lang in ["en", "de"] {
-                run_m4_gui_smoke(
-                    root,
-                    "m4-compare-identical",
-                    "wide",
-                    lang,
-                    &smoke_artifact("restore-compare-identical", "wide", lang),
-                );
+                run_m4_gui_smoke_ephemeral(root, "m4-compare-identical", "wide", lang);
             }
             rig.daemon.stop();
         },
@@ -712,14 +646,18 @@ fn ac_m4_05_1_4_11_15_restore_dialog() {
                         "target/smoke-artifacts/m4-restore-dialog-dark-wide-en-overwrite.png",
                     );
                 }
-                run_m4_gui_smoke_env(
-                    root,
-                    "m4-restore-dialog",
-                    layout,
-                    lang,
-                    &smoke_artifact(shot, layout, lang),
-                    &env,
-                );
+                if dark || (layout == "wide" && lang == "en") {
+                    run_m4_gui_smoke_env(
+                        root,
+                        "m4-restore-dialog",
+                        layout,
+                        lang,
+                        &smoke_artifact(shot, layout, lang),
+                        &env,
+                    );
+                } else {
+                    run_m4_gui_smoke_ephemeral_env(root, "m4-restore-dialog", layout, lang, &env);
+                }
                 set_dark_theme(&cfg_dir, false);
                 if dark {
                     assert_smoke_png(
@@ -749,13 +687,7 @@ fn m4_s05_restore_dialog_shows_outcome_chips() {
                 let (rig, _fakes, _) = restore_dialog_env(&sub, &latest_variant());
                 let src = sub.join("trees").join("src");
                 std::fs::remove_file(src.join("docs").join("x.txt")).expect("remove docs/x.txt");
-                run_m4_gui_smoke(
-                    root,
-                    "m4-restore-chips",
-                    layout,
-                    lang,
-                    &smoke_artifact("restore-chips", layout, lang),
-                );
+                run_m4_gui_smoke_ephemeral(root, "m4-restore-chips", layout, lang);
                 rig.daemon.stop();
             }
         },
@@ -778,13 +710,7 @@ fn m4_s05_restore_dialog_offers_the_folder_of_an_unmatchable_name() {
                     let name = std::ffi::OsStr::from_bytes(b"<b>bad<b>\xffname.txt");
                     std::fs::write(src.join(name), "x").expect("write a name that is not UTF-8");
                 });
-                run_m4_gui_smoke(
-                    root,
-                    "m4-restore-unmatchable",
-                    "wide",
-                    lang,
-                    &smoke_artifact("restore-unmatchable", "wide", lang),
-                );
+                run_m4_gui_smoke_ephemeral(root, "m4-restore-unmatchable", "wide", lang);
                 rig.daemon.stop();
             }
         },
@@ -809,13 +735,7 @@ fn ac_m4_05_16_25_restore_dialog_shows_folder_note_and_refusal() {
                 std::fs::remove_file(src.join("b.bin")).expect("remove b.bin");
                 std::fs::create_dir_all(src.join("b.bin")).expect("folder in its place");
                 std::fs::write(src.join("b.bin").join("keep.txt"), "keep").expect("content");
-                run_m4_gui_smoke(
-                    root,
-                    "m4-restore-target-texts",
-                    "wide",
-                    lang,
-                    &smoke_artifact("restore-target-texts", "wide", lang),
-                );
+                run_m4_gui_smoke_ephemeral(root, "m4-restore-target-texts", "wide", lang);
                 rig.daemon.stop();
             }
         },
@@ -1106,46 +1026,26 @@ fn foreign_env(root: &Path) -> (M3Rig, StdFakes) {
     (rig, fakes)
 }
 
-/// AC-M4-07-8: foreign and orphaned snapshots in the list (a) each carry the hint «Not managed
-/// by Kestic»; snapshots of a backup not configured here say so instead.
+/// Consolidated M4-S07 foreign & orphaned snapshots suite on one shared `foreign_env`:
+/// - AC-M4-07-8: foreign and orphaned snapshots say «Not managed by Kestic».
+/// - AC-M6-50-4: orphaned group heading names `Tag kestic:…`.
 #[test]
-fn ac_m4_07_8_foreign_and_orphaned_snapshots_say_not_managed_by_kestic() {
+fn ac_m4_07_8_and_m6_50_4_foreign_and_orphaned_snapshots() {
     run_isolated_test(
-        "ac_m4_07_8_foreign_and_orphaned_snapshots_say_not_managed_by_kestic",
+        "ac_m4_07_8_and_m6_50_4_foreign_and_orphaned_snapshots",
         "KESTIC_AC_M4_07_8_INNER",
         |root| {
             let (rig, _fakes) = foreign_env(root);
-            for (layout, lang) in [("wide", "en"), ("narrow", "de")] {
-                run_m4_gui_smoke(
-                    root,
-                    "m4-foreign",
-                    layout,
-                    lang,
-                    &smoke_artifact("restore-unassigned", layout, lang),
-                );
-            }
-            rig.daemon.stop();
-        },
-    );
-}
-
-/// AC-M6-50-4: the heading of the group of orphaned snapshots (a) reads «Tag kestic:…» instead
-/// of «ID …».
-#[test]
-fn ac_m6_50_4_orphaned_group_heading_names_the_tag() {
-    run_isolated_test(
-        "ac_m6_50_4_orphaned_group_heading_names_the_tag",
-        "KESTIC_AC_M6_50_4_INNER",
-        |root| {
-            let (rig, _fakes) = foreign_env(root);
+            run_m4_gui_smoke(
+                root,
+                "m4-foreign",
+                "wide",
+                "en",
+                &smoke_artifact("restore-unassigned", "wide", "en"),
+            );
+            run_m4_gui_smoke_ephemeral(root, "m4-foreign", "narrow", "de");
             for lang in ["en", "de"] {
-                run_m4_gui_smoke(
-                    root,
-                    "m4-foreign-tag",
-                    "wide",
-                    lang,
-                    &smoke_artifact("restore-orphaned-tag", "wide", lang),
-                );
+                run_m4_gui_smoke_ephemeral(root, "m4-foreign-tag", "wide", lang);
             }
             rig.daemon.stop();
         },
@@ -1209,74 +1109,20 @@ fn ac_m4_07_2_unassigned_snapshot_browses_and_restores_like_a_kestic_one() {
                 std::fs::create_dir_all(&sub).expect("mkdir scene root");
                 common::po_translator::set_daemon_language(lang);
                 let (rig, _fakes) = unassigned_restore_env(&sub);
-                run_m4_gui_smoke(
-                    root,
-                    "m4-foreign-restore",
-                    "wide",
-                    lang,
-                    &smoke_artifact("restore-unassigned-browse", "wide", lang),
-                );
+                run_m4_gui_smoke_ephemeral(root, "m4-foreign-restore", "wide", lang);
                 rig.daemon.stop();
             }
         },
     );
 }
 
-/// AC-M4-01-7: every list is one Tab stop, from the backup and snapshot lists to a folder of
-/// 1 000 entries, and no row of any list on the tabs is a Tab stop of its own (scene
-/// `m4-list-tab-stop`).
+/// AC-M4-01-7 (b) & AC-M4-01-4 (b): in a snapshot list with more rows than fit, the current row
+/// stays in view after Down/Page Down (`m4-list-page-keys`, 30 snapshots), and Shift+Tab from
+/// End reaches the fixed search field in the header (`m4-search-field-fixed`).
 #[test]
-fn ac_m4_01_7_every_list_is_one_tab_stop() {
+fn ac_m4_01_7_b_and_01_4_b_snapshot_list_and_search_field_in_view() {
     run_isolated_test(
-        "ac_m4_01_7_every_list_is_one_tab_stop",
-        "KESTIC_AC_M4_01_7_INNER",
-        |root| {
-            let (rig, _fakes) = browse_env(root, QueryLimits::default());
-            for lang in ["en", "de"] {
-                run_m4_gui_smoke(
-                    root,
-                    "m4-list-tab-stop",
-                    "wide",
-                    lang,
-                    &smoke_artifact("list-tab-stop", "wide", lang),
-                );
-            }
-            rig.daemon.stop();
-        },
-    );
-}
-
-/// AC-M4-01-4 (b): the Tab order follows the visible order: navigation, then column by column
-/// the actions in the header of the column and its content, then the navigation again (scene
-/// `m4-tab-order`, «Restore» and «Backups»).
-#[test]
-fn ac_m4_01_4_b_tab_order_follows_the_visible_order() {
-    run_isolated_test(
-        "ac_m4_01_4_b_tab_order_follows_the_visible_order",
-        "KESTIC_AC_M4_01_4_B_INNER",
-        |root| {
-            let (rig, _fakes) = restore_env(root);
-            for lang in ["en", "de"] {
-                run_m4_gui_smoke(
-                    root,
-                    "m4-tab-order",
-                    "wide",
-                    lang,
-                    &smoke_artifact("tab-order", "wide", lang),
-                );
-            }
-            rig.daemon.stop();
-        },
-    );
-}
-
-/// AC-M4-01-7 (b): in a snapshot list with more rows than fit, the current row stays in view
-/// after Down to the last row, and Page Down moves by about one visible page (scene
-/// `m4-list-page-keys`, 30 snapshots).
-#[test]
-fn ac_m4_01_7_b_snapshot_list_keeps_the_current_row_in_view() {
-    run_isolated_test(
-        "ac_m4_01_7_b_snapshot_list_keeps_the_current_row_in_view",
+        "ac_m4_01_7_b_and_01_4_b_snapshot_list_and_search_field_in_view",
         "KESTIC_AC_M4_01_7_B_INNER",
         |root| {
             let times: Vec<String> = (1..=30)
@@ -1286,163 +1132,8 @@ fn ac_m4_01_7_b_snapshot_list_keeps_the_current_row_in_view() {
                 times.iter().map(|t| (t.as_str(), "laptop")).collect();
             let (rig, _fakes) = restore_env_with(root, &snapshots);
             for lang in ["en", "de"] {
-                run_m4_gui_smoke(
-                    root,
-                    "m4-list-page-keys",
-                    "wide",
-                    lang,
-                    &smoke_artifact("list-page-keys", "wide", lang),
-                );
-            }
-            rig.daemon.stop();
-        },
-    );
-}
-
-/// AC-M4-01-4 (b), search field of the snapshot list: with 30 snapshots, after End in the list
-/// (a) Shift+Tab reaches the search field through the actions beside it in the header, and the
-/// field is in the visible area, (b) the field is not
-/// part of the page's scrolling content (scene `m4-search-field-fixed`).
-#[test]
-fn ac_m4_01_4_b_snapshot_search_field_stays_in_view() {
-    run_isolated_test(
-        "ac_m4_01_4_b_snapshot_search_field_stays_in_view",
-        "KESTIC_AC_M4_01_4_B_SEARCH_FIELD_INNER",
-        |root| {
-            let times: Vec<String> = (1..=30)
-                .map(|day| format!("2026-10-{day:02} 12:00:00"))
-                .collect();
-            let snapshots: Vec<(&str, &str)> =
-                times.iter().map(|t| (t.as_str(), "laptop")).collect();
-            let (rig, _fakes) = restore_env_with(root, &snapshots);
-            for lang in ["en", "de"] {
-                run_m4_gui_smoke(
-                    root,
-                    "m4-search-field-fixed",
-                    "wide",
-                    lang,
-                    &smoke_artifact("restore-search-field", "wide", lang),
-                );
-            }
-            rig.daemon.stop();
-        },
-    );
-}
-
-/// AC-M4-01-4 (b), results of a search: (c) the window shows exactly one search field, (d) while
-/// a new search runs no hit shows under the loading placeholder, (e) the searched text and the
-/// number of hits are one line beside «Filter», wide and narrow (scene `m4-search-header`).
-#[test]
-fn ac_m4_01_4_b_search_results_have_one_field_and_a_one_line_header() {
-    run_isolated_test(
-        "ac_m4_01_4_b_search_results_have_one_field_and_a_one_line_header",
-        "KESTIC_AC_M4_01_4_B_SEARCH_HEADER_INNER",
-        |root| {
-            let (rig, _fakes) = search_env(root);
-            let hold_find = format!("{}.find", rig.wrapper.hold.display());
-            for (layout, lang) in [("wide", "en"), ("wide", "de"), ("narrow", "de")] {
-                run_m4_gui_smoke_env(
-                    root,
-                    "m4-search-header",
-                    layout,
-                    lang,
-                    &smoke_artifact("restore-search-header", layout, lang),
-                    &[("KESTIC_SMOKE_HOLD_FIND", &hold_find)],
-                );
-                rig.wrapper.release("find");
-            }
-            rig.daemon.stop();
-        },
-    );
-}
-
-/// AC-M4-01-4 (b), any page: a control out of view that gets the focus by Tab is scrolled into
-/// the visible area (scene `m4-focus-in-view`, the backup detail page in a short window).
-#[test]
-fn ac_m4_01_4_b_focused_control_scrolls_into_view() {
-    run_isolated_test(
-        "ac_m4_01_4_b_focused_control_scrolls_into_view",
-        "KESTIC_AC_M4_01_4_B_FOCUS_IN_VIEW_INNER",
-        |root| {
-            let (rig, _fakes) = restore_env(root);
-            for lang in ["en", "de"] {
-                run_m4_gui_smoke(
-                    root,
-                    "m4-focus-in-view",
-                    "wide",
-                    lang,
-                    &smoke_artifact("focus-in-view", "wide", lang),
-                );
-            }
-            rig.daemon.stop();
-        },
-    );
-}
-
-/// AC-M4-01-8: a right click opens the context menu of a snapshot on the press, at the
-/// pointer, also after a long press or a move, on every row every time (scene
-/// `m4-snapshot-right-click`).
-#[test]
-fn ac_m4_01_8_right_click_opens_the_snapshot_menu_every_time() {
-    run_isolated_test(
-        "ac_m4_01_8_right_click_opens_the_snapshot_menu_every_time",
-        "KESTIC_AC_M4_01_8_INNER",
-        |root| {
-            let (rig, _fakes) = restore_env(root);
-            for lang in ["en", "de"] {
-                run_m4_gui_smoke(
-                    root,
-                    "m4-snapshot-right-click",
-                    "wide",
-                    lang,
-                    &smoke_artifact("snapshot-context-menu", "wide", lang),
-                );
-            }
-            rig.daemon.stop();
-        },
-    );
-}
-
-/// AC-M4-01-9: the tab bar and the columns switch at the same width, and a column at that width
-/// shows short names of the folder list in full (scene `m4-breakpoint`).
-#[test]
-fn ac_m4_01_9_tab_bar_and_columns_switch_at_one_width() {
-    run_isolated_test(
-        "ac_m4_01_9_tab_bar_and_columns_switch_at_one_width",
-        "KESTIC_AC_M4_01_9_INNER",
-        |root| {
-            let (rig, _fakes) = browse_env(root, QueryLimits::default());
-            for lang in ["en", "de"] {
-                run_m4_gui_smoke(
-                    root,
-                    "m4-breakpoint",
-                    "wide",
-                    lang,
-                    &smoke_artifact("restore-browse-breakpoint", "wide", lang),
-                );
-            }
-            rig.daemon.stop();
-        },
-    );
-}
-
-/// AC-M4-03-8: the header check box and Ctrl+A select every entry of the folder shown, also
-/// those not loaded yet, and with a filter the matching ones (scene `m4-browse-select-all`).
-#[test]
-fn ac_m4_03_8_select_all_entries_of_the_folder_shown() {
-    run_isolated_test(
-        "ac_m4_03_8_select_all_entries_of_the_folder_shown",
-        "KESTIC_AC_M4_03_8_INNER",
-        |root| {
-            let (rig, _fakes) = browse_env(root, QueryLimits::default());
-            for (layout, lang) in [("wide", "en"), ("narrow", "de")] {
-                run_m4_gui_smoke(
-                    root,
-                    "m4-browse-select-all",
-                    layout,
-                    lang,
-                    &smoke_artifact("restore-browse-select-all", layout, lang),
-                );
+                run_m4_gui_smoke_ephemeral(root, "m4-list-page-keys", "wide", lang);
+                run_m4_gui_smoke_ephemeral(root, "m4-search-field-fixed", "wide", lang);
             }
             rig.daemon.stop();
         },
@@ -1464,13 +1155,7 @@ fn ac_m4_05_26_restore_all_restores_the_whole_snapshot() {
                 common::po_translator::set_daemon_language(lang);
                 let (rig, _fakes, _release) = restore_dialog_env(&sub, &latest_variant());
                 let src = sub.join("trees/src");
-                run_m4_gui_smoke(
-                    root,
-                    "m4-restore-all",
-                    "wide",
-                    lang,
-                    &smoke_artifact("restore-all", "wide", lang),
-                );
+                run_m4_gui_smoke_ephemeral(root, "m4-restore-all", "wide", lang);
                 let state = rig.daemon.client.get_state().expect("GetState");
                 let restores: Vec<_> = state
                     .recent_runs
@@ -1522,48 +1207,28 @@ fn ac_m4_05_26_restore_all_from_a_search_hit() {
                 std::fs::create_dir_all(&sub).expect("mkdir scene root");
                 common::po_translator::set_daemon_language(lang);
                 let (rig, _fakes) = restore_mapping_env(&sub);
-                run_m4_gui_smoke(
-                    root,
-                    "m4-restore-all-from-search",
-                    "wide",
-                    lang,
-                    &smoke_artifact("restore-all-from-search", "wide", lang),
-                );
-                run_m4_gui_smoke(
-                    root,
-                    "m4-restore-all-from-folder-hit",
-                    "wide",
-                    lang,
-                    &smoke_artifact("restore-all-from-folder-hit", "wide", lang),
-                );
+                run_m4_gui_smoke_ephemeral(root, "m4-restore-all-from-search", "wide", lang);
+                run_m4_gui_smoke_ephemeral(root, "m4-restore-all-from-folder-hit", "wide", lang);
                 rig.daemon.stop();
             }
         },
     );
 }
 
-/// AC-M4-05-27: the Tab order of the restore dialog, forward and backward, stays in the dialog,
-/// and Esc returns the focus to the folder list (scene `m4-restore-dialog-tab`).
+/// AC-M4-05-27 & AC-M4-05-28: restore dialog Tab order and network folder refusal (wide/en,
+/// wide/de) on one shared `restore_dialog_env`.
 #[test]
-fn ac_m4_05_27_restore_dialog_tab_order() {
+fn ac_m4_05_27_and_28_restore_dialog_tab_order_and_network_folder() {
     run_isolated_test(
-        "ac_m4_05_27_restore_dialog_tab_order",
+        "ac_m4_05_27_and_28_restore_dialog_tab_order_and_network_folder",
         "KESTIC_AC_M4_05_27_INNER",
         |root| {
+            let (rig, _fakes, _release) = restore_dialog_env(root, &latest_variant());
             for lang in ["en", "de"] {
-                let sub = root.join(lang);
-                std::fs::create_dir_all(&sub).expect("mkdir scene root");
-                common::po_translator::set_daemon_language(lang);
-                let (rig, _fakes, _release) = restore_dialog_env(&sub, &latest_variant());
-                run_m4_gui_smoke(
-                    root,
-                    "m4-restore-dialog-tab",
-                    "wide",
-                    lang,
-                    &smoke_artifact("restore-dialog-tab", "wide", lang),
-                );
-                rig.daemon.stop();
+                run_m4_gui_smoke_ephemeral(root, "m4-restore-dialog-tab", "wide", lang);
+                run_m4_gui_smoke_ephemeral(root, "m4-restore-network-folder", "wide", lang);
             }
+            rig.daemon.stop();
         },
     );
 }
@@ -1626,41 +1291,9 @@ fn ac_m4_05_29_restore_banner_shows_running_and_cancelled() {
                         wait_for_bytes(5 * MIB);
                         rig.clock.advance(Duration::from_secs(1));
                     });
-                    run_m4_gui_smoke(
-                        root,
-                        "m4-restore-banner",
-                        layout,
-                        lang,
-                        &smoke_artifact("restore-banner", layout, lang),
-                    );
+                    run_m4_gui_smoke_ephemeral(root, "m4-restore-banner", layout, lang);
                 });
                 rig.wrapper.release("restore");
-                rig.daemon.stop();
-            }
-        },
-    );
-}
-
-/// AC-M4-05-28: a network folder from the folder chooser keeps the target and says that only
-/// local folders can be chosen (scene `m4-restore-network-folder`).
-#[test]
-fn ac_m4_05_28_network_folder_is_no_restore_target() {
-    run_isolated_test(
-        "ac_m4_05_28_network_folder_is_no_restore_target",
-        "KESTIC_AC_M4_05_28_INNER",
-        |root| {
-            for lang in ["en", "de"] {
-                let sub = root.join(lang);
-                std::fs::create_dir_all(&sub).expect("mkdir scene root");
-                common::po_translator::set_daemon_language(lang);
-                let (rig, _fakes, _release) = restore_dialog_env(&sub, &latest_variant());
-                run_m4_gui_smoke(
-                    root,
-                    "m4-restore-network-folder",
-                    "wide",
-                    lang,
-                    &smoke_artifact("restore-network-folder", "wide", lang),
-                );
                 rig.daemon.stop();
             }
         },
