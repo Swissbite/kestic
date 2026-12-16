@@ -42,6 +42,27 @@ Kirigami.ScrollablePage {
     // Why destinations of the group could not be listed.
     property string groupError: ""
 
+    readonly property string mountDestinationId: {
+        if (page.backupData !== null && page.backupData.destinationId !== "") {
+            return page.backupData.destinationId;
+        }
+        if (page.group.indexOf("described:") === 0) {
+            return page.group.split(":")[1] || "";
+        }
+        return "";
+    }
+
+    function isDestinationMounted(destId, mountsJson) {
+        if (destId === "") return false;
+        var mounts = rootWindow.parseJsonOr(mountsJson, []);
+        for (var i = 0; i < mounts.length; ++i) {
+            if (mounts[i].destination_id === destId) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     readonly property bool loading: group === ""
         ? appBackend.restore_snapshots_loading : appBackend.restore_overview_loading
     readonly property string errorText: group === "" ? appBackend.restore_snapshots_error : groupError
@@ -295,21 +316,15 @@ Kirigami.ScrollablePage {
         Kirigami.Action {
             objectName: "restoreMountAction"
             icon.name: "folder-open-symbolic"
-            text: Texts.label("mount_as_folder")
+            text: page.isDestinationMounted(page.mountDestinationId, appBackend.active_mounts_json)
+                ? Texts.label("open_in_folder")
+                : Texts.label("mount_as_folder")
             displayHint: Kirigami.DisplayHint.AlwaysHide
             visible: page.isActiveColumn
-            enabled: !appBackend.mount_busy
-                && ((page.backupData !== null && page.backupData.destinationId !== "")
-                    || page.group.indexOf("described:") === 0)
+            enabled: !appBackend.mount_busy && page.mountDestinationId !== ""
             onTriggered: {
-                var destId = "";
-                if (page.backupData !== null && page.backupData.destinationId !== "") {
-                    destId = page.backupData.destinationId;
-                } else if (page.group.indexOf("described:") === 0) {
-                    destId = page.group.split(":")[1] || "";
-                }
-                if (destId !== "") {
-                    appBackend.mountDestination(destId, "");
+                if (page.mountDestinationId !== "") {
+                    appBackend.mountDestination(page.mountDestinationId, "");
                 }
             }
         },
@@ -752,7 +767,9 @@ Kirigami.ScrollablePage {
         Controls.MenuItem {
             objectName: "mountSnapshotMenuItem"
             icon.name: "folder-open-symbolic"
-            text: Texts.label("mount_as_folder")
+            text: page.isDestinationMounted(snapshotMenu.destinationId, page.appBackend.active_mounts_json)
+                ? Texts.label("open_in_folder")
+                : Texts.label("mount_as_folder")
             enabled: !page.appBackend.mount_busy && snapshotMenu.destinationId !== ""
             onTriggered: page.appBackend.mountDestination(
                 snapshotMenu.destinationId, snapshotMenu.snapshotId)

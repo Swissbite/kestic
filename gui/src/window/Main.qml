@@ -428,6 +428,11 @@ Kirigami.ApplicationWindow {
         onConditionOverrideRequested: function(backupId, backupName, message) {
             dialogs.conditionOverrideDialog.open();
         }
+        onMountOpenFolderRequested: function(path) {
+            if (path !== "" && Qt.platform.pluginName !== "offscreen") {
+                Qt.openUrlExternally("file://" + path.split("/").map(encodeURIComponent).join("/"));
+            }
+        }
     }
 
     BackupsModel { id: backupsModel; objectName: "backupsModel" }

@@ -189,6 +189,10 @@ pub(crate) mod qobject {
         );
 
         #[qsignal]
+        #[cxx_name = "mountOpenFolderRequested"]
+        fn mount_open_folder_requested(self: Pin<&mut KesticApp>, path: QString);
+
+        #[qsignal]
         #[cxx_name = "maintenancePreviewReady"]
         fn maintenance_preview_ready(
             self: Pin<&mut KesticApp>,

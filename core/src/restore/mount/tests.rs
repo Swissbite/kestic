@@ -497,3 +497,20 @@ fn ac_m8_625_1_non_forced_unmount_ebusy_preserves_child_and_force_cleans_up() {
     assert!(is_ebusy_stderr("mount point is busy"));
     assert!(is_ebusy_stderr("Resource busy"));
 }
+
+#[test]
+fn ac_m8_627_1_banner_open_path_prefers_snapshots_dir() {
+    let tmp = TempDir::new().expect("tempdir");
+    let mp = tmp.path().join("mp");
+    fs::create_dir_all(&mp).expect("mkdir mp");
+
+    // (b) Falls back to <mount_point> when snapshots/ does not exist.
+    assert_eq!(resolve_open_path(&mp, None), mp);
+    assert_eq!(resolve_open_path(&mp, Some("")), mp);
+
+    // (a) Returns <mount_point>/snapshots when snapshots/ exists.
+    let snapshots_dir = mp.join("snapshots");
+    fs::create_dir_all(&snapshots_dir).expect("mkdir snapshots");
+    assert_eq!(resolve_open_path(&mp, None), snapshots_dir);
+    assert_eq!(resolve_open_path(&mp, Some("")), snapshots_dir);
+}

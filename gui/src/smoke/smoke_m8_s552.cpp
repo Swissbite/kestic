@@ -8,9 +8,13 @@
 #include "src/smoke/smoke_m6_a11y.h"
 
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QMetaObject>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QSignalSpy>
 #include <QVariant>
 
 namespace kestic::smoke {
@@ -44,14 +48,50 @@ int mount_checks(
         }, 5000), "restoreSnapshotsPage did not appear in narrow mode");
     }
 
+    const QString expected_mount_label =
+        (lang == "de") ? QStringLiteral("Als Ordner einhängen…") : QStringLiteral("Mount as Folder…");
+    const QString expected_open_in_folder_label =
+        (lang == "de") ? QStringLiteral("Im Ordner öffnen") : QStringLiteral("Open in Folder");
+    const QString snap_short_id = qEnvironmentVariable("KESTIC_SMOKE_SNAPSHOT_SHORT_ID");
+    CHECK(24853, !snap_short_id.isEmpty(), "KESTIC_SMOKE_SNAPSHOT_SHORT_ID missing");
+    const QString expected_snap_suffix = QStringLiteral("/ids/") + snap_short_id;
+    const QMetaObject* backend_meta = backend->metaObject();
+    const int open_sig_idx = backend_meta->indexOfSignal("mountOpenFolderRequested(QString)");
+    CHECK(24854, open_sig_idx >= 0, "mountOpenFolderRequested signal missing");
+    QSignalSpy open_spy(backend, backend_meta->method(open_sig_idx));
+
+    // Check snapshotContextMenu mountSnapshotMenuItem unmounted label before mounting.
+    QQuickItem* snap_list_pre = nullptr;
+    CHECK(24855, wait_until([&] {
+        snap_list_pre = child_item(w, "restoreSnapshotsListView");
+        return snap_list_pre != nullptr && snap_list_pre->property("count").toInt() > 0;
+    }, 5000), "restoreSnapshotsListView did not load before context menu check");
+    QQuickItem* snap_row = tab_to(w, "restoreSnapshotListItem", 60);
+    CHECK(24869, snap_row != nullptr, "Tab did not reach restoreSnapshotListItem");
+    send_key(w, Qt::Key_Menu);
+    QObject* ctx_menu = nullptr;
+    CHECK(24856, wait_until([&] {
+        ctx_menu = child_object(w, "snapshotContextMenu");
+        return is_open(ctx_menu);
+    }, 3000), "snapshotContextMenu did not open when unmounted");
+    QObject* ctx_mount_item = child_object(w, "mountSnapshotMenuItem");
+    CHECK(24857, ctx_mount_item != nullptr
+              && ctx_mount_item->property("text").toString() == expected_mount_label,
+          "mountSnapshotMenuItem should show Mount as Folder… when unmounted");
+    send_key(w, Qt::Key_Escape);
+    CHECK(24858, wait_until([&] { return is_closed(ctx_menu); }, 2000),
+          "snapshotContextMenu did not close after unmounted check");
+
     // Trigger Mount as Folder… via restoreMountAction.
     QObject* mount_action = child_object(w, "restoreMountAction");
     CHECK(24804, mount_action != nullptr, "restoreMountAction missing");
+    CHECK(24847, mount_action->property("text").toString() == expected_mount_label,
+          "restoreMountAction should show Mount as Folder… when unmounted");
     CHECK(24805, wait_until([&] { return mount_action->property("enabled").toBool(); }, 5000),
           "restoreMountAction remained disabled");
     QMetaObject::invokeMethod(mount_action, "trigger");
 
-    // Active mount banner appears with literal destination name, Open Folder, Show Command, and Unmount.
+    // Active mount banner appears with literal destination name, Open Folder (snapshots/), Show Command, and Unmount.
     QQuickItem* banner = nullptr;
     CHECK(24806, wait_until([&] {
         banner = lookup<QQuickItem>(w, "activeMountBanner");
@@ -63,6 +103,38 @@ int mount_checks(
     QObject* open_folder = lookup<QObject>(w, "activeMountOpenFolderAction");
     CHECK(24816, open_folder != nullptr && open_folder->property("enabled").toBool(),
           "activeMountOpenFolderAction missing or disabled");
+    {
+        const QByteArray mounts_raw = backend->property("active_mounts_json").toString().toUtf8();
+        const QJsonArray mounts = QJsonDocument::fromJson(mounts_raw).array();
+        CHECK(24848, mounts.size() == 1
+                  && mounts.at(0).toObject().value("open_path").toString().endsWith("/snapshots"),
+              "activeMountBanner open_path must end with /snapshots");
+    }
+    CHECK(24849, mount_action->property("text").toString() == expected_open_in_folder_label,
+          "restoreMountAction should switch to Open in Folder when mounted");
+
+    // Check snapshotContextMenu mountSnapshotMenuItem switches to Open in Folder when mounted,
+    // and triggering it emits mountOpenFolderRequested with the snapshot path while banner stays /snapshots.
+    open_spy.clear();
+    snap_row->forceActiveFocus(Qt::TabFocusReason);
+    send_key(w, Qt::Key_Menu);
+    CHECK(24859, wait_until([&] { return is_open(ctx_menu); }, 3000),
+          "snapshotContextMenu did not open when mounted");
+    CHECK(24860, ctx_mount_item->property("text").toString() == expected_open_in_folder_label,
+          "mountSnapshotMenuItem should switch to Open in Folder when mounted");
+    QMetaObject::invokeMethod(ctx_mount_item, "triggered");
+    QMetaObject::invokeMethod(ctx_menu, "close");
+    CHECK(24861, wait_until([&] { return open_spy.count() >= 1; }, 5000),
+          "mountSnapshotMenuItem did not emit mountOpenFolderRequested");
+    CHECK(24862, open_spy.last().at(0).toString().endsWith(expected_snap_suffix),
+          "mountSnapshotMenuItem did not request snapshot open_path");
+    {
+        const QByteArray mounts_raw = backend->property("active_mounts_json").toString().toUtf8();
+        const QJsonArray mounts = QJsonDocument::fromJson(mounts_raw).array();
+        CHECK(24863, mounts.size() == 1
+                  && mounts.at(0).toObject().value("open_path").toString().endsWith("/snapshots"),
+              "activeMountBanner open_path must stay /snapshots after context menu snapshot open");
+    }
 
     if (!out_path.isEmpty()) {
         CHECK_RC(shot(w, out_path, 24814));
@@ -112,10 +184,41 @@ int mount_checks(
     QObject* browse_mount_action = child_object(w, "restoreBrowseMountAction");
     CHECK(24826, browse_mount_action != nullptr && browse_mount_action->property("enabled").toBool(),
           "restoreBrowseMountAction missing or disabled");
+    CHECK(24850, browse_mount_action->property("text").toString() == expected_mount_label
+              && browse_mount_action->property("displayHint").toInt() != 0,
+          "restoreBrowseMountAction must be Mount as Folder… with AlwaysHide when unmounted");
+    open_spy.clear();
     QMetaObject::invokeMethod(browse_mount_action, "trigger");
     CHECK(24827, wait_until([&] {
         return backend->property("active_mount_count").toInt() == 1;
     }, 5000), "restoreBrowseMountAction did not mount");
+    CHECK(24864, wait_until([&] { return open_spy.count() >= 1; }, 5000),
+          "restoreBrowseMountAction did not emit mountOpenFolderRequested on mount");
+    CHECK(24865, open_spy.last().at(0).toString().endsWith(expected_snap_suffix),
+          "restoreBrowseMountAction did not request snapshot open_path on mount");
+    {
+        const QByteArray mounts_raw = backend->property("active_mounts_json").toString().toUtf8();
+        const QJsonArray mounts = QJsonDocument::fromJson(mounts_raw).array();
+        CHECK(24866, mounts.size() == 1
+                  && mounts.at(0).toObject().value("open_path").toString().endsWith("/snapshots"),
+              "activeMountBanner open_path must remain /snapshots after browse mount");
+    }
+    CHECK(24851, wait_until([&] {
+        return browse_mount_action->property("text").toString() == expected_open_in_folder_label
+            && browse_mount_action->property("displayHint").toInt() == 0;
+    }, 5000), "restoreBrowseMountAction did not promote to visible Open in Folder when mounted");
+    // Triggering Open in Folder while already mounted opens the snapshot folder directly without remounting.
+    open_spy.clear();
+    QMetaObject::invokeMethod(browse_mount_action, "trigger");
+    CHECK(24867, wait_until([&] { return open_spy.count() >= 1; }, 5000),
+          "restoreBrowseMountAction Open in Folder did not emit mountOpenFolderRequested");
+    CHECK(24868, open_spy.last().at(0).toString().endsWith(expected_snap_suffix),
+          "restoreBrowseMountAction Open in Folder did not request snapshot open_path");
+    if (!out_path.isEmpty()) {
+        QString browse_shot = out_path;
+        browse_shot.replace(".png", "-browse-mounted.png");
+        CHECK_RC(shot(w, browse_shot, 24852));
+    }
     QObject* unmount_from_browse = lookup<QObject>(w, "activeMountUnmountAction");
     CHECK(24828, unmount_from_browse != nullptr, "activeMountUnmountAction missing after browse mount");
     QMetaObject::invokeMethod(unmount_from_browse, "trigger");

@@ -616,8 +616,15 @@ pub fn build_mount_command_spec(
 }
 
 /// Resolves the folder path to open in the file manager for a mounted repository.
+///
+/// When `snapshot_id` is omitted or empty, prefers `<mount_point>/snapshots` (the date-sorted
+/// snapshot view) and falls back to `<mount_point>` if `snapshots/` does not exist.
 pub fn resolve_open_path(mount_point: &Path, snapshot_id: Option<&str>) -> PathBuf {
     let Some(id) = snapshot_id.filter(|s| !s.is_empty()) else {
+        let snapshots_dir = mount_point.join("snapshots");
+        if snapshots_dir.is_dir() {
+            return snapshots_dir;
+        }
         return mount_point.to_path_buf();
     };
     let short = short_id(id);

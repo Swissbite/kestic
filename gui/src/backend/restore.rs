@@ -16,6 +16,7 @@ use crate::time_texts::{
 };
 use crate::ui_texts::GuiText;
 use cxx_qt_lib::QString;
+use kestic_core::restore::mount::resolve_open_path;
 use kestic_core::snapshot::ls::start_dir;
 use kestic_core::sync::LockUnpoisoned;
 use kestic_daemon::dbus_api::{
@@ -23,6 +24,7 @@ use kestic_daemon::dbus_api::{
 };
 use kestic_i18n::codes::ErrorKind;
 use std::collections::HashMap;
+use std::path::Path;
 use std::pin::Pin;
 use std::sync::{Mutex, OnceLock};
 
@@ -495,41 +497,61 @@ impl qobject::KesticApp {
             move |client| {
                 client
                     .mount_destination(&dest, &snap)
+                    .map(|dto| {
+                        let banner_open_path = resolve_open_path(Path::new(&dto.mount_point), None)
+                            .to_string_lossy()
+                            .into_owned();
+                        (dto, banner_open_path)
+                    })
                     .map_err(|e| tr(&e.code().message()))
             },
             move |mut app, res| {
                 app.as_mut().set_mount_busy(false);
                 match res {
-                    Ok(Ok(dto)) => {
-                        let mut mounts = {
-                            let guard = shared_state().lock_unpoisoned();
-                            guard
-                                .state
-                                .as_ref()
-                                .map_or_default(|s| s.active_mounts.clone())
+                    Ok(Ok((dto, banner_open_path))) => {
+                        let mounts = {
+                            let mut guard = shared_state().lock_unpoisoned();
+                            if let Some(state) = guard.state.as_mut() {
+                                if let Some(existing) = state
+                                    .active_mounts
+                                    .iter_mut()
+                                    .find(|m| m.destination_id == dto.destination_id)
+                                {
+                                    existing.mount_point = dto.mount_point.clone();
+                                    existing.open_path = banner_open_path;
+                                } else {
+                                    state.active_mounts.push(ActiveMountDto {
+                                        destination_id: dto.destination_id,
+                                        destination_name: dest_name,
+                                        mount_point: dto.mount_point,
+                                        open_path: banner_open_path,
+                                        snapshot_id: None,
+                                        snapshot_short_id: None,
+                                        backup_id: None,
+                                        backup_name: None,
+                                        mounted_at_unix: 0,
+                                    });
+                                }
+                                state.active_mounts.clone()
+                            } else {
+                                vec![ActiveMountDto {
+                                    destination_id: dto.destination_id,
+                                    destination_name: dest_name,
+                                    mount_point: dto.mount_point,
+                                    open_path: banner_open_path,
+                                    snapshot_id: None,
+                                    snapshot_short_id: None,
+                                    backup_id: None,
+                                    backup_name: None,
+                                    mounted_at_unix: 0,
+                                }]
+                            }
                         };
-                        if let Some(existing) = mounts
-                            .iter_mut()
-                            .find(|m| m.destination_id == dto.destination_id)
-                        {
-                            existing.mount_point = dto.mount_point.clone();
-                            existing.open_path = dto.open_path.clone();
-                        } else {
-                            mounts.push(ActiveMountDto {
-                                destination_id: dto.destination_id,
-                                destination_name: dest_name,
-                                mount_point: dto.mount_point,
-                                open_path: dto.open_path,
-                                snapshot_id: None,
-                                snapshot_short_id: None,
-                                backup_id: None,
-                                backup_name: None,
-                                mounted_at_unix: 0,
-                            });
-                        }
                         app.as_mut().apply_active_mounts(&mounts);
                         app.as_mut().set_mount_error_text(QString::from(""));
                         app.as_mut().set_mount_just_succeeded(true);
+                        app.as_mut()
+                            .mount_open_folder_requested(QString::from(&dto.open_path));
                     }
                     Ok(Err(msg)) | Err(msg) => {
                         app.as_mut().set_mount_error_text(QString::from(&msg));
