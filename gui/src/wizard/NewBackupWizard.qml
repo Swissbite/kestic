@@ -804,7 +804,7 @@ WizardPage {
                             }
                             ColumnLayout {
                                 Layout.fillWidth: true
-                                spacing: 2
+                                spacing: Kirigami.Units.smallSpacing / 2
                                 Controls.Label {
                                     text: destRow.name
                                     textFormat: Text.PlainText
@@ -987,12 +987,20 @@ WizardPage {
                         }
                     }
 
-                    Controls.Label {
+                    Item {
+                        implicitWidth: 0
                         Layout.fillWidth: true
+                        implicitHeight: wizSummaryDestLabel.implicitHeight
                         Kirigami.FormData.label: i18n("Destination:")
-                        text: page.integratedDestFlow ? destDraft.name.trim() : page.selectedDestName
-                        textFormat: Text.PlainText
-                        wrapMode: Text.WordWrap
+
+                        Controls.Label {
+                            id: wizSummaryDestLabel
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            text: page.integratedDestFlow ? destDraft.name.trim() : page.selectedDestName
+                            textFormat: Text.PlainText
+                            wrapMode: Text.WordWrap
+                        }
                     }
 
                     Item {
@@ -1014,23 +1022,31 @@ WizardPage {
                         }
                     }
 
-                    Controls.Label {
-                        objectName: "wizBackupEstimateLabel"
+                    Item {
+                        implicitWidth: 0
                         Layout.fillWidth: true
+                        implicitHeight: wizBackupEstimateInner.implicitHeight
                         Kirigami.FormData.label: i18n("Estimated size:")
                         visible: page.draftDryRunState !== ""
-                        text: {
-                            if (page.draftDryRunState === "running") {
-                                return i18n("Calculating backup size…");
+
+                        Controls.Label {
+                            id: wizBackupEstimateInner
+                            objectName: "wizBackupEstimateLabel"
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            text: {
+                                if (page.draftDryRunState === "running") {
+                                    return i18n("Calculating backup size…");
+                                }
+                                if (page.draftDryRunState === "done") {
+                                    return i18np("%2 (%1 file)", "%2 (%1 files)",
+                                        page.draftDryRunFiles,
+                                        page.appBackend.formatBytes(page.draftDryRunBytes));
+                                }
+                                return i18n("Size estimate unavailable");
                             }
-                            if (page.draftDryRunState === "done") {
-                                return i18np("%2 (%1 file)", "%2 (%1 files)",
-                                    page.draftDryRunFiles,
-                                    page.appBackend.formatBytes(page.draftDryRunBytes));
-                            }
-                            return i18n("Size estimate unavailable");
+                            wrapMode: Text.WordWrap
                         }
-                        wrapMode: Text.WordWrap
                     }
 
                     RowLayout {

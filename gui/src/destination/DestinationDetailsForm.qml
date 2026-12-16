@@ -393,16 +393,22 @@ ColumnLayout {
             }
         }
 
-        Controls.Label {
-            objectName: form.namePrefix + "WhatYouNeed"
+        Item {
             visible: !form.editing && !form.draft.kindIsLocal
             Kirigami.FormData.label: Texts.label("what_you_need")
-            text: (form.draft.kindIsSftp ? Texts.label("need_sftp")
-                : form.draft.asksRcloneRemote ? Texts.label("need_rclone")
-                : Texts.label("need_provider")) + " " + Texts.label("see_manual")
-            wrapMode: Text.WordWrap
+            implicitWidth: 0
+            implicitHeight: whatYouNeedLbl.implicitHeight
             Layout.fillWidth: true
-            Layout.preferredWidth: Kirigami.Units.gridUnit * 18
+
+            Controls.Label {
+                id: whatYouNeedLbl
+                objectName: form.namePrefix + "WhatYouNeed"
+                width: parent.width
+                text: (form.draft.kindIsSftp ? Texts.label("need_sftp")
+                    : form.draft.asksRcloneRemote ? Texts.label("need_rclone")
+                    : Texts.label("need_provider")) + " " + Texts.label("see_manual")
+                wrapMode: Text.WordWrap
+            }
         }
 
         Controls.TextField {
@@ -463,14 +469,21 @@ ColumnLayout {
                 : i18n("Enter a valid http:// or https:// address.")
         }
 
-        Controls.Label {
-            objectName: form.namePrefix + "RestHttpHint"
+        Item {
             visible: form.draft.kindIsRest && /^http:\/\//i.test(form.draft.location.trim())
-            text: i18n("Unencrypted connection")
-            font: Kirigami.Theme.smallFont
-            color: Kirigami.Theme.neutralTextColor
-            wrapMode: Text.WordWrap
+            implicitWidth: 0
+            implicitHeight: restHttpHintLbl.implicitHeight
             Layout.fillWidth: true
+
+            Controls.Label {
+                id: restHttpHintLbl
+                objectName: form.namePrefix + "RestHttpHint"
+                width: parent.width
+                text: i18n("Unencrypted connection")
+                font: Kirigami.Theme.smallFont
+                color: Kirigami.Theme.neutralTextColor
+                wrapMode: Text.WordWrap
+            }
         }
 
         // SFTP: server, port, user and path; the login uses an SSH key or the ssh-agent.
@@ -562,15 +575,21 @@ ColumnLayout {
             Layout.preferredWidth: Kirigami.Units.gridUnit * 24
         }
 
-        Controls.Label {
-            objectName: form.namePrefix + "SshKeyHint"
+        Item {
             visible: form.draft.kindIsSftp
             Kirigami.FormData.label: i18n("Login:")
             Kirigami.FormData.labelAlignment: Qt.AlignTop
-            text: i18n("With your SSH key or the ssh-agent. Copy your public key to the server first, for example with ssh-copy-id.")
-            wrapMode: Text.Wrap
+            implicitWidth: 0
+            implicitHeight: sshKeyHintLbl.implicitHeight
             Layout.fillWidth: true
-            Layout.preferredWidth: Kirigami.Units.gridUnit * 24
+
+            Controls.Label {
+                id: sshKeyHintLbl
+                objectName: form.namePrefix + "SshKeyHint"
+                width: parent.width
+                text: i18n("With your SSH key or the ssh-agent. Copy your public key to the server first, for example with ssh-copy-id.")
+                wrapMode: Text.Wrap
+            }
         }
 
         // Generic form: the repository URL, or for the rclone card only the remote after `rclone:`.
@@ -608,13 +627,19 @@ ColumnLayout {
             Kirigami.FormData.label: i18n("Environment Variables")
         }
 
-        Controls.Label {
-            objectName: form.namePrefix + "EnvHint"
+        Item {
             visible: form.draft.kindIsGeneric
-            text: i18n("Settings the storage service reads, for example its account ID and key. Secret values are kept only in the password store.")
-            wrapMode: Text.Wrap
+            implicitWidth: 0
+            implicitHeight: envHintLbl.implicitHeight
             Layout.fillWidth: true
-            Layout.preferredWidth: Kirigami.Units.gridUnit * 24
+
+            Controls.Label {
+                id: envHintLbl
+                objectName: form.namePrefix + "EnvHint"
+                width: parent.width
+                text: i18n("Settings the storage service reads, for example its account ID and key. Secret values are kept only in the password store.")
+                wrapMode: Text.Wrap
+            }
         }
 
         // The rows in one layout: the form layout keeps one item while rows come and go.
@@ -972,15 +997,23 @@ ColumnLayout {
             onClicked: form.draft.runConnectionTest()
         }
 
-        Controls.Label {
-            objectName: form.namePrefix + "TestDisabledReason"
+        Item {
             visible: form.appBackend.blocking_kind !== ""
-            text: form.appBackend.onboarding_restic_message !== ""
-                ? form.appBackend.onboarding_restic_message
-                : form.appBackend.blocking_message
-            opacity: 0.75
-            wrapMode: Text.WordWrap
+            implicitWidth: 0
+            implicitHeight: testDisabledReasonLbl.implicitHeight
             Layout.fillWidth: true
+
+            Controls.Label {
+                id: testDisabledReasonLbl
+                objectName: form.namePrefix + "TestDisabledReason"
+                width: parent.width
+                text: form.appBackend.onboarding_restic_message !== ""
+                    ? form.appBackend.onboarding_restic_message
+                    : form.appBackend.blocking_message
+                textFormat: Text.PlainText
+                opacity: 0.75
+                wrapMode: Text.WordWrap
+            }
         }
     }
 

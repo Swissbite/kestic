@@ -488,6 +488,7 @@ Kirigami.ScrollablePage {
                         objectName: "overallHeadlineLabel"
                         level: 1
                         text: appBackend.overall_headline
+                        textFormat: Text.PlainText
                         wrapMode: Text.WordWrap
                         Layout.fillWidth: true
                     }
@@ -495,6 +496,7 @@ Kirigami.ScrollablePage {
                     Controls.Label {
                         visible: appBackend.overall_subtitle !== ""
                         text: appBackend.overall_subtitle
+                        textFormat: Text.PlainText
                         color: Kirigami.Theme.textColor
                         opacity: 0.8
                         wrapMode: Text.WordWrap
@@ -583,7 +585,7 @@ Kirigami.ScrollablePage {
 
                                 ColumnLayout {
                                     Layout.fillWidth: true
-                                    spacing: 2
+                                    spacing: Kirigami.Units.smallSpacing / 2
 
                                     Kirigami.Heading {
                                         level: 4
@@ -770,10 +772,18 @@ Kirigami.ScrollablePage {
                                     display: Controls.AbstractButton.IconOnly
                                     Accessible.name: text
                                     Accessible.role: Accessible.ButtonMenu
-                                    Controls.ToolTip.text: text
-                                    Controls.ToolTip.visible: hovered && !cardMenu.visible
-                                    Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
                                     onClicked: rootWindow.popupMenuAt(cardMenu, cardMenuButton)
+
+                                    Controls.ToolTip {
+                                        id: cardMenuTip
+                                        visible: cardMenuButton.hovered && !cardMenu.visible
+                                        delay: Kirigami.Units.toolTipDelay
+                                        text: cardMenuButton.text
+                                        contentItem: Controls.Label {
+                                            text: cardMenuTip.text
+                                            textFormat: Text.PlainText
+                                        }
+                                    }
 
                                     Controls.Menu {
                                         id: cardMenu

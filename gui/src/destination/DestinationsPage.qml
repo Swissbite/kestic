@@ -115,7 +115,7 @@ Kirigami.ScrollablePage {
 
                 ColumnLayout {
                     Layout.fillWidth: true
-                    spacing: 2
+                    spacing: Kirigami.Units.smallSpacing / 2
 
                     Kirigami.Heading {
                         level: 4

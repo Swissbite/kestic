@@ -227,6 +227,7 @@ Kirigami.ScrollablePage {
             objectName: "addExcludeDialogText"
             Layout.fillWidth: true
             Layout.topMargin: Kirigami.Units.largeSpacing
+            textFormat: TextEdit.PlainText
             wrapMode: TextEdit.Wrap
             text: i18n("New rule (%1): %2\n\nFrom the next backup on, this path is no longer backed up. Existing snapshots do not change.",
                        page.pendingExcludeIsDir ? i18n("folder rule") : i18n("expert file rule"),
@@ -495,6 +496,7 @@ Kirigami.ScrollablePage {
 
                             Controls.Label {
                                 text: unreadableRow.modelData
+                                textFormat: Text.PlainText
                                 font: Kirigami.Theme.fixedWidthFont
                                 elide: Text.ElideMiddle
                                 Layout.fillWidth: true

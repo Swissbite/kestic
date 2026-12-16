@@ -159,6 +159,10 @@ Item {
         visible: target !== null
         text: target ? target.Accessible.name : ""
         delay: Kirigami.Units.toolTipDelay
+        contentItem: Controls.Label {
+            text: focusToolTip.text
+            textFormat: Text.PlainText
+        }
     }
 
     function iconOnlyButton(item) {

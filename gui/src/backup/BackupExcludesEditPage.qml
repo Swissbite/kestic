@@ -405,12 +405,20 @@ EditorPage {
                     text: i18n("Remove excluded folder %1", modelData)
                     display: Controls.AbstractButton.IconOnly
                     Accessible.name: text
-                    Controls.ToolTip.text: text
-                    Controls.ToolTip.visible: hovered
-                    Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
                     onClicked: {
                         page.removeExcludeFolder(index);
                         addExcludeFolderButton.forceActiveFocus(Qt.TabFocusReason);
+                    }
+
+                    Controls.ToolTip {
+                        id: removeExcludeTip
+                        visible: parent.hovered
+                        delay: Kirigami.Units.toolTipDelay
+                        text: parent.text
+                        contentItem: Controls.Label {
+                            text: removeExcludeTip.text
+                            textFormat: Text.PlainText
+                        }
                     }
                 }
             }

@@ -131,11 +131,12 @@ Item {
         Repeater {
             id: buttons
             model: root.dialog.customFooterActions
+                ? root.dialog.customFooterActions.filter(function(a) { return a && a.visible !== false; })
+                : []
             delegate: Controls.Button {
                 required property var modelData
-                visible: modelData.visible !== false
-                width: visible ? (root.availableButtonWidth > 0 ? Math.min(implicitWidth, root.availableButtonWidth) : implicitWidth) : 0
-                height: visible ? implicitHeight : 0
+                width: root.availableButtonWidth > 0 ? Math.min(implicitWidth, root.availableButtonWidth) : implicitWidth
+                height: implicitHeight
                 action: modelData
                 highlighted: modelData.highlighted === true
                 Controls.DialogButtonBox.buttonRole: modelData.buttonRole !== undefined

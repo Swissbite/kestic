@@ -766,7 +766,7 @@ Kirigami.ApplicationWindow {
                         icon.name: "utilities-terminal-symbolic"
                         text: Texts.label("show_command")
                         display: Controls.AbstractButton.IconOnly
-                        Controls.ToolTip.visible: hovered
+                        Controls.ToolTip.visible: hovered || visualFocus
                         Controls.ToolTip.text: text
                         Accessible.name: text
                         onClicked: {
