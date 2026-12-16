@@ -30,8 +30,9 @@ int s547_cleanup_checks(
           "overviewPage did not appear");
     CHECK(19702, backend != nullptr, "appBackend missing");
 
+    CHECK(19703, wait_until([&] { return !destination_id_at(w, 0).isEmpty(); }, 5000),
+          "first destinationId missing");
     const QString dest_id = destination_id_at(w, 0);
-    CHECK(19703, !dest_id.isEmpty(), "first destinationId missing");
     QMetaObject::invokeMethod(w, "openDestinationDetailById", Q_ARG(QVariant, dest_id));
     CHECK(19705, wait_until([&] {
         finish_incubation(w);
@@ -68,8 +69,8 @@ int s547_cleanup_checks(
     }, 5000), "untagged retention warning/preset/tag fields did not become visible");
     QQuickItem* tag_field = lookup(w, "untaggedTagFilterField");
     show_on_page(w, "destinationMaintenancePage", tag_field);
-    tag_field->setProperty("text", QStringLiteral("legacy"));
-    QMetaObject::invokeMethod(tag_field, "textEdited");
+    CHECK(19724, enter_text_field(w, tag_field, QStringLiteral("legacy"), "untaggedTagFilterField"),
+          "failed to enter text into untaggedTagFilterField");
 
     // Save with tag_filter and verify page.dirty returns to false.
     QObject* save_act = lookup<QObject>(w, "saveMaintenanceAction");
@@ -81,6 +82,10 @@ int s547_cleanup_checks(
         QQuickItem* maint_page = lookup(w, "destinationMaintenancePage");
         return maint_page != nullptr && !maint_page->property("dirty").toBool();
     }, 10000), "destinationMaintenancePage stayed dirty after saving tag_filter");
+    QQuickItem* maint_page = lookup(w, "destinationMaintenancePage");
+    CHECK(19725, maint_page != nullptr
+              && maint_page->property("savedUntaggedJson").toString().contains(QStringLiteral("\"legacy\"")),
+          "savedUntaggedJson did not persist untagged tag_filter");
 
     // Pop back to DestinationDetailPage and open ForeignCleanupDialog.
     QMetaObject::invokeMethod(w, "popSubPage");
@@ -107,15 +112,21 @@ int s547_cleanup_checks(
 
     QQuickItem* foreign_check = lookup(w, "foreignBackupCheck_foraaaaa");
     const QString check_text = foreign_check ? foreign_check->property("text").toString() : QString();
-    CHECK(19721, check_text.contains(QStringLiteral("foraaaaa"))
-              && check_text.contains(QStringLiteral("other-laptop"))
-              && check_text.contains(QStringLiteral("2")),
-          "foreignBackupCheck_foraaaaa missing backup_id, hostname, or snapshot count");
+    CHECK3(19721,
+           check_text.contains(QStringLiteral("foraaaaa")),
+           check_text.contains(QStringLiteral("other-laptop")),
+           check_text.contains(loc(lang, "2 snapshots", "2 Snapshots")),
+           "foreignBackupCheck_foraaaaa missing backup_id, hostname, or snapshot count");
+
+    QObject* preview_act = lookup<QObject>(w, "foreignCleanupConfirmAction");
+    CHECK(19726, preview_act != nullptr && !preview_act->property("enabled").toBool(),
+          "foreignCleanupConfirmAction (Preview) must be disabled before selecting foreign backup");
 
     CHECK(19718, click_ui_item(w, foreign_check, "foreignBackupCheck_foraaaaa"),
           "failed to click foreignBackupCheck_foraaaaa");
-    QObject* preview_act = lookup<QObject>(w, "foreignCleanupConfirmAction");
-    CHECK(19713, preview_act != nullptr && preview_act->property("enabled").toBool(),
+    CHECK(19727, foreign_check->property("checked").toBool(),
+          "foreignBackupCheck_foraaaaa not checked after click");
+    CHECK(19713, preview_act->property("enabled").toBool(),
           "foreignCleanupConfirmAction (Preview) not enabled after selecting foreign backup");
     QQuickItem* preview_btn = action_button(w, QStringLiteral("foreignCleanupConfirmAction"));
     CHECK(19722, preview_btn != nullptr && click_ui_item(w, preview_btn, "foreignCleanupConfirmAction"),
@@ -131,18 +142,20 @@ int s547_cleanup_checks(
             && lookup(w, "foreignCleanupBackButton") != nullptr
             && lookup(w, "foreignCleanupBackButton")->isVisible()
             && focus_item != nullptr
-            && focus_item->property("text").toString().contains(loc(lang, "Cancel", "Abbrechen"));
+            && focus_item->property("text").toString().remove(QLatin1Char('&')).contains(
+                loc(lang, "Cancel", "Abbrechen"));
     }, 15000), "foreignCleanupConfirmAction / preview group / cancel focus did not settle after preview");
 
     QQuickItem* preview_group = lookup(w, "foreignPreviewGroup_foraaaaa");
     const QString preview_text = preview_group ? preview_group->property("text").toString() : QString();
-    CHECK(19723, preview_text.contains(QStringLiteral("foraaaaa"))
-              && preview_text.contains(QStringLiteral("other-laptop"))
-              && preview_text.contains(QStringLiteral("2")),
-          "foreignPreviewGroup_foraaaaa missing backup_id, hostname, or snapshot count");
+    CHECK3(19723,
+           preview_text.contains(QStringLiteral("foraaaaa")),
+           preview_text.contains(QStringLiteral("other-laptop")),
+           preview_text.contains(loc(lang, "2 snapshots", "2 Snapshots")),
+           "foreignPreviewGroup_foraaaaa missing backup_id, hostname, or snapshot count");
 
     if (!out_path.isEmpty()) {
-        save_screenshot(w, out_path);
+        CHECK(19728, save_screenshot(w, out_path), "save_screenshot failed");
     }
 
     return 0;
