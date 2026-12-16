@@ -115,7 +115,7 @@ int scenario_pause(const Ctx& c) {
     CHECK2(3121, banner, wait_until([&] { return banner->isVisible(); }, 1000), "globalPauseBanner must be visible while paused");
     const QString line = c.backend->property("global_paused_line").toString();
     CHECK_STARTS(3122, line, loc(c.lang, "Paused since ", "Pausiert seit "), "pause line language");
-    CHECK_EQ(3123, banner->property("text").toString(), line, "banner text equals pause line");
+    CHECK_EQ(3123, banner->property("plainText").toString(), line, "banner text equals pause line");
     CHECK(3124, line.contains(QLatin1String("(")), "pause line must name the end of the pause");
 
     // Headline must be in the GUI language (daemon text is never passed through).

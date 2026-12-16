@@ -390,6 +390,7 @@ Kirigami.ScrollablePage {
                 text: appBackend.blocking_kind === "restic_unavailable"
                     ? Texts.label("welcome_restic_needed")
                     : appBackend.blocking_message
+                textFormat: Text.PlainText
                 opacity: 0.75
                 wrapMode: Text.WordWrap
                 horizontalAlignment: Text.AlignHCenter

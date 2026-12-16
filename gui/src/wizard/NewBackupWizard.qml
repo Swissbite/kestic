@@ -1142,6 +1142,7 @@ WizardPage {
                     text: page.appBackend.onboarding_restic_message !== ""
                         ? page.appBackend.onboarding_restic_message
                         : page.appBackend.blocking_message
+                    textFormat: Text.PlainText
                     opacity: 0.75
                     wrapMode: Text.WordWrap
                     Layout.fillWidth: true

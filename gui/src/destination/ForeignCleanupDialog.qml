@@ -331,6 +331,7 @@ Kirigami.Dialog {
                         return items;
                     }
                     delegate: Controls.CheckDelegate {
+                        id: cleanupDelegate
                         required property var modelData
                         required property int index
                         objectName: modelData.kind === "foreign"
@@ -347,6 +348,10 @@ Kirigami.Dialog {
                             text: modelData.label
                             textFormat: Text.PlainText
                             elide: Text.ElideRight
+                            verticalAlignment: Text.AlignVCenter
+                            color: ((cleanupDelegate.pressed && !cleanupDelegate.checked) || cleanupDelegate.highlighted)
+                                ? Kirigami.Theme.highlightedTextColor
+                                : Kirigami.Theme.textColor
                         }
                         onToggled: {
                             if (modelData.kind === "foreign") {

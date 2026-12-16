@@ -176,18 +176,22 @@ void check_open_dialog(QQuickWindow* w, const QString& lang, const DialogCase& c
     if (auto* footer = dlg->property("footer").value<QQuickItem*>()) {
         const qreal footer_left = footer->mapToScene(QPointF(0, 0)).x();
         const qreal footer_right = footer->mapToScene(QPointF(footer->width(), 0)).x();
+        const qreal footer_bottom = footer->mapToScene(QPointF(0, footer->height())).y();
         QList<QQuickItem*> footer_items;
         collect_visual_descendants(footer, footer_items);
         for (QQuickItem* it : std::as_const(footer_items)) {
             if (!it->isVisible() || !it->inherits("QQuickAbstractButton")) {
                 continue;
             }
-            const qreal btn_left = it->mapToScene(QPointF(0, 0)).x();
+            const QPointF btn_pos = it->mapToScene(QPointF(0, 0));
+            const qreal btn_left = btn_pos.x();
             const qreal btn_right = btn_left + it->width();
-            if (btn_left < footer_left - 1.0 || btn_right > footer_right + 1.0) {
-                f.inside << QStringLiteral("%1: footer button «%2» overflows footer (%3..%4 vs %5..%6)")
+            const qreal btn_bottom = btn_pos.y() + it->height();
+            if (btn_left < footer_left - 1.0 || btn_right > footer_right + 1.0 || btn_bottom > footer_bottom + 1.0) {
+                f.inside << QStringLiteral("%1: footer button «%2» overflows footer (%3..%4, bottom %5 vs %6..%7, bottom %8)")
                                 .arg(c.label, it->property("text").toString())
-                                .arg(btn_left).arg(btn_right).arg(footer_left).arg(footer_right);
+                                .arg(btn_left).arg(btn_right).arg(btn_bottom)
+                                .arg(footer_left).arg(footer_right).arg(footer_bottom);
             }
         }
     }
@@ -284,7 +288,7 @@ QList<DialogCase> dialog_cases(QQuickWindow* w, const Ids& ids) {
             false },
         { QStringLiteral("run command"),
             [w] {
-                switch_tab(w, 3);
+                call(w, "openRunDetailById", { run_id_at(w, 0) });
                 wait_until([&] { return lookup(w, "runDetailPage") != nullptr; }, 5000);
                 settle(w);
             },
@@ -510,7 +514,7 @@ QList<DirectCase> direct_cases(QQuickWindow* w, const Ids& ids) {
             "confirmRetentionRemoveDialog", true },
         { QStringLiteral("add exclude"),
             [w] {
-                switch_tab(w, 3);
+                call(w, "openRunDetailById", { run_id_at(w, 0) });
                 wait_until([&] { return lookup(w, "runDetailPage") != nullptr; }, 5000);
                 settle(w);
                 return w;
@@ -612,13 +616,16 @@ void check_dialog_order(QQuickWindow* w, QObject* dialog, const QString& label, 
     if (footer) {
         const qreal footer_right = footer->mapToScene(QPointF(footer->width(), 0)).x();
         const qreal footer_left = footer->mapToScene(QPointF(0, 0)).x();
+        const qreal footer_bottom = footer->mapToScene(QPointF(0, footer->height())).y();
         const QList<FooterButton> current_buttons = footer_buttons(dialog);
         for (const FooterButton& b : current_buttons) {
             const qreal btn_right = b.left + b.item->width();
-            if (b.left < footer_left - 1.0 || btn_right > footer_right + 1.0) {
-                f.roles << QStringLiteral("%1: footer button «%2» overflows footer (%3..%4 vs %5..%6)")
+            const qreal btn_bottom = b.top + b.item->height();
+            if (b.left < footer_left - 1.0 || btn_right > footer_right + 1.0 || btn_bottom > footer_bottom + 1.0) {
+                f.roles << QStringLiteral("%1: footer button «%2» overflows footer (%3..%4, bottom %5 vs %6..%7, bottom %8)")
                                .arg(label, b.text)
-                               .arg(b.left).arg(btn_right).arg(footer_left).arg(footer_right);
+                               .arg(b.left).arg(btn_right).arg(btn_bottom)
+                               .arg(footer_left).arg(footer_right).arg(footer_bottom);
             }
         }
     }
