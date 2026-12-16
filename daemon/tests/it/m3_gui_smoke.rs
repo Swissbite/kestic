@@ -1407,12 +1407,11 @@ fn ac_m6_52_1_about_page_explains_kestic_name() {
                     &build_env(),
                 );
                 let dump = root.join(format!("m6-s52-texts-{lang}.tsv"));
-                run_m3_gui_smoke_with_env(
+                run_m3_gui_smoke_ephemeral_with_env(
                     root,
                     "m3-all-pages-texts",
                     "wide",
                     lang,
-                    &smoke_artifact("m6-s52-all-pages", "wide", lang),
                     &[("KESTIC_SMOKE_TEXT_DUMP", dump.to_str().expect("utf-8 path"))],
                 );
                 let raw = fs::read_to_string(&dump).expect("read text dump");
