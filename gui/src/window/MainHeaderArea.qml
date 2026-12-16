@@ -400,12 +400,16 @@ ColumnLayout {
                                     font: crumbTipLabel.font
                                     text: crumbTip.text
                                 }
-                                contentItem: Controls.Label {
-                                    id: crumbTipLabel
+                                contentItem: Item {
                                     implicitWidth: Math.min(Kirigami.Units.gridUnit * 14, Math.ceil(crumbTipMetrics.advanceWidth))
-                                    text: crumbTip.text
-                                    textFormat: Text.PlainText
-                                    wrapMode: Text.Wrap
+                                    implicitHeight: crumbTipLabel.implicitHeight
+                                    Controls.Label {
+                                        id: crumbTipLabel
+                                        width: parent.width
+                                        text: crumbTip.text
+                                        textFormat: Text.PlainText
+                                        wrapMode: Text.Wrap
+                                    }
                                 }
                             }
 

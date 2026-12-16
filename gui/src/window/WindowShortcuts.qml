@@ -164,12 +164,16 @@ Item {
             font: focusTipLabel.font
             text: focusToolTip.text
         }
-        contentItem: Controls.Label {
-            id: focusTipLabel
+        contentItem: Item {
             implicitWidth: Math.min(Kirigami.Units.gridUnit * 14, Math.ceil(focusTipMetrics.advanceWidth))
-            text: focusToolTip.text
-            textFormat: Text.PlainText
-            wrapMode: Text.Wrap
+            implicitHeight: focusTipLabel.implicitHeight
+            Controls.Label {
+                id: focusTipLabel
+                width: parent.width
+                text: focusToolTip.text
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+            }
         }
     }
 

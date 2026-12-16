@@ -421,12 +421,16 @@ EditorPage {
                             font: removeExcludeTipLabel.font
                             text: removeExcludeTip.text
                         }
-                        contentItem: Controls.Label {
-                            id: removeExcludeTipLabel
+                        contentItem: Item {
                             implicitWidth: Math.min(Kirigami.Units.gridUnit * 14, Math.ceil(removeExcludeTipMetrics.advanceWidth))
-                            text: removeExcludeTip.text
-                            textFormat: Text.PlainText
-                            wrapMode: Text.Wrap
+                            implicitHeight: removeExcludeTipLabel.implicitHeight
+                            Controls.Label {
+                                id: removeExcludeTipLabel
+                                width: parent.width
+                                text: removeExcludeTip.text
+                                textFormat: Text.PlainText
+                                wrapMode: Text.Wrap
+                            }
                         }
                     }
                 }
