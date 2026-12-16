@@ -6860,3 +6860,7 @@ msgstr "Aushängen erzwingen"
 #: gui/src/restore/ActiveMountBanner.qml
 msgid "The mounted folder is still in use (for example by the file manager). Force unmount?"
 msgstr "Der eingehängte Ordner wird noch verwendet (zum Beispiel vom Dateimanager). Aushängen erzwingen?"
+
+#: gui/src/window/MainAboutPage.qml:77
+msgid "The name Kestic combines KDE and restic. Kestic is an independent project and is not affiliated with KDE e.V. or the restic project."
+msgstr "Der Name Kestic verbindet KDE und restic. Kestic ist ein unabhängiges Projekt und steht in keiner offiziellen Verbindung zu KDE e.V. oder dem restic-Projekt."

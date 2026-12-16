@@ -1375,3 +1375,59 @@ fn ac_m6_13_5_c_error_help_actions_open_matching_doc_targets() {
         },
     );
 }
+
+/// AC-M6-52-1: «About Kestic» in English and German shows the name explanation (KDE + restic)
+/// in the window language (a) and includes it in the smoke test text list (b), with screenshot.
+#[test]
+fn ac_m6_52_1_about_page_explains_kestic_name() {
+    run_isolated_test(
+        "ac_m6_52_1_about_page_explains_kestic_name",
+        "KESTIC_M6_52_1_INNER",
+        |root| {
+            let (rig, _fakes, _dest, _id) = editor_env(root);
+            let iso = kestic_test_support::gui::IsolatedEnv::adopt(root);
+            let dbus_addr =
+                std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
+            let kestic_bin = find_kestic_binary();
+            let smoke = kestic_test_support::gui::SmokeContext {
+                kestic_bin: &kestic_bin,
+                iso: &iso,
+                dbus_addr: &dbus_addr,
+            };
+            let en_text = "The name Kestic combines KDE and restic. Kestic is an independent project and is not affiliated with KDE e.V. or the restic project.";
+            let de_text = "Der Name Kestic verbindet KDE und restic. Kestic ist ein unabhängiges Projekt und steht in keiner offiziellen Verbindung zu KDE e.V. oder dem restic-Projekt.";
+
+            for (lang, expected) in [("en", en_text), ("de", de_text)] {
+                smoke.run_with_env(
+                    "m3-show-about-on-start",
+                    "wide",
+                    lang,
+                    &smoke_artifact("m6-s52-about", "wide", lang),
+                    &["--show-about"],
+                    &build_env(),
+                );
+                let dump = root.join(format!("m6-s52-texts-{lang}.tsv"));
+                run_m3_gui_smoke_with_env(
+                    root,
+                    "m3-all-pages-texts",
+                    "wide",
+                    lang,
+                    &smoke_artifact("m6-s52-all-pages", "wide", lang),
+                    &[("KESTIC_SMOKE_TEXT_DUMP", dump.to_str().expect("utf-8 path"))],
+                );
+                let raw = fs::read_to_string(&dump).expect("read text dump");
+                let about_texts: Vec<String> = raw
+                    .lines()
+                    .filter_map(|l| l.split_once('\t'))
+                    .filter(|(page, _)| *page == "about")
+                    .map(|(_, t)| t.replace("\\n", "\n"))
+                    .collect();
+                assert!(
+                    about_texts.iter().any(|t| t.contains(expected)),
+                    "(b) {lang}: about text list must contain name explanation {expected:?}, got: {about_texts:#?}"
+                );
+            }
+            rig.daemon.stop();
+        },
+    );
+}
