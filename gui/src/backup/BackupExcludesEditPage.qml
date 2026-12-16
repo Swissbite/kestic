@@ -416,20 +416,25 @@ EditorPage {
                         visible: parent.hovered
                         delay: Kirigami.Units.toolTipDelay
                         text: parent.text
-                        TextMetrics {
-                            id: removeExcludeTipMetrics
-                            font: removeExcludeTipLabel.font
-                            text: removeExcludeTip.text
-                        }
                         contentItem: Item {
-                            implicitWidth: Math.min(Kirigami.Units.gridUnit * 14, Math.ceil(removeExcludeTipMetrics.advanceWidth))
+                            implicitWidth: removeExcludeTipLabel.width
                             implicitHeight: removeExcludeTipLabel.implicitHeight
+
+                            TextMetrics {
+                                id: removeExcludeTipMetrics
+                                font: Kirigami.Theme.defaultFont
+                                text: removeExcludeTip.text
+                            }
+
                             Controls.Label {
                                 id: removeExcludeTipLabel
-                                width: parent.width
+                                width: Math.min(Kirigami.Units.gridUnit * 14, Math.ceil(Math.max(removeExcludeTipMetrics.advanceWidth, removeExcludeTipMetrics.boundingRect.width)))
                                 text: removeExcludeTip.text
                                 textFormat: Text.PlainText
                                 wrapMode: Text.Wrap
+                                font: Kirigami.Theme.defaultFont
+                                color: Kirigami.Theme.textColor
+                                Kirigami.Theme.colorSet: removeExcludeTip.Kirigami.Theme.colorSet
                             }
                         }
                     }

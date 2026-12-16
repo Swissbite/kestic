@@ -779,20 +779,25 @@ Kirigami.ScrollablePage {
                                         visible: cardMenuButton.hovered && !cardMenu.visible
                                         delay: Kirigami.Units.toolTipDelay
                                         text: cardMenuButton.text
-                                        TextMetrics {
-                                            id: cardMenuTipMetrics
-                                            font: cardMenuTipLabel.font
-                                            text: cardMenuTip.text
-                                        }
                                         contentItem: Item {
-                                            implicitWidth: Math.min(Kirigami.Units.gridUnit * 14, Math.ceil(cardMenuTipMetrics.advanceWidth))
+                                            implicitWidth: cardMenuTipLabel.width
                                             implicitHeight: cardMenuTipLabel.implicitHeight
+
+                                            TextMetrics {
+                                                id: cardMenuTipMetrics
+                                                font: Kirigami.Theme.defaultFont
+                                                text: cardMenuTip.text
+                                            }
+
                                             Controls.Label {
                                                 id: cardMenuTipLabel
-                                                width: parent.width
+                                                width: Math.min(Kirigami.Units.gridUnit * 14, Math.ceil(Math.max(cardMenuTipMetrics.advanceWidth, cardMenuTipMetrics.boundingRect.width)))
                                                 text: cardMenuTip.text
                                                 textFormat: Text.PlainText
                                                 wrapMode: Text.Wrap
+                                                font: Kirigami.Theme.defaultFont
+                                                color: Kirigami.Theme.textColor
+                                                Kirigami.Theme.colorSet: cardMenuTip.Kirigami.Theme.colorSet
                                             }
                                         }
                                     }

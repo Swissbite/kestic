@@ -159,20 +159,25 @@ Item {
         visible: target !== null
         text: target ? target.Accessible.name : ""
         delay: Kirigami.Units.toolTipDelay
-        TextMetrics {
-            id: focusTipMetrics
-            font: focusTipLabel.font
-            text: focusToolTip.text
-        }
         contentItem: Item {
-            implicitWidth: Math.min(Kirigami.Units.gridUnit * 14, Math.ceil(focusTipMetrics.advanceWidth))
+            implicitWidth: focusTipLabel.width
             implicitHeight: focusTipLabel.implicitHeight
+
+            TextMetrics {
+                id: focusTipMetrics
+                font: Kirigami.Theme.defaultFont
+                text: focusToolTip.text
+            }
+
             Controls.Label {
                 id: focusTipLabel
-                width: parent.width
+                width: Math.min(Kirigami.Units.gridUnit * 14, Math.ceil(Math.max(focusTipMetrics.advanceWidth, focusTipMetrics.boundingRect.width)))
                 text: focusToolTip.text
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap
+                font: Kirigami.Theme.defaultFont
+                color: Kirigami.Theme.textColor
+                Kirigami.Theme.colorSet: focusToolTip.Kirigami.Theme.colorSet
             }
         }
     }

@@ -135,6 +135,7 @@ Kirigami.ScrollablePage {
                 Kirigami.FormData.label: Texts.label("name_label")
                 implicitWidth: 0
                 implicitHeight: fullCfgNameLbl.implicitHeight
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 18
                 Layout.fillWidth: true
 
                 Controls.Label {
@@ -149,6 +150,7 @@ Kirigami.ScrollablePage {
                 Kirigami.FormData.label: i18n("ID:")
                 implicitWidth: 0
                 implicitHeight: fullCfgIdLbl.implicitHeight
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 18
                 Layout.fillWidth: true
 
                 Controls.Label {
@@ -267,6 +269,7 @@ Kirigami.ScrollablePage {
                 Kirigami.FormData.label: i18n("Destination maintenance:")
                 implicitWidth: 0
                 implicitHeight: fullCfgMaintLbl.implicitHeight
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 18
                 Layout.fillWidth: true
 
                 Controls.Label {

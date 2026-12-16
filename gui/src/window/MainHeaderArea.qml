@@ -395,20 +395,25 @@ ColumnLayout {
                                 visible: (crumbButton.hovered || crumbButton.visualFocus) && crumbTitleText.elidedText !== crumbDelegate.crumbTitle
                                 delay: Kirigami.Units.toolTipDelay
                                 text: crumbDelegate.crumbTitle
-                                TextMetrics {
-                                    id: crumbTipMetrics
-                                    font: crumbTipLabel.font
-                                    text: crumbTip.text
-                                }
                                 contentItem: Item {
-                                    implicitWidth: Math.min(Kirigami.Units.gridUnit * 14, Math.ceil(crumbTipMetrics.advanceWidth))
+                                    implicitWidth: crumbTipLabel.width
                                     implicitHeight: crumbTipLabel.implicitHeight
+
+                                    TextMetrics {
+                                        id: crumbTipMetrics
+                                        font: Kirigami.Theme.defaultFont
+                                        text: crumbTip.text
+                                    }
+
                                     Controls.Label {
                                         id: crumbTipLabel
-                                        width: parent.width
+                                        width: Math.min(Kirigami.Units.gridUnit * 14, Math.ceil(Math.max(crumbTipMetrics.advanceWidth, crumbTipMetrics.boundingRect.width)))
                                         text: crumbTip.text
                                         textFormat: Text.PlainText
                                         wrapMode: Text.Wrap
+                                        font: Kirigami.Theme.defaultFont
+                                        color: Kirigami.Theme.textColor
+                                        Kirigami.Theme.colorSet: crumbTip.Kirigami.Theme.colorSet
                                     }
                                 }
                             }
