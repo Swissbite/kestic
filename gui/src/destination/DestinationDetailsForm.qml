@@ -923,6 +923,8 @@ ColumnLayout {
             objectName: form.namePrefix + "SetupModeCombo"
             visible: form.appBackend.expert_mode && !form.draft.forcedConnectMode
             Kirigami.FormData.label: i18n("Repository:")
+            implicitWidth: 0
+            Layout.fillWidth: true
             model: form.setupModes.map(mode => mode === "init" ? i18n("Create new repository") : i18n("Connect existing repository"))
             currentIndex: Math.max(0, form.setupModes.indexOf(form.draft.setupMode))
             Accessible.name: i18n("Repository setup mode")
@@ -935,6 +937,8 @@ ColumnLayout {
         Controls.TextField {
             visible: form.draft.kindIsRest
             Kirigami.FormData.label: Texts.label("username_label")
+            implicitWidth: 0
+            Layout.fillWidth: true
             text: form.draft.username
             onTextChanged: {
                 form.draft.username = text;
@@ -946,6 +950,8 @@ ColumnLayout {
         Kirigami.PasswordField {
             visible: form.draft.kindIsRest
             Kirigami.FormData.label: i18n("Server password:")
+            implicitWidth: 0
+            Layout.fillWidth: true
             placeholderText: form.editing ? i18n("Leave empty to keep the saved password") : ""
             text: form.draft.restPassword
             onTextChanged: {
@@ -960,6 +966,8 @@ ColumnLayout {
             objectName: form.namePrefix + "RepoPasswordField"
             visible: form.editing || form.draft.setupMode === "connect"
             Kirigami.FormData.label: form.editing ? i18n("Backup password:") : Texts.label("required_backup_password_label")
+            implicitWidth: 0
+            Layout.fillWidth: true
             placeholderText: form.editing ? i18n("Leave empty to keep the saved password") : ""
             text: form.draft.repoPassword
             onTextChanged: {

@@ -122,6 +122,7 @@ int s547_cleanup_checks(
     CHECK(19726, preview_act != nullptr && !preview_act->property("enabled").toBool(),
           "foreignCleanupConfirmAction (Preview) must be disabled before selecting foreign backup");
 
+    a11y::settle(w);
     CHECK(19718, click_ui_item(w, foreign_check, "foreignBackupCheck_foraaaaa"),
           "failed to click foreignBackupCheck_foraaaaa");
     CHECK(19727, foreign_check->property("checked").toBool(),

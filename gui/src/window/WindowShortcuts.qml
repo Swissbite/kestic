@@ -159,9 +159,17 @@ Item {
         visible: target !== null
         text: target ? target.Accessible.name : ""
         delay: Kirigami.Units.toolTipDelay
+        TextMetrics {
+            id: focusTipMetrics
+            font: focusTipLabel.font
+            text: focusToolTip.text
+        }
         contentItem: Controls.Label {
+            id: focusTipLabel
+            implicitWidth: Math.min(Kirigami.Units.gridUnit * 14, Math.ceil(focusTipMetrics.advanceWidth))
             text: focusToolTip.text
             textFormat: Text.PlainText
+            wrapMode: Text.Wrap
         }
     }
 

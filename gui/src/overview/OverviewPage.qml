@@ -779,9 +779,17 @@ Kirigami.ScrollablePage {
                                         visible: cardMenuButton.hovered && !cardMenu.visible
                                         delay: Kirigami.Units.toolTipDelay
                                         text: cardMenuButton.text
+                                        TextMetrics {
+                                            id: cardMenuTipMetrics
+                                            font: cardMenuTipLabel.font
+                                            text: cardMenuTip.text
+                                        }
                                         contentItem: Controls.Label {
+                                            id: cardMenuTipLabel
+                                            implicitWidth: Math.min(Kirigami.Units.gridUnit * 14, Math.ceil(cardMenuTipMetrics.advanceWidth))
                                             text: cardMenuTip.text
                                             textFormat: Text.PlainText
+                                            wrapMode: Text.Wrap
                                         }
                                     }
 

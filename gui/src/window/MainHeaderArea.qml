@@ -22,7 +22,7 @@ ColumnLayout {
     }
 
     // Priority order: Daemon unreachable -> Secret store locked -> restic unavailable
-    Kirigami.InlineMessage {
+    LiteralMessage {
         id: blockingStatusBanner
         objectName: "blockingStatusBanner"
         Layout.fillWidth: true
@@ -35,7 +35,7 @@ ColumnLayout {
         visible: headerArea.appBackend.blocking_kind !== ""
             && !(headerArea.appBackend.blocking_kind === "restic_unavailable"
                  && (!headerArea.appBackend.has_config_file || headerArea.appBackend.backups_count === 0))
-        text: headerArea.appBackend.blocking_message
+        plainText: headerArea.appBackend.blocking_message
 
         actions: [
             Kirigami.Action {
@@ -182,7 +182,7 @@ ColumnLayout {
         rootWindow: headerArea.rootWindow
     }
 
-    Kirigami.InlineMessage {
+    LiteralMessage {
         id: manualRunBlockedBanner
         objectName: "manualRunBlockedBanner"
         Layout.fillWidth: true
@@ -190,18 +190,18 @@ ColumnLayout {
         type: Kirigami.MessageType.Warning
         visible: headerArea.appBackend.manual_run_blocked_message !== ""
         showCloseButton: true
-        text: headerArea.appBackend.manual_run_blocked_message
+        plainText: headerArea.appBackend.manual_run_blocked_message
         onVisibleChanged: if (!visible && headerArea.appBackend.manual_run_blocked_message !== "") headerArea.appBackend.dismissManualRunBlocked()
     }
 
-    Kirigami.InlineMessage {
+    LiteralMessage {
         id: globalPauseBanner
         objectName: "globalPauseBanner"
         Layout.fillWidth: true
         position: Kirigami.InlineMessage.Position.Header
         type: Kirigami.MessageType.Information
         visible: headerArea.appBackend.global_paused
-        text: headerArea.appBackend.global_paused_line
+        plainText: headerArea.appBackend.global_paused_line
         actions: [
             Kirigami.Action {
                 objectName: "globalPauseResumeAction"
@@ -395,9 +395,17 @@ ColumnLayout {
                                 visible: (crumbButton.hovered || crumbButton.visualFocus) && crumbTitleText.elidedText !== crumbDelegate.crumbTitle
                                 delay: Kirigami.Units.toolTipDelay
                                 text: crumbDelegate.crumbTitle
+                                TextMetrics {
+                                    id: crumbTipMetrics
+                                    font: crumbTipLabel.font
+                                    text: crumbTip.text
+                                }
                                 contentItem: Controls.Label {
+                                    id: crumbTipLabel
+                                    implicitWidth: Math.min(Kirigami.Units.gridUnit * 14, Math.ceil(crumbTipMetrics.advanceWidth))
                                     text: crumbTip.text
                                     textFormat: Text.PlainText
+                                    wrapMode: Text.Wrap
                                 }
                             }
 

@@ -263,12 +263,20 @@ Kirigami.ScrollablePage {
             twinFormLayouts: [configurationForm]
             Layout.fillWidth: true
 
-            Controls.Label {
+            Item {
                 Kirigami.FormData.label: i18n("Destination maintenance:")
-                text: backupData && backupData.pendingForget
-                    ? i18n("Retention pending: the destination was locked")
-                    : i18n("Up to date")
-                wrapMode: Text.WordWrap
+                implicitWidth: 0
+                implicitHeight: fullCfgMaintLbl.implicitHeight
+                Layout.fillWidth: true
+
+                Controls.Label {
+                    id: fullCfgMaintLbl
+                    width: parent.width
+                    text: backupData && backupData.pendingForget
+                        ? i18n("Retention pending: the destination was locked")
+                        : i18n("Up to date")
+                    wrapMode: Text.WordWrap
+                }
             }
         }
 

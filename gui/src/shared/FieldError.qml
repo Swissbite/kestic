@@ -20,6 +20,7 @@ Controls.Label {
 
     color: Kirigami.Theme.negativeTextColor
     wrapMode: Text.Wrap
+    Layout.minimumWidth: 0
     Layout.fillWidth: true
 
     // The field described last: when `field` moves on, it gets its placeholder back.

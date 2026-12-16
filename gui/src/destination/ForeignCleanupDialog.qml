@@ -343,6 +343,11 @@ Kirigami.Dialog {
                             : dialog.selectedOrphanedIds.indexOf(modelData.itemId) >= 0
                         text: modelData.label
                         Accessible.name: text
+                        contentItem: Controls.Label {
+                            text: modelData.label
+                            textFormat: Text.PlainText
+                            elide: Text.ElideRight
+                        }
                         onToggled: {
                             if (modelData.kind === "foreign") {
                                 dialog.selectedForeignIds = dialog.toggleId(dialog.selectedForeignIds, modelData.itemId, checked);

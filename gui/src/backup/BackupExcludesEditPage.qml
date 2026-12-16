@@ -294,13 +294,13 @@ EditorPage {
         width: page.flickable.width
         spacing: Kirigami.Units.mediumSpacing
 
-        Kirigami.InlineMessage {
+        LiteralMessage {
             id: excludeSaveErrorBanner
             objectName: "excludeSaveErrorBanner"
             Layout.fillWidth: true
             type: Kirigami.MessageType.Error
             visible: page.saveErrorText !== ""
-            text: page.saveErrorText
+            plainText: page.saveErrorText
         }
 
         // Section: Exclude these folders (Simple Mode)
@@ -359,6 +359,7 @@ EditorPage {
 
                 Controls.Label {
                     text: page.autoExcludeFolder
+                    textFormat: Text.PlainText
                     font: Kirigami.Theme.fixedWidthFont
                     elide: Text.ElideMiddle
                     Layout.fillWidth: true
@@ -415,9 +416,17 @@ EditorPage {
                         visible: parent.hovered
                         delay: Kirigami.Units.toolTipDelay
                         text: parent.text
+                        TextMetrics {
+                            id: removeExcludeTipMetrics
+                            font: removeExcludeTipLabel.font
+                            text: removeExcludeTip.text
+                        }
                         contentItem: Controls.Label {
+                            id: removeExcludeTipLabel
+                            implicitWidth: Math.min(Kirigami.Units.gridUnit * 14, Math.ceil(removeExcludeTipMetrics.advanceWidth))
                             text: removeExcludeTip.text
                             textFormat: Text.PlainText
+                            wrapMode: Text.Wrap
                         }
                     }
                 }
@@ -744,13 +753,13 @@ EditorPage {
                 }
             }
 
-            Kirigami.InlineMessage {
+            LiteralMessage {
                 id: testPathResultBanner
                 objectName: "testPathResultBanner"
                 Layout.fillWidth: true
                 visible: page.hasTestPathResult
                 type: page.testPathIncluded ? Kirigami.MessageType.Positive : Kirigami.MessageType.Information
-                text: page.testPathResultText
+                plainText: page.testPathResultText
                     + (page.uncheckedOptionsText() === "" ? "" : "\n" + page.uncheckedOptionsText())
             }
         }
