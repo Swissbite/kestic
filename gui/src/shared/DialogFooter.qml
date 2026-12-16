@@ -20,7 +20,7 @@ Item {
     readonly property real maxFooterWidth: {
         var host = (root.dialog && root.dialog.rootWindow)
             ? root.dialog.rootWindow
-            : Controls.ApplicationWindow.window;
+            : root.Controls.Overlay.overlay;
         return host && host.width > 0
             ? Math.max(0, host.width - Kirigami.Units.gridUnit * 2)
             : Number.POSITIVE_INFINITY;
