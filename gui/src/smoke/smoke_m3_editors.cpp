@@ -618,7 +618,7 @@ int scenario_pause_menu(const Ctx& c) {
     QQuickItem* banner = lookup(w, "backupDetailPausedBanner");
     CHECK(3850, banner != nullptr, "backupDetailPausedBanner missing");
     CHECK(3851, wait_until([&] { return banner->isVisible(); }, 3000), "Enter on «Until I Resume» must pause the backup");
-    CHECK_STARTS(3852, banner->property("text").toString(), loc(c.lang, "Paused since ", "Pausiert seit "), "paused banner language");
+    CHECK_STARTS(3852, banner->property("plainText").toString(), loc(c.lang, "Paused since ", "Pausiert seit "), "paused banner language");
     CHECK_EQ(3853, pause_act->property("text").toString(), loc(c.lang, "Resume", "Fortsetzen"), "pause action while paused");
     QMetaObject::invokeMethod(pause_act, "trigger");
     CHECK(3854, wait_until([&] { return !banner->isVisible(); }, 3000), "action must resume the backup");
