@@ -271,7 +271,7 @@ int scenario_show_about_on_start(const Ctx& c) {
         c.lang,
         "The name Kestic combines KDE and restic. Kestic is an independent project and is not affiliated with KDE e.V. or the restic project.",
         "Der Name Kestic verbindet KDE und restic. Kestic ist ein unabhängiges Projekt und steht in keiner offiziellen Verbindung zu KDE e.V. oder dem restic-Projekt.");
-    CHECK(12244, wait_until([&] {
+    CHECK(65201, wait_until([&] {
         finish_incubation(about);
         return has_visible_text(about->contentItem(), name_text);
     }, 2000), "(AC-M6-52-1) About Kestic does not show the name explanation in window language");
