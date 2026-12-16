@@ -39,7 +39,11 @@ Kirigami.PromptDialog {
 
     ColumnLayout {
         objectName: dialog.namePrefix + "HostKeyReplaceContent"
-        implicitWidth: Kirigami.Units.gridUnit * 26
+        implicitWidth: Math.min(Kirigami.Units.gridUnit * 26,
+            Math.max(Kirigami.Units.gridUnit * 18,
+                dialog.Controls.Overlay.overlay
+                    ? dialog.Controls.Overlay.overlay.width - Kirigami.Units.largeSpacing * 4
+                    : Kirigami.Units.gridUnit * 26))
         // A gap between the title and the text.
         Layout.topMargin: Kirigami.Units.largeSpacing
         spacing: Kirigami.Units.mediumSpacing
@@ -55,18 +59,34 @@ Kirigami.PromptDialog {
         Kirigami.FormLayout {
             Layout.fillWidth: true
 
-            Controls.Label {
-                objectName: dialog.namePrefix + "HostKeyReplaceServer"
+            Item {
                 Kirigami.FormData.label: Texts.label("server_label")
-                text: dialog.key ? dialog.key.host + (dialog.key.port === 22 ? "" : ":" + dialog.key.port) : ""
-                textFormat: Text.PlainText
+                implicitWidth: 0
+                implicitHeight: hkReplaceServerLbl.implicitHeight
+                Layout.fillWidth: true
+                Controls.Label {
+                    id: hkReplaceServerLbl
+                    objectName: dialog.namePrefix + "HostKeyReplaceServer"
+                    width: parent.width
+                    text: dialog.key ? dialog.key.host + (dialog.key.port === 22 ? "" : ":" + dialog.key.port) : ""
+                    textFormat: Text.PlainText
+                    wrapMode: Text.WrapAnywhere
+                }
             }
 
-            Controls.Label {
-                objectName: dialog.namePrefix + "HostKeyReplaceOldType"
+            Item {
                 Kirigami.FormData.label: i18n("Stored key:")
-                text: dialog.key && dialog.key.old_key_type !== undefined ? dialog.key.old_key_type : ""
-                textFormat: Text.PlainText
+                implicitWidth: 0
+                implicitHeight: hkReplaceOldTypeLbl.implicitHeight
+                Layout.fillWidth: true
+                Controls.Label {
+                    id: hkReplaceOldTypeLbl
+                    objectName: dialog.namePrefix + "HostKeyReplaceOldType"
+                    width: parent.width
+                    text: dialog.key && dialog.key.old_key_type !== undefined ? dialog.key.old_key_type : ""
+                    textFormat: Text.PlainText
+                    wrapMode: Text.WrapAnywhere
+                }
             }
 
             TabNavTextArea {
@@ -88,11 +108,19 @@ Kirigami.PromptDialog {
                 }
             }
 
-            Controls.Label {
-                objectName: dialog.namePrefix + "HostKeyReplaceNewType"
+            Item {
                 Kirigami.FormData.label: i18n("New key:")
-                text: dialog.key ? dialog.key.key_type : ""
-                textFormat: Text.PlainText
+                implicitWidth: 0
+                implicitHeight: hkReplaceNewTypeLbl.implicitHeight
+                Layout.fillWidth: true
+                Controls.Label {
+                    id: hkReplaceNewTypeLbl
+                    objectName: dialog.namePrefix + "HostKeyReplaceNewType"
+                    width: parent.width
+                    text: dialog.key ? dialog.key.key_type : ""
+                    textFormat: Text.PlainText
+                    wrapMode: Text.WrapAnywhere
+                }
             }
 
             TabNavTextArea {

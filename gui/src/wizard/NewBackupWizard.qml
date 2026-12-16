@@ -692,24 +692,24 @@ WizardPage {
                     }
                 }
 
-                Kirigami.InlineMessage {
+                LiteralMessage {
                     id: wizDriveDetectedBanner
                     objectName: "wizDriveDetectedBanner"
                     Layout.fillWidth: true
                     type: Kirigami.MessageType.Information
                     visible: page.detectedSourceKind === "drive"
-                    text: page.detectedDriveLabel !== ""
+                    plainText: page.detectedDriveLabel !== ""
                         ? i18n("External drive ‘%1’ detected — backed up only when plugged in.", page.detectedDriveLabel)
                         : i18n("External drive detected — backed up only when plugged in.")
                 }
 
-                Kirigami.InlineMessage {
+                LiteralMessage {
                     id: wizOtherRepoWarningBanner
                     objectName: "wizOtherRepoWarningBanner"
                     Layout.fillWidth: true
                     type: Kirigami.MessageType.Warning
                     visible: page.otherRepoWarnings.length > 0
-                    text: page.otherRepoWarnings.length > 0
+                    plainText: page.otherRepoWarnings.length > 0
                         ? Texts.labelArgs("source_contains_repo", [page.otherRepoWarnings[0].destination_name])
                         : ""
                     actions: [
@@ -935,20 +935,20 @@ WizardPage {
                     text: i18n("The destination is saved and its recovery kit is active. Only the backup is not saved yet; saving again adds it.")
                 }
 
-                Kirigami.InlineMessage {
+                LiteralMessage {
                     Layout.fillWidth: true
                     type: Kirigami.MessageType.Error
                     visible: page.saveErrorText !== "" || appBackend.last_action_error !== ""
-                    text: page.saveErrorText !== "" ? page.saveErrorText : appBackend.last_action_error
+                    plainText: page.saveErrorText !== "" ? page.saveErrorText : appBackend.last_action_error
                 }
 
-                Kirigami.InlineMessage {
+                LiteralMessage {
                     id: wizNestedSourceWarningBanner
                     objectName: "wizNestedSourceWarningBanner"
                     Layout.fillWidth: true
                     type: Kirigami.MessageType.Warning
                     visible: page.nestedWarnings.length > 0
-                    text: page.nestedWarnings.length > 0
+                    plainText: page.nestedWarnings.length > 0
                         ? i18n("This source overlaps with backup ‘%1’ (%2) on the same destination. You can still create the backup, but check the exclude rules.",
                                page.nestedWarnings[0].other_backup_name,
                                page.nestedWarnings[0].other_source_path)

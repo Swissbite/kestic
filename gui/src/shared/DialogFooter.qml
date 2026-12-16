@@ -73,6 +73,18 @@ Item {
     }
     Binding {
         target: box.contentItem
+        property: "x"
+        value: box.leftPadding
+        when: root.wrapped && box.contentItem !== null
+    }
+    Binding {
+        target: box.contentItem
+        property: "width"
+        value: root.availableButtonWidth
+        when: root.wrapped && box.contentItem !== null
+    }
+    Binding {
+        target: box.contentItem
         property: "implicitWidth"
         value: root.availableButtonWidth
         when: root.wrapped && box.contentItem && box.contentItem.hasOwnProperty("implicitWidth")
@@ -96,7 +108,7 @@ Item {
         anchors.fill: parent
         standardButtons: root.dialog.standardButtons
         position: Controls.DialogButtonBox.Footer
-        alignment: Qt.AlignRight
+        alignment: root.wrapped ? 0 : Qt.AlignRight
         padding: Kirigami.Units.largeSpacing
 
         onRejected: root.dialog.reject()
@@ -119,8 +131,6 @@ Item {
         Repeater {
             id: buttons
             model: root.dialog.customFooterActions
-                ? root.dialog.customFooterActions.filter(function(a) { return a && a.visible !== false; })
-                : []
             delegate: Controls.Button {
                 required property var modelData
                 visible: modelData.visible !== false

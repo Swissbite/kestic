@@ -245,13 +245,13 @@ Kirigami.ScrollablePage {
         spacing: Kirigami.Units.largeSpacing
         visible: currentData !== null
 
-        Kirigami.InlineMessage {
+        LiteralMessage {
             objectName: "backupDetailPausedBanner"
             Layout.fillWidth: true
             type: Kirigami.MessageType.Information
             visible: currentData !== null && currentData.isPaused
             // «Resume» stands once, in the page actions above.
-            text: currentData ? currentData.pausedLine : ""
+            plainText: currentData ? currentData.pausedLine : ""
         }
 
         Kirigami.InlineMessage {
@@ -394,6 +394,7 @@ Kirigami.ScrollablePage {
                     : ""
                 visible: currentData !== null && !currentData.isRunning && reasons !== ""
                 text: reasons
+                textFormat: Text.PlainText
                 opacity: 0.8
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
@@ -403,6 +404,7 @@ Kirigami.ScrollablePage {
                 objectName: "backupDetailNextScheduledLabel"
                 visible: currentData !== null && !currentData.isRunning && currentData.nextScheduledAtText !== ""
                 text: currentData ? currentData.nextScheduledAtText : ""
+                textFormat: Text.PlainText
                 opacity: 0.75
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
@@ -424,6 +426,7 @@ Kirigami.ScrollablePage {
                 objectName: "backupDetailUnavailableReason"
                 visible: currentData !== null && !currentData.isRunning && !currentData.available && currentData.availabilityReason !== ""
                 text: currentData ? currentData.availabilityReason : ""
+                textFormat: Text.PlainText
                 opacity: 0.85
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true

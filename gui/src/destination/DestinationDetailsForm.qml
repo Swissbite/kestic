@@ -162,18 +162,34 @@ ColumnLayout {
             Kirigami.FormLayout {
                 Layout.fillWidth: true
 
-                Controls.Label {
-                    objectName: form.namePrefix + "HostKeyServer"
+                Item {
                     Kirigami.FormData.label: Texts.label("server_label")
-                    text: form.draft.hostKey ? form.draft.hostKey.host + (form.draft.hostKey.port === 22 ? "" : ":" + form.draft.hostKey.port) : ""
-                    textFormat: Text.PlainText
+                    implicitWidth: 0
+                    implicitHeight: hkServerLbl.implicitHeight
+                    Layout.fillWidth: true
+                    Controls.Label {
+                        id: hkServerLbl
+                        objectName: form.namePrefix + "HostKeyServer"
+                        width: parent.width
+                        text: form.draft.hostKey ? form.draft.hostKey.host + (form.draft.hostKey.port === 22 ? "" : ":" + form.draft.hostKey.port) : ""
+                        textFormat: Text.PlainText
+                        wrapMode: Text.WrapAnywhere
+                    }
                 }
 
-                Controls.Label {
-                    objectName: form.namePrefix + "HostKeyType"
+                Item {
                     Kirigami.FormData.label: i18n("Key type:")
-                    text: form.draft.hostKey ? form.draft.hostKey.key_type : ""
-                    textFormat: Text.PlainText
+                    implicitWidth: 0
+                    implicitHeight: hkTypeLbl.implicitHeight
+                    Layout.fillWidth: true
+                    Controls.Label {
+                        id: hkTypeLbl
+                        objectName: form.namePrefix + "HostKeyType"
+                        width: parent.width
+                        text: form.draft.hostKey ? form.draft.hostKey.key_type : ""
+                        textFormat: Text.PlainText
+                        wrapMode: Text.WrapAnywhere
+                    }
                 }
 
                 TabNavTextArea {

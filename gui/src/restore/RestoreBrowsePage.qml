@@ -286,6 +286,7 @@ Kirigami.ScrollablePage {
                     objectName: "browseSnapshotHeader"
                     Layout.fillWidth: true
                     visible: text !== ""
+                    maximumLineCount: 1
                     elide: Text.ElideRight
                     textFormat: Text.PlainText
                     text: page.snapshotTitle === "" ? page.snapshotSummary
@@ -297,6 +298,7 @@ Kirigami.ScrollablePage {
                     objectName: "browseSnapshotExpertHeader"
                     Layout.fillWidth: true
                     visible: page.appBackend.expert_mode
+                    maximumLineCount: 1
                     elide: Text.ElideMiddle
                     opacity: 0.75
                     textFormat: Text.PlainText

@@ -112,13 +112,7 @@ Kirigami.ScrollablePage {
         rightPadding: Kirigami.Units.largeSpacing
         contentItem: Item {
             id: footerRow
-            implicitHeight: footerCol.implicitHeight
-
-            readonly property real totalAllWidth:
-                (backBtn.visible ? backBtn.implicitWidth + Kirigami.Units.smallSpacing : 0)
-                + stepButtons.contentButtonsWidth
-                + (cancelBtn.visible ? Kirigami.Units.smallSpacing + cancelBtn.implicitWidth : 0)
-            readonly property bool wrapped: width > 0 && totalAllWidth > width
+            implicitHeight: footerRowLayout.implicitHeight
 
             // A disabled button takes no click; the click reaches this row.
             TapHandler {
@@ -131,91 +125,65 @@ Kirigami.ScrollablePage {
                 }
             }
 
-            ColumnLayout {
-                id: footerCol
+            RowLayout {
+                id: footerRowLayout
                 anchors.fill: parent
                 spacing: Kirigami.Units.smallSpacing
 
                 Item {
-                    id: wrappedStepSlot
                     Layout.fillWidth: true
-                    visible: footerRow.wrapped && (backBtn.visible || stepButtons.contentButtonsWidth > 0)
-                    implicitHeight: visible
-                        ? stepButtons.y + stepButtons.implicitHeight
-                        : 0
                 }
 
-                RowLayout {
-                    id: footerRowLayout
-                    Layout.fillWidth: true
+                Controls.Button {
+                    id: backBtn
+                    text: Texts.label("back")
+                    visible: wizard.canGoBack && !wizard.locked
+                    Layout.alignment: Qt.AlignVCenter
+                    Accessible.name: text
+                    onClicked: wizard.backClicked()
+                }
+
+                Flow {
+                    id: stepButtons
+                    readonly property real contentButtonsWidth: {
+                        var total = 0;
+                        var count = 0;
+                        for (var i = 0; i < children.length; ++i) {
+                            var c = children[i];
+                            if (c && c.visible) {
+                                if (count > 0) total += spacing;
+                                total += c.implicitWidth;
+                                count += 1;
+                            }
+                        }
+                        return total;
+                    }
+                    readonly property real maxStepWidth: Math.max(
+                        0,
+                        footerRow.width
+                            - (backBtn.visible ? backBtn.implicitWidth + footerRowLayout.spacing : 0)
+                            - (cancelBtn.visible ? cancelBtn.implicitWidth + footerRowLayout.spacing : 0)
+                    )
+                    Layout.preferredWidth: Math.min(contentButtonsWidth, maxStepWidth)
+                    Layout.maximumWidth: maxStepWidth
+                    Layout.alignment: Qt.AlignVCenter
                     spacing: Kirigami.Units.smallSpacing
+                }
 
-                    Item {
-                        Layout.fillWidth: true
-                    }
-
-                    Controls.Button {
-                        id: backBtn
-                        text: Texts.label("back")
-                        visible: wizard.canGoBack && !wizard.locked
-                        Accessible.name: text
-                        onClicked: wizard.backClicked()
-                    }
-
-                    Flow {
-                        id: stepButtons
-                        readonly property real contentButtonsWidth: {
-                            var total = 0;
-                            var count = 0;
-                            for (var i = 0; i < children.length; ++i) {
-                                var c = children[i];
-                                if (c && c.visible) {
-                                    if (count > 0) total += spacing;
-                                    total += c.implicitWidth;
-                                    count += 1;
-                                }
-                            }
-                            return total;
-                        }
-                        layoutDirection: Qt.LeftToRight
-                        Layout.preferredWidth: Math.min(contentButtonsWidth, footerRow.width)
-                        width: Math.min(contentButtonsWidth, footerRow.width)
-                        spacing: Kirigami.Units.smallSpacing
-                    }
-
-                    Controls.Button {
-                        id: cancelBtn
-                        objectName: "wizardCancelButton"
-                        text: Texts.label("cancel")
-                        visible: !wizard.locked
-                        Accessible.name: text
-                        onClicked: {
-                            if (wizard.hasInput) {
-                                discardDialog.open();
-                            } else {
-                                wizard.rootWindow.closeWizardLayer();
-                            }
+                Controls.Button {
+                    id: cancelBtn
+                    objectName: "wizardCancelButton"
+                    text: Texts.label("cancel")
+                    visible: !wizard.locked
+                    Layout.alignment: Qt.AlignVCenter
+                    Accessible.name: text
+                    onClicked: {
+                        if (wizard.hasInput) {
+                            discardDialog.open();
+                        } else {
+                            wizard.rootWindow.closeWizardLayer();
                         }
                     }
-                }
-            }
-
-            states: State {
-                name: "wrapped"
-                when: footerRow.wrapped
-                ParentChange {
-                    target: backBtn
-                    parent: wrappedStepSlot
-                    x: Math.max(0, wrappedStepSlot.width - stepButtons.width - backBtn.width - Kirigami.Units.smallSpacing)
-                    y: 0
-                }
-                ParentChange {
-                    target: stepButtons
-                    parent: wrappedStepSlot
-                    x: wrappedStepSlot.width - stepButtons.width
-                    y: (backBtn.visible && stepButtons.width + backBtn.width + Kirigami.Units.smallSpacing > wrappedStepSlot.width)
-                        ? backBtn.height + Kirigami.Units.smallSpacing
-                        : 0
                 }
             }
         }
