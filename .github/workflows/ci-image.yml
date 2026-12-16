@@ -94,7 +94,7 @@ jobs:
         id: exists
         env:
           IMAGE: ${{ steps.ref.outputs.image }}
-          FORCE: ${{ inputs.force || github.event_name == 'schedule' }}
+          FORCE: ${{ inputs.force || (github.workflow == 'CI image' && github.event_name == 'schedule') }}
         run: |
           set -euo pipefail
           if [[ "$FORCE" != "true" ]] && docker manifest inspect "$IMAGE" >/dev/null 2>&1; then

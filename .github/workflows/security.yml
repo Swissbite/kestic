@@ -45,15 +45,42 @@ jobs:
           # CC-BY-SA-2.5 for the bundled MDN reference texts. Never shipped.
           allow-dependencies-licenses: pkg:npm/vscode-css-languageservice, pkg:npm/vscode-html-languageservice
 
+  ci-image:
+    name: CI image
+    uses: ./.github/workflows/ci-image.yml
+    permissions:
+      contents: read
+      packages: write
+
   cargo-deny:
     name: RustSec & License Audit (cargo-deny)
+    needs: ci-image
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: ${{ needs.ci-image.outputs.image }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/kestic-setup
 
       - name: Run cargo-deny check
-        uses: EmbarkStudios/cargo-deny-action@v2
-        with:
-          command: check
-          arguments: --all-features
+        shell: bash
+        env:
+          KESTIC_CI_WORKSPACE: ${{ github.workspace }}
+        run: |
+          su - kesticci -s /bin/bash -w KESTIC_CI_WORKSPACE -c '
+            set -euo pipefail
+            cd "$KESTIC_CI_WORKSPACE"
+            export PATH="$HOME/.cargo/bin:$PATH"
+            cargo deny --all-features check
+          '
