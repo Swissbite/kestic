@@ -17,7 +17,8 @@ fn shipped_metainfo(root: &std::path::Path) -> String {
         .unwrap_or_else(|e| panic!("(a) the .deb has no /{SHIPPED}: {e}"))
 }
 
-/// Every untranslated `<tag>` in `xml` is followed by its German translation from the catalog.
+/// Every untranslated `<tag>` in `xml` is followed by its German (`de`) and Swiss/Liechtenstein
+/// (`de-CH`, `de-LI`) translations from the catalog.
 fn assert_translated(xml: &str, tag: &str, catalog: &HashMap<String, String>) {
     let all = elements(xml, tag);
     let originals: Vec<_> = all.iter().filter(|e| e.lang().is_none()).collect();
@@ -32,6 +33,18 @@ fn assert_translated(xml: &str, tag: &str, catalog: &HashMap<String, String>) {
             "(b) <{tag}> {:?} has no German translation {expected:?}",
             original.text
         );
+        let expected_ch = expected
+            .replace('ß', "ss")
+            .replace('„', "«")
+            .replace('“', "»");
+        for variant in ["de-CH", "de-LI"] {
+            assert!(
+                all.iter()
+                    .any(|e| e.lang() == Some(variant) && e.text == expected_ch),
+                "(b) <{tag}> {:?} has no {variant} translation {expected_ch:?}",
+                original.text
+            );
+        }
     }
 }
 

@@ -365,7 +365,7 @@ int scenario_restic_source_download(const Ctx& c) {
     CHECK(5973, click_ui_item(sw, app_managed, "Managed by Kestic"), "click on «Managed by Kestic» failed");
     CHECK_EQ(5974, shown_text(sw, "resticSourceAppManagedHint"),
              loc(c.lang, "Not installed yet: Apply downloads and checks the official restic release first.",
-                 "Noch nicht installiert: «Übernehmen» lädt zuerst das offizielle restic-Release herunter und prüft es."),
+                 "Noch nicht installiert: „Übernehmen“ lädt zuerst das offizielle restic-Release herunter und prüft es."),
              "hint for a restic that is not installed");
     wait_until([&] { return lookup(sw, "resticSourceAppManagedHint")->property("opacity").toDouble() >= 0.99; }, 1000);
     CHECK_RC(shot(sw, c.out_path, 5975));

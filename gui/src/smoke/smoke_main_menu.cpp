@@ -230,7 +230,7 @@ int scenario_about_builds_differ(const Ctx& c) {
           "(a) hint about different builds not shown");
     CHECK_EQ(12231, hint->property("text").toString(),
              loc(c.lang, "The background service runs another version. Close and reopen Kestic to load the new version.",
-                 "Der Hintergrunddienst läuft in einer anderen Version. Kestic schliessen und neu öffnen, um die neue Version zu laden."),
+                 "Der Hintergrunddienst läuft in einer anderen Version. Kestic schließen und neu öffnen, um die neue Version zu laden."),
              "(a) hint text");
     CHECK(12232, link->property("visible").toBool(), "(b) clean commit without link");
     CHECK_EQ(12233, link->property("url").toString(), QStringLiteral("https://github.com/Swissbite/kestic/commit/0123abc"), "(b) commit link");

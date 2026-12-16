@@ -52,18 +52,18 @@ int adopt_page_checks(QQuickWindow* w, const QString& lang, const QString& out_p
     settle(w);
 
     const QString recent_text = lookup(w, recent_latest.constData())->property("text").toString();
-    const QString recent_expected = de ? QStringLiteral("Letzter Snapshot vor 3 Tagen von Rechner «alt»")
+    const QString recent_expected = de ? QStringLiteral("Letzter Snapshot vor 3 Tagen von Rechner „alt“")
                                        : QStringLiteral("Last snapshot 3 days ago from computer ‘alt’");
     CHECK_EQ(16404, recent_text, recent_expected, "AC-M6-05-3 (a) host and time of the young backup");
     QQuickItem* recent_warning = lookup(w, QStringLiteral("adoptWarning_%1").arg(recent).toUtf8().constData());
     CHECK(16405, recent_warning && recent_warning->isVisible(), "AC-M6-05-3 (b) no warning on the young backup");
-    const QString warning_phrase = de ? QStringLiteral("Übernehmen heisst: Der andere Rechner soll dieses Backup nicht mehr ausführen")
+    const QString warning_phrase = de ? QStringLiteral("Übernehmen heißt: Der andere Rechner soll dieses Backup nicht mehr ausführen")
                                       : QStringLiteral("Taking it over means: the other computer should no longer run this backup");
     CHECK(16406, recent_warning->property("text").toString().contains(warning_phrase),
         qPrintable(QStringLiteral("AC-M6-05-3 (b) the warning: %1").arg(recent_warning->property("text").toString())));
 
     const QString old_text = lookup(w, old_latest.constData())->property("text").toString();
-    const QString old_expected = de ? QStringLiteral("Letzter Snapshot vor 8 Tagen von Rechner «alt»")
+    const QString old_expected = de ? QStringLiteral("Letzter Snapshot vor 8 Tagen von Rechner „alt“")
                                     : QStringLiteral("Last snapshot 8 days ago from computer ‘alt’");
     CHECK_EQ(16407, old_text, old_expected, "AC-M6-05-4 the old backup names its time");
     QQuickItem* old_warning = lookup(w, QStringLiteral("adoptWarning_%1").arg(old).toUtf8().constData());

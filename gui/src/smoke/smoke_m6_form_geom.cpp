@@ -66,7 +66,7 @@ int rest_login_checks(QQuickWindow* w, const QString& lang, const QString& out_p
     CHECK(1800, !login_url.isEmpty() && !plain_url.isEmpty() && !dest_id.isEmpty(), "KESTIC_SMOKE_* not set");
     const QString message = m3::loc(lang,
         "The address must not contain a user name or password. Enter them in the ‘Username’ and ‘Server password’ fields.",
-        "Benutzername und Passwort gehören nicht in die Adresse, sondern in die Felder «Benutzername» und «Server-Passwort».");
+        "Benutzername und Passwort gehören nicht in die Adresse, sondern in die Felder „Benutzername“ und „Server-Passwort“.");
 
     QMetaObject::invokeMethod(w, "openAddDestinationWizard", Q_ARG(QVariant, QVariant()), Q_ARG(QVariant, QStringLiteral("init")));
     QQuickItem* card = nullptr;
@@ -132,7 +132,7 @@ int sftp_parent_checks(QQuickWindow* w, const QString& lang, const QString& out_
     const QString parent_path = QStringLiteral("/srv/x/../repo");
     const QString message = m3::loc(lang,
         "The path must not contain ‘..’ as a folder name. Enter the path to the repository without it.",
-        "Der Pfad darf «..» nicht als Ordnernamen enthalten. Den Pfad zum Repository ohne «..» angeben.");
+        "Der Pfad darf „..“ nicht als Ordnernamen enthalten. Den Pfad zum Repository ohne „..“ angeben.");
 
     QMetaObject::invokeMethod(w, "openAddDestinationWizard", Q_ARG(QVariant, QVariant()), Q_ARG(QVariant, QStringLiteral("init")));
     QQuickItem* card = nullptr;

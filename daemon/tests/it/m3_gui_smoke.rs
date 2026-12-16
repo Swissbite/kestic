@@ -334,7 +334,12 @@ fn overview_shows_no_percentage_while_scanning_and_percentage_afterwards() {
                         .as_ref()
                         .is_some_and(|p| p.phase == phase && p.bytes_done > 0)
                 });
-                for lang in ["en", "de"] {
+                let langs: &[&str] = if phase == RunProgressPhase::ScanFinished {
+                    &["en", "de", "de_CH"]
+                } else {
+                    &["en", "de"]
+                };
+                for &lang in langs {
                     run_m3_gui_smoke(
                         root,
                         scenario,

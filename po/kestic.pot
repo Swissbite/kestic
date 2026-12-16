@@ -1,0 +1,7106 @@
+# SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+# SPDX-License-Identifier: GPL-3.0-or-later
+#, fuzzy
+msgid ""
+msgstr ""
+"Project-Id-Version: kestic\n"
+"Report-Msgid-Bugs-To: https://github.com/Swissbite/kestic/issues\n"
+"POT-Creation-Date: 2026-01-01 00:00+0000\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"Language: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=INTEGER; plural=EXPRESSION;\n"
+
+#: daemon/src/monitors.rs
+msgid "Stops the running backup cleanly before sleep"
+msgstr ""
+
+#: daemon/src/service/backup/runner.rs
+msgid "%1: Backup cannot start"
+msgstr ""
+
+#: daemon/src/service/backup/runner.rs
+msgid "%1: Backup finished with warning"
+msgstr ""
+
+#: daemon/src/service/backup/runner.rs
+msgid "Backed up; destination was locked, retention runs later"
+msgstr ""
+
+#: daemon/src/service/backup/runner.rs
+msgid "Backing up %1"
+msgstr ""
+
+#: daemon/src/service/backup/runner.rs
+msgid "Destination unreachable · next attempt at %1"
+msgstr ""
+
+#: daemon/src/service/backup/runner.rs
+msgid "Destination unreachable · waiting for next scheduled run"
+msgstr ""
+
+#: daemon/src/service/close_hint.rs
+msgid "Kestic keeps backing up in the background."
+msgstr ""
+
+#: daemon/src/service/maintenance.rs
+msgid "%1: %2"
+msgstr ""
+
+#: daemon/src/service/maintenance.rs packaging/kestic.notifyrc
+msgid "Maintenance failed"
+msgstr ""
+
+#: daemon/src/service/maintenance.rs
+msgid "Skipped by ‘Back Up All Now’: %1"
+msgstr ""
+
+#: daemon/src/service/restore/preview.rs
+msgid "not assigned"
+msgstr ""
+
+#: daemon/src/service/restore/runner.rs
+msgid "Restore from %1 finished"
+msgstr ""
+
+#: daemon/src/service/restore/runner.rs
+msgid "Restored %1 file"
+msgid_plural "Restored %1 files"
+msgstr[0] ""
+msgstr[1] ""
+
+#: daemon/src/service/restore/runner.rs
+msgid "Restoring from %1"
+msgstr ""
+
+#: daemon/src/service/runtime.rs
+msgid "Some backups were skipped"
+msgstr ""
+
+#: daemon/src/service/schedule.rs
+msgid "%1 scheduled backup missed"
+msgid_plural "%1 scheduled backups missed"
+msgstr[0] ""
+msgstr[1] ""
+
+#: daemon/src/service/schedule.rs
+msgid "%1: Backup overdue"
+msgstr ""
+
+#: daemon/src/service/state/summary.rs
+msgid "Restore running"
+msgstr ""
+
+#: daemon/src/tray.rs
+msgid "Cancel Running Backup"
+msgstr ""
+
+#: daemon/src/tray.rs
+msgid "Create Recovery Kit…"
+msgstr ""
+
+#: daemon/src/tray.rs
+msgid "Create Recovery Kit… (%1)"
+msgstr ""
+
+#: daemon/src/tray.rs
+msgid "Open Kestic"
+msgstr ""
+
+#: daemon/src/tray.rs
+msgid "Open Mounted Folder (%1)"
+msgstr ""
+
+#: daemon/src/tray.rs
+msgid "Quit Kestic…"
+msgstr ""
+
+#: daemon/src/tray.rs
+msgid "Restore Files…"
+msgstr ""
+
+#: daemon/src/tray.rs
+msgid "Unmount (%1)"
+msgstr ""
+
+#: gui/src/adopt.rs
+msgid "%1 snapshot gets a new ID."
+msgid_plural "%1 snapshots get new IDs."
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/adopt.rs
+msgid "%1 snapshot without a Kestic tag"
+msgid_plural "%1 snapshots without a Kestic tag"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/adopt.rs
+msgid "Backups found on ‘%1’"
+msgstr ""
+
+#: gui/src/adopt.rs
+msgid "Last snapshot %1"
+msgstr ""
+
+#: gui/src/adopt.rs
+msgid "Last snapshot %1 day ago"
+msgid_plural "Last snapshot %1 days ago"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/adopt.rs
+msgid "Last snapshot %1 day ago from computer ‘%2’"
+msgid_plural "Last snapshot %1 days ago from computer ‘%2’"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/adopt.rs
+msgid "Last snapshot %1 from computer ‘%2’"
+msgstr ""
+
+#: gui/src/adopt.rs
+msgid "Maintenance: Manual only"
+msgstr ""
+
+#: gui/src/adopt.rs
+msgid "No Kestic backups"
+msgstr ""
+
+#: gui/src/adopt.rs
+msgid ""
+"Orphaned: %1 backup without a description – searchable under ‘Snapshots › "
+"Orphaned’."
+msgid_plural ""
+"Orphaned: %1 backups without a description – searchable under ‘Snapshots › "
+"Orphaned’."
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/adopt.rs
+msgid "Repository ID unknown"
+msgstr ""
+
+#: gui/src/adopt.rs
+msgid "Repository ID: %1"
+msgstr ""
+
+#: gui/src/adopt.rs
+msgid "Source %1"
+msgstr ""
+
+#: gui/src/adopt.rs
+msgid "Source %1 → %2"
+msgstr ""
+
+#: gui/src/adopt.rs
+msgid "The description cannot be read."
+msgstr ""
+
+#: gui/src/adopt.rs
+msgid "Unknown computer: %1 Kestic backup"
+msgid_plural "Unknown computer: %1 Kestic backups"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/adopt.rs
+msgid ""
+"Younger than 7 days and from another computer. Taking it over means: the "
+"other computer should no longer run this backup."
+msgstr ""
+
+#: gui/src/adopt.rs
+msgid "‘%2’ (this computer): %1 Kestic backup"
+msgid_plural "‘%2’ (this computer): %1 Kestic backups"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/adopt.rs
+msgid "‘%2’: %1 Kestic backup"
+msgid_plural "‘%2’: %1 Kestic backups"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backend/backups.rs
+msgid "Exclude rule added"
+msgstr ""
+
+#: gui/src/backend/backups.rs
+msgid "Paste into a new terminal session of its own."
+msgstr ""
+
+#: gui/src/backend/destinations.rs
+msgid "%1 stale lock removed."
+msgid_plural "%1 stale locks removed."
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backend/destinations.rs
+msgid "A backup already exists here – Kestic will connect it."
+msgstr ""
+
+#: gui/src/backend/destinations.rs
+msgid "No backup here yet – Kestic will create a new one."
+msgstr ""
+
+#: gui/src/backend/destinations.rs
+msgid "No stale locks found."
+msgstr ""
+
+#: gui/src/backend/destinations.rs
+msgid "Saved password updated"
+msgstr ""
+
+#: gui/src/backend/diagnostics.rs
+msgid "Choose a file on this computer."
+msgstr ""
+
+#: gui/src/backend/diagnostics.rs
+msgid "Diagnostic file saved to %1"
+msgstr ""
+
+#: gui/src/backend/diagnostics.rs
+msgid "The diagnostic file could not be saved: %1"
+msgstr ""
+
+#: gui/src/backend/file_chooser.rs
+msgid "Could not open folder: %1"
+msgstr ""
+
+#: gui/src/backend/file_chooser.rs
+msgid "This folder is outside the backup source."
+msgstr ""
+
+#: gui/src/backend/file_chooser.rs
+msgid "This folder name is not supported in exclude rules."
+msgstr ""
+
+#: gui/src/backend/forms.rs
+msgid "Data blocks to keep: %1"
+msgstr ""
+
+#: gui/src/backend/forms.rs
+msgid "Data blocks to remove: %1"
+msgstr ""
+
+#: gui/src/backend/forms.rs
+msgid "Space to free: %1"
+msgstr ""
+
+#: gui/src/backend/forms.rs
+msgid ""
+"The preview could not read the repository. It may be unreachable or locked."
+msgstr ""
+
+#: gui/src/backend/forms.rs
+msgid "The preview reported no data to remove."
+msgstr ""
+
+#: gui/src/backend/schedules.rs
+msgid "Enter a valid start date in YYYY-MM-DD format."
+msgstr ""
+
+#: gui/src/backend/schedules.rs
+msgid "Interval must be between %1 and %2 days."
+msgstr ""
+
+#: gui/src/backend/schedules.rs
+msgid "Interval must be between %1 and %2 hours."
+msgstr ""
+
+#: gui/src/backend/schedules.rs
+msgid "Invalid schedule."
+msgstr ""
+
+#: gui/src/backend/schedules.rs
+msgid "Select at least one weekday."
+msgstr ""
+
+#: gui/src/backend/state.rs
+msgid "Starting the background service…"
+msgstr ""
+
+#: gui/src/backend/state.rs
+msgid "The background service is not running. Scheduled backups will not run."
+msgstr ""
+
+#: gui/src/backup/BackupConditionsEditPage.qml
+msgid "Add"
+msgstr ""
+
+#: gui/src/backup/BackupConditionsEditPage.qml
+msgid "Add Wi-Fi name (SSID)…"
+msgstr ""
+
+#: gui/src/backup/BackupConditionsEditPage.qml
+msgid "Add Wi-Fi network"
+msgstr ""
+
+#: gui/src/backup/BackupConditionsEditPage.qml
+msgid "Add Wi-Fi network SSID"
+msgstr ""
+
+#: gui/src/backup/BackupConditionsEditPage.qml
+msgid "Allow network %1"
+msgstr ""
+
+#: gui/src/backup/BackupConditionsEditPage.qml
+msgid "Allowed Wi-Fi Networks (Optional)"
+msgstr ""
+
+#: gui/src/backup/BackupConditionsEditPage.qml
+msgid "If a condition is not met, Kestic asks before a manual backup starts."
+msgstr ""
+
+#: gui/src/backup/BackupConditionsEditPage.qml
+msgid "Leave all unchecked to allow any network."
+msgstr ""
+
+#: gui/src/backup/BackupConditionsEditPage.qml
+msgid ""
+"Network conditions do not apply: the destination is a local folder or drive."
+msgstr ""
+
+#: gui/src/backup/BackupConditionsEditPage.qml
+msgid "Network:"
+msgstr ""
+
+#: gui/src/backup/BackupConditionsEditPage.qml
+msgid "Only on AC power (skip on battery)"
+msgstr ""
+
+#: gui/src/backup/BackupConditionsEditPage.qml
+msgid "Power"
+msgstr ""
+
+#: gui/src/backup/BackupConditionsEditPage.qml
+msgid "Power & Network"
+msgstr ""
+
+#: gui/src/backup/BackupConditionsEditPage.qml
+msgid "Power:"
+msgstr ""
+
+#: gui/src/backup/BackupConditionsEditPage.qml
+msgid "Require network connection"
+msgstr ""
+
+#: gui/src/backup/BackupConditionsEditPage.qml
+msgid "Run Conditions"
+msgstr ""
+
+#: gui/src/backup/BackupConditionsEditPage.qml
+msgid "Run conditions saved"
+msgstr ""
+
+#: gui/src/backup/BackupConditionsEditPage.qml
+msgid ""
+"Scheduled backups will only run when connected to one of the selected Wi-Fi "
+"networks."
+msgstr ""
+
+#: gui/src/backup/BackupConditionsEditPage.qml
+msgid "Skip on metered network (e.g. mobile hotspot)"
+msgstr ""
+
+#: gui/src/backup/BackupConditionsEditPage.qml
+msgid "You have unsaved changes to run conditions."
+msgstr ""
+
+#: gui/src/backup/BackupDetailPage.qml
+msgid "Assign destination"
+msgstr ""
+
+#: gui/src/backup/BackupDetailPage.qml
+msgid "Backup"
+msgstr ""
+
+#: gui/src/backup/BackupDetailPage.qml
+msgid "Browse snapshot"
+msgstr ""
+
+#: gui/src/backup/BackupDetailPage.qml
+msgid "Edit exclude rules"
+msgstr ""
+
+#: gui/src/backup/BackupDetailPage.qml
+msgid "Edit retention"
+msgstr ""
+
+#: gui/src/backup/BackupDetailPage.qml
+msgid "Edit run conditions"
+msgstr ""
+
+#: gui/src/backup/BackupDetailPage.qml
+msgid "Edit schedule"
+msgstr ""
+
+#: gui/src/backup/BackupDetailPage.qml
+msgid "Edit source folder"
+msgstr ""
+
+#: gui/src/backup/BackupDetailPage.qml
+msgid "Exclude rule warning on line %1: ‘%2’ has no effect with ‘%3’."
+msgstr ""
+
+#: gui/src/backup/BackupDetailPage.qml
+msgid "Exclude rules"
+msgstr ""
+
+#: gui/src/backup/BackupDetailPage.qml
+msgid "Exclude rules: %1"
+msgstr ""
+
+#: gui/src/backup/BackupDetailPage.qml
+msgid "Pause"
+msgstr ""
+
+#: gui/src/backup/BackupDetailPage.qml
+msgid "Retention: %1"
+msgstr ""
+
+#: gui/src/backup/BackupDetailPage.qml
+msgid "Review Exclude Rules…"
+msgstr ""
+
+#: gui/src/backup/BackupDetailPage.qml
+msgid "Run conditions: %1"
+msgstr ""
+
+#: gui/src/backup/BackupDetailPage.qml
+msgid "Schedule: %1"
+msgstr ""
+
+#: gui/src/backup/BackupDetailPage.qml
+msgid "Show %1 snapshot"
+msgid_plural "Show all %1 snapshots"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/BackupDetailPage.qml
+msgid "Show all snapshots"
+msgstr ""
+
+#: gui/src/backup/BackupDetailPage.qml
+msgid "Source: %1 (%2)"
+msgstr ""
+
+#: gui/src/backup/BackupDetailPage.qml
+msgid "Start backup now"
+msgstr ""
+
+#: gui/src/backup/BackupDetailPage.qml
+msgid "Temporarily pause this backup’s schedule"
+msgstr ""
+
+#: gui/src/backup/BackupDetailPage.qml
+msgid "Update saved backup password before backing up"
+msgstr ""
+
+#: gui/src/backup/BackupDetailPage.qml
+msgid "View full configuration"
+msgstr ""
+
+#: gui/src/backup/BackupDetailPage.qml
+msgid "View last run"
+msgstr ""
+
+#: gui/src/backup/BackupExcludesEditPage.qml
+msgid "%1 more rule in restic syntax. Enable Expert Mode to edit it."
+msgid_plural "%1 more rules in restic syntax. Enable Expert Mode to edit them."
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/BackupExcludesEditPage.qml
+msgid "Add folders to exclude"
+msgstr ""
+
+#: gui/src/backup/BackupExcludesEditPage.qml
+msgid ""
+"Additional rules in restic syntax can be edited when Expert Mode is enabled."
+msgstr ""
+
+#: gui/src/backup/BackupExcludesEditPage.qml
+msgid "Changes apply to future backups only. Existing snapshots do not change."
+msgstr ""
+
+#: gui/src/backup/BackupExcludesEditPage.qml
+msgid "Enable Expert Mode"
+msgstr ""
+
+#: gui/src/backup/BackupExcludesEditPage.qml
+msgid "Enable Expert Mode?"
+msgstr ""
+
+#: gui/src/backup/BackupExcludesEditPage.qml
+msgid "Enable Expert Mode…"
+msgstr ""
+
+#: gui/src/backup/BackupExcludesEditPage.qml
+msgid "Enter relative or absolute path to test…"
+msgstr ""
+
+#: gui/src/backup/BackupExcludesEditPage.qml
+msgid "Exclude These Folders"
+msgstr ""
+
+#: gui/src/backup/BackupExcludesEditPage.qml
+msgid "Exclude cache folders (with CACHEDIR.TAG)"
+msgstr ""
+
+#: gui/src/backup/BackupExcludesEditPage.qml
+msgid "Exclude files larger than"
+msgstr ""
+
+#: gui/src/backup/BackupExcludesEditPage.qml
+msgid "Exclude folders with marker file:"
+msgstr ""
+
+#: gui/src/backup/BackupExcludesEditPage.qml
+msgid "Exclude rules saved"
+msgstr ""
+
+#: gui/src/backup/BackupExcludesEditPage.qml
+msgid "Excluded by line %1 (%2)."
+msgstr ""
+
+#: gui/src/backup/BackupExcludesEditPage.qml
+msgid "Excluded by rule: %1"
+msgstr ""
+
+#: gui/src/backup/BackupExcludesEditPage.qml
+msgid "Expert Rules"
+msgstr ""
+
+#: gui/src/backup/BackupExcludesEditPage.qml
+msgid "File size limit unit"
+msgstr ""
+
+#: gui/src/backup/BackupExcludesEditPage.qml
+msgid "File size limit value"
+msgstr ""
+
+#: gui/src/backup/BackupExcludesEditPage.qml
+msgid "Ignore upper and lower case"
+msgstr ""
+
+#: gui/src/backup/BackupExcludesEditPage.qml
+msgid "Ignore upper/lower case (--iexclude)"
+msgstr ""
+
+#: gui/src/backup/BackupExcludesEditPage.qml
+msgid ""
+"Line %1: ‘%2’ has no effect because ‘%3’ excludes the folder itself. Use "
+"‘%4’ instead."
+msgstr ""
+
+#: gui/src/backup/BackupExcludesEditPage.qml
+msgid "Marker file name for excluding folders"
+msgstr ""
+
+#: gui/src/backup/BackupExcludesEditPage.qml
+msgid "No folders excluded yet."
+msgstr ""
+
+#: gui/src/backup/BackupExcludesEditPage.qml
+msgid "Not checked by this test: %1."
+msgstr ""
+
+#: gui/src/backup/BackupExcludesEditPage.qml
+msgid "Other drives and mounts below the source are not backed up."
+msgstr ""
+
+#: gui/src/backup/BackupExcludesEditPage.qml
+msgid "Path to test against exclude rules"
+msgstr ""
+
+#: gui/src/backup/BackupExcludesEditPage.qml
+msgid "Remove excluded folder %1"
+msgstr ""
+
+#: gui/src/backup/BackupExcludesEditPage.qml
+msgid "Repository of this destination (automatic)"
+msgstr ""
+
+#: gui/src/backup/BackupExcludesEditPage.qml
+msgid ""
+"Rules in restic syntax (one per line: globs, **, !exceptions, $VAR; no "
+"regex):"
+msgstr ""
+
+#: gui/src/backup/BackupExcludesEditPage.qml
+msgid "Templates"
+msgstr ""
+
+#: gui/src/backup/BackupExcludesEditPage.qml
+msgid "Test Path…"
+msgstr ""
+
+#: gui/src/backup/BackupExcludesEditPage.qml
+msgid "Test path against exclude rules"
+msgstr ""
+
+#: gui/src/backup/BackupExcludesEditPage.qml
+msgid "Use ‘%1’"
+msgstr ""
+
+#: gui/src/backup/BackupExcludesEditPage.qml
+msgid "Will be backed up."
+msgstr ""
+
+#: gui/src/backup/BackupExcludesEditPage.qml
+msgid "You have unsaved changes to exclude rules."
+msgstr ""
+
+#: gui/src/backup/BackupExcludesEditPage.qml
+msgid "cache folders (CACHEDIR.TAG)"
+msgstr ""
+
+#: gui/src/backup/BackupExcludesEditPage.qml
+msgid "marker files"
+msgstr ""
+
+#: gui/src/backup/BackupExcludesEditPage.qml
+msgid "other file systems"
+msgstr ""
+
+#: gui/src/backup/BackupExcludesEditPage.qml
+msgid "the size limit"
+msgstr ""
+
+#: gui/src/backup/BackupFullConfigPage.qml
+msgid "Case-insensitive (--iexclude)"
+msgstr ""
+
+#: gui/src/backup/BackupFullConfigPage.qml
+msgid "Change %1: %2"
+msgstr ""
+
+#: gui/src/backup/BackupFullConfigPage.qml
+msgid "Configuration copied to clipboard"
+msgstr ""
+
+#: gui/src/backup/BackupFullConfigPage.qml
+msgid "Configured exclude rules"
+msgstr ""
+
+#: gui/src/backup/BackupFullConfigPage.qml
+msgid "Copy as Text"
+msgstr ""
+
+#: gui/src/backup/BackupFullConfigPage.qml
+msgid "Destination maintenance:"
+msgstr ""
+
+#: gui/src/backup/BackupFullConfigPage.qml
+msgid "Exclude cache folders (CACHEDIR.TAG)"
+msgstr ""
+
+#: gui/src/backup/BackupFullConfigPage.qml
+msgid "Exclude file:"
+msgstr ""
+
+#: gui/src/backup/BackupFullConfigPage.qml
+msgid "Expert rules:"
+msgstr ""
+
+#: gui/src/backup/BackupFullConfigPage.qml
+msgid "Files larger than %1"
+msgstr ""
+
+#: gui/src/backup/BackupFullConfigPage.qml
+msgid "Folder and kind"
+msgstr ""
+
+#: gui/src/backup/BackupFullConfigPage.qml
+msgid "Folders:"
+msgstr ""
+
+#: gui/src/backup/BackupFullConfigPage.qml
+msgid "Full Configuration"
+msgstr ""
+
+#: gui/src/backup/BackupFullConfigPage.qml
+msgid "ID:"
+msgstr ""
+
+#: gui/src/backup/BackupFullConfigPage.qml
+msgid "Marker files:"
+msgstr ""
+
+#: gui/src/backup/BackupFullConfigPage.qml
+msgid "Password in KWallet (Secret Service); never stored unencrypted"
+msgstr ""
+
+#: gui/src/backup/BackupFullConfigPage.qml
+msgid "Repository destination"
+msgstr ""
+
+#: gui/src/backup/BackupFullConfigPage.qml
+msgid "Retention pending: the destination was locked"
+msgstr ""
+
+#: gui/src/backup/BackupFullConfigPage.qml
+msgid "Retention policy"
+msgstr ""
+
+#: gui/src/backup/BackupFullConfigPage.qml
+msgid "Run Destination Maintenance Now"
+msgstr ""
+
+#: gui/src/backup/BackupFullConfigPage.qml
+msgid "Run destination maintenance now"
+msgstr ""
+
+#: gui/src/backup/BackupFullConfigPage.qml
+msgid "Schedule & Run Conditions"
+msgstr ""
+
+#: gui/src/backup/BackupFullConfigPage.qml
+msgid "Up to date"
+msgstr ""
+
+#: gui/src/backup/BackupPreviewPage.qml
+msgid "%1 new · %2 changed · %3 unchanged"
+msgstr ""
+
+#: gui/src/backup/BackupPreviewPage.qml
+msgid "Backup Preview"
+msgstr ""
+
+#: gui/src/backup/BackupPreviewPage.qml
+msgid "Calculating files to back up…"
+msgstr ""
+
+#: gui/src/backup/BackupPreviewPage.qml
+msgid "Calculating retention preview…"
+msgstr ""
+
+#: gui/src/backup/BackupPreviewPage.qml
+msgid "Cancel backup preview"
+msgstr ""
+
+#: gui/src/backup/BackupPreviewPage.qml
+msgid "Cancel retention preview"
+msgstr ""
+
+#: gui/src/backup/BackupPreviewPage.qml
+msgid "Changes:"
+msgstr ""
+
+#: gui/src/backup/BackupPreviewPage.qml
+msgid "Estimated data added:"
+msgstr ""
+
+#: gui/src/backup/BackupPreviewPage.qml
+msgid "Excluded Folder"
+msgstr ""
+
+#: gui/src/backup/BackupPreviewPage.qml
+msgid "Files (%1)"
+msgstr ""
+
+#: gui/src/backup/BackupPreviewPage.qml
+msgid "Files to back up:"
+msgstr ""
+
+#: gui/src/backup/BackupPreviewPage.qml
+msgid "Largest Excluded Folders"
+msgstr ""
+
+#: gui/src/backup/BackupPreviewPage.qml
+msgid "Mount Points Below the Source"
+msgstr ""
+
+#: gui/src/backup/BackupPreviewPage.qml
+msgid "No snapshots in this backup yet"
+msgstr ""
+
+#: gui/src/backup/BackupPreviewPage.qml
+msgid "Not backed up (excluded)"
+msgstr ""
+
+#: gui/src/backup/BackupPreviewPage.qml
+msgid "Not backed up (only this file system)"
+msgstr ""
+
+#: gui/src/backup/BackupPreviewPage.qml
+msgid "Nothing to back up"
+msgstr ""
+
+#: gui/src/backup/BackupPreviewPage.qml
+msgid "Preview cancelled"
+msgstr ""
+
+#: gui/src/backup/BackupPreviewPage.qml
+msgid "Preview could not be started."
+msgstr ""
+
+#: gui/src/backup/BackupPreviewPage.qml
+msgid "Preview failed."
+msgstr ""
+
+#: gui/src/backup/BackupPreviewPage.qml
+msgid "Retention Preview"
+msgstr ""
+
+#: gui/src/backup/BackupPreviewPage.qml
+msgid "Snapshot %1: %2"
+msgstr ""
+
+#: gui/src/backup/BackupPreviewPage.qml
+msgid "Test Run Preview"
+msgstr ""
+
+#: gui/src/backup/BackupPreviewPage.qml
+msgid "The preview result could not be read."
+msgstr ""
+
+#: gui/src/backup/BackupPreviewPage.qml
+msgid "Total size:"
+msgstr ""
+
+#: gui/src/backup/BackupPreviewPage.qml
+msgid "Will be backed up"
+msgstr ""
+
+#: gui/src/backup/BackupReassignPage.qml
+msgid "Back up ‘%1’ to ‘%2’?"
+msgstr ""
+
+#: gui/src/backup/BackupReassignPage.qml
+msgid "Choose Another Destination"
+msgstr ""
+
+#: gui/src/backup/BackupReassignPage.qml
+msgid "Current Destination"
+msgstr ""
+
+#: gui/src/backup/BackupReassignPage.qml
+msgid "Destination updated"
+msgstr ""
+
+#: gui/src/backup/BackupReassignPage.qml
+msgid ""
+"On ‘%1’ the snapshots start fresh, so the next backup reads all files again. "
+"The old snapshots stay on ‘%2’, and you can still restore them there."
+msgstr ""
+
+#: gui/src/backup/BackupReassignPage.qml
+msgid "Switch Destination"
+msgstr ""
+
+#: gui/src/backup/BackupReassignPage.qml
+msgid "Switch Destination?"
+msgstr ""
+
+#: gui/src/backup/BackupReassignPage.qml
+msgid "Switch Destination…"
+msgstr ""
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid "%1 snapshot will be permanently removed on the next run"
+msgid_plural "%1 snapshots will be permanently removed on the next run"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid ""
+"1. By count (‘keep last 7 daily’):\n"
+"Only days with a backup count. Days without a backup are skipped.\n"
+"Example: Your PC runs only from Monday to Thursday. Then ‘7 daily’ keeps the "
+"backups of the last 7 days with a backup, which covers almost 2 weeks."
+msgstr ""
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid ""
+"2. By time period (‘daily for the last 7 days’):\n"
+"Counts calendar days back from the newest snapshot.\n"
+"Example: ‘Daily for the last 7 days’ keeps one backup per day for the 7 days "
+"before the newest backup."
+msgstr ""
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid "All backups:"
+msgstr ""
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid "Amount"
+msgstr ""
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid "At least one retention rule must be active."
+msgstr ""
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid "By Count"
+msgstr ""
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid "By Time Period"
+msgstr ""
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid "Count"
+msgstr ""
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid ""
+"Count rules (‘last 7 daily’) skip days without a backup. Time rules (‘daily "
+"for the last 7 days’) count calendar days back from the newest snapshot. "
+"Timeline: filled = time period, outlined = count."
+msgstr ""
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid ""
+"Counts calendar days back from the newest snapshot. Click for an example."
+msgstr ""
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid "Custom"
+msgstr ""
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid "Daily:"
+msgstr ""
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid "Days"
+msgstr ""
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid "Explain count rules"
+msgstr ""
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid "Explain time rules"
+msgstr ""
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid "Hourly:"
+msgstr ""
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid "Hours"
+msgstr ""
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid "How Retention Rules Work"
+msgstr ""
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid "If you save these rules, the next run removes %1 existing snapshot."
+msgid_plural ""
+"If you save these rules, the next run removes %1 existing snapshots."
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid "Keep %1"
+msgstr ""
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid "Keep %1 by time period"
+msgstr ""
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid "Keep all %1 snapshots without limit"
+msgstr ""
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid "Last backups:"
+msgstr ""
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid "Monthly:"
+msgstr ""
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid "Months"
+msgstr ""
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid "Number of %1 snapshots"
+msgstr ""
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid "Only days with a backup count. Click for an example."
+msgstr ""
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid "Preset:"
+msgstr ""
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid "Retention preset"
+msgstr ""
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid "Retention rules saved"
+msgstr ""
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid "Save Rules"
+msgstr ""
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid "Show Example…"
+msgstr ""
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid ""
+"Snapshots that will be removed:\n"
+"%1"
+msgstr ""
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid "Snapshots:"
+msgstr ""
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid ""
+"This backup runs less than hourly. Hourly retention rules act like daily "
+"ones here."
+msgstr ""
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid "Time period length for %1"
+msgstr ""
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid "Time unit for %1"
+msgstr ""
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid "Timeline"
+msgstr ""
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid "Unit"
+msgstr ""
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid "Weekly:"
+msgstr ""
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid "Yearly:"
+msgstr ""
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid "Years"
+msgstr ""
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid "You have unsaved changes to retention rules."
+msgstr ""
+
+#: gui/src/backup/BackupScheduleEditPage.qml
+msgid "Backup frequency"
+msgstr ""
+
+#: gui/src/backup/BackupScheduleEditPage.qml
+msgid "Choose date…"
+msgstr ""
+
+#: gui/src/backup/BackupScheduleEditPage.qml
+msgid "Choose start date"
+msgstr ""
+
+#: gui/src/backup/BackupScheduleEditPage.qml
+msgid "Every"
+msgstr ""
+
+#: gui/src/backup/BackupScheduleEditPage.qml
+msgid "Every n days"
+msgstr ""
+
+#: gui/src/backup/BackupScheduleEditPage.qml
+msgid "Every n hours"
+msgstr ""
+
+#: gui/src/backup/BackupScheduleEditPage.qml
+msgid "Hour"
+msgstr ""
+
+#: gui/src/backup/BackupScheduleEditPage.qml
+msgid ""
+"Hourly retention rules are set for this backup. With this schedule, they act "
+"like daily ones."
+msgstr ""
+
+#: gui/src/backup/BackupScheduleEditPage.qml
+msgid "Interval in days"
+msgstr ""
+
+#: gui/src/backup/BackupScheduleEditPage.qml
+msgid "Interval in hours"
+msgstr ""
+
+#: gui/src/backup/BackupScheduleEditPage.qml
+msgid "Interval:"
+msgstr ""
+
+#: gui/src/backup/BackupScheduleEditPage.qml
+msgid ""
+"Manual backups do not run automatically and are never marked as overdue."
+msgstr ""
+
+#: gui/src/backup/BackupScheduleEditPage.qml
+msgid "Minute"
+msgstr ""
+
+#: gui/src/backup/BackupScheduleEditPage.qml
+msgid "Missed runs before reporting overdue"
+msgstr ""
+
+#: gui/src/backup/BackupScheduleEditPage.qml
+msgid "Monitoring"
+msgstr ""
+
+#: gui/src/backup/BackupScheduleEditPage.qml
+msgid "Next 3 Scheduled Runs"
+msgstr ""
+
+#: gui/src/backup/BackupScheduleEditPage.qml
+msgid "On specific weekdays"
+msgstr ""
+
+#: gui/src/backup/BackupScheduleEditPage.qml
+msgid "Report overdue after:"
+msgstr ""
+
+#: gui/src/backup/BackupScheduleEditPage.qml
+msgid "Schedule saved"
+msgstr ""
+
+#: gui/src/backup/BackupScheduleEditPage.qml
+msgid "Start date:"
+msgstr ""
+
+#: gui/src/backup/BackupScheduleEditPage.qml
+msgid "Start date: %1"
+msgstr ""
+
+#: gui/src/backup/BackupScheduleEditPage.qml
+msgid "Use global default (%1 missed run)"
+msgid_plural "Use global default (%1 missed runs)"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/BackupScheduleEditPage.qml
+msgid "Weekdays:"
+msgstr ""
+
+#: gui/src/backup/BackupScheduleEditPage.qml
+msgid "You have unsaved changes to the backup schedule."
+msgstr ""
+
+#: gui/src/backup/BackupScheduleEditPage.qml
+msgid "day"
+msgid_plural "days"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/BackupScheduleEditPage.qml
+msgid "hour"
+msgid_plural "hours"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/BackupScheduleEditPage.qml
+msgid "missed run"
+msgid_plural "missed runs"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/BackupSourceEditPage.qml
+msgid "Change Source"
+msgstr ""
+
+#: gui/src/backup/BackupSourceEditPage.qml
+msgid "Change Source?"
+msgstr ""
+
+#: gui/src/backup/BackupSourceEditPage.qml
+msgid "Folder:"
+msgstr ""
+
+#: gui/src/backup/BackupSourceEditPage.qml
+msgid "Kind:"
+msgstr ""
+
+#: gui/src/backup/BackupSourceEditPage.qml
+msgid "Source path must not be empty."
+msgstr ""
+
+#: gui/src/backup/BackupSourceEditPage.qml
+msgid "Source saved"
+msgstr ""
+
+#: gui/src/backup/BackupSourceEditPage.qml
+msgid "The drive is not mounted; backups wait until it is mounted."
+msgstr ""
+
+#: gui/src/backup/BackupSourceEditPage.qml
+msgid "You have unsaved changes to the source folder."
+msgstr ""
+
+#: gui/src/backup/BackupSourceEditPage.qml
+msgid ""
+"Your snapshots stay. The next backup reads the new folder completely. Please "
+"check exclude rules that use full paths."
+msgstr ""
+
+#: gui/src/backup/BackupsPage.qml
+msgid "%1 Backup"
+msgid_plural "%1 Backups"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/BackupsPage.qml
+msgid "Create a backup to define what folder to back up and where to store it."
+msgstr ""
+
+#: gui/src/backup/BackupsPage.qml
+msgid "New Backup…"
+msgstr ""
+
+#: gui/src/backup/ConditionOverrideDialog.qml
+msgid ""
+"One or more run conditions are currently not met. Start this backup anyway?"
+msgstr ""
+
+#: gui/src/backup/ConditionOverrideDialog.qml
+msgid "Run Anyway"
+msgstr ""
+
+#: gui/src/backup/ConditionOverrideDialog.qml
+msgid "Run Conditions Not Met"
+msgstr ""
+
+#: gui/src/backup/RemoveBackupDialog.qml
+msgid "Backup removed from Kestic"
+msgstr ""
+
+#: gui/src/backup/RemoveBackupDialog.qml
+msgid "Snapshots stay on the destination."
+msgstr ""
+
+#: gui/src/backup/RenameBackupDialog.qml
+msgid "Backup renamed"
+msgstr ""
+
+#: gui/src/backup/RenameBackupDialog.qml
+msgid "New backup name"
+msgstr ""
+
+#: gui/src/backup/RenameBackupDialog.qml
+msgid "Rename"
+msgstr ""
+
+#: gui/src/backup/RenameBackupDialog.qml
+msgid "Rename Backup"
+msgstr ""
+
+#: gui/src/backup/RetentionTimeline.qml
+msgid "All snapshots"
+msgstr ""
+
+#: gui/src/backup/RetentionTimeline.qml
+msgid "Retention timeline"
+msgstr ""
+
+#: gui/src/backup/RetentionTimeline.qml
+msgid "Show as List…"
+msgstr ""
+
+#: gui/src/backup/RetentionTimeline.qml
+msgid "Snapshots on the Timeline"
+msgstr ""
+
+#: gui/src/backup/backups_model.rs
+msgid "%1 · %2 new"
+msgstr ""
+
+#: gui/src/backup/backups_model.rs
+msgid "%1 · %2 of %3"
+msgstr ""
+
+#: gui/src/backup/backups_model.rs
+msgid "%1 · %2 of %3 · about %4 left"
+msgstr ""
+
+#: gui/src/backup/backups_model.rs
+msgid "%2 · %1 file so far"
+msgid_plural "%2 · %1 files so far"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/dto_builders.rs
+msgid "Custom restic path must not be empty."
+msgstr ""
+
+#: gui/src/backup/retention_texts.rs
+msgid "%1 (oldest)"
+msgstr ""
+
+#: gui/src/backup/retention_texts.rs
+msgid "%1 day"
+msgid_plural "%1 days"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/retention_texts.rs
+msgid "%1 hour"
+msgid_plural "%1 hours"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/retention_texts.rs
+msgid "%1 month"
+msgid_plural "%1 months"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/retention_texts.rs
+msgid "%1 snapshot kept"
+msgid_plural "%1 snapshots kept"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/retention_texts.rs
+msgid "%1 snapshot would be removed"
+msgid_plural "%1 snapshots would be removed"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/retention_texts.rs
+msgid "%1 year"
+msgid_plural "%1 years"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/retention_texts.rs
+msgid "No snapshots would be removed (%1 kept)."
+msgstr ""
+
+#: gui/src/backup/retention_texts.rs
+msgid "all within %1"
+msgstr ""
+
+#: gui/src/backup/retention_texts.rs
+msgid "daily snapshot"
+msgstr ""
+
+#: gui/src/backup/retention_texts.rs
+msgid "daily within %1"
+msgstr ""
+
+#: gui/src/backup/retention_texts.rs
+msgid "hourly snapshot"
+msgstr ""
+
+#: gui/src/backup/retention_texts.rs
+msgid "hourly within %1"
+msgstr ""
+
+#: gui/src/backup/retention_texts.rs
+msgid "latest snapshot"
+msgstr ""
+
+#: gui/src/backup/retention_texts.rs
+msgid "monthly snapshot"
+msgstr ""
+
+#: gui/src/backup/retention_texts.rs
+msgid "monthly within %1"
+msgstr ""
+
+#: gui/src/backup/retention_texts.rs
+msgid "reaches back about %1 day"
+msgid_plural "reaches back about %1 days"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/retention_texts.rs
+msgid "reaches back about %1 month"
+msgid_plural "reaches back about %1 months"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/retention_texts.rs
+msgid "reaches back about %1 week"
+msgid_plural "reaches back about %1 weeks"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/retention_texts.rs
+msgid "reaches back about %1 year"
+msgid_plural "reaches back about %1 years"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/retention_texts.rs
+msgid "reaches back without limit"
+msgstr ""
+
+#: gui/src/backup/retention_texts.rs
+msgid "weekly snapshot"
+msgstr ""
+
+#: gui/src/backup/retention_texts.rs
+msgid "weekly within %1"
+msgstr ""
+
+#: gui/src/backup/retention_texts.rs
+msgid "yearly snapshot"
+msgstr ""
+
+#: gui/src/backup/retention_texts.rs
+msgid "yearly within %1"
+msgstr ""
+
+#: gui/src/backup/retention_timeline_view.rs
+msgid "%1 daily"
+msgid_plural "%1 daily"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/retention_timeline_view.rs
+msgid "%1 daily within %2"
+msgid_plural "%1 daily within %2"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/retention_timeline_view.rs
+msgid "%1 for other reasons"
+msgid_plural "%1 for other reasons"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/retention_timeline_view.rs
+msgid "%1 hourly"
+msgid_plural "%1 hourly"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/retention_timeline_view.rs
+msgid "%1 hourly within %2"
+msgid_plural "%1 hourly within %2"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/retention_timeline_view.rs
+msgid "%1 latest"
+msgid_plural "%1 latest"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/retention_timeline_view.rs
+msgid "%1 month ago"
+msgid_plural "%1 months ago"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/retention_timeline_view.rs
+msgid "%1 monthly"
+msgid_plural "%1 monthly"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/retention_timeline_view.rs
+msgid "%1 monthly within %2"
+msgid_plural "%1 monthly within %2"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/retention_timeline_view.rs
+msgid "%1 snapshot is kept: %2."
+msgid_plural "%1 snapshots are kept: %2."
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/retention_timeline_view.rs
+msgid "%1 snapshot would be removed."
+msgid_plural "%1 snapshots would be removed."
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/retention_timeline_view.rs
+msgid "%1 week ago"
+msgid_plural "%1 weeks ago"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/retention_timeline_view.rs
+msgid "%1 weekly"
+msgid_plural "%1 weekly"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/retention_timeline_view.rs
+msgid "%1 weekly within %2"
+msgid_plural "%1 weekly within %2"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/retention_timeline_view.rs
+msgid "%1 within %2"
+msgid_plural "%1 within %2"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/retention_timeline_view.rs
+msgid "%1 year ago"
+msgid_plural "%1 years ago"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/retention_timeline_view.rs
+msgid "%1 yearly"
+msgid_plural "%1 yearly"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/retention_timeline_view.rs
+msgid "%1 yearly within %2"
+msgid_plural "%1 yearly within %2"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/retention_timeline_view.rs
+msgid "With %2 backups a week, %1 snapshot is kept: %3."
+msgid_plural "With %2 backups a week, %1 snapshots are kept: %3."
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/retention_timeline_view.rs
+msgid "With a backup every %2 days, %1 snapshot is kept: %3."
+msgid_plural "With a backup every %2 days, %1 snapshots are kept: %3."
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/retention_timeline_view.rs
+msgid "With a backup every %2 hours, %1 snapshot is kept: %3."
+msgid_plural "With a backup every %2 hours, %1 snapshots are kept: %3."
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/retention_timeline_view.rs
+msgid "With one backup a day, %1 snapshot is kept: %2."
+msgid_plural "With one backup a day, %1 snapshots are kept: %2."
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/retention_timeline_view.rs
+msgid "With one backup a week, %1 snapshot is kept: %2."
+msgid_plural "With one backup a week, %1 snapshots are kept: %2."
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/retention_timeline_view.rs
+msgid "With one backup per hour, %1 snapshot is kept: %2."
+msgid_plural "With one backup per hour, %1 snapshots are kept: %2."
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/retention_timeline_view.rs
+msgid "now"
+msgstr ""
+
+#: gui/src/backup/retention_timeline_view.rs
+msgid "would be removed"
+msgstr ""
+
+#: gui/src/backup/summary_texts.rs
+msgid "%1 %2 of the month at %3"
+msgstr ""
+
+#: gui/src/backup/summary_texts.rs
+msgid "%1 (%2)"
+msgstr ""
+
+#: gui/src/backup/summary_texts.rs
+msgid "%1 at %2"
+msgstr ""
+
+#: gui/src/backup/summary_texts.rs
+msgid "%1 expert rule"
+msgid_plural "%1 expert rules"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/summary_texts.rs
+msgid "%1 folder"
+msgid_plural "%1 folders"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/summary_texts.rs
+msgid "%1 h %2 min"
+msgstr ""
+
+#: gui/src/backup/summary_texts.rs
+msgid "%1 min"
+msgstr ""
+
+#: gui/src/backup/summary_texts.rs
+msgid "%1 min %2 s"
+msgstr ""
+
+#: gui/src/backup/summary_texts.rs
+msgid "%1 s"
+msgstr ""
+
+#: gui/src/backup/summary_texts.rs
+msgid "%1 – %2 (%3)"
+msgstr ""
+
+#: gui/src/backup/summary_texts.rs
+msgid "AC power only"
+msgstr ""
+
+#: gui/src/backup/summary_texts.rs
+msgid "Clean up: %1 · Verify: %2"
+msgstr ""
+
+#: gui/src/backup/summary_texts.rs
+msgid "Custom (%1)"
+msgstr ""
+
+#: gui/src/backup/summary_texts.rs
+msgid "Daily at %1"
+msgstr ""
+
+#: gui/src/backup/summary_texts.rs
+msgid "Every %1 day from %2 at %3"
+msgid_plural "Every %1 days from %2 at %3"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/summary_texts.rs
+msgid "Every %1 hour"
+msgid_plural "Every %1 hours"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/summary_texts.rs
+msgid "Every hour"
+msgstr ""
+
+#: gui/src/backup/summary_texts.rs
+msgid "Fridays"
+msgstr ""
+
+#: gui/src/backup/summary_texts.rs
+msgid "Last %1"
+msgstr ""
+
+#: gui/src/backup/summary_texts.rs
+msgid "Mondays"
+msgstr ""
+
+#: gui/src/backup/summary_texts.rs
+msgid "Network required"
+msgstr ""
+
+#: gui/src/backup/summary_texts.rs
+msgid "Networks: %1"
+msgstr ""
+
+#: gui/src/backup/summary_texts.rs
+msgid "No restrictions"
+msgstr ""
+
+#: gui/src/backup/summary_texts.rs
+msgid "No rules configured"
+msgstr ""
+
+#: gui/src/backup/summary_texts.rs
+msgid "Not on metered connection"
+msgstr ""
+
+#: gui/src/backup/summary_texts.rs
+msgid "On %1 at %2"
+msgstr ""
+
+#: gui/src/backup/summary_texts.rs
+msgid "On weekdays at %1"
+msgstr ""
+
+#: gui/src/backup/summary_texts.rs
+msgid "Saturdays"
+msgstr ""
+
+#: gui/src/backup/summary_texts.rs
+msgid "Schedule: Manual only"
+msgstr ""
+
+#: gui/src/backup/summary_texts.rs
+msgid "Sundays"
+msgstr ""
+
+#: gui/src/backup/summary_texts.rs
+msgid "Thursdays"
+msgstr ""
+
+#: gui/src/backup/summary_texts.rs
+msgid "Tuesdays"
+msgstr ""
+
+#: gui/src/backup/summary_texts.rs
+msgid "Wednesdays"
+msgstr ""
+
+#: gui/src/backup/summary_texts.rs
+msgid "Weekly on %1 at %2"
+msgstr ""
+
+#: gui/src/backup/summary_texts.rs
+msgid "all %1"
+msgstr ""
+
+#: gui/src/backup/summary_texts.rs
+msgid "all snapshots"
+msgstr ""
+
+#: gui/src/backup/summary_texts.rs
+msgid "caches"
+msgstr ""
+
+#: gui/src/backup/summary_texts.rs
+msgid "daily"
+msgstr ""
+
+#: gui/src/backup/summary_texts.rs
+msgid "files over %1"
+msgstr ""
+
+#: gui/src/backup/summary_texts.rs
+msgid "first"
+msgstr ""
+
+#: gui/src/backup/summary_texts.rs
+msgid "fourth"
+msgstr ""
+
+#: gui/src/backup/summary_texts.rs
+msgid "hourly"
+msgstr ""
+
+#: gui/src/backup/summary_texts.rs
+msgid "last"
+msgstr ""
+
+#: gui/src/backup/summary_texts.rs
+msgid "marker: %1"
+msgstr ""
+
+#: gui/src/backup/summary_texts.rs
+msgid "monthly"
+msgstr ""
+
+#: gui/src/backup/summary_texts.rs
+msgid "second"
+msgstr ""
+
+#: gui/src/backup/summary_texts.rs
+msgid "third"
+msgstr ""
+
+#: gui/src/backup/summary_texts.rs
+msgid "this file system only"
+msgstr ""
+
+#: gui/src/backup/summary_texts.rs
+msgid "trash"
+msgstr ""
+
+#: gui/src/backup/summary_texts.rs
+msgid "weekly"
+msgstr ""
+
+#: gui/src/backup/summary_texts.rs
+msgid "yearly"
+msgstr ""
+
+#: gui/src/command_line.rs
+msgid "Backup password (also without a name)"
+msgstr ""
+
+#: gui/src/command_line.rs
+msgid "Did you mean: %1"
+msgstr ""
+
+#: gui/src/command_line.rs
+msgid "Exit codes:"
+msgstr ""
+
+#: gui/src/command_line.rs
+msgid "More: %1"
+msgstr ""
+
+#: gui/src/command_line.rs
+msgid "Names:"
+msgstr ""
+
+#: gui/src/command_line.rs
+msgid ""
+"No secret is saved under this destination ID and name, or the password store "
+"cannot be read."
+msgstr ""
+
+#: gui/src/command_line.rs
+msgid "Open the window"
+msgstr ""
+
+#: gui/src/command_line.rs
+msgid "Password of the REST server (%1)"
+msgstr ""
+
+#: gui/src/command_line.rs
+msgid "Print a stored secret for a destination"
+msgstr ""
+
+#: gui/src/command_line.rs
+msgid ""
+"Prints a secret that Kestic keeps for a destination in the password store. "
+"restic reads the backup password through %1. It reads a credential of the "
+"backend through its variable, for example %2."
+msgstr ""
+
+#: gui/src/command_line.rs
+msgid "S3 access key ID (%1)"
+msgstr ""
+
+#: gui/src/command_line.rs
+msgid "S3 secret access key (%1)"
+msgstr ""
+
+#: gui/src/command_line.rs
+msgid "Secret variable %1 of a destination of another kind"
+msgstr ""
+
+#: gui/src/command_line.rs
+msgid "Show the version"
+msgstr ""
+
+#: gui/src/command_line.rs
+msgid "Show this help"
+msgstr ""
+
+#: gui/src/command_line.rs
+msgid "Start the background service"
+msgstr ""
+
+#: gui/src/command_line.rs
+msgid "Start the background service on login if configured"
+msgstr ""
+
+#: gui/src/command_line.rs
+msgid "The secret is printed, without a line break at the end."
+msgstr ""
+
+#: gui/src/command_line.rs
+msgid "Unknown command ‘%1’."
+msgstr ""
+
+#: gui/src/command_line.rs
+msgid "Unknown name or wrong call; the secret is not printed."
+msgstr ""
+
+#: gui/src/command_line.rs
+msgid "Unknown option ‘%1’."
+msgstr ""
+
+#: gui/src/command_line.rs
+msgid "Unknown secret name ‘%1’."
+msgstr ""
+
+#: gui/src/command_line.rs
+msgid "Usage:"
+msgstr ""
+
+#: gui/src/command_line.rs
+msgid "Usage: %1"
+msgstr ""
+
+#: gui/src/daemon_client.rs
+msgid "The background service did not start."
+msgstr ""
+
+#: gui/src/destination/AdoptBackupsPage.qml
+msgid "Backups taken over"
+msgstr ""
+
+#: gui/src/destination/AdoptBackupsPage.qml
+msgid ""
+"Kestic found backups on this destination that are not set up on this "
+"computer."
+msgstr ""
+
+#: gui/src/destination/AdoptBackupsPage.qml
+msgid "No further backups on this destination"
+msgstr ""
+
+#: gui/src/destination/AdoptBackupsPage.qml
+msgid "Take Backups Over?"
+msgstr ""
+
+#: gui/src/destination/AdoptBackupsPage.qml
+msgid "Take Over"
+msgstr ""
+
+#: gui/src/destination/AdoptBackupsPage.qml
+msgid "Take Over Selected"
+msgstr ""
+
+#: gui/src/destination/AdoptBackupsPage.qml
+msgid "Taking backups over…"
+msgstr ""
+
+#: gui/src/destination/ChangeRepoPasswordDialog.qml
+msgid "Change Password"
+msgstr ""
+
+#: gui/src/destination/ChangeRepoPasswordDialog.qml
+msgid "Change Repository Password"
+msgstr ""
+
+#: gui/src/destination/ChangeRepoPasswordDialog.qml
+msgid "Changes the backup password in ‘%1’ and updates your password store."
+msgstr ""
+
+#: gui/src/destination/ChangeRepoPasswordDialog.qml
+msgid "Changing password…"
+msgstr ""
+
+#: gui/src/destination/ChangeRepoPasswordDialog.qml
+msgid "New backup password"
+msgstr ""
+
+#: gui/src/destination/ChangeRepoPasswordDialog.qml
+msgid "New password*:"
+msgstr ""
+
+#: gui/src/destination/ChangeRepoPasswordDialog.qml
+msgid "Other computers using the old password will lose access."
+msgstr ""
+
+#: gui/src/destination/ChangeRepoPasswordDialog.qml
+msgid "Repository password changed"
+msgstr ""
+
+#: gui/src/destination/ChangeRepoPasswordDialog.qml
+msgid ""
+"The new password is active and saved, but the old key could not be removed "
+"yet. You can remove it under Security."
+msgstr ""
+
+#: gui/src/destination/ChangeRepoPasswordDialog.qml
+msgid ""
+"Your recovery kit stays valid. Other computers using the old password will "
+"lose access."
+msgstr ""
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "%1 backup still waits for retention because the destination was locked."
+msgid_plural ""
+"%1 backups still wait for retention because the destination was locked."
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "%1 configured backup"
+msgid_plural "%1 configured backups"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "%1 · %2 · %3"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "An interrupted run left a repository lock on this destination."
+msgstr ""
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "Backups:"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "Change Repository Password…"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "Change the backup password in this destination"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "Clean up:"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "Copy Shell Environment"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "Edit Connection…"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "Edit maintenance schedule"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "Kit missing"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "Last clean up:"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "Last verify:"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "Location:"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "More"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "Next clean up:"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "Next verify:"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "Not available (read-only)"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "Not available for read-only destinations."
+msgstr ""
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "Open the recovery kit"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid ""
+"Read-only destination: restoring works, while backups and maintenance are "
+"disabled."
+msgstr ""
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "Recovery kit · Key ID %1"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "Recovery kit · created on %1"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "Remove Destination…"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "Remove destination from Kestic"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "Remove foreign or orphaned snapshots"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "Removing lock…"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "Repository %1"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "Repository %1 · Format version %2"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "Run Maintenance Now"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "Security"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "Shell environment copied to clipboard"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "Take backups over from this destination"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid ""
+"The new password is active, but the old key (%1) is still in the repository."
+msgstr ""
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "The saved password does not match this destination."
+msgstr ""
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "Type:"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "Update the saved password first."
+msgstr ""
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "Uses an environment variable – change via the shell environment."
+msgstr ""
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "Verify:"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "Wait until the old key has been removed."
+msgstr ""
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "Wait until unlocking finishes."
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Access key*:"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Access key:"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Add Variable"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Add as New Destination…"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Address*:"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Address:"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Backup password:"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Bucket*:"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Bucket:"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Check Keys"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Choose Repository Folder"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Choose repository folder"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Cloud Backup"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid ""
+"Compare the fingerprint with the server’s. Kestic then remembers the server."
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Confirm Key Again…"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Connect existing repository"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Create New Repository"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Create new repository"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Destination name"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Endpoint*:"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Endpoint:"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Enter a host name or an IP address."
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Enter a port from 1 to 65535."
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Enter a valid http:// or https:// address."
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Enter a value for every secret variable."
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid ""
+"Enter an absolute path or one relative to the home folder, not starting with "
+"‘~’."
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Enter the access key and the secret key."
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Enter the address with http:// or https://, without a path."
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid ""
+"Enter the user name on the server: only letters, digits, ‘.’, ‘_’ and ‘-’."
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Environment Variables"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Fingerprint:"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Hide Value"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Host*:"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Host:"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Key type:"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Leave empty to keep the saved key"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Leave empty to keep the saved password"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Leave empty to keep the saved value"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Local Backup"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Login:"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "NAME"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "NAS"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Name is required."
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Path in the bucket"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Path is required."
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Path*:"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Path:"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Port:"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "REST server address"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "REST server password"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "REST username"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Region:"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Removable Drives"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Remove Variable"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Repository URL"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Repository URL*:"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Repository URL:"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Repository path"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Repository path on the server"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Repository setup mode"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Repository:"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "S3 access key"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "S3 bucket"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "S3 endpoint"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "S3 region"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "S3 secret key"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "SSH port"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "SSH server"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "SSH user"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Secret"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Secret key*:"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Secret key:"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Secret: keep the value only in the password store"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Server password:"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid ""
+"Settings the storage service reads, for example its account ID and key. "
+"Secret values are kept only in the password store."
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Show Value"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Test Connection"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Testing the connection…"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "This is a recovery passphrase"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Trust Server"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Trust Server…"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Trust This Server?"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Unencrypted connection"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Use 3 to 63 lowercase letters, digits, dots or hyphens."
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Use no spaces in the region."
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Use no spaces, quotes, #, ? or %, and no empty, . or .. parts."
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Use this folder anyway"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "User*:"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "User:"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Value"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Variable name"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Variable value"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Where is the REST server located?"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Where on %1 is the repository?"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Where should the local repository be stored?"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Which S3-compatible storage should be used?"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Which SSH server should be used?"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Which rclone remote should be used?"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid ""
+"With your SSH key or the ssh-agent. Copy your public key to the server "
+"first, for example with ssh-copy-id."
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "rclone remote"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "rclone remote*:"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "rclone remote:"
+msgstr ""
+
+#: gui/src/destination/DestinationEditPage.qml
+msgid "Edit Connection"
+msgstr ""
+
+#: gui/src/destination/DestinationEditPage.qml
+msgid "You have unsaved changes to this destination."
+msgstr ""
+
+#: gui/src/destination/DestinationMaintenancePage.qml
+msgid "All non-Kestic snapshots"
+msgstr ""
+
+#: gui/src/destination/DestinationMaintenancePage.qml
+msgid "Also clean up unassigned snapshots"
+msgstr ""
+
+#: gui/src/destination/DestinationMaintenancePage.qml
+msgid "Automatic retention:"
+msgstr ""
+
+#: gui/src/destination/DestinationMaintenancePage.qml
+msgid "Clean up frequency"
+msgstr ""
+
+#: gui/src/destination/DestinationMaintenancePage.qml
+msgid "Clean up hour"
+msgstr ""
+
+#: gui/src/destination/DestinationMaintenancePage.qml
+msgid "Clean up minute"
+msgstr ""
+
+#: gui/src/destination/DestinationMaintenancePage.qml
+msgid "Clean up week of month"
+msgstr ""
+
+#: gui/src/destination/DestinationMaintenancePage.qml
+msgid "Clean up weekday"
+msgstr ""
+
+#: gui/src/destination/DestinationMaintenancePage.qml
+msgid ""
+"Cleaning up deletes data on the destination that no snapshot uses anymore. "
+"Deleted data cannot be restored."
+msgstr ""
+
+#: gui/src/destination/DestinationMaintenancePage.qml
+msgid "Confirm Clean Up Schedule"
+msgstr ""
+
+#: gui/src/destination/DestinationMaintenancePage.qml
+msgid "Economical (7 daily, 4 weekly)"
+msgstr ""
+
+#: gui/src/destination/DestinationMaintenancePage.qml
+msgid "First"
+msgstr ""
+
+#: gui/src/destination/DestinationMaintenancePage.qml
+msgid "Fourth"
+msgstr ""
+
+#: gui/src/destination/DestinationMaintenancePage.qml
+msgid "Keep last 5 snapshots"
+msgstr ""
+
+#: gui/src/destination/DestinationMaintenancePage.qml
+msgid "Keep:"
+msgstr ""
+
+#: gui/src/destination/DestinationMaintenancePage.qml
+msgid "Last"
+msgstr ""
+
+#: gui/src/destination/DestinationMaintenancePage.qml
+msgid "Loading test run preview…"
+msgstr ""
+
+#: gui/src/destination/DestinationMaintenancePage.qml
+msgid "Maintenance schedule saved"
+msgstr ""
+
+#: gui/src/destination/DestinationMaintenancePage.qml
+msgid "Monthly"
+msgstr ""
+
+#: gui/src/destination/DestinationMaintenancePage.qml
+msgid ""
+"Only snapshots without Kestic tags are included, grouped by computer and "
+"folder. Backups managed by Kestic remain untouched."
+msgstr ""
+
+#: gui/src/destination/DestinationMaintenancePage.qml
+msgid "Only with tag (optional):"
+msgstr ""
+
+#: gui/src/destination/DestinationMaintenancePage.qml
+msgid "Optional tag filter for unassigned snapshots"
+msgstr ""
+
+#: gui/src/destination/DestinationMaintenancePage.qml
+msgid "Save Maintenance Schedule"
+msgstr ""
+
+#: gui/src/destination/DestinationMaintenancePage.qml
+msgid "Second"
+msgstr ""
+
+#: gui/src/destination/DestinationMaintenancePage.qml
+msgid "Standard (7 daily, 4 weekly, 12 monthly)"
+msgstr ""
+
+#: gui/src/destination/DestinationMaintenancePage.qml
+msgid "Third"
+msgstr ""
+
+#: gui/src/destination/DestinationMaintenancePage.qml
+msgid "Unassigned Snapshots"
+msgstr ""
+
+#: gui/src/destination/DestinationMaintenancePage.qml
+msgid "Unassigned snapshot retention rule"
+msgstr ""
+
+#: gui/src/destination/DestinationMaintenancePage.qml
+msgid "Verify"
+msgstr ""
+
+#: gui/src/destination/DestinationMaintenancePage.qml
+msgid "Verify frequency"
+msgstr ""
+
+#: gui/src/destination/DestinationMaintenancePage.qml
+msgid "Verify hour"
+msgstr ""
+
+#: gui/src/destination/DestinationMaintenancePage.qml
+msgid "Verify minute"
+msgstr ""
+
+#: gui/src/destination/DestinationMaintenancePage.qml
+msgid "Verify week of month"
+msgstr ""
+
+#: gui/src/destination/DestinationMaintenancePage.qml
+msgid "Verify weekday"
+msgstr ""
+
+#: gui/src/destination/DestinationMaintenancePage.qml
+msgid "Week of month:"
+msgstr ""
+
+#: gui/src/destination/DestinationMaintenancePage.qml
+msgid "Weekday:"
+msgstr ""
+
+#: gui/src/destination/DestinationMaintenancePage.qml
+msgid "Weekly"
+msgstr ""
+
+#: gui/src/destination/DestinationMaintenancePage.qml
+msgid "You have unsaved changes to the maintenance schedule."
+msgstr ""
+
+#: gui/src/destination/DestinationPasswordForm.qml
+msgid "Backup Password"
+msgstr ""
+
+#: gui/src/destination/DestinationPasswordForm.qml
+msgid ""
+"Without this password the backups cannot be opened again – not even by "
+"Kestic."
+msgstr ""
+
+#: gui/src/destination/DestinationPasswordForm.qml
+msgid ""
+"Your backups are encrypted with this password. Kestic stores it securely in "
+"your password store."
+msgstr ""
+
+#: gui/src/destination/DestinationTypeChooser.qml
+msgid "A drive you plug in"
+msgstr ""
+
+#: gui/src/destination/DestinationTypeChooser.qml
+msgid "Cloud Services via rclone"
+msgstr ""
+
+#: gui/src/destination/DestinationTypeChooser.qml
+msgid "Cloud Storage"
+msgstr ""
+
+#: gui/src/destination/DestinationTypeChooser.qml
+msgid "External Drive / USB"
+msgstr ""
+
+#: gui/src/destination/DestinationTypeChooser.qml
+msgid "Folder / Other Disk"
+msgstr ""
+
+#: gui/src/destination/DestinationTypeChooser.qml
+msgid "For example on the NAS"
+msgstr ""
+
+#: gui/src/destination/DestinationTypeChooser.qml
+msgid "Google Drive, OneDrive, Dropbox …"
+msgstr ""
+
+#: gui/src/destination/DestinationTypeChooser.qml
+msgid "Install command"
+msgstr ""
+
+#: gui/src/destination/DestinationTypeChooser.qml
+msgid "Install it in a terminal:"
+msgstr ""
+
+#: gui/src/destination/DestinationTypeChooser.qml
+msgid "Install the program ‘%1’, then check again."
+msgstr ""
+
+#: gui/src/destination/DestinationTypeChooser.qml
+msgid "Local folder, for example on a second hard disk"
+msgstr ""
+
+#: gui/src/destination/DestinationTypeChooser.qml
+msgid "NAS / Server via SSH"
+msgstr ""
+
+#: gui/src/destination/DestinationTypeChooser.qml
+msgid "Needs Installation"
+msgstr ""
+
+#: gui/src/destination/DestinationTypeChooser.qml
+msgid "Package: %1"
+msgstr ""
+
+#: gui/src/destination/DestinationTypeChooser.qml
+msgid "Ready"
+msgstr ""
+
+#: gui/src/destination/DestinationTypeChooser.qml
+msgid "S3-compatible, Backblaze B2, Azure, Google Cloud, Swift"
+msgstr ""
+
+#: gui/src/destination/DestinationTypeChooser.qml
+msgid "Where is your existing backup?"
+msgstr ""
+
+#: gui/src/destination/DestinationTypeChooser.qml
+msgid "Where should encrypted backups be stored?"
+msgstr ""
+
+#: gui/src/destination/DestinationTypeChooser.qml
+msgid "needs the program ‘%1’"
+msgstr ""
+
+#: gui/src/destination/DestinationsPage.qml
+msgid "%1 Destination"
+msgid_plural "%1 Destinations"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/destination/DestinationsPage.qml
+msgid "%2 · %1 backup"
+msgid_plural "%2 · %1 backups"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/destination/DestinationsPage.qml
+msgid "Add Destination…"
+msgstr ""
+
+#: gui/src/destination/DestinationsPage.qml
+msgid "No destinations yet"
+msgstr ""
+
+#: gui/src/destination/DestinationsPage.qml
+msgid ""
+"Store encrypted backups on an external drive or USB stick, or in a folder on "
+"another disk. You can also use a NAS or server via SSH, a REST server, cloud "
+"storage, or cloud services via rclone."
+msgstr ""
+
+#: gui/src/destination/ForeignCleanupDialog.qml
+msgid ""
+"%1 snapshot will be permanently deleted from this destination. Deleted "
+"snapshots cannot be restored."
+msgid_plural ""
+"%1 snapshots will be permanently deleted from this destination. Deleted "
+"snapshots cannot be restored."
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/destination/ForeignCleanupDialog.qml
+msgid "%1 snapshot · %2 (%3)"
+msgid_plural "%1 snapshots · %2 (%3)"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/destination/ForeignCleanupDialog.qml
+msgid "Calculating cleanup preview…"
+msgstr ""
+
+#: gui/src/destination/ForeignCleanupDialog.qml
+msgid "Clean up foreign snapshots"
+msgstr ""
+
+#: gui/src/destination/ForeignCleanupDialog.qml
+msgid "Cleanup failed"
+msgstr ""
+
+#: gui/src/destination/ForeignCleanupDialog.qml
+msgid "Delete Foreign Snapshots"
+msgstr ""
+
+#: gui/src/destination/ForeignCleanupDialog.qml
+msgid "Estimated freed space: %1"
+msgstr ""
+
+#: gui/src/destination/ForeignCleanupDialog.qml
+msgid "Foreign snapshot cleanup started"
+msgstr ""
+
+#: gui/src/destination/ForeignCleanupDialog.qml
+msgid "Loading foreign snapshots…"
+msgstr ""
+
+#: gui/src/destination/ForeignCleanupDialog.qml
+msgid ""
+"No foreign backups or orphaned metadata snapshots were found on this "
+"destination."
+msgstr ""
+
+#: gui/src/destination/ForeignCleanupDialog.qml
+msgid "Orphaned metadata of %1 (adopted by %2)"
+msgstr ""
+
+#: gui/src/destination/ForeignCleanupDialog.qml
+msgid "Preview"
+msgstr ""
+
+#: gui/src/destination/ForeignCleanupDialog.qml
+msgid "Preview failed"
+msgstr ""
+
+#: gui/src/destination/ForeignCleanupDialog.qml
+msgid ""
+"Select the foreign backups or orphaned metadata snapshots to remove "
+"permanently from this destination:"
+msgstr ""
+
+#: gui/src/destination/ForeignCleanupDialog.qml
+msgid "unknown computer"
+msgstr ""
+
+#: gui/src/destination/ForeignCleanupDialog.qml
+msgid "• %1 snapshot · %2 (%3)"
+msgid_plural "• %1 snapshots · %2 (%3)"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/destination/ForeignCleanupDialog.qml
+msgid "• Orphaned metadata of %1 (adopted by %2)"
+msgstr ""
+
+#: gui/src/destination/HostKeyReplaceDialog.qml
+msgid "Accept New Key"
+msgstr ""
+
+#: gui/src/destination/HostKeyReplaceDialog.qml
+msgid "Accept the Server’s New Key?"
+msgstr ""
+
+#: gui/src/destination/HostKeyReplaceDialog.qml
+msgid ""
+"Kestic replaces only the stored key of this server, and only in its own "
+"known_hosts file."
+msgstr ""
+
+#: gui/src/destination/HostKeyReplaceDialog.qml
+msgid "New fingerprint:"
+msgstr ""
+
+#: gui/src/destination/HostKeyReplaceDialog.qml
+msgid "New key:"
+msgstr ""
+
+#: gui/src/destination/HostKeyReplaceDialog.qml
+msgid ""
+"Only confirm if you know why the key changed. Otherwise ask the operator of "
+"the server."
+msgstr ""
+
+#: gui/src/destination/HostKeyReplaceDialog.qml
+msgid "Stored fingerprint:"
+msgstr ""
+
+#: gui/src/destination/HostKeyReplaceDialog.qml
+msgid "Stored key:"
+msgstr ""
+
+#: gui/src/destination/KitOutcomeMessage.qml
+msgid ""
+"The destination is saved, but the recovery kit is not active: the kit shown "
+"does not open the backups. Create a new kit on the destination’s recovery "
+"kit page."
+msgstr ""
+
+#: gui/src/destination/KitOutcomeMessage.qml
+msgid ""
+"The destination is saved, but the recovery kit is possibly not active: "
+"Kestic could not check it. Do not rely on the kit shown; create a new kit on "
+"the destination’s recovery kit page."
+msgstr ""
+
+#: gui/src/destination/OldDailyKeyDialog.qml
+msgid ""
+"Every computer and every script using this password will no longer have "
+"access."
+msgstr ""
+
+#: gui/src/destination/OldDailyKeyDialog.qml
+msgid "Remove Old Backup Password?"
+msgstr ""
+
+#: gui/src/destination/OldDailyKeyDialog.qml
+msgid "Removing old key…"
+msgstr ""
+
+#: gui/src/destination/OldDailyKeyDialog.qml
+msgid "Repository keys:"
+msgstr ""
+
+#: gui/src/destination/OldDailyKeyDialog.qml
+msgid "old key"
+msgstr ""
+
+#: gui/src/destination/OldDailyKeyDialog.qml
+msgid "recovery"
+msgstr ""
+
+#: gui/src/destination/OldDailyKeyDialog.qml
+msgid "this computer"
+msgstr ""
+
+#: gui/src/destination/RecoveryKitPage.qml
+msgid "Activate Kit"
+msgstr ""
+
+#: gui/src/destination/RecoveryKitPage.qml
+msgid "Activating new recovery kit…"
+msgstr ""
+
+#: gui/src/destination/RecoveryKitPage.qml
+msgid "Activating recovery kit…"
+msgstr ""
+
+#: gui/src/destination/RecoveryKitPage.qml
+msgid ""
+"An earlier kit with Key ID %1 still opens the backups of this destination. "
+"The current kit stays valid."
+msgstr ""
+
+#: gui/src/destination/RecoveryKitPage.qml
+msgid "Creates a new kit; the previous one becomes invalid afterwards."
+msgstr ""
+
+#: gui/src/destination/RecoveryKitPage.qml
+msgid "First invalidate the earlier kit."
+msgstr ""
+
+#: gui/src/destination/RecoveryKitPage.qml
+msgid "Invalidate Earlier Kit"
+msgstr ""
+
+#: gui/src/destination/RecoveryKitPage.qml
+msgid "Invalidate Earlier Kit Now?"
+msgstr ""
+
+#: gui/src/destination/RecoveryKitPage.qml
+msgid "Invalidate Earlier Kit Now…"
+msgstr ""
+
+#: gui/src/destination/RecoveryKitPage.qml
+msgid "Invalidating earlier kit…"
+msgstr ""
+
+#: gui/src/destination/RecoveryKitPage.qml
+msgid ""
+"Kestic could not check whether the kit is active. Do not rely on it; create "
+"a new kit once the destination is reachable."
+msgstr ""
+
+#: gui/src/destination/RecoveryKitPage.qml
+msgid ""
+"Kestic could not check whether the new kit is active. Do not rely on it; the "
+"previous kit may still be valid."
+msgstr ""
+
+#: gui/src/destination/RecoveryKitPage.qml
+msgid "Kit present · Key ID %1"
+msgstr ""
+
+#: gui/src/destination/RecoveryKitPage.qml
+msgid "Kit present · created on %1 · Key ID %2"
+msgstr ""
+
+#: gui/src/destination/RecoveryKitPage.qml
+msgid "No Recovery Kit"
+msgstr ""
+
+#: gui/src/destination/RecoveryKitPage.qml
+msgid "Once the new kit is active, the previous kit stops working."
+msgstr ""
+
+#: gui/src/destination/RecoveryKitPage.qml
+msgid "Renew Kit"
+msgstr ""
+
+#: gui/src/destination/RecoveryKitPage.qml
+msgid "Renew Kit?"
+msgstr ""
+
+#: gui/src/destination/RecoveryKitPage.qml
+msgid "Renew Kit…"
+msgstr ""
+
+#: gui/src/destination/RecoveryKitPage.qml
+msgid "The earlier kit no longer opens the backups."
+msgstr ""
+
+#: gui/src/destination/RecoveryKitPage.qml
+msgid ""
+"The kit holds a second passphrase for the backups of this destination. With "
+"it, the backups can be read without this computer and without the everyday "
+"password, also with restic alone."
+msgstr ""
+
+#: gui/src/destination/RecoveryKitPage.qml
+msgid "The kit is not active and does not open the backups. Create a new kit."
+msgstr ""
+
+#: gui/src/destination/RecoveryKitPage.qml
+msgid ""
+"The kit with Key ID %1 will no longer open the backups of this destination. "
+"The current kit stays valid."
+msgstr ""
+
+#: gui/src/destination/RecoveryKitPage.qml
+msgid ""
+"The new kit is active. The previous kit could not be invalidated yet and "
+"still opens the backups. After “Close”, invalidate it with “Invalidate "
+"Earlier Kit Now…”."
+msgstr ""
+
+#: gui/src/destination/RecoveryKitPage.qml
+msgid ""
+"The new kit is not active and does not open the backups. The previous kit "
+"stays valid."
+msgstr ""
+
+#: gui/src/destination/RecoveryKitPage.qml
+msgid "The previous recovery kit becomes invalid."
+msgstr ""
+
+#: gui/src/destination/RecoveryKitPage.qml
+msgid "The recovery kit is active."
+msgstr ""
+
+#: gui/src/destination/RecoveryKitPage.qml
+msgid ""
+"With the kit, the data can also be read without this computer and without "
+"the everyday password. Kestic does not keep the kit passphrase."
+msgstr ""
+
+#: gui/src/destination/RecoveryKitSheet.qml
+msgid "Recovery kit"
+msgstr ""
+
+#: gui/src/destination/RecoveryKitSheet.qml
+msgid "Recovery kit saved."
+msgstr ""
+
+#: gui/src/destination/RecoveryKitSheet.qml
+msgid "Recovery kit stored safely"
+msgstr ""
+
+#: gui/src/destination/RecoveryKitSheet.qml
+msgid "Save Recovery Kit"
+msgstr ""
+
+#: gui/src/destination/RecoveryKitSheet.qml
+msgid "Save to Removable Media…"
+msgstr ""
+
+#: gui/src/destination/RecoveryKitSheet.qml
+msgid ""
+"Without this computer, or if the password is lost, only the kit gets you to "
+"your data."
+msgstr ""
+
+#: gui/src/destination/RemovableMediaKitDialog.qml
+msgid ""
+"Choose a mounted removable drive. The kit is written as a private file and "
+"verified afterwards."
+msgstr ""
+
+#: gui/src/destination/RemovableMediaKitDialog.qml
+msgid "Save Here"
+msgstr ""
+
+#: gui/src/destination/RemovableMediaKitDialog.qml
+msgid "Save to Removable Media"
+msgstr ""
+
+#: gui/src/destination/RemoveDestinationDialog.qml
+msgid "Destination removed"
+msgstr ""
+
+#: gui/src/destination/RemoveDestinationDialog.qml
+msgid "Remove Destination"
+msgstr ""
+
+#: gui/src/destination/RemoveDestinationDialog.qml
+msgid "Snapshots on this destination stay as they are."
+msgstr ""
+
+#: gui/src/destination/UpdatePasswordDialog.qml
+msgid ""
+"The saved password for ‘%1’ does not match. Here you only change the saved "
+"password, not the password of the destination."
+msgstr ""
+
+#: gui/src/destination/UpdatePasswordDialog.qml
+msgid "Update Saved Password"
+msgstr ""
+
+#: gui/src/destination/UpdatePasswordDialog.qml
+msgid "Verify and Save"
+msgstr ""
+
+#: gui/src/destination/destination_input.rs
+msgid "Enter a name for every variable."
+msgstr ""
+
+#: gui/src/destination/destination_input.rs
+msgid "Enter the address of the storage after the scheme."
+msgstr ""
+
+#: gui/src/destination/destination_input.rs
+msgid "The address after the scheme must not start with ‘-’."
+msgstr ""
+
+#: gui/src/destination/destination_input.rs
+msgid "The value of ‘%1’ contains a character that cannot be passed on."
+msgstr ""
+
+#: gui/src/destination/destination_input.rs
+msgid "The variable ‘%1’ is given twice."
+msgstr ""
+
+#: gui/src/destination/destinations_model.rs
+msgid "Local Folder"
+msgstr ""
+
+#: gui/src/overview/OverviewPage.qml
+msgid "%1 → %2"
+msgstr ""
+
+#: gui/src/overview/OverviewPage.qml
+msgid "Back Up All Now"
+msgstr ""
+
+#: gui/src/overview/OverviewPage.qml
+msgid "Back Up Now: %1"
+msgstr ""
+
+#: gui/src/overview/OverviewPage.qml
+msgid "Cancel backup %1"
+msgstr ""
+
+#: gui/src/overview/OverviewPage.qml
+msgid "Check Connection: %1"
+msgstr ""
+
+#: gui/src/overview/OverviewPage.qml
+msgid "Connect Existing Backup"
+msgstr ""
+
+#: gui/src/overview/OverviewPage.qml
+msgid "Connect Existing Backup…"
+msgstr ""
+
+#: gui/src/overview/OverviewPage.qml
+msgid "For the destination ‘%1’ there is no recovery kit."
+msgstr ""
+
+#: gui/src/overview/OverviewPage.qml
+msgid ""
+"Kestic encrypts your files and backs them up regularly to a drive, a server, "
+"or the cloud."
+msgstr ""
+
+#: gui/src/overview/OverviewPage.qml
+msgid "Later"
+msgstr ""
+
+#: gui/src/overview/OverviewPage.qml
+msgid "More actions for %1"
+msgstr ""
+
+#: gui/src/overview/OverviewPage.qml
+msgid "Restore Files"
+msgstr ""
+
+#: gui/src/overview/OverviewPage.qml
+msgid "Start all available backups"
+msgstr ""
+
+#: gui/src/overview/OverviewPage.qml
+msgid "Take Backups Over…"
+msgstr ""
+
+#: gui/src/overview/OverviewPage.qml
+msgid "Temporarily pause scheduled backups"
+msgstr ""
+
+#: gui/src/overview/OverviewPage.qml
+msgid "Update Saved Password for %1"
+msgstr ""
+
+#: gui/src/overview/OverviewPage.qml
+msgid "Welcome to Kestic"
+msgstr ""
+
+#: gui/src/overview/OverviewPage.qml
+msgid "Without the kit, the data cannot be read if the password is lost."
+msgstr ""
+
+#: gui/src/overview/announcements.rs
+msgid "%1: Backup could not be started: %2"
+msgstr ""
+
+#: gui/src/overview/announcements.rs
+msgid "%1: Backup failed: %2"
+msgstr ""
+
+#: gui/src/overview/announcements.rs
+msgid "%1: Backup finished: %2"
+msgstr ""
+
+#: gui/src/overview/announcements.rs
+msgid "%1: Backup started"
+msgstr ""
+
+#: gui/src/overview/announcements.rs
+msgid "%1: Maintenance finished: %2"
+msgstr ""
+
+#: gui/src/overview/announcements.rs
+msgid "%1: Maintenance started"
+msgstr ""
+
+#: gui/src/overview/overall_text.rs
+msgid "All data backed up · last %1"
+msgstr ""
+
+#: gui/src/overview/overall_text.rs
+msgid "Only %2 of %1 backup can start now."
+msgid_plural "Only %2 of %1 backups can start now."
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/restore/ActiveMountBanner.qml
+msgid "Mounted read-only: %1 (%2)"
+msgstr ""
+
+#: gui/src/restore/ActiveMountBanner.qml
+msgid "Unmount"
+msgstr ""
+
+#: gui/src/restore/DeleteSnapshotsDialog.qml
+msgid "1 snapshot will be permanently deleted from %2. This cannot be undone."
+msgid_plural ""
+"%1 snapshots will be permanently deleted from %2. This cannot be undone."
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/restore/DeleteSnapshotsDialog.qml
+msgid "Calculating space to be freed…"
+msgstr ""
+
+#: gui/src/restore/DeleteSnapshotsDialog.qml
+msgid "Delete Permanently"
+msgstr ""
+
+#: gui/src/restore/DeleteSnapshotsDialog.qml
+msgid "Delete Snapshots"
+msgstr ""
+
+#: gui/src/restore/DeleteSnapshotsDialog.qml
+msgid "Estimated space freed: %1"
+msgstr ""
+
+#: gui/src/restore/DeleteSnapshotsDialog.qml
+msgid "Estimated space freed: unknown"
+msgstr ""
+
+#: gui/src/restore/DeleteSnapshotsDialog.qml
+msgid "Failed to delete snapshots."
+msgstr ""
+
+#: gui/src/restore/DeleteSnapshotsDialog.qml
+msgid "Failed to load delete preview."
+msgstr ""
+
+#: gui/src/restore/DeleteSnapshotsDialog.qml
+msgid "Failed to start delete preview."
+msgstr ""
+
+#: gui/src/restore/DeleteSnapshotsDialog.qml
+msgid "This deletes all remaining snapshots of: %1."
+msgstr ""
+
+#: gui/src/restore/RestoreBrowsePage.qml
+msgid "Filter files"
+msgstr ""
+
+#: gui/src/restore/RestoreBrowsePage.qml
+msgid "ID %1"
+msgstr ""
+
+#: gui/src/restore/RestoreBrowsePage.qml
+msgid "ID %1 · Tags %2"
+msgstr ""
+
+#: gui/src/restore/RestoreBrowsePage.qml
+msgid "Mark %1 for restore"
+msgstr ""
+
+#: gui/src/restore/RestoreBrowsePage.qml
+msgid "Marked for restore"
+msgstr ""
+
+#: gui/src/restore/RestoreBrowsePage.qml
+msgid "Modified"
+msgstr ""
+
+#: gui/src/restore/RestoreBrowsePage.qml
+msgid "Restore All…"
+msgstr ""
+
+#: gui/src/restore/RestoreBrowsePage.qml
+msgid "Restore Selection…"
+msgstr ""
+
+#: gui/src/restore/RestoreBrowsePage.qml
+msgid "Select All"
+msgstr ""
+
+#: gui/src/restore/RestoreBrowsePage.qml
+msgid "Select files or folders first"
+msgstr ""
+
+#: gui/src/restore/RestoreBrowsePage.qml
+msgid "Selection"
+msgstr ""
+
+#: gui/src/restore/RestoreBrowsePage.qml
+msgid "Show Selection"
+msgstr ""
+
+#: gui/src/restore/RestoreBrowsePage.qml
+msgid "This folder is empty in the snapshot."
+msgstr ""
+
+#: gui/src/restore/RestoreBrowsePage.qml
+msgid "This folder is not in the snapshot."
+msgstr ""
+
+#: gui/src/restore/RestoreBrowsePage.qml
+msgid "Top folder"
+msgstr ""
+
+#: gui/src/restore/RestoreComparePage.qml
+msgid "Change"
+msgstr ""
+
+#: gui/src/restore/RestoreComparePage.qml
+msgid "Compare"
+msgstr ""
+
+#: gui/src/restore/RestoreComparePage.qml
+msgid "Comparing…"
+msgstr ""
+
+#: gui/src/restore/RestoreComparePage.qml
+msgid "Comparison cancelled"
+msgstr ""
+
+#: gui/src/restore/RestoreComparePage.qml
+msgid "Filter changes"
+msgstr ""
+
+#: gui/src/restore/RestoreComparePage.qml
+msgid "From %1 to %2"
+msgstr ""
+
+#: gui/src/restore/RestoreComparePage.qml
+msgid "No differences"
+msgstr ""
+
+#: gui/src/restore/RestoreComparePage.qml
+msgid "Path"
+msgstr ""
+
+#: gui/src/restore/RestoreDialog.qml
+msgid "Always"
+msgstr ""
+
+#: gui/src/restore/RestoreDialog.qml
+msgid "Checking what the restore would change…"
+msgstr ""
+
+#: gui/src/restore/RestoreDialog.qml
+msgid "Choose Folder to Restore Into"
+msgstr ""
+
+#: gui/src/restore/RestoreDialog.qml
+msgid "Everything is restored into this folder; nothing is overwritten."
+msgstr ""
+
+#: gui/src/restore/RestoreDialog.qml
+msgid "Existing files:"
+msgstr ""
+
+#: gui/src/restore/RestoreDialog.qml
+msgid "Filter preview"
+msgstr ""
+
+#: gui/src/restore/RestoreDialog.qml
+msgid "Hide the list of files"
+msgstr ""
+
+#: gui/src/restore/RestoreDialog.qml
+msgid "If changed"
+msgstr ""
+
+#: gui/src/restore/RestoreDialog.qml
+msgid "If older"
+msgstr ""
+
+#: gui/src/restore/RestoreDialog.qml
+msgid "Into a New Folder"
+msgstr ""
+
+#: gui/src/restore/RestoreDialog.qml
+msgid "Into a folder"
+msgstr ""
+
+#: gui/src/restore/RestoreDialog.qml
+msgid "Into a new folder"
+msgstr ""
+
+#: gui/src/restore/RestoreDialog.qml
+msgid "List"
+msgstr ""
+
+#: gui/src/restore/RestoreDialog.qml
+msgid ""
+"Network folders such as smb:// cannot be chosen directly. Mount the folder "
+"first or choose a local folder."
+msgstr ""
+
+#: gui/src/restore/RestoreDialog.qml
+msgid "Never overwrite"
+msgstr ""
+
+#: gui/src/restore/RestoreDialog.qml
+msgid "Overwrite and Restore"
+msgstr ""
+
+#: gui/src/restore/RestoreDialog.qml
+msgid "Restore Folder"
+msgstr ""
+
+#: gui/src/restore/RestoreDialog.qml
+msgid "Restore Now"
+msgstr ""
+
+#: gui/src/restore/RestoreDialog.qml
+msgid "Show the list of files"
+msgstr ""
+
+#: gui/src/restore/RestoreDialog.qml
+msgid "To the original location"
+msgstr ""
+
+#: gui/src/restore/RestoreDialog.qml
+msgid "Where to:"
+msgstr ""
+
+#: gui/src/restore/RestorePage.qml
+msgid "Other snapshots"
+msgstr ""
+
+#: gui/src/restore/RestorePage.qml
+msgid "Which backup?"
+msgstr ""
+
+#: gui/src/restore/RestorePlaceholderPage.qml
+msgid "Choose a backup on the left to browse its snapshots."
+msgstr ""
+
+#: gui/src/restore/RestorePlaceholderPage.qml
+msgid "Select a backup"
+msgstr ""
+
+#: gui/src/restore/RestoreSearchPage.qml
+msgid "Filter results"
+msgstr ""
+
+#: gui/src/restore/RestoreSearchPage.qml
+msgid "Restore %1…"
+msgstr ""
+
+#: gui/src/restore/RestoreSearchPage.qml
+msgid "Search"
+msgstr ""
+
+#: gui/src/restore/RestoreSearchPage.qml
+msgid "Search cancelled"
+msgstr ""
+
+#: gui/src/restore/RestoreSearchPage.qml
+msgid "Search for ‘%1’"
+msgstr ""
+
+#: gui/src/restore/RestoreSearchPage.qml
+msgid "Searching…"
+msgstr ""
+
+#: gui/src/restore/RestoreSearchPage.qml
+msgid "Show"
+msgstr ""
+
+#: gui/src/restore/RestoreSearchPage.qml
+msgid "Show %1"
+msgstr ""
+
+#: gui/src/restore/RestoreSearchPage.qml
+msgid ""
+"To find a deleted file, search for part of its name or for its folder. The "
+"newest snapshot comes first: its hit is the last version that was backed up."
+msgstr ""
+
+#: gui/src/restore/RestoreSnapshotsPage.qml
+msgid "%1 of 2 chosen"
+msgstr ""
+
+#: gui/src/restore/RestoreSnapshotsPage.qml
+msgid "1 snapshot chosen"
+msgid_plural "%1 snapshots chosen"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/restore/RestoreSnapshotsPage.qml
+msgid "Browse"
+msgstr ""
+
+#: gui/src/restore/RestoreSnapshotsPage.qml
+msgid "Choose %1 to compare"
+msgstr ""
+
+#: gui/src/restore/RestoreSnapshotsPage.qml
+msgid "Choose %1 to delete"
+msgstr ""
+
+#: gui/src/restore/RestoreSnapshotsPage.qml
+msgid "Chosen to compare"
+msgstr ""
+
+#: gui/src/restore/RestoreSnapshotsPage.qml
+msgid "Compare with Previous"
+msgstr ""
+
+#: gui/src/restore/RestoreSnapshotsPage.qml
+msgid "Compare…"
+msgstr ""
+
+#: gui/src/restore/RestoreSnapshotsPage.qml
+msgid "Copy Snapshot ID"
+msgstr ""
+
+#: gui/src/restore/RestoreSnapshotsPage.qml
+msgid "Delete Snapshot…"
+msgstr ""
+
+#: gui/src/restore/RestoreSnapshotsPage.qml
+msgid "Delete…"
+msgstr ""
+
+#: gui/src/restore/RestoreSnapshotsPage.qml
+msgid "No orphaned backups"
+msgstr ""
+
+#: gui/src/restore/RestoreSnapshotsPage.qml
+msgid "No unassigned snapshots"
+msgstr ""
+
+#: gui/src/restore/RestoreSnapshotsPage.qml
+msgid "Search in the snapshots of this backup"
+msgstr ""
+
+#: gui/src/restore/RestoreSnapshotsPage.qml
+msgid "Show Differences"
+msgstr ""
+
+#: gui/src/restore/RestoreSnapshotsPage.qml
+msgid "Snapshot ID copied to clipboard"
+msgstr ""
+
+#: gui/src/restore/restore_groups_model.rs
+msgid "%1 backup with description"
+msgid_plural "%1 backups with description"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/restore/restore_groups_model.rs
+msgid "%1 backup without description"
+msgid_plural "%1 backups without description"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/restore/restore_groups_model.rs
+msgid "%1 snapshot from computer ‘%2’"
+msgid_plural "%1 snapshots from computer ‘%2’"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/restore/restore_groups_model.rs
+msgid "%1 snapshot without a unique Kestic tag"
+msgid_plural "%1 snapshots without a unique Kestic tag"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/restore/restore_groups_model.rs
+msgid "Backup without a readable description"
+msgstr ""
+
+#: gui/src/restore/restore_groups_model.rs
+msgid "Backups not configured here"
+msgstr ""
+
+#: gui/src/restore/restore_groups_model.rs
+msgid "Backups of other computers that you can take over"
+msgstr ""
+
+#: gui/src/restore/restore_groups_model.rs
+msgid "Kestic snapshots of a backup that no longer exists anywhere"
+msgstr ""
+
+#: gui/src/restore/restore_groups_model.rs
+msgid "Orphaned"
+msgstr ""
+
+#: gui/src/restore/restore_groups_model.rs
+msgid "Snapshots without a unique Kestic tag, e.g. from a script"
+msgstr ""
+
+#: gui/src/restore/restore_groups_model.rs
+msgid "Unassigned"
+msgstr ""
+
+#: gui/src/restore/restore_preview_model.rs
+msgid "%1 existing file will be overwritten"
+msgid_plural "%1 existing files will be overwritten"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/restore/restore_preview_model.rs
+msgid "%1 existing file will not be overwritten"
+msgid_plural "%1 existing files will not be overwritten"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/restore/restore_preview_model.rs
+msgid "%1 file new"
+msgid_plural "%1 files new"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/restore/restore_preview_model.rs
+msgid "%1 file restored to %2"
+msgid_plural "%1 files restored to %2"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/restore/restore_preview_model.rs
+msgid "%1 file unchanged"
+msgid_plural "%1 files unchanged"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/restore/restore_preview_model.rs
+msgid "%1/s"
+msgstr ""
+
+#: gui/src/restore/restore_preview_model.rs
+msgid ""
+"Another file system is mounted at ‘%1’. The restore will also write there."
+msgstr ""
+
+#: gui/src/restore/restore_preview_model.rs
+msgid "Existing files will be overwritten. This cannot be undone."
+msgstr ""
+
+#: gui/src/restore/restore_preview_model.rs
+msgid "Original: %1 (%2 → %3)"
+msgstr ""
+
+#: gui/src/restore/restore_preview_model.rs
+msgid "Restore %1 Item"
+msgid_plural "Restore %1 Items"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/restore/restore_preview_model.rs
+msgid "Restore Snapshot"
+msgstr ""
+
+#: gui/src/restore/restore_preview_model.rs
+msgid "Restore cancelled"
+msgstr ""
+
+#: gui/src/restore/restore_preview_model.rs
+msgid "Restore failed"
+msgstr ""
+
+#: gui/src/restore/restore_preview_model.rs
+msgid "Restoring files…"
+msgstr ""
+
+#: gui/src/restore/restore_preview_model.rs
+msgid ""
+"The original location cannot be used for this selection; choose a folder."
+msgstr ""
+
+#: gui/src/restore/restore_preview_model.rs
+msgid ""
+"Too many entries are selected for one restore. Restore their folder ‘%1’ "
+"instead."
+msgstr ""
+
+#: gui/src/restore/restore_preview_model.rs
+msgid ""
+"‘%1’ cannot be restored on its own: its name contains characters that are "
+"not valid UTF-8. Restore its folder ‘%2’ instead."
+msgstr ""
+
+#: gui/src/restore/restore_snapshots_model.rs
+msgid "%1 new"
+msgstr ""
+
+#: gui/src/restore/restore_snapshots_model.rs
+msgid "Backup on ‘%1’"
+msgstr ""
+
+#: gui/src/restore/restore_snapshots_model.rs
+msgid "Backup without description on ‘%1’"
+msgstr ""
+
+#: gui/src/restore/restore_snapshots_model.rs
+msgid "Earlier"
+msgstr ""
+
+#: gui/src/restore/restore_snapshots_model.rs
+msgid "Not managed by Kestic"
+msgstr ""
+
+#: gui/src/restore/restore_snapshots_model.rs
+msgid "Size unknown"
+msgstr ""
+
+#: gui/src/restore/restore_snapshots_model.rs
+msgid "Tag %1"
+msgstr ""
+
+#: gui/src/restore/restore_snapshots_model.rs
+msgid "This Week"
+msgstr ""
+
+#: gui/src/restore/restore_snapshots_model.rs
+msgid "Unassigned on ‘%1’"
+msgstr ""
+
+#: gui/src/restore/restore_snapshots_model.rs
+msgid "latest %1"
+msgstr ""
+
+#: gui/src/restore/restore_snapshots_model.rs
+msgid "latest %1 from %2"
+msgstr ""
+
+#: gui/src/restore/restore_snapshots_model.rs
+msgid "‘%1’: %2"
+msgstr ""
+
+#: gui/src/restore/snapshot_browse_model.rs
+msgid "%1 item selected"
+msgid_plural "%1 items selected"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/restore/snapshot_browse_model.rs
+msgid "%1 item selected (%2 here, %3 in other folders)"
+msgid_plural "%1 items selected (%2 here, %3 in other folders)"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/restore/snapshot_browse_model.rs
+msgid "%1 item selected (%2 here, %3 in ‘%4’)"
+msgid_plural "%1 items selected (%2 here, %3 in ‘%4’)"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/restore/snapshot_diff_model.rs
+msgid "%1 change"
+msgid_plural "%1 changes"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/restore/snapshot_diff_model.rs
+msgid "Changed"
+msgstr ""
+
+#: gui/src/restore/snapshot_diff_model.rs
+msgid "Content changed, metadata unchanged"
+msgstr ""
+
+#: gui/src/restore/snapshot_diff_model.rs
+msgid "Type changed"
+msgstr ""
+
+#: gui/src/restore/snapshot_query.rs
+msgid "%1 entry"
+msgid_plural "%1 entries"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/restore/snapshot_query.rs
+msgid "%1 of %2"
+msgstr ""
+
+#: gui/src/restore/snapshot_query.rs
+msgid "Too many entries to show (%1). Choose a subfolder or narrow the search."
+msgstr ""
+
+#: gui/src/restore/snapshot_search_model.rs
+msgid "%1 hit for ‘%2’"
+msgid_plural "%1 hits for ‘%2’"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/restore/snapshot_search_model.rs
+msgid "No hits for ‘%1’"
+msgstr ""
+
+#: gui/src/restore/snapshot_search_model.rs
+msgid "in %1 snapshot"
+msgid_plural "in %1 snapshots"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/run/HistoryPage.qml
+msgid "Completed, failed, and active backup runs appear here."
+msgstr ""
+
+#: gui/src/run/HistoryPage.qml
+msgid "Filter history by backup"
+msgstr ""
+
+#: gui/src/run/HistoryPage.qml
+msgid "Filter runs"
+msgstr ""
+
+#: gui/src/run/HistoryPage.qml
+msgid "Filter runs with issues"
+msgstr ""
+
+#: gui/src/run/HistoryPage.qml
+msgid "Issues"
+msgstr ""
+
+#: gui/src/run/HistoryPage.qml
+msgid "No matching runs"
+msgstr ""
+
+#: gui/src/run/HistoryPage.qml
+msgid "Reset Filter"
+msgstr ""
+
+#: gui/src/run/HistoryPage.qml
+msgid "Search history…"
+msgstr ""
+
+#: gui/src/run/RunDetailPage.qml
+msgid "Add %1 to exclude rules"
+msgstr ""
+
+#: gui/src/run/RunDetailPage.qml
+msgid "Add and Save"
+msgstr ""
+
+#: gui/src/run/RunDetailPage.qml
+msgid "Add to Exclude Rules?"
+msgstr ""
+
+#: gui/src/run/RunDetailPage.qml
+msgid "Blobs"
+msgstr ""
+
+#: gui/src/run/RunDetailPage.qml
+msgid "Commands"
+msgstr ""
+
+#: gui/src/run/RunDetailPage.qml
+msgid "Copy Log"
+msgstr ""
+
+#: gui/src/run/RunDetailPage.qml
+msgid "Copy command"
+msgstr ""
+
+#: gui/src/run/RunDetailPage.qml
+msgid "Errors only"
+msgstr ""
+
+#: gui/src/run/RunDetailPage.qml
+msgid "Filter log lines"
+msgstr ""
+
+#: gui/src/run/RunDetailPage.qml
+msgid "Filter log lines…"
+msgstr ""
+
+#: gui/src/run/RunDetailPage.qml
+msgid "Filter log severity"
+msgstr ""
+
+#: gui/src/run/RunDetailPage.qml
+msgid "Log"
+msgstr ""
+
+#: gui/src/run/RunDetailPage.qml
+msgid "Log copied to clipboard"
+msgstr ""
+
+#: gui/src/run/RunDetailPage.qml
+msgid ""
+"New rule (%1): %2\n"
+"\n"
+"From the next backup on, this path is no longer backed up. Existing "
+"snapshots do not change."
+msgstr ""
+
+#: gui/src/run/RunDetailPage.qml
+msgid "No commands recorded for this run"
+msgstr ""
+
+#: gui/src/run/RunDetailPage.qml
+msgid "No log available for this run"
+msgstr ""
+
+#: gui/src/run/RunDetailPage.qml
+msgid "Open Log File"
+msgstr ""
+
+#: gui/src/run/RunDetailPage.qml
+msgid "Result"
+msgstr ""
+
+#: gui/src/run/RunDetailPage.qml
+msgid "Run Details"
+msgstr ""
+
+#: gui/src/run/RunDetailPage.qml
+msgid "Unreadable Files"
+msgstr ""
+
+#: gui/src/run/RunDetailPage.qml
+msgid "Warnings only"
+msgstr ""
+
+#: gui/src/run/RunDetailPage.qml
+msgid "expert file rule"
+msgstr ""
+
+#: gui/src/run/RunDetailPage.qml
+msgid "folder rule"
+msgstr ""
+
+#: gui/src/run/run_log_texts.rs
+msgid "Backing up: %1 · %2 of %3 files · %4 of %5"
+msgstr ""
+
+#: gui/src/run/run_log_texts.rs
+msgid "Backup finished: %1 new, %2 changed, %3 unchanged files, %4 added"
+msgstr ""
+
+#: gui/src/run/run_log_texts.rs
+msgid "Changed: %1"
+msgstr ""
+
+#: gui/src/run/run_log_texts.rs
+msgid "Clean up finished: %1 freed"
+msgstr ""
+
+#: gui/src/run/run_log_texts.rs
+msgid "Could not read %1"
+msgstr ""
+
+#: gui/src/run/run_log_texts.rs
+msgid "Deleted"
+msgstr ""
+
+#: gui/src/run/run_log_texts.rs
+msgid "Deleted: %1"
+msgstr ""
+
+#: gui/src/run/run_log_texts.rs
+msgid "Error"
+msgstr ""
+
+#: gui/src/run/run_log_texts.rs
+msgid "Finished looking for files: %1 files, %2"
+msgstr ""
+
+#: gui/src/run/run_log_texts.rs
+msgid "Info"
+msgstr ""
+
+#: gui/src/run/run_log_texts.rs
+msgid "Locks listed: %1 lock"
+msgid_plural "Locks listed: %1 locks"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/run/run_log_texts.rs
+msgid "Looking for files: %1 files, %2"
+msgstr ""
+
+#: gui/src/run/run_log_texts.rs
+msgid "New: %1"
+msgstr ""
+
+#: gui/src/run/run_log_texts.rs
+msgid "Remaining"
+msgstr ""
+
+#: gui/src/run/run_log_texts.rs
+msgid "Repacked"
+msgstr ""
+
+#: gui/src/run/run_log_texts.rs
+msgid "Restore finished: %1 of %2 files, %3"
+msgstr ""
+
+#: gui/src/run/run_log_texts.rs
+msgid "Restored: %1"
+msgstr ""
+
+#: gui/src/run/run_log_texts.rs
+msgid "Restoring: %1 · %2 of %3 files · %4 of %5"
+msgstr ""
+
+#: gui/src/run/run_log_texts.rs
+msgid "Retention plan: keep %2, remove %1 snapshot"
+msgid_plural "Retention plan: keep %2, remove %1 snapshots"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/run/run_log_texts.rs
+msgid "Snapshot %1"
+msgstr ""
+
+#: gui/src/run/run_log_texts.rs
+msgid "Snapshots listed: %1 snapshot"
+msgid_plural "Snapshots listed: %1 snapshots"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/run/run_log_texts.rs
+msgid "Summary: %1"
+msgstr ""
+
+#: gui/src/run/run_log_texts.rs
+msgid "Total freed"
+msgstr ""
+
+#: gui/src/run/run_log_texts.rs
+msgid "Unchanged: %1"
+msgstr ""
+
+#: gui/src/run/run_log_texts.rs
+msgid "Unused after clean up"
+msgstr ""
+
+#: gui/src/run/run_log_texts.rs
+msgid "Updated: %1"
+msgstr ""
+
+#: gui/src/run/run_log_texts.rs
+msgid "Verify finished: %1 error found"
+msgid_plural "Verify finished: %1 errors found"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/run/run_log_texts.rs
+msgid "Verify finished: no errors found"
+msgstr ""
+
+#: gui/src/run/run_log_texts.rs
+msgid "restic ended with exit code %1: %2"
+msgstr ""
+
+#: gui/src/run/run_log_texts.rs
+msgid "restic ended: %1"
+msgstr ""
+
+#: gui/src/run/run_log_texts.rs
+msgid "restic message %1: %2"
+msgstr ""
+
+#: gui/src/run/run_log_texts.rs
+msgid "restic output: %1"
+msgstr ""
+
+#: gui/src/run/run_log_texts.rs
+msgid "restic output: %1 entry"
+msgid_plural "restic output: %1 entries"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/run/run_log_texts.rs
+msgid "restic output: empty list"
+msgstr ""
+
+#: gui/src/run/run_texts.rs
+msgid "%1 file not overwritten"
+msgid_plural "%1 files not overwritten"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/run/run_texts.rs
+msgid "%1 file overwritten"
+msgid_plural "%1 files overwritten"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/run/run_texts.rs
+msgid "%1 new file"
+msgid_plural "%1 new files"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/run/run_texts.rs
+msgid "%1 new · %2 changed · %3 unchanged · %4 processed"
+msgstr ""
+
+#: gui/src/run/run_texts.rs
+msgid "%1 restored"
+msgstr ""
+
+#: gui/src/run/run_texts.rs
+msgid "%1 snapshot removed: %2"
+msgid_plural "%1 snapshots removed: %2"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/run/run_texts.rs
+msgid "%1 · %2 added"
+msgstr ""
+
+#: gui/src/run/run_texts.rs
+msgid "%1 · %2 restored"
+msgstr ""
+
+#: gui/src/run/run_texts.rs
+msgid "%1 · Exit code %2 · %3"
+msgstr ""
+
+#: gui/src/run/run_texts.rs
+msgid "%1: snapshots removed"
+msgstr ""
+
+#: gui/src/run/run_texts.rs
+msgid "%2: %1 snapshot removed"
+msgid_plural "%2: %1 snapshots removed"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/run/run_texts.rs
+msgid "0 files restored"
+msgstr ""
+
+#: gui/src/run/run_texts.rs
+msgid "Clean up: %1 freed"
+msgstr ""
+
+#: gui/src/run/run_texts.rs
+msgid "Cleaned up"
+msgstr ""
+
+#: gui/src/run/run_texts.rs
+msgid "Cleaned up and verified"
+msgstr ""
+
+#: gui/src/run/run_texts.rs
+msgid "Description on %1"
+msgstr ""
+
+#: gui/src/run/run_texts.rs
+msgid "Maintenance on %1"
+msgstr ""
+
+#: gui/src/run/run_texts.rs
+msgid "No file statistics available for this run."
+msgstr ""
+
+#: gui/src/run/run_texts.rs
+msgid "No restore statistics recorded for this run."
+msgstr ""
+
+#: gui/src/run/run_texts.rs
+msgid "No result recorded for this maintenance run."
+msgstr ""
+
+#: gui/src/run/run_texts.rs
+msgid "No snapshots removed."
+msgstr ""
+
+#: gui/src/run/run_texts.rs
+msgid "Restore on %1"
+msgstr ""
+
+#: gui/src/run/run_texts.rs
+msgid "Run on %1"
+msgstr ""
+
+#: gui/src/run/run_texts.rs
+msgid "Snapshot created: %1"
+msgstr ""
+
+#: gui/src/run/run_texts.rs
+msgid "Verified"
+msgstr ""
+
+#: gui/src/run/run_texts.rs
+msgid "Verify: %1 error found"
+msgid_plural "Verify: %1 errors found"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/run/run_texts.rs
+msgid "Verify: no errors found"
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
+msgid ""
+"A backup that only runs manually gets a hint on its card after this many "
+"days without a backup. It never counts as overdue."
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
+msgid ""
+"A scheduled backup counts as overdue when this many scheduled runs in a row "
+"did not happen."
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
+msgid "Appearance"
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
+msgid "Apply"
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
+msgid "Autostart in System Settings"
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
+msgid "Autostart in System Settings…"
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
+msgid "Available:"
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
+msgid "Background Service"
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
+msgid "Change restic Source"
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
+msgid "Change restic Source…"
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
+msgid ""
+"Closing the window does not quit Kestic; backups keep running. To quit, use "
+"the Kestic icon in the system tray."
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
+msgid "Configure Kestic"
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
+msgid "Custom restic program path"
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
+msgid "Delete"
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
+msgid "Errors"
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
+msgid "Expert mode"
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
+msgid "Expert mode:"
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
+msgid "Failed maintenance"
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
+msgid ""
+"Kestic cannot open System Settings on this computer. Open System Settings "
+"yourself and search for ‘Autostart’."
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
+msgid ""
+"Kestic cannot open System Settings on this computer. Open System Settings "
+"yourself and search for ‘Notifications’."
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
+msgid "Manual only: hint after days"
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
+msgid "Manual only: hint after days:"
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
+msgid "Mark overdue after missed runs"
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
+msgid "Mark overdue after missed runs:"
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
+msgid "Monitoring & Notifications"
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
+msgid ""
+"Not installed yet: Apply downloads and checks the official restic release "
+"first."
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
+msgid "Not running"
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
+msgid "Notifications in System Settings"
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
+msgid "Notifications in System Settings…"
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
+msgid "Notify on backup errors"
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
+msgid "Notify on maintenance failures"
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
+msgid "Notify on warnings"
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
+msgid "Notify on:"
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
+msgid "Notify when backup is overdue"
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
+msgid "Overdue backups"
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
+msgid "Program:"
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
+msgid "Running · starts when you log in"
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
+msgid "System restic is now recent enough – switch?"
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
+msgid "The official restic release that Kestic downloaded and checked."
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
+msgid "The restic installed on the system (from PATH)."
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
+msgid "The restic managed by Kestic is no longer used."
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
+msgid "The system restic from %1 on, otherwise the restic managed by Kestic."
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
+msgid "Update Now"
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
+msgid "Update restic now"
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
+msgid "Version:"
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
+msgid "Warnings"
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
+msgid "restic"
+msgstr ""
+
+#: gui/src/settings/restic_install_view.rs
+msgid "A restic installation is already running."
+msgstr ""
+
+#: gui/src/settings/restic_install_view.rs
+msgid "restic %1 found, at least %2 required"
+msgstr ""
+
+#: gui/src/settings/restic_section_view.rs
+msgid "%1 · recommended: %2"
+msgstr ""
+
+#: gui/src/settings/restic_section_view.rs
+msgid "%1 · too old, at least %2"
+msgstr ""
+
+#: gui/src/settings/restic_section_view.rs
+msgid "Automatic (%1)"
+msgstr ""
+
+#: gui/src/settings/restic_section_view.rs
+msgid "Kestic cannot delete the restic it manages: its folder is not writable."
+msgstr ""
+
+#: gui/src/settings/restic_section_view.rs
+msgid "System %1 · Managed by Kestic %2"
+msgstr ""
+
+#: gui/src/settings/restic_section_view.rs
+msgid "The restic managed by Kestic is still in use and cannot be deleted now."
+msgstr ""
+
+#: gui/src/settings/restic_section_view.rs
+msgid "unknown version"
+msgstr ""
+
+#: gui/src/shared/EditorPage.qml
+msgid ""
+"This backup was changed elsewhere in the meantime. The current version is "
+"loaded; your change was not saved."
+msgstr ""
+
+#: gui/src/shared/EditorPage.qml
+msgid ""
+"This destination was changed elsewhere in the meantime. The current version "
+"is loaded; your change was not saved."
+msgstr ""
+
+#: gui/src/shared/ExcludeFolderPickerDialog.qml
+msgid "%1 folder selected"
+msgid_plural "%1 folders selected"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/shared/ExcludeFolderPickerDialog.qml
+msgid "Already excluded"
+msgstr ""
+
+#: gui/src/shared/ExcludeFolderPickerDialog.qml
+msgid "Choose Folders to Exclude"
+msgstr ""
+
+#: gui/src/shared/ExcludeFolderPickerDialog.qml
+msgid "Contains excluded subfolders"
+msgstr ""
+
+#: gui/src/shared/ExcludeFolderPickerDialog.qml
+msgid "Could not load folders."
+msgstr ""
+
+#: gui/src/shared/ExcludeFolderPickerDialog.qml
+msgid "Exclude %1 Folder"
+msgid_plural "Exclude %1 Folders"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/shared/ExcludeFolderPickerDialog.qml
+msgid "Exclude Folders"
+msgstr ""
+
+#: gui/src/shared/ExcludeFolderPickerDialog.qml
+msgid "Filter folders"
+msgstr ""
+
+#: gui/src/shared/ExcludeFolderPickerDialog.qml
+msgid "No folders selected"
+msgstr ""
+
+#: gui/src/shared/ExcludeFolderPickerDialog.qml
+msgid "No matching folders."
+msgstr ""
+
+#: gui/src/shared/ExcludeFolderPickerDialog.qml
+msgid "No subfolders."
+msgstr ""
+
+#: gui/src/shared/ExcludeFolderPickerDialog.qml
+msgid "Parent excluded"
+msgstr ""
+
+#: gui/src/shared/ExcludeFolderPickerDialog.qml
+msgid "Select %1"
+msgstr ""
+
+#: gui/src/shared/ExcludeFolderPickerDialog.qml
+msgid "Selected for exclusion"
+msgstr ""
+
+#: gui/src/shared/ExcludeFolderPickerDialog.qml
+msgid "Show hidden folders"
+msgstr ""
+
+#: gui/src/shared/ShowCommandDialog.qml
+msgid "Command"
+msgstr ""
+
+#: gui/src/shared/ShowCommandDialog.qml
+msgid "Command · %1"
+msgstr ""
+
+#: gui/src/shared/ShowCommandDialog.qml
+msgid "restic command (without passwords):"
+msgstr ""
+
+#: gui/src/shared/UnsavedChangesDialog.qml
+msgid "Discard"
+msgstr ""
+
+#: gui/src/shared/UnsavedTabSwitchDialog.qml
+msgid "You have unsaved changes. Save or discard them before leaving?"
+msgstr ""
+
+#: gui/src/status_texts.rs
+msgid "%1 backup queued, %2"
+msgid_plural "%1 backups queued, %2"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/status_texts.rs
+msgid "%1 backup skipped: %2"
+msgid_plural "%1 backups skipped: %2"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/status_texts.rs
+msgid "%1 backup waits for the current run on its destination"
+msgid_plural "%1 backups wait for the current run on their destination"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/status_texts.rs
+msgid "Backed up"
+msgstr ""
+
+#: gui/src/status_texts.rs
+msgid "Backed up · %1"
+msgstr ""
+
+#: gui/src/status_texts.rs
+msgid "Backed up – except %1 file that Kestic could not read."
+msgid_plural "Backed up – except %1 files that Kestic could not read."
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/status_texts.rs
+msgid "Backing up · %1"
+msgstr ""
+
+#: gui/src/status_texts.rs
+msgid "Backing up · looking through files"
+msgstr ""
+
+#: gui/src/status_texts.rs
+msgid "Backup description"
+msgstr ""
+
+#: gui/src/status_texts.rs
+msgid "Backup description saved"
+msgstr ""
+
+#: gui/src/status_texts.rs packaging/kestic.notifyrc
+msgid "Backup failed"
+msgstr ""
+
+#: gui/src/status_texts.rs
+msgid "Cancelled"
+msgstr ""
+
+#: gui/src/status_texts.rs
+msgid "Failed"
+msgstr ""
+
+#: gui/src/status_texts.rs
+msgid "Failed: %1"
+msgstr ""
+
+#: gui/src/status_texts.rs
+msgid ""
+"Latest snapshot missing from the destination. The destination was changed "
+"outside Kestic. Kestic backs up again on the next run."
+msgstr ""
+
+#: gui/src/status_texts.rs
+msgid "Lock from an interrupted run"
+msgstr ""
+
+#: gui/src/status_texts.rs
+msgid "Maintenance %1"
+msgstr ""
+
+#: gui/src/status_texts.rs
+msgid "Metadata %1"
+msgstr ""
+
+#: gui/src/status_texts.rs
+msgid "Newest snapshot in the destination: %1"
+msgstr ""
+
+#: gui/src/status_texts.rs
+msgid "Not backed up for %1 day"
+msgid_plural "Not backed up for %1 days"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/status_texts.rs
+msgid "Overdue"
+msgstr ""
+
+#: gui/src/status_texts.rs
+msgid "Overdue (%1 missed)"
+msgstr ""
+
+#: gui/src/status_texts.rs
+msgid "Reachable · last checked %1"
+msgstr ""
+
+#: gui/src/status_texts.rs
+msgid "Read-only · %1"
+msgstr ""
+
+#: gui/src/status_texts.rs
+msgid "Read-only · last checked %1"
+msgstr ""
+
+#: gui/src/status_texts.rs
+msgid "Restore %1"
+msgstr ""
+
+#: gui/src/status_texts.rs
+msgid ""
+"Run conditions for ‘%1’ are currently not met (%2). Start backup anyway?"
+msgstr ""
+
+#: gui/src/status_texts.rs
+msgid "Run conditions for ‘%1’ are currently not met. Start backup anyway?"
+msgstr ""
+
+#: gui/src/status_texts.rs
+msgid "Running"
+msgstr ""
+
+#: gui/src/status_texts.rs
+msgid "Saved"
+msgstr ""
+
+#: gui/src/status_texts.rs
+msgid "Waiting"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "%1 snapshot"
+msgid_plural "%1 snapshots"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/ui_texts.rs
+msgid "%1 · %2"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "A remote created in the terminal with ‘rclone config’."
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "About Kestic"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Add Folder…"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Add New Destination"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Add New Destination…"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Address copied"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "All"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "An SSH key on the server."
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Automatic"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Azure"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Back"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Back Up Now Anyway"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Backblaze B2"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Backup not configured here"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Backup password"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Backup password*:"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Backup: %1"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Backups"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Cancel"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Check Again"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Check Connection"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Check destinations for other snapshots"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Choose Source Folder"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Choose source folder"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Choose…"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Clean Up"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Clean Up (prune)"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Clear Selection"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Close"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Command copied to clipboard"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Copy"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Create Kit…"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Custom path"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Daily"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Deleted backup"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Destination"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Destination Details"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Destination Type"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Destination saved"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Destination: %1"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Destinations"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Download restic"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Drive"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Drive (%1)"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Earlier snapshots on ‘%1’"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Economical"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Exclude"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Exclude Rules"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Exclude rules in restic syntax"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Exclude trash folders"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Expert mode shows: %1."
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid ""
+"Expert mode shows: %1. You can turn it off at any time in Settings (menu at "
+"the top right)."
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Filter"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Folder: %1"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Frequency:"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Fri"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Friday"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Google Cloud"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Handbook"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Help"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Hide Details"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "History"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Interrupted"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Keep"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid ""
+"Kestic needs restic %1 or newer: older versions do not report errors and "
+"check results in a form Kestic can read."
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Kestic needs the helper program restic in version 0.18 or newer."
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Loading snapshots…"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Loading…"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Long"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Maintenance"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Managed by Kestic"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Manual only"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Metadata pending"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Metadata pending: backup description will be saved on next contact"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Mon"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Monday"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "More in the manual."
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Mount as Folder…"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Name"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Name*:"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Name:"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "New Backup"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Next"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "No entries match the filter."
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "No removable drive is plugged in."
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "No repository or configuration has been created yet."
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "No runs yet"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "No snapshots yet. The first backup is still pending."
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "None"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Old key removed"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Only this file system"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Open Exclude Rules…"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Open Folder"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Open in Folder"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Overview"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Password and Recovery Kit"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Passwords do not match."
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Please fill in all required fields."
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Preview: What Would Be Backed Up?"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Preview…"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "REST Server"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Recovery Kit"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Refresh"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Remove"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Remove Old Key"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Remove from Kestic…"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Remove ‘%1’ from Kestic?"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Removed"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Rename…"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Repeat backup password"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Repeat password*:"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Restore…"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Resume"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Retention"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Run conditions"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "S3-Compatible Storage"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "SFTP"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Sat"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Saturday"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Save"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Save as File…"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Save changes?"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Schedule"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Search for a file or folder"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Server:"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Set Up First Backup"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Set Up First Backup…"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Settings"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Show Command"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Size"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Snapshots"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Source"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Source folder path"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Source:"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Standard"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Status:"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Summary"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Sun"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Sunday"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Swift"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "System"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Take Backups Over"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Text files (*.txt)"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "The access data of your provider."
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid ""
+"The operator of the server, or the NAS interface under SSH, shows the "
+"fingerprint."
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid ""
+"This source contains the repository of destination ‘%1’. Exclude it so you "
+"do not back up a repository into another."
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid ""
+"This source overlaps with backup ‘%1’ (%2) on the same destination. Some "
+"files may be saved twice or with other exclude rules."
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Thu"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Thursday"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Time:"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Tue"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Tuesday"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Unassigned, orphaned, or other computers’ backups"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Unlock…"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Username:"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Verify (check)"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Warning"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Wed"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Wednesday"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "What you need:"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "needs attention"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "rclone"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "restic syntax, restic terms, IDs and tags, expert options"
+msgstr ""
+
+#: gui/src/window/AboutWindow.qml
+msgid ""
+"The background service runs another version. Close and reopen Kestic to load "
+"the new version."
+msgstr ""
+
+#: gui/src/window/DiagnosticExportDialog.qml
+msgid "Export Diagnostics"
+msgstr ""
+
+#: gui/src/window/DiagnosticExportDialog.qml
+msgid "Preparing diagnostic file…"
+msgstr ""
+
+#: gui/src/window/DiagnosticExportDialog.qml
+msgid ""
+"This file helps investigate issues. It includes settings, recent runs, and "
+"recent messages. Passwords and secret keys are removed."
+msgstr ""
+
+#: gui/src/window/HandbookUrlDialog.qml
+msgid "No browser could be opened. Copy this address to open it in a browser:"
+msgstr ""
+
+#: gui/src/window/MainAboutPage.qml
+msgid "Application source code %1"
+msgstr ""
+
+#: gui/src/window/MainAboutPage.qml
+msgid "Application:"
+msgstr ""
+
+#: gui/src/window/MainAboutPage.qml
+msgid "Background service source code %1"
+msgstr ""
+
+#: gui/src/window/MainAboutPage.qml
+msgid "Background service:"
+msgstr ""
+
+#: gui/src/window/MainAboutPage.qml
+msgid "Encrypted backup manager for Plasma powered by restic (%1)"
+msgstr ""
+
+#: gui/src/window/MainAboutPage.qml
+msgid ""
+"The name Kestic combines KDE and restic. Kestic is an independent project "
+"and is not affiliated with KDE e.V. or the restic project."
+msgstr ""
+
+#: gui/src/window/MainAboutPage.qml
+msgid "Version"
+msgstr ""
+
+#: gui/src/window/MainAboutPage.qml
+msgid "not available"
+msgstr ""
+
+#: gui/src/window/MainDialogs.qml
+msgid "Force Unmount"
+msgstr ""
+
+#: gui/src/window/MainDialogs.qml
+msgid "Force Unmount?"
+msgstr ""
+
+#: gui/src/window/MainDialogs.qml
+msgid ""
+"The mounted folder is still in use (for example by the file manager). Force "
+"unmount?"
+msgstr ""
+
+#: gui/src/window/MainHeaderArea.qml
+msgid "Back to %1"
+msgstr ""
+
+#: gui/src/window/MainHeaderArea.qml
+msgid "Download restic…"
+msgstr ""
+
+#: gui/src/window/MainHeaderArea.qml
+msgid "Main Menu"
+msgstr ""
+
+#: gui/src/window/MainHeaderArea.qml
+msgid "Start Background Service"
+msgstr ""
+
+#: gui/src/window/MainMenu.qml
+msgid "Configure Kestic…"
+msgstr ""
+
+#: gui/src/window/MainMenu.qml
+msgid "Export Diagnostics…"
+msgstr ""
+
+#: gui/src/window/QuitConfirmDialog.qml
+msgid "Quit Kestic"
+msgstr ""
+
+#: gui/src/window/QuitConfirmDialog.qml
+msgid "Quit Kestic?"
+msgstr ""
+
+#: gui/src/window/QuitConfirmDialog.qml
+msgid "Scheduled backups will not run again until Kestic is started."
+msgstr ""
+
+#: gui/src/window/QuitConfirmDialog.qml
+msgid ""
+"Scheduled backups will not run again until Kestic is started. The running "
+"backup ‘%1’ will be cancelled."
+msgstr ""
+
+#: gui/src/wizard/AddDestinationWizard.qml
+msgid "Add Destination"
+msgstr ""
+
+#: gui/src/wizard/AddDestinationWizard.qml
+msgid "Connecting to destination…"
+msgstr ""
+
+#: gui/src/wizard/AddDestinationWizard.qml
+msgid "Creating destination and activating recovery kit…"
+msgstr ""
+
+#: gui/src/wizard/AddDestinationWizard.qml
+msgid "Discard new destination?"
+msgstr ""
+
+#: gui/src/wizard/AddDestinationWizard.qml
+msgid "Kestic never removes snapshots without its own tag."
+msgstr ""
+
+#: gui/src/wizard/AddDestinationWizard.qml
+msgid "Reading the repository…"
+msgstr ""
+
+#: gui/src/wizard/AddDestinationWizard.qml
+msgid "Save Destination"
+msgstr ""
+
+#: gui/src/wizard/AddDestinationWizard.qml
+msgid "Saving destination and activating recovery kit…"
+msgstr ""
+
+#: gui/src/wizard/AddDestinationWizard.qml
+msgid ""
+"This destination is read-only. You can restore files from it, but backups "
+"and maintenance are disabled."
+msgstr ""
+
+#: gui/src/wizard/AddDestinationWizard.qml
+msgid ""
+"This destination is read-only. Your recovery passphrase was saved without "
+"adding a new backup password or recovery kit."
+msgstr ""
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "%2 (%1 file)"
+msgid_plural "%2 (%1 files)"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "Backup name"
+msgstr ""
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "Backup saved"
+msgstr ""
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "Cache"
+msgstr ""
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "Calculating backup size…"
+msgstr ""
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "Change…"
+msgstr ""
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "Choose Other Folder…"
+msgstr ""
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "Creating destination and saving backup…"
+msgstr ""
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "Creating destination and starting backup…"
+msgstr ""
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid ""
+"Daily at 12:00 (AC power & network) · Standard retention (7 daily, 4 weekly, "
+"12 monthly)"
+msgstr ""
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid ""
+"Daily at 12:00 · Standard retention (7 daily, 4 weekly, 12 monthly) · Cache, "
+"Trash and Downloads excluded"
+msgstr ""
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid ""
+"Daily at 12:00 · Standard retention (7 daily, 4 weekly, 12 monthly) · This "
+"file system only · Cache, Trash and Downloads excluded"
+msgstr ""
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "Defaults:"
+msgstr ""
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "Destination:"
+msgstr ""
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "Discard backup setup?"
+msgstr ""
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "Estimated size:"
+msgstr ""
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "Exclude rules:"
+msgstr ""
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "External drive detected — backed up only when plugged in."
+msgstr ""
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "External drive ‘%1’ detected — backed up only when plugged in."
+msgstr ""
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "File system:"
+msgstr ""
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "First Backup Is Running"
+msgstr ""
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "Go to Overview"
+msgstr ""
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "Not backed up:"
+msgstr ""
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "Not backed up: %1"
+msgstr ""
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "Other file systems:"
+msgstr ""
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "Personal folder"
+msgstr ""
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "Save and Back Up Now"
+msgstr ""
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "Save, Back Up Later"
+msgstr ""
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "Saving and starting backup…"
+msgstr ""
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "Saving backup…"
+msgstr ""
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "Size estimate unavailable"
+msgstr ""
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "Source folder*:"
+msgstr ""
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid ""
+"The destination is saved and its recovery kit is active. Only the backup is "
+"not saved yet; saving again adds it."
+msgstr ""
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid ""
+"This source overlaps with backup ‘%1’ (%2) on the same destination. You can "
+"still create the backup, but check the exclude rules."
+msgstr ""
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "Trash"
+msgstr ""
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "What should be backed up?"
+msgstr ""
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "Where should the backup be stored?"
+msgstr ""
+
+#: gui/src/wizard/WizardProgress.qml
+msgid "Step %1 of %2"
+msgstr ""
+
+#: gui/src/wizard/WizardProgress.qml
+msgid "Step %1 of %2 · %3"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "%1 already contains files"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "%1 backups failed"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "%1 backups need attention"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "%1 backups overdue"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "%1 day ago"
+msgid_plural "%1 days ago"
+msgstr[0] ""
+msgstr[1] ""
+
+#: i18n/src/messages.rs
+msgid "%1 does not exist; choose a folder"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "%1 hour ago"
+msgid_plural "%1 hours ago"
+msgstr[0] ""
+msgstr[1] ""
+
+#: i18n/src/messages.rs
+msgid "%1 is not a folder"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "%1 is not writable"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "%1 minute ago"
+msgid_plural "%1 minutes ago"
+msgstr[0] ""
+msgstr[1] ""
+
+#: i18n/src/messages.rs
+msgid "%1 of %2 backups waiting"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "%1%"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "%1: Backup failed"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "%1: Maintenance failed"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "%1: backing up · %2"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "%1: backing up · looking through files"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "%1: restoring"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "%1: restoring · %2"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "1 Hour"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "1 backup failed"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "1 backup needs attention"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "1 backup overdue"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "1 backup waiting"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "3 Hours"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "A file with this name already exists. Choose another name."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid ""
+"A remaining key went missing during the key change. Check your keys right "
+"away."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "A restore from this destination is running or waiting."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "AC power"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "AC power (battery %1)"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Add to Exclude Rules…"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "All Backups"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "All data backed up"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid ""
+"An earlier backup password is still in the repository. Remove the old key "
+"first."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid ""
+"An earlier recovery kit key is still in the repository. Remove it first."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Another run is already active on this destination."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid ""
+"Anyone can read the password in this kit. Print it, or keep it on a "
+"separate, safe medium, not in a backed-up folder."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Back Up Now"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Backed up with warning"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Backed up – except some files that Kestic could not read."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Backed up, retention not applied yet"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Background service unavailable."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Backup command failed"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Backup could not start because source or destination is unavailable."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid ""
+"Bucket ‘%1’ does not exist yet. Kestic creates it when the destination is "
+"added."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Cancelled by user"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Cannot back up ‘%1’: destination is unreachable."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Cannot back up ‘%1’: run conditions are not met."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Cannot back up ‘%1’: source is unavailable."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Cannot read the restic version (%1)"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Cannot release the lock: another program still uses the repository."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Cannot safely restore to %1. Choose ‘Into a new folder’ instead."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Changed elsewhere in the meantime; nothing was saved."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Check the preview again before restoring; it is missing or outdated."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Checking the signature and checksum of restic…"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Completed"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Condition not met: %1"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Configure restic Source…"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Could not add the new key. Your existing keys stay unchanged."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Could not download restic. Check the internet connection and try again."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Could not save restic in the data folder of Kestic."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid ""
+"Could not save the new password in your password store. The old password "
+"stays valid."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid ""
+"Could not verify the new key. Check the destination before trying again."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Currently running: %1"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Currently running: %1 (%2)"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Custom restic path is invalid (%1): %2"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Custom restic path is invalid: %1 cannot be started"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Custom restic path is invalid: %1 does not exist"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Custom restic path is invalid: %1 is not a file"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Custom restic path is invalid: no permission to access %1"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Deleted destination"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Destination name not found (DNS)"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Destination unreachable"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Details"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Downloading restic…"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid ""
+"Enter one of these variables in this destination: %1. Kestic uses no other "
+"access data."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid ""
+"Enter the access data again. Kestic uses saved access data only for the "
+"server they were entered for."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid ""
+"Existing folders at this location get the permissions and modification time "
+"from the snapshot. This also happens when no file is overwritten."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "First make the destination reachable"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "First unlock the password store"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "First update the saved password"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Folder"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Installing restic…"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Internal error in the background service."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Interrupted because Kestic was stopped"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Interrupted by system sleep"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Invalid input."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Kestic cannot check the backed-up folders yet. Try again in a moment."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid ""
+"Kestic cannot pass the path ‘%1’ to ssh: it contains a quote, backslash, "
+"percent sign, dollar sign or control character. SFTP destinations do not "
+"work while HOME or XDG_DATA_HOME points to such a folder."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Kestic cannot write to the folder: %1"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid ""
+"Kestic does not pass the variable ‘%1’ to restic. Use only capital letters, "
+"digits and underscores. Names starting with RESTIC_PASSWORD, "
+"RESTIC_REPOSITORY, LD_ or XDG_ are not allowed. Neither are RESTIC_KEY_HINT, "
+"PATH, HOME, TMPDIR, GCONV_PATH and the address of the session bus."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Kestic recovery kit for ‘%1’"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Kestic refused to remove this key to protect your access."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Last run cancelled"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Last run interrupted"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Last successful: %1"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Login to the destination failed"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Looking for the latest restic release…"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Maintaining %1"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Maintenance running"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid ""
+"Mounting as a folder is not available. FUSE (fusermount or /dev/fuse) is "
+"missing or cannot be used."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Never backed up successfully"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "New"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Next backup: %1"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "No backup here."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "No backup password entered or saved."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "No backups configured yet"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Not backed up yet"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Not overwritten"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Nothing in the snapshot matches the selection."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Nothing restored"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Overwritten"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Owners and groups are not restored; the files will belong to you."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Pause Schedules"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Paused since %1"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Paused since %1 (until %2)"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Permanent error, needs fixing"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Reachable"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid ""
+"Recovery kit saved inside a backed-up folder. Move it to a password manager "
+"or separate medium and delete this copy afterwards."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid ""
+"Recovery kit saved to “%1” and verified, but this folder is part of a "
+"backup. Move the kit to a separate drive, delete this copy, and safely eject "
+"the drive."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid ""
+"Recovery kit saved to “%1” and verified. Safely eject the drive now so the "
+"kit stays separate from this computer."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Recovery passphrase: %1"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Release Lock…"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Remove or reassign all backups on this destination first."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Repository address: %1"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Repository is locked"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Repository is missing"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Restored"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid ""
+"Restoring to %1 would overwrite Kestic’s own settings and history. Deselect "
+"Kestic’s folder or restore into a new folder."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Restoring to %1 would write into the repository of a destination"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Resume Schedules"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Retry"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Run conditions not met"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Saved password does not match"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Schedules paused"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Schedules paused · %1 backups waiting"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Schedules paused · 1 backup waiting"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Server access: user %1 with your SSH key"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Server access: user name %1 and the server password"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Servers behind a jump host are not supported yet."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid ""
+"Some files that are overwritten have further hard links; restic replaces "
+"them, and the other names keep the old content."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Source unavailable"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Source unavailable: different drive"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Source unavailable: drive not mounted"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Source unavailable: folder is empty"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Storage access: the values of these variables: %1"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Storage access: your S3 access key ID and secret access key"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid ""
+"The address must not contain a user name or password. Enter them in the "
+"‘Username’ and ‘Server password’ fields."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid ""
+"The chosen folder contains symbolic links where the snapshot has files or "
+"folders; restic may replace such a link, but it never writes through it."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "The chosen folder does not exist in the snapshot"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid ""
+"The destination only allows appending. Retention cannot remove old snapshots "
+"here."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid ""
+"The destination rejected the login. Check the access data and test again."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid ""
+"The download was redirected to a server that does not belong to restic’s "
+"releases. Nothing was installed."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid ""
+"The downloaded restic does not match its checksum. Nothing was installed."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid ""
+"The downloaded restic reports another version than its release. Nothing was "
+"installed."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "The folder is not writable."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid ""
+"The folder on the server is not writable. SFTP servers such as Synology show "
+"only shared folders (/<share>/… instead of /volume1/…)."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "The item no longer exists."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "The keys of this destination could not be changed as planned."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "The kit could not be saved: %1"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "The mounted folder is still in use."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "The new key did not open the repository. Your old password stays valid."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid ""
+"The new password is active and saved, but the old key could not be removed "
+"yet."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid ""
+"The new recovery kit is active, but the earlier kit key could not be removed "
+"yet."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "The old key could not be removed from the repository yet."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "The password must be at most 1024 bytes long."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid ""
+"The password must not start or end with a space or contain control "
+"characters (line break, tab)."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid ""
+"The password store (KWallet) is locked. Kestic cannot access the "
+"destinations."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid ""
+"The path must not contain ‘..’ as a folder name. Enter the path to the "
+"repository without it."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid ""
+"The recovery kit was changed elsewhere in the meantime. Open the page again."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid ""
+"The repository URL contains the secret parameter ‘%1’. Enter it as a secret "
+"variable instead."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "The repository URL must start with b2:, azure:, gs:, swift: or rclone:."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid ""
+"The restic release is incomplete or not in the expected form. Nothing was "
+"installed."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid ""
+"The restic release is older than the version Kestic needs or already has. "
+"Nothing was installed."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid ""
+"The saved kit could not be verified because the path is not a regular file."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "The saved kit could not be verified when reading it back: %1"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "The saved kit did not match when reading it back, so it was removed."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "The saved password does not match. Update the saved password first."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "The selected removable drive is no longer available."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid ""
+"The server accepts the login but does not offer SFTP. Turn on SFTP on the "
+"server (in sshd_config: Subsystem sftp) and test again."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "The server does not respond. Check the address and test again."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "The server identifies itself differently than before"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid ""
+"The server identifies itself differently than before. This can be an attack. "
+"Ask the operator of the server. Old entry: %1"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid ""
+"The server rejected the login with your SSH key. Copy your public key to the "
+"server with ssh-copy-id, or load the key into the ssh-agent. Then test again."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid ""
+"The server’s certificate is not trusted. Install the server’s certificate "
+"authority in the system."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid ""
+"The signature of the restic release is not valid. Nothing was installed."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "The snapshot no longer exists at the destination"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid ""
+"The ssh configuration gives this server the name ‘%1’, which Kestic cannot "
+"enter in known_hosts. Check HostName and HostKeyAlias in the ssh "
+"configuration."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid ""
+"The temporary runtime folder is missing or unsafe. Kestic cannot change keys "
+"right now."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "There is a different repository at this address (ID %1, expected %2)."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "There is a different repository at this address."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "There is no recovery kit to save yet."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "This destination is read-only."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid ""
+"This destination needs the program ‘%1’, which is not installed. Install it "
+"with ‘sudo apt install %1’ and test again."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "This destination was changed elsewhere during the key change."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid ""
+"This folder already contains a restic repository. Choose ‘Connect existing "
+"repository’ instead."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "This folder cannot be used for the restore"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid ""
+"This folder is on a CIFS/SMB network share. restic advises against "
+"repositories on such shares. Use ‘NAS / Server via SSH’ instead."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "This location is already used by another destination."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "This location is already used by destination ‘%1’."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "This password is already used by a key in this destination."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid ""
+"This password uses an environment variable. Change it via the shell "
+"environment."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Today"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Tomorrow"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Unchanged"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Unknown error (code %1)"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Unknown server"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Unknown server. Compare its fingerprint and trust it to continue."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Unknown server: test the connection and trust the server first."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Until I Resume"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Until Tomorrow"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Update Saved Password…"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Waiting until no run or preview uses restic any more…"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Waiting: AC power"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Waiting: allowed network"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Waiting: another run on this destination"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Waiting: destination unreachable"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Waiting: network"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Waiting: next attempt at %1"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Waiting: source unavailable"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Waiting: unavailable"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Waiting: unmetered connection"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid ""
+"With this passphrase, the backups can be read without this computer and "
+"without the saved password, also with restic alone: restic -r %1 snapshots"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Wrong password: the repository rejected this password."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Yesterday"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "allowed network (%1)"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "another run on this destination"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "check the login with ‘Edit Connection…’ on the destination"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "check the path with ‘Edit Connection…’ on the destination"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "choose ‘Configure restic Source…’"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "choose ‘Unlock…’"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "choose ‘Unlock…’ on the destination"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "choose ‘Update Saved Password…’ on its card"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "connect the destination or check the network"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "connect the source"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "destination reachable"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid ""
+"gpgv is missing. Kestic needs it to check the signature of restic. Install "
+"the package gpgv."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "just now"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "network connection"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "open the backup and look at its last run"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "restic %1 is already the latest version."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "restic %1 is installed."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "restic %1 is too old; Kestic needs at least %2"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "restic is unavailable or too old."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "restic not found; at least %1 required"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "restic offers no Linux build for this processor."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "source available"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid ""
+"ssh did not finish reading its configuration in time. Check the commands the "
+"ssh configuration runs (Match exec) and test again."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "start it with ‘Back Up Now’ on its card"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid ""
+"test the connection with ‘Edit Connection…’ on the destination and check the "
+"server’s new key"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid ""
+"test the connection with ‘Edit Connection…’ on the destination and trust the "
+"server"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "today %1"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "tomorrow %1"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "unmetered connection"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "waiting time before next attempt"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "yesterday %1"
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid ""
+"‘%1’ is a network address, not a folder on this computer. restic cannot use "
+"it; choose a local or mounted folder."
+msgstr ""
+
+#: packaging/kestic.notifyrc
+msgid "A backup missed scheduled runs"
+msgstr ""
+
+#: packaging/kestic.notifyrc
+msgid "A backup succeeded with unreadable files or open retention work"
+msgstr ""
+
+#: packaging/kestic.notifyrc
+msgid "A newer restic release is available"
+msgstr ""
+
+#: packaging/kestic.notifyrc
+msgid "A restore operation finished while the window was in the background"
+msgstr ""
+
+#: packaging/kestic.notifyrc
+msgid "A scheduled or manual backup failed"
+msgstr ""
+
+#: packaging/kestic.notifyrc
+msgid "Backup finished with warning"
+msgstr ""
+
+#: packaging/kestic.notifyrc
+msgid "Backup overdue"
+msgstr ""
+
+#: packaging/kestic.notifyrc packaging/net.daester.Kestic.desktop
+#: packaging/net.daester.Kestic.metainfo.xml
+msgid "Kestic"
+msgstr ""
+
+#: packaging/kestic.notifyrc
+msgid "Kestic Backup Tool"
+msgstr ""
+
+#: packaging/kestic.notifyrc
+msgid "Kestic keeps backing up in the background after the window closes"
+msgstr ""
+
+#: packaging/kestic.notifyrc
+msgid "Manual backup cannot start"
+msgstr ""
+
+#: packaging/kestic.notifyrc
+msgid "Repository maintenance (prune or check) failed"
+msgstr ""
+
+#: packaging/kestic.notifyrc
+msgid "Restore finished"
+msgstr ""
+
+#: packaging/kestic.notifyrc
+msgid "Source or destination became unavailable before starting"
+msgstr ""
+
+#: packaging/kestic.notifyrc
+msgid "Window closed for the first time"
+msgstr ""
+
+#: packaging/kestic.notifyrc
+msgid "restic update available"
+msgstr ""
+
+#: packaging/net.daester.Kestic.daemon.desktop
+msgid "Backup Monitor"
+msgstr ""
+
+#: packaging/net.daester.Kestic.daemon.desktop
+msgid "Kestic Background Service"
+msgstr ""
+
+#: packaging/net.daester.Kestic.desktop
+msgid "Backup Tool"
+msgstr ""
+
+#: packaging/net.daester.Kestic.desktop
+#: packaging/net.daester.Kestic.metainfo.xml
+msgid "Simple and powerful backups with restic"
+msgstr ""
+
+#: packaging/net.daester.Kestic.metainfo.xml
+msgid ""
+"Browse, search and compare snapshots, and restore files to a new folder or, "
+"after a preview, to their original place"
+msgstr ""
+
+#: packaging/net.daester.Kestic.metainfo.xml
+msgid "David Däster"
+msgstr ""
+
+#: packaging/net.daester.Kestic.metainfo.xml
+msgid ""
+"Destinations: external drives, folders, SSH servers, REST servers, cloud "
+"storage and cloud services via rclone"
+msgstr ""
+
+#: packaging/net.daester.Kestic.metainfo.xml
+msgid "Exclude rules and retention, each with a preview"
+msgstr ""
+
+#: packaging/net.daester.Kestic.metainfo.xml
+msgid ""
+"Kestic is an independent project, not affiliated with or endorsed by KDE "
+"e.V. or the restic project."
+msgstr ""
+
+#: packaging/net.daester.Kestic.metainfo.xml
+msgid ""
+"Kestic makes backups with restic easy. Pick what and where. Kestic does the "
+"rest and shows you the restic command behind every run."
+msgstr ""
+
+#: packaging/net.daester.Kestic.metainfo.xml
+msgid ""
+"Schedules that catch up after sleep or shutdown, with run conditions for AC "
+"power and the network"
+msgstr ""
+
+#: packaging/screenshots.tsv
+msgid "Browse a snapshot and mark what to restore"
+msgstr ""
+
+#: packaging/screenshots.tsv
+msgid "Choose the type of a new destination"
+msgstr ""
+
+#: packaging/screenshots.tsv
+msgid "Overview of all backups and their status"
+msgstr ""
+
+#: packaging/screenshots.tsv
+msgid "Set the schedule of a backup"
+msgstr ""

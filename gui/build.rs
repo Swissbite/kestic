@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
 // SPDX-License-Identifier: BSD-2-Clause
 
+mod build_po;
+
 use cc::compile_commands::{CompileCommandCollector, json_compilation_database};
 use cxx_qt_build::{CxxQtBuilder, QmlModule};
 use std::env;
@@ -9,20 +11,6 @@ use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
-
-fn compile_mo(po_file: &Path, locale_root: &Path) {
-    let out_dir = locale_root.join("de/LC_MESSAGES");
-    fs::create_dir_all(&out_dir).expect("create locale output directory");
-    let mo_file = out_dir.join("kestic.mo");
-    let status = Command::new("msgfmt")
-        .arg("--check")
-        .arg("-o")
-        .arg(&mo_file)
-        .arg(po_file)
-        .status()
-        .expect("run msgfmt to compile po/de/kestic.po");
-    assert!(status.success(), "msgfmt failed on {}", po_file.display());
-}
 
 const SMOKE_CPP_FILES: &[&str] = &[
     "src/smoke/smoke_helper.cpp",
@@ -175,14 +163,10 @@ fn main() {
     let workspace_root = manifest_dir
         .parent()
         .expect("gui crate has workspace root parent");
-    let po_file = workspace_root.join("po/de/kestic.po");
-    println!("cargo:rerun-if-changed={}", po_file.display());
-
     let default_target_locale = workspace_root.join("target/locale");
-    compile_mo(&po_file, &default_target_locale);
 
     // cargo-deb only maps asset paths starting with `target/release/` to the
-    // profile directory it actually builds; place the catalog there as well.
+    // profile directory it actually builds; place the catalogs there as well.
     // OUT_DIR = <target>/<profile>/build/…/out (depth below `build` varies by
     // Cargo version), so the profile directory is the parent of `build`.
     let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
@@ -191,15 +175,23 @@ fn main() {
         .find(|p| p.file_name().is_some_and(|n| n == "build"))
         .and_then(Path::parent)
         .expect("OUT_DIR lies below <target>/<profile>/build");
-    compile_mo(&po_file, &profile_dir.join("locale"));
 
     let custom_locale = env::var_os("CARGO_TARGET_DIR")
         .map(PathBuf::from)
         .filter(|d| *d != workspace_root.join("target"))
         .map(|d| d.join("locale"));
+
+    let mut locale_roots = vec![default_target_locale.clone(), profile_dir.join("locale")];
     if let Some(ref extra_locale) = custom_locale {
-        compile_mo(&po_file, extra_locale);
+        locale_roots.push(extra_locale.clone());
     }
+    for path in build_po::po_rerun_paths(
+        &workspace_root.join("po"),
+        &workspace_root.join("scripts/po-generate-variants.sh"),
+    ) {
+        println!("cargo:rerun-if-changed={}", path.display());
+    }
+    build_po::compile_all_catalogs(workspace_root, &out_dir, &locale_roots);
 
     let dev_locale = custom_locale.unwrap_or(default_target_locale);
     println!(
