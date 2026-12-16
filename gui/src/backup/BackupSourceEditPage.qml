@@ -289,9 +289,19 @@ EditorPage {
                 }
             }
 
-            Controls.Label {
+            Item {
                 Kirigami.FormData.label: i18n("Kind:")
-                text: page.detectedKindLabel
+                implicitWidth: 0
+                implicitHeight: detectedKindLbl.implicitHeight
+                Layout.fillWidth: true
+
+                Controls.Label {
+                    id: detectedKindLbl
+                    width: parent.width
+                    text: page.detectedKindLabel
+                    textFormat: Text.PlainText
+                    wrapMode: Text.WordWrap
+                }
             }
         }
     }

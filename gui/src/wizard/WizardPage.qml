@@ -161,6 +161,7 @@ Kirigami.ScrollablePage {
                     readonly property real maxStepWidth: Math.max(
                         0,
                         footerRow.width
+                            - footerRowLayout.spacing
                             - (backBtn.visible ? backBtn.implicitWidth + footerRowLayout.spacing : 0)
                             - (cancelBtn.visible ? cancelBtn.implicitWidth + footerRowLayout.spacing : 0)
                     )

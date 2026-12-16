@@ -388,10 +388,18 @@ ColumnLayout {
                             text: crumbTitleText.elidedText
                             // The tab of the same name is a different control; this one goes back.
                             Accessible.name: i18n("Back to %1", crumbDelegate.crumbTitle)
-                            Controls.ToolTip.text: crumbDelegate.crumbTitle
-                            Controls.ToolTip.visible: (hovered || visualFocus) && crumbTitleText.elidedText !== crumbDelegate.crumbTitle
-                            Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
                             onClicked: headerArea.rootWindow.navigateToBreadcrumbIndex(crumbDelegate.index)
+
+                            Controls.ToolTip {
+                                id: crumbTip
+                                visible: (crumbButton.hovered || crumbButton.visualFocus) && crumbTitleText.elidedText !== crumbDelegate.crumbTitle
+                                delay: Kirigami.Units.toolTipDelay
+                                text: crumbDelegate.crumbTitle
+                                contentItem: Controls.Label {
+                                    text: crumbTip.text
+                                    textFormat: Text.PlainText
+                                }
+                            }
 
                             TextMetrics {
                                 id: crumbTitleText

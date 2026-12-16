@@ -39,6 +39,7 @@ Kirigami.Dialog {
             text: dialog.appBackend.condition_override_backup_name !== ""
                 ? Texts.labelArgs("backup_colon", [dialog.appBackend.condition_override_backup_name])
                 : ""
+            textFormat: Text.PlainText
             font.bold: true
             visible: text !== ""
             wrapMode: Text.WordWrap
@@ -48,6 +49,7 @@ Kirigami.Dialog {
             text: dialog.appBackend.condition_override_message !== ""
                 ? dialog.appBackend.condition_override_message
                 : i18n("One or more run conditions are currently not met. Start this backup anyway?")
+            textFormat: Text.PlainText
             wrapMode: Text.WordWrap
             Layout.fillWidth: true
         }

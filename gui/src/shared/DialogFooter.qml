@@ -135,7 +135,8 @@ Item {
                 : []
             delegate: Controls.Button {
                 required property var modelData
-                width: root.availableButtonWidth > 0 ? Math.min(implicitWidth, root.availableButtonWidth) : implicitWidth
+                readonly property real maxBtnWidth: root.maxFooterWidth - box.leftPadding - box.rightPadding
+                width: maxBtnWidth > 0 && isFinite(maxBtnWidth) ? Math.min(implicitWidth, maxBtnWidth) : implicitWidth
                 height: implicitHeight
                 action: modelData
                 highlighted: modelData.highlighted === true

@@ -373,7 +373,7 @@ ColumnLayout {
                 Controls.Label {
                     objectName: "retentionTimelineMark"
                     Accessible.ignored: true
-                    x: Math.min(parent.place.left, chart.width - chart.inset - width)
+                    x: Math.max(chart.plotX, Math.min(parent.place.left, chart.width - chart.inset - width))
                     y: (root.lanes.length + 1) * chart.laneHeight + Kirigami.Units.smallSpacing
                     text: modelData.text
                     font: Kirigami.Theme.smallFont

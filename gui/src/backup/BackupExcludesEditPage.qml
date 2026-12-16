@@ -664,14 +664,14 @@ EditorPage {
                 }
             }
 
-            Kirigami.InlineMessage {
+            LiteralMessage {
                 id: excludeLintWarningMessage
                 objectName: "excludeLintWarningMessage"
                 Layout.fillWidth: true
                 readonly property var activeWarn: page.lintWarnings.length > 0 ? page.lintWarnings[0] : null
                 visible: activeWarn !== null
                 type: Kirigami.MessageType.Warning
-                text: activeWarn
+                plainText: activeWarn
                     ? i18n("Line %1: ‘%2’ has no effect because ‘%3’ excludes the folder itself. Use ‘%4’ instead.",
                            activeWarn.line_number,
                            activeWarn.rule,
