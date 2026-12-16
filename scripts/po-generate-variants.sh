@@ -25,7 +25,7 @@ while IFS= read -r po_file; do
 done < <(find "$po_dir" -mindepth 2 -maxdepth 2 -type f -name 'kestic.po' | LC_ALL=C sort)
 
 if [ -f "$po_dir/de/kestic.po" ]; then
-    msgfilter --keep-header -i "$po_dir/de/kestic.po" \
+    LC_ALL=C.UTF-8 msgfilter --keep-header -i "$po_dir/de/kestic.po" \
         sed -e 's/ß/ss/g' -e 's/„/«/g' -e 's/“/»/g' > "$tmp/de_ch_filtered.po"
 
     generate_variant() {

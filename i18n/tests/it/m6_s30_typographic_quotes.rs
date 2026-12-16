@@ -107,19 +107,32 @@ fn ac_m6_30_3_english_texts_quote_typographically() {
 /// Non-typographic quote or apostrophe findings in a German catalog string (`AC-M9-216-1`).
 ///
 /// Allows `' › '` (the UI breadcrumb separator) and ASCII apostrophes inside explicit code/path
-/// tokens, while rejecting Swiss guillemets (`«`, `»`, `‹`, standalone `›`), ASCII `"`, and any
-/// other ASCII `'`. Standard German uses `„…“` and `‚…‘` / `’`.
+/// tokens, while rejecting Swiss guillemets (`«`, `»`, `‹`, standalone `›`), English curly quotes
+/// (`”`, `‘`), unpaired German `„`/`“`, ASCII `"`, and any other ASCII `'`.
 fn non_german_typographic_findings(text: &str) -> Vec<String> {
-    non_typographic_findings(text)
+    let mut findings = non_typographic_findings(text);
+    for ch in ['”', '‘'] {
+        if text.contains(ch) {
+            findings.push(format!("English quote character {ch:?} in German text"));
+        }
+    }
+    if text.matches('„').count() != text.matches('“').count() {
+        findings.push("unbalanced German quotes „…“".to_string());
+    }
+    findings
 }
 
 /// AC-M9-216-1 (a): `po/de/kestic.po` uses German typographic quotes `„…“`, never Swiss guillemets
-/// (`«…»`, `‹…›`) or ASCII quotes/apostrophes outside code or path tokens.
+/// (`«…»`, `‹…›`), English curly quotes (`”`, `‘`), or ASCII quotes/apostrophes outside code or
+/// path tokens.
 #[test]
 fn ac_m9_216_1_german_catalog_uses_german_typographic_quotes() {
     assert!(!non_german_typographic_findings("Nach «Schließen»").is_empty());
     assert!(!non_german_typographic_findings("Suche nach ‹%1›").is_empty());
     assert!(!non_german_typographic_findings("Sag \"hallo\"").is_empty());
+    assert!(!non_german_typographic_findings("Nach „Test”").is_empty());
+    assert!(!non_german_typographic_findings("Nach ‘Test’").is_empty());
+    assert!(!non_german_typographic_findings("Nach “Test”").is_empty());
     assert!(non_german_typographic_findings("Nach „Schließen“").is_empty());
     assert!(
         non_german_typographic_findings("unter „Snapshots › Verwaist“ durchsuchbar.").is_empty()

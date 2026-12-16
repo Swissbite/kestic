@@ -17,7 +17,7 @@ Adding a new language requires only a single file pull request with `po/<lang>/k
 3. Fill in the catalog header (`Language`, `Language-Team`, `Last-Translator`, `PO-Revision-Date`, and `Plural-Forms` for your language) and keep `charset=UTF-8`.
 4. Translate all entries so the catalog is **100% translated with 0 fuzzy entries**, keeping placeholders such as `%1` and `%2` intact.
    - Use short, clear sentences in everyday language.
-   - The `%1%` entry controls percentage formatting in your language (for example `%1%` or `%1\u00a0%` with a non-breaking space).
+   - The `%1%` entry controls percentage formatting in your language (for example `%1%`, or `%1 %` with a literal UTF-8 non-breaking space `U+00A0` between `%1` and `%`, as in `po/de/kestic.po`).
    - Regional variants `de_CH` and `de_LI` are generated automatically at build time from `po/de/kestic.po`.
 5. Verify your catalog locally (optional, also checked automatically in CI):
 

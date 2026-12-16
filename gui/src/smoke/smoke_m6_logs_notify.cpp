@@ -122,11 +122,11 @@ int settings_links_missing_checks(QQuickWindow* w, const QString& lang, const QS
     CHECK2(12735, notifications_hint != nullptr, notifications_hint->isVisible(), "(b) no hint under the notifications button");
     CHECK_EQ(12736, autostart_hint->property("text").toString(),
              m3::loc(lang, "Kestic cannot open System Settings on this computer. Open System Settings yourself and search for ‘Autostart’.",
-                 "Kestic kann die Systemeinstellungen auf diesem Computer nicht öffnen. Öffnen Sie die Systemeinstellungen selbst und suchen Sie nach «Autostart»."),
+                 "Kestic kann die Systemeinstellungen auf diesem Computer nicht öffnen. Öffnen Sie die Systemeinstellungen selbst und suchen Sie nach „Autostart“."),
              "(b) autostart hint");
     CHECK_EQ(12737, notifications_hint->property("text").toString(),
              m3::loc(lang, "Kestic cannot open System Settings on this computer. Open System Settings yourself and search for ‘Notifications’.",
-                 "Kestic kann die Systemeinstellungen auf diesem Computer nicht öffnen. Öffnen Sie die Systemeinstellungen selbst und suchen Sie nach «Benachrichtigungen»."),
+                 "Kestic kann die Systemeinstellungen auf diesem Computer nicht öffnen. Öffnen Sie die Systemeinstellungen selbst und suchen Sie nach „Benachrichtigungen“."),
              "(b) notifications hint");
     CHECK2(12738, top_of(autostart_hint) > top_of(autostart), top_of(notifications_hint) > top_of(notifications),
            "(b) a hint is not under its button");

@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
 // SPDX-License-Identifier: BSD-2-Clause
 
+mod build_po;
+
 use cc::compile_commands::{CompileCommandCollector, json_compilation_database};
 use cxx_qt_build::{CxxQtBuilder, QmlModule};
 use std::env;
@@ -9,100 +11,6 @@ use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
-
-fn emit_po_rerun_directives(po_dir: &Path, variant_script: &Path) {
-    println!("cargo:rerun-if-changed={}", po_dir.display());
-    println!("cargo:rerun-if-changed={}", variant_script.display());
-    if let Ok(entries) = fs::read_dir(po_dir) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                println!("cargo:rerun-if-changed={}", path.display());
-                let po_file = path.join("kestic.po");
-                if po_file.is_file() {
-                    println!("cargo:rerun-if-changed={}", po_file.display());
-                }
-            }
-        }
-    }
-}
-
-fn compile_all_catalogs(workspace_root: &Path, out_dir: &Path, locale_roots: &[PathBuf]) {
-    let po_dir = workspace_root.join("po");
-    let variant_script = workspace_root.join("scripts/po-generate-variants.sh");
-    emit_po_rerun_directives(&po_dir, &variant_script);
-
-    let stage_dir = out_dir.join("po-stage");
-    let variants_out = Command::new(&variant_script)
-        .arg(&po_dir)
-        .arg(&stage_dir)
-        .output()
-        .expect("run scripts/po-generate-variants.sh");
-    assert!(
-        variants_out.status.success(),
-        "po-generate-variants.sh failed:\n{}",
-        String::from_utf8_lossy(&variants_out.stderr)
-    );
-
-    let linguas = fs::read_to_string(stage_dir.join("LINGUAS")).expect("read staged LINGUAS");
-    let langs: Vec<String> = linguas
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .map(str::to_owned)
-        .collect();
-    assert!(!langs.is_empty(), "staged LINGUAS is empty");
-
-    let compiled_dir = out_dir.join("compiled-mo");
-    let _ = fs::remove_dir_all(&compiled_dir);
-    fs::create_dir_all(&compiled_dir).expect("create compiled-mo dir");
-
-    for lang in &langs {
-        let po_file = stage_dir.join(format!("{lang}.po"));
-        let mo_file = compiled_dir.join(format!("{lang}.mo"));
-        let out = Command::new("msgfmt")
-            .arg("--check")
-            .arg("-o")
-            .arg(&mo_file)
-            .arg(&po_file)
-            .output()
-            .unwrap_or_else(|e| panic!("run msgfmt on {}: {e}", po_file.display()));
-        assert!(
-            out.status.success(),
-            "msgfmt failed on {}:\n{}",
-            po_file.display(),
-            String::from_utf8_lossy(&out.stderr)
-        );
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        assert!(
-            stderr.trim().is_empty(),
-            "msgfmt emitted warnings on {}:\n{stderr}",
-            po_file.display()
-        );
-    }
-
-    let pid = std::process::id();
-    for locale_root in locale_roots {
-        fs::create_dir_all(locale_root).expect("create locale root");
-        if let Ok(existing) = fs::read_dir(locale_root) {
-            for entry in existing.flatten() {
-                let name = entry.file_name().to_string_lossy().into_owned();
-                if entry.path().is_dir() && !langs.iter().any(|l| l == &name) {
-                    let _ = fs::remove_dir_all(entry.path());
-                }
-            }
-        }
-        for lang in &langs {
-            let dest_dir = locale_root.join(lang).join("LC_MESSAGES");
-            fs::create_dir_all(&dest_dir).expect("create LC_MESSAGES directory");
-            let dest_file = dest_dir.join("kestic.mo");
-            let tmp_file = dest_dir.join(format!("kestic.mo.{pid}.tmp"));
-            fs::copy(compiled_dir.join(format!("{lang}.mo")), &tmp_file)
-                .expect("copy compiled kestic.mo");
-            fs::rename(&tmp_file, &dest_file).expect("atomically install kestic.mo");
-        }
-    }
-}
 
 const SMOKE_CPP_FILES: &[&str] = &[
     "src/smoke/smoke_helper.cpp",
@@ -277,7 +185,13 @@ fn main() {
     if let Some(ref extra_locale) = custom_locale {
         locale_roots.push(extra_locale.clone());
     }
-    compile_all_catalogs(workspace_root, &out_dir, &locale_roots);
+    for path in build_po::po_rerun_paths(
+        &workspace_root.join("po"),
+        &workspace_root.join("scripts/po-generate-variants.sh"),
+    ) {
+        println!("cargo:rerun-if-changed={}", path.display());
+    }
+    build_po::compile_all_catalogs(workspace_root, &out_dir, &locale_roots);
 
     let dev_locale = custom_locale.unwrap_or(default_target_locale);
     println!(

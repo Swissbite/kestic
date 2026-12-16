@@ -264,7 +264,7 @@ int scenario_foreign(const Ctx& c) {
     CHECK(8302, wait_for_group(w, c.backend, orphaned, 1), "the orphaned snapshots are listed");
     CHECK(8303, role_value(snaps, 0, "sectionName").toString().startsWith(
         loc(c.lang, "Backup without description on ‘NAS’\n1 snapshot · latest ",
-            "Backup ohne Beschreibung auf «NAS»\n1 Snapshot · zuletzt ")),
+            "Backup ohne Beschreibung auf „NAS“\n1 Snapshot · zuletzt ")),
         "orphaned backup with its number of snapshots and newest snapshot");
     if (int rc = check_hints(w, not_managed)) {
         return rc;

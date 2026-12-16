@@ -6,9 +6,13 @@
 //! NFR-06 (M1-S16, #216): GNU gettext string extraction, POT template sync, completeness gates
 //! across all `po/<lang>/kestic.po` catalogs, and standard-German vs Swiss-German rules.
 
+#[path = "../../../gui/build_po.rs"]
+mod build_po;
+
 use kestic_test_support::po::{PoEntry, parse_po_file};
+use kestic_test_support::source_texts::{msgid_literals, production_source};
 use kestic_test_support::tools::short_tempdir;
-use kestic_test_support::workspace::workspace_root;
+use kestic_test_support::workspace::{files_with_ext, workspace_root};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -122,7 +126,25 @@ fn check_catalog_completeness(lang: &str, po_file: &Path, pot_file: &Path) {
     );
 }
 
+fn empty_translation_findings(entries: &[PoEntry]) -> Vec<String> {
+    let mut empty = Vec::new();
+    for entry in entries {
+        let start = if entry.plural { 2 } else { 1 };
+        for (idx, tr) in entry.texts[start..].iter().enumerate() {
+            if tr.trim().is_empty() {
+                empty.push(format!("{:?} (form {idx})", entry.msgid()));
+            }
+        }
+    }
+    empty
+}
+
 fn check_placeholders(lang: &str, entries: &[PoEntry]) {
+    let empty = empty_translation_findings(entries);
+    assert!(
+        empty.is_empty(),
+        "{lang}: untranslated singular/plural form(s): {empty:#?}"
+    );
     for entry in entries {
         if entry.plural {
             let singular_ph = extract_placeholders(&entry.texts[0]);
@@ -316,6 +338,39 @@ fn ac_m9_216_3_pot_template_in_sync_with_sources() {
         missing_in_pot.is_empty() && stale_in_pot.is_empty(),
         "AC-M9-216-3: po/kestic.pot is out of sync with sources (run `just pot`).\nMissing: {missing_in_pot:#?}\nStale: {stale_in_pot:#?}"
     );
+
+    let committed_msgids: BTreeSet<String> = committed_keys
+        .into_iter()
+        .map(|(m, _)| m.replace('\n', "n"))
+        .collect();
+    let mut missing_rust_qml = Vec::new();
+    for (dir, ext) in [
+        ("daemon/src", "rs"),
+        ("gui/src", "rs"),
+        ("i18n/src", "rs"),
+        ("gui/src", "qml"),
+    ] {
+        for file in files_with_ext(&root.join(dir), ext) {
+            let p = file.to_string_lossy();
+            if p.ends_with("/tests.rs") || p.ends_with("_tests.rs") {
+                continue;
+            }
+            let code_only: String = production_source(&file)
+                .lines()
+                .filter(|l| !l.trim_start().starts_with("//"))
+                .collect::<Vec<_>>()
+                .join("\n");
+            for lit in msgid_literals(&code_only) {
+                if !committed_msgids.contains(&lit) {
+                    missing_rust_qml.push(format!("{}: {lit:?}", file.display()));
+                }
+            }
+        }
+    }
+    assert!(
+        missing_rust_qml.is_empty(),
+        "AC-M9-216-3: Rust/QML i18n literals missing from po/kestic.pot: {missing_rust_qml:#?}"
+    );
 }
 
 /// AC-M9-216-2 (d): Adding one `po/fr/kestic.po` file in a dry-run copy is picked up automatically
@@ -432,6 +487,81 @@ fn ac_m9_216_2_one_file_new_language_dry_run_and_gate() {
         !String::from_utf8_lossy(&bad_fuzzy.stdout).trim().is_empty(),
         "AC-M9-216-2 (b): fuzzy entry must be detected"
     );
+
+    // Negative check: a plural entry with an empty `msgstr[1]` is rejected even if msgattrib/msgcmp pass.
+    let partial_plural_po = temp.path().join("partial_plural.po");
+    fs::write(
+        &partial_plural_po,
+        "msgid \"\"\nmsgstr \"\"\n\"Language: fr\\n\"\n\"Content-Type: text/plain; charset=UTF-8\\n\"\n\"Plural-Forms: nplurals=2; plural=(n > 1);\\n\"\n\n\
+         msgid \"day\"\nmsgid_plural \"days\"\nmsgstr[0] \"jour\"\nmsgstr[1] \"\"\n",
+    )
+    .expect("write partial_plural.po");
+    let empty_forms = empty_translation_findings(&parse_po_file(&partial_plural_po));
+    assert!(
+        !empty_forms.is_empty(),
+        "AC-M9-216-2 (b): empty msgstr[1] in plural entry must be detected"
+    );
+}
+
+/// AC-M9-216-2 (a): `gui/build.rs` watches `po/` (`rerun-if-changed`) and dynamically discovers and
+/// compiles every `po/<lang>/kestic.po` plus generated `de_CH`/`de_LI`, pruning removed locales.
+#[test]
+fn ac_m9_216_2_a_build_rs_discovers_and_watches_po_catalogs() {
+    let root = workspace_root();
+    let build_rs = fs::read_to_string(root.join("gui/build.rs")).expect("read gui/build.rs");
+    assert!(
+        build_rs.contains("build_po::po_rerun_paths")
+            && build_rs.contains("cargo:rerun-if-changed=")
+            && build_rs.contains("build_po::compile_all_catalogs"),
+        "AC-M9-216-2 (a): gui/build.rs must invoke build_po::po_rerun_paths and build_po::compile_all_catalogs"
+    );
+
+    let temp = short_tempdir("kestic-build-po");
+    let fake_ws = temp.path().join("ws");
+    let po_dir = fake_ws.join("po");
+    let scripts_dir = fake_ws.join("scripts");
+    fs::create_dir_all(po_dir.join("de")).expect("mkdir po/de");
+    fs::create_dir_all(po_dir.join("fr")).expect("mkdir po/fr");
+    fs::create_dir_all(&scripts_dir).expect("mkdir scripts");
+    fs::copy(root.join("po/de/kestic.po"), po_dir.join("de/kestic.po")).expect("copy de po");
+    fs::copy(root.join("po/de/kestic.po"), po_dir.join("fr/kestic.po")).expect("copy fr stub");
+    fs::copy(
+        root.join("scripts/po-generate-variants.sh"),
+        scripts_dir.join("po-generate-variants.sh"),
+    )
+    .expect("copy po-generate-variants.sh");
+
+    let rerun = build_po::po_rerun_paths(&po_dir, &scripts_dir.join("po-generate-variants.sh"));
+    assert!(rerun.contains(&po_dir), "rerun must watch po/");
+    assert!(
+        rerun.contains(&po_dir.join("fr/kestic.po")),
+        "rerun must watch discovered po/fr/kestic.po"
+    );
+
+    let out_dir = temp.path().join("out");
+    let locale_root = temp.path().join("locale");
+    fs::create_dir_all(&out_dir).expect("mkdir out");
+    let langs =
+        build_po::compile_all_catalogs(&fake_ws, &out_dir, std::slice::from_ref(&locale_root));
+    for lang in ["de", "de_CH", "de_LI", "fr"] {
+        assert!(langs.contains(&lang.to_string()), "missing {lang}");
+        assert!(
+            locale_root
+                .join(lang)
+                .join("LC_MESSAGES/kestic.mo")
+                .is_file(),
+            "missing compiled {lang}/LC_MESSAGES/kestic.mo"
+        );
+    }
+
+    fs::remove_dir_all(po_dir.join("fr")).expect("remove po/fr");
+    let langs_after =
+        build_po::compile_all_catalogs(&fake_ws, &out_dir, std::slice::from_ref(&locale_root));
+    assert!(!langs_after.contains(&"fr".to_string()));
+    assert!(
+        !locale_root.join("fr").exists(),
+        "removed locale dir fr must be pruned"
+    );
 }
 
 /// AC-M9-216-5: `CONTRIBUTING.md` documents «Translating Kestic» and is linked from `README.md`.
@@ -455,6 +585,10 @@ fn ac_m9_216_5_contributing_documents_translation_workflow() {
             && contrib.contains("100%")
             && contrib.contains("fuzzy"),
         "AC-M9-216-5: CONTRIBUTING.md must describe copying po/kestic.pot to po/<lang>/kestic.po, 100% translated with 0 fuzzy, and SPDX header"
+    );
+    assert!(
+        !contrib.contains("\\u00a0"),
+        "AC-M9-216-5: CONTRIBUTING.md must not suggest invalid PO escape \\u00a0"
     );
     let readme = fs::read_to_string(root.join("README.md")).expect("read README.md");
     assert!(
