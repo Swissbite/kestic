@@ -1086,7 +1086,7 @@ int restore_scene(QQuickWindow* w, QObject*, const QString& lang, const QString&
             qPrintable(QStringLiteral("narrow restoreDialog width %1 exceeds window width %2")
                 .arg(dlg->property("width").toDouble()).arg(w->width())));
         auto* footer = dlg->property("footer").value<QQuickItem*>();
-        CHECK(1559, footer != nullptr, "restoreDialog has a footer");
+        CHECK(1568, footer != nullptr, "restoreDialog has a footer");
         const qreal footer_left = footer->mapToScene(QPointF(0, 0)).x();
         const qreal footer_right = footer->mapToScene(QPointF(footer->width(), 0)).x();
         const qreal footer_bottom = footer->mapToScene(QPointF(0, footer->height())).y();
@@ -1094,7 +1094,7 @@ int restore_scene(QQuickWindow* w, QObject*, const QString& lang, const QString&
         for (const FooterButton& b : r_buttons) {
             const qreal btn_right = b.left + b.item->width();
             const qreal btn_bottom = b.top + b.item->height();
-            CHECK(1560, b.left >= footer_left - 1.0 && btn_right <= footer_right + 1.0
+            CHECK(1569, b.left >= footer_left - 1.0 && btn_right <= footer_right + 1.0
                 && btn_bottom <= footer_bottom + 1.0,
                 qPrintable(QStringLiteral("restoreDialog button «%1» overflows footer").arg(b.text)));
         }
