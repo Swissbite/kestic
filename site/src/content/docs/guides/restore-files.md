@@ -56,11 +56,11 @@ While a restore is running — and once it finishes — Kestic shows both progre
 
 ## Mount a snapshot as a folder (Dolphin)
 
-When you want to inspect or copy files directly in **Dolphin** without restoring an entire folder first, you can mount any snapshot or destination read-only via `restic mount` (requires `fuse3`):
+When you want to inspect or copy files directly in **Dolphin** without restoring an entire folder first, you can mount a snapshot's destination read-only via `restic mount` (requires `fuse3`):
 
-1. Open **Snapshots** and pick a snapshot (or open a snapshot to browse it) and choose **Mount as Folder…**.
-2. Once mounted, click **Open in Folder** (in the mount banner, toolbar, or snapshot menu) to open the snapshot folder read-only in Dolphin.
-3. Click **Unmount** in the banner, snapshot actions, or System Tray when you are done. If Dolphin or a terminal still has a file or folder open inside the mount, Kestic asks whether to **Force Unmount**.
+1. Open **Snapshots**, pick a snapshot (or open a snapshot to browse it), and choose **Mount as Folder…** from the snapshot menu or browse toolbar.
+2. Once mounted, click **Open Folder** in the mount banner or **Open in Folder** in the snapshot toolbar or menu to open the snapshot folder read-only in Dolphin.
+3. Click **Unmount** in the mount banner or System Tray when you are done. If Dolphin or a terminal still has a file or folder open inside the mount, Kestic asks whether to **Force Unmount**.
 
 ## Other snapshots (unassigned)
 
