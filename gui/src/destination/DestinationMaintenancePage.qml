@@ -408,6 +408,8 @@ EditorPage {
                 objectName: "pruneNthCombo"
                 visible: page.pruneKind === "monthly"
                 Kirigami.FormData.label: i18n("Week of month:")
+                Layout.minimumWidth: 0
+                Layout.fillWidth: true
                 model: page.nthOptions
                 textRole: "label"
                 valueRole: "key"
@@ -422,6 +424,8 @@ EditorPage {
                 objectName: "pruneWeekdayCombo"
                 visible: page.pruneKind === "weekly" || page.pruneKind === "monthly"
                 Kirigami.FormData.label: i18n("Weekday:")
+                Layout.minimumWidth: 0
+                Layout.fillWidth: true
                 model: page.weekdayOptions
                 textRole: "label"
                 valueRole: "key"
@@ -498,6 +502,8 @@ EditorPage {
                 objectName: "checkNthCombo"
                 visible: page.checkKind === "monthly"
                 Kirigami.FormData.label: i18n("Week of month:")
+                Layout.minimumWidth: 0
+                Layout.fillWidth: true
                 model: page.nthOptions
                 textRole: "label"
                 valueRole: "key"
@@ -512,6 +518,8 @@ EditorPage {
                 objectName: "checkWeekdayCombo"
                 visible: page.checkKind === "weekly" || page.checkKind === "monthly"
                 Kirigami.FormData.label: i18n("Weekday:")
+                Layout.minimumWidth: 0
+                Layout.fillWidth: true
                 model: page.weekdayOptions
                 textRole: "label"
                 valueRole: "key"
@@ -573,8 +581,6 @@ EditorPage {
                 objectName: "untaggedRetentionSwitch"
                 Kirigami.FormData.label: i18n("Automatic retention:")
                 text: i18n("Also clean up unassigned snapshots")
-                implicitWidth: 0
-                Layout.fillWidth: true
                 checked: page.untaggedEnabled
                 Accessible.name: i18n("Also clean up unassigned snapshots")
                 onToggled: if (!page.hydrating) page.untaggedEnabled = checked

@@ -705,11 +705,14 @@ Kirigami.ScrollablePage {
                                 spacing: Kirigami.Units.smallSpacing
 
                                 Flow {
+                                    id: cardActionsFlow
                                     Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
                                     spacing: Kirigami.Units.smallSpacing
 
                                     Controls.Button {
                                         objectName: "overviewBackUpNowButton"
+                                        width: Math.min(implicitWidth, cardActionsFlow.width)
                                         visible: !card.isRunning && !(card.hasError && card.errorAction === "update_stored_password")
                                         icon.name: "media-playback-start-symbolic"
                                         text: Texts.label("back_up_now")
@@ -723,6 +726,7 @@ Kirigami.ScrollablePage {
 
                                     Controls.Button {
                                         objectName: "overviewUpdatePasswordButton"
+                                        width: Math.min(implicitWidth, cardActionsFlow.width)
                                         visible: !card.isRunning && card.hasError && card.errorAction === "update_stored_password"
                                         icon.name: "dialog-password-symbolic"
                                         text: appBackend.recoveryActionLabel("update_stored_password")
@@ -733,6 +737,7 @@ Kirigami.ScrollablePage {
 
                                     Controls.Button {
                                         objectName: "overviewCheckConnectionButton"
+                                        width: Math.min(implicitWidth, cardActionsFlow.width)
                                         visible: !card.isRunning && !card.destinationAvailable
                                             && !(card.hasError && card.errorAction === "update_stored_password")
                                         icon.name: "view-refresh-symbolic"
@@ -744,6 +749,7 @@ Kirigami.ScrollablePage {
                                     }
 
                                     Controls.Button {
+                                        width: Math.min(implicitWidth, cardActionsFlow.width)
                                         visible: card.isRunning
                                         icon.name: "process-stop-symbolic"
                                         text: Texts.label("cancel")

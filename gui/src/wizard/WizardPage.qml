@@ -129,7 +129,7 @@ Kirigami.ScrollablePage {
                 id: footerFlow
                 readonly property real totalButtonsWidth:
                     (backBtn.visible ? backBtn.implicitWidth + spacing : 0)
-                    + stepButtons.implicitWidth
+                    + stepButtons.contentButtonsWidth
                     + (cancelBtn.visible ? cancelBtn.implicitWidth + spacing : 0)
                 width: Math.min(totalButtonsWidth, footerRow.width)
                 anchors.right: parent.right
@@ -145,7 +145,20 @@ Kirigami.ScrollablePage {
 
                 Flow {
                     id: stepButtons
-                    width: Math.min(implicitWidth, footerFlow.width)
+                    readonly property real contentButtonsWidth: {
+                        var total = 0;
+                        var count = 0;
+                        for (var i = 0; i < children.length; ++i) {
+                            var c = children[i];
+                            if (c && c.visible) {
+                                if (count > 0) total += spacing;
+                                total += c.implicitWidth;
+                                count += 1;
+                            }
+                        }
+                        return total;
+                    }
+                    width: Math.min(contentButtonsWidth, footerFlow.width)
                     spacing: Kirigami.Units.smallSpacing
                 }
 

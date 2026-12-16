@@ -204,6 +204,7 @@ Kirigami.Dialog {
             objectName: "foreignCleanupShowCommandAction"
             icon.name: "utilities-terminal-symbolic"
             text: Texts.label("show_command")
+            buttonRole: Controls.DialogButtonBox.ActionRole
             enabled: dialog.inPreviewStep && dialog.previewResult !== null
             onTriggered: rootWindow.openShowCommandDialog(
                 dialog.previewResult.transparent_command,
@@ -240,54 +241,11 @@ Kirigami.Dialog {
             objectName: "foreignCleanupCancelAction"
             icon.name: "dialog-cancel-symbolic"
             text: Texts.label("cancel")
+            buttonRole: Controls.DialogButtonBox.RejectRole
             onTriggered: dialog.reject()
         }
     ]
-    footer: Item {
-        id: footerRoot
-        implicitWidth: footerFlow.implicitWidth + Kirigami.Units.largeSpacing * 2
-        implicitHeight: footerFlow.implicitHeight + Kirigami.Units.largeSpacing * 2
-
-        function buttonFor(action) {
-            if (action === primaryAction) return primaryFooterBtn;
-            if (action === cancelAction) return cancelFooterBtn;
-            if (action === showCommandAction) return showCommandFooterBtn;
-            return null;
-        }
-
-        Kirigami.Separator {
-            anchors {
-                left: parent.left
-                right: parent.right
-                top: parent.top
-            }
-        }
-
-        Flow {
-            id: footerFlow
-            anchors {
-                left: parent.left
-                right: parent.right
-                top: parent.top
-                margins: Kirigami.Units.largeSpacing
-            }
-            spacing: Kirigami.Units.smallSpacing
-            layoutDirection: Qt.RightToLeft
-
-            Controls.Button {
-                id: primaryFooterBtn
-                action: primaryAction
-            }
-            Controls.Button {
-                id: cancelFooterBtn
-                action: cancelAction
-            }
-            Controls.Button {
-                id: showCommandFooterBtn
-                action: showCommandAction
-            }
-        }
-    }
+    footer: DialogFooter { id: footerRoot; dialog: dialog }
 
     ColumnLayout {
         implicitWidth: Math.min(Kirigami.Units.gridUnit * 28, Math.max(Kirigami.Units.gridUnit * 18, rootWindow.width - Kirigami.Units.largeSpacing * 4))

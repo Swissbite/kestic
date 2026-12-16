@@ -17,8 +17,15 @@ Item {
 
     required property var dialog
 
-    implicitWidth: box.implicitWidth
-    implicitHeight: box.implicitHeight
+    readonly property real maxFooterWidth: {
+        var host = root.dialog && root.dialog.parent ? root.dialog.parent : Controls.ApplicationWindow.window;
+        return host && host.width > 0 ? Math.max(0, host.width - Kirigami.Units.gridUnit * 2) : box.implicitWidth;
+    }
+
+    implicitWidth: Math.min(box.implicitWidth, maxFooterWidth)
+    implicitHeight: root.wrapped && box.contentItem && box.contentItem.hasOwnProperty("contentHeight")
+        ? Math.max(box.implicitHeight, box.contentItem.contentHeight + box.topPadding + box.bottomPadding)
+        : box.implicitHeight
 
     readonly property real availableButtonWidth: Math.max(0, width - box.leftPadding - box.rightPadding)
     readonly property bool wrapped: {
@@ -64,6 +71,7 @@ Item {
         anchors.fill: parent
         standardButtons: root.dialog.standardButtons
         position: Controls.DialogButtonBox.Footer
+        alignment: root.wrapped ? 0 : Qt.AlignRight
         padding: Kirigami.Units.largeSpacing
 
         onRejected: root.dialog.reject()
@@ -88,6 +96,7 @@ Item {
             model: root.dialog.customFooterActions
             delegate: Controls.Button {
                 required property var modelData
+                width: root.wrapped ? Math.min(implicitWidth, box.availableWidth) : implicitWidth
                 action: modelData
                 highlighted: modelData.highlighted === true
                 Controls.DialogButtonBox.buttonRole: modelData.buttonRole !== undefined

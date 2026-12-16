@@ -986,6 +986,9 @@ ColumnLayout {
         visible: form.draft.testFeedback !== ""
         plainText: form.draft.testFeedback
         breakSentences: !form.draft.testFeedbackOk
+            && (form.appBackend.connection_test_error_kind === "auth_failed"
+                || form.appBackend.connection_test_error_kind === "wrong_password"
+                || form.appBackend.connection_test_error_kind === "secret_store_locked")
         // «Reachable» has its fixed icon; the other results keep the icon of their type.
         icon.name: form.draft.testFeedbackOk ? "network-connect" : ""
         actions: [

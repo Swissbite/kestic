@@ -167,6 +167,30 @@ void check_open_dialog(QQuickWindow* w, const QString& lang, const DialogCase& c
     if (c.destructive && name_of(now) != loc(lang, "Cancel", "Abbrechen")) {
         f.cancel << QStringLiteral("%1: the focus is on %2").arg(c.label, describe(now));
     }
+    if (w->property("narrowMode").toBool() && dlg->property("width").toDouble() > w->width() + 1.0) {
+        f.inside << QStringLiteral("%1: narrow dialog width %2 exceeds window width %3")
+                        .arg(c.label)
+                        .arg(dlg->property("width").toDouble())
+                        .arg(w->width());
+    }
+    if (auto* footer = dlg->property("footer").value<QQuickItem*>()) {
+        const qreal footer_left = footer->mapToScene(QPointF(0, 0)).x();
+        const qreal footer_right = footer->mapToScene(QPointF(footer->width(), 0)).x();
+        QList<QQuickItem*> footer_items;
+        collect_visual_descendants(footer, footer_items);
+        for (QQuickItem* it : std::as_const(footer_items)) {
+            if (!it->isVisible() || !it->inherits("QQuickAbstractButton")) {
+                continue;
+            }
+            const qreal btn_left = it->mapToScene(QPointF(0, 0)).x();
+            const qreal btn_right = btn_left + it->width();
+            if (btn_left < footer_left - 1.0 || btn_right > footer_right + 1.0) {
+                f.inside << QStringLiteral("%1: footer button «%2» overflows footer (%3..%4 vs %5..%6)")
+                                .arg(c.label, it->property("text").toString())
+                                .arg(btn_left).arg(btn_right).arg(footer_left).arg(footer_right);
+            }
+        }
+    }
     send_key(w, Qt::Key_Escape);
     if (!wait_until([&] { return is_closed(dlg); }, 3000)) {
         f.back << QStringLiteral("%1: Escape left %2 open").arg(c.label, QString::fromLatin1(c.dialog));

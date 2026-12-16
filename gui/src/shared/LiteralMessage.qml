@@ -18,7 +18,7 @@ Kirigami.InlineMessage {
         var escaped = raw.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
             .replace(/\n/g, "<br>");
         if (breakSentences && raw.indexOf("\n") < 0) {
-            escaped = escaped.replace(/\. /, ".<br>");
+            escaped = escaped.replace(/\. /g, ".<br>");
         }
         return "<span>" + escaped + "</span>";
     }

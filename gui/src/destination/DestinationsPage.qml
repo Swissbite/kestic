@@ -138,7 +138,7 @@ Kirigami.ScrollablePage {
                     source: row.hasProblem ? "emblem-important-symbolic" : row.statusIcon
                     color: row.shownSelected
                         ? Kirigami.Theme.highlightedTextColor
-                        : rootWindow.iconColorFor(row.statusColorKind, page.Kirigami.Theme)
+                        : rootWindow.iconColorFor(row.hasProblem ? "negative" : row.statusColorKind, page.Kirigami.Theme)
                     selected: row.shownSelected
                     Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
                     Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
