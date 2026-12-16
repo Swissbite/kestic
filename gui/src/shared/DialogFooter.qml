@@ -26,15 +26,8 @@ Item {
             : Number.POSITIVE_INFINITY;
     }
 
-    implicitWidth: Math.min(box.implicitWidth, maxFooterWidth)
-    implicitHeight: root.wrapped && box.contentItem && box.contentItem.hasOwnProperty("contentHeight")
-        ? Math.max(box.implicitHeight, box.contentItem.contentHeight + box.topPadding + box.bottomPadding)
-        : box.implicitHeight
-
-    readonly property real availableButtonWidth: Math.max(0, width - box.leftPadding - box.rightPadding)
-    readonly property bool wrapped: {
-        if (availableButtonWidth <= 0) return false;
-        var total = 0;
+    readonly property real unwrappedWidth: {
+        var total = box.leftPadding + box.rightPadding;
         var visibleCount = 0;
         for (var i = 0; i < box.count; ++i) {
             var item = box.itemAt(i);
@@ -44,7 +37,23 @@ Item {
                 visibleCount += 1;
             }
         }
-        return visibleCount > 1 && total > availableButtonWidth;
+        return total;
+    }
+
+    implicitWidth: Math.min(unwrappedWidth, maxFooterWidth)
+    implicitHeight: root.wrapped && box.contentItem && box.contentItem.hasOwnProperty("contentHeight")
+        ? Math.max(box.implicitHeight, box.contentItem.contentHeight + box.topPadding + box.bottomPadding)
+        : box.implicitHeight
+
+    readonly property real availableButtonWidth: Math.max(0, width - box.leftPadding - box.rightPadding)
+    readonly property bool wrapped: {
+        if (availableButtonWidth <= 0) return false;
+        var visibleCount = 0;
+        for (var i = 0; i < box.count; ++i) {
+            var item = box.itemAt(i);
+            if (item && item.visible) visibleCount += 1;
+        }
+        return visibleCount > 1 && unwrappedWidth - box.leftPadding - box.rightPadding > availableButtonWidth;
     }
 
     // The button that triggers `action`, or null.
@@ -56,6 +65,12 @@ Item {
         return null;
     }
 
+    Binding {
+        target: box.contentItem
+        property: "currentIndex"
+        value: -1
+        when: box.contentItem && box.contentItem.hasOwnProperty("currentIndex")
+    }
     Binding {
         target: box.contentItem
         property: "orientation"
