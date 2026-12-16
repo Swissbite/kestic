@@ -18,8 +18,12 @@ Item {
     required property var dialog
 
     readonly property real maxFooterWidth: {
-        var host = root.dialog && root.dialog.parent ? root.dialog.parent : Controls.ApplicationWindow.window;
-        return host && host.width > 0 ? Math.max(0, host.width - Kirigami.Units.gridUnit * 2) : box.implicitWidth;
+        var host = (root.dialog && root.dialog.rootWindow)
+            ? root.dialog.rootWindow
+            : Controls.ApplicationWindow.window;
+        return host && host.width > 0
+            ? Math.max(0, host.width - Kirigami.Units.gridUnit * 2)
+            : Number.POSITIVE_INFINITY;
     }
 
     implicitWidth: Math.min(box.implicitWidth, maxFooterWidth)
@@ -96,7 +100,7 @@ Item {
             model: root.dialog.customFooterActions
             delegate: Controls.Button {
                 required property var modelData
-                width: root.wrapped ? Math.min(implicitWidth, box.availableWidth) : implicitWidth
+                width: root.availableButtonWidth > 0 ? Math.min(implicitWidth, root.availableButtonWidth) : implicitWidth
                 action: modelData
                 highlighted: modelData.highlighted === true
                 Controls.DialogButtonBox.buttonRole: modelData.buttonRole !== undefined

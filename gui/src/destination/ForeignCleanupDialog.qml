@@ -242,7 +242,6 @@ Kirigami.Dialog {
             icon.name: "dialog-cancel-symbolic"
             text: Texts.label("cancel")
             buttonRole: Controls.DialogButtonBox.RejectRole
-            onTriggered: dialog.reject()
         }
     ]
     footer: DialogFooter { id: footerRoot; dialog: dialog }

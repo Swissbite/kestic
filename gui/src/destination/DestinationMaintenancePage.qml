@@ -392,7 +392,7 @@ EditorPage {
                 id: pruneFrequencyCombo
                 objectName: "pruneFrequencyCombo"
                 Kirigami.FormData.label: Texts.label("frequency_label")
-                implicitWidth: 0
+                Layout.minimumWidth: 0
                 Layout.fillWidth: true
                 model: page.freqOptions
                 textRole: "label"
@@ -486,7 +486,7 @@ EditorPage {
                 id: checkFrequencyCombo
                 objectName: "checkFrequencyCombo"
                 Kirigami.FormData.label: Texts.label("frequency_label")
-                implicitWidth: 0
+                Layout.minimumWidth: 0
                 Layout.fillWidth: true
                 model: page.freqOptions
                 textRole: "label"
@@ -600,7 +600,7 @@ EditorPage {
                 objectName: "untaggedRetentionPresetCombo"
                 visible: page.untaggedEnabled
                 Kirigami.FormData.label: i18n("Keep:")
-                implicitWidth: 0
+                Layout.minimumWidth: 0
                 Layout.fillWidth: true
                 model: page.untaggedPolicyPresets
                 textRole: "label"
@@ -621,7 +621,7 @@ EditorPage {
                 Kirigami.FormData.label: i18n("Only with tag (optional):")
                 placeholderText: i18n("All non-Kestic snapshots")
                 text: page.untaggedTagFilter
-                implicitWidth: 0
+                Layout.minimumWidth: 0
                 Layout.fillWidth: true
                 Accessible.name: i18n("Optional tag filter for unassigned snapshots")
                 onTextEdited: if (!page.hydrating) page.untaggedTagFilter = text
