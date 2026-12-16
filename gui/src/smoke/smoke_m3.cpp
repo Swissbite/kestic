@@ -161,7 +161,7 @@ int scenario_start_all(const Ctx& c) {
     CHECK(3141, wait_until([&] { return !c.backend->property("start_all_skipped_message").toString().isEmpty(); }, 5000), "no start-all message");
     QQuickItem* skipped = lookup(w, "startAllSkippedBanner");
     CHECK2(3142, skipped, wait_until([&] { return skipped->isVisible(); }, 1000), "startAllSkippedBanner must be visible");
-    const QString msg = skipped->property("text").toString();
+    const QString msg = skipped->property("plainText").toString();
     CHECK_STARTS(3143, msg, loc(c.lang, "2 backups skipped: ", "2 Backups übersprungen: "), "message must count 2 skipped backups");
     CHECK(3144, msg.contains(QStringLiteral("Offline Media (") + loc(c.lang, "Source unavailable", "Quelle nicht verfügbar") + QStringLiteral("; ")),
         "message must name Offline Media with reason");
