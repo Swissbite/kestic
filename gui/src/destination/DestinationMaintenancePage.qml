@@ -301,6 +301,7 @@ EditorPage {
                 objectName: "prunePreviewShowCommandAction"
                 icon.name: "utilities-terminal-symbolic"
                 text: Texts.label("show_command")
+                buttonRole: Controls.DialogButtonBox.ActionRole
                 onTriggered: rootWindow.openShowCommandDialog(
                     appBackend.getCommandText("prune_dry_run", "", destinationId),
                     page.initialData ? page.initialData.name : ""
@@ -392,6 +393,8 @@ EditorPage {
                 id: pruneFrequencyCombo
                 objectName: "pruneFrequencyCombo"
                 Kirigami.FormData.label: Texts.label("frequency_label")
+                implicitWidth: 0
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 22
                 Layout.minimumWidth: 0
                 Layout.fillWidth: true
                 model: page.freqOptions
@@ -408,6 +411,8 @@ EditorPage {
                 objectName: "pruneNthCombo"
                 visible: page.pruneKind === "monthly"
                 Kirigami.FormData.label: i18n("Week of month:")
+                implicitWidth: 0
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 22
                 Layout.minimumWidth: 0
                 Layout.fillWidth: true
                 model: page.nthOptions
@@ -424,6 +429,8 @@ EditorPage {
                 objectName: "pruneWeekdayCombo"
                 visible: page.pruneKind === "weekly" || page.pruneKind === "monthly"
                 Kirigami.FormData.label: i18n("Weekday:")
+                implicitWidth: 0
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 22
                 Layout.minimumWidth: 0
                 Layout.fillWidth: true
                 model: page.weekdayOptions
@@ -486,6 +493,8 @@ EditorPage {
                 id: checkFrequencyCombo
                 objectName: "checkFrequencyCombo"
                 Kirigami.FormData.label: Texts.label("frequency_label")
+                implicitWidth: 0
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 22
                 Layout.minimumWidth: 0
                 Layout.fillWidth: true
                 model: page.freqOptions
@@ -502,6 +511,8 @@ EditorPage {
                 objectName: "checkNthCombo"
                 visible: page.checkKind === "monthly"
                 Kirigami.FormData.label: i18n("Week of month:")
+                implicitWidth: 0
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 22
                 Layout.minimumWidth: 0
                 Layout.fillWidth: true
                 model: page.nthOptions
@@ -518,6 +529,8 @@ EditorPage {
                 objectName: "checkWeekdayCombo"
                 visible: page.checkKind === "weekly" || page.checkKind === "monthly"
                 Kirigami.FormData.label: i18n("Weekday:")
+                implicitWidth: 0
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 22
                 Layout.minimumWidth: 0
                 Layout.fillWidth: true
                 model: page.weekdayOptions
@@ -600,6 +613,8 @@ EditorPage {
                 objectName: "untaggedRetentionPresetCombo"
                 visible: page.untaggedEnabled
                 Kirigami.FormData.label: i18n("Keep:")
+                implicitWidth: 0
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 22
                 Layout.minimumWidth: 0
                 Layout.fillWidth: true
                 model: page.untaggedPolicyPresets
@@ -621,6 +636,8 @@ EditorPage {
                 Kirigami.FormData.label: i18n("Only with tag (optional):")
                 placeholderText: i18n("All non-Kestic snapshots")
                 text: page.untaggedTagFilter
+                implicitWidth: 0
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 22
                 Layout.minimumWidth: 0
                 Layout.fillWidth: true
                 Accessible.name: i18n("Optional tag filter for unassigned snapshots")

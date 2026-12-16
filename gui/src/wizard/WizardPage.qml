@@ -125,41 +125,51 @@ Kirigami.ScrollablePage {
                 }
             }
 
-            Flow {
-                id: footerFlow
-                readonly property real totalButtonsWidth:
-                    (backBtn.visible ? backBtn.implicitWidth + spacing : 0)
-                    + stepButtons.contentButtonsWidth
-                    + (cancelBtn.visible ? cancelBtn.implicitWidth + spacing : 0)
-                width: Math.min(totalButtonsWidth, footerRow.width)
-                anchors.right: parent.right
+            RowLayout {
+                anchors.fill: parent
                 spacing: Kirigami.Units.smallSpacing
 
-                Controls.Button {
-                    id: backBtn
-                    text: Texts.label("back")
-                    visible: wizard.canGoBack && !wizard.locked
-                    Accessible.name: text
-                    onClicked: wizard.backClicked()
+                Item {
+                    Layout.fillWidth: true
                 }
 
                 Flow {
-                    id: stepButtons
-                    readonly property real contentButtonsWidth: {
-                        var total = 0;
-                        var count = 0;
-                        for (var i = 0; i < children.length; ++i) {
-                            var c = children[i];
-                            if (c && c.visible) {
-                                if (count > 0) total += spacing;
-                                total += c.implicitWidth;
-                                count += 1;
-                            }
-                        }
-                        return total;
-                    }
-                    width: Math.min(contentButtonsWidth, footerFlow.width)
+                    id: footerFlow
+                    readonly property real totalLeadingWidth:
+                        (backBtn.visible ? backBtn.implicitWidth + spacing : 0)
+                        + stepButtons.contentButtonsWidth
+                    readonly property real maxFlowWidth: Math.max(0, footerRow.width
+                        - (cancelBtn.visible ? cancelBtn.implicitWidth + footerFlow.spacing : 0))
+                    Layout.preferredWidth: Math.min(totalLeadingWidth, maxFlowWidth)
+                    Layout.maximumWidth: maxFlowWidth
                     spacing: Kirigami.Units.smallSpacing
+
+                    Controls.Button {
+                        id: backBtn
+                        text: Texts.label("back")
+                        visible: wizard.canGoBack && !wizard.locked
+                        Accessible.name: text
+                        onClicked: wizard.backClicked()
+                    }
+
+                    Flow {
+                        id: stepButtons
+                        readonly property real contentButtonsWidth: {
+                            var total = 0;
+                            var count = 0;
+                            for (var i = 0; i < children.length; ++i) {
+                                var c = children[i];
+                                if (c && c.visible) {
+                                    if (count > 0) total += spacing;
+                                    total += c.implicitWidth;
+                                    count += 1;
+                                }
+                            }
+                            return total;
+                        }
+                        width: Math.min(contentButtonsWidth, footerFlow.Layout.maximumWidth)
+                        spacing: Kirigami.Units.smallSpacing
+                    }
                 }
 
                 Controls.Button {
@@ -167,6 +177,7 @@ Kirigami.ScrollablePage {
                     objectName: "wizardCancelButton"
                     text: Texts.label("cancel")
                     visible: !wizard.locked
+                    Layout.alignment: Qt.AlignBottom
                     Accessible.name: text
                     onClicked: {
                         if (wizard.hasInput) {

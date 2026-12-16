@@ -19,6 +19,7 @@ Kirigami.ScrollablePage {
         property alias labelOpacity: inner.opacity
         implicitWidth: 0
         implicitHeight: inner.implicitHeight
+        Layout.preferredWidth: Math.min(inner.implicitWidth, Kirigami.Units.gridUnit * 18)
         Layout.fillWidth: true
 
         Controls.Label {

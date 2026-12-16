@@ -116,6 +116,7 @@ Item {
             delegate: Controls.Button {
                 required property var modelData
                 width: root.availableButtonWidth > 0 ? Math.min(implicitWidth, root.availableButtonWidth) : implicitWidth
+                height: implicitHeight
                 action: modelData
                 highlighted: modelData.highlighted === true
                 Controls.DialogButtonBox.buttonRole: modelData.buttonRole !== undefined

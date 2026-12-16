@@ -179,6 +179,7 @@ Kirigami.Dialog {
             objectName: "restoreShowCommandAction"
             icon.name: "utilities-terminal-symbolic"
             text: Texts.label("show_command")
+            buttonRole: Controls.DialogButtonBox.ActionRole
             enabled: dialog.destinationId !== ""
             onTriggered: {
                 var modes = ["never", "if-newer", "if-changed", "always"];

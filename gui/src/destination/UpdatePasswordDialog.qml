@@ -45,6 +45,7 @@ Kirigami.Dialog {
             objectName: "updatePasswordShowCommandAction"
             icon.name: "utilities-terminal-symbolic"
             text: Texts.label("show_command")
+            buttonRole: Controls.DialogButtonBox.ActionRole
             enabled: dialog.destId !== ""
             onTriggered: dialog.rootWindow.openShowCommandDialog(
                 dialog.appBackend.getCommandText("cat_config", "", dialog.destId),

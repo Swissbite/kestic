@@ -94,6 +94,7 @@ Kirigami.Dialog {
             objectName: "changeRepoPasswordShowCommandAction"
             icon.name: "utilities-terminal-symbolic"
             text: Texts.label("show_command")
+            buttonRole: Controls.DialogButtonBox.ActionRole
             enabled: dialog.destId !== "" && !dialog.busy
             onTriggered: dialog.rootWindow.openShowCommandDialog(
                 dialog.appBackend.getCommandText("key_list,key_add,key_remove", "", dialog.destId),
