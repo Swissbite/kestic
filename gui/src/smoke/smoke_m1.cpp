@@ -720,7 +720,7 @@ void install_m1_smoke_check(
             auto* bottom_nav = child_item(window, "bottomNavBar");
             SMOKE_CHECK2("M1", 12, top_nav, bottom_nav, "NavigationTabBars missing");
 
-            const bool de = lang == QLatin1String("de");
+            const bool de = lang == QLatin1String("de") || lang.startsWith(QLatin1String("de_"));
             const QString overview_label = de ? QStringLiteral("Übersicht") : QStringLiteral("Overview");
             const QString restore_label = QStringLiteral("Snapshots");
             const QStringList required_tabs = de
@@ -901,9 +901,11 @@ void install_m1_smoke_check(
                 { "snapshots-previous", [](const DispatchCtx& d) {
                     QQuickItem* snap_list = child_item(d.window, "restoreSnapshotsListView");
                     SMOKE_CHECK("M1", 27, snap_list, "restoreSnapshotsListView not found");
-                    const QString earlier_header_prefix = (d.lang == QLatin1String("de"))
+                    const QString earlier_header_prefix = (d.lang == QLatin1String("de_CH") || d.lang == QLatin1String("de_LI"))
                         ? QString::fromUtf8("Frühere Snapshots auf «")
-                        : QStringLiteral("Earlier snapshots on ‘");
+                        : (d.lang == QLatin1String("de") || d.lang.startsWith(QLatin1String("de_")))
+                            ? QString::fromUtf8("Frühere Snapshots auf „")
+                            : QStringLiteral("Earlier snapshots on ‘");
                     const bool found_prev_header = wait_until([&] {
                         QList<QQuickItem*> snap_items;
                         collect_visual_descendants(snap_list, snap_items);

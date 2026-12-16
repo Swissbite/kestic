@@ -127,7 +127,7 @@ Das Hauptfenster ist nie Voraussetzung für einen Lauf (NFR-04). Fenster schlies
 | U8 | Snapshot-Browser | Liste mit Breadcrumb statt Baum (HIG) | M4-S03, AC-M4-03-3 |
 | U9 | Fenster schliessen | Ctrl+Q/Kreuz = nur GUI; Hinweis einmalig + dauerhaft in Einstellungen/Handbuch | NFR-11, M1-S11 |
 | U10 | Anrede | neutral, sonst Sie-Form | M1-S16 |
-| U11 | Übersetzung | msgid Englisch, DE in `.po` (de_DE nach KDE-Praxis), Spec DE-CH | NFR-06, M1-S16 |
+| U11 | Übersetzung | msgid Englisch, `po/de/kestic.po` in Standarddeutsch (Eszett, `„…“`, `%1 %`), `de_CH` und `de_LI` beim Build erzeugt (`ss`, `«…»`, `%1%`), Spec DE-CH | NFR-06, M1-S16, #216 |
 | U12 | Kürzel | Ctrl+Shift+B «Jetzt sichern» | M0-Spike |
 | U13 | Glossar | UI-Begriffe: «Übersicht», «Verlauf» (= Lauf-Historie), «Aufräumen» (`prune`), «Prüfen» (`check`), «Nicht zugeordnet» (FR-36), «Verwaist», «Wartet» (UI für `ausstehend`), «Ausnahme» (Negation), «Sperre» (Lock), «Fortschrittsanzeige», «Passwortspeicher», «Systemabschnitt» | [glossary.md](../glossary.md) |
 | U14 | Icons Zustände | `chronometer` = wartet, `state-pause` = pausiert, `alarm-symbolic` = überfällig, `state-warning` = Warnung | §6.2 |

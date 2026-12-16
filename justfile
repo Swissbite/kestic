@@ -84,6 +84,10 @@ _check-file-sizes:
 fmt:
     cargo fmt --all
 
+# Refresh the gettext translation template po/kestic.pot from all translatable sources
+pot:
+    scripts/extract-pot.sh . po/kestic.pot
+
 # Build the Debian package (fast profile). Paths of the build machine stay out of the shipped
 # binary: Rust panic locations (workspace, Cargo registry, toolchain sources) and `__FILE__` in
 # C/C++ code are remapped to fixed prefixes, so the package neither leaks them nor depends on them.
@@ -118,12 +122,22 @@ deb:
     trap 'rm -rf "$metainfo_tmp"' EXIT
     metainfo="$target/release/net.daester.Kestic.metainfo.xml"
     mkdir -p "$target/release"
+    po_stage="$metainfo_tmp/po-stage"
+    scripts/po-generate-variants.sh po "$po_stage"
     KESTIC_VERSION="$version" cargo run --quiet -p kestic-build-stamp -- metainfo \
         packaging/net.daester.Kestic.metainfo.xml packaging/screenshots.tsv \
         "$metainfo_tmp/net.daester.Kestic.metainfo.xml"
-    msgfmt --xml -l de --template "$metainfo_tmp/net.daester.Kestic.metainfo.xml" \
-        -o "$metainfo" po/de/kestic.po
+    msgfmt --xml -d "$po_stage" --template "$metainfo_tmp/net.daester.Kestic.metainfo.xml" \
+        -o "$metainfo"
     appstreamcli validate --no-net --explain "$metainfo"
+    msgfmt --desktop -d "$po_stage" --template packaging/net.daester.Kestic.desktop \
+        -o "$target/release/net.daester.Kestic.desktop"
+    msgfmt --desktop -d "$po_stage" --template packaging/net.daester.Kestic.daemon.desktop \
+        -o "$target/release/net.daester.Kestic.daemon.desktop"
+    msgfmt --desktop -d "$po_stage" --template packaging/kestic.notifyrc \
+        -o "$target/release/kestic.notifyrc"
+    desktop-file-validate "$target/release/net.daester.Kestic.desktop" \
+        "$target/release/net.daester.Kestic.daemon.desktop"
     cargo run --quiet -p kestic-core --example manpage -- "$version" \
         | gzip -n -c > "$target/release/kestic.1.gz"
     rm -rf "$target/release/docs-html"

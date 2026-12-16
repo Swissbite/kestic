@@ -62,7 +62,7 @@ impl IsolatedEnv {
             symlink(restic, bin_dir.join("restic")).expect("symlink restic");
         }
 
-        crate::tools::install_german_catalog(&data);
+        crate::tools::install_compiled_catalogs(&data);
 
         Self {
             _tmp: tmp,

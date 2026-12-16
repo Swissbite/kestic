@@ -87,7 +87,7 @@ int scenario_restore_unmatchable(const Ctx& c) {
     CHECK(6317, error->property("visible").toBool(), "(a) the reason is shown");
     const QString folder = top.section(QLatin1Char('/'), -1);
     CHECK(6318, error->property("text").toString().contains(
-                       loc(c.lang, "‘%1’", "«%1»").arg(folder)),
+                       loc(c.lang, "‘%1’", "„%1“").arg(folder)),
         "(a) the message names the folder to restore instead");
     CHECK(6319, !restore_now->property("enabled").toBool(), "«Restore Now» stays disabled");
     QQuickItem* shown = nullptr;
@@ -185,7 +185,7 @@ int scenario_restore_target_texts(const Ctx& c) {
     // The message wraps the text in a span, so markup in a path shows literally.
     const QString expected =
         loc(c.lang, "Cannot safely restore to %1. Choose ‘Into a new folder’ instead.",
-            "Wiederherstellen nach %1 ist nicht sicher möglich. Stattdessen «In neuen Ordner» wählen.")
+            "Wiederherstellen nach %1 ist nicht sicher möglich. Stattdessen „In neuen Ordner“ wählen.")
             .arg(top + QStringLiteral("/b.bin"));
     CHECK(6529, text.contains(expected),
         qPrintable(QStringLiteral("AC-M4-05-25 (c) translated text naming the folder: ") + text));
