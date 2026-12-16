@@ -96,3 +96,73 @@ fn ac_m7_386_dbus_error_text_translates_key_flow_codes() {
         "password_via_env must mention environment variable and shell: {env_text}"
     );
 }
+
+/// AC-M9-216-1 (c): `de` (and `de_AT` fallback) render standard German (`Größe`, `25\u{a0}%`,
+/// `„…“`), while generated `de_CH` and `de_LI` render Swiss German (`Grösse`, `25%`, `«…»`).
+#[test]
+fn ac_m9_216_1_locale_variants_de_de_ch_de_li_and_de_at_fallback() {
+    const CHILD: &str = "KESTIC_TEST_LOCALE_VARIANT_CHILD";
+    if let Ok(lang) = std::env::var(CHILD) {
+        let _qt_core_app = cxx_qt_lib::QCoreApplication::new();
+        cxx_kde_frameworks::ki18n::KLocalizedString::set_application_domain(
+            &cxx_qt_lib::QByteArray::from("kestic"),
+        );
+        let size = i18n("Size").to_string();
+        let percent = format_percent(25);
+        let quoted = i18n("Cannot safely restore to %1. Choose ‘Into a new folder’ instead.")
+            .subs(&["/tmp"]);
+        match lang.as_str() {
+            "de" | "de_AT" => {
+                assert_eq!(size, "Größe", "{lang}: Size");
+                assert_eq!(percent, "25\u{a0}%", "{lang}: percent");
+                assert!(
+                    quoted.contains("„In neuen Ordner“"),
+                    "{lang}: expected German quotes in {quoted:?}"
+                );
+            }
+            "de_CH" | "de_LI" => {
+                assert_eq!(size, "Grösse", "{lang}: Size");
+                assert_eq!(percent, "25%", "{lang}: percent");
+                assert!(
+                    quoted.contains("«In neuen Ordner»"),
+                    "{lang}: expected Swiss guillemets in {quoted:?}"
+                );
+            }
+            other => panic!("unexpected child lang: {other}"),
+        }
+        return;
+    }
+
+    let dev_locale_dir = std::path::PathBuf::from(env!("KESTIC_DEV_LOCALE_DIR"));
+    let data_root = dev_locale_dir
+        .parent()
+        .expect("KESTIC_DEV_LOCALE_DIR has parent data root");
+    let exe = std::env::current_exe().expect("test binary");
+    for lang in ["de", "de_CH", "de_LI", "de_AT"] {
+        let output = std::process::Command::new(&exe)
+            .args([
+                "--exact",
+                "i18n::tests::ac_m9_216_1_locale_variants_de_de_ch_de_li_and_de_at_fallback",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env(CHILD, lang)
+            .env("XDG_DATA_DIRS", data_root)
+            .env("LANG", "en_US.UTF-8")
+            .env("LANGUAGE", lang)
+            .env_remove("LC_ALL")
+            .env_remove("LC_MESSAGES")
+            .output()
+            .expect("child test");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            output.status.success(),
+            "locale {lang} child failed:\n{stdout}\n{stderr}"
+        );
+        assert!(
+            stdout.contains("1 passed"),
+            "locale {lang} child did not run check: {stdout}"
+        );
+    }
+}

@@ -19,6 +19,7 @@
 | Qualität und Tests | Warnungsfreie Builds (Rust, C++, QML, REUSE) ohne Unterdrückungen; `cargo deny`; dual-version restic-Tests nur bei versionsabhängigem Verhalten; prüfbare UI-Aussagen tragen einen AC oder «nach MVP» | [test-strategy.md](test-strategy.md), [../../AGENTS.md](../../AGENTS.md) |
 | Renovate: Automerge | Patch-, Digest-, Lockfile- und Minor-Updates ab `1.x` automatisch nach grünen Pflicht-Checks; Majors, `0.x`-Minors sowie `restic`, `rest-server` und `rclone` prüft ein Mensch; `typescript < 7`; CXX-Qt-Crates und `cxx-kde-frameworks` als eine Gruppe | [architecture.md](architecture.md), `.github/renovate.json` |
 | Name und Lizenz | Kestic (`GPL-3.0-or-later`, REUSE 3.0) | Abschnitt [Name und Lizenz](#name-und-lizenz), [ADR 0010](adr/0010-lizenz-und-reuse.md) |
+| Übersetzungskataloge (i18n) | `po/de/kestic.po` in Standarddeutsch (Eszett, `„…“`, `%1 %`); `de_CH` und `de_LI` beim Build per `msgfilter` erzeugt (`ss`, `«…»`, `%1%`); `po/kestic.pot` als Vorlage und jede weitere Sprache als Ein-Datei-PR `po/<lang>/kestic.po` (100 % übersetzt, 0 fuzzy); `docs/spec/` bleibt in Schweizer Rechtschreibung ohne Eszett | NFR-06, [ui/index.md](ui/index.md) U11, [ui/stil-und-texte.md](ui/stil-und-texte.md) §12.1, #216 |
 
 ## Name und Lizenz
 

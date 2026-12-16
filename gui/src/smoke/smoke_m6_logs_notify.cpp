@@ -460,7 +460,7 @@ int clean_up_checks(QQuickWindow* w, const QString& lang, const QString& out_pat
                         "Unused after clean up", "–", "0 B" };
     CHECK_EQ(12856, cells.join(QLatin1Char('|')), expected.join(QLatin1Char('|')), "(a) rows and cells");
     CHECK_EQ(12857, child_text(table, "runCleanUpBlobsHeader"), QStringLiteral("Blobs"), "(a) column blobs");
-    CHECK_EQ(12858, child_text(table, "runCleanUpSizeHeader"), m3::loc(lang, "Size", "Grösse"), "(a) column size");
+    CHECK_EQ(12858, child_text(table, "runCleanUpSizeHeader"), m3::loc(lang, "Size", "Größe"), "(a) column size");
     result = lookup<QObject>(w, "runResultSummaryLabel");
     const QStringList lines = result->property("text").toString().split(QLatin1Char('\n'));
     CHECK_EQ(12859, lines.value(0), m3::loc(lang, "Documents: 2 snapshots removed", "Documents: 2 Snapshots entfernt"),

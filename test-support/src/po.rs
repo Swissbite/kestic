@@ -90,10 +90,15 @@ fn parse_po(text: &str) -> Vec<PoEntry> {
     out
 }
 
+/// All entries of the PO file at `path`.
+pub fn parse_po_file(path: &Path) -> Vec<PoEntry> {
+    let text = fs::read_to_string(path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+    parse_po(&text)
+}
+
 /// All entries of `po/de/kestic.po`; `workspace` is the workspace root.
 pub fn catalog(workspace: &Path) -> Vec<PoEntry> {
-    let text = fs::read_to_string(workspace.join("po/de/kestic.po")).expect("read po/de/kestic.po");
-    parse_po(&text)
+    parse_po_file(&workspace.join("po/de/kestic.po"))
 }
 
 /// msgid → German text of `entries`; of a plural entry, the msgid maps to the first German form

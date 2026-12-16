@@ -5,9 +5,7 @@
 Type=Application
 Name=Kestic
 GenericName=Backup Tool
-GenericName[de]=Datensicherung
 Comment=Simple and powerful backups with restic
-Comment[de]=Einfache und mächtige Backups mit restic
 Exec=kestic
 Icon=kestic
 Terminal=false

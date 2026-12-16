@@ -781,7 +781,7 @@ int repo_in_source_checks(QQuickWindow* w, const QString& lang, const QString& o
     CHECK(14652, exclude_action != nullptr, "excludeOtherRepoAction missing");
     CHECK(14653,
         exclude_action->property("text").toString()
-            == (lang == QLatin1String("de") ? QStringLiteral("Ausschliessen") : QStringLiteral("Exclude")),
+            == (lang == QLatin1String("de") ? QStringLiteral("Ausschließen") : QStringLiteral("Exclude")),
         "excludeOtherRepoAction has wrong label");
     auto* warn_content = warn_banner->property("contentItem").value<QQuickItem*>();
     CHECK(14654, wait_until([&] {
