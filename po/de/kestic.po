@@ -2774,9 +2774,9 @@ msgstr "%1 · %2"
 msgid "not available"
 msgstr "nicht verfügbar"
 
-#: gui/src/window/MainAboutPage.qml:14
-msgid "Encrypted backup manager for Plasma powered by restic (%1)"
-msgstr "Verschlüsselte Backup-Verwaltung für Plasma auf Basis von restic (%1)"
+#: gui/src/window/MainAboutPage.qml
+msgid "Encrypted backup manager for Plasma powered by restic (%1). The name combines KDE and restic."
+msgstr "Verschlüsselte Backup-Verwaltung für Plasma auf Basis von restic (%1). Der Name verbindet KDE und restic."
 
 #: gui/src/window/MainHeaderArea.qml:56
 msgid "Download restic…"
@@ -6838,9 +6838,9 @@ msgstr "Aushängen erzwingen"
 msgid "The mounted folder is still in use (for example by the file manager). Force unmount?"
 msgstr "Der eingehängte Ordner wird noch verwendet (zum Beispiel vom Dateimanager). Aushängen erzwingen?"
 
-#: gui/src/window/MainAboutPage.qml:77
-msgid "The name Kestic combines KDE and restic. Kestic is an independent project and is not affiliated with KDE e.V. or the restic project."
-msgstr "Der Name Kestic verbindet KDE und restic. Kestic ist ein unabhängiges Projekt und steht in keiner offiziellen Verbindung zu KDE e.V. oder dem restic-Projekt."
+#: gui/src/window/MainAboutPage.qml
+msgid "Kestic is an independent project and is not affiliated with KDE e.V. or the restic project."
+msgstr "Kestic ist ein unabhängiges Projekt und steht in keiner offiziellen Verbindung zu KDE e.V. oder dem restic-Projekt."
 
 #: packaging/net.daester.Kestic.desktop
 msgid "Backup Tool"

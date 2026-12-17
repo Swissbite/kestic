@@ -296,6 +296,131 @@ int scenario_backup_progress(const Ctx& c, bool scanning) {
 int scenario_progress_scanning(const Ctx& c) { return scenario_backup_progress(c, true); }
 int scenario_progress_percent(const Ctx& c) { return scenario_backup_progress(c, false); }
 
+// #652: In a tall narrow window (both min-width and just below narrowMode threshold) without
+// a vertical scrollbar and with >=2 backups, the overview stays 1-column and
+// `cardActiveProgressLabel` wraps inside its card without overflowing; in a compact 2-column
+// window (~680x900) with unequal card path lengths both cards keep uniform column widths >=
+// minimumColumnWidth and the long progress text wraps across multiple lines inside the card.
+int scenario_narrow_progress(const Ctx& c) {
+    QQuickWindow* w = c.window;
+    QQuickItem* page = lookup(w, "overviewPage");
+    auto* flick = page ? qvariant_cast<QQuickItem*>(page->property("flickable")) : nullptr;
+    CHECK(65210, flick != nullptr, "overviewPage flickable missing");
+    QQuickItem* cards_layout = lookup(w, "overviewCardsLayout");
+    CHECK(65211, cards_layout != nullptr, "overviewCardsLayout missing");
+
+    QAbstractItemModel* bm = model_named(w, "backupsModel");
+    CHECK2(65212, bm != nullptr, bm->rowCount() >= 2, "backupsModel must hold at least 2 backups");
+    CHECK(65213, role_value(bm, 0, "isRunning").toBool(), "backup 0 must be running");
+    CHECK(65214, !role_value(bm, 0, "activeProgressText").toString().isEmpty(), "activeProgressText must not be empty");
+
+    const int narrow_w = qMax(450, w->minimumWidth());
+    w->resize(narrow_w, 900);
+    CHECK(65215, wait_until([&] {
+        finish_incubation(w);
+        return w->width() == narrow_w && w->height() == 900 && w->property("narrowMode").toBool();
+    }, 3000), "window did not resize to tall narrow dimensions");
+    w->grabWindow();
+    finish_incubation(w);
+    CHECK(65216, wait_settled(w, cards_layout).isEmpty(), "overviewCardsLayout did not settle in tall narrow view");
+
+    CHECK(65217, flick->property("contentHeight").toDouble() <= flick->height() + 0.5,
+        qPrintable(QStringLiteral("tall narrow overview must not need vertical scroll: content=%1, height=%2")
+            .arg(flick->property("contentHeight").toDouble()).arg(flick->height())));
+
+    QList<QQuickItem*> cards;
+    const QList<QObject*> card_objects = objects_named(w, "overviewBackupCard");
+    for (QObject* obj : card_objects) {
+        if (auto* item = qobject_cast<QQuickItem*>(obj); item && item->isVisible() && item->width() > 0.0) {
+            cards.append(item);
+        }
+    }
+    CHECK(65218, cards.size() == 2, "expected exactly 2 visible overviewBackupCards");
+    std::sort(cards.begin(), cards.end(), [](const QQuickItem* a, const QQuickItem* b) {
+        return a->mapToScene(QPointF(0.0, 0.0)).y() < b->mapToScene(QPointF(0.0, 0.0)).y();
+    });
+    const QRectF c0_rect = cards.at(0)->mapRectToScene(QRectF(0.0, 0.0, cards.at(0)->width(), cards.at(0)->height()));
+    const QRectF c1_rect = cards.at(1)->mapRectToScene(QRectF(0.0, 0.0, cards.at(1)->width(), cards.at(1)->height()));
+    CHECK(65219, cards_layout->property("columns").toInt() == 1,
+        qPrintable(QStringLiteral("(a) expected 1 column in tall narrow overview, got %1")
+            .arg(cards_layout->property("columns").toInt())));
+    CHECK(65220, qAbs(c0_rect.x() - c1_rect.x()) <= 1.5,
+        qPrintable(QStringLiteral("(a) cards not aligned in 1 column: x0=%1 x1=%2").arg(c0_rect.x()).arg(c1_rect.x())));
+    CHECK(65221, c1_rect.y() >= c0_rect.bottom() - 0.5,
+        qPrintable(QStringLiteral("(a) second card not stacked below first: c0.bottom=%1 c1.y=%2")
+            .arg(c0_rect.bottom()).arg(c1_rect.y())));
+
+    QQuickItem* progress_label = lookup(w, "cardActiveProgressLabel");
+    CHECK2(65222, progress_label != nullptr, progress_label->isVisible(), "cardActiveProgressLabel missing or not visible");
+    CHECK(65223, progress_label->property("wrapMode").toInt() == 1, "cardActiveProgressLabel must set wrapMode: Text.WordWrap");
+    CHECK(65224, progress_label->property("textFormat").toInt() == 0, "cardActiveProgressLabel must set textFormat: Text.PlainText");
+    QQuickItem* owning_card = nullptr;
+    for (QQuickItem* p = progress_label->parentItem(); p != nullptr; p = p->parentItem()) {
+        if (p->objectName() == QLatin1String("overviewBackupCard")) {
+            owning_card = p;
+            break;
+        }
+    }
+    CHECK(65225, owning_card != nullptr, "could not find owning overviewBackupCard for cardActiveProgressLabel");
+    const QRectF label_rect = progress_label->mapRectToScene(QRectF(0.0, 0.0, progress_label->width(), progress_label->height()));
+    const QRectF card_rect = owning_card->mapRectToScene(QRectF(0.0, 0.0, owning_card->width(), owning_card->height()));
+    const qreal painted_w = progress_label->property("paintedWidth").toReal();
+    CHECK(65226, painted_w > 0.0, "cardActiveProgressLabel paintedWidth must be positive");
+    CHECK(65227, label_rect.right() <= card_rect.right() + 0.5,
+        qPrintable(QStringLiteral("(b) narrow progress label rect overflows card: label_right=%1 card_right=%2")
+            .arg(label_rect.right()).arg(card_rect.right())));
+    CHECK(65228, label_rect.left() + painted_w <= card_rect.right() + 0.5,
+        qPrintable(QStringLiteral("(b) narrow progress label paintedWidth overflows card: left+painted=%1 card_right=%2")
+            .arg(label_rect.left() + painted_w).arg(card_rect.right())));
+
+    CHECK_RC(shot(w, c.out_path, 65229));
+
+    // Also verify tall narrow width just below the 35-gridUnit narrowMode threshold (~34.5 gridUnits).
+    const int upper_narrow_w = qRound(w->minimumWidth() * (34.5 / 26.0));
+    w->resize(upper_narrow_w, 900);
+    CHECK(65230, wait_until([&] {
+        finish_incubation(w);
+        return w->width() == upper_narrow_w && w->height() == 900 && w->property("narrowMode").toBool();
+    }, 3000), "window did not resize to upper narrow threshold");
+    w->grabWindow();
+    finish_incubation(w);
+    CHECK(65231, wait_settled(w, cards_layout).isEmpty(), "overviewCardsLayout did not settle at upper narrow width");
+    CHECK(65232, cards_layout->property("columns").toInt() == 1,
+        qPrintable(QStringLiteral("(a) expected 1 column at upper narrow width (%1 px), got %2")
+            .arg(upper_narrow_w).arg(cards_layout->property("columns").toInt())));
+
+    w->resize(680, 900);
+    CHECK(65233, wait_until([&] {
+        finish_incubation(w);
+        return w->width() == 680 && w->height() == 900 && cards_layout->property("columns").toInt() == 2;
+    }, 3000), "window did not switch to 2 columns at 680x900");
+    w->grabWindow();
+    finish_incubation(w);
+    CHECK(65234, wait_settled(w, cards_layout).isEmpty(), "overviewCardsLayout did not settle in compact 2-column view");
+    const qreal min_col_w = cards_layout->property("minimumColumnWidth").toReal();
+    const qreal c0_w_2col = cards.at(0)->width();
+    const qreal c1_w_2col = cards.at(1)->width();
+    CHECK(65235, c0_w_2col >= min_col_w - 1.0 && c1_w_2col >= min_col_w - 1.0,
+        qPrintable(QStringLiteral("(c) 2-column cards shrank below minimumColumnWidth (%1): c0=%2 c1=%3")
+            .arg(min_col_w).arg(c0_w_2col).arg(c1_w_2col)));
+    CHECK(65236, qAbs(c0_w_2col - c1_w_2col) <= 2.0,
+        qPrintable(QStringLiteral("(c) 2-column card widths unequal: c0=%1 c1=%2")
+            .arg(c0_w_2col).arg(c1_w_2col)));
+    const QRectF label_rect_2col = progress_label->mapRectToScene(QRectF(0.0, 0.0, progress_label->width(), progress_label->height()));
+    const QRectF card_rect_2col = owning_card->mapRectToScene(QRectF(0.0, 0.0, owning_card->width(), owning_card->height()));
+    const qreal painted_w_2col = progress_label->property("paintedWidth").toReal();
+    const int line_count_2col = progress_label->property("lineCount").toInt();
+    CHECK(65237, line_count_2col >= 2,
+        qPrintable(QStringLiteral("(c) compact 2-column progress label must wrap (>=2 lines), got %1").arg(line_count_2col)));
+    CHECK(65238, painted_w_2col <= progress_label->width() + 0.5,
+        qPrintable(QStringLiteral("(c) compact 2-column paintedWidth (%1) exceeds label width (%2)")
+            .arg(painted_w_2col).arg(progress_label->width())));
+    CHECK(65239, label_rect_2col.left() + painted_w_2col <= card_rect_2col.right() + 0.5,
+        qPrintable(QStringLiteral("(c) compact 2-column progress label overflows card: left+painted=%1 card_right=%2")
+            .arg(label_rect_2col.left() + painted_w_2col).arg(card_rect_2col.right())));
+    return 0;
+}
+
 } // namespace
 
 int run_m3_editor_scenario(const m3::Ctx& ctx, const QString& scen, bool* handled);
@@ -319,6 +444,7 @@ void run_m3_smoke_scenario(
         { "m3-overview-start-all", scenario_start_all },
         { "m3-overview-progress-scanning", scenario_progress_scanning },
         { "m3-overview-progress-percent", scenario_progress_percent },
+        { "m3-overview-narrow-progress", scenario_narrow_progress },
         { "m3-exit12-and-condition-override", scenario_exit12_and_override },
     };
     int rc = 0;

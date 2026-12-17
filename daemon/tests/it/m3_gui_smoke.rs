@@ -16,8 +16,8 @@ use crate::common;
 use common::revision::UpdateNow;
 
 use common::m3::{
-    FakeSetup, M3Rig, StdFakes, backup_summary, connect_local_repo, connect_rest_repo,
-    latest_variant, no_run_conditions as no_conditions, wait_for_state,
+    FakeSetup, M3Rig, StdFakes, add_folder_backup, backup_summary, connect_local_repo,
+    connect_rest_repo, latest_variant, no_run_conditions as no_conditions, wait_for_state,
 };
 use common::{find_kestic_binary, run_isolated_test};
 use kestic_core::clock::FakeClock;
@@ -389,6 +389,73 @@ fn overview_shows_no_percentage_while_scanning_and_percentage_afterwards() {
                     |s| backup_summary(s, &docs_id).active_run.is_none(),
                 );
             }
+            rig.daemon.stop();
+        },
+    );
+}
+
+/// #652: In a tall narrow window (no vertical scrollbar) with >=2 backups, Overview stays
+/// 1-column and `cardActiveProgressLabel` wraps inside its card without overflowing; in compact
+/// 2-column mode (~680x900) the long progress text wraps without overflowing the card.
+#[test]
+fn overview_narrow_stays_one_column_and_wraps_progress_text() {
+    run_isolated_test(
+        "overview_narrow_stays_one_column_and_wraps_progress_text",
+        "KESTIC_M3_GUI_NARROW_PROGRESS_INNER",
+        |root| {
+            let _fakes = gui_fakes(false, &["HomeWifi"]);
+            let rig = start_rig(root, datetime!(2026-12-01 10:00:00 UTC), false);
+            let wrapper = &rig.wrapper;
+            let dest = rig.add_destination("Progress Vault", |_| {});
+            let docs_id = rig
+                .add_backup_to(&dest, "Docs", |b| b.run_conditions = no_conditions())
+                .id;
+            let long_dir = root.join(format!("src-{}", "very-long-archive-segment-".repeat(6)));
+            let _photos_id =
+                add_folder_backup(&rig.daemon.client, &long_dir, &dest.id, "Photos", |b| {
+                    b.run_conditions = no_conditions()
+                })
+                .id;
+
+            let long_status_line = concat!(
+                r#"{"message_type":"status","percent_done":0.997,"files_done":12000,"#,
+                r#""bytes_done":322500000000,"total_bytes":323400000000,"#,
+                r#""seconds_elapsed":600,"seconds_remaining":3599}"#,
+                "\n",
+            );
+            wrapper.hold_with_output("backup", long_status_line);
+            rig.daemon
+                .client
+                .start_backup(docs_id.as_str())
+                .expect("start Docs");
+            wait_for_state(
+                &rig.daemon.client,
+                Duration::from_secs(20),
+                "narrow-progress",
+                |s| {
+                    s.overall.active_run_progress.as_ref().is_some_and(|p| {
+                        p.phase == RunProgressPhase::ScanFinished && p.bytes_done > 0
+                    })
+                },
+            );
+
+            for lang in ["en", "de"] {
+                run_m3_gui_smoke(
+                    root,
+                    "m3-overview-narrow-progress",
+                    "narrow",
+                    lang,
+                    &smoke_artifact("overview-narrow-progress", "narrow", lang),
+                );
+            }
+
+            wrapper.release("backup");
+            wait_for_state(
+                &rig.daemon.client,
+                Duration::from_secs(30),
+                "run done",
+                |s| backup_summary(s, &docs_id).active_run.is_none(),
+            );
             rig.daemon.stop();
         },
     );
@@ -1432,10 +1499,17 @@ fn ac_m6_52_1_about_page_explains_kestic_name() {
                 iso: &iso,
                 dbus_addr: &dbus_addr,
             };
-            let en_text = "The name Kestic combines KDE and restic. Kestic is an independent project and is not affiliated with KDE e.V. or the restic project.";
-            let de_text = "Der Name Kestic verbindet KDE und restic. Kestic ist ein unabhängiges Projekt und steht in keiner offiziellen Verbindung zu KDE e.V. oder dem restic-Projekt.";
+            let en_desc_prefix = "Encrypted backup manager for Plasma powered by restic";
+            let de_desc_prefix = "Verschlüsselte Backup-Verwaltung für Plasma auf Basis von restic";
+            let en_name = "The name combines KDE and restic.";
+            let de_name = "Der Name verbindet KDE und restic.";
+            let en_affil = "Kestic is an independent project and is not affiliated with KDE e.V. or the restic project.";
+            let de_affil = "Kestic ist ein unabhängiges Projekt und steht in keiner offiziellen Verbindung zu KDE e.V. oder dem restic-Projekt.";
 
-            for (lang, expected) in [("en", en_text), ("de", de_text)] {
+            for (lang, desc_prefix, name_text, affil_text) in [
+                ("en", en_desc_prefix, en_name, en_affil),
+                ("de", de_desc_prefix, de_name, de_affil),
+            ] {
                 smoke.run_with_env(
                     "m3-show-about-on-start",
                     "wide",
@@ -1460,8 +1534,14 @@ fn ac_m6_52_1_about_page_explains_kestic_name() {
                     .map(|(_, t)| t.replace("\\n", "\n"))
                     .collect();
                 assert!(
-                    about_texts.iter().any(|t| t.contains(expected)),
-                    "(b) {lang}: about text list must contain name explanation {expected:?}, got: {about_texts:#?}"
+                    about_texts.iter().any(|t| {
+                        t.contains(desc_prefix) && t.contains(name_text) && !t.contains(affil_text)
+                    }),
+                    "(b) {lang}: about text list must contain shortDescription with {name_text:?} and without affiliation text, got: {about_texts:#?}"
+                );
+                assert!(
+                    about_texts.iter().any(|t| t == affil_text),
+                    "(b) {lang}: about text list must contain separate affiliation text {affil_text:?}, got: {about_texts:#?}"
                 );
             }
             rig.daemon.stop();

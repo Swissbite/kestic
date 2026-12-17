@@ -266,15 +266,35 @@ int scenario_show_about_on_start(const Ctx& c) {
             c.lang == QLatin1String("de") ? QStringLiteral("kompiliert gegen") : QStringLiteral("Kestic"));
     }, 2000);
     CHECK_RC(check_kirigami_texts_translated(c, about, 12241, 12242));
-    // AC-M6-52-1 (a): About Kestic explains the name in the window language.
+    // AC-M6-52-1 (a): About Kestic explains the name in shortDescription (below title) and keeps
+    // only the independent-project affiliation notice under Copyright in the window language.
+    const QString desc_prefix = loc(
+        c.lang,
+        "Encrypted backup manager for Plasma powered by restic",
+        "Verschlüsselte Backup-Verwaltung für Plasma auf Basis von restic");
     const QString name_text = loc(
         c.lang,
-        "The name Kestic combines KDE and restic. Kestic is an independent project and is not affiliated with KDE e.V. or the restic project.",
-        "Der Name Kestic verbindet KDE und restic. Kestic ist ein unabhängiges Projekt und steht in keiner offiziellen Verbindung zu KDE e.V. oder dem restic-Projekt.");
+        "The name combines KDE and restic.",
+        "Der Name verbindet KDE und restic.");
+    const QString affiliation_text = loc(
+        c.lang,
+        "Kestic is an independent project and is not affiliated with KDE e.V. or the restic project.",
+        "Kestic ist ein unabhängiges Projekt und steht in keiner offiziellen Verbindung zu KDE e.V. oder dem restic-Projekt.");
+    QQuickItem* short_desc_item = nullptr;
+    QQuickItem* affiliation_item = nullptr;
     CHECK(65201, wait_until([&] {
         finish_incubation(about);
-        return has_visible_text(about->contentItem(), name_text);
-    }, 2000), "(AC-M6-52-1) About Kestic does not show the name explanation in window language");
+        short_desc_item = find_visible_item_by_text(about->contentItem(), { name_text }, false);
+        affiliation_item = find_visible_item_by_text(about->contentItem(), { affiliation_text }, false);
+        return short_desc_item != nullptr && affiliation_item != nullptr;
+    }, 2000), "(AC-M6-52-1) About Kestic does not show separate name and affiliation texts in window language");
+    const QString short_desc_actual = short_desc_item->property("text").toString();
+    const QString affiliation_actual = affiliation_item->property("text").toString();
+    CHECK2(65202, short_desc_actual.contains(desc_prefix), !short_desc_actual.contains(affiliation_text),
+        "(AC-M6-52-1) shortDescription must combine description + name sentence without affiliation text");
+    CHECK3(65203, affiliation_item != short_desc_item, affiliation_actual == affiliation_text,
+        !affiliation_actual.contains(name_text),
+        "(AC-M6-52-1) Copyright otherText must contain only the affiliation notice");
     CHECK_RC(shot(about, c.out_path, 12243));
     return 0;
 }
