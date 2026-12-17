@@ -21,6 +21,7 @@ test("toSwissGermanDocsHtml transforms prose, preserves code/pre/attributes, and
     '<p>Siehe <a href="/kestic/de/docs/guides/exclude-rules/#ausschluss">Ausschluss-Regeln</a> ',
     "und <a href='/kestic/de/docs/'>Startseite</a> sowie ",
     '<a data-href="/kestic/de/docs/x/" href="/kestic/de/docs/faq/">FAQ</a> und ',
+    '<a title="siehe href=/kestic/de/docs/faq/" href="/kestic/de/docs/faq/">FAQ</a> und ',
     '<a href="https://example.com/straße">Extern</a>.</p>',
     "<p>Nutzen Sie <code>--exclude-larger-than 25 % „test“ ß</code> im Terminal.</p>",
     '<pre><code># ß „nicht ändern“ 25 %</code></pre>',
@@ -31,6 +32,7 @@ test("toSwissGermanDocsHtml transforms prose, preserves code/pre/attributes, and
   assert.ok(output.includes('href="/kestic/de-ch/docs/guides/exclude-rules/#ausschluss"'));
   assert.ok(output.includes("href='/kestic/de-ch/docs/'"));
   assert.ok(output.includes('<a data-href="/kestic/de/docs/x/" href="/kestic/de-ch/docs/faq/">FAQ</a>'));
+  assert.ok(output.includes('<a title="siehe href=/kestic/de/docs/faq/" href="/kestic/de-ch/docs/faq/">FAQ</a>'));
   assert.ok(output.includes('href="https://example.com/straße"'));
   assert.ok(output.includes("<code>--exclude-larger-than 25 % „test“ ß</code>"));
   assert.ok(output.includes("<pre><code># ß „nicht ändern“ 25 %</code></pre>"));
@@ -50,14 +52,25 @@ test("toSwissGermanDocsHtml preserves script and style blocks containing < chara
   assert.ok(output.includes("<code>a < b; Größe „test“ 25 %</code>"));
   assert.ok(output.includes("<a href=/kestic/de-ch/docs/faq/>FAQ</a>"));
   assert.ok(output.includes('Grösse schliessen (25%) <a href="/kestic/de-ch/docs/faq/">FAQ</a>'));
+  assert.equal(
+    toSwissGermanDocsHtml("<p>Bis zu <span>25&nbsp;%</span> sparen</p>", "/kestic"),
+    "<p>Bis zu <span>25%</span> sparen</p>",
+  );
 });
 
 test("collectDocOutline preserves inline code in de-ch H2 TOC entries", () => {
-  const md = "## Limit `25 % „foo“ ß` schließen\n\n<h2 id=\"custom\">Wert <code>a ß „x“ 10 %</code> prüfen</h2>\n";
+  const md = [
+    "## Limit `25 % „foo“ ß` schließen",
+    "",
+    "## Wert <code>ß</code> prüfen",
+    "",
+    '<h2 id="custom">Wert <code title="a>b">a ß „x“ 10 %</code> prüfen</h2>',
+  ].join("\n");
   const outline = collectDocOutline(md, toSwissGermanText);
   assert.equal(outline.h2Headings[0]?.text, "Limit 25 % „foo“ ß schliessen");
-  assert.equal(outline.h2Headings[1]?.id, "custom");
-  assert.equal(outline.h2Headings[1]?.text, "Wert a ß „x“ 10 % prüfen");
+  assert.equal(outline.h2Headings[1]?.text, "Wert ß prüfen");
+  assert.equal(outline.h2Headings[2]?.id, "custom");
+  assert.equal(outline.h2Headings[2]?.text, "Wert a ß „x“ 10 % prüfen");
 });
 
 test("docs-chrome derives de-ch labels from de and resolves German doc IDs", () => {

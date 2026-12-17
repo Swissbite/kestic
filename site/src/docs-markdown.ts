@@ -74,35 +74,6 @@ function findTagEnd(s: string, from: number): number {
   return -1;
 }
 
-function stripHtmlTags(s: string): string {
-  let out = "";
-  let offset = 0;
-  while (offset < s.length) {
-    const lt = s.indexOf("<", offset);
-    if (lt === -1) {
-      out += s.slice(offset);
-      break;
-    }
-    out += s.slice(offset, lt);
-    const next = s[lt + 1] ?? "";
-    const isTag =
-      (next >= "a" && next <= "z") ||
-      (next >= "A" && next <= "Z") ||
-      next === "/" ||
-      next === "!";
-    if (isTag) {
-      const end = findTagEnd(s, lt + 1);
-      if (end !== -1) {
-        offset = end + 1;
-        continue;
-      }
-    }
-    out += "<";
-    offset = lt + 1;
-  }
-  return out;
-}
-
 function isThematicBreak(line: string): boolean {
   let i = 0;
   while (i < 3 && line[i] === " ") {
@@ -572,6 +543,83 @@ function extractIdAttr(attrs: string): string {
   return "";
 }
 
+function stripHeadingMarkdown(text: string): string {
+  return text
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/\*+([^*]+)\*+/g, "$1")
+    .replace(/(^|[^\w])_([^_]+)_(?=$|[^\w])/g, "$1$2");
+}
+
+function extractHeadingTextWithCode(
+  fragment: string,
+  transformProse: (text: string) => string,
+  stripMarkdown: boolean,
+): { readonly raw: string; readonly display: string } {
+  let raw = "";
+  let display = "";
+  let codeDepth = 0;
+  let cursor = 0;
+
+  const appendText = (chunk: string): void => {
+    if (chunk === "") {
+      return;
+    }
+    if (codeDepth > 0) {
+      const decoded = decodeHtmlEntities(chunk);
+      raw += decoded;
+      display += decoded;
+    } else {
+      const cleaned = stripMarkdown ? stripHeadingMarkdown(chunk) : chunk;
+      const decoded = decodeHtmlEntities(cleaned);
+      raw += decoded;
+      display += transformProse(decoded);
+    }
+  };
+
+  while (cursor < fragment.length) {
+    const lt = fragment.indexOf("<", cursor);
+    if (lt === -1) {
+      appendText(fragment.slice(cursor));
+      break;
+    }
+    if (lt > cursor) {
+      appendText(fragment.slice(cursor, lt));
+    }
+
+    const tagMatch = /^<(\/?)([A-Za-z][A-Za-z0-9:-]*)(?=[\s/>]|$)/.exec(
+      fragment.slice(lt, lt + 64),
+    );
+    if (tagMatch === null) {
+      appendText("<");
+      cursor = lt + 1;
+      continue;
+    }
+
+    const closeGt = findTagEnd(fragment, lt + 1);
+    if (closeGt === -1) {
+      appendText(fragment.slice(lt));
+      break;
+    }
+
+    const rawTag = fragment.slice(lt, closeGt + 1);
+    const isClosing = tagMatch[1] === "/";
+    const tagName = (tagMatch[2] ?? "").toLowerCase();
+    const isSelfClosing = !isClosing && /\/\s*>$/.test(rawTag);
+    if (tagName === "code") {
+      if (isClosing) {
+        if (codeDepth > 0) {
+          codeDepth -= 1;
+        }
+      } else if (!isSelfClosing) {
+        codeDepth += 1;
+      }
+    }
+    cursor = closeGt + 1;
+  }
+
+  return { raw, display };
+}
+
 export function collectDocOutline(
   rawBody: string,
   transformProse: (text: string) => string = (text) => text,
@@ -585,7 +633,6 @@ export function collectDocOutline(
   const h2Headings: DocHeading[] = [];
 
   const htmlTagRe = /<([a-zA-Z][a-zA-Z0-9-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/g;
-  const htmlCodeSpanRe = /<code\b[^>]*>([\s\S]*?)<\/code>/gi;
   const tokenRe =
     /<h2\b((?:[^>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/h2>|<([a-zA-Z][a-zA-Z0-9-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>|^[ ]{0,3}(#{1,6})[ \t]+(.+)$/gim;
 
@@ -597,20 +644,9 @@ export function collectDocOutline(
       if (id !== "") {
         seen.add(id);
         anchors.add(id);
-        let text = "";
-        let lastIdx = 0;
-        for (const codeMatch of inner.matchAll(htmlCodeSpanRe)) {
-          const codeIdx = codeMatch.index ?? 0;
-          if (codeIdx > lastIdx) {
-            text += transformProse(decodeHtmlEntities(stripHtmlTags(inner.slice(lastIdx, codeIdx))));
-          }
-          text += decodeHtmlEntities(stripHtmlTags(codeMatch[1] ?? ""));
-          lastIdx = codeIdx + codeMatch[0].length;
-        }
-        if (lastIdx < inner.length) {
-          text += transformProse(decodeHtmlEntities(stripHtmlTags(inner.slice(lastIdx))));
-        }
-        text = text.replace(/\s+/g, " ").trim();
+        const text = extractHeadingTextWithCode(inner, transformProse, false)
+          .display.replace(/\s+/g, " ")
+          .trim();
         if (text !== "") {
           h2Headings.push({ id, text });
         }
@@ -641,7 +677,7 @@ export function collectDocOutline(
       const rawHeading = rest.replace(/[ \t]+#+[ \t]*$/, "");
       const parts = splitInlineCodeSpans(rawHeading).map((part) => {
         if (part.isCode) {
-          return { isCode: true, text: part.text };
+          return { raw: part.text, display: part.text };
         }
         for (const inlineTag of part.text.matchAll(htmlTagRe)) {
           const inlineId = extractIdAttr(inlineTag[2] ?? "");
@@ -650,17 +686,9 @@ export function collectDocOutline(
             anchors.add(inlineId);
           }
         }
-        return {
-          isCode: false,
-          text: decodeHtmlEntities(
-            stripHtmlTags(part.text)
-              .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-              .replace(/\*+([^*]+)\*+/g, "$1")
-              .replace(/(^|[^\w])_([^_]+)_(?=$|[^\w])/g, "$1$2"),
-          ),
-        };
+        return extractHeadingTextWithCode(part.text, transformProse, true);
       });
-      const clean = parts.map((part) => part.text).join("");
+      const clean = parts.map((part) => part.raw).join("");
       const base = slugifyHeading(clean);
       if (base !== "") {
         let candidate = base;
@@ -672,7 +700,7 @@ export function collectDocOutline(
         seen.add(candidate);
         anchors.add(candidate);
         const displayText = parts
-          .map((part) => (part.isCode ? part.text : transformProse(part.text)))
+          .map((part) => part.display)
           .join("")
           .trim();
         if (level === 2 && displayText !== "") {

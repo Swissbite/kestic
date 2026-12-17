@@ -58,7 +58,7 @@ Nein. Kestic erfasst **keine** Telemetrie, Nutzungsstatistiken oder automatische
 
 Kestic baut nur dann Netzwerkverbindungen auf, wenn Sie sie ausdrücklich einrichten oder anstoßen:
 
-- **Ihre eingerichteten Ziele:** Backups, Wiederherstellungen, Snapshot-Abfragen, Verbindungstests und Wartung kommunizieren direkt mit den von Ihnen konfigurierten entfernten Zielen (sofern vorhanden).
+- **Ihre angelegten Ziele:** Backups, Wiederherstellungen, Snapshot-Abfragen, Verbindungstests und Wartung kommunizieren direkt mit den von Ihnen konfigurierten entfernten Zielen (sofern vorhanden).
 - **GitHub (nur auf ausdrückliche Aktion):** Kestic kontaktiert GitHub nur, wenn Sie ausdrücklich ein von Kestic verwaltetes `restic`-Release herunterladen oder aktualisieren oder wenn Sie den Online-Handbuch-Fallback öffnen, falls das Offline-Handbuch nicht installiert ist.
 - **Programm-Updates:** Kestic sucht niemals selbstständig nach App-Updates. Paket-Aktualisierungen kommen ausschließlich über Ihre regulären Linux-`apt`-Updates oder **KDE Discover**, sofern Sie bei der `.deb`-Installation das signierte APT-Repository von Kestic aktiviert haben.
 

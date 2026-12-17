@@ -30,7 +30,7 @@ Das Löschen eines Snapshots beschädigt niemals andere Snapshots – `restic` b
 
 ## Welche Snapshots Kestic löschen darf
 
-Standardmäßig löscht Kestic nur Daten-Snapshots, die Kestic für ein auf **diesem** Computer eingerichtetes Backup erstellt oder übernommen hat (markiert mit `kestic:<backup-id>`). Nicht zugeordnete Snapshots, Backups fremder Computer und Metadaten-Snapshots (`kestic-meta:*`) bleiben unangetastet.
+Standardmäßig löscht Kestic nur Daten-Snapshots, die Kestic für ein auf **diesem** Computer angelegtes Backup erstellt oder übernommen hat (markiert mit `kestic:<backup-id>`). Nicht zugeordnete Snapshots, Backups fremder Computer und Metadaten-Snapshots (`kestic-meta:*`) bleiben unangetastet.
 
 Wenn Kestic auch diese übrigen Snapshots auf einem Ziel bereinigen soll:
 

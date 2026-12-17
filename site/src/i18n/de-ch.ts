@@ -14,7 +14,7 @@ export function toSwissGermanText(text: string): string {
     .replaceAll("ß", "ss")
     .replaceAll("„", "«")
     .replaceAll("“", "»")
-    .replace(/(\d)[\u00a0 ]%/g, "$1%");
+    .replace(/(\d)(?:[\u00a0 ]|&nbsp;)%/g, "$1%");
 }
 
 function findTagClose(html: string, from: number): number {
@@ -37,25 +37,82 @@ function findTagClose(html: string, from: number): number {
 function rewriteAnchorTagHref(tag: string, cleanBase: string): string {
   const dePrefix = `${cleanBase}/de/docs/`;
   const chPrefix = `${cleanBase}/de-ch/docs/`;
-  return tag.replace(
-    /(^|\s)(href\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/gi,
-    (
-      full,
-      lead: string,
-      attrPrefix: string,
-      doubleVal?: string,
-      singleVal?: string,
-      unquotedVal?: string,
-    ) => {
-      const val = doubleVal ?? singleVal ?? unquotedVal;
-      if (val === undefined || !val.startsWith(dePrefix)) {
-        return full;
+  const len = tag.length;
+  let i = 0;
+
+  // Copy `<a` (tag prefix up to first whitespace or `>`).
+  while (i < len && !/\s/.test(tag[i] ?? "") && tag[i] !== ">") {
+    i += 1;
+  }
+  let out = tag.slice(0, i);
+
+  while (i < len) {
+    const wsStart = i;
+    while (i < len && /\s/.test(tag[i] ?? "")) {
+      i += 1;
+    }
+    out += tag.slice(wsStart, i);
+    if (i >= len || tag[i] === ">" || tag[i] === "/") {
+      out += tag.slice(i);
+      break;
+    }
+
+    const nameStart = i;
+    while (i < len && !/[\s=/>]/.test(tag[i] ?? "")) {
+      i += 1;
+    }
+    const attrName = tag.slice(nameStart, i);
+    out += attrName;
+
+    const eqWsStart = i;
+    while (i < len && /\s/.test(tag[i] ?? "")) {
+      i += 1;
+    }
+    if (tag[i] !== "=") {
+      out += tag.slice(eqWsStart, i);
+      continue;
+    }
+    i += 1;
+    while (i < len && /\s/.test(tag[i] ?? "")) {
+      i += 1;
+    }
+    out += tag.slice(eqWsStart, i);
+
+    if (i >= len || tag[i] === ">") {
+      continue;
+    }
+
+    const quote = tag[i] === '"' || tag[i] === "'" ? (tag[i] ?? "") : "";
+    let rawVal = "";
+    let consumedEnd = i;
+    if (quote !== "") {
+      const valStart = i + 1;
+      const closeIdx = tag.indexOf(quote, valStart);
+      if (closeIdx === -1) {
+        out += tag.slice(i);
+        break;
       }
-      const quote = doubleVal !== undefined ? '"' : singleVal !== undefined ? "'" : "";
-      const rewritten = `${chPrefix}${val.slice(dePrefix.length)}`;
-      return `${lead}${attrPrefix}${quote}${rewritten}${quote}`;
-    },
-  );
+      rawVal = tag.slice(valStart, closeIdx);
+      consumedEnd = closeIdx + 1;
+    } else {
+      const valStart = i;
+      while (i < len && !/[\s>]/.test(tag[i] ?? "")) {
+        i += 1;
+      }
+      rawVal = tag.slice(valStart, i);
+      consumedEnd = i;
+    }
+
+    if (attrName.toLowerCase() === "href" && rawVal.startsWith(dePrefix)) {
+      const rewritten = `${chPrefix}${rawVal.slice(dePrefix.length)}`;
+      out += `${quote}${rewritten}${quote}`;
+    } else {
+      out += tag.slice(i - (quote !== "" ? 0 : rawVal.length), consumedEnd);
+    }
+    i = consumedEnd;
+  }
+
+  return out;
 }
 
 const PRESERVED_INLINE_RAW_TAGS = new Set(["code", "pre"]);

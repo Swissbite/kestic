@@ -29,7 +29,7 @@ Unter **Wohin:** bietet Kestic zwei Ziele an:
 
 - **In neuen Ordner (Standard und am sichersten):** Kestic legt einen frischen `Restored`-Ordner in Ihrem persönlichen Ordner an (zum Beispiel `~/Restored/<BackupName> <YYYY-MM-DD HH-MM>`) und stellt Ihre Dateien dort wieder her. **Keine Ihrer vorhandenen Dateien kann dabei überschrieben werden** – Sie können die Dateien in Dolphin prüfen und gezielt übernehmen, was Sie brauchen.
 - **An ursprünglichen Ort (oder einen vorhandenen, nicht leeren Ordner über Wählen…):** Legt Dateien direkt wieder an ihren ursprünglichen Ort. Stammt ein Snapshot von einem anderen Computer mit einem anderen Benutzernamen, passt Kestic Pfade aus dem alten persönlichen Ordner automatisch an Ihren aktuellen persönlichen Ordner an.
-  - Zur Sicherheit verweigert Kestic das Wiederherstellen in ein eingerichtetes Kestic-Repository, in den eigenen Konfigurations- oder Verlaufsordner von Kestic sowie direkt auf Netzwerkfreigaben (etwa `smb://`-Ordner).
+  - Zur Sicherheit verweigert Kestic das Wiederherstellen in ein angelegtes Kestic-Repository, in den eigenen Konfigurations- oder Verlaufsordner von Kestic sowie direkt auf Netzwerkfreigaben (etwa `smb://`-Ordner).
 
 ## Vorschau und Überschreibungs-Modi
 
@@ -64,6 +64,6 @@ Wenn Sie Dateien direkt in **Dolphin** ansehen oder kopieren möchten, ohne erst
 
 ## Weitere Snapshots (nicht zugeordnet)
 
-Enthält ein Ziel Snapshots, die außerhalb von Kestic angelegt wurden (etwa direkt mit `restic`) oder deren Backup auf diesem Computer nicht mehr eingerichtet ist, führt Kestic sie unter **Weitere Snapshots** auf. Sie können sie jederzeit durchsuchen, einhängen, vergleichen und daraus wiederherstellen; Kestic belässt sie schreibgeschützt, sofern Sie keine Bereinigung nicht zugeordneter Snapshots aktivieren.
+Enthält ein Ziel Snapshots, die außerhalb von Kestic angelegt wurden (etwa direkt mit `restic`) oder deren Backup auf diesem Computer nicht mehr angelegt ist, führt Kestic sie unter **Weitere Snapshots** auf. Sie können sie jederzeit durchsuchen, einhängen, vergleichen und daraus wiederherstellen; Kestic belässt sie schreibgeschützt, sofern Sie keine Bereinigung nicht zugeordneter Snapshots aktivieren.
 
 Für fortgeschrittene Optionen auf der Befehlszeile siehe die [offizielle restic-Dokumentation zur Wiederherstellung](https://restic.readthedocs.io/en/stable/050_restore.html) und [Shell-Umgebung kopieren](./new-computer.md#terminal-use-alongside-kestic).

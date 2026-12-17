@@ -49,7 +49,7 @@ Wenn Sie Ihr alltägliches **Backup-Passwort** ändern möchten (etwa weil jeman
 Wenn Sie auf einen neuen Computer umziehen oder Ihr System neu installieren:
 
 1. Installieren Sie Kestic auf dem neuen Computer.
-2. Klicken Sie auf der Startseite auf **Bestehendes Backup verbinden…**. *(Ist in Kestic bereits ein anderes Backup eingerichtet? Öffnen Sie **Ziele → Ziel hinzufügen**, geben Sie die Details Ihres Ziels ein und klicken Sie auf **Verbindung testen**, sodass Kestic das bestehende Repository automatisch erkennt. Im **Expertenmodus** können Sie auch direkt **Bestehendes Repository verbinden** wählen.)*
+2. Klicken Sie auf der Startseite auf **Bestehendes Backup verbinden…**. *(Ist in Kestic bereits ein anderes Backup angelegt? Öffnen Sie **Ziele → Ziel hinzufügen…**, geben Sie die Details Ihres Ziels ein und klicken Sie auf **Verbindung testen**, sodass Kestic das bestehende Repository automatisch erkennt. Im **Expertenmodus** können Sie auch direkt **Bestehendes Repository verbinden** wählen.)*
 3. Wählen Sie Ihr USB-Laufwerk oder Ihren Ordner – oder geben Sie bei Server- oder Cloud-Zielen Adresse und Zugangsdaten (etwa REST-Anmeldung, S3-Schlüssel oder SSH-Schlüssel) ein.
 4. Entsperren Sie das Repository:
    - **Mit Ihrem Wiederherstellungs-Kit:** Fügen Sie die **Wiederherstellungs-Passphrase** aus dem Kit ein und aktivieren Sie **Dies ist eine Wiederherstellungs-Passphrase**.

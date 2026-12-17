@@ -37,7 +37,7 @@ Jeder folgende Abschnitt entspricht einer Fehlermeldung, die Kestic in Benachric
 **Was zu tun ist:**
 
 - Prüfen Sie, ob Zielpfad, Einhängepunkt des externen Laufwerks oder Server-URL stimmen und ob das erwartete Laufwerk angeschlossen und geöffnet ist.
-- Soll am Ziel bewusst ein neues Repository angelegt werden, öffnen Sie **Ziele → `⋮` → Verbindung bearbeiten…** (oder **Ziel hinzufügen**) und legen ein neues Repository an.
+- Soll am Ziel bewusst ein neues Repository angelegt werden, öffnen Sie **Ziele → `⋮` → Verbindung bearbeiten…** (oder **Ziel hinzufügen…**) und legen ein neues Repository an.
 
 <h2 id="locked">Repository ist gesperrt</h2>
 
@@ -262,7 +262,7 @@ Jeder folgende Abschnitt entspricht einer Fehlermeldung, die Kestic in Benachric
 **Ursache:** Der gewählte Zielordner zum Wiederherstellen ist unsicher oder unbrauchbar – häufige Gründe sind:
 
 - eine Netzwerkadresse (etwa `smb://` oder `sftp://`) statt eines lokalen Ordners oder angeschlossenen Laufwerks,
-- ein Pfad innerhalb eines eingerichteten Kestic-Repositories,
+- ein Pfad innerhalb eines angelegten Kestic-Repositories,
 - Kestics eigener Konfigurations- oder Verlaufsordner,
 - ein Ordner, der nicht existiert oder in dem Sie keine Schreibrechte haben, oder
 - eine abgelaufene oder fehlende **Vorschau** beim Wiederherstellen in einen vorhandenen, nicht leeren Ordner.

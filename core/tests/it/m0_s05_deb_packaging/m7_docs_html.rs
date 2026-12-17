@@ -625,6 +625,7 @@ fn ac_m9_389_1_and_3_german_handbook_in_deb() {
         de_ts.contains("id=\"diagnosing-unexpected-behavior\"")
             && de_ts.contains("id=\"reporting-a-bug\"")
             && de_ts.contains("Diagnose exportieren…")
+            && de_ts.contains("Ziel hinzufügen…")
             && de_ts.contains("config.toml")
             && de_ts.contains("Wiederherstellen nach <code>&lt;path&gt;</code> ist nicht sicher möglich. Stattdessen „In neuen Ordner“ wählen.")
             && de_ts.contains("schließen"),
@@ -650,8 +651,9 @@ fn ac_m9_389_1_and_3_german_handbook_in_deb() {
 
     let de_new_pc = read_deb_html("de/guides/new-computer/index.html");
     assert!(
-        de_new_pc.contains("id=\"adopt-backups-on-a-new-computer\""),
-        "de/guides/new-computer/index.html missing adopt-backups-on-a-new-computer anchor"
+        de_new_pc.contains("id=\"adopt-backups-on-a-new-computer\"")
+            && de_new_pc.contains("Ziel hinzufügen…"),
+        "de/guides/new-computer/index.html missing adopt-backups-on-a-new-computer anchor or Ziel hinzufügen… label"
     );
 
     let de_limits = read_deb_html("de/reference/known-limitations/index.html");
@@ -666,8 +668,8 @@ fn ac_m9_389_1_and_3_german_handbook_in_deb() {
     assert!(
         de_dest.contains(
             "href=\"../../reference/known-limitations/index.html#append-only-destinations\""
-        ),
-        "de/guides/destinations/index.html must link to ../../reference/known-limitations/index.html#append-only-destinations"
+        ) && de_dest.contains("Ziel hinzufügen…"),
+        "de/guides/destinations/index.html must link to append-only-destinations and match Ziel hinzufügen… label"
     );
 
     let de_cert = read_deb_html("de/guides/custom-certificate/index.html");

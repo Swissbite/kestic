@@ -97,7 +97,7 @@ Alle backend-spezifischen Variablen und URL-Formate finden Sie in der [offiziell
 
 Sie haben bereits ein restic-Repository, das über die Befehlszeile oder ein anderes Programm erstellt wurde? Sie können es sicher in Kestic einbinden:
 
-1. Klicken Sie auf der Startseite auf **Bestehendes Backup verbinden…** – oder öffnen Sie **Ziele → Ziel hinzufügen**, wählen Sie die passende Ziel-Art, tragen Sie die Zieldaten ein und klicken Sie auf **Verbindung testen** (Kestic erkennt das bestehende Repository automatisch und fragt nach dessen Passwort; im **Expertenmodus** können Sie auch ausdrücklich **Bestehendes Repository verbinden** wählen).
+1. Klicken Sie auf der Startseite auf **Bestehendes Backup verbinden…** – oder öffnen Sie **Ziele → Ziel hinzufügen…**, wählen Sie die passende Ziel-Art, tragen Sie die Zieldaten ein und klicken Sie auf **Verbindung testen** (Kestic erkennt das bestehende Repository automatisch und fragt nach dessen Passwort; im **Expertenmodus** können Sie auch ausdrücklich **Bestehendes Repository verbinden** wählen).
 2. Geben Sie das Repository-Passwort ein und klicken Sie auf **Verbindung testen**, um den Zugriff zu prüfen.
 3. Vorhandene Snapshots ohne Kestic-Tag erscheinen unter **Snapshots → Weitere Snapshots**, wo Sie sie durchsuchen, einhängen, vergleichen und wiederherstellen können. Kestic belässt sie schreibgeschützt, sofern Sie keine Bereinigung nicht zugeordneter Snapshots aktivieren, und neue Kestic-Backups auf demselben Ziel nutzen ihre eigenen `kestic:<backup-id>`-Tags (siehe [Grundbegriffe](../explanation/concepts.md#coming-from-restic)).
 
