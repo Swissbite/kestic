@@ -55,6 +55,8 @@ function decodeHtmlEntities(text: string): string {
     .replaceAll("&#39;", "'")
     .replaceAll("&apos;", "'")
     .replaceAll("&nbsp;", "\u00a0")
+    .replaceAll("&#160;", "\u00a0")
+    .replace(/&#x0*a0;/gi, "\u00a0")
     .replaceAll("&amp;", "&");
 }
 
@@ -166,6 +168,19 @@ function stripCommentsOnLine(
       out += line.slice(i, tickEnd);
       i = tickEnd;
       continue;
+    }
+
+    if (
+      line[i] === "<" &&
+      !line.startsWith("<!--", i) &&
+      /^<(\/?)([A-Za-z][A-Za-z0-9:-]*)(?=[\s/>]|$)/.test(line.slice(i, i + 64))
+    ) {
+      const tagEnd = findTagEnd(line, i + 1);
+      if (tagEnd !== -1) {
+        out += line.slice(i, tagEnd + 1);
+        i = tagEnd + 1;
+        continue;
+      }
     }
 
     if (line.startsWith("<!--", i)) {
@@ -548,7 +563,7 @@ function stripHeadingMarkdown(text: string): string {
   return text
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
     .replace(/\*+([^*]+)\*+/g, "$1")
-    .replace(/(^|[^\w])_([^_]+)_(?=$|[^\w])/g, "$1$2");
+    .replace(/(^|[^\w])_+([^_]+)_+(?=$|[^\w])/g, "$1$2");
 }
 
 function extractHeadingTextWithCode(
@@ -602,16 +617,15 @@ function extractHeadingTextWithCode(
       break;
     }
 
-    const rawTag = fragment.slice(lt, closeGt + 1);
     const isClosing = tagMatch[1] === "/";
     const tagName = (tagMatch[2] ?? "").toLowerCase();
-    const isSelfClosing = !isClosing && /\/\s*>$/.test(rawTag);
+    // HTML5 `<code>` is a non-void element, so `/>` does not self-close it.
     if (tagName === "code") {
       if (isClosing) {
         if (codeDepth > 0) {
           codeDepth -= 1;
         }
-      } else if (!isSelfClosing) {
+      } else {
         codeDepth += 1;
       }
     }

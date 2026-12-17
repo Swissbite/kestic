@@ -76,6 +76,38 @@ test("toSwissGermanDocsHtml preserves script and style blocks containing < chara
     toSwissGermanDocsHtml("<!DOCTYPE html><p>Größe schließen (25 %)</p>", "/kestic"),
     "<!DOCTYPE html><p>Grösse schliessen (25%)</p>",
   );
+  assert.equal(
+    toSwissGermanDocsHtml('<code><span title="</code>">Größe „a“ 25 %</span></code>', "/kestic"),
+    '<code><span title="</code>">Größe „a“ 25 %</span></code>',
+  );
+  assert.equal(
+    toSwissGermanDocsHtml('<code><!-- </code> -->Größe „a“ 25 %</code>', "/kestic"),
+    '<code><!-- </code> -->Größe „a“ 25 %</code>',
+  );
+  assert.equal(
+    toSwissGermanDocsHtml("<code data-x=foo/>Größe</code>", "/kestic"),
+    "<code data-x=foo/>Größe</code>",
+  );
+  assert.equal(
+    toSwissGermanDocsHtml('<script data-x=foo/>const s = "Größe";</script>', "/kestic"),
+    '<script data-x=foo/>const s = "Größe";</script>',
+  );
+  assert.equal(
+    toSwissGermanDocsHtml('<a/href="/kestic/de/docs/faq/">Link</a>', "/kestic"),
+    '<a/href="/kestic/de-ch/docs/faq/">Link</a>',
+  );
+  assert.equal(
+    toSwissGermanDocsHtml('<a / href="/kestic/de/docs/faq/">Link</a>', "/kestic"),
+    '<a / href="/kestic/de-ch/docs/faq/">Link</a>',
+  );
+  assert.equal(
+    toSwissGermanDocsHtml('<a href="/kestic/de/docs">Start</a>', "/kestic"),
+    '<a href="/kestic/de-ch/docs">Start</a>',
+  );
+  assert.equal(
+    toSwissGermanDocsHtml('<a href="/kestic/de/docs-other">Other</a>', "/kestic"),
+    '<a href="/kestic/de/docs-other">Other</a>',
+  );
 });
 
 test("collectDocOutline preserves inline code in de-ch H2 TOC entries", () => {
@@ -93,6 +125,22 @@ test("collectDocOutline preserves inline code in de-ch H2 TOC entries", () => {
   assert.equal(outline.h2Headings[2]?.text, "Wert a ß „x“ 10 % prüfen");
   const nbspOutline = collectDocOutline("## Bis zu 25&nbsp;% schließen", toSwissGermanText);
   assert.equal(nbspOutline.h2Headings[0]?.text, "Bis zu 25% schliessen");
+  assert.deepEqual(
+    collectDocOutline('## Wert <code title="<!--">ß</code> schließen', toSwissGermanText).h2Headings,
+    [{ id: "wert-ß-schließen", text: "Wert ß schliessen" }],
+  );
+  assert.deepEqual(
+    collectDocOutline("## __fett__ schließen", toSwissGermanText).h2Headings,
+    [{ id: "fett-schließen", text: "fett schliessen" }],
+  );
+  assert.deepEqual(
+    collectDocOutline("## Bis zu 25&#160;% schließen", toSwissGermanText).h2Headings,
+    [{ id: "bis-zu-25-schließen", text: "Bis zu 25% schliessen" }],
+  );
+  assert.deepEqual(
+    collectDocOutline("## Wert <code data-x=foo/>ß</code> schließen", toSwissGermanText).h2Headings,
+    [{ id: "wert-ß-schließen", text: "Wert ß schliessen" }],
+  );
 });
 
 test("docs-chrome derives de-ch labels from de and resolves German doc IDs", () => {
