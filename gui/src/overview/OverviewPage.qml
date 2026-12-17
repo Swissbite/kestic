@@ -509,6 +509,8 @@ Kirigami.ScrollablePage {
             Kirigami.CardsLayout {
                 objectName: "overviewCardsLayout"
                 minimumColumnWidth: Kirigami.Units.gridUnit * 16
+                maximumColumns: rootWindow.narrowMode ? 1 : 2
+                uniformCellWidths: true
                 Layout.fillWidth: true
 
                 // Not a list: the backup cards, a card grid; each card is a Tab stop of its own.

@@ -16,8 +16,8 @@ use crate::common;
 use common::revision::UpdateNow;
 
 use common::m3::{
-    FakeSetup, M3Rig, StdFakes, backup_summary, connect_local_repo, connect_rest_repo,
-    latest_variant, no_run_conditions as no_conditions, wait_for_state,
+    FakeSetup, M3Rig, StdFakes, add_folder_backup, backup_summary, connect_local_repo,
+    connect_rest_repo, latest_variant, no_run_conditions as no_conditions, wait_for_state,
 };
 use common::{find_kestic_binary, run_isolated_test};
 use kestic_core::clock::FakeClock;
@@ -410,8 +410,11 @@ fn overview_narrow_stays_one_column_and_wraps_progress_text() {
             let docs_id = rig
                 .add_backup_to(&dest, "Docs", |b| b.run_conditions = no_conditions())
                 .id;
-            let _photos_id = rig
-                .add_backup_to(&dest, "Photos", |b| b.run_conditions = no_conditions())
+            let long_dir = root.join(format!("src-{}", "very-long-archive-segment-".repeat(6)));
+            let _photos_id =
+                add_folder_backup(&rig.daemon.client, &long_dir, &dest.id, "Photos", |b| {
+                    b.run_conditions = no_conditions()
+                })
                 .id;
 
             let long_status_line = concat!(
@@ -425,12 +428,16 @@ fn overview_narrow_stays_one_column_and_wraps_progress_text() {
                 .client
                 .start_backup(docs_id.as_str())
                 .expect("start Docs");
-            wait_for_state(&rig.daemon.client, Duration::from_secs(20), "narrow-progress", |s| {
-                s.overall
-                    .active_run_progress
-                    .as_ref()
-                    .is_some_and(|p| p.phase == RunProgressPhase::ScanFinished && p.bytes_done > 0)
-            });
+            wait_for_state(
+                &rig.daemon.client,
+                Duration::from_secs(20),
+                "narrow-progress",
+                |s| {
+                    s.overall.active_run_progress.as_ref().is_some_and(|p| {
+                        p.phase == RunProgressPhase::ScanFinished && p.bytes_done > 0
+                    })
+                },
+            );
 
             for lang in ["en", "de"] {
                 run_m3_gui_smoke(
