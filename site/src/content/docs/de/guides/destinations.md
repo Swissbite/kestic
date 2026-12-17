@@ -79,7 +79,7 @@ Verbindet sich mit Amazon S3 oder jedem S3-kompatiblen Anbieter (etwa MinIO, Het
 
 ### Weitere Cloud-Speicher und rclone (Backblaze B2, Azure, Google Cloud, Swift und rclone)
 
-Unter **Cloud-Speicher** (**Backblaze B2**, **Azure**, **Google Cloud**, **Swift**) und **Cloud-Dienste über rclone** (**rclone**) tragen Sie die Zieladresse im Feld **Repository-URL*:** bzw. **rclone-Remote*:** ein und legen bei Bedarf eigene **Umgebungsvariablen** pro Ziel an:
+Unter **Cloud-Speicher** (**Backblaze B2**, **Azure**, **Google Cloud**, **Swift**) und **Cloud-Dienste über rclone** (**rclone**) tragen Sie die Zieladresse im Feld **Repository-URL:** bzw. **rclone-Remote:** ein und legen bei Bedarf eigene **Umgebungsvariablen** pro Ziel an:
 
 | Backend | Beispieleingabe in Kestic | Typische Umgebungsvariablen |
 | --- | --- | --- |

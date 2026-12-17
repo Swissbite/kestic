@@ -124,7 +124,7 @@ Jeder folgende Abschnitt entspricht einer Fehlermeldung, die Kestic in Benachric
 **Was zu tun ist:**
 
 - Sie müssen nicht sofort eingreifen: Kestic holt die ausstehende Aufbewahrung beim nächsten Backup- oder Wartungslauf automatisch nach.
-- Sie können die Wartung auch sofort über das gelbe Warnbanner **Wartung jetzt ausführen** auf der Detailseite des Ziels oder über **Backups → `<Backup>` → Vollständige Konfiguration anzeigen → Ziel-Wartung jetzt ausführen** anstoßen.
+- Sie können die ausstehende Aufbewahrung auch sofort über das gelbe Warnbanner **Wartung jetzt ausführen** auf der Detailseite des Ziels oder über **Backups → `<Backup>` → Vollständige Konfiguration anzeigen → Ziel-Wartung jetzt ausführen** nachholen.
 
 <h2 id="append_only">Ziel erlaubt nur Anhängen</h2>
 
@@ -293,7 +293,7 @@ Jeder folgende Abschnitt entspricht einer Fehlermeldung, die Kestic in Benachric
 
 ### Festplatte oder Cache voll (`no space left on device`)
 
-- **Ziellaufwerk voll:** Prüfen Sie den freien Speicherplatz Ihres Backup-Laufwerks in Dolphin (oder mit `df -h`). Passen Sie den Zeitplan unter **Ziele → `<Ziel>` → Wartungszeitplan bearbeiten** an (steht eine Aufbewahrung aus, starten Sie sie sofort über das gelbe Warnbanner **Wartung jetzt ausführen** beim Ziel oder über **Backups → `<Backup>` → Vollständige Konfiguration anzeigen → Ziel-Wartung jetzt ausführen**; für ein sofortiges Aufräumen im Terminal führen Sie `restic prune` über **Shell-Umgebung kopieren** aus), um Platz aus bereits entfernten Snapshots freizugeben, straffen Sie Ihre Aufbewahrungsregeln oder schließen Sie nicht benötigte große Ordner über [Ausschluss-Regeln](../guides/exclude-rules.md) aus.
+- **Ziellaufwerk voll:** Prüfen Sie den freien Speicherplatz Ihres Backup-Laufwerks in Dolphin (oder mit `df -h`). Passen Sie den Zeitplan unter **Ziele → `<Ziel>` → Wartungszeitplan bearbeiten** an oder führen Sie `restic prune` sofort über **Shell-Umgebung kopieren** im Terminal aus, um Platz aus bereits entfernten Snapshots freizugeben (steht zusätzlich eine Aufbewahrung aus, holen Sie diese vorab über **Wartung jetzt ausführen** beim Ziel bzw. **Backups → `<Backup>` → Vollständige Konfiguration anzeigen → Ziel-Wartung jetzt ausführen** nach), straffen Sie Ihre Aufbewahrungsregeln oder schließen Sie nicht benötigte große Ordner über [Ausschluss-Regeln](../guides/exclude-rules.md) aus.
 - **Lokaler Cache voll (`~/.cache/restic`):** `restic` legt in `.cache/restic` in Ihrem persönlichen Ordner temporäre Indexdateien ab, um Backups zu beschleunigen. Ist Ihre Systemplatte fast voll, leeren Sie den Papierkorb und schaffen Sie freien Platz – oder bereinigen Sie veraltete restic-Cache-Ordner (`restic cache --cleanup` über **Shell-Umgebung kopieren**).
 
 ### Prüffehler (`check`)
@@ -302,7 +302,7 @@ Wenn ein geplantes oder manuelles **Prüfen (`check`)** Fehler meldet:
 
 - Verfallen Sie **nicht** in Panik und löschen Sie weder Ihr Repository noch führen Sie blind destruktive Reparaturbefehle aus.
 - Prüfen Sie unter **Verlauf → Protokoll**, ob der Fehler nur auf eine vorübergehende Lese- oder Netzwerkstörung oder auf eine beschädigte Sicherungsdatei im Repository hinweist.
-- Prüfen Sie den nächsten **Prüfen**-Lauf (Zeitplan unter **Ziele → `<Ziel>` → Wartungszeitplan bearbeiten**; bei ausstehender Aufbewahrung auch direkt über **Wartung jetzt ausführen** bzw. **Backups → `<Backup>` → Vollständige Konfiguration anzeigen → Ziel-Wartung jetzt ausführen**) oder führen Sie `restic check` sofort über **Shell-Umgebung kopieren** aus, sobald Netzwerk oder Laufwerk stabil sind. Bleibt eine Beschädigung bestehen, folgen Sie der [offiziellen restic-Anleitung zu Troubleshooting & Reparatur](https://restic.readthedocs.io/en/stable/077_troubleshooting.html) über **Shell-Umgebung kopieren**.
+- Warten Sie den nächsten **Prüfen**-Lauf ab (Zeitplan unter **Ziele → `<Ziel>` → Wartungszeitplan bearbeiten**) oder führen Sie `restic check` sofort über **Shell-Umgebung kopieren** aus, sobald Netzwerk oder Laufwerk stabil sind. Bleibt eine Beschädigung bestehen, folgen Sie der [offiziellen restic-Anleitung zu Troubleshooting & Reparatur](https://restic.readthedocs.io/en/stable/077_troubleshooting.html) über **Shell-Umgebung kopieren**.
 
 ### Hintergrunddienst (`kestic daemon`) läuft nicht
 
