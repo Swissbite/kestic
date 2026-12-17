@@ -152,3 +152,58 @@ export function toSwissGermanDocsHtml(html: string, base: string): string {
 
   return out;
 }
+
+const UI_TEXT_ATTRS = new Set([
+  "aria-label",
+  "title",
+  "alt",
+  "data-caption",
+  "data-theme-prefix",
+  "data-label-auto",
+  "data-label-light",
+  "data-label-dark",
+  "data-action-auto",
+  "data-action-light",
+  "data-action-dark",
+]);
+
+export function extractVisibleProse(html: string): string {
+  let prose = "";
+  scanHtml(html, {
+    rawInlineTags: PRESERVED_INLINE_RAW_TAGS,
+    onText: (chunk, inRawInline) => {
+      if (!inRawInline) {
+        prose += chunk;
+      }
+    },
+  });
+  return prose;
+}
+
+export function extractUiTextAttributes(html: string): string[] {
+  const out: string[] = [];
+  const attrRe = /([a-zA-Z_:][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+  scanHtml(html, {
+    onTag: (rawTag, _tagName, isClosing) => {
+      if (isClosing) {
+        return;
+      }
+      for (const m of rawTag.matchAll(attrRe)) {
+        const name = m[1]?.toLowerCase() ?? "";
+        if (UI_TEXT_ATTRS.has(name)) {
+          out.push(m[2] ?? m[3] ?? "");
+        }
+      }
+    },
+  });
+  return out;
+}
+
+export function assertSwissOrthography(text: string, where: string): void {
+  if (text.includes("ß") || text.includes("„") || text.includes("“")) {
+    throw new Error(`${where}: Swiss German text still contains ß or „/“`);
+  }
+  if (/\d(?:[\u00a0\u202f\s]|&nbsp;|&#0*160;|&#x0*a0;)+%/i.test(text)) {
+    throw new Error(`${where}: Swiss German text still contains spaced percentage`);
+  }
+}

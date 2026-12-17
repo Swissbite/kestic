@@ -79,9 +79,10 @@ fn online_docs_base_for_locale(locale: DocsLocale) -> &'static str {
     }
 }
 
-/// Resolves `target` against `offline_root` for `ui_languages`, preferring the matching localized
-/// offline HTML, falling back to English offline HTML, and otherwise returning the localized
-/// online URL under `https://swissbite.github.io/kestic/`.
+/// Resolves `target` against `offline_root` for `ui_languages`, preferring `de-ch/` (with fallback
+/// to `de/`, then English) for `de_CH`/`de_LI`, `de/` (with fallback to English) for other
+/// German locales, English offline HTML, and otherwise returning the localized online URL under
+/// `https://swissbite.github.io/kestic/`.
 #[must_use]
 pub fn resolve_doc_url_for_languages<S: AsRef<str>>(
     target: DocTarget,
@@ -96,15 +97,25 @@ pub fn resolve_doc_url_for_languages<S: AsRef<str>>(
         format!("{page}/index.html")
     };
 
-    let localized_candidate = matches!(locale, DocsLocale::De | DocsLocale::DeCh)
-        .then(|| offline_root.join("de").join(&rel_html))
-        .filter(|path| is_safe_offline_file(path, offline_root));
-    let fallback_candidate = offline_root.join(&rel_html);
+    let candidate_prefixes: &[&str] = match locale {
+        DocsLocale::DeCh => &["de-ch", "de", ""],
+        DocsLocale::De => &["de", ""],
+        DocsLocale::En => &[""],
+    };
 
-    let mut url = if let Some(candidate) = localized_candidate {
+    let offline_candidate = candidate_prefixes
+        .iter()
+        .map(|prefix| {
+            if prefix.is_empty() {
+                offline_root.join(&rel_html)
+            } else {
+                offline_root.join(prefix).join(&rel_html)
+            }
+        })
+        .find(|path| is_safe_offline_file(path, offline_root));
+
+    let mut url = if let Some(candidate) = offline_candidate {
         encode_file_url(&candidate)
-    } else if is_safe_offline_file(&fallback_candidate, offline_root) {
-        encode_file_url(&fallback_candidate)
     } else {
         let base = online_docs_base_for_locale(locale);
         if page.is_empty() {
