@@ -251,7 +251,7 @@ export const DE_SHOWCASE: ShowcaseTexts = {
       },
       {
         term: "Handbuch, Diagnose & CLI",
-        text: "Drücken Sie überall F1 für das eingebaute Offline- und Online-Handbuch, exportieren Sie bereinigte Diagnosepakete oder nutzen Sie kestic --help und man kestic.",
+        text: "Drücken Sie überall F1 für das eingebaute Offline- und Online-Handbuch auf Deutsch, Schweizerdeutsch und Englisch, exportieren Sie bereinigte Diagnosepakete oder nutzen Sie kestic --help sowie die lokalisierte Manpage man kestic.",
       },
     ],
     architectureSummary: "Wie die Teile zusammenwirken",
@@ -299,7 +299,7 @@ export const DE_SHOWCASE: ShowcaseTexts = {
       },
       {
         title: "Lizenz & aktuelle Grenzen",
-        text: "GPL-3.0-or-later, REUSE-konform. Ziele, die nur Anhängen erlauben (immutable), werden in v0.8.0 nicht unterstützt.",
+        text: "GPL-3.0-or-later, REUSE-konform. Ziele, die nur Anhängen erlauben (immutable), werden in v0.9.0 nicht unterstützt.",
         label: "Bekannte Einschränkungen (Englisch)",
         href: `${REPO_URL}/blob/main/README.md#known-limitations`,
       },
@@ -336,13 +336,13 @@ export const DE_SHOWCASE: ShowcaseTexts = {
       ") ein, sodass apt und KDE Discover künftige Aktualisierungen und vollständige AppStream-Metadaten automatisch liefern.",
   },
   status: {
-    title: "Release v0.8.0",
+    title: "Release v0.9.0",
     summary:
-      "Acht Meilensteine (M0–M7), v0.7.1 und v0.8.0 (Einhängen, Ausschlüsse & NAS) sind abgeschlossen – vom Anlegen in fünf Schritten und der Wiederherstellung auf einem neuen Rechner bis zu signierten APT-Updates, eingebautem Handbuch, schreibgeschütztem FUSE-Einhängen in Dolphin und zuverlässiger NAS-Behandlung.",
-    releaseHighlights: "Highlights von v0.8.0 (Englisch)",
+      "Acht Meilensteine (M0–M7), v0.7.1, v0.8.0 und v0.9.0 (Sprachen & deutsches Handbuch) sind abgeschlossen – mit vollständiger deutscher Desktop-Übersetzung samt automatischen Varianten für die Schweiz und Liechtenstein, deutschem Online-/Offline-Handbuch und deutscher Manpage, mehrsprachiger Website, lokalisierten Zahlenformaten und Feinschliff für schmale Fenster.",
+    releaseHighlights: "Highlights von v0.9.0 (Englisch)",
     onlineHandbook: "Online-Handbuch",
-    plannedAfter: "Geplant nach v0.8.0 (Deutsch)",
-    milestoneHistorySummary: "Meilenstein-Verlauf (M0–M7, v0.7.1, v0.8.0)",
+    plannedAfter: "Geplant nach v0.9.0 (Deutsch)",
+    milestoneHistorySummary: "Meilenstein-Verlauf (M0–M7, v0.7.1, v0.8.0, v0.9.0)",
     milestones: [
       {
         id: "M0",
@@ -407,6 +407,13 @@ export const DE_SHOWCASE: ShowcaseTexts = {
         name: "Einhängen, Ausschlüsse & NAS",
         scope:
           "Schreibgeschütztes FUSE-Einhängen und Dolphin-Integration, optionale Aufbewahrung nicht zugeordneter Snapshots und geführte Bereinigung fremder Snapshots, standardmäßige Beschränkung auf dasselbe Dateisystem mit Einhängepunkt-Vorschau sowie erneute SFTP-/Netzwerkprüfung.",
+        state: "erledigt",
+      },
+      {
+        id: "v0.9.0",
+        name: "Sprachen & deutsches Handbuch",
+        scope:
+          "Vollständige deutsche Oberfläche mit automatischen Varianten für die Schweiz und Liechtenstein, Ein-Datei-Übersetzungsablauf, deutsches Online-/Offline-Handbuch und deutsche Manpage, mehrsprachige Website, lokalisierte Zahlenformate sowie Feinschliff für schmale Fenster.",
         state: "erledigt",
       },
     ],
