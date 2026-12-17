@@ -367,13 +367,14 @@ fn parse_restic_size(text: &str) -> Option<u64> {
     };
     let (int, frac) = match number.split_once('.') {
         Some((_, "")) => return None,
-        Some((i, f)) => (i, &f[..f.len().min(9)]),
+        Some((i, f)) => (i, f),
         None => (number, ""),
     };
     let digits_only = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
     if int.is_empty() || !digits_only(int) || !digits_only(frac) {
         return None;
     }
+    let frac = &frac[..frac.len().min(9)];
     let mantissa: u128 = format!("{int}{frac}").parse().ok()?;
     let scale = 10u128.pow(u32::try_from(frac.len()).ok()?);
     let bytes = mantissa.checked_mul(1u128 << shift)? / scale;
