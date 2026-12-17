@@ -217,6 +217,7 @@ fn ac_m6_13_1_offline_html_bundled_in_deb() {
             if href.starts_with("https://")
                 || href.starts_with("http://")
                 || href.starts_with("mailto:")
+                || href.starts_with("data:image/")
             {
                 continue;
             }
@@ -701,8 +702,12 @@ fn ac_m9_389_1_and_3_german_handbook_in_deb() {
 
     let de_faq = read_deb_html("de/faq/index.html");
     assert!(
-        de_faq.contains("id=\"does-kestic-collect-telemetry-or-send-data-online\""),
-        "de/faq/index.html must preserve telemetry anchor"
+        de_faq.contains("id=\"erfasst-kestic-telemetrie-oder-sendet-daten-ins-internet\"")
+            && de_faq.contains(
+                "id=\"what-is-the-difference-between-removing-a-backup-and-deleting-snapshots\""
+            )
+            && de_faq.contains("id=\"how-do-i-keep-kestic-up-to-date\""),
+        "de/faq/index.html must preserve telemetry heading and explicit cross-reference anchors"
     );
 
     let de_new_pc = read_deb_html("de/guides/new-computer/index.html");
