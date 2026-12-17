@@ -14,7 +14,7 @@ export function toSwissGermanText(text: string): string {
     .replaceAll("ß", "ss")
     .replaceAll("„", "«")
     .replaceAll("“", "»")
-    .replace(/(\d)(?:[\u00a0 ]|&nbsp;)%/g, "$1%");
+    .replace(/(\d)(?:[\u00a0 ]|&nbsp;|&#0*160;|&#x0*a0;)%/gi, "$1%");
 }
 
 function findTagClose(html: string, from: number): number {

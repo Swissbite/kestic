@@ -55,7 +55,7 @@ function decodeHtmlEntities(text: string): string {
     .replaceAll("&#39;", "'")
     .replaceAll("&apos;", "'")
     .replaceAll("&nbsp;", "\u00a0")
-    .replaceAll("&#160;", "\u00a0")
+    .replace(/&#0*160;/g, "\u00a0")
     .replace(/&#x0*a0;/gi, "\u00a0")
     .replaceAll("&amp;", "&");
 }
@@ -70,6 +70,8 @@ function findTagEnd(s: string, from: number): number {
       }
     } else if (ch === '"' || ch === "'") {
       quote = ch;
+    } else if (ch === "<") {
+      return -1;
     } else if (ch === ">") {
       return i;
     }
@@ -563,7 +565,8 @@ function stripHeadingMarkdown(text: string): string {
   return text
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
     .replace(/\*+([^*]+)\*+/g, "$1")
-    .replace(/(^|[^\w])_+([^_]+)_+(?=$|[^\w])/g, "$1$2");
+    .replace(/(^|[^\w])__([^_](?:.*?[^_])?)__(?=$|[^\w])/g, "$1$2")
+    .replace(/(^|[^\w])_([^_]+)_(?=$|[^\w])/g, "$1$2");
 }
 
 function extractHeadingTextWithCode(

@@ -108,6 +108,10 @@ test("toSwissGermanDocsHtml preserves script and style blocks containing < chara
     toSwissGermanDocsHtml('<a href="/kestic/de/docs-other">Other</a>', "/kestic"),
     '<a href="/kestic/de/docs-other">Other</a>',
   );
+  assert.equal(
+    toSwissGermanDocsHtml('<h2 id="h">Bis zu 25&#160;% und 50&#x0A0;% schließen</h2>', "/kestic"),
+    '<h2 id="h">Bis zu 25% und 50% schliessen</h2>',
+  );
 });
 
 test("collectDocOutline preserves inline code in de-ch H2 TOC entries", () => {
@@ -140,6 +144,26 @@ test("collectDocOutline preserves inline code in de-ch H2 TOC entries", () => {
   assert.deepEqual(
     collectDocOutline("## Wert <code data-x=foo/>ß</code> schließen", toSwissGermanText).h2Headings,
     [{ id: "wert-ß-schließen", text: "Wert ß schliessen" }],
+  );
+  assert.deepEqual(
+    collectDocOutline("## Wert x<y <!-- x --> schließen", toSwissGermanText).h2Headings,
+    [{ id: "wert-xy--schließen", text: "Wert x<y  schliessen" }],
+  );
+  assert.deepEqual(
+    collectDocOutline("## __a_b__ schließen", toSwissGermanText).h2Headings,
+    [{ id: "a_b-schließen", text: "a_b schliessen" }],
+  );
+  assert.deepEqual(
+    collectDocOutline("## __RESTIC_PASSWORD__ schließen", toSwissGermanText).h2Headings,
+    [{ id: "restic_password-schließen", text: "RESTIC_PASSWORD schliessen" }],
+  );
+  assert.deepEqual(
+    collectDocOutline("## __a _b_ c__ schließen", toSwissGermanText).h2Headings,
+    [{ id: "a-b-c-schließen", text: "a b c schliessen" }],
+  );
+  assert.deepEqual(
+    collectDocOutline("## Bis zu 25&#0160;% schließen", toSwissGermanText).h2Headings,
+    [{ id: "bis-zu-25-schließen", text: "Bis zu 25% schliessen" }],
   );
 });
 
