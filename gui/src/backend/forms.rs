@@ -328,8 +328,6 @@ fn prune_preview_text(summary: Option<PrunePreviewSummary>) -> String {
     if let Some(bytes) = summary.freed_bytes() {
         let size = format_bytes(bytes);
         parts.push(i18n("Space to free: %1").subs(&[&size]));
-    } else if let Some(size) = summary.freed_size() {
-        parts.push(i18n("Space to free: %1").subs(&[&size]));
     }
     if parts.is_empty() {
         parts.push(i18n("The preview reported no data to remove.").to_string());
@@ -463,6 +461,16 @@ mod tests {
         assert!(
             !failed_text.is_empty(),
             "(b) None summary produces fallback message"
+        );
+
+        let overflow: kestic_core::maintenance::PrunePreviewSummary = serde_json::from_str(
+            r#"{"delete_packs":4,"keep_packs":null,"freed_summary":"to delete: 4 blobs / 99999999999999999999999 TiB","transparent_command":""}"#,
+        )
+        .expect("overflow summary");
+        let overflow_text = super::prune_preview_text(Some(overflow));
+        assert!(
+            !overflow_text.contains("TiB"),
+            "(b) overflowing unreadable size must not leak raw TiB: {overflow_text}"
         );
     }
 }

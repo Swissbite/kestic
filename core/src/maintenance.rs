@@ -88,23 +88,20 @@ impl PrunePreviewSummary {
     }
 }
 
-/// Rejects mid-token starts such as `-5`, `.5`, `1,000`, or `1e5`, while allowing `v1.2.3`.
+/// Only allows a size to start at whitespace, `(`, `[`, start of line, or after `v<digits>.`.
 fn valid_size_start(prefix: &str) -> bool {
-    let before_num = prefix.trim_end_matches(|p: char| p.is_ascii_digit() || p == '.');
-    if before_num.ends_with('-') || before_num.ends_with(',') {
-        return false;
+    if prefix.is_empty() || prefix.ends_with(|c: char| c.is_whitespace() || c == '(' || c == '[') {
+        return true;
     }
-    if let Some(before_dot) = prefix.strip_suffix('.')
-        && !before_dot.ends_with(|c: char| c.is_ascii_digit())
-    {
-        return false;
+    if let Some(before_dot) = prefix.strip_suffix('.') {
+        let digits_stripped = before_dot.trim_end_matches(|c: char| c.is_ascii_digit());
+        return digits_stripped.len() < before_dot.len()
+            && (digits_stripped == "v"
+                || digits_stripped
+                    .strip_suffix('v')
+                    .is_some_and(|p| p.ends_with(char::is_whitespace)));
     }
-    if let Some(before_exp) = before_num.strip_suffix(['e', 'E'])
-        && before_exp.ends_with(|c: char| c.is_ascii_digit())
-    {
-        return false;
-    }
-    true
+    false
 }
 
 /// The size at the start of `text`: digits, an optional fraction, at most one blank, and `B`,

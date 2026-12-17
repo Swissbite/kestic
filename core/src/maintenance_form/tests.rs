@@ -199,6 +199,32 @@ fn ac_632_freed_bytes_parses_restic_sizes() {
         "(a) reject scientific-notation size"
     );
     assert_eq!(
+        bytes("will remove 1e+5 MiB"),
+        None,
+        "(a) reject signed scientific-notation size"
+    );
+    assert_eq!(
+        bytes("will remove 1.e5 MiB"),
+        None,
+        "(a) reject dot-exponent size"
+    );
+    assert_eq!(
+        bytes("unused size: 1'234.5 MiB"),
+        None,
+        "(a) reject apostrophe-grouped size"
+    );
+    assert_eq!(
+        bytes("unused size: 1_000 GiB"),
+        None,
+        "(a) reject underscore-grouped size"
+    );
+    assert_eq!(
+        bytes("will remove 0x10 B"),
+        None,
+        "(a) reject hex-prefixed size"
+    );
+    assert_eq!(bytes("will remove 1/2 MiB"), None, "(a) reject ratio size");
+    assert_eq!(
         bytes("to delete: 12 packs (1.2345678901 MiB)"),
         Some(1_294_538),
         "(a) truncate >9 fractional digits instead of failing"
