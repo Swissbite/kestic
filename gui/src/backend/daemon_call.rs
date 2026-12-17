@@ -50,6 +50,11 @@ fn forget_request(request: i32) {
     FORGOTTEN.lock_unpoisoned().insert(request);
 }
 
+/// Allocates a non-zero request ID for QML-tracked daemon calls.
+pub(super) fn next_request_id() -> i32 {
+    NEXT_REQUEST.fetch_add(1, Ordering::SeqCst)
+}
+
 /// Whether nobody waits for `request` any more, without removing it.
 fn is_forgotten(request: i32) -> bool {
     FORGOTTEN.lock_unpoisoned().contains(&request)

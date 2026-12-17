@@ -4,14 +4,10 @@
 // Browser language detection and saved-preference override for the showcase root page.
 // Works purely from `localStorage` and `navigator.languages` without external dependencies.
 
-import ts from "typescript";
+import { transpileInlineTypeScript } from "../scripts/inline-ts.ts";
 import type { SiteLocale } from "./de-ch.ts";
 
 export const LANG_STORAGE_KEY = "kestic-lang";
-
-export function isSiteLocale(value: string | null | undefined): value is SiteLocale {
-  return value === "en" || value === "de" || value === "de-ch";
-}
 
 export function resolvePreferredLocale(
   languages: readonly string[] | undefined,
@@ -25,10 +21,13 @@ export function resolvePreferredLocale(
   }
   for (const rawTag of languages) {
     const normalized = rawTag.trim().toLowerCase().replaceAll("_", "-");
-    if (normalized === "") {
+    if (normalized === "" || !/^[a-z0-9-]+$/.test(normalized)) {
       continue;
     }
     const parts = normalized.split("-");
+    if (parts.some((p) => p === "")) {
+      continue;
+    }
     const primary = parts[0];
     if (primary === "en") {
       return "en";
@@ -36,7 +35,7 @@ export function resolvePreferredLocale(
     if (primary === "de") {
       for (let i = 1; i < parts.length; i += 1) {
         const sub = parts[i];
-        if (sub === undefined || sub.length === 1) {
+        if (sub === undefined || sub.length <= 1) {
           break;
         }
         if (sub === "ch" || sub === "li") {
@@ -62,27 +61,6 @@ export function redirectPathForLocale(
   return `${cleanBase}/${targetLocale}/${search}${hash}`;
 }
 
-function transpileInlineScript(source: string, fileName: string): string {
-  const result = ts.transpileModule(source, {
-    fileName,
-    reportDiagnostics: true,
-    compilerOptions: {
-      target: ts.ScriptTarget.ES2022,
-      module: ts.ModuleKind.ESNext,
-      strict: false,
-      removeComments: true,
-    },
-  });
-  const diagnostics = result.diagnostics ?? [];
-  if (diagnostics.length > 0) {
-    const messages = diagnostics.map((d) =>
-      ts.flattenDiagnosticMessageText(d.messageText, "\n"),
-    );
-    throw new Error(`Failed to compile ${fileName}:\n${messages.join("\n")}`);
-  }
-  return result.outputText.trim().replace(/<\/script/gi, "<\\/script");
-}
-
 export function compileRootLangRedirectScript(base: string): string {
   const source = [
     "(() => {",
@@ -91,6 +69,10 @@ export function compileRootLangRedirectScript(base: string): string {
     resolvePreferredLocale.toString(),
     redirectPathForLocale.toString(),
     "  try {",
+    '    const proto = window.location.protocol;',
+    '    if (proto !== "http:" && proto !== "https:") {',
+    "      return;",
+    "    }",
     "    let saved = null;",
     "    try {",
     "      saved = window.localStorage.getItem(STORAGE_KEY);",
@@ -110,7 +92,10 @@ export function compileRootLangRedirectScript(base: string): string {
     "      window.location.hash,",
     "    );",
     "    if (target !== null) {",
-    "      window.location.replace(target);",
+    "      const resolved = new URL(target, window.location.href);",
+    "      if (resolved.origin === window.location.origin) {",
+    "        window.location.replace(target);",
+    "      }",
     "    }",
     "  } catch {",
     "    // Keep English fallback when browser APIs are unavailable.",
@@ -118,15 +103,34 @@ export function compileRootLangRedirectScript(base: string): string {
     "})();",
   ].join("\n");
 
-  return transpileInlineScript(source, "root-lang-redirect.ts");
+  return transpileInlineTypeScript(source, "root-lang-redirect.ts", false);
 }
 
 export function compileLangSwitcherScript(): string {
   const source = [
     "(() => {",
     `  const STORAGE_KEY = ${JSON.stringify(LANG_STORAGE_KEY)};`,
+    "  try {",
+    "    const proto = window.location.protocol;",
+    '    if (proto !== "http:" && proto !== "https:") {',
+    "      return;",
+    "    }",
+    "  } catch {",
+    "    return;",
+    "  }",
     '  for (const link of document.querySelectorAll("a[data-lang-choice]")) {',
-    '    link.addEventListener("click", () => {',
+    '    link.addEventListener("click", (event) => {',
+    "      if (",
+    "        event &&",
+    "        (event.defaultPrevented ||",
+    "          (typeof event.button === \"number\" && event.button !== 0) ||",
+    "          event.metaKey ||",
+    "          event.ctrlKey ||",
+    "          event.shiftKey ||",
+    "          event.altKey)",
+    "      ) {",
+    "        return;",
+    "      }",
     '      const choice = link.dataset["langChoice"];',
     '      if (choice === "en" || choice === "de" || choice === "de-ch") {',
     "        try {",
@@ -140,5 +144,5 @@ export function compileLangSwitcherScript(): string {
     "})();",
   ].join("\n");
 
-  return transpileInlineScript(source, "showcase-lang-switcher.ts");
+  return transpileInlineTypeScript(source, "showcase-lang-switcher.ts", false);
 }

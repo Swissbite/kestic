@@ -6,8 +6,9 @@
 // `„…“` -> `«…»`, and spaced percentages `25 %` -> `25%`) while preserving HTML attributes,
 // inline `<code>`, `<pre>`, `<script>`, and `<style>` blocks and rewriting `/de/docs/` links.
 
+import { scanHtml } from "./html-scan.ts";
+
 export type SiteLocale = "en" | "de" | "de-ch";
-export type OfflineDocsLocale = "en" | "de";
 
 export function toSwissGermanText(text: string): string {
   return text
@@ -17,21 +18,21 @@ export function toSwissGermanText(text: string): string {
     .replace(/(\d)(?:[\u00a0 ]|&nbsp;|&#0*160;|&#x0*a0;)%/gi, "$1%");
 }
 
-function findTagClose(html: string, from: number): number {
-  let quote = "";
-  for (let i = from; i < html.length; i += 1) {
-    const ch = html[i] ?? "";
-    if (quote !== "") {
-      if (ch === quote) {
-        quote = "";
-      }
-    } else if (ch === '"' || ch === "'") {
-      quote = ch;
-    } else if (ch === ">") {
-      return i;
-    }
+export function transformSwissGermanStrings<T>(value: T): T {
+  if (typeof value === "string") {
+    return toSwissGermanText(value) as T;
   }
-  return -1;
+  if (Array.isArray(value)) {
+    return value.map((item) => transformSwissGermanStrings(item)) as T;
+  }
+  if (value !== null && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(value)) {
+      out[key] = transformSwissGermanStrings(entry);
+    }
+    return out as T;
+  }
+  return value;
 }
 
 function rewriteAnchorTagHref(tag: string, cleanBase: string): string {
@@ -121,124 +122,33 @@ function rewriteAnchorTagHref(tag: string, cleanBase: string): string {
 }
 
 const PRESERVED_INLINE_RAW_TAGS = new Set(["code", "pre"]);
-const TAG_START_RE = /<(\/)?([A-Za-z][A-Za-z0-9:-]*)(?=[\s/>]|$)/y;
-const DECL_START_RE = /<![A-Za-z]/y;
-
-function isTagNameBoundary(ch: string | undefined): boolean {
-  return ch === undefined || ch === ">" || ch === "/" || /\s/.test(ch);
-}
-
-function findRawClosingTagEnd(
-  html: string,
-  lowerHtml: string,
-  from: number,
-  tagName: string,
-): number {
-  const needle = `</${tagName}`;
-  let idx = lowerHtml.indexOf(needle, from);
-  while (idx !== -1) {
-    if (isTagNameBoundary(html[idx + needle.length])) {
-      const closeGt = findTagClose(html, idx + needle.length);
-      return closeGt === -1 ? html.length : closeGt + 1;
-    }
-    idx = lowerHtml.indexOf(needle, idx + 2);
-  }
-  return html.length;
-}
 
 export function toSwissGermanDocsHtml(html: string, base: string): string {
   const cleanBase = base.replace(/\/$/, "");
-  const lowerHtml = html.replace(/[A-Z]/g, (ch) => ch.toLowerCase());
-  const rawStack: string[] = [];
   let out = "";
-  let cursor = 0;
 
-  while (cursor < html.length) {
-    const lt = html.indexOf("<", cursor);
-    if (lt === -1) {
-      const tail = html.slice(cursor);
-      out += rawStack.length === 0 ? toSwissGermanText(tail) : tail;
-      break;
-    }
-
-    if (lt > cursor) {
-      const textChunk = html.slice(cursor, lt);
-      out += rawStack.length === 0 ? toSwissGermanText(textChunk) : textChunk;
-    }
-
-    if (html.startsWith("<!--", lt)) {
-      let end: number;
-      if (html.startsWith("<!-->", lt)) {
-        end = lt + 5;
-      } else if (html.startsWith("<!--->", lt)) {
-        end = lt + 6;
+  scanHtml(html, {
+    rawInlineTags: PRESERVED_INLINE_RAW_TAGS,
+    onText: (chunk, inRawInline) => {
+      out += inRawInline ? chunk : toSwissGermanText(chunk);
+    },
+    onComment: (raw) => {
+      out += raw;
+    },
+    onDeclaration: (raw) => {
+      out += raw;
+    },
+    onRawElement: (raw) => {
+      out += raw;
+    },
+    onTag: (rawTag, tagName, isClosing, inRawInline) => {
+      if (!inRawInline && !isClosing && tagName === "a") {
+        out += rewriteAnchorTagHref(rawTag, cleanBase);
       } else {
-        const commentEnd = html.indexOf("-->", lt + 4);
-        end = commentEnd === -1 ? html.length : commentEnd + 3;
+        out += rawTag;
       }
-      out += html.slice(lt, end);
-      cursor = end;
-      continue;
-    }
-
-    DECL_START_RE.lastIndex = lt;
-    if (DECL_START_RE.test(html)) {
-      const closeGt = findTagClose(html, lt + 2);
-      if (closeGt === -1) {
-        out += html.slice(lt);
-        break;
-      }
-      out += html.slice(lt, closeGt + 1);
-      cursor = closeGt + 1;
-      continue;
-    }
-
-    TAG_START_RE.lastIndex = lt;
-    const tagMatch = TAG_START_RE.exec(html);
-    if (tagMatch === null) {
-      out += "<";
-      cursor = lt + 1;
-      continue;
-    }
-
-    const closeGt = findTagClose(html, lt + 1);
-    if (closeGt === -1) {
-      out += html.slice(lt);
-      break;
-    }
-
-    const rawTag = html.slice(lt, closeGt + 1);
-    const isClosing = tagMatch[1] === "/";
-    const tagName = (tagMatch[2] ?? "").toLowerCase();
-    // Non-void HTML5 elements (script, style, code, pre) do not self-close with `/>`.
-    if (!isClosing && (tagName === "script" || tagName === "style")) {
-      const end = findRawClosingTagEnd(html, lowerHtml, closeGt + 1, tagName);
-      out += html.slice(lt, end);
-      cursor = end;
-      continue;
-    }
-    if (PRESERVED_INLINE_RAW_TAGS.has(tagName)) {
-      if (isClosing) {
-        const idx = rawStack.lastIndexOf(tagName);
-        if (idx !== -1) {
-          rawStack.splice(idx, 1);
-        }
-      } else {
-        rawStack.push(tagName);
-      }
-      out += rawTag;
-      cursor = closeGt + 1;
-      continue;
-    }
-    if (rawStack.length === 0 && !isClosing && tagName === "a") {
-      out += rewriteAnchorTagHref(rawTag, cleanBase);
-      cursor = closeGt + 1;
-      continue;
-    }
-
-    out += rawTag;
-    cursor = closeGt + 1;
-  }
+    },
+  });
 
   return out;
 }

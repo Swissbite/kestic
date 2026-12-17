@@ -33,15 +33,14 @@ Kirigami.Dialog {
 
     property bool inPreviewStep: false
     property bool previewLoading: false
+    property int inventoryRequest: 0
     property int startRequest: 0
     property int pollRequest: 0
     property int executeRequest: 0
     property string previewId: ""
     property var previewResult: null
     property string previewError: ""
-    readonly property string previewErrorKind: appBackend.foreign_cleanup_preview_error_kind
     property bool executing: false
-    property string pendingRunId: ""
 
     function resetState() {
         loadingInventory = false;
@@ -52,6 +51,7 @@ Kirigami.Dialog {
         selectedOrphanedIds = [];
         inPreviewStep = false;
         previewLoading = false;
+        inventoryRequest = 0;
         startRequest = 0;
         pollRequest = 0;
         executeRequest = 0;
@@ -59,17 +59,17 @@ Kirigami.Dialog {
         previewResult = null;
         previewError = "";
         executing = false;
-        pendingRunId = "";
     }
 
     function openForDestination() {
         resetState();
         loadingInventory = true;
         open();
-        appBackend.loadForeignCleanupInventory(destinationId);
+        inventoryRequest = appBackend.loadForeignCleanupInventory(destinationId);
     }
 
     function focusCancel() {
+        if (!dialog.visible) return;
         if (footer && footer.buttonFor) {
             var cancelBtn = footer.buttonFor(cancelAction);
             if (cancelBtn) cancelBtn.forceActiveFocus();
@@ -78,6 +78,10 @@ Kirigami.Dialog {
 
     function cancelOngoing() {
         pollTimer.stop();
+        if (inventoryRequest !== 0) {
+            appBackend.forgetDaemonCall(inventoryRequest);
+            inventoryRequest = 0;
+        }
         if (startRequest !== 0) {
             appBackend.forgetDaemonCall(startRequest);
             startRequest = 0;
@@ -89,6 +93,7 @@ Kirigami.Dialog {
         if (previewLoading && previewId !== "") {
             appBackend.cancelForeignCleanupPreview(previewId);
         }
+        loadingInventory = false;
         previewLoading = false;
     }
 
@@ -117,11 +122,13 @@ Kirigami.Dialog {
 
     onOpened: focusCancel()
     onRejected: cancelOngoing()
+    onClosed: cancelOngoing()
 
     Connections {
         target: appBackend
-        function onForeignCleanupInventoryReady(destId, invJson, errMsg) {
-            if (!dialog.visible || destId !== dialog.destinationId) return;
+        function onForeignCleanupInventoryReady(requestId, destId, invJson, errMsg) {
+            if (requestId !== dialog.inventoryRequest || !dialog.visible || destId !== dialog.destinationId) return;
+            dialog.inventoryRequest = 0;
             dialog.loadingInventory = false;
             dialog.inventoryError = errMsg;
             if (errMsg === "") {
@@ -176,7 +183,6 @@ Kirigami.Dialog {
                 dialog.executeRequest = 0;
                 dialog.executing = false;
                 if (ok && payload !== "") {
-                    dialog.pendingRunId = payload;
                     rootWindow.showToast(i18n("Foreign snapshot cleanup started"));
                     dialog.close();
                 } else {
@@ -345,28 +351,10 @@ Kirigami.Dialog {
                         text: modelData.label
                         Accessible.name: text
                         Controls.ToolTip.visible: false
-                        Controls.ToolTip {
+                        WrappedToolTip {
                             id: cleanupTip
                             visible: (cleanupDelegate.hovered || cleanupDelegate.visualFocus) && cleanupLabel.truncated
                             text: modelData.label
-                            contentItem: Item {
-                                implicitWidth: cleanupTipLabel.width
-                                implicitHeight: cleanupTipLabel.implicitHeight
-                                TextMetrics {
-                                    id: cleanupTipMetrics
-                                    font: Kirigami.Theme.defaultFont
-                                    text: cleanupTip.text
-                                }
-                                Controls.Label {
-                                    id: cleanupTipLabel
-                                    width: Math.min(Kirigami.Units.gridUnit * 14, Math.ceil(Math.max(cleanupTipMetrics.advanceWidth, cleanupTipMetrics.boundingRect.width)))
-                                    text: cleanupTip.text
-                                    textFormat: Text.PlainText
-                                    wrapMode: Text.Wrap
-                                    Kirigami.Theme.colorSet: cleanupTip.Kirigami.Theme.colorSet
-                                    color: Kirigami.Theme.textColor
-                                }
-                            }
                         }
                         contentItem: Controls.Label {
                             id: cleanupLabel
@@ -440,6 +428,7 @@ Kirigami.Dialog {
                 visible: dialog.previewResult && dialog.previewResult.has_estimated_freed
                 text: dialog.previewResult ? i18n("Estimated freed space: %1", dialog.previewResult.estimated_freed_text) : ""
                 textFormat: Text.PlainText
+                wrapMode: Text.WordWrap
                 Layout.fillWidth: true
             }
         }
@@ -456,6 +445,7 @@ Kirigami.Dialog {
                 dialog.inPreviewStep = false;
                 dialog.previewResult = null;
                 dialog.previewError = "";
+                dialog.focusCancel();
             }
         }
     }

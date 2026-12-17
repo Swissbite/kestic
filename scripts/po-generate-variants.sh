@@ -20,7 +20,11 @@ trap 'rm -rf "$tmp"' EXIT
 langs=()
 while IFS= read -r po_file; do
     lang="$(basename -- "$(dirname -- "$po_file")")"
-    cp "$po_file" "$stage_dir/$lang.po"
+    if [[ ! "$lang" =~ ^[A-Za-z]{2,3}(_[A-Za-z0-9]+)*(@[A-Za-z0-9]+)?$ ]]; then
+        echo "error: invalid locale directory name: $lang" >&2
+        exit 1
+    fi
+    cp -- "$po_file" "$stage_dir/$lang.po"
     langs+=("$lang")
 done < <(find "$po_dir" -mindepth 2 -maxdepth 2 -type f -name 'kestic.po' | LC_ALL=C sort)
 
@@ -36,7 +40,7 @@ if [ -f "$po_dir/de/kestic.po" ]; then
         cat > "$tmp/override-$variant.po" <<EOF
 msgid ""
 msgstr ""
-"Project-Id-Version: kestic 0.1.0\n"
+"Project-Id-Version: kestic\n"
 "Report-Msgid-Bugs-To: https://github.com/Swissbite/kestic/issues\n"
 "POT-Creation-Date: 2026-01-01 00:00+0000\n"
 "PO-Revision-Date: 2026-01-01 00:00+0000\n"
@@ -58,6 +62,11 @@ EOF
 
     generate_variant "de_CH" "German (Switzerland)"
     generate_variant "de_LI" "German (Liechtenstein)"
+fi
+
+if (( ${#langs[@]} == 0 )); then
+    echo "error: no po/<lang>/kestic.po catalogs found in $po_dir" >&2
+    exit 1
 fi
 
 printf '%s\n' "${langs[@]}" | LC_ALL=C sort -u > "$stage_dir/LINGUAS"

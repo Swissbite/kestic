@@ -15,7 +15,9 @@ function validPageHtml(opts: {
   componentText: string;
   extraAttr?: string;
 }): string {
-  const redirect = opts.redirectScript ? "<script>location.replace('/kestic/de/');</script>" : "";
+  const redirect = opts.redirectScript
+    ? "<script>/* kestic-lang */ location.replace('/kestic/de/');</script>"
+    : "";
   return `<!doctype html>
 <html lang="${opts.htmlLang}">
 <head>
@@ -135,6 +137,55 @@ test("AC-M9-217-1 / AC-M9-217-3 / AC-M9-217-4: verifyOnlineSiteOutput validates 
       })}<script>console.log(1)</script>`,
     );
     assert.throws(() => verifyOnlineSiteOutput(temp), /outside <\/html>/);
+
+    // Missing redirect script on EN fails AC-M9-217-3 (a).
+    buildValidOnlineSite(temp);
+    writeFileSync(
+      join(temp, "index.html"),
+      validPageHtml({
+        htmlLang: "en",
+        handbookHref: "/kestic/docs/",
+        redirectScript: false,
+        componentText: "Theme: Enlarge Full size On this page opens in a new tab",
+      }),
+    );
+    assert.throws(() => verifyOnlineSiteOutput(temp), /missing root browser-language redirect script/);
+
+    // Redirect script leaked onto localized DE page fails AC-M9-217-3 (c).
+    buildValidOnlineSite(temp);
+    writeFileSync(
+      join(temp, "de", "index.html"),
+      validPageHtml({
+        htmlLang: "de",
+        handbookHref: "/kestic/de/docs/",
+        redirectScript: true,
+        componentText: "Design: Vergrößern Originalgröße Auf dieser Seite öffnet in neuem Tab",
+      }),
+    );
+    assert.throws(() => verifyOnlineSiteOutput(temp), /must not contain root redirect script/);
+
+    // ß inside de-ch visible prose fails, whereas ß inside <code>/<script> is ignored.
+    buildValidOnlineSite(temp);
+    writeFileSync(
+      join(temp, "de-ch", "index.html"),
+      validPageHtml({
+        htmlLang: "de-CH",
+        handbookHref: "/kestic/de-ch/docs/",
+        redirectScript: false,
+        componentText: "Design: Vergrössern Originalgrösse Auf dieser Seite öffnet in neuem Tab",
+      }).replace("</body>", "<code>ß</code><script>const x = 'ß';</script></body>"),
+    );
+    verifyOnlineSiteOutput(temp);
+    writeFileSync(
+      join(temp, "de-ch", "index.html"),
+      validPageHtml({
+        htmlLang: "de-CH",
+        handbookHref: "/kestic/de-ch/docs/",
+        redirectScript: false,
+        componentText: "Design: Vergrössern Originalgrösse Auf dieser Seite öffnet in neuem Tab",
+      }).replace("</body>", "<p>Größe</p></body>"),
+    );
+    assert.throws(() => verifyOnlineSiteOutput(temp), /still contains ß/);
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }

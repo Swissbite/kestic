@@ -142,4 +142,49 @@ test("docsLinks resolves German docs within de/ and rejects cross-locale links",
       ),
     /must not cross into de\//,
   );
+
+  // Negative cases: dead same-page #anchor, empty fragment on .md, and escaping EN docs root.
+  assert.throws(
+    () =>
+      onlinePlugin.link?.(
+        { type: "link", url: "#no-such-heading" },
+        {
+          fileURL: pathToFileURL(destinationsFile),
+          setField() {},
+        },
+      ),
+    /dead internal anchor '#no-such-heading'/,
+  );
+  assert.throws(
+    () =>
+      onlinePlugin.link?.(
+        { type: "link", url: "../faq.md#" },
+        {
+          fileURL: pathToFileURL(destinationsFile),
+          setField() {},
+        },
+      ),
+    /dead internal anchor/,
+  );
+  assert.throws(
+    () =>
+      onlinePlugin.link?.(
+        { type: "link", url: "../../../README.md" },
+        {
+          fileURL: pathToFileURL(destinationsFile),
+          setField() {},
+        },
+      ),
+    /escapes\s+docs root/,
+  );
+
+  // External links pass through untouched.
+  const extNode: UrlNode = { type: "link", url: "https://restic.net" };
+  onlinePlugin.link?.(extNode, {
+    fileURL: pathToFileURL(destinationsFile),
+    setField(n, _k, value) {
+      n.url = value;
+    },
+  });
+  assert.equal(extNode.url, "https://restic.net");
 });

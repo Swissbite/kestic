@@ -403,39 +403,52 @@ impl qobject::KesticApp {
         })
     }
 
-    pub(super) fn load_foreign_cleanup_inventory(self: Pin<&mut Self>, destination_id: &QString) {
+    pub(super) fn load_foreign_cleanup_inventory(
+        self: Pin<&mut Self>,
+        destination_id: &QString,
+    ) -> i32 {
+        let request_id = super::daemon_call::next_request_id();
         let dest_id = destination_id.to_string();
         let dest_id_for_signal = dest_id.clone();
         self.call_daemon(
             Lane::slow(&format!("foreign-inventory:{dest_id}")),
             move |client| client.get_foreign_cleanup_inventory(&dest_id),
-            move |mut app, res| match res {
-                Ok(Ok(inv)) => {
-                    let json = serde_json::to_string(&inv).unwrap_or_else(|_| "{}".to_string());
-                    app.as_mut().foreign_cleanup_inventory_ready(
-                        QString::from(&dest_id_for_signal),
-                        QString::from(&json),
-                        QString::from(""),
-                    );
+            move |mut app, res| {
+                if super::daemon_call::take_forgotten(request_id) {
+                    return;
                 }
-                Ok(Err(err)) => {
-                    let msg = dbus_error_text(&err);
-                    app.as_mut().foreign_cleanup_inventory_ready(
-                        QString::from(&dest_id_for_signal),
-                        QString::from("{}"),
-                        QString::from(&msg),
-                    );
-                }
-                Err(_err) => {
-                    let msg = daemon_unavailable_text();
-                    app.as_mut().foreign_cleanup_inventory_ready(
-                        QString::from(&dest_id_for_signal),
-                        QString::from("{}"),
-                        QString::from(&msg),
-                    );
+                match res {
+                    Ok(Ok(inv)) => {
+                        let json = serde_json::to_string(&inv).unwrap_or_else(|_| "{}".to_string());
+                        app.as_mut().foreign_cleanup_inventory_ready(
+                            request_id,
+                            QString::from(&dest_id_for_signal),
+                            QString::from(&json),
+                            QString::from(""),
+                        );
+                    }
+                    Ok(Err(err)) => {
+                        let msg = dbus_error_text(&err);
+                        app.as_mut().foreign_cleanup_inventory_ready(
+                            request_id,
+                            QString::from(&dest_id_for_signal),
+                            QString::from("{}"),
+                            QString::from(&msg),
+                        );
+                    }
+                    Err(_err) => {
+                        let msg = daemon_unavailable_text();
+                        app.as_mut().foreign_cleanup_inventory_ready(
+                            request_id,
+                            QString::from(&dest_id_for_signal),
+                            QString::from("{}"),
+                            QString::from(&msg),
+                        );
+                    }
                 }
             },
         );
+        request_id
     }
 
     pub(super) fn start_foreign_cleanup_preview(
@@ -755,26 +768,24 @@ fn delete_preview_status(
 }
 
 fn clamp_f64_to_u64(value: f64) -> u64 {
-    if value.is_nan() || value <= 0.0 {
+    let trunc = value.trunc();
+    if trunc.is_nan() || trunc <= 0.0 {
         0
-    } else if !value.is_finite() {
+    } else if !trunc.is_finite() || trunc >= u64::MAX as f64 {
         u64::MAX
     } else {
-        format!("{:.0}", value.trunc())
-            .parse::<u64>()
-            .unwrap_or(u64::MAX)
+        format!("{trunc:.0}").parse::<u64>().unwrap_or(u64::MAX)
     }
 }
 
 fn format_count_f64(count: f64) -> String {
-    let clamped = if count.is_nan() || count <= 0.0 {
+    let rounded = count.round();
+    let clamped = if rounded.is_nan() || rounded <= 0.0 {
         0
-    } else if !count.is_finite() {
+    } else if !rounded.is_finite() || rounded >= i64::MAX as f64 {
         i64::MAX
     } else {
-        format!("{:.0}", count.round())
-            .parse::<i64>()
-            .unwrap_or(i64::MAX)
+        format!("{rounded:.0}").parse::<i64>().unwrap_or(i64::MAX)
     };
     format_count(clamped)
 }
@@ -783,6 +794,7 @@ fn format_count_f64(count: f64) -> String {
 mod tests {
     use super::{clamp_f64_to_u64, format_count_f64};
     use crate::backup::summary_texts::format_bytes;
+    use crate::qt_bridge::ffi::format_count;
 
     const CHILD: &str = "KESTIC_TEST_PREVIEWS_CHILD";
 
@@ -833,6 +845,14 @@ mod tests {
             "(a) NaN clamped in {locale}"
         );
         assert_eq!(format_count_f64(42.0), "42", "(a) small number in {locale}");
+        assert_eq!(clamp_f64_to_u64(0.0), 0);
+        assert_eq!(clamp_f64_to_u64(-5.0), 0);
+        assert_eq!(clamp_f64_to_u64(f64::NAN), 0);
+        assert_eq!(clamp_f64_to_u64(f64::NEG_INFINITY), 0);
+        assert_eq!(clamp_f64_to_u64(42.9), 42);
+        assert_eq!(clamp_f64_to_u64(1e308), u64::MAX);
+        assert_eq!(clamp_f64_to_u64(u64::MAX as f64), u64::MAX);
+
         let grouped = format_count_f64(1234.0);
         match locale.as_ref() {
             "en_US.UTF-8" => assert_eq!(grouped, "1,234", "(a) EN grouping"),
@@ -841,20 +861,30 @@ mod tests {
             other => panic!("unexpected locale {other}"),
         }
         assert_ne!(grouped, "1234", "(a) >=1000 must be grouped in {locale}");
-        for huge in [
+        let expected_max_count = format_count(i64::MAX);
+        let expected_max_bytes = format_bytes(u64::MAX);
+        for huge_count in [
             9_223_372_036_854_775_808.0_f64,
             u64::MAX as f64,
+            1e308_f64,
             f64::INFINITY,
         ] {
-            assert_ne!(
-                format_count_f64(huge),
-                "0",
-                "(a) large/infinite count {huge} must saturate, not wrap in {locale}"
+            assert_eq!(
+                format_count_f64(huge_count),
+                expected_max_count,
+                "(a) large/infinite count {huge_count} must saturate to i64::MAX in {locale}"
             );
-            assert_ne!(
-                format_bytes(clamp_f64_to_u64(huge)),
-                "0 B",
-                "(a) large/infinite bytes {huge} must saturate, not wrap in {locale}"
+        }
+        assert_eq!(
+            clamp_f64_to_u64(9_223_372_036_854_775_808.0_f64),
+            9_223_372_036_854_775_808,
+            "(a) 2^63 fits in u64 without truncating"
+        );
+        for huge_bytes in [u64::MAX as f64, 1e308_f64, f64::INFINITY] {
+            assert_eq!(
+                format_bytes(clamp_f64_to_u64(huge_bytes)),
+                expected_max_bytes,
+                "(a) large/infinite bytes {huge_bytes} must saturate to u64::MAX in {locale}"
             );
         }
     }

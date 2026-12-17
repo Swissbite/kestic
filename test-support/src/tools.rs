@@ -151,11 +151,6 @@ pub fn built_catalog(lang: &str) -> PathBuf {
     built_locale_dir().join(lang).join("LC_MESSAGES/kestic.mo")
 }
 
-/// Path of the compiled German catalog (`target/locale/de/LC_MESSAGES/kestic.mo`).
-pub fn built_german_catalog() -> PathBuf {
-    built_catalog("de")
-}
-
 /// Copies all compiled catalogs under `target/locale/<lang>/LC_MESSAGES/kestic.mo` to
 /// `<data_dir>/locale/<lang>/LC_MESSAGES/` so processes using `XDG_DATA_HOME=<data_dir>` find
 /// every built locale (`de`, `de_CH`, `de_LI`, and any other language under `po/`).

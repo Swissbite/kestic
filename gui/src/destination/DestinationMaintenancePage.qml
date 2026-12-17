@@ -593,10 +593,18 @@ EditorPage {
                 id: untaggedRetentionSwitch
                 objectName: "untaggedRetentionSwitch"
                 Kirigami.FormData.label: i18n("Automatic retention:")
-                text: i18n("Also clean up unassigned snapshots")
                 checked: page.untaggedEnabled
-                Accessible.name: i18n("Also clean up unassigned snapshots")
+                Accessible.name: untaggedRetentionHint.text
                 onToggled: if (!page.hydrating) page.untaggedEnabled = checked
+            }
+
+            Controls.Label {
+                id: untaggedRetentionHint
+                text: i18n("Also clean up unassigned snapshots")
+                opacity: 0.75
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 18
             }
 
             Kirigami.InlineMessage {

@@ -16,6 +16,7 @@
   docEl.dataset["docsNavInit"] = "1";
 
   const THEME_KEY = "kestic-theme";
+  const LANG_KEY = "kestic-lang";
   const SCROLL_KEY = "kestic-docs-sidebar-scroll";
   const FADE_MS = 95;
   const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -551,42 +552,33 @@
       }
 
       // Refresh depth-relative sidebar, topbar brand, and language-switcher hrefs across soft nav.
-      const currentBrandLinks = document.querySelectorAll<HTMLAnchorElement>(".topbar a.brand[href]");
-      const fetchedBrandLinks = parsed.querySelectorAll<HTMLAnchorElement>(".topbar a.brand[href]");
-      if (currentBrandLinks.length === fetchedBrandLinks.length) {
-        for (let i = 0; i < currentBrandLinks.length; i += 1) {
-          const nextHref = fetchedBrandLinks[i]?.getAttribute("href");
+      const syncHrefs = (
+        current: NodeListOf<HTMLAnchorElement>,
+        fetched: NodeListOf<HTMLAnchorElement> | readonly HTMLAnchorElement[],
+      ): void => {
+        if (current.length !== fetched.length) {
+          return;
+        }
+        for (let i = 0; i < current.length; i += 1) {
+          const nextHref = fetched[i]?.getAttribute("href");
           if (nextHref !== null && nextHref !== undefined) {
-            currentBrandLinks[i]?.setAttribute("href", nextHref);
+            current[i]?.setAttribute("href", nextHref);
           }
         }
-      }
-      const currentLangLinks = document.querySelectorAll<HTMLAnchorElement>(
-        ".topbar .lang-switcher a[href]",
+      };
+      syncHrefs(
+        document.querySelectorAll<HTMLAnchorElement>(".topbar a.brand[href]"),
+        parsed.querySelectorAll<HTMLAnchorElement>(".topbar a.brand[href]"),
       );
-      const fetchedLangLinks = parsed.querySelectorAll<HTMLAnchorElement>(
-        ".topbar .lang-switcher a[href]",
+      syncHrefs(
+        document.querySelectorAll<HTMLAnchorElement>(".topbar .lang-switcher a[href]"),
+        parsed.querySelectorAll<HTMLAnchorElement>(".topbar .lang-switcher a[href]"),
       );
-      if (currentLangLinks.length === fetchedLangLinks.length) {
-        for (let i = 0; i < currentLangLinks.length; i += 1) {
-          const nextHref = fetchedLangLinks[i]?.getAttribute("href");
-          if (nextHref !== null && nextHref !== undefined) {
-            currentLangLinks[i]?.setAttribute("href", nextHref);
-          }
-        }
-      }
-      const currentLinks = sidebar.querySelectorAll<HTMLAnchorElement>(".nav-group > ul > li > a[href]");
       const parsedSidebar = parsed.querySelector<HTMLElement>(".sidebar");
-      const fetchedLinks =
-        parsedSidebar?.querySelectorAll<HTMLAnchorElement>(".nav-group > ul > li > a[href]") ?? [];
-      if (currentLinks.length === fetchedLinks.length) {
-        for (let i = 0; i < currentLinks.length; i += 1) {
-          const nextHref = fetchedLinks[i]?.getAttribute("href");
-          if (nextHref !== null && nextHref !== undefined) {
-            currentLinks[i]?.setAttribute("href", nextHref);
-          }
-        }
-      }
+      syncHrefs(
+        sidebar.querySelectorAll<HTMLAnchorElement>(".nav-group > ul > li > a[href]"),
+        parsedSidebar?.querySelectorAll<HTMLAnchorElement>(".nav-group > ul > li > a[href]") ?? [],
+      );
 
       oldActiveLink?.removeAttribute("aria-current");
       targetSidebarLink.setAttribute("aria-current", "page");
@@ -653,6 +645,9 @@
 
     if (isHttpProtocol()) {
       document.addEventListener("click", (event) => {
+        if (!isUnmodifiedPrimaryClick(event) || event.defaultPrevented) {
+          return;
+        }
         const target = event.target instanceof Element ? event.target : null;
         const langLink = target?.closest<HTMLAnchorElement>(".lang-switcher a[data-lang-choice]") ?? null;
         if (langLink === null) {
@@ -660,7 +655,7 @@
         }
         const choice = langLink.dataset["langChoice"];
         if (choice === "en" || choice === "de" || choice === "de-ch") {
-          safeLocalSet("kestic-lang", choice);
+          safeLocalSet(LANG_KEY, choice);
         }
       });
 
@@ -674,7 +669,7 @@
           return;
         }
         const url = resolveKnownHandbookUrl(link.getAttribute("href"));
-        if (url !== null && normalizePageKey(url) !== normalizePageKey(new URL(window.location.href))) {
+        if (url !== null && normalizePageKey(url) !== normalizePageKey(new URL(currentPageHref))) {
           void prefetchPage(url);
         }
       };
@@ -783,7 +778,12 @@
           return;
         }
         syncMobileSidebarDrawer(true);
-        const targetUrl = new URL(link.getAttribute("href") ?? "", window.location.href);
+        let targetUrl: URL;
+        try {
+          targetUrl = new URL(link.getAttribute("href") ?? "", window.location.href);
+        } catch {
+          return;
+        }
         const currentUrl = new URL(window.location.href);
         if (targetUrl.pathname === currentUrl.pathname) {
           event.preventDefault();

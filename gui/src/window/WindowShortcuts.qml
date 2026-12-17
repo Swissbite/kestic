@@ -151,7 +151,7 @@ Item {
 
     // An icon-only button shows its name as a tooltip also while it has the keyboard focus; the
     // pointer shows the button's own tooltip.
-    Controls.ToolTip {
+    WrappedToolTip {
         id: focusToolTip
         objectName: "keyboardFocusToolTip"
         readonly property Item target: keys.iconOnlyButton(keys.rootWindow.activeFocusItem)
@@ -159,27 +159,6 @@ Item {
         visible: target !== null
         text: target ? target.Accessible.name : ""
         delay: Kirigami.Units.toolTipDelay
-        contentItem: Item {
-            implicitWidth: focusTipLabel.width
-            implicitHeight: focusTipLabel.implicitHeight
-
-            TextMetrics {
-                id: focusTipMetrics
-                font: Kirigami.Theme.defaultFont
-                text: focusToolTip.text
-            }
-
-            Controls.Label {
-                id: focusTipLabel
-                width: Math.min(Kirigami.Units.gridUnit * 14, Math.ceil(Math.max(focusTipMetrics.advanceWidth, focusTipMetrics.boundingRect.width)))
-                text: focusToolTip.text
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-                font: Kirigami.Theme.defaultFont
-                color: Kirigami.Theme.textColor
-                Kirigami.Theme.colorSet: focusToolTip.Kirigami.Theme.colorSet
-            }
-        }
     }
 
     function iconOnlyButton(item) {

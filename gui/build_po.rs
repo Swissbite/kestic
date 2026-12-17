@@ -24,6 +24,19 @@ pub fn po_rerun_paths(po_dir: &Path, variant_script: &Path) -> Vec<PathBuf> {
     paths
 }
 
+/// Returns whether `lang` is a safe single locale directory token (no traversal, separators, or
+/// leading `-`).
+pub fn is_safe_locale_name(lang: &str) -> bool {
+    !lang.is_empty()
+        && !lang.starts_with('-')
+        && lang != "."
+        && lang != ".."
+        && !lang.contains("..")
+        && lang
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'@')
+}
+
 /// Discovers every `po/<lang>/kestic.po`, stages generated `de_CH`/`de_LI` variants via
 /// `scripts/po-generate-variants.sh`, compiles each catalog with `msgfmt --check`, and installs
 /// `<lang>/LC_MESSAGES/kestic.mo` atomically into every directory in `locale_roots`.
@@ -55,6 +68,12 @@ pub fn compile_all_catalogs(
         .map(str::to_owned)
         .collect();
     assert!(!langs.is_empty(), "staged LINGUAS is empty");
+    for lang in &langs {
+        assert!(
+            is_safe_locale_name(lang),
+            "unsafe locale name in staged LINGUAS: {lang:?}"
+        );
+    }
 
     let compiled_dir = out_dir.join("compiled-mo");
     let _ = fs::remove_dir_all(&compiled_dir);
@@ -90,7 +109,9 @@ pub fn compile_all_catalogs(
         if let Ok(existing) = fs::read_dir(locale_root) {
             for entry in existing.flatten() {
                 let name = entry.file_name().to_string_lossy().into_owned();
-                if entry.path().is_dir() && !langs.iter().any(|l| l == &name) {
+                if entry.file_type().is_ok_and(|ft| ft.is_dir())
+                    && !langs.iter().any(|l| l == &name)
+                {
                     let _ = fs::remove_dir_all(entry.path());
                 }
             }

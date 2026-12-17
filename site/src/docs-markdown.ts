@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // Pure Markdown heading and HTML anchor extraction shared by Astro handbook pages
-// (`site/src/pages/docs/[...slug].astro`) and the build-time link checker
+// (`site/src/components/DocsPage.astro`) and the build-time link checker
 // (`site/src/integrations/docs-links.ts`). Matches `github-slugger@2.0.0`
 // without any Node.js or DOM dependencies.
 

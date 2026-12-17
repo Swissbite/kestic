@@ -90,4 +90,7 @@ test("AC-M9-217-4 (a): localeHomeHref and localeDocsHref resolve localized showc
   assert.equal(localeDocsHref("/kestic", "en"), "/kestic/docs/");
   assert.equal(localeDocsHref("/kestic/", "de"), "/kestic/de/docs/");
   assert.equal(localeDocsHref("/kestic", "de-ch"), "/kestic/de-ch/docs/");
+  assert.equal(localeHomeHref("/", "en"), "/");
+  assert.equal(localeHomeHref("/", "de-ch"), "/de-ch/");
+  assert.equal(localeDocsHref("/", "de"), "/de/docs/");
 });

@@ -406,13 +406,13 @@ EditorPage {
             visible: page.saveBusy
         }
 
-        Kirigami.InlineMessage {
+        LiteralMessage {
             id: retentionValidationError
             objectName: "retentionValidationError"
             Layout.fillWidth: true
             type: Kirigami.MessageType.Error
             visible: !page.hasAnyRule || page.validationError !== ""
-            text: !page.hasAnyRule
+            plainText: !page.hasAnyRule
                 ? i18n("At least one retention rule must be active.")
                 : page.validationError
         }

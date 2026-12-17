@@ -11,6 +11,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AstroIntegration } from "astro";
 import type { SiteLocale } from "../i18n/de-ch.ts";
+import { scanHtml } from "../i18n/html-scan.ts";
 
 function readRequiredHtml(outDir: string, rel: string): string {
   const full = path.join(outDir, rel);
@@ -35,106 +36,79 @@ function collectHtmlFiles(dir: string, root: string = dir, out: string[] = []): 
   return out;
 }
 
-function findTagEnd(html: string, from: number): number {
-  let quote = "";
-  for (let i = from; i < html.length; i += 1) {
-    const ch = html[i] ?? "";
-    if (quote !== "") {
-      if (ch === quote) {
-        quote = "";
-      }
-    } else if (ch === '"' || ch === "'") {
-      quote = ch;
-    } else if (ch === ">") {
-      return i;
-    }
-  }
-  return -1;
-}
+const UI_TEXT_ATTRS = new Set([
+  "aria-label",
+  "title",
+  "alt",
+  "data-caption",
+  "data-theme-prefix",
+  "data-label-auto",
+  "data-label-light",
+  "data-label-dark",
+  "data-action-auto",
+  "data-action-light",
+  "data-action-dark",
+]);
 
 function extractVisibleProse(html: string): string {
-  const lowerHtml = html.replace(/[A-Z]/g, (ch) => ch.toLowerCase());
-  const skipTags = new Set(["script", "style", "pre", "code"]);
-  const skipStack: string[] = [];
   let prose = "";
-  let cursor = 0;
-
-  while (cursor < html.length) {
-    const lt = html.indexOf("<", cursor);
-    if (lt === -1) {
-      if (skipStack.length === 0) {
-        prose += html.slice(cursor);
+  scanHtml(html, {
+    rawInlineTags: new Set(["code", "pre"]),
+    onText: (chunk, inRawInline) => {
+      if (!inRawInline) {
+        prose += chunk;
       }
-      break;
-    }
-    if (lt > cursor && skipStack.length === 0) {
-      prose += html.slice(cursor, lt);
-    }
-    if (html.startsWith("<!--", lt)) {
-      const commentEnd = html.indexOf("-->", lt + 4);
-      cursor = commentEnd === -1 ? html.length : commentEnd + 3;
-      continue;
-    }
-    const closeGt = findTagEnd(html, lt + 1);
-    if (closeGt === -1) {
-      break;
-    }
-    const inner = lowerHtml.slice(lt + 1, closeGt).trim();
-    const isClosing = inner.startsWith("/");
-    const namePart = isClosing ? inner.slice(1).trimStart() : inner;
-    let nameEnd = 0;
-    while (nameEnd < namePart.length && /[a-z0-9:-]/.test(namePart[nameEnd] ?? "")) {
-      nameEnd += 1;
-    }
-    const tagName = namePart.slice(0, nameEnd);
-    if (skipTags.has(tagName)) {
-      if (isClosing) {
-        const idx = skipStack.lastIndexOf(tagName);
-        if (idx !== -1) {
-          skipStack.splice(idx, 1);
-        }
-      } else if (!inner.endsWith("/")) {
-        skipStack.push(tagName);
-      }
-    }
-    cursor = closeGt + 1;
-  }
+    },
+  });
   return prose;
 }
 
 function extractUiTextAttributes(html: string): string[] {
   const out: string[] = [];
-  let cursor = 0;
-  while (cursor < html.length) {
-    const lt = html.indexOf("<", cursor);
-    if (lt === -1) {
-      break;
-    }
-    if (html.startsWith("<!--", lt)) {
-      const end = html.indexOf("-->", lt + 4);
-      cursor = end === -1 ? html.length : end + 3;
-      continue;
-    }
-    const closeGt = findTagEnd(html, lt + 1);
-    if (closeGt === -1) {
-      break;
-    }
-    const tag = html.slice(lt + 1, closeGt);
-    for (const attr of ["aria-label", "title", "alt", "data-caption", "data-action-auto", "data-action-light", "data-action-dark"]) {
-      const needle = `${attr}="`;
-      let pos = tag.indexOf(needle);
-      while (pos !== -1) {
-        const valStart = pos + needle.length;
-        const valEnd = tag.indexOf('"', valStart);
-        if (valEnd !== -1) {
-          out.push(tag.slice(valStart, valEnd));
-        }
-        pos = tag.indexOf(needle, valStart);
+  const attrRe = /([a-zA-Z_:][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+  scanHtml(html, {
+    onTag: (rawTag, _tagName, isClosing) => {
+      if (isClosing) {
+        return;
       }
-    }
-    cursor = closeGt + 1;
-  }
+      for (const m of rawTag.matchAll(attrRe)) {
+        const name = m[1]?.toLowerCase() ?? "";
+        if (UI_TEXT_ATTRS.has(name)) {
+          out.push(m[2] ?? m[3] ?? "");
+        }
+      }
+    },
+  });
   return out;
+}
+
+function extractScriptBlocks(html: string): string[] {
+  const scripts: string[] = [];
+  scanHtml(html, {
+    onRawElement: (rawBlock, tagName) => {
+      if (tagName === "script") {
+        scripts.push(rawBlock);
+      }
+    },
+  });
+  return scripts;
+}
+
+function hasHiddenThemeToggle(html: string): boolean {
+  let found = false;
+  scanHtml(html, {
+    onTag: (rawTag, tagName, isClosing) => {
+      if (
+        !isClosing &&
+        tagName === "button" &&
+        /\bdata-theme-toggle\b/i.test(rawTag) &&
+        /\bhidden\b/i.test(rawTag)
+      ) {
+        found = true;
+      }
+    },
+  });
+  return found;
 }
 
 function assertSwissOrthography(text: string, where: string): void {
@@ -227,11 +201,15 @@ export function verifyOnlineSiteOutput(outDir: string): void {
     }
 
     // AC-M9-217-3 (a), (c): root-only redirect script
-    const hasRedirect = html.includes("location.replace(");
-    if (page.expectRedirectScript && (!hasRedirect || !html.includes("kestic-lang"))) {
+    const scripts = extractScriptBlocks(html);
+    const hasRedirectScript = scripts.some(
+      (s) => s.includes("location.replace(") && s.includes("kestic-lang"),
+    );
+    const hasAnyRedirect = scripts.some((s) => s.includes("location.replace("));
+    if (page.expectRedirectScript && !hasRedirectScript) {
       throw new Error(`${page.rel}: missing root browser-language redirect script`);
     }
-    if (!page.expectRedirectScript && hasRedirect) {
+    if (!page.expectRedirectScript && hasAnyRedirect) {
       throw new Error(`${page.rel}: localized showcase page must not contain root redirect script`);
     }
 
@@ -241,13 +219,13 @@ export function verifyOnlineSiteOutput(outDir: string): void {
         throw new Error(`${page.rel}: missing static switcher marker ${linkMarker}`);
       }
     }
-    if (!html.includes("data-theme-toggle") || !html.includes(" hidden")) {
+    if (!hasHiddenThemeToggle(html)) {
       throw new Error(`${page.rel}: theme toggle must stay hidden without JavaScript`);
     }
     if (!html.includes("data-lightbox") || !html.includes(".png")) {
       throw new Error(`${page.rel}: lightbox thumbnails must link directly to PNG files without JS`);
     }
-    if (!html.includes("localStorage.setItem") || !html.includes("kestic-lang")) {
+    if (!scripts.some((s) => s.includes("localStorage.setItem") && s.includes("kestic-lang"))) {
       throw new Error(`${page.rel}: missing kestic-lang switcher persistence script`);
     }
     const htmlCloseIdx = html.toLowerCase().lastIndexOf("</html>");

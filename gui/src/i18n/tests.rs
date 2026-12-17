@@ -112,7 +112,7 @@ fn ac_m9_216_1_locale_variants_de_de_ch_de_li_and_de_at_fallback() {
         let quoted = i18n("Cannot safely restore to %1. Choose ‘Into a new folder’ instead.")
             .subs(&["/tmp"]);
         match lang.as_str() {
-            "de" | "de_AT" => {
+            "de" | "de_AT" | "fr:de_AT" => {
                 assert_eq!(size, "Größe", "{lang}: Size");
                 assert_eq!(percent, "25\u{a0}%", "{lang}: percent");
                 assert!(
@@ -120,12 +120,20 @@ fn ac_m9_216_1_locale_variants_de_de_ch_de_li_and_de_at_fallback() {
                     "{lang}: expected German quotes in {quoted:?}"
                 );
             }
-            "de_CH" | "de_LI" => {
+            "de_CH" | "de_LI" | "fr:de_LI" => {
                 assert_eq!(size, "Grösse", "{lang}: Size");
                 assert_eq!(percent, "25%", "{lang}: percent");
                 assert!(
                     quoted.contains("«In neuen Ordner»"),
                     "{lang}: expected Swiss guillemets in {quoted:?}"
+                );
+            }
+            "en" | "fr" | "C" | "en:de" => {
+                assert_eq!(size, "Size", "{lang}: Size");
+                assert_eq!(percent, "25%", "{lang}: percent");
+                assert!(
+                    quoted.contains("‘Into a new folder’"),
+                    "{lang}: expected English quotes in {quoted:?}"
                 );
             }
             other => panic!("unexpected child lang: {other}"),
@@ -138,7 +146,9 @@ fn ac_m9_216_1_locale_variants_de_de_ch_de_li_and_de_at_fallback() {
         .parent()
         .expect("KESTIC_DEV_LOCALE_DIR has parent data root");
     let exe = std::env::current_exe().expect("test binary");
-    for lang in ["de", "de_CH", "de_LI", "de_AT"] {
+    for lang in [
+        "de", "de_CH", "de_LI", "de_AT", "en", "fr", "C", "fr:de_AT", "fr:de_LI", "en:de",
+    ] {
         let output = std::process::Command::new(&exe)
             .args([
                 "--exact",

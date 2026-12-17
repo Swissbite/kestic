@@ -160,6 +160,10 @@ const ogImage = isOffline
           <meta property="og:title" content={pageTitle} />
           <meta property="og:description" content={displayDescription} />
           <meta property="og:type" content="website" />
+          <meta
+            property="og:locale"
+            content={locale === "en" ? "en_US" : locale === "de" ? "de_DE" : "de_CH"}
+          />
           <meta property="og:url" content={canonical} />
           <meta property="og:site_name" content="Kestic" />
           <meta property="og:image" content={ogImage} />

@@ -344,13 +344,13 @@ ColumnLayout {
             text: Texts.label("loading")
         }
 
-        Kirigami.InlineMessage {
+        LiteralMessage {
             objectName: form.namePrefix + "NoDriveMessage"
             Layout.fillWidth: true
             type: drivePicker.loadError !== "" ? Kirigami.MessageType.Error : Kirigami.MessageType.Information
             // Only once the daemon has answered: until then nobody knows whether a drive is there.
             visible: drivePicker.drives.length === 0 && drivePicker.pendingDrives === 0
-            text: drivePicker.loadError !== "" ? drivePicker.loadError : Texts.label("no_removable_drive")
+            plainText: drivePicker.loadError !== "" ? drivePicker.loadError : Texts.label("no_removable_drive")
             actions: [
                 Kirigami.Action {
                     icon.name: "view-refresh-symbolic"
@@ -1124,12 +1124,12 @@ ColumnLayout {
         onClicked: form.addAsNewRequested()
     }
 
-    Kirigami.InlineMessage {
+    LiteralMessage {
         objectName: form.namePrefix + "NoteBanner"
         Layout.fillWidth: true
         type: Kirigami.MessageType.Warning
         visible: form.draft.connectionVerified && form.draft.testNote !== ""
-        text: form.draft.testNote
+        plainText: form.draft.testNote
     }
 
     Controls.CheckBox {

@@ -775,32 +775,11 @@ Kirigami.ScrollablePage {
                                     Accessible.role: Accessible.ButtonMenu
                                     onClicked: rootWindow.popupMenuAt(cardMenu, cardMenuButton)
 
-                                    Controls.ToolTip {
+                                    WrappedToolTip {
                                         id: cardMenuTip
                                         visible: cardMenuButton.hovered && !cardMenu.visible
                                         delay: Kirigami.Units.toolTipDelay
                                         text: cardMenuButton.text
-                                        contentItem: Item {
-                                            implicitWidth: cardMenuTipLabel.width
-                                            implicitHeight: cardMenuTipLabel.implicitHeight
-
-                                            TextMetrics {
-                                                id: cardMenuTipMetrics
-                                                font: Kirigami.Theme.defaultFont
-                                                text: cardMenuTip.text
-                                            }
-
-                                            Controls.Label {
-                                                id: cardMenuTipLabel
-                                                width: Math.min(Kirigami.Units.gridUnit * 14, Math.ceil(Math.max(cardMenuTipMetrics.advanceWidth, cardMenuTipMetrics.boundingRect.width)))
-                                                text: cardMenuTip.text
-                                                textFormat: Text.PlainText
-                                                wrapMode: Text.Wrap
-                                                font: Kirigami.Theme.defaultFont
-                                                color: Kirigami.Theme.textColor
-                                                Kirigami.Theme.colorSet: cardMenuTip.Kirigami.Theme.colorSet
-                                            }
-                                        }
                                     }
 
                                     Controls.Menu {

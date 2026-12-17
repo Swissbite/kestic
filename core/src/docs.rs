@@ -11,9 +11,6 @@ use std::path::Path;
 /// Default installation directory of the bundled offline HTML handbook.
 pub const OFFLINE_DOCS_DIR: &str = "/usr/share/doc/kestic/html";
 
-/// Base URL of the online Kestic website.
-pub const ONLINE_SITE_BASE_URL: &str = "https://swissbite.github.io/kestic/";
-
 /// Base URL of the online English handbook on the Kestic website.
 pub const ONLINE_DOCS_BASE_URL: &str = "https://swissbite.github.io/kestic/docs/";
 
@@ -50,10 +47,13 @@ pub fn resolve_docs_locale<S: AsRef<str>>(ui_languages: &[S]) -> DocsLocale {
             .unwrap_or("")
             .to_ascii_lowercase()
             .replace('_', "-");
-        if base.is_empty() {
+        if base.is_empty() || !base.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
             continue;
         }
-        let parts: Vec<&str> = base.split('-').filter(|p| !p.is_empty()).collect();
+        let parts: Vec<&str> = base.split('-').collect();
+        if parts.iter().any(|p| p.is_empty()) {
+            continue;
+        }
         let Some(&primary) = parts.first() else {
             continue;
         };
@@ -81,7 +81,7 @@ fn online_docs_base_for_locale(locale: DocsLocale) -> &'static str {
 
 /// Resolves `target` against `offline_root` for `ui_languages`, preferring the matching localized
 /// offline HTML, falling back to English offline HTML, and otherwise returning the localized
-/// online URL under [`ONLINE_SITE_BASE_URL`].
+/// online URL under `https://swissbite.github.io/kestic/`.
 #[must_use]
 pub fn resolve_doc_url_for_languages<S: AsRef<str>>(
     target: DocTarget,
@@ -89,7 +89,7 @@ pub fn resolve_doc_url_for_languages<S: AsRef<str>>(
     ui_languages: &[S],
 ) -> String {
     let locale = resolve_docs_locale(ui_languages);
-    let page = target.page.trim_matches('/');
+    let page = sanitize_doc_page(target.page);
     let rel_html = if page.is_empty() {
         "index.html".to_string()
     } else {
@@ -98,12 +98,12 @@ pub fn resolve_doc_url_for_languages<S: AsRef<str>>(
 
     let localized_candidate = matches!(locale, DocsLocale::De | DocsLocale::DeCh)
         .then(|| offline_root.join("de").join(&rel_html))
-        .filter(|path| path.is_file());
+        .filter(|path| is_safe_offline_file(path, offline_root));
     let fallback_candidate = offline_root.join(&rel_html);
 
     let mut url = if let Some(candidate) = localized_candidate {
         encode_file_url(&candidate)
-    } else if fallback_candidate.is_file() {
+    } else if is_safe_offline_file(&fallback_candidate, offline_root) {
         encode_file_url(&fallback_candidate)
     } else {
         let base = online_docs_base_for_locale(locale);
@@ -116,9 +116,37 @@ pub fn resolve_doc_url_for_languages<S: AsRef<str>>(
 
     if let Some(anchor) = target.anchor.filter(|a| !a.is_empty()) {
         url.push('#');
-        url.push_str(anchor);
+        append_percent_encoded(&mut url, anchor.as_bytes(), false);
     }
     url
+}
+
+fn sanitize_doc_page(raw: &str) -> &str {
+    let trimmed = raw.trim_matches('/');
+    if trimmed.is_empty() {
+        return "";
+    }
+    let valid = trimmed.split('/').all(|seg| {
+        !seg.is_empty()
+            && seg != "."
+            && seg != ".."
+            && !seg.contains(['\\', '\0', '?', '#'])
+            && !seg.chars().any(char::is_whitespace)
+    });
+    if valid { trimmed } else { "" }
+}
+
+fn is_safe_offline_file(candidate: &Path, offline_root: &Path) -> bool {
+    if !candidate.is_file() {
+        return false;
+    }
+    let Ok(canon_root) = fs::canonicalize(offline_root) else {
+        return false;
+    };
+    let Ok(canon_file) = fs::canonicalize(candidate) else {
+        return false;
+    };
+    canon_file.starts_with(&canon_root)
 }
 
 /// A documentation target (relative page slug and optional fragment anchor).
@@ -130,29 +158,38 @@ pub struct DocTarget {
     pub anchor: Option<&'static str>,
 }
 
-fn encode_file_url(path: &Path) -> String {
-    let abs = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    let raw = abs.to_string_lossy();
-    let mut out = String::from("file://");
-    for byte in raw.as_bytes() {
-        match *byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'/' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(*byte as char)
+fn append_percent_encoded(out: &mut String, bytes: &[u8], allow_slash: bool) {
+    for &byte in bytes {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(byte as char)
             }
+            b'/' if allow_slash => out.push('/'),
             other => {
                 use std::fmt::Write as _;
                 let _ = write!(out, "%{other:02X}");
             }
         }
     }
+}
+
+fn encode_file_url(path: &Path) -> String {
+    let abs = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let mut out = String::from("file://");
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        append_percent_encoded(&mut out, abs.as_os_str().as_bytes(), true);
+    }
+    #[cfg(not(unix))]
+    {
+        append_percent_encoded(&mut out, abs.to_string_lossy().as_bytes(), true);
+    }
     out
 }
 
-/// Resolves `target` against `offline_root` in English, returning a `file://` URL when the
-/// target HTML file exists on disk and otherwise the corresponding online URL under
-/// [`ONLINE_DOCS_BASE_URL`].
-#[must_use]
-pub fn resolve_doc_url_with_root(target: DocTarget, offline_root: &Path) -> String {
+#[cfg(test)]
+fn resolve_doc_url_with_root(target: DocTarget, offline_root: &Path) -> String {
     resolve_doc_url_for_languages(target, offline_root, &[] as &[&str])
 }
 

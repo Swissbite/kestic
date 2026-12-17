@@ -196,13 +196,13 @@ EditorPage {
         width: parent.width
         spacing: Kirigami.Units.mediumSpacing
 
-        Kirigami.InlineMessage {
+        LiteralMessage {
             id: driveUnmountedInfoBanner
             objectName: "driveUnmountedInfoBanner"
             Layout.fillWidth: true
             type: Kirigami.MessageType.Information
             visible: page.initialData !== null && !page.dirty && page.initialData.sourceKind === "drive" && !page.initialData.available
-            text: page.initialData && page.initialData.availabilityReason !== ""
+            plainText: page.initialData && page.initialData.availabilityReason !== ""
                 ? page.initialData.availabilityReason
                 : i18n("The drive is not mounted; backups wait until it is mounted.")
         }

@@ -363,25 +363,29 @@ mod tests {
 
     const CHILD: &str = "KESTIC_TEST_FORMS_CHILD";
 
-    fn run_child(name: &str, lc_all: &str, lang: &str) {
+    fn run_child(name: &str, lc_all: Option<&str>, lang: &str) {
         let dev_locale_dir = std::path::PathBuf::from(env!("KESTIC_DEV_LOCALE_DIR"));
         let data_root = dev_locale_dir
             .parent()
             .expect("KESTIC_DEV_LOCALE_DIR has parent data root");
         let exe = std::env::current_exe().expect("test binary");
-        let output = std::process::Command::new(exe)
-            .args(["--exact", name, "--nocapture", "--test-threads=1"])
-            .env(CHILD, lc_all)
+        let child_tag = lc_all.map_or_else(|| format!("ki18n:{lang}"), str::to_owned);
+        let mut cmd = std::process::Command::new(exe);
+        cmd.args(["--exact", name, "--nocapture", "--test-threads=1"])
+            .env(CHILD, &child_tag)
             .env("XDG_DATA_DIRS", data_root)
-            .env("LC_ALL", lc_all)
             .env("LANG", "en_US.UTF-8")
             .env("LANGUAGE", lang)
-            .output()
-            .expect("child test");
+            .env_remove("LC_ALL")
+            .env_remove("LC_MESSAGES");
+        if let Some(lc) = lc_all {
+            cmd.env("LC_ALL", lc);
+        }
+        let output = cmd.output().expect("child test");
         let stdout = String::from_utf8_lossy(&output.stdout);
         assert!(
             output.status.success() && stdout.contains("1 passed"),
-            "child with {lc_all}/{lang} failed: {stdout}{}",
+            "child with {child_tag}/{lang} failed: {stdout}{}",
             String::from_utf8_lossy(&output.stderr)
         );
     }
@@ -390,9 +394,10 @@ mod tests {
     fn ac_632_prune_preview_formats_size_and_counts_by_locale() {
         let Some(locale) = std::env::var_os(CHILD) else {
             for (lc_all, lang) in [
-                ("en_US.UTF-8", "en"),
-                ("de_DE.UTF-8", "de"),
-                ("de_CH.UTF-8", "de_CH"),
+                (Some("en_US.UTF-8"), "en"),
+                (Some("de_DE.UTF-8"), "de"),
+                (Some("de_CH.UTF-8"), "de_CH"),
+                (None, "de"),
             ] {
                 run_child(
                     "backend::forms::tests::ac_632_prune_preview_formats_size_and_counts_by_locale",
@@ -434,6 +439,14 @@ mod tests {
                 assert!(text.contains("5'678"), "(b) de_CH keep_packs: {text}");
                 assert!(text.contains("1.4 MB"), "(b) de_CH freed size: {text}");
             }
+            "ki18n:de" => {
+                assert!(
+                    text.contains("Zu entfernende Datenblöcke:")
+                        && text.contains("Zu behaltende Datenblöcke:")
+                        && text.contains("Frei werdender Speicher:"),
+                    "(b) KI18n German labels: {text}"
+                );
+            }
             other => panic!("unexpected locale {other}"),
         }
 
@@ -457,11 +470,32 @@ mod tests {
             "(b) zero count and bytes: {zero_text}"
         );
 
+        let empty_text = super::prune_preview_text(Some(
+            kestic_core::maintenance::PrunePreviewSummary::default(),
+        ));
+        if locale == "en_US.UTF-8" {
+            assert_eq!(empty_text, "The preview reported no data to remove.");
+        } else if locale == "ki18n:de" {
+            assert!(
+                !empty_text.is_empty() && empty_text != "The preview reported no data to remove.",
+                "(b) empty summary must be localized in {locale}: {empty_text}"
+            );
+        }
+
         let failed_text = super::prune_preview_text(None);
-        assert!(
-            !failed_text.is_empty(),
-            "(b) None summary produces fallback message"
-        );
+        if locale == "en_US.UTF-8" {
+            assert_eq!(
+                failed_text,
+                "The preview could not read the repository. It may be unreachable or locked."
+            );
+        } else if locale == "ki18n:de" {
+            assert!(
+                !failed_text.is_empty()
+                    && failed_text
+                        != "The preview could not read the repository. It may be unreachable or locked.",
+                "(b) None summary must be localized in {locale}: {failed_text}"
+            );
+        }
 
         let overflow: kestic_core::maintenance::PrunePreviewSummary = serde_json::from_str(
             r#"{"delete_packs":4,"keep_packs":null,"freed_summary":"to delete: 4 blobs / 99999999999999999999999 TiB","transparent_command":""}"#,
@@ -469,8 +503,11 @@ mod tests {
         .expect("overflow summary");
         let overflow_text = super::prune_preview_text(Some(overflow));
         assert!(
-            !overflow_text.contains("TiB"),
-            "(b) overflowing unreadable size must not leak raw TiB: {overflow_text}"
+            overflow_text.contains(": 4")
+                && !overflow_text.contains("TiB")
+                && !overflow_text.contains("Space to free")
+                && !overflow_text.contains("Frei werdender Speicher"),
+            "(b) overflowing unreadable size must keep delete count and omit space line: {overflow_text}"
         );
     }
 }

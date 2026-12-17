@@ -44,6 +44,35 @@ function withTempOfflineSite(
   }
 }
 
+test("verifyOfflineHtmlDir rejects empty anchors, external scripts/stylesheets, and non-HTML assets", () => {
+  withTempOfflineSite(
+    (dir) => {
+      assert.throws(() => verifyOfflineHtmlDir(dir), /empty <a id=\.\.\.> anchor/);
+    },
+    (dir) => {
+      fs.writeFileSync(path.join(dir, "faq/index.html"), '<a id="empty"></a>', "utf8");
+    },
+  );
+
+  withTempOfflineSite(
+    (dir) => {
+      assert.throws(() => verifyOfflineHtmlDir(dir), /external <script src=\.\.\.>/);
+    },
+    (dir) => {
+      fs.writeFileSync(path.join(dir, "faq/index.html"), '<script src="app.js"></script>', "utf8");
+    },
+  );
+
+  withTempOfflineSite(
+    (dir) => {
+      assert.throws(() => verifyOfflineHtmlDir(dir), /Unexpected non-HTML asset/);
+    },
+    (dir) => {
+      fs.writeFileSync(path.join(dir, "stray.txt"), "stray", "utf8");
+    },
+  );
+});
+
 test("verifyOfflineHtmlDir accepts a valid self-contained 26-page en+de handbook", () => {
   withTempOfflineSite((dir) => {
     assert.doesNotThrow(() => verifyOfflineHtmlDir(dir));

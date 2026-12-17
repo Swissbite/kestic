@@ -676,31 +676,13 @@ Kirigami.ScrollablePage {
                             onTriggered: if (logRow.wantRawToolTip) rawLogTip.open()
                         }
 
-                        Controls.ToolTip {
+                        WrappedToolTip {
                             id: rawLogTip
                             objectName: "runLogRawToolTip"
-                            contentItem: Item {
-                                implicitWidth: Math.min(rawLogTipMetrics.advanceWidth, Kirigami.Units.gridUnit * 28)
-                                implicitHeight: rawLogTipLabel.implicitHeight
-
-                                TextMetrics {
-                                    id: rawLogTipMetrics
-                                    font: Kirigami.Theme.fixedWidthFont
-                                    text: logRow.rawLine
-                                }
-
-                                Controls.Label {
-                                    id: rawLogTipLabel
-                                    objectName: "runLogRawToolTipLabel"
-                                    width: parent.width
-                                    text: logRow.rawLine
-                                    textFormat: Text.PlainText
-                                    wrapMode: Text.Wrap
-                                    font: Kirigami.Theme.fixedWidthFont
-                                    color: Kirigami.Theme.textColor
-                                    Kirigami.Theme.colorSet: rawLogTip.Kirigami.Theme.colorSet
-                                }
-                            }
+                            labelObjectName: "runLogRawToolTipLabel"
+                            tipFont: Kirigami.Theme.fixedWidthFont
+                            maxTipWidth: Kirigami.Units.gridUnit * 28
+                            text: logRow.rawLine
                         }
 
                         FocusRing {
@@ -800,6 +782,8 @@ Kirigami.ScrollablePage {
                                 Controls.Label {
                                     objectName: "runCommandMeta"
                                     text: modelData.meta || ""
+                                    textFormat: Text.PlainText
+                                    wrapMode: Text.WordWrap
                                     opacity: 0.75
                                     Layout.fillWidth: true
                                 }
