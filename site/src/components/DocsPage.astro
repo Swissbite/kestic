@@ -9,6 +9,7 @@ import { render, type CollectionEntry } from "astro:content";
 import { collectDocOutline } from "../docs-markdown.ts";
 import { toSwissGermanDocsHtml, toSwissGermanText, type SiteLocale } from "../i18n/de-ch.ts";
 import { docSlugFromId, getDocsChrome } from "../i18n/docs-chrome.ts";
+import { localeHomeHref } from "../i18n/showcase.ts";
 import { compileDocsNavScript } from "../scripts/compile-docs-nav.ts";
 import "../styles/docs-fonts.css";
 import "../styles/docs.css";
@@ -104,7 +105,7 @@ const switcherLocales: readonly { readonly code: SiteLocale; readonly label: str
       ];
 
 const pageTitle = currentSlug === "" ? displayTitle : `${displayTitle} — ${chrome.handbookTitle}`;
-const homeHref = import.meta.env.BASE_URL;
+const homeHref = localeHomeHref(import.meta.env.BASE_URL, locale);
 const iconDataUri = loadIconDataUri();
 const docsNavScript = compileDocsNavScript();
 const canonical = isOffline ? null : new URL(Astro.url.pathname, Astro.site);
@@ -196,6 +197,7 @@ const ogImage = isOffline
                 class={item.code === locale ? "lang-link is-current" : "lang-link"}
                 hreflang={item.hreflang}
                 aria-current={item.code === locale ? "true" : undefined}
+                data-lang-choice={isOffline ? undefined : item.code}
               >{item.label}</a>
             ))
           }

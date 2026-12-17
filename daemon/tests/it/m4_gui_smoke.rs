@@ -619,8 +619,10 @@ fn ac_m4_05_1_4_11_15_restore_dialog() {
         |root| {
             for (layout, lang, dark) in [
                 ("wide", "en", false),
+                ("wide", "de", false),
                 ("narrow", "de", false),
                 ("wide", "en", true),
+                ("wide", "de", true),
             ] {
                 let tag = if dark {
                     format!("dark-{layout}-{lang}")
@@ -639,14 +641,14 @@ fn ac_m4_05_1_4_11_15_restore_dialog() {
                 } else {
                     "restore-dialog"
                 };
+                let overwrite_shot =
+                    format!("target/smoke-artifacts/m4-{shot}-{layout}-{lang}-overwrite.png");
                 let mut env = vec![("KESTIC_SMOKE_RELEASE_FILE", release.as_str())];
                 if dark {
                     env.push(DARK_ICON_THEME_ENV);
-                    remove_smoke_png(
-                        "target/smoke-artifacts/m4-restore-dialog-dark-wide-en-overwrite.png",
-                    );
+                    remove_smoke_png(&overwrite_shot);
                 }
-                if dark || (layout == "wide" && lang == "en") {
+                if dark || layout == "wide" {
                     run_m4_gui_smoke_env(
                         root,
                         "m4-restore-dialog",
@@ -659,11 +661,8 @@ fn ac_m4_05_1_4_11_15_restore_dialog() {
                     run_m4_gui_smoke_ephemeral_env(root, "m4-restore-dialog", layout, lang, &env);
                 }
                 set_dark_theme(&cfg_dir, false);
-                if dark {
-                    assert_smoke_png(
-                        "target/smoke-artifacts/m4-restore-dialog-dark-wide-en-overwrite.png",
-                        (1180, 740),
-                    );
+                if layout == "wide" {
+                    assert_smoke_png(&overwrite_shot, (1180, 740));
                 }
                 rig.daemon.stop();
             }

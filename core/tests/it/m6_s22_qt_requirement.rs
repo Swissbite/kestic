@@ -68,7 +68,8 @@ fn ac_m6_22_3_qt_requirement_same_everywhere() {
         .split("\n## ")
         .find(|s| s.starts_with("Native Pakete"))
         .expect("architecture.md §Native Pakete");
-    let site = read("site/src/pages/index.astro");
+    let en_site = read("site/src/i18n/en.ts");
+    let de_site = read("site/src/i18n/de.ts");
 
     // (a) NFR-01
     assert_eq!(qt_requirements(nfr_01), ["6.10"], "NFR-01: {nfr_01}");
@@ -78,19 +79,24 @@ fn ac_m6_22_3_qt_requirement_same_everywhere() {
         ["6.10"],
         "architecture.md §Native Pakete"
     );
-    // (a) site: every Qt version it names is the requirement «Qt 6.10 or newer»
-    let site_requirements = qt_requirements(&site);
-    assert!(
-        !site_requirements.is_empty(),
-        "the site names no Qt requirement"
-    );
-    assert_eq!(
-        qt_versions_mentioned(&site),
-        site_requirements,
-        "the site names a Qt version that is not the requirement"
-    );
-    assert!(
-        site_requirements.iter().all(|v| v == "6.10"),
-        "the site requires Qt {site_requirements:?}, not 6.10"
-    );
+    // (a) site: every Qt version named in EN and DE is the requirement «Qt 6.10 or newer» / «Qt ≥ 6.10»
+    for (label, site) in [
+        ("site/src/i18n/en.ts", en_site),
+        ("site/src/i18n/de.ts", de_site),
+    ] {
+        let site_requirements = qt_requirements(&site);
+        assert!(
+            !site_requirements.is_empty(),
+            "{label} names no Qt requirement"
+        );
+        assert_eq!(
+            qt_versions_mentioned(&site),
+            site_requirements,
+            "{label} names a Qt version that is not the requirement"
+        );
+        assert!(
+            site_requirements.iter().all(|v| v == "6.10"),
+            "{label} requires Qt {site_requirements:?}, not 6.10"
+        );
+    }
 }

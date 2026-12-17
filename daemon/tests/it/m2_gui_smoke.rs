@@ -298,7 +298,27 @@ fn m2_gui_smoke_retention_editor_preview_confirm_en_de_narrow() {
     }
     assert_retention_saved_and_intact("wide/en");
 
-    // 2. Reset config to RetentionPolicy::standard() and run Narrow / DE
+    // 2. Reset config to RetentionPolicy::standard() and run Wide / DE (light) —
+    // produces canonical `m2-retention-wide-de-command.png` (`site/src/screenshots.ts`)
+    save_config(&iso.config_path(), &initial_cfg).expect("reset config for wide/de");
+    remove_smoke_png("target/smoke-artifacts/m2-retention-wide-de-command.png");
+    {
+        let _daemon = fx.daemon("de");
+        ctx.run(
+            "m2-retention-editor-preview-confirm",
+            "wide",
+            "de",
+            "target/smoke-artifacts/m2-retention-wide-de.png",
+            &[],
+        );
+    }
+    assert_retention_saved_and_intact("wide/de");
+    assert_smoke_png(
+        "target/smoke-artifacts/m2-retention-wide-de-command.png",
+        (1180, 740),
+    );
+
+    // 3. Reset config to RetentionPolicy::standard() and run Narrow / DE
     save_config(&iso.config_path(), &initial_cfg).expect("reset config for narrow/de");
     {
         let _daemon = fx.daemon("de");
@@ -306,7 +326,7 @@ fn m2_gui_smoke_retention_editor_preview_confirm_en_de_narrow() {
     }
     assert_retention_saved_and_intact("narrow/de");
 
-    // 3. Reset config to RetentionPolicy::standard() and run Wide / EN (Breeze Dark) —
+    // 4. Reset config to RetentionPolicy::standard() and run Wide / EN (Breeze Dark) —
     // produces canonical `m2-retention-dark-wide-en-command.png` (`site/src/screenshots.ts`)
     save_config(&iso.config_path(), &initial_cfg).expect("reset config for dark wide/en");
     remove_smoke_png("target/smoke-artifacts/m2-retention-dark-wide-en-command.png");
@@ -344,6 +364,29 @@ fn m2_gui_smoke_retention_editor_preview_confirm_en_de_narrow() {
             .unwrap_or("")
             .contains("m2_gui_smoke_retention"),
         "AC-M7-509-2 (a) sibling test_name"
+    );
+
+    // 5. Reset config to RetentionPolicy::standard() and run Wide / DE (Breeze Dark) —
+    // produces canonical `m2-retention-dark-wide-de-command.png` (`site/src/screenshots.ts`)
+    save_config(&iso.config_path(), &initial_cfg).expect("reset config for dark wide/de");
+    remove_smoke_png("target/smoke-artifacts/m2-retention-dark-wide-de-command.png");
+    set_dark_theme(&iso.cfg, true);
+    {
+        let _daemon = fx.daemon("de");
+        ctx.run_with_env(
+            "m2-retention-editor-preview-confirm",
+            "wide",
+            "de",
+            "target/smoke-artifacts/m2-retention-dark-wide-de.png",
+            &[],
+            &[DARK_ICON_THEME_ENV],
+        );
+    }
+    set_dark_theme(&iso.cfg, false);
+    assert_retention_saved_and_intact("dark wide/de");
+    assert_smoke_png(
+        "target/smoke-artifacts/m2-retention-dark-wide-de-command.png",
+        (1180, 740),
     );
 }
 

@@ -110,9 +110,10 @@ fn run_onboarding_smoke_case(root: &Path, idx: usize, layout: &str, lang: &str, 
         ("KESTIC_SMOKE_FOLDER", repo_str.as_str()),
         ("KESTIC_SMOKE_NEW_PASSWORD", pw.as_str()),
     ];
+    let step5_shot = format!("target/smoke-artifacts/{shot}-{layout}-{lang}-step5.png");
     if dark {
         env.push(DARK_ICON_THEME_ENV);
-        remove_smoke_png("target/smoke-artifacts/m6-kit-s01-onboarding-dark-wide-en-step5.png");
+        remove_smoke_png(&step5_shot);
     }
     smoke_shot(
         &sub_root,
@@ -122,11 +123,8 @@ fn run_onboarding_smoke_case(root: &Path, idx: usize, layout: &str, lang: &str, 
         &env,
     );
     set_dark_theme(&xdg_cfg, false);
-    if dark {
-        assert_smoke_png(
-            "target/smoke-artifacts/m6-kit-s01-onboarding-dark-wide-en-step5.png",
-            (1180, 740),
-        );
+    if layout == "wide" {
+        assert_smoke_png(&step5_shot, (1180, 740));
     }
 
     let cfg = load_config(&rig.daemon.config_path).expect("config saved");
@@ -207,8 +205,10 @@ fn m6_s01_onboarding_gui_smoke() {
         |root| {
             for (idx, (layout, lang, dark)) in [
                 ("wide", "en", false),
+                ("wide", "de", false),
                 ("narrow", "de", false),
                 ("wide", "en", true),
+                ("wide", "de", true),
             ]
             .iter()
             .enumerate()

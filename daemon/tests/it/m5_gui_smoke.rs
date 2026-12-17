@@ -171,8 +171,9 @@ fn ac_m5_02_03_04_destination_wizard_types_and_forms() {
             let program_dir = programs.to_str().expect("utf-8 path");
             for (lang, dark, persistent) in [
                 ("en", false, true),
-                ("de", false, false),
+                ("de", false, true),
                 ("en", true, true),
+                ("de", true, true),
             ] {
                 let cfg_dir = IsolatedEnv::adopt(root).cfg;
                 set_dark_theme(&cfg_dir, dark);
@@ -181,6 +182,7 @@ fn ac_m5_02_03_04_destination_wizard_types_and_forms() {
                 } else {
                     "destination-types-check-again"
                 };
+                let artifact = smoke_artifact(shot, "wide", lang);
                 let mut env = vec![("KESTIC_SMOKE_PROGRAM_DIR", program_dir)];
                 if dark {
                     env.push(DARK_ICON_THEME_ENV);
@@ -191,7 +193,7 @@ fn ac_m5_02_03_04_destination_wizard_types_and_forms() {
                         "m5-destination-types-check-again",
                         "wide",
                         lang,
-                        &smoke_artifact(shot, "wide", lang),
+                        &artifact,
                         &env,
                     );
                 } else {
@@ -204,11 +206,8 @@ fn ac_m5_02_03_04_destination_wizard_types_and_forms() {
                     );
                 }
                 set_dark_theme(&cfg_dir, false);
-                if dark {
-                    assert_smoke_png(
-                        "target/smoke-artifacts/m5-destination-types-check-again-dark-wide-en.png",
-                        (1180, 740),
-                    );
+                if persistent {
+                    assert_smoke_png(&artifact, (1180, 740));
                 }
                 fs::remove_file(programs.join("rclone")).expect("the scenario wrote rclone");
             }

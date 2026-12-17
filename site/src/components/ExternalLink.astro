@@ -7,9 +7,12 @@
 
 import type { HTMLAttributes } from "astro/types";
 
-type Props = Omit<HTMLAttributes<"a">, "target" | "rel"> & { href: string };
+type Props = Omit<HTMLAttributes<"a">, "target" | "rel"> & {
+  href: string;
+  newTabLabel?: string;
+};
 
-const { href, ...rest } = Astro.props;
+const { href, newTabLabel = "opens in a new tab", ...rest } = Astro.props;
 ---
 
-<a href={href} target="_blank" rel="noopener" {...rest}><slot /><span aria-hidden="true">&nbsp;↗</span><span class="visually-hidden"> (opens in a new tab)</span></a>
+<a href={href} target="_blank" rel="noopener" {...rest}><slot /><span aria-hidden="true">&nbsp;↗</span><span class="visually-hidden"> ({newTabLabel})</span></a>
