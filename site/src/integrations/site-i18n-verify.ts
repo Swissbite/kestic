@@ -11,7 +11,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AstroIntegration } from "astro";
 import type { SiteLocale } from "../i18n/de-ch.ts";
-import { scanHtml } from "../i18n/html-scan.ts";
+import { findTagClose, scanHtml } from "../i18n/html-scan.ts";
 
 function readRequiredHtml(outDir: string, rel: string): string {
   const full = path.join(outDir, rel);
@@ -94,21 +94,112 @@ function extractScriptBlocks(html: string): string[] {
   return scripts;
 }
 
-function hasHiddenThemeToggle(html: string): boolean {
-  let found = false;
+function getHtmlAttributeValue(rawTag: string, attrName: string): string | null {
+  const wsIdx = rawTag.search(/\s/);
+  if (wsIdx === -1) {
+    return null;
+  }
+  const endIdx = rawTag.endsWith("/>") ? rawTag.length - 2 : rawTag.length - 1;
+  const attrSlice = rawTag.slice(wsIdx, endIdx);
+  const attrRe = /([a-zA-Z_:][\w:.-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+  for (const match of attrSlice.matchAll(attrRe)) {
+    if ((match[1] ?? "").toLowerCase() === attrName) {
+      return match[2] ?? match[3] ?? match[4] ?? "";
+    }
+  }
+  return null;
+}
+
+function hasHtmlAttribute(rawTag: string, attrName: string): boolean {
+  return getHtmlAttributeValue(rawTag, attrName) !== null;
+}
+
+function hasReducedMotionViewTransition(css: string): boolean {
+  const mediaStartRe = /@media[^{]*\(\s*prefers-reduced-motion\s*:\s*no-preference\s*\)[^{]*\{/gi;
+  for (const match of css.matchAll(mediaStartRe)) {
+    if (/\bnot\b/i.test(match[0])) {
+      continue;
+    }
+    const bodyStart = (match.index ?? 0) + match[0].length;
+    let depth = 1;
+    let cursor = bodyStart;
+    while (cursor < css.length && depth > 0) {
+      const ch = css[cursor];
+      if (ch === "{") {
+        depth += 1;
+      } else if (ch === "}") {
+        depth -= 1;
+      }
+      cursor += 1;
+    }
+    if (depth === 0) {
+      const body = css.slice(bodyStart, cursor - 1);
+      if (/@view-transition\s*\{[^}]*\bnavigation\s*:\s*auto\b[^}]*\}/i.test(body)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+export function verifyThemeToggleAndViewTransition(html: string, where: string): void {
+  let inHead = false;
+  let hasPrePaintJsMarker = false;
+  let foundToggle = false;
+  let toggleHasHiddenAttr = false;
+  let allStyles = "";
+
   scanHtml(html, {
     onTag: (rawTag, tagName, isClosing) => {
-      if (
-        !isClosing &&
-        tagName === "button" &&
-        /\bdata-theme-toggle\b/i.test(rawTag) &&
-        /\bhidden\b/i.test(rawTag)
-      ) {
-        found = true;
+      if (tagName === "head") {
+        inHead = !isClosing;
+      } else if (tagName === "body" && !isClosing) {
+        inHead = false;
+      }
+      if (!isClosing && tagName === "button" && hasHtmlAttribute(rawTag, "data-theme-toggle")) {
+        foundToggle = true;
+        if (hasHtmlAttribute(rawTag, "hidden")) {
+          toggleHasHiddenAttr = true;
+        }
+      }
+    },
+    onRawElement: (rawBlock, tagName) => {
+      if (tagName === "script" && inHead) {
+        const closeGt = findTagClose(rawBlock, 1);
+        const openTag = closeGt === -1 ? rawBlock : rawBlock.slice(0, closeGt + 1);
+        const scriptType = (getHtmlAttributeValue(openTag, "type") ?? "").trim().toLowerCase();
+        const isClassicScript =
+          scriptType === "" ||
+          scriptType === "text/javascript" ||
+          scriptType === "application/javascript";
+        if (
+          !hasHtmlAttribute(openTag, "src") &&
+          isClassicScript &&
+          /document\.documentElement\.classList\.add\(\s*["']js["']\s*\)/.test(rawBlock)
+        ) {
+          hasPrePaintJsMarker = true;
+        }
+      } else if (tagName === "style") {
+        allStyles += `${rawBlock}\n`;
       }
     },
   });
-  return found;
+
+  if (!hasPrePaintJsMarker) {
+    throw new Error(`${where}: missing pre-paint classList.add("js") inline script in <head>`);
+  }
+  if (!foundToggle) {
+    throw new Error(`${where}: missing [data-theme-toggle] button`);
+  }
+  if (toggleHasHiddenAttr) {
+    throw new Error(`${where}: [data-theme-toggle] must not carry the hidden attribute`);
+  }
+  if (!/html:not\(\.js\)\s+\.theme-toggle(?![\w-])[^{]*\{[^}]*\bdisplay\s*:\s*none\b/i.test(allStyles)) {
+    throw new Error(`${where}: missing unscoped html:not(.js) .theme-toggle { display: none } CSS rule`);
+  }
+  if (!hasReducedMotionViewTransition(allStyles)) {
+    throw new Error(`${where}: missing @view-transition { navigation: auto } inside prefers-reduced-motion: no-preference`);
+  }
 }
 
 function assertSwissOrthography(text: string, where: string): void {
@@ -219,9 +310,7 @@ export function verifyOnlineSiteOutput(outDir: string): void {
         throw new Error(`${page.rel}: missing static switcher marker ${linkMarker}`);
       }
     }
-    if (!hasHiddenThemeToggle(html)) {
-      throw new Error(`${page.rel}: theme toggle must stay hidden without JavaScript`);
-    }
+    verifyThemeToggleAndViewTransition(html, page.rel);
     if (!html.includes("data-lightbox") || !html.includes(".png")) {
       throw new Error(`${page.rel}: lightbox thumbnails must link directly to PNG files without JS`);
     }
@@ -282,6 +371,7 @@ export function verifyOnlineSiteOutput(outDir: string): void {
           throw new Error(`${rel}: article still links to /kestic/de/docs/ instead of /de-ch/docs/`);
         }
       }
+      verifyThemeToggleAndViewTransition(html, rel);
     }
   }
 }

@@ -10,6 +10,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AstroIntegration } from "astro";
 import { scanHtml, stripScriptsAndStyles } from "../i18n/html-scan.ts";
+import { verifyThemeToggleAndViewTransition } from "./site-i18n-verify.ts";
 
 const BASE_REQUIRED_OFFLINE_PAGES: readonly string[] = [
   "index.html",
@@ -220,12 +221,14 @@ export function verifyOfflineHtmlDir(outDirInput: string): void {
     }
   }
 
+  const rawByPage = new Map<string, string>();
   const strippedByPage = new Map<string, string>();
   const pageIds = new Map<string, Set<string>>();
 
   for (const rel of allFiles) {
     const rawHtml = fs.readFileSync(path.join(outDir, rel), "utf8");
     assertNoForbiddenMarkup(rawHtml, rel);
+    rawByPage.set(rel, rawHtml);
     const stripped = stripScriptsAndStyles(rawHtml);
     strippedByPage.set(rel, stripped);
     pageIds.set(rel, extractIds(stripped, rel));
@@ -233,6 +236,10 @@ export function verifyOfflineHtmlDir(outDirInput: string): void {
 
   for (const [rel, stripped] of strippedByPage) {
     verifyLinksInFile(rel, stripped, outDir, pageIds);
+  }
+
+  for (const [rel, rawHtml] of rawByPage) {
+    verifyThemeToggleAndViewTransition(rawHtml, rel);
   }
 }
 

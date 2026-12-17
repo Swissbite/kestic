@@ -14,13 +14,26 @@ function validPageHtml(opts: {
   redirectScript: boolean;
   componentText: string;
   extraAttr?: string;
+  prePaintInHead?: boolean;
+  prePaintInBody?: boolean;
+  buttonHidden?: boolean;
+  cssText?: string;
 }): string {
   const redirect = opts.redirectScript
     ? "<script>/* kestic-lang */ location.replace('/kestic/de/');</script>"
     : "";
+  const prePaintScript = '<script>document.documentElement.classList.add("js");</script>';
+  const headPrePaint = opts.prePaintInHead === false ? "" : prePaintScript;
+  const bodyPrePaint = opts.prePaintInBody === true ? prePaintScript : "";
+  const css =
+    opts.cssText ??
+    "html:not(.js) .theme-toggle{display:none}@media (prefers-reduced-motion: no-preference){@view-transition{navigation:auto}}";
+  const hiddenAttr = opts.buttonHidden === true ? "hidden" : "";
   return `<!doctype html>
 <html lang="${opts.htmlLang}">
 <head>
+  ${headPrePaint}
+  <style>${css}</style>
   <link rel="alternate" hreflang="en" href="https://swissbite.github.io/kestic/" />
   <link rel="alternate" hreflang="de" href="https://swissbite.github.io/kestic/de/" />
   <link rel="alternate" hreflang="de-CH" href="https://swissbite.github.io/kestic/de-ch/" />
@@ -28,15 +41,31 @@ function validPageHtml(opts: {
   ${redirect}
 </head>
 <body>
+  ${bodyPrePaint}
   <nav class="lang-switcher">
     <a href="/kestic/" data-lang-choice="en">EN</a>
     <a href="/kestic/de/" data-lang-choice="de">DE</a>
     <a href="/kestic/de-ch/" data-lang-choice="de-ch">DE-CH</a>
   </nav>
-  <button data-theme-toggle hidden ${opts.extraAttr ?? ""}>${opts.componentText}</button>
+  <button data-theme-toggle ${hiddenAttr} ${opts.extraAttr ?? ""}>${opts.componentText}</button>
   <a href="${opts.handbookHref}">Handbook</a>
   <a href="/kestic/screenshots/hero.png" data-lightbox>Shot</a>
   <script>localStorage.setItem("kestic-lang", "de");</script>
+</body>
+</html>`;
+}
+
+function validHandbookHtml(homeHref: string, bodyHtml: string): string {
+  return `<!doctype html>
+<html>
+<head>
+  <script>document.documentElement.classList.add("js");</script>
+  <style>html:not(.js) .theme-toggle{display:none}@media (prefers-reduced-motion: no-preference){@view-transition{navigation:auto}}</style>
+</head>
+<body>
+  <a href="${homeHref}">kestic</a>
+  <button data-theme-toggle aria-hidden="false">Theme</button>
+  <article>${bodyHtml}</article>
 </body>
 </html>`;
 }
@@ -83,11 +112,11 @@ function buildValidOnlineSite(root: string): void {
   ] as const) {
     writeFileSync(
       join(root, dir, "index.html"),
-      `<a href="${homeHref}">kestic</a><article><p>Inhalt</p></article>`,
+      validHandbookHtml(homeHref, "<p>Inhalt</p>"),
     );
     writeFileSync(
       join(root, dir, "faq", "index.html"),
-      `<a href="${homeHref}">kestic</a><article><p>FAQ</p></article>`,
+      validHandbookHtml(homeHref, "<p>FAQ</p>"),
     );
   }
 }
@@ -207,6 +236,116 @@ test("AC-M9-217-1 / AC-M9-217-3 / AC-M9-217-4: verifyOnlineSiteOutput validates 
       `<a href="/kestic/de-ch/">kestic</a><article><a href="/kestic/de/docs/faq/">FAQ</a></article>`,
     );
     assert.throws(() => verifyOnlineSiteOutput(temp), /links to \/kestic\/de\/docs\//);
+
+    // Theme toggle with aria-hidden on child / attribute without hidden attr stays valid.
+    buildValidOnlineSite(temp);
+    writeFileSync(
+      join(temp, "index.html"),
+      validPageHtml({
+        htmlLang: "en",
+        handbookHref: "/kestic/docs/",
+        redirectScript: true,
+        componentText: '<span aria-hidden="true">Theme:</span> Enlarge Full size On this page opens in a new tab',
+        extraAttr: 'aria-hidden="false"',
+      }),
+    );
+    verifyOnlineSiteOutput(temp);
+
+    // Missing classList.add("js") in <head> (even if placed in <body>) fails.
+    buildValidOnlineSite(temp);
+    writeFileSync(
+      join(temp, "de", "index.html"),
+      validPageHtml({
+        htmlLang: "de",
+        handbookHref: "/kestic/de/docs/",
+        redirectScript: false,
+        componentText: "Design: Vergrößern Originalgröße Auf dieser Seite öffnet in neuem Tab",
+        prePaintInHead: false,
+        prePaintInBody: true,
+      }),
+    );
+    assert.throws(() => verifyOnlineSiteOutput(temp), /missing pre-paint classList\.add\("js"\)/);
+
+    // hidden attribute on [data-theme-toggle] fails on showcase and handbook pages.
+    buildValidOnlineSite(temp);
+    writeFileSync(
+      join(temp, "index.html"),
+      validPageHtml({
+        htmlLang: "en",
+        handbookHref: "/kestic/docs/",
+        redirectScript: true,
+        componentText: "Theme: Enlarge Full size On this page opens in a new tab",
+        buttonHidden: true,
+      }),
+    );
+    assert.throws(() => verifyOnlineSiteOutput(temp), /must not carry the hidden attribute/);
+
+    buildValidOnlineSite(temp);
+    writeFileSync(
+      join(temp, "docs", "faq", "index.html"),
+      validHandbookHtml("/kestic/", "<p>FAQ</p>").replace("data-theme-toggle", "data-theme-toggle hidden"),
+    );
+    assert.throws(() => verifyOnlineSiteOutput(temp), /docs\/faq\/index\.html:.*must not carry the hidden attribute/);
+
+    // Astro-scoped html:not(.js)[data-astro-cid-...] .theme-toggle breaks the no-JS rule and must fail.
+    buildValidOnlineSite(temp);
+    writeFileSync(
+      join(temp, "index.html"),
+      validPageHtml({
+        htmlLang: "en",
+        handbookHref: "/kestic/docs/",
+        redirectScript: true,
+        componentText: "Theme: Enlarge Full size On this page opens in a new tab",
+        cssText:
+          "html:not(.js)[data-astro-cid-abc123] .theme-toggle{display:none}@media (prefers-reduced-motion: no-preference){@view-transition{navigation:auto}}",
+      }),
+    );
+    assert.throws(() => verifyOnlineSiteOutput(temp), /missing unscoped html:not\(\.js\) \.theme-toggle/);
+
+    // Unguarded @view-transition outside prefers-reduced-motion: no-preference must fail.
+    buildValidOnlineSite(temp);
+    writeFileSync(
+      join(temp, "index.html"),
+      validPageHtml({
+        htmlLang: "en",
+        handbookHref: "/kestic/docs/",
+        redirectScript: true,
+        componentText: "Theme: Enlarge Full size On this page opens in a new tab",
+        cssText: "html:not(.js) .theme-toggle{display:none}@view-transition{navigation:auto}",
+      }),
+    );
+    assert.throws(() => verifyOnlineSiteOutput(temp), /missing @view-transition/);
+
+    // Module script in <head> is deferred and must not count as a pre-paint js marker.
+    buildValidOnlineSite(temp);
+    writeFileSync(
+      join(temp, "index.html"),
+      validPageHtml({
+        htmlLang: "en",
+        handbookHref: "/kestic/docs/",
+        redirectScript: true,
+        componentText: "Theme: Enlarge Full size On this page opens in a new tab",
+      }).replace(
+        '<script>document.documentElement.classList.add("js");</script>',
+        '<script type="module">document.documentElement.classList.add("js");</script>',
+      ),
+    );
+    assert.throws(() => verifyOnlineSiteOutput(temp), /missing pre-paint classList\.add\("js"\)/);
+
+    // Negated @media not (prefers-reduced-motion: no-preference) must fail.
+    buildValidOnlineSite(temp);
+    writeFileSync(
+      join(temp, "index.html"),
+      validPageHtml({
+        htmlLang: "en",
+        handbookHref: "/kestic/docs/",
+        redirectScript: true,
+        componentText: "Theme: Enlarge Full size On this page opens in a new tab",
+        cssText:
+          "html:not(.js) .theme-toggle{display:none}@media not (prefers-reduced-motion: no-preference){@view-transition{navigation:auto}}",
+      }),
+    );
+    assert.throws(() => verifyOnlineSiteOutput(temp), /missing @view-transition/);
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }

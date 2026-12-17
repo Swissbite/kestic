@@ -21,7 +21,6 @@ const { labels } = Astro.props;
   class="theme-toggle mono"
   aria-label={`${labels.prefix}: ${labels.auto}. ${labels.toLight}`}
   title={labels.toLight}
-  hidden
   data-theme-toggle
   data-theme-prefix={labels.prefix}
   data-label-auto={labels.auto}
@@ -95,7 +94,6 @@ const { labels } = Astro.props;
       button.title = action;
     };
     render();
-    button.hidden = false;
     button.addEventListener("click", () => {
       current = order[(order.indexOf(current) + 1) % order.length] ?? "auto";
       apply(current);
@@ -118,7 +116,7 @@ const { labels } = Astro.props;
     font-size: 13px;
     cursor: pointer;
   }
-  .theme-toggle[hidden] {
+  :global(html:not(.js)) .theme-toggle {
     display: none;
   }
   .theme-toggle:hover {
