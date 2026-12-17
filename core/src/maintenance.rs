@@ -77,12 +77,7 @@ impl PrunePreviewSummary {
     pub fn freed_size(&self) -> Option<String> {
         let line = self.freed_summary.as_deref()?;
         line.char_indices()
-            .filter(|(start, c)| {
-                c.is_ascii_digit()
-                    && !line[..*start]
-                        .trim_end_matches(|p: char| p.is_ascii_digit() || p == '.')
-                        .ends_with('-')
-            })
+            .filter(|(start, c)| c.is_ascii_digit() && valid_size_start(&line[..*start]))
             .find_map(|(start, _)| size_at(&line[start..]))
             .map(str::to_string)
     }
@@ -91,6 +86,25 @@ impl PrunePreviewSummary {
     pub fn freed_bytes(&self) -> Option<u64> {
         parse_restic_size(&self.freed_size()?)
     }
+}
+
+/// Rejects mid-token starts such as `-5`, `.5`, `1,000`, or `1e5`, while allowing `v1.2.3`.
+fn valid_size_start(prefix: &str) -> bool {
+    let before_num = prefix.trim_end_matches(|p: char| p.is_ascii_digit() || p == '.');
+    if before_num.ends_with('-') || before_num.ends_with(',') {
+        return false;
+    }
+    if let Some(before_dot) = prefix.strip_suffix('.')
+        && !before_dot.ends_with(|c: char| c.is_ascii_digit())
+    {
+        return false;
+    }
+    if let Some(before_exp) = before_num.strip_suffix(['e', 'E'])
+        && before_exp.ends_with(|c: char| c.is_ascii_digit())
+    {
+        return false;
+    }
+    true
 }
 
 /// The size at the start of `text`: digits, an optional fraction, at most one blank, and `B`,
@@ -351,9 +365,13 @@ fn parse_restic_size(text: &str) -> Option<u64> {
         "TiB" => 40,
         _ => return None,
     };
-    let (int, frac) = number.split_once('.').unwrap_or((number, ""));
+    let (int, frac) = match number.split_once('.') {
+        Some((_, "")) => return None,
+        Some((i, f)) => (i, &f[..f.len().min(9)]),
+        None => (number, ""),
+    };
     let digits_only = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
-    if int.is_empty() || frac.len() > 9 || !digits_only(int) || !digits_only(frac) {
+    if int.is_empty() || !digits_only(int) || !digits_only(frac) {
         return None;
     }
     let mantissa: u128 = format!("{int}{frac}").parse().ok()?;

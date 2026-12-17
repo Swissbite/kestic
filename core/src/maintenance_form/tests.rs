@@ -178,6 +178,31 @@ fn ac_632_freed_bytes_parses_restic_sizes() {
         None,
         "(a) reject negative fractional size"
     );
+    assert_eq!(
+        bytes("to delete: 12 packs (.5 MiB)"),
+        None,
+        "(a) reject leading-dot size"
+    );
+    assert_eq!(
+        bytes("unused size: 1,000 GiB"),
+        None,
+        "(a) reject comma-grouped size"
+    );
+    assert_eq!(
+        bytes("to delete: 12 packs (1,234.5 MiB)"),
+        None,
+        "(a) reject comma-grouped fractional size"
+    );
+    assert_eq!(
+        bytes("will remove 1e5 MiB"),
+        None,
+        "(a) reject scientific-notation size"
+    );
+    assert_eq!(
+        bytes("to delete: 12 packs (1.2345678901 MiB)"),
+        Some(1_294_538),
+        "(a) truncate >9 fractional digits instead of failing"
+    );
     assert_eq!(bytes("to delete: 3 packs"), None, "(a) no size");
     assert_eq!(
         PrunePreviewSummary::default().freed_bytes(),
