@@ -1,14 +1,19 @@
 // SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Flattens Astro's `dist-offline/docs/*` and `dist-offline/de/docs/*` output into
-// `dist-offline/` and `dist-offline/de/` and validates that the resulting offline handbook is
-// 100% self-contained for `file://` browsing.
+// Flattens Astro's `dist-offline/docs/*`, `dist-offline/de/docs/*`, and `dist-offline/de-ch/docs/*`
+// output into `dist-offline/`, `dist-offline/de/`, and `dist-offline/de-ch/` and validates that the
+// resulting offline handbook is 100% self-contained for `file://` browsing.
 
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AstroIntegration } from "astro";
+import {
+  assertSwissOrthography,
+  extractUiTextAttributes,
+  extractVisibleProse,
+} from "../i18n/de-ch.ts";
 import { scanHtml, stripScriptsAndStyles } from "../i18n/html-scan.ts";
 
 const BASE_REQUIRED_OFFLINE_PAGES: readonly string[] = [
@@ -30,6 +35,7 @@ const BASE_REQUIRED_OFFLINE_PAGES: readonly string[] = [
 export const REQUIRED_OFFLINE_PAGES: readonly string[] = [
   ...BASE_REQUIRED_OFFLINE_PAGES,
   ...BASE_REQUIRED_OFFLINE_PAGES.map((page) => `de/${page}`),
+  ...BASE_REQUIRED_OFFLINE_PAGES.map((page) => `de-ch/${page}`),
 ];
 
 function collectFiles(root: string, dir: string, out: string[]): void {
@@ -62,6 +68,25 @@ function extractIds(htmlWithoutScripts: string, relPath: string): Set<string> {
     }
     ids.add(id);
   }
+  return ids;
+}
+
+function extractH2Ids(strippedHtml: string): Set<string> {
+  const ids = new Set<string>();
+  const idAttrRe = /(?:^|\s)id\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i;
+  scanHtml(strippedHtml, {
+    rawInlineTags: new Set(["code", "pre"]),
+    onTag: (rawTag, tagName, isClosing, inRawInline) => {
+      if (inRawInline || isClosing || tagName !== "h2") {
+        return;
+      }
+      const match = rawTag.match(idAttrRe);
+      const id = match?.[1] ?? match?.[2] ?? match?.[3] ?? "";
+      if (id !== "") {
+        ids.add(id);
+      }
+    },
+  });
   return ids;
 }
 
@@ -222,17 +247,45 @@ export function verifyOfflineHtmlDir(outDirInput: string): void {
 
   const strippedByPage = new Map<string, string>();
   const pageIds = new Map<string, Set<string>>();
+  const h2IdsByPage = new Map<string, Set<string>>();
 
   for (const rel of allFiles) {
     const rawHtml = fs.readFileSync(path.join(outDir, rel), "utf8");
+    const expectedLang = rel.startsWith("de-ch/")
+      ? "de-CH"
+      : rel.startsWith("de/")
+        ? "de"
+        : "en";
+    if (!rawHtml.includes(`<html lang="${expectedLang}">`)) {
+      throw new Error(`${rel}: offline HTML must declare <html lang="${expectedLang}">`);
+    }
     assertNoForbiddenMarkup(rawHtml, rel);
     const stripped = stripScriptsAndStyles(rawHtml);
     strippedByPage.set(rel, stripped);
     pageIds.set(rel, extractIds(stripped, rel));
+    h2IdsByPage.set(rel, extractH2Ids(stripped));
+    if (rel.startsWith("de-ch/")) {
+      assertSwissOrthography(extractVisibleProse(rawHtml), `${rel} prose`);
+      assertSwissOrthography(extractUiTextAttributes(rawHtml).join("\n"), `${rel} attributes`);
+    }
   }
 
   for (const [rel, stripped] of strippedByPage) {
     verifyLinksInFile(rel, stripped, outDir, pageIds);
+  }
+
+  for (const rel of allFiles) {
+    if (!rel.startsWith("de-ch/")) {
+      continue;
+    }
+    const deRel = `de/${rel.slice("de-ch/".length)}`;
+    const deH2 = h2IdsByPage.get(deRel) ?? new Set<string>();
+    const deChH2 = h2IdsByPage.get(rel) ?? new Set<string>();
+    for (const id of deH2) {
+      if (!deChH2.has(id)) {
+        throw new Error(`${rel}: missing <h2 id="${id}"> anchor present in ${deRel}`);
+      }
+    }
   }
 }
 
@@ -269,14 +322,15 @@ export default function docsOffline(): AstroIntegration {
         const outDir = path.resolve(fileURLToPath(dir));
         const docsDir = path.join(outDir, "docs");
         const deDocsDir = path.join(outDir, "de", "docs");
+        const deChDocsDir = path.join(outDir, "de-ch", "docs");
         if (!fs.existsSync(docsDir)) {
           throw new Error(`Offline build did not emit English handbook pages under ${docsDir}`);
         }
         if (!fs.existsSync(deDocsDir)) {
           throw new Error(`Offline build did not emit German handbook pages under ${deDocsDir}`);
         }
-        if (fs.existsSync(path.join(outDir, "de-ch"))) {
-          throw new Error(`Offline build must not emit de-ch pages under ${outDir}`);
+        if (!fs.existsSync(deChDocsDir)) {
+          throw new Error(`Offline build did not emit Swiss German handbook pages under ${deChDocsDir}`);
         }
         const stagingName = `.__docs_tmp_${process.pid}`;
         const staging = path.join(outDir, stagingName);
@@ -284,6 +338,7 @@ export default function docsOffline(): AstroIntegration {
         try {
           fs.renameSync(docsDir, staging);
           fs.renameSync(deDocsDir, path.join(staging, "de"));
+          fs.renameSync(deChDocsDir, path.join(staging, "de-ch"));
           for (const entry of fs.readdirSync(outDir)) {
             if (entry !== stagingName) {
               fs.rmSync(path.join(outDir, entry), { recursive: true, force: true });

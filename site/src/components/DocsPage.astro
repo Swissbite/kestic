@@ -70,9 +70,9 @@ function docHref(slug: string, targetLocale: SiteLocale = locale): string {
       return slug === "" ? `${prefix}index.html` : `${prefix}${slug}/index.html`;
     }
     const totalDepth =
-      (locale === "de" ? 1 : 0) + (currentSlug === "" ? 0 : currentSlug.split("/").length);
+      (locale === "en" ? 0 : 1) + (currentSlug === "" ? 0 : currentSlug.split("/").length);
     const prefix = "../".repeat(totalDepth);
-    const localeSeg = targetLocale === "de" ? "de/" : "";
+    const localeSeg = targetLocale === "en" ? "" : `${targetLocale}/`;
     return slug === ""
       ? `${prefix}${localeSeg}index.html`
       : `${prefix}${localeSeg}${slug}/index.html`;
@@ -96,16 +96,11 @@ const sectionGroups: readonly {
 ];
 
 const switcherLocales: readonly { readonly code: SiteLocale; readonly label: string; readonly hreflang: string }[] =
-  isOffline
-    ? [
-        { code: "en", label: "EN", hreflang: "en" },
-        { code: "de", label: "DE", hreflang: "de" },
-      ]
-    : [
-        { code: "en", label: "EN", hreflang: "en" },
-        { code: "de", label: "DE", hreflang: "de" },
-        { code: "de-ch", label: "DE-CH", hreflang: "de-CH" },
-      ];
+  [
+    { code: "en", label: "EN", hreflang: "en" },
+    { code: "de", label: "DE", hreflang: "de" },
+    { code: "de-ch", label: "DE-CH", hreflang: "de-CH" },
+  ];
 
 const pageTitle = currentSlug === "" ? displayTitle : `${displayTitle} — ${chrome.handbookTitle}`;
 const homeHref = localeHomeHref(import.meta.env.BASE_URL, locale);

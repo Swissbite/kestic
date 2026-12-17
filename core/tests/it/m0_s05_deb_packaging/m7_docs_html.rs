@@ -130,10 +130,8 @@ fn ac_m6_13_1_offline_html_bundled_in_deb() {
 
     let html_root = unpacked_deb_root().join("usr/share/doc/kestic/html");
     assert!(
-        !html_root.join("docs.css").exists()
-            && !html_root.join("_astro").exists()
-            && !html_root.join("de-ch").exists(),
-        "unpacked html root must not contain docs.css, _astro/, or de-ch/"
+        !html_root.join("docs.css").exists() && !html_root.join("_astro").exists(),
+        "unpacked html root must not contain docs.css or _astro/"
     );
 
     let expected_pages = expected_html_pages_from_docs_md();
@@ -148,7 +146,9 @@ fn ac_m6_13_1_offline_html_bundled_in_deb() {
             p.display()
         );
         let raw = fs::read_to_string(&p).unwrap_or_else(|e| panic!("read {rel}: {e}"));
-        let expected_lang_attr = if rel.starts_with("de/") {
+        let expected_lang_attr = if rel.starts_with("de-ch/") {
+            "<html lang=\"de-CH\">"
+        } else if rel.starts_with("de/") {
             "<html lang=\"de\">"
         } else {
             "<html lang=\"en\">"
@@ -280,20 +280,23 @@ fn expected_html_pages_from_docs_md() -> BTreeSet<String> {
         } else {
             format!("{no_ext}/index.html")
         };
+        if let Some(de_suffix) = html_rel.strip_prefix("de/") {
+            expected.insert(format!("de-ch/{de_suffix}"));
+        }
         expected.insert(html_rel);
     }
     expected
 }
 
-/// AC-M6-13-1 (a) & AC-M9-389-3 (a): every `.md` page under `site/src/content/docs/` maps 1:1 to
-/// the unpacked `.deb` `/usr/share/doc/kestic/html/` tree, and `gui/Cargo.toml` packages them
-/// via the `target/release/docs-html/**/*.html` glob.
+/// AC-M6-13-1 (a) & AC-M9-389-3 (a): every `.md` page under `site/src/content/docs/` (plus the
+/// build-derived `de-ch` pages) maps 1:1 to the unpacked `.deb` `/usr/share/doc/kestic/html/`
+/// tree, and `gui/Cargo.toml` packages them via the `target/release/docs-html/**/*.html` glob.
 #[test]
 fn ac_m6_13_1_deb_assets_and_html_match_all_docs_markdown() {
     let expected = expected_html_pages_from_docs_md();
     assert!(
-        expected.len() >= 26,
-        "expected at least 26 en+de handbook Markdown pages, got {expected:?}"
+        expected.len() >= 39,
+        "expected at least 39 en+de+de-ch offline handbook pages, got {expected:?}"
     );
 
     let html_root = unpacked_deb_root().join("usr/share/doc/kestic/html");
@@ -596,7 +599,7 @@ fn issue_562_privacy_no_telemetry_and_handbook_hygiene() {
 
 /// AC-M9-389-1 & AC-M9-389-3: all 13 German handbook chapters are bundled under
 /// `/usr/share/doc/kestic/html/de/` in standard German (`ß`), with all 21 explicit `<h2 id=…>`
-/// anchors preserved identically, localized chrome, and zero `de-ch` offline directory.
+/// anchors preserved identically and localized chrome.
 #[test]
 fn ac_m9_389_1_and_3_german_handbook_in_deb() {
     for (rel, expected_heading) in [
@@ -741,5 +744,142 @@ fn ac_m9_389_1_and_3_german_handbook_in_deb() {
             && !de_cert.contains("<ol start=")
             && de_cert.contains("kein eigenes Feld für CA-Zertifikate oder Client-Zertifikate"),
         "de/guides/custom-certificate/index.html missing required certificate guide content"
+    );
+}
+
+fn strip_non_prose_blocks(html: &str) -> String {
+    let no_script = strip_tag_block(html, "<script", "</script>");
+    let no_style = strip_tag_block(&no_script, "<style", "</style>");
+    let no_pre = strip_tag_block(&no_style, "<pre", "</pre>");
+    strip_tag_block(&no_pre, "<code", "</code>")
+}
+
+/// AC-M9-389-3 (b) & #651: all 13 Swiss German handbook chapters are bundled under
+/// `/usr/share/doc/kestic/html/de-ch/` with Swiss German orthography (`ss`, `«…»`), all 21
+/// shared explicit `<h2 id=…>` anchors intact, and working `EN | DE | DE-CH` switcher links.
+#[test]
+fn ac_m9_389_3_swiss_german_handbook_in_deb() {
+    let de_ch_pages = [
+        ("index.html", "<h1>Kestic-Handbuch</h1>"),
+        ("explanation/concepts/index.html", "<h1>Grundbegriffe</h1>"),
+        (
+            "guides/first-backup/index.html",
+            "<h1>Erstes Backup anlegen</h1>",
+        ),
+        (
+            "guides/restore-files/index.html",
+            "<h1>Dateien wiederherstellen</h1>",
+        ),
+        (
+            "guides/new-computer/index.html",
+            "<h1>Auf neuen Computer umziehen",
+        ),
+        ("guides/destinations/index.html", "<h1>Ziele</h1>"),
+        (
+            "guides/exclude-rules/index.html",
+            "<h1>Ausschluss-Regeln</h1>",
+        ),
+        (
+            "guides/schedule-and-retention/index.html",
+            "<h1>Zeitplan und Aufbewahrung</h1>",
+        ),
+        (
+            "guides/delete-snapshots/index.html",
+            "<h1>Snapshots löschen</h1>",
+        ),
+        (
+            "guides/custom-certificate/index.html",
+            "<h1>Eigener Server mit eigenem Zertifikat</h1>",
+        ),
+        ("troubleshooting/index.html", "<h1>Fehlerbehebung</h1>"),
+        (
+            "reference/known-limitations/index.html",
+            "<h1>Bekannte Einschränkungen</h1>",
+        ),
+        ("faq/index.html", "<h1>Häufige Fragen</h1>"),
+    ];
+    for (suffix, expected_heading) in de_ch_pages {
+        let de_rel = format!("de/{suffix}");
+        let ch_rel = format!("de-ch/{suffix}");
+        let de_html = read_deb_html(&de_rel);
+        let ch_html = read_deb_html(&ch_rel);
+        assert!(
+            ch_html.contains("<html lang=\"de-CH\">") && ch_html.contains(expected_heading),
+            "{ch_rel} missing lang=\"de-CH\" or heading {expected_heading}"
+        );
+        let ch_prose = strip_non_prose_blocks(&ch_html);
+        assert!(
+            !ch_prose.contains('ß') && !ch_prose.contains('„') && !ch_prose.contains('“'),
+            "{ch_rel} must use Swiss German orthography without ß or „/“ in prose"
+        );
+        let de_ids: BTreeSet<String> = collect_html_ids(&strip_non_prose_blocks(&de_html))
+            .into_iter()
+            .collect();
+        let ch_ids: BTreeSet<String> = collect_html_ids(&ch_prose).into_iter().collect();
+        assert_eq!(
+            ch_ids, de_ids,
+            "{ch_rel} must preserve all HTML IDs identically to {de_rel}"
+        );
+    }
+
+    let ch_ts = read_deb_html("de-ch/troubleshooting/index.html");
+    for kind in ErrorKind::ALL {
+        let marker = format!("id=\"{}\"", kind.as_str());
+        assert!(
+            ch_ts.contains(&marker),
+            "de-ch/troubleshooting/index.html missing anchor {marker}"
+        );
+    }
+    for explicit in [
+        "id=\"diagnosing-unexpected-behavior\"",
+        "id=\"reporting-a-bug\"",
+        "id=\"common-real-world-issues\"",
+    ] {
+        assert!(
+            ch_ts.contains(explicit),
+            "de-ch/troubleshooting/index.html missing explicit anchor {explicit}"
+        );
+    }
+    assert!(
+        ch_ts.contains("schliessen")
+            && ch_ts.contains("Wiederherstellen nach <code>&lt;path&gt;</code> ist nicht sicher möglich. Stattdessen «In neuen Ordner» wählen.")
+            && !ch_ts.contains("schließen"),
+        "de-ch/troubleshooting/index.html must contain Swiss German text"
+    );
+
+    let ch_new_pc = read_deb_html("de-ch/guides/new-computer/index.html");
+    for explicit in [
+        "id=\"adopt-backups-on-a-new-computer\"",
+        "id=\"terminal-use-alongside-kestic\"",
+        "id=\"emergency-access-without-kestic\"",
+    ] {
+        assert!(
+            ch_new_pc.contains(explicit),
+            "de-ch/guides/new-computer/index.html missing anchor {explicit}"
+        );
+    }
+
+    let en_index = read_deb_html("index.html");
+    let de_index = read_deb_html("de/index.html");
+    let ch_index = read_deb_html("de-ch/index.html");
+    assert!(
+        en_index.contains("href=\"de/index.html\"")
+            && en_index.contains("href=\"de-ch/index.html\"")
+            && en_index.contains("DE-CH")
+            && de_index.contains("href=\"../index.html\"")
+            && de_index.contains("href=\"../de-ch/index.html\"")
+            && ch_index.contains("href=\"../index.html\"")
+            && ch_index.contains("href=\"../de/index.html\""),
+        "offline EN/DE/DE-CH index pages must link across all three locales"
+    );
+
+    let ch_dest = read_deb_html("de-ch/guides/destinations/index.html");
+    assert!(
+        ch_dest.contains("href=\"../../../guides/destinations/index.html\"")
+            && ch_dest.contains("href=\"../../../de/guides/destinations/index.html\"")
+            && ch_dest.contains(
+                "href=\"../../reference/known-limitations/index.html#append-only-destinations\""
+            ),
+        "de-ch/guides/destinations/index.html must have working relative EN/DE switcher and known-limitations links"
     );
 }
