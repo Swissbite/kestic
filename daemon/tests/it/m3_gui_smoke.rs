@@ -180,7 +180,7 @@ fn status_rows_env(root: &Path) -> (M3Rig, StdFakes) {
 ///   `m3-overview-status-wide-en.png` (`packaging/screenshots.tsv`).
 /// - AC-M1-13-8 (b): main menu is identical over a configured overview.
 /// - AC-M6-13-3: Handbook menu and F1 open offline HTML, web fallback, or copy-URL dialog.
-/// - AC-M9-389-4: `de` and `de_CH` resolve offline `de/` HTML and localized online fallbacks.
+/// - AC-M9-389-4: `de` resolves offline `de/`, `de_CH` resolves offline `de-ch/`, and localized online fallbacks.
 #[test]
 fn m3_08_3_and_m1_13_8_and_m6_13_3_configured_overview_menu_and_handbook() {
     run_isolated_test(
@@ -204,7 +204,7 @@ fn m3_08_3_and_m1_13_8_and_m6_13_3_configured_overview_menu_and_handbook() {
             }
 
             let offline_dir = root.join("offline-docs");
-            for prefix in ["", "de/"] {
+            for prefix in ["", "de/", "de-ch/"] {
                 fs::create_dir_all(offline_dir.join(format!("{prefix}troubleshooting")))
                     .expect("mkdir troubleshooting");
                 fs::create_dir_all(offline_dir.join(format!("{prefix}guides/custom-certificate")))
@@ -230,7 +230,7 @@ fn m3_08_3_and_m1_13_8_and_m6_13_3_configured_overview_menu_and_handbook() {
             for (lang, expected_offline_url) in [
                 ("en", format!("file://{offline_str}/index.html")),
                 ("de", format!("file://{offline_str}/de/index.html")),
-                ("de_CH", format!("file://{offline_str}/de/index.html")),
+                ("de_CH", format!("file://{offline_str}/de-ch/index.html")),
             ] {
                 let log_offline = root.join(format!("url-log-offline-{lang}.txt"));
                 let log_offline_str = log_offline.to_string_lossy().into_owned();

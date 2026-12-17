@@ -9,8 +9,7 @@ import { docSlugFromId, isGermanDocId } from "../../../i18n/docs-chrome.ts";
 type DocEntry = CollectionEntry<"docs">;
 
 export async function getStaticPaths() {
-  const isOffline = process.env["KESTIC_DOCS_OFFLINE"] === "1";
-  const locales = isOffline ? (["de"] as const) : (["de", "de-ch"] as const);
+  const locales = ["de", "de-ch"] as const;
   const entries = await getCollection("docs");
   const deEntries = entries
     .filter((entry) => isGermanDocId(entry.id))
