@@ -81,6 +81,11 @@ impl PrunePreviewSummary {
             .find_map(|(start, _)| size_at(&line[start..]))
             .map(str::to_string)
     }
+
+    /// The freed size in bytes, parsed from [`Self::freed_size`].
+    pub fn freed_bytes(&self) -> Option<u64> {
+        parse_restic_size(&self.freed_size()?)
+    }
 }
 
 /// The size at the start of `text`: digits, an optional fraction, at most one blank, and `B`,
@@ -314,10 +319,13 @@ fn parse_prune_text_freed_bytes(lines: &[String]) -> Option<u64> {
     parse_restic_size(rest.split_once('/')?.1.trim())
 }
 
-/// A size as restic prints it (`"512 B"`, `"1.204 MiB"`) in bytes; decimals are cut off.
+/// A size as restic prints it (`"512 B"`, `"1.204 MiB"`, `"7GiB"`) in bytes; decimals are cut off.
 fn parse_restic_size(text: &str) -> Option<u64> {
-    let (number, unit) = text.split_once(' ')?;
-    let shift: u32 = match unit.trim() {
+    let text = text.trim();
+    let unit_start = text.find(|c: char| c.is_ascii_alphabetic())?;
+    let number = text[..unit_start].trim();
+    let unit = text[unit_start..].trim();
+    let shift: u32 = match unit {
         "B" => 0,
         "KiB" => 10,
         "MiB" => 20,

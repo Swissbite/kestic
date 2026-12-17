@@ -601,6 +601,10 @@ pub(crate) mod qobject {
         fn format_bytes(self: &KesticApp, bytes: i64) -> QString;
 
         #[qinvokable]
+        #[cxx_name = "formatCount"]
+        fn format_count(self: &KesticApp, count: i64) -> QString;
+
+        #[qinvokable]
         #[cxx_name = "formatExcludeRuleForItem"]
         fn format_exclude_rule_for_item(self: Pin<&mut KesticApp>, item_path: &QString) -> i32;
 

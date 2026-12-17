@@ -713,6 +713,32 @@ int scenario_maintenance_prune_confirm(const Ctx& c) {
         loc(c.lang, "Data blocks to remove: 0\nSpace to free: 0 B", "Zu entfernende Datenblöcke: 0\nFrei werdender Speicher: 0 B"),
         "preview result text"
     );
+    const QString real_preview_text = result->property("text").toString();
+    QString localized_preview;
+    const QString sample_summary_json = QStringLiteral(
+        "{\"delete_packs\":1234,\"keep_packs\":5678,"
+        "\"freed_summary\":\"to delete: 1234 packs (1.3 MiB)\","
+        "\"transparent_command\":\"\"}"
+    );
+    QMetaObject::invokeMethod(
+        c.backend,
+        "maintenancePreviewText",
+        Q_RETURN_ARG(QString, localized_preview),
+        Q_ARG(QString, sample_summary_json)
+    );
+    page->setProperty("previewSummaryText", localized_preview);
+    CHECK(3921, !result->property("text").toString().contains(QLatin1String("MiB")), "preview must not show raw MiB");
+    CHECK_EQ(
+        3922,
+        result->property("text").toString(),
+        loc(
+            c.lang,
+            "Data blocks to remove: 1,234\nData blocks to keep: 5,678\nSpace to free: 1.4 MB",
+            "Zu entfernende Datenblöcke: 1.234\nZu behaltende Datenblöcke: 5.678\nFrei werdender Speicher: 1,4 MB"
+        ),
+        "localized maintenance preview size and pack counts"
+    );
+    page->setProperty("previewSummaryText", real_preview_text);
     CHECK(3919, confirm->property("enabled").toBool(), "confirmation must be enabled once the preview is shown");
     CHECK_RC(shot(w, c.out_path, 3920));
     QMetaObject::invokeMethod(confirm, "trigger");

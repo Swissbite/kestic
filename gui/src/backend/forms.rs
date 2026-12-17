@@ -316,12 +316,17 @@ fn prune_preview_text(summary: Option<PrunePreviewSummary>) -> String {
     };
     let mut parts = Vec::new();
     if let Some(n) = summary.delete_packs {
-        parts.push(i18n("Data blocks to remove: %1").subs(&[&n.to_string()]));
+        let count = crate::qt_bridge::ffi::format_count(i64::try_from(n).unwrap_or(i64::MAX));
+        parts.push(i18n("Data blocks to remove: %1").subs(&[&count]));
     }
     if let Some(n) = summary.keep_packs {
-        parts.push(i18n("Data blocks to keep: %1").subs(&[&n.to_string()]));
+        let count = crate::qt_bridge::ffi::format_count(i64::try_from(n).unwrap_or(i64::MAX));
+        parts.push(i18n("Data blocks to keep: %1").subs(&[&count]));
     }
-    if let Some(size) = summary.freed_size() {
+    if let Some(bytes) = summary.freed_bytes() {
+        let size = crate::backup::summary_texts::format_bytes(bytes);
+        parts.push(i18n("Space to free: %1").subs(&[&size]));
+    } else if let Some(size) = summary.freed_size() {
         parts.push(i18n("Space to free: %1").subs(&[&size]));
     }
     if parts.is_empty() {
@@ -354,5 +359,81 @@ mod tests {
             r#"{"keep_hourly":"unlimited"}"#,
             r#"{"kind":"every_n_hours","interval_hours":1}"#
         ));
+    }
+
+    const CHILD: &str = "KESTIC_TEST_FORMS_CHILD";
+
+    fn run_child(name: &str, lc_all: &str, lang: &str) {
+        let exe = std::env::current_exe().expect("test binary");
+        let output = std::process::Command::new(exe)
+            .args(["--exact", name, "--nocapture", "--test-threads=1"])
+            .env(CHILD, lc_all)
+            .env("LC_ALL", lc_all)
+            .env("LANG", "en_US.UTF-8")
+            .env("LANGUAGE", lang)
+            .output()
+            .expect("child test");
+        assert!(
+            output.status.success(),
+            "child with {lc_all}/{lang} failed: {}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    #[test]
+    fn ac_632_prune_preview_formats_size_and_counts_by_locale() {
+        let Some(locale) = std::env::var_os(CHILD) else {
+            for (lc_all, lang) in [
+                ("en_US.UTF-8", "en"),
+                ("de_DE.UTF-8", "de"),
+                ("de_CH.UTF-8", "de"),
+            ] {
+                run_child(
+                    "backend::forms::tests::ac_632_prune_preview_formats_size_and_counts_by_locale",
+                    lc_all,
+                    lang,
+                );
+            }
+            return;
+        };
+        let locale = locale.to_string_lossy();
+        crate::install_daemon_ki18n();
+        let summary: kestic_core::maintenance::PrunePreviewSummary = serde_json::from_str(
+            r#"{"delete_packs":1234,"keep_packs":5678,"freed_summary":"to delete: 1234 packs (1.3 MiB)","transparent_command":""}"#,
+        )
+        .expect("valid summary");
+        let text = super::prune_preview_text(Some(summary));
+        assert!(
+            !text.contains("MiB"),
+            "(b) must not show raw restic MiB in {locale}: {text}"
+        );
+        match locale.as_ref() {
+            "en_US.UTF-8" => {
+                assert!(text.contains("1,234"), "(b) EN delete_packs: {text}");
+                assert!(text.contains("5,678"), "(b) EN keep_packs: {text}");
+                assert!(text.contains("1.4 MB"), "(b) EN freed size: {text}");
+            }
+            "de_DE.UTF-8" => {
+                assert!(text.contains("1.234"), "(b) DE delete_packs: {text}");
+                assert!(text.contains("5.678"), "(b) DE keep_packs: {text}");
+                assert!(text.contains("1,4 MB"), "(b) DE freed size: {text}");
+            }
+            "de_CH.UTF-8" => {
+                let d = crate::qt_bridge::ffi::format_count(1234);
+                let k = crate::qt_bridge::ffi::format_count(5678);
+                assert!(text.contains(&d), "(b) de_CH delete_packs: {text}");
+                assert!(text.contains(&k), "(b) de_CH keep_packs: {text}");
+                assert!(text.contains("1.4 MB"), "(b) de_CH freed size: {text}");
+            }
+            other => panic!("unexpected locale {other}"),
+        }
+
+        let zero: kestic_core::maintenance::PrunePreviewSummary = serde_json::from_str(
+            r#"{"delete_packs":0,"keep_packs":null,"freed_summary":"to delete: 0 blobs / 0 B","transparent_command":""}"#,
+        )
+        .expect("zero summary");
+        let zero_text = super::prune_preview_text(Some(zero));
+        assert!(zero_text.contains("0 B"), "(b) zero bytes: {zero_text}");
     }
 }

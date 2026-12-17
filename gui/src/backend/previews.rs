@@ -163,6 +163,11 @@ impl qobject::KesticApp {
         QString::from(&format_bytes(u64::try_from(bytes).unwrap_or(0)))
     }
 
+    /// A count with the digit grouping of the locale, for the counts QML gets as numbers.
+    pub(super) fn format_count(&self, count: i64) -> QString {
+        QString::from(&format_count_i64(count))
+    }
+
     /// The exclude rule for `item_path` as JSON in the request's result (empty after a failure).
     pub(super) fn format_exclude_rule_for_item(self: Pin<&mut Self>, item_path: &QString) -> i32 {
         let path = item_path.to_string().trim().to_string();
@@ -746,4 +751,71 @@ fn delete_preview_status(
         error_kind: status.error_kind,
         error_detail: status.error_detail,
     })
+}
+
+fn format_count_i64(count: i64) -> String {
+    crate::qt_bridge::ffi::format_count(count.max(0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::format_count_i64;
+
+    const CHILD: &str = "KESTIC_TEST_PREVIEWS_CHILD";
+
+    fn run_child(name: &str, lc_all: &str, lang: &str) {
+        let exe = std::env::current_exe().expect("test binary");
+        let output = std::process::Command::new(exe)
+            .args(["--exact", name, "--nocapture", "--test-threads=1"])
+            .env(CHILD, lc_all)
+            .env("LC_ALL", lc_all)
+            .env("LANG", "en_US.UTF-8")
+            .env("LANGUAGE", lang)
+            .output()
+            .expect("child test");
+        assert!(
+            output.status.success(),
+            "child with {lc_all}/{lang} failed: {}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    #[test]
+    fn ac_632_format_count_groups_digits_by_locale() {
+        let Some(locale) = std::env::var_os(CHILD) else {
+            for (lc_all, lang) in [
+                ("en_US.UTF-8", "en"),
+                ("de_DE.UTF-8", "de"),
+                ("de_CH.UTF-8", "de"),
+            ] {
+                run_child(
+                    "backend::previews::tests::ac_632_format_count_groups_digits_by_locale",
+                    lc_all,
+                    lang,
+                );
+            }
+            return;
+        };
+        let locale = locale.to_string_lossy();
+        assert_eq!(format_count_i64(0), "0", "(a) zero in {locale}");
+        assert_eq!(
+            format_count_i64(-5),
+            "0",
+            "(a) negative clamped in {locale}"
+        );
+        assert_eq!(format_count_i64(42), "42", "(a) small number in {locale}");
+        let grouped = format_count_i64(1234);
+        match locale.as_ref() {
+            "en_US.UTF-8" => assert_eq!(grouped, "1,234", "(a) EN grouping"),
+            "de_DE.UTF-8" => assert_eq!(grouped, "1.234", "(a) DE grouping"),
+            "de_CH.UTF-8" => assert_eq!(
+                grouped,
+                crate::qt_bridge::ffi::format_count(1234),
+                "(a) de_CH grouping"
+            ),
+            other => panic!("unexpected locale {other}"),
+        }
+        assert_ne!(grouped, "1234", "(a) >=1000 must be grouped in {locale}");
+    }
 }

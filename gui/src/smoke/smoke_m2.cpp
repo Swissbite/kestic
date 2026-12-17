@@ -323,15 +323,31 @@ void scene_dry_run_preview(const Scene& s) {
     QObject* cmd_act = child_object(window, "showDryRunCommandAction");
     SMOKE_CHECK5("M2", 233, files_view, files_view->isVisible(), files_view->property("count").toInt() >= 1, cmd_act, cmd_act->property("visible").toBool(),
         "dry-run files list or Show Command action missing");
-    // The total size goes through the shared size formatting.
+    // The total size and file counts go through the shared locale-aware formatting.
+    const bool is_de = s.lang == QLatin1String("de") || s.lang.startsWith(QLatin1String("de_"));
+    const QString expected_size = is_de ? QStringLiteral("1.234,5 GB") : QStringLiteral("1,234.5 GB");
+    const QString expected_files = is_de ? QStringLiteral("1.234") : QStringLiteral("1,234");
+    const QString expected_changes = is_de
+        ? QStringLiteral("1.000 neu · 234 geändert · 5.678 unverändert")
+        : QStringLiteral("1,000 new · 234 changed · 5,678 unchanged");
     const QVariant real_result = preview_page->property("dryRunResult");
     QVariantMap fake_result = real_result.value<QJSValue>().toVariant().toMap();
     fake_result.insert(QStringLiteral("total_bytes"), 1234500000000.0);
+    fake_result.insert(QStringLiteral("total_files"), 1234);
+    fake_result.insert(QStringLiteral("files_new"), 1000);
+    fake_result.insert(QStringLiteral("files_changed"), 234);
+    fake_result.insert(QStringLiteral("files_unmodified"), 5678);
     preview_page->setProperty("dryRunResult", fake_result);
     QQuickItem* total_size = child_item(window, "dryRunTotalSize");
-    wait_until([&] { return total_size && total_size->property("text").toString() == QStringLiteral("1,234.5 GB"); }, 1000);
-    SMOKE_CHECK2("M2", 234, total_size, total_size->property("text").toString() == QStringLiteral("1,234.5 GB"),
+    QQuickItem* total_files = child_item(window, "dryRunTotalFiles");
+    QQuickItem* changes = child_item(window, "dryRunChanges");
+    wait_until([&] { return total_size && total_size->property("text").toString() == expected_size; }, 1000);
+    SMOKE_CHECK2("M2", 234, total_size, total_size->property("text").toString() == expected_size,
         "dry-run total size is not formatted by formatBytes");
+    SMOKE_CHECK2("M2", 235, total_files, total_files->property("text").toString() == expected_files,
+        "dry-run total files is not formatted by formatCount");
+    SMOKE_CHECK2("M2", 236, changes, changes->property("text").toString() == expected_changes,
+        "dry-run change counts are not formatted by formatCount");
     preview_page->setProperty("dryRunResult", real_result);
     QCoreApplication::processEvents();
     smoke_finish("M2", warnings.get(), window, out_path);

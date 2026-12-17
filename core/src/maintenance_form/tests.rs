@@ -141,3 +141,32 @@ fn ac_m6_34_2_prune_preview_freed_size() {
         "(a) no line"
     );
 }
+
+/// AC-632-1 (a): `freed_bytes` parses restic's binary size strings into bytes.
+#[test]
+fn ac_632_freed_bytes_parses_restic_sizes() {
+    let bytes = |line: &str| {
+        PrunePreviewSummary {
+            freed_summary: Some(line.to_string()),
+            ..PrunePreviewSummary::default()
+        }
+        .freed_bytes()
+    };
+    assert_eq!(bytes("will remove 0 B"), Some(0), "(a) zero bytes");
+    assert_eq!(
+        bytes("to delete: 12 packs (1.3 MiB)"),
+        Some(1_363_148),
+        "(a) fractional MiB"
+    );
+    assert_eq!(
+        bytes("unused size: 7GiB"),
+        Some(7 * 1024 * 1024 * 1024),
+        "(a) spaceless GiB"
+    );
+    assert_eq!(bytes("to delete: 3 packs"), None, "(a) no size");
+    assert_eq!(
+        PrunePreviewSummary::default().freed_bytes(),
+        None,
+        "(a) no line"
+    );
+}
