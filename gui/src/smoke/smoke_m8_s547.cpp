@@ -32,7 +32,8 @@ QQuickItem* find_visible_form_layout(QQuickItem* root) {
     if (is_form_layout(root) && root->isVisible()) {
         return root;
     }
-    for (QQuickItem* child : root->childItems()) {
+    const QList<QQuickItem*> children = root->childItems();
+    for (QQuickItem* child : children) {
         if (QQuickItem* found = find_visible_form_layout(child)) {
             return found;
         }
@@ -74,8 +75,15 @@ int s547_cleanup_checks(
     CHECK(19708, untagged_switch != nullptr, "untaggedRetentionSwitch missing");
     CHECK(19709, !untagged_switch->property("checked").toBool(),
           "untaggedRetentionSwitch must default to off");
+    QQuickItem* maint_page = lookup(w, "destinationMaintenancePage");
+    QQuickItem* untagged_hint_wrapper = lookup(w, "untaggedRetentionHintWrapper");
+    QQuickItem* untagged_hint = lookup(w, "untaggedRetentionHint");
+    CHECK(19739,
+          maint_page != nullptr && untagged_hint_wrapper != nullptr && untagged_hint != nullptr
+              && untagged_hint_wrapper->property("implicitWidth").toReal() == 0
+              && untagged_hint->width() > 0 && untagged_hint->width() <= maint_page->width(),
+          "untaggedRetentionHint missing, not V-07 bounded, or exceeds DestinationMaintenancePage width");
     if (!w->property("narrowMode").toBool()) {
-        QQuickItem* maint_page = lookup(w, "destinationMaintenancePage");
         QQuickItem* form = find_visible_form_layout(maint_page);
         CHECK(19729, form != nullptr && form->property("wideMode").toBool(),
               "DestinationMaintenancePage FormLayout collapsed out of wideMode in wide layout");
@@ -108,7 +116,7 @@ int s547_cleanup_checks(
         QQuickItem* maint_page = lookup(w, "destinationMaintenancePage");
         return maint_page != nullptr && !maint_page->property("dirty").toBool();
     }, 10000), "destinationMaintenancePage stayed dirty after saving tag_filter");
-    QQuickItem* maint_page = lookup(w, "destinationMaintenancePage");
+    maint_page = lookup(w, "destinationMaintenancePage");
     CHECK(19725, maint_page != nullptr
               && maint_page->property("savedUntaggedJson").toString().contains(QStringLiteral("\"legacy\"")),
           "savedUntaggedJson did not persist untagged tag_filter");
@@ -235,14 +243,18 @@ int s547_cleanup_checks(
     }, 5000), "focus did not stay inside ForeignCleanupDialog after clicking Back");
 
     // Outside-close cleanup: closing resets in-flight flags/requests cleanly.
+    dialog->setProperty("executing", true);
+    dialog->setProperty("executeRequest", 99999);
     QMetaObject::invokeMethod(dialog, "close");
     CHECK(19738, wait_until([&] {
         finish_incubation(w);
         return !is_open(dialog)
             && !dialog->property("previewLoading").toBool()
             && !dialog->property("loadingInventory").toBool()
+            && !dialog->property("executing").toBool()
             && dialog->property("startRequest").toInt() == 0
             && dialog->property("pollRequest").toInt() == 0
+            && dialog->property("executeRequest").toInt() == 0
             && dialog->property("inventoryRequest").toInt() == 0;
     }, 5000), "ForeignCleanupDialog did not clean up in-flight state on close");
 

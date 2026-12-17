@@ -61,7 +61,7 @@ trap 'rm -rf "$tmp"' EXIT
         packaging/kestic.notifyrc
 
     python3 - "$root/packaging/screenshots.tsv" "$tmp/shots.pot" <<'PY'
-import os, pathlib, sys
+import pathlib, sys
 
 tsv = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
 out = [
@@ -121,6 +121,9 @@ msgstr ""
 body = "\n".join(lines[body_start:]).rstrip() + "\n"
 out_path = pathlib.Path(sys.argv[2])
 tmp_out = out_path.with_name(f".{out_path.name}.tmp.{os.getpid()}")
-tmp_out.write_text(header + "\n" + body, encoding="utf-8")
-tmp_out.replace(out_path)
+try:
+    tmp_out.write_text(header + "\n" + body, encoding="utf-8")
+    tmp_out.replace(out_path)
+finally:
+    tmp_out.unlink(missing_ok=True)
 PY

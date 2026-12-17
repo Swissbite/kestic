@@ -90,11 +90,16 @@ Kirigami.Dialog {
             appBackend.forgetDaemonCall(pollRequest);
             pollRequest = 0;
         }
+        if (executeRequest !== 0) {
+            appBackend.forgetDaemonCall(executeRequest);
+            executeRequest = 0;
+        }
         if (previewLoading && previewId !== "") {
             appBackend.cancelForeignCleanupPreview(previewId);
         }
         loadingInventory = false;
         previewLoading = false;
+        executing = false;
     }
 
     function toggleId(listProp, idStr, checked) {
@@ -118,6 +123,11 @@ Kirigami.Dialog {
             JSON.stringify(selectedForeignIds),
             JSON.stringify(selectedOrphanedIds)
         );
+        if (startRequest === 0) {
+            previewLoading = false;
+            previewError = appBackend.foreign_cleanup_preview_error || i18n("Preview failed");
+            focusCancel();
+        }
     }
 
     onOpened: focusCancel()
@@ -149,6 +159,11 @@ Kirigami.Dialog {
                 if (ok && payload !== "") {
                     dialog.previewId = payload;
                     dialog.pollRequest = appBackend.pollForeignCleanupPreview(dialog.previewId);
+                    if (dialog.pollRequest === 0) {
+                        dialog.previewLoading = false;
+                        dialog.previewError = appBackend.foreign_cleanup_preview_error || i18n("Preview failed");
+                        dialog.focusCancel();
+                    }
                 } else {
                     dialog.previewLoading = false;
                     dialog.previewError = appBackend.foreign_cleanup_preview_error || i18n("Preview failed");
@@ -181,6 +196,7 @@ Kirigami.Dialog {
             }
             if (requestId === dialog.executeRequest) {
                 dialog.executeRequest = 0;
+                if (!dialog.visible || !dialog.executing) return;
                 dialog.executing = false;
                 if (ok && payload !== "") {
                     rootWindow.showToast(i18n("Foreign snapshot cleanup started"));
@@ -200,6 +216,11 @@ Kirigami.Dialog {
         onTriggered: {
             if (dialog.visible && dialog.previewLoading && dialog.previewId !== "") {
                 dialog.pollRequest = appBackend.pollForeignCleanupPreview(dialog.previewId);
+                if (dialog.pollRequest === 0) {
+                    dialog.previewLoading = false;
+                    dialog.previewError = appBackend.foreign_cleanup_preview_error || i18n("Preview failed");
+                    dialog.focusCancel();
+                }
             }
         }
     }
@@ -238,6 +259,11 @@ Kirigami.Dialog {
                         JSON.stringify(dialog.selectedOrphanedIds),
                         dialog.previewId
                     );
+                    if (dialog.executeRequest === 0) {
+                        dialog.executing = false;
+                        dialog.previewError = appBackend.foreign_cleanup_preview_error || i18n("Cleanup failed");
+                        dialog.focusCancel();
+                    }
                 }
             }
         },

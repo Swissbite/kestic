@@ -89,13 +89,24 @@ EditorPage {
         { key: "last_5", label: i18n("Keep last 5 snapshots") }
     ]
 
+    function policyForPreset(key) {
+        if (key === "economical") return { keep_daily: 7, keep_weekly: 4 };
+        if (key === "last_5") return { keep_last: 5 };
+        return { keep_daily: 7, keep_weekly: 4, keep_monthly: 12 };
+    }
+
+    function sameRetentionPolicy(a, b) {
+        if (!a || !b) return false;
+        return (a.keep_daily || 0) === (b.keep_daily || 0)
+            && (a.keep_weekly || 0) === (b.keep_weekly || 0)
+            && (a.keep_monthly || 0) === (b.keep_monthly || 0)
+            && (a.keep_yearly || 0) === (b.keep_yearly || 0)
+            && (a.keep_last || 0) === (b.keep_last || 0);
+    }
+
     function currentUntaggedConfig() {
         var policy = page.untaggedPresetChanged
-            ? (untaggedPolicyPreset === "economical"
-                ? { keep_daily: 7, keep_weekly: 4 }
-                : (untaggedPolicyPreset === "last_5"
-                    ? { keep_last: 5 }
-                    : { keep_daily: 7, keep_weekly: 4, keep_monthly: 12 }))
+            ? policyForPreset(untaggedPolicyPreset)
             : page.savedUntaggedPolicy;
         var trimmed = untaggedTagFilter.trim();
         var cfg = { enabled: untaggedEnabled };
@@ -192,8 +203,16 @@ EditorPage {
         }
         if (maintChanged) {
             page.callDaemon(appBackend.updateDestinationMaintenance(destinationId, currentMaintJson()), function(ok) {
-                if (ok) saveUntagged();
-                else finishAfterAll(false);
+                if (ok) {
+                    var fresh = rootWindow.findDestinationData(destinationId);
+                    if (fresh) {
+                        initialData = fresh;
+                        savedMaintenanceJson = fresh.maintenanceJson;
+                    }
+                    saveUntagged();
+                } else {
+                    finishAfterAll(false);
+                }
             });
         } else {
             saveUntagged();
@@ -598,13 +617,24 @@ EditorPage {
                 onToggled: if (!page.hydrating) page.untaggedEnabled = checked
             }
 
-            Controls.Label {
-                id: untaggedRetentionHint
-                text: i18n("Also clean up unassigned snapshots")
-                opacity: 0.75
-                wrapMode: Text.WordWrap
+            Item {
+                id: untaggedRetentionHintWrapper
+                objectName: "untaggedRetentionHintWrapper"
+                implicitWidth: 0
+                implicitHeight: untaggedRetentionHint.implicitHeight
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 Layout.preferredWidth: Kirigami.Units.gridUnit * 18
+
+                Controls.Label {
+                    id: untaggedRetentionHint
+                    objectName: "untaggedRetentionHint"
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    text: i18n("Also clean up unassigned snapshots")
+                    opacity: 0.75
+                    wrapMode: Text.WordWrap
+                }
             }
 
             Kirigami.InlineMessage {
@@ -633,7 +663,10 @@ EditorPage {
                 currentIndex: page.indexOfOption(page.untaggedPolicyPresets, page.untaggedPolicyPreset)
                 onActivated: function(idx) {
                     page.untaggedPolicyPreset = page.untaggedPolicyPresets[idx].key;
-                    page.untaggedPresetChanged = true;
+                    page.untaggedPresetChanged = !page.sameRetentionPolicy(
+                        page.policyForPreset(page.untaggedPolicyPreset),
+                        page.savedUntaggedPolicy
+                    );
                 }
             }
 

@@ -169,10 +169,8 @@ fn parse_prune_dry_run_output(
         }
     }
 
-    let delete_packs = total_prune_line
-        .as_deref()
-        .and_then(extract_pack_count)
-        .or_else(|| to_delete_line.as_deref().and_then(extract_pack_count));
+    let freed_summary = total_prune_line.or(to_delete_line).or(will_remove_line);
+    let delete_packs = freed_summary.as_deref().and_then(extract_pack_count);
     let keep_packs = to_keep_line
         .as_deref()
         .and_then(extract_pack_count)
@@ -181,7 +179,7 @@ fn parse_prune_dry_run_output(
     PrunePreviewSummary {
         delete_packs,
         keep_packs,
-        freed_summary: total_prune_line.or(to_delete_line).or(will_remove_line),
+        freed_summary,
         transparent_command,
     }
 }

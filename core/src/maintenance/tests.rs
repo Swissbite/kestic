@@ -75,6 +75,12 @@ fn parse_prune_dry_run_legacy_malformed_and_empty_outputs() {
     assert_eq!(size_only_summary.delete_packs, None);
     assert_eq!(size_only_summary.freed_bytes(), Some(0));
 
+    // Pack count must come from the same summary line as freed_summary.
+    let mixed = lines_of("to delete: 4 blobs / 512 KiB\ntotal prune: 0 B");
+    let mixed_summary = parse_prune_dry_run_output(&mixed, String::new());
+    assert_eq!(mixed_summary.freed_bytes(), Some(0));
+    assert_eq!(mixed_summary.delete_packs, None);
+
     let empty = parse_prune_dry_run_output(&[], "cmd".to_string());
     assert_eq!(empty.delete_packs, None);
     assert_eq!(empty.keep_packs, None);

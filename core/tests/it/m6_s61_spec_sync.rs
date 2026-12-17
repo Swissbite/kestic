@@ -202,3 +202,41 @@ fn ac_m9_216_5_spec_documents_catalog_spelling_and_stays_swiss_german() {
         );
     }
 }
+
+/// AC-M9-217-5 (a): `decisions.md` and `architecture.md` document the multilingual showcase routes,
+/// `hreflang`, language detection via `navigator.languages`, and `kestic-lang` persistence.
+#[test]
+fn ac_m9_217_5_a_spec_documents_multilingual_showcase() {
+    let decisions = read("docs/spec/decisions.md");
+    let architecture = read("docs/spec/architecture.md");
+
+    for required in [
+        "/kestic/",
+        "/kestic/de/",
+        "/kestic/de-ch/",
+        "navigator.languages",
+        "kestic-lang",
+        "hreflang",
+        "x-default",
+    ] {
+        assert!(
+            decisions.contains(required),
+            "docs/spec/decisions.md must document `{required}` for AC-M9-217-5 (a)"
+        );
+    }
+
+    for required in [
+        "## Showcase-Seite",
+        "/de/",
+        "/de-ch/",
+        "hreflang",
+        "kestic-lang",
+        "navigator.languages",
+        "site/src/integrations/site-i18n-verify.ts",
+    ] {
+        assert!(
+            architecture.contains(required),
+            "docs/spec/architecture.md must document `{required}` for AC-M9-217-5 (a)"
+        );
+    }
+}
