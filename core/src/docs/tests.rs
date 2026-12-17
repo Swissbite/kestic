@@ -133,27 +133,59 @@ fn ac_m6_13_5_c_error_kind_and_connection_test_anchor_mapping() {
         }),
         "ConnectionTestCode::CertificateUntrusted maps to custom-certificate guide"
     );
-    assert_eq!(
-        help_target_for_connection_test(ConnectionTestCode::WrongPassword),
-        Some(DocTarget {
-            page: "troubleshooting",
-            anchor: Some("wrong_password"),
-        }),
-        "ConnectionTestCode::WrongPassword maps to troubleshooting#wrong_password"
-    );
-    assert_eq!(
-        help_target_for_connection_test(ConnectionTestCode::AuthFailed),
-        Some(DocTarget {
-            page: "troubleshooting",
-            anchor: Some("auth_failed"),
-        }),
-        "ConnectionTestCode::AuthFailed maps to troubleshooting#auth_failed"
-    );
-    assert_eq!(
-        help_target_for_connection_test(ConnectionTestCode::InvalidInput),
-        None,
-        "form validation code has no troubleshooting anchor"
-    );
+    for (code, expected_anchor) in [
+        (ConnectionTestCode::WrongPassword, "wrong_password"),
+        (ConnectionTestCode::RepositoryMissing, "repo_missing"),
+        (
+            ConnectionTestCode::DestinationUnreachable,
+            "destination_unreachable",
+        ),
+        (ConnectionTestCode::NotResponding, "destination_unreachable"),
+        (ConnectionTestCode::AuthFailed, "auth_failed"),
+        (ConnectionTestCode::SshKeyRejected, "auth_failed"),
+        (ConnectionTestCode::SecretStoreLocked, "secret_store_locked"),
+        (ConnectionTestCode::ResticUnavailable, "restic_unavailable"),
+        (ConnectionTestCode::UnknownHostKey, "host_key_unknown"),
+        (ConnectionTestCode::HostKeyChanged, "host_key_changed"),
+        (ConnectionTestCode::CommandFailed, "unknown"),
+        (ConnectionTestCode::Internal, "unknown"),
+    ] {
+        assert_eq!(
+            help_target_for_connection_test(code),
+            Some(DocTarget {
+                page: "troubleshooting",
+                anchor: Some(expected_anchor),
+            }),
+            "ConnectionTestCode::{code:?} maps to troubleshooting#{expected_anchor}"
+        );
+    }
+    for code in [
+        ConnectionTestCode::InvalidInput,
+        ConnectionTestCode::DuplicateLocation,
+        ConnectionTestCode::RepositoryExists,
+        ConnectionTestCode::NotWritable,
+        ConnectionTestCode::MissingPassword,
+        ConnectionTestCode::DaemonUnreachable,
+        ConnectionTestCode::NotALocalPath,
+        ConnectionTestCode::UnsupportedScheme,
+        ConnectionTestCode::ReservedVariable,
+        ConnectionTestCode::ProgramMissing,
+        ConnectionTestCode::JumpHostUnsupported,
+        ConnectionTestCode::OtherRepository,
+        ConnectionTestCode::CredentialsNotEntered,
+        ConnectionTestCode::CredentialsRequired,
+        ConnectionTestCode::SecretInUrl,
+        ConnectionTestCode::UnusableSshName,
+        ConnectionTestCode::UnquotablePath,
+        ConnectionTestCode::SshConfigTimeout,
+        ConnectionTestCode::SftpUnavailable,
+    ] {
+        assert_eq!(
+            help_target_for_connection_test(code),
+            None,
+            "ConnectionTestCode::{code:?} has no troubleshooting anchor"
+        );
+    }
 }
 
 /// AC-M9-389-4 (a), (b): language resolution from UI language lists (`de`, `de-AT`, `de-CH`,
@@ -304,4 +336,134 @@ fn ac_m9_389_4_a_and_b_docs_locale_and_url_resolution() {
         resolve_doc_url_for_languages(anchor_target, missing_root.path(), &["de_CH"]),
         "https://swissbite.github.io/kestic/de-ch/docs/troubleshooting/#wrong_password"
     );
+}
+
+#[test]
+fn docs_locale_strips_modifiers_and_rejects_malformed_tags() {
+    assert_eq!(resolve_docs_locale(&["de_CH.UTF-8"]), DocsLocale::DeCh);
+    assert_eq!(resolve_docs_locale(&["de_DE.UTF-8@euro"]), DocsLocale::De);
+    assert_eq!(resolve_docs_locale(&["de_LI@euro"]), DocsLocale::DeCh);
+    assert_eq!(resolve_docs_locale(&["de-Latn-LI"]), DocsLocale::DeCh);
+    assert_eq!(resolve_docs_locale(&["de-DE-u-rg-chzzzz"]), DocsLocale::De);
+    assert_eq!(resolve_docs_locale(&["C.UTF-8"]), DocsLocale::En);
+    assert_eq!(resolve_docs_locale(&["POSIX"]), DocsLocale::En);
+    assert_eq!(resolve_docs_locale(&["POSIX", "de"]), DocsLocale::En);
+    assert_eq!(resolve_docs_locale(&["", "  ", "de-CH"]), DocsLocale::DeCh);
+    assert_eq!(resolve_docs_locale(&["  DE_ch  "]), DocsLocale::DeCh);
+
+    // Malformed / hostile tags must be skipped rather than matched as a valid locale.
+    assert_eq!(resolve_docs_locale(&[""]), DocsLocale::En);
+    assert_eq!(resolve_docs_locale(&["   "]), DocsLocale::En);
+    assert_eq!(resolve_docs_locale(&["---"]), DocsLocale::En);
+    assert_eq!(resolve_docs_locale(&["___"]), DocsLocale::En);
+    assert_eq!(resolve_docs_locale(&["../de"]), DocsLocale::En);
+    assert_eq!(resolve_docs_locale(&["de-../../etc"]), DocsLocale::En);
+    assert_eq!(resolve_docs_locale(&["de--CH"]), DocsLocale::En);
+    assert_eq!(resolve_docs_locale(&["de--CH", "de-DE"]), DocsLocale::De);
+    assert_eq!(resolve_docs_locale(&["de-!@#"]), DocsLocale::En);
+}
+
+#[test]
+fn docs_url_hardening_rejects_traversal_symlinks_and_encodes_anchors() {
+    let root = TempDir::new().expect("tempdir");
+    fs::write(root.path().join("index.html"), "<html></html>").expect("en index");
+    fs::create_dir_all(root.path().join("troubleshooting")).expect("en ts");
+    fs::write(
+        root.path().join("troubleshooting/index.html"),
+        "<html></html>",
+    )
+    .expect("en ts");
+    fs::create_dir_all(root.path().join("de")).expect("de dir");
+    fs::write(root.path().join("de/index.html"), "<html></html>").expect("de index");
+
+    // Empty anchor is omitted; leading/trailing slashes on page are normalized.
+    assert_eq!(
+        resolve_doc_url_for_languages(
+            DocTarget {
+                page: "/troubleshooting/",
+                anchor: Some(""),
+            },
+            root.path(),
+            &["en"],
+        ),
+        format!(
+            "file://{}/troubleshooting/index.html",
+            root.path().display()
+        )
+    );
+
+    // Partial DE install: `de/index.html` exists, `de/troubleshooting` missing -> falls back to EN offline.
+    for tag in ["de", "de-AT", "de-CH", "de-LI"] {
+        assert_eq!(
+            resolve_doc_url_for_languages(
+                DocTarget {
+                    page: "troubleshooting",
+                    anchor: Some("wrong_password"),
+                },
+                root.path(),
+                &[tag],
+            ),
+            format!(
+                "file://{}/troubleshooting/index.html#wrong_password",
+                root.path().display()
+            ),
+            "partial DE install must fall back to EN offline for {tag}"
+        );
+    }
+
+    // EN-only offline root for de-AT and de-LI falls back to EN offline index.
+    let en_only = TempDir::new().expect("tempdir");
+    fs::write(en_only.path().join("index.html"), "<html></html>").expect("en index");
+    for tag in ["de-AT", "de-LI"] {
+        assert_eq!(
+            resolve_doc_url_for_languages(
+                DocTarget {
+                    page: "",
+                    anchor: None,
+                },
+                en_only.path(),
+                &[tag],
+            ),
+            format!("file://{}/index.html", en_only.path().display())
+        );
+    }
+
+    // Path traversal in page falls back safely to handbook root instead of escaping offline_root.
+    assert_eq!(
+        resolve_doc_url_for_languages(
+            DocTarget {
+                page: "../../etc/passwd",
+                anchor: Some("bad #fragment?x"),
+            },
+            root.path(),
+            &["en"],
+        ),
+        format!(
+            "file://{}/index.html#bad%20%23fragment%3Fx",
+            root.path().display()
+        )
+    );
+
+    // Symlink pointing outside offline_root must not produce a file:// URL to the escaped target.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        let outside = TempDir::new().expect("outside tempdir");
+        let outside_dir = outside.path().join("escape");
+        fs::create_dir_all(&outside_dir).expect("mkdir outside");
+        fs::write(outside_dir.join("index.html"), "<html>secret</html>").expect("write outside");
+        symlink(&outside_dir, root.path().join("linked")).expect("create symlink");
+        let url = resolve_doc_url_for_languages(
+            DocTarget {
+                page: "linked",
+                anchor: None,
+            },
+            root.path(),
+            &["en"],
+        );
+        assert_eq!(
+            url, "https://swissbite.github.io/kestic/docs/linked/",
+            "symlink escaping offline_root must be rejected and fall back to online URL"
+        );
+    }
 }

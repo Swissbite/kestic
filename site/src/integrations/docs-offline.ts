@@ -9,6 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AstroIntegration } from "astro";
+import { stripScriptsAndStyles } from "../i18n/html-scan.ts";
 
 const BASE_REQUIRED_OFFLINE_PAGES: readonly string[] = [
   "index.html",
@@ -40,87 +41,6 @@ function collectFiles(root: string, dir: string, out: string[]): void {
       out.push(path.relative(root, full).replaceAll(path.sep, "/"));
     }
   }
-}
-
-function findTagEnd(html: string, from: number): number {
-  let quote = "";
-  for (let i = from; i < html.length; i += 1) {
-    const ch = html[i] ?? "";
-    if (quote !== "") {
-      if (ch === quote) {
-        quote = "";
-      }
-    } else if (ch === '"' || ch === "'") {
-      quote = ch;
-    } else if (ch === ">") {
-      return i;
-    }
-  }
-  return -1;
-}
-
-function isTagNameBoundary(ch: string | undefined): boolean {
-  return ch === undefined || ch === ">" || ch === "/" || /\s/.test(ch);
-}
-
-function findClosingTagEnd(
-  html: string,
-  lowerHtml: string,
-  from: number,
-  tagName: string,
-): number {
-  const needle = `</${tagName}`;
-  let idx = lowerHtml.indexOf(needle, from);
-  while (idx !== -1) {
-    const afterName = html[idx + needle.length];
-    if (isTagNameBoundary(afterName)) {
-      const closeGt = findTagEnd(html, idx + needle.length);
-      return closeGt === -1 ? html.length : closeGt + 1;
-    }
-    idx = lowerHtml.indexOf(needle, idx + 2);
-  }
-  return html.length;
-}
-
-function stripScriptsAndStyles(html: string): string {
-  // Lowercase ASCII only so UTF-16 offsets stay 1:1 with `html` (e.g. U+0130 `İ` expands under `.toLowerCase()`).
-  const lowerHtml = html.replace(/[A-Z]/g, (ch) => ch.toLowerCase());
-  let out = "";
-  let cursor = 0;
-  while (cursor < html.length) {
-    const nextScript = lowerHtml.indexOf("<script", cursor);
-    const nextStyle = lowerHtml.indexOf("<style", cursor);
-    let matchIdx = -1;
-    let tagName = "";
-    if (nextScript !== -1 && (nextStyle === -1 || nextScript < nextStyle)) {
-      matchIdx = nextScript;
-      tagName = "script";
-    } else if (nextStyle !== -1) {
-      matchIdx = nextStyle;
-      tagName = "style";
-    }
-    if (matchIdx === -1) {
-      out += html.slice(cursor);
-      break;
-    }
-    const boundaryCh = html[matchIdx + 1 + tagName.length];
-    if (!isTagNameBoundary(boundaryCh)) {
-      out += html.slice(cursor, matchIdx + 1);
-      cursor = matchIdx + 1;
-      continue;
-    }
-    out += html.slice(cursor, matchIdx);
-    const openEnd = findTagEnd(html, matchIdx + 1 + tagName.length);
-    if (openEnd === -1) {
-      break;
-    }
-    if (html[openEnd - 1] === "/") {
-      cursor = openEnd + 1;
-      continue;
-    }
-    cursor = findClosingTagEnd(html, lowerHtml, openEnd + 1, tagName);
-  }
-  return out;
 }
 
 function extractIds(htmlWithoutScripts: string, relPath: string): Set<string> {

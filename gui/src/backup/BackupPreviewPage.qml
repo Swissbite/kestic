@@ -289,13 +289,13 @@ Kirigami.ScrollablePage {
                 }
             }
 
-            Kirigami.InlineMessage {
+            LiteralMessage {
                 id: dryRunErrorBanner
                 objectName: "dryRunErrorBanner"
                 Layout.fillWidth: true
                 type: Kirigami.MessageType.Error
                 visible: page.dryRunState === "error"
-                text: page.dryRunError !== "" ? page.dryRunError : i18n("Preview failed.")
+                plainText: page.dryRunError !== "" ? page.dryRunError : i18n("Preview failed.")
                 actions: [
                     Kirigami.Action {
                         objectName: "dryRunHelpAction"
@@ -491,13 +491,13 @@ Kirigami.ScrollablePage {
                 }
             }
 
-            Kirigami.InlineMessage {
+            LiteralMessage {
                 id: retentionPreviewErrorBanner
                 objectName: "retentionPreviewErrorBanner"
                 Layout.fillWidth: true
                 type: Kirigami.MessageType.Error
                 visible: page.retentionPreviewState === "error"
-                text: page.retentionPreviewError !== "" ? page.retentionPreviewError : i18n("Preview failed.")
+                plainText: page.retentionPreviewError !== "" ? page.retentionPreviewError : i18n("Preview failed.")
                 actions: [
                     Kirigami.Action {
                         objectName: "retentionPreviewHelpAction"
@@ -516,7 +516,7 @@ Kirigami.ScrollablePage {
                 text: i18n("Preview cancelled")
             }
 
-            Kirigami.InlineMessage {
+            LiteralMessage {
                 id: retentionPreviewSummaryBanner
                 objectName: "retentionPreviewSummaryBanner"
                 Layout.fillWidth: true
@@ -524,7 +524,7 @@ Kirigami.ScrollablePage {
                 type: page.retentionPreviewData && page.retentionPreviewData.remove_count > 0
                     ? Kirigami.MessageType.Warning
                     : Kirigami.MessageType.Information
-                text: page.retentionPreviewData ? page.retentionPreviewData.summary : ""
+                plainText: page.retentionPreviewData ? page.retentionPreviewData.summary : ""
             }
 
             // The same timeline as on the retention page, from the destination's snapshots:

@@ -428,7 +428,7 @@ void scene_retention_editor_preview_confirm(const Scene& s) {
     // AC-M2-06-2: (a) the summary counts kept and removed snapshots, (b) a kept snapshot names
     // its reason in the GUI language, (c) each snapshot shows its local date and time.
     const bool de = s.lang == QLatin1String("de");
-    const QString summary = ret_banner->property("text").toString();
+    const QString summary = ret_banner->property("plainText").toString();
     SMOKE_CHECK("M2", 253, summary == (de ? QStringLiteral("1 Snapshot behalten · 2 Snapshots würden entfernt")
                                          : QStringLiteral("1 snapshot kept · 2 snapshots would be removed")),
         QStringLiteral("(a) unexpected retention preview summary '%1'").arg(summary));

@@ -356,7 +356,7 @@ int scenario_cifs_note(const Ctx& c) {
     QQuickItem* next = lookup(w, "wizDestNextButton");
     // (a)
     CHECK(5303, wait_until([&] { return note && note->isVisible(); }, 5000), "AC-M5-05-2 (a): no warning after the connection test");
-    CHECK_EQ(5304, note->property("text").toString(),
+    CHECK_EQ(5304, note->property("plainText").toString(),
              loc(c.lang,
                  "This folder is on a CIFS/SMB network share. restic advises against repositories on such shares. Use ‘NAS / Server via SSH’ instead.",
                  "Dieser Ordner liegt auf einer CIFS/SMB-Netzwerkfreigabe. restic rät von Repositorys auf solchen Freigaben ab. Verwenden Sie stattdessen „NAS / Server per SSH“."),

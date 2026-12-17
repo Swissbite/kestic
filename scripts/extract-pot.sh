@@ -32,15 +32,22 @@ trap 'rm -rf "$tmp"' EXIT
         --keyword=i18n:1 --keyword=i18n_noop:1 \
         --keyword=i18np_noop:1,2 --keyword=i18np:1,2 \
         --add-location=file --sort-by-file \
-        -o "$tmp/raw.pot" "${rust_files[@]}" 2>"$tmp/xgettext-rust.err"; then
+        -o "$tmp/raw.pot" -- "${rust_files[@]}" 2>"$tmp/xgettext-rust.err"; then
         cat "$tmp/xgettext-rust.err" >&2
         exit 1
     fi
 
-    xgettext --from-code=UTF-8 --language=JavaScript \
+    if ! xgettext --from-code=UTF-8 --language=JavaScript \
         --keyword=i18n:1 --keyword=i18np:1,2 \
         --add-location=file --sort-by-file -j \
-        -o "$tmp/raw.pot" "${qml_files[@]}"
+        -o "$tmp/raw.pot" -- "${qml_files[@]}" 2>"$tmp/xgettext-qml.err"; then
+        cat "$tmp/xgettext-qml.err" >&2
+        exit 1
+    fi
+    if [ -s "$tmp/xgettext-qml.err" ]; then
+        cat "$tmp/xgettext-qml.err" >&2
+        exit 1
+    fi
 
     xgettext --from-code=UTF-8 \
         --add-location=file --sort-by-file -j \
@@ -82,7 +89,7 @@ PY
 )
 
 python3 - "$tmp/merged.pot" "$out_pot" <<'PY'
-import pathlib, sys
+import os, pathlib, sys
 
 merged = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
 lines = merged.splitlines()
@@ -112,5 +119,11 @@ msgstr ""
 """
 
 body = "\n".join(lines[body_start:]).rstrip() + "\n"
-pathlib.Path(sys.argv[2]).write_text(header + "\n" + body, encoding="utf-8")
+out_path = pathlib.Path(sys.argv[2])
+tmp_out = out_path.with_name(f".{out_path.name}.tmp.{os.getpid()}")
+try:
+    tmp_out.write_text(header + "\n" + body, encoding="utf-8")
+    tmp_out.replace(out_path)
+finally:
+    tmp_out.unlink(missing_ok=True)
 PY

@@ -626,10 +626,9 @@ fn issue_497_restore_run_status() {
 
 #[test]
 fn issue_472_destination_status_color_kind() {
-    use kestic_core::model::{Destination, DestinationKind};
-    use kestic_daemon::dbus_api::{DestinationAvailabilityDto, DestinationSummaryDto};
+    use kestic_daemon::dbus_api::DestinationAvailabilityDto;
 
-    let dest = Destination::new(
+    let mut dest = Destination::new(
         "NAS",
         DestinationKind::Local {
             path: "/tmp/repo".into(),
@@ -671,11 +670,43 @@ fn issue_472_destination_status_color_kind() {
     );
 
     summary.availability.reachable = false;
+    let plain_unreachable = format_destination_status(&summary, NOW);
     assert_eq!(
-        format_destination_status(&summary, NOW).2,
-        "negative",
+        plain_unreachable.2, "negative",
         "unreachable destination uses negative color kind"
     );
+    assert!(
+        !plain_unreachable.0.contains("Read-only"),
+        "non-read-only unreachable destination must not mention Read-only: {}",
+        plain_unreachable.0
+    );
+    summary.availability.reachable = true;
+
+    dest.read_only = true;
+    summary.destination = dest;
+    let ro_reachable = format_destination_status(&summary, NOW);
+    assert_eq!(
+        ro_reachable.2, "positive",
+        "reachable read-only destination uses positive color kind"
+    );
+    assert!(
+        ro_reachable.0.contains("Read-only"),
+        "reachable read-only destination names Read-only: {}",
+        ro_reachable.0
+    );
+
+    summary.availability.reachable = false;
+    let ro_unreachable = format_destination_status(&summary, NOW);
+    assert_eq!(
+        ro_unreachable.2, "negative",
+        "unreachable read-only destination uses negative color kind"
+    );
+    assert!(
+        ro_unreachable.0.contains("Read-only"),
+        "unreachable read-only destination names Read-only: {}",
+        ro_unreachable.0
+    );
+    summary.destination.read_only = false;
 
     summary.has_stale_lock = true;
     assert_eq!(

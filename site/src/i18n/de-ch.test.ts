@@ -13,6 +13,11 @@ test("toSwissGermanText converts eszett, German quotes, and spaced percentages",
     "Grösse schliessen, «Hallo» und 25% oder 100% fertig.",
   );
   assert.equal(toSwissGermanText("100 % Auslastung"), "100% Auslastung");
+  assert.equal(
+    toSwissGermanText("Bis zu 25\n% und 50  % sowie 75\u202f% sparen"),
+    "Bis zu 25% und 50% sowie 75% sparen",
+  );
+  assert.ok(!/\d\s+%/.test(toSwissGermanText("Bis zu 25\n%")));
 });
 
 test("toSwissGermanDocsHtml transforms prose, preserves code/pre/attributes, and rewrites /de/docs/ links", () => {

@@ -710,7 +710,11 @@ int scenario_maintenance_prune_confirm(const Ctx& c) {
     CHECK_EQ(
         3918,
         result->property("text").toString(),
-        loc(c.lang, "Data blocks to remove: 0\nSpace to free: 0 B", "Zu entfernende Datenblöcke: 0\nFrei werdender Speicher: 0 B"),
+        loc(
+            c.lang,
+            "Data blocks to remove: 0\nData blocks to keep: 0\nSpace to free: 0 B",
+            "Zu entfernende Datenblöcke: 0\nZu behaltende Datenblöcke: 0\nFrei werdender Speicher: 0 B"
+        ),
         "preview result text"
     );
     const QString real_preview_text = result->property("text").toString();

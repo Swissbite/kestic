@@ -137,13 +137,7 @@ fn ac_m0_05_1_deb_contains_qml_depends_recommends_notifyrc_and_autostart() {
         ".deb missing `Recommends: restic (>= 0.18.0)` in:\n{info}"
     );
 
-    let contents_out = Command::new("dpkg-deb")
-        .arg("-c")
-        .arg(&deb_path)
-        .output()
-        .expect("run dpkg-deb -c");
-    assert!(contents_out.status.success(), "dpkg-deb -c failed");
-    let contents = String::from_utf8_lossy(&contents_out.stdout);
+    let contents = deb_contents();
 
     for required_file in [
         "./usr/bin/kestic",
@@ -404,13 +398,7 @@ fn control_field(control: &str, field: &str) -> Vec<String> {
 /// recommends them; a missing program stays «needs installation» at run time.
 #[test]
 fn m5_s04_deb_suggests_rclone_and_openssh_client_only() {
-    let out = Command::new("dpkg-deb")
-        .arg("-f")
-        .arg(find_deb_package())
-        .output()
-        .expect("run dpkg-deb -f");
-    assert!(out.status.success(), "dpkg-deb -f failed");
-    let control = String::from_utf8_lossy(&out.stdout);
+    let control = deb_control();
 
     let suggests = control_field(&control, "Suggests");
     assert!(
@@ -446,13 +434,7 @@ fn m5_s04_deb_suggests_rclone_and_openssh_client_only() {
 /// restic.
 #[test]
 fn m5_s06_deb_depends_on_gpgv() {
-    let out = Command::new("dpkg-deb")
-        .arg("-f")
-        .arg(find_deb_package())
-        .output()
-        .expect("run dpkg-deb -f");
-    assert!(out.status.success(), "dpkg-deb -f failed");
-    let control = String::from_utf8_lossy(&out.stdout);
+    let control = deb_control();
 
     // (a)
     assert!(
@@ -503,6 +485,19 @@ fn deb_control() -> String {
         .expect("run dpkg-deb -f");
     assert!(out.status.success(), "dpkg-deb -f failed");
     String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+fn deb_contents() -> &'static str {
+    static CONTENTS: OnceLock<String> = OnceLock::new();
+    CONTENTS.get_or_init(|| {
+        let out = Command::new("dpkg-deb")
+            .arg("-c")
+            .arg(find_deb_package())
+            .output()
+            .expect("run dpkg-deb -c");
+        assert!(out.status.success(), "dpkg-deb -c failed");
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    })
 }
 
 /// AC-M6-22-1: the `.deb` installs next to any Qt from 6.10 on: (a) `Depends` names no
@@ -873,12 +868,10 @@ fn main() {
 #[test]
 fn ac_m9_216_2_and_4_deb_ships_all_locales_and_localized_desktop_files() {
     let root = workspace_root();
-    let mut expected_langs: std::collections::BTreeSet<String> = fs::read_dir(root.join("po"))
-        .expect("read po/")
-        .filter_map(|e| e.ok())
-        .filter(|e| e.path().is_dir() && e.path().join("kestic.po").is_file())
-        .map(|e| e.file_name().to_string_lossy().into_owned())
-        .collect();
+    let mut expected_langs: std::collections::BTreeSet<String> =
+        kestic_test_support::po::discover_po_catalogs(&root.join("po"))
+            .into_keys()
+            .collect();
     if expected_langs.contains("de") {
         expected_langs.insert("de_CH".to_string());
         expected_langs.insert("de_LI".to_string());
@@ -890,13 +883,7 @@ fn ac_m9_216_2_and_4_deb_ships_all_locales_and_localized_desktop_files() {
         "expected de, de_CH, de_LI in {expected_langs:?}"
     );
 
-    let contents_out = Command::new("dpkg-deb")
-        .arg("-c")
-        .arg(find_deb_package())
-        .output()
-        .expect("run dpkg-deb -c");
-    assert!(contents_out.status.success(), "dpkg-deb -c failed");
-    let contents = String::from_utf8_lossy(&contents_out.stdout);
+    let contents = deb_contents();
 
     for lang in &expected_langs {
         let rel = format!("./usr/share/locale/{lang}/LC_MESSAGES/kestic.mo");

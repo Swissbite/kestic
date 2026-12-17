@@ -147,6 +147,7 @@ const QML_FILES: &[&str] = &[
     "src/shared/FilterField.qml",
     "src/shared/KindChips.qml",
     "src/shared/LiteralMessage.qml",
+    "src/shared/WrappedToolTip.qml",
     "src/window/ToastHost.qml",
     "src/window/NavRow.qml",
     "src/shared/TabNavTextArea.qml",
@@ -178,6 +179,13 @@ fn main() {
 
     let custom_locale = env::var_os("CARGO_TARGET_DIR")
         .map(PathBuf::from)
+        .map(|d| {
+            if d.is_relative() {
+                workspace_root.join(d)
+            } else {
+                d
+            }
+        })
         .filter(|d| *d != workspace_root.join("target"))
         .map(|d| d.join("locale"));
 

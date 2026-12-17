@@ -1325,3 +1325,117 @@ test("AC-M9-217-4 (b): docs-nav persists kestic-lang on online language switcher
   assert.equal(runCase("https:"), "de-ch");
   assert.equal(runCase("file:"), undefined);
 });
+
+test("docs-nav ignores modifier switcher clicks, handles swapPage fetch/DOM fallbacks, and survives storage errors", async () => {
+  const dom = buildPageDom({
+    activeIdx: 0,
+    links: ["index.html", "guides/first-backup/index.html"],
+    headings: ["intro"],
+    langHrefs: ["/kestic/docs/", "/kestic/de/docs/", "/kestic/de-ch/docs/"],
+  });
+  for (const [idx, code] of (["en", "de", "de-ch"] as const).entries()) {
+    if (dom.langLinks[idx] !== undefined) {
+      dom.langLinks[idx]!.dataset["langChoice"] = code;
+    }
+  }
+  let assignedHref = "";
+  let fetchOk = false;
+  let fetchBody = "<html><body><p>no main</p></body></html>";
+  const docListeners = new Map<string, Array<(e: unknown) => void>>();
+  vm.runInNewContext(compileDocsNavScript(), {
+    URL,
+    Promise,
+    Map,
+    Set,
+    Number,
+    String,
+    Element: MockElement,
+    DOMParser: class {
+      parseFromString(html: string) {
+        const hasMain = html.includes('id="main"');
+        return {
+          title: "Next",
+          getElementById: (id: string) => (id === "main" && hasMain ? new MockElement("main", { id: "main" }) : null),
+          querySelector: () => null,
+          querySelectorAll: () => [],
+        };
+      }
+    },
+    fetch: async () => ({ ok: fetchOk, text: async () => fetchBody }),
+    document: {
+      documentElement: dom.html,
+      readyState: "complete",
+      title: "Kestic Handbook",
+      querySelector: (s: string) => dom.html.querySelector(s),
+      querySelectorAll: (s: string) => dom.html.querySelectorAll(s),
+      getElementById: (id: string) => dom.html.getElementById(id),
+      importNode: (n: MockElement) => n,
+      addEventListener: (t: string, fn: (e: unknown) => void) => {
+        const list = docListeners.get(t) ?? [];
+        list.push(fn);
+        docListeners.set(t, list);
+      },
+    },
+    window: {
+      location: {
+        protocol: "https:",
+        origin: "https://swissbite.github.io",
+        href: "https://swissbite.github.io/kestic/docs/index.html",
+        pathname: "/kestic/docs/index.html",
+        hash: "",
+        search: "",
+        assign: (url: string) => {
+          assignedHref = url;
+        },
+      },
+      localStorage: {
+        getItem() {
+          throw new Error("SecurityError");
+        },
+        setItem() {
+          throw new Error("QuotaExceededError");
+        },
+        removeItem() {
+          throw new Error("SecurityError");
+        },
+      },
+      history: { state: null, pushState: () => {}, replaceState: () => {} },
+      scrollY: 0,
+      innerHeight: 800,
+      matchMedia: (q: string) => ({ matches: q === "(prefers-reduced-motion: reduce)" }),
+      requestAnimationFrame: (cb: () => void) => cb(),
+      setTimeout,
+      clearTimeout,
+      scrollTo: () => {},
+      addEventListener: () => {},
+    },
+  });
+
+  // Switcher click with ctrlKey or storage error does not throw.
+  const chLink = dom.langLinks[2];
+  assert.ok(chLink !== undefined);
+  assert.doesNotThrow(() => {
+    for (const fn of docListeners.get("click") ?? []) {
+      fn({ button: 0, ctrlKey: true, target: chLink, preventDefault() {} });
+      fn({ button: 0, target: chLink, preventDefault() {} });
+    }
+  });
+
+  // swapPage falls back to location.assign when fetch fails (!ok).
+  const targetLink = dom.pageLinks[1];
+  assert.ok(targetLink !== undefined);
+  for (const fn of docListeners.get("click") ?? []) {
+    fn({ button: 0, target: targetLink, preventDefault() {} });
+  }
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(assignedHref, "https://swissbite.github.io/kestic/docs/guides/first-backup/index.html");
+
+  // swapPage falls back to location.assign when fetched HTML lacks #main.
+  assignedHref = "";
+  fetchOk = true;
+  for (const fn of docListeners.get("click") ?? []) {
+    fn({ button: 0, target: targetLink, preventDefault() {} });
+  }
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(assignedHref, "https://swissbite.github.io/kestic/docs/guides/first-backup/index.html");
+});

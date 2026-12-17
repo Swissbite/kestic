@@ -154,6 +154,11 @@ fn ac_632_freed_bytes_parses_restic_sizes() {
     };
     assert_eq!(bytes("will remove 0 B"), Some(0), "(a) zero bytes");
     assert_eq!(
+        bytes("total prune: 4 blobs / 512 KiB"),
+        Some(512 * 1024),
+        "(a) KiB"
+    );
+    assert_eq!(
         bytes("to delete: 12 packs (1.3 MiB)"),
         Some(1_363_148),
         "(a) fractional MiB"
@@ -164,6 +169,11 @@ fn ac_632_freed_bytes_parses_restic_sizes() {
         "(a) spaceless GiB"
     );
     assert_eq!(
+        bytes("will remove 2 TiB"),
+        Some(2 * 1024 * 1024 * 1024 * 1024),
+        "(a) TiB"
+    );
+    assert_eq!(
         bytes("to delete: 12 Blocks (3.4 MiB)"),
         Some(3_565_158),
         "(a) ignore non-unit word starting with B"
@@ -172,6 +182,11 @@ fn ac_632_freed_bytes_parses_restic_sizes() {
         bytes("will remove -5 MiB"),
         None,
         "(a) reject negative size"
+    );
+    assert_eq!(
+        bytes("will remove +5 MiB"),
+        None,
+        "(a) reject explicit plus size"
     );
     assert_eq!(
         bytes("will remove -5.5 MiB"),
@@ -199,14 +214,45 @@ fn ac_632_freed_bytes_parses_restic_sizes() {
         "(a) reject scientific-notation size"
     );
     assert_eq!(
+        bytes("will remove 1E5 MiB"),
+        None,
+        "(a) reject uppercase scientific-notation size"
+    );
+    assert_eq!(
         bytes("will remove 1e+5 MiB"),
         None,
         "(a) reject signed scientific-notation size"
     );
     assert_eq!(
+        bytes("will remove 1e-5 MiB"),
+        None,
+        "(a) reject negative-exponent scientific-notation size"
+    );
+    assert_eq!(
+        bytes("will remove 1.5e+5 MiB"),
+        None,
+        "(a) reject fractional scientific-notation size"
+    );
+    assert_eq!(
         bytes("will remove 1.e5 MiB"),
         None,
         "(a) reject dot-exponent size"
+    );
+    assert_eq!(bytes("rate 5 B/s"), None, "(a) reject rate unit B/s");
+    assert_eq!(
+        bytes("will remove 5 BiB"),
+        None,
+        "(a) reject unknown unit BiB"
+    );
+    assert_eq!(
+        bytes("will remove 5 B_foo"),
+        None,
+        "(a) reject trailing underscore"
+    );
+    assert_eq!(
+        bytes("will remove 5 B-tree"),
+        None,
+        "(a) reject trailing hyphen"
     );
     assert_eq!(
         bytes("unused size: 1'234.5 MiB"),

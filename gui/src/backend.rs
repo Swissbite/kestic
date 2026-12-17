@@ -102,7 +102,6 @@ pub(crate) mod qobject {
         #[qproperty(QString, delete_preview_error)]
         #[qproperty(QString, delete_preview_error_kind)]
         #[qproperty(QString, foreign_cleanup_preview_error)]
-        #[qproperty(QString, foreign_cleanup_preview_error_kind)]
         #[qproperty(bool, global_paused)]
         #[qproperty(QString, global_paused_line)]
         #[qproperty(i32, default_overdue_threshold)]
@@ -205,6 +204,7 @@ pub(crate) mod qobject {
         #[cxx_name = "foreignCleanupInventoryReady"]
         fn foreign_cleanup_inventory_ready(
             self: Pin<&mut KesticApp>,
+            request_id: i32,
             dest_id: QString,
             inventory_json: QString,
             error_message: QString,
@@ -740,7 +740,10 @@ pub(crate) mod qobject {
 
         #[qinvokable]
         #[cxx_name = "loadForeignCleanupInventory"]
-        fn load_foreign_cleanup_inventory(self: Pin<&mut KesticApp>, destination_id: &QString);
+        fn load_foreign_cleanup_inventory(
+            self: Pin<&mut KesticApp>,
+            destination_id: &QString,
+        ) -> i32;
 
         #[qinvokable]
         #[cxx_name = "startForeignCleanupPreview"]

@@ -4,21 +4,14 @@
 //! M6-S13 & #389: `kestic.1.gz` in `/usr/share/man/man1/` (AC-M6-13-4) and
 //! `/usr/share/man/de/man1/kestic.1.gz` (AC-M9-389-5).
 
-use super::{find_deb_package, unpacked_deb_root};
+use super::{deb_contents, unpacked_deb_root};
 use kestic_core::cli::{CliCall, EXIT_CODES, EXIT_CODES_DE, ManLanguage};
 use kestic_test_support::tools::short_tempdir;
 use std::fs;
 use std::process::Command;
 
 fn verify_manpage_in_deb(deb_rel: &str, lang: ManLanguage) -> String {
-    let deb = find_deb_package();
-    let list = Command::new("dpkg-deb")
-        .arg("-c")
-        .arg(&deb)
-        .output()
-        .expect("run dpkg-deb -c");
-    assert!(list.status.success(), "dpkg-deb -c failed");
-    let contents = String::from_utf8_lossy(&list.stdout);
+    let contents = deb_contents();
     let deb_member = format!("./{deb_rel}");
     assert!(
         contents.contains(&deb_member),

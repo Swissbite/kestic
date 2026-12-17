@@ -141,7 +141,6 @@ pub struct KesticAppRust {
     pub(super) delete_preview_error: QString,
     pub(super) delete_preview_error_kind: QString,
     pub(super) foreign_cleanup_preview_error: QString,
-    pub(super) foreign_cleanup_preview_error_kind: QString,
     pub(super) global_paused: bool,
     pub(super) global_paused_line: QString,
     pub(super) default_overdue_threshold: i32,

@@ -390,32 +390,11 @@ ColumnLayout {
                             Accessible.name: i18n("Back to %1", crumbDelegate.crumbTitle)
                             onClicked: headerArea.rootWindow.navigateToBreadcrumbIndex(crumbDelegate.index)
 
-                            Controls.ToolTip {
+                            WrappedToolTip {
                                 id: crumbTip
                                 visible: (crumbButton.hovered || crumbButton.visualFocus) && crumbTitleText.elidedText !== crumbDelegate.crumbTitle
                                 delay: Kirigami.Units.toolTipDelay
                                 text: crumbDelegate.crumbTitle
-                                contentItem: Item {
-                                    implicitWidth: crumbTipLabel.width
-                                    implicitHeight: crumbTipLabel.implicitHeight
-
-                                    TextMetrics {
-                                        id: crumbTipMetrics
-                                        font: Kirigami.Theme.defaultFont
-                                        text: crumbTip.text
-                                    }
-
-                                    Controls.Label {
-                                        id: crumbTipLabel
-                                        width: Math.min(Kirigami.Units.gridUnit * 14, Math.ceil(Math.max(crumbTipMetrics.advanceWidth, crumbTipMetrics.boundingRect.width)))
-                                        text: crumbTip.text
-                                        textFormat: Text.PlainText
-                                        wrapMode: Text.Wrap
-                                        font: Kirigami.Theme.defaultFont
-                                        color: Kirigami.Theme.textColor
-                                        Kirigami.Theme.colorSet: crumbTip.Kirigami.Theme.colorSet
-                                    }
-                                }
                             }
 
                             TextMetrics {

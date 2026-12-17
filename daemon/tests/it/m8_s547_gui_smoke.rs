@@ -63,6 +63,22 @@ fn m8_s547_destination_untagged_and_foreign_cleanup() {
                     assert!(out.status.success());
                 }
 
+                // Seed a foreign snapshot with HTML markup in --host (V-06 PlainText regression).
+                let out_evil = Command::new(&variant.bin)
+                    .env("RESTIC_REPOSITORY", &fx.repo_dir)
+                    .env("RESTIC_PASSWORD", &fx.password)
+                    .args([
+                        "backup",
+                        foreign_src.to_str().unwrap(),
+                        "--host",
+                        "<b>evil&amp;host</b>",
+                        "--tag",
+                        "kestic:forbbbbb",
+                    ])
+                    .output()
+                    .unwrap();
+                assert!(out_evil.status.success());
+
                 let dbus_addr = std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated bus");
                 let scene = "m8-s547-cleanup";
                 SmokeContext {

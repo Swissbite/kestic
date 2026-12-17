@@ -411,25 +411,42 @@ fn ac_m9_389_5_b_german_man_page_from_core_table() {
             "(b) missing German section {section}"
         );
     }
-    assert!(
-        !page.contains(".SH EXIT STATUS") && !page.contains(".SH SEE ALSO"),
-        "(b) German man page must translate section headings"
-    );
+    for english_section in [
+        ".SH NAME",
+        ".SH SYNOPSIS",
+        ".SH DESCRIPTION",
+        ".SH COMMANDS",
+        ".SH SECRET RETRIEVAL",
+        ".SH EXIT STATUS",
+        ".SH SEE ALSO",
+    ] {
+        assert!(
+            !page.contains(english_section),
+            "(b) German man page leaked English section {english_section}"
+        );
+    }
     for call in CliCall::ALL {
         assert!(
             page.contains(call.command_line()),
             "(b) missing call {} in German man page",
             call.command_line()
         );
+        let desc = call.description_de();
         assert!(
-            page.contains(call.description_de()),
+            !desc.is_empty() && !desc.contains('\n'),
+            "(b) description_de for {} must be single non-empty line",
+            call.command_line()
+        );
+        assert!(
+            page.contains(desc),
             "(b) missing German description for {} in German man page",
             call.command_line()
         );
     }
-    assert!(
-        !EXIT_CODES_DE.is_empty(),
-        "(b) EXIT_CODES_DE must not be empty"
+    assert_eq!(
+        EXIT_CODES_DE.iter().map(|(c, _)| *c).collect::<Vec<_>>(),
+        EXIT_CODES.iter().map(|(c, _)| *c).collect::<Vec<_>>(),
+        "(b) EXIT_CODES_DE must cover exact same exit codes as EXIT_CODES"
     );
     for (code, desc) in EXIT_CODES_DE {
         assert!(

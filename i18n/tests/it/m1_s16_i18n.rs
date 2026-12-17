@@ -9,13 +9,13 @@
 #[path = "../../../gui/build_po.rs"]
 mod build_po;
 
-use kestic_test_support::po::{PoEntry, parse_po_file};
+use kestic_test_support::po::{PoEntry, discover_po_catalogs, parse_po_file};
 use kestic_test_support::source_texts::{msgid_literals, production_source};
 use kestic_test_support::tools::short_tempdir;
 use kestic_test_support::workspace::{files_with_ext, workspace_root};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 fn extract_pot(root: &Path, out_pot: &Path) {
@@ -36,23 +36,6 @@ fn extract_pot(root: &Path, out_pot: &Path) {
         String::from_utf8_lossy(&out.stdout),
         String::from_utf8_lossy(&out.stderr)
     );
-}
-
-fn discover_po_catalogs(po_dir: &Path) -> BTreeMap<String, PathBuf> {
-    let mut catalogs = BTreeMap::new();
-    for entry in fs::read_dir(po_dir).expect("read po/") {
-        let entry = entry.expect("po/ entry");
-        let path = entry.path();
-        if !path.is_dir() {
-            continue;
-        }
-        let lang = entry.file_name().to_string_lossy().into_owned();
-        let catalog = path.join("kestic.po");
-        if catalog.is_file() {
-            catalogs.insert(lang, catalog);
-        }
-    }
-    catalogs
 }
 
 fn extract_placeholders(text: &str) -> BTreeSet<String> {
@@ -107,6 +90,22 @@ fn check_catalog_completeness(lang: &str, po_file: &Path, pot_file: &Path) {
         String::from_utf8_lossy(&fuzzy.stdout)
     );
 
+    let obsolete = Command::new("msgattrib")
+        .arg("--only-obsolete")
+        .arg(po_file)
+        .output()
+        .expect("run msgattrib --only-obsolete");
+    assert!(
+        obsolete.status.success(),
+        "msgattrib --only-obsolete failed"
+    );
+    assert!(
+        String::from_utf8_lossy(&obsolete.stdout).trim().is_empty(),
+        "{} ({lang}) still has obsolete #~ entries:\n{}",
+        po_file.display(),
+        String::from_utf8_lossy(&obsolete.stdout)
+    );
+
     let msgfmt_out = Command::new("msgfmt")
         .args(["--check", "-o", "/dev/null"])
         .arg(po_file)
@@ -139,12 +138,13 @@ fn empty_translation_findings(entries: &[PoEntry]) -> Vec<String> {
     empty
 }
 
-fn check_placeholders(lang: &str, entries: &[PoEntry]) {
-    let empty = empty_translation_findings(entries);
-    assert!(
-        empty.is_empty(),
-        "{lang}: untranslated singular/plural form(s): {empty:#?}"
-    );
+fn placeholder_findings(lang: &str, entries: &[PoEntry]) -> Vec<String> {
+    let mut findings = Vec::new();
+    for tr_empty in empty_translation_findings(entries) {
+        findings.push(format!(
+            "{lang}: untranslated singular/plural form: {tr_empty}"
+        ));
+    }
     for entry in entries {
         if entry.plural {
             let singular_ph = extract_placeholders(&entry.texts[0]);
@@ -152,18 +152,18 @@ fn check_placeholders(lang: &str, entries: &[PoEntry]) {
             let allowed: BTreeSet<String> = singular_ph.union(&plural_ph).cloned().collect();
             for (idx, tr) in entry.texts[2..].iter().enumerate() {
                 let tr_ph = extract_placeholders(tr);
-                assert!(
-                    tr_ph.is_subset(&allowed),
-                    "{lang}: plural form {idx} of {:?} uses unknown placeholders {tr_ph:?} (allowed {allowed:?}) in {tr:?}",
-                    entry.msgid()
-                );
+                if !tr_ph.is_subset(&allowed) {
+                    findings.push(format!(
+                        "{lang}: plural form {idx} of {:?} uses unknown placeholders {tr_ph:?} (allowed {allowed:?}) in {tr:?}",
+                        entry.msgid()
+                    ));
+                }
                 for req in &plural_ph {
-                    if req != "%1" || idx > 0 {
-                        assert!(
-                            tr_ph.contains(req),
+                    if (req != "%1" || idx > 0) && !tr_ph.contains(req) {
+                        findings.push(format!(
                             "{lang}: plural form {idx} of {:?} missing placeholder {req} in {tr:?}",
                             entry.msgid()
-                        );
+                        ));
                     }
                 }
             }
@@ -171,15 +171,21 @@ fn check_placeholders(lang: &str, entries: &[PoEntry]) {
             let expected = extract_placeholders(entry.msgid());
             for tr in &entry.texts[1..] {
                 let actual = extract_placeholders(tr);
-                assert_eq!(
-                    actual,
-                    expected,
-                    "{lang}: placeholder mismatch for {:?} -> {tr:?}",
-                    entry.msgid()
-                );
+                if actual != expected {
+                    findings.push(format!(
+                        "{lang}: placeholder mismatch for {:?} -> {tr:?} (expected {expected:?}, got {actual:?})",
+                        entry.msgid()
+                    ));
+                }
             }
         }
     }
+    findings
+}
+
+fn check_placeholders(lang: &str, entries: &[PoEntry]) {
+    let findings = placeholder_findings(lang, entries);
+    assert!(findings.is_empty(), "{findings:#?}");
 }
 
 fn msg_keys(entries: &[PoEntry]) -> BTreeSet<(String, Option<String>)> {
@@ -380,8 +386,7 @@ fn ac_m9_216_3_pot_template_in_sync_with_sources() {
 fn ac_m9_216_2_one_file_new_language_dry_run_and_gate() {
     let root = workspace_root();
     let temp = short_tempdir("kestic-new-lang");
-    let pot_file = temp.path().join("kestic.pot");
-    extract_pot(&root, &pot_file);
+    let pot_file = root.join("po/kestic.pot");
 
     let po_copy = temp.path().join("po");
     fs::create_dir_all(po_copy.join("de")).expect("mkdir po/de");
@@ -395,7 +400,7 @@ fn ac_m9_216_2_one_file_new_language_dry_run_and_gate() {
         .arg("--no-wrap")
         .arg("-o")
         .arg(&fr_raw)
-        .arg(root.join("po/kestic.pot"))
+        .arg(&pot_file)
         .output()
         .expect("run msgen");
     assert!(
@@ -419,10 +424,6 @@ fn ac_m9_216_2_one_file_new_language_dry_run_and_gate() {
         .replace(
             "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\\n",
             "PO-Revision-Date: 2026-01-01 00:00+0000\\n",
-        )
-        .replace(
-            "Project-Id-Version: PACKAGE VERSION\\n",
-            "Project-Id-Version: kestic\\n",
         )
         .replace(
             "Plural-Forms: nplurals=INTEGER; plural=EXPRESSION;\\n",
@@ -458,6 +459,15 @@ fn ac_m9_216_2_one_file_new_language_dry_run_and_gate() {
         .expect("compile fr.mo");
     assert!(msgfmt.status.success(), "msgfmt on fr failed");
     assert!(mo_out.is_file() && fs::metadata(&mo_out).expect("stat").len() > 0);
+}
+
+/// Negative gates for `AC-M9-216-2`: untranslated, fuzzy, missing `msgid`, empty plural form,
+/// placeholder mismatches, `msgfmt --check` plural error, manual `de_CH` override, and invalid
+/// locale directory names.
+#[test]
+fn ac_m9_216_2_negative_po_and_locale_name_gates() {
+    let root = workspace_root();
+    let temp = short_tempdir("kestic-neg-lang");
 
     // Negative check: untranslated and fuzzy entries are flagged by msgattrib.
     let bad_po = temp.path().join("bad.po");
@@ -488,7 +498,32 @@ fn ac_m9_216_2_one_file_new_language_dry_run_and_gate() {
         "AC-M9-216-2 (b): fuzzy entry must be detected"
     );
 
-    // Negative check: a plural entry with an empty `msgstr[1]` is rejected even if msgattrib/msgcmp pass.
+    // Negative check: msgcmp rejects a catalog missing a msgid present in the POT.
+    let small_pot = temp.path().join("small.pot");
+    fs::write(
+        &small_pot,
+        "msgid \"\"\nmsgstr \"\"\n\"Content-Type: text/plain; charset=UTF-8\\n\"\n\n\
+         msgid \"Present\"\nmsgstr \"\"\n\nmsgid \"MissingKey\"\nmsgstr \"\"\n",
+    )
+    .expect("write small.pot");
+    let incomplete_po = temp.path().join("incomplete.po");
+    fs::write(
+        &incomplete_po,
+        "msgid \"\"\nmsgstr \"\"\n\"Language: xx\\n\"\n\"Content-Type: text/plain; charset=UTF-8\\n\"\n\n\
+         msgid \"Present\"\nmsgstr \"Da\"\n",
+    )
+    .expect("write incomplete.po");
+    let cmp_missing = Command::new("msgcmp")
+        .arg(&incomplete_po)
+        .arg(&small_pot)
+        .output()
+        .expect("run msgcmp on missing msgid");
+    assert!(
+        !cmp_missing.status.success(),
+        "msgcmp must reject a catalog missing a msgid from POT"
+    );
+
+    // Negative check: plural empty msgstr[1] and placeholder mismatches (missing %2, extra %3, missing %1 in plural).
     let partial_plural_po = temp.path().join("partial_plural.po");
     fs::write(
         &partial_plural_po,
@@ -500,6 +535,87 @@ fn ac_m9_216_2_one_file_new_language_dry_run_and_gate() {
     assert!(
         !empty_forms.is_empty(),
         "AC-M9-216-2 (b): empty msgstr[1] in plural entry must be detected"
+    );
+
+    let bad_ph_po = temp.path().join("bad_placeholders.po");
+    fs::write(
+        &bad_ph_po,
+        "msgid \"\"\nmsgstr \"\"\n\"Language: fr\\n\"\n\"Content-Type: text/plain; charset=UTF-8\\n\"\n\"Plural-Forms: nplurals=2; plural=(n > 1);\\n\"\n\n\
+         msgid \"Copy %1 to %2\"\nmsgstr \"Copier %1\"\n\n\
+         msgid \"Open %1\"\nmsgstr \"Ouvrir %1 et %3\"\n\n\
+         msgid \"%1 item\"\nmsgid_plural \"%1 items\"\nmsgstr[0] \"un élément\"\nmsgstr[1] \"plusieurs éléments\"\n",
+    )
+    .expect("write bad_placeholders.po");
+    let ph_findings = placeholder_findings("fr", &parse_po_file(&bad_ph_po));
+    assert_eq!(
+        ph_findings.len(),
+        3,
+        "expected 3 placeholder findings (missing %2, extra %3, missing %1 in plural): {ph_findings:#?}"
+    );
+
+    // Negative check: msgfmt --check rejects broken plural form count.
+    let bad_plural_hdr = temp.path().join("bad_plural_hdr.po");
+    fs::write(
+        &bad_plural_hdr,
+        "msgid \"\"\nmsgstr \"\"\n\"Language: fr\\n\"\n\"Content-Type: text/plain; charset=UTF-8\\n\"\n\"Plural-Forms: nplurals=2; plural=(n > 1);\\n\"\n\n\
+         msgid \"%1 item\"\nmsgid_plural \"%1 items\"\nmsgstr[0] \"%1 élément\"\n",
+    )
+    .expect("write bad_plural_hdr.po");
+    let msgfmt_bad = Command::new("msgfmt")
+        .args(["--check", "-o", "/dev/null"])
+        .arg(&bad_plural_hdr)
+        .output()
+        .expect("run msgfmt --check on broken plural");
+    assert!(
+        !msgfmt_bad.status.success(),
+        "msgfmt --check must fail when msgstr[1] is missing for nplurals=2"
+    );
+
+    // Manual po/de_CH/kestic.po override is preserved instead of overwritten by msgfilter.
+    let po_copy = temp.path().join("po");
+    fs::create_dir_all(po_copy.join("de")).expect("mkdir po/de");
+    fs::copy(root.join("po/de/kestic.po"), po_copy.join("de/kestic.po")).expect("copy de po");
+    let override_po = po_copy.join("de_CH/kestic.po");
+    fs::create_dir_all(override_po.parent().expect("parent")).expect("mkdir de_CH");
+    fs::write(
+        &override_po,
+        "msgid \"\"\nmsgstr \"\"\n\"Language: de_CH\\n\"\n\"Content-Type: text/plain; charset=UTF-8\\n\"\n\n\
+         msgid \"OverrideMarker\"\nmsgstr \"Manuelle Überschreibung\"\n",
+    )
+    .expect("write override de_CH");
+    let stage = temp.path().join("stage");
+    let gen_override = Command::new(root.join("scripts/po-generate-variants.sh"))
+        .arg(&po_copy)
+        .arg(&stage)
+        .output()
+        .expect("run po-generate-variants.sh with manual override");
+    assert!(gen_override.status.success());
+    let staged_ch = fs::read_to_string(stage.join("de_CH.po")).expect("read staged de_CH.po");
+    assert!(
+        staged_ch.contains("OverrideMarker"),
+        "manual po/de_CH/kestic.po override must be preserved"
+    );
+
+    // Invalid locale directory name is rejected by both po-generate-variants.sh and build_po::is_safe_locale_name.
+    assert!(build_po::is_safe_locale_name("de_CH"));
+    assert!(build_po::is_safe_locale_name("sr@latin"));
+    for bad_name in ["", "-evil", "../de", "de/CH", "de..CH", "de ch", "bad-loc"] {
+        assert!(
+            !build_po::is_safe_locale_name(bad_name),
+            "is_safe_locale_name must reject {bad_name:?}"
+        );
+    }
+    let bad_dir_po = po_copy.join("-evil");
+    fs::create_dir_all(&bad_dir_po).expect("mkdir -evil");
+    fs::write(bad_dir_po.join("kestic.po"), "").expect("write -evil po");
+    let gen_bad = Command::new(root.join("scripts/po-generate-variants.sh"))
+        .arg(&po_copy)
+        .arg(&stage)
+        .output()
+        .expect("run po-generate-variants.sh on invalid dir");
+    assert!(
+        !gen_bad.status.success(),
+        "po-generate-variants.sh must reject invalid locale directory name"
     );
 }
 

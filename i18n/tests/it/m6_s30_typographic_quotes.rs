@@ -116,7 +116,21 @@ fn non_german_typographic_findings(text: &str) -> Vec<String> {
             findings.push(format!("English quote character {ch:?} in German text"));
         }
     }
-    if text.matches('„').count() != text.matches('“').count() {
+    let mut depth: i32 = 0;
+    for ch in text.chars() {
+        match ch {
+            '„' => depth += 1,
+            '“' => {
+                depth -= 1;
+                if depth < 0 {
+                    findings.push("unbalanced German quotes „…“".to_string());
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    if depth != 0 {
         findings.push("unbalanced German quotes „…“".to_string());
     }
     findings
@@ -133,6 +147,7 @@ fn ac_m9_216_1_german_catalog_uses_german_typographic_quotes() {
     assert!(!non_german_typographic_findings("Nach „Test”").is_empty());
     assert!(!non_german_typographic_findings("Nach ‘Test’").is_empty());
     assert!(!non_german_typographic_findings("Nach “Test”").is_empty());
+    assert!(!non_german_typographic_findings("Nach “Test„").is_empty());
     assert!(non_german_typographic_findings("Nach „Schließen“").is_empty());
     assert!(
         non_german_typographic_findings("unter „Snapshots › Verwaist“ durchsuchbar.").is_empty()

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { toSwissGermanText, type SiteLocale } from "./de-ch.ts";
+import { transformSwissGermanStrings, type SiteLocale } from "./de-ch.ts";
 
 export interface DocsChromeTexts {
   readonly htmlLang: string;
@@ -106,36 +106,8 @@ const DE_CHROME: DocsChromeTexts = {
 
 function deriveDeChChrome(de: DocsChromeTexts): DocsChromeTexts {
   return {
+    ...transformSwissGermanStrings(de),
     htmlLang: "de-CH",
-    handbookTitle: toSwissGermanText(de.handbookTitle),
-    handbookShort: toSwissGermanText(de.handbookShort),
-    skipToContent: toSwissGermanText(de.skipToContent),
-    languageLabel: toSwissGermanText(de.languageLabel),
-    sidebarLabel: toSwissGermanText(de.sidebarLabel),
-    tocLabel: toSwissGermanText(de.tocLabel),
-    sections: {
-      overview: toSwissGermanText(de.sections.overview),
-      explanation: toSwissGermanText(de.sections.explanation),
-      guides: toSwissGermanText(de.sections.guides),
-      troubleshooting: toSwissGermanText(de.sections.troubleshooting),
-      referenceFaq: toSwissGermanText(de.sections.referenceFaq),
-    },
-    theme: {
-      prefix: toSwissGermanText(de.theme.prefix),
-      auto: toSwissGermanText(de.theme.auto),
-      light: toSwissGermanText(de.theme.light),
-      dark: toSwissGermanText(de.theme.dark),
-      toLight: toSwissGermanText(de.theme.toLight),
-      toDark: toSwissGermanText(de.theme.toDark),
-      toSystem: toSwissGermanText(de.theme.toSystem),
-    },
-    footer: {
-      handbook: toSwissGermanText(de.footer.handbook),
-      licensedUnder: toSwissGermanText(de.footer.licensedUnder),
-      onGithub: toSwissGermanText(de.footer.onGithub),
-      reportIssue: toSwissGermanText(de.footer.reportIssue),
-    },
-    ogImageAlt: toSwissGermanText(de.ogImageAlt),
   };
 }
 
