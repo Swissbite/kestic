@@ -1,6 +1,6 @@
 ---
 title: Auf neuen Computer umziehen & Wiederherstellungs-Kit
-description: Wiederherstellungs-Kit erzeugen und aufbewahren, Repository-Passwort ändern, bestehende Backups auf einem neuen Computer übernehmen oder ein Repository direkt mit restic öffnen.
+description: Wiederherstellungs-Kit erzeugen und aufbewahren, Backup-Passwort ändern, bestehende Backups auf einem neuen Computer übernehmen oder ein Repository direkt mit restic öffnen.
 section: guides
 order: 22
 ---
@@ -21,17 +21,17 @@ Kestic legt bereits beim Anlegen des ersten Backups ein Wiederherstellungs-Kit a
 1. Öffnen Sie **Ziele**, wählen Sie Ihr Ziel und öffnen Sie unter **Sicherheit** den Punkt **Wiederherstellungs-Kit**.
 2. Kestic erzeugt eine lange, zufällige **Wiederherstellungs-Passphrase**, fügt sie dem Repository als unabhängigen Schlüssel hinzu (`restic key add`) und prüft, ob der neue Schlüssel das Repository entsperrt.
 3. Speichern Sie das Wiederherstellungs-Kit **außerhalb** dieses Computers auf einem der beiden Wege:
-   - **Auf Wechselmedium speichern…:** Kestic erkennt angeschlossene USB-Sticks und Wechseldatenträger, schreibt `kestic-recovery-kit.txt` so, dass nur Ihr Benutzerkonto sie lesen kann (`0600`-Rechte), **prüft die gespeicherte Datei durch Zurücklesen**, warnt, falls das gewählte Laufwerk innerhalb einer Backup-Quelle liegt, und erinnert an das sichere Auswerfen.
+   - **Auf Wechselmedium speichern…:** Kestic erkennt angeschlossene USB-Sticks und Wechseldatenträger, schreibt `kestic-recovery-kit.txt` so, dass nur Ihr Benutzerkonto sie lesen kann (Dateirechte `0600`), **prüft die gespeicherte Datei durch Zurücklesen**, warnt, falls das gewählte Laufwerk innerhalb einer Backup-Quelle liegt, und erinnert an das sichere Auswerfen.
    - **Als Datei speichern…:** Speichern Sie die Kit-Datei in einem verschlüsselten Passwort-Manager, kopieren Sie sie auf ein anderes vertrauenswürdiges Gerät oder drucken Sie sie aus und verwahren Sie den Ausdruck sicher.
 
 > Bewahren Sie Ihr einziges Wiederherstellungs-Kit niemals auf demselben Computer, auf demselben Backup-Laufwerk oder in demselben Repository auf, das es entsperrt.
 
-## Repository-Passwort ändern
+## Backup-Passwort ändern
 
 Wenn Sie Ihr alltägliches **Backup-Passwort** ändern möchten (etwa weil jemand es gesehen haben könnte oder als regelmäßige Sicherheitsmaßnahme):
 
 1. Öffnen Sie **Ziele**, wählen Sie Ihr Ziel und klicken Sie unter **Sicherheit** auf **Repo-Passwort ändern…**.
-   *(Dies ändert das tatsächliche Passwort auf dem Backup-Ziel. Wenn Sie das Passwort bereits auf einem anderen Computer geändert haben und Kestic hier nur das neue Passwort mitteilen müssen, nutzen Sie stattdessen **Gespeichertes Passwort aktualisieren…** im Menü `⋮`.)*
+   *(Dies ändert das tatsächliche Passwort auf dem Backup-Ziel. Wenn Sie das Passwort bereits auf einem anderen Computer geändert haben und Kestic hier nur das neue Passwort mitteilen müssen, nutzen Sie stattdessen **Gespeichertes Passwort aktualisieren…** im Menü `⋮` des Ziels oder direkt auf der Übersichtskarte im Fehlerfall.)*
 2. Geben Sie Ihr neues **Backup-Passwort** ein und klicken Sie auf **Passwort ändern**.
 3. Kestic tauscht dabei nur das Schloss an Ihrem Backup aus – wie beim Wechsel eines Türschlosses, ohne dass etwas im Inneren umgeräumt wird. Das dauert nur wenige Sekunden und verschlüsselt oder überträgt Ihre Backup-Daten **nicht** neu. Damit Sie ein Stromausfall oder Verbindungsabbruch nie aussperren kann, arbeitet Kestic in sicheren Schritten:
    - fügt den neuen Alltagsschlüssel hinzu und prüft ihn (`restic key add`),
@@ -41,7 +41,7 @@ Wenn Sie Ihr alltägliches **Backup-Passwort** ändern möchten (etwa weil jeman
 **Was gültig bleibt und was sich ändert:**
 
 - Ihr offline gespeichertes **Wiederherstellungs-Kit bleibt gültig** – sein unabhängiger Schlüssel wird nicht angerührt.
-- **Andere Computer**, die noch das alte Alltagspasswort verwenden, benötigen nach der Änderung **Gespeichertes Passwort aktualisieren…**.
+- **Andere Computer**, die noch das alte Backup-Passwort verwenden, benötigen nach der Änderung **Gespeichertes Passwort aktualisieren…** (über das Menü `⋮` des Ziels oder die Übersichtskarte).
 - **Ausstehende Entfernung des alten Schlüssels:** Schlägt das Entfernen des alten Schlüssels fehl (etwa wegen eines kurzen Verbindungsabbruchs oder eines Servers im Append-only-Modus), ist das neue Passwort bereits aktiv, und Kestic zeigt unter **Sicherheit** ein Warnbanner mit **Alten Schlüssel entfernen**, damit Sie den Schritt später abschließen können.
 
 <h2 id="adopt-backups-on-a-new-computer">Backups auf einem neuen Computer übernehmen</h2>
@@ -54,7 +54,7 @@ Wenn Sie auf einen neuen Computer umziehen oder Ihr System neu installieren:
 4. Entsperren Sie das Repository:
    - **Mit Ihrem Wiederherstellungs-Kit:** Fügen Sie die **Wiederherstellungs-Passphrase** aus dem Kit ein und aktivieren Sie **Dies ist eine Wiederherstellungs-Passphrase**.
      - Im Normalfall (auf jedem Laufwerk oder Server, der Änderungen erlaubt) legt Kestic automatisch ein **neues alltägliches Backup-Passwort** an, fügt es dem Repository hinzu und speichert *dieses* Passwort in Ihrem **Passwortspeicher** (KWallet / Secret Service). Ihre **Wiederherstellungs-Passphrase** bleibt niemals auf dem Rechner gespeichert, und Ihr **Wiederherstellungs-Kit** bleibt als Ersatzschlüssel erhalten.
-     - Findet Kestic ein älteres Alltagspasswort Ihres früheren Computers, bietet es **Altes Backup-Passwort entfernen?** an, damit Sie den Zugriff des alten Rechners sperren können (etwa nach Verlust oder Diebstahl) – oder behalten können, falls Sie den alten Rechner weiter nutzen.
+     - Findet Kestic ein älteres Backup-Passwort Ihres früheren Computers, bietet es **Altes Backup-Passwort entfernen?** an, damit Sie den Zugriff des alten Rechners sperren können (etwa nach Verlust oder Diebstahl) – oder behalten können, falls Sie den alten Rechner weiter nutzen.
      - Erlaubt das Ziel keine Änderungen (etwa ein schreibgeschütztes Laufwerk oder ein Server, der Änderungen blockiert), verbindet Kestic im Modus **Nur lesen**, damit Sie weiterhin durchsuchen und wiederherstellen können.
    - **Mit Ihrem bisherigen Backup-Passwort:** Geben Sie Ihr aktuelles **Backup-Passwort** direkt ein (**Dies ist eine Wiederherstellungs-Passphrase** bleibt deaktiviert), um es im **Passwortspeicher** (KWallet / Secret Service) zu sichern.
 5. Öffnen Sie nach dem Verbinden **Ziele**, wählen Sie Ihr Ziel und klicken Sie unter **Weitere** auf **Backups von diesem Ziel übernehmen** (oder folgen Sie dem Hinweis auf der Übersicht).

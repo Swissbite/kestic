@@ -403,6 +403,7 @@ fn ac_m9_389_5_b_german_man_page_from_core_table() {
         ".SH ÜBERSICHT",
         ".SH BESCHREIBUNG",
         ".SH BEFEHLE",
+        ".SH GEHEIMNISABRUF",
         ".SH EXIT-STATUS",
         ".SH SIEHE AUCH",
     ] {
@@ -467,5 +468,17 @@ fn ac_m9_389_5_b_german_man_page_from_core_table() {
     assert!(
         page.contains('ß'),
         "German man page must use standard German orthography with ß"
+    );
+    assert!(
+        page.contains("native Backup-Verwaltung"),
+        "(b) German man page must describe Kestic as native Backup-Verwaltung"
+    );
+    assert!(
+        page.contains("Backup-Passwort"),
+        "(b) German man page must use glossary term Backup-Passwort"
+    );
+    assert!(
+        !page.contains("GEHEIMNIS-ABRUF") && !page.contains("Repository-Passwort"),
+        "(b) German man page must not use old heading or non-glossary password term"
     );
 }

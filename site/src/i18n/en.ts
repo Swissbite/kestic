@@ -86,7 +86,7 @@ export const EN_SHOWCASE: ShowcaseTexts = {
           },
           {
             term: "Built-in restic download",
-            text: "No restic 0.18+ installed? Setup downloads the official release and checks its PGP signature and SHA-256 checksum.",
+            text: "No restic 0.18+ installed? Kestic downloads the official release and checks its PGP signature and SHA-256 checksum.",
           },
         ],
         details: {
@@ -163,7 +163,7 @@ export const EN_SHOWCASE: ShowcaseTexts = {
           },
           {
             term: "Recovery kit and new computer",
-            text: "Every new destination adds a separate ≥128-bit recovery passphrase for offline storage (saveable as a file or to removable media with read-back verification). On a new computer, connect the destination to restore files or take over your backup setup.",
+            text: "Every new destination adds a separate, long recovery passphrase (at least 128 bits) for offline storage (that can be saved as a file or to removable media with read-back verification). On a new computer, connect the destination to restore files or take over your backup setup.",
           },
         ],
         details: {
@@ -171,7 +171,7 @@ export const EN_SHOWCASE: ShowcaseTexts = {
           items: [
             {
               term: "Explicit conflict modes",
-              text: "Every restore passes --overwrite (never, if-newer, if-changed, or always) after previewing affected files, and home folders from another user name map to yours at the original location.",
+              text: "Every restore passes --overwrite (never, if-newer, if-changed, or always) after previewing affected files, and home folders from another username map to yours at the original location.",
             },
             {
               term: "Offline kit file guard",
@@ -209,15 +209,15 @@ export const EN_SHOWCASE: ShowcaseTexts = {
           items: [
             {
               term: "Helper-package guidance",
-              text: "Backends that need an external program (such as rclone) name the Debian package to install and let you re-check in place without losing your form.",
+              text: "Backends that need an external program (such as rclone) name the Debian package to install and let you re-check in place without losing your entries.",
             },
             {
               term: "Repository ID verification",
               text: "When editing or moving a destination to a new address or path, Kestic checks that the repository ID matches before saving so two repositories can never be mixed by accident.",
             },
             {
-              term: "Safe local lock unlock",
-              text: "Removes stale locks left by crashed local processes on this machine (restic unlock), while refusing to unlock active local runs or locks held by another host.",
+              term: "Safe local lock release",
+              text: "Releases stale locks left by crashed local processes on this machine (restic unlock), while refusing to release active local runs or locks held by another host.",
             },
           ],
         },
@@ -245,7 +245,7 @@ export const EN_SHOWCASE: ShowcaseTexts = {
       },
       {
         term: "Existing repositories",
-        text: "Connect existing restic repositories; unassigned and orphaned snapshots can be browsed, mounted, and restored read-only, or cleaned up via opt-in destination retention and the guided foreign-snapshot cleanup dialog.",
+        text: "Connect existing restic repositories; unassigned and orphaned snapshots can be browsed, mounted, and restored read-only, or cleaned up via enabling unassigned-snapshot cleanup on the destination and the guided foreign-snapshot cleanup dialog.",
       },
       {
         term: "Handbook, diagnostics & CLI",
@@ -285,7 +285,7 @@ export const EN_SHOWCASE: ShowcaseTexts = {
     cards: [
       {
         title: "Security & threat model",
-        text: "Offline ≥128-bit recovery kit, staged key rotation tested before removing old keys, verified SFTP host keys, and no secrets in config, logs, or command arguments.",
+        text: "Offline recovery kit (at least 128 bits), staged key rotation tested before removing old keys, verified SFTP host keys, and no secrets in config, logs, or command arguments.",
         label: "Security summary & threat model",
         href: `${REPO_URL}/blob/main/README.md#security-and-threat-model`,
       },
@@ -333,7 +333,7 @@ export const EN_SHOWCASE: ShowcaseTexts = {
   status: {
     title: "Release v0.8.0",
     summary:
-      "Eight milestones (M0–M7), v0.7.1, and v0.8.0 (Mount, excludes & NAS) are complete — from five-step setup and disaster recovery on a new computer to signed APT updates, a built-in handbook, read-only FUSE mounting in Dolphin, and reliable NAS handling.",
+      "Eight milestones (M0–M7), v0.7.1, and v0.8.0 (Mount, excludes & NAS) are complete — from five-step setup and recovery on a new computer to signed APT updates, a built-in handbook, read-only FUSE mounting in Dolphin, and reliable NAS handling.",
     releaseHighlights: "v0.8.0 release highlights",
     onlineHandbook: "Online handbook",
     plannedAfter: "Planned after v0.8.0 (German)",
@@ -401,7 +401,7 @@ export const EN_SHOWCASE: ShowcaseTexts = {
         id: "v0.8.0",
         name: "Mount, excludes & NAS",
         scope:
-          "Read-only FUSE mount and Dolphin integration, opt-in unassigned retention and guided foreign-snapshot cleanup, default same-file-system exclude with mount preview, and faster SFTP/network re-probing.",
+          "Read-only FUSE mount and Dolphin integration, opt-in unassigned retention and guided foreign-snapshot cleanup, limiting backups to the same file system by default with mount preview, and faster SFTP/network re-probing.",
         state: "done",
       },
     ],

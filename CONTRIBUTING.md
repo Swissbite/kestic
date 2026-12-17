@@ -19,6 +19,7 @@ Adding a new language requires only a single file pull request with `po/<lang>/k
    - Use short, clear sentences in everyday language.
    - The `%1%` entry controls percentage formatting in your language (for example `%1%`, or `%1 %` with a literal UTF-8 non-breaking space `U+00A0` between `%1` and `%`, as in `po/de/kestic.po`).
    - Regional variants `de_CH` and `de_LI` are generated automatically at build time from `po/de/kestic.po`.
+   - Follow the terminology in [docs/spec/glossary.md](docs/spec/glossary.md) and use typographic quotation marks for your language (verified by `cargo nextest run -p kestic-i18n`).
 5. Verify your catalog locally (optional, also checked automatically in CI):
 
    ```bash

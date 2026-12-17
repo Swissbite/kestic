@@ -87,7 +87,7 @@ export const DE_SHOWCASE: ShowcaseTexts = {
           },
           {
             term: "Eingebauter restic-Download",
-            text: "Kein restic 0.18+ installiert? Der Assistent lädt das offizielle Release herunter und prüft PGP-Signatur und SHA-256-Prüfsumme.",
+            text: "Kein restic 0.18+ installiert? Kestic lädt die offizielle restic-Version herunter und prüft PGP-Signatur und SHA-256-Prüfsumme.",
           },
         ],
         details: {
@@ -133,7 +133,7 @@ export const DE_SHOWCASE: ShowcaseTexts = {
           items: [
             {
               term: "Pausieren & manueller Start",
-              text: "Pausieren Sie Zeitpläne vorübergehend (für eine Stunde, bis morgen oder bis zur Fortsetzung), während manuelle Läufe verfügbar bleiben, und erreichen Sie Kestic über den Systemabschnitt.",
+              text: "Pausieren Sie Zeitpläne vorübergehend (für eine Stunde, bis morgen oder bis Sie sie fortsetzen), während manuelle Läufe verfügbar bleiben, und erreichen Sie Kestic über den Systemabschnitt.",
             },
             {
               term: "Wiederholungen & Überfälligkeits-Hinweise",
@@ -155,8 +155,8 @@ export const DE_SHOWCASE: ShowcaseTexts = {
         lede: "Holen Sie einzelne Dateien zurück, ohne den Rest anzurühren, oder bringen Sie Ihre Backups auf ein neues System.",
         essentials: [
           {
-            term: "Durchstöbern, suchen, vergleichen und einhängen",
-            text: "Durchstöbern Sie Snapshots Ordner für Ordner, hängen Sie sie schreibgeschützt in Dolphin ein (restic mount über FUSE), suchen Sie über Snapshots hinweg nach Namen, vergleichen Sie zwei Snapshots oder löschen Sie ausgewählte Snapshots nach der Vorschau.",
+            term: "Durchsuchen, suchen, vergleichen und einhängen",
+            text: "Durchsuchen Sie Snapshots Ordner für Ordner, hängen Sie sie schreibgeschützt in Dolphin ein (restic mount über FUSE), suchen Sie über Snapshots hinweg nach Namen, vergleichen Sie zwei Snapshots oder löschen Sie ausgewählte Snapshots nach der Vorschau.",
           },
           {
             term: "Sichere Überschreibungs-Vorschau",
@@ -164,7 +164,7 @@ export const DE_SHOWCASE: ShowcaseTexts = {
           },
           {
             term: "Wiederherstellungs-Kit und neuer Computer",
-            text: "Jedes neue Ziel erhält eine eigene ≥128-Bit-Wiederherstellungs-Passphrase zur Offline-Aufbewahrung (speicherbar als Datei oder auf Wechseldatenträger mit Rücklese-Prüfung). Auf einem neuen Rechner verbinden Sie das Ziel, um Dateien wiederherzustellen oder Ihre Backups zu übernehmen.",
+            text: "Jedes neue Ziel erhält eine eigene, besonders lange Wiederherstellungs-Passphrase (mindestens 128 Bit) zur Offline-Aufbewahrung (speicherbar als Datei oder auf Wechseldatenträger mit Rücklese-Prüfung). Auf einem neuen Rechner verbinden Sie das Ziel, um Dateien wiederherzustellen oder Ihre Backups zu übernehmen.",
           },
         ],
         details: {
@@ -172,7 +172,7 @@ export const DE_SHOWCASE: ShowcaseTexts = {
           items: [
             {
               term: "Klare Konfliktmodi",
-              text: "Jede Wiederherstellung übergibt --overwrite (never, if-newer, if-changed oder always) nach der Vorschau betroffener Dateien, und persönliche Ordner eines anderen Benutzernamens werden am Originalort auf Ihren abgebildet.",
+              text: "Jede Wiederherstellung übergibt --overwrite (never, if-newer, if-changed oder always) nach der Vorschau betroffener Dateien, und persönliche Ordner eines anderen Benutzernamens werden am Originalort automatisch auf Ihren eigenen persönlichen Ordner umgeleitet.",
             },
             {
               term: "Schutz für Offline-Kit-Dateien",
@@ -190,7 +190,7 @@ export const DE_SHOWCASE: ShowcaseTexts = {
         id: "destinations",
         short: "Ziele",
         title: "Laufwerke, Server oder Cloud",
-        lede: "Sichern Sie auf ein lokales Laufwerk, Ihren eigenen Server oder in die Cloud – Backup-Passwörter und Backend-Zugangsdaten bleiben in KWallet (oder jedem Secret-Service-Passwortspeicher wie KeePassXC), nie im Klartext in Konfigurationsdateien.",
+        lede: "Sichern Sie auf ein lokales Laufwerk, Ihren eigenen Server oder in die Cloud – Backup-Passwörter und Server- und Cloud-Zugangsdaten bleiben in KWallet (oder jedem Secret-Service-Passwortspeicher wie KeePassXC), nie im Klartext in Konfigurationsdateien.",
         essentials: [
           {
             term: "Lokal, Server und Cloud",
@@ -198,7 +198,7 @@ export const DE_SHOWCASE: ShowcaseTexts = {
           },
           {
             term: "Passwortspeicher und saubere Trennung",
-            text: "Backup-Passwörter und Backend-Zugangsdaten bleiben verschlüsselt in KWallet oder einem Secret-Service-Passwortspeicher – nie in Konfigurationsdateien oder Befehlsargumenten. SFTP nutzt Ihre SSH-Schlüssel oder den ssh-agent, und Kestic entfernt geerbte Cloud-Umgebungsvariablen, damit Ziele ausschließlich ihre eigenen hinterlegten Zugangsdaten verwenden.",
+            text: "Backup-Passwörter und Server- und Cloud-Zugangsdaten bleiben verschlüsselt in KWallet oder einem Secret-Service-Passwortspeicher – nie in Konfigurationsdateien oder Befehlsargumenten. SFTP nutzt Ihre SSH-Schlüssel oder den ssh-agent, und Kestic entfernt vorhandene Cloud-Umgebungsvariablen aus Ihrer Sitzung, damit Ziele ausschließlich ihre eigenen hinterlegten Zugangsdaten verwenden.",
           },
           {
             term: "Flexibles, geprüftes restic",
@@ -217,8 +217,8 @@ export const DE_SHOWCASE: ShowcaseTexts = {
               text: "Beim Bearbeiten oder Umziehen eines Ziels auf eine neue Adresse oder einen neuen Pfad prüft Kestic vor dem Speichern, ob die Repository-ID übereinstimmt, damit zwei Repositories nie versehentlich vermischt werden.",
             },
             {
-              term: "Sicheres Entfernen lokaler Sperren",
-              text: "Entfernt veraltete Sperren abgestürzter lokaler Prozesse auf diesem Rechner (restic unlock), verweigert das Entsperren aber bei aktiven lokalen Läufen oder Sperren eines anderen Hosts.",
+              term: "Sicheres Aufheben lokaler Sperren",
+              text: "Hebt veraltete Sperren abgestürzter lokaler Prozesse auf diesem Rechner auf („Sperre aufheben…“ / restic unlock), verweigert das Aufheben aber bei aktiven lokalen Läufen oder Sperren eines anderen Hosts.",
             },
           ],
         },
@@ -243,11 +243,11 @@ export const DE_SHOWCASE: ShowcaseTexts = {
     powerPoints: [
       {
         term: "Expertenmodus",
-        text: "Direkte restic-Ausschlussmuster mit Negationswarnungen, Groß-/Kleinschreibung ignorierender Abgleich (--iexclude-file), Marker-Dateien, rohe JSON-Log-Hinweise, restic-Begriffe sowie IDs und Tags.",
+        text: "Direkte restic-Ausschlussmuster mit Negationswarnungen, Groß-/Kleinschreibung ignorierender Abgleich (--iexclude-file), Markierungsdateien, rohe JSON-Log-Hinweise, restic-Begriffe sowie IDs und Tags.",
       },
       {
         term: "Bestehende Repositories",
-        text: "Verbinden Sie bestehende restic-Repositories; nicht zugeordnete und verwaiste Snapshots lassen sich schreibgeschützt durchstöbern, einhängen und wiederherstellen oder über optionale Ziel-Aufbewahrung und den geführten Dialog zur Bereinigung fremder Snapshots aufräumen.",
+        text: "Verbinden Sie bestehende restic-Repositories; nicht zugeordnete und verwaiste Snapshots lassen sich schreibgeschützt durchsuchen, einhängen und wiederherstellen oder über optionale Bereinigung nicht zugeordneter Snapshots auf dem Ziel und den geführten Dialog zur Bereinigung fremder Snapshots aufräumen.",
       },
       {
         term: "Handbuch, Diagnose & CLI",
@@ -287,7 +287,7 @@ export const DE_SHOWCASE: ShowcaseTexts = {
     cards: [
       {
         title: "Sicherheit & Bedrohungsmodell",
-        text: "Offline-Wiederherstellungs-Kit (≥128 Bit), gestaffelter Schlüsselwechsel mit Prüfung vor dem Entfernen alter Schlüssel, geprüfte SFTP-Host-Schlüssel und keine Geheimnisse in Konfiguration, Logs oder Befehlsargumenten.",
+        text: "Offline-Wiederherstellungs-Kit (mindestens 128 Bit), gestaffelter Schlüsselwechsel mit Prüfung vor dem Entfernen alter Schlüssel, geprüfte SFTP-Host-Schlüssel und keine Geheimnisse in Konfiguration, Logs oder Befehlsargumenten.",
         label: "Sicherheitsübersicht & Bedrohungsmodell (Englisch)",
         href: `${REPO_URL}/blob/main/README.md#security-and-threat-model`,
       },
@@ -330,7 +330,7 @@ export const DE_SHOWCASE: ShowcaseTexts = {
     handbook: "Handbuch",
     aptHeading: "Automatische Updates über APT & KDE Discover:",
     aptBeforeUrl:
-      "Die Installation des .deb-Pakets richtet auf Wunsch über debconf die offizielle signierte APT-Paketquelle (",
+      "Die Installation des .deb-Pakets richtet auf Wunsch automatisch die offizielle signierte APT-Paketquelle (",
     aptBetweenUrlAndKey: ", Schlüssel ",
     aptAfterKey:
       ") ein, sodass apt und KDE Discover künftige Aktualisierungen und vollständige AppStream-Metadaten automatisch liefern.",
@@ -372,7 +372,7 @@ export const DE_SHOWCASE: ShowcaseTexts = {
       {
         id: "M4",
         name: "Wiederherstellen",
-        scope: "Snapshots durchstöbern, durchsuchen und vergleichen; sichere Überschreibungs-Vorschau.",
+        scope: "Snapshots durchsuchen, nach Dateien suchen und vergleichen; sichere Überschreibungs-Vorschau.",
         state: "erledigt",
       },
       {
@@ -406,7 +406,7 @@ export const DE_SHOWCASE: ShowcaseTexts = {
         id: "v0.8.0",
         name: "Einhängen, Ausschlüsse & NAS",
         scope:
-          "Schreibgeschütztes FUSE-Einhängen und Dolphin-Integration, optionale Aufbewahrung nicht zugeordneter Snapshots und geführte Bereinigung fremder Snapshots, Standard-Ausschluss auf dasselbe Dateisystem mit Einhängepunkt-Vorschau sowie schnellere SFTP-/Netzwerk-Wiederprüfung.",
+          "Schreibgeschütztes FUSE-Einhängen und Dolphin-Integration, optionale Aufbewahrung nicht zugeordneter Snapshots und geführte Bereinigung fremder Snapshots, standardmäßige Beschränkung auf dasselbe Dateisystem mit Einhängepunkt-Vorschau sowie erneute SFTP-/Netzwerkprüfung.",
         state: "erledigt",
       },
     ],
@@ -432,11 +432,11 @@ export const DE_SHOWCASE: ShowcaseTexts = {
     automate: {
       caption:
         "Aufbewahrungs-Zeitleiste: sehen, welche Regel jeden Snapshot erhält, mit Details beim Überfahren.",
-      alt: "Aufbewahrungseinstellungen mit der Voreinstellung Standard von 7 täglichen, 4 wöchentlichen und 12 monatlichen Snapshots, einer farblich codierten dreispurigen Zeitleiste mit Einblendung der erhaltenden Regeln beim Überfahren und der Schaltfläche Vorschau.",
+      alt: "Aufbewahrungseinstellungen mit der Vorlage „Standard“ von 7 täglichen, 4 wöchentlichen und 12 monatlichen Snapshots, einer farblich codierten dreispurigen Zeitleiste mit Einblendung der erhaltenden Regeln beim Überfahren und der Schaltfläche Vorschau.",
     },
     restore: {
       caption: "Die Wiederherstellungs-Vorschau warnt vor dem Überschreiben vorhandener Dateien.",
-      alt: "Dialog Wiederherstellen auf den Originalort mit Überschreibungsmodus Immer, Warnung, dass vorhandene Dateien überschrieben werden, und Liste der betroffenen Datei vor dem Bestätigen.",
+      alt: "Dialog Wiederherstellen mit Ziel „An ursprünglichen Ort“ und Auswahl „Vorhandene Dateien: Immer“, Warnung, dass vorhandene Dateien überschrieben werden, und Liste der betroffenen Datei vor dem Bestätigen.",
     },
     destinations: {
       caption:

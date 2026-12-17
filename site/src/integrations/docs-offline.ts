@@ -9,7 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AstroIntegration } from "astro";
-import { stripScriptsAndStyles } from "../i18n/html-scan.ts";
+import { scanHtml, stripScriptsAndStyles } from "../i18n/html-scan.ts";
 
 const BASE_REQUIRED_OFFLINE_PAGES: readonly string[] = [
   "index.html",
@@ -91,6 +91,54 @@ function assertNoForbiddenMarkup(rawHtml: string, relPath: string): void {
     const val = match[1] ?? "";
     throw new Error(`${relPath}: root-relative CSS url('${val}') is forbidden in offline HTML`);
   }
+
+  assertNoBrokenEmphasis(rawHtml, relPath);
+}
+
+function assertNoBrokenEmphasis(rawHtml: string, relPath: string): void {
+  let emDepth = 0;
+  let lastTextEndedWithStar = false;
+  let checkLeadingStarAfterEmClose = false;
+  scanHtml(rawHtml, {
+    rawInlineTags: new Set(["code", "pre"]),
+    onText(chunk, inRawInline) {
+      if (inRawInline) {
+        lastTextEndedWithStar = false;
+        checkLeadingStarAfterEmClose = false;
+        return;
+      }
+      if (chunk.includes("**")) {
+        throw new Error(`${relPath}: broken emphasis marker '**' in prose`);
+      }
+      if (checkLeadingStarAfterEmClose && chunk.startsWith("*")) {
+        throw new Error(`${relPath}: broken emphasis marker '*' after </em>`);
+      }
+      checkLeadingStarAfterEmClose = false;
+      lastTextEndedWithStar = chunk.endsWith("*");
+    },
+    onTag(_rawTag, tagName, isClosing, inRawInline) {
+      if (inRawInline) {
+        return;
+      }
+      if (tagName === "em") {
+        if (!isClosing) {
+          if (lastTextEndedWithStar) {
+            throw new Error(`${relPath}: broken emphasis marker '*' before <em>`);
+          }
+          emDepth += 1;
+          if (emDepth > 1) {
+            throw new Error(`${relPath}: nested <em> tag indicates broken Markdown emphasis`);
+          }
+        } else {
+          emDepth = Math.max(0, emDepth - 1);
+          checkLeadingStarAfterEmClose = true;
+        }
+      } else {
+        checkLeadingStarAfterEmClose = false;
+      }
+      lastTextEndedWithStar = false;
+    },
+  });
 }
 
 function verifyLinksInFile(

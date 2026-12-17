@@ -1,6 +1,6 @@
 ---
 title: Ziele
-description: Unterstützte Backup-Ziele in Kestic mit konkreten Beispielen – USB-Laufwerke, lokale Ordner, SFTP, REST, S3 und allgemeine restic-URLs.
+description: Unterstützte Backup-Ziele in Kestic mit konkreten Beispielen – USB-Laufwerke, lokale Ordner, SFTP, REST, S3 sowie weitere Cloud-Speicher und rclone.
 section: guides
 order: 23
 ---
@@ -13,7 +13,7 @@ Ein **Ziel** beherbergt ein restic-Repository. Kestic unterstützt sechs Zielkat
 >
 > - **Einfachster Start:** **Externes Laufwerk / USB** – schließen Sie ein eigenes USB-Laufwerk an und verwahren Sie es außerhalb der Sicherungszeiten getrennt vom Laptop.
 > - **Zweite interne Platte:** **Ordner / anderer Datenträger** – bequem, aber denken Sie daran, dass ein *einziges* Backup auf derselben internen Platte wie Ihre Daten Sie bei Plattenausfall oder Diebstahl nicht schützt.
-> - **Außer Haus / entfernt:** **NAS / Server per SSH (SFTP)**, **REST-Server**, **S3-kompatibler Speicher** oder **Allgemeine restic-URL** (Backblaze B2, Azure, Google Cloud, Swift oder `rclone`).
+> - **Außer Haus / entfernt:** **NAS / Server per SSH (SFTP)**, **REST-Server**, **S3-kompatibler Speicher**, **Cloud-Speicher** (Backblaze B2, Azure, Google Cloud, Swift) oder **Cloud-Dienste über rclone**.
 
 ## Unterstützte Ziel-Arten
 
@@ -72,14 +72,14 @@ Verbindet sich mit Amazon S3 oder jedem S3-kompatiblen Anbieter (etwa MinIO, Het
 - **Beispielfelder:**
   - **Endpoint:** `https://s3.eu-central-1.amazonaws.com` (oder `https://minio.local:9000`)
   - **Bucket:** `my-kestic-backups` (3–63 Kleinbuchstaben, Ziffern, Punkte oder Bindestriche)
-  - **Pfad (optional):** `laptop` (Unterordner-Präfix im Bucket)
-  - **Region (optional):** `eu-central-1` (als `AWS_DEFAULT_REGION` übergeben)
+  - **Pfad:** *(optional)* `laptop` (Unterordner-Präfix im Bucket)
+  - **Region:** *(optional)* `eu-central-1` (als `AWS_DEFAULT_REGION` übergeben)
   - **Access-Key** & **Secret-Key:** Sicher in KWallet / Secret Service gespeichert.
   - *(Resultierende restic-URL: `s3:https://s3.eu-central-1.amazonaws.com/my-kestic-backups/laptop`)*
 
-### Allgemeine restic-URL (Backblaze B2, Azure, Google Cloud, Swift und rclone)
+### Weitere Cloud-Speicher und rclone (Backblaze B2, Azure, Google Cloud, Swift und rclone)
 
-Unter **Cloud-Speicher** (**Backblaze B2**, **Azure**, **Google Cloud**, **Swift**) und **Cloud-Dienste über rclone** (**rclone**) nutzt Kestic das Formular **Allgemeine restic-URL** mit expliziten Umgebungsvariablen pro Ziel:
+Unter **Cloud-Speicher** (**Backblaze B2**, **Azure**, **Google Cloud**, **Swift**) und **Cloud-Dienste über rclone** (**rclone**) tragen Sie die Zieladresse im Feld **Repository-URL:** bzw. **rclone-Remote:** ein und legen bei Bedarf eigene **Umgebungsvariablen** pro Ziel an:
 
 | Backend | Beispieleingabe in Kestic | Typische Umgebungsvariablen |
 | --- | --- | --- |
@@ -89,7 +89,7 @@ Unter **Cloud-Speicher** (**Backblaze B2**, **Azure**, **Google Cloud**, **Swift
 | **OpenStack Swift** | `swift:backups:/laptop` | `OS_AUTH_URL`, `OS_USERNAME`, `OS_PASSWORD` (geheim), … |
 | **rclone** | `gdrive:Backups/laptop` *(Kestic ergänzt `rclone:` automatisch)* | Erfordert ein auf dem System installiertes `rclone` und ein im Terminal mit `rclone config` angelegtes Remote |
 
-Markieren Sie Zugangsdaten-Variablen als **geheim**, damit Kestic deren Werte ausschließlich in KWallet / Secret Service hält und niemals in `config.toml` schreibt. Vor dem Start von restic leert Kestic geerbte Backend-Variablen aus Ihrer Shell-Umgebung, sodass Backups nie versehentlich auf ein fremdes Cloud-Konto schreiben.
+Markieren Sie Zugangsdaten-Variablen mit **Geheim**, damit Kestic deren Werte ausschließlich in KWallet / Secret Service hält und niemals in `config.toml` schreibt. Vor jedem restic-Aufruf leert Kestic bereits in Ihrer Shell gesetzte Cloud-Umgebungsvariablen, sodass ein Backup-Lauf nie versehentlich auf ein fremdes Konto schreibt.
 
 Alle backend-spezifischen Variablen und URL-Formate finden Sie in der [offiziellen restic-Anleitung zum Anlegen eines Repositories](https://restic.readthedocs.io/en/stable/030_preparing_a_new_repo.html).
 
@@ -98,13 +98,13 @@ Alle backend-spezifischen Variablen und URL-Formate finden Sie in der [offiziell
 Sie haben bereits ein restic-Repository, das über die Befehlszeile oder ein anderes Programm erstellt wurde? Sie können es sicher in Kestic einbinden:
 
 1. Klicken Sie auf der Startseite auf **Bestehendes Backup verbinden…** – oder öffnen Sie **Ziele → Ziel hinzufügen…**, wählen Sie die passende Ziel-Art, tragen Sie die Zieldaten ein und klicken Sie auf **Verbindung testen** (Kestic erkennt das bestehende Repository automatisch und fragt nach dessen Passwort; im **Expertenmodus** können Sie auch ausdrücklich **Bestehendes Repository verbinden** wählen).
-2. Geben Sie das Repository-Passwort ein und klicken Sie auf **Verbindung testen**, um den Zugriff zu prüfen.
+2. Geben Sie das **Backup-Passwort** ein und klicken Sie auf **Verbindung testen**, um den Zugriff zu prüfen.
 3. Vorhandene Snapshots ohne Kestic-Tag erscheinen unter **Snapshots → Weitere Snapshots**, wo Sie sie durchsuchen, einhängen, vergleichen und wiederherstellen können. Kestic belässt sie schreibgeschützt, sofern Sie keine Bereinigung nicht zugeordneter Snapshots aktivieren, und neue Kestic-Backups auf demselben Ziel nutzen ihre eigenen `kestic:<backup-id>`-Tags (siehe [Grundbegriffe](../explanation/concepts.md#coming-from-restic)).
 
 ## Ziel bearbeiten oder entfernen
 
 - **Verbindung bearbeiten…** (`⋮`-Menü eines Ziels): Aktualisieren Sie Host, Pfad, Zugangsdaten oder Namen, falls ein Server umgezogen ist oder sich Zugangsdaten geändert haben. Kestic prüft die Repository-ID und verhindert, dass ein bestehendes Ziel unbemerkt auf ein *anderes* Repository umgebogen wird – nutzen Sie **Als neues Ziel hinzufügen…**, wenn Sie ein getrenntes Repository verbinden möchten.
-- **Ziel entfernen…** (`⋮`-Menü): Entfernt das Ziel aus der Kestic-Konfiguration, **ohne Dateien oder Snapshots auf dem Speicher zu löschen**. Verknüpfte Backups müssen Sie zuvor aus Kestic entfernen.
+- **Ziel entfernen…** (`⋮`-Menü): Entfernt das Ziel aus der Kestic-Konfiguration, **ohne Dateien oder Snapshots auf dem Ziel zu löschen**. Verknüpfte Backups müssen Sie zuvor aus Kestic entfernen.
 
 ## Ziele, die nur Anhängen erlauben
 

@@ -256,6 +256,45 @@ test("verifyOfflineHtmlDir rejects module scripts and duplicate IDs", () => {
       );
     },
   );
+
+  withTempOfflineSite(
+    (dir) => {
+      assert.throws(() => verifyOfflineHtmlDir(dir), /nested <em>/);
+    },
+    (dir) => {
+      fs.writeFileSync(
+        path.join(dir, "de/guides/destinations/index.html"),
+        "<em><em>Repository-URL</em>:</em>*",
+        "utf8",
+      );
+    },
+  );
+
+  withTempOfflineSite(
+    (dir) => {
+      assert.throws(() => verifyOfflineHtmlDir(dir), /broken emphasis marker '\*\*'/);
+    },
+    (dir) => {
+      fs.writeFileSync(
+        path.join(dir, "de/explanation/concepts/index.html"),
+        "<em>rclone-Remote</em>:**",
+        "utf8",
+      );
+    },
+  );
+
+  withTempOfflineSite(
+    (dir) => {
+      assert.throws(() => verifyOfflineHtmlDir(dir), /broken emphasis marker '\*'/);
+    },
+    (dir) => {
+      fs.writeFileSync(
+        path.join(dir, "de/guides/first-backup/index.html"),
+        "<em>Repository-URL</em>*",
+        "utf8",
+      );
+    },
+  );
 });
 
 // AC-M9-217-1 (d): offline handbook build drops showcase index.html and rejects de-ch output.

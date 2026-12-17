@@ -34,8 +34,8 @@ Standardmäßig löscht Kestic nur Daten-Snapshots, die Kestic für ein auf **di
 
 Wenn Kestic auch diese übrigen Snapshots auf einem Ziel bereinigen soll:
 
-- **Automatische Bereinigung nicht zugeordneter Snapshots:** Aktivieren Sie unter **Ziel → Wartung → Nicht zugeordnete Snapshots** die Option **Auch nicht zugeordnete Snapshots bereinigen**, wählen Sie eine Aufbewahrungsregel und filtern Sie optional nach Tag.
-- **Geführtes Aufräumen fremder Snapshots:** Öffnen Sie beim Ziel den Dialog **Fremde Snapshots aufräumen**, wählen Sie fremde Kestic-Backups oder verwaiste Metadaten-Snapshots und prüfen Sie den freiwerdenden Speicherplatz (`restic forget --dry-run`), bevor Sie mit **Fremde Snapshots löschen** bestätigen.
+- **Automatische Bereinigung nicht zugeordneter Snapshots:** Öffnen Sie **Ziele → `<Ziel>` → Wartungszeitplan bearbeiten**, aktivieren Sie unter **Nicht zugeordnete Snapshots** den Schalter **Automatische Aufbewahrung** (*Auch nicht zugeordnete Snapshots bereinigen*), wählen Sie eine Aufbewahrungsregel und filtern Sie optional nach Tag.
+- **Geführtes Aufräumen fremder Snapshots:** Öffnen Sie beim Ziel den Dialog **Fremde Snapshots aufräumen**, wählen Sie fremde Kestic-Backups oder verwaiste Metadaten-Snapshots, klicken Sie auf **Vorschau** und prüfen Sie den freiwerdenden Speicherplatz (`restic forget --dry-run`), bevor Sie mit **Fremde Snapshots löschen** bestätigen.
 
 Um einen einzelnen nicht zugeordneten oder externen Snapshot manuell im Terminal zu löschen, nutzen Sie [Shell-Umgebung kopieren](./new-computer.md#terminal-use-alongside-kestic) und führen Sie aus:
 

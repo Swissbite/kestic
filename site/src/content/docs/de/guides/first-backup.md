@@ -11,14 +11,14 @@ Kestic führt Sie von der frischen Installation bis zum ersten verschlüsselten 
 
 ## Bevor Sie beginnen
 
-- **Speicherort für das Backup wählen:** Für die meisten Nutzer ist ein **externes USB-Laufwerk** der einfachste Einstieg; ein Heimnetzwerk-Laufwerk (NAS) oder Cloud-Speicher bietet sich an, wenn Sie zusätzlich eine Kopie außer Haus wünschen. Ein Backup nur in einen Ordner auf derselben internen Festplatte schützt zwar vor versehentlichem Löschen, hilft aber nicht bei einem Defekt der Platte oder Diebstahl des Rechners.
+- **Ziel für das Backup wählen:** Für die meisten Nutzer ist ein **externes USB-Laufwerk** der einfachste Einstieg; ein Heimnetzwerk-Laufwerk (NAS) oder Cloud-Speicher bietet sich an, wenn Sie zusätzlich eine Kopie außer Haus wünschen. Ein Backup nur in einen Ordner auf derselben internen Festplatte schützt zwar vor versehentlichem Löschen, hilft aber nicht bei einem Defekt der Platte oder Diebstahl des Rechners.
 - **restic prüfen (automatisch beim ersten Start):** Beim Öffnen prüft Kestic, ob **restic 0.18.0 oder neuer** (das von Kestic genutzte Sicherungsprogramm) auf Ihrem System installiert ist. Fehlt es oder ist es zu alt, erscheint auf der Startseite direkt ein Hinweis zum Herunterladen der offiziellen Ausgabe (**Von Kestic verwaltet**) – klicken Sie auf **restic herunterladen**, und Kestic lädt sie herunter und prüft automatisch die digitale Signatur sowie die Prüfsumme, um sicherzustellen, dass die Datei echt und unverändert ist. Sie können die restic-Quelle später jederzeit unter **☰ → Kestic einrichten…** umstellen.
 
 Wenn Sie bereit sind, klicken Sie auf der Startseite auf **Erstes Backup anlegen…**, um den Assistenten in fünf Schritten zu starten.
 
 ## 1. Auswählen, was gesichert wird
 
-- Standardmäßig sichert Kestic Ihren **persönlichen Ordner** und überspringt vorübergehende Daten (Programm-Caches in `.cache` im persönlichen Ordner, **Downloads**, Standard-Cache-Ordner, Papierkorb-Ordner und andere eingehängte Laufwerke).
+- Standardmäßig sichert Kestic Ihren **persönlichen Ordner** und überspringt vorübergehende Daten (**Zwischenspeicher** wie Programm-Caches in `.cache` im persönlichen Ordner und Standard-Cache-Ordner, **Downloads**, **Papierkorb** sowie andere eingehängte Laufwerke).
 - Klicken Sie auf **Anderen Ordner wählen…**, wenn Sie stattdessen einen anderen Ordner sichern möchten.
 - **Hinweis zu Downloads:** Ihr Ordner **Downloads** wird standardmäßig übersprungen. Wenn dort wichtige Dateien liegen, können Sie die ausgeschlossenen Ordner in Schritt 5 (oder später jederzeit unter **Backup → Ausschluss-Regeln**) anpassen.
 
@@ -34,7 +34,7 @@ Legen Sie fest, wo Ihre verschlüsselten Backups gespeichert werden – **Extern
 ## 4. Backup-Passwort festlegen und Wiederherstellungs-Kit speichern
 
 1. Geben Sie ein starkes **Backup-Passwort** ein und bestätigen Sie es. Es verschlüsselt Ihr Backup und wird sicher im Passwortdienst von KDE (**KWallet** / Secret Service) gespeichert, damit automatische Backups ohne ständige Passwortabfrage laufen können.
-   - Passwörter dürfen nicht mit einem Leerzeichen beginnen oder enden und keine unsichtbaren Zeichen (wie Tabulatoren oder Zeilenumbrüche) enthalten, damit das gemerkte Passwort im Ernstfall exakt dem entspricht, was `restic` bei einer manuellen Wiederherstellung erwartet.
+   - Passwörter dürfen nicht mit einem Leerzeichen beginnen oder enden und keine unsichtbaren Zeichen (wie Tabulatoren oder Zeilenumbrüche) enthalten, damit das gespeicherte Passwort im Ernstfall exakt dem entspricht, was `restic` bei einer manuellen Wiederherstellung erwartet.
 2. Speichern Sie noch im selben Schritt Ihr **Wiederherstellungs-Kit**. Da Ihr alltägliches **Backup-Passwort** in KWallet auf *diesem* Computer liegt, legt Kestic einen getrennten Ersatzschlüssel an – Ihr **Wiederherstellungs-Kit** –, damit Sie Ihre Backups auch bei Verlust oder Plattenschaden dieses Rechners wieder entsperren können:
    - **Auf Wechselmedium speichern…:** Speichert das Kit auf einem separaten USB-Stick, prüft die Datei durch Zurücklesen und erinnert Sie daran, das Laufwerk sicher auszuwerfen.
    - **Als Datei speichern…:** Speichert die Kit-Datei, damit Sie sie in einem Passwort-Manager ablegen, auf ein anderes Gerät kopieren oder auf Papier ausdrucken und sicher aufbewahren können.
@@ -51,12 +51,12 @@ Legen Sie fest, wo Ihre verschlüsselten Backups gespeichert werden – **Extern
 Prüfen Sie den Schritt **Zusammenfassung**, bevor etwas kopiert wird:
 
 - **Geschätzte Größe:** Kestic ermittelt vorab, wie viele Dateien und wie viel Speicherplatz Ihr erstes Backup umfasst.
-- **Nicht gesichert (`Ändern…`):** Prüfen Sie die übersprungenen Ordner (einschließlich **Downloads**) und passen Sie die [Ausschluss-Regeln](./exclude-rules.md) bei Bedarf direkt hier an.
-- **Sichere Voreinstellungen:**
+- **Nicht gesichert:** Zeigt die übersprungenen Ordner (**Downloads**, **Papierkorb**, **Zwischenspeicher**). Über **Ändern…** bearbeiten Sie die ausgeschlossenen Ordner und [Ausschluss-Regeln](./exclude-rules.md) direkt hier.
+- **Standardwerte:**
   - **Zeitplan:** Täglich um **12:00** (holt versäumte Läufe automatisch nach, wenn der Computer im Ruhezustand oder ausgeschaltet war).
   - **Laufbedingungen:** Auf Laptops warten automatische Backups auf **Netzstrom** (und bei entfernten Zielen auf eine Netzwerkverbindung).
   - **Aufbewahrung:** Vorlage **Standard** – behält **7 tägliche, 4 wöchentliche und 12 monatliche** Snapshots.
-  - **Wartung:** Automatisch wöchentliches Bereinigen (**Aufräumen**) und monatliche Integritätsprüfung (**Prüfen**) am Ziel.
+  - **Ausschlüsse & Wartung:** **Zwischenspeicher**, **Papierkorb** und **Downloads** sind standardmäßig ausgeschlossen, ebenso **Nur dieses Dateisystem**; wöchentliches **Aufräumen** und monatliches **Prüfen** am Ziel laufen automatisch.
 
 Alle diese Einstellungen lassen sich später jederzeit unter [Zeitplan und Aufbewahrung](./schedule-and-retention.md) ändern. Klicken Sie auf **Jetzt sichern**, um das Repository anzulegen und Ihr erstes verschlüsseltes Backup sofort zu starten (oder auf **Speichern, später sichern**, um die Einstellungen ohne sofortigen Lauf zu speichern).
 

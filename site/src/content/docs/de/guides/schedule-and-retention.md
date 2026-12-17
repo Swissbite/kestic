@@ -54,13 +54,13 @@ Wählen Sie unter **Backup → Aufbewahrung** eine Vorlage oder stellen Sie eige
 | --- | --- |
 | **Standard** *(Voreinstellung)* | **7 tägliche, 4 wöchentliche, 12 monatliche** |
 | **Sparsam** | **7 tägliche, 4 wöchentliche** |
-| **Lang** | **7 tägliche, 4 wöchentliche, 12 monatliche, unbegrenzt jährliche** |
-| **Eigene Regeln** | Beliebige Kombination aus Anzahlen (letzte / stündliche / tägliche / wöchentliche / monatliche / jährliche – feste Zahl oder `unbegrenzt`) und Kalenderzeiträumen (z. B. alles aus den letzten `30d` / 30 Tagen behalten, über `--keep-within*`) |
+| **Lang** | **7 tägliche, 4 wöchentliche, 12 monatliche, alle jährlichen** |
+| **Eigene Regeln** | Beliebige Kombination aus Anzahlen (letzte / stündliche / tägliche / wöchentliche / monatliche / jährliche – feste Zahl oder Spalte **Alle**) und Kalenderzeiträumen (unter **Nach Zeitraum** mit **Menge** und **Einheit**, z. B. **30 Tage** – entspricht `--keep-within*`) |
 
 ### Wie kombinierte Regeln zusammenwirken
 
 - **Jede passende Regel behält einen Snapshot:** Sind mehrere Regeln aktiv, bleibt ein Snapshot erhalten, sobald **mindestens eine** Regel auf ihn zutrifft. Bei **Standard** (7 tägliche, 4 wöchentliche, 12 monatliche) behält Kestic den jeweils neuesten Snapshot der letzten 7 Tage mit Backup, der letzten 4 Wochen und der letzten 12 Monate.
-- **Anzahlen vs. Kalenderzeiträume:** Anzahlregeln (`7 tägliche`, `4 wöchentliche` usw.) zählen **Zeiträume, in denen tatsächlich gesichert wurde** – liegt Ihr Laptop zwei Wochen im Urlaub ausgeschaltet, werden ältere Snapshots **nicht** weggeräumt. Zeitraumregeln (etwa alles innerhalb von `30d`) zählen Kalenderzeit ab dem neuesten Snapshot rückwärts.
+- **Anzahlen vs. Kalenderzeiträume:** Anzahlregeln (`7 tägliche`, `4 wöchentliche` usw.) zählen **Zeiträume, in denen tatsächlich gesichert wurde** – liegt Ihr Laptop zwei Wochen im Urlaub ausgeschaltet, werden ältere Snapshots **nicht** weggeräumt. Zeitraumregeln (etwa **30 Tage** unter **Nach Zeitraum**, entspricht `--keep-within*`) zählen Kalenderzeit ab dem neuesten Snapshot rückwärts.
 - **Eingebaute Schutzmechanismen:**
   - Kestic verlangt immer mindestens eine aktive Behaltensregel (und übergibt niemals `--unsafe-allow-remove-all`), sodass Ihr neuester Snapshot stets geschützt bleibt.
   - Kestic wendet die Aufbewahrung getrennt für jedes Backup an (anhand seines Tags `kestic:<backup-id>` mit `--group-by tags`, sodass ein Umbenennen des Rechners oder Übernehmen auf einen neuen Computer Ihren Verlauf nie zerschneidet). Außerdem löscht es niemals **Metadaten-Snapshots** (`kestic-meta:*`, siehe [Grundbegriffe](../explanation/concepts.md#metadata-snapshots)) oder Snapshots, die ein anderes Backup mitnutzt.
@@ -77,7 +77,7 @@ Das Entfernen alter Snapshots aktualisiert die Snapshot-Liste, während **Wartun
 - **Aufräumen (`restic prune`):** Standardmäßig **wöchentlich am Sonntag um `12:00`**. Löscht endgültig übrige Datenblöcke, die von keinem verbleibenden Snapshot mehr benötigt werden, und gibt Speicherplatz auf Ihrem Laufwerk oder Server frei.
 - **Prüfen (`restic check`):** Standardmäßig **monatlich am ersten Sonntag um `12:00`**. Kontrolliert Struktur und Dateikatalog Ihres Backups auf Beschädigungen. Um das Herunterladen von Gigabyte an Daten zu vermeiden (was bei Cloud-Anbietern Abrufgebühren verursachen kann), prüft das geplante **Prüfen** den Katalog ohne erneuten Download jeder Datei (einfaches `restic check`, ohne `--read-data`). *(Erfahrene Nutzer, die eine vollständige oder stichprobenartige Prüfung der Rohdaten wünschen, können `restic check --read-data` oder `--read-data-subset` über [Shell-Umgebung kopieren](./new-computer.md#terminal-use-alongside-kestic) ausführen.)*
 
-**Wenn mehrere Computer ein Ziel teilen:** Mehrere Rechner können parallel auf dasselbe Ziel sichern, aber **Aufräumen** (`restic prune`) braucht exklusiven Zugriff und blockiert vorübergehend Backups anderer Computer. Deshalb stellt Kestic die geplante Wartung automatisch auf **Nur manuell**, sobald Sie ein Ziel verbinden, das bereits Snapshots eines anderen Computers enthält. Geplante Wartung läuft nur bei Netzstrom und ungetakteten Verbindungen; Sie können die Zeitpläne jederzeit unter **Ziele** anpassen oder **Aufräumen** und **Prüfen** manuell starten.
+**Wenn mehrere Computer ein Ziel teilen:** Mehrere Rechner können parallel auf dasselbe Ziel sichern, aber **Aufräumen** (`restic prune`) braucht exklusiven Zugriff und blockiert vorübergehend Backups anderer Computer. Deshalb stellt Kestic die geplante Wartung automatisch auf **Nur manuell**, sobald Sie ein Ziel verbinden, das bereits Snapshots eines anderen Computers enthält. Geplante Wartung läuft nur bei Netzstrom und ungetakteten Verbindungen; Sie können die Zeitpläne jederzeit unter **Ziele → `<Ziel>` → Wartungszeitplan bearbeiten** anpassen (für ein sofortiges `restic prune` oder `restic check` im Terminal nutzen Sie [Shell-Umgebung kopieren](./new-computer.md#terminal-use-alongside-kestic); steht nach einem gesperrten Lauf eine Aufbewahrung aus, holt **Wartung jetzt ausführen** beim Ziel bzw. **Backups → `<Backup>` → Vollständige Konfiguration anzeigen → Ziel-Wartung jetzt ausführen** diese ausstehende Aufbewahrung sofort nach).
 
 Vertiefende Hinweise zur Repository-Wartung bietet die [offizielle restic-Anleitung zu working with repositories](https://restic.readthedocs.io/en/stable/045_working_with_repos.html).
 
@@ -86,5 +86,5 @@ Vertiefende Hinweise zur Repository-Wartung bietet die [offizielle restic-Anleit
 Öffnen Sie **Verlauf**, um jeden Backup-, Wartungs- und Wiederherstellungslauf zu prüfen:
 
 - **Ergebnis:** Zeigt, ob der Lauf erfolgreich war, wie lange er gedauert hat und wie viele Dateien und Daten verarbeitet wurden (bzw. wie viele Snapshots entfernt und wie viel Platz bei der Wartung frei wurde), plus Abhilfeaktionen und **Hilfe**-Links im Fehlerfall.
-- **Protokoll:** Zeigt leicht lesbare Einträge mit Filtern (**Alle**, Warnungen, Fehler), Suche (`Ctrl+F`) und **Protokoll kopieren**.
+- **Protokoll:** Zeigt leicht lesbare Einträge mit Filtern (**Alle**, **Nur Warnungen**, **Nur Fehler**), Suche (`Ctrl+F`) und **Protokoll kopieren**.
 - **Befehle:** Zeigt die genauen `restic`-Befehle und Namen von Umgebungsvariablen (niemals Geheimwerte) dieses Laufs. Sie können Befehle auch schon vor der Ausführung über **Befehl anzeigen** in Aktionsdialogen und `⋮`-Menüs überall in Kestic einsehen.
