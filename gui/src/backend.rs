@@ -102,7 +102,6 @@ pub(crate) mod qobject {
         #[qproperty(QString, delete_preview_error)]
         #[qproperty(QString, delete_preview_error_kind)]
         #[qproperty(QString, foreign_cleanup_preview_error)]
-        #[qproperty(QString, foreign_cleanup_preview_error_kind)]
         #[qproperty(bool, global_paused)]
         #[qproperty(QString, global_paused_line)]
         #[qproperty(i32, default_overdue_threshold)]

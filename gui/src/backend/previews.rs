@@ -32,32 +32,32 @@ type Setter = fn(Pin<&mut qobject::KesticApp>, QString);
 /// The property through which one kind of preview reports its error to QML.
 struct PreviewSlots {
     error: Setter,
-    error_kind: Setter,
+    error_kind: Option<Setter>,
     /// Cancels a preview of this kind in the daemon.
     cancel: fn(&KesticClient, &str) -> zbus::Result<()>,
 }
 
 const DRY_RUN: PreviewSlots = PreviewSlots {
     error: qobject::KesticApp::set_dry_run_error,
-    error_kind: qobject::KesticApp::set_dry_run_error_kind,
+    error_kind: Some(qobject::KesticApp::set_dry_run_error_kind),
     cancel: |client, pid| client.cancel_backup_dry_run(pid).map(drop),
 };
 
 const RETENTION: PreviewSlots = PreviewSlots {
     error: qobject::KesticApp::set_retention_preview_error,
-    error_kind: qobject::KesticApp::set_retention_preview_error_kind,
+    error_kind: Some(qobject::KesticApp::set_retention_preview_error_kind),
     cancel: |client, pid| client.cancel_retention_preview(pid).map(drop),
 };
 
 const DELETE_SNAPSHOTS: PreviewSlots = PreviewSlots {
     error: qobject::KesticApp::set_delete_preview_error,
-    error_kind: qobject::KesticApp::set_delete_preview_error_kind,
+    error_kind: Some(qobject::KesticApp::set_delete_preview_error_kind),
     cancel: |client, pid| client.cancel_delete_snapshots_preview(pid).map(drop),
 };
 
 const FOREIGN_CLEANUP: PreviewSlots = PreviewSlots {
     error: qobject::KesticApp::set_foreign_cleanup_preview_error,
-    error_kind: qobject::KesticApp::set_foreign_cleanup_preview_error_kind,
+    error_kind: None,
     cancel: |client, pid| client.cancel_foreign_cleanup_preview(pid).map(drop),
 };
 
@@ -65,7 +65,9 @@ impl qobject::KesticApp {
     /// Puts the preview into the error state with `text`.
     fn preview_failed(mut self: Pin<&mut Self>, slots: &PreviewSlots, text: &str) {
         (slots.error)(self.as_mut(), QString::from(text));
-        (slots.error_kind)(self.as_mut(), QString::default());
+        if let Some(set_kind) = slots.error_kind {
+            set_kind(self.as_mut(), QString::default());
+        }
     }
 
     /// Starts a preview with `start`; the request answers with its id, or with an empty text
@@ -143,9 +145,11 @@ impl qobject::KesticApp {
                 if let Some(kind) = status.error_kind {
                     let text = tr_text(&kind.text(status.error_detail.as_deref()));
                     (slots.error)(self.as_mut(), QString::from(&text));
-                    (slots.error_kind)(self.as_mut(), QString::from(kind.as_str()));
-                } else {
-                    (slots.error_kind)(self.as_mut(), QString::default());
+                    if let Some(set_kind) = slots.error_kind {
+                        set_kind(self.as_mut(), QString::from(kind.as_str()));
+                    }
+                } else if let Some(set_kind) = slots.error_kind {
+                    set_kind(self.as_mut(), QString::default());
                 }
                 (true, json_or(&status, "{}"))
             }
@@ -355,7 +359,9 @@ impl qobject::KesticApp {
         E: Clone + Into<KesticDbusError> + Send + 'static,
     {
         (slots.error)(self.as_mut(), QString::from(""));
-        (slots.error_kind)(self.as_mut(), QString::default());
+        if let Some(set_kind) = slots.error_kind {
+            set_kind(self.as_mut(), QString::default());
+        }
         self.request_daemon_with_cancel(
             Lane::Alone,
             call,
