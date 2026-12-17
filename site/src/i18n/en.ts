@@ -249,7 +249,7 @@ export const EN_SHOWCASE: ShowcaseTexts = {
       },
       {
         term: "Handbook, diagnostics & CLI",
-        text: "Press F1 anywhere for the built-in offline and online handbook in English and German (plus Swiss German online), export redacted diagnostic bundles, or use kestic --help and localized man kestic pages.",
+        text: "Press F1 anywhere for the built-in offline and online handbook in English, German, and Swiss German, export redacted diagnostic bundles, or use kestic --help and localized man kestic pages.",
       },
     ],
     architectureSummary: "How the parts work together",
