@@ -249,7 +249,7 @@ export const EN_SHOWCASE: ShowcaseTexts = {
       },
       {
         term: "Handbook, diagnostics & CLI",
-        text: "Press F1 anywhere for the built-in offline and online handbook, export redacted diagnostic bundles, or use kestic --help and man kestic.",
+        text: "Press F1 anywhere for the built-in offline and online handbook in English and German (plus Swiss German online), export redacted diagnostic bundles, or use kestic --help and localized man kestic pages.",
       },
     ],
     architectureSummary: "How the parts work together",
@@ -297,7 +297,7 @@ export const EN_SHOWCASE: ShowcaseTexts = {
       },
       {
         title: "License & current limits",
-        text: "GPL-3.0-or-later, REUSE-compliant. Append-only (immutable) destinations are not supported in v0.8.0.",
+        text: "GPL-3.0-or-later, REUSE-compliant. Append-only (immutable) destinations are not supported in v0.9.0.",
         label: "Known limitations",
         href: `${REPO_URL}/blob/main/README.md#known-limitations`,
       },
@@ -331,13 +331,13 @@ export const EN_SHOWCASE: ShowcaseTexts = {
       ") via debconf so apt and KDE Discover deliver future updates and full AppStream metadata automatically.",
   },
   status: {
-    title: "Release v0.8.0",
+    title: "Release v0.9.0",
     summary:
-      "Eight milestones (M0–M7), v0.7.1, and v0.8.0 (Mount, excludes & NAS) are complete — from five-step setup and recovery on a new computer to signed APT updates, a built-in handbook, read-only FUSE mounting in Dolphin, and reliable NAS handling.",
-    releaseHighlights: "v0.8.0 release highlights",
+      "Eight milestones (M0–M7), v0.7.1, v0.8.0, and v0.9.0 (Languages & German handbook) are complete — adding a full German desktop translation with automatic Swiss and Liechtenstein variants, German online and offline handbooks and manual page, a multilingual website, locale-aware numbers, and narrow-layout polish.",
+    releaseHighlights: "v0.9.0 release highlights",
     onlineHandbook: "Online handbook",
-    plannedAfter: "Planned after v0.8.0 (German)",
-    milestoneHistorySummary: "Milestone history (M0–M7, v0.7.1, v0.8.0)",
+    plannedAfter: "Planned after v0.9.0 (German)",
+    milestoneHistorySummary: "Milestone history (M0–M7, v0.7.1, v0.8.0, v0.9.0)",
     milestones: [
       {
         id: "M0",
@@ -402,6 +402,13 @@ export const EN_SHOWCASE: ShowcaseTexts = {
         name: "Mount, excludes & NAS",
         scope:
           "Read-only FUSE mount and Dolphin integration, opt-in unassigned retention and guided foreign-snapshot cleanup, limiting backups to the same file system by default with mount preview, and faster SFTP/network re-probing.",
+        state: "done",
+      },
+      {
+        id: "v0.9.0",
+        name: "Languages & German handbook",
+        scope:
+          "Full German interface with automatic Swiss and Liechtenstein variants, single-file translation workflow, German online/offline handbook and man page, multilingual showcase site, locale-aware numbers, and narrow-layout polish.",
         state: "done",
       },
     ],
