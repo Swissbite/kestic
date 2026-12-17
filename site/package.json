@@ -13,7 +13,7 @@
   "scripts": {
     "dev": "astro dev",
     "check": "astro check",
-    "test": "node --test src/i18n/de-ch.test.ts src/i18n/language-detect.test.ts src/i18n/showcase.test.ts src/integrations/screenshots.test.ts src/integrations/docs-offline.test.ts src/integrations/docs-links.test.ts src/scripts/docs-nav.test.ts",
+    "test": "node --test src/i18n/de-ch.test.ts src/i18n/language-detect.test.ts src/i18n/showcase.test.ts src/integrations/screenshots.test.ts src/integrations/site-i18n-verify.test.ts src/integrations/docs-offline.test.ts src/integrations/docs-links.test.ts src/scripts/docs-nav.test.ts",
     "build": "pnpm run test && astro check && astro build",
     "build:offline": "pnpm run test:offline && astro build --config astro.offline.config.ts",
     "test:offline": "pnpm run test",

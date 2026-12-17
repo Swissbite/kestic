@@ -50,8 +50,9 @@ fn qt_versions_mentioned(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// AC-M6-22-3 (a): NFR-01, the packaging part of architecture.md and the showcase site name the
-/// same Qt requirement, Qt 6.10 or newer; the site names no other Qt version.
+/// AC-M6-22-3 (a) & AC-M9-217-5 (b): NFR-01, the packaging part of architecture.md and the
+/// showcase site (EN and DE) name the same Qt requirement, Qt 6.10 or newer; the site names no
+/// other Qt version.
 #[test]
 fn ac_m6_22_3_qt_requirement_same_everywhere() {
     let root = workspace_root();

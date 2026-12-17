@@ -102,7 +102,7 @@ export const EN_SHOWCASE: ShowcaseTexts = {
             },
             {
               term: "Encrypted metadata snapshot",
-              text: "Each backup writes a small JSON metadata snapshot (kestic-meta:<id>, containing no passwords or credentials) to the repository so another computer can later adopt your setup.",
+              text: "Each backup writes a small JSON metadata snapshot (kestic-meta:<id>, containing no passwords or credentials) to the repository so another computer can later take over your setup.",
             },
           ],
         },
@@ -163,7 +163,7 @@ export const EN_SHOWCASE: ShowcaseTexts = {
           },
           {
             term: "Recovery kit and new computer",
-            text: "Every new destination adds a separate ≥128-bit recovery passphrase for offline storage (saveable as a file or to removable media with read-back verification). On a new computer, connect the destination to restore files or adopt your backup setup.",
+            text: "Every new destination adds a separate ≥128-bit recovery passphrase for offline storage (saveable as a file or to removable media with read-back verification). On a new computer, connect the destination to restore files or take over your backup setup.",
           },
         ],
         details: {

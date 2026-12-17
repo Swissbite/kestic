@@ -1245,7 +1245,8 @@ test("docs-nav uses localized theme toggle dataset labels when present", () => {
   assert.equal(toggleBtn.getAttribute("aria-label"), "Design: Hell. Zu dunklem Design wechseln");
 });
 
-test("docs-nav persists kestic-lang on online language switcher click and not offline", () => {
+// AC-M9-217-4 (b): online language switcher writes kestic-lang; offline file:// leaves storage untouched.
+test("AC-M9-217-4 (b): docs-nav persists kestic-lang on online language switcher click and not offline", () => {
   const runCase = (protocol: "https:" | "file:") => {
     const dom = buildPageDom({
       activeIdx: 0,

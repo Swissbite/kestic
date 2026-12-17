@@ -17,17 +17,27 @@ function fakePngHeader(width: number, height: number): Buffer {
   return buf;
 }
 
-test("manifest includes distinct light and dark wide screenshots for en and de", () => {
+// AC-M9-217-2 (a): manifest declares 1180x740 light and dark screenshots for en, de, and de-ch.
+test("AC-M9-217-2 (a): manifest includes distinct 1180x740 light and dark screenshots for en, de, and de-ch", () => {
   const uniqueFiles = new Set(collectScreenshotEntries(allScreenshotSpecs).map((e) => e.file));
   assert.equal(allScreenshotSpecs.length, 6);
   assert.equal(uniqueFiles.size, 24);
+  for (const spec of allScreenshotSpecs) {
+    assert.equal(spec.width, 1180, `${spec.id} width`);
+    assert.equal(spec.height, 740, `${spec.id} height`);
+    for (const locale of ["en", "de", "de-ch"] as const) {
+      assert.ok(spec.files[locale].file.endsWith(".png"), `${spec.id}.${locale}.file`);
+      assert.ok(spec.files[locale].darkFile.endsWith(".png"), `${spec.id}.${locale}.darkFile`);
+    }
+  }
   assert.ok(uniqueFiles.has("m6-overview-reasons-wide-en.png"));
   assert.ok(uniqueFiles.has("m6-overview-reasons-dark-wide-en.png"));
   assert.ok(uniqueFiles.has("m6-overview-reasons-wide-de.png"));
   assert.ok(uniqueFiles.has("m6-overview-reasons-dark-wide-de.png"));
 });
 
-test("syncScreenshots copies all 24 unique screenshots and fails when any locale screenshot is missing or wrong size", () => {
+// AC-M9-217-2 (c): missing, corrupt, wrong-sized, or out-of-bounds screenshots fail build unless allowMissing=true.
+test("AC-M9-217-2 (c): syncScreenshots validates all locales and handles corrupt files and shared crop failures", () => {
   const temp = mkdtempSync(join(tmpdir(), "kestic-shots-"));
   try {
     const sourceDir = join(temp, "source");
@@ -58,14 +68,41 @@ test("syncScreenshots copies all 24 unique screenshots and fails when any locale
       /m2-retention-dark-wide-de-command\.png: 800x600, manifest says 1180x740/,
     );
 
-    // allowMissing=true warns and copies the remaining 23 valid files.
+    // Corrupt/truncated file reports a warning instead of throwing under allowMissing=true.
+    writeFileSync(join(sourceDir, "m2-retention-dark-wide-de-command.png"), Buffer.from("not-a-png"));
+    assert.throws(
+      () => syncScreenshots(allScreenshotSpecs, sourceDir, targetDir, false),
+      /m2-retention-dark-wide-de-command\.png: not a PNG file/,
+    );
     const warnings: string[] = [];
     const partial = syncScreenshots(allScreenshotSpecs, sourceDir, targetDir, true, (msg) =>
       warnings.push(msg),
     );
     assert.equal(partial.copiedCount, 23);
     assert.equal(warnings.length, 1);
-    assert.ok(warnings[0]?.includes("m2-retention-dark-wide-de-command.png"));
+    assert.ok(warnings[0]?.includes("m2-retention-dark-wide-de-command.png: not a PNG file"));
+
+    // A shared file with an invalid de-ch crop override is NOT copied even though de passes.
+    writeFileSync(join(sourceDir, "m2-retention-dark-wide-de-command.png"), fakePngHeader(1180, 740));
+    const heroSpec = allScreenshotSpecs[0]!;
+    const badCropSpecs = [
+      {
+        ...heroSpec,
+        files: {
+          ...heroSpec.files,
+          "de-ch": {
+            ...heroSpec.files["de-ch"],
+            crop: { x: 0, y: 0, width: 2000, height: 500 },
+          },
+        },
+      },
+    ];
+    const sharedWarnings: string[] = [];
+    const sharedRes = syncScreenshots(badCropSpecs, sourceDir, targetDir, true, (msg) =>
+      sharedWarnings.push(msg),
+    );
+    assert.equal(sharedRes.copiedCount, 2); // only en light+dark copied; shared de/de-ch skipped
+    assert.ok(sharedWarnings[0]?.includes("lies outside the image"));
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }

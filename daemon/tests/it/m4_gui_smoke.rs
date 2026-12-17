@@ -617,6 +617,7 @@ fn ac_m4_05_1_4_11_15_restore_dialog() {
         "ac_m4_05_1_4_11_15_restore_dialog",
         "KESTIC_AC_M4_05_DIALOG_INNER",
         |root| {
+            // AC-M9-217-2 (b): renders wide EN + DE light & dark overwrite screenshots (`1180x740`).
             for (layout, lang, dark) in [
                 ("wide", "en", false),
                 ("wide", "de", false),

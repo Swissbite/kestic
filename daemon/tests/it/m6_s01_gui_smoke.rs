@@ -203,6 +203,7 @@ fn m6_s01_onboarding_gui_smoke() {
         "m6_s01_onboarding_gui_smoke",
         "KESTIC_M6_S01_SMOKE_INNER",
         |root| {
+            // AC-M9-217-2 (b): renders wide EN + DE light & dark step5 screenshots (`1180x740`).
             for (idx, (layout, lang, dark)) in [
                 ("wide", "en", false),
                 ("wide", "de", false),

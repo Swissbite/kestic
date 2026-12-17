@@ -11,7 +11,7 @@ import ThemeToggle from "./ThemeToggle.astro";
 import WindowFrame from "./WindowFrame.astro";
 import appIcon from "../../../packaging/icons/hicolor/scalable/apps/kestic.svg";
 import type { SiteLocale } from "../i18n/de-ch.ts";
-import { compileRootLangRedirectScript } from "../i18n/language-detect.ts";
+import { compileLangSwitcherScript, compileRootLangRedirectScript } from "../i18n/language-detect.ts";
 import { getShowcaseTexts, localeDocsHref, localeHomeHref } from "../i18n/showcase.ts";
 import { getScreenshot } from "../screenshots.ts";
 import { buildShaShort, commitUrl, release, repoUrl, screenshotsVersion } from "../build-info.ts";
@@ -75,6 +75,7 @@ const alternates: readonly AlternateLink[] = [
 ];
 
 const rootHeadScript = locale === "en" ? compileRootLangRedirectScript(base) : undefined;
+const langSwitcherScript = compileLangSwitcherScript();
 const releaseDownloadLabel =
   t.hero.downloadReleasePrefix === ""
     ? `${release?.tag ?? ""} ${t.hero.downloadReleaseSuffix}`
@@ -337,20 +338,7 @@ sudo apt install ./target/debian/kestic_*.deb</code></pre>
   </footer>
 </Base>
 
-<script>
-  for (const link of document.querySelectorAll<HTMLAnchorElement>("a[data-lang-choice]")) {
-    link.addEventListener("click", () => {
-      const choice = link.dataset["langChoice"];
-      if (choice === "en" || choice === "de" || choice === "de-ch") {
-        try {
-          localStorage.setItem("kestic-lang", choice);
-        } catch {
-          // Storage blocked: the current navigation still switches the page.
-        }
-      }
-    });
-  }
-</script>
+<script is:inline set:html={langSwitcherScript} />
 
 <style>
   .site-header {

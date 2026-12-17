@@ -179,6 +179,7 @@ fn ac_m6_43_4_reasons_are_text_lines() {
         "KESTIC_M6_43_4_INNER",
         |root| {
             let (rig, _fakes) = reasons_rig(root);
+            // AC-M9-217-2 (b): renders wide EN + DE light & dark overview screenshots (`1180x740`).
             for lang in ["en", "de"] {
                 smoke(root, "m6-overview-reasons", lang, &[]);
                 assert_smoke_png(

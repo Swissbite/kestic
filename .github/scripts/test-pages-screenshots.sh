@@ -201,7 +201,7 @@ check true "$(grep -qF 'process.env["KESTIC_SCREENSHOTS_VERSION"]' "$root/site/s
 showcase_astro="$root/site/src/components/ShowcasePage.astro"
 check true "$(grep -qF '{screenshotsVersion ?? "main"} @ <ExternalLink href={commitUrl}' "$showcase_astro" &&
     grep -qF '{buildShaShort}</ExternalLink>' "$showcase_astro" &&
-    echo true || echo false)" "AC-M6-14-5 (b): the footer shows the release and its commit"
+    echo true || echo false)" "AC-M6-14-5 (b) / AC-M9-217-5 (b): the footer shows the release and its commit"
 
 if [ "$failures" -ne 0 ]; then
     echo "test-pages-screenshots.sh: $failures failure(s)" >&2

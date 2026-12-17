@@ -3,9 +3,9 @@
 # SPDX-License-Identifier: BSD-2-Clause
 
 # Mechanical guardrail lints for public copy and single-pipeline tool ownership:
-#   1. Public English texts (README.md, site/src/content/**/*.md, .astro templates, and new
-#      docs/releases/v*.md notes) must not contain forbidden glossary terms, third-party backup tool
-#      comparisons, or internal jargon/anti-patterns (`MVP`, `secret-free`, ...).
+#   1. Public texts (README.md, site/src/content/**/*.md, .astro templates, site/src/i18n/*.ts,
+#      and new docs/releases/v*.md notes) must not contain forbidden glossary terms, third-party
+#      backup tool comparisons, or internal jargon/anti-patterns (`MVP`, `secret-free`, ...).
 #   2. Single pipeline / tool ownership: no `.js`/`.mjs`/`.cjs` files under site/src/ (pure TS),
 #      and no Markdown renderer crates in Rust workspace Cargo.toml files.
 # Checks the workspace at $1 (default: repository root). Part of `just _static-checks`.
@@ -86,17 +86,24 @@ def check_public_copy(path: pathlib.Path) -> None:
         numbered = strip_astro_frontmatter(raw)
     elif path.suffix == ".md":
         numbered = strip_md_frontmatter(raw)
+    elif path.suffix == ".ts":
+        numbered = [
+            (i + 1, line)
+            for i, line in enumerate(raw.splitlines())
+            if not line.lstrip().startswith(("//", "import "))
+        ]
     else:
         numbered = list(enumerate(raw.splitlines(), start=1))
 
     in_fence = False
     for lineno, line in numbered:
-        if FENCE_RE.match(line):
+        if path.suffix in (".md", ".astro") and FENCE_RE.match(line):
             in_fence = not in_fence
             continue
         if in_fence:
             continue
-        cleaned = URL_RE.sub(" ", INLINE_CODE_RE.sub(" ", line))
+        no_inline = INLINE_CODE_RE.sub(" ", line) if path.suffix == ".md" else line
+        cleaned = URL_RE.sub(" ", no_inline)
         for label, pat in COPY_RULES:
             m = pat.search(cleaned)
             if m:
@@ -116,6 +123,11 @@ if site_src.is_dir():
         if d.is_dir():
             public_files.extend(sorted(d.rglob("*.md")))
             public_files.extend(sorted(d.rglob("*.astro")))
+    i18n_dir = site_src / "i18n"
+    if i18n_dir.is_dir():
+        for ts_file in sorted(i18n_dir.glob("*.ts")):
+            if not ts_file.name.endswith(".test.ts"):
+                public_files.append(ts_file)
 
 releases_dir = root / "docs" / "releases"
 if releases_dir.is_dir():

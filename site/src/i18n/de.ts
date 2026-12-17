@@ -141,7 +141,7 @@ export const DE_SHOWCASE: ShowcaseTexts = {
             },
             {
               term: "Ruhezustand & Stromversorgung",
-              text: "Verhindert automatischen Ruhezustand während eines laufenden Backups, unterbricht beim Zuklappen sauber damit restic seine Sperre freigibt, und führt geplante Wartung nur bei Netzstrom und ungetakteter Verbindung aus.",
+              text: "Verhindert automatischen Ruhezustand während eines laufenden Backups, unterbricht beim Zuklappen sauber, damit restic seine Sperre freigibt, und führt geplante Wartung nur bei Netzstrom und ungetakteter Verbindung aus.",
             },
           ],
         },
@@ -202,7 +202,7 @@ export const DE_SHOWCASE: ShowcaseTexts = {
           },
           {
             term: "Flexibles, geprüftes restic",
-            text: "Nutzen Sie System-restic, einen eigenen Pfad oder eine von Kestic verwaltete Version – per PGP-Signatur und SHA-256 geprüft und nie während eines laufenden Vorgangs ausgetauscht.",
+            text: "Nutzen Sie System-restic, einen eigenen Pfad oder eine von Kestic verwaltete Version – per PGP-Signatur und SHA-256 geprüft und nie während eines laufenden Laufs ausgetauscht.",
           },
         ],
         details: {
@@ -436,16 +436,16 @@ export const DE_SHOWCASE: ShowcaseTexts = {
     },
     restore: {
       caption: "Die Wiederherstellungs-Vorschau warnt vor dem Überschreiben vorhandener Dateien.",
-      alt: "Dialog Wiederherstellen auf den Originalort mit Überschreibungsmodus Immer, Warnung dass vorhandene Dateien überschrieben werden und Liste der betroffenen Datei vor dem Bestätigen.",
+      alt: "Dialog Wiederherstellen auf den Originalort mit Überschreibungsmodus Immer, Warnung, dass vorhandene Dateien überschrieben werden, und Liste der betroffenen Datei vor dem Bestätigen.",
     },
     destinations: {
       caption:
         "Ziel hinzufügen: lokale Laufwerke, Ordner, SFTP, REST, S3 und rclone-Backends.",
-      alt: "Schritt 1 von 4 Zieltyp in Ziel hinzufügen mit den Einträgen Externes Laufwerk / USB, Ordner / anderer Datenträger, NAS / Server per SSH, REST-Server, Cloud-Speicher und Cloud-Dienste über rclone.",
+      alt: "Schritt 1 von 4 Ziel-Typ in Ziel hinzufügen mit den Einträgen Externes Laufwerk / USB, Ordner / anderer Datenträger, NAS / Server per SSH, REST-Server, Cloud-Speicher und Cloud-Dienste über rclone.",
     },
     command: {
       caption: "Befehl anzeigen: den genauen restic-Befehl prüfen oder kopieren.",
-      alt: "Dialog Befehl · Aufbewahrungs-Vorschau mit dem restic-forget-Trockenlauf über RESTIC_PASSWORD_COMMAND ohne Geheimnisse sowie den Schaltflächen Kopieren und Schließen.",
+      alt: "Dialog Befehl · Aufbewahrungsvorschau mit dem restic-forget-Trockenlauf über RESTIC_PASSWORD_COMMAND ohne Geheimnisse sowie den Schaltflächen Kopieren und Schließen.",
     },
   },
 };

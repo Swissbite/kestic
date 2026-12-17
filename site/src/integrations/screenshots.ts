@@ -33,10 +33,10 @@ export interface ScreenshotValidationResult {
   readonly usableFiles: readonly string[];
 }
 
-function pngSize(path: string): { width: number; height: number } {
+function pngSize(path: string): { width: number; height: number } | null {
   const header = readFileSync(path).subarray(0, 24);
   if (header.length < 24 || header.subarray(0, 8).toString("hex") !== PNG_SIGNATURE) {
-    throw new Error(`${path} is not a PNG file`);
+    return null;
   }
   return { width: header.readUInt32BE(16), height: header.readUInt32BE(20) };
 }
@@ -47,6 +47,9 @@ function problemWith(entry: ScreenshotCheckEntry, sourceDir: string): string | n
     return `${entry.file}: missing`;
   }
   const size = pngSize(path);
+  if (size === null) {
+    return `${entry.file}: not a PNG file`;
+  }
   if (size.width !== entry.width || size.height !== entry.height) {
     return `${entry.file}: ${size.width}x${size.height}, manifest says ${entry.width}x${entry.height}`;
   }
@@ -78,7 +81,8 @@ export function validateScreenshots(
 ): ScreenshotValidationResult {
   const entries = collectScreenshotEntries(specs);
   const problems: string[] = [];
-  const usableSet = new Set<string>();
+  const candidateFiles = new Set<string>();
+  const failedFiles = new Set<string>();
   const checkedProblems = new Map<string, string | null>();
 
   for (const entry of entries) {
@@ -90,15 +94,16 @@ export function validateScreenshots(
     }
     if (problem !== null) {
       problems.push(problem);
+      failedFiles.add(entry.file);
     } else {
-      usableSet.add(entry.file);
+      candidateFiles.add(entry.file);
     }
   }
 
   return {
     entries,
     problems,
-    usableFiles: Array.from(usableSet),
+    usableFiles: Array.from(candidateFiles).filter((file) => !failedFiles.has(file)),
   };
 }
 

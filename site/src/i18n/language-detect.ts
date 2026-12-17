@@ -36,6 +36,9 @@ export function resolvePreferredLocale(
     if (primary === "de") {
       for (let i = 1; i < parts.length; i += 1) {
         const sub = parts[i];
+        if (sub === undefined || sub.length === 1) {
+          break;
+        }
         if (sub === "ch" || sub === "li") {
           return "de-ch";
         }
@@ -57,6 +60,27 @@ export function redirectPathForLocale(
   }
   const cleanBase = base.replace(/\/$/, "");
   return `${cleanBase}/${targetLocale}/${search}${hash}`;
+}
+
+function transpileInlineScript(source: string, fileName: string): string {
+  const result = ts.transpileModule(source, {
+    fileName,
+    reportDiagnostics: true,
+    compilerOptions: {
+      target: ts.ScriptTarget.ES2022,
+      module: ts.ModuleKind.ESNext,
+      strict: false,
+      removeComments: true,
+    },
+  });
+  const diagnostics = result.diagnostics ?? [];
+  if (diagnostics.length > 0) {
+    const messages = diagnostics.map((d) =>
+      ts.flattenDiagnosticMessageText(d.messageText, "\n"),
+    );
+    throw new Error(`Failed to compile ${fileName}:\n${messages.join("\n")}`);
+  }
+  return result.outputText.trim().replace(/<\/script/gi, "<\\/script");
 }
 
 export function compileRootLangRedirectScript(base: string): string {
@@ -94,22 +118,27 @@ export function compileRootLangRedirectScript(base: string): string {
     "})();",
   ].join("\n");
 
-  const result = ts.transpileModule(source, {
-    fileName: "root-lang-redirect.ts",
-    reportDiagnostics: true,
-    compilerOptions: {
-      target: ts.ScriptTarget.ES2022,
-      module: ts.ModuleKind.ESNext,
-      strict: false,
-      removeComments: true,
-    },
-  });
-  const diagnostics = result.diagnostics ?? [];
-  if (diagnostics.length > 0) {
-    const messages = diagnostics.map((d) =>
-      ts.flattenDiagnosticMessageText(d.messageText, "\n"),
-    );
-    throw new Error(`Failed to compile root language redirect script:\n${messages.join("\n")}`);
-  }
-  return result.outputText.trim().replace(/<\/script/gi, "<\\/script");
+  return transpileInlineScript(source, "root-lang-redirect.ts");
+}
+
+export function compileLangSwitcherScript(): string {
+  const source = [
+    "(() => {",
+    `  const STORAGE_KEY = ${JSON.stringify(LANG_STORAGE_KEY)};`,
+    '  for (const link of document.querySelectorAll("a[data-lang-choice]")) {',
+    '    link.addEventListener("click", () => {',
+    '      const choice = link.dataset["langChoice"];',
+    '      if (choice === "en" || choice === "de" || choice === "de-ch") {',
+    "        try {",
+    "          window.localStorage.setItem(STORAGE_KEY, choice);",
+    "        } catch {",
+    "          // Storage blocked: the current navigation still switches the page.",
+    "        }",
+    "      }",
+    "    });",
+    "  }",
+    "})();",
+  ].join("\n");
+
+  return transpileInlineScript(source, "showcase-lang-switcher.ts");
 }

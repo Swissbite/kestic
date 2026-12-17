@@ -5,7 +5,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { DE_SHOWCASE } from "./de.ts";
 import { EN_SHOWCASE } from "./en.ts";
-import { deriveSwissGermanShowcase, getShowcaseTexts, localeDocsHref, localeHomeHref } from "./showcase.ts";
+import {
+  deriveSwissGermanShowcase,
+  getShowcaseTexts,
+  localeDocsHref,
+  localeHomeHref,
+} from "./showcase.ts";
 
 function collectLeafStrings(value: unknown, prefix = ""): Array<{ path: string; text: string }> {
   if (typeof value === "string") {
@@ -22,7 +27,8 @@ function collectLeafStrings(value: unknown, prefix = ""): Array<{ path: string; 
   return [];
 }
 
-test("en, de, and de-ch showcase dictionaries expose identical key paths", () => {
+// AC-M9-217-1 (a): typed en, de, and de-ch showcase dictionaries expose identical key paths.
+test("AC-M9-217-1 (a): en, de, and de-ch showcase dictionaries expose identical key paths", () => {
   const enLeaves = collectLeafStrings(EN_SHOWCASE);
   const deLeaves = collectLeafStrings(DE_SHOWCASE);
   const deChLeaves = collectLeafStrings(getShowcaseTexts("de-ch"));
@@ -45,7 +51,8 @@ test("en, de, and de-ch showcase dictionaries expose identical key paths", () =>
   }
 });
 
-test("de-ch showcase dictionary converts ß, German quotes, spaced percentages, and keeps overrides", () => {
+// AC-M9-217-1 (b): de-ch derives from de with ß->ss, „…“->«…», %1%, and optional overrides.
+test("AC-M9-217-1 (b): de-ch showcase dictionary converts ß, German quotes, spaced percentages, and keeps overrides", () => {
   const ch = getShowcaseTexts("de-ch");
   assert.equal(ch.htmlLang, "de-CH");
   assert.equal(ch.ogLocale, "de_CH");
@@ -74,21 +81,8 @@ test("de-ch showcase dictionary converts ß, German quotes, spaced percentages, 
   assert.equal(overridden.skipToContent, "Direkt zum Inhalt");
 });
 
-test("showcase copy avoids forbidden glossary and jargon words", () => {
-  const forbidden =
-    /\b(?:profile|profiles|profil|advanced[- ]mode|advanced[- ]modus|backup[- ]?job|job|jobs|ignore[- ]?(?:file|files|list|rule|rules|pattern|patterns|datei|liste|regel|regeln)|MVP|secret-free|zero-knowledge|game-changer)\b/i;
-  for (const locale of ["en", "de", "de-ch"] as const) {
-    for (const leaf of collectLeafStrings(getShowcaseTexts(locale))) {
-      assert.equal(
-        forbidden.test(leaf.text),
-        false,
-        `forbidden term in ${locale} at ${leaf.path}: ${leaf.text}`,
-      );
-    }
-  }
-});
-
-test("localeHomeHref and localeDocsHref resolve localized showcase and handbook paths", () => {
+// AC-M9-217-4 (a): showcase and handbook cross-links stay in the active locale.
+test("AC-M9-217-4 (a): localeHomeHref and localeDocsHref resolve localized showcase and handbook paths", () => {
   assert.equal(localeHomeHref("/kestic", "en"), "/kestic/");
   assert.equal(localeHomeHref("/kestic/", "de"), "/kestic/de/");
   assert.equal(localeHomeHref("/kestic", "de-ch"), "/kestic/de-ch/");
