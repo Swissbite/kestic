@@ -9,7 +9,9 @@ use crate::backup::dto_builders::json_or;
 use crate::backup::retention_timeline_view::{
     PreviewSnapshotInput, TimelineSource, preview_result_of, timeline_view,
 };
+use crate::backup::summary_texts::format_bytes;
 use crate::i18n::{i18n, tr};
+use crate::qt_bridge::ffi::format_count;
 use crate::time_texts::{cached_daemon_now, cached_today_iso_date};
 use cxx_qt_lib::QString;
 use kestic_core::exclude_form::{ExcludeForm, apply_lint_fix};
@@ -316,15 +318,15 @@ fn prune_preview_text(summary: Option<PrunePreviewSummary>) -> String {
     };
     let mut parts = Vec::new();
     if let Some(n) = summary.delete_packs {
-        let count = crate::qt_bridge::ffi::format_count(i64::try_from(n).unwrap_or(i64::MAX));
+        let count = format_count(i64::try_from(n).unwrap_or(i64::MAX));
         parts.push(i18n("Data blocks to remove: %1").subs(&[&count]));
     }
     if let Some(n) = summary.keep_packs {
-        let count = crate::qt_bridge::ffi::format_count(i64::try_from(n).unwrap_or(i64::MAX));
+        let count = format_count(i64::try_from(n).unwrap_or(i64::MAX));
         parts.push(i18n("Data blocks to keep: %1").subs(&[&count]));
     }
     if let Some(bytes) = summary.freed_bytes() {
-        let size = crate::backup::summary_texts::format_bytes(bytes);
+        let size = format_bytes(bytes);
         parts.push(i18n("Space to free: %1").subs(&[&size]));
     } else if let Some(size) = summary.freed_size() {
         parts.push(i18n("Space to free: %1").subs(&[&size]));
@@ -420,8 +422,8 @@ mod tests {
                 assert!(text.contains("1,4 MB"), "(b) DE freed size: {text}");
             }
             "de_CH.UTF-8" => {
-                let d = crate::qt_bridge::ffi::format_count(1234);
-                let k = crate::qt_bridge::ffi::format_count(5678);
+                let d = super::format_count(1234);
+                let k = super::format_count(5678);
                 assert!(text.contains(&d), "(b) de_CH delete_packs: {text}");
                 assert!(text.contains(&k), "(b) de_CH keep_packs: {text}");
                 assert!(text.contains("1.4 MB"), "(b) de_CH freed size: {text}");

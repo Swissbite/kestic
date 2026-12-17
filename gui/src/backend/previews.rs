@@ -11,6 +11,7 @@ use crate::backup::retention_texts::{RetentionPreviewView, retention_preview_vie
 use crate::backup::summary_texts::format_bytes;
 use crate::daemon_events::wake_gui;
 use crate::i18n::{daemon_unavailable_text, dbus_error_text, tr_text};
+use crate::qt_bridge::ffi::format_count;
 use crate::state_cache::shared_state;
 use crate::time_texts::format_datetime_display;
 use cxx_qt_lib::QString;
@@ -754,7 +755,7 @@ fn delete_preview_status(
 }
 
 fn format_count_i64(count: i64) -> String {
-    crate::qt_bridge::ffi::format_count(count.max(0))
+    format_count(count.max(0))
 }
 
 #[cfg(test)]
@@ -809,11 +810,7 @@ mod tests {
         match locale.as_ref() {
             "en_US.UTF-8" => assert_eq!(grouped, "1,234", "(a) EN grouping"),
             "de_DE.UTF-8" => assert_eq!(grouped, "1.234", "(a) DE grouping"),
-            "de_CH.UTF-8" => assert_eq!(
-                grouped,
-                crate::qt_bridge::ffi::format_count(1234),
-                "(a) de_CH grouping"
-            ),
+            "de_CH.UTF-8" => assert_eq!(grouped, super::format_count(1234), "(a) de_CH grouping"),
             other => panic!("unexpected locale {other}"),
         }
         assert_ne!(grouped, "1234", "(a) >=1000 must be grouped in {locale}");
