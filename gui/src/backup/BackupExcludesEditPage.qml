@@ -294,13 +294,13 @@ EditorPage {
         width: page.flickable.width
         spacing: Kirigami.Units.mediumSpacing
 
-        Kirigami.InlineMessage {
+        LiteralMessage {
             id: excludeSaveErrorBanner
             objectName: "excludeSaveErrorBanner"
             Layout.fillWidth: true
             type: Kirigami.MessageType.Error
             visible: page.saveErrorText !== ""
-            text: page.saveErrorText
+            plainText: page.saveErrorText
         }
 
         // Section: Exclude these folders (Simple Mode)
@@ -359,6 +359,7 @@ EditorPage {
 
                 Controls.Label {
                     text: page.autoExcludeFolder
+                    textFormat: Text.PlainText
                     font: Kirigami.Theme.fixedWidthFont
                     elide: Text.ElideMiddle
                     Layout.fillWidth: true
@@ -405,12 +406,37 @@ EditorPage {
                     text: i18n("Remove excluded folder %1", modelData)
                     display: Controls.AbstractButton.IconOnly
                     Accessible.name: text
-                    Controls.ToolTip.text: text
-                    Controls.ToolTip.visible: hovered
-                    Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
                     onClicked: {
                         page.removeExcludeFolder(index);
                         addExcludeFolderButton.forceActiveFocus(Qt.TabFocusReason);
+                    }
+
+                    Controls.ToolTip {
+                        id: removeExcludeTip
+                        visible: parent.hovered
+                        delay: Kirigami.Units.toolTipDelay
+                        text: parent.text
+                        contentItem: Item {
+                            implicitWidth: removeExcludeTipLabel.width
+                            implicitHeight: removeExcludeTipLabel.implicitHeight
+
+                            TextMetrics {
+                                id: removeExcludeTipMetrics
+                                font: Kirigami.Theme.defaultFont
+                                text: removeExcludeTip.text
+                            }
+
+                            Controls.Label {
+                                id: removeExcludeTipLabel
+                                width: Math.min(Kirigami.Units.gridUnit * 14, Math.ceil(Math.max(removeExcludeTipMetrics.advanceWidth, removeExcludeTipMetrics.boundingRect.width)))
+                                text: removeExcludeTip.text
+                                textFormat: Text.PlainText
+                                wrapMode: Text.Wrap
+                                font: Kirigami.Theme.defaultFont
+                                color: Kirigami.Theme.textColor
+                                Kirigami.Theme.colorSet: removeExcludeTip.Kirigami.Theme.colorSet
+                            }
+                        }
                     }
                 }
             }
@@ -656,14 +682,14 @@ EditorPage {
                 }
             }
 
-            Kirigami.InlineMessage {
+            LiteralMessage {
                 id: excludeLintWarningMessage
                 objectName: "excludeLintWarningMessage"
                 Layout.fillWidth: true
                 readonly property var activeWarn: page.lintWarnings.length > 0 ? page.lintWarnings[0] : null
                 visible: activeWarn !== null
                 type: Kirigami.MessageType.Warning
-                text: activeWarn
+                plainText: activeWarn
                     ? i18n("Line %1: ‘%2’ has no effect because ‘%3’ excludes the folder itself. Use ‘%4’ instead.",
                            activeWarn.line_number,
                            activeWarn.rule,
@@ -736,13 +762,13 @@ EditorPage {
                 }
             }
 
-            Kirigami.InlineMessage {
+            LiteralMessage {
                 id: testPathResultBanner
                 objectName: "testPathResultBanner"
                 Layout.fillWidth: true
                 visible: page.hasTestPathResult
                 type: page.testPathIncluded ? Kirigami.MessageType.Positive : Kirigami.MessageType.Information
-                text: page.testPathResultText
+                plainText: page.testPathResultText
                     + (page.uncheckedOptionsText() === "" ? "" : "\n" + page.uncheckedOptionsText())
             }
         }

@@ -162,16 +162,34 @@ ColumnLayout {
             Kirigami.FormLayout {
                 Layout.fillWidth: true
 
-                Controls.Label {
-                    objectName: form.namePrefix + "HostKeyServer"
+                Item {
                     Kirigami.FormData.label: Texts.label("server_label")
-                    text: form.draft.hostKey ? form.draft.hostKey.host + (form.draft.hostKey.port === 22 ? "" : ":" + form.draft.hostKey.port) : ""
+                    implicitWidth: 0
+                    implicitHeight: hkServerLbl.implicitHeight
+                    Layout.fillWidth: true
+                    Controls.Label {
+                        id: hkServerLbl
+                        objectName: form.namePrefix + "HostKeyServer"
+                        width: parent.width
+                        text: form.draft.hostKey ? form.draft.hostKey.host + (form.draft.hostKey.port === 22 ? "" : ":" + form.draft.hostKey.port) : ""
+                        textFormat: Text.PlainText
+                        wrapMode: Text.WrapAnywhere
+                    }
                 }
 
-                Controls.Label {
-                    objectName: form.namePrefix + "HostKeyType"
+                Item {
                     Kirigami.FormData.label: i18n("Key type:")
-                    text: form.draft.hostKey ? form.draft.hostKey.key_type : ""
+                    implicitWidth: 0
+                    implicitHeight: hkTypeLbl.implicitHeight
+                    Layout.fillWidth: true
+                    Controls.Label {
+                        id: hkTypeLbl
+                        objectName: form.namePrefix + "HostKeyType"
+                        width: parent.width
+                        text: form.draft.hostKey ? form.draft.hostKey.key_type : ""
+                        textFormat: Text.PlainText
+                        wrapMode: Text.WrapAnywhere
+                    }
                 }
 
                 TabNavTextArea {
@@ -375,16 +393,22 @@ ColumnLayout {
             }
         }
 
-        Controls.Label {
-            objectName: form.namePrefix + "WhatYouNeed"
+        Item {
             visible: !form.editing && !form.draft.kindIsLocal
             Kirigami.FormData.label: Texts.label("what_you_need")
-            text: (form.draft.kindIsSftp ? Texts.label("need_sftp")
-                : form.draft.asksRcloneRemote ? Texts.label("need_rclone")
-                : Texts.label("need_provider")) + " " + Texts.label("see_manual")
-            wrapMode: Text.WordWrap
+            implicitWidth: 0
+            implicitHeight: whatYouNeedLbl.implicitHeight
             Layout.fillWidth: true
-            Layout.preferredWidth: Kirigami.Units.gridUnit * 18
+
+            Controls.Label {
+                id: whatYouNeedLbl
+                objectName: form.namePrefix + "WhatYouNeed"
+                width: parent.width
+                text: (form.draft.kindIsSftp ? Texts.label("need_sftp")
+                    : form.draft.asksRcloneRemote ? Texts.label("need_rclone")
+                    : Texts.label("need_provider")) + " " + Texts.label("see_manual")
+                wrapMode: Text.WordWrap
+            }
         }
 
         Controls.TextField {
@@ -445,14 +469,21 @@ ColumnLayout {
                 : i18n("Enter a valid http:// or https:// address.")
         }
 
-        Controls.Label {
-            objectName: form.namePrefix + "RestHttpHint"
+        Item {
             visible: form.draft.kindIsRest && /^http:\/\//i.test(form.draft.location.trim())
-            text: i18n("Unencrypted connection")
-            font: Kirigami.Theme.smallFont
-            color: Kirigami.Theme.neutralTextColor
-            wrapMode: Text.WordWrap
+            implicitWidth: 0
+            implicitHeight: restHttpHintLbl.implicitHeight
             Layout.fillWidth: true
+
+            Controls.Label {
+                id: restHttpHintLbl
+                objectName: form.namePrefix + "RestHttpHint"
+                width: parent.width
+                text: i18n("Unencrypted connection")
+                font: Kirigami.Theme.smallFont
+                color: Kirigami.Theme.neutralTextColor
+                wrapMode: Text.WordWrap
+            }
         }
 
         // SFTP: server, port, user and path; the login uses an SSH key or the ssh-agent.
@@ -544,15 +575,21 @@ ColumnLayout {
             Layout.preferredWidth: Kirigami.Units.gridUnit * 24
         }
 
-        Controls.Label {
-            objectName: form.namePrefix + "SshKeyHint"
+        Item {
             visible: form.draft.kindIsSftp
             Kirigami.FormData.label: i18n("Login:")
             Kirigami.FormData.labelAlignment: Qt.AlignTop
-            text: i18n("With your SSH key or the ssh-agent. Copy your public key to the server first, for example with ssh-copy-id.")
-            wrapMode: Text.Wrap
+            implicitWidth: 0
+            implicitHeight: sshKeyHintLbl.implicitHeight
             Layout.fillWidth: true
-            Layout.preferredWidth: Kirigami.Units.gridUnit * 24
+
+            Controls.Label {
+                id: sshKeyHintLbl
+                objectName: form.namePrefix + "SshKeyHint"
+                width: parent.width
+                text: i18n("With your SSH key or the ssh-agent. Copy your public key to the server first, for example with ssh-copy-id.")
+                wrapMode: Text.Wrap
+            }
         }
 
         // Generic form: the repository URL, or for the rclone card only the remote after `rclone:`.
@@ -590,13 +627,19 @@ ColumnLayout {
             Kirigami.FormData.label: i18n("Environment Variables")
         }
 
-        Controls.Label {
-            objectName: form.namePrefix + "EnvHint"
+        Item {
             visible: form.draft.kindIsGeneric
-            text: i18n("Settings the storage service reads, for example its account ID and key. Secret values are kept only in the password store.")
-            wrapMode: Text.Wrap
+            implicitWidth: 0
+            implicitHeight: envHintLbl.implicitHeight
             Layout.fillWidth: true
-            Layout.preferredWidth: Kirigami.Units.gridUnit * 24
+
+            Controls.Label {
+                id: envHintLbl
+                objectName: form.namePrefix + "EnvHint"
+                width: parent.width
+                text: i18n("Settings the storage service reads, for example its account ID and key. Secret values are kept only in the password store.")
+                wrapMode: Text.Wrap
+            }
         }
 
         // The rows in one layout: the form layout keeps one item while rows come and go.
@@ -880,6 +923,8 @@ ColumnLayout {
             objectName: form.namePrefix + "SetupModeCombo"
             visible: form.appBackend.expert_mode && !form.draft.forcedConnectMode
             Kirigami.FormData.label: i18n("Repository:")
+            implicitWidth: 0
+            Layout.fillWidth: true
             model: form.setupModes.map(mode => mode === "init" ? i18n("Create new repository") : i18n("Connect existing repository"))
             currentIndex: Math.max(0, form.setupModes.indexOf(form.draft.setupMode))
             Accessible.name: i18n("Repository setup mode")
@@ -892,6 +937,8 @@ ColumnLayout {
         Controls.TextField {
             visible: form.draft.kindIsRest
             Kirigami.FormData.label: Texts.label("username_label")
+            implicitWidth: 0
+            Layout.fillWidth: true
             text: form.draft.username
             onTextChanged: {
                 form.draft.username = text;
@@ -903,6 +950,8 @@ ColumnLayout {
         Kirigami.PasswordField {
             visible: form.draft.kindIsRest
             Kirigami.FormData.label: i18n("Server password:")
+            implicitWidth: 0
+            Layout.fillWidth: true
             placeholderText: form.editing ? i18n("Leave empty to keep the saved password") : ""
             text: form.draft.restPassword
             onTextChanged: {
@@ -917,6 +966,8 @@ ColumnLayout {
             objectName: form.namePrefix + "RepoPasswordField"
             visible: form.editing || form.draft.setupMode === "connect"
             Kirigami.FormData.label: form.editing ? i18n("Backup password:") : Texts.label("required_backup_password_label")
+            implicitWidth: 0
+            Layout.fillWidth: true
             placeholderText: form.editing ? i18n("Leave empty to keep the saved password") : ""
             text: form.draft.repoPassword
             onTextChanged: {
@@ -954,15 +1005,23 @@ ColumnLayout {
             onClicked: form.draft.runConnectionTest()
         }
 
-        Controls.Label {
-            objectName: form.namePrefix + "TestDisabledReason"
+        Item {
             visible: form.appBackend.blocking_kind !== ""
-            text: form.appBackend.onboarding_restic_message !== ""
-                ? form.appBackend.onboarding_restic_message
-                : form.appBackend.blocking_message
-            opacity: 0.75
-            wrapMode: Text.WordWrap
+            implicitWidth: 0
+            implicitHeight: testDisabledReasonLbl.implicitHeight
             Layout.fillWidth: true
+
+            Controls.Label {
+                id: testDisabledReasonLbl
+                objectName: form.namePrefix + "TestDisabledReason"
+                width: parent.width
+                text: form.appBackend.onboarding_restic_message !== ""
+                    ? form.appBackend.onboarding_restic_message
+                    : form.appBackend.blocking_message
+                textFormat: Text.PlainText
+                opacity: 0.75
+                wrapMode: Text.WordWrap
+            }
         }
     }
 
@@ -985,6 +1044,10 @@ ColumnLayout {
             : Kirigami.MessageType.Error
         visible: form.draft.testFeedback !== ""
         plainText: form.draft.testFeedback
+        breakSentences: !form.draft.testFeedbackOk
+            && (form.appBackend.connection_test_error_kind === "auth_failed"
+                || form.appBackend.connection_test_error_kind === "wrong_password"
+                || form.appBackend.connection_test_error_kind === "secret_store_locked")
         // «Reachable» has its fixed icon; the other results keep the icon of their type.
         icon.name: form.draft.testFeedbackOk ? "network-connect" : ""
         actions: [

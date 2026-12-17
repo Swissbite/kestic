@@ -227,6 +227,7 @@ Kirigami.ScrollablePage {
             objectName: "addExcludeDialogText"
             Layout.fillWidth: true
             Layout.topMargin: Kirigami.Units.largeSpacing
+            textFormat: TextEdit.PlainText
             wrapMode: TextEdit.Wrap
             text: i18n("New rule (%1): %2\n\nFrom the next backup on, this path is no longer backed up. Existing snapshots do not change.",
                        page.pendingExcludeIsDir ? i18n("folder rule") : i18n("expert file rule"),
@@ -250,12 +251,13 @@ Kirigami.ScrollablePage {
 
             ColumnLayout {
                 Layout.fillWidth: true
-                spacing: 2
+                spacing: Kirigami.Units.smallSpacing / 2
 
                 Controls.Label {
                     id: runStatusLineLabel
                     objectName: "runStatusLineLabel"
                     text: appBackend.selected_run_status_line
+                    textFormat: Text.PlainText
                     font.bold: true
                     wrapMode: Text.WordWrap
                     Layout.fillWidth: true
@@ -401,7 +403,7 @@ Kirigami.ScrollablePage {
                     }
                 }
 
-                Kirigami.InlineMessage {
+                LiteralMessage {
                     id: runDetailErrorMessage
                     objectName: "runDetailErrorMessage"
                     Layout.fillWidth: true
@@ -410,7 +412,7 @@ Kirigami.ScrollablePage {
                         ? Kirigami.MessageType.Warning
                         : Kirigami.MessageType.Error
                     visible: appBackend.selected_run_error_summary !== ""
-                    text: appBackend.selected_run_error_summary
+                    plainText: appBackend.selected_run_error_summary
                     actions: [
                         Kirigami.Action {
                             id: runFixAction
@@ -495,6 +497,7 @@ Kirigami.ScrollablePage {
 
                             Controls.Label {
                                 text: unreadableRow.modelData
+                                textFormat: Text.PlainText
                                 font: Kirigami.Theme.fixedWidthFont
                                 elide: Text.ElideMiddle
                                 Layout.fillWidth: true
@@ -649,8 +652,8 @@ Kirigami.ScrollablePage {
                         width: ListView.view.width
                         leftPadding: Kirigami.Units.smallSpacing
                         rightPadding: Kirigami.Units.smallSpacing
-                        topPadding: 2
-                        bottomPadding: 2
+                        topPadding: Kirigami.Units.smallSpacing / 2
+                        bottomPadding: Kirigami.Units.smallSpacing / 2
                         highlighted: ListView.isCurrentItem && runLogsListView.activeFocus
                         Accessible.name: accessibleText
                         onClicked: ListView.view.currentIndex = index

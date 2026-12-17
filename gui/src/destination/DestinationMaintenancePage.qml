@@ -322,7 +322,7 @@ EditorPage {
         footer: DialogFooter { dialog: pruneConfirmDialog }
 
         ColumnLayout {
-            implicitWidth: Kirigami.Units.gridUnit * 26
+            implicitWidth: Math.min(Kirigami.Units.gridUnit * 26, Math.max(Kirigami.Units.gridUnit * 18, page.rootWindow.width - Kirigami.Units.largeSpacing * 4))
             spacing: Kirigami.Units.mediumSpacing
 
             Controls.Label {
@@ -373,11 +373,11 @@ EditorPage {
         width: parent.width
         spacing: Kirigami.Units.largeSpacing
 
-        Kirigami.InlineMessage {
+        LiteralMessage {
             Layout.fillWidth: true
             type: Kirigami.MessageType.Error
             visible: appBackend.last_action_error !== ""
-            text: appBackend.last_action_error
+            plainText: appBackend.last_action_error
         }
 
         Kirigami.FormLayout {
@@ -392,6 +392,10 @@ EditorPage {
                 id: pruneFrequencyCombo
                 objectName: "pruneFrequencyCombo"
                 Kirigami.FormData.label: Texts.label("frequency_label")
+                implicitWidth: 0
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 18
+                Layout.minimumWidth: 0
+                Layout.fillWidth: true
                 model: page.freqOptions
                 textRole: "label"
                 valueRole: "key"
@@ -406,6 +410,10 @@ EditorPage {
                 objectName: "pruneNthCombo"
                 visible: page.pruneKind === "monthly"
                 Kirigami.FormData.label: i18n("Week of month:")
+                implicitWidth: 0
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 18
+                Layout.minimumWidth: 0
+                Layout.fillWidth: true
                 model: page.nthOptions
                 textRole: "label"
                 valueRole: "key"
@@ -420,6 +428,10 @@ EditorPage {
                 objectName: "pruneWeekdayCombo"
                 visible: page.pruneKind === "weekly" || page.pruneKind === "monthly"
                 Kirigami.FormData.label: i18n("Weekday:")
+                implicitWidth: 0
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 18
+                Layout.minimumWidth: 0
+                Layout.fillWidth: true
                 model: page.weekdayOptions
                 textRole: "label"
                 valueRole: "key"
@@ -480,6 +492,10 @@ EditorPage {
                 id: checkFrequencyCombo
                 objectName: "checkFrequencyCombo"
                 Kirigami.FormData.label: Texts.label("frequency_label")
+                implicitWidth: 0
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 18
+                Layout.minimumWidth: 0
+                Layout.fillWidth: true
                 model: page.freqOptions
                 textRole: "label"
                 valueRole: "key"
@@ -494,6 +510,10 @@ EditorPage {
                 objectName: "checkNthCombo"
                 visible: page.checkKind === "monthly"
                 Kirigami.FormData.label: i18n("Week of month:")
+                implicitWidth: 0
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 18
+                Layout.minimumWidth: 0
+                Layout.fillWidth: true
                 model: page.nthOptions
                 textRole: "label"
                 valueRole: "key"
@@ -508,6 +528,10 @@ EditorPage {
                 objectName: "checkWeekdayCombo"
                 visible: page.checkKind === "weekly" || page.checkKind === "monthly"
                 Kirigami.FormData.label: i18n("Weekday:")
+                implicitWidth: 0
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 18
+                Layout.minimumWidth: 0
+                Layout.fillWidth: true
                 model: page.weekdayOptions
                 textRole: "label"
                 valueRole: "key"
@@ -588,6 +612,10 @@ EditorPage {
                 objectName: "untaggedRetentionPresetCombo"
                 visible: page.untaggedEnabled
                 Kirigami.FormData.label: i18n("Keep:")
+                implicitWidth: 0
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 18
+                Layout.minimumWidth: 0
+                Layout.fillWidth: true
                 model: page.untaggedPolicyPresets
                 textRole: "label"
                 valueRole: "key"
@@ -608,6 +636,8 @@ EditorPage {
                 placeholderText: i18n("All non-Kestic snapshots")
                 text: page.untaggedTagFilter
                 implicitWidth: 0
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 18
+                Layout.minimumWidth: 0
                 Layout.fillWidth: true
                 Accessible.name: i18n("Optional tag filter for unassigned snapshots")
                 onTextEdited: if (!page.hydrating) page.untaggedTagFilter = text

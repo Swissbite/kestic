@@ -111,8 +111,9 @@ fn ac_m6_40_1_11_12_forms_dialogs_and_notifications() {
         "KESTIC_M6_40_11_INNER",
         |root| {
             let r = rig_with_backups(root);
-            // AC-M6-40-11: button-role geometry (KDE vs macOS) is locale-independent -> wide/en.
+            // AC-M6-40-11: button-role geometry (KDE vs macOS) is locale-independent -> wide/en, plus narrow/de wrap check.
             smoke(root, "m6-a11y-dialog-order", "wide", "en");
+            smoke(root, "m6-a11y-dialog-order", "narrow", "de");
             // AC-M6-40-12: notification switches (EN/DE).
             for (layout, lang) in WIDE_EN_DE {
                 smoke(root, "m6-settings-notifications", layout, lang);

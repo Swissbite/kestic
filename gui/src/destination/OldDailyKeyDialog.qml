@@ -19,6 +19,7 @@ Kirigami.Dialog {
         ? Controls.Popup.NoAutoClose
         : (Controls.Popup.CloseOnEscape | Controls.Popup.CloseOnReleaseOutside)
     padding: Kirigami.Units.largeSpacing
+    maximumWidth: Math.min(Kirigami.Units.gridUnit * 28, dialog.rootWindow.width - Kirigami.Units.largeSpacing * 4)
 
     required property var rootWindow
     required property var appBackend
@@ -102,7 +103,7 @@ Kirigami.Dialog {
     footer: DialogFooter { id: dialogFooter; dialog: dialog }
 
     ColumnLayout {
-        implicitWidth: Kirigami.Units.gridUnit * 28
+        implicitWidth: Math.min(Kirigami.Units.gridUnit * 28, Math.max(Kirigami.Units.gridUnit * 18, dialog.rootWindow.width - Kirigami.Units.largeSpacing * 4))
         spacing: Kirigami.Units.mediumSpacing
 
         Kirigami.InlineMessage {
@@ -113,12 +114,12 @@ Kirigami.Dialog {
             text: i18n("Every computer and every script using this password will no longer have access.")
         }
 
-        Kirigami.InlineMessage {
+        LiteralMessage {
             objectName: "oldDailyKeyError"
             Layout.fillWidth: true
             visible: dialog.errorText !== ""
             type: Kirigami.MessageType.Error
-            text: dialog.errorText
+            plainText: dialog.errorText
         }
 
         Controls.Label {

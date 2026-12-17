@@ -10,10 +10,17 @@ import net.daester.kestic 1.0
 // the disk in the message never turns into markup.
 Kirigami.InlineMessage {
     property string plainText: ""
+    // Keep multi-sentence error banners with actions multi-line so Kirigami.InlineMessage does
+    // not oscillate between beside-text and below-text action placement.
+    property bool breakSentences: false
 
     function markup(raw) {
-        return "<span>" + raw.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-            + "</span>";
+        var escaped = raw.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+            .replace(/\n/g, "<br>");
+        if (breakSentences && raw.indexOf("\n") < 0) {
+            escaped = escaped.replace(/\. /g, ".<br>");
+        }
+        return "<span>" + escaped + "</span>";
     }
 
     text: markup(plainText)

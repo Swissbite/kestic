@@ -390,6 +390,7 @@ Kirigami.ScrollablePage {
                 text: appBackend.blocking_kind === "restic_unavailable"
                     ? Texts.label("welcome_restic_needed")
                     : appBackend.blocking_message
+                textFormat: Text.PlainText
                 opacity: 0.75
                 wrapMode: Text.WordWrap
                 horizontalAlignment: Text.AlignHCenter
@@ -407,14 +408,14 @@ Kirigami.ScrollablePage {
             Layout.fillWidth: true
             spacing: Kirigami.Units.largeSpacing
 
-            Kirigami.InlineMessage {
+            LiteralMessage {
                 id: startAllSkippedBanner
                 objectName: "startAllSkippedBanner"
                 Layout.fillWidth: true
                 type: Kirigami.MessageType.Information
                 visible: appBackend.start_all_skipped_message !== ""
                 showCloseButton: true
-                text: appBackend.start_all_skipped_message
+                plainText: appBackend.start_all_skipped_message
                 onVisibleChanged: if (!visible && appBackend.start_all_skipped_message !== "") appBackend.dismissStartAllSkipped()
             }
 
@@ -488,6 +489,7 @@ Kirigami.ScrollablePage {
                         objectName: "overallHeadlineLabel"
                         level: 1
                         text: appBackend.overall_headline
+                        textFormat: Text.PlainText
                         wrapMode: Text.WordWrap
                         Layout.fillWidth: true
                     }
@@ -495,6 +497,7 @@ Kirigami.ScrollablePage {
                     Controls.Label {
                         visible: appBackend.overall_subtitle !== ""
                         text: appBackend.overall_subtitle
+                        textFormat: Text.PlainText
                         color: Kirigami.Theme.textColor
                         opacity: 0.8
                         wrapMode: Text.WordWrap
@@ -583,7 +586,7 @@ Kirigami.ScrollablePage {
 
                                 ColumnLayout {
                                     Layout.fillWidth: true
-                                    spacing: 2
+                                    spacing: Kirigami.Units.smallSpacing / 2
 
                                     Kirigami.Heading {
                                         level: 4
@@ -618,6 +621,7 @@ Kirigami.ScrollablePage {
                                 Controls.Label {
                                     objectName: "cardStatusLabel"
                                     text: card.statusText
+                                    textFormat: Text.PlainText
                                     color: Kirigami.Theme.textColor
                                     wrapMode: Text.WordWrap
                                     Layout.fillWidth: true
@@ -641,6 +645,7 @@ Kirigami.ScrollablePage {
                                     .join("\n")
                                 visible: !card.isRunning && reasons !== ""
                                 text: reasons
+                                textFormat: Text.PlainText
                                 opacity: 0.8
                                 wrapMode: Text.WordWrap
                                 Layout.fillWidth: true
@@ -654,6 +659,7 @@ Kirigami.ScrollablePage {
                                     && (card.statusText + "\n" + card.pendingReasonsText).toLowerCase()
                                         .indexOf(card.availabilityReason.toLowerCase()) < 0
                                 text: card.availabilityReason
+                                textFormat: Text.PlainText
                                 opacity: 0.8
                                 wrapMode: Text.WordWrap
                                 Layout.fillWidth: true
@@ -704,63 +710,98 @@ Kirigami.ScrollablePage {
                                 Layout.fillWidth: true
                                 spacing: Kirigami.Units.smallSpacing
 
-                                Controls.Button {
-                                    objectName: "overviewBackUpNowButton"
-                                    visible: !card.isRunning && !(card.hasError && card.errorAction === "update_stored_password")
-                                    icon.name: "media-playback-start-symbolic"
-                                    text: Texts.label("back_up_now")
-                                    enabled: card.available && appBackend.blocking_kind === ""
-                                    Accessible.name: i18n("Back Up Now: %1", card.name)
-                                    Accessible.description: enabled ? "" : (appBackend.blocking_kind !== ""
-                                        ? appBackend.blocking_message
-                                        : card.availabilityReason)
-                                    onClicked: appBackend.startBackup(card.backupId)
-                                }
+                                Flow {
+                                    id: cardActionsFlow
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    spacing: Kirigami.Units.smallSpacing
 
-                                Controls.Button {
-                                    objectName: "overviewUpdatePasswordButton"
-                                    visible: !card.isRunning && card.hasError && card.errorAction === "update_stored_password"
-                                    icon.name: "dialog-password-symbolic"
-                                    text: appBackend.recoveryActionLabel("update_stored_password")
-                                    enabled: appBackend.blocking_kind === ""
-                                    Accessible.name: i18n("Update Saved Password for %1", card.name)
-                                    onClicked: rootWindow.openUpdatePasswordDialog(card.destinationId, card.destinationName)
-                                }
+                                    Controls.Button {
+                                        objectName: "overviewBackUpNowButton"
+                                        width: Math.min(implicitWidth, cardActionsFlow.width)
+                                        visible: !card.isRunning && !(card.hasError && card.errorAction === "update_stored_password")
+                                        icon.name: "media-playback-start-symbolic"
+                                        text: Texts.label("back_up_now")
+                                        enabled: card.available && appBackend.blocking_kind === ""
+                                        Accessible.name: i18n("Back Up Now: %1", card.name)
+                                        Accessible.description: enabled ? "" : (appBackend.blocking_kind !== ""
+                                            ? appBackend.blocking_message
+                                            : card.availabilityReason)
+                                        onClicked: appBackend.startBackup(card.backupId)
+                                    }
 
-                                Controls.Button {
-                                    objectName: "overviewCheckConnectionButton"
-                                    visible: !card.isRunning && !card.destinationAvailable
-                                        && !(card.hasError && card.errorAction === "update_stored_password")
-                                    icon.name: "view-refresh-symbolic"
-                                    text: Texts.label("check_connection")
-                                    enabled: appBackend.blocking_kind !== "daemon_unreachable"
-                                    Accessible.name: i18n("Check Connection: %1", card.name)
-                                    Accessible.description: card.destinationName
-                                    onClicked: appBackend.checkAvailability(true)
-                                }
+                                    Controls.Button {
+                                        objectName: "overviewUpdatePasswordButton"
+                                        width: Math.min(implicitWidth, cardActionsFlow.width)
+                                        visible: !card.isRunning && card.hasError && card.errorAction === "update_stored_password"
+                                        icon.name: "dialog-password-symbolic"
+                                        text: appBackend.recoveryActionLabel("update_stored_password")
+                                        enabled: appBackend.blocking_kind === ""
+                                        Accessible.name: i18n("Update Saved Password for %1", card.name)
+                                        onClicked: rootWindow.openUpdatePasswordDialog(card.destinationId, card.destinationName)
+                                    }
 
-                                Controls.Button {
-                                    visible: card.isRunning
-                                    icon.name: "process-stop-symbolic"
-                                    text: Texts.label("cancel")
-                                    Accessible.name: i18n("Cancel backup %1", card.name)
-                                    onClicked: appBackend.cancelRun(card.activeRunId)
-                                }
+                                    Controls.Button {
+                                        objectName: "overviewCheckConnectionButton"
+                                        width: Math.min(implicitWidth, cardActionsFlow.width)
+                                        visible: !card.isRunning && !card.destinationAvailable
+                                            && !(card.hasError && card.errorAction === "update_stored_password")
+                                        icon.name: "view-refresh-symbolic"
+                                        text: Texts.label("check_connection")
+                                        enabled: appBackend.blocking_kind !== "daemon_unreachable"
+                                        Accessible.name: i18n("Check Connection: %1", card.name)
+                                        Accessible.description: card.destinationName
+                                        onClicked: appBackend.checkAvailability(true)
+                                    }
 
-                                Item { Layout.fillWidth: true }
+                                    Controls.Button {
+                                        width: Math.min(implicitWidth, cardActionsFlow.width)
+                                        visible: card.isRunning
+                                        icon.name: "process-stop-symbolic"
+                                        text: Texts.label("cancel")
+                                        Accessible.name: i18n("Cancel backup %1", card.name)
+                                        onClicked: appBackend.cancelRun(card.activeRunId)
+                                    }
+                                }
 
                                 Controls.ToolButton {
                                     id: cardMenuButton
+                                    Layout.alignment: Qt.AlignBottom
                                     objectName: "overviewCardMenuButton"
                                     icon.name: "overflow-menu-symbolic"
                                     text: i18n("More actions for %1", card.name)
                                     display: Controls.AbstractButton.IconOnly
                                     Accessible.name: text
                                     Accessible.role: Accessible.ButtonMenu
-                                    Controls.ToolTip.text: text
-                                    Controls.ToolTip.visible: hovered && !cardMenu.visible
-                                    Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
                                     onClicked: rootWindow.popupMenuAt(cardMenu, cardMenuButton)
+
+                                    Controls.ToolTip {
+                                        id: cardMenuTip
+                                        visible: cardMenuButton.hovered && !cardMenu.visible
+                                        delay: Kirigami.Units.toolTipDelay
+                                        text: cardMenuButton.text
+                                        contentItem: Item {
+                                            implicitWidth: cardMenuTipLabel.width
+                                            implicitHeight: cardMenuTipLabel.implicitHeight
+
+                                            TextMetrics {
+                                                id: cardMenuTipMetrics
+                                                font: Kirigami.Theme.defaultFont
+                                                text: cardMenuTip.text
+                                            }
+
+                                            Controls.Label {
+                                                id: cardMenuTipLabel
+                                                width: Math.min(Kirigami.Units.gridUnit * 14, Math.ceil(Math.max(cardMenuTipMetrics.advanceWidth, cardMenuTipMetrics.boundingRect.width)))
+                                                text: cardMenuTip.text
+                                                textFormat: Text.PlainText
+                                                wrapMode: Text.Wrap
+                                                font: Kirigami.Theme.defaultFont
+                                                color: Kirigami.Theme.textColor
+                                                Kirigami.Theme.colorSet: cardMenuTip.Kirigami.Theme.colorSet
+                                            }
+                                        }
+                                    }
 
                                     Controls.Menu {
                                         id: cardMenu

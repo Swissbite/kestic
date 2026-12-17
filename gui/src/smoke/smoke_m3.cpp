@@ -115,7 +115,7 @@ int scenario_pause(const Ctx& c) {
     CHECK2(3121, banner, wait_until([&] { return banner->isVisible(); }, 1000), "globalPauseBanner must be visible while paused");
     const QString line = c.backend->property("global_paused_line").toString();
     CHECK_STARTS(3122, line, loc(c.lang, "Paused since ", "Pausiert seit "), "pause line language");
-    CHECK_EQ(3123, banner->property("text").toString(), line, "banner text equals pause line");
+    CHECK_EQ(3123, banner->property("plainText").toString(), line, "banner text equals pause line");
     CHECK(3124, line.contains(QLatin1String("(")), "pause line must name the end of the pause");
 
     // Headline must be in the GUI language (daemon text is never passed through).
@@ -161,7 +161,7 @@ int scenario_start_all(const Ctx& c) {
     CHECK(3141, wait_until([&] { return !c.backend->property("start_all_skipped_message").toString().isEmpty(); }, 5000), "no start-all message");
     QQuickItem* skipped = lookup(w, "startAllSkippedBanner");
     CHECK2(3142, skipped, wait_until([&] { return skipped->isVisible(); }, 1000), "startAllSkippedBanner must be visible");
-    const QString msg = skipped->property("text").toString();
+    const QString msg = skipped->property("plainText").toString();
     CHECK_STARTS(3143, msg, loc(c.lang, "2 backups skipped: ", "2 Backups übersprungen: "), "message must count 2 skipped backups");
     CHECK(3144, msg.contains(QStringLiteral("Offline Media (") + loc(c.lang, "Source unavailable", "Quelle nicht verfügbar") + QStringLiteral("; ")),
         "message must name Offline Media with reason");

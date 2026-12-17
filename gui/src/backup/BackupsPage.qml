@@ -203,12 +203,13 @@ Kirigami.ScrollablePage {
 
                 ColumnLayout {
                     Layout.fillWidth: true
-                    spacing: 2
+                    spacing: Kirigami.Units.smallSpacing / 2
 
                     Kirigami.Heading {
                         objectName: "backupRowTitle"
                         level: 4
                         text: row.name
+                        textFormat: Text.PlainText
                         font.weight: row.highlighted ? Font.Bold : Font.Normal
                         color: row.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                         elide: Text.ElideRight
@@ -217,6 +218,7 @@ Kirigami.ScrollablePage {
 
                     Controls.Label {
                         text: row.statusText
+                        textFormat: Text.PlainText
                         color: row.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                         opacity: row.shownSelected ? 1.0 : 0.8
                         elide: Text.ElideRight

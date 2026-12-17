@@ -193,6 +193,7 @@ Kirigami.ScrollablePage {
                 required property string kindLabel
                 required property string statusText
                 required property string statusIcon
+                required property string statusColorKind
                 required property bool readOnly
 
                 readonly property bool isCurrent: backupData !== null && destinationId === backupData.destinationId
@@ -219,13 +220,16 @@ Kirigami.ScrollablePage {
                     spacing: Kirigami.Units.mediumSpacing
                     Kirigami.Icon {
                         source: row.statusIcon
+                        color: row.shownSelected
+                            ? Kirigami.Theme.highlightedTextColor
+                            : rootWindow.iconColorFor(row.statusColorKind, page.Kirigami.Theme)
                         selected: row.shownSelected
                         Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
                         Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
                     }
                     ColumnLayout {
                         Layout.fillWidth: true
-                        spacing: 2
+                        spacing: Kirigami.Units.smallSpacing / 2
                         Controls.Label {
                             text: row.name
                             textFormat: Text.PlainText

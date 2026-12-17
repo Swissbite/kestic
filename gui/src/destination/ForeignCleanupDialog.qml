@@ -240,54 +240,10 @@ Kirigami.Dialog {
             objectName: "foreignCleanupCancelAction"
             icon.name: "dialog-cancel-symbolic"
             text: Texts.label("cancel")
-            onTriggered: dialog.reject()
+            buttonRole: Controls.DialogButtonBox.RejectRole
         }
     ]
-    footer: Item {
-        id: footerRoot
-        implicitWidth: footerFlow.implicitWidth + Kirigami.Units.largeSpacing * 2
-        implicitHeight: footerFlow.implicitHeight + Kirigami.Units.largeSpacing * 2
-
-        function buttonFor(action) {
-            if (action === primaryAction) return primaryFooterBtn;
-            if (action === cancelAction) return cancelFooterBtn;
-            if (action === showCommandAction) return showCommandFooterBtn;
-            return null;
-        }
-
-        Kirigami.Separator {
-            anchors {
-                left: parent.left
-                right: parent.right
-                top: parent.top
-            }
-        }
-
-        Flow {
-            id: footerFlow
-            anchors {
-                left: parent.left
-                right: parent.right
-                top: parent.top
-                margins: Kirigami.Units.largeSpacing
-            }
-            spacing: Kirigami.Units.smallSpacing
-            layoutDirection: Qt.RightToLeft
-
-            Controls.Button {
-                id: primaryFooterBtn
-                action: primaryAction
-            }
-            Controls.Button {
-                id: cancelFooterBtn
-                action: cancelAction
-            }
-            Controls.Button {
-                id: showCommandFooterBtn
-                action: showCommandAction
-            }
-        }
-    }
+    footer: DialogFooter { id: footerRoot; dialog: dialog }
 
     ColumnLayout {
         implicitWidth: Math.min(Kirigami.Units.gridUnit * 28, Math.max(Kirigami.Units.gridUnit * 18, rootWindow.width - Kirigami.Units.largeSpacing * 4))
@@ -375,6 +331,7 @@ Kirigami.Dialog {
                         return items;
                     }
                     delegate: Controls.CheckDelegate {
+                        id: cleanupDelegate
                         required property var modelData
                         required property int index
                         objectName: modelData.kind === "foreign"
@@ -387,6 +344,39 @@ Kirigami.Dialog {
                             : dialog.selectedOrphanedIds.indexOf(modelData.itemId) >= 0
                         text: modelData.label
                         Accessible.name: text
+                        Controls.ToolTip.visible: false
+                        Controls.ToolTip {
+                            id: cleanupTip
+                            visible: (cleanupDelegate.hovered || cleanupDelegate.visualFocus) && cleanupLabel.truncated
+                            text: modelData.label
+                            contentItem: Item {
+                                implicitWidth: cleanupTipLabel.width
+                                implicitHeight: cleanupTipLabel.implicitHeight
+                                TextMetrics {
+                                    id: cleanupTipMetrics
+                                    font: Kirigami.Theme.defaultFont
+                                    text: cleanupTip.text
+                                }
+                                Controls.Label {
+                                    id: cleanupTipLabel
+                                    width: Math.min(Kirigami.Units.gridUnit * 14, Math.ceil(Math.max(cleanupTipMetrics.advanceWidth, cleanupTipMetrics.boundingRect.width)))
+                                    text: cleanupTip.text
+                                    textFormat: Text.PlainText
+                                    wrapMode: Text.Wrap
+                                    Kirigami.Theme.colorSet: cleanupTip.Kirigami.Theme.colorSet
+                                    color: Kirigami.Theme.textColor
+                                }
+                            }
+                        }
+                        contentItem: Controls.Label {
+                            id: cleanupLabel
+                            readonly property bool shownSelected: (cleanupDelegate.pressed && !cleanupDelegate.checked) || cleanupDelegate.highlighted
+                            text: modelData.label
+                            textFormat: Text.PlainText
+                            elide: Text.ElideRight
+                            verticalAlignment: Text.AlignVCenter
+                            color: shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                        }
                         onToggled: {
                             if (modelData.kind === "foreign") {
                                 dialog.selectedForeignIds = dialog.toggleId(dialog.selectedForeignIds, modelData.itemId, checked);

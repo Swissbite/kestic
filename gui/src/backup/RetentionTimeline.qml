@@ -345,7 +345,7 @@ ColumnLayout {
             var places = [];
             var leftmost = chart.width + Kirigami.Units.largeSpacing;
             for (var i = 0; i < root.marks.length; ++i) {
-                var w = labelFont.advanceWidth(root.marks[i].text);
+                var w = Math.ceil(Math.max(labelFont.advanceWidth(root.marks[i].text), labelFont.boundingRect(root.marks[i].text).width));
                 // Under the axis, not under the lane names, and clear of the focus ring.
                 var left = Math.max(plotX, Math.min(chart.width - inset - w, xOf(root.marks[i].x) - w / 2));
                 var fits = left + w + Kirigami.Units.largeSpacing <= leftmost;
@@ -373,7 +373,7 @@ ColumnLayout {
                 Controls.Label {
                     objectName: "retentionTimelineMark"
                     Accessible.ignored: true
-                    x: parent.place.left
+                    x: Math.max(chart.plotX, Math.min(parent.place.left, chart.width - chart.inset - width))
                     y: (root.lanes.length + 1) * chart.laneHeight + Kirigami.Units.smallSpacing
                     text: modelData.text
                     font: Kirigami.Theme.smallFont

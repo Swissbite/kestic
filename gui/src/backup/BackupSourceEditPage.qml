@@ -207,25 +207,25 @@ EditorPage {
                 : i18n("The drive is not mounted; backups wait until it is mounted.")
         }
 
-        Kirigami.InlineMessage {
+        LiteralMessage {
             id: sourceNestedWarningBanner
             objectName: "sourceNestedWarningBanner"
             Layout.fillWidth: true
             type: Kirigami.MessageType.Warning
             visible: page.nestedWarnings.length > 0
-            text: page.nestedWarnings.length > 0
+            plainText: page.nestedWarnings.length > 0
                 ? Texts.labelArgs("source_overlap", [page.nestedWarnings[0].other_backup_name,
                        page.nestedWarnings[0].other_source_path])
                 : ""
         }
 
-        Kirigami.InlineMessage {
+        LiteralMessage {
             id: sourceOtherRepoWarningBanner
             objectName: "sourceOtherRepoWarningBanner"
             Layout.fillWidth: true
             type: Kirigami.MessageType.Warning
             visible: page.otherRepoWarnings.length > 0
-            text: page.otherRepoWarnings.length > 0
+            plainText: page.otherRepoWarnings.length > 0
                 ? Texts.labelArgs("source_contains_repo", [page.otherRepoWarnings[0].destination_name])
                 : ""
             actions: [
@@ -289,9 +289,19 @@ EditorPage {
                 }
             }
 
-            Controls.Label {
+            Item {
                 Kirigami.FormData.label: i18n("Kind:")
-                text: page.detectedKindLabel
+                implicitWidth: 0
+                implicitHeight: detectedKindLbl.implicitHeight
+                Layout.fillWidth: true
+
+                Controls.Label {
+                    id: detectedKindLbl
+                    width: parent.width
+                    text: page.detectedKindLabel
+                    textFormat: Text.PlainText
+                    wrapMode: Text.WordWrap
+                }
             }
         }
     }

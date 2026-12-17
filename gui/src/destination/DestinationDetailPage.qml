@@ -12,6 +12,24 @@ Kirigami.ScrollablePage {
     objectName: "destinationDetailPage"
     title: currentData ? currentData.name : Texts.label("destination")
 
+    component FormValueLabel: Item {
+        property alias text: inner.text
+        property alias textFormat: inner.textFormat
+        property alias wrapMode: inner.wrapMode
+        property alias labelOpacity: inner.opacity
+        implicitWidth: 0
+        implicitHeight: inner.implicitHeight
+        Layout.preferredWidth: Math.min(inner.implicitWidth, Kirigami.Units.gridUnit * 18)
+        Layout.fillWidth: true
+
+        Controls.Label {
+            id: inner
+            width: parent.width
+            textFormat: Text.PlainText
+            wrapMode: Text.WordWrap
+        }
+    }
+
     required property var rootWindow
     required property var appBackend
     required property string destinationId
@@ -329,6 +347,7 @@ Kirigami.ScrollablePage {
 
             Kirigami.Icon {
                 source: currentData ? currentData.statusIcon : "network-connect"
+                color: rootWindow.iconColorFor(currentData ? currentData.statusColorKind : "text", page.Kirigami.Theme)
                 Layout.preferredWidth: Kirigami.Units.iconSizes.small
                 Layout.preferredHeight: Kirigami.Units.iconSizes.small
             }
@@ -338,7 +357,7 @@ Kirigami.ScrollablePage {
                     ? i18n("%1 · %2 · %3", currentData.statusText, currentData.kindLabel, currentData.location)
                     : ""
                 textFormat: Text.PlainText
-                wrapMode: Text.WordWrap
+                wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                 Layout.fillWidth: true
             }
         }
@@ -348,6 +367,7 @@ Kirigami.ScrollablePage {
         Controls.Label {
             objectName: "destRepositoryLabel"
             Layout.fillWidth: true
+            textFormat: Text.PlainText
             visible: currentData !== null && currentData.repositoryId !== ""
             text: !currentData || currentData.repositoryId === ""
                 ? ""
@@ -359,37 +379,35 @@ Kirigami.ScrollablePage {
 
         Kirigami.FormLayout {
             id: detailsForm
-            Controls.Label {
+            Layout.fillWidth: true
+            FormValueLabel {
                 Kirigami.FormData.label: i18n("Type:")
                 text: currentData ? currentData.kindLabel : ""
             }
-            Controls.Label {
+            FormValueLabel {
                 Kirigami.FormData.label: i18n("Location:")
                 text: currentData ? currentData.location : ""
                 textFormat: Text.PlainText
                 // A path or address has no spaces to break at; it wraps within the column.
-                Layout.fillWidth: true
                 wrapMode: Text.WrapAnywhere
             }
-            Controls.Label {
+            FormValueLabel {
                 visible: currentData !== null && currentData.kindName === "rest" && currentData.username !== ""
                 Kirigami.FormData.label: Texts.label("username_label")
                 text: currentData ? currentData.username : ""
                 textFormat: Text.PlainText
+                wrapMode: Text.WrapAnywhere
             }
-            Controls.Label {
+            FormValueLabel {
                 Kirigami.FormData.label: i18n("Backups:")
                 text: currentData ? i18np("%1 configured backup", "%1 configured backups", currentData.backupCount) : ""
             }
             // Why «Remove Destination…» in the ⋮ menu is disabled.
-            Controls.Label {
+            FormValueLabel {
                 objectName: "destRemoveReasonLabel"
                 visible: currentData !== null && currentData.backupCount > 0
                 text: page.removeBlockedText
-                opacity: 0.75
-                wrapMode: Text.WordWrap
-                Layout.fillWidth: true
-                Layout.preferredWidth: Kirigami.Units.gridUnit * 18
+                labelOpacity: 0.75
             }
         }
 
@@ -404,46 +422,39 @@ Kirigami.ScrollablePage {
             twinFormLayouts: [detailsForm]
             Layout.fillWidth: true
 
-            Controls.Label {
+            FormValueLabel {
                 objectName: "maintenanceStatusLabel"
                 visible: currentData !== null && currentData.maintenanceStatusText !== ""
                 Kirigami.FormData.label: Texts.label("status_label")
                 text: currentData ? currentData.maintenanceStatusText : ""
-                wrapMode: Text.WordWrap
             }
-            Controls.Label {
+            FormValueLabel {
                 Kirigami.FormData.label: i18n("Clean up:")
                 text: currentData ? currentData.pruneSummary : ""
-                wrapMode: Text.WordWrap
             }
-            Controls.Label {
+            FormValueLabel {
                 visible: currentData !== null && currentData.lastPruneAtText !== ""
                 Kirigami.FormData.label: i18n("Last clean up:")
                 text: currentData ? currentData.lastPruneAtText : ""
-                wrapMode: Text.WordWrap
             }
-            Controls.Label {
+            FormValueLabel {
                 visible: currentData !== null && currentData.nextPruneAtText !== ""
                 Kirigami.FormData.label: i18n("Next clean up:")
                 text: currentData ? currentData.nextPruneAtText : ""
-                wrapMode: Text.WordWrap
             }
-            Controls.Label {
+            FormValueLabel {
                 Kirigami.FormData.label: i18n("Verify:")
                 text: currentData ? currentData.checkSummary : ""
-                wrapMode: Text.WordWrap
             }
-            Controls.Label {
+            FormValueLabel {
                 visible: currentData !== null && currentData.lastCheckAtText !== ""
                 Kirigami.FormData.label: i18n("Last verify:")
                 text: currentData ? currentData.lastCheckAtText : ""
-                wrapMode: Text.WordWrap
             }
-            Controls.Label {
+            FormValueLabel {
                 visible: currentData !== null && currentData.nextCheckAtText !== ""
                 Kirigami.FormData.label: i18n("Next verify:")
                 text: currentData ? currentData.nextCheckAtText : ""
-                wrapMode: Text.WordWrap
             }
         }
 
