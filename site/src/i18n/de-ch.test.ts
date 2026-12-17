@@ -165,6 +165,23 @@ test("collectDocOutline preserves inline code in de-ch H2 TOC entries", () => {
     collectDocOutline("## Bis zu 25&#0160;% schließen", toSwissGermanText).h2Headings,
     [{ id: "bis-zu-25-schließen", text: "Bis zu 25% schliessen" }],
   );
+  assert.deepEqual(
+    collectDocOutline("## __a__ und __b__ schließen", toSwissGermanText).h2Headings,
+    [{ id: "a-und-b-schließen", text: "a und b schliessen" }],
+  );
+  assert.deepEqual(
+    collectDocOutline("## ___a___ schließen", toSwissGermanText).h2Headings,
+    [{ id: "a-schließen", text: "a schliessen" }],
+  );
+  assert.deepEqual(
+    collectDocOutline('## Wert x<y <code title="<!--">ß</code> schließen', toSwissGermanText)
+      .h2Headings,
+    [{ id: "wert-xy-ß-schließen", text: "Wert x<y ß schliessen" }],
+  );
+  assert.deepEqual(
+    collectDocOutline('x<y\n\n<h2 id="h">Titel</h2>', toSwissGermanText).h2Headings,
+    [{ id: "h", text: "Titel" }],
+  );
 });
 
 test("docs-chrome derives de-ch labels from de and resolves German doc IDs", () => {

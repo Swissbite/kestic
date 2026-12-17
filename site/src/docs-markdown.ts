@@ -565,7 +565,7 @@ function stripHeadingMarkdown(text: string): string {
   return text
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
     .replace(/\*+([^*]+)\*+/g, "$1")
-    .replace(/(^|[^\w])__([^_](?:.*?[^_])?)__(?=$|[^\w])/g, "$1$2")
+    .replace(/(^|[^\w])_{2,}([^_](?:[^_]|_[^_])*)_{2,}(?=$|[^\w])/g, "$1$2")
     .replace(/(^|[^\w])_([^_]+)_(?=$|[^\w])/g, "$1$2");
 }
 
@@ -616,8 +616,9 @@ function extractHeadingTextWithCode(
 
     const closeGt = findTagEnd(fragment, lt + 1);
     if (closeGt === -1) {
-      appendText(fragment.slice(lt));
-      break;
+      appendText("<");
+      cursor = lt + 1;
+      continue;
     }
 
     const isClosing = tagMatch[1] === "/";
@@ -650,9 +651,9 @@ export function collectDocOutline(
   const seen = new Set<string>();
   const h2Headings: DocHeading[] = [];
 
-  const htmlTagRe = /<([a-zA-Z][a-zA-Z0-9-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/g;
+  const htmlTagRe = /<([a-zA-Z][a-zA-Z0-9-]*)((?:[^<>"']|"[^"]*"|'[^']*')*)>/g;
   const tokenRe =
-    /<h2\b((?:[^>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/h2>|<([a-zA-Z][a-zA-Z0-9-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>|^[ ]{0,3}(#{1,6})[ \t]+(.+)$/gim;
+    /<h2\b((?:[^<>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/h2>|<([a-zA-Z][a-zA-Z0-9-]*)((?:[^<>"']|"[^"]*"|'[^']*')*)>|^[ ]{0,3}(#{1,6})[ \t]+(.+)$/gim;
 
   for (const match of prepared.matchAll(tokenRe)) {
     if (match[2] !== undefined) {
