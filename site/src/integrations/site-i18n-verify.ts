@@ -247,8 +247,12 @@ export function verifyOnlineSiteOutput(outDir: string): void {
     if (!html.includes("data-lightbox") || !html.includes(".png")) {
       throw new Error(`${page.rel}: lightbox thumbnails must link directly to PNG files without JS`);
     }
-    if (!html.includes("kestic-lang")) {
+    if (!html.includes("localStorage.setItem") || !html.includes("kestic-lang")) {
       throw new Error(`${page.rel}: missing kestic-lang switcher persistence script`);
+    }
+    const htmlCloseIdx = html.toLowerCase().lastIndexOf("</html>");
+    if (htmlCloseIdx === -1 || html.slice(htmlCloseIdx).includes("<script")) {
+      throw new Error(`${page.rel}: inline script emitted outside </html>`);
     }
 
     // AC-M9-217-4 (a): showcase -> handbook cross-link in same active locale

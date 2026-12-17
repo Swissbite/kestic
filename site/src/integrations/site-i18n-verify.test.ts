@@ -122,6 +122,19 @@ test("AC-M9-217-1 / AC-M9-217-3 / AC-M9-217-4: verifyOnlineSiteOutput validates 
     buildValidOnlineSite(temp);
     writeFileSync(join(temp, "de-ch", "docs", "faq", "index.html"), '<a href="/kestic/">kestic</a>');
     assert.throws(() => verifyOnlineSiteOutput(temp), /de-ch\/docs\/faq\/index\.html: missing cross-link/);
+
+    // Script emitted after </html> fails HTML placement check.
+    buildValidOnlineSite(temp);
+    writeFileSync(
+      join(temp, "de", "index.html"),
+      `${validPageHtml({
+        htmlLang: "de",
+        handbookHref: "/kestic/de/docs/",
+        redirectScript: false,
+        componentText: "Design: Vergrößern Originalgröße Auf dieser Seite öffnet in neuem Tab",
+      })}<script>console.log(1)</script>`,
+    );
+    assert.throws(() => verifyOnlineSiteOutput(temp), /outside <\/html>/);
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }
