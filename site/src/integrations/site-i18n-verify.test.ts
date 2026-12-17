@@ -463,6 +463,119 @@ test("AC-M9-217-1 / AC-M9-217-3 / AC-M9-217-4: verifyOnlineSiteOutput validates 
       }),
     );
     assert.throws(() => verifyOnlineSiteOutput(temp), /missing @view-transition/);
+
+    // Conditional @media around html:not(.js) .theme-toggle, CSS nesting, and display override must fail.
+    for (const cssText of [
+      "@media (max-width: 820px){html:not(.js) .theme-toggle{display:none}}@media (prefers-reduced-motion: no-preference){@view-transition{navigation:auto}}",
+      "html:not(.js) .theme-toggle{.dot{display:none}}@media (prefers-reduced-motion: no-preference){@view-transition{navigation:auto}}",
+      "html:not(.js) .theme-toggle{display:none;display:inline-flex}@media (prefers-reduced-motion: no-preference){@view-transition{navigation:auto}}",
+    ]) {
+      buildValidOnlineSite(temp);
+      writeFileSync(
+        join(temp, "index.html"),
+        validPageHtml({
+          htmlLang: "en",
+          handbookHref: "/kestic/docs/",
+          redirectScript: true,
+          componentText: "Theme: Enlarge Full size On this page opens in a new tab",
+          cssText,
+        }),
+      );
+      assert.throws(() => verifyOnlineSiteOutput(temp), /missing unscoped html:not\(\.js\) \.theme-toggle/);
+    }
+
+    // Nested conditional at-rules or navigation: none override inside @view-transition must fail.
+    for (const cssText of [
+      "html:not(.js) .theme-toggle{display:none}@media (prefers-reduced-motion: reduce){@media (prefers-reduced-motion: no-preference){@view-transition{navigation:auto}}}",
+      "html:not(.js) .theme-toggle{display:none}@media (prefers-reduced-motion: no-preference){@media (prefers-reduced-motion: reduce){@view-transition{navigation:auto}}}",
+      "html:not(.js) .theme-toggle{display:none}@media (prefers-reduced-motion: no-preference){@supports (not-a-prop: 1){@view-transition{navigation:auto}}}",
+      "html:not(.js) .theme-toggle{display:none}@media (prefers-reduced-motion: no-preference){@view-transition{navigation:auto;navigation:none}}",
+    ]) {
+      buildValidOnlineSite(temp);
+      writeFileSync(
+        join(temp, "index.html"),
+        validPageHtml({
+          htmlLang: "en",
+          handbookHref: "/kestic/docs/",
+          redirectScript: true,
+          componentText: "Theme: Enlarge Full size On this page opens in a new tab",
+          cssText,
+        }),
+      );
+      assert.throws(() => verifyOnlineSiteOutput(temp), /missing @view-transition/);
+    }
+
+    // Static <html class="js"> on handbook, inert <noscript> marker in <head>, and second button lacking theme-toggle/cid must fail.
+    buildValidOnlineSite(temp);
+    writeFileSync(
+      join(temp, "docs", "index.html"),
+      validHandbookHtml("/kestic/", "<p>Inhalt</p>").replace("<html>", '<html class="js">'),
+    );
+    assert.throws(() => verifyOnlineSiteOutput(temp), /must not carry a static js class/);
+
+    buildValidOnlineSite(temp);
+    writeFileSync(
+      join(temp, "index.html"),
+      validPageHtml({
+        htmlLang: "en",
+        handbookHref: "/kestic/docs/",
+        redirectScript: true,
+        componentText: "Theme: Enlarge Full size On this page opens in a new tab",
+      }).replace(
+        '<script>document.documentElement.classList.add("js");</script>',
+        '<noscript><script>document.documentElement.classList.add("js");</script></noscript>',
+      ),
+    );
+    assert.throws(() => verifyOnlineSiteOutput(temp), /missing pre-paint classList\.add\("js"\)/);
+
+    buildValidOnlineSite(temp);
+    writeFileSync(
+      join(temp, "index.html"),
+      validPageHtml({
+        htmlLang: "en",
+        handbookHref: "/kestic/docs/",
+        redirectScript: true,
+        componentText: "Theme: Enlarge Full size On this page opens in a new tab",
+      }).replace(
+        "class=\"theme-toggle\" data-theme-toggle",
+        'class="theme-toggle" data-theme-toggle data-astro-cid-btn1><button class="other" data-theme-toggle data-astro-cid-btn2',
+      ),
+    );
+    assert.throws(() => verifyOnlineSiteOutput(temp), /must carry the theme-toggle class/);
+
+    buildValidOnlineSite(temp);
+    writeFileSync(
+      join(temp, "index.html"),
+      validPageHtml({
+        htmlLang: "en",
+        handbookHref: "/kestic/docs/",
+        redirectScript: true,
+        componentText: "Theme: Enlarge Full size On this page opens in a new tab",
+        extraAttr: "data-astro-cid-btn1",
+        cssText:
+          "html:not(.js) .theme-toggle[data-astro-cid-btn1]{display:none}@media (prefers-reduced-motion: no-preference){@view-transition{navigation:auto}}",
+      }).replace(
+        "<button class=\"theme-toggle\" data-theme-toggle",
+        '<button class="theme-toggle" data-theme-toggle data-astro-cid-btn2>Other</button><button class="theme-toggle" data-theme-toggle',
+      ),
+    );
+    assert.throws(() => verifyOnlineSiteOutput(temp), /missing unscoped html:not\(\.js\) \.theme-toggle/);
+
+    // Non-ASCII characters like İ in an earlier <style> block must not shift </style> slicing for a subsequent <style>.
+    buildValidOnlineSite(temp);
+    writeFileSync(
+      join(temp, "index.html"),
+      validPageHtml({
+        htmlLang: "en",
+        handbookHref: "/kestic/docs/",
+        redirectScript: true,
+        componentText: "Theme: Enlarge Full size On this page opens in a new tab",
+      }).replace(
+        "<style>",
+        "<style>/* İİİİİİİİ */</style><style>",
+      ),
+    );
+    verifyOnlineSiteOutput(temp);
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }

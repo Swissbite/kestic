@@ -428,4 +428,18 @@ test("verifyOfflineHtmlDir enforces pre-paint js marker, no hidden on theme togg
       );
     },
   );
+
+  withTempOfflineSite(
+    (dir) => {
+      assert.throws(() => verifyOfflineHtmlDir(dir), /must not carry a static js class/);
+    },
+    (dir) => {
+      const target = path.join(dir, "index.html");
+      fs.writeFileSync(
+        target,
+        fs.readFileSync(target, "utf8").replace('<html lang="en">', '<html lang="en" class="js">'),
+        "utf8",
+      );
+    },
+  );
 });
