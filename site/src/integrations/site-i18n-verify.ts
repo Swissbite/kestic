@@ -94,17 +94,28 @@ function extractScriptBlocks(html: string): string[] {
   return scripts;
 }
 
-function getHtmlAttributeValue(rawTag: string, attrName: string): string | null {
+function getHtmlAttributes(rawTag: string): Array<{ readonly name: string; readonly value: string }> {
   const wsIdx = rawTag.search(/\s/);
   if (wsIdx === -1) {
-    return null;
+    return [];
   }
   const endIdx = rawTag.endsWith("/>") ? rawTag.length - 2 : rawTag.length - 1;
   const attrSlice = rawTag.slice(wsIdx, endIdx);
   const attrRe = /([a-zA-Z_:][\w:.-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+  const attrs: Array<{ readonly name: string; readonly value: string }> = [];
   for (const match of attrSlice.matchAll(attrRe)) {
-    if ((match[1] ?? "").toLowerCase() === attrName) {
-      return match[2] ?? match[3] ?? match[4] ?? "";
+    attrs.push({
+      name: (match[1] ?? "").toLowerCase(),
+      value: match[2] ?? match[3] ?? match[4] ?? "",
+    });
+  }
+  return attrs;
+}
+
+function getHtmlAttributeValue(rawTag: string, attrName: string): string | null {
+  for (const attr of getHtmlAttributes(rawTag)) {
+    if (attr.name === attrName) {
+      return attr.value;
     }
   }
   return null;
@@ -114,27 +125,257 @@ function hasHtmlAttribute(rawTag: string, attrName: string): boolean {
   return getHtmlAttributeValue(rawTag, attrName) !== null;
 }
 
-function hasReducedMotionViewTransition(css: string): boolean {
-  const mediaStartRe = /@media[^{]*\(\s*prefers-reduced-motion\s*:\s*no-preference\s*\)[^{]*\{/gi;
-  for (const match of css.matchAll(mediaStartRe)) {
-    if (/\bnot\b/i.test(match[0])) {
+function extractAstroCidAttrs(rawTag: string): Set<string> {
+  const cids = new Set<string>();
+  for (const attr of getHtmlAttributes(rawTag)) {
+    if (attr.name.startsWith("data-astro-cid-")) {
+      cids.add(attr.name);
+    }
+  }
+  return cids;
+}
+
+function extractRawElementBody(rawBlock: string, tagName: string): string {
+  const closeGt = findTagClose(rawBlock, 1);
+  if (closeGt === -1) {
+    return "";
+  }
+  const lower = rawBlock.toLowerCase();
+  const closeIdx = lower.lastIndexOf(`</${tagName}`);
+  return closeIdx === -1 ? rawBlock.slice(closeGt + 1) : rawBlock.slice(closeGt + 1, closeIdx);
+}
+
+function stripJsComments(src: string): string {
+  let out = "";
+  let quote = "";
+  let i = 0;
+  while (i < src.length) {
+    const ch = src[i] ?? "";
+    const next = src[i + 1] ?? "";
+    if (quote !== "") {
+      out += ch;
+      if (ch === "\\" && i + 1 < src.length) {
+        out += next;
+        i += 2;
+        continue;
+      }
+      if (ch === quote) {
+        quote = "";
+      }
+      i += 1;
       continue;
     }
-    const bodyStart = (match.index ?? 0) + match[0].length;
-    let depth = 1;
-    let cursor = bodyStart;
-    while (cursor < css.length && depth > 0) {
-      const ch = css[cursor];
-      if (ch === "{") {
-        depth += 1;
-      } else if (ch === "}") {
-        depth -= 1;
-      }
-      cursor += 1;
+    if (ch === '"' || ch === "'" || ch === "`") {
+      quote = ch;
+      out += ch;
+      i += 1;
+      continue;
     }
-    if (depth === 0) {
-      const body = css.slice(bodyStart, cursor - 1);
+    if (ch === "/" && next === "/") {
+      const nl = src.indexOf("\n", i + 2);
+      if (nl === -1) {
+        break;
+      }
+      out += "\n";
+      i = nl + 1;
+      continue;
+    }
+    if (ch === "/" && next === "*") {
+      const end = src.indexOf("*/", i + 2);
+      if (end === -1) {
+        break;
+      }
+      out += " ";
+      i = end + 2;
+      continue;
+    }
+    out += ch;
+    i += 1;
+  }
+  return out;
+}
+
+function stripCssComments(css: string): string {
+  let out = "";
+  let quote = "";
+  let i = 0;
+  while (i < css.length) {
+    const ch = css[i] ?? "";
+    const next = css[i + 1] ?? "";
+    if (quote !== "") {
+      out += ch;
+      if (ch === "\\" && i + 1 < css.length) {
+        out += next;
+        i += 2;
+        continue;
+      }
+      if (ch === quote) {
+        quote = "";
+      }
+      i += 1;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      out += ch;
+      i += 1;
+      continue;
+    }
+    if (ch === "/" && next === "*") {
+      const end = css.indexOf("*/", i + 2);
+      if (end === -1) {
+        break;
+      }
+      out += " ";
+      i = end + 2;
+      continue;
+    }
+    out += ch;
+    i += 1;
+  }
+  return out;
+}
+
+function findMatchingBrace(css: string, openBraceIdx: number): number {
+  let depth = 1;
+  let quote = "";
+  for (let i = openBraceIdx + 1; i < css.length; i += 1) {
+    const ch = css[i] ?? "";
+    if (quote !== "") {
+      if (ch === "\\" && i + 1 < css.length) {
+        i += 1;
+        continue;
+      }
+      if (ch === quote) {
+        quote = "";
+      }
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === "{") {
+      depth += 1;
+    } else if (ch === "}") {
+      depth -= 1;
+      if (depth === 0) {
+        return i;
+      }
+    }
+  }
+  return -1;
+}
+
+function isValidReducedMotionNoPreferencePrelude(prelude: string): boolean {
+  return /^(?:(?:all|screen)\s+and\s+)?\(\s*prefers-reduced-motion\s*:\s*no-preference\s*\)$/i.test(
+    prelude.trim(),
+  );
+}
+
+function hasReducedMotionViewTransition(css: string): boolean {
+  const stripped = stripCssComments(css);
+  const mediaStartRe = /@media\b([^{]*)\{/gi;
+  let hasGuardedTransition = false;
+  let outsideValidMedia = "";
+  let cursor = 0;
+
+  for (const match of stripped.matchAll(mediaStartRe)) {
+    const start = match.index ?? 0;
+    if (start < cursor) {
+      continue;
+    }
+    const openBraceIdx = start + match[0].length - 1;
+    const closeBraceIdx = findMatchingBrace(stripped, openBraceIdx);
+    if (closeBraceIdx === -1) {
+      continue;
+    }
+    if (isValidReducedMotionNoPreferencePrelude(match[1] ?? "")) {
+      outsideValidMedia += stripped.slice(cursor, start);
+      const body = stripped.slice(openBraceIdx + 1, closeBraceIdx);
       if (/@view-transition\s*\{[^}]*\bnavigation\s*:\s*auto\b[^}]*\}/i.test(body)) {
+        hasGuardedTransition = true;
+      }
+      cursor = closeBraceIdx + 1;
+    }
+  }
+  outsideValidMedia += stripped.slice(cursor);
+
+  return hasGuardedTransition && !/@view-transition\b/i.test(outsideValidMedia);
+}
+
+function collectCssStyleRules(
+  css: string,
+  out: Array<{ readonly selector: string; readonly body: string }>,
+): void {
+  let stmtStart = 0;
+  let i = 0;
+  let quote = "";
+  while (i < css.length) {
+    const ch = css[i] ?? "";
+    if (quote !== "") {
+      if (ch === "\\" && i + 1 < css.length) {
+        i += 2;
+        continue;
+      }
+      if (ch === quote) {
+        quote = "";
+      }
+      i += 1;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      i += 1;
+      continue;
+    }
+    if (ch === ";") {
+      stmtStart = i + 1;
+      i += 1;
+      continue;
+    }
+    if (ch === "{") {
+      const header = css.slice(stmtStart, i).trim();
+      const closeIdx = findMatchingBrace(css, i);
+      if (closeIdx === -1) {
+        break;
+      }
+      const body = css.slice(i + 1, closeIdx);
+      if (header.startsWith("@")) {
+        if (/^@(?:media|supports|layer|document|scope|container)\b/i.test(header)) {
+          collectCssStyleRules(body, out);
+        }
+      } else {
+        out.push({ selector: header, body });
+      }
+      stmtStart = closeIdx + 1;
+      i = closeIdx + 1;
+      continue;
+    }
+    i += 1;
+  }
+}
+
+function hasUnscopedThemeToggleHideRule(
+  css: string,
+  buttonAstroCids: ReadonlySet<string>,
+): boolean {
+  const rules: Array<{ readonly selector: string; readonly body: string }> = [];
+  collectCssStyleRules(stripCssComments(css), rules);
+  for (const rule of rules) {
+    if (!/\bdisplay\s*:\s*none\b/i.test(rule.body)) {
+      continue;
+    }
+    for (const part of rule.selector.split(",")) {
+      const match = /^html:not\(\.js\)\s+\.theme-toggle((?:\[data-astro-cid-[a-z0-9-]+\])*)$/i.exec(
+        part.trim(),
+      );
+      if (match === null) {
+        continue;
+      }
+      const cidQualifiers = match[1] ?? "";
+      const requiredCids = [...cidQualifiers.matchAll(/\[(data-astro-cid-[a-z0-9-]+)\]/gi)].map(
+        (m) => (m[1] ?? "").toLowerCase(),
+      );
+      if (requiredCids.every((cid) => buttonAstroCids.has(cid))) {
         return true;
       }
     }
@@ -146,7 +387,9 @@ export function verifyThemeToggleAndViewTransition(html: string, where: string):
   let inHead = false;
   let hasPrePaintJsMarker = false;
   let foundToggle = false;
+  let toggleHasThemeToggleClass = false;
   let toggleHasHiddenAttr = false;
+  const buttonAstroCids = new Set<string>();
   let allStyles = "";
 
   scanHtml(html, {
@@ -158,8 +401,17 @@ export function verifyThemeToggleAndViewTransition(html: string, where: string):
       }
       if (!isClosing && tagName === "button" && hasHtmlAttribute(rawTag, "data-theme-toggle")) {
         foundToggle = true;
+        const classes = (getHtmlAttributeValue(rawTag, "class") ?? "")
+          .split(/\s+/)
+          .filter(Boolean);
+        if (classes.includes("theme-toggle")) {
+          toggleHasThemeToggleClass = true;
+        }
         if (hasHtmlAttribute(rawTag, "hidden")) {
           toggleHasHiddenAttr = true;
+        }
+        for (const cid of extractAstroCidAttrs(rawTag)) {
+          buttonAstroCids.add(cid);
         }
       }
     },
@@ -172,15 +424,17 @@ export function verifyThemeToggleAndViewTransition(html: string, where: string):
           scriptType === "" ||
           scriptType === "text/javascript" ||
           scriptType === "application/javascript";
+        const jsBody = stripJsComments(extractRawElementBody(rawBlock, "script"));
         if (
           !hasHtmlAttribute(openTag, "src") &&
+          !hasHtmlAttribute(openTag, "nomodule") &&
           isClassicScript &&
-          /document\.documentElement\.classList\.add\(\s*["']js["']\s*\)/.test(rawBlock)
+          /document\.documentElement\.classList\.add\(\s*["']js["']\s*\)/.test(jsBody)
         ) {
           hasPrePaintJsMarker = true;
         }
       } else if (tagName === "style") {
-        allStyles += `${rawBlock}\n`;
+        allStyles += `${extractRawElementBody(rawBlock, "style")}\n`;
       }
     },
   });
@@ -191,10 +445,13 @@ export function verifyThemeToggleAndViewTransition(html: string, where: string):
   if (!foundToggle) {
     throw new Error(`${where}: missing [data-theme-toggle] button`);
   }
+  if (!toggleHasThemeToggleClass) {
+    throw new Error(`${where}: [data-theme-toggle] must carry the theme-toggle class`);
+  }
   if (toggleHasHiddenAttr) {
     throw new Error(`${where}: [data-theme-toggle] must not carry the hidden attribute`);
   }
-  if (!/html:not\(\.js\)\s+\.theme-toggle(?![\w-])[^{]*\{[^}]*\bdisplay\s*:\s*none\b/i.test(allStyles)) {
+  if (!hasUnscopedThemeToggleHideRule(allStyles, buttonAstroCids)) {
     throw new Error(`${where}: missing unscoped html:not(.js) .theme-toggle { display: none } CSS rule`);
   }
   if (!hasReducedMotionViewTransition(allStyles)) {

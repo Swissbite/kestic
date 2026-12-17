@@ -47,7 +47,7 @@ function validPageHtml(opts: {
     <a href="/kestic/de/" data-lang-choice="de">DE</a>
     <a href="/kestic/de-ch/" data-lang-choice="de-ch">DE-CH</a>
   </nav>
-  <button data-theme-toggle ${hiddenAttr} ${opts.extraAttr ?? ""}>${opts.componentText}</button>
+  <button class="theme-toggle" data-theme-toggle ${hiddenAttr} ${opts.extraAttr ?? ""}>${opts.componentText}</button>
   <a href="${opts.handbookHref}">Handbook</a>
   <a href="/kestic/screenshots/hero.png" data-lightbox>Shot</a>
   <script>localStorage.setItem("kestic-lang", "de");</script>
@@ -64,7 +64,7 @@ function validHandbookHtml(homeHref: string, bodyHtml: string): string {
 </head>
 <body>
   <a href="${homeHref}">kestic</a>
-  <button data-theme-toggle aria-hidden="false">Theme</button>
+  <button class="theme-toggle" data-theme-toggle aria-hidden="false">Theme</button>
   <article>${bodyHtml}</article>
 </body>
 </html>`;
@@ -343,6 +343,123 @@ test("AC-M9-217-1 / AC-M9-217-3 / AC-M9-217-4: verifyOnlineSiteOutput validates 
         componentText: "Theme: Enlarge Full size On this page opens in a new tab",
         cssText:
           "html:not(.js) .theme-toggle{display:none}@media not (prefers-reduced-motion: no-preference){@view-transition{navigation:auto}}",
+      }),
+    );
+    assert.throws(() => verifyOnlineSiteOutput(temp), /missing @view-transition/);
+
+    // <script nomodule> and commented-out classList.add("js") must fail.
+    buildValidOnlineSite(temp);
+    writeFileSync(
+      join(temp, "index.html"),
+      validPageHtml({
+        htmlLang: "en",
+        handbookHref: "/kestic/docs/",
+        redirectScript: true,
+        componentText: "Theme: Enlarge Full size On this page opens in a new tab",
+      }).replace(
+        '<script>document.documentElement.classList.add("js");</script>',
+        '<script nomodule>document.documentElement.classList.add("js");</script>',
+      ),
+    );
+    assert.throws(() => verifyOnlineSiteOutput(temp), /missing pre-paint classList\.add\("js"\)/);
+
+    buildValidOnlineSite(temp);
+    writeFileSync(
+      join(temp, "index.html"),
+      validPageHtml({
+        htmlLang: "en",
+        handbookHref: "/kestic/docs/",
+        redirectScript: true,
+        componentText: "Theme: Enlarge Full size On this page opens in a new tab",
+      }).replace(
+        '<script>document.documentElement.classList.add("js");</script>',
+        '<script>// document.documentElement.classList.add("js");</script>',
+      ),
+    );
+    assert.throws(() => verifyOnlineSiteOutput(temp), /missing pre-paint classList\.add\("js"\)/);
+
+    // Descendant/pseudo selector, mismatched Astro cid scope, and missing theme-toggle class must fail.
+    buildValidOnlineSite(temp);
+    writeFileSync(
+      join(temp, "index.html"),
+      validPageHtml({
+        htmlLang: "en",
+        handbookHref: "/kestic/docs/",
+        redirectScript: true,
+        componentText: "Theme: Enlarge Full size On this page opens in a new tab",
+        cssText:
+          "html:not(.js) .theme-toggle .dot{display:none}@media (prefers-reduced-motion: no-preference){@view-transition{navigation:auto}}",
+      }),
+    );
+    assert.throws(() => verifyOnlineSiteOutput(temp), /missing unscoped html:not\(\.js\) \.theme-toggle/);
+
+    buildValidOnlineSite(temp);
+    writeFileSync(
+      join(temp, "index.html"),
+      validPageHtml({
+        htmlLang: "en",
+        handbookHref: "/kestic/docs/",
+        redirectScript: true,
+        componentText: "Theme: Enlarge Full size On this page opens in a new tab",
+        extraAttr: "data-astro-cid-btn",
+        cssText:
+          "html:not(.js) .theme-toggle[data-astro-cid-other]{display:none}@media (prefers-reduced-motion: no-preference){@view-transition{navigation:auto}}",
+      }),
+    );
+    assert.throws(() => verifyOnlineSiteOutput(temp), /missing unscoped html:not\(\.js\) \.theme-toggle/);
+
+    buildValidOnlineSite(temp);
+    writeFileSync(
+      join(temp, "index.html"),
+      validPageHtml({
+        htmlLang: "en",
+        handbookHref: "/kestic/docs/",
+        redirectScript: true,
+        componentText: "Theme: Enlarge Full size On this page opens in a new tab",
+        extraAttr: "data-astro-cid-btn",
+        cssText:
+          "html:not(.js) .theme-toggle[data-astro-cid-btn]{display:none}@media (prefers-reduced-motion: no-preference){@view-transition{navigation:auto}}",
+      }),
+    );
+    verifyOnlineSiteOutput(temp);
+
+    buildValidOnlineSite(temp);
+    writeFileSync(
+      join(temp, "index.html"),
+      validPageHtml({
+        htmlLang: "en",
+        handbookHref: "/kestic/docs/",
+        redirectScript: true,
+        componentText: "Theme: Enlarge Full size On this page opens in a new tab",
+      }).replace('class="theme-toggle"', 'class="other-btn"'),
+    );
+    assert.throws(() => verifyOnlineSiteOutput(temp), /must carry the theme-toggle class/);
+
+    // Comma-separated media query list and extra unguarded @view-transition must fail.
+    buildValidOnlineSite(temp);
+    writeFileSync(
+      join(temp, "index.html"),
+      validPageHtml({
+        htmlLang: "en",
+        handbookHref: "/kestic/docs/",
+        redirectScript: true,
+        componentText: "Theme: Enlarge Full size On this page opens in a new tab",
+        cssText:
+          "html:not(.js) .theme-toggle{display:none}@media (prefers-reduced-motion: reduce), (prefers-reduced-motion: no-preference){@view-transition{navigation:auto}}",
+      }),
+    );
+    assert.throws(() => verifyOnlineSiteOutput(temp), /missing @view-transition/);
+
+    buildValidOnlineSite(temp);
+    writeFileSync(
+      join(temp, "index.html"),
+      validPageHtml({
+        htmlLang: "en",
+        handbookHref: "/kestic/docs/",
+        redirectScript: true,
+        componentText: "Theme: Enlarge Full size On this page opens in a new tab",
+        cssText:
+          "html:not(.js) .theme-toggle{display:none}@media (prefers-reduced-motion: no-preference){@view-transition{navigation:auto}}@view-transition{navigation:auto}",
       }),
     );
     assert.throws(() => verifyOnlineSiteOutput(temp), /missing @view-transition/);

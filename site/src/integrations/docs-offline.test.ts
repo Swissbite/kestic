@@ -21,7 +21,7 @@ function baselineOfflineHtml(lang: "en" | "de", homeHref: string, switchHref: st
 <body>
   <a href="${homeHref}">Home</a>
   <a href="${switchHref}">Switch</a>
-  <button data-theme-toggle>Theme</button>
+  <button class="theme-toggle" data-theme-toggle>Theme</button>
   <main id="main"><h2 id="overview">Overview</h2><a href="#overview">Self</a></main>
   <script>console.log("ok");</script>
 </body>
@@ -193,7 +193,7 @@ test("verifyOfflineHtmlDir strips script/style closing tags with trailing whites
 <html lang="en">
 <head><meta charset="utf-8" /><title>İstanbul — Test</title><script>document.documentElement.classList.add("js");</script><style data-gt=">">/* İ <a href="/kestic/ignored"> */html:not(.js) .theme-toggle{display:none}@media (prefers-reduced-motion: no-preference){@view-transition{navigation:auto}}</style ></head>
 <body>
-  <button data-theme-toggle>Theme</button>
+  <button class="theme-toggle" data-theme-toggle>Theme</button>
   <main id="main"><h2 id="overview">Overview</h2><a href="#overview">Self</a></main>
   <script data-gt=">">const s = "<a href=dead.html>";</script >
 </body>
@@ -392,6 +392,22 @@ test("verifyOfflineHtmlDir enforces pre-paint js marker, no hidden on theme togg
       fs.writeFileSync(
         target,
         fs.readFileSync(target, "utf8").replace("html:not(.js) .theme-toggle{display:none}", ""),
+        "utf8",
+      );
+    },
+  );
+
+  withTempOfflineSite(
+    (dir) => {
+      assert.throws(() => verifyOfflineHtmlDir(dir), /missing pre-paint classList\.add\("js"\)/);
+    },
+    (dir) => {
+      const target = path.join(dir, "faq/index.html");
+      fs.writeFileSync(
+        target,
+        fs
+          .readFileSync(target, "utf8")
+          .replace('<script>document.documentElement.classList.add("js");</script>', '<script nomodule>document.documentElement.classList.add("js");</script>'),
         "utf8",
       );
     },
