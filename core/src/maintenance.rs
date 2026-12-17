@@ -77,15 +77,47 @@ impl PrunePreviewSummary {
     pub fn freed_size(&self) -> Option<String> {
         let line = self.freed_summary.as_deref()?;
         line.char_indices()
-            .filter(|(_, c)| c.is_ascii_digit())
+            .filter(|(start, c)| c.is_ascii_digit() && valid_size_start(&line[..*start]))
             .find_map(|(start, _)| size_at(&line[start..]))
             .map(str::to_string)
     }
+
+    /// The freed size in bytes, parsed from [`Self::freed_size`].
+    pub fn freed_bytes(&self) -> Option<u64> {
+        parse_restic_size(&self.freed_size()?)
+    }
+}
+
+/// Only allows a size to start at whitespace, `(`, `[`, start of line, or after `v<digits>.`.
+fn valid_size_start(prefix: &str) -> bool {
+    if prefix.is_empty() || prefix.ends_with(|c: char| c.is_whitespace() || c == '(' || c == '[') {
+        return true;
+    }
+    if let Some(before_dot) = prefix.strip_suffix('.') {
+        let digits_stripped = before_dot.trim_end_matches(|c: char| c.is_ascii_digit());
+        return digits_stripped.len() < before_dot.len()
+            && (digits_stripped == "v"
+                || digits_stripped
+                    .strip_suffix('v')
+                    .is_some_and(|p| p.ends_with(char::is_whitespace)));
+    }
+    false
 }
 
 /// The size at the start of `text`: digits, an optional fraction, at most one blank, and `B`,
 /// `KiB`, `MiB`, `GiB` or `TiB`.
 fn size_at(text: &str) -> Option<&str> {
+    const UNITS: [&str; 5] = ["B", "KiB", "MiB", "GiB", "TiB"];
+    let has_unit = |s: &str| {
+        UNITS.iter().any(|u| {
+            s.strip_prefix(u).is_some_and(|after| {
+                !after
+                    .chars()
+                    .next()
+                    .is_some_and(|c| c.is_ascii_alphanumeric() || c == '/')
+            })
+        })
+    };
     let digits = |s: &str| s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len());
     let mut end = digits(text);
     if end == 0 {
@@ -100,17 +132,19 @@ fn size_at(text: &str) -> Option<&str> {
     let mut rest = &text[end..];
     if let Some(blank) = rest.chars().next().filter(|c| c.is_whitespace()) {
         let after = &rest[blank.len_utf8()..];
-        if ["B", "KiB", "MiB", "GiB", "TiB"]
-            .iter()
-            .any(|u| after.starts_with(u))
-        {
+        if has_unit(after) {
             end += blank.len_utf8();
             rest = after;
         }
     }
-    let unit = ["B", "KiB", "MiB", "GiB", "TiB"]
-        .into_iter()
-        .find(|u| rest.starts_with(u))?;
+    let unit = UNITS.into_iter().find(|u| {
+        rest.strip_prefix(u).is_some_and(|after| {
+            !after
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_ascii_alphanumeric() || c == '/')
+        })
+    })?;
     Some(&text[..end + unit.len()])
 }
 
@@ -314,10 +348,13 @@ fn parse_prune_text_freed_bytes(lines: &[String]) -> Option<u64> {
     parse_restic_size(rest.split_once('/')?.1.trim())
 }
 
-/// A size as restic prints it (`"512 B"`, `"1.204 MiB"`) in bytes; decimals are cut off.
+/// A size as restic prints it (`"512 B"`, `"1.204 MiB"`, `"7GiB"`) in bytes; decimals are cut off.
 fn parse_restic_size(text: &str) -> Option<u64> {
-    let (number, unit) = text.split_once(' ')?;
-    let shift: u32 = match unit.trim() {
+    let text = text.trim();
+    let unit_start = text.find(|c: char| c.is_ascii_alphabetic())?;
+    let number = text[..unit_start].trim();
+    let unit = text[unit_start..].trim();
+    let shift: u32 = match unit {
         "B" => 0,
         "KiB" => 10,
         "MiB" => 20,
@@ -325,11 +362,16 @@ fn parse_restic_size(text: &str) -> Option<u64> {
         "TiB" => 40,
         _ => return None,
     };
-    let (int, frac) = number.split_once('.').unwrap_or((number, ""));
+    let (int, frac) = match number.split_once('.') {
+        Some((_, "")) => return None,
+        Some((i, f)) => (i, f),
+        None => (number, ""),
+    };
     let digits_only = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
-    if int.is_empty() || frac.len() > 9 || !digits_only(int) || !digits_only(frac) {
+    if int.is_empty() || !digits_only(int) || !digits_only(frac) {
         return None;
     }
+    let frac = &frac[..frac.len().min(9)];
     let mantissa: u128 = format!("{int}{frac}").parse().ok()?;
     let scale = 10u128.pow(u32::try_from(frac.len()).ok()?);
     let bytes = mantissa.checked_mul(1u128 << shift)? / scale;

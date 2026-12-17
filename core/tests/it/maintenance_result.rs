@@ -122,6 +122,7 @@ fn freed_space_from_prune_text_line() {
         "total prune: 4 blobs / -1 KiB",
         "total prune: 4 blobs / 99999999999999999999999 TiB",
         "total prune: 4 blobs / 1.000 PiB",
+        "total prune: 4 blobs / 1.ääääääää MiB",
     ] {
         assert_eq!(
             parse_prune_freed_bytes(&lines(unreadable)),
