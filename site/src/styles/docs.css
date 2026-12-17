@@ -58,6 +58,10 @@
   html {
     scroll-behavior: smooth;
   }
+
+  @view-transition {
+    navigation: auto;
+  }
 }
 
 * {
@@ -174,7 +178,7 @@ button:focus-visible {
   cursor: pointer;
 }
 
-.theme-toggle[hidden] {
+html:not(.js) .theme-toggle {
   display: none;
 }
 

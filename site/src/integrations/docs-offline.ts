@@ -15,6 +15,7 @@ import {
   extractVisibleProse,
 } from "../i18n/de-ch.ts";
 import { scanHtml, stripScriptsAndStyles } from "../i18n/html-scan.ts";
+import { verifyThemeToggleAndViewTransition } from "./site-i18n-verify.ts";
 
 const BASE_REQUIRED_OFFLINE_PAGES: readonly string[] = [
   "index.html",
@@ -249,6 +250,7 @@ export function verifyOfflineHtmlDir(outDirInput: string): void {
     }
   }
 
+  const rawByPage = new Map<string, string>();
   const strippedByPage = new Map<string, string>();
   const pageIds = new Map<string, Set<string>>();
   const h2IdsByPage = new Map<string, Set<string>>();
@@ -260,10 +262,11 @@ export function verifyOfflineHtmlDir(outDirInput: string): void {
       : rel.startsWith("de/")
         ? "de"
         : "en";
-    if (!rawHtml.includes(`<html lang="${expectedLang}">`)) {
+    if (!new RegExp(`<html\\b[^>]*\\blang="${expectedLang}"(?=[\\s>])`).test(rawHtml)) {
       throw new Error(`${rel}: offline HTML must declare <html lang="${expectedLang}">`);
     }
     assertNoForbiddenMarkup(rawHtml, rel);
+    rawByPage.set(rel, rawHtml);
     const stripped = stripScriptsAndStyles(rawHtml);
     strippedByPage.set(rel, stripped);
     pageIds.set(rel, extractIds(stripped, rel));
@@ -295,6 +298,10 @@ export function verifyOfflineHtmlDir(outDirInput: string): void {
         throw new Error(`${rel}: unexpected <h2 id="${id}"> anchor absent in ${deRel}`);
       }
     }
+  }
+
+  for (const [rel, rawHtml] of rawByPage) {
+    verifyThemeToggleAndViewTransition(rawHtml, rel);
   }
 }
 
