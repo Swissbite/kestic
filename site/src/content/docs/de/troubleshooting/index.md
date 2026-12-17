@@ -257,7 +257,7 @@ Jeder folgende Abschnitt entspricht einer Fehlermeldung, die Kestic in Benachric
 **Meldungen:**
 
 - *Dieser Ordner lässt sich zum Wiederherstellen nicht verwenden*
-- *Sicheres Wiederherstellen nach `<path>` nicht möglich. Wählen Sie stattdessen „In neuen Ordner“.*
+- *Wiederherstellen nach `<path>` ist nicht sicher möglich. Stattdessen „In neuen Ordner“ wählen.*
 
 **Ursache:** Der gewählte Zielordner zum Wiederherstellen ist unsicher oder unbrauchbar – häufige Gründe sind:
 

@@ -30,9 +30,10 @@ pub enum DocsLocale {
 
 fn is_ch_or_li_german(subtags: &[&str]) -> bool {
     // BCP 47 / Qt tags may include a 4-letter script subtag (e.g. `de-Latn-CH`),
-    // so check any 2-letter region subtag (ignoring numeric/variant subtags).
+    // so check any 2-letter region subtag before any 1-letter extension/private-use singleton (`-x-`, `-u-`, `-t-`).
     subtags
         .iter()
+        .take_while(|tag| tag.len() != 1)
         .any(|tag| tag.len() == 2 && matches!(*tag, "ch" | "li"))
 }
 

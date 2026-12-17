@@ -38,23 +38,46 @@ function rewriteAnchorTagHref(tag: string, cleanBase: string): string {
   const dePrefix = `${cleanBase}/de/docs/`;
   const chPrefix = `${cleanBase}/de-ch/docs/`;
   return tag.replace(
-    /(\bhref\s*=\s*)(?:"([^"]*)"|'([^']*)')/i,
-    (full, attrPrefix: string, doubleVal?: string, singleVal?: string) => {
+    /(^|\s)(href\s*=\s*)(?:"([^"]*)"|'([^']*)')/gi,
+    (full, lead: string, attrPrefix: string, doubleVal?: string, singleVal?: string) => {
       const val = doubleVal ?? singleVal;
       if (val === undefined || !val.startsWith(dePrefix)) {
         return full;
       }
       const quote = doubleVal !== undefined ? '"' : "'";
       const rewritten = `${chPrefix}${val.slice(dePrefix.length)}`;
-      return `${attrPrefix}${quote}${rewritten}${quote}`;
+      return `${lead}${attrPrefix}${quote}${rewritten}${quote}`;
     },
   );
 }
 
-const PRESERVED_RAW_TAGS = new Set(["code", "pre", "script", "style"]);
+const PRESERVED_INLINE_RAW_TAGS = new Set(["code", "pre"]);
+
+function isTagNameBoundary(ch: string | undefined): boolean {
+  return ch === undefined || ch === ">" || ch === "/" || /\s/.test(ch);
+}
+
+function findRawClosingTagEnd(
+  html: string,
+  lowerHtml: string,
+  from: number,
+  tagName: string,
+): number {
+  const needle = `</${tagName}`;
+  let idx = lowerHtml.indexOf(needle, from);
+  while (idx !== -1) {
+    if (isTagNameBoundary(html[idx + needle.length])) {
+      const closeGt = findTagClose(html, idx + needle.length);
+      return closeGt === -1 ? html.length : closeGt + 1;
+    }
+    idx = lowerHtml.indexOf(needle, idx + 2);
+  }
+  return html.length;
+}
 
 export function toSwissGermanDocsHtml(html: string, base: string): string {
   const cleanBase = base.replace(/\/$/, "");
+  const lowerHtml = html.replace(/[A-Z]/g, (ch) => ch.toLowerCase());
   const rawStack: string[] = [];
   let out = "";
   let cursor = 0;
@@ -92,7 +115,13 @@ export function toSwissGermanDocsHtml(html: string, base: string): string {
       const isClosing = tagMatch[1] === "/";
       const tagName = (tagMatch[2] ?? "").toLowerCase();
       const isSelfClosing = !isClosing && /\/\s*>$/.test(rawTag);
-      if (PRESERVED_RAW_TAGS.has(tagName)) {
+      if (!isClosing && !isSelfClosing && (tagName === "script" || tagName === "style")) {
+        const end = findRawClosingTagEnd(html, lowerHtml, closeGt + 1, tagName);
+        out += html.slice(lt, end);
+        cursor = end;
+        continue;
+      }
+      if (PRESERVED_INLINE_RAW_TAGS.has(tagName)) {
         if (isClosing) {
           const idx = rawStack.lastIndexOf(tagName);
           if (idx !== -1) {

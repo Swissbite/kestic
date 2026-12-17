@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { toSwissGermanDocsHtml, toSwissGermanText } from "./de-ch.ts";
+import { docSlugFromId, getDocsChrome, isGermanDocId } from "./docs-chrome.ts";
 
 test("toSwissGermanText converts eszett, German quotes, and spaced percentages", () => {
   assert.equal(
@@ -18,6 +19,7 @@ test("toSwissGermanDocsHtml transforms prose, preserves code/pre/attributes, and
     '<h2 id="wrong_password" data-title="Größe">Passwort „schließen“ (25 %)</h2>',
     '<p>Siehe <a href="/kestic/de/docs/guides/exclude-rules/#ausschluss">Ausschluss-Regeln</a> ',
     "und <a href='/kestic/de/docs/'>Startseite</a> sowie ",
+    '<a data-href="/kestic/de/docs/x/" href="/kestic/de/docs/faq/">FAQ</a> und ',
     '<a href="https://example.com/straße">Extern</a>.</p>',
     "<p>Nutzen Sie <code>--exclude-larger-than 25 % „test“ ß</code> im Terminal.</p>",
     '<pre><code># ß „nicht ändern“ 25 %</code></pre>',
@@ -27,7 +29,40 @@ test("toSwissGermanDocsHtml transforms prose, preserves code/pre/attributes, and
   assert.ok(output.includes('<h2 id="wrong_password" data-title="Größe">Passwort «schliessen» (25%)</h2>'));
   assert.ok(output.includes('href="/kestic/de-ch/docs/guides/exclude-rules/#ausschluss"'));
   assert.ok(output.includes("href='/kestic/de-ch/docs/'"));
+  assert.ok(output.includes('<a data-href="/kestic/de/docs/x/" href="/kestic/de-ch/docs/faq/">FAQ</a>'));
   assert.ok(output.includes('href="https://example.com/straße"'));
   assert.ok(output.includes("<code>--exclude-larger-than 25 % „test“ ß</code>"));
   assert.ok(output.includes("<pre><code># ß „nicht ändern“ 25 %</code></pre>"));
+});
+
+test("toSwissGermanDocsHtml preserves script and style blocks containing < characters", () => {
+  const input = [
+    '<script>if (a < b) { let s = "Größe „test“ 25 %"; }</script>',
+    "<style>/* a < b; Größe „test“ 25 % */</style>",
+    '<p>Größe schließen (25 %) <a href="/kestic/de/docs/faq/">FAQ</a></p>',
+  ].join("");
+
+  const output = toSwissGermanDocsHtml(input, "/kestic");
+  assert.ok(output.includes('<script>if (a < b) { let s = "Größe „test“ 25 %"; }</script>'));
+  assert.ok(output.includes("<style>/* a < b; Größe „test“ 25 % */</style>"));
+  assert.ok(output.includes('<p>Grösse schliessen (25%) <a href="/kestic/de-ch/docs/faq/">FAQ</a></p>'));
+});
+
+test("docs-chrome derives de-ch labels from de and resolves German doc IDs", () => {
+  const de = getDocsChrome("de");
+  const ch = getDocsChrome("de-ch");
+  assert.equal(de.htmlLang, "de");
+  assert.equal(ch.htmlLang, "de-CH");
+  assert.equal(ch.handbookTitle, "Kestic-Handbuch");
+  assert.equal(ch.sections.overview, "Übersicht");
+
+  assert.equal(isGermanDocId("de"), true);
+  assert.equal(isGermanDocId("de/index"), true);
+  assert.equal(isGermanDocId("de/guides/first-backup"), true);
+  assert.equal(isGermanDocId("guides/first-backup"), false);
+
+  assert.equal(docSlugFromId("de"), "");
+  assert.equal(docSlugFromId("de/index.md"), "");
+  assert.equal(docSlugFromId("de/guides/first-backup.md"), "guides/first-backup");
+  assert.equal(docSlugFromId("index.md"), "");
 });

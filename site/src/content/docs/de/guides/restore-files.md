@@ -28,7 +28,7 @@ Mit Kestic holen Sie eine einzelne versehentlich gelöschte Datei, eine ältere 
 Unter **Wohin:** bietet Kestic zwei Ziele an:
 
 - **In neuen Ordner (Standard und am sichersten):** Kestic legt einen frischen `Restored`-Ordner in Ihrem persönlichen Ordner an (zum Beispiel `~/Restored/<BackupName> <YYYY-MM-DD HH-MM>`) und stellt Ihre Dateien dort wieder her. **Keine Ihrer vorhandenen Dateien kann dabei überschrieben werden** – Sie können die Dateien in Dolphin prüfen und gezielt übernehmen, was Sie brauchen.
-- **An ursprünglichen Ort (oder einen vorhandenen, nicht leeren Ordner über Auswählen…):** Legt Dateien direkt wieder an ihren ursprünglichen Ort. Stammt ein Snapshot von einem anderen Computer mit einem anderen Benutzernamen, passt Kestic Pfade aus dem alten persönlichen Ordner automatisch an Ihren aktuellen persönlichen Ordner an.
+- **An ursprünglichen Ort (oder einen vorhandenen, nicht leeren Ordner über Wählen…):** Legt Dateien direkt wieder an ihren ursprünglichen Ort. Stammt ein Snapshot von einem anderen Computer mit einem anderen Benutzernamen, passt Kestic Pfade aus dem alten persönlichen Ordner automatisch an Ihren aktuellen persönlichen Ordner an.
   - Zur Sicherheit verweigert Kestic das Wiederherstellen in ein eingerichtetes Kestic-Repository, in den eigenen Konfigurations- oder Verlaufsordner von Kestic sowie direkt auf Netzwerkfreigaben (etwa `smb://`-Ordner).
 
 ## Vorschau und Überschreibungs-Modi

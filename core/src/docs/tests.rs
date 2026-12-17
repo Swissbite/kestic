@@ -169,6 +169,7 @@ fn ac_m9_389_4_a_and_b_docs_locale_and_url_resolution() {
     assert_eq!(resolve_docs_locale(&["de_CH"]), DocsLocale::DeCh);
     assert_eq!(resolve_docs_locale(&["de-Latn-CH"]), DocsLocale::DeCh);
     assert_eq!(resolve_docs_locale(&["de-LI"]), DocsLocale::DeCh);
+    assert_eq!(resolve_docs_locale(&["de-DE-x-ch"]), DocsLocale::De);
     assert_eq!(
         resolve_docs_locale(&["en-US", "de-DE"]),
         DocsLocale::En,

@@ -626,8 +626,26 @@ fn ac_m9_389_1_and_3_german_handbook_in_deb() {
             && de_ts.contains("id=\"reporting-a-bug\"")
             && de_ts.contains("Diagnose exportieren…")
             && de_ts.contains("config.toml")
+            && de_ts.contains("Wiederherstellen nach <code>&lt;path&gt;</code> ist nicht sicher möglich. Stattdessen „In neuen Ordner“ wählen.")
             && de_ts.contains("schließen"),
         "de/troubleshooting/index.html missing diagnostics/reporting anchors, UI labels, or standard German ß"
+    );
+
+    let de_sched = read_deb_html("de/guides/schedule-and-retention/index.html");
+    assert!(
+        de_sched.contains("Netzwerkverbindung erforderlich")
+            && de_sched.contains("Bei getaktetem Netzwerk überspringen"),
+        "de/guides/schedule-and-retention/index.html must match po/de/kestic.po network condition labels"
+    );
+    let de_restore = read_deb_html("de/guides/restore-files/index.html");
+    assert!(
+        de_restore.contains("Wählen…"),
+        "de/guides/restore-files/index.html must match po/de/kestic.po Choose… translation"
+    );
+    let de_delete = read_deb_html("de/guides/delete-snapshots/index.html");
+    assert!(
+        de_delete.contains("Geschätzter freigegebener Platz"),
+        "de/guides/delete-snapshots/index.html must match po/de/kestic.po Estimated space freed label"
     );
 
     let de_new_pc = read_deb_html("de/guides/new-computer/index.html");

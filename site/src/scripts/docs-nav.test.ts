@@ -177,6 +177,17 @@ class MockElement {
         this.closest(".topbar") !== null
       );
     }
+    if (sel === ".lang-switcher") {
+      return this.attrs.get("class")?.split(" ").includes("lang-switcher") ?? false;
+    }
+    if (sel === ".topbar .lang-switcher a[href]") {
+      return (
+        this.tagName === "A" &&
+        this.attrs.has("href") &&
+        this.closest(".lang-switcher") !== null &&
+        this.closest(".topbar") !== null
+      );
+    }
     if (sel === ".topbar") return this.attrs.get("class")?.split(" ").includes("topbar") ?? false;
     if (sel === "a[aria-current='page']") {
       return this.tagName === "A" && this.attrs.get("aria-current") === "page";
@@ -251,12 +262,14 @@ function buildPageDom(opts: {
   links: readonly string[];
   headings: readonly string[];
   brandHref?: string;
+  langHrefs?: readonly string[];
 }): {
   html: MockElement;
   sidebar: MockElement;
   main: MockElement;
   pageToc: MockElement | null;
   brand: MockElement;
+  langLinks: MockElement[];
   pageLinks: MockElement[];
 } {
   const html = new MockElement("html");
@@ -266,7 +279,14 @@ function buildPageDom(opts: {
     class: "brand",
     href: opts.brandHref ?? opts.links[0] ?? "index.html",
   });
-  topbar.append(brand);
+  const langSwitcher = new MockElement("nav", { class: "lang-switcher" });
+  const langLinks: MockElement[] = [];
+  for (const href of opts.langHrefs ?? []) {
+    const langLink = new MockElement("a", { href });
+    langSwitcher.append(langLink);
+    langLinks.push(langLink);
+  }
+  topbar.append(brand, langSwitcher);
   const sidebar = new MockElement("nav", { class: "sidebar" });
   const sidebarDrawer = new MockElement("details", { class: "sidebar-drawer", open: "" });
   const group = new MockElement("div", { class: "nav-group" });
@@ -311,7 +331,7 @@ function buildPageDom(opts: {
     body.append(topbar, sidebar, main);
   }
   html.append(body);
-  return { html, sidebar, main, pageToc, brand, pageLinks };
+  return { html, sidebar, main, pageToc, brand, langLinks, pageLinks };
 }
 
 test("docs-nav restores #main and .page-toc on pageshow after file:// click", async () => {
@@ -408,6 +428,7 @@ test("docs-nav swapPage uses instant scroll and refreshes depth-relative hrefs o
     links: ["index.html", "guides/first-backup/index.html", "troubleshooting/index.html"],
     headings: ["overview"],
     brandHref: "index.html",
+    langHrefs: ["/kestic/docs/", "/kestic/de/docs/", "/kestic/de-ch/docs/"],
   });
   const docListeners = new Map<string, Array<(e: unknown) => void>>();
   const winListeners = new Map<string, Array<(e: unknown) => void>>();
@@ -455,12 +476,18 @@ test("docs-nav swapPage uses instant scroll and refreshes depth-relative hrefs o
     links: ["../../index.html", "../../guides/first-backup/index.html", "../../troubleshooting/index.html"],
     headings: ["step-1", "step-2"],
     brandHref: "../../index.html",
+    langHrefs: [
+      "/kestic/docs/guides/first-backup/",
+      "/kestic/de/docs/guides/first-backup/",
+      "/kestic/de-ch/docs/guides/first-backup/",
+    ],
   });
   const depth0Dom = buildPageDom({
     activeIdx: 0,
     links: ["index.html", "guides/first-backup/index.html", "troubleshooting/index.html"],
     headings: ["overview"],
     brandHref: "index.html",
+    langHrefs: ["/kestic/docs/", "/kestic/de/docs/", "/kestic/de-ch/docs/"],
   });
 
   const fetchedUrls: string[] = [];
@@ -529,6 +556,9 @@ test("docs-nav swapPage uses instant scroll and refreshes depth-relative hrefs o
   assert.equal(scrollCalls[0]?.top, 0);
   assert.equal(scrollCalls[0]?.behavior, "instant");
   assert.equal(dom.brand.getAttribute("href"), "../../index.html");
+  assert.equal(dom.langLinks[0]?.getAttribute("href"), "/kestic/docs/guides/first-backup/");
+  assert.equal(dom.langLinks[1]?.getAttribute("href"), "/kestic/de/docs/guides/first-backup/");
+  assert.equal(dom.langLinks[2]?.getAttribute("href"), "/kestic/de-ch/docs/guides/first-backup/");
   assert.equal(dom.pageLinks[2]?.getAttribute("href"), "../../troubleshooting/index.html");
   assert.equal(dom.sidebar.querySelector(".page-toc-list"), null);
   const tocLinks = dom.html.querySelectorAll(".page-toc-list a[href^='#']");

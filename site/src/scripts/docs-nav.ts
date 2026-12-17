@@ -550,7 +550,7 @@
         document.title = parsed.title;
       }
 
-      // Refresh depth-relative sidebar and topbar brand hrefs so dist-offline/ also works over HTTP.
+      // Refresh depth-relative sidebar, topbar brand, and language-switcher hrefs across soft nav.
       const currentBrandLinks = document.querySelectorAll<HTMLAnchorElement>(".topbar a.brand[href]");
       const fetchedBrandLinks = parsed.querySelectorAll<HTMLAnchorElement>(".topbar a.brand[href]");
       if (currentBrandLinks.length === fetchedBrandLinks.length) {
@@ -558,6 +558,20 @@
           const nextHref = fetchedBrandLinks[i]?.getAttribute("href");
           if (nextHref !== null && nextHref !== undefined) {
             currentBrandLinks[i]?.setAttribute("href", nextHref);
+          }
+        }
+      }
+      const currentLangLinks = document.querySelectorAll<HTMLAnchorElement>(
+        ".topbar .lang-switcher a[href]",
+      );
+      const fetchedLangLinks = parsed.querySelectorAll<HTMLAnchorElement>(
+        ".topbar .lang-switcher a[href]",
+      );
+      if (currentLangLinks.length === fetchedLangLinks.length) {
+        for (let i = 0; i < currentLangLinks.length; i += 1) {
+          const nextHref = fetchedLangLinks[i]?.getAttribute("href");
+          if (nextHref !== null && nextHref !== undefined) {
+            currentLangLinks[i]?.setAttribute("href", nextHref);
           }
         }
       }

@@ -19,7 +19,7 @@ Im normalen Betrieb entfernt die automatische [Aufbewahrung](./schedule-and-rete
    - **Mehrere Snapshots:** Klicken Sie in der Werkzeugleiste auf **Löschen…**, wählen Sie die zu löschenden Snapshots (auf demselben Ziel) und fahren Sie fort.
 3. Warten Sie, bis die Vorschau abgeschlossen ist (**Freizugebender Speicherplatz wird berechnet…**). Der Bestätigungsdialog zeigt:
    - die genauen Snapshots, die entfernt werden,
-   - den **Geschätzten freiwerdenden Speicherplatz**,
+   - das Feld **Geschätzter freigegebener Platz**,
    - eine deutliche Warnung, falls damit **alle** verbleibenden Snapshots dieses Backups gelöscht würden, sowie
    - die Schaltfläche **Befehl anzeigen**, damit Sie die genauen `restic`-Befehle vorab prüfen können.
 4. Klicken Sie zur Bestätigung auf **Endgültig löschen** (**Abbrechen** ist standardmäßig vorausgewählt, sodass Sie nicht versehentlich bestätigen).

@@ -31,8 +31,8 @@ Unter **Backup → Laufbedingungen** bestimmen Sie, wann automatische Läufe war
 
 - **Nur am Netzstrom (im Akkubetrieb überspringen)** (standardmäßig aktiv, damit geplante Backups den Laptop-Akku nicht leeren).
 - **Netzwerkbedingungen** *(werden nur bei Netzwerkzielen angezeigt; bei lokalen Ordnern und USB-Laufwerken automatisch ausgeblendet)*:
-  - **Nur mit Netzwerkverbindung** (standardmäßig aktiv für Netzwerkziele),
-  - **Bei getakteten Verbindungen überspringen** (etwa bei mobilen Hotspots) und
+  - **Netzwerkverbindung erforderlich** (standardmäßig aktiv für Netzwerkziele),
+  - **Bei getaktetem Netzwerk überspringen (z. B. mobiler Hotspot)** und
   - **Erlaubte WLAN-Netzwerke (optional)** (nur sichern, wenn eine Verbindung zu bestimmten vertrauenswürdigen WLAN-Namen / SSIDs besteht).
 
 Wenn Sie manuell auf **Jetzt sichern** klicken, obwohl eine Laufbedingung nicht erfüllt ist, erklärt Kestic die blockierende Bedingung und bietet **Trotzdem ausführen** für diesen einen manuellen Lauf an.
