@@ -251,7 +251,7 @@ export const DE_SHOWCASE: ShowcaseTexts = {
       },
       {
         term: "Handbuch, Diagnose & CLI",
-        text: "Drücken Sie überall F1 für das eingebaute Offline- und Online-Handbuch auf Deutsch und Englisch (online auch auf Schweizerdeutsch), exportieren Sie bereinigte Diagnosepakete oder nutzen Sie kestic --help sowie das lokalisierte man kestic.",
+        text: "Drücken Sie überall F1 für das eingebaute Offline- und Online-Handbuch auf Deutsch und Englisch (online auch auf Schweizerdeutsch), exportieren Sie bereinigte Diagnosepakete oder nutzen Sie kestic --help sowie die lokalisierte Manpage man kestic.",
       },
     ],
     architectureSummary: "Wie die Teile zusammenwirken",
