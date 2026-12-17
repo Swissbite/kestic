@@ -11,24 +11,24 @@ Mit Kestic holen Sie eine einzelne versehentlich gelöschte Datei, eine ältere 
 
 ## Schnelle Rezepte: Was Sie anklicken
 
-- **Eine gelöschte Datei zurückholen:** Öffnen Sie **Snapshots** → Backup auswählen → **Suche** nutzen (oder einen Snapshot *vor* dem Löschen wählen) → Datei auswählen → auf **Wiederherstellen…** klicken → Voreinstellung **In neuen Ordner** beibehalten → **Jetzt wiederherstellen** → **Ordner öffnen**.
-- **Ältere Version eines Ordners zurückholen:** Öffnen Sie **Snapshots** → Backup auswählen → gewünschtes Datum wählen → zum Ordner navigieren und ihn auswählen → **Wiederherstellen…** → zuerst **In neuen Ordner** wählen, damit Sie die Dateien in Dolphin in Ruhe prüfen können, bevor Sie etwas ersetzen.
+- **Eine gelöschte Datei zurückholen:** Öffnen Sie **Snapshots** → Backup auswählen → **Suche** nutzen (oder einen Snapshot *vor* dem Löschen wählen) → Datei auswählen → auf **Wiederherstellen…** klicken (in einer **Suche**-Trefferzeile oder im Kontextmenü eines Snapshots; beim **Durchsuchen** heißt die Schaltfläche **Auswahl wiederherstellen…** bzw. **Alles wiederherstellen…**, wenn alles markiert ist) → Voreinstellung **In neuen Ordner** beibehalten → **Jetzt wiederherstellen** → **Ordner öffnen**.
+- **Ältere Version eines Ordners zurückholen:** Öffnen Sie **Snapshots** → Backup auswählen → gewünschtes Datum wählen → zum Ordner navigieren und ihn auswählen → **Auswahl wiederherstellen…** → zuerst **In neuen Ordner** wählen, damit Sie die Dateien in Dolphin in Ruhe prüfen können, bevor Sie etwas ersetzen.
 
-## Snapshots durchsuchen, vergleichen oder durchstöbern
+## Snapshots durchsuchen, nach Dateien suchen oder vergleichen
 
 1. Öffnen Sie **Snapshots** in der Navigationsleiste (oder springen Sie direkt aus einem Backup zu dessen Snapshots).
 2. Wählen Sie ein Backup, um seine Snapshots nach Datum und Uhrzeit sortiert zu sehen.
-   - **Durchsuchen:** Wählen Sie einen Snapshot, um durch seine Ordner zu navigieren und einzelne Dateien oder Ordner auszuwählen.
-   - **Vergleichen:** Wählen Sie zwei Snapshots und klicken Sie auf **Vergleichen** (`restic diff`), um zu sehen, welche Dateien zwischen beiden Zeitpunkten hinzugekommen, geändert oder entfernt worden sind.
-   - **Suche:** Nutzen Sie **Suche**, um eine Datei nach Namen oder Pfad (zum Beispiel `*.pdf`) über Snapshots hinweg zu finden, wenn Sie nicht sicher sind, welches Datum sie noch enthielt.
-3. Klicken Sie auf **Wiederherstellen…**, sobald Sie die gewünschten Dateien, Ordner (oder den gesamten Snapshot) markiert haben.
+   - **Durchsuchen:** Wählen Sie einen Snapshot, um Ordner für Ordner durch seinen Inhalt zu navigieren und einzelne Dateien oder Ordner auszuwählen.
+   - **Vergleichen:** Wählen Sie zwei Snapshots und klicken Sie auf **Vergleichen…** (`restic diff`), um zu sehen, welche Dateien zwischen beiden Zeitpunkten hinzugekommen, geändert oder entfernt worden sind.
+   - **Suche:** Geben Sie im Suchfeld **Datei oder Ordner suchen** einen Namen oder ein Muster (zum Beispiel `*.pdf`) ein, um in der Ansicht **Suche** über alle Snapshots hinweg die passende Version zu finden.
+3. Klicken Sie beim **Durchsuchen** auf **Auswahl wiederherstellen…** (oder **Alles wiederherstellen…**, wenn der gesamte Snapshot ausgewählt ist). In **Suche**-Trefferzeilen und im Kontextmenü eines Snapshots heißt der Punkt **Wiederherstellen…**.
 
 ## Ziel für die Wiederherstellung wählen
 
 Unter **Wohin:** bietet Kestic zwei Ziele an:
 
-- **In neuen Ordner (Standard und am sichersten):** Kestic legt einen frischen `Restored`-Ordner in Ihrem persönlichen Ordner an (zum Beispiel `~/Restored/<BackupName> <YYYY-MM-DD HH-MM>`) und stellt Ihre Dateien dort wieder her. **Keine Ihrer vorhandenen Dateien kann dabei überschrieben werden** – Sie können die Dateien in Dolphin prüfen und gezielt übernehmen, was Sie brauchen.
-- **An ursprünglichen Ort (oder einen vorhandenen, nicht leeren Ordner über Wählen…):** Legt Dateien direkt wieder an ihren ursprünglichen Ort. Stammt ein Snapshot von einem anderen Computer mit einem anderen Benutzernamen, passt Kestic Pfade aus dem alten persönlichen Ordner automatisch an Ihren aktuellen persönlichen Ordner an.
+- **In neuen Ordner** *(Standard und am sichersten)*: Kestic legt einen frischen `Restored`-Ordner in Ihrem persönlichen Ordner an (zum Beispiel `~/Restored/<BackupName> <YYYY-MM-DD HH-MM>`) und stellt Ihre Dateien dort wieder her. **Keine Ihrer vorhandenen Dateien kann dabei überschrieben werden** – Sie können die Dateien in Dolphin prüfen und gezielt übernehmen, was Sie brauchen. Wenn Sie über **Wählen…** einen bereits vorhandenen, nicht leeren Ordner auswählen, wechselt diese obere Option automatisch zu **In einen Ordner**, blendet **Vorhandene Dateien:** ein und führt vorab die **Vorschau** aus.
+- **An ursprünglichen Ort:** Legt Dateien direkt wieder an ihren ursprünglichen Ort. Stammt ein Snapshot von einem anderen Computer mit einem anderen Benutzernamen, passt Kestic Pfade aus dem alten persönlichen Ordner automatisch an Ihren aktuellen persönlichen Ordner an.
   - Zur Sicherheit verweigert Kestic das Wiederherstellen in ein angelegtes Kestic-Repository, in den eigenen Konfigurations- oder Verlaufsordner von Kestic sowie direkt auf Netzwerkfreigaben (etwa `smb://`-Ordner).
 
 ## Vorschau und Überschreibungs-Modi
@@ -58,8 +58,8 @@ Während eine Wiederherstellung läuft – und nach ihrem Abschluss – zeigt Ke
 
 Wenn Sie Dateien direkt in **Dolphin** ansehen oder kopieren möchten, ohne erst einen ganzen Ordner wiederherzustellen, können Sie einen Snapshot über `restic mount` schreibgeschützt als Ordner einhängen (erfordert `fuse3`):
 
-1. Öffnen Sie **Snapshots**, wählen Sie einen Snapshot (oder öffnen Sie ihn zum Durchsuchen) und wählen Sie im Menü bzw. in der Werkzeugleiste **Als Ordner einhängen…**.
-2. Nach dem Einhängen klicken Sie im Hinweisbanner auf **Ordner öffnen** oder in der Werkzeugleiste bzw. im Menü auf **Im Ordner öffnen**, um den Snapshot-Ordner schreibgeschützt in Dolphin zu öffnen.
+1. Öffnen Sie **Snapshots**, wählen Sie einen Snapshot (oder öffnen Sie ihn zum **Durchsuchen**) und wählen Sie im Menü `⋮` bzw. im Kontextmenü **Als Ordner einhängen…**.
+2. Sobald der Snapshot eingehängt ist, erscheint **Im Ordner öffnen** direkt in der Werkzeugleiste (sowie im Menü) – und im Hinweisbanner oben können Sie ebenfalls auf **Ordner öffnen** klicken, um den Snapshot-Ordner schreibgeschützt in Dolphin zu öffnen.
 3. Klicken Sie danach im Banner oder im **Systemabschnitt** auf **Aushängen**. Falls Dolphin oder ein Terminal noch auf Dateien im eingehängten Ordner zugreift, fragt Kestic nach **Aushängen erzwingen**.
 
 ## Weitere Snapshots (nicht zugeordnet)

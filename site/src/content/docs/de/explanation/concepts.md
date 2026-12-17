@@ -11,7 +11,7 @@ Wenn Sie ein paar Grundbausteine kennen, verhält sich alles in Kestic nachvollz
 
 ## restic
 
-Kestic bindet Ihre Dateien nicht an ein eigenes, geschlossenes Format. Jede Sicherung, Wiederherstellung, Prüfung und Bereinigung führt **[restic](https://restic.net/)** aus – ein bewährtes Open-Source-Programm, das Ihre Dateien verschlüsselt, doppelte Blöcke vermeidet und Ihre Daten auf Fehler prüft. Da Ihre Backups reguläre restic-Repositories sind, bleiben Ihre Daten jederzeit unabhängig von Kestic nutzbar.
+Kestic bindet Ihre Dateien nicht an ein eigenes, geschlossenes Format. Jede Sicherung, Wiederherstellung, Prüfung und Bereinigung führt **[restic](https://restic.net/)** aus – ein bewährtes Open-Source-Programm, das Ihre Dateien verschlüsselt, identische Daten nur einmal speichert (Deduplizierung) und Ihre Daten auf Fehler prüft. Da Ihre Backups reguläre restic-Repositories sind, bleiben Ihre Daten jederzeit unabhängig von Kestic nutzbar.
 
 Kestic benötigt restic **0.18.0 oder neuer**. Sie können das bereits auf Ihrem System installierte restic verwenden, die offizielle Ausgabe von Kestic herunterladen und prüfen lassen (**Von Kestic verwaltet**) oder unter **Kestic einrichten…** einen eigenen Pfad zu restic angeben. Technische Einzelheiten zur Funktionsweise finden Sie in der [offiziellen restic-Dokumentation](https://restic.readthedocs.io/en/stable/).
 
@@ -27,13 +27,13 @@ Mehrere Backups in Kestic können dasselbe Ziel nutzen. Jedes Backup kennzeichne
 
 Ein **Snapshot** ist ein zeitlicher Schnappschuss Ihrer ausgewählten **Quellen** in dem Moment, in dem ein Backup-Lauf abgeschlossen wurde.
 
-Falls Sie klassische „Voll- und Differenz-Backups“ kennen, arbeitet restic noch geschickter: Es zerlegt Dateien in kleine Blöcke und speichert jeden eindeutigen Block nur ein einziges Mal (**Deduplizierung**). Jeder Snapshot sieht beim Durchstöbern oder Wiederherstellen wie eine vollständige Sicherung aus, doch stündliche, tägliche, wöchentliche und monatliche Snapshots belegen nur für tatsächlich geänderte Daten zusätzlichen Platz. Und weil restic für jeden Block verfolgt, welche Snapshots ihn noch brauchen (statt Backups aneinanderzuketten), können Sie jeden beliebigen Snapshot löschen – selbst den ältesten –, ohne neuere zu beschädigen.
+Falls Sie klassische „Voll- und Differenz-Backups“ kennen, arbeitet restic noch geschickter: Es zerlegt Dateien in kleine Blöcke und speichert jeden eindeutigen Block nur ein einziges Mal (**Deduplizierung**). Jeder Snapshot sieht beim Durchsuchen oder Wiederherstellen wie eine vollständige Sicherung aus, doch stündliche, tägliche, wöchentliche und monatliche Snapshots belegen nur für tatsächlich geänderte Daten zusätzlichen Platz. Und weil restic für jeden Block verfolgt, welche Snapshots ihn noch brauchen (statt Backups aneinanderzuketten), können Sie jeden beliebigen Snapshot löschen – selbst den ältesten –, ohne neuere zu beschädigen.
 
 ## Schlüssel, Passwörter und das Wiederherstellungs-Kit
 
 Jedes restic-Repository wird verschlüsselt – also unlesbar gemacht, sodass niemand ohne Ihr Passwort auf Ihre Dateien zugreifen kann –, noch bevor ein einziges Byte Ihren Computer verlässt (siehe [restic-Verschlüsselungsdesign](https://restic.readthedocs.io/en/stable/070_encryption.html)). Den internen Hauptschlüssel des Repositories entsperren ein oder mehrere **Schlüssel**, jeweils geschützt durch ein eigenes Passwort:
 
-- **Backup-Passwort** (Ihr Alltagspasswort): Wird in Ihrem **Passwortspeicher** (dem eingebauten Passwortdienst von KDE, KWallet / Secret Service) gesichert, damit der Hintergrunddienst geplante Backups automatisch ausführen kann, ohne jedes Mal nachzufragen.
+- **Backup-Passwort**: Wird in Ihrem **Passwortspeicher** (dem eingebauten Passwortdienst von KDE, KWallet / Secret Service) gesichert, damit der Hintergrunddienst geplante Backups automatisch ausführen kann, ohne jedes Mal nachzufragen.
 - **Wiederherstellungs-Kit** (Ihr Ersatzschlüssel): Ein eigener, unabhängiger Schlüssel im Repository mit einer eigenen **Wiederherstellungs-Passphrase**. Sie speichern ihn als Datei – zum Beispiel auf einem USB-Stick, in einem Passwort-Manager oder ausgedruckt auf Papier – und verwahren ihn außerhalb dieses Computers.
 
 Stellen Sie sich das **Wiederherstellungs-Kit** wie einen Ersatz-Hausschlüssel bei einer Vertrauensperson vor. Ihr alltägliches **Backup-Passwort** liegt in KWallet auf diesem Computer. Wird Ihr Laptop gestohlen, beschädigt oder fällt seine Festplatte aus, verschwindet auch das gespeicherte Passwort mit ihm. Mit Ihrem **Wiederherstellungs-Kit** öffnen Sie das Repository auf einem neuen Computer jederzeit – entweder über die Anleitung [Auf neuen Computer umziehen & Wiederherstellungs-Kit](../guides/new-computer.md) in Kestic oder direkt mit dem Terminalbefehl `restic`.
@@ -59,13 +59,13 @@ Wenn Sie `restic` bereits kennen, zeigt diese Übersicht, wo sich die einzelnen 
 
 | restic-Konzept oder Befehl | Wo es in Kestic liegt |
 | --- | --- |
-| Repository (`-r` / `RESTIC_REPOSITORY`) | **Ziele** (Externes Laufwerk / USB, Ordner / anderer Datenträger, SFTP, REST-Server, S3-kompatibler Speicher oder allgemeine restic-URL für B2/Azure/GS/Swift/rclone) |
+| Repository (`-r` / `RESTIC_REPOSITORY`) | **Ziele** (Externes Laufwerk / USB, Ordner / anderer Datenträger, SFTP, REST-Server, S3-kompatibler Speicher sowie weitere Cloud-Speicher über **Repository-URL*:** für B2/Azure/GS/Swift und **rclone-Remote*:**) |
 | `restic backup` + `--tag` | **Backups** – jedes Backup markiert seine Snapshots mit `kestic:<backup-id>` (plus einem Metadaten-Snapshot `kestic-meta:<backup-id>` ohne Passwörter oder Zugangsdaten) |
 | `--exclude`, `--exclude-file`, `--iexclude-file`, `--exclude-caches`, `--exclude-if-present`, `--exclude-larger-than`, `--one-file-system` | Backup → **Ausschluss-Regeln** (eingebaute **Vorlagen** plus **Expertenmodus** für vollständige restic-Mustersyntax, `!`-Ausnahmen und **Pfad testen…**) |
 | `restic forget --keep-*` (`--group-by tags`) | Backup → **Aufbewahrung** (Vorlagen, eigene Anzahlen und `--keep-within*`-Zeiträume, interaktive Vorschau mit Angabe, welche Regel jeden Snapshot behält) |
-| `restic prune` und `restic check` | Ziel → **Wartung** (**Aufräumen** und **Prüfen**, je Ziel geplant oder manuell gestartet) |
+| `restic prune` und `restic check` | **Ziele → `<Ziel>` → Wartungszeitplan bearbeiten** (**Aufräumen** und **Prüfen** je Ziel geplant; bei ausstehender Aufbewahrung auch manuell über **Backups → `<Backup>` → Vollständige Konfiguration anzeigen → Ziel-Wartung jetzt ausführen** oder das gelbe Warnbanner **Wartung jetzt ausführen** beim Ziel) |
 | `restic unlock` | Fehlerhinweis → **Sperre aufheben…** (Backup/Lauf) oder **Entsperren…** (Ziel), wenn eine alte Sperre blockiert |
-| `restic ls`, `find`, `diff`, `restore`, `mount` | **Snapshots** (Durchsuchen, **Als Ordner einhängen…**, **Suche**, **Vergleichen**, **Wiederherstellen…** mit Testlauf **Vorschau** vor jedem Überschreiben) |
+| `restic ls`, `find`, `diff`, `restore`, `mount` | **Snapshots** (**Durchsuchen**, **Als Ordner einhängen…**, **Suche**, **Vergleichen…**, **Auswahl wiederherstellen…** / **Alles wiederherstellen…** / **Wiederherstellen…** mit Testlauf **Vorschau** vor jedem Überschreiben) |
 | `restic forget <id>` + `prune` (manuelles Löschen) | **Snapshots** → Snapshot-Liste → **Löschen…** / **Snapshot löschen…** (mit Vorschau des freizugebenden Speicherplatzes vor **Endgültig löschen**; siehe [Snapshots löschen](../guides/delete-snapshots.md)) |
 | `restic key add` / `key remove` (Schlüsselwechsel) | Ziel → **Sicherheit** → **Wiederherstellungs-Kit** und **Repo-Passwort ändern…** *(wechselt sicher über gestuftes `key add` + `key remove`)* |
 | Exakte Befehlszeile & Argumente | **Befehl anzeigen** (überall in `⋮`-Menüs und Aktionsdialogen verfügbar, auch ohne Expertenmodus) und **Verlauf → Befehle** |

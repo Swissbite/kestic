@@ -20,7 +20,7 @@ Jeder folgende Abschnitt entspricht einer Fehlermeldung, die Kestic in Benachric
 **Was zu tun ist:**
 
 - Klicken Sie auf **Gespeichertes Passwort aktualisieren…** (direkt auf der Übersichtskarte, in den Backup-Details, in den Laufdetails oder bei den Ziel-Details / im Menü `⋮`).
-- Geben Sie das aktuelle **Backup-Passwort** ein und klicken Sie auf **Prüfen und speichern**. Kestic prüft das Passwort am Repository, bevor es KWallet aktualisiert. *(Damit wird nur das Passwort aktualisiert, das sich Kestic merkt; um das eigentliche Passwort im Backup-Repository zu ändern, nutzen Sie nach dem Entsperren **Repo-Passwort ändern…** unter **Ziele → Sicherheit**.)*
+- Geben Sie das aktuelle **Backup-Passwort** ein und klicken Sie auf **Prüfen und speichern**. Kestic prüft das Passwort am Repository, bevor es KWallet aktualisiert. *(Damit wird nur das in Kestic gespeicherte Passwort aktualisiert; um das eigentliche Passwort im Backup-Repository zu ändern, nutzen Sie nach dem Entsperren **Repo-Passwort ändern…** unter **Ziele → Sicherheit**.)*
 - **Alltägliches Backup-Passwort verloren?** Geben Sie bei **Gespeichertes Passwort aktualisieren…** nicht Ihre Wiederherstellungs-Passphrase ein. Gehen Sie stattdessen so vor:
   1. Entfernen Sie die betroffenen Backups (**Aus Kestic entfernen…**) und das Ziel (**Ziel entfernen…**) aus Kestic – Ihre gespeicherten Snapshots werden dabei nicht berührt.
   2. Verbinden Sie das Ziel erneut mit aktiviertem **Dies ist eine Wiederherstellungs-Passphrase** (siehe [Auf neuen Computer umziehen & Wiederherstellungs-Kit](../guides/new-computer.md#adopt-backups-on-a-new-computer)).
@@ -97,7 +97,7 @@ Jeder folgende Abschnitt entspricht einer Fehlermeldung, die Kestic in Benachric
 
 - **REST- oder S3-Ziele:** Prüfen Sie Benutzername, Passwort bzw. **Access-Key** und **Secret-Key** unter **Ziele → `⋮` → Verbindung bearbeiten…**.
 - **SFTP-Ziele:** Kopieren Sie Ihren öffentlichen SSH-Schlüssel auf den Server (`ssh-copy-id user@host`) oder laden Sie Ihren durch eine Passphrase geschützten Schlüssel in den `ssh-agent` (`ssh-add`), und klicken Sie dann auf **Verbindung testen**.
-- **Ziele mit allgemeiner restic-URL:** Prüfen Sie die am Ziel hinterlegten geheimen Umgebungsvariablen.
+- **Weitere Cloud-Speicher und rclone-Ziele:** Prüfen Sie die am Ziel unter **Umgebungsvariablen** hinterlegten geheimen Einträge.
 
 <h2 id="incomplete_snapshot">Gesichert – einige Dateien konnten nicht gelesen werden</h2>
 
@@ -109,8 +109,8 @@ Jeder folgende Abschnitt entspricht einer Fehlermeldung, die Kestic in Benachric
 
 **Was zu tun ist:**
 
-- Öffnen Sie den Lauf unter **Verlauf → Protokoll**, um die genauen Pfade zu sehen, die nicht lesbar waren.
-- Handelt es sich um vorübergehende oder unwichtige Dateien (etwa Programm-Caches), klicken Sie auf **Zu Ausschluss-Regeln hinzufügen…**, um sie dauerhaft auszuschließen.
+- Öffnen Sie den Lauf unter **Verlauf → Ergebnis → Nicht lesbare Dateien** (oder im Reiter **Protokoll**), um die genauen Pfade zu sehen, die nicht lesbar waren.
+- Handelt es sich um vorübergehende oder unwichtige Dateien (etwa Programm-Caches), klicken Sie im Warnbanner auf **Ausschluss-Regeln öffnen…** – oder schließen Sie einzelne Einträge direkt unter **Verlauf → Ergebnis → Nicht lesbare Dateien** über **Zu Ausschluss-Regeln hinzufügen…** dauerhaft aus.
 - Sind diese Dateien wichtig, korrigieren Sie die Leserechte für Ihr Benutzerkonto und starten Sie **Jetzt sichern**.
 
 <h2 id="retention_pending">Aufbewahrung ausstehend</h2>
@@ -124,7 +124,7 @@ Jeder folgende Abschnitt entspricht einer Fehlermeldung, die Kestic in Benachric
 **Was zu tun ist:**
 
 - Sie müssen nicht sofort eingreifen: Kestic holt die ausstehende Aufbewahrung beim nächsten Backup- oder Wartungslauf automatisch nach.
-- Sie können die Wartung auch jederzeit unter **Ziele** manuell anstoßen.
+- Sie können die Wartung auch sofort über das gelbe Warnbanner **Wartung jetzt ausführen** auf der Detailseite des Ziels oder über **Backups → `<Backup>` → Vollständige Konfiguration anzeigen → Ziel-Wartung jetzt ausführen** anstoßen.
 
 <h2 id="append_only">Ziel erlaubt nur Anhängen</h2>
 
@@ -177,7 +177,7 @@ Jeder folgende Abschnitt entspricht einer Fehlermeldung, die Kestic in Benachric
 
 **Was zu tun ist:**
 
-- Öffnen Sie **☰ → Kestic einrichten…** und stellen Sie **restic-Quelle** auf **Von Kestic verwaltet**, damit Kestic automatisch eine geprüfte offizielle restic-Ausgabe herunterlädt.
+- Öffnen Sie **☰ → Kestic einrichten…**, klicken Sie auf **restic-Quelle ändern…**, wählen Sie **Von Kestic verwaltet** und bestätigen Sie mit **Übernehmen**, damit Kestic automatisch eine geprüfte offizielle restic-Ausgabe herunterlädt.
 - Alternativ installieren Sie `restic` `0.18.0` oder neuer über Ihr Linux-System oder hinterlegen einen gültigen eigenen Pfad zu `restic` unter **Kestic einrichten…**.
 
 <h2 id="host_key_unknown">Unbekannter SSH-Server</h2>
@@ -186,7 +186,7 @@ Jeder folgende Abschnitt entspricht einer Fehlermeldung, die Kestic in Benachric
 
 **Meldung:** *Unbekannter Server*
 
-**Ursache:** Kestic hat die Sicherheitskennung (SSH-Host-Schlüssel) dieses SFTP-Servers noch nie gesehen – sie ist noch nicht in Ihrer Liste vertrauenswürdiger Server (`~/.ssh/known_hosts` oder Kestics eigener `known_hosts`-Datei) gespeichert.
+**Ursache:** Kestic kennt die Sicherheitskennung (SSH-Host-Schlüssel) dieses SFTP-Servers noch nicht – sie ist noch nicht in Ihrer Liste vertrauenswürdiger Server (`~/.ssh/known_hosts` oder Kestics eigener `known_hosts`-Datei) gespeichert.
 
 **Was zu tun ist:**
 
@@ -198,12 +198,12 @@ Jeder folgende Abschnitt entspricht einer Fehlermeldung, die Kestic in Benachric
 
 **Meldung:** *Der Server meldet sich anders als bisher*
 
-**Ursache:** Der SFTP-Server hat einen anderen SSH-Host-Schlüssel vorgelegt als zuvor vertraut. Das kann regulär nach einer Neuinstallation des Servers oder einem Schlüsselwechsel auftreten, kann aber auch bedeuten, dass jemand Ihre Verbindung abfängt (Man-in-the-Middle-Angriff) oder die Serveradresse auf einen anderen Rechner zeigt.
+**Ursache:** Der SFTP-Server hat einen anderen SSH-Host-Schlüssel vorgelegt als bei der bisherigen Verbindung gespeichert war. Das kann regulär nach einer Neuinstallation des Servers oder einem Schlüsselwechsel auftreten, kann aber auch bedeuten, dass jemand Ihre Verbindung abfängt (Man-in-the-Middle-Angriff) oder die Serveradresse auf einen anderen Rechner zeigt.
 
 **Was zu tun ist:**
 
 - **Zuerst prüfen:** Klären Sie mit der Server-Administration (oder direkt auf Ihrem eigenen Server), ob sich der Host-Schlüssel berechtigt geändert hat, und vergleichen Sie den neuen SHA-256-Fingerprint.
-- **Liegt der alte Schlüssel in Kestics eigener `known_hosts`-Datei:** Klicken Sie im Fehlerbanner des Ziels auf **Schlüssel neu bestätigen…** und bestätigen Sie den neuen Fingerprint ausdrücklich.
+- **Liegt der alte Schlüssel in Kestics eigener `known_hosts`-Datei:** Öffnen Sie **Ziele → `⋮` → Verbindung bearbeiten…**, klicken Sie auf **Verbindung testen**, dann auf **Schlüssel neu bestätigen…**, prüfen Sie den neuen Fingerprint und bestätigen Sie mit **Neuen Schlüssel übernehmen**.
 - **Liegt der alte Schlüssel in `~/.ssh/known_hosts`:** Entfernen Sie den veralteten Eintrag nach Prüfung des Fingerprints im Terminal:
 
   ```bash
@@ -293,7 +293,7 @@ Jeder folgende Abschnitt entspricht einer Fehlermeldung, die Kestic in Benachric
 
 ### Festplatte oder Cache voll (`no space left on device`)
 
-- **Ziellaufwerk voll:** Prüfen Sie den freien Speicherplatz Ihres Backup-Laufwerks in Dolphin (oder mit `df -h`). Führen Sie **Ziele → Wartung → Aufräumen (`prune`)** aus, um Platz aus bereits entfernten Snapshots freizugeben, straffen Sie Ihre Aufbewahrungsregeln oder schließen Sie nicht benötigte große Ordner über [Ausschluss-Regeln](../guides/exclude-rules.md) aus.
+- **Ziellaufwerk voll:** Prüfen Sie den freien Speicherplatz Ihres Backup-Laufwerks in Dolphin (oder mit `df -h`). Passen Sie den Zeitplan unter **Ziele → `<Ziel>` → Wartungszeitplan bearbeiten** an (steht eine Aufbewahrung aus, starten Sie sie sofort über das gelbe Warnbanner **Wartung jetzt ausführen** beim Ziel oder über **Backups → `<Backup>` → Vollständige Konfiguration anzeigen → Ziel-Wartung jetzt ausführen**; für ein sofortiges Aufräumen im Terminal führen Sie `restic prune` über **Shell-Umgebung kopieren** aus), um Platz aus bereits entfernten Snapshots freizugeben, straffen Sie Ihre Aufbewahrungsregeln oder schließen Sie nicht benötigte große Ordner über [Ausschluss-Regeln](../guides/exclude-rules.md) aus.
 - **Lokaler Cache voll (`~/.cache/restic`):** `restic` legt in `.cache/restic` in Ihrem persönlichen Ordner temporäre Indexdateien ab, um Backups zu beschleunigen. Ist Ihre Systemplatte fast voll, leeren Sie den Papierkorb und schaffen Sie freien Platz – oder bereinigen Sie veraltete restic-Cache-Ordner (`restic cache --cleanup` über **Shell-Umgebung kopieren**).
 
 ### Prüffehler (`check`)
@@ -301,8 +301,8 @@ Jeder folgende Abschnitt entspricht einer Fehlermeldung, die Kestic in Benachric
 Wenn ein geplantes oder manuelles **Prüfen (`check`)** Fehler meldet:
 
 - Verfallen Sie **nicht** in Panik und löschen Sie weder Ihr Repository noch führen Sie blind destruktive Reparaturbefehle aus.
-- Prüfen Sie unter **Verlauf → Protokoll**, ob der Fehler nur auf eine vorübergehende Lese- oder Netzwerkstörung oder auf eine beschädigte Sicherungsdatei (Data Pack) hinweist.
-- Starten Sie **Prüfen** erneut, sobald Netzwerk oder Laufwerk stabil sind. Bleibt eine Beschädigung bestehen, folgen Sie der [offiziellen restic-Anleitung zu Troubleshooting & Reparatur](https://restic.readthedocs.io/en/stable/077_troubleshooting.html) über **Shell-Umgebung kopieren**.
+- Prüfen Sie unter **Verlauf → Protokoll**, ob der Fehler nur auf eine vorübergehende Lese- oder Netzwerkstörung oder auf eine beschädigte Sicherungsdatei im Repository hinweist.
+- Prüfen Sie den nächsten **Prüfen**-Lauf (Zeitplan unter **Ziele → `<Ziel>` → Wartungszeitplan bearbeiten**; bei ausstehender Aufbewahrung auch direkt über **Wartung jetzt ausführen** bzw. **Backups → `<Backup>` → Vollständige Konfiguration anzeigen → Ziel-Wartung jetzt ausführen**) oder führen Sie `restic check` sofort über **Shell-Umgebung kopieren** aus, sobald Netzwerk oder Laufwerk stabil sind. Bleibt eine Beschädigung bestehen, folgen Sie der [offiziellen restic-Anleitung zu Troubleshooting & Reparatur](https://restic.readthedocs.io/en/stable/077_troubleshooting.html) über **Shell-Umgebung kopieren**.
 
 ### Hintergrunddienst (`kestic daemon`) läuft nicht
 
@@ -327,7 +327,7 @@ Wenn Backups auf ein USB-Laufwerk mit `read-only file system` oder Berechtigungs
 Verhält sich ein Backup oder eine Wiederherstellung unerwartet, können Sie den lokalen Zustand von Kestic prüfen, indem Sie für sich selbst einen Diagnosebericht exportieren – Kestic sendet **keine** Telemetrie, Nutzungsdaten oder automatischen Absturzberichte:
 
 1. Öffnen Sie das Hauptmenü (**☰**) rechts oben und wählen Sie **Diagnose exportieren…**.
-2. Warten Sie, bis Kestic den Bericht zusammengestellt hat, und klicken Sie auf **Als Datei speichern…** (Standarddateiname `kestic-diagnostics-<YYYY-MM-DD>.txt`, nur für Ihr Benutzerkonto lesbar / `0600`-Rechte).
+2. Warten Sie, bis Kestic den Bericht zusammengestellt hat, und klicken Sie auf **Als Datei speichern…** (Standarddateiname `kestic-diagnostics-<YYYY-MM-DD>.txt`, nur für Ihr Benutzerkonto lesbar, Dateirechte `0600`).
 
 **Was enthalten ist:** Ihre Kestic- und restic-Versionen, die letzten 50 Backup- und Wartungsläufe samt Befehlen (ohne Geheimwerte), aktuelle Protokolle des Hintergrunddienstes (bis zu 7 Tage / 2.000 Zeilen von `kestic daemon`) sowie Ihre Einstellungsdatei `config.toml`. `config.toml` enthält nur nicht-geheime Einstellungen – **lokale Ordnerpfade, Benutzernamen und Server-Hostnamen bleiben jedoch im Bericht sichtbar**, damit Sie nachvollziehen können, was passiert ist.
 

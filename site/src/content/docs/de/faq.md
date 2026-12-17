@@ -42,7 +42,7 @@ Nein. Ihr **Backup-Passwort** und alle Server- oder Cloud-Zugangsdaten (wie REST
 Ja – auf zwei Arten:
 
 - **Neben Kestic:** Öffnen Sie **Ziele → `⋮` → Shell-Umgebung kopieren** und fügen Sie die Zeilen in ein frisches Terminal ein. Kestic bereitet eine `unset -v`-Zeile sowie `export RESTIC_REPOSITORY=…`, `export RESTIC_PASSWORD_COMMAND='kestic secret get <id>'` und die Backend-Variablen vor, sodass Ihr Passwort nie im Klartext eingefügt wird. Mit `kestic --help` oder `man kestic` sehen Sie außerdem die Befehlszeilen-Optionen von Kestic.
-- **Ohne Kestic (Notfallwiederherstellung):** Installieren Sie reines `restic` auf einem beliebigen Rechner und entsperren Sie Ihr Repository direkt mit der **Wiederherstellungs-Passphrase** aus Ihrem offline gesicherten [Wiederherstellungs-Kit](./guides/new-computer.md#emergency-access-without-kestic).
+- **Ohne Kestic (Wiederherstellung im Notfall, direkt mit `restic`):** Installieren Sie reines `restic` auf einem beliebigen Rechner und entsperren Sie Ihr Repository direkt mit der **Wiederherstellungs-Passphrase** aus Ihrem offline gesicherten [Wiederherstellungs-Kit](./guides/new-computer.md#emergency-access-without-kestic).
 
 ## Können mehrere Backups dasselbe Ziel nutzen?
 
@@ -50,7 +50,7 @@ Ja. Jedes Backup markiert seine Snapshots intern (`kestic:<backup-id>`), sodass 
 
 ## Warum benötigt Kestic restic 0.18.0 oder neuer?
 
-Kestic stützt sich auf verlässliche Fehlerberichte und maschinenlesbare Statusausgaben, die bis einschließlich restic 0.18.0 hinzugekommen sind (insbesondere strukturierte JSON-Ausgaben wie `exit_error`, `check --json`, `tag --json` sowie aktualisierte Exit-Codes). Falls Ihr Linux-System eine ältere restic-Version mitbringt, öffnen Sie **☰ → Kestic einrichten…** und wählen Sie **Von Kestic verwaltet**, damit Kestic automatisch eine geprüfte offizielle restic-Ausgabe herunterlädt.
+Kestic stützt sich auf verlässliche Fehlerberichte und maschinenlesbare Statusausgaben, die bis einschließlich restic 0.18.0 hinzugekommen sind (insbesondere strukturierte JSON-Ausgaben wie `exit_error`, `check --json`, `tag --json` sowie aktualisierte Exit-Codes). Falls Ihr Linux-System eine ältere restic-Version mitbringt, öffnen Sie **☰ → Kestic einrichten…**, klicken Sie auf **restic-Quelle ändern…**, wählen Sie **Von Kestic verwaltet** und bestätigen Sie mit **Übernehmen**, damit Kestic automatisch eine geprüfte offizielle restic-Ausgabe herunterlädt.
 
 ## Erfasst Kestic Telemetrie oder sendet Daten ins Internet?
 
@@ -59,7 +59,7 @@ Nein. Kestic erfasst **keine** Telemetrie, Nutzungsstatistiken oder automatische
 Kestic baut nur dann Netzwerkverbindungen auf, wenn Sie sie ausdrücklich anlegen oder anstoßen:
 
 - **Ihre angelegten Ziele:** Backups, Wiederherstellungen, Snapshot-Abfragen, Verbindungstests und Wartung kommunizieren direkt mit den von Ihnen konfigurierten entfernten Zielen (sofern vorhanden).
-- **GitHub (nur auf ausdrückliche Aktion):** Kestic kontaktiert GitHub nur, wenn Sie ausdrücklich ein von Kestic verwaltetes `restic`-Release herunterladen oder aktualisieren oder wenn Sie den Online-Handbuch-Fallback öffnen, falls das Offline-Handbuch nicht installiert ist.
+- **GitHub (nur auf ausdrückliche Aktion):** Kestic kontaktiert GitHub nur, wenn Sie ausdrücklich ein von Kestic verwaltetes `restic`-Release herunterladen oder aktualisieren oder wenn Sie das Online-Handbuch im Browser öffnen, falls das Offline-Handbuch nicht installiert ist.
 - **Programm-Updates:** Kestic sucht niemals selbstständig nach App-Updates. Paket-Aktualisierungen kommen ausschließlich über Ihre regulären Linux-`apt`-Updates oder **KDE Discover**, sofern Sie bei der `.deb`-Installation das signierte APT-Repository von Kestic aktiviert haben.
 
 <h2 id="how-do-i-keep-kestic-up-to-date">Wie halte ich Kestic aktuell?</h2>

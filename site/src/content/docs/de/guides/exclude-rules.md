@@ -28,7 +28,7 @@ Sie können jede der benutzerkonfigurierbaren Voreinstellungen jederzeit unter *
 
 Ohne aktivierten Expertenmodus bietet Ihnen **Backup → Ausschluss-Regeln** übersichtliche Bedienelemente in **Diese Ordner ausschließen** und **Vorlagen**:
 
-- **Diese Ordner ausschließen (`Ordner hinzufügen…`):** Durchstöbern Sie Ihre Backup-Quelle, um einen oder mehrere Ordner auszuschließen, nach Namen zu filtern oder versteckte Ordner anzuzeigen; bereits ausgeschlossene Ordner (und übergeordnete Ordner mit ausgeschlossenen Unterordnern als teilweise markiert) werden in der Liste gekennzeichnet (Pfade innerhalb Ihres persönlichen Ordners werden als `$HOME/...` gespeichert).
+- **Diese Ordner ausschließen (`Ordner hinzufügen…`):** Wählen Sie direkt aus den Ordnern Ihrer Backup-Quelle aus, um einen oder mehrere Ordner auszuschließen, nach Namen zu filtern oder versteckte Ordner anzuzeigen; bereits ausgeschlossene Ordner (und übergeordnete Ordner mit ausgeschlossenen Unterordnern als teilweise markiert) werden in der Liste gekennzeichnet (Pfade innerhalb Ihres persönlichen Ordners werden als `$HOME/...` gespeichert).
 - **Vorlagen:**
   - **Cache-Ordner ausschließen (mit `CACHEDIR.TAG`)** (`--exclude-caches`): überspringt mit `CACHEDIR.TAG` markierte Cache-Ordner.
   - **Nur dieses Dateisystem** (`--one-file-system`): überspringt andere Laufwerke und Einhängepunkte unterhalb eines Quellordners.
@@ -57,7 +57,7 @@ Die übrigen Vorlagen- und Expertenschalter werden als eigene `restic`-Flags üb
 
 Das Aktivieren des **Expertenmodus** (**Kestic einrichten…** oder **Expertenmodus aktivieren…**) schaltet in **Ausschluss-Regeln** den vollständigen restic-Mustereditor frei (kombiniert mit bereits eingestellten Ordnern und Vorlagen):
 
-- **Expertenregeln (ein Muster pro Zeile):** unterstützt Dateinamen-Platzhalter (`*` für beliebigen Text, `?` für ein Zeichen, `**` für beliebige Unterordner-Tiefe), Umgebungsvariablen wie `$HOME` und `!`-Ausnahmen (übliche Glob-Muster, keine regulären Ausdrücke).
+- **Expertenregeln (ein Muster pro Zeile):** unterstützt Dateinamen-Platzhalter (`*` für beliebigen Text, `?` für ein Zeichen, `**` für beliebige Unterordner-Tiefe), Umgebungsvariablen wie `$HOME` und `!`-Ausnahmen (einfache Dateinamen-Platzhalter wie im Dateimanager, sogenannte Glob-Muster – keine regulären Ausdrücke).
 - **Groß-/Kleinschreibung ignorieren (`--iexclude`)** *(an restic über `--iexclude-file` übergeben)*: macht alle Ordner- und Musterausschlüsse unabhängig von Groß- und Kleinschreibung.
 - **Ordner mit Markierungsdatei ausschließen (`--exclude-if-present`):** kommagetrennte Dateinamen (zum Beispiel `.nobackup, .restic-exclude`), die dazu führen, dass jeder Ordner mit einer solchen Datei übersprungen wird.
 - **Pfad testen…:** prüft einen Beispielpfad sofort gegen Ihre Ordner- und Musterregeln *(Hinweis: **Pfad testen…** prüft nur Pfadmuster – es schaut nicht auf der Platte nach Markierungsdateien, `CACHEDIR.TAG`, Dateigrößen oder anderen Laufwerken)*.

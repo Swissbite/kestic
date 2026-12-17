@@ -15,7 +15,7 @@ Kestic möchte alltägliche Backups, Wiederherstellungen und die Schlüsselpfleg
 
 Ziele im **Append-only**-Modus (unveränderliche Speicher, die zwar neue Backups erlauben, das Löschen älterer Daten aber verbieten) werden in der aktuellen Version von Kestic **nicht unterstützt**.
 
-Da Kestic für Aufbewahrung und Wartung automatisch `restic forget` und `restic prune` ausführt, um veraltete Snapshots zu entfernen und Speicherplatz freizugeben, lehnt ein Append-only-Server diese Löschvorgänge ab (meist mit HTTP 403) und meldet `append_only`. Auch ein Wechsel des Repository-Passworts (**Repo-Passwort ändern…**) kann auf einem solchen Server den alten Alltagsschlüssel nicht entfernen. Verbinden Sie ein bestehendes Append-only-Repository mit einem Wiederherstellungs-Kit, schaltet Kestic auf Nur-Lese-Zugriff zurück, sodass Sie Dateien weiterhin wiederherstellen können.
+Da Kestic für Aufbewahrung und Wartung automatisch `restic forget` und `restic prune` ausführt, um veraltete Snapshots zu entfernen und Speicherplatz freizugeben, lehnt ein Append-only-Server diese Löschaufrufe ab (meist mit HTTP 403), und Kestic meldet, dass das Ziel nur Anhängen erlaubt (`append_only`). Auch ein Wechsel des Backup-Passworts (**Repo-Passwort ändern…**) kann auf einem solchen Server den alten Schlüssel nicht entfernen. Verbinden Sie ein bestehendes Append-only-Repository mit einem Wiederherstellungs-Kit, schaltet Kestic auf Nur-Lese-Zugriff zurück, sodass Sie Dateien weiterhin wiederherstellen können.
 
 ## Eigene CA- und Client-Zertifikate pro Ziel
 

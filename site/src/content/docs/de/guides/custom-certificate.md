@@ -1,6 +1,6 @@
 ---
 title: Eigener Server mit eigenem Zertifikat
-description: Einer selbst signierten oder privaten Zertifizierungsstelle systemweit vertrauen, damit Kestic sich mit Ihrem HTTPS-rest-server verbinden kann.
+description: Einem selbst signierten Zertifikat oder einer privaten Zertifizierungsstelle systemweit vertrauen, damit Kestic sich mit Ihrem HTTPS-rest-server verbinden kann.
 section: guides
 order: 27
 ---
