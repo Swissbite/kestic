@@ -123,7 +123,8 @@ const ogImage = isOffline
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <script is:inline>
-      // Apply a saved theme before first paint; docs-nav.ts manages the toggle button.
+      // Mark JS enabled and apply a saved theme before first paint; docs-nav.ts manages the toggle button.
+      document.documentElement.classList.add("js");
       try {
         const theme = localStorage.getItem("kestic-theme");
         if (theme === "light" || theme === "dark") {
@@ -214,7 +215,6 @@ const ogImage = isOffline
           class="theme-toggle"
           aria-label={`${chrome.theme.prefix}: ${chrome.theme.auto}. ${chrome.theme.toLight}`}
           title={chrome.theme.toLight}
-          hidden
           data-theme-toggle
           data-theme-prefix={chrome.theme.prefix}
           data-label-auto={chrome.theme.auto}
