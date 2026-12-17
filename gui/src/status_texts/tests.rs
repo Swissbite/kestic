@@ -669,6 +669,19 @@ fn issue_472_destination_status_color_kind() {
         "reachable destination uses positive color kind"
     );
 
+    summary.availability.reachable = false;
+    let plain_unreachable = format_destination_status(&summary, NOW);
+    assert_eq!(
+        plain_unreachable.2, "negative",
+        "unreachable destination uses negative color kind"
+    );
+    assert!(
+        !plain_unreachable.0.contains("Read-only"),
+        "non-read-only unreachable destination must not mention Read-only: {}",
+        plain_unreachable.0
+    );
+    summary.availability.reachable = true;
+
     dest.read_only = true;
     summary.destination = dest;
     let ro_reachable = format_destination_status(&summary, NOW);

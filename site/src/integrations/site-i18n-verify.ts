@@ -261,6 +261,27 @@ export function verifyOnlineSiteOutput(outDir: string): void {
       if (!html.includes(check.expectedHomeHref)) {
         throw new Error(`${rel}: missing cross-link back to ${check.expectedHomeHref}`);
       }
+      if (check.dir === "de-ch/docs") {
+        assertSwissOrthography(extractVisibleProse(html), `${rel} prose`);
+        assertSwissOrthography(extractUiTextAttributes(html).join("\n"), `${rel} attributes`);
+        const articleStart = html.indexOf("<article");
+        const articleEnd = articleStart === -1 ? -1 : html.indexOf("</article>", articleStart);
+        if (articleStart === -1 || articleEnd === -1) {
+          throw new Error(`${rel}: missing <article> container`);
+        }
+        const articleBodyStart = html.indexOf(">", articleStart);
+        const articleHtml =
+          articleBodyStart === -1 ? "" : html.slice(articleBodyStart + 1, articleEnd);
+        if (articleHtml.trim() === "") {
+          throw new Error(`${rel}: empty <article> body`);
+        }
+        if (
+          articleHtml.includes('href="/kestic/de/docs/') ||
+          articleHtml.includes("href='/kestic/de/docs/")
+        ) {
+          throw new Error(`${rel}: article still links to /kestic/de/docs/ instead of /de-ch/docs/`);
+        }
+      }
     }
   }
 }

@@ -53,10 +53,13 @@ const displayTitle = locale === "de-ch" ? toSwissGermanText(entry.data.title) : 
 const displayDescription =
   locale === "de-ch" ? toSwissGermanText(entry.data.description) : entry.data.description;
 
-const swissHtml =
-  locale === "de-ch"
-    ? toSwissGermanDocsHtml(entry.rendered?.html ?? "", import.meta.env.BASE_URL)
-    : null;
+let swissHtml: string | null = null;
+if (locale === "de-ch") {
+  if (!entry.rendered?.html) {
+    throw new Error(`Missing pre-rendered HTML for de-ch doc ${entry.id}`);
+  }
+  swissHtml = toSwissGermanDocsHtml(entry.rendered.html, import.meta.env.BASE_URL);
+}
 const rendered = swissHtml === null ? await render(entry) : null;
 
 function docHref(slug: string, targetLocale: SiteLocale = locale): string {

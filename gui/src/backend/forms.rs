@@ -398,6 +398,7 @@ mod tests {
                 (Some("de_DE.UTF-8"), "de"),
                 (Some("de_CH.UTF-8"), "de_CH"),
                 (None, "de"),
+                (None, "de_CH"),
             ] {
                 run_child(
                     "backend::forms::tests::ac_632_prune_preview_formats_size_and_counts_by_locale",
@@ -447,6 +448,15 @@ mod tests {
                     "(b) KI18n German labels: {text}"
                 );
             }
+            "ki18n:de_CH" => {
+                assert!(
+                    text.contains("Zu entfernende Datenblöcke:")
+                        && text.contains("Zu behaltende Datenblöcke:")
+                        && text.contains("Frei werdender Speicher:")
+                        && !text.contains('ß'),
+                    "(b) KI18n Swiss German labels: {text}"
+                );
+            }
             other => panic!("unexpected locale {other}"),
         }
 
@@ -473,26 +483,35 @@ mod tests {
         let empty_text = super::prune_preview_text(Some(
             kestic_core::maintenance::PrunePreviewSummary::default(),
         ));
+        assert!(
+            !empty_text.is_empty(),
+            "(b) empty summary text must be non-empty in {locale}"
+        );
         if locale == "en_US.UTF-8" {
             assert_eq!(empty_text, "The preview reported no data to remove.");
-        } else if locale == "ki18n:de" {
+        } else if locale == "ki18n:de" || locale == "ki18n:de_CH" {
             assert!(
-                !empty_text.is_empty() && empty_text != "The preview reported no data to remove.",
+                empty_text != "The preview reported no data to remove."
+                    && (locale != "ki18n:de_CH" || !empty_text.contains('ß')),
                 "(b) empty summary must be localized in {locale}: {empty_text}"
             );
         }
 
         let failed_text = super::prune_preview_text(None);
+        assert!(
+            !failed_text.is_empty(),
+            "(b) None summary text must be non-empty in {locale}"
+        );
         if locale == "en_US.UTF-8" {
             assert_eq!(
                 failed_text,
                 "The preview could not read the repository. It may be unreachable or locked."
             );
-        } else if locale == "ki18n:de" {
+        } else if locale == "ki18n:de" || locale == "ki18n:de_CH" {
             assert!(
-                !failed_text.is_empty()
-                    && failed_text
-                        != "The preview could not read the repository. It may be unreachable or locked.",
+                failed_text
+                    != "The preview could not read the repository. It may be unreachable or locked."
+                    && (locale != "ki18n:de_CH" || !failed_text.contains('ß')),
                 "(b) None summary must be localized in {locale}: {failed_text}"
             );
         }

@@ -81,8 +81,14 @@ function buildValidOnlineSite(root: string): void {
     ["de/docs", "/kestic/de/"],
     ["de-ch/docs", "/kestic/de-ch/"],
   ] as const) {
-    writeFileSync(join(root, dir, "index.html"), `<a href="${homeHref}">kestic</a>`);
-    writeFileSync(join(root, dir, "faq", "index.html"), `<a href="${homeHref}">kestic</a>`);
+    writeFileSync(
+      join(root, dir, "index.html"),
+      `<a href="${homeHref}">kestic</a><article><p>Inhalt</p></article>`,
+    );
+    writeFileSync(
+      join(root, dir, "faq", "index.html"),
+      `<a href="${homeHref}">kestic</a><article><p>FAQ</p></article>`,
+    );
   }
 }
 
@@ -186,6 +192,21 @@ test("AC-M9-217-1 / AC-M9-217-3 / AC-M9-217-4: verifyOnlineSiteOutput validates 
       }).replace("</body>", "<p>Größe</p></body>"),
     );
     assert.throws(() => verifyOnlineSiteOutput(temp), /still contains ß/);
+
+    // Leaked ß or unrewritten /de/docs/ link inside de-ch/docs article fails AC-M9-389-2.
+    buildValidOnlineSite(temp);
+    writeFileSync(
+      join(temp, "de-ch", "docs", "index.html"),
+      `<a href="/kestic/de-ch/">kestic</a><article><p>Größe</p></article>`,
+    );
+    assert.throws(() => verifyOnlineSiteOutput(temp), /still contains ß/);
+
+    buildValidOnlineSite(temp);
+    writeFileSync(
+      join(temp, "de-ch", "docs", "index.html"),
+      `<a href="/kestic/de-ch/">kestic</a><article><a href="/kestic/de/docs/faq/">FAQ</a></article>`,
+    );
+    assert.throws(() => verifyOnlineSiteOutput(temp), /links to \/kestic\/de\/docs\//);
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }
