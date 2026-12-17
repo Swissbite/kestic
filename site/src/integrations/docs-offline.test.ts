@@ -9,6 +9,25 @@ import test from "node:test";
 import { pathToFileURL } from "node:url";
 import docsOffline, { REQUIRED_OFFLINE_PAGES, verifyOfflineHtmlDir } from "./docs-offline.ts";
 
+function baselineOfflineHtml(lang: "en" | "de", homeHref: string, switchHref: string): string {
+  return `<!doctype html>
+<html lang="${lang}">
+<head>
+  <meta charset="utf-8" />
+  <title>Test</title>
+  <script>document.documentElement.classList.add("js");</script>
+  <style>html:not(.js) .theme-toggle{display:none}@media (prefers-reduced-motion: no-preference){@view-transition{navigation:auto}}</style>
+</head>
+<body>
+  <a href="${homeHref}">Home</a>
+  <a href="${switchHref}">Switch</a>
+  <button class="theme-toggle" data-theme-toggle>Theme</button>
+  <main id="main"><h2 id="overview">Overview</h2><a href="#overview">Self</a></main>
+  <script>console.log("ok");</script>
+</body>
+</html>`;
+}
+
 function withTempOfflineSite(
   fn: (dir: string) => void,
   customize?: (dir: string) => void,
@@ -25,16 +44,7 @@ function withTempOfflineSite(
       const switchHref = isDe
         ? `${rootPrefix}${localRel}`
         : `${rootPrefix}de/${localRel}`;
-      const html = `<!doctype html>
-<html lang="${isDe ? "de" : "en"}">
-<head><meta charset="utf-8" /><title>Test</title><style>body{}</style></head>
-<body>
-  <a href="${rootPrefix}index.html">Home</a>
-  <a href="${switchHref}">Switch</a>
-  <main id="main"><h2 id="overview">Overview</h2><a href="#overview">Self</a></main>
-  <script>console.log("ok");</script>
-</body>
-</html>`;
+      const html = baselineOfflineHtml(isDe ? "de" : "en", `${rootPrefix}index.html`, switchHref);
       fs.writeFileSync(full, html, "utf8");
     }
     customize?.(dir);
@@ -181,8 +191,9 @@ test("verifyOfflineHtmlDir strips script/style closing tags with trailing whites
     (dir) => {
       const html = `<!doctype html>
 <html lang="en">
-<head><meta charset="utf-8" /><title>İstanbul — Test</title><style data-gt=">">/* İ <a href="/kestic/ignored"> */</style ></head>
+<head><meta charset="utf-8" /><title>İstanbul — Test</title><script>document.documentElement.classList.add("js");</script><style data-gt=">">/* İ <a href="/kestic/ignored"> */html:not(.js) .theme-toggle{display:none}@media (prefers-reduced-motion: no-preference){@view-transition{navigation:auto}}</style ></head>
 <body>
+  <button class="theme-toggle" data-theme-toggle>Theme</button>
   <main id="main"><h2 id="overview">Overview</h2><a href="#overview">Self</a></main>
   <script data-gt=">">const s = "<a href=dead.html>";</script >
 </body>
@@ -306,7 +317,7 @@ test("AC-M9-217-1 (d): docsOffline integration flattens en+de handbook without s
       const sourceRel = rel.startsWith("de/") ? `de/docs/${rel.slice(3)}` : `docs/${rel}`;
       const full = path.join(outDir, sourceRel);
       fs.mkdirSync(path.dirname(full), { recursive: true });
-      fs.writeFileSync(full, "<!doctype html><html><body><main id=\"main\"></main></body></html>", "utf8");
+      fs.writeFileSync(full, baselineOfflineHtml(rel.startsWith("de/") ? "de" : "en", "index.html", "index.html"), "utf8");
     }
     // Simulate showcase index.html emitted before docsOffline flattens dist-offline/.
     fs.writeFileSync(path.join(outDir, "index.html"), "<html>showcase stub</html>", "utf8");
@@ -327,7 +338,7 @@ test("AC-M9-217-1 (d): docsOffline integration flattens en+de handbook without s
       const sourceRel = rel.startsWith("de/") ? `de/docs/${rel.slice(3)}` : `docs/${rel}`;
       const full = path.join(outDir, sourceRel);
       fs.mkdirSync(path.dirname(full), { recursive: true });
-      fs.writeFileSync(full, "<!doctype html><html><body><main id=\"main\"></main></body></html>", "utf8");
+      fs.writeFileSync(full, baselineOfflineHtml(rel.startsWith("de/") ? "de" : "en", "index.html", "index.html"), "utf8");
     }
     fs.mkdirSync(path.join(outDir, "de-ch"), { recursive: true });
     assert.throws(
@@ -341,4 +352,94 @@ test("AC-M9-217-1 (d): docsOffline integration flattens en+de handbook without s
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("verifyOfflineHtmlDir enforces pre-paint js marker, no hidden on theme toggle, html:not(.js) CSS, and view-transition", () => {
+  withTempOfflineSite(
+    (dir) => {
+      assert.throws(() => verifyOfflineHtmlDir(dir), /missing pre-paint classList\.add\("js"\)/);
+    },
+    (dir) => {
+      const target = path.join(dir, "faq/index.html");
+      fs.writeFileSync(
+        target,
+        fs.readFileSync(target, "utf8").replace('document.documentElement.classList.add("js");', ""),
+        "utf8",
+      );
+    },
+  );
+
+  withTempOfflineSite(
+    (dir) => {
+      assert.throws(() => verifyOfflineHtmlDir(dir), /must not carry the hidden attribute/);
+    },
+    (dir) => {
+      const target = path.join(dir, "de/faq/index.html");
+      fs.writeFileSync(
+        target,
+        fs.readFileSync(target, "utf8").replace("data-theme-toggle", "data-theme-toggle hidden"),
+        "utf8",
+      );
+    },
+  );
+
+  withTempOfflineSite(
+    (dir) => {
+      assert.throws(() => verifyOfflineHtmlDir(dir), /missing unscoped html:not\(\.js\) \.theme-toggle/);
+    },
+    (dir) => {
+      const target = path.join(dir, "index.html");
+      fs.writeFileSync(
+        target,
+        fs.readFileSync(target, "utf8").replace("html:not(.js) .theme-toggle{display:none}", ""),
+        "utf8",
+      );
+    },
+  );
+
+  withTempOfflineSite(
+    (dir) => {
+      assert.throws(() => verifyOfflineHtmlDir(dir), /missing pre-paint classList\.add\("js"\)/);
+    },
+    (dir) => {
+      const target = path.join(dir, "faq/index.html");
+      fs.writeFileSync(
+        target,
+        fs
+          .readFileSync(target, "utf8")
+          .replace('<script>document.documentElement.classList.add("js");</script>', '<script nomodule>document.documentElement.classList.add("js");</script>'),
+        "utf8",
+      );
+    },
+  );
+
+  withTempOfflineSite(
+    (dir) => {
+      assert.throws(() => verifyOfflineHtmlDir(dir), /missing @view-transition/);
+    },
+    (dir) => {
+      const target = path.join(dir, "index.html");
+      fs.writeFileSync(
+        target,
+        fs
+          .readFileSync(target, "utf8")
+          .replace("@media (prefers-reduced-motion: no-preference){@view-transition{navigation:auto}}", ""),
+        "utf8",
+      );
+    },
+  );
+
+  withTempOfflineSite(
+    (dir) => {
+      assert.throws(() => verifyOfflineHtmlDir(dir), /must not carry a static js class/);
+    },
+    (dir) => {
+      const target = path.join(dir, "index.html");
+      fs.writeFileSync(
+        target,
+        fs.readFileSync(target, "utf8").replace('<html lang="en">', '<html lang="en" class="js">'),
+        "utf8",
+      );
+    },
+  );
 });

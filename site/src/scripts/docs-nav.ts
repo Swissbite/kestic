@@ -111,7 +111,6 @@
         button.title = action;
       };
       render();
-      button.hidden = false;
       button.addEventListener("click", () => {
         current = order[(order.indexOf(current) + 1) % order.length] ?? "auto";
         applyTheme(current);
