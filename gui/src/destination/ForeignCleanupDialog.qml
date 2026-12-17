@@ -342,16 +342,38 @@ Kirigami.Dialog {
                         checked: modelData.kind === "foreign"
                             ? dialog.selectedForeignIds.indexOf(modelData.itemId) >= 0
                             : dialog.selectedOrphanedIds.indexOf(modelData.itemId) >= 0
-                        text: modelData.label
-                        Accessible.name: text
+                        Accessible.name: modelData.label
+                        Controls.ToolTip {
+                            id: cleanupTip
+                            visible: (cleanupDelegate.hovered || cleanupDelegate.visualFocus) && cleanupLabel.truncated
+                            text: modelData.label
+                            contentItem: Item {
+                                implicitWidth: cleanupTipLabel.width
+                                implicitHeight: cleanupTipLabel.implicitHeight
+                                TextMetrics {
+                                    id: cleanupTipMetrics
+                                    font: Kirigami.Theme.defaultFont
+                                    text: cleanupTip.text
+                                }
+                                Controls.Label {
+                                    id: cleanupTipLabel
+                                    width: Math.min(Kirigami.Units.gridUnit * 14, Math.ceil(Math.max(cleanupTipMetrics.advanceWidth, cleanupTipMetrics.boundingRect.width)))
+                                    text: cleanupTip.text
+                                    textFormat: Text.PlainText
+                                    wrapMode: Text.Wrap
+                                    Kirigami.Theme.colorSet: cleanupTip.Kirigami.Theme.colorSet
+                                    color: Kirigami.Theme.textColor
+                                }
+                            }
+                        }
                         contentItem: Controls.Label {
+                            id: cleanupLabel
+                            readonly property bool shownSelected: (cleanupDelegate.pressed && !cleanupDelegate.checked) || cleanupDelegate.highlighted
                             text: modelData.label
                             textFormat: Text.PlainText
                             elide: Text.ElideRight
                             verticalAlignment: Text.AlignVCenter
-                            color: ((cleanupDelegate.pressed && !cleanupDelegate.checked) || cleanupDelegate.highlighted)
-                                ? Kirigami.Theme.highlightedTextColor
-                                : Kirigami.Theme.textColor
+                            color: shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                         }
                         onToggled: {
                             if (modelData.kind === "foreign") {
