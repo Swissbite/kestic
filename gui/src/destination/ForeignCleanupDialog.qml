@@ -342,7 +342,9 @@ Kirigami.Dialog {
                         checked: modelData.kind === "foreign"
                             ? dialog.selectedForeignIds.indexOf(modelData.itemId) >= 0
                             : dialog.selectedOrphanedIds.indexOf(modelData.itemId) >= 0
-                        Accessible.name: modelData.label
+                        text: modelData.label
+                        Accessible.name: text
+                        Controls.ToolTip.visible: false
                         Controls.ToolTip {
                             id: cleanupTip
                             visible: (cleanupDelegate.hovered || cleanupDelegate.visualFocus) && cleanupLabel.truncated
