@@ -1,6 +1,6 @@
 ---
 title: Erstes Backup anlegen
-description: Schritt-für-Schritt-Anleitung zum Einrichten von restic, zum Anlegen Ihres ersten verschlüsselten Backups, zum Sichern des Wiederherstellungs-Kits und zur Prüfung des Laufs.
+description: Schritt-für-Schritt-Anleitung zum Bereitstellen von restic, zum Anlegen Ihres ersten verschlüsselten Backups, zum Sichern des Wiederherstellungs-Kits und zur Prüfung des Laufs.
 section: guides
 order: 20
 ---
@@ -24,7 +24,7 @@ Wenn Sie bereit sind, klicken Sie auf der Startseite auf **Erstes Backup anlegen
 
 ## 2. Ziel-Art wählen
 
-Legen Sie fest, wo Ihre verschlüsselten Backups gespeichert werden – **Externes Laufwerk / USB** ist der einfachste Einstieg, daneben stehen **Ordner / anderer Datenträger**, **NAS / Server per SSH**, **REST-Server**, **Cloud-Speicher** und **Cloud-Dienste über rclone** zur Wahl. Konkrete Einrichtungsbeispiele für jede Art finden Sie unter [Ziele](./destinations.md).
+Legen Sie fest, wo Ihre verschlüsselten Backups gespeichert werden – **Externes Laufwerk / USB** ist der einfachste Einstieg, daneben stehen **Ordner / anderer Datenträger**, **NAS / Server per SSH**, **REST-Server**, **Cloud-Speicher** und **Cloud-Dienste über rclone** zur Wahl. Konkrete Beispiele zum Anlegen für jede Art finden Sie unter [Ziele](./destinations.md).
 
 ## 3. Ziel-Details eingeben und Verbindung testen
 

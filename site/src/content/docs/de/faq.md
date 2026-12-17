@@ -56,7 +56,7 @@ Kestic stützt sich auf verlässliche Fehlerberichte und maschinenlesbare Status
 
 Nein. Kestic erfasst **keine** Telemetrie, Nutzungsstatistiken oder automatischen Absturzberichte.
 
-Kestic baut nur dann Netzwerkverbindungen auf, wenn Sie sie ausdrücklich einrichten oder anstoßen:
+Kestic baut nur dann Netzwerkverbindungen auf, wenn Sie sie ausdrücklich anlegen oder anstoßen:
 
 - **Ihre angelegten Ziele:** Backups, Wiederherstellungen, Snapshot-Abfragen, Verbindungstests und Wartung kommunizieren direkt mit den von Ihnen konfigurierten entfernten Zielen (sofern vorhanden).
 - **GitHub (nur auf ausdrückliche Aktion):** Kestic kontaktiert GitHub nur, wenn Sie ausdrücklich ein von Kestic verwaltetes `restic`-Release herunterladen oder aktualisieren oder wenn Sie den Online-Handbuch-Fallback öffnen, falls das Offline-Handbuch nicht installiert ist.

@@ -11,7 +11,7 @@ order: 24
 
 ## Standardmäßige Ausschluss-Regeln
 
-Wenn Sie ein neues Backup anlegen, startet Kestic mit sinnvollen Voreinstellungen, sodass Sie nicht alles von Grund auf einrichten müssen:
+Wenn Sie ein neues Backup anlegen, startet Kestic mit sinnvollen Voreinstellungen, sodass Sie nicht alles von Grund auf festlegen müssen:
 
 - **Programm-Caches (`$HOME/.cache`)** – vorübergehende Dateien von Programmen und Webbrowsern in Ihrem persönlichen Ordner (`$HOME` steht für Ihren persönlichen Ordner).
 - **Ihr Ordner Downloads** (automatisch aus Ihren Desktop-Einstellungen ermittelt, üblicherweise `Downloads` in Ihrem persönlichen Ordner).
@@ -20,7 +20,7 @@ Wenn Sie ein neues Backup anlegen, startet Kestic mit sinnvollen Voreinstellunge
 - **Nur dieses Dateisystem (`--one-file-system`)** – verhindert, dass ein Backup in andere Laufwerke, Netzwerkfreigaben oder virtuelle Systemordner unterhalb Ihres Quellordners hineinläuft.
 - **Eigenes lokales Repository (automatisch)** – liegt ein lokales Ziel-Repository innerhalb einer Backup-Quelle, schließt Kestic es automatisch als Letztes aus, sodass sich ein Backup niemals selbst sichert.
 
-> **Hinweis zu Downloads:** Ihr Ordner **Downloads** wird standardmäßig übersprungen. Wenn Sie dort wichtige Rechnungen, Dokumente oder Fotos aufbewahren, entfernen Sie ihn bei der Einrichtung oder später jederzeit unter **Backup → Ausschluss-Regeln** aus **Diese Ordner ausschließen**.
+> **Hinweis zu Downloads:** Ihr Ordner **Downloads** wird standardmäßig übersprungen. Wenn Sie dort wichtige Rechnungen, Dokumente oder Fotos aufbewahren, entfernen Sie ihn beim Anlegen oder später jederzeit unter **Backup → Ausschluss-Regeln** aus **Diese Ordner ausschließen**.
 
 Sie können jede der benutzerkonfigurierbaren Voreinstellungen jederzeit unter **Backup → Ausschluss-Regeln** entfernen oder anpassen.
 

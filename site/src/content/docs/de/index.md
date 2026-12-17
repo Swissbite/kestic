@@ -26,7 +26,7 @@ Dieses Handbuch gliedert sich in vier Bereiche – **Erklärung**, **Anleitungen
 - [Erstes Backup anlegen](./guides/first-backup.md): Von der Installation bis zum ersten verschlüsselten Backup, dem Wiederherstellungs-Kit und automatischen Aktualisierungen.
 - [Dateien wiederherstellen](./guides/restore-files.md): Snapshots durchsuchen oder durchstöbern, Versionen vergleichen, Überschreibungen vorab prüfen und Dateien sicher zurückholen.
 - [Auf neuen Computer umziehen & Wiederherstellungs-Kit](./guides/new-computer.md): Ein Wiederherstellungs-Kit sichern (auch auf einen USB-Stick), das Backup-Passwort ändern, Backups auf einem neuen Rechner übernehmen oder direkt mit `restic` wiederherstellen.
-- [Ziele](./guides/destinations.md): Konkrete Einrichtungsbeispiele für externe Laufwerke, lokale Ordner, Heim- oder Server-Ziele (SFTP und REST) sowie Cloud-Speicher (S3 und weitere von restic unterstützte Dienste).
+- [Ziele](./guides/destinations.md): Konkrete Beispiele zum Anlegen für externe Laufwerke, lokale Ordner, Heim- oder Server-Ziele (SFTP und REST) sowie Cloud-Speicher (S3 und weitere von restic unterstützte Dienste).
 - [Ausschluss-Regeln](./guides/exclude-rules.md): Was Kestic standardmäßig überspringt, eingebaute Vorlagen und optionale eigene Muster (inklusive `!`-Ausnahmen) für erfahrene Nutzer.
 - [Zeitplan und Aufbewahrung](./guides/schedule-and-retention.md): Automatische Zeitpläne, Pausieren, Laufbedingungen (Netzstrom oder WLAN), wie lange alte Snapshots aufbewahrt werden (Aufbewahrung), regelmäßige Wartung und Auswertung des Verlaufs.
 - [Snapshots löschen](./guides/delete-snapshots.md): Bestimmte Snapshots endgültig löschen und Speicherplatz freigeben, ohne Ihre übrigen Backups zu gefährden.

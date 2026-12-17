@@ -117,6 +117,8 @@ function rewriteAnchorTagHref(tag: string, cleanBase: string): string {
 
 const PRESERVED_INLINE_RAW_TAGS = new Set(["code", "pre"]);
 const INLINE_RAW_MARKER_RE = /^<(\/?)(code|pre)(?=[\s/>]|$)/i;
+const TAG_START_RE = /<(\/)?([A-Za-z][A-Za-z0-9:-]*)(?=[\s/>]|$)/y;
+const DECL_START_RE = /<![A-Za-z]/y;
 
 function isTagNameBoundary(ch: string | undefined): boolean {
   return ch === undefined || ch === ">" || ch === "/" || /\s/.test(ch);
@@ -189,10 +191,37 @@ export function toSwissGermanDocsHtml(html: string, base: string): string {
     }
 
     if (html.startsWith("<!--", lt)) {
-      const commentEnd = html.indexOf("-->", lt + 4);
-      const end = commentEnd === -1 ? html.length : commentEnd + 3;
+      let end: number;
+      if (html.startsWith("<!-->", lt)) {
+        end = lt + 5;
+      } else if (html.startsWith("<!--->", lt)) {
+        end = lt + 6;
+      } else {
+        const commentEnd = html.indexOf("-->", lt + 4);
+        end = commentEnd === -1 ? html.length : commentEnd + 3;
+      }
       out += html.slice(lt, end);
       cursor = end;
+      continue;
+    }
+
+    DECL_START_RE.lastIndex = lt;
+    if (DECL_START_RE.test(html)) {
+      const closeGt = findTagClose(html, lt + 2);
+      if (closeGt === -1) {
+        out += html.slice(lt);
+        break;
+      }
+      out += html.slice(lt, closeGt + 1);
+      cursor = closeGt + 1;
+      continue;
+    }
+
+    TAG_START_RE.lastIndex = lt;
+    const tagMatch = TAG_START_RE.exec(html);
+    if (tagMatch === null) {
+      out += "<";
+      cursor = lt + 1;
       continue;
     }
 
@@ -203,25 +232,22 @@ export function toSwissGermanDocsHtml(html: string, base: string): string {
     }
 
     const rawTag = html.slice(lt, closeGt + 1);
-    const tagMatch = /^<(\/)?([A-Za-z][A-Za-z0-9:-]*)(?=[\s/>]|$)/.exec(rawTag);
-    if (tagMatch !== null) {
-      const isClosing = tagMatch[1] === "/";
-      const tagName = (tagMatch[2] ?? "").toLowerCase();
-      const isSelfClosing = !isClosing && /\/\s*>$/.test(rawTag);
-      if (!isClosing && !isSelfClosing && (tagName === "script" || tagName === "style")) {
-        const end = findRawClosingTagEnd(html, lowerHtml, closeGt + 1, tagName);
-        out += html.slice(lt, end);
-        cursor = end;
-        continue;
-      }
-      if (PRESERVED_INLINE_RAW_TAGS.has(tagName) && !isClosing && !isSelfClosing) {
-        rawStack.push(tagName);
-      }
-      if (!isClosing && tagName === "a") {
-        out += rewriteAnchorTagHref(rawTag, cleanBase);
-        cursor = closeGt + 1;
-        continue;
-      }
+    const isClosing = tagMatch[1] === "/";
+    const tagName = (tagMatch[2] ?? "").toLowerCase();
+    const isSelfClosing = !isClosing && /\/\s*>$/.test(rawTag);
+    if (!isClosing && !isSelfClosing && (tagName === "script" || tagName === "style")) {
+      const end = findRawClosingTagEnd(html, lowerHtml, closeGt + 1, tagName);
+      out += html.slice(lt, end);
+      cursor = end;
+      continue;
+    }
+    if (PRESERVED_INLINE_RAW_TAGS.has(tagName) && !isClosing && !isSelfClosing) {
+      rawStack.push(tagName);
+    }
+    if (!isClosing && tagName === "a") {
+      out += rewriteAnchorTagHref(rawTag, cleanBase);
+      cursor = closeGt + 1;
+      continue;
     }
 
     out += rawTag;

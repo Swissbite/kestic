@@ -87,11 +87,11 @@ Unter **Cloud-Speicher** (**Backblaze B2**, **Azure**, **Google Cloud**, **Swift
 | **Azure Blob Storage** | `azure:backups:/laptop` | `AZURE_ACCOUNT_NAME`, `AZURE_ACCOUNT_KEY` (geheim) oder `AZURE_ACCOUNT_SAS` (geheim) |
 | **Google Cloud Storage** | `gs:my-bucket:/laptop` | `GOOGLE_PROJECT_ID`, `GOOGLE_APPLICATION_CREDENTIALS` |
 | **OpenStack Swift** | `swift:backups:/laptop` | `OS_AUTH_URL`, `OS_USERNAME`, `OS_PASSWORD` (geheim), … |
-| **rclone** | `gdrive:Backups/laptop` *(Kestic ergänzt `rclone:` automatisch)* | Erfordert ein auf dem System installiertes `rclone` und eine über `rclone config` eingerichtete Gegenstelle |
+| **rclone** | `gdrive:Backups/laptop` *(Kestic ergänzt `rclone:` automatisch)* | Erfordert ein auf dem System installiertes `rclone` und ein im Terminal mit `rclone config` angelegtes Remote |
 
 Markieren Sie Zugangsdaten-Variablen als **geheim**, damit Kestic deren Werte ausschließlich in KWallet / Secret Service hält und niemals in `config.toml` schreibt. Vor dem Start von restic leert Kestic geerbte Backend-Variablen aus Ihrer Shell-Umgebung, sodass Backups nie versehentlich auf ein fremdes Cloud-Konto schreiben.
 
-Alle backend-spezifischen Variablen und URL-Formate finden Sie in der [offiziellen restic-Anleitung zur Repository-Einrichtung](https://restic.readthedocs.io/en/stable/030_preparing_a_new_repo.html).
+Alle backend-spezifischen Variablen und URL-Formate finden Sie in der [offiziellen restic-Anleitung zum Anlegen eines Repositories](https://restic.readthedocs.io/en/stable/030_preparing_a_new_repo.html).
 
 ## Bestehendes, nicht von Kestic angelegtes Repository verbinden
 

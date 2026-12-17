@@ -45,7 +45,7 @@ Stellen Sie sich das **Wiederherstellungs-Kit** wie einen Ersatz-Hausschlüssel 
 
 <h2 id="metadata-snapshots">Metadaten-Snapshots</h2>
 
-Zu jedem Backup legt Kestic einen winzigen Einstellungs-Snapshot (**Metadaten-Snapshot**) ab, der den Namen Ihres Backups, Quellordner, Ausschluss-Regeln, Zeitplan und Aufbewahrungseinstellungen enthält – jedoch keine Passwörter oder Anmeldedaten. Wenn Sie Ihr Repository auf einem neuen Computer wieder verbinden, liest Kestic diese Metadaten-Snapshots ein, sodass Sie Ihre Backups mit wenigen Klicks übernehmen können, statt alles neu einzurichten.
+Zu jedem Backup legt Kestic einen winzigen Einstellungs-Snapshot (**Metadaten-Snapshot**) ab, der den Namen Ihres Backups, Quellordner, Ausschluss-Regeln, Zeitplan und Aufbewahrungseinstellungen enthält – jedoch keine Passwörter oder Anmeldedaten. Wenn Sie Ihr Repository auf einem neuen Computer wieder verbinden, liest Kestic diese Metadaten-Snapshots ein, sodass Sie Ihre Backups mit wenigen Klicks übernehmen können, statt alles neu anzulegen.
 
 ## Hintergrunddienst
 

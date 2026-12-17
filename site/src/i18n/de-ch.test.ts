@@ -56,6 +56,26 @@ test("toSwissGermanDocsHtml preserves script and style blocks containing < chara
     toSwissGermanDocsHtml("<p>Bis zu <span>25&nbsp;%</span> sparen</p>", "/kestic"),
     "<p>Bis zu <span>25%</span> sparen</p>",
   );
+  assert.equal(
+    toSwissGermanDocsHtml("<div>a < b und <code>ß</code> schließen (25 %)</div>", "/kestic"),
+    "<div>a < b und <code>ß</code> schliessen (25%)</div>",
+  );
+  assert.equal(
+    toSwissGermanDocsHtml("<div>a < b und Größe schließen (25 %)</div>", "/kestic"),
+    "<div>a < b und Grösse schliessen (25%)</div>",
+  );
+  assert.equal(
+    toSwissGermanDocsHtml("<!--><p>Größe schließen (25 %)</p>", "/kestic"),
+    "<!--><p>Grösse schliessen (25%)</p>",
+  );
+  assert.equal(
+    toSwissGermanDocsHtml("<!---><p>Größe schließen (25 %)</p>", "/kestic"),
+    "<!---><p>Grösse schliessen (25%)</p>",
+  );
+  assert.equal(
+    toSwissGermanDocsHtml("<!DOCTYPE html><p>Größe schließen (25 %)</p>", "/kestic"),
+    "<!DOCTYPE html><p>Grösse schliessen (25%)</p>",
+  );
 });
 
 test("collectDocOutline preserves inline code in de-ch H2 TOC entries", () => {
@@ -71,6 +91,8 @@ test("collectDocOutline preserves inline code in de-ch H2 TOC entries", () => {
   assert.equal(outline.h2Headings[1]?.text, "Wert ß prüfen");
   assert.equal(outline.h2Headings[2]?.id, "custom");
   assert.equal(outline.h2Headings[2]?.text, "Wert a ß „x“ 10 % prüfen");
+  const nbspOutline = collectDocOutline("## Bis zu 25&nbsp;% schließen", toSwissGermanText);
+  assert.equal(nbspOutline.h2Headings[0]?.text, "Bis zu 25% schliessen");
 });
 
 test("docs-chrome derives de-ch labels from de and resolves German doc IDs", () => {

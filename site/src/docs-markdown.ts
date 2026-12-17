@@ -54,6 +54,7 @@ function decodeHtmlEntities(text: string): string {
     .replaceAll("&quot;", '"')
     .replaceAll("&#39;", "'")
     .replaceAll("&apos;", "'")
+    .replaceAll("&nbsp;", "\u00a0")
     .replaceAll("&amp;", "&");
 }
 
