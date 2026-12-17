@@ -180,6 +180,13 @@ class MockElement {
     if (sel === ".lang-switcher") {
       return this.attrs.get("class")?.split(" ").includes("lang-switcher") ?? false;
     }
+    if (sel === ".lang-switcher a[data-lang-choice]") {
+      return (
+        this.tagName === "A" &&
+        "langChoice" in this.dataset &&
+        this.closest(".lang-switcher") !== null
+      );
+    }
     if (sel === ".topbar .lang-switcher a[href]") {
       return (
         this.tagName === "A" &&
@@ -1236,4 +1243,85 @@ test("docs-nav uses localized theme toggle dataset labels when present", () => {
   toggleBtn.dispatch("click", {});
   assert.equal(toggleLabel.textContent, "Hell");
   assert.equal(toggleBtn.getAttribute("aria-label"), "Design: Hell. Zu dunklem Design wechseln");
+});
+
+// AC-M9-217-4 (b): online language switcher writes kestic-lang; offline file:// leaves storage untouched.
+test("AC-M9-217-4 (b): docs-nav persists kestic-lang on online language switcher click and not offline", () => {
+  const runCase = (protocol: "https:" | "file:") => {
+    const dom = buildPageDom({
+      activeIdx: 0,
+      links: ["index.html"],
+      headings: ["intro"],
+      langHrefs: ["/kestic/docs/", "/kestic/de/docs/", "/kestic/de-ch/docs/"],
+    });
+    const codes = ["en", "de", "de-ch"] as const;
+    for (let i = 0; i < dom.langLinks.length; i += 1) {
+      const code = codes[i];
+      if (code !== undefined && dom.langLinks[i] !== undefined) {
+        dom.langLinks[i]!.dataset["langChoice"] = code;
+      }
+    }
+    const stored = new Map<string, string>();
+    const docListeners = new Map<string, Array<(e: unknown) => void>>();
+    vm.runInNewContext(compileDocsNavScript(), {
+      URL,
+      Promise,
+      Map,
+      Set,
+      Number,
+      String,
+      Element: MockElement,
+      document: {
+        documentElement: dom.html,
+        readyState: "complete",
+        title: "Kestic Handbook",
+        querySelector: (s: string) => dom.html.querySelector(s),
+        querySelectorAll: (s: string) => dom.html.querySelectorAll(s),
+        getElementById: (id: string) => dom.html.getElementById(id),
+        addEventListener: (t: string, fn: (e: unknown) => void) => {
+          const list = docListeners.get(t) ?? [];
+          list.push(fn);
+          docListeners.set(t, list);
+        },
+      },
+      window: {
+        location: {
+          protocol,
+          origin: protocol === "https:" ? "https://swissbite.github.io" : "null",
+          href: protocol === "https:" ? "https://swissbite.github.io/kestic/docs/" : "file:///tmp/index.html",
+          pathname: "/kestic/docs/",
+          hash: "",
+          search: "",
+        },
+        localStorage: {
+          getItem: (k: string) => stored.get(k) ?? null,
+          setItem: (k: string, v: string) => {
+            stored.set(k, v);
+          },
+          removeItem: (k: string) => {
+            stored.delete(k);
+          },
+        },
+        history: { state: null, pushState: () => {}, replaceState: () => {} },
+        scrollY: 0,
+        innerHeight: 800,
+        matchMedia: () => ({ matches: false }),
+        requestAnimationFrame: (cb: () => void) => cb(),
+        setTimeout,
+        clearTimeout,
+        scrollTo: () => {},
+        addEventListener: () => {},
+      },
+    });
+
+    const chLink = dom.langLinks[2];
+    assert.ok(chLink !== undefined);
+    for (const fn of docListeners.get("click") ?? []) {
+      fn({ button: 0, target: chLink, preventDefault() {} });
+    }
+    return stored.get("kestic-lang");
+  };
+
+  assert.equal(runCase("https:"), "de-ch");
+  assert.equal(runCase("file:"), undefined);
 });

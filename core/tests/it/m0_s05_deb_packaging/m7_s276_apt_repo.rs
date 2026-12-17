@@ -2062,8 +2062,9 @@ assert not bad, f"non-stdlib imports: {sorted(set(bad))}"
     );
 }
 
-/// AC-M7-276-6: (a) Zero in-app update-check / APT URL references in `{core,daemon,gui}/src/`;
-/// (b) `site/src/pages/index.astro` documents the signed APT repository.
+/// AC-M7-276-6 & AC-M9-217-5 (b): (a) Zero in-app update-check / APT URL references in
+/// `{core,daemon,gui}/src/`; (b) `site/src/components/ShowcasePage.astro` documents the signed
+/// APT repository.
 #[test]
 fn ac_m7_276_6_no_in_app_update_check_and_site_documents_apt() {
     let root = workspace_root();
@@ -2091,14 +2092,14 @@ fn ac_m7_276_6_no_in_app_update_check_and_site_documents_apt() {
     }
 
     // (b) Showcase site documents the signed APT source
-    let index =
-        fs::read_to_string(root.join("site/src/pages/index.astro")).expect("read index.astro");
+    let showcase = fs::read_to_string(root.join("site/src/components/ShowcasePage.astro"))
+        .expect("read ShowcasePage.astro");
     assert!(
-        index.contains(APT_REPO_URL),
-        "(b) site/src/pages/index.astro must document {APT_REPO_URL}"
+        showcase.contains(APT_REPO_URL),
+        "(b) site/src/components/ShowcasePage.astro must document {APT_REPO_URL}"
     );
     assert!(
-        index.contains("kestic-archive-keyring.gpg"),
-        "(b) site/src/pages/index.astro must mention kestic-archive-keyring.gpg"
+        showcase.contains("kestic-archive-keyring.gpg"),
+        "(b) site/src/components/ShowcasePage.astro must mention kestic-archive-keyring.gpg"
     );
 }

@@ -652,6 +652,18 @@
     };
 
     if (isHttpProtocol()) {
+      document.addEventListener("click", (event) => {
+        const target = event.target instanceof Element ? event.target : null;
+        const langLink = target?.closest<HTMLAnchorElement>(".lang-switcher a[data-lang-choice]") ?? null;
+        if (langLink === null) {
+          return;
+        }
+        const choice = langLink.dataset["langChoice"];
+        if (choice === "en" || choice === "de" || choice === "de-ch") {
+          safeLocalSet("kestic-lang", choice);
+        }
+      });
+
       const handlePrefetch = (event: Event): void => {
         const target = event.target instanceof Element ? event.target : null;
         const link = target?.closest<HTMLAnchorElement>("a[href]") ?? null;

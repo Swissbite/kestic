@@ -6,7 +6,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { REQUIRED_OFFLINE_PAGES, verifyOfflineHtmlDir } from "./docs-offline.ts";
+import { pathToFileURL } from "node:url";
+import docsOffline, { REQUIRED_OFFLINE_PAGES, verifyOfflineHtmlDir } from "./docs-offline.ts";
 
 function withTempOfflineSite(
   fn: (dir: string) => void,
@@ -226,4 +227,50 @@ test("verifyOfflineHtmlDir rejects module scripts and duplicate IDs", () => {
       );
     },
   );
+});
+
+// AC-M9-217-1 (d): offline handbook build drops showcase index.html and rejects de-ch output.
+test("AC-M9-217-1 (d): docsOffline integration flattens en+de handbook without showcase or de-ch pages", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "kestic-offline-int-"));
+  try {
+    const outDir = path.join(root, "dist-offline");
+    for (const rel of REQUIRED_OFFLINE_PAGES) {
+      const sourceRel = rel.startsWith("de/") ? `de/docs/${rel.slice(3)}` : `docs/${rel}`;
+      const full = path.join(outDir, sourceRel);
+      fs.mkdirSync(path.dirname(full), { recursive: true });
+      fs.writeFileSync(full, "<!doctype html><html><body><main id=\"main\"></main></body></html>", "utf8");
+    }
+    // Simulate showcase index.html emitted before docsOffline flattens dist-offline/.
+    fs.writeFileSync(path.join(outDir, "index.html"), "<html>showcase stub</html>", "utf8");
+
+    const hook = docsOffline().hooks["astro:build:done"];
+    assert.ok(hook !== undefined);
+    void hook({
+      dir: pathToFileURL(outDir),
+      logger: { info() {} },
+    } as unknown as Parameters<typeof hook>[0]);
+
+    const flattenedIndex = fs.readFileSync(path.join(outDir, "index.html"), "utf8");
+    assert.ok(!flattenedIndex.includes("showcase stub"));
+    assert.equal(fs.existsSync(path.join(outDir, "de-ch")), false);
+
+    // Presence of de-ch directory must fail the offline build.
+    for (const rel of REQUIRED_OFFLINE_PAGES) {
+      const sourceRel = rel.startsWith("de/") ? `de/docs/${rel.slice(3)}` : `docs/${rel}`;
+      const full = path.join(outDir, sourceRel);
+      fs.mkdirSync(path.dirname(full), { recursive: true });
+      fs.writeFileSync(full, "<!doctype html><html><body><main id=\"main\"></main></body></html>", "utf8");
+    }
+    fs.mkdirSync(path.join(outDir, "de-ch"), { recursive: true });
+    assert.throws(
+      () =>
+        hook({
+          dir: pathToFileURL(outDir),
+          logger: { info() {} },
+        } as unknown as Parameters<typeof hook>[0]),
+      /must not emit de-ch/,
+    );
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });

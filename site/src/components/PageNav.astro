@@ -15,9 +15,10 @@ export interface PageNavItem {
 
 interface Props {
   items: readonly PageNavItem[];
+  label: string;
 }
 
-const { items } = Astro.props;
+const { items, label } = Astro.props;
 const flat = items.flatMap((item) => [
   { id: item.id, label: item.label, parent: null as string | null },
   ...(item.children ?? []).map((child) => ({ id: child.id, label: child.label, parent: item.id })),
@@ -26,8 +27,8 @@ const first = items[0]?.label ?? "";
 ---
 
 <kestic-page-nav>
-  <nav class="column" aria-label="On this page">
-    <p class="title">On this page</p>
+  <nav class="column" aria-label={label}>
+    <p class="title">{label}</p>
     <ol>
       {
         items.map((item) => (
@@ -53,10 +54,10 @@ const first = items[0]?.label ?? "";
   </nav>
   <details class="bar">
     <summary>
-      <span class="title">On this page</span>
+      <span class="title">{label}</span>
       <span class="current" data-current>{first}</span>
     </summary>
-    <nav aria-label="On this page">
+    <nav aria-label={label}>
       <ol>
         {
           flat.map((item) => (

@@ -6,18 +6,35 @@
 // localStorage and applied before first paint by the inline script in
 // Base.astro. Without JavaScript the button stays hidden and the page follows
 // the system.
+
+import type { ThemeToggleTexts } from "../i18n/types.ts";
+
+interface Props {
+  labels: ThemeToggleTexts;
+}
+
+const { labels } = Astro.props;
 ---
 
 <button
   type="button"
   class="theme-toggle mono"
-  aria-label="Theme: auto. Switch to light theme"
-  title="Switch to light theme"
+  aria-label={`${labels.prefix}: ${labels.auto}. ${labels.toLight}`}
+  title={labels.toLight}
   hidden
   data-theme-toggle
+  data-theme-prefix={labels.prefix}
+  data-label-auto={labels.auto}
+  data-label-light={labels.light}
+  data-label-dark={labels.dark}
+  data-action-auto={labels.toLight}
+  data-action-light={labels.toDark}
+  data-action-dark={labels.toSystem}
 >
   <span class="dot" aria-hidden="true"></span>
-  <span aria-hidden="true">Theme: <span data-theme-label>auto</span></span>
+  <span aria-hidden="true">
+    {labels.prefix}: <span data-theme-label>{labels.auto}</span>
+  </span>
 </button>
 
 <script>
@@ -25,11 +42,6 @@
 
   const STORAGE_KEY = "kestic-theme";
   const order: readonly Theme[] = ["auto", "light", "dark"];
-  const nextAction: Record<Theme, string> = {
-    auto: "Switch to light theme",
-    light: "Switch to dark theme",
-    dark: "Switch to system theme",
-  };
 
   function stored(): Theme {
     try {
@@ -60,13 +72,26 @@
 
   for (const button of document.querySelectorAll<HTMLButtonElement>("[data-theme-toggle]")) {
     const label = button.querySelector<HTMLElement>("[data-theme-label]");
+    const prefix = button.dataset["themePrefix"] ?? "Theme";
+    const themeLabels: Record<Theme, string> = {
+      auto: button.dataset["labelAuto"] ?? "auto",
+      light: button.dataset["labelLight"] ?? "light",
+      dark: button.dataset["labelDark"] ?? "dark",
+    };
+    const nextAction: Record<Theme, string> = {
+      auto: button.dataset["actionAuto"] ?? "Switch to light theme",
+      light: button.dataset["actionLight"] ?? "Switch to dark theme",
+      dark: button.dataset["actionDark"] ?? "Switch to system theme",
+    };
+
     let current = stored();
     const render = (): void => {
+      const themeLabel = themeLabels[current];
       if (label !== null) {
-        label.textContent = current;
+        label.textContent = themeLabel;
       }
       const action = nextAction[current];
-      button.setAttribute("aria-label", `Theme: ${current}. ${action}`);
+      button.setAttribute("aria-label", `${prefix}: ${themeLabel}. ${action}`);
       button.title = action;
     };
     render();

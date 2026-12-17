@@ -90,6 +90,7 @@ fn ac_m6_29_4_timeline_example() {
                 "Documents",
                 |_| {},
             );
+            // AC-M9-217-2 (b): renders wide EN + DE light & dark retention timeline screenshots (`1180x740`).
             for (dark, lang) in [(false, "en"), (false, "de"), (true, "en"), (true, "de")] {
                 set_dark(root, dark);
                 let shot = if dark {

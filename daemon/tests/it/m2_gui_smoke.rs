@@ -285,49 +285,56 @@ fn m2_gui_smoke_retention_editor_preview_confirm_en_de_narrow() {
         );
     };
 
-    // 1. Wide / EN (light) — produces canonical `m2-retention-wide-en-command.png` (`site/src/screenshots.ts`)
-    {
-        let _daemon = fx.daemon("en");
-        ctx.run(
-            "m2-retention-editor-preview-confirm",
-            "wide",
-            "en",
-            "target/smoke-artifacts/m2-retention-wide-en.png",
-            &[],
-        );
+    // AC-M9-217-2 (b): renders wide EN + DE light & dark `m2-retention-*-command.png` (`1180x740`).
+    for (layout, lang, dark, persistent) in [
+        ("wide", "en", false, true),
+        ("wide", "de", false, true),
+        ("narrow", "de", false, false),
+        ("wide", "en", true, true),
+        ("wide", "de", true, true),
+    ] {
+        let label = format!("{}{layout}/{lang}", if dark { "dark " } else { "" });
+        save_config(&iso.config_path(), &initial_cfg).expect("reset config");
+        set_dark_theme(&iso.cfg, dark);
+        let prefix = if dark {
+            "m2-retention-dark"
+        } else {
+            "m2-retention"
+        };
+        let command_shot = format!("target/smoke-artifacts/{prefix}-{layout}-{lang}-command.png");
+        if persistent {
+            remove_smoke_png(&command_shot);
+            let _daemon = fx.daemon(lang);
+            let base_shot = format!("target/smoke-artifacts/{prefix}-{layout}-{lang}.png");
+            if dark {
+                ctx.run_with_env(
+                    "m2-retention-editor-preview-confirm",
+                    layout,
+                    lang,
+                    &base_shot,
+                    &[],
+                    &[DARK_ICON_THEME_ENV],
+                );
+            } else {
+                ctx.run(
+                    "m2-retention-editor-preview-confirm",
+                    layout,
+                    lang,
+                    &base_shot,
+                    &[],
+                );
+            }
+        } else {
+            let _daemon = fx.daemon(lang);
+            ctx.run_ephemeral("m2-retention-editor-preview-confirm", layout, lang, &[]);
+        }
+        set_dark_theme(&iso.cfg, false);
+        assert_retention_saved_and_intact(&label);
+        if persistent {
+            assert_smoke_png(&command_shot, (1180, 740));
+        }
     }
-    assert_retention_saved_and_intact("wide/en");
 
-    // 2. Reset config to RetentionPolicy::standard() and run Narrow / DE
-    save_config(&iso.config_path(), &initial_cfg).expect("reset config for narrow/de");
-    {
-        let _daemon = fx.daemon("de");
-        ctx.run_ephemeral("m2-retention-editor-preview-confirm", "narrow", "de", &[]);
-    }
-    assert_retention_saved_and_intact("narrow/de");
-
-    // 3. Reset config to RetentionPolicy::standard() and run Wide / EN (Breeze Dark) —
-    // produces canonical `m2-retention-dark-wide-en-command.png` (`site/src/screenshots.ts`)
-    save_config(&iso.config_path(), &initial_cfg).expect("reset config for dark wide/en");
-    remove_smoke_png("target/smoke-artifacts/m2-retention-dark-wide-en-command.png");
-    set_dark_theme(&iso.cfg, true);
-    {
-        let _daemon = fx.daemon("en");
-        ctx.run_with_env(
-            "m2-retention-editor-preview-confirm",
-            "wide",
-            "en",
-            "target/smoke-artifacts/m2-retention-dark-wide-en.png",
-            &[],
-            &[DARK_ICON_THEME_ENV],
-        );
-    }
-    set_dark_theme(&iso.cfg, false);
-    assert_retention_saved_and_intact("dark wide/en");
-    assert_smoke_png(
-        "target/smoke-artifacts/m2-retention-dark-wide-en-command.png",
-        (1180, 740),
-    );
     let sib_raw = std::fs::read_to_string(
         kestic_test_support::gui::workspace_root()
             .join("target/smoke-artifacts/m2-retention-dark-wide-en-command.json"),

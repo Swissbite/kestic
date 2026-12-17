@@ -1,0 +1,24 @@
+---
+// SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import ShowcasePage from "../../components/ShowcasePage.astro";
+
+export function getStaticPaths() {
+  if (process.env["KESTIC_DOCS_OFFLINE"] === "1") {
+    return [];
+  }
+  return [
+    { params: { locale: "de" }, props: { locale: "de" as const } },
+    { params: { locale: "de-ch" }, props: { locale: "de-ch" as const } },
+  ];
+}
+
+interface Props {
+  locale: "de" | "de-ch";
+}
+
+const { locale } = Astro.props;
+---
+
+<ShowcasePage locale={locale} />
