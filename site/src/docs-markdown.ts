@@ -572,7 +572,10 @@ function extractIdAttr(attrs: string): string {
   return "";
 }
 
-export function collectDocOutline(rawBody: string): DocOutline {
+export function collectDocOutline(
+  rawBody: string,
+  transformProse: (text: string) => string = (text) => text,
+): DocOutline {
   const normalized = rawBody.replaceAll("\r\n", "\n");
   const prepared = maskParagraphInlineCode(
     normalizeSetextHeadings(maskBlockCodeAndComments(normalized)),
@@ -582,6 +585,7 @@ export function collectDocOutline(rawBody: string): DocOutline {
   const h2Headings: DocHeading[] = [];
 
   const htmlTagRe = /<([a-zA-Z][a-zA-Z0-9-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/g;
+  const htmlCodeSpanRe = /<code\b[^>]*>([\s\S]*?)<\/code>/gi;
   const tokenRe =
     /<h2\b((?:[^>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/h2>|<([a-zA-Z][a-zA-Z0-9-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>|^[ ]{0,3}(#{1,6})[ \t]+(.+)$/gim;
 
@@ -593,9 +597,20 @@ export function collectDocOutline(rawBody: string): DocOutline {
       if (id !== "") {
         seen.add(id);
         anchors.add(id);
-        const text = decodeHtmlEntities(stripHtmlTags(inner))
-          .replace(/\s+/g, " ")
-          .trim();
+        let text = "";
+        let lastIdx = 0;
+        for (const codeMatch of inner.matchAll(htmlCodeSpanRe)) {
+          const codeIdx = codeMatch.index ?? 0;
+          if (codeIdx > lastIdx) {
+            text += transformProse(decodeHtmlEntities(stripHtmlTags(inner.slice(lastIdx, codeIdx))));
+          }
+          text += decodeHtmlEntities(stripHtmlTags(codeMatch[1] ?? ""));
+          lastIdx = codeIdx + codeMatch[0].length;
+        }
+        if (lastIdx < inner.length) {
+          text += transformProse(decodeHtmlEntities(stripHtmlTags(inner.slice(lastIdx))));
+        }
+        text = text.replace(/\s+/g, " ").trim();
         if (text !== "") {
           h2Headings.push({ id, text });
         }
@@ -624,26 +639,28 @@ export function collectDocOutline(rawBody: string): DocOutline {
     if (hashes !== undefined && rest !== undefined) {
       const level = hashes.length;
       const rawHeading = rest.replace(/[ \t]+#+[ \t]*$/, "");
-      const clean = splitInlineCodeSpans(rawHeading)
-        .map((part) => {
-          if (part.isCode) {
-            return part.text;
+      const parts = splitInlineCodeSpans(rawHeading).map((part) => {
+        if (part.isCode) {
+          return { isCode: true, text: part.text };
+        }
+        for (const inlineTag of part.text.matchAll(htmlTagRe)) {
+          const inlineId = extractIdAttr(inlineTag[2] ?? "");
+          if (inlineId !== "") {
+            seen.add(inlineId);
+            anchors.add(inlineId);
           }
-          for (const inlineTag of part.text.matchAll(htmlTagRe)) {
-            const inlineId = extractIdAttr(inlineTag[2] ?? "");
-            if (inlineId !== "") {
-              seen.add(inlineId);
-              anchors.add(inlineId);
-            }
-          }
-          return decodeHtmlEntities(
+        }
+        return {
+          isCode: false,
+          text: decodeHtmlEntities(
             stripHtmlTags(part.text)
               .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
               .replace(/\*+([^*]+)\*+/g, "$1")
               .replace(/(^|[^\w])_([^_]+)_(?=$|[^\w])/g, "$1$2"),
-          );
-        })
-        .join("");
+          ),
+        };
+      });
+      const clean = parts.map((part) => part.text).join("");
       const base = slugifyHeading(clean);
       if (base !== "") {
         let candidate = base;
@@ -654,9 +671,12 @@ export function collectDocOutline(rawBody: string): DocOutline {
         }
         seen.add(candidate);
         anchors.add(candidate);
-        const text = clean.trim();
-        if (level === 2 && text !== "") {
-          h2Headings.push({ id: candidate, text });
+        const displayText = parts
+          .map((part) => (part.isCode ? part.text : transformProse(part.text)))
+          .join("")
+          .trim();
+        if (level === 2 && displayText !== "") {
+          h2Headings.push({ id: candidate, text: displayText });
         }
       }
     }

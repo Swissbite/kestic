@@ -58,7 +58,7 @@ Prüfen Sie den Schritt **Zusammenfassung**, bevor etwas kopiert wird:
   - **Aufbewahrung:** Vorlage **Standard** – behält **7 tägliche, 4 wöchentliche und 12 monatliche** Snapshots.
   - **Wartung:** Automatisch wöchentliches Bereinigen (**Aufräumen**) und monatliche Integritätsprüfung (**Prüfen**) am Ziel.
 
-Alle diese Einstellungen lassen sich später jederzeit unter [Zeitplan und Aufbewahrung](./schedule-and-retention.md) ändern. Klicken Sie auf **Jetzt sichern**, um das Repository anzulegen und Ihr erstes verschlüsseltes Backup sofort zu starten (oder auf **Speichern, später sichern**, um die Einrichtung ohne sofortigen Lauf zu sichern).
+Alle diese Einstellungen lassen sich später jederzeit unter [Zeitplan und Aufbewahrung](./schedule-and-retention.md) ändern. Klicken Sie auf **Jetzt sichern**, um das Repository anzulegen und Ihr erstes verschlüsseltes Backup sofort zu starten (oder auf **Speichern, später sichern**, um die Einstellungen ohne sofortigen Lauf zu speichern).
 
 ## Was nach dem ersten Backup geschieht
 

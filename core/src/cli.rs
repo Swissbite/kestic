@@ -99,7 +99,7 @@ pub const EXIT_CODES_DE: &[(u8, &str)] = &[
     ),
     (
         1,
-        "Der Vorgang ist fehlgeschlagen, oder unter dieser Ziel-ID und diesem Namen ist kein Geheimnis gespeichert.",
+        "Der Aufruf ist fehlgeschlagen, oder unter dieser Ziel-ID und diesem Namen ist kein Geheimnis gespeichert.",
     ),
     (
         2,

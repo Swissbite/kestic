@@ -38,13 +38,20 @@ function rewriteAnchorTagHref(tag: string, cleanBase: string): string {
   const dePrefix = `${cleanBase}/de/docs/`;
   const chPrefix = `${cleanBase}/de-ch/docs/`;
   return tag.replace(
-    /(^|\s)(href\s*=\s*)(?:"([^"]*)"|'([^']*)')/gi,
-    (full, lead: string, attrPrefix: string, doubleVal?: string, singleVal?: string) => {
-      const val = doubleVal ?? singleVal;
+    /(^|\s)(href\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/gi,
+    (
+      full,
+      lead: string,
+      attrPrefix: string,
+      doubleVal?: string,
+      singleVal?: string,
+      unquotedVal?: string,
+    ) => {
+      const val = doubleVal ?? singleVal ?? unquotedVal;
       if (val === undefined || !val.startsWith(dePrefix)) {
         return full;
       }
-      const quote = doubleVal !== undefined ? '"' : "'";
+      const quote = doubleVal !== undefined ? '"' : singleVal !== undefined ? "'" : "";
       const rewritten = `${chPrefix}${val.slice(dePrefix.length)}`;
       return `${lead}${attrPrefix}${quote}${rewritten}${quote}`;
     },
@@ -52,6 +59,7 @@ function rewriteAnchorTagHref(tag: string, cleanBase: string): string {
 }
 
 const PRESERVED_INLINE_RAW_TAGS = new Set(["code", "pre"]);
+const INLINE_RAW_MARKER_RE = /^<(\/?)(code|pre)(?=[\s/>]|$)/i;
 
 function isTagNameBoundary(ch: string | undefined): boolean {
   return ch === undefined || ch === ">" || ch === "/" || /\s/.test(ch);
@@ -95,6 +103,34 @@ export function toSwissGermanDocsHtml(html: string, base: string): string {
       out += rawStack.length === 0 ? toSwissGermanText(textChunk) : textChunk;
     }
 
+    if (rawStack.length > 0) {
+      // Inside <code>/<pre>, `<` may be literal text (e.g. `a < b`); only process nested code/pre tags.
+      const marker = INLINE_RAW_MARKER_RE.exec(html.slice(lt, lt + 16));
+      if (marker !== null) {
+        const closeGt = findTagClose(html, lt + 1);
+        if (closeGt !== -1) {
+          const rawTag = html.slice(lt, closeGt + 1);
+          const isClosing = marker[1] === "/";
+          const tagName = (marker[2] ?? "").toLowerCase();
+          const isSelfClosing = !isClosing && /\/\s*>$/.test(rawTag);
+          if (isClosing) {
+            const idx = rawStack.lastIndexOf(tagName);
+            if (idx !== -1) {
+              rawStack.splice(idx, 1);
+            }
+          } else if (!isSelfClosing) {
+            rawStack.push(tagName);
+          }
+          out += rawTag;
+          cursor = closeGt + 1;
+          continue;
+        }
+      }
+      out += "<";
+      cursor = lt + 1;
+      continue;
+    }
+
     if (html.startsWith("<!--", lt)) {
       const commentEnd = html.indexOf("-->", lt + 4);
       const end = commentEnd === -1 ? html.length : commentEnd + 3;
@@ -110,7 +146,7 @@ export function toSwissGermanDocsHtml(html: string, base: string): string {
     }
 
     const rawTag = html.slice(lt, closeGt + 1);
-    const tagMatch = /^<\s*(\/)?\s*([A-Za-z][A-Za-z0-9:-]*)/.exec(rawTag);
+    const tagMatch = /^<(\/)?([A-Za-z][A-Za-z0-9:-]*)(?=[\s/>]|$)/.exec(rawTag);
     if (tagMatch !== null) {
       const isClosing = tagMatch[1] === "/";
       const tagName = (tagMatch[2] ?? "").toLowerCase();
@@ -121,17 +157,10 @@ export function toSwissGermanDocsHtml(html: string, base: string): string {
         cursor = end;
         continue;
       }
-      if (PRESERVED_INLINE_RAW_TAGS.has(tagName)) {
-        if (isClosing) {
-          const idx = rawStack.lastIndexOf(tagName);
-          if (idx !== -1) {
-            rawStack.splice(idx, 1);
-          }
-        } else if (!isSelfClosing) {
-          rawStack.push(tagName);
-        }
+      if (PRESERVED_INLINE_RAW_TAGS.has(tagName) && !isClosing && !isSelfClosing) {
+        rawStack.push(tagName);
       }
-      if (!isClosing && tagName === "a" && rawStack.length === 0) {
+      if (!isClosing && tagName === "a") {
         out += rewriteAnchorTagHref(rawTag, cleanBase);
         cursor = closeGt + 1;
         continue;

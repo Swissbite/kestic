@@ -3,6 +3,7 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
+import { collectDocOutline } from "../docs-markdown.ts";
 import { toSwissGermanDocsHtml, toSwissGermanText } from "./de-ch.ts";
 import { docSlugFromId, getDocsChrome, isGermanDocId } from "./docs-chrome.ts";
 
@@ -39,18 +40,32 @@ test("toSwissGermanDocsHtml preserves script and style blocks containing < chara
   const input = [
     '<script>if (a < b) { let s = "Größe „test“ 25 %"; }</script>',
     "<style>/* a < b; Größe „test“ 25 % */</style>",
-    '<p>Größe schließen (25 %) <a href="/kestic/de/docs/faq/">FAQ</a></p>',
+    '<p>Vor <code>a < b; Größe „test“ 25 %</code> und <a href=/kestic/de/docs/faq/>FAQ</a>: ',
+    'Größe schließen (25 %) <a href="/kestic/de/docs/faq/">FAQ</a></p>',
   ].join("");
 
   const output = toSwissGermanDocsHtml(input, "/kestic");
   assert.ok(output.includes('<script>if (a < b) { let s = "Größe „test“ 25 %"; }</script>'));
   assert.ok(output.includes("<style>/* a < b; Größe „test“ 25 % */</style>"));
-  assert.ok(output.includes('<p>Grösse schliessen (25%) <a href="/kestic/de-ch/docs/faq/">FAQ</a></p>'));
+  assert.ok(output.includes("<code>a < b; Größe „test“ 25 %</code>"));
+  assert.ok(output.includes("<a href=/kestic/de-ch/docs/faq/>FAQ</a>"));
+  assert.ok(output.includes('Grösse schliessen (25%) <a href="/kestic/de-ch/docs/faq/">FAQ</a>'));
+});
+
+test("collectDocOutline preserves inline code in de-ch H2 TOC entries", () => {
+  const md = "## Limit `25 % „foo“ ß` schließen\n\n<h2 id=\"custom\">Wert <code>a ß „x“ 10 %</code> prüfen</h2>\n";
+  const outline = collectDocOutline(md, toSwissGermanText);
+  assert.equal(outline.h2Headings[0]?.text, "Limit 25 % „foo“ ß schliessen");
+  assert.equal(outline.h2Headings[1]?.id, "custom");
+  assert.equal(outline.h2Headings[1]?.text, "Wert a ß „x“ 10 % prüfen");
 });
 
 test("docs-chrome derives de-ch labels from de and resolves German doc IDs", () => {
+  const en = getDocsChrome("en");
   const de = getDocsChrome("de");
   const ch = getDocsChrome("de-ch");
+  assert.equal(en.htmlLang, "en");
+  assert.equal(en.handbookTitle, "Kestic Handbook");
   assert.equal(de.htmlLang, "de");
   assert.equal(ch.htmlLang, "de-CH");
   assert.equal(ch.handbookTitle, "Kestic-Handbuch");

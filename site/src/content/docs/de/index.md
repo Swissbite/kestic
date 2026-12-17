@@ -29,7 +29,7 @@ Dieses Handbuch gliedert sich in vier Bereiche – **Erklärung**, **Anleitungen
 - [Ziele](./guides/destinations.md): Konkrete Einrichtungsbeispiele für externe Laufwerke, lokale Ordner, Heim- oder Server-Ziele (SFTP und REST) sowie Cloud-Speicher (S3 und weitere von restic unterstützte Dienste).
 - [Ausschluss-Regeln](./guides/exclude-rules.md): Was Kestic standardmäßig überspringt, eingebaute Vorlagen und optionale eigene Muster (inklusive `!`-Ausnahmen) für erfahrene Nutzer.
 - [Zeitplan und Aufbewahrung](./guides/schedule-and-retention.md): Automatische Zeitpläne, Pausieren, Laufbedingungen (Netzstrom oder WLAN), wie lange alte Snapshots aufbewahrt werden (Aufbewahrung), regelmäßige Wartung und Auswertung des Verlaufs.
-- [Snapshots löschen](./guides/delete-snapshots.md): Bestimmte Snapshots endgültig entfernen und Speicherplatz freigeben, ohne Ihre übrigen Backups zu gefährden.
+- [Snapshots löschen](./guides/delete-snapshots.md): Bestimmte Snapshots endgültig löschen und Speicherplatz freigeben, ohne Ihre übrigen Backups zu gefährden.
 - [Eigener Server mit eigenem Zertifikat](./guides/custom-certificate.md) *(für Fortgeschrittene – nur für selbst betriebene HTTPS-Server)*: Einer selbst signierten oder privaten Zertifizierungsstelle systemweit mit `update-ca-certificates` vertrauen.
 
 ## Fehlerbehebung

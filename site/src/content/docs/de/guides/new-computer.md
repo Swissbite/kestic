@@ -1,6 +1,6 @@
 ---
 title: Auf neuen Computer umziehen & Wiederherstellungs-Kit
-description: Wiederherstellungs-Kit erstellen und aufbewahren, Repository-Passwort ändern, bestehende Backups auf einem neuen Computer übernehmen oder ein Repository direkt mit restic öffnen.
+description: Wiederherstellungs-Kit erzeugen und aufbewahren, Repository-Passwort ändern, bestehende Backups auf einem neuen Computer übernehmen oder ein Repository direkt mit restic öffnen.
 section: guides
 order: 22
 ---
@@ -14,9 +14,9 @@ Ihre verschlüsselten Backups nützen Ihnen nur dann, wenn Sie sie auch dann noc
 > - **Der Verlust beider Schlüssel bedeutet endgültigen Datenverlust:** Wenn Sie **sowohl** Ihr **Backup-Passwort** als auch Ihr **Wiederherstellungs-Kit** verlieren, kann niemand Ihr Repository mehr entschlüsseln.
 > - **Server- und Cloud-Zugangsdaten sind nicht im Wiederherstellungs-Kit gespeichert:** Das Wiederherstellungs-Kit enthält die Adresse des Repositories, Ihre **Wiederherstellungs-Passphrase** und eine kurze Anleitung – es enthält bewusst **keine** Server- oder Cloud-Zugangsdaten (etwa S3-Access-/Secret-Keys, REST-Benutzername/-Passwort, SSH-Privatschlüssel oder sonstige Server-Logins). *(Wenn Sie nur ein USB-Laufwerk oder einen lokalen Ordner verwenden, gibt es keine zusätzlichen Zugangsdaten.)* Bewahren Sie die Zugangsdaten für entfernte Ziele sicher zusammen mit Ihrem Wiederherstellungs-Kit auf.
 
-## Wiederherstellungs-Kit erstellen und speichern
+## Wiederherstellungs-Kit erzeugen und speichern
 
-Kestic legt bereits beim Einrichten des ersten Backups ein Wiederherstellungs-Kit an; Sie können es später jederzeit neu erstellen oder erneuern:
+Kestic legt bereits beim Anlegen des ersten Backups ein Wiederherstellungs-Kit an; Sie können es später jederzeit neu erzeugen oder erneuern:
 
 1. Öffnen Sie **Ziele**, wählen Sie Ihr Ziel und öffnen Sie unter **Sicherheit** den Punkt **Wiederherstellungs-Kit**.
 2. Kestic erzeugt eine lange, zufällige **Wiederherstellungs-Passphrase**, fügt sie dem Repository als unabhängigen Schlüssel hinzu (`restic key add`) und prüft, ob der neue Schlüssel das Repository entsperrt.

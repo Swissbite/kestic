@@ -43,14 +43,10 @@ const { entry, allLocaleEntries, locale, currentSlug } = Astro.props;
 const chrome = getDocsChrome(locale);
 const isOffline = process.env["KESTIC_DOCS_OFFLINE"] === "1";
 
-const rawHeadings = collectDocOutline(entry.body ?? "").h2Headings;
 const pageHeadings =
   locale === "de-ch"
-    ? rawHeadings.map((heading) => ({
-        id: heading.id,
-        text: toSwissGermanText(heading.text),
-      }))
-    : rawHeadings;
+    ? collectDocOutline(entry.body ?? "", toSwissGermanText).h2Headings
+    : collectDocOutline(entry.body ?? "").h2Headings;
 
 const displayTitle = locale === "de-ch" ? toSwissGermanText(entry.data.title) : entry.data.title;
 const displayDescription =
