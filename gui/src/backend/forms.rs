@@ -366,19 +366,24 @@ mod tests {
     const CHILD: &str = "KESTIC_TEST_FORMS_CHILD";
 
     fn run_child(name: &str, lc_all: &str, lang: &str) {
+        let dev_locale_dir = std::path::PathBuf::from(env!("KESTIC_DEV_LOCALE_DIR"));
+        let data_root = dev_locale_dir
+            .parent()
+            .expect("KESTIC_DEV_LOCALE_DIR has parent data root");
         let exe = std::env::current_exe().expect("test binary");
         let output = std::process::Command::new(exe)
             .args(["--exact", name, "--nocapture", "--test-threads=1"])
             .env(CHILD, lc_all)
+            .env("XDG_DATA_DIRS", data_root)
             .env("LC_ALL", lc_all)
             .env("LANG", "en_US.UTF-8")
             .env("LANGUAGE", lang)
             .output()
             .expect("child test");
+        let stdout = String::from_utf8_lossy(&output.stdout);
         assert!(
-            output.status.success(),
-            "child with {lc_all}/{lang} failed: {}{}",
-            String::from_utf8_lossy(&output.stdout),
+            output.status.success() && stdout.contains("1 passed"),
+            "child with {lc_all}/{lang} failed: {stdout}{}",
             String::from_utf8_lossy(&output.stderr)
         );
     }
@@ -389,7 +394,7 @@ mod tests {
             for (lc_all, lang) in [
                 ("en_US.UTF-8", "en"),
                 ("de_DE.UTF-8", "de"),
-                ("de_CH.UTF-8", "de"),
+                ("de_CH.UTF-8", "de_CH"),
             ] {
                 run_child(
                     "backend::forms::tests::ac_632_prune_preview_formats_size_and_counts_by_locale",
@@ -400,7 +405,10 @@ mod tests {
             return;
         };
         let locale = locale.to_string_lossy();
-        crate::install_daemon_ki18n();
+        let _qt_core_app = cxx_qt_lib::QCoreApplication::new();
+        cxx_kde_frameworks::ki18n::KLocalizedString::set_application_domain(
+            &cxx_qt_lib::QByteArray::from("kestic"),
+        );
         let summary: kestic_core::maintenance::PrunePreviewSummary = serde_json::from_str(
             r#"{"delete_packs":1234,"keep_packs":5678,"freed_summary":"to delete: 1234 packs (1.3 MiB)","transparent_command":""}"#,
         )
@@ -412,9 +420,11 @@ mod tests {
         );
         match locale.as_ref() {
             "en_US.UTF-8" => {
-                assert!(text.contains("1,234"), "(b) EN delete_packs: {text}");
-                assert!(text.contains("5,678"), "(b) EN keep_packs: {text}");
-                assert!(text.contains("1.4 MB"), "(b) EN freed size: {text}");
+                assert_eq!(
+                    text,
+                    "Data blocks to remove: 1,234\nData blocks to keep: 5,678\nSpace to free: 1.4 MB",
+                    "(b) EN preview text"
+                );
             }
             "de_DE.UTF-8" => {
                 assert!(text.contains("1.234"), "(b) DE delete_packs: {text}");
@@ -422,20 +432,37 @@ mod tests {
                 assert!(text.contains("1,4 MB"), "(b) DE freed size: {text}");
             }
             "de_CH.UTF-8" => {
-                let d = super::format_count(1234);
-                let k = super::format_count(5678);
-                assert!(text.contains(&d), "(b) de_CH delete_packs: {text}");
-                assert!(text.contains(&k), "(b) de_CH keep_packs: {text}");
+                assert!(text.contains("1'234"), "(b) de_CH delete_packs: {text}");
+                assert!(text.contains("5'678"), "(b) de_CH keep_packs: {text}");
                 assert!(text.contains("1.4 MB"), "(b) de_CH freed size: {text}");
             }
             other => panic!("unexpected locale {other}"),
         }
+
+        let small: kestic_core::maintenance::PrunePreviewSummary = serde_json::from_str(
+            r#"{"delete_packs":42,"keep_packs":null,"freed_summary":"to delete: 42 packs (512 B)","transparent_command":""}"#,
+        )
+        .expect("small summary");
+        let small_text = super::prune_preview_text(Some(small));
+        assert!(
+            small_text.contains("42") && small_text.contains("512 B"),
+            "(b) small count and bytes: {small_text}"
+        );
 
         let zero: kestic_core::maintenance::PrunePreviewSummary = serde_json::from_str(
             r#"{"delete_packs":0,"keep_packs":null,"freed_summary":"to delete: 0 blobs / 0 B","transparent_command":""}"#,
         )
         .expect("zero summary");
         let zero_text = super::prune_preview_text(Some(zero));
-        assert!(zero_text.contains("0 B"), "(b) zero bytes: {zero_text}");
+        assert!(
+            zero_text.contains("0\n") && zero_text.contains("0 B"),
+            "(b) zero count and bytes: {zero_text}"
+        );
+
+        let failed_text = super::prune_preview_text(None);
+        assert!(
+            !failed_text.is_empty(),
+            "(b) None summary produces fallback message"
+        );
     }
 }

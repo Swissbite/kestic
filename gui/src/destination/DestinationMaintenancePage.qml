@@ -352,6 +352,7 @@ EditorPage {
                 objectName: "prunePreviewSummaryLabel"
                 visible: !appBackend.maintenance_preview_loading
                 text: page.previewSummaryText
+                textFormat: Text.PlainText
                 font.bold: true
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true

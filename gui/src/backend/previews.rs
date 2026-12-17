@@ -159,14 +159,14 @@ impl qobject::KesticApp {
 }
 
 impl qobject::KesticApp {
-    /// A size as the models show it, for the sizes QML gets as numbers.
-    pub(super) fn format_bytes(&self, bytes: i64) -> QString {
-        QString::from(&format_bytes(u64::try_from(bytes).unwrap_or(0)))
+    /// A size as the models show it, for the sizes QML gets as JS numbers.
+    pub(super) fn format_bytes(&self, bytes: f64) -> QString {
+        QString::from(&format_bytes(clamp_f64_to_u64(bytes)))
     }
 
-    /// A count with the digit grouping of the locale, for the counts QML gets as numbers.
-    pub(super) fn format_count(&self, count: i64) -> QString {
-        QString::from(&format_count_i64(count))
+    /// A count with the digit grouping of the locale, for the counts QML gets as JS numbers.
+    pub(super) fn format_count(&self, count: f64) -> QString {
+        QString::from(&format_count_f64(count))
     }
 
     /// The exclude rule for `item_path` as JSON in the request's result (empty after a failure).
@@ -754,13 +754,35 @@ fn delete_preview_status(
     })
 }
 
-fn format_count_i64(count: i64) -> String {
-    format_count(count.max(0))
+fn clamp_f64_to_u64(value: f64) -> u64 {
+    if value.is_nan() || value <= 0.0 {
+        0
+    } else if !value.is_finite() {
+        u64::MAX
+    } else {
+        format!("{:.0}", value.trunc())
+            .parse::<u64>()
+            .unwrap_or(u64::MAX)
+    }
+}
+
+fn format_count_f64(count: f64) -> String {
+    let clamped = if count.is_nan() || count <= 0.0 {
+        0
+    } else if !count.is_finite() {
+        i64::MAX
+    } else {
+        format!("{:.0}", count.round())
+            .parse::<i64>()
+            .unwrap_or(i64::MAX)
+    };
+    format_count(clamped)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::format_count_i64;
+    use super::{clamp_f64_to_u64, format_count_f64};
+    use crate::backup::summary_texts::format_bytes;
 
     const CHILD: &str = "KESTIC_TEST_PREVIEWS_CHILD";
 
@@ -774,10 +796,10 @@ mod tests {
             .env("LANGUAGE", lang)
             .output()
             .expect("child test");
+        let stdout = String::from_utf8_lossy(&output.stdout);
         assert!(
-            output.status.success(),
-            "child with {lc_all}/{lang} failed: {}{}",
-            String::from_utf8_lossy(&output.stdout),
+            output.status.success() && stdout.contains("1 passed"),
+            "child with {lc_all}/{lang} failed: {stdout}{}",
             String::from_utf8_lossy(&output.stderr)
         );
     }
@@ -788,7 +810,7 @@ mod tests {
             for (lc_all, lang) in [
                 ("en_US.UTF-8", "en"),
                 ("de_DE.UTF-8", "de"),
-                ("de_CH.UTF-8", "de"),
+                ("de_CH.UTF-8", "de_CH"),
             ] {
                 run_child(
                     "backend::previews::tests::ac_632_format_count_groups_digits_by_locale",
@@ -799,20 +821,41 @@ mod tests {
             return;
         };
         let locale = locale.to_string_lossy();
-        assert_eq!(format_count_i64(0), "0", "(a) zero in {locale}");
+        assert_eq!(format_count_f64(0.0), "0", "(a) zero in {locale}");
         assert_eq!(
-            format_count_i64(-5),
+            format_count_f64(-5.0),
             "0",
             "(a) negative clamped in {locale}"
         );
-        assert_eq!(format_count_i64(42), "42", "(a) small number in {locale}");
-        let grouped = format_count_i64(1234);
+        assert_eq!(
+            format_count_f64(f64::NAN),
+            "0",
+            "(a) NaN clamped in {locale}"
+        );
+        assert_eq!(format_count_f64(42.0), "42", "(a) small number in {locale}");
+        let grouped = format_count_f64(1234.0);
         match locale.as_ref() {
             "en_US.UTF-8" => assert_eq!(grouped, "1,234", "(a) EN grouping"),
             "de_DE.UTF-8" => assert_eq!(grouped, "1.234", "(a) DE grouping"),
-            "de_CH.UTF-8" => assert_eq!(grouped, super::format_count(1234), "(a) de_CH grouping"),
+            "de_CH.UTF-8" => assert_eq!(grouped, "1'234", "(a) de_CH grouping"),
             other => panic!("unexpected locale {other}"),
         }
         assert_ne!(grouped, "1234", "(a) >=1000 must be grouped in {locale}");
+        for huge in [
+            9_223_372_036_854_775_808.0_f64,
+            u64::MAX as f64,
+            f64::INFINITY,
+        ] {
+            assert_ne!(
+                format_count_f64(huge),
+                "0",
+                "(a) large/infinite count {huge} must saturate, not wrap in {locale}"
+            );
+            assert_ne!(
+                format_bytes(clamp_f64_to_u64(huge)),
+                "0 B",
+                "(a) large/infinite bytes {huge} must saturate, not wrap in {locale}"
+            );
+        }
     }
 }

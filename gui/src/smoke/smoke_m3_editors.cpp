@@ -727,14 +727,15 @@ int scenario_maintenance_prune_confirm(const Ctx& c) {
         Q_ARG(QString, sample_summary_json)
     );
     page->setProperty("previewSummaryText", localized_preview);
-    CHECK(3921, !result->property("text").toString().contains(QLatin1String("MiB")), "preview must not show raw MiB");
+    CHECK(3991, !result->property("text").toString().contains(QLatin1String("MiB")), "preview must not show raw MiB");
     CHECK_EQ(
-        3922,
+        3992,
         result->property("text").toString(),
-        loc(
+        loc_variant(
             c.lang,
             "Data blocks to remove: 1,234\nData blocks to keep: 5,678\nSpace to free: 1.4 MB",
-            "Zu entfernende Datenblöcke: 1.234\nZu behaltende Datenblöcke: 5.678\nFrei werdender Speicher: 1,4 MB"
+            "Zu entfernende Datenblöcke: 1.234\nZu behaltende Datenblöcke: 5.678\nFrei werdender Speicher: 1,4 MB",
+            "Zu entfernende Datenblöcke: 1'234\nZu behaltende Datenblöcke: 5'678\nFrei werdender Speicher: 1.4 MB"
         ),
         "localized maintenance preview size and pack counts"
     );

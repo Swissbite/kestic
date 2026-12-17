@@ -598,11 +598,11 @@ pub(crate) mod qobject {
 
         #[qinvokable]
         #[cxx_name = "formatBytes"]
-        fn format_bytes(self: &KesticApp, bytes: i64) -> QString;
+        fn format_bytes(self: &KesticApp, bytes: f64) -> QString;
 
         #[qinvokable]
         #[cxx_name = "formatCount"]
-        fn format_count(self: &KesticApp, count: i64) -> QString;
+        fn format_count(self: &KesticApp, count: f64) -> QString;
 
         #[qinvokable]
         #[cxx_name = "formatExcludeRuleForItem"]

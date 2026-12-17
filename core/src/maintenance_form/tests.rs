@@ -163,6 +163,21 @@ fn ac_632_freed_bytes_parses_restic_sizes() {
         Some(7 * 1024 * 1024 * 1024),
         "(a) spaceless GiB"
     );
+    assert_eq!(
+        bytes("to delete: 12 Blocks (3.4 MiB)"),
+        Some(3_565_158),
+        "(a) ignore non-unit word starting with B"
+    );
+    assert_eq!(
+        bytes("will remove -5 MiB"),
+        None,
+        "(a) reject negative size"
+    );
+    assert_eq!(
+        bytes("will remove -5.5 MiB"),
+        None,
+        "(a) reject negative fractional size"
+    );
     assert_eq!(bytes("to delete: 3 packs"), None, "(a) no size");
     assert_eq!(
         PrunePreviewSummary::default().freed_bytes(),

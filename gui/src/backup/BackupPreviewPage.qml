@@ -334,11 +334,13 @@ Kirigami.ScrollablePage {
                         objectName: "dryRunTotalFiles"
                         Kirigami.FormData.label: i18n("Files to back up:")
                         text: page.appBackend.formatCount(page.dryRunResult ? page.dryRunResult.total_files : 0)
+                        textFormat: Text.PlainText
                     }
                     Controls.Label {
                         objectName: "dryRunTotalSize"
                         Kirigami.FormData.label: i18n("Total size:")
                         text: page.appBackend.formatBytes(page.dryRunResult ? page.dryRunResult.total_bytes : 0)
+                        textFormat: Text.PlainText
                     }
                     Controls.Label {
                         objectName: "dryRunChanges"
@@ -349,6 +351,7 @@ Kirigami.ScrollablePage {
                                    page.appBackend.formatCount(page.dryRunResult.files_changed),
                                    page.appBackend.formatCount(page.dryRunResult.files_unmodified))
                             : ""
+                        textFormat: Text.PlainText
                     }
                     Controls.Label {
                         Kirigami.FormData.label: i18n("Estimated data added:")
@@ -430,6 +433,7 @@ Kirigami.ScrollablePage {
                     Layout.topMargin: Kirigami.Units.largeSpacing
                     visible: page.dryRunResult !== null && page.dryRunResult.files && page.dryRunResult.files.length > 0
                     text: i18n("Files (%1)", page.appBackend.formatCount(page.dryRunResult && page.dryRunResult.files ? page.dryRunResult.files.length : 0))
+                    textFormat: Text.PlainText
                 }
 
                 KeyboardList {
