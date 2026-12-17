@@ -251,7 +251,7 @@ int scenario_backup_progress(const Ctx& c, bool scanning) {
     const QString headline = c.backend->property("overall_headline").toString();
     // Sizes QML gets as numbers go through the same formatting as the models' texts.
     QString qml_size;
-    QMetaObject::invokeMethod(c.backend, "formatBytes", Q_RETURN_ARG(QString, qml_size), Q_ARG(::std::int64_t, 1500000000));
+    QMetaObject::invokeMethod(c.backend, "formatBytes", Q_RETURN_ARG(QString, qml_size), Q_ARG(double, 1500000000.0));
     CHECK_EQ(3890, qml_size, loc_variant(c.lang, "1.5 GB", "1,5 GB", "1.5 GB"), "formatBytes uses the locale's decimal separator");
     QQuickItem* bar = lookup(w, "backupCardProgressBar");
     CHECK(3862, bar != nullptr, "card progress bar missing");

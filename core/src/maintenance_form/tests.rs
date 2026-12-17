@@ -141,3 +141,98 @@ fn ac_m6_34_2_prune_preview_freed_size() {
         "(a) no line"
     );
 }
+
+/// AC-632-1 (a): `freed_bytes` parses restic's binary size strings into bytes.
+#[test]
+fn ac_632_freed_bytes_parses_restic_sizes() {
+    let bytes = |line: &str| {
+        PrunePreviewSummary {
+            freed_summary: Some(line.to_string()),
+            ..PrunePreviewSummary::default()
+        }
+        .freed_bytes()
+    };
+    assert_eq!(bytes("will remove 0 B"), Some(0), "(a) zero bytes");
+    assert_eq!(
+        bytes("to delete: 12 packs (1.3 MiB)"),
+        Some(1_363_148),
+        "(a) fractional MiB"
+    );
+    assert_eq!(
+        bytes("unused size: 7GiB"),
+        Some(7 * 1024 * 1024 * 1024),
+        "(a) spaceless GiB"
+    );
+    assert_eq!(
+        bytes("to delete: 12 Blocks (3.4 MiB)"),
+        Some(3_565_158),
+        "(a) ignore non-unit word starting with B"
+    );
+    assert_eq!(
+        bytes("will remove -5 MiB"),
+        None,
+        "(a) reject negative size"
+    );
+    assert_eq!(
+        bytes("will remove -5.5 MiB"),
+        None,
+        "(a) reject negative fractional size"
+    );
+    assert_eq!(
+        bytes("to delete: 12 packs (.5 MiB)"),
+        None,
+        "(a) reject leading-dot size"
+    );
+    assert_eq!(
+        bytes("unused size: 1,000 GiB"),
+        None,
+        "(a) reject comma-grouped size"
+    );
+    assert_eq!(
+        bytes("to delete: 12 packs (1,234.5 MiB)"),
+        None,
+        "(a) reject comma-grouped fractional size"
+    );
+    assert_eq!(
+        bytes("will remove 1e5 MiB"),
+        None,
+        "(a) reject scientific-notation size"
+    );
+    assert_eq!(
+        bytes("will remove 1e+5 MiB"),
+        None,
+        "(a) reject signed scientific-notation size"
+    );
+    assert_eq!(
+        bytes("will remove 1.e5 MiB"),
+        None,
+        "(a) reject dot-exponent size"
+    );
+    assert_eq!(
+        bytes("unused size: 1'234.5 MiB"),
+        None,
+        "(a) reject apostrophe-grouped size"
+    );
+    assert_eq!(
+        bytes("unused size: 1_000 GiB"),
+        None,
+        "(a) reject underscore-grouped size"
+    );
+    assert_eq!(
+        bytes("will remove 0x10 B"),
+        None,
+        "(a) reject hex-prefixed size"
+    );
+    assert_eq!(bytes("will remove 1/2 MiB"), None, "(a) reject ratio size");
+    assert_eq!(
+        bytes("to delete: 12 packs (1.2345678901 MiB)"),
+        Some(1_294_538),
+        "(a) truncate >9 fractional digits instead of failing"
+    );
+    assert_eq!(bytes("to delete: 3 packs"), None, "(a) no size");
+    assert_eq!(
+        PrunePreviewSummary::default().freed_bytes(),
+        None,
+        "(a) no line"
+    );
+}

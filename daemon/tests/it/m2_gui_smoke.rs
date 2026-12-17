@@ -185,6 +185,13 @@ fn m2_gui_smoke_dry_run_preview_real_restic() {
         "target/smoke-artifacts/m2-dry-run-preview-en.png",
         &[],
     );
+    fx.ctx().run(
+        "m2-dry-run-preview",
+        "wide",
+        "de",
+        "target/smoke-artifacts/m2-dry-run-preview-de.png",
+        &[],
+    );
 
     assert_eq!(
         count_repo_snapshots(

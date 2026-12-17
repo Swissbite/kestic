@@ -331,22 +331,27 @@ Kirigami.ScrollablePage {
                     visible: page.dryRunResult !== null
 
                     Controls.Label {
+                        objectName: "dryRunTotalFiles"
                         Kirigami.FormData.label: i18n("Files to back up:")
-                        text: page.dryRunResult ? String(page.dryRunResult.total_files) : "0"
+                        text: page.appBackend.formatCount(page.dryRunResult ? page.dryRunResult.total_files : 0)
+                        textFormat: Text.PlainText
                     }
                     Controls.Label {
                         objectName: "dryRunTotalSize"
                         Kirigami.FormData.label: i18n("Total size:")
                         text: page.appBackend.formatBytes(page.dryRunResult ? page.dryRunResult.total_bytes : 0)
+                        textFormat: Text.PlainText
                     }
                     Controls.Label {
+                        objectName: "dryRunChanges"
                         Kirigami.FormData.label: i18n("Changes:")
                         text: page.dryRunResult
                             ? i18n("%1 new · %2 changed · %3 unchanged",
-                                   page.dryRunResult.files_new,
-                                   page.dryRunResult.files_changed,
-                                   page.dryRunResult.files_unmodified)
+                                   page.appBackend.formatCount(page.dryRunResult.files_new),
+                                   page.appBackend.formatCount(page.dryRunResult.files_changed),
+                                   page.appBackend.formatCount(page.dryRunResult.files_unmodified))
                             : ""
+                        textFormat: Text.PlainText
                     }
                     Controls.Label {
                         Kirigami.FormData.label: i18n("Estimated data added:")
@@ -423,10 +428,12 @@ Kirigami.ScrollablePage {
                 }
 
                 Kirigami.Heading {
+                    objectName: "dryRunFilesHeading"
                     level: 3
                     Layout.topMargin: Kirigami.Units.largeSpacing
                     visible: page.dryRunResult !== null && page.dryRunResult.files && page.dryRunResult.files.length > 0
-                    text: i18n("Files (%1)", page.dryRunResult && page.dryRunResult.files ? page.dryRunResult.files.length : 0)
+                    text: i18n("Files (%1)", page.appBackend.formatCount(page.dryRunResult && page.dryRunResult.files ? page.dryRunResult.files.length : 0))
+                    textFormat: Text.PlainText
                 }
 
                 KeyboardList {
