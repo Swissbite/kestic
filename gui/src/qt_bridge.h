@@ -25,6 +25,8 @@ rust::String format_date(std::int32_t year, std::int32_t month, std::int32_t day
 
 std::int32_t local_offset_seconds(std::int64_t unix_secs);
 
+rust::Vec<rust::String> ui_languages();
+
 void install_keyboard_handlers(QQmlApplicationEngine& engine);
 
 } // namespace kestic::bridge

@@ -155,3 +155,153 @@ fn ac_m6_13_5_c_error_kind_and_connection_test_anchor_mapping() {
         "form validation code has no troubleshooting anchor"
     );
 }
+
+/// AC-M9-389-4 (a), (b): language resolution from UI language lists (`de`, `de-AT`, `de-CH`,
+/// `de-LI`, `en` ahead of `de`, unrecognized tags) with English offline fallback and localized
+/// online URLs (`/docs/`, `/de/docs/`, `/de-ch/docs/`).
+#[test]
+fn ac_m9_389_4_a_and_b_docs_locale_and_url_resolution() {
+    assert_eq!(resolve_docs_locale(&["de"]), DocsLocale::De);
+    assert_eq!(resolve_docs_locale(&["de-DE"]), DocsLocale::De);
+    assert_eq!(resolve_docs_locale(&["de_AT"]), DocsLocale::De);
+    assert_eq!(resolve_docs_locale(&["de-AT"]), DocsLocale::De);
+    assert_eq!(resolve_docs_locale(&["de-CH"]), DocsLocale::DeCh);
+    assert_eq!(resolve_docs_locale(&["de_CH"]), DocsLocale::DeCh);
+    assert_eq!(resolve_docs_locale(&["de-Latn-CH"]), DocsLocale::DeCh);
+    assert_eq!(resolve_docs_locale(&["de-LI"]), DocsLocale::DeCh);
+    assert_eq!(resolve_docs_locale(&["de-DE-x-ch"]), DocsLocale::De);
+    assert_eq!(
+        resolve_docs_locale(&["en-US", "de-DE"]),
+        DocsLocale::En,
+        "(a) en ahead of de picks English"
+    );
+    assert_eq!(
+        resolve_docs_locale(&["fr", "de-CH"]),
+        DocsLocale::DeCh,
+        "(b) first supported language wins"
+    );
+    assert_eq!(resolve_docs_locale(&["fr", "de"]), DocsLocale::De);
+    assert_eq!(resolve_docs_locale(&["fr"]), DocsLocale::En);
+    assert_eq!(resolve_docs_locale(&["C"]), DocsLocale::En);
+    assert_eq!(resolve_docs_locale(&[] as &[&str]), DocsLocale::En);
+
+    let root_target = DocTarget {
+        page: "",
+        anchor: None,
+    };
+    let anchor_target = DocTarget {
+        page: "troubleshooting",
+        anchor: Some("wrong_password"),
+    };
+    let guide_target = DocTarget {
+        page: "guides/custom-certificate",
+        anchor: None,
+    };
+
+    // Offline with both EN and DE installed: de/de-AT/de-CH/de-LI resolve to `de/...`.
+    let both_root = TempDir::new().expect("tempdir");
+    fs::write(both_root.path().join("index.html"), "<html></html>").expect("en index");
+    fs::create_dir_all(both_root.path().join("troubleshooting")).expect("en ts");
+    fs::write(
+        both_root.path().join("troubleshooting/index.html"),
+        "<html></html>",
+    )
+    .expect("en ts file");
+    fs::create_dir_all(both_root.path().join("de/troubleshooting")).expect("de ts");
+    fs::create_dir_all(both_root.path().join("de/guides/custom-certificate")).expect("de guide");
+    fs::write(both_root.path().join("de/index.html"), "<html></html>").expect("de index");
+    fs::write(
+        both_root.path().join("de/troubleshooting/index.html"),
+        "<html></html>",
+    )
+    .expect("de ts file");
+    fs::write(
+        both_root
+            .path()
+            .join("de/guides/custom-certificate/index.html"),
+        "<html></html>",
+    )
+    .expect("de guide file");
+
+    for tag in ["en-US", "fr"] {
+        assert_eq!(
+            resolve_doc_url_for_languages(root_target, both_root.path(), &[tag]),
+            format!("file://{}/index.html", both_root.path().display()),
+            "(a) offline EN index for {tag}"
+        );
+    }
+    for tag in ["de", "de-AT", "de-CH", "de_CH", "de-LI"] {
+        assert_eq!(
+            resolve_doc_url_for_languages(root_target, both_root.path(), &[tag]),
+            format!("file://{}/de/index.html", both_root.path().display()),
+            "(a) offline DE index for {tag}"
+        );
+        assert_eq!(
+            resolve_doc_url_for_languages(anchor_target, both_root.path(), &[tag]),
+            format!(
+                "file://{}/de/troubleshooting/index.html#wrong_password",
+                both_root.path().display()
+            ),
+            "(a) offline DE anchor for {tag}"
+        );
+        assert_eq!(
+            resolve_doc_url_for_languages(guide_target, both_root.path(), &[tag]),
+            format!(
+                "file://{}/de/guides/custom-certificate/index.html",
+                both_root.path().display()
+            ),
+            "(a) offline DE guide for {tag}"
+        );
+    }
+
+    // Offline with ONLY EN installed: German falls back to English offline HTML.
+    let en_only_root = TempDir::new().expect("tempdir");
+    fs::write(en_only_root.path().join("index.html"), "<html></html>").expect("en index");
+    fs::create_dir_all(en_only_root.path().join("troubleshooting")).expect("en ts");
+    fs::write(
+        en_only_root.path().join("troubleshooting/index.html"),
+        "<html></html>",
+    )
+    .expect("en ts file");
+    for tag in ["de", "de-CH"] {
+        assert_eq!(
+            resolve_doc_url_for_languages(anchor_target, en_only_root.path(), &[tag]),
+            format!(
+                "file://{}/troubleshooting/index.html#wrong_password",
+                en_only_root.path().display()
+            ),
+            "(a) missing DE offline page falls back to EN offline for {tag}"
+        );
+    }
+
+    // Missing offline root: localized online fallback URLs.
+    let missing_root = TempDir::new().expect("tempdir");
+    assert_eq!(
+        resolve_doc_url_for_languages(root_target, missing_root.path(), &["en-US"]),
+        "https://swissbite.github.io/kestic/docs/"
+    );
+    assert_eq!(
+        resolve_doc_url_for_languages(anchor_target, missing_root.path(), &["fr"]),
+        "https://swissbite.github.io/kestic/docs/troubleshooting/#wrong_password"
+    );
+    assert_eq!(
+        resolve_doc_url_for_languages(root_target, missing_root.path(), &["de-DE"]),
+        "https://swissbite.github.io/kestic/de/docs/"
+    );
+    assert_eq!(
+        resolve_doc_url_for_languages(anchor_target, missing_root.path(), &["de-AT"]),
+        "https://swissbite.github.io/kestic/de/docs/troubleshooting/#wrong_password"
+    );
+    assert_eq!(
+        resolve_doc_url_for_languages(root_target, missing_root.path(), &["de-CH"]),
+        "https://swissbite.github.io/kestic/de-ch/docs/"
+    );
+    assert_eq!(
+        resolve_doc_url_for_languages(guide_target, missing_root.path(), &["de-LI"]),
+        "https://swissbite.github.io/kestic/de-ch/docs/guides/custom-certificate/"
+    );
+    assert_eq!(
+        resolve_doc_url_for_languages(anchor_target, missing_root.path(), &["de_CH"]),
+        "https://swissbite.github.io/kestic/de-ch/docs/troubleshooting/#wrong_password"
+    );
+}

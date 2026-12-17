@@ -54,6 +54,9 @@ function decodeHtmlEntities(text: string): string {
     .replaceAll("&quot;", '"')
     .replaceAll("&#39;", "'")
     .replaceAll("&apos;", "'")
+    .replaceAll("&nbsp;", "\u00a0")
+    .replace(/&#0*160;/g, "\u00a0")
+    .replace(/&#x0*a0;/gi, "\u00a0")
     .replaceAll("&amp;", "&");
 }
 
@@ -67,40 +70,13 @@ function findTagEnd(s: string, from: number): number {
       }
     } else if (ch === '"' || ch === "'") {
       quote = ch;
+    } else if (ch === "<") {
+      return -1;
     } else if (ch === ">") {
       return i;
     }
   }
   return -1;
-}
-
-function stripHtmlTags(s: string): string {
-  let out = "";
-  let offset = 0;
-  while (offset < s.length) {
-    const lt = s.indexOf("<", offset);
-    if (lt === -1) {
-      out += s.slice(offset);
-      break;
-    }
-    out += s.slice(offset, lt);
-    const next = s[lt + 1] ?? "";
-    const isTag =
-      (next >= "a" && next <= "z") ||
-      (next >= "A" && next <= "Z") ||
-      next === "/" ||
-      next === "!";
-    if (isTag) {
-      const end = findTagEnd(s, lt + 1);
-      if (end !== -1) {
-        offset = end + 1;
-        continue;
-      }
-    }
-    out += "<";
-    offset = lt + 1;
-  }
-  return out;
 }
 
 function isThematicBreak(line: string): boolean {
@@ -194,6 +170,19 @@ function stripCommentsOnLine(
       out += line.slice(i, tickEnd);
       i = tickEnd;
       continue;
+    }
+
+    if (
+      line[i] === "<" &&
+      !line.startsWith("<!--", i) &&
+      /^<(\/?)([A-Za-z][A-Za-z0-9:-]*)(?=[\s/>]|$)/.test(line.slice(i, i + 64))
+    ) {
+      const tagEnd = findTagEnd(line, i + 1);
+      if (tagEnd !== -1) {
+        out += line.slice(i, tagEnd + 1);
+        i = tagEnd + 1;
+        continue;
+      }
     }
 
     if (line.startsWith("<!--", i)) {
@@ -572,7 +561,88 @@ function extractIdAttr(attrs: string): string {
   return "";
 }
 
-export function collectDocOutline(rawBody: string): DocOutline {
+function stripHeadingMarkdown(text: string): string {
+  return text
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/\*+([^*]+)\*+/g, "$1")
+    .replace(/(^|[^\w])_{2,}([^_](?:[^_]|_[^_])*)_{2,}(?=$|[^\w])/g, "$1$2")
+    .replace(/(^|[^\w])_([^_]+)_(?=$|[^\w])/g, "$1$2");
+}
+
+function extractHeadingTextWithCode(
+  fragment: string,
+  transformProse: (text: string) => string,
+  stripMarkdown: boolean,
+): { readonly raw: string; readonly display: string } {
+  let raw = "";
+  let display = "";
+  let codeDepth = 0;
+  let cursor = 0;
+
+  const appendText = (chunk: string): void => {
+    if (chunk === "") {
+      return;
+    }
+    if (codeDepth > 0) {
+      const decoded = decodeHtmlEntities(chunk);
+      raw += decoded;
+      display += decoded;
+    } else {
+      const cleaned = stripMarkdown ? stripHeadingMarkdown(chunk) : chunk;
+      const decoded = decodeHtmlEntities(cleaned);
+      raw += decoded;
+      display += transformProse(decoded);
+    }
+  };
+
+  while (cursor < fragment.length) {
+    const lt = fragment.indexOf("<", cursor);
+    if (lt === -1) {
+      appendText(fragment.slice(cursor));
+      break;
+    }
+    if (lt > cursor) {
+      appendText(fragment.slice(cursor, lt));
+    }
+
+    const tagMatch = /^<(\/?)([A-Za-z][A-Za-z0-9:-]*)(?=[\s/>]|$)/.exec(
+      fragment.slice(lt, lt + 64),
+    );
+    if (tagMatch === null) {
+      appendText("<");
+      cursor = lt + 1;
+      continue;
+    }
+
+    const closeGt = findTagEnd(fragment, lt + 1);
+    if (closeGt === -1) {
+      appendText("<");
+      cursor = lt + 1;
+      continue;
+    }
+
+    const isClosing = tagMatch[1] === "/";
+    const tagName = (tagMatch[2] ?? "").toLowerCase();
+    // HTML5 `<code>` is a non-void element, so `/>` does not self-close it.
+    if (tagName === "code") {
+      if (isClosing) {
+        if (codeDepth > 0) {
+          codeDepth -= 1;
+        }
+      } else {
+        codeDepth += 1;
+      }
+    }
+    cursor = closeGt + 1;
+  }
+
+  return { raw, display };
+}
+
+export function collectDocOutline(
+  rawBody: string,
+  transformProse: (text: string) => string = (text) => text,
+): DocOutline {
   const normalized = rawBody.replaceAll("\r\n", "\n");
   const prepared = maskParagraphInlineCode(
     normalizeSetextHeadings(maskBlockCodeAndComments(normalized)),
@@ -581,9 +651,9 @@ export function collectDocOutline(rawBody: string): DocOutline {
   const seen = new Set<string>();
   const h2Headings: DocHeading[] = [];
 
-  const htmlTagRe = /<([a-zA-Z][a-zA-Z0-9-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/g;
+  const htmlTagRe = /<([a-zA-Z][a-zA-Z0-9-]*)((?:[^<>"']|"[^"]*"|'[^']*')*)>/g;
   const tokenRe =
-    /<h2\b((?:[^>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/h2>|<([a-zA-Z][a-zA-Z0-9-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>|^[ ]{0,3}(#{1,6})[ \t]+(.+)$/gim;
+    /<h2\b((?:[^<>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/h2>|<([a-zA-Z][a-zA-Z0-9-]*)((?:[^<>"']|"[^"]*"|'[^']*')*)>|^[ ]{0,3}(#{1,6})[ \t]+(.+)$/gim;
 
   for (const match of prepared.matchAll(tokenRe)) {
     if (match[2] !== undefined) {
@@ -593,8 +663,8 @@ export function collectDocOutline(rawBody: string): DocOutline {
       if (id !== "") {
         seen.add(id);
         anchors.add(id);
-        const text = decodeHtmlEntities(stripHtmlTags(inner))
-          .replace(/\s+/g, " ")
+        const text = extractHeadingTextWithCode(inner, transformProse, false)
+          .display.replace(/\s+/g, " ")
           .trim();
         if (text !== "") {
           h2Headings.push({ id, text });
@@ -624,26 +694,20 @@ export function collectDocOutline(rawBody: string): DocOutline {
     if (hashes !== undefined && rest !== undefined) {
       const level = hashes.length;
       const rawHeading = rest.replace(/[ \t]+#+[ \t]*$/, "");
-      const clean = splitInlineCodeSpans(rawHeading)
-        .map((part) => {
-          if (part.isCode) {
-            return part.text;
+      const parts = splitInlineCodeSpans(rawHeading).map((part) => {
+        if (part.isCode) {
+          return { raw: part.text, display: part.text };
+        }
+        for (const inlineTag of part.text.matchAll(htmlTagRe)) {
+          const inlineId = extractIdAttr(inlineTag[2] ?? "");
+          if (inlineId !== "") {
+            seen.add(inlineId);
+            anchors.add(inlineId);
           }
-          for (const inlineTag of part.text.matchAll(htmlTagRe)) {
-            const inlineId = extractIdAttr(inlineTag[2] ?? "");
-            if (inlineId !== "") {
-              seen.add(inlineId);
-              anchors.add(inlineId);
-            }
-          }
-          return decodeHtmlEntities(
-            stripHtmlTags(part.text)
-              .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-              .replace(/\*+([^*]+)\*+/g, "$1")
-              .replace(/(^|[^\w])_([^_]+)_(?=$|[^\w])/g, "$1$2"),
-          );
-        })
-        .join("");
+        }
+        return extractHeadingTextWithCode(part.text, transformProse, true);
+      });
+      const clean = parts.map((part) => part.raw).join("");
       const base = slugifyHeading(clean);
       if (base !== "") {
         let candidate = base;
@@ -654,9 +718,12 @@ export function collectDocOutline(rawBody: string): DocOutline {
         }
         seen.add(candidate);
         anchors.add(candidate);
-        const text = clean.trim();
-        if (level === 2 && text !== "") {
-          h2Headings.push({ id: candidate, text });
+        const displayText = parts
+          .map((part) => part.display)
+          .join("")
+          .trim();
+        if (level === 2 && displayText !== "") {
+          h2Headings.push({ id: candidate, text: displayText });
         }
       }
     }

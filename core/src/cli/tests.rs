@@ -390,3 +390,65 @@ fn ac_m6_13_4_b_and_c_man_page_from_core_table() {
         );
     }
 }
+
+/// AC-M9-389-5 (b): the German man page is built from `CliCall::ALL` and `EXIT_CODES_DE` in
+/// standard German (`ß`) and names every call, `kestic secret get` arguments/names, every exit
+/// code, and `ACCESSIBILITY.md`.
+#[test]
+fn ac_m9_389_5_b_german_man_page_from_core_table() {
+    let page = render_man_page_de("0.8.0");
+    assert!(page.contains(".TH KESTIC 1"), "man header");
+    for section in [
+        ".SH BEZEICHNUNG",
+        ".SH ÜBERSICHT",
+        ".SH BESCHREIBUNG",
+        ".SH BEFEHLE",
+        ".SH EXIT-STATUS",
+        ".SH SIEHE AUCH",
+    ] {
+        assert!(
+            page.contains(section),
+            "(b) missing German section {section}"
+        );
+    }
+    assert!(
+        !page.contains(".SH EXIT STATUS") && !page.contains(".SH SEE ALSO"),
+        "(b) German man page must translate section headings"
+    );
+    for call in CliCall::ALL {
+        assert!(
+            page.contains(call.command_line()),
+            "(b) missing call {} in German man page",
+            call.command_line()
+        );
+        assert!(
+            page.contains(call.description_de()),
+            "(b) missing German description for {} in German man page",
+            call.command_line()
+        );
+    }
+    assert!(
+        !EXIT_CODES_DE.is_empty(),
+        "(b) EXIT_CODES_DE must not be empty"
+    );
+    for (code, desc) in EXIT_CODES_DE {
+        assert!(
+            page.contains(&code.to_string()) && page.contains(desc),
+            "(b) missing German exit code {code} in man page"
+        );
+    }
+    for name in ["repo", "rest", "s3_access_key", "s3_secret_key", "env_"] {
+        assert!(
+            page.contains(name),
+            "German man page should document secret name {name}"
+        );
+    }
+    assert!(
+        page.contains("ACCESSIBILITY.md"),
+        "German man page must link ACCESSIBILITY.md"
+    );
+    assert!(
+        page.contains('ß'),
+        "German man page must use standard German orthography with ß"
+    );
+}

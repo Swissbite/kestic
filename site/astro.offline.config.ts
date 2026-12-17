@@ -16,7 +16,10 @@ export default defineConfig({
   trailingSlash: "ignore",
   i18n: {
     defaultLocale: "en",
-    locales: ["en"],
+    locales: ["en", "de"],
+    routing: {
+      prefixDefaultLocale: false,
+    },
   },
   build: {
     inlineStylesheets: "always",

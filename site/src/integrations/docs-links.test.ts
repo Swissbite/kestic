@@ -44,6 +44,9 @@ function setupPlugin(offline: boolean): PluginInstance {
 const destinationsFile = fileURLToPath(
   new URL("../content/docs/guides/destinations.md", import.meta.url),
 );
+const deDestinationsFile = fileURLToPath(
+  new URL("../content/docs/de/guides/destinations.md", import.meta.url),
+);
 
 test("docsLinks registers both link and definition visitors and rewrites reference definitions", () => {
   for (const [offline, expected] of [
@@ -94,5 +97,49 @@ test("docsLinks rejects dead reference definitions and dead anchors", () => {
         },
       ),
     /dead internal anchor/,
+  );
+});
+
+test("docsLinks resolves German docs within de/ and rejects cross-locale links", () => {
+  for (const [offline, expected] of [
+    [false, "/kestic/de/docs/reference/known-limitations/#append-only-destinations"],
+    [true, "../../reference/known-limitations/index.html#append-only-destinations"],
+  ] as const) {
+    const plugin = setupPlugin(offline);
+    const linkNode: UrlNode = {
+      type: "link",
+      url: "../reference/known-limitations.md#append-only-destinations",
+    };
+    plugin.link?.(linkNode, {
+      fileURL: pathToFileURL(deDestinationsFile),
+      setField(n, _k, value) {
+        n.url = value;
+      },
+    });
+    assert.equal(linkNode.url, expected);
+  }
+
+  const onlinePlugin = setupPlugin(false);
+  assert.throws(
+    () =>
+      onlinePlugin.link?.(
+        { type: "link", url: "../../guides/destinations.md" },
+        {
+          fileURL: pathToFileURL(deDestinationsFile),
+          setField() {},
+        },
+      ),
+    /escapes de\/ docs root/,
+  );
+  assert.throws(
+    () =>
+      onlinePlugin.link?.(
+        { type: "link", url: "../de/guides/destinations.md" },
+        {
+          fileURL: pathToFileURL(destinationsFile),
+          setField() {},
+        },
+      ),
+    /must not cross into de\//,
   );
 });

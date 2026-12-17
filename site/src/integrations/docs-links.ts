@@ -35,6 +35,7 @@ interface MarkdownProcessorConfig {
 }
 
 const docsRoot = fileURLToPath(new URL("../content/docs", import.meta.url));
+const deDocsRoot = path.join(docsRoot, "de");
 
 function stripFrontmatter(raw: string): string {
   if (!raw.startsWith("---\n")) {
@@ -51,6 +52,10 @@ function collectAnchorsFromMarkdown(filePath: string): Set<string> {
 
 export interface DocsLinksOptions {
   readonly offline?: boolean;
+}
+
+function isUnderDir(target: string, dir: string): boolean {
+  return target.startsWith(dir + path.sep) || target === dir;
 }
 
 function toDocsHref(
@@ -88,9 +93,14 @@ function toDocsHref(
     throw new Error(`${fromFile}: internal link '${trimmed}' must target a .md file or #anchor`);
   }
 
+  const isGermanSource = isUnderDir(fromFile, deDocsRoot);
+  const localeRoot = isGermanSource ? deDocsRoot : docsRoot;
   const resolved = path.resolve(path.dirname(fromFile), pathPart);
-  if (!resolved.startsWith(docsRoot + path.sep) && resolved !== docsRoot) {
-    throw new Error(`${fromFile}: internal link '${trimmed}' escapes docs root`);
+  if (!isUnderDir(resolved, localeRoot)) {
+    throw new Error(`${fromFile}: internal link '${trimmed}' escapes ${isGermanSource ? "de/" : ""} docs root`);
+  }
+  if (!isGermanSource && isUnderDir(resolved, deDocsRoot)) {
+    throw new Error(`${fromFile}: English doc link '${trimmed}' must not cross into de/`);
   }
   if (!fs.existsSync(resolved)) {
     throw new Error(`${fromFile}: dead internal link '${trimmed}'`);
@@ -103,11 +113,11 @@ function toDocsHref(
     }
   }
 
-  const rel = path.relative(docsRoot, resolved).replaceAll(path.sep, "/");
+  const rel = path.relative(localeRoot, resolved).replaceAll(path.sep, "/");
   const noExt = rel.replace(/\.md$/, "");
   const slug = noExt === "index" ? "" : noExt.replace(/\/index$/, "");
   if (offline) {
-    const fromRel = path.relative(docsRoot, fromFile).replaceAll(path.sep, "/");
+    const fromRel = path.relative(localeRoot, fromFile).replaceAll(path.sep, "/");
     const fromNoExt = fromRel.replace(/\.md$/, "");
     const fromSlug = fromNoExt === "index" ? "" : fromNoExt.replace(/\/index$/, "");
     const depth = fromSlug === "" ? 0 : fromSlug.split("/").length;
@@ -116,7 +126,10 @@ function toDocsHref(
     return `${targetPath}${hashPart}`;
   }
   const cleanBase = base.replace(/\/$/, "");
-  return slug === "" ? `${cleanBase}/docs/${hashPart}` : `${cleanBase}/docs/${slug}/${hashPart}`;
+  const localePrefix = isGermanSource ? "/de" : "";
+  return slug === ""
+    ? `${cleanBase}${localePrefix}/docs/${hashPart}`
+    : `${cleanBase}${localePrefix}/docs/${slug}/${hashPart}`;
 }
 
 export default function docsLinks(options: DocsLinksOptions = {}): AstroIntegration {

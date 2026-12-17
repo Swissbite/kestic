@@ -162,12 +162,29 @@ class MockElement {
     if (sel === ".page-toc-list" || sel === "ul.page-toc-list") {
       return this.attrs.get("class")?.split(" ").includes("page-toc-list") ?? false;
     }
+    if (sel === "[data-theme-toggle]") {
+      return this.attrs.has("data-theme-toggle") || "themeToggle" in this.dataset;
+    }
+    if (sel === "[data-theme-label]") {
+      return this.attrs.has("data-theme-label") || "themeLabel" in this.dataset;
+    }
     if (sel === "a[href]") return this.tagName === "A" && this.attrs.has("href");
     if (sel === ".topbar a.brand[href]") {
       return (
         this.tagName === "A" &&
         this.attrs.has("href") &&
         (this.attrs.get("class")?.split(" ").includes("brand") ?? false) &&
+        this.closest(".topbar") !== null
+      );
+    }
+    if (sel === ".lang-switcher") {
+      return this.attrs.get("class")?.split(" ").includes("lang-switcher") ?? false;
+    }
+    if (sel === ".topbar .lang-switcher a[href]") {
+      return (
+        this.tagName === "A" &&
+        this.attrs.has("href") &&
+        this.closest(".lang-switcher") !== null &&
         this.closest(".topbar") !== null
       );
     }
@@ -245,12 +262,14 @@ function buildPageDom(opts: {
   links: readonly string[];
   headings: readonly string[];
   brandHref?: string;
+  langHrefs?: readonly string[];
 }): {
   html: MockElement;
   sidebar: MockElement;
   main: MockElement;
   pageToc: MockElement | null;
   brand: MockElement;
+  langLinks: MockElement[];
   pageLinks: MockElement[];
 } {
   const html = new MockElement("html");
@@ -260,7 +279,14 @@ function buildPageDom(opts: {
     class: "brand",
     href: opts.brandHref ?? opts.links[0] ?? "index.html",
   });
-  topbar.append(brand);
+  const langSwitcher = new MockElement("nav", { class: "lang-switcher" });
+  const langLinks: MockElement[] = [];
+  for (const href of opts.langHrefs ?? []) {
+    const langLink = new MockElement("a", { href });
+    langSwitcher.append(langLink);
+    langLinks.push(langLink);
+  }
+  topbar.append(brand, langSwitcher);
   const sidebar = new MockElement("nav", { class: "sidebar" });
   const sidebarDrawer = new MockElement("details", { class: "sidebar-drawer", open: "" });
   const group = new MockElement("div", { class: "nav-group" });
@@ -305,7 +331,7 @@ function buildPageDom(opts: {
     body.append(topbar, sidebar, main);
   }
   html.append(body);
-  return { html, sidebar, main, pageToc, brand, pageLinks };
+  return { html, sidebar, main, pageToc, brand, langLinks, pageLinks };
 }
 
 test("docs-nav restores #main and .page-toc on pageshow after file:// click", async () => {
@@ -402,6 +428,7 @@ test("docs-nav swapPage uses instant scroll and refreshes depth-relative hrefs o
     links: ["index.html", "guides/first-backup/index.html", "troubleshooting/index.html"],
     headings: ["overview"],
     brandHref: "index.html",
+    langHrefs: ["/kestic/docs/", "/kestic/de/docs/", "/kestic/de-ch/docs/"],
   });
   const docListeners = new Map<string, Array<(e: unknown) => void>>();
   const winListeners = new Map<string, Array<(e: unknown) => void>>();
@@ -449,12 +476,18 @@ test("docs-nav swapPage uses instant scroll and refreshes depth-relative hrefs o
     links: ["../../index.html", "../../guides/first-backup/index.html", "../../troubleshooting/index.html"],
     headings: ["step-1", "step-2"],
     brandHref: "../../index.html",
+    langHrefs: [
+      "/kestic/docs/guides/first-backup/",
+      "/kestic/de/docs/guides/first-backup/",
+      "/kestic/de-ch/docs/guides/first-backup/",
+    ],
   });
   const depth0Dom = buildPageDom({
     activeIdx: 0,
     links: ["index.html", "guides/first-backup/index.html", "troubleshooting/index.html"],
     headings: ["overview"],
     brandHref: "index.html",
+    langHrefs: ["/kestic/docs/", "/kestic/de/docs/", "/kestic/de-ch/docs/"],
   });
 
   const fetchedUrls: string[] = [];
@@ -523,6 +556,9 @@ test("docs-nav swapPage uses instant scroll and refreshes depth-relative hrefs o
   assert.equal(scrollCalls[0]?.top, 0);
   assert.equal(scrollCalls[0]?.behavior, "instant");
   assert.equal(dom.brand.getAttribute("href"), "../../index.html");
+  assert.equal(dom.langLinks[0]?.getAttribute("href"), "/kestic/docs/guides/first-backup/");
+  assert.equal(dom.langLinks[1]?.getAttribute("href"), "/kestic/de/docs/guides/first-backup/");
+  assert.equal(dom.langLinks[2]?.getAttribute("href"), "/kestic/de-ch/docs/guides/first-backup/");
   assert.equal(dom.pageLinks[2]?.getAttribute("href"), "../../troubleshooting/index.html");
   assert.equal(dom.sidebar.querySelector(".page-toc-list"), null);
   const tocLinks = dom.html.querySelectorAll(".page-toc-list a[href^='#']");
@@ -1135,4 +1171,69 @@ test("docs-nav collapses .sidebar-drawer after sidebar link click at <= 820px (h
   assert.equal(offlineDrawer.open, false);
   await new Promise((r) => setTimeout(r, 150));
   assert.equal(assignedHref, "file:///docs/guides/first-backup/index.html");
+});
+
+test("docs-nav uses localized theme toggle dataset labels when present", () => {
+  const dom = buildPageDom({
+    activeIdx: 0,
+    links: ["index.html"],
+    headings: ["intro"],
+  });
+  const toggleBtn = new MockElement("button", { "data-theme-toggle": "" });
+  toggleBtn.dataset["themePrefix"] = "Design";
+  toggleBtn.dataset["labelAuto"] = "Auto";
+  toggleBtn.dataset["labelLight"] = "Hell";
+  toggleBtn.dataset["labelDark"] = "Dunkel";
+  toggleBtn.dataset["actionAuto"] = "Zu hellem Design wechseln";
+  toggleBtn.dataset["actionLight"] = "Zu dunklem Design wechseln";
+  toggleBtn.dataset["actionDark"] = "Zu Systemdesign wechseln";
+  const toggleLabel = new MockElement("span", { "data-theme-label": "" });
+  toggleBtn.append(toggleLabel);
+  dom.html.querySelector(".topbar")?.append(toggleBtn);
+
+  vm.runInNewContext(compileDocsNavScript(), {
+    URL,
+    Promise,
+    Map,
+    Set,
+    Number,
+    String,
+    Element: MockElement,
+    document: {
+      documentElement: dom.html,
+      readyState: "complete",
+      title: "Kestic-Handbuch",
+      querySelector: (s: string) => dom.html.querySelector(s),
+      querySelectorAll: (s: string) => dom.html.querySelectorAll(s),
+      getElementById: (id: string) => dom.html.getElementById(id),
+      addEventListener: () => {},
+    },
+    window: {
+      location: {
+        protocol: "https:",
+        origin: "https://swissbite.github.io",
+        href: "https://swissbite.github.io/kestic/de/docs/",
+        pathname: "/kestic/de/docs/",
+        hash: "",
+        search: "",
+      },
+      history: { state: null, pushState: () => {}, replaceState: () => {} },
+      scrollY: 0,
+      innerHeight: 800,
+      matchMedia: () => ({ matches: false }),
+      requestAnimationFrame: (cb: () => void) => cb(),
+      setTimeout,
+      clearTimeout,
+      scrollTo: () => {},
+      addEventListener: () => {},
+    },
+  });
+
+  assert.equal(toggleBtn.hidden, false);
+  assert.equal(toggleLabel.textContent, "Auto");
+  assert.equal(toggleBtn.getAttribute("aria-label"), "Design: Auto. Zu hellem Design wechseln");
+
+  toggleBtn.dispatch("click", {});
+  assert.equal(toggleLabel.textContent, "Hell");
+  assert.equal(toggleBtn.getAttribute("aria-label"), "Design: Hell. Zu dunklem Design wechseln");
 });

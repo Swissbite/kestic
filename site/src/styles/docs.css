@@ -117,6 +117,48 @@ button:focus-visible {
   text-decoration: none;
 }
 
+.topbar-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+}
+
+.lang-switcher {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--docs-border);
+  border-radius: 4px;
+  overflow: hidden;
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 13px;
+}
+
+.lang-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 10px;
+  color: var(--docs-muted);
+  text-decoration: none;
+  border-right: 1px solid var(--docs-border);
+}
+
+.lang-link:last-child {
+  border-right: none;
+}
+
+.lang-link:hover {
+  color: var(--docs-text);
+  background: var(--docs-code-bg);
+}
+
+.lang-link.is-current {
+  background: var(--docs-accent);
+  color: var(--docs-accent-fg);
+  font-weight: 700;
+}
+
 .theme-toggle {
   display: inline-flex;
   align-items: center;

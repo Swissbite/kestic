@@ -4,11 +4,11 @@
 //! Handbook URL resolution and external browser opening for `KesticApp`.
 
 use super::qobject::KesticApp;
-use crate::qt_bridge::ffi::{has_open_popup_in_active_window, open_external_url};
+use crate::qt_bridge::ffi::{has_open_popup_in_active_window, open_external_url, ui_languages};
 use cxx_qt_lib::QString;
 use kestic_core::docs::{
     DocTarget, OFFLINE_DOCS_DIR, help_target_for_connection_test, help_target_for_error_kind,
-    resolve_doc_url_with_root,
+    resolve_doc_url_for_languages,
 };
 use kestic_i18n::codes::{ConnectionTestCode, ErrorKind};
 use std::path::PathBuf;
@@ -37,7 +37,8 @@ fn try_open_url(url: &str) -> bool {
 }
 
 fn open_doc_target(target: DocTarget) -> QString {
-    let url = resolve_doc_url_with_root(target, &offline_docs_root());
+    let langs = ui_languages();
+    let url = resolve_doc_url_for_languages(target, &offline_docs_root(), &langs);
     if try_open_url(&url) {
         QString::default()
     } else {

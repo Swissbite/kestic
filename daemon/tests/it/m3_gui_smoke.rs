@@ -180,6 +180,7 @@ fn status_rows_env(root: &Path) -> (M3Rig, StdFakes) {
 ///   `m3-overview-status-wide-en.png` (`packaging/screenshots.tsv`).
 /// - AC-M1-13-8 (b): main menu is identical over a configured overview.
 /// - AC-M6-13-3: Handbook menu and F1 open offline HTML, web fallback, or copy-URL dialog.
+/// - AC-M9-389-4: `de` and `de_CH` resolve offline `de/` HTML and localized online fallbacks.
 #[test]
 fn m3_08_3_and_m1_13_8_and_m6_13_3_configured_overview_menu_and_handbook() {
     run_isolated_test(
@@ -203,58 +204,90 @@ fn m3_08_3_and_m1_13_8_and_m6_13_3_configured_overview_menu_and_handbook() {
             }
 
             let offline_dir = root.join("offline-docs");
-            fs::create_dir_all(offline_dir.join("troubleshooting")).expect("mkdir troubleshooting");
-            fs::create_dir_all(offline_dir.join("guides/custom-certificate"))
-                .expect("mkdir custom-certificate");
-            fs::write(offline_dir.join("index.html"), "<html></html>").expect("write index");
-            fs::write(
-                offline_dir.join("troubleshooting/index.html"),
-                "<html></html>",
-            )
-            .expect("write troubleshooting");
-            fs::write(
-                offline_dir.join("guides/custom-certificate/index.html"),
-                "<html></html>",
-            )
-            .expect("write custom-certificate");
+            for prefix in ["", "de/"] {
+                fs::create_dir_all(offline_dir.join(format!("{prefix}troubleshooting")))
+                    .expect("mkdir troubleshooting");
+                fs::create_dir_all(offline_dir.join(format!("{prefix}guides/custom-certificate")))
+                    .expect("mkdir custom-certificate");
+                fs::write(
+                    offline_dir.join(format!("{prefix}index.html")),
+                    "<html></html>",
+                )
+                .expect("write index");
+                fs::write(
+                    offline_dir.join(format!("{prefix}troubleshooting/index.html")),
+                    "<html></html>",
+                )
+                .expect("write troubleshooting");
+                fs::write(
+                    offline_dir.join(format!("{prefix}guides/custom-certificate/index.html")),
+                    "<html></html>",
+                )
+                .expect("write custom-certificate");
+            }
 
             let offline_str = offline_dir.to_string_lossy().into_owned();
-            let offline_url = format!("file://{offline_str}/index.html");
-            let log_offline = root.join("url-log-offline.txt");
-            let log_offline_str = log_offline.to_string_lossy().into_owned();
-            run_m3_gui_smoke_ephemeral_with_env(
-                root,
-                "m3-handbook-f1",
-                "wide",
-                "en",
-                &[
-                    ("KESTIC_SMOKE_OFFLINE_DOCS_DIR", &offline_str),
-                    ("KESTIC_SMOKE_URL_LOG", &log_offline_str),
-                    ("KESTIC_SMOKE_EXPECTED_URL", &offline_url),
-                ],
-            );
+            for (lang, expected_offline_url) in [
+                ("en", format!("file://{offline_str}/index.html")),
+                ("de", format!("file://{offline_str}/de/index.html")),
+                ("de_CH", format!("file://{offline_str}/de/index.html")),
+            ] {
+                let log_offline = root.join(format!("url-log-offline-{lang}.txt"));
+                let log_offline_str = log_offline.to_string_lossy().into_owned();
+                run_m3_gui_smoke_ephemeral_with_env(
+                    root,
+                    "m3-handbook-f1",
+                    "wide",
+                    lang,
+                    &[
+                        ("KESTIC_SMOKE_OFFLINE_DOCS_DIR", &offline_str),
+                        ("KESTIC_SMOKE_URL_LOG", &log_offline_str),
+                        ("KESTIC_SMOKE_EXPECTED_URL", &expected_offline_url),
+                    ],
+                );
+            }
 
             let missing_dir = root.join("no-offline-docs");
             let missing_str = missing_dir.to_string_lossy().into_owned();
-            let web_url = "https://swissbite.github.io/kestic/docs/";
-            let log_web = root.join("url-log-web.txt");
-            let log_web_str = log_web.to_string_lossy().into_owned();
-            run_m3_gui_smoke_ephemeral_with_env(
-                root,
-                "m3-handbook-f1",
-                "wide",
-                "de",
-                &[
-                    ("KESTIC_SMOKE_OFFLINE_DOCS_DIR", &missing_str),
-                    ("KESTIC_SMOKE_URL_LOG", &log_web_str),
-                    ("KESTIC_SMOKE_EXPECTED_URL", web_url),
-                ],
-            );
+            for (lang, web_url) in [
+                ("en", "https://swissbite.github.io/kestic/docs/"),
+                ("de", "https://swissbite.github.io/kestic/de/docs/"),
+                ("de_CH", "https://swissbite.github.io/kestic/de-ch/docs/"),
+            ] {
+                let log_web = root.join(format!("url-log-web-{lang}.txt"));
+                let log_web_str = log_web.to_string_lossy().into_owned();
+                run_m3_gui_smoke_ephemeral_with_env(
+                    root,
+                    "m3-handbook-f1",
+                    "wide",
+                    lang,
+                    &[
+                        ("KESTIC_SMOKE_OFFLINE_DOCS_DIR", &missing_str),
+                        ("KESTIC_SMOKE_URL_LOG", &log_web_str),
+                        ("KESTIC_SMOKE_EXPECTED_URL", web_url),
+                    ],
+                );
+            }
 
-            for (layout, lang, persistent) in [
-                ("wide", "en", true),
-                ("wide", "de", false),
-                ("narrow", "en", false),
+            for (layout, lang, web_url, persistent) in [
+                (
+                    "wide",
+                    "en",
+                    "https://swissbite.github.io/kestic/docs/",
+                    true,
+                ),
+                (
+                    "wide",
+                    "de",
+                    "https://swissbite.github.io/kestic/de/docs/",
+                    false,
+                ),
+                (
+                    "narrow",
+                    "en",
+                    "https://swissbite.github.io/kestic/docs/",
+                    false,
+                ),
             ] {
                 let log_fail = root.join(format!("url-log-fail-{layout}-{lang}.txt"));
                 let log_fail_str = log_fail.to_string_lossy().into_owned();

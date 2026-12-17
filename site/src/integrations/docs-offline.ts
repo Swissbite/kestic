@@ -1,15 +1,16 @@
 // SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Flattens Astro's `dist-offline/docs/*` output into `dist-offline/` and validates that the
-// resulting offline handbook is 100% self-contained for `file://` browsing.
+// Flattens Astro's `dist-offline/docs/*` and `dist-offline/de/docs/*` output into
+// `dist-offline/` and `dist-offline/de/` and validates that the resulting offline handbook is
+// 100% self-contained for `file://` browsing.
 
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AstroIntegration } from "astro";
 
-export const REQUIRED_OFFLINE_PAGES: readonly string[] = [
+const BASE_REQUIRED_OFFLINE_PAGES: readonly string[] = [
   "index.html",
   "explanation/concepts/index.html",
   "guides/first-backup/index.html",
@@ -23,6 +24,11 @@ export const REQUIRED_OFFLINE_PAGES: readonly string[] = [
   "troubleshooting/index.html",
   "reference/known-limitations/index.html",
   "faq/index.html",
+];
+
+export const REQUIRED_OFFLINE_PAGES: readonly string[] = [
+  ...BASE_REQUIRED_OFFLINE_PAGES,
+  ...BASE_REQUIRED_OFFLINE_PAGES.map((page) => `de/${page}`),
 ];
 
 function collectFiles(root: string, dir: string, out: string[]): void {
@@ -294,14 +300,22 @@ export default function docsOffline(): AstroIntegration {
       "astro:build:done": ({ dir, logger }) => {
         const outDir = path.resolve(fileURLToPath(dir));
         const docsDir = path.join(outDir, "docs");
+        const deDocsDir = path.join(outDir, "de", "docs");
         if (!fs.existsSync(docsDir)) {
-          throw new Error(`Offline build did not emit handbook pages under ${docsDir}`);
+          throw new Error(`Offline build did not emit English handbook pages under ${docsDir}`);
+        }
+        if (!fs.existsSync(deDocsDir)) {
+          throw new Error(`Offline build did not emit German handbook pages under ${deDocsDir}`);
+        }
+        if (fs.existsSync(path.join(outDir, "de-ch"))) {
+          throw new Error(`Offline build must not emit de-ch pages under ${outDir}`);
         }
         const stagingName = `.__docs_tmp_${process.pid}`;
         const staging = path.join(outDir, stagingName);
         fs.rmSync(staging, { recursive: true, force: true });
         try {
           fs.renameSync(docsDir, staging);
+          fs.renameSync(deDocsDir, path.join(staging, "de"));
           for (const entry of fs.readdirSync(outDir)) {
             if (entry !== stagingName) {
               fs.rmSync(path.join(outDir, entry), { recursive: true, force: true });

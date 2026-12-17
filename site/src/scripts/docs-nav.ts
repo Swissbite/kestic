@@ -70,11 +70,6 @@
   const initThemeToggle = (): void => {
     type Theme = "auto" | "light" | "dark";
     const order: readonly Theme[] = ["auto", "light", "dark"];
-    const nextAction: Record<Theme, string> = {
-      auto: "Switch to light theme",
-      light: "Switch to dark theme",
-      dark: "Switch to system theme",
-    };
 
     const readTheme = (): Theme => {
       const value = safeLocalGet(THEME_KEY);
@@ -93,13 +88,25 @@
 
     for (const button of document.querySelectorAll<HTMLButtonElement>("[data-theme-toggle]")) {
       const label = button.querySelector<HTMLElement>("[data-theme-label]");
+      const themePrefix = button.dataset["themePrefix"] ?? "Theme";
+      const themeLabels: Record<Theme, string> = {
+        auto: button.dataset["labelAuto"] ?? "auto",
+        light: button.dataset["labelLight"] ?? "light",
+        dark: button.dataset["labelDark"] ?? "dark",
+      };
+      const nextAction: Record<Theme, string> = {
+        auto: button.dataset["actionAuto"] ?? "Switch to light theme",
+        light: button.dataset["actionLight"] ?? "Switch to dark theme",
+        dark: button.dataset["actionDark"] ?? "Switch to system theme",
+      };
       let current = readTheme();
       const render = (): void => {
+        const display = themeLabels[current];
         if (label !== null) {
-          label.textContent = current;
+          label.textContent = display;
         }
         const action = nextAction[current];
-        button.setAttribute("aria-label", `Theme: ${current}. ${action}`);
+        button.setAttribute("aria-label", `${themePrefix}: ${display}. ${action}`);
         button.title = action;
       };
       render();
@@ -543,7 +550,7 @@
         document.title = parsed.title;
       }
 
-      // Refresh depth-relative sidebar and topbar brand hrefs so dist-offline/ also works over HTTP.
+      // Refresh depth-relative sidebar, topbar brand, and language-switcher hrefs across soft nav.
       const currentBrandLinks = document.querySelectorAll<HTMLAnchorElement>(".topbar a.brand[href]");
       const fetchedBrandLinks = parsed.querySelectorAll<HTMLAnchorElement>(".topbar a.brand[href]");
       if (currentBrandLinks.length === fetchedBrandLinks.length) {
@@ -551,6 +558,20 @@
           const nextHref = fetchedBrandLinks[i]?.getAttribute("href");
           if (nextHref !== null && nextHref !== undefined) {
             currentBrandLinks[i]?.setAttribute("href", nextHref);
+          }
+        }
+      }
+      const currentLangLinks = document.querySelectorAll<HTMLAnchorElement>(
+        ".topbar .lang-switcher a[href]",
+      );
+      const fetchedLangLinks = parsed.querySelectorAll<HTMLAnchorElement>(
+        ".topbar .lang-switcher a[href]",
+      );
+      if (currentLangLinks.length === fetchedLangLinks.length) {
+        for (let i = 0; i < currentLangLinks.length; i += 1) {
+          const nextHref = fetchedLangLinks[i]?.getAttribute("href");
+          if (nextHref !== null && nextHref !== undefined) {
+            currentLangLinks[i]?.setAttribute("href", nextHref);
           }
         }
       }
