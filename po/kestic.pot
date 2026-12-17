@@ -5550,13 +5550,15 @@ msgid "Background service:"
 msgstr ""
 
 #: gui/src/window/MainAboutPage.qml
-msgid "Encrypted backup manager for Plasma powered by restic (%1)"
+msgid ""
+"Encrypted backup manager for Plasma powered by restic (%1). The name "
+"combines KDE and restic."
 msgstr ""
 
 #: gui/src/window/MainAboutPage.qml
 msgid ""
-"The name Kestic combines KDE and restic. Kestic is an independent project "
-"and is not affiliated with KDE e.V. or the restic project."
+"Kestic is an independent project and is not affiliated with KDE e.V. or the "
+"restic project."
 msgstr ""
 
 #: gui/src/window/MainAboutPage.qml

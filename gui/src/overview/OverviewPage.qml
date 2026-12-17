@@ -508,6 +508,7 @@ Kirigami.ScrollablePage {
 
             Kirigami.CardsLayout {
                 objectName: "overviewCardsLayout"
+                minimumColumnWidth: Kirigami.Units.gridUnit * 16
                 Layout.fillWidth: true
 
                 // Not a list: the backup cards, a card grid; each card is a Tab stop of its own.
@@ -694,9 +695,12 @@ Kirigami.ScrollablePage {
                             }
 
                             Controls.Label {
+                                objectName: "cardActiveProgressLabel"
                                 visible: card.isRunning && card.activeProgressText !== ""
                                 text: card.activeProgressText
+                                textFormat: Text.PlainText
                                 opacity: 0.8
+                                wrapMode: Text.WordWrap
                                 Layout.fillWidth: true
                             }
 
