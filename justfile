@@ -140,6 +140,8 @@ deb:
         "$target/release/net.daester.Kestic.daemon.desktop"
     cargo run --quiet -p kestic-core --example manpage -- "$version" \
         | gzip -n -c > "$target/release/kestic.1.gz"
+    cargo run --quiet -p kestic-core --example manpage -- "$version" de \
+        | gzip -n -c > "$target/release/kestic.de.1.gz"
     rm -rf "$target/release/docs-html"
     if [ -n "${KESTIC_OFFLINE_DOCS_DIR:-}" ]; then
         mkdir -p "$target/release/docs-html"

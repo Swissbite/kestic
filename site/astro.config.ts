@@ -15,7 +15,10 @@ export default defineConfig({
   trailingSlash: "ignore",
   i18n: {
     defaultLocale: "en",
-    locales: ["en"],
+    locales: ["en", "de", "de-ch"],
+    routing: {
+      prefixDefaultLocale: false,
+    },
   },
   // The site is a single page, so a separate stylesheet brings no caching
   // gain and only delays the first paint by one more request.

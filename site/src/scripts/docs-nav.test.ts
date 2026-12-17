@@ -162,6 +162,12 @@ class MockElement {
     if (sel === ".page-toc-list" || sel === "ul.page-toc-list") {
       return this.attrs.get("class")?.split(" ").includes("page-toc-list") ?? false;
     }
+    if (sel === "[data-theme-toggle]") {
+      return this.attrs.has("data-theme-toggle") || "themeToggle" in this.dataset;
+    }
+    if (sel === "[data-theme-label]") {
+      return this.attrs.has("data-theme-label") || "themeLabel" in this.dataset;
+    }
     if (sel === "a[href]") return this.tagName === "A" && this.attrs.has("href");
     if (sel === ".topbar a.brand[href]") {
       return (
@@ -1135,4 +1141,69 @@ test("docs-nav collapses .sidebar-drawer after sidebar link click at <= 820px (h
   assert.equal(offlineDrawer.open, false);
   await new Promise((r) => setTimeout(r, 150));
   assert.equal(assignedHref, "file:///docs/guides/first-backup/index.html");
+});
+
+test("docs-nav uses localized theme toggle dataset labels when present", () => {
+  const dom = buildPageDom({
+    activeIdx: 0,
+    links: ["index.html"],
+    headings: ["intro"],
+  });
+  const toggleBtn = new MockElement("button", { "data-theme-toggle": "" });
+  toggleBtn.dataset["themePrefix"] = "Design";
+  toggleBtn.dataset["labelAuto"] = "Auto";
+  toggleBtn.dataset["labelLight"] = "Hell";
+  toggleBtn.dataset["labelDark"] = "Dunkel";
+  toggleBtn.dataset["actionAuto"] = "Zu hellem Design wechseln";
+  toggleBtn.dataset["actionLight"] = "Zu dunklem Design wechseln";
+  toggleBtn.dataset["actionDark"] = "Zu Systemdesign wechseln";
+  const toggleLabel = new MockElement("span", { "data-theme-label": "" });
+  toggleBtn.append(toggleLabel);
+  dom.html.querySelector(".topbar")?.append(toggleBtn);
+
+  vm.runInNewContext(compileDocsNavScript(), {
+    URL,
+    Promise,
+    Map,
+    Set,
+    Number,
+    String,
+    Element: MockElement,
+    document: {
+      documentElement: dom.html,
+      readyState: "complete",
+      title: "Kestic-Handbuch",
+      querySelector: (s: string) => dom.html.querySelector(s),
+      querySelectorAll: (s: string) => dom.html.querySelectorAll(s),
+      getElementById: (id: string) => dom.html.getElementById(id),
+      addEventListener: () => {},
+    },
+    window: {
+      location: {
+        protocol: "https:",
+        origin: "https://swissbite.github.io",
+        href: "https://swissbite.github.io/kestic/de/docs/",
+        pathname: "/kestic/de/docs/",
+        hash: "",
+        search: "",
+      },
+      history: { state: null, pushState: () => {}, replaceState: () => {} },
+      scrollY: 0,
+      innerHeight: 800,
+      matchMedia: () => ({ matches: false }),
+      requestAnimationFrame: (cb: () => void) => cb(),
+      setTimeout,
+      clearTimeout,
+      scrollTo: () => {},
+      addEventListener: () => {},
+    },
+  });
+
+  assert.equal(toggleBtn.hidden, false);
+  assert.equal(toggleLabel.textContent, "Auto");
+  assert.equal(toggleBtn.getAttribute("aria-label"), "Design: Auto. Zu hellem Design wechseln");
+
+  toggleBtn.dispatch("click", {});
+  assert.equal(toggleLabel.textContent, "Hell");
+  assert.equal(toggleBtn.getAttribute("aria-label"), "Design: Hell. Zu dunklem Design wechseln");
 });

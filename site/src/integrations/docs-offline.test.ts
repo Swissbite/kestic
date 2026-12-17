@@ -19,11 +19,17 @@ function withTempOfflineSite(
       fs.mkdirSync(path.dirname(full), { recursive: true });
       const depth = rel === "index.html" ? 0 : rel.split("/").length - 1;
       const rootPrefix = "../".repeat(depth);
+      const isDe = rel.startsWith("de/");
+      const localRel = isDe ? rel.slice(3) : rel;
+      const switchHref = isDe
+        ? `${rootPrefix}${localRel}`
+        : `${rootPrefix}de/${localRel}`;
       const html = `<!doctype html>
-<html lang="en">
+<html lang="${isDe ? "de" : "en"}">
 <head><meta charset="utf-8" /><title>Test</title><style>body{}</style></head>
 <body>
   <a href="${rootPrefix}index.html">Home</a>
+  <a href="${switchHref}">Switch</a>
   <main id="main"><h2 id="overview">Overview</h2><a href="#overview">Self</a></main>
   <script>console.log("ok");</script>
 </body>
@@ -37,10 +43,24 @@ function withTempOfflineSite(
   }
 }
 
-test("verifyOfflineHtmlDir accepts a valid self-contained 13-page handbook", () => {
+test("verifyOfflineHtmlDir accepts a valid self-contained 26-page en+de handbook", () => {
   withTempOfflineSite((dir) => {
     assert.doesNotThrow(() => verifyOfflineHtmlDir(dir));
   });
+});
+
+test("verifyOfflineHtmlDir rejects missing required German page", () => {
+  withTempOfflineSite(
+    (dir) => {
+      assert.throws(
+        () => verifyOfflineHtmlDir(dir),
+        /Missing required offline handbook page: de\/faq\/index\.html/,
+      );
+    },
+    (dir) => {
+      fs.rmSync(path.join(dir, "de/faq/index.html"));
+    },
+  );
 });
 
 test("verifyOfflineHtmlDir rejects missing required page", () => {

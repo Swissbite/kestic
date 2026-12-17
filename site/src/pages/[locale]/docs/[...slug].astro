@@ -1,0 +1,53 @@
+---
+// SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import { getCollection, type CollectionEntry } from "astro:content";
+import DocsPage from "../../../components/DocsPage.astro";
+import { docSlugFromId, isGermanDocId } from "../../../i18n/docs-chrome.ts";
+
+type DocEntry = CollectionEntry<"docs">;
+
+export async function getStaticPaths() {
+  const isOffline = process.env["KESTIC_DOCS_OFFLINE"] === "1";
+  const locales = isOffline ? (["de"] as const) : (["de", "de-ch"] as const);
+  const entries = await getCollection("docs");
+  const deEntries = entries
+    .filter((entry) => isGermanDocId(entry.id))
+    .sort((a, b) => a.data.order - b.data.order || docSlugFromId(a.id).localeCompare(docSlugFromId(b.id)));
+
+  return locales.flatMap((locale) =>
+    deEntries.map((entry) => {
+      const slug = docSlugFromId(entry.id);
+      return {
+        params: {
+          locale,
+          slug: slug === "" ? undefined : slug,
+        },
+        props: {
+          entry,
+          allLocaleEntries: deEntries,
+          locale,
+          currentSlug: slug,
+        },
+      };
+    }),
+  );
+}
+
+interface Props {
+  entry: DocEntry;
+  allLocaleEntries: readonly DocEntry[];
+  locale: "de" | "de-ch";
+  currentSlug: string;
+}
+
+const { entry, allLocaleEntries, locale, currentSlug } = Astro.props;
+---
+
+<DocsPage
+  entry={entry}
+  allLocaleEntries={allLocaleEntries}
+  locale={locale}
+  currentSlug={currentSlug}
+/>

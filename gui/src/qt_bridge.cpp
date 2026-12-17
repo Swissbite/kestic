@@ -19,6 +19,7 @@
 #include <QPointer>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QStringList>
 #include <QTimer>
 #include <QUrl>
 #include <QVariant>
@@ -485,6 +486,17 @@ rust::String format_date(std::int32_t year, std::int32_t month, std::int32_t day
 std::int32_t local_offset_seconds(std::int64_t unix_secs) {
     const QDateTime dt = QDateTime::fromSecsSinceEpoch(static_cast<qint64>(unix_secs)).toLocalTime();
     return static_cast<std::int32_t>(dt.offsetFromUtc());
+}
+
+rust::Vec<rust::String> ui_languages() {
+    rust::Vec<rust::String> out;
+    const QStringList langs = QLocale().uiLanguages();
+    out.reserve(static_cast<size_t>(langs.size()));
+    for (const QString& lang : langs) {
+        const QByteArray utf8 = lang.toUtf8();
+        out.push_back(rust::String(utf8.constData(), static_cast<size_t>(utf8.size())));
+    }
+    return out;
 }
 
 void install_keyboard_handlers(QQmlApplicationEngine& engine) {
