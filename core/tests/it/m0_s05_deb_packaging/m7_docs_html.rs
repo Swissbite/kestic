@@ -112,10 +112,66 @@ fn collect_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// AC-M6-13-1 (a), (b): Astro-built offline HTML handbook is bundled in `/usr/share/doc/kestic/html/`
-/// of the `.deb` with all 13 pages, relative `index.html` links, zero root-relative `/kestic/` or
-/// `/_astro/` paths, zero `<script type="module">`, inlined CSS and compiled classic `docs-nav`
-/// script, visible `CC-BY-SA-4.0` footer, zero duplicate IDs, and zero `.js` files in `site/src/`.
+fn assert_offline_switcher(body_only: &str, rel: &str) {
+    assert!(
+        !body_only.contains("data-lang-choice"),
+        "{rel}: offline HTML must not carry data-lang-choice (AC-M9-217-4 (b))"
+    );
+    assert!(
+        body_only.contains("class=\"lang-switcher\"")
+            && body_only.contains(">EN</a>")
+            && body_only.contains(">DE</a>")
+            && body_only.contains(">DE-CH</a>"),
+        "{rel}: offline HTML must render EN | DE | DE-CH language switcher"
+    );
+}
+
+fn verify_all_offline_links(
+    ids_by_page: &BTreeMap<String, HashSet<String>>,
+    hrefs_by_page: &BTreeMap<String, Vec<String>>,
+) {
+    for (rel, hrefs) in hrefs_by_page {
+        let base_dir = Path::new(rel).parent().unwrap_or_else(|| Path::new(""));
+        for href in hrefs {
+            if href.starts_with("https://")
+                || href.starts_with("http://")
+                || href.starts_with("mailto:")
+                || href.starts_with("data:image/")
+            {
+                continue;
+            }
+            if let Some(frag) = href.strip_prefix('#') {
+                assert!(
+                    !frag.is_empty() && ids_by_page[rel].contains(frag),
+                    "{rel}: dead same-page anchor #{frag}"
+                );
+                continue;
+            }
+            let (path_part, frag_opt) = match href.split_once('#') {
+                Some((p, f)) => (p, Some(f)),
+                None => (href.as_str(), None),
+            };
+            let target_rel = normalize_rel_path(base_dir, path_part)
+                .unwrap_or_else(|| panic!("{rel}: invalid relative href {href:?}"));
+            let target_ids = ids_by_page
+                .get(&target_rel)
+                .unwrap_or_else(|| panic!("{rel}: broken link {href:?} -> {target_rel}"));
+            if let Some(frag) = frag_opt {
+                assert!(
+                    !frag.is_empty() && target_ids.contains(frag),
+                    "{rel}: broken anchor {href:?} -> {target_rel}#{frag}"
+                );
+            }
+        }
+    }
+}
+
+/// AC-M6-13-1 (a), (b) & AC-M9-389-3 (b): Astro-built offline HTML handbook is bundled in
+/// `/usr/share/doc/kestic/html/` of the `.deb` with all 39 pages (`en`, `de`, `de-ch`), relative
+/// `index.html` links, zero root-relative `/kestic/` or `/_astro/` paths, zero
+/// `<script type="module">`, inlined CSS and compiled classic `docs-nav` script, `EN | DE | DE-CH`
+/// switcher without `data-lang-choice`, visible `CC-BY-SA-4.0` footer, zero duplicate IDs, and
+/// zero `.js` files in `site/src/`.
 #[test]
 fn ac_m6_13_1_offline_html_bundled_in_deb() {
     let contents = deb_contents();
@@ -132,6 +188,10 @@ fn ac_m6_13_1_offline_html_bundled_in_deb() {
     assert!(
         !html_root.join("docs.css").exists() && !html_root.join("_astro").exists(),
         "unpacked html root must not contain docs.css or _astro/"
+    );
+    assert!(
+        html_root.join("de-ch").is_dir(),
+        "unpacked html root must contain de-ch/"
     );
 
     let expected_pages = expected_html_pages_from_docs_md();
@@ -197,6 +257,7 @@ fn ac_m6_13_1_offline_html_bundled_in_deb() {
             "<style",
             "</style>",
         );
+        assert_offline_switcher(&body_only, rel);
         assert!(
             !body_only.contains("href=\"/kestic/") && !body_only.contains("href=\"/"),
             "{rel}: offline HTML must not contain root-relative links"
@@ -210,41 +271,7 @@ fn ac_m6_13_1_offline_html_bundled_in_deb() {
         hrefs_by_page.insert(rel.clone(), collect_html_hrefs(&body_only));
     }
 
-    // Verify every local link and #fragment anchor across all EN and DE offline HTML pages.
-    for (rel, hrefs) in &hrefs_by_page {
-        let base_dir = Path::new(rel).parent().unwrap_or_else(|| Path::new(""));
-        for href in hrefs {
-            if href.starts_with("https://")
-                || href.starts_with("http://")
-                || href.starts_with("mailto:")
-                || href.starts_with("data:image/")
-            {
-                continue;
-            }
-            if let Some(frag) = href.strip_prefix('#') {
-                assert!(
-                    !frag.is_empty() && ids_by_page[rel].contains(frag),
-                    "{rel}: dead same-page anchor #{frag}"
-                );
-                continue;
-            }
-            let (path_part, frag_opt) = match href.split_once('#') {
-                Some((p, f)) => (p, Some(f)),
-                None => (href.as_str(), None),
-            };
-            let target_rel = normalize_rel_path(base_dir, path_part)
-                .unwrap_or_else(|| panic!("{rel}: invalid relative href {href:?}"));
-            let target_ids = ids_by_page
-                .get(&target_rel)
-                .unwrap_or_else(|| panic!("{rel}: broken link {href:?} -> {target_rel}"));
-            if let Some(frag) = frag_opt {
-                assert!(
-                    !frag.is_empty() && target_ids.contains(frag),
-                    "{rel}: broken anchor {href:?} -> {target_rel}#{frag}"
-                );
-            }
-        }
-    }
+    verify_all_offline_links(&ids_by_page, &hrefs_by_page);
 
     let site_src = workspace_root().join("site/src");
     let mut site_files = Vec::new();
@@ -754,6 +781,126 @@ fn strip_non_prose_blocks(html: &str) -> String {
     strip_tag_block(&no_pre, "<code", "</code>")
 }
 
+fn extract_visible_prose_text(html: &str) -> String {
+    let stripped = strip_non_prose_blocks(html);
+    let mut out = String::with_capacity(stripped.len());
+    let mut in_tag = false;
+    let mut quote: Option<char> = None;
+    for ch in stripped.chars() {
+        if !in_tag {
+            if ch == '<' {
+                in_tag = true;
+            } else {
+                out.push(ch);
+            }
+        } else if let Some(q) = quote {
+            if ch == q {
+                quote = None;
+            }
+        } else if ch == '"' || ch == '\'' {
+            quote = Some(ch);
+        } else if ch == '>' {
+            in_tag = false;
+        }
+    }
+    out
+}
+
+fn assert_de_ch_anchors_and_links() {
+    let ch_ts = read_deb_html("de-ch/troubleshooting/index.html");
+    for kind in ErrorKind::ALL {
+        let marker = format!("id=\"{}\"", kind.as_str());
+        assert!(
+            ch_ts.contains(&marker),
+            "de-ch/troubleshooting/index.html missing anchor {marker}"
+        );
+    }
+    let ts_toc = extract_page_toc_list(&ch_ts, "de-ch/troubleshooting/index.html");
+    for kind in ErrorKind::ALL {
+        let link_marker = format!("href=\"#{}\"", kind.as_str());
+        assert!(
+            ts_toc.contains(&link_marker),
+            "de-ch/troubleshooting/index.html page-toc-list missing {link_marker}"
+        );
+    }
+    assert!(
+        !ts_toc.contains("href=\"#festplatte-oder-cache-voll-kein-speicherplatz-mehr-frei\"")
+            && !ts_toc.contains("href=\"#externes-usb-laufwerk-schreibgeschützt-eingebunden\""),
+        "de-ch/troubleshooting/index.html page-toc-list must exclude H3 anchors"
+    );
+    for explicit in [
+        "id=\"diagnosing-unexpected-behavior\"",
+        "id=\"reporting-a-bug\"",
+        "id=\"common-real-world-issues\"",
+    ] {
+        assert!(
+            ch_ts.contains(explicit),
+            "de-ch/troubleshooting/index.html missing explicit anchor {explicit}"
+        );
+    }
+    assert!(
+        ch_ts.contains("schliessen")
+            && ch_ts.contains("Wiederherstellen nach <code>&lt;path&gt;</code> ist nicht sicher möglich. Stattdessen «In neuen Ordner» wählen.")
+            && !ch_ts.contains("schließen"),
+        "de-ch/troubleshooting/index.html must contain Swiss German text"
+    );
+
+    let ch_new_pc = read_deb_html("de-ch/guides/new-computer/index.html");
+    for explicit in [
+        "id=\"adopt-backups-on-a-new-computer\"",
+        "id=\"terminal-use-alongside-kestic\"",
+        "id=\"emergency-access-without-kestic\"",
+    ] {
+        assert!(
+            ch_new_pc.contains(explicit),
+            "de-ch/guides/new-computer/index.html missing anchor {explicit}"
+        );
+    }
+
+    let ch_limits = read_deb_html("de-ch/reference/known-limitations/index.html");
+    assert!(
+        ch_limits.contains("id=\"append-only-destinations\""),
+        "de-ch/reference/known-limitations/index.html missing #append-only-destinations anchor"
+    );
+    let ch_faq = read_deb_html("de-ch/faq/index.html");
+    assert!(
+        ch_faq.contains(
+            "id=\"what-is-the-difference-between-removing-a-backup-and-deleting-snapshots\""
+        ) && ch_faq.contains("id=\"how-do-i-keep-kestic-up-to-date\""),
+        "de-ch/faq/index.html missing shared explicit anchors"
+    );
+
+    let en_index = read_deb_html("index.html");
+    let de_index = read_deb_html("de/index.html");
+    let ch_index = read_deb_html("de-ch/index.html");
+    assert!(
+        en_index.contains("href=\"de/index.html\"")
+            && en_index.contains("href=\"de-ch/index.html\"")
+            && en_index.contains("DE-CH")
+            && de_index.contains("href=\"../index.html\"")
+            && de_index.contains("href=\"../de-ch/index.html\"")
+            && ch_index.contains("href=\"../index.html\"")
+            && ch_index.contains("href=\"../de/index.html\"")
+            && ch_index.contains("«Grundbegriffe»")
+            && ch_index.contains("regelmässige"),
+        "offline EN/DE/DE-CH index pages must link across all three locales and use Swiss orthography"
+    );
+
+    let ch_dest = read_deb_html("de-ch/guides/destinations/index.html");
+    let en_dest = read_deb_html("guides/destinations/index.html");
+    let de_dest = read_deb_html("de/guides/destinations/index.html");
+    assert!(
+        ch_dest.contains("href=\"../../../guides/destinations/index.html\"")
+            && ch_dest.contains("href=\"../../../de/guides/destinations/index.html\"")
+            && ch_dest.contains(
+                "href=\"../../reference/known-limitations/index.html#append-only-destinations\""
+            )
+            && en_dest.contains("href=\"../../de-ch/guides/destinations/index.html\"")
+            && de_dest.contains("href=\"../../../de-ch/guides/destinations/index.html\""),
+        "nested pages must have working relative EN/DE/DE-CH switcher and known-limitations links"
+    );
+}
+
 /// AC-M9-389-3 (b) & #651: all 13 Swiss German handbook chapters are bundled under
 /// `/usr/share/doc/kestic/html/de-ch/` with Swiss German orthography (`ss`, `«…»`), all 21
 /// shared explicit `<h2 id=…>` anchors intact, and working `EN | DE | DE-CH` switcher links.
@@ -807,7 +954,8 @@ fn ac_m9_389_3_swiss_german_handbook_in_deb() {
             ch_html.contains("<html lang=\"de-CH\">") && ch_html.contains(expected_heading),
             "{ch_rel} missing lang=\"de-CH\" or heading {expected_heading}"
         );
-        let ch_prose = strip_non_prose_blocks(&ch_html);
+        let ch_body = strip_non_prose_blocks(&ch_html);
+        let ch_prose = extract_visible_prose_text(&ch_html);
         assert!(
             !ch_prose.contains('ß') && !ch_prose.contains('„') && !ch_prose.contains('“'),
             "{ch_rel} must use Swiss German orthography without ß or „/“ in prose"
@@ -815,71 +963,12 @@ fn ac_m9_389_3_swiss_german_handbook_in_deb() {
         let de_ids: BTreeSet<String> = collect_html_ids(&strip_non_prose_blocks(&de_html))
             .into_iter()
             .collect();
-        let ch_ids: BTreeSet<String> = collect_html_ids(&ch_prose).into_iter().collect();
+        let ch_ids: BTreeSet<String> = collect_html_ids(&ch_body).into_iter().collect();
         assert_eq!(
             ch_ids, de_ids,
             "{ch_rel} must preserve all HTML IDs identically to {de_rel}"
         );
     }
 
-    let ch_ts = read_deb_html("de-ch/troubleshooting/index.html");
-    for kind in ErrorKind::ALL {
-        let marker = format!("id=\"{}\"", kind.as_str());
-        assert!(
-            ch_ts.contains(&marker),
-            "de-ch/troubleshooting/index.html missing anchor {marker}"
-        );
-    }
-    for explicit in [
-        "id=\"diagnosing-unexpected-behavior\"",
-        "id=\"reporting-a-bug\"",
-        "id=\"common-real-world-issues\"",
-    ] {
-        assert!(
-            ch_ts.contains(explicit),
-            "de-ch/troubleshooting/index.html missing explicit anchor {explicit}"
-        );
-    }
-    assert!(
-        ch_ts.contains("schliessen")
-            && ch_ts.contains("Wiederherstellen nach <code>&lt;path&gt;</code> ist nicht sicher möglich. Stattdessen «In neuen Ordner» wählen.")
-            && !ch_ts.contains("schließen"),
-        "de-ch/troubleshooting/index.html must contain Swiss German text"
-    );
-
-    let ch_new_pc = read_deb_html("de-ch/guides/new-computer/index.html");
-    for explicit in [
-        "id=\"adopt-backups-on-a-new-computer\"",
-        "id=\"terminal-use-alongside-kestic\"",
-        "id=\"emergency-access-without-kestic\"",
-    ] {
-        assert!(
-            ch_new_pc.contains(explicit),
-            "de-ch/guides/new-computer/index.html missing anchor {explicit}"
-        );
-    }
-
-    let en_index = read_deb_html("index.html");
-    let de_index = read_deb_html("de/index.html");
-    let ch_index = read_deb_html("de-ch/index.html");
-    assert!(
-        en_index.contains("href=\"de/index.html\"")
-            && en_index.contains("href=\"de-ch/index.html\"")
-            && en_index.contains("DE-CH")
-            && de_index.contains("href=\"../index.html\"")
-            && de_index.contains("href=\"../de-ch/index.html\"")
-            && ch_index.contains("href=\"../index.html\"")
-            && ch_index.contains("href=\"../de/index.html\""),
-        "offline EN/DE/DE-CH index pages must link across all three locales"
-    );
-
-    let ch_dest = read_deb_html("de-ch/guides/destinations/index.html");
-    assert!(
-        ch_dest.contains("href=\"../../../guides/destinations/index.html\"")
-            && ch_dest.contains("href=\"../../../de/guides/destinations/index.html\"")
-            && ch_dest.contains(
-                "href=\"../../reference/known-limitations/index.html#append-only-destinations\""
-            ),
-        "de-ch/guides/destinations/index.html must have working relative EN/DE switcher and known-limitations links"
-    );
+    assert_de_ch_anchors_and_links();
 }

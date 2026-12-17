@@ -104,11 +104,15 @@ function assertNoForbiddenMarkup(rawHtml: string, relPath: string): void {
     throw new Error(`${relPath}: root-relative /_astro/ path is forbidden in offline HTML`);
   }
 
+  const stripped = stripScriptsAndStyles(rawHtml);
   const rootRelAttrRe =
     /\b(?:href|src|action|data-light-src|data-dark-src)\s*=\s*(?:"(\/[^"]*)"|'(\/[^']*)'|(\/[^\s"'=<>`]+))/gi;
-  for (const match of stripScriptsAndStyles(rawHtml).matchAll(rootRelAttrRe)) {
+  for (const match of stripped.matchAll(rootRelAttrRe)) {
     const val = match[1] ?? match[2] ?? match[3] ?? "";
     throw new Error(`${relPath}: root-relative URL '${val}' is forbidden in offline HTML`);
+  }
+  if (/\bdata-lang-choice\s*=/i.test(stripped)) {
+    throw new Error(`${relPath}: data-lang-choice attribute is forbidden in offline HTML`);
   }
 
   const rootRelCssUrlRe = /url\(\s*["']?(\/[^)"']+)["']?\s*\)/gi;
@@ -284,6 +288,11 @@ export function verifyOfflineHtmlDir(outDirInput: string): void {
     for (const id of deH2) {
       if (!deChH2.has(id)) {
         throw new Error(`${rel}: missing <h2 id="${id}"> anchor present in ${deRel}`);
+      }
+    }
+    for (const id of deChH2) {
+      if (!deH2.has(id)) {
+        throw new Error(`${rel}: unexpected <h2 id="${id}"> anchor absent in ${deRel}`);
       }
     }
   }

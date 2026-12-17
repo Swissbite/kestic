@@ -427,6 +427,32 @@ test("verifyOfflineHtmlDir enforces Swiss German orthography and h2 anchor parit
       );
     },
   );
+
+  withTempOfflineSite(
+    (dir) => {
+      assert.throws(() => verifyOfflineHtmlDir(dir), /unexpected <h2 id="extra-de-ch-anchor"> anchor/);
+    },
+    (dir) => {
+      fs.writeFileSync(
+        path.join(dir, "de-ch/faq/index.html"),
+        '<html lang="de-CH"><main id="main"><h2 id="overview">Übersicht</h2><h2 id="extra-de-ch-anchor">Extra</h2></main></html>',
+        "utf8",
+      );
+    },
+  );
+
+  withTempOfflineSite(
+    (dir) => {
+      assert.throws(() => verifyOfflineHtmlDir(dir), /data-lang-choice attribute is forbidden/);
+    },
+    (dir) => {
+      fs.writeFileSync(
+        path.join(dir, "de-ch/faq/index.html"),
+        '<html lang="de-CH"><main id="main"><a href="index.html" data-lang-choice="de-ch">DE-CH</a><h2 id="overview">Übersicht</h2></main></html>',
+        "utf8",
+      );
+    },
+  );
 });
 
 // AC-M9-217-1 (d): offline handbook build drops showcase index.html and flattens en+de+de-ch output.
