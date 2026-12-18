@@ -157,6 +157,14 @@ EditorPage {
         refreshLint();
     }
 
+    function elidedActionParam(raw) {
+        if (!raw) return "";
+        var shortened = raw.length > 28
+            ? raw.slice(0, 12) + "…" + raw.slice(raw.length - 13)
+            : raw;
+        return shortened.replace(/&/g, "&&");
+    }
+
     function runTestPath() {
         var tp = testExcludePathField.text.trim();
         if (tp === "") return;
@@ -292,6 +300,7 @@ EditorPage {
 
     ColumnLayout {
         id: contentColumn
+        objectName: "excludesContentColumn"
         width: parent.width
         spacing: Kirigami.Units.mediumSpacing
 
@@ -312,37 +321,37 @@ EditorPage {
         }
 
         // Section: Exclude these folders (Simple Mode)
-        Flow {
+        GridLayout {
             id: excludeFoldersHeader
             Layout.fillWidth: true
             Layout.minimumWidth: 0
-            Layout.topMargin: Kirigami.Units.largeSpacing
-            spacing: Kirigami.Units.smallSpacing
+            columnSpacing: Kirigami.Units.smallSpacing
+            rowSpacing: Kirigami.Units.smallSpacing
 
-            readonly property real inlineHeadingWidth: Math.max(
-                0,
-                Math.floor(width - addExcludeFolderButton.implicitWidth - spacing)
-            )
             readonly property bool headingFitsInline:
-                Math.ceil(excludeFoldersHeadingMetrics.advanceWidth) + Kirigami.Units.smallSpacing <= inlineHeadingWidth
+                Math.ceil(excludeFoldersHeadingMetrics.advanceWidth)
+                + Kirigami.Units.smallSpacing
+                + columnSpacing
+                + addExcludeFolderButton.implicitWidth
+                <= contentColumn.width
+            columns: headingFitsInline ? 2 : 1
 
             Kirigami.Heading {
                 id: excludeFoldersHeading
                 level: 3
-                text: i18n("Exclude These Folders")
+                Layout.topMargin: Kirigami.Units.largeSpacing
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                Layout.alignment: Qt.AlignVCenter
                 wrapMode: Text.WordWrap
-                width: excludeFoldersHeader.headingFitsInline
-                    ? excludeFoldersHeader.inlineHeadingWidth
-                    : excludeFoldersHeader.width
-                height: excludeFoldersHeader.headingFitsInline
-                    ? Math.max(implicitHeight, addExcludeFolderButton.implicitHeight)
-                    : implicitHeight
-                verticalAlignment: Text.AlignVCenter
+                text: i18n("Exclude These Folders")
             }
 
             Controls.Button {
                 id: addExcludeFolderButton
                 objectName: "addExcludeFolderButton"
+                Layout.topMargin: excludeFoldersHeader.headingFitsInline ? Kirigami.Units.largeSpacing : 0
+                Layout.alignment: excludeFoldersHeader.headingFitsInline ? Qt.AlignVCenter : Qt.AlignLeft
                 icon.name: "list-add-symbolic"
                 text: Texts.label("add_folder_ellipsis")
                 Accessible.name: i18n("Add folders to exclude")
@@ -766,7 +775,8 @@ EditorPage {
                 actions: [
                     Kirigami.Action {
                         objectName: "applyLintSuggestionAction"
-                        text: i18n("Use ‘%1’", excludeLintWarningMessage.activeWarn ? excludeLintWarningMessage.activeWarn.suggested_fix : "/*")
+                        text: i18n("Use ‘%1’", page.elidedActionParam(
+                            excludeLintWarningMessage.activeWarn ? excludeLintWarningMessage.activeWarn.suggested_fix : "/*"))
                         onTriggered: {
                             if (excludeLintWarningMessage.activeWarn) {
                                 page.applyLintSuggestion(excludeLintWarningMessage.activeWarn);
@@ -831,6 +841,7 @@ EditorPage {
                 id: testPathRow
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
+                Layout.topMargin: Kirigami.Units.mediumSpacing
                 columnSpacing: Kirigami.Units.smallSpacing
                 rowSpacing: Kirigami.Units.smallSpacing
 

@@ -373,16 +373,72 @@ int window_size_checks(QQuickWindow* w, const QString&, const QString& out_path)
 }
 
 
+bool is_descendant_of(QQuickItem* item, QQuickItem* ancestor) {
+    if (!ancestor) {
+        return false;
+    }
+    for (QQuickItem* p = item; p != nullptr; p = p->parentItem()) {
+        if (p == ancestor) {
+            return true;
+        }
+    }
+    return false;
+}
+
+int check_excludes_descendants_fit(
+    QQuickItem* col,
+    QQuickItem* flick,
+    QQuickItem* excludes_scroll,
+    const QString& mode_label
+) {
+    auto left_in_flick = [&](QQuickItem* it) { return it->mapToItem(flick, QPointF(0.0, 0.0)).x(); };
+    auto right_in_flick = [&](QQuickItem* it) { return it->mapToItem(flick, QPointF(it->width(), 0.0)).x(); };
+    const double vp_w = flick->width();
+
+    QList<QQuickItem*> descendants;
+    collect_visual_descendants(col, descendants);
+    for (QQuickItem* it : std::as_const(descendants)) {
+        if (!it->isVisible() || it->width() <= 0.0 || it->height() <= 0.0 || is_descendant_of(it, excludes_scroll)) {
+            continue;
+        }
+        if (it->inherits("QQuickAbstractButton") || it->inherits("QQuickTextField")
+            || it->inherits("QQuickSpinBox") || it->inherits("QQuickComboBox")) {
+            const double r = right_in_flick(it);
+            CHECK(65926, r <= vp_w + 0.5,
+                  qPrintable(QStringLiteral("[%1] control '%2' overflows viewport: right=%3 > %4")
+                      .arg(mode_label, it->objectName()).arg(r).arg(vp_w)));
+        } else if (it->inherits("QQuickTextEdit")) {
+            const double r = right_in_flick(it);
+            const double cw = it->property("contentWidth").toDouble();
+            CHECK(65927, r <= vp_w + 0.5 && cw <= it->width() + 0.5 && left_in_flick(it) + cw <= vp_w + 0.5,
+                  qPrintable(QStringLiteral("[%1] text edit '%2' overflows: right=%3 cw=%4 w=%5 vp=%6")
+                      .arg(mode_label, it->objectName()).arg(r).arg(cw).arg(it->width()).arg(vp_w)));
+        } else if (it->inherits("QQuickText")) {
+            const double r = right_in_flick(it);
+            const double pw = it->property("paintedWidth").toDouble();
+            CHECK(65928, r <= vp_w + 0.5 && pw <= it->width() + 0.5 && left_in_flick(it) + pw <= vp_w + 0.5,
+                  qPrintable(QStringLiteral("[%1] text '%2' overflows: right=%3 pw=%4 w=%5 vp=%6")
+                      .arg(mode_label, it->objectName()).arg(r).arg(pw).arg(it->width()).arg(vp_w)));
+        }
+    }
+    return 0;
+}
+
 // #659: verifies narrow BackupExcludesEditPage layout fits inside the viewport without horizontal
 // overflow or right-edge clipping (both with and without a vertical scrollbar).
 int check_excludes_narrow_viewport(QQuickWindow* w, QQuickItem* flick, const QString& mode_label) {
     auto left_in_flick = [&](QQuickItem* it) { return it->mapToItem(flick, QPointF(0.0, 0.0)).x(); };
     auto right_in_flick = [&](QQuickItem* it) { return it->mapToItem(flick, QPointF(it->width(), 0.0)).x(); };
     const double vp_w = flick->width();
-    const double content_w = flick->property("contentWidth").toDouble();
-    CHECK(65910, content_w <= vp_w + 0.5,
-          qPrintable(QStringLiteral("[%1] horizontal overflow: contentWidth %2 > viewport %3")
-              .arg(mode_label).arg(content_w).arg(vp_w)));
+    QQuickItem* col = named(w, QStringLiteral("excludesContentColumn"));
+    CHECK(65910, col != nullptr && col->width() > 0.0 && left_in_flick(col) >= -0.5
+              && col->width() <= vp_w + 0.5 && right_in_flick(col) <= vp_w + 0.5,
+          qPrintable(QStringLiteral("[%1] excludesContentColumn overflows: left=%2 w=%3 right=%4 vp=%5")
+              .arg(mode_label)
+              .arg(col ? left_in_flick(col) : -1.0)
+              .arg(col ? col->width() : -1.0)
+              .arg(col ? right_in_flick(col) : -1.0)
+              .arg(vp_w)));
 
     auto check_inside = [&](int code, const char* name, bool check_unclipped_width) -> int {
         QQuickItem* it = named(w, QString::fromLatin1(name));
@@ -443,22 +499,12 @@ int check_excludes_narrow_viewport(QQuickWindow* w, QQuickItem* flick, const QSt
           qPrintable(QStringLiteral("[%1] expected >= 2 removeExcludeFolderButtons, got %2")
               .arg(mode_label).arg(remove_count)));
 
-    QQuickItem* content_item = flick->property("contentItem").value<QQuickItem*>();
-    QList<QQuickItem*> descendants;
-    collect_visual_descendants(content_item, descendants);
-    for (QQuickItem* it : std::as_const(descendants)) {
-        if (!it->isVisible() || it->width() <= 0.0 || it->height() <= 0.0) {
-            continue;
-        }
-        if (it->inherits("QQuickAbstractButton") || it->inherits("QQuickTextField")
-            || it->inherits("QQuickSpinBox") || it->inherits("QQuickComboBox")) {
-            const double r = right_in_flick(it);
-            CHECK(65926, r <= vp_w + 0.5,
-                  qPrintable(QStringLiteral("[%1] control '%2' overflows viewport: right=%3 > %4")
-                      .arg(mode_label, it->objectName()).arg(r).arg(vp_w)));
-        }
+    QQuickItem* excludes_area = named(w, QStringLiteral("excludesTextArea"));
+    QQuickItem* excludes_scroll = excludes_area ? excludes_area->parentItem() : nullptr;
+    while (excludes_scroll && !excludes_scroll->inherits("QQuickScrollView")) {
+        excludes_scroll = excludes_scroll->parentItem();
     }
-    return 0;
+    return check_excludes_descendants_fit(col, flick, excludes_scroll, mode_label);
 }
 
 int excludes_narrow_checks(QQuickWindow* w, const QString&, const QString& out_path) {
@@ -476,28 +522,58 @@ int excludes_narrow_checks(QQuickWindow* w, const QString&, const QString& out_p
     QQuickItem* expert_sec = named(w, QStringLiteral("excludeExpertSection"));
     CHECK(65903, expert_sec && expert_sec->isVisible(), "excludeExpertSection must be visible for narrow overflow checks");
 
+    QQuickItem* lint_msg = named(w, QStringLiteral("excludeLintWarningMessage"));
+    CHECK(65929, wait_until([&] {
+        finish_incubation(w);
+        return lint_msg && lint_msg->isVisible() && lint_msg->property("opacity").toDouble() >= 0.99;
+    }, 5000), "excludeLintWarningMessage did not become visible");
+
+    QQuickItem* path_field = named(w, QStringLiteral("testExcludePathField"));
+    CHECK(65906, path_field != nullptr, "testExcludePathField missing");
+    path_field->setProperty("text",
+        QStringLiteral("unbroken_exclude_directory_token_0123456789_abcdefghijklmnopqrstuvwxyz_long/file.txt"));
+    QMetaObject::invokeMethod(page, "runTestPath");
+    QQuickItem* path_banner = named(w, QStringLiteral("testPathResultBanner"));
+    CHECK(65930, wait_until([&] {
+        finish_incubation(w);
+        return path_banner && path_banner->isVisible() && path_banner->property("opacity").toDouble() >= 0.99;
+    }, 5000), "testPathResultBanner did not become visible");
+
+    const QString save_err_sample =
+        QStringLiteral("Save failed: unbroken_error_detail_token_0123456789_abcdefghijklmnopqrstuvwxyz_long");
+    page->setProperty("saveErrorText", save_err_sample);
+    QQuickItem* save_banner = named(w, QStringLiteral("excludeSaveErrorBanner"));
+    CHECK(65931, wait_until([&] {
+        finish_incubation(w);
+        return save_banner && save_banner->isVisible() && save_banner->property("opacity").toDouble() >= 0.99;
+    }, 2000), "excludeSaveErrorBanner did not become visible");
+
     lay_out(w);
     finish_incubation(w);
     CHECK(65904, flick->property("contentHeight").toDouble() > flick->height() + 0.5,
           qPrintable(QStringLiteral("expected scrolling excludes page at 600 px height: %1").arg(heights(flick))));
     CHECK_RC(check_excludes_narrow_viewport(w, flick, QStringLiteral("scrolling")));
+
+    page->setProperty("saveErrorText", QString());
+    lay_out(w);
     CHECK_RC(shot(w, out_path, 65905));
 
     QQuickItem* test_btn = named(w, QStringLiteral("testExcludePathButton"));
-    CHECK(65906, test_btn != nullptr, "testExcludePathButton missing");
-    show_on_page(w, "backupExcludesEditPage", test_btn);
+    CHECK(65932, test_btn != nullptr, "testExcludePathButton missing");
+    show_on_page(w, "backupExcludesEditPage", path_banner);
     lay_out(w);
     CHECK_RC(shot(w, other_shot(out_path, "m6-excludes-narrow", "m6-excludes-narrow-bottom"), 65907));
 
-    w->resize(narrow_w, 1600);
+    page->setProperty("saveErrorText", save_err_sample);
+    w->resize(narrow_w, 2000);
     CHECK(65908, wait_until([&] {
         finish_incubation(w);
-        return w->width() == narrow_w && w->height() == 1600;
+        return w->width() == narrow_w && w->height() == 2000;
     }, 3000), "window did not resize to tall narrow dimensions");
     lay_out(w);
     finish_incubation(w);
     CHECK(65909, flick->property("contentHeight").toDouble() <= flick->height() + 0.5,
-          qPrintable(QStringLiteral("expected non-scrolling excludes page at 1600 px height: %1").arg(heights(flick))));
+          qPrintable(QStringLiteral("expected non-scrolling excludes page at 2000 px height: %1").arg(heights(flick))));
     return check_excludes_narrow_viewport(w, flick, QStringLiteral("tall"));
 }
 
