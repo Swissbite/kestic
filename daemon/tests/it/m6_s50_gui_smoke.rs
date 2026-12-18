@@ -186,7 +186,8 @@ fn issue_662_run_detail_commands_narrow_no_clipping() {
             let r = start(root);
             let (run, _removed) = two_runs(&r);
             let iso = kestic_test_support::gui::IsolatedEnv::adopt(root);
-            let dbus_addr = std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
+            let dbus_addr =
+                std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
             let bin = common::find_kestic_binary();
             let ctx = kestic_test_support::gui::SmokeContext {
                 kestic_bin: &bin,
@@ -198,7 +199,9 @@ fn issue_662_run_detail_commands_narrow_no_clipping() {
                     "m6-forms-run-detail-commands-narrow",
                     "narrow",
                     lang,
-                    &format!("target/smoke-artifacts/issue-662-run-detail-commands-narrow-{lang}.png"),
+                    &format!(
+                        "target/smoke-artifacts/issue-662-run-detail-commands-narrow-{lang}.png"
+                    ),
                     &[],
                     &[("KESTIC_SMOKE_RUN_ID", run.id().as_str())],
                 );
