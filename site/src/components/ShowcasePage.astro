@@ -4,12 +4,15 @@
 
 import Base, { type AlternateLink } from "../layouts/Base.astro";
 import FeatureGroup from "./FeatureGroup.astro";
-import ExternalLink from "./ExternalLink.astro";
+import HeroSection from "./HeroSection.astro";
+import HowSection from "./HowSection.astro";
+import InstallSection from "./InstallSection.astro";
 import Lightbox from "./Lightbox.astro";
 import PageNav, { type PageNavItem } from "./PageNav.astro";
-import ThemeToggle from "./ThemeToggle.astro";
-import WindowFrame from "./WindowFrame.astro";
-import appIcon from "../../../packaging/icons/hicolor/scalable/apps/kestic.svg";
+import ShowcaseFooter from "./ShowcaseFooter.astro";
+import ShowcaseHeader from "./ShowcaseHeader.astro";
+import StatusSection from "./StatusSection.astro";
+import TrustSection from "./TrustSection.astro";
 import type { SiteLocale } from "../i18n/de-ch.ts";
 import { compileLangSwitcherScript, compileRootLangRedirectScript } from "../i18n/language-detect.ts";
 import { getShowcaseTexts, localeDocsHref, localeHomeHref } from "../i18n/showcase.ts";
@@ -57,16 +60,6 @@ const navItems: readonly PageNavItem[] = [
   { id: "status", label: t.nav.status },
 ];
 
-const switcherLocales: readonly {
-  readonly code: SiteLocale;
-  readonly label: string;
-  readonly hreflang: string;
-}[] = [
-  { code: "en", label: "EN", hreflang: "en" },
-  { code: "de", label: "DE", hreflang: "de" },
-  { code: "de-ch", label: "DE-CH", hreflang: "de-CH" },
-];
-
 const alternates: readonly AlternateLink[] = [
   { hreflang: "en", href: new URL(localeHomeHref(base, "en"), Astro.site).href },
   { hreflang: "de", href: new URL(localeHomeHref(base, "de"), Astro.site).href },
@@ -76,10 +69,6 @@ const alternates: readonly AlternateLink[] = [
 
 const rootHeadScript = locale === "en" ? compileRootLangRedirectScript(base) : undefined;
 const langSwitcherScript = compileLangSwitcherScript();
-const releaseDownloadLabel =
-  t.hero.downloadReleasePrefix === ""
-    ? `${release?.tag ?? ""} ${t.hero.downloadReleaseSuffix}`
-    : `${t.hero.downloadReleasePrefix} ${release?.tag ?? ""} ${t.hero.downloadReleaseSuffix}`;
 ---
 
 <Base
@@ -92,70 +81,27 @@ const releaseDownloadLabel =
   alternates={alternates}
   headScript={rootHeadScript}
 >
-  <header class="site-header">
-    <div class="wrap wide header-inner">
-      <a class="wordmark" href={homeHref} aria-label={t.header.homeAriaLabel}>
-        <img src={appIcon.src} alt="" width="28" height="28" />
-        <span>kestic</span>
-      </a>
-      <nav aria-label={t.header.navAriaLabel} class="primary-nav mono">
-        <a href="#features">{t.header.features}</a>
-        <a href="#how">{t.header.plainRestic}</a>
-        <a href="#install">{t.header.install}</a>
-        <a href={handbookUrl}>{t.header.handbook}</a>
-        <ExternalLink href={repoUrl} newTabLabel={t.externalLinkSuffix}>{t.header.github}</ExternalLink>
-      </nav>
-      <div class="header-controls">
-        <nav class="lang-switcher mono" aria-label={t.languageLabel}>
-          {
-            switcherLocales.map((item) => (
-              <a
-                href={localeHomeHref(base, item.code)}
-                class={item.code === locale ? "lang-link is-current" : "lang-link"}
-                hreflang={item.hreflang}
-                aria-current={item.code === locale ? "true" : undefined}
-                data-lang-choice={item.code}
-              >{item.label}</a>
-            ))
-          }
-        </nav>
-        <ThemeToggle labels={t.theme} />
-      </div>
-    </div>
-  </header>
+  <ShowcaseHeader
+    locale={locale}
+    base={base}
+    homeHref={homeHref}
+    handbookUrl={handbookUrl}
+    repoUrl={repoUrl}
+    t={t}
+  />
 
   <div class="wrap wide page">
     <PageNav items={navItems} label={t.pageNavLabel} />
     <Lightbox labels={t.lightbox}>
       <main id="main">
-        <section class="hero" id="intro" aria-labelledby="intro-title">
-          <div class="hero-text">
-            <p class="eyebrow mono mute">{t.hero.eyebrow}</p>
-            <h1 id="intro-title">{t.hero.title}</h1>
-            <p class="lede">
-              {t.hero.ledeBeforeRestic}<ExternalLink href={resticUrl} newTabLabel={t.externalLinkSuffix}>restic</ExternalLink>{t.hero.ledeAfterRestic}
-            </p>
-            <div class="actions">
-              {
-                release ? (
-                  <ExternalLink class="button primary" href={release.debUrl} newTabLabel={t.externalLinkSuffix}>{releaseDownloadLabel}</ExternalLink>
-                ) : (
-                  <a class="button primary" href="#install">{t.hero.installButton}</a>
-                )
-              }
-              <a class="button" href={handbookUrl}>{t.hero.handbookButton}</a>
-              <ExternalLink class="button" href={repoUrl} newTabLabel={t.externalLinkSuffix}>{t.hero.sourceButton}</ExternalLink>
-            </div>
-          </div>
-          <div class="hero-shot">
-            <WindowFrame
-              shot={heroShot}
-              enlargeLabel={t.windowFrame.enlargeLabel}
-              enlargeAriaPrefix={t.windowFrame.enlargeAriaPrefix}
-              eager
-            />
-          </div>
-        </section>
+        <HeroSection
+          t={t}
+          handbookUrl={handbookUrl}
+          repoUrl={repoUrl}
+          resticUrl={resticUrl}
+          release={release}
+          heroShot={heroShot}
+        />
 
         <section id="features" class="section" aria-labelledby="features-title">
           <div class="section-head">
@@ -173,242 +119,39 @@ const releaseDownloadLabel =
           }
         </section>
 
-        <section id="how" class="section" aria-labelledby="how-title">
-          <div class="section-head">
-            <h2 id="how-title">{t.how.title}</h2>
-            <p>
-              {t.how.subtitleBeforeShowCommand}<strong>{t.how.showCommand}</strong>{t.how.subtitleBetweenCommands}<strong>{t.how.copyShellEnvironment}</strong>{t.how.subtitleAfterCopyShell}
-            </p>
-          </div>
-          <div class="how">
-            <div class="how-text">
-              <pre class="command mono" aria-label={t.how.commandAriaLabel}><code><span class="comment">{t.how.commandComment}</span>
-RESTIC_PASSWORD_COMMAND='kestic secret get k3n8x2qd' \
-  ionice -c 3 nice -n 10 /usr/bin/restic \
-  -r rest:https://nas.example/kestic --json backup \
-  --tag kestic:va757a3y --group-by tags \
-  --exclude-file \
-    /home/you/.local/state/kestic/excludes/va757a3y.txt \
-  --exclude-caches --one-file-system -- /home/you</code></pre>
-              <p class="note">
-                {t.how.noteBeforeCode}<code class="mono">RESTIC_PASSWORD_COMMAND</code>{t.how.noteAfterCode}
-              </p>
-              <dl class="power-list">
-                {
-                  t.how.powerPoints.map((point) => (
-                    <div>
-                      <dt>{point.term}</dt>
-                      <dd>{point.text}</dd>
-                    </div>
-                  ))
-                }
-              </dl>
-            </div>
-            <WindowFrame
-              shot={commandShot}
-              enlargeLabel={t.windowFrame.enlargeLabel}
-              enlargeAriaPrefix={t.windowFrame.enlargeAriaPrefix}
-            />
-          </div>
-
-          <details class="architecture">
-            <summary class="mono">{t.how.architectureSummary}</summary>
-            <ol class="flow" aria-label={t.how.architectureAriaLabel}>
-              {
-                t.how.flowSteps.map((step) => (
-                  <li>
-                    <span class="mono accent">{step.badge}</span>
-                    <strong>{step.title}</strong>
-                    <span>{step.description}</span>
-                  </li>
-                ))
-              }
-            </ol>
-          </details>
-        </section>
-
-        <section id="trust" class="section" aria-labelledby="trust-title">
-          <div class="section-head">
-            <h2 id="trust-title">{t.trust.title}</h2>
-            <p>{t.trust.subtitle}</p>
-          </div>
-          <ul class="trust">
-            {
-              t.trust.cards.map((card) => (
-                <li>
-                  <h3>{card.title}</h3>
-                  <p>{card.text}</p>
-                  <p class="trust-link mono">
-                    <ExternalLink href={card.href} newTabLabel={t.externalLinkSuffix}>{card.label}</ExternalLink>
-                  </p>
-                </li>
-              ))
-            }
-          </ul>
-        </section>
-
-        <section id="install" class="section" aria-labelledby="install-title">
-          <div class="section-head">
-            <h2 id="install-title">{t.install.title}</h2>
-            <p>
-              {
-                release ? (
-                  <>{t.install.releaseLeadBefore}<ExternalLink href={release.url} newTabLabel={t.externalLinkSuffix}>{release.tag}</ExternalLink>{t.install.releaseLeadAfter}</>
-                ) : (
-                  <>{t.install.fallbackLeadBefore}<ExternalLink href={releasesUrl} newTabLabel={t.externalLinkSuffix}>{t.install.fallbackLeadLink}</ExternalLink>{t.install.fallbackLeadAfter}</>
-                )
-              }
-            </p>
-          </div>
-          <div class="install">
-            <dl class="requirements">
-              <dt class="mono">{t.install.requirements.systemLabel}</dt>
-              <dd>{t.install.requirements.systemValue}</dd>
-              <dt class="mono">{t.install.requirements.desktopLabel}</dt>
-              <dd>{t.install.requirements.desktopValue}</dd>
-              <dt class="mono">{t.install.requirements.resticLabel}</dt>
-              <dd>{t.install.requirements.resticValue}</dd>
-            </dl>
-            <div class="install-steps">
-              {
-                release ? (
-                  <pre class="command mono" aria-label={t.install.downloadCommandsAriaLabel}><code>wget {release.debUrl}
-sudo apt install ./{release.debFile}</code></pre>
-                ) : (
-                  <pre class="command mono" aria-label={t.install.buildCommandsAriaLabel}><code>git clone {repoUrl}.git
-cd kestic
-./scripts/bootstrap.sh
-just deb
-sudo apt install ./target/debian/kestic_*.deb</code></pre>
-                )
-              }
-              <p class="note">
-                {t.install.discoverNoteBefore}<code class="mono">.deb</code>{t.install.discoverNoteAfter}{" "}
-                <ExternalLink href={buildFromSource} newTabLabel={t.externalLinkSuffix}>{t.install.buildGuide}</ExternalLink> ·{" "}
-                <a href={handbookUrl}>{t.install.handbook}</a>
-              </p>
-              <p class="note">
-                <strong>{t.install.aptHeading}</strong>{" "}
-                {t.install.aptBeforeUrl}<code class="mono">https://swissbite.github.io/kestic/apt</code>{t.install.aptBetweenUrlAndKey}<code class="mono">/usr/share/keyrings/kestic-archive-keyring.gpg</code>{t.install.aptAfterKey}
-              </p>
-            </div>
-          </div>
-        </section>
-
-        <section id="status" class="section" aria-labelledby="status-title">
-          <div class="section-head">
-            <h2 id="status-title">{t.status.title}</h2>
-            <p>{t.status.summary}</p>
-          </div>
-          <div class="status-links mono">
-            <ExternalLink href={releaseHighlightsUrl} newTabLabel={t.externalLinkSuffix}>{t.status.releaseHighlights}</ExternalLink>
-            <a href={handbookUrl}>{t.status.onlineHandbook}</a>
-            <ExternalLink href={afterMvpUrl} newTabLabel={t.externalLinkSuffix}>{t.status.plannedAfter}</ExternalLink>
-          </div>
-          <details class="milestones">
-            <summary class="mono">{t.status.milestoneHistorySummary}</summary>
-            <ol>
-              {
-                t.status.milestones.map((m) => (
-                  <li>
-                    <span class="id">{m.id}</span>
-                    <span class="what">
-                      <span class="name">{m.name}</span>
-                      <span class="scope">{m.scope}</span>
-                    </span>
-                    <span class="mono state">{m.state}</span>
-                  </li>
-                ))
-              }
-            </ol>
-          </details>
-        </section>
+        <HowSection t={t} commandShot={commandShot} />
+        <TrustSection t={t} />
+        <InstallSection
+          t={t}
+          release={release}
+          repoUrl={repoUrl}
+          releasesUrl={releasesUrl}
+          buildFromSource={buildFromSource}
+          handbookUrl={handbookUrl}
+        />
+        <StatusSection
+          t={t}
+          releaseHighlightsUrl={releaseHighlightsUrl}
+          handbookUrl={handbookUrl}
+          afterMvpUrl={afterMvpUrl}
+        />
       </main>
     </Lightbox>
   </div>
 
-  <footer class="site-footer mono">
-    <div class="wrap wide footer-inner">
-      <span>{t.footer.licensePrefix} · <a href={handbookUrl}>{t.footer.handbook}</a> · <ExternalLink href={repoUrl} newTabLabel={t.externalLinkSuffix}>{t.footer.sourceOnGithub}</ExternalLink></span>
-      <span class="mute">
-        {t.footer.builtFromPrefix} {screenshotsVersion ?? "main"} @ <ExternalLink href={commitUrl} newTabLabel={t.externalLinkSuffix}>{buildShaShort}</ExternalLink> {t.footer.screenshotsNote}
-      </span>
-      <span class="mute">{t.footer.disclaimerBeforeRestic}<ExternalLink href={resticUrl} newTabLabel={t.externalLinkSuffix}>restic</ExternalLink>{t.footer.disclaimerAfterRestic}</span>
-    </div>
-  </footer>
+  <ShowcaseFooter
+    t={t}
+    handbookUrl={handbookUrl}
+    repoUrl={repoUrl}
+    resticUrl={resticUrl}
+    commitUrl={commitUrl}
+    buildShaShort={buildShaShort}
+    screenshotsVersion={screenshotsVersion}
+  />
   <script is:inline set:html={langSwitcherScript} />
 </Base>
 
 <style>
-  .site-header {
-    border-bottom: 1px solid var(--rule);
-  }
-  .header-inner {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-    min-height: 64px;
-    flex-wrap: wrap;
-  }
-  .wordmark {
-    margin-right: auto;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    font-weight: 800;
-    font-size: 21px;
-    letter-spacing: -0.03em;
-    text-decoration: none;
-  }
-  .site-header .primary-nav {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px 20px;
-    color: var(--mute);
-  }
-  .site-header .primary-nav a {
-    padding: 10px 0;
-    text-decoration: none;
-  }
-  .site-header .primary-nav a:last-child {
-    color: var(--ink);
-  }
-  .header-controls {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 10px;
-  }
-  .lang-switcher {
-    display: inline-flex;
-    align-items: center;
-    border: 1px solid var(--rule);
-    border-radius: 2px;
-    overflow: hidden;
-    font-size: 13px;
-  }
-  .lang-link {
-    display: inline-flex;
-    align-items: center;
-    min-height: 40px;
-    padding: 0 10px;
-    color: var(--mute);
-    text-decoration: none;
-    border-right: 1px solid var(--rule);
-  }
-  .lang-link:last-child {
-    border-right: none;
-  }
-  .lang-link:hover {
-    color: var(--ink);
-    background: var(--panel);
-  }
-  .lang-link.is-current {
-    background: var(--accent);
-    color: var(--paper);
-    font-weight: 700;
-  }
   .page {
     display: grid;
     grid-template-columns: var(--nav-column) minmax(0, 1fr);
@@ -417,301 +160,13 @@ sudo apt install ./target/debian/kestic_*.deb</code></pre>
   .page > :global(kestic-lightbox) {
     min-width: 0;
   }
-  .hero {
-    display: grid;
-    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-    gap: 40px;
-    align-items: center;
-    padding-top: var(--hero-top);
-  }
-  .eyebrow {
-    margin: 0 0 14px;
-  }
-  h1 {
-    margin: 0;
-    font-size: clamp(34px, 3.8vw, 52px);
-    line-height: 1.05;
-    font-weight: 800;
-    letter-spacing: -0.035em;
-    text-wrap: balance;
-  }
-  .lede {
-    max-width: 34em;
-    margin: 18px 0 0;
-    font-size: clamp(17px, 1.5vw, 19px);
-    color: var(--body);
-  }
-  .actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 12px;
-    margin-top: 26px;
-  }
-  .button {
-    display: inline-block;
-    padding: 12px 18px;
-    border: 1.5px solid var(--ink);
-    border-radius: 2px;
-    font-weight: 500;
-    font-size: 15px;
-    text-decoration: none;
-  }
-  .button.primary {
-    background: var(--ink);
-    color: var(--paper);
-  }
-  .button:hover {
-    border-color: var(--accent);
-  }
-  .button.primary:hover {
-    background: var(--accent);
-    color: var(--paper);
-  }
   #features .section-head {
     margin-bottom: 8px;
-  }
-  .how {
-    display: grid;
-    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
-    gap: 32px;
-    align-items: start;
-  }
-  .how-text {
-    min-width: 0;
-  }
-  .command {
-    margin: 0;
-    padding: 20px 22px;
-    background: var(--block-bg);
-    color: var(--block-text);
-    border: 1px solid var(--block-border);
-    border-left: 3px solid var(--accent);
-    border-radius: 2px;
-    font-size: 13px;
-    line-height: 1.65;
-    overflow-x: auto;
-  }
-  .command .comment {
-    color: var(--block-mute);
-  }
-  .note {
-    max-width: 40em;
-    margin: 18px 0 0;
-    color: var(--body);
-  }
-  .note code {
-    font-size: 0.85em;
-  }
-  .power-list {
-    display: grid;
-    gap: 12px;
-    margin: 22px 0 0;
-    padding-top: 18px;
-    border-top: 1px solid var(--rule);
-  }
-  .power-list dt {
-    font-weight: 700;
-  }
-  .power-list dd {
-    margin: 2px 0 0;
-    color: var(--body);
-    font-size: 15px;
-  }
-  .architecture {
-    margin-top: 32px;
-    padding-top: 12px;
-    border-top: 1px solid var(--rule);
-  }
-  .architecture summary {
-    cursor: pointer;
-    padding: 6px 0;
-    color: var(--mute);
-  }
-  .architecture summary:hover {
-    color: var(--accent);
-  }
-  .flow {
-    list-style: none;
-    margin: 18px 0 0;
-    padding: 0;
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    border-top: 1.5px solid var(--ink);
-  }
-  .flow li {
-    display: grid;
-    gap: 6px;
-    align-content: start;
-    padding: 18px 20px 0 0;
-  }
-  .flow li + li {
-    padding-left: 20px;
-    border-left: 1px solid var(--rule);
-  }
-  .flow strong {
-    font-size: 19px;
-    font-weight: 500;
-  }
-  .flow span:last-child {
-    color: var(--body);
-    font-size: 15px;
-  }
-  .trust {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 16px;
-  }
-  .trust li {
-    display: flex;
-    flex-direction: column;
-    padding: 22px;
-    background: var(--panel);
-    border-radius: 3px;
-  }
-  .trust h3 {
-    margin: 0;
-    font-size: 19px;
-    font-weight: 700;
-    line-height: 1.25;
-  }
-  .trust p {
-    margin: 8px 0 0;
-    color: var(--body);
-    font-size: 16px;
-  }
-  .trust .trust-link {
-    margin-top: auto;
-    padding-top: 16px;
-    color: var(--ink);
-    font-size: 13px;
-  }
-  .install {
-    display: grid;
-    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-    gap: 32px;
-    align-items: start;
-  }
-  .install-steps {
-    min-width: 0;
-  }
-  .requirements {
-    display: grid;
-    grid-template-columns: max-content minmax(0, 1fr);
-    gap: 10px 18px;
-    margin: 0;
-  }
-  .requirements dt {
-    color: var(--mute);
-    padding-top: 2px;
-  }
-  .requirements dd {
-    margin: 0;
-    color: var(--body);
-  }
-  .status-links {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 12px 24px;
-  }
-  .milestones {
-    margin-top: 22px;
-    border-top: 1px solid var(--rule);
-    padding-top: 12px;
-  }
-  .milestones summary {
-    cursor: pointer;
-    padding: 6px 0;
-    color: var(--mute);
-  }
-  .milestones summary:hover {
-    color: var(--accent);
-  }
-  .milestones ol {
-    list-style: none;
-    margin: 8px 0 0;
-    padding: 0;
-  }
-  .milestones li {
-    display: grid;
-    grid-template-columns: 52px minmax(0, 1fr) 76px;
-    gap: 16px;
-    align-items: baseline;
-    padding: 12px 0;
-    border-top: 1px solid var(--rule);
-  }
-  .milestones .id {
-    font-size: 20px;
-    font-weight: 800;
-    letter-spacing: -0.03em;
-  }
-  .milestones .what {
-    display: grid;
-    gap: 2px;
-  }
-  .milestones .name {
-    font-weight: 500;
-  }
-  .milestones .scope {
-    color: var(--body);
-    font-size: 15px;
-  }
-  .milestones .state {
-    color: var(--mute);
-    text-align: right;
-  }
-  .site-footer {
-    margin-top: clamp(64px, 10vw, 128px);
-    border-top: 1px solid var(--rule);
-    padding: 20px 0 28px;
-    font-size: 13px;
-  }
-  .footer-inner {
-    display: grid;
-    gap: 6px;
   }
   @media (max-width: 1179px) {
     .page {
       grid-template-columns: minmax(0, 1fr);
       max-width: var(--measure);
-    }
-  }
-  @media (max-width: 960px) {
-    .hero,
-    .how,
-    .install,
-    .trust {
-      grid-template-columns: minmax(0, 1fr);
-    }
-  }
-  @media (max-width: 860px) {
-    .site-header .primary-nav {
-      order: 3;
-      flex-basis: 100%;
-    }
-    .flow {
-      grid-template-columns: minmax(0, 1fr);
-      border-top: 0;
-      border-left: 1.5px solid var(--ink);
-    }
-    .flow li,
-    .flow li + li {
-      padding: 0 0 22px 18px;
-      border-left: 0;
-    }
-  }
-  @media (max-width: 480px) {
-    .site-header .primary-nav a:last-child {
-      display: none;
-    }
-    .requirements {
-      grid-template-columns: minmax(0, 1fr);
-      gap: 2px;
-    }
-    .requirements dd + dt {
-      margin-top: 10px;
     }
   }
 </style>

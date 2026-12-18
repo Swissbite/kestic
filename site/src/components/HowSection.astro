@@ -1,0 +1,194 @@
+---
+// SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import WindowFrame from "./WindowFrame.astro";
+import { parseTemplate } from "../i18n/template.ts";
+import type { ShowcaseTexts } from "../i18n/types.ts";
+import type { Screenshot } from "../screenshots.ts";
+
+interface Props {
+  t: ShowcaseTexts;
+  commandShot: Screenshot;
+}
+
+const { t, commandShot } = Astro.props;
+---
+
+<section id="how" class="section" aria-labelledby="how-title">
+  <div class="section-head">
+    <h2 id="how-title">{t.how.title}</h2>
+    <p>
+      {
+        parseTemplate(t.how.subtitle, ["showCommand", "copyShell"]).map((part) =>
+          part.kind === "text" ? (
+            part.value
+          ) : part.key === "showCommand" ? (
+            <strong>{t.how.showCommand}</strong>
+          ) : (
+            <strong>{t.how.copyShellEnvironment}</strong>
+          ),
+        )
+      }
+    </p>
+  </div>
+  <div class="how">
+    <div class="how-text">
+      <pre class="command mono" aria-label={t.how.commandAriaLabel}><code><span class="comment">{t.how.commandComment}</span>
+RESTIC_PASSWORD_COMMAND='kestic secret get k3n8x2qd' \
+  ionice -c 3 nice -n 10 /usr/bin/restic \
+  -r rest:https://nas.example/kestic --json backup \
+  --tag kestic:va757a3y --group-by tags \
+  --exclude-file \
+    /home/you/.local/state/kestic/excludes/va757a3y.txt \
+  --exclude-caches --one-file-system -- /home/you</code></pre>
+      <p class="note">
+        {
+          parseTemplate(t.how.note, ["envVar"]).map((part) =>
+            part.kind === "text" ? (
+              part.value
+            ) : (
+              <code class="mono">RESTIC_PASSWORD_COMMAND</code>
+            ),
+          )
+        }
+      </p>
+      <dl class="power-list">
+        {
+          t.how.powerPoints.map((point) => (
+            <div>
+              <dt>{point.term}</dt>
+              <dd>{point.text}</dd>
+            </div>
+          ))
+        }
+      </dl>
+    </div>
+    <WindowFrame
+      shot={commandShot}
+      enlargeLabel={t.windowFrame.enlargeLabel}
+      enlargeAriaPrefix={t.windowFrame.enlargeAriaPrefix}
+    />
+  </div>
+
+  <details class="architecture">
+    <summary class="mono">{t.how.architectureSummary}</summary>
+    <ol class="flow" aria-label={t.how.architectureAriaLabel}>
+      {
+        t.how.flowSteps.map((step) => (
+          <li>
+            <span class="mono accent">{step.badge}</span>
+            <strong>{step.title}</strong>
+            <span>{step.description}</span>
+          </li>
+        ))
+      }
+    </ol>
+  </details>
+</section>
+
+<style>
+  .how {
+    display: grid;
+    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+    gap: 32px;
+    align-items: start;
+  }
+  .how-text {
+    min-width: 0;
+  }
+  .command {
+    margin: 0;
+    padding: 20px 22px;
+    background: var(--block-bg);
+    color: var(--block-text);
+    border: 1px solid var(--block-border);
+    border-left: 3px solid var(--accent);
+    border-radius: 2px;
+    font-size: 13px;
+    line-height: 1.65;
+    overflow-x: auto;
+  }
+  .command .comment {
+    color: var(--block-mute);
+  }
+  .note {
+    max-width: 40em;
+    margin: 18px 0 0;
+    color: var(--body);
+  }
+  .note code {
+    font-size: 0.85em;
+  }
+  .power-list {
+    display: grid;
+    gap: 12px;
+    margin: 22px 0 0;
+    padding-top: 18px;
+    border-top: 1px solid var(--rule);
+  }
+  .power-list dt {
+    font-weight: 700;
+  }
+  .power-list dd {
+    margin: 2px 0 0;
+    color: var(--body);
+    font-size: 15px;
+  }
+  .architecture {
+    margin-top: 32px;
+    padding-top: 12px;
+    border-top: 1px solid var(--rule);
+  }
+  .architecture summary {
+    cursor: pointer;
+    padding: 6px 0;
+    color: var(--mute);
+  }
+  .architecture summary:hover {
+    color: var(--accent);
+  }
+  .flow {
+    list-style: none;
+    margin: 18px 0 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    border-top: 1.5px solid var(--ink);
+  }
+  .flow li {
+    display: grid;
+    gap: 6px;
+    align-content: start;
+    padding: 18px 20px 0 0;
+  }
+  .flow li + li {
+    padding-left: 20px;
+    border-left: 1px solid var(--rule);
+  }
+  .flow strong {
+    font-size: 19px;
+    font-weight: 500;
+  }
+  .flow span:last-child {
+    color: var(--body);
+    font-size: 15px;
+  }
+  @media (max-width: 960px) {
+    .how {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  @media (max-width: 860px) {
+    .flow {
+      grid-template-columns: minmax(0, 1fr);
+      border-top: 0;
+      border-left: 1.5px solid var(--ink);
+    }
+    .flow li,
+    .flow li + li {
+      padding: 0 0 22px 18px;
+      border-left: 0;
+    }
+  }
+</style>
