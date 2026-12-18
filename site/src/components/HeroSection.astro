@@ -1,0 +1,121 @@
+---
+// SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import ExternalLink from "./ExternalLink.astro";
+import WindowFrame from "./WindowFrame.astro";
+import type { Release } from "../build-info.ts";
+import { parseTemplate } from "../i18n/template.ts";
+import type { ShowcaseTexts } from "../i18n/types.ts";
+import type { Screenshot } from "../screenshots.ts";
+
+interface Props {
+  t: ShowcaseTexts;
+  handbookUrl: string;
+  repoUrl: string;
+  resticUrl: string;
+  release: Release | null;
+  heroShot: Screenshot;
+}
+
+const { t, handbookUrl, repoUrl, resticUrl, release, heroShot } = Astro.props;
+
+const releaseDownloadLabel = parseTemplate(t.hero.downloadRelease, ["tag"])
+  .map((part) => (part.kind === "text" ? part.value : (release?.tag ?? "")))
+  .join("");
+---
+
+<section class="hero" id="intro" aria-labelledby="intro-title">
+  <div class="hero-text">
+    <p class="eyebrow mono mute">{t.hero.eyebrow}</p>
+    <h1 id="intro-title">{t.hero.title}</h1>
+    <p class="lede">
+      {
+        parseTemplate(t.hero.lede, ["restic"]).map((part) =>
+          part.kind === "text" ? (
+            part.value
+          ) : (
+            <ExternalLink href={resticUrl} newTabLabel={t.externalLinkSuffix}>restic</ExternalLink>
+          ),
+        )
+      }
+    </p>
+    <div class="actions">
+      {
+        release ? (
+          <ExternalLink class="button primary" href={release.debUrl} newTabLabel={t.externalLinkSuffix}>{releaseDownloadLabel}</ExternalLink>
+        ) : (
+          <a class="button primary" href="#install">{t.hero.installButton}</a>
+        )
+      }
+      <a class="button" href={handbookUrl}>{t.hero.handbookButton}</a>
+      <ExternalLink class="button" href={repoUrl} newTabLabel={t.externalLinkSuffix}>{t.hero.sourceButton}</ExternalLink>
+    </div>
+  </div>
+  <div class="hero-shot">
+    <WindowFrame
+      shot={heroShot}
+      enlargeLabel={t.windowFrame.enlargeLabel}
+      enlargeAriaPrefix={t.windowFrame.enlargeAriaPrefix}
+      eager
+    />
+  </div>
+</section>
+
+<style>
+  .hero {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    gap: 40px;
+    align-items: center;
+    padding-top: var(--hero-top);
+  }
+  .eyebrow {
+    margin: 0 0 14px;
+  }
+  h1 {
+    margin: 0;
+    font-size: clamp(34px, 3.8vw, 52px);
+    line-height: 1.05;
+    font-weight: 800;
+    letter-spacing: -0.035em;
+    text-wrap: balance;
+  }
+  .lede {
+    max-width: 34em;
+    margin: 18px 0 0;
+    font-size: clamp(17px, 1.5vw, 19px);
+    color: var(--body);
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 26px;
+  }
+  .button {
+    display: inline-block;
+    padding: 12px 18px;
+    border: 1.5px solid var(--ink);
+    border-radius: 2px;
+    font-weight: 500;
+    font-size: 15px;
+    text-decoration: none;
+  }
+  .button.primary {
+    background: var(--ink);
+    color: var(--paper);
+  }
+  .button:hover {
+    border-color: var(--accent);
+  }
+  .button.primary:hover {
+    background: var(--accent);
+    color: var(--paper);
+  }
+  @media (max-width: 960px) {
+    .hero {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>
