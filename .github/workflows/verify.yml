@@ -31,9 +31,10 @@ permissions:
 # `just verify` split into jobs that run in parallel; each calls the same just
 # recipe as `just verify` (via .github/scripts/ci-just.sh, as user `kesticci`):
 #   scope      which jobs the run needs (.github/scripts/ci-scope.sh): a pull
-#              request that changes only documentation or the site skips the
-#              jobs that build and test, one that changes only the specification
-#              runs spec-tests instead; every other event runs everything
+#              request that changes only documentation skips the jobs that build
+#              and test, one that changes only the specification or root docs
+#              runs spec-tests instead, one that changes only the site runs
+#              site instead; every other event runs everything
 #   ci-image   finds or builds the CI image all other jobs run in
 #   checks     `_static-checks`: fmt, file sizes, cargo deny, reuse lint
 #   clippy     `_clippy`: clippy without and with the test harness
@@ -42,7 +43,8 @@ permissions:
 #   test       `_nextest-from-archive` in parts by nextest test group; the part
 #              with `screenshot` also runs `_smoke-run` (the screenshot of `just smoke`)
 #   deb-check  `_nextest-from-archive` for the tests on the built .deb
-#   spec-tests `_spec-tests`: the tests that read docs/spec/, for spec-only pull requests
+#   spec-tests `_spec-tests`: the tests that read docs/spec/ or root docs, for spec-only PRs
+#   site       `_site-tests`: online + offline site builds and site/handbook Rust assertions
 #   verify     the required check: green only when every job the scope needs
 #              succeeded and no other job failed
 jobs:
@@ -59,6 +61,7 @@ jobs:
       test: ${{ steps.scope.outputs.test }}
       deb-check: ${{ steps.scope.outputs.deb-check }}
       spec-tests: ${{ steps.scope.outputs.spec-tests }}
+      site: ${{ steps.scope.outputs.site }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -323,11 +326,27 @@ jobs:
           build-cache: dev
       - run: .github/scripts/ci-just.sh _spec-tests
 
+  # Online and offline site builds plus site/handbook Rust assertions, for a
+  # pull request that changes site/ without touching code or packaging.
+  site:
+    needs: [ci-image, scope]
+    if: needs.scope.outputs.site == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions: *image-permissions
+    container: *image
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/kestic-setup
+        with:
+          build-cache: dev
+      - run: .github/scripts/ci-just.sh _site-tests
+
   # The required check. A failed or cancelled job counts as failed, and so does
   # a skipped job that the scope needs (ci-scope.sh verdict).
   verify:
     if: always()
-    needs: [ci-image, scope, checks, clippy, build, release, test, deb-check, spec-tests]
+    needs: [ci-image, scope, checks, clippy, build, release, test, deb-check, spec-tests, site]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
