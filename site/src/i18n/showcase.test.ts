@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DE_SHOWCASE } from "./de.ts";
+import { transformSwissGermanStrings } from "./de-ch.ts";
 import { EN_SHOWCASE } from "./en.ts";
 import {
   deriveSwissGermanShowcase,
@@ -11,6 +12,7 @@ import {
   localeDocsHref,
   localeHomeHref,
 } from "./showcase.ts";
+import { extractTemplateTokens, parseTemplate } from "./template.ts";
 
 function collectLeafStrings(value: unknown, prefix = ""): Array<{ path: string; text: string }> {
   if (typeof value === "string") {
@@ -42,13 +44,44 @@ test("AC-M9-217-1 (a): en, de, and de-ch showcase dictionaries expose identical 
     enLeaves.map((l) => l.path),
   );
 
-  // `hero.downloadReleasePrefix` is intentionally empty in German where the version leads the label.
-  const allowedEmpty = new Set(["hero.downloadReleasePrefix"]);
   for (const leaf of [...enLeaves, ...deLeaves, ...deChLeaves]) {
-    if (!allowedEmpty.has(leaf.path)) {
-      assert.ok(leaf.text.trim().length > 0, `empty string at ${leaf.path}`);
-    }
+    assert.ok(leaf.text.trim().length > 0, `empty string at ${leaf.path}`);
   }
+});
+
+test("en, de, and de-ch showcase dictionaries have identical placeholder tokens and transformSwissGermanStrings preserves tokens", () => {
+  const enLeaves = collectLeafStrings(EN_SHOWCASE);
+  const deLeaves = collectLeafStrings(DE_SHOWCASE);
+  const deChLeaves = collectLeafStrings(getShowcaseTexts("de-ch"));
+
+  for (let i = 0; i < enLeaves.length; i += 1) {
+    const enLeaf = enLeaves[i]!;
+    const deLeaf = deLeaves[i]!;
+    const deChLeaf = deChLeaves[i]!;
+    const enTokens = extractTemplateTokens(enLeaf.text).sort();
+    const deTokens = extractTemplateTokens(deLeaf.text).sort();
+    const deChTokens = extractTemplateTokens(deChLeaf.text).sort();
+    assert.deepEqual(
+      deTokens,
+      enTokens,
+      `placeholder token mismatch between en and de at ${enLeaf.path}`,
+    );
+    assert.deepEqual(
+      deChTokens,
+      enTokens,
+      `placeholder token mismatch between en and de-ch at ${enLeaf.path}`,
+    );
+  }
+
+  const transformed = transformSwissGermanStrings({
+    sample: "Größe {aptUrl} schließen — {keyring} (25 %)",
+  });
+  assert.equal(transformed.sample, "Grösse {aptUrl} schliessen — {keyring} (25%)");
+  assert.deepEqual(parseTemplate("Hello {restic}!", ["restic"]), [
+    { kind: "text", value: "Hello " },
+    { kind: "token", key: "restic" },
+    { kind: "text", value: "!" },
+  ]);
 });
 
 // AC-M9-217-1 (b): de-ch derives from de with ß->ss, „…“->«…», %1%, and optional overrides.

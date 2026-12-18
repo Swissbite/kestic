@@ -2092,14 +2092,14 @@ fn ac_m7_276_6_no_in_app_update_check_and_site_documents_apt() {
     }
 
     // (b) Showcase site documents the signed APT source
-    let showcase = fs::read_to_string(root.join("site/src/components/ShowcasePage.astro"))
-        .expect("read ShowcasePage.astro");
+    let install_section = fs::read_to_string(root.join("site/src/components/InstallSection.astro"))
+        .expect("read InstallSection.astro");
     assert!(
-        showcase.contains(APT_REPO_URL),
-        "(b) site/src/components/ShowcasePage.astro must document {APT_REPO_URL}"
+        install_section.contains(APT_REPO_URL),
+        "(b) site/src/components/InstallSection.astro must document {APT_REPO_URL}"
     );
     assert!(
-        showcase.contains("kestic-archive-keyring.gpg"),
-        "(b) site/src/components/ShowcasePage.astro must mention kestic-archive-keyring.gpg"
+        install_section.contains("kestic-archive-keyring.gpg"),
+        "(b) site/src/components/InstallSection.astro must mention kestic-archive-keyring.gpg"
     );
 }

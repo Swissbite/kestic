@@ -2,13 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { transformSwissGermanStrings, type SiteLocale } from "./de-ch.ts";
+import { DE_SHARED_CHROME, EN_SHARED_CHROME } from "./shared-chrome.ts";
+import type { SharedChromeTexts } from "./types.ts";
 
-export interface DocsChromeTexts {
-  readonly htmlLang: string;
+export interface DocsChromeTexts extends SharedChromeTexts {
   readonly handbookTitle: string;
   readonly handbookShort: string;
-  readonly skipToContent: string;
-  readonly languageLabel: string;
   readonly sidebarLabel: string;
   readonly tocLabel: string;
   readonly sections: {
@@ -18,30 +17,18 @@ export interface DocsChromeTexts {
     readonly troubleshooting: string;
     readonly referenceFaq: string;
   };
-  readonly theme: {
-    readonly prefix: string;
-    readonly auto: string;
-    readonly light: string;
-    readonly dark: string;
-    readonly toLight: string;
-    readonly toDark: string;
-    readonly toSystem: string;
-  };
   readonly footer: {
     readonly handbook: string;
     readonly licensedUnder: string;
     readonly onGithub: string;
     readonly reportIssue: string;
   };
-  readonly ogImageAlt: string;
 }
 
 const EN_CHROME: DocsChromeTexts = {
-  htmlLang: "en",
+  ...EN_SHARED_CHROME,
   handbookTitle: "Kestic Handbook",
   handbookShort: "Handbook",
-  skipToContent: "Skip to content",
-  languageLabel: "Language",
   sidebarLabel: "Handbook navigation",
   tocLabel: "On this page",
   sections: {
@@ -51,31 +38,18 @@ const EN_CHROME: DocsChromeTexts = {
     troubleshooting: "Troubleshooting",
     referenceFaq: "Reference & FAQ",
   },
-  theme: {
-    prefix: "Theme",
-    auto: "auto",
-    light: "light",
-    dark: "dark",
-    toLight: "Switch to light theme",
-    toDark: "Switch to dark theme",
-    toSystem: "Switch to system theme",
-  },
   footer: {
     handbook: "Kestic Handbook",
     licensedUnder: "Licensed under",
     onGithub: "Kestic on GitHub",
     reportIssue: "Report an issue",
   },
-  ogImageAlt:
-    "The Kestic logo, a bird over stacked layers, next to the words: kestic. A KDE Plasma desktop app for easy backups with restic.",
 };
 
 const DE_CHROME: DocsChromeTexts = {
-  htmlLang: "de",
+  ...DE_SHARED_CHROME,
   handbookTitle: "Kestic-Handbuch",
   handbookShort: "Handbuch",
-  skipToContent: "Zum Inhalt springen",
-  languageLabel: "Sprache",
   sidebarLabel: "Handbuch-Navigation",
   tocLabel: "Auf dieser Seite",
   sections: {
@@ -85,23 +59,12 @@ const DE_CHROME: DocsChromeTexts = {
     troubleshooting: "Fehlerbehebung",
     referenceFaq: "Referenz & FAQ",
   },
-  theme: {
-    prefix: "Design",
-    auto: "Auto",
-    light: "Hell",
-    dark: "Dunkel",
-    toLight: "Zu hellem Design wechseln",
-    toDark: "Zu dunklem Design wechseln",
-    toSystem: "Zu Systemdesign wechseln",
-  },
   footer: {
     handbook: "Kestic-Handbuch",
     licensedUnder: "Lizenziert unter",
     onGithub: "Kestic auf GitHub",
     reportIssue: "Fehler melden",
   },
-  ogImageAlt:
-    "Das Kestic-Logo, ein Vogel über gestapelten Ebenen, neben dem Schriftzug: kestic. Eine KDE-Plasma-Desktop-App für einfache Backups mit restic.",
 };
 
 function deriveDeChChrome(de: DocsChromeTexts): DocsChromeTexts {
