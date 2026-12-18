@@ -17,6 +17,7 @@
 #include <QCoreApplication>
 #include <QFile>
 #include <QPointer>
+#include <QQmlListReference>
 #include <QQuickItem>
 #include <algorithm>
 #include <cmath>
@@ -741,6 +742,11 @@ static int cross_tab_transition_checks(
     const int initial_scroll_duration = cv->property("scrollDuration").toInt();
     const bool narrow = w->property("narrowMode").toBool();
 
+    auto stack_page = [&](int idx) -> QQuickItem* {
+        const QQmlListReference pages(stack, "items");
+        return idx >= 0 && idx < pages.count() ? qobject_cast<QQuickItem*>(pages.at(idx)) : nullptr;
+    };
+
     auto check_cross_tab_jump = [&](const char* label,
                                     int expected_tab,
                                     int expected_depth,
@@ -750,11 +756,12 @@ static int cross_tab_transition_checks(
                                     const std::function<bool()>& perform_jump) -> int {
         CHECK(66110, perform_jump(), label);
 
-        QQuickItem* root_page = lookup(w, root_name);
-        QQuickItem* target_page = lookup(w, target_name);
-        CHECK(66111, target_page != nullptr,
+        QQuickItem* root_page = stack_page(0);
+        QQuickItem* target_page = stack_page(expected_depth - 1);
+        QQuickItem* middle_page = expected_depth == 3 ? stack_page(1) : nullptr;
+        CHECK(66111, target_page != nullptr && target_page->objectName() == QLatin1String(target_name),
               qPrintable(QStringLiteral("%1: target page %2 missing").arg(QLatin1String(label), QLatin1String(target_name))));
-        CHECK(66112, root_page != nullptr,
+        CHECK(66112, root_page != nullptr && root_page->objectName() == QLatin1String(root_name),
               qPrintable(QStringLiteral("%1: root page %2 missing").arg(QLatin1String(label), QLatin1String(root_name))));
 
         struct FrameSamples {
@@ -844,8 +851,8 @@ static int cross_tab_transition_checks(
                   qPrintable(QStringLiteral("%1: intermediate root page %2 should be disabled in narrow mode")
                       .arg(QLatin1String(label), QLatin1String(root_name))));
             if (middle_name != nullptr) {
-                QQuickItem* middle_page = lookup(w, middle_name);
-                CHECK(66122, middle_page != nullptr && !middle_page->isEnabled(),
+                CHECK(66122, middle_page != nullptr && middle_page->objectName() == QLatin1String(middle_name)
+                          && !middle_page->isEnabled(),
                       qPrintable(QStringLiteral("%1: intermediate middle page %2 should be disabled in narrow mode")
                           .arg(QLatin1String(label), QLatin1String(middle_name))));
             }
@@ -857,8 +864,7 @@ static int cross_tab_transition_checks(
                       qPrintable(QStringLiteral("%1: wide depth-2 contentX=%2 should be 0")
                           .arg(QLatin1String(label)).arg(cv->property("contentX").toReal())));
             } else if (expected_depth == 3 && middle_name != nullptr) {
-                QQuickItem* middle_page = lookup(w, middle_name);
-                CHECK(66125, middle_page != nullptr
+                CHECK(66125, middle_page != nullptr && middle_page->objectName() == QLatin1String(middle_name)
                     && std::abs(cv->property("contentX").toReal() - middle_page->x()) <= 1.0,
                       qPrintable(QStringLiteral("%1: wide depth-3 contentX did not align to middle page").arg(QLatin1String(label))));
             }
@@ -927,9 +933,9 @@ static int cross_tab_transition_checks(
         CHECK(66186, QMetaObject::invokeMethod(w, "popSubPage"), "popSubPage failed from runDetailPage");
         CHECK(66187, wait_until([&] {
             finish_incubation(w);
-            QQuickItem* hp = lookup(w, "historyPage");
+            QQuickItem* hp = stack_page(0);
             return stack->property("depth").toInt() == 1
-                && hp != nullptr && hp->isEnabled()
+                && hp != nullptr && hp->objectName() == QLatin1String("historyPage") && hp->isEnabled()
                 && !pages_moving(w)
                 && std::abs(cv->property("contentX").toReal()) <= 1.0;
         }, 5000), "Back from runDetailPage did not return to enabled historyPage at contentX=0");
@@ -968,18 +974,19 @@ static int cross_tab_transition_checks(
         CHECK(66220, QMetaObject::invokeMethod(w, "popSubPage"), "popSubPage failed from restoreBrowsePage");
         CHECK(66221, wait_until([&] {
             finish_incubation(w);
-            QQuickItem* snaps = lookup(w, "restoreSnapshotsPage");
+            QQuickItem* snaps = stack_page(1);
             return stack->property("depth").toInt() == 2
-                && snaps != nullptr && snaps->isEnabled()
+                && snaps != nullptr && snaps->objectName() == QLatin1String("restoreSnapshotsPage")
+                && snaps->isEnabled()
                 && !pages_moving(w);
         }, 5000), "Back from restoreBrowsePage did not return to restoreSnapshotsPage");
 
         CHECK(66222, QMetaObject::invokeMethod(w, "popSubPage"), "popSubPage failed from restoreSnapshotsPage");
         CHECK(66223, wait_until([&] {
             finish_incubation(w);
-            QQuickItem* rp = lookup(w, "restorePage");
+            QQuickItem* rp = stack_page(0);
             return stack->property("depth").toInt() == 1
-                && rp != nullptr && rp->isEnabled()
+                && rp != nullptr && rp->objectName() == QLatin1String("restorePage") && rp->isEnabled()
                 && !pages_moving(w)
                 && std::abs(cv->property("contentX").toReal()) <= 1.0;
         }, 5000), "Second Back did not return to restorePage at contentX=0");

@@ -595,16 +595,10 @@ QtObject {
         while (pageStack.depth > 1) {
             removeTopPageFromStack();
         }
-        var oldRoot = pageStack.depth === 1 ? pageStack.get(0) : null;
         if (pageStack.depth === 1) {
             pageStack.replace(pageList.slice());
         } else {
             pageStack.push(pageList.slice());
-        }
-        if (oldRoot) {
-            clearObjectNamesRecursive(oldRoot);
-            oldRoot.visible = false;
-            oldRoot.enabled = false;
         }
         updatePageStackViewportAndFocusability();
     }
