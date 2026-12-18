@@ -108,7 +108,20 @@ done
 check_outputs true true true true pull_request "" \
     "empty diff on pull_request fails closed"
 
-# 9. Real git diff tests (renames and fail-closed on git error).
+# 9. Piped input without trailing newline still processes the last line.
+expected_rust="$(printf 'actions=false\nc-cpp=false\njavascript-typescript=false\nrust=true')"
+actual_no_nl="$(printf 'README.md\ncore/src/lib.rs' | codeql_scope pull_request)"
+check "$expected_rust" "$actual_no_nl" "piped input without trailing newline enables rust"
+
+# 10. Direct CLI execution (unknown subcommand exits 2; push event enables all 4).
+expected_all="$(printf 'actions=true\nc-cpp=true\njavascript-typescript=true\nrust=true')"
+if "$here/codeql-scope.sh" badcmd > /dev/null 2>&1; then
+    check 2 0 "direct CLI badcmd exit code"
+fi
+actual_cli_push="$("$here/codeql-scope.sh" outputs push 2> /dev/null)"
+check "$expected_all" "$actual_cli_push" "direct CLI outputs push enables all 4 languages"
+
+# 11. Real git diff tests (renames, default HEAD^1 HEAD, umlauts, quoted names, fail-closed).
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 repo="$tmp/repo"
@@ -121,7 +134,7 @@ in_repo() {
 }
 in_repo git init -q
 in_repo git commit -q --allow-empty -m base
-mkdir -p "$repo/core/src" "$repo/docs"
+mkdir -p "$repo/core/src" "$repo/docs" "$repo/gui/src" "$repo/site" "$repo/.github/workflows"
 printf 'pub fn a() {}\n' > "$repo/core/src/a.rs"
 in_repo git add core/src/a.rs
 in_repo git commit -q -m rust
@@ -129,11 +142,30 @@ base="$(in_repo git rev-parse HEAD)"
 in_repo git mv core/src/a.rs docs/a.md
 in_repo git commit -q -m rename
 
-expected_all="$(printf 'actions=true\nc-cpp=true\njavascript-typescript=true\nrust=true')"
-expected_rust="$(printf 'actions=false\nc-cpp=false\njavascript-typescript=false\nrust=true')"
-
 actual_rename="$(in_repo codeql_scope_main outputs pull_request "$base" HEAD 2> /dev/null)"
 check "$expected_rust" "$actual_rename" "renaming .rs into docs/ still enables rust"
+
+# Pure-docs commit using default HEAD^1 HEAD skips all 4 languages.
+printf 'docs\n' > "$repo/docs/guide.md"
+in_repo git add docs/guide.md
+in_repo git commit -q -m docs
+expected_none="$(printf 'actions=false\nc-cpp=false\njavascript-typescript=false\nrust=false')"
+actual_docs_default="$(in_repo codeql_scope_main outputs pull_request 2> /dev/null)"
+check "$expected_none" "$actual_docs_default" "pure-docs commit with default HEAD^1 HEAD skips all 4"
+
+# Non-ASCII filenames keep their language mapping.
+printf 'pub fn u() {}\n' > "$repo/core/src/übersicht.rs"
+in_repo git add core/src/übersicht.rs
+in_repo git commit -q -m umlaut-rust
+check "$expected_rust" "$(in_repo codeql_scope_main outputs pull_request 2> /dev/null)" \
+    "non-ASCII .rs path enables rust only"
+
+# Git-quoted filenames (e.g. containing a tab) fail closed to all 4 languages.
+printf 'pub fn q() {}\n' > "$repo/core/src/$(printf 'a\tb.rs')"
+in_repo git add "core/src/$(printf 'a\tb.rs')"
+in_repo git commit -q -m quoted-tab
+check "$expected_all" "$(in_repo codeql_scope_main outputs pull_request 2> /dev/null)" \
+    "git-quoted filename with tab fails closed to all 4"
 
 # Fail closed when git diff fails (e.g. missing parent commit / invalid ref).
 actual_bad_ref="$(in_repo codeql_scope_main outputs pull_request nonexistent-ref HEAD 2> /dev/null)"
@@ -143,6 +175,13 @@ check "$expected_all" "$actual_bad_ref" "git diff error fails closed to all true
 actual_nongit="$( (cd "$tmp" && unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE && \
     codeql_scope_main outputs pull_request HEAD^1 HEAD) 2> /dev/null )"
 check "$expected_all" "$actual_nongit" "non-git directory fails closed to all true"
+
+# Mid-output failure in codeql_scope does not emit duplicate keys.
+actual_mid_fail="$( (
+    codeql_scope() { echo "actions=false"; return 1; }
+    codeql_scope_main outputs push
+) 2> /dev/null )"
+check "$expected_all" "$actual_mid_fail" "mid-output failure emits clean all-true without duplicates"
 
 if [ "$failures" -ne 0 ]; then
     echo "test-codeql-scope.sh: $failures failure(s)" >&2

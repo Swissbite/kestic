@@ -37,11 +37,11 @@ codeql_scope() {
         return
     fi
 
-    while IFS= read -r file; do
+    while IFS= read -r file || [ -n "$file" ]; do
         [ -n "$file" ] || continue
         any=true
         case "$file" in
-            .github/workflows/codeql.yml | .github/scripts/codeql-scope.sh)
+            \"* | .github/workflows/codeql.yml | .github/scripts/codeql-scope.sh)
                 actions=true
                 c_cpp=true
                 js_ts=true
@@ -79,7 +79,7 @@ codeql_changed_files() {
 }
 
 codeql_scope_main() {
-    local command="${1:-}" files=""
+    local command="${1:-}" files="" out
     case "$command" in
         outputs)
             local event="${2:-}"
@@ -92,7 +92,9 @@ codeql_scope_main() {
             fi
             echo "CodeQL scope for ${event:-<empty>}; changed files:" >&2
             printf '%s\n' "${files:-(not compared)}" >&2
-            if ! codeql_scope "$event" <<< "$files"; then
+            if out="$(codeql_scope "$event" <<< "$files")"; then
+                printf '%s\n' "$out"
+            else
                 echo "Warning: codeql_scope failed; enabling all CodeQL languages" >&2
                 codeql_all_true
             fi
