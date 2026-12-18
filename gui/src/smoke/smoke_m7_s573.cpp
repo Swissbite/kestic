@@ -741,21 +741,20 @@ static int cross_tab_transition_checks(
     const int initial_scroll_duration = cv->property("scrollDuration").toInt();
     const bool narrow = w->property("narrowMode").toBool();
 
-    auto check_cross_tab_jump = [&](int base_code,
-                                    const char* label,
+    auto check_cross_tab_jump = [&](const char* label,
                                     int expected_tab,
                                     int expected_depth,
                                     const char* root_name,
                                     const char* middle_name,
                                     const char* target_name,
                                     const std::function<bool()>& perform_jump) -> int {
-        CHECK(base_code + 0, perform_jump(), label);
+        CHECK(66110, perform_jump(), label);
 
         QQuickItem* root_page = lookup(w, root_name);
         QQuickItem* target_page = lookup(w, target_name);
-        CHECK(base_code + 1, target_page != nullptr,
+        CHECK(66111, target_page != nullptr,
               qPrintable(QStringLiteral("%1: target page %2 missing").arg(QLatin1String(label), QLatin1String(target_name))));
-        CHECK(base_code + 2, root_page != nullptr,
+        CHECK(66112, root_page != nullptr,
               qPrintable(QStringLiteral("%1: root page %2 missing").arg(QLatin1String(label), QLatin1String(root_name))));
 
         struct FrameSamples {
@@ -802,36 +801,37 @@ static int cross_tab_transition_checks(
         QCoreApplication::processEvents();
 
         for (int i = 0; i < 3; ++i) {
+            // quiet window: sample 4 rendered frames across the 150-200 ms Kirigami transition window
             wait_ms(20);
             (void)w->grabWindow();
             sample_frame(false);
         }
         QObject::disconnect(sync_conn);
 
-        CHECK(base_code + 3, w->property("activeTab").toInt() == expected_tab,
+        CHECK(66113, w->property("activeTab").toInt() == expected_tab,
               qPrintable(QStringLiteral("%1: unexpected activeTab %2 (expected %3)")
                   .arg(QLatin1String(label)).arg(w->property("activeTab").toInt()).arg(expected_tab)));
-        CHECK(base_code + 4, stack->property("depth").toInt() == expected_depth,
+        CHECK(66114, stack->property("depth").toInt() == expected_depth,
               qPrintable(QStringLiteral("%1: unexpected depth %2 (expected %3)")
                   .arg(QLatin1String(label)).arg(stack->property("depth").toInt()).arg(expected_depth)));
-        CHECK(base_code + 5, stack->property("currentIndex").toInt() == expected_depth - 1,
+        CHECK(66115, stack->property("currentIndex").toInt() == expected_depth - 1,
               qPrintable(QStringLiteral("%1: unexpected currentIndex %2 (expected %3)")
                   .arg(QLatin1String(label)).arg(stack->property("currentIndex").toInt()).arg(expected_depth - 1)));
 
         if (narrow) {
-            CHECK(base_code + 6, cv->property("scrollDuration").toInt() == 0,
+            CHECK(66116, cv->property("scrollDuration").toInt() == 0,
                   qPrintable(QStringLiteral("%1: narrow cross-tab jump scrollDuration=%2 (expected 0)")
                       .arg(QLatin1String(label)).arg(cv->property("scrollDuration").toInt())));
-            CHECK(base_code + 7, samples->sync_frames >= 4,
+            CHECK(66117, samples->sync_frames >= 4,
                   qPrintable(QStringLiteral("%1: expected >= 4 synced frames, saw %2")
                       .arg(QLatin1String(label)).arg(samples->sync_frames)));
-            CHECK(base_code + 8, !samples->frame_saw_moving && !pages_moving(w),
+            CHECK(66118, !samples->frame_saw_moving && !pages_moving(w),
                   qPrintable(QStringLiteral("%1: narrow cross-tab jump moved during rendered frame (frameSawMoving=%2, moving=%3)")
                       .arg(QLatin1String(label)).arg(samples->frame_saw_moving).arg(pages_moving(w))));
-            CHECK(base_code + 9, samples->frame_min_opacity >= 0.999 && target_page->opacity() >= 0.999,
+            CHECK(66119, samples->frame_min_opacity >= 0.999 && target_page->opacity() >= 0.999,
                   qPrintable(QStringLiteral("%1: narrow cross-tab jump faded target page (min_opacity=%2, current=%3)")
                       .arg(QLatin1String(label)).arg(samples->frame_min_opacity).arg(target_page->opacity())));
-            CHECK(base_code + 10,
+            CHECK(66120,
                   samples->first_frame_target_x > 0.0
                       && std::abs(samples->first_frame_content_x - samples->first_frame_target_x) <= 1.0
                       && samples->frame_max_x_err <= 1.0,
@@ -840,19 +840,25 @@ static int cross_tab_transition_checks(
                       .arg(samples->first_frame_content_x)
                       .arg(samples->first_frame_target_x)
                       .arg(samples->frame_max_x_err)));
-            CHECK(base_code + 11, !root_page->isEnabled(),
+            CHECK(66121, !root_page->isEnabled(),
                   qPrintable(QStringLiteral("%1: intermediate root page %2 should be disabled in narrow mode")
                       .arg(QLatin1String(label), QLatin1String(root_name))));
+            if (middle_name != nullptr) {
+                QQuickItem* middle_page = lookup(w, middle_name);
+                CHECK(66122, middle_page != nullptr && !middle_page->isEnabled(),
+                      qPrintable(QStringLiteral("%1: intermediate middle page %2 should be disabled in narrow mode")
+                          .arg(QLatin1String(label), QLatin1String(middle_name))));
+            }
         } else {
-            CHECK(base_code + 6, target_page->isVisible() && target_page->opacity() >= 0.999,
+            CHECK(66123, target_page->isVisible() && target_page->opacity() >= 0.999,
                   qPrintable(QStringLiteral("%1: target page not visible/opaque in wide mode").arg(QLatin1String(label))));
             if (expected_depth == 2) {
-                CHECK(base_code + 7, std::abs(cv->property("contentX").toReal()) <= 1.0,
+                CHECK(66124, std::abs(cv->property("contentX").toReal()) <= 1.0,
                       qPrintable(QStringLiteral("%1: wide depth-2 contentX=%2 should be 0")
                           .arg(QLatin1String(label)).arg(cv->property("contentX").toReal())));
             } else if (expected_depth == 3 && middle_name != nullptr) {
                 QQuickItem* middle_page = lookup(w, middle_name);
-                CHECK(base_code + 7, middle_page != nullptr
+                CHECK(66125, middle_page != nullptr
                     && std::abs(cv->property("contentX").toReal() - middle_page->x()) <= 1.0,
                       qPrintable(QStringLiteral("%1: wide depth-3 contentX did not align to middle page").arg(QLatin1String(label))));
             }
@@ -871,7 +877,7 @@ static int cross_tab_transition_checks(
     };
 
     // (a) Overview -> Backups + BackupDetail
-    if (const int rc = check_cross_tab_jump(66110, "(a) openBackupDetailById", 1, 2,
+    if (const int rc = check_cross_tab_jump("(a) openBackupDetailById", 1, 2,
             "backupsListPage", nullptr, "backupDetailPage", [&]() {
                 return QMetaObject::invokeMethod(w, "openBackupDetailById", Q_ARG(QVariant, alpha));
             })) {
@@ -879,7 +885,7 @@ static int cross_tab_transition_checks(
     }
 
     // (b) BackupDetail -> Destinations + DestinationDetail
-    if (const int rc = check_cross_tab_jump(66120, "(b) openDestinationDetailById", 2, 2,
+    if (const int rc = check_cross_tab_jump("(b) openDestinationDetailById", 2, 2,
             "destinationsListPage", nullptr, "destinationDetailPage", [&]() {
                 return QMetaObject::invokeMethod(w, "openDestinationDetailById", Q_ARG(QVariant, dest));
             })) {
@@ -887,13 +893,13 @@ static int cross_tab_transition_checks(
     }
 
     // (c) BackupDetail «Show All Snapshots» -> Snapshots + RestoreSnapshots
-    CHECK(66129, open_alpha_backup(), "failed to reopen Alpha BackupDetailPage before (c)");
-    CHECK(66139, wait_until([&] {
+    CHECK(66148, open_alpha_backup(), "failed to reopen Alpha BackupDetailPage before (c)");
+    CHECK(66149, wait_until([&] {
         finish_incubation(w);
         QQuickItem* btn = lookup(w, "showSnapshotsButton");
         return btn && btn->isVisible();
     }, 5000), "showSnapshotsButton did not appear");
-    if (const int rc = check_cross_tab_jump(66130, "(c) showSnapshotsButton", 4, 2,
+    if (const int rc = check_cross_tab_jump("(c) showSnapshotsButton", 4, 2,
             "restorePage", nullptr, "restoreSnapshotsPage", [&]() {
                 QQuickItem* btn = lookup(w, "showSnapshotsButton");
                 return btn && click_ui_item(w, btn, "showSnapshotsButton");
@@ -902,24 +908,24 @@ static int cross_tab_transition_checks(
     }
 
     // (d) BackupDetail «View Last Run» -> History + RunDetail
-    CHECK(66149, open_alpha_backup(), "failed to reopen Alpha BackupDetailPage before (d)");
-    CHECK(66159, wait_until([&] {
+    CHECK(66168, open_alpha_backup(), "failed to reopen Alpha BackupDetailPage before (d)");
+    CHECK(66169, wait_until([&] {
         finish_incubation(w);
         QQuickItem* row = lookup(w, "viewLastRunRow");
         return row && row->isVisible();
     }, 5000), "viewLastRunRow did not appear");
-    if (const int rc = check_cross_tab_jump(66140, "(d) viewLastRunRow", 3, 2,
+    if (const int rc = check_cross_tab_jump("(d) viewLastRunRow", 3, 2,
             "historyPage", nullptr, "runDetailPage", [&]() {
                 QQuickItem* row = lookup(w, "viewLastRunRow");
                 return row && click_ui_item(w, row, "viewLastRunRow");
             })) {
         return rc;
     }
-    CHECK_RC(shot(w, out_path, 66150));
+    CHECK_RC(shot(w, out_path, 66185));
 
     if (narrow) {
-        CHECK(66151, QMetaObject::invokeMethod(w, "popSubPage"), "popSubPage failed from runDetailPage");
-        CHECK(66152, wait_until([&] {
+        CHECK(66186, QMetaObject::invokeMethod(w, "popSubPage"), "popSubPage failed from runDetailPage");
+        CHECK(66187, wait_until([&] {
             finish_incubation(w);
             QQuickItem* hp = lookup(w, "historyPage");
             return stack->property("depth").toInt() == 1
@@ -928,9 +934,9 @@ static int cross_tab_transition_checks(
                 && std::abs(cv->property("contentX").toReal()) <= 1.0;
         }, 5000), "Back from runDetailPage did not return to enabled historyPage at contentX=0");
 
-        CHECK(66153, QMetaObject::invokeMethod(w, "openRunDetailById", Q_ARG(QVariant, alpha_run)),
+        CHECK(66188, QMetaObject::invokeMethod(w, "openRunDetailById", Q_ARG(QVariant, alpha_run)),
               "within-tab openRunDetailById failed");
-        CHECK(66154, wait_until([&] {
+        CHECK(66189, wait_until([&] {
             finish_incubation(w);
             QQuickItem* rd = lookup(w, "runDetailPage");
             return w->property("activeTab").toInt() == 3
@@ -938,19 +944,19 @@ static int cross_tab_transition_checks(
                 && rd != nullptr && rd->isVisible()
                 && !pages_moving(w);
         }, 5000), "within-tab openRunDetailById did not open runDetailPage");
-        CHECK(66155, cv->property("scrollDuration").toInt() == initial_scroll_duration,
+        CHECK(66190, cv->property("scrollDuration").toInt() == initial_scroll_duration,
               qPrintable(QStringLiteral("within-tab scrollDuration=%1 did not restore to %2")
                   .arg(cv->property("scrollDuration").toInt()).arg(initial_scroll_duration)));
     }
 
     // (e) BackupDetail snapshot preview row -> Snapshots + RestoreSnapshots + RestoreBrowse
-    CHECK(66169, open_alpha_backup(), "failed to reopen Alpha BackupDetailPage before (e)");
-    CHECK(66179, wait_until([&] {
+    CHECK(66198, open_alpha_backup(), "failed to reopen Alpha BackupDetailPage before (e)");
+    CHECK(66199, wait_until([&] {
         finish_incubation(w);
         QQuickItem* row0 = lookup(w, "snapshotPreviewRow0");
         return row0 && row0->isVisible();
     }, 10000), "snapshotPreviewRow0 did not appear");
-    if (const int rc = check_cross_tab_jump(66160, "(e) snapshotPreviewRow0", 4, 3,
+    if (const int rc = check_cross_tab_jump("(e) snapshotPreviewRow0", 4, 3,
             "restorePage", "restoreSnapshotsPage", "restoreBrowsePage", [&]() {
                 QQuickItem* row0 = lookup(w, "snapshotPreviewRow0");
                 return row0 && click_ui_item(w, row0, "snapshotPreviewRow0");
@@ -959,8 +965,8 @@ static int cross_tab_transition_checks(
     }
 
     if (narrow) {
-        CHECK(66170, QMetaObject::invokeMethod(w, "popSubPage"), "popSubPage failed from restoreBrowsePage");
-        CHECK(66171, wait_until([&] {
+        CHECK(66220, QMetaObject::invokeMethod(w, "popSubPage"), "popSubPage failed from restoreBrowsePage");
+        CHECK(66221, wait_until([&] {
             finish_incubation(w);
             QQuickItem* snaps = lookup(w, "restoreSnapshotsPage");
             return stack->property("depth").toInt() == 2
@@ -968,8 +974,8 @@ static int cross_tab_transition_checks(
                 && !pages_moving(w);
         }, 5000), "Back from restoreBrowsePage did not return to restoreSnapshotsPage");
 
-        CHECK(66172, QMetaObject::invokeMethod(w, "popSubPage"), "popSubPage failed from restoreSnapshotsPage");
-        CHECK(66173, wait_until([&] {
+        CHECK(66222, QMetaObject::invokeMethod(w, "popSubPage"), "popSubPage failed from restoreSnapshotsPage");
+        CHECK(66223, wait_until([&] {
             finish_incubation(w);
             QQuickItem* rp = lookup(w, "restorePage");
             return stack->property("depth").toInt() == 1
@@ -977,6 +983,27 @@ static int cross_tab_transition_checks(
                 && !pages_moving(w)
                 && std::abs(cv->property("contentX").toReal()) <= 1.0;
         }, 5000), "Second Back did not return to restorePage at contentX=0");
+    } else {
+        // Wide mode: clicking root breadcrumb returns cleanly to depth 2 and restores scrollDuration.
+        CHECK(66230, QMetaObject::invokeMethod(w, "navigateToBreadcrumbIndex", Q_ARG(QVariant, 0)),
+              "wide navigateToBreadcrumbIndex(0) failed");
+        CHECK(66231, wait_until([&] {
+            finish_incubation(w);
+            return stack->property("depth").toInt() == 2 && !pages_moving(w);
+        }, 5000), "wide navigateToBreadcrumbIndex(0) did not settle at depth 2");
+        CHECK(66232, cv->property("scrollDuration").toInt() == initial_scroll_duration,
+              qPrintable(QStringLiteral("wide breadcrumb scrollDuration=%1 did not restore to %2")
+                  .arg(cv->property("scrollDuration").toInt()).arg(initial_scroll_duration)));
+        CHECK(66233, QMetaObject::invokeMethod(w, "switchTab", Q_ARG(QVariant, 1)),
+              "wide switchTab(1) failed");
+        CHECK(66234, wait_until([&] {
+            finish_incubation(w);
+            return w->property("activeTab").toInt() == 1 && stack->property("depth").toInt() == 2
+                && !pages_moving(w);
+        }, 5000), "wide switchTab(1) did not settle at depth 2");
+        CHECK(66235, cv->property("scrollDuration").toInt() == initial_scroll_duration,
+              qPrintable(QStringLiteral("wide switchTab(1) scrollDuration=%1 did not stay %2")
+                  .arg(cv->property("scrollDuration").toInt()).arg(initial_scroll_duration)));
     }
 
     return 0;

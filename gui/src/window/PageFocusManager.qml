@@ -167,7 +167,8 @@ QtObject {
                 pg.enabled = (i >= minVisibleIdx);
             }
         }
-        if ((!rootWindow.narrowMode || instantTransitionActive) && pageStack.columnView && d > 0) {
+        if ((!rootWindow.narrowMode || (instantTransitionActive && pageStack.currentIndex === d - 1))
+                && pageStack.columnView && d > 0) {
             var firstVis = pageStack.get(minVisibleIdx);
             if (firstVis && (minVisibleIdx === 0 || firstVis.x > 0)
                     && pageStack.columnView.contentX !== firstVis.x) {
@@ -320,6 +321,7 @@ QtObject {
             while (pageStack.depth > 2) {
                 removeTopPageFromStack();
             }
+            clearInstantTransition();
             updatePageStackViewportAndFocusability();
             Qt.callLater(function() {
                 updatePageStackViewportAndFocusability();
@@ -589,7 +591,7 @@ QtObject {
     // or cross-fading through intermediate pages in narrow mode.
     function replaceStackPages(pageList) {
         if (!pageList || pageList.length === 0) return;
-        instantTransitionActive = true;
+        instantTransitionActive = pageList.length > 1;
         while (pageStack.depth > 1) {
             removeTopPageFromStack();
         }

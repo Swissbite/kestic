@@ -283,12 +283,12 @@ QtObject {
             rootListPage.selectedBackupId = backupId;
         }
         var existingDetail = pageStack.depth === 2 ? pageStack.get(1) : null;
+        rootWindow.clearInstantTransition();
         if (existingDetail && existingDetail.objectName === "backupDetailPage") {
             existingDetail.backupId = backupId;
             existingDetail.refreshFromModel();
         } else {
             while (pageStack.depth > 1) rootWindow.removeTopPageFromStack();
-            rootWindow.clearInstantTransition();
             pageStack.push(pages.backupDetail.createObject(pageStack, { backupId: backupId }));
         }
         rootWindow.updatePageStackViewportAndFocusability();
@@ -317,12 +317,12 @@ QtObject {
             rootWindow.removeTopPageFromStack();
         }
         var existingDestDetail = pageStack.depth === 2 ? pageStack.get(1) : null;
+        rootWindow.clearInstantTransition();
         if (existingDestDetail && existingDestDetail.objectName === "destinationDetailPage") {
             existingDestDetail.destinationId = destId;
             existingDestDetail.refreshFromModel();
         } else {
             while (pageStack.depth > 1) rootWindow.removeTopPageFromStack();
-            rootWindow.clearInstantTransition();
             pageStack.push(pages.destinationDetail.createObject(pageStack, { destinationId: destId }));
         }
         rootWindow.updatePageStackViewportAndFocusability();
@@ -452,18 +452,18 @@ QtObject {
             rootWindow.removeTopPageFromStack();
         }
         var existing = pageStack.depth === 2 ? pageStack.get(1) : null;
+        rootWindow.clearInstantTransition();
         if (existing && existing.objectName === "restoreSnapshotsPage") {
             existing.showSource(backupId, group, title);
         } else {
             while (pageStack.depth > 1) rootWindow.removeTopPageFromStack();
-            rootWindow.clearInstantTransition();
             var pushedSnaps = pages.restoreSnapshots.createObject(pageStack, {
                 backupId: backupId,
                 group: group,
                 backupName: title
             });
             pageStack.push(pushedSnaps);
-            if (rootWindow.narrowMode) {
+            if (rootWindow.narrowMode && focusSnaps) {
                 rootWindow.focusPageContent(pushedSnaps);
             }
         }
@@ -523,7 +523,7 @@ QtObject {
             rootWindow.focusPageContent(browsePage);
             return;
         }
-        showRestoreSnapshots(backupId, "", rootWindow.backupNameOf(backupId), false);
+        showRestoreSnapshots(backupId, "", rootWindow.backupNameOf(backupId), !snapMeta);
         if (!snapMeta) return;
         var destId = snapMeta.destinationId || "";
         var snapId = snapMeta.snapshotId || "";
@@ -609,12 +609,12 @@ QtObject {
             listPage.selectedRunId = runId;
         }
         var existingRunDetail = pageStack.depth === 2 ? pageStack.get(1) : null;
+        rootWindow.clearInstantTransition();
         if (existingRunDetail && existingRunDetail.objectName === "runDetailPage") {
             existingRunDetail.runId = runId;
             existingRunDetail.refreshDetail();
         } else {
             while (pageStack.depth > 1) rootWindow.removeTopPageFromStack();
-            rootWindow.clearInstantTransition();
             pageStack.push(pages.runDetail.createObject(pageStack, { runId: runId }));
         }
         rootWindow.updatePageStackViewportAndFocusability();
