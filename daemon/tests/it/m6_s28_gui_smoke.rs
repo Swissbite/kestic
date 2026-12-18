@@ -183,3 +183,57 @@ fn ac_m6_28_4_window_size_remembered() {
         },
     );
 }
+
+/// #659: At narrow window width (~432 px, German and English, both with and without a vertical
+/// scrollbar), `BackupExcludesEditPage` keeps its content width and all controls (header + add
+/// button, excluded folder rows + remove buttons, size-limit SpinBox + ComboBox, marker-file
+/// field, path-tester field + button) strictly inside the viewport with zero right-edge clipping.
+#[test]
+fn backup_excludes_narrow_no_horizontal_overflow() {
+    run_isolated_test(
+        "backup_excludes_narrow_no_horizontal_overflow",
+        "KESTIC_659_EXCLUDES_NARROW_INNER",
+        |root| {
+            let _fakes = StdFakes::start_with(FakeSetup::default());
+            let rig = rig(root);
+            rig.daemon
+                .client
+                .set_expert_mode(true)
+                .expect("enable expert mode");
+            let (dest, _pw) = common::m3::add_local_destination(
+                &rig.daemon.client,
+                &rig.variant.bin,
+                &root.join("repo"),
+                "Local Vault",
+                |_| {},
+            );
+            let backup = common::m3::add_folder_backup(
+                &rig.daemon.client,
+                &root.join("Documents"),
+                &dest.id,
+                "Documents",
+                |b| {
+                    b.excludes.folders = vec![
+                        "node_modules".to_owned(),
+                        "/home/user/Documents/projects/very-long-excluded-folder-name-for-narrow-elide-check/build".to_owned(),
+                    ];
+                    b.excludes.exclude_larger_than = Some("100M".to_owned());
+                    b.excludes.exclude_if_present = vec![".nobackup".to_owned()];
+                    b.excludes.lines = vec!["*.tmp".to_owned()];
+                },
+            );
+            let env = [("KESTIC_SMOKE_BACKUP_ID", backup.id.as_str())];
+            for lang in ["de", "en"] {
+                smoke_to(
+                    root,
+                    "m6-edit-pages-excludes-narrow",
+                    "narrow",
+                    lang,
+                    "m6-excludes-narrow",
+                    &env,
+                );
+            }
+            rig.daemon.stop();
+        },
+    );
+}
