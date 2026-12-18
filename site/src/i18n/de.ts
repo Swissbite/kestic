@@ -1,35 +1,23 @@
 // SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { DE_SHARED_CHROME } from "./shared-chrome.ts";
 import type { ShowcaseTexts } from "./types.ts";
 
 const REPO_URL = "https://github.com/Swissbite/kestic";
 
 // Standard German (`de`) showcase copy. `de-ch` is derived at build time via `toSwissGermanText`.
 export const DE_SHOWCASE: ShowcaseTexts = {
-  htmlLang: "de",
+  ...DE_SHARED_CHROME,
   ogLocale: "de_DE",
   pageTitle: "Kestic: ruhige restic-Backups für KDE Plasma",
   pageDescription:
     "Eine native KDE-Plasma-App für verschlüsselte restic-Backups. In fünf Schritten angelegt, automatische Zeitpläne im Hintergrund, Vorschau vor dem Überschreiben, Offline-Wiederherstellungs-Kits und echte restic-Befehle darunter.",
-  skipToContent: "Zum Inhalt springen",
-  ogImageAlt:
-    "Das Kestic-Logo, ein Vogel über gestapelten Ebenen, neben dem Schriftzug: kestic. Eine KDE-Plasma-Desktop-App für einfache Backups mit restic.",
   externalLinkSuffix: "öffnet in neuem Tab",
-  languageLabel: "Sprache",
   pageNavLabel: "Auf dieser Seite",
   windowFrame: {
     enlargeLabel: "Vergrößern",
     enlargeAriaPrefix: "Screenshot vergrößern",
-  },
-  theme: {
-    prefix: "Design",
-    auto: "Auto",
-    light: "Hell",
-    dark: "Dunkel",
-    toLight: "Zu hellem Design wechseln",
-    toDark: "Zu dunklem Design wechseln",
-    toSystem: "Zu Systemdesign wechseln",
   },
   lightbox: {
     close: "Schließen",
@@ -57,11 +45,8 @@ export const DE_SHOWCASE: ShowcaseTexts = {
   hero: {
     eyebrow: "Plasma 6 · Kirigami · Echtes restic · GPLv3+",
     title: "Mit restic sichern, ohne Terminal.",
-    ledeBeforeRestic: "Eine native KDE-Plasma-App für verschlüsselte Backups mit ",
-    ledeAfterRestic:
-      ". Sie wählen aus, was gesichert wird und wohin – Kestic führt Zeitpläne im Hintergrund aus, prüft Überschreibungen vor dem Wiederherstellen und zeigt jeden restic-Befehl.",
-    downloadReleasePrefix: "",
-    downloadReleaseSuffix: "herunterladen (.deb, amd64)",
+    lede: "Eine native KDE-Plasma-App für verschlüsselte Backups mit {restic}. Sie wählen aus, was gesichert wird und wohin – Kestic führt Zeitpläne im Hintergrund aus, prüft Überschreibungen vor dem Wiederherstellen und zeigt jeden restic-Befehl.",
+    downloadRelease: "{tag} herunterladen (.deb, amd64)",
     installButton: "Installieren",
     handbookButton: "Handbuch",
     sourceButton: "Quelltext auf GitHub",
@@ -229,17 +214,13 @@ export const DE_SHOWCASE: ShowcaseTexts = {
   },
   how: {
     title: "Echtes restic darunter",
-    subtitleBeforeShowCommand: "Jede Aktion führt direkt restic aus. Nutzen Sie ",
+    subtitle:
+      "Jede Aktion führt direkt restic aus. Nutzen Sie {showCommand}, um ihn einzusehen, oder {copyShell} an einem Ziel, um restic im Terminal auszuführen, ohne Passwörter offenzulegen.",
     showCommand: "Befehl anzeigen",
-    subtitleBetweenCommands: ", um ihn einzusehen, oder ",
     copyShellEnvironment: "Shell-Umgebung kopieren",
-    subtitleAfterCopyShell:
-      " an einem Ziel, um restic im Terminal auszuführen, ohne Passwörter offenzulegen.",
     commandAriaLabel: "Beispiel eines von Kestic ausgeführten restic-Befehls",
     commandComment: '# Was „Jetzt sichern“ ausführt, so wie „Befehl anzeigen“ es darstellt',
-    noteBeforeCode: "restic holt sich das Backup-Passwort bei Bedarf über ",
-    noteAfterCode:
-      " aus KWallet (Secret Service) – niemals über Befehlszeilen-Optionen.",
+    note: "restic holt sich das Backup-Passwort bei Bedarf über {envVar} aus KWallet (Secret Service) – niemals über Befehlszeilen-Optionen.",
     powerPoints: [
       {
         term: "Expertenmodus",
@@ -307,12 +288,11 @@ export const DE_SHOWCASE: ShowcaseTexts = {
   },
   install: {
     title: "Installieren",
-    releaseLeadBefore: "Laden Sie ",
-    releaseLeadAfter:
-      " herunter und installieren Sie es mit apt, oder bauen Sie das Debian-Paket aus dem Quelltext.",
-    fallbackLeadBefore: "Laden Sie ein fertiges Debian-Paket von ",
+    releaseLead:
+      "Laden Sie {tag} herunter und installieren Sie es mit apt, oder bauen Sie das Debian-Paket aus dem Quelltext.",
+    fallbackLead:
+      "Laden Sie ein fertiges Debian-Paket von {releases} herunter, oder bauen Sie es aus dem Quelltext.",
     fallbackLeadLink: "GitHub Releases",
-    fallbackLeadAfter: " herunter, oder bauen Sie es aus dem Quelltext.",
     requirements: {
       systemLabel: "System",
       systemValue: "Debian- oder Ubuntu-basiert, amd64. Getestet auf TUXEDO OS 24.04.",
@@ -323,17 +303,13 @@ export const DE_SHOWCASE: ShowcaseTexts = {
     },
     downloadCommandsAriaLabel: "Befehle zum Herunterladen und Installieren von Kestic",
     buildCommandsAriaLabel: "Befehle zum Bauen und Installieren von Kestic",
-    discoverNoteBefore: "Oder öffnen Sie die ",
-    discoverNoteAfter:
-      "-Datei in Discover und starten Sie Kestic anschließend aus dem Anwendungsmenü.",
+    discoverNote:
+      "Oder öffnen Sie die {deb}-Datei in Discover und starten Sie Kestic anschließend aus dem Anwendungsmenü.",
     buildGuide: "Bau-Anleitung (Englisch)",
     handbook: "Handbuch",
     aptHeading: "Automatische Updates über APT & KDE Discover:",
-    aptBeforeUrl:
-      "Die Installation des .deb-Pakets richtet auf Wunsch automatisch die offizielle signierte APT-Paketquelle (",
-    aptBetweenUrlAndKey: ", Schlüssel ",
-    aptAfterKey:
-      ") ein, sodass apt und KDE Discover künftige Aktualisierungen und vollständige AppStream-Metadaten automatisch liefern.",
+    aptBody:
+      "Die Installation des .deb-Pakets richtet auf Wunsch automatisch die offizielle signierte APT-Paketquelle ({aptUrl}, Schlüssel {keyring}) ein, sodass apt und KDE Discover künftige Aktualisierungen und vollständige AppStream-Metadaten automatisch liefern.",
   },
   status: {
     title: "Release v0.9.0",
@@ -424,8 +400,8 @@ export const DE_SHOWCASE: ShowcaseTexts = {
     sourceOnGithub: "Quelltext auf GitHub",
     builtFromPrefix: "Gebaut aus",
     screenshotsNote: "(Screenshots aus GUI-Tests).",
-    disclaimerBeforeRestic: "Unabhängiges Projekt, nicht verbunden mit KDE e.V. oder ",
-    disclaimerAfterRestic: ". Schriften: Schibsted Grotesk & IBM Plex Mono (OFL 1.1).",
+    disclaimer:
+      "Unabhängiges Projekt, nicht verbunden mit KDE e.V. oder {restic}. Schriften: Schibsted Grotesk & IBM Plex Mono (OFL 1.1).",
   },
   screenshots: {
     hero: {

@@ -1,0 +1,147 @@
+---
+// SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import ExternalLink from "./ExternalLink.astro";
+import ThemeToggle from "./ThemeToggle.astro";
+import appIcon from "../../../packaging/icons/hicolor/scalable/apps/kestic.svg";
+import type { SiteLocale } from "../i18n/de-ch.ts";
+import { localeHomeHref } from "../i18n/showcase.ts";
+import type { ShowcaseTexts } from "../i18n/types.ts";
+
+interface Props {
+  locale: SiteLocale;
+  base: string;
+  homeHref: string;
+  handbookUrl: string;
+  repoUrl: string;
+  t: ShowcaseTexts;
+}
+
+const { locale, base, homeHref, handbookUrl, repoUrl, t } = Astro.props;
+
+const switcherLocales: readonly {
+  readonly code: SiteLocale;
+  readonly label: string;
+  readonly hreflang: string;
+}[] = [
+  { code: "en", label: "EN", hreflang: "en" },
+  { code: "de", label: "DE", hreflang: "de" },
+  { code: "de-ch", label: "DE-CH", hreflang: "de-CH" },
+];
+---
+
+<header class="site-header">
+  <div class="wrap wide header-inner">
+    <a class="wordmark" href={homeHref} aria-label={t.header.homeAriaLabel}>
+      <img src={appIcon.src} alt="" width="28" height="28" />
+      <span>kestic</span>
+    </a>
+    <nav aria-label={t.header.navAriaLabel} class="primary-nav mono">
+      <a href="#features">{t.header.features}</a>
+      <a href="#how">{t.header.plainRestic}</a>
+      <a href="#install">{t.header.install}</a>
+      <a href={handbookUrl}>{t.header.handbook}</a>
+      <ExternalLink href={repoUrl} newTabLabel={t.externalLinkSuffix}>{t.header.github}</ExternalLink>
+    </nav>
+    <div class="header-controls">
+      <nav class="lang-switcher mono" aria-label={t.languageLabel}>
+        {
+          switcherLocales.map((item) => (
+            <a
+              href={localeHomeHref(base, item.code)}
+              class={item.code === locale ? "lang-link is-current" : "lang-link"}
+              hreflang={item.hreflang}
+              aria-current={item.code === locale ? "true" : undefined}
+              data-lang-choice={item.code}
+            >{item.label}</a>
+          ))
+        }
+      </nav>
+      <ThemeToggle labels={t.theme} />
+    </div>
+  </div>
+</header>
+
+<style>
+  .site-header {
+    border-bottom: 1px solid var(--rule);
+  }
+  .header-inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    min-height: 64px;
+    flex-wrap: wrap;
+  }
+  .wordmark {
+    margin-right: auto;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-weight: 800;
+    font-size: 21px;
+    letter-spacing: -0.03em;
+    text-decoration: none;
+  }
+  .site-header .primary-nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 20px;
+    color: var(--mute);
+  }
+  .site-header .primary-nav a {
+    padding: 10px 0;
+    text-decoration: none;
+  }
+  .site-header .primary-nav a:last-child {
+    color: var(--ink);
+  }
+  .header-controls {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .lang-switcher {
+    display: inline-flex;
+    align-items: center;
+    border: 1px solid var(--rule);
+    border-radius: 2px;
+    overflow: hidden;
+    font-size: 13px;
+  }
+  .lang-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 40px;
+    padding: 0 10px;
+    color: var(--mute);
+    text-decoration: none;
+    border-right: 1px solid var(--rule);
+  }
+  .lang-link:last-child {
+    border-right: none;
+  }
+  .lang-link:hover {
+    color: var(--ink);
+    background: var(--panel);
+  }
+  .lang-link.is-current {
+    background: var(--accent);
+    color: var(--paper);
+    font-weight: 700;
+  }
+  @media (max-width: 860px) {
+    .site-header .primary-nav {
+      order: 3;
+      flex-basis: 100%;
+    }
+  }
+  @media (max-width: 480px) {
+    .site-header .primary-nav a:last-child {
+      display: none;
+    }
+  }
+</style>

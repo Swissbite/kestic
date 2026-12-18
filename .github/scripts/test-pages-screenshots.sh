@@ -198,9 +198,9 @@ check true "$(grep -qF 'KESTIC_BUILD_SHA: ${{ steps.source.outputs.sha }}' "$pag
     echo true || echo false)" "AC-M6-14-5 (b): pages.yml hands the commit to the site"
 check true "$(grep -qF 'process.env["KESTIC_SCREENSHOTS_VERSION"]' "$root/site/src/build-info.ts" &&
     echo true || echo false)" "AC-M6-14-5 (b): the site reads the release version"
-showcase_astro="$root/site/src/components/ShowcasePage.astro"
-check true "$(grep -qF '{screenshotsVersion ?? "main"} @ <ExternalLink href={commitUrl}' "$showcase_astro" &&
-    grep -qF '{buildShaShort}</ExternalLink>' "$showcase_astro" &&
+showcase_footer="$root/site/src/components/ShowcaseFooter.astro"
+check true "$(grep -qF '{screenshotsVersion ?? "main"} @ <ExternalLink href={commitUrl}' "$showcase_footer" &&
+    grep -qF '{buildShaShort}</ExternalLink>' "$showcase_footer" &&
     echo true || echo false)" "AC-M6-14-5 (b) / AC-M9-217-5 (b): the footer shows the release and its commit"
 
 if [ "$failures" -ne 0 ]; then
