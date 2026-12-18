@@ -88,11 +88,11 @@ fmt:
 pot:
     scripts/extract-pot.sh . po/kestic.pot
 
-# Build the Debian package (fast profile). Paths of the build machine stay out of the shipped
-# binary: Rust panic locations (workspace, Cargo registry, toolchain sources) and `__FILE__` in
-# C/C++ code are remapped to fixed prefixes, so the package neither leaks them nor depends on them.
-# A plain `cargo deb` skips this remapping. Flags from RUSTFLAGS are kept. The package version
-# comes from the Git tags or KESTIC_VERSION, the same one the binary shows
+# Build the Debian package (fast profile). Always build via 'just deb' (never plain 'cargo deb')
+# so paths of the build machine stay out of the shipped binary: Rust panic locations (workspace,
+# Cargo registry, toolchain sources) and `__FILE__` in C/C++ code are remapped to fixed prefixes,
+# so the package neither leaks them nor depends on them. Flags from RUSTFLAGS are kept. The package
+# version comes from the Git tags or KESTIC_VERSION, the same one the binary shows
 # (build-stamp/src/version.rs), with Debian revision 1. The AppStream metainfo gets the
 # screenshots of packaging/screenshots.tsv as assets of that version's release and its release
 # entry (build-stamp/src/screenshots.rs, metainfo.rs), then the German texts of the catalog, and

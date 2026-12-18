@@ -37,10 +37,8 @@ Projektspezifische Skills liegen agenten-neutral unter [.agents/skills/](.agents
 | D-Bus, Daemon & Fakes | [kestic-dbus-and-fakes](.agents/skills/kestic-dbus-and-fakes/SKILL.md) | `daemon/`, `zbus`, Tray, Notifications, Secret Service, System-Fakes (UPower/NM/logind/UDisks2) |
 | restic-Integration | [kestic-restic-integration](.agents/skills/kestic-restic-integration/SKILL.md) | `restic`-Aufrufe, JSON-Parsing, Exit-Codes, SFTP/S3/REST-Tests, Download/PGP, Keys |
 | i18n | [kestic-i18n](.agents/skills/kestic-i18n/SKILL.md) | neue/geänderte UI-Strings (`po/de/kestic.po`), `kestic-i18n`, sprachunabhängige Codes, Text-Lints |
-| Packaging | [kestic-packaging](.agents/skills/kestic-packaging/SKILL.md) | `packaging/`, `just deb`, `.deb`-Invariants, Metainfo, systemd-Drop-in |
-| Manuelle Abnahme | [kestic-manual-acceptance](.agents/skills/kestic-manual-acceptance/SKILL.md) | Punkte in [docs/spec/manual-acceptance.md](docs/spec/manual-acceptance.md) mit dem Menschen geprüft werden |
-| Meilenstein-Autonomie | [kestic-milestone-autonomy](.agents/skills/kestic-milestone-autonomy/SKILL.md) | ein Meilenstein weitgehend selbstständig auf dem Integrationsbranch `next-release` (historisch `m<n>`) läuft (Story-Alltag in `SKILL.md`, Vertrag in `story-contract.md`, Kickoff/Sync/DoD in `milestone-lifecycle.md`) |
-| Leitstand | [leitstand](.agents/skills/leitstand/SKILL.md) | eine Session die Agenten eines Meilensteins überwacht und als Maintainer auf `next-release` handelt (Mehr-Instanz-Übergabe in `multi-instance.md`, Instanz-Vorlage [.devcontainer/leitstand.env.example](.devcontainer/leitstand.env.example), Projektwissen unter `LEITSTAND_KNOWLEDGE`) |
+| Meilenstein-Autonomie | [kestic-milestone-autonomy](.agents/skills/kestic-milestone-autonomy/SKILL.md) | ein Meilenstein weitgehend selbstständig auf dem Integrationsbranch `next-release` läuft (Story-Alltag in `SKILL.md`, Vertrag in `story-contract.md`, Kickoff/Sync/DoD in `milestone-lifecycle.md`) |
+| Leitstand | [leitstand](.agents/skills/leitstand/SKILL.md) | eine Session die Agenten eines Meilensteins überwacht und als Maintainer auf `next-release` handelt (Instanz-Vorlage [.devcontainer/leitstand.env.example](.devcontainer/leitstand.env.example), Projektwissen unter `LEITSTAND_KNOWLEDGE`) |
 
 ## Arbeitsweise
 
@@ -50,7 +48,7 @@ Projektspezifische Skills liegen agenten-neutral unter [.agents/skills/](.agents
 4. Umsetzen in kleinen Schritten gemäss [docs/spec/architecture.md](docs/spec/architecture.md) §Code-Struktur (`core/src/<modul>.rs` bzw. `core/src/<bereich>/<modul>.rs`, Unit-Tests in `<modul>/tests.rs`, `daemon/src/service/<modul>.rs` bzw. `daemon/src/service/<bereich>/<modul>.rs`, `gui/src/<bereich>/<modell>.rs`, eigene QML-Datei unter `gui/src/<bereich>/` statt `Main.qml`); GUI-Schicht dünn, Logik in `core`.
 5. Vor Abschluss einer GUI-Story erzeugte Offscreen-Screenshots unter `target/smoke-artifacts/` visuell prüfen und neue UI-Strings direkt in `po/de/kestic.po` nachführen.
 6. `just verify` ausführen. **Grün = Story erledigt.** Sonst nicht als erledigt melden.
-7. Manuelle ACs nicht selbst abhaken, sondern in `manual-acceptance.md` offen lassen (Prüfung mit Schritt-für-Schritt-Anleitung gemäss `kestic-manual-acceptance`).
+7. Manuelle ACs nicht selbst abhaken, sondern in [docs/spec/manual-acceptance.md](docs/spec/manual-acceptance.md) offen lassen (Prüfablauf und Testkarten-Format stehen am Anfang der Datei).
 8. **Meilenstein-Abschluss (Doku-Sync):** Bei Abschluss eines Meilensteins wird das englische [README.md](README.md) (und etwaige englische Einstiegsdoku) mit dem neuen Meilenstein-Stand abgeglichen; `docs/spec/` bleibt dabei einsprachig Deutsch.
 9. **Meilenstein-Abschluss (Release vorbereiten):** Der Abschluss-PR nach `main` legt die Highlights `docs/releases/<tag>.md` an (Version laut Maintainer, z. B. `v0.7.1` oder `v0.8.0`; `v1.0.0` legt der Maintainer später fest; Format: [docs/releases/README.md](docs/releases/README.md)). Versionen kommen nur aus Git-Tags: keine Versionsnummer in `Cargo.toml` ändern. Tags und Releases legt nur der Release-Workflow an, gestartet vom Maintainer; Agenten können ihn nicht starten.
 
@@ -91,7 +89,6 @@ Zusätzlich gelten ohne Ausnahmen die Grössengrenzen aus [docs/spec/architectur
 - **Workspace-Grenzen:** Datei-Lesetools (`view_file`) nur im Repo aufrufen; bei Bedarf für System-QML (`/usr/lib/...`) oder `~/.cargo/...` über die Shell (`run_command`) nachschauen oder den passenden Skill laden.
 - **Umgebung:** Falls `cargo`/`just` in einer Non-Interactive-Shell fehlen, `~/.cargo/bin` in `PATH` einbinden; `rust-version` in `Cargo.toml` entspricht der Toolchain in `rust-toolchain.toml` (Renovate hebt beide gemeinsam an) und gilt auch für `clippy`.
 - **Abhängigkeits-Updates:** Sie kommen als PRs von Renovate (`.github/renovate.json`, Übersicht im Issue «Dependency Dashboard»); ob eine Kombination passt, entscheidet `just verify`. Patch-, Digest-, Lockfile- und Minor-Updates ab 1.x mergt Renovate nach grünen Pflicht-Checks selbst; Majors, `0.x`-Minors sowie restic, rest-server und rclone nie (typescript bleibt unter 7). restic 0.18.0 bleibt als Mindestversion in `scripts/bootstrap.sh`.
-- **D-Bus-Verbindungslebensdauer:** Zustandsbehaftete Handles (`JobViewHandle`, `PortalInhibitGuard`, später `logind`-Inhibitor) müssen ihre `zbus::Connection` dauerhaft halten.
 - **i18n-Tests:** `glibc` ignoriert `LANGUAGE` bei `LANG=C.UTF-8` → Tests mit `LANG=en_US.UTF-8` und `LANGUAGE=de|en` ausführen.
 
 ### Stop & Ask

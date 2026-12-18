@@ -26,8 +26,9 @@ Flag violations as `must-fix` (or `should-fix` for mild phrasing polish without 
      `zero-knowledge`, story IDs, internal struct/code names in user copy).
 3. **Honest privacy & security statements (`must-fix`):** Never overclaim privacy (e.g. clearly
    distinguish stored secrets vs. visible paths/hostnames in logs or diagnostic bundles).
-4. **German orthography & typography (`must-fix`):** Follow the branch's active `po/de` rules
-   (until `#216` lands, `po/de/kestic.po` uses Swiss German without `ß`; Swiss guillemets `«…»`
-   and no straight ASCII quotes in visible copy).
+4. **German orthography & typography (`must-fix`):** `po/de/kestic.po` uses Standard German (`ß`,
+   `„…“`, `25\u{a0}%`), never Swiss guillemets (`«…»`); `de_CH` and `de_LI` (`ss`, `«…»`, `25%`)
+   are generated at build time. `docs/spec/` stays in Swiss German without `ß`. No straight ASCII
+   quotes in visible copy outside explicit code/path tokens.
 
 Answer in the verdict format of `prompts/README.md` with `"reviewer": "copy-tone"`.
