@@ -158,6 +158,17 @@ md = { package = "comrak", version = "0.28" }
 TOML
 expect_fail "markdown renamed package dep in Cargo.toml" "comrak"
 
+# 8. Clippy-weakening flag in .devcontainer/ or .github/ fails.
+reset_ws
+mkdir -p "$tmp/ws/.devcontainer"
+echo 'ENV RUSTFLAGS="-A warnings"' > "$tmp/ws/.devcontainer/Containerfile"
+expect_fail "weakening flag in .devcontainer/Containerfile" "RUSTFLAGS"
+
+reset_ws
+mkdir -p "$tmp/ws/.github/workflows"
+echo 'run: cargo clippy -- -A clippy::all' > "$tmp/ws/.github/workflows/pages.yml"
+expect_fail "weakening flag in .github/workflows/pages.yml" "clippy::all"
+
 if [ "$failures" -ne 0 ]; then
     exit 1
 fi

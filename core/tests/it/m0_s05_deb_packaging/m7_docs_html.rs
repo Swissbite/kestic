@@ -184,15 +184,18 @@ fn verify_all_offline_links(
 /// zero `.js` files in `site/src/`.
 #[test]
 fn ac_m6_13_1_offline_html_bundled_in_deb() {
-    let contents = deb_contents();
-    assert!(
-        contents.contains("./usr/share/doc/kestic/html/index.html"),
-        ".deb must contain /usr/share/doc/kestic/html/index.html:\n{contents}"
-    );
-    assert!(
-        !contents.contains("/usr/share/doc/kestic/html/docs.css") && !contents.contains("/_astro/"),
-        ".deb must inline CSS without standalone docs.css or /_astro/ assets:\n{contents}"
-    );
+    if std::env::var_os("KESTIC_SITE_HTML_DIR").is_none() {
+        let contents = deb_contents();
+        assert!(
+            contents.contains("./usr/share/doc/kestic/html/index.html"),
+            ".deb must contain /usr/share/doc/kestic/html/index.html:\n{contents}"
+        );
+        assert!(
+            !contents.contains("/usr/share/doc/kestic/html/docs.css")
+                && !contents.contains("/_astro/"),
+            ".deb must inline CSS without standalone docs.css or /_astro/ assets:\n{contents}"
+        );
+    }
 
     let html_root = handbook_html_root();
     assert!(

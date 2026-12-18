@@ -85,6 +85,8 @@ check true "$(grep -qx '    \.github/scripts/check-workflow-shells\.sh' <<< "$st
     "AC-M6-14-1 (b): _static-checks runs check-workflow-shells.sh"
 check true "$(grep -qx '    \.github/scripts/test-ci-scope\.sh' <<< "$static_checks" && echo true || echo false)" \
     "AC-M6-14-1 (b): _static-checks runs test-ci-scope.sh"
+check true "$(grep -qx '    scripts/check-guardrails\.sh' <<< "$static_checks" && echo true || echo false)" \
+    "AC-M6-14-1 (b): _static-checks runs check-guardrails.sh"
 
 # AC-M6-14-1 (c): `verify` reports success when the switched-off jobs are skipped.
 check pass "$(verdict_of docs "$(results_for docs)")" "AC-M6-14-1 (c): verdict of a docs run"
@@ -150,6 +152,30 @@ while read -r package module; do
     check true "$found" "AC-M6-14-2 (a): spec test $package $module exists"
 done <<< "$CI_SPEC_TESTS"
 check 10 "$(grep -c . <<< "$CI_SPEC_TESTS")" "AC-M6-14-2 (a): number of spec tests"
+
+# AC-M6-14-2 (a)/(b): every integration test that reads root docs or site/ is in CI_SPEC_TESTS or
+# _site-tests (except tests that only inspect unrelated paths or comments).
+site_tests_block="$(sed -n '/^_site-tests:/,/^$/p' "$root/justfile")"
+while IFS= read -r file; do
+    module="$(basename "$file" .rs)"
+    if [ "$module" = m6_s13_manpage ]; then
+        continue
+    elif [ "$module" = m7_docs_html ]; then
+        check true "$(grep -qF 'm7_docs_html::' <<< "$site_tests_block" && echo true || echo false)" \
+            "AC-M6-14-2 (b): $file reads README.md and is in _site-tests"
+    else
+        check true "$([[ "$file" == */tests/it/"$module".rs ]] && grep -q " $module\$" <<< "$CI_SPEC_TESTS" &&
+            echo true || echo false)" "AC-M6-14-2 (a): $file reads root docs and is in CI_SPEC_TESTS"
+    fi
+done < <(cd "$root" && git grep -lE '"(README|ACCESSIBILITY|CONTRIBUTING|AGENTS)\.md"' -- '*/tests/it/*.rs')
+while IFS= read -r file; do
+    module="$(basename "$file" .rs)"
+    case "$module" in
+        m5_gui_smoke | m6_s36_clippy_lints) continue ;;
+    esac
+    check true "$(grep -qF "$module" <<< "$site_tests_block" && echo true || echo false)" \
+        "AC-M6-14-2 (b): $file reads site/ and is in _site-tests"
+done < <(cd "$root" && git grep -lE '"site/' -- '*/tests/it/*.rs')
 
 # AC-M6-14-2 (c): translations, code, verify/release workflows, or anything else runs everything.
 full_lists=(
