@@ -24,27 +24,84 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  analyze:
-    name: Analyze (${{ matrix.language }})
+  scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      actions: ${{ steps.scope.outputs.actions }}
+      c-cpp: ${{ steps.scope.outputs.c-cpp }}
+      javascript-typescript: ${{ steps.scope.outputs.javascript-typescript }}
+      rust: ${{ steps.scope.outputs.rust }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: .github/scripts/codeql-scope.sh outputs "$EVENT_NAME" >> "$GITHUB_OUTPUT"
+
+  analyze-actions:
+    name: Analyze (actions)
+    needs: scope
+    if: needs.scope.outputs.actions == 'true'
     runs-on: ubuntu-latest
     permissions:
       actions: read
       contents: read
       security-events: write
-    strategy:
-      fail-fast: false
-      matrix:
-        # javascript-typescript covers the TypeScript of the showcase site (site/).
-        language: [actions, c-cpp, javascript-typescript, rust]
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
-
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v4
         with:
-          languages: ${{ matrix.language }}
+          languages: actions
+          build-mode: none
+      - name: Perform CodeQL analysis
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: /language:actions
+
+  analyze-c-cpp:
+    name: Analyze (c-cpp)
+    needs: scope
+    if: needs.scope.outputs.c-cpp == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: c-cpp
+          build-mode: none
+      - name: Perform CodeQL analysis
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: /language:c-cpp
+
+  analyze-javascript-typescript:
+    name: Analyze (javascript-typescript)
+    needs: scope
+    if: needs.scope.outputs.javascript-typescript == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: javascript-typescript
           build-mode: none
           # Site dependencies and build output are never analysed (they only
           # exist after a local `pnpm install` / `just site`).
@@ -52,8 +109,29 @@ jobs:
             paths-ignore:
               - site/node_modules
               - site/dist
-
       - name: Perform CodeQL analysis
         uses: github/codeql-action/analyze@v4
         with:
-          category: /language:${{ matrix.language }}
+          category: /language:javascript-typescript
+
+  analyze-rust:
+    name: Analyze (rust)
+    needs: scope
+    if: needs.scope.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: rust
+          build-mode: none
+      - name: Perform CodeQL analysis
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: /language:rust
