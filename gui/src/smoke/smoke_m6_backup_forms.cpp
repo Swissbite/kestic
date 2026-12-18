@@ -687,22 +687,22 @@ int run_detail_snapshots_checks(QQuickWindow* w, const QString& lang, const QStr
     return shot(w, out_path, 14747);
 }
 
-// Issue #662: At 432 px narrow width (DE & EN), command cards and their Copy button in
-// RunDetailPage -> Commands tab fit inside the viewport with zero horizontal clipping.
+// Issue #662: At narrow width (432 px / min window width, DE & EN), command cards and their Copy
+// button in RunDetailPage -> Commands tab fit inside the viewport with zero horizontal clipping.
 int run_detail_commands_narrow_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
-    CHECK(14748, w->property("narrowMode").toBool(), "the window is not in narrow mode");
+    CHECK(16620, w->property("narrowMode").toBool(), "the window is not in narrow mode");
     const int narrow_w = qMax(432, w->minimumWidth());
     w->resize(narrow_w, 600);
-    CHECK(14748, wait_until([&] {
+    CHECK(16621, wait_until([&] {
         finish_incubation(w);
         return w->width() == narrow_w && w->height() == 600 && w->property("narrowMode").toBool();
-    }, 3000), "window did not resize to 432x600 narrow dimensions");
+    }, 3000), qPrintable(QStringLiteral("window did not resize to %1x600 narrow dimensions").arg(narrow_w)));
 
     const QString run_id = qEnvironmentVariable("KESTIC_SMOKE_RUN_ID");
-    CHECK(14748, !run_id.isEmpty(), "KESTIC_SMOKE_RUN_ID missing");
+    CHECK(16622, !run_id.isEmpty(), "KESTIC_SMOKE_RUN_ID missing");
     QMetaObject::invokeMethod(w, "openRunDetailById", Q_ARG(QVariant, run_id));
     QObject* backend = child_object(w, "appBackend");
-    CHECK(14748, wait_until([&] {
+    CHECK(16623, wait_until([&] {
         finish_incubation(w);
         return backend != nullptr && lookup(w, "runDetailPage") != nullptr
             && backend->property("selected_run_id").toString() == run_id
@@ -711,7 +711,7 @@ int run_detail_commands_narrow_checks(QQuickWindow* w, const QString& lang, cons
 
     lookup<QObject>(w, "runDetailTabBar")->setProperty("currentIndex", 2);
     finish_incubation(w);
-    CHECK(14748, wait_until([&] {
+    CHECK(16624, wait_until([&] {
         QQuickItem* p = lookup(w, "runDetailPage");
         return p && std::abs(p->mapToScene(QPointF(0, 0)).x()) < 0.5
             && objects_named(w, "runCommandMeta").size() >= 3;
@@ -722,18 +722,22 @@ int run_detail_commands_narrow_checks(QQuickWindow* w, const QString& lang, cons
     QQuickItem* page = lookup(w, "runDetailPage");
     QQuickItem* flick = page ? qvariant_cast<QQuickItem*>(page->property("flickable")) : nullptr;
     QQuickItem* stack = lookup(w, "runDetailStack");
-    CHECK3(14748, page != nullptr, flick != nullptr, stack != nullptr, "runDetailPage, flickable or stack missing");
+    CHECK3(16625, page != nullptr, flick != nullptr, stack != nullptr, "runDetailPage, flickable or stack missing");
 
-    const auto fits_horizontally = [&](QQuickItem* item, const char* label, int idx) -> bool {
+    const auto fits_horizontally = [&](QQuickItem* item, QQuickItem* card, const char* label, int idx) -> bool {
         if (!item || !item->isVisible() || item->width() <= 0.0) {
             return false;
         }
         const QPointF in_flick = item->mapToItem(flick, QPointF(0, 0));
         const QPointF in_scene = item->mapToScene(QPointF(0, 0));
-        const bool ok = in_flick.x() >= -0.5
+        bool ok = in_flick.x() >= -0.5
             && in_flick.x() + item->width() <= flick->width() + 0.5
             && in_scene.x() >= -0.5
             && in_scene.x() + item->width() <= w->width() + 0.5;
+        if (card && item != card) {
+            const QPointF in_card = item->mapToItem(card, QPointF(0, 0));
+            ok = ok && in_card.x() >= -0.5 && in_card.x() + item->width() <= card->width() + 0.5;
+        }
         if (!ok) {
             qWarning().noquote() << QStringLiteral("Issue #662 overflow on %1[%2]: x_flick=%3 w=%4 flick_w=%5 x_scene=%6 win_w=%7")
                 .arg(QLatin1String(label)).arg(idx).arg(in_flick.x()).arg(item->width())
@@ -747,7 +751,7 @@ int run_detail_commands_narrow_checks(QQuickWindow* w, const QString& lang, cons
         const auto areas = objects_named(w, "runCommandTextArea");
         const auto metas = objects_named(w, "runCommandMeta");
         const auto copy_btns = objects_named(w, "runCommandCopyButton");
-        CHECK(14748, cards.size() >= expected_min
+        CHECK(16626, cards.size() >= expected_min
                   && cards.size() == areas.size()
                   && cards.size() == metas.size()
                   && cards.size() == copy_btns.size(),
@@ -757,17 +761,18 @@ int run_detail_commands_narrow_checks(QQuickWindow* w, const QString& lang, cons
             auto* area = qobject_cast<QQuickItem*>(areas.at(i));
             auto* meta = qobject_cast<QQuickItem*>(metas.at(i));
             auto* copy_btn = qobject_cast<QQuickItem*>(copy_btns.at(i));
-            CHECK(14748, card && card->width() <= stack->width() + 0.5,
+            CHECK(16627, card && card->width() <= stack->width() + 0.5,
                   qPrintable(QStringLiteral("%1 card[%2] exceeds runDetailStack width").arg(QLatin1String(prefix)).arg(i)));
-            CHECK(14748, fits_horizontally(card, "card", i), "command card clips horizontally in narrow mode");
-            CHECK(14748, fits_horizontally(area, "runCommandTextArea", i), "command text area clips horizontally in narrow mode");
-            CHECK(14748, area && area->property("contentWidth").toReal() <= area->width() + 0.5,
+            CHECK(16628, fits_horizontally(card, card, "card", i), "command card clips horizontally in narrow mode");
+            CHECK(16629, fits_horizontally(area, card, "runCommandTextArea", i), "command text area clips horizontally in narrow mode");
+            CHECK(16630, area && area->property("contentWidth").toReal()
+                      <= area->width() - area->property("leftPadding").toReal() - area->property("rightPadding").toReal() + 0.5,
                   "command text area content overflows horizontally");
-            CHECK(14748, fits_horizontally(meta, "runCommandMeta", i), "command meta label clips horizontally in narrow mode");
-            CHECK(14748, meta && meta->property("paintedWidth").toDouble() <= meta->width() + 0.5,
+            CHECK(16631, fits_horizontally(meta, card, "runCommandMeta", i), "command meta label clips horizontally in narrow mode");
+            CHECK(16632, meta && meta->property("paintedWidth").toDouble() <= meta->width() + 0.5,
                   "command meta label paintedWidth overflows horizontally");
-            CHECK(14748, fits_horizontally(copy_btn, "copyButton", i), "Copy button clips horizontally in narrow mode");
-            CHECK(14748, copy_btn && copy_btn->width() >= copy_btn->implicitWidth() - 0.5,
+            CHECK(16633, fits_horizontally(copy_btn, card, "copyButton", i), "Copy button clips horizontally in narrow mode");
+            CHECK(16634, copy_btn && copy_btn->width() >= copy_btn->implicitWidth() - 0.5,
                   "Copy button is shrunk below its implicitWidth");
         }
         return 0;
@@ -791,14 +796,14 @@ int run_detail_commands_narrow_checks(QQuickWindow* w, const QString& lang, cons
         .arg(meta_long, unbroken_meta);
     backend->setProperty("selected_run_commands_json", long_json);
     finish_incubation(w);
-    CHECK(14748, wait_until([&] { return objects_named(w, "runCommandCard").size() == 4; }, 3000),
+    CHECK(16635, wait_until([&] { return objects_named(w, "runCommandCard").size() == 4; }, 3000),
           "synthetic command cards did not render");
     w->grabWindow();
     finish_incubation(w);
-    CHECK(14748, flick->property("contentHeight").toDouble() > flick->height() + 0.5,
+    CHECK(16636, flick->property("contentHeight").toDouble() > flick->height() + 0.5,
           "expected vertical scrollbar when 4 command cards are shown");
     CHECK_RC(check_all_cards(4, "synthetic"));
-    return shot(w, out_path, 14749);
+    return shot(w, out_path, 16637);
 }
 
 // Opens the snapshot list of the first backup in the wide layout and waits for its rows.
