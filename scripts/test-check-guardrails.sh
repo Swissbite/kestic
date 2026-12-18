@@ -158,6 +158,54 @@ md = { package = "comrak", version = "0.28" }
 TOML
 expect_fail "markdown renamed package dep in Cargo.toml" "comrak"
 
+# 8. Clippy-weakening flag in .devcontainer/, .github/, .cargo/, or justfile fails (single owner).
+for text in \
+    'cargo clippy -- -D warnings -A clippy::redundant_clone' \
+    'cargo clippy -- -Aclippy::needless_pass_by_value' \
+    'cargo clippy -- --allow clippy::all' \
+    'cargo clippy -- --allow=clippy::all' \
+    'cargo clippy -- -A "clippy::all"' \
+    "cargo clippy -- -A 'clippy::all'" \
+    $'cargo clippy -- -D warnings -A \\\n    clippy::all' \
+    'RUSTFLAGS="--cap-lints warn" cargo clippy' \
+    "export RUSTFLAGS='-A warnings'" \
+    'cargo clippy -- -W clippy::redundant_clone' \
+    'rust_flags+=("-A" "clippy::redundant_clone")' \
+    'rustflags = ["-A", "clippy::all"]' \
+    'rustflags = ["--cap-lints", "allow"]' \
+    $'rustflags = [\n    "-A",\n    "clippy::all",\n]' \
+    $'rust_flags=(\n    "--allow"\n    "clippy::redundant_clone"\n)'
+do
+    reset_ws
+    mkdir -p "$tmp/ws/.devcontainer"
+    printf '%s\n' "$text" > "$tmp/ws/.devcontainer/Containerfile"
+    expect_fail "weakening flag in .devcontainer/Containerfile" "weakens clippy/rust lints"
+done
+
+for text in \
+    'cargo clippy --workspace --all-targets -- -D warnings' \
+    'read -ra rust_flags <<< "${RUSTFLAGS:-}"' \
+    'rust_flags+=("--remap-path-prefix=$map")' \
+    'grep -A 3 warnings log.txt'
+do
+    reset_ws
+    mkdir -p "$tmp/ws/.github/workflows"
+    printf '%s\n' "$text" > "$tmp/ws/.github/workflows/pages.yml"
+    if ! out="$("$check" "$tmp/ws" 2>&1)"; then
+        echo "FAIL: clean CI text should pass ($text): $out" >&2
+        failures=$((failures + 1))
+    fi
+done
+
+reset_ws
+mkdir -p "$tmp/ws/.github"
+echo 'ENV RUSTFLAGS="-A warnings"' > "$tmp/outside.txt"
+ln -s "$tmp/outside.txt" "$tmp/ws/.github/link.yml"
+if ! out="$("$check" "$tmp/ws" 2>&1)"; then
+    echo "FAIL: symlink in .github should be ignored: $out" >&2
+    failures=$((failures + 1))
+fi
+
 if [ "$failures" -ne 0 ]; then
     exit 1
 fi

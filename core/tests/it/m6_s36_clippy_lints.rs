@@ -90,38 +90,6 @@ fn rust_sources(root: &Path) -> Vec<PathBuf> {
     })
 }
 
-/// A command-line flag in `text` that switches a lint off or caps all lints. Quotes, brackets,
-/// commas and line continuations are ignored, so shell arrays and TOML arrays are read like a
-/// command line even when split across lines.
-fn weakening_flag(text: &str) -> Option<String> {
-    let lines: Vec<&str> = text.lines().collect();
-    let mut tokens: Vec<(usize, String)> = Vec::new();
-    for (line_idx, line) in lines.iter().enumerate() {
-        let normalised: String = line
-            .chars()
-            .map(|c| if "\"'[](),\\".contains(c) { ' ' } else { c })
-            .collect();
-        for tok in normalised.split_whitespace() {
-            tokens.push((line_idx, tok.to_string()));
-        }
-    }
-    let lowered = |lint: &str| lint.starts_with("clippy") || lint == "warnings";
-    for (i, (line_idx, token)) in tokens.iter().enumerate() {
-        if token.starts_with("--cap-lints") {
-            return Some(lines[*line_idx].trim().to_string());
-        }
-        let split_flag = ["-A", "--allow", "-W", "--warn"].contains(&token.as_str())
-            && tokens.get(i + 1).is_some_and(|(_, next)| lowered(next));
-        let joined_flag = ["-A", "--allow=", "-W", "--warn="]
-            .iter()
-            .any(|flag| token.strip_prefix(flag).is_some_and(lowered));
-        if split_flag || joined_flag {
-            return Some(lines[*line_idx].trim().to_string());
-        }
-    }
-    None
-}
-
 /// `source` with every comment and every string, byte-string and char literal replaced by
 /// spaces (line breaks kept), so attributes can be read without being misled by their text.
 /// The line comments are returned as well: line index and text after the `//`.
@@ -506,23 +474,16 @@ fn ac_m6_36_11_workspace_lints() {
         );
     }
 
-    // AC-M6-36-11 (d): no build script or CI configuration weakens a lint.
+    // AC-M6-36-11 (d): no build script or CI configuration weakens a lint (single guardrail script).
     let root = workspace_root();
-    let mut scripts = vec![root.join("justfile")];
-    for dir in [".cargo", ".github", ".devcontainer"] {
-        scripts.extend(files_below(&root.join(dir), &[], &|_| true));
-    }
-    assert!(scripts.len() > 3, "precondition: the CI files are found");
-    let weakened: Vec<String> = scripts
-        .iter()
-        .filter_map(|path| {
-            let text = String::from_utf8(fs::read(path).ok()?).ok()?;
-            weakening_flag(&text).map(|line| format!("{}: {line}", path.display()))
-        })
-        .collect();
+    let guardrail_out = std::process::Command::new(root.join("scripts/check-guardrails.sh"))
+        .arg(&root)
+        .output()
+        .expect("run scripts/check-guardrails.sh");
     assert!(
-        weakened.is_empty(),
-        "AC-M6-36-11 (d): nothing weakens a clippy lint, found {weakened:#?}"
+        guardrail_out.status.success(),
+        "AC-M6-36-11 (d): scripts/check-guardrails.sh failed:\n{}",
+        String::from_utf8_lossy(&guardrail_out.stderr)
     );
 
     // AC-M6-36-11 (e): `just verify` runs clippy with -D warnings over all targets, without and
@@ -573,34 +534,17 @@ fn ac_m6_36_11_workspace_lints() {
 
 #[test]
 fn ac_m6_36_11_d_weakening_flags_are_recognised() {
-    // AC-M6-36-11 (d): the search finds each form that weakens a lint.
-    for text in [
-        "cargo clippy -- -D warnings -A clippy::redundant_clone",
-        "cargo clippy -- -Aclippy::needless_pass_by_value",
-        "cargo clippy -- --allow clippy::all",
-        "cargo clippy -- --allow=clippy::all",
-        "cargo clippy -- -A \"clippy::all\"",
-        "cargo clippy -- -A 'clippy::all'",
-        "cargo clippy -- -D warnings -A \\\n    clippy::all",
-        "RUSTFLAGS=\"--cap-lints warn\" cargo clippy",
-        "export RUSTFLAGS='-A warnings'",
-        "cargo clippy -- -W clippy::redundant_clone",
-        "rust_flags+=(\"-A\" \"clippy::redundant_clone\")",
-        "rustflags = [\"-A\", \"clippy::all\"]",
-        "rustflags = [\"--cap-lints\", \"allow\"]",
-        "rustflags = [\n    \"-A\",\n    \"clippy::all\",\n]",
-        "rust_flags=(\n    \"--allow\"\n    \"clippy::redundant_clone\"\n)",
-    ] {
-        assert!(weakening_flag(text).is_some(), "found: {text}");
-    }
-    for text in [
-        "cargo clippy --workspace --all-targets -- -D warnings",
-        "read -ra rust_flags <<< \"${RUSTFLAGS:-}\"",
-        "rust_flags+=(\"--remap-path-prefix=$map\")",
-        "grep -A 3 warnings log.txt",
-    ] {
-        assert_eq!(weakening_flag(text), None, "not found: {text}");
-    }
+    // AC-M6-36-11 (d): the single-owner guardrail test suite covers all weakening-flag forms.
+    let root = workspace_root();
+    let out = std::process::Command::new(root.join("scripts/test-check-guardrails.sh"))
+        .output()
+        .expect("run scripts/test-check-guardrails.sh");
+    assert!(
+        out.status.success(),
+        "AC-M6-36-11 (d): scripts/test-check-guardrails.sh failed:\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
 }
 
 #[test]

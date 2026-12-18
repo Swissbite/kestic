@@ -166,6 +166,43 @@ for cargo in cargo_files:
             f"{rel}:{lineno}: Markdown renderer crate violates single-pipeline rule (use site/ Astro pipeline): {m.group(0).strip()}"
         )
 
+# 3. No clippy-lint weakening flags in justfile, .cargo/, .github/, or .devcontainer/
+def has_weakening_flag(text: str) -> str | None:
+    lines = text.splitlines()
+    tokens: list[tuple[int, str]] = []
+    for idx, line in enumerate(lines):
+        normalised = re.sub(r"[\"'()\[\],\\]", " ", line)
+        for tok in normalised.split():
+            tokens.append((idx, tok))
+    def lowered(lint: str) -> bool:
+        return lint.startswith("clippy") or lint == "warnings"
+    for i, (idx, tok) in enumerate(tokens):
+        if tok.startswith("--cap-lints"):
+            return lines[idx].strip()
+        if tok in ("-A", "--allow", "-W", "--warn") and i + 1 < len(tokens) and lowered(tokens[i + 1][1]):
+            return lines[idx].strip()
+        for prefix in ("-A", "--allow=", "-W", "--warn="):
+            if tok.startswith(prefix) and lowered(tok[len(prefix):]):
+                return lines[idx].strip()
+    return None
+
+ci_files: list[pathlib.Path] = []
+if (root / "justfile").is_file():
+    ci_files.append(root / "justfile")
+for ci_dir in (".cargo", ".github", ".devcontainer"):
+    d = root / ci_dir
+    if d.is_dir():
+        ci_files.extend(p for p in sorted(d.rglob("*")) if not p.is_symlink() and p.is_file())
+for path in ci_files:
+    try:
+        text = path.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        continue
+    hit = has_weakening_flag(text)
+    if hit:
+        rel = path.relative_to(root).as_posix()
+        failures.append(f"{rel}: weakens clippy/rust lints: {hit}")
+
 if failures:
     for err in failures:
         print(err, file=sys.stderr)
