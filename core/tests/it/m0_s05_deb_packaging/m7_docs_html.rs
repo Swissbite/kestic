@@ -11,10 +11,20 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
+fn handbook_html_root() -> PathBuf {
+    if let Ok(dir) = std::env::var("KESTIC_SITE_HTML_DIR") {
+        let p = PathBuf::from(&dir);
+        return if p.is_absolute() {
+            p
+        } else {
+            workspace_root().join(p)
+        };
+    }
+    unpacked_deb_root().join("usr/share/doc/kestic/html")
+}
+
 fn read_deb_html(rel: &str) -> String {
-    let path = unpacked_deb_root()
-        .join("usr/share/doc/kestic/html")
-        .join(rel);
+    let path = handbook_html_root().join(rel);
     fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()))
 }
 
@@ -184,7 +194,7 @@ fn ac_m6_13_1_offline_html_bundled_in_deb() {
         ".deb must inline CSS without standalone docs.css or /_astro/ assets:\n{contents}"
     );
 
-    let html_root = unpacked_deb_root().join("usr/share/doc/kestic/html");
+    let html_root = handbook_html_root();
     assert!(
         !html_root.join("docs.css").exists() && !html_root.join("_astro").exists(),
         "unpacked html root must not contain docs.css or _astro/"
@@ -326,7 +336,7 @@ fn ac_m6_13_1_deb_assets_and_html_match_all_docs_markdown() {
         "expected at least 39 en+de+de-ch offline handbook pages, got {expected:?}"
     );
 
-    let html_root = unpacked_deb_root().join("usr/share/doc/kestic/html");
+    let html_root = handbook_html_root();
     let mut unpacked_files = Vec::new();
     collect_files(&html_root, &mut unpacked_files);
     let actual_deb_html: BTreeSet<String> = unpacked_files

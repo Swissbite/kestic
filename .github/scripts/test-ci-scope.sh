@@ -81,6 +81,10 @@ check true "$(grep -qx '    reuse lint' <<< "$static_checks" && echo true || ech
     "AC-M6-14-1 (b): _static-checks runs reuse lint"
 check true "$(grep -qx '    just _check-file-sizes' <<< "$static_checks" && echo true || echo false)" \
     "AC-M6-14-1 (b): _static-checks runs the size check"
+check true "$(grep -qx '    \.github/scripts/check-workflow-shells\.sh' <<< "$static_checks" && echo true || echo false)" \
+    "AC-M6-14-1 (b): _static-checks runs check-workflow-shells.sh"
+check true "$(grep -qx '    \.github/scripts/test-ci-scope\.sh' <<< "$static_checks" && echo true || echo false)" \
+    "AC-M6-14-1 (b): _static-checks runs test-ci-scope.sh"
 
 # AC-M6-14-1 (c): `verify` reports success when the switched-off jobs are skipped.
 check pass "$(verdict_of docs "$(results_for docs)")" "AC-M6-14-1 (c): verdict of a docs run"
@@ -160,11 +164,14 @@ po/de/kestic.po"
     ".github/workflows/release.yml"
     ".github/scripts/ci-scope.sh"
     ".github/actions/kestic-setup/action.yml"
+    ".github/PULL_REQUEST_TEMPLATE_evil.sh"
     "LICENSES/GPL-3.0-or-later.txt"
     "justfile"
     "Cargo.lock"
     "gui/src/window/Main.qml"
     "packaging/net.daester.Kestic.desktop"
+    "core/src/notes.md"
+    "packaging/README.md"
     "docs.rs"
     "site"
     ""
@@ -172,13 +179,15 @@ po/de/kestic.po"
 for files in "${full_lists[@]}"; do
     check full "$(scope_of "$files")" "AC-M6-14-2 (c): scope of '${files//$'\n'/, }'"
 done
+check full "$(printf 'docs/a.md\ncore/src/lib.rs' | ci_scope pull_request)" \
+    "AC-M6-14-2 (c): no trailing newline"
 for job in clippy build release test deb-check; do
     check true "$(output_of full "$job")" "AC-M6-14-2 (c): $job runs in a full run"
 done
 check false "$(output_of full spec-tests)" "AC-M6-14-2 (c): the unit tests cover the spec tests"
 check false "$(output_of full site)" "AC-M6-14-2 (c): release/test cover the site tests"
 
-# AC-M6-14-2 (b): a file moved out of the code into docs/ still counts as a code change.
+# AC-M6-14-2 (c): a file moved out of the code into docs/ still counts as a code change.
 # The temporary repository uses neither the user's nor the system's git configuration.
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
@@ -201,9 +210,9 @@ mkdir -p "$repo/docs"
 in_repo git mv core/src/a.rs docs/a.md
 in_repo git commit -q -m move
 check full "$(in_repo changed_files "$base" HEAD | ci_scope pull_request)" \
-    "AC-M6-14-2 (b): code renamed into docs/"
+    "AC-M6-14-2 (c): code renamed into docs/"
 check "scope=full" "$(in_repo ci_scope_main outputs pull_request "$base" HEAD 2> /dev/null |
-    head -n 1)" "AC-M6-14-2 (b): outputs of the rename"
+    head -n 1)" "AC-M6-14-2 (c): outputs of the rename"
 
 # AC-M6-14-1 (a), AC-M6-14-2 (a): names outside ASCII keep their scope.
 mkdir -p "$repo/docs/spec"
@@ -284,9 +293,23 @@ check true "$(grep -qF '.github/scripts/ci-just.sh _spec-tests' "$verify_yml" &&
     "AC-M6-14-2 (a): the spec-tests job runs _spec-tests"
 check true "$(grep -qF '.github/scripts/ci-just.sh _site-tests' "$verify_yml" && echo true || echo false)" \
     "AC-M6-14-2 (b): the site job runs _site-tests"
-pages_triggers="$(sed -n '/^on:/,/^[a-z]/p' "$root/.github/workflows/pages.yml")"
-check true "$(grep -qE 'branches:.*next-release' <<< "$pages_triggers" && echo true || echo false)" \
-    "AC-M6-14-2 (b): pages.yml validates site PRs to next-release"
+checks_block="$(sed -n '/^  checks:/,/^  [a-z]/p' "$verify_yml")"
+check true "$(grep -qF '.github/scripts/ci-just.sh _static-checks' <<< "$checks_block" && echo true || echo false)" \
+    "AC-M6-14-1 (b): the checks job runs _static-checks"
+site_tests_recipe="$(sed -n '/^_site-tests:/,/^$/p' "$root/justfile")"
+check true "$(grep -qF 'KESTIC_SCREENSHOTS_ALLOW_MISSING=true just site' <<< "$site_tests_recipe" && echo true || echo false)" \
+    "AC-M6-14-2 (b): _site-tests runs online site build"
+check true "$(grep -qx '    just site-offline' <<< "$site_tests_recipe" && echo true || echo false)" \
+    "AC-M6-14-2 (b): _site-tests runs offline site build"
+for mod in m6_s22_qt_requirement m6_s61_spec_sync ac_m7_276_6_ m7_docs_html; do
+    check true "$(grep -qF "$mod" <<< "$site_tests_recipe" && echo true || echo false)" \
+        "AC-M6-14-2 (b): _site-tests runs $mod"
+done
+pages_pr="$(sed -n '/^  pull_request:/,/^  [a-z]/p' "$root/.github/workflows/pages.yml")"
+for branch in main next-release '"m[0-9]"' '"m[0-9][0-9]"'; do
+    check true "$(grep -qF "$branch" <<< "$pages_pr" && echo true || echo false)" \
+        "AC-M6-14-2 (b): pages.yml pull_request validates $branch"
+done
 
 if [ "$failures" -ne 0 ]; then
     echo "test-ci-scope.sh: $failures failure(s)" >&2

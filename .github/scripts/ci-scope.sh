@@ -51,17 +51,24 @@ ci_scope() {
         echo full
         return
     fi
-    while IFS= read -r file; do
+    while IFS= read -r file || [ -n "$file" ]; do
         [ -n "$file" ] || continue
         any=true
         case "$file" in
             docs/spec/* | README.md | ACCESSIBILITY.md | CONTRIBUTING.md | AGENTS.md) spec=true ;;
             site/*) site=true ;;
-            docs/* | *.md | \
+            docs/* | \
             .agents/skills/* | .devcontainer/* | \
-            .github/ISSUE_TEMPLATE/* | .github/PULL_REQUEST_TEMPLATE* | .github/renovate.json | \
+            .github/ISSUE_TEMPLATE/* | .github/PULL_REQUEST_TEMPLATE.md | .github/PULL_REQUEST_TEMPLATE/* | \
+            .github/renovate.json | \
             .github/workflows/codeql.yml | .github/workflows/pages.yml | \
             .github/workflows/security.yml | .github/workflows/ci-image-cleanup.yml) ;;
+            *.md)
+                if [[ "$file" == */* ]]; then
+                    echo full
+                    return
+                fi
+                ;;
             *)
                 echo full
                 return
