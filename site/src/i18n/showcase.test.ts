@@ -50,27 +50,37 @@ test("AC-M9-217-1 (a): en, de, and de-ch showcase dictionaries expose identical 
 });
 
 test("en, de, and de-ch showcase dictionaries have identical placeholder tokens and transformSwissGermanStrings preserves tokens", () => {
-  const enLeaves = collectLeafStrings(EN_SHOWCASE);
-  const deLeaves = collectLeafStrings(DE_SHOWCASE);
-  const deChLeaves = collectLeafStrings(getShowcaseTexts("de-ch"));
+  const expectedPlaceholders: Record<string, readonly string[]> = {
+    "hero.lede": ["restic"],
+    "hero.downloadRelease": ["tag"],
+    "how.subtitle": ["copyShell", "showCommand"],
+    "how.note": ["envVar"],
+    "install.releaseLead": ["tag"],
+    "install.fallbackLead": ["releases"],
+    "install.discoverNote": ["deb"],
+    "install.aptBody": ["aptUrl", "keyring"],
+    "footer.disclaimer": ["restic"],
+  };
 
-  for (let i = 0; i < enLeaves.length; i += 1) {
-    const enLeaf = enLeaves[i]!;
-    const deLeaf = deLeaves[i]!;
-    const deChLeaf = deChLeaves[i]!;
-    const enTokens = extractTemplateTokens(enLeaf.text).sort();
-    const deTokens = extractTemplateTokens(deLeaf.text).sort();
-    const deChTokens = extractTemplateTokens(deChLeaf.text).sort();
-    assert.deepEqual(
-      deTokens,
-      enTokens,
-      `placeholder token mismatch between en and de at ${enLeaf.path}`,
-    );
-    assert.deepEqual(
-      deChTokens,
-      enTokens,
-      `placeholder token mismatch between en and de-ch at ${enLeaf.path}`,
-    );
+  for (const [locale, dict] of [
+    ["en", EN_SHOWCASE],
+    ["de", DE_SHOWCASE],
+    ["de-ch", getShowcaseTexts("de-ch")],
+  ] as const) {
+    for (const leaf of collectLeafStrings(dict)) {
+      const expected = [...(expectedPlaceholders[leaf.path] ?? [])].sort();
+      const actual = extractTemplateTokens(leaf.text).sort();
+      assert.deepEqual(
+        actual,
+        expected,
+        `placeholder token mismatch in ${locale} at ${leaf.path}`,
+      );
+      if (expected.length > 0) {
+        parseTemplate(leaf.text, expected);
+      } else {
+        assert.ok(!leaf.text.includes("{") && !leaf.text.includes("}"), `unexpected brace in ${locale} at ${leaf.path}`);
+      }
+    }
   }
 
   const transformed = transformSwissGermanStrings({
@@ -82,6 +92,12 @@ test("en, de, and de-ch showcase dictionaries have identical placeholder tokens 
     { kind: "token", key: "restic" },
     { kind: "text", value: "!" },
   ]);
+  assert.throws(() => parseTemplate("Hello {unknown}!", ["restic"]), /Unknown template placeholder/);
+  assert.throws(() => parseTemplate("Install", ["aptUrl", "keyring"]), /Missing template placeholder/);
+  assert.throws(() => parseTemplate("Use {apt-url}", ["aptUrl"]), /Malformed template placeholder/);
+  assert.throws(() => parseTemplate("Use {{tag}}", ["tag"]), /Malformed template placeholder/);
+  assert.throws(() => parseTemplate("Download {tag", ["tag"]), /Malformed template placeholder/);
+  assert.throws(() => parseTemplate("{}", ["tag"]), /Malformed template placeholder/);
 });
 
 // AC-M9-217-1 (b): de-ch derives from de with ß->ss, „…“->«…», %1%, and optional overrides.

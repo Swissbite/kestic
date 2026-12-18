@@ -10,6 +10,7 @@ export function parseTemplate<K extends string>(
   allowedKeys: readonly K[],
 ): readonly TemplatePart<K>[] {
   const allowed = new Set<string>(allowedKeys);
+  const seen = new Set<string>();
   const parts: TemplatePart<K>[] = [];
   const tokenRe = /\{([a-zA-Z0-9_]+)\}/g;
   let lastIndex = 0;
@@ -21,14 +22,28 @@ export function parseTemplate<K extends string>(
       throw new Error(`Unknown template placeholder "{${key}}" in: ${template}`);
     }
     if (idx > lastIndex) {
-      parts.push({ kind: "text", value: template.slice(lastIndex, idx) });
+      const text = template.slice(lastIndex, idx);
+      if (text.includes("{") || text.includes("}")) {
+        throw new Error(`Malformed template placeholder in: ${template}`);
+      }
+      parts.push({ kind: "text", value: text });
     }
+    seen.add(key);
     parts.push({ kind: "token", key: key as K });
     lastIndex = idx + match[0].length;
   }
 
   if (lastIndex < template.length) {
-    parts.push({ kind: "text", value: template.slice(lastIndex) });
+    const text = template.slice(lastIndex);
+    if (text.includes("{") || text.includes("}")) {
+      throw new Error(`Malformed template placeholder in: ${template}`);
+    }
+    parts.push({ kind: "text", value: text });
+  }
+  for (const expected of allowedKeys) {
+    if (!seen.has(expected)) {
+      throw new Error(`Missing template placeholder "{${expected}}" in: ${template}`);
+    }
   }
   return parts;
 }
