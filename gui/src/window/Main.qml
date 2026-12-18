@@ -157,6 +157,8 @@ Kirigami.ApplicationWindow {
     function popSubPage() { focusManager.popSubPage(false); }
     function popSubPageWithoutFocusRestore() { focusManager.popSubPage(true); }
     function replaceRootPage(pageObj) { focusManager.replaceRootPage(pageObj); }
+    function replaceStackPages(pageList) { focusManager.replaceStackPages(pageList); }
+    function clearInstantTransition() { focusManager.clearInstantTransition(); }
 
     // Daemon calls that QML waits for: request id → what to do with the answer.
     property var pendingDaemonCalls: ({})

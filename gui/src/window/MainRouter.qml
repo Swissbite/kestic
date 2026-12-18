@@ -268,10 +268,9 @@ QtObject {
         if (rootWindow.activeTab !== 1) {
             rootWindow.activeTab = 1;
             rootWindow.clearSavedFocus();
-            rootWindow.replaceRootPage(pages.backupsPage.createObject(pageStack, { selectedBackupId: backupId }));
+            var backupsRoot = pages.backupsPage.createObject(pageStack, { selectedBackupId: backupId });
             var detailFromOtherTab = pages.backupDetail.createObject(pageStack, { backupId: backupId });
-            pageStack.push(detailFromOtherTab);
-            rootWindow.updatePageStackViewportAndFocusability();
+            rootWindow.replaceStackPages([backupsRoot, detailFromOtherTab]);
             rootWindow.focusPageContent(detailFromOtherTab);
             return;
         }
@@ -289,6 +288,7 @@ QtObject {
             existingDetail.refreshFromModel();
         } else {
             while (pageStack.depth > 1) rootWindow.removeTopPageFromStack();
+            rootWindow.clearInstantTransition();
             pageStack.push(pages.backupDetail.createObject(pageStack, { backupId: backupId }));
         }
         rootWindow.updatePageStackViewportAndFocusability();
@@ -306,10 +306,9 @@ QtObject {
         if (rootWindow.activeTab !== 2) {
             rootWindow.activeTab = 2;
             rootWindow.clearSavedFocus();
-            rootWindow.replaceRootPage(pages.destinationsPage.createObject(pageStack, { selectedDestinationId: destId }));
+            var destRoot = pages.destinationsPage.createObject(pageStack, { selectedDestinationId: destId });
             var destDetailFromOtherTab = pages.destinationDetail.createObject(pageStack, { destinationId: destId });
-            pageStack.push(destDetailFromOtherTab);
-            rootWindow.updatePageStackViewportAndFocusability();
+            rootWindow.replaceStackPages([destRoot, destDetailFromOtherTab]);
             rootWindow.focusPageContent(destDetailFromOtherTab);
             return;
         }
@@ -323,6 +322,7 @@ QtObject {
             existingDestDetail.refreshFromModel();
         } else {
             while (pageStack.depth > 1) rootWindow.removeTopPageFromStack();
+            rootWindow.clearInstantTransition();
             pageStack.push(pages.destinationDetail.createObject(pageStack, { destinationId: destId }));
         }
         rootWindow.updatePageStackViewportAndFocusability();
@@ -425,19 +425,18 @@ QtObject {
             rootWindow.syncNavChecked();
             appBackend.clearRestoreOverviewCache();
             rootWindow.restoreBackupsModelRef.sync();
-            rootWindow.replaceRootPage(pages.restorePage.createObject(pageStack, {
+            var restoreRoot = pages.restorePage.createObject(pageStack, {
                 selectedBackupId: backupId,
                 selectedGroup: group,
                 selectedGroupTitle: title,
                 autoLoadOverviewOnOpen: false
-            }));
+            });
             var snapsFromOtherTab = pages.restoreSnapshots.createObject(pageStack, {
                 backupId: backupId,
                 group: group,
                 backupName: title
             });
-            pageStack.push(snapsFromOtherTab);
-            rootWindow.updatePageStackViewportAndFocusability();
+            rootWindow.replaceStackPages([restoreRoot, snapsFromOtherTab]);
             if (focusSnaps) {
                 rootWindow.focusPageContent(snapsFromOtherTab);
             }
@@ -457,6 +456,7 @@ QtObject {
             existing.showSource(backupId, group, title);
         } else {
             while (pageStack.depth > 1) rootWindow.removeTopPageFromStack();
+            rootWindow.clearInstantTransition();
             var pushedSnaps = pages.restoreSnapshots.createObject(pageStack, {
                 backupId: backupId,
                 group: group,
@@ -486,6 +486,43 @@ QtObject {
     function openBackupSnapshotBrowser(backupId, snapMeta) {
         if (rootWindow.navigationLocked()) return;
         if (rootWindow.guardDirtyNavigation(function() { openBackupSnapshotBrowser(backupId, snapMeta); })) return;
+        if (rootWindow.activeTab !== 4 && snapMeta) {
+            while (wizardPageStack.depth > 0) {
+                closeWizardLayer();
+            }
+            rootWindow.clearSavedFocus();
+            rootWindow.activeTab = 4;
+            rootWindow.syncNavChecked();
+            appBackend.clearRestoreOverviewCache();
+            rootWindow.restoreBackupsModelRef.sync();
+            var title = rootWindow.backupNameOf(backupId);
+            var destId = snapMeta.destinationId || "";
+            var snapId = snapMeta.snapshotId || "";
+            var startDir = snapMeta.startDir || "/";
+            var restoreRoot = pages.restorePage.createObject(pageStack, {
+                selectedBackupId: backupId,
+                selectedGroup: "",
+                selectedGroupTitle: title,
+                autoLoadOverviewOnOpen: false
+            });
+            var snapsPage = pages.restoreSnapshots.createObject(pageStack, {
+                backupId: backupId,
+                group: "",
+                backupName: title
+            });
+            var browsePage = pages.restoreBrowse.createObject(pageStack, {
+                destinationId: destId,
+                snapshotId: snapId,
+                startDir: startDir,
+                topDir: startDir,
+                snapshotTitle: snapMeta.dateTime || "",
+                snapshotSummary: snapMeta.headerSummary || "",
+                snapshotTags: snapMeta.tags || ""
+            });
+            rootWindow.replaceStackPages([restoreRoot, snapsPage, browsePage]);
+            rootWindow.focusPageContent(browsePage);
+            return;
+        }
         showRestoreSnapshots(backupId, "", rootWindow.backupNameOf(backupId), false);
         if (!snapMeta) return;
         var destId = snapMeta.destinationId || "";
@@ -557,10 +594,9 @@ QtObject {
         if (rootWindow.activeTab !== 3) {
             rootWindow.activeTab = 3;
             rootWindow.clearSavedFocus();
-            rootWindow.replaceRootPage(pages.historyPage.createObject(pageStack, { selectedRunId: runId }));
+            var historyRoot = pages.historyPage.createObject(pageStack, { selectedRunId: runId });
             var runDetailFromOtherTab = pages.runDetail.createObject(pageStack, { runId: runId });
-            pageStack.push(runDetailFromOtherTab);
-            rootWindow.updatePageStackViewportAndFocusability();
+            rootWindow.replaceStackPages([historyRoot, runDetailFromOtherTab]);
             rootWindow.focusPageContent(runDetailFromOtherTab);
             return;
         }
@@ -578,6 +614,7 @@ QtObject {
             existingRunDetail.refreshDetail();
         } else {
             while (pageStack.depth > 1) rootWindow.removeTopPageFromStack();
+            rootWindow.clearInstantTransition();
             pageStack.push(pages.runDetail.createObject(pageStack, { runId: runId }));
         }
         rootWindow.updatePageStackViewportAndFocusability();
