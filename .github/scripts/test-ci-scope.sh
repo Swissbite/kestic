@@ -48,21 +48,28 @@ results_with() {
     results_for "$1" | sed "s/^$2 .*/$2 $3/"
 }
 
-# AC-M6-14-1 (a): documentation and site only skips build, clippy, tests, smoke and .deb.
+# AC-M6-14-1 (a): documentation and non-verify CI/tooling files skip build, clippy, tests, smoke and .deb.
 docs_lists=(
-    "README.md"
-    "site/src/pages/index.astro"
     "docs/releases/v0.5.0.md"
     "docs/releases/README.md
 .agents/skills/kestic-milestone-autonomy/SKILL.md
-site/package.json"
+.agents/skills/leitstand/watch.sh"
     ".devcontainer/README.md
+.devcontainer/Containerfile
 docs/screenshots/notes.txt"
+    ".github/ISSUE_TEMPLATE/bug.yml
+.github/PULL_REQUEST_TEMPLATE.md
+.github/renovate.json"
+    ".github/workflows/codeql.yml
+.github/workflows/pages.yml
+.github/workflows/security.yml
+.github/workflows/ci-image-cleanup.yml"
+    "CLAUDE.md"
 )
 for files in "${docs_lists[@]}"; do
     check docs "$(scope_of "$files")" "AC-M6-14-1 (a): scope of ${files//$'\n'/, }"
 done
-for job in clippy build release test deb-check spec-tests; do
+for job in clippy build release test deb-check spec-tests site; do
     check false "$(output_of docs "$job")" "AC-M6-14-1 (a): $job is switched off for docs"
 done
 
@@ -78,18 +85,45 @@ check true "$(grep -qx '    just _check-file-sizes' <<< "$static_checks" && echo
 # AC-M6-14-1 (c): `verify` reports success when the switched-off jobs are skipped.
 check pass "$(verdict_of docs "$(results_for docs)")" "AC-M6-14-1 (c): verdict of a docs run"
 
-# AC-M6-14-2 (a): the specification alone runs the tests that read it.
+# AC-M6-14-2 (a): the specification or root docs run the tests that read them.
 check spec "$(scope_of "docs/spec/verhalten/index.md")" "AC-M6-14-2 (a): scope of docs/spec only"
+for doc in README.md ACCESSIBILITY.md CONTRIBUTING.md AGENTS.md; do
+    check spec "$(scope_of "$doc")" "AC-M6-14-2 (a): scope of $doc"
+done
 check spec "$(scope_of "docs/spec/adr/0001-tech-stack-rust-cxx-qt-kirigami.md
 README.md
-site/src/screenshots.ts")" "AC-M6-14-2 (a): scope of docs/spec with docs and site"
+docs/releases/v0.5.0.md")" "AC-M6-14-2 (a): scope of docs/spec with root and release docs"
 check true "$(output_of spec spec-tests)" "AC-M6-14-2 (a): spec-tests runs for the spec"
-for job in clippy build release test deb-check; do
+for job in clippy build release test deb-check site; do
     check false "$(output_of spec "$job")" "AC-M6-14-2 (a): $job is switched off for the spec"
 done
 check pass "$(verdict_of spec "$(results_for spec)")" "AC-M6-14-2 (a): verdict of a spec run"
 check fail "$(verdict_of spec "$(results_with spec spec-tests skipped)")" \
     "AC-M6-14-2 (a): spec-tests skipped in a spec run"
+
+# AC-M6-14-2 (b): site/** runs online/offline builds and site assertions without clippy or shards.
+for files in "site/src/pages/index.astro" "site/package.json" "site/src/content/docs/en/index.md" \
+    "site/src/pages/index.astro
+docs/releases/v0.5.0.md"; do
+    check site "$(scope_of "$files")" "AC-M6-14-2 (b): scope of ${files//$'\n'/, }"
+done
+check true "$(output_of site site)" "AC-M6-14-2 (b): site job runs for site"
+for job in clippy build release test deb-check spec-tests; do
+    check false "$(output_of site "$job")" "AC-M6-14-2 (b): $job is switched off for site"
+done
+check pass "$(verdict_of site "$(results_for site)")" "AC-M6-14-2 (b): verdict of a site run"
+check fail "$(verdict_of site "$(results_with site site skipped)")" \
+    "AC-M6-14-2 (b): site skipped in a site run"
+
+check spec-site "$(scope_of "docs/spec/adr/0001-tech-stack-rust-cxx-qt-kirigami.md
+README.md
+site/src/screenshots.ts")" "AC-M6-14-2 (a)/(b): scope of docs/spec with root docs and site"
+check true "$(output_of spec-site spec-tests)" "AC-M6-14-2 (a)/(b): spec-tests runs for spec-site"
+check true "$(output_of spec-site site)" "AC-M6-14-2 (a)/(b): site runs for spec-site"
+for job in clippy build release test deb-check; do
+    check false "$(output_of spec-site "$job")" "AC-M6-14-2 (a)/(b): $job is switched off for spec-site"
+done
+check pass "$(verdict_of spec-site "$(results_for spec-site)")" "AC-M6-14-2 (a)/(b): verdict of a spec-site run"
 
 # AC-M6-14-2 (a): every Rust file that names docs/spec/ (or a path part "spec") in a string is a
 # spec test, one test module in <crate>/tests/it/, and every spec test exists in its package.
@@ -99,15 +133,21 @@ while IFS= read -r file; do
         echo true || echo false)" "AC-M6-14-2 (a): $file reads docs/spec/ and is in CI_SPEC_TESTS"
 done < <(cd "$root" && git grep -lE '"[^"]*docs/spec|"spec"' -- '*.rs')
 while read -r package module; do
-    file="$(cd "$root" && git ls-files -- "*/tests/it/$module.rs")"
-    crate="${file%%/*}"
-    check true "$([ -n "$file" ] && grep -qx "name = \"$package\"" "$root/$crate/Cargo.toml" &&
-        grep -qx "mod $module;" "$root/$crate/tests/it/main.rs" &&
-        echo true || echo false)" "AC-M6-14-2 (a): spec test $package $module exists"
+    found=false
+    while IFS= read -r file; do
+        [ -n "$file" ] || continue
+        crate="${file%%/*}"
+        if grep -qx "name = \"$package\"" "$root/$crate/Cargo.toml" &&
+            grep -qx "mod $module;" "$root/$crate/tests/it/main.rs"; then
+            found=true
+            break
+        fi
+    done < <(cd "$root" && git ls-files -- "*/tests/it/$module.rs")
+    check true "$found" "AC-M6-14-2 (a): spec test $package $module exists"
 done <<< "$CI_SPEC_TESTS"
-check 8 "$(grep -c . <<< "$CI_SPEC_TESTS")" "AC-M6-14-2 (a): number of spec tests"
+check 10 "$(grep -c . <<< "$CI_SPEC_TESTS")" "AC-M6-14-2 (a): number of spec tests"
 
-# AC-M6-14-2 (b): translations, code or anything else runs everything.
+# AC-M6-14-2 (c): translations, code, verify/release workflows, or anything else runs everything.
 full_lists=(
     "po/de/kestic.po"
     "core/src/lib.rs"
@@ -116,7 +156,11 @@ core/src/lib.rs"
     "docs/spec/glossary.md
 po/de/kestic.po"
     ".github/workflows/verify.yml"
+    ".github/workflows/ci-image.yml"
+    ".github/workflows/release.yml"
     ".github/scripts/ci-scope.sh"
+    ".github/actions/kestic-setup/action.yml"
+    "LICENSES/GPL-3.0-or-later.txt"
     "justfile"
     "Cargo.lock"
     "gui/src/window/Main.qml"
@@ -126,12 +170,13 @@ po/de/kestic.po"
     ""
 )
 for files in "${full_lists[@]}"; do
-    check full "$(scope_of "$files")" "AC-M6-14-2 (b): scope of '${files//$'\n'/, }'"
+    check full "$(scope_of "$files")" "AC-M6-14-2 (c): scope of '${files//$'\n'/, }'"
 done
 for job in clippy build release test deb-check; do
-    check true "$(output_of full "$job")" "AC-M6-14-2 (b): $job runs in a full run"
+    check true "$(output_of full "$job")" "AC-M6-14-2 (c): $job runs in a full run"
 done
-check false "$(output_of full spec-tests)" "AC-M6-14-2 (b): the unit tests cover the spec tests"
+check false "$(output_of full spec-tests)" "AC-M6-14-2 (c): the unit tests cover the spec tests"
+check false "$(output_of full site)" "AC-M6-14-2 (c): release/test cover the site tests"
 
 # AC-M6-14-2 (b): a file moved out of the code into docs/ still counts as a code change.
 # The temporary repository uses neither the user's nor the system's git configuration.
@@ -189,8 +234,8 @@ check pass "$(verdict_of docs "$(results_with docs clippy success)")" \
     "AC-M6-14-4 (a): a switched-off job that ran anyway"
 
 # AC-M6-14-4 (b): failure or cancelled fail, so does a needed job that was skipped or is missing.
-for scope in full spec docs; do
-    for job in ci-image scope checks clippy test deb-check spec-tests; do
+for scope in full spec site spec-site docs; do
+    for job in ci-image scope checks clippy test deb-check spec-tests site; do
         check fail "$(verdict_of "$scope" "$(results_with "$scope" "$job" failure)")" \
             "AC-M6-14-4 (b): $job failed in scope $scope"
         check fail "$(verdict_of "$scope" "$(results_with "$scope" "$job" cancelled)")" \
@@ -237,6 +282,11 @@ check true "$(grep -qF 'ci-scope.sh outputs "$EVENT_NAME"' "$verify_yml" && echo
     "AC-M6-14-4 (c): the scope job runs ci-scope.sh"
 check true "$(grep -qF '.github/scripts/ci-just.sh _spec-tests' "$verify_yml" && echo true || echo false)" \
     "AC-M6-14-2 (a): the spec-tests job runs _spec-tests"
+check true "$(grep -qF '.github/scripts/ci-just.sh _site-tests' "$verify_yml" && echo true || echo false)" \
+    "AC-M6-14-2 (b): the site job runs _site-tests"
+pages_triggers="$(sed -n '/^on:/,/^[a-z]/p' "$root/.github/workflows/pages.yml")"
+check true "$(grep -qE 'branches:.*next-release' <<< "$pages_triggers" && echo true || echo false)" \
+    "AC-M6-14-2 (b): pages.yml validates site PRs to next-release"
 
 if [ "$failures" -ne 0 ]; then
     echo "test-ci-scope.sh: $failures failure(s)" >&2

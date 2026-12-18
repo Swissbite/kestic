@@ -242,6 +242,12 @@ _spec-tests:
     done <<< "$tests"
     cargo nextest run "${pkgs[@]}" --test it -E "$filter"
 
+# Online and offline site builds plus site/handbook Rust assertions (CI, for site-only PRs)
+_site-tests:
+    KESTIC_SCREENSHOTS_ALLOW_MISSING=true just site
+    just site-offline
+    cargo nextest run -p kestic-core --test it -E 'test(/^m6_s22_qt_requirement::/) | test(/^m6_s61_spec_sync::/) | test(/^m0_s05_deb_packaging::m7_s276_apt_repo::ac_m7_276_6_/)'
+
 # Packs the test binaries of `_build-test-harness` into a nextest archive (CI)
 _nextest-archive archive:
     cargo nextest archive --workspace --features kestic-gui/test-harness --archive-file {{quote(archive)}}
