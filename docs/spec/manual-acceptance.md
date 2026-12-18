@@ -2,6 +2,18 @@
 
 Prüfungen, die ein Mensch auf dem Referenzsystem (TUXEDO OS mit Plasma) machen muss: alle ACs mit «Test: manuell» (auch kombiniert mit automatisierten Ebenen) und die manuellen Exit-Kriterien je Meilenstein. Der genaue Wortlaut steht im jeweiligen AC; Teil von [verhalten/index.md](verhalten/index.md).
 
+## Ablauf und Testkarten-Format
+
+- **Nie selbst abhaken:** Offene `- [ ]`-Einträge erst auf `[x]` setzen, wenn die prüfende Person das beobachtete Verhalten ausdrücklich bestätigt.
+- **Vorlauf und Kopfdaten:** Vor der Prüfung sicherstellen, dass `just verify` grün ist, das nötige Artefakt (`cargo build --bin kestic` oder `just deb` samt Pfad) nennen und Tag/Commit-SHA sowie Systemdaten (OS, Plasma/Qt, restic-Version) festhalten.
+- **Testkarten-Format je AC** (Einzelpunkte oder kleine logische Gruppen, bei mehreren Punkten als interaktive Kachel-Checkliste):
+  1. **AC-ID & Kurz-Ziel** – welches Risiko oder Verhalten geprüft wird.
+  2. **Voraussetzung** – `.deb`, Test-Repository, saubere Config oder Systemeinstellung (nie echte Benutzerdaten gefährden; temporäre Systemänderungen am Ende zurücksetzen).
+  3. **Exakte Schritte** – kopierbare Befehle und genaue Plasma-Klickpfade (inkl. `kcmshell6 <modul>`).
+  4. **Erwartetes Ergebnis** – präzise, was passieren soll und was *nicht* passieren darf.
+  5. **Rückfrage & Aufräumen** – konkrete Bestätigung, Terminal-Ausgabe oder Screenshot anfragen und an das Zurücksetzen geänderter Einstellungen erinnern.
+- **Triage:** Jedes gefundene Problem sofort als **Abnahme-Blocker** (vor Meilenstein-Abschluss beheben) oder **Folge-Issue** (nicht blockierend / eigener Scope) einordnen.
+
 ## M0 Spike
 
 Quelle: [verhalten/plattform-und-qualitaet.md](verhalten/plattform-und-qualitaet.md)

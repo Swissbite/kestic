@@ -8,7 +8,7 @@ during a milestone; changes are level 3.
 | `review-correctness-spec.md` | every story pull request, on a fast/light model |
 | `review-break-it.md` | every story pull request, on a different model than the author; in contract mode before the code of a `maintainer-review` story |
 | `review-ui.md` | every story pull request that changes what a screen shows, on a fast/light model; once over all smoke screenshots in the milestone review |
-| `review-copy-tone.md` | every story pull request touching `po/`, `site/`, `README.md`, `docs/releases/`, or visible UI strings |
+| `review-copy-tone.md` | every story pull request touching `po/`, `site/`, `README.md`, `docs/releases/`, or visible UI strings (for small UI fixes, may be combined with `review-ui.md` in one pass) |
 | `review-milestone-quality.md` | once, over the whole milestone diff |
 | `auditor.md` | at the halt and at the closing |
 

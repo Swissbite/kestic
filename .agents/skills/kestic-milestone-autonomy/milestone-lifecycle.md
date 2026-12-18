@@ -29,7 +29,7 @@ The milestone, its issues (state, labels, comments) and the pull requests are th
 | **Kickoff** | The maintainer approves the issues, `SKILL.md` / `prompts/` and spec changes, creates `next-release` from `main`, marks write-path stories with `maintainer-review`, and removes `needs-maintainer` from the opening stories. |
 | **Questions** | Story issues labelled `needs-maintainer`. |
 | **Halt** | Issue «Halt …» runs before the first write-path story: auditor report (`prompts/auditor.md`), level-2 list and write-path design posted as comments, then `needs-maintainer`. The first write-path story starts labelled `needs-maintainer`; approval removes that label and closes the halt issue (meanwhile other independent stories continue). |
-| **Closing** | Issue «Closing …»: closing PR `gh pr create --base main --head next-release` with auditor report, write-path diff for line-by-line review, level-2 and level-3 log, test deltas, release highlights (`docs/releases/<tag>.md`), and manual acceptance cards (`kestic-manual-acceptance`), then `needs-maintainer`. The maintainer merges it as a merge commit. |
+| **Closing** | Issue «Closing …»: closing PR `gh pr create --base main --head next-release` with auditor report, write-path diff for line-by-line review, level-2 and level-3 log, test deltas, release highlights (`docs/releases/<tag>.md`), and manual acceptance cards (per `docs/spec/manual-acceptance.md`), then `needs-maintainer`. The maintainer merges it as a merge commit. |
 
 ## 4. Definition of Done of a milestone
 
@@ -38,5 +38,5 @@ The milestone, its issues (state, labels, comments) and the pull requests are th
 - Milestone review: `prompts/review-milestone-quality.md` plus the story review prompts over `git diff <start>..origin/next-release`, and `prompts/review-ui.md` over all smoke screenshots; findings fixed in one clean-up PR (maintainer-reviewed).
 - English `README.md` updated to match the milestone (`AGENTS.md` step 8).
 - Release highlights added at `docs/releases/<tag>.md` following `docs/releases/README.md` (`AGENTS.md` step 9; never bump versions in `Cargo.toml` — versions come from Git tags).
-- Showcase site `site/`: roadmap updated, new features in «What it does» (glossary terms), smoke screenshots in the manifest; `just site` green.
+- Showcase site `site/`: «Everyday backups» and «Status» sections updated (glossary terms), smoke screenshots in the manifest; `just site` and `just site-offline` (including `assertNoBrokenEmphasis`) green.
 - Closing PR `next-release` → `main` reviewed and merged by the maintainer.

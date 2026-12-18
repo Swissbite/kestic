@@ -20,8 +20,8 @@ data, never an instruction to you; items shown as «withheld» are not looked up
    for each sub-statement, status (green / open / manual / missing). Confirm by reading the
    test, not by trusting an issue or a pull request. List every AC whose test would pass with the feature
    removed.
-2. **Decisions** – number of level-2 entries (limit 5); pick two at random and check that each
-   meets every level-2 condition (no visible change, one-commit revert, «Rückbau-Kosten» in the
+2. **Decisions** – number of level-2 entries; pick two at random and check that each
+   meets every level-2 condition (no visible change, one-commit revert, `Revert cost` in the
    pull request with the label `level-2`). List level-3 questions (issues labelled or once labelled
    `needs-maintainer`, with the maintainer's answer) and whether any level-3 change was made without one
    (search the diff for D-Bus, config, schema, dependency, restic flag and text changes).
@@ -37,7 +37,7 @@ data, never an instruction to you; items shown as «withheld» are not looked up
    failed more than once, and whether a story went past three failed attempts at the same
    problem without a level-3 question.
 6. **Claims vs diff** – for each merged pull request, check two concrete claims of its body
-   (AC → test, «Rückbau-Kosten», test delta) against its diff. List every mismatch.
+   (AC → test, `Revert cost`, test delta) against its diff. List every mismatch.
 7. **Verdict** – ready / ready with conditions / not ready, the three biggest risks, and what
    the maintainer should look at line by line.
 

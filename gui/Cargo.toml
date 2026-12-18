@@ -50,6 +50,8 @@ maintainer = "David Däster <david@daester.net>"
 copyright = "2026 David Däster <david@daester.net>"
 license-file = ["../LICENSES/GPL-3.0-or-later.txt", "0"]
 extended-description = "Kestic is a native KDE Plasma desktop application that makes restic backups easy while preserving full restic configuration power."
+# Always build the .deb via 'just deb' (never plain 'cargo deb') so build-machine paths are stripped.
+# Never pin exact Qt patch versions in depends (use >= 6.10, etc.).
 depends = "$auto, debconf (>= 0.5) | debconf-2.0, gpgv, libqt6core6t64 (>= 6.10), libqt6qml6 (>= 6.10), qml6-module-org-kde-kirigami (>= 6.24), qml6-module-org-kde-kirigamiaddons-datetime (>= 1.11), qml6-module-org-kde-kirigamiaddons-tableview (>= 1.11)"
 recommends = "restic (>= 0.18.0)"
 suggests = "rclone, openssh-client, fuse3"
