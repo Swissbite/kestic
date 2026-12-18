@@ -219,8 +219,7 @@ fn backup_excludes_narrow_no_horizontal_overflow() {
                     ];
                     b.excludes.exclude_larger_than = Some("100M".to_owned());
                     b.excludes.exclude_if_present = vec![".nobackup".to_owned()];
-                    let long_token =
-                        "unbroken_exclude_directory_token_0123456789_abcdefghijklmnopqrstuvwxyz_long";
+                    let long_token = "unbroken_exclude_directory_token_0123456789_abcdefghijklmnopqrstuvwxyz_long";
                     b.excludes.lines = vec![
                         "*.tmp".to_owned(),
                         long_token.to_owned(),
