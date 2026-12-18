@@ -60,6 +60,7 @@ _static-checks:
     .github/scripts/test-release-screenshots.sh
     .github/scripts/test-release-flags.sh
     .github/scripts/test-ci-scope.sh
+    .github/scripts/test-codeql-scope.sh
     .github/scripts/test-pages-screenshots.sh
 
 # clippy without and with the test harness, then clazy over the C++ code of gui/src/ and
