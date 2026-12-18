@@ -24,4 +24,16 @@ Kirigami.InlineMessage {
     }
 
     text: markup(plainText)
+
+    // Kirigami.InlineMessage's internal SelectableLabel defaults to Text.WordWrap, which overflows
+    // on long unbroken tokens (paths, exclude patterns, error codes); switch it to TextEdit.Wrap.
+    Component.onCompleted: {
+        if (!contentItem) return;
+        for (var i = 0; i < contentItem.children.length; ++i) {
+            var child = contentItem.children[i];
+            if (child && child.wrapMode !== undefined && child.selectedText !== undefined) {
+                child.wrapMode = TextEdit.Wrap;
+            }
+        }
+    }
 }
