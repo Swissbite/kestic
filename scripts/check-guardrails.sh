@@ -192,7 +192,7 @@ if (root / "justfile").is_file():
 for ci_dir in (".cargo", ".github", ".devcontainer"):
     d = root / ci_dir
     if d.is_dir():
-        ci_files.extend(p for p in sorted(d.rglob("*")) if p.is_file())
+        ci_files.extend(p for p in sorted(d.rglob("*")) if not p.is_symlink() and p.is_file())
 for path in ci_files:
     try:
         text = path.read_text(encoding="utf-8")
