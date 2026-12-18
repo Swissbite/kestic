@@ -774,6 +774,7 @@ Kirigami.ScrollablePage {
                                 id: runCmdTextArea
                                 objectName: "runCommandTextArea"
                                 readOnly: true
+                                textFormat: TextEdit.PlainText
                                 font: Kirigami.Theme.fixedWidthFont
                                 text: modelData.command || ""
                                 wrapMode: TextEdit.Wrap
@@ -792,7 +793,7 @@ Kirigami.ScrollablePage {
                                     objectName: "runCommandMeta"
                                     text: modelData.meta || ""
                                     textFormat: Text.PlainText
-                                    wrapMode: Text.WordWrap
+                                    wrapMode: Text.Wrap
                                     opacity: 0.75
                                     Layout.fillWidth: true
                                     Layout.minimumWidth: 0

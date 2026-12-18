@@ -689,7 +689,7 @@ int run_detail_snapshots_checks(QQuickWindow* w, const QString& lang, const QStr
 
 // Issue #662: At 432 px narrow width (DE & EN), command cards and their Copy button in
 // RunDetailPage -> Commands tab fit inside the viewport with zero horizontal clipping.
-int run_detail_commands_narrow_checks(QQuickWindow* w, const QString&, const QString& out_path) {
+int run_detail_commands_narrow_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
     CHECK(14748, w->property("narrowMode").toBool(), "the window is not in narrow mode");
     const int narrow_w = qMax(432, w->minimumWidth());
     w->resize(narrow_w, 600);
@@ -721,11 +721,8 @@ int run_detail_commands_narrow_checks(QQuickWindow* w, const QString&, const QSt
 
     QQuickItem* page = lookup(w, "runDetailPage");
     QQuickItem* flick = page ? qvariant_cast<QQuickItem*>(page->property("flickable")) : nullptr;
-    CHECK2(14748, page != nullptr, flick != nullptr, "runDetailPage or its flickable missing");
-
-    const auto areas = objects_named(w, "runCommandTextArea");
-    const auto metas = objects_named(w, "runCommandMeta");
-    CHECK(14748, areas.size() == metas.size() && metas.size() >= 3, "command card count mismatch");
+    QQuickItem* stack = lookup(w, "runDetailStack");
+    CHECK3(14748, page != nullptr, flick != nullptr, stack != nullptr, "runDetailPage, flickable or stack missing");
 
     const auto fits_horizontally = [&](QQuickItem* item, const char* label, int idx) -> bool {
         if (!item || !item->isVisible() || item->width() <= 0.0) {
@@ -745,52 +742,62 @@ int run_detail_commands_narrow_checks(QQuickWindow* w, const QString&, const QSt
         return ok;
     };
 
-    for (int i = 0; i < metas.size(); ++i) {
-        auto* area = qobject_cast<QQuickItem*>(areas.at(i));
-        auto* meta = qobject_cast<QQuickItem*>(metas.at(i));
-        QQuickItem* row = meta ? meta->parentItem() : nullptr;
-        QQuickItem* col = row ? row->parentItem() : nullptr;
-        QQuickItem* card = col ? col->parentItem() : nullptr;
-        QQuickItem* copy_btn = nullptr;
-        if (row) {
-            for (QQuickItem* child : row->childItems()) {
-                if (child && child != meta && child->isVisible() && child->width() > 0.0) {
-                    copy_btn = child;
-                    break;
-                }
-            }
+    const auto check_all_cards = [&](int expected_min, const char* prefix) {
+        const auto cards = objects_named(w, "runCommandCard");
+        const auto areas = objects_named(w, "runCommandTextArea");
+        const auto metas = objects_named(w, "runCommandMeta");
+        const auto copy_btns = objects_named(w, "runCommandCopyButton");
+        CHECK(14748, cards.size() >= expected_min
+                  && cards.size() == areas.size()
+                  && cards.size() == metas.size()
+                  && cards.size() == copy_btns.size(),
+              "command card element count mismatch");
+        for (int i = 0; i < cards.size(); ++i) {
+            auto* card = qobject_cast<QQuickItem*>(cards.at(i));
+            auto* area = qobject_cast<QQuickItem*>(areas.at(i));
+            auto* meta = qobject_cast<QQuickItem*>(metas.at(i));
+            auto* copy_btn = qobject_cast<QQuickItem*>(copy_btns.at(i));
+            CHECK(14748, card && card->width() <= stack->width() + 0.5,
+                  qPrintable(QStringLiteral("%1 card[%2] exceeds runDetailStack width").arg(QLatin1String(prefix)).arg(i)));
+            CHECK(14748, fits_horizontally(card, "card", i), "command card clips horizontally in narrow mode");
+            CHECK(14748, fits_horizontally(area, "runCommandTextArea", i), "command text area clips horizontally in narrow mode");
+            CHECK(14748, area && area->property("contentWidth").toReal() <= area->width() + 0.5,
+                  "command text area content overflows horizontally");
+            CHECK(14748, fits_horizontally(meta, "runCommandMeta", i), "command meta label clips horizontally in narrow mode");
+            CHECK(14748, meta && meta->property("paintedWidth").toDouble() <= meta->width() + 0.5,
+                  "command meta label paintedWidth overflows horizontally");
+            CHECK(14748, fits_horizontally(copy_btn, "copyButton", i), "Copy button clips horizontally in narrow mode");
+            CHECK(14748, copy_btn && copy_btn->width() >= copy_btn->implicitWidth() - 0.5,
+                  "Copy button is shrunk below its implicitWidth");
         }
-        CHECK(14748, fits_horizontally(card, "card", i), "command card clips horizontally at 432 px");
-        CHECK(14748, fits_horizontally(area, "runCommandTextArea", i), "command text area clips horizontally at 432 px");
-        CHECK(14748, fits_horizontally(meta, "runCommandMeta", i), "command meta label clips horizontally at 432 px");
-        CHECK(14748, fits_horizontally(copy_btn, "copyButton", i), "Copy button clips horizontally at 432 px");
-    }
+        return 0;
+    };
 
-    // Also verify a longer metadata line (e.g. multi-minute duration that wraps next to Copy)
-    // and an unbroken path token wrap cleanly inside the card without clipping.
+    CHECK_RC(check_all_cards(3, "real"));
+
+    // Also verify longer / unbroken metadata and unbroken command tokens with a vertical scrollbar
+    // visible wrap cleanly inside the card without clipping.
+    const QString meta_long = lang == QLatin1String("de")
+        ? QStringLiteral("18.12.26 13:00 · Beendet mit Code 0 · 12 min 34 s · Snapshot erstellt")
+        : QStringLiteral("12/18/26 13:00 · Exit code 0 · 12 min 34 s · Snapshot created");
+    const QString unbroken_meta = QString(80, QLatin1Char('W'));
     const QString long_json = QStringLiteral(
         "[{\"command\":\"RESTIC_PASSWORD_COMMAND='kestic secret get 12345678' restic --exclude=/home/user/"
         "unbroken_directory_name_0123456789_abcdefghijklmnopqrstuvwxyz_0123456789 backup /home/user/Documents\","
-        "\"meta\":\"18.12.26 13:00 · Beendet mit Code 0 · 12 min 34 s · Snapshot erstellt\"}]");
+        "\"meta\":\"%1\"},"
+        "{\"command\":\"restic forget --keep-last 1 --prune\",\"meta\":\"%2\"},"
+        "{\"command\":\"restic check --no-lock\",\"meta\":\"%1\"},"
+        "{\"command\":\"restic snapshots --json\",\"meta\":\"%1\"}]")
+        .arg(meta_long, unbroken_meta);
     backend->setProperty("selected_run_commands_json", long_json);
     finish_incubation(w);
-    CHECK(14748, wait_until([&] { return objects_named(w, "runCommandMeta").size() == 1; }, 3000),
-          "long command card did not render");
+    CHECK(14748, wait_until([&] { return objects_named(w, "runCommandCard").size() == 4; }, 3000),
+          "synthetic command cards did not render");
     w->grabWindow();
     finish_incubation(w);
-    {
-        auto* card = qobject_cast<QQuickItem*>(objects_named(w, "runCommandCard").at(0));
-        auto* area = qobject_cast<QQuickItem*>(objects_named(w, "runCommandTextArea").at(0));
-        auto* meta = qobject_cast<QQuickItem*>(objects_named(w, "runCommandMeta").at(0));
-        auto* copy_btn = qobject_cast<QQuickItem*>(objects_named(w, "runCommandCopyButton").at(0));
-        QQuickItem* stack = lookup(w, "runDetailStack");
-        CHECK(14748, stack && card && card->width() <= stack->width() + 0.5,
-              "long command card exceeds runDetailStack width at 432 px");
-        CHECK(14748, fits_horizontally(card, "longCard", 0), "long command card clips horizontally at 432 px");
-        CHECK(14748, fits_horizontally(area, "longRunCommandTextArea", 0), "long command text area clips horizontally at 432 px");
-        CHECK(14748, fits_horizontally(meta, "longRunCommandMeta", 0), "long command meta label clips horizontally at 432 px");
-        CHECK(14748, fits_horizontally(copy_btn, "longCopyButton", 0), "Copy button on long card clips horizontally at 432 px");
-    }
+    CHECK(14748, flick->property("contentHeight").toDouble() > flick->height() + 0.5,
+          "expected vertical scrollbar when 4 command cards are shown");
+    CHECK_RC(check_all_cards(4, "synthetic"));
     return shot(w, out_path, 14749);
 }
 
