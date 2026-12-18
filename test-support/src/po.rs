@@ -4,9 +4,9 @@
 //! A small reader for the gettext catalog `po/de/kestic.po`: its entries with their English and
 //! German forms, for tests that check or use the translations.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// One catalog entry: msgid, for a plural entry msgid_plural, then the German forms.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -90,10 +90,33 @@ fn parse_po(text: &str) -> Vec<PoEntry> {
     out
 }
 
+/// All entries of the PO file at `path`.
+pub fn parse_po_file(path: &Path) -> Vec<PoEntry> {
+    let text = fs::read_to_string(path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+    parse_po(&text)
+}
+
 /// All entries of `po/de/kestic.po`; `workspace` is the workspace root.
 pub fn catalog(workspace: &Path) -> Vec<PoEntry> {
-    let text = fs::read_to_string(workspace.join("po/de/kestic.po")).expect("read po/de/kestic.po");
-    parse_po(&text)
+    parse_po_file(&workspace.join("po/de/kestic.po"))
+}
+
+/// Discovers every `po/<lang>/kestic.po` catalog under `po_dir`, keyed by locale directory name.
+pub fn discover_po_catalogs(po_dir: &Path) -> BTreeMap<String, PathBuf> {
+    let mut catalogs = BTreeMap::new();
+    for entry in fs::read_dir(po_dir).unwrap_or_else(|e| panic!("read {}: {e}", po_dir.display())) {
+        let entry = entry.expect("po/ entry");
+        let path = entry.path();
+        if !path.is_dir() {
+            continue;
+        }
+        let lang = entry.file_name().to_string_lossy().into_owned();
+        let catalog = path.join("kestic.po");
+        if catalog.is_file() {
+            catalogs.insert(lang, catalog);
+        }
+    }
+    catalogs
 }
 
 /// msgid → German text of `entries`; of a plural entry, the msgid maps to the first German form

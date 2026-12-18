@@ -376,19 +376,19 @@ Kirigami.ApplicationWindow {
                 ]
             }
 
-            Kirigami.InlineMessage {
+            LiteralMessage {
                 objectName: "resticInstallResultMessage"
                 type: Kirigami.MessageType.Positive
                 visible: resticInstallPanel.installState === "done"
-                text: appBackend.restic_install_result
+                plainText: appBackend.restic_install_result
                 Layout.fillWidth: true
             }
 
-            Kirigami.InlineMessage {
+            LiteralMessage {
                 objectName: "resticInstallErrorMessage"
                 type: Kirigami.MessageType.Error
                 visible: resticInstallPanel.installState === "error"
-                text: appBackend.restic_install_error
+                plainText: appBackend.restic_install_error
                 Layout.fillWidth: true
                 actions: [
                     Kirigami.Action {
@@ -766,7 +766,7 @@ Kirigami.ApplicationWindow {
                         icon.name: "utilities-terminal-symbolic"
                         text: Texts.label("show_command")
                         display: Controls.AbstractButton.IconOnly
-                        Controls.ToolTip.visible: hovered
+                        Controls.ToolTip.visible: hovered || visualFocus
                         Controls.ToolTip.text: text
                         Accessible.name: text
                         onClicked: {

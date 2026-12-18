@@ -227,6 +227,7 @@ Kirigami.ScrollablePage {
             objectName: "addExcludeDialogText"
             Layout.fillWidth: true
             Layout.topMargin: Kirigami.Units.largeSpacing
+            textFormat: TextEdit.PlainText
             wrapMode: TextEdit.Wrap
             text: i18n("New rule (%1): %2\n\nFrom the next backup on, this path is no longer backed up. Existing snapshots do not change.",
                        page.pendingExcludeIsDir ? i18n("folder rule") : i18n("expert file rule"),
@@ -250,12 +251,13 @@ Kirigami.ScrollablePage {
 
             ColumnLayout {
                 Layout.fillWidth: true
-                spacing: 2
+                spacing: Kirigami.Units.smallSpacing / 2
 
                 Controls.Label {
                     id: runStatusLineLabel
                     objectName: "runStatusLineLabel"
                     text: appBackend.selected_run_status_line
+                    textFormat: Text.PlainText
                     font.bold: true
                     wrapMode: Text.WordWrap
                     Layout.fillWidth: true
@@ -401,7 +403,7 @@ Kirigami.ScrollablePage {
                     }
                 }
 
-                Kirigami.InlineMessage {
+                LiteralMessage {
                     id: runDetailErrorMessage
                     objectName: "runDetailErrorMessage"
                     Layout.fillWidth: true
@@ -410,7 +412,7 @@ Kirigami.ScrollablePage {
                         ? Kirigami.MessageType.Warning
                         : Kirigami.MessageType.Error
                     visible: appBackend.selected_run_error_summary !== ""
-                    text: appBackend.selected_run_error_summary
+                    plainText: appBackend.selected_run_error_summary
                     actions: [
                         Kirigami.Action {
                             id: runFixAction
@@ -495,6 +497,7 @@ Kirigami.ScrollablePage {
 
                             Controls.Label {
                                 text: unreadableRow.modelData
+                                textFormat: Text.PlainText
                                 font: Kirigami.Theme.fixedWidthFont
                                 elide: Text.ElideMiddle
                                 Layout.fillWidth: true
@@ -649,8 +652,8 @@ Kirigami.ScrollablePage {
                         width: ListView.view.width
                         leftPadding: Kirigami.Units.smallSpacing
                         rightPadding: Kirigami.Units.smallSpacing
-                        topPadding: 2
-                        bottomPadding: 2
+                        topPadding: Kirigami.Units.smallSpacing / 2
+                        bottomPadding: Kirigami.Units.smallSpacing / 2
                         highlighted: ListView.isCurrentItem && runLogsListView.activeFocus
                         Accessible.name: accessibleText
                         onClicked: ListView.view.currentIndex = index
@@ -673,31 +676,13 @@ Kirigami.ScrollablePage {
                             onTriggered: if (logRow.wantRawToolTip) rawLogTip.open()
                         }
 
-                        Controls.ToolTip {
+                        WrappedToolTip {
                             id: rawLogTip
                             objectName: "runLogRawToolTip"
-                            contentItem: Item {
-                                implicitWidth: Math.min(rawLogTipMetrics.advanceWidth, Kirigami.Units.gridUnit * 28)
-                                implicitHeight: rawLogTipLabel.implicitHeight
-
-                                TextMetrics {
-                                    id: rawLogTipMetrics
-                                    font: Kirigami.Theme.fixedWidthFont
-                                    text: logRow.rawLine
-                                }
-
-                                Controls.Label {
-                                    id: rawLogTipLabel
-                                    objectName: "runLogRawToolTipLabel"
-                                    width: parent.width
-                                    text: logRow.rawLine
-                                    textFormat: Text.PlainText
-                                    wrapMode: Text.Wrap
-                                    font: Kirigami.Theme.fixedWidthFont
-                                    color: Kirigami.Theme.textColor
-                                    Kirigami.Theme.colorSet: rawLogTip.Kirigami.Theme.colorSet
-                                }
-                            }
+                            labelObjectName: "runLogRawToolTipLabel"
+                            tipFont: Kirigami.Theme.fixedWidthFont
+                            maxTipWidth: Kirigami.Units.gridUnit * 28
+                            text: logRow.rawLine
                         }
 
                         FocusRing {
@@ -797,6 +782,8 @@ Kirigami.ScrollablePage {
                                 Controls.Label {
                                     objectName: "runCommandMeta"
                                     text: modelData.meta || ""
+                                    textFormat: Text.PlainText
+                                    wrapMode: Text.WordWrap
                                     opacity: 0.75
                                     Layout.fillWidth: true
                                 }

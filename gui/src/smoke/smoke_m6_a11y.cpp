@@ -807,7 +807,7 @@ int announce_scene(QQuickWindow* w, QObject* backend, const QString& lang, const
     start(gone);
     QObject* banner = lookup<QObject>(w, "manualRunBlockedBanner");
     wait_until([&] { return banner && banner->property("visible").toBool(); }, 30000);
-    const QString banner_text = banner ? banner->property("text").toString() : QString();
+    const QString banner_text = banner ? banner->property("plainText").toString() : QString();
     if (!banner || !banner->property("visible").toBool() || !banner_text.contains(QStringLiteral("Gone"))) {
         shown << QStringLiteral("the page shows no banner about «Gone» (banner \"%1\")").arg(banner_text);
     }

@@ -31,7 +31,7 @@ use zbus::export::ordered_stream::OrderedStreamExt;
 
 /// The explanation in «Configure Kestic», per language.
 const EXPLANATION_EN: &str = "Closing the window does not quit Kestic; backups keep running. To quit, use the Kestic icon in the system tray.";
-const EXPLANATION_DE: &str = "Wenn Sie das Fenster schliessen, läuft Kestic weiter, auch die Backups. Zum Beenden verwenden Sie das Kestic-Symbol im Systemabschnitt.";
+const EXPLANATION_DE: &str = "Wenn Sie das Fenster schließen, läuft Kestic weiter, auch die Backups. Zum Beenden verwenden Sie das Kestic-Symbol im Systemabschnitt.";
 
 /// Counts the `WindowClosed` calls on the session bus with a monitor connection.
 fn count_window_closed() -> Arc<Mutex<usize>> {

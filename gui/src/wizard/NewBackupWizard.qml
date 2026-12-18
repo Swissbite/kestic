@@ -692,24 +692,24 @@ WizardPage {
                     }
                 }
 
-                Kirigami.InlineMessage {
+                LiteralMessage {
                     id: wizDriveDetectedBanner
                     objectName: "wizDriveDetectedBanner"
                     Layout.fillWidth: true
                     type: Kirigami.MessageType.Information
                     visible: page.detectedSourceKind === "drive"
-                    text: page.detectedDriveLabel !== ""
+                    plainText: page.detectedDriveLabel !== ""
                         ? i18n("External drive ‘%1’ detected — backed up only when plugged in.", page.detectedDriveLabel)
                         : i18n("External drive detected — backed up only when plugged in.")
                 }
 
-                Kirigami.InlineMessage {
+                LiteralMessage {
                     id: wizOtherRepoWarningBanner
                     objectName: "wizOtherRepoWarningBanner"
                     Layout.fillWidth: true
                     type: Kirigami.MessageType.Warning
                     visible: page.otherRepoWarnings.length > 0
-                    text: page.otherRepoWarnings.length > 0
+                    plainText: page.otherRepoWarnings.length > 0
                         ? Texts.labelArgs("source_contains_repo", [page.otherRepoWarnings[0].destination_name])
                         : ""
                     actions: [
@@ -770,6 +770,7 @@ WizardPage {
                         required property string kindLabel
                         required property string statusText
                         required property string statusIcon
+                        required property string statusColorKind
                         required property bool readOnly
 
                         width: ListView.view.width
@@ -794,13 +795,16 @@ WizardPage {
                             spacing: Kirigami.Units.mediumSpacing
                             Kirigami.Icon {
                                 source: destRow.statusIcon
+                                color: destRow.shownSelected
+                                    ? Kirigami.Theme.highlightedTextColor
+                                    : rootWindow.iconColorFor(destRow.statusColorKind, page.Kirigami.Theme)
                                 selected: destRow.shownSelected
                                 Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
                                 Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
                             }
                             ColumnLayout {
                                 Layout.fillWidth: true
-                                spacing: 2
+                                spacing: Kirigami.Units.smallSpacing / 2
                                 Controls.Label {
                                     text: destRow.name
                                     textFormat: Text.PlainText
@@ -931,20 +935,20 @@ WizardPage {
                     text: i18n("The destination is saved and its recovery kit is active. Only the backup is not saved yet; saving again adds it.")
                 }
 
-                Kirigami.InlineMessage {
+                LiteralMessage {
                     Layout.fillWidth: true
                     type: Kirigami.MessageType.Error
                     visible: page.saveErrorText !== "" || appBackend.last_action_error !== ""
-                    text: page.saveErrorText !== "" ? page.saveErrorText : appBackend.last_action_error
+                    plainText: page.saveErrorText !== "" ? page.saveErrorText : appBackend.last_action_error
                 }
 
-                Kirigami.InlineMessage {
+                LiteralMessage {
                     id: wizNestedSourceWarningBanner
                     objectName: "wizNestedSourceWarningBanner"
                     Layout.fillWidth: true
                     type: Kirigami.MessageType.Warning
                     visible: page.nestedWarnings.length > 0
-                    text: page.nestedWarnings.length > 0
+                    plainText: page.nestedWarnings.length > 0
                         ? i18n("This source overlaps with backup ‘%1’ (%2) on the same destination. You can still create the backup, but check the exclude rules.",
                                page.nestedWarnings[0].other_backup_name,
                                page.nestedWarnings[0].other_source_path)
@@ -983,12 +987,20 @@ WizardPage {
                         }
                     }
 
-                    Controls.Label {
+                    Item {
+                        implicitWidth: 0
                         Layout.fillWidth: true
+                        implicitHeight: wizSummaryDestLabel.implicitHeight
                         Kirigami.FormData.label: i18n("Destination:")
-                        text: page.integratedDestFlow ? destDraft.name.trim() : page.selectedDestName
-                        textFormat: Text.PlainText
-                        wrapMode: Text.WordWrap
+
+                        Controls.Label {
+                            id: wizSummaryDestLabel
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            text: page.integratedDestFlow ? destDraft.name.trim() : page.selectedDestName
+                            textFormat: Text.PlainText
+                            wrapMode: Text.WordWrap
+                        }
                     }
 
                     Item {
@@ -1010,23 +1022,31 @@ WizardPage {
                         }
                     }
 
-                    Controls.Label {
-                        objectName: "wizBackupEstimateLabel"
+                    Item {
+                        implicitWidth: 0
                         Layout.fillWidth: true
+                        implicitHeight: wizBackupEstimateInner.implicitHeight
                         Kirigami.FormData.label: i18n("Estimated size:")
                         visible: page.draftDryRunState !== ""
-                        text: {
-                            if (page.draftDryRunState === "running") {
-                                return i18n("Calculating backup size…");
+
+                        Controls.Label {
+                            id: wizBackupEstimateInner
+                            objectName: "wizBackupEstimateLabel"
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            text: {
+                                if (page.draftDryRunState === "running") {
+                                    return i18n("Calculating backup size…");
+                                }
+                                if (page.draftDryRunState === "done") {
+                                    return i18np("%2 (%1 file)", "%2 (%1 files)",
+                                        page.draftDryRunFiles,
+                                        page.appBackend.formatBytes(page.draftDryRunBytes));
+                                }
+                                return i18n("Size estimate unavailable");
                             }
-                            if (page.draftDryRunState === "done") {
-                                return i18np("%2 (%1 file)", "%2 (%1 files)",
-                                    page.draftDryRunFiles,
-                                    page.appBackend.formatBytes(page.draftDryRunBytes));
-                            }
-                            return i18n("Size estimate unavailable");
+                            wrapMode: Text.WordWrap
                         }
-                        wrapMode: Text.WordWrap
                     }
 
                     RowLayout {
@@ -1122,6 +1142,7 @@ WizardPage {
                     text: page.appBackend.onboarding_restic_message !== ""
                         ? page.appBackend.onboarding_restic_message
                         : page.appBackend.blocking_message
+                    textFormat: Text.PlainText
                     opacity: 0.75
                     wrapMode: Text.WordWrap
                     Layout.fillWidth: true

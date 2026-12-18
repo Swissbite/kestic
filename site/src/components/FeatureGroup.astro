@@ -27,10 +27,22 @@ interface Props {
   essentials: readonly Feature[];
   details?: ChapterDetails;
   shot: Screenshot;
+  enlargeLabel: string;
+  enlargeAriaPrefix: string;
   reverse?: boolean;
 }
 
-const { id, title, lede, essentials, details, shot, reverse = false } = Astro.props;
+const {
+  id,
+  title,
+  lede,
+  essentials,
+  details,
+  shot,
+  enlargeLabel,
+  enlargeAriaPrefix,
+  reverse = false,
+} = Astro.props;
 const headingId = `${id}-title`;
 ---
 
@@ -50,7 +62,7 @@ const headingId = `${id}-title`;
     </dl>
   </div>
   <div class="shot">
-    <WindowFrame shot={shot} />
+    <WindowFrame shot={shot} enlargeLabel={enlargeLabel} enlargeAriaPrefix={enlargeAriaPrefix} />
   </div>
   {
     details !== undefined && details.items.length > 0 && (

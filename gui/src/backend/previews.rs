@@ -11,6 +11,7 @@ use crate::backup::retention_texts::{RetentionPreviewView, retention_preview_vie
 use crate::backup::summary_texts::format_bytes;
 use crate::daemon_events::wake_gui;
 use crate::i18n::{daemon_unavailable_text, dbus_error_text, tr_text};
+use crate::qt_bridge::ffi::format_count;
 use crate::state_cache::shared_state;
 use crate::time_texts::format_datetime_display;
 use cxx_qt_lib::QString;
@@ -31,32 +32,32 @@ type Setter = fn(Pin<&mut qobject::KesticApp>, QString);
 /// The property through which one kind of preview reports its error to QML.
 struct PreviewSlots {
     error: Setter,
-    error_kind: Setter,
+    error_kind: Option<Setter>,
     /// Cancels a preview of this kind in the daemon.
     cancel: fn(&KesticClient, &str) -> zbus::Result<()>,
 }
 
 const DRY_RUN: PreviewSlots = PreviewSlots {
     error: qobject::KesticApp::set_dry_run_error,
-    error_kind: qobject::KesticApp::set_dry_run_error_kind,
+    error_kind: Some(qobject::KesticApp::set_dry_run_error_kind),
     cancel: |client, pid| client.cancel_backup_dry_run(pid).map(drop),
 };
 
 const RETENTION: PreviewSlots = PreviewSlots {
     error: qobject::KesticApp::set_retention_preview_error,
-    error_kind: qobject::KesticApp::set_retention_preview_error_kind,
+    error_kind: Some(qobject::KesticApp::set_retention_preview_error_kind),
     cancel: |client, pid| client.cancel_retention_preview(pid).map(drop),
 };
 
 const DELETE_SNAPSHOTS: PreviewSlots = PreviewSlots {
     error: qobject::KesticApp::set_delete_preview_error,
-    error_kind: qobject::KesticApp::set_delete_preview_error_kind,
+    error_kind: Some(qobject::KesticApp::set_delete_preview_error_kind),
     cancel: |client, pid| client.cancel_delete_snapshots_preview(pid).map(drop),
 };
 
 const FOREIGN_CLEANUP: PreviewSlots = PreviewSlots {
     error: qobject::KesticApp::set_foreign_cleanup_preview_error,
-    error_kind: qobject::KesticApp::set_foreign_cleanup_preview_error_kind,
+    error_kind: None,
     cancel: |client, pid| client.cancel_foreign_cleanup_preview(pid).map(drop),
 };
 
@@ -64,7 +65,9 @@ impl qobject::KesticApp {
     /// Puts the preview into the error state with `text`.
     fn preview_failed(mut self: Pin<&mut Self>, slots: &PreviewSlots, text: &str) {
         (slots.error)(self.as_mut(), QString::from(text));
-        (slots.error_kind)(self.as_mut(), QString::default());
+        if let Some(set_kind) = slots.error_kind {
+            set_kind(self.as_mut(), QString::default());
+        }
     }
 
     /// Starts a preview with `start`; the request answers with its id, or with an empty text
@@ -142,9 +145,11 @@ impl qobject::KesticApp {
                 if let Some(kind) = status.error_kind {
                     let text = tr_text(&kind.text(status.error_detail.as_deref()));
                     (slots.error)(self.as_mut(), QString::from(&text));
-                    (slots.error_kind)(self.as_mut(), QString::from(kind.as_str()));
-                } else {
-                    (slots.error_kind)(self.as_mut(), QString::default());
+                    if let Some(set_kind) = slots.error_kind {
+                        set_kind(self.as_mut(), QString::from(kind.as_str()));
+                    }
+                } else if let Some(set_kind) = slots.error_kind {
+                    set_kind(self.as_mut(), QString::default());
                 }
                 (true, json_or(&status, "{}"))
             }
@@ -158,9 +163,14 @@ impl qobject::KesticApp {
 }
 
 impl qobject::KesticApp {
-    /// A size as the models show it, for the sizes QML gets as numbers.
-    pub(super) fn format_bytes(&self, bytes: i64) -> QString {
-        QString::from(&format_bytes(u64::try_from(bytes).unwrap_or(0)))
+    /// A size as the models show it, for the sizes QML gets as JS numbers.
+    pub(super) fn format_bytes(&self, bytes: f64) -> QString {
+        QString::from(&format_bytes(clamp_f64_to_u64(bytes)))
+    }
+
+    /// A count with the digit grouping of the locale, for the counts QML gets as JS numbers.
+    pub(super) fn format_count(&self, count: f64) -> QString {
+        QString::from(&format_count_f64(count))
     }
 
     /// The exclude rule for `item_path` as JSON in the request's result (empty after a failure).
@@ -349,7 +359,9 @@ impl qobject::KesticApp {
         E: Clone + Into<KesticDbusError> + Send + 'static,
     {
         (slots.error)(self.as_mut(), QString::from(""));
-        (slots.error_kind)(self.as_mut(), QString::default());
+        if let Some(set_kind) = slots.error_kind {
+            set_kind(self.as_mut(), QString::default());
+        }
         self.request_daemon_with_cancel(
             Lane::Alone,
             call,
@@ -397,39 +409,52 @@ impl qobject::KesticApp {
         })
     }
 
-    pub(super) fn load_foreign_cleanup_inventory(self: Pin<&mut Self>, destination_id: &QString) {
+    pub(super) fn load_foreign_cleanup_inventory(
+        self: Pin<&mut Self>,
+        destination_id: &QString,
+    ) -> i32 {
+        let request_id = super::daemon_call::next_request_id();
         let dest_id = destination_id.to_string();
         let dest_id_for_signal = dest_id.clone();
         self.call_daemon(
             Lane::slow(&format!("foreign-inventory:{dest_id}")),
             move |client| client.get_foreign_cleanup_inventory(&dest_id),
-            move |mut app, res| match res {
-                Ok(Ok(inv)) => {
-                    let json = serde_json::to_string(&inv).unwrap_or_else(|_| "{}".to_string());
-                    app.as_mut().foreign_cleanup_inventory_ready(
-                        QString::from(&dest_id_for_signal),
-                        QString::from(&json),
-                        QString::from(""),
-                    );
+            move |mut app, res| {
+                if super::daemon_call::take_forgotten(request_id) {
+                    return;
                 }
-                Ok(Err(err)) => {
-                    let msg = dbus_error_text(&err);
-                    app.as_mut().foreign_cleanup_inventory_ready(
-                        QString::from(&dest_id_for_signal),
-                        QString::from("{}"),
-                        QString::from(&msg),
-                    );
-                }
-                Err(_err) => {
-                    let msg = daemon_unavailable_text();
-                    app.as_mut().foreign_cleanup_inventory_ready(
-                        QString::from(&dest_id_for_signal),
-                        QString::from("{}"),
-                        QString::from(&msg),
-                    );
+                match res {
+                    Ok(Ok(inv)) => {
+                        let json = serde_json::to_string(&inv).unwrap_or_else(|_| "{}".to_string());
+                        app.as_mut().foreign_cleanup_inventory_ready(
+                            request_id,
+                            QString::from(&dest_id_for_signal),
+                            QString::from(&json),
+                            QString::from(""),
+                        );
+                    }
+                    Ok(Err(err)) => {
+                        let msg = dbus_error_text(&err);
+                        app.as_mut().foreign_cleanup_inventory_ready(
+                            request_id,
+                            QString::from(&dest_id_for_signal),
+                            QString::from("{}"),
+                            QString::from(&msg),
+                        );
+                    }
+                    Err(_err) => {
+                        let msg = daemon_unavailable_text();
+                        app.as_mut().foreign_cleanup_inventory_ready(
+                            request_id,
+                            QString::from(&dest_id_for_signal),
+                            QString::from("{}"),
+                            QString::from(&msg),
+                        );
+                    }
                 }
             },
         );
+        request_id
     }
 
     pub(super) fn start_foreign_cleanup_preview(
@@ -746,4 +771,127 @@ fn delete_preview_status(
         error_kind: status.error_kind,
         error_detail: status.error_detail,
     })
+}
+
+fn clamp_f64_to_u64(value: f64) -> u64 {
+    let trunc = value.trunc();
+    if trunc.is_nan() || trunc <= 0.0 {
+        0
+    } else if !trunc.is_finite() || trunc >= u64::MAX as f64 {
+        u64::MAX
+    } else {
+        format!("{trunc:.0}").parse::<u64>().unwrap_or(u64::MAX)
+    }
+}
+
+fn format_count_f64(count: f64) -> String {
+    let rounded = count.round();
+    let clamped = if rounded.is_nan() || rounded <= 0.0 {
+        0
+    } else if !rounded.is_finite() || rounded >= i64::MAX as f64 {
+        i64::MAX
+    } else {
+        format!("{rounded:.0}").parse::<i64>().unwrap_or(i64::MAX)
+    };
+    format_count(clamped)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{clamp_f64_to_u64, format_count_f64};
+    use crate::backup::summary_texts::format_bytes;
+    use crate::qt_bridge::ffi::format_count;
+
+    const CHILD: &str = "KESTIC_TEST_PREVIEWS_CHILD";
+
+    fn run_child(name: &str, lc_all: &str, lang: &str) {
+        let exe = std::env::current_exe().expect("test binary");
+        let output = std::process::Command::new(exe)
+            .args(["--exact", name, "--nocapture", "--test-threads=1"])
+            .env(CHILD, lc_all)
+            .env("LC_ALL", lc_all)
+            .env("LANG", "en_US.UTF-8")
+            .env("LANGUAGE", lang)
+            .output()
+            .expect("child test");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && stdout.contains("1 passed"),
+            "child with {lc_all}/{lang} failed: {stdout}{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    #[test]
+    fn ac_632_format_count_groups_digits_by_locale() {
+        let Some(locale) = std::env::var_os(CHILD) else {
+            for (lc_all, lang) in [
+                ("en_US.UTF-8", "en"),
+                ("de_DE.UTF-8", "de"),
+                ("de_CH.UTF-8", "de_CH"),
+            ] {
+                run_child(
+                    "backend::previews::tests::ac_632_format_count_groups_digits_by_locale",
+                    lc_all,
+                    lang,
+                );
+            }
+            return;
+        };
+        let locale = locale.to_string_lossy();
+        assert_eq!(format_count_f64(0.0), "0", "(a) zero in {locale}");
+        assert_eq!(
+            format_count_f64(-5.0),
+            "0",
+            "(a) negative clamped in {locale}"
+        );
+        assert_eq!(
+            format_count_f64(f64::NAN),
+            "0",
+            "(a) NaN clamped in {locale}"
+        );
+        assert_eq!(format_count_f64(42.0), "42", "(a) small number in {locale}");
+        assert_eq!(clamp_f64_to_u64(0.0), 0);
+        assert_eq!(clamp_f64_to_u64(-5.0), 0);
+        assert_eq!(clamp_f64_to_u64(f64::NAN), 0);
+        assert_eq!(clamp_f64_to_u64(f64::NEG_INFINITY), 0);
+        assert_eq!(clamp_f64_to_u64(42.9), 42);
+        assert_eq!(clamp_f64_to_u64(1e308), u64::MAX);
+        assert_eq!(clamp_f64_to_u64(u64::MAX as f64), u64::MAX);
+
+        let grouped = format_count_f64(1234.0);
+        match locale.as_ref() {
+            "en_US.UTF-8" => assert_eq!(grouped, "1,234", "(a) EN grouping"),
+            "de_DE.UTF-8" => assert_eq!(grouped, "1.234", "(a) DE grouping"),
+            "de_CH.UTF-8" => assert_eq!(grouped, "1'234", "(a) de_CH grouping"),
+            other => panic!("unexpected locale {other}"),
+        }
+        assert_ne!(grouped, "1234", "(a) >=1000 must be grouped in {locale}");
+        let expected_max_count = format_count(i64::MAX);
+        let expected_max_bytes = format_bytes(u64::MAX);
+        for huge_count in [
+            9_223_372_036_854_775_808.0_f64,
+            u64::MAX as f64,
+            1e308_f64,
+            f64::INFINITY,
+        ] {
+            assert_eq!(
+                format_count_f64(huge_count),
+                expected_max_count,
+                "(a) large/infinite count {huge_count} must saturate to i64::MAX in {locale}"
+            );
+        }
+        assert_eq!(
+            clamp_f64_to_u64(9_223_372_036_854_775_808.0_f64),
+            9_223_372_036_854_775_808,
+            "(a) 2^63 fits in u64 without truncating"
+        );
+        for huge_bytes in [u64::MAX as f64, 1e308_f64, f64::INFINITY] {
+            assert_eq!(
+                format_bytes(clamp_f64_to_u64(huge_bytes)),
+                expected_max_bytes,
+                "(a) large/infinite bytes {huge_bytes} must saturate to u64::MAX in {locale}"
+            );
+        }
+    }
 }

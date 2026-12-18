@@ -289,13 +289,13 @@ Kirigami.ScrollablePage {
                 }
             }
 
-            Kirigami.InlineMessage {
+            LiteralMessage {
                 id: dryRunErrorBanner
                 objectName: "dryRunErrorBanner"
                 Layout.fillWidth: true
                 type: Kirigami.MessageType.Error
                 visible: page.dryRunState === "error"
-                text: page.dryRunError !== "" ? page.dryRunError : i18n("Preview failed.")
+                plainText: page.dryRunError !== "" ? page.dryRunError : i18n("Preview failed.")
                 actions: [
                     Kirigami.Action {
                         objectName: "dryRunHelpAction"
@@ -331,22 +331,27 @@ Kirigami.ScrollablePage {
                     visible: page.dryRunResult !== null
 
                     Controls.Label {
+                        objectName: "dryRunTotalFiles"
                         Kirigami.FormData.label: i18n("Files to back up:")
-                        text: page.dryRunResult ? String(page.dryRunResult.total_files) : "0"
+                        text: page.appBackend.formatCount(page.dryRunResult ? page.dryRunResult.total_files : 0)
+                        textFormat: Text.PlainText
                     }
                     Controls.Label {
                         objectName: "dryRunTotalSize"
                         Kirigami.FormData.label: i18n("Total size:")
                         text: page.appBackend.formatBytes(page.dryRunResult ? page.dryRunResult.total_bytes : 0)
+                        textFormat: Text.PlainText
                     }
                     Controls.Label {
+                        objectName: "dryRunChanges"
                         Kirigami.FormData.label: i18n("Changes:")
                         text: page.dryRunResult
                             ? i18n("%1 new · %2 changed · %3 unchanged",
-                                   page.dryRunResult.files_new,
-                                   page.dryRunResult.files_changed,
-                                   page.dryRunResult.files_unmodified)
+                                   page.appBackend.formatCount(page.dryRunResult.files_new),
+                                   page.appBackend.formatCount(page.dryRunResult.files_changed),
+                                   page.appBackend.formatCount(page.dryRunResult.files_unmodified))
                             : ""
+                        textFormat: Text.PlainText
                     }
                     Controls.Label {
                         Kirigami.FormData.label: i18n("Estimated data added:")
@@ -423,10 +428,12 @@ Kirigami.ScrollablePage {
                 }
 
                 Kirigami.Heading {
+                    objectName: "dryRunFilesHeading"
                     level: 3
                     Layout.topMargin: Kirigami.Units.largeSpacing
                     visible: page.dryRunResult !== null && page.dryRunResult.files && page.dryRunResult.files.length > 0
-                    text: i18n("Files (%1)", page.dryRunResult && page.dryRunResult.files ? page.dryRunResult.files.length : 0)
+                    text: i18n("Files (%1)", page.appBackend.formatCount(page.dryRunResult && page.dryRunResult.files ? page.dryRunResult.files.length : 0))
+                    textFormat: Text.PlainText
                 }
 
                 KeyboardList {
@@ -484,13 +491,13 @@ Kirigami.ScrollablePage {
                 }
             }
 
-            Kirigami.InlineMessage {
+            LiteralMessage {
                 id: retentionPreviewErrorBanner
                 objectName: "retentionPreviewErrorBanner"
                 Layout.fillWidth: true
                 type: Kirigami.MessageType.Error
                 visible: page.retentionPreviewState === "error"
-                text: page.retentionPreviewError !== "" ? page.retentionPreviewError : i18n("Preview failed.")
+                plainText: page.retentionPreviewError !== "" ? page.retentionPreviewError : i18n("Preview failed.")
                 actions: [
                     Kirigami.Action {
                         objectName: "retentionPreviewHelpAction"
@@ -509,7 +516,7 @@ Kirigami.ScrollablePage {
                 text: i18n("Preview cancelled")
             }
 
-            Kirigami.InlineMessage {
+            LiteralMessage {
                 id: retentionPreviewSummaryBanner
                 objectName: "retentionPreviewSummaryBanner"
                 Layout.fillWidth: true
@@ -517,7 +524,7 @@ Kirigami.ScrollablePage {
                 type: page.retentionPreviewData && page.retentionPreviewData.remove_count > 0
                     ? Kirigami.MessageType.Warning
                     : Kirigami.MessageType.Information
-                text: page.retentionPreviewData ? page.retentionPreviewData.summary : ""
+                plainText: page.retentionPreviewData ? page.retentionPreviewData.summary : ""
             }
 
             // The same timeline as on the retention page, from the destination's snapshots:

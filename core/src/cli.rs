@@ -56,9 +56,32 @@ impl CliCall {
             Self::SecretGet => "Print a stored secret for a destination",
         }
     }
+
+    /// One-line standard German description for `de/man1/kestic.1`.
+    pub fn description_de(self) -> &'static str {
+        match self {
+            Self::Window => "Fenster öffnen",
+            Self::Daemon => "Hintergrunddienst starten",
+            Self::DaemonAutostart => {
+                "Hintergrunddienst bei der Anmeldung starten, falls konfiguriert"
+            }
+            Self::Version => "Version anzeigen",
+            Self::Help => "Diese Hilfe anzeigen",
+            Self::SecretGet => "Gespeichertes Geheimnis für ein Ziel ausgeben",
+        }
+    }
 }
 
-/// Exit codes documented in `kestic(1)`.
+/// Supported languages for the generated `kestic(1)` man page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ManLanguage {
+    /// English man page.
+    En,
+    /// Standard German man page.
+    De,
+}
+
+/// Exit codes documented in English `kestic(1)`.
 pub const EXIT_CODES: &[(u8, &str)] = &[
     (0, "Success, or the requested secret was printed."),
     (
@@ -68,44 +91,147 @@ pub const EXIT_CODES: &[(u8, &str)] = &[
     (2, "Unknown option, unknown command, or invalid arguments."),
 ];
 
-/// Renders the English roff man page `kestic(1)` from [`CliCall::ALL`] and [`EXIT_CODES`].
-pub fn render_man_page(version: &str) -> String {
+/// Exit codes documented in German `kestic(1)` (standard German with `ß`).
+pub const EXIT_CODES_DE: &[(u8, &str)] = &[
+    (
+        0,
+        "Erfolg, oder das angeforderte Geheimnis wurde ausgegeben.",
+    ),
+    (
+        1,
+        "Der Aufruf ist fehlgeschlagen, oder unter dieser Ziel-ID und diesem Namen ist kein Geheimnis gespeichert.",
+    ),
+    (
+        2,
+        "Unbekannte Option, unbekannter Befehl oder ungültige Argumente.",
+    ),
+];
+
+struct ManLabels {
+    manual: &'static str,
+    name_heading: &'static str,
+    name_line: &'static str,
+    synopsis_heading: &'static str,
+    description_heading: &'static str,
+    description_line: &'static str,
+    commands_heading: &'static str,
+    secret_heading: &'static str,
+    secret_intro: &'static str,
+    secret_env: &'static str,
+    dest_id_arg: &'static str,
+    dest_id_desc: &'static str,
+    name_arg: &'static str,
+    name_desc: &'static str,
+    exit_heading: &'static str,
+    see_also_heading: &'static str,
+    a11y_line: &'static str,
+    exit_codes: &'static [(u8, &'static str)],
+}
+
+const MAN_LABELS_EN: ManLabels = ManLabels {
+    manual: "User Commands",
+    name_heading: "NAME",
+    name_line: "kestic \\- native KDE Plasma backup manager powered by restic",
+    synopsis_heading: "SYNOPSIS",
+    description_heading: "DESCRIPTION",
+    description_line: "Kestic is a native KDE Plasma desktop application for restic backups.",
+    commands_heading: "COMMANDS",
+    secret_heading: "SECRET RETRIEVAL",
+    secret_intro: "\\fBkestic secret get <destination-id> [<name>]\\fR prints a secret stored for a destination without a trailing newline.",
+    secret_env: "restic reads the repository password via RESTIC_PASSWORD_COMMAND.",
+    dest_id_arg: "<destination-id>",
+    dest_id_desc: "Identifier of the backup destination.",
+    name_arg: "<name>",
+    name_desc: "Secret name: repo (default), rest, s3_access_key, s3_secret_key, or env_<VARIABLE>.",
+    exit_heading: "EXIT STATUS",
+    see_also_heading: "SEE ALSO",
+    a11y_line: "Accessibility statement: https://github.com/Swissbite/kestic/blob/main/ACCESSIBILITY.md",
+    exit_codes: EXIT_CODES,
+};
+
+const MAN_LABELS_DE: ManLabels = ManLabels {
+    manual: "Benutzerbefehle",
+    name_heading: "BEZEICHNUNG",
+    name_line: "kestic \\- native Backup-Verwaltung für KDE Plasma mit restic",
+    synopsis_heading: "ÜBERSICHT",
+    description_heading: "BESCHREIBUNG",
+    description_line: "Kestic ist eine native KDE-Plasma-Desktop-Anwendung für restic-Backups.",
+    commands_heading: "BEFEHLE",
+    secret_heading: "GEHEIMNISABRUF",
+    secret_intro: "\\fBkestic secret get <destination-id> [<name>]\\fR gibt ein für ein Ziel gespeichertes Geheimnis ohne abschließenden Zeilenumbruch aus.",
+    secret_env: "restic liest das Backup-Passwort über RESTIC_PASSWORD_COMMAND.",
+    dest_id_arg: "<destination-id>",
+    dest_id_desc: "Kennung des Backup-Ziels.",
+    name_arg: "<name>",
+    name_desc: "Name des Geheimnisses: repo (Standard), rest, s3_access_key, s3_secret_key oder env_<VARIABLE>.",
+    exit_heading: "EXIT-STATUS",
+    see_also_heading: "SIEHE AUCH",
+    a11y_line: "Erklärung zur Barrierefreiheit: https://github.com/Swissbite/kestic/blob/main/ACCESSIBILITY.md",
+    exit_codes: EXIT_CODES_DE,
+};
+
+/// Renders the roff man page `kestic(1)` for `lang`.
+pub fn render_man_page_for(version: &str, lang: ManLanguage) -> String {
+    let labels = match lang {
+        ManLanguage::En => &MAN_LABELS_EN,
+        ManLanguage::De => &MAN_LABELS_DE,
+    };
     let mut out = String::new();
     out.push_str(&format!(
-        ".TH KESTIC 1 \"\" \"kestic {version}\" \"User Commands\"\n"
+        ".TH KESTIC 1 \"\" \"kestic {version}\" \"{}\"\n",
+        labels.manual
     ));
-    out.push_str(".SH NAME\n");
-    out.push_str("kestic \\- native KDE Plasma backup manager powered by restic\n");
-    out.push_str(".SH SYNOPSIS\n");
+    out.push_str(&format!(
+        ".SH {}\n{}\n",
+        labels.name_heading, labels.name_line
+    ));
+    out.push_str(&format!(".SH {}\n", labels.synopsis_heading));
     for call in CliCall::ALL {
         out.push_str(&format!(".B {}\n.br\n", call.command_line()));
     }
-    out.push_str(".SH DESCRIPTION\n");
-    out.push_str("Kestic is a native KDE Plasma desktop application for restic backups.\n");
-    out.push_str(".SH COMMANDS\n");
+    out.push_str(&format!(
+        ".SH {}\n{}\n",
+        labels.description_heading, labels.description_line
+    ));
+    out.push_str(&format!(".SH {}\n", labels.commands_heading));
     for call in CliCall::ALL {
-        out.push_str(&format!(
-            ".TP\n.B {}\n{}\n",
-            call.command_line(),
-            call.description_en()
-        ));
+        let desc = match lang {
+            ManLanguage::En => call.description_en(),
+            ManLanguage::De => call.description_de(),
+        };
+        out.push_str(&format!(".TP\n.B {}\n{desc}\n", call.command_line()));
     }
-    out.push_str(".SH SECRET RETRIEVAL\n");
-    out.push_str(
-        "\\fBkestic secret get <destination-id> [<name>]\\fR prints a secret stored for a destination without a trailing newline.\n",
-    );
-    out.push_str("restic reads the repository password via RESTIC_PASSWORD_COMMAND.\n");
-    out.push_str(".TP\n.B <destination-id>\nIdentifier of the backup destination.\n");
-    out.push_str(".TP\n.B <name>\nSecret name: repo (default), rest, s3_access_key, s3_secret_key, or env_<VARIABLE>.\n");
-    out.push_str(".SH EXIT STATUS\n");
-    for (code, desc) in EXIT_CODES {
+    out.push_str(&format!(
+        ".SH {}\n{}\n{}\n",
+        labels.secret_heading, labels.secret_intro, labels.secret_env
+    ));
+    out.push_str(&format!(
+        ".TP\n.B {}\n{}\n",
+        labels.dest_id_arg, labels.dest_id_desc
+    ));
+    out.push_str(&format!(
+        ".TP\n.B {}\n{}\n",
+        labels.name_arg, labels.name_desc
+    ));
+    out.push_str(&format!(".SH {}\n", labels.exit_heading));
+    for (code, desc) in labels.exit_codes {
         out.push_str(&format!(".TP\n.B {code}\n{desc}\n"));
     }
-    out.push_str(".SH SEE ALSO\n");
-    out.push_str(
-        "Accessibility statement: https://github.com/Swissbite/kestic/blob/main/ACCESSIBILITY.md\n",
-    );
+    out.push_str(&format!(
+        ".SH {}\n{}\n",
+        labels.see_also_heading, labels.a11y_line
+    ));
     out
+}
+
+/// Renders the German roff man page `kestic(1)` from [`CliCall::ALL`] and [`EXIT_CODES_DE`].
+pub fn render_man_page_de(version: &str) -> String {
+    render_man_page_for(version, ManLanguage::De)
+}
+
+/// Renders the English roff man page `kestic(1)` from [`CliCall::ALL`] and [`EXIT_CODES`].
+pub fn render_man_page(version: &str) -> String {
+    render_man_page_for(version, ManLanguage::En)
 }
 
 /// A call that a user types; the internal calls (`kestic secret get`, the options the daemon

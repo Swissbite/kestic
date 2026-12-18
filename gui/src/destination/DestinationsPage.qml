@@ -80,6 +80,7 @@ Kirigami.ScrollablePage {
             required property int backupCount
             required property string statusText
             required property string statusIcon
+            required property string statusColorKind
             required property bool hasProblem
 
             width: ListView.view.width
@@ -114,11 +115,12 @@ Kirigami.ScrollablePage {
 
                 ColumnLayout {
                     Layout.fillWidth: true
-                    spacing: 2
+                    spacing: Kirigami.Units.smallSpacing / 2
 
                     Kirigami.Heading {
                         level: 4
                         text: row.name
+                        textFormat: Text.PlainText
                         color: row.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                         elide: Text.ElideRight
                         Layout.fillWidth: true
@@ -126,6 +128,7 @@ Kirigami.ScrollablePage {
 
                     Controls.Label {
                         text: i18np("%2 · %1 backup", "%2 · %1 backups", row.backupCount, row.statusText)
+                        textFormat: Text.PlainText
                         color: row.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                         opacity: row.shownSelected ? 1.0 : 0.8
                         elide: Text.ElideRight
@@ -137,7 +140,7 @@ Kirigami.ScrollablePage {
                     source: row.hasProblem ? "emblem-important-symbolic" : row.statusIcon
                     color: row.shownSelected
                         ? Kirigami.Theme.highlightedTextColor
-                        : (row.hasProblem ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.textColor)
+                        : rootWindow.iconColorFor(row.hasProblem ? "negative" : row.statusColorKind, page.Kirigami.Theme)
                     selected: row.shownSelected
                     Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
                     Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium

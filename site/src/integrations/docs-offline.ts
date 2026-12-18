@@ -1,15 +1,23 @@
 // SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Flattens Astro's `dist-offline/docs/*` output into `dist-offline/` and validates that the
+// Flattens Astro's `dist-offline/docs/*`, `dist-offline/de/docs/*`, and `dist-offline/de-ch/docs/*`
+// output into `dist-offline/`, `dist-offline/de/`, and `dist-offline/de-ch/` and validates that the
 // resulting offline handbook is 100% self-contained for `file://` browsing.
 
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AstroIntegration } from "astro";
+import {
+  assertSwissOrthography,
+  extractUiTextAttributes,
+  extractVisibleProse,
+} from "../i18n/de-ch.ts";
+import { scanHtml, stripScriptsAndStyles } from "../i18n/html-scan.ts";
+import { verifyThemeToggleAndViewTransition } from "./site-i18n-verify.ts";
 
-export const REQUIRED_OFFLINE_PAGES: readonly string[] = [
+const BASE_REQUIRED_OFFLINE_PAGES: readonly string[] = [
   "index.html",
   "explanation/concepts/index.html",
   "guides/first-backup/index.html",
@@ -25,6 +33,12 @@ export const REQUIRED_OFFLINE_PAGES: readonly string[] = [
   "faq/index.html",
 ];
 
+export const REQUIRED_OFFLINE_PAGES: readonly string[] = [
+  ...BASE_REQUIRED_OFFLINE_PAGES,
+  ...BASE_REQUIRED_OFFLINE_PAGES.map((page) => `de/${page}`),
+  ...BASE_REQUIRED_OFFLINE_PAGES.map((page) => `de-ch/${page}`),
+];
+
 function collectFiles(root: string, dir: string, out: string[]): void {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
@@ -34,87 +48,6 @@ function collectFiles(root: string, dir: string, out: string[]): void {
       out.push(path.relative(root, full).replaceAll(path.sep, "/"));
     }
   }
-}
-
-function findTagEnd(html: string, from: number): number {
-  let quote = "";
-  for (let i = from; i < html.length; i += 1) {
-    const ch = html[i] ?? "";
-    if (quote !== "") {
-      if (ch === quote) {
-        quote = "";
-      }
-    } else if (ch === '"' || ch === "'") {
-      quote = ch;
-    } else if (ch === ">") {
-      return i;
-    }
-  }
-  return -1;
-}
-
-function isTagNameBoundary(ch: string | undefined): boolean {
-  return ch === undefined || ch === ">" || ch === "/" || /\s/.test(ch);
-}
-
-function findClosingTagEnd(
-  html: string,
-  lowerHtml: string,
-  from: number,
-  tagName: string,
-): number {
-  const needle = `</${tagName}`;
-  let idx = lowerHtml.indexOf(needle, from);
-  while (idx !== -1) {
-    const afterName = html[idx + needle.length];
-    if (isTagNameBoundary(afterName)) {
-      const closeGt = findTagEnd(html, idx + needle.length);
-      return closeGt === -1 ? html.length : closeGt + 1;
-    }
-    idx = lowerHtml.indexOf(needle, idx + 2);
-  }
-  return html.length;
-}
-
-function stripScriptsAndStyles(html: string): string {
-  // Lowercase ASCII only so UTF-16 offsets stay 1:1 with `html` (e.g. U+0130 `İ` expands under `.toLowerCase()`).
-  const lowerHtml = html.replace(/[A-Z]/g, (ch) => ch.toLowerCase());
-  let out = "";
-  let cursor = 0;
-  while (cursor < html.length) {
-    const nextScript = lowerHtml.indexOf("<script", cursor);
-    const nextStyle = lowerHtml.indexOf("<style", cursor);
-    let matchIdx = -1;
-    let tagName = "";
-    if (nextScript !== -1 && (nextStyle === -1 || nextScript < nextStyle)) {
-      matchIdx = nextScript;
-      tagName = "script";
-    } else if (nextStyle !== -1) {
-      matchIdx = nextStyle;
-      tagName = "style";
-    }
-    if (matchIdx === -1) {
-      out += html.slice(cursor);
-      break;
-    }
-    const boundaryCh = html[matchIdx + 1 + tagName.length];
-    if (!isTagNameBoundary(boundaryCh)) {
-      out += html.slice(cursor, matchIdx + 1);
-      cursor = matchIdx + 1;
-      continue;
-    }
-    out += html.slice(cursor, matchIdx);
-    const openEnd = findTagEnd(html, matchIdx + 1 + tagName.length);
-    if (openEnd === -1) {
-      break;
-    }
-    if (html[openEnd - 1] === "/") {
-      cursor = openEnd + 1;
-      continue;
-    }
-    cursor = findClosingTagEnd(html, lowerHtml, openEnd + 1, tagName);
-  }
-  return out;
 }
 
 function extractIds(htmlWithoutScripts: string, relPath: string): Set<string> {
@@ -139,6 +72,25 @@ function extractIds(htmlWithoutScripts: string, relPath: string): Set<string> {
   return ids;
 }
 
+function extractH2Ids(strippedHtml: string): Set<string> {
+  const ids = new Set<string>();
+  const idAttrRe = /(?:^|\s)id\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i;
+  scanHtml(strippedHtml, {
+    rawInlineTags: new Set(["code", "pre"]),
+    onTag: (rawTag, tagName, isClosing, inRawInline) => {
+      if (inRawInline || isClosing || tagName !== "h2") {
+        return;
+      }
+      const match = rawTag.match(idAttrRe);
+      const id = match?.[1] ?? match?.[2] ?? match?.[3] ?? "";
+      if (id !== "") {
+        ids.add(id);
+      }
+    },
+  });
+  return ids;
+}
+
 function assertNoForbiddenMarkup(rawHtml: string, relPath: string): void {
   if (/<script\b[^>]*\btype\s*=\s*["']?module\b/i.test(rawHtml)) {
     throw new Error(`${relPath}: <script type="module"> is forbidden in offline HTML`);
@@ -153,11 +105,15 @@ function assertNoForbiddenMarkup(rawHtml: string, relPath: string): void {
     throw new Error(`${relPath}: root-relative /_astro/ path is forbidden in offline HTML`);
   }
 
+  const stripped = stripScriptsAndStyles(rawHtml);
   const rootRelAttrRe =
     /\b(?:href|src|action|data-light-src|data-dark-src)\s*=\s*(?:"(\/[^"]*)"|'(\/[^']*)'|(\/[^\s"'=<>`]+))/gi;
-  for (const match of stripScriptsAndStyles(rawHtml).matchAll(rootRelAttrRe)) {
+  for (const match of stripped.matchAll(rootRelAttrRe)) {
     const val = match[1] ?? match[2] ?? match[3] ?? "";
     throw new Error(`${relPath}: root-relative URL '${val}' is forbidden in offline HTML`);
+  }
+  if (/\bdata-lang-choice\s*=/i.test(stripped)) {
+    throw new Error(`${relPath}: data-lang-choice attribute is forbidden in offline HTML`);
   }
 
   const rootRelCssUrlRe = /url\(\s*["']?(\/[^)"']+)["']?\s*\)/gi;
@@ -165,6 +121,54 @@ function assertNoForbiddenMarkup(rawHtml: string, relPath: string): void {
     const val = match[1] ?? "";
     throw new Error(`${relPath}: root-relative CSS url('${val}') is forbidden in offline HTML`);
   }
+
+  assertNoBrokenEmphasis(rawHtml, relPath);
+}
+
+function assertNoBrokenEmphasis(rawHtml: string, relPath: string): void {
+  let emDepth = 0;
+  let lastTextEndedWithStar = false;
+  let checkLeadingStarAfterEmClose = false;
+  scanHtml(rawHtml, {
+    rawInlineTags: new Set(["code", "pre"]),
+    onText(chunk, inRawInline) {
+      if (inRawInline) {
+        lastTextEndedWithStar = false;
+        checkLeadingStarAfterEmClose = false;
+        return;
+      }
+      if (chunk.includes("**")) {
+        throw new Error(`${relPath}: broken emphasis marker '**' in prose`);
+      }
+      if (checkLeadingStarAfterEmClose && chunk.startsWith("*")) {
+        throw new Error(`${relPath}: broken emphasis marker '*' after </em>`);
+      }
+      checkLeadingStarAfterEmClose = false;
+      lastTextEndedWithStar = chunk.endsWith("*");
+    },
+    onTag(_rawTag, tagName, isClosing, inRawInline) {
+      if (inRawInline) {
+        return;
+      }
+      if (tagName === "em") {
+        if (!isClosing) {
+          if (lastTextEndedWithStar) {
+            throw new Error(`${relPath}: broken emphasis marker '*' before <em>`);
+          }
+          emDepth += 1;
+          if (emDepth > 1) {
+            throw new Error(`${relPath}: nested <em> tag indicates broken Markdown emphasis`);
+          }
+        } else {
+          emDepth = Math.max(0, emDepth - 1);
+          checkLeadingStarAfterEmClose = true;
+        }
+      } else {
+        checkLeadingStarAfterEmClose = false;
+      }
+      lastTextEndedWithStar = false;
+    },
+  });
 }
 
 function verifyLinksInFile(
@@ -246,19 +250,58 @@ export function verifyOfflineHtmlDir(outDirInput: string): void {
     }
   }
 
+  const rawByPage = new Map<string, string>();
   const strippedByPage = new Map<string, string>();
   const pageIds = new Map<string, Set<string>>();
+  const h2IdsByPage = new Map<string, Set<string>>();
 
   for (const rel of allFiles) {
     const rawHtml = fs.readFileSync(path.join(outDir, rel), "utf8");
+    const expectedLang = rel.startsWith("de-ch/")
+      ? "de-CH"
+      : rel.startsWith("de/")
+        ? "de"
+        : "en";
+    if (!new RegExp(`<html\\b[^>]*\\blang="${expectedLang}"(?=[\\s>])`).test(rawHtml)) {
+      throw new Error(`${rel}: offline HTML must declare <html lang="${expectedLang}">`);
+    }
     assertNoForbiddenMarkup(rawHtml, rel);
+    rawByPage.set(rel, rawHtml);
     const stripped = stripScriptsAndStyles(rawHtml);
     strippedByPage.set(rel, stripped);
     pageIds.set(rel, extractIds(stripped, rel));
+    h2IdsByPage.set(rel, extractH2Ids(stripped));
+    if (rel.startsWith("de-ch/")) {
+      assertSwissOrthography(extractVisibleProse(rawHtml), `${rel} prose`);
+      assertSwissOrthography(extractUiTextAttributes(rawHtml).join("\n"), `${rel} attributes`);
+    }
   }
 
   for (const [rel, stripped] of strippedByPage) {
     verifyLinksInFile(rel, stripped, outDir, pageIds);
+  }
+
+  for (const rel of allFiles) {
+    if (!rel.startsWith("de-ch/")) {
+      continue;
+    }
+    const deRel = `de/${rel.slice("de-ch/".length)}`;
+    const deH2 = h2IdsByPage.get(deRel) ?? new Set<string>();
+    const deChH2 = h2IdsByPage.get(rel) ?? new Set<string>();
+    for (const id of deH2) {
+      if (!deChH2.has(id)) {
+        throw new Error(`${rel}: missing <h2 id="${id}"> anchor present in ${deRel}`);
+      }
+    }
+    for (const id of deChH2) {
+      if (!deH2.has(id)) {
+        throw new Error(`${rel}: unexpected <h2 id="${id}"> anchor absent in ${deRel}`);
+      }
+    }
+  }
+
+  for (const [rel, rawHtml] of rawByPage) {
+    verifyThemeToggleAndViewTransition(rawHtml, rel);
   }
 }
 
@@ -294,14 +337,24 @@ export default function docsOffline(): AstroIntegration {
       "astro:build:done": ({ dir, logger }) => {
         const outDir = path.resolve(fileURLToPath(dir));
         const docsDir = path.join(outDir, "docs");
+        const deDocsDir = path.join(outDir, "de", "docs");
+        const deChDocsDir = path.join(outDir, "de-ch", "docs");
         if (!fs.existsSync(docsDir)) {
-          throw new Error(`Offline build did not emit handbook pages under ${docsDir}`);
+          throw new Error(`Offline build did not emit English handbook pages under ${docsDir}`);
+        }
+        if (!fs.existsSync(deDocsDir)) {
+          throw new Error(`Offline build did not emit German handbook pages under ${deDocsDir}`);
+        }
+        if (!fs.existsSync(deChDocsDir)) {
+          throw new Error(`Offline build did not emit Swiss German handbook pages under ${deChDocsDir}`);
         }
         const stagingName = `.__docs_tmp_${process.pid}`;
         const staging = path.join(outDir, stagingName);
         fs.rmSync(staging, { recursive: true, force: true });
         try {
           fs.renameSync(docsDir, staging);
+          fs.renameSync(deDocsDir, path.join(staging, "de"));
+          fs.renameSync(deChDocsDir, path.join(staging, "de-ch"));
           for (const entry of fs.readdirSync(outDir)) {
             if (entry !== stagingName) {
               fs.rmSync(path.join(outDir, entry), { recursive: true, force: true });

@@ -169,11 +169,8 @@ fn ac_m5_02_03_04_destination_wizard_types_and_forms() {
             );
             fs::remove_file(programs.join("rclone")).expect("remove rclone again");
             let program_dir = programs.to_str().expect("utf-8 path");
-            for (lang, dark, persistent) in [
-                ("en", false, true),
-                ("de", false, false),
-                ("en", true, true),
-            ] {
+            // AC-M9-217-2 (b): renders wide EN + DE light & dark destination-types screenshots (`1180x740`).
+            for (lang, dark) in [("en", false), ("de", false), ("en", true), ("de", true)] {
                 let cfg_dir = IsolatedEnv::adopt(root).cfg;
                 set_dark_theme(&cfg_dir, dark);
                 let shot = if dark {
@@ -181,35 +178,21 @@ fn ac_m5_02_03_04_destination_wizard_types_and_forms() {
                 } else {
                     "destination-types-check-again"
                 };
+                let artifact = smoke_artifact(shot, "wide", lang);
                 let mut env = vec![("KESTIC_SMOKE_PROGRAM_DIR", program_dir)];
                 if dark {
                     env.push(DARK_ICON_THEME_ENV);
                 }
-                if persistent {
-                    run_m5_gui_smoke(
-                        root,
-                        "m5-destination-types-check-again",
-                        "wide",
-                        lang,
-                        &smoke_artifact(shot, "wide", lang),
-                        &env,
-                    );
-                } else {
-                    run_m5_gui_smoke_ephemeral(
-                        root,
-                        "m5-destination-types-check-again",
-                        "wide",
-                        lang,
-                        &env,
-                    );
-                }
+                run_m5_gui_smoke(
+                    root,
+                    "m5-destination-types-check-again",
+                    "wide",
+                    lang,
+                    &artifact,
+                    &env,
+                );
                 set_dark_theme(&cfg_dir, false);
-                if dark {
-                    assert_smoke_png(
-                        "target/smoke-artifacts/m5-destination-types-check-again-dark-wide-en.png",
-                        (1180, 740),
-                    );
-                }
+                assert_smoke_png(&artifact, (1180, 740));
                 fs::remove_file(programs.join("rclone")).expect("the scenario wrote rclone");
             }
 

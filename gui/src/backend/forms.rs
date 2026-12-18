@@ -9,7 +9,9 @@ use crate::backup::dto_builders::json_or;
 use crate::backup::retention_timeline_view::{
     PreviewSnapshotInput, TimelineSource, preview_result_of, timeline_view,
 };
+use crate::backup::summary_texts::format_bytes;
 use crate::i18n::{i18n, tr};
+use crate::qt_bridge::ffi::format_count;
 use crate::time_texts::{cached_daemon_now, cached_today_iso_date};
 use cxx_qt_lib::QString;
 use kestic_core::exclude_form::{ExcludeForm, apply_lint_fix};
@@ -316,12 +318,15 @@ fn prune_preview_text(summary: Option<PrunePreviewSummary>) -> String {
     };
     let mut parts = Vec::new();
     if let Some(n) = summary.delete_packs {
-        parts.push(i18n("Data blocks to remove: %1").subs(&[&n.to_string()]));
+        let count = format_count(i64::try_from(n).unwrap_or(i64::MAX));
+        parts.push(i18n("Data blocks to remove: %1").subs(&[&count]));
     }
     if let Some(n) = summary.keep_packs {
-        parts.push(i18n("Data blocks to keep: %1").subs(&[&n.to_string()]));
+        let count = format_count(i64::try_from(n).unwrap_or(i64::MAX));
+        parts.push(i18n("Data blocks to keep: %1").subs(&[&count]));
     }
-    if let Some(size) = summary.freed_size() {
+    if let Some(bytes) = summary.freed_bytes() {
+        let size = format_bytes(bytes);
         parts.push(i18n("Space to free: %1").subs(&[&size]));
     }
     if parts.is_empty() {
@@ -354,5 +359,174 @@ mod tests {
             r#"{"keep_hourly":"unlimited"}"#,
             r#"{"kind":"every_n_hours","interval_hours":1}"#
         ));
+    }
+
+    const CHILD: &str = "KESTIC_TEST_FORMS_CHILD";
+
+    fn run_child(name: &str, lc_all: Option<&str>, lang: &str) {
+        let dev_locale_dir = std::path::PathBuf::from(env!("KESTIC_DEV_LOCALE_DIR"));
+        let data_root = dev_locale_dir
+            .parent()
+            .expect("KESTIC_DEV_LOCALE_DIR has parent data root");
+        let exe = std::env::current_exe().expect("test binary");
+        let child_tag = lc_all.map_or_else(|| format!("ki18n:{lang}"), str::to_owned);
+        let mut cmd = std::process::Command::new(exe);
+        cmd.args(["--exact", name, "--nocapture", "--test-threads=1"])
+            .env(CHILD, &child_tag)
+            .env("XDG_DATA_DIRS", data_root)
+            .env("LANG", "en_US.UTF-8")
+            .env("LANGUAGE", lang)
+            .env_remove("LC_ALL")
+            .env_remove("LC_MESSAGES");
+        if let Some(lc) = lc_all {
+            cmd.env("LC_ALL", lc);
+        }
+        let output = cmd.output().expect("child test");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && stdout.contains("1 passed"),
+            "child with {child_tag}/{lang} failed: {stdout}{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    #[test]
+    fn ac_632_prune_preview_formats_size_and_counts_by_locale() {
+        let Some(locale) = std::env::var_os(CHILD) else {
+            for (lc_all, lang) in [
+                (Some("en_US.UTF-8"), "en"),
+                (Some("de_DE.UTF-8"), "de"),
+                (Some("de_CH.UTF-8"), "de_CH"),
+                (None, "de"),
+                (None, "de_CH"),
+            ] {
+                run_child(
+                    "backend::forms::tests::ac_632_prune_preview_formats_size_and_counts_by_locale",
+                    lc_all,
+                    lang,
+                );
+            }
+            return;
+        };
+        let locale = locale.to_string_lossy();
+        let _qt_core_app = cxx_qt_lib::QCoreApplication::new();
+        cxx_kde_frameworks::ki18n::KLocalizedString::set_application_domain(
+            &cxx_qt_lib::QByteArray::from("kestic"),
+        );
+        let summary: kestic_core::maintenance::PrunePreviewSummary = serde_json::from_str(
+            r#"{"delete_packs":1234,"keep_packs":5678,"freed_summary":"to delete: 1234 packs (1.3 MiB)","transparent_command":""}"#,
+        )
+        .expect("valid summary");
+        let text = super::prune_preview_text(Some(summary));
+        assert!(
+            !text.contains("MiB"),
+            "(b) must not show raw restic MiB in {locale}: {text}"
+        );
+        match locale.as_ref() {
+            "en_US.UTF-8" => {
+                assert_eq!(
+                    text,
+                    "Data blocks to remove: 1,234\nData blocks to keep: 5,678\nSpace to free: 1.4 MB",
+                    "(b) EN preview text"
+                );
+            }
+            "de_DE.UTF-8" => {
+                assert!(text.contains("1.234"), "(b) DE delete_packs: {text}");
+                assert!(text.contains("5.678"), "(b) DE keep_packs: {text}");
+                assert!(text.contains("1,4 MB"), "(b) DE freed size: {text}");
+            }
+            "de_CH.UTF-8" => {
+                assert!(text.contains("1'234"), "(b) de_CH delete_packs: {text}");
+                assert!(text.contains("5'678"), "(b) de_CH keep_packs: {text}");
+                assert!(text.contains("1.4 MB"), "(b) de_CH freed size: {text}");
+            }
+            "ki18n:de" => {
+                assert!(
+                    text.contains("Zu entfernende Datenblöcke:")
+                        && text.contains("Zu behaltende Datenblöcke:")
+                        && text.contains("Frei werdender Speicher:"),
+                    "(b) KI18n German labels: {text}"
+                );
+            }
+            "ki18n:de_CH" => {
+                assert!(
+                    text.contains("Zu entfernende Datenblöcke:")
+                        && text.contains("Zu behaltende Datenblöcke:")
+                        && text.contains("Frei werdender Speicher:")
+                        && !text.contains('ß'),
+                    "(b) KI18n Swiss German labels: {text}"
+                );
+            }
+            other => panic!("unexpected locale {other}"),
+        }
+
+        let small: kestic_core::maintenance::PrunePreviewSummary = serde_json::from_str(
+            r#"{"delete_packs":42,"keep_packs":null,"freed_summary":"to delete: 42 packs (512 B)","transparent_command":""}"#,
+        )
+        .expect("small summary");
+        let small_text = super::prune_preview_text(Some(small));
+        assert!(
+            small_text.contains("42") && small_text.contains("512 B"),
+            "(b) small count and bytes: {small_text}"
+        );
+
+        let zero: kestic_core::maintenance::PrunePreviewSummary = serde_json::from_str(
+            r#"{"delete_packs":0,"keep_packs":null,"freed_summary":"to delete: 0 blobs / 0 B","transparent_command":""}"#,
+        )
+        .expect("zero summary");
+        let zero_text = super::prune_preview_text(Some(zero));
+        assert!(
+            zero_text.contains("0\n") && zero_text.contains("0 B"),
+            "(b) zero count and bytes: {zero_text}"
+        );
+
+        let empty_text = super::prune_preview_text(Some(
+            kestic_core::maintenance::PrunePreviewSummary::default(),
+        ));
+        assert!(
+            !empty_text.is_empty(),
+            "(b) empty summary text must be non-empty in {locale}"
+        );
+        if locale == "en_US.UTF-8" {
+            assert_eq!(empty_text, "The preview reported no data to remove.");
+        } else if locale == "ki18n:de" || locale == "ki18n:de_CH" {
+            assert!(
+                empty_text != "The preview reported no data to remove."
+                    && (locale != "ki18n:de_CH" || !empty_text.contains('ß')),
+                "(b) empty summary must be localized in {locale}: {empty_text}"
+            );
+        }
+
+        let failed_text = super::prune_preview_text(None);
+        assert!(
+            !failed_text.is_empty(),
+            "(b) None summary text must be non-empty in {locale}"
+        );
+        if locale == "en_US.UTF-8" {
+            assert_eq!(
+                failed_text,
+                "The preview could not read the repository. It may be unreachable or locked."
+            );
+        } else if locale == "ki18n:de" || locale == "ki18n:de_CH" {
+            assert!(
+                failed_text
+                    != "The preview could not read the repository. It may be unreachable or locked."
+                    && (locale != "ki18n:de_CH" || !failed_text.contains('ß')),
+                "(b) None summary must be localized in {locale}: {failed_text}"
+            );
+        }
+
+        let overflow: kestic_core::maintenance::PrunePreviewSummary = serde_json::from_str(
+            r#"{"delete_packs":4,"keep_packs":null,"freed_summary":"to delete: 4 blobs / 99999999999999999999999 TiB","transparent_command":""}"#,
+        )
+        .expect("overflow summary");
+        let overflow_text = super::prune_preview_text(Some(overflow));
+        assert!(
+            overflow_text.contains(": 4")
+                && !overflow_text.contains("TiB")
+                && !overflow_text.contains("Space to free")
+                && !overflow_text.contains("Frei werdender Speicher"),
+            "(b) overflowing unreadable size must keep delete count and omit space line: {overflow_text}"
+        );
     }
 }

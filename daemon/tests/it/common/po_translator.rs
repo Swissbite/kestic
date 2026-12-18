@@ -25,8 +25,8 @@ impl DaemonTranslator for PoTranslator {
     }
 }
 
-/// Makes the daemon of this test process speak `lang`: German from `po/de/kestic.po`, any
-/// other language English (the msgids).
+/// Makes the daemon of this test process speak `lang`: standard German from `po/de/kestic.po`,
+/// or English (the msgids) for any other language.
 pub fn set_daemon_language(lang: &str) {
     if lang == "de" {
         set_daemon_translator(Arc::new(PoTranslator {

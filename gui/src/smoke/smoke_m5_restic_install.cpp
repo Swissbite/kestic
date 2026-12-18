@@ -99,7 +99,7 @@ int scenario_restic_install_error(const Ctx& c) {
           "the installation did not end with an error");
     QQuickItem* message = lookup(sw, "resticInstallErrorMessage");
     CHECK(5825, message != nullptr && message->isVisible(), "(a) error message hidden");
-    CHECK_EQ(5826, message->property("text").toString(), expected, "(a) error message");
+    CHECK_EQ(5826, message->property("plainText").toString(), expected, "(a) error message");
     QObject* details = lookup<QObject>(sw, "resticInstallDetailsAction");
     CHECK(5827, details != nullptr && details->property("visible").toBool(), "«Details» missing");
     trigger(details);
@@ -173,7 +173,7 @@ int scenario_restic_install_result(const Ctx& c) {
     CHECK(5867, reopened == sw, "settings window did not open again");
     QQuickItem* result = lookup(sw, "resticInstallResultMessage");
     CHECK(5868, result != nullptr && result->isVisible(), "result message hidden");
-    CHECK_EQ(5869, result->property("text").toString(),
+    CHECK_EQ(5869, result->property("plainText").toString(),
              loc(c.lang, "restic %1 is installed.", "restic %1 ist installiert.").arg(release), "result message");
     CHECK(5870, count_visible(sw, "downloadResticButton") == 0, "«Download restic» still offered");
     CHECK(5871, count_visible(sw, "updateResticButton") == 1, "«Update Now» not offered for the installed restic");
@@ -365,7 +365,7 @@ int scenario_restic_source_download(const Ctx& c) {
     CHECK(5973, click_ui_item(sw, app_managed, "Managed by Kestic"), "click on «Managed by Kestic» failed");
     CHECK_EQ(5974, shown_text(sw, "resticSourceAppManagedHint"),
              loc(c.lang, "Not installed yet: Apply downloads and checks the official restic release first.",
-                 "Noch nicht installiert: «Übernehmen» lädt zuerst das offizielle restic-Release herunter und prüft es."),
+                 "Noch nicht installiert: „Übernehmen“ lädt zuerst das offizielle restic-Release herunter und prüft es."),
              "hint for a restic that is not installed");
     wait_until([&] { return lookup(sw, "resticSourceAppManagedHint")->property("opacity").toDouble() >= 0.99; }, 1000);
     CHECK_RC(shot(sw, c.out_path, 5975));

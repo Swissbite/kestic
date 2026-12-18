@@ -171,6 +171,7 @@ fn ac_m6_41_4_5_7_9_dialogs_escape_restore_and_errors() {
             for (layout, lang) in WIDE_EN_DE {
                 smoke_artifact(root, "m6-a11y-restore", layout, lang);
             }
+            smoke_ephemeral(root, "m6-a11y-restore", "narrow", "de");
             // AC-M6-41-9 (EN/DE): field error descriptions and Enter focus movement.
             for (layout, lang) in WIDE_EN_DE {
                 smoke_ephemeral(root, "m6-a11y-field-errors", layout, lang);
@@ -180,6 +181,7 @@ fn ac_m6_41_4_5_7_9_dialogs_escape_restore_and_errors() {
             for (layout, lang) in WIDE_EN_DE {
                 smoke_ephemeral(root, "m6-a11y-dialogs", layout, lang);
             }
+            smoke_ephemeral(root, "m6-a11y-dialogs", "narrow", "de");
             r.rig.daemon.stop();
         },
     );

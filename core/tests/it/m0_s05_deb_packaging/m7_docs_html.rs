@@ -4,41 +4,67 @@
 //! M7 (#402, #562): Astro-built self-contained offline HTML handbook bundled in `.deb` under
 //! `/usr/share/doc/kestic/html/`.
 
-use super::{find_deb_package, unpacked_deb_root};
+use super::{deb_contents, unpacked_deb_root};
 use kestic_i18n::codes::ErrorKind;
-use std::collections::{BTreeSet, HashSet};
+use kestic_test_support::workspace::workspace_root;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::Command;
-
-const REQUIRED_HTML_PAGES: [&str; 13] = [
-    "index.html",
-    "explanation/concepts/index.html",
-    "guides/first-backup/index.html",
-    "guides/restore-files/index.html",
-    "guides/new-computer/index.html",
-    "guides/destinations/index.html",
-    "guides/exclude-rules/index.html",
-    "guides/schedule-and-retention/index.html",
-    "guides/delete-snapshots/index.html",
-    "guides/custom-certificate/index.html",
-    "troubleshooting/index.html",
-    "reference/known-limitations/index.html",
-    "faq/index.html",
-];
-
-fn repo_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("workspace root")
-        .to_path_buf()
-}
+use std::path::{Component, Path, PathBuf};
 
 fn read_deb_html(rel: &str) -> String {
     let path = unpacked_deb_root()
         .join("usr/share/doc/kestic/html")
         .join(rel);
     fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()))
+}
+
+fn extract_page_toc_list<'a>(html: &'a str, rel: &str) -> &'a str {
+    let start = html
+        .find("<ul class=\"page-toc-list\">")
+        .unwrap_or_else(|| panic!("{rel} in .deb must render <ul class=\"page-toc-list\">"));
+    let end = html[start..].find("</ul>").map_or_else(
+        || panic!("{rel}: closing </ul> for page-toc-list"),
+        |i| start + i,
+    );
+    &html[start..end]
+}
+
+fn normalize_rel_path(base_dir: &Path, href_path: &str) -> Option<String> {
+    let joined = if href_path.is_empty() {
+        return None;
+    } else {
+        base_dir.join(href_path)
+    };
+    let mut parts: Vec<String> = Vec::new();
+    for comp in joined.components() {
+        match comp {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                parts.pop()?;
+            }
+            Component::Normal(s) => parts.push(s.to_string_lossy().into_owned()),
+            Component::RootDir | Component::Prefix(_) => return None,
+        }
+    }
+    Some(parts.join("/"))
+}
+
+fn collect_html_hrefs(html_body: &str) -> Vec<String> {
+    let mut hrefs = Vec::new();
+    let mut rest = html_body;
+    while let Some(pos) = rest.find("href=\"") {
+        let prev = rest[..pos].chars().next_back();
+        let after = &rest[pos + 6..];
+        if prev.is_none_or(|c| c.is_whitespace())
+            && let Some(end) = after.find('"')
+        {
+            hrefs.push(after[..end].to_owned());
+            rest = &after[end + 1..];
+            continue;
+        }
+        rest = after;
+    }
+    hrefs
 }
 
 fn strip_tag_block(html: &str, open: &str, close: &str) -> String {
@@ -86,20 +112,69 @@ fn collect_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// AC-M6-13-1 (a), (b): Astro-built offline HTML handbook is bundled in `/usr/share/doc/kestic/html/`
-/// of the `.deb` with all 13 pages, relative `index.html` links, zero root-relative `/kestic/` or
-/// `/_astro/` paths, zero `<script type="module">`, inlined CSS and compiled classic `docs-nav`
-/// script, visible `CC-BY-SA-4.0` footer, zero duplicate IDs, and zero `.js` files in `site/src/`.
+fn assert_offline_switcher(body_only: &str, rel: &str) {
+    assert!(
+        !body_only.contains("data-lang-choice"),
+        "{rel}: offline HTML must not carry data-lang-choice (AC-M9-217-4 (b))"
+    );
+    assert!(
+        body_only.contains("class=\"lang-switcher\"")
+            && body_only.contains(">EN</a>")
+            && body_only.contains(">DE</a>")
+            && body_only.contains(">DE-CH</a>"),
+        "{rel}: offline HTML must render EN | DE | DE-CH language switcher"
+    );
+}
+
+fn verify_all_offline_links(
+    ids_by_page: &BTreeMap<String, HashSet<String>>,
+    hrefs_by_page: &BTreeMap<String, Vec<String>>,
+) {
+    for (rel, hrefs) in hrefs_by_page {
+        let base_dir = Path::new(rel).parent().unwrap_or_else(|| Path::new(""));
+        for href in hrefs {
+            if href.starts_with("https://")
+                || href.starts_with("http://")
+                || href.starts_with("mailto:")
+                || href.starts_with("data:image/")
+            {
+                continue;
+            }
+            if let Some(frag) = href.strip_prefix('#') {
+                assert!(
+                    !frag.is_empty() && ids_by_page[rel].contains(frag),
+                    "{rel}: dead same-page anchor #{frag}"
+                );
+                continue;
+            }
+            let (path_part, frag_opt) = match href.split_once('#') {
+                Some((p, f)) => (p, Some(f)),
+                None => (href.as_str(), None),
+            };
+            let target_rel = normalize_rel_path(base_dir, path_part)
+                .unwrap_or_else(|| panic!("{rel}: invalid relative href {href:?}"));
+            let target_ids = ids_by_page
+                .get(&target_rel)
+                .unwrap_or_else(|| panic!("{rel}: broken link {href:?} -> {target_rel}"));
+            if let Some(frag) = frag_opt {
+                assert!(
+                    !frag.is_empty() && target_ids.contains(frag),
+                    "{rel}: broken anchor {href:?} -> {target_rel}#{frag}"
+                );
+            }
+        }
+    }
+}
+
+/// AC-M6-13-1 (a), (b) & AC-M9-389-3 (b): Astro-built offline HTML handbook is bundled in
+/// `/usr/share/doc/kestic/html/` of the `.deb` with all 39 pages (`en`, `de`, `de-ch`), relative
+/// `index.html` links, zero root-relative `/kestic/` or `/_astro/` paths, zero
+/// `<script type="module">`, inlined CSS and compiled classic `docs-nav` script, `EN | DE | DE-CH`
+/// switcher without `data-lang-choice`, visible `CC-BY-SA-4.0` footer, zero duplicate IDs, and
+/// zero `.js` files in `site/src/`.
 #[test]
 fn ac_m6_13_1_offline_html_bundled_in_deb() {
-    let deb = find_deb_package();
-    let list = Command::new("dpkg-deb")
-        .arg("-c")
-        .arg(&deb)
-        .output()
-        .expect("run dpkg-deb -c");
-    assert!(list.status.success(), "dpkg-deb -c failed");
-    let contents = String::from_utf8_lossy(&list.stdout);
+    let contents = deb_contents();
     assert!(
         contents.contains("./usr/share/doc/kestic/html/index.html"),
         ".deb must contain /usr/share/doc/kestic/html/index.html:\n{contents}"
@@ -114,8 +189,16 @@ fn ac_m6_13_1_offline_html_bundled_in_deb() {
         !html_root.join("docs.css").exists() && !html_root.join("_astro").exists(),
         "unpacked html root must not contain docs.css or _astro/"
     );
+    assert!(
+        html_root.join("de-ch").is_dir(),
+        "unpacked html root must contain de-ch/"
+    );
 
-    for rel in REQUIRED_HTML_PAGES {
+    let expected_pages = expected_html_pages_from_docs_md();
+    let mut ids_by_page: BTreeMap<String, HashSet<String>> = BTreeMap::new();
+    let mut hrefs_by_page: BTreeMap<String, Vec<String>> = BTreeMap::new();
+
+    for rel in &expected_pages {
         let p = html_root.join(rel);
         assert!(
             p.is_file(),
@@ -123,6 +206,17 @@ fn ac_m6_13_1_offline_html_bundled_in_deb() {
             p.display()
         );
         let raw = fs::read_to_string(&p).unwrap_or_else(|e| panic!("read {rel}: {e}"));
+        let expected_lang_attr = if rel.starts_with("de-ch/") {
+            "<html lang=\"de-CH\">"
+        } else if rel.starts_with("de/") {
+            "<html lang=\"de\">"
+        } else {
+            "<html lang=\"en\">"
+        };
+        assert!(
+            raw.contains(expected_lang_attr),
+            "{rel}: offline HTML must declare {expected_lang_attr}"
+        );
         assert!(
             !raw.contains("<script type=\"module\"") && !raw.contains("type='module'"),
             "{rel}: offline HTML must not contain module scripts"
@@ -163,6 +257,7 @@ fn ac_m6_13_1_offline_html_bundled_in_deb() {
             "<style",
             "</style>",
         );
+        assert_offline_switcher(&body_only, rel);
         assert!(
             !body_only.contains("href=\"/kestic/") && !body_only.contains("href=\"/"),
             "{rel}: offline HTML must not contain root-relative links"
@@ -172,9 +267,13 @@ fn ac_m6_13_1_offline_html_bundled_in_deb() {
             assert!(!id.is_empty(), "{rel}: empty id attribute is forbidden");
             assert!(seen.insert(id.clone()), "{rel}: duplicate id=\"{id}\"");
         }
+        ids_by_page.insert(rel.clone(), seen);
+        hrefs_by_page.insert(rel.clone(), collect_html_hrefs(&body_only));
     }
 
-    let site_src = repo_root().join("site/src");
+    verify_all_offline_links(&ids_by_page, &hrefs_by_page);
+
+    let site_src = workspace_root().join("site/src");
     let mut site_files = Vec::new();
     collect_files(&site_src, &mut site_files);
     for f in site_files {
@@ -187,7 +286,7 @@ fn ac_m6_13_1_offline_html_bundled_in_deb() {
 }
 
 fn expected_html_pages_from_docs_md() -> BTreeSet<String> {
-    let docs_root = repo_root().join("site/src/content/docs");
+    let docs_root = workspace_root().join("site/src/content/docs");
     let mut md_files = Vec::new();
     collect_files(&docs_root, &mut md_files);
     let mut expected = BTreeSet::new();
@@ -208,19 +307,23 @@ fn expected_html_pages_from_docs_md() -> BTreeSet<String> {
         } else {
             format!("{no_ext}/index.html")
         };
+        if let Some(de_suffix) = html_rel.strip_prefix("de/") {
+            expected.insert(format!("de-ch/{de_suffix}"));
+        }
         expected.insert(html_rel);
     }
     expected
 }
 
-/// AC-M6-13-1 (a): every `.md` page under `site/src/content/docs/` maps 1:1 to both the unpacked
-/// `.deb` `/usr/share/doc/kestic/html/` tree and `gui/Cargo.toml` `[package.metadata.deb] assets`.
+/// AC-M6-13-1 (a) & AC-M9-389-3 (a): every `.md` page under `site/src/content/docs/` (plus the
+/// build-derived `de-ch` pages) maps 1:1 to the unpacked `.deb` `/usr/share/doc/kestic/html/`
+/// tree, and `gui/Cargo.toml` packages them via the `target/release/docs-html/**/*.html` glob.
 #[test]
 fn ac_m6_13_1_deb_assets_and_html_match_all_docs_markdown() {
     let expected = expected_html_pages_from_docs_md();
     assert!(
-        expected.len() >= 13,
-        "expected at least 13 handbook Markdown pages, got {expected:?}"
+        expected.len() >= 39,
+        "expected at least 39 en+de+de-ch offline handbook pages, got {expected:?}"
     );
 
     let html_root = unpacked_deb_root().join("usr/share/doc/kestic/html");
@@ -240,7 +343,7 @@ fn ac_m6_13_1_deb_assets_and_html_match_all_docs_markdown() {
         "unpacked .deb /usr/share/doc/kestic/html/ files must match site/src/content/docs/**/*.md 1:1"
     );
 
-    let gui_manifest: toml::Table = fs::read_to_string(repo_root().join("gui/Cargo.toml"))
+    let gui_manifest: toml::Table = fs::read_to_string(workspace_root().join("gui/Cargo.toml"))
         .expect("read gui/Cargo.toml")
         .parse()
         .expect("parse gui/Cargo.toml");
@@ -252,26 +355,23 @@ fn ac_m6_13_1_deb_assets_and_html_match_all_docs_markdown() {
         .and_then(toml::Value::as_array)
         .expect("gui/Cargo.toml [package.metadata.deb].assets");
 
-    let mut manifest_docs = BTreeSet::new();
-    for item in assets {
-        let pair = item.as_array().expect("asset tuple");
-        let src = pair.first().and_then(toml::Value::as_str).unwrap_or("");
-        let dest = pair.get(1).and_then(toml::Value::as_str).unwrap_or("");
-        if let Some(rel) = src.strip_prefix("target/release/docs-html/") {
-            assert_eq!(
-                dest,
-                format!("usr/share/doc/kestic/html/{rel}"),
-                "gui/Cargo.toml deb asset destination mismatch for {src}"
-            );
-            assert!(
-                manifest_docs.insert(rel.to_owned()),
-                "duplicate docs asset entry in gui/Cargo.toml: {rel}"
-            );
-        }
-    }
+    let docs_assets: Vec<(&str, &str)> = assets
+        .iter()
+        .filter_map(|item| {
+            let pair = item.as_array().expect("asset tuple");
+            let src = pair.first().and_then(toml::Value::as_str).unwrap_or("");
+            let dest = pair.get(1).and_then(toml::Value::as_str).unwrap_or("");
+            src.starts_with("target/release/docs-html/")
+                .then_some((src, dest))
+        })
+        .collect();
     assert_eq!(
-        manifest_docs, expected,
-        "gui/Cargo.toml docs-html assets must match site/src/content/docs/**/*.md 1:1"
+        docs_assets,
+        vec![(
+            "target/release/docs-html/**/*.html",
+            "usr/share/doc/kestic/html/"
+        )],
+        "AC-M9-389-3 (a): gui/Cargo.toml must use the docs-html/**/*.html glob asset"
     );
 }
 
@@ -331,14 +431,7 @@ fn ac_m6_13_2_all_chapters_and_error_kind_anchors_present() {
         );
     }
 
-    let ts_toc_start = troubleshooting_html
-        .find("<ul class=\"page-toc-list\">")
-        .expect("troubleshooting/index.html in .deb must render <ul class=\"page-toc-list\">");
-    let ts_toc_end = troubleshooting_html[ts_toc_start..]
-        .find("</ul>")
-        .map(|i| ts_toc_start + i)
-        .expect("closing </ul> for page-toc-list");
-    let ts_toc = &troubleshooting_html[ts_toc_start..ts_toc_end];
+    let ts_toc = extract_page_toc_list(&troubleshooting_html, "troubleshooting/index.html");
     for kind in ErrorKind::ALL {
         let link_marker = format!("href=\"#{}\"", kind.as_str());
         assert!(
@@ -353,14 +446,7 @@ fn ac_m6_13_2_all_chapters_and_error_kind_anchors_present() {
     );
 
     let destinations_html = read_deb_html("guides/destinations/index.html");
-    let dest_toc_start = destinations_html
-        .find("<ul class=\"page-toc-list\">")
-        .expect("guides/destinations/index.html in .deb must render <ul class=\"page-toc-list\">");
-    let dest_toc_end = destinations_html[dest_toc_start..]
-        .find("</ul>")
-        .map(|i| dest_toc_start + i)
-        .expect("closing </ul> for destinations page-toc-list");
-    let dest_toc = &destinations_html[dest_toc_start..dest_toc_end];
+    let dest_toc = extract_page_toc_list(&destinations_html, "guides/destinations/index.html");
     assert!(
         !dest_toc.contains("href=\"#rest-server\""),
         "guides/destinations/index.html page-toc-list must remain H2-only and exclude H3 #rest-server"
@@ -442,7 +528,7 @@ fn ac_m6_13_7_known_limitations_and_destinations_link() {
 /// Markdown keeps zero "MVP", "secret-free", or forbidden glossary terms.
 #[test]
 fn issue_562_privacy_no_telemetry_and_handbook_hygiene() {
-    let root = repo_root();
+    let root = workspace_root();
     let ts_html = read_deb_html("troubleshooting/index.html");
     assert!(
         ts_html.contains("id=\"diagnosing-unexpected-behavior\"")
@@ -519,5 +605,370 @@ fn issue_562_privacy_no_telemetry_and_handbook_hygiene() {
                 md_path.display()
             );
         }
+        if md_path.starts_with(docs_dir.join("de")) {
+            assert!(
+                !full.contains('«') && !full.contains('»'),
+                "{}: German handbook source must use standard „…“ quotes, not Swiss guillemets",
+                md_path.display()
+            );
+            for forbidden in ["Profil", "Job", "Ignore", "Advanced-Modus"] {
+                assert!(
+                    !full
+                        .split(|c: char| !c.is_alphanumeric() && c != '-')
+                        .any(|w| w == forbidden),
+                    "{}: contains forbidden glossary term '{forbidden}'",
+                    md_path.display()
+                );
+            }
+        }
     }
+}
+
+/// AC-M9-389-1 & AC-M9-389-3: all 13 German handbook chapters are bundled under
+/// `/usr/share/doc/kestic/html/de/` in standard German (`ß`), with all 21 explicit `<h2 id=…>`
+/// anchors preserved identically and localized chrome.
+#[test]
+fn ac_m9_389_1_and_3_german_handbook_in_deb() {
+    for (rel, expected_heading) in [
+        ("de/index.html", "<h1>Kestic-Handbuch</h1>"),
+        (
+            "de/explanation/concepts/index.html",
+            "<h1>Grundbegriffe</h1>",
+        ),
+        (
+            "de/guides/first-backup/index.html",
+            "<h1>Erstes Backup anlegen</h1>",
+        ),
+        (
+            "de/guides/restore-files/index.html",
+            "<h1>Dateien wiederherstellen</h1>",
+        ),
+        (
+            "de/guides/new-computer/index.html",
+            "<h1>Auf neuen Computer umziehen",
+        ),
+        ("de/guides/destinations/index.html", "<h1>Ziele</h1>"),
+        (
+            "de/guides/exclude-rules/index.html",
+            "<h1>Ausschluss-Regeln</h1>",
+        ),
+        (
+            "de/guides/schedule-and-retention/index.html",
+            "<h1>Zeitplan und Aufbewahrung</h1>",
+        ),
+        (
+            "de/guides/delete-snapshots/index.html",
+            "<h1>Snapshots löschen</h1>",
+        ),
+        (
+            "de/guides/custom-certificate/index.html",
+            "<h1>Eigener Server mit eigenem Zertifikat</h1>",
+        ),
+        ("de/troubleshooting/index.html", "<h1>Fehlerbehebung</h1>"),
+        (
+            "de/reference/known-limitations/index.html",
+            "<h1>Bekannte Einschränkungen</h1>",
+        ),
+        ("de/faq/index.html", "<h1>Häufige Fragen</h1>"),
+    ] {
+        let html = read_deb_html(rel);
+        assert!(
+            html.contains(expected_heading),
+            "{rel} in .deb missing heading {expected_heading}"
+        );
+    }
+
+    let de_ts = read_deb_html("de/troubleshooting/index.html");
+    for kind in ErrorKind::ALL {
+        let marker = format!("id=\"{}\"", kind.as_str());
+        assert!(
+            de_ts.contains(&marker),
+            "de/troubleshooting/index.html missing anchor {marker}"
+        );
+    }
+    let ts_toc = extract_page_toc_list(&de_ts, "de/troubleshooting/index.html");
+    for kind in ErrorKind::ALL {
+        let link_marker = format!("href=\"#{}\"", kind.as_str());
+        assert!(
+            ts_toc.contains(&link_marker),
+            "de/troubleshooting/index.html page-toc-list missing {link_marker}"
+        );
+    }
+    assert!(
+        !ts_toc.contains("href=\"#festplatte-oder-cache-voll-kein-speicherplatz-mehr-frei\"")
+            && !ts_toc.contains("href=\"#externes-usb-laufwerk-schreibgeschützt-eingebunden\""),
+        "de/troubleshooting/index.html page-toc-list must remain H2-only and exclude H3 anchors"
+    );
+    assert!(
+        de_ts.contains("id=\"diagnosing-unexpected-behavior\"")
+            && de_ts.contains("id=\"reporting-a-bug\"")
+            && de_ts.contains("Diagnose exportieren…")
+            && de_ts.contains("Ziel hinzufügen…")
+            && de_ts.contains("config.toml")
+            && de_ts.contains("Wiederherstellen nach <code>&lt;path&gt;</code> ist nicht sicher möglich. Stattdessen „In neuen Ordner“ wählen.")
+            && de_ts.contains("schließen"),
+        "de/troubleshooting/index.html missing diagnostics/reporting anchors, UI labels, or standard German ß"
+    );
+
+    let de_sched = read_deb_html("de/guides/schedule-and-retention/index.html");
+    assert!(
+        de_sched.contains("Netzwerkverbindung erforderlich")
+            && de_sched.contains("Bei getaktetem Netzwerk überspringen"),
+        "de/guides/schedule-and-retention/index.html must match po/de/kestic.po network condition labels"
+    );
+    let de_restore = read_deb_html("de/guides/restore-files/index.html");
+    assert!(
+        de_restore.contains("Wählen…"),
+        "de/guides/restore-files/index.html must match po/de/kestic.po Choose… translation"
+    );
+    let de_delete = read_deb_html("de/guides/delete-snapshots/index.html");
+    assert!(
+        de_delete.contains("Geschätzter freigegebener Platz")
+            && de_delete.contains("<aside class=\"page-toc\" aria-label=\"Auf dieser Seite\">")
+            && de_delete.contains("<details class=\"page-toc-drawer\" open>")
+            && de_delete.contains("<ul class=\"page-toc-list\">"),
+        "de/guides/delete-snapshots/index.html must match po/de/kestic.po Estimated space freed label and localized page-toc"
+    );
+
+    let de_faq = read_deb_html("de/faq/index.html");
+    assert!(
+        de_faq.contains("id=\"erfasst-kestic-telemetrie-oder-sendet-daten-ins-internet\"")
+            && de_faq.contains(
+                "id=\"what-is-the-difference-between-removing-a-backup-and-deleting-snapshots\""
+            )
+            && de_faq.contains("id=\"how-do-i-keep-kestic-up-to-date\""),
+        "de/faq/index.html must preserve telemetry heading and explicit cross-reference anchors"
+    );
+
+    let de_new_pc = read_deb_html("de/guides/new-computer/index.html");
+    assert!(
+        de_new_pc.contains("id=\"adopt-backups-on-a-new-computer\"")
+            && de_new_pc.contains("Ziel hinzufügen…"),
+        "de/guides/new-computer/index.html missing adopt-backups-on-a-new-computer anchor or Ziel hinzufügen… label"
+    );
+
+    let de_limits = read_deb_html("de/reference/known-limitations/index.html");
+    assert!(
+        de_limits.contains("id=\"append-only-destinations\"")
+            && de_limits.contains("forget")
+            && de_limits.contains("prune"),
+        "de/reference/known-limitations/index.html missing append-only-destinations anchor"
+    );
+
+    let de_dest = read_deb_html("de/guides/destinations/index.html");
+    assert!(
+        de_dest.contains(
+            "href=\"../../reference/known-limitations/index.html#append-only-destinations\""
+        ) && de_dest.contains("Ziel hinzufügen…"),
+        "de/guides/destinations/index.html must link to append-only-destinations and match Ziel hinzufügen… label"
+    );
+
+    let de_cert = read_deb_html("de/guides/custom-certificate/index.html");
+    assert!(
+        de_cert.contains("/usr/local/share/ca-certificates/")
+            && de_cert.contains("sudo update-ca-certificates")
+            && de_cert.contains("SAN")
+            && !de_cert.contains("<ol start=")
+            && de_cert.contains("kein eigenes Feld für CA-Zertifikate oder Client-Zertifikate"),
+        "de/guides/custom-certificate/index.html missing required certificate guide content"
+    );
+}
+
+fn strip_non_prose_blocks(html: &str) -> String {
+    let no_script = strip_tag_block(html, "<script", "</script>");
+    let no_style = strip_tag_block(&no_script, "<style", "</style>");
+    let no_pre = strip_tag_block(&no_style, "<pre", "</pre>");
+    strip_tag_block(&no_pre, "<code", "</code>")
+}
+
+fn extract_visible_prose_text(html: &str) -> String {
+    let stripped = strip_non_prose_blocks(html);
+    let mut out = String::with_capacity(stripped.len());
+    let mut in_tag = false;
+    let mut quote: Option<char> = None;
+    for ch in stripped.chars() {
+        if !in_tag {
+            if ch == '<' {
+                in_tag = true;
+            } else {
+                out.push(ch);
+            }
+        } else if let Some(q) = quote {
+            if ch == q {
+                quote = None;
+            }
+        } else if ch == '"' || ch == '\'' {
+            quote = Some(ch);
+        } else if ch == '>' {
+            in_tag = false;
+        }
+    }
+    out
+}
+
+fn assert_de_ch_anchors_and_links() {
+    let ch_ts = read_deb_html("de-ch/troubleshooting/index.html");
+    for kind in ErrorKind::ALL {
+        let marker = format!("id=\"{}\"", kind.as_str());
+        assert!(
+            ch_ts.contains(&marker),
+            "de-ch/troubleshooting/index.html missing anchor {marker}"
+        );
+    }
+    let ts_toc = extract_page_toc_list(&ch_ts, "de-ch/troubleshooting/index.html");
+    for kind in ErrorKind::ALL {
+        let link_marker = format!("href=\"#{}\"", kind.as_str());
+        assert!(
+            ts_toc.contains(&link_marker),
+            "de-ch/troubleshooting/index.html page-toc-list missing {link_marker}"
+        );
+    }
+    assert!(
+        !ts_toc.contains("href=\"#festplatte-oder-cache-voll-kein-speicherplatz-mehr-frei\"")
+            && !ts_toc.contains("href=\"#externes-usb-laufwerk-schreibgeschützt-eingebunden\""),
+        "de-ch/troubleshooting/index.html page-toc-list must exclude H3 anchors"
+    );
+    for explicit in [
+        "id=\"diagnosing-unexpected-behavior\"",
+        "id=\"reporting-a-bug\"",
+        "id=\"common-real-world-issues\"",
+    ] {
+        assert!(
+            ch_ts.contains(explicit),
+            "de-ch/troubleshooting/index.html missing explicit anchor {explicit}"
+        );
+    }
+    assert!(
+        ch_ts.contains("schliessen")
+            && ch_ts.contains("Wiederherstellen nach <code>&lt;path&gt;</code> ist nicht sicher möglich. Stattdessen «In neuen Ordner» wählen.")
+            && !ch_ts.contains("schließen"),
+        "de-ch/troubleshooting/index.html must contain Swiss German text"
+    );
+
+    let ch_new_pc = read_deb_html("de-ch/guides/new-computer/index.html");
+    for explicit in [
+        "id=\"adopt-backups-on-a-new-computer\"",
+        "id=\"terminal-use-alongside-kestic\"",
+        "id=\"emergency-access-without-kestic\"",
+    ] {
+        assert!(
+            ch_new_pc.contains(explicit),
+            "de-ch/guides/new-computer/index.html missing anchor {explicit}"
+        );
+    }
+
+    let ch_limits = read_deb_html("de-ch/reference/known-limitations/index.html");
+    assert!(
+        ch_limits.contains("id=\"append-only-destinations\""),
+        "de-ch/reference/known-limitations/index.html missing #append-only-destinations anchor"
+    );
+    let ch_faq = read_deb_html("de-ch/faq/index.html");
+    assert!(
+        ch_faq.contains(
+            "id=\"what-is-the-difference-between-removing-a-backup-and-deleting-snapshots\""
+        ) && ch_faq.contains("id=\"how-do-i-keep-kestic-up-to-date\""),
+        "de-ch/faq/index.html missing shared explicit anchors"
+    );
+
+    let en_index = read_deb_html("index.html");
+    let de_index = read_deb_html("de/index.html");
+    let ch_index = read_deb_html("de-ch/index.html");
+    assert!(
+        en_index.contains("href=\"de/index.html\"")
+            && en_index.contains("href=\"de-ch/index.html\"")
+            && en_index.contains("DE-CH")
+            && de_index.contains("href=\"../index.html\"")
+            && de_index.contains("href=\"../de-ch/index.html\"")
+            && ch_index.contains("href=\"../index.html\"")
+            && ch_index.contains("href=\"../de/index.html\"")
+            && ch_index.contains("«Grundbegriffe»")
+            && ch_index.contains("regelmässige"),
+        "offline EN/DE/DE-CH index pages must link across all three locales and use Swiss orthography"
+    );
+
+    let ch_dest = read_deb_html("de-ch/guides/destinations/index.html");
+    let en_dest = read_deb_html("guides/destinations/index.html");
+    let de_dest = read_deb_html("de/guides/destinations/index.html");
+    assert!(
+        ch_dest.contains("href=\"../../../guides/destinations/index.html\"")
+            && ch_dest.contains("href=\"../../../de/guides/destinations/index.html\"")
+            && ch_dest.contains(
+                "href=\"../../reference/known-limitations/index.html#append-only-destinations\""
+            )
+            && en_dest.contains("href=\"../../de-ch/guides/destinations/index.html\"")
+            && de_dest.contains("href=\"../../../de-ch/guides/destinations/index.html\""),
+        "nested pages must have working relative EN/DE/DE-CH switcher and known-limitations links"
+    );
+}
+
+/// AC-M9-389-3 (b) & #651: all 13 Swiss German handbook chapters are bundled under
+/// `/usr/share/doc/kestic/html/de-ch/` with Swiss German orthography (`ss`, `«…»`), all 21
+/// shared explicit `<h2 id=…>` anchors intact, and working `EN | DE | DE-CH` switcher links.
+#[test]
+fn ac_m9_389_3_swiss_german_handbook_in_deb() {
+    let de_ch_pages = [
+        ("index.html", "<h1>Kestic-Handbuch</h1>"),
+        ("explanation/concepts/index.html", "<h1>Grundbegriffe</h1>"),
+        (
+            "guides/first-backup/index.html",
+            "<h1>Erstes Backup anlegen</h1>",
+        ),
+        (
+            "guides/restore-files/index.html",
+            "<h1>Dateien wiederherstellen</h1>",
+        ),
+        (
+            "guides/new-computer/index.html",
+            "<h1>Auf neuen Computer umziehen",
+        ),
+        ("guides/destinations/index.html", "<h1>Ziele</h1>"),
+        (
+            "guides/exclude-rules/index.html",
+            "<h1>Ausschluss-Regeln</h1>",
+        ),
+        (
+            "guides/schedule-and-retention/index.html",
+            "<h1>Zeitplan und Aufbewahrung</h1>",
+        ),
+        (
+            "guides/delete-snapshots/index.html",
+            "<h1>Snapshots löschen</h1>",
+        ),
+        (
+            "guides/custom-certificate/index.html",
+            "<h1>Eigener Server mit eigenem Zertifikat</h1>",
+        ),
+        ("troubleshooting/index.html", "<h1>Fehlerbehebung</h1>"),
+        (
+            "reference/known-limitations/index.html",
+            "<h1>Bekannte Einschränkungen</h1>",
+        ),
+        ("faq/index.html", "<h1>Häufige Fragen</h1>"),
+    ];
+    for (suffix, expected_heading) in de_ch_pages {
+        let de_rel = format!("de/{suffix}");
+        let ch_rel = format!("de-ch/{suffix}");
+        let de_html = read_deb_html(&de_rel);
+        let ch_html = read_deb_html(&ch_rel);
+        assert!(
+            ch_html.contains("<html lang=\"de-CH\">") && ch_html.contains(expected_heading),
+            "{ch_rel} missing lang=\"de-CH\" or heading {expected_heading}"
+        );
+        let ch_body = strip_non_prose_blocks(&ch_html);
+        let ch_prose = extract_visible_prose_text(&ch_html);
+        assert!(
+            !ch_prose.contains('ß') && !ch_prose.contains('„') && !ch_prose.contains('“'),
+            "{ch_rel} must use Swiss German orthography without ß or „/“ in prose"
+        );
+        let de_ids: BTreeSet<String> = collect_html_ids(&strip_non_prose_blocks(&de_html))
+            .into_iter()
+            .collect();
+        let ch_ids: BTreeSet<String> = collect_html_ids(&ch_body).into_iter().collect();
+        assert_eq!(
+            ch_ids, de_ids,
+            "{ch_rel} must preserve all HTML IDs identically to {de_rel}"
+        );
+    }
+
+    assert_de_ch_anchors_and_links();
 }

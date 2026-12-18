@@ -19,6 +19,7 @@
 #include <QPointer>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QStringList>
 #include <QTimer>
 #include <QUrl>
 #include <QVariant>
@@ -26,6 +27,11 @@
 namespace kestic::bridge {
 
 namespace {
+
+rust::String to_rust_string(const QString& text) {
+    const QByteArray utf8 = text.toUtf8();
+    return rust::String(utf8.constData(), static_cast<size_t>(utf8.size()));
+}
 
 // A page adds its header after its content, so the Tab chain ran through the content before
 // the header above it. Stacking the header before the content makes it follow the visible order.
@@ -435,7 +441,13 @@ void copy_to_clipboard(rust::Str text) {
 
 bool open_external_url(rust::Str url) {
     const QString qurl = QString::fromUtf8(url.data(), static_cast<qsizetype>(url.size()));
-    return QDesktopServices::openUrl(QUrl(qurl));
+    const QUrl parsed(qurl, QUrl::StrictMode);
+    if (!parsed.isValid()
+        || (parsed.scheme() != QStringLiteral("https")
+            && parsed.scheme() != QStringLiteral("file"))) {
+        return false;
+    }
+    return QDesktopServices::openUrl(parsed);
 }
 
 bool has_open_popup_in_active_window() {
@@ -450,8 +462,7 @@ rust::String i18n_subs(rust::Str msgid, rust::Slice<const rust::Str> args) {
     for (const rust::Str& arg : args) {
         localized = localized.subs(QString::fromUtf8(arg.data(), static_cast<qsizetype>(arg.size())));
     }
-    const QByteArray utf8 = localized.toString().toUtf8();
-    return rust::String(utf8.constData(), static_cast<size_t>(utf8.size()));
+    return to_rust_string(localized.toString());
 }
 
 rust::String i18np_subs(rust::Str singular, rust::Str plural, std::int64_t n, rust::Slice<const rust::Str> args) {
@@ -462,29 +473,35 @@ rust::String i18np_subs(rust::Str singular, rust::Str plural, std::int64_t n, ru
     for (const rust::Str& arg : args) {
         localized = localized.subs(QString::fromUtf8(arg.data(), static_cast<qsizetype>(arg.size())));
     }
-    const QByteArray utf8 = localized.toString().toUtf8();
-    return rust::String(utf8.constData(), static_cast<size_t>(utf8.size()));
+    return to_rust_string(localized.toString());
 }
 
 rust::String format_count(std::int64_t n) {
-    const QByteArray utf8 = QLocale().toString(static_cast<qlonglong>(n)).toUtf8();
-    return rust::String(utf8.constData(), static_cast<size_t>(utf8.size()));
+    return to_rust_string(QLocale().toString(static_cast<qlonglong>(n)));
 }
 
 rust::String format_decimal(double value, std::int32_t decimals) {
-    const QByteArray utf8 = QLocale().toString(value, 'f', decimals).toUtf8();
-    return rust::String(utf8.constData(), static_cast<size_t>(utf8.size()));
+    return to_rust_string(QLocale().toString(value, 'f', decimals));
 }
 
 rust::String format_date(std::int32_t year, std::int32_t month, std::int32_t day, bool long_format) {
     const QLocale::FormatType type = long_format ? QLocale::LongFormat : QLocale::ShortFormat;
-    const QByteArray utf8 = QLocale().toString(QDate(year, month, day), type).toUtf8();
-    return rust::String(utf8.constData(), static_cast<size_t>(utf8.size()));
+    return to_rust_string(QLocale().toString(QDate(year, month, day), type));
 }
 
 std::int32_t local_offset_seconds(std::int64_t unix_secs) {
     const QDateTime dt = QDateTime::fromSecsSinceEpoch(static_cast<qint64>(unix_secs)).toLocalTime();
     return static_cast<std::int32_t>(dt.offsetFromUtc());
+}
+
+rust::Vec<rust::String> ui_languages() {
+    rust::Vec<rust::String> out;
+    const QStringList langs = QLocale().uiLanguages();
+    out.reserve(static_cast<size_t>(langs.size()));
+    for (const QString& lang : langs) {
+        out.push_back(to_rust_string(lang));
+    }
+    return out;
 }
 
 void install_keyboard_handlers(QQmlApplicationEngine& engine) {

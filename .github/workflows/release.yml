@@ -679,6 +679,35 @@ jobs:
             fi
           done <<< "$old_tags"
 
+      # A full release supersedes older pre-releases (-next.*, -rc.*, legacy -m<n>.*);
+      # remove them together with their tags without touching full releases or newer pre-releases.
+      - name: Remove superseded pre-releases
+        if: needs.prepare.outputs.kind == 'release' && needs.prepare.outputs.prerelease == 'false'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          DRY_RUN: ${{ needs.prepare.outputs.dry-run }}
+        run: |
+          set -euo pipefail
+          re='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-(m[0-9]+|next|rc)\.[0-9]+$'
+          new_deb="${TAG#v}"
+          candidates="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate |
+            jq -r --arg re "$re" '.[] | select(.draft == false and .prerelease == true and (.tag_name | test($re))) | .tag_name')"
+          while read -r old; do
+            [ -n "$old" ] || continue
+            old_deb="${old#v}"
+            old_deb="${old_deb/-/\~}"
+            if dpkg --compare-versions "$old_deb" lt "$new_deb"; then
+              if [ "$DRY_RUN" = true ]; then
+                echo "Would remove superseded pre-release $old"
+              else
+                echo "Removing superseded pre-release $old"
+                gh release delete "$old" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes
+              fi
+            fi
+          done <<< "$candidates"
+
   # The site picks the newest release at build time (pages.yml). A workflow_dispatch from
   # GITHUB_TOKEN starts a run, other events from it would not; the deploy stays on main.
   site:

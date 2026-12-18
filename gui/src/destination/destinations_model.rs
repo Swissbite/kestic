@@ -32,6 +32,7 @@ model_row!(DestinationRow {
     backup_count: i32 => "backupCount",
     status_text: String => "statusText",
     status_icon: String => "statusIcon",
+    status_color_kind: String => "statusColorKind",
     password_rejected: bool => "passwordRejected",
     has_stale_lock: bool => "hasStaleLock",
     has_problem: bool => "hasProblem",
@@ -122,7 +123,7 @@ fn build_destination_row(
     };
     let location = location_text(&d.destination.kind);
     let kind_json = json_or(&d.destination.kind, "{}");
-    let (status_text, status_icon) = format_destination_status(d, now);
+    let (status_text, status_icon, status_color_kind) = format_destination_status(d, now);
     let pending_forget_count = backups
         .iter()
         .filter(|b| b.backup.destination_id == d.destination.id && b.pending_forget)
@@ -142,6 +143,7 @@ fn build_destination_row(
         backup_count: i32::try_from(d.backup_count).unwrap_or(i32::MAX),
         status_text,
         status_icon,
+        status_color_kind: status_color_kind.to_string(),
         password_rejected: d.password_rejected,
         has_stale_lock: d.has_stale_lock,
         has_problem: d.has_problem,

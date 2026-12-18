@@ -16,6 +16,7 @@
   docEl.dataset["docsNavInit"] = "1";
 
   const THEME_KEY = "kestic-theme";
+  const LANG_KEY = "kestic-lang";
   const SCROLL_KEY = "kestic-docs-sidebar-scroll";
   const FADE_MS = 95;
   const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -70,11 +71,6 @@
   const initThemeToggle = (): void => {
     type Theme = "auto" | "light" | "dark";
     const order: readonly Theme[] = ["auto", "light", "dark"];
-    const nextAction: Record<Theme, string> = {
-      auto: "Switch to light theme",
-      light: "Switch to dark theme",
-      dark: "Switch to system theme",
-    };
 
     const readTheme = (): Theme => {
       const value = safeLocalGet(THEME_KEY);
@@ -93,17 +89,28 @@
 
     for (const button of document.querySelectorAll<HTMLButtonElement>("[data-theme-toggle]")) {
       const label = button.querySelector<HTMLElement>("[data-theme-label]");
+      const themePrefix = button.dataset["themePrefix"] ?? "Theme";
+      const themeLabels: Record<Theme, string> = {
+        auto: button.dataset["labelAuto"] ?? "auto",
+        light: button.dataset["labelLight"] ?? "light",
+        dark: button.dataset["labelDark"] ?? "dark",
+      };
+      const nextAction: Record<Theme, string> = {
+        auto: button.dataset["actionAuto"] ?? "Switch to light theme",
+        light: button.dataset["actionLight"] ?? "Switch to dark theme",
+        dark: button.dataset["actionDark"] ?? "Switch to system theme",
+      };
       let current = readTheme();
       const render = (): void => {
+        const display = themeLabels[current];
         if (label !== null) {
-          label.textContent = current;
+          label.textContent = display;
         }
         const action = nextAction[current];
-        button.setAttribute("aria-label", `Theme: ${current}. ${action}`);
+        button.setAttribute("aria-label", `${themePrefix}: ${display}. ${action}`);
         button.title = action;
       };
       render();
-      button.hidden = false;
       button.addEventListener("click", () => {
         current = order[(order.indexOf(current) + 1) % order.length] ?? "auto";
         applyTheme(current);
@@ -543,29 +550,34 @@
         document.title = parsed.title;
       }
 
-      // Refresh depth-relative sidebar and topbar brand hrefs so dist-offline/ also works over HTTP.
-      const currentBrandLinks = document.querySelectorAll<HTMLAnchorElement>(".topbar a.brand[href]");
-      const fetchedBrandLinks = parsed.querySelectorAll<HTMLAnchorElement>(".topbar a.brand[href]");
-      if (currentBrandLinks.length === fetchedBrandLinks.length) {
-        for (let i = 0; i < currentBrandLinks.length; i += 1) {
-          const nextHref = fetchedBrandLinks[i]?.getAttribute("href");
+      // Refresh depth-relative sidebar, topbar brand, and language-switcher hrefs across soft nav.
+      const syncHrefs = (
+        current: NodeListOf<HTMLAnchorElement>,
+        fetched: NodeListOf<HTMLAnchorElement> | readonly HTMLAnchorElement[],
+      ): void => {
+        if (current.length !== fetched.length) {
+          return;
+        }
+        for (let i = 0; i < current.length; i += 1) {
+          const nextHref = fetched[i]?.getAttribute("href");
           if (nextHref !== null && nextHref !== undefined) {
-            currentBrandLinks[i]?.setAttribute("href", nextHref);
+            current[i]?.setAttribute("href", nextHref);
           }
         }
-      }
-      const currentLinks = sidebar.querySelectorAll<HTMLAnchorElement>(".nav-group > ul > li > a[href]");
+      };
+      syncHrefs(
+        document.querySelectorAll<HTMLAnchorElement>(".topbar a.brand[href]"),
+        parsed.querySelectorAll<HTMLAnchorElement>(".topbar a.brand[href]"),
+      );
+      syncHrefs(
+        document.querySelectorAll<HTMLAnchorElement>(".topbar .lang-switcher a[href]"),
+        parsed.querySelectorAll<HTMLAnchorElement>(".topbar .lang-switcher a[href]"),
+      );
       const parsedSidebar = parsed.querySelector<HTMLElement>(".sidebar");
-      const fetchedLinks =
-        parsedSidebar?.querySelectorAll<HTMLAnchorElement>(".nav-group > ul > li > a[href]") ?? [];
-      if (currentLinks.length === fetchedLinks.length) {
-        for (let i = 0; i < currentLinks.length; i += 1) {
-          const nextHref = fetchedLinks[i]?.getAttribute("href");
-          if (nextHref !== null && nextHref !== undefined) {
-            currentLinks[i]?.setAttribute("href", nextHref);
-          }
-        }
-      }
+      syncHrefs(
+        sidebar.querySelectorAll<HTMLAnchorElement>(".nav-group > ul > li > a[href]"),
+        parsedSidebar?.querySelectorAll<HTMLAnchorElement>(".nav-group > ul > li > a[href]") ?? [],
+      );
 
       oldActiveLink?.removeAttribute("aria-current");
       targetSidebarLink.setAttribute("aria-current", "page");
@@ -631,6 +643,21 @@
     };
 
     if (isHttpProtocol()) {
+      document.addEventListener("click", (event) => {
+        if (!isUnmodifiedPrimaryClick(event) || event.defaultPrevented) {
+          return;
+        }
+        const target = event.target instanceof Element ? event.target : null;
+        const langLink = target?.closest<HTMLAnchorElement>(".lang-switcher a[data-lang-choice]") ?? null;
+        if (langLink === null) {
+          return;
+        }
+        const choice = langLink.dataset["langChoice"];
+        if (choice === "en" || choice === "de" || choice === "de-ch") {
+          safeLocalSet(LANG_KEY, choice);
+        }
+      });
+
       const handlePrefetch = (event: Event): void => {
         const target = event.target instanceof Element ? event.target : null;
         const link = target?.closest<HTMLAnchorElement>("a[href]") ?? null;
@@ -641,7 +668,7 @@
           return;
         }
         const url = resolveKnownHandbookUrl(link.getAttribute("href"));
-        if (url !== null && normalizePageKey(url) !== normalizePageKey(new URL(window.location.href))) {
+        if (url !== null && normalizePageKey(url) !== normalizePageKey(new URL(currentPageHref))) {
           void prefetchPage(url);
         }
       };
@@ -750,7 +777,12 @@
           return;
         }
         syncMobileSidebarDrawer(true);
-        const targetUrl = new URL(link.getAttribute("href") ?? "", window.location.href);
+        let targetUrl: URL;
+        try {
+          targetUrl = new URL(link.getAttribute("href") ?? "", window.location.href);
+        } catch {
+          return;
+        }
         const currentUrl = new URL(window.location.href);
         if (targetUrl.pathname === currentUrl.pathname) {
           event.preventDefault();

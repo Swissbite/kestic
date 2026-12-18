@@ -623,3 +623,102 @@ fn issue_497_restore_run_status() {
         "(a) Interrupted restore"
     );
 }
+
+#[test]
+fn issue_472_destination_status_color_kind() {
+    use kestic_daemon::dbus_api::DestinationAvailabilityDto;
+
+    let mut dest = Destination::new(
+        "NAS",
+        DestinationKind::Local {
+            path: "/tmp/repo".into(),
+        },
+    )
+    .expect("destination");
+    let mut summary = DestinationSummaryDto {
+        destination: dest.clone(),
+        revision: "1".to_string(),
+        backup_count: 1,
+        availability: DestinationAvailabilityDto {
+            destination_id: dest.id.to_string(),
+            reachable: true,
+            checked_at_unix: NOW.unix_timestamp(),
+            detail: None,
+        },
+        password_rejected: false,
+        has_stale_lock: false,
+        has_problem: false,
+        pending_forget_count: 0,
+        stale_lock_count: 0,
+        busy: false,
+        next_prune_at_unix: None,
+        next_check_at_unix: None,
+        last_prune_at_unix: None,
+        last_check_at_unix: None,
+        last_maintenance_run: None,
+        maintenance_running: false,
+        maintenance_pending_reason: None,
+        maintenance_retry_at_unix: None,
+        repository_id: None,
+        repository_format_version: None,
+    };
+
+    assert_eq!(
+        format_destination_status(&summary, NOW).2,
+        "positive",
+        "reachable destination uses positive color kind"
+    );
+
+    summary.availability.reachable = false;
+    let plain_unreachable = format_destination_status(&summary, NOW);
+    assert_eq!(
+        plain_unreachable.2, "negative",
+        "unreachable destination uses negative color kind"
+    );
+    assert!(
+        !plain_unreachable.0.contains("Read-only"),
+        "non-read-only unreachable destination must not mention Read-only: {}",
+        plain_unreachable.0
+    );
+    summary.availability.reachable = true;
+
+    dest.read_only = true;
+    summary.destination = dest;
+    let ro_reachable = format_destination_status(&summary, NOW);
+    assert_eq!(
+        ro_reachable.2, "positive",
+        "reachable read-only destination uses positive color kind"
+    );
+    assert!(
+        ro_reachable.0.contains("Read-only"),
+        "reachable read-only destination names Read-only: {}",
+        ro_reachable.0
+    );
+
+    summary.availability.reachable = false;
+    let ro_unreachable = format_destination_status(&summary, NOW);
+    assert_eq!(
+        ro_unreachable.2, "negative",
+        "unreachable read-only destination uses negative color kind"
+    );
+    assert!(
+        ro_unreachable.0.contains("Read-only"),
+        "unreachable read-only destination names Read-only: {}",
+        ro_unreachable.0
+    );
+    summary.destination.read_only = false;
+
+    summary.has_stale_lock = true;
+    assert_eq!(
+        format_destination_status(&summary, NOW).2,
+        "neutral",
+        "stale lock destination uses neutral color kind"
+    );
+
+    summary.password_rejected = true;
+    assert_eq!(
+        format_destination_status(&summary, NOW).2,
+        "negative",
+        "rejected password destination uses negative color kind"
+    );
+}

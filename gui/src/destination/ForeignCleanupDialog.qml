@@ -33,15 +33,14 @@ Kirigami.Dialog {
 
     property bool inPreviewStep: false
     property bool previewLoading: false
+    property int inventoryRequest: 0
     property int startRequest: 0
     property int pollRequest: 0
     property int executeRequest: 0
     property string previewId: ""
     property var previewResult: null
     property string previewError: ""
-    readonly property string previewErrorKind: appBackend.foreign_cleanup_preview_error_kind
     property bool executing: false
-    property string pendingRunId: ""
 
     function resetState() {
         loadingInventory = false;
@@ -52,6 +51,7 @@ Kirigami.Dialog {
         selectedOrphanedIds = [];
         inPreviewStep = false;
         previewLoading = false;
+        inventoryRequest = 0;
         startRequest = 0;
         pollRequest = 0;
         executeRequest = 0;
@@ -59,17 +59,17 @@ Kirigami.Dialog {
         previewResult = null;
         previewError = "";
         executing = false;
-        pendingRunId = "";
     }
 
     function openForDestination() {
         resetState();
         loadingInventory = true;
         open();
-        appBackend.loadForeignCleanupInventory(destinationId);
+        inventoryRequest = appBackend.loadForeignCleanupInventory(destinationId);
     }
 
     function focusCancel() {
+        if (!dialog.visible) return;
         if (footer && footer.buttonFor) {
             var cancelBtn = footer.buttonFor(cancelAction);
             if (cancelBtn) cancelBtn.forceActiveFocus();
@@ -78,6 +78,10 @@ Kirigami.Dialog {
 
     function cancelOngoing() {
         pollTimer.stop();
+        if (inventoryRequest !== 0) {
+            appBackend.forgetDaemonCall(inventoryRequest);
+            inventoryRequest = 0;
+        }
         if (startRequest !== 0) {
             appBackend.forgetDaemonCall(startRequest);
             startRequest = 0;
@@ -86,10 +90,16 @@ Kirigami.Dialog {
             appBackend.forgetDaemonCall(pollRequest);
             pollRequest = 0;
         }
+        if (executeRequest !== 0) {
+            appBackend.forgetDaemonCall(executeRequest);
+            executeRequest = 0;
+        }
         if (previewLoading && previewId !== "") {
             appBackend.cancelForeignCleanupPreview(previewId);
         }
+        loadingInventory = false;
         previewLoading = false;
+        executing = false;
     }
 
     function toggleId(listProp, idStr, checked) {
@@ -113,15 +123,22 @@ Kirigami.Dialog {
             JSON.stringify(selectedForeignIds),
             JSON.stringify(selectedOrphanedIds)
         );
+        if (startRequest === 0) {
+            previewLoading = false;
+            previewError = appBackend.foreign_cleanup_preview_error || i18n("Preview failed");
+            focusCancel();
+        }
     }
 
     onOpened: focusCancel()
     onRejected: cancelOngoing()
+    onClosed: cancelOngoing()
 
     Connections {
         target: appBackend
-        function onForeignCleanupInventoryReady(destId, invJson, errMsg) {
-            if (!dialog.visible || destId !== dialog.destinationId) return;
+        function onForeignCleanupInventoryReady(requestId, destId, invJson, errMsg) {
+            if (requestId !== dialog.inventoryRequest || !dialog.visible || destId !== dialog.destinationId) return;
+            dialog.inventoryRequest = 0;
             dialog.loadingInventory = false;
             dialog.inventoryError = errMsg;
             if (errMsg === "") {
@@ -142,6 +159,11 @@ Kirigami.Dialog {
                 if (ok && payload !== "") {
                     dialog.previewId = payload;
                     dialog.pollRequest = appBackend.pollForeignCleanupPreview(dialog.previewId);
+                    if (dialog.pollRequest === 0) {
+                        dialog.previewLoading = false;
+                        dialog.previewError = appBackend.foreign_cleanup_preview_error || i18n("Preview failed");
+                        dialog.focusCancel();
+                    }
                 } else {
                     dialog.previewLoading = false;
                     dialog.previewError = appBackend.foreign_cleanup_preview_error || i18n("Preview failed");
@@ -174,9 +196,9 @@ Kirigami.Dialog {
             }
             if (requestId === dialog.executeRequest) {
                 dialog.executeRequest = 0;
+                if (!dialog.visible || !dialog.executing) return;
                 dialog.executing = false;
                 if (ok && payload !== "") {
-                    dialog.pendingRunId = payload;
                     rootWindow.showToast(i18n("Foreign snapshot cleanup started"));
                     dialog.close();
                 } else {
@@ -194,6 +216,11 @@ Kirigami.Dialog {
         onTriggered: {
             if (dialog.visible && dialog.previewLoading && dialog.previewId !== "") {
                 dialog.pollRequest = appBackend.pollForeignCleanupPreview(dialog.previewId);
+                if (dialog.pollRequest === 0) {
+                    dialog.previewLoading = false;
+                    dialog.previewError = appBackend.foreign_cleanup_preview_error || i18n("Preview failed");
+                    dialog.focusCancel();
+                }
             }
         }
     }
@@ -232,6 +259,11 @@ Kirigami.Dialog {
                         JSON.stringify(dialog.selectedOrphanedIds),
                         dialog.previewId
                     );
+                    if (dialog.executeRequest === 0) {
+                        dialog.executing = false;
+                        dialog.previewError = appBackend.foreign_cleanup_preview_error || i18n("Cleanup failed");
+                        dialog.focusCancel();
+                    }
                 }
             }
         },
@@ -240,54 +272,10 @@ Kirigami.Dialog {
             objectName: "foreignCleanupCancelAction"
             icon.name: "dialog-cancel-symbolic"
             text: Texts.label("cancel")
-            onTriggered: dialog.reject()
+            buttonRole: Controls.DialogButtonBox.RejectRole
         }
     ]
-    footer: Item {
-        id: footerRoot
-        implicitWidth: footerFlow.implicitWidth + Kirigami.Units.largeSpacing * 2
-        implicitHeight: footerFlow.implicitHeight + Kirigami.Units.largeSpacing * 2
-
-        function buttonFor(action) {
-            if (action === primaryAction) return primaryFooterBtn;
-            if (action === cancelAction) return cancelFooterBtn;
-            if (action === showCommandAction) return showCommandFooterBtn;
-            return null;
-        }
-
-        Kirigami.Separator {
-            anchors {
-                left: parent.left
-                right: parent.right
-                top: parent.top
-            }
-        }
-
-        Flow {
-            id: footerFlow
-            anchors {
-                left: parent.left
-                right: parent.right
-                top: parent.top
-                margins: Kirigami.Units.largeSpacing
-            }
-            spacing: Kirigami.Units.smallSpacing
-            layoutDirection: Qt.RightToLeft
-
-            Controls.Button {
-                id: primaryFooterBtn
-                action: primaryAction
-            }
-            Controls.Button {
-                id: cancelFooterBtn
-                action: cancelAction
-            }
-            Controls.Button {
-                id: showCommandFooterBtn
-                action: showCommandAction
-            }
-        }
-    }
+    footer: DialogFooter { id: footerRoot; dialog: dialog }
 
     ColumnLayout {
         implicitWidth: Math.min(Kirigami.Units.gridUnit * 28, Math.max(Kirigami.Units.gridUnit * 18, rootWindow.width - Kirigami.Units.largeSpacing * 4))
@@ -375,6 +363,7 @@ Kirigami.Dialog {
                         return items;
                     }
                     delegate: Controls.CheckDelegate {
+                        id: cleanupDelegate
                         required property var modelData
                         required property int index
                         objectName: modelData.kind === "foreign"
@@ -387,6 +376,21 @@ Kirigami.Dialog {
                             : dialog.selectedOrphanedIds.indexOf(modelData.itemId) >= 0
                         text: modelData.label
                         Accessible.name: text
+                        Controls.ToolTip.visible: false
+                        WrappedToolTip {
+                            id: cleanupTip
+                            visible: (cleanupDelegate.hovered || cleanupDelegate.visualFocus) && cleanupLabel.truncated
+                            text: modelData.label
+                        }
+                        contentItem: Controls.Label {
+                            id: cleanupLabel
+                            readonly property bool shownSelected: (cleanupDelegate.pressed && !cleanupDelegate.checked) || cleanupDelegate.highlighted
+                            text: modelData.label
+                            textFormat: Text.PlainText
+                            elide: Text.ElideRight
+                            verticalAlignment: Text.AlignVCenter
+                            color: shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                        }
                         onToggled: {
                             if (modelData.kind === "foreign") {
                                 dialog.selectedForeignIds = dialog.toggleId(dialog.selectedForeignIds, modelData.itemId, checked);
@@ -450,6 +454,7 @@ Kirigami.Dialog {
                 visible: dialog.previewResult && dialog.previewResult.has_estimated_freed
                 text: dialog.previewResult ? i18n("Estimated freed space: %1", dialog.previewResult.estimated_freed_text) : ""
                 textFormat: Text.PlainText
+                wrapMode: Text.WordWrap
                 Layout.fillWidth: true
             }
         }
@@ -466,6 +471,7 @@ Kirigami.Dialog {
                 dialog.inPreviewStep = false;
                 dialog.previewResult = null;
                 dialog.previewError = "";
+                dialog.focusCancel();
             }
         }
     }

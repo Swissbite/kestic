@@ -1,0 +1,303 @@
+---
+// SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { render, type CollectionEntry } from "astro:content";
+import { collectDocOutline } from "../docs-markdown.ts";
+import { toSwissGermanDocsHtml, toSwissGermanText, type SiteLocale } from "../i18n/de-ch.ts";
+import { docSlugFromId, getDocsChrome } from "../i18n/docs-chrome.ts";
+import { localeHomeHref } from "../i18n/showcase.ts";
+import { compileDocsNavScript } from "../scripts/compile-docs-nav.ts";
+import "../styles/docs-fonts.css";
+import "../styles/docs.css";
+
+type DocEntry = CollectionEntry<"docs">;
+
+interface Props {
+  entry: DocEntry;
+  allLocaleEntries: readonly DocEntry[];
+  locale: SiteLocale;
+  currentSlug: string;
+}
+
+function loadIconDataUri(): string {
+  const fromMeta = fileURLToPath(
+    new URL("../../../../packaging/icons/hicolor/scalable/apps/kestic.svg", import.meta.url),
+  );
+  const fromCwd = path.resolve(process.cwd(), "../packaging/icons/hicolor/scalable/apps/kestic.svg");
+  const fallbackCwd = path.resolve(
+    process.cwd(),
+    "packaging/icons/hicolor/scalable/apps/kestic.svg",
+  );
+  const svgPath = fs.existsSync(fromMeta)
+    ? fromMeta
+    : fs.existsSync(fromCwd)
+      ? fromCwd
+      : fallbackCwd;
+  return `data:image/svg+xml;base64,${fs.readFileSync(svgPath).toString("base64")}`;
+}
+
+const { entry, allLocaleEntries, locale, currentSlug } = Astro.props;
+const chrome = getDocsChrome(locale);
+const isOffline = process.env["KESTIC_DOCS_OFFLINE"] === "1";
+
+const pageHeadings =
+  locale === "de-ch"
+    ? collectDocOutline(entry.body ?? "", toSwissGermanText).h2Headings
+    : collectDocOutline(entry.body ?? "").h2Headings;
+
+const displayTitle = locale === "de-ch" ? toSwissGermanText(entry.data.title) : entry.data.title;
+const displayDescription =
+  locale === "de-ch" ? toSwissGermanText(entry.data.description) : entry.data.description;
+
+let swissHtml: string | null = null;
+if (locale === "de-ch") {
+  if (!entry.rendered?.html) {
+    throw new Error(`Missing pre-rendered HTML for de-ch doc ${entry.id}`);
+  }
+  swissHtml = toSwissGermanDocsHtml(entry.rendered.html, import.meta.env.BASE_URL);
+}
+const rendered = swissHtml === null ? await render(entry) : null;
+
+function docHref(slug: string, targetLocale: SiteLocale = locale): string {
+  if (isOffline) {
+    if (targetLocale === locale) {
+      const depth = currentSlug === "" ? 0 : currentSlug.split("/").length;
+      const prefix = "../".repeat(depth);
+      return slug === "" ? `${prefix}index.html` : `${prefix}${slug}/index.html`;
+    }
+    const totalDepth =
+      (locale === "en" ? 0 : 1) + (currentSlug === "" ? 0 : currentSlug.split("/").length);
+    const prefix = "../".repeat(totalDepth);
+    const localeSeg = targetLocale === "en" ? "" : `${targetLocale}/`;
+    return slug === ""
+      ? `${prefix}${localeSeg}index.html`
+      : `${prefix}${localeSeg}${slug}/index.html`;
+  }
+  const base = import.meta.env.BASE_URL.replace(/\/$/, "");
+  const localePrefix = targetLocale === "en" ? "" : `/${targetLocale}`;
+  return slug === ""
+    ? `${base}${localePrefix}/docs/`
+    : `${base}${localePrefix}/docs/${slug}/`;
+}
+
+const sectionGroups: readonly {
+  readonly keys: readonly DocEntry["data"]["section"][];
+  readonly label: string;
+}[] = [
+  { keys: ["overview"], label: chrome.sections.overview },
+  { keys: ["explanation"], label: chrome.sections.explanation },
+  { keys: ["guides"], label: chrome.sections.guides },
+  { keys: ["troubleshooting"], label: chrome.sections.troubleshooting },
+  { keys: ["reference", "faq"], label: chrome.sections.referenceFaq },
+];
+
+const switcherLocales: readonly { readonly code: SiteLocale; readonly label: string; readonly hreflang: string }[] =
+  [
+    { code: "en", label: "EN", hreflang: "en" },
+    { code: "de", label: "DE", hreflang: "de" },
+    { code: "de-ch", label: "DE-CH", hreflang: "de-CH" },
+  ];
+
+const pageTitle = currentSlug === "" ? displayTitle : `${displayTitle} — ${chrome.handbookTitle}`;
+const homeHref = localeHomeHref(import.meta.env.BASE_URL, locale);
+const iconDataUri = loadIconDataUri();
+const docsNavScript = compileDocsNavScript();
+const canonical = isOffline ? null : new URL(Astro.url.pathname, Astro.site);
+const ogImage = isOffline
+  ? null
+  : new URL(`${import.meta.env.BASE_URL.replace(/\/$/, "")}/og-image.png`, Astro.site);
+---
+
+<!doctype html>
+<html lang={chrome.htmlLang}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <script is:inline>
+      // Mark JS enabled and apply a saved theme before first paint; docs-nav.ts manages the toggle button.
+      document.documentElement.classList.add("js");
+      try {
+        const theme = localStorage.getItem("kestic-theme");
+        if (theme === "light" || theme === "dark") {
+          document.documentElement.dataset.theme = theme;
+        }
+      } catch {
+        // Storage blocked: follow the system.
+      }
+    </script>
+    <title>{pageTitle}</title>
+    <meta name="description" content={displayDescription} />
+    {canonical !== null && <link rel="canonical" href={canonical} />}
+    {
+      !isOffline && (
+        <>
+          <link rel="alternate" hreflang="en" href={new URL(docHref(currentSlug, "en"), Astro.site)} />
+          <link rel="alternate" hreflang="de" href={new URL(docHref(currentSlug, "de"), Astro.site)} />
+          <link
+            rel="alternate"
+            hreflang="de-CH"
+            href={new URL(docHref(currentSlug, "de-ch"), Astro.site)}
+          />
+          <link
+            rel="alternate"
+            hreflang="x-default"
+            href={new URL(docHref(currentSlug, "en"), Astro.site)}
+          />
+        </>
+      )
+    }
+    <link rel="icon" type="image/svg+xml" href={iconDataUri} />
+    <meta name="theme-color" content="#f3f1ec" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#141517" media="(prefers-color-scheme: dark)" />
+    {
+      canonical !== null && ogImage !== null && (
+        <>
+          <meta property="og:title" content={pageTitle} />
+          <meta property="og:description" content={displayDescription} />
+          <meta property="og:type" content="website" />
+          <meta
+            property="og:locale"
+            content={locale === "en" ? "en_US" : locale === "de" ? "de_DE" : "de_CH"}
+          />
+          <meta property="og:url" content={canonical} />
+          <meta property="og:site_name" content="Kestic" />
+          <meta property="og:image" content={ogImage} />
+          <meta property="og:image:type" content="image/png" />
+          <meta property="og:image:width" content="1200" />
+          <meta property="og:image:height" content="630" />
+          <meta property="og:image:alt" content={chrome.ogImageAlt} />
+          <meta name="twitter:card" content="summary_large_image" />
+        </>
+      )
+    }
+  </head>
+  <body>
+    <a class="skip-link" href="#main">{chrome.skipToContent}</a>
+    <header class="topbar">
+      <div>
+        {
+          isOffline ? (
+            <a class="brand" href={docHref("")}>{chrome.handbookTitle}</a>
+          ) : (
+            <>
+              <a class="brand" href={homeHref}>kestic</a>
+              {" / "}
+              <a class="brand" href={docHref("")}>{chrome.handbookShort}</a>
+            </>
+          )
+        }
+      </div>
+      <div class="topbar-controls">
+        <nav class="lang-switcher" aria-label={chrome.languageLabel}>
+          {
+            switcherLocales.map((item) => (
+              <a
+                href={docHref(currentSlug, item.code)}
+                class={item.code === locale ? "lang-link is-current" : "lang-link"}
+                hreflang={item.hreflang}
+                aria-current={item.code === locale ? "true" : undefined}
+                data-lang-choice={isOffline ? undefined : item.code}
+              >{item.label}</a>
+            ))
+          }
+        </nav>
+        <button
+          type="button"
+          class="theme-toggle"
+          aria-label={`${chrome.theme.prefix}: ${chrome.theme.auto}. ${chrome.theme.toLight}`}
+          title={chrome.theme.toLight}
+          data-theme-toggle
+          data-theme-prefix={chrome.theme.prefix}
+          data-label-auto={chrome.theme.auto}
+          data-label-light={chrome.theme.light}
+          data-label-dark={chrome.theme.dark}
+          data-action-auto={chrome.theme.toLight}
+          data-action-light={chrome.theme.toDark}
+          data-action-dark={chrome.theme.toSystem}
+        >
+          <span class="dot" aria-hidden="true"></span>
+          <span aria-hidden="true">
+            {chrome.theme.prefix}: <span data-theme-label>{chrome.theme.auto}</span>
+          </span>
+        </button>
+      </div>
+    </header>
+    <div class="layout">
+      <nav class="sidebar" aria-label={chrome.sidebarLabel}>
+        <details class="sidebar-drawer" open>
+          <summary class="sidebar-toggle">{chrome.sidebarLabel}</summary>
+          <div class="sidebar-groups">
+            {
+              sectionGroups.map((group) => {
+                const items = allLocaleEntries.filter((item) =>
+                  group.keys.includes(item.data.section),
+                );
+                if (items.length === 0) {
+                  return null;
+                }
+                return (
+                  <div class="nav-group">
+                    <p class="nav-heading">{group.label}</p>
+                    <ul>
+                      {items.map((item) => {
+                        const slug = docSlugFromId(item.id);
+                        const isCurrent = slug === currentSlug;
+                        const itemTitle =
+                          locale === "de-ch" ? toSwissGermanText(item.data.title) : item.data.title;
+                        return (
+                          <li>
+                            <a
+                              href={docHref(slug)}
+                              aria-current={isCurrent ? "page" : undefined}
+                            >{itemTitle}</a>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                );
+              })
+            }
+          </div>
+        </details>
+      </nav>
+      <main id="main" class="content">
+        <article>
+          <h1>{displayTitle}</h1>
+          {swissHtml !== null ? <Fragment set:html={swissHtml} /> : rendered && <rendered.Content />}
+        </article>
+      </main>
+      {
+        pageHeadings.length > 0 && (
+          <aside class="page-toc" aria-label={chrome.tocLabel}>
+            <details class="page-toc-drawer" open>
+              <summary class="page-toc-heading">{chrome.tocLabel}</summary>
+              <ul class="page-toc-list">
+                {pageHeadings.map((heading) => (
+                  <li>
+                    <a href={`#${heading.id}`}>{heading.text}</a>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          </aside>
+        )
+      }
+    </div>
+    <footer class="docs-footer">
+      <p>
+        {chrome.footer.handbook} · {chrome.footer.licensedUnder}{" "}
+        <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC-BY-SA-4.0</a>
+        {" · "}
+        <a href="https://github.com/Swissbite/kestic">{chrome.footer.onGithub}</a>
+        {" · "}
+        <a href="https://github.com/Swissbite/kestic/issues">{chrome.footer.reportIssue}</a>
+      </p>
+    </footer>
+    <script is:inline set:html={docsNavScript} />
+  </body>
+</html>

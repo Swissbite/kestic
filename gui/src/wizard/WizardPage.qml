@@ -112,7 +112,7 @@ Kirigami.ScrollablePage {
         rightPadding: Kirigami.Units.largeSpacing
         contentItem: Item {
             id: footerRow
-            implicitHeight: footerFlow.implicitHeight
+            implicitHeight: footerRowLayout.implicitHeight
 
             // A disabled button takes no click; the click reaches this row.
             TapHandler {
@@ -125,26 +125,49 @@ Kirigami.ScrollablePage {
                 }
             }
 
-            Flow {
-                id: footerFlow
-                readonly property real totalButtonsWidth:
-                    (backBtn.visible ? backBtn.implicitWidth + spacing : 0)
-                    + stepButtons.implicitWidth
-                    + (cancelBtn.visible ? cancelBtn.implicitWidth + spacing : 0)
-                width: Math.min(totalButtonsWidth, footerRow.width)
-                anchors.right: parent.right
+            RowLayout {
+                id: footerRowLayout
+                anchors.fill: parent
                 spacing: Kirigami.Units.smallSpacing
+
+                Item {
+                    Layout.fillWidth: true
+                }
 
                 Controls.Button {
                     id: backBtn
                     text: Texts.label("back")
                     visible: wizard.canGoBack && !wizard.locked
+                    Layout.alignment: Qt.AlignVCenter
                     Accessible.name: text
                     onClicked: wizard.backClicked()
                 }
 
-                Row {
+                Flow {
                     id: stepButtons
+                    readonly property real contentButtonsWidth: {
+                        var total = 0;
+                        var count = 0;
+                        for (var i = 0; i < children.length; ++i) {
+                            var c = children[i];
+                            if (c && c.visible) {
+                                if (count > 0) total += spacing;
+                                total += c.implicitWidth;
+                                count += 1;
+                            }
+                        }
+                        return total;
+                    }
+                    readonly property real maxStepWidth: Math.max(
+                        0,
+                        footerRow.width
+                            - footerRowLayout.spacing
+                            - (backBtn.visible ? backBtn.implicitWidth + footerRowLayout.spacing : 0)
+                            - (cancelBtn.visible ? cancelBtn.implicitWidth + footerRowLayout.spacing : 0)
+                    )
+                    Layout.preferredWidth: Math.min(contentButtonsWidth, maxStepWidth)
+                    Layout.maximumWidth: maxStepWidth
+                    Layout.alignment: Qt.AlignVCenter
                     spacing: Kirigami.Units.smallSpacing
                 }
 
@@ -153,6 +176,7 @@ Kirigami.ScrollablePage {
                     objectName: "wizardCancelButton"
                     text: Texts.label("cancel")
                     visible: !wizard.locked
+                    Layout.alignment: Qt.AlignVCenter
                     Accessible.name: text
                     onClicked: {
                         if (wizard.hasInput) {

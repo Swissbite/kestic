@@ -137,13 +137,7 @@ fn ac_m0_05_1_deb_contains_qml_depends_recommends_notifyrc_and_autostart() {
         ".deb missing `Recommends: restic (>= 0.18.0)` in:\n{info}"
     );
 
-    let contents_out = Command::new("dpkg-deb")
-        .arg("-c")
-        .arg(&deb_path)
-        .output()
-        .expect("run dpkg-deb -c");
-    assert!(contents_out.status.success(), "dpkg-deb -c failed");
-    let contents = String::from_utf8_lossy(&contents_out.stdout);
+    let contents = deb_contents();
 
     for required_file in [
         "./usr/bin/kestic",
@@ -404,13 +398,7 @@ fn control_field(control: &str, field: &str) -> Vec<String> {
 /// recommends them; a missing program stays «needs installation» at run time.
 #[test]
 fn m5_s04_deb_suggests_rclone_and_openssh_client_only() {
-    let out = Command::new("dpkg-deb")
-        .arg("-f")
-        .arg(find_deb_package())
-        .output()
-        .expect("run dpkg-deb -f");
-    assert!(out.status.success(), "dpkg-deb -f failed");
-    let control = String::from_utf8_lossy(&out.stdout);
+    let control = deb_control();
 
     let suggests = control_field(&control, "Suggests");
     assert!(
@@ -446,13 +434,7 @@ fn m5_s04_deb_suggests_rclone_and_openssh_client_only() {
 /// restic.
 #[test]
 fn m5_s06_deb_depends_on_gpgv() {
-    let out = Command::new("dpkg-deb")
-        .arg("-f")
-        .arg(find_deb_package())
-        .output()
-        .expect("run dpkg-deb -f");
-    assert!(out.status.success(), "dpkg-deb -f failed");
-    let control = String::from_utf8_lossy(&out.stdout);
+    let control = deb_control();
 
     // (a)
     assert!(
@@ -503,6 +485,19 @@ fn deb_control() -> String {
         .expect("run dpkg-deb -f");
     assert!(out.status.success(), "dpkg-deb -f failed");
     String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+fn deb_contents() -> &'static str {
+    static CONTENTS: OnceLock<String> = OnceLock::new();
+    CONTENTS.get_or_init(|| {
+        let out = Command::new("dpkg-deb")
+            .arg("-c")
+            .arg(find_deb_package())
+            .output()
+            .expect("run dpkg-deb -c");
+        assert!(out.status.success(), "dpkg-deb -c failed");
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    })
 }
 
 /// AC-M6-22-1: the `.deb` installs next to any Qt from 6.10 on: (a) `Depends` names no
@@ -865,4 +860,84 @@ fn main() {
         );
         String::from_utf8_lossy(&built.stderr).into_owned()
     }
+}
+
+/// AC-M9-216-2 (c) & AC-M9-216-4: The `.deb` installs every `po/<lang>/kestic.po` plus generated
+/// `de_CH` and `de_LI` under `/usr/share/locale/<lang>/LC_MESSAGES/kestic.mo`, and ships
+/// localized `.desktop` and `kestic.notifyrc` files passing `desktop-file-validate`.
+#[test]
+fn ac_m9_216_2_and_4_deb_ships_all_locales_and_localized_desktop_files() {
+    let root = workspace_root();
+    let mut expected_langs: std::collections::BTreeSet<String> =
+        kestic_test_support::po::discover_po_catalogs(&root.join("po"))
+            .into_keys()
+            .collect();
+    if expected_langs.contains("de") {
+        expected_langs.insert("de_CH".to_string());
+        expected_langs.insert("de_LI".to_string());
+    }
+    assert!(
+        expected_langs.contains("de")
+            && expected_langs.contains("de_CH")
+            && expected_langs.contains("de_LI"),
+        "expected de, de_CH, de_LI in {expected_langs:?}"
+    );
+
+    let contents = deb_contents();
+
+    for lang in &expected_langs {
+        let rel = format!("./usr/share/locale/{lang}/LC_MESSAGES/kestic.mo");
+        assert!(
+            contents.contains(&rel),
+            "AC-M9-216-2 (c): .deb missing `{rel}` in:\n{contents}"
+        );
+    }
+
+    let deb_root = unpacked_deb_root();
+    let app_desktop = deb_root.join("usr/share/applications/net.daester.Kestic.desktop");
+    let daemon_desktop = deb_root.join("etc/xdg/autostart/net.daester.Kestic.daemon.desktop");
+    let validate = Command::new("desktop-file-validate")
+        .arg(&app_desktop)
+        .arg(&daemon_desktop)
+        .output()
+        .expect("run desktop-file-validate on shipped .desktop files");
+    assert!(
+        validate.status.success(),
+        "AC-M9-216-4: desktop-file-validate failed:\n{}\n{}",
+        String::from_utf8_lossy(&validate.stdout),
+        String::from_utf8_lossy(&validate.stderr)
+    );
+    for desktop_path in [&app_desktop, &daemon_desktop] {
+        let text = fs::read_to_string(desktop_path).expect("read shipped desktop file");
+        for lang in &expected_langs {
+            assert!(
+                text.contains(&format!("[{lang}]=")),
+                "AC-M9-216-4: {} missing [{lang}] translations:\n{text}",
+                desktop_path.display()
+            );
+        }
+    }
+
+    let notifyrc_path = deb_root.join("usr/share/knotifications6/kestic.notifyrc");
+    let notifyrc = fs::read_to_string(&notifyrc_path).expect("read shipped kestic.notifyrc");
+    for lang in &expected_langs {
+        assert!(
+            notifyrc.contains(&format!("[{lang}]=")),
+            "AC-M9-216-4: kestic.notifyrc missing [{lang}] translations"
+        );
+    }
+    assert!(
+        notifyrc.contains(
+            "Comment[de]=Kestic sichert nach dem Schließen des Fensters im Hintergrund weiter"
+        ),
+        "AC-M9-216-4: kestic.notifyrc [de] must use standard German `Schließen`"
+    );
+    assert!(
+        notifyrc.contains(
+            "Comment[de_CH]=Kestic sichert nach dem Schliessen des Fensters im Hintergrund weiter"
+        ) && notifyrc.contains(
+            "Comment[de_LI]=Kestic sichert nach dem Schliessen des Fensters im Hintergrund weiter"
+        ),
+        "AC-M9-216-4: kestic.notifyrc [de_CH] and [de_LI] must use Swiss German `Schliessen`"
+    );
 }

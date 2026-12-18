@@ -14,7 +14,7 @@ Kirigami.ApplicationWindow {
     title: Texts.label("about_kestic")
     flags: Qt.Dialog
     width: Math.round(Kirigami.Units.gridUnit * 34)
-    height: Math.round(Kirigami.Units.gridUnit * 32)
+    height: Math.round(Kirigami.Units.gridUnit * 36)
     minimumWidth: Math.round(Kirigami.Units.gridUnit * 22)
     minimumHeight: Math.round(Kirigami.Units.gridUnit * 18)
     visible: false

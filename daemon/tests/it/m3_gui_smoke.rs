@@ -16,8 +16,8 @@ use crate::common;
 use common::revision::UpdateNow;
 
 use common::m3::{
-    FakeSetup, M3Rig, StdFakes, backup_summary, connect_local_repo, connect_rest_repo,
-    latest_variant, no_run_conditions as no_conditions, wait_for_state,
+    FakeSetup, M3Rig, StdFakes, add_folder_backup, backup_summary, connect_local_repo,
+    connect_rest_repo, latest_variant, no_run_conditions as no_conditions, wait_for_state,
 };
 use common::{find_kestic_binary, run_isolated_test};
 use kestic_core::clock::FakeClock;
@@ -180,6 +180,7 @@ fn status_rows_env(root: &Path) -> (M3Rig, StdFakes) {
 ///   `m3-overview-status-wide-en.png` (`packaging/screenshots.tsv`).
 /// - AC-M1-13-8 (b): main menu is identical over a configured overview.
 /// - AC-M6-13-3: Handbook menu and F1 open offline HTML, web fallback, or copy-URL dialog.
+/// - AC-M9-389-4: `de` resolves offline `de/`, `de_CH` resolves offline `de-ch/`, and localized online fallbacks.
 #[test]
 fn m3_08_3_and_m1_13_8_and_m6_13_3_configured_overview_menu_and_handbook() {
     run_isolated_test(
@@ -203,58 +204,90 @@ fn m3_08_3_and_m1_13_8_and_m6_13_3_configured_overview_menu_and_handbook() {
             }
 
             let offline_dir = root.join("offline-docs");
-            fs::create_dir_all(offline_dir.join("troubleshooting")).expect("mkdir troubleshooting");
-            fs::create_dir_all(offline_dir.join("guides/custom-certificate"))
-                .expect("mkdir custom-certificate");
-            fs::write(offline_dir.join("index.html"), "<html></html>").expect("write index");
-            fs::write(
-                offline_dir.join("troubleshooting/index.html"),
-                "<html></html>",
-            )
-            .expect("write troubleshooting");
-            fs::write(
-                offline_dir.join("guides/custom-certificate/index.html"),
-                "<html></html>",
-            )
-            .expect("write custom-certificate");
+            for prefix in ["", "de/", "de-ch/"] {
+                fs::create_dir_all(offline_dir.join(format!("{prefix}troubleshooting")))
+                    .expect("mkdir troubleshooting");
+                fs::create_dir_all(offline_dir.join(format!("{prefix}guides/custom-certificate")))
+                    .expect("mkdir custom-certificate");
+                fs::write(
+                    offline_dir.join(format!("{prefix}index.html")),
+                    "<html></html>",
+                )
+                .expect("write index");
+                fs::write(
+                    offline_dir.join(format!("{prefix}troubleshooting/index.html")),
+                    "<html></html>",
+                )
+                .expect("write troubleshooting");
+                fs::write(
+                    offline_dir.join(format!("{prefix}guides/custom-certificate/index.html")),
+                    "<html></html>",
+                )
+                .expect("write custom-certificate");
+            }
 
             let offline_str = offline_dir.to_string_lossy().into_owned();
-            let offline_url = format!("file://{offline_str}/index.html");
-            let log_offline = root.join("url-log-offline.txt");
-            let log_offline_str = log_offline.to_string_lossy().into_owned();
-            run_m3_gui_smoke_ephemeral_with_env(
-                root,
-                "m3-handbook-f1",
-                "wide",
-                "en",
-                &[
-                    ("KESTIC_SMOKE_OFFLINE_DOCS_DIR", &offline_str),
-                    ("KESTIC_SMOKE_URL_LOG", &log_offline_str),
-                    ("KESTIC_SMOKE_EXPECTED_URL", &offline_url),
-                ],
-            );
+            for (lang, expected_offline_url) in [
+                ("en", format!("file://{offline_str}/index.html")),
+                ("de", format!("file://{offline_str}/de/index.html")),
+                ("de_CH", format!("file://{offline_str}/de-ch/index.html")),
+            ] {
+                let log_offline = root.join(format!("url-log-offline-{lang}.txt"));
+                let log_offline_str = log_offline.to_string_lossy().into_owned();
+                run_m3_gui_smoke_ephemeral_with_env(
+                    root,
+                    "m3-handbook-f1",
+                    "wide",
+                    lang,
+                    &[
+                        ("KESTIC_SMOKE_OFFLINE_DOCS_DIR", &offline_str),
+                        ("KESTIC_SMOKE_URL_LOG", &log_offline_str),
+                        ("KESTIC_SMOKE_EXPECTED_URL", &expected_offline_url),
+                    ],
+                );
+            }
 
             let missing_dir = root.join("no-offline-docs");
             let missing_str = missing_dir.to_string_lossy().into_owned();
-            let web_url = "https://swissbite.github.io/kestic/docs/";
-            let log_web = root.join("url-log-web.txt");
-            let log_web_str = log_web.to_string_lossy().into_owned();
-            run_m3_gui_smoke_ephemeral_with_env(
-                root,
-                "m3-handbook-f1",
-                "wide",
-                "de",
-                &[
-                    ("KESTIC_SMOKE_OFFLINE_DOCS_DIR", &missing_str),
-                    ("KESTIC_SMOKE_URL_LOG", &log_web_str),
-                    ("KESTIC_SMOKE_EXPECTED_URL", web_url),
-                ],
-            );
+            for (lang, web_url) in [
+                ("en", "https://swissbite.github.io/kestic/docs/"),
+                ("de", "https://swissbite.github.io/kestic/de/docs/"),
+                ("de_CH", "https://swissbite.github.io/kestic/de-ch/docs/"),
+            ] {
+                let log_web = root.join(format!("url-log-web-{lang}.txt"));
+                let log_web_str = log_web.to_string_lossy().into_owned();
+                run_m3_gui_smoke_ephemeral_with_env(
+                    root,
+                    "m3-handbook-f1",
+                    "wide",
+                    lang,
+                    &[
+                        ("KESTIC_SMOKE_OFFLINE_DOCS_DIR", &missing_str),
+                        ("KESTIC_SMOKE_URL_LOG", &log_web_str),
+                        ("KESTIC_SMOKE_EXPECTED_URL", web_url),
+                    ],
+                );
+            }
 
-            for (layout, lang, persistent) in [
-                ("wide", "en", true),
-                ("wide", "de", false),
-                ("narrow", "en", false),
+            for (layout, lang, web_url, persistent) in [
+                (
+                    "wide",
+                    "en",
+                    "https://swissbite.github.io/kestic/docs/",
+                    true,
+                ),
+                (
+                    "wide",
+                    "de",
+                    "https://swissbite.github.io/kestic/de/docs/",
+                    false,
+                ),
+                (
+                    "narrow",
+                    "en",
+                    "https://swissbite.github.io/kestic/docs/",
+                    false,
+                ),
             ] {
                 let log_fail = root.join(format!("url-log-fail-{layout}-{lang}.txt"));
                 let log_fail_str = log_fail.to_string_lossy().into_owned();
@@ -334,7 +367,12 @@ fn overview_shows_no_percentage_while_scanning_and_percentage_afterwards() {
                         .as_ref()
                         .is_some_and(|p| p.phase == phase && p.bytes_done > 0)
                 });
-                for lang in ["en", "de"] {
+                let langs: &[&str] = if phase == RunProgressPhase::ScanFinished {
+                    &["en", "de", "de_CH"]
+                } else {
+                    &["en", "de"]
+                };
+                for &lang in langs {
                     run_m3_gui_smoke(
                         root,
                         scenario,
@@ -351,6 +389,73 @@ fn overview_shows_no_percentage_while_scanning_and_percentage_afterwards() {
                     |s| backup_summary(s, &docs_id).active_run.is_none(),
                 );
             }
+            rig.daemon.stop();
+        },
+    );
+}
+
+/// #652: In a tall narrow window (no vertical scrollbar) with >=2 backups, Overview stays
+/// 1-column and `cardActiveProgressLabel` wraps inside its card without overflowing; in compact
+/// 2-column mode (~680x900) the long progress text wraps without overflowing the card.
+#[test]
+fn overview_narrow_stays_one_column_and_wraps_progress_text() {
+    run_isolated_test(
+        "overview_narrow_stays_one_column_and_wraps_progress_text",
+        "KESTIC_M3_GUI_NARROW_PROGRESS_INNER",
+        |root| {
+            let _fakes = gui_fakes(false, &["HomeWifi"]);
+            let rig = start_rig(root, datetime!(2026-12-01 10:00:00 UTC), false);
+            let wrapper = &rig.wrapper;
+            let dest = rig.add_destination("Progress Vault", |_| {});
+            let docs_id = rig
+                .add_backup_to(&dest, "Docs", |b| b.run_conditions = no_conditions())
+                .id;
+            let long_dir = root.join(format!("src-{}", "very-long-archive-segment-".repeat(6)));
+            let _photos_id =
+                add_folder_backup(&rig.daemon.client, &long_dir, &dest.id, "Photos", |b| {
+                    b.run_conditions = no_conditions()
+                })
+                .id;
+
+            let long_status_line = concat!(
+                r#"{"message_type":"status","percent_done":0.997,"files_done":12000,"#,
+                r#""bytes_done":322500000000,"total_bytes":323400000000,"#,
+                r#""seconds_elapsed":600,"seconds_remaining":3599}"#,
+                "\n",
+            );
+            wrapper.hold_with_output("backup", long_status_line);
+            rig.daemon
+                .client
+                .start_backup(docs_id.as_str())
+                .expect("start Docs");
+            wait_for_state(
+                &rig.daemon.client,
+                Duration::from_secs(20),
+                "narrow-progress",
+                |s| {
+                    s.overall.active_run_progress.as_ref().is_some_and(|p| {
+                        p.phase == RunProgressPhase::ScanFinished && p.bytes_done > 0
+                    })
+                },
+            );
+
+            for lang in ["en", "de"] {
+                run_m3_gui_smoke(
+                    root,
+                    "m3-overview-narrow-progress",
+                    "narrow",
+                    lang,
+                    &smoke_artifact("overview-narrow-progress", "narrow", lang),
+                );
+            }
+
+            wrapper.release("backup");
+            wait_for_state(
+                &rig.daemon.client,
+                Duration::from_secs(30),
+                "run done",
+                |s| backup_summary(s, &docs_id).active_run.is_none(),
+            );
             rig.daemon.stop();
         },
     );
@@ -1371,6 +1476,74 @@ fn ac_m6_13_5_c_error_help_actions_open_matching_doc_targets() {
                 ],
             );
 
+            rig.daemon.stop();
+        },
+    );
+}
+
+/// AC-M6-52-1: «About Kestic» in English and German shows the name explanation (KDE + restic)
+/// in the window language (a) and includes it in the smoke test text list (b), with screenshot.
+#[test]
+fn ac_m6_52_1_about_page_explains_kestic_name() {
+    run_isolated_test(
+        "ac_m6_52_1_about_page_explains_kestic_name",
+        "KESTIC_M6_52_1_INNER",
+        |root| {
+            let (rig, _fakes, _dest, _id) = editor_env(root);
+            let iso = kestic_test_support::gui::IsolatedEnv::adopt(root);
+            let dbus_addr =
+                std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
+            let kestic_bin = find_kestic_binary();
+            let smoke = kestic_test_support::gui::SmokeContext {
+                kestic_bin: &kestic_bin,
+                iso: &iso,
+                dbus_addr: &dbus_addr,
+            };
+            let en_desc_prefix = "Encrypted backup manager for Plasma powered by restic";
+            let de_desc_prefix = "Verschlüsselte Backup-Verwaltung für Plasma auf Basis von restic";
+            let en_name = "The name combines KDE and restic.";
+            let de_name = "Der Name verbindet KDE und restic.";
+            let en_affil = "Kestic is an independent project and is not affiliated with KDE e.V. or the restic project.";
+            let de_affil = "Kestic ist ein unabhängiges Projekt und steht in keiner offiziellen Verbindung zu KDE e.V. oder dem restic-Projekt.";
+
+            for (lang, desc_prefix, name_text, affil_text) in [
+                ("en", en_desc_prefix, en_name, en_affil),
+                ("de", de_desc_prefix, de_name, de_affil),
+            ] {
+                smoke.run_with_env(
+                    "m3-show-about-on-start",
+                    "wide",
+                    lang,
+                    &smoke_artifact("m6-s52-about", "wide", lang),
+                    &["--show-about"],
+                    &build_env(),
+                );
+                let dump = root.join(format!("m6-s52-texts-{lang}.tsv"));
+                run_m3_gui_smoke_ephemeral_with_env(
+                    root,
+                    "m3-all-pages-texts",
+                    "wide",
+                    lang,
+                    &[("KESTIC_SMOKE_TEXT_DUMP", dump.to_str().expect("utf-8 path"))],
+                );
+                let raw = fs::read_to_string(&dump).expect("read text dump");
+                let about_texts: Vec<String> = raw
+                    .lines()
+                    .filter_map(|l| l.split_once('\t'))
+                    .filter(|(page, _)| *page == "about")
+                    .map(|(_, t)| t.replace("\\n", "\n"))
+                    .collect();
+                assert!(
+                    about_texts.iter().any(|t| {
+                        t.contains(desc_prefix) && t.contains(name_text) && !t.contains(affil_text)
+                    }),
+                    "(b) {lang}: about text list must contain shortDescription with {name_text:?} and without affiliation text, got: {about_texts:#?}"
+                );
+                assert!(
+                    about_texts.iter().any(|t| t == affil_text),
+                    "(b) {lang}: about text list must contain separate affiliation text {affil_text:?}, got: {about_texts:#?}"
+                );
+            }
             rig.daemon.stop();
         },
     );

@@ -77,15 +77,47 @@ impl PrunePreviewSummary {
     pub fn freed_size(&self) -> Option<String> {
         let line = self.freed_summary.as_deref()?;
         line.char_indices()
-            .filter(|(_, c)| c.is_ascii_digit())
+            .filter(|(start, c)| c.is_ascii_digit() && valid_size_start(&line[..*start]))
             .find_map(|(start, _)| size_at(&line[start..]))
             .map(str::to_string)
     }
+
+    /// The freed size in bytes, parsed from [`Self::freed_size`].
+    pub fn freed_bytes(&self) -> Option<u64> {
+        parse_restic_size(&self.freed_size()?)
+    }
+}
+
+/// Only allows a size to start at whitespace, `(`, `[`, start of line, or after `v<digits>.`.
+fn valid_size_start(prefix: &str) -> bool {
+    if prefix.is_empty() || prefix.ends_with(|c: char| c.is_whitespace() || c == '(' || c == '[') {
+        return true;
+    }
+    if let Some(before_dot) = prefix.strip_suffix('.') {
+        let digits_stripped = before_dot.trim_end_matches(|c: char| c.is_ascii_digit());
+        return digits_stripped.len() < before_dot.len()
+            && (digits_stripped == "v"
+                || digits_stripped
+                    .strip_suffix('v')
+                    .is_some_and(|p| p.ends_with(char::is_whitespace)));
+    }
+    false
 }
 
 /// The size at the start of `text`: digits, an optional fraction, at most one blank, and `B`,
 /// `KiB`, `MiB`, `GiB` or `TiB`.
 fn size_at(text: &str) -> Option<&str> {
+    const UNITS: [&str; 5] = ["B", "KiB", "MiB", "GiB", "TiB"];
+    let match_unit = |s: &str| {
+        UNITS.into_iter().find(|u| {
+            s.strip_prefix(u).is_some_and(|after| {
+                !after
+                    .chars()
+                    .next()
+                    .is_some_and(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '/'))
+            })
+        })
+    };
     let digits = |s: &str| s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len());
     let mut end = digits(text);
     if end == 0 {
@@ -100,17 +132,12 @@ fn size_at(text: &str) -> Option<&str> {
     let mut rest = &text[end..];
     if let Some(blank) = rest.chars().next().filter(|c| c.is_whitespace()) {
         let after = &rest[blank.len_utf8()..];
-        if ["B", "KiB", "MiB", "GiB", "TiB"]
-            .iter()
-            .any(|u| after.starts_with(u))
-        {
+        if match_unit(after).is_some() {
             end += blank.len_utf8();
             rest = after;
         }
     }
-    let unit = ["B", "KiB", "MiB", "GiB", "TiB"]
-        .into_iter()
-        .find(|u| rest.starts_with(u))?;
+    let unit = match_unit(rest)?;
     Some(&text[..end + unit.len()])
 }
 
@@ -119,44 +146,62 @@ fn parse_prune_dry_run_output(
     lines: &[String],
     transparent_command: String,
 ) -> PrunePreviewSummary {
-    let mut summary = PrunePreviewSummary {
-        delete_packs: None,
-        keep_packs: None,
-        freed_summary: None,
-        transparent_command,
-    };
+    let mut total_prune_line: Option<String> = None;
+    let mut to_delete_line: Option<String> = None;
+    let mut will_remove_line: Option<String> = None;
+    let mut to_keep_line: Option<String> = None;
+    let mut remaining_line: Option<String> = None;
 
     for line in lines {
-        let lower = line.trim().to_ascii_lowercase();
-        if (lower.starts_with("to delete:")
-            || lower.contains("will remove")
-            || lower.contains("unused size"))
-            && summary.freed_summary.is_none()
-        {
-            summary.freed_summary = Some(line.trim().to_string());
+        let trimmed = line.trim();
+        let lower = trimmed.to_ascii_lowercase();
+        if lower.starts_with("total prune:") && total_prune_line.is_none() {
+            total_prune_line = Some(trimmed.to_string());
+        } else if lower.starts_with("to delete:") && to_delete_line.is_none() {
+            to_delete_line = Some(trimmed.to_string());
+        } else if lower.contains("will remove") && will_remove_line.is_none() {
+            will_remove_line = Some(trimmed.to_string());
         }
-        if lower.starts_with("to delete:") && summary.delete_packs.is_none() {
-            summary.delete_packs = extract_pack_count(&lower);
-        }
-        if lower.starts_with("to keep:") && summary.keep_packs.is_none() {
-            summary.keep_packs = extract_pack_count(&lower);
+        if lower.starts_with("to keep:") && to_keep_line.is_none() {
+            to_keep_line = Some(trimmed.to_string());
+        } else if lower.starts_with("remaining:") && remaining_line.is_none() {
+            remaining_line = Some(trimmed.to_string());
         }
     }
 
-    summary
+    let freed_summary = total_prune_line.or(to_delete_line).or(will_remove_line);
+    let delete_packs = freed_summary.as_deref().and_then(extract_pack_count);
+    let keep_packs = to_keep_line
+        .as_deref()
+        .and_then(extract_pack_count)
+        .or_else(|| remaining_line.as_deref().and_then(extract_pack_count));
+
+    PrunePreviewSummary {
+        delete_packs,
+        keep_packs,
+        freed_summary,
+        transparent_command,
+    }
 }
 
-fn extract_pack_count(lower: &str) -> Option<u64> {
-    // Examples: "to delete: 12 packs (3.4 MiB)" or "to delete: 0 blobs / 0 B"
-    for token in lower.split_whitespace() {
-        let clean = token.trim_matches(|c: char| !c.is_ascii_digit());
-        if !clean.is_empty()
-            && let Ok(n) = clean.parse::<u64>()
-        {
-            return Some(n);
-        }
+fn extract_pack_count(line: &str) -> Option<u64> {
+    // Examples: "to delete: 12 packs (3.4 MiB)" or "total prune: 8 blobs / 980.330 KiB"
+    let after_label = line.split_once(':').map_or(line, |(_, rest)| rest);
+    let head = after_label.split('/').next().unwrap_or(after_label);
+    let mut tokens = head.split_whitespace();
+    let count_tok = tokens.next()?;
+    let unit_tok = tokens.next()?;
+    if count_tok.is_empty() || !count_tok.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
     }
-    None
+    let unit = unit_tok.trim_end_matches(|c: char| !c.is_ascii_alphabetic());
+    if !matches!(
+        unit.to_ascii_lowercase().as_str(),
+        "blob" | "blobs" | "pack" | "packs"
+    ) {
+        return None;
+    }
+    count_tok.parse::<u64>().ok()
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -314,10 +359,13 @@ fn parse_prune_text_freed_bytes(lines: &[String]) -> Option<u64> {
     parse_restic_size(rest.split_once('/')?.1.trim())
 }
 
-/// A size as restic prints it (`"512 B"`, `"1.204 MiB"`) in bytes; decimals are cut off.
+/// A size as restic prints it (`"512 B"`, `"1.204 MiB"`, `"7GiB"`) in bytes; decimals are cut off.
 fn parse_restic_size(text: &str) -> Option<u64> {
-    let (number, unit) = text.split_once(' ')?;
-    let shift: u32 = match unit.trim() {
+    let text = text.trim();
+    let unit_start = text.find(|c: char| c.is_ascii_alphabetic())?;
+    let number = text[..unit_start].trim();
+    let unit = text[unit_start..].trim();
+    let shift: u32 = match unit {
         "B" => 0,
         "KiB" => 10,
         "MiB" => 20,
@@ -325,11 +373,16 @@ fn parse_restic_size(text: &str) -> Option<u64> {
         "TiB" => 40,
         _ => return None,
     };
-    let (int, frac) = number.split_once('.').unwrap_or((number, ""));
+    let (int, frac) = match number.split_once('.') {
+        Some((_, "")) => return None,
+        Some((i, f)) => (i, f),
+        None => (number, ""),
+    };
     let digits_only = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
-    if int.is_empty() || frac.len() > 9 || !digits_only(int) || !digits_only(frac) {
+    if int.is_empty() || !digits_only(int) || !digits_only(frac) {
         return None;
     }
+    let frac = &frac[..frac.len().min(9)];
     let mantissa: u128 = format!("{int}{frac}").parse().ok()?;
     let scale = 10u128.pow(u32::try_from(frac.len()).ok()?);
     let bytes = mantissa.checked_mul(1u128 << shift)? / scale;
@@ -670,3 +723,6 @@ pub fn execute_unlock(
     let host = current_local_hostname();
     execute_unlock_with(destination, runtime, &host, is_local_pid_alive, extra_env)
 }
+
+#[cfg(test)]
+mod tests;

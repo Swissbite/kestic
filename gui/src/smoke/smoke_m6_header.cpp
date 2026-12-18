@@ -622,7 +622,7 @@ int snapshot_missing_scene(QQuickWindow* w, QObject*, const QString& lang, const
     const QString expected = loc(lang,
         "Latest snapshot missing from the destination. The destination was changed outside Kestic. "
         "Kestic backs up again on the next run. · Newest snapshot in the destination: 9 days ago",
-        "Letzter Snapshot fehlt im Ziel. Das Ziel wurde ausserhalb von Kestic verändert. "
+        "Letzter Snapshot fehlt im Ziel. Das Ziel wurde außerhalb von Kestic verändert. "
         "Kestic sichert beim nächsten Lauf neu. · Neuester Snapshot im Ziel: vor 9 Tagen");
     CHECK(4371, wait_until([&] { return role_value(backups, row, "statusText").toString() == expected; }, 10000),
         qPrintable(QStringLiteral("(e, f) the card reads «%1», expected «%2»")
@@ -764,10 +764,11 @@ int start_all_scene(QQuickWindow* w, QObject* backend, const QString& lang, cons
     CHECK(4354, wait_until([&] { return !shown_named(w, "startAllSkippedBanner").isEmpty(); }, 10000),
         "(b) the banner «skipped» is shown");
     settle(w);
-    const QString text = only_shown_text(w, "startAllSkippedBanner");
-    const QRegularExpression photos(loc(lang, "Photos \\([^;()]+; connect the source\\)", "Photos \\([^;()]+; Quelle anschliessen\\)"));
+    const QList<QQuickItem*> skipped = shown_named(w, "startAllSkippedBanner");
+    const QString text = skipped.size() == 1 ? skipped.constFirst()->property("plainText").toString() : QString();
+    const QRegularExpression photos(loc(lang, "Photos \\([^;()]+; connect the source\\)", "Photos \\([^;()]+; Quelle anschließen\\)"));
     const QRegularExpression laptop(loc(lang, "Laptop \\([^;()]+; start it with ‘Back Up Now’ on its card\\)",
-        "Laptop \\([^;()]+; auf der Karte mit «Jetzt sichern» starten\\)"));
+        "Laptop \\([^;()]+; auf der Karte mit „Jetzt sichern“ starten\\)"));
     CHECK(4355, photos.match(text).hasMatch(),
         qPrintable(QStringLiteral("(b) the banner «%1» names no reason and fix for «Photos»").arg(text)));
     CHECK(4356, laptop.match(text).hasMatch(),

@@ -151,7 +151,7 @@ Item {
 
     // An icon-only button shows its name as a tooltip also while it has the keyboard focus; the
     // pointer shows the button's own tooltip.
-    Controls.ToolTip {
+    WrappedToolTip {
         id: focusToolTip
         objectName: "keyboardFocusToolTip"
         readonly property Item target: keys.iconOnlyButton(keys.rootWindow.activeFocusItem)

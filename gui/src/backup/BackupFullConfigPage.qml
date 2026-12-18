@@ -97,7 +97,7 @@ Kirigami.ScrollablePage {
             spacing: Kirigami.Units.smallSpacing
             ColumnLayout {
                 Layout.fillWidth: true
-                spacing: 2
+                spacing: Kirigami.Units.smallSpacing / 2
                 Controls.Label {
                     text: navRow.rowTitle
                     font.bold: true
@@ -106,6 +106,7 @@ Kirigami.ScrollablePage {
                 }
                 Controls.Label {
                     text: navRow.rowValue
+                    textFormat: Text.PlainText
                     font: navRow.monospace ? Kirigami.Theme.fixedWidthFont : Kirigami.Theme.defaultFont
                     color: navRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                     wrapMode: Text.WordWrap
@@ -130,14 +131,36 @@ Kirigami.ScrollablePage {
             id: configurationForm
             Layout.fillWidth: true
 
-            Controls.Label {
+            Item {
                 Kirigami.FormData.label: Texts.label("name_label")
-                text: backupData ? backupData.name : ""
+                implicitWidth: 0
+                implicitHeight: fullCfgNameLbl.implicitHeight
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 18
+                Layout.fillWidth: true
+
+                Controls.Label {
+                    id: fullCfgNameLbl
+                    width: parent.width
+                    text: backupData ? backupData.name : ""
+                    textFormat: Text.PlainText
+                    wrapMode: Text.WordWrap
+                }
             }
-            Controls.Label {
+            Item {
                 Kirigami.FormData.label: i18n("ID:")
-                text: backupData ? backupData.backupId : ""
-                font: Kirigami.Theme.fixedWidthFont
+                implicitWidth: 0
+                implicitHeight: fullCfgIdLbl.implicitHeight
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 18
+                Layout.fillWidth: true
+
+                Controls.Label {
+                    id: fullCfgIdLbl
+                    width: parent.width
+                    text: backupData ? backupData.backupId : ""
+                    textFormat: Text.PlainText
+                    font: Kirigami.Theme.fixedWidthFont
+                    wrapMode: Text.WrapAnywhere
+                }
             }
         }
 
@@ -242,12 +265,21 @@ Kirigami.ScrollablePage {
             twinFormLayouts: [configurationForm]
             Layout.fillWidth: true
 
-            Controls.Label {
+            Item {
                 Kirigami.FormData.label: i18n("Destination maintenance:")
-                text: backupData && backupData.pendingForget
-                    ? i18n("Retention pending: the destination was locked")
-                    : i18n("Up to date")
-                wrapMode: Text.WordWrap
+                implicitWidth: 0
+                implicitHeight: fullCfgMaintLbl.implicitHeight
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 18
+                Layout.fillWidth: true
+
+                Controls.Label {
+                    id: fullCfgMaintLbl
+                    width: parent.width
+                    text: backupData && backupData.pendingForget
+                        ? i18n("Retention pending: the destination was locked")
+                        : i18n("Up to date")
+                    wrapMode: Text.WordWrap
+                }
             }
         }
 

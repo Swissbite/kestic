@@ -12,11 +12,13 @@ import type { Screenshot } from "../screenshots.ts";
 
 interface Props {
   shot: Screenshot;
+  enlargeLabel: string;
+  enlargeAriaPrefix: string;
   number?: number;
   eager?: boolean;
 }
 
-const { shot, number, eager = false } = Astro.props;
+const { shot, enlargeLabel, enlargeAriaPrefix, number, eager = false } = Astro.props;
 const label = number === undefined ? null : String(number).padStart(2, "0");
 const base = import.meta.env.BASE_URL.replace(/\/$/, "");
 const lightSrc = `${base}/screenshots/${shot.file}`;
@@ -43,7 +45,7 @@ const cropStyle = [
     <a
       class="open"
       href={lightSrc}
-      aria-label={`Enlarge screenshot: ${shot.caption}`}
+      aria-label={`${enlargeAriaPrefix}: ${shot.caption}`}
       data-lightbox
       data-light-src={lightSrc}
       data-dark-src={hasDark ? darkSrc : undefined}
@@ -75,7 +77,7 @@ const cropStyle = [
           />
         )
       }
-      <span class="enlarge mono" aria-hidden="true">Enlarge&nbsp;⤢</span>
+      <span class="enlarge mono" aria-hidden="true">{enlargeLabel}&nbsp;⤢</span>
     </a>
   </div>
   <figcaption class="mono">

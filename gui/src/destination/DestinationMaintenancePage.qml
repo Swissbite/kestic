@@ -89,13 +89,24 @@ EditorPage {
         { key: "last_5", label: i18n("Keep last 5 snapshots") }
     ]
 
+    function policyForPreset(key) {
+        if (key === "economical") return { keep_daily: 7, keep_weekly: 4 };
+        if (key === "last_5") return { keep_last: 5 };
+        return { keep_daily: 7, keep_weekly: 4, keep_monthly: 12 };
+    }
+
+    function sameRetentionPolicy(a, b) {
+        if (!a || !b) return false;
+        return (a.keep_daily || 0) === (b.keep_daily || 0)
+            && (a.keep_weekly || 0) === (b.keep_weekly || 0)
+            && (a.keep_monthly || 0) === (b.keep_monthly || 0)
+            && (a.keep_yearly || 0) === (b.keep_yearly || 0)
+            && (a.keep_last || 0) === (b.keep_last || 0);
+    }
+
     function currentUntaggedConfig() {
         var policy = page.untaggedPresetChanged
-            ? (untaggedPolicyPreset === "economical"
-                ? { keep_daily: 7, keep_weekly: 4 }
-                : (untaggedPolicyPreset === "last_5"
-                    ? { keep_last: 5 }
-                    : { keep_daily: 7, keep_weekly: 4, keep_monthly: 12 }))
+            ? policyForPreset(untaggedPolicyPreset)
             : page.savedUntaggedPolicy;
         var trimmed = untaggedTagFilter.trim();
         var cfg = { enabled: untaggedEnabled };
@@ -192,8 +203,16 @@ EditorPage {
         }
         if (maintChanged) {
             page.callDaemon(appBackend.updateDestinationMaintenance(destinationId, currentMaintJson()), function(ok) {
-                if (ok) saveUntagged();
-                else finishAfterAll(false);
+                if (ok) {
+                    var fresh = rootWindow.findDestinationData(destinationId);
+                    if (fresh) {
+                        initialData = fresh;
+                        savedMaintenanceJson = fresh.maintenanceJson;
+                    }
+                    saveUntagged();
+                } else {
+                    finishAfterAll(false);
+                }
             });
         } else {
             saveUntagged();
@@ -322,7 +341,7 @@ EditorPage {
         footer: DialogFooter { dialog: pruneConfirmDialog }
 
         ColumnLayout {
-            implicitWidth: Kirigami.Units.gridUnit * 26
+            implicitWidth: Math.min(Kirigami.Units.gridUnit * 26, Math.max(Kirigami.Units.gridUnit * 18, page.rootWindow.width - Kirigami.Units.largeSpacing * 4))
             spacing: Kirigami.Units.mediumSpacing
 
             Controls.Label {
@@ -352,6 +371,7 @@ EditorPage {
                 objectName: "prunePreviewSummaryLabel"
                 visible: !appBackend.maintenance_preview_loading
                 text: page.previewSummaryText
+                textFormat: Text.PlainText
                 font.bold: true
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
@@ -373,11 +393,11 @@ EditorPage {
         width: parent.width
         spacing: Kirigami.Units.largeSpacing
 
-        Kirigami.InlineMessage {
+        LiteralMessage {
             Layout.fillWidth: true
             type: Kirigami.MessageType.Error
             visible: appBackend.last_action_error !== ""
-            text: appBackend.last_action_error
+            plainText: appBackend.last_action_error
         }
 
         Kirigami.FormLayout {
@@ -392,6 +412,10 @@ EditorPage {
                 id: pruneFrequencyCombo
                 objectName: "pruneFrequencyCombo"
                 Kirigami.FormData.label: Texts.label("frequency_label")
+                implicitWidth: 0
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 18
+                Layout.minimumWidth: 0
+                Layout.fillWidth: true
                 model: page.freqOptions
                 textRole: "label"
                 valueRole: "key"
@@ -406,6 +430,10 @@ EditorPage {
                 objectName: "pruneNthCombo"
                 visible: page.pruneKind === "monthly"
                 Kirigami.FormData.label: i18n("Week of month:")
+                implicitWidth: 0
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 18
+                Layout.minimumWidth: 0
+                Layout.fillWidth: true
                 model: page.nthOptions
                 textRole: "label"
                 valueRole: "key"
@@ -420,6 +448,10 @@ EditorPage {
                 objectName: "pruneWeekdayCombo"
                 visible: page.pruneKind === "weekly" || page.pruneKind === "monthly"
                 Kirigami.FormData.label: i18n("Weekday:")
+                implicitWidth: 0
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 18
+                Layout.minimumWidth: 0
+                Layout.fillWidth: true
                 model: page.weekdayOptions
                 textRole: "label"
                 valueRole: "key"
@@ -480,6 +512,10 @@ EditorPage {
                 id: checkFrequencyCombo
                 objectName: "checkFrequencyCombo"
                 Kirigami.FormData.label: Texts.label("frequency_label")
+                implicitWidth: 0
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 18
+                Layout.minimumWidth: 0
+                Layout.fillWidth: true
                 model: page.freqOptions
                 textRole: "label"
                 valueRole: "key"
@@ -494,6 +530,10 @@ EditorPage {
                 objectName: "checkNthCombo"
                 visible: page.checkKind === "monthly"
                 Kirigami.FormData.label: i18n("Week of month:")
+                implicitWidth: 0
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 18
+                Layout.minimumWidth: 0
+                Layout.fillWidth: true
                 model: page.nthOptions
                 textRole: "label"
                 valueRole: "key"
@@ -508,6 +548,10 @@ EditorPage {
                 objectName: "checkWeekdayCombo"
                 visible: page.checkKind === "weekly" || page.checkKind === "monthly"
                 Kirigami.FormData.label: i18n("Weekday:")
+                implicitWidth: 0
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 18
+                Layout.minimumWidth: 0
+                Layout.fillWidth: true
                 model: page.weekdayOptions
                 textRole: "label"
                 valueRole: "key"
@@ -568,10 +612,29 @@ EditorPage {
                 id: untaggedRetentionSwitch
                 objectName: "untaggedRetentionSwitch"
                 Kirigami.FormData.label: i18n("Automatic retention:")
-                text: i18n("Also clean up unassigned snapshots")
                 checked: page.untaggedEnabled
-                Accessible.name: i18n("Also clean up unassigned snapshots")
+                Accessible.name: untaggedRetentionHint.text
                 onToggled: if (!page.hydrating) page.untaggedEnabled = checked
+            }
+
+            Item {
+                id: untaggedRetentionHintWrapper
+                objectName: "untaggedRetentionHintWrapper"
+                implicitWidth: 0
+                implicitHeight: untaggedRetentionHint.implicitHeight
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 18
+
+                Controls.Label {
+                    id: untaggedRetentionHint
+                    objectName: "untaggedRetentionHint"
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    text: i18n("Also clean up unassigned snapshots")
+                    opacity: 0.75
+                    wrapMode: Text.WordWrap
+                }
             }
 
             Kirigami.InlineMessage {
@@ -588,6 +651,10 @@ EditorPage {
                 objectName: "untaggedRetentionPresetCombo"
                 visible: page.untaggedEnabled
                 Kirigami.FormData.label: i18n("Keep:")
+                implicitWidth: 0
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 18
+                Layout.minimumWidth: 0
+                Layout.fillWidth: true
                 model: page.untaggedPolicyPresets
                 textRole: "label"
                 valueRole: "key"
@@ -596,7 +663,10 @@ EditorPage {
                 currentIndex: page.indexOfOption(page.untaggedPolicyPresets, page.untaggedPolicyPreset)
                 onActivated: function(idx) {
                     page.untaggedPolicyPreset = page.untaggedPolicyPresets[idx].key;
-                    page.untaggedPresetChanged = true;
+                    page.untaggedPresetChanged = !page.sameRetentionPolicy(
+                        page.policyForPreset(page.untaggedPolicyPreset),
+                        page.savedUntaggedPolicy
+                    );
                 }
             }
 
@@ -608,6 +678,8 @@ EditorPage {
                 placeholderText: i18n("All non-Kestic snapshots")
                 text: page.untaggedTagFilter
                 implicitWidth: 0
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 18
+                Layout.minimumWidth: 0
                 Layout.fillWidth: true
                 Accessible.name: i18n("Optional tag filter for unassigned snapshots")
                 onTextEdited: if (!page.hydrating) page.untaggedTagFilter = text

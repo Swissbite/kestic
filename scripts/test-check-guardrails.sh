@@ -26,7 +26,7 @@ fi
 
 reset_ws() {
     rm -rf "$tmp/ws"
-    mkdir -p "$tmp/ws/site/src/content/docs" "$tmp/ws/site/src/pages" "$tmp/ws/site/src/layouts" "$tmp/ws/docs/releases" "$tmp/ws/core"
+    mkdir -p "$tmp/ws/site/src/content/docs" "$tmp/ws/site/src/pages" "$tmp/ws/site/src/layouts" "$tmp/ws/site/src/i18n" "$tmp/ws/docs/releases" "$tmp/ws/core"
 }
 
 expect_pass() {
@@ -115,6 +115,21 @@ const ok = true;
 <footer><p>MVP release</p></footer>
 ASTRO
 expect_fail "jargon MVP in astro layout" "MVP"
+
+# AC-M9-217-5 (b): site/src/i18n/*.ts is covered by the single guardrail pipeline.
+for i18n_file in en.ts de.ts docs-chrome.ts; do
+    reset_ws
+    cat > "$tmp/ws/site/src/i18n/$i18n_file" <<'TS'
+export const COPY = { text: "Unlike Déjà Dup, Kestic runs restic." };
+TS
+    expect_fail "third-party name in site/src/i18n/$i18n_file" "Déjà Dup"
+
+    reset_ws
+    cat > "$tmp/ws/site/src/i18n/$i18n_file" <<'TS'
+export const COPY = { text: "Create an MVP profile first." };
+TS
+    expect_fail "jargon/glossary in site/src/i18n/$i18n_file" "profile"
+done
 
 # 6. .js file under site/src/ fails.
 reset_ws

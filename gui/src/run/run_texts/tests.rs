@@ -789,8 +789,8 @@ fn ac_m7_496_3_active_restore_shows_target_folder_without_counts() {
 }
 
 /// Issue #497 (#497-4): under a German GUI locale (`LANG=en_US.UTF-8`, `LANGUAGE=de`), all
-/// restore detail texts translate through the compiled `kestic.mo` catalog using Swiss-German
-/// (no `ß`, restore folder labelled «Ordner»).
+/// restore detail texts translate through the compiled `kestic.mo` catalog (restore folder
+/// labelled «Ordner»).
 #[test]
 fn issue_497_restore_texts_translate_in_german_gui_locale() {
     const CHILD: &str = "KESTIC_TEST_RESTORE_TEXTS_DE_CHILD";

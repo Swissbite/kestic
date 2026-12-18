@@ -19,7 +19,9 @@ Controls.Label {
         : (error.field && error.field.placeholderText ? error.field.placeholderText : "")
 
     color: Kirigami.Theme.negativeTextColor
+    textFormat: Text.PlainText
     wrapMode: Text.Wrap
+    Layout.minimumWidth: 0
     Layout.fillWidth: true
 
     // The field described last: when `field` moves on, it gets its placeholder back.

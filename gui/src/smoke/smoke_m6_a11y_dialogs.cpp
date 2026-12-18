@@ -167,6 +167,34 @@ void check_open_dialog(QQuickWindow* w, const QString& lang, const DialogCase& c
     if (c.destructive && name_of(now) != loc(lang, "Cancel", "Abbrechen")) {
         f.cancel << QStringLiteral("%1: the focus is on %2").arg(c.label, describe(now));
     }
+    if (w->property("narrowMode").toBool() && dlg->property("width").toDouble() > w->width() + 1.0) {
+        f.inside << QStringLiteral("%1: narrow dialog width %2 exceeds window width %3")
+                        .arg(c.label)
+                        .arg(dlg->property("width").toDouble())
+                        .arg(w->width());
+    }
+    if (auto* footer = dlg->property("footer").value<QQuickItem*>()) {
+        const qreal footer_left = footer->mapToScene(QPointF(0, 0)).x();
+        const qreal footer_right = footer->mapToScene(QPointF(footer->width(), 0)).x();
+        const qreal footer_bottom = footer->mapToScene(QPointF(0, footer->height())).y();
+        QList<QQuickItem*> footer_items;
+        collect_visual_descendants(footer, footer_items);
+        for (QQuickItem* it : std::as_const(footer_items)) {
+            if (!it->isVisible() || !it->inherits("QQuickAbstractButton")) {
+                continue;
+            }
+            const QPointF btn_pos = it->mapToScene(QPointF(0, 0));
+            const qreal btn_left = btn_pos.x();
+            const qreal btn_right = btn_left + it->width();
+            const qreal btn_bottom = btn_pos.y() + it->height();
+            if (btn_left < footer_left - 1.0 || btn_right > footer_right + 1.0 || btn_bottom > footer_bottom + 1.0) {
+                f.inside << QStringLiteral("%1: footer button «%2» overflows footer (%3..%4, bottom %5 vs %6..%7, bottom %8)")
+                                .arg(c.label, it->property("text").toString())
+                                .arg(btn_left).arg(btn_right).arg(btn_bottom)
+                                .arg(footer_left).arg(footer_right).arg(footer_bottom);
+            }
+        }
+    }
     send_key(w, Qt::Key_Escape);
     if (!wait_until([&] { return is_closed(dlg); }, 3000)) {
         f.back << QStringLiteral("%1: Escape left %2 open").arg(c.label, QString::fromLatin1(c.dialog));
@@ -260,7 +288,7 @@ QList<DialogCase> dialog_cases(QQuickWindow* w, const Ids& ids) {
             false },
         { QStringLiteral("run command"),
             [w] {
-                switch_tab(w, 3);
+                call(w, "openRunDetailById", { run_id_at(w, 0) });
                 wait_until([&] { return lookup(w, "runDetailPage") != nullptr; }, 5000);
                 settle(w);
             },
@@ -296,15 +324,17 @@ QList<DialogCase> dialog_cases(QQuickWindow* w, const Ids& ids) {
     };
 }
 
-// A shown button of the footer of a dialog: its text, role in the button box and left edge.
+// A shown button of the footer of a dialog: its text, role in the button box, top and left edge.
 struct FooterButton {
     QString text;
     int role;
     qreal left;
+    qreal top;
     QQuickItem* item;
 };
 
-// The shown buttons of the footer of `dialog` that have a role, left to right.
+// The shown buttons of the footer of `dialog` that have a role, in reading order (top to
+// bottom when wrapped, left to right on a row).
 QList<FooterButton> footer_buttons(QObject* dialog) {
     QList<FooterButton> found;
     auto* footer = dialog->property("footer").value<QQuickItem*>();
@@ -318,12 +348,18 @@ QList<FooterButton> footer_buttons(QObject* dialog) {
         }
         for (QObject* child : it->children()) {
             if (child->inherits("QQuickDialogButtonBoxAttached")) {
+                const QPointF pos = it->mapToScene(QPointF(0, 0));
                 found.append({ it->property("text").toString(), child->property("buttonRole").toInt(),
-                    it->mapToScene(QPointF(0, 0)).x(), it });
+                    pos.x(), pos.y(), it });
             }
         }
     }
-    std::sort(found.begin(), found.end(), [](const FooterButton& a, const FooterButton& b) { return a.left < b.left; });
+    std::sort(found.begin(), found.end(), [](const FooterButton& a, const FooterButton& b) {
+        if (std::abs(a.top - b.top) >= 1.0) {
+            return a.top < b.top;
+        }
+        return a.left < b.left;
+    });
     return found;
 }
 
@@ -478,7 +514,7 @@ QList<DirectCase> direct_cases(QQuickWindow* w, const Ids& ids) {
             "confirmRetentionRemoveDialog", true },
         { QStringLiteral("add exclude"),
             [w] {
-                switch_tab(w, 3);
+                call(w, "openRunDetailById", { run_id_at(w, 0) });
                 wait_until([&] { return lookup(w, "runDetailPage") != nullptr; }, 5000);
                 settle(w);
                 return w;
@@ -574,6 +610,30 @@ void check_dialog_order(QQuickWindow* w, QObject* dialog, const QString& label, 
     check_order(w, dialog, label, mac_layout, false, f.confirm_last);
     if (QObject* box = footer_box(dialog)) {
         box->setProperty("buttonLayout", kde_layout);
+    }
+    settle(w);
+    auto* footer = dialog->property("footer").value<QQuickItem*>();
+    if (footer) {
+        const qreal footer_right = footer->mapToScene(QPointF(footer->width(), 0)).x();
+        const qreal footer_left = footer->mapToScene(QPointF(0, 0)).x();
+        const qreal footer_bottom = footer->mapToScene(QPointF(0, footer->height())).y();
+        const QList<FooterButton> current_buttons = footer_buttons(dialog);
+        for (const FooterButton& b : current_buttons) {
+            const qreal btn_right = b.left + b.item->width();
+            const qreal btn_bottom = b.top + b.item->height();
+            if (b.left < footer_left - 1.0 || btn_right > footer_right + 1.0 || btn_bottom > footer_bottom + 1.0) {
+                f.roles << QStringLiteral("%1: footer button «%2» overflows footer (%3..%4, bottom %5 vs %6..%7, bottom %8)")
+                               .arg(label, b.text)
+                               .arg(b.left).arg(btn_right).arg(btn_bottom)
+                               .arg(footer_left).arg(footer_right).arg(footer_bottom);
+            }
+        }
+    }
+    if (w->property("narrowMode").toBool() && dialog->property("width").toDouble() > w->width() + 1.0) {
+        f.roles << QStringLiteral("%1: narrow dialog width %2 exceeds window width %3")
+                       .arg(label)
+                       .arg(dialog->property("width").toDouble())
+                       .arg(w->width());
     }
 }
 
@@ -1025,6 +1085,24 @@ int restore_scene(QQuickWindow* w, QObject*, const QString& lang, const QString&
     press_on(w, restore);
     QObject* dlg = wait_open(w, "restoreDialog");
     CHECK(1537, dlg && preview_done(dlg), "the restore dialog checked the new folder");
+    if (w->property("narrowMode").toBool()) {
+        CHECK(1558, dlg->property("width").toDouble() <= w->width() + 1.0,
+            qPrintable(QStringLiteral("narrow restoreDialog width %1 exceeds window width %2")
+                .arg(dlg->property("width").toDouble()).arg(w->width())));
+        auto* footer = dlg->property("footer").value<QQuickItem*>();
+        CHECK(1568, footer != nullptr, "restoreDialog has a footer");
+        const qreal footer_left = footer->mapToScene(QPointF(0, 0)).x();
+        const qreal footer_right = footer->mapToScene(QPointF(footer->width(), 0)).x();
+        const qreal footer_bottom = footer->mapToScene(QPointF(0, footer->height())).y();
+        const QList<FooterButton> r_buttons = footer_buttons(dlg);
+        for (const FooterButton& b : r_buttons) {
+            const qreal btn_right = b.left + b.item->width();
+            const qreal btn_bottom = b.top + b.item->height();
+            CHECK(1569, b.left >= footer_left - 1.0 && btn_right <= footer_right + 1.0
+                && btn_bottom <= footer_bottom + 1.0,
+                qPrintable(QStringLiteral("restoreDialog button «%1» overflows footer").arg(b.text)));
+        }
+    }
     QObject* model = preview_model(dlg);
 
     QObject* new_folder = lookup<QObject>(w, "restoreNewFolderRadio");

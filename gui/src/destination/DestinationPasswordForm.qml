@@ -46,11 +46,12 @@ ColumnLayout {
         Layout.fillWidth: true
     }
 
-    Kirigami.InlineMessage {
+    LiteralMessage {
         Layout.fillWidth: true
         type: Kirigami.MessageType.Error
         visible: form.showErrors && form.draft.testFeedback !== "" && !form.draft.testFeedbackOk
-        text: form.draft.testFeedback
+        plainText: form.draft.testFeedback
+        breakSentences: true
     }
 
     Kirigami.FormLayout {

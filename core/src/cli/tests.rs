@@ -390,3 +390,95 @@ fn ac_m6_13_4_b_and_c_man_page_from_core_table() {
         );
     }
 }
+
+/// AC-M9-389-5 (b): the German man page is built from `CliCall::ALL` and `EXIT_CODES_DE` in
+/// standard German (`ß`) and names every call, `kestic secret get` arguments/names, every exit
+/// code, and `ACCESSIBILITY.md`.
+#[test]
+fn ac_m9_389_5_b_german_man_page_from_core_table() {
+    let page = render_man_page_de("0.8.0");
+    assert!(page.contains(".TH KESTIC 1"), "man header");
+    for section in [
+        ".SH BEZEICHNUNG",
+        ".SH ÜBERSICHT",
+        ".SH BESCHREIBUNG",
+        ".SH BEFEHLE",
+        ".SH GEHEIMNISABRUF",
+        ".SH EXIT-STATUS",
+        ".SH SIEHE AUCH",
+    ] {
+        assert!(
+            page.contains(section),
+            "(b) missing German section {section}"
+        );
+    }
+    for english_section in [
+        ".SH NAME",
+        ".SH SYNOPSIS",
+        ".SH DESCRIPTION",
+        ".SH COMMANDS",
+        ".SH SECRET RETRIEVAL",
+        ".SH EXIT STATUS",
+        ".SH SEE ALSO",
+    ] {
+        assert!(
+            !page.contains(english_section),
+            "(b) German man page leaked English section {english_section}"
+        );
+    }
+    for call in CliCall::ALL {
+        assert!(
+            page.contains(call.command_line()),
+            "(b) missing call {} in German man page",
+            call.command_line()
+        );
+        let desc = call.description_de();
+        assert!(
+            !desc.is_empty() && !desc.contains('\n'),
+            "(b) description_de for {} must be single non-empty line",
+            call.command_line()
+        );
+        assert!(
+            page.contains(desc),
+            "(b) missing German description for {} in German man page",
+            call.command_line()
+        );
+    }
+    assert_eq!(
+        EXIT_CODES_DE.iter().map(|(c, _)| *c).collect::<Vec<_>>(),
+        EXIT_CODES.iter().map(|(c, _)| *c).collect::<Vec<_>>(),
+        "(b) EXIT_CODES_DE must cover exact same exit codes as EXIT_CODES"
+    );
+    for (code, desc) in EXIT_CODES_DE {
+        assert!(
+            page.contains(&code.to_string()) && page.contains(desc),
+            "(b) missing German exit code {code} in man page"
+        );
+    }
+    for name in ["repo", "rest", "s3_access_key", "s3_secret_key", "env_"] {
+        assert!(
+            page.contains(name),
+            "German man page should document secret name {name}"
+        );
+    }
+    assert!(
+        page.contains("ACCESSIBILITY.md"),
+        "German man page must link ACCESSIBILITY.md"
+    );
+    assert!(
+        page.contains('ß'),
+        "German man page must use standard German orthography with ß"
+    );
+    assert!(
+        page.contains("native Backup-Verwaltung"),
+        "(b) German man page must describe Kestic as native Backup-Verwaltung"
+    );
+    assert!(
+        page.contains("Backup-Passwort"),
+        "(b) German man page must use glossary term Backup-Passwort"
+    );
+    assert!(
+        !page.contains("GEHEIMNIS-ABRUF") && !page.contains("Repository-Passwort"),
+        "(b) German man page must not use old heading or non-glossary password term"
+    );
+}

@@ -157,6 +157,14 @@ EditorPage {
         refreshLint();
     }
 
+    function elidedActionParam(raw) {
+        if (!raw) return "";
+        var shortened = raw.length > 28
+            ? raw.slice(0, 12) + "…" + raw.slice(raw.length - 13)
+            : raw;
+        return shortened.replace(/&/g, "&&");
+    }
+
     function runTestPath() {
         var tp = testExcludePathField.text.trim();
         if (tp === "") return;
@@ -291,33 +299,59 @@ EditorPage {
     }
 
     ColumnLayout {
-        width: page.flickable.width
+        id: contentColumn
+        objectName: "excludesContentColumn"
+        width: parent.width
         spacing: Kirigami.Units.mediumSpacing
 
-        Kirigami.InlineMessage {
+        LiteralMessage {
             id: excludeSaveErrorBanner
             objectName: "excludeSaveErrorBanner"
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
             type: Kirigami.MessageType.Error
             visible: page.saveErrorText !== ""
-            text: page.saveErrorText
+            plainText: page.saveErrorText
+        }
+
+        TextMetrics {
+            id: excludeFoldersHeadingMetrics
+            font: excludeFoldersHeading.font
+            text: excludeFoldersHeading.text
         }
 
         // Section: Exclude these folders (Simple Mode)
-        RowLayout {
+        GridLayout {
+            id: excludeFoldersHeader
             Layout.fillWidth: true
-            spacing: Kirigami.Units.smallSpacing
+            Layout.minimumWidth: 0
+            columnSpacing: Kirigami.Units.smallSpacing
+            rowSpacing: Kirigami.Units.smallSpacing
+
+            readonly property bool headingFitsInline:
+                Math.ceil(excludeFoldersHeadingMetrics.advanceWidth)
+                + Kirigami.Units.smallSpacing
+                + columnSpacing
+                + addExcludeFolderButton.implicitWidth
+                <= contentColumn.width
+            columns: headingFitsInline ? 2 : 1
 
             Kirigami.Heading {
+                id: excludeFoldersHeading
                 level: 3
                 Layout.topMargin: Kirigami.Units.largeSpacing
-                text: i18n("Exclude These Folders")
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                Layout.alignment: Qt.AlignVCenter
+                wrapMode: Text.WordWrap
+                text: i18n("Exclude These Folders")
             }
 
             Controls.Button {
                 id: addExcludeFolderButton
                 objectName: "addExcludeFolderButton"
+                Layout.topMargin: excludeFoldersHeader.headingFitsInline ? Kirigami.Units.largeSpacing : 0
+                Layout.alignment: excludeFoldersHeader.headingFitsInline ? Qt.AlignVCenter : Qt.AlignLeft
                 icon.name: "list-add-symbolic"
                 text: Texts.label("add_folder_ellipsis")
                 Accessible.name: i18n("Add folders to exclude")
@@ -336,8 +370,10 @@ EditorPage {
         Controls.Label {
             visible: page.folders.length === 0 && page.autoExcludeFolder === ""
             text: i18n("No folders excluded yet.")
+            wrapMode: Text.WordWrap
             opacity: 0.75
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
         }
 
         RowLayout {
@@ -345,6 +381,7 @@ EditorPage {
             objectName: "autoExcludeFolderRow"
             visible: page.autoExcludeFolder !== ""
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
             spacing: Kirigami.Units.smallSpacing
 
             Kirigami.Icon {
@@ -355,13 +392,16 @@ EditorPage {
 
             ColumnLayout {
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 spacing: 0
 
                 Controls.Label {
                     text: page.autoExcludeFolder
+                    textFormat: Text.PlainText
                     font: Kirigami.Theme.fixedWidthFont
                     elide: Text.ElideMiddle
                     Layout.fillWidth: true
+                    Layout.minimumWidth: 0
                 }
 
                 Controls.Label {
@@ -371,6 +411,7 @@ EditorPage {
                     opacity: 0.75
                     elide: Text.ElideRight
                     Layout.fillWidth: true
+                    Layout.minimumWidth: 0
                 }
             }
         }
@@ -383,6 +424,7 @@ EditorPage {
                 required property int index
                 required property string modelData
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 spacing: Kirigami.Units.smallSpacing
 
                 Kirigami.Icon {
@@ -397,6 +439,7 @@ EditorPage {
                     font: Kirigami.Theme.fixedWidthFont
                     elide: Text.ElideMiddle
                     Layout.fillWidth: true
+                    Layout.minimumWidth: 0
                 }
 
                 Controls.ToolButton {
@@ -405,12 +448,16 @@ EditorPage {
                     text: i18n("Remove excluded folder %1", modelData)
                     display: Controls.AbstractButton.IconOnly
                     Accessible.name: text
-                    Controls.ToolTip.text: text
-                    Controls.ToolTip.visible: hovered
-                    Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
                     onClicked: {
                         page.removeExcludeFolder(index);
                         addExcludeFolderButton.forceActiveFocus(Qt.TabFocusReason);
+                    }
+
+                    WrappedToolTip {
+                        id: removeExcludeTip
+                        visible: parent.hovered
+                        delay: Kirigami.Units.toolTipDelay
+                        text: parent.text
                     }
                 }
             }
@@ -420,8 +467,7 @@ EditorPage {
             id: excludesFutureOnlyHint
             objectName: "excludesFutureOnlyHint"
             Layout.fillWidth: true
-            Layout.preferredWidth: 0
-            Layout.maximumWidth: parent.width
+            Layout.minimumWidth: 0
             font: Kirigami.Theme.smallFont
             wrapMode: Text.WordWrap
             opacity: 0.75
@@ -432,12 +478,17 @@ EditorPage {
         Kirigami.Heading {
             level: 3
             Layout.topMargin: Kirigami.Units.largeSpacing
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            wrapMode: Text.WordWrap
             text: i18n("Templates")
         }
 
         Controls.CheckBox {
             id: excludeCachesCheckbox
             objectName: "excludeCachesCheckbox"
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
             text: i18n("Exclude cache folders (with CACHEDIR.TAG)")
             checked: page.excludeCaches
             onToggled: {
@@ -449,6 +500,8 @@ EditorPage {
         Controls.CheckBox {
             id: oneFileSystemCheckbox
             objectName: "oneFileSystemCheckbox"
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
             text: Texts.label("only_this_file_system")
             checked: page.oneFileSystem
             onToggled: {
@@ -461,6 +514,7 @@ EditorPage {
         Controls.Label {
             objectName: "oneFileSystemHelp"
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
             Layout.leftMargin: Kirigami.Units.gridUnit * 2
             wrapMode: Text.WordWrap
             opacity: 0.8
@@ -470,6 +524,8 @@ EditorPage {
         Controls.CheckBox {
             id: excludeTrashCheckbox
             objectName: "excludeTrashCheckbox"
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
             text: Texts.label("exclude_trash")
             checked: page.excludeTrash
             onToggled: {
@@ -479,13 +535,36 @@ EditorPage {
             Accessible.name: Texts.label("exclude_trash")
         }
 
-        RowLayout {
+        TextMetrics {
+            id: sizeLimitCheckMetrics
+            font: excludeLargerThanCheckbox.font
+            text: excludeLargerThanCheckbox.text
+        }
+
+        GridLayout {
+            id: sizeLimitRow
             Layout.fillWidth: true
-            spacing: Kirigami.Units.smallSpacing
+            Layout.minimumWidth: 0
+            columnSpacing: Kirigami.Units.smallSpacing
+            rowSpacing: Kirigami.Units.smallSpacing
+
+            readonly property real controlsWidth:
+                sizeLimitNumberField.implicitWidth + Kirigami.Units.smallSpacing + sizeLimitUnitCombo.implicitWidth
+            readonly property real inlineNeededWidth:
+                Math.ceil(sizeLimitCheckMetrics.advanceWidth)
+                + Kirigami.Units.gridUnit * 2
+                + Kirigami.Units.smallSpacing
+                + columnSpacing
+                + controlsWidth
+            readonly property bool stacked: inlineNeededWidth > contentColumn.width
+            columns: stacked ? 1 : 2
 
             Controls.CheckBox {
                 id: excludeLargerThanCheckbox
                 objectName: "excludeLargerThanCheckbox"
+                Layout.fillWidth: sizeLimitRow.stacked
+                Layout.minimumWidth: 0
+                Layout.alignment: Qt.AlignVCenter
                 text: i18n("Exclude files larger than")
                 checked: page.sizeLimitEnabled
                 onToggled: {
@@ -495,38 +574,52 @@ EditorPage {
                 Accessible.name: i18n("Exclude files larger than")
             }
 
-            Controls.SpinBox {
-                id: sizeLimitNumberField
-                objectName: "sizeLimitNumberField"
-                // The digits are centred in the whole box: Fusion makes the box lower than the
-                // padding of the style allows and would cut them.
-                topPadding: 0
-                bottomPadding: 0
-                from: 1
-                to: 999999
-                editable: true
-                enabled: page.sizeLimitEnabled
-                value: page.sizeLimitNumber
-                onValueModified: page.sizeLimitNumber = value
-                Accessible.name: i18n("File size limit value")
-            }
+            RowLayout {
+                id: sizeLimitControlsRow
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                Layout.leftMargin: sizeLimitRow.stacked ? Kirigami.Units.gridUnit * 2 : 0
+                Layout.alignment: Qt.AlignVCenter
+                spacing: Kirigami.Units.smallSpacing
 
-            Controls.ComboBox {
-                id: sizeLimitUnitCombo
-                objectName: "sizeLimitUnitCombo"
-                enabled: page.sizeLimitEnabled
-                model: page.sizeUnitLabels
-                currentIndex: Math.max(0, page.sizeUnitSuffixes.indexOf(page.sizeLimitUnit))
-                onActivated: function(idx) {
-                    page.sizeLimitUnit = page.sizeUnitSuffixes[idx] || "M";
+                Controls.SpinBox {
+                    id: sizeLimitNumberField
+                    objectName: "sizeLimitNumberField"
+                    // The digits are centred in the whole box: Fusion makes the box lower than the
+                    // padding of the style allows and would cut them.
+                    topPadding: 0
+                    bottomPadding: 0
+                    from: 1
+                    to: 999999
+                    editable: true
+                    enabled: page.sizeLimitEnabled
+                    value: page.sizeLimitNumber
+                    onValueModified: page.sizeLimitNumber = value
+                    Accessible.name: i18n("File size limit value")
                 }
-                Accessible.name: i18n("File size limit unit")
+
+                Controls.ComboBox {
+                    id: sizeLimitUnitCombo
+                    objectName: "sizeLimitUnitCombo"
+                    enabled: page.sizeLimitEnabled
+                    model: page.sizeUnitLabels
+                    currentIndex: Math.max(0, page.sizeUnitSuffixes.indexOf(page.sizeLimitUnit))
+                    onActivated: function(idx) {
+                        page.sizeLimitUnit = page.sizeUnitSuffixes[idx] || "M";
+                    }
+                    Accessible.name: i18n("File size limit unit")
+                }
+
+                Item {
+                    Layout.fillWidth: true
+                }
             }
         }
 
         // Simple mode read-only notice for restic rules
         ColumnLayout {
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
             visible: !appBackend.expert_mode
             spacing: Kirigami.Units.smallSpacing
 
@@ -534,6 +627,7 @@ EditorPage {
                 id: expertRulesReadonlyInfo
                 objectName: "expertRulesReadonlyInfo"
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 visible: !appBackend.expert_mode
                 font: Kirigami.Theme.smallFont
                 wrapMode: Text.WordWrap
@@ -559,11 +653,15 @@ EditorPage {
             objectName: "excludeExpertSection"
             visible: appBackend.expert_mode
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
             spacing: Kirigami.Units.smallSpacing
 
             Kirigami.Heading {
                 level: 3
                 Layout.topMargin: Kirigami.Units.largeSpacing
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                wrapMode: Text.WordWrap
                 text: i18n("Expert Rules")
             }
 
@@ -571,10 +669,12 @@ EditorPage {
                 text: i18n("Rules in restic syntax (one per line: globs, **, !exceptions, $VAR; no regex):")
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
             }
 
             Rectangle {
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 Layout.preferredHeight: Kirigami.Units.gridUnit * 12
                 Kirigami.Theme.colorSet: Kirigami.Theme.View
                 Kirigami.Theme.inherit: false
@@ -626,13 +726,14 @@ EditorPage {
 
                     Rectangle {
                         Layout.fillHeight: true
-                        width: 1
+                        Layout.preferredWidth: 1
                         color: Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.15)
                     }
 
                     Controls.ScrollView {
                         id: excludesScroll
                         Layout.fillWidth: true
+                        Layout.minimumWidth: 0
                         Layout.fillHeight: true
 
                         TabNavTextArea {
@@ -656,14 +757,15 @@ EditorPage {
                 }
             }
 
-            Kirigami.InlineMessage {
+            LiteralMessage {
                 id: excludeLintWarningMessage
                 objectName: "excludeLintWarningMessage"
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 readonly property var activeWarn: page.lintWarnings.length > 0 ? page.lintWarnings[0] : null
                 visible: activeWarn !== null
                 type: Kirigami.MessageType.Warning
-                text: activeWarn
+                plainText: activeWarn
                     ? i18n("Line %1: ‘%2’ has no effect because ‘%3’ excludes the folder itself. Use ‘%4’ instead.",
                            activeWarn.line_number,
                            activeWarn.rule,
@@ -673,7 +775,8 @@ EditorPage {
                 actions: [
                     Kirigami.Action {
                         objectName: "applyLintSuggestionAction"
-                        text: i18n("Use ‘%1’", excludeLintWarningMessage.activeWarn ? excludeLintWarningMessage.activeWarn.suggested_fix : "/*")
+                        text: i18n("Use ‘%1’", page.elidedActionParam(
+                            excludeLintWarningMessage.activeWarn ? excludeLintWarningMessage.activeWarn.suggested_fix : "/*"))
                         onTriggered: {
                             if (excludeLintWarningMessage.activeWarn) {
                                 page.applyLintSuggestion(excludeLintWarningMessage.activeWarn);
@@ -686,6 +789,8 @@ EditorPage {
             Controls.CheckBox {
                 id: ignoreCaseCheckbox
                 objectName: "ignoreCaseCheckbox"
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 text: i18n("Ignore upper/lower case (--iexclude)")
                 checked: page.ignoreCase
                 onToggled: {
@@ -695,18 +800,36 @@ EditorPage {
                 Accessible.name: i18n("Ignore upper and lower case")
             }
 
-            RowLayout {
+            TextMetrics {
+                id: markerLabelMetrics
+                font: excludeIfPresentLabel.font
+                text: excludeIfPresentLabel.text
+            }
+
+            GridLayout {
+                id: markerFileRow
                 Layout.fillWidth: true
-                spacing: Kirigami.Units.smallSpacing
+                Layout.minimumWidth: 0
+                columnSpacing: Kirigami.Units.smallSpacing
+                rowSpacing: Kirigami.Units.smallSpacing
+
+                readonly property bool stacked: page.rootWindow.narrowMode
+                    || (Math.ceil(markerLabelMetrics.advanceWidth) + Kirigami.Units.gridUnit * 10 + columnSpacing > contentColumn.width)
+                columns: stacked ? 1 : 2
 
                 Controls.Label {
+                    id: excludeIfPresentLabel
                     text: i18n("Exclude folders with marker file:")
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: markerFileRow.stacked
+                    Layout.minimumWidth: 0
                 }
 
                 Controls.TextField {
                     id: excludeIfPresentField
                     objectName: "excludeIfPresentField"
                     Layout.fillWidth: true
+                    Layout.minimumWidth: 0
                     text: page.excludeIfPresentText
                     placeholderText: ".nobackup"
                     onTextChanged: page.excludeIfPresentText = text
@@ -714,14 +837,23 @@ EditorPage {
                 }
             }
 
-            RowLayout {
+            GridLayout {
+                id: testPathRow
                 Layout.fillWidth: true
-                spacing: Kirigami.Units.smallSpacing
+                Layout.minimumWidth: 0
+                Layout.topMargin: Kirigami.Units.mediumSpacing
+                columnSpacing: Kirigami.Units.smallSpacing
+                rowSpacing: Kirigami.Units.smallSpacing
+
+                readonly property bool stacked: page.rootWindow.narrowMode
+                    || (testExcludePathButton.implicitWidth + Kirigami.Units.gridUnit * 14 + columnSpacing > contentColumn.width)
+                columns: stacked ? 1 : 2
 
                 Controls.TextField {
                     id: testExcludePathField
                     objectName: "testExcludePathField"
                     Layout.fillWidth: true
+                    Layout.minimumWidth: 0
                     placeholderText: i18n("Enter relative or absolute path to test…")
                     Accessible.name: i18n("Path to test against exclude rules")
                     onAccepted: page.runTestPath()
@@ -730,19 +862,21 @@ EditorPage {
                 Controls.Button {
                     id: testExcludePathButton
                     objectName: "testExcludePathButton"
+                    Layout.alignment: testPathRow.stacked ? Qt.AlignRight : Qt.AlignVCenter
                     text: i18n("Test Path…")
                     Accessible.name: i18n("Test path against exclude rules")
                     onClicked: page.runTestPath()
                 }
             }
 
-            Kirigami.InlineMessage {
+            LiteralMessage {
                 id: testPathResultBanner
                 objectName: "testPathResultBanner"
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 visible: page.hasTestPathResult
                 type: page.testPathIncluded ? Kirigami.MessageType.Positive : Kirigami.MessageType.Information
-                text: page.testPathResultText
+                plainText: page.testPathResultText
                     + (page.uncheckedOptionsText() === "" ? "" : "\n" + page.uncheckedOptionsText())
             }
         }

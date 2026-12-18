@@ -7,6 +7,14 @@
 // close button, or a click outside the picture. On phones the picture keeps a
 // readable size and pans by touch. Without JavaScript the links
 // simply open the PNG.
+
+import type { LightboxTexts } from "../i18n/types.ts";
+
+interface Props {
+  labels: LightboxTexts;
+}
+
+const { labels } = Astro.props;
 ---
 
 <kestic-lightbox>
@@ -14,11 +22,11 @@
   <dialog class="lightbox" aria-labelledby="lightbox-caption">
     <div class="top">
       <p class="mono position" aria-live="polite" data-position></p>
-      <button type="button" class="control close" aria-label="Close" data-close>
+      <button type="button" class="control close" aria-label={labels.close} data-close>
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13"></path></svg>
       </button>
     </div>
-    <button type="button" class="control prev" aria-label="Previous screenshot" data-prev>
+    <button type="button" class="control prev" aria-label={labels.previous} data-prev>
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5"></path></svg>
     </button>
     <figure class="stage" data-stage>
@@ -27,10 +35,10 @@
       </div>
       <figcaption class="mono">
         <span id="lightbox-caption" data-caption></span>
-        <a class="full" href="" data-full>Full size&nbsp;↗</a>
+        <a class="full" href="" data-full>{labels.fullSize}&nbsp;↗</a>
       </figcaption>
     </figure>
-    <button type="button" class="control next" aria-label="Next screenshot" data-next>
+    <button type="button" class="control next" aria-label={labels.next} data-next>
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5"></path></svg>
     </button>
   </dialog>

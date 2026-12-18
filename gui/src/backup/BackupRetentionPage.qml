@@ -352,6 +352,7 @@ EditorPage {
     Kirigami.PromptDialog {
         id: confirmRemoveDialog
         objectName: "confirmRetentionRemoveDialog"
+        maximumWidth: Math.min(Kirigami.Units.gridUnit * 28, page.rootWindow.width - Kirigami.Units.largeSpacing * 4)
         // The prompt removes or discards something: «Cancel» takes the focus.
         readonly property bool cancelTakesFocus: true
         title: i18np("%1 snapshot will be permanently removed on the next run", "%1 snapshots will be permanently removed on the next run", page.pendingRemoveCount)
@@ -405,13 +406,13 @@ EditorPage {
             visible: page.saveBusy
         }
 
-        Kirigami.InlineMessage {
+        LiteralMessage {
             id: retentionValidationError
             objectName: "retentionValidationError"
             Layout.fillWidth: true
             type: Kirigami.MessageType.Error
             visible: !page.hasAnyRule || page.validationError !== ""
-            text: !page.hasAnyRule
+            plainText: !page.hasAnyRule
                 ? i18n("At least one retention rule must be active.")
                 : page.validationError
         }

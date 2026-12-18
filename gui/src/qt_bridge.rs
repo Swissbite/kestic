@@ -43,6 +43,9 @@ pub(crate) mod ffi {
         fn local_offset_seconds(unix_secs: i64) -> i32;
 
         #[namespace = "kestic::bridge"]
+        fn ui_languages() -> Vec<String>;
+
+        #[namespace = "kestic::bridge"]
         fn install_keyboard_handlers(engine: Pin<&mut QQmlApplicationEngine>);
     }
 }
