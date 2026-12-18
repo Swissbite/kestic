@@ -90,9 +90,6 @@ fn rust_sources(root: &Path) -> Vec<PathBuf> {
     })
 }
 
-/// A command-line flag in `text` that switches a lint off or caps all lints. Quotes, brackets,
-/// commas and line continuations are ignored, so shell arrays and TOML arrays are read like a
-/// command line even when split across lines.
 /// `source` with every comment and every string, byte-string and char literal replaced by
 /// spaces (line breaks kept), so attributes can be read without being misled by their text.
 /// The line comments are returned as well: line index and text after the `//`.
