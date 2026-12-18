@@ -18,6 +18,21 @@ QtObject {
     property int breadcrumbRevision: 0
     // The controls that already carry the status of their page as description.
     property var describedItems: []
+    property bool instantTransitionActive: false
+
+    // Suppresses Kirigami ColumnView's slide/cross-fade animation during cross-tab jumps so
+    // intermediate root pages never bleed through the target detail page in narrow mode.
+    property Binding instantScrollDurationBinding: Binding {
+        target: manager.pageStack ? manager.pageStack.columnView : null
+        property: "scrollDuration"
+        value: 0
+        when: manager.instantTransitionActive
+        restoreMode: Binding.RestoreBindingOrValue
+    }
+
+    function clearInstantTransition() {
+        instantTransitionActive = false;
+    }
 
     property Timer focusRestoreTimer: Timer {
         interval: 35
@@ -152,9 +167,11 @@ QtObject {
                 pg.enabled = (i >= minVisibleIdx);
             }
         }
-        if (!rootWindow.narrowMode && pageStack.columnView && d > 0) {
+        if ((!rootWindow.narrowMode || (instantTransitionActive && pageStack.currentIndex === d - 1))
+                && pageStack.columnView && d > 0) {
             var firstVis = pageStack.get(minVisibleIdx);
-            if (firstVis && pageStack.columnView.contentX !== firstVis.x) {
+            if (firstVis && (minVisibleIdx === 0 || firstVis.x > 0)
+                    && pageStack.columnView.contentX !== firstVis.x) {
                 pageStack.columnView.contentX = firstVis.x;
             }
         }
@@ -304,6 +321,7 @@ QtObject {
             while (pageStack.depth > 2) {
                 removeTopPageFromStack();
             }
+            clearInstantTransition();
             updatePageStackViewportAndFocusability();
             Qt.callLater(function() {
                 updatePageStackViewportAndFocusability();
@@ -317,6 +335,7 @@ QtObject {
         while (pageStack.depth > desiredDepth) {
             removeTopPageFromStack();
         }
+        clearInstantTransition();
         if (pageStack.depth > 0) {
             pageStack.currentIndex = pageStack.depth - 1;
         }
@@ -535,6 +554,7 @@ QtObject {
         if (pageStack.depth > 0) {
             pageStack.currentIndex = pageStack.depth - 1;
         }
+        clearInstantTransition();
         pageStack.push(pageObj);
         pageStack.currentIndex = pageStack.depth - 1;
         updatePageStackViewportAndFocusability();
@@ -548,6 +568,7 @@ QtObject {
         var restoreItem = skipFocusRestore ? null : takeSavedFocusForDepth(targetDepth);
         pendingRestoreFocusItem = restoreItem;
         removeTopPageFromStack();
+        clearInstantTransition();
         if (pageStack.depth > 0) {
             pageStack.currentIndex = pageStack.depth - 1;
         }
@@ -566,18 +587,23 @@ QtObject {
         });
     }
 
-    function replaceRootPage(pageObj) {
-        if (pageStack.depth > 1) {
-            pageStack.currentIndex = 0;
-            while (pageStack.depth > 1) {
-                removeTopPageFromStack();
-            }
+    // Replaces the stack with `pageList` and lands directly on the last page without sliding
+    // or cross-fading through intermediate pages in narrow mode.
+    function replaceStackPages(pageList) {
+        if (!pageList || pageList.length === 0) return;
+        instantTransitionActive = pageList.length > 1;
+        while (pageStack.depth > 1) {
+            removeTopPageFromStack();
         }
         if (pageStack.depth === 1) {
-            pageStack.replace(pageObj);
+            pageStack.replace(pageList.slice());
         } else {
-            pageStack.push(pageObj);
+            pageStack.push(pageList.slice());
         }
         updatePageStackViewportAndFocusability();
+    }
+
+    function replaceRootPage(pageObj) {
+        replaceStackPages([pageObj]);
     }
 }

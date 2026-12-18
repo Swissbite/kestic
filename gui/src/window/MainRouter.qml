@@ -268,10 +268,9 @@ QtObject {
         if (rootWindow.activeTab !== 1) {
             rootWindow.activeTab = 1;
             rootWindow.clearSavedFocus();
-            rootWindow.replaceRootPage(pages.backupsPage.createObject(pageStack, { selectedBackupId: backupId }));
+            var backupsRoot = pages.backupsPage.createObject(pageStack, { selectedBackupId: backupId });
             var detailFromOtherTab = pages.backupDetail.createObject(pageStack, { backupId: backupId });
-            pageStack.push(detailFromOtherTab);
-            rootWindow.updatePageStackViewportAndFocusability();
+            rootWindow.replaceStackPages([backupsRoot, detailFromOtherTab]);
             rootWindow.focusPageContent(detailFromOtherTab);
             return;
         }
@@ -284,6 +283,7 @@ QtObject {
             rootListPage.selectedBackupId = backupId;
         }
         var existingDetail = pageStack.depth === 2 ? pageStack.get(1) : null;
+        rootWindow.clearInstantTransition();
         if (existingDetail && existingDetail.objectName === "backupDetailPage") {
             existingDetail.backupId = backupId;
             existingDetail.refreshFromModel();
@@ -306,10 +306,9 @@ QtObject {
         if (rootWindow.activeTab !== 2) {
             rootWindow.activeTab = 2;
             rootWindow.clearSavedFocus();
-            rootWindow.replaceRootPage(pages.destinationsPage.createObject(pageStack, { selectedDestinationId: destId }));
+            var destRoot = pages.destinationsPage.createObject(pageStack, { selectedDestinationId: destId });
             var destDetailFromOtherTab = pages.destinationDetail.createObject(pageStack, { destinationId: destId });
-            pageStack.push(destDetailFromOtherTab);
-            rootWindow.updatePageStackViewportAndFocusability();
+            rootWindow.replaceStackPages([destRoot, destDetailFromOtherTab]);
             rootWindow.focusPageContent(destDetailFromOtherTab);
             return;
         }
@@ -318,6 +317,7 @@ QtObject {
             rootWindow.removeTopPageFromStack();
         }
         var existingDestDetail = pageStack.depth === 2 ? pageStack.get(1) : null;
+        rootWindow.clearInstantTransition();
         if (existingDestDetail && existingDestDetail.objectName === "destinationDetailPage") {
             existingDestDetail.destinationId = destId;
             existingDestDetail.refreshFromModel();
@@ -425,19 +425,18 @@ QtObject {
             rootWindow.syncNavChecked();
             appBackend.clearRestoreOverviewCache();
             rootWindow.restoreBackupsModelRef.sync();
-            rootWindow.replaceRootPage(pages.restorePage.createObject(pageStack, {
+            var restoreRoot = pages.restorePage.createObject(pageStack, {
                 selectedBackupId: backupId,
                 selectedGroup: group,
                 selectedGroupTitle: title,
                 autoLoadOverviewOnOpen: false
-            }));
+            });
             var snapsFromOtherTab = pages.restoreSnapshots.createObject(pageStack, {
                 backupId: backupId,
                 group: group,
                 backupName: title
             });
-            pageStack.push(snapsFromOtherTab);
-            rootWindow.updatePageStackViewportAndFocusability();
+            rootWindow.replaceStackPages([restoreRoot, snapsFromOtherTab]);
             if (focusSnaps) {
                 rootWindow.focusPageContent(snapsFromOtherTab);
             }
@@ -453,6 +452,7 @@ QtObject {
             rootWindow.removeTopPageFromStack();
         }
         var existing = pageStack.depth === 2 ? pageStack.get(1) : null;
+        rootWindow.clearInstantTransition();
         if (existing && existing.objectName === "restoreSnapshotsPage") {
             existing.showSource(backupId, group, title);
         } else {
@@ -463,7 +463,7 @@ QtObject {
                 backupName: title
             });
             pageStack.push(pushedSnaps);
-            if (rootWindow.narrowMode) {
+            if (rootWindow.narrowMode && focusSnaps) {
                 rootWindow.focusPageContent(pushedSnaps);
             }
         }
@@ -486,7 +486,44 @@ QtObject {
     function openBackupSnapshotBrowser(backupId, snapMeta) {
         if (rootWindow.navigationLocked()) return;
         if (rootWindow.guardDirtyNavigation(function() { openBackupSnapshotBrowser(backupId, snapMeta); })) return;
-        showRestoreSnapshots(backupId, "", rootWindow.backupNameOf(backupId), false);
+        if (rootWindow.activeTab !== 4 && snapMeta) {
+            while (wizardPageStack.depth > 0) {
+                closeWizardLayer();
+            }
+            rootWindow.clearSavedFocus();
+            rootWindow.activeTab = 4;
+            rootWindow.syncNavChecked();
+            appBackend.clearRestoreOverviewCache();
+            rootWindow.restoreBackupsModelRef.sync();
+            var title = rootWindow.backupNameOf(backupId);
+            var destId = snapMeta.destinationId || "";
+            var snapId = snapMeta.snapshotId || "";
+            var startDir = snapMeta.startDir || "/";
+            var restoreRoot = pages.restorePage.createObject(pageStack, {
+                selectedBackupId: backupId,
+                selectedGroup: "",
+                selectedGroupTitle: title,
+                autoLoadOverviewOnOpen: false
+            });
+            var snapsPage = pages.restoreSnapshots.createObject(pageStack, {
+                backupId: backupId,
+                group: "",
+                backupName: title
+            });
+            var browsePage = pages.restoreBrowse.createObject(pageStack, {
+                destinationId: destId,
+                snapshotId: snapId,
+                startDir: startDir,
+                topDir: startDir,
+                snapshotTitle: snapMeta.dateTime || "",
+                snapshotSummary: snapMeta.headerSummary || "",
+                snapshotTags: snapMeta.tags || ""
+            });
+            rootWindow.replaceStackPages([restoreRoot, snapsPage, browsePage]);
+            rootWindow.focusPageContent(browsePage);
+            return;
+        }
+        showRestoreSnapshots(backupId, "", rootWindow.backupNameOf(backupId), !snapMeta);
         if (!snapMeta) return;
         var destId = snapMeta.destinationId || "";
         var snapId = snapMeta.snapshotId || "";
@@ -557,10 +594,9 @@ QtObject {
         if (rootWindow.activeTab !== 3) {
             rootWindow.activeTab = 3;
             rootWindow.clearSavedFocus();
-            rootWindow.replaceRootPage(pages.historyPage.createObject(pageStack, { selectedRunId: runId }));
+            var historyRoot = pages.historyPage.createObject(pageStack, { selectedRunId: runId });
             var runDetailFromOtherTab = pages.runDetail.createObject(pageStack, { runId: runId });
-            pageStack.push(runDetailFromOtherTab);
-            rootWindow.updatePageStackViewportAndFocusability();
+            rootWindow.replaceStackPages([historyRoot, runDetailFromOtherTab]);
             rootWindow.focusPageContent(runDetailFromOtherTab);
             return;
         }
@@ -573,6 +609,7 @@ QtObject {
             listPage.selectedRunId = runId;
         }
         var existingRunDetail = pageStack.depth === 2 ? pageStack.get(1) : null;
+        rootWindow.clearInstantTransition();
         if (existingRunDetail && existingRunDetail.objectName === "runDetailPage") {
             existingRunDetail.runId = runId;
             existingRunDetail.refreshDetail();
