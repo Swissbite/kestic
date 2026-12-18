@@ -341,7 +341,9 @@ Kirigami.ScrollablePage {
 
         StackLayout {
             id: detailStack
+            objectName: "runDetailStack"
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
             currentIndex: detailTabBar.currentIndex
 
             // Tab 0: Result
@@ -743,10 +745,12 @@ Kirigami.ScrollablePage {
             // Tab 2: Commands
             ColumnLayout {
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 spacing: Kirigami.Units.mediumSpacing
 
                 Kirigami.PlaceholderMessage {
                     Layout.fillWidth: true
+                    Layout.minimumWidth: 0
                     visible: page.commandsList.length === 0
                     icon.name: "utilities-terminal"
                     text: i18n("No commands recorded for this run")
@@ -758,9 +762,12 @@ Kirigami.ScrollablePage {
 
                     delegate: Kirigami.AbstractCard {
                         required property var modelData
+                        objectName: "runCommandCard"
                         Layout.fillWidth: true
+                        Layout.minimumWidth: 0
 
                         contentItem: ColumnLayout {
+                            Layout.minimumWidth: 0
                             spacing: Kirigami.Units.smallSpacing
 
                             TabNavTextArea {
@@ -771,6 +778,7 @@ Kirigami.ScrollablePage {
                                 text: modelData.command || ""
                                 wrapMode: TextEdit.Wrap
                                 Layout.fillWidth: true
+                                Layout.minimumWidth: 0
 
                                 FocusRing {
                                     target: runCmdTextArea
@@ -779,6 +787,7 @@ Kirigami.ScrollablePage {
 
                             RowLayout {
                                 Layout.fillWidth: true
+                                Layout.minimumWidth: 0
                                 Controls.Label {
                                     objectName: "runCommandMeta"
                                     text: modelData.meta || ""
@@ -786,8 +795,10 @@ Kirigami.ScrollablePage {
                                     wrapMode: Text.WordWrap
                                     opacity: 0.75
                                     Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
                                 }
                                 Controls.Button {
+                                    objectName: "runCommandCopyButton"
                                     icon.name: "edit-copy-symbolic"
                                     text: Texts.label("copy")
                                     Accessible.name: i18n("Copy command")

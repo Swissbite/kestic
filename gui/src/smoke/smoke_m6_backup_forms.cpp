@@ -687,6 +687,113 @@ int run_detail_snapshots_checks(QQuickWindow* w, const QString& lang, const QStr
     return shot(w, out_path, 14747);
 }
 
+// Issue #662: At 432 px narrow width (DE & EN), command cards and their Copy button in
+// RunDetailPage -> Commands tab fit inside the viewport with zero horizontal clipping.
+int run_detail_commands_narrow_checks(QQuickWindow* w, const QString&, const QString& out_path) {
+    CHECK(14748, w->property("narrowMode").toBool(), "the window is not in narrow mode");
+    const int narrow_w = qMax(432, w->minimumWidth());
+    w->resize(narrow_w, 600);
+    CHECK(14748, wait_until([&] {
+        finish_incubation(w);
+        return w->width() == narrow_w && w->height() == 600 && w->property("narrowMode").toBool();
+    }, 3000), "window did not resize to 432x600 narrow dimensions");
+
+    const QString run_id = qEnvironmentVariable("KESTIC_SMOKE_RUN_ID");
+    CHECK(14748, !run_id.isEmpty(), "KESTIC_SMOKE_RUN_ID missing");
+    QMetaObject::invokeMethod(w, "openRunDetailById", Q_ARG(QVariant, run_id));
+    QObject* backend = child_object(w, "appBackend");
+    CHECK(14748, wait_until([&] {
+        finish_incubation(w);
+        return backend != nullptr && lookup(w, "runDetailPage") != nullptr
+            && backend->property("selected_run_id").toString() == run_id
+            && !backend->property("selected_run_result_summary").toString().isEmpty();
+    }, 10000), "the run detail did not load");
+
+    lookup<QObject>(w, "runDetailTabBar")->setProperty("currentIndex", 2);
+    finish_incubation(w);
+    CHECK(14748, wait_until([&] {
+        QQuickItem* p = lookup(w, "runDetailPage");
+        return p && std::abs(p->mapToScene(QPointF(0, 0)).x()) < 0.5
+            && objects_named(w, "runCommandMeta").size() >= 3;
+    }, 5000), "the commands tab did not settle with at least three commands");
+    w->grabWindow();
+    finish_incubation(w);
+
+    QQuickItem* page = lookup(w, "runDetailPage");
+    QQuickItem* flick = page ? qvariant_cast<QQuickItem*>(page->property("flickable")) : nullptr;
+    CHECK2(14748, page != nullptr, flick != nullptr, "runDetailPage or its flickable missing");
+
+    const auto areas = objects_named(w, "runCommandTextArea");
+    const auto metas = objects_named(w, "runCommandMeta");
+    CHECK(14748, areas.size() == metas.size() && metas.size() >= 3, "command card count mismatch");
+
+    const auto fits_horizontally = [&](QQuickItem* item, const char* label, int idx) -> bool {
+        if (!item || !item->isVisible() || item->width() <= 0.0) {
+            return false;
+        }
+        const QPointF in_flick = item->mapToItem(flick, QPointF(0, 0));
+        const QPointF in_scene = item->mapToScene(QPointF(0, 0));
+        const bool ok = in_flick.x() >= -0.5
+            && in_flick.x() + item->width() <= flick->width() + 0.5
+            && in_scene.x() >= -0.5
+            && in_scene.x() + item->width() <= w->width() + 0.5;
+        if (!ok) {
+            qWarning().noquote() << QStringLiteral("Issue #662 overflow on %1[%2]: x_flick=%3 w=%4 flick_w=%5 x_scene=%6 win_w=%7")
+                .arg(QLatin1String(label)).arg(idx).arg(in_flick.x()).arg(item->width())
+                .arg(flick->width()).arg(in_scene.x()).arg(w->width());
+        }
+        return ok;
+    };
+
+    for (int i = 0; i < metas.size(); ++i) {
+        auto* area = qobject_cast<QQuickItem*>(areas.at(i));
+        auto* meta = qobject_cast<QQuickItem*>(metas.at(i));
+        QQuickItem* row = meta ? meta->parentItem() : nullptr;
+        QQuickItem* col = row ? row->parentItem() : nullptr;
+        QQuickItem* card = col ? col->parentItem() : nullptr;
+        QQuickItem* copy_btn = nullptr;
+        if (row) {
+            for (QQuickItem* child : row->childItems()) {
+                if (child && child != meta && child->isVisible() && child->width() > 0.0) {
+                    copy_btn = child;
+                    break;
+                }
+            }
+        }
+        CHECK(14748, fits_horizontally(card, "card", i), "command card clips horizontally at 432 px");
+        CHECK(14748, fits_horizontally(area, "runCommandTextArea", i), "command text area clips horizontally at 432 px");
+        CHECK(14748, fits_horizontally(meta, "runCommandMeta", i), "command meta label clips horizontally at 432 px");
+        CHECK(14748, fits_horizontally(copy_btn, "copyButton", i), "Copy button clips horizontally at 432 px");
+    }
+
+    // Also verify a longer metadata line (e.g. multi-minute duration that wraps next to Copy)
+    // and an unbroken path token wrap cleanly inside the card without clipping.
+    const QString long_json = QStringLiteral(
+        "[{\"command\":\"RESTIC_PASSWORD_COMMAND='kestic secret get 12345678' restic --exclude=/home/user/"
+        "unbroken_directory_name_0123456789_abcdefghijklmnopqrstuvwxyz_0123456789 backup /home/user/Documents\","
+        "\"meta\":\"18.12.26 13:00 · Beendet mit Code 0 · 12 min 34 s · Snapshot erstellt\"}]");
+    backend->setProperty("selected_run_commands_json", long_json);
+    finish_incubation(w);
+    CHECK(14748, wait_until([&] { return objects_named(w, "runCommandMeta").size() == 1; }, 3000),
+          "long command card did not render");
+    w->grabWindow();
+    finish_incubation(w);
+    {
+        auto* card = qobject_cast<QQuickItem*>(objects_named(w, "runCommandCard").at(0));
+        auto* area = qobject_cast<QQuickItem*>(objects_named(w, "runCommandTextArea").at(0));
+        auto* meta = qobject_cast<QQuickItem*>(objects_named(w, "runCommandMeta").at(0));
+        auto* copy_btn = qobject_cast<QQuickItem*>(objects_named(w, "runCommandCopyButton").at(0));
+        QQuickItem* stack = lookup(w, "runDetailStack");
+        CHECK(14748, stack && card && card->width() <= stack->width() + 0.5,
+              "long command card exceeds runDetailStack width at 432 px");
+        CHECK(14748, fits_horizontally(card, "longCard", 0), "long command card clips horizontally at 432 px");
+        CHECK(14748, fits_horizontally(area, "longRunCommandTextArea", 0), "long command text area clips horizontally at 432 px");
+        CHECK(14748, fits_horizontally(meta, "longRunCommandMeta", 0), "long command meta label clips horizontally at 432 px");
+        CHECK(14748, fits_horizontally(copy_btn, "longCopyButton", 0), "Copy button on long card clips horizontally at 432 px");
+    }
+    return shot(w, out_path, 14749);
+}
+
 // Opens the snapshot list of the first backup in the wide layout and waits for its rows.
 QAbstractItemModel* open_snapshot_list(QQuickWindow* w) {
     a11y::switch_tab(w, 4);
@@ -947,6 +1054,7 @@ void run_forms_scene(QQuickWindow* window, const QString& scene, const std::shar
         { "m6-forms-preview-excluded-mount", preview_excluded_mount_checks },
         { "m6-forms-repo-in-source", repo_in_source_checks },
         { "m6-forms-run-detail-snapshots", run_detail_snapshots_checks },
+        { "m6-forms-run-detail-commands-narrow", run_detail_commands_narrow_checks },
         { "m6-forms-browse-header", browse_header_checks },
         { "m6-forms-copy-snapshot-id", copy_snapshot_id_checks },
         { "m6-forms-s50-snapshots", s50_snapshots_checks },
