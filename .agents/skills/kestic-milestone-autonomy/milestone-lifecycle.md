@@ -4,7 +4,7 @@ Companion to [SKILL.md](SKILL.md). Load when setting up a milestone, syncing `ma
 
 ## 1. Milestone setup, issues and branches
 
-- **GitHub milestone:** Thematic title (e.g. `Snapshots & UX polish`, no `M<n>` or version prefix) with one issue per story, plus optional milestone issues for halt, milestone review and closing. Issues are in English.
+- **GitHub milestone:** Thematic title (e.g. `Snapshots & UX polish`, no `M<n>` or version prefix) with one issue per story, plus a mandatory **Milestone review** issue (runs before Closing, blocked by all story issues and blocking Closing), a **Closing** issue, and an optional **Halt** issue when write-path stories are present. Issues are in English.
 - **Spec link, never a copy:** Each story issue links the relevant behaviour and acceptance criteria in `docs/spec/verhalten/` as a checklist; `docs/spec/` remains the single source of truth.
 - **Order and parallelism:** Issue number sets default priority; dependencies are GitHub «blocked by» links. Multiple agent pods may work in parallel on independent lanes/issues (see [SKILL.md](SKILL.md) §4). The watcher (`.devcontainer/kestic-agent-watch.sh`) starts the lowest-numbered open issue with no open blocker and no `needs-maintainer` label on its lane.
 - **Maintainer-reviewed stories:** Risky write-path stories (writing/overwriting user data, trust/credentials, restic binaries, repository keys or destructive snapshot changes) are identified at kickoff and tagged with the label `maintainer-review` (plus the milestone review's clean-up PR).
@@ -29,13 +29,14 @@ The milestone, its issues (state, labels, comments) and the pull requests are th
 | **Kickoff** | The maintainer approves the issues, `SKILL.md` / `prompts/` and spec changes, creates `next-release` from `main`, marks write-path stories with `maintainer-review`, and removes `needs-maintainer` from the opening stories. |
 | **Questions** | Story issues labelled `needs-maintainer`. |
 | **Halt** | Issue «Halt …» runs before the first write-path story: auditor report (`prompts/auditor.md`), level-2 list and write-path design posted as comments, then `needs-maintainer`. The first write-path story starts labelled `needs-maintainer`; approval removes that label and closes the halt issue (meanwhile other independent stories continue). |
+| **Milestone review** | Mandatory before Closing once all story issues are integrated on `next-release`: run `prompts/review-milestone-consistency.md` as 3 parallel read-only lenses (`spec-adr`, `contracts`, `ui` — `standard` on every milestone, `full` before minor/major releases) together with `prompts/review-milestone-quality.md`, the story review prompts over `git diff <start>..origin/next-release`, and `prompts/review-ui.md`. Triage findings: bundle `must-fix` items into one `maintainer-review` clean-up PR before release (keeping Closing blocked until merged), and log `should-fix` / `note` items as follow-up issues for a later milestone. |
 | **Closing** | Issue «Closing …»: closing PR `gh pr create --base main --head next-release` with auditor report, write-path diff for line-by-line review, level-2 and level-3 log, test deltas, release highlights (`docs/releases/<tag>.md`), and manual acceptance cards (per `docs/spec/manual-acceptance.md`), then `needs-maintainer`. The maintainer merges it as a merge commit. |
 
 ## 4. Definition of Done of a milestone
 
 - All stories done: non-manual ACs green as automated tests in `just verify`; manual ACs open in `docs/spec/manual-acceptance.md` with step-by-step instructions.
 - Exit criteria of the milestone met (`docs/spec/verhalten/`).
-- Milestone review: `prompts/review-milestone-quality.md` plus the story review prompts over `git diff <start>..origin/next-release`, and `prompts/review-ui.md` over all smoke screenshots; findings fixed in one clean-up PR (maintainer-reviewed).
+- Milestone review (mandatory before Closing): `prompts/review-milestone-consistency.md` (`standard` on every milestone, `full` before minor/major releases, run as 3 parallel read-only lenses: `spec-adr`, `contracts`, `ui`), `prompts/review-milestone-quality.md` plus the story review prompts over `git diff <start>..origin/next-release`, and `prompts/review-ui.md` over all smoke screenshots; `must-fix` findings fixed in one `maintainer-review` clean-up PR and `should-fix` / `note` items logged as follow-up issues.
 - English `README.md` updated to match the milestone (`AGENTS.md` step 8).
 - Release highlights added at `docs/releases/<tag>.md` following `docs/releases/README.md` (`AGENTS.md` step 9; never bump versions in `Cargo.toml` — versions come from Git tags).
 - Showcase site `site/`: «Everyday backups» and «Status» sections updated (glossary terms), smoke screenshots in the manifest; `just site` and `just site-offline` (including `assertNoBrokenEmphasis`) green.
