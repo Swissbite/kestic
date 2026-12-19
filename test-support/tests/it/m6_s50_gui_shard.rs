@@ -40,6 +40,7 @@ struct TomlOverride {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum FilterExpr {
     Package(String),
+    Binary(String),
     TestRegex(String),
     Group(String),
     Not(Box<FilterExpr>),
@@ -324,6 +325,9 @@ impl<'a> FilterParser<'a> {
         if self.eat_keyword("package") {
             return FilterExpr::Package(self.parse_paren_arg());
         }
+        if self.eat_keyword("binary") {
+            return FilterExpr::Binary(self.parse_paren_arg());
+        }
         if self.eat_keyword("group") {
             return FilterExpr::Group(self.parse_paren_arg());
         }
@@ -367,37 +371,72 @@ fn parse_filter(src: &str) -> FilterExpr {
 
 impl FilterExpr {
     fn matches(&self, pkg: &str, full_test_name: &str) -> bool {
+        self.matches_with(pkg, "it", full_test_name, &BTreeMap::new())
+    }
+
+    fn matches_with(
+        &self,
+        pkg: &str,
+        binary: &str,
+        full_test_name: &str,
+        groups: &BTreeMap<String, FilterExpr>,
+    ) -> bool {
         match self {
             Self::Package(p) => pkg == p,
+            Self::Binary(b) => binary == b,
             Self::TestRegex(pat) => regex_matches(pat, full_test_name),
-            Self::Group(_) => false,
-            Self::Not(inner) => !inner.matches(pkg, full_test_name),
-            Self::And(a, b) => a.matches(pkg, full_test_name) && b.matches(pkg, full_test_name),
-            Self::Or(a, b) => a.matches(pkg, full_test_name) || b.matches(pkg, full_test_name),
+            Self::Group(g) => groups
+                .get(g)
+                .is_some_and(|expr| expr.matches_with(pkg, binary, full_test_name, groups)),
+            Self::Not(inner) => !inner.matches_with(pkg, binary, full_test_name, groups),
+            Self::And(a, b) => {
+                a.matches_with(pkg, binary, full_test_name, groups)
+                    && b.matches_with(pkg, binary, full_test_name, groups)
+            }
+            Self::Or(a, b) => {
+                a.matches_with(pkg, binary, full_test_name, groups)
+                    || b.matches_with(pkg, binary, full_test_name, groups)
+            }
         }
     }
 
-    /// Collects all `test(/.../)` leaves paired with any positive `package(...)` constraint on
-    /// their enclosing `And` chain (ignoring negated branches).
-    fn collect_positive_test_leaves<'a>(
+    fn contains_group(&self) -> bool {
+        match self {
+            Self::Group(_) => true,
+            Self::Not(inner) => inner.contains_group(),
+            Self::And(a, b) | Self::Or(a, b) => a.contains_group() || b.contains_group(),
+            Self::Package(_) | Self::Binary(_) | Self::TestRegex(_) => false,
+        }
+    }
+
+    /// Collects all `test(/.../)` leaves (including negated ones) paired with any positive
+    /// `package(...)` and `binary(...)` constraints on their enclosing `And` chain.
+    fn collect_test_leaves<'a>(
         &'a self,
         scoped_pkg: Option<&'a str>,
-        out: &mut Vec<(Option<&'a str>, &'a str)>,
+        scoped_bin: Option<&'a str>,
+        out: &mut Vec<(Option<&'a str>, Option<&'a str>, &'a str)>,
     ) {
         match self {
-            Self::TestRegex(pat) => out.push((scoped_pkg, pat.as_str())),
+            Self::TestRegex(pat) => out.push((scoped_pkg, scoped_bin, pat.as_str())),
             Self::And(a, b) => {
                 let pkg = scoped_pkg
                     .or_else(|| direct_package(a))
                     .or_else(|| direct_package(b));
-                a.collect_positive_test_leaves(pkg, out);
-                b.collect_positive_test_leaves(pkg, out);
+                let bin = scoped_bin
+                    .or_else(|| direct_binary(a))
+                    .or_else(|| direct_binary(b));
+                a.collect_test_leaves(pkg, bin, out);
+                b.collect_test_leaves(pkg, bin, out);
             }
             Self::Or(a, b) => {
-                a.collect_positive_test_leaves(scoped_pkg, out);
-                b.collect_positive_test_leaves(scoped_pkg, out);
+                a.collect_test_leaves(scoped_pkg, scoped_bin, out);
+                b.collect_test_leaves(scoped_pkg, scoped_bin, out);
             }
-            Self::Not(_) | Self::Package(_) | Self::Group(_) => {}
+            Self::Not(inner) => {
+                inner.collect_test_leaves(scoped_pkg, scoped_bin, out);
+            }
+            Self::Package(_) | Self::Binary(_) | Self::Group(_) => {}
         }
     }
 }
@@ -406,6 +445,14 @@ fn direct_package(expr: &FilterExpr) -> Option<&str> {
     match expr {
         FilterExpr::Package(p) => Some(p.as_str()),
         FilterExpr::And(a, b) => direct_package(a).or_else(|| direct_package(b)),
+        _ => None,
+    }
+}
+
+fn direct_binary(expr: &FilterExpr) -> Option<&str> {
+    match expr {
+        FilterExpr::Binary(b) => Some(b.as_str()),
+        FilterExpr::And(a, b) => direct_binary(a).or_else(|| direct_binary(b)),
         _ => None,
     }
 }
@@ -932,13 +979,27 @@ fn check_partitioning(
     overrides: &[TomlOverride],
     tests: &[DiscoveredTest],
 ) -> (Vec<String>, Vec<String>, Vec<String>, Vec<String>) {
+    let gui_idx = overrides
+        .iter()
+        .position(|o| o.test_group.as_deref() == Some("gui-smoke"))
+        .expect("gui-smoke override");
+    let heavy_idx = overrides
+        .iter()
+        .position(|o| o.test_group.as_deref() == Some("heavy-integration"))
+        .expect("heavy-integration override");
+    assert!(
+        gui_idx < heavy_idx,
+        "gui-smoke override must precede heavy-integration so GUI tests are not routed to heavy-integration"
+    );
+
     let gui_filter = group_filter_expr(overrides, "gui-smoke");
     let heavy_filter = group_filter_expr(overrides, "heavy-integration");
+    let groups = BTreeMap::new();
 
     let missing_gui: Vec<String> = tests
         .iter()
         .filter(|t| t.package != "kestic-test-support" && t.is_gui)
-        .filter(|t| !gui_filter.matches(&t.package, &t.full_name()))
+        .filter(|t| !gui_filter.matches_with(&t.package, "it", &t.full_name(), &groups))
         .map(DiscoveredTest::display_id)
         .collect();
 
@@ -946,8 +1007,8 @@ fn check_partitioning(
         .iter()
         .filter(|t| t.package != "kestic-test-support" && t.is_heavy && !t.is_gui)
         .filter(|t| {
-            !heavy_filter.matches(&t.package, &t.full_name())
-                && !gui_filter.matches(&t.package, &t.full_name())
+            !heavy_filter.matches_with(&t.package, "it", &t.full_name(), &groups)
+                && !gui_filter.matches_with(&t.package, "it", &t.full_name(), &groups)
         })
         .map(DiscoveredTest::display_id)
         .collect();
@@ -977,7 +1038,7 @@ fn check_partitioning(
                     .get(t.module.as_str())
                     .is_some_and(|pkgs| pkgs.len() > 1)
         })
-        .filter(|t| heavy_filter.matches(&t.package, &t.full_name()))
+        .filter(|t| heavy_filter.matches_with(&t.package, "it", &t.full_name(), &groups))
         .map(DiscoveredTest::display_id)
         .collect();
 
@@ -987,16 +1048,24 @@ fn check_partitioning(
             continue;
         };
         let expr = parse_filter(raw);
+        assert!(
+            !expr.contains_group(),
+            "nextest forbids group(...) inside override filters: {raw}"
+        );
         let mut leaves = Vec::new();
-        expr.collect_positive_test_leaves(None, &mut leaves);
-        for (scoped_pkg, pat) in leaves {
+        expr.collect_test_leaves(None, None, &mut leaves);
+        for (scoped_pkg, scoped_bin, pat) in leaves {
             let matched = tests.iter().any(|t| {
-                scoped_pkg.is_none_or(|p| p == t.package) && regex_matches(pat, &t.full_name())
+                scoped_pkg.is_none_or(|p| p == t.package)
+                    && scoped_bin.is_none_or(|b| b == "it")
+                    && regex_matches(pat, &t.full_name())
             });
             if !matched {
-                stale.push(match scoped_pkg {
-                    Some(p) => format!("package({p}) & test(/{pat}/)"),
-                    None => format!("test(/{pat}/)"),
+                stale.push(match (scoped_pkg, scoped_bin) {
+                    (Some(p), Some(b)) => format!("package({p}) & binary({b}) & test(/{pat}/)"),
+                    (Some(p), None) => format!("package({p}) & test(/{pat}/)"),
+                    (None, Some(b)) => format!("binary({b}) & test(/{pat}/)"),
+                    (None, None) => format!("test(/{pat}/)"),
                 });
             }
         }
@@ -1039,6 +1108,28 @@ fn nextest_heavy_integration_partitioning_catches_leaks_and_duplicates() {
         "qualify duplicate module names in .config/nextest.toml with package(...) so fast unit \
          tests stay in `unit`: {leaked_unit_duplicates:?}"
     );
+
+    let gui_filter = group_filter_expr(&overrides, "gui-smoke");
+    let heavy_filter = group_filter_expr(&overrides, "heavy-integration");
+    let empty_groups = BTreeMap::new();
+    for (pkg, bin, sample) in [
+        ("kestic-core", "kestic-core", "m1_s02_config::unit_test"),
+        (
+            "kestic-daemon",
+            "kestic-daemon",
+            "service::tests::unit_test",
+        ),
+        ("kestic-daemon", "kestic-daemon", "m1_gui_smoke::unit_test"),
+    ] {
+        assert!(
+            !gui_filter.matches_with(pkg, bin, sample, &empty_groups),
+            "non-it binary {pkg}::{bin} {sample} must not match gui-smoke"
+        );
+        assert!(
+            !heavy_filter.matches_with(pkg, bin, sample, &empty_groups),
+            "non-it binary {pkg}::{bin} {sample} must not match heavy-integration"
+        );
+    }
 }
 
 /// Issue #533 (item 4): every `test(/.../)` predicate across all `.config/nextest.toml` overrides
@@ -1078,10 +1169,27 @@ fn nextest_filter_parser_handles_groups_reversed_and_negations() {
     let neg_pkg = parse_filter("!package(kestic-core) & test(/^m5_s03_generic::/)");
     assert!(neg_pkg.matches("kestic-daemon", "m5_s03_generic::a"));
     assert!(!neg_pkg.matches("kestic-core", "m5_s03_generic::a"));
+
+    let bin_and_group = parse_filter("package(kestic-daemon) & binary(it) & !group(gui-smoke)");
+    assert!(bin_and_group.contains_group());
+    assert!(!parse_filter("package(kestic-daemon) & binary(it)").contains_group());
+    let mut groups = BTreeMap::new();
+    groups.insert(
+        "gui-smoke".to_string(),
+        parse_filter("test(/_gui_smoke::/)"),
+    );
+    assert!(bin_and_group.matches_with("kestic-daemon", "it", "m1_s05_secrets::a", &groups));
+    assert!(!bin_and_group.matches_with(
+        "kestic-daemon",
+        "kestic-daemon",
+        "m1_s05_secrets::a",
+        &groups
+    ));
+    assert!(!bin_and_group.matches_with("kestic-daemon", "it", "m1_gui_smoke::a", &groups));
 }
 
 /// Guard self-test: multi-line TOML strings, filterless overrides, hybrid-module leaks, and stale
-/// test-name suffixes/regexes are all caught.
+/// test-name suffixes/regexes (including negated exclusions and `binary(...)`) are all caught.
 #[test]
 fn nextest_guard_catches_hybrid_leaks_stale_suffixes_and_multiline_toml() {
     let toml = r#"
@@ -1089,13 +1197,19 @@ fn nextest_guard_catches_hybrid_leaks_stale_suffixes_and_multiline_toml() {
 priority = 10
 
 [[profile.default.overrides]]
-filter = """
+filter = '''
 test(/^m1_s16_i18n::nfr_06/) | test(/^m7_s425_diagnostics::ac_m7_425_5_/)
-"""
+'''
 test-group = 'gui-smoke'
 
 [[profile.default.overrides]]
-filter = "test(/^m7_s425_diagnostics::ac_m7_425_[13]/) | test(/^m6_s33_gui_events::ac_m6_33_1_typo/) | test(/^m9_deleted_.*::/)"
+filter = '''
+test(/^m7_s425_diagnostics::ac_m7_425_[13]/) |
+test(/^m6_s33_gui_events::ac_m6_33_1_typo/) |
+test(/^m9_deleted_.*::/) |
+(package(kestic-daemon) & binary(it) & test(/^m7_s425_diagnostics::ac_m7_425_1_/) & !test(/^m9_deleted_exclusion::/)) |
+(package(kestic-daemon) & binary(wrong) & test(/^m7_s425_diagnostics::ac_m7_425_1_/))
+'''
 test-group = "heavy-integration"
 "#;
     let overrides = parse_toml_overrides(toml);
@@ -1140,5 +1254,13 @@ fn run_lang_smoke() { let _ = SmokeContext; }
     assert!(
         stale.iter().any(|s| s.contains("m9_deleted_.*")),
         "stale regex module pattern is caught: {stale:?}"
+    );
+    assert!(
+        stale.iter().any(|s| s.contains("m9_deleted_exclusion")),
+        "stale negated exclusion is caught: {stale:?}"
+    );
+    assert!(
+        stale.iter().any(|s| s.contains("binary(wrong)")),
+        "stale binary-scoped predicate is caught: {stale:?}"
     );
 }
