@@ -1,27 +1,27 @@
-# Verhaltens-Spezifikation
+# Behaviour Specification
 
-Alle aktiven Akzeptanzkriterien (AC) seit dem MVP (`v0.6.0`, 38 MVP-Anforderungen aus [requirements.md](../requirements.md), laufend ergänzt ab `v0.7.0`) liegen nach Fachbereich gegliedert in diesem Verzeichnis. Meilensteine und Stories werden ab M7 direkt auf GitHub (Milestones und Issues) geplant; neue `docs/spec/milestones/m<n>-….md`-Dateien entstehen nicht mehr.
+All active acceptance criteria (AC) since the MVP (`v0.6.0`, 38 MVP requirements from [requirements.md](../requirements.md), continuously updated from `v0.7.0` onwards) are organised by functional area in this directory. From M7 onwards, milestones and stories are planned directly on GitHub (Milestones and Issues); no new `docs/spec/milestones/m<n>-….md` files are created.
 
-## Fachbereiche
+## Functional Areas
 
-| Fachbereich | Inhalt | Datei |
+| Functional area | Contents | File |
 | --- | --- | --- |
-| Backup & Verlauf | Domänenmodell, Config TOML, Quellen, Ausschluss-Regeln, Aufbewahrung, Backup-Lauf, Verlauf, Logs, Befehlstransparenz, Shell-Umgebung | [backup.md](backup.md) |
-| Wiederherstellen | Snapshot-Liste, Vergleichen, Durchsuchen, Suche, Wiederherstellen, Pfad-Abbildung, Einhängepunkt-Warnung, fremde Snapshots | [wiederherstellen.md](wiederherstellen.md) |
-| Ziele & restic | Ziel-Typen (Lokal, USB, REST, SFTP, S3, generisch), Host-Schlüssel, Verfügbarkeit, Repo-ID-Abgleich, restic-Runner und -Bereitstellung, Fehlerabbildung | [ziele.md](ziele.md) |
-| Onboarding & Schlüssel | Onboarding, Passwortprüfung, Secrets, Wiederherstellungs-Kit, Schlüssel-Schreibpfad, Metadaten-Snapshot, Backups übernehmen, Neuer Rechner, Bedrohungsmodell | [schluessel.md](schluessel.md) |
-| Zeitsteuerung & Daemon | D-Bus-API, Autostart, Zeitplan, Überfälligkeit, Laufbedingungen, Backoff, Warteschlange, Wartung, Locks, Pause, Monitoring, Ruhezustand, Nachholen, Paket-Update, Plasma-Fortschritt | [zeitsteuerung.md](zeitsteuerung.md) |
-| Oberfläche & Barrierefreiheit | Hauptfenster, Übersicht, Seitenaktionen, Darstellung, Texte, Tray, Benachrichtigungen, i18n, Tastenkürzel, Systemeinstellungen, Screenreader, Fokus | [oberflaeche.md](oberflaeche.md) |
-| Plattform & Qualität | Spike-Grundlagen (M0), `.deb`-Paket, APT-Repository, AppStream, CLI, Hilfe, Release-Artefakte, CI, Spec-Prüfungen, Daemon-Ende (`SIGTERM`), Revision/Konflikte, Hygiene, Code-Struktur | [plattform-und-qualitaet.md](plattform-und-qualitaet.md) |
+| Backup & History | Domain model, config TOML, sources, exclude rules, retention, backup run, history, logs, command transparency, shell environment | [backup.md](backup.md) |
+| Restore | Snapshot list, compare, browse, search, restore, path mapping, mount-point warning, foreign snapshots | [wiederherstellen.md](wiederherstellen.md) |
+| Destinations & restic | Destination types (Local, USB, REST, SFTP, S3, generic), host keys, availability, repo ID matching, restic runner and provisioning, error mapping | [ziele.md](ziele.md) |
+| Onboarding & Keys | Onboarding, password check, secrets, recovery kit, key write path, metadata snapshot, take over backups, new machine, threat model | [schluessel.md](schluessel.md) |
+| Scheduling & Daemon | D-Bus API, autostart, schedule, overdue, run conditions, backoff, queue, maintenance, locks, pause, monitoring, sleep, catch-up, package update, Plasma progress | [zeitsteuerung.md](zeitsteuerung.md) |
+| UI & Accessibility | Main window, Overview, page actions, presentation, texts, System Tray, notifications, i18n, shortcuts, System Settings, screen reader, focus | [oberflaeche.md](oberflaeche.md) |
+| Platform & Quality | Spike foundations (M0), `.deb` package, APT repository, AppStream, CLI, help, release artefacts, CI, spec checks, daemon shutdown (`SIGTERM`), revisions/conflicts, hygiene, code structure | [plattform-und-qualitaet.md](plattform-und-qualitaet.md) |
 
-## Meilensteine und Releases
+## Milestones and Releases
 
-Das MVP entstand in sieben abgeschlossenen und auf TUXEDO OS manuell abgenommenen Meilensteinen (M0 Spike → M1 Walking Skeleton → M2 Backup-Konfiguration → M3 Automatisierung, parallel M4 Restore `v0.4.0` und M5 Ziele/restic `v0.5.0`/`v0.5.1` → M6 Onboarding und Sicherheit als MVP `v0.6.0`). Themen nach dem MVP stehen unter [milestones/nach-mvp.md](../milestones/nach-mvp.md); neue oder geänderte ACs landen beim Abschluss einer Story im passenden Fachbereich oben.
+The MVP was built across seven completed milestones manually accepted on TUXEDO OS (M0 Spike → M1 Walking Skeleton → M2 Backup Configuration → M3 Automation, in parallel M4 Restore `v0.4.0` and M5 Destinations/restic `v0.5.0`/`v0.5.1` → M6 Onboarding and Security as MVP `v0.6.0`). Post-MVP topics are listed in [milestones/nach-mvp.md](../milestones/nach-mvp.md); new or changed ACs are added to the matching functional area above when a story finishes.
 
-Versionen und Releases (`v0.4.0` bis `v0.7.0`, thematische Releases ab `v0.7.1`, Pre-Releases auf `next-release`) sind in [architecture.md](../architecture.md#release) beschrieben.
+Versions and releases (`v0.4.0` to `v0.7.0`, thematic releases from `v0.7.1`, pre-releases on `next-release`) are described in [architecture.md](../architecture.md#release).
 
-## Definition of Done und AC-Format
+## Definition of Done and AC Format
 
-- **Story:** Alle ACs der Story sind als automatisierte Tests in `just verify` grün ([test-strategy.md](../test-strategy.md)) und im passenden Fachbereich nachgeführt; ACs mit «Test: manuell» bleiben bis zur Abnahme in [manual-acceptance.md](../manual-acceptance.md) offen.
-- **Meilenstein:** Alle Stories des GitHub-Meilensteins sind abgeschlossen, die manuelle Abnahme in [manual-acceptance.md](../manual-acceptance.md) ist vollständig und der Abschluss-PR nach `main` bringt die Highlights `docs/releases/<tag>.md`.
-- **AC-Format:** `AC-M<n>-<story>-<nr>` (Referenzen in Klammern) – *Gegeben* … *wenn* … *dann* … · Test: Unit | Integration | D-Bus | GUI-Smoke | manuell.
+- **Story:** All ACs of the story pass as automated tests in `just verify` ([test-strategy.md](../test-strategy.md)) and are recorded in the matching functional area; ACs marked "Test: manual" remain open in [manual-acceptance.md](../manual-acceptance.md) until acceptance.
+- **Milestone:** All stories of the GitHub milestone are complete, manual acceptance in [manual-acceptance.md](../manual-acceptance.md) is complete, and the closing PR to `main` adds the highlights in `docs/releases/<tag>.md`.
+- **AC format:** `AC-M<n>-<story>-<nr>` (references in parentheses) – *Given* … *when* … *then* … · Test: Unit | Integration | D-Bus | GUI-Smoke | manual.
