@@ -383,9 +383,13 @@ fn destination_from_fields(
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
 pub(crate) struct EnvVarDraft {
+    #[serde(deserialize_with = "deserialize_null_default")]
     pub name: String,
+    #[serde(deserialize_with = "deserialize_null_default")]
     pub secret: bool,
+    #[serde(deserialize_with = "deserialize_null_default")]
     pub value: String,
+    #[serde(deserialize_with = "deserialize_null_default")]
     pub secret_touched: bool,
 }
 
@@ -397,14 +401,40 @@ where
     Ok(<Option<T> as serde::Deserialize>::deserialize(deserializer)?.unwrap_or_default())
 }
 
+fn deserialize_null_string_with<'de, D>(deserializer: D, default: &str) -> Result<String, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(
+        <Option<String> as serde::Deserialize>::deserialize(deserializer)?
+            .unwrap_or_else(|| default.to_string()),
+    )
+}
+
+fn deserialize_null_kind<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    deserialize_null_string_with(d, "local")
+}
+
+fn deserialize_null_type_card<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    deserialize_null_string_with(d, "folder")
+}
+
+fn deserialize_null_setup_mode<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    deserialize_null_string_with(d, "init")
+}
+
+fn deserialize_null_port<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    deserialize_null_string_with(d, "22")
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub(crate) struct DestinationPrefill {
-    #[serde(deserialize_with = "deserialize_null_default")]
+    #[serde(deserialize_with = "deserialize_null_kind")]
     pub kind: String,
-    #[serde(deserialize_with = "deserialize_null_default")]
+    #[serde(deserialize_with = "deserialize_null_type_card")]
     pub type_card: String,
-    #[serde(deserialize_with = "deserialize_null_default")]
+    #[serde(deserialize_with = "deserialize_null_setup_mode")]
     pub setup_mode: String,
     #[serde(deserialize_with = "deserialize_null_default")]
     pub name: String,
@@ -422,7 +452,7 @@ pub(crate) struct DestinationPrefill {
     pub region: String,
     #[serde(deserialize_with = "deserialize_null_default")]
     pub host: String,
-    #[serde(deserialize_with = "deserialize_null_default")]
+    #[serde(deserialize_with = "deserialize_null_port")]
     pub port: String,
     #[serde(deserialize_with = "deserialize_null_default")]
     pub sftp_path: String,
@@ -557,7 +587,7 @@ fn host_from_url(raw: &str) -> String {
     if let Some(bracketed) = rest.strip_prefix('[') {
         if let Some(close) = bracketed.find(']') {
             let before = &bracketed[..close];
-            if !before.contains([':', '/']) || before.contains(':') {
+            if !before.contains('/') {
                 return before.to_string();
             }
         }
@@ -1321,6 +1351,8 @@ mod tests {
         assert_eq!(host_from_url("http://[::1]:8000/"), "::1");
         assert_eq!(host_from_url("https://[foo/bar"), "foo");
         assert_eq!(host_from_url("https://[::1"), "");
+        assert_eq!(host_from_url("https://[a:b/c]"), "a");
+        assert_eq!(host_from_url("https://[::1/64]/repo"), "");
         assert_eq!(host_from_url("/local/path"), "");
 
         assert_eq!(type_card_for_prefill("local", "/mnt/b"), "folder");
@@ -1398,5 +1430,34 @@ mod tests {
         let prefill = DestinationPrefill::default();
         assert_eq!(prefill.port, "22");
         assert_eq!(prefill.setup_mode, "init");
+
+        let null_prefill: DestinationPrefill =
+            serde_json::from_str(r#"{"kind":null,"typeCard":null,"setupMode":null,"port":null}"#)
+                .expect("null prefill");
+        assert_eq!(null_prefill.kind, "local");
+        assert_eq!(null_prefill.type_card, "folder");
+        assert_eq!(null_prefill.setup_mode, "init");
+        assert_eq!(null_prefill.port, "22");
+
+        let env = parse_env(&QString::from(
+            r#"[{"name":"AZURE_ACCOUNT_KEY","secret":true,"value":null}]"#,
+        ));
+        assert_eq!(env.len(), 1);
+        assert!(env[0].value.is_empty());
+
+        let mut s3 = DestinationDraftStateRust {
+            kind: QString::from("s3"),
+            endpoint: QString::from(" https://s3.example "),
+            bucket: QString::from(" my-bucket "),
+            access_key_id: QString::from(" AK "),
+            secret_access_key: QString::from(" SK "),
+            ..DestinationDraftStateRust::default()
+        };
+        assert_eq!(compute_service_label_code(&s3), "rclone");
+        s3.kind = QString::from("generic");
+        s3.location = QString::from("azure:container:/path");
+        assert_eq!(compute_cloud_service(&s3), "azure");
+        assert_eq!(compute_service_label_code(&s3), "azure");
+        assert!(compute_backend_secrets_json(&s3).contains("{}"));
     }
 }

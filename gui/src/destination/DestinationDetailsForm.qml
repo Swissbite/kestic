@@ -70,6 +70,7 @@ ColumnLayout {
         if (error === "") return null;
         var checks = form.draft.envChecks();
         for (var i = 0; i < count; ++i) {
+            if (i >= checks.length) continue;
             var alone = JSON.parse(form.appBackend.genericFieldsErrors("", JSON.stringify([checks[i]])));
             var row = envRepeater.itemAt(i);
             if (alone.env !== "" && row) return row.nameField;
