@@ -16,7 +16,7 @@ use common::m3::{
 use common::m4::{RawSnapshot, VariantFixture, for_variants_with, write_snapshot};
 use common::{CapturedKesticSignal, KesticSignalCollector, VersionDependent, run_isolated_test};
 use kestic_core::model::{
-    Backup, Destination, DestinationKind, KeepCount, RetentionPolicy, RunStatus,
+    Backup, Destination, DestinationKind, KeepCount, RetentionPolicy, RunStatus, Schedule,
 };
 use kestic_daemon::dbus_api::{
     BackupSummaryDto, KESTIC_INTERFACE_V1, KESTIC_OBJECT_PATH, OverallStatusDto, OverallStatusKind,
@@ -46,15 +46,15 @@ struct Fixture {
 impl Fixture {
     /// Without the scheduler, the daemon's clock follows the real time at each backup.
     fn start(root: &Path, variant: &ResticVariant) -> Self {
-        Self::start_with_opts(root, variant, false, false)
+        Self::start_with_opts(root, variant, false, false, false)
     }
 
     fn start_with_meta(root: &Path, variant: &ResticVariant) -> Self {
-        Self::start_with_opts(root, variant, true, true)
+        Self::start_with_opts(root, variant, true, true, true)
     }
 
     fn start_with(root: &Path, variant: &ResticVariant, scheduler: bool) -> Self {
-        Self::start_with_opts(root, variant, scheduler, false)
+        Self::start_with_opts(root, variant, scheduler, false, false)
     }
 
     fn start_with_opts(
@@ -62,6 +62,7 @@ impl Fixture {
         variant: &ResticVariant,
         scheduler: bool,
         enable_meta_snapshots: bool,
+        manual_only: bool,
     ) -> Self {
         let rig = M3Rig::start(
             root,
@@ -81,7 +82,11 @@ impl Fixture {
             "NAS",
             |_| {},
         );
-        let home = rig.add_backup_to(&dest, "Home", |_| {});
+        let home = rig.add_backup_to(&dest, "Home", |b| {
+            if manual_only {
+                b.schedule = Schedule::ManualOnly;
+            }
+        });
         // Two more files, so that two rewrites each have something to exclude.
         let src = root.join(&rig.sub).join("src-Home");
         std::fs::write(src.join("extra.txt"), "extra").expect("write extra.txt");
@@ -232,7 +237,8 @@ impl Fixture {
     }
 
     fn key_add_outside(&self, new_password: &str) {
-        let mut pw_file = NamedTempFile::new().expect("create temp password file");
+        let mut pw_file =
+            NamedTempFile::new_in(self.rig.root.join(&self.rig.sub)).expect("create temp pw file");
         std::fs::set_permissions(pw_file.path(), std::fs::Permissions::from_mode(0o600))
             .expect("chmod 0600 password file");
         writeln!(pw_file, "{new_password}").expect("write new password file");
@@ -645,13 +651,13 @@ fn issue_404_outside_rewrite_keeps_assignment_and_meta_snapshot() {
                     let state = wait_for_state(
                         &fx.rig.daemon.client,
                         Duration::from_secs(60),
-                        "overall status Ok after rewrite",
-                        |s| s.overall.kind == OverallStatusKind::Ok,
+                        "overall status settled after rewrite",
+                        |s| s.overall.kind != OverallStatusKind::Running,
                     );
                     assert_eq!(
                         state.overall.kind,
-                        OverallStatusKind::Ok,
-                        "{}: overall status stays Ok",
+                        OverallStatusKind::ManualOnly,
+                        "{}: overall status stays ManualOnly (not Warning)",
                         v.label
                     );
 
@@ -683,6 +689,12 @@ fn issue_404_outside_rewrite_keeps_assignment_and_meta_snapshot() {
                         .client
                         .update_backup(&home, &summary.revision)
                         .expect("UpdateBackup retention");
+                    wait_for_state(
+                        &fx.rig.daemon.client,
+                        Duration::from_secs(60),
+                        "metadata snapshot updated after retention change",
+                        |s| !backup_summary(s, &fx.home.id).meta_pending,
+                    );
                     let second_id = fx.back_up("follow-up backup with retention after rewrite");
                     let listed = fx.list_backup();
                     assert_eq!(
