@@ -24,6 +24,14 @@ Kirigami.ScrollablePage {
     property int detailRequest: -1
     readonly property bool detailLoading: detailRequest > 0
     property bool showLoadingIndicator: false
+    property bool logAutoFollow: true
+    property bool _updatingLogs: false
+    property real _savedLogContentY: 0
+    readonly property bool isRunActive: page.runId !== ""
+        && appBackend.selected_run_id === page.runId
+        && (appBackend.selected_run_status_icon === "state-sync"
+            || appBackend.selected_run_status_icon === "chronometer")
+    onRunIdChanged: logAutoFollow = true
     onDetailLoadingChanged: {
         if (detailLoading) {
             showLoadingIndicator = false;
@@ -165,7 +173,44 @@ Kirigami.ScrollablePage {
     Component.onCompleted: refreshDetail()
     Component.onDestruction: {
         loadingIndicatorTimer.stop();
+        activeLogRefreshTimer.stop();
         rootWindow.forgetPendingCall(detailRequest);
+    }
+
+    Timer {
+        id: activeLogRefreshTimer
+        objectName: "activeLogRefreshTimer"
+        interval: 1000
+        repeat: true
+        running: page.visible
+            && page.isRunActive
+            && detailTabBar.currentIndex === 1
+            && !page.detailLoading
+        onTriggered: page.refreshDetail()
+    }
+
+    Connections {
+        target: page.runLogsModel
+        function onModelAboutToBeReset() {
+            page._updatingLogs = true;
+            page._savedLogContentY = runLogsListView.contentY;
+        }
+        function onModelReset() {
+            if (page.logAutoFollow && runLogsListView.count > 0) {
+                runLogsListView.positionViewAtEnd();
+            }
+            Qt.callLater(function() {
+                if (page.logAutoFollow && runLogsListView.count > 0) {
+                    runLogsListView.positionViewAtEnd();
+                } else if (!page.logAutoFollow) {
+                    runLogsListView.contentY = Math.min(
+                        page._savedLogContentY,
+                        Math.max(0, runLogsListView.contentHeight - runLogsListView.height)
+                    );
+                }
+                page._updatingLogs = false;
+            });
+        }
     }
 
     Timer {
@@ -319,6 +364,18 @@ Kirigami.ScrollablePage {
             id: detailTabBar
             objectName: "runDetailTabBar"
             Layout.fillWidth: true
+
+            onCurrentIndexChanged: {
+                if (currentIndex === 1 && page.logAutoFollow && runLogsListView.count > 0) {
+                    Qt.callLater(function() {
+                        if (page.logAutoFollow && runLogsListView.count > 0) {
+                            page._updatingLogs = true;
+                            runLogsListView.positionViewAtEnd();
+                            page._updatingLogs = false;
+                        }
+                    });
+                }
+            }
 
             Keys.onLeftPressed: function(event) {
                 if (currentIndex > 0) {
@@ -669,6 +726,12 @@ Kirigami.ScrollablePage {
                     keyNavigationEnabled: true
                     clip: true
                     model: runLogsModel
+
+                    onAtYEndChanged: {
+                        if (!page._updatingLogs) {
+                            page.logAutoFollow = atYEnd;
+                        }
+                    }
 
                     onActiveFocusChanged: {
                         if (activeFocus && count > 0 && currentIndex < 0) {

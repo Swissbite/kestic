@@ -3983,6 +3983,10 @@ msgid "Filter history by backup"
 msgstr ""
 
 #: gui/src/run/HistoryPage.qml
+msgid "Filter maintenance runs"
+msgstr ""
+
+#: gui/src/run/HistoryPage.qml
 msgid "Filter runs"
 msgstr ""
 

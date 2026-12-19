@@ -491,6 +491,7 @@ pub(crate) mod qobject {
             self: Pin<&mut RunsModel>,
             backup_id: &QString,
             issues_only: bool,
+            maintenance_only: bool,
             query: &QString,
         );
 
