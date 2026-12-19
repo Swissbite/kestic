@@ -15,10 +15,9 @@ use kestic_core::model::RunId;
 use kestic_core::provider::{ResticLocations, is_app_managed_active_source};
 use kestic_core::restic::gate::ResticBinaryGate;
 use kestic_core::restic::install::{
-    InstallOutcome, InstallRequest, RemoveError, app_managed_binary, install_latest_observed,
-    remove_app_managed, remove_leftovers,
+    InstallOutcome, InstallProgress, InstallProgressObserver, InstallRequest, RemoveError,
+    app_managed_binary, install_latest_observed, remove_app_managed, remove_leftovers,
 };
-use kestic_core::restic::install_state::{InstallProgress, InstallProgressObserver};
 use kestic_core::restic::release::{Arch, InstallError};
 use kestic_core::sync::LockUnpoisoned;
 use std::collections::HashMap;
