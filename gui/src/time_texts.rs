@@ -136,7 +136,7 @@ pub(crate) fn parse_test_now(raw: &str) -> Result<OffsetDateTime, String> {
     ))
 }
 
-fn current_now() -> OffsetDateTime {
+pub(crate) fn current_now() -> OffsetDateTime {
     #[cfg(feature = "test-harness")]
     if let Some(raw) = std::env::var("KESTIC_TEST_NOW")
         .ok()

@@ -178,6 +178,7 @@ gui_texts! {
     Sat = "sat" => i18n_noop("Sat"),
     Sun = "sun" => i18n_noop("Sun"),
     TwoParts = "two_parts" => i18n_noop("%1 · %2"),
+    AsOf = "as_of" => i18n_noop("As of: %1"),
     Warning = "warning" => i18n_noop("Warning"),
     Removed = "removed" => i18n_noop("Removed"),
     Size = "size" => i18n_noop("Size"),

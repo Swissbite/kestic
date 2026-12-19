@@ -407,6 +407,26 @@ Kirigami.ApplicationWindow {
             }
             root.requestActivate();
         }
+        property int lastNonMinimizedVisibility: Window.Windowed
+        onToggleWindowRequested: {
+            if (root.visible && root.visibility !== Window.Minimized) {
+                if (root.visibility !== Window.Hidden) {
+                    lastNonMinimizedVisibility = root.visibility;
+                }
+                root.hide();
+            } else {
+                if (root.visibility === Window.Minimized) {
+                    root.visibility = lastNonMinimizedVisibility === Window.Maximized
+                        ? Window.Maximized : Window.AutomaticVisibility;
+                } else {
+                    root.show();
+                }
+                if (Qt.platform.pluginName !== "offscreen") {
+                    root.raise();
+                }
+                root.requestActivate();
+            }
+        }
         onAboutRequested: root.openAboutPage()
         onRestoreTabRequested: root.openRestoreFromTray()
         onRunDetailRequested: function(runId, fix) { root.openRunDetailFromNotification(runId, fix); }

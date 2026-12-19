@@ -962,3 +962,84 @@ fn ac_m0_11_3_tray_icon_svg_is_recolourable_and_exported_via_icon_theme_path() {
         },
     );
 }
+
+/// AC-M7-701-3 (a), (d): left-clicking the tray icon (`StatusNotifierItem.Activate`) launches
+/// the GUI when none is running and emits `ToggleWindowRequested`; «Open Kestic» in the tray
+/// menu still emits `ShowWindowRequested`.
+#[test]
+fn ac_m7_701_3_tray_activate_emits_toggle_while_open_kestic_emits_show() {
+    run_isolated_test(
+        "ac_m7_701_3_tray_activate_emits_toggle_while_open_kestic_emits_show",
+        "KESTIC_M7_701_TRAY_TOGGLE",
+        |root| {
+            let watcher_conn = start_fake_sni_watcher();
+            let client_conn = block_on(Connection::session()).expect("session conn");
+            let (fake_gui_bin, spawn_log) = fake_gui_logging_starts(root);
+
+            let ready_file = root.join("daemon.ready");
+            let run_cfg = DaemonRunConfig {
+                assume_sni_available: false,
+                kestic_binary: Some(fake_gui_bin),
+                suppress_ui_spawn: false,
+                ..sandbox_run_config(root)
+            };
+            let handle = thread::spawn(move || run_daemon(&run_cfg));
+            wait_for_file(&ready_file, common::DAEMON_READY_TIMEOUT);
+            let sni_svc = wait_for_sni_service(&watcher_conn, Duration::from_secs(5));
+            let client = common::connect_default_client().expect("connect client");
+
+            let signals = KesticSignalCollector::start(
+                KESTIC_BUS_NAME,
+                KESTIC_OBJECT_PATH,
+                KESTIC_INTERFACE_V1,
+            );
+
+            // (a) Left-clicking tray icon (`Activate`) launches GUI if not running and emits `ToggleWindowRequested`.
+            block_on(async {
+                let proxy = zbus::Proxy::new(
+                    &client_conn,
+                    sni_svc.as_str(),
+                    "/StatusNotifierItem",
+                    "org.kde.StatusNotifierItem",
+                )
+                .await
+                .expect("sni proxy");
+                let _: () = proxy
+                    .call("Activate", &(0_i32, 0_i32))
+                    .await
+                    .expect("SNI Activate");
+            });
+
+            let sigs = signals.wait_until(Duration::from_secs(3), |sigs| {
+                sigs.iter()
+                    .any(|s| matches!(s, CapturedKesticSignal::ToggleWindowRequested))
+            });
+            assert!(
+                sigs.iter()
+                    .any(|s| matches!(s, CapturedKesticSignal::ToggleWindowRequested)),
+                "(a) ToggleWindowRequested missing after SNI Activate: {sigs:?}"
+            );
+            let spawned = wait_for_gui_starts(&spawn_log, 1);
+            assert_eq!(spawned, vec!["ARG:"], "(a) GUI launched on Activate");
+
+            // (d) «Open Kestic» menu item still emits `ShowWindowRequested`.
+            let items = fetch_dbusmenu_items(&client_conn, &sni_svc);
+            let open_item = items
+                .iter()
+                .find(|i| i.label == "Open Kestic")
+                .expect("Open Kestic menu item");
+            click_dbusmenu_item(&client_conn, &sni_svc, open_item.id);
+            let sigs = signals.wait_until(Duration::from_secs(3), |sigs| {
+                sigs.iter()
+                    .any(|s| matches!(s, CapturedKesticSignal::ShowWindowRequested))
+            });
+            assert!(
+                sigs.iter()
+                    .any(|s| matches!(s, CapturedKesticSignal::ShowWindowRequested)),
+                "(d) ShowWindowRequested missing after Open Kestic: {sigs:?}"
+            );
+
+            common::stop_daemon(&client, handle);
+        },
+    );
+}

@@ -21,7 +21,7 @@ use crate::dbus_api::{DestinationAvailabilityDto, KESTIC_BUS_NAME};
 use crate::dbus_server::{
     close_after_pending_replies, emit_quit_confirmation_requested, emit_show_about_requested,
     emit_show_backup_requested, emit_show_restore_requested, emit_show_run_requested,
-    emit_show_window_requested, start_dbus_server,
+    emit_show_window_requested, emit_toggle_window_requested, start_dbus_server,
 };
 use crate::i18n::{i18n, tr_text};
 use crate::monitors::{SystemMonitorEvent, SystemMonitorHandle, read_system_environment};
@@ -718,6 +718,11 @@ fn handle_tray_action(
         TrayAction::OpenWindow => {
             open_gui(core, conn, config, &GuiStart::Window, |c| {
                 emit_show_window_requested(c);
+            });
+        }
+        TrayAction::ToggleWindow => {
+            open_gui(core, conn, config, &GuiStart::Window, |c| {
+                emit_toggle_window_requested(c);
             });
         }
         TrayAction::OpenRestore => {
