@@ -114,6 +114,9 @@ const WIDE_EN_DE: &[(&str, &str)] = &[("wide", "en"), ("wide", "de")];
 /// - AC-M6-41-1 (a), (b): accessible name contains visible text; rows/buttons describe effect.
 /// - AC-M6-41-6 (a): cards, options, chips and list rows expose choice as state.
 /// - AC-M6-41-8 (a), (b): unique accessible names per screen; filter fields named for target.
+/// - AC-M7-702-1 (a)–(c): every `ProgressBar` sets `Accessible.role: Accessible.ProgressBar` and
+///   a non-empty descriptive `Accessible.name` (percent when determinate, phase/label when
+///   indeterminate).
 #[test]
 fn ac_m6_41_1_6_8_names_choices_and_unique() {
     run_isolated_test(

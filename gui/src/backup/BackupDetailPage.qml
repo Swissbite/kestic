@@ -413,11 +413,12 @@ ActionScrollablePage {
                         : currentData.statusText;
                     if (!indeterminate) {
                         var pct = Texts.percent(Math.round(value));
-                        if (!base.includes(pct)) {
+                        var escaped = pct.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+                        if (!new RegExp("(^| · )" + escaped + "( · |$)").test(base)) {
                             return base !== "" ? base + " · " + pct : pct;
                         }
                     }
-                    return base !== "" ? base : Texts.percent(Math.round(value));
+                    return base !== "" ? base : Texts.label("loading");
                 }
             }
 

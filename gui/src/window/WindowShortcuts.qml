@@ -164,9 +164,10 @@ Item {
         objectName: "refreshShortcut"
         sequences: ["Ctrl+R", "F5"]
         enabled: !keys.rootWindow.inWizardLayer
-            && !keys.appBackend.hasOpenModalPopup()
-            && !keys.rootWindow.hasOpenModalDialog()
         onActivated: {
+            if (keys.appBackend.hasOpenModalPopup() || keys.rootWindow.hasOpenModalDialog()) {
+                return;
+            }
             var page = keys.refreshTarget();
             if (page && page.objectName === "restoreSnapshotsPage") {
                 page.refresh();

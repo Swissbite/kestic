@@ -828,10 +828,16 @@ int announce_scene(QQuickWindow* w, QObject* backend, const QString& lang, const
     return shot(w, out_path, 1453);
 }
 
-// AC-M7-702-1: verifies every ProgressBar across all 8 files in both indeterminate and determinate states.
-int progress_bars_scene(QQuickWindow* w, QObject* backend, const QString& home) {
+// AC-M7-702-1: verifies ProgressBars across 7 files in indeterminate and determinate states
+// (WizardProgress is verified in names_scene across all wizard screens).
+int progress_bars_scene(QQuickWindow* w, QObject* backend, const QString& lang, const QString& home) {
     QStringList found;
-    const auto check_bar = [&](const QString& where, QQuickItem* bar, bool expect_percent) {
+    const auto pct_str = [&](int n) {
+        return lang == QLatin1String("de")
+            ? QStringLiteral("%1\u00a0%").arg(n)
+            : QStringLiteral("%1%").arg(n);
+    };
+    const auto check_bar = [&](const QString& where, QQuickItem* bar, const QString& expected_pct) {
         if (!bar) {
             found << QStringLiteral("%1: ProgressBar not found").arg(where);
             return;
@@ -844,27 +850,37 @@ int progress_bars_scene(QQuickWindow* w, QObject* backend, const QString& home) 
         const QString acc_name = name_of(bar).trimmed();
         if (acc_name.isEmpty()) {
             found << QStringLiteral("%1: empty Accessible.name").arg(where);
-        } else if (expect_percent && !acc_name.contains(QLatin1Char('%'))) {
-            found << QStringLiteral("%1: determinate \"%2\" lacks percent").arg(where, acc_name);
+        } else if (!expected_pct.isEmpty() && !acc_name.contains(expected_pct)) {
+            found << QStringLiteral("%1: determinate \"%2\" lacks \"%3\"").arg(where, acc_name, expected_pct);
         }
     };
 
     // 1. MainHeaderArea (restoreRunProgress)
-    QObject* restore_model = w->property("restoreModel").value<QObject*>();
+    QObject* restore_model = lookup<QObject>(w, "restorePreviewModel");
     if (restore_model) {
         restore_model->setProperty("run_state", QStringLiteral("running"));
         restore_model->setProperty("run_text", QStringLiteral("Restoring…"));
         restore_model->setProperty("run_percent", -1.0);
         settle(w);
-        check_bar(QStringLiteral("MainHeaderArea indeterminate"), lookup<QQuickItem>(w, "restoreRunProgress"), false);
-        restore_model->setProperty("run_text", QStringLiteral("/tmp/100%_backup"));
+        check_bar(QStringLiteral("MainHeaderArea indeterminate"), lookup<QQuickItem>(w, "restoreRunProgress"), QString());
+        restore_model->setProperty("run_text", QStringLiteral("Restoring files… · Folder: /tmp/100%_backup"));
+        restore_model->setProperty("run_percent", 0.0);
+        settle(w);
+        QQuickItem* rbar = lookup<QQuickItem>(w, "restoreRunProgress");
+        check_bar(QStringLiteral("MainHeaderArea 0% with 100% path"), rbar, pct_str(0));
+        if (rbar && !name_of(rbar).endsWith(QStringLiteral(" · ") + pct_str(0))) {
+            found << QStringLiteral("MainHeaderArea 0% with 100% path: \"%1\" did not append \" · %2\"")
+                         .arg(name_of(rbar), pct_str(0));
+        }
         restore_model->setProperty("run_percent", 40.0);
         settle(w);
-        check_bar(QStringLiteral("MainHeaderArea determinate"), lookup<QQuickItem>(w, "restoreRunProgress"), true);
+        check_bar(QStringLiteral("MainHeaderArea determinate"), rbar, pct_str(40));
         restore_model->setProperty("run_state", QString());
         restore_model->setProperty("run_text", QString());
         restore_model->setProperty("run_percent", -1.0);
         settle(w);
+    } else {
+        found << QStringLiteral("MainHeaderArea: restoreModel not found");
     }
 
     // 2. OverviewPage (backupCardProgressBar)
@@ -873,11 +889,11 @@ int progress_bars_scene(QQuickWindow* w, QObject* backend, const QString& home) 
         card_bar->setProperty("visible", true);
         card_bar->setProperty("indeterminate", true);
         settle(w);
-        check_bar(QStringLiteral("OverviewPage indeterminate"), card_bar, false);
+        check_bar(QStringLiteral("OverviewPage indeterminate"), card_bar, QString());
         card_bar->setProperty("indeterminate", false);
         card_bar->setProperty("value", 35.0);
         settle(w);
-        check_bar(QStringLiteral("OverviewPage determinate"), card_bar, true);
+        check_bar(QStringLiteral("OverviewPage determinate"), card_bar, pct_str(35));
         card_bar->setProperty("visible", false);
     } else {
         found << QStringLiteral("OverviewPage: backupCardProgressBar not found");
@@ -889,11 +905,11 @@ int progress_bars_scene(QQuickWindow* w, QObject* backend, const QString& home) 
         detail_bar->setProperty("visible", true);
         detail_bar->setProperty("indeterminate", true);
         settle(w);
-        check_bar(QStringLiteral("BackupDetailPage indeterminate"), detail_bar, false);
+        check_bar(QStringLiteral("BackupDetailPage indeterminate"), detail_bar, QString());
         detail_bar->setProperty("indeterminate", false);
         detail_bar->setProperty("value", 55.0);
         settle(w);
-        check_bar(QStringLiteral("BackupDetailPage determinate"), detail_bar, true);
+        check_bar(QStringLiteral("BackupDetailPage determinate"), detail_bar, pct_str(55));
         detail_bar->setProperty("visible", false);
     } else {
         found << QStringLiteral("BackupDetailPage: backupDetailProgressBar not found");
@@ -904,8 +920,10 @@ int progress_bars_scene(QQuickWindow* w, QObject* backend, const QString& home) 
     if (QQuickItem* ret = top_page(w)) {
         ret->setProperty("saveBusy", true);
         settle(w);
-        check_bar(QStringLiteral("BackupRetentionPage indeterminate"), lookup<QQuickItem>(w, "retentionSaveProgress"), false);
+        check_bar(QStringLiteral("BackupRetentionPage indeterminate"), lookup<QQuickItem>(w, "retentionSaveProgress"), QString());
         ret->setProperty("saveBusy", false);
+    } else {
+        found << QStringLiteral("BackupRetentionPage: top_page is null");
     }
 
     // 5. BackupPreviewPage (dryRunProgressBar + retentionPreviewProgressBar)
@@ -913,20 +931,23 @@ int progress_bars_scene(QQuickWindow* w, QObject* backend, const QString& home) 
     if (QQuickItem* prev = top_page(w)) {
         prev->setProperty("dryRunState", QStringLiteral("running"));
         settle(w);
-        check_bar(QStringLiteral("BackupPreviewPage dryRun"), lookup<QQuickItem>(w, "dryRunProgressBar"), false);
+        check_bar(QStringLiteral("BackupPreviewPage dryRun"), lookup<QQuickItem>(w, "dryRunProgressBar"), QString());
         prev->setProperty("mode", QStringLiteral("retention"));
         prev->setProperty("retentionPreviewState", QStringLiteral("running"));
         settle(w);
-        check_bar(QStringLiteral("BackupPreviewPage retention"), lookup<QQuickItem>(w, "retentionPreviewProgressBar"), false);
+        check_bar(QStringLiteral("BackupPreviewPage retention"), lookup<QQuickItem>(w, "retentionPreviewProgressBar"), QString());
         prev->setProperty("retentionPreviewState", QString());
         prev->setProperty("dryRunState", QString());
+    } else {
+        found << QStringLiteral("BackupPreviewPage: top_page is null");
     }
 
     // 6. SettingsDialog (resticInstallProgressBar)
     call(w, "openSettingsWindow");
     wait_until([] { return visible_windows().size() > 1; }, 5000);
     QQuickWindow* settings_win = nullptr;
-    for (QQuickWindow* win : visible_windows()) {
+    const auto windows = visible_windows();
+    for (QQuickWindow* win : windows) {
         if (win != w) {
             settings_win = win;
         }
@@ -936,10 +957,10 @@ int progress_bars_scene(QQuickWindow* w, QObject* backend, const QString& home) 
     backend->setProperty("restic_install_progress", -1.0);
     settle(w);
     if (settings_win) {
-        check_bar(QStringLiteral("SettingsDialog indeterminate"), lookup<QQuickItem>(settings_win, "resticInstallProgressBar"), false);
+        check_bar(QStringLiteral("SettingsDialog indeterminate"), lookup<QQuickItem>(settings_win, "resticInstallProgressBar"), QString());
         backend->setProperty("restic_install_progress", 0.45);
         settle(w);
-        check_bar(QStringLiteral("SettingsDialog determinate"), lookup<QQuickItem>(settings_win, "resticInstallProgressBar"), true);
+        check_bar(QStringLiteral("SettingsDialog determinate"), lookup<QQuickItem>(settings_win, "resticInstallProgressBar"), pct_str(45));
         settings_win->close();
     } else {
         found << QStringLiteral("SettingsDialog: window did not open");
@@ -950,10 +971,12 @@ int progress_bars_scene(QQuickWindow* w, QObject* backend, const QString& home) 
     if (auto* banner_bar = lookup<QQuickItem>(w, "onboardingResticProgressBar")) {
         backend->setProperty("restic_install_progress", -1.0);
         settle(w);
-        check_bar(QStringLiteral("OnboardingResticBanner indeterminate"), banner_bar, false);
+        check_bar(QStringLiteral("OnboardingResticBanner indeterminate"), banner_bar, QString());
         backend->setProperty("restic_install_progress", 0.65);
         settle(w);
-        check_bar(QStringLiteral("OnboardingResticBanner determinate"), banner_bar, true);
+        check_bar(QStringLiteral("OnboardingResticBanner determinate"), banner_bar, pct_str(65));
+    } else {
+        found << QStringLiteral("OnboardingResticBanner: onboardingResticProgressBar not found");
     }
     backend->setProperty("restic_install_state", QString());
     backend->setProperty("restic_install_phase_text", QString());
@@ -966,7 +989,7 @@ int progress_bars_scene(QQuickWindow* w, QObject* backend, const QString& home) 
 int pages_suite_scene(QQuickWindow* w, QObject* backend, const QString& lang, const QString& out_path) {
     CHECK_RC(names_scene(w, backend, lang, QString()));
     const QString home = backup_id(w, QStringLiteral("Home"));
-    CHECK_RC(progress_bars_scene(w, backend, home));
+    CHECK_RC(progress_bars_scene(w, backend, lang, home));
     return unique_scene(w, backend, lang, out_path);
 }
 

@@ -152,7 +152,8 @@ ColumnLayout {
                 var base = headerArea.restoreModel.run_text;
                 if (!indeterminate) {
                     var pct = Texts.percent(Math.round(value));
-                    if (!base.includes(pct)) {
+                    var escaped = pct.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+                    if (!new RegExp("(^| · )" + escaped + "( · |$)").test(base)) {
                         return base !== "" ? base + " · " + pct : pct;
                     }
                 }
