@@ -21,6 +21,14 @@ namespace kestic::smoke {
 
 namespace {
 
+bool wait_action_ready(QObject* backend, QObject* action)
+{
+    return wait_until([&] {
+        return !backend->property("mount_busy").toBool()
+            && action->property("enabled").toBool();
+    }, 5000);
+}
+
 int mount_checks(
     QQuickWindow* w,
     QObject* backend,
@@ -87,8 +95,8 @@ int mount_checks(
     CHECK(24804, mount_action != nullptr, "restoreMountAction missing");
     CHECK(24847, mount_action->property("text").toString() == expected_mount_label,
           "restoreMountAction should show Mount as Folder… when unmounted");
-    CHECK(24805, wait_until([&] { return mount_action->property("enabled").toBool(); }, 5000),
-          "restoreMountAction remained disabled");
+    CHECK(24805, wait_action_ready(backend, mount_action),
+          "restoreMountAction remained disabled or mount_busy");
     QMetaObject::invokeMethod(mount_action, "trigger");
 
     // Active mount banner appears with literal destination name, Open Folder (snapshots/), Show Command, and Unmount.
@@ -164,6 +172,8 @@ int mount_checks(
     // Unmount via activeMountUnmountAction.
     QObject* unmount_action = lookup<QObject>(w, "activeMountUnmountAction");
     CHECK(24812, unmount_action != nullptr, "activeMountUnmountAction missing");
+    CHECK(24870, wait_action_ready(backend, unmount_action),
+          "activeMountUnmountAction remained disabled or mount_busy");
     QMetaObject::invokeMethod(unmount_action, "trigger");
     CHECK(24813, wait_until([&] {
         return backend->property("active_mount_count").toInt() == 0;
@@ -182,8 +192,8 @@ int mount_checks(
         return child_item(w, "restoreBrowsePage") != nullptr;
     }, 5000), "restoreBrowsePage did not open");
     QObject* browse_mount_action = child_object(w, "restoreBrowseMountAction");
-    CHECK(24826, browse_mount_action != nullptr && browse_mount_action->property("enabled").toBool(),
-          "restoreBrowseMountAction missing or disabled");
+    CHECK(24826, browse_mount_action != nullptr && wait_action_ready(backend, browse_mount_action),
+          "restoreBrowseMountAction missing, disabled, or mount_busy");
     CHECK(24850, browse_mount_action->property("text").toString() == expected_mount_label
               && browse_mount_action->property("displayHint").toInt() != 0,
           "restoreBrowseMountAction must be Mount as Folder… with AlwaysHide when unmounted");
@@ -209,6 +219,8 @@ int mount_checks(
     }, 5000), "restoreBrowseMountAction did not promote to visible Open in Folder when mounted");
     // Triggering Open in Folder while already mounted opens the snapshot folder directly without remounting.
     open_spy.clear();
+    CHECK(24871, wait_action_ready(backend, browse_mount_action),
+          "restoreBrowseMountAction remained disabled or mount_busy before Open in Folder");
     QMetaObject::invokeMethod(browse_mount_action, "trigger");
     CHECK(24867, wait_until([&] { return open_spy.count() >= 1; }, 5000),
           "restoreBrowseMountAction Open in Folder did not emit mountOpenFolderRequested");
@@ -221,6 +233,8 @@ int mount_checks(
     }
     QObject* unmount_from_browse = lookup<QObject>(w, "activeMountUnmountAction");
     CHECK(24828, unmount_from_browse != nullptr, "activeMountUnmountAction missing after browse mount");
+    CHECK(24872, wait_action_ready(backend, unmount_from_browse),
+          "activeMountUnmountAction remained disabled or mount_busy after browse mount");
     QMetaObject::invokeMethod(unmount_from_browse, "trigger");
     CHECK(24829, wait_until([&] {
         return backend->property("active_mount_count").toInt() == 0;
@@ -234,13 +248,18 @@ int mount_checks(
         QFile busy_marker(busy_marker_path);
         CHECK(24831, busy_marker.open(QIODevice::WriteOnly), "failed to create unmount busy marker");
     }
-    QMetaObject::invokeMethod(child_object(w, "restoreMountAction"), "trigger");
+    QObject* busy_mount_action = child_object(w, "restoreMountAction");
+    CHECK(24873, busy_mount_action != nullptr && wait_action_ready(backend, busy_mount_action),
+          "restoreMountAction missing, disabled, or mount_busy for busy-unmount test");
+    QMetaObject::invokeMethod(busy_mount_action, "trigger");
     CHECK(24832, wait_until([&] {
         return backend->property("active_mount_count").toInt() == 1;
     }, 5000), "mount did not become active for busy-unmount test");
 
     QObject* busy_unmount_action = lookup<QObject>(w, "activeMountUnmountAction");
     CHECK(24833, busy_unmount_action != nullptr, "activeMountUnmountAction missing for busy test");
+    CHECK(24874, wait_action_ready(backend, busy_unmount_action),
+          "activeMountUnmountAction remained disabled or mount_busy for busy test");
     QMetaObject::invokeMethod(busy_unmount_action, "trigger");
 
     QObject* busy_dialog = nullptr;
@@ -269,6 +288,8 @@ int mount_checks(
     // Re-trigger Unmount and confirm Force Unmount.
     QObject* reopen_unmount_action = lookup<QObject>(w, "activeMountUnmountAction");
     CHECK(24844, reopen_unmount_action != nullptr, "activeMountUnmountAction missing on reopen");
+    CHECK(24875, wait_action_ready(backend, reopen_unmount_action),
+          "activeMountUnmountAction remained disabled or mount_busy on reopen");
     QMetaObject::invokeMethod(reopen_unmount_action, "trigger");
     CHECK(24839, wait_until([&] {
         return is_open(child_object(w, "mountBusyDialog"));
@@ -294,6 +315,8 @@ int mount_checks(
     }
     QObject* retry_mount_action = child_object(w, "restoreMountAction");
     CHECK(24845, retry_mount_action != nullptr, "restoreMountAction missing for FuseUnavailable check");
+    CHECK(24876, wait_action_ready(backend, retry_mount_action),
+          "restoreMountAction remained disabled or mount_busy for FuseUnavailable check");
     QMetaObject::invokeMethod(retry_mount_action, "trigger");
     QQuickItem* err_banner = nullptr;
     CHECK(24819, wait_until([&] {
@@ -310,6 +333,8 @@ int mount_checks(
 
     QObject* retrigger_mount_action = child_object(w, "restoreMountAction");
     CHECK(24846, retrigger_mount_action != nullptr, "restoreMountAction missing on re-trigger");
+    CHECK(24877, wait_action_ready(backend, retrigger_mount_action),
+          "restoreMountAction remained disabled or mount_busy on re-trigger");
     QMetaObject::invokeMethod(retrigger_mount_action, "trigger");
     CHECK(24822, wait_until([&] {
         QQuickItem* banner_again = child_item(w, "mountErrorBanner");
