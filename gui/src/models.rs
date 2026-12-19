@@ -421,6 +421,20 @@ pub(crate) mod qobject {
         #[qinvokable]
         fn percent(self: &Texts, value: i32) -> QString;
 
+        /// Accessible name for a ProgressBar: keeps `base` when non-empty (else `fallback`),
+        /// and appends `percent` when `!indeterminate` unless `check_text` already has it as a
+        /// standalone ` · `-delimited token.
+        #[qinvokable]
+        #[cxx_name = "progressName"]
+        fn progress_name(
+            self: &Texts,
+            base: &QString,
+            check_text: &QString,
+            indeterminate: bool,
+            percent: i32,
+            fallback: &QString,
+        ) -> QString;
+
         // BackupsModel
         #[qinvokable]
         #[cxx_override]
@@ -917,6 +931,37 @@ impl qobject::Texts {
     fn percent(&self, value: i32) -> cxx_qt_lib::QString {
         let clamped = u8::try_from(value.clamp(0, 100)).unwrap_or(0);
         cxx_qt_lib::QString::from(&crate::i18n::format_percent(clamped))
+    }
+
+    fn progress_name(
+        &self,
+        base: &cxx_qt_lib::QString,
+        check_text: &cxx_qt_lib::QString,
+        indeterminate: bool,
+        percent: i32,
+        fallback: &cxx_qt_lib::QString,
+    ) -> cxx_qt_lib::QString {
+        let base_str = base.to_string();
+        let trimmed = base_str.trim();
+        let text = if trimmed.is_empty() {
+            fallback.to_string()
+        } else {
+            base_str
+        };
+        if indeterminate {
+            return cxx_qt_lib::QString::from(&text);
+        }
+        let clamped = u8::try_from(percent.clamp(0, 100)).unwrap_or(0);
+        let pct = crate::i18n::format_percent(clamped);
+        let check_str = check_text.to_string();
+        let has_pct = check_str.split(" · ").any(|part| part.trim() == pct);
+        if has_pct {
+            cxx_qt_lib::QString::from(&text)
+        } else if text.trim().is_empty() {
+            cxx_qt_lib::QString::from(&pct)
+        } else {
+            cxx_qt_lib::QString::from(&format!("{text} · {pct}"))
+        }
     }
 
     fn label_args(

@@ -411,14 +411,7 @@ ActionScrollablePage {
                     var base = currentData.activeProgressText !== ""
                         ? currentData.activeProgressText
                         : currentData.statusText;
-                    if (!indeterminate) {
-                        var pct = Texts.percent(Math.round(value));
-                        var escaped = pct.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-                        if (!new RegExp("(^| · )" + escaped + "( · |$)").test(base)) {
-                            return base !== "" ? base + " · " + pct : pct;
-                        }
-                    }
-                    return base !== "" ? base : Texts.label("loading");
+                    return Texts.progressName(base, base, indeterminate, Math.round(value), Texts.label("loading"));
                 }
             }
 

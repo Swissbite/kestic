@@ -179,9 +179,20 @@ QStringList progress_bars_without_a11y(QQuickWindow* window, const QString& wher
         const QString acc_name = name_of(bar).trimmed();
         if (acc_name.isEmpty()) {
             found << QStringLiteral("%1: %2 has empty Accessible.name").arg(where, obj_name);
-        } else if (!bar->property("indeterminate").toBool() && !acc_name.contains(QLatin1Char('%'))) {
-            found << QStringLiteral("%1: determinate %2 \"%3\" lacks percent")
-                         .arg(where, obj_name, acc_name);
+        } else if (!bar->property("indeterminate").toBool()) {
+            const int step = bar->property("value").toInt();
+            const int total = bar->property("to").toInt();
+            if (total > 0) {
+                const int pct = qRound((static_cast<double>(step) / total) * 100.0);
+                if (!acc_name.contains(QString::number(pct)) || !acc_name.contains(QLatin1Char('%'))) {
+                    found << QStringLiteral("%1: determinate %2 \"%3\" lacks %4%")
+                                 .arg(where, obj_name, acc_name)
+                                 .arg(pct);
+                }
+            } else if (!acc_name.contains(QLatin1Char('%'))) {
+                found << QStringLiteral("%1: determinate %2 \"%3\" lacks percent")
+                             .arg(where, obj_name, acc_name);
+            }
         }
     }
     return found;
@@ -837,7 +848,7 @@ int progress_bars_scene(QQuickWindow* w, QObject* backend, const QString& lang, 
             ? QStringLiteral("%1\u00a0%").arg(n)
             : QStringLiteral("%1%").arg(n);
     };
-    const auto check_bar = [&](const QString& where, QQuickItem* bar, const QString& expected_pct) {
+    const auto check_bar = [&](const QString& where, QQuickItem* bar, const QString& expected_text) {
         if (!bar) {
             found << QStringLiteral("%1: ProgressBar not found").arg(where);
             return;
@@ -850,8 +861,8 @@ int progress_bars_scene(QQuickWindow* w, QObject* backend, const QString& lang, 
         const QString acc_name = name_of(bar).trimmed();
         if (acc_name.isEmpty()) {
             found << QStringLiteral("%1: empty Accessible.name").arg(where);
-        } else if (!expected_pct.isEmpty() && !acc_name.contains(expected_pct)) {
-            found << QStringLiteral("%1: determinate \"%2\" lacks \"%3\"").arg(where, acc_name, expected_pct);
+        } else if (!expected_text.isEmpty() && !acc_name.contains(expected_text)) {
+            found << QStringLiteral("%1: \"%2\" lacks \"%3\"").arg(where, acc_name, expected_text);
         }
     };
 
@@ -862,21 +873,21 @@ int progress_bars_scene(QQuickWindow* w, QObject* backend, const QString& lang, 
         restore_model->setProperty("run_text", QStringLiteral("Restoring…"));
         restore_model->setProperty("run_percent", -1.0);
         settle(w);
-        check_bar(QStringLiteral("MainHeaderArea indeterminate"), lookup<QQuickItem>(w, "restoreRunProgress"), QString());
-        restore_model->setProperty("run_text", QStringLiteral("Restoring files… · Folder: /tmp/100%_backup"));
-        restore_model->setProperty("run_percent", 0.0);
-        settle(w);
-        QQuickItem* rbar = lookup<QQuickItem>(w, "restoreRunProgress");
-        check_bar(QStringLiteral("MainHeaderArea 0% with 100% path"), rbar, pct_str(0));
-        if (rbar && !name_of(rbar).endsWith(QStringLiteral(" · ") + pct_str(0))) {
-            found << QStringLiteral("MainHeaderArea 0% with 100% path: \"%1\" did not append \" · %2\"")
-                         .arg(name_of(rbar), pct_str(0));
-        }
+        check_bar(QStringLiteral("MainHeaderArea indeterminate"), lookup<QQuickItem>(w, "restoreRunProgress"),
+            QStringLiteral("Restoring"));
+        restore_model->setProperty("run_target", QStringLiteral("/tmp/a · 40% · b"));
+        restore_model->setProperty("run_text", QStringLiteral("Restoring files… · Folder: /tmp/a · 40% · b"));
         restore_model->setProperty("run_percent", 40.0);
         settle(w);
-        check_bar(QStringLiteral("MainHeaderArea determinate"), rbar, pct_str(40));
+        QQuickItem* rbar = lookup<QQuickItem>(w, "restoreRunProgress");
+        check_bar(QStringLiteral("MainHeaderArea 40% with spoofed path"), rbar, pct_str(40));
+        if (rbar && !name_of(rbar).endsWith(QStringLiteral(" · ") + pct_str(40))) {
+            found << QStringLiteral("MainHeaderArea 40% with spoofed path: \"%1\" did not append \" · %2\"")
+                         .arg(name_of(rbar), pct_str(40));
+        }
         restore_model->setProperty("run_state", QString());
         restore_model->setProperty("run_text", QString());
+        restore_model->setProperty("run_target", QString());
         restore_model->setProperty("run_percent", -1.0);
         settle(w);
     } else {
@@ -920,7 +931,9 @@ int progress_bars_scene(QQuickWindow* w, QObject* backend, const QString& lang, 
     if (QQuickItem* ret = top_page(w)) {
         ret->setProperty("saveBusy", true);
         settle(w);
-        check_bar(QStringLiteral("BackupRetentionPage indeterminate"), lookup<QQuickItem>(w, "retentionSaveProgress"), QString());
+        check_bar(QStringLiteral("BackupRetentionPage indeterminate"),
+            lookup<QQuickItem>(w, "retentionSaveProgress"),
+            loc(lang, "Saving retention rules", "Aufbewahrungsregeln werden gespeichert"));
         ret->setProperty("saveBusy", false);
     } else {
         found << QStringLiteral("BackupRetentionPage: top_page is null");
@@ -931,11 +944,15 @@ int progress_bars_scene(QQuickWindow* w, QObject* backend, const QString& lang, 
     if (QQuickItem* prev = top_page(w)) {
         prev->setProperty("dryRunState", QStringLiteral("running"));
         settle(w);
-        check_bar(QStringLiteral("BackupPreviewPage dryRun"), lookup<QQuickItem>(w, "dryRunProgressBar"), QString());
+        check_bar(QStringLiteral("BackupPreviewPage dryRun"),
+            lookup<QQuickItem>(w, "dryRunProgressBar"),
+            loc(lang, "Calculating files to back up", "Zu sichernde Dateien werden berechnet"));
         prev->setProperty("mode", QStringLiteral("retention"));
         prev->setProperty("retentionPreviewState", QStringLiteral("running"));
         settle(w);
-        check_bar(QStringLiteral("BackupPreviewPage retention"), lookup<QQuickItem>(w, "retentionPreviewProgressBar"), QString());
+        check_bar(QStringLiteral("BackupPreviewPage retention"),
+            lookup<QQuickItem>(w, "retentionPreviewProgressBar"),
+            loc(lang, "Calculating retention preview", "Aufbewahrungsvorschau wird berechnet"));
         prev->setProperty("retentionPreviewState", QString());
         prev->setProperty("dryRunState", QString());
     } else {
@@ -953,14 +970,20 @@ int progress_bars_scene(QQuickWindow* w, QObject* backend, const QString& lang, 
         }
     }
     backend->setProperty("restic_install_state", QStringLiteral("running"));
-    backend->setProperty("restic_install_phase_text", QStringLiteral("Downloading restic…"));
+    backend->setProperty("restic_install_phase_text", QString());
     backend->setProperty("restic_install_progress", -1.0);
     settle(w);
     if (settings_win) {
-        check_bar(QStringLiteral("SettingsDialog indeterminate"), lookup<QQuickItem>(settings_win, "resticInstallProgressBar"), QString());
+        check_bar(QStringLiteral("SettingsDialog empty phase fallback"),
+            lookup<QQuickItem>(settings_win, "resticInstallProgressBar"), QString());
+        backend->setProperty("restic_install_phase_text", QStringLiteral("Downloading restic…"));
+        settle(w);
+        check_bar(QStringLiteral("SettingsDialog indeterminate"),
+            lookup<QQuickItem>(settings_win, "resticInstallProgressBar"), QStringLiteral("Downloading restic"));
         backend->setProperty("restic_install_progress", 0.45);
         settle(w);
-        check_bar(QStringLiteral("SettingsDialog determinate"), lookup<QQuickItem>(settings_win, "resticInstallProgressBar"), pct_str(45));
+        check_bar(QStringLiteral("SettingsDialog determinate"),
+            lookup<QQuickItem>(settings_win, "resticInstallProgressBar"), pct_str(45));
         settings_win->close();
     } else {
         found << QStringLiteral("SettingsDialog: window did not open");
@@ -969,9 +992,14 @@ int progress_bars_scene(QQuickWindow* w, QObject* backend, const QString& lang, 
     // 7. OnboardingResticBanner (onboardingResticProgressBar)
     switch_tab(w, 0);
     if (auto* banner_bar = lookup<QQuickItem>(w, "onboardingResticProgressBar")) {
+        backend->setProperty("restic_install_phase_text", QString());
         backend->setProperty("restic_install_progress", -1.0);
         settle(w);
-        check_bar(QStringLiteral("OnboardingResticBanner indeterminate"), banner_bar, QString());
+        check_bar(QStringLiteral("OnboardingResticBanner empty phase fallback"), banner_bar, QString());
+        backend->setProperty("restic_install_phase_text", QStringLiteral("Downloading restic…"));
+        settle(w);
+        check_bar(QStringLiteral("OnboardingResticBanner indeterminate"), banner_bar,
+            QStringLiteral("Downloading restic"));
         backend->setProperty("restic_install_progress", 0.65);
         settle(w);
         check_bar(QStringLiteral("OnboardingResticBanner determinate"), banner_bar, pct_str(65));

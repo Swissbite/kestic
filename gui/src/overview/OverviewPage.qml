@@ -697,14 +697,7 @@ Kirigami.ScrollablePage {
                                 Accessible.role: Accessible.ProgressBar
                                 Accessible.name: {
                                     var base = card.activeProgressText !== "" ? card.activeProgressText : card.statusText;
-                                    if (!indeterminate) {
-                                        var pct = Texts.percent(Math.round(value));
-                                        var escaped = pct.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-                                        if (!new RegExp("(^| · )" + escaped + "( · |$)").test(base)) {
-                                            return base !== "" ? base + " · " + pct : pct;
-                                        }
-                                    }
-                                    return base !== "" ? base : Texts.label("loading");
+                                    return Texts.progressName(base, base, indeterminate, Math.round(value), Texts.label("loading"));
                                 }
                             }
 

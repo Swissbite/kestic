@@ -25,7 +25,8 @@ Item {
     // RunDetailPage, else the frontmost shown page.
     function refreshTarget() {
         var focusPage = pageOf(rootWindow.activeFocusItem);
-        if (focusPage && (focusPage.objectName === "restoreSnapshotsPage" || focusPage.objectName === "runDetailPage")) {
+        if (focusPage && focusPage.visible && focusPage.enabled
+            && (focusPage.objectName === "restoreSnapshotsPage" || focusPage.objectName === "runDetailPage")) {
             return focusPage;
         }
         var shown = shownPages();

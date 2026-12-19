@@ -150,14 +150,9 @@ ColumnLayout {
             Accessible.role: Accessible.ProgressBar
             Accessible.name: {
                 var base = headerArea.restoreModel.run_text;
-                if (!indeterminate) {
-                    var pct = Texts.percent(Math.round(value));
-                    var escaped = pct.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-                    if (!new RegExp("(^| · )" + escaped + "( · |$)").test(base)) {
-                        return base !== "" ? base + " · " + pct : pct;
-                    }
-                }
-                return base !== "" ? base : i18n("Restoring…");
+                var target = headerArea.restoreModel.run_target;
+                var checkText = target !== "" ? base.replace(target, "") : base;
+                return Texts.progressName(base, checkText, indeterminate, Math.round(value), i18n("Restoring…"));
             }
         }
         // The close button hides the message by setting `visible`, which ends the binding above;

@@ -84,14 +84,12 @@ ColumnLayout {
             indeterminate: banner.appBackend.restic_install_progress < 0
             value: Math.max(0, banner.appBackend.restic_install_progress)
             Accessible.role: Accessible.ProgressBar
-            Accessible.name: {
-                var base = banner.appBackend.restic_install_phase_text;
-                if (!indeterminate) {
-                    var pct = Texts.percent(Math.round(value * 100));
-                    return base !== "" ? base + " · " + pct : pct;
-                }
-                return base;
-            }
+            Accessible.name: Texts.progressName(
+                banner.appBackend.restic_install_phase_text,
+                banner.appBackend.restic_install_phase_text,
+                indeterminate,
+                Math.round(value * 100),
+                Texts.label("loading"))
         }
 
         Kirigami.InlineMessage {
