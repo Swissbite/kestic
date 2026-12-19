@@ -38,7 +38,7 @@ fn find_deb_package() -> PathBuf {
     });
 
     let mut debs: Vec<PathBuf> = entries
-        .filter_map(|e| e.ok())
+        .filter_map(std::result::Result::ok)
         .map(|e| e.path())
         .filter(|p| {
             p.file_name()

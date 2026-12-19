@@ -133,7 +133,7 @@ impl DaemonCore {
     }
 
     /// Cancels every running installation, as `CancelResticInstall` would (the daemon stops).
-    pub(super) fn cancel_running_restic_installs(&mut self) {
+    pub(super) fn cancel_running_restic_installs(&self) {
         let now = self.clock.now_utc();
         for progress in self.ephemeral.restic_installs.values() {
             let mut progress = progress.lock_unpoisoned();

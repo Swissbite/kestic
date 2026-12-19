@@ -79,7 +79,7 @@ fn ac_m6_11_4_untrusted_tls_certificate_in_connection_test_and_run() {
         ])
         .output()
         .expect("run openssl");
-    assert!(out.status.success(), "openssl failed: {:?}", out);
+    assert!(out.status.success(), "openssl failed: {out:?}");
 
     let port = free_loopback_port();
     let data = tmp.path().join("rest-data");

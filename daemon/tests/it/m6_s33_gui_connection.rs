@@ -65,9 +65,9 @@ fn monitor_method_calls() -> Arc<Mutex<Vec<Seen>>> {
                     let header = msg.header();
                     let text = |v: Option<&str>| v.unwrap_or_default().to_string();
                     let entry = Seen {
-                        sender: text(header.sender().map(|s| s.as_str())),
-                        interface: text(header.interface().map(|i| i.as_str())),
-                        member: text(header.member().map(|m| m.as_str())),
+                        sender: text(header.sender().map(zbus::names::UniqueName::as_str)),
+                        interface: text(header.interface().map(zbus::names::InterfaceName::as_str)),
+                        member: text(header.member().map(zbus::names::MemberName::as_str)),
                         arg0: msg.body().deserialize::<String>().unwrap_or_default(),
                     };
                     seen.lock().expect("seen calls").push(entry);

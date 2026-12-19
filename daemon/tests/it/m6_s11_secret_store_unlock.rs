@@ -124,7 +124,10 @@ fn ac_m6_11_3_b_c_gui_unlock_resumes_blocked_backup() {
                 .find(|b| b.backup.id.as_str() == backup_id)
                 .expect("backup summary");
             assert_eq!(
-                summary.last_run.as_ref().map(|r| r.status()),
+                summary
+                    .last_run
+                    .as_ref()
+                    .map(kestic_core::model::Run::status),
                 Some(RunStatus::Ok),
                 "(c) blocked backup must complete with Ok after unlock"
             );

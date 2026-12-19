@@ -436,7 +436,7 @@ pub fn quote_shell(raw: &str) -> String {
     // `try_quote` refuses a NUL byte; single quotes with every `'` escaped keep the rest inert.
     shlex::try_quote(raw).map_or_else(
         |_| format!("'{}'", raw.replace('\'', "'\\''")),
-        |cow| cow.into_owned(),
+        std::borrow::Cow::into_owned,
     )
 }
 

@@ -6,6 +6,8 @@
 //! crate, by `just deb` for the package version and the release entry and screenshots of the AppStream
 //! metainfo.
 
+#![warn(unreachable_pub)]
+
 pub mod commit;
 pub mod metainfo;
 pub mod screenshots;

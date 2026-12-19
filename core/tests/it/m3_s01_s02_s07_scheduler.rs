@@ -529,7 +529,7 @@ fn ac_m3_02_4_ok_and_warning_clear_overdue_error_keeps_it() {
                 RunStatus::Error => run.finish_error(&clock, Some(1), None).expect("err"),
                 RunStatus::Cancelled => run.finish_cancelled(&clock, Some(1)).expect("cancel"),
                 RunStatus::Interrupted => {
-                    run.finish_interrupted(&clock, Some(1), None).expect("int")
+                    run.finish_interrupted(&clock, Some(1), None).expect("int");
                 }
                 RunStatus::Pending | RunStatus::Running => {}
             }

@@ -593,7 +593,7 @@ impl RetentionPolicy {
     pub fn has_hourly_rule(&self) -> bool {
         let count_active = matches!(
             self.keep_hourly,
-            Some(KeepCount::Unlimited) | Some(KeepCount::Count(1..))
+            Some(KeepCount::Unlimited | KeepCount::Count(1..))
         );
         count_active || self.keep_within_hourly.is_some()
     }

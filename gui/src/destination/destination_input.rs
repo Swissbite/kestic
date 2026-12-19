@@ -382,15 +382,15 @@ fn destination_from_fields(
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
-pub(crate) struct EnvVarDraft {
+struct EnvVarDraft {
     #[serde(deserialize_with = "deserialize_null_default")]
-    pub name: String,
+    name: String,
     #[serde(deserialize_with = "deserialize_null_default")]
-    pub secret: bool,
+    secret: bool,
     #[serde(deserialize_with = "deserialize_null_default")]
-    pub value: String,
+    value: String,
     #[serde(deserialize_with = "deserialize_null_default")]
-    pub secret_touched: bool,
+    secret_touched: bool,
 }
 
 fn deserialize_null_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
@@ -429,35 +429,35 @@ fn deserialize_null_port<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Strin
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase", default)]
-pub(crate) struct DestinationPrefill {
+struct DestinationPrefill {
     #[serde(deserialize_with = "deserialize_null_kind")]
-    pub kind: String,
+    kind: String,
     #[serde(deserialize_with = "deserialize_null_type_card")]
-    pub type_card: String,
+    type_card: String,
     #[serde(deserialize_with = "deserialize_null_setup_mode")]
-    pub setup_mode: String,
+    setup_mode: String,
     #[serde(deserialize_with = "deserialize_null_default")]
-    pub name: String,
+    name: String,
     #[serde(deserialize_with = "deserialize_null_default")]
-    pub location: String,
+    location: String,
     #[serde(deserialize_with = "deserialize_null_default")]
-    pub username: String,
+    username: String,
     #[serde(deserialize_with = "deserialize_null_default")]
-    pub endpoint: String,
+    endpoint: String,
     #[serde(deserialize_with = "deserialize_null_default")]
-    pub bucket: String,
+    bucket: String,
     #[serde(deserialize_with = "deserialize_null_default")]
-    pub s3_path: String,
+    s3_path: String,
     #[serde(deserialize_with = "deserialize_null_default")]
-    pub region: String,
+    region: String,
     #[serde(deserialize_with = "deserialize_null_default")]
-    pub host: String,
+    host: String,
     #[serde(deserialize_with = "deserialize_null_port")]
-    pub port: String,
+    port: String,
     #[serde(deserialize_with = "deserialize_null_default")]
-    pub sftp_path: String,
+    sftp_path: String,
     #[serde(deserialize_with = "deserialize_null_default")]
-    pub env: Vec<EnvVarDraft>,
+    env: Vec<EnvVarDraft>,
 }
 
 impl Default for DestinationPrefill {
@@ -1239,7 +1239,7 @@ mod tests {
             "AZURE_ACCOUNT_KEY, AZURE_ACCOUNT_SAS, AZURE_FORCE_CLI_CREDENTIAL=true".to_string(),
         ));
         for env in [
-            r#"[]"#,
+            r"[]",
             r#"[{"name":"AZURE_ACCOUNT_NAME","secret":false,"value":"kestic"}]"#,
             r#"[{"name":"AZURE_ACCOUNT_KEY","secret":true,"value":""}]"#,
             r#"[{"name":"AZURE_FORCE_CLI_CREDENTIAL","secret":true,"value":"false"}]"#,

@@ -251,7 +251,7 @@ fn ac_m3_12_2_cancel_in_plasma_progress_cancels_the_run() {
                 backup_summary(&state, &fx.backup.id)
                     .last_run
                     .as_ref()
-                    .map(|r| r.status()),
+                    .map(kestic_core::model::Run::status),
                 Some(RunStatus::Cancelled),
                 "(a) the run ends `abgebrochen`"
             );

@@ -135,7 +135,7 @@ fn ac_m3_04_4_exclusive_lock_exit_11_backoff_5_15_60_without_notification() {
                 assert_eq!(
                     backup_summary(&state, bid)
                         .pending_primary_code
-                        .map(|c| c.as_str()),
+                        .map(kestic_i18n::codes::PendingReasonCode::as_str),
                     Some("backoff"),
                     "{}: (a)",
                     variant.label

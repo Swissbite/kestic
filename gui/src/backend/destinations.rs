@@ -77,7 +77,7 @@ impl qobject::KesticApp {
     pub(super) fn destination_type_cards_json(self: Pin<&mut Self>) -> i32 {
         self.request_daemon_with(
             Lane::slow("destination-types"),
-            |client| client.list_destination_types(),
+            kestic_daemon::dbus_api::KesticClient::list_destination_types,
             |_| false,
             |_, listed| {
                 let (cards, error) = match listed {
@@ -99,7 +99,7 @@ impl qobject::KesticApp {
     pub(super) fn removable_drives_json(self: Pin<&mut Self>) -> i32 {
         self.request_daemon_with(
             Lane::slow("removable-drives"),
-            |client| client.list_removable_drives(),
+            kestic_daemon::dbus_api::KesticClient::list_removable_drives,
             |_| false,
             |_, listed| {
                 let (drives, error) = match listed {

@@ -309,8 +309,7 @@ pub(crate) fn delete_snapshots_async(
             guard.release_claim(&d_id, &mut ctx.claim_guard);
             guard.push_state();
             Err(KesticServiceErr::RestoreRunning(format!(
-                "a restore from destination {} runs or waits",
-                d_id
+                "a restore from destination {d_id} runs or waits"
             )))
         } else {
             let host_key_failure = match preflight_res {
@@ -630,7 +629,7 @@ fn execute_delete_worker(mut args: DeleteWorkerArgs) {
         status,
         Some(out.last_exit),
         out.error_kind,
-        interruption.map(|c| c.reason()),
+        interruption.map(super::state::Interruption::reason),
         "snapshot delete",
     );
     supervision.terminate_job_view(status, run.summary_message().unwrap_or(""));

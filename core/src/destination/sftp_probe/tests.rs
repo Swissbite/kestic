@@ -46,9 +46,8 @@ fn send_close_rejects_unexpected_reply_type() {
     let mut stdout = std::io::Cursor::new(reply);
     let mut next_id = 7;
 
-    let err = match send_close(&mut stdin, &mut stdout, b"h", &mut next_id) {
-        Err(err) => err,
-        Ok(()) => panic!("expected CLOSE with HANDLE reply to fail"),
+    let Err(err) = send_close(&mut stdin, &mut stdout, b"h", &mut next_id) else {
+        panic!("expected CLOSE with HANDLE reply to fail");
     };
     assert!(matches!(
         err,
@@ -66,9 +65,8 @@ fn send_close_uses_fallback_for_empty_status_message() {
     let mut stdout = std::io::Cursor::new(reply);
     let mut next_id = 9;
 
-    let err = match send_close(&mut stdin, &mut stdout, b"h", &mut next_id) {
-        Err(err) => err,
-        Ok(()) => panic!("expected failed CLOSE status to fail"),
+    let Err(err) = send_close(&mut stdin, &mut stdout, b"h", &mut next_id) else {
+        panic!("expected failed CLOSE status to fail");
     };
     assert!(matches!(
         err,
@@ -83,9 +81,8 @@ fn send_remove_rejects_unexpected_reply_type() {
     let mut stdout = std::io::Cursor::new(reply);
     let mut next_id = 11;
 
-    let err = match send_remove(&mut stdin, &mut stdout, "/repo/.probe", &mut next_id) {
-        Err(err) => err,
-        Ok(()) => panic!("expected REMOVE with ATTRS reply to fail"),
+    let Err(err) = send_remove(&mut stdin, &mut stdout, "/repo/.probe", &mut next_id) else {
+        panic!("expected REMOVE with ATTRS reply to fail");
     };
     assert!(matches!(
         err,

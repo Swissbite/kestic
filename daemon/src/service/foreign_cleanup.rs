@@ -337,8 +337,7 @@ fn launch_cleanup_run(
     }
     if guard.claims.has_restore_on(d_id) || guard.claims.has_active_mount(d_id) {
         return Err(KesticServiceErr::RestoreRunning(format!(
-            "a restore from destination {} runs or waits",
-            d_id
+            "a restore from destination {d_id} runs or waits"
         )));
     }
     let host_key_failure = match preflight_res {
@@ -689,7 +688,7 @@ fn execute_cleanup_worker(mut args: CleanupWorkerArgs) {
         status,
         Some(out.last_exit),
         out.error_kind,
-        interruption.map(|c| c.reason()),
+        interruption.map(super::state::Interruption::reason),
         "foreign cleanup",
     );
     supervision.terminate_job_view(status, run.summary_message().unwrap_or(""));

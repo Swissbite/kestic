@@ -97,7 +97,7 @@ fn ac_m3_08_1_default_settings_notify_error_warning_overdue_once_and_ok_never() 
             for variant in restic_variants_latest() {
                 notif.clear();
                 let rig = M3Rig::start(root, &variant, "M3M1", BEFORE_SLOT, |opts| {
-                    opts.enable_scheduler = true
+                    opts.enable_scheduler = true;
                 });
                 let client = &rig.daemon.client;
                 let sni_service =
@@ -165,7 +165,7 @@ fn ac_m3_08_1_default_settings_notify_error_warning_overdue_once_and_ok_never() 
                 wait_for_state(client, Duration::from_secs(10), "late pending", |s| {
                     backup_summary(s, &late_id)
                         .pending_primary_code
-                        .map(|c| c.as_str())
+                        .map(kestic_i18n::codes::PendingReasonCode::as_str)
                         == Some("on_battery")
                 });
                 rig.clock.set(datetime!(2026-12-02 11:00:05 UTC));
@@ -203,7 +203,7 @@ fn ac_m3_08_2_disabled_warning_notification_still_shows_warning_in_history_and_t
             for variant in restic_variants_latest() {
                 notif.clear();
                 let rig = M3Rig::start(root, &variant, "M3M2", BEFORE_SLOT, |opts| {
-                    opts.enable_scheduler = true
+                    opts.enable_scheduler = true;
                 });
                 let client = &rig.daemon.client;
                 let sni_service =
@@ -279,7 +279,7 @@ fn ac_m3_08_4_scheduled_run_without_gui_shows_tray_progress_and_lands_in_history
             let (_notif, sni) = (&fakes.notif, &fakes.sni_conn);
             for variant in restic_variants_latest() {
                 let rig = M3Rig::start(root, &variant, "M3M4", BEFORE_SLOT, |opts| {
-                    opts.enable_scheduler = true
+                    opts.enable_scheduler = true;
                 });
                 let client = &rig.daemon.client;
                 let sni_service =
@@ -363,7 +363,7 @@ fn ac_m3_08_6_back_up_all_starts_only_valid_backup_and_reports_skipped_with_reas
             let variant = latest_variant();
             // Scheduler on: the skipped entries of "Back up all" must survive scheduler ticks.
             let rig = M3Rig::start(root, &variant, "M3M6", BEFORE_SLOT, |opts| {
-                opts.enable_scheduler = true
+                opts.enable_scheduler = true;
             });
             let client = &rig.daemon.client;
             let sni_service = common::wait_for_sni_service(sni, Duration::from_secs(5));

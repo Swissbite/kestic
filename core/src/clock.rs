@@ -57,7 +57,7 @@ impl FakeClock {
         let mut guard = self
             .now
             .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         *guard = timestamp.to_offset(time::UtcOffset::UTC);
     }
 
@@ -68,7 +68,7 @@ impl FakeClock {
         let mut guard = self
             .now
             .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         *guard += signed;
     }
 }
@@ -78,7 +78,7 @@ impl Clock for FakeClock {
         *self
             .now
             .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 }
 

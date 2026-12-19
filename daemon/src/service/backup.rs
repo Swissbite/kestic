@@ -516,7 +516,7 @@ pub(crate) fn get_run_detail_unlocked(
     }
 
     Ok(RunDetailDto {
-        error_exit_code: error_kind.as_ref().and(run.exit_code()),
+        error_exit_code: error_kind.as_ref().and_then(|_| run.exit_code()),
         run,
         backup_name: snap.backup_name,
         destination_name: snap.destination_name,

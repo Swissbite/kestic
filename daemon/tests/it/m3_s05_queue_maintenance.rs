@@ -116,7 +116,7 @@ fn ac_m3_05_1_backups_on_same_destination_run_sequentially_second_is_queued() {
                     wait_for_state(client, Duration::from_secs(10), "second queued", |s| {
                         backup_summary(s, second)
                             .pending_primary_code
-                            .map(|c| c.as_str())
+                            .map(kestic_i18n::codes::PendingReasonCode::as_str)
                             == Some("queue")
                     });
                 assert!(
@@ -249,7 +249,7 @@ fn ac_m3_05_3_maintenance_waits_for_backup_and_blocks_backups_on_destination() {
                 wait_for_state(client, Duration::from_secs(10), "beta queued", |s| {
                     backup_summary(s, &beta_id)
                         .pending_primary_code
-                        .map(|c| c.as_str())
+                        .map(kestic_i18n::codes::PendingReasonCode::as_str)
                         == Some("queue")
                 });
                 settle();
@@ -654,7 +654,8 @@ fn ac_m3_05_5_maintenance_deferred_on_battery_or_metered_connection() {
                     rig.wrapper.entries()
                 );
                 assert_eq!(
-                    d.maintenance_pending_reason.map(|c| c.as_str()),
+                    d.maintenance_pending_reason
+                        .map(kestic_i18n::codes::PendingReasonCode::as_str),
                     Some("on_battery"),
                     "{}: (a) maintenance visibly waits (ausstehend) for AC power",
                     variant.label
@@ -683,7 +684,8 @@ fn ac_m3_05_5_maintenance_deferred_on_battery_or_metered_connection() {
                     variant.label
                 );
                 assert_eq!(
-                    d.maintenance_pending_reason.map(|c| c.as_str()),
+                    d.maintenance_pending_reason
+                        .map(kestic_i18n::codes::PendingReasonCode::as_str),
                     Some("metered"),
                     "{}: (a) maintenance visibly waits (ausstehend) for an unmetered connection",
                     variant.label

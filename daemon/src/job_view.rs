@@ -20,13 +20,13 @@ const JOB_VIEW_SERVER_PATH: &str = "/JobViewServer";
 
 /// Target folder metadata reported to Plasma's job view (`labelName0`, `label0`, `destUrl`).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct JobDestination {
+pub(crate) struct JobDestination {
     /// Localized field label (e.g. «Folder» / «Ordner»).
-    pub label_name: String,
+    pub(crate) label_name: String,
     /// Display path shown next to the label (shortened with `~` under `$HOME`).
-    pub display_path: String,
+    pub(crate) display_path: String,
     /// Percent-encoded `file://` URL of the target folder for Plasma's folder link.
-    pub dest_url: String,
+    pub(crate) dest_url: String,
 }
 
 fn insert_destination<'a>(
@@ -54,7 +54,7 @@ pub struct JobViewHandle {
 pub(crate) struct JobProgress {
     pub(crate) percent: u32,
     pub(crate) processed_bytes: u64,
-    pub total_bytes: u64,
+    pub(crate) total_bytes: u64,
     pub(crate) speed_bytes_per_sec: u64,
     pub(crate) info_message: String,
     pub(crate) elapsed_ms: u64,
@@ -73,7 +73,7 @@ impl JobViewHandle {
 
     /// Requests a new job view with optional target folder metadata (`labelName0`, `label0`,
     /// `destUrl`) sent in `requestView` hints and every subsequent `update`.
-    pub fn request_with_destination(
+    pub(crate) fn request_with_destination(
         dest: &str,
         desktop_entry: &str,
         title: &str,

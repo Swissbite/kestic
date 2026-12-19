@@ -736,7 +736,6 @@ impl qobject::KesticApp {
 
     pub(super) fn tab_name_for_index(&self, idx: i32) -> QString {
         QString::from(match idx {
-            0 => "overview",
             1 => "backups",
             2 => "destinations",
             3 => "history",
@@ -765,7 +764,7 @@ fn hint_days_for_qml(days: u32) -> i32 {
 }
 
 /// Appends the localized «As of: %1» stale marker to `base` when `last_state_at` is known.
-pub(crate) fn format_blocking_message(
+fn format_blocking_message(
     base: &str,
     last_state_at: Option<time::OffsetDateTime>,
     now: time::OffsetDateTime,
@@ -780,7 +779,7 @@ pub(crate) fn format_blocking_message(
 }
 
 /// Whether cached state should remain readable when applying daemon state.
-pub(crate) fn should_retain_cached_state(reachable: bool, has_cached_state: bool) -> bool {
+fn should_retain_cached_state(reachable: bool, has_cached_state: bool) -> bool {
     reachable || has_cached_state
 }
 

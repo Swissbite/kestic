@@ -46,10 +46,16 @@ fn m5_203_daemon_percent_follows_the_language() {
             let lookup_subs = Arc::clone(&german);
             set_daemon_translator(Arc::new(CallbackSubsTranslator {
                 translate_fn: move |msgid: &str| {
-                    lookup.get(msgid).cloned().unwrap_or(msgid.to_string())
+                    lookup
+                        .get(msgid)
+                        .cloned()
+                        .unwrap_or_else(|| msgid.to_string())
                 },
                 translate_subs_fn: move |msgid: &str, args: &[&str]| {
-                    let text = lookup_subs.get(msgid).cloned().unwrap_or(msgid.to_string());
+                    let text = lookup_subs
+                        .get(msgid)
+                        .cloned()
+                        .unwrap_or_else(|| msgid.to_string());
                     let args: Vec<String> = args.iter().map(|a| (*a).to_string()).collect();
                     substitute_placeholders(&text, &args)
                 },

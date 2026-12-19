@@ -200,7 +200,7 @@ fn seed_overdue_large_backup(
 }
 
 fn lock_files(repo_dir: &Path) -> usize {
-    fs::read_dir(repo_dir.join("locks")).map_or(0, |d| d.count())
+    fs::read_dir(repo_dir.join("locks")).map_or(0, std::iter::Iterator::count)
 }
 
 /// AC-M6-36-1 (a)–(e): a scheduled backup ends cleanly when the daemon process gets `SIGTERM`.

@@ -462,7 +462,7 @@ fn evaluate_single_backup_tick(
         .probes
         .source_availability
         .get(&backup.id)
-        .is_none_or(|s| s.is_ok());
+        .is_none_or(kestic_core::mount::SourceCheckResult::is_ok);
     let cached_dest_ok = guard
         .probes
         .dest_availability
