@@ -30,13 +30,15 @@ priority = 100
 
 [[profile.default.overrides]]
 filter = '''
-test(/_gui_smoke::/) |
-test(/^m1_s16_i18n::ac_m1_16_1_and_16_2_ki18n_en_and_de_in_gui_and_daemon/) |
-test(/^m6_s11_secret_store_unlock::/) |
-test(/^m6_s33_gui_connection::/) |
-test(/^m6_s33_gui_events::/) |
-test(/^m6_s37_cli::/) |
-test(/^m7_s425_diagnostics::ac_m7_425_5_/)
+package(kestic-daemon) & binary(it) & (
+    test(/_gui_smoke::/) |
+    test(/^m1_s16_i18n::ac_m1_16_1_and_16_2_ki18n_en_and_de_in_gui_and_daemon/) |
+    test(/^m6_s11_secret_store_unlock::/) |
+    test(/^m6_s33_gui_connection::/) |
+    test(/^m6_s33_gui_events::/) |
+    test(/^m6_s37_cli::/) |
+    test(/^m7_s425_diagnostics::ac_m7_425_5_/)
+)
 '''
 test-group = "gui-smoke"
 priority = 50
@@ -60,7 +62,7 @@ package(kestic-test-support) |
     !test(/^m6_s37_cli::/) &
     !test(/^m7_s425_diagnostics::ac_m7_425_5_/)
 ) |
-package(kestic-core) & (
+package(kestic-core) & binary(it) & (
     test(/^backup_progress::/) |
     test(/^m0_s02_bootstrap::/) |
     test(/^m1_q1_isolation::/) |
