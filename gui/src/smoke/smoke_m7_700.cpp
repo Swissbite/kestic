@@ -206,7 +206,8 @@ int active_log_autofollow_checks(
 
     const int paused_count = list->property("count").toInt();
     CHECK(70044, wait_until([&] {
-        return list->property("count").toInt() > paused_count;
+        return list->property("count").toInt() > paused_count
+            && !rd->property("_updatingLogs").toBool();
     }, 4000), "AC-M7-700-2(b): timer did not refresh while paused");
     CHECK2(70045, !list->property("atYEnd").toBool(), !rd->property("logAutoFollow").toBool(),
            "AC-M7-700-2(b): view jumped back to bottom while auto-follow was paused");

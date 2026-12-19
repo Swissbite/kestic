@@ -208,23 +208,22 @@ Kirigami.ScrollablePage {
             }
             if (page.logAutoFollow && runLogsListView.count > 0) {
                 runLogsListView.positionViewAtEnd();
-                Qt.callLater(function() {
-                    if (!page || !runLogsListView) {
-                        return;
-                    }
+            }
+            Qt.callLater(function() {
+                if (!page || !runLogsListView) {
+                    return;
+                }
+                if (detailTabBar.currentIndex === 1) {
                     if (page.logAutoFollow && runLogsListView.count > 0) {
                         runLogsListView.positionViewAtEnd();
+                    } else if (!page.logAutoFollow) {
+                        var minY = runLogsListView.originY;
+                        var maxY = minY + Math.max(0, runLogsListView.contentHeight - runLogsListView.height);
+                        runLogsListView.contentY = Math.max(minY, Math.min(page._savedLogContentY, maxY));
                     }
-                    page._updatingLogs = false;
-                });
-            } else {
-                if (!page.logAutoFollow) {
-                    var minY = runLogsListView.originY;
-                    var maxY = minY + Math.max(0, runLogsListView.contentHeight - runLogsListView.height);
-                    runLogsListView.contentY = Math.max(minY, Math.min(page._savedLogContentY, maxY));
                 }
                 page._updatingLogs = false;
-            }
+            });
         }
     }
 
@@ -388,7 +387,7 @@ Kirigami.ScrollablePage {
                         if (!page || !runLogsListView) {
                             return;
                         }
-                        if (page.logAutoFollow && runLogsListView.count > 0) {
+                        if (detailTabBar.currentIndex === 1 && page.logAutoFollow && runLogsListView.count > 0) {
                             runLogsListView.positionViewAtEnd();
                         }
                         page._updatingLogs = false;
