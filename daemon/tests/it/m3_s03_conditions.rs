@@ -65,7 +65,7 @@ impl Rig {
         wait_for_state(&self.daemon.client, Duration::from_secs(10), code, |s| {
             backup_summary(s, self.bid())
                 .pending_primary_code
-                .map(|c| c.as_str())
+                .map(kestic_i18n::codes::PendingReasonCode::as_str)
                 == Some(code)
         })
     }
@@ -104,7 +104,7 @@ fn ac_m3_03_2_on_battery_pending_then_starts_on_ac_power() {
                 assert_eq!(
                     backup_summary(&pending, rig.bid())
                         .pending_primary_code
-                        .map(|c| c.as_str()),
+                        .map(kestic_i18n::codes::PendingReasonCode::as_str),
                     Some("on_battery"),
                     "{}: (a) pending reason is the run condition",
                     variant.label
@@ -166,7 +166,7 @@ fn ac_m3_03_3_metered_connection_pending_then_starts_when_unmetered() {
                 assert_eq!(
                     backup_summary(&pending, rig.bid())
                         .pending_primary_code
-                        .map(|c| c.as_str()),
+                        .map(kestic_i18n::codes::PendingReasonCode::as_str),
                     Some("metered"),
                     "{}: (a)",
                     variant.label
@@ -186,7 +186,7 @@ fn ac_m3_03_3_metered_connection_pending_then_starts_when_unmetered() {
                     backup_summary(&done, rig.bid())
                         .last_run
                         .as_ref()
-                        .map(|r| r.started_at()),
+                        .map(kestic_core::model::Run::started_at),
                     Some(SLOT_1),
                     "{}: (b) same slot",
                     variant.label
@@ -221,7 +221,7 @@ fn ac_m3_03_4_allowed_network_pending_then_starts_on_home_network() {
                 assert_eq!(
                     backup_summary(&pending, rig.bid())
                         .pending_primary_code
-                        .map(|c| c.as_str()),
+                        .map(kestic_i18n::codes::PendingReasonCode::as_str),
                     Some("wrong_network"),
                     "{}: (a)",
                     variant.label
@@ -240,7 +240,7 @@ fn ac_m3_03_4_allowed_network_pending_then_starts_on_home_network() {
                     backup_summary(&done, rig.bid())
                         .last_run
                         .as_ref()
-                        .map(|r| r.started_at()),
+                        .map(kestic_core::model::Run::started_at),
                     Some(SLOT_1),
                     "{}: (b) same slot",
                     variant.label
@@ -271,7 +271,7 @@ fn ac_m3_03_5_no_network_connection_is_pending() {
             assert_eq!(
                 backup_summary(&pending, rig.bid())
                     .pending_primary_code
-                    .map(|c| c.as_str()),
+                    .map(kestic_i18n::codes::PendingReasonCode::as_str),
                 Some("no_network"),
                 "(a) pending without network connection"
             );
@@ -392,7 +392,7 @@ fn ac_m3_03_7_manual_override_applies_to_one_run_only() {
                 assert_eq!(
                     backup_summary(&still, rig.bid())
                         .pending_primary_code
-                        .map(|c| c.as_str()),
+                        .map(kestic_i18n::codes::PendingReasonCode::as_str),
                     Some("on_battery"),
                     "{}: (c) still pending",
                     variant.label

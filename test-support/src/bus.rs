@@ -38,7 +38,7 @@ impl PrivateDbusGuard {
 
     fn spawn(address: Option<&str>) -> Self {
         let mut cmd = Command::new("dbus-daemon");
-        cmd.arg(format!("--config-file={}", PRIVATE_SESSION_BUS_CONFIG));
+        cmd.arg(format!("--config-file={PRIVATE_SESSION_BUS_CONFIG}"));
         if let Some(address) = address {
             cmd.arg(format!("--address={address}"));
         }

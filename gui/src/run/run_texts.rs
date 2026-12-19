@@ -90,7 +90,7 @@ pub(crate) fn run_result_summary(
     backup_name: &dyn Fn(&BackupId) -> Option<String>,
     dest_name: &str,
 ) -> String {
-    if let RunKind::Maintenance = run.kind() {
+    if run.kind() == RunKind::Maintenance {
         if matches!(run.status(), RunStatus::Running | RunStatus::Pending) {
             return String::new();
         }

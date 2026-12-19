@@ -162,7 +162,7 @@ fn reasons_rig(root: &Path) -> (M3Rig, StdFakes) {
                 && !p.availability.available
                 && backup_summary(s, &laptop.id)
                     .pending_primary_code
-                    .map(|c| c.as_str())
+                    .map(kestic_i18n::codes::PendingReasonCode::as_str)
                     == Some("on_battery")
         },
     );

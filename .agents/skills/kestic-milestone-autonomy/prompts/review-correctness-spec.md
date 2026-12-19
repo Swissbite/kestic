@@ -29,7 +29,7 @@ code against the spec.
 4. **Hard rules of `AGENTS.md`:** test isolation, `Clock` instead of the system clock, no
    warning suppressions, size limits, no secrets in argv/logs/config/test output, glossary terms
    only, comment rules, SPDX headers, new strings in `po/de/kestic.po`, code layout per
-   `docs/spec/architecture.md` §Code-Struktur. Changed or removed assertions in existing tests
+   `docs/spec/architecture.md` §Code Structure. Changed or removed assertions in existing tests
    must be justified by an AC.
 
 Report only real problems with evidence. Answer in the verdict format of `prompts/README.md`

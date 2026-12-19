@@ -181,7 +181,7 @@ fn build_isolated_ssh_sftp_command(
 }
 
 fn quote_arg(raw: &str) -> String {
-    shlex::try_quote(raw).map_or_else(|_| format!("'{raw}'"), |cow| cow.into_owned())
+    shlex::try_quote(raw).map_or_else(|_| format!("'{raw}'"), std::borrow::Cow::into_owned)
 }
 
 #[test]

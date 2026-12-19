@@ -58,7 +58,7 @@ pub(super) fn stop_after_signal(core: &Arc<Mutex<DaemonCore>>, signal_at: Instan
         Ok(0) => {}
         Ok(n) => eprintln!("kestic-daemon: marked {n} unfinished run(s) as interrupted"),
         Err(err) => {
-            eprintln!("kestic-daemon: failed to mark unfinished runs as interrupted: {err}")
+            eprintln!("kestic-daemon: failed to mark unfinished runs as interrupted: {err}");
         }
     }
 }
@@ -88,7 +88,7 @@ pub(super) fn stop_after_confirm_quit(core: &Arc<Mutex<DaemonCore>>) {
         Ok(0) => {}
         Ok(n) => eprintln!("kestic-daemon: marked {n} unfinished run(s) as interrupted"),
         Err(err) => {
-            eprintln!("kestic-daemon: failed to mark unfinished runs as interrupted: {err}")
+            eprintln!("kestic-daemon: failed to mark unfinished runs as interrupted: {err}");
         }
     }
 }

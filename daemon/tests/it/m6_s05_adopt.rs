@@ -220,7 +220,7 @@ fn run_backup(client: &KesticClient, id: &BackupId) {
     let status = backup_summary(&ended, id)
         .last_run
         .as_ref()
-        .map(|r| r.status());
+        .map(kestic_core::model::Run::status);
     assert_eq!(status, Some(RunStatus::Ok), "the backup run ended ok");
 }
 

@@ -7,6 +7,8 @@
 //! offscreen GUI smoke harness. Only a
 //! dev-dependency; never part of a shipped binary.
 
+#![warn(unreachable_pub)]
+
 pub mod bus;
 pub mod config;
 pub mod delayed_daemon;

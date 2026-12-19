@@ -294,7 +294,7 @@ async fn listen_for_clicks(router: &ActionRouter, mut messages: MessageStream) {
             continue;
         }
         let header = msg.header();
-        match header.member().map(|m| m.as_str()) {
+        match header.member().map(zbus::names::MemberName::as_str) {
             Some("ActionInvoked") => {
                 if let Ok((id, key)) = msg.body().deserialize::<(u32, String)>() {
                     router.invoked(id, &key);

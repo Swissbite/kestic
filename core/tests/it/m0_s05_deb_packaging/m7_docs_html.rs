@@ -65,7 +65,7 @@ fn collect_html_hrefs(html_body: &str) -> Vec<String> {
     while let Some(pos) = rest.find("href=\"") {
         let prev = rest[..pos].chars().next_back();
         let after = &rest[pos + 6..];
-        if prev.is_none_or(|c| c.is_whitespace())
+        if prev.is_none_or(char::is_whitespace)
             && let Some(end) = after.find('"')
         {
             hrefs.push(after[..end].to_owned());

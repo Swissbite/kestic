@@ -250,7 +250,9 @@ impl FileSecretStore {
             .and_then(|p| self.path.file_name().map(|n| p.join(n)))
             .unwrap_or_else(|| self.path.clone());
         let map = LOCKS.get_or_init(|| Mutex::new(BTreeMap::new()));
-        let mut guard = map.lock().unwrap_or_else(|err| err.into_inner());
+        let mut guard = map
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         Arc::clone(guard.entry(key).or_insert_with(|| Arc::new(Mutex::new(()))))
     }
 
@@ -330,7 +332,9 @@ impl SecretStore for FileSecretStore {
         value: &SecretValue,
     ) -> Result<(), SecretError> {
         let lock = self.path_lock();
-        let _guard = lock.lock().unwrap_or_else(|err| err.into_inner());
+        let _guard = lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let key = Self::make_key(target_id, kind);
         let mut map = self.load_map()?;
         map.insert(key, value.as_bytes().to_vec());
@@ -353,7 +357,9 @@ impl SecretStore for FileSecretStore {
         kind: &SecretKind,
     ) -> Result<(), SecretError> {
         let lock = self.path_lock();
-        let _guard = lock.lock().unwrap_or_else(|err| err.into_inner());
+        let _guard = lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let key = Self::make_key(target_id, kind);
         let mut map = self.load_map()?;
         map.remove(&key);

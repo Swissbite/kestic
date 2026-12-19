@@ -4,16 +4,18 @@ Teil von [index.md](index.md) (§11–§13). Verbindlichkeit, Referenz-Datensatz
 
 ## 11. Theming und Systemintegration
 
+Verbindliche Token- und Verbotsregeln für QML stehen in [verfassung.md](verfassung.md) (`V-01`–`V-08`).
+
 ### 11.1 Farben
 
-- Nur `Kirigami.Theme`, keine Hex-Werte. Color-Sets setzen Kirigami-Komponenten selbst (`View` für Listen/Formulare, `Window` für Seiten, `Header` für Kopfleisten).
+- Nur `Kirigami.Theme` (`V-01`, `V-02`). Color-Sets setzen Kirigami-Komponenten selbst (`View` für Listen/Formulare, `Window` für Seiten, `Header` für Kopfleisten).
 - Semantik gemäss HIG: `highlightColor` (Auswahl), `neutralTextColor`/`neutralBackgroundColor` (Warnung, nicht-Default), `negativeTextColor`/`negativeBackgroundColor` (Fehler, überfällig, gefährliche Aktion, Gefahrenbereich), `positiveTextColor` (nur Icons/Akzente bei ok). Statustext sonst `textColor` (Kontrast, §6.2).
-- Hell/Dunkel und Akzentfarbe folgen dem Plasma-Farbschema (Referenzsystem: Breeze Dunkel **[verifiziert: Referenzsystem]**). Screenshots in Breeze und Breeze Dunkel (U16); Hoher Kontrast und RTL prüft ein Mensch (AC-M6-09-7).
+- Hell/Dunkel und Akzentfarbe folgen dem Plasma-Farbschema. Screenshots in Breeze und Breeze Dunkel (U16); Hoher Kontrast und RTL prüft ein Mensch (AC-M6-09-7).
 
 ### 11.2 Schrift, Abstände, Animation
 
-- System-Schrift; Überschriften nur `Kirigami.Heading`; Monospace (Pfade, Befehle, Logs, Regeln, Passphrase) `Kirigami.Theme.fixedWidthFont`; Hilfetexte `Kirigami.Theme.smallFont`.
-- Abstände nach HIG-Tabelle: zusammengehörig `smallSpacing`, Gruppen `largeSpacing`, Toolbar `mediumSpacing`, Seitenrand `largeSpacing`, feste Grössen in `gridUnit`. Icons: Toolbar/Listen ohne Untertitel `iconSizes.smallMedium`, Listen mit Untertitel `iconSizes.medium`, Menüs `iconSizes.small`.
+- System-Schrift und `Kirigami.Theme.*Font` (`V-03`); Überschriften nur `Kirigami.Heading`; Monospace (`fixedWidthFont`) für Pfade, Befehle, Logs, Regeln, Passphrasen; Hilfetexte `smallFont`.
+- Abstände über `Kirigami.Units.*` (`V-07`): zusammengehörig `smallSpacing`, Gruppen `largeSpacing`, Toolbar `mediumSpacing`, Seitenrand `largeSpacing`, feste Grössen in `gridUnit`. Icons: Toolbar/Listen ohne Untertitel `iconSizes.smallMedium`, Listen mit Untertitel `iconSizes.medium`, Menüs `iconSizes.small`.
 - Animationen nur mit `Kirigami.Units.*Duration`.
 - RTL: Layouts über Anker/Qt-Layouts, Richtungs-Icons `-rtl`; ein Mensch sieht die Screens mit `LANGUAGE=ar_AR` an (M6-S09, AC-M6-09-7), `just verify` erzeugt dafür keine Screenshots.
 
@@ -123,7 +125,7 @@ Standardaktionen über `KStandardShortcut`; Kürzel nie nur Funktionstaste (HIG)
 | Ziel 1–5 der Navigation | Alt+1 … Alt+5 |
 | Zurück | Alt+← |
 | Umbenennen | F2 (zusätzlich ⋮ «Umbenennen…») |
-| Jetzt sichern (gewähltes Backup = das im Backup-Detail gezeigte; ohne geöffnetes Backup, z. B. auf Übersicht oder Liste, ohne Wirkung) | Ctrl+Shift+B **[U12, Spike: Konflikte]** |
+| Jetzt sichern (gewähltes Backup = das im Backup-Detail gezeigte; ohne geöffnetes Backup, z. B. auf Übersicht oder Liste, ohne Wirkung) | Ctrl+Shift+B (U12) |
 | Fenster schliessen | Ctrl+W, Ctrl+Q (beide nur GUI, §13.2) |
 
 ### 13.2 Fenster schliessen vs. Kestic beenden (U9)

@@ -1,16 +1,16 @@
-# ADR 0006: Snapshot-Gruppierung über den Backup-Tag
+# ADR 0006: Snapshot Grouping via the Backup Tag
 
-- Status: angenommen
-- Datum: 2026-11-15
+- Status: accepted
+- Date: 2026-11-15
 
-## Kontext
+## Context
 
-restic gruppiert per Default nach `host,paths`; ein Hostname-Wechsel führt zu vollständigem Neueinlesen und getrennten Aufbewahrungsgruppen ([restic-integration.md](../restic-integration.md)).
+restic groups by `host,paths` by default; a hostname change causes full re-reading and separate retention groups ([restic-integration.md](../restic-integration.md)).
 
-## Entscheid
+## Decision
 
-Jedes Backup trägt den unveränderlichen Tag `kestic:<backup-id>`; `backup` und `forget` laufen mit `--group-by tags` (FR-28). Metadaten-Snapshots tragen `kestic-meta:<backup-id>` (FR-49).
+Every backup carries the immutable tag `kestic:<backup-id>`; `backup` and `forget` run with `--group-by tags` (FR-28). Metadata snapshots carry `kestic-meta:<backup-id>` (FR-49).
 
-## Konsequenzen
+## Consequences
 
-Der Hostname ist für die Logik irrelevant. Fremde Snapshots ohne Kestic-Tag erscheinen als «nicht zugeordnet» (FR-36).
+The hostname is irrelevant to the logic. Foreign snapshots without a Kestic tag appear as "Unassigned" (FR-36).

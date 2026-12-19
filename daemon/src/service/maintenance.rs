@@ -145,8 +145,7 @@ fn launch_maintenance_run_record(
         guard.release_claim(d_id, claim_guard);
         guard.push_state();
         return Err(KesticServiceErr::RestoreRunning(format!(
-            "a restore from destination {} runs or waits",
-            d_id
+            "a restore from destination {d_id} runs or waits"
         )));
     }
     let pending_backups: Vec<Backup> = guard

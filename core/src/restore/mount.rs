@@ -646,9 +646,8 @@ pub fn cleanup_orphaned_mountpoints(
     runtime_dir: Option<&Path>,
     mountinfo: &str,
 ) -> Result<usize, MountError> {
-    let (base, _) = match validate_canonical_runtime_base(runtime_dir) {
-        Ok(v) => v,
-        Err(_) => return Ok(0),
+    let Ok((base, _)) = validate_canonical_runtime_base(runtime_dir) else {
+        return Ok(0);
     };
     let mounts = base.join("kestic").join("mounts");
     let Ok(entries) = fs::read_dir(&mounts) else {

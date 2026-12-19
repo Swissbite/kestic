@@ -1,23 +1,23 @@
-# ADR 0010: Lizenz und REUSE
+# ADR 0010: License and REUSE
 
-- Status: angenommen
-- Datum: 2026-11-15 (aktualisiert 2026-11-16)
+- Status: accepted
+- Date: 2026-11-15 (updated 2026-11-16)
 
-## Kontext
+## Context
 
-Der Weg zu einem offiziellen KDE-Projekt soll bei Bedarf offen bleiben ([KDE Licensing Policy](https://community.kde.org/Policies/Licensing_Policy)), gleichzeitig soll die Lizenz einfach zum Rust-Ökosystem (inkl. `Apache-2.0`- und `MPL-2.0`-Crates) passen und ohne KDE-e.V.-Proxy auskommen. Die KDE Licensing Policy erlaubt für Anwendungen ausdrücklich `GPL-3.0-or-later` zur Lizenzkompatibilität.
+The path to becoming an official KDE project should remain open if needed ([KDE Licensing Policy](https://community.kde.org/Policies/Licensing_Policy)), while keeping the license simple for the Rust ecosystem (incl. `Apache-2.0` and `MPL-2.0` crates) without needing a KDE e.V. proxy. The KDE Licensing Policy explicitly permits `GPL-3.0-or-later` for applications for license compatibility.
 
-## Entscheid
+## Decision
 
-| Dateien | Lizenz |
+| Files | License |
 | --- | --- |
-| Quellcode (Rust, QML) | `GPL-3.0-or-later` |
-| Build-Dateien (`Cargo.toml`, `build.rs`, `justfile`) | `BSD-2-Clause` (Policy nennt CMake; Übertragung auf Cargo ist Auslegung) |
-| Dokumentation, Icons | `CC-BY-SA-4.0` |
-| Nicht schützbare Dateien | `CC0-1.0` |
+| Source code (Rust, QML) | `GPL-3.0-or-later` |
+| Build files (`Cargo.toml`, `build.rs`, `justfile`) | `BSD-2-Clause` (policy names CMake; applying to Cargo is interpretation) |
+| Documentation, icons | `CC-BY-SA-4.0` |
+| Non-copyrightable files | `CC0-1.0` |
 
-REUSE 3.0 von Anfang an, `reuse lint` in `just verify`.
+REUSE 3.0 from the start, `reuse lint` in `just verify`.
 
-## Konsequenzen
+## Consequences
 
-Sauber kompatibel mit `Apache-2.0`- und `MPL-2.0`-Abhängigkeiten im Rust-Ökosystem (anders als `GPL-2.0-only`), zukunftssicher für spätere GPL-Versionen ohne `LicenseRef-KDE-Accepted-GPL`-Proxy, und zugleich durch die KDE Licensing Policy für Anwendungen gedeckt. Weg zum offiziellen KDE-Projekt: Incubation → KDE Review; Akzeptanz von Rust/CXX-Qt dort nicht belegt, für ein Hobby-Projekt nicht nötig.
+Cleanly compatible with `Apache-2.0` and `MPL-2.0` dependencies in the Rust ecosystem (unlike `GPL-2.0-only`), future-proof for later GPL versions without a `LicenseRef-KDE-Accepted-GPL` proxy, and simultaneously covered by the KDE Licensing Policy for applications. Path to official KDE project: Incubation → KDE Review; acceptance of Rust/CXX-Qt there is unverified, not needed for a hobby project.

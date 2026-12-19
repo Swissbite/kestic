@@ -101,7 +101,7 @@ fn translator_lock() -> &'static RwLock<Arc<dyn DaemonTranslator>> {
 pub fn set_daemon_translator(translator: Arc<dyn DaemonTranslator>) {
     let mut guard = translator_lock()
         .write()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     *guard = translator;
 }
 
@@ -116,7 +116,7 @@ impl PendingI18n {
     pub(crate) fn subs(self, args: &[&str]) -> String {
         let guard = translator_lock()
             .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         guard.translate_subs(self.0, args)
     }
 }
@@ -125,7 +125,7 @@ impl fmt::Display for PendingI18n {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let guard = translator_lock()
             .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         f.write_str(&guard.translate(self.0))
     }
 }
@@ -155,7 +155,7 @@ pub fn i18np(
 ) -> String {
     let guard = translator_lock()
         .read()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     guard.translate_plural(singular, plural, n.try_into().unwrap_or(u64::MAX), args)
 }
 
@@ -165,7 +165,7 @@ pub fn i18np(
 pub fn tr(message: &Message) -> String {
     let guard = translator_lock()
         .read()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let args = message.rendered_args(|p| percent_text(guard.as_ref(), p));
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     if let Some(plural) = message.plural {
@@ -190,7 +190,7 @@ impl TimeFormat for DaemonTimeFormat {
     fn date(&self, date: Date, length: DateLength) -> String {
         translator_lock()
             .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .format_date(date, length)
     }
 }

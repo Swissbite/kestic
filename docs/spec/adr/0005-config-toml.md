@@ -1,16 +1,16 @@
-# ADR 0005: Konfiguration als TOML
+# ADR 0005: Configuration as TOML
 
-- Status: angenommen
-- Datum: 2026-11-15
+- Status: accepted
+- Date: 2026-11-15
 
-## Kontext
+## Context
 
-KDE-Standard wäre KConfig/INI; für Rust sind KConfig-Bindings nicht belegt, TOML + `serde` ist naheliegend.
+KDE standard would be KConfig/INI; for Rust, KConfig bindings are not established, TOML + `serde` is natural.
 
-## Entscheid
+## Decision
 
-`~/.config/kestic/config.toml` mit `config_version` + Migration, ohne Secrets (NFR-03, F13). Nur der Daemon schreibt (F14).
+`~/.config/kestic/config.toml` with `config_version` + migration, without secrets (NFR-03, F13). Only the daemon writes (F14).
 
-## Konsequenzen
+## Consequences
 
-Schema und Persistenz: [domain-model.md](../domain-model.md).
+Schema and persistence: [domain-model.md](../domain-model.md).

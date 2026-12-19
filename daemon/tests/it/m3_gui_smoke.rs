@@ -93,7 +93,7 @@ fn gui_fakes(on_battery: bool, known_networks: &[&str]) -> StdFakes {
 /// Daemon on the real bus name the GUI process connects to, in the sandbox `root` itself.
 fn start_rig(root: &Path, start: time::OffsetDateTime, enable_scheduler: bool) -> M3Rig {
     M3Rig::start_on(root, &latest_variant(), "", KESTIC_BUS_NAME, start, |o| {
-        o.enable_scheduler = enable_scheduler
+        o.enable_scheduler = enable_scheduler;
     })
 }
 
@@ -125,7 +125,7 @@ fn status_rows_env(root: &Path) -> (M3Rig, StdFakes) {
     let dest = rig.add_destination("Status Vault", |_| {});
     let overdue_id = rig
         .add_backup_to(&dest, "Docs Overdue", |b| {
-            b.run_conditions = no_conditions()
+            b.run_conditions = no_conditions();
         })
         .id;
 
@@ -160,7 +160,7 @@ fn status_rows_env(root: &Path) -> (M3Rig, StdFakes) {
             backup_summary(s, &overdue_id).is_overdue
                 && backup_summary(s, &pending_id)
                     .pending_primary_code
-                    .map(|c| c.as_str())
+                    .map(kestic_i18n::codes::PendingReasonCode::as_str)
                     == Some("on_battery")
         },
     );
@@ -413,7 +413,7 @@ fn overview_narrow_stays_one_column_and_wraps_progress_text() {
             let long_dir = root.join(format!("src-{}", "very-long-archive-segment-".repeat(6)));
             let _photos_id =
                 add_folder_backup(&rig.daemon.client, &long_dir, &dest.id, "Photos", |b| {
-                    b.run_conditions = no_conditions()
+                    b.run_conditions = no_conditions();
                 })
                 .id;
 
@@ -631,11 +631,13 @@ fn m3_08_5_exit12_replaces_back_up_now_in_overview_and_detail() {
                 Duration::from_secs(5),
                 "exit12 + on_battery",
                 |s| {
-                    backup_summary(s, &b0_id).error_action.map(|c| c.as_str())
+                    backup_summary(s, &b0_id)
+                        .error_action
+                        .map(kestic_core::restic::RecoveryAction::as_str)
                         == Some("update_stored_password")
                         && backup_summary(s, &b1_id)
                             .pending_primary_code
-                            .map(|c| c.as_str())
+                            .map(kestic_i18n::codes::PendingReasonCode::as_str)
                             == Some("on_battery")
                 },
             );

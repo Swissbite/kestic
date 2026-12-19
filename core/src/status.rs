@@ -103,7 +103,7 @@ pub fn resolve_backup_pending_summary(input: &BackupPendingInput<'_>) -> Pending
             input
                 .runtime_state
                 .backoff_until
-                .map(|t| t.unix_timestamp())
+                .map(time::OffsetDateTime::unix_timestamp)
         })
         .flatten();
 

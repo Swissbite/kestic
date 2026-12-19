@@ -118,7 +118,7 @@ impl DaemonCore {
             checked_at_unix: self
                 .probes
                 .last_availability_check
-                .map(|t| t.unix_timestamp()),
+                .map(time::OffsetDateTime::unix_timestamp),
             backups,
             destinations,
         }
@@ -495,12 +495,11 @@ fn spawn_restic_availability_checks(
                     return;
                 }
                 guard.probes.restic_availability_in_flight = false;
-                guard.state_publication()
             } else {
                 guard.probes.restic_availability_in_flight = false;
                 guard.clear_network_backoff_for_reachable_destinations();
-                guard.state_publication()
             }
+            guard.state_publication()
         };
         publication.publish();
     });

@@ -8,9 +8,7 @@ use super::qobject;
 use crate::i18n::i18n;
 use cxx_qt_lib::QString;
 #[cfg(test)]
-pub(crate) use kestic_core::exclude_form::{
-    ExcludeStatus, classify_exclude_status, is_within_picker_root,
-};
+use kestic_core::exclude_form::{ExcludeStatus, classify_exclude_status, is_within_picker_root};
 use kestic_core::exclude_form::{
     FolderListingError, FolderPickerEntry, classify_exclude_status_with_pending,
     dir_escapes_via_symlink, is_within_picker_root as core_is_within_picker_root,
@@ -29,13 +27,13 @@ use std::sync::Mutex;
 /// JSON payload delivered to QML for a folder-listing request.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct FolderListingReply {
-    pub(crate) generation: u64,
-    pub(crate) root: String,
-    pub(crate) dir: String,
-    pub(crate) entries: Vec<FolderPickerEntry>,
-    pub(crate) from_cache: bool,
-    pub(crate) error: String,
+struct FolderListingReply {
+    generation: u64,
+    root: String,
+    dir: String,
+    entries: Vec<FolderPickerEntry>,
+    from_cache: bool,
+    error: String,
 }
 
 fn format_listing_error(err: FolderListingError) -> String {
@@ -51,7 +49,7 @@ fn format_listing_error(err: FolderListingError) -> String {
 }
 
 /// Lists direct subdirectories of `dir`, mapping domain errors to localized UI text.
-pub(crate) fn list_subfolders_one_level(
+fn list_subfolders_one_level(
     root: &Path,
     dir: &Path,
     home_dir: Option<&Path>,
@@ -61,37 +59,37 @@ pub(crate) fn list_subfolders_one_level(
 
 /// Per-dialog RAM session cache and generation tracker for the exclude folder picker.
 #[derive(Default)]
-pub(crate) struct FolderPickerSession {
+struct FolderPickerSession {
     latest_generation: u64,
     cache: HashMap<PathBuf, Vec<FolderPickerEntry>>,
 }
 
 impl FolderPickerSession {
-    pub(crate) fn new() -> Self {
+    fn new() -> Self {
         Self::default()
     }
 
-    pub(crate) fn reset(&mut self) -> u64 {
+    fn reset(&mut self) -> u64 {
         self.cache.clear();
         self.latest_generation += 1;
         self.latest_generation
     }
 
-    pub(crate) fn close(&mut self) {
+    fn close(&mut self) {
         self.cache.clear();
         self.latest_generation += 1;
     }
 
-    pub(crate) fn next_generation(&mut self) -> u64 {
+    fn next_generation(&mut self) -> u64 {
         self.latest_generation += 1;
         self.latest_generation
     }
 
-    pub(crate) fn cached_entries(&self, dir: &Path) -> Option<&[FolderPickerEntry]> {
+    fn cached_entries(&self, dir: &Path) -> Option<&[FolderPickerEntry]> {
         self.cache.get(dir).map(Vec::as_slice)
     }
 
-    pub(crate) fn store_if_current(
+    fn store_if_current(
         &mut self,
         generation: u64,
         dir: PathBuf,
@@ -136,7 +134,7 @@ fn classify_entries(
 
 /// Fetches `dir` within `root` for `generation`, using the RAM cache on hit or `read_dir` on miss,
 /// and discarding stale generations.
-pub(crate) fn fetch_picker_dir(
+fn fetch_picker_dir(
     session_mutex: &Mutex<Option<FolderPickerSession>>,
     generation: u64,
     root: &Path,

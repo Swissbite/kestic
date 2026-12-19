@@ -67,8 +67,8 @@ fn ac_m6_22_3_qt_requirement_same_everywhere() {
     let architecture = read("docs/spec/architecture.md");
     let native_packages = architecture
         .split("\n## ")
-        .find(|s| s.starts_with("Native Pakete"))
-        .expect("architecture.md §Native Pakete");
+        .find(|s| s.starts_with("Native Packages"))
+        .expect("architecture.md §Native Packages");
     let en_site = read("site/src/i18n/en.ts");
     let de_site = read("site/src/i18n/de.ts");
 
@@ -78,7 +78,7 @@ fn ac_m6_22_3_qt_requirement_same_everywhere() {
     assert_eq!(
         qt_requirements(native_packages),
         ["6.10"],
-        "architecture.md §Native Pakete"
+        "architecture.md §Native Packages"
     );
     // (a) site: every Qt version named in EN and DE is the requirement «Qt 6.10 or newer» / «Qt ≥ 6.10»
     for (label, site) in [

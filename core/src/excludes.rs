@@ -289,7 +289,7 @@ pub(crate) fn folder_rule_line(norm: &str) -> String {
 impl ExcludeRules {
     /// Creates [`ExcludeRules`] from multi-line expert syntax text input.
     pub fn from_text(text: &str) -> Self {
-        let lines = text.lines().map(|l| l.to_string()).collect();
+        let lines = text.lines().map(std::string::ToString::to_string).collect();
         Self {
             folders: Vec::new(),
             lines,

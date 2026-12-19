@@ -132,7 +132,7 @@ fn ac_m6_25_2_errors_and_overdue_are_persistent_other_notifications_are_not() {
                 |s| {
                     backup_summary(s, &late_id)
                         .pending_primary_code
-                        .map(|c| c.as_str())
+                        .map(kestic_i18n::codes::PendingReasonCode::as_str)
                         == Some("on_battery")
                 },
             );

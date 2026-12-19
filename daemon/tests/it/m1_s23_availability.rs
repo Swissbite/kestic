@@ -90,7 +90,9 @@ fn ac_m1_23_1_23_2_23_3_23_4_dbus_and_tray_availability_updates_with_rest_server
             assert!(!avail_down.destinations[0].reachable);
             assert!(!avail_down.backups[0].available);
             assert_eq!(
-                avail_down.backups[0].blocked_reason.map(|c| c.as_str()),
+                avail_down.backups[0]
+                    .blocked_reason
+                    .map(kestic_i18n::codes::BlockedReason::as_str),
                 Some(BlockedReason::DestinationUnreachable.as_str())
             );
 
@@ -153,7 +155,9 @@ fn ac_m1_23_1_23_2_23_3_23_4_dbus_and_tray_availability_updates_with_rest_server
             assert!(!avail_nosrc.backups[0].source_available);
             assert!(!avail_nosrc.backups[0].available);
             assert_eq!(
-                avail_nosrc.backups[0].blocked_reason.map(|c| c.as_str()),
+                avail_nosrc.backups[0]
+                    .blocked_reason
+                    .map(kestic_i18n::codes::BlockedReason::as_str),
                 Some(BlockedReason::SourceUnavailable.as_str())
             );
 

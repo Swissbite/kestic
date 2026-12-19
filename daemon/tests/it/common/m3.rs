@@ -502,7 +502,7 @@ where
                     b.is_paused,
                     b.is_overdue,
                     b.has_error,
-                    b.active_run.as_ref().map(|r| r.status()),
+                    b.active_run.as_ref().map(kestic_core::model::Run::status),
                     b.last_run
                         .as_ref()
                         .map(|r| (r.status(), r.summary_message())),
@@ -531,8 +531,7 @@ pub fn wait_run_status(client: &KesticClient, run_id: &str, timeout: Duration) -
     wait_until_within(timeout, "run finishes", || {
         client
             .get_run_detail(run_id)
-            .ok()
-            .is_some_and(|d| !matches!(d.run.status(), RunStatus::Pending | RunStatus::Running))
+            .is_ok_and(|d| !matches!(d.run.status(), RunStatus::Pending | RunStatus::Running))
     });
     client
         .get_run_detail(run_id)
@@ -1261,12 +1260,11 @@ exit $code
 
     /// Waits until at least `min` calls of `kind`/`sub` were logged.
     pub fn wait_for(&self, kind: char, sub: &str, min: usize, timeout: Duration) {
-        if try_poll_within(timeout, || (self.of(kind, sub).len() >= min).then_some(())).is_none() {
-            panic!(
-                "timed out waiting for {min} wrapper `{kind} {sub}` entries; log: {:?}",
-                self.entries()
-            );
-        }
+        assert!(
+            try_poll_within(timeout, || (self.of(kind, sub).len() >= min).then_some(())).is_some(),
+            "timed out waiting for {min} wrapper `{kind} {sub}` entries; log: {:?}",
+            self.entries()
+        );
     }
 }
 

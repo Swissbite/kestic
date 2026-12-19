@@ -15,6 +15,7 @@ use crate::service::destination::availability::DestinationClaimGuard;
 use crate::tray::{
     KesticTrayState, TrayBackupItem, TrayHandle, TrayMountItem, compute_tray_presentation,
 };
+use kestic_core::destination::repo_identity::RepositoryId;
 use kestic_core::keys::recovery_kit::combined_kit_hint;
 use kestic_core::model::{
     Backup, BackupId, Destination, DestinationId, NestedSourceConflict, Run, RunId, RunKind,
@@ -452,9 +453,11 @@ impl DaemonCore {
             nested_warnings: nested_map.get(&backup.id).cloned().unwrap_or_default(),
             exclude_lint_warnings: lint_exclude_rules(&backup.excludes),
             is_paused: eval.is_paused,
-            paused_since_unix: eval.paused_since.map(|t| t.unix_timestamp()),
-            paused_until_unix: eval.paused_until.map(|t| t.unix_timestamp()),
-            next_scheduled_at_unix: eval.next_scheduled_at.map(|t| t.unix_timestamp()),
+            paused_since_unix: eval.paused_since.map(time::OffsetDateTime::unix_timestamp),
+            paused_until_unix: eval.paused_until.map(time::OffsetDateTime::unix_timestamp),
+            next_scheduled_at_unix: eval
+                .next_scheduled_at
+                .map(time::OffsetDateTime::unix_timestamp),
             pending_primary_code: pending.codes.first().copied(),
             pending_reason_codes: pending.codes,
             pending_retry_at_unix: pending.retry_at_unix,
@@ -579,13 +582,16 @@ impl DaemonCore {
         .flatten();
         let maintenance_retry_at_unix = (maintenance_pending_reason
             == Some(PendingReasonCode::Backoff))
-        .then(|| ds.maintenance_backoff_until.map(|t| t.unix_timestamp()))
+        .then(|| {
+            ds.maintenance_backoff_until
+                .map(time::OffsetDateTime::unix_timestamp)
+        })
         .flatten();
 
         let stored_repository = self.history.repository_id(&dest.id).ok().flatten();
         let repository_format_version = stored_repository
             .as_ref()
-            .and_then(|id| id.format_version())
+            .and_then(RepositoryId::format_version)
             .filter(|_| avail.reachable);
         DestinationSummaryDto {
             destination: dest.clone(),
@@ -595,10 +601,14 @@ impl DaemonCore {
             password_rejected,
             has_stale_lock,
             has_problem,
-            next_prune_at_unix: m_eval.next_prune_at.map(|t| t.unix_timestamp()),
-            next_check_at_unix: m_eval.next_check_at.map(|t| t.unix_timestamp()),
-            last_prune_at_unix: ds.last_prune_at.map(|t| t.unix_timestamp()),
-            last_check_at_unix: ds.last_check_at.map(|t| t.unix_timestamp()),
+            next_prune_at_unix: m_eval
+                .next_prune_at
+                .map(time::OffsetDateTime::unix_timestamp),
+            next_check_at_unix: m_eval
+                .next_check_at
+                .map(time::OffsetDateTime::unix_timestamp),
+            last_prune_at_unix: ds.last_prune_at.map(time::OffsetDateTime::unix_timestamp),
+            last_check_at_unix: ds.last_check_at.map(time::OffsetDateTime::unix_timestamp),
             last_maintenance_run,
             maintenance_running,
             pending_forget_count,
@@ -758,8 +768,11 @@ impl DaemonCore {
             .map(|p| p.paused_since.unix_timestamp())
             .or_else(|| paused_backup_window.map(|(ps, _)| ps.unix_timestamp()));
         let paused_until_unix = global_pause
-            .and_then(|p| p.paused_until.map(|u| u.unix_timestamp()))
-            .or_else(|| paused_backup_window.and_then(|(_, pu)| pu.map(|u| u.unix_timestamp())));
+            .and_then(|p| p.paused_until.map(time::OffsetDateTime::unix_timestamp))
+            .or_else(|| {
+                paused_backup_window
+                    .and_then(|(_, pu)| pu.map(time::OffsetDateTime::unix_timestamp))
+            });
 
         let earliest_next = backups
             .iter()

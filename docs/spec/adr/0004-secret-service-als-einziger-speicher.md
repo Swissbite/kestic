@@ -1,16 +1,16 @@
-# ADR 0004: Ein Secret-Speicher: Secret Service
+# ADR 0004: One Secret Store: Secret Service
 
-- Status: angenommen
-- Datum: 2026-11-15
+- Status: accepted
+- Date: 2026-11-15
 
-## Kontext
+## Context
 
-Repo-Passwörter und Backend-Credentials dürfen nie im Klartext in der Config liegen (FR-08).
+Repo passwords and backend credentials must never be stored in plaintext in config (FR-08).
 
-## Entscheid
+## Decision
 
-Ein Speicher: Secret Service API (`org.freedesktop.secrets`) → auf Plasma KWallet, auf GNOME GNOME Keyring. Bestehende Secrets werden in den Secret Service übernommen; andere Passwortmanager werden nicht angebunden. Übergabe an restic gemäss NFR-02 (`RESTIC_PASSWORD_COMMAND` → `kestic secret get`).
+One store: Secret Service API (`org.freedesktop.secrets`) → on Plasma KWallet, on GNOME GNOME Keyring. Existing secrets are migrated into Secret Service; other password managers are not integrated. Passing to restic per NFR-02 (`RESTIC_PASSWORD_COMMAND` → `kestic secret get`).
 
-## Konsequenzen
+## Consequences
 
-Bedrohungsmodell und Flatpak-Fragen: [architecture.md](../architecture.md), Abschnitte «Secrets» und «Bedrohungsmodell».
+Threat model and Flatpak questions: [architecture.md](../architecture.md), sections "Secrets" and "Threat Model".

@@ -16,7 +16,7 @@ use kestic_core::run::log::{
 
 /// One row of the log view as the GUI shows it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct LogRowView {
+pub(super) struct LogRowView {
     /// Local time Kestic read the line (`10:15:02`), «–» in logs written before Kestic recorded
     /// it.
     pub(super) time: String,

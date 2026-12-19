@@ -1,6 +1,6 @@
 # GUI-Verfassung (UI Constitution)
 
-Verbindliche Kurzreferenz für alle QML-Änderungen unter `gui/src/`. Ergänzt [index.md](index.md) und [stil-und-texte.md](stil-und-texte.md) (§11–§13). Verstösse gegen `V-01` bis `V-08` sind objektive `must-fix`-Kriterien in Reviews; `V-01` bis `V-06` prüft zusätzlich `scripts/check-qml-tokens.sh` in `just _static-checks`.
+Verbindliche Kurzreferenz für alle QML-Änderungen unter `gui/src/` (QML-Modul `net.daester.kestic`). Ergänzt [index.md](index.md) und [stil-und-texte.md](stil-und-texte.md) (§11–§13). Verstösse gegen `V-01` bis `V-08` sind objektive `must-fix`-Kriterien in Reviews; `V-01` bis `V-06` prüft zusätzlich `scripts/check-qml-tokens.sh` in `just _static-checks`.
 
 ## 1. Erlaubte Tokens und gemeinsame Bausteine
 
@@ -8,7 +8,7 @@ Verbindliche Kurzreferenz für alle QML-Änderungen unter `gui/src/`. Ergänzt [
 - **Abstände, Grössen, Animation (`Kirigami.Units`):** `smallSpacing`, `mediumSpacing`, `largeSpacing`, `gridUnit`, `iconSizes.small` / `smallMedium` / `medium`, `shortDuration` / `longDuration` (§11.2).
 - **Schriften (`Kirigami.Theme`):** System-Schrift (`defaultFont`), `smallFont`, `fixedWidthFont` (Pfade, Befehle, Logs, Regeln, Passphrasen), Überschriften über `Kirigami.Heading`.
 - **Gemeinsame Bausteine (`gui/src/shared/`):** Vor neuen Hilfskomponenten zuerst prüfen, ob ein Baustein existiert:
-  `EditorPage`, `PageActionsBar`, `DialogFooter`, `DialogAction`, `DaemonAnswer`, `FieldError`, `FilterField`, `FocusRing`, `KeyboardList`, `KindChips`, `LiteralMessage`, `QueryStatus`, `ReturnActivator`, `RowChevron`, `RowIcon`, `ShowCommandDialog`, `TabNavTextArea`, `TitleSubtitleDelegate`, `UnsavedChangesDialog`, `UnsavedTabSwitchDialog`.
+  `ActionScrollablePage`, `DaemonAnswer`, `DialogAction`, `DialogFooter`, `EditorPage`, `ExcludeFolderPickerDialog`, `FieldError`, `FilterField`, `FocusRing`, `KeyboardList`, `KindChips`, `LiteralMessage`, `PageActionsBar`, `QueryStatus`, `ReturnActivator`, `RowChevron`, `RowIcon`, `ShowCommandDialog`, `TabNavTextArea`, `TitleSubtitleDelegate`, `UnsavedChangesDialog`, `UnsavedTabSwitchDialog`, `WrappedToolTip`.
 
 ## 2. Verbindliche Regeln (`V-01` bis `V-08`)
 

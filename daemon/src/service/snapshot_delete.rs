@@ -21,7 +21,7 @@ use super::run::supervision::{
     RunSupervision, SupervisionConfig, finish_run_with_status, write_run_log_best_effort,
 };
 use super::state::summary::{ActivatedRun, NewActiveRun};
-use super::state::{DaemonCore, ResticDeps, STOPPING, probe_before_run};
+use super::state::{DaemonCore, Interruption, ResticDeps, STOPPING, probe_before_run};
 use crate::dbus_api::DeleteSnapshotsPreviewStatusDto;
 use crate::dbus_server::{emit_run_updated, emit_status_changed};
 use crate::i18n::tr;
@@ -309,8 +309,7 @@ pub(crate) fn delete_snapshots_async(
             guard.release_claim(&d_id, &mut ctx.claim_guard);
             guard.push_state();
             Err(KesticServiceErr::RestoreRunning(format!(
-                "a restore from destination {} runs or waits",
-                d_id
+                "a restore from destination {d_id} runs or waits"
             )))
         } else {
             let host_key_failure = match preflight_res {
@@ -630,7 +629,7 @@ fn execute_delete_worker(mut args: DeleteWorkerArgs) {
         status,
         Some(out.last_exit),
         out.error_kind,
-        interruption.map(|c| c.reason()),
+        interruption.map(Interruption::reason),
         "snapshot delete",
     );
     supervision.terminate_job_view(status, run.summary_message().unwrap_or(""));

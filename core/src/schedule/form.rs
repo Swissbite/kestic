@@ -440,7 +440,6 @@ pub fn toggle_weekday_in_json(weekdays_json: &str, key: &str) -> String {
 /// Index of `kind` in the schedule frequency combo box (`daily` = 0).
 pub fn schedule_frequency_index(kind: &str) -> i32 {
     match kind {
-        "daily" => 0,
         "specific_weekdays" => 1,
         "every_n_days" => 2,
         "every_n_hours" => 3,

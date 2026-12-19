@@ -609,7 +609,7 @@ fn ac_m6_02_9_failing_steps_leak_no_passphrase() {
                 }
             };
             let lock = |dir: &Path| {
-                fs::write(work.join("lock"), dir.to_string_lossy().as_bytes()).expect("lock")
+                fs::write(work.join("lock"), dir.to_string_lossy().as_bytes()).expect("lock");
             };
             let mut replies = Vec::new();
             let mut remove_failed = None;

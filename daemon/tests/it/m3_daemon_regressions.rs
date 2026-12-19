@@ -353,11 +353,11 @@ fn m3_network_switch_clears_network_backoff_but_preserves_lock_backoff() {
             wait_for_state(client, Duration::from_secs(15), "both in backoff", |s| {
                 backup_summary(s, &rest_id)
                     .pending_primary_code
-                    .map(|c| c.as_str())
+                    .map(kestic_i18n::codes::PendingReasonCode::as_str)
                     == Some("destination_unreachable")
                     && backup_summary(s, &local_id)
                         .pending_primary_code
-                        .map(|c| c.as_str())
+                        .map(kestic_i18n::codes::PendingReasonCode::as_str)
                         == Some("backoff")
             });
 
@@ -396,7 +396,7 @@ fn m3_network_switch_clears_network_backoff_but_preserves_lock_backoff() {
             assert_eq!(
                 backup_summary(&s_after, &local_id)
                     .pending_primary_code
-                    .map(|c| c.as_str()),
+                    .map(kestic_i18n::codes::PendingReasonCode::as_str),
                 Some("backoff")
             );
 
@@ -438,7 +438,7 @@ fn m3_mid_run_network_drop_is_pending_not_permanent_error() {
                 |s| {
                     backup_summary(s, &bid)
                         .pending_primary_code
-                        .map(|c| c.as_str())
+                        .map(kestic_i18n::codes::PendingReasonCode::as_str)
                         == Some("destination_unreachable")
                 },
             );
@@ -861,7 +861,7 @@ fn m3_hung_preflight_does_not_delay_prepare_for_sleep() {
                 backup_summary(&s_sleep, &local_id)
                     .last_run
                     .as_ref()
-                    .map(|r| r.status()),
+                    .map(kestic_core::model::Run::status),
                 Some(RunStatus::Interrupted)
             );
 
@@ -1666,7 +1666,7 @@ fn m3_state_building_does_not_read_run_logs() {
                 backup_summary(&state, &bid)
                     .last_run
                     .as_ref()
-                    .map(|r| r.status()),
+                    .map(kestic_core::model::Run::status),
                 Some(RunStatus::Warning)
             );
 
@@ -1794,7 +1794,7 @@ fn m3_hung_source_stat_releases_destination_claim() {
                 |s| {
                     backup_summary(s, &drive_id)
                         .pending_primary_code
-                        .map(|c| c.as_str())
+                        .map(kestic_i18n::codes::PendingReasonCode::as_str)
                         == Some("source_unavailable")
                 },
             );
@@ -1918,7 +1918,10 @@ fn m3_s04_state_dtos_carry_stable_codes() {
                     .is_some_and(|r| r.status() == RunStatus::Error)
             });
             let pw = backup_summary(&s_err, &pw_id);
-            assert_eq!(pw.error_kind.map(|c| c.as_str()), Some("wrong_password"));
+            assert_eq!(
+                pw.error_kind.map(kestic_i18n::codes::ErrorKind::as_str),
+                Some("wrong_password")
+            );
             assert_eq!(pw.error_exit_code, Some(12));
             assert!(
                 pw.error_detail
@@ -1936,7 +1939,7 @@ fn m3_s04_state_dtos_carry_stable_codes() {
                 backup_summary(&s_avail, &missing_id)
                     .availability
                     .source_status
-                    .map(|c| c.as_str()),
+                    .map(kestic_i18n::codes::SourceStatus::as_str),
                 Some("path_missing")
             );
 
@@ -1949,7 +1952,9 @@ fn m3_s04_state_dtos_carry_stable_codes() {
                 .expect("pw backup skipped");
             assert_eq!(skipped_pw.reason.as_str(), "permanent_error");
             assert_eq!(
-                skipped_pw.error_kind.map(|c| c.as_str()),
+                skipped_pw
+                    .error_kind
+                    .map(kestic_i18n::codes::ErrorKind::as_str),
                 Some("wrong_password")
             );
 
@@ -1961,7 +1966,7 @@ fn m3_s04_state_dtos_carry_stable_codes() {
             let s_backoff = wait_for_state(client, Duration::from_secs(15), "lock backoff", |s| {
                 backup_summary(s, &lock_id)
                     .pending_primary_code
-                    .map(|c| c.as_str())
+                    .map(kestic_i18n::codes::PendingReasonCode::as_str)
                     == Some("backoff")
             });
             let lb = backup_summary(&s_backoff, &lock_id);

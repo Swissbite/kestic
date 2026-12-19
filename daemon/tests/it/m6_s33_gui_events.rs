@@ -81,13 +81,17 @@ fn monitor_kestic_calls(address: &str) -> Arc<Mutex<Vec<Call>>> {
                 let mut stream = zbus::MessageStream::from(&conn);
                 while let Some(Ok(msg)) = stream.next().await {
                     let header = msg.header();
-                    let member = header.member().map_or_else(String::new, |m| m.to_string());
+                    let member = header
+                        .member()
+                        .map_or_else(String::new, std::string::ToString::to_string);
                     let active = (member == "WindowActive")
                         .then(|| msg.body().deserialize::<(bool, String)>().ok())
                         .flatten()
                         .map(|(active, _)| active);
                     let call = Call {
-                        sender: header.sender().map_or_else(String::new, |s| s.to_string()),
+                        sender: header
+                            .sender()
+                            .map_or_else(String::new, std::string::ToString::to_string),
                         member,
                         at: Instant::now(),
                         active,

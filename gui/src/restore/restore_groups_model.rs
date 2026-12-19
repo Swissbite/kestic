@@ -18,7 +18,7 @@ use std::collections::HashMap;
 
 /// A group of further snapshots; its code is the `group` of the snapshot list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum SnapshotGroup {
+pub(super) enum SnapshotGroup {
     /// Snapshots without a unique Kestic tag.
     Unassigned,
     /// Snapshots of a backup that neither the configuration nor a metadata snapshot knows.

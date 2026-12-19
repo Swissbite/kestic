@@ -320,7 +320,7 @@ fn ac_m6_25_3_overdue_buttons() {
             wait_for_state(&rig.daemon.client, SIGNAL_WAIT, "late pending", |s| {
                 backup_summary(s, &late.backup.id)
                     .pending_primary_code
-                    .map(|c| c.as_str())
+                    .map(kestic_i18n::codes::PendingReasonCode::as_str)
                     == Some("on_battery")
             });
             rig.clock.set(datetime!(2026-12-02 11:00:05 UTC));
