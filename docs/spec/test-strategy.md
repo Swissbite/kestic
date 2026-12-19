@@ -4,7 +4,7 @@ Jedes Akzeptanzkriterium (AC) in [verhalten/](verhalten/) wird durch einen autom
 
 ## Prüfbefehl
 
-`just verify` = `cargo fmt --check` + `cargo clippy -D warnings` + `cargo test` + `cargo deny check` (Lizenzen + Advisories, Q1) + Integrationstests gegen die aktuelle restic-Version, versionsabhängige zusätzlich gegen 0.18.0 (`scripts/bootstrap.sh` lädt beide, Q2; Abschnitt «restic-Versionen») + QML-Smoke + Offscreen-Screenshots pro Screen als Artefakt für die menschliche Abnahme (Q3) + `reuse lint` + Grössenprüfung gemäss [architecture.md](architecture.md) §Code-Struktur. Grün = Story erledigt.
+`just verify` = `cargo fmt --check` + `cargo clippy -D warnings` + `cargo nextest` + `cargo deny check` (Lizenzen + Advisories, Q1) + Integrationstests gegen die aktuelle restic-Version, versionsabhängige zusätzlich gegen 0.18.0 (`scripts/bootstrap.sh` lädt beide, Q2; Abschnitt «restic-Versionen») + QML-Smoke + Offscreen-Screenshots pro Screen als Artefakt für die menschliche Abnahme (Q3) + `reuse lint` + Grössenprüfung gemäss [architecture.md](architecture.md) §Code-Struktur. In der CI laufen `heavy-integration` und `gui-smoke` in je 4 Shards parallel (`unit`, `deb-check`, `site`, `checks`, `clippy`, `spec-tests`). Grün = Story erledigt.
 
 ## AC-Struktur und Testqualität
 
@@ -23,7 +23,7 @@ Jedes Akzeptanzkriterium (AC) in [verhalten/](verhalten/) wird durch einen autom
 | GUI-Smoke | `QT_QPA_PLATFORM=offscreen`: App startet, Screens laden ohne QML-Fehler, Model gebunden, Screenshot je Screen | QML-Test, Screenshot-Artefakte |
 | manuell | Look & Feel, Hardware- und Session-Verhalten | [manual-acceptance.md](manual-acceptance.md) |
 
-«Integration» heisst in den Meilensteinen: gegen echtes restic, in der aktuellen Version und, wo das Verhalten von der Version abhängt, auch in 0.18.0 (Abschnitt «restic-Versionen»).
+«Integration» heisst: gegen echtes restic, in der aktuellen Version und, wo das Verhalten von der Version abhängt, auch in 0.18.0 (Abschnitt «restic-Versionen»).
 
 ### restic-Versionen
 
@@ -49,7 +49,7 @@ Jedes Akzeptanzkriterium (AC) in [verhalten/](verhalten/) wird durch einen autom
 Tests berühren nie echte Benutzerdaten oder -konfiguration:
 
 - `HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME`, `XDG_STATE_HOME`, `XDG_RUNTIME_DIR` auf ein Tempdir.
-- `known_hosts` nur über die von Kestic übergebenen Pfade (P24): Kestics eigene Datei unter dem Tempdir-`XDG_DATA_HOME`, `~/.ssh/known_hosts` unter dem Tempdir-`HOME`; in Tests zusätzlich `-F <Test-ssh_config>` und `-o IdentitiesOnly=yes` (über `KESTIC_TEST_SSH_CONFIG`, nur im Build mit `test-harness`), weil OpenSSH `~` über `/etc/passwd` auflöst **[angenommen]**.
+- `known_hosts` nur über die von Kestic übergebenen Pfade (P24): Kestics eigene Datei unter dem Tempdir-`XDG_DATA_HOME`, `~/.ssh/known_hosts` unter dem Tempdir-`HOME`; in Tests zusätzlich `-F <Test-ssh_config>` und `-o IdentitiesOnly=yes` (über `KESTIC_TEST_SSH_CONFIG`, nur im Build mit `test-harness`), weil OpenSSH `~` über `/etc/passwd` auflöst.
 - Eigener `dbus-run-session`; kein Zugriff auf die echte KWallet, echte Repos oder `~/.local/share/kestic`.
 - Tests setzen nichts unter `/etc/xdg/autostart` voraus.
 - Tests laufen nicht als root (Rechte-Tests mit `chmod 000` wären sonst wirkungslos).

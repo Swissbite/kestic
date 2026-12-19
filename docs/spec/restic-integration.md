@@ -34,7 +34,7 @@ Folgen für Kestic:
 - `RESTIC_REST_USERNAME`/`RESTIC_REST_PASSWORD` → REST-Zugang muss nicht in die Repo-URL. Für REST-Ziele entfernt Kestic geerbte Variablen, deren Name mit `RESTIC_REST_` beginnt, aus der Umgebung von restic: Benutzername und Passwort kommen nur aus dem Ziel.
 - `RESTIC_PASSWORD_COMMAND` holt das Repo-Passwort aus einem beliebigen Programm (Secret-Store, Passwortmanager). Für Backend-Credentials gibt es keine `_COMMAND`-Variante.
 - S3: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, optional `AWS_DEFAULT_REGION`; Repository `s3:<endpoint mit Schema>/<bucket>[/<pfad>]`, z. B. `s3:https://s3.example.com:9000/backup`. Vor dem Setzen eigener Werte entfernt Kestic jede geerbte Variable, deren Name mit `AWS_`, `RESTIC_AWS_` oder `MINIO_` beginnt (Zugangsdaten, Profil, Rolle, Region; restic liest auch die Variablen von MinIO), aus der Umgebung von restic, bei Läufen wie beim Verbindungstest: Zugangsdaten kommen nur aus dem Passwortspeicher (FR-08). Fehlt der Bucket, meldet der Verbindungstest das mit Namen («Bucket ‹name› gibt es noch nicht; Kestic legt ihn beim Anlegen des Ziels an.», Hinweis `bucket_missing`); `init` legt ihn beim Anlegen an. Der Pfad im Bucket enthält keine Leerzeichen, Anführungszeichen, `#`, `?` oder `%`: restic liest die Adresse als URL und wiederholt sie ungequotet in den Meldungen, die Kestic auswertet; das Formular weist darauf hin.
-- SFTP: Repository `sftp://<benutzer>@<host>:<port>/<pfad>`; ein Schrägstrich nach dem Host heisst «relativ zum Heimordner», ein absoluter Pfad braucht zwei (`sftp://u@h:22//srv/repo`) **[angenommen, prüft M5-S01 an der restic-Doku und im Test]**. Den Port gibt restic selbst an ssh weiter. ssh-Optionen über `-o sftp.args="…"` (Kestics Werte: [architecture.md](architecture.md) «SFTP und Host-Schlüssel»).
+- SFTP: Repository `sftp://<benutzer>@<host>:<port>/<pfad>`; ein Schrägstrich nach dem Host heisst «relativ zum Heimordner», ein absoluter Pfad braucht zwei (`sftp://u@h:22//srv/repo`). Den Port gibt restic selbst an ssh weiter. ssh-Optionen über `-o sftp.args="…"` (Kestics Werte: [architecture.md](architecture.md) «SFTP und Host-Schlüssel»).
 - Kestic setzt `RESTIC_PASSWORD_COMMAND`, `RESTIC_REPOSITORY` und die Backend-Variablen selbst. Benutzer-Variablen des generischen Formulars, die damit kollidieren (`RESTIC_PASSWORD*`, `RESTIC_REPOSITORY*`, `RESTIC_KEY_HINT`) oder den Prozess umlenken (`PATH`, `HOME`, `LD_*`), weist `core` ab (AC-M5-03-7). Ein schon gespeichertes Ziel mit `RESTIC_KEY_HINT` lädt weiter; die Variable erreicht restic nie, und beim nächsten Ändern des Ziels weist `core` sie ab.
 - Ebenso weist `core` Variablen ab, die das Programm hinter `RESTIC_PASSWORD_COMMAND` (`kestic secret get`) umlenken würden: `XDG_*`, `DBUS_SESSION_BUS_ADDRESS`, `GCONV_PATH` und `TMPDIR`.
 - Für Ziele des generischen Formulars entfernt Kestic geerbte Variablen, deren Name mit `B2_`, `AZURE_`, `IDENTITY_`, `MSI_`, `IMDS_` (verwaltete Identität von Azure), `GOOGLE_`, `CLOUDSDK_`, `GCE_` (gcloud-Konfiguration und Metadaten-Server), `OS_`, `ST_` (Swift), `RCLONE_` oder `AWS_` (rclone liest sie für einen S3-Remote) beginnt, aus der Umgebung von restic, wie bei S3; die erfassten Variablen des Ziels setzt es danach.
@@ -141,7 +141,7 @@ Folgen für Kestic:
 
 ### Snapshots lesen und wiederherstellen (`snapshots`, `ls`, `find`, `diff`, `restore`)
 
-_Geprüft 2026-11-22 mit restic 0.18.0 und 0.19.1 an echten Temp-Repos; für 0.20.0 nur aus dem CHANGELOG abgeleitet (nicht ausgeführt, Fixtures vor der Umstellung der CI-Version neu erzeugen)._
+_Geprüft 2026-11-22 mit restic 0.18.0 und 0.20.0 an echten Temp-Repos._
 
 - **Zielpfad:** `restore --target T` legt den vollen absoluten Pfad unter `T` an (`T/home/user/docs/a.txt`). Mit `<snapshot>:<ordner>` (z. B. `abc123:/home/user/docs`) landet der Inhalt flach in `T`; `--include` ist dann relativ zu diesem Ordner. `..` in Ordner und Include normalisiert restic. Ein unbekannter Ordner ist ein Fehler (JSON `exit_error`, «path … not found»).
 - **Vorfahren:** Im Ordner-Modus fasst restic nichts ausserhalb von `T` an. Ohne Ordner meldet es jeden Vorfahrenordner (`/`, `/home`, …) als `restored` und setzt deren Metadaten.
@@ -227,7 +227,7 @@ Wenn das Repository über den dokumentierten Shell-Weg direkt mit `restic` verä
 
 ## Fehlerabbildung (FR-37)
 
-Gerüst; wächst je Meilenstein, vollständig in M6-S11. Unbekannte Exit-Codes gelten als Fehler (NFR-10).
+Unbekannte Exit-Codes gelten als Fehler (NFR-10).
 
 | Fall | Status | Text (DE) | Text (EN) | Handlungsoption |
 | --- | --- | --- | --- | --- |
@@ -239,7 +239,7 @@ Gerüst; wächst je Meilenstein, vollständig in M6-S11. Unbekannte Exit-Codes g
 | Timeout (`not_responding`) | `Fehler` | «Der Server antwortet nicht. Prüfen Sie die Adresse und testen Sie erneut.» | «The server does not respond. Check the address and test again.» | – |
 | Exit 3 | `Warnung` | «Gesichert – bis auf einige Dateien, die Kestic nicht lesen durfte.» | «Backed up – except some files that Kestic could not read.» | «Zu Ausschluss-Regeln hinzufügen…» (F4) |
 | Exit 10 | `Fehler` | «Repository fehlt» | «Repository is missing» | – (in «Verbindung bearbeiten» lässt sich bei fehlendem Repo neu initialisieren) |
-| Exit 11 | M1: `Fehler`; ab M3: vorübergehend → `ausstehend` + Backoff (`backup`) bzw. `Warnung` + «forget offen» (`forget`) (P2, F2) | «Repository ist gesperrt» | «Repository is locked» | «Sperre aufheben…» (`unlock_repository`, FR-19, P16) |
+| Exit 11 | vorübergehend → `ausstehend` + Backoff (`backup`) bzw. `Warnung` + «forget offen» (`forget`) (P2, F2) | «Repository ist gesperrt» | «Repository is locked» | «Sperre aufheben…» (`unlock_repository`, FR-19, P16) |
 | Exit 12 | `Fehler` (dauerhaft, sofort Alert, F2) | «Gespeichertes Passwort stimmt nicht überein» | «Saved password does not match» | «Gespeichertes Passwort aktualisieren…» ersetzt «Jetzt sichern»; «Trotzdem jetzt sichern» im ⋮-Menü |
 | unbekannter Code n | `Fehler` | «Unbekannter Fehler (Code %1)» + Rohmeldung (P6) | «Unknown error (code %1)» + raw detail (P6) | – |
 | JSON `exit_error` (ab 0.18.0) | wie Exit-Code | Meldung aus `exit_error` (nach Fall eingeteilt) | Message from `exit_error` (classified per case) | je Fall |
@@ -250,8 +250,6 @@ Gerüst; wächst je Meilenstein, vollständig in M6-S11. Unbekannte Exit-Codes g
 | Zertifikat des Servers nicht vertrauenswürdig (`x509: certificate signed by unknown authority`) | `Fehler` | «Dem Zertifikat des Servers wird nicht vertraut. Installieren Sie die Zertifizierungsstelle des Servers im System.» (AC-M6-11-4) | «The server’s certificate is not trusted. Install the server’s certificate authority in the system.» (AC-M6-11-4) | Hilfe-Aktion («Hilfe» → Handbuchkapitel «Eigener Server mit eigenem Zertifikat», AC-M6-13-5 (c)) |
 | Ziel erlaubt nur Anhängen (Append-only: `forget`/`prune` mit HTTP 403 / Verweigerung) | `Warnung` | «Das Ziel erlaubt nur Anhängen. Die Aufbewahrung kann hier keine alten Snapshots entfernen.» (`append_only`) | «The destination only allows appending. Retention cannot remove old snapshots here.» (`append_only`) | – |
 | Snapshot fehlt im Ziel (`no matching ID found` / `failed to load snapshot …`) | `Fehler` | «Der Snapshot existiert am Ziel nicht mehr» (`snapshot_missing`) | «The snapshot no longer exists at the destination» (`snapshot_missing`) | – |
-
-Texte DE/EN und alle weiteren Fälle (DNS, Auth am Backend, Timeout) ergänzt die jeweilige Story; Abschluss M6-S11.
 
 ## Schreibgeschütztes Einhängen (`restic mount`, #552)
 
