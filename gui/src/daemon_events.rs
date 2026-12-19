@@ -266,7 +266,7 @@ fn note_signal(msg: zbus::Message) {
     use kestic_daemon::dbus_api::proxy::{
         ManualRunBlocked, QuitConfirmationRequested, RunProgress, RunUpdated, ShowAboutRequested,
         ShowBackupRequested, ShowRestoreRequested, ShowRunRequested, ShowWindowRequested,
-        StatusChanged,
+        StatusChanged, ToggleWindowRequested,
     };
     if StatusChanged::from_message(msg.clone()).is_some()
         || RunUpdated::from_message(msg.clone()).is_some()
@@ -293,6 +293,8 @@ fn note_signal(msg: zbus::Message) {
         }
     } else if ShowWindowRequested::from_message(msg.clone()).is_some() {
         shared_state().lock_unpoisoned().pending_show_window = true;
+    } else if ToggleWindowRequested::from_message(msg.clone()).is_some() {
+        shared_state().lock_unpoisoned().pending_toggle_window = true;
     } else if ShowAboutRequested::from_message(msg.clone()).is_some() {
         shared_state().lock_unpoisoned().pending_show_about = true;
     } else if ShowRestoreRequested::from_message(msg.clone()).is_some() {

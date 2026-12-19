@@ -956,6 +956,7 @@ pub enum CapturedKesticSignal {
         reason: String,
     },
     ShowWindowRequested,
+    ToggleWindowRequested,
     ShowAboutRequested,
     ShowRestoreRequested,
     ShowRunRequested {
@@ -1059,6 +1060,9 @@ impl KesticSignalCollector {
                             )
                         }
                         "ShowWindowRequested" => Some(CapturedKesticSignal::ShowWindowRequested),
+                        "ToggleWindowRequested" => {
+                            Some(CapturedKesticSignal::ToggleWindowRequested)
+                        }
                         "ShowAboutRequested" => Some(CapturedKesticSignal::ShowAboutRequested),
                         "ShowRestoreRequested" => Some(CapturedKesticSignal::ShowRestoreRequested),
                         "ShowRunRequested" => {

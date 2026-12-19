@@ -69,6 +69,15 @@ void run_m6_smoke_scenario(
         { "m7-700-active-log-autofollow", [](QQuickWindow* w, QObject* b, const auto& warn, const QString& out, const QString& l, qint64) {
             run_m7_700_active_log_autofollow_scene(w, b, warn, out, l);
         } },
+        { "m7-701-stale-state", [](QQuickWindow* w, QObject* b, const auto& warn, const QString& out, const QString& l, qint64) {
+            run_m7_701_stale_state_scene(w, b, warn, out, l);
+        } },
+        { "m7-701-offline-drive", [](QQuickWindow* w, QObject* b, const auto& warn, const QString& out, const QString& l, qint64) {
+            run_m7_701_offline_drive_scene(w, b, warn, out, l);
+        } },
+        { "m7-701-tray-toggle", [](QQuickWindow* w, QObject* b, const auto& warn, const QString& out, const QString& l, qint64) {
+            run_m7_701_tray_toggle_scene(w, b, warn, out, l);
+        } },
         { "m8-s552-mount", [](QQuickWindow* w, QObject* b, const auto& warn, const QString& out, const QString& l, qint64) {
             run_m8_s552_mount_scene(w, b, warn, out, l);
         } },

@@ -67,6 +67,8 @@ pub(crate) struct SharedGuiState {
     pub(crate) daemon_reachable: bool,
     pub(crate) daemon_error: Option<String>,
     pub(crate) state: Option<DaemonStateDto>,
+    /// When the GUI last received a valid `DaemonStateDto`.
+    pub(crate) last_state_at: Option<time::OffsetDateTime>,
     pub(crate) active_progress: HashMap<String, ActiveRunProgressDto>,
     pub(crate) run_detail: Option<RunDetailDto>,
     /// The cached state or the reachability changed: show it in the window.
@@ -84,6 +86,7 @@ pub(crate) struct SharedGuiState {
     /// names the backup and its unmet conditions as they are now.
     pub(crate) blocked_after_refresh: Option<(String, BlockedReason)>,
     pub(crate) pending_show_window: bool,
+    pub(crate) pending_toggle_window: bool,
     pub(crate) pending_show_about: bool,
     pub(crate) pending_show_restore: bool,
     pub(crate) pending_show_detail: Option<DetailRequest>,
@@ -131,6 +134,7 @@ impl SharedGuiState {
             daemon_reachable: false,
             daemon_error: None,
             state: None,
+            last_state_at: None,
             active_progress: HashMap::new(),
             run_detail: None,
             state_fetched: false,
@@ -141,6 +145,7 @@ impl SharedGuiState {
             pending_blocked: None,
             blocked_after_refresh: None,
             pending_show_window: false,
+            pending_toggle_window: false,
             pending_show_about: false,
             pending_show_restore: false,
             pending_show_detail: None,

@@ -407,6 +407,21 @@ Kirigami.ApplicationWindow {
             }
             root.requestActivate();
         }
+        onToggleWindowRequested: {
+            if (root.visible && root.visibility !== Window.Minimized) {
+                root.hide();
+            } else {
+                if (root.visibility === Window.Minimized) {
+                    root.showNormal();
+                } else {
+                    root.show();
+                }
+                if (Qt.platform.pluginName !== "offscreen") {
+                    root.raise();
+                }
+                root.requestActivate();
+            }
+        }
         onAboutRequested: root.openAboutPage()
         onRestoreTabRequested: root.openRestoreFromTray()
         onRunDetailRequested: function(runId, fix) { root.openRunDetailFromNotification(runId, fix); }

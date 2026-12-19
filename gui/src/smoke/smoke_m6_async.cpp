@@ -304,7 +304,7 @@ void run_secret_store_unlock_scene(QQuickWindow* window, QObject* backend,
             const QString expected = QStringLiteral(
                 "The password store (KWallet) is locked. Kestic cannot access the destinations.");
             const QString shown = backend->property("blocking_message").toString();
-            SMOKE_CHECK("M6", 12262, shown == expected, "locked blocking banner text");
+            SMOKE_CHECK("M6", 12262, shown.startsWith(expected), "locked blocking banner text");
             QQuickItem* banner = child_item(window, "blockingStatusBanner");
             SMOKE_CHECK("M6", 12263, banner != nullptr && banner->isVisible(),
                 "blockingStatusBanner must be visible");

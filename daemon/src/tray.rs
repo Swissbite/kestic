@@ -56,6 +56,7 @@ pub(crate) enum TrayAction {
     PauseGlobal(PauseDuration),
     ResumeGlobal,
     OpenWindow,
+    ToggleWindow,
     /// Opens the main window on the tab «Restore».
     OpenRestore,
     /// Opens the mounted folder of an active FUSE mount.
@@ -416,7 +417,7 @@ impl ksni::Tray for KesticTray {
     }
 
     fn activate(&mut self, _x: i32, _y: i32) {
-        self.emit(TrayAction::OpenWindow);
+        self.emit(TrayAction::ToggleWindow);
     }
 
     fn menu_about_to_show(&mut self) {

@@ -6,7 +6,7 @@
 
 use super::daemon_call::Lane;
 use super::qobject;
-use crate::backup::summary_texts::format_pause_line;
+use crate::backup::summary_texts::{format_pause_line, format_relative_time};
 use crate::daemon_client::initialize_and_sync;
 use crate::daemon_events::{attach_gui_thread, request_refresh, start_daemon_in_background};
 use crate::i18n::{daemon_unavailable_text, i18n};
@@ -21,7 +21,8 @@ use crate::status_texts::{
     format_overall_visual, localized_condition_override_message, localized_manual_block_message,
     localized_unmet_conditions,
 };
-use crate::time_texts::daemon_now;
+use crate::time_texts::{current_now, daemon_now};
+use crate::ui_texts::GuiText;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
 use kestic_core::manual_hint::DEFAULT_MANUAL_ONLY_HINT_DAYS;
@@ -161,6 +162,9 @@ pub struct KesticAppRust {
     pub(super) restore_snapshots_backup_id: QString,
     pub(super) restore_snapshots_error: QString,
     pub(super) restore_snapshots_error_kind: QString,
+    pub(super) restore_snapshots_error_icon: QString,
+    pub(super) restore_snapshots_stale_marker: QString,
+    pub(super) restore_snapshots_stale: bool,
 }
 
 impl qobject::KesticApp {
@@ -207,18 +211,27 @@ impl qobject::KesticApp {
 
     /// Takes over what the background threads noted: they wake the Qt thread for it.
     pub(crate) fn poll_events(mut self: Pin<&mut Self>) {
-        let (progress_dirty, blocked, show_win, show_about, quit_req, maint_preview, show_restore) = {
+        let (
+            progress_dirty,
+            blocked,
+            show_win,
+            toggle_win,
+            show_about,
+            quit_req,
+            maint_preview,
+            show_restore,
+        ) = {
             let mut guard = shared_state().lock_unpoisoned();
             let pd = guard.progress_dirty;
             guard.progress_dirty = false;
             let blocked = guard.pending_blocked.take();
-            let sw = guard.pending_show_window;
-            guard.pending_show_window = false;
+            let sw = std::mem::take(&mut guard.pending_show_window);
+            let tw = std::mem::take(&mut guard.pending_toggle_window);
             let sa = std::mem::take(&mut guard.pending_show_about);
             let show_restore = std::mem::take(&mut guard.pending_show_restore);
             let qr = guard.pending_quit.take();
             let mp = guard.maintenance_preview.take();
-            (pd, blocked, sw, sa, qr, mp, show_restore)
+            (pd, blocked, sw, tw, sa, qr, mp, show_restore)
         };
 
         let fetched = std::mem::take(&mut shared_state().lock_unpoisoned().state_fetched);
@@ -235,6 +248,10 @@ impl qobject::KesticApp {
 
         if show_win {
             self.as_mut().show_window_requested();
+        }
+
+        if toggle_win {
+            self.as_mut().toggle_window_requested();
         }
 
         if show_about {
@@ -331,33 +348,55 @@ impl qobject::KesticApp {
         self.report_manual_run_blocked(backup_id, &backup_name, unmet_text.as_deref(), reason);
     }
 
-    fn apply_unreachable_state(mut self: Pin<&mut Self>) {
-        let (starting, first_fetch) = {
-            let guard = shared_state().lock_unpoisoned();
-            (guard.daemon_starting, guard.first_fetch_pending)
-        };
+    fn set_unreachable_blocking_banner(
+        mut self: Pin<&mut Self>,
+        starting: bool,
+        first_fetch: bool,
+        last_state_at: Option<time::OffsetDateTime>,
+    ) {
         if first_fetch && !starting {
             // The daemon runs; its first state is still on its way.
             self.as_mut().set_blocking_kind(QString::from(""));
             self.as_mut().set_blocking_message(QString::from(""));
-            self.as_mut().set_overall_headline(QString::from(""));
-            self.as_mut().set_overall_icon(QString::from(""));
-            self.as_mut().set_overall_color_kind(QString::from("text"));
         } else if starting {
             let text = i18n("Starting the background service…").to_string();
             self.as_mut()
                 .set_blocking_kind(QString::from("daemon_starting"));
             self.as_mut().set_blocking_message(QString::from(&text));
+        } else {
+            self.as_mut()
+                .set_blocking_kind(QString::from("daemon_unreachable"));
+            let msg = format_blocking_message(
+                &i18n("The background service is not running. Scheduled backups will not run.")
+                    .to_string(),
+                last_state_at,
+                current_now(),
+            );
+            self.as_mut().set_blocking_message(QString::from(&msg));
+        }
+    }
+
+    fn apply_unreachable_state(mut self: Pin<&mut Self>) {
+        let (starting, first_fetch, last_state_at) = {
+            let guard = shared_state().lock_unpoisoned();
+            (
+                guard.daemon_starting,
+                guard.first_fetch_pending,
+                guard.last_state_at,
+            )
+        };
+        self.as_mut()
+            .set_unreachable_blocking_banner(starting, first_fetch, last_state_at);
+        if first_fetch && !starting {
+            self.as_mut().set_overall_headline(QString::from(""));
+            self.as_mut().set_overall_icon(QString::from(""));
+            self.as_mut().set_overall_color_kind(QString::from("text"));
+        } else if starting {
+            let text = i18n("Starting the background service…").to_string();
             self.as_mut().set_overall_headline(QString::from(&text));
             self.as_mut().set_overall_icon(QString::from("state-sync"));
             self.as_mut().set_overall_color_kind(QString::from("text"));
         } else {
-            self.as_mut()
-                .set_blocking_kind(QString::from("daemon_unreachable"));
-            self.as_mut().set_blocking_message(QString::from(
-                &i18n("The background service is not running. Scheduled backups will not run.")
-                    .to_string(),
-            ));
             self.as_mut()
                 .set_overall_headline(QString::from(&daemon_unavailable_text()));
             self.as_mut().set_overall_icon(QString::from("state-error"));
@@ -432,19 +471,22 @@ impl qobject::KesticApp {
     }
 
     pub(super) fn apply_cached_state(mut self: Pin<&mut Self>) {
-        let (reachable, state_opt, loading) = {
+        let (reachable, state_opt, last_state_at, loading, starting, first_fetch) = {
             let guard = shared_state().lock_unpoisoned();
             (
                 guard.daemon_reachable,
                 guard.state.clone(),
+                guard.last_state_at,
                 !guard.daemon_reachable && (guard.daemon_starting || guard.first_fetch_pending),
+                guard.daemon_starting,
+                guard.first_fetch_pending,
             )
         };
 
         self.as_mut().set_daemon_reachable(reachable);
         self.as_mut().set_state_loading(loading);
 
-        let Some(state) = state_opt.filter(|_| reachable) else {
+        let Some(state) = state_opt.filter(|_| should_retain_cached_state(reachable, true)) else {
             self.as_mut().apply_unreachable_state();
             return;
         };
@@ -500,12 +542,19 @@ impl qobject::KesticApp {
             .set_onboarding_restic_message(QString::from(&onboarding_restic_msg));
         self.as_mut().update_restic_offer();
 
-        // Blocking order: Daemon -> SecretStore -> restic (Daemon checked above)
-        if let Some(b) = &state.blocking {
+        // Blocking order: Daemon -> SecretStore -> restic
+        if !reachable {
+            self.as_mut()
+                .set_unreachable_blocking_banner(starting, first_fetch, last_state_at);
+        } else if let Some(b) = &state.blocking {
             self.as_mut()
                 .set_blocking_kind(QString::from(b.kind.as_str()));
-            self.as_mut()
-                .set_blocking_message(QString::from(&localized_blocking_message(&state)));
+            let msg = format_blocking_message(
+                &localized_blocking_message(&state),
+                last_state_at,
+                current_now(),
+            );
+            self.as_mut().set_blocking_message(QString::from(&msg));
         } else {
             self.as_mut().set_blocking_kind(QString::from(""));
             self.as_mut().set_blocking_message(QString::from(""));
@@ -715,3 +764,26 @@ fn running_backup(state: Option<&kestic_daemon::dbus_api::DaemonStateDto>) -> (b
 fn hint_days_for_qml(days: u32) -> i32 {
     i32::try_from(days).unwrap_or(i32::MAX)
 }
+
+/// Appends the localized «As of: %1» stale marker to `base` when `last_state_at` is known.
+pub(crate) fn format_blocking_message(
+    base: &str,
+    last_state_at: Option<time::OffsetDateTime>,
+    now: time::OffsetDateTime,
+) -> String {
+    match last_state_at {
+        Some(ts) => {
+            let marker = GuiText::AsOf.with_args(&[&format_relative_time(ts, now)]);
+            GuiText::TwoParts.with_args(&[base, &marker])
+        }
+        None => base.to_string(),
+    }
+}
+
+/// Whether cached state should remain readable when applying daemon state.
+pub(crate) fn should_retain_cached_state(reachable: bool, has_cached_state: bool) -> bool {
+    reachable || has_cached_state
+}
+
+#[cfg(test)]
+mod tests;
