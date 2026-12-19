@@ -52,6 +52,8 @@ int stale_state_checks(
 
     CHECK(70106, backend->property("backups_count").toInt() == 1,
           "AC-M7-701-1(a): cached backups_count must remain 1 instead of being wiped");
+    CHECK(70113, !backend->property("daemon_usable").toBool(),
+          "Issue #732 (#701): daemon_usable must be false while unreachable");
     CHECK_EQ(70107, backend->property("overall_headline").toString(), headline_before,
              "AC-M7-701-1(a): cached overall_headline must remain readable");
 
@@ -146,6 +148,9 @@ int offline_drive_checks(
     QObject* compare_act = child_object(w, "restoreCompareAction");
     CHECK(70137, compare_act != nullptr && !compare_act->property("enabled").toBool(),
           "AC-M7-701-2(b): restoreCompareAction must be disabled while stale");
+    QObject* mount_act = child_object(w, "restoreMountAction");
+    CHECK(70138, mount_act != nullptr && !mount_act->property("enabled").toBool(),
+          "Issue #732 (#701): restoreMountAction must be disabled while stale");
     const QString marker_prefix = loc(lang, "As of:", "Stand:");
     CHECK(70133, stale_label->property("text").toString().contains(marker_prefix),
           "AC-M7-701-2(b): stale marker must show 'As of:' / 'Stand:'");
@@ -214,6 +219,67 @@ int tray_toggle_checks(QQuickWindow* w, QObject* backend, const QString& out_pat
     QTest::qWait(300);
     CHECK(70155, w->isVisible(),
           "AC-M7-701-3(d): ShowWindowRequested must keep visible window open");
+
+    // (d) Minimized -> ShowWindowRequested («Open Kestic») restores minimized window.
+    w->showMinimized();
+    CHECK(70156, wait_until([&] { return w->visibility() == QWindow::Minimized; }, 2000),
+          "window did not minimize before ShowWindowRequested");
+    {
+        QFile f(step_dir + QLatin1String("/show_minimized_check"));
+        CHECK(70157, f.open(QIODevice::WriteOnly), "write show_minimized_check marker");
+    }
+    CHECK(70158, wait_until([&] {
+        return w->isVisible() && w->visibility() != QWindow::Minimized;
+    }, 5000), "Issue #732 (#701): ShowWindowRequested did not restore minimized window");
+
+    // Minimized -> QuitConfirmationRequested restores minimized window and opens dialog.
+    w->showMinimized();
+    CHECK(70159, wait_until([&] { return w->visibility() == QWindow::Minimized; }, 2000),
+          "window did not minimize before QuitConfirmationRequested");
+    CHECK(70160,
+          QMetaObject::invokeMethod(backend, "quitConfirmationRequested",
+                                    Q_ARG(bool, false), Q_ARG(QString, QString())),
+          "failed to emit quitConfirmationRequested");
+    CHECK(70161, wait_until([&] {
+        return w->isVisible() && w->visibility() != QWindow::Minimized;
+    }, 5000), "Issue #732 (#701): QuitConfirmationRequested did not restore minimized window");
+    if (QObject* dlg = child_object(w, "quitConfirmDialog")) {
+        CHECK(70169, wait_until([&] { return dlg->property("visible").toBool(); }, 2000),
+              "Issue #732 (#701): quitConfirmDialog did not open");
+        QMetaObject::invokeMethod(dlg, "close");
+        CHECK(70170, wait_until([&] { return !dlg->property("visible").toBool(); }, 2000),
+              "quitConfirmDialog did not finish closing");
+    }
+
+    // Issue #732 (#692): DestinationDraft.loadPrefill must preserve setupMode="connect" in
+    // non-expert mode without forcedConnectMode, while subsequent user location edits reset it.
+    QObject* draft = create_in_window(
+        w, "import net.daester.kestic 1.0\nDestinationDraft { appBackend: root.backendRef }");
+    CHECK(70162, draft != nullptr, "DestinationDraft failed to instantiate");
+    CHECK(70163, !backend->property("expert_mode").toBool()
+              && !draft->property("forcedConnectMode").toBool(),
+          "precondition: non-expert mode and forcedConnectMode=false");
+    QVariantMap prefill;
+    prefill.insert(QStringLiteral("kind"), QStringLiteral("sftp"));
+    prefill.insert(QStringLiteral("typeCard"), QStringLiteral("sftp"));
+    prefill.insert(QStringLiteral("setupMode"), QStringLiteral("connect"));
+    prefill.insert(QStringLiteral("name"), QStringLiteral("MyNAS"));
+    prefill.insert(QStringLiteral("host"), QStringLiteral("nas.example.com"));
+    prefill.insert(QStringLiteral("port"), QStringLiteral("22"));
+    prefill.insert(QStringLiteral("username"), QStringLiteral("anna"));
+    prefill.insert(QStringLiteral("sftpPath"), QStringLiteral("backups"));
+    CHECK(70164, QMetaObject::invokeMethod(draft, "loadPrefill", Q_ARG(QVariant, prefill)),
+          "loadPrefill invocation failed");
+    CHECK_EQ(70165, draft->property("setupMode").toString(), QStringLiteral("connect"),
+             "Issue #732 (#692): loadPrefill clobbered setupMode back to init");
+    CHECK_EQ(70166, draft->property("name").toString(), QStringLiteral("MyNAS"),
+             "Issue #732 (#692): loadPrefill clobbered name");
+    CHECK_EQ(70167, draft->property("host").toString(), QStringLiteral("nas.example.com"),
+             "Issue #732 (#692): loadPrefill host mismatch");
+    draft->setProperty("host", QStringLiteral("other.example.com"));
+    CHECK_EQ(70168, draft->property("setupMode").toString(), QStringLiteral("init"),
+             "Issue #732 (#692): user location edit should reset setupMode to init");
+    draft->deleteLater();
 
     if (!out_path.isEmpty()) {
         CHECK_RC(shot(w, out_path, 70153));

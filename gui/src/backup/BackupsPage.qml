@@ -42,7 +42,7 @@ Kirigami.ScrollablePage {
 
         property string backupId: ""
         property var backup: null
-        readonly property bool reachable: appBackend.blocking_kind !== "daemon_unreachable"
+        readonly property bool reachable: appBackend.daemon_usable
 
         Controls.MenuItem {
             objectName: "backupRowBackUpAnywayItem"
@@ -93,7 +93,7 @@ Kirigami.ScrollablePage {
                 objectName: "newBackupHeaderAction"
                 icon.name: "list-add-symbolic"
                 text: i18n("New Backup…")
-                enabled: appBackend.blocking_kind !== "daemon_unreachable" && appBackend.daemon_reachable
+                enabled: appBackend.daemon_usable
                 onTriggered: rootWindow.openNewBackupWizard()
             }
         ]

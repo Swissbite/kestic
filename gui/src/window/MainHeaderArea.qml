@@ -167,6 +167,7 @@ ColumnLayout {
             Kirigami.Action {
                 objectName: "restoreRunCancelAction"
                 visible: headerArea.restoreModel.run_state === "running"
+                enabled: headerArea.appBackend.daemon_usable
                 icon.name: "dialog-cancel-symbolic"
                 text: Texts.label("cancel")
                 onTriggered: headerArea.restoreModel.cancelRun()
@@ -213,6 +214,7 @@ ColumnLayout {
                 objectName: "globalPauseResumeAction"
                 icon.name: "media-playback-start-symbolic"
                 text: Texts.label("resume")
+                enabled: headerArea.appBackend.daemon_usable
                 onTriggered: headerArea.appBackend.resumeGlobal()
             }
         ]

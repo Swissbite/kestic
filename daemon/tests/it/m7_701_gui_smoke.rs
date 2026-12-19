@@ -188,6 +188,13 @@ fn m7_701_tray_toggle_window() {
                     Duration::from_secs(10),
                 );
                 click_dbusmenu_item(&client_conn, &sni_svc, open_item.id);
+
+                // (d) Minimized -> «Open Kestic» restores minimized window.
+                wait_for_file(
+                    &step_dir_bg.join("show_minimized_check"),
+                    Duration::from_secs(10),
+                );
+                click_dbusmenu_item(&client_conn, &sni_svc, open_item.id);
             });
 
             let step_str = step_dir.to_string_lossy().to_string();

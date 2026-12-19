@@ -256,6 +256,25 @@ int active_log_autofollow_checks(
         return !rd->property("isRunActive").toBool() && !timer->property("running").toBool();
     }, 3000), "AC-M7-700-2(a): timer must stop when run finishes");
 
+    // Issue #732 (#700): completed run logs must not jump to bottom when filtering or switching tabs.
+    QQuickItem* log_search = lookup(w, "runLogSearchField");
+    CHECK(70057, log_search != nullptr, "runLogSearchField missing");
+    log_search->setProperty("text", QStringLiteral("file-"));
+    CHECK(70058, wait_until([&] {
+        return !rd->property("_updatingLogs").toBool() && list->property("count").toInt() >= 40;
+    }, 3000), "Issue #732: filtered completed run logs did not settle");
+    QCoreApplication::processEvents();
+    CHECK2(70059, list->property("atYBeginning").toBool(), !list->property("atYEnd").toBool(),
+           "Issue #732: completed run log jumped to bottom after filtering");
+
+    tab_bar->setProperty("currentIndex", 0);
+    QCoreApplication::processEvents();
+    tab_bar->setProperty("currentIndex", 1);
+    CHECK(70060, wait_until([&] { return !rd->property("_updatingLogs").toBool(); }, 1000),
+          "Issue #732: completed run Log tab did not settle");
+    CHECK2(70061, list->property("atYBeginning").toBool(), !list->property("atYEnd").toBool(),
+           "Issue #732: completed run log jumped to bottom on Log tab reopen");
+
     return 0;
 }
 

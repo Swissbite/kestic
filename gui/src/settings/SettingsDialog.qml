@@ -207,7 +207,7 @@ Kirigami.ApplicationWindow {
                 objectName: "applyResticSourceAction"
                 icon.name: "dialog-ok-apply-symbolic"
                 text: i18n("Apply")
-                enabled: !resticSourceAnswer.waiting
+                enabled: appBackend.daemon_usable && !resticSourceAnswer.waiting
                     && (settingsWindow.pendingProviderKind !== "custom" || settingsWindow.pendingCustomPath.trim().length > 0)
                 onTriggered: settingsWindow.applyResticSourceChoice()
             }
@@ -347,7 +347,7 @@ Kirigami.ApplicationWindow {
                     Kirigami.Action {
                         objectName: "switchResticToAutomaticAction"
                         text: Texts.label("restic_automatic")
-                        enabled: appBackend.daemon_reachable
+                        enabled: appBackend.daemon_usable
                         onTriggered: {
                             appBackend.switchResticToAutomatic();
                             changeResticSourceButton.forceActiveFocus();
@@ -422,6 +422,7 @@ Kirigami.ApplicationWindow {
                     objectName: "expertModeSwitch"
                     Kirigami.FormData.label: i18n("Expert mode:")
                     checked: appBackend.expert_mode
+                    enabled: appBackend.daemon_usable
                     Accessible.name: i18n("Expert mode")
                     onToggled: {
                         settingsWindow.settingsErrorText = "";
@@ -453,6 +454,7 @@ Kirigami.ApplicationWindow {
                     from: 1
                     to: 99
                     value: appBackend.default_overdue_threshold
+                    enabled: appBackend.daemon_usable
                     Accessible.name: i18n("Mark overdue after missed runs")
                     onValueModified: settingsWindow.saveSettingsFromUi()
                 }
@@ -474,6 +476,7 @@ Kirigami.ApplicationWindow {
                     from: 1
                     to: 365
                     value: appBackend.manual_only_hint_days
+                    enabled: appBackend.daemon_usable
                     Accessible.name: i18n("Manual only: hint after days")
                     onValueModified: settingsWindow.saveSettingsFromUi()
                 }
@@ -491,6 +494,7 @@ Kirigami.ApplicationWindow {
                     objectName: "notifErrorSwitch"
                     Kirigami.FormData.label: i18n("Notify on:")
                     checked: appBackend.notif_on_error
+                    enabled: appBackend.daemon_usable
                     text: i18n("Errors")
                     Accessible.name: text
                     Accessible.description: i18n("Notify on backup errors")
@@ -501,6 +505,7 @@ Kirigami.ApplicationWindow {
                     id: notifWarningSwitch
                     objectName: "notifWarningSwitch"
                     checked: appBackend.notif_on_warning
+                    enabled: appBackend.daemon_usable
                     text: i18n("Warnings")
                     Accessible.name: text
                     Accessible.description: i18n("Notify on warnings")
@@ -511,6 +516,7 @@ Kirigami.ApplicationWindow {
                     id: notifOverdueSwitch
                     objectName: "notifOverdueSwitch"
                     checked: appBackend.notif_on_overdue
+                    enabled: appBackend.daemon_usable
                     text: i18n("Overdue backups")
                     Accessible.name: text
                     Accessible.description: i18n("Notify when backup is overdue")
@@ -521,6 +527,7 @@ Kirigami.ApplicationWindow {
                     id: notifMaintenanceSwitch
                     objectName: "notifMaintenanceSwitch"
                     checked: appBackend.notif_on_maintenance_failed
+                    enabled: appBackend.daemon_usable
                     text: i18n("Failed maintenance")
                     Accessible.name: text
                     Accessible.description: i18n("Notify on maintenance failures")

@@ -205,14 +205,14 @@ ActionScrollablePage {
                 page._updatingLogs = false;
                 return;
             }
-            if (page.logAutoFollow && runLogsListView.count > 0) {
+            if (page.isRunActive && page.logAutoFollow && runLogsListView.count > 0) {
                 runLogsListView.positionViewAtEnd();
             }
             Qt.callLater(function() {
                 if (!page || !runLogsListView) {
                     return;
                 }
-                if (detailTabBar.currentIndex === 1) {
+                if (detailTabBar.currentIndex === 1 && page.isRunActive) {
                     if (page.logAutoFollow && runLogsListView.count > 0) {
                         runLogsListView.positionViewAtEnd();
                     } else if (!page.logAutoFollow) {
@@ -280,6 +280,7 @@ ActionScrollablePage {
                 objectName: "confirmAddExcludeAction"
                 icon.name: "list-add-symbolic"
                 text: i18n("Add and Save")
+                enabled: appBackend.daemon_usable
                 onTriggered: {
                     rootWindow.afterDaemonCall(appBackend.addExcludePathToBackup(appBackend.selected_run_backup_id, page.pendingExcludePath), function(ok) {
                         if (ok) {
@@ -372,7 +373,7 @@ ActionScrollablePage {
                         if (!page || !runLogsListView) {
                             return;
                         }
-                        if (detailTabBar.currentIndex === 1 && page.logAutoFollow && runLogsListView.count > 0) {
+                        if (detailTabBar.currentIndex === 1 && page.isRunActive && page.logAutoFollow && runLogsListView.count > 0) {
                             runLogsListView.positionViewAtEnd();
                         }
                         page._updatingLogs = false;
@@ -506,6 +507,7 @@ ActionScrollablePage {
                             id: runFixAction
                             objectName: "runFixAction"
                             visible: appBackend.selected_run_error_action !== ""
+                            enabled: appBackend.daemon_usable
                             // The action opens the exclude rules; adding one path is the button
                             // in the list of unreadable files.
                             text: appBackend.selected_run_error_action === "add_to_excludes"
@@ -573,7 +575,7 @@ ActionScrollablePage {
                         // add the file to the exclude rules like the button of the row.
                         onClicked: {
                             ListView.view.currentIndex = index;
-                            if (appBackend.selected_run_backup_id !== "") page.askToExclude(modelData);
+                            if (appBackend.selected_run_backup_id !== "" && appBackend.daemon_usable) page.askToExclude(modelData);
                         }
 
                         FocusRing {
@@ -596,6 +598,7 @@ ActionScrollablePage {
                                 objectName: "addUnreadableExcludeButton"
                                 text: appBackend.recoveryActionLabel("add_to_excludes")
                                 visible: appBackend.selected_run_backup_id !== ""
+                                enabled: appBackend.daemon_usable
                                 focusPolicy: Qt.NoFocus
                                 Accessible.name: i18n("Add %1 to exclude rules", unreadableRow.modelData)
                                 onClicked: page.askToExclude(unreadableRow.modelData)
@@ -731,13 +734,13 @@ ActionScrollablePage {
                     model: runLogsModel
 
                     onAtYEndChanged: {
-                        if (!page._updatingLogs && detailTabBar.currentIndex === 1 && runLogsListView.visible) {
+                        if (page.isRunActive && !page._updatingLogs && detailTabBar.currentIndex === 1 && runLogsListView.visible) {
                             page.logAutoFollow = atYEnd;
                         }
                     }
 
                     onContentHeightChanged: {
-                        if (page._updatingLogs && page.logAutoFollow && runLogsListView.count > 0
+                        if (page.isRunActive && page._updatingLogs && page.logAutoFollow && runLogsListView.count > 0
                                 && !atYEnd && !dragging && !flicking) {
                             positionViewAtEnd();
                         }

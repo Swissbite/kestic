@@ -156,7 +156,7 @@ ActionScrollablePage {
             visible: page.stage === "sheet"
             icon.name: "dialog-ok-apply-symbolic"
             text: i18n("Activate Kit")
-            enabled: kitSheet.stored && kitSheet.kitText !== "" && !page.submitting
+            enabled: kitSheet.stored && kitSheet.kitText !== "" && !page.submitting && appBackend.daemon_usable
             onTriggered: page.activate()
         },
         Kirigami.Action {
@@ -261,6 +261,7 @@ ActionScrollablePage {
                 objectName: "kitRenewConfirmAction"
                 icon.name: "view-refresh-symbolic"
                 text: i18n("Renew Kit")
+                enabled: appBackend.daemon_usable
                 onTriggered: {
                     renewDialog.close();
                     if (page.stage === "status") page.startFlow();
@@ -285,7 +286,7 @@ ActionScrollablePage {
                 objectName: "kitRemoveKeyConfirmAction"
                 icon.name: "edit-delete-symbolic"
                 text: i18n("Invalidate Earlier Kit")
-                enabled: !page.removingKey
+                enabled: !page.removingKey && appBackend.daemon_usable
                 onTriggered: page.removePendingKey()
             }
         ]
@@ -334,7 +335,7 @@ ActionScrollablePage {
                     objectName: "kitRemoveKeyAction"
                     icon.name: "edit-delete-symbolic"
                     text: i18n("Invalidate Earlier Kit Now…")
-                    enabled: !page.removingKey
+                    enabled: !page.removingKey && appBackend.daemon_usable
                     onTriggered: removeKeyDialog.open()
                 }
             ]
@@ -380,7 +381,7 @@ ActionScrollablePage {
                     icon.name: "view-refresh-symbolic"
                     Accessible.name: text
                     // One key due for removal at a time: the old kit goes first.
-                    enabled: !page.keyPending
+                    enabled: !page.keyPending && appBackend.daemon_usable
                     Accessible.description: renewHint.text
                     onClicked: renewDialog.open()
                 }
@@ -408,6 +409,7 @@ ActionScrollablePage {
                 objectName: "kitCreateAction"
                 icon.name: "list-add-symbolic"
                 text: Texts.label("create_kit_ellipsis")
+                enabled: appBackend.daemon_usable
                 onTriggered: page.startFlow()
             }
         }

@@ -368,6 +368,7 @@ impl qobject::KesticApp {
             let msg = format_blocking_message(
                 &i18n("The background service is not running. Scheduled backups will not run.")
                     .to_string(),
+                true,
                 last_state_at,
                 current_now(),
             );
@@ -550,6 +551,7 @@ impl qobject::KesticApp {
                 .set_blocking_kind(QString::from(b.kind.as_str()));
             let msg = format_blocking_message(
                 &localized_blocking_message(&state),
+                false,
                 last_state_at,
                 current_now(),
             );
@@ -729,8 +731,8 @@ impl qobject::KesticApp {
     }
 
     fn sync_blocking_flags(mut self: Pin<&mut Self>) {
-        let usable =
-            *self.daemon_reachable() && self.blocking_kind().to_string() != "daemon_unreachable";
+        let blocking = self.blocking_kind().to_string();
+        let usable = is_daemon_usable(*self.daemon_reachable(), &blocking);
         self.as_mut().set_daemon_usable(usable);
     }
 
@@ -763,12 +765,22 @@ fn hint_days_for_qml(days: u32) -> i32 {
     i32::try_from(days).unwrap_or(i32::MAX)
 }
 
-/// Appends the localized «As of: %1» stale marker to `base` when `last_state_at` is known.
+/// Whether the daemon can accept mutating actions (reachable and neither unreachable nor starting).
+fn is_daemon_usable(daemon_reachable: bool, blocking_kind: &str) -> bool {
+    daemon_reachable && blocking_kind != "daemon_unreachable" && blocking_kind != "daemon_starting"
+}
+
+/// Appends the localized «As of: %1» stale marker to `base` only when displaying stale cached
+/// state (`stale == true`) and `last_state_at` is known.
 fn format_blocking_message(
     base: &str,
+    stale: bool,
     last_state_at: Option<time::OffsetDateTime>,
     now: time::OffsetDateTime,
 ) -> String {
+    if !stale {
+        return base.to_string();
+    }
     match last_state_at {
         Some(ts) => {
             let marker = GuiText::AsOf.with_args(&[&format_relative_time(ts, now)]);

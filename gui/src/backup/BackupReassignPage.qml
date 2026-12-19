@@ -38,7 +38,7 @@ ActionScrollablePage {
             objectName: "switchDestinationAction"
             icon.name: "document-swap-symbolic"
             text: i18n("Switch Destination…")
-            enabled: page.canSwitch && appBackend.blocking_kind !== "daemon_unreachable"
+            enabled: page.canSwitch && appBackend.daemon_usable
             onTriggered: confirmReassignDialog.open()
         },
         Kirigami.Action {

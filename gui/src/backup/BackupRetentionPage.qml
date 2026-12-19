@@ -294,7 +294,7 @@ EditorPage {
             objectName: "previewRetentionAction"
             icon.name: "document-preview-symbolic"
             text: Texts.label("preview_ellipsis")
-            enabled: page.hasAnyRule && appBackend.blocking_kind !== "daemon_unreachable"
+            enabled: page.hasAnyRule && appBackend.daemon_usable
             onTriggered: page.openPreviewPage()
         },
         Kirigami.Action {
@@ -302,7 +302,7 @@ EditorPage {
             objectName: "saveRetentionAction"
             icon.name: "document-save-symbolic"
             text: Texts.label("save")
-            enabled: page.dirty && page.hasAnyRule && !page.saveBusy && !page.saving && appBackend.blocking_kind !== "daemon_unreachable"
+            enabled: page.dirty && page.hasAnyRule && !page.saveBusy && !page.saving && appBackend.daemon_usable
             onTriggered: page.triggerSave(false)
         },
         Kirigami.Action {
