@@ -1,87 +1,87 @@
-# Nach MVP
+# Post-MVP
 
-Teil von [verhalten/index.md](../verhalten/index.md).
+Part of [verhalten/index.md](../verhalten/index.md).
 
-Noch nicht in Meilensteine geschnitten. Sortiert nach dem Leitprinzip (Entscheid 2026-12-02): «GUI» für Funktionen der Oberfläche, «Shell-Weg» für Profi-Optionen über den dokumentierten Shell-Weg statt exotischer GUI-Optionen, und «Gestrichen» für abgelöste oder entfallene Punkte. Reihenfolge innerhalb der Gruppen offen.
+Not yet split into milestones. Sorted by the guiding principle (decision 2026-12-02): "GUI" for UI features, "Shell path" for pro options via the documented shell environment instead of exotic GUI options, and "Dropped" for superseded or cancelled items. Ordering within groups is open.
 
 ## GUI
 
-| ID / Kennung | Herkunft | Anforderung |
+| ID / Tag | Origin | Requirement |
 | --- | --- | --- |
-| FR-14 | P2 | `restic copy` zwischen Zielen; dazu ein umgezogenes Repo mit neuer Repo-ID übernehmen (Abgleich der Snapshots über `original`, Bestätigung, neues Kit; früher M5-S09). Erkennung umgezogener Repos beim Bearbeiten einer Verbindung (Abgleich der bekannten Snapshots, Hinweis «Umgezogenes Repository erkannt», Zustand «Kit fehlt» nach dem Umzug, Feld «Passwort des neuen Repositorys»): im MVP vergleicht Kestic nur die Repo-ID (FR-56) |
-| FR-22 | P2 | Trigger «externe Disk eingesteckt» |
-| FR-23 | P2 | Import bestehender Konfiguration |
-| FR-27 | P2 | Linter für Ausschluss-Regeln |
-| FR-32 | P2 | Ausschluss-Regeln kopieren / Vorlagen |
-| FR-35 | M6-Kickoff | Kit **drucken**: `v0.6.0` zeigt das Kit und exportiert es als Datei |
-| FR-38 | M6-Kickoff | «Erwartung für das erste Backup kommunizieren»: Dauer und Fortsetzen nach Unterbrechung (die Grössenschätzung hat AC-M6-01-5) |
-| FR-44 | P2 | Fremde Snapshots einem Backup zuordnen |
-| FR-51 | P2 | Wöchentliche Prüfung auf neue restic-Releases mit Hinweis im Tray (früher M5-S08); im MVP aktualisiert `[Jetzt aktualisieren]` |
-| FR-54 | P2 | Fortschritt in der Taskleiste |
-| FR-55 | P2 | Keine Systembenachrichtigung bei aktivem Fenster |
-| – | P2 | SFTP mit SSH-Schlüssel, der eine Passphrase hat, ohne ssh-agent: Passphrase im Passwortspeicher (im MVP nur Schlüssel ohne Passphrase oder ssh-agent, [architecture.md](../architecture.md) «Secrets») |
-| – | P2 | «Tastenkürzel einrichten…» im Hauptmenü: Editor für alle Tastenkürzel ([ui/stil-und-texte.md](../ui/stil-und-texte.md) §13.1) |
-| – | P2 | Wiederherstellen direkt in einen Netzwerkordner (`smb://` u. a.) aus dem System-Dateidialog; nicht über kio-fuse, das jede Datei erst lokal puffert (doppelter Platz) und bei Netzfehlern schlecht abbricht (Entscheid auf #154) |
-| FR-09 | Luxus | Auto-Exclude-Presets mit Ausnahmen |
-| FR-25 | Luxus | Snapshot in Dolphin browsen |
-| FR-26 | Luxus | Grössen-Explorer |
-| – | Luxus | «Frühere Versionen…» im Kontextmenü von Dolphin: zeigt die Versionen einer Datei über alle Snapshots (gleiche Fassungen zusammengefasst) und bietet «Diese Version speichern unter…» über `restic dump`; überschreibt nie still |
-| FR-48 | P3 | Danger Zone – Backup komplett löschen |
-| #222 | M6-Kickoff | UI-Spec-Lücken für die Zeit nach 1.0 (Hinweise auf veraltete Daten, Datums-Tooltips, Verlaufs-Chip, Tray ausblenden, Log folgen) |
-| – (U-Tasten) | M6-Kickoff | Ctrl+R und F5 (Aktualisieren): die GUI aktualisiert über Signale des Daemons |
-| B13 (iii) | UX-Review (#107) | Ziele, die nur Anhängen erlauben (append-only, unveränderlich; #387): ein Schalter, der `forget` und `prune` auslässt (in M6 eine bekannte Einschränkung im README, AC-M6-13-9) |
-| B15 | UX-Review (#107) | Grund verpasster Termine (Rechner aus, Ruhezustand, Ziel nicht erreichbar, Laufbedingungen) auf der Karte und in der Benachrichtigung «überfällig» («4 Termine verpasst – Rechner war aus»); braucht eine Aufzeichnung je Termin im Planer (in M6 nur «Zuletzt erfolgreich», S42) |
-| B19 | UX-Review (#107) | Filter «Gelöschte Dateien» im Bereich «Wiederherstellen»: vergleicht den neuesten Snapshot mit der Platte und listet, was dort fehlt |
-| M6-S48 (#266) | Aus M6 verschoben | Sperre eines anderen Rechners: Halter zeigen, veraltete fremde Sperre aufheben |
-| M6-S66 (#207) | Aus M6 verschoben | CA- und Client-Zertifikatsfelder für HTTP-Ziele (bis dahin: Zertifikatsspeicher des Systems und eine Meldung, die sagt, was zu tun ist, AC-M6-11-4; die Anleitung wird ein Eintrag der Hilfe, AC-M6-13-5) |
+| FR-14 | P2 | `restic copy` between destinations; also take over a relocated repo with a new repo ID (match snapshots via `original`, confirmation, new kit; formerly M5-S09). Detect relocated repos when editing a connection (match known snapshots, notice "Relocated repository detected", state "Kit missing" after relocation, field "Password of the new repository"): in the MVP, Kestic only compares the repo ID (FR-56) |
+| FR-22 | P2 | Trigger "external disk plugged in" |
+| FR-23 | P2 | Import existing configuration |
+| FR-27 | P2 | Linter for exclude rules |
+| FR-32 | P2 | Copy exclude rules / templates |
+| FR-35 | M6-Kickoff | **Print** kit: `v0.6.0` displays the kit and exports it as a file |
+| FR-38 | M6-Kickoff | "Communicate expectations for the first backup": duration and resuming after interruption (size estimation has AC-M6-01-5) |
+| FR-44 | P2 | Assign unassigned snapshots to a backup |
+| FR-51 | P2 | Weekly check for new restic releases with System Tray notice (formerly M5-S08); in the MVP, `[Update now]` (`[Jetzt aktualisieren]`) updates |
+| FR-54 | P2 | Progress in the taskbar |
+| FR-55 | P2 | No system notification when window is active |
+| – | P2 | SFTP with an SSH key that has a passphrase, without ssh-agent: passphrase in the password store (in the MVP only passphrase-less keys or ssh-agent, [architecture.md](../architecture.md) "Secrets") |
+| – | P2 | "Configure Shortcuts…" («Tastenkürzel einrichten…») in the main menu: editor for all shortcuts ([ui/stil-und-texte.md](../ui/stil-und-texte.md) §13.1) |
+| – | P2 | Restore directly into a network folder (`smb://`, etc.) from the system file dialog; not via kio-fuse, which buffers every file locally first (double space) and fails poorly on network errors (decision on #154) |
+| FR-09 | Luxury | Auto-exclude presets with exceptions |
+| FR-25 | Luxury | Browse snapshot in Dolphin |
+| FR-26 | Luxury | Size explorer |
+| – | Luxury | "Previous Versions…" in Dolphin's context menu: shows versions of a file across all snapshots (identical versions grouped) and offers "Save this version as…" via `restic dump`; never overwrites silently |
+| FR-48 | P3 | Danger Zone – delete backup completely |
+| #222 | M6-Kickoff | Post-1.0 UI spec gaps (stale-data notices, date tooltips, history chip, hide tray, follow log) |
+| – (U-keys) | M6-Kickoff | Ctrl+R and F5 (Refresh): GUI updates via daemon signals |
+| B13 (iii) | UX-Review (#107) | Append-only / immutable destinations (#387): a toggle that skips `forget` and `prune` (in M6, a known limitation in README, AC-M6-13-9) |
+| B15 | UX-Review (#107) | Reason for missed schedule slots (machine off, sleep, destination unreachable, run conditions) on the card and in the "overdue" notification ("4 schedule slots missed – machine was off"); requires recording per slot in the scheduler (in M6 only "Last successful", S42) |
+| B19 | UX-Review (#107) | "Deleted files" filter in the "Restore" area: compares the latest snapshot against disk and lists what is missing there |
+| M6-S48 (#266) | Deferred from M6 | Lock from another machine: show holder, remove stale foreign lock |
+| M6-S66 (#207) | Deferred from M6 | CA and client certificate fields for HTTP destinations (until then: system certificate store and a message stating what to do, AC-M6-11-4; the guide is a help entry, AC-M6-13-5) |
 
-## Shell-Weg
+## Shell Path
 
-| ID / Kennung | Herkunft | Anforderung |
+| ID / Tag | Origin | Requirement |
 | --- | --- | --- |
-| FR-16 | P2 | Ausschluss-Regeln rückwirkend anwenden (`rewrite --forget`) |
-| FR-20 | P2 | Pre/Post-Hooks |
+| FR-16 | P2 | Apply exclude rules retroactively (`rewrite --forget`) |
+| FR-20 | P2 | Pre/post hooks |
 | FR-40 | P2 | `check --read-data-subset` |
-| FR-41 | P2 | Allgemeines Key-Management (Keys auflisten, beliebige Keys hinzufügen/entfernen; «Repo-Passwort ändern…» liegt im GUI, FR-41a) |
-| FR-43 | P2 | Bandbreitenlimits |
-| FR-47 | P2 | Expertenoptionen für `prune` |
-| B13 (ii) | UX-Review (#107) | «Mit restic prüfen» bei «Pfad testen»: `backup --dry-run -vv` auf genau diesen Pfad, damit auch Marker-Dateien und Grössenregeln geprüft sind (in M6 nennt «Pfad testen» nur, was es nicht prüft, AC-M6-47-3) |
-| B13 (iv) | UX-Review (#107) | `--iexclude` je Regel (Gross- und Kleinschreibung ignorieren); mehrere Marker-Dateien je Backup |
+| FR-41 | P2 | General key management (list keys, add/remove arbitrary keys; "Change Repository Password…" / «Repo-Passwort ändern…» is in the GUI, FR-41a) |
+| FR-43 | P2 | Bandwidth limits |
+| FR-47 | P2 | Expert options for `prune` |
+| B13 (ii) | UX-Review (#107) | "Check with restic" in "Test path": `backup --dry-run -vv` on that exact path, so marker files and size rules are also checked (in M6, "Test path" only states what it does not check, AC-M6-47-3) |
+| B13 (iv) | UX-Review (#107) | `--iexclude` per rule (case-insensitive); multiple marker files per backup |
 
-## Gestrichen
+## Dropped
 
-| ID / Kennung | Herkunft | Anforderung |
+| ID / Tag | Origin | Requirement |
 | --- | --- | --- |
-| M6-S07 (#233) | Aus M6 verschoben | Export als Shell-Script (FR-24); im MVP deckt die Shell-Umgebung (M6-S60, #380) den Shell-Weg ab |
-| FR-46 | P2 | Snapshot dauerhaft behalten: gestrichen, da Kestic ausser `kestic:<id>` und `kestic-meta:<id>` keine eigenen Tag-Konventionen führt, weil restic keinen nativen Schutz gegen Löschen bietet |
+| M6-S07 (#233) | Deferred from M6 | Export as shell script (FR-24); in the MVP, the shell environment (M6-S60, #380) covers the shell path |
+| FR-46 | P2 | Keep snapshot permanently: dropped, because Kestic maintains no custom tag conventions beyond `kestic:<id>` and `kestic-meta:<id>`, as restic offers no native protection against deletion |
 
-## Infrastruktur & Qualität
+## Infrastructure & Quality
 
-| ID / Kennung | Herkunft | Inhalt |
+| ID / Tag | Origin | Contents |
 | --- | --- | --- |
-| FR-52 | P3 | Daemon als eigenes Binary ohne Qt |
-| – | P2 | Flatpak ([architecture.md](../architecture.md) «Packaging», «Secrets») |
-| #83 | M6-Kickoff | Spec bereinigen und ins Englische übersetzen |
-| – (F2) | M6-Kickoff | AC für «übrige Fehler» nachtragen: Platte voll und unbekannte Exit-Codes sperren den fälligen Termin nicht dauerhaft (gebaut und getestet, Nachvollziehbarkeit) |
-| – (P5) | M6-Kickoff | AC für die Fortschrittsregeln nachtragen (gebaut und getestet, Nachvollziehbarkeit) |
+| FR-52 | P3 | Daemon as a separate binary without Qt |
+| – | P2 | Flatpak ([architecture.md](../architecture.md) "Packaging", "Secrets") |
+| #83 | M6-Kickoff | Clean up spec and translate to English |
+| – (F2) | M6-Kickoff | Add AC for "other errors": disk full and unknown exit codes do not permanently block the due schedule slot (built and tested, traceability) |
+| – (P5) | M6-Kickoff | Add AC for progress rules (built and tested, traceability) |
 
 ---
 
-## Zurückgestellte Story-ACs (unverändert aus M6)
+## Deferred Story ACs (unchanged from M6)
 
-**Halt vor `restic unlock` (M6-S48):** Das Aufheben einer fremden Sperre ist ein Schreibpfad. Vor der Umsetzung legt der Agent den Entwurf als Halt-Issue vor (wie #242): welche Sperre als veraltet gilt, der Text der Bestätigung, der genaue Befehl. Umgesetzt wird erst nach der Antwort des Maintainers; S48 ist eine vom Maintainer geprüfte Story.
+**Halt before `restic unlock` (M6-S48):** Removing a foreign lock is a write path. Before implementation, the agent submits the design as a halt issue (like #242): which lock counts as stale, the confirmation text, the exact command. Implementation starts only after the maintainer's reply; S48 is a maintainer-reviewed story.
 
-### M6-S07 Export als Shell-Script
-- **AC-M6-07-1** (FR-24, F16) – *Gegeben* `b1` mit Ausschluss-Regeln, *wenn* exportiert wird, *dann* (a) enthält das Script die Regeln inline (Heredoc), (b) enthält es die Repo-Adresse, und (c) enthält es `backup` und `forget` mit Tag `kestic:b1`, `--group-by tags` und der vollständigen Aufbewahrung (alle gesetzten `--keep-*`-Regeln, P30) · Test: Unit (Snapshot-Test)
-- **AC-M6-07-2** (FR-24, F16) – *Gegeben* das Script, *wenn* es nach Secrets und `kestic secret get` durchsucht wird, *dann* (a) findet sich keines von beiden, und (b) werden Secrets per `read -s` abgefragt · Test: Unit
-- **AC-M6-07-3** (FR-24) – *Gegeben* ein `PATH` ohne `kestic`, *wenn* das Script mit Passwort über die Standardeingabe gegen ein Temp-Repo läuft, *dann* (a) entsteht ein Snapshot mit `kestic:b1`, und (b) greifen die Ausschluss-Regeln · Test: Integration
-- **AC-M6-07-4** (FR-24) – *Gegeben* das Script, *wenn* `bash -n` darauf läuft, *dann* (a) Exit 0 · Test: Unit
-- **AC-M6-07-5** (FR-24) – *Gegeben* ein Backup, *wenn* das Menü des Backups geöffnet wird, *dann* (a) enthält es «Konfiguration als Script exportieren…», und (b) öffnet der Eintrag einen Speichern-Dialog mit einem Dateinamen-Vorschlag aus dem Backup-Namen · Test: GUI-Smoke
-- **AC-M6-07-6** (FR-24) – *Gegeben* ein gewählter Pfad, *wenn* gespeichert wird, *dann* (a) hat die Datei die Rechte 0700 (nur der Besitzer, ausführbar), (b) beginnt sie mit `#!/usr/bin/env bash`, und (c) fragt Kestic vor dem Überschreiben einer bestehenden Datei nach und schreibt bei Ablehnung nichts · Test: Unit (Dateirechte) + GUI-Smoke
+### M6-S07 Export as Shell Script
+- **AC-M6-07-1** (FR-24, F16) – *Given* `b1` with exclude rules, *when* exported, *then* (a) the script contains the rules inline (heredoc), (b) it contains the repo address, and (c) it contains `backup` and `forget` with tag `kestic:b1`, `--group-by tags`, and the full retention policy (all set `--keep-*` rules, P30) · Test: Unit (snapshot test)
+- **AC-M6-07-2** (FR-24, F16) – *Given* the script, *when* searched for secrets and `kestic secret get`, *then* (a) neither is found, and (b) secrets are prompted via `read -s` · Test: Unit
+- **AC-M6-07-3** (FR-24) – *Given* a `PATH` without `kestic`, *when* the script runs against a temp repo with password on stdin, *then* (a) a snapshot with `kestic:b1` is created, and (b) the exclude rules take effect · Test: Integration
+- **AC-M6-07-4** (FR-24) – *Given* the script, *when* `bash -n` runs on it, *then* (a) exit 0 · Test: Unit
+- **AC-M6-07-5** (FR-24) – *Given* a backup, *when* the backup's menu is opened, *then* (a) it contains "Export Configuration as Script…" («Konfiguration als Script exportieren…»), and (b) the entry opens a save dialog with a filename suggestion derived from the backup name · Test: GUI-Smoke
+- **AC-M6-07-6** (FR-24) – *Given* a chosen path, *when* saved, *then* (a) the file has mode 0700 (owner-only, executable), (b) it starts with `#!/usr/bin/env bash`, and (c) Kestic prompts before overwriting an existing file and writes nothing on decline · Test: Unit (file permissions) + GUI-Smoke
 
-### M6-S48 Sperre eines anderen Rechners (#107, B14)
-Halt vor der Umsetzung (Abschnitt «Halt vor `restic unlock` (M6-S48)» oben in diesem Kapitel); vom Maintainer geprüfte Story. Die ACs geben die Empfehlung aus dem Review wieder; die Antwort auf das Halt-Issue bestätigt oder ändert sie, bevor Code entsteht. Spec: ändert FR-19 in [requirements.md](../requirements.md) und P16 («veraltet» umfasst heute nur Sperren des eigenen Hosts, deren Prozess nicht mehr läuft; neu kommt die veraltete Sperre eines anderen Hosts dazu), [ui/zustaende.md](../ui/zustaende.md) §6.4, [ui/nebenseiten.md](../ui/nebenseiten.md) §8.5 und [ui/hauptbereiche.md](../ui/hauptbereiche.md) §7.7 (Halter im Detail).
-- **AC-M6-48-1** (FR-19, #107, B14) – *Gegeben* eine Sperre im Repository, *wenn* der Daemon das Ziel prüft, *dann* (a) meldet er den Halter: Host, Benutzer, PID, erstellt, zuletzt erneuert (aus `restic list locks` und `restic cat lock`), und (b) zeigt das Ziel-Detail diese Angaben · Test: Integration (Sperre eines anderen Hosts als Fixture) + GUI-Smoke
-- **AC-M6-48-2** (FR-19, NFR-08, #107, B14) – *Gegeben* die Sperre eines anderen Hosts, die als veraltet gilt (Empfehlung, vom Halt zu bestätigen: wie bei restic seit mehr als 30 Minuten nicht erneuert), *wenn* «Sperre aufheben…» gewählt und bestätigt wird, *dann* (a) nennt der `PromptDialog` Host und Alter der Sperre, (b) ruft Kestic `restic unlock` ohne `--remove-all` auf, und (c) ändert Abbrechen nichts · Test: Integration (Aufrufprotokoll) + GUI-Smoke
-- **AC-M6-48-3** (FR-19, NFR-08, #107, B14) – *Gegeben* die Sperre eines anderen Hosts, die nicht veraltet ist, *wenn* das Ziel-Detail gezeigt wird, *dann* (a) ist «Sperre aufheben…» deaktiviert mit sichtbarem Grund, und (b) enthält kein Aufruf von Kestic `--remove-all` · Test: GUI-Smoke + Unit (Suchtest)
-- **AC-M6-48-4** (FR-19, #107, B14) – *Gegeben* die Texte, *wenn* sie durchsucht werden, *dann* (a) heisst die Aktion überall «Sperre aufheben…» · Test: Unit (Suchtest über `msgid`/`msgstr`)
+### M6-S48 Lock from Another Machine (#107, B14)
+Halt before implementation (section "Halt before `restic unlock` (M6-S48)" above in this chapter); maintainer-reviewed story. The ACs reflect the recommendation from the review; the reply to the halt issue confirms or modifies them before code is written. Spec: changes FR-19 in [requirements.md](../requirements.md) and P16 ("stale" today only covers locks of the own host whose process is no longer running; newly added is a stale lock of another host), [ui/zustaende.md](../ui/zustaende.md) §6.4, [ui/nebenseiten.md](../ui/nebenseiten.md) §8.5, and [ui/hauptbereiche.md](../ui/hauptbereiche.md) §7.7 (holder in detail).
+- **AC-M6-48-1** (FR-19, #107, B14) – *Given* a lock in the repository, *when* the daemon checks the destination, *then* (a) it reports the holder: host, user, PID, created, last refreshed (from `restic list locks` and `restic cat lock`), and (b) the destination detail view shows these details · Test: Integration (lock of another host as fixture) + GUI-Smoke
+- **AC-M6-48-2** (FR-19, NFR-08, #107, B14) – *Given* a lock of another host that counts as stale (recommendation, to be confirmed at halt: as in restic, not refreshed for more than 30 minutes), *when* "Release Lock…" («Sperre aufheben…») is chosen and confirmed, *then* (a) the `PromptDialog` names the host and age of the lock, (b) Kestic invokes `restic unlock` without `--remove-all`, and (c) cancelling changes nothing · Test: Integration (invocation log) + GUI-Smoke
+- **AC-M6-48-3** (FR-19, NFR-08, #107, B14) – *Given* a lock of another host that is not stale, *when* the destination detail view is shown, *then* (a) "Release Lock…" («Sperre aufheben…») is disabled with a visible reason, and (b) no Kestic invocation contains `--remove-all` · Test: GUI-Smoke + Unit (search test)
+- **AC-M6-48-4** (FR-19, #107, B14) – *Given* the texts, *when* searched, *then* (a) the action is called "Release Lock…" / «Sperre aufheben…» everywhere · Test: Unit (search test over `msgid`/`msgstr`)
