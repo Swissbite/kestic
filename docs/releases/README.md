@@ -1,6 +1,6 @@
 # Releases
 
-Kestic's version numbers come only from Git tags `v<major>.<minor>.<patch>[-<pre-release>]`. No commit changes a version: `Cargo.toml` stays at `0.0.0`, and a build takes its version from the nearest tag (details in [architecture.md §Release](../spec/architecture.md#release), German). Tags are created by [`.github/workflows/release.yml`](../../.github/workflows/release.yml) only.
+Kestic's version numbers come only from Git tags `v<major>.<minor>.<patch>[-<pre-release>]`. No commit changes a version: `Cargo.toml` stays at `0.0.0`, and a build takes its version from the nearest tag (details in [architecture.md §Release](../spec/architecture.md#release)). Tags are created by [`.github/workflows/release.yml`](../../.github/workflows/release.yml) only.
 
 | Tag pattern | Debian version | GitHub release | When |
 | --- | --- | --- | --- |

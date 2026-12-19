@@ -162,6 +162,39 @@ test("status releases have non-empty en, de, and de-ch parity and resolve matchi
   assert.deepEqual(deTags, enTags);
   assert.deepEqual(deChTags, enTags);
 
+  const v092Url = "https://github.com/Swissbite/kestic/releases/tag/v0.9.2";
+  const en092 = resolveStatusRelease(
+    getShowcaseTexts("en").status,
+    { tag: "v0.9.2", url: v092Url },
+    releasesUrl,
+  );
+  assert.equal(en092.tag, "v0.9.2");
+  assert.equal(en092.title, "Release v0.9.2");
+  assert.equal(en092.summary, EN_SHOWCASE.status.releases["v0.9.2"]?.summary);
+  assert.equal(en092.releaseHighlightsLabel, "v0.9.2 release highlights");
+  assert.equal(en092.releaseHighlightsUrl, v092Url);
+  assert.equal(en092.plannedAfterLabel, "Planned after v0.9.2 (German)");
+  assert.equal(
+    en092.milestoneHistorySummary,
+    "Milestone history (M0–M7, v0.7.1, v0.8.0, v0.9.0, v0.9.1, v0.9.2)",
+  );
+  assert.ok(en092.milestones.some((m) => m.id === "v0.9.2"));
+
+  const de092 = resolveStatusRelease(
+    getShowcaseTexts("de").status,
+    { tag: "v0.9.2", url: v092Url },
+    releasesUrl,
+  );
+  assert.equal(de092.summary, DE_SHOWCASE.status.releases["v0.9.2"]?.summary);
+  assert.equal(de092.releaseHighlightsLabel, "Highlights von v0.9.2 (Englisch)");
+
+  const deCh092 = resolveStatusRelease(
+    getShowcaseTexts("de-ch").status,
+    { tag: "v0.9.2", url: v092Url },
+    releasesUrl,
+  );
+  assert.equal(deCh092.summary, getShowcaseTexts("de-ch").status.releases["v0.9.2"]?.summary);
+
   const v091Url = "https://github.com/Swissbite/kestic/releases/tag/v0.9.1";
   const en091 = resolveStatusRelease(
     getShowcaseTexts("en").status,
@@ -174,6 +207,7 @@ test("status releases have non-empty en, de, and de-ch parity and resolve matchi
   assert.equal(en091.releaseHighlightsLabel, "v0.9.1 release highlights");
   assert.equal(en091.releaseHighlightsUrl, v091Url);
   assert.equal(en091.plannedAfterLabel, "Planned after v0.9.1 (German)");
+  assert.ok(!en091.milestones.some((m) => m.id === "v0.9.2"));
 
   const v090Url = "https://github.com/Swissbite/kestic/releases/tag/v0.9.0";
   const en090 = resolveStatusRelease(
@@ -212,7 +246,7 @@ test("status releases have non-empty en, de, and de-ch parity and resolve matchi
   assert.equal(deCh090.releaseHighlightsUrl, v090Url);
   assert.equal(deCh090.plannedAfterLabel, "Geplant nach v0.9.0 (Deutsch)");
 
-  // Older published release.tag must omit unreleased v0.9.1 from milestone history.
+  // Older published release.tag must omit unreleased v0.9.1/v0.9.2 from milestone history.
   assert.equal(
     en090.milestoneHistorySummary,
     "Milestone history (M0–M7, v0.7.1, v0.8.0, v0.9.0)",
@@ -225,7 +259,7 @@ test("status releases have non-empty en, de, and de-ch parity and resolve matchi
     deCh090.milestoneHistorySummary,
     "Meilenstein-Verlauf (M0–M7, v0.7.1, v0.8.0, v0.9.0)",
   );
-  assert.ok(!en090.milestones.some((m) => m.id === "v0.9.1"));
+  assert.ok(!en090.milestones.some((m) => m.id === "v0.9.1" || m.id === "v0.9.2"));
   assert.ok(en090.milestones.some((m) => m.id === "v0.9.0"));
 
   // Synthetic Swiss German transformation on status.releases converts ß, „…“, and spaced %.
@@ -250,18 +284,18 @@ test("resolveStatusRelease falls back cleanly for null, unknown, older, and empt
   const enStatus = getShowcaseTexts("en").status;
   const deStatus = getShowcaseTexts("de").status;
   const newestTag = selectNewestReleaseTag(enStatus.releases);
-  assert.equal(newestTag, "v0.9.1");
+  assert.equal(newestTag, "v0.9.2");
 
   const localFallback = resolveStatusRelease(enStatus, null, releasesUrl);
-  assert.equal(localFallback.tag, "v0.9.1");
-  assert.equal(localFallback.title, "Release v0.9.1");
-  assert.equal(localFallback.summary, enStatus.releases["v0.9.1"]?.summary);
+  assert.equal(localFallback.tag, "v0.9.2");
+  assert.equal(localFallback.title, "Release v0.9.2");
+  assert.equal(localFallback.summary, enStatus.releases["v0.9.2"]?.summary);
   assert.equal(localFallback.releaseHighlightsLabel, enStatus.fallback.releaseHighlights);
   assert.equal(localFallback.releaseHighlightsUrl, releasesUrl);
-  assert.equal(localFallback.plannedAfterLabel, "Planned after v0.9.1 (German)");
+  assert.equal(localFallback.plannedAfterLabel, "Planned after v0.9.2 (German)");
   assert.equal(
     localFallback.milestoneHistorySummary,
-    "Milestone history (M0–M7, v0.7.1, v0.8.0, v0.9.0, v0.9.1)",
+    "Milestone history (M0–M7, v0.7.1, v0.8.0, v0.9.0, v0.9.1, v0.9.2)",
   );
 
   // Newer unknown release.tag falls back to newest known entry <= release.tag and caps milestones to it.
@@ -270,32 +304,32 @@ test("resolveStatusRelease falls back cleanly for null, unknown, older, and empt
       ...enStatus,
       milestones: [
         ...enStatus.milestones,
-        { id: "v0.9.2", name: "Next", scope: "Patch", state: "done" },
+        { id: "v0.9.3", name: "Next", scope: "Patch", state: "done" },
       ],
     },
-    { tag: "v0.9.2", url: "https://github.com/Swissbite/kestic/releases/tag/v0.9.2" },
+    { tag: "v0.9.3", url: "https://github.com/Swissbite/kestic/releases/tag/v0.9.3" },
     releasesUrl,
   );
-  assert.equal(newerUnknownFallback.tag, "v0.9.1");
-  assert.equal(newerUnknownFallback.title, "Release v0.9.1");
-  assert.equal(newerUnknownFallback.summary, enStatus.releases["v0.9.1"]?.summary);
+  assert.equal(newerUnknownFallback.tag, "v0.9.2");
+  assert.equal(newerUnknownFallback.title, "Release v0.9.2");
+  assert.equal(newerUnknownFallback.summary, enStatus.releases["v0.9.2"]?.summary);
   assert.equal(newerUnknownFallback.releaseHighlightsLabel, enStatus.fallback.releaseHighlights);
   assert.equal(newerUnknownFallback.releaseHighlightsUrl, releasesUrl);
   assert.equal(newerUnknownFallback.plannedAfterLabel, enStatus.fallback.plannedAfter);
-  assert.ok(!newerUnknownFallback.milestones.some((m) => m.id === "v0.9.2"));
+  assert.ok(!newerUnknownFallback.milestones.some((m) => m.id === "v0.9.3"));
   assert.equal(
     newerUnknownFallback.milestoneHistorySummary,
-    "Milestone history (M0–M7, v0.7.1, v0.8.0, v0.9.0, v0.9.1)",
+    "Milestone history (M0–M7, v0.7.1, v0.8.0, v0.9.0, v0.9.1, v0.9.2)",
   );
 
-  // Older unknown release.tag (e.g. v0.8.0) must not leak v0.9.0/v0.9.1 or non-semver pre-release milestones.
+  // Older unknown release.tag (e.g. v0.8.0) must not leak v0.9.0/v0.9.1/v0.9.2 or non-semver pre-release milestones.
   const v080Url = "https://github.com/Swissbite/kestic/releases/tag/v0.8.0";
   const olderUnknown = resolveStatusRelease(
     {
       ...enStatus,
       milestones: [
         ...enStatus.milestones,
-        { id: "v0.9.2-rc.1", name: "RC", scope: "Pre", state: "done" },
+        { id: "v0.9.3-rc.1", name: "RC", scope: "Pre", state: "done" },
       ],
     },
     { tag: "v0.8.0", url: v080Url },
@@ -306,7 +340,11 @@ test("resolveStatusRelease falls back cleanly for null, unknown, older, and empt
   assert.equal(olderUnknown.summary, enStatus.fallback.summary);
   assert.equal(olderUnknown.releaseHighlightsLabel, "v0.8.0 release highlights");
   assert.equal(olderUnknown.releaseHighlightsUrl, v080Url);
-  assert.ok(!olderUnknown.milestones.some((m) => m.id === "v0.9.0" || m.id === "v0.9.1" || m.id === "v0.9.2-rc.1"));
+  assert.ok(
+    !olderUnknown.milestones.some(
+      (m) => m.id === "v0.9.0" || m.id === "v0.9.1" || m.id === "v0.9.2" || m.id === "v0.9.3-rc.1",
+    ),
+  );
 
   // Non-semver keys in status.releases and non-semver maxTag / release.tag fail closed.
   assert.equal(
@@ -351,14 +389,18 @@ test("resolveStatusRelease falls back cleanly for null, unknown, older, and empt
       releases: {},
       milestones: [
         ...enStatus.milestones,
-        { id: "v0.9.2", name: "Next", scope: "Patch", state: "done" },
-        { id: "v0.9.2-rc.1", name: "RC", scope: "Pre", state: "done" },
+        { id: "v0.9.3", name: "Next", scope: "Patch", state: "done" },
+        { id: "v0.9.3-rc.1", name: "RC", scope: "Pre", state: "done" },
       ],
     },
     null,
     releasesUrl,
   );
-  assert.ok(!emptyWithUnreleased.milestones.some((m) => m.id === "v0.9.2" || m.id === "v0.9.2-rc.1"));
+  assert.ok(
+    !emptyWithUnreleased.milestones.some(
+      (m) => m.id === "v0.9.2" || m.id === "v0.9.3" || m.id === "v0.9.3-rc.1",
+    ),
+  );
 
   // Empty or all-filtered-out milestones yield empty list and empty summary string.
   const emptyMilestones = resolveStatusRelease(
