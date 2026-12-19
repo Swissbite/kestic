@@ -6,7 +6,7 @@ import { transformSwissGermanStrings, type SiteLocale } from "./de-ch.ts";
 import { DE_SHOWCASE } from "./de.ts";
 import { EN_SHOWCASE } from "./en.ts";
 import { parseTemplate } from "./template.ts";
-import type { ShowcaseTexts } from "./types.ts";
+import type { LocalizedMilestone, ShowcaseTexts } from "./types.ts";
 
 // Genuine Swiss German overrides that differ beyond mechanical `ß -> ss`, `„…“` -> `«…»`, `%1%`.
 const DE_CH_OVERRIDES: Partial<ShowcaseTexts> = {
@@ -45,11 +45,13 @@ export interface ResolvedStatusRelease {
   readonly releaseHighlightsLabel: string;
   readonly releaseHighlightsUrl: string;
   readonly plannedAfterLabel: string;
+  readonly milestoneHistorySummary: string;
+  readonly milestones: readonly LocalizedMilestone[];
 }
 
-function formatTagTemplate(template: string, tag: string): string {
-  return parseTemplate(template, ["tag"])
-    .map((part) => (part.kind === "text" ? part.value : tag))
+function formatSinglePlaceholder(template: string, key: string, value: string): string {
+  return parseTemplate(template, [key])
+    .map((part) => (part.kind === "text" ? part.value : value))
     .join("");
 }
 
@@ -76,8 +78,11 @@ function compareSemverTagsDesc(a: string, b: string): number {
 
 export function selectNewestReleaseTag(
   releases: ShowcaseTexts["status"]["releases"],
+  maxTag?: string,
 ): string | null {
-  const tags = Object.keys(releases);
+  const tags = Object.keys(releases).filter(
+    (tag) => maxTag === undefined || compareSemverTagsDesc(tag, maxTag) >= 0,
+  );
   if (tags.length === 0) {
     return null;
   }
@@ -85,43 +90,122 @@ export function selectNewestReleaseTag(
   return tags[0] ?? null;
 }
 
+function filterMilestonesForTag(
+  milestones: readonly LocalizedMilestone[],
+  activeTag: string | null,
+): readonly LocalizedMilestone[] {
+  if (activeTag === null) {
+    return milestones;
+  }
+  return milestones.filter((m) => {
+    if (parseSemverTag(m.id) === null) {
+      return true;
+    }
+    return compareSemverTagsDesc(m.id, activeTag) >= 0;
+  });
+}
+
+function formatMilestoneIds(milestones: readonly LocalizedMilestone[]): string {
+  const parts: string[] = [];
+  let i = 0;
+  while (i < milestones.length) {
+    const id = milestones[i]!.id;
+    const mMatch = /^M([0-9]+)$/.exec(id);
+    if (mMatch !== null) {
+      let end = i;
+      let num = Number(mMatch[1]);
+      while (end + 1 < milestones.length) {
+        const nextMatch = /^M([0-9]+)$/.exec(milestones[end + 1]!.id);
+        if (nextMatch !== null && Number(nextMatch[1]) === num + 1) {
+          end += 1;
+          num += 1;
+        } else {
+          break;
+        }
+      }
+      if (end > i) {
+        parts.push(`${milestones[i]!.id}–${milestones[end]!.id}`);
+        i = end + 1;
+        continue;
+      }
+    }
+    parts.push(id);
+    i += 1;
+  }
+  return parts.join(", ");
+}
+
 export function resolveStatusRelease(
   status: ShowcaseTexts["status"],
   release: Pick<Release, "tag" | "url"> | null,
   releasesUrl: string,
 ): ResolvedStatusRelease {
+  // Validate templates upfront regardless of whether `releases` has entries.
+  parseTemplate(status.title, ["tag"]);
+  parseTemplate(status.releaseHighlights, ["tag"]);
+  parseTemplate(status.plannedAfter, ["tag"]);
+  parseTemplate(status.milestoneHistorySummary, ["ids"]);
+
+  const newestForRelease =
+    release !== null ? selectNewestReleaseTag(status.releases, release.tag) : selectNewestReleaseTag(status.releases);
+  const milestoneCapTag = release !== null ? release.tag : newestForRelease;
+  const filteredMilestones = filterMilestonesForTag(status.milestones, milestoneCapTag);
+  const milestoneHistorySummary = formatSinglePlaceholder(
+    status.milestoneHistorySummary,
+    "ids",
+    formatMilestoneIds(filteredMilestones),
+  );
+
   if (release !== null && Object.hasOwn(status.releases, release.tag)) {
     const entry = status.releases[release.tag]!;
     return {
       tag: release.tag,
-      title: formatTagTemplate(status.title, release.tag),
+      title: formatSinglePlaceholder(status.title, "tag", release.tag),
       summary: entry.summary,
-      releaseHighlightsLabel: formatTagTemplate(status.releaseHighlights, release.tag),
+      releaseHighlightsLabel: formatSinglePlaceholder(status.releaseHighlights, "tag", release.tag),
       releaseHighlightsUrl: release.url,
-      plannedAfterLabel: formatTagTemplate(status.plannedAfter, release.tag),
+      plannedAfterLabel: formatSinglePlaceholder(status.plannedAfter, "tag", release.tag),
+      milestoneHistorySummary,
+      milestones: filteredMilestones,
     };
   }
 
-  const newestTag = selectNewestReleaseTag(status.releases);
-  if (newestTag !== null) {
-    const entry = status.releases[newestTag]!;
+  if (newestForRelease !== null) {
+    const entry = status.releases[newestForRelease]!;
     return {
-      tag: newestTag,
-      title: formatTagTemplate(status.title, newestTag),
+      tag: newestForRelease,
+      title: formatSinglePlaceholder(status.title, "tag", newestForRelease),
       summary: entry.summary,
-      releaseHighlightsLabel: formatTagTemplate(status.releaseHighlights, newestTag),
+      releaseHighlightsLabel: status.fallback.releaseHighlights,
       releaseHighlightsUrl: releasesUrl,
-      plannedAfterLabel: formatTagTemplate(status.plannedAfter, newestTag),
+      plannedAfterLabel: formatSinglePlaceholder(status.plannedAfter, "tag", newestForRelease),
+      milestoneHistorySummary,
+      milestones: filteredMilestones,
+    };
+  }
+
+  if (release !== null) {
+    return {
+      tag: release.tag,
+      title: formatSinglePlaceholder(status.title, "tag", release.tag),
+      summary: status.fallback.summary,
+      releaseHighlightsLabel: formatSinglePlaceholder(status.releaseHighlights, "tag", release.tag),
+      releaseHighlightsUrl: release.url,
+      plannedAfterLabel: formatSinglePlaceholder(status.plannedAfter, "tag", release.tag),
+      milestoneHistorySummary,
+      milestones: filteredMilestones,
     };
   }
 
   return {
     tag: null,
-    title: status.title.replace(/\s*\{tag\}/g, "").trim() || "Releases",
-    summary: "",
-    releaseHighlightsLabel: status.releaseHighlights.replace(/\{tag\}\s*/g, "").trim() || "Releases",
+    title: status.fallback.title,
+    summary: status.fallback.summary,
+    releaseHighlightsLabel: status.fallback.releaseHighlights,
     releaseHighlightsUrl: releasesUrl,
-    plannedAfterLabel: status.plannedAfter.replace(/\s*\{tag\}/g, "").trim(),
+    plannedAfterLabel: status.fallback.plannedAfter,
+    milestoneHistorySummary,
+    milestones: filteredMilestones,
   };
 }
 

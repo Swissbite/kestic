@@ -30,10 +30,10 @@ const resolved = resolveStatusRelease(t.status, release, releasesUrl);
     <ExternalLink href={afterMvpUrl} newTabLabel={t.externalLinkSuffix}>{resolved.plannedAfterLabel}</ExternalLink>
   </div>
   <details class="milestones">
-    <summary class="mono">{t.status.milestoneHistorySummary}</summary>
+    <summary class="mono">{resolved.milestoneHistorySummary}</summary>
     <ol>
       {
-        t.status.milestones.map((m) => (
+        resolved.milestones.map((m) => (
           <li>
             <span class="id">{m.id}</span>
             <span class="what">
