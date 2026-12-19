@@ -308,13 +308,27 @@ export const EN_SHOWCASE: ShowcaseTexts = {
       "Installing the .deb optionally configures the official signed APT repository ({aptUrl}, key {keyring}) via debconf so apt and KDE Discover deliver future updates and full AppStream metadata automatically.",
   },
   status: {
-    title: "Release v0.9.1",
-    summary:
-      "Eight milestones (M0–M7), v0.7.1, v0.8.0, v0.9.0, and v0.9.1 (UI polish & small fixes) are complete — refining page transitions, loading states, narrow-window command cards, website translation structure, and path-scoped CI checks.",
-    releaseHighlights: "v0.9.1 release highlights",
+    title: "Release {tag}",
+    releaseHighlights: "{tag} release highlights",
     onlineHandbook: "Online handbook",
-    plannedAfter: "Planned after v0.9.1 (German)",
-    milestoneHistorySummary: "Milestone history (M0–M7, v0.7.1, v0.8.0, v0.9.0, v0.9.1)",
+    plannedAfter: "Planned after {tag} (German)",
+    milestoneHistorySummary: "Milestone history ({ids})",
+    fallback: {
+      title: "Releases",
+      summary: "See all published Kestic releases on GitHub.",
+      releaseHighlights: "All releases on GitHub",
+      plannedAfter: "Planned features (German)",
+    },
+    releases: {
+      "v0.9.0": {
+        summary:
+          "Eight milestones (M0–M7), v0.7.1, v0.8.0, and v0.9.0 (Languages & German handbook) are complete — adding a full German desktop translation with automatic Swiss and Liechtenstein variants, German online and offline handbooks and manual page, a multilingual website, locale-aware numbers, and narrow-layout polish.",
+      },
+      "v0.9.1": {
+        summary:
+          "Eight milestones (M0–M7), v0.7.1, v0.8.0, v0.9.0, and v0.9.1 (UI polish & small fixes) are complete — refining page transitions, loading states, narrow-window command cards, website translation structure, and path-scoped CI checks.",
+      },
+    },
     milestones: [
       {
         id: "M0",
