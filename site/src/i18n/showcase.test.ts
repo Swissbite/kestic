@@ -11,6 +11,8 @@ import {
   getShowcaseTexts,
   localeDocsHref,
   localeHomeHref,
+  resolveStatusRelease,
+  selectNewestReleaseTag,
 } from "./showcase.ts";
 import { extractTemplateTokens, parseTemplate } from "./template.ts";
 
@@ -59,6 +61,9 @@ test("en, de, and de-ch showcase dictionaries have identical placeholder tokens 
     "install.fallbackLead": ["releases"],
     "install.discoverNote": ["deb"],
     "install.aptBody": ["aptUrl", "keyring"],
+    "status.title": ["tag"],
+    "status.releaseHighlights": ["tag"],
+    "status.plannedAfter": ["tag"],
     "footer.disclaimer": ["restic"],
   };
 
@@ -142,4 +147,91 @@ test("AC-M9-217-4 (a): localeHomeHref and localeDocsHref resolve localized showc
   assert.equal(localeHomeHref("/", "en"), "/");
   assert.equal(localeHomeHref("/", "de-ch"), "/de-ch/");
   assert.equal(localeDocsHref("/", "de"), "/de/docs/");
+});
+
+test("status releases have non-empty en, de, and de-ch parity and resolve matching release.tag", () => {
+  const releasesUrl = "https://github.com/Swissbite/kestic/releases";
+  const enTags = Object.keys(EN_SHOWCASE.status.releases);
+  const deTags = Object.keys(DE_SHOWCASE.status.releases);
+  const deChTags = Object.keys(getShowcaseTexts("de-ch").status.releases);
+  assert.ok(enTags.length > 0);
+  assert.deepEqual(deTags, enTags);
+  assert.deepEqual(deChTags, enTags);
+
+  const v090Url = "https://github.com/Swissbite/kestic/releases/tag/v0.9.0";
+  const en090 = resolveStatusRelease(
+    getShowcaseTexts("en").status,
+    { tag: "v0.9.0", url: v090Url },
+    releasesUrl,
+  );
+  assert.equal(en090.tag, "v0.9.0");
+  assert.equal(en090.title, "Release v0.9.0");
+  assert.equal(en090.summary, EN_SHOWCASE.status.releases["v0.9.0"]?.summary);
+  assert.equal(en090.releaseHighlightsLabel, "v0.9.0 release highlights");
+  assert.equal(en090.releaseHighlightsUrl, v090Url);
+  assert.equal(en090.plannedAfterLabel, "Planned after v0.9.0 (German)");
+
+  const de090 = resolveStatusRelease(
+    getShowcaseTexts("de").status,
+    { tag: "v0.9.0", url: v090Url },
+    releasesUrl,
+  );
+  assert.equal(de090.tag, "v0.9.0");
+  assert.equal(de090.title, "Release v0.9.0");
+  assert.equal(de090.summary, DE_SHOWCASE.status.releases["v0.9.0"]?.summary);
+  assert.equal(de090.releaseHighlightsLabel, "Highlights von v0.9.0 (Englisch)");
+  assert.equal(de090.releaseHighlightsUrl, v090Url);
+  assert.equal(de090.plannedAfterLabel, "Geplant nach v0.9.0 (Deutsch)");
+
+  const deCh090 = resolveStatusRelease(
+    getShowcaseTexts("de-ch").status,
+    { tag: "v0.9.0", url: v090Url },
+    releasesUrl,
+  );
+  assert.equal(deCh090.tag, "v0.9.0");
+  assert.equal(deCh090.summary, getShowcaseTexts("de-ch").status.releases["v0.9.0"]?.summary);
+  assert.ok(!deCh090.summary.includes("ß"));
+});
+
+test("resolveStatusRelease falls back to newest entry and GitHub Releases when release is null or unknown", () => {
+  const releasesUrl = "https://github.com/Swissbite/kestic/releases";
+  const enStatus = getShowcaseTexts("en").status;
+  const newestTag = selectNewestReleaseTag(enStatus.releases);
+  assert.equal(newestTag, "v0.9.1");
+
+  const localFallback = resolveStatusRelease(enStatus, null, releasesUrl);
+  assert.equal(localFallback.tag, "v0.9.1");
+  assert.equal(localFallback.title, "Release v0.9.1");
+  assert.equal(localFallback.summary, enStatus.releases["v0.9.1"]?.summary);
+  assert.equal(localFallback.releaseHighlightsLabel, "v0.9.1 release highlights");
+  assert.equal(localFallback.releaseHighlightsUrl, releasesUrl);
+
+  const unknownTagFallback = resolveStatusRelease(
+    enStatus,
+    { tag: "v0.9.99", url: "https://github.com/Swissbite/kestic/releases/tag/v0.9.99" },
+    releasesUrl,
+  );
+  assert.equal(unknownTagFallback.tag, "v0.9.1");
+  assert.equal(unknownTagFallback.title, "Release v0.9.1");
+  assert.equal(unknownTagFallback.summary, enStatus.releases["v0.9.1"]?.summary);
+  assert.equal(unknownTagFallback.releaseHighlightsUrl, releasesUrl);
+
+  // Semver ordering picks v0.10.0 over v0.9.1 regardless of object key order.
+  assert.equal(
+    selectNewestReleaseTag({
+      "v0.10.0": { summary: "ten" },
+      "v0.9.1": { summary: "nine-one" },
+      "v0.9.0": { summary: "nine-zero" },
+    }),
+    "v0.10.0",
+  );
+
+  // Empty releases map falls back cleanly to GitHub Releases.
+  const emptyFallback = resolveStatusRelease(
+    { ...enStatus, releases: {} },
+    null,
+    releasesUrl,
+  );
+  assert.equal(emptyFallback.tag, null);
+  assert.equal(emptyFallback.releaseHighlightsUrl, releasesUrl);
 });

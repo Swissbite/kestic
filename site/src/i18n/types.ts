@@ -52,6 +52,10 @@ export interface LocalizedMilestone {
   readonly state: string;
 }
 
+export interface LocalizedReleaseStatus {
+  readonly summary: string;
+}
+
 export interface ThemeToggleTexts {
   readonly prefix: string;
   readonly auto: string;
@@ -164,11 +168,11 @@ export interface ShowcaseTexts extends SharedChromeTexts {
   };
   readonly status: {
     readonly title: string;
-    readonly summary: string;
     readonly releaseHighlights: string;
     readonly onlineHandbook: string;
     readonly plannedAfter: string;
     readonly milestoneHistorySummary: string;
+    readonly releases: Readonly<Record<string, LocalizedReleaseStatus>>;
     readonly milestones: readonly LocalizedMilestone[];
   };
   readonly footer: {

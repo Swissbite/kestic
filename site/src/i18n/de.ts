@@ -312,13 +312,21 @@ export const DE_SHOWCASE: ShowcaseTexts = {
       "Die Installation des .deb-Pakets richtet auf Wunsch automatisch die offizielle signierte APT-Paketquelle ({aptUrl}, Schlüssel {keyring}) ein, sodass apt und KDE Discover künftige Aktualisierungen und vollständige AppStream-Metadaten automatisch liefern.",
   },
   status: {
-    title: "Release v0.9.1",
-    summary:
-      "Acht Meilensteine (M0–M7), v0.7.1, v0.8.0, v0.9.0 und v0.9.1 (UI-Feinschliff & kleine Korrekturen) sind abgeschlossen – mit flackerfreien Seitenübergängen, sofortiger Lauf-Kopfzeile und Ladezuständen, passender Darstellung der Befehls-Karten bei schmalen Fenstern sowie aufgeräumter Website-Übersetzungsstruktur und pfadbezogenen CI-Prüfungen.",
-    releaseHighlights: "Highlights von v0.9.1 (Englisch)",
+    title: "Release {tag}",
+    releaseHighlights: "Highlights von {tag} (Englisch)",
     onlineHandbook: "Online-Handbuch",
-    plannedAfter: "Geplant nach v0.9.1 (Deutsch)",
+    plannedAfter: "Geplant nach {tag} (Deutsch)",
     milestoneHistorySummary: "Meilenstein-Verlauf (M0–M7, v0.7.1, v0.8.0, v0.9.0, v0.9.1)",
+    releases: {
+      "v0.9.0": {
+        summary:
+          "Acht Meilensteine (M0–M7), v0.7.1, v0.8.0 und v0.9.0 (Sprachen & deutsches Handbuch) sind abgeschlossen – mit vollständiger deutscher Desktop-Übersetzung samt automatischen Varianten für die Schweiz und Liechtenstein, deutschem Online-/Offline-Handbuch und deutscher Manpage, mehrsprachiger Website, lokalisierten Zahlenformaten und Feinschliff für schmale Fenster.",
+      },
+      "v0.9.1": {
+        summary:
+          "Acht Meilensteine (M0–M7), v0.7.1, v0.8.0, v0.9.0 und v0.9.1 (UI-Feinschliff & kleine Korrekturen) sind abgeschlossen – mit flackerfreien Seitenübergängen, sofortiger Lauf-Kopfzeile und Ladezuständen, passender Darstellung der Befehls-Karten bei schmalen Fenstern sowie aufgeräumter Website-Übersetzungsstruktur und pfadbezogenen CI-Prüfungen.",
+      },
+    },
     milestones: [
       {
         id: "M0",
