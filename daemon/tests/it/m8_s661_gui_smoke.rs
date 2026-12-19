@@ -108,6 +108,7 @@ fn m8_s661_cross_tab_no_bleed_through_smoke() {
                     },
                 );
                 let snapshots_hold_str = format!("{}.snapshots", rig.wrapper.hold.display());
+                let ls_hold_str = format!("{}.ls", rig.wrapper.hold.display());
                 let run_detail_hold_str = run_detail_hold.to_string_lossy().into_owned();
                 let loading_shot = kestic_test_support::workspace::workspace_root()
                     .join(format!(
@@ -135,12 +136,14 @@ fn m8_s661_cross_tab_no_bleed_through_smoke() {
                         ("KESTIC_SMOKE_OLDER_RUN_ID", alpha_run_1.as_str()),
                         ("KESTIC_SMOKE_RUN_DETAIL_HOLD", run_detail_hold_str.as_str()),
                         ("KESTIC_SMOKE_SNAPSHOTS_HOLD", snapshots_hold_str.as_str()),
+                        ("KESTIC_SMOKE_LS_HOLD", ls_hold_str.as_str()),
                         ("KESTIC_SMOKE_LOADING_SHOT", loading_shot.as_str()),
                     ],
                 );
 
                 let _ = fs::remove_file(&run_detail_hold);
                 rig.wrapper.release("snapshots");
+                rig.wrapper.release("ls");
                 rig.daemon.stop();
             }
         },

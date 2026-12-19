@@ -296,6 +296,8 @@ QtObject {
         if (rootWindow.narrowMode) {
             if (prevFocus && (!rootListPage || rootWindow.isItemInsidePage(prevFocus, rootListPage.objectName))) {
                 rootWindow.saveFocusForDepth(1, prevFocus);
+            } else if (prevFocus) {
+                rootWindow.saveFocusForDepth(1, null);
             }
             pageStack.currentIndex = 1;
             rootWindow.updatePageStackViewportAndFocusability();
@@ -345,6 +347,8 @@ QtObject {
         if (rootWindow.narrowMode) {
             if (prevFocus && (!rootListPage || rootWindow.isItemInsidePage(prevFocus, rootListPage.objectName))) {
                 rootWindow.saveFocusForDepth(1, prevFocus);
+            } else if (prevFocus) {
+                rootWindow.saveFocusForDepth(1, null);
             }
             pageStack.currentIndex = 1;
             rootWindow.updatePageStackViewportAndFocusability();
@@ -495,6 +499,8 @@ QtObject {
         if (rootWindow.narrowMode) {
             if (prevFocus && (!list || rootWindow.isItemInsidePage(prevFocus, list.objectName))) {
                 rootWindow.saveFocusForDepth(1, prevFocus);
+            } else if (prevFocus) {
+                rootWindow.saveFocusForDepth(1, null);
             }
             pageStack.currentIndex = 1;
             rootWindow.updatePageStackViewportAndFocusability();
@@ -658,6 +664,8 @@ QtObject {
         if (rootWindow.narrowMode) {
             if (prevFocus && (!listPage || rootWindow.isItemInsidePage(prevFocus, listPage.objectName))) {
                 rootWindow.saveFocusForDepth(1, prevFocus);
+            } else if (prevFocus) {
+                rootWindow.saveFocusForDepth(1, null);
             }
             pageStack.currentIndex = 1;
             rootWindow.updatePageStackViewportAndFocusability();
