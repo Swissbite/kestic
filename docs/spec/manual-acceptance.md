@@ -110,7 +110,7 @@ Vorbereitung für alle Punkte: `.deb` installieren (`just deb`, dann `sudo apt i
 
 Quelle: [verhalten/ziele.md](verhalten/ziele.md)
 
-Vorbereitung für alle Punkte: `.deb` aus dem Abschluss-PR installieren (`just deb`, dann `sudo apt install ./target/debian/kestic_*.deb`), Plasma-Sitzung neu starten. Nur Test-Ziele und Test-Repositorys verwenden, nie ein produktives Repository. Das Exit-Kriterium «Ziele Lokal, REST, SFTP, S3 getestet; übrige über generisches Formular» belegen die Integrationstests in `just verify`.
+Vorbereitung für alle Punkte: `.deb` installieren (`just deb`, dann `sudo apt install ./target/debian/kestic_*.deb`), Plasma-Sitzung neu starten. Nur Test-Ziele und Test-Repositorys verwenden, nie ein produktives Repository. Das Exit-Kriterium «Ziele Lokal, REST, SFTP, S3 getestet; übrige über generisches Formular» belegen die Integrationstests in `just verify`.
 
 - [x] **Exit-Kriterium** – Auf TUXEDO ohne System-restic: Kestic lädt restic geprüft herunter und sichert.
   1. Das System-restic für den Test entfernen: `sudo apt remove restic` (danach `which restic` ohne Ausgabe). Ein vorhandenes `~/.local/share/kestic/restic` vorher wegschieben: `mv ~/.local/share/kestic/restic ~/kestic-restic-backup` (falls vorhanden).
