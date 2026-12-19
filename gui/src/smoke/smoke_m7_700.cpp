@@ -160,12 +160,18 @@ int active_log_autofollow_checks(
     tab_bar->setProperty("currentIndex", 1);
 
     QQuickItem* list = lookup(w, "runLogsListView");
-    CHECK(70037, list != nullptr && wait_until([&] {
+    const bool ready = list != nullptr && wait_until([&] {
         return list->property("count").toInt() >= 40
             && timer->property("running").toBool()
             && list->property("atYEnd").toBool()
             && rd->property("logAutoFollow").toBool();
-    }, 5000), "initial active log state not ready");
+    }, 5000);
+    CHECK(70037, ready,
+          qPrintable(QStringLiteral("initial active log state not ready: count=%1 timer=%2 atYEnd=%3 autoFollow=%4")
+                         .arg(list ? list->property("count").toInt() : -1)
+                         .arg(timer->property("running").toBool())
+                         .arg(list ? list->property("atYEnd").toBool() : false)
+                         .arg(rd->property("logAutoFollow").toBool())));
 
     // (a) Wait for periodic 1s refresh while at bottom -> new lines arrive and stay atYEnd.
     const int initial_count = list->property("count").toInt();
@@ -184,8 +190,12 @@ int active_log_autofollow_checks(
     CHECK(70041, wait_until([&] { return !timer->property("running").toBool(); }, 1000),
           "AC-M7-700-2(a): timer must stop on Result tab");
     tab_bar->setProperty("currentIndex", 1);
-    CHECK(70042, wait_until([&] { return timer->property("running").toBool(); }, 1000),
-          "AC-M7-700-2(a): timer must resume on Log tab");
+    CHECK(70042, wait_until([&] {
+        return timer->property("running").toBool()
+            && !rd->property("_updatingLogs").toBool()
+            && list->property("atYEnd").toBool()
+            && rd->property("logAutoFollow").toBool();
+    }, 1000), "AC-M7-700-2(a): timer must resume on Log tab");
 
     // (b) Scroll up away from bottom -> auto-follow pauses; new lines do not jump to bottom.
     QMetaObject::invokeMethod(list, "positionViewAtBeginning");
