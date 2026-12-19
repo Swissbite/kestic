@@ -13,12 +13,16 @@
 #include <QImage>
 #include <QKeyEvent>
 #include <QMetaObject>
+#include <QMetaProperty>
 #include <QMouseEvent>
 #include <QPointer>
 #include <QQmlComponent>
+#include <QQmlContext>
 #include <QQmlEngine>
 #include <QQmlError>
+#include <QQmlExpression>
 #include <QQmlIncubationController>
+#include <QQmlListReference>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QStringList>
@@ -1292,6 +1296,124 @@ void smoke_finish(
         return;
     }
     QCoreApplication::exit(0);
+}
+
+QQuickItem* page_at(QQuickWindow* w, int index) {
+    const QQmlListReference pages(page_stack(w), "items");
+    return index >= 0 && index < pages.count() ? qobject_cast<QQuickItem*>(pages.at(index)) : nullptr;
+}
+
+void settle_pages(QQuickWindow* w) {
+    wait_until([&] {
+        finish_incubation(w);
+        return !pages_moving(w);
+    }, 5000);
+    if (QQuickItem* top = top_page(w)) {
+        wait_settled(w, top);
+    }
+    finish_incubation(w);
+}
+
+void switch_tab(QQuickWindow* w, int tab) {
+    QMetaObject::invokeMethod(w, "switchTab", Q_ARG(QVariant, tab));
+    wait_until([&] { return w->property("activeTab").toInt() == tab; }, 3000);
+    settle_pages(w);
+}
+
+QQuickItem* visible_item(QQuickWindow* w, const char* name) {
+    const QList<QObject*> objects = objects_named(w, name);
+    for (QObject* o : objects) {
+        auto* it = qobject_cast<QQuickItem*>(o);
+        if (it && it->isVisible()) {
+            return it;
+        }
+    }
+    return nullptr;
+}
+
+QList<QQuickWindow*> visible_windows() {
+    QList<QQuickWindow*> out;
+    const auto windows = QGuiApplication::topLevelWindows();
+    for (QWindow* win : windows) {
+        if (auto* quick = qobject_cast<QQuickWindow*>(win); quick && quick->isVisible()) {
+            out << quick;
+        }
+    }
+    return out;
+}
+
+int focused_row_of(QQuickWindow* w, QQuickItem* list) {
+    auto* content = list->property("contentItem").value<QQuickItem*>();
+    for (QQuickItem* it = w->activeFocusItem(); it; it = it->parentItem()) {
+        if (it->parentItem() == content) {
+            return it->property("index").toInt();
+        }
+    }
+    return -1;
+}
+
+int model_row(QQuickWindow* w, const char* model_name, const char* id_role, const QString& id) {
+    QAbstractItemModel* model = model_named(w, model_name);
+    for (int row = 0; model && row < model->rowCount(); ++row) {
+        if (role_value(model, row, id_role).toString() == id) {
+            return row;
+        }
+    }
+    return -1;
+}
+
+QVariant eval_qml(QObject* obj, const QString& expr) {
+    QQmlExpression e(qmlContext(obj), obj, expr);
+    return e.evaluate();
+}
+
+qreal large_spacing(QQuickWindow* w) {
+    return eval_qml(w, QStringLiteral("Kirigami.Units.largeSpacing")).toReal();
+}
+
+QQuickWindow* open_settings(QQuickWindow* w, const char* wait_item) {
+    QMetaObject::invokeMethod(w, "openSettingsWindow");
+    auto* sw = w->findChild<QQuickWindow*>(QStringLiteral("settingsWindow"));
+    if (!sw || !wait_until([&] { return sw->isVisible(); }, 3000)) {
+        return nullptr;
+    }
+    finish_incubation(sw);
+    if (wait_item) {
+        wait_until([&] {
+            QQuickItem* item = lookup(sw, wait_item);
+            return item && item->height() > 0.0;
+        }, 2000);
+    }
+    return sw;
+}
+
+bool wizard_closed(QQuickWindow* w) {
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    return !w->property("inWizardLayer").toBool() && lookup(w, "addDestinationWizard") == nullptr;
+}
+
+QStringList secret_holders(QQuickWindow* w, const QString& secret) {
+    QList<QObject*> objects = w->findChildren<QObject*>();
+    QList<QQuickItem*> items = { w->contentItem() };
+    while (!items.isEmpty()) {
+        QQuickItem* item = items.takeLast();
+        objects.append(item);
+        const auto children = item->childItems();
+        items.append(children);
+    }
+    QStringList found;
+    for (QObject* o : std::as_const(objects)) {
+        const QMetaObject* meta = o->metaObject();
+        for (int i = 0; i < meta->propertyCount(); ++i) {
+            const QMetaProperty prop = meta->property(i);
+            const QVariant value = prop.read(o);
+            if (value.typeId() == QMetaType::QString && value.toString().contains(secret)) {
+                found.append(QStringLiteral("%1.%2").arg(o->objectName(), QLatin1String(prop.name())));
+            }
+        }
+    }
+    found.removeDuplicates();
+    return found;
 }
 
 } // namespace kestic::smoke

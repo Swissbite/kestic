@@ -21,35 +21,6 @@ namespace {
 
 using a11y::settle;
 
-QStringList secret_holders(QQuickWindow* w, const QString& secret) {
-    QList<QObject*> objects = w->findChildren<QObject*>();
-    QList<QQuickItem*> items = { w->contentItem() };
-    while (!items.isEmpty()) {
-        QQuickItem* item = items.takeLast();
-        objects.append(item);
-        const auto children = item->childItems();
-        items.append(children);
-    }
-    QStringList found;
-    for (QObject* o : std::as_const(objects)) {
-        const QMetaObject* meta = o->metaObject();
-        for (int i = 0; i < meta->propertyCount(); ++i) {
-            const QMetaProperty prop = meta->property(i);
-            const QVariant value = prop.read(o);
-            if (value.typeId() == QMetaType::QString && value.toString().contains(secret)) {
-                found.append(QStringLiteral("%1.%2").arg(o->objectName(), QLatin1String(prop.name())));
-            }
-        }
-    }
-    found.removeDuplicates();
-    return found;
-}
-
-QQuickItem* dialog_button(QObject* dialog, const char* texts) {
-    auto* footer = dialog->property("footer").value<QQuickItem*>();
-    return footer ? visible_button(footer, texts) : nullptr;
-}
-
 int open_dest_detail(QQuickWindow* w, const QString& dest_id, int code_row) {
     QMetaObject::invokeMethod(w, "openDestinationDetailById", Q_ARG(QVariant, dest_id));
     QQuickItem* row = nullptr;

@@ -39,19 +39,6 @@ namespace {
 
 using a11y::settle;
 
-QVariant eval(QObject* obj, const QString& expr) {
-    QQmlExpression e(qmlContext(obj), obj, expr);
-    return e.evaluate();
-}
-
-QRectF scene_rect(QQuickItem* item) {
-    return item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
-}
-
-qreal large_spacing(QQuickWindow* w) {
-    return eval(w, QStringLiteral("Kirigami.Units.largeSpacing")).toReal();
-}
-
 bool german(const QString& lang) {
     return lang == QLatin1String("de");
 }
@@ -148,7 +135,7 @@ int empty_snapshots_checks(QQuickWindow* w, const QString&, const QString& out_p
     CHECK(15112, placeholder != nullptr, "(c) the empty snapshot list shows no placeholder");
     QQuickItem* button = placeholder_button(placeholder);
     CHECK(15113, button != nullptr, "(c) the placeholder of the snapshot list has no button");
-    CHECK_EQ(15114, button->property("text").toString(), eval(w, QStringLiteral("Texts.label('back_up_now')")).toString(),
+    CHECK_EQ(15114, button->property("text").toString(), eval_qml(w, QStringLiteral("Texts.label('back_up_now')")).toString(),
              "(c) the button of the empty snapshot list");
     CHECK(15115, button->isEnabled(), "(c) «Back Up Now» is locked");
     CHECK_RC(shot(w, out_path, 15116));
@@ -184,7 +171,7 @@ int empty_filter_checks(QQuickWindow* w, const QString& lang, const QString& out
     CHECK(15162, chip != nullptr, "the chip «Issues» of «History» is missing");
     // All three filters at once: a backup, «Issues» and a search without hits.
     // Evaluated in the scope of the combo box, where the ids of «History» resolve.
-    CHECK(15163, eval(combo, QStringLiteral("(function() { currentIndex = 1;"
+    CHECK(15163, eval_qml(combo, QStringLiteral("(function() { currentIndex = 1;"
                                             " page.selectedBackupId = model[1].backupId;"
                                             " issuesChip.checked = true; page.applyFilter(); return true; })()"))
                      .toBool(),
@@ -230,7 +217,7 @@ int emblem_checks(QQuickWindow* w, const QString& out_path) {
     }, 3000), "(b) the tab «Backups» shows no emblem");
     settle(w);
     CHECK(15138, emblem->isVisible(), "(b) the emblem of the tab «Backups» went away");
-    auto* icon = eval(emblem, QStringLiteral("tabIcon")).value<QQuickItem*>();
+    auto* icon = eval_qml(emblem, QStringLiteral("tabIcon")).value<QQuickItem*>();
     CHECK2(15132, icon != nullptr, icon->isVisible() && icon->width() > 0, "(b) the tab of the emblem has no icon");
     const QRectF e = scene_rect(emblem);
     const QRectF i = scene_rect(icon);
@@ -309,14 +296,14 @@ int margin_checks(QQuickWindow* w, const QString& lang, const QString& out_path)
 int icon_names_checks(QQuickWindow* w, const QString& out_path) {
     const QStringList names = qEnvironmentVariable("KESTIC_SMOKE_ICON_NAMES").split(QLatin1Char(','), Qt::SkipEmptyParts);
     CHECK(15180, names.size() >= 50, qPrintable(QStringLiteral("only %1 icon names to look up").arg(names.size())));
-    QObject* sheet = eval(w->contentItem(),
+    QObject* sheet = eval_qml(w->contentItem(),
         QStringLiteral("Qt.createQmlObject('import QtQuick; Rectangle { z: 1000; color: \"white\"; anchors.fill: parent }', this)"))
         .value<QObject*>();
     CHECK(15183, sheet != nullptr, "the sheet for the icons could not be created");
     QList<QQuickItem*> icons;
     for (const QString& name : names) {
         const int i = static_cast<int>(icons.size());
-        icons << eval(sheet, QStringLiteral("Qt.createQmlObject('import org.kde.kirigami as K; K.Icon { x: %2; y: %3; width: 16;"
+        icons << eval_qml(sheet, QStringLiteral("Qt.createQmlObject('import org.kde.kirigami as K; K.Icon { x: %2; y: %3; width: 16;"
                                             " height: 16; source: \"%1\" }', this)")
                                  .arg(name).arg(10 + (i % 20) * 24).arg(100 + (i / 20) * 24))
                      .value<QQuickItem*>();

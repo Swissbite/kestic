@@ -172,24 +172,6 @@ QStringList names_shown_twice(QQuickWindow* window, const QString& where) {
     return found;
 }
 
-QObject* page_stack(QQuickWindow* w) {
-    return w->property("pageStack").value<QObject*>();
-}
-
-int stack_depth(QQuickWindow* w) {
-    QObject* stack = page_stack(w);
-    return stack ? stack->property("depth").toInt() : -1;
-}
-
-QQuickItem* page_at(QQuickWindow* w, int index) {
-    const QQmlListReference pages(page_stack(w), "items");
-    return index >= 0 && index < pages.count() ? qobject_cast<QQuickItem*>(pages.at(index)) : nullptr;
-}
-
-QQuickItem* top_page(QQuickWindow* w) {
-    return page_at(w, stack_depth(w) - 1);
-}
-
 // Whether no QML object of `w` is still being created asynchronously.
 bool incubated(QQuickWindow* w) {
     QQmlEngine* engine = qmlEngine(w);
@@ -205,12 +187,6 @@ void settle(QQuickWindow* w) {
         wait_settled(w, top);
     }
     wait_until([&] { return incubated(w); }, 5000);
-}
-
-void switch_tab(QQuickWindow* w, int tab) {
-    QMetaObject::invokeMethod(w, "switchTab", Q_ARG(QVariant, tab));
-    wait_until([&] { return w->property("activeTab").toInt() == tab; }, 3000);
-    settle(w);
 }
 
 void call(QQuickWindow* w, const char* fn, const QVariantList& args) {
@@ -304,18 +280,6 @@ int report(int code, const char* what, const QStringList& found) {
     return 0;
 }
 
-// The visible top-level windows of the application (the main window, the settings, «About»).
-QList<QQuickWindow*> shown_windows() {
-    QList<QQuickWindow*> out;
-    const auto windows = QGuiApplication::topLevelWindows();
-    for (QWindow* win : windows) {
-        if (auto* quick = qobject_cast<QQuickWindow*>(win); quick && quick->isVisible()) {
-            out << quick;
-        }
-    }
-    return out;
-}
-
 // One screen of a scene: its label and how to get there from the screen before.
 struct Screen {
     QString label;
@@ -371,20 +335,20 @@ QList<Screen> all_screens(QQuickWindow* w, const QString& home, const QString& n
                  } };
     s << Screen { QStringLiteral("settings"), [w] {
                      call(w, "openSettingsWindow");
-                     wait_until([] { return shown_windows().size() > 1; }, 5000);
+                     wait_until([] { return visible_windows().size() > 1; }, 5000);
                  } };
     s << Screen { QStringLiteral("about"), [w] {
-                     const auto windows = shown_windows();
+                     const auto windows = visible_windows();
                      for (QQuickWindow* win : windows) {
                          if (win != w) {
                              win->close();
                          }
                      }
                      call(w, "openAboutPage");
-                     wait_until([] { return shown_windows().size() > 1; }, 5000);
+                     wait_until([] { return visible_windows().size() > 1; }, 5000);
                  } };
     s << Screen { QStringLiteral("new backup"), [w] {
-                     const auto windows = shown_windows();
+                     const auto windows = visible_windows();
                      for (QQuickWindow* win : windows) {
                          if (win != w) {
                              win->close();
@@ -405,7 +369,7 @@ QStringList over_screens(const QList<Screen>& screens,
     QStringList found;
     for (const Screen& screen : screens) {
         screen.open();
-        const auto windows = shown_windows();
+        const auto windows = visible_windows();
         for (QQuickWindow* win : windows) {
             found << check(win, screen.label);
         }
@@ -451,7 +415,7 @@ int names_scene(QQuickWindow* w, QObject*, const QString&, const QString& out_pa
                                   rows(QStringLiteral("schedule"), { QStringLiteral("scheduleStartDatePickerButton") });
                               } });
     const QStringList found = over_screens(screens, names_without_text);
-    const auto windows = shown_windows();
+    const auto windows = visible_windows();
     for (QQuickWindow* win : windows) {
         if (win != w) {
             win->close();

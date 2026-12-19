@@ -7,12 +7,11 @@ import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import net.daester.kestic 1.0
 
-Kirigami.ScrollablePage {
+ActionScrollablePage {
     id: page
     objectName: "backupDetailPage"
     title: currentData ? currentData.name : i18n("Backup")
 
-    required property var rootWindow
     required property var appBackend
     required property string backupId
 
@@ -33,7 +32,7 @@ Kirigami.ScrollablePage {
 
     function pauseMenuAnchor(source) {
         if (source && typeof source.mapToItem === "function" && source.visible) return source;
-        var bar = rootWindow.narrowMode ? detailActionsFooter : detailActionsHeader;
+        var bar = page.activeActionsBar;
         return rootWindow.findActionButton(bar, backupDetailPauseAction) || bar;
     }
 
@@ -93,22 +92,6 @@ Kirigami.ScrollablePage {
         requestSnapshotPreview();
     }
     Component.onDestruction: rootWindow.forgetPendingCall(detectRequest)
-
-    // The page shows its actions in its own bars (PageActionsBar.qml), not in Kirigami's.
-    globalToolBarStyle: Kirigami.ApplicationHeaderStyle.None
-
-    header: PageActionsBar {
-        id: detailActionsHeader
-        ownerPage: page
-        narrow: page.rootWindow.narrowMode
-    }
-
-    footer: PageActionsBar {
-        id: detailActionsFooter
-        ownerPage: page
-        narrow: page.rootWindow.narrowMode
-        atBottom: true
-    }
 
     actions: [
         Kirigami.Action {

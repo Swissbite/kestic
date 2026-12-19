@@ -245,17 +245,6 @@ int remove_config_scene(QQuickWindow* w, QObject* /*backend*/, const QString& /*
     return 0;
 }
 
-QList<QQuickWindow*> visible_windows() {
-    QList<QQuickWindow*> out;
-    const auto windows = QGuiApplication::topLevelWindows();
-    for (QWindow* win : windows) {
-        if (auto* quick = qobject_cast<QQuickWindow*>(win); quick && quick->isVisible()) {
-            out << quick;
-        }
-    }
-    return out;
-}
-
 void close_extra_windows(QQuickWindow* main_w) {
     const auto windows = visible_windows();
     for (QQuickWindow* win : windows) {

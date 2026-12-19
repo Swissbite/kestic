@@ -63,42 +63,11 @@ QObject* open_kit_wizard(QQuickWindow* w, const char* mode, const QString& name,
     return wizard;
 }
 
-bool wizard_closed(QQuickWindow* w) {
-    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-    return !w->property("inWizardLayer").toBool() && lookup(w, "addDestinationWizard") == nullptr;
-}
-
 // The passphrase in the kit `text` (the value of its passphrase line), empty when there is none.
 QString passphrase_in(const QString& text) {
     static const QRegularExpression line(QStringLiteral("^(?:Recovery passphrase|Recovery-Passphrase): (\\S+)$"),
         QRegularExpression::MultilineOption);
     return line.match(text).captured(1);
-}
-
-// The objects below `w` (object and item tree) with a property whose value contains `secret`,
-// as «objectName.property».
-QStringList holders_of(QQuickWindow* w, const QString& secret) {
-    QList<QObject*> objects = w->findChildren<QObject*>();
-    QList<QQuickItem*> items = { w->contentItem() };
-    while (!items.isEmpty()) {
-        QQuickItem* item = items.takeLast();
-        objects.append(item);
-        const auto children = item->childItems();
-        items.append(children);
-    }
-    QStringList found;
-    for (QObject* o : std::as_const(objects)) {
-        const QMetaObject* meta = o->metaObject();
-        for (int i = 0; i < meta->propertyCount(); ++i) {
-            const QMetaProperty prop = meta->property(i);
-            const QVariant value = prop.read(o);
-            if (value.typeId() == QMetaType::QString && value.toString().contains(secret)) {
-                found.append(QStringLiteral("%1.%2").arg(o->objectName(), QLatin1String(prop.name())));
-            }
-        }
-    }
-    found.removeDuplicates();
-    return found;
 }
 
 // Opens the detail page of `dest_id` and waits until its «Security» row stops saying «Kit
@@ -230,7 +199,7 @@ int kit_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
     QFile status_file(qEnvironmentVariable("KESTIC_SMOKE_STATUS_FILE"));
     CHECK(16029, status_file.open(QIODevice::WriteOnly) && status_file.write(status_text.toUtf8()) > 0, "the status line is not written");
     status_file.close();
-    const QStringList holders = holders_of(w, passphrase);
+    const QStringList holders = secret_holders(w, passphrase);
     CHECK(16030, holders.isEmpty(), qPrintable(QStringLiteral("(b) the passphrase is still held by %1").arg(holders.join(QStringLiteral(", ")))));
     QQuickItem* renew = lookup(w, "kitRenewButton");
     CHECK2(16031, renew != nullptr, renew->isVisible(), "(c) no «Renew Kit…»");

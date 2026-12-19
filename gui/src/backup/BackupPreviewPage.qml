@@ -7,12 +7,11 @@ import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import net.daester.kestic 1.0
 
-Kirigami.ScrollablePage {
+ActionScrollablePage {
     id: page
     objectName: "backupPreviewPage"
     title: mode === "retention" ? i18n("Retention Preview") : i18n("Backup Preview")
 
-    required property var rootWindow
     required property var appBackend
     required property string backupId
     required property string mode // "dry_run" | "retention"
@@ -204,20 +203,6 @@ Kirigami.ScrollablePage {
                 page.retentionPollRequest = appBackend.pollRetentionPreview(page.retentionPreviewId);
             }
         }
-    }
-
-    // The page shows its actions in its own bars (PageActionsBar.qml), not in Kirigami's.
-    globalToolBarStyle: Kirigami.ApplicationHeaderStyle.None
-
-    header: PageActionsBar {
-        ownerPage: page
-        narrow: page.rootWindow.narrowMode
-    }
-
-    footer: PageActionsBar {
-        ownerPage: page
-        narrow: page.rootWindow.narrowMode
-        atBottom: true
     }
 
     actions: [
