@@ -173,7 +173,7 @@ test("status releases have non-empty en, de, and de-ch parity and resolve matchi
   assert.equal(en092.summary, EN_SHOWCASE.status.releases["v0.9.2"]?.summary);
   assert.equal(en092.releaseHighlightsLabel, "v0.9.2 release highlights");
   assert.equal(en092.releaseHighlightsUrl, v092Url);
-  assert.equal(en092.plannedAfterLabel, "Planned after v0.9.2 (German)");
+  assert.equal(en092.plannedAfterLabel, "Planned after v0.9.2");
   assert.equal(
     en092.milestoneHistorySummary,
     "Milestone history (M0–M7, v0.7.1, v0.8.0, v0.9.0, v0.9.1, v0.9.2)",
@@ -187,6 +187,7 @@ test("status releases have non-empty en, de, and de-ch parity and resolve matchi
   );
   assert.equal(de092.summary, DE_SHOWCASE.status.releases["v0.9.2"]?.summary);
   assert.equal(de092.releaseHighlightsLabel, "Highlights von v0.9.2 (Englisch)");
+  assert.equal(de092.plannedAfterLabel, "Geplant nach v0.9.2 (Englisch)");
 
   const deCh092 = resolveStatusRelease(
     getShowcaseTexts("de-ch").status,
@@ -194,6 +195,7 @@ test("status releases have non-empty en, de, and de-ch parity and resolve matchi
     releasesUrl,
   );
   assert.equal(deCh092.summary, getShowcaseTexts("de-ch").status.releases["v0.9.2"]?.summary);
+  assert.equal(deCh092.plannedAfterLabel, "Geplant nach v0.9.2 (Englisch)");
 
   const v091Url = "https://github.com/Swissbite/kestic/releases/tag/v0.9.1";
   const en091 = resolveStatusRelease(
@@ -206,7 +208,7 @@ test("status releases have non-empty en, de, and de-ch parity and resolve matchi
   assert.equal(en091.summary, EN_SHOWCASE.status.releases["v0.9.1"]?.summary);
   assert.equal(en091.releaseHighlightsLabel, "v0.9.1 release highlights");
   assert.equal(en091.releaseHighlightsUrl, v091Url);
-  assert.equal(en091.plannedAfterLabel, "Planned after v0.9.1 (German)");
+  assert.equal(en091.plannedAfterLabel, "Planned after v0.9.1");
   assert.ok(!en091.milestones.some((m) => m.id === "v0.9.2"));
 
   const v090Url = "https://github.com/Swissbite/kestic/releases/tag/v0.9.0";
@@ -220,7 +222,7 @@ test("status releases have non-empty en, de, and de-ch parity and resolve matchi
   assert.equal(en090.summary, EN_SHOWCASE.status.releases["v0.9.0"]?.summary);
   assert.equal(en090.releaseHighlightsLabel, "v0.9.0 release highlights");
   assert.equal(en090.releaseHighlightsUrl, v090Url);
-  assert.equal(en090.plannedAfterLabel, "Planned after v0.9.0 (German)");
+  assert.equal(en090.plannedAfterLabel, "Planned after v0.9.0");
 
   const de090 = resolveStatusRelease(
     getShowcaseTexts("de").status,
@@ -232,7 +234,7 @@ test("status releases have non-empty en, de, and de-ch parity and resolve matchi
   assert.equal(de090.summary, DE_SHOWCASE.status.releases["v0.9.0"]?.summary);
   assert.equal(de090.releaseHighlightsLabel, "Highlights von v0.9.0 (Englisch)");
   assert.equal(de090.releaseHighlightsUrl, v090Url);
-  assert.equal(de090.plannedAfterLabel, "Geplant nach v0.9.0 (Deutsch)");
+  assert.equal(de090.plannedAfterLabel, "Geplant nach v0.9.0 (Englisch)");
 
   const deCh090 = resolveStatusRelease(
     getShowcaseTexts("de-ch").status,
@@ -244,7 +246,7 @@ test("status releases have non-empty en, de, and de-ch parity and resolve matchi
   assert.equal(deCh090.summary, getShowcaseTexts("de-ch").status.releases["v0.9.0"]?.summary);
   assert.equal(deCh090.releaseHighlightsLabel, "Highlights von v0.9.0 (Englisch)");
   assert.equal(deCh090.releaseHighlightsUrl, v090Url);
-  assert.equal(deCh090.plannedAfterLabel, "Geplant nach v0.9.0 (Deutsch)");
+  assert.equal(deCh090.plannedAfterLabel, "Geplant nach v0.9.0 (Englisch)");
 
   // Older published release.tag must omit unreleased v0.9.1/v0.9.2 from milestone history.
   assert.equal(
@@ -292,7 +294,7 @@ test("resolveStatusRelease falls back cleanly for null, unknown, older, and empt
   assert.equal(localFallback.summary, enStatus.releases["v0.9.2"]?.summary);
   assert.equal(localFallback.releaseHighlightsLabel, enStatus.fallback.releaseHighlights);
   assert.equal(localFallback.releaseHighlightsUrl, releasesUrl);
-  assert.equal(localFallback.plannedAfterLabel, "Planned after v0.9.2 (German)");
+  assert.equal(localFallback.plannedAfterLabel, "Planned after v0.9.2");
   assert.equal(
     localFallback.milestoneHistorySummary,
     "Milestone history (M0–M7, v0.7.1, v0.8.0, v0.9.0, v0.9.1, v0.9.2)",
@@ -443,7 +445,7 @@ test("resolveStatusRelease falls back cleanly for null, unknown, older, and empt
   assert.equal(emptyEn.summary, enStatus.fallback.summary);
   assert.equal(emptyEn.releaseHighlightsLabel, enStatus.fallback.releaseHighlights);
   assert.equal(emptyEn.releaseHighlightsUrl, releasesUrl);
-  assert.equal(emptyEn.plannedAfterLabel, enStatus.fallback.plannedAfter);
+  assert.equal(emptyEn.plannedAfterLabel, "Planned features");
 
   const emptyDe = resolveStatusRelease({ ...deStatus, releases: {} }, null, releasesUrl);
   assert.equal(emptyDe.tag, null);
@@ -451,7 +453,7 @@ test("resolveStatusRelease falls back cleanly for null, unknown, older, and empt
   assert.equal(emptyDe.summary, deStatus.fallback.summary);
   assert.equal(emptyDe.releaseHighlightsLabel, deStatus.fallback.releaseHighlights);
   assert.equal(emptyDe.releaseHighlightsUrl, releasesUrl);
-  assert.equal(emptyDe.plannedAfterLabel, deStatus.fallback.plannedAfter);
+  assert.equal(emptyDe.plannedAfterLabel, "Geplante Funktionen (Englisch)");
 
   const emptyWithRelease = resolveStatusRelease(
     { ...enStatus, releases: {} },
