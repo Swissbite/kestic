@@ -877,7 +877,11 @@ fn ac_m5_01_6_sftp_path_change_is_checked_before_saving() {
                 let err = client
                     .update_destination_now(&empty, "connect", "", &none(), true)
                     .expect_err("(c) UpdateDestination fails");
-                assert_dbus_error_name(&err, "net.daester.Kestic.Error.RepositoryMissing");
+                assert_dbus_error_name(&err, "net.daester.Kestic.Error.InvalidInput");
+                assert!(
+                    err.to_string().contains("repository missing"),
+                    "(c) expected repository missing detail, got {err:?}"
+                );
                 assert_eq!(config_bytes(&rig.daemon), before, "(c) config unchanged");
 
                 // (c) another repository at the new path.
