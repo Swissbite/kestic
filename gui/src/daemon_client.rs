@@ -179,11 +179,16 @@ fn apply_fetched_state_to(
     guard: &mut SharedGuiState,
     state: DaemonStateDto,
     epoch_before: u64,
+    fetch_seq: u64,
 ) -> Option<(bool, bool, bool)> {
-    if guard.reachability_epoch != epoch_before {
+    if guard.reachability_epoch != epoch_before || fetch_seq <= guard.last_applied_fetch_seq {
         return None;
     }
     let was_reachable = guard.daemon_reachable;
+    guard.last_applied_fetch_seq = fetch_seq;
+    if !was_reachable {
+        guard.reachability_epoch = guard.reachability_epoch.wrapping_add(1);
+    }
     guard.daemon_reachable = true;
     guard.daemon_error = None;
     retain_active_progress(
@@ -200,8 +205,17 @@ fn apply_fetched_state_to(
     Some((!was_reachable, guard.listening, snoozes_changed))
 }
 
-fn apply_fetch_error_to(guard: &mut SharedGuiState, error: String, epoch_before: u64) -> bool {
-    if guard.reachability_epoch != epoch_before {
+fn apply_fetch_error_to(
+    guard: &mut SharedGuiState,
+    error: String,
+    epoch_before: u64,
+    fetch_seq: u64,
+) -> bool {
+    if guard.reachability_epoch != epoch_before || fetch_seq <= guard.last_applied_fetch_seq {
+        if !guard.daemon_reachable && guard.first_fetch_pending {
+            guard.first_fetch_pending = false;
+            guard.state_fetched = true;
+        }
         return false;
     }
     mark_unreachable_in(guard, error, true);
@@ -210,12 +224,16 @@ fn apply_fetch_error_to(guard: &mut SharedGuiState, error: String, epoch_before:
 
 pub(crate) fn refresh_state_now() {
     daemon_events::start();
-    let epoch_before = shared_state().lock_unpoisoned().reachability_epoch;
+    let (epoch_before, fetch_seq) = {
+        let mut guard = shared_state().lock_unpoisoned();
+        guard.next_fetch_seq = guard.next_fetch_seq.wrapping_add(1);
+        (guard.reachability_epoch, guard.next_fetch_seq)
+    };
     let client = match make_client() {
         Ok(c) => c,
         Err(err) => {
             let mut guard = shared_state().lock_unpoisoned();
-            apply_fetch_error_to(&mut guard, err, epoch_before);
+            apply_fetch_error_to(&mut guard, err, epoch_before, fetch_seq);
             return;
         }
     };
@@ -225,7 +243,7 @@ pub(crate) fn refresh_state_now() {
             load_kit_hint_snoozes_once();
             let applied = {
                 let mut guard = shared_state().lock_unpoisoned();
-                apply_fetched_state_to(&mut guard, state, epoch_before)
+                apply_fetched_state_to(&mut guard, state, epoch_before, fetch_seq)
             };
             let Some((became_reachable, listening, snoozes_changed)) = applied else {
                 return;
@@ -242,7 +260,7 @@ pub(crate) fn refresh_state_now() {
         Err(err) => {
             let applied = {
                 let mut guard = shared_state().lock_unpoisoned();
-                apply_fetch_error_to(&mut guard, err.to_string(), epoch_before)
+                apply_fetch_error_to(&mut guard, err.to_string(), epoch_before, fetch_seq)
             };
             if applied {
                 daemon_events::retry_while_unreachable();

@@ -101,6 +101,10 @@ pub(crate) struct SharedGuiState {
     /// Incremented whenever the daemon becomes unreachable so an in-flight `GetState` reply
     /// cannot overwrite `daemon_reachable` back to `true`.
     pub(crate) reachability_epoch: u64,
+    /// Monotonic sequence number for `GetState` requests so an older reply or error cannot
+    /// overwrite a newer applied state in the same epoch.
+    pub(crate) next_fetch_seq: u64,
+    pub(crate) last_applied_fetch_seq: u64,
     /// The signal listener receives the daemon's signals (and has registered the GUI).
     pub(crate) listening: bool,
     /// When the overview hint of a destination without a recovery kit was put off; `None`
@@ -160,6 +164,8 @@ impl SharedGuiState {
             pending_quit: None,
             maintenance_preview: None,
             reachability_epoch: 0,
+            next_fetch_seq: 0,
+            last_applied_fetch_seq: 0,
             listening: false,
             kit_hint_snoozes: None,
             blocked_action: None,
