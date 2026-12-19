@@ -1,57 +1,57 @@
-# GUI Stil und Texte
+# GUI Style and Texts
 
-Teil von [index.md](index.md) (§11–§13). Verbindlichkeit, Referenz-Datensatz (§0.2) und Notation (§0.3): [index.md](index.md). Bilder sind Mockups, nicht normativ.
+Part of [index.md](index.md) (§11–§13). Normative status, reference dataset (§0.2), and notation (§0.3): [index.md](index.md). Images are mockups, not normative.
 
-## 11. Theming und Systemintegration
+## 11. Theming and System Integration
 
-Verbindliche Token- und Verbotsregeln für QML stehen in [verfassung.md](verfassung.md) (`V-01`–`V-08`).
+Binding token and prohibition rules for QML are in [verfassung.md](verfassung.md) (`V-01`–`V-08`).
 
-### 11.1 Farben
+### 11.1 Colors
 
-- Nur `Kirigami.Theme` (`V-01`, `V-02`). Color-Sets setzen Kirigami-Komponenten selbst (`View` für Listen/Formulare, `Window` für Seiten, `Header` für Kopfleisten).
-- Semantik gemäss HIG: `highlightColor` (Auswahl), `neutralTextColor`/`neutralBackgroundColor` (Warnung, nicht-Default), `negativeTextColor`/`negativeBackgroundColor` (Fehler, überfällig, gefährliche Aktion, Gefahrenbereich), `positiveTextColor` (nur Icons/Akzente bei ok). Statustext sonst `textColor` (Kontrast, §6.2).
-- Hell/Dunkel und Akzentfarbe folgen dem Plasma-Farbschema. Screenshots in Breeze und Breeze Dunkel (U16); Hoher Kontrast und RTL prüft ein Mensch (AC-M6-09-7).
+- Only `Kirigami.Theme` (`V-01`, `V-02`). Kirigami components set color sets themselves (`View` for lists/forms, `Window` for pages, `Header` for header bars).
+- Semantics per HIG: `highlightColor` (selection), `neutralTextColor`/`neutralBackgroundColor` (warning, non-default), `negativeTextColor`/`negativeBackgroundColor` (error, overdue, dangerous action, Danger Zone), `positiveTextColor` (only icons/accents for ok). Status text otherwise `textColor` (contrast, §6.2).
+- Light/dark and accent color follow the Plasma color scheme. Screenshots in Breeze and Breeze Dark (U16); High Contrast and RTL are checked by a human (AC-M6-09-7).
 
-### 11.2 Schrift, Abstände, Animation
+### 11.2 Typography, Spacing, Animation
 
-- System-Schrift und `Kirigami.Theme.*Font` (`V-03`); Überschriften nur `Kirigami.Heading`; Monospace (`fixedWidthFont`) für Pfade, Befehle, Logs, Regeln, Passphrasen; Hilfetexte `smallFont`.
-- Abstände über `Kirigami.Units.*` (`V-07`): zusammengehörig `smallSpacing`, Gruppen `largeSpacing`, Toolbar `mediumSpacing`, Seitenrand `largeSpacing`, feste Grössen in `gridUnit`. Icons: Toolbar/Listen ohne Untertitel `iconSizes.smallMedium`, Listen mit Untertitel `iconSizes.medium`, Menüs `iconSizes.small`.
-- Animationen nur mit `Kirigami.Units.*Duration`.
-- RTL: Layouts über Anker/Qt-Layouts, Richtungs-Icons `-rtl`; ein Mensch sieht die Screens mit `LANGUAGE=ar_AR` an (M6-S09, AC-M6-09-7), `just verify` erzeugt dafür keine Screenshots.
+- System font and `Kirigami.Theme.*Font` (`V-03`); headings only `Kirigami.Heading`; monospace (`fixedWidthFont`) for paths, commands, logs, rules, passphrases; helper texts `smallFont`.
+- Spacing via `Kirigami.Units.*` (`V-07`): related items `smallSpacing`, groups `largeSpacing`, toolbar `mediumSpacing`, page margins `largeSpacing`, fixed sizes in `gridUnit`. Icons: toolbar/lists without subtitle `iconSizes.smallMedium`, lists with subtitle `iconSizes.medium`, menus `iconSizes.small`.
+- Animations only with `Kirigami.Units.*Duration`.
+- RTL: layouts via anchors/Qt layouts, directional icons `-rtl`; a human inspects the screens with `LANGUAGE=ar_AR` (M6-S09, AC-M6-09-7); `just verify` does not generate screenshots for it.
 
 ### 11.3 Icons
 
-- Nur Theme-Namen, keine gebündelten Pixmaps (HIG). Verwendete Namen alle im Breeze-Thema vorhanden **[verifiziert: Referenzsystem]**: `alarm-symbolic`, `application-menu`, `backup`, `chronometer`, `dashboard-show`, `dialog-password`, `document-edit`, `document-export`, `document-print`, `document-revert`, `drive-harddisk`, `drive-removable-media`, `edit-copy`, `edit-delete`, `edit-find`, `emblem-important`, `emblem-ok-symbolic`, `folder`, `folder-cloud`, `folder-sync`, `media-playback-pause`, `media-playback-start`, `network-connect`, `network-disconnect`, `network-server`, `object-locked`, `process-stop`, `security-high`, `state-error`, `state-information`, `state-offline`, `state-ok`, `state-pause`, `state-sync`, `state-warning`, `user-home`, `utilities-terminal`, `vcs-diff`, `view-history`, `view-preview`.
-- Bedeutung fest: `state-ok` nur für den Backup-Status «Gesichert»; «Erreichbar» = `network-connect`, «Kit vorhanden» und «Passwort stark» = `security-high`, «Behalten» in Vorschauen = `emblem-ok-symbolic`.
-- **App-Icon:** eigenes farbiges Icon im Breeze-Stil (SVG, ab 32 px farbig, 48 px Raster), CC-BY-SA-4.0 ([decisions.md](../decisions.md) (Name und Lizenz)). Tray-Icon monochrom (16/22 px). Einzige eigene Grafiken.
+- Theme names only, no bundled pixmaps (HIG). All used names present in the Breeze theme **[verified: reference system]**: `alarm-symbolic`, `application-menu`, `backup`, `chronometer`, `dashboard-show`, `dialog-password`, `document-edit`, `document-export`, `document-print`, `document-revert`, `drive-harddisk`, `drive-removable-media`, `edit-copy`, `edit-delete`, `edit-find`, `emblem-important`, `emblem-ok-symbolic`, `folder`, `folder-cloud`, `folder-sync`, `media-playback-pause`, `media-playback-start`, `network-connect`, `network-disconnect`, `network-server`, `object-locked`, `process-stop`, `security-high`, `state-error`, `state-information`, `state-offline`, `state-ok`, `state-pause`, `state-sync`, `state-warning`, `user-home`, `utilities-terminal`, `vcs-diff`, `view-history`, `view-preview`.
+- Fixed meanings: `state-ok` only for the backup status "Backed up"; "Reachable" = `network-connect`, "Kit present" and "Strong password" = `security-high`, "Keep" in previews = `emblem-ok-symbolic`.
+- **App icon:** custom colored icon in Breeze style (SVG, colored from 32 px, 48 px grid), CC-BY-SA-4.0 ([decisions.md](../decisions.md) (Name and License)). Tray icon monochrome (16/22 px). Only custom graphics.
 
-### 11.4 Systemintegration
+### 11.4 System Integration
 
-| Thema | Umsetzung |
+| Topic | Implementation |
 | --- | --- |
-| Datei-/Ordnerauswahl | KDE-Dateidialog (Portal), Start `~`, nur lokale Pfade |
-| Ordner öffnen | `Qt.openUrlExternally(file://…)` → Dolphin |
-| Fehlende Programme | Paketname und `sudo apt install <Paket>` zum Kopieren; `appstream://<id>` → Discover nur bei Paketen mit AppStream-Komponente |
-| Systemeinstellungen | Autostart- und Benachrichtigungs-Modul direkt öffnen **[verifiziert (M0-S11): `kcm_autostart`, `kcm_notifications`]** |
-| Ruhezustand | Inhibit über Portal sichtbar in Plasma (F9) |
-| Task-Manager | Prozent bei manuell gestartetem Lauf (FR-54, P2) |
+| File/folder selection | KDE file dialog (portal), start `~`, local paths only |
+| Open folder | `Qt.openUrlExternally(file://…)` → Dolphin |
+| Missing programs | package name and `sudo apt install <package>` to copy; `appstream://<id>` → Discover only for packages with an AppStream component |
+| System Settings | open Autostart and Notifications modules directly **[verified (M0-S11): `kcm_autostart`, `kcm_notifications`]** |
+| Sleep | inhibit via portal visible in Plasma (F9) |
+| Task Manager | percentage during manually started run (FR-54, P2) |
 
-## 12. Texte
+## 12. Texts
 
-### 12.1 Stil
+### 12.1 Style
 
-- Neutral formulieren; wo eine Anrede unvermeidbar ist, Sie-Form wie in KDE-Übersetzungen (U10).
-- EN: *Title Case* für Knöpfe, Menüeinträge, Tabs, Fenster-/Seitentitel; *Sentence case* für Sätze, Labels, Checkboxen, Radios, Tooltips, Statusmeldungen, Platzhalter.
-- Knöpfe: Imperativ mit Verb («Jetzt sichern», «Kit erzeugen»), keine «OK/Ja/Nein» bei Entscheidungen; Dialogtitel mit Verb bzw. als Frage («Sperre aufheben?»).
-- «…» nur, wenn vor der Wirkung weitere Eingaben nötig sind; Knopf mit Popup-Menü mit «▾».
-- Einheiten ausgeschrieben («4 Minuten 12 Sekunden»); Abkürzungen nur bei Platzmangel (Listen, Tray). Zahlen/Grössen über Locale. Plural über `i18ncp`. 50 % Textwachstum einplanen.
-- Im einfachen Modus keine restic-Wörter: «Aufräumen» statt `prune`, «Prüfen» statt `check`, «Ausnahme» statt Negation, «Sperre» statt Lock; restic-Begriffe in Klammern nur im Expertenmodus. «Snapshot» bleibt (Glossar).
-- **Quellsprache der Strings (msgid) ist Englisch**; Deutsch kommt aus `po/de/kestic.po` in Standarddeutsch (mit Eszett, deutschen Anführungszeichen `„…“` und `%1 %`, U11). Die Varianten `de_CH` und `de_LI` werden beim Build via `msgfilter` erzeugt (`ss` statt Eszett, `«…»` und `%1%`); die Spec selbst bleibt DE-CH.
-- Glossar-Treue: «Fortschrittsanzeige» (nicht «Job»), «Zu Ausschluss-Regeln hinzufügen» (nicht «Auslassen/Ignorieren»), «Kit erzeugen» (nicht «erstellen»), «Jetzt sichern» (nicht «Backup starten»), «Passwortspeicher» (KWallet bzw. Secret Service), «Systemabschnitt» (Plasma-Begriff für den System-Tray, nicht für einen Einstellungsbereich), «Lauf» (nicht «Vorgang»). **Einstellungen:** Der Menüeintrag heisst nach KDE-Standardaktion «Kestic einrichten…» (EN «Configure Kestic…»), das Fenster trägt denselben Titel; im Text dieser Spec heisst es «Einstellungen».
+- Formulate neutrally; in German, where a form of address is unavoidable, use the formal *Sie* as in KDE translations (U10).
+- EN: *Title Case* for buttons, menu items, tabs, window/page titles; *Sentence case* for sentences, labels, checkboxes, radios, tooltips, status messages, placeholders.
+- Buttons: imperative with verb ("Back Up Now", "Create Kit"), no "OK/Yes/No" for decisions; dialog titles with verb or as a question ("Release Lock?").
+- "…" only when further input is needed before taking effect; button with popup menu with "▾".
+- Units spelled out ("4 minutes 12 seconds"); abbreviations only when space is tight (lists, tray). Numbers/sizes via locale. Plurals via `i18ncp`. Plan for 50% text expansion.
+- In simple mode, no restic words: "Clean up" instead of `prune`, "Verify" instead of `check`, "Exception" instead of negation, "Lock" instead of lock; restic terms in parentheses only in expert mode. "Snapshot" stays (glossary).
+- **Source language of strings (msgid) is English**; German comes from `po/de/kestic.po` in Standard German (with Eszett `ß`, German quotation marks `„…“`, and `%1 %`, U11). The variants `de_CH` and `de_LI` are generated at build time via `msgfilter` (`ss` instead of Eszett, `«…»`, and `%1%`).
+- Glossary fidelity: "Progress view" (not "Job"), "Add to Exclude Rules" (not "Ignore"), "Create Kit" (not "generate"), "Back Up Now" (not "Start backup"), "Password store" (KWallet or Secret Service), "System Tray" (Plasma term for the status icon area, not for a settings section), "Run" (not "Task"). **Settings:** Per KDE standard action, the menu item is called "Configure Kestic…" (DE «Kestic einrichten…»), and the window carries the same title; in the prose of this spec it is called "Settings".
 
-### 12.2 Kerntexte (msgid EN / DE)
+### 12.2 Key Texts (msgid EN / DE)
 
-| Schlüssel | EN (msgid) | DE |
+| Key | EN (msgid) | DE |
 | --- | --- | --- |
 | nav.overview | Overview | Übersicht |
 | nav.snapshots | Snapshots | Snapshots |
@@ -87,56 +87,56 @@ Verbindliche Token- und Verbotsregeln für QML stehen in [verfassung.md](verfass
 | close.hint | Kestic keeps backing up in the background. | Kestic sichert weiter im Hintergrund. |
 | kit.stored | Recovery kit stored safely | Wiederherstellungs-Kit sicher aufbewahrt |
 
-Gründe für «Wartet» siehe §6.3. Vollständige Texte entstehen mit den Screens (M1-S16); dieses Set ist verbindlich für Begriffe.
+For "Waiting" reasons see §6.3. Full texts emerge with the screens (M1-S16); this set is binding for terms.
 
-### 12.3 Destruktive Aktionen (NFR-08, AC-M6-09-1, HIG)
+### 12.3 Destructive Actions (NFR-08, AC-M6-09-1, HIG)
 
 ![dialogs b light](assets/kestic-dialogs-b-light.png)
 
-Undo nur, wo es wirklich alles zurückholt; alles andere mit Vorschau und Bestätigung.
+Undo only where it genuinely brings everything back; everything else with preview and confirmation.
 
-| Aktion | Muster |
+| Action | Pattern |
 | --- | --- |
-| Ordner aus Ausschluss-Liste entfernen, Filter, Regel im Editor | im Editor bis zum Speichern umkehrbar; kein Dialog |
-| **Backup aus Kestic entfernen** (FR-56; Konfiguration weg, Snapshots und Metadaten bleiben im Ziel) | `PromptDialog` «‹Fotos› aus Kestic entfernen?» – «Die Konfiguration wird entfernt, die 12 Snapshots bleiben auf ‹USB-Disk›. Das Backup lässt sich über ‹Backups von diesem Ziel übernehmen› zurückholen.» `[Aus Kestic entfernen]` `[Abbrechen]` (AC-M1-19-2). Kein Undo |
-| **Ziel entfernen** | kein Undo: `PromptDialog` «Ziel ‹Alte-Disk› entfernen?» – «Das gespeicherte Passwort wird aus dem Passwortspeicher gelöscht. Die Daten bleiben auf dem Ziel und sind danach nur mit Passwort oder Wiederherstellungs-Kit lesbar.» `[Ziel entfernen]` `[Abbrechen]` |
-| Aufbewahrung speichern, die Snapshots entfernt (P10); Aufräum-Zeitplan aktivieren/ändern; «Wartung jetzt ausführen» | `PromptDialog` mit Vorschau (Anzahl je Backup, Liste aufklappbar) |
-| Restore mit Überschreiben | Pflicht-Vorschau im Dialog, Knopf «Überschreiben und wiederherstellen» |
-| Kit erneuern, Key entfernen (F7) | `PromptDialog` mit Folge («Das bisherige Kit wird ungültig.») |
-| Gefahrenbereich: Backup komplett löschen (FR-48, P3) | nur im abgesetzten Abschnitt am Seitenende; Vorschau der Snapshots; Bestätigung durch Eintippen des Backup-Namens |
+| Remove folder from exclude list, filter, rule in editor | reversible in editor until saved; no dialog |
+| **Remove backup from Kestic** (FR-56; configuration gone, snapshots and metadata stay in destination) | `PromptDialog` "Remove 'Photos' from Kestic?" – "The configuration will be removed; the 12 snapshots remain on 'USB-Disk'. The backup can be brought back via 'Take over backups from this destination'." `[Remove from Kestic]` `[Cancel]` (AC-M1-19-2). No undo |
+| **Remove destination** | no undo: `PromptDialog` "Remove destination 'Old-Disk'?" – "The saved password will be deleted from the password store. The data remains on the destination and is afterwards readable only with the password or recovery kit." `[Remove Destination]` `[Cancel]` |
+| Save retention that removes snapshots (P10); enable/change clean-up schedule; "Run Maintenance Now" | `PromptDialog` with preview (count per backup, expandable list) |
+| Restore with overwrite | mandatory preview in dialog, button "Overwrite and Restore" |
+| Regenerate kit, remove key (F7) | `PromptDialog` with consequence ("The previous kit will become invalid.") |
+| Danger Zone: delete backup completely (FR-48, P3) | only in the separated section at the bottom of the page; preview of snapshots; confirmation by typing the backup name |
 
-- **Reihenfolge nach Plattform:** Dialoge mit Abbrechen und einer bestätigenden Schaltfläche geben der bestätigenden Schaltfläche eine Rolle der `DialogButtonBox` (Qt `AcceptRole`, Abbrechen `RejectRole`); die Plattform ordnet sie (KDE: Bestätigen links von Abbrechen). Die Spec schreibt `[Bestätigen]` `[Abbrechen]` in der Reihenfolge von KDE; unter anderen Plattformen kehrt sie sich um. Assistenten stehen für sich: `[Zurück]` `[Weiter]` `[Abbrechen]` am hinteren Rand. Abbrechen bleibt bei jeder destruktiven Frage der Default-Knopf.
-- Für alle `PromptDialog`s: Folge im Text, Knopf mit konkretem Verb in negativem Stil, Icon `edit-delete` wo Daten verschwinden, **Abbrechen ist Default** (Enter/Escape bricht ab).
-- **Begriffe:** «entfernen» betrifft nur die Konfiguration in Kestic (Backup, Ziel, Regel; Snapshots bzw. Repo bleiben, FR-56); «komplett löschen» entfernt Daten im Ziel und kommt nur im Gefahrenbereich vor (FR-48). Entfernen hat einen Bestätigungsdialog mit klarer Folge, ohne Vorschau und ohne Rückgängig.
+- **Button order by platform:** Dialogs with Cancel and a confirming button assign a `DialogButtonBox` role to the confirming button (Qt `AcceptRole`, Cancel `RejectRole`); the platform orders them (KDE: Confirm left of Cancel). The spec writes `[Confirm]` `[Cancel]` in KDE order; on other platforms it reverses. Wizards stand on their own: `[Back]` `[Next]` `[Cancel]` at the trailing edge. Cancel remains the default button on every destructive prompt.
+- For all `PromptDialog`s: consequence in text, button with concrete verb in negative style, icon `edit-delete` where data disappears, **Cancel is default** (Enter/Escape cancels).
+- **Terminology:** "remove" affects only the configuration in Kestic (backup, destination, rule; snapshots or repo remain, FR-56); "delete completely" removes data in the destination and appears only in the Danger Zone (FR-48). Remove has a confirmation dialog with clear consequence, without preview and without undo.
 
-## 13. Tastatur und Barrierefreiheit (NFR-09, P28)
+## 13. Keyboard and Accessibility (NFR-09, P28)
 
-### 13.1 Tastenkürzel
+### 13.1 Keyboard Shortcuts
 
-Standardaktionen über `KStandardShortcut`; Kürzel nie nur Funktionstaste (HIG), F-Tasten nur zusätzlich; keine Meta-Kürzel. Alle Kürzel unter «Tastenkürzel einrichten…» änderbar (Editor nach dem MVP, [nach-mvp.md](../milestones/nach-mvp.md)); «Handbuch» (F1) öffnet das Handbuch (AC-M6-13-3).
+Standard actions via `KStandardShortcut`; shortcuts never function-key-only (HIG), F-keys only additionally; no Meta shortcuts. All shortcuts changeable under "Configure Shortcuts…" (editor post-MVP, [nach-mvp.md](../milestones/nach-mvp.md)); "Handbook" (F1) opens the handbook (AC-M6-13-3).
 
-| Aktion | Kürzel |
+| Action | Shortcut |
 | --- | --- |
-| Neues Backup | Ctrl+N |
-| Suchen | Ctrl+F |
-| Aktualisieren | Ctrl+R (zusätzlich F5) |
-| Kestic einrichten (Einstellungen) | Ctrl+Shift+, |
-| Handbuch | F1 (Standard) |
-| Ziel 1–5 der Navigation | Alt+1 … Alt+5 |
-| Zurück | Alt+← |
-| Umbenennen | F2 (zusätzlich ⋮ «Umbenennen…») |
-| Jetzt sichern (gewähltes Backup = das im Backup-Detail gezeigte; ohne geöffnetes Backup, z. B. auf Übersicht oder Liste, ohne Wirkung) | Ctrl+Shift+B (U12) |
-| Fenster schliessen | Ctrl+W, Ctrl+Q (beide nur GUI, §13.2) |
+| New Backup | Ctrl+N |
+| Search | Ctrl+F |
+| Refresh | Ctrl+R (additionally F5) |
+| Configure Kestic (Settings) | Ctrl+Shift+, |
+| Handbook | F1 (standard) |
+| Navigation destinations 1–5 | Alt+1 … Alt+5 |
+| Back | Alt+← |
+| Rename | F2 (additionally ⋮ "Rename…") |
+| Back Up Now (selected backup = the one shown in backup detail; without an open backup, e.g. on Overview or list, no effect) | Ctrl+Shift+B (U12) |
+| Close Window | Ctrl+W, Ctrl+Q (both GUI only, §13.2) |
 
-### 13.2 Fenster schliessen vs. Kestic beenden (U9)
+### 13.2 Closing the Window vs. Quitting Kestic (U9)
 
-Ctrl+Q und das Fenster-Kreuz beenden die **GUI**; der Daemon läuft weiter (getrennter Prozess, [architecture.md](../architecture.md) («Komponenten und Ausführung»)). Hinweis einmalig beim ersten Schliessen (§10.2) und dauerhaft in Einstellungen und Handbuch. Berührt K1.
+Ctrl+Q and the window close button terminate the **GUI**; the daemon keeps running (separate process, [architecture.md](../architecture.md) ("Components and Execution")). Notice once on first close (§10.2) and permanently in Settings and handbook. Touches K1.
 
-### 13.3 Barrierefreiheit
+### 13.3 Accessibility
 
-- Jedes interaktive Element mit `Accessible.name`; Icon-only-Knöpfe mit Text (`display: IconOnly`) und Tooltip, auch bei Tastaturfokus (HIG). Status-Icons mit `Accessible.description` = Statustext.
-- Vollständige Tab-Reihenfolge, sinnvoller Default-Fokus (z. B. «Jetzt sichern» im Backup-Detail, erstes Feld im Assistenten), Fokus ≠ Auswahl, Kontextmenü per Menü-Taste/Shift+F10.
-- Eine Liste ist ein Tab-Halt, in der ganzen App: Tab führt auf ihren aktuellen Eintrag (beim ersten Mal den ersten), Hoch/Runter, Pos1/Ende und Bild auf/ab bewegen innerhalb, Leertaste setzt ein Kästchen, Enter öffnet, der nächste Tab bzw. Umschalt+Tab verlässt die Liste; Esc bleibt «eine Ebene zurück» (AC-M4-01-7). Ausgenommen sind die Backup-Karten in «Übersicht» (ein Kartenraster, keine Liste), die Karten der Befehle eines Laufs und die Karten der Ziel-Typen; jede Karte ist ein eigener Tab-Halt. Ebenso keine Listen sind Knopfreihen und Formularzeilen (Breadcrumb, Pfadzeile, Wochentage, Filter-Chips nach Art bei Unterschieden und Vorschau, Auswahl des Cloud-Dienstes, Zeilen der Ausschluss-Regeln, Zeilen der Umgebungsvariablen, Kästchen der bekannten Netzwerke). Ein Kontextmenü öffnet beim Drücken der rechten Maustaste an der Zeigerposition und ist nie der einzige Weg zu einer Aktion (HIG).
-- Keine Information nur über Farbe (unterschiedliche Icons je Zustand, §6.2), nur im Tooltip oder nur in `showPassiveNotification`; keine gleichen Beschriftungen zweimal in einem Fenster.
-- Fortschritt mit `Accessible.role: ProgressBar` und Textwert.
-- Abnahme pro Screen (M6-S09): Tastatur-Durchlauf, Orca liest Status, Hoher Kontrast und RTL von Hand angesehen (AC-M6-09-7).
+- Every interactive element with `Accessible.name`; icon-only buttons with text (`display: IconOnly`) and tooltip, also on keyboard focus (HIG). Status icons with `Accessible.description` = status text.
+- Complete tab order, sensible default focus (e.g. "Back Up Now" in backup detail, first field in wizard), focus ≠ selection, context menu via Menu key / Shift+F10.
+- A list is a single tab stop across the entire app: Tab lands on its current item (the first item initially), Up/Down, Home/End, and Page Up/Down move within, Space toggles a checkbox, Enter opens, the next Tab or Shift+Tab leaves the list; Esc remains "one level back" (AC-M4-01-7). Exceptions are the backup cards in "Overview" (a card grid, not a list), the cards of a run's commands, and the destination type cards; each card is its own tab stop. Likewise not lists are button rows and form rows (breadcrumb, path bar, weekdays, filter chips by kind in Compare and Preview, cloud service selection, exclude rule rows, environment variable rows, known-network checkboxes). A context menu opens on right mouse button press at the pointer position and is never the only path to an action (HIG).
+- No information conveyed solely by color (distinct icons per state, §6.2), solely in tooltip, or solely in `showPassiveNotification`; no duplicate labels in one window.
+- Progress with `Accessible.role: ProgressBar` and text value.
+- Acceptance per screen (M6-S09): keyboard traversal, Orca reads status, High Contrast and RTL inspected manually (AC-M6-09-7).

@@ -92,13 +92,13 @@ fn ac_m6_61_1_guiding_principle_in_decisions_and_agents() {
 fn ac_m6_61_3_expert_mode_rule_in_ui_index_and_non_hidden_checks() {
     let ui_index = read("docs/spec/ui/index.md");
     assert!(
-        ui_index.contains("Snapshot-ID")
-            && ui_index.contains("Repository-ID")
-            && ui_index.contains("Befehl anzeigen"),
-        "(a) ui/index.md must name Snapshot-ID, Repository-ID, and Befehl anzeigen in the expert-mode rule"
+        ui_index.contains("Snapshot ID")
+            && ui_index.contains("Repository ID")
+            && ui_index.contains("Show Command"),
+        "(a) ui/index.md must name Snapshot ID, Repository ID, and Show Command in the expert-mode rule"
     );
     assert!(
-        ui_index.contains("auch ohne Expertenmodus"),
+        ui_index.contains("without expert mode"),
         "(b) ui/index.md must state those values and ways out are reachable without expert mode"
     );
 
@@ -153,14 +153,14 @@ fn ac_m9_216_5_spec_documents_catalog_spelling_and_stays_swiss_german() {
         .find(|l| l.starts_with("| U11 |"))
         .expect("U11 row in docs/spec/ui/index.md");
     assert!(
-        u11.contains("Standarddeutsch") && u11.contains("de_CH") && u11.contains("de_LI"),
-        "U11 must document Standarddeutsch in po/de and generated de_CH/de_LI"
+        u11.contains("Standard German") && u11.contains("de_CH") && u11.contains("de_LI"),
+        "U11 must document Standard German in po/de and generated de_CH/de_LI"
     );
 
     let stil = read("docs/spec/ui/stil-und-texte.md");
     assert!(
-        !stil.contains("folgt der KDE-Übersetzungspraxis (de_DE) **[angenommen]**"),
-        "docs/spec/ui/stil-und-texte.md must remove tentative [angenommen] marker on catalog spelling"
+        !stil.contains("[angenommen]") && !stil.contains("[assumed]"),
+        "docs/spec/ui/stil-und-texte.md must not carry a tentative [assumed] marker on catalog spelling"
     );
     assert!(
         stil.contains("de_CH") && stil.contains("de_LI"),

@@ -363,13 +363,20 @@ fn markdown_files(dir: &Path) -> Vec<PathBuf> {
 
 /// Whether a spec line marks what it says as coming after the MVP.
 fn marked_after_mvp(line: &str) -> bool {
-    ["nach MVP", "Nach MVP", "nach dem MVP", "Nach dem MVP"]
-        .iter()
-        .any(|marker| line.contains(marker))
+    [
+        "post-MVP",
+        "Post-MVP",
+        "after MVP",
+        "After MVP",
+        "after the MVP",
+        "After the MVP",
+    ]
+    .iter()
+    .any(|marker| line.contains(marker))
 }
 
 /// Phrases that promise something for a milestone, each followed by the milestone number.
-const MILESTONE_PROMISES: [&str; 3] = ["ab M", "in M", "from M"];
+const MILESTONE_PROMISES: [&str; 2] = ["from M", "in M"];
 
 /// Byte offsets in `line` where something is promised for a milestone: one of
 /// [`MILESTONE_PROMISES`] as whole words, followed by a digit.
@@ -437,9 +444,9 @@ fn unbacked_milestone_promises(root: &Path, files: &[PathBuf]) -> Vec<String> {
     found
 }
 
-/// AC-M6-32-5 (a) every line in `docs/spec/ui/` and architecture.md that promises something «ab
-/// M<n>», «in M<n>» or «from M<n>» names an AC or carries «nach MVP»; (b) the check reports a line
-/// without either by file and line number.
+/// AC-M6-32-5 (a) every line in `docs/spec/ui/` and architecture.md that promises something "from
+/// M<n>" or "in M<n>" names an AC or carries "post-MVP" / "after MVP"; (b) the check reports a
+/// line without either by file and line number.
 #[test]
 fn ac_m6_32_5_milestone_promises_name_an_ac() {
     let spec = workspace_root().join("docs/spec");
@@ -461,20 +468,20 @@ fn ac_m6_32_5_milestone_promises_name_an_ac() {
     let unbacked = unbacked_milestone_promises(&spec, &files);
     assert!(
         unbacked.is_empty(),
-        "(a) milestone promise without an AC or «nach MVP»: {unbacked:?}"
+        "(a) milestone promise without an AC or \"post-MVP\": {unbacked:?}"
     );
 
     let dir = tempfile::tempdir().expect("temp dir");
     let sample = dir.path().join("sample.md");
     fs::write(
         &sample,
-        "«Pausieren» (ab M3, AC-M3-02-1)\n\
-         «restic aktualisieren…» (nach MVP, FR-51)\n\
-         Verlauf (in M1: nur Läufe)\n\
-         Grab M5 und Pin M4 sind keine Versprechen\n\
+        "\"Pause\" (from M3, AC-M3-02-1)\n\
+         \"Update restic…\" (post-MVP, FR-51)\n\
+         History (in M1: runs only)\n\
+         Grab M5 and Pin M4 are not promises\n\
          Export from M6 on\n\
-         «Kit erzeugen…» (ab M6), «restic aktualisieren…» (nach MVP, FR-51)\n\
-         «restic aktualisieren…» (Nach MVP, ab M7)\n",
+         \"Create kit…\" (from M6), \"Update restic…\" (post-MVP, FR-51)\n\
+         \"Update restic…\" (Post-MVP, from M7)\n",
     )
     .expect("write sample");
     assert_eq!(
