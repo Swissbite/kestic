@@ -25,7 +25,7 @@ Quelle: [verhalten/plattform-und-qualitaet.md](verhalten/plattform-und-qualitaet
 - [x] **AC-M0-05-2** – wenn `apt remove` läuft, dann ist `/etc/xdg/autostart/<app-id>.daemon.desktop` als Conffile noch da, enthält `TryExec=/usr/bin/kestic`, und beim nächsten Login startet kein Kestic-Prozess
 - [x] **AC-M0-05-3** – wenn `apt purge` läuft, dann ist `/etc/xdg/autostart/<app-id>.daemon.desktop` weg; ein Benutzer-Override mit `Hidden=true` in `~/.config/autostart` darf bleiben (wirkungslos ohne Systemeintrag)
 - [x] **AC-M0-08-1** – dann nennt ADR-0001 genau ein Secret-Backend für automatisierte Tests (headless Keyring in `dbus-run-session` oder Datei-Backend hinter dem Secret-Trait) mit Begründung
-- [x] **AC-M0-10-1** – wenn die PowerDevil-Inaktivitätszeit abläuft, dann geht das Laptop nicht in den Ruhezustand; Ergebnis im Abschnitt «Spike-Kriterien und offene Prüfungen» unten
+- [x] **AC-M0-10-1** – wenn die PowerDevil-Inaktivitätszeit abläuft, dann geht das Laptop nicht in den Ruhezustand
 - [x] **AC-M0-11-2** – wenn er über `org.kde.JobViewServerV2.requestView` (zbus, aus Rust) eine Fortschrittsanzeige anmeldet und Fortschritt meldet, dann zeigt Plasma den Fortschritt mit «Abbrechen» im Benachrichtigungsbereich
 - [x] **AC-M0-11-3** – wenn zwischen hellem und dunklem Farbschema gewechselt wird, dann passt sich die Icon-Farbe an
 - [x] **AC-M0-11-4** – wenn der Benutzer in den Systemeinstellungen ein Ereignis abschaltet, dann kommt dafür kein Popup mehr; Ergebnis (wirkt / wirkt nicht) im Spike-Bericht
@@ -71,10 +71,10 @@ Quelle: [verhalten/zeitsteuerung.md](verhalten/zeitsteuerung.md)
 
 Quelle: [verhalten/wiederherstellen.md](verhalten/wiederherstellen.md)
 
-Vorbereitung für alle Punkte: `.deb` aus dem Abschluss-PR installieren (`just deb`, dann `sudo apt install ./target/debian/kestic_*.deb`), Plasma-Sitzung neu starten. Ein Test-Backup auf ein Test-Ziel mit mindestens zwei Snapshots (zweimal «Jetzt sichern» mit einer Änderung dazwischen); nie ein produktives Repository. Wiederherstellen nur in einen neuen Ordner oder in einen Testordner, nie über echte Daten.
+Vorbereitung für alle Punkte: `.deb` installieren (`just deb`, dann `sudo apt install ./target/debian/kestic_*.deb`), Plasma-Sitzung neu starten. Ein Test-Backup auf ein Test-Ziel mit mindestens zwei Snapshots (zweimal «Jetzt sichern» mit einer Änderung dazwischen); nie ein produktives Repository. Wiederherstellen nur in einen neuen Ordner oder in einen Testordner, nie über echte Daten.
 
 - [x] **AC-M4-01-4** – wenn nur die Tastatur benutzt wird, dann lassen sich alle Snapshots wählen und Unterschiede, Durchsuchen, Wiederherstellen auslösen
-  1. Kestic öffnen, mit Tab zur Tab-Leiste, mit den Pfeiltasten «Wiederherstellen» wählen, Enter.
+  1. Kestic öffnen, mit Tab zur Tab-Leiste, mit den Pfeiltasten «Snapshots» wählen, Enter.
   2. Mit Tab in «Aus welchem Backup?», mit den Pfeiltasten das Test-Backup wählen, Enter: rechts erscheinen seine Snapshots, neueste zuerst.
   3. Mit Tab in die Snapshot-Liste, mit Hoch/Runter jeden Snapshot einmal erreichen (Fokusrahmen sichtbar). Ein einziger Tab verlässt die Liste zum nächsten Bedienelement, Umschalt+Tab führt zurück auf denselben Snapshot (AC-M4-01-7).
   4. Rechtsklick auf einen Snapshot, die Taste dabei eine Sekunde halten: das Menü öffnet beim Drücken an der Zeigerposition; Esc schliesst es, auch mit dem Zeiger auf «Durchsuchen». Fünfmal auf verschiedenen Snapshots: das Menü öffnet jedes Mal (AC-M4-01-8).
@@ -90,7 +90,7 @@ Vorbereitung für alle Punkte: `.deb` aus dem Abschluss-PR installieren (`just d
   5. Breeze hell und dunkel (Systemeinstellungen → Farben & Designs → Globales Design): Breadcrumb-Segmente einmal gezeichnet, Hover und gedrückter Zustand gut lesbar.
   6. Rückmeldung: «geht» oder Schritt und Bildschirmfoto.
 - [x] **Darstellung unter Breeze** – wenn das Hauptfenster auf dem Plasma-Desktop schmal gezogen wird (unter etwa 600 px), dann scheint keine andere Seite durch und kein weisser Kasten liegt über der Tab-Leiste unten; Fortschrittsbalken (Karte eines laufenden Backups) und Drehfelder (z. B. Aufbewahrung, Zeitplan) sehen aus wie vor M4, Ziffern nicht abgeschnitten
-  1. Kestic öffnen, Fenster schmal ziehen, durch alle Tabs gehen, auch «Wiederherstellen».
+  1. Kestic öffnen, Fenster schmal ziehen, durch alle Tabs gehen, auch «Snapshots».
   2. Fenster wieder breit ziehen; ein Backup starten und die Karte mit Fortschrittsbalken ansehen.
   3. Backup bearbeiten → Aufbewahrung und Zeitplan: Drehfelder mit zweistelligen Werten ansehen.
   4. Das Fenster langsam von breit nach schmal ziehen: Tab-Leiste und Spalten wechseln an derselben Breite; nie Tab-Leiste unten mit zwei Spalten. Knapp über dieser Breite einen Snapshot durchsuchen: kurze Namen (z. B. «david») stehen ungekürzt in der Ordnerliste (AC-M4-01-9).
@@ -125,7 +125,7 @@ Vorbereitung für alle Punkte: `.deb` aus dem Abschluss-PR installieren (`just d
   2. «Ziel hinzufügen» → «NAS / Server per SSH»: Host, Port, Benutzer und Pfad eintragen, «Verbindung testen». Erwartet: kennt Kestic den Server noch nicht (weder in `~/.ssh/known_hosts` noch in `~/.local/share/kestic/known_hosts`), erscheint «Diesem Server vertrauen?» mit Server, Schlüsseltyp und Fingerprint. Den Fingerprint mit dem auf dem NAS vergleichen (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` auf dem NAS), «Server vertrauen». Danach «Erreichbar».
   3. «Weiter», ein Repository-Passwort wählen, anlegen. Ein Test-Backup (`~/kestic-m5-test`) auf dieses Ziel anlegen und «Jetzt sichern». Erwartet: der Lauf endet ohne Fehler; `~/.ssh/known_hosts` ist unverändert (`ls -l --time-style=full-iso ~/.ssh/known_hosts` vor und nach dem Test vergleichen).
   4. Auf dem NAS den SSH-Dienst kurz stoppen oder das Netzwerkkabel des Laptops ziehen und «Jetzt sichern». Erwartet: nach spätestens 15 Sekunden «Ziel nicht erreichbar», kein Lauf mit restic-Fehlertext. Danach den Dienst wieder starten bzw. das Kabel einstecken.
-  5. Ziel bearbeiten: den Host durch die IP-Adresse des NAS ersetzen, «Verbindung testen». Erwartet: erneut «Diesem Server vertrauen?» (anderer Name), nach dem Vertrauen «Erreichbar», Speichern ohne weitere Rückfrage; das nächste «Jetzt sichern» findet seinen vorherigen Snapshot (im Restore-Tab erscheinen beide Snapshots unter demselben Backup).
+  5. Ziel bearbeiten: den Host durch die IP-Adresse des NAS ersetzen, «Verbindung testen». Erwartet: erneut «Diesem Server vertrauen?» (anderer Name), nach dem Vertrauen «Erreichbar», Speichern ohne weitere Rückfrage; das nächste «Jetzt sichern» findet seinen vorherigen Snapshot (im Tab «Snapshots» erscheinen beide Snapshots unter demselben Backup).
   6. Darstellung unter Breeze hell und dunkel: im Schritt «Ziel-Typ» und in der Laufwerksliste (USB-Stick einstecken, «Externes Laufwerk / USB») ist der Titel jeder Zeile nicht kleiner als die Zeile darunter, und das Symbol der gewählten Zeile bleibt erkennbar.
   7. Aufräumen: Test-Backup und Ziel in Kestic entfernen («Aus Kestic entfernen…»), das Test-Verzeichnis auf dem NAS und `~/kestic-m5-test` von Hand löschen.
   8. Rückmeldung: «geht» je Schritt oder der Schritt, an dem es hängt, mit Bildschirmfoto.
