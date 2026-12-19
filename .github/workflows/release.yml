@@ -220,6 +220,15 @@ jobs:
       - uses: ./.github/actions/kestic-setup
         with:
           build-cache: release
+      - name: Cache pnpm store and Node runtime
+        uses: actions/cache@v6
+        with:
+          path: /home/kesticci/.local/share/pnpm
+          key: ${{ runner.os }}-pnpm-v1-${{ hashFiles('site/pnpm-lock.yaml', 'site/package.json') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-v1-
+      - name: Fix pnpm cache ownership
+        run: mkdir -p /home/kesticci/.local/share/pnpm && chown -R kesticci:kesticci /home/kesticci/.local/share/pnpm
       - run: rm -rf target/debian
       - run: .github/scripts/ci-just.sh deb
         env:

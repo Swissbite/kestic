@@ -194,6 +194,15 @@ jobs:
         uses: ./.github/actions/kestic-setup
         with:
           build-cache: release
+      - name: Cache pnpm store and Node runtime
+        uses: actions/cache@v6
+        with:
+          path: /home/kesticci/.local/share/pnpm
+          key: ${{ runner.os }}-pnpm-v1-${{ hashFiles('site/pnpm-lock.yaml', 'site/package.json') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-v1-
+      - name: Fix pnpm cache ownership
+        run: mkdir -p /home/kesticci/.local/share/pnpm && chown -R kesticci:kesticci /home/kesticci/.local/share/pnpm
       - run: rm -rf target/debian
       - run: .github/scripts/ci-just.sh deb
       - uses: actions/upload-artifact@v7
@@ -325,6 +334,8 @@ jobs:
         with:
           build-cache: dev
       - run: .github/scripts/ci-just.sh _spec-tests
+        env:
+          CARGO_PROFILE_DEV_DEBUG: "0"
 
   # Online and offline site builds plus site/handbook Rust assertions, for a
   # pull request that changes site/ without touching code or packaging.
