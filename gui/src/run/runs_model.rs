@@ -357,6 +357,11 @@ mod tests {
         let mut backup_ok = Run::new_backup(&clock, &backup).expect("backup ok");
         backup_ok.finish_ok(&clock, Some(0)).expect("ok");
 
+        let mut backup_err = Run::new_backup(&clock, &backup).expect("backup err");
+        backup_err
+            .finish_error(&clock, Some(1), Some(ErrorKind::WrongPassword))
+            .expect("err");
+
         let mut restore_ok =
             Run::new_restore(&clock, dest.id.clone(), Some(backup.id.clone())).expect("restore");
         restore_ok.finish_ok(&clock, Some(0)).expect("ok");
@@ -364,7 +369,7 @@ mod tests {
         let mut maint_ok = Run::new_maintenance(&clock, dest.id.clone()).expect("maint ok");
         maint_ok.finish_ok(&clock, Some(0)).expect("ok");
 
-        let mut maint_err = Run::new_maintenance(&clock, dest.id.clone()).expect("maint err");
+        let mut maint_err = Run::new_maintenance(&clock, dest.id).expect("maint err");
         maint_err
             .finish_error(&clock, Some(1), Some(ErrorKind::WrongPassword))
             .expect("err");
@@ -417,7 +422,7 @@ mod tests {
                 },
                 "backups": [],
                 "destinations": [],
-                "recent_runs": [backup_ok, restore_ok, maint_ok, maint_err],
+                "recent_runs": [backup_ok, backup_err, restore_ok, maint_ok, maint_err],
                 "active_mounts": []
             }))
             .expect("state");
@@ -486,11 +491,12 @@ mod tests {
             "AC-M7-700-1(b): maintenance + backup filter yields empty intersection"
         );
 
-        // (c) Clearing maintenance_only shows all runs again.
-        let cleared = super::RunsModelRust::default();
+        // (c) Clearing maintenance_only on the same model shows all runs again.
+        let mut cleared = maint_only;
+        cleared.maintenance_only = false;
         assert_eq!(
             cleared.compute_rows_from_state(&state).len(),
-            4,
+            5,
             "AC-M7-700-1(c): clearing filters shows all runs"
         );
     }

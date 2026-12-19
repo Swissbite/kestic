@@ -38,6 +38,16 @@ fn seed_history_runs(root: &std::path::Path, dest: &Destination, backup: &Backup
     history.upsert_run(&backup_ok, &[]).expect("upsert backup");
 
     clock.advance(Duration::from_secs(60));
+    let mut backup_err = Run::new_backup(&clock, backup).expect("backup err run");
+    clock.advance(Duration::from_secs(10));
+    backup_err
+        .finish_error(&clock, Some(1), Some(ErrorKind::WrongPassword))
+        .expect("finish backup err");
+    history
+        .upsert_run(&backup_err, &[])
+        .expect("upsert backup err");
+
+    clock.advance(Duration::from_secs(60));
     let mut restore_ok =
         Run::new_restore(&clock, dest.id.clone(), Some(backup.id.clone())).expect("restore run");
     clock.advance(Duration::from_secs(10));
@@ -154,9 +164,10 @@ impl ActiveRunMockServer {
         let log_lines: Vec<String> = (1..=line_count)
             .map(|i| {
                 let raw = format!(
-                    r#"{{"message_type":"verbose_status","action":"new","item":"/home/anna/docs/file-{i:03}.txt","data_size":{i}}}"#
+                    r#"{{"message_type":"verbose_status","action":"new","item":"/home/anna/docs/very/deep/nested/folder/structure/for/wrapping/tests/file-{i:03}.txt","data_size":{i}}}"#
                 );
-                timed_line(base + time::Duration::seconds(i as i64), &raw)
+                let secs = i64::try_from(i).expect("line index fits in i64");
+                timed_line(base + time::Duration::seconds(secs), &raw)
             })
             .collect();
 

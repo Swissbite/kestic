@@ -23,6 +23,7 @@ Kirigami.ScrollablePage {
     property bool pendingExcludeIsDir: false
     property int detailRequest: -1
     readonly property bool detailLoading: detailRequest > 0
+    property bool hasLoadedDetailOnce: false
     property bool showLoadingIndicator: false
     property bool logAutoFollow: true
     property bool _updatingLogs: false
@@ -31,7 +32,10 @@ Kirigami.ScrollablePage {
         && appBackend.selected_run_id === page.runId
         && (appBackend.selected_run_status_icon === "state-sync"
             || appBackend.selected_run_status_icon === "chronometer")
-    onRunIdChanged: logAutoFollow = true
+    onRunIdChanged: {
+        logAutoFollow = true;
+        hasLoadedDetailOnce = false;
+    }
     onDetailLoadingChanged: {
         if (detailLoading) {
             showLoadingIndicator = false;
@@ -88,6 +92,7 @@ Kirigami.ScrollablePage {
         runLogsModel.sync();
         rootWindow.afterDaemonCallFor(detailRequest, page, function(ok) {
             detailRequest = -1;
+            page.hasLoadedDetailOnce = true;
             var missedUpdate = modelsUpdateCountWhileLoading >= 2;
             modelsUpdateCountWhileLoading = 0;
             runLogsModel.setFilter(logLevelFilter(), logSearchField.text);
@@ -182,7 +187,8 @@ Kirigami.ScrollablePage {
         objectName: "activeLogRefreshTimer"
         interval: 1000
         repeat: true
-        running: page.visible
+        running: rootWindow.visible
+            && page.visible
             && page.isRunActive
             && detailTabBar.currentIndex === 1
             && !page.detailLoading
@@ -200,13 +206,15 @@ Kirigami.ScrollablePage {
                 runLogsListView.positionViewAtEnd();
             }
             Qt.callLater(function() {
+                if (!page || !runLogsListView) {
+                    return;
+                }
                 if (page.logAutoFollow && runLogsListView.count > 0) {
                     runLogsListView.positionViewAtEnd();
                 } else if (!page.logAutoFollow) {
-                    runLogsListView.contentY = Math.min(
-                        page._savedLogContentY,
-                        Math.max(0, runLogsListView.contentHeight - runLogsListView.height)
-                    );
+                    var minY = runLogsListView.originY;
+                    var maxY = minY + Math.max(0, runLogsListView.contentHeight - runLogsListView.height);
+                    runLogsListView.contentY = Math.max(minY, Math.min(page._savedLogContentY, maxY));
                 }
                 page._updatingLogs = false;
             });
@@ -366,14 +374,10 @@ Kirigami.ScrollablePage {
             Layout.fillWidth: true
 
             onCurrentIndexChanged: {
-                if (currentIndex === 1 && page.logAutoFollow && runLogsListView.count > 0) {
-                    Qt.callLater(function() {
-                        if (page.logAutoFollow && runLogsListView.count > 0) {
-                            page._updatingLogs = true;
-                            runLogsListView.positionViewAtEnd();
-                            page._updatingLogs = false;
-                        }
-                    });
+                if (currentIndex === 1 && page.isRunActive && page.logAutoFollow && runLogsListView.count > 0) {
+                    page._updatingLogs = true;
+                    runLogsListView.positionViewAtEnd();
+                    page._updatingLogs = false;
                 }
             }
 
@@ -695,7 +699,7 @@ Kirigami.ScrollablePage {
                     objectName: "runLogEmptyPlaceholder"
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
-                    visible: !page.detailLoading && runLogsListView.count === 0
+                    visible: (!page.detailLoading || page.hasLoadedDetailOnce) && runLogsListView.count === 0
                     icon.name: "text-x-generic"
                     text: i18n("No log available for this run")
                 }
@@ -730,6 +734,13 @@ Kirigami.ScrollablePage {
                     onAtYEndChanged: {
                         if (!page._updatingLogs) {
                             page.logAutoFollow = atYEnd;
+                        }
+                    }
+
+                    onContentHeightChanged: {
+                        if (page._updatingLogs && page.logAutoFollow && runLogsListView.count > 0
+                                && !atYEnd && !dragging && !flicking) {
+                            positionViewAtEnd();
                         }
                     }
 

@@ -39,8 +39,8 @@ int history_maintenance_checks(
 
     auto* runs_model = w->property("runsModelRef").value<QAbstractItemModel*>();
     CHECK(70004, runs_model != nullptr && wait_until([&] {
-        return runs_model->rowCount() == 4;
-    }, 5000), "expected 4 seeded runs in History");
+        return runs_model->rowCount() == 5;
+    }, 5000), "expected 5 seeded runs in History");
 
     QQuickItem* maint_chip = lookup(w, "historyMaintenanceChip");
     QQuickItem* issues_chip = lookup(w, "historyIssuesChip");
@@ -83,8 +83,6 @@ int history_maintenance_checks(
     CHECK(70015, wait_until([&] {
         return !issues_chip->property("checked").toBool() && runs_model->rowCount() == 2;
     }, 3000), "clearing Issues chip should restore 2 maintenance runs");
-    search_field->setProperty("text", loc(lang, "Failed", "Fehlgeschlagen"));
-    // Search matches title/dest/backup/summary; match the error summary or destination.
     search_field->setProperty("text", QStringLiteral("prune-fail-marker"));
     CHECK(70016, wait_until([&] { return runs_model->rowCount() == 0; }, 3000),
           "AC-M7-700-1(b): Maintenance + unmatched search should yield 0 runs");
@@ -110,16 +108,16 @@ int history_maintenance_checks(
         return runs_model->rowCount() == 0 && ph != nullptr && ph->isVisible();
     }, 3000), "AC-M7-700-1(b): Maintenance + backup filter should yield 0 runs and show placeholder");
 
-    // (c) Trigger Reset Filter -> clears Maintenance chip as well and restores all 4 runs.
+    // (c) Trigger Reset Filter -> clears Maintenance chip as well and restores all 5 runs.
     QObject* reset_action = lookup<QObject>(w, "historyResetFilterAction");
-    CHECK(70020, reset_action != nullptr, "historyResetFilterAction missing");
+    CHECK(70022, reset_action != nullptr, "historyResetFilterAction missing");
     QMetaObject::invokeMethod(reset_action, "trigger");
-    CHECK(70021, wait_until([&] {
+    CHECK(70023, wait_until([&] {
         return !maint_chip->property("checked").toBool()
             && !issues_chip->property("checked").toBool()
             && backup_combo->property("currentIndex").toInt() == 0
             && search_field->property("text").toString().isEmpty()
-            && runs_model->rowCount() == 4;
+            && runs_model->rowCount() == 5;
     }, 3000), "AC-M7-700-1(c): Reset Filter did not clear historyMaintenanceChip and restore all runs");
 
     return 0;
@@ -153,13 +151,15 @@ int active_log_autofollow_checks(
 
     QQuickItem* rd = child_item(w, "runDetailPage");
     QObject* tab_bar = lookup<QObject>(w, "runDetailTabBar");
-    CHECK2(70035, rd != nullptr, tab_bar != nullptr, "runDetailPage or runDetailTabBar missing");
+    QObject* timer = lookup<QObject>(w, "activeLogRefreshTimer");
+    CHECK3(70035, rd != nullptr, tab_bar != nullptr, timer != nullptr,
+           "runDetailPage, runDetailTabBar, or activeLogRefreshTimer missing");
+    CHECK(70036, !timer->property("running").toBool(),
+          "AC-M7-700-2(a): timer must not run on Result tab");
     tab_bar->setProperty("currentIndex", 1);
 
     QQuickItem* list = lookup(w, "runLogsListView");
-    QObject* timer = lookup<QObject>(w, "activeLogRefreshTimer");
-    CHECK2(70036, list != nullptr, timer != nullptr, "runLogsListView or activeLogRefreshTimer missing");
-    CHECK(70037, wait_until([&] {
+    CHECK(70037, list != nullptr && wait_until([&] {
         return list->property("count").toInt() >= 40
             && timer->property("running").toBool()
             && list->property("atYEnd").toBool()
@@ -175,37 +175,48 @@ int active_log_autofollow_checks(
         return list->property("atYEnd").toBool() && rd->property("logAutoFollow").toBool();
     }, 2000), "AC-M7-700-2(a): log list did not auto-scroll to end on new lines");
 
+    // Verify timer stops when switching off the Log tab (Commands tab 2, Result tab 0) and resumes on tab 1.
+    tab_bar->setProperty("currentIndex", 2);
+    CHECK(70040, wait_until([&] { return !timer->property("running").toBool(); }, 1000),
+          "AC-M7-700-2(a): timer must stop on Commands tab");
+    tab_bar->setProperty("currentIndex", 0);
+    CHECK(70041, wait_until([&] { return !timer->property("running").toBool(); }, 1000),
+          "AC-M7-700-2(a): timer must stop on Result tab");
+    tab_bar->setProperty("currentIndex", 1);
+    CHECK(70042, wait_until([&] { return timer->property("running").toBool(); }, 1000),
+          "AC-M7-700-2(a): timer must resume on Log tab");
+
     // (b) Scroll up away from bottom -> auto-follow pauses; new lines do not jump to bottom.
     QMetaObject::invokeMethod(list, "positionViewAtBeginning");
     QCoreApplication::processEvents();
-    CHECK(70040, wait_until([&] {
+    CHECK(70043, wait_until([&] {
         return !list->property("atYEnd").toBool() && !rd->property("logAutoFollow").toBool();
     }, 2000), "AC-M7-700-2(b): scrolling up did not pause auto-follow");
 
     const int paused_count = list->property("count").toInt();
-    CHECK(70041, wait_until([&] {
+    CHECK(70044, wait_until([&] {
         return list->property("count").toInt() > paused_count;
     }, 4000), "AC-M7-700-2(b): timer did not refresh while paused");
-    CHECK2(70042, !list->property("atYEnd").toBool(), !rd->property("logAutoFollow").toBool(),
+    CHECK2(70045, !list->property("atYEnd").toBool(), !rd->property("logAutoFollow").toBool(),
            "AC-M7-700-2(b): view jumped back to bottom while auto-follow was paused");
 
     // (c) Scroll back to bottom -> auto-follow re-enables and tracks subsequent new lines.
     QMetaObject::invokeMethod(list, "positionViewAtEnd");
     QCoreApplication::processEvents();
-    CHECK(70043, wait_until([&] {
+    CHECK(70046, wait_until([&] {
         return list->property("atYEnd").toBool() && rd->property("logAutoFollow").toBool();
     }, 2000), "AC-M7-700-2(c): scrolling back to bottom did not re-enable auto-follow");
 
     const int resumed_count = list->property("count").toInt();
-    CHECK(70044, wait_until([&] {
+    CHECK(70047, wait_until([&] {
         return list->property("count").toInt() > resumed_count;
     }, 4000), "AC-M7-700-2(c): timer did not refresh after resuming auto-follow");
-    CHECK(70045, wait_until([&] {
+    CHECK(70048, wait_until([&] {
         return list->property("atYEnd").toBool() && rd->property("logAutoFollow").toBool();
     }, 2000), "AC-M7-700-2(c): log list did not auto-scroll after resuming auto-follow");
 
     if (!out_path.isEmpty()) {
-        CHECK_RC(shot(w, out_path, 70046));
+        CHECK_RC(shot(w, out_path, 70049));
     }
 
     return 0;
