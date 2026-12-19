@@ -83,8 +83,8 @@ For deeper repository maintenance details, see the [official restic working-with
 
 ## Reading run history, logs, and commands
 
-Open **History** to review every backup, maintenance, and restore run:
+Open **History** to review every backup, maintenance, and restore run (filter by backup, **Issues**, **Maintenance**, or search text; press `Ctrl+R` or `F5` anywhere in Kestic to refresh the active view):
 
 - **Result:** Shows whether the run succeeded, how long it took, and how many files and how much data were processed (or snapshots removed and space freed during maintenance), plus recovery actions and **Help** links if an error occurred.
-- **Log:** Shows easy-to-read log entries with filters (**All**, warnings, errors), search (`Ctrl+F`), and **Copy Log**.
+- **Log:** Shows easy-to-read log entries with filters (**All**, warnings, errors), search (`Ctrl+F`), automatic scrolling for active runs (pausing when you scroll up), and **Copy Log**.
 - **Commands:** Shows the exact `restic` commands and environment variable names (never secret values) executed during that run. You can also preview commands before running them via **Show Command** in action dialogs and `⋮` menus anywhere in Kestic.

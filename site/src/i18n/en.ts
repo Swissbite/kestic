@@ -279,7 +279,7 @@ export const EN_SHOWCASE: ShowcaseTexts = {
       },
       {
         title: "License & current limits",
-        text: "GPL-3.0-or-later, REUSE-compliant. Append-only (immutable) destinations are not supported in v0.9.1.",
+        text: "GPL-3.0-or-later, REUSE-compliant. Append-only (immutable) destinations are not supported in v0.9.2.",
         label: "Known limitations",
         href: `${REPO_URL}/blob/main/README.md#known-limitations`,
       },
@@ -327,6 +327,10 @@ export const EN_SHOWCASE: ShowcaseTexts = {
       "v0.9.1": {
         summary:
           "Eight milestones (M0–M7), v0.7.1, v0.8.0, v0.9.0, and v0.9.1 (UI polish & small fixes) are complete — refining page transitions, loading states, narrow-window command cards, website translation structure, and path-scoped CI checks.",
+      },
+      "v0.9.2": {
+        summary:
+          "Eight milestones (M0–M7), v0.7.1, v0.8.0, v0.9.0, v0.9.1, and v0.9.2 (UI polish, accessibility & tray improvements) are complete — adding a History Maintenance filter and live log auto-follow, clearer offline-drive and unreachable-service states, System Tray window toggle, Ctrl+R / F5 refresh, and improved screen-reader progress announcements.",
       },
     },
     milestones: [
@@ -407,6 +411,13 @@ export const EN_SHOWCASE: ShowcaseTexts = {
         name: "UI polish & small fixes",
         scope:
           "Flicker-free page transitions, immediate run headers and loading states, narrow-width command card layout, website translation cleanup, and path-scoped CI checks.",
+        state: "done",
+      },
+      {
+        id: "v0.9.2",
+        name: "UI polish, accessibility & tray improvements",
+        scope:
+          "History Maintenance filter and live log auto-follow, last known state with timestamp when the background service is unreachable, offline-drive prompt in Snapshots, System Tray left-click toggle, Ctrl+R / F5 refresh, and screen-reader progress announcements.",
         state: "done",
       },
     ],

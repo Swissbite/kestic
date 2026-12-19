@@ -280,7 +280,7 @@ export const DE_SHOWCASE: ShowcaseTexts = {
       },
       {
         title: "Lizenz & aktuelle Grenzen",
-        text: "GPL-3.0-or-later, REUSE-konform. Ziele, die nur Anhängen erlauben (immutable), werden in v0.9.1 nicht unterstützt.",
+        text: "GPL-3.0-or-later, REUSE-konform. Ziele, die nur Anhängen erlauben (immutable), werden in v0.9.2 nicht unterstützt.",
         label: "Bekannte Einschränkungen (Englisch)",
         href: `${REPO_URL}/blob/main/README.md#known-limitations`,
       },
@@ -331,6 +331,10 @@ export const DE_SHOWCASE: ShowcaseTexts = {
       "v0.9.1": {
         summary:
           "Acht Meilensteine (M0–M7), v0.7.1, v0.8.0, v0.9.0 und v0.9.1 (UI-Feinschliff & kleine Korrekturen) sind abgeschlossen – mit flackerfreien Seitenübergängen, sofortiger Lauf-Kopfzeile und Ladezuständen, passender Darstellung der Befehls-Karten bei schmalen Fenstern sowie aufgeräumter Website-Übersetzungsstruktur und pfadbezogenen CI-Prüfungen.",
+      },
+      "v0.9.2": {
+        summary:
+          "Acht Meilensteine (M0–M7), v0.7.1, v0.8.0, v0.9.0, v0.9.1 und v0.9.2 (UI-Feinschliff, Barrierefreiheit & Systemabschnitt) sind abgeschlossen – mit Wartungsfilter im Verlauf und automatischem Mitlaufen aktiver Protokolle, klarerer Anzeige bei getrennten Laufwerken und nicht erreichbarem Hintergrunddienst, Ein-/Ausblenden per Linksklick im Systemabschnitt, Aktualisieren mit Ctrl+R / F5 sowie verbesserten Fortschritts-Ansagen für Screenreader.",
       },
     },
     milestones: [
@@ -411,6 +415,13 @@ export const DE_SHOWCASE: ShowcaseTexts = {
         name: "UI-Feinschliff & kleine Korrekturen",
         scope:
           "Flackerfreie Seitenübergänge, sofortige Lauf-Kopfzeile und Ladezustände, schmale Befehls-Karten ohne Abschneiden, bereinigte Website-Übersetzungsstruktur sowie pfadbezogene CI-Prüfungen.",
+        state: "erledigt",
+      },
+      {
+        id: "v0.9.2",
+        name: "UI-Feinschliff, Barrierefreiheit & Systemabschnitt",
+        scope:
+          "Filter „Wartung“ im Verlauf und automatisches Mitlaufen aktiver Laufprotokolle, Beibehalten des letzten Stands mit Zeitstempel bei nicht erreichbarem Hintergrunddienst, Hinweis auf nicht eingesteckte Wechseldatenträger unter Snapshots, Ein-/Ausblenden per Linksklick im Systemabschnitt, Aktualisieren mit Ctrl+R / F5 sowie Screenreader-Ansagen für Fortschrittsbalken.",
         state: "erledigt",
       },
     ],

@@ -63,7 +63,7 @@ Source: [verhalten/zeitsteuerung.md](verhalten/zeitsteuerung.md)
 - [x] **AC-M3-09-4** – (F9, manual) – close lid during a real run; after wake-up the backup continues or restarts; PowerDevil prevents automatic sleep on inactivity during a run
 - [x] **AC-M3-12-2** – when cancelled there, then the run ends with `cancelled`
 - [x] **AC-M3-14-6** – when keyboard only, then all fields are reachable, every control has an accessible name
-- [x] **Progress during backup** – when a backup is running and restic is still looking through files, then card, backup detail, and progress view in the notification area show an indeterminate bar and no percentage; afterwards percentage without jumping backwards ([restic-integration.md](restic-integration.md) "Fortschritt beim Sichern")
+- [x] **Progress during backup** – when a backup is running and restic is still looking through files, then card, backup detail, and progress view in the notification area show an indeterminate bar and no percentage; afterwards percentage without jumping backwards ([restic-integration.md](restic-integration.md) "Progress During Backup")
 - [x] **Exit criterion** – A backup runs for one week on schedule on the laptop (parallel to M4/M5 possible), including AC/battery switching and suspend (manual acceptance). Shortened by the maintainer on 2026-11-22 to four days (Nov 19–22) and accepted: scheduled runs on time, catch-up after daemon downtime, "waiting: AC power" until plugged in, network switch via hotspot and suspend (see above), maintenance queued after backup, daemon restart after package updates.
 - [x] **Exit criterion** – Manual acceptance: lid closed during run, PowerDevil/Portal inhibit, hotspot.
 
