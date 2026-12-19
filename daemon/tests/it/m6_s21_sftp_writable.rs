@@ -10,75 +10,29 @@
 use crate::common;
 use common::VersionDependent;
 
-use common::m3::{
-    M3Daemon, M3DaemonOpts, ResticVariant, ResticWrapper, restic_variants_all, spawn_m3_daemon,
-};
+use common::m3::{ResticVariant, restic_variants_all};
 use common::run_isolated_test;
-use kestic_core::model::{Destination, DestinationKind};
+use kestic_core::model::Destination;
 use kestic_daemon::dbus_api::{BackendSecrets, KesticDbusError};
 use kestic_i18n::codes::{ConnectionTestCode, ServiceErrorCode};
 use kestic_test_support::password::strong_password;
-use kestic_test_support::sftp_server::SftpServerGuard;
 use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use zbus::DBusError;
 
-struct SftpWriteRig {
-    daemon: M3Daemon,
-    server: SftpServerGuard,
-    dir: PathBuf,
-}
+use common::sftp::{SftpDaemonRig as SftpWriteRig, sftp_destination, trust_sftp_host_key};
 
 fn start_rig(root: &Path, variant: &ResticVariant, base: &str) -> SftpWriteRig {
-    let sub = variant.sub(base);
-    let bus = variant.bus_name(base);
-    let dir = root.join(&sub);
-    let server = SftpServerGuard::start(&dir.join("sshd"));
-    let wrapper = ResticWrapper::create(&dir.join("wrapper"), &variant.bin);
-    let daemon = spawn_m3_daemon(
-        root,
-        M3DaemonOpts {
-            ssh_config: Some(server.ssh_config.clone()),
-            ..M3DaemonOpts::on_request(&sub, &bus, &wrapper.path)
-        },
-    );
-    SftpWriteRig {
-        daemon,
-        server,
-        dir,
-    }
+    SftpWriteRig::start(root, variant, base)
 }
 
 fn sftp_dest(rig: &SftpWriteRig, name: &str, path: &Path) -> Destination {
-    Destination::new(
-        name,
-        DestinationKind::Sftp {
-            host: "127.0.0.1".to_string(),
-            port: rig.server.port,
-            user: rig.server.user.clone(),
-            path: path.to_string_lossy().into_owned(),
-        },
-    )
-    .expect("SFTP destination")
+    sftp_destination(name, &rig.server, path)
 }
 
 fn trust_server(rig: &SftpWriteRig, dest: &Destination) {
-    let tested = rig
-        .daemon
-        .client
-        .test_destination_connection(dest, "init", "", &BackendSecrets::default())
-        .expect("TestDestinationConnection");
-    assert_eq!(
-        tested.error_kind,
-        Some(ConnectionTestCode::UnknownHostKey),
-        "unknown host key expected: {tested:?}"
-    );
-    let key = tested.host_key.expect("host key");
-    rig.daemon
-        .client
-        .trust_host_key(&key.host_key_id)
-        .expect("TrustHostKey");
+    trust_sftp_host_key(&rig.daemon.client, dest, "init");
 }
 
 fn set_mode(path: &Path, mode: u32) {

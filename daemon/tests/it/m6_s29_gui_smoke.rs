@@ -9,24 +9,15 @@
 
 use crate::common;
 
-use common::m3::{FakeSetup, M3Rig, StdFakes, latest_variant};
+use common::m3::{FakeSetup, M3Rig, StdFakes};
 use common::run_isolated_test;
 use kestic_core::model::Backup;
-use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
 use kestic_test_support::gui::{DARK_ICON_THEME_ENV, IsolatedEnv, set_dark_theme};
 use std::path::Path;
 use std::process::Command;
-use time::macros::datetime;
 
 fn rig(root: &Path) -> M3Rig {
-    M3Rig::start_on(
-        root,
-        &latest_variant(),
-        "",
-        KESTIC_BUS_NAME,
-        datetime!(2026-12-01 10:00:00 UTC),
-        |_| {},
-    )
+    common::rigs::start_gui_rig(root)
 }
 
 fn smoke(root: &Path, scene: &str, layout: &str, lang: &str, shot: &str, backup: &Backup) {

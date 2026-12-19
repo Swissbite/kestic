@@ -126,16 +126,7 @@ impl SftpRig {
     }
 
     fn destination(&self, name: &str, repo: &str) -> Destination {
-        Destination::new(
-            name,
-            DestinationKind::Sftp {
-                host: "127.0.0.1".to_string(),
-                port: self.server.port,
-                user: self.server.user.clone(),
-                path: self.repo_dir(repo).to_string_lossy().into_owned(),
-            },
-        )
-        .expect("SFTP destination")
+        common::sftp::sftp_destination(name, &self.server, &self.repo_dir(repo))
     }
 
     fn repo_dir(&self, repo: &str) -> PathBuf {
@@ -144,21 +135,7 @@ impl SftpRig {
 
     /// The unknown server's key as the connection test shows it, then trusted.
     fn trust_server(&self, dest: &Destination) {
-        let tested = self
-            .daemon
-            .client
-            .test_destination_connection(dest, "init", "", &no_secrets())
-            .expect("TestDestinationConnection");
-        assert_eq!(
-            tested.error_kind,
-            Some(ConnectionTestCode::UnknownHostKey),
-            "unknown server expected: {tested:?}"
-        );
-        let key = tested.host_key.expect("host key of the unknown server");
-        self.daemon
-            .client
-            .trust_host_key(&key.host_key_id)
-            .expect("TrustHostKey");
+        common::sftp::trust_sftp_host_key(&self.daemon.client, dest, "init");
     }
 
     /// Trusts the server and adds `dest` with a new repository.
@@ -1149,23 +1126,9 @@ fn m5_01_scheduled_maintenance_with_a_changed_key_is_a_permanent_error() {
                 });
                 let client = &rig.daemon.client;
                 let p = paths();
-                let dest = Destination::new(
-                    "NAS",
-                    DestinationKind::Sftp {
-                        host: "127.0.0.1".to_string(),
-                        port: server.port,
-                        user: server.user.clone(),
-                        path: root.join(&sub).join("repo").to_string_lossy().into_owned(),
-                    },
-                )
-                .expect("SFTP destination");
-                let tested = client
-                    .test_destination_connection(&dest, "init", "", &no_secrets())
-                    .expect("TestDestinationConnection");
-                let key = tested.host_key.expect("unknown server");
-                client
-                    .trust_host_key(&key.host_key_id)
-                    .expect("TrustHostKey");
+                let dest =
+                    common::sftp::sftp_destination("NAS", &server, &root.join(&sub).join("repo"));
+                common::sftp::trust_sftp_host_key(client, &dest, "init");
                 client
                     .add_destination(&dest, "init", &strong_password(), &no_secrets())
                     .expect("AddDestination");

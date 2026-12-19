@@ -4,6 +4,7 @@
 use crate::common;
 use common::VersionDependent;
 
+use kestic_test_support::release_mock::write_restic_0_16_4_stand_in;
 use kestic_test_support::tools::write_executable;
 
 use kestic_core::model::ResticProvider;
@@ -20,19 +21,7 @@ use tempfile::TempDir;
 fn ac_m1_04_1_too_old_restic_mock_is_rejected_with_reason() {
     let dir = TempDir::new().expect("tempdir");
     let fake_restic = dir.path().join("restic");
-    // Simulate restic 0.16.4: `version --json` fails, `version` prints plain text.
-    let script = r#"#!/usr/bin/env sh
-if [ "${1:-}" = "version" ] && [ "${2:-}" = "--json" ]; then
-    echo "unknown flag: --json" >&2
-    exit 1
-fi
-if [ "${1:-}" = "version" ]; then
-    echo "restic 0.16.4 compiled with go1.22.2 on linux/amd64"
-    exit 0
-fi
-exit 2
-"#;
-    write_executable(&fake_restic, script);
+    write_restic_0_16_4_stand_in(&fake_restic);
 
     let provider = ResticProvider::Custom { path: fake_restic };
     let err = resolve_and_check(&provider).expect_err("0.16.4 must be rejected");

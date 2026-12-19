@@ -20,7 +20,9 @@ use kestic_core::model::{
     Schedule,
 };
 use kestic_core::restic::Transport;
-use kestic_core::run::errors::{destination_transport, error_run_kind, run_blocks_schedule};
+use kestic_core::run::errors::{
+    destination_transport, maintenance_run_blocks_schedule, run_blocks_schedule,
+};
 use kestic_core::run::history::PauseState;
 use kestic_core::schedule::scheduler::{
     self, BackupScheduleEvalInput, BackupScheduleEvaluation, DestinationMaintenanceEvalInput,
@@ -31,7 +33,6 @@ use kestic_core::schedule::scheduler::{
 };
 use kestic_core::sync::LockUnpoisoned;
 use kestic_core::time_text::local_date;
-use kestic_i18n::codes::ErrorKind;
 use kestic_i18n::messages::{last_success_message, relative_time_message};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
@@ -598,23 +599,13 @@ fn evaluate_scheduled_maintenance_tick(
         .dest_availability
         .get(&dest.id)
         .is_none_or(|d| d.reachable);
-    // A maintenance run stopped at an unknown or changed SFTP host key is a permanent error:
-    // scheduled maintenance waits until a run ends without it.
     let stopped_at_host_key = guard
         .caches
         .runs
         .iter()
         .find(|r| r.destination_id() == &dest.id && matches!(r.kind(), RunKind::Maintenance))
-        .is_some_and(|r| {
-            r.status() == RunStatus::Error
-                && matches!(
-                    error_run_kind(r, Transport::of(&dest.kind)),
-                    ErrorKind::HostKeyUnknown
-                        | ErrorKind::HostKeyChanged
-                        | ErrorKind::CertificateUntrusted
-                )
-        });
-    let mut need = evaluate_destination_maintenance(
+        .is_some_and(|r| maintenance_run_blocks_schedule(r, Transport::of(&dest.kind)));
+    evaluate_destination_maintenance(
         &DestinationMaintenanceEvalInput {
             destination: dest,
             state: &ds,
@@ -622,15 +613,12 @@ fn evaluate_scheduled_maintenance_tick(
             global_pause,
             destination_busy: dest_busy,
             destination_reachable: dest_ok,
+            has_permanent_error: stopped_at_host_key,
         },
         &guard.system_env,
         now,
         &guard.timezone,
-    );
-    if stopped_at_host_key {
-        need.due_now = false;
-    }
-    need
+    )
 }
 
 /// Removes a destination from [`DaemonCore::scheduled_dispatch`] when its worker finishes.

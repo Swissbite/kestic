@@ -172,6 +172,16 @@ pub fn run_blocks_schedule(run: &Run, transport: Transport) -> bool {
     classify_run(run, exit_code, transport).kind.is_permanent()
 }
 
+/// Whether a destination's latest maintenance run ended on an untrusted host key or TLS
+/// certificate, which blocks scheduled maintenance until a run ends without it.
+pub fn maintenance_run_blocks_schedule(run: &Run, transport: Transport) -> bool {
+    run.status() == RunStatus::Error
+        && matches!(
+            error_run_kind(run, transport),
+            ErrorKind::HostKeyUnknown | ErrorKind::HostKeyChanged | ErrorKind::CertificateUntrusted
+        )
+}
+
 /// Error kind of an `Error` run.
 pub fn error_run_kind(run: &Run, transport: Transport) -> ErrorKind {
     if let Some(kind) = run

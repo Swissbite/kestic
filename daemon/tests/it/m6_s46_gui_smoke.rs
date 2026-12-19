@@ -8,13 +8,11 @@
 
 use crate::common;
 
-use common::m3::{M3Rig, StdFakes, add_local_destination, latest_variant};
+use common::m3::add_local_destination;
 use common::run_isolated_test;
 use kestic_core::model::{RunConditions, Source};
-use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
 use std::fs;
 use std::path::Path;
-use time::macros::datetime;
 
 fn smoke(root: &Path, scene: &str, layout: &str, lang: &str) {
     let iso = kestic_test_support::gui::IsolatedEnv::adopt(root);
@@ -43,15 +41,8 @@ fn ac_m6_46_2_and_46_3_gui_smoke() {
         "ac_m6_46_2_and_46_3_gui_smoke",
         "KESTIC_M6_46_GUI_INNER",
         |root| {
-            let _fakes = StdFakes::start();
-            let rig = M3Rig::start_on(
-                root,
-                &latest_variant(),
-                "",
-                KESTIC_BUS_NAME,
-                datetime!(2026-12-01 10:00:00 UTC),
-                |o| o.enable_scheduler = false,
-            );
+            let smoke_rig = common::rigs::GuiSmokeRig::start(root);
+            let rig = &smoke_rig.rig;
             let src = root.join("src");
             let own_repo = src.join("OwnRepo");
             let other_repo = src.join("OtherRepo");
@@ -99,7 +90,7 @@ fn ac_m6_46_2_and_46_3_gui_smoke() {
                 .expect("reset backup excludes");
 
             smoke(root, "m6-forms-repo-in-source", "wide", "de");
-            rig.daemon.stop();
+            smoke_rig.stop();
         },
     );
 }

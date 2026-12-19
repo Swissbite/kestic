@@ -9,6 +9,7 @@ use crate::process::KillOnDrop;
 use crate::tools::free_loopback_port;
 use std::env;
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -49,6 +50,29 @@ pub fn public_key(private_key: &Path) -> String {
 fn current_user() -> String {
     let out = Command::new("id").arg("-un").output().expect("run id -un");
     String::from_utf8_lossy(&out.stdout).trim().to_string()
+}
+
+/// `SHA256:…` fingerprint of a `<type> <key>` line via `ssh-keygen -l -E sha256 -f -`.
+pub fn fingerprint_of_key_line(key_line: &str) -> String {
+    let mut child = Command::new("ssh-keygen")
+        .args(["-l", "-E", "sha256", "-f", "-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("ssh-keygen -l");
+    child
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(format!("{key_line}\n").as_bytes())
+        .expect("write key");
+    let out = child.wait_with_output().expect("ssh-keygen output");
+    assert!(out.status.success(), "ssh-keygen -l failed: {}", out.status);
+    String::from_utf8_lossy(&out.stdout)
+        .split_whitespace()
+        .find(|w| w.starts_with("SHA256:"))
+        .expect("SHA256 fingerprint")
+        .to_string()
 }
 
 /// Running `sshd`; stopped when dropped.
@@ -188,6 +212,11 @@ impl SftpServerGuard {
     /// The `known_hosts` line of the server's host key.
     pub fn known_hosts_line(&self) -> String {
         format!("{} {}", self.known_hosts_name(), self.host_key)
+    }
+
+    /// The `SHA256:…` fingerprint of the server's current host key.
+    pub fn host_key_fingerprint(&self) -> String {
+        fingerprint_of_key_line(&self.host_key)
     }
 
     /// A `known_hosts` line for this server with another key of the same type.

@@ -401,16 +401,7 @@ fn m5_01_gui_sftp_form_asks_to_trust_an_unknown_server() {
                 |opts| opts.ssh_config = Some(server.ssh_config.clone()),
             );
             let paths = KnownHostsPaths::from_env().expect("known_hosts paths");
-            let listed = std::process::Command::new("ssh-keygen")
-                .args(["-l", "-E", "sha256", "-f"])
-                .arg(root.join("sshd").join("host_key.pub"))
-                .output()
-                .expect("ssh-keygen -l");
-            let fingerprint = String::from_utf8_lossy(&listed.stdout)
-                .split_whitespace()
-                .nth(1)
-                .unwrap_or_default()
-                .to_string();
+            let fingerprint = server.host_key_fingerprint();
             let port = server.port.to_string();
             for (layout, lang, persistent) in [
                 ("wide", "en", true),
@@ -527,10 +518,6 @@ fn ac_m5_05_7_gui_other_repository_message_and_add_as_new() {
 /// Newer than every real restic the tests run.
 const RELEASE: &str = "0.99.0";
 
-/// Like the real restic 0.16.4: no `version --json`, only the text of `restic version`.
-const RESTIC_0_16_4: &str = "#!/bin/sh\nif [ \"$1\" = version ] && [ -z \"$2\" ]; then\n  \
-     echo 'restic 0.16.4 compiled with go1.22.2 on linux/amd64'\n  exit 0\nfi\nexit 1\n";
-
 /// The app-managed restic of this isolated test (`$XDG_DATA_HOME/kestic/restic`).
 fn managed_restic() -> PathBuf {
     app_managed_binary(
@@ -570,9 +557,8 @@ fn start_with_source(root: &Path, source: Option<ResticProvider>) -> M3Rig {
 
 /// System restic 0.16.4 first in `PATH`, no app-managed restic, the default source.
 fn start_with_old_system_restic(root: &Path) -> M3Rig {
-    write_executable(
+    kestic_test_support::release_mock::write_restic_0_16_4_stand_in(
         &root.join(SYSTEM_PROGRAMS_DIR).join("restic"),
-        RESTIC_0_16_4,
     );
     let rig = start_with_source(root, None);
     let status = rig.daemon.client.get_state().expect("state").restic_status;
@@ -714,11 +700,7 @@ fn ac_m5_06_5_gui_checksum_message() {
         "KESTIC_M5_GUI_RESTIC_CHECKSUM_INNER",
         |root| {
             let binary = managed_restic();
-            fs::create_dir_all(binary.parent().expect("data dir")).expect("data dir");
-            write_executable(
-                &binary,
-                "#!/bin/sh\necho '{\"message_type\":\"version\",\"version\":\"0.18.0\"}'\n",
-            );
+            kestic_test_support::release_mock::write_restic_stand_in(&binary, "0.18.0");
             let before = fs::read(&binary).expect("binary");
             let key = TestSigningKey::generate("kestic-test-release");
             let mut files = ReleaseFiles::signed(RELEASE, &key);
@@ -838,30 +820,15 @@ fn restic_install_gui_progress_cancel_and_result() {
     );
 }
 
-/// A stand-in restic that answers `version --json` with `version`.
-fn json_restic(version: &str) -> String {
-    format!("#!/bin/sh\necho '{{\"message_type\":\"version\",\"version\":\"{version}\"}}'\n")
-}
-
 /// The system restic of this isolated test (first in `PATH`).
 fn system_restic(root: &Path) -> PathBuf {
     root.join(SYSTEM_PROGRAMS_DIR).join("restic")
 }
 
-/// Writes `script` to `path` through a new file, so a process still running the old one is not
-/// disturbed.
-fn replace_executable(path: &Path, script: &str) {
-    let temp = path.with_extension("new");
-    write_executable(&temp, script);
-    fs::rename(&temp, path).expect("rename");
-}
-
 /// Installs the app-managed restic stand-in `version`.
 fn install_managed(version: &str) -> PathBuf {
     let binary = managed_restic();
-    fs::create_dir_all(binary.parent().expect("data dir")).expect("data dir");
-    replace_executable(&binary, &json_restic(version));
-    binary
+    kestic_test_support::release_mock::replace_restic_stand_in(&binary, version)
 }
 
 /// AC-M5-07-4 (GUI smoke): system restic 0.18.1 and app-managed 0.19.1 under «Automatic»; the
@@ -876,7 +843,7 @@ fn ac_m5_07_4_gui_rows_and_both_versions() {
         "KESTIC_M5_GUI_RESTIC_VERSIONS_INNER",
         |root| {
             let system = system_restic(root);
-            replace_executable(&system, &json_restic("0.18.1"));
+            kestic_test_support::release_mock::replace_restic_stand_in(&system, "0.18.1");
             install_managed("0.19.1");
             let rig = start_with_source(root, None);
             let status = rig.daemon.client.get_state().expect("state").restic_status;
@@ -919,7 +886,7 @@ fn ac_m5_07_5_gui_switch_to_automatic_and_delete() {
         "KESTIC_M5_GUI_RESTIC_SWITCH_INNER",
         |root| {
             let system = system_restic(root);
-            replace_executable(&system, RESTIC_0_16_4);
+            kestic_test_support::release_mock::replace_restic_0_16_4_stand_in(&system);
             let managed = install_managed("0.19.1");
             let rig = start_with_source(root, Some(ResticProvider::AppManaged));
             let client = &rig.daemon.client;
@@ -932,7 +899,7 @@ fn ac_m5_07_5_gui_switch_to_automatic_and_delete() {
                 "precondition: 0.16.4 is not enough"
             );
             // The system restic is updated; Kestic checks the versions again after 60 s.
-            replace_executable(&system, &json_restic("0.18.1"));
+            kestic_test_support::release_mock::replace_restic_stand_in(&system, "0.18.1");
             rig.clock.advance(std::time::Duration::from_secs(61));
             client.check_availability(false).expect("CheckAvailability");
             let system_path = system.to_string_lossy().into_owned();
@@ -979,7 +946,7 @@ fn ac_m5_07_5_gui_refused_delete_keeps_the_binary() {
         "KESTIC_M5_GUI_RESTIC_DELETE_REFUSED_INNER",
         |root| {
             let system = system_restic(root);
-            replace_executable(&system, &json_restic("0.18.1"));
+            kestic_test_support::release_mock::replace_restic_stand_in(&system, "0.18.1");
             let managed = install_managed("0.19.1");
             let before = fs::read(&managed).expect("binary");
             let rig = start_with_source(root, Some(ResticProvider::AppManaged));
@@ -1010,7 +977,10 @@ fn restic_source_dialog_downloads_then_switches() {
         "restic_source_dialog_downloads_then_switches",
         "KESTIC_M5_GUI_RESTIC_SOURCE_DOWNLOAD_INNER",
         |root| {
-            replace_executable(&system_restic(root), &json_restic("0.18.1"));
+            kestic_test_support::release_mock::replace_restic_stand_in(
+                &system_restic(root),
+                "0.18.1",
+            );
             let key = TestSigningKey::generate("kestic-test-release");
             let _mock = serve(&ReleaseFiles::signed(RELEASE, &key), &key, Vec::new());
             let rig = start_with_source(root, None);

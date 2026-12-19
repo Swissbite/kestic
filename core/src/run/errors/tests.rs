@@ -261,3 +261,36 @@ fn ac_511_2_all_structured_error_kinds_and_recovery_actions() {
     assert_eq!(detail.error_kind, Some(ErrorKind::AppendOnly));
     assert_eq!(detail.error_action, None);
 }
+
+#[test]
+fn maintenance_run_blocks_schedule_only_on_host_key_or_cert_errors() {
+    for blocking in [
+        ErrorKind::HostKeyUnknown,
+        ErrorKind::HostKeyChanged,
+        ErrorKind::CertificateUntrusted,
+    ] {
+        let err_run = sample_run(RunStatus::Error, Some(1), Some(blocking), None);
+        assert!(
+            maintenance_run_blocks_schedule(&err_run, Transport::Sftp),
+            "{blocking:?} must block maintenance"
+        );
+        let ok_run = sample_run(RunStatus::Ok, Some(0), Some(blocking), None);
+        assert!(
+            !maintenance_run_blocks_schedule(&ok_run, Transport::Sftp),
+            "Ok run must not block maintenance"
+        );
+    }
+
+    for non_blocking in [
+        ErrorKind::DestinationUnreachable,
+        ErrorKind::Locked,
+        ErrorKind::WrongPassword,
+        ErrorKind::Unknown,
+    ] {
+        let err_run = sample_run(RunStatus::Error, Some(1), Some(non_blocking), None);
+        assert!(
+            !maintenance_run_blocks_schedule(&err_run, Transport::Sftp),
+            "{non_blocking:?} must not block maintenance"
+        );
+    }
+}

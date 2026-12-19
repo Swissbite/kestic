@@ -8,10 +8,9 @@
 //! NFR-08 default focus on «Cancel», and single-snapshot context-menu delete across EN/DE & wide/narrow.
 
 use crate::common;
-use common::m3::{M3Rig, StdFakes, latest_variant, wait_for_state};
+use common::m3::wait_for_state;
 use common::{find_kestic_binary, run_isolated_test};
 use kestic_core::model::RunStatus;
-use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
 use kestic_test_support::gui::{IsolatedEnv, SmokeContext};
 use std::fs;
 use std::time::Duration;
@@ -23,7 +22,6 @@ fn m7_s385_delete_snapshots_smoke() {
         "m7_s385_delete_snapshots_smoke",
         "KESTIC_M7_385_GUI_INNER",
         |root| {
-            let variant = latest_variant();
             for (layout, lang) in [
                 ("wide", "en"),
                 ("wide", "de"),
@@ -32,15 +30,12 @@ fn m7_s385_delete_snapshots_smoke() {
             ] {
                 let sub_root = root.join(format!("{layout}-{lang}"));
                 fs::create_dir_all(&sub_root).unwrap();
-                let _fakes = StdFakes::start();
-                let rig = M3Rig::start_on(
+                let smoke_rig = common::rigs::GuiSmokeRig::start_with(
                     &sub_root,
-                    &variant,
-                    "",
-                    KESTIC_BUS_NAME,
                     datetime!(2026-12-09 10:00:00 UTC),
                     |o| o.enable_scheduler = false,
                 );
+                let rig = smoke_rig.rig;
                 let fx = rig.add_backup("Home <b>&amp;</b>", |_| {});
                 let client = &rig.daemon.client;
 

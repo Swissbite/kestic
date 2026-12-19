@@ -9,21 +9,16 @@
 
 use crate::common;
 
-use common::m3::{
-    M3DaemonOpts, M3Rig, ResticWrapper, assert_dbus_error_name, daemon_paths, latest_variant,
-    spawn_m3_daemon,
-};
+use common::m3::{M3Rig, ResticWrapper, assert_dbus_error_name, daemon_paths, latest_variant};
 use common::revision::destination_revision;
 use common::run_isolated_test;
-use kestic_core::model::{Destination, DestinationId, DestinationKind};
+use kestic_core::model::{DestinationId, DestinationKind};
 use kestic_daemon::dbus_api::BackendSecrets;
 use kestic_i18n::codes::ConnectionTestCode;
 use kestic_i18n::messages::SFTP_PATH_WITH_PARENT;
 use kestic_test_support::password::strong_password;
-use kestic_test_support::sftp_server::SftpServerGuard;
 use std::fs;
 use std::path::Path;
-use time::macros::datetime;
 
 const PARENT_PATH: &str = "/srv/x/../repo";
 
@@ -41,16 +36,7 @@ fn start_rig(root: &Path, base: &str, config: &str) -> M3Rig {
     let (config_path, _) = daemon_paths(root, &latest_variant().sub(base));
     fs::create_dir_all(config_path.parent().expect("config dir")).expect("mkdir config");
     fs::write(&config_path, config).expect("write config");
-    M3Rig::start(
-        root,
-        &latest_variant(),
-        base,
-        datetime!(2026-12-01 10:00:00 UTC),
-        |opts| {
-            opts.enable_scheduler = false;
-            opts.enable_monitors = false;
-        },
-    )
+    common::rigs::start_on_request_rig(root, &latest_variant(), base, |_| {})
 }
 
 fn sftp_kind(path: &str) -> DestinationKind {
@@ -86,47 +72,23 @@ fn ac_m6_19_1_parent_segment_in_sftp_path_is_refused() {
         "KESTIC_M6_19_1_INNER",
         |root| {
             let variant = latest_variant();
-            let sub = variant.sub("M6S19A");
-            let dir = root.join(&sub);
-            let server = SftpServerGuard::start(&dir.join("sshd"));
-            let wrapper = ResticWrapper::create(&dir.join("wrapper"), &variant.bin);
-            let daemon = spawn_m3_daemon(
-                root,
-                M3DaemonOpts {
-                    ssh_config: Some(server.ssh_config.clone()),
-                    ..M3DaemonOpts::on_request(&sub, &variant.bus_name("M6S19A"), &wrapper.path)
-                },
-            );
+            let sftp_rig = common::sftp::SftpDaemonRig::start(root, &variant, "M6S19A");
+            let dir = &sftp_rig.dir;
+            let wrapper = &sftp_rig.wrapper;
+            let daemon = sftp_rig.daemon;
             let client = &daemon.client;
-            let at = |path: &Path| {
-                Destination::new(
-                    "Server",
-                    DestinationKind::Sftp {
-                        host: "127.0.0.1".to_string(),
-                        port: server.port,
-                        user: server.user.clone(),
-                        path: path.to_string_lossy().into_owned(),
-                    },
-                )
-                .expect("SFTP destination")
-            };
+            let at = |path: &Path| common::sftp::sftp_destination("Server", &sftp_rig.server, path);
             let no_secrets = BackendSecrets::default();
             let repo_password = strong_password();
 
             let saved = at(&dir.join("repo"));
-            let tested = client
-                .test_destination_connection(&saved, "init", "", &no_secrets)
-                .expect("TestDestinationConnection");
-            let key = tested.host_key.expect("host key of the unknown server");
-            client
-                .trust_host_key(&key.host_key_id)
-                .expect("TrustHostKey");
-            let starts = restic_starts(&wrapper);
+            common::sftp::trust_sftp_host_key(client, &saved, "init");
+            let starts = restic_starts(wrapper);
             client
                 .add_destination(&saved, "init", &repo_password, &no_secrets)
                 .expect("AddDestination with a plain path");
             assert!(
-                restic_starts(&wrapper) > starts,
+                restic_starts(wrapper) > starts,
                 "the plain path starts restic on this server"
             );
 
@@ -135,7 +97,7 @@ fn ac_m6_19_1_parent_segment_in_sftp_path_is_refused() {
             let mut edited = saved.clone();
             edited.kind = new_dest.kind.clone();
             let config_before = fs::read(&daemon.config_path).expect("config");
-            let starts = restic_starts(&wrapper);
+            let starts = restic_starts(wrapper);
 
             let added = client
                 .add_destination(&new_dest, "init", &repo_password, &no_secrets)
@@ -174,7 +136,7 @@ fn ac_m6_19_1_parent_segment_in_sftp_path_is_refused() {
             }
 
             assert_eq!(
-                restic_starts(&wrapper),
+                restic_starts(wrapper),
                 starts,
                 "(b) restic started for the path with a `..` folder: {:?}",
                 wrapper.entries()

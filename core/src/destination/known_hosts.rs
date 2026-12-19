@@ -26,7 +26,7 @@ pub(super) const SCAN_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Longest Kestic waits for `ssh -G`, `ssh-keygen` or `ssh-keyscan` (whose own limit is
 /// [`SCAN_TIMEOUT`]).
-const TOOL_TIMEOUT: Duration = Duration::from_secs(12);
+pub(super) const TOOL_TIMEOUT: Duration = Duration::from_secs(12);
 
 /// Every write of Kestic's `known_hosts` file in this process, one after the other.
 static WRITE_LOCK: Mutex<()> = Mutex::new(());
@@ -919,6 +919,14 @@ fn line_names(line: &str) -> impl Iterator<Item = &str> {
     names.split(',').filter(|n| !n.is_empty())
 }
 
+/// Remaining timeout budget for a follow-up `ssh` login-failure probe.
+pub(super) fn remaining_login_timeout(budget: Option<Duration>, elapsed: Duration) -> Duration {
+    match budget {
+        Some(limit) => limit.saturating_sub(elapsed),
+        None => TOOL_TIMEOUT,
+    }
+}
+
 /// Why ssh cannot log in to the server, asked from ssh itself with Kestic's options: restic ends
 /// as soon as the SFTP session fails, often before it has passed on the line of ssh that says
 /// why. `None` when ssh names no host key or login failure.
@@ -927,9 +935,13 @@ pub(super) fn login_failure(
     port: u16,
     user: &str,
     paths: &KnownHostsPaths,
+    timeout: Duration,
 ) -> Option<SshFailure> {
+    if timeout.is_zero() {
+        return None;
+    }
     let args = sftp::sftp_ssh_args(host, port, user, paths);
-    let out = run_tool("ssh", &args, None).ok()?;
+    let out = run_tool_within("ssh", &args, None, timeout).ok()?;
     let stderr = String::from_utf8_lossy(&out.stderr)
         .lines()
         .map(|line| format!("subprocess ssh: {line}"))

@@ -9,7 +9,7 @@ pub(super) mod host_keys;
 pub(super) mod update;
 
 use self::connect::{claim_new_destination, clear_offers_for};
-use self::host_keys::SftpSetupGuard;
+use self::host_keys::{HostKeyOffers, SftpSetupGuard};
 use super::error::{
     KesticServiceErr, map_config_err, map_destination_err, map_provider_err, map_secret_err,
     parse_setup_mode, password_problem_err,
@@ -232,6 +232,7 @@ struct DestinationTestInputs<'a> {
     kestic_binary: &'a Path,
     secret_store: &'a dyn SecretStore,
     clock: &'a dyn Clock,
+    host_key_offers: &'a Mutex<HostKeyOffers>,
     runtime_dir: Option<&'a Path>,
     /// The ssh configuration file ([`crate::service::DaemonRunConfig::ssh_config`]).
     ssh_config: Option<&'a Path>,
@@ -283,6 +284,7 @@ fn test_destination_connection_impl(inputs: DestinationTestInputs<'_>) -> Connec
                 inputs.dest,
                 inputs.backend,
                 edit.deps,
+                inputs.host_key_offers,
             );
             if res.ok {
                 res.detected_mode = Some(DetectedSetupMode::Connect);
@@ -296,7 +298,7 @@ fn test_destination_connection_impl(inputs: DestinationTestInputs<'_>) -> Connec
     }
 
     if let Err(err) = preflight_check_destination(inputs.dest, DEFAULT_CONNECT_TIMEOUT) {
-        return destination_error_result(err, inputs.clock);
+        return destination_error_result(err, inputs.clock, inputs.host_key_offers);
     }
 
     if let Some(edit) = &inputs.edit
@@ -308,6 +310,7 @@ fn test_destination_connection_impl(inputs: DestinationTestInputs<'_>) -> Connec
             inputs.dest,
             inputs.backend,
             edit.deps,
+            inputs.host_key_offers,
         );
     }
 
@@ -355,7 +358,7 @@ fn run_new_repository_probe(
         ssh_config: inputs.ssh_config,
     };
     probe_new_repository(inputs.dest, &backend, &runtime)
-        .map_err(|err| destination_error_result(err, inputs.clock))
+        .map_err(|err| destination_error_result(err, inputs.clock, inputs.host_key_offers))
 }
 
 /// The test of a new repository on a backend with a login (S3): checks the login and that no
@@ -430,27 +433,44 @@ fn escape_control_chars(text: &str) -> String {
 
 /// The connection test result of a failed restic probe; an unknown SFTP host key is kept for
 /// `TrustHostKey`, a changed one Kestic may replace for `ReplaceHostKey`.
-fn destination_error_result(err: DestinationError, clock: &dyn Clock) -> ConnectionTestResultDto {
+fn destination_error_result(
+    err: DestinationError,
+    clock: &dyn Clock,
+    offers: &Mutex<HostKeyOffers>,
+) -> ConnectionTestResultDto {
     if let Some(line) = err.sftp_unavailable_detail() {
         return test_failure(ConnectionTestCode::SftpUnavailable, line);
     }
     let kind = match err {
         DestinationError::HostKeyUnknown(key) => {
-            return ConnectionTestResultDto {
-                host_key: Some(Box::new(self::host_keys::offer_host_key(&key, clock))),
-                ..test_failure(ConnectionTestCode::UnknownHostKey, key.name.clone())
+            return match self::host_keys::offer_host_key(offers, &key, clock) {
+                Ok(dto) => ConnectionTestResultDto {
+                    host_key: Some(Box::new(dto)),
+                    ..test_failure(ConnectionTestCode::UnknownHostKey, key.name.clone())
+                },
+                Err(err) => test_failure(
+                    ConnectionTestCode::Internal,
+                    format!("could not create host key offer: {err}"),
+                ),
             };
         }
         DestinationError::HostKeyChanged(changed) => {
+            let file = changed.file.to_string_lossy().into_owned();
+            let host_key = match changed.replacement.as_ref() {
+                Some(r) => match self::host_keys::offer_replacement(offers, r, clock) {
+                    Ok(dto) => Some(Box::new(dto)),
+                    Err(err) => {
+                        return test_failure(
+                            ConnectionTestCode::Internal,
+                            format!("could not create host key replacement offer: {err}"),
+                        );
+                    }
+                },
+                None => None,
+            };
             return ConnectionTestResultDto {
-                host_key: changed
-                    .replacement
-                    .as_ref()
-                    .map(|r| Box::new(self::host_keys::offer_replacement(r, clock))),
-                ..test_failure(
-                    ConnectionTestCode::HostKeyChanged,
-                    changed.file.to_string_lossy().into_owned(),
-                )
+                host_key,
+                ..test_failure(ConnectionTestCode::HostKeyChanged, file)
             };
         }
         DestinationError::Runner(ResticRunError::CredentialsNotEntered { variables, .. }) => {
@@ -586,7 +606,7 @@ fn check_connect_existing_destination(
             if let Err(err) =
                 check_existing_repository_with_fallback(inputs.dest, &repo_pw, &backend, &runtime)
             {
-                return destination_error_result(err, inputs.clock);
+                return destination_error_result(err, inputs.clock, inputs.host_key_offers);
             }
         }
         None => match probe_repository(inputs.dest, &backend, &runtime) {
@@ -594,7 +614,7 @@ fn check_connect_existing_destination(
             Ok(RepositoryProbe::Missing | RepositoryProbe::BucketMissing) => {
                 return test_failure(ConnectionTestCode::RepositoryMissing, String::new());
             }
-            Err(err) => return destination_error_result(err, inputs.clock),
+            Err(err) => return destination_error_result(err, inputs.clock, inputs.host_key_offers),
         },
     }
 
@@ -873,7 +893,7 @@ pub(crate) fn test_destination_connection_unlocked(
         Err(e) => return test_failure(ConnectionTestCode::InvalidInput, e),
     };
 
-    let (saved, dup_name, deps, mount_inspector, search_path) = {
+    let (saved, dup_name, deps, host_key_offers, mount_inspector, search_path) = {
         let guard = shared.lock_unpoisoned();
         let saved = guard.config.destination(&dest.id).cloned();
         let is_existing = saved.is_some();
@@ -886,6 +906,7 @@ pub(crate) fn test_destination_connection_unlocked(
             saved,
             dup_name,
             guard.restic_deps(),
+            Arc::clone(&guard.host_key_offers),
             Arc::clone(&guard.mount_inspector),
             guard.program_search_path(),
         )
@@ -902,6 +923,7 @@ pub(crate) fn test_destination_connection_unlocked(
         kestic_binary: &deps.kestic_binary,
         secret_store: deps.secret_store.as_ref(),
         clock: deps.clock.as_ref(),
+        host_key_offers: &host_key_offers,
         runtime_dir: deps.runtime_dir.as_deref(),
         ssh_config: deps.ssh_config.as_deref(),
         search_path: search_path.as_deref(),
@@ -927,9 +949,11 @@ mod tests {
     /// not respond», the code the GUI shows with its action.
     #[test]
     fn restic_that_does_not_answer_is_reported_as_not_responding() {
+        let offers = Mutex::new(HostKeyOffers::default());
         let result = destination_error_result(
             DestinationError::NotResponding("restic did not finish within 15 s".to_string()),
             &kestic_core::clock::SystemClock,
+            &offers,
         );
         assert!(!result.ok, "the test failed");
         assert_eq!(result.error_kind, Some(ConnectionTestCode::NotResponding));
@@ -939,9 +963,11 @@ mod tests {
     /// code and names the cause, instead of passing the password through `/tmp`.
     #[test]
     fn ac_m6_02_9_connection_test_without_runtime_dir_is_a_defined_error() {
+        let offers = Mutex::new(HostKeyOffers::default());
         let result = destination_error_result(
             DestinationError::PasswordFile(KeyFilesError::RuntimeDirMissing),
             &kestic_core::clock::SystemClock,
+            &offers,
         );
         assert!(!result.ok, "(a) the test failed");
         assert_eq!(
@@ -963,8 +989,9 @@ mod tests {
     #[test]
     fn ac_m6_20_2_ssh_problems_have_own_codes() {
         let clock = kestic_core::clock::SystemClock;
+        let offers = Mutex::new(HostKeyOffers::default());
         let result = |err: HostKeyError| {
-            destination_error_result(DestinationError::HostKeyCheck(err), &clock)
+            destination_error_result(DestinationError::HostKeyCheck(err), &clock, &offers)
         };
 
         let name = result(HostKeyError::UnusableName("nas*.lan".to_string()));
@@ -1029,11 +1056,13 @@ mod tests {
     #[test]
     fn ac_m6_20_3_refused_subsystem_has_its_own_code() {
         let clock = kestic_core::clock::SystemClock;
+        let offers = Mutex::new(HostKeyOffers::default());
         let refused = destination_error_result(
             DestinationError::Unreachable(
                 "subprocess ssh: subsystem request failed on channel 0".to_string(),
             ),
             &clock,
+            &offers,
         );
         assert_eq!(
             refused.error_kind,
@@ -1047,6 +1076,7 @@ mod tests {
         let unreachable = destination_error_result(
             DestinationError::Unreachable("dial tcp: connection refused".to_string()),
             &clock,
+            &offers,
         );
         assert_eq!(
             unreachable.error_kind,

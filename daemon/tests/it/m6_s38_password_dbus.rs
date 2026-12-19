@@ -26,7 +26,6 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
-use time::macros::datetime;
 
 const INVALID_PASSWORD: &str = "net.daester.Kestic.Error.InvalidPassword";
 const WRONG_PASSWORD: &str = "net.daester.Kestic.Error.WrongPassword";
@@ -44,16 +43,7 @@ fn refused_passwords(valid: &str) -> Vec<String> {
 }
 
 fn rig(root: &Path, base: &str) -> M3Rig {
-    M3Rig::start(
-        root,
-        &latest_variant(),
-        base,
-        datetime!(2026-12-01 10:00:00 UTC),
-        |o| {
-            o.enable_monitors = false;
-            o.enable_scheduler = false;
-        },
-    )
+    common::rigs::start_on_request_rig(root, &latest_variant(), base, |_| {})
 }
 
 fn stored_password(dest: &Destination) -> Option<Vec<u8>> {

@@ -25,7 +25,7 @@ use kestic_test_support::config::load_config;
 use kestic_test_support::release_mock::{
     LATEST_PATH, ReleaseFiles, Route, TestSigningKey, asset_path, restic_stand_in_archive,
 };
-use kestic_test_support::tools::{free_loopback_port, write_executable};
+use kestic_test_support::tools::free_loopback_port;
 use kestic_test_support::wait::{wait_for_value, wait_until};
 use std::fs;
 use std::os::unix::fs::MetadataExt;
@@ -49,18 +49,12 @@ fn data_dir() -> PathBuf {
     .expect("data dir")
 }
 
-fn version_script(version: &str) -> String {
-    format!("#!/bin/sh\necho '{{\"message_type\":\"version\",\"version\":\"{version}\"}}'\n")
-}
-
 /// Puts a restic stand-in reporting `version` in place as the app-managed binary; returns its
 /// bytes and inode.
 fn app_managed_stand_in(version: &str) -> (Vec<u8>, u64) {
-    let dir = data_dir();
-    fs::create_dir_all(&dir).expect("data dir");
-    let binary = app_managed_binary(&dir);
+    let binary = app_managed_binary(&data_dir());
     let _ = fs::remove_file(&binary);
-    write_executable(&binary, &version_script(version));
+    kestic_test_support::release_mock::write_restic_stand_in(&binary, version);
     binary_identity(&binary)
 }
 
@@ -337,10 +331,8 @@ fn ac_m5_06_12_no_release_access_before_start() {
         |root| {
             let key = TestSigningKey::generate("kestic-test-release");
             let mock = serve(&ReleaseFiles::signed(RELEASE, &key), &key, Vec::new());
-            write_executable(
+            kestic_test_support::release_mock::write_restic_0_16_4_stand_in(
                 &root.join(SYSTEM_PROGRAMS_DIR).join("restic"),
-                "#!/bin/sh\nif [ \"$1\" = version ] && [ -z \"$2\" ]; then\n  \
-                 echo 'restic 0.16.4 compiled with go1.22.2 on linux/amd64'\n  exit 0\nfi\nexit 1\n",
             );
             let variant = latest_variant();
             let sub = variant.sub("S06B12");

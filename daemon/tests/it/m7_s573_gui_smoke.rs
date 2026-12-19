@@ -17,7 +17,7 @@
 //!   backup's snapshots (`firstRestoreId`).
 
 use crate::common;
-use common::m3::{M3DaemonOpts, M3Rig, StdFakes, latest_variant, spawn_m3_daemon, wait_for_state};
+use common::m3::{M3DaemonOpts, spawn_m3_daemon, wait_for_state};
 use common::{find_kestic_binary, run_isolated_test};
 use kestic_core::config::save_config;
 use kestic_core::model::RunStatus;
@@ -35,16 +35,12 @@ fn m7_s573_unify_snapshots_smoke() {
         "m7_s573_unify_snapshots_smoke",
         "KESTIC_M7_573_GUI_INNER",
         |root| {
-            let variant = latest_variant();
-            let _fakes = StdFakes::start();
-            let rig = M3Rig::start_on(
+            let smoke_rig = common::rigs::GuiSmokeRig::start_with(
                 root,
-                &variant,
-                "",
-                KESTIC_BUS_NAME,
                 datetime!(2026-12-12 10:00:00 UTC),
                 |o| o.enable_scheduler = false,
             );
+            let rig = smoke_rig.rig;
             let alpha = rig.add_backup("Alpha", |_| {});
             let beta = rig.add_backup("<b>Beta &amp; Work</b>", |_| {});
             let ro = rig.add_backup("ReadOnly", |_| {});
@@ -142,16 +138,12 @@ fn m7_s579_restore_placeholder_smoke() {
         "m7_s579_restore_placeholder_smoke",
         "KESTIC_M7_579_GUI_INNER",
         |root| {
-            let variant = latest_variant();
-            let _fakes = StdFakes::start();
-            let rig = M3Rig::start_on(
+            let smoke_rig = common::rigs::GuiSmokeRig::start_with(
                 root,
-                &variant,
-                "",
-                KESTIC_BUS_NAME,
                 datetime!(2026-12-13 10:00:00 UTC),
                 |o| o.enable_scheduler = false,
             );
+            let rig = smoke_rig.rig;
             let alpha = rig.add_backup("Alpha", |_| {});
             let beta = rig.add_backup("Beta", |_| {});
 

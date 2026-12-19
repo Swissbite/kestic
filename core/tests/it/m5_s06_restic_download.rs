@@ -18,7 +18,6 @@ use kestic_test_support::release_mock::{
     LATEST_PATH, ReleaseFiles, ReleaseMock, Route, TestSigningKey, asset_path, bzip2_compress,
     keyring_of, restic_stand_in_script,
 };
-use kestic_test_support::tools::write_executable;
 use std::ffi::OsString;
 use std::fs;
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
@@ -100,12 +99,8 @@ impl Setup {
 
     /// Puts an app-managed restic 0.18.0 stand-in in place; returns its bytes and inode.
     fn existing_binary(&self) -> (Vec<u8>, u64) {
-        fs::create_dir_all(&self.data_dir).expect("data dir");
         let binary = app_managed_binary(&self.data_dir);
-        write_executable(
-            &binary,
-            "#!/bin/sh\necho '{\"message_type\":\"version\",\"version\":\"0.18.0\"}'\n",
-        );
+        kestic_test_support::release_mock::write_restic_stand_in(&binary, "0.18.0");
         let meta = fs::metadata(&binary).expect("old binary");
         (fs::read(&binary).expect("read old binary"), meta.ino())
     }
@@ -450,12 +445,8 @@ fn ac_m5_06_7_foreign_target_and_failed_rename() {
 #[test]
 fn ac_m5_06_7_same_version_is_already_current() {
     let setup = Setup::new(None);
-    fs::create_dir_all(&setup.data_dir).expect("data dir");
     let binary = app_managed_binary(&setup.data_dir);
-    write_executable(
-        &binary,
-        &format!("#!/bin/sh\necho '{{\"message_type\":\"version\",\"version\":\"{RELEASE}\"}}'\n"),
-    );
+    kestic_test_support::release_mock::write_restic_stand_in(&binary, RELEASE);
     let inode = fs::metadata(&binary).expect("binary").ino();
     let path = path_env();
     let outcome = install_latest_with_anchor(&setup.request(&path), &setup.anchor());
@@ -475,12 +466,8 @@ fn ac_m5_06_7_same_version_is_already_current() {
 #[test]
 fn older_release_than_installed_is_refused() {
     let setup = Setup::new(None);
-    fs::create_dir_all(&setup.data_dir).expect("data dir");
     let binary = app_managed_binary(&setup.data_dir);
-    write_executable(
-        &binary,
-        "#!/bin/sh\necho '{\"message_type\":\"version\",\"version\":\"0.20.0\"}'\n",
-    );
+    kestic_test_support::release_mock::write_restic_stand_in(&binary, "0.20.0");
     let inode = fs::metadata(&binary).expect("binary").ino();
     let path = path_env();
     let outcome = install_latest_with_anchor(&setup.request(&path), &setup.anchor());

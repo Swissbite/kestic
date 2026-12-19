@@ -920,6 +920,9 @@ pub struct DestinationMaintenanceEvalInput<'a> {
     pub global_pause: Option<&'a PauseState>,
     pub destination_busy: bool,
     pub destination_reachable: bool,
+    /// True when the destination's last maintenance run stopped with a blocking host-key/TLS error
+    /// (see `maintenance_run_blocks_schedule`).
+    pub has_permanent_error: bool,
 }
 
 /// Evaluates whether maintenance (`pending_forget` -> `prune` -> `check`) is due on `destination`.
@@ -976,6 +979,7 @@ pub fn evaluate_destination_maintenance(
         && !paused
         && !input.destination_busy
         && input.destination_reachable
+        && !input.has_permanent_error
         && !in_backoff
         && !backoff_exhausted
         && maintenance_conditions_met(env);

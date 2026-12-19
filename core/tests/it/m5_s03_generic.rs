@@ -5,7 +5,7 @@
 //! «Geheim» default, secret values only in the password store and in restic's environment, and
 //! the program a backend needs. A restic stand-in records its arguments and environment.
 
-use kestic_core::clock::FakeClock;
+use kestic_core::clock::{Clock, FakeClock};
 use kestic_core::config::{AppConfig, save_config};
 use kestic_core::destination::credentials::BackendCredentials;
 use kestic_core::destination::generic::{
@@ -16,7 +16,7 @@ use kestic_core::destination::types::RequiredProgram;
 use kestic_core::destination::{DestinationSetupMode, setup_destination};
 use kestic_core::model::{Destination, DestinationKind, ModelError};
 use kestic_core::provider::ResolvedRestic;
-use kestic_core::restic::{ResticCommandSpec, ResticRuntime, run_restic};
+use kestic_core::restic::{ResticCommandSpec, run_restic};
 use kestic_core::secrets::{
     FileSecretStore, InMemorySecretStore, SecretKind, SecretStore, SecretValue,
 };
@@ -132,15 +132,8 @@ fn ac_m5_03_2_secret_variable_only_in_store_and_restic_environment() {
         b2_key_kind.clone(),
         Some(SecretValue::from_str_secret(&secret)),
     );
-    let runtime = ResticRuntime {
-        resolved: &resolved,
-        kestic_binary: &helper,
-        secret_store: &store,
-        clock: &clock,
-        cache_dir: None,
-        runtime_dir: Some(private_runtime_dir()),
-        ssh_config: None,
-    };
+    let env = crate::common::TempResticEnv::new(dir.path(), clock.now_utc());
+    let runtime = env.runtime(&resolved, &store);
     setup_destination(
         &dest,
         DestinationSetupMode::InitNew,
@@ -491,15 +484,8 @@ fn m5_03_snapshot_list_and_prune_preview_check_a_generic_destination_first() {
         "the snapshot list stops at the pre-check"
     );
 
-    let runtime = ResticRuntime {
-        resolved: &resolved,
-        kestic_binary: &helper,
-        secret_store: &store,
-        clock: &clock,
-        cache_dir: None,
-        runtime_dir: Some(private_runtime_dir()),
-        ssh_config: None,
-    };
+    let env = crate::common::TempResticEnv::new(dir.path(), clock.now_utc());
+    let runtime = env.runtime(&resolved, &store);
     let preview = execute_prune_dry_run(&dest, &runtime, None, &[]);
     assert!(
         preview.as_ref().is_err_and(unreachable),
@@ -533,17 +519,8 @@ fn m5_03_rclone_connection_error_fails_the_pre_check() {
     };
     let store = InMemorySecretStore::new();
     let dest = generic("rclone:X:path", Vec::new()).expect("destination");
-    let clock = FakeClock::new(datetime!(2026-12-01 10:00:00 UTC));
-    let helper = dir.path().join("kestic");
-    let runtime = ResticRuntime {
-        resolved: &resolved,
-        kestic_binary: &helper,
-        secret_store: &store,
-        clock: &clock,
-        cache_dir: None,
-        runtime_dir: Some(private_runtime_dir()),
-        ssh_config: None,
-    };
+    let env = crate::common::TempResticEnv::new(dir.path(), datetime!(2026-12-01 10:00:00 UTC));
+    let runtime = env.runtime(&resolved, &store);
 
     assert!(
         matches!(

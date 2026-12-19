@@ -10,23 +10,14 @@
 
 use crate::common;
 
-use common::m3::{M3Rig, StdFakes, latest_variant};
+use common::m3::{M3Rig, StdFakes};
 use common::run_isolated_test;
-use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use time::macros::datetime;
 
 fn rig(root: &Path) -> M3Rig {
-    M3Rig::start_on(
-        root,
-        &latest_variant(),
-        "",
-        KESTIC_BUS_NAME,
-        datetime!(2026-12-01 10:00:00 UTC),
-        |_| {},
-    )
+    common::rigs::start_gui_rig(root)
 }
 
 /// A folder `name` below `root` with a fake of each program in `programs`; each start appends

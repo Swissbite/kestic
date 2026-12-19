@@ -20,7 +20,6 @@ use kestic_test_support::gui::{
 };
 use kestic_test_support::password::strong_password;
 use kestic_test_support::release_mock::{ReleaseFiles, TestSigningKey};
-use kestic_test_support::tools::write_executable;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -302,10 +301,7 @@ fn ac_m6_01_10_11_15_outdated_and_missing_restic_gui_smoke() {
                 .iter()
                 .enumerate()
             {
-                write_executable(
-                    &old_restic,
-                    "#!/bin/sh\nif [ \"$1\" = \"version\" ]; then echo '{\"message_type\":\"version\",\"version\":\"0.16.4\"}'; exit 0; fi\nexit 1\n",
-                );
+                kestic_test_support::release_mock::write_restic_0_16_4_stand_in(&old_restic);
                 let sub_root = root.join(format!("outdated-{idx}"));
                 let home = sub_root.join("home");
                 let xdg_cfg = sub_root.join("xdg-config");

@@ -7,10 +7,9 @@
 //! destination is marked unreachable, and prompt status recovery upon re-probe.
 
 use crate::common;
-use common::m3::{M3Rig, StdFakes, connect_rest_repo, latest_variant, wait_for_state};
+use common::m3::{connect_rest_repo, latest_variant, wait_for_state};
 use common::{find_kestic_binary, run_isolated_test};
 use kestic_core::model::{Destination, DestinationKind};
-use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
 use kestic_test_support::gui::{IsolatedEnv, SmokeContext};
 use kestic_test_support::tools::RestServerGuard;
 use kestic_test_support::wait::wait_until_within;
@@ -34,15 +33,12 @@ fn m8_s555_overview_unreachable_refresh_smoke() {
             ] {
                 let sub_root = root.join(format!("{layout}-{lang}"));
                 fs::create_dir_all(&sub_root).unwrap();
-                let _fakes = StdFakes::start();
-                let rig = M3Rig::start_on(
+                let smoke_rig = common::rigs::GuiSmokeRig::start_with(
                     &sub_root,
-                    &variant,
-                    "",
-                    KESTIC_BUS_NAME,
                     datetime!(2026-12-14 10:00:00 UTC),
                     |o| o.enable_scheduler = false,
                 );
+                let rig = smoke_rig.rig;
                 let rest_data = sub_root.join("rest-data");
                 let mut rest = RestServerGuard::start_no_auth(&rest_data);
                 let rest_port = rest.port;

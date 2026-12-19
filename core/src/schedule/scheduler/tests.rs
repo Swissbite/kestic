@@ -191,3 +191,58 @@ fn ac_m7_211_2_every_n_hours_catchup_overdue_and_anchor() {
         "(c) no immediate catch-up after schedule change"
     );
 }
+
+#[test]
+fn maintenance_with_permanent_error_is_not_due_now() {
+    let mut dest = Destination::new(
+        "NAS",
+        crate::model::DestinationKind::Local {
+            path: "/tmp/kestic-maint-perm-err".into(),
+        },
+    )
+    .expect("dest");
+    dest.maintenance.prune = MaintenanceEntrySchedule::Daily {
+        time: crate::model::TimeOfDay::new(12, 0).expect("time"),
+    };
+    let state = DestinationMaintenanceState {
+        baseline_at: Some(time::macros::datetime!(2026-12-01 10:00:00 UTC)),
+        ..DestinationMaintenanceState::default()
+    };
+    let env = SystemEnvironment::desktop_connected();
+    let tz = TimezoneSpec::Named("UTC".to_string());
+    let now = time::macros::datetime!(2026-12-01 12:30:00 UTC);
+
+    let ok_need = evaluate_destination_maintenance(
+        &DestinationMaintenanceEvalInput {
+            destination: &dest,
+            state: &state,
+            has_pending_forget: false,
+            global_pause: None,
+            destination_busy: false,
+            destination_reachable: true,
+            has_permanent_error: false,
+        },
+        &env,
+        now,
+        &tz,
+    );
+    assert!(ok_need.prune_due);
+    assert!(ok_need.due_now);
+
+    let blocked_need = evaluate_destination_maintenance(
+        &DestinationMaintenanceEvalInput {
+            destination: &dest,
+            state: &state,
+            has_pending_forget: false,
+            global_pause: None,
+            destination_busy: false,
+            destination_reachable: true,
+            has_permanent_error: true,
+        },
+        &env,
+        now,
+        &tz,
+    );
+    assert!(blocked_need.prune_due);
+    assert!(!blocked_need.due_now);
+}

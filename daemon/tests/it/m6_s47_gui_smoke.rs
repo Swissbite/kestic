@@ -9,37 +9,18 @@
 
 use crate::common;
 
-use common::m3::{
-    M3Rig, StdFakes, backup_summary, latest_variant, no_run_conditions as no_conditions,
-    wait_for_state,
-};
+use common::m3::{backup_summary, no_run_conditions as no_conditions, wait_for_state};
+use common::rigs::GuiSmokeRig as Rig;
 use common::run_isolated_test;
 use kestic_core::model::RunStatus;
 use kestic_core::mount::{FakeMountInspector, FakeMountState, MountInspector};
-use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
-use time::macros::datetime;
-
-/// The daemon of a test.
-struct Rig {
-    rig: M3Rig,
-    _fakes: StdFakes,
-}
 
 fn start(root: &Path) -> Rig {
-    let fakes = StdFakes::start();
-    let rig = M3Rig::start_on(
-        root,
-        &latest_variant(),
-        "",
-        KESTIC_BUS_NAME,
-        datetime!(2026-12-01 10:00:00 UTC),
-        |o| o.enable_scheduler = false,
-    );
-    Rig { rig, _fakes: fakes }
+    Rig::start(root)
 }
 
 /// The destinations «NAS» and «Spare» (no backups, so it can be removed) and the backups «Home»
@@ -163,20 +144,14 @@ fn ac_m6_47b_3_wizard_summary_names_excluded_mounts() {
         "ac_m6_47b_3_wizard_summary_names_excluded_mounts",
         "KESTIC_M6_47B_3_INNER",
         |root| {
-            let fakes = StdFakes::start();
             let mounts = Arc::new(FakeMountInspector::new(FakeMountState::default()));
             let mounts_for_rig = Arc::clone(&mounts);
-            let rig = M3Rig::start_on(
-                root,
-                &latest_variant(),
-                "",
-                KESTIC_BUS_NAME,
-                datetime!(2026-12-01 10:00:00 UTC),
-                |o| {
-                    o.enable_scheduler = false;
-                    o.mount_inspector = Some(mounts_for_rig as Arc<dyn MountInspector>);
-                },
-            );
+            let smoke_rig = Rig::start_with(root, common::rigs::DEFAULT_RIG_TIME, |o| {
+                o.enable_scheduler = false;
+                o.mount_inspector = Some(mounts_for_rig as Arc<dyn MountInspector>);
+            });
+            let fakes = smoke_rig._fakes;
+            let rig = smoke_rig.rig;
             let dest = rig.add_destination("NAS", |_| {});
             let home = rig.add_backup_to(&dest, "Home", |b| {
                 b.run_conditions = no_conditions();
@@ -240,20 +215,14 @@ fn ac_m6_47c_3_preview_shows_excluded_mount_state() {
         "ac_m6_47c_3_preview_shows_excluded_mount_state",
         "KESTIC_M6_47C_3_INNER",
         |root| {
-            let fakes = StdFakes::start();
             let mounts = Arc::new(FakeMountInspector::new(FakeMountState::default()));
             let mounts_for_rig = Arc::clone(&mounts);
-            let rig = M3Rig::start_on(
-                root,
-                &latest_variant(),
-                "",
-                KESTIC_BUS_NAME,
-                datetime!(2026-12-01 10:00:00 UTC),
-                |o| {
-                    o.enable_scheduler = false;
-                    o.mount_inspector = Some(mounts_for_rig as Arc<dyn MountInspector>);
-                },
-            );
+            let smoke_rig = Rig::start_with(root, common::rigs::DEFAULT_RIG_TIME, |o| {
+                o.enable_scheduler = false;
+                o.mount_inspector = Some(mounts_for_rig as Arc<dyn MountInspector>);
+            });
+            let fakes = smoke_rig._fakes;
+            let rig = smoke_rig.rig;
             let dest = rig.add_destination("NAS", |_| {});
             let home = rig.add_backup_to(&dest, "Home", |b| {
                 b.run_conditions = no_conditions();
