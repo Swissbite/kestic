@@ -280,7 +280,7 @@ export const DE_SHOWCASE: ShowcaseTexts = {
       },
       {
         title: "Lizenz & aktuelle Grenzen",
-        text: "GPL-3.0-or-later, REUSE-konform. Ziele, die nur Anhängen erlauben (immutable), werden in v0.9.0 nicht unterstützt.",
+        text: "GPL-3.0-or-later, REUSE-konform. Ziele, die nur Anhängen erlauben (immutable), werden in v0.9.1 nicht unterstützt.",
         label: "Bekannte Einschränkungen (Englisch)",
         href: `${REPO_URL}/blob/main/README.md#known-limitations`,
       },
@@ -312,13 +312,13 @@ export const DE_SHOWCASE: ShowcaseTexts = {
       "Die Installation des .deb-Pakets richtet auf Wunsch automatisch die offizielle signierte APT-Paketquelle ({aptUrl}, Schlüssel {keyring}) ein, sodass apt und KDE Discover künftige Aktualisierungen und vollständige AppStream-Metadaten automatisch liefern.",
   },
   status: {
-    title: "Release v0.9.0",
+    title: "Release v0.9.1",
     summary:
-      "Acht Meilensteine (M0–M7), v0.7.1, v0.8.0 und v0.9.0 (Sprachen & deutsches Handbuch) sind abgeschlossen – mit vollständiger deutscher Desktop-Übersetzung samt automatischen Varianten für die Schweiz und Liechtenstein, deutschem Online-/Offline-Handbuch und deutscher Manpage, mehrsprachiger Website, lokalisierten Zahlenformaten und Feinschliff für schmale Fenster.",
-    releaseHighlights: "Highlights von v0.9.0 (Englisch)",
+      "Acht Meilensteine (M0–M7), v0.7.1, v0.8.0, v0.9.0 und v0.9.1 (UI-Feinschliff & kleine Korrekturen) sind abgeschlossen – mit flackerfreien Seitenübergängen, sofortiger Lauf-Kopfzeile und Ladezuständen, passender Darstellung der Befehls-Karten bei schmalen Fenstern sowie aufgeräumter Website-Übersetzungsstruktur und pfadbezogenen CI-Prüfungen.",
+    releaseHighlights: "Highlights von v0.9.1 (Englisch)",
     onlineHandbook: "Online-Handbuch",
-    plannedAfter: "Geplant nach v0.9.0 (Deutsch)",
-    milestoneHistorySummary: "Meilenstein-Verlauf (M0–M7, v0.7.1, v0.8.0, v0.9.0)",
+    plannedAfter: "Geplant nach v0.9.1 (Deutsch)",
+    milestoneHistorySummary: "Meilenstein-Verlauf (M0–M7, v0.7.1, v0.8.0, v0.9.0, v0.9.1)",
     milestones: [
       {
         id: "M0",
@@ -390,6 +390,13 @@ export const DE_SHOWCASE: ShowcaseTexts = {
         name: "Sprachen & deutsches Handbuch",
         scope:
           "Vollständige deutsche Oberfläche mit automatischen Varianten für die Schweiz und Liechtenstein, Ein-Datei-Übersetzungsablauf, deutsches Online-/Offline-Handbuch und deutsche Manpage, mehrsprachige Website, lokalisierte Zahlenformate sowie Feinschliff für schmale Fenster.",
+        state: "erledigt",
+      },
+      {
+        id: "v0.9.1",
+        name: "UI-Feinschliff & kleine Korrekturen",
+        scope:
+          "Flackerfreie Seitenübergänge, sofortige Lauf-Kopfzeile und Ladezustände, schmale Befehls-Karten ohne Abschneiden, bereinigte Website-Übersetzungsstruktur sowie pfadbezogene CI-Prüfungen.",
         state: "erledigt",
       },
     ],

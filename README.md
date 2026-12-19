@@ -2,7 +2,7 @@
 
 A native KDE Plasma desktop app for encrypted backups with [restic](https://restic.net). Pick what to back up and where — Kestic runs schedules in the background, previews overwrites before restoring, and shows you the restic command behind every run. The name combines KDE and restic.
 
-[Website](https://swissbite.github.io/kestic/) · [Handbook](https://swissbite.github.io/kestic/docs/) · [Releases](https://github.com/Swissbite/kestic/releases) · [v0.9.0 Release Highlights](docs/releases/v0.9.0.md)
+[Website](https://swissbite.github.io/kestic/) · [Handbook](https://swissbite.github.io/kestic/docs/) · [Releases](https://github.com/Swissbite/kestic/releases) · [v0.9.1 Release Highlights](docs/releases/v0.9.1.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://swissbite.github.io/kestic/screenshots/m6-overview-reasons-dark-wide-en.png" />
@@ -50,7 +50,7 @@ A native KDE Plasma desktop app for encrypted backups with [restic](https://rest
 
 ## Project status and security
 
-Kestic is a young project (`v0.9.0`, Languages & German handbook), developed with spec-driven, AI-assisted coding workflows and verified automatically on every change via `just verify`: dual-version integration tests against both `restic 0.18.0` and the latest restic release, offscreen QML smoke tests (light and dark themes, English and German), `cargo clippy -D warnings`, `clazy` and `clang-tidy` on the C++ bridge, `cargo deny check`, and `reuse lint`.
+Kestic is a young project (`v0.9.1`, UI polish & small fixes), developed with spec-driven, AI-assisted coding workflows and verified automatically on every change via `just verify`: dual-version integration tests against both `restic 0.18.0` and the latest restic release, offscreen QML smoke tests (light and dark themes, English and German), `cargo clippy -D warnings`, `clazy` and `clang-tidy` on the C++ bridge, `cargo deny check`, and `reuse lint`.
 
 ### Security and threat model
 
@@ -67,7 +67,7 @@ For attacker assumptions, trust boundaries (including the boundary of processes 
 ## Links
 
 - **Website & Handbook:** [swissbite.github.io/kestic](https://swissbite.github.io/kestic/) ([Handbook](https://swissbite.github.io/kestic/docs/)), available in English, German, and Swiss German and built from [site/](site/) with localized screenshots rendered by the GUI test suite.
-- **Releases & highlights:** [GitHub Releases](https://github.com/Swissbite/kestic/releases) · [docs/releases/v0.9.0.md](docs/releases/v0.9.0.md) · [docs/releases/v0.8.0.md](docs/releases/v0.8.0.md) · [docs/releases/v0.7.1.md](docs/releases/v0.7.1.md) · [docs/releases/v0.7.0.md](docs/releases/v0.7.0.md) · [docs/releases/v0.6.0.md](docs/releases/v0.6.0.md)
+- **Releases & highlights:** [GitHub Releases](https://github.com/Swissbite/kestic/releases) · [docs/releases/v0.9.1.md](docs/releases/v0.9.1.md) · [docs/releases/v0.9.0.md](docs/releases/v0.9.0.md) · [docs/releases/v0.8.0.md](docs/releases/v0.8.0.md) · [docs/releases/v0.7.1.md](docs/releases/v0.7.1.md) · [docs/releases/v0.7.0.md](docs/releases/v0.7.0.md) · [docs/releases/v0.6.0.md](docs/releases/v0.6.0.md)
 - **Accessibility statement:** [ACCESSIBILITY.md](ACCESSIBILITY.md)
 - **Contributing & translating:** [CONTRIBUTING.md](CONTRIBUTING.md) (including the single-file pull request workflow from `po/kestic.pot`)
 - **Specification (German):** [docs/spec/](docs/spec/) — start at [verhalten/index.md](docs/spec/verhalten/index.md) and [requirements.md](docs/spec/requirements.md). Internal working specifications under `docs/spec/` are maintained exclusively in German.
@@ -106,7 +106,7 @@ For attacker assumptions, trust boundaries (including the boundary of processes 
 
 ## Known limitations
 
-- **Append-only / immutable destinations:** Destinations that only allow appending (append-only, immutable) are not supported in `v0.9.0`, because retention and maintenance run `restic forget` and `prune`.
+- **Append-only / immutable destinations:** Destinations that only allow appending (append-only, immutable) are not supported in `v0.9.1`, because retention and maintenance run `restic forget` and `prune`.
 - **Background service crash:** After an unexpected crash of the Kestic service (not a normal stop, sleep, or Plasma logout), a running `restic` process finishes on its own; Kestic does not stop it ([#140](https://github.com/Swissbite/kestic/issues/140)).
 
 ## Acknowledgements
