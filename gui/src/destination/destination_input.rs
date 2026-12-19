@@ -1453,11 +1453,20 @@ mod tests {
             secret_access_key: QString::from(" SK "),
             ..DestinationDraftStateRust::default()
         };
+        assert_eq!(
+            compute_backend_secrets_json(&s3),
+            r#"{"s3_access_key_id":"AK","s3_secret_access_key":"SK"}"#
+        );
         assert_eq!(compute_service_label_code(&s3), "rclone");
         s3.kind = QString::from("generic");
         s3.location = QString::from("azure:container:/path");
         assert_eq!(compute_cloud_service(&s3), "azure");
         assert_eq!(compute_service_label_code(&s3), "azure");
-        assert!(compute_backend_secrets_json(&s3).contains("{}"));
+        assert_eq!(compute_backend_secrets_json(&s3), r#"{"env":{}}"#);
+        s3.env_json = QString::from(r#"[{"name":" AZURE_KEY ","secret":true,"value":"sec"}]"#);
+        assert_eq!(
+            compute_backend_secrets_json(&s3),
+            r#"{"env":{"AZURE_KEY":"sec"}}"#
+        );
     }
 }
