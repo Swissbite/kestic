@@ -87,6 +87,10 @@ check true "$(grep -qx '    \.github/scripts/test-ci-scope\.sh' <<< "$static_che
     "AC-M6-14-1 (b): _static-checks runs test-ci-scope.sh"
 check true "$(grep -qx '    scripts/check-guardrails\.sh' <<< "$static_checks" && echo true || echo false)" \
     "AC-M6-14-1 (b): _static-checks runs check-guardrails.sh"
+check true "$(grep -qx '    cargo deny --all-features check' <<< "$static_checks" && echo true || echo false)" \
+    "AC-M0-01-1: _static-checks runs cargo deny --all-features check"
+check true "$(grep -qF 'cargo deny --all-features check' "$root/.github/workflows/security.yml" && echo true || echo false)" \
+    "AC-M0-01-1: security.yml runs cargo deny --all-features check"
 
 # AC-M6-14-1 (c): `verify` reports success when the switched-off jobs are skipped.
 check pass "$(verdict_of docs "$(results_for docs)")" "AC-M6-14-1 (c): verdict of a docs run"

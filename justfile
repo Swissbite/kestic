@@ -43,7 +43,7 @@ _static-checks:
     scripts/test-clazy.sh
     scripts/test-clang-tidy.sh
     scripts/test-build-apt-repo.sh
-    cargo deny check
+    cargo deny --all-features check
     reuse lint
     .github/scripts/check-hidden-unicode.sh
     .github/scripts/test-check-hidden-unicode.sh
