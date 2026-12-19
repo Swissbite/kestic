@@ -9,12 +9,10 @@
 
 use crate::common;
 
-use common::m3::{M3Rig, StdFakes, dest_summary, latest_variant, wait_for_state};
+use common::m3::{dest_summary, wait_for_state};
 use common::run_isolated_test;
-use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
 use std::fs;
 use std::time::Duration;
-use time::macros::datetime;
 
 fn smoke(root: &std::path::Path, (layout, lang): (&str, &str), tag: &str, env: &[(&str, &str)]) {
     let scene = "m6-forms-destination-repository";
@@ -44,15 +42,8 @@ fn ac_m6_51_1_destination_detail_shows_the_repository() {
         "ac_m6_51_1_destination_detail_shows_the_repository",
         "KESTIC_M6_51_1_INNER",
         |root| {
-            let _fakes = StdFakes::start();
-            let rig = M3Rig::start_on(
-                root,
-                &latest_variant(),
-                "",
-                KESTIC_BUS_NAME,
-                datetime!(2026-12-01 10:00:00 UTC),
-                |o| o.enable_scheduler = false,
-            );
+            let smoke_rig = common::rigs::GuiSmokeRig::start(root);
+            let rig = &smoke_rig.rig;
             let dest = rig.add_destination("NAS", |_| {});
             let client = &rig.daemon.client;
             let state = client.get_state().expect("GetState");
@@ -101,7 +92,7 @@ fn ac_m6_51_1_destination_detail_shows_the_repository() {
                     ("KESTIC_SMOKE_REPOSITORY_VERSION", ""),
                 ],
             );
-            rig.daemon.stop();
+            smoke_rig.stop();
         },
     );
 }

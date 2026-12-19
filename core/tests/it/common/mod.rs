@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use kestic_core::keys::flow::KeyFlowError;
 pub use kestic_test_support::restic_rig::{
-    ResticRig, execute_backup, execute_backup_dry_run, restic_cache_dir,
+    ResticRig, TempResticEnv, execute_backup, execute_backup_dry_run, restic_cache_dir,
 };
 pub use kestic_test_support::restic_versions::{self, VersionDependent};
 

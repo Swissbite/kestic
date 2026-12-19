@@ -9,6 +9,7 @@ pub mod command_kinds;
 pub(crate) mod exec;
 pub mod gate;
 pub mod install;
+pub mod install_state;
 pub(crate) mod redaction;
 pub mod release;
 

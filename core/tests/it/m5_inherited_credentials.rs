@@ -10,16 +10,15 @@
 //! configuration and the TLS certificates; AC-M5-03-8 refuses `azure:` and `gs:` destinations
 //! without a credential variable entered in them.
 
-use kestic_core::clock::FakeClock;
+use kestic_core::clock::{Clock, FakeClock};
 use kestic_core::destination::credentials::BackendCredentials;
 use kestic_core::destination::generic::EnvVar;
 use kestic_core::destination::{DestinationError, DestinationSetupMode, setup_destination};
 use kestic_core::model::{Destination, DestinationKind};
 use kestic_core::provider::ResolvedRestic;
-use kestic_core::restic::{ResticCommandSpec, ResticRunError, ResticRuntime, run_restic};
+use kestic_core::restic::{ResticCommandSpec, ResticRunError, run_restic};
 use kestic_core::secrets::{InMemorySecretStore, SecretKind, SecretStore, SecretValue};
 use kestic_test_support::password::{s3_key, strong_password};
-use kestic_test_support::runtime_dir::private_runtime_dir;
 use kestic_test_support::tools::write_executable;
 use std::fs;
 use std::net::TcpListener;
@@ -120,15 +119,8 @@ fn observed_environments(
     let run = fs::read_to_string(&env_log).expect("run environment");
 
     let probe_store = InMemorySecretStore::new();
-    let runtime = ResticRuntime {
-        resolved: &resolved,
-        kestic_binary: &helper,
-        secret_store: &probe_store,
-        clock: &clock,
-        cache_dir: None,
-        runtime_dir: Some(private_runtime_dir()),
-        ssh_config: None,
-    };
+    let env = crate::common::TempResticEnv::new(dir.path(), clock.now_utc());
+    let runtime = env.runtime(&resolved, &probe_store);
     setup_destination(
         dest,
         DestinationSetupMode::ConnectExisting,
@@ -556,15 +548,8 @@ fn assert_refused(
         ),
         "(a) {what}: the run is refused naming {needs}: {run:?}"
     );
-    let runtime = ResticRuntime {
-        resolved: &resolved,
-        kestic_binary: &helper,
-        secret_store: store,
-        clock: &clock,
-        cache_dir: None,
-        runtime_dir: Some(private_runtime_dir()),
-        ssh_config: None,
-    };
+    let env = crate::common::TempResticEnv::new(dir.path(), clock.now_utc());
+    let runtime = env.runtime(&resolved, store);
     let probe = setup_destination(
         dest,
         DestinationSetupMode::ConnectExisting,

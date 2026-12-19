@@ -8,7 +8,7 @@
 
 use crate::dbus_api::{BackendSecrets, ConnectionTestResultDto, DestinationUpdateResultDto};
 use crate::service::destination;
-use crate::service::destination::host_keys::{self, SftpSetupGuard};
+use crate::service::destination::host_keys::{self, HostKeyOffers, SftpSetupGuard};
 use crate::service::destination::{
     destination_error_result, secret_error_result, test_failure, test_ok,
 };
@@ -52,6 +52,7 @@ fn edit_deps(deps: &ResticDeps) -> DestinationEditDeps<'_> {
 fn edit_err_into_test_result(
     err: DestinationEditError,
     clock: &dyn kestic_core::clock::Clock,
+    offers: &Mutex<HostKeyOffers>,
 ) -> ConnectionTestResultDto {
     match err {
         DestinationEditError::CredentialsRequired(name) => {
@@ -67,7 +68,7 @@ fn edit_err_into_test_result(
         DestinationEditError::Restic(err) => {
             test_failure(ConnectionTestCode::ResticUnavailable, err.to_string())
         }
-        DestinationEditError::Destination(err) => destination_error_result(err, clock),
+        DestinationEditError::Destination(err) => destination_error_result(err, clock, offers),
     }
 }
 
@@ -103,6 +104,7 @@ pub(super) fn test_edited_connection(
     edited: &Destination,
     backend: &BackendSecrets,
     deps: &ResticDeps,
+    host_key_offers: &Mutex<HostKeyOffers>,
 ) -> ConnectionTestResultDto {
     let stored_id = shared
         .lock_unpoisoned()
@@ -130,7 +132,7 @@ pub(super) fn test_edited_connection(
             ConnectionTestCode::OtherRepository,
             other_repository_detail(&found, expected.as_ref()),
         ),
-        Err(err) => edit_err_into_test_result(err, deps.clock.as_ref()),
+        Err(err) => edit_err_into_test_result(err, deps.clock.as_ref(), host_key_offers),
     }
 }
 

@@ -9,22 +9,13 @@
 use crate::common;
 
 use common::fakes::{FakeUDisks2Filesystem, FakeUDisks2Handle};
-use common::m3::{FakeSetup, M3Rig, StdFakes, latest_variant};
+use common::m3::{FakeSetup, M3Rig, StdFakes};
 use common::run_isolated_test;
-use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
 use std::fs;
 use std::path::Path;
-use time::macros::datetime;
 
 fn rig(root: &Path) -> M3Rig {
-    M3Rig::start_on(
-        root,
-        &latest_variant(),
-        "",
-        KESTIC_BUS_NAME,
-        datetime!(2026-12-01 10:00:00 UTC),
-        |_| {},
-    )
+    common::rigs::start_gui_rig(root)
 }
 
 fn smoke(root: &Path, scene: &str, layout: &str, lang: &str, env: &[(&str, &str)]) {

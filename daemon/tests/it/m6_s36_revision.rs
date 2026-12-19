@@ -25,21 +25,11 @@ use std::fs;
 use std::path::Path;
 use std::thread;
 use std::time::Duration;
-use time::macros::datetime;
 
 const CONFLICT: &str = "net.daester.Kestic.Error.Conflict";
 
 fn rig(root: &Path, base: &str) -> M3Rig {
-    M3Rig::start(
-        root,
-        &latest_variant(),
-        base,
-        datetime!(2026-12-01 10:00:00 UTC),
-        |o| {
-            o.enable_monitors = false;
-            o.enable_scheduler = false;
-        },
-    )
+    common::rigs::start_on_request_rig(root, &latest_variant(), base, |_| {})
 }
 
 fn second_client(rig: &M3Rig, base: &str) -> KesticClient {

@@ -11,54 +11,25 @@
 use crate::common;
 
 use common::m3::{
-    M3Daemon, M3DaemonOpts, ResticVariant, ResticWrapper, backup_summary, latest_variant,
-    restic_variants_latest, spawn_m3_daemon, wait_for_state,
+    ResticVariant, backup_summary, latest_variant, restic_variants_latest, wait_for_state,
 };
 use common::run_isolated_test;
+use common::sftp::{SftpDaemonRig as Rig, sftp_destination, trust_sftp_host_key};
 use kestic_core::clock::FakeClock;
 use kestic_core::destination::sftp::KnownHostsPaths;
-use kestic_core::model::{Backup, BackupId, Destination, DestinationKind, Source};
+use kestic_core::model::{Backup, BackupId, Destination, Source};
 use kestic_daemon::dbus_api::{BackendSecrets, ConnectionTestResultDto, HostKeyDto};
 use kestic_i18n::codes::{ConnectionTestCode, ErrorKind, ServiceErrorCode};
 use kestic_test_support::password::strong_password;
-use kestic_test_support::sftp_server::SftpServerGuard;
+use kestic_test_support::sftp_server::fingerprint_of_key_line as fingerprint;
 use std::fs;
-use std::io::Write;
-use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-struct Rig {
-    daemon: M3Daemon,
-    wrapper: ResticWrapper,
-    server: SftpServerGuard,
-    dir: PathBuf,
-    clock: Option<Arc<FakeClock>>,
-}
-
 fn start_rig(root: &Path, variant: &ResticVariant, base: &str, fake_clock: bool) -> Rig {
-    let sub = variant.sub(base);
-    let bus = variant.bus_name(base);
-    let dir = root.join(&sub);
-    let server = SftpServerGuard::start(&dir.join("sshd"));
-    let wrapper = ResticWrapper::create(&dir.join("wrapper"), &variant.bin);
     let clock = fake_clock.then(|| Arc::new(FakeClock::new(time::OffsetDateTime::now_utc())));
-    let mut opts = M3DaemonOpts {
-        ssh_config: Some(server.ssh_config.clone()),
-        ..M3DaemonOpts::on_request(&sub, &bus, &wrapper.path)
-    };
-    if let Some(clock) = &clock {
-        opts.clock = clock.clone();
-    }
-    let daemon = spawn_m3_daemon(root, opts);
-    Rig {
-        daemon,
-        wrapper,
-        server,
-        dir,
-        clock,
-    }
+    Rig::start_with_clock(root, variant, base, clock)
 }
 
 fn paths() -> KnownHostsPaths {
@@ -69,40 +40,9 @@ fn read(path: &Path) -> Option<Vec<u8>> {
     fs::read(path).ok()
 }
 
-/// `SHA256:…` of `<type> <key>`.
-fn fingerprint(key_line: &str) -> String {
-    let mut child = Command::new("ssh-keygen")
-        .args(["-l", "-E", "sha256", "-f", "-"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .expect("ssh-keygen -l");
-    child
-        .stdin
-        .take()
-        .expect("stdin")
-        .write_all(format!("{key_line}\n").as_bytes())
-        .expect("write key");
-    let out = child.wait_with_output().expect("ssh-keygen output");
-    String::from_utf8_lossy(&out.stdout)
-        .split_whitespace()
-        .find(|w| w.starts_with("SHA256:"))
-        .expect("fingerprint")
-        .to_string()
-}
-
 impl Rig {
-    fn destination(&self) -> Destination {
-        Destination::new(
-            "NAS",
-            DestinationKind::Sftp {
-                host: "127.0.0.1".to_string(),
-                port: self.server.port,
-                user: self.server.user.clone(),
-                path: self.dir.join("repo").to_string_lossy().into_owned(),
-            },
-        )
-        .expect("SFTP destination")
+    fn repo_destination(&self) -> Destination {
+        sftp_destination("NAS", &self.server, &self.dir.join("repo"))
     }
 
     fn test_connection(&self, dest: &Destination) -> ConnectionTestResultDto {
@@ -114,12 +54,7 @@ impl Rig {
 
     /// Trusts the server, adds `dest` with a new repository and a backup of a small folder.
     fn add_backup(&self, dest: &Destination) -> BackupId {
-        let tested = self.test_connection(dest);
-        let key = tested.host_key.expect("host key of the unknown server");
-        self.daemon
-            .client
-            .trust_host_key(&key.host_key_id)
-            .expect("TrustHostKey");
+        trust_sftp_host_key(&self.daemon.client, dest, "init");
         self.daemon
             .client
             .add_destination(dest, "init", &strong_password(), &BackendSecrets::default())
@@ -185,7 +120,7 @@ fn ac_m6_62_1_changed_key_is_offered_for_replacement() {
                 let mut rig = start_rig(root, &variant, "M6HostKeyA", false);
                 let p = paths();
                 let user_before = seed_user_known_hosts(&p);
-                let dest = rig.destination();
+                let dest = rig.repo_destination();
                 let backup = rig.add_backup(&dest);
                 let old_key = rig.server.host_key.clone();
                 rig.server.change_host_key();
@@ -256,7 +191,7 @@ fn ac_m6_62_2_confirmed_key_lets_the_next_run_work() {
             let mut rig = start_rig(root, &variant, "M6HostKeyB", false);
             let p = paths();
             let user_before = seed_user_known_hosts(&p);
-            let dest = rig.destination();
+            let dest = rig.repo_destination();
             let backup = rig.add_backup(&dest);
             rig.server.change_host_key();
             assert_eq!(rig.run(&backup), Some(ErrorKind::HostKeyChanged));
@@ -300,7 +235,7 @@ fn ac_m6_62_4_replace_host_key_refuses_stale_offers() {
             let mut rig = start_rig(root, &variant, "M6HostKeyC", true);
             let clock = rig.clock.clone().expect("fake clock");
             let p = paths();
-            let dest = rig.destination();
+            let dest = rig.repo_destination();
             let client = &rig.daemon.client;
             let not_found = |err: zbus::Error, case: &str| {
                 assert_eq!(

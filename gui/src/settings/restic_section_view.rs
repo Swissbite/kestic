@@ -7,7 +7,8 @@
 use crate::i18n::{i18n, tr};
 use crate::ui_texts::GuiText;
 use kestic_core::provider::{
-    MIN_RESTIC_VERSION, TESTED_RESTIC_VERSION, is_outdated_text, same_binary,
+    MIN_RESTIC_VERSION, ResticSourceEvalInput, TESTED_RESTIC_VERSION, evaluate_restic_source,
+    is_outdated_text,
 };
 use kestic_daemon::dbus_api::{ResticBinaryDto, ResticStatusDto};
 use kestic_i18n::codes::{ResticPathProblem, ResticSourceCode, ResticStatusCode, ServiceErrorCode};
@@ -43,17 +44,17 @@ pub(crate) struct ResticSectionView {
 
 /// The restic section for `status`.
 pub(crate) fn restic_section_view(status: &ResticStatusDto) -> ResticSectionView {
-    let app_path = status.app_managed.as_ref().map(|app| app.path.as_str());
-    // The binary in use, or the too old or unreadable one that would be used.
-    let shown_binary = match status.error_kind {
-        None | Some(ResticStatusCode::TooOld | ResticStatusCode::UnreadableVersion) => {
-            status.binary_path.as_deref()
-        }
-        Some(ResticStatusCode::NotFound | ResticStatusCode::InvalidCustomPath) => None,
-    };
-    let is_app_managed =
-        |path: &str| app_path.is_some_and(|app| same_binary(Path::new(path), Path::new(app)));
-    let uses_app_managed = status.valid && shown_binary.is_some_and(is_app_managed);
+    let eval = evaluate_restic_source(ResticSourceEvalInput {
+        source: status.source,
+        valid: status.valid,
+        error_kind: status.error_kind,
+        binary_path: status.binary_path.as_deref().map(Path::new),
+        app_managed_path: status
+            .app_managed
+            .as_ref()
+            .map(|app| Path::new(app.path.as_str())),
+        installing: status.install_id.is_some(),
+    });
     let (problem, problem_detail) = problem_texts(status);
     let any_too_old = status.error_kind == Some(ResticStatusCode::TooOld)
         || [&status.system, &status.app_managed]
@@ -61,21 +62,19 @@ pub(crate) fn restic_section_view(status: &ResticStatusDto) -> ResticSectionView
             .flatten()
             .any(|binary| binary.too_old);
     ResticSectionView {
-        source: source_text(status.source, shown_binary.map(is_app_managed)),
+        source: source_text(status.source, eval.runs_app_managed),
         version: version_text(status),
-        program: shown_binary.unwrap_or_default().to_string(),
+        program: eval
+            .shown_binary
+            .map_or_default(|p| p.to_string_lossy().into_owned()),
         available: available_text(status),
         problem,
         problem_detail,
         explain_minimum: any_too_old,
         offer_switch: status.offer_switch_to_system,
-        offer_remove: status.source == ResticSourceCode::Automatic
-            && status.valid
-            && app_path.is_some()
-            && shown_binary.is_some_and(|binary| !is_app_managed(binary))
-            && status.install_id.is_none(),
-        uses_app_managed,
-        app_managed_installed: app_path.is_some(),
+        offer_remove: eval.offer_remove,
+        uses_app_managed: eval.uses_app_managed,
+        app_managed_installed: eval.app_managed_installed,
     }
 }
 

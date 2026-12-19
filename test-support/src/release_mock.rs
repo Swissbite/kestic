@@ -167,6 +167,61 @@ pub fn restic_stand_in_archive(version: &str) -> Vec<u8> {
     bzip2_compress(&restic_stand_in_script(version))
 }
 
+/// A restic 0.16.4 stand-in: rejects `version --json` like pre-0.17 restic and prints the plain
+/// `version` line instead.
+pub fn restic_0_16_4_stand_in_script() -> &'static str {
+    "#!/bin/sh\n\
+     if [ \"${1:-}\" = version ] && [ \"${2:-}\" = --json ]; then\n\
+     \x20 echo 'unknown flag: --json' >&2\n\
+     \x20 exit 1\n\
+     fi\n\
+     if [ \"${1:-}\" = version ]; then\n\
+     \x20 echo 'restic 0.16.4 compiled with go1.22.2 on linux/amd64'\n\
+     \x20 exit 0\n\
+     fi\n\
+     exit 2\n"
+}
+
+fn write_stand_in_bytes(path: &Path, bytes: &[u8]) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).expect("create stand-in parent dir");
+    }
+    std::fs::write(path, bytes).expect("write restic stand-in");
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))
+        .expect("chmod restic stand-in");
+    path.to_path_buf()
+}
+
+/// Writes an executable [`restic_stand_in_script`] for `version` at `path`.
+pub fn write_restic_stand_in(path: &Path, version: &str) -> PathBuf {
+    write_stand_in_bytes(path, &restic_stand_in_script(version))
+}
+
+/// Writes an executable [`restic_0_16_4_stand_in_script`] at `path`.
+pub fn write_restic_0_16_4_stand_in(path: &Path) -> PathBuf {
+    write_stand_in_bytes(path, restic_0_16_4_stand_in_script().as_bytes())
+}
+
+fn replace_stand_in_bytes(path: &Path, bytes: &[u8]) -> PathBuf {
+    let temp = path.with_extension("new");
+    write_stand_in_bytes(&temp, bytes);
+    std::fs::rename(&temp, path).expect("rename restic stand-in");
+    path.to_path_buf()
+}
+
+/// Replaces `path` atomically through a temporary file (so running processes keep the old inode)
+/// with an executable [`restic_stand_in_script`] for `version`.
+pub fn replace_restic_stand_in(path: &Path, version: &str) -> PathBuf {
+    replace_stand_in_bytes(path, &restic_stand_in_script(version))
+}
+
+/// Replaces `path` atomically through a temporary file with an executable
+/// [`restic_0_16_4_stand_in_script`].
+pub fn replace_restic_0_16_4_stand_in(path: &Path) -> PathBuf {
+    replace_stand_in_bytes(path, restic_0_16_4_stand_in_script().as_bytes())
+}
+
 /// bzip2 compression of `data`.
 pub fn bzip2_compress(data: &[u8]) -> Vec<u8> {
     let mut encoder = bzip2::write::BzEncoder::new(Vec::new(), bzip2::Compression::best());

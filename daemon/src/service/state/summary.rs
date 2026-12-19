@@ -20,9 +20,11 @@ use kestic_core::model::{
     Backup, BackupId, Destination, DestinationId, NestedSourceConflict, Run, RunId, RunKind,
     RunStatus, find_nested_source_warnings, lint_exclude_rules,
 };
-use kestic_core::restic::CancelHandle;
+use kestic_core::restic::{CancelHandle, Transport};
 use kestic_core::revision::revision_of;
-use kestic_core::run::errors::{self, extract_last_run_error_info};
+use kestic_core::run::errors::{
+    self, extract_last_run_error_info, maintenance_run_blocks_schedule,
+};
 use kestic_core::run::history::{BackupRuntimeState, PauseState};
 use kestic_core::schedule::scheduler::{
     BackupScheduleEvalInput, BackupScheduleEvaluation, DestinationMaintenanceEvalInput,
@@ -541,6 +543,15 @@ impl DaemonCore {
                 .active_runs
                 .values()
                 .any(|e| e.run.destination_id() == &dest.id);
+        let last_maintenance_run = self
+            .caches
+            .runs
+            .iter()
+            .find(|r| r.destination_id() == &dest.id && matches!(r.kind(), RunKind::Maintenance))
+            .cloned();
+        let has_permanent_error = last_maintenance_run
+            .as_ref()
+            .is_some_and(|r| maintenance_run_blocks_schedule(r, Transport::of(&dest.kind)));
         let m_eval = evaluate_destination_maintenance(
             &DestinationMaintenanceEvalInput {
                 destination: dest,
@@ -549,17 +560,12 @@ impl DaemonCore {
                 global_pause: global_pause_raw,
                 destination_busy: dest_busy,
                 destination_reachable: avail.reachable,
+                has_permanent_error,
             },
             &self.system_env,
             now,
             &self.timezone,
         );
-        let last_maintenance_run = self
-            .caches
-            .runs
-            .iter()
-            .find(|r| r.destination_id() == &dest.id && matches!(r.kind(), RunKind::Maintenance))
-            .cloned();
         let maintenance_running = self.claims.active_runs.values().any(|e| {
             e.run.destination_id() == &dest.id && matches!(e.run.kind(), RunKind::Maintenance)
         });

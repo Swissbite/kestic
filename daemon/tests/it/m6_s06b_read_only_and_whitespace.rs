@@ -286,10 +286,7 @@ fn local_dest(name: &str, repo: &Path) -> Destination {
 }
 
 fn start_rig(root: &Path, variant: &ResticVariant, base: &str) -> M3Rig {
-    M3Rig::start(root, variant, base, START, |o| {
-        o.enable_monitors = false;
-        o.enable_scheduler = false;
-    })
+    common::rigs::start_on_request_rig(root, variant, base, |_| {})
 }
 
 fn start_spy_daemon(

@@ -808,23 +808,8 @@ fn m6_04_changed_host_key_stops_the_metadata_write_before_restic() {
                     opts.ssh_config = Some(server.ssh_config.clone());
                 });
                 let client = &rig.daemon.client;
-                let dest = Destination::new(
-                    "NAS",
-                    DestinationKind::Sftp {
-                        host: "127.0.0.1".to_string(),
-                        port: server.port,
-                        user: server.user.clone(),
-                        path: dir.join("repo").to_string_lossy().into_owned(),
-                    },
-                )
-                .expect("SFTP destination");
-                let tested = client
-                    .test_destination_connection(&dest, "init", "", &BackendSecrets::default())
-                    .expect("TestDestinationConnection");
-                let key = tested.host_key.expect("host key of the unknown server");
-                client
-                    .trust_host_key(&key.host_key_id)
-                    .expect("TrustHostKey");
+                let dest = common::sftp::sftp_destination("NAS", &server, &dir.join("repo"));
+                common::sftp::trust_sftp_host_key(client, &dest, "init");
                 client
                     .add_destination(
                         &dest,

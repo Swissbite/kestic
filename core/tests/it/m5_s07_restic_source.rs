@@ -17,48 +17,15 @@ use kestic_core::restic::install::{app_managed_binary, kestic_data_dir};
 use kestic_i18n::codes::{ResticPathProblem, ResticStatusCode};
 use kestic_i18n::messages::ResticStatusParams;
 use kestic_test_support::gui::run_with_temp_home;
+use kestic_test_support::release_mock::{
+    write_restic_0_16_4_stand_in as stand_in_0_16_4, write_restic_stand_in as json_stand_in,
+};
 use kestic_test_support::tools::write_executable;
 use semver::Version;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use tempfile::TempDir;
-
-/// A restic stand-in that answers `version --json` with `version` (restic 0.17.0 and newer).
-fn json_stand_in(path: &Path, version: &str) -> PathBuf {
-    fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
-    write_executable(
-        path,
-        &format!(
-            "#!/bin/sh\n\
-             if [ \"${{1:-}}\" = version ] && [ \"${{2:-}}\" = --json ]; then\n\
-             echo '{{\"message_type\":\"version\",\"version\":\"{version}\"}}'\n\
-             exit 0\n\
-             fi\n\
-             exit 3\n"
-        ),
-    );
-    path.to_path_buf()
-}
-
-/// A stand-in that behaves like the real restic 0.16.4: no `--json`, a text line instead.
-fn stand_in_0_16_4(path: &Path) -> PathBuf {
-    fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
-    write_executable(
-        path,
-        "#!/bin/sh\n\
-         if [ \"${1:-}\" = version ] && [ \"${2:-}\" = --json ]; then\n\
-         echo 'unknown flag: --json' >&2\n\
-         exit 1\n\
-         fi\n\
-         if [ \"${1:-}\" = version ]; then\n\
-         echo 'restic 0.16.4 compiled with go1.22.2 on linux/amd64'\n\
-         exit 0\n\
-         fi\n\
-         exit 2\n",
-    );
-    path.to_path_buf()
-}
 
 fn locations(system: Option<PathBuf>, app_managed: PathBuf) -> ResticLocations {
     ResticLocations {

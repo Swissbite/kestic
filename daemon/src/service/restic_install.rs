@@ -11,156 +11,36 @@ use super::state::{DaemonCore, STOPPING, refresh_probe_unlocked};
 use crate::dbus_api::ResticInstallStatusDto;
 use kestic_core::clock::Clock;
 use kestic_core::config::default_data_dir;
-use kestic_core::model::ResticProvider;
 use kestic_core::model::RunId;
-use kestic_core::provider::{ResticLocations, resolve_with, same_binary};
-// An installation has the states of a list query.
+use kestic_core::provider::{ResticLocations, is_app_managed_active_source};
 use kestic_core::restic::gate::ResticBinaryGate;
 use kestic_core::restic::install::{
-    InstallObserver, InstallOutcome, InstallRequest, RemoveError, app_managed_binary,
-    install_latest_observed, remove_app_managed, remove_leftovers,
+    InstallOutcome, InstallRequest, RemoveError, app_managed_binary, install_latest_observed,
+    remove_app_managed, remove_leftovers,
 };
+use kestic_core::restic::install_state::{InstallProgress, InstallProgressObserver};
 use kestic_core::restic::release::{Arch, InstallError};
-use kestic_core::snapshot::query_list::QueryState as InstallState;
 use kestic_core::sync::LockUnpoisoned;
-use kestic_i18n::codes::{ResticInstallCode, ResticInstallOutcome, ResticInstallPhase};
 use std::collections::HashMap;
 use std::ffi::OsString;
-use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::thread;
-use time::OffsetDateTime;
 
-/// How long a finished installation stays readable.
-const KEEP_FINISHED: time::Duration = time::Duration::minutes(10);
-
-/// What an installation reported so far. While it installs, the worker locks only this, never
-/// `DaemonCore`, so it can report while it holds the replace lease and restic processes wait
-/// for it.
-#[derive(Debug)]
-pub(super) struct InstallProgress {
-    state: InstallState,
-    phase: ResticInstallPhase,
-    version: Option<String>,
-    bytes_done: u64,
-    total_bytes: Option<u64>,
-    outcome: Option<ResticInstallOutcome>,
-    error: Option<(ResticInstallCode, String)>,
-    finished_at: Option<OffsetDateTime>,
-}
-
-impl InstallProgress {
-    fn new() -> Self {
-        Self {
-            state: InstallState::Running,
-            phase: ResticInstallPhase::FetchingRelease,
-            version: None,
-            bytes_done: 0,
-            total_bytes: None,
-            outcome: None,
-            error: None,
-            finished_at: None,
-        }
-    }
-
-    fn dto(&self) -> ResticInstallStatusDto {
-        ResticInstallStatusDto {
-            state: self.state.wire_name().to_string(),
-            phase: self.phase,
-            version: self.version.clone(),
-            bytes_done: self.bytes_done,
-            total_bytes: self.total_bytes,
-            outcome: self.outcome,
-            error_kind: self.error.as_ref().map(|(code, _)| *code),
-            error_detail: self.error.as_ref().map(|(_, detail)| detail.clone()),
-        }
-    }
-
-    fn expired(&self, now: OffsetDateTime) -> bool {
-        self.finished_at
-            .is_some_and(|finished| now >= finished + KEEP_FINISHED)
-    }
-
-    /// Stops a running installation unless it already replaces the binary; true if it stopped.
-    fn cancel(&mut self, now: OffsetDateTime) -> bool {
-        if self.state != InstallState::Running || self.phase == ResticInstallPhase::Replacing {
-            return false;
-        }
-        self.state = InstallState::Cancelled;
-        self.finished_at = Some(now);
-        true
-    }
-
-    /// Records the worker's result, unless the installation was cancelled meanwhile.
-    fn finish(&mut self, result: Result<InstallOutcome, InstallError>, now: OffsetDateTime) {
-        if self.state != InstallState::Running {
-            return;
-        }
-        match result {
-            Ok(InstallOutcome::Installed(version)) => {
-                self.state = InstallState::Done;
-                self.outcome = Some(ResticInstallOutcome::Installed);
-                self.version = Some(version.to_string());
-            }
-            Ok(InstallOutcome::AlreadyCurrent(version)) => {
-                self.state = InstallState::Done;
-                self.outcome = Some(ResticInstallOutcome::AlreadyCurrent);
-                self.version = Some(version.to_string());
-            }
-            Err(err) => match err.code() {
-                Some(code) => {
-                    self.state = InstallState::Error;
-                    self.error = Some((code, err.detail()));
-                }
-                None => self.state = InstallState::Cancelled,
-            },
-        }
-        self.finished_at = Some(now);
+fn install_status_dto(progress: &InstallProgress) -> ResticInstallStatusDto {
+    let snap = progress.snapshot();
+    ResticInstallStatusDto {
+        state: snap.state.wire_name().to_string(),
+        phase: snap.phase,
+        version: snap.version,
+        bytes_done: snap.bytes_done,
+        total_bytes: snap.total_bytes,
+        outcome: snap.outcome,
+        error_kind: snap.error_kind,
+        error_detail: snap.error_detail,
     }
 }
 
 pub(super) type InstallMap = HashMap<String, Arc<Mutex<InstallProgress>>>;
-
-/// Reports the worker's progress into its [`InstallProgress`].
-struct Observer {
-    progress: Arc<Mutex<InstallProgress>>,
-}
-
-impl InstallObserver for Observer {
-    fn phase(&self, phase: ResticInstallPhase) {
-        let mut progress = self.progress.lock_unpoisoned();
-        if progress.state == InstallState::Running {
-            progress.phase = phase;
-            if phase == ResticInstallPhase::Downloading {
-                progress.bytes_done = 0;
-                progress.total_bytes = None;
-            }
-        }
-    }
-
-    fn version(&self, version: &str) {
-        self.progress.lock_unpoisoned().version = Some(version.to_string());
-    }
-
-    fn bytes(&self, done: u64, total: Option<u64>) {
-        let mut progress = self.progress.lock_unpoisoned();
-        progress.bytes_done = done;
-        progress.total_bytes = total;
-    }
-
-    fn cancelled(&self) -> bool {
-        self.progress.lock_unpoisoned().state != InstallState::Running
-    }
-
-    fn begin_replace(&self) -> bool {
-        let mut progress = self.progress.lock_unpoisoned();
-        if progress.state != InstallState::Running {
-            return false;
-        }
-        progress.phase = ResticInstallPhase::Replacing;
-        true
-    }
-}
 
 /// Marks the installation as failed if its worker ends without a result (a panic).
 struct FinishGuard {
@@ -170,15 +50,9 @@ struct FinishGuard {
 
 impl Drop for FinishGuard {
     fn drop(&mut self) {
-        let mut progress = self.progress.lock_unpoisoned();
-        if progress.state == InstallState::Running {
-            progress.finish(
-                Err(InstallError::WriteFailed(
-                    "the installation ended unexpectedly".to_string(),
-                )),
-                self.clock.now_utc(),
-            );
-        }
+        self.progress
+            .lock_unpoisoned()
+            .finish_unexpected(self.clock.now_utc());
     }
 }
 
@@ -245,7 +119,9 @@ impl DaemonCore {
         &mut self,
         install_id: &str,
     ) -> Result<ResticInstallStatusDto, KesticServiceErr> {
-        Ok(self.install(install_id)?.lock_unpoisoned().dto())
+        Ok(install_status_dto(
+            &self.install(install_id)?.lock_unpoisoned(),
+        ))
     }
 
     /// The `install_id` of the installation that is running.
@@ -253,7 +129,7 @@ impl DaemonCore {
         self.ephemeral
             .restic_installs
             .iter()
-            .find(|(_, progress)| progress.lock_unpoisoned().state == InstallState::Running)
+            .find(|(_, progress)| progress.lock_unpoisoned().is_running())
             .map(|(id, _)| id.clone())
     }
 
@@ -262,7 +138,7 @@ impl DaemonCore {
         let now = self.clock.now_utc();
         for progress in self.ephemeral.restic_installs.values() {
             let mut progress = progress.lock_unpoisoned();
-            if progress.state == InstallState::Running {
+            if progress.is_running() {
                 progress.cancel(now);
             }
         }
@@ -308,7 +184,7 @@ pub(crate) fn start_restic_install_async(
             .ephemeral
             .restic_installs
             .values()
-            .any(|progress| progress.lock_unpoisoned().state == InstallState::Running);
+            .any(|progress| progress.lock_unpoisoned().is_running());
         if running {
             return Err(KesticServiceErr::AlreadyRunning(
                 "a restic installation is already running".to_string(),
@@ -348,9 +224,7 @@ fn run_install(worker: &InstallWorker) {
             arch,
             search_path: worker.search_path.as_deref(),
         };
-        let observer = Observer {
-            progress: Arc::clone(&worker.progress),
-        };
+        let observer = InstallProgressObserver::new(Arc::clone(&worker.progress));
         install_latest_observed(&request, ResticBinaryGate::global(), &observer)
     });
     if let Err(err) = &result {
@@ -399,7 +273,7 @@ pub(crate) fn remove_app_managed_restic(
         // The check runs restic, so it runs without the lock; the removal then holds the lock,
         // and a source chosen meanwhile is checked again. `SetResticProvider` checks under the
         // same lock that the binary it chose still exists.
-        if is_active_source(
+        if is_app_managed_active_source(
             &provider,
             &binary,
             &ResticLocations::from_search_path(search_path.as_deref()),
@@ -431,27 +305,6 @@ pub(crate) fn remove_app_managed_restic(
     refresh_probe_unlocked(shared);
     publish_state(shared);
     Ok(())
-}
-
-/// Whether `provider` runs the app-managed restic at `binary`, with the system restic at
-/// `locations`.
-fn is_active_source(provider: &ResticProvider, binary: &Path, locations: &ResticLocations) -> bool {
-    // A system restic that is a link to the app-managed one is the app-managed one.
-    let system_is_it = || {
-        locations
-            .system
-            .as_deref()
-            .is_some_and(|system| same_binary(system, binary))
-    };
-    match provider {
-        ResticProvider::AppManaged => true,
-        // Without a usable system restic «Automatic» falls back to it.
-        ResticProvider::Automatic => {
-            resolve_with(&ResticProvider::System, locations).is_err() || system_is_it()
-        }
-        ResticProvider::Custom { path } => same_binary(path, binary),
-        ResticProvider::System => system_is_it(),
-    }
 }
 
 /// Sends the current state to the tray and as `StatusChanged`.

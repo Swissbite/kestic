@@ -8,34 +8,14 @@
 
 use crate::common;
 
-use common::m3::{FakeSetup, M3Rig, StdFakes, latest_variant};
+use common::m3::{FakeSetup, StdFakes};
 use common::run_isolated_test;
 use kestic_core::destination::sftp::KnownHostsPaths;
-use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
 use kestic_test_support::sftp_server::SftpServerGuard;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
-use time::macros::datetime;
 
-/// The SHA256 fingerprint of the public key file `pub_file`.
-fn fingerprint(pub_file: &Path) -> String {
-    let listed = std::process::Command::new("ssh-keygen")
-        .args(["-l", "-E", "sha256", "-f"])
-        .arg(pub_file)
-        .output()
-        .expect("ssh-keygen -l");
-    assert!(
-        listed.status.success(),
-        "ssh-keygen -l {}",
-        pub_file.display()
-    );
-    String::from_utf8_lossy(&listed.stdout)
-        .split_whitespace()
-        .nth(1)
-        .expect("fingerprint in the output of ssh-keygen -l")
-        .to_string()
-}
+use kestic_test_support::sftp_server::fingerprint_of_key_line;
 
 /// AC-M6-62-5: after a connection test against a server whose stored key changed, (a) the
 /// result stays an error and offers «Confirm Key Again…» instead of «Trust Server…»; (b) its
@@ -51,18 +31,14 @@ fn ac_m6_62_5_confirm_key_again_in_the_form() {
             let _fakes = StdFakes::start_with(FakeSetup::default());
             let sshd = root.join("sshd");
             let server = SftpServerGuard::start(&sshd);
-            let rig = M3Rig::start_on(
-                root,
-                &latest_variant(),
-                "",
-                KESTIC_BUS_NAME,
-                datetime!(2026-12-01 10:00:00 UTC),
-                |opts| opts.ssh_config = Some(server.ssh_config.clone()),
-            );
+            let rig = common::rigs::start_gui_rig_with(root, |opts| {
+                opts.ssh_config = Some(server.ssh_config.clone());
+            });
             let paths = KnownHostsPaths::from_env().expect("known_hosts paths");
             let old_line = server.other_key_line();
-            let old_print = fingerprint(&sshd.join("other_host_key.pub"));
-            let new_print = fingerprint(&sshd.join("host_key.pub"));
+            let old_print =
+                fingerprint_of_key_line(old_line.split_once(' ').map_or(&old_line, |(_, k)| k));
+            let new_print = server.host_key_fingerprint();
             let port = server.port.to_string();
             let iso = kestic_test_support::gui::IsolatedEnv::adopt(root);
             let dbus_addr =

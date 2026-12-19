@@ -5,7 +5,7 @@
 //! connection may use, the repository ID per destination in `history.db`, restoring secrets
 //! after a failed write, and the stricter rules of the generic form.
 
-use kestic_core::clock::FakeClock;
+use kestic_core::clock::{Clock, FakeClock};
 use kestic_core::destination::credentials::BackendCredentials;
 use kestic_core::destination::generic::{
     EnvVar, GenericInputError, secret_by_default, validate_url,
@@ -16,12 +16,10 @@ use kestic_core::destination::repo_identity::{
 use kestic_core::destination::{DestinationSetupMode, generic, setup_destination};
 use kestic_core::model::{Destination, DestinationId, DestinationKind};
 use kestic_core::provider::ResolvedRestic;
-use kestic_core::restic::ResticRuntime;
 use kestic_core::run::history::RunHistory;
 use kestic_core::secrets::{
     InMemorySecretStore, SecretError, SecretKind, SecretStore, SecretValue,
 };
-use kestic_test_support::runtime_dir::private_runtime_dir;
 use kestic_test_support::tools::write_executable;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -554,7 +552,6 @@ fn m5_09_failed_secret_write_restores_previous_values() {
     // setup_destination
     let dir = TempDir::new().expect("tempdir");
     let resolved = fake_restic(dir.path());
-    let helper = dir.path().join("kestic");
     let clock = FakeClock::new(datetime!(2026-12-01 10:00:00 UTC));
     let store = FailingStore::new();
     store
@@ -568,15 +565,8 @@ fn m5_09_failed_secret_write_restores_previous_values() {
         .persist(&dest, &store)
         .expect("old keys");
     store.fail_on(SecretKind::S3SecretKey);
-    let runtime = ResticRuntime {
-        resolved: &resolved,
-        kestic_binary: &helper,
-        secret_store: &store,
-        clock: &clock,
-        cache_dir: None,
-        runtime_dir: Some(private_runtime_dir()),
-        ssh_config: None,
-    };
+    let env = crate::common::TempResticEnv::new(dir.path(), clock.now_utc());
+    let runtime = env.runtime(&resolved, &store);
     assert!(
         setup_destination(
             &dest,

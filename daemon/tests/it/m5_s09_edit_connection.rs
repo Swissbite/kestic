@@ -35,7 +35,6 @@ use kestic_test_support::config::load_config;
 use kestic_test_support::password::{s3_key, strong_password};
 use kestic_test_support::repo_template::copy_template_repo;
 use kestic_test_support::s3_server::{S3ServerGuard, rclone_binary};
-use kestic_test_support::sftp_server::SftpServerGuard;
 use kestic_test_support::tools::{RestServerGuard, free_loopback_port, write_executable};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -657,32 +656,10 @@ fn ac_m5_09_1_rest_server_on_new_port_is_the_same_repository() {
 }
 
 /// SFTP rig: test server, the daemon behind a restic wrapper, a working directory on the server.
-struct SftpRig {
-    daemon: M3Daemon,
-    wrapper: ResticWrapper,
-    server: SftpServerGuard,
-    dir: PathBuf,
-}
+use common::sftp::{SftpDaemonRig as SftpRig, trust_sftp_host_key};
 
 fn start_sftp(root: &Path, variant: &ResticVariant, base: &str) -> SftpRig {
-    let sub = variant.sub(base);
-    let dir = root.join(&sub);
-    let server = SftpServerGuard::start(&dir.join("sshd"));
-    let wrapper = ResticWrapper::create(&dir.join("wrapper"), &variant.bin);
-    let bus = variant.bus_name(base);
-    let daemon = spawn_m3_daemon(
-        root,
-        M3DaemonOpts {
-            ssh_config: Some(server.ssh_config.clone()),
-            ..M3DaemonOpts::on_request(&sub, &bus, &wrapper.path)
-        },
-    );
-    SftpRig {
-        daemon,
-        wrapper,
-        server,
-        dir,
-    }
+    SftpRig::start(root, variant, base)
 }
 
 impl SftpRig {
@@ -697,20 +674,7 @@ impl SftpRig {
 
     /// Trusts the key of `dest`'s server as the test shows it.
     fn trust(&self, dest: &Destination) {
-        let tested = self
-            .daemon
-            .client
-            .test_destination_connection(dest, "connect", "", &none())
-            .expect("TestDestinationConnection");
-        assert_eq!(
-            tested.error_kind,
-            Some(ConnectionTestCode::UnknownHostKey),
-            "unknown server: {tested:?}"
-        );
-        self.daemon
-            .client
-            .trust_host_key(&tested.host_key.expect("host key").host_key_id)
-            .expect("TrustHostKey");
+        trust_sftp_host_key(&self.daemon.client, dest, "connect");
     }
 
     /// An SFTP destination on 127.0.0.1 with a copied repository at `repo`, and its password.

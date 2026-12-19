@@ -12,7 +12,7 @@ use self::cache::{ProbeCache, StateCaches};
 use self::claims::DestinationClaims;
 use self::ephemeral::EphemeralWorkflows;
 use super::destination::availability::DestinationClaimGuard;
-use super::destination::host_keys::SftpSetups;
+use super::destination::host_keys::{HostKeyOffers, SftpSetups};
 use super::error::{KesticServiceErr, map_provider_err};
 use super::meta::MetaTracker;
 use super::restic_status::restic_status_with;
@@ -287,6 +287,9 @@ pub struct DaemonCore {
     pub(in crate::service) probes: ProbeCache,
     pub(in crate::service) claims: DestinationClaims,
     pub(in crate::service) ephemeral: EphemeralWorkflows,
+    /// Per-daemon store for pending SFTP host-key confirmation offers (never locked while holding
+    /// `DaemonCore` or across probe/disk I/O).
+    pub(in crate::service) host_key_offers: Arc<Mutex<HostKeyOffers>>,
     /// The local day the scheduler last saw. Texts name days relative to today («tomorrow
     /// 12:00»), so a new day rebuilds the state for tray and GUI.
     pub(super) texts_day: Option<kestic_core::time_text::Date>,
@@ -408,6 +411,7 @@ impl DaemonCore {
             probes: ProbeCache::new(cached_probe),
             claims: DestinationClaims::default(),
             ephemeral: EphemeralWorkflows::new(run_config.query_limits),
+            host_key_offers: Arc::new(Mutex::new(HostKeyOffers::default())),
             texts_day: None,
             sleep_in_progress: false,
             window_active: false,

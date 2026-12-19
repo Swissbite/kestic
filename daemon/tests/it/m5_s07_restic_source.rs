@@ -44,23 +44,6 @@ fn app_binary() -> PathBuf {
     app_managed_binary(&dir)
 }
 
-/// Writes `script` to `path` through a new file, so a process still running the old one is not
-/// disturbed.
-fn replace_executable(path: &Path, script: &str) {
-    let temp = path.with_extension("new");
-    write_executable(&temp, script);
-    fs::rename(&temp, path).expect("rename");
-}
-
-fn json_script(version: &str) -> String {
-    format!("#!/bin/sh\necho '{{\"message_type\":\"version\",\"version\":\"{version}\"}}'\n")
-}
-
-/// Like the real restic 0.16.4: no `version --json`, a text line instead.
-const RESTIC_0_16_4: &str = "#!/bin/sh\n\
-    if [ \"${2:-}\" = --json ]; then echo 'unknown flag: --json' >&2; exit 1; fi\n\
-    echo 'restic 0.16.4 compiled with go1.22.2 on linux/amd64'\n";
-
 fn system_restic(root: &Path) -> PathBuf {
     root.join(SYSTEM_PROGRAMS_DIR).join("restic")
 }
@@ -68,9 +51,7 @@ fn system_restic(root: &Path) -> PathBuf {
 /// A daemon without scheduler that keeps the restic source of its `config.toml` (none: the
 /// default «Automatic»).
 fn rig(root: &Path, base: &str) -> M3Rig {
-    M3Rig::start(root, &latest_variant(), base, START, |o| {
-        o.enable_monitors = false;
-        o.enable_scheduler = false;
+    common::rigs::start_on_request_rig(root, &latest_variant(), base, |o| {
         o.set_restic_provider = false;
     })
 }
@@ -92,9 +73,9 @@ fn ac_m5_07_5_switch_to_automatic_and_remove_app_managed() {
         "KESTIC_M5_07_5A_INNER",
         |root| {
             let system = system_restic(root);
-            replace_executable(&system, RESTIC_0_16_4);
+            kestic_test_support::release_mock::replace_restic_0_16_4_stand_in(&system);
             let app = app_binary();
-            write_executable(&app, &json_script("0.19.1"));
+            kestic_test_support::release_mock::write_restic_stand_in(&app, "0.19.1");
             let rig = rig(root, "S07A5");
             let client = &rig.daemon.client;
 
@@ -116,7 +97,7 @@ fn ac_m5_07_5_switch_to_automatic_and_remove_app_managed() {
             // (a) the system restic is updated; the next check within 60 s does not see it yet,
             // the one after 60 s offers the switch
             client.check_availability(true).expect("CheckAvailability");
-            replace_executable(&system, &json_script("0.18.1"));
+            kestic_test_support::release_mock::replace_restic_stand_in(&system, "0.18.1");
             client.check_availability(false).expect("CheckAvailability");
             assert!(!restic_status(client).offer_switch_to_system);
             rig.clock.advance(Duration::from_secs(61));
@@ -181,7 +162,10 @@ fn ac_m5_07_5_remove_refused_while_a_run_uses_app_managed() {
         "ac_m5_07_5_remove_refused_while_a_run_uses_app_managed",
         "KESTIC_M5_07_5B_INNER",
         |root| {
-            replace_executable(&system_restic(root), &json_script("0.18.1"));
+            kestic_test_support::release_mock::replace_restic_stand_in(
+                &system_restic(root),
+                "0.18.1",
+            );
             let rig = rig(root, "S07A5R");
             let client = &rig.daemon.client;
             // The app-managed restic is the real one behind the logging wrapper of the rig.
@@ -235,7 +219,10 @@ fn restic_status_names_the_running_installation() {
         "restic_status_names_the_running_installation",
         "KESTIC_M5_07_INSTALL_INNER",
         |root| {
-            replace_executable(&system_restic(root), &json_script("0.18.1"));
+            kestic_test_support::release_mock::replace_restic_stand_in(
+                &system_restic(root),
+                "0.18.1",
+            );
             let rig = rig(root, "S07AI");
             let client = &rig.daemon.client;
             let key = TestSigningKey::generate("kestic-test-release");
@@ -319,7 +306,7 @@ fn ac_m5_07_5_source_never_points_at_a_removed_binary() {
         |root| {
             for through_link in [false, true] {
                 let app = app_binary();
-                write_executable(&app, &json_script("0.19.1"));
+                kestic_test_support::release_mock::write_restic_stand_in(&app, "0.19.1");
                 let chosen = if through_link {
                     let link = root.join("custom-link/restic");
                     fs::create_dir_all(link.parent().expect("parent")).expect("mkdir");

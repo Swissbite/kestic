@@ -1163,7 +1163,13 @@ fn ac_m6_20_3_login_failure_recovers_refused_subsystem() {
         system: dir.path().join("missing_sys_known_hosts"),
         ssh_config: Some(server.ssh_config.clone()),
     };
-    let failure = known_hosts::login_failure("127.0.0.1", server.port, &server.user, &paths);
+    let failure = known_hosts::login_failure(
+        "127.0.0.1",
+        server.port,
+        &server.user,
+        &paths,
+        known_hosts::TOOL_TIMEOUT,
+    );
     assert!(
         matches!(
             failure,

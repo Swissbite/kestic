@@ -9,12 +9,10 @@
 use crate::common;
 
 use common::m3::{
-    M3Rig, StdFakes, add_local_destination, backup_summary, latest_variant, restic_cmd,
-    wait_for_state,
+    add_local_destination, backup_summary, latest_variant, restic_cmd, wait_for_state,
 };
 use common::{find_kestic_binary, run_isolated_test};
 use kestic_core::model::{RunConditions, RunStatus};
-use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
 use kestic_test_support::gui::{IsolatedEnv, SmokeContext};
 use std::path::Path;
 use std::time::Duration;
@@ -33,16 +31,13 @@ fn ac_m6_42_1_e_card_names_the_missing_snapshot_and_offers_back_up_now() {
         "ac_m6_42_1_e_card_names_the_missing_snapshot_and_offers_back_up_now",
         "KESTIC_M6_42_1_E_GUI_INNER",
         |root| {
-            let _fakes = StdFakes::start();
             let variant = latest_variant();
-            let rig = M3Rig::start_on(
+            let smoke_rig = common::rigs::GuiSmokeRig::start_with(
                 root,
-                &variant,
-                "",
-                KESTIC_BUS_NAME,
                 datetime!(2026-12-05 10:00:00 UTC),
                 |o| o.enable_scheduler = false,
             );
+            let rig = smoke_rig.rig;
             let repo = root.join("repo-NAS");
             let (dest, password) =
                 add_local_destination(&rig.daemon.client, &variant.bin, &repo, "NAS", |_| {});

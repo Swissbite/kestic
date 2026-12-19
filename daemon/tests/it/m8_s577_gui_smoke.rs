@@ -8,10 +8,9 @@
 //! stale `deleteMode`/`compareMode` on drill-down across EN/DE and wide/narrow layouts.
 
 use crate::common;
-use common::m3::{M3Rig, StdFakes, latest_variant, wait_for_state};
+use common::m3::wait_for_state;
 use common::{find_kestic_binary, run_isolated_test};
 use kestic_core::model::RunStatus;
-use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
 use kestic_test_support::gui::{IsolatedEnv, SmokeContext};
 use std::fs;
 use std::time::Duration;
@@ -23,7 +22,6 @@ fn m8_s577_hide_actions_smoke() {
         "m8_s577_hide_actions_smoke",
         "KESTIC_M8_577_GUI_INNER",
         |root| {
-            let variant = latest_variant();
             for (layout, lang) in [
                 ("wide", "en"),
                 ("wide", "de"),
@@ -32,15 +30,12 @@ fn m8_s577_hide_actions_smoke() {
             ] {
                 let sub_root = root.join(format!("{layout}-{lang}"));
                 fs::create_dir_all(&sub_root).unwrap();
-                let _fakes = StdFakes::start();
-                let rig = M3Rig::start_on(
+                let smoke_rig = common::rigs::GuiSmokeRig::start_with(
                     &sub_root,
-                    &variant,
-                    "",
-                    KESTIC_BUS_NAME,
                     datetime!(2026-12-13 10:00:00 UTC),
                     |o| o.enable_scheduler = false,
                 );
+                let rig = smoke_rig.rig;
                 let fx = rig.add_backup("Home", |_| {});
                 let client = &rig.daemon.client;
 

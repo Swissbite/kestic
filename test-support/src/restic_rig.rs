@@ -21,7 +21,7 @@ use kestic_core::model::{Backup, Destination, DestinationKind};
 use kestic_core::mount::{SystemMountInspector, current_home_dir};
 use kestic_core::provider::{ResolvedRestic, check_binary_version};
 use kestic_core::restic::{CancelHandle, ResticExecutionResult, ResticRuntime, ResticStreamEvent};
-use kestic_core::secrets::{FileSecretStore, SecretValue};
+use kestic_core::secrets::{FileSecretStore, SecretStore, SecretValue};
 
 use crate::repo_template::copy_template_repo;
 use crate::restic_versions;
@@ -247,5 +247,45 @@ impl ResticRig {
             )
         });
         (dest, repo.password)
+    }
+}
+
+/// Lightweight owner of a fake clock, helper path, and private runtime directory for tests that
+/// supply their own `ResolvedRestic` and `SecretStore` (e.g. `InMemorySecretStore`,
+/// `LockableSecretStore`, or a fake restic script).
+pub struct TempResticEnv {
+    pub kestic_binary: PathBuf,
+    pub clock: FakeClock,
+    pub runtime_dir: PathBuf,
+    pub cache_dir: Option<PathBuf>,
+    pub ssh_config: Option<PathBuf>,
+}
+
+impl TempResticEnv {
+    /// Default test environment rooted at `dir`, with the fake clock set to `now`.
+    pub fn new(dir: &Path, now: OffsetDateTime) -> Self {
+        Self {
+            kestic_binary: dir.join("kestic"),
+            clock: FakeClock::new(now),
+            runtime_dir: private_runtime_dir().to_path_buf(),
+            cache_dir: None,
+            ssh_config: None,
+        }
+    }
+
+    pub fn runtime<'a>(
+        &'a self,
+        resolved: &'a ResolvedRestic,
+        secret_store: &'a dyn SecretStore,
+    ) -> ResticRuntime<'a> {
+        ResticRuntime {
+            resolved,
+            kestic_binary: &self.kestic_binary,
+            secret_store,
+            clock: &self.clock,
+            cache_dir: self.cache_dir.as_deref(),
+            runtime_dir: Some(&self.runtime_dir),
+            ssh_config: self.ssh_config.as_deref(),
+        }
     }
 }

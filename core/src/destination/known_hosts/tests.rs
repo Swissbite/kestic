@@ -840,3 +840,72 @@ fn ac_m6_62_4_cert_authority_outside_kestics_file_stops_the_offer() {
         fs::remove_file(&other).expect("remove");
     }
 }
+
+#[test]
+fn remaining_login_timeout_uses_remaining_precheck_budget() {
+    assert_eq!(
+        remaining_login_timeout(None, Duration::from_secs(4)),
+        TOOL_TIMEOUT
+    );
+    assert_eq!(
+        remaining_login_timeout(Some(Duration::from_secs(15)), Duration::from_secs(4)),
+        Duration::from_secs(11)
+    );
+    assert_eq!(
+        remaining_login_timeout(Some(Duration::from_secs(15)), Duration::from_secs(15)),
+        Duration::ZERO
+    );
+    assert_eq!(
+        remaining_login_timeout(Some(Duration::from_secs(15)), Duration::from_secs(20)),
+        Duration::ZERO
+    );
+}
+
+#[test]
+fn login_failure_zero_budget_returns_none_without_spawning_ssh() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let sentinel = dir.path().join("ssh-ran");
+    let config = dir.path().join("ssh_config");
+    fs::write(
+        &config,
+        format!("Match exec \"touch {}\"\n", sentinel.display()),
+    )
+    .expect("write");
+    let paths = temp_paths(dir.path()).with_ssh_config(Some(&config));
+    assert_eq!(
+        login_failure("nas.example", 22, "anna", &paths, Duration::ZERO),
+        None
+    );
+    assert!(!sentinel.exists(), "ssh must not run with zero budget");
+}
+
+#[test]
+fn login_failure_respects_short_remaining_budget() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let config = dir.path().join("ssh_config");
+    let marker = format!("kestic-login-timeout-{}", std::process::id());
+    fs::write(
+        &config,
+        format!("Match exec \"sleep 5; : {marker}\"\n  HostKeyAlias slow\n"),
+    )
+    .expect("write");
+    let paths = temp_paths(dir.path()).with_ssh_config(Some(&config));
+    let started = std::time::Instant::now();
+    let result = login_failure("nas.example", 22, "anna", &paths, Duration::from_secs(1));
+    let elapsed = started.elapsed();
+    assert_eq!(result, None);
+    assert!(elapsed < Duration::from_secs(3), "waited {elapsed:?}");
+    kestic_test_support::wait::wait_for_value(
+        Duration::from_secs(5),
+        "no ssh Match exec left running",
+        || {
+            fs::read_dir("/proc")
+                .expect("/proc")
+                .filter_map(|entry| fs::read(entry.ok()?.path().join("cmdline")).ok())
+                .map(|cmdline| String::from_utf8_lossy(&cmdline).replace('\0', " "))
+                .filter(|cmdline| cmdline.contains(&marker))
+                .collect::<Vec<String>>()
+        },
+        Vec::is_empty,
+    );
+}
