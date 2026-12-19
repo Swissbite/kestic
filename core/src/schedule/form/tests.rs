@@ -314,3 +314,20 @@ fn ac_m7_211_3_every_n_hours_form_roundtrip_and_default() {
         ScheduleDraft::EveryNHours { interval_hours: 6 }
     );
 }
+
+#[test]
+fn issue_692_schedule_form_toggle_weekday_and_frequency_index() {
+    use super::{schedule_frequency_index, toggle_weekday_in_json};
+
+    let added = toggle_weekday_in_json(r#"["monday"]"#, "wednesday");
+    assert_eq!(added, r#"["monday","wednesday"]"#);
+    let removed = toggle_weekday_in_json(&added, "monday");
+    assert_eq!(removed, r#"["wednesday"]"#);
+
+    assert_eq!(schedule_frequency_index("daily"), 0);
+    assert_eq!(schedule_frequency_index("specific_weekdays"), 1);
+    assert_eq!(schedule_frequency_index("every_n_days"), 2);
+    assert_eq!(schedule_frequency_index("every_n_hours"), 3);
+    assert_eq!(schedule_frequency_index("manual_only"), 4);
+    assert_eq!(schedule_frequency_index("unknown"), 0);
+}

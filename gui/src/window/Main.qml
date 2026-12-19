@@ -76,14 +76,7 @@ Kirigami.ApplicationWindow {
     readonly property var restoreGroupsModelRef: restoreGroupsModel
 
     function tabNameForIndex(idx) {
-        switch (idx) {
-        case 0: return "overview";
-        case 1: return "backups";
-        case 2: return "destinations";
-        case 3: return "history";
-        case 4: return "restore";
-        default: return "overview";
-        }
+        return appBackend.tabNameForIndex(idx);
     }
 
     function syncAllModels() {
@@ -501,7 +494,7 @@ Kirigami.ApplicationWindow {
     Shortcut {
         sequence: "Ctrl+N"
         context: Qt.ApplicationShortcut
-        enabled: appBackend.daemon_reachable && appBackend.blocking_kind !== "daemon_unreachable" && !root.inWizardLayer
+        enabled: appBackend.daemon_usable && !root.inWizardLayer
         onActivated: root.openNewBackupWizard(false)
     }
 
@@ -536,7 +529,7 @@ Kirigami.ApplicationWindow {
 
     // Restore, Backups, Destinations and History show a list with its detail next to it.
     function isListDetailTab(tab) {
-        return tab === 1 || tab === 2 || tab === 3 || tab === 4;
+        return appBackend.isListDetailTab(tab);
     }
 
     property list<Kirigami.Action> navActions: [

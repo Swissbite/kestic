@@ -803,9 +803,90 @@ pub(crate) mod qobject {
         #[cxx_name = "outcomeTexts"]
         fn outcome_texts(self: &RestorePreviewModel) -> QStringList;
     }
+
+    extern "RustQt" {
+        /// Backing state and helpers for `DestinationDraft.qml`, `DestinationTypeChooser.qml`,
+        /// and `DestinationDetailsForm.qml`.
+        #[qobject]
+        #[qml_element]
+        #[qproperty(QString, destination_id)]
+        #[qproperty(QString, kind)]
+        #[qproperty(QString, type_card)]
+        #[qproperty(QString, setup_mode)]
+        #[qproperty(bool, forced_connect_mode)]
+        #[qproperty(QString, name)]
+        #[qproperty(QString, last_auto_name)]
+        #[qproperty(QString, drive_label)]
+        #[qproperty(QString, location)]
+        #[qproperty(QString, username)]
+        #[qproperty(QString, rest_password)]
+        #[qproperty(QString, endpoint)]
+        #[qproperty(QString, bucket)]
+        #[qproperty(QString, s3_path)]
+        #[qproperty(QString, region)]
+        #[qproperty(QString, access_key_id)]
+        #[qproperty(QString, secret_access_key)]
+        #[qproperty(QString, host)]
+        #[qproperty(QString, port)]
+        #[qproperty(QString, sftp_path)]
+        #[qproperty(QString, repo_password)]
+        #[qproperty(QString, repo_password_confirm)]
+        #[qproperty(bool, as_recovery_passphrase)]
+        #[qproperty(bool, connection_verified)]
+        #[qproperty(QString, test_feedback)]
+        #[qproperty(bool, test_feedback_ok)]
+        #[qproperty(QString, test_note)]
+        #[qproperty(bool, test_note_confirmed)]
+        #[qproperty(QString, env_json)]
+        #[qproperty(QString, stored_secret_names_json)]
+        #[qproperty(bool, has_any_input)]
+        #[qproperty(QString, test_input)]
+        #[qproperty(QString, connection_key)]
+        #[qproperty(QString, env_checks_json)]
+        #[qproperty(QString, service_label_code)]
+        #[qproperty(QString, cloud_service)]
+        type DestinationDraftState = super::DestinationDraftStateRust;
+
+        #[qinvokable]
+        fn recompute(self: Pin<&mut DestinationDraftState>, env_count: i32);
+        #[qinvokable]
+        #[cxx_name = "chooseCard"]
+        fn choose_card(self: Pin<&mut DestinationDraftState>, card: &QString);
+        #[qinvokable]
+        #[cxx_name = "chooseGeneric"]
+        fn choose_generic(self: Pin<&mut DestinationDraftState>, scheme: &QString);
+        #[qinvokable]
+        #[cxx_name = "fieldsJson"]
+        fn fields_json(self: &DestinationDraftState) -> QString;
+        #[qinvokable]
+        #[cxx_name = "backendSecretsJson"]
+        fn backend_secrets_json(self: &DestinationDraftState) -> QString;
+        #[qinvokable]
+        #[cxx_name = "suggestedName"]
+        fn suggested_name(self: &DestinationDraftState) -> QString;
+        #[qinvokable]
+        #[cxx_name = "updatePrefilledName"]
+        fn update_prefilled_name(self: Pin<&mut DestinationDraftState>);
+        #[qinvokable]
+        #[cxx_name = "effectiveTestMode"]
+        fn effective_test_mode(self: &DestinationDraftState, expert_mode: bool) -> QString;
+        #[qinvokable]
+        #[cxx_name = "clearSecretsState"]
+        fn clear_secrets(self: Pin<&mut DestinationDraftState>);
+        #[qinvokable]
+        #[cxx_name = "loadFromRowJson"]
+        fn load_from_row_json(self: Pin<&mut DestinationDraftState>, row_json: &QString);
+        #[qinvokable]
+        #[cxx_name = "prefillJson"]
+        fn prefill_json(self: &DestinationDraftState) -> QString;
+        #[qinvokable]
+        #[cxx_name = "loadPrefillJson"]
+        fn load_prefill_json(self: Pin<&mut DestinationDraftState>, prefill_json: &QString);
+    }
 }
 
 pub(crate) use crate::backup::backups_model::BackupsModelRust;
+pub(crate) use crate::destination::destination_input::DestinationDraftStateRust;
 pub(crate) use crate::destination::destinations_model::DestinationsModelRust;
 pub(crate) use crate::restore::restore_backups_model::RestoreBackupsModelRust;
 pub(crate) use crate::restore::restore_groups_model::RestoreGroupsModelRust;

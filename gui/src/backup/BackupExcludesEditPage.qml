@@ -145,9 +145,10 @@ EditorPage {
     }
 
     function removeExcludeFolder(idx) {
-        if (idx >= 0 && idx < folders.length) {
-            folders = folders.filter((_, i) => i !== idx);
-        }
+        folders = rootWindow.parseJsonOr(
+            appBackend.removeExcludeFolderAt(JSON.stringify(folders), idx),
+            folders
+        );
     }
 
     function applyLintSuggestion(warningItem) {
@@ -158,11 +159,7 @@ EditorPage {
     }
 
     function elidedActionParam(raw) {
-        if (!raw) return "";
-        var shortened = raw.length > 28
-            ? raw.slice(0, 12) + "…" + raw.slice(raw.length - 13)
-            : raw;
-        return shortened.replace(/&/g, "&&");
+        return appBackend.elideActionParam(raw || "");
     }
 
     function runTestPath() {
@@ -173,30 +170,16 @@ EditorPage {
 
     // The options «Test path» does not look at, as a sentence; empty when none is set.
     function uncheckedOptionsText() {
-        var names = {
-            marker_files: i18n("marker files"),
-            exclude_caches: i18n("cache folders (CACHEDIR.TAG)"),
-            size_limit: i18n("the size limit"),
-            other_file_systems: i18n("other file systems")
-        };
-        var list = (formState.unchecked_by_path_test || []).map(function(key) { return names[key]; });
-        return list.length === 0 ? "" : i18n("Not checked by this test: %1.", list.join(", "));
+        return appBackend.excludeUncheckedOptionsText(
+            JSON.stringify(formState.unchecked_by_path_test || [])
+        );
     }
 
     function showTestPathResult(res) {
         if (!res) return;
         testPathIncluded = Boolean(res.included);
         hasTestPathResult = true;
-        if (res.included) {
-            testPathResultText = i18n("Will be backed up.");
-        } else {
-            var ruleLabel = res.matched_rule || "";
-            if (res.matched_line) {
-                testPathResultText = i18n("Excluded by line %1 (%2).", res.matched_line, ruleLabel);
-            } else {
-                testPathResultText = i18n("Excluded by rule: %1", ruleLabel);
-            }
-        }
+        testPathResultText = appBackend.excludeTestPathResultText(JSON.stringify(res));
     }
 
     // Saves; `done(ok)` runs once the daemon has answered.
@@ -713,14 +696,7 @@ EditorPage {
                             horizontalAlignment: Text.AlignRight
                             opacity: 0.6
                             textFormat: Text.PlainText
-                            text: {
-                                var count = Math.max(1, excludesTextArea.lineCount);
-                                var nums = [];
-                                for (var i = 1; i <= count; ++i) {
-                                    nums.push(String(i));
-                                }
-                                return nums.join("\n");
-                            }
+                            text: appBackend.lineNumbersText(excludesTextArea.lineCount)
                         }
                     }
 
