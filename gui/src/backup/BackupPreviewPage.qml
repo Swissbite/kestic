@@ -435,6 +435,7 @@ ActionScrollablePage {
                     visible: count > 0
                     model: page.dryRunResult && page.dryRunResult.files ? page.dryRunResult.files : []
                     delegate: Controls.Label {
+                        objectName: "dryRunFilePathLabel"
                         required property string modelData
                         width: ListView.view.width
                         text: modelData

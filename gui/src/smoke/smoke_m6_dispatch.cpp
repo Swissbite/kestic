@@ -5,6 +5,7 @@
 
 #include "src/smoke/smoke_common.h"
 #include "src/smoke/smoke_helper.h"
+#include "src/smoke/smoke_layout_invariants.h"
 #include "src/smoke/smoke_m6.h"
 #include "src/smoke/smoke_m6_a11y.h"
 
@@ -153,6 +154,8 @@ void run_m6_smoke_scenario(
         run_header_scene(window, backend, scen, warnings, out_path, lang);
     } else if (scen.startsWith(QLatin1String("m6-a11y-"))) {
         run_a11y_scene(window, backend, scen, warnings, out_path, lang);
+    } else if (scen.startsWith(QLatin1String("m8-729-"))) {
+        run_layout_sweep_scene(window, backend, scen, warnings, out_path, lang);
     } else if (scen.startsWith(QLatin1String("m6-s09-"))) {
         run_m6_s09_scene(window, backend, scen, warnings, out_path, lang);
     } else if (auto* fn = find_scenario_by_prefix(kM6Prefixes, scen)) {

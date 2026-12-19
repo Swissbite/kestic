@@ -7,6 +7,9 @@ at `{{BASE}}`…`HEAD`; read QML only to locate the cause of a finding.
 
 A user sees these screens on KDE Plasma with the Breeze style. The offscreen screenshots use
 the same style (`org.kde.desktop`), so a defect you see here is a defect on the desktop.
+Programmatic layout invariants (`gui/src/smoke/smoke_layout_invariants.{h,cpp}`) verify geometry,
+viewport bounds, clipping, and DE/narrow overflow deterministically; focus this screenshot review
+on visual/Breeze painting, overlap/legibility, and aesthetic or UX defects.
 
 ## How to look
 

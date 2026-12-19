@@ -245,6 +245,7 @@ Kirigami.ScrollablePage {
                 }
                 // Paths from the snapshot are shown literally, never as rich text.
                 Controls.Label {
+                    objectName: "diffChangePathLabel"
                     Layout.fillWidth: true
                     text: changeRow.path
                     textFormat: Text.PlainText

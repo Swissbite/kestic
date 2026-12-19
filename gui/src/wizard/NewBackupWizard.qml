@@ -658,13 +658,28 @@ WizardPage {
                 Kirigami.Heading {
                     level: 2
                     text: i18n("What should be backed up?")
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
                 }
 
                 Kirigami.FormLayout {
+                    id: sourceForm
                     Layout.fillWidth: true
+                    wideMode: !page.rootWindow.narrowMode
+                    Component.onCompleted: {
+                        if (children.length > 0) {
+                            children[0].anchors.horizontalCenter = undefined;
+                            children[0].anchors.left = sourceForm.left;
+                            children[0].anchors.right = sourceForm.right;
+                        }
+                    }
 
-                    RowLayout {
+                    GridLayout {
                         Kirigami.FormData.label: i18n("Source folder*:")
+                        columns: page.rootWindow.narrowMode ? 1 : 2
+                        columnSpacing: Kirigami.Units.smallSpacing
+                        rowSpacing: Kirigami.Units.smallSpacing
+                        implicitWidth: 0
                         Layout.fillWidth: true
 
                         Controls.TextField {
@@ -679,6 +694,7 @@ WizardPage {
                             }
                             Accessible.name: Texts.label("source_folder_path")
                             Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                         }
 
                         Controls.Button {
