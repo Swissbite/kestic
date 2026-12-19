@@ -252,16 +252,20 @@ ActionScrollablePage {
                 spacing: Kirigami.Units.smallSpacing
 
                 Controls.Label {
+                    id: dryRunProgressLabel
                     text: i18n("Calculating files to back up…")
                     wrapMode: Text.WordWrap
                     Layout.fillWidth: true
                 }
 
                 Controls.ProgressBar {
+                    objectName: "dryRunProgressBar"
                     // Fusion leaves the bar 0 px high and draws nothing; 6 px is the bar of Breeze.
                     Layout.minimumHeight: topInset + bottomInset + Math.round(Kirigami.Units.smallSpacing * 1.5)
                     indeterminate: true
                     Layout.fillWidth: true
+                    Accessible.role: Accessible.ProgressBar
+                    Accessible.name: dryRunProgressLabel.text
                 }
 
                 Controls.Button {
@@ -454,16 +458,20 @@ ActionScrollablePage {
                 spacing: Kirigami.Units.smallSpacing
 
                 Controls.Label {
+                    id: retentionPreviewProgressLabel
                     text: i18n("Calculating retention preview…")
                     wrapMode: Text.WordWrap
                     Layout.fillWidth: true
                 }
 
                 Controls.ProgressBar {
+                    objectName: "retentionPreviewProgressBar"
                     // Fusion leaves the bar 0 px high and draws nothing; 6 px is the bar of Breeze.
                     Layout.minimumHeight: topInset + bottomInset + Math.round(Kirigami.Units.smallSpacing * 1.5)
                     indeterminate: true
                     Layout.fillWidth: true
+                    Accessible.role: Accessible.ProgressBar
+                    Accessible.name: retentionPreviewProgressLabel.text
                 }
 
                 Controls.Button {

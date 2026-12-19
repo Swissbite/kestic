@@ -6925,3 +6925,11 @@ msgstr "Laufwerk „%1“ einstecken, um die Snapshots zu sehen"
 #: gui/src/ui_texts.rs
 msgid "As of: %1"
 msgstr "Stand: %1"
+
+#: gui/src/window/MainHeaderArea.qml
+msgid "Restoring…"
+msgstr "Wird wiederhergestellt…"
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid "Saving retention rules…"
+msgstr "Aufbewahrungsregeln werden gespeichert…"

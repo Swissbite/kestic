@@ -694,6 +694,11 @@ Kirigami.ScrollablePage {
                                 indeterminate: card.activeScanning
                                 value: card.activePercent
                                 Layout.fillWidth: true
+                                Accessible.role: Accessible.ProgressBar
+                                Accessible.name: {
+                                    var base = card.activeProgressText !== "" ? card.activeProgressText : card.statusText;
+                                    return Texts.progressName(base, base, indeterminate, Math.round(value), Texts.label("loading"));
+                                }
                             }
 
                             Controls.Label {

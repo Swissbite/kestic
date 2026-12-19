@@ -85,7 +85,7 @@ Tiefe Seiten zeigen den Breadcrumb anstelle des Titels in der Kopfleiste (`pageS
 | Listen | `ListView` mit Kirigami-Delegates, `section` für Datumsgruppen | Hinzufügen in `Kirigami.InlineViewHeader` |
 | Leerzustände | `Kirigami.PlaceholderMessage` mit `helpfulAction` | jede Liste (§6.5) |
 | Seiteninterne Hinweise | `Kirigami.InlineMessage` (seitenweit: `position: Header`) | Zustände mit Handlungsbedarf |
-| Kurze Rückmeldung | `showPassiveNotification()` | Bestätigung, Undo bei Harmlosem |
+| Kurze Rückmeldung | `showPassiveNotification()` | Bestätigung |
 | Dialoge | `Kirigami.Dialog`, `Kirigami.PromptDialog`, `Kirigami.MenuDialog` | nie zwei Kestic-Dialoge übereinander |
 | Suche | `Kirigami.SearchField` | Snapshot-Suche (`find`), Verlauf |
 | Filter | `Kirigami.Chip` (checkable) | Verlauf |

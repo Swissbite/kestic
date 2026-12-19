@@ -814,7 +814,13 @@ Kirigami.ApplicationWindow {
                             to: 1
                             indeterminate: appBackend.restic_install_progress < 0
                             value: Math.max(0, appBackend.restic_install_progress)
-                            Accessible.name: appBackend.restic_install_phase_text
+                            Accessible.role: Accessible.ProgressBar
+                            Accessible.name: Texts.progressName(
+                                appBackend.restic_install_phase_text,
+                                appBackend.restic_install_phase_text,
+                                indeterminate,
+                                Math.round(value * 100),
+                                Texts.label("loading"))
                             Layout.fillWidth: true
                         }
 

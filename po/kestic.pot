@@ -1052,6 +1052,10 @@ msgid "Save Rules"
 msgstr ""
 
 #: gui/src/backup/BackupRetentionPage.qml
+msgid "Saving retention rules…"
+msgstr ""
+
+#: gui/src/backup/BackupRetentionPage.qml
 msgid "Show Example…"
 msgstr ""
 
@@ -5605,6 +5609,10 @@ msgstr ""
 
 #: gui/src/window/MainHeaderArea.qml
 msgid "Main Menu"
+msgstr ""
+
+#: gui/src/window/MainHeaderArea.qml
+msgid "Restoring…"
 msgstr ""
 
 #: gui/src/window/MainHeaderArea.qml

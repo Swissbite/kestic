@@ -178,3 +178,18 @@ fn ac_m6_26_5_6_menus_and_ctrl_f() {
         },
     );
 }
+
+/// AC-M7-702-2 (a)–(c): Ctrl+R (`StandardKey.Refresh`) and F5 refresh `RestoreSnapshotsPage`,
+/// `RunDetailPage`, and trigger `appBackend.checkAvailability(true)` on other pages.
+#[test]
+fn ac_m7_702_2_ctrl_r_and_f5_refresh() {
+    run_isolated_test(
+        "ac_m7_702_2_ctrl_r_and_f5_refresh",
+        "KESTIC_M7_702_2_INNER",
+        |root| {
+            let keys = keys_rig(root, true);
+            smoke(root, "m6-keys-refresh", "wide", "en", &[]);
+            keys.rig.daemon.stop();
+        },
+    );
+}

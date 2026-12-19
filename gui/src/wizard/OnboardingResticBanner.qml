@@ -76,12 +76,20 @@ ColumnLayout {
         }
 
         Controls.ProgressBar {
+            objectName: "onboardingResticProgressBar"
             visible: banner.appBackend.restic_install_state === "running"
             Layout.fillWidth: true
             from: 0
             to: 1
             indeterminate: banner.appBackend.restic_install_progress < 0
             value: Math.max(0, banner.appBackend.restic_install_progress)
+            Accessible.role: Accessible.ProgressBar
+            Accessible.name: Texts.progressName(
+                banner.appBackend.restic_install_phase_text,
+                banner.appBackend.restic_install_phase_text,
+                indeterminate,
+                Math.round(value * 100),
+                Texts.label("loading"))
         }
 
         Kirigami.InlineMessage {

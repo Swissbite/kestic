@@ -404,6 +404,8 @@ EditorPage {
             Layout.fillWidth: true
             indeterminate: true
             visible: page.saveBusy
+            Accessible.role: Accessible.ProgressBar
+            Accessible.name: i18n("Saving retention rules…")
         }
 
         LiteralMessage {
