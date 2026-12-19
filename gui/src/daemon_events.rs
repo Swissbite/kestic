@@ -10,7 +10,7 @@ use crate::daemon_client::{
     drop_gui_connection, ensure_daemon_and_refresh, gui_connection, refresh_state_now,
 };
 use crate::i18n::daemon_unavailable_text;
-use crate::state_cache::{DetailRequest, WindowRequest, shared_state};
+use crate::state_cache::{DetailRequest, WindowRequest, mark_unreachable_in, shared_state};
 use cxx_qt::CxxQtThread;
 use kestic_core::sync::LockUnpoisoned;
 use kestic_daemon::dbus_api::{ActiveRunProgressDto, KESTIC_INTERFACE_V1, KesticClient};
@@ -169,10 +169,7 @@ fn session_loop(bus_name: &str, object_path: &str) {
 fn mark_unreachable() {
     {
         let mut guard = shared_state().lock_unpoisoned();
-        guard.reachability_epoch = guard.reachability_epoch.wrapping_add(1);
-        guard.daemon_reachable = false;
-        guard.daemon_error = Some(daemon_unavailable_text());
-        guard.state_fetched = true;
+        mark_unreachable_in(&mut guard, daemon_unavailable_text(), false);
     }
     retry_while_unreachable();
     wake_gui();

@@ -172,6 +172,22 @@ impl SharedGuiState {
     }
 }
 
+/// Marks the daemon unreachable in `guard` and advances `reachability_epoch` so any
+/// in-flight `GetState` reply or error from an earlier epoch is ignored.
+pub(crate) fn mark_unreachable_in(
+    guard: &mut SharedGuiState,
+    error: String,
+    clear_first_fetch: bool,
+) {
+    guard.reachability_epoch = guard.reachability_epoch.wrapping_add(1);
+    guard.daemon_reachable = false;
+    guard.daemon_error = Some(error);
+    if clear_first_fetch {
+        guard.first_fetch_pending = false;
+    }
+    guard.state_fetched = true;
+}
+
 static SHARED_STATE: OnceLock<Arc<Mutex<SharedGuiState>>> = OnceLock::new();
 
 static LAUNCH_CONFIG: OnceLock<Mutex<GuiLaunchConfig>> = OnceLock::new();

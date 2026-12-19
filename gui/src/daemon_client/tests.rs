@@ -134,18 +134,20 @@ fn minimal_daemon_state(version: &str) -> kestic_daemon::dbus_api::DaemonStateDt
     .expect("deserialize DaemonStateDto")
 }
 
-/// Issue #718: a `GetState` reply that was already in flight when `NameOwnerChanged` marked the
-/// daemon unreachable must not overwrite `daemon_reachable` back to `true`, while a reply
-/// belonging to the current reachability epoch applies normally.
+/// AC-M7-701-1 (Issue #718): a `GetState` reply or error that was already in flight when
+/// `NameOwnerChanged` (or a concurrent `GetState` failure) marked the daemon unreachable must not
+/// overwrite the newer reachability state.
 #[test]
 fn stale_get_state_does_not_override_unreachable_epoch() {
     let mut state_cache = crate::state_cache::SharedGuiState::new_for_test();
+    let prior_ts = datetime!(2026-11-23 12:00:00 UTC);
+    state_cache.daemon_reachable = true;
+    state_cache.state = Some(minimal_daemon_state("prior"));
+    state_cache.last_state_at = Some(prior_ts);
     let epoch_before = state_cache.reachability_epoch;
 
-    // Simulate NameOwnerChanged arriving while GetState was in flight.
-    state_cache.reachability_epoch = state_cache.reachability_epoch.wrapping_add(1);
-    state_cache.daemon_reachable = false;
-    state_cache.daemon_error = Some("daemon gone".to_string());
+    // Simulate NameOwnerChanged / concurrent failure arriving while GetState was in flight.
+    mark_unreachable_in(&mut state_cache, "daemon gone".to_string(), false);
 
     let applied_stale = apply_fetched_state_to(
         &mut state_cache,
@@ -160,9 +162,18 @@ fn stale_get_state_does_not_override_unreachable_epoch() {
         !state_cache.daemon_reachable,
         "daemon_reachable must remain false after stale reply"
     );
-    assert!(
-        state_cache.state.is_none(),
-        "stale state must not be cached"
+    assert_eq!(
+        state_cache
+            .state
+            .as_ref()
+            .map(|s| s.daemon_version.as_str()),
+        Some("prior"),
+        "cached state must remain intact after stale reply"
+    );
+    assert_eq!(
+        state_cache.last_state_at,
+        Some(prior_ts),
+        "last_state_at must remain intact after stale reply"
     );
 
     let current_epoch = state_cache.reachability_epoch;
@@ -185,5 +196,23 @@ fn stale_get_state_does_not_override_unreachable_epoch() {
             .as_ref()
             .map(|s| s.daemon_version.as_str()),
         Some("fresh")
+    );
+
+    // A delayed GetState error from the earlier epoch must not revert the fresh reachable state.
+    assert!(
+        !apply_fetch_error_to(&mut state_cache, "old err".to_string(), epoch_before),
+        "stale GetState error from earlier epoch must be ignored"
+    );
+    assert!(
+        state_cache.daemon_reachable,
+        "daemon_reachable must stay true after stale error"
+    );
+    assert!(
+        state_cache.daemon_error.is_none(),
+        "daemon_error must remain None after stale error"
+    );
+    assert_eq!(
+        state_cache.reachability_epoch, current_epoch,
+        "reachability_epoch must remain unchanged after stale error"
     );
 }

@@ -7,7 +7,7 @@
 use crate::daemon_events;
 use crate::i18n::i18n;
 use crate::state_cache::{
-    SharedGuiState, load_kit_hint_snoozes_once, prune_cached_kit_hint_snoozes,
+    SharedGuiState, load_kit_hint_snoozes_once, mark_unreachable_in, prune_cached_kit_hint_snoozes,
     save_kit_hint_snoozes_now, shared_state,
 };
 use kestic_core::model::{Run, RunStatus};
@@ -75,10 +75,7 @@ pub(crate) fn initialize_and_sync() {
 
 fn mark_daemon_unreachable(error: String) {
     let mut guard = shared_state().lock_unpoisoned();
-    guard.daemon_reachable = false;
-    guard.daemon_error = Some(error);
-    guard.first_fetch_pending = false;
-    guard.state_fetched = true;
+    mark_unreachable_in(&mut guard, error, true);
 }
 
 /// Ensures the daemon is running (spawning `kestic daemon` without `--autostart` when needed,
@@ -203,16 +200,25 @@ fn apply_fetched_state_to(
     Some((!was_reachable, guard.listening, snoozes_changed))
 }
 
+fn apply_fetch_error_to(guard: &mut SharedGuiState, error: String, epoch_before: u64) -> bool {
+    if guard.reachability_epoch != epoch_before {
+        return false;
+    }
+    mark_unreachable_in(guard, error, true);
+    true
+}
+
 pub(crate) fn refresh_state_now() {
     daemon_events::start();
+    let epoch_before = shared_state().lock_unpoisoned().reachability_epoch;
     let client = match make_client() {
         Ok(c) => c,
         Err(err) => {
-            mark_daemon_unreachable(err);
+            let mut guard = shared_state().lock_unpoisoned();
+            apply_fetch_error_to(&mut guard, err, epoch_before);
             return;
         }
     };
-    let epoch_before = shared_state().lock_unpoisoned().reachability_epoch;
 
     match client.get_state() {
         Ok(state) => {
@@ -234,8 +240,13 @@ pub(crate) fn refresh_state_now() {
             }
         }
         Err(err) => {
-            mark_daemon_unreachable(err.to_string());
-            daemon_events::retry_while_unreachable();
+            let applied = {
+                let mut guard = shared_state().lock_unpoisoned();
+                apply_fetch_error_to(&mut guard, err.to_string(), epoch_before)
+            };
+            if applied {
+                daemon_events::retry_while_unreachable();
+            }
         }
     }
 }
