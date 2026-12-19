@@ -150,9 +150,11 @@ ColumnLayout {
             Accessible.role: Accessible.ProgressBar
             Accessible.name: {
                 var base = headerArea.restoreModel.run_text;
-                if (!indeterminate && !base.includes("%")) {
+                if (!indeterminate) {
                     var pct = Texts.percent(Math.round(value));
-                    return base !== "" ? base + " · " + pct : pct;
+                    if (!base.includes(pct)) {
+                        return base !== "" ? base + " · " + pct : pct;
+                    }
                 }
                 return base !== "" ? base : i18n("Restoring…");
             }

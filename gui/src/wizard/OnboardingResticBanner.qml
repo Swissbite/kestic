@@ -76,6 +76,7 @@ ColumnLayout {
         }
 
         Controls.ProgressBar {
+            objectName: "onboardingResticProgressBar"
             visible: banner.appBackend.restic_install_state === "running"
             Layout.fillWidth: true
             from: 0

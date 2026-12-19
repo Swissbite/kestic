@@ -65,7 +65,7 @@ Akzeptanzkriterien für Hauptfenster, Übersicht, Seitenaktionen, einheitliche D
 - **AC-M6-26-5** (NFR-09, UX-Review #107, A-23) – *Gegeben* eine Schaltfläche, die ein Menü öffnet, bzw. eine Karte oder Zeile mit ⋮, *wenn* das Menü per Maus, Enter, Menü-Taste oder Shift+F10 öffnet, *dann* (a) öffnet es an der Schaltfläche bzw. an der Karte oder Zeile, (b) hat ⋮ einen Namen, einen Tooltip (auch bei Tastaturfokus) und die Rolle `ButtonMenu`, (c) öffnen Menü-Taste und Shift+F10 das ⋮-Menü einer fokussierten Karte oder Zeile, und (d) hat die Schaltfläche, die in den Ausschluss-Regeln einen ausgeschlossenen Ordner entfernt und nur ein Icon zeigt, einen Text für Screenreader (`text` mit `display: IconOnly`) und einen Tooltip · Test: GUI-Smoke + manuell (Lage am Desktop)
 - **AC-M6-26-6** (NFR-09, UX-Review #107, A-27) – *Gegeben* jede sichtbare Kombination von Seiten (breit und schmal), *wenn* die aktiven Tastenkürzel gezählt werden, *dann* (a) reagiert genau ein Ziel auf Ctrl+F (`StandardKey.Find`), und (b) ist es das Suchfeld der Seite mit dem Fokus bzw. der vordersten Spalte · Test: GUI-Smoke
 - **AC-M6-26-7** (NFR-09, UX-Review #107) – *Gegeben* die Liste «Backups» mit einer fokussierten Zeile, *wenn* F2 gedrückt wird, *dann* (a) öffnet sich der Dialog «Umbenennen…» für das Backup dieser Zeile · Test: GUI-Smoke
-- Ctrl+R und F5 (Aktualisieren) gelten als «nach MVP» ([ui/stil-und-texte.md](../ui/stil-und-texte.md) §13.1), weil die GUI über Signale des Daemons aktualisiert.
+- `Ctrl+R` / `F5` (Aktualisieren) ist über `AC-M7-702-2` umgesetzt.
 
 ## Systemeinstellungen verlinken (#221) (M6-S27)
 

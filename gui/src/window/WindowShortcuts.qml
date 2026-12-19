@@ -21,8 +21,13 @@ Item {
     required property var kirigamiWindows
     required property var appBackend
 
-    // The frontmost shown page of the stack, which Ctrl+R / F5 refreshes.
+    // The page that Ctrl+R / F5 refreshes: the focused page when it is RestoreSnapshotsPage or
+    // RunDetailPage, else the frontmost shown page.
     function refreshTarget() {
+        var focusPage = pageOf(rootWindow.activeFocusItem);
+        if (focusPage && (focusPage.objectName === "restoreSnapshotsPage" || focusPage.objectName === "runDetailPage")) {
+            return focusPage;
+        }
         var shown = shownPages();
         return shown.length > 0 ? shown[0] : null;
     }
@@ -159,6 +164,8 @@ Item {
         objectName: "refreshShortcut"
         sequences: ["Ctrl+R", "F5"]
         enabled: !keys.rootWindow.inWizardLayer
+            && !keys.appBackend.hasOpenModalPopup()
+            && !keys.rootWindow.hasOpenModalDialog()
         onActivated: {
             var page = keys.refreshTarget();
             if (page && page.objectName === "restoreSnapshotsPage") {

@@ -1064,7 +1064,7 @@ void run_notify_details_scene(QQuickWindow* window, QObject* backend, const std:
 
 // AC-M7-702-2: Ctrl+R and F5 refresh RestoreSnapshotsPage, RunDetailPage, or checkAvailability.
 int refresh_checks(QQuickWindow* w, QObject* backend, const QString& out_path) {
-    CHECK(2809,
+    CHECK(70210,
         wait_until([&] { return backend->property("daemon_reachable").toBool() && !backup_id_at(w, 0).isEmpty(); },
             30000),
         "backups loaded");
@@ -1074,21 +1074,30 @@ int refresh_checks(QQuickWindow* w, QObject* backend, const QString& out_path) {
         return meta->method(idx);
     };
 
-    // (c) On OverviewPage, Ctrl+R and F5 trigger appBackend.checkAvailability(true) -> modelsUpdated().
-    switch_tab(w, 0);
+    const QStringList r_hits = enabled_shortcuts_for(w, QKeySequence(Qt::CTRL | Qt::Key_R));
+    CHECK(70211, r_hits.size() == 1, qPrintable(QStringLiteral("expected 1 Ctrl+R shortcut, got %1").arg(r_hits.size())));
+    const QStringList f5_hits = enabled_shortcuts_for(w, QKeySequence(Qt::Key_F5));
+    CHECK(70212, f5_hits.size() == 1, qPrintable(QStringLiteral("expected 1 F5 shortcut, got %1").arg(f5_hits.size())));
+
+    // (c) On OverviewPage and DestinationsPage, Ctrl+R and F5 trigger appBackend.checkAvailability(true) -> modelsUpdated().
     QSignalSpy models_spy(backend, sig("modelsUpdated()"));
-    for (const auto& [key, mods, label] : {
-             std::tuple { Qt::Key_R, Qt::KeyboardModifiers(Qt::ControlModifier), "Ctrl+R on overview" },
-             std::tuple { Qt::Key_F5, Qt::KeyboardModifiers(Qt::NoModifier), "F5 on overview" } }) {
-        models_spy.clear();
-        send_key(w, key, mods);
-        CHECK(2810, wait_until([&] { return models_spy.count() >= 1; }, 10000), label);
+    for (int tab : { 0, 2 }) {
+        switch_tab(w, tab);
+        for (const auto& [key, mods, label] : {
+                 std::tuple { Qt::Key_R, Qt::KeyboardModifiers(Qt::ControlModifier), "Ctrl+R on non-special tab" },
+                 std::tuple { Qt::Key_F5, Qt::KeyboardModifiers(Qt::NoModifier), "F5 on non-special tab" } }) {
+            models_spy.clear();
+            send_key(w, key, mods);
+            CHECK(70213, wait_until([&] { return models_spy.count() >= 1; }, 10000), label);
+        }
     }
 
-    // (b) On RunDetailPage, Ctrl+R and F5 reload run details -> daemonCallDone().
+    // (b) On RunDetailPage, wait for initial load, then Ctrl+R and F5 reload run details -> daemonCallDone(ok=true).
     switch_tab(w, 3);
-    CHECK(2811, wait_until([&] { return lookup(w, "runDetailPage") != nullptr; }, 10000),
-        "runDetailPage opened");
+    CHECK(70214, wait_until([&] {
+        QQuickItem* rd = lookup<QQuickItem>(w, "runDetailPage");
+        return rd && rd->property("hasLoadedDetailOnce").toBool();
+    }, 10000), "runDetailPage initial load finished");
     wait_settled(w, top_page(w));
     QSignalSpy call_spy(backend, sig("daemonCallDone(int,bool,QString)"));
     for (const auto& [key, mods, label] : {
@@ -1096,18 +1105,21 @@ int refresh_checks(QQuickWindow* w, QObject* backend, const QString& out_path) {
              std::tuple { Qt::Key_F5, Qt::KeyboardModifiers(Qt::NoModifier), "F5 on runDetailPage" } }) {
         call_spy.clear();
         send_key(w, key, mods);
-        CHECK(2812, wait_until([&] { return call_spy.count() >= 1; }, 10000), label);
+        CHECK(70215, wait_until([&] { return call_spy.count() >= 1; }, 10000), label);
+        CHECK(70216, call_spy.last().at(1).toBool(), "runDetailPage reload succeeded");
     }
 
     // (a) On RestoreSnapshotsPage, Ctrl+R and F5 reload snapshots and restore overview.
     const QString photos = backup_id_at(w, 0);
-    CHECK(2813, !photos.isEmpty(), "backup id available");
+    CHECK(70217, !photos.isEmpty(), "backup id available");
     switch_tab(w, 4);
     QMetaObject::invokeMethod(w, "showRestoreSnapshots", Q_ARG(QVariant, photos), Q_ARG(QVariant, QString()),
         Q_ARG(QVariant, QStringLiteral("Photos")));
     QAbstractItemModel* snaps = model_named(w, "restoreSnapshotsModel");
-    CHECK(2814, wait_until([&] { return lookup(w, "restoreSnapshotsPage") != nullptr && snaps && snaps->rowCount() > 0; }, 30000),
-        "restoreSnapshotsPage loaded");
+    CHECK(70218, wait_until([&] {
+        QQuickItem* rp = lookup<QQuickItem>(w, "restoreSnapshotsPage");
+        return rp && !rp->property("loading").toBool() && snaps && snaps->rowCount() > 0;
+    }, 30000), "restoreSnapshotsPage loaded");
     wait_settled(w, top_page(w));
     QSignalSpy overview_spy(backend, sig("restoreOverviewUpdated()"));
     QSignalSpy snaps_spy(backend, sig("restoreSnapshotsUpdated()"));
@@ -1117,10 +1129,14 @@ int refresh_checks(QQuickWindow* w, QObject* backend, const QString& out_path) {
         overview_spy.clear();
         snaps_spy.clear();
         send_key(w, key, mods);
-        CHECK(2815, wait_until([&] { return overview_spy.count() >= 1 && snaps_spy.count() >= 1; }, 10000), label);
+        CHECK(70219, wait_until([&] {
+            QQuickItem* rp = lookup<QQuickItem>(w, "restoreSnapshotsPage");
+            return overview_spy.count() >= 1 && snaps_spy.count() >= 1
+                && rp && !rp->property("loading").toBool() && snaps && snaps->rowCount() > 0;
+        }, 10000), label);
     }
 
-    return shot(w, out_path, 2816);
+    return shot(w, out_path, 70220);
 }
 
 void run_keys_scene(QQuickWindow* window, QObject* backend, const QString& scene,

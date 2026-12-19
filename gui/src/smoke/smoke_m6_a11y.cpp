@@ -828,9 +828,145 @@ int announce_scene(QQuickWindow* w, QObject* backend, const QString& lang, const
     return shot(w, out_path, 1453);
 }
 
-// Combined M6-S41 read-only page a11y suite (AC-M6-41-1 and AC-M6-41-8).
+// AC-M7-702-1: verifies every ProgressBar across all 8 files in both indeterminate and determinate states.
+int progress_bars_scene(QQuickWindow* w, QObject* backend, const QString& home) {
+    QStringList found;
+    const auto check_bar = [&](const QString& where, QQuickItem* bar, bool expect_percent) {
+        if (!bar) {
+            found << QStringLiteral("%1: ProgressBar not found").arg(where);
+            return;
+        }
+        if (role_of(bar) != QAccessible::ProgressBar) {
+            found << QStringLiteral("%1: role is %2, expected ProgressBar")
+                         .arg(where)
+                         .arg(static_cast<int>(role_of(bar)));
+        }
+        const QString acc_name = name_of(bar).trimmed();
+        if (acc_name.isEmpty()) {
+            found << QStringLiteral("%1: empty Accessible.name").arg(where);
+        } else if (expect_percent && !acc_name.contains(QLatin1Char('%'))) {
+            found << QStringLiteral("%1: determinate \"%2\" lacks percent").arg(where, acc_name);
+        }
+    };
+
+    // 1. MainHeaderArea (restoreRunProgress)
+    QObject* restore_model = w->property("restoreModel").value<QObject*>();
+    if (restore_model) {
+        restore_model->setProperty("run_state", QStringLiteral("running"));
+        restore_model->setProperty("run_text", QStringLiteral("Restoring…"));
+        restore_model->setProperty("run_percent", -1.0);
+        settle(w);
+        check_bar(QStringLiteral("MainHeaderArea indeterminate"), lookup<QQuickItem>(w, "restoreRunProgress"), false);
+        restore_model->setProperty("run_text", QStringLiteral("/tmp/100%_backup"));
+        restore_model->setProperty("run_percent", 40.0);
+        settle(w);
+        check_bar(QStringLiteral("MainHeaderArea determinate"), lookup<QQuickItem>(w, "restoreRunProgress"), true);
+        restore_model->setProperty("run_state", QString());
+        restore_model->setProperty("run_text", QString());
+        restore_model->setProperty("run_percent", -1.0);
+        settle(w);
+    }
+
+    // 2. OverviewPage (backupCardProgressBar)
+    switch_tab(w, 0);
+    if (auto* card_bar = lookup<QQuickItem>(w, "backupCardProgressBar")) {
+        card_bar->setProperty("visible", true);
+        card_bar->setProperty("indeterminate", true);
+        settle(w);
+        check_bar(QStringLiteral("OverviewPage indeterminate"), card_bar, false);
+        card_bar->setProperty("indeterminate", false);
+        card_bar->setProperty("value", 35.0);
+        settle(w);
+        check_bar(QStringLiteral("OverviewPage determinate"), card_bar, true);
+        card_bar->setProperty("visible", false);
+    } else {
+        found << QStringLiteral("OverviewPage: backupCardProgressBar not found");
+    }
+
+    // 3. BackupDetailPage (backupDetailProgressBar)
+    call(w, "openBackupDetailById", { home });
+    if (auto* detail_bar = lookup<QQuickItem>(w, "backupDetailProgressBar")) {
+        detail_bar->setProperty("visible", true);
+        detail_bar->setProperty("indeterminate", true);
+        settle(w);
+        check_bar(QStringLiteral("BackupDetailPage indeterminate"), detail_bar, false);
+        detail_bar->setProperty("indeterminate", false);
+        detail_bar->setProperty("value", 55.0);
+        settle(w);
+        check_bar(QStringLiteral("BackupDetailPage determinate"), detail_bar, true);
+        detail_bar->setProperty("visible", false);
+    } else {
+        found << QStringLiteral("BackupDetailPage: backupDetailProgressBar not found");
+    }
+
+    // 4. BackupRetentionPage (retentionSaveProgress)
+    call(w, "openBackupRetentionPage", { home });
+    if (QQuickItem* ret = top_page(w)) {
+        ret->setProperty("saveBusy", true);
+        settle(w);
+        check_bar(QStringLiteral("BackupRetentionPage indeterminate"), lookup<QQuickItem>(w, "retentionSaveProgress"), false);
+        ret->setProperty("saveBusy", false);
+    }
+
+    // 5. BackupPreviewPage (dryRunProgressBar + retentionPreviewProgressBar)
+    call(w, "openBackupDryRunPreviewPage", { home, QString() });
+    if (QQuickItem* prev = top_page(w)) {
+        prev->setProperty("dryRunState", QStringLiteral("running"));
+        settle(w);
+        check_bar(QStringLiteral("BackupPreviewPage dryRun"), lookup<QQuickItem>(w, "dryRunProgressBar"), false);
+        prev->setProperty("mode", QStringLiteral("retention"));
+        prev->setProperty("retentionPreviewState", QStringLiteral("running"));
+        settle(w);
+        check_bar(QStringLiteral("BackupPreviewPage retention"), lookup<QQuickItem>(w, "retentionPreviewProgressBar"), false);
+        prev->setProperty("retentionPreviewState", QString());
+        prev->setProperty("dryRunState", QString());
+    }
+
+    // 6. SettingsDialog (resticInstallProgressBar)
+    call(w, "openSettingsWindow");
+    wait_until([] { return visible_windows().size() > 1; }, 5000);
+    QQuickWindow* settings_win = nullptr;
+    for (QQuickWindow* win : visible_windows()) {
+        if (win != w) {
+            settings_win = win;
+        }
+    }
+    backend->setProperty("restic_install_state", QStringLiteral("running"));
+    backend->setProperty("restic_install_phase_text", QStringLiteral("Downloading restic…"));
+    backend->setProperty("restic_install_progress", -1.0);
+    settle(w);
+    if (settings_win) {
+        check_bar(QStringLiteral("SettingsDialog indeterminate"), lookup<QQuickItem>(settings_win, "resticInstallProgressBar"), false);
+        backend->setProperty("restic_install_progress", 0.45);
+        settle(w);
+        check_bar(QStringLiteral("SettingsDialog determinate"), lookup<QQuickItem>(settings_win, "resticInstallProgressBar"), true);
+        settings_win->close();
+    } else {
+        found << QStringLiteral("SettingsDialog: window did not open");
+    }
+
+    // 7. OnboardingResticBanner (onboardingResticProgressBar)
+    switch_tab(w, 0);
+    if (auto* banner_bar = lookup<QQuickItem>(w, "onboardingResticProgressBar")) {
+        backend->setProperty("restic_install_progress", -1.0);
+        settle(w);
+        check_bar(QStringLiteral("OnboardingResticBanner indeterminate"), banner_bar, false);
+        backend->setProperty("restic_install_progress", 0.65);
+        settle(w);
+        check_bar(QStringLiteral("OnboardingResticBanner determinate"), banner_bar, true);
+    }
+    backend->setProperty("restic_install_state", QString());
+    backend->setProperty("restic_install_phase_text", QString());
+    backend->setProperty("restic_install_progress", -1.0);
+
+    return report(70201, "AC-M7-702-1 ProgressBar accessibility", found);
+}
+
+// Combined M6-S41 read-only page a11y suite (AC-M6-41-1, AC-M6-41-8 and AC-M7-702-1).
 int pages_suite_scene(QQuickWindow* w, QObject* backend, const QString& lang, const QString& out_path) {
     CHECK_RC(names_scene(w, backend, lang, QString()));
+    const QString home = backup_id(w, QStringLiteral("Home"));
+    CHECK_RC(progress_bars_scene(w, backend, home));
     return unique_scene(w, backend, lang, out_path);
 }
 

@@ -481,21 +481,7 @@ Kirigami.ScrollablePage {
             type: Kirigami.MessageType.Error
             visible: !page.loading && page.errorText !== ""
             plainText: page.errorText
-            function refresh() {
-        if (loading) {
-            return;
-        }
-        // The list of backups beside it refreshes too: this is the only «Refresh» then.
-        if (group === "") {
-            reload();
-            appBackend.loadRestoreOverview();
-        } else {
-            endCompare();
-            appBackend.loadRestoreOverview();
-        }
-    }
-
-    actions: [
+            actions: [
                 Kirigami.Action {
                     text: Texts.label("retry")
                     onTriggered: page.group === "" ? page.reload() : appBackend.loadRestoreOverview()

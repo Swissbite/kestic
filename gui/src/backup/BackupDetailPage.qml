@@ -394,6 +394,7 @@ ActionScrollablePage {
             }
 
             Controls.ProgressBar {
+                objectName: "backupDetailProgressBar"
                 // Fusion leaves the bar 0 px high and draws nothing; 6 px is the bar of Breeze.
                 Layout.minimumHeight: topInset + bottomInset + Math.round(Kirigami.Units.smallSpacing * 1.5)
                 visible: currentData !== null && currentData.isRunning
@@ -410,9 +411,11 @@ ActionScrollablePage {
                     var base = currentData.activeProgressText !== ""
                         ? currentData.activeProgressText
                         : currentData.statusText;
-                    if (!indeterminate && !base.includes("%")) {
+                    if (!indeterminate) {
                         var pct = Texts.percent(Math.round(value));
-                        return base !== "" ? base + " · " + pct : pct;
+                        if (!base.includes(pct)) {
+                            return base !== "" ? base + " · " + pct : pct;
+                        }
                     }
                     return base !== "" ? base : Texts.percent(Math.round(value));
                 }

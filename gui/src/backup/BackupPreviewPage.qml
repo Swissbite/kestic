@@ -259,6 +259,7 @@ ActionScrollablePage {
                 }
 
                 Controls.ProgressBar {
+                    objectName: "dryRunProgressBar"
                     // Fusion leaves the bar 0 px high and draws nothing; 6 px is the bar of Breeze.
                     Layout.minimumHeight: topInset + bottomInset + Math.round(Kirigami.Units.smallSpacing * 1.5)
                     indeterminate: true
@@ -464,6 +465,7 @@ ActionScrollablePage {
                 }
 
                 Controls.ProgressBar {
+                    objectName: "retentionPreviewProgressBar"
                     // Fusion leaves the bar 0 px high and draws nothing; 6 px is the bar of Breeze.
                     Layout.minimumHeight: topInset + bottomInset + Math.round(Kirigami.Units.smallSpacing * 1.5)
                     indeterminate: true
