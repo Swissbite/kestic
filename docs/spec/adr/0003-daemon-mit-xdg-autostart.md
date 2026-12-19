@@ -1,28 +1,28 @@
-# ADR 0003: Ausführung: Hintergrunddienst per XDG-Autostart statt systemd-Timer
+# ADR 0003: Execution: Background Service via XDG Autostart Instead of systemd Timer
 
-- Status: angenommen
-- Datum: 2026-11-15
+- Status: accepted
+- Date: 2026-11-15
 
-## Kontext
+## Context
 
-Backups sollen nach Zeitplan laufen, sichtbar für den Benutzer (NFR-11), mit Laufbedingungen und Signalen (Strom, Netzwerk, Suspend).
+Backups should run on schedule, visible to the user (NFR-11), with run conditions and signals (power, network, suspend).
 
-| | Autostart-Daemon mit Tray (gewählt) | systemd-Timer + Einmal-Prozess |
+| | Autostart daemon with tray (chosen) | systemd timer + one-shot process |
 | --- | --- | --- |
-| Sichtbarkeit für den Benutzer | ✅ Tray-Eintrag immer registriert; im Panel bei Lauf, Pause oder Problem, sonst im ausgeklappten Bereich | ❌ Backups laufen unsichtbar im Hintergrund |
-| Läuft, wenn der Benutzer Kestic beendet | ❌ nein, mit Warnung (NFR-11) | ✅ ja |
-| Benachrichtigungen | ✅ mit Aktionen («Details», «Erneut versuchen») | ⚠️ Prozess endet nach dem Lauf, Aktionen kaum nutzbar |
-| Fortschritt live | ✅ im Tray | ⚠️ nur, wenn GUI offen ist und den Prozess abfragt |
-| Laufbedingungen, Neuversuch bei Strom-/Netzwechsel | ✅ direkt per D-Bus-Signal | ⚠️ nur per periodischem Wecken |
-| Nachholen nach Suspend | selbst gebaut (logind-Signal) | ✅ eingebaut: Kalender-Timer holen nach dem Aufwachen nach (systemd.timer) |
-| Bedingung nicht erfüllt | App entscheidet, «ausstehend» | ❌ mit `Condition…=` übersprungener Start verfällt still (systemd.unit) |
-| Flatpak | ✅ gleich (Background-Portal) | ❌ kein Host-systemd → zweiter Mechanismus nötig |
-| Ressourcen im Leerlauf | ein Prozess (MVP mit Qt, später ohne, E17) | keine |
+| Visibility for user | ✅ Tray entry always registered; in panel during run, pause, or problem, otherwise in expanded area | ❌ Backups run invisibly in the background |
+| Runs when user quits Kestic | ❌ no, with warning (NFR-11) | ✅ yes |
+| Notifications | ✅ with actions ("Details", "Retry") | ⚠️ process exits after run, actions barely usable |
+| Live progress | ✅ in tray | ⚠️ only when GUI is open and polls the process |
+| Run conditions, retry on power/network change | ✅ directly via D-Bus signal | ⚠️ only via periodic wakeup |
+| Catch-up after suspend | custom-built (logind signal) | ✅ built-in: calendar timers catch up after wake-up (systemd.timer) |
+| Condition not met | App decides, `pending` | ❌ start skipped by `Condition…=` is silently lost (systemd.unit) |
+| Flatpak | ✅ same (Background portal) | ❌ no host systemd → second mechanism needed |
+| Idle resources | one process (MVP with Qt, later without, E17) | none |
 
-## Entscheid
+## Decision
 
-Der Daemon startet per XDG-Autostart mit der Session (`/etc/xdg/autostart/<app-id>.daemon.desktop`, `Exec=kestic daemon --autostart`, `TryExec=/usr/bin/kestic`; E11, P34), ist einziger Executor und Zustands-Owner mit eigenem Scheduler. Keine systemd-Timer.
+The daemon starts via XDG autostart with the session (`/etc/xdg/autostart/<app-id>.daemon.desktop`, `Exec=kestic daemon --autostart`, `TryExec=/usr/bin/kestic`; E11, P34), and is the sole executor and state owner with its own scheduler. No systemd timers.
 
-## Konsequenzen
+## Consequences
 
-Details: [architecture.md](../architecture.md), Abschnitte «Komponenten und Ausführung» und «Zeitsteuerung, Laufbedingungen und Fehlerbehandlung». Nachholen nach Suspend und Laufbedingungen sind Eigenbau (M3).
+Details: [architecture.md](../architecture.md), sections "Components and Execution" and "Scheduling, Run Conditions, and Error Handling". Catch-up after suspend and run conditions are custom-built (M3).

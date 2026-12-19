@@ -62,7 +62,7 @@ Kestic is a young project (`v0.9.1`, UI polish & small fixes), developed with sp
 - **Graceful shutdown on sleep and logout:** On system sleep (`systemd-logind` `PrepareForSleep` delay inhibitor) and Plasma logout (`SIGTERM`, up to a 10 s shared shutdown deadline), Kestic interrupts active `restic` runs cleanly so `restic` can release repository locks before exiting (if a run cannot finish within the system delay or deadline, stale local locks can be unlocked in Kestic).
 - **No telemetry or phone-home:** Kestic collects no telemetry, usage analytics, or automatic crash reports; network connections go only to your configured destinations, plus GitHub on explicit restic release downloads or online handbook fallback (app updates are delivered solely via `apt` / KDE Discover).
 
-For attacker assumptions, trust boundaries (including the boundary of processes running as the same user or root), and full risk analysis, see the complete threat model (German) in [docs/spec/architecture.md#bedrohungsmodell-f18](docs/spec/architecture.md#bedrohungsmodell-f18).
+For attacker assumptions, trust boundaries (including the boundary of processes running as the same user or root), and full risk analysis, see the complete threat model in [docs/spec/architecture.md#threat-model-f18](docs/spec/architecture.md#threat-model-f18).
 
 ## Links
 
@@ -70,8 +70,8 @@ For attacker assumptions, trust boundaries (including the boundary of processes 
 - **Releases & highlights:** [GitHub Releases](https://github.com/Swissbite/kestic/releases) · [docs/releases/v0.9.1.md](docs/releases/v0.9.1.md) · [docs/releases/v0.9.0.md](docs/releases/v0.9.0.md) · [docs/releases/v0.8.0.md](docs/releases/v0.8.0.md) · [docs/releases/v0.7.1.md](docs/releases/v0.7.1.md) · [docs/releases/v0.7.0.md](docs/releases/v0.7.0.md) · [docs/releases/v0.6.0.md](docs/releases/v0.6.0.md)
 - **Accessibility statement:** [ACCESSIBILITY.md](ACCESSIBILITY.md)
 - **Contributing & translating:** [CONTRIBUTING.md](CONTRIBUTING.md) (including the single-file pull request workflow from `po/kestic.pot`)
-- **Specification (German):** [docs/spec/](docs/spec/) — start at [verhalten/index.md](docs/spec/verhalten/index.md) and [requirements.md](docs/spec/requirements.md). Internal working specifications under `docs/spec/` are maintained exclusively in German.
-- **UI specification (German):** [docs/spec/ui/index.md](docs/spec/ui/index.md)
+- **Specification:** [docs/spec/](docs/spec/) — start at [verhalten/index.md](docs/spec/verhalten/index.md) and [requirements.md](docs/spec/requirements.md).
+- **UI specification:** [docs/spec/ui/index.md](docs/spec/ui/index.md)
 - **Agent & contributor guide:** [AGENTS.md](AGENTS.md)
 
 ## Tech Stack
