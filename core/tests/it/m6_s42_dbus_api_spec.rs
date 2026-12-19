@@ -16,7 +16,7 @@ fn ac_m6_42_1_c_dbus_api_documents_last_success() {
         .find(|l| l.contains("last_success_at_unix"))
         .expect("(c) dbus-api.md names last_success_at_unix");
     assert!(
-        line.contains("Warnung") && line.contains("Erfolg"),
+        line.contains("Warning") && line.contains("Success"),
         "(c) the description names which runs count: {line}"
     );
 }

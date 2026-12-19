@@ -23,14 +23,14 @@ struct Fr37Row {
 
 fn parse_fr37_rows(markdown: &str) -> Vec<Fr37Row> {
     let section = markdown
-        .split("## Fehlerabbildung (FR-37)")
+        .split("## Error Mapping (FR-37)")
         .nth(1)
         .expect("FR-37 section in restic-integration.md");
     let mut rows = Vec::new();
     let mut in_table = false;
     for line in section.lines() {
         let trimmed = line.trim();
-        if trimmed.starts_with("| Fall |") {
+        if trimmed.starts_with("| Case |") {
             in_table = true;
             continue;
         }
@@ -76,28 +76,22 @@ fn ac_m6_11_1_error_table_is_complete_with_de_and_en_texts() {
 
     let required_cases = [
         ("Exit 0", "exit 0"),
-        ("Exit 1 generic", "exit 1 (allgemein)"),
-        ("Exit 1 DNS", "exit 1 (dns-fehler)"),
-        ("Exit 1 backend auth", "exit 1 (auth-fehler am backend)"),
-        ("Exit 1 unreachable", "exit 1 (ziel nicht erreichbar)"),
+        ("Exit 1 generic", "exit 1 (generic)"),
+        ("Exit 1 DNS", "exit 1 (dns error)"),
+        ("Exit 1 backend auth", "exit 1 (backend auth error)"),
+        ("Exit 1 unreachable", "exit 1 (destination unreachable)"),
         ("Timeout", "timeout (`not_responding`)"),
         ("Exit 3", "exit 3"),
         ("Exit 10", "exit 10"),
         ("Exit 11", "exit 11"),
         ("Exit 12", "exit 12"),
-        ("unknown exit code", "unbekannter code"),
+        ("unknown exit code", "unknown code"),
         ("JSON exit_error", "json `exit_error`"),
         ("SFTP host key", "host key verification failed"),
         ("SFTP key rejected", "permission denied"),
-        (
-            "restic too old / not found",
-            "restic zu alt / nicht gefunden",
-        ),
-        ("password store locked", "passwortspeicher gesperrt"),
-        (
-            "certificate untrusted",
-            "zertifikat des servers nicht vertrauenswürdig",
-        ),
+        ("restic too old / not found", "restic too old / not found"),
+        ("password store locked", "password store locked"),
+        ("certificate untrusted", "server certificate untrusted"),
         ("append-only", "append-only"),
     ];
 
@@ -132,10 +126,10 @@ fn ac_m6_11_1_error_table_is_complete_with_de_and_en_texts() {
         );
     }
 
-    // AC-M6-11-3 (d): exact DE/EN text and action «Entsperren…» in FR-37 table.
+    // AC-M6-11-3 (d): exact DE/EN text and action "Unlock…" in FR-37 table.
     let locked_row = rows
         .iter()
-        .find(|r| r.case.to_lowercase().contains("passwortspeicher gesperrt"))
+        .find(|r| r.case.to_lowercase().contains("password store locked"))
         .expect("AC-M6-11-3 (d) locked row");
     assert!(
         locked_row
@@ -150,7 +144,7 @@ fn ac_m6_11_1_error_table_is_complete_with_de_and_en_texts() {
         "AC-M6-11-3 (d) EN text in table"
     );
     assert!(
-        locked_row.action.contains("Entsperren…"),
+        locked_row.action.contains("Unlock…"),
         "AC-M6-11-3 (d) action in table"
     );
 
@@ -160,7 +154,7 @@ fn ac_m6_11_1_error_table_is_complete_with_de_and_en_texts() {
         .find(|r| {
             r.case
                 .to_lowercase()
-                .contains("zertifikat des servers nicht vertrauenswürdig")
+                .contains("server certificate untrusted")
         })
         .expect("AC-M6-11-4 (c) certificate row");
     assert!(
