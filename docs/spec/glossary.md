@@ -19,7 +19,7 @@ Binding terms for UI, spec, and code. Do not use: "Profil", "Job", "Ignore", "Ad
 | Vergleichen | Compare | `SnapshotQueryKind::Diff` | `diff`: differences between two snapshots (FR-07) |
 | Wiederherstellungs-Kit | Recovery kit | `keys::recovery_kit`, `RecoveryKitState`, `ActiveRecoveryKit` | additional key (`key add`) |
 | Hintergrunddienst | Background service | `daemon` | – |
-| einrichten | Configure / Set up | – | – (only for Kestic's own settings: «Kestic einrichten…» / "Configure Kestic…", «Tastenkürzel einrichten…» / "Configure Shortcuts…"; backups and destinations are **created** / **added**: «Erstes Backup anlegen» / "Create First Backup", «Noch keine Ziele angelegt» / "No destinations added yet") |
+| einrichten | Configure / Set up | – | – (only for Kestic's own settings: «Kestic einrichten…» / "Configure Kestic…", «Tastenkürzel einrichten…» / "Configure Shortcuts…"; backups and destinations are **created** / **added**: «Erstes Backup anlegen» / "Set Up First Backup", «Noch keine Ziele angelegt» / "No destinations yet") |
 | Übersicht | Overview | – (Screen) | – |
 | Verlauf | History | `RunHistory` | – (run history, FR-18) |
 | Aufräumen | Clean up | `MaintenanceSchedule::prune` | `prune` |

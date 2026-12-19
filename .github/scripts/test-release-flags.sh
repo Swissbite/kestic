@@ -404,8 +404,8 @@ for fact in '`v0.6.0`, later `v1.x`' '`v0.<n>.0-m<n>.<k>`' '`-rc.<k>`' 'normal G
     'are pre-releases, never «Latest»'; do
     check true "$(has "$fact" "$readme")" "AC-M6-16-4 (a): docs/releases/README.md states: $fact"
 done
-for fact in '`v0.6.0`, later `v1.x`' '`v0.<n>.0-m<n>.<k>`' '`-rc.<k>`' 'normal GitHub release' \
-    'marked «Latest»' 'are pre-releases and never «Latest»'; do
+for fact in '`v0.6.0`, later `v1.x`' '`v0.<n>.0-m<n>.<k>`' '`-rc.<k>`' 'normal GitHub release marked «Latest»' \
+    'are pre-releases and never «Latest»'; do
     check true "$(has "$fact" "$release_section")" "AC-M6-16-4 (a): architecture.md §Release states: $fact"
 done
 stale='(every|all|jede[s]?|alle)[^.]*0\.x[^.]*(pre-release|Pre-Release)|(Pre-Release-Flag|pre-release flag)[^.]*0\.x'

@@ -76,7 +76,7 @@ All build, lint, and smoke stages run without warnings (`cargo clippy --workspac
 
 ## UI Statements Without an AC (Decision 2026-11-26, #223)
 
-Every testable statement in [ui/](ui/index.md) (shortcuts, texts, states, actions, behaviour) has an AC in [verhalten/](verhalten/) or the marker "nach MVP" / "post-MVP" ([milestones/nach-mvp.md](milestones/nach-mvp.md)). A UI statement without an AC is never built and never tested. The review of every story that changes or implements `docs/spec/ui/` checks this rule (AC-M6-32-4). `just verify` automatically checks only milestone promises (AC-M6-32-5, Decision 2026-11-30): a line in `docs/spec/ui/` or [architecture.md](architecture.md) containing "ab M<n>", "in M<n>", or "from M<n>" names an AC ID or carries "nach MVP" / "post-MVP"; a line completed for an earlier milestone names its AC.
+Every testable statement in [ui/](ui/index.md) (shortcuts, texts, states, actions, behaviour) has an AC in [verhalten/](verhalten/) or the marker "nach MVP" ([milestones/nach-mvp.md](milestones/nach-mvp.md)). A UI statement without an AC is never built and never tested. The review of every story that changes or implements `docs/spec/ui/` checks this rule (AC-M6-32-4). `just verify` automatically checks only milestone promises (AC-M6-32-5, Decision 2026-11-30): a line in `docs/spec/ui/` or [architecture.md](architecture.md) containing "ab M<n>", "in M<n>", or "from M<n>" names an AC ID or carries "nach MVP"; a line completed for an earlier milestone names its AC.
 
 ## Limits of Automation (Q8)
 
