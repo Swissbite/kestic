@@ -42,7 +42,7 @@ use kestic_core::secrets::SecretValue;
 use kestic_core::sync::LockUnpoisoned;
 use kestic_core::time_text::{DateLength, TimeFormat};
 use kestic_daemon::dbus_api::{
-    BackendSecrets, ConnectionTestResultDto, KesticDbusError, KitActivation,
+    BackendSecrets, ConnectionTestResultDto, KesticClient, KesticDbusError, KitActivation,
 };
 use kestic_i18n::codes::{
     ConnectionNoteCode, ConnectionTestCode, DestinationUpdateOutcome, ErrorKind, KeyFlowCode,

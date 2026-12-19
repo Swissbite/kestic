@@ -29,7 +29,7 @@ use kestic_core::model::{
 use kestic_core::schedule::form::{ScheduleDraft, ScheduleDraftError};
 use kestic_core::schedule::scheduler::PauseDuration;
 use kestic_core::sync::LockUnpoisoned;
-use kestic_daemon::dbus_api::DaemonStateDto;
+use kestic_daemon::dbus_api::{DaemonStateDto, KesticClient};
 use kestic_i18n::messages::Label;
 use std::env;
 use std::pin::Pin;
