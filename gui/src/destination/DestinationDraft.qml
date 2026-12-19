@@ -37,6 +37,28 @@ DestinationDraftState {
     // in keeps its focus; `envRevision` counts the changes for bindings.
     property ListModel envModel: ListModel {}
     property int envRevision: 0
+    property var storedSecretNames: []
+    property bool _syncingStoredNames: false
+
+    Component.onCompleted: draft.recompute(envModel.count)
+
+    onDestinationIdChanged: draft.recompute(envModel.count)
+    onKindChanged: draft.recompute(envModel.count)
+    onTypeCardChanged: draft.recompute(envModel.count)
+    onSetupModeChanged: draft.recompute(envModel.count)
+    onNameChanged: draft.recompute(envModel.count)
+    onRestPasswordChanged: draft.recompute(envModel.count)
+    onAccessKeyIdChanged: draft.recompute(envModel.count)
+    onSecretAccessKeyChanged: draft.recompute(envModel.count)
+    onRepoPasswordChanged: draft.recompute(envModel.count)
+    onRepoPasswordConfirmChanged: draft.recompute(envModel.count)
+    onEnv_jsonChanged: draft.recompute(envModel.count)
+    onStored_secret_names_jsonChanged: draft.recompute(envModel.count)
+    onStoredSecretNamesChanged: {
+        if (_syncingStoredNames) return;
+        draft.stored_secret_names_json = JSON.stringify(storedSecretNames || []);
+        draft.recompute(envModel.count);
+    }
 
     // The last connection test met a server whose host key no `known_hosts` file has.
     signal hostKeyOffered()
@@ -52,7 +74,7 @@ DestinationDraftState {
     // The rclone card asks for the remote only; the URL is `rclone:` and the remote.
     readonly property bool asksRcloneRemote: kindIsGeneric && typeCard === "rclone"
     readonly property var genericErrors: kindIsGeneric
-        ? JSON.parse(appBackend.genericFieldsErrors(location, envRevision >= 0 ? draft.envChecksJson() : "[]"))
+        ? JSON.parse(appBackend.genericFieldsErrors(location, draft.env_checks_json))
         : ({ url: "", env: "" })
     readonly property string restUrlError: kindIsRest ? appBackend.restUrlError(location) : ""
     readonly property bool nameValid: name.trim().length > 0
@@ -82,12 +104,20 @@ DestinationDraftState {
         : !kindIsS3 || destinationId !== ""
             || (accessKeyId.trim().length > 0 && secretAccessKey.trim().length > 0)
     readonly property bool detailsValid: nameValid && locationValid && keysValid
-    readonly property bool lastTestFailed: testFeedback !== "" && !testFeedbackOk && testInput() === testedInput
+    readonly property bool lastTestFailed: testFeedback !== "" && !testFeedbackOk && draft.test_input !== "" && draft.test_input === testedInput
     readonly property bool connectionAccepted: connectionVerified && (testNote === "" || testNoteConfirmed)
     readonly property string repoPasswordProblem: setupMode === "init" ? appBackend.passwordProblem(repoPassword) : ""
     readonly property bool repoPasswordAccepted: repoPasswordProblem === ""
     readonly property bool passwordsMatch: repoPassword.length > 0 && repoPasswordAccepted && (setupMode === "connect" || repoPassword === repoPasswordConfirm)
-    readonly property bool hasAnyInput: (envRevision >= 0) && draft.hasAnyInput(envModel.count)
+    readonly property bool hasAnyInput: draft.has_any_input
+
+    function testInput() {
+        return draft.test_input;
+    }
+
+    function connectionKey() {
+        return draft.connection_key;
+    }
 
     function envList() {
         var rows = [];
@@ -100,12 +130,13 @@ DestinationDraftState {
     }
 
     function envChecks() {
-        return JSON.parse(draft.envChecksJson());
+        return JSON.parse(draft.env_checks_json);
     }
 
     function envChanged() {
         draft.env_json = JSON.stringify(envList());
         envRevision++;
+        draft.recompute(envModel.count);
         connectionVerified = false;
         if (destinationId === "" && !appBackend.expert_mode && !forcedConnectMode) {
             setupMode = "init";
@@ -151,13 +182,21 @@ DestinationDraftState {
         envRevision++;
     }
 
+    function syncStoredNamesFromRust() {
+        _syncingStoredNames = true;
+        storedSecretNames = JSON.parse(draft.stored_secret_names_json || "[]");
+        _syncingStoredNames = false;
+    }
+
     function clearSecrets() {
-        draft.clearSecrets();
+        draft.clearSecretsState();
+        syncStoredNamesFromRust();
         syncEnvModelFromRust();
     }
 
     function loadFromRow(data) {
         draft.loadFromRowJson(JSON.stringify(data || {}));
+        syncStoredNamesFromRust();
         syncEnvModelFromRust();
     }
 
@@ -167,6 +206,7 @@ DestinationDraftState {
 
     function loadPrefill(data) {
         draft.loadPrefillJson(JSON.stringify(data || {}));
+        syncStoredNamesFromRust();
         syncEnvModelFromRust();
     }
 
@@ -199,7 +239,7 @@ DestinationDraftState {
         }
     }
 
-    readonly property bool hostKeyCurrent: hostKey !== null && testInput() === testedInput
+    readonly property bool hostKeyCurrent: hostKey !== null && draft.test_input === testedInput
     readonly property bool hostKeyReplaces: hostKeyCurrent && hostKey.old_fingerprint_sha256 !== undefined
 
     function showError(text, keepErrorKind) {
@@ -217,6 +257,7 @@ DestinationDraftState {
             repoPasswordConfirm = "";
         }
         draft.updatePrefilledName();
+        draft.recompute(envModel.count);
     }
 
     onLocationChanged: onDestinationLocationChanged()
@@ -263,7 +304,7 @@ DestinationDraftState {
     }
 
     property string testedInput: ""
-    readonly property bool testing: testAnswer.waiting && testInput() === testedInput
+    readonly property bool testing: testAnswer.waiting && draft.test_input === testedInput
 
     property DaemonAnswer testAnswer: DaemonAnswer {
         backend: draft.appBackend

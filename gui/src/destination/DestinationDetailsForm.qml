@@ -37,7 +37,7 @@ ColumnLayout {
 
     // The service of a generic destination, from the scheme of its repository URL.
     function serviceLabel() {
-        return Texts.label(form.draft.serviceLabelCode());
+        return Texts.label(form.draft.service_label_code);
     }
 
     // The field of the first error the form shows, in the order of the form; null without one.

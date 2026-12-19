@@ -839,8 +839,16 @@ pub(crate) mod qobject {
         #[qproperty(bool, test_note_confirmed)]
         #[qproperty(QString, env_json)]
         #[qproperty(QString, stored_secret_names_json)]
+        #[qproperty(bool, has_any_input)]
+        #[qproperty(QString, test_input)]
+        #[qproperty(QString, connection_key)]
+        #[qproperty(QString, env_checks_json)]
+        #[qproperty(QString, service_label_code)]
+        #[qproperty(QString, cloud_service)]
         type DestinationDraftState = super::DestinationDraftStateRust;
 
+        #[qinvokable]
+        fn recompute(self: Pin<&mut DestinationDraftState>, env_count: i32);
         #[qinvokable]
         #[cxx_name = "chooseCard"]
         fn choose_card(self: Pin<&mut DestinationDraftState>, card: &QString);
@@ -848,26 +856,11 @@ pub(crate) mod qobject {
         #[cxx_name = "chooseGeneric"]
         fn choose_generic(self: Pin<&mut DestinationDraftState>, scheme: &QString);
         #[qinvokable]
-        #[cxx_name = "cloudService"]
-        fn cloud_service(self: &DestinationDraftState) -> QString;
-        #[qinvokable]
-        #[cxx_name = "serviceLabelCode"]
-        fn service_label_code(self: &DestinationDraftState) -> QString;
-        #[qinvokable]
-        #[cxx_name = "hasAnyInput"]
-        fn has_any_input(self: &DestinationDraftState, env_count: i32) -> bool;
-        #[qinvokable]
         #[cxx_name = "fieldsJson"]
         fn fields_json(self: &DestinationDraftState) -> QString;
         #[qinvokable]
         #[cxx_name = "backendSecretsJson"]
         fn backend_secrets_json(self: &DestinationDraftState) -> QString;
-        #[qinvokable]
-        #[cxx_name = "connectionKey"]
-        fn connection_key(self: &DestinationDraftState) -> QString;
-        #[qinvokable]
-        #[cxx_name = "envChecksJson"]
-        fn env_checks_json(self: &DestinationDraftState) -> QString;
         #[qinvokable]
         #[cxx_name = "suggestedName"]
         fn suggested_name(self: &DestinationDraftState) -> QString;
@@ -878,10 +871,7 @@ pub(crate) mod qobject {
         #[cxx_name = "effectiveTestMode"]
         fn effective_test_mode(self: &DestinationDraftState, expert_mode: bool) -> QString;
         #[qinvokable]
-        #[cxx_name = "testInput"]
-        fn test_input(self: &DestinationDraftState) -> QString;
-        #[qinvokable]
-        #[cxx_name = "clearSecrets"]
+        #[cxx_name = "clearSecretsState"]
         fn clear_secrets(self: Pin<&mut DestinationDraftState>);
         #[qinvokable]
         #[cxx_name = "loadFromRowJson"]
@@ -896,8 +886,8 @@ pub(crate) mod qobject {
 }
 
 pub(crate) use crate::backup::backups_model::BackupsModelRust;
+pub(crate) use crate::destination::destination_input::DestinationDraftStateRust;
 pub(crate) use crate::destination::destinations_model::DestinationsModelRust;
-pub(crate) use crate::destination::draft::DestinationDraftStateRust;
 pub(crate) use crate::restore::restore_backups_model::RestoreBackupsModelRust;
 pub(crate) use crate::restore::restore_groups_model::RestoreGroupsModelRust;
 pub(crate) use crate::restore::restore_preview_model::RestorePreviewModelRust;

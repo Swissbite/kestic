@@ -89,7 +89,7 @@ ColumnLayout {
 
     // The chosen service under «Cloud Storage».
     function cloudService() {
-        return chooser.draft.cloudService();
+        return chooser.draft.cloud_service;
     }
 
     function cardTitle(card) {

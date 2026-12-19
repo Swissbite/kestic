@@ -44,7 +44,6 @@ pub struct KesticAppRust {
     pub(super) daemon_build_commit: QString,
     pub(super) daemon_reachable: bool,
     pub(super) daemon_usable: bool,
-    pub(super) unblocked: bool,
     pub(super) state_loading: bool,
     pub(super) restic_valid: bool,
     pub(super) restic_version: QString,
@@ -684,9 +683,7 @@ impl qobject::KesticApp {
     fn sync_blocking_flags(mut self: Pin<&mut Self>) {
         let usable =
             *self.daemon_reachable() && self.blocking_kind().to_string() != "daemon_unreachable";
-        let unblocked = self.blocking_kind().is_empty();
         self.as_mut().set_daemon_usable(usable);
-        self.as_mut().set_unblocked(unblocked);
     }
 
     pub(super) fn tab_name_for_index(&self, idx: i32) -> QString {
@@ -701,7 +698,7 @@ impl qobject::KesticApp {
     }
 
     pub(super) fn is_list_detail_tab(&self, tab: i32) -> bool {
-        matches!(tab, 1 | 2 | 3 | 4)
+        matches!(tab, 1..=4)
     }
 }
 

@@ -557,7 +557,7 @@ pub struct CommandLineForWrap {
 
 /// Splits shell command text into logical command lines, keeping newlines inside quotes,
 /// `$'...'`, or backslash escapes together and keeping `#` comments on their own line.
-pub fn split_shell_commands(text: &str) -> Vec<String> {
+fn split_shell_commands(text: &str) -> Vec<String> {
     #[derive(Clone, Copy, PartialEq, Eq)]
     enum Mode {
         Normal,
@@ -643,7 +643,7 @@ pub fn split_shell_commands(text: &str) -> Vec<String> {
 
 /// Splits a single shell command line into tokens, preserving quotes, `$'...'`, escapes,
 /// and trailing `#` comments.
-pub fn split_shell_tokens(line: &str) -> Vec<String> {
+fn split_shell_tokens(line: &str) -> Vec<String> {
     #[derive(Clone, Copy, PartialEq, Eq)]
     enum Mode {
         Normal,

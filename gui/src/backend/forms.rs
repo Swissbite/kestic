@@ -26,7 +26,9 @@ use kestic_core::mount::current_home_dir;
 use kestic_core::retention::form::RetentionForm;
 use kestic_core::retention::hourly_rule_meets_slower_schedule_draft;
 use kestic_core::retention::timeline::{example_timeline_for_schedule, preview_timeline};
-use kestic_core::schedule::form::{ScheduleDraft, ScheduleForm};
+use kestic_core::schedule::form::{
+    ScheduleDraft, ScheduleForm, schedule_frequency_index, toggle_weekday_in_json,
+};
 use kestic_core::schedule::scheduler::TimezoneSpec;
 use kestic_core::sync::LockUnpoisoned;
 use kestic_i18n::codes::ServiceErrorCode;
@@ -382,14 +384,14 @@ impl qobject::KesticApp {
         weekdays_json: &QString,
         key: &QString,
     ) -> QString {
-        QString::from(&kestic_core::schedule::form::toggle_weekday_in_json(
+        QString::from(&toggle_weekday_in_json(
             &weekdays_json.to_string(),
             &key.to_string(),
         ))
     }
 
     pub(super) fn schedule_frequency_index(&self, kind: &QString) -> i32 {
-        kestic_core::schedule::form::schedule_frequency_index(&kind.to_string())
+        schedule_frequency_index(&kind.to_string())
     }
 }
 

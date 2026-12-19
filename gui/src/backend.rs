@@ -20,7 +20,6 @@ pub(crate) mod qobject {
         #[qproperty(QString, daemon_build_commit)]
         #[qproperty(bool, daemon_reachable)]
         #[qproperty(bool, daemon_usable)]
-        #[qproperty(bool, unblocked)]
         #[qproperty(bool, state_loading)]
         #[qproperty(bool, restic_valid)]
         #[qproperty(QString, restic_version)]

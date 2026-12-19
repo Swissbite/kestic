@@ -530,13 +530,15 @@ pub fn line_numbers_text(line_count: i32) -> String {
 
 /// Removes the folder at `index` from a JSON array of folder strings.
 pub fn remove_folder_at(folders_json: &str, index: i32) -> String {
-    let mut folders: Vec<String> = serde_json::from_str(folders_json).unwrap_or_default();
+    let Ok(mut folders) = serde_json::from_str::<Vec<String>>(folders_json) else {
+        return folders_json.to_string();
+    };
     if let Ok(idx) = usize::try_from(index)
         && idx < folders.len()
     {
         folders.remove(idx);
     }
-    serde_json::to_string(&folders).unwrap_or_else(|_| "[]".to_string())
+    serde_json::to_string(&folders).unwrap_or_else(|_| folders_json.to_string())
 }
 
 #[cfg(test)]
