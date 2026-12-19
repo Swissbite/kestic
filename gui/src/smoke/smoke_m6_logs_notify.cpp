@@ -208,7 +208,9 @@ QQuickItem* open_run_detail(QQuickWindow* w, const QString& run_id, int tab) {
     QObject* backend = child_object(w, "appBackend");
     const bool loaded = wait_until([&] {
         finish_incubation(w);
-        return backend && lookup(w, "runDetailPage") != nullptr && lookup(w, "runDetailTabBar") != nullptr
+        QQuickItem* page = lookup(w, "runDetailPage");
+        return backend && page != nullptr && lookup(w, "runDetailTabBar") != nullptr
+            && !page->property("detailLoading").toBool()
             && backend->property("selected_run_id").toString() == run_id
             && !backend->property("selected_run_title").toString().isEmpty();
     }, 10000);
