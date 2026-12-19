@@ -26,7 +26,7 @@ CARGO_DEB_VERSION="3.8.0"
 # A new nextest version also needs the SHA-256 of its release archive below.
 # renovate: datasource=crate depName=cargo-nextest
 CARGO_NEXTEST_VERSION="0.9.154"
-CARGO_NEXTEST_SHA256_X86_64="d039b43c3e0958441b6ad0a39c8884d018b3d2e8fb9928f209074b1100b5e17a"
+CARGO_NEXTEST_SHA256_X86_64="4168dffaa1d41dd9490c7027e4f59fe654d0a139cebcc96bf418d42c7c4b0e31"
 # Matches packageManager in site/package.json; bump SHA-256 values together with the version.
 PNPM_VERSION="12.26.0"
 PNPM_SHA256_X86_64="1b27412c9d86763b5722a6e563c34f894e9ddcfa8f613d8778a476633b4e4402"
