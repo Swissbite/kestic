@@ -47,9 +47,6 @@ QColor theme_color(QQuickItem* item, const char* name) {
     return expr.evaluate().value<QColor>();
 }
 
-double scene_x(QQuickItem* it) { return it->mapToScene(QPointF(0, 0)).x(); }
-double scene_y(QQuickItem* it) { return it->mapToScene(QPointF(0, 0)).y(); }
-
 // The visual descendants of `root` (itself included) whose objectName is `name`.
 QList<QQuickItem*> descendants_named(QQuickItem* root, const QString& name) {
     QList<QQuickItem*> all;

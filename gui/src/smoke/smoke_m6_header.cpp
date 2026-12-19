@@ -35,42 +35,7 @@ constexpr double kPx = 1.5;
 // The name of the third backup of the test, longer than the narrow breadcrumb row.
 constexpr const char* kLongName = "Documents of the whole family archive";
 
-QObject* page_stack(QQuickWindow* w) {
-    return w->property("pageStack").value<QObject*>();
-}
-
-int stack_depth(QQuickWindow* w) {
-    QObject* stack = page_stack(w);
-    return stack ? stack->property("depth").toInt() : -1;
-}
-
-QQuickItem* page_at(QQuickWindow* w, int index) {
-    const QQmlListReference pages(page_stack(w), "items");
-    return index >= 0 && index < pages.count() ? qobject_cast<QQuickItem*>(pages.at(index)) : nullptr;
-}
-
-QRectF scene_rect(const QQuickItem* it) {
-    return it->mapRectToScene(QRectF(0.0, 0.0, it->width(), it->height()));
-}
-
-// Waits until the pages stand still and every page asked for exists.
-void settle(QQuickWindow* w) {
-    wait_until([&] {
-        finish_incubation(w);
-        return !pages_moving(w);
-    }, 5000);
-    // The bars that the new pages brought are laid out once the top page keeps its place.
-    if (QQuickItem* top = page_at(w, stack_depth(w) - 1)) {
-        wait_settled(w, top);
-    }
-    finish_incubation(w);
-}
-
-void switch_tab(QQuickWindow* w, int tab) {
-    QMetaObject::invokeMethod(w, "switchTab", Q_ARG(QVariant, tab));
-    wait_until([&] { return w->property("activeTab").toInt() == tab; }, 3000);
-    settle(w);
-}
+inline void settle(QQuickWindow* w) { settle_pages(w); }
 
 // The pages of the page row that the window shows, left to right.
 QList<QQuickItem*> shown_pages(QQuickWindow* w) {
@@ -586,17 +551,7 @@ int last_safe_scene(QQuickWindow* w, QObject*, const QString& lang, const QStrin
 
 // The settings window, opened like the main menu does.
 QQuickWindow* settings_window(QQuickWindow* w) {
-    QMetaObject::invokeMethod(w, "openSettingsWindow");
-    auto* sw = w->findChild<QQuickWindow*>(QStringLiteral("settingsWindow"));
-    if (!sw || !wait_until([&] { return sw->isVisible(); }, 3000)) {
-        return nullptr;
-    }
-    finish_incubation(sw);
-    wait_until([&] {
-        QQuickItem* box = lookup(sw, "manualOnlyHintSpinBox");
-        return box && box->height() > 0.0;
-    }, 2000);
-    return sw;
+    return open_settings(w, "manualOnlyHintSpinBox");
 }
 
 // Sets «Manual only: hint after» in the settings window `sw` to `days` like the field does and

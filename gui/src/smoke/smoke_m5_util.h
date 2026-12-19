@@ -13,10 +13,6 @@ namespace kestic::smoke {
 
 namespace m5 {
 
-inline double scene_y(QQuickItem* item) {
-    return item->mapToScene(QPointF(0, 0)).y();
-}
-
 // Sets the text of the field `name`; returns false when it is missing.
 inline bool set_text(QQuickWindow* w, const char* name, const QString& text) {
     QQuickItem* field = lookup(w, name);

@@ -7,12 +7,11 @@ import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import net.daester.kestic 1.0
 
-Kirigami.ScrollablePage {
+ActionScrollablePage {
     id: page
     objectName: "runDetailPage"
     title: appBackend.selected_run_title !== "" ? appBackend.selected_run_title : i18n("Run Details")
 
-    required property var rootWindow
     required property var appBackend
     required property var runLogsModel
     required property string runId
@@ -253,20 +252,6 @@ Kirigami.ScrollablePage {
                 page.refreshDetail();
             }
         }
-    }
-
-    // The page shows its actions in its own bars (PageActionsBar.qml), not in Kirigami's.
-    globalToolBarStyle: Kirigami.ApplicationHeaderStyle.None
-
-    header: PageActionsBar {
-        ownerPage: page
-        narrow: page.rootWindow.narrowMode
-    }
-
-    footer: PageActionsBar {
-        ownerPage: page
-        narrow: page.rootWindow.narrowMode
-        atBottom: true
     }
 
     // Show Command is ALWAYS present in ⋮ regardless of expert_mode

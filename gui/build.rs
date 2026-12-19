@@ -139,6 +139,7 @@ const QML_FILES: &[&str] = &[
     "src/shared/DialogFooter.qml",
     "src/shared/FocusRing.qml",
     "src/shared/PageActionsBar.qml",
+    "src/shared/ActionScrollablePage.qml",
     "src/shared/KeyboardList.qml",
     "src/shared/RowChevron.qml",
     "src/shared/RowIcon.qml",
