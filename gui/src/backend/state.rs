@@ -16,7 +16,9 @@ use crate::overview::overall_text::{
 };
 use crate::settings::restic_install_view::onboarding_restic_version_message;
 use crate::settings::restic_section_view::{PendingSwitch, restic_section_view};
-use crate::state_cache::{BlockedAction, DetailRequest, lookup_backup_summary, shared_state};
+use crate::state_cache::{
+    BlockedAction, DetailRequest, WindowRequest, lookup_backup_summary, shared_state,
+};
 use crate::status_texts::{
     format_overall_visual, localized_condition_override_message, localized_manual_block_message,
     localized_unmet_conditions,
@@ -214,8 +216,7 @@ impl qobject::KesticApp {
         let (
             progress_dirty,
             blocked,
-            show_win,
-            toggle_win,
+            window_requests,
             show_about,
             quit_req,
             maint_preview,
@@ -225,13 +226,12 @@ impl qobject::KesticApp {
             let pd = guard.progress_dirty;
             guard.progress_dirty = false;
             let blocked = guard.pending_blocked.take();
-            let sw = std::mem::take(&mut guard.pending_show_window);
-            let tw = std::mem::take(&mut guard.pending_toggle_window);
+            let win_reqs = std::mem::take(&mut guard.pending_window_requests);
             let sa = std::mem::take(&mut guard.pending_show_about);
             let show_restore = std::mem::take(&mut guard.pending_show_restore);
             let qr = guard.pending_quit.take();
             let mp = guard.maintenance_preview.take();
-            (pd, blocked, sw, tw, sa, qr, mp, show_restore)
+            (pd, blocked, win_reqs, sa, qr, mp, show_restore)
         };
 
         let fetched = std::mem::take(&mut shared_state().lock_unpoisoned().state_fetched);
@@ -246,12 +246,11 @@ impl qobject::KesticApp {
             self.as_mut().handle_pending_blocked(&backup_id, reason);
         }
 
-        if show_win {
-            self.as_mut().show_window_requested();
-        }
-
-        if toggle_win {
-            self.as_mut().toggle_window_requested();
+        for req in window_requests {
+            match req {
+                WindowRequest::Show => self.as_mut().show_window_requested(),
+                WindowRequest::Toggle => self.as_mut().toggle_window_requested(),
+            }
         }
 
         if show_about {

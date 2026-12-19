@@ -13,6 +13,7 @@
 #include <QMetaObject>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QTest>
 #include <QVariant>
 
 extern "C" void kestic_smoke_simulate_offline_drive(const char* backup_id, const char* drive_name);
@@ -40,7 +41,8 @@ int stale_state_checks(
     const QString headline_before = backend->property("overall_headline").toString();
     CHECK(70104, !headline_before.isEmpty(), "overall_headline should be non-empty before disconnect");
 
-    // Stop the daemon cleanly via ConfirmQuit; GUI keeps cached state and marks it stale.
+    // Give the background signal listener a moment to subscribe to NameOwnerChanged, then quit.
+    QTest::qWait(250);
     QMetaObject::invokeMethod(backend, "confirmQuit");
     CHECK(70105, wait_until([&] {
         return !backend->property("daemon_reachable").toBool()
@@ -93,7 +95,7 @@ int offline_drive_checks(
             snap_page = child_item(w, "restoreSnapshotsPage");
             return snap_page != nullptr;
         }, 2000)) {
-        CHECK(70123, tab_to(w, "restoreBackupListItem", 25) != nullptr,
+        CHECK(70135, tab_to(w, "restoreBackupListItem", 25) != nullptr,
               "Tab did not reach restoreBackupListItem");
         send_key(w, Qt::Key_Return);
     }
@@ -137,6 +139,12 @@ int offline_drive_checks(
     QQuickItem* stale_label = child_item(w, "restoreSnapshotsStaleMarker");
     CHECK(70132, stale_label != nullptr && stale_label->isVisible(),
           "AC-M7-701-2(b): restoreSnapshotsStaleMarker must be visible");
+    QObject* delete_act = child_object(w, "restoreDeleteSnapshotsAction");
+    CHECK(70136, delete_act != nullptr && !delete_act->property("enabled").toBool(),
+          "AC-M7-701-2(b): restoreDeleteSnapshotsAction must be disabled while stale");
+    QObject* compare_act = child_object(w, "restoreCompareAction");
+    CHECK(70137, compare_act != nullptr && !compare_act->property("enabled").toBool(),
+          "AC-M7-701-2(b): restoreCompareAction must be disabled while stale");
     const QString marker_prefix = loc(lang, "As of:", "Stand:");
     CHECK(70133, stale_label->property("text").toString().contains(marker_prefix),
           "AC-M7-701-2(b): stale marker must show 'As of:' / 'Stand:'");
@@ -196,6 +204,15 @@ int tray_toggle_checks(QQuickWindow* w, QObject* backend, const QString& out_pat
     }
     CHECK(70152, wait_until([&] { return w->isVisible(); }, 5000),
           "AC-M7-701-3(d): ShowWindowRequested did not show hidden window");
+
+    // (d) Visible -> ShowWindowRequested («Open Kestic») keeps window visible (does not toggle).
+    {
+        QFile f(step_dir + QLatin1String("/show_visible_check"));
+        CHECK(70154, f.open(QIODevice::WriteOnly), "write show_visible_check marker");
+    }
+    QTest::qWait(300);
+    CHECK(70155, w->isVisible(),
+          "AC-M7-701-3(d): ShowWindowRequested must keep visible window open");
 
     if (!out_path.isEmpty()) {
         CHECK_RC(shot(w, out_path, 70153));

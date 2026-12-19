@@ -282,7 +282,8 @@ Kirigami.ScrollablePage {
             icon.name: "vcs-diff-symbolic"
             text: i18n("Compare…")
             visible: page.isActiveColumn
-            enabled: !page.compareMode && !page.deleteMode && restoreSnapshotsListView.count >= 2
+            enabled: !page.compareMode && !page.deleteMode && !restoreSnapshotsListView.stale
+                && restoreSnapshotsListView.count >= 2
             onTriggered: page.startCompare()
         },
         Kirigami.Action {
@@ -291,6 +292,7 @@ Kirigami.ScrollablePage {
             text: i18n("Delete…")
             visible: page.isActiveColumn && page.group === ""
             enabled: page.group === "" && !page.compareMode && !page.deleteMode
+                && !restoreSnapshotsListView.stale
                 && restoreSnapshotsListView.count >= 1
                 && page.backupModelRevision >= 0
                 && page.backupData !== null

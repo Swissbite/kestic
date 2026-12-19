@@ -19,6 +19,13 @@ use kestic_i18n::codes::BlockedReason;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
+/// An ordered window visibility request from a daemon signal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WindowRequest {
+    Show,
+    Toggle,
+}
+
 /// A detail the window opens for a click on a button of a notification.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum DetailRequest {
@@ -85,8 +92,7 @@ pub(crate) struct SharedGuiState {
     /// A blocked manual run whose message waits for the state fetched after it, so the message
     /// names the backup and its unmet conditions as they are now.
     pub(crate) blocked_after_refresh: Option<(String, BlockedReason)>,
-    pub(crate) pending_show_window: bool,
-    pub(crate) pending_toggle_window: bool,
+    pub(crate) pending_window_requests: Vec<WindowRequest>,
     pub(crate) pending_show_about: bool,
     pub(crate) pending_show_restore: bool,
     pub(crate) pending_show_detail: Option<DetailRequest>,
@@ -144,8 +150,7 @@ impl SharedGuiState {
             quit_dialog_waits_for_state: false,
             pending_blocked: None,
             blocked_after_refresh: None,
-            pending_show_window: false,
-            pending_toggle_window: false,
+            pending_window_requests: Vec::new(),
             pending_show_about: false,
             pending_show_restore: false,
             pending_show_detail: None,

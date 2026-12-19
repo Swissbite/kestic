@@ -47,24 +47,21 @@ fn setup_backup_with_snapshot(fx: &SmokeFixture, client: &KesticClient, lang: &s
     let bid = client.add_backup(&backup).expect("add backup");
     let run_id = client.start_backup(&bid).expect("start backup");
 
-    let deadline = std::time::Instant::now() + Duration::from_secs(30);
-    loop {
-        let detail = client.get_run_detail(&run_id).expect("get run detail");
-        if !matches!(detail.run.status(), RunStatus::Pending | RunStatus::Running) {
-            assert_eq!(
-                detail.run.status(),
-                RunStatus::Ok,
-                "setup backup failed ({lang}): {:?}",
-                detail.run
-            );
-            break;
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "setup backup timed out"
-        );
-        thread::sleep(Duration::from_millis(50));
-    }
+    kestic_test_support::wait::wait_until_within(
+        Duration::from_secs(30),
+        "setup backup did not finish",
+        || {
+            let detail = client.get_run_detail(&run_id).expect("get run detail");
+            !matches!(detail.run.status(), RunStatus::Pending | RunStatus::Running)
+        },
+    );
+    let detail = client.get_run_detail(&run_id).expect("get run detail");
+    assert_eq!(
+        detail.run.status(),
+        RunStatus::Ok,
+        "setup backup failed ({lang}): {:?}",
+        detail.run
+    );
     bid
 }
 
@@ -183,6 +180,13 @@ fn m7_701_tray_toggle_window() {
                     .iter()
                     .find(|i| i.label == "Open Kestic")
                     .expect("Open Kestic");
+                click_dbusmenu_item(&client_conn, &sni_svc, open_item.id);
+
+                // (d) Visible -> «Open Kestic» keeps window visible.
+                wait_for_file(
+                    &step_dir_bg.join("show_visible_check"),
+                    Duration::from_secs(10),
+                );
                 click_dbusmenu_item(&client_conn, &sni_svc, open_item.id);
             });
 

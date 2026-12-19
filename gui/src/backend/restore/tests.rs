@@ -349,4 +349,15 @@ fn ac_m7_701_2_offline_drive_banner_and_last_known_snapshots_retained() {
         "(a) non-drive destination unreachable icon"
     );
     assert_eq!(rest_banner.stale_marker, "As of: 10 minutes ago");
+
+    // Empty dest_name falls back to generic DestinationUnreachable instead of empty quotes.
+    let empty_name_banner = offline_snapshot_banner(
+        Some(ErrorKind::DestinationUnreachable),
+        Some(&media),
+        Some(""),
+        Some(loaded_at),
+        now,
+    );
+    assert_eq!(empty_name_banner.message, "Destination unreachable");
+    assert_eq!(empty_name_banner.icon, "network-disconnect");
 }

@@ -407,12 +407,17 @@ Kirigami.ApplicationWindow {
             }
             root.requestActivate();
         }
+        property int lastNonMinimizedVisibility: Window.Windowed
         onToggleWindowRequested: {
             if (root.visible && root.visibility !== Window.Minimized) {
+                if (root.visibility !== Window.Hidden) {
+                    lastNonMinimizedVisibility = root.visibility;
+                }
                 root.hide();
             } else {
                 if (root.visibility === Window.Minimized) {
-                    root.showNormal();
+                    root.visibility = lastNonMinimizedVisibility === Window.Maximized
+                        ? Window.Maximized : Window.AutomaticVisibility;
                 } else {
                     root.show();
                 }

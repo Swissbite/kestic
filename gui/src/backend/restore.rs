@@ -6,6 +6,7 @@
 
 use super::daemon_call::Lane;
 use super::qobject;
+use crate::backup::summary_texts::format_relative_time;
 use crate::i18n::{daemon_unavailable_text, dbus_error_text, tr};
 use crate::restore::restore_snapshots_model::{
     day_section, parse_time, snapshot_header_summary, snapshot_size_text,
@@ -151,9 +152,9 @@ pub(crate) struct RestoreCache {
     pub(crate) described_names: HashMap<String, HashMap<String, String>>,
     /// The backup whose snapshots are loaded, and the result.
     pub(crate) backup_snapshots: Option<(String, Result<BackupSnapshotsDto, String>)>,
-    /// Last successful snapshot list per backup ID with the time it was loaded.
+    /// Last successful snapshot list per `(backup_id, destination_id)` with the time it was loaded.
     pub(crate) last_known_backup_snapshots:
-        HashMap<String, (BackupSnapshotsDto, time::OffsetDateTime)>,
+        HashMap<(String, String), (BackupSnapshotsDto, time::OffsetDateTime)>,
     /// Per-backup snapshot preview cache for `BackupDetailPage` (independent of
     /// `backup_snapshots` and `RestoreSnapshotsModel`).
     pub(crate) backup_previews: HashMap<String, BackupPreviewEntry>,
@@ -316,6 +317,7 @@ impl qobject::KesticApp {
         self.as_mut().set_restore_snapshots_stale(false);
         self.as_mut().restore_snapshots_updated();
         let asked = backup_id.clone();
+        let dest_id = backup_destination_id(&asked);
         self.call_daemon(
             Lane::Alone,
             move |client| {
@@ -329,9 +331,10 @@ impl qobject::KesticApp {
                 if cache.snapshots_generation == generation {
                     if let Ok(ref dto) = result
                         && dto.current_error.is_none()
+                        && !dest_id.is_empty()
                     {
                         cache.last_known_backup_snapshots.insert(
-                            backup_id.clone(),
+                            (backup_id.clone(), dest_id),
                             (dto.clone(), crate::time_texts::current_now()),
                         );
                     }
@@ -685,41 +688,62 @@ struct SnapshotLoadOutcome {
     stale: bool,
 }
 
+fn backup_destination_id(backup_id: &str) -> String {
+    let guard = shared_state().lock_unpoisoned();
+    guard
+        .state
+        .as_ref()
+        .and_then(|s| crate::state_cache::lookup_backup_summary(s, backup_id))
+        .map_or_default(|b| b.backup.destination_id.as_str().to_string())
+}
+
 fn backup_destination_info(
     backup_id: &str,
-) -> (Option<kestic_core::model::DestinationKind>, Option<String>) {
+) -> (
+    String,
+    Option<kestic_core::model::DestinationKind>,
+    Option<String>,
+) {
     let guard = shared_state().lock_unpoisoned();
     let Some(state) = guard.state.as_ref() else {
-        return (None, None);
+        return (String::new(), None, None);
     };
     let Some(backup) = crate::state_cache::lookup_backup_summary(state, backup_id) else {
-        return (None, None);
+        return (String::new(), None, None);
     };
+    let dest_id = backup.backup.destination_id.as_str().to_string();
     let dest = state
         .destinations
         .iter()
         .find(|d| d.destination.id == backup.backup.destination_id);
     match dest {
         Some(d) => (
+            dest_id,
             Some(d.destination.kind.clone()),
             Some(d.destination.name.clone()),
         ),
-        None => (None, None),
+        None => (dest_id, None, None),
     }
 }
 
 /// Outcome of the last snapshot list load: the backup ID, error text (code text or raw detail),
 /// error kind code, banner icon, and optional stale-cache marker.
 fn snapshot_load_outcome() -> SnapshotLoadOutcome {
-    let cache = restore_cache().lock_unpoisoned();
-    match &cache.backup_snapshots {
+    let snapshot_entry = {
+        let cache = restore_cache().lock_unpoisoned();
+        cache.backup_snapshots.clone()
+    };
+    match snapshot_entry {
         Some((backup_id, Ok(dto))) => {
             if dto.current_error_kind == Some(ErrorKind::DestinationUnreachable) {
-                let (dest_kind, dest_name) = backup_destination_info(backup_id);
-                let last_loaded_at = cache
-                    .last_known_backup_snapshots
-                    .get(backup_id)
-                    .map(|(_, ts)| *ts);
+                let (dest_id, dest_kind, dest_name) = backup_destination_info(&backup_id);
+                let last_loaded_at = {
+                    let cache = restore_cache().lock_unpoisoned();
+                    cache
+                        .last_known_backup_snapshots
+                        .get(&(backup_id.clone(), dest_id))
+                        .map(|(_, ts)| *ts)
+                };
                 let banner = offline_snapshot_banner(
                     dto.current_error_kind,
                     dest_kind.as_ref(),
@@ -728,7 +752,7 @@ fn snapshot_load_outcome() -> SnapshotLoadOutcome {
                     crate::time_texts::current_now(),
                 );
                 return SnapshotLoadOutcome {
-                    backup_id: backup_id.clone(),
+                    backup_id,
                     error: banner.message,
                     kind: ErrorKind::DestinationUnreachable.as_str(),
                     icon: banner.icon,
@@ -744,7 +768,7 @@ fn snapshot_load_outcome() -> SnapshotLoadOutcome {
             });
             let kind = dto.current_error_kind.map_or("", |k| k.as_str());
             SnapshotLoadOutcome {
-                backup_id: backup_id.clone(),
+                backup_id,
                 error,
                 kind,
                 icon: "",
@@ -753,8 +777,8 @@ fn snapshot_load_outcome() -> SnapshotLoadOutcome {
             }
         }
         Some((backup_id, Err(err))) => SnapshotLoadOutcome {
-            backup_id: backup_id.clone(),
-            error: err.clone(),
+            backup_id,
+            error: err,
             kind: "",
             icon: "",
             stale_marker: String::new(),
@@ -875,8 +899,9 @@ pub(crate) fn offline_snapshot_banner(
     now: time::OffsetDateTime,
 ) -> SnapshotOfflineOutcome {
     let (message, icon) = if kind == Some(ErrorKind::DestinationUnreachable) {
-        if is_removable_local_destination(dest_kind) {
-            let label = dest_name.filter(|n| !n.is_empty()).unwrap_or("");
+        if is_removable_local_destination(dest_kind)
+            && let Some(label) = dest_name.filter(|n| !n.is_empty())
+        {
             (
                 crate::i18n::i18n("Plug in drive ‘%1’ to see the snapshots").subs(&[label]),
                 "drive-removable-media",
@@ -890,9 +915,8 @@ pub(crate) fn offline_snapshot_banner(
     } else {
         (String::new(), "")
     };
-    let stale_marker = last_loaded_at.map_or_default(|ts| {
-        GuiText::AsOf.with_args(&[&crate::backup::summary_texts::format_relative_time(ts, now)])
-    });
+    let stale_marker = last_loaded_at
+        .map_or_default(|ts| GuiText::AsOf.with_args(&[&format_relative_time(ts, now)]));
     SnapshotOfflineOutcome {
         message,
         icon,
