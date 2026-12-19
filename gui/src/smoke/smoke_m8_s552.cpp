@@ -12,6 +12,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMetaObject>
+#include <QPointer>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QSignalSpy>
@@ -23,9 +24,11 @@ namespace {
 
 bool wait_action_ready(QObject* backend, QObject* action)
 {
+    const QPointer<QObject> guarded(action);
     return wait_until([&] {
         return !backend->property("mount_busy").toBool()
-            && action->property("enabled").toBool();
+            && !guarded.isNull()
+            && guarded->property("enabled").toBool();
     }, 5000);
 }
 
@@ -106,6 +109,9 @@ int mount_checks(
         return banner != nullptr && banner->property("visible").toBool()
             && backend->property("active_mount_count").toInt() == 1;
     }, 5000), "activeMountBanner did not appear");
+    CHECK(24878, wait_until([&] {
+        return !backend->property("mount_busy").toBool() && open_spy.count() >= 1;
+    }, 5000), "restoreMountAction did not settle and emit mountOpenFolderRequested");
     CHECK(24815, banner->property("plainText").toString().contains("NAS <1> & Docs"),
           "activeMountBanner plainText missing literal destination name");
     QObject* open_folder = lookup<QObject>(w, "activeMountOpenFolderAction");
@@ -130,6 +136,8 @@ int mount_checks(
           "snapshotContextMenu did not open when mounted");
     CHECK(24860, ctx_mount_item->property("text").toString() == expected_open_in_folder_label,
           "mountSnapshotMenuItem should switch to Open in Folder when mounted");
+    CHECK(24879, wait_action_ready(backend, ctx_mount_item),
+          "mountSnapshotMenuItem remained disabled or mount_busy");
     QMetaObject::invokeMethod(ctx_mount_item, "triggered");
     QMetaObject::invokeMethod(ctx_menu, "close");
     CHECK(24861, wait_until([&] { return open_spy.count() >= 1; }, 5000),
