@@ -9,7 +9,7 @@ Die KDE HIG sieht ein Tray-Icon nur als Ausnahme vor; NFR-11 verlangt, dass Kest
 
 ## Entscheid
 
-Tray-Eintrag immer registriert, solange der Daemon läuft; SNI-Status nach Gesamtstatus: `NeedsAttention` bei blockierendem Zustand, Fehler, überfällig; `Active` bei Warnung, Lauf, Pause; sonst `Passive` (ausgeklappter Bereich **[angenommen, Spike]**). Tabelle: [ui/tray-und-benachrichtigungen.md](../ui/tray-und-benachrichtigungen.md) §10.1.
+Tray-Eintrag immer registriert, solange der Daemon läuft; SNI-Status nach Gesamtstatus: `NeedsAttention` bei blockierendem Zustand, Fehler, überfällig; `Active` bei Warnung, Lauf, Pause; sonst `Passive` (ausgeklappter Bereich, auf Plasma 6.6.6 verifiziert in [architecture.md](../architecture.md)). Tabelle: [ui/tray-und-benachrichtigungen.md](../ui/tray-und-benachrichtigungen.md) §10.1.
 
 ## Konsequenzen
 

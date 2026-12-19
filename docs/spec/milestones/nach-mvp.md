@@ -15,7 +15,6 @@ Noch nicht in Meilensteine geschnitten. Sortiert nach dem Leitprinzip (Entscheid
 | FR-32 | P2 | Ausschluss-Regeln kopieren / Vorlagen |
 | FR-35 | M6-Kickoff | Kit **drucken**: `v0.6.0` zeigt das Kit und exportiert es als Datei |
 | FR-38 | M6-Kickoff | «Erwartung für das erste Backup kommunizieren»: Dauer und Fortsetzen nach Unterbrechung (die Grössenschätzung hat AC-M6-01-5) |
-| FR-41a | P2 (#386) | Alltags-Passwort eines Ziels ändern (`key passwd` bzw. sicherer Schlüssel-Schreibpfad: neuen Key anlegen, prüfen, speichern, alten entfernen); allgemeines Key-Management (Keys auflisten, beliebige Keys hinzufügen/entfernen) bleibt unter «Shell-Weg» (FR-41) |
 | FR-44 | P2 | Fremde Snapshots einem Backup zuordnen |
 | FR-51 | P2 | Wöchentliche Prüfung auf neue restic-Releases mit Hinweis im Tray (früher M5-S08); im MVP aktualisiert `[Jetzt aktualisieren]` |
 | FR-54 | P2 | Fortschritt in der Taskleiste |
@@ -28,19 +27,12 @@ Noch nicht in Meilensteine geschnitten. Sortiert nach dem Leitprinzip (Entscheid
 | FR-26 | Luxus | Grössen-Explorer |
 | – | Luxus | «Frühere Versionen…» im Kontextmenü von Dolphin: zeigt die Versionen einer Datei über alle Snapshots (gleiche Fassungen zusammengefasst) und bietet «Diese Version speichern unter…» über `restic dump`; überschreibt nie still |
 | FR-48 | P3 | Danger Zone – Backup komplett löschen |
-| #211 | M6-Kickoff | Zeitplan: häufigere Optionen als täglich (stündlich, alle n Stunden) |
 | #222 | M6-Kickoff | UI-Spec-Lücken für die Zeit nach 1.0 (Hinweise auf veraltete Daten, Datums-Tooltips, Verlaufs-Chip, Tray ausblenden, Log folgen) |
 | – (U-Tasten) | M6-Kickoff | Ctrl+R und F5 (Aktualisieren): die GUI aktualisiert über Signale des Daemons |
 | B13 (iii) | UX-Review (#107) | Ziele, die nur Anhängen erlauben (append-only, unveränderlich; #387): ein Schalter, der `forget` und `prune` auslässt (in M6 eine bekannte Einschränkung im README, AC-M6-13-9) |
 | B15 | UX-Review (#107) | Grund verpasster Termine (Rechner aus, Ruhezustand, Ziel nicht erreichbar, Laufbedingungen) auf der Karte und in der Benachrichtigung «überfällig» («4 Termine verpasst – Rechner war aus»); braucht eine Aufzeichnung je Termin im Planer (in M6 nur «Zuletzt erfolgreich», S42) |
 | B19 | UX-Review (#107) | Filter «Gelöschte Dateien» im Bereich «Wiederherstellen»: vergleicht den neuesten Snapshot mit der Platte und listet, was dort fehlt |
-| M6-S13 (#402, #516, #389) | Aus M6 verschoben (engl. Fassung + App in #402/#516 umgesetzt) | Deutsche Handbuch-Übersetzung (#389) sowie deutsche Übersetzung der Handbuchseite `kestic(1)` (#239) |
-| M6-S40e (#342) | Aus M6 verschoben | Einheitliche Darstellung: Texte mit Anführungszeichen, Layout von «Befehl anzeigen», Zeilennummern |
-| M6-S47b (#353) | Aus M6 verschoben | «Nur dieses Dateisystem» als Vorgabe auch für «Neues Backup», mit Zeile in der Zusammenfassung |
-| M6-S47c (#355) | Aus M6 verschoben | Vorschau des Backups: dritter Zustand «ausgeschlossen» bei Einhängepunkten |
 | M6-S48 (#266) | Aus M6 verschoben | Sperre eines anderen Rechners: Halter zeigen, veraltete fremde Sperre aufheben |
-| M6-S52 (#275) | Aus M6 verschoben | «Über Kestic» erklärt den Namen |
-| M6-S64 (#384) | Aus M6 verschoben | Aufbewahrung: Hinweis bei Regeln pro Stunde und einem selteneren Zeitplan |
 | M6-S66 (#207) | Aus M6 verschoben | CA- und Client-Zertifikatsfelder für HTTP-Ziele (bis dahin: Zertifikatsspeicher des Systems und eine Meldung, die sagt, was zu tun ist, AC-M6-11-4; die Anleitung wird ein Eintrag der Hilfe, AC-M6-13-5) |
 
 ## Shell-Weg
@@ -50,7 +42,7 @@ Noch nicht in Meilensteine geschnitten. Sortiert nach dem Leitprinzip (Entscheid
 | FR-16 | P2 | Ausschluss-Regeln rückwirkend anwenden (`rewrite --forget`) |
 | FR-20 | P2 | Pre/Post-Hooks |
 | FR-40 | P2 | `check --read-data-subset` |
-| FR-41 | P2 | Allgemeines Key-Management (Keys auflisten, beliebige Keys hinzufügen/entfernen; «Alltags-Passwort ändern» ist eine eigene GUI-Story unter «GUI», FR-41a / #386) |
+| FR-41 | P2 | Allgemeines Key-Management (Keys auflisten, beliebige Keys hinzufügen/entfernen; «Repo-Passwort ändern…» liegt im GUI, FR-41a) |
 | FR-43 | P2 | Bandbreitenlimits |
 | FR-47 | P2 | Expertenoptionen für `prune` |
 | B13 (ii) | UX-Review (#107) | «Mit restic prüfen» bei «Pfad testen»: `backup --dry-run -vv` auf genau diesen Pfad, damit auch Marker-Dateien und Grössenregeln geprüft sind (in M6 nennt «Pfad testen» nur, was es nicht prüft, AC-M6-47-3) |
@@ -67,13 +59,8 @@ Noch nicht in Meilensteine geschnitten. Sortiert nach dem Leitprinzip (Entscheid
 
 | ID / Kennung | Herkunft | Inhalt |
 | --- | --- | --- |
-| FR-50 | P2 | Diagnose-Export |
 | FR-52 | P3 | Daemon als eigenes Binary ohne Qt |
 | – | P2 | Flatpak ([architecture.md](../architecture.md) «Packaging», «Secrets») |
-| #195 | M6-Kickoff | SFTP: weniger Host-Schlüssel-Prüfungen pro Lauf, gleichzeitige Erreichbarkeitsprüfungen (erst messen) |
-| #194 | M6-Kickoff | Refactorings und Tests aus den Resten von M5 |
-| #216 | M6-Kickoff | i18n: Deutsch mit Eszett in `po/de`, Schweizer Deutsch als `de_CH` erzeugen, neue Sprache als Pull Request mit einer Datei |
-| #217 | M6-Kickoff | Website: Englisch, Deutsch und Schweizer Deutsch nach Browser-Sprache |
 | #83 | M6-Kickoff | Spec bereinigen und ins Englische übersetzen |
 | – (F2) | M6-Kickoff | AC für «übrige Fehler» nachtragen: Platte voll und unbekannte Exit-Codes sperren den fälligen Termin nicht dauerhaft (gebaut und getestet, Nachvollziehbarkeit) |
 | – (P5) | M6-Kickoff | AC für die Fortschrittsregeln nachtragen (gebaut und getestet, Nachvollziehbarkeit) |
