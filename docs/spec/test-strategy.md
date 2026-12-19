@@ -4,7 +4,7 @@ Jedes Akzeptanzkriterium (AC) in [verhalten/](verhalten/) wird durch einen autom
 
 ## Prüfbefehl
 
-`just verify` = `cargo fmt --check` + `cargo clippy -D warnings` + `cargo nextest` + `cargo deny check` (Lizenzen + Advisories, Q1) + Integrationstests gegen die aktuelle restic-Version, versionsabhängige zusätzlich gegen 0.18.0 (`scripts/bootstrap.sh` lädt beide, Q2; Abschnitt «restic-Versionen») + QML-Smoke + Offscreen-Screenshots pro Screen als Artefakt für die menschliche Abnahme (Q3) + `reuse lint` + Grössenprüfung gemäss [architecture.md](architecture.md) §Code-Struktur. In der CI laufen `heavy-integration` und `gui-smoke` in je 4 Shards parallel (`unit`, `deb-check`, `site`, `checks`, `clippy`, `spec-tests`). Grün = Story erledigt.
+`just verify` = `cargo fmt --check` + `cargo clippy -D warnings` + `cargo nextest` + `cargo deny check` (Lizenzen + Advisories, Q1) + Integrationstests gegen die aktuelle restic-Version, versionsabhängige zusätzlich gegen 0.18.0 (`scripts/bootstrap.sh` lädt beide, Q2; Abschnitt «restic-Versionen») + QML-Smoke + Offscreen-Screenshots pro Screen als Artefakt für die menschliche Abnahme (Q3) + `reuse lint` + Grössenprüfung gemäss [architecture.md](architecture.md) §Code-Struktur. In der CI laufen `heavy-integration` und `gui-smoke` in je 4 Shards parallel (`checks`, `clippy`, `build`, `release`, `unit`, `deb-check`, `site`, `spec-tests`). Grün = Story erledigt.
 
 ## AC-Struktur und Testqualität
 

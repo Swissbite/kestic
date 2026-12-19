@@ -141,7 +141,7 @@ Folgen für Kestic:
 
 ### Snapshots lesen und wiederherstellen (`snapshots`, `ls`, `find`, `diff`, `restore`)
 
-_Geprüft 2026-11-22 mit restic 0.18.0 und 0.20.0 an echten Temp-Repos._
+_Geprüft 2026-11-22 mit restic 0.18.0 und 0.19.1 an echten Temp-Repos; später in den Integrationstests gegen 0.18.0 und 0.20.0 bestätigt._
 
 - **Zielpfad:** `restore --target T` legt den vollen absoluten Pfad unter `T` an (`T/home/user/docs/a.txt`). Mit `<snapshot>:<ordner>` (z. B. `abc123:/home/user/docs`) landet der Inhalt flach in `T`; `--include` ist dann relativ zu diesem Ordner. `..` in Ordner und Include normalisiert restic. Ein unbekannter Ordner ist ein Fehler (JSON `exit_error`, «path … not found»).
 - **Vorfahren:** Im Ordner-Modus fasst restic nichts ausserhalb von `T` an. Ohne Ordner meldet es jeden Vorfahrenordner (`/`, `/home`, …) als `restored` und setzt deren Metadaten.

@@ -27,6 +27,7 @@ Noch nicht in Meilensteine geschnitten. Sortiert nach dem Leitprinzip (Entscheid
 | FR-26 | Luxus | Grössen-Explorer |
 | – | Luxus | «Frühere Versionen…» im Kontextmenü von Dolphin: zeigt die Versionen einer Datei über alle Snapshots (gleiche Fassungen zusammengefasst) und bietet «Diese Version speichern unter…» über `restic dump`; überschreibt nie still |
 | FR-48 | P3 | Danger Zone – Backup komplett löschen |
+| #222 | M6-Kickoff | UI-Spec-Lücken für die Zeit nach 1.0 (Hinweise auf veraltete Daten, Datums-Tooltips, Verlaufs-Chip, Tray ausblenden, Log folgen) |
 | – (U-Tasten) | M6-Kickoff | Ctrl+R und F5 (Aktualisieren): die GUI aktualisiert über Signale des Daemons |
 | B13 (iii) | UX-Review (#107) | Ziele, die nur Anhängen erlauben (append-only, unveränderlich; #387): ein Schalter, der `forget` und `prune` auslässt (in M6 eine bekannte Einschränkung im README, AC-M6-13-9) |
 | B15 | UX-Review (#107) | Grund verpasster Termine (Rechner aus, Ruhezustand, Ziel nicht erreichbar, Laufbedingungen) auf der Karte und in der Benachrichtigung «überfällig» («4 Termine verpasst – Rechner war aus»); braucht eine Aufzeichnung je Termin im Planer (in M6 nur «Zuletzt erfolgreich», S42) |
@@ -60,6 +61,7 @@ Noch nicht in Meilensteine geschnitten. Sortiert nach dem Leitprinzip (Entscheid
 | --- | --- | --- |
 | FR-52 | P3 | Daemon als eigenes Binary ohne Qt |
 | – | P2 | Flatpak ([architecture.md](../architecture.md) «Packaging», «Secrets») |
+| #83 | M6-Kickoff | Spec bereinigen und ins Englische übersetzen |
 | – (F2) | M6-Kickoff | AC für «übrige Fehler» nachtragen: Platte voll und unbekannte Exit-Codes sperren den fälligen Termin nicht dauerhaft (gebaut und getestet, Nachvollziehbarkeit) |
 | – (P5) | M6-Kickoff | AC für die Fortschrittsregeln nachtragen (gebaut und getestet, Nachvollziehbarkeit) |
 
