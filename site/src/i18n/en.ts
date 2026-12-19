@@ -417,7 +417,7 @@ export const EN_SHOWCASE: ShowcaseTexts = {
         id: "v0.9.2",
         name: "UI polish, accessibility & tray improvements",
         scope:
-          "History Maintenance filter and live log auto-follow, stale state with timestamp when the background service is unreachable, offline-drive prompt in Snapshots, System Tray left-click toggle, Ctrl+R / F5 refresh, and screen-reader progress announcements.",
+          "History Maintenance filter and live log auto-follow, last known state with timestamp when the background service is unreachable, offline-drive prompt in Snapshots, System Tray left-click toggle, Ctrl+R / F5 refresh, and screen-reader progress announcements.",
         state: "done",
       },
     ],
