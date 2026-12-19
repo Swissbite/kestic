@@ -1,58 +1,58 @@
-# GUI Tray und Benachrichtigungen
+# GUI Tray and Notifications
 
-Teil von [index.md](index.md) (§10). Verbindlichkeit, Referenz-Datensatz (§0.2) und Notation (§0.3): [index.md](index.md). Bilder sind Mockups, nicht normativ.
+Part of [index.md](index.md) (§10). Normative status, reference dataset (§0.2), and notation (§0.3): [index.md](index.md). Images are mockups, not normative.
 
-## 10. Tray und Benachrichtigungen
+## 10. Tray and Notifications
 
-### 10.1 Tray-Icon (StatusNotifierItem, K1)
+### 10.1 Tray Icon (StatusNotifierItem, K1)
 
 ![tray dark](assets/kestic-tray-dark.png)
 
-Das Mockup zeigt auch «restic aktualisieren…»; den Eintrag gibt es erst nach MVP (FR-51).
+The mockup also shows "Update restic…"; this entry only exists post-MVP (FR-51).
 
-- **Icon:** monochromes Symbol `kestic-symbolic` im Stil der Breeze-Status-Icons (16/22 px), Zustände per Overlay: läuft, Warnung, Fehler, überfällig, pausiert. Per Icon-Name, nicht als Pixmap. SVG mit Stylesheet-Klasse `ColorScheme-Text` (färbt sich bei SNI mit eigenem `IconThemePath` automatisch zwischen hell und dunkel um).
-- **Registrierung:** Der Tray-Eintrag besteht immer, solange der Daemon läuft; Kestic blendet ihn nie selbst aus und bietet keine Option dafür.
-- **SNI-Status und Overlay** folgen dem Gesamtstatus (§6.2, schlechtester Zustand gewinnt), mit einer Ausnahme: **Ein Lauf oder eine Pause erzwingt mindestens `Active`**, auch wenn der Gesamtstatus «wartet» oder besser ist (K1, FR-13a, P14). `Passive` = Plasma zeigt den Eintrag im ausgeklappten Bereich des Systemabschnitts.
+- **Icon:** monochrome symbol `kestic-symbolic` in the style of Breeze status icons (16/22 px), states via overlay: running, warning, error, overdue, paused. By icon name, not as pixmap. SVG with stylesheet class `ColorScheme-Text` (automatically recolors between light and dark in SNI with its own `IconThemePath`).
+- **Registration:** The tray entry always exists as long as the daemon is running; Kestic never hides it itself and offers no option for doing so.
+- **SNI status and overlay** follow the overall status (§6.2, worst state wins), with one exception: **A run or a pause forces at least `Active`**, even if the overall status is "waiting" or better (K1, FR-13a, P14). `Passive` = Plasma shows the entry in the expanded area of the System Tray.
 
-| Gesamtstatus | SNI-Status | Overlay |
+| Overall status | SNI status | Overlay |
 | --- | --- | --- |
-| blockierender Zustand (§6.1) | `NeedsAttention` | Fehler |
-| Fehler | `NeedsAttention` | Fehler |
-| überfällig | `NeedsAttention` | überfällig (Wecker) |
-| Warnung (Exit 3, Teilerfolg F4) | `Active` | Warnung |
-| läuft (Backup, Restore, Wartung) | `Active` | läuft |
-| pausiert (global oder ein Backup) | `Active` | pausiert |
-| pausiert + ein anderes Backup wartet | `Active` | pausiert |
-| wartet | `Passive` | keins (Grund im Tooltip und Menü) |
-| unterbrochen | `Passive` | keins (nächster Lauf holt nach) |
-| abgebrochen | `Passive` | keins |
-| nie gelaufen, nur manuell, ok | `Passive` | keins |
+| blocking state (§6.1) | `NeedsAttention` | error |
+| error | `NeedsAttention` | error |
+| overdue | `NeedsAttention` | overdue (alarm clock) |
+| warning (Exit 3, partial success F4) | `Active` | warning |
+| running (Backup, Restore, Maintenance) | `Active` | running |
+| paused (global or one backup) | `Active` | paused |
+| paused + another backup waiting | `Active` | paused |
+| waiting | `Passive` | none (reason in tooltip and menu) |
+| interrupted | `Passive` | none (next run catches up) |
+| cancelled | `Passive` | none |
+| never run, manual only, ok | `Passive` | none |
 
-- Läuft ein Lauf, während ein schlechterer Zustand besteht (z. B. Fehler), zeigt das Overlay den schlechteren Zustand; der Lauf steht in Tooltip, Menü und Fortschrittsanzeige (FR-53).
-- **Tooltip:** «Kestic» + Gesamtstatus + «Nächstes Backup: morgen 12:00» bzw. «Persönlicher Ordner: 42 % · noch etwa 4 Minuten» (P5).
-- **Linksklick:** `activateRequested` → Hauptfenster zeigen bzw. verbergen.
-- **Menü** (vom Tray gerendert, statisch; nicht passende Einträge deaktiviert, nicht ausgeblendet):
-  1. Gesamtstatus, z. B. «1 Backup fehlgeschlagen» (deaktiviert) · laufender Lauf, z. B. «Persönlicher Ordner wird gesichert · 42 %» · bei Pause «Pausiert seit 13:00 (bis 15:00)» · «Nächstes Backup: morgen 12:00» (alle deaktiviert)
-  2. — Jetzt sichern ► Alle Backups — je Backup ein Eintrag (nicht verfügbare deaktiviert mit Grund, z. B. «Fotos (Quelle nicht verfügbar)»)
-  3. Zeitpläne pausieren ► 1 Stunde · 3 Stunden · Bis morgen · Bis ich fortsetze — bzw. «Zeitpläne fortsetzen», wenn pausiert (Status «Pausiert seit …»)
-  4. Laufendes Backup abbrechen (deaktiviert, wenn kein Backup läuft; ein laufender Restore zählt nicht, er wird im Hauptfenster abgebrochen; AC-M4-05-24)
-  5. — Wiederherstellungs-Kit erzeugen… (nur aktiv, wenn einem erreichbaren Ziel mit gültigem Passwort das Kit fehlt, sonst deaktiviert mit Grund, §8.2; öffnet GUI) · restic aktualisieren… (nach MVP, FR-51; dann nur aktiv bei verfügbarem Update, F20; öffnet GUI)
-  6. — Kestic öffnen · Dateien wiederherstellen… (aktiv, sobald ein Ziel eingerichtet ist, jeder Snapshot dort lässt sich wiederherstellen, auch ohne Kestic-Tag; ohne Ziel deaktiviert mit Grund «Dateien wiederherstellen… (kein Ziel verbunden)» (ab M6-S06 stattdessen aktiv: öffnet «Vorhandenes Backup verbinden…», AC-M6-06-6); öffnet das Hauptfenster auf dem Tab «Snapshots» wie «Kestic öffnen»; AC-M4-05-24)
-  7. — Kestic beenden… (§9.5)
-  8. — Versionszeile «Kestic 0.1.0 · a561018»: Version und kurzer Git-Hash des Daemons (ohne bekannten Hash nur die Version), aktiv; ein Klick öffnet «Über Kestic» in der GUI auf demselben Weg wie «Kestic öffnen» (offene GUI: Signal, sonst Start mit `--show-about`). Name und Nummern, in jeder Sprache gleich (AC-M1-11-6).
+- If a run is active while a worse state exists (e.g. error), the overlay shows the worse state; the run appears in tooltip, menu, and progress view (FR-53).
+- **Tooltip:** "Kestic" + overall status + "Next backup: tomorrow 12:00" or "Home folder: 42% · about 4 minutes remaining" (P5).
+- **Left click:** `activateRequested` → show or hide main window.
+- **Menu** (rendered by tray, static; inapplicable entries disabled, not hidden):
+  1. Overall status, e.g. "1 backup failed" (disabled) · active run, e.g. "Backing up Home folder · 42%" · when paused "Paused since 13:00 (until 15:00)" · "Next backup: tomorrow 12:00" (all disabled)
+  2. — Back Up Now ► All Backups — one entry per backup (unavailable ones disabled with reason, e.g. "Photos (source unavailable)")
+  3. Pause Schedules ► 1 hour · 3 hours · Until tomorrow · Until I resume — or "Resume Schedules" when paused (status "Paused since …")
+  4. Cancel Running Backup (disabled when no backup is running; a running restore does not count, it is cancelled in the main window; AC-M4-05-24)
+  5. — Create Recovery Kit… (active only when a reachable destination with a valid password lacks a kit, otherwise disabled with reason, §8.2; opens GUI) · Update restic… (post-MVP, FR-51; then active only when an update is available, F20; opens GUI)
+  6. — Open Kestic · Restore Files… (active as soon as a destination is configured, any snapshot there can be restored even without a Kestic tag; without destination disabled with reason "Restore Files… (no destination connected)" (from M6-S06 active instead: opens "Connect Existing Backup…", AC-M6-06-6); opens the main window on the "Snapshots" tab like "Open Kestic"; AC-M4-05-24)
+  7. — Quit Kestic… (§9.5)
+  8. — Version line "Kestic 0.1.0 · a561018": version and short Git hash of the daemon (without known hash only the version), active; clicking opens "About Kestic" in the GUI via the same path as "Open Kestic" (open GUI: signal, otherwise start with `--show-about`). Name and numbers, identical in every language (AC-M1-11-6).
 
-### 10.2 Benachrichtigungen (U17, FR-55)
+### 10.2 Notifications (U17, FR-55)
 
-- **MVP: Der Daemon sendet immer** gemäss F3 (AC-M1-11-4, AC-M3-08-1); die GUI zeigt dieselbe Information zusätzlich als `InlineMessage`. **P2 (FR-55):** Unterdrückt wird eine Benachrichtigung nur, wenn das Hauptfenster aktiv ist **und** genau die betroffene Seite zeigt (z. B. Backup-Detail desselben Backups), weil die HIG doppelte Meldungen im Blickfeld vermeidet. Technik: GUI meldet `WindowActive(bool, page)` an den Daemon (F14; M1-S09, `dbus-api.md`).
-- Hint `desktop-entry` = App-ID → Plasma ordnet Name/Icon zu; die App erscheint unter Systemeinstellungen → Benachrichtigungen → Anwendungen mit «Popups», «Im Verlauf», «Bei Nicht stören». Zusätzlich `kestic.notifyrc` in `/usr/share/knotifications6/` (U6; Vorbild `kupdaemon.notifyrc`). Ereignis-Filterung ohne KNotifications ist im Spike M0-S11 als unwirksam belegt: `kestic.notifyrc` erscheint unter *Systemdienste → Kestic*, `desktop-entry` getrennt unter *Anwendungen → Kestic*; Ereignis-Schalter unterdrücken `notify-rust`-Popups nicht → eigene F3-Schalter in Kestic (§9.6) zwingend.
-- Ereignisse: `BackupFailed`, `BackupWarning`, `BackupOverdue`, `MaintenanceFailed`, `ManualRunBlocked` (FR-29/30), `RestoreFinished` (nur bei Fenster im Hintergrund); `ResticUpdateAvailable` kommt erst nach MVP mit FR-51 dazu.
-- Inhalt: Titel = Backup-Name + Kurzstatus; Text = Satz nach §9.4; höchstens zwei Aktionen. «Details» öffnet bei Fehler/Warnung das Lauf-Detail, bei überfällig das Backup-Detail. Zweite Aktion: «Erneut versuchen» bzw. Handlung aus FR-37. Nie «Kestic beenden».
-- Dringlichkeit (U7): Fehler und überfällig `Normal` + persistent; Warnung `Normal` (nach MVP mit FR-51 auch der restic-Update-Hinweis); nie `Critical`, nie `Low`.
-- Keine Benachrichtigung bei Erfolg (F3, HIG) und bei «Wartet».
-- **Einmaliger Hinweis beim ersten Schliessen** des Fensters (U9): Systembenachrichtigung «Kestic sichert weiter im Hintergrund.» ohne Aktion; dauerhaft steht der Hinweis in den Einstellungen und im Handbuch.
+- **MVP: The daemon always sends** per F3 (AC-M1-11-4, AC-M3-08-1); the GUI additionally shows the same information as an `InlineMessage`. **P2 (FR-55):** A notification is suppressed only if the main window is active **and** shows the exact affected page (e.g. backup detail of the same backup), because the HIG avoids duplicate messages in view. Mechanism: GUI reports `WindowActive(bool, page)` to the daemon (F14; M1-S09, `dbus-api.md`).
+- Hint `desktop-entry` = app ID → Plasma associates name/icon; the app appears under System Settings → Notifications → Applications with "Popups", "In history", "During Do Not Disturb". Additionally `kestic.notifyrc` in `/usr/share/knotifications6/` (U6; model `kupdaemon.notifyrc`). Event filtering without KNotifications was proven ineffective in spike M0-S11: `kestic.notifyrc` appears under *System Services → Kestic*, `desktop-entry` separately under *Applications → Kestic*; event toggles do not suppress `notify-rust` popups → dedicated F3 toggles in Kestic (§9.6) are mandatory.
+- Events: `BackupFailed`, `BackupWarning`, `BackupOverdue`, `MaintenanceFailed`, `ManualRunBlocked` (FR-29/30), `RestoreFinished` (only when window is in background); `ResticUpdateAvailable` is added post-MVP with FR-51.
+- Content: Title = backup name + short status; text = sentence per §9.4; at most two actions. "Details" opens the run detail for error/warning, or the backup detail for overdue. Second action: "Retry" or action from FR-37. Never "Quit Kestic".
+- Urgency (U7): error and overdue `Normal` + persistent; warning `Normal` (post-MVP with FR-51 also the restic update notice); never `Critical`, never `Low`.
+- No notification on success (F3, HIG) or on "Waiting".
+- **One-time notice on first window close** (U9): system notification "Kestic keeps backing up in the background." without action; permanently stated in Settings and in the handbook.
 
-### 10.3 Fortschrittsanzeige im Benachrichtigungsbereich (FR-53, U5)
+### 10.3 Progress View in the Notification Area (FR-53, U5)
 
-Plasma bietet `org.kde.JobViewServerV2.requestView(desktopEntry, capabilities, hints)`, in KDE als `KUiServerV2JobTracker` genutzt (Dolphin-Dateikopien). Ein Lauf erscheint damit im Benachrichtigungsbereich mit Fortschritt, Geschwindigkeit, Restzeit und «Abbrechen» – der von der HIG bevorzugte Weg für Fortschritt und wegen K1 der Weg, einen laufenden Lauf sichtbar zu machen (FR-53, MVP, M3). Ansteuerung aus Rust via `zbus` erfordert eine dauerhafte D-Bus-`Connection` im Handle.
+Plasma offers `org.kde.JobViewServerV2.requestView(desktopEntry, capabilities, hints)`, used in KDE as `KUiServerV2JobTracker` (Dolphin file copies). A run thus appears in the notification area with progress, speed, remaining time, and "Cancel" — the HIG-preferred way for progress and, due to K1, the way to make an active run visible (FR-53, MVP, M3). Driving it from Rust via `zbus` requires keeping a persistent D-Bus `Connection` in the handle.
 
-Solange restic Dateien sucht (Phase `scanning`), meldet Kestic `percent` 0, keine Mengen (`processedBytes` und `totalBytes` 0) und keine Geschwindigkeit, damit Plasma einen Balken ohne festen Endpunkt zeigt; der Text ist derselbe wie die Überschrift («Persönlicher Ordner: sichert · Dateien werden durchgesehen»). Nach der Suche meldet Kestic Prozent, Mengen und Geschwindigkeit wie bisher.
+While restic is searching files (phase `scanning`), Kestic reports `percent` 0, no amounts (`processedBytes` and `totalBytes` 0), and no speed, so that Plasma shows an indeterminate bar; the text matches the heading ("Home folder: backing up · looking through files"). After scanning finishes, Kestic reports percentage, amounts, and speed as usual.

@@ -91,15 +91,19 @@ fn ac_m6_61_1_guiding_principle_in_decisions_and_agents() {
 #[test]
 fn ac_m6_61_3_expert_mode_rule_in_ui_index_and_non_hidden_checks() {
     let ui_index = read("docs/spec/ui/index.md");
+    let k2 = ui_index
+        .lines()
+        .find(|l| l.starts_with("| **K2** |"))
+        .expect("K2 row in docs/spec/ui/index.md");
     assert!(
-        ui_index.contains("Snapshot-ID")
-            && ui_index.contains("Repository-ID")
-            && ui_index.contains("Befehl anzeigen"),
-        "(a) ui/index.md must name Snapshot-ID, Repository-ID, and Befehl anzeigen in the expert-mode rule"
+        k2.contains("Snapshot ID") && k2.contains("Repository ID") && k2.contains("Show Command"),
+        "(a) ui/index.md K2 row must name Snapshot ID, Repository ID, and Show Command in the expert-mode rule"
     );
     assert!(
-        ui_index.contains("auch ohne Expertenmodus"),
-        "(b) ui/index.md must state those values and ways out are reachable without expert mode"
+        k2.contains("always reachable")
+            && k2.contains("way out of an error")
+            && k2.contains("without expert mode"),
+        "(b) ui/index.md K2 row must state those values and ways out are always reachable without expert mode"
     );
 
     let dest_detail = read("gui/src/destination/DestinationDetailPage.qml");
@@ -153,18 +157,21 @@ fn ac_m9_216_5_spec_documents_catalog_spelling_and_stays_swiss_german() {
         .find(|l| l.starts_with("| U11 |"))
         .expect("U11 row in docs/spec/ui/index.md");
     assert!(
-        u11.contains("Standarddeutsch") && u11.contains("de_CH") && u11.contains("de_LI"),
-        "U11 must document Standarddeutsch in po/de and generated de_CH/de_LI"
+        u11.contains("Standard German") && u11.contains("de_CH") && u11.contains("de_LI"),
+        "U11 must document Standard German in po/de and generated de_CH/de_LI"
     );
 
     let stil = read("docs/spec/ui/stil-und-texte.md");
     assert!(
-        !stil.contains("folgt der KDE-Übersetzungspraxis (de_DE) **[angenommen]**"),
-        "docs/spec/ui/stil-und-texte.md must remove tentative [angenommen] marker on catalog spelling"
+        !stil.contains("[angenommen]") && !stil.contains("[assumed]"),
+        "docs/spec/ui/stil-und-texte.md must not carry a tentative [assumed] marker on catalog spelling"
     );
     assert!(
-        stil.contains("de_CH") && stil.contains("de_LI"),
-        "docs/spec/ui/stil-und-texte.md must document generated de_CH and de_LI"
+        stil.contains("Standard German")
+            && stil.contains("msgfilter")
+            && stil.contains("de_CH")
+            && stil.contains("de_LI"),
+        "docs/spec/ui/stil-und-texte.md must document Standard German and generated de_CH and de_LI via msgfilter"
     );
 
     let decisions = read("docs/spec/decisions.md");

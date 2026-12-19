@@ -1,98 +1,98 @@
-# GUI Struktur
+# GUI Structure
 
-Teil von [index.md](index.md) (§4–§5). Verbindlichkeit, Referenz-Datensatz und Notation: [index.md](index.md) §0. Bilder sind Mockups, nicht normativ.
+Part of [index.md](index.md) (§4–§5). Normative status, reference dataset, and notation: [index.md](index.md) §0. Images are mockups, not normative.
 
-## 4. Informationsarchitektur
+## 4. Information Architecture
 
 ### 4.1 Navigation (K3)
 
-- **Tab-Leiste:** fünf nicht-lineare Ziele als `Kirigami.NavigationTabBar` über dem Inhalt (Desktop), unter dem Inhalt bei schmalem Fenster.
-- **Innerhalb eines Ziels:** `pageStack` Liste → Detail (Spalten nebeneinander, wenn Platz; sonst gestapelt mit «Zurück»).
-- **Hamburger-Menü:** Knopf `☰` (`application-menu`, Name «Hauptmenü» für Screenreader) am rechten Ende der obersten Kopfzeile, auf allen Seiten an derselben Stelle: breit rechts neben der Tab-Leiste, schmal (Tabs unten) am rechten Ende der Breadcrumb-Zeile, auf einer Hauptseite (ohne Breadcrumb) allein in einer Zeile an derselben Stelle; im Assistenten ausgeblendet. Ein Klick, Leertaste oder Enter öffnet das Menü darunter, Pfeiltasten wählen, Esc schliesst. Kirigamis eigener Menü-Knopf (`GlobalDrawer` mit `isMenu`) erscheint nur in der Seitenkopfleiste der ersten Seite, die Kestic zugunsten von Tab-Leiste und Breadcrumb ausblendet; daher ein eigener Knopf mit `Controls.Menu` (AC-M1-13-8).
-- **Seitenaktionen:** Im breiten Fenster trägt jede Spalte, deren Seite sichtbare Aktionen hat, oben eine Kopfzeile mit diesen Aktionen, rechtsbündig, Text neben dem Icon, der Rest hinter `⋮`. Die Kopfzeile trägt keinen Titel; der steht nach den Regeln zu «Seitentitel» im Breadcrumb. Eine Seite ohne sichtbare Aktionen hat keine Kopfzeile, und keine Spalte hat eine Aktionsleiste am unteren Rand. Im schmalen Fenster stehen die Aktionen in der Fusszeile unter der Seite (Text unter dem Icon). Die Auswahlleisten in «Snapshots» (zum Vergleich gewählte Snapshots, zum Wiederherstellen gewählte Dateien) sind keine Seitenaktionen und bleiben am unteren Rand.
-- **Zustandsleiste** (§6.1) über den Tabs, nur wenn nötig.
-- **Seitentitel:** Die fünf Hauptseiten haben keinen (Leitlinie 7). Detailseiten neben einer Liste tragen den Objektnamen («Persönlicher Ordner»). Tiefere Unterseiten zeigen statt eines Titels den Breadcrumb in der Kopfleiste («Backups › Persönlicher Ordner › Aufbewahrung»), nie beides. Assistenten tragen ihren Namen als Titel.
-- **Fenstertitel** immer «Kestic» (auch mit Unterseiten und Assistenten); Einstellungsfenster «Kestic einrichten», Dialogfenster «Über Kestic».
-- **Trennzeichen:** «›» nur im Breadcrumb und für Pfade in Snapshots; «·» nur zwischen Angaben in Untertiteln und Statuszeilen; «–» und «—» kommen in UI-Titeln nicht vor.
-- **Tab-Embleme** (`emblem-important`): auf «Backups», wenn ein Backup Fehler hat oder überfällig ist; auf «Ziele», wenn ein Ziel ein Problem hat (Kit fehlt, gespeichertes Passwort passt nicht, Wartung fehlgeschlagen, veraltete Sperre). Auf allen Seiten gleich; keine Zahlen ohne Handlung.
+- **Tab bar:** five non-linear destinations as `Kirigami.NavigationTabBar` above content (desktop), below content in narrow window.
+- **Within a destination:** `pageStack` list → detail (columns side-by-side when space allows; otherwise stacked with "Back").
+- **Hamburger menu:** button `☰` (`application-menu`, accessible name "Main Menu" for screen readers) at the right end of the topmost header row, in the same position on all pages: wide right next to the tab bar, narrow (tabs at bottom) at the right end of the breadcrumb row, on a main page (without breadcrumb) alone in a row at the same position; hidden in wizards. Clicking, Space, or Enter opens the menu below; arrow keys select, Esc closes. Kirigami's own menu button (`GlobalDrawer` with `isMenu`) only appears in the page header of the first page, which Kestic hides in favor of the tab bar and breadcrumb; hence a dedicated button with `Controls.Menu` (AC-M1-13-8).
+- **Page actions:** In a wide window, each column whose page has visible actions carries a header bar at the top with those actions, right-aligned, text next to icon, the rest behind `⋮`. The header bar has no title; the title appears in the breadcrumb per the "Page titles" rules. A page without visible actions has no header bar, and no column has an action bar at the bottom. In a narrow window, actions sit in the footer below the page (text below icon). Selection bars in "Snapshots" (snapshots selected for comparison, files selected for restore) are not page actions and remain at the bottom.
+- **Status bar** (§6.1) above the tabs, only when needed.
+- **Page titles:** The five main pages have none (Guideline 7). Detail pages next to a list carry the object name ("Home folder"). Deeper subpages show the breadcrumb in the header instead of a title ("Backups › Home folder › Retention"), never both. Wizards carry their name as title.
+- **Window title** always "Kestic" (even with subpages and wizards); settings window "Configure Kestic", dialog window "About Kestic".
+- **Separators:** "›" only in breadcrumbs and for paths in Snapshots; "·" only between items in subtitles and status lines; "–" and "—" never appear in UI titles.
+- **Tab badges** (`emblem-important`): on "Backups" when a backup has an error or is overdue; on "Destinations" when a destination has a problem (kit missing, saved password does not match, maintenance failed, stale lock). Identical on all pages; no numbers without an action.
 
-Fensteraufbau von oben nach unten: Titelleiste («Kestic») · Zustandsleiste (optional) · Tab-Leiste mit `☰` am rechten Ende · Breadcrumb (ab der zweiten Ebene) · Spalten (Liste │ Detail), jede mit der Kopfzeile ihrer Aktionen und `⋮`. Schmal: eine Zeile mit `☰` am rechten Ende (ab der zweiten Ebene der Breadcrumb) · eine Spalte · Fusszeile mit den Aktionen der Seite · Tab-Leiste.
+Window layout from top to bottom: title bar ("Kestic") · status bar (optional) · tab bar with `☰` at the right end · breadcrumb (from the second level) · columns (list │ detail), each with the header bar of its actions and `⋮`. Narrow: one row with `☰` at the right end (from the second level the breadcrumb) · one column · footer with the page's actions · tab bar.
 
-**Hamburger-Menü** (statisch, ≤ 15 Einträge, nicht passende deaktiviert, Einträge ohne umgesetztes Ziel fehlen, kein «Beenden» – den Daemon beendet nur das Tray, §9.5): Kestic einrichten… (Ctrl+Shift+,) · Handbuch (F1) · Diagnose exportieren… · Über Kestic
+**Hamburger menu** (static, ≤ 15 entries, inapplicable ones disabled, entries without an implemented target omitted, no "Quit" — only the tray quits the daemon, §9.5): Configure Kestic… (Ctrl+Shift+,) · Handbook (F1) · Export Diagnostics… · About Kestic
 
-Das Kürzel hängt an der Aktion des Menüs (bzw. für `F1` global an `Qt.ApplicationShortcut`) und wirkt auch bei geschlossenem Menü. «Konfiguration als Script exportieren…» (FR-24) und «Tastenkürzel einrichten…» sind nach MVP verschoben ([nach-mvp.md](../milestones/nach-mvp.md)) und erscheinen nicht. «Zeitpläne pausieren» steht nicht im Menü, sondern in den Aktionen der Übersicht neben «Alle jetzt sichern» und im Tray (Leitlinie 7).
+The shortcut is attached to the menu action (or globally via `Qt.ApplicationShortcut` for `F1`) and works even when the menu is closed. "Export Configuration as Script…" (FR-24) and "Configure Shortcuts…" are deferred post-MVP ([nach-mvp.md](../milestones/nach-mvp.md)) and do not appear. "Pause Schedules" is not in the menu, but in Overview actions next to "Back Up All Now" and in the tray (Guideline 7).
 
-Keine Doppelbeschriftung (Leitlinie 7): «Alle jetzt sichern» steht nur in der Übersicht, «Neues Backup…» (Ctrl+N) nur im Listenkopf «Backups», «Ziel hinzufügen…» nur im Listenkopf «Ziele»; Ctrl+N wirkt überall.
+No duplicate labels (Guideline 7): "Back Up All Now" appears only in Overview, "New Backup…" (Ctrl+N) only in the "Backups" list header, "Add Destination…" only in the "Destinations" list header; Ctrl+N works everywhere.
 
-| Ziel | Icon | Inhalt | FR |
+| Destination | Icon | Content | FR |
 | --- | --- | --- | --- |
-| **Übersicht** (Startansicht) | `dashboard-show` | Gesamtstatus, Karte pro Backup, Hinweise | FR-12, FR-13a |
-| **Snapshots** | `document-revert` | Backup → Snapshot → Durchsuchen/Suchen → Wiederherstellen; nicht zugeordnete und verwaiste Snapshots | FR-06, FR-07, FR-10, FR-36, P20 |
-| **Backups** | `folder-sync` | Liste → Backup-Detail → Editoren | FR-02–05, FR-13, FR-17, FR-28, FR-29, FR-31 |
-| **Ziele** | `network-server` | Liste → Ziel-Detail (Verbindung, Wartung, Kit, Übernehmen) | FR-01, FR-11, FR-15, FR-19, FR-35, FR-45, FR-49 |
-| **Verlauf** | `view-history` | alle Läufe → Lauf-Detail (Ergebnis, Log, Befehle) | FR-18, FR-34, FR-37, F4 |
+| **Overview** (start view) | `dashboard-show` | overall status, card per backup, notices | FR-12, FR-13a |
+| **Snapshots** | `document-revert` | Backup → Snapshot → Browse/Search → Restore; unassigned and orphaned snapshots | FR-06, FR-07, FR-10, FR-36, P20 |
+| **Backups** | `folder-sync` | list → backup detail → editors | FR-02–05, FR-13, FR-17, FR-28, FR-29, FR-31 |
+| **Destinations** | `network-server` | list → destination detail (connection, maintenance, kit, take over) | FR-01, FR-11, FR-15, FR-19, FR-35, FR-45, FR-49 |
+| **History** | `view-history` | all runs → run detail (result, log, commands) | FR-18, FR-34, FR-37, F4 |
 
-### 4.2 Seitenhierarchie
+### 4.2 Page Hierarchy
 
 ```mermaid
 flowchart LR
-  UE[Übersicht]
-  WH[Snapshots] --> SN["Snapshots (Backup)"] --> DU[Durchsuchen] --> RD["Dialog «Auswahl wiederherstellen»"]
-  SN --> VG["Vergleichen (2 Snapshots)"]
-  WH --> NZ["Nicht zugeordnete Snapshots §8.14"] --> SN
-  WH --> VW["Verwaiste Snapshots §8.14"] --> SN
-  BA[Backups] --> BD[Backup-Detail]
-  BA --> NB["Assistent «Neues Backup» §9.2"]
-  BD --> QU["Quelle §8.10"]
-  BD --> AR[Ausschluss-Regeln] --> AV["Vorschau (Dry-Run)"]
-  BD --> ZP[Zeitplan und Laufbedingungen]
-  BD --> AB[Aufbewahrung] --> FV["Vorschau (forget --dry-run)"]
-  BD -. "Alle Snapshots (Tab-Wechsel)" .-> SN
-  BD --> ZW["Ziel → Backup einem anderen Ziel zuweisen §8.8"]
-  BD --> GK["Gesamte Konfiguration §8.11"]
-  BD --> GB["Gefahrenbereich (Abschnitt am Seitenende, P3)"]
-  ZI[Ziele] --> ZD[Ziel-Detail]
-  ZI --> ZH["Assistent «Ziel hinzufügen» §9.3"]
-  ZD --> VB["Verbindung bearbeiten §8.9"]
-  ZD --> WA["Wartung bearbeiten §8.1"]
-  ZD --> KI["Wiederherstellungs-Kit §8.2"]
-  ZD --> UB["Backups übernehmen §8.3"]
-  VL[Verlauf] --> LD["Lauf-Detail: Ergebnis │ Log §8.13 │ Befehle"]
+  UE[Overview]
+  WH[Snapshots] --> SN["Snapshots (Backup)"] --> DU[Browse] --> RD["Dialog 'Restore Selection'"]
+  SN --> VG["Compare (2 Snapshots)"]
+  WH --> NZ["Unassigned Snapshots §8.14"] --> SN
+  WH --> VW["Orphaned Snapshots §8.14"] --> SN
+  BA[Backups] --> BD[Backup Detail]
+  BA --> NB["Wizard 'New Backup' §9.2"]
+  BD --> QU["Source §8.10"]
+  BD --> AR[Exclude Rules] --> AV["Preview (Dry-Run)"]
+  BD --> ZP[Schedule and Run Conditions]
+  BD --> AB[Retention] --> FV["Preview (forget --dry-run)"]
+  BD -. "All Snapshots (Tab switch)" .-> SN
+  BD --> ZW["Destination → Assign Backup to Another Destination §8.8"]
+  BD --> GK["Full Configuration §8.11"]
+  BD --> GB["Danger Zone (Section at page bottom, P3)"]
+  ZI[Destinations] --> ZD[Destination Detail]
+  ZI --> ZH["Wizard 'Add Destination' §9.3"]
+  ZD --> VB["Edit Connection §8.9"]
+  ZD --> WA["Edit Maintenance §8.1"]
+  ZD --> KI["Recovery Kit §8.2"]
+  ZD --> UB["Take Over Backups §8.3"]
+  VL[History] --> LD["Run Detail: Result │ Log §8.13 │ Commands"]
 ```
 
-Eigene Breadcrumb-Zeile (`breadcrumbToolBar` in `gui/src/window/MainHeaderArea.qml`) über den Spalten ab der zweiten Ebene (im Assistenten und auf der Snapshot-Platzhalterseite ausgeblendet); Kirigamis eigene `pageStack.globalToolBar` ist auf Höhe 0 ausgeblendet (U4).
+Dedicated breadcrumb row (`breadcrumbToolBar` in `gui/src/window/MainHeaderArea.qml`) above the columns from the second level (hidden in wizards and on the snapshot placeholder page); Kirigami's own `pageStack.globalToolBar` is hidden at height 0 (U4).
 
-### 4.3 Fenstergrössen
+### 4.3 Window Sizes
 
 ![narrow light](assets/kestic-narrow-light.png)
 ![narrow dark](assets/kestic-narrow-dark.png)
 
-- Standardgrösse ca. 65 × 41 `gridUnit` (≈ 1180 × 740 px), so dass deutsche Beschriftungen und zweispaltige Ansichten grosszügig Platz haben und keine Beschriftung abgeschnitten wird (HIG). Mindestgrösse ca. 26 × 24 `gridUnit`; Tab-Labels dürfen auch dort nicht abgeschnitten werden (§15).
-- **Breit:** Liste + Detail nebeneinander. **Schmal:** eine Spalte, Tab-Bar unten, «Zurück» in der Kopfleiste. Ein Umbruchpunkt (35 Rastereinheiten) schaltet beides zugleich: Tab-Leiste und Spalten (AC-M4-01-9).
-- Die Fenstergrösse wird unter `~/.local/state/kestic/` gemerkt und beim Start wiederhergestellt; die Position nur, wo die Plattform es erlaubt (nicht unter Wayland); ohne gespeicherten Wert gilt die Standardgrösse (AC-M6-28-4). F13 regelt dort nur die Ablage. Den aktiven Tab und das aktive Ziel merkt Kestic nicht: Es startet immer auf der Übersicht, `window.toml` hält nur Grösse und Position (Entscheid 2026-11-30, #223).
+- Default size approx. 65 × 41 `gridUnit` (≈ 1180 × 740 px), so that German labels and two-column views have generous space and no label is truncated (HIG). Minimum size approx. 26 × 24 `gridUnit`; tab labels must not be truncated even there (§15).
+- **Wide:** list + detail side by side. **Narrow:** one column, tab bar at bottom, "Back" in header. A single breakpoint (35 grid units) switches both at once: tab bar and columns (AC-M4-01-9).
+- Window size is saved under `~/.local/state/kestic/` and restored on start; position only where the platform allows it (not on Wayland); without a saved value the default size applies (AC-M6-28-4). F13 governs only storage location there. Kestic does not remember the active tab or active destination: it always starts on Overview, `window.toml` holds only size and position (Decision 2026-11-30, #223).
 
-## 5. Bausteine
+## 5. Components
 
-| Zweck | Komponente | Hinweis |
+| Purpose | Component | Note |
 | --- | --- | --- |
-| Fenster | `Kirigami.ApplicationWindow` | `pageStack`; Tab-Bar und Zustandsleiste im `header` bzw. `footer` |
-| Navigation | `Kirigami.NavigationTabBar` mit `Kirigami.Action`s | K3 |
-| Seiten | `Kirigami.ScrollablePage` | Titel nach §4.1 |
-| Seitenaktionen | `Kirigami.Page.actions` | Hauptaktion zuerst, mit Icon + Text; Überlauf «⋮» automatisch; eigene Leiste der Seite (`Kirigami.ActionToolBar`): breit im `header`, schmal im `footer` der Seite; Kirigamis eigene Seitenleisten sind aus (§4.1) |
-| Formulare | **`Kirigami.FormLayout`** (Abschnitte über `Kirigami.FormData.isSection`) | HIG; kein FormCard (U2) |
-| Datum/Uhrzeit | Kirigami Addons `dateandtime` | U2 |
-| Tabellen | Kirigami Addons `tableview` | Vergleich, Vorschauen, Datei-Browser (U2) |
-| Listen | `ListView` mit Kirigami-Delegates, `section` für Datumsgruppen | Hinzufügen in `Kirigami.InlineViewHeader` |
-| Leerzustände | `Kirigami.PlaceholderMessage` mit `helpfulAction` | jede Liste (§6.5) |
-| Seiteninterne Hinweise | `Kirigami.InlineMessage` (seitenweit: `position: Header`) | Zustände mit Handlungsbedarf |
-| Kurze Rückmeldung | `showPassiveNotification()` | Bestätigung |
-| Dialoge | `Kirigami.Dialog`, `Kirigami.PromptDialog`, `Kirigami.MenuDialog` | nie zwei Kestic-Dialoge übereinander |
-| Suche | `Kirigami.SearchField` | Snapshot-Suche (`find`), Verlauf |
-| Filter | `Kirigami.Chip` (checkable) | Verlauf |
-| Text | `Kirigami.Heading` (Level), `QQC2.Label` | kein `QtQuick.Text` |
-| Fortschritt | `QQC2.ProgressBar` bzw. `Kirigami.LoadingPlaceholder` | ab 1 s Dauer; bestimmt, wenn bekannt |
-| Datei-/Ordnerwahl | `QtQuick.Dialogs` `FolderDialog`/`FileDialog` → KDE-Dialog bzw. Portal `FileChooser` | nur lokale Pfade ([architecture.md](../architecture.md) («Onboarding und Ziel-Typen»)) |
-| Code-Eingabe | `QQC2.TextArea` mit `Kirigami.Theme.fixedWidthFont`; optional `org.kde.syntaxhighlighting` | Ausschluss-Regeln im Expertenmodus |
-| Über | `Kirigami.AboutPage` (in Kirigami enthalten **[verifiziert: Referenzsystem]**) | Daten aus `KAboutData` |
+| Window | `Kirigami.ApplicationWindow` | `pageStack`; tab bar and status bar in `header` or `footer` |
+| Navigation | `Kirigami.NavigationTabBar` with `Kirigami.Action`s | K3 |
+| Pages | `Kirigami.ScrollablePage` | title per §4.1 |
+| Page actions | `Kirigami.Page.actions` | primary action first, with icon + text; overflow `⋮` automatic; dedicated bar of the page (`Kirigami.ActionToolBar`): wide in `header`, narrow in `footer` of the page; Kirigami's own sidebars are off (§4.1) |
+| Forms | **`Kirigami.FormLayout`** (sections via `Kirigami.FormData.isSection`) | HIG; no FormCard (U2) |
+| Date/time | Kirigami Addons `dateandtime` | U2 |
+| Tables | Kirigami Addons `tableview` | compare, previews, file browser (U2) |
+| Lists | `ListView` with Kirigami delegates, `section` for date groups | add button in `Kirigami.InlineViewHeader` |
+| Empty states | `Kirigami.PlaceholderMessage` with `helpfulAction` | every list (§6.5) |
+| In-page notices | `Kirigami.InlineMessage` (page-wide: `position: Header`) | states requiring action |
+| Brief feedback | `showPassiveNotification()` | confirmation |
+| Dialogs | `Kirigami.Dialog`, `Kirigami.PromptDialog`, `Kirigami.MenuDialog` | never stack two Kestic dialogs |
+| Search | `Kirigami.SearchField` | snapshot search (`find`), history |
+| Filters | `Kirigami.Chip` (checkable) | history |
+| Text | `Kirigami.Heading` (level), `QQC2.Label` | no `QtQuick.Text` |
+| Progress | `QQC2.ProgressBar` or `Kirigami.LoadingPlaceholder` | from 1 s duration; determinate when known |
+| File/folder picker | `QtQuick.Dialogs` `FolderDialog`/`FileDialog` → KDE dialog or portal `FileChooser` | local paths only ([architecture.md](../architecture.md) ("Onboarding and Destination Types")) |
+| Code input | `QQC2.TextArea` with `Kirigami.Theme.fixedWidthFont`; optional `org.kde.syntaxhighlighting` | exclude rules in expert mode |
+| About | `Kirigami.AboutPage` (included in Kirigami **[verified: reference system]**) | data from `KAboutData` |
 
-Keine `org.kde.plasma.*`-Komponenten (gehören zur Shell).
+No `org.kde.plasma.*` components (belong to the shell).
