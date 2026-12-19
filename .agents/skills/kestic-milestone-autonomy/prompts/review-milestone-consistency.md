@@ -12,6 +12,12 @@ You only read; you change no file and run no command that writes outside a fresh
 **Rules to read:** `AGENTS.md`, `docs/spec/glossary.md`,
 `.agents/skills/kestic-milestone-autonomy/SKILL.md` §2.
 
+Before reading repository files, check that `git rev-parse HEAD` matches
+`git rev-parse origin/{{BRANCH}}` (the caller should run the reviewer in a worktree checked out at
+`origin/{{BRANCH}}`). If `HEAD` differs (for example when invoked from a checkout kept on `main`),
+read repository files via `git show origin/{{BRANCH}}:<path>` instead of the working tree — never
+mix `git diff {{START}}..origin/{{BRANCH}}` with working-tree files from another ref.
+
 Do not read commit messages (`git log`), pull request bodies, or author notes; judge the
 specification, decisions, contracts, and code as they stand at `origin/{{BRANCH}}`.
 
@@ -30,7 +36,9 @@ specification, decisions, contracts, and code as they stand at `origin/{{BRANCH}
 ### 1. `spec-adr` (full spec in both `standard` and `full`)
 
 Read across all of `docs/spec/`: `requirements.md`, `decisions.md`, `adr/*`, `domain-model.md`,
-`architecture.md`, and `verhalten/*.md` (plus `test-strategy.md` where cross-referenced).
+`architecture.md`, `verhalten/*.md`, `manual-acceptance.md`, `milestones/*.md`, and
+cross-referenced sections of `test-strategy.md`, `dbus-api.md`, `restic-integration.md`,
+`glossary.md`, and `ui/*`.
 
 Check for:
 
@@ -49,44 +57,49 @@ Check for:
 ### 2. `contracts` (`standard`: milestone-focused; `full`: full sweep)
 
 Check `docs/spec/dbus-api.md`, `docs/spec/restic-integration.md`, and `docs/spec/glossary.md`
-against the `core/` and `daemon/` subsystems touched by or adjacent to
-`git diff {{START}}..origin/{{BRANCH}}` (and `cli/` where touched).
+against the `core/`, `daemon/`, and `i18n/` (`i18n/src/codes.rs`) subsystems touched by or
+adjacent to `git diff {{START}}..origin/{{BRANCH}}`.
 
 Check for:
 
 - **D-Bus contract drift:** object paths, interface names, method/signal/property signatures,
-  language-independent wire error/status codes, and DTOs in `daemon/` vs. `docs/spec/dbus-api.md`.
+  language-independent wire error/status codes (`i18n/src/codes.rs`), and DTOs in `daemon/` vs.
+  `docs/spec/dbus-api.md`.
 - **restic contract drift:** subcommands, flags (including restic 0.18.0 vs. latest compatibility),
   JSON parsing, exit-code mapping, secret handling (`RESTIC_PASSWORD_COMMAND`, credentials only via
   child environment, never in argv/logs/config), and `Clock` usage in `core/` and `daemon/` vs.
   `docs/spec/restic-integration.md` and `docs/spec/architecture.md`.
 - **Domain and glossary alignment:** persisted config/SQLite/state enums, error codes, and domain
   terms vs. `docs/spec/domain-model.md` and `docs/spec/glossary.md`.
-- **In `full` scope:** additionally sweep untouched and adjacent modules in `core/` and `daemon/`
-  for cross-cutting invariant or ADR drift (e.g. Secret Service storage, `config.toml`, backup
-  tags, restic minimum-version/provisioning rules, and module layout).
+- **In `full` scope:** additionally sweep untouched and adjacent modules in `core/`, `daemon/`,
+  and `i18n/` for cross-cutting invariant or ADR drift (e.g. Secret Service storage, `config.toml`,
+  backup tags, restic minimum-version/provisioning rules, and module layout).
 
 ### 3. `ui` (`standard`: milestone-focused; `full`: full sweep)
 
 Check `docs/spec/ui/*` — especially `verfassung.md` (`V-01`–`V-08`), `zustaende.md`, and
 `stil-und-texte.md`, together with the relevant screen/flow specs and `docs/spec/glossary.md` —
-against touched and adjacent files in `gui/`, `po/`, and rendered smoke screenshots under
-`target/smoke-artifacts/` (when present).
+against touched and adjacent files in `gui/`, `i18n/` (`i18n/src/messages.rs`), `po/`, and
+rendered smoke screenshots under `target/smoke-artifacts/`.
 
 Check for:
 
 - **UI constitution (`V-01`–`V-08`) and state coverage:** screens, dialogs, empty/error/busy
   states, and recovery paths (never telling the user to run restic by hand) vs.
   `docs/spec/ui/verfassung.md` and `docs/spec/ui/zustaende.md`.
-- **Wording, terminology, and localization:** `gui/` and `po/de/kestic.po` against
-  `docs/spec/ui/stil-und-texte.md`, `docs/spec/glossary.md`, and `AGENTS.md` (no forbidden terms,
-  Standard German `ß` and `„…“` in `po/de/kestic.po`, consistent DE/EN meaning, plain everyday
-  language, honest privacy notes, `textFormat: Text.PlainText` on data-driven text).
-- **Screenshots and layering:** visible discrepancies between smoke screenshots and the UI spec,
-  or business logic leaking into QML / the GUI backend instead of `core/`.
+- **Wording, terminology, and localization:** `gui/`, `i18n/src/messages.rs`, and
+  `po/de/kestic.po` against `docs/spec/ui/stil-und-texte.md`, `docs/spec/glossary.md`, and
+  `AGENTS.md` (no forbidden terms, Standard German `ß` and `„…“` in `po/de/kestic.po`, consistent
+  DE/EN meaning, plain everyday language, honest privacy notes, `textFormat: Text.PlainText` on
+  data-driven text).
+- **Screenshots and layering:** verify that `target/smoke-artifacts/` exists and was generated
+  from `origin/{{BRANCH}}` before citing it; if screenshots are absent or stale, do not inspect
+  stale PNGs silently — note in the reply that screenshot verification was skipped or requires
+  fresh artifacts. Check visible discrepancies against the UI spec and ensure business logic does
+  not leak into QML or the GUI backend instead of `core/`.
 - **In `full` scope:** additionally sweep untouched and adjacent screens, QML components, models,
-  `po/` entries, and smoke screenshots for cross-cutting `V-01`–`V-08`, accessibility, glossary,
-  or ADR drift (e.g. tray visibility and GUI module layout).
+  `i18n/` / `po/` entries, and fresh smoke screenshots for cross-cutting `V-01`–`V-08`,
+  accessibility, glossary, or ADR drift (e.g. tray visibility and GUI module layout).
 
 ## Severity and triage
 

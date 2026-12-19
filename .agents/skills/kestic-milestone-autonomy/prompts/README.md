@@ -16,7 +16,7 @@ during a milestone; changes are level 3.
 Give each reviewer the prompt with `{{BASE}}`, `{{STORIES}}` and `{{SPEC_FILES}}` (the UI review also
 `{{SCREENSHOTS}}`: the list of PNG paths) filled in, and
 read access to the worktree – nothing else. No pull request body, commit messages or summaries
-of the author. The auditor takes `{{MILESTONE}}` (e.g. `Snapshots & UX polish`), `{{BRANCH}}` (e.g. `next-release`), `{{START}}` (base commit/tag the integration branch started from) and `{{GH_MILESTONE}}` (GitHub milestone title). The holistic consistency review (`review-milestone-consistency.md`) takes `{{START}}`, `{{BRANCH}}`, `{{SCOPE}}` (`standard` | `full`) and `{{LENS}}` (`spec-adr` | `contracts` | `ui` | `all`). In
+of the author. The auditor takes `{{MILESTONE}}` (e.g. `Snapshots & UX polish`), `{{BRANCH}}` (e.g. `next-release`), `{{START}}` (base commit/tag the integration branch started from) and `{{GH_MILESTONE}}` (GitHub milestone title). The holistic consistency review (`review-milestone-consistency.md`) takes `{{START}}`, `{{BRANCH}}`, `{{SCOPE}}` (`standard` | `full`) and `{{LENS}}` (`spec-adr` | `contracts` | `ui` | `all`); run it in a worktree checked out at `origin/{{BRANCH}}` (or read files via `git show origin/{{BRANCH}}:<path>`). In
 contract mode the break-it review gets `{{CONTRACT}}` (the text of the story contract comment),
 `{{STORIES}}` and `{{SPEC_FILES}}`, no `{{BASE}}`, and answers with `"head": null`.
 
