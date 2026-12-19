@@ -95,7 +95,7 @@ fn m5_01_sftp_args_with_spaces_reach_ssh_unsplit() {
             !refused.status.success(),
             "{label}: unknown server accepted"
         );
-        let log_after = try_poll_within(Duration::from_secs(2), Duration::from_millis(20), || {
+        let log_after = try_poll_within(Duration::from_secs(2), || {
             let content = fs::read_to_string(&sshd_log).expect("read sshd.log");
             let new_log = &content[log_before..];
             new_log
