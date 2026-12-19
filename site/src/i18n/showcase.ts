@@ -80,12 +80,14 @@ export function selectNewestReleaseTag(
   releases: ShowcaseTexts["status"]["releases"],
   maxTag?: string,
 ): string | null {
-  const maxParsed = maxTag === undefined ? null : parseSemverTag(maxTag);
+  if (maxTag !== undefined && parseSemverTag(maxTag) === null) {
+    return null;
+  }
   const tags = Object.keys(releases).filter((tag) => {
     if (parseSemverTag(tag) === null) {
       return false;
     }
-    if (maxTag === undefined || maxParsed === null) {
+    if (maxTag === undefined) {
       return true;
     }
     return compareSemverTagsDesc(tag, maxTag) >= 0;
@@ -101,12 +103,13 @@ function filterMilestonesForTag(
   milestones: readonly LocalizedMilestone[],
   activeTag: string | null,
 ): readonly LocalizedMilestone[] {
-  if (activeTag === null) {
-    return milestones;
-  }
+  const activeParsed = activeTag === null ? null : parseSemverTag(activeTag);
   return milestones.filter((m) => {
     if (parseSemverTag(m.id) === null) {
       return /^M[0-9]+$/.test(m.id);
+    }
+    if (activeTag === null || activeParsed === null) {
+      return false;
     }
     return compareSemverTagsDesc(m.id, activeTag) >= 0;
   });
@@ -158,15 +161,22 @@ export function resolveStatusRelease(
 
   const buildMilestoneSummary = (capTag: string | null) => {
     const filteredMilestones = filterMilestonesForTag(status.milestones, capTag);
-    const milestoneHistorySummary = formatSinglePlaceholder(
-      status.milestoneHistorySummary,
-      "ids",
-      formatMilestoneIds(filteredMilestones),
-    );
+    const milestoneHistorySummary =
+      filteredMilestones.length === 0
+        ? ""
+        : formatSinglePlaceholder(
+            status.milestoneHistorySummary,
+            "ids",
+            formatMilestoneIds(filteredMilestones),
+          );
     return { filteredMilestones, milestoneHistorySummary };
   };
 
-  if (release !== null && Object.hasOwn(status.releases, release.tag)) {
+  if (
+    release !== null &&
+    parseSemverTag(release.tag) !== null &&
+    Object.hasOwn(status.releases, release.tag)
+  ) {
     const entry = status.releases[release.tag]!;
     const { filteredMilestones, milestoneHistorySummary } = buildMilestoneSummary(release.tag);
     return {
@@ -199,7 +209,7 @@ export function resolveStatusRelease(
     };
   }
 
-  if (release !== null) {
+  if (release !== null && parseSemverTag(release.tag) !== null) {
     const { filteredMilestones, milestoneHistorySummary } = buildMilestoneSummary(release.tag);
     return {
       tag: release.tag,

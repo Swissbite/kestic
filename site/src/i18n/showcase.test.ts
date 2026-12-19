@@ -258,6 +258,7 @@ test("resolveStatusRelease falls back cleanly for null, unknown, older, and empt
   assert.equal(localFallback.summary, enStatus.releases["v0.9.1"]?.summary);
   assert.equal(localFallback.releaseHighlightsLabel, enStatus.fallback.releaseHighlights);
   assert.equal(localFallback.releaseHighlightsUrl, releasesUrl);
+  assert.equal(localFallback.plannedAfterLabel, "Planned after v0.9.1 (German)");
   assert.equal(
     localFallback.milestoneHistorySummary,
     "Milestone history (M0–M7, v0.7.1, v0.8.0, v0.9.0, v0.9.1)",
@@ -307,7 +308,19 @@ test("resolveStatusRelease falls back cleanly for null, unknown, older, and empt
   assert.equal(olderUnknown.releaseHighlightsUrl, v080Url);
   assert.ok(!olderUnknown.milestones.some((m) => m.id === "v0.9.0" || m.id === "v0.9.1" || m.id === "v0.9.2-rc.1"));
 
-  // Non-semver keys in status.releases cannot bypass maxTag.
+  // Non-semver keys in status.releases and non-semver maxTag / release.tag fail closed.
+  assert.equal(
+    selectNewestReleaseTag({ "0.9.2": { summary: "x" }, "v0.10.0-rc.1": { summary: "y" } }),
+    null,
+  );
+  assert.equal(
+    selectNewestReleaseTag({
+      "0.9.2": { summary: "x" },
+      "v0.10.0-rc.1": { summary: "y" },
+      "v0.9.0": { summary: "ok" },
+    }),
+    "v0.9.0",
+  );
   assert.equal(
     selectNewestReleaseTag(
       {
@@ -319,6 +332,50 @@ test("resolveStatusRelease falls back cleanly for null, unknown, older, and empt
     ),
     null,
   );
+  assert.equal(selectNewestReleaseTag(enStatus.releases, "v0.8.0-rc.1"), null);
+  assert.equal(selectNewestReleaseTag(enStatus.releases, ""), null);
+
+  const nonSemverRelease = resolveStatusRelease(
+    { ...enStatus, releases: { "v0.10.0-rc.1": { summary: "RC" } } },
+    { tag: "v0.10.0-rc.1", url: "https://example.com/rc" },
+    releasesUrl,
+  );
+  assert.equal(nonSemverRelease.tag, null);
+  assert.equal(nonSemverRelease.summary, enStatus.fallback.summary);
+  assert.equal(nonSemverRelease.releaseHighlightsUrl, releasesUrl);
+
+  // Empty releases map falls back cleanly and filters out unreleased semver/non-semver milestones.
+  const emptyWithUnreleased = resolveStatusRelease(
+    {
+      ...enStatus,
+      releases: {},
+      milestones: [
+        ...enStatus.milestones,
+        { id: "v0.9.2", name: "Next", scope: "Patch", state: "done" },
+        { id: "v0.9.2-rc.1", name: "RC", scope: "Pre", state: "done" },
+      ],
+    },
+    null,
+    releasesUrl,
+  );
+  assert.ok(!emptyWithUnreleased.milestones.some((m) => m.id === "v0.9.2" || m.id === "v0.9.2-rc.1"));
+
+  // Empty or all-filtered-out milestones yield empty list and empty summary string.
+  const emptyMilestones = resolveStatusRelease(
+    { ...enStatus, milestones: [] },
+    { tag: "v0.9.1", url: "https://github.com/Swissbite/kestic/releases/tag/v0.9.1" },
+    releasesUrl,
+  );
+  assert.deepEqual(emptyMilestones.milestones, []);
+  assert.equal(emptyMilestones.milestoneHistorySummary, "");
+
+  const filteredEmptyMilestones = resolveStatusRelease(
+    { ...enStatus, milestones: [{ id: "v0.9.1", name: "X", scope: "Y", state: "done" }] },
+    { tag: "v0.8.0", url: v080Url },
+    releasesUrl,
+  );
+  assert.deepEqual(filteredEmptyMilestones.milestones, []);
+  assert.equal(filteredEmptyMilestones.milestoneHistorySummary, "");
 
   // Semver ordering picks newest regardless of object key order.
   assert.equal(
