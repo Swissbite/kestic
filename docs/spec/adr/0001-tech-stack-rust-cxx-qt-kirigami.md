@@ -20,9 +20,9 @@ Kestic ist eine native KDE-Plasma-Desktop-App und wird agentisch umgesetzt. Kand
 
 Rust + CXX-Qt (0.10) + Kirigami (QML). Workspace `core` (reines Rust) / `daemon` / `gui`. Im MVP ein Binary `kestic` mit Unterbefehlen, der Daemon lädt Qt; Trennung in `kestic-daemon` ohne Qt später (E17, FR-52, P3). Details: [architecture.md](../architecture.md), Abschnitt «Tech-Stack».
 
-### Festgelegte Versionen (M0 Spike)
+### Historische Versionen (M0 Spike, abgelöst)
 
-Die Tabelle zeigt den Stand am Ende von M0. Seit 2026-11-21 sind die Versionen nicht mehr gesperrt (ausser typescript `<7`); Renovate hebt sie an und mergt unkritische Updates nach grünen Pflicht-Checks selbst (Zeile «Renovate: Automerge»), und `just verify` prüft jede Kombination ([decisions.md](../decisions.md)). Die CXX-Qt-Crates und `cxx-kde-frameworks` wechseln dabei gemeinsam, weil `cxx-kde-frameworks` eine bestimmte CXX-Qt-Version voraussetzt.
+Die folgende Tabelle dokumentiert den historischen Stand am Ende von M0. Seit 2026-11-21 sind die Versions-Pins aufgehoben (einzige Sperre: `typescript <7`); die aktuellen Versionen stehen in `Cargo.toml`, `rust-toolchain.toml` und `scripts/bootstrap.sh`. Renovate hebt sie an und mergt unkritische Updates nach grünen Pflicht-Checks selbst ([decisions.md](../decisions.md), Zeile «Renovate: Automerge»); `just verify` prüft jede Kombination. Die CXX-Qt-Crates und `cxx-kde-frameworks` wechseln dabei gemeinsam, weil `cxx-kde-frameworks` eine bestimmte CXX-Qt-Version voraussetzt.
 
 | Komponente / Werkzeug | Version (Stand M0) | Quelle |
 | --- | --- | --- |

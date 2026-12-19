@@ -42,7 +42,7 @@ Verbindliche Begriffe für UI, Spec und Code. Nicht verwenden: «Profil», «Job
 | Metadaten-Snapshot | Metadata snapshot | `meta_snapshot`, `MetaDocument`, `RunKind::Meta` | Snapshot mit Tag `kestic-meta:<backup-id>` (E10, FR-49) |
 | Übernehmen | Take over | `adopt`, `AdoptionCandidate`, `Backup::adopted_from` | `tag --remove … --add …` (bekanntes Backup eines anderen Rechners übernehmen, FR-49) |
 | überfällig | overdue | `is_overdue` | – (zwei Termine des Zeitplans ohne erfolgreichen Lauf verpasst; Anzahl einstellbar) |
-| verwaist | orphaned | – | Snapshots mit Tag `kestic:<id>`, deren Backup-ID weder in der Config noch in einem Metadaten-Snapshot des Ziels vorkommt (eine Definition für FR-49, M4, M6) |
+| verwaist | orphaned | – | Snapshots mit Tag `kestic:<id>`, deren Backup-ID weder in der Config noch in einem Metadaten-Snapshot des Ziels vorkommt (FR-49) |
 | Lauf-Arten | Run kinds | `RunKind` (einziger Bezeichner im Code; UI-Wörter: Backup, Wartung, Wiederherstellen, Metadaten) | `Backup` (backup → forget), `Maintenance` (offene forget → prune → check), `Restore`, `Meta` (Metadaten-Snapshot); Regeln [domain-model.md](domain-model.md) (P38) |
 | Wartungslauf | Maintenance run | `Run` (Art `Maintenance`) | Lauf auf einem Ziel: offene `forget` → `prune` → `check` |
 | restic-Quelle | restic source | `ResticProvider` | – (Automatisch / System / Von Kestic verwaltet / Eigener Pfad; «Automatisch» = System-restic ab 0.18.0, sonst das von Kestic verwaltete) |
