@@ -80,9 +80,16 @@ export function selectNewestReleaseTag(
   releases: ShowcaseTexts["status"]["releases"],
   maxTag?: string,
 ): string | null {
-  const tags = Object.keys(releases).filter(
-    (tag) => maxTag === undefined || compareSemverTagsDesc(tag, maxTag) >= 0,
-  );
+  const maxParsed = maxTag === undefined ? null : parseSemverTag(maxTag);
+  const tags = Object.keys(releases).filter((tag) => {
+    if (parseSemverTag(tag) === null) {
+      return false;
+    }
+    if (maxTag === undefined || maxParsed === null) {
+      return true;
+    }
+    return compareSemverTagsDesc(tag, maxTag) >= 0;
+  });
   if (tags.length === 0) {
     return null;
   }
@@ -99,7 +106,7 @@ function filterMilestonesForTag(
   }
   return milestones.filter((m) => {
     if (parseSemverTag(m.id) === null) {
-      return true;
+      return /^M[0-9]+$/.test(m.id);
     }
     return compareSemverTagsDesc(m.id, activeTag) >= 0;
   });
@@ -148,16 +155,20 @@ export function resolveStatusRelease(
 
   const newestForRelease =
     release !== null ? selectNewestReleaseTag(status.releases, release.tag) : selectNewestReleaseTag(status.releases);
-  const milestoneCapTag = release !== null ? release.tag : newestForRelease;
-  const filteredMilestones = filterMilestonesForTag(status.milestones, milestoneCapTag);
-  const milestoneHistorySummary = formatSinglePlaceholder(
-    status.milestoneHistorySummary,
-    "ids",
-    formatMilestoneIds(filteredMilestones),
-  );
+
+  const buildMilestoneSummary = (capTag: string | null) => {
+    const filteredMilestones = filterMilestonesForTag(status.milestones, capTag);
+    const milestoneHistorySummary = formatSinglePlaceholder(
+      status.milestoneHistorySummary,
+      "ids",
+      formatMilestoneIds(filteredMilestones),
+    );
+    return { filteredMilestones, milestoneHistorySummary };
+  };
 
   if (release !== null && Object.hasOwn(status.releases, release.tag)) {
     const entry = status.releases[release.tag]!;
+    const { filteredMilestones, milestoneHistorySummary } = buildMilestoneSummary(release.tag);
     return {
       tag: release.tag,
       title: formatSinglePlaceholder(status.title, "tag", release.tag),
@@ -172,19 +183,24 @@ export function resolveStatusRelease(
 
   if (newestForRelease !== null) {
     const entry = status.releases[newestForRelease]!;
+    const { filteredMilestones, milestoneHistorySummary } = buildMilestoneSummary(newestForRelease);
     return {
       tag: newestForRelease,
       title: formatSinglePlaceholder(status.title, "tag", newestForRelease),
       summary: entry.summary,
       releaseHighlightsLabel: status.fallback.releaseHighlights,
       releaseHighlightsUrl: releasesUrl,
-      plannedAfterLabel: formatSinglePlaceholder(status.plannedAfter, "tag", newestForRelease),
+      plannedAfterLabel:
+        release !== null
+          ? status.fallback.plannedAfter
+          : formatSinglePlaceholder(status.plannedAfter, "tag", newestForRelease),
       milestoneHistorySummary,
       milestones: filteredMilestones,
     };
   }
 
   if (release !== null) {
+    const { filteredMilestones, milestoneHistorySummary } = buildMilestoneSummary(release.tag);
     return {
       tag: release.tag,
       title: formatSinglePlaceholder(status.title, "tag", release.tag),
@@ -197,6 +213,7 @@ export function resolveStatusRelease(
     };
   }
 
+  const { filteredMilestones, milestoneHistorySummary } = buildMilestoneSummary(null);
   return {
     tag: null,
     title: status.fallback.title,
