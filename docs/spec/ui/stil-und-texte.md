@@ -45,8 +45,8 @@ Binding token and prohibition rules for QML are in [verfassung.md](verfassung.md
 - Buttons: imperative with verb ("Back Up Now", "Create Kit"), no "OK/Yes/No" for decisions; dialog titles with verb or as a question ("Release Lock?").
 - "…" only when further input is needed before taking effect; button with popup menu with "▾".
 - Units spelled out ("4 minutes 12 seconds"); abbreviations only when space is tight (lists, tray). Numbers/sizes via locale. Plurals via `i18ncp`. Plan for 50% text expansion.
-- In simple mode, no restic words: "Clean up" instead of `prune`, "Verify" instead of `check`, "Exception" instead of negation, "Lock" instead of lock; restic terms in parentheses only in expert mode. "Snapshot" stays (glossary).
-- **Source language of strings (msgid) is English**; German comes from `po/de/kestic.po` in Standard German (with Eszett `ß`, German quotation marks `„…“`, and `%1 %`, U11). The variants `de_CH` and `de_LI` are generated at build time via `msgfilter` (`ss` instead of Eszett, `«…»`, and `%1%`).
+- In simple mode, no restic words: "Clean up" instead of `prune`, "Verify" instead of `check`, "Exception" instead of negation, "Lock" instead of `restic lock`; restic terms in parentheses only in expert mode. "Snapshot" stays (glossary).
+- **Source language of strings (msgid) is English**; German comes from `po/de/kestic.po` in Standard German (with Eszett, German quotation marks `„…“`, and `%1 %`, U11). The variants `de_CH` and `de_LI` are generated at build time via `msgfilter` (`ss` instead of Eszett, `«…»`, and `%1%`).
 - Glossary fidelity: "Progress view" (not "Job"), "Add to Exclude Rules" (not "Ignore"), "Create Kit" (not "generate"), "Back Up Now" (not "Start backup"), "Password store" (KWallet or Secret Service), "System Tray" (Plasma term for the status icon area, not for a settings section), "Run" (not "Task"). **Settings:** Per KDE standard action, the menu item is called "Configure Kestic…" (DE «Kestic einrichten…»), and the window carries the same title; in the prose of this spec it is called "Settings".
 
 ### 12.2 Key Texts (msgid EN / DE)

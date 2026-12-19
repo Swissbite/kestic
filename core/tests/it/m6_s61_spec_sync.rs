@@ -100,8 +100,10 @@ fn ac_m6_61_3_expert_mode_rule_in_ui_index_and_non_hidden_checks() {
         "(a) ui/index.md K2 row must name Snapshot ID, Repository ID, and Show Command in the expert-mode rule"
     );
     assert!(
-        k2.contains("without expert mode"),
-        "(b) ui/index.md K2 row must state those values and ways out are reachable without expert mode"
+        k2.contains("always reachable")
+            && k2.contains("way out of an error")
+            && k2.contains("without expert mode"),
+        "(b) ui/index.md K2 row must state those values and ways out are always reachable without expert mode"
     );
 
     let dest_detail = read("gui/src/destination/DestinationDetailPage.qml");
