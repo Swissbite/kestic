@@ -708,10 +708,11 @@ fn ac_m5_06_8_install_waits_for_maintenance_restore_and_metadata() {
                 .clone();
 
             // 1. Scheduled maintenance (`prune`) holds the binary lease.
+            let prune_before = rig.wrapper.of('S', "prune").len();
             rig.wrapper.hold("prune");
             rig.clock.set(datetime!(2026-12-01 13:05:00 UTC));
             rig.wrapper
-                .wait_for('S', "prune", 1, Duration::from_secs(20));
+                .wait_for('S', "prune", prune_before + 1, Duration::from_secs(20));
             let id = client.start_restic_install().expect("install during maint");
             wait_install(client, &id, INSTALL_TIMEOUT, "waiting_for_runs", |st| {
                 st.phase == ResticInstallPhase::WaitingForRuns
@@ -732,6 +733,7 @@ fn ac_m5_06_8_install_waits_for_maintenance_restore_and_metadata() {
             let old_inode = reset_to_wrapper();
             let restore_dir = root.join("restore-target");
             fs::create_dir_all(&restore_dir).expect("mkdir restore target");
+            let restore_before = rig.wrapper.of('S', "restore").len();
             rig.wrapper.hold("restore");
             client
                 .start_restore(&RestoreRequest {
@@ -746,7 +748,7 @@ fn ac_m5_06_8_install_waits_for_maintenance_restore_and_metadata() {
                 })
                 .expect("StartRestore");
             rig.wrapper
-                .wait_for('S', "restore", 1, Duration::from_secs(20));
+                .wait_for('S', "restore", restore_before + 1, Duration::from_secs(20));
             let id = client
                 .start_restic_install()
                 .expect("install during restore");
@@ -767,6 +769,7 @@ fn ac_m5_06_8_install_waits_for_maintenance_restore_and_metadata() {
 
             // 3. Metadata (snapshot listing) holds the binary lease.
             let old_inode = reset_to_wrapper();
+            let snapshots_before = rig.wrapper.of('S', "snapshots").len();
             rig.wrapper.hold("snapshots");
             let bus = variant.bus_name("S06B8O");
             let dest_id = fx.dest.id.as_str().to_string();
@@ -776,8 +779,12 @@ fn ac_m5_06_8_install_waits_for_maintenance_restore_and_metadata() {
                     .list_destination_snapshots(&dest_id)
                     .expect("ListDestinationSnapshots")
             });
-            rig.wrapper
-                .wait_for('S', "snapshots", 1, Duration::from_secs(20));
+            rig.wrapper.wait_for(
+                'S',
+                "snapshots",
+                snapshots_before + 1,
+                Duration::from_secs(20),
+            );
             let id = client
                 .start_restic_install()
                 .expect("install during metadata");

@@ -16,7 +16,7 @@ use kestic_core::restic::install::{app_managed_binary, kestic_data_dir};
 use kestic_core::restic::release::{TrustAnchor, set_test_anchor};
 use kestic_core::secrets::{SecretError, SecretKind, SecretStore, SecretValue};
 use kestic_daemon::dbus_api::{KesticClient, ResticBinaryDto, ResticStatusDto};
-use kestic_i18n::codes::{ResticSourceCode, ResticStatusCode, ServiceErrorCode};
+use kestic_i18n::codes::{BlockingKind, ResticSourceCode, ResticStatusCode, ServiceErrorCode};
 use kestic_test_support::release_mock::{
     ReleaseFiles, ReleaseMock, Route, TestSigningKey, asset_path,
 };
@@ -384,12 +384,21 @@ fn ac_m5_07_6_start_backup_with_too_old_explicit_system_restic_fails() {
             let st = restic_status(client);
             assert!(!st.valid, "0.16.4 must be unusable: {st:?}");
             assert_eq!(st.error_kind, Some(ResticStatusCode::TooOld));
+            assert_eq!(st.found_version.as_deref(), Some("0.16.4"));
+            assert_eq!(
+                st.error_message().map(|m| m.english()).as_deref(),
+                Some("restic 0.16.4 is too old; Kestic needs at least 0.18.0")
+            );
 
             let err = client
                 .start_backup(&fx.backup_id_str)
                 .expect_err("StartBackup with too-old explicit system restic");
             assert_dbus_error_name(&err, "net.daester.Kestic.Error.ResticUnavailable");
             let state = client.get_state().expect("GetState");
+            assert_eq!(
+                state.blocking.as_ref().map(|b| b.kind),
+                Some(BlockingKind::ResticUnavailable)
+            );
             let summary = common::m3::backup_summary(&state, &fx.backup.id);
             assert_eq!(summary.active_run, None, "no run started");
             assert_eq!(state.recent_runs.len(), runs_before, "no run recorded");

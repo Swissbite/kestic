@@ -555,6 +555,7 @@ fn ac_m5_01_5_stopped_sshd_blocks_manual_run_within_15_seconds() {
                 };
                 let cat_before = rig.wrapper.of('S', "cat").len();
                 let cat_end_before = rig.wrapper.of('E', "cat").len();
+                let cat_term_before = rig.wrapper.of('T', "cat").len();
 
                 let started = Instant::now();
                 let err = match client.start_backup(backup_id.as_str()) {
@@ -568,7 +569,7 @@ fn ac_m5_01_5_stopped_sshd_blocks_manual_run_within_15_seconds() {
                     ),
                 };
                 assert_dbus_error_name(&err, "net.daester.Kestic.Error.ManualRunBlocked");
-                // (a) the pre-check started and was killed by Kestic's 15 s timeout (never exited 0)
+                // (a) the pre-check started and was terminated by Kestic's timeout without exiting 0
                 let cats = rig.wrapper.of('E', "cat");
                 assert!(
                     rig.wrapper.of('S', "cat").len() > cat_before,
@@ -576,10 +577,17 @@ fn ac_m5_01_5_stopped_sshd_blocks_manual_run_within_15_seconds() {
                     rig.wrapper.entries()
                 );
                 assert!(
-                    cats.len() == cat_end_before
-                        || cats.last().is_some_and(|e| e.detail.trim() != "0"),
-                    "(a) the pre-check passed: {cats:?}"
+                    rig.wrapper.of('T', "cat").len() > cat_term_before,
+                    "(a) pre-check was not terminated on timeout: {:?}",
+                    rig.wrapper.entries()
                 );
+                for entry in &cats[cat_end_before..] {
+                    assert_ne!(
+                        entry.detail.trim(),
+                        "0",
+                        "(a) the pre-check passed: {cats:?}"
+                    );
+                }
                 let precheck = rig.wrapper.of('S', "cat");
                 assert!(
                     precheck
@@ -604,8 +612,8 @@ fn ac_m5_01_5_stopped_sshd_blocks_manual_run_within_15_seconds() {
                     "(c) silent TCP server never received a connection"
                 );
                 assert!(
-                    elapsed >= Duration::from_secs(14) && elapsed <= Duration::from_secs(18),
-                    "(c) expected ~15 s pre-check timeout, got {elapsed:?}"
+                    elapsed <= Duration::from_secs(15),
+                    "(c) blocked after {elapsed:?} (> 15s)"
                 );
                 assert!(
                     sigs.iter().any(|s| matches!(

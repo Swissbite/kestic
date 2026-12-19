@@ -874,12 +874,10 @@ fn ac_m5_01_6_sftp_path_change_is_checked_before_saving() {
                     Some(ConnectionTestCode::RepositoryMissing),
                     "(c) reason: {tested:?}"
                 );
-                assert!(
-                    client
-                        .update_destination_now(&empty, "connect", "", &none(), true)
-                        .is_err(),
-                    "(c) UpdateDestination fails"
-                );
+                let err = client
+                    .update_destination_now(&empty, "connect", "", &none(), true)
+                    .expect_err("(c) UpdateDestination fails");
+                assert_dbus_error_name(&err, "net.daester.Kestic.Error.RepositoryMissing");
                 assert_eq!(config_bytes(&rig.daemon), before, "(c) config unchanged");
 
                 // (c) another repository at the new path.
@@ -898,12 +896,10 @@ fn ac_m5_01_6_sftp_path_change_is_checked_before_saving() {
                     Some(ConnectionTestCode::WrongPassword),
                     "(c) reason: {tested:?}"
                 );
-                assert!(
-                    client
-                        .update_destination_now(&other, "connect", "", &none(), true)
-                        .is_err(),
-                    "(c) UpdateDestination fails"
-                );
+                let err = client
+                    .update_destination_now(&other, "connect", "", &none(), true)
+                    .expect_err("(c) UpdateDestination fails");
+                assert_dbus_error_name(&err, "net.daester.Kestic.Error.WrongPassword");
                 assert_eq!(config_bytes(&rig.daemon), before, "(c) config unchanged");
 
                 // (a), (c) a repository of its own `init` that the saved password opens: the ID
