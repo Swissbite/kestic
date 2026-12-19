@@ -83,8 +83,8 @@ Vertiefende Hinweise zur Repository-Wartung bietet die [offizielle restic-Anleit
 
 ## Verlauf, Protokolle und Befehle lesen
 
-Öffnen Sie **Verlauf**, um jeden Backup-, Wartungs- und Wiederherstellungslauf zu prüfen:
+Öffnen Sie **Verlauf**, um jeden Backup-, Wartungs- und Wiederherstellungslauf zu prüfen (filterbar nach Backup, **Probleme**, **Wartung** oder Suchtext; mit `Ctrl+R` oder `F5` aktualisieren Sie überall in Kestic die aktive Ansicht):
 
 - **Ergebnis:** Zeigt, ob der Lauf erfolgreich war, wie lange er gedauert hat und wie viele Dateien und Daten verarbeitet wurden (bzw. wie viele Snapshots entfernt und wie viel Platz bei der Wartung frei wurde), plus Abhilfeaktionen und **Hilfe**-Links im Fehlerfall.
-- **Protokoll:** Zeigt leicht lesbare Einträge mit Filtern (**Alle**, **Nur Warnungen**, **Nur Fehler**), Suche (`Ctrl+F`) und **Protokoll kopieren**.
+- **Protokoll:** Zeigt leicht lesbare Einträge mit Filtern (**Alle**, **Nur Warnungen**, **Nur Fehler**), Suche (`Ctrl+F`), automatischem Mitlaufen bei aktiven Läufen (pausiert beim Hochscrollen) und **Protokoll kopieren**.
 - **Befehle:** Zeigt die genauen `restic`-Befehle und Namen von Umgebungsvariablen (niemals Geheimwerte) dieses Laufs. Sie können Befehle auch schon vor der Ausführung über **Befehl anzeigen** in Aktionsdialogen und `⋮`-Menüs überall in Kestic einsehen.
