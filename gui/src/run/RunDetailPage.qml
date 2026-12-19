@@ -691,7 +691,7 @@ Kirigami.ScrollablePage {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
                     Layout.topMargin: Kirigami.Units.largeSpacing
-                    visible: page.showLoadingIndicator && runLogsListView.count === 0
+                    visible: page.showLoadingIndicator && !page.hasLoadedDetailOnce && runLogsListView.count === 0
                     text: Texts.label("loading")
                 }
 

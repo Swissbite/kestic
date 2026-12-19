@@ -142,6 +142,8 @@ fn m7_700_history_maintenance_filter() {
 struct ActiveRunMockServer {
     state_json: String,
     active_run: Run,
+    finished_run: Run,
+    finish_marker: std::path::PathBuf,
     dest_name: String,
     backup_name: String,
     detail_calls: Arc<AtomicUsize>,
@@ -171,8 +173,13 @@ impl ActiveRunMockServer {
             })
             .collect();
 
+        let run = if self.finish_marker.exists() {
+            self.finished_run.clone()
+        } else {
+            self.active_run.clone()
+        };
         let dto = RunDetailDto {
-            run: self.active_run.clone(),
+            run,
             backup_name: Some(self.backup_name.clone()),
             destination_name: self.dest_name.clone(),
             log_lines,
@@ -215,6 +222,10 @@ fn m7_700_active_run_log_autofollow() {
                     backup_id: backup.id.clone()
                 }
             );
+            let mut finished_run = active_run.clone();
+            clock.advance(Duration::from_secs(60));
+            finished_run.finish_ok(&clock, Some(0)).expect("finish ok");
+            let finish_marker = root.join("finish-run.marker");
 
             let state: DaemonStateDto = serde_json::from_value(serde_json::json!({
                 "daemon_version": "0.9.0",
@@ -271,6 +282,8 @@ fn m7_700_active_run_log_autofollow() {
             let server = ActiveRunMockServer {
                 state_json: serde_json::to_string(&state).expect("serialize state"),
                 active_run,
+                finished_run,
+                finish_marker: finish_marker.clone(),
                 dest_name: dest.name,
                 backup_name: backup.name,
                 detail_calls: Arc::new(AtomicUsize::new(0)),
@@ -288,12 +301,20 @@ fn m7_700_active_run_log_autofollow() {
             let dbus_addr = std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated bus");
             let scene = "m7-700-active-log-autofollow";
             let shot_path = format!("target/smoke-artifacts/{scene}-wide-en.png");
+            let finish_marker_str = finish_marker.to_string_lossy().into_owned();
             SmokeContext {
                 kestic_bin: &find_kestic_binary(),
                 iso: &IsolatedEnv::adopt(root),
                 dbus_addr: &dbus_addr,
             }
-            .run(scene, "wide", "en", &shot_path, &[]);
+            .run_with_env(
+                scene,
+                "wide",
+                "en",
+                &shot_path,
+                &[],
+                &[("KESTIC_SMOKE_FINISH_RUN", finish_marker_str.as_str())],
+            );
             assert_smoke_png(&shot_path, (1180, 740));
         },
     );

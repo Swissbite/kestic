@@ -9,6 +9,7 @@
 
 #include <QAbstractItemModel>
 #include <QCoreApplication>
+#include <QFile>
 #include <QMetaObject>
 #include <QQuickItem>
 #include <QQuickWindow>
@@ -218,6 +219,31 @@ int active_log_autofollow_checks(
     if (!out_path.isEmpty()) {
         CHECK_RC(shot(w, out_path, 70049));
     }
+
+    // Verify timer stops when window is hidden, page is hidden, or run finishes.
+    w->setVisible(false);
+    CHECK(70050, wait_until([&] { return !timer->property("running").toBool(); }, 1000),
+          "AC-M7-700-2(a): timer must stop when rootWindow is hidden");
+    w->setVisible(true);
+    CHECK(70051, wait_until([&] { return timer->property("running").toBool(); }, 1000),
+          "AC-M7-700-2(a): timer must resume when rootWindow is visible again");
+
+    rd->setProperty("visible", false);
+    CHECK(70052, wait_until([&] { return !timer->property("running").toBool(); }, 1000),
+          "AC-M7-700-2(a): timer must stop when page is hidden");
+    rd->setProperty("visible", true);
+    CHECK(70053, wait_until([&] { return timer->property("running").toBool(); }, 1000),
+          "AC-M7-700-2(a): timer must resume when page is visible again");
+
+    const QString finish_marker = qEnvironmentVariable("KESTIC_SMOKE_FINISH_RUN");
+    CHECK(70054, !finish_marker.isEmpty(), "KESTIC_SMOKE_FINISH_RUN not set");
+    {
+        QFile marker(finish_marker);
+        CHECK(70055, marker.open(QIODevice::WriteOnly), "failed to write finish marker");
+    }
+    CHECK(70056, wait_until([&] {
+        return !rd->property("isRunActive").toBool() && !timer->property("running").toBool();
+    }, 3000), "AC-M7-700-2(a): timer must stop when run finishes");
 
     return 0;
 }
