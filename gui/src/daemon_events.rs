@@ -10,7 +10,7 @@ use crate::daemon_client::{
     drop_gui_connection, ensure_daemon_and_refresh, gui_connection, refresh_state_now,
 };
 use crate::i18n::daemon_unavailable_text;
-use crate::state_cache::{DetailRequest, shared_state};
+use crate::state_cache::{DetailRequest, WindowRequest, shared_state};
 use cxx_qt::CxxQtThread;
 use kestic_core::sync::LockUnpoisoned;
 use kestic_daemon::dbus_api::{ActiveRunProgressDto, KESTIC_INTERFACE_V1, KesticClient};
@@ -266,7 +266,7 @@ fn note_signal(msg: zbus::Message) {
     use kestic_daemon::dbus_api::proxy::{
         ManualRunBlocked, QuitConfirmationRequested, RunProgress, RunUpdated, ShowAboutRequested,
         ShowBackupRequested, ShowRestoreRequested, ShowRunRequested, ShowWindowRequested,
-        StatusChanged,
+        StatusChanged, ToggleWindowRequested,
     };
     if StatusChanged::from_message(msg.clone()).is_some()
         || RunUpdated::from_message(msg.clone()).is_some()
@@ -292,7 +292,15 @@ fn note_signal(msg: zbus::Message) {
             request_refresh();
         }
     } else if ShowWindowRequested::from_message(msg.clone()).is_some() {
-        shared_state().lock_unpoisoned().pending_show_window = true;
+        shared_state()
+            .lock_unpoisoned()
+            .pending_window_requests
+            .push(WindowRequest::Show);
+    } else if ToggleWindowRequested::from_message(msg.clone()).is_some() {
+        shared_state()
+            .lock_unpoisoned()
+            .pending_window_requests
+            .push(WindowRequest::Toggle);
     } else if ShowAboutRequested::from_message(msg.clone()).is_some() {
         shared_state().lock_unpoisoned().pending_show_about = true;
     } else if ShowRestoreRequested::from_message(msg.clone()).is_some() {

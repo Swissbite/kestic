@@ -332,6 +332,10 @@ msgstr ""
 msgid "the size limit"
 msgstr ""
 
+#: gui/src/backend/restore.rs
+msgid "Plug in drive ‘%1’ to see the snapshots"
+msgstr ""
+
 #: gui/src/backend/schedules.rs
 msgid "Enter a valid start date in YYYY-MM-DD format."
 msgstr ""
@@ -4885,6 +4889,10 @@ msgstr ""
 
 #: gui/src/ui_texts.rs
 msgid "An SSH key on the server."
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "As of: %1"
 msgstr ""
 
 #: gui/src/ui_texts.rs

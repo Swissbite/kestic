@@ -296,7 +296,8 @@ Kirigami.ScrollablePage {
             icon.name: "vcs-diff-symbolic"
             text: i18n("Compare…")
             visible: page.isActiveColumn
-            enabled: !page.compareMode && !page.deleteMode && restoreSnapshotsListView.count >= 2
+            enabled: !page.compareMode && !page.deleteMode && !restoreSnapshotsListView.stale
+                && restoreSnapshotsListView.count >= 2
             onTriggered: page.startCompare()
         },
         Kirigami.Action {
@@ -305,6 +306,7 @@ Kirigami.ScrollablePage {
             text: i18n("Delete…")
             visible: page.isActiveColumn && page.group === ""
             enabled: page.group === "" && !page.compareMode && !page.deleteMode
+                && !restoreSnapshotsListView.stale
                 && restoreSnapshotsListView.count >= 1
                 && page.backupModelRevision >= 0
                 && page.backupData !== null
@@ -479,6 +481,7 @@ Kirigami.ScrollablePage {
             objectName: "restoreSnapshotsError"
             Layout.fillWidth: true
             type: Kirigami.MessageType.Error
+            icon.name: page.group === "" ? appBackend.restore_snapshots_error_icon : ""
             visible: !page.loading && page.errorText !== ""
             plainText: page.errorText
             actions: [
@@ -520,12 +523,27 @@ Kirigami.ScrollablePage {
             onTriggered: appBackend.startBackup(page.backupId)
         }
 
+        Controls.Label {
+            objectName: "restoreSnapshotsStaleMarker"
+            Layout.fillWidth: true
+            visible: !page.loading && page.group === "" && appBackend.restore_snapshots_stale
+                && appBackend.restore_snapshots_stale_marker !== ""
+                && restoreSnapshotsListView.count > 0
+            text: appBackend.restore_snapshots_stale_marker
+            textFormat: Text.PlainText
+            opacity: 0.75
+            wrapMode: Text.Wrap
+        }
+
         KeyboardList {
             id: restoreSnapshotsListView
             objectName: "restoreSnapshotsListView"
             Layout.fillWidth: true
             Layout.preferredHeight: contentHeight
+            readonly property bool stale: page.group === "" && appBackend.restore_snapshots_stale
             visible: !page.loading && count > 0
+            enabled: !stale
+            opacity: stale ? 0.55 : 1.0
             interactive: false
             keyNavigationEnabled: true
             model: restoreSnapshotsModel

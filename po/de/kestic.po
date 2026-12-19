@@ -6918,6 +6918,14 @@ msgstr "Fenster zum ersten Mal geschlossen"
 msgid "Kestic keeps backing up in the background after the window closes"
 msgstr "Kestic sichert nach dem Schließen des Fensters im Hintergrund weiter"
 
+#: gui/src/backend/restore.rs
+msgid "Plug in drive ‘%1’ to see the snapshots"
+msgstr "Laufwerk „%1“ einstecken, um die Snapshots zu sehen"
+
+#: gui/src/ui_texts.rs
+msgid "As of: %1"
+msgstr "Stand: %1"
+
 #: gui/src/window/MainHeaderArea.qml
 msgid "Restoring…"
 msgstr "Wird wiederhergestellt…"

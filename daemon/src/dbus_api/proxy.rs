@@ -199,6 +199,8 @@ pub trait Kestic1 {
     #[zbus(signal)]
     fn show_window_requested(&self) -> zbus::Result<()>;
     #[zbus(signal)]
+    fn toggle_window_requested(&self) -> zbus::Result<()>;
+    #[zbus(signal)]
     fn show_about_requested(&self) -> zbus::Result<()>;
     #[zbus(signal)]
     fn show_restore_requested(&self) -> zbus::Result<()>;

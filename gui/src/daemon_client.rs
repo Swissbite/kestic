@@ -203,6 +203,7 @@ pub(crate) fn refresh_state_now() {
                     state.overall.active_run_progress.as_ref(),
                 );
                 guard.state = Some(state);
+                guard.last_state_at = Some(crate::time_texts::current_now());
                 let snoozes_changed = prune_cached_kit_hint_snoozes(&mut guard);
                 guard.first_fetch_pending = false;
                 guard.state_fetched = true;

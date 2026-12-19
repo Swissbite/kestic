@@ -389,10 +389,32 @@ impl RestoreSnapshotsModelRust {
                 })
                 .unwrap_or_default()
         };
+        let loaded_backup_id = {
+            let cache = restore_cache().lock_unpoisoned();
+            cache
+                .backup_snapshots
+                .as_ref()
+                .map_or_default(|(id, _)| id.clone())
+        };
+        let dest_id = current_dest_id(&loaded_backup_id);
         // Copied out, so the restore cache is never held while the shared state is locked.
-        let loaded = match &restore_cache().lock_unpoisoned().backup_snapshots {
-            Some((backup_id, Ok(dto))) => Some((backup_id.clone(), dto.clone())),
-            _ => None,
+        let loaded = {
+            let cache = restore_cache().lock_unpoisoned();
+            match &cache.backup_snapshots {
+                Some((backup_id, Ok(dto))) => {
+                    if dto.current_error_kind
+                        == Some(kestic_i18n::codes::ErrorKind::DestinationUnreachable)
+                        && let Some((cached_dto, _)) = cache
+                            .last_known_backup_snapshots
+                            .get(&(backup_id.clone(), dest_id))
+                    {
+                        Some((backup_id.clone(), cached_dto.clone()))
+                    } else {
+                        Some((backup_id.clone(), dto.clone()))
+                    }
+                }
+                _ => None,
+            }
         };
         let Some((backup_id, dto)) = loaded else {
             return Vec::new();
