@@ -167,6 +167,19 @@ impl Fixture {
         );
     }
 
+    fn wait_idle_before_rewrite(&self) {
+        wait_for_state(
+            &self.rig.daemon.client,
+            Duration::from_secs(60),
+            "daemon idle before outside rewrite",
+            |s| {
+                !dest_summary(s, &self.dest.id).maintenance_running
+                    && backup_summary(s, &self.home.id).active_run.is_none()
+                    && !backup_summary(s, &self.home.id).meta_pending
+            },
+        );
+    }
+
     /// `restic rewrite --forget --exclude <pattern>` from outside Kestic: replaces each snapshot
     /// with a new one that names the replaced one as `original`.
     fn rewrite_outside(&self, exclude: &str) {
@@ -604,16 +617,7 @@ fn issue_404_outside_rewrite_keeps_assignment_and_meta_snapshot() {
                         .expect("metadata snapshot before rewrite")
                         .to_string();
 
-                    wait_for_state(
-                        &fx.rig.daemon.client,
-                        Duration::from_secs(60),
-                        "daemon idle before outside rewrite",
-                        |s| {
-                            !dest_summary(s, &fx.dest.id).maintenance_running
-                                && backup_summary(s, &fx.home.id).active_run.is_none()
-                                && !backup_summary(s, &fx.home.id).meta_pending
-                        },
-                    );
+                    fx.wait_idle_before_rewrite();
                     fx.rewrite_outside("extra.txt");
 
                     let after = fx.snapshots_json();

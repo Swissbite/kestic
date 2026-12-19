@@ -29,8 +29,13 @@ use kestic_test_support::sftp_server::SftpServerGuard;
 use kestic_test_support::tools::write_executable;
 use kestic_test_support::wait::wait_for_value;
 use std::fs;
+use std::io::ErrorKind as IoErrorKind;
+use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::thread;
 use std::time::{Duration, Instant};
 
 /// Daemon behind a restic wrapper that logs every call, with restic's `ssh` replaced by a
@@ -524,25 +529,24 @@ fn ac_m5_01_5_stopped_sshd_blocks_manual_run_within_15_seconds() {
                     KesticSignalCollector::start(&rig.bus, KESTIC_OBJECT_PATH, KESTIC_INTERFACE_V1);
                 let port = rig.server.port;
                 rig.server.stop();
-                let listener = std::net::TcpListener::bind(("127.0.0.1", port))
+                let listener = TcpListener::bind(("127.0.0.1", port))
                     .expect("bind silent TCP server on stopped sshd port");
                 listener.set_nonblocking(true).expect("set nonblocking");
-                let stop_blackhole = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-                let accepted_connections =
-                    std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+                let stop_blackhole = Arc::new(AtomicBool::new(false));
+                let accepted_connections = Arc::new(AtomicUsize::new(0));
                 let blackhole = {
-                    let stop = std::sync::Arc::clone(&stop_blackhole);
-                    let accepted = std::sync::Arc::clone(&accepted_connections);
-                    std::thread::spawn(move || {
+                    let stop = Arc::clone(&stop_blackhole);
+                    let accepted = Arc::clone(&accepted_connections);
+                    thread::spawn(move || {
                         let mut held = Vec::new();
-                        while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                        while !stop.load(Ordering::Relaxed) {
                             match listener.accept() {
                                 Ok((stream, _)) => {
-                                    accepted.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                                    accepted.fetch_add(1, Ordering::Relaxed);
                                     held.push(stream);
                                 }
-                                Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
-                                    std::thread::sleep(Duration::from_millis(20));
+                                Err(err) if err.kind() == IoErrorKind::WouldBlock => {
+                                    thread::sleep(Duration::from_millis(20));
                                 }
                                 Err(_) => break,
                             }
@@ -596,7 +600,7 @@ fn ac_m5_01_5_stopped_sshd_blocks_manual_run_within_15_seconds() {
                 });
                 let elapsed = started.elapsed();
                 assert!(
-                    accepted_connections.load(std::sync::atomic::Ordering::Relaxed) >= 1,
+                    accepted_connections.load(Ordering::Relaxed) >= 1,
                     "(c) silent TCP server never received a connection"
                 );
                 assert!(
@@ -626,7 +630,7 @@ fn ac_m5_01_5_stopped_sshd_blocks_manual_run_within_15_seconds() {
                     "(e) with the reason"
                 );
                 drop(signals);
-                stop_blackhole.store(true, std::sync::atomic::Ordering::Relaxed);
+                stop_blackhole.store(true, Ordering::Relaxed);
                 let _ = blackhole.join();
                 rig.daemon.stop();
             }

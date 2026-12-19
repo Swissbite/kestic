@@ -932,6 +932,57 @@ fn ac_m5_01_6_sftp_path_change_is_checked_before_saving() {
     );
 }
 
+fn assert_s3_different_keys_update_secret_service(
+    root: &Path,
+    sub: &str,
+    daemon: &M3Daemon,
+    dest: &Destination,
+    server: &S3ServerGuard,
+) {
+    let mut server2 = S3ServerGuard::start(&root.join(sub).join("s3-data-2"), "one");
+    let _ = fs::remove_dir_all(server2.bucket_dir("one"));
+    copy_dir(&server.bucket_dir("one"), &server2.bucket_dir("one"));
+    server2.stop();
+    let server2 = server2.restart();
+    assert_ne!(server2.access_key, server.access_key);
+    assert_ne!(server2.secret_key, server.secret_key);
+    let keys2 = BackendSecrets::s3(&server2.access_key, &server2.secret_key);
+    let mut moved2 = dest.clone();
+    moved2.kind = DestinationKind::S3 {
+        endpoint: server2.endpoint.clone(),
+        bucket: "one".to_string(),
+        path: None,
+        region: None,
+    };
+    let result = daemon
+        .client
+        .update_destination_now(&moved2, "connect", "", &keys2, true)
+        .expect("UpdateDestination with different keys");
+    assert_eq!(result.outcome, DestinationUpdateOutcome::Saved, "(c)");
+    let config_text = fs::read_to_string(&daemon.config_path).expect("config");
+    assert!(
+        !config_text.contains(&server2.secret_key) && !config_text.contains(&server2.access_key),
+        "(c) no key in config.toml"
+    );
+    let store = isolated_secret_store();
+    let stored = |kind: &SecretKind| {
+        store
+            .get_secret(&dest.id, kind)
+            .expect("read Secret Service")
+            .map(|v| v.as_str().expect("utf-8").to_string())
+    };
+    assert_eq!(
+        stored(&SecretKind::S3AccessKey).as_deref(),
+        Some(server2.access_key.as_str()),
+        "(c) updated access key in the Secret Service"
+    );
+    assert_eq!(
+        stored(&SecretKind::S3SecretKey).as_deref(),
+        Some(server2.secret_key.as_str()),
+        "(c) updated secret key in the Secret Service"
+    );
+}
+
 /// AC-M5-02-5 (FR-56, U18): an S3 destination whose bucket, keys or endpoint change. (a) The test
 /// against `rclone serve s3` and the ID check run first, (b) `UpdateDestination` saves only
 /// after them, (c) keys entered are only in the Secret Service, and (d) a wrong key saves
@@ -1044,36 +1095,7 @@ fn ac_m5_02_5_s3_change_is_checked_and_keys_stay_in_secret_service() {
                 );
 
                 // (c) different keys entered with a new endpoint update Secret Service, only there.
-                let mut server2 = S3ServerGuard::start(&root.join(&sub).join("s3-data-2"), "one");
-                let _ = fs::remove_dir_all(server2.bucket_dir("one"));
-                copy_dir(&server.bucket_dir("one"), &server2.bucket_dir("one"));
-                server2.stop();
-                let server2 = server2.restart();
-                assert_ne!(server2.access_key, server.access_key);
-                assert_ne!(server2.secret_key, server.secret_key);
-                let keys2 = BackendSecrets::s3(&server2.access_key, &server2.secret_key);
-                let mut moved2 = dest.clone();
-                moved2.kind = s3(&server2.endpoint, "one");
-                let result = client
-                    .update_destination_now(&moved2, "connect", "", &keys2, true)
-                    .expect("UpdateDestination with different keys");
-                assert_eq!(result.outcome, DestinationUpdateOutcome::Saved, "(c)");
-                let config_text = fs::read_to_string(&daemon.config_path).expect("config");
-                assert!(
-                    !config_text.contains(&server2.secret_key)
-                        && !config_text.contains(&server2.access_key),
-                    "(c) no key in config.toml"
-                );
-                assert_eq!(
-                    stored(&SecretKind::S3AccessKey).as_deref(),
-                    Some(server2.access_key.as_str()),
-                    "(c) updated access key in the Secret Service"
-                );
-                assert_eq!(
-                    stored(&SecretKind::S3SecretKey).as_deref(),
-                    Some(server2.secret_key.as_str()),
-                    "(c) updated secret key in the Secret Service"
-                );
+                assert_s3_different_keys_update_secret_service(root, &sub, &daemon, &dest, &server);
 
                 // (c) keys entered with the new endpoint are saved, only in the Secret Service.
                 let result = client
