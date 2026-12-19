@@ -37,129 +37,17 @@ Kirigami.Dialog {
     ]
     footer: DialogFooter { dialog: dialog }
 
-    function splitShellCommands(text) {
-        var commands = [];
-        var current = "";
-        var inSingle = false;
-        var inAnsiSingle = false;
-        var inDouble = false;
-        var inComment = false;
-        var escaped = false;
-        for (var i = 0; i < text.length; ++i) {
-            var ch = text.charAt(i);
-            if (inComment) {
-                if (ch === "\n") {
-                    commands.push(current);
-                    current = "";
-                    inComment = false;
-                } else {
-                    current += ch;
-                }
-            } else if (escaped) {
-                current += ch;
-                escaped = false;
-            } else if (inSingle) {
-                current += ch;
-                if (ch === "'") inSingle = false;
-            } else if (inAnsiSingle) {
-                current += ch;
-                if (ch === "\\") escaped = true;
-                else if (ch === "'") inAnsiSingle = false;
-            } else if (inDouble) {
-                current += ch;
-                if (ch === "\\") escaped = true;
-                else if (ch === "\"") inDouble = false;
-            } else if (ch === "#" && (current.length === 0 || current.charAt(current.length - 1) === " " || current.charAt(current.length - 1) === "\t")) {
-                current += ch;
-                inComment = true;
-            } else if (ch === "$" && i + 1 < text.length && text.charAt(i + 1) === "'") {
-                current += "$'";
-                inAnsiSingle = true;
-                ++i;
-            } else if (ch === "\\") {
-                current += ch;
-                escaped = true;
-            } else if (ch === "'") {
-                current += ch;
-                inSingle = true;
-            } else if (ch === "\"") {
-                current += ch;
-                inDouble = true;
-            } else if (ch === "\n") {
-                commands.push(current);
-                current = "";
-            } else {
-                current += ch;
-            }
-        }
-        commands.push(current);
-        return commands;
-    }
-
-    function splitShellTokens(line) {
-        var tokens = [];
-        var current = "";
-        var inSingle = false;
-        var inAnsiSingle = false;
-        var inDouble = false;
-        var escaped = false;
-        for (var i = 0; i < line.length; ++i) {
-            var ch = line.charAt(i);
-            if (escaped) {
-                current += ch;
-                escaped = false;
-            } else if (inSingle) {
-                current += ch;
-                if (ch === "'") inSingle = false;
-            } else if (inAnsiSingle) {
-                current += ch;
-                if (ch === "\\") escaped = true;
-                else if (ch === "'") inAnsiSingle = false;
-            } else if (inDouble) {
-                current += ch;
-                if (ch === "\\") escaped = true;
-                else if (ch === "\"") inDouble = false;
-            } else if (ch === "#" && current.length === 0) {
-                tokens.push(line.slice(i));
-                break;
-            } else if (ch === "$" && i + 1 < line.length && line.charAt(i + 1) === "'") {
-                current += "$'";
-                inAnsiSingle = true;
-                ++i;
-            } else if (ch === "\\") {
-                current += ch;
-                escaped = true;
-            } else if (ch === "'") {
-                current += ch;
-                inSingle = true;
-            } else if (ch === "\"") {
-                current += ch;
-                inDouble = true;
-            } else if (ch === " " || ch === "\t") {
-                if (current.length > 0) {
-                    tokens.push(current);
-                    current = "";
-                }
-            } else {
-                current += ch;
-            }
-        }
-        if (current.length > 0) {
-            tokens.push(current);
-        }
-        return tokens;
-    }
-
     function wrapCommandByArguments(text, maxWidth) {
         if (!text || maxWidth <= 0) return text;
-        var rawLines = splitShellCommands(text);
+        var rawLines = JSON.parse(dialog.appBackend.commandLinesForWrap(text));
         var outLines = [];
         for (var r = 0; r < rawLines.length; ++r) {
-            if (rawLines[r].trim().charAt(0) === "#") {
-                outLines.push(rawLines[r]);
+            var line = rawLines[r];
+            if (line.isComment) {
+                outLines.push(line.raw);
                 continue;
             }
-            var tokens = splitShellTokens(rawLines[r]);
+            var tokens = line.tokens;
             if (tokens.length === 0) {
                 outLines.push("");
                 continue;

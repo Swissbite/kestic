@@ -37,13 +37,7 @@ ColumnLayout {
 
     // The service of a generic destination, from the scheme of its repository URL.
     function serviceLabel() {
-        switch (form.draft.location.split(":")[0]) {
-        case "b2": return Texts.label("backblaze_b2");
-        case "azure": return Texts.label("azure");
-        case "gs": return Texts.label("google_cloud");
-        case "swift": return Texts.label("swift");
-        }
-        return Texts.label("rclone");
+        return Texts.label(form.draft.service_label_code);
     }
 
     // The field of the first error the form shows, in the order of the form; null without one.
@@ -76,6 +70,7 @@ ColumnLayout {
         if (error === "") return null;
         var checks = form.draft.envChecks();
         for (var i = 0; i < count; ++i) {
+            if (i >= checks.length) continue;
             var alone = JSON.parse(form.appBackend.genericFieldsErrors("", JSON.stringify([checks[i]])));
             var row = envRepeater.itemAt(i);
             if (alone.env !== "" && row) return row.nameField;
