@@ -4,7 +4,7 @@ Anforderungen an die Oberfläche von Kestic. Begriffe gemäss Glossar ([glossary
 
 **Stand:** 2026-11-15. Festlegungen in §14 sind verbindlich; offene Punkte in §14.1.
 
-**Grundlage:** [decisions.md](../decisions.md), [requirements.md](../requirements.md), [domain-model.md](../domain-model.md), [architecture.md](../architecture.md) und die mit ID markierten Festlegungen (E, F, Q, P, K, U – in den Spec-Dateien an der fachlichen Stelle); Meilensteine M1–M6; KDE HIG (Stand 2026-11-15). **[verifiziert: Referenzsystem]** = auf dem Referenzsystem geprüft (TUXEDO OS, Plasma 6.6.6, KF/Kirigami 6.24, Kirigami Addons 1.11).
+**Grundlage:** [decisions.md](../decisions.md), [requirements.md](../requirements.md), [domain-model.md](../domain-model.md), [architecture.md](../architecture.md) und die mit ID markierten Festlegungen (E, F, Q, P, K, U – in den Spec-Dateien an der fachlichen Stelle); Meilensteine M1–M8; KDE HIG. **[verifiziert: Referenzsystem]** = auf dem Referenzsystem geprüft (TUXEDO OS, Plasma 6.6.6, KF/Kirigami 6.24, Kirigami Addons 1.11).
 
 ## Teile
 
@@ -36,7 +36,6 @@ Gerenderte Entwürfe im Breeze-Stil (Farben aus den Plasma-Farbschemata Breeze/B
   - Die Tab-Leiste ist vereinfacht; das echte Aussehen von `Kirigami.NavigationTabBar` gilt.
   - Hover-, Fokus- und Tastaturzustände sind nicht dargestellt.
   - Dunkle Varianten nur für einige Screens; U16 gilt für Screenshots der echten App, nicht für Mockups.
-- Schmales Fenster: Bei 26 `gridUnit` passt «Wiederherstellen» im Mockup knapp in die Tab-Leiste; ob das mit Kirigami und längeren Übersetzungen hält, prüft der Spike (§15).
 
 ### 0.2 Referenz-Datensatz
 
@@ -91,7 +90,7 @@ Kestic folgt der KDE HIG. Wo Kestic bewusst abweicht oder eine HIG-Regel auslegt
 | --- | --- | --- |
 | **K1** | System-Tray nur als letztes Mittel; **opt-in**; **nur sichtbar bei abweichendem Status und ohne offenes Fenster**; nicht als Tray weiterlaufen, wenn das Fenster schliesst ([Status changes](https://develop.kde.org/hig/status_changes/), [Simple by default](https://develop.kde.org/hig/simple_by_default/)) | Tray-Eintrag immer registriert, solange der Daemon läuft; SNI-Status und Overlay nach §10.1. **Bewusste Abweichung:** kein opt-in, weil Kestic keine versteckten Hintergrundaktivitäten haben darf (NFR-11). Ergänzend die von der HIG bevorzugten Wege: Fortschrittsanzeige im Benachrichtigungsbereich (FR-53), Benachrichtigungen, Dienstzustand im Hauptfenster (§6.1), Selbsttest beim GUI-Start. KDE-Präzedenz für einen Backup-Tray-Daemon: Kup **[verifiziert: Referenzsystem: `kupdaemon.notifyrc`]**. |
 | **K2** | Einstellungen als echte Verhaltens-Alternativen, keine «Advanced»-Bereiche, stattdessen Progressive Disclosure ([Powerful when needed](https://develop.kde.org/hig/powerful_when_needed/)) | Der Schalter «Expertenmodus» (E16) ist nur eine Darstellungsart, in-place, und zeigt zusätzliche Einstellungen: «restic-Syntax, restic-Begriffe, IDs und Tags, Expertenoptionen» (Definition wie im Glossar), keine eigene Experten-Seite. **Expertenmodus-Regel:** Informationen für die Fehlerbehebung oder den Shell-Weg (Snapshot-ID, Repository-ID, «Befehl anzeigen») sowie jeder Weg aus einem Fehler sind immer erreichbar – auch ohne Expertenmodus («Befehl anzeigen» im ⋮-Menü und als Tab «Befehle» im Lauf-Detail). **Keine Funktion dauerhaft versperrt:** Wo der einfache Modus etwas nur zeigt (F12), bietet ein Link an, den Expertenmodus einzuschalten – mit `PromptDialog` «Expertenmodus einschalten?», nie stillschweigend. |
-| **K3** | ≤ 5 Navigationsziele → `Kirigami.NavigationTabBar`, nicht Seitenleiste ([Layout and navigation](https://develop.kde.org/hig/layout_and_nav/)) | Tab-Leiste mit 5 festen Bereichen (§4.1). Spike: Labels bei Mindestbreite nicht abgeschnitten (§15). |
+| **K3** | ≤ 5 Navigationsziele → `Kirigami.NavigationTabBar`, nicht Seitenleiste ([Layout and navigation](https://develop.kde.org/hig/layout_and_nav/)) | Tab-Leiste mit 5 festen Bereichen (§4.1); Labels bei Mindestbreite nicht abgeschnitten (§15). |
 
 Weitere übernommene HIG-Folgen: Formulare mit `Kirigami.FormLayout` (U2), app-weite Einstellungen sofort wirksam (U3), Radio nur bis 3 Optionen, Baumansichten vermeiden (U8), Benachrichtigungen nicht doppelt bei sichtbarer Seite (§10.2), Kürzel nie nur Funktionstaste (§13.1), Fehler aus Drittsoftware als solche kennzeichnen (§9.4), Wizard nur für zwingende Schritte (§9.1), keine gleichen Beschriftungen in einem Fenster.
 
@@ -116,8 +115,8 @@ Das Hauptfenster ist nie Voraussetzung für einen Lauf (NFR-04). Fenster schlies
 | K1 | Tray vs. HIG | Tray-Eintrag immer registriert; SNI-Status und Overlay nach §10.1 | [decisions.md](../decisions.md), NFR-11, [architecture.md](../architecture.md) («Komponenten und Ausführung»), [architecture.md](../architecture.md) («Zeitsteuerung, Laufbedingungen und Fehlerbehandlung»), M1-S11, AC-M1-11-1, AC-M3-07-4 |
 | K2 | Expertenmodus | «Befehl anzeigen» für alle; Expertenmodus nur Darstellungsart (restic-Syntax, restic-Begriffe, IDs und Tags, Expertenoptionen), in-place, Einschalten per Bestätigung | [decisions.md](../decisions.md), FR-34, Glossar |
 | K3 | Navigation | `NavigationTabBar` mit 5 festen Bereichen (Übersicht, Snapshots, Backups, Ziele, Verlauf), unabhängig von der Anzahl Backups oder Ziele | M1-S13, AC-M1-13-1 |
-| U1 | Navigationsziele | Übersicht (Start), Snapshots, Backups, Ziele, Verlauf; Hamburger-Menü; Zustandsleiste | M1-S13 (M1 ohne «Snapshots») |
-| U2 | Formulare + Abhängigkeit | `Kirigami.FormLayout`; Kirigami Addons nur `dateandtime`, `tableview`; `Depends` `qml6-module-org-kde-kirigamiaddons-datetime` und `-tableview` (>= 1.11) | [architecture.md](../architecture.md) («Native Pakete»), AC-M1-17-1 bzw. M2/M4 |
+| U1 | Navigationsziele | Übersicht (Start), Snapshots, Backups, Ziele, Verlauf; Hamburger-Menü; Zustandsleiste | M1-S13 |
+| U2 | Formulare + Abhängigkeit | `Kirigami.FormLayout`; Kirigami Addons nur `dateandtime`, `tableview`; `Depends` `qml6-module-org-kde-kirigamiaddons-datetime` und `-tableview` (>= 1.11) | [architecture.md](../architecture.md) («Native Pakete»), AC-M1-17-1, M2, M4 |
 | U3 | Einstellungen | eigenes Fenster, eine FormLayout-Seite, sofort wirksam ausser Aktionen mit Folgen (Knopf) | – |
 | U4 | Breadcrumbs und Seitenaktionen | eigene Breadcrumb-Zeile über den Spalten; Seitenaktionen in einer eigenen Leiste jeder Seite, breit als Kopfzeile ihrer Spalte, schmal als Fusszeile ([struktur.md](struktur.md) §4.1) | Spike, M6-S39 |
 | U5 | Fortschrittsanzeige | FR-53 «Fortschrittsanzeige in Plasma» (MVP, M3-S12); Taskleisten-Fortschritt FR-54 (P2) | [requirements.md](../requirements.md), M3 |
@@ -140,22 +139,20 @@ Das Hauptfenster ist nie Voraussetzung für einen Lauf (NFR-04). Fenster schlies
 
 Keine offenen Punkte.
 
-## 15. Folgen für Spike und Meilensteine
+## 15. Verifizierte Spike-Befunde (M0-S11)
 
-Prüfungen im Spike ([plattform-und-qualitaet.md](../verhalten/plattform-und-qualitaet.md), Kriterium 7 «GUI-Grundlagen»; M0-S11) – **alle abgeschlossen**:
+Prüfungen aus [plattform-und-qualitaet.md](../verhalten/plattform-und-qualitaet.md) (Kriterium 7 «GUI-Grundlagen», Referenzsystem Plasma 6.6.6 / Kirigami 6.24 / Qt 6.10.2):
 
-| Prüfung | Ergebnis (Spike, Referenzsystem Plasma 6.6.6 / Kirigami 6.24 / Qt 6.10.2) |
+| Prüfung | Befund |
 | --- | --- |
-| `NavigationTabBar` + `pageStack`-Spalten + Breadcrumb in Kirigami 6.24 | **belegt (Offscreen breit/schmal):** lädt ohne QML-Warnungen. Finding für Qt 6.10: `Component`-Seiten beim `pageStack.push`/`replace` über `comp.createObject(pageStack, props)` instanziieren (sonst QML-Warnung `Created graphical object was not placed in the graphics scene`) |
-| Tab-Bar bei Mindestbreite ohne abgeschnittene Labels («Wiederherstellen»), DE + EN | **belegt (Offscreen bei 26 `gridUnit`):** kein Label abgeschnitten (`truncated == false`, alle 5 EN- und DE-Tabs lesbar). Finding: `Kirigami.NavigationTabBar` setzt `maximumContentWidth = gridUnit * 5 * count` (`~90 px`/Tab), sodass «Wiederherstellen» in zwei Zeilen umbricht (`Wiederherstel` / `len`); in M1-S13 im breiten Fenster `maximumContentWidth` pro Tab entsprechend erweitern (AC-M0-11-7) |
-| SNI-Status `Passive` in Plasma 6.6: wird das Icon in den Überlauf geklappt, wechselt es bei `Active` sichtbar zurück | **belegt (manuelle Abnahme):** `Active` sichtbar im Panel, `Passive` wandert ins `^`-Überlauf-Menü, `NeedsAttention` mit Overlay + `Active` wieder sichtbar im Panel |
-| Tray-Icon-Umfärbung per `IconThemePath` (hell/dunkel) | **belegt (manuelle Abnahme):** SVG mit `.ColorScheme-Text` färbt sich beim Wechsel Breeze ↔ Breeze Dunkel automatisch um |
-| `JobViewServerV2` aus Rust (zbus) | **belegt (manuelle Abnahme + D-Bus):** zeigt Fortschrittsbalken, Text, Geschwindigkeit und «Abbrechen» (`cancelRequested` kommt an). Finding: `JobViewHandle` muss die `zbus::Connection` dauerhaft halten (sonst wertet `kuiserver` das Beenden der Verbindung sofort als Abbruch/Fehlschlag) |
-| `notifyrc`-Ereignisse ohne KNotifications | **belegt (manuelle Abnahme): wirkt nicht** – `kestic.notifyrc` erscheint in `kcm_notifications` separat unter *Systemdienste → Kestic*, `desktop-entry` unter *Anwendungen → Kestic*; Deaktivieren eines Ereignisses unterdrückt `notify-rust`-Popups nicht. Eigene F3-Schalter in Kestic (§9.6) sind erforderlich |
-| Modulnamen Systemeinstellungen (Autostart, Benachrichtigungen) | **belegt (manuelle Abnahme + `kcmshell6 --list`):** `kcm_autostart`, `kcm_notifications` |
-| Ctrl+Shift+B ohne Konflikt | **belegt (GUI-Smoke + manuelle Abnahme):** löst «Jetzt sichern» in Kestic aus; kein Konflikt mit globalen Plasma-Kürzeln |
-
-Weitere Folgen: M1-S13 nach §7 (Tab-Bar, Hamburger-Menü, Zustandsleiste, Placeholder; `maximumContentWidth` im breiten Layout anpassen); M2-S02/S06, M4-S03/S05, M6-S01 mit §7.3, §7.5, §7.6, §9.1 als Abnahmegrundlage; M6-S09-Checkliste = §12.3 + §13.
+| `NavigationTabBar` + `pageStack`-Spalten + Breadcrumb in Kirigami 6.24 | `Component`-Seiten beim `pageStack.push`/`replace` über `comp.createObject(pageStack, props)` instanziieren (sonst QML-Warnung `Created graphical object was not placed in the graphics scene`). |
+| Tab-Bar bei Mindestbreite (26 `gridUnit`), DE + EN | Kein Label abgeschnitten (`truncated == false`). `Kirigami.NavigationTabBar` setzt `maximumContentWidth = gridUnit * 5 * count`, daher wird `maximumContentWidth` im breiten Fenster pro Tab erweitert (AC-M0-11-7). |
+| SNI-Status `Passive` in Plasma 6.6 | `Active` sichtbar im Panel, `Passive` im `^`-Überlauf-Menü, `NeedsAttention` mit Overlay + `Active` sichtbar im Panel. |
+| Tray-Icon-Umfärbung per `IconThemePath` | SVG mit `.ColorScheme-Text` färbt sich beim Wechsel Breeze ↔ Breeze Dunkel automatisch um. |
+| `JobViewServerV2` aus Rust (`zbus`) | `JobViewHandle` muss die `zbus::Connection` dauerhaft halten (sonst wertet `kuiserver` das Beenden der Verbindung als Abbruch/Fehlschlag). |
+| `notifyrc`-Ereignisse ohne KNotifications | `kestic.notifyrc` erscheint in `kcm_notifications` unter *Systemdienste → Kestic*, `desktop-entry` unter *Anwendungen → Kestic*; Ereignis-Filterung unterdrückt `notify-rust`-Popups nicht → eigene F3-Schalter in Kestic (§9.6). |
+| Modulnamen Systemeinstellungen | `kcm_autostart`, `kcm_notifications`. |
+| `Ctrl+Shift+B` | Löst «Jetzt sichern» in Kestic aus; kein Konflikt mit globalen Plasma-Kürzeln. |
 
 ## 16. Rückverfolgung FR → Screen
 

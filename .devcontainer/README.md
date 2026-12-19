@@ -237,8 +237,8 @@ hooks (`PreInvocation`, `Stop`) are merged into `~/.gemini/config/hooks.json`.
 ## Working on an issue
 
 ```bash
-.devcontainer/kestic-agent.sh start 42      # container + agent on issue #42
-.devcontainer/kestic-agent.sh start 51 m4   # same, branch and pull request on m4 instead of main
+.devcontainer/kestic-agent.sh start 42              # container + agent on issue #42
+.devcontainer/kestic-agent.sh start 51 next-release # same, branch and PR on next-release instead of main
 .devcontainer/kestic-agent.sh status        # resources and the agent's last terminal lines
 .devcontainer/kestic-agent.sh attach        # watch or step in (detach: Ctrl-b d)
 .devcontainer/kestic-agent.sh stop          # stop; volumes stay
@@ -270,19 +270,18 @@ the container itself.
 
 ## Milestone runs
 
-For a milestone (M4–M6) the agent works through the issues of a GitHub
-milestone on the integration branch `m<n>`, one issue after another, each in a
-fresh session. The rules (when it merges its own story pull request into
-`m<n>`, protected paths, questions to the maintainer) are in
-`.agents/skills/kestic-milestone-autonomy/SKILL.md` on that branch. The
-maintainer asks for a decision by the label `needs-maintainer` and answers in a
+For a milestone, the agent works through the issues of a GitHub milestone on
+the integration branch (`next-release`), one issue after another, each in a
+fresh session. Rules (self-merge, protected paths, maintainer questions) are
+in `.agents/skills/kestic-milestone-autonomy/SKILL.md` on that branch. The
+maintainer asks for a decision with label `needs-maintainer` and answers in a
 comment.
 
 [kestic-agent-watch.sh](kestic-agent-watch.sh) runs on the host and makes one
 pass per call:
 
 ```bash
-.devcontainer/kestic-agent-watch.sh "M4 Restore" m4
+.devcontainer/kestic-agent-watch.sh "M9" next-release
 ```
 
 - The container is off: the watcher reports it (once an hour) and starts
@@ -333,7 +332,7 @@ watcher also keeps the agent's GitHub token fresh):
 [Service]
 Type=oneshot
 TimeoutStartSec=30min
-ExecStart=<checkout>/.devcontainer/kestic-agent-watch.sh "M4 Restore" m4
+ExecStart=<checkout>/.devcontainer/kestic-agent-watch.sh "M9" next-release
 
 # ~/.config/systemd/user/kestic-agent-watch.timer
 [Timer]
@@ -476,7 +475,7 @@ KESTIC_AGENT_NAME=kestic-agent-2 KESTIC_AGENT_BACKEND=antigravity \
     .devcontainer/kestic-agent.sh login                          # one-time Google OAuth
 KESTIC_AGENT_NAME=kestic-agent-2 KESTIC_AGENT_BACKEND=antigravity \
     KESTIC_AGENT_MODEL=gemini-4-carbon-high \
-    .devcontainer/kestic-agent.sh start 42 m6
+    .devcontainer/kestic-agent.sh start 42 next-release
 ```
 
 - **Claude Code (`claude`, default):** volume `<name>-claude`

@@ -20,7 +20,7 @@ Fensteraufbau von oben nach unten: Titelleiste («Kestic») · Zustandsleiste (o
 
 **Hamburger-Menü** (statisch, ≤ 15 Einträge, nicht passende deaktiviert, Einträge ohne umgesetztes Ziel fehlen, kein «Beenden» – den Daemon beendet nur das Tray, §9.5): Kestic einrichten… (Ctrl+Shift+,) · Handbuch (F1) · Diagnose exportieren… · Über Kestic
 
-Das Kürzel hängt an der Aktion des Menüs (bzw. für `F1` global an `Qt.ApplicationShortcut`) und wirkt auch bei geschlossenem Menü. Weitere Einträge kommen mit ihren Stories: «Konfiguration als Script exportieren…» (FR-24, M6-S07) und «Tastenkürzel einrichten…» ([nach-mvp.md](../milestones/nach-mvp.md)) sind nach MVP verschoben; bis dahin erscheinen sie nicht. «Zeitpläne pausieren» steht nicht im Menü, sondern in den Aktionen der Übersicht neben «Alle jetzt sichern» und im Tray (Leitlinie 7).
+Das Kürzel hängt an der Aktion des Menüs (bzw. für `F1` global an `Qt.ApplicationShortcut`) und wirkt auch bei geschlossenem Menü. «Konfiguration als Script exportieren…» (FR-24) und «Tastenkürzel einrichten…» sind nach MVP verschoben ([nach-mvp.md](../milestones/nach-mvp.md)) und erscheinen nicht. «Zeitpläne pausieren» steht nicht im Menü, sondern in den Aktionen der Übersicht neben «Alle jetzt sichern» und im Tray (Leitlinie 7).
 
 Keine Doppelbeschriftung (Leitlinie 7): «Alle jetzt sichern» steht nur in der Übersicht, «Neues Backup…» (Ctrl+N) nur im Listenkopf «Backups», «Ziel hinzufügen…» nur im Listenkopf «Ziele»; Ctrl+N wirkt überall.
 
@@ -60,14 +60,14 @@ flowchart LR
   VL[Verlauf] --> LD["Lauf-Detail: Ergebnis │ Log §8.13 │ Befehle"]
 ```
 
-Tiefe Seiten zeigen den Breadcrumb anstelle des Titels in der Kopfleiste (`pageStack.globalToolBar.style: Breadcrumb`) **[angenommen, Spike]**.
+Eigene Breadcrumb-Zeile (`breadcrumbToolBar` in `gui/src/window/MainHeaderArea.qml`) über den Spalten ab der zweiten Ebene; Kirigamis eigene `globalToolBar` ist ausgeblendet (U4).
 
 ### 4.3 Fenstergrössen
 
 ![narrow light](assets/kestic-narrow-light.png)
 ![narrow dark](assets/kestic-narrow-dark.png)
 
-- Standardgrösse ca. 65 × 41 `gridUnit` (≈ 1180 × 740 px), so dass deutsche Beschriftungen und zweispaltige Ansichten grosszügig Platz haben und keine Beschriftung abgeschnitten wird (HIG). Mindestgrösse ca. 26 × 24 `gridUnit`; Tab-Labels dürfen auch dort nicht abgeschnitten werden (Spike, §15).
+- Standardgrösse ca. 65 × 41 `gridUnit` (≈ 1180 × 740 px), so dass deutsche Beschriftungen und zweispaltige Ansichten grosszügig Platz haben und keine Beschriftung abgeschnitten wird (HIG). Mindestgrösse ca. 26 × 24 `gridUnit`; Tab-Labels dürfen auch dort nicht abgeschnitten werden (§15).
 - **Breit:** Liste + Detail nebeneinander. **Schmal:** eine Spalte, Tab-Bar unten, «Zurück» in der Kopfleiste. Ein Umbruchpunkt (35 Rastereinheiten) schaltet beides zugleich: Tab-Leiste und Spalten (AC-M4-01-9).
 - Die Fenstergrösse wird unter `~/.local/state/kestic/` gemerkt und beim Start wiederhergestellt; die Position nur, wo die Plattform es erlaubt (nicht unter Wayland); ohne gespeicherten Wert gilt die Standardgrösse (AC-M6-28-4). F13 regelt dort nur die Ablage. Den aktiven Tab und das aktive Ziel merkt Kestic nicht: Es startet immer auf der Übersicht, `window.toml` hält nur Grösse und Position (Entscheid 2026-11-30, #223).
 
@@ -80,8 +80,8 @@ Tiefe Seiten zeigen den Breadcrumb anstelle des Titels in der Kopfleiste (`pageS
 | Seiten | `Kirigami.ScrollablePage` | Titel nach §4.1 |
 | Seitenaktionen | `Kirigami.Page.actions` | Hauptaktion zuerst, mit Icon + Text; Überlauf «⋮» automatisch; eigene Leiste der Seite (`Kirigami.ActionToolBar`): breit im `header`, schmal im `footer` der Seite; Kirigamis eigene Seitenleisten sind aus (§4.1) |
 | Formulare | **`Kirigami.FormLayout`** (Abschnitte über `Kirigami.FormData.isSection`) | HIG; kein FormCard (U2) |
-| Datum/Uhrzeit | Kirigami Addons `dateandtime` | installiert **[verifiziert: Referenzsystem]**; neue Abhängigkeit (U2) |
-| Tabellen | Kirigami Addons `tableview` | Vergleich, Vorschauen, Datei-Browser; neue Abhängigkeit (U2) |
+| Datum/Uhrzeit | Kirigami Addons `dateandtime` | U2 |
+| Tabellen | Kirigami Addons `tableview` | Vergleich, Vorschauen, Datei-Browser (U2) |
 | Listen | `ListView` mit Kirigami-Delegates, `section` für Datumsgruppen | Hinzufügen in `Kirigami.InlineViewHeader` |
 | Leerzustände | `Kirigami.PlaceholderMessage` mit `helpfulAction` | jede Liste (§6.5) |
 | Seiteninterne Hinweise | `Kirigami.InlineMessage` (seitenweit: `position: Header`) | Zustände mit Handlungsbedarf |
