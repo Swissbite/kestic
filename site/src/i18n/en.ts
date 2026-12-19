@@ -311,13 +311,13 @@ export const EN_SHOWCASE: ShowcaseTexts = {
     title: "Release {tag}",
     releaseHighlights: "{tag} release highlights",
     onlineHandbook: "Online handbook",
-    plannedAfter: "Planned after {tag} (German)",
+    plannedAfter: "Planned after {tag}",
     milestoneHistorySummary: "Milestone history ({ids})",
     fallback: {
       title: "Releases",
       summary: "See all published Kestic releases on GitHub.",
       releaseHighlights: "All releases on GitHub",
-      plannedAfter: "Planned features (German)",
+      plannedAfter: "Planned features",
     },
     releases: {
       "v0.9.0": {

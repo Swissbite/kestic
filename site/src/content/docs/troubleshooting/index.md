@@ -124,7 +124,7 @@ Each section below matches an error reported by Kestic in notifications, run his
 **What to do:**
 
 - No immediate action is required: Kestic automatically retries pending retention during the next backup or maintenance run.
-- You can also trigger maintenance manually from **Destinations**.
+- You can also apply pending retention right away via the yellow warning banner's **Run Maintenance Now** on the destination's detail page, or via **Backups → `<Backup>` → View full configuration → Run Destination Maintenance Now**.
 
 <h2 id="append_only">Destination only allows appending</h2>
 
@@ -203,7 +203,7 @@ Each section below matches an error reported by Kestic in notifications, run his
 **What to do:**
 
 - **Verify first:** Confirm with your server administrator (or directly on your own server) that the host key legitimately changed and compare the new SHA-256 fingerprint.
-- **If the old key is in Kestic's own `known_hosts`:** Click **Confirm Key Again…** on the destination error banner and confirm the new fingerprint explicitly.
+- **If the old key is in Kestic's own `known_hosts`:** Open **Destinations → `⋮` → Edit Connection…**, click **Test Connection**, then click **Confirm Key Again…**, verify the new fingerprint, and confirm with **Accept New Key**.
 - **If the old key is in `~/.ssh/known_hosts`:** Remove the stale entry in a terminal after verifying the fingerprint:
 
   ```bash
@@ -293,7 +293,7 @@ Each section below matches an error reported by Kestic in notifications, run his
 
 ### Disk or cache full (`no space left on device`)
 
-- **Destination disk full:** Check available space on your backup drive in Dolphin (or with `df -h`). Run **Destinations → Maintenance → Clean Up (`prune`)** to free space from already-removed snapshots, tighten your retention rules, or exclude unneeded large folders via [Exclude rules](../guides/exclude-rules.md).
+- **Destination disk full:** Check available space on your backup drive in Dolphin (or with `df -h`). Adjust the schedule under **Destinations → `<Destination>` → Edit maintenance schedule** or run `restic prune` right away in a terminal via **Copy Shell Environment** to free space from already-removed snapshots (if retention is also pending, apply it first via **Run Maintenance Now** on the destination or **Backups → `<Backup>` → View full configuration → Run Destination Maintenance Now**), tighten your retention rules, or exclude unneeded large folders via [Exclude rules](../guides/exclude-rules.md).
 - **Local cache full (`~/.cache/restic`):** `restic` keeps temporary index files inside `.cache/restic` in your home folder to speed up backups. If your home drive is nearly full, empty your Trash and free disk space — or clean stale restic cache folders (`restic cache --cleanup` via **Copy Shell Environment**).
 
 ### Verification (`check`) errors
@@ -302,7 +302,7 @@ If a scheduled or manual **Verify (`check`)** run reports errors:
 
 - Do **not** panic and do **not** delete your repository or run destructive repair commands blindly.
 - Inspect **History → Log** to see whether the error was a temporary read/network glitch or a damaged backup file (data pack).
-- Re-run **Verify** once the network or drive is stable. If corruption persists, follow the [official restic troubleshooting & repair guide](https://restic.readthedocs.io/en/stable/077_troubleshooting.html) using **Copy Shell Environment**.
+- Wait for the next scheduled **Verify** run (schedule under **Destinations → `<Destination>` → Edit maintenance schedule**) or run `restic check` immediately via **Copy Shell Environment** once the network or drive is stable. If corruption persists, follow the [official restic troubleshooting & repair guide](https://restic.readthedocs.io/en/stable/077_troubleshooting.html) using **Copy Shell Environment**.
 
 ### Background service (`kestic daemon`) not running
 

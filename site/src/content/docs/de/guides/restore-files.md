@@ -23,9 +23,9 @@ Mit Kestic holen Sie eine einzelne versehentlich gelöschte Datei, eine ältere 
    - **Suche:** Geben Sie im Suchfeld **Datei oder Ordner suchen** einen Namen oder ein Muster (zum Beispiel `*.pdf`) ein, um in der Ansicht **Suche** über alle Snapshots hinweg die passende Version zu finden.
 3. Klicken Sie beim **Durchsuchen** auf **Auswahl wiederherstellen…** (oder **Alles wiederherstellen…**, wenn der gesamte Snapshot ausgewählt ist). In **Suche**-Trefferzeilen und im Kontextmenü eines Snapshots heißt der Punkt **Wiederherstellen…**.
 
-## Ziel für die Wiederherstellung wählen
+## Ordner für die Wiederherstellung wählen
 
-Unter **Wohin:** bietet Kestic zwei Ziele an:
+Unter **Wohin:** bietet Kestic zwei Optionen an:
 
 - **In neuen Ordner** *(Standard und am sichersten)*: Kestic legt einen frischen `Restored`-Ordner in Ihrem persönlichen Ordner an (zum Beispiel `~/Restored/<BackupName> <YYYY-MM-DD HH-MM>`) und stellt Ihre Dateien dort wieder her. **Keine Ihrer vorhandenen Dateien kann dabei überschrieben werden** – Sie können die Dateien in Dolphin prüfen und gezielt übernehmen, was Sie brauchen. Wenn Sie über **Wählen…** einen bereits vorhandenen, nicht leeren Ordner auswählen, wechselt diese obere Option automatisch zu **In einen Ordner**, blendet **Vorhandene Dateien:** ein und führt vorab die **Vorschau** aus.
 - **An ursprünglichen Ort:** Legt Dateien direkt wieder an ihren ursprünglichen Ort. Stammt ein Snapshot von einem anderen Computer mit einem anderen Benutzernamen, passt Kestic Pfade aus dem alten persönlichen Ordner automatisch an Ihren aktuellen persönlichen Ordner an.
@@ -37,7 +37,7 @@ Immer wenn Sie **An ursprünglichen Ort** oder in einen vorhandenen, nicht leere
 
 Legen Sie unter **Vorhandene Dateien:** fest, wie Kestic mit bereits existierenden Dateien umgehen soll (Standard: **Nie überschreiben**):
 
-| Modus | Was geschieht, wenn eine Datei am Ziel bereits existiert |
+| Modus | Was geschieht, wenn eine Datei an diesem Ort bereits existiert |
 | --- | --- |
 | **Nie überschreiben** *(Standard)* | Vorhandene Dateien bleiben unangetastet; nur fehlende Dateien werden wiederhergestellt. |
 | **Wenn älter** | Überschreibt eine vorhandene Datei nur, wenn die Version im Snapshot neuer ist. |
@@ -48,11 +48,11 @@ Die Vorschau zeigt Anzahlen und eine filterbare **Liste** der Dateien, gruppiert
 
 ## Fortschritt verfolgen und wiederhergestellte Dateien öffnen
 
-Während eine Wiederherstellung läuft – und nach ihrem Abschluss – zeigt Kestic den Fortschritt und den genauen Zielordner an drei Stellen:
+Während eine Wiederherstellung läuft – und nach ihrem Abschluss – zeigt Kestic den Fortschritt und den genauen Wiederherstellungsordner an drei Stellen:
 
-1. **Hinweisbanner oben im Fenster:** Zeigt den laufenden Fortschritt, den Zielordner-Pfad, während des Laufs **Abbrechen** und nach dem Abschluss **Ordner öffnen**.
-2. **KDE-Plasma-Fortschrittsanzeige:** Zeigt die laufende Wiederherstellung samt Zielordner im Benachrichtigungsbereich von Plasma (inklusive Abbrechen-Knopf).
-3. **Verlauf → Laufdetails:** Der Reiter **Ergebnis** hält Zielordner, Backup, Ziel und Ausgang fest – auch schon während der Lauf noch arbeitet.
+1. **Hinweisbanner oben im Fenster:** Zeigt den laufenden Fortschritt, den Pfad des Wiederherstellungsordners, während des Laufs **Abbrechen** und nach dem Abschluss **Ordner öffnen**.
+2. **KDE-Plasma-Fortschrittsanzeige:** Zeigt die laufende Wiederherstellung samt Wiederherstellungsordner im Benachrichtigungsbereich von Plasma (inklusive Abbrechen-Knopf).
+3. **Verlauf → Laufdetails:** Der Reiter **Ergebnis** hält Wiederherstellungsordner, Backup, Ziel und Ausgang fest – auch schon während der Lauf noch arbeitet.
 
 ## Snapshot als Ordner einhängen (Dolphin)
 
