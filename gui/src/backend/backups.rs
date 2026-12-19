@@ -188,7 +188,7 @@ impl qobject::KesticApp {
         shared_state().lock_unpoisoned().blocked_action = None;
         self.call_daemon(
             Lane::slow("start-all"),
-            kestic_daemon::dbus_api::KesticClient::start_all_backups,
+            KesticClient::start_all_backups,
             |mut app, result| match result {
                 Ok(Ok(res)) => {
                     if res.skipped.iter().any(|s| {

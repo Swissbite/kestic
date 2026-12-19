@@ -19,6 +19,7 @@ use kestic_core::model::{
     Backup, BackupId, Destination, DestinationId, NotificationSettings, RunKind, RunStatus,
     Schedule,
 };
+use kestic_core::mount::SourceCheckResult;
 use kestic_core::restic::Transport;
 use kestic_core::run::errors::{
     destination_transport, maintenance_run_blocks_schedule, run_blocks_schedule,
@@ -462,7 +463,7 @@ fn evaluate_single_backup_tick(
         .probes
         .source_availability
         .get(&backup.id)
-        .is_none_or(kestic_core::mount::SourceCheckResult::is_ok);
+        .is_none_or(SourceCheckResult::is_ok);
     let cached_dest_ok = guard
         .probes
         .dest_availability

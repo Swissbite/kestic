@@ -13,6 +13,7 @@ use crate::model::{
 use crate::restic::redact_secrets;
 use crate::run::log::split_timed_line;
 use crate::run::model::{RunPayload, RunWire};
+use kestic_i18n::codes::InterruptionReason;
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -121,18 +122,8 @@ impl RunHistory {
         let (kind_str, backup_id_str) = match &kind {
             RunKind::Backup { backup_id } => ("backup", Some(backup_id.as_str())),
             RunKind::Maintenance => ("maintenance", None),
-            RunKind::Restore { backup_id } => (
-                "restore",
-                backup_id
-                    .as_ref()
-                    .map(super::super::model::BackupId::as_str),
-            ),
-            RunKind::Meta { backup_id } => (
-                "meta",
-                backup_id
-                    .as_ref()
-                    .map(super::super::model::BackupId::as_str),
-            ),
+            RunKind::Restore { backup_id } => ("restore", backup_id.as_ref().map(BackupId::as_str)),
+            RunKind::Meta { backup_id } => ("meta", backup_id.as_ref().map(BackupId::as_str)),
         };
 
         let started_rfc = run
@@ -320,7 +311,7 @@ impl RunHistory {
              WHERE status = 'running' OR (status = 'pending' AND kind = 'restore')",
             params![
                 now_rfc,
-                reason.map(kestic_i18n::codes::InterruptionReason::as_str),
+                reason.map(InterruptionReason::as_str),
                 summary_message
             ],
         )?;
@@ -494,7 +485,7 @@ impl RunHistory {
             params![
                 backup_id.as_str(),
                 if state.pending_forget { 1i64 } else { 0i64 },
-                state.baseline_at.map(time::OffsetDateTime::unix_timestamp),
+                state.baseline_at.map(OffsetDateTime::unix_timestamp),
                 state
                     .pause
                     .as_ref()
@@ -502,21 +493,15 @@ impl RunHistory {
                 state
                     .pause
                     .as_ref()
-                    .and_then(|p| p.paused_until.map(time::OffsetDateTime::unix_timestamp)),
+                    .and_then(|p| p.paused_until.map(OffsetDateTime::unix_timestamp)),
                 i64::from(state.backoff_attempt),
-                state
-                    .backoff_until
-                    .map(time::OffsetDateTime::unix_timestamp),
+                state.backoff_until.map(OffsetDateTime::unix_timestamp),
                 state.backoff_kind.map(BackoffKind::as_str),
                 state
                     .last_overdue_notified_at
-                    .map(time::OffsetDateTime::unix_timestamp),
-                state
-                    .overdue_anchor_at
-                    .map(time::OffsetDateTime::unix_timestamp),
-                state
-                    .last_failure_at
-                    .map(time::OffsetDateTime::unix_timestamp),
+                    .map(OffsetDateTime::unix_timestamp),
+                state.overdue_anchor_at.map(OffsetDateTime::unix_timestamp),
+                state.last_failure_at.map(OffsetDateTime::unix_timestamp),
             ],
         )?;
         Ok(())
@@ -585,26 +570,22 @@ impl RunHistory {
                 check_schedule_set_at_unix = excluded.check_schedule_set_at_unix",
             params![
                 destination_id.as_str(),
-                state.baseline_at.map(time::OffsetDateTime::unix_timestamp),
-                state
-                    .last_prune_at
-                    .map(time::OffsetDateTime::unix_timestamp),
-                state
-                    .last_check_at
-                    .map(time::OffsetDateTime::unix_timestamp),
+                state.baseline_at.map(OffsetDateTime::unix_timestamp),
+                state.last_prune_at.map(OffsetDateTime::unix_timestamp),
+                state.last_check_at.map(OffsetDateTime::unix_timestamp),
                 i64::from(state.maintenance_backoff_attempt),
                 state
                     .maintenance_backoff_until
-                    .map(time::OffsetDateTime::unix_timestamp),
+                    .map(OffsetDateTime::unix_timestamp),
                 state
                     .last_maintenance_failure_at
-                    .map(time::OffsetDateTime::unix_timestamp),
+                    .map(OffsetDateTime::unix_timestamp),
                 state
                     .prune_schedule_set_at
-                    .map(time::OffsetDateTime::unix_timestamp),
+                    .map(OffsetDateTime::unix_timestamp),
                 state
                     .check_schedule_set_at
-                    .map(time::OffsetDateTime::unix_timestamp),
+                    .map(OffsetDateTime::unix_timestamp),
             ],
         )?;
         Ok(())
@@ -713,7 +694,7 @@ impl RunHistory {
                 global_paused_until_unix = excluded.global_paused_until_unix",
             params![
                 pause.map(|p| p.paused_since.unix_timestamp()),
-                pause.and_then(|p| p.paused_until.map(time::OffsetDateTime::unix_timestamp)),
+                pause.and_then(|p| p.paused_until.map(OffsetDateTime::unix_timestamp)),
             ],
         )?;
         Ok(())

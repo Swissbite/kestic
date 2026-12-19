@@ -21,7 +21,8 @@ use super::run::supervision::{
 };
 use super::state::summary::{ActivatedRun, NewActiveRun};
 use super::state::{
-    DaemonCore, ResticDeps, STOPPING, probe_before_run, resolve_restic_recording_probe,
+    DaemonCore, Interruption, ResticDeps, STOPPING, probe_before_run,
+    resolve_restic_recording_probe,
 };
 use crate::dbus_api::ForeignCleanupPreviewStatusDto;
 use crate::dbus_server::{emit_run_updated, emit_status_changed};
@@ -688,7 +689,7 @@ fn execute_cleanup_worker(mut args: CleanupWorkerArgs) {
         status,
         Some(out.last_exit),
         out.error_kind,
-        interruption.map(super::state::Interruption::reason),
+        interruption.map(Interruption::reason),
         "foreign cleanup",
     );
     supervision.terminate_job_view(status, run.summary_message().unwrap_or(""));

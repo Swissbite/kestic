@@ -233,7 +233,7 @@ impl qobject::KesticApp {
     pub(super) fn resume_global(self: Pin<&mut Self>) {
         self.call_daemon(
             Lane::all_backups(),
-            kestic_daemon::dbus_api::KesticClient::resume_global,
+            KesticClient::resume_global,
             |app, result| {
                 app.finish_daemon_action(result, Finish::NotifyOnError);
             },
@@ -463,7 +463,7 @@ impl qobject::KesticApp {
     pub(super) fn confirm_quit(self: Pin<&mut Self>) -> i32 {
         self.request_daemon(
             Lane::Alone,
-            kestic_daemon::dbus_api::KesticClient::confirm_quit,
+            KesticClient::confirm_quit,
             |mut app, result| match result {
                 Ok(reply) => (app.as_mut().ok_or_show_dbus(reply).is_some(), String::new()),
                 Err(_) => {
@@ -497,7 +497,7 @@ impl qobject::KesticApp {
     pub(super) fn list_known_networks_json(self: Pin<&mut Self>) -> i32 {
         self.request_daemon_with(
             Lane::slow("known-networks"),
-            kestic_daemon::dbus_api::KesticClient::list_known_networks,
+            KesticClient::list_known_networks,
             |_| false,
             |_, listed| match listed {
                 Ok(Ok(list)) => (true, json_or(&list, "[]")),
