@@ -178,14 +178,17 @@ impl SharedGuiState {
     }
 }
 
-/// Marks the daemon unreachable in `guard` and advances `reachability_epoch` so any
-/// in-flight `GetState` reply or error from an earlier epoch is ignored.
+/// Marks the daemon unreachable in `guard` and optionally advances `reachability_epoch`
+/// (used when `NameOwnerChanged` / bus loss invalidates all in-flight `GetState` calls).
 pub(crate) fn mark_unreachable_in(
     guard: &mut SharedGuiState,
     error: String,
     clear_first_fetch: bool,
+    bump_epoch: bool,
 ) {
-    guard.reachability_epoch = guard.reachability_epoch.wrapping_add(1);
+    if bump_epoch {
+        guard.reachability_epoch = guard.reachability_epoch.wrapping_add(1);
+    }
     guard.daemon_reachable = false;
     guard.daemon_error = Some(error);
     if clear_first_fetch {

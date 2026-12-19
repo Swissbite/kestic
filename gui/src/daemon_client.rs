@@ -75,7 +75,7 @@ pub(crate) fn initialize_and_sync() {
 
 fn mark_daemon_unreachable(error: String) {
     let mut guard = shared_state().lock_unpoisoned();
-    mark_unreachable_in(&mut guard, error, true);
+    mark_unreachable_in(&mut guard, error, true, true);
 }
 
 /// Ensures the daemon is running (spawning `kestic daemon` without `--autostart` when needed,
@@ -182,13 +182,14 @@ fn apply_fetched_state_to(
     fetch_seq: u64,
 ) -> Option<(bool, bool, bool)> {
     if guard.reachability_epoch != epoch_before || fetch_seq <= guard.last_applied_fetch_seq {
+        if !guard.daemon_reachable && guard.first_fetch_pending {
+            guard.first_fetch_pending = false;
+            guard.state_fetched = true;
+        }
         return None;
     }
     let was_reachable = guard.daemon_reachable;
     guard.last_applied_fetch_seq = fetch_seq;
-    if !was_reachable {
-        guard.reachability_epoch = guard.reachability_epoch.wrapping_add(1);
-    }
     guard.daemon_reachable = true;
     guard.daemon_error = None;
     retain_active_progress(
@@ -218,7 +219,8 @@ fn apply_fetch_error_to(
         }
         return false;
     }
-    mark_unreachable_in(guard, error, true);
+    guard.last_applied_fetch_seq = fetch_seq;
+    mark_unreachable_in(guard, error, true, false);
     true
 }
 

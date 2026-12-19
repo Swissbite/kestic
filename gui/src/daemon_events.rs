@@ -169,7 +169,7 @@ fn session_loop(bus_name: &str, object_path: &str) {
 fn mark_unreachable() {
     {
         let mut guard = shared_state().lock_unpoisoned();
-        mark_unreachable_in(&mut guard, daemon_unavailable_text(), false);
+        mark_unreachable_in(&mut guard, daemon_unavailable_text(), false, true);
     }
     retry_while_unreachable();
     wake_gui();

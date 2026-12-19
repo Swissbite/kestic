@@ -147,8 +147,8 @@ fn stale_get_state_does_not_override_unreachable_epoch() {
     let epoch_before = state_cache.reachability_epoch;
     let seq_before = 1;
 
-    // Simulate NameOwnerChanged / concurrent failure arriving while GetState was in flight.
-    mark_unreachable_in(&mut state_cache, "daemon gone".to_string(), false);
+    // Simulate NameOwnerChanged arriving while GetState was in flight.
+    mark_unreachable_in(&mut state_cache, "daemon gone".to_string(), false, true);
 
     let applied_stale = apply_fetched_state_to(
         &mut state_cache,
@@ -164,6 +164,10 @@ fn stale_get_state_does_not_override_unreachable_epoch() {
         !state_cache.daemon_reachable,
         "daemon_reachable must remain false after stale reply"
     );
+    assert!(
+        !state_cache.first_fetch_pending,
+        "first_fetch_pending must be cleared on stale initial Ok"
+    );
     assert_eq!(
         state_cache
             .state
@@ -178,8 +182,8 @@ fn stale_get_state_does_not_override_unreachable_epoch() {
         "last_state_at must remain intact after stale reply"
     );
 
-    // Delayed initial GetState error from epoch_before must clear first_fetch_pending without
-    // overriding the newer unreachable state.
+    // Delayed initial GetState error from epoch_before must also clear first_fetch_pending.
+    state_cache.first_fetch_pending = true;
     assert!(
         !apply_fetch_error_to(
             &mut state_cache,
@@ -194,73 +198,67 @@ fn stale_get_state_does_not_override_unreachable_epoch() {
         "first_fetch_pending must be cleared when initial GetState fails"
     );
 
-    // Recovery in the current epoch, followed by a delayed error from that same epoch before
-    // recovery, must keep daemon_reachable == true.
-    let recovery_epoch = state_cache.reachability_epoch;
-    let applied_fresh = apply_fetched_state_to(
+    // Older failed GetState in current epoch must not block a strictly newer Ok recovery.
+    let current_epoch = state_cache.reachability_epoch;
+    assert!(apply_fetch_error_to(
         &mut state_cache,
-        minimal_daemon_state("fresh"),
-        recovery_epoch,
+        "older err".to_string(),
+        current_epoch,
         2,
-    );
+    ));
     assert!(
-        applied_fresh.is_some(),
-        "GetState reply from current epoch must be applied"
+        apply_fetched_state_to(
+            &mut state_cache,
+            minimal_daemon_state("fresh"),
+            current_epoch,
+            3,
+        )
+        .is_some(),
+        "newer GetState Ok in same epoch must recover reachability"
     );
+    assert!(state_cache.daemon_reachable);
+
+    // A strictly newer concurrent Ok in the same epoch must also apply.
     assert!(
-        state_cache.daemon_reachable,
-        "daemon_reachable must become true for current epoch"
+        apply_fetched_state_to(
+            &mut state_cache,
+            minimal_daemon_state("newer"),
+            current_epoch,
+            5,
+        )
+        .is_some(),
+        "newer concurrent Ok in same epoch must apply"
     );
     assert_eq!(
         state_cache
             .state
             .as_ref()
             .map(|s| s.daemon_version.as_str()),
-        Some("fresh")
+        Some("newer")
     );
 
-    let post_recovery_epoch = state_cache.reachability_epoch;
-    assert!(
-        !apply_fetch_error_to(
-            &mut state_cache,
-            "ServiceUnknown".to_string(),
-            recovery_epoch,
-            1
-        ),
-        "delayed GetState error from before recovery must not revert daemon_reachable"
-    );
-    assert!(
-        state_cache.daemon_reachable,
-        "daemon_reachable must stay true after delayed pre-recovery error"
-    );
-    assert!(
-        state_cache.daemon_error.is_none(),
-        "daemon_error must remain None after stale error"
-    );
-    assert_eq!(
-        state_cache.reachability_epoch, post_recovery_epoch,
-        "reachability_epoch must remain unchanged after stale error"
-    );
-
-    // An older concurrent Ok reply in the same epoch must not overwrite a newer Ok state.
-    assert!(
-        apply_fetched_state_to(
-            &mut state_cache,
-            minimal_daemon_state("newer"),
-            post_recovery_epoch,
-            4,
-        )
-        .is_some()
-    );
+    // An older concurrent Ok or Err in the same epoch must be ignored.
     assert!(
         apply_fetched_state_to(
             &mut state_cache,
             minimal_daemon_state("older"),
-            post_recovery_epoch,
-            3,
+            current_epoch,
+            4,
         )
         .is_none(),
         "older concurrent GetState reply must not overwrite newer state"
+    );
+    assert!(
+        !apply_fetch_error_to(&mut state_cache, "timeout".to_string(), current_epoch, 4),
+        "older concurrent GetState error in same epoch must be ignored"
+    );
+    assert!(
+        state_cache.daemon_reachable,
+        "daemon_reachable must stay true after older error"
+    );
+    assert!(
+        state_cache.daemon_error.is_none(),
+        "daemon_error must remain None after older error"
     );
     assert_eq!(
         state_cache
