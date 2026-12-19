@@ -242,6 +242,7 @@ fn ac_m5_06_8_install_waits_for_running_backup() {
                     .wait_for('S', "forget", 1, Duration::from_secs(20));
                 assert_eq!(rig.wrapper.of('E', "backup").len(), 1);
                 // quiet window: the install keeps waiting between the restic processes
+                // quiet window: the install keeps waiting while maintenance holds prune
                 std::thread::sleep(Duration::from_millis(500));
                 assert_eq!(
                     status(client, &id).phase,
@@ -572,6 +573,7 @@ fn ac_m5_06_8_install_waits_for_running_preview() {
             rig.wrapper
                 .wait_for('S', "backup", 1, Duration::from_secs(20));
             // quiet window: the install keeps waiting for the dry run
+            // quiet window: the install keeps waiting while maintenance holds prune
             std::thread::sleep(Duration::from_millis(500));
             assert_eq!(
                 status(client, &id).phase,
@@ -717,6 +719,7 @@ fn ac_m5_06_8_install_waits_for_maintenance_restore_and_metadata() {
             wait_install(client, &id, INSTALL_TIMEOUT, "waiting_for_runs", |st| {
                 st.phase == ResticInstallPhase::WaitingForRuns
             });
+            // quiet window: the install keeps waiting while maintenance holds prune
             std::thread::sleep(Duration::from_millis(500));
             assert_eq!(
                 status(client, &id).phase,
@@ -755,6 +758,7 @@ fn ac_m5_06_8_install_waits_for_maintenance_restore_and_metadata() {
             wait_install(client, &id, INSTALL_TIMEOUT, "waiting_for_runs", |st| {
                 st.phase == ResticInstallPhase::WaitingForRuns
             });
+            // quiet window: the install keeps waiting while maintenance holds prune
             std::thread::sleep(Duration::from_millis(500));
             assert_eq!(
                 status(client, &id).phase,
@@ -791,6 +795,7 @@ fn ac_m5_06_8_install_waits_for_maintenance_restore_and_metadata() {
             wait_install(client, &id, INSTALL_TIMEOUT, "waiting_for_runs", |st| {
                 st.phase == ResticInstallPhase::WaitingForRuns
             });
+            // quiet window: the install keeps waiting while maintenance holds prune
             std::thread::sleep(Duration::from_millis(500));
             assert_eq!(
                 status(client, &id).phase,
