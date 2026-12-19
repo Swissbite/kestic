@@ -93,3 +93,12 @@ pub extern "C" fn kestic_smoke_simulate_offline_drive(
     }
     crate::daemon_events::wake_gui();
 }
+
+/// Returns whether the background D-Bus signal listener has subscribed to `NameOwnerChanged`.
+#[unsafe(no_mangle)]
+pub extern "C" fn kestic_smoke_daemon_listening() -> bool {
+    use crate::state_cache::shared_state;
+    use kestic_core::sync::LockUnpoisoned;
+
+    shared_state().lock_unpoisoned().listening
+}

@@ -98,6 +98,9 @@ pub(crate) struct SharedGuiState {
     pub(crate) pending_show_detail: Option<DetailRequest>,
     pub(crate) pending_quit: Option<(bool, String)>,
     pub(crate) maintenance_preview: Option<(String, Result<String, String>)>,
+    /// Incremented whenever the daemon becomes unreachable so an in-flight `GetState` reply
+    /// cannot overwrite `daemon_reachable` back to `true`.
+    pub(crate) reachability_epoch: u64,
     /// The signal listener receives the daemon's signals (and has registered the GUI).
     pub(crate) listening: bool,
     /// When the overview hint of a destination without a recovery kit was put off; `None`
@@ -156,10 +159,16 @@ impl SharedGuiState {
             pending_show_detail: None,
             pending_quit: None,
             maintenance_preview: None,
+            reachability_epoch: 0,
             listening: false,
             kit_hint_snoozes: None,
             blocked_action: None,
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn new_for_test() -> Self {
+        Self::new(GuiLaunchConfig::default())
     }
 }
 

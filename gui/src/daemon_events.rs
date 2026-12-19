@@ -169,6 +169,7 @@ fn session_loop(bus_name: &str, object_path: &str) {
 fn mark_unreachable() {
     {
         let mut guard = shared_state().lock_unpoisoned();
+        guard.reachability_epoch = guard.reachability_epoch.wrapping_add(1);
         guard.daemon_reachable = false;
         guard.daemon_error = Some(daemon_unavailable_text());
         guard.state_fetched = true;

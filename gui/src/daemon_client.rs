@@ -7,13 +7,13 @@
 use crate::daemon_events;
 use crate::i18n::i18n;
 use crate::state_cache::{
-    load_kit_hint_snoozes_once, prune_cached_kit_hint_snoozes, save_kit_hint_snoozes_now,
-    shared_state,
+    SharedGuiState, load_kit_hint_snoozes_once, prune_cached_kit_hint_snoozes,
+    save_kit_hint_snoozes_now, shared_state,
 };
 use kestic_core::model::{Run, RunStatus};
 use kestic_core::sync::LockUnpoisoned;
 use kestic_daemon::dbus_api::{
-    ActiveRunProgressDto, BackupSummaryDto, KESTIC_BUS_NAME, KesticClient,
+    ActiveRunProgressDto, BackupSummaryDto, DaemonStateDto, KESTIC_BUS_NAME, KesticClient,
 };
 use std::collections::{HashMap, HashSet};
 use std::env;
@@ -178,6 +178,31 @@ fn retain_active_progress(
     }
 }
 
+fn apply_fetched_state_to(
+    guard: &mut SharedGuiState,
+    state: DaemonStateDto,
+    epoch_before: u64,
+) -> Option<(bool, bool, bool)> {
+    if guard.reachability_epoch != epoch_before {
+        return None;
+    }
+    let was_reachable = guard.daemon_reachable;
+    guard.daemon_reachable = true;
+    guard.daemon_error = None;
+    retain_active_progress(
+        &mut guard.active_progress,
+        &state.backups,
+        &state.recent_runs,
+        state.overall.active_run_progress.as_ref(),
+    );
+    guard.state = Some(state);
+    guard.last_state_at = Some(crate::time_texts::current_now());
+    let snoozes_changed = prune_cached_kit_hint_snoozes(guard);
+    guard.first_fetch_pending = false;
+    guard.state_fetched = true;
+    Some((!was_reachable, guard.listening, snoozes_changed))
+}
+
 pub(crate) fn refresh_state_now() {
     daemon_events::start();
     let client = match make_client() {
@@ -187,27 +212,17 @@ pub(crate) fn refresh_state_now() {
             return;
         }
     };
+    let epoch_before = shared_state().lock_unpoisoned().reachability_epoch;
 
     match client.get_state() {
         Ok(state) => {
             load_kit_hint_snoozes_once();
-            let (became_reachable, listening, snoozes_changed) = {
+            let applied = {
                 let mut guard = shared_state().lock_unpoisoned();
-                let was_reachable = guard.daemon_reachable;
-                guard.daemon_reachable = true;
-                guard.daemon_error = None;
-                retain_active_progress(
-                    &mut guard.active_progress,
-                    &state.backups,
-                    &state.recent_runs,
-                    state.overall.active_run_progress.as_ref(),
-                );
-                guard.state = Some(state);
-                guard.last_state_at = Some(crate::time_texts::current_now());
-                let snoozes_changed = prune_cached_kit_hint_snoozes(&mut guard);
-                guard.first_fetch_pending = false;
-                guard.state_fetched = true;
-                (!was_reachable, guard.listening, snoozes_changed)
+                apply_fetched_state_to(&mut guard, state, epoch_before)
+            };
+            let Some((became_reachable, listening, snoozes_changed)) = applied else {
+                return;
             };
             if snoozes_changed {
                 save_kit_hint_snoozes_now();
