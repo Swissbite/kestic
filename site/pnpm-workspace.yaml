@@ -8,4 +8,4 @@ minimumReleaseAge: 1440
 # The site uses plain <img> tags and no image optimisation, so Astro's optional
 # image service is not installed (it would pull in native libvips binaries).
 overrides:
-  'sharp:optional': '-'
+  sharp: '-'
