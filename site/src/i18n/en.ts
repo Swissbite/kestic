@@ -279,7 +279,7 @@ export const EN_SHOWCASE: ShowcaseTexts = {
       },
       {
         title: "License & current limits",
-        text: "GPL-3.0-or-later, REUSE-compliant. Append-only (immutable) destinations are not supported in v0.9.0.",
+        text: "GPL-3.0-or-later, REUSE-compliant. Append-only (immutable) destinations are not supported in v0.9.1.",
         label: "Known limitations",
         href: `${REPO_URL}/blob/main/README.md#known-limitations`,
       },
@@ -308,13 +308,13 @@ export const EN_SHOWCASE: ShowcaseTexts = {
       "Installing the .deb optionally configures the official signed APT repository ({aptUrl}, key {keyring}) via debconf so apt and KDE Discover deliver future updates and full AppStream metadata automatically.",
   },
   status: {
-    title: "Release v0.9.0",
+    title: "Release v0.9.1",
     summary:
-      "Eight milestones (M0–M7), v0.7.1, v0.8.0, and v0.9.0 (Languages & German handbook) are complete — adding a full German desktop translation with automatic Swiss and Liechtenstein variants, German online and offline handbooks and manual page, a multilingual website, locale-aware numbers, and narrow-layout polish.",
-    releaseHighlights: "v0.9.0 release highlights",
+      "Eight milestones (M0–M7), v0.7.1, v0.8.0, v0.9.0, and v0.9.1 (UI polish & small fixes) are complete — refining page transitions, loading states, narrow-window command cards, website translation structure, and path-scoped CI checks.",
+    releaseHighlights: "v0.9.1 release highlights",
     onlineHandbook: "Online handbook",
-    plannedAfter: "Planned after v0.9.0 (German)",
-    milestoneHistorySummary: "Milestone history (M0–M7, v0.7.1, v0.8.0, v0.9.0)",
+    plannedAfter: "Planned after v0.9.1 (German)",
+    milestoneHistorySummary: "Milestone history (M0–M7, v0.7.1, v0.8.0, v0.9.0, v0.9.1)",
     milestones: [
       {
         id: "M0",
@@ -386,6 +386,13 @@ export const EN_SHOWCASE: ShowcaseTexts = {
         name: "Languages & German handbook",
         scope:
           "Full German interface with automatic Swiss and Liechtenstein variants, single-file translation workflow, German online/offline handbook and man page, multilingual showcase site, locale-aware numbers, and narrow-layout polish.",
+        state: "done",
+      },
+      {
+        id: "v0.9.1",
+        name: "UI polish & small fixes",
+        scope:
+          "Flicker-free page transitions, immediate run headers and loading states, narrow-width command card layout, website translation cleanup, and path-scoped CI checks.",
         state: "done",
       },
     ],
