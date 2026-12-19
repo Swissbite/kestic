@@ -147,7 +147,15 @@ ColumnLayout {
             to: 100
             indeterminate: headerArea.restoreModel.run_percent < 0
             value: Math.max(0, headerArea.restoreModel.run_percent)
-            Accessible.name: headerArea.restoreModel.run_text
+            Accessible.role: Accessible.ProgressBar
+            Accessible.name: {
+                var base = headerArea.restoreModel.run_text;
+                if (!indeterminate && !base.includes("%")) {
+                    var pct = Texts.percent(Math.round(value));
+                    return base !== "" ? base + " · " + pct : pct;
+                }
+                return base !== "" ? base : i18n("Restoring…");
+            }
         }
         // The close button hides the message by setting `visible`, which ends the binding above;
         // it is bound again, so the next restore shows its message.

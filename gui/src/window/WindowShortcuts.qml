@@ -21,6 +21,12 @@ Item {
     required property var kirigamiWindows
     required property var appBackend
 
+    // The frontmost shown page of the stack, which Ctrl+R / F5 refreshes.
+    function refreshTarget() {
+        var shown = shownPages();
+        return shown.length > 0 ? shown[0] : null;
+    }
+
     // The search field that Ctrl+F focuses: the one of the page with the focus, else the one of
     // the frontmost column that shows one; null without one.
     readonly property Item findTarget: rootWindow.inWizardLayer ? null : searchFieldTarget(rootWindow.activeFocusItem)
@@ -146,6 +152,22 @@ Item {
             var field = keys.findTarget;
             field.forceActiveFocus(Qt.ShortcutFocusReason);
             field.selectAll();
+        }
+    }
+
+    Shortcut {
+        objectName: "refreshShortcut"
+        sequences: ["Ctrl+R", "F5"]
+        enabled: !keys.rootWindow.inWizardLayer
+        onActivated: {
+            var page = keys.refreshTarget();
+            if (page && page.objectName === "restoreSnapshotsPage") {
+                page.refresh();
+            } else if (page && page.objectName === "runDetailPage") {
+                page.refreshDetail();
+            } else {
+                keys.appBackend.checkAvailability(true);
+            }
         }
     }
 

@@ -152,6 +152,41 @@ QStringList names_without_text(QQuickWindow* window, const QString& where) {
     return found;
 }
 
+void collect_progress_bars(QQuickItem* item, QList<QQuickItem*>& out) {
+    if (!item || !item->isVisible()) {
+        return;
+    }
+    if (item->inherits("QQuickProgressBar") && shown(item)) {
+        out << item;
+    }
+    const auto children = item->childItems();
+    for (QQuickItem* child : children) {
+        collect_progress_bars(child, out);
+    }
+}
+
+QStringList progress_bars_without_a11y(QQuickWindow* window, const QString& where) {
+    QStringList found;
+    QList<QQuickItem*> bars;
+    collect_progress_bars(window ? window->contentItem() : nullptr, bars);
+    for (QQuickItem* bar : std::as_const(bars)) {
+        const QString obj_name = bar->objectName().isEmpty() ? QStringLiteral("ProgressBar") : bar->objectName();
+        if (role_of(bar) != QAccessible::ProgressBar) {
+            found << QStringLiteral("%1: %2 has role %3, expected ProgressBar")
+                         .arg(where, obj_name)
+                         .arg(static_cast<int>(role_of(bar)));
+        }
+        const QString acc_name = name_of(bar).trimmed();
+        if (acc_name.isEmpty()) {
+            found << QStringLiteral("%1: %2 has empty Accessible.name").arg(where, obj_name);
+        } else if (!bar->property("indeterminate").toBool() && !acc_name.contains(QLatin1Char('%'))) {
+            found << QStringLiteral("%1: determinate %2 \"%3\" lacks percent")
+                         .arg(where, obj_name, acc_name);
+        }
+    }
+    return found;
+}
+
 QStringList names_shown_twice(QQuickWindow* window, const QString& where) {
     QHash<QString, QStringList> by_name;
     const auto controls = shown_controls(window);
@@ -414,7 +449,11 @@ int names_scene(QQuickWindow* w, QObject*, const QString&, const QString& out_pa
                                   call(w, "openBackupSchedulePage", { home });
                                   rows(QStringLiteral("schedule"), { QStringLiteral("scheduleStartDatePickerButton") });
                               } });
-    const QStringList found = over_screens(screens, names_without_text);
+    QStringList pb_found;
+    const QStringList found = over_screens(screens, [&](QQuickWindow* win, const QString& where) {
+        pb_found << progress_bars_without_a11y(win, where);
+        return names_without_text(win, where);
+    });
     const auto windows = visible_windows();
     for (QQuickWindow* win : windows) {
         if (win != w) {
@@ -425,6 +464,7 @@ int names_scene(QQuickWindow* w, QObject*, const QString&, const QString& out_pa
     rows(QStringLiteral("destination detail"), { QStringLiteral("editMaintenanceRow") });
     CHECK_RC(report(1401, "AC-M6-41-1 (a) name lacks the visible text", found));
     CHECK_RC(report(1402, "AC-M6-41-1 (b) no description of the effect", described));
+    CHECK_RC(report(1404, "AC-M7-702-1 ProgressBar accessibility", pb_found));
     return shot(w, out_path, 1403);
 }
 

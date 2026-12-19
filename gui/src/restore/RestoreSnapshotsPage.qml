@@ -276,6 +276,20 @@ Kirigami.ScrollablePage {
         }
     }
 
+    function refresh() {
+        if (loading) {
+            return;
+        }
+        // The list of backups beside it refreshes too: this is the only «Refresh» then.
+        if (group === "") {
+            reload();
+            appBackend.loadRestoreOverview();
+        } else {
+            endCompare();
+            appBackend.loadRestoreOverview();
+        }
+    }
+
     actions: [
         Kirigami.Action {
             objectName: "restoreCompareAction"
@@ -302,16 +316,7 @@ Kirigami.ScrollablePage {
             icon.name: "view-refresh-symbolic"
             text: Texts.label("refresh")
             enabled: !page.loading
-            onTriggered: {
-                // The list of backups beside it refreshes too: this is the only «Refresh» then.
-                if (page.group === "") {
-                    page.reload();
-                    appBackend.loadRestoreOverview();
-                } else {
-                    page.endCompare();
-                    appBackend.loadRestoreOverview();
-                }
-            }
+            onTriggered: page.refresh()
         },
         Kirigami.Action {
             objectName: "restoreMountAction"
@@ -476,7 +481,21 @@ Kirigami.ScrollablePage {
             type: Kirigami.MessageType.Error
             visible: !page.loading && page.errorText !== ""
             plainText: page.errorText
-            actions: [
+            function refresh() {
+        if (loading) {
+            return;
+        }
+        // The list of backups beside it refreshes too: this is the only «Refresh» then.
+        if (group === "") {
+            reload();
+            appBackend.loadRestoreOverview();
+        } else {
+            endCompare();
+            appBackend.loadRestoreOverview();
+        }
+    }
+
+    actions: [
                 Kirigami.Action {
                     text: Texts.label("retry")
                     onTriggered: page.group === "" ? page.reload() : appBackend.loadRestoreOverview()

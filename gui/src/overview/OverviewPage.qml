@@ -694,6 +694,15 @@ Kirigami.ScrollablePage {
                                 indeterminate: card.activeScanning
                                 value: card.activePercent
                                 Layout.fillWidth: true
+                                Accessible.role: Accessible.ProgressBar
+                                Accessible.name: {
+                                    var base = card.activeProgressText !== "" ? card.activeProgressText : card.statusText;
+                                    if (!indeterminate && !base.includes("%")) {
+                                        var pct = Texts.percent(Math.round(value));
+                                        return base !== "" ? base + " · " + pct : pct;
+                                    }
+                                    return base !== "" ? base : Texts.percent(Math.round(value));
+                                }
                             }
 
                             Controls.Label {

@@ -814,7 +814,15 @@ Kirigami.ApplicationWindow {
                             to: 1
                             indeterminate: appBackend.restic_install_progress < 0
                             value: Math.max(0, appBackend.restic_install_progress)
-                            Accessible.name: appBackend.restic_install_phase_text
+                            Accessible.role: Accessible.ProgressBar
+                            Accessible.name: {
+                                var base = appBackend.restic_install_phase_text;
+                                if (!indeterminate) {
+                                    var pct = Texts.percent(Math.round(value * 100));
+                                    return base !== "" ? base + " · " + pct : pct;
+                                }
+                                return base;
+                            }
                             Layout.fillWidth: true
                         }
 

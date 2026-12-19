@@ -402,6 +402,20 @@ ActionScrollablePage {
                 indeterminate: currentData !== null && currentData.activeScanning
                 value: currentData ? currentData.activePercent : 0
                 Layout.fillWidth: true
+                Accessible.role: Accessible.ProgressBar
+                Accessible.name: {
+                    if (!currentData) {
+                        return "";
+                    }
+                    var base = currentData.activeProgressText !== ""
+                        ? currentData.activeProgressText
+                        : currentData.statusText;
+                    if (!indeterminate && !base.includes("%")) {
+                        var pct = Texts.percent(Math.round(value));
+                        return base !== "" ? base + " · " + pct : pct;
+                    }
+                    return base !== "" ? base : Texts.percent(Math.round(value));
+                }
             }
 
             Controls.Label {

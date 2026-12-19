@@ -417,6 +417,10 @@ pub(crate) mod qobject {
         #[cxx_name = "labelArgs"]
         fn label_args(self: &Texts, code: &QString, args: &QStringList) -> QString;
 
+        /// Localized percentage text (e.g. `25%` in English, `25\u{a0}%` in German).
+        #[qinvokable]
+        fn percent(self: &Texts, value: i32) -> QString;
+
         // BackupsModel
         #[qinvokable]
         #[cxx_override]
@@ -908,6 +912,11 @@ pub struct TextsRust;
 impl qobject::Texts {
     pub(crate) fn label(&self, code: &cxx_qt_lib::QString) -> cxx_qt_lib::QString {
         self.label_args(code, &cxx_qt_lib::QStringList::default())
+    }
+
+    fn percent(&self, value: i32) -> cxx_qt_lib::QString {
+        let clamped = u8::try_from(value.clamp(0, 100)).unwrap_or(0);
+        cxx_qt_lib::QString::from(&crate::i18n::format_percent(clamped))
     }
 
     fn label_args(

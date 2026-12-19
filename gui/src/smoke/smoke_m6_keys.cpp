@@ -11,6 +11,7 @@
 #include "src/smoke/smoke_m6.h"
 #include <QAccessible>
 #include <QFile>
+#include <QSignalSpy>
 #include <QGuiApplication>
 #include <QKeySequence>
 #include <QQmlListReference>
@@ -1061,6 +1062,67 @@ void run_notify_details_scene(QQuickWindow* window, QObject* backend, const std:
         });
 }
 
+// AC-M7-702-2: Ctrl+R and F5 refresh RestoreSnapshotsPage, RunDetailPage, or checkAvailability.
+int refresh_checks(QQuickWindow* w, QObject* backend, const QString& out_path) {
+    CHECK(2809,
+        wait_until([&] { return backend->property("daemon_reachable").toBool() && !backup_id_at(w, 0).isEmpty(); },
+            30000),
+        "backups loaded");
+    const QMetaObject* meta = backend->metaObject();
+    const auto sig = [&](const char* name) {
+        const int idx = meta->indexOfSignal(name);
+        return meta->method(idx);
+    };
+
+    // (c) On OverviewPage, Ctrl+R and F5 trigger appBackend.checkAvailability(true) -> modelsUpdated().
+    switch_tab(w, 0);
+    QSignalSpy models_spy(backend, sig("modelsUpdated()"));
+    for (const auto& [key, mods, label] : {
+             std::tuple { Qt::Key_R, Qt::KeyboardModifiers(Qt::ControlModifier), "Ctrl+R on overview" },
+             std::tuple { Qt::Key_F5, Qt::KeyboardModifiers(Qt::NoModifier), "F5 on overview" } }) {
+        models_spy.clear();
+        send_key(w, key, mods);
+        CHECK(2810, wait_until([&] { return models_spy.count() >= 1; }, 10000), label);
+    }
+
+    // (b) On RunDetailPage, Ctrl+R and F5 reload run details -> daemonCallDone().
+    switch_tab(w, 3);
+    CHECK(2811, wait_until([&] { return lookup(w, "runDetailPage") != nullptr; }, 10000),
+        "runDetailPage opened");
+    wait_settled(w, top_page(w));
+    QSignalSpy call_spy(backend, sig("daemonCallDone(int,bool,QString)"));
+    for (const auto& [key, mods, label] : {
+             std::tuple { Qt::Key_R, Qt::KeyboardModifiers(Qt::ControlModifier), "Ctrl+R on runDetailPage" },
+             std::tuple { Qt::Key_F5, Qt::KeyboardModifiers(Qt::NoModifier), "F5 on runDetailPage" } }) {
+        call_spy.clear();
+        send_key(w, key, mods);
+        CHECK(2812, wait_until([&] { return call_spy.count() >= 1; }, 10000), label);
+    }
+
+    // (a) On RestoreSnapshotsPage, Ctrl+R and F5 reload snapshots and restore overview.
+    const QString photos = backup_id_at(w, 0);
+    CHECK(2813, !photos.isEmpty(), "backup id available");
+    switch_tab(w, 4);
+    QMetaObject::invokeMethod(w, "showRestoreSnapshots", Q_ARG(QVariant, photos), Q_ARG(QVariant, QString()),
+        Q_ARG(QVariant, QStringLiteral("Photos")));
+    QAbstractItemModel* snaps = model_named(w, "restoreSnapshotsModel");
+    CHECK(2814, wait_until([&] { return lookup(w, "restoreSnapshotsPage") != nullptr && snaps && snaps->rowCount() > 0; }, 30000),
+        "restoreSnapshotsPage loaded");
+    wait_settled(w, top_page(w));
+    QSignalSpy overview_spy(backend, sig("restoreOverviewUpdated()"));
+    QSignalSpy snaps_spy(backend, sig("restoreSnapshotsUpdated()"));
+    for (const auto& [key, mods, label] : {
+             std::tuple { Qt::Key_R, Qt::KeyboardModifiers(Qt::ControlModifier), "Ctrl+R on restoreSnapshotsPage" },
+             std::tuple { Qt::Key_F5, Qt::KeyboardModifiers(Qt::NoModifier), "F5 on restoreSnapshotsPage" } }) {
+        overview_spy.clear();
+        snaps_spy.clear();
+        send_key(w, key, mods);
+        CHECK(2815, wait_until([&] { return overview_spy.count() >= 1 && snaps_spy.count() >= 1; }, 10000), label);
+    }
+
+    return shot(w, out_path, 2816);
+}
+
 void run_keys_scene(QQuickWindow* window, QObject* backend, const QString& scene,
     const std::shared_ptr<QStringList>& warnings, const QString& out_path, const QString& lang) {
     static const NamedScenario<int (*)(QQuickWindow*, QObject*, const QString&, const QString&)> kScenarios[] = {
@@ -1083,6 +1145,9 @@ void run_keys_scene(QQuickWindow* window, QObject* backend, const QString& scene
         { "m6-keys-menus-and-find", [](QQuickWindow* w, QObject* b, const QString& l, const QString& out) {
             CHECK_RC(find_checks(w, b, QString()));
             return menus_checks(w, b, l, out);
+        } },
+        { "m6-keys-refresh", [](QQuickWindow* w, QObject* b, const QString&, const QString& out) {
+            return refresh_checks(w, b, out);
         } },
     };
     int rc = -1;
