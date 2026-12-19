@@ -15,7 +15,7 @@ namespace kestic::smoke {
 namespace {
 
 using namespace m3;
-using m5::scene_y;
+using kestic::smoke::scene_y;
 using m5::set_text;
 
 QByteArray card_name(const char* card) {
@@ -261,27 +261,6 @@ int scenario_drive_list(const Ctx& c) {
     });
     CHECK_EQ(12084, unnamed, QString(), "control without accessible name");
     return shot(w, c.out_path, 12085);
-}
-
-// Whether `item` is `ancestor` or lies below it.
-bool lies_in(QQuickItem* item, QQuickItem* ancestor) {
-    for (QQuickItem* it = item; it; it = it->parentItem()) {
-        if (it == ancestor) {
-            return true;
-        }
-    }
-    return false;
-}
-
-// The index of the row of `list` that holds the keyboard focus; -1 when the focus is elsewhere.
-int focused_row_of(QQuickWindow* w, QQuickItem* list) {
-    auto* content = list->property("contentItem").value<QQuickItem*>();
-    for (QQuickItem* it = w->activeFocusItem(); it; it = it->parentItem()) {
-        if (it->parentItem() == content) {
-            return it->property("index").toInt();
-        }
-    }
-    return -1;
 }
 
 // AC-M4-01-7 for the removable drives of «External Drive / USB» (two drives from the UDisks2

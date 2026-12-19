@@ -29,61 +29,12 @@ namespace {
 
 using m3::loc;
 
-QObject* page_stack(QQuickWindow* w) {
-    return w->property("pageStack").value<QObject*>();
-}
-
-int stack_depth(QQuickWindow* w) {
-    QObject* stack = page_stack(w);
-    return stack ? stack->property("depth").toInt() : -1;
-}
-
-QQuickItem* page_at(QQuickWindow* w, int index) {
-    const QQmlListReference pages(page_stack(w), "items");
-    return index >= 0 && index < pages.count() ? qobject_cast<QQuickItem*>(pages.at(index)) : nullptr;
-}
+inline void settle(QQuickWindow* w) { settle_pages(w); }
+inline QQuickItem* visible_named(QQuickWindow* w, const char* name) { return visible_item(w, name); }
 
 QString top_page_name(QQuickWindow* w) {
-    QQuickItem* page = page_at(w, stack_depth(w) - 1);
+    QQuickItem* page = top_page(w);
     return page ? page->objectName() : QString();
-}
-
-// Waits until the pages stand still and every page asked for exists.
-void settle(QQuickWindow* w) {
-    wait_until([&] {
-        finish_incubation(w);
-        return !pages_moving(w);
-    }, 5000);
-}
-
-void switch_tab(QQuickWindow* w, int tab) {
-    QMetaObject::invokeMethod(w, "switchTab", Q_ARG(QVariant, tab));
-    settle(w);
-}
-
-bool holds_focus(QQuickWindow* w, const QQuickItem* item) {
-    for (QQuickItem* it = w->activeFocusItem(); it; it = it->parentItem()) {
-        if (it == item) {
-            return true;
-        }
-    }
-    return false;
-}
-
-QQuickItem* visible_named(QQuickWindow* w, const char* name) {
-    QQuickItem* found = nullptr;
-    const auto named = objects_named(w, name);
-    for (QObject* o : named) {
-        auto* it = qobject_cast<QQuickItem*>(o);
-        if (it && it->isVisible()) {
-            found = it;
-        }
-    }
-    return found;
-}
-
-QRectF scene_rect(QQuickItem* it) {
-    return QRectF(it->mapToScene(QPointF(0, 0)), QSizeF(it->width(), it->height()));
 }
 
 // Where the open popup `menu` is drawn, in window coordinates.

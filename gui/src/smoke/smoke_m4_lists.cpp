@@ -679,17 +679,6 @@ int scenario_restic_recommended(const Ctx& c) {
     return 0;
 }
 
-// The index of the row of `list` that holds the keyboard focus; -1 when the focus is elsewhere.
-int focused_row_of(QQuickWindow* w, QQuickItem* list) {
-    auto* content = list->property("contentItem").value<QQuickItem*>();
-    for (QQuickItem* it = w->activeFocusItem(); it; it = it->parentItem()) {
-        if (it->parentItem() == content) {
-            return it->property("index").toInt();
-        }
-    }
-    return -1;
-}
-
 // AC-M4-01-7 (d) for `list`: no visible item in the list's content (rows, headings) is a Tab
 // stop of its own.
 int check_no_row_tab_stop(QQuickItem* list) {

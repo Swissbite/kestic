@@ -14,17 +14,6 @@ namespace {
 
 using namespace m3;
 
-// The row of `id` (role `id_role`) in the model `model_name`, or -1.
-int model_row(QQuickWindow* w, const char* model_name, const char* id_role, const QString& id) {
-    QAbstractItemModel* model = model_named(w, model_name);
-    for (int row = 0; model && row < model->rowCount(); ++row) {
-        if (role_value(model, row, id_role).toString() == id) {
-            return row;
-        }
-    }
-    return -1;
-}
-
 // The revision of the backup or destination `id` in the window's state.
 QString backend_revision(QObject* backend, const char* kind, const QString& id) {
     QString revision;

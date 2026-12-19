@@ -468,13 +468,10 @@ struct DirectCase {
 
 // The settings window opened like the menu does.
 QQuickWindow* settings_window(QQuickWindow* w) {
-    QMetaObject::invokeMethod(w, "openSettingsWindow");
-    auto* sw = w->findChild<QQuickWindow*>(QStringLiteral("settingsWindow"));
-    if (!sw || !wait_until([&] { return sw->isVisible(); }, 3000)) {
-        return nullptr;
+    QQuickWindow* sw = open_settings(w);
+    if (sw) {
+        settle(sw);
     }
-    finish_incubation(sw);
-    settle(sw);
     return sw;
 }
 

@@ -36,18 +36,6 @@ inline int shot(const Ctx& c, int code) {
     return ::kestic::smoke::shot(c.window, c.out_path, code);
 }
 
-// The visible item called `name` (nullptr when there is none or it is hidden).
-inline QQuickItem* visible_item(QQuickWindow* w, const char* name) {
-    const QList<QObject*> objects = m3::objects_named(w, name);
-    for (QObject* o : objects) {
-        auto* it = qobject_cast<QQuickItem*>(o);
-        if (it && it->isVisible()) {
-            return it;
-        }
-    }
-    return nullptr;
-}
-
 inline int model_rows(QQuickWindow* w, const char* model) {
     QAbstractItemModel* m = model_named(w, model);
     return m ? m->rowCount() : -1;
@@ -337,16 +325,6 @@ inline QString screenshot_variant(const QString& out_path, const char* suffix) {
     return path;
 }
 
-// Whether `item` is `ancestor` or lies below it.
-inline bool lies_in(QQuickItem* item, QQuickItem* ancestor) {
-    for (QQuickItem* it = item; it; it = it->parentItem()) {
-        if (it == ancestor) {
-            return true;
-        }
-    }
-    return false;
-}
-
 // Presses Tab until the keyboard focus is in `list` (at most `max_steps` times).
 inline bool tab_into(QQuickWindow* w, QQuickItem* list, int max_steps) {
     for (int i = 0; i < max_steps; ++i) {
@@ -356,10 +334,6 @@ inline bool tab_into(QQuickWindow* w, QQuickItem* list, int max_steps) {
         send_key(w, Qt::Key_Tab, Qt::NoModifier, QStringLiteral("\t"));
     }
     return lies_in(w->activeFocusItem(), list);
-}
-
-inline QString focus_name(QQuickWindow* w) {
-    return describe_focus_item(w->activeFocusItem());
 }
 
 inline void press_backtab(QQuickWindow* w) {

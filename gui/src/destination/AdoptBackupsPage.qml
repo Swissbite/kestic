@@ -7,12 +7,11 @@ import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import net.daester.kestic 1.0
 
-Kirigami.ScrollablePage {
+ActionScrollablePage {
     id: page
     objectName: "adoptBackupsPage"
     title: Texts.label("take_backups_over")
 
-    required property var rootWindow
     required property var appBackend
     required property string destinationId
 
@@ -162,20 +161,6 @@ Kirigami.ScrollablePage {
     Component.onDestruction: {
         rootWindow.forgetPendingCall(listRequest);
         rootWindow.forgetPendingCall(adoptRequest);
-    }
-
-    // The page shows its actions in its own bars (PageActionsBar.qml), not in Kirigami's.
-    globalToolBarStyle: Kirigami.ApplicationHeaderStyle.None
-
-    header: PageActionsBar {
-        ownerPage: page
-        narrow: page.rootWindow.narrowMode
-    }
-
-    footer: PageActionsBar {
-        ownerPage: page
-        narrow: page.rootWindow.narrowMode
-        atBottom: true
     }
 
     actions: [

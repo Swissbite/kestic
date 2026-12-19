@@ -10,12 +10,11 @@ import net.daester.kestic 1.0
 // The recovery kit of a destination: its key ID and creation day, never the passphrase (Kestic
 // does not keep it). Creating or renewing a kit runs in steps on this page: explanation, the kit
 // with the required confirmation, the result.
-Kirigami.ScrollablePage {
+ActionScrollablePage {
     id: page
     objectName: "recoveryKitPage"
     title: Texts.label("recovery_kit")
 
-    required property var rootWindow
     required property var appBackend
     required property string destinationId
 
@@ -142,14 +141,6 @@ Kirigami.ScrollablePage {
         appBackend.clearBlockedKitAction();
     }
 
-    globalToolBarStyle: Kirigami.ApplicationHeaderStyle.None
-
-    header: PageActionsBar {
-        id: recoveryKitActionsHeader
-        ownerPage: page
-        narrow: page.rootWindow.narrowMode
-    }
-
     actions: [
         Kirigami.Action {
             id: nextAction
@@ -211,8 +202,7 @@ Kirigami.ScrollablePage {
     }
 
     function toolbarButtonFor(act) {
-        var bar = rootWindow.narrowMode ? recoveryKitActionsFooter : recoveryKitActionsHeader;
-        return actionButton(bar, act);
+        return actionButton(page.activeActionsBar, act);
     }
 
     // The control that takes the focus when the stage changes, so the keyboard stays in the flow.
@@ -513,12 +503,5 @@ Kirigami.ScrollablePage {
             opacity: 0.75
             text: page.outcomeDetail
         }
-    }
-
-    footer: PageActionsBar {
-        id: recoveryKitActionsFooter
-        ownerPage: page
-        narrow: page.rootWindow.narrowMode
-        atBottom: true
     }
 }

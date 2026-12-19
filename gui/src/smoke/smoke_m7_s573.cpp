@@ -28,11 +28,6 @@ namespace kestic::smoke {
 
 namespace {
 
-bool focus_inside(QQuickWindow* w, QQuickItem* container) {
-    QQuickItem* f = w->activeFocusItem();
-    return container != nullptr && f != nullptr && (f == container || container->isAncestorOf(f));
-}
-
 int unify_snapshots_checks(QQuickWindow* w, QObject* backend, const QString& out_path) {
     const QString beta = qEnvironmentVariable("KESTIC_SMOKE_BETA_ID");
     const QString ro = qEnvironmentVariable("KESTIC_SMOKE_RO_ID");
@@ -72,7 +67,7 @@ int unify_snapshots_checks(QQuickWindow* w, QObject* backend, const QString& out
     QQuickItem* restore_page = lookup(w, "restorePage");
     CHECK(19107, restore_page != nullptr && restore_page->property("selectedBackupId").toString() == beta,
           "RestorePage did not select Beta");
-    CHECK(19108, wait_until([&] { return focus_inside(w, snaps_page); }, 3000),
+    CHECK(19108, wait_until([&] { return holds_focus(w, snaps_page); }, 3000),
           "Keyboard focus did not land inside RestoreSnapshotsPage");
 
     QObject* del_act = lookup<QObject>(w, "restoreDeleteSnapshotsAction");
@@ -168,7 +163,7 @@ int unify_snapshots_checks(QQuickWindow* w, QObject* backend, const QString& out
             finish_incubation(w);
             QQuickItem* p = lookup(w, "restoreSnapshotsPage");
             return stack->property("depth").toInt() == 2 && p != nullptr && p->isVisible()
-                && focus_inside(w, p) && !pages_moving(w);
+                && holds_focus(w, p) && !pages_moving(w);
         }, 3000), "Re-opening RestoreSnapshotsPage in narrow mode did not focus it");
     }
 
@@ -392,7 +387,7 @@ int check_overview_and_select_checks(QQuickWindow* w, QObject* backend, const QS
             && role_value(backups, 0, "subtitle").toString() == m3::loc(lang, "0 snapshots", "0 Snapshots")
             && groups != nullptr && groups->rowCount() == 0;
     }, 20000), "check_overview did not update subtitles and hide empty Other snapshots");
-    CHECK(19255, wait_until([&] { return focus_inside(w, restore_page); }, 2000),
+    CHECK(19255, wait_until([&] { return holds_focus(w, restore_page); }, 2000),
           "NFR-09: focus dropped out of restorePage when Other snapshots became empty");
 
     // 1b. Trigger Refresh via keyboard (Tab to header Refresh button, Return): focus stays inside restorePage.
@@ -403,7 +398,7 @@ int check_overview_and_select_checks(QQuickWindow* w, QObject* backend, const QS
         finish_incubation(w);
         return !backend->property("restore_overview_loading").toBool();
     }, 20000), "Refresh did not finish");
-    CHECK(19263, wait_until([&] { return focus_inside(w, restore_page); }, 2000),
+    CHECK(19263, wait_until([&] { return holds_focus(w, restore_page); }, 2000),
           "NFR-09: focus dropped out of restorePage after keyboard Refresh");
 
     // 2. Activate the first backup via Return (both wide and narrow mode): opens RestoreSnapshotsPage.
@@ -1089,7 +1084,7 @@ static int cross_tab_transition_checks(
     }, 10000), "RunDetail did not finish loading commands after releasing hold");
     rd_tabs->setProperty("currentIndex", 0);
     QCoreApplication::processEvents();
-    CHECK(66314, wait_until([&] { return focus_inside(w, lookup(w, "runDetailPage")); }, 3000),
+    CHECK(66314, wait_until([&] { return holds_focus(w, lookup(w, "runDetailPage")); }, 3000),
           "focus did not land inside runDetailPage");
     CHECK_RC(pop_and_check_root("historyPage", "runListItem", 66315));
 
@@ -1105,7 +1100,7 @@ static int cross_tab_transition_checks(
             send_key(w, Qt::Key_Return);
             return lookup(w, "backupDetailPage") != nullptr;
         }));
-    CHECK(66323, wait_until([&] { return focus_inside(w, lookup(w, "backupDetailPage")); }, 3000),
+    CHECK(66323, wait_until([&] { return holds_focus(w, lookup(w, "backupDetailPage")); }, 3000),
           "focus did not land inside backupDetailPage (push)");
     CHECK_RC(pop_and_check_root("backupsListPage", "backupListItem", 66324));
 
@@ -1131,7 +1126,7 @@ static int cross_tab_transition_checks(
             send_key(w, Qt::Key_Return);
             return lookup(w, "backupDetailPage") != nullptr;
         }));
-    CHECK(66331, wait_until([&] { return focus_inside(w, lookup(w, "backupDetailPage")); }, 3000),
+    CHECK(66331, wait_until([&] { return holds_focus(w, lookup(w, "backupDetailPage")); }, 3000),
           "focus did not land inside backupDetailPage (reuse)");
     CHECK_RC(pop_and_check_root("backupsListPage", "backupListItem", 66332));
 
@@ -1147,7 +1142,7 @@ static int cross_tab_transition_checks(
             send_key(w, Qt::Key_Return);
             return lookup(w, "destinationDetailPage") != nullptr;
         }));
-    CHECK(66343, wait_until([&] { return focus_inside(w, lookup(w, "destinationDetailPage")); }, 3000),
+    CHECK(66343, wait_until([&] { return holds_focus(w, lookup(w, "destinationDetailPage")); }, 3000),
           "focus did not land inside destinationDetailPage");
     CHECK_RC(pop_and_check_root("destinationsListPage", "destinationListItem", 66344));
 
@@ -1180,7 +1175,7 @@ static int cross_tab_transition_checks(
             && ph != nullptr && !ph->isVisible()
             && m3::count_visible(w, "restoreSnapshotListItem") >= 1;
     }, 15000), "RestoreSnapshots did not finish loading after releasing hold");
-    CHECK(66358, wait_until([&] { return focus_inside(w, lookup(w, "restoreSnapshotsPage")); }, 3000),
+    CHECK(66358, wait_until([&] { return holds_focus(w, lookup(w, "restoreSnapshotsPage")); }, 3000),
           "focus did not land inside restoreSnapshotsPage");
 
     // RestoreSnapshots -> RestoreBrowse with held `restic ls` (QueryStatus.qml 432 px loading check).

@@ -373,18 +373,6 @@ int window_size_checks(QQuickWindow* w, const QString&, const QString& out_path)
 }
 
 
-bool is_descendant_of(QQuickItem* item, QQuickItem* ancestor) {
-    if (!ancestor) {
-        return false;
-    }
-    for (QQuickItem* p = item; p != nullptr; p = p->parentItem()) {
-        if (p == ancestor) {
-            return true;
-        }
-    }
-    return false;
-}
-
 int check_excludes_descendants_fit(
     QQuickItem* col,
     QQuickItem* flick,
@@ -398,7 +386,7 @@ int check_excludes_descendants_fit(
     QList<QQuickItem*> descendants;
     collect_visual_descendants(col, descendants);
     for (QQuickItem* it : std::as_const(descendants)) {
-        if (!it->isVisible() || it->width() <= 0.0 || it->height() <= 0.0 || is_descendant_of(it, excludes_scroll)) {
+        if (!it->isVisible() || it->width() <= 0.0 || it->height() <= 0.0 || lies_in(it, excludes_scroll)) {
             continue;
         }
         if (it->inherits("QQuickAbstractButton") || it->inherits("QQuickTextField")

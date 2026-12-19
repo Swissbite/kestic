@@ -20,17 +20,7 @@ namespace {
 
 // The settings window, opened from the main window like the menu does, with its page laid out.
 QQuickWindow* open_settings(QQuickWindow* w) {
-    QMetaObject::invokeMethod(w, "openSettingsWindow");
-    auto* sw = w->findChild<QQuickWindow*>(QStringLiteral("settingsWindow"));
-    if (!sw || !wait_until([&] { return sw->isVisible(); }, 3000)) {
-        return nullptr;
-    }
-    finish_incubation(sw);
-    wait_until([&] {
-        QQuickItem* button = lookup(sw, "autostartSettingsButton");
-        return button && button->height() > 0.0;
-    }, 2000);
-    return sw;
+    return ::kestic::smoke::open_settings(w, "autostartSettingsButton");
 }
 
 // What the fake `kcmshell6` or `systemsettings` wrote, one line per start (empty without a file).

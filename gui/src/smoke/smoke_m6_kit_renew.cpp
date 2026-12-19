@@ -51,12 +51,6 @@ int open_kit_page(QQuickWindow* w, const QString& dest_id, PageCodes codes) {
     return 0;
 }
 
-// The shown button of the footer of `dialog` whose text contains one of `texts` ("A|B").
-QQuickItem* dialog_button(QObject* dialog, const char* texts) {
-    auto* footer = dialog->property("footer").value<QQuickItem*>();
-    return footer ? visible_button(footer, texts) : nullptr;
-}
-
 struct AskCodes {
     int click;
     int open;
