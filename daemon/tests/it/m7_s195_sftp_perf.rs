@@ -15,7 +15,7 @@ use common::m3::{
 use common::{SYSTEM_PROGRAMS_DIR, run_isolated_test_with_system_programs};
 use kestic_core::model::{Backup, Destination, RunStatus, Source};
 use kestic_daemon::dbus_api::{BackendSecrets, KesticClient};
-use kestic_i18n::codes::ErrorKind;
+use kestic_i18n::codes::{ConnectionTestCode, ErrorKind};
 use kestic_test_support::password::strong_password;
 use kestic_test_support::sftp_server::SftpServerGuard;
 use kestic_test_support::tools::write_executable;
@@ -74,7 +74,10 @@ fn sftp_dest(name: &str, server: &SftpServerGuard, path: &Path) -> Destination {
 }
 
 fn trust_and_add(client: &KesticClient, dest: &Destination, password: &str) {
-    common::sftp::trust_sftp_host_key_if_unknown(client, dest, "init");
+    let tested = common::sftp::trust_sftp_host_key_if_unknown(client, dest, "init");
+    if tested.error_kind != Some(ConnectionTestCode::UnknownHostKey) {
+        assert!(tested.ok, "unexpected connection test failure: {tested:?}");
+    }
     client
         .add_destination(dest, "init", password, &BackendSecrets::default())
         .expect("AddDestination");

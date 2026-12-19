@@ -6,7 +6,7 @@
 use super::m3::{M3Daemon, M3DaemonOpts, ResticVariant, ResticWrapper, spawn_m3_daemon};
 use kestic_core::clock::FakeClock;
 use kestic_core::model::{Destination, DestinationKind};
-use kestic_daemon::dbus_api::{BackendSecrets, HostKeyDto, KesticClient};
+use kestic_daemon::dbus_api::{BackendSecrets, ConnectionTestResultDto, HostKeyDto, KesticClient};
 use kestic_i18n::codes::ConnectionTestCode;
 use kestic_test_support::sftp_server::SftpServerGuard;
 use std::path::{Path, PathBuf};
@@ -99,18 +99,22 @@ pub fn trust_sftp_host_key(client: &KesticClient, dest: &Destination, mode: &str
     key
 }
 
-/// Trusts `dest`'s host key if the connection test reports an unknown key; otherwise allows an
-/// already-trusted server (useful when looping across multiple restic variants sharing
-/// `known_hosts`).
-pub fn trust_sftp_host_key_if_unknown(client: &KesticClient, dest: &Destination, mode: &str) {
+/// Trusts `dest`'s host key if the connection test reports an unknown key; otherwise returns the
+/// test result as-is (useful when looping across multiple restic variants sharing `known_hosts`
+/// or when callers inspect the outcome).
+pub fn trust_sftp_host_key_if_unknown(
+    client: &KesticClient,
+    dest: &Destination,
+    mode: &str,
+) -> ConnectionTestResultDto {
     let tested = client
         .test_destination_connection(dest, mode, "", &BackendSecrets::default())
         .expect("TestDestinationConnection");
-    if tested.error_kind == Some(ConnectionTestCode::UnknownHostKey)
-        && let Some(key) = tested.host_key
-    {
+    if tested.error_kind == Some(ConnectionTestCode::UnknownHostKey) {
+        let key = tested.host_key.as_ref().expect("offered host key");
         client
             .trust_host_key(&key.host_key_id)
             .expect("TrustHostKey");
     }
+    tested
 }

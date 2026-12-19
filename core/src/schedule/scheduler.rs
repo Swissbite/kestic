@@ -920,6 +920,8 @@ pub struct DestinationMaintenanceEvalInput<'a> {
     pub global_pause: Option<&'a PauseState>,
     pub destination_busy: bool,
     pub destination_reachable: bool,
+    /// True when the destination's last maintenance run stopped with a blocking host-key/TLS error
+    /// (see `maintenance_run_blocks_schedule`).
     pub has_permanent_error: bool,
 }
 

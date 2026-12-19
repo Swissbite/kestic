@@ -2,18 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use super::*;
+use kestic_test_support::release_mock::{write_restic_0_16_4_stand_in, write_restic_stand_in};
 use std::os::unix::fs::{PermissionsExt, symlink};
-
-fn write_version_script(path: &Path, version: &str) -> PathBuf {
-    std::fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
-    std::fs::write(
-        path,
-        format!("#!/bin/sh\necho '{{\"message_type\":\"version\",\"version\":\"{version}\"}}'\n"),
-    )
-    .expect("write script");
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
-    path.to_path_buf()
-}
 
 #[test]
 fn from_search_path_ignores_system_path_when_override_is_empty() {
@@ -39,9 +29,9 @@ fn from_search_path_ignores_system_path_when_override_is_empty() {
 #[test]
 fn ac_m5_07_5_app_managed_active_source_and_switch_offer() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let app = write_version_script(&dir.path().join("data/restic"), "0.19.1");
-    let own_system = write_version_script(&dir.path().join("bin/restic"), "0.18.1");
-    let old_system = write_version_script(&dir.path().join("old/restic"), "0.16.4");
+    let app = write_restic_stand_in(&dir.path().join("data/restic"), "0.19.1");
+    let own_system = write_restic_stand_in(&dir.path().join("bin/restic"), "0.18.1");
+    let old_system = write_restic_0_16_4_stand_in(&dir.path().join("old/restic"));
     let linked_system = dir.path().join("link/restic");
     std::fs::create_dir_all(linked_system.parent().expect("parent")).expect("mkdir");
     symlink(&app, &linked_system).expect("symlink");
@@ -116,8 +106,8 @@ fn ac_m5_07_5_app_managed_active_source_and_switch_offer() {
 #[test]
 fn ac_m5_07_5_evaluate_restic_source_rules() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let app = write_version_script(&dir.path().join("data/restic"), "0.19.1");
-    let own_system = write_version_script(&dir.path().join("bin/restic"), "0.18.1");
+    let app = write_restic_stand_in(&dir.path().join("data/restic"), "0.19.1");
+    let own_system = write_restic_stand_in(&dir.path().join("bin/restic"), "0.18.1");
     let linked_system = dir.path().join("link/restic");
     std::fs::create_dir_all(linked_system.parent().expect("parent")).expect("mkdir");
     symlink(&app, &linked_system).expect("symlink");

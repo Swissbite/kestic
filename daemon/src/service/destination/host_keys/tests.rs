@@ -141,7 +141,7 @@ fn two_daemon_cores_have_isolated_host_key_offers() {
     let make_core = |name: &str| {
         let dir = tempfile::tempdir().expect("tempdir");
         let cfg = DaemonRunConfig {
-            bus_name: format!("net.daester.Kestic.Test.{name}"),
+            bus_name: kestic_test_support::bus::test_bus_name("Test.", name),
             config_path: Some(dir.path().join("config.toml")),
             state_dir: Some(dir.path().join("state")),
             clock: Arc::new(FakeClock::new(START)),

@@ -184,7 +184,9 @@ pub fn restic_0_16_4_stand_in_script() -> &'static str {
 
 fn write_stand_in_bytes(path: &Path, bytes: &[u8]) -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
-    if let Some(parent) = path.parent() {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
         std::fs::create_dir_all(parent).expect("create stand-in parent dir");
     }
     std::fs::write(path, bytes).expect("write restic stand-in");
