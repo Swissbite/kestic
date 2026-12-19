@@ -234,8 +234,13 @@ pub(crate) fn refresh_state_now() {
     let client = match make_client() {
         Ok(c) => c,
         Err(err) => {
-            let mut guard = shared_state().lock_unpoisoned();
-            apply_fetch_error_to(&mut guard, err, epoch_before, fetch_seq);
+            let applied = {
+                let mut guard = shared_state().lock_unpoisoned();
+                apply_fetch_error_to(&mut guard, err, epoch_before, fetch_seq)
+            };
+            if applied {
+                daemon_events::retry_while_unreachable();
+            }
             return;
         }
     };

@@ -267,4 +267,30 @@ fn stale_get_state_does_not_override_unreachable_epoch() {
             .map(|s| s.daemon_version.as_str()),
         Some("newer")
     );
+
+    // An older in-flight Ok arriving after a newer Err in the same epoch must be ignored.
+    assert!(apply_fetch_error_to(
+        &mut state_cache,
+        "newer err".to_string(),
+        current_epoch,
+        7,
+    ));
+    assert!(
+        apply_fetched_state_to(
+            &mut state_cache,
+            minimal_daemon_state("older-after-err"),
+            current_epoch,
+            6,
+        )
+        .is_none(),
+        "older Ok arriving after newer Err in same epoch must not restore reachability"
+    );
+    assert!(!state_cache.daemon_reachable);
+    assert_eq!(
+        state_cache
+            .state
+            .as_ref()
+            .map(|s| s.daemon_version.as_str()),
+        Some("newer")
+    );
 }
