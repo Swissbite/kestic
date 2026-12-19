@@ -63,6 +63,12 @@ void run_m6_smoke_scenario(
         { "m8-s574-snapshots-preview", [](QQuickWindow* w, QObject* b, const auto& warn, const QString& out, const QString& l, qint64) {
             run_m8_s574_snapshots_preview_scene(w, b, warn, out, l);
         } },
+        { "m7-700-history-maintenance", [](QQuickWindow* w, QObject* b, const auto& warn, const QString& out, const QString& l, qint64) {
+            run_m7_700_history_maintenance_scene(w, b, warn, out, l);
+        } },
+        { "m7-700-active-log-autofollow", [](QQuickWindow* w, QObject* b, const auto& warn, const QString& out, const QString& l, qint64) {
+            run_m7_700_active_log_autofollow_scene(w, b, warn, out, l);
+        } },
         { "m8-s552-mount", [](QQuickWindow* w, QObject* b, const auto& warn, const QString& out, const QString& l, qint64) {
             run_m8_s552_mount_scene(w, b, warn, out, l);
         } },

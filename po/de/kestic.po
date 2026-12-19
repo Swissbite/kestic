@@ -2748,6 +2748,10 @@ msgstr "Probleme"
 msgid "Filter runs with issues"
 msgstr "Läufe mit Problemen filtern"
 
+#: gui/src/run/HistoryPage.qml
+msgid "Filter maintenance runs"
+msgstr "Wartungsläufe filtern"
+
 #: gui/src/run/HistoryPage.qml:125
 msgid "Search history…"
 msgstr "Verlauf durchsuchen…"
