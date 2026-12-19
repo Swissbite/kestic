@@ -121,6 +121,9 @@ pub(crate) mod qobject {
         #[qproperty(QString, restore_snapshots_backup_id)]
         #[qproperty(QString, restore_snapshots_error)]
         #[qproperty(QString, restore_snapshots_error_kind)]
+        #[qproperty(QString, restore_snapshots_error_icon)]
+        #[qproperty(QString, restore_snapshots_stale_marker)]
+        #[qproperty(bool, restore_snapshots_stale)]
         type KesticApp = super::KesticAppRust;
 
         #[qsignal]
@@ -153,6 +156,10 @@ pub(crate) mod qobject {
         #[qsignal]
         #[cxx_name = "showWindowRequested"]
         fn show_window_requested(self: Pin<&mut KesticApp>);
+
+        #[qsignal]
+        #[cxx_name = "toggleWindowRequested"]
+        fn toggle_window_requested(self: Pin<&mut KesticApp>);
 
         #[qsignal]
         #[cxx_name = "aboutRequested"]

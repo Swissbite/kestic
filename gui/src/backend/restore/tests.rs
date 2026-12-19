@@ -272,3 +272,92 @@ fn ac_m8_574_b_preview_cache_invalidation_and_inflight_generation() {
         PreviewLoadAction::Fetch(2)
     );
 }
+
+/// AC-M7-701-2 (a), (b): When a subsequent snapshot load fails with `DestinationUnreachable`,
+/// local destinations under `/run/media/` or `/media/` show «Plug in drive ‘%1’ to see the
+/// snapshots» with icon `drive-removable-media`, others show «Destination unreachable» with
+/// `network-disconnect`, and last-known snapshots get an «As of: %1» stale marker.
+#[test]
+fn ac_m7_701_2_offline_drive_banner_and_last_known_snapshots_retained() {
+    use super::offline_snapshot_banner;
+    use kestic_core::model::DestinationKind;
+    use kestic_i18n::codes::ErrorKind;
+    use std::path::PathBuf;
+    use time::OffsetDateTime;
+
+    let now = OffsetDateTime::from_unix_timestamp(1_700_000_600).expect("now");
+    let loaded_at = OffsetDateTime::from_unix_timestamp(1_700_000_000).expect("loaded");
+
+    // (a) Local destination under /run/media/ or /media/
+    let usb = DestinationKind::Local {
+        path: PathBuf::from("/run/media/user/USB-Disk/repo"),
+    };
+    let usb_banner = offline_snapshot_banner(
+        Some(ErrorKind::DestinationUnreachable),
+        Some(&usb),
+        Some("USB-Disk"),
+        Some(loaded_at),
+        now,
+    );
+    assert_eq!(
+        usb_banner.message, "Plug in drive ‘USB-Disk’ to see the snapshots",
+        "(a) removable drive prompt under /run/media/"
+    );
+    assert_eq!(
+        usb_banner.icon, "drive-removable-media",
+        "(a) removable drive icon"
+    );
+    assert_eq!(
+        usb_banner.stale_marker, "As of: 10 minutes ago",
+        "(b) stale marker for cached snapshots"
+    );
+
+    let media = DestinationKind::Local {
+        path: PathBuf::from("/media/user/BackupDrive"),
+    };
+    let media_banner = offline_snapshot_banner(
+        Some(ErrorKind::DestinationUnreachable),
+        Some(&media),
+        Some("BackupDrive"),
+        Some(loaded_at),
+        now,
+    );
+    assert_eq!(
+        media_banner.message, "Plug in drive ‘BackupDrive’ to see the snapshots",
+        "(a) removable drive prompt under /media/"
+    );
+    assert_eq!(media_banner.icon, "drive-removable-media");
+
+    // (a) Non-removable destination (e.g. REST)
+    let rest = DestinationKind::Rest {
+        url: "https://nas.local/repo".to_string(),
+        username: None,
+    };
+    let rest_banner = offline_snapshot_banner(
+        Some(ErrorKind::DestinationUnreachable),
+        Some(&rest),
+        Some("NAS"),
+        Some(loaded_at),
+        now,
+    );
+    assert_eq!(
+        rest_banner.message, "Destination unreachable",
+        "(a) non-drive destination unreachable message"
+    );
+    assert_eq!(
+        rest_banner.icon, "network-disconnect",
+        "(a) non-drive destination unreachable icon"
+    );
+    assert_eq!(rest_banner.stale_marker, "As of: 10 minutes ago");
+
+    // Empty dest_name falls back to generic DestinationUnreachable instead of empty quotes.
+    let empty_name_banner = offline_snapshot_banner(
+        Some(ErrorKind::DestinationUnreachable),
+        Some(&media),
+        Some(""),
+        Some(loaded_at),
+        now,
+    );
+    assert_eq!(empty_name_banner.message, "Destination unreachable");
+    assert_eq!(empty_name_banner.icon, "network-disconnect");
+}
