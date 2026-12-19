@@ -1032,10 +1032,10 @@ static int cross_tab_transition_checks(
             && lookup(w, "historyPage") != nullptr;
     }, 5000), "History tab did not settle at depth 1");
     QAbstractItemModel* runs_model = model_named(w, "runsModel");
-    CHECK(66303, runs_model != nullptr && runs_model->rowCount() >= 2, "expected >= 2 runs in runsModel");
+    CHECK(66370, runs_model != nullptr && runs_model->rowCount() >= 2, "expected >= 2 runs in runsModel");
     const QString prev_run_id = backend->property("selected_run_id").toString();
     const QString row1_run_id = role_value(runs_model, 1, "runId").toString();
-    CHECK(66303, !row1_run_id.isEmpty() && row1_run_id != prev_run_id, "row 1 must differ from previously opened run");
+    CHECK(66371, !row1_run_id.isEmpty() && row1_run_id != prev_run_id, "row 1 must differ from previously opened run");
     CHECK(66303, tab_to(w, "runListItem", 25) != nullptr, "Tab did not reach runListItem");
     send_key(w, Qt::Key_Down);
     QFile rd_hold(run_detail_hold);
@@ -1054,7 +1054,7 @@ static int cross_tab_transition_checks(
             CHECK_EQ(66317, backend->property("selected_run_commands_json").toString(), QStringLiteral("[]"), "frame-0 commands_json");
             CHECK_EQ(66318, backend->property("selected_run_unreadable_json").toString(), QStringLiteral("[]"), "frame-0 unreadable_json");
             CHECK_EQ(66319, backend->property("selected_run_clean_up_json").toString(), QStringLiteral("[]"), "frame-0 clean_up_json");
-            CHECK(66320, backend->property("selected_run_error_summary").toString().isEmpty()
+            CHECK(66372, backend->property("selected_run_error_summary").toString().isEmpty()
                   && backend->property("selected_run_error_kind").toString().isEmpty()
                   && backend->property("selected_run_error_action").toString().isEmpty()
                   && backend->property("selected_run_error_raw").toString().isEmpty()
