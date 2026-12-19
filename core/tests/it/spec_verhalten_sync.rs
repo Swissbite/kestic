@@ -364,6 +364,10 @@ fn markdown_files(dir: &Path) -> Vec<PathBuf> {
 /// Whether a spec line marks what it says as coming after the MVP.
 fn marked_after_mvp(line: &str) -> bool {
     [
+        "nach MVP",
+        "Nach MVP",
+        "nach dem MVP",
+        "Nach dem MVP",
         "post-MVP",
         "Post-MVP",
         "after MVP",
@@ -376,7 +380,7 @@ fn marked_after_mvp(line: &str) -> bool {
 }
 
 /// Phrases that promise something for a milestone, each followed by the milestone number.
-const MILESTONE_PROMISES: [&str; 2] = ["from M", "in M"];
+const MILESTONE_PROMISES: [&str; 6] = ["ab M", "Ab M", "in M", "In M", "from M", "From M"];
 
 /// Byte offsets in `line` where something is promised for a milestone: one of
 /// [`MILESTONE_PROMISES`] as whole words, followed by a digit.
@@ -410,7 +414,7 @@ fn clause_around(line: &str, at: usize) -> &str {
 }
 
 /// Whether a milestone promise at `at` is backed: the line names an AC, or the clause of the
-/// promise itself carries «nach MVP».
+/// promise itself carries «nach MVP» / "post-MVP" / "after MVP".
 fn promise_backed(line: &str, at: usize) -> bool {
     names_ac(line) || marked_after_mvp(clause_around(line, at))
 }
@@ -426,7 +430,7 @@ fn names_ac(line: &str) -> bool {
 }
 
 /// `file:line` of every line in `files` with a milestone promise that neither the line's AC nor a
-/// «nach MVP» in the promise's own clause backs.
+/// «nach MVP» / "post-MVP" / "after MVP" in the promise's own clause backs.
 fn unbacked_milestone_promises(root: &Path, files: &[PathBuf]) -> Vec<String> {
     let mut found = Vec::new();
     for file in files {
@@ -444,9 +448,9 @@ fn unbacked_milestone_promises(root: &Path, files: &[PathBuf]) -> Vec<String> {
     found
 }
 
-/// AC-M6-32-5 (a) every line in `docs/spec/ui/` and architecture.md that promises something "from
-/// M<n>" or "in M<n>" names an AC or carries "post-MVP" / "after MVP"; (b) the check reports a
-/// line without either by file and line number.
+/// AC-M6-32-5 (a) every line in `docs/spec/ui/` and architecture.md that promises something «ab
+/// M<n>», «in M<n>» or «from M<n>» names an AC or carries «nach MVP» / "post-MVP" / "after MVP";
+/// (b) the check reports a line without either by file and line number.
 #[test]
 fn ac_m6_32_5_milestone_promises_name_an_ac() {
     let spec = workspace_root().join("docs/spec");
@@ -468,7 +472,7 @@ fn ac_m6_32_5_milestone_promises_name_an_ac() {
     let unbacked = unbacked_milestone_promises(&spec, &files);
     assert!(
         unbacked.is_empty(),
-        "(a) milestone promise without an AC or \"post-MVP\": {unbacked:?}"
+        "(a) milestone promise without an AC or «nach MVP» / \"post-MVP\": {unbacked:?}"
     );
 
     let dir = tempfile::tempdir().expect("temp dir");
@@ -480,13 +484,24 @@ fn ac_m6_32_5_milestone_promises_name_an_ac() {
          History (in M1: runs only)\n\
          Grab M5 and Pin M4 are not promises\n\
          Export from M6 on\n\
-         \"Create kit…\" (from M6), \"Update restic…\" (post-MVP, FR-51)\n\
-         \"Update restic…\" (Post-MVP, from M7)\n",
+         \"Create kit…\" (ab M6), \"Update restic…\" (nach MVP, FR-51)\n\
+         \"Update restic…\" (Nach MVP, ab M7)\n\
+         \"Update restic…\" (Post-MVP, from M7)\n\
+         Export ab M7\n\
+         From M6 on, export is available.\n\
+         In M7: extra view.\n",
     )
     .expect("write sample");
     assert_eq!(
         unbacked_milestone_promises(dir.path(), &[sample]),
-        ["sample.md:3", "sample.md:5", "sample.md:6"],
+        [
+            "sample.md:3",
+            "sample.md:5",
+            "sample.md:6",
+            "sample.md:9",
+            "sample.md:10",
+            "sample.md:11",
+        ],
         "(b) reports the unbacked lines by file and line number"
     );
 }

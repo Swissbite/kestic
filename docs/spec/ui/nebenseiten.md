@@ -33,7 +33,7 @@ Page "Recovery Kit": status line "Kit present · created on 2026-11-01 · Key ID
 
 Layout, breadcrumb "Destinations › NAS › Take Over Backups", action `[Take Over Selected]`:
 - Intro "Kestic found backups on this destination that are not configured on this computer."
-- Per backup: checkbox, name, "Source ‹old› → ‹new›", "last snapshot n days ago from computer ‹host›". Example: `[✓]` Documents · `/home/owner/Documents → /home/user/Documents` · 2 days ago from "notebook-old", with warning "Newer than 7 days and from another computer: taking over means the other computer should no longer run this backup."; `[ ]` Music · `/home/owner/Music → /home/user/Music` · 40 days ago from "notebook-old".
+- Per backup: checkbox, name, "Source ‹old› → ‹new›", "last snapshot n days ago from computer ‹host›". Example: `[✓]` Documents · `/home/owner/Documents → /home/user/Documents` · 2 days ago from "notebook-alt", with warning "Newer than 7 days and from another computer: taking over means the other computer should no longer run this backup."; `[ ]` Music · `/home/owner/Music → /home/user/Music` · 40 days ago from "notebook-alt".
 - Line "Orphaned: 2 backups without description – browsable under 'Snapshots › Orphaned'."
 
 Rules: Taken-over backups receive a new ID, their snapshots switch to it (FR-49); an already taken-over backup no longer appears; the source is mapped to the user's home folder if applicable (e.g. `/home/<new>/…`, F6) and shown before taking over. Empty: "No other backups on this destination".
@@ -99,7 +99,7 @@ The saved repo password is not changed here; a rejected password is updated via 
 - Changed secrets (passwords, keys) are replaced in the password store only after a successful check.
 - SFTP with new host → host key dialog (§8.7).
 - Without connection (e.g. drive not plugged in) only the display name can be changed; notice "Make the destination reachable to change the connection".
-- **Uniqueness per storage location:** Each normalized repository address (local path including symlink/`. `/`..` resolution or REST URL) may be used by at most **one** configured destination; creating, testing, or editing rejects a duplicate with reference to the existing destination.
+- **Uniqueness per storage location:** Each normalized repository address (local path including symlink / `.` / `..` resolution or REST URL) may be used by at most **one** configured destination; creating, testing, or editing rejects a duplicate with reference to the existing destination.
 - **New repository in empty folder (`init` on edit):** If the repository is missing at the configured location (e.g. after deleting the folder on disk), in "Edit Connection" via `Repository: [Connect Existing Repository | Create New Repository]` or the action button `[Create New Repository]` a new repository can be initialized directly on the existing destination (preserving `DestinationId`, backups, and saved passwords).
 
 ### 8.10 Source (FR-28, FR-29, FR-31, F10)

@@ -36,7 +36,7 @@ The mockup also shows "Update restic…"; this entry only exists post-MVP (FR-51
   2. — Back Up Now ► All Backups — one entry per backup (unavailable ones disabled with reason, e.g. "Photos (source unavailable)")
   3. Pause Schedules ► 1 hour · 3 hours · Until tomorrow · Until I resume — or "Resume Schedules" when paused (status "Paused since …")
   4. Cancel Running Backup (disabled when no backup is running; a running restore does not count, it is cancelled in the main window; AC-M4-05-24)
-  5. — Create Recovery Kit… (active only when an reachable destination with a valid password lacks a kit, otherwise disabled with reason, §8.2; opens GUI) · Update restic… (post-MVP, FR-51; then active only when an update is available, F20; opens GUI)
+  5. — Create Recovery Kit… (active only when a reachable destination with a valid password lacks a kit, otherwise disabled with reason, §8.2; opens GUI) · Update restic… (post-MVP, FR-51; then active only when an update is available, F20; opens GUI)
   6. — Open Kestic · Restore Files… (active as soon as a destination is configured, any snapshot there can be restored even without a Kestic tag; without destination disabled with reason "Restore Files… (no destination connected)" (from M6-S06 active instead: opens "Connect Existing Backup…", AC-M6-06-6); opens the main window on the "Snapshots" tab like "Open Kestic"; AC-M4-05-24)
   7. — Quit Kestic… (§9.5)
   8. — Version line "Kestic 0.1.0 · a561018": version and short Git hash of the daemon (without known hash only the version), active; clicking opens "About Kestic" in the GUI via the same path as "Open Kestic" (open GUI: signal, otherwise start with `--show-about`). Name and numbers, identical in every language (AC-M1-11-6).
