@@ -55,6 +55,7 @@ Item {
             Layout.alignment: Qt.AlignHCenter
             text: Texts.label("cancel")
             icon.name: "process-stop-symbolic"
+            Accessible.name: text
             onClicked: status.cancelRequested()
         }
     }
