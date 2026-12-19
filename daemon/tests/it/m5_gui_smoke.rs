@@ -407,6 +407,7 @@ fn m5_01_gui_sftp_form_asks_to_trust_an_unknown_server() {
                 ("wide", "en", true),
                 ("wide", "de", false),
                 ("narrow", "en", false),
+                ("narrow", "de", true),
             ] {
                 let _ = fs::remove_file(&paths.kestic);
                 let repo = root.join(format!("sftp-repo-{layout}-{lang}"));
@@ -478,6 +479,7 @@ fn ac_m5_05_7_gui_other_repository_message_and_add_as_new() {
                 ("wide", "en", true),
                 ("wide", "de", false),
                 ("narrow", "en", false),
+                ("narrow", "de", true),
             ] {
                 let edit_env = [
                     ("KESTIC_SMOKE_DEST_ID", dest.id.as_str()),

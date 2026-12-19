@@ -317,6 +317,8 @@ pub enum Route {
     Redirect(String),
     /// `200` headers, then nothing until the client gives up.
     StallAfterHeaders,
+    /// `200` with `Content-Length`, sent only after the gate becomes `true`.
+    WaitThenBody(Vec<u8>, Arc<(Mutex<bool>, std::sync::Condvar)>),
 }
 
 /// HTTP server on `127.0.0.1:<random port>`; records each request path.
@@ -484,6 +486,17 @@ fn serve(stream: &TcpStream, routes: &HashMap<String, Route>, requests: &Mutex<V
             // quiet window: the body never comes; the client under test gives up first
             std::thread::sleep(std::time::Duration::from_secs(60));
             return;
+        }
+        Route::WaitThenBody(body, gate) => {
+            let (lock, cvar) = &*gate;
+            let mut ready = lock.lock().expect("release mock gate");
+            while !*ready {
+                ready = cvar.wait(ready).expect("release mock gate wait");
+            }
+            (
+                head("200 OK", &format!("Content-Length: {}\r\n", body.len())),
+                body,
+            )
         }
     };
     let _ = stream.write_all(head.as_bytes());

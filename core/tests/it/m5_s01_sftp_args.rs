@@ -85,11 +85,19 @@ fn m5_01_sftp_args_with_spaces_reach_ssh_unsplit() {
             String::from_utf8_lossy(&cat.stderr)
         );
 
+        let sshd_log = root.join("ssh server").join("sshd.log");
+        let log_before = fs::read_to_string(&sshd_log).expect("read sshd.log").len();
         fs::write(&paths.kestic, "").expect("empty known_hosts");
         let refused = restic(&bin, &repo, &options, &password_file, &["cat", "config"]);
         assert!(
             !refused.status.success(),
             "{label}: unknown server accepted"
+        );
+        let log_after = fs::read_to_string(&sshd_log).expect("read sshd.log");
+        let new_log = &log_after[log_before..];
+        assert!(
+            new_log.contains("Connection closed by") && new_log.contains("[preauth]"),
+            "{label}: sshd log should show client closed connection before authentication: {new_log}"
         );
         fs::write(&paths.kestic, format!("{}\n", server.known_hosts_line()))
             .expect("restore known_hosts");

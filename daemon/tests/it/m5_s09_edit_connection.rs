@@ -437,7 +437,7 @@ fn ac_m5_09_3_stored_id_decides_when_old_address_is_gone() {
                 fs::create_dir_all(&dir).expect("mkdir");
                 // Two destinations from before M5: saved in the configuration and the Secret
                 // Service, without a stored repository ID.
-                let (old_answers, _) =
+                let (old_answers, answers_password) =
                     seed_local_destination(root, &variant.bin, "Answers", &dir.join("a"));
                 let (old_gone, _) =
                     seed_local_destination(root, &variant.bin, "Gone", &dir.join("g"));
@@ -454,7 +454,16 @@ fn ac_m5_09_3_stored_id_decides_when_old_address_is_gone() {
                     spawn_m3_daemon(root, M3DaemonOpts::on_request(&sub, &bus, &wrapper.path));
                 let client = &daemon.client;
 
-                // (c) the old address answers: its ID decides, and is stored.
+                // (c) the old address answers: another repository at the new address is refused,
+                // and the same repository's ID is stored.
+                let before = config_bytes(&daemon);
+                init_repo(&variant.bin, &dir.join("a-other"), &answers_password);
+                assert_other_repository(
+                    &daemon,
+                    &local(&old_answers, &dir.join("a-other")),
+                    &before,
+                    "(c) old address answers with another ID",
+                );
                 copy_dir(&dir.join("a"), &dir.join("a2"));
                 let result = client
                     .update_destination_now(
@@ -626,8 +635,29 @@ fn ac_m5_09_1_rest_server_on_new_port_is_the_same_repository() {
                     },
                 )
                 .expect("REST destination");
-                common::m3::connect_rest_repo(client, &variant.bin, &server, &dest);
+                let repo_password =
+                    common::m3::connect_rest_repo(client, &variant.bin, &server, &dest);
+                let before = config_bytes(&daemon);
                 server.stop();
+                let other_data = dir.join("rest-other");
+                let mut other_server = RestServerGuard::start_on_port(
+                    &other_data,
+                    free_loopback_port(),
+                    Some((&user, &server_password)),
+                );
+                init_repo(&variant.bin, &other_server.repo_dir(), &repo_password);
+                let mut other_edited = dest.clone();
+                other_edited.kind = DestinationKind::Rest {
+                    url: other_server.url.clone(),
+                    username: Some(user.clone()),
+                };
+                assert_other_repository(
+                    &daemon,
+                    &other_edited,
+                    &before,
+                    "AC-M5-09-1 other repository",
+                );
+                other_server.stop();
                 let moved_server = RestServerGuard::start_on_port(
                     &data,
                     free_loopback_port(),
@@ -868,14 +898,20 @@ fn ac_m5_01_6_sftp_path_change_is_checked_before_saving() {
                     Some(ConnectionTestCode::WrongPassword),
                     "(c) reason: {tested:?}"
                 );
+                assert!(
+                    client
+                        .update_destination_now(&other, "connect", "", &none(), true)
+                        .is_err(),
+                    "(c) UpdateDestination fails"
+                );
                 assert_eq!(config_bytes(&rig.daemon), before, "(c) config unchanged");
 
-                // (a) a repository of its own `init` that the saved password opens: the ID
+                // (a), (c) a repository of its own `init` that the saved password opens: the ID
                 // decides.
                 init_repo(&variant.bin, &rig.dir.join("own-init"), &password);
                 let mut own_init = dest.clone();
                 own_init.kind = rig.kind("127.0.0.1", "own-init");
-                assert_other_repository(&rig.daemon, &own_init, &before, "(a)");
+                assert_other_repository(&rig.daemon, &own_init, &before, "(a), (c)");
 
                 // (a), (b) the repository copied to a new path.
                 copy_dir(&rig.dir.join("repo"), &rig.dir.join("moved"));
@@ -1005,6 +1041,38 @@ fn ac_m5_02_5_s3_change_is_checked_and_keys_stay_in_secret_service() {
                     saved(&daemon, &dest).kind,
                     other_bucket.kind,
                     "(b) bucket two"
+                );
+
+                // (c) different keys entered with a new endpoint update Secret Service, only there.
+                let mut server2 = S3ServerGuard::start(&root.join(&sub).join("s3-data-2"), "one");
+                let _ = fs::remove_dir_all(server2.bucket_dir("one"));
+                copy_dir(&server.bucket_dir("one"), &server2.bucket_dir("one"));
+                server2.stop();
+                let server2 = server2.restart();
+                assert_ne!(server2.access_key, server.access_key);
+                assert_ne!(server2.secret_key, server.secret_key);
+                let keys2 = BackendSecrets::s3(&server2.access_key, &server2.secret_key);
+                let mut moved2 = dest.clone();
+                moved2.kind = s3(&server2.endpoint, "one");
+                let result = client
+                    .update_destination_now(&moved2, "connect", "", &keys2, true)
+                    .expect("UpdateDestination with different keys");
+                assert_eq!(result.outcome, DestinationUpdateOutcome::Saved, "(c)");
+                let config_text = fs::read_to_string(&daemon.config_path).expect("config");
+                assert!(
+                    !config_text.contains(&server2.secret_key)
+                        && !config_text.contains(&server2.access_key),
+                    "(c) no key in config.toml"
+                );
+                assert_eq!(
+                    stored(&SecretKind::S3AccessKey).as_deref(),
+                    Some(server2.access_key.as_str()),
+                    "(c) updated access key in the Secret Service"
+                );
+                assert_eq!(
+                    stored(&SecretKind::S3SecretKey).as_deref(),
+                    Some(server2.secret_key.as_str()),
+                    "(c) updated secret key in the Secret Service"
                 );
 
                 // (c) keys entered with the new endpoint are saved, only in the Secret Service.
@@ -1140,10 +1208,10 @@ fn ac_m5_03_6_generic_change_is_checked_before_saving() {
                     Some(ConnectionTestCode::NotResponding),
                     "(a) {tested:?}"
                 );
+                let elapsed = started.elapsed();
                 assert!(
-                    started.elapsed() < Duration::from_secs(22),
-                    "(a) took {:?}",
-                    started.elapsed()
+                    elapsed >= Duration::from_secs(15) && elapsed < Duration::from_secs(22),
+                    "(a) took {elapsed:?}"
                 );
                 assert_eq!(config_bytes(&daemon), before, "(c) config unchanged");
 

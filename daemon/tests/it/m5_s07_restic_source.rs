@@ -16,7 +16,7 @@ use kestic_core::restic::install::{app_managed_binary, kestic_data_dir};
 use kestic_core::restic::release::{TrustAnchor, set_test_anchor};
 use kestic_core::secrets::{SecretError, SecretKind, SecretStore, SecretValue};
 use kestic_daemon::dbus_api::{KesticClient, ResticBinaryDto, ResticStatusDto};
-use kestic_i18n::codes::{ResticSourceCode, ServiceErrorCode};
+use kestic_i18n::codes::{ResticSourceCode, ResticStatusCode, ServiceErrorCode};
 use kestic_test_support::release_mock::{
     ReleaseFiles, ReleaseMock, Route, TestSigningKey, asset_path,
 };
@@ -25,8 +25,8 @@ use kestic_test_support::wait::{wait_until, wait_until_within};
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 use time::OffsetDateTime;
 use time::macros::datetime;
@@ -356,6 +356,123 @@ fn ac_m5_07_5_source_never_points_at_a_removed_binary() {
                 );
                 rig.daemon.stop();
             }
+        },
+    );
+}
+
+/// AC-M5-07-6 (a): «System» chosen explicitly with a system restic 0.16.4 refuses `StartBackup`:
+/// no run starts.
+#[test]
+fn ac_m5_07_6_start_backup_with_too_old_explicit_system_restic_fails() {
+    run_isolated_test_with_system_programs(
+        "ac_m5_07_6_start_backup_with_too_old_explicit_system_restic_fails",
+        "KESTIC_M5_07_6A_INNER",
+        |root| {
+            let system = system_restic(root);
+            kestic_test_support::release_mock::replace_restic_stand_in(&system, "0.18.1");
+            let rig = rig(root, "S07A6");
+            let client = &rig.daemon.client;
+            client
+                .set_restic_provider(&ResticProvider::System)
+                .expect("SetResticProvider System");
+            let fx = rig.add_backup("Alpha", |_| {});
+            let runs_before = client.get_state().expect("GetState").recent_runs.len();
+
+            kestic_test_support::release_mock::replace_restic_0_16_4_stand_in(&system);
+            rig.clock.advance(Duration::from_secs(61));
+            client.check_availability(false).expect("CheckAvailability");
+            let st = restic_status(client);
+            assert!(!st.valid, "0.16.4 must be unusable: {st:?}");
+            assert_eq!(st.error_kind, Some(ResticStatusCode::TooOld));
+
+            let err = client
+                .start_backup(&fx.backup_id_str)
+                .expect_err("StartBackup with too-old explicit system restic");
+            assert_dbus_error_name(&err, "net.daester.Kestic.Error.ResticUnavailable");
+            let state = client.get_state().expect("GetState");
+            let summary = common::m3::backup_summary(&state, &fx.backup.id);
+            assert_eq!(summary.active_run, None, "no run started");
+            assert_eq!(state.recent_runs.len(), runs_before, "no run recorded");
+            rig.daemon.stop();
+        },
+    );
+}
+
+/// #151: choosing «Automatic» while a Managed-by-Kestic download runs keeps the source
+/// «Automatic» after the download completes.
+#[test]
+fn m5_07_choose_automatic_while_install_runs_keeps_automatic() {
+    run_isolated_test_with_system_programs(
+        "m5_07_choose_automatic_while_install_runs_keeps_automatic",
+        "KESTIC_M5_07_151_INNER",
+        |root| {
+            let system = system_restic(root);
+            kestic_test_support::release_mock::replace_restic_stand_in(&system, "0.18.1");
+            let app = app_binary();
+            kestic_test_support::release_mock::write_restic_stand_in(&app, "0.18.0");
+            let rig = rig(root, "S07D1");
+            let client = &rig.daemon.client;
+            client
+                .set_restic_provider(&ResticProvider::AppManaged)
+                .expect("SetResticProvider AppManaged");
+
+            let key = TestSigningKey::generate("kestic-test-release");
+            let files = ReleaseFiles::signed("0.99.0", &key);
+            let archive_name = files.archive_name("amd64");
+            let archive = asset_path("0.99.0", &archive_name);
+            let archive_bytes = files.assets[&archive_name].clone();
+            let gate = Arc::new((Mutex::new(false), Condvar::new()));
+            let mock = ReleaseMock::start_with(
+                &files,
+                vec![(
+                    archive.clone(),
+                    Route::WaitThenBody(archive_bytes, Arc::clone(&gate)),
+                )],
+            );
+            let key_path = key.public_key_file().to_string_lossy().into_owned();
+            let fpr = key.fingerprint().to_string();
+            let base_url = mock.base_url();
+            set_test_anchor(Some(
+                TrustAnchor::from_lookup(|name| match name {
+                    "KESTIC_TEST_RELEASE_URL" => Some(base_url.clone()),
+                    "KESTIC_TEST_SIGNING_KEY" => Some(key_path.clone()),
+                    "KESTIC_TEST_SIGNING_FPR" => Some(fpr.clone()),
+                    _ => None,
+                })
+                .expect("test anchor"),
+            ));
+
+            let id = client.start_restic_install().expect("StartResticInstall");
+            wait_until("archive requested", || mock.requests().contains(&archive));
+            let st = client
+                .set_restic_provider(&ResticProvider::Automatic)
+                .expect("SetResticProvider Automatic while install runs");
+            assert_eq!(st.source, ResticSourceCode::Automatic);
+            assert_eq!(st.binary_path, path_str(&system));
+
+            {
+                let (lock, cvar) = &*gate;
+                *lock.lock().expect("lock gate") = true;
+                cvar.notify_all();
+            }
+            wait_until_within(Duration::from_secs(30), "install finished", || {
+                client.get_restic_install_status(&id).expect("status").state != "running"
+            });
+            let end = client.get_restic_install_status(&id).expect("end status");
+            assert_eq!(end.state, "done", "{end:?}");
+
+            let st = restic_status(client);
+            assert_eq!(
+                st.source,
+                ResticSourceCode::Automatic,
+                "source must stay Automatic after install completes"
+            );
+            assert_eq!(st.binary_path, path_str(&system));
+            assert_eq!(
+                st.app_managed.as_ref().and_then(|a| a.version.as_deref()),
+                Some("0.99.0")
+            );
+            rig.daemon.stop();
         },
     );
 }
