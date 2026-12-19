@@ -10,15 +10,16 @@
 use crate::common;
 
 use common::m3::{
-    M3Rig, ResticVariant, StdFakes, backup_summary, executed_runs, restic_cmd, settle,
-    wait_for_state,
+    M3Rig, ResticVariant, StdFakes, backup_summary, executed_runs, restic_cmd, restic_variants_all,
+    settle, wait_for_state,
 };
-use common::m4::{VariantFixture, for_each_variant_with};
-use common::{CapturedKesticSignal, KesticSignalCollector, run_isolated_test};
+use common::m4::{VariantFixture, for_each_variant_with, for_variants_with};
+use common::{CapturedKesticSignal, KesticSignalCollector, VersionDependent, run_isolated_test};
 use kestic_core::model::{Backup, Destination, DestinationKind, RunStatus};
 use kestic_daemon::dbus_api::{
     BackupSummaryDto, KESTIC_INTERFACE_V1, KESTIC_OBJECT_PATH, OverallStatusDto, OverallStatusKind,
 };
+use kestic_i18n::codes::ErrorKind;
 use kestic_i18n::messages::{all_backed_up_message, overall_headline};
 use kestic_test_support::wait::try_poll_within;
 use std::path::{Path, PathBuf};
@@ -39,16 +40,32 @@ struct Fixture {
 impl Fixture {
     /// Without the scheduler, the daemon's clock follows the real time at each backup.
     fn start(root: &Path, variant: &ResticVariant) -> Self {
-        Self::start_with(root, variant, false)
+        Self::start_with_opts(root, variant, false, false)
+    }
+
+    fn start_with_meta(root: &Path, variant: &ResticVariant) -> Self {
+        Self::start_with_opts(root, variant, true, true)
     }
 
     fn start_with(root: &Path, variant: &ResticVariant, scheduler: bool) -> Self {
+        Self::start_with_opts(root, variant, scheduler, false)
+    }
+
+    fn start_with_opts(
+        root: &Path,
+        variant: &ResticVariant,
+        scheduler: bool,
+        enable_meta_snapshots: bool,
+    ) -> Self {
         let rig = M3Rig::start(
             root,
             variant,
             "M6S63",
             datetime!(2026-12-05 10:00:00 UTC),
-            |o| o.enable_scheduler = scheduler,
+            |o| {
+                o.enable_scheduler = scheduler;
+                o.enable_meta_snapshots = enable_meta_snapshots;
+            },
         );
         let repo_dir = root.join(&rig.sub).join("repo");
         let (dest, password) = common::m3::add_local_destination(
@@ -167,6 +184,97 @@ impl Fixture {
         let result = list();
         std::fs::rename(&moved, &repo).expect("move repo back");
         result
+    }
+
+    fn snapshots_json(&self) -> Vec<serde_json::Value> {
+        let out = restic_cmd(&self.rig.variant.bin, &self.repo(), &self.password)
+            .args(["snapshots", "--no-cache", "--json"])
+            .output()
+            .expect("run restic snapshots");
+        assert!(
+            out.status.success(),
+            "restic snapshots: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        serde_json::from_slice(&out.stdout).expect("parse restic snapshots json")
+    }
+
+    fn tag_outside(&self, args: &[&str]) {
+        let out = restic_cmd(&self.rig.variant.bin, &self.repo(), &self.password)
+            .args(["tag", "--no-cache"])
+            .args(args)
+            .output()
+            .expect("run restic tag");
+        assert!(
+            out.status.success(),
+            "restic tag: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    fn key_list(&self, password: &str) -> Vec<serde_json::Value> {
+        let out = restic_cmd(&self.rig.variant.bin, &self.repo(), password)
+            .args(["key", "list", "--no-cache", "--json"])
+            .output()
+            .expect("run restic key list");
+        assert!(
+            out.status.success(),
+            "restic key list: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        serde_json::from_slice(&out.stdout).expect("parse restic key list json")
+    }
+
+    fn key_add_outside(&self, new_password: &str) {
+        let pw_file = self.repo().with_extension("newpw");
+        std::fs::write(&pw_file, format!("{new_password}\n")).expect("write new password file");
+        let out = restic_cmd(&self.rig.variant.bin, &self.repo(), &self.password)
+            .args(["key", "add", "--no-cache", "--new-password-file"])
+            .arg(&pw_file)
+            .output()
+            .expect("run restic key add");
+        let _ = std::fs::remove_file(&pw_file);
+        assert!(
+            out.status.success(),
+            "restic key add: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    fn key_remove_outside(&self, auth_password: &str, key_id: &str) {
+        let out = restic_cmd(&self.rig.variant.bin, &self.repo(), auth_password)
+            .args(["key", "remove", "--no-cache", key_id])
+            .output()
+            .expect("run restic key remove");
+        assert!(
+            out.status.success(),
+            "restic key remove: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    fn start_and_wait_failed_backup(&self, label: &str) -> BackupSummaryDto {
+        let before = self.summary().last_run.map(|r| r.id().clone());
+        self.rig.clock.set(OffsetDateTime::now_utc());
+        self.rig
+            .daemon
+            .client
+            .start_backup(self.home.id.as_str())
+            .expect("StartBackup");
+        let state = wait_for_state(
+            &self.rig.daemon.client,
+            Duration::from_secs(60),
+            label,
+            |s| {
+                backup_summary(s, &self.home.id)
+                    .last_run
+                    .as_ref()
+                    .is_some_and(|r| {
+                        Some(r.id()) != before.as_ref() && r.status() == RunStatus::Error
+                    })
+            },
+        );
+        backup_summary(&state, &self.home.id).clone()
     }
 }
 
@@ -421,4 +529,331 @@ fn announced_warning(signals: &KesticSignalCollector) -> bool {
             .then_some(())
     })
     .is_some()
+}
+
+fn variants_issue_404() -> Vec<ResticVariant> {
+    restic_variants_all(VersionDependent::AcceptanceCriterion(
+        "issue #404: outside rewrite, tag, key add, key remove against restic 0.18.0 and current",
+    ))
+}
+
+/// Issue #404 (`rewrite`): outside `restic rewrite --forget` assigns a new snapshot ID with
+/// `original`, keeps tags and time, leaves the metadata snapshot untouched, keeps the backup
+/// assigned and marked present, and allows subsequent backups.
+#[test]
+fn issue_404_outside_rewrite_keeps_assignment_and_meta_snapshot() {
+    run_isolated_test(
+        "issue_404_outside_rewrite_keeps_assignment_and_meta_snapshot",
+        "KESTIC_ISSUE_404_REWRITE_INNER",
+        |root| {
+            for_variants_with(
+                variants_issue_404(),
+                root,
+                Fixture::start_with_meta,
+                |fx, v| {
+                    // Wait for the metadata snapshot to be written by the scheduler.
+                    wait_for_state(
+                        &fx.rig.daemon.client,
+                        Duration::from_secs(60),
+                        "metadata snapshot written",
+                        |s| !backup_summary(s, &fx.home.id).meta_pending,
+                    );
+                    let orig_id = fx.back_up("initial backup");
+                    let backup_tag = fx.home.tag();
+                    let meta_tag = fx.home.meta_tag();
+
+                    let before = fx.snapshots_json();
+                    let orig_snap = before
+                        .iter()
+                        .find(|s| s["id"].as_str() == Some(orig_id.as_str()))
+                        .expect("original backup snapshot");
+                    let orig_time = orig_snap["time"].as_str().expect("orig time").to_string();
+                    let meta_id_before = before
+                        .iter()
+                        .find(|s| {
+                            s["tags"]
+                                .as_array()
+                                .is_some_and(|t| t.iter().any(|v| v.as_str() == Some(&meta_tag)))
+                        })
+                        .and_then(|s| s["id"].as_str())
+                        .expect("metadata snapshot before rewrite")
+                        .to_string();
+
+                    fx.rewrite_outside("extra.txt");
+
+                    let after = fx.snapshots_json();
+                    let rewritten = after
+                        .iter()
+                        .find(|s| s["original"].as_str() == Some(orig_id.as_str()))
+                        .expect("rewritten snapshot with original set");
+                    let new_id = rewritten["id"].as_str().expect("new id").to_string();
+                    assert_ne!(new_id, orig_id, "{}: rewrite assigns a new ID", v.label);
+                    assert_eq!(
+                        rewritten["time"].as_str(),
+                        Some(orig_time.as_str()),
+                        "{}: rewrite keeps snapshot time",
+                        v.label
+                    );
+                    assert!(
+                        rewritten["tags"]
+                            .as_array()
+                            .is_some_and(|t| t.iter().any(|x| x.as_str() == Some(&backup_tag))),
+                        "{}: rewrite keeps kestic:<backup-id> tag",
+                        v.label
+                    );
+                    let meta_id_after = after
+                        .iter()
+                        .find(|s| {
+                            s["tags"]
+                                .as_array()
+                                .is_some_and(|t| t.iter().any(|v| v.as_str() == Some(&meta_tag)))
+                        })
+                        .and_then(|s| s["id"].as_str())
+                        .expect("metadata snapshot after rewrite");
+                    assert_eq!(
+                        meta_id_after, meta_id_before,
+                        "{}: metadata snapshot is unchanged after rewrite",
+                        v.label
+                    );
+
+                    let listed = fx.list_backup();
+                    assert_eq!(
+                        listed.current_snapshots.len(),
+                        1,
+                        "{}: rewritten snapshot stays assigned to the backup",
+                        v.label
+                    );
+                    assert_eq!(
+                        listed.current_snapshots[0].id, new_id,
+                        "{}: listed snapshot carries the rewritten ID",
+                        v.label
+                    );
+                    assert!(
+                        !fx.summary().last_snapshot_missing,
+                        "{}: rewritten snapshot counts as present",
+                        v.label
+                    );
+                    let state = fx.rig.daemon.client.get_state().expect("GetState");
+                    assert_eq!(
+                        state.overall.kind,
+                        OverallStatusKind::Ok,
+                        "{}: overall status stays Ok",
+                        v.label
+                    );
+
+                    fx.back_up("follow-up backup after rewrite");
+                    let listed = fx.list_backup();
+                    assert_eq!(
+                        listed.current_snapshots.len(),
+                        2,
+                        "{}: follow-up backup succeeds after rewrite",
+                        v.label
+                    );
+                },
+            );
+        },
+    );
+}
+
+/// Issue #404 (`tag`): adding a non-Kestic tag keeps assignment and presence; removing
+/// `kestic:<backup-id>` moves the snapshot to unassigned and marks the last snapshot missing;
+/// re-adding `kestic:<backup-id>` restores assignment and presence.
+#[test]
+fn issue_404_outside_tag_updates_assignment_and_presence() {
+    run_isolated_test(
+        "issue_404_outside_tag_updates_assignment_and_presence",
+        "KESTIC_ISSUE_404_TAG_INNER",
+        |root| {
+            for_variants_with(variants_issue_404(), root, Fixture::start, |fx, v| {
+                let first_id = fx.back_up("initial backup");
+                let backup_tag = fx.home.tag();
+
+                fx.tag_outside(&["--add", "manual", &first_id]);
+                let listed = fx.list_backup();
+                assert_eq!(
+                    listed.current_snapshots.len(),
+                    1,
+                    "{}: snapshot with extra tag stays assigned",
+                    v.label
+                );
+                let tagged_id = listed.current_snapshots[0].id.clone();
+                assert_ne!(
+                    tagged_id, first_id,
+                    "{}: restic tag assigns a new snapshot ID",
+                    v.label
+                );
+                assert!(
+                    listed.current_snapshots[0]
+                        .tags
+                        .iter()
+                        .any(|t| t == "manual"),
+                    "{}: extra tag is visible",
+                    v.label
+                );
+                assert!(
+                    !fx.summary().last_snapshot_missing,
+                    "{}: snapshot with extra tag still counts as present",
+                    v.label
+                );
+
+                fx.tag_outside(&["--remove", &backup_tag, &tagged_id]);
+                let listed = fx.list_backup();
+                assert!(
+                    listed.current_snapshots.is_empty(),
+                    "{}: removing kestic:<backup-id> unassigns the snapshot",
+                    v.label
+                );
+                let dest_list = fx.list_destination();
+                assert_eq!(
+                    dest_list.unassigned.len(),
+                    1,
+                    "{}: untagged snapshot appears in unassigned",
+                    v.label
+                );
+                let untagged_id = dest_list.unassigned[0].id.clone();
+                assert!(
+                    fx.summary().last_snapshot_missing,
+                    "{}: removing kestic:<backup-id> marks last snapshot missing",
+                    v.label
+                );
+                let state = fx.rig.daemon.client.get_state().expect("GetState");
+                assert_eq!(
+                    state.overall.kind,
+                    OverallStatusKind::Warning,
+                    "{}: overall status becomes Warning",
+                    v.label
+                );
+
+                fx.tag_outside(&["--add", &backup_tag, &untagged_id]);
+                let listed = fx.list_backup();
+                assert_eq!(
+                    listed.current_snapshots.len(),
+                    1,
+                    "{}: re-adding kestic:<backup-id> assigns the snapshot again",
+                    v.label
+                );
+                assert!(
+                    !fx.summary().last_snapshot_missing,
+                    "{}: re-adding kestic:<backup-id> clears missing mark",
+                    v.label
+                );
+                let state = fx.rig.daemon.client.get_state().expect("GetState");
+                assert_eq!(
+                    state.overall.kind,
+                    OverallStatusKind::Ok,
+                    "{}: overall status returns to Ok",
+                    v.label
+                );
+            });
+        },
+    );
+}
+
+/// Issue #404 (`key add`): adding an extra repository key from outside leaves Kestic's stored
+/// password working for snapshot listing and backups.
+#[test]
+fn issue_404_outside_key_add_keeps_kestic_working() {
+    run_isolated_test(
+        "issue_404_outside_key_add_keeps_kestic_working",
+        "KESTIC_ISSUE_404_KEY_ADD_INNER",
+        |root| {
+            for_variants_with(variants_issue_404(), root, Fixture::start, |fx, v| {
+                fx.back_up("initial backup");
+
+                let keys_before = fx.key_list(&fx.password);
+                assert_eq!(keys_before.len(), 1, "{}: one key initially", v.label);
+
+                fx.key_add_outside("outside-second-key-pass");
+                let keys_after = fx.key_list(&fx.password);
+                assert_eq!(keys_after.len(), 2, "{}: second key added", v.label);
+
+                let listed = fx.list_backup();
+                assert_eq!(
+                    listed.current_error_kind, None,
+                    "{}: listing snapshots succeeds after outside key add",
+                    v.label
+                );
+                assert_eq!(listed.current_snapshots.len(), 1);
+
+                fx.back_up("backup after key add");
+                let listed = fx.list_backup();
+                assert_eq!(
+                    listed.current_snapshots.len(),
+                    2,
+                    "{}: backup succeeds after outside key add",
+                    v.label
+                );
+            });
+        },
+    );
+}
+
+/// Issue #404 (`key remove`): removing another key leaves Kestic working; removing Kestic's own
+/// key causes the next list and backup to fail with `WrongPassword` (exit 12).
+#[test]
+fn issue_404_outside_key_remove_other_and_own_key() {
+    run_isolated_test(
+        "issue_404_outside_key_remove_other_and_own_key",
+        "KESTIC_ISSUE_404_KEY_REMOVE_INNER",
+        |root| {
+            for_variants_with(variants_issue_404(), root, Fixture::start, |fx, v| {
+                fx.back_up("initial backup");
+
+                let second_pw = "outside-second-key-pass";
+                fx.key_add_outside(second_pw);
+                let keys = fx.key_list(&fx.password);
+                assert_eq!(keys.len(), 2, "{}: two keys present", v.label);
+
+                let own_key_id = keys
+                    .iter()
+                    .find(|k| k["current"].as_bool() == Some(true))
+                    .and_then(|k| k["id"].as_str())
+                    .expect("current key id")
+                    .to_string();
+                let other_key_id = keys
+                    .iter()
+                    .find(|k| k["current"].as_bool() != Some(true))
+                    .and_then(|k| k["id"].as_str())
+                    .expect("other key id")
+                    .to_string();
+
+                // Removing another key leaves Kestic working.
+                fx.key_remove_outside(&fx.password, &other_key_id);
+                let listed = fx.list_backup();
+                assert_eq!(
+                    listed.current_error_kind, None,
+                    "{}: listing succeeds after removing another key",
+                    v.label
+                );
+                fx.back_up("backup after removing other key");
+
+                // Add a replacement key so restic allows removing Kestic's own key.
+                fx.key_add_outside(second_pw);
+                fx.key_remove_outside(second_pw, &own_key_id);
+
+                let listed = fx.list_backup();
+                assert_eq!(
+                    listed.current_error_kind,
+                    Some(ErrorKind::WrongPassword),
+                    "{}: removing Kestic's own key yields WrongPassword on list",
+                    v.label
+                );
+
+                let summary = fx.start_and_wait_failed_backup("backup after removing own key");
+                let last_run = summary.last_run.expect("last run recorded");
+                assert_eq!(
+                    last_run.status(),
+                    RunStatus::Error,
+                    "{}: backup fails after removing Kestic's own key",
+                    v.label
+                );
+                assert_eq!(
+                    last_run.error_kind(),
+                    Some(ErrorKind::WrongPassword),
+                    "{}: backup failure is classified as WrongPassword",
+                    v.label
+                );
+            });
+        },
+    );
 }

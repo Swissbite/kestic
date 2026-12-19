@@ -211,6 +211,20 @@ Quellen: [CHANGELOG](https://github.com/restic/restic/blob/master/CHANGELOG.md),
 
 Debian testing («forky») hat aktuell kein restic, Debian 13 keine Backports.
 
+### Änderungen von aussen (Shell-Weg)
+
+Wenn das Repository über den dokumentierten Shell-Weg direkt mit `restic` verändert wird, toleriert Kestic folgende Eingriffe und reagiert beim nächsten Lesen bzw. Lauf wie beschrieben:
+
+- **`rewrite`** (geprüft am 2026-12-02 von Hand mit restic 0.20.0 sowie im Integrationstest gegen 0.18.0 und aktuell): Umgeschriebene Snapshots kehren mit neuer ID zurück; `original` verweist auf die ersetzte ID, Tags (`kestic:<backup-id>`) und `time` bleiben erhalten, der Metadaten-Snapshot (`kestic-meta:<backup-id>`) bleibt unverändert. Kestic ordnet den Snapshot weiter dem Backup zu; die «gesichert»-Prüfung erkennt ihn über `original` (bei mehrfachem `rewrite` über den Zeitstempel innerhalb des Lauffensters) weiterhin als vorhanden, und nachfolgende `backup`- sowie `forget`-Läufe (`--group-by tags`) laufen normal weiter.
+- **`tag`**: Jede Änderung von Tags erzeugt einen neuen Snapshot mit gesetztem `original` und gleicher `time`.
+  - **Fremde Tags hinzugefügt oder entfernt:** Bleibt `kestic:<backup-id>` der einzige `kestic:`-Tag, bleibt der Snapshot dem Backup zugeordnet und als vorhanden erkannt; weil `--group-by tags` nach dem gesamten Tag-Satz gruppiert, bildet ein Snapshot mit zusätzlichem Tag bei `backup` und `forget` jedoch eine eigene Gruppe.
+  - **`kestic:<backup-id>` entfernt (oder zweiter `kestic:`-Tag hinzugefügt):** Der Snapshot verliert die eindeutige Zuordnung und erscheint unter «nicht zugeordnet» (bzw. unter «verwaist»/«übernehmbar», falls ein anderer, nicht konfigurierter `kestic:`-Tag gesetzt wurde). War es der Snapshot des letzten Erfolgs, markiert die nächste Snapshot-Liste ihn als fehlend (`last_snapshot_missing`).
+  - **`kestic:<backup-id>` hinzugefügt:** Ein zuvor ungetaggter Snapshot wird dem entsprechenden Backup zugeordnet, sofern er keinen weiteren `kestic:`-Tag trägt.
+- **`key add` / `key remove`**:
+  - Ein von aussen hinzugefügter oder entfernter fremder Key lässt Kestics gespeichertes Passwort unberührt; alle Aktionen (`snapshots`, `backup` usw.) laufen weiter (wird ein hinterlegtes Wiederherstellungs-Kit von aussen entfernt, erkennt `key list` den fehlenden Key).
+  - Wird **Kestics eigener Key** von aussen entfernt, scheitert der nächste Zugriff auf das Repository mit Exit 12 (`WrongPassword` / «Gespeichertes Passwort stimmt nicht überein»), und die Oberfläche bietet «Gespeichertes Passwort aktualisieren…» an, um ein verbleibendes Passwort in Kestic zu hinterlegen.
+- **`forget`**: Entfernt `restic forget` von aussen den Snapshot des letzten erfolgreichen Laufs, erkennt die nächste Snapshot-Liste ihn als fehlend (`AC-M6-42-1` (d)–(g); Gesamtstatus wird `Warnung`, der Zeitplaner holt beim nächsten Tick auf).
+
 ## Fehlerabbildung (FR-37)
 
 Gerüst; wächst je Meilenstein, vollständig in M6-S11. Unbekannte Exit-Codes gelten als Fehler (NFR-10).
