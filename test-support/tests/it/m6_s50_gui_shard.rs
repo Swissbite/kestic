@@ -40,6 +40,7 @@ struct TomlOverride {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum FilterExpr {
     Package(String),
+    Binary(String),
     TestRegex(String),
     Group(String),
     Not(Box<FilterExpr>),
@@ -324,6 +325,9 @@ impl<'a> FilterParser<'a> {
         if self.eat_keyword("package") {
             return FilterExpr::Package(self.parse_paren_arg());
         }
+        if self.eat_keyword("binary") {
+            return FilterExpr::Binary(self.parse_paren_arg());
+        }
         if self.eat_keyword("group") {
             return FilterExpr::Group(self.parse_paren_arg());
         }
@@ -367,13 +371,32 @@ fn parse_filter(src: &str) -> FilterExpr {
 
 impl FilterExpr {
     fn matches(&self, pkg: &str, full_test_name: &str) -> bool {
+        self.matches_with(pkg, "it", full_test_name, &BTreeMap::new())
+    }
+
+    fn matches_with(
+        &self,
+        pkg: &str,
+        binary: &str,
+        full_test_name: &str,
+        groups: &BTreeMap<String, FilterExpr>,
+    ) -> bool {
         match self {
             Self::Package(p) => pkg == p,
+            Self::Binary(b) => binary == b,
             Self::TestRegex(pat) => regex_matches(pat, full_test_name),
-            Self::Group(_) => false,
-            Self::Not(inner) => !inner.matches(pkg, full_test_name),
-            Self::And(a, b) => a.matches(pkg, full_test_name) && b.matches(pkg, full_test_name),
-            Self::Or(a, b) => a.matches(pkg, full_test_name) || b.matches(pkg, full_test_name),
+            Self::Group(g) => groups
+                .get(g)
+                .is_some_and(|expr| expr.matches_with(pkg, binary, full_test_name, groups)),
+            Self::Not(inner) => !inner.matches_with(pkg, binary, full_test_name, groups),
+            Self::And(a, b) => {
+                a.matches_with(pkg, binary, full_test_name, groups)
+                    && b.matches_with(pkg, binary, full_test_name, groups)
+            }
+            Self::Or(a, b) => {
+                a.matches_with(pkg, binary, full_test_name, groups)
+                    || b.matches_with(pkg, binary, full_test_name, groups)
+            }
         }
     }
 
@@ -397,7 +420,7 @@ impl FilterExpr {
                 a.collect_positive_test_leaves(scoped_pkg, out);
                 b.collect_positive_test_leaves(scoped_pkg, out);
             }
-            Self::Not(_) | Self::Package(_) | Self::Group(_) => {}
+            Self::Not(_) | Self::Package(_) | Self::Binary(_) | Self::Group(_) => {}
         }
     }
 }
@@ -934,11 +957,13 @@ fn check_partitioning(
 ) -> (Vec<String>, Vec<String>, Vec<String>, Vec<String>) {
     let gui_filter = group_filter_expr(overrides, "gui-smoke");
     let heavy_filter = group_filter_expr(overrides, "heavy-integration");
+    let mut groups = BTreeMap::new();
+    groups.insert("gui-smoke".to_string(), gui_filter.clone());
 
     let missing_gui: Vec<String> = tests
         .iter()
         .filter(|t| t.package != "kestic-test-support" && t.is_gui)
-        .filter(|t| !gui_filter.matches(&t.package, &t.full_name()))
+        .filter(|t| !gui_filter.matches_with(&t.package, "it", &t.full_name(), &groups))
         .map(DiscoveredTest::display_id)
         .collect();
 
@@ -946,8 +971,8 @@ fn check_partitioning(
         .iter()
         .filter(|t| t.package != "kestic-test-support" && t.is_heavy && !t.is_gui)
         .filter(|t| {
-            !heavy_filter.matches(&t.package, &t.full_name())
-                && !gui_filter.matches(&t.package, &t.full_name())
+            !heavy_filter.matches_with(&t.package, "it", &t.full_name(), &groups)
+                && !gui_filter.matches_with(&t.package, "it", &t.full_name(), &groups)
         })
         .map(DiscoveredTest::display_id)
         .collect();
@@ -977,7 +1002,7 @@ fn check_partitioning(
                     .get(t.module.as_str())
                     .is_some_and(|pkgs| pkgs.len() > 1)
         })
-        .filter(|t| heavy_filter.matches(&t.package, &t.full_name()))
+        .filter(|t| heavy_filter.matches_with(&t.package, "it", &t.full_name(), &groups))
         .map(DiscoveredTest::display_id)
         .collect();
 
@@ -1078,6 +1103,21 @@ fn nextest_filter_parser_handles_groups_reversed_and_negations() {
     let neg_pkg = parse_filter("!package(kestic-core) & test(/^m5_s03_generic::/)");
     assert!(neg_pkg.matches("kestic-daemon", "m5_s03_generic::a"));
     assert!(!neg_pkg.matches("kestic-core", "m5_s03_generic::a"));
+
+    let bin_and_group = parse_filter("package(kestic-daemon) & binary(it) & !group(gui-smoke)");
+    let mut groups = BTreeMap::new();
+    groups.insert(
+        "gui-smoke".to_string(),
+        parse_filter("test(/_gui_smoke::/)"),
+    );
+    assert!(bin_and_group.matches_with("kestic-daemon", "it", "m1_s05_secrets::a", &groups));
+    assert!(!bin_and_group.matches_with(
+        "kestic-daemon",
+        "kestic-daemon",
+        "m1_s05_secrets::a",
+        &groups
+    ));
+    assert!(!bin_and_group.matches_with("kestic-daemon", "it", "m1_gui_smoke::a", &groups));
 }
 
 /// Guard self-test: multi-line TOML strings, filterless overrides, hybrid-module leaks, and stale
