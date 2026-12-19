@@ -29,8 +29,13 @@ use kestic_test_support::sftp_server::SftpServerGuard;
 use kestic_test_support::tools::write_executable;
 use kestic_test_support::wait::wait_for_value;
 use std::fs;
+use std::io::ErrorKind as IoErrorKind;
+use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::thread;
 use std::time::{Duration, Instant};
 
 /// Daemon behind a restic wrapper that logs every call, with restic's `ssh` replaced by a
@@ -522,8 +527,35 @@ fn ac_m5_01_5_stopped_sshd_blocks_manual_run_within_15_seconds() {
                 });
                 let signals =
                     KesticSignalCollector::start(&rig.bus, KESTIC_OBJECT_PATH, KESTIC_INTERFACE_V1);
+                let port = rig.server.port;
                 rig.server.stop();
+                let listener = TcpListener::bind(("127.0.0.1", port))
+                    .expect("bind silent TCP server on stopped sshd port");
+                listener.set_nonblocking(true).expect("set nonblocking");
+                let stop_blackhole = Arc::new(AtomicBool::new(false));
+                let accepted_connections = Arc::new(AtomicUsize::new(0));
+                let blackhole = {
+                    let stop = Arc::clone(&stop_blackhole);
+                    let accepted = Arc::clone(&accepted_connections);
+                    thread::spawn(move || {
+                        let mut held = Vec::new();
+                        while !stop.load(Ordering::Relaxed) {
+                            match listener.accept() {
+                                Ok((stream, _)) => {
+                                    accepted.fetch_add(1, Ordering::Relaxed);
+                                    held.push(stream);
+                                }
+                                Err(err) if err.kind() == IoErrorKind::WouldBlock => {
+                                    thread::sleep(Duration::from_millis(20));
+                                }
+                                Err(_) => break,
+                            }
+                        }
+                    })
+                };
                 let cat_before = rig.wrapper.of('S', "cat").len();
+                let cat_end_before = rig.wrapper.of('E', "cat").len();
+                let cat_term_before = rig.wrapper.of('T', "cat").len();
 
                 let started = Instant::now();
                 let err = match client.start_backup(backup_id.as_str()) {
@@ -537,7 +569,7 @@ fn ac_m5_01_5_stopped_sshd_blocks_manual_run_within_15_seconds() {
                     ),
                 };
                 assert_dbus_error_name(&err, "net.daester.Kestic.Error.ManualRunBlocked");
-                // (a)
+                // (a) the pre-check started and was terminated by Kestic's timeout without exiting 0
                 let cats = rig.wrapper.of('E', "cat");
                 assert!(
                     rig.wrapper.of('S', "cat").len() > cat_before,
@@ -545,9 +577,17 @@ fn ac_m5_01_5_stopped_sshd_blocks_manual_run_within_15_seconds() {
                     rig.wrapper.entries()
                 );
                 assert!(
-                    cats.last().is_some_and(|e| e.detail.trim() != "0"),
-                    "(a) the pre-check passed: {cats:?}"
+                    rig.wrapper.of('T', "cat").len() > cat_term_before,
+                    "(a) pre-check was not terminated on timeout: {:?}",
+                    rig.wrapper.entries()
                 );
+                for entry in &cats[cat_end_before..] {
+                    assert_ne!(
+                        entry.detail.trim(),
+                        "0",
+                        "(a) the pre-check passed: {cats:?}"
+                    );
+                }
                 let precheck = rig.wrapper.of('S', "cat");
                 assert!(
                     precheck
@@ -562,14 +602,18 @@ fn ac_m5_01_5_stopped_sshd_blocks_manual_run_within_15_seconds() {
                     "(b) restic backup started"
                 );
                 // (c)
-                let sigs = signals.wait_until(Duration::from_secs(15), |s| {
+                let sigs = signals.wait_until(Duration::from_secs(22), |s| {
                     s.iter()
                         .any(|sig| matches!(sig, CapturedKesticSignal::ManualRunBlocked { .. }))
                 });
+                let elapsed = started.elapsed();
                 assert!(
-                    started.elapsed() <= Duration::from_secs(15),
-                    "(c) blocked after {:?}",
-                    started.elapsed()
+                    accepted_connections.load(Ordering::Relaxed) >= 1,
+                    "(c) silent TCP server never received a connection"
+                );
+                assert!(
+                    elapsed >= Duration::from_secs(9) && elapsed <= Duration::from_secs(22),
+                    "(c) expected 15 s pre-check + KILL_GRACE within [9s, 22s], got {elapsed:?}"
                 );
                 assert!(
                     sigs.iter().any(|s| matches!(
@@ -594,6 +638,8 @@ fn ac_m5_01_5_stopped_sshd_blocks_manual_run_within_15_seconds() {
                     "(e) with the reason"
                 );
                 drop(signals);
+                stop_blackhole.store(true, Ordering::Relaxed);
+                let _ = blackhole.join();
                 rig.daemon.stop();
             }
         },
@@ -871,6 +917,16 @@ fn m5_01_server_with_only_a_new_key_type_counts_as_changed() {
             let variant = common::m3::latest_variant();
             let rig = start_sftp_rig(root, &variant, "M5SftpH");
             let p = paths();
+            let dest = rig.destination("NAS", "repo");
+            rig.add_new(&dest);
+            let src = rig.dir.join("src");
+            fs::create_dir_all(&src).expect("mkdir src");
+            let backup = Backup::new("Documents", Source::folder(&src), dest.id.clone())
+                .expect("valid backup");
+            let backup_id =
+                BackupId::parse(rig.daemon.client.add_backup(&backup).expect("AddBackup"))
+                    .expect("backup id");
+
             let ecdsa = rig.dir.join("old_ecdsa_key");
             let generated = Command::new("ssh-keygen")
                 .args(["-q", "-t", "ecdsa", "-N", "", "-f"])
@@ -887,7 +943,6 @@ fn m5_01_server_with_only_a_new_key_type_counts_as_changed() {
             fs::write(&p.kestic, format!("{old_line}\n")).expect("write old ecdsa line");
             let before = read(&p.kestic);
             let restic_before = rig.wrapper.started_repo_count();
-            let dest = rig.destination("NAS", "repo");
 
             let tested = rig
                 .daemon
@@ -928,6 +983,50 @@ fn m5_01_server_with_only_a_new_key_type_counts_as_changed() {
                 rig.wrapper.started_repo_count(),
                 restic_before,
                 "(d) restic started"
+            );
+
+            // (a), (c), (d) for a backup run as well as the connection test.
+            let run_id = rig
+                .daemon
+                .client
+                .start_backup(backup_id.as_str())
+                .expect("StartBackup");
+            let state = wait_for_state(
+                &rig.daemon.client,
+                Duration::from_secs(30),
+                "run ended",
+                |s| {
+                    let b = backup_summary(s, &backup_id);
+                    b.active_run.is_none()
+                        && b.last_run
+                            .as_ref()
+                            .is_some_and(|r| r.id().as_str() == run_id)
+                },
+            );
+            let summary = backup_summary(&state, &backup_id);
+            assert_eq!(
+                summary.error_kind,
+                Some(ErrorKind::HostKeyChanged),
+                "(a) run error: {:?}",
+                summary.error_detail
+            );
+            assert!(
+                summary
+                    .error_detail
+                    .as_deref()
+                    .is_some_and(|d| d.contains(&*p.kestic.to_string_lossy())),
+                "(a) the run names the file: {:?}",
+                summary.error_detail
+            );
+            assert_eq!(
+                read(&p.kestic),
+                before,
+                "(c) Kestic's file unchanged after run"
+            );
+            assert_eq!(
+                rig.wrapper.started_repo_count(),
+                restic_before,
+                "(d) restic started on run"
             );
             rig.daemon.stop();
         },

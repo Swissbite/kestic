@@ -16,7 +16,8 @@ use common::m3::{
 use common::m4::{RawSnapshot, VariantFixture, for_variants_with, write_snapshot};
 use common::{CapturedKesticSignal, KesticSignalCollector, VersionDependent, run_isolated_test};
 use kestic_core::model::{
-    Backup, Destination, DestinationKind, KeepCount, RetentionPolicy, RunStatus, Schedule,
+    Backup, Destination, DestinationKind, KeepCount, MaintenanceEntrySchedule, RetentionPolicy,
+    RunStatus, Schedule,
 };
 use kestic_daemon::dbus_api::{
     BackupSummaryDto, KESTIC_INTERFACE_V1, KESTIC_OBJECT_PATH, OverallStatusDto, OverallStatusKind,
@@ -82,6 +83,15 @@ impl Fixture {
             "NAS",
             |_| {},
         );
+        if manual_only {
+            let mut manual = dest.maintenance.clone();
+            manual.prune = MaintenanceEntrySchedule::ManualOnly;
+            manual.check = MaintenanceEntrySchedule::ManualOnly;
+            rig.daemon
+                .client
+                .update_destination_maintenance(dest.id.as_str(), &manual)
+                .expect("disable scheduled maintenance");
+        }
         let home = rig.add_backup_to(&dest, "Home", |b| {
             if manual_only {
                 b.schedule = Schedule::ManualOnly;
@@ -154,6 +164,19 @@ impl Fixture {
             out.status.success(),
             "restic forget: {}",
             String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    fn wait_idle_before_rewrite(&self) {
+        wait_for_state(
+            &self.rig.daemon.client,
+            Duration::from_secs(60),
+            "daemon idle before outside rewrite",
+            |s| {
+                !dest_summary(s, &self.dest.id).maintenance_running
+                    && backup_summary(s, &self.home.id).active_run.is_none()
+                    && !backup_summary(s, &self.home.id).meta_pending
+            },
         );
     }
 
@@ -594,6 +617,7 @@ fn issue_404_outside_rewrite_keeps_assignment_and_meta_snapshot() {
                         .expect("metadata snapshot before rewrite")
                         .to_string();
 
+                    fx.wait_idle_before_rewrite();
                     fx.rewrite_outside("extra.txt");
 
                     let after = fx.snapshots_json();

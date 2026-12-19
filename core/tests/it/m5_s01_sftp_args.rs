@@ -13,9 +13,11 @@ use crate::common;
 use kestic_core::destination::sftp::{KnownHostsPaths, restic_options_for};
 use kestic_core::model::DestinationKind;
 use kestic_test_support::sftp_server::SftpServerGuard;
+use kestic_test_support::wait::try_poll_within;
 use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
+use std::time::Duration;
 
 fn restic(
     bin: &Path,
@@ -85,11 +87,35 @@ fn m5_01_sftp_args_with_spaces_reach_ssh_unsplit() {
             String::from_utf8_lossy(&cat.stderr)
         );
 
+        let sshd_log = root.join("ssh server").join("sshd.log");
+        let log_before = fs::read_to_string(&sshd_log).expect("read sshd.log").len();
         fs::write(&paths.kestic, "").expect("empty known_hosts");
         let refused = restic(&bin, &repo, &options, &password_file, &["cat", "config"]);
         assert!(
             !refused.status.success(),
             "{label}: unknown server accepted"
+        );
+        let log_after = try_poll_within(Duration::from_secs(2), || {
+            let content = fs::read_to_string(&sshd_log).expect("read sshd.log");
+            let new_log = &content[log_before..];
+            new_log
+                .lines()
+                .any(|l| l.contains("Connection closed by") && l.contains("[preauth]"))
+                .then(|| new_log.to_string())
+        });
+        assert!(
+            log_after.is_some(),
+            "{label}: sshd log should show client closed connection before authentication: {}",
+            &fs::read_to_string(&sshd_log).expect("read sshd.log")[log_before..]
+        );
+        assert_eq!(
+            fs::read_to_string(&paths.kestic).expect("read kestic known_hosts"),
+            "",
+            "{label}: kestic known_hosts stayed empty"
+        );
+        assert!(
+            !paths.user.exists(),
+            "{label}: user known_hosts was not created"
         );
         fs::write(&paths.kestic, format!("{}\n", server.known_hosts_line()))
             .expect("restore known_hosts");
