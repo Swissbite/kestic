@@ -106,7 +106,7 @@ impl RestRig {
             |s| {
                 backup_summary(s, &self.backup_id)
                     .pending_primary_code
-                    .map(|c| c.as_str())
+                    .map(kestic_i18n::codes::PendingReasonCode::as_str)
                     == Some("destination_unreachable")
             },
         );
@@ -160,7 +160,7 @@ fn ac_m3_04_1_unreachable_destination_retries_at_5_15_60_minutes_then_next_slot(
             assert_eq!(
                 backup_summary(&state, &rig.backup_id)
                     .pending_primary_code
-                    .map(|c| c.as_str()),
+                    .map(kestic_i18n::codes::PendingReasonCode::as_str),
                 Some("destination_unreachable"),
                 "(c)"
             );
@@ -294,7 +294,7 @@ fn ac_m3_04_2_network_change_retries_unreachable_destination_immediately() {
                     backup_summary(&done, &rig.backup_id)
                         .last_run
                         .as_ref()
-                        .map(|r| r.started_at()),
+                        .map(kestic_core::model::Run::started_at),
                     Some(SLOT_1),
                     "{}: (a) run started immediately without waiting for the 12:05 retry",
                     variant.label
@@ -348,7 +348,10 @@ fn ac_m3_04_3_no_alert_until_overdue_and_manual_run_blocked_only_on_state_change
             let summary = backup_summary(&state, &rig.backup_id);
             assert!(!summary.availability.available, "(b) backup not available");
             assert_eq!(
-                summary.availability.blocked_reason.map(|c| c.as_str()),
+                summary
+                    .availability
+                    .blocked_reason
+                    .map(kestic_i18n::codes::BlockedReason::as_str),
                 Some(BlockedReason::DestinationUnreachable.as_str()),
                 "(b) reason code"
             );
@@ -502,7 +505,7 @@ fn ac_m3_04_7_real_clock_status_pending_within_15_seconds_of_due_time() {
                 let s = daemon.client.get_state().expect("GetState");
                 if backup_summary(&s, &bid)
                     .pending_primary_code
-                    .map(|c| c.as_str())
+                    .map(kestic_i18n::codes::PendingReasonCode::as_str)
                     == Some("destination_unreachable")
                 {
                     break SystemClock.now_utc();
@@ -568,7 +571,10 @@ fn ac_m3_04_11_network_change_renews_precheck_at_most_once_per_60_seconds() {
             let summary = backup_summary(&state, &rig.backup_id);
             assert!(!summary.availability.available, "(b) disabled");
             assert_eq!(
-                summary.availability.blocked_reason.map(|c| c.as_str()),
+                summary
+                    .availability
+                    .blocked_reason
+                    .map(kestic_i18n::codes::BlockedReason::as_str),
                 Some(BlockedReason::DestinationUnreachable.as_str()),
                 "(b) reason"
             );

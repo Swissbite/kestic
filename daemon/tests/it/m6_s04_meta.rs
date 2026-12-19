@@ -341,12 +341,18 @@ fn ac_m6_04_2_metadata_snapshot_holds_no_secrets() {
                     .and_then(|d| d.recovery_kit_key().map(str::to_owned));
                 let doc = repo.document(&backup);
                 assert_eq!(
-                    doc.keys.daily_key_id.as_ref().map(|k| k.as_str()),
+                    doc.keys
+                        .daily_key_id
+                        .as_ref()
+                        .map(kestic_core::model::KeyId::as_str),
                     Some(keys.current().id.as_str()),
                     "{label}: the daily key"
                 );
                 assert_eq!(
-                    doc.keys.recovery_key_id.as_ref().map(|k| k.as_str()),
+                    doc.keys
+                        .recovery_key_id
+                        .as_ref()
+                        .map(kestic_core::model::KeyId::as_str),
                     kit_id.as_deref(),
                     "{label}: the recovery key"
                 );
@@ -632,7 +638,7 @@ fn ac_m6_04_10_metadata_run_in_history_and_queue() {
                     .wait_for('S', "forget", forgets + 1, WRITE_TIMEOUT);
                 let writes_before = meta_backup_starts(&rig.wrapper).len();
                 change_backup(client, &fx.backup, |b| {
-                    b.name = "b1 during maintenance".to_string()
+                    b.name = "b1 during maintenance".to_string();
                 });
                 rig.clock.wait_ticks(3);
                 assert_eq!(
@@ -720,7 +726,7 @@ fn ac_m6_04_11_pause_holds_the_metadata_snapshot_back() {
                     .pause_backup(fx.backup.id.as_str(), &PauseDuration::Indefinite)
                     .expect("PauseBackup");
                 change_backup(client, &fx.backup, |b| {
-                    b.name = "b1 paused alone".to_string()
+                    b.name = "b1 paused alone".to_string();
                 });
                 rig.clock.wait_ticks(3);
                 assert_eq!(

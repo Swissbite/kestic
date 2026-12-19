@@ -273,9 +273,6 @@ fn find_writable_ancestor(
                             stdin, stdout, candidate, has_parent, next_id,
                         )?;
                     }
-                    SSH_FX_PERMISSION_DENIED => {
-                        return Err(SessionError::NotWritable(non_empty_or(&msg, candidate)));
-                    }
                     // `SSH_FX_FAILURE` is also returned for `ENOTDIR` or `ELOOP`; check `LSTAT`
                     // so a symlink loop stops here while deeper segments continue to the ancestor.
                     SSH_FX_FAILURE if has_parent => {
@@ -283,7 +280,7 @@ fn find_writable_ancestor(
                             stdin, stdout, candidate, has_parent, next_id,
                         )?;
                     }
-                    SSH_FX_FAILURE => {
+                    SSH_FX_PERMISSION_DENIED | SSH_FX_FAILURE => {
                         return Err(SessionError::NotWritable(non_empty_or(&msg, candidate)));
                     }
                     _ => return Err(SessionError::CommandFailed(non_empty_or(&msg, candidate))),

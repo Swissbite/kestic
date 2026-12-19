@@ -75,13 +75,13 @@ fn parse_po(text: &str) -> Vec<PoEntry> {
         let line = line.trim();
         if line.is_empty() {
             flush(&mut texts, &mut plural);
-        } else if line.starts_with('#') {
-            continue;
         } else if line.starts_with('"') {
             if let Some(last) = texts.last_mut() {
                 last.push_str(&unquote(line));
             }
-        } else if let Some((key, rest)) = line.split_once(' ') {
+        } else if !line.starts_with('#')
+            && let Some((key, rest)) = line.split_once(' ')
+        {
             plural |= key == "msgid_plural";
             texts.push(unquote(rest));
         }

@@ -196,10 +196,7 @@ fn watch_gui_registration() -> mpsc::Receiver<()> {
                 .expect("BecomeMonitor");
             tx_ready.send(()).expect("monitor ready");
             while let Some(msg) = stream.next().await {
-                if msg
-                    .ok()
-                    .is_some_and(|m| m.header().member().is_some_and(|n| n == "RegisterGui"))
-                {
+                if msg.is_ok_and(|m| m.header().member().is_some_and(|n| n == "RegisterGui")) {
                     tx_registered.send(()).expect("report RegisterGui");
                     return;
                 }
@@ -409,7 +406,7 @@ fn ac_m6_25_3_details_opens_the_backup_detail() {
                 |s| {
                     backup_summary(s, &late.backup.id)
                         .pending_primary_code
-                        .map(|c| c.as_str())
+                        .map(kestic_i18n::codes::PendingReasonCode::as_str)
                         == Some("on_battery")
                 },
             );

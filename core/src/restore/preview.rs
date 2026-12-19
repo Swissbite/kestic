@@ -427,7 +427,7 @@ fn classify_item(
         .tree
         .nodes
         .get(item.as_str())
-        .and_then(|nodes| nodes.get(index).or(nodes.first()));
+        .and_then(|nodes| nodes.get(index).or_else(|| nodes.first()));
     if node.is_some_and(|n| n.above) {
         // Never counted: restic creates it, or keeps the real folder that is there and sets
         // the snapshot's mode and time on it.

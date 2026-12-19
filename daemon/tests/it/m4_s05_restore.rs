@@ -1322,7 +1322,7 @@ const SUNDAY_PRUNE: time::OffsetDateTime = time::macros::datetime!(2026-11-22 11
 /// The fixture with the scheduler on (maintenance runs on its schedule) and the desktop fakes.
 fn scheduled_fixture(root: &Path, variant: &ResticVariant, base: &str) -> RestoreFixture {
     let fx = RestoreFixture::start(root, variant, base, small_tree, |o| {
-        o.enable_scheduler = true
+        o.enable_scheduler = true;
     });
     // Maintenance becomes due only for slots after the baseline of the new destination.
     kestic_test_support::wait::wait_until("maintenance baseline recorded", || {

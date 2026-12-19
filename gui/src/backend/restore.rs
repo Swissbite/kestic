@@ -31,26 +31,26 @@ use std::sync::{Mutex, OnceLock};
 
 /// Target state that a cached backup snapshot preview is valid for.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
-pub(crate) struct PreviewTarget {
-    pub(crate) destination_id: String,
-    pub(crate) last_run_id: String,
-    pub(crate) destination_revision: String,
-    pub(crate) last_maintenance_run_id: String,
-    pub(crate) destination_reachable: bool,
+struct PreviewTarget {
+    destination_id: String,
+    last_run_id: String,
+    destination_revision: String,
+    last_maintenance_run_id: String,
+    destination_reachable: bool,
 }
 
 /// Cached snapshot preview state for one backup in `BackupDetailPage`.
 #[derive(Default)]
-pub(crate) struct BackupPreviewEntry {
-    pub(crate) loading: bool,
-    pub(crate) generation: u64,
-    pub(crate) target: PreviewTarget,
-    pub(crate) result: Option<Result<BackupSnapshotsDto, String>>,
+struct BackupPreviewEntry {
+    loading: bool,
+    generation: u64,
+    target: PreviewTarget,
+    result: Option<Result<BackupSnapshotsDto, String>>,
 }
 
 /// Decision for `prepare_preview_load`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum PreviewLoadAction {
+enum PreviewLoadAction {
     AlreadyLoading,
     CacheHit,
     Fetch(u64),
@@ -59,7 +59,7 @@ pub(crate) enum PreviewLoadAction {
 /// Returns whether `entry` is a valid cached preview hit for `target`.
 /// When `retry_errors` is true (page open/revisit), errors and offline responses never hit;
 /// when false (periodic `modelsUpdated` tick), an unchanged target does not re-fetch errors.
-pub(crate) fn is_preview_cache_hit(
+fn is_preview_cache_hit(
     entry: &BackupPreviewEntry,
     target: &PreviewTarget,
     retry_errors: bool,
@@ -76,7 +76,7 @@ pub(crate) fn is_preview_cache_hit(
 
 /// Decides whether `backup_id` should reuse the cache, wait for an in-flight request, or start
 /// a new fetch (bumping `generation` if an in-flight request is for an outdated target).
-pub(crate) fn prepare_preview_load(
+fn prepare_preview_load(
     cache: &mut RestoreCache,
     backup_id: &str,
     target: PreviewTarget,
@@ -99,7 +99,7 @@ pub(crate) fn prepare_preview_load(
     PreviewLoadAction::Fetch(entry.generation)
 }
 
-pub(crate) fn finished_run_key(status: kestic_core::model::RunStatus, id: &str) -> String {
+fn finished_run_key(status: kestic_core::model::RunStatus, id: &str) -> String {
     if matches!(
         status,
         kestic_core::model::RunStatus::Pending | kestic_core::model::RunStatus::Running
@@ -157,7 +157,7 @@ pub(crate) struct RestoreCache {
         HashMap<(String, String), (BackupSnapshotsDto, time::OffsetDateTime)>,
     /// Per-backup snapshot preview cache for `BackupDetailPage` (independent of
     /// `backup_snapshots` and `RestoreSnapshotsModel`).
-    pub(crate) backup_previews: HashMap<String, BackupPreviewEntry>,
+    backup_previews: HashMap<String, BackupPreviewEntry>,
     overview_generation: u64,
     snapshots_generation: u64,
     /// Destinations of the current overview load that have not answered yet.
@@ -798,23 +798,23 @@ fn snapshot_load_outcome() -> SnapshotLoadOutcome {
 /// One row of the compact snapshot preview in `BackupDetailPage`.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct BackupSnapshotPreviewRow {
-    pub(crate) snapshot_id: String,
-    pub(crate) destination_id: String,
-    pub(crate) label: String,
-    pub(crate) date_time: String,
-    pub(crate) start_dir: String,
-    pub(crate) header_summary: String,
-    pub(crate) tags: String,
+struct BackupSnapshotPreviewRow {
+    snapshot_id: String,
+    destination_id: String,
+    label: String,
+    date_time: String,
+    start_dir: String,
+    header_summary: String,
+    tags: String,
 }
 
 /// Snapshot preview state for one backup in `BackupDetailPage`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct BackupSnapshotPreview {
-    pub(crate) loading: bool,
-    pub(crate) total_count: usize,
-    pub(crate) rows: Vec<BackupSnapshotPreviewRow>,
+struct BackupSnapshotPreview {
+    loading: bool,
+    total_count: usize,
+    rows: Vec<BackupSnapshotPreviewRow>,
 }
 
 /// Formats the timestamp of a preview row concisely (e.g. «Today 12:00» or «11/10/2026 12:00»).
@@ -835,7 +835,7 @@ fn preview_when_text(
 }
 
 /// Builds the 2-row snapshot preview for `dto` on `destination_id`.
-pub(crate) fn build_backup_snapshot_preview(
+fn build_backup_snapshot_preview(
     dto: &Result<BackupSnapshotsDto, String>,
     destination_id: &str,
     now: time::OffsetDateTime,
@@ -875,15 +875,13 @@ pub(crate) fn build_backup_snapshot_preview(
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct SnapshotOfflineOutcome {
-    pub(crate) message: String,
-    pub(crate) icon: &'static str,
-    pub(crate) stale_marker: String,
+struct SnapshotOfflineOutcome {
+    message: String,
+    icon: &'static str,
+    stale_marker: String,
 }
 
-pub(crate) fn is_removable_local_destination(
-    kind: Option<&kestic_core::model::DestinationKind>,
-) -> bool {
+fn is_removable_local_destination(kind: Option<&kestic_core::model::DestinationKind>) -> bool {
     matches!(
         kind,
         Some(kestic_core::model::DestinationKind::Local { path })
@@ -891,7 +889,7 @@ pub(crate) fn is_removable_local_destination(
     )
 }
 
-pub(crate) fn offline_snapshot_banner(
+fn offline_snapshot_banner(
     kind: Option<ErrorKind>,
     dest_kind: Option<&kestic_core::model::DestinationKind>,
     dest_name: Option<&str>,

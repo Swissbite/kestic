@@ -514,12 +514,10 @@ fn parse_regex_seq(chars: &[char], pos: &mut usize) -> Vec<ReNode> {
                 }
                 let mut ranges = Vec::new();
                 while *pos < chars.len() && chars[*pos] != ']' {
-                    let lo = if chars[*pos] == '\\' {
+                    if chars[*pos] == '\\' {
                         *pos += 1;
-                        chars[*pos]
-                    } else {
-                        chars[*pos]
-                    };
+                    }
+                    let lo = chars[*pos];
                     *pos += 1;
                     if *pos + 1 < chars.len() && chars[*pos] == '-' && chars[*pos + 1] != ']' {
                         *pos += 1;
@@ -820,8 +818,7 @@ fn parse_top_level_fns(src: &str) -> Vec<ParsedFn> {
                 match bytes[k] {
                     b'(' => paren += 1,
                     b')' => paren = paren.saturating_sub(1),
-                    b';' if paren == 0 => break,
-                    b'{' if paren == 0 => break,
+                    b';' | b'{' if paren == 0 => break,
                     _ => {}
                 }
                 k += 1;
@@ -1219,16 +1216,16 @@ test-group = "heavy-integration"
         "override without filter must not inherit another override's filter"
     );
 
-    let sample_i18n = r#"
+    let sample_i18n = r"
 fn run_lang_smoke() { let _ = SmokeContext; }
 #[test] fn nfr_06_lint() {}
 #[test] fn ac_m1_16_1_gui() { run_lang_smoke(); }
-"#;
-    let sample_diag = r#"
+";
+    let sample_diag = r"
 #[test] fn ac_m7_425_1_heavy() { run_isolated_test(); }
 #[test] fn ac_m7_425_2_leaked() { run_isolated_test(); }
 #[test] fn ac_m7_425_5_gui() { SmokeContext; }
-"#;
+";
     let mut tests = discover_tests_in_file("kestic-core", "m1_s16_i18n", sample_i18n);
     tests.extend(discover_tests_in_file(
         "kestic-daemon",

@@ -259,7 +259,10 @@ fn ac_m4_03_2_top_folder_lists_one_level_with_one_folder_argument() {
                 );
                 assert_eq!(ls.entries.items.len(), 1000, "(b) {label}: entries loaded");
                 assert!(
-                    ls.entries.items.iter().all(|e| e.is_dir()),
+                    ls.entries
+                        .items
+                        .iter()
+                        .all(kestic_daemon::dbus_api::LsEntryDto::is_dir),
                     "(b) {label}: the level holds the 1 000 folders"
                 );
             });

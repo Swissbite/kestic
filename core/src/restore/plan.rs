@@ -467,7 +467,7 @@ fn probe_snapshot_path(
     preflight_check_destination(access.destination, DEFAULT_CONNECT_TIMEOUT)?;
     let mut collector = ProbeCollector::new(path);
     let res = run_streaming(access, ls_args(snapshot_id, path), cancel, &mut |line| {
-        collector.push_line(line)
+        collector.push_line(line);
     })?;
     check_command_succeeded(&res)?;
     let (snapshot, kind) = collector.finish();

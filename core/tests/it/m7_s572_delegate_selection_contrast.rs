@@ -532,7 +532,7 @@ Controls.ItemDelegate {
         ),
         (
             "highlighted without down",
-            r#"
+            r"
 Controls.ItemDelegate {
     id: row
     contentItem: RowLayout {
@@ -541,12 +541,12 @@ Controls.ItemDelegate {
         }
     }
 }
-"#,
+",
             "highlighted || down",
         ),
         (
             "inverted ternary",
-            r#"
+            r"
 Controls.ItemDelegate {
     id: row
     readonly property bool shownSelected: highlighted || down
@@ -556,12 +556,12 @@ Controls.ItemDelegate {
         }
     }
 }
-"#,
+",
             "highlighted || down",
         ),
         (
             "negated flag",
-            r#"
+            r"
 Controls.ItemDelegate {
     id: row
     readonly property bool shownSelected: highlighted || down
@@ -571,12 +571,12 @@ Controls.ItemDelegate {
         }
     }
 }
-"#,
+",
             "highlighted || down",
         ),
         (
             "broken boolean helper",
-            r#"
+            r"
 Controls.ItemDelegate {
     id: row
     readonly property bool shownSelected: !highlighted || !down
@@ -586,12 +586,12 @@ Controls.ItemDelegate {
         }
     }
 }
-"#,
+",
             "highlighted || down",
         ),
         (
             "unqualified property reference",
-            r#"
+            r"
 Controls.ItemDelegate {
     id: row
     readonly property bool shownSelected: highlighted || down
@@ -601,7 +601,7 @@ Controls.ItemDelegate {
         }
     }
 }
-"#,
+",
             "highlighted || down",
         ),
     ];
@@ -620,7 +620,7 @@ Controls.ItemDelegate {
 /// and checks icons (under any alias) and `Text` items.
 #[test]
 fn m7_s572_checker_handles_block_comments_multiline_content_and_icons() {
-    let block_comment = r#"
+    let block_comment = r"
 Controls.ItemDelegate {
     id: row
     readonly property bool shownSelected: highlighted || down
@@ -630,7 +630,7 @@ Controls.ItemDelegate {
         }
     }
 }
-"#;
+";
     let (_, errs) = check_qml_source("Synthetic.qml", block_comment);
     assert!(
         errs.iter().any(|e| e.contains("highlighted || down")),

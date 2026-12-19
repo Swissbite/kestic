@@ -291,11 +291,10 @@ pub(super) fn backup_run_error_kind(err: &BackupRunError) -> ErrorKind {
         BackupRunError::Cancelled => ErrorKind::Cancelled,
         BackupRunError::PathNotInSnapshot(_) => ErrorKind::PathNotInSnapshot,
         BackupRunError::InvalidTarget { .. } => ErrorKind::InvalidTarget,
-        BackupRunError::Destination(DestinationError::Secret(_))
-        | BackupRunError::Runner(ResticRunError::Secret(_))
-        | BackupRunError::Destination(DestinationError::Runner(ResticRunError::Secret(_))) => {
-            ErrorKind::SecretStoreLocked
-        }
+        BackupRunError::Destination(
+            DestinationError::Secret(_) | DestinationError::Runner(ResticRunError::Secret(_)),
+        )
+        | BackupRunError::Runner(ResticRunError::Secret(_)) => ErrorKind::SecretStoreLocked,
         BackupRunError::Destination(dest_err) => dest_err
             .failure_kind()
             .map_or(ErrorKind::Unknown, |kind| kind.error_kind()),

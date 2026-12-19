@@ -273,7 +273,9 @@ fn ac_m6_02_4_passphrase_is_stored_nowhere() {
                     let stored = store.get_secret(&d.id, &kind).expect("store read");
                     for secret in [kit, failed_kit] {
                         assert_ne!(
-                            stored.as_ref().map(|v| v.as_bytes()),
+                            stored
+                                .as_ref()
+                                .map(kestic_core::secrets::SecretValue::as_bytes),
                             Some(secret.as_bytes()),
                             "(a) the password store holds a kit passphrase"
                         );

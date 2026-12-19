@@ -47,7 +47,10 @@ fn ac_m1_03_1_tolerant_json_parser_ignores_unknown_fields_and_message_types() {
     match parse_json_line(summary_with_extra).expect("summary with unknown field must parse") {
         ResticStreamEvent::Summary(stats) => {
             assert_eq!(
-                stats.snapshot_id.as_ref().map(|s| s.as_str()),
+                stats
+                    .snapshot_id
+                    .as_ref()
+                    .map(kestic_core::model::SnapshotId::as_str),
                 Some("abc123def456")
             );
             assert_eq!(stats.files_new, 12);

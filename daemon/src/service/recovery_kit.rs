@@ -34,7 +34,7 @@ pub(in crate::service) fn key_flow_err(err: &KeyFlowError) -> KesticServiceErr {
             return KesticServiceErr::InvalidInput(err.to_string());
         }
         KeyFlowError::StoredPasswordWrong => KeyFlowCode::StoredPasswordWrong,
-        KeyFlowError::NotAdded => KeyFlowCode::NotAdded,
+        KeyFlowError::NotAdded | KeyFlowError::ReadOnlyRepository(_) => KeyFlowCode::NotAdded,
         KeyFlowError::Unverifiable { .. } => KeyFlowCode::Unverifiable,
         KeyFlowError::ProofFailed => KeyFlowCode::ProofFailed,
         KeyFlowError::SecretNotSecured(_) => KeyFlowCode::SecretNotSecured,
@@ -44,7 +44,6 @@ pub(in crate::service) fn key_flow_err(err: &KeyFlowError) -> KesticServiceErr {
         KeyFlowError::SecretStoreLocked(msg) => {
             return KesticServiceErr::SecretStoreLocked(msg.clone());
         }
-        KeyFlowError::ReadOnlyRepository(_) => KeyFlowCode::NotAdded,
         KeyFlowError::Failed { .. } => KeyFlowCode::Failed,
     };
     KesticServiceErr::KeyFlowFailed(code, err.to_string())

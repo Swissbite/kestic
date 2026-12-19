@@ -37,7 +37,7 @@ fn card_and_tray(root: &Path, lang: &str, tray_prefix: &str) -> (Card, String) {
     common::po_translator::set_daemon_language(lang);
     let smoke_rig =
         common::rigs::GuiSmokeRig::start_with(root, datetime!(2026-12-01 13:00:00 UTC), |o| {
-            o.enable_scheduler = false
+            o.enable_scheduler = false;
         });
     let fakes = &smoke_rig._fakes;
     let rig = &smoke_rig.rig;

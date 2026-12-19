@@ -90,7 +90,7 @@ fn ac_m6_29_1_example_keeps_by_rule() {
         "(a) 21 snapshots stay"
     );
     assert!(
-        snaps.iter().all(|s| s.keep == !s.reasons.is_empty()),
+        snaps.iter().all(|s| s.keep != s.reasons.is_empty()),
         "(a) a snapshot stays exactly when a rule keeps it"
     );
 }

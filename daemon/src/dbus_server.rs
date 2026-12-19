@@ -942,7 +942,7 @@ impl KesticDbusV1Service {
 
     #[zbus(name = "ResumeGlobal")]
     async fn resume_global(&self) -> Result<(), KesticDbusError> {
-        self.mutate(|core| core.resume_global()).await?;
+        self.mutate(DaemonCore::resume_global).await?;
         self.blocking(drain_queued_backups_async).await?;
         Ok(())
     }

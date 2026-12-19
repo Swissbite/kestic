@@ -286,7 +286,7 @@ pub struct OverallStatusDto {
 }
 
 /// Enriched backup item returned in `DaemonStateDto`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BackupSummaryDto {
     pub backup: Backup,
     /// Check value over the saved backup (`dbus-api.md` §Revision); `UpdateBackup` takes it.
@@ -357,7 +357,7 @@ pub struct BackupSummaryDto {
 }
 
 /// Enriched destination item returned in `DaemonStateDto`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DestinationSummaryDto {
     pub destination: Destination,
     /// Check value over the saved destination; `UpdateDestination` takes it.

@@ -197,7 +197,7 @@ fn collector_reads_no_hits_and_counts_a_list_over_the_limit() {
 fn collector_refuses_output_that_is_no_array() {
     let snaps = vec![snap('a', "2026-11-10T12:00:00Z", &["kestic:b1"])];
     let mut c = FindCollector::new(&snaps, Some("b1"), u64::MAX);
-    assert!(c.read(&mut "{\"x\":1}".as_bytes()).is_err());
+    assert!(c.read(&mut b"{\"x\":1}".as_slice()).is_err());
 }
 
 #[test]

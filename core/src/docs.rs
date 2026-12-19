@@ -173,7 +173,7 @@ fn append_percent_encoded(out: &mut String, bytes: &[u8], allow_slash: bool) {
     for &byte in bytes {
         match byte {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(byte as char)
+                out.push(byte as char);
             }
             b'/' if allow_slash => out.push('/'),
             other => {
