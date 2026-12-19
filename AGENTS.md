@@ -48,7 +48,7 @@ Projektspezifische Skills liegen agenten-neutral unter [.agents/skills/](.agents
 4. **Umsetzung:** Gemäss [docs/spec/architecture.md](docs/spec/architecture.md) §Code-Struktur (`core/src/<modul>.rs` bzw. `core/src/<bereich>/<modul>.rs`, Unit-Tests in `<modul>/tests.rs`, `daemon/src/service/…`, `gui/src/<bereich>/…` mit eigener QML-Datei statt `Main.qml`); GUI dünn, Logik in `core`.
 5. **GUI-Abschluss:** Offscreen-Screenshots unter `target/smoke-artifacts/` visuell prüfen; neue UI-Strings in `po/de/kestic.po` nachführen.
 6. **Verifikation:** `just verify` muss grün sein. Manuelle ACs nicht selbst abhaken, sondern in [docs/spec/manual-acceptance.md](docs/spec/manual-acceptance.md) offen lassen.
-7. **Meilenstein-Abschluss:** Englisches [README.md](README.md) mit dem Meilenstein-Stand abgleichen (`docs/spec/` bleibt einsprachig Deutsch). Der Abschluss-PR nach `main` legt `docs/releases/<tag>.md` an ([docs/releases/README.md](docs/releases/README.md)). Keine Versionsnummern in `Cargo.toml` ändern; Versionen kommen nur aus Git-Tags des Release-Workflows.
+7. **Meilenstein-Abschluss:** Englisches [README.md](README.md) mit dem Meilenstein-Stand abgleichen (`docs/spec/` bleibt einsprachig Deutsch). Der Abschluss-PR nach `main` legt `docs/releases/<tag>.md` an ([docs/releases/README.md](docs/releases/README.md)). Keine Versionsnummern in `Cargo.toml` ändern; Versionen kommen nur aus Git-Tags, und Tags/Releases legt nur der Release-Workflow an (gestartet vom Maintainer; Agenten können ihn nicht starten).
 
 ## Prüfbefehl
 

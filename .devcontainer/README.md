@@ -167,7 +167,7 @@ readable in the container, so `curl` bypasses both. The firewall and the App's
 permissions bound what a misled agent could do. On the host, the watcher and
 the Leitstand run the trust file and the reader from the checkout, like the
 watcher itself: keep that checkout on `main`, which the App cannot change; a
-checkout of `m<n>` would run what the agent merged there.
+checkout of `next-release` would run what the agent merged there.
 [test-github-thread.sh](test-github-thread.sh) tests the trust rule and the
 reader in `just verify`.
 

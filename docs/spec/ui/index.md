@@ -4,7 +4,7 @@ Anforderungen an die Oberfläche von Kestic. Begriffe gemäss Glossar ([glossary
 
 **Stand:** 2026-11-15. Festlegungen in §14 sind verbindlich; offene Punkte in §14.1.
 
-**Grundlage:** [decisions.md](../decisions.md), [requirements.md](../requirements.md), [domain-model.md](../domain-model.md), [architecture.md](../architecture.md) und die mit ID markierten Festlegungen (E, F, Q, P, K, U – in den Spec-Dateien an der fachlichen Stelle); Meilensteine M1–M8; KDE HIG. **[verifiziert: Referenzsystem]** = auf dem Referenzsystem geprüft (TUXEDO OS, Plasma 6.6.6, KF/Kirigami 6.24, Kirigami Addons 1.11).
+**Grundlage:** [decisions.md](../decisions.md), [requirements.md](../requirements.md), [domain-model.md](../domain-model.md), [architecture.md](../architecture.md) und die mit ID markierten Festlegungen (E, F, Q, P, K, U – in den Spec-Dateien an der fachlichen Stelle); Meilensteine M1–M9; KDE HIG. **[verifiziert: Referenzsystem]** = auf dem Referenzsystem geprüft (TUXEDO OS, Plasma 6.6.6, KF/Kirigami 6.24, Kirigami Addons 1.11).
 
 ## Teile
 

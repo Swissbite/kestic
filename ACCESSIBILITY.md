@@ -19,8 +19,8 @@ Kestic aims to be usable for everyone on KDE Plasma 6, following the KDE Human I
 ## Verification
 
 - **Automated (`just verify`):**
-  - `AC-M6-09-2`: offscreen `Tab` focus-chain traversal and `Enter`/`Space` activation across all screens.
-  - `AC-M6-09-3`: non-empty `Accessible.name` and non-color status representation across all screens, alongside the `AC-M6-41-*` screen-reader and focus checks.
+  - `AC-M6-09-2`: offscreen `Tab` focus-chain traversal and `Enter`/`Space` activation across all MVP screens.
+  - `AC-M6-09-3`: non-empty `Accessible.name` and non-color status representation across all MVP screens, alongside the `AC-M6-41-*` screen-reader and focus checks.
   - `AC-M6-09-5`: QML source check ensuring only `Kirigami.Theme.*` colors are used.
 - **UI review:** offscreen screenshots in Breeze Light and Dark (English and German) are reviewed before milestone completion.
 - **Manual acceptance ([docs/spec/manual-acceptance.md](docs/spec/manual-acceptance.md)):** keyboard-only everyday operation, Orca screen reader walkthrough (`AC-M6-41-11`), and Breeze High Contrast / RTL layout (`AC-M6-09-7`).

@@ -60,7 +60,7 @@ flowchart LR
   VL[Verlauf] --> LD["Lauf-Detail: Ergebnis │ Log §8.13 │ Befehle"]
 ```
 
-Eigene Breadcrumb-Zeile (`breadcrumbToolBar` in `gui/src/window/MainHeaderArea.qml`) über den Spalten ab der zweiten Ebene; Kirigamis eigene `globalToolBar` ist ausgeblendet (U4).
+Eigene Breadcrumb-Zeile (`breadcrumbToolBar` in `gui/src/window/MainHeaderArea.qml`) über den Spalten ab der zweiten Ebene (im Assistenten und auf der Snapshot-Platzhalterseite ausgeblendet); Kirigamis eigene `pageStack.globalToolBar` ist auf Höhe 0 ausgeblendet (U4).
 
 ### 4.3 Fenstergrössen
 
