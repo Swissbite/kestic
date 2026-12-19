@@ -503,5 +503,41 @@ pub fn list_subfolders_one_level(
     Ok(entries)
 }
 
+/// Elides a long rule parameter for action button labels and escapes `&` for Qt mnemonics.
+pub fn elide_action_param(raw: &str) -> String {
+    if raw.is_empty() {
+        return String::new();
+    }
+    let char_count = raw.chars().count();
+    let shortened = if char_count > 28 {
+        let head: String = raw.chars().take(12).collect();
+        let tail: String = raw.chars().skip(char_count - 13).collect();
+        format!("{head}…{tail}")
+    } else {
+        raw.to_string()
+    };
+    shortened.replace('&', "&&")
+}
+
+/// Formats 1-based line numbers (`"1\n2\n..."`) for the exclude rules editor gutter.
+pub fn line_numbers_text(line_count: i32) -> String {
+    let count = line_count.max(1);
+    (1..=count)
+        .map(|n| n.to_string())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Removes the folder at `index` from a JSON array of folder strings.
+pub fn remove_folder_at(folders_json: &str, index: i32) -> String {
+    let mut folders: Vec<String> = serde_json::from_str(folders_json).unwrap_or_default();
+    if let Ok(idx) = usize::try_from(index)
+        && idx < folders.len()
+    {
+        folders.remove(idx);
+    }
+    serde_json::to_string(&folders).unwrap_or_else(|_| "[]".to_string())
+}
+
 #[cfg(test)]
 mod tests;

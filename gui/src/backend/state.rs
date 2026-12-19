@@ -43,6 +43,8 @@ pub struct KesticAppRust {
     pub(super) daemon_version: QString,
     pub(super) daemon_build_commit: QString,
     pub(super) daemon_reachable: bool,
+    pub(super) daemon_usable: bool,
+    pub(super) unblocked: bool,
     pub(super) state_loading: bool,
     pub(super) restic_valid: bool,
     pub(super) restic_version: QString,
@@ -363,6 +365,7 @@ impl qobject::KesticApp {
             self.as_mut()
                 .set_overall_color_kind(QString::from("negative"));
         }
+        self.as_mut().sync_blocking_flags();
         self.as_mut().set_has_config_file(false);
         self.as_mut().set_daemon_version(QString::from(""));
         self.as_mut().set_daemon_build_commit(QString::from(""));
@@ -508,6 +511,7 @@ impl qobject::KesticApp {
             self.as_mut().set_blocking_kind(QString::from(""));
             self.as_mut().set_blocking_message(QString::from(""));
         }
+        self.as_mut().sync_blocking_flags();
 
         let (o_icon, o_color) = format_overall_visual(state.overall.kind);
         self.as_mut()
@@ -675,6 +679,29 @@ impl qobject::KesticApp {
             |_| false,
             |_, _| request_refresh(),
         );
+    }
+
+    fn sync_blocking_flags(mut self: Pin<&mut Self>) {
+        let usable =
+            *self.daemon_reachable() && self.blocking_kind().to_string() != "daemon_unreachable";
+        let unblocked = self.blocking_kind().is_empty();
+        self.as_mut().set_daemon_usable(usable);
+        self.as_mut().set_unblocked(unblocked);
+    }
+
+    pub(super) fn tab_name_for_index(&self, idx: i32) -> QString {
+        QString::from(match idx {
+            0 => "overview",
+            1 => "backups",
+            2 => "destinations",
+            3 => "history",
+            4 => "restore",
+            _ => "overview",
+        })
+    }
+
+    pub(super) fn is_list_detail_tab(&self, tab: i32) -> bool {
+        matches!(tab, 1 | 2 | 3 | 4)
     }
 }
 

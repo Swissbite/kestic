@@ -19,6 +19,8 @@ pub(crate) mod qobject {
         #[qproperty(QString, daemon_version)]
         #[qproperty(QString, daemon_build_commit)]
         #[qproperty(bool, daemon_reachable)]
+        #[qproperty(bool, daemon_usable)]
+        #[qproperty(bool, unblocked)]
         #[qproperty(bool, state_loading)]
         #[qproperty(bool, restic_valid)]
         #[qproperty(QString, restic_version)]
@@ -1262,6 +1264,54 @@ pub(crate) mod qobject {
         #[qinvokable]
         #[cxx_name = "openSystemSettings"]
         fn open_system_settings(self: &KesticApp, module: &QString) -> bool;
+
+        #[qinvokable]
+        #[cxx_name = "commandLinesForWrap"]
+        fn command_lines_for_wrap(self: &KesticApp, text: &QString) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "elideActionParam"]
+        fn elide_action_param(self: &KesticApp, raw: &QString) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "lineNumbersText"]
+        fn line_numbers_text(self: &KesticApp, line_count: i32) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "removeExcludeFolderAt"]
+        fn remove_exclude_folder_at(
+            self: &KesticApp,
+            folders_json: &QString,
+            index: i32,
+        ) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "excludeUncheckedOptionsText"]
+        fn exclude_unchecked_options_text(self: &KesticApp, keys_json: &QString) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "excludeTestPathResultText"]
+        fn exclude_test_path_result_text(self: &KesticApp, result_json: &QString) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "toggleScheduleWeekday"]
+        fn toggle_schedule_weekday(
+            self: &KesticApp,
+            weekdays_json: &QString,
+            key: &QString,
+        ) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "scheduleFrequencyIndex"]
+        fn schedule_frequency_index(self: &KesticApp, kind: &QString) -> i32;
+
+        #[qinvokable]
+        #[cxx_name = "tabNameForIndex"]
+        fn tab_name_for_index(self: &KesticApp, idx: i32) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "isListDetailTab"]
+        fn is_list_detail_tab(self: &KesticApp, tab: i32) -> bool;
     }
 
     // Background threads hand the daemon's news to the object on the Qt thread.

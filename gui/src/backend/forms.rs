@@ -308,6 +308,89 @@ impl qobject::KesticApp {
     pub(super) fn maintenance_preview_text(&self, summary_json: &QString) -> QString {
         QString::from(&prune_preview_text(parsed(summary_json)))
     }
+
+    pub(super) fn command_lines_for_wrap(&self, text: &QString) -> QString {
+        to_qml(&kestic_core::restic::command_lines_for_wrap(
+            &text.to_string(),
+        ))
+    }
+
+    pub(super) fn elide_action_param(&self, raw: &QString) -> QString {
+        QString::from(&kestic_core::exclude_form::elide_action_param(
+            &raw.to_string(),
+        ))
+    }
+
+    pub(super) fn line_numbers_text(&self, line_count: i32) -> QString {
+        QString::from(&kestic_core::exclude_form::line_numbers_text(line_count))
+    }
+
+    pub(super) fn remove_exclude_folder_at(&self, folders_json: &QString, index: i32) -> QString {
+        QString::from(&kestic_core::exclude_form::remove_folder_at(
+            &folders_json.to_string(),
+            index,
+        ))
+    }
+
+    pub(super) fn exclude_unchecked_options_text(&self, keys_json: &QString) -> QString {
+        let keys: Vec<String> = parsed(keys_json).unwrap_or_default();
+        let names: Vec<String> = keys
+            .iter()
+            .filter_map(|k| match k.as_str() {
+                "marker_files" => Some(i18n("marker files").to_string()),
+                "exclude_caches" => Some(i18n("cache folders (CACHEDIR.TAG)").to_string()),
+                "size_limit" => Some(i18n("the size limit").to_string()),
+                "other_file_systems" => Some(i18n("other file systems").to_string()),
+                _ => None,
+            })
+            .collect();
+        if names.is_empty() {
+            QString::default()
+        } else {
+            let joined = names.join(", ");
+            QString::from(&i18n("Not checked by this test: %1.").subs(&[&joined]))
+        }
+    }
+
+    pub(super) fn exclude_test_path_result_text(&self, result_json: &QString) -> QString {
+        #[derive(serde::Deserialize, Default)]
+        #[serde(default)]
+        struct TestPathResult {
+            included: bool,
+            matched_rule: Option<String>,
+            matched_line: Option<usize>,
+        }
+        let Some(res) = parsed::<TestPathResult>(result_json) else {
+            return QString::default();
+        };
+        if res.included {
+            return QString::from(&i18n("Will be backed up.").to_string());
+        }
+        let rule_label = res.matched_rule.unwrap_or_default();
+        if let Some(line) = res.matched_line
+            && line > 0
+        {
+            let line_str = line.to_string();
+            QString::from(&i18n("Excluded by line %1 (%2).").subs(&[&line_str, &rule_label]))
+        } else {
+            QString::from(&i18n("Excluded by rule: %1").subs(&[&rule_label]))
+        }
+    }
+
+    pub(super) fn toggle_schedule_weekday(
+        &self,
+        weekdays_json: &QString,
+        key: &QString,
+    ) -> QString {
+        QString::from(&kestic_core::schedule::form::toggle_weekday_in_json(
+            &weekdays_json.to_string(),
+            &key.to_string(),
+        ))
+    }
+
+    pub(super) fn schedule_frequency_index(&self, kind: &QString) -> i32 {
+        kestic_core::schedule::form::schedule_frequency_index(&kind.to_string())
+    }
 }
 
 /// The lines the confirmation shows for a prune preview; `None`: the preview failed.

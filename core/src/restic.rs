@@ -13,11 +13,12 @@ pub(crate) mod redaction;
 pub mod release;
 
 pub use classify::*;
-pub(crate) use command::{INHERITED_RESTIC_ACCESS, remove_inherited_restic_access};
 pub use command::{
-    RecordedInvocation, ResticCommandSpec, ResticRunError, SECRET_KIND_REPO, SECRET_KIND_REST,
-    parse_recorded_invocation, quote_shell, redact_secrets, refuse_credentials_not_entered,
+    CommandLineForWrap, RecordedInvocation, ResticCommandSpec, ResticRunError, SECRET_KIND_REPO,
+    SECRET_KIND_REST, command_lines_for_wrap, parse_recorded_invocation, quote_shell,
+    redact_secrets, refuse_credentials_not_entered, split_shell_commands, split_shell_tokens,
 };
+pub(crate) use command::{INHERITED_RESTIC_ACCESS, remove_inherited_restic_access};
 pub use exec::{CancelHandle, ResticExecutionResult, ResticRuntime, run_restic};
 pub(crate) use exec::{
     run_restic_reading, run_restic_streaming, send_sigkill_to_group,

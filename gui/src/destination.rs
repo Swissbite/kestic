@@ -6,3 +6,4 @@
 
 pub(super) mod destination_input;
 pub(super) mod destinations_model;
+pub(super) mod draft;

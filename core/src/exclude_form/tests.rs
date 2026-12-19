@@ -193,3 +193,23 @@ fn ac_m6_47_3_path_test_names_unchecked_options() {
         "(a) the editor state carries them"
     );
 }
+
+#[test]
+fn issue_692_exclude_form_elide_line_numbers_and_remove_folder() {
+    use super::{elide_action_param, line_numbers_text, remove_folder_at};
+
+    assert_eq!(elide_action_param(""), "");
+    assert_eq!(elide_action_param("a&b"), "a&&b");
+    let long = "/home/user/very-long-folder-name/sub/item";
+    assert_eq!(elide_action_param(long), "/home/user/v…name/sub/item");
+    assert_eq!(
+        elide_action_param(&long.replace('/', "&")),
+        "&&home&&user&&v…name&&sub&&item"
+    );
+
+    assert_eq!(line_numbers_text(0), "1");
+    assert_eq!(line_numbers_text(3), "1\n2\n3");
+
+    assert_eq!(remove_folder_at(r#"["/a","/b","/c"]"#, 1), r#"["/a","/c"]"#);
+    assert_eq!(remove_folder_at(r#"["/a","/b"]"#, 5), r#"["/a","/b"]"#);
+}

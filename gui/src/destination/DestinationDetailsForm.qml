@@ -37,13 +37,7 @@ ColumnLayout {
 
     // The service of a generic destination, from the scheme of its repository URL.
     function serviceLabel() {
-        switch (form.draft.location.split(":")[0]) {
-        case "b2": return Texts.label("backblaze_b2");
-        case "azure": return Texts.label("azure");
-        case "gs": return Texts.label("google_cloud");
-        case "swift": return Texts.label("swift");
-        }
-        return Texts.label("rclone");
+        return Texts.label(form.draft.serviceLabelCode());
     }
 
     // The field of the first error the form shows, in the order of the form; null without one.

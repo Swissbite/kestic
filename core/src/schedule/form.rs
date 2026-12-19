@@ -424,5 +424,28 @@ impl ScheduleForm {
     }
 }
 
+/// Toggles `key` in a JSON array of weekday keys.
+pub fn toggle_weekday_in_json(weekdays_json: &str, key: &str) -> String {
+    let mut weekdays: Vec<String> = serde_json::from_str(weekdays_json).unwrap_or_default();
+    if let Some(pos) = weekdays.iter().position(|w| w == key) {
+        weekdays.remove(pos);
+    } else if !key.is_empty() {
+        weekdays.push(key.to_string());
+    }
+    serde_json::to_string(&weekdays).unwrap_or_else(|_| "[]".to_string())
+}
+
+/// Index of `kind` in the schedule frequency combo box (`daily` = 0).
+pub fn schedule_frequency_index(kind: &str) -> i32 {
+    match kind {
+        "daily" => 0,
+        "specific_weekdays" => 1,
+        "every_n_days" => 2,
+        "every_n_hours" => 3,
+        "manual_only" => 4,
+        _ => 0,
+    }
+}
+
 #[cfg(test)]
 mod tests;
