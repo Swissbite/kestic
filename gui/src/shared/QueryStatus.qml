@@ -60,8 +60,11 @@ Item {
     }
 
     Kirigami.LoadingPlaceholder {
+        objectName: status.namePrefix + "LoadingPlaceholder"
         anchors.centerIn: parent
+        width: parent.width - Kirigami.Units.largeSpacing * 4
         visible: status.busyText === "" && status.queryModel.state === "running"
+        text: Texts.label("loading")
     }
 
     Kirigami.PlaceholderMessage {

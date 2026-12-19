@@ -283,13 +283,26 @@ QtObject {
             rootListPage.selectedBackupId = backupId;
         }
         var existingDetail = pageStack.depth === 2 ? pageStack.get(1) : null;
-        rootWindow.clearInstantTransition();
+        var detailPage = null;
         if (existingDetail && existingDetail.objectName === "backupDetailPage") {
             existingDetail.backupId = backupId;
             existingDetail.refreshFromModel();
+            detailPage = existingDetail;
         } else {
             while (pageStack.depth > 1) rootWindow.removeTopPageFromStack();
-            pageStack.push(pages.backupDetail.createObject(pageStack, { backupId: backupId }));
+            detailPage = pages.backupDetail.createObject(pageStack, { backupId: backupId });
+            pageStack.push(detailPage);
+        }
+        if (rootWindow.narrowMode) {
+            if (prevFocus && (!rootListPage || rootWindow.isItemInsidePage(prevFocus, rootListPage.objectName))) {
+                rootWindow.saveFocusForDepth(1, prevFocus);
+            } else if (prevFocus) {
+                rootWindow.saveFocusForDepth(1, null);
+            }
+            pageStack.currentIndex = 1;
+            rootWindow.updatePageStackViewportAndFocusability();
+            rootWindow.focusPageContent(detailPage);
+            return;
         }
         rootWindow.updatePageStackViewportAndFocusability();
         Qt.callLater(function() {
@@ -316,14 +329,31 @@ QtObject {
         while (pageStack.depth > 2) {
             rootWindow.removeTopPageFromStack();
         }
+        var rootListPage = pageStack.depth >= 1 ? pageStack.get(0) : null;
+        if (rootListPage && rootListPage.hasOwnProperty("selectedDestinationId")) {
+            rootListPage.selectedDestinationId = destId;
+        }
         var existingDestDetail = pageStack.depth === 2 ? pageStack.get(1) : null;
-        rootWindow.clearInstantTransition();
+        var detailPage = null;
         if (existingDestDetail && existingDestDetail.objectName === "destinationDetailPage") {
             existingDestDetail.destinationId = destId;
             existingDestDetail.refreshFromModel();
+            detailPage = existingDestDetail;
         } else {
             while (pageStack.depth > 1) rootWindow.removeTopPageFromStack();
-            pageStack.push(pages.destinationDetail.createObject(pageStack, { destinationId: destId }));
+            detailPage = pages.destinationDetail.createObject(pageStack, { destinationId: destId });
+            pageStack.push(detailPage);
+        }
+        if (rootWindow.narrowMode) {
+            if (prevFocus && (!rootListPage || rootWindow.isItemInsidePage(prevFocus, rootListPage.objectName))) {
+                rootWindow.saveFocusForDepth(1, prevFocus);
+            } else if (prevFocus) {
+                rootWindow.saveFocusForDepth(1, null);
+            }
+            pageStack.currentIndex = 1;
+            rootWindow.updatePageStackViewportAndFocusability();
+            rootWindow.focusPageContent(detailPage);
+            return;
         }
         rootWindow.updatePageStackViewportAndFocusability();
         Qt.callLater(function() {
@@ -442,6 +472,7 @@ QtObject {
             }
             return;
         }
+        var prevFocus = rootWindow.activeFocusItem;
         var list = pageStack.get(0);
         if (list && list.objectName === "restorePage") {
             list.selectedBackupId = backupId;
@@ -452,20 +483,31 @@ QtObject {
             rootWindow.removeTopPageFromStack();
         }
         var existing = pageStack.depth === 2 ? pageStack.get(1) : null;
-        rootWindow.clearInstantTransition();
+        var detailPage = null;
         if (existing && existing.objectName === "restoreSnapshotsPage") {
             existing.showSource(backupId, group, title);
+            detailPage = existing;
         } else {
             while (pageStack.depth > 1) rootWindow.removeTopPageFromStack();
-            var pushedSnaps = pages.restoreSnapshots.createObject(pageStack, {
+            detailPage = pages.restoreSnapshots.createObject(pageStack, {
                 backupId: backupId,
                 group: group,
                 backupName: title
             });
-            pageStack.push(pushedSnaps);
-            if (rootWindow.narrowMode && focusSnaps) {
-                rootWindow.focusPageContent(pushedSnaps);
+            pageStack.push(detailPage);
+        }
+        if (rootWindow.narrowMode) {
+            if (prevFocus && (!list || rootWindow.isItemInsidePage(prevFocus, list.objectName))) {
+                rootWindow.saveFocusForDepth(1, prevFocus);
+            } else if (prevFocus) {
+                rootWindow.saveFocusForDepth(1, null);
             }
+            pageStack.currentIndex = 1;
+            rootWindow.updatePageStackViewportAndFocusability();
+            if (focusSnaps) {
+                rootWindow.focusPageContent(detailPage);
+            }
+            return;
         }
         rootWindow.updatePageStackViewportAndFocusability();
     }
@@ -609,13 +651,26 @@ QtObject {
             listPage.selectedRunId = runId;
         }
         var existingRunDetail = pageStack.depth === 2 ? pageStack.get(1) : null;
-        rootWindow.clearInstantTransition();
+        var detailPage = null;
         if (existingRunDetail && existingRunDetail.objectName === "runDetailPage") {
             existingRunDetail.runId = runId;
             existingRunDetail.refreshDetail();
+            detailPage = existingRunDetail;
         } else {
             while (pageStack.depth > 1) rootWindow.removeTopPageFromStack();
-            pageStack.push(pages.runDetail.createObject(pageStack, { runId: runId }));
+            detailPage = pages.runDetail.createObject(pageStack, { runId: runId });
+            pageStack.push(detailPage);
+        }
+        if (rootWindow.narrowMode) {
+            if (prevFocus && (!listPage || rootWindow.isItemInsidePage(prevFocus, listPage.objectName))) {
+                rootWindow.saveFocusForDepth(1, prevFocus);
+            } else if (prevFocus) {
+                rootWindow.saveFocusForDepth(1, null);
+            }
+            pageStack.currentIndex = 1;
+            rootWindow.updatePageStackViewportAndFocusability();
+            rootWindow.focusPageContent(detailPage);
+            return;
         }
         rootWindow.updatePageStackViewportAndFocusability();
         Qt.callLater(function() {

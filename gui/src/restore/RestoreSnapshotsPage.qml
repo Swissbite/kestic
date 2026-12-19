@@ -463,7 +463,9 @@ Kirigami.ScrollablePage {
         spacing: Kirigami.Units.mediumSpacing
 
         Kirigami.LoadingPlaceholder {
+            objectName: "restoreSnapshotsLoading"
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
             visible: page.loading
             text: Texts.label("loading_snapshots")
         }
