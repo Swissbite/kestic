@@ -182,7 +182,7 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  sharp:optional: '-'
+  sharp: '-'
 
 importers:
 
