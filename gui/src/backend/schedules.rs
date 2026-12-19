@@ -24,11 +24,12 @@ use cxx_qt::CxxQtType;
 use cxx_qt_lib::QString;
 use kestic_core::model::{
     BackupId, EVERY_N_DAYS_RANGE, EVERY_N_HOURS_RANGE, MaintenanceSchedule, NotificationSettings,
-    RunConditions, Schedule,
+    Run, RunConditions, Schedule,
 };
 use kestic_core::schedule::form::{ScheduleDraft, ScheduleDraftError};
 use kestic_core::schedule::scheduler::PauseDuration;
 use kestic_core::sync::LockUnpoisoned;
+use kestic_daemon::dbus_api::DaemonStateDto;
 use kestic_i18n::messages::Label;
 use std::env;
 use std::pin::Pin;
@@ -281,7 +282,7 @@ impl qobject::KesticApp {
     /// `selected_run_*` properties then hold it).
     pub(super) fn load_run_detail(mut self: Pin<&mut Self>, run_id: &QString) -> i32 {
         if self.selected_run_id() != run_id {
-            self.as_mut().clear_run_detail(run_id);
+            self.as_mut().prepare_run_detail(run_id);
         }
         let run_id = run_id.to_string();
         let asked = RUN_DETAIL_ASKED.fetch_add(1, Ordering::SeqCst) + 1;
@@ -311,30 +312,60 @@ impl qobject::KesticApp {
         )
     }
 
-    /// Shows no run while the detail of `run_id` is on its way, never the previous run's.
-    fn clear_run_detail(mut self: Pin<&mut Self>, run_id: &QString) {
-        let empty = QString::from("");
+    /// Pre-populates header and summary fields from `recent_runs` while `run_id`'s detail is on
+    /// its way, clearing only detail-only fields and cached log rows from any previous run.
+    fn prepare_run_detail(mut self: Pin<&mut Self>, run_id: &QString) {
+        let run_id_str = run_id.to_string();
+        let header = {
+            let mut guard = shared_state().lock_unpoisoned();
+            guard.run_detail = None;
+            guard
+                .state
+                .as_ref()
+                .and_then(|s| cached_run_detail_header(s, &run_id_str))
+        };
+        let fields = header.unwrap_or_default();
+        self.as_mut().set_run_detail_header_fields(run_id, &fields);
+        self.as_mut().clear_run_detail_only_fields();
+    }
+
+    fn set_run_detail_header_fields(
+        mut self: Pin<&mut Self>,
+        run_id: &QString,
+        fields: &RunDetailHeaderFields,
+    ) {
         self.as_mut().set_selected_run_id(run_id.clone());
-        self.as_mut().set_selected_run_title(empty.clone());
-        self.as_mut().set_selected_run_status_line(empty.clone());
-        self.as_mut().set_selected_run_subtitle(empty.clone());
-        self.as_mut().set_selected_run_status_icon(empty.clone());
-        self.as_mut().set_selected_run_status_color(empty.clone());
-        self.as_mut().set_selected_run_result_summary(empty.clone());
+        self.as_mut()
+            .set_selected_run_title(QString::from(&fields.title));
+        self.as_mut()
+            .set_selected_run_status_line(QString::from(&fields.status_line));
+        self.as_mut()
+            .set_selected_run_subtitle(QString::from(&fields.subtitle));
+        self.as_mut()
+            .set_selected_run_status_icon(QString::from(fields.status_icon));
+        self.as_mut()
+            .set_selected_run_status_color(QString::from(fields.status_color));
+        self.as_mut()
+            .set_selected_run_result_summary(QString::from(&fields.result_summary));
+        self.as_mut()
+            .set_selected_run_log_path(QString::from(&fields.log_path));
+        self.as_mut()
+            .set_selected_run_backup_id(QString::from(&fields.backup_id));
+    }
+
+    fn clear_run_detail_only_fields(mut self: Pin<&mut Self>) {
+        let empty = QString::from("");
+        let empty_list = QString::from("[]");
         self.as_mut().set_selected_run_error_summary(empty.clone());
         self.as_mut().set_selected_run_error_kind(empty.clone());
         self.as_mut().set_selected_run_error_action(empty.clone());
         self.as_mut().set_selected_run_error_raw(empty.clone());
         self.as_mut()
-            .set_selected_run_unreadable_json(QString::from("[]"));
+            .set_selected_run_unreadable_json(empty_list.clone());
         self.as_mut()
-            .set_selected_run_clean_up_json(QString::from("[]"));
-        self.as_mut()
-            .set_selected_run_commands_json(QString::from("[]"));
-        self.as_mut()
-            .set_selected_run_transparent_command(empty.clone());
-        self.as_mut().set_selected_run_log_path(empty.clone());
-        self.as_mut().set_selected_run_backup_id(empty);
+            .set_selected_run_clean_up_json(empty_list.clone());
+        self.as_mut().set_selected_run_commands_json(empty_list);
+        self.as_mut().set_selected_run_transparent_command(empty);
     }
 
     fn apply_run_detail(mut self: Pin<&mut Self>, detail: kestic_daemon::dbus_api::RunDetailDto) {
@@ -344,26 +375,18 @@ impl qobject::KesticApp {
             meta: String,
         }
 
-        let title = run_detail_title(&detail.run);
-        let (status_text, status_icon, status_color) = run_status(&detail.run);
-        let dur = detail
-            .run
-            .duration_ms()
-            .map_or_else(|| String::from("–"), format_duration_ms);
-        let status_line = format!("{status_text} · {dur}");
-        let subtitle = run_detail_subtitle(
-            &detail.run,
-            detail.backup_name.as_deref(),
-            &detail.destination_name,
-        );
         let lookup_backup_name = |bid: &kestic_core::model::BackupId| {
             if detail.run.backup_id() == Some(bid) {
                 return detail.backup_name.clone();
             }
             cached_backup_name(bid)
         };
-        let result_summary =
-            run_result_summary(&detail.run, &lookup_backup_name, &detail.destination_name);
+        let header = build_run_detail_header_fields(
+            &detail.run,
+            detail.backup_name.as_deref(),
+            &detail.destination_name,
+            &lookup_backup_name,
+        );
         let cmds: Vec<CmdDisplay> = detail
             .transparent_commands
             .iter()
@@ -390,28 +413,9 @@ impl qobject::KesticApp {
             _ => Vec::new(),
         };
         let clean_up_json = json_or(&clean_up_rows, "[]");
-        let log_path_str = detail
-            .run
-            .log_path()
-            .map_or_default(|p| p.to_string_lossy().into_owned());
-        let run_backup_id = detail
-            .run
-            .backup_id()
-            .map_or_default(|b| b.as_str().to_string());
 
-        self.as_mut()
-            .set_selected_run_id(QString::from(detail.run.id().as_str()));
-        self.as_mut().set_selected_run_title(QString::from(&title));
-        self.as_mut()
-            .set_selected_run_status_line(QString::from(&status_line));
-        self.as_mut()
-            .set_selected_run_subtitle(QString::from(&subtitle));
-        self.as_mut()
-            .set_selected_run_status_icon(QString::from(status_icon));
-        self.as_mut()
-            .set_selected_run_status_color(QString::from(status_color));
-        self.as_mut()
-            .set_selected_run_result_summary(QString::from(&result_summary));
+        let run_id = QString::from(detail.run.id().as_str());
+        self.as_mut().set_run_detail_header_fields(&run_id, &header);
         let error_summary = detail.error_kind.map_or_default(|kind| {
             if kind == kestic_i18n::codes::ErrorKind::IncompleteSnapshot
                 && !detail.unreadable_files.is_empty()
@@ -442,10 +446,6 @@ impl qobject::KesticApp {
             .set_selected_run_commands_json(QString::from(&commands_json));
         self.as_mut()
             .set_selected_run_transparent_command(QString::from(&transparent_joined));
-        self.as_mut()
-            .set_selected_run_log_path(QString::from(&log_path_str));
-        self.as_mut()
-            .set_selected_run_backup_id(QString::from(&run_backup_id));
 
         {
             let mut guard = shared_state().lock_unpoisoned();
@@ -534,6 +534,79 @@ impl qobject::KesticApp {
     }
 }
 
+/// Header and summary fields of the run detail view that can be rendered immediately from
+/// `DaemonStateDto::recent_runs` and refreshed verbatim from `RunDetailDto`.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct RunDetailHeaderFields {
+    title: String,
+    status_line: String,
+    subtitle: String,
+    status_icon: &'static str,
+    status_color: &'static str,
+    result_summary: String,
+    log_path: String,
+    backup_id: String,
+}
+
+fn build_run_detail_header_fields(
+    run: &Run,
+    backup_name: Option<&str>,
+    dest_name: &str,
+    lookup_backup_name: &dyn Fn(&BackupId) -> Option<String>,
+) -> RunDetailHeaderFields {
+    let title = run_detail_title(run);
+    let (status_text, status_icon, status_color) = run_status(run);
+    let dur = run
+        .duration_ms()
+        .map_or_else(|| String::from("–"), format_duration_ms);
+    let status_line = format!("{status_text} · {dur}");
+    let subtitle = run_detail_subtitle(run, backup_name, dest_name);
+    let result_summary = run_result_summary(run, lookup_backup_name, dest_name);
+    let log_path = run
+        .log_path()
+        .map_or_default(|p| p.to_string_lossy().into_owned());
+    let backup_id = run.backup_id().map_or_default(|b| b.as_str().to_string());
+    RunDetailHeaderFields {
+        title,
+        status_line,
+        subtitle,
+        status_icon,
+        status_color,
+        result_summary,
+        log_path,
+        backup_id,
+    }
+}
+
+fn cached_run_detail_header(state: &DaemonStateDto, run_id: &str) -> Option<RunDetailHeaderFields> {
+    let run = state
+        .recent_runs
+        .iter()
+        .find(|r| r.id().as_str() == run_id)?;
+    let backup_name_of = |bid: &BackupId| {
+        state
+            .backups
+            .iter()
+            .find(|b| &b.backup.id == bid)
+            .map(|b| b.backup.name.clone())
+    };
+    let backup_name = run.backup_id().and_then(backup_name_of);
+    let dest_name = state
+        .destinations
+        .iter()
+        .find(|d| &d.destination.id == run.destination_id())
+        .map_or_else(
+            || crate::i18n::tr(&kestic_i18n::messages::deleted_destination_message()),
+            |d| d.destination.name.clone(),
+        );
+    Some(build_run_detail_header_fields(
+        run,
+        backup_name.as_deref(),
+        &dest_name,
+        &backup_name_of,
+    ))
+}
+
 fn validate_schedule_json_reply(schedule_json: &str) -> serde_json::Value {
     let parsed = serde_json::from_str::<ScheduleDraft>(schedule_json);
     let (field, message) = match parsed {
@@ -609,5 +682,251 @@ mod tests {
         let ok_reply = validate_schedule_json_reply(&valid);
         assert_eq!(ok_reply["field"], "");
         assert_eq!(ok_reply["message"], "");
+    }
+
+    fn test_state(
+        backups: &[kestic_daemon::dbus_api::BackupSummaryDto],
+        destinations: &[kestic_daemon::dbus_api::DestinationSummaryDto],
+        recent_runs: &[Run],
+    ) -> DaemonStateDto {
+        serde_json::from_value(serde_json::json!({
+            "daemon_version": "0.0.0",
+            "daemon_build_commit": "",
+            "has_config_file": true,
+            "config_load_error": null,
+            "config": kestic_core::config::AppConfig::default(),
+            "restic_status": {
+                "valid": true,
+                "binary_path": "/usr/bin/restic",
+                "version": "0.18.0",
+                "error_kind": null,
+                "found_version": null,
+                "detail": null,
+                "path_problem": null,
+                "source": "automatic",
+                "system": null,
+                "app_managed": null,
+                "offer_switch_to_system": false,
+                "install_id": null
+            },
+            "secret_store_status": {
+                "available": true,
+                "locked": false,
+                "detail": null
+            },
+            "blocking": null,
+            "overall": {
+                "kind": "ok",
+                "tray_status": "Passive",
+                "overlay_icon": "",
+                "failed_count": 0,
+                "warning_count": 0,
+                "overdue_count": 0,
+                "running_count": 0,
+                "waiting_count": 0,
+                "paused": false,
+                "now_unix": 0,
+                "paused_since_unix": null,
+                "paused_until_unix": null,
+                "next_scheduled_backup_name": null,
+                "next_scheduled_at_unix": null,
+                "active_run_progress": null,
+                "backups_have_attention": false,
+                "destinations_have_attention": false
+            },
+            "backups": backups,
+            "destinations": destinations,
+            "recent_runs": recent_runs,
+            "active_mounts": []
+        }))
+        .expect("deserialize DaemonStateDto")
+    }
+
+    fn test_backup_summary(
+        backup: kestic_core::model::Backup,
+        dest_name: &str,
+    ) -> kestic_daemon::dbus_api::BackupSummaryDto {
+        use kestic_daemon::dbus_api::BackupAvailabilityDto;
+        let bid = backup.id.as_str().to_string();
+        kestic_daemon::dbus_api::BackupSummaryDto {
+            backup,
+            revision: "1".to_string(),
+            destination_name: dest_name.to_string(),
+            last_run: None,
+            active_run: None,
+            availability: BackupAvailabilityDto {
+                backup_id: bid,
+                source_available: true,
+                destination_available: true,
+                available: true,
+                blocked_reason: None,
+                source_status: None,
+            },
+            has_error: false,
+            is_overdue: false,
+            error_action: None,
+            error_kind: None,
+            error_detail: None,
+            error_exit_code: None,
+            unreadable_files: Vec::new(),
+            pending_forget: false,
+            nested_warnings: Vec::new(),
+            exclude_lint_warnings: Vec::new(),
+            is_paused: false,
+            paused_since_unix: None,
+            paused_until_unix: None,
+            next_scheduled_at_unix: None,
+            pending_primary_code: None,
+            pending_reason_codes: Vec::new(),
+            pending_retry_at_unix: None,
+            missed_slots_count: 0,
+            last_success_at_unix: None,
+            last_snapshot_missing: false,
+            has_unmet_run_condition: false,
+            unmet_run_conditions: Vec::new(),
+            battery_percent: None,
+            meta_pending: false,
+        }
+    }
+
+    fn test_dest_summary(
+        dest: kestic_core::model::Destination,
+    ) -> kestic_daemon::dbus_api::DestinationSummaryDto {
+        use kestic_daemon::dbus_api::DestinationAvailabilityDto;
+        let did = dest.id.as_str().to_string();
+        kestic_daemon::dbus_api::DestinationSummaryDto {
+            destination: dest,
+            revision: "1".to_string(),
+            backup_count: 1,
+            availability: DestinationAvailabilityDto {
+                destination_id: did,
+                reachable: true,
+                detail: None,
+                checked_at_unix: 0,
+            },
+            password_rejected: false,
+            has_stale_lock: false,
+            has_problem: false,
+            next_prune_at_unix: None,
+            next_check_at_unix: None,
+            last_prune_at_unix: None,
+            last_check_at_unix: None,
+            last_maintenance_run: None,
+            maintenance_running: false,
+            pending_forget_count: 0,
+            stale_lock_count: 0,
+            maintenance_pending_reason: None,
+            maintenance_retry_at_unix: None,
+            repository_id: None,
+            repository_format_version: None,
+            busy: false,
+        }
+    }
+
+    /// Issue #677: `cached_run_detail_header` pre-populates all header and summary fields from
+    /// `DaemonStateDto::recent_runs` identically to `build_run_detail_header_fields`.
+    #[test]
+    fn issue_677_cached_run_detail_header_populates_backup_run_fields() {
+        use kestic_core::clock::FakeClock;
+        use kestic_core::model::{Backup, Destination, DestinationKind, RunStats, Source};
+        use std::path::PathBuf;
+        use time::macros::datetime;
+
+        let clock = FakeClock::new(datetime!(2026-12-19 08:30:00 UTC));
+        let dest = Destination::new(
+            "NAS",
+            DestinationKind::Local {
+                path: PathBuf::from("/srv/nas"),
+            },
+        )
+        .expect("dest");
+        let backup =
+            Backup::new("Alpha", Source::folder("/home/u/alpha"), dest.id.clone()).expect("backup");
+        let mut run = Run::new_backup(&clock, &backup).expect("run");
+        run.set_log_path(Some(PathBuf::from("/tmp/alpha.log")));
+        run.set_backup_stats(RunStats {
+            files_new: 2,
+            files_changed: 1,
+            files_unmodified: 5,
+            dirs_new: 0,
+            dirs_changed: 0,
+            dirs_unmodified: 0,
+            data_added: 1024,
+            total_files_processed: 8,
+            total_bytes_processed: 4096,
+            snapshot_id: None,
+        })
+        .expect("stats");
+        clock.advance(std::time::Duration::from_secs(4));
+        run.finish_ok(&clock, Some(0)).expect("finish_ok");
+
+        let run_id = run.id().as_str().to_string();
+        let backup_id = backup.id.as_str().to_string();
+        let state = test_state(
+            &[test_backup_summary(backup.clone(), "NAS")],
+            &[test_dest_summary(dest)],
+            &[run.clone()],
+        );
+
+        let cached = cached_run_detail_header(&state, &run_id).expect("cached header");
+        let expected = build_run_detail_header_fields(&run, Some("Alpha"), "NAS", &|bid| {
+            (bid == &backup.id).then(|| "Alpha".to_string())
+        });
+        assert_eq!(cached, expected);
+        assert!(!cached.title.is_empty());
+        assert!(
+            cached.title.starts_with("Run on "),
+            "title={}",
+            cached.title
+        );
+        assert_eq!(cached.status_icon, "state-ok");
+        assert_eq!(cached.status_color, "positive");
+        assert!(
+            cached.status_line.contains("4 s"),
+            "status_line={}",
+            cached.status_line
+        );
+        assert!(
+            cached.subtitle.contains("Alpha"),
+            "subtitle={}",
+            cached.subtitle
+        );
+        assert!(!cached.result_summary.is_empty());
+        assert_eq!(cached.backup_id, backup_id);
+        assert_eq!(cached.log_path, "/tmp/alpha.log");
+    }
+
+    /// Issue #677: maintenance runs whose destination was removed fall back to the localized
+    /// deleted-destination name and still render the maintenance title synchronously.
+    #[test]
+    fn issue_677_cached_run_detail_header_handles_deleted_destination() {
+        use kestic_core::clock::FakeClock;
+        use kestic_core::model::DestinationId;
+        use time::macros::datetime;
+
+        let clock = FakeClock::new(datetime!(2026-12-19 08:30:00 UTC));
+        let missing_dest = DestinationId::generate().expect("missing_dest");
+        let mut run = Run::new_maintenance(&clock, missing_dest).expect("maint run");
+        run.finish_ok(&clock, Some(0)).expect("finish_ok");
+        let run_id = run.id().as_str().to_string();
+
+        let state = test_state(&[], &[], &[run]);
+        let cached = cached_run_detail_header(&state, &run_id).expect("cached header");
+        let deleted_name = crate::i18n::tr(&kestic_i18n::messages::deleted_destination_message());
+
+        assert!(
+            cached.title.starts_with("Maintenance on "),
+            "title={}",
+            cached.title
+        );
+        assert_eq!(cached.subtitle, deleted_name);
+        assert_eq!(cached.backup_id, "");
+    }
+
+    /// Issue #677: unknown run IDs return `None` so `prepare_run_detail` clears header fields.
+    #[test]
+    fn issue_677_cached_run_detail_header_returns_none_for_unknown_run() {
+        let state = test_state(&[], &[], &[]);
+        assert_eq!(cached_run_detail_header(&state, "missing-run-id"), None);
     }
 }

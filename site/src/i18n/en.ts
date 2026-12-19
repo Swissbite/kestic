@@ -1,34 +1,22 @@
 // SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { EN_SHARED_CHROME } from "./shared-chrome.ts";
 import type { ShowcaseTexts } from "./types.ts";
 
 const REPO_URL = "https://github.com/Swissbite/kestic";
 
 export const EN_SHOWCASE: ShowcaseTexts = {
-  htmlLang: "en",
+  ...EN_SHARED_CHROME,
   ogLocale: "en_US",
   pageTitle: "Kestic: calm restic backups for KDE Plasma",
   pageDescription:
     "A native KDE Plasma app for encrypted restic backups. Five-step setup, background automation, overwrite previews before restoring, offline recovery kits, and plain restic commands underneath.",
-  skipToContent: "Skip to content",
-  ogImageAlt:
-    "The Kestic logo, a bird over stacked layers, next to the words: kestic. A KDE Plasma desktop app for easy backups with restic.",
   externalLinkSuffix: "opens in a new tab",
-  languageLabel: "Language",
   pageNavLabel: "On this page",
   windowFrame: {
     enlargeLabel: "Enlarge",
     enlargeAriaPrefix: "Enlarge screenshot",
-  },
-  theme: {
-    prefix: "Theme",
-    auto: "auto",
-    light: "light",
-    dark: "dark",
-    toLight: "Switch to light theme",
-    toDark: "Switch to dark theme",
-    toSystem: "Switch to system theme",
   },
   lightbox: {
     close: "Close",
@@ -56,11 +44,8 @@ export const EN_SHOWCASE: ShowcaseTexts = {
   hero: {
     eyebrow: "Plasma 6 · Kirigami · Plain restic · GPLv3+",
     title: "Back up with restic, without the terminal.",
-    ledeBeforeRestic: "A native KDE Plasma app for encrypted ",
-    ledeAfterRestic:
-      " backups. Pick what to back up and where — Kestic runs schedules in the background, previews overwrites before restoring, and shows every restic command.",
-    downloadReleasePrefix: "Download",
-    downloadReleaseSuffix: "(.deb, amd64)",
+    lede: "A native KDE Plasma app for encrypted {restic} backups. Pick what to back up and where — Kestic runs schedules in the background, previews overwrites before restoring, and shows every restic command.",
+    downloadRelease: "Download {tag} (.deb, amd64)",
     installButton: "Install",
     handbookButton: "Handbook",
     sourceButton: "Source on GitHub",
@@ -228,16 +213,13 @@ export const EN_SHOWCASE: ShowcaseTexts = {
   },
   how: {
     title: "Plain restic underneath",
-    subtitleBeforeShowCommand: "Every action runs plain restic. Use ",
+    subtitle:
+      "Every action runs plain restic. Use {showCommand} to inspect it, or {copyShell} on a destination to run restic in a terminal without exposing passwords.",
     showCommand: "Show Command",
-    subtitleBetweenCommands: " to inspect it, or ",
     copyShellEnvironment: "Copy Shell Environment",
-    subtitleAfterCopyShell: " on a destination to run restic in a terminal without exposing passwords.",
     commandAriaLabel: "Example restic command run by Kestic",
     commandComment: '# What "Back Up Now" runs, as "Show Command" shows it',
-    noteBeforeCode: "restic fetches the backup password on demand via ",
-    noteAfterCode:
-      " from KWallet (Secret Service) — never via command-line flags.",
+    note: "restic fetches the backup password on demand via {envVar} from KWallet (Secret Service) — never via command-line flags.",
     powerPoints: [
       {
         term: "Expert mode",
@@ -297,7 +279,7 @@ export const EN_SHOWCASE: ShowcaseTexts = {
       },
       {
         title: "License & current limits",
-        text: "GPL-3.0-or-later, REUSE-compliant. Append-only (immutable) destinations are not supported in v0.9.0.",
+        text: "GPL-3.0-or-later, REUSE-compliant. Append-only (immutable) destinations are not supported in v0.9.1.",
         label: "Known limitations",
         href: `${REPO_URL}/blob/main/README.md#known-limitations`,
       },
@@ -305,11 +287,9 @@ export const EN_SHOWCASE: ShowcaseTexts = {
   },
   install: {
     title: "Install",
-    releaseLeadBefore: "Download ",
-    releaseLeadAfter: " and install it with apt, or build the Debian package from source.",
-    fallbackLeadBefore: "Download a prebuilt Debian package from ",
+    releaseLead: "Download {tag} and install it with apt, or build the Debian package from source.",
+    fallbackLead: "Download a prebuilt Debian package from {releases}, or build it from source.",
     fallbackLeadLink: "GitHub Releases",
-    fallbackLeadAfter: ", or build it from source.",
     requirements: {
       systemLabel: "System",
       systemValue: "Debian- or Ubuntu-based, amd64. Tested on TUXEDO OS 24.04.",
@@ -320,24 +300,21 @@ export const EN_SHOWCASE: ShowcaseTexts = {
     },
     downloadCommandsAriaLabel: "Commands to download and install Kestic",
     buildCommandsAriaLabel: "Commands to build and install Kestic",
-    discoverNoteBefore: "Or open the ",
-    discoverNoteAfter: " in Discover, then launch Kestic from the application menu.",
+    discoverNote: "Or open the {deb} in Discover, then launch Kestic from the application menu.",
     buildGuide: "Build guide",
     handbook: "Handbook",
     aptHeading: "Automatic updates via APT & KDE Discover:",
-    aptBeforeUrl: "Installing the .deb optionally configures the official signed APT repository (",
-    aptBetweenUrlAndKey: ", key ",
-    aptAfterKey:
-      ") via debconf so apt and KDE Discover deliver future updates and full AppStream metadata automatically.",
+    aptBody:
+      "Installing the .deb optionally configures the official signed APT repository ({aptUrl}, key {keyring}) via debconf so apt and KDE Discover deliver future updates and full AppStream metadata automatically.",
   },
   status: {
-    title: "Release v0.9.0",
+    title: "Release v0.9.1",
     summary:
-      "Eight milestones (M0–M7), v0.7.1, v0.8.0, and v0.9.0 (Languages & German handbook) are complete — adding a full German desktop translation with automatic Swiss and Liechtenstein variants, German online and offline handbooks and manual page, a multilingual website, locale-aware numbers, and narrow-layout polish.",
-    releaseHighlights: "v0.9.0 release highlights",
+      "Eight milestones (M0–M7), v0.7.1, v0.8.0, v0.9.0, and v0.9.1 (UI polish & small fixes) are complete — refining page transitions, loading states, narrow-window command cards, website translation structure, and path-scoped CI checks.",
+    releaseHighlights: "v0.9.1 release highlights",
     onlineHandbook: "Online handbook",
-    plannedAfter: "Planned after v0.9.0 (German)",
-    milestoneHistorySummary: "Milestone history (M0–M7, v0.7.1, v0.8.0, v0.9.0)",
+    plannedAfter: "Planned after v0.9.1 (German)",
+    milestoneHistorySummary: "Milestone history (M0–M7, v0.7.1, v0.8.0, v0.9.0, v0.9.1)",
     milestones: [
       {
         id: "M0",
@@ -411,6 +388,13 @@ export const EN_SHOWCASE: ShowcaseTexts = {
           "Full German interface with automatic Swiss and Liechtenstein variants, single-file translation workflow, German online/offline handbook and man page, multilingual showcase site, locale-aware numbers, and narrow-layout polish.",
         state: "done",
       },
+      {
+        id: "v0.9.1",
+        name: "UI polish & small fixes",
+        scope:
+          "Flicker-free page transitions, immediate run headers and loading states, narrow-width command card layout, website translation cleanup, and path-scoped CI checks.",
+        state: "done",
+      },
     ],
   },
   footer: {
@@ -419,8 +403,8 @@ export const EN_SHOWCASE: ShowcaseTexts = {
     sourceOnGithub: "Source on GitHub",
     builtFromPrefix: "Built from",
     screenshotsNote: "(screenshots rendered by GUI tests).",
-    disclaimerBeforeRestic: "Independent project, not affiliated with KDE e.V. or ",
-    disclaimerAfterRestic: ". Fonts: Schibsted Grotesk & IBM Plex Mono (OFL 1.1).",
+    disclaimer:
+      "Independent project, not affiliated with KDE e.V. or {restic}. Fonts: Schibsted Grotesk & IBM Plex Mono (OFL 1.1).",
   },
   screenshots: {
     hero: {

@@ -21,6 +21,52 @@ permissions:
   contents: read
 
 jobs:
+  scope:
+    name: Scope
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      cargo-deny: ${{ steps.scope.outputs.cargo-deny }}
+    steps:
+      - name: Checkout repository
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Determine cargo-deny scope
+        id: scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" != pull_request ]; then
+            echo "cargo-deny=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! files="$(git -c core.quotepath=false diff --name-only --no-renames HEAD^1 HEAD --)"; then
+            echo "Warning: git diff failed; running cargo-deny" >&2
+            echo "cargo-deny=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          run=false
+          any=false
+          while IFS= read -r file || [ -n "$file" ]; do
+            [ -n "$file" ] || continue
+            any=true
+            case "$file" in
+              \"* | Cargo.toml | */Cargo.toml | Cargo.lock | deny.toml | rust-toolchain.toml | .github/workflows/security.yml)
+                run=true
+                break
+                ;;
+            esac
+          done <<< "$files"
+          if [ "$any" = false ]; then
+            run=true
+          fi
+          echo "cargo-deny=$run" >> "$GITHUB_OUTPUT"
+
   dependency-review:
     name: Dependency Review (PR Diff)
     if: github.event_name == 'pull_request'
@@ -47,6 +93,8 @@ jobs:
 
   ci-image:
     name: CI image
+    needs: scope
+    if: needs.scope.outputs.cargo-deny == 'true'
     uses: ./.github/workflows/ci-image.yml
     permissions:
       contents: read
@@ -54,7 +102,8 @@ jobs:
 
   cargo-deny:
     name: RustSec & License Audit (cargo-deny)
-    needs: ci-image
+    needs: [scope, ci-image]
+    if: needs.scope.outputs.cargo-deny == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:

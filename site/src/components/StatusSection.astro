@@ -1,0 +1,99 @@
+---
+// SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import ExternalLink from "./ExternalLink.astro";
+import type { ShowcaseTexts } from "../i18n/types.ts";
+
+interface Props {
+  t: ShowcaseTexts;
+  releaseHighlightsUrl: string;
+  handbookUrl: string;
+  afterMvpUrl: string;
+}
+
+const { t, releaseHighlightsUrl, handbookUrl, afterMvpUrl } = Astro.props;
+---
+
+<section id="status" class="section" aria-labelledby="status-title">
+  <div class="section-head">
+    <h2 id="status-title">{t.status.title}</h2>
+    <p>{t.status.summary}</p>
+  </div>
+  <div class="status-links mono">
+    <ExternalLink href={releaseHighlightsUrl} newTabLabel={t.externalLinkSuffix}>{t.status.releaseHighlights}</ExternalLink>
+    <a href={handbookUrl}>{t.status.onlineHandbook}</a>
+    <ExternalLink href={afterMvpUrl} newTabLabel={t.externalLinkSuffix}>{t.status.plannedAfter}</ExternalLink>
+  </div>
+  <details class="milestones">
+    <summary class="mono">{t.status.milestoneHistorySummary}</summary>
+    <ol>
+      {
+        t.status.milestones.map((m) => (
+          <li>
+            <span class="id">{m.id}</span>
+            <span class="what">
+              <span class="name">{m.name}</span>
+              <span class="scope">{m.scope}</span>
+            </span>
+            <span class="mono state">{m.state}</span>
+          </li>
+        ))
+      }
+    </ol>
+  </details>
+</section>
+
+<style>
+  .status-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 24px;
+  }
+  .milestones {
+    margin-top: 22px;
+    border-top: 1px solid var(--rule);
+    padding-top: 12px;
+  }
+  .milestones summary {
+    cursor: pointer;
+    padding: 6px 0;
+    color: var(--mute);
+  }
+  .milestones summary:hover {
+    color: var(--accent);
+  }
+  .milestones ol {
+    list-style: none;
+    margin: 8px 0 0;
+    padding: 0;
+  }
+  .milestones li {
+    display: grid;
+    grid-template-columns: 52px minmax(0, 1fr) 76px;
+    gap: 16px;
+    align-items: baseline;
+    padding: 12px 0;
+    border-top: 1px solid var(--rule);
+  }
+  .milestones .id {
+    font-size: 20px;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+  }
+  .milestones .what {
+    display: grid;
+    gap: 2px;
+  }
+  .milestones .name {
+    font-weight: 500;
+  }
+  .milestones .scope {
+    color: var(--body);
+    font-size: 15px;
+  }
+  .milestones .state {
+    color: var(--mute);
+    text-align: right;
+  }
+</style>

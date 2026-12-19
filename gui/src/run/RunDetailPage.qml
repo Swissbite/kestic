@@ -22,6 +22,17 @@ Kirigami.ScrollablePage {
     property string pendingExcludeRuleLabel: ""
     property bool pendingExcludeIsDir: false
     property int detailRequest: -1
+    readonly property bool detailLoading: detailRequest > 0
+    property bool showLoadingIndicator: false
+    onDetailLoadingChanged: {
+        if (detailLoading) {
+            showLoadingIndicator = false;
+            loadingIndicatorTimer.restart();
+        } else {
+            loadingIndicatorTimer.stop();
+            showLoadingIndicator = false;
+        }
+    }
     property int modelsUpdateCountWhileLoading: 0
     // The field that Ctrl+F focuses (WindowShortcuts.qml), shown on the tab «Log».
     readonly property Item findField: logSearchField
@@ -63,8 +74,10 @@ Kirigami.ScrollablePage {
     // Loads the run's detail; the log filter applies once it has arrived.
     function refreshDetail() {
         rootWindow.forgetPendingCall(detailRequest);
+        detailRequest = -1;
         modelsUpdateCountWhileLoading = 0;
         detailRequest = appBackend.loadRunDetail(runId);
+        runLogsModel.sync();
         rootWindow.afterDaemonCallFor(detailRequest, page, function(ok) {
             detailRequest = -1;
             var missedUpdate = modelsUpdateCountWhileLoading >= 2;
@@ -150,7 +163,20 @@ Kirigami.ScrollablePage {
     }
 
     Component.onCompleted: refreshDetail()
-    Component.onDestruction: rootWindow.forgetPendingCall(detailRequest)
+    Component.onDestruction: {
+        loadingIndicatorTimer.stop();
+        rootWindow.forgetPendingCall(detailRequest);
+    }
+
+    Timer {
+        id: loadingIndicatorTimer
+        interval: 150
+        onTriggered: {
+            if (page.detailLoading) {
+                page.showLoadingIndicator = true;
+            }
+        }
+    }
 
     Timer {
         id: notificationFocusRetry
@@ -341,7 +367,9 @@ Kirigami.ScrollablePage {
 
         StackLayout {
             id: detailStack
+            objectName: "runDetailStack"
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
             currentIndex: detailTabBar.currentIndex
 
             // Tab 0: Result
@@ -520,17 +548,21 @@ Kirigami.ScrollablePage {
             // Tab 1: Log
             ColumnLayout {
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 spacing: Kirigami.Units.smallSpacing
 
                 // The search field keeps a usable width: when the other controls leave it too
-                // little, it takes a row of its own above them.
+                // little, it takes a row of its own above them; in narrow layouts where the
+                // controls exceed one row, «Open Log File» wraps cleanly onto a third row.
                 GridLayout {
                     id: logToolbar
                     readonly property real searchMinimumWidth: Kirigami.Units.gridUnit * 12
                     readonly property real controlsWidth: logFilterCombo.implicitWidth
                         + copyLogButton.implicitWidth + openLogButton.implicitWidth + 3 * columnSpacing
                     readonly property bool searchOnOwnRow: width < controlsWidth + searchMinimumWidth
+                    readonly property bool openLogOnOwnRow: searchOnOwnRow && width < controlsWidth
                     Layout.fillWidth: true
+                    Layout.minimumWidth: 0
                     columns: 4
                     columnSpacing: Kirigami.Units.smallSpacing
                     rowSpacing: Kirigami.Units.smallSpacing
@@ -569,25 +601,44 @@ Kirigami.ScrollablePage {
                         }
                     }
 
+                    Item {
+                        visible: logToolbar.openLogOnOwnRow
+                        Layout.columnSpan: 2
+                        Layout.fillWidth: true
+                    }
+
                     Controls.Button {
                         id: openLogButton
                         icon.name: "document-open-symbolic"
                         text: i18n("Open Log File")
                         enabled: appBackend.selected_run_log_path !== ""
+                        Layout.columnSpan: logToolbar.openLogOnOwnRow ? 4 : 1
+                        Layout.alignment: Qt.AlignLeft
                         Accessible.name: i18n("Open Log File")
                         onClicked: Qt.openUrlExternally("file://" + appBackend.selected_run_log_path)
                     }
 
                     // Takes the rest of the second row, so the search field above spans the page.
                     Item {
-                        visible: logToolbar.searchOnOwnRow
+                        visible: logToolbar.searchOnOwnRow && !logToolbar.openLogOnOwnRow
                         Layout.fillWidth: true
                     }
                 }
 
-                Kirigami.PlaceholderMessage {
+                Kirigami.LoadingPlaceholder {
+                    objectName: "runLogLoadingPlaceholder"
                     Layout.fillWidth: true
-                    visible: runLogsListView.count === 0
+                    Layout.minimumWidth: 0
+                    Layout.topMargin: Kirigami.Units.largeSpacing
+                    visible: page.showLoadingIndicator && runLogsListView.count === 0
+                    text: Texts.label("loading")
+                }
+
+                Kirigami.PlaceholderMessage {
+                    objectName: "runLogEmptyPlaceholder"
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    visible: !page.detailLoading && runLogsListView.count === 0
                     icon.name: "text-x-generic"
                     text: i18n("No log available for this run")
                 }
@@ -743,11 +794,23 @@ Kirigami.ScrollablePage {
             // Tab 2: Commands
             ColumnLayout {
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 spacing: Kirigami.Units.mediumSpacing
 
-                Kirigami.PlaceholderMessage {
+                Kirigami.LoadingPlaceholder {
+                    objectName: "runCommandsLoadingPlaceholder"
                     Layout.fillWidth: true
-                    visible: page.commandsList.length === 0
+                    Layout.minimumWidth: 0
+                    Layout.topMargin: Kirigami.Units.largeSpacing
+                    visible: page.showLoadingIndicator && page.commandsList.length === 0
+                    text: Texts.label("loading")
+                }
+
+                Kirigami.PlaceholderMessage {
+                    objectName: "runCommandsEmptyPlaceholder"
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    visible: !page.detailLoading && page.commandsList.length === 0
                     icon.name: "utilities-terminal"
                     text: i18n("No commands recorded for this run")
                 }
@@ -758,19 +821,24 @@ Kirigami.ScrollablePage {
 
                     delegate: Kirigami.AbstractCard {
                         required property var modelData
+                        objectName: "runCommandCard"
                         Layout.fillWidth: true
+                        Layout.minimumWidth: 0
 
                         contentItem: ColumnLayout {
+                            Layout.minimumWidth: 0
                             spacing: Kirigami.Units.smallSpacing
 
                             TabNavTextArea {
                                 id: runCmdTextArea
                                 objectName: "runCommandTextArea"
                                 readOnly: true
+                                textFormat: TextEdit.PlainText
                                 font: Kirigami.Theme.fixedWidthFont
                                 text: modelData.command || ""
                                 wrapMode: TextEdit.Wrap
                                 Layout.fillWidth: true
+                                Layout.minimumWidth: 0
 
                                 FocusRing {
                                     target: runCmdTextArea
@@ -779,15 +847,18 @@ Kirigami.ScrollablePage {
 
                             RowLayout {
                                 Layout.fillWidth: true
+                                Layout.minimumWidth: 0
                                 Controls.Label {
                                     objectName: "runCommandMeta"
                                     text: modelData.meta || ""
                                     textFormat: Text.PlainText
-                                    wrapMode: Text.WordWrap
+                                    wrapMode: Text.Wrap
                                     opacity: 0.75
                                     Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
                                 }
                                 Controls.Button {
+                                    objectName: "runCommandCopyButton"
                                     icon.name: "edit-copy-symbolic"
                                     text: Texts.label("copy")
                                     Accessible.name: i18n("Copy command")

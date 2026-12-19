@@ -1,0 +1,54 @@
+---
+// SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import ExternalLink from "./ExternalLink.astro";
+import { parseTemplate } from "../i18n/template.ts";
+import type { ShowcaseTexts } from "../i18n/types.ts";
+
+interface Props {
+  t: ShowcaseTexts;
+  handbookUrl: string;
+  repoUrl: string;
+  resticUrl: string;
+  commitUrl: string;
+  buildShaShort: string;
+  screenshotsVersion: string | null;
+}
+
+const { t, handbookUrl, repoUrl, resticUrl, commitUrl, buildShaShort, screenshotsVersion } =
+  Astro.props;
+---
+
+<footer class="site-footer mono">
+  <div class="wrap wide footer-inner">
+    <span>{t.footer.licensePrefix} · <a href={handbookUrl}>{t.footer.handbook}</a> · <ExternalLink href={repoUrl} newTabLabel={t.externalLinkSuffix}>{t.footer.sourceOnGithub}</ExternalLink></span>
+    <span class="mute">
+      {t.footer.builtFromPrefix} {screenshotsVersion ?? "main"} @ <ExternalLink href={commitUrl} newTabLabel={t.externalLinkSuffix}>{buildShaShort}</ExternalLink> {t.footer.screenshotsNote}
+    </span>
+    <span class="mute">
+      {
+        parseTemplate(t.footer.disclaimer, ["restic"]).map((part) =>
+          part.kind === "text" ? (
+            part.value
+          ) : (
+            <ExternalLink href={resticUrl} newTabLabel={t.externalLinkSuffix}>restic</ExternalLink>
+          ),
+        )
+      }
+    </span>
+  </div>
+</footer>
+
+<style>
+  .site-footer {
+    margin-top: clamp(64px, 10vw, 128px);
+    border-top: 1px solid var(--rule);
+    padding: 20px 0 28px;
+    font-size: 13px;
+  }
+  .footer-inner {
+    display: grid;
+    gap: 6px;
+  }
+</style>

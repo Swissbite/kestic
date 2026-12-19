@@ -1,35 +1,23 @@
 // SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { DE_SHARED_CHROME } from "./shared-chrome.ts";
 import type { ShowcaseTexts } from "./types.ts";
 
 const REPO_URL = "https://github.com/Swissbite/kestic";
 
 // Standard German (`de`) showcase copy. `de-ch` is derived at build time via `toSwissGermanText`.
 export const DE_SHOWCASE: ShowcaseTexts = {
-  htmlLang: "de",
+  ...DE_SHARED_CHROME,
   ogLocale: "de_DE",
   pageTitle: "Kestic: ruhige restic-Backups für KDE Plasma",
   pageDescription:
     "Eine native KDE-Plasma-App für verschlüsselte restic-Backups. In fünf Schritten angelegt, automatische Zeitpläne im Hintergrund, Vorschau vor dem Überschreiben, Offline-Wiederherstellungs-Kits und echte restic-Befehle darunter.",
-  skipToContent: "Zum Inhalt springen",
-  ogImageAlt:
-    "Das Kestic-Logo, ein Vogel über gestapelten Ebenen, neben dem Schriftzug: kestic. Eine KDE-Plasma-Desktop-App für einfache Backups mit restic.",
   externalLinkSuffix: "öffnet in neuem Tab",
-  languageLabel: "Sprache",
   pageNavLabel: "Auf dieser Seite",
   windowFrame: {
     enlargeLabel: "Vergrößern",
     enlargeAriaPrefix: "Screenshot vergrößern",
-  },
-  theme: {
-    prefix: "Design",
-    auto: "Auto",
-    light: "Hell",
-    dark: "Dunkel",
-    toLight: "Zu hellem Design wechseln",
-    toDark: "Zu dunklem Design wechseln",
-    toSystem: "Zu Systemdesign wechseln",
   },
   lightbox: {
     close: "Schließen",
@@ -57,11 +45,8 @@ export const DE_SHOWCASE: ShowcaseTexts = {
   hero: {
     eyebrow: "Plasma 6 · Kirigami · Echtes restic · GPLv3+",
     title: "Mit restic sichern, ohne Terminal.",
-    ledeBeforeRestic: "Eine native KDE-Plasma-App für verschlüsselte Backups mit ",
-    ledeAfterRestic:
-      ". Sie wählen aus, was gesichert wird und wohin – Kestic führt Zeitpläne im Hintergrund aus, prüft Überschreibungen vor dem Wiederherstellen und zeigt jeden restic-Befehl.",
-    downloadReleasePrefix: "",
-    downloadReleaseSuffix: "herunterladen (.deb, amd64)",
+    lede: "Eine native KDE-Plasma-App für verschlüsselte Backups mit {restic}. Sie wählen aus, was gesichert wird und wohin – Kestic führt Zeitpläne im Hintergrund aus, prüft Überschreibungen vor dem Wiederherstellen und zeigt jeden restic-Befehl.",
+    downloadRelease: "{tag} herunterladen (.deb, amd64)",
     installButton: "Installieren",
     handbookButton: "Handbuch",
     sourceButton: "Quelltext auf GitHub",
@@ -229,17 +214,13 @@ export const DE_SHOWCASE: ShowcaseTexts = {
   },
   how: {
     title: "Echtes restic darunter",
-    subtitleBeforeShowCommand: "Jede Aktion führt direkt restic aus. Nutzen Sie ",
+    subtitle:
+      "Jede Aktion führt direkt restic aus. Nutzen Sie {showCommand}, um ihn einzusehen, oder {copyShell} an einem Ziel, um restic im Terminal auszuführen, ohne Passwörter offenzulegen.",
     showCommand: "Befehl anzeigen",
-    subtitleBetweenCommands: ", um ihn einzusehen, oder ",
     copyShellEnvironment: "Shell-Umgebung kopieren",
-    subtitleAfterCopyShell:
-      " an einem Ziel, um restic im Terminal auszuführen, ohne Passwörter offenzulegen.",
     commandAriaLabel: "Beispiel eines von Kestic ausgeführten restic-Befehls",
     commandComment: '# Was „Jetzt sichern“ ausführt, so wie „Befehl anzeigen“ es darstellt',
-    noteBeforeCode: "restic holt sich das Backup-Passwort bei Bedarf über ",
-    noteAfterCode:
-      " aus KWallet (Secret Service) – niemals über Befehlszeilen-Optionen.",
+    note: "restic holt sich das Backup-Passwort bei Bedarf über {envVar} aus KWallet (Secret Service) – niemals über Befehlszeilen-Optionen.",
     powerPoints: [
       {
         term: "Expertenmodus",
@@ -299,7 +280,7 @@ export const DE_SHOWCASE: ShowcaseTexts = {
       },
       {
         title: "Lizenz & aktuelle Grenzen",
-        text: "GPL-3.0-or-later, REUSE-konform. Ziele, die nur Anhängen erlauben (immutable), werden in v0.9.0 nicht unterstützt.",
+        text: "GPL-3.0-or-later, REUSE-konform. Ziele, die nur Anhängen erlauben (immutable), werden in v0.9.1 nicht unterstützt.",
         label: "Bekannte Einschränkungen (Englisch)",
         href: `${REPO_URL}/blob/main/README.md#known-limitations`,
       },
@@ -307,12 +288,11 @@ export const DE_SHOWCASE: ShowcaseTexts = {
   },
   install: {
     title: "Installieren",
-    releaseLeadBefore: "Laden Sie ",
-    releaseLeadAfter:
-      " herunter und installieren Sie es mit apt, oder bauen Sie das Debian-Paket aus dem Quelltext.",
-    fallbackLeadBefore: "Laden Sie ein fertiges Debian-Paket von ",
+    releaseLead:
+      "Laden Sie {tag} herunter und installieren Sie es mit apt, oder bauen Sie das Debian-Paket aus dem Quelltext.",
+    fallbackLead:
+      "Laden Sie ein fertiges Debian-Paket von {releases} herunter, oder bauen Sie es aus dem Quelltext.",
     fallbackLeadLink: "GitHub Releases",
-    fallbackLeadAfter: " herunter, oder bauen Sie es aus dem Quelltext.",
     requirements: {
       systemLabel: "System",
       systemValue: "Debian- oder Ubuntu-basiert, amd64. Getestet auf TUXEDO OS 24.04.",
@@ -323,26 +303,22 @@ export const DE_SHOWCASE: ShowcaseTexts = {
     },
     downloadCommandsAriaLabel: "Befehle zum Herunterladen und Installieren von Kestic",
     buildCommandsAriaLabel: "Befehle zum Bauen und Installieren von Kestic",
-    discoverNoteBefore: "Oder öffnen Sie die ",
-    discoverNoteAfter:
-      "-Datei in Discover und starten Sie Kestic anschließend aus dem Anwendungsmenü.",
+    discoverNote:
+      "Oder öffnen Sie die {deb}-Datei in Discover und starten Sie Kestic anschließend aus dem Anwendungsmenü.",
     buildGuide: "Bau-Anleitung (Englisch)",
     handbook: "Handbuch",
     aptHeading: "Automatische Updates über APT & KDE Discover:",
-    aptBeforeUrl:
-      "Die Installation des .deb-Pakets richtet auf Wunsch automatisch die offizielle signierte APT-Paketquelle (",
-    aptBetweenUrlAndKey: ", Schlüssel ",
-    aptAfterKey:
-      ") ein, sodass apt und KDE Discover künftige Aktualisierungen und vollständige AppStream-Metadaten automatisch liefern.",
+    aptBody:
+      "Die Installation des .deb-Pakets richtet auf Wunsch automatisch die offizielle signierte APT-Paketquelle ({aptUrl}, Schlüssel {keyring}) ein, sodass apt und KDE Discover künftige Aktualisierungen und vollständige AppStream-Metadaten automatisch liefern.",
   },
   status: {
-    title: "Release v0.9.0",
+    title: "Release v0.9.1",
     summary:
-      "Acht Meilensteine (M0–M7), v0.7.1, v0.8.0 und v0.9.0 (Sprachen & deutsches Handbuch) sind abgeschlossen – mit vollständiger deutscher Desktop-Übersetzung samt automatischen Varianten für die Schweiz und Liechtenstein, deutschem Online-/Offline-Handbuch und deutscher Manpage, mehrsprachiger Website, lokalisierten Zahlenformaten und Feinschliff für schmale Fenster.",
-    releaseHighlights: "Highlights von v0.9.0 (Englisch)",
+      "Acht Meilensteine (M0–M7), v0.7.1, v0.8.0, v0.9.0 und v0.9.1 (UI-Feinschliff & kleine Korrekturen) sind abgeschlossen – mit flackerfreien Seitenübergängen, sofortiger Lauf-Kopfzeile und Ladezuständen, passender Darstellung der Befehls-Karten bei schmalen Fenstern sowie aufgeräumter Website-Übersetzungsstruktur und pfadbezogenen CI-Prüfungen.",
+    releaseHighlights: "Highlights von v0.9.1 (Englisch)",
     onlineHandbook: "Online-Handbuch",
-    plannedAfter: "Geplant nach v0.9.0 (Deutsch)",
-    milestoneHistorySummary: "Meilenstein-Verlauf (M0–M7, v0.7.1, v0.8.0, v0.9.0)",
+    plannedAfter: "Geplant nach v0.9.1 (Deutsch)",
+    milestoneHistorySummary: "Meilenstein-Verlauf (M0–M7, v0.7.1, v0.8.0, v0.9.0, v0.9.1)",
     milestones: [
       {
         id: "M0",
@@ -416,6 +392,13 @@ export const DE_SHOWCASE: ShowcaseTexts = {
           "Vollständige deutsche Oberfläche mit automatischen Varianten für die Schweiz und Liechtenstein, Ein-Datei-Übersetzungsablauf, deutsches Online-/Offline-Handbuch und deutsche Manpage, mehrsprachige Website, lokalisierte Zahlenformate sowie Feinschliff für schmale Fenster.",
         state: "erledigt",
       },
+      {
+        id: "v0.9.1",
+        name: "UI-Feinschliff & kleine Korrekturen",
+        scope:
+          "Flackerfreie Seitenübergänge, sofortige Lauf-Kopfzeile und Ladezustände, schmale Befehls-Karten ohne Abschneiden, bereinigte Website-Übersetzungsstruktur sowie pfadbezogene CI-Prüfungen.",
+        state: "erledigt",
+      },
     ],
   },
   footer: {
@@ -424,8 +407,8 @@ export const DE_SHOWCASE: ShowcaseTexts = {
     sourceOnGithub: "Quelltext auf GitHub",
     builtFromPrefix: "Gebaut aus",
     screenshotsNote: "(Screenshots aus GUI-Tests).",
-    disclaimerBeforeRestic: "Unabhängiges Projekt, nicht verbunden mit KDE e.V. oder ",
-    disclaimerAfterRestic: ". Schriften: Schibsted Grotesk & IBM Plex Mono (OFL 1.1).",
+    disclaimer:
+      "Unabhängiges Projekt, nicht verbunden mit KDE e.V. oder {restic}. Schriften: Schibsted Grotesk & IBM Plex Mono (OFL 1.1).",
   },
   screenshots: {
     hero: {

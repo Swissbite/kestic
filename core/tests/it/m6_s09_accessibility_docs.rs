@@ -241,6 +241,10 @@ fn ac_m6_09_6_accessibility_md_and_links() {
         readme.contains("ACCESSIBILITY.md"),
         "(c) README.md must link to ACCESSIBILITY.md"
     );
+    assert!(
+        readme.contains("**No telemetry or phone-home:**"),
+        "README.md must include No telemetry or phone-home bullet under Security and threat model"
+    );
     let man_page = kestic_core::cli::render_man_page("0.6.0");
     assert!(
         man_page.contains("ACCESSIBILITY.md"),

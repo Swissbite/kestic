@@ -174,3 +174,39 @@ fn ac_m6_50_1_2_3_snapshots_detail_header_and_copy() {
         },
     );
 }
+
+/// Issue #662: At 432 px narrow width (EN & DE), every command card, its right border, and its
+/// Copy button in RunDetailPage -> Commands tab fit inside the viewport with zero clipping.
+#[test]
+fn issue_662_run_detail_commands_narrow_no_clipping() {
+    run_isolated_test(
+        "issue_662_run_detail_commands_narrow_no_clipping",
+        "KESTIC_ISSUE_662_INNER",
+        |root| {
+            let r = start(root);
+            let (run, _removed) = two_runs(&r);
+            let iso = kestic_test_support::gui::IsolatedEnv::adopt(root);
+            let dbus_addr =
+                std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
+            let bin = common::find_kestic_binary();
+            let ctx = kestic_test_support::gui::SmokeContext {
+                kestic_bin: &bin,
+                iso: &iso,
+                dbus_addr: &dbus_addr,
+            };
+            for lang in ["en", "de"] {
+                ctx.run_with_env(
+                    "m6-forms-run-detail-commands-narrow",
+                    "narrow",
+                    lang,
+                    &format!(
+                        "target/smoke-artifacts/issue-662-run-detail-commands-narrow-{lang}.png"
+                    ),
+                    &[],
+                    &[("KESTIC_SMOKE_RUN_ID", run.id().as_str())],
+                );
+            }
+            r.rig.daemon.stop();
+        },
+    );
+}

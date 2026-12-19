@@ -69,21 +69,24 @@ export interface LightboxTexts {
   readonly fullSize: string;
 }
 
-export interface ShowcaseTexts {
+export interface SharedChromeTexts {
   readonly htmlLang: string;
+  readonly skipToContent: string;
+  readonly languageLabel: string;
+  readonly theme: ThemeToggleTexts;
+  readonly ogImageAlt: string;
+}
+
+export interface ShowcaseTexts extends SharedChromeTexts {
   readonly ogLocale: string;
   readonly pageTitle: string;
   readonly pageDescription: string;
-  readonly skipToContent: string;
-  readonly ogImageAlt: string;
   readonly externalLinkSuffix: string;
-  readonly languageLabel: string;
   readonly pageNavLabel: string;
   readonly windowFrame: {
     readonly enlargeLabel: string;
     readonly enlargeAriaPrefix: string;
   };
-  readonly theme: ThemeToggleTexts;
   readonly lightbox: LightboxTexts;
   readonly header: {
     readonly homeAriaLabel: string;
@@ -105,10 +108,8 @@ export interface ShowcaseTexts {
   readonly hero: {
     readonly eyebrow: string;
     readonly title: string;
-    readonly ledeBeforeRestic: string;
-    readonly ledeAfterRestic: string;
-    readonly downloadReleasePrefix: string;
-    readonly downloadReleaseSuffix: string;
+    readonly lede: string;
+    readonly downloadRelease: string;
     readonly installButton: string;
     readonly handbookButton: string;
     readonly sourceButton: string;
@@ -120,15 +121,12 @@ export interface ShowcaseTexts {
   };
   readonly how: {
     readonly title: string;
-    readonly subtitleBeforeShowCommand: string;
+    readonly subtitle: string;
     readonly showCommand: string;
-    readonly subtitleBetweenCommands: string;
     readonly copyShellEnvironment: string;
-    readonly subtitleAfterCopyShell: string;
     readonly commandAriaLabel: string;
     readonly commandComment: string;
-    readonly noteBeforeCode: string;
-    readonly noteAfterCode: string;
+    readonly note: string;
     readonly powerPoints: readonly LocalizedFeature[];
     readonly architectureSummary: string;
     readonly architectureAriaLabel: string;
@@ -145,11 +143,9 @@ export interface ShowcaseTexts {
   };
   readonly install: {
     readonly title: string;
-    readonly releaseLeadBefore: string;
-    readonly releaseLeadAfter: string;
-    readonly fallbackLeadBefore: string;
+    readonly releaseLead: string;
+    readonly fallbackLead: string;
     readonly fallbackLeadLink: string;
-    readonly fallbackLeadAfter: string;
     readonly requirements: {
       readonly systemLabel: string;
       readonly systemValue: string;
@@ -160,14 +156,11 @@ export interface ShowcaseTexts {
     };
     readonly downloadCommandsAriaLabel: string;
     readonly buildCommandsAriaLabel: string;
-    readonly discoverNoteBefore: string;
-    readonly discoverNoteAfter: string;
+    readonly discoverNote: string;
     readonly buildGuide: string;
     readonly handbook: string;
     readonly aptHeading: string;
-    readonly aptBeforeUrl: string;
-    readonly aptBetweenUrlAndKey: string;
-    readonly aptAfterKey: string;
+    readonly aptBody: string;
   };
   readonly status: {
     readonly title: string;
@@ -184,8 +177,7 @@ export interface ShowcaseTexts {
     readonly sourceOnGithub: string;
     readonly builtFromPrefix: string;
     readonly screenshotsNote: string;
-    readonly disclaimerBeforeRestic: string;
-    readonly disclaimerAfterRestic: string;
+    readonly disclaimer: string;
   };
   readonly screenshots: Readonly<Record<ScreenshotId, LocalizedScreenshotText>>;
 }

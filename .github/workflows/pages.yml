@@ -24,7 +24,7 @@ on:
     types: [completed]
     branches: [main]
   pull_request:
-    branches: [main]
+    branches: [main, next-release, "m[0-9]", "m[0-9][0-9]"]
     paths:
       - "site/**"
       - ".github/workflows/pages.yml"
@@ -78,6 +78,14 @@ jobs:
         uses: pnpm/action-setup@v6
         with:
           package_json_file: site/package.json
+
+      - name: Cache pnpm store and Node runtime
+        uses: actions/cache@v6
+        with:
+          path: ~/.local/share/pnpm
+          key: ${{ runner.os }}-pnpm-v1-${{ hashFiles('site/pnpm-lock.yaml', 'site/package.json') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-v1-
 
       # pnpm provides Node itself (devEngines.runtime in site/package.json).
       - name: Install site dependencies

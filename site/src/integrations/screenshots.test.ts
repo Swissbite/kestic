@@ -25,9 +25,26 @@ test("AC-M9-217-2 (a): manifest includes distinct 1180x740 light and dark screen
   for (const spec of allScreenshotSpecs) {
     assert.equal(spec.width, 1180, `${spec.id} width`);
     assert.equal(spec.height, 740, `${spec.id} height`);
+    if (spec.crop) {
+      assert.ok(spec.crop.x >= 0 && spec.crop.y >= 0, `${spec.id}.crop origin`);
+      assert.ok(spec.crop.width > 0 && spec.crop.height > 0, `${spec.id}.crop size`);
+      assert.ok(
+        spec.crop.x + spec.crop.width <= spec.width && spec.crop.y + spec.crop.height <= spec.height,
+        `${spec.id}.crop bounds`
+      );
+    }
     for (const locale of ["en", "de", "de-ch"] as const) {
       assert.ok(spec.files[locale].file.endsWith(".png"), `${spec.id}.${locale}.file`);
       assert.ok(spec.files[locale].darkFile.endsWith(".png"), `${spec.id}.${locale}.darkFile`);
+      const crop = spec.files[locale].crop;
+      if (crop) {
+        assert.ok(crop.x >= 0 && crop.y >= 0, `${spec.id}.${locale}.crop origin`);
+        assert.ok(crop.width > 0 && crop.height > 0, `${spec.id}.${locale}.crop size`);
+        assert.ok(
+          crop.x + crop.width <= spec.width && crop.y + crop.height <= spec.height,
+          `${spec.id}.${locale}.crop bounds`
+        );
+      }
     }
   }
   assert.ok(uniqueFiles.has("m6-overview-reasons-wide-en.png"));

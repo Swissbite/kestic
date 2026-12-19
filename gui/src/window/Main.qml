@@ -157,6 +157,7 @@ Kirigami.ApplicationWindow {
     function popSubPage() { focusManager.popSubPage(false); }
     function popSubPageWithoutFocusRestore() { focusManager.popSubPage(true); }
     function replaceRootPage(pageObj) { focusManager.replaceRootPage(pageObj); }
+    function replaceStackPages(pageList) { focusManager.replaceStackPages(pageList); }
 
     // Daemon calls that QML waits for: request id → what to do with the answer.
     property var pendingDaemonCalls: ({})
@@ -601,6 +602,9 @@ Kirigami.ApplicationWindow {
     // bottom, wide two columns side by side and the tab bar at the top.
     pageStack.defaultColumnWidth: root.narrowMode ? pageStack.width : Math.floor((pageStack.width - 2) / 2)
     pageStack.columnView.interactive: false
+    // Disable Kirigami's ColumnView slide/cross-fade animation globally so narrow-mode
+    // pushes and cross-tab jumps never bleed the outgoing page through the incoming one.
+    pageStack.columnView.scrollDuration: 0
     pageStack.globalToolBar.style: Kirigami.ApplicationHeaderStyle.Breadcrumb
     pageStack.globalToolBar.showNavigationButtons: Kirigami.ApplicationHeaderStyle.NoNavigationButtons
     pageStack.globalToolBar.minimumHeight: 0
@@ -609,11 +613,13 @@ Kirigami.ApplicationWindow {
 
     Kirigami.PageRow {
         id: wizardPageStack
+        objectName: "wizardPageStack"
         anchors.fill: parent
         z: 50
         visible: depth > 0
         defaultColumnWidth: Math.max(width, Kirigami.Units.gridUnit * 40)
         columnView.columnResizeMode: Kirigami.ColumnView.SingleColumn
+        columnView.scrollDuration: 0
         globalToolBar.style: Kirigami.ApplicationHeaderStyle.Breadcrumb
         globalToolBar.showNavigationButtons: Kirigami.ApplicationHeaderStyle.NoNavigationButtons
         onPageRemoved: function(page) {

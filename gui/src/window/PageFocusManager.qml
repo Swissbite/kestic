@@ -146,15 +146,20 @@ QtObject {
         if (!pageStack || !rootWindow) return;
         var d = pageStack.depth;
         var minVisibleIdx = rootWindow.narrowMode ? Math.max(0, d - 1) : Math.max(0, d - 2);
+        var activeIdx = (pageStack.currentIndex >= 0 && pageStack.currentIndex < d)
+            ? pageStack.currentIndex
+            : Math.max(0, d - 1);
         for (var i = 0; i < d; ++i) {
             var pg = pageStack.get(i);
             if (pg) {
-                pg.enabled = (i >= minVisibleIdx);
+                pg.enabled = rootWindow.narrowMode ? (i === activeIdx) : (i >= minVisibleIdx);
             }
         }
-        if (!rootWindow.narrowMode && pageStack.columnView && d > 0) {
+        if ((!rootWindow.narrowMode || pageStack.currentIndex === d - 1)
+                && pageStack.columnView && d > 0) {
             var firstVis = pageStack.get(minVisibleIdx);
-            if (firstVis && pageStack.columnView.contentX !== firstVis.x) {
+            if (firstVis && (minVisibleIdx === 0 || firstVis.x > 0)
+                    && pageStack.columnView.contentX !== firstVis.x) {
                 pageStack.columnView.contentX = firstVis.x;
             }
         }
@@ -566,18 +571,22 @@ QtObject {
         });
     }
 
-    function replaceRootPage(pageObj) {
-        if (pageStack.depth > 1) {
-            pageStack.currentIndex = 0;
-            while (pageStack.depth > 1) {
-                removeTopPageFromStack();
-            }
+    // Replaces the stack with `pageList` atomically in one frame so multi-page cross-tab jumps
+    // land directly on the last page without flashing intermediate pages.
+    function replaceStackPages(pageList) {
+        if (!pageList || pageList.length === 0) return;
+        while (pageStack.depth > 1) {
+            removeTopPageFromStack();
         }
         if (pageStack.depth === 1) {
-            pageStack.replace(pageObj);
+            pageStack.replace(pageList.slice());
         } else {
-            pageStack.push(pageObj);
+            pageStack.push(pageList.slice());
         }
         updatePageStackViewportAndFocusability();
+    }
+
+    function replaceRootPage(pageObj) {
+        replaceStackPages([pageObj]);
     }
 }

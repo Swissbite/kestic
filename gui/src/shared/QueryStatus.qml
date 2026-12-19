@@ -55,13 +55,17 @@ Item {
             Layout.alignment: Qt.AlignHCenter
             text: Texts.label("cancel")
             icon.name: "process-stop-symbolic"
+            Accessible.name: text
             onClicked: status.cancelRequested()
         }
     }
 
     Kirigami.LoadingPlaceholder {
+        objectName: status.namePrefix + "LoadingPlaceholder"
         anchors.centerIn: parent
+        width: parent.width - Kirigami.Units.largeSpacing * 4
         visible: status.busyText === "" && status.queryModel.state === "running"
+        text: Texts.label("loading")
     }
 
     Kirigami.PlaceholderMessage {

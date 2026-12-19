@@ -1,0 +1,154 @@
+---
+// SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import ExternalLink from "./ExternalLink.astro";
+import type { Release } from "../build-info.ts";
+import { parseTemplate } from "../i18n/template.ts";
+import type { ShowcaseTexts } from "../i18n/types.ts";
+
+interface Props {
+  t: ShowcaseTexts;
+  release: Release | null;
+  repoUrl: string;
+  releasesUrl: string;
+  buildFromSource: string;
+  handbookUrl: string;
+}
+
+const { t, release, repoUrl, releasesUrl, buildFromSource, handbookUrl } = Astro.props;
+---
+
+<section id="install" class="section" aria-labelledby="install-title">
+  <div class="section-head">
+    <h2 id="install-title">{t.install.title}</h2>
+    <p>
+      {
+        release ? (
+          parseTemplate(t.install.releaseLead, ["tag"]).map((part) =>
+            part.kind === "text" ? (
+              part.value
+            ) : (
+              <ExternalLink href={release.url} newTabLabel={t.externalLinkSuffix}>{release.tag}</ExternalLink>
+            ),
+          )
+        ) : (
+          parseTemplate(t.install.fallbackLead, ["releases"]).map((part) =>
+            part.kind === "text" ? (
+              part.value
+            ) : (
+              <ExternalLink href={releasesUrl} newTabLabel={t.externalLinkSuffix}>{t.install.fallbackLeadLink}</ExternalLink>
+            ),
+          )
+        )
+      }
+    </p>
+  </div>
+  <div class="install">
+    <dl class="requirements">
+      <dt class="mono">{t.install.requirements.systemLabel}</dt>
+      <dd>{t.install.requirements.systemValue}</dd>
+      <dt class="mono">{t.install.requirements.desktopLabel}</dt>
+      <dd>{t.install.requirements.desktopValue}</dd>
+      <dt class="mono">{t.install.requirements.resticLabel}</dt>
+      <dd>{t.install.requirements.resticValue}</dd>
+    </dl>
+    <div class="install-steps">
+      {
+        release ? (
+          <pre class="command mono" aria-label={t.install.downloadCommandsAriaLabel}><code>wget {release.debUrl}
+sudo apt install ./{release.debFile}</code></pre>
+        ) : (
+          <pre class="command mono" aria-label={t.install.buildCommandsAriaLabel}><code>git clone {repoUrl}.git
+cd kestic
+./scripts/bootstrap.sh
+just deb
+sudo apt install ./target/debian/kestic_*.deb</code></pre>
+        )
+      }
+      <p class="note">
+        {
+          parseTemplate(t.install.discoverNote, ["deb"]).map((part) =>
+            part.kind === "text" ? part.value : <code class="mono">.deb</code>,
+          )
+        }{" "}
+        <ExternalLink href={buildFromSource} newTabLabel={t.externalLinkSuffix}>{t.install.buildGuide}</ExternalLink> ·{" "}
+        <a href={handbookUrl}>{t.install.handbook}</a>
+      </p>
+      <p class="note">
+        <strong>{t.install.aptHeading}</strong>{" "}
+        {
+          parseTemplate(t.install.aptBody, ["aptUrl", "keyring"]).map((part) =>
+            part.kind === "text" ? (
+              part.value
+            ) : part.key === "aptUrl" ? (
+              <code class="mono">https://swissbite.github.io/kestic/apt</code>
+            ) : (
+              <code class="mono">/usr/share/keyrings/kestic-archive-keyring.gpg</code>
+            ),
+          )
+        }
+      </p>
+    </div>
+  </div>
+</section>
+
+<style>
+  .install {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    gap: 32px;
+    align-items: start;
+  }
+  .install-steps {
+    min-width: 0;
+  }
+  .command {
+    margin: 0;
+    padding: 20px 22px;
+    background: var(--block-bg);
+    color: var(--block-text);
+    border: 1px solid var(--block-border);
+    border-left: 3px solid var(--accent);
+    border-radius: 2px;
+    font-size: 13px;
+    line-height: 1.65;
+    overflow-x: auto;
+  }
+  .note {
+    max-width: 40em;
+    margin: 18px 0 0;
+    color: var(--body);
+  }
+  .note code {
+    font-size: 0.85em;
+  }
+  .requirements {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 10px 18px;
+    margin: 0;
+  }
+  .requirements dt {
+    color: var(--mute);
+    padding-top: 2px;
+  }
+  .requirements dd {
+    margin: 0;
+    color: var(--body);
+  }
+  @media (max-width: 960px) {
+    .install {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  @media (max-width: 480px) {
+    .requirements {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 2px;
+    }
+    .requirements dd + dt {
+      margin-top: 10px;
+    }
+  }
+</style>

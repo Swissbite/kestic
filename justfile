@@ -43,7 +43,7 @@ _static-checks:
     scripts/test-clazy.sh
     scripts/test-clang-tidy.sh
     scripts/test-build-apt-repo.sh
-    cargo deny check
+    cargo deny --all-features check
     reuse lint
     .github/scripts/check-hidden-unicode.sh
     .github/scripts/test-check-hidden-unicode.sh
@@ -60,6 +60,7 @@ _static-checks:
     .github/scripts/test-release-screenshots.sh
     .github/scripts/test-release-flags.sh
     .github/scripts/test-ci-scope.sh
+    .github/scripts/test-codeql-scope.sh
     .github/scripts/test-pages-screenshots.sh
 
 # clippy without and with the test harness, then clazy over the C++ code of gui/src/ and
@@ -240,6 +241,12 @@ _spec-tests:
         filter="${filter:+$filter | }$term"
     done <<< "$tests"
     cargo nextest run "${pkgs[@]}" --test it -E "$filter"
+
+# Online and offline site builds plus site/handbook Rust assertions (CI, for site-only PRs)
+_site-tests:
+    KESTIC_SCREENSHOTS_ALLOW_MISSING=true just site
+    just site-offline
+    KESTIC_SITE_HTML_DIR=site/dist-offline cargo nextest run -p kestic-core --test it -E 'test(/^m6_s22_qt_requirement::/) | test(/^m6_s61_spec_sync::/) | test(/^m0_s05_deb_packaging::m7_s276_apt_repo::ac_m7_276_6_/) | test(/^m0_s05_deb_packaging::m7_docs_html::/)'
 
 # Packs the test binaries of `_build-test-harness` into a nextest archive (CI)
 _nextest-archive archive:
