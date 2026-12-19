@@ -17,6 +17,7 @@
 #include <QVariant>
 
 extern "C" void kestic_smoke_simulate_offline_drive(const char* backup_id, const char* drive_name);
+extern "C" bool kestic_smoke_daemon_listening();
 
 namespace kestic::smoke {
 
@@ -41,8 +42,8 @@ int stale_state_checks(
     const QString headline_before = backend->property("overall_headline").toString();
     CHECK(70104, !headline_before.isEmpty(), "overall_headline should be non-empty before disconnect");
 
-    // Give the background signal listener a moment to subscribe to NameOwnerChanged, then quit.
-    QTest::qWait(250);
+    CHECK(70112, wait_until([&] { return kestic_smoke_daemon_listening(); }, 5000),
+          "background signal listener did not subscribe to NameOwnerChanged");
     QMetaObject::invokeMethod(backend, "confirmQuit");
     CHECK(70105, wait_until([&] {
         return !backend->property("daemon_reachable").toBool()

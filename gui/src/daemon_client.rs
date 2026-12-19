@@ -7,13 +7,13 @@
 use crate::daemon_events;
 use crate::i18n::i18n;
 use crate::state_cache::{
-    load_kit_hint_snoozes_once, prune_cached_kit_hint_snoozes, save_kit_hint_snoozes_now,
-    shared_state,
+    SharedGuiState, load_kit_hint_snoozes_once, mark_unreachable_in, prune_cached_kit_hint_snoozes,
+    save_kit_hint_snoozes_now, shared_state,
 };
 use kestic_core::model::{Run, RunStatus};
 use kestic_core::sync::LockUnpoisoned;
 use kestic_daemon::dbus_api::{
-    ActiveRunProgressDto, BackupSummaryDto, KESTIC_BUS_NAME, KesticClient,
+    ActiveRunProgressDto, BackupSummaryDto, DaemonStateDto, KESTIC_BUS_NAME, KesticClient,
 };
 use std::collections::{HashMap, HashSet};
 use std::env;
@@ -75,10 +75,7 @@ pub(crate) fn initialize_and_sync() {
 
 fn mark_daemon_unreachable(error: String) {
     let mut guard = shared_state().lock_unpoisoned();
-    guard.daemon_reachable = false;
-    guard.daemon_error = Some(error);
-    guard.first_fetch_pending = false;
-    guard.state_fetched = true;
+    mark_unreachable_in(&mut guard, error, true, true);
 }
 
 /// Ensures the daemon is running (spawning `kestic daemon` without `--autostart` when needed,
@@ -178,12 +175,72 @@ fn retain_active_progress(
     }
 }
 
+fn apply_fetched_state_to(
+    guard: &mut SharedGuiState,
+    state: DaemonStateDto,
+    epoch_before: u64,
+    fetch_seq: u64,
+) -> Option<(bool, bool, bool)> {
+    if guard.reachability_epoch != epoch_before || fetch_seq <= guard.last_applied_fetch_seq {
+        if !guard.daemon_reachable && guard.first_fetch_pending {
+            guard.first_fetch_pending = false;
+            guard.state_fetched = true;
+        }
+        return None;
+    }
+    let was_reachable = guard.daemon_reachable;
+    guard.last_applied_fetch_seq = fetch_seq;
+    guard.daemon_reachable = true;
+    guard.daemon_error = None;
+    retain_active_progress(
+        &mut guard.active_progress,
+        &state.backups,
+        &state.recent_runs,
+        state.overall.active_run_progress.as_ref(),
+    );
+    guard.state = Some(state);
+    guard.last_state_at = Some(crate::time_texts::current_now());
+    let snoozes_changed = prune_cached_kit_hint_snoozes(guard);
+    guard.first_fetch_pending = false;
+    guard.state_fetched = true;
+    Some((!was_reachable, guard.listening, snoozes_changed))
+}
+
+fn apply_fetch_error_to(
+    guard: &mut SharedGuiState,
+    error: String,
+    epoch_before: u64,
+    fetch_seq: u64,
+) -> bool {
+    if guard.reachability_epoch != epoch_before || fetch_seq <= guard.last_applied_fetch_seq {
+        if !guard.daemon_reachable && guard.first_fetch_pending {
+            guard.first_fetch_pending = false;
+            guard.state_fetched = true;
+        }
+        return false;
+    }
+    guard.last_applied_fetch_seq = fetch_seq;
+    mark_unreachable_in(guard, error, true, false);
+    true
+}
+
 pub(crate) fn refresh_state_now() {
     daemon_events::start();
+    let (epoch_before, fetch_seq) = {
+        let mut guard = shared_state().lock_unpoisoned();
+        guard.next_fetch_seq = guard.next_fetch_seq.wrapping_add(1);
+        (guard.reachability_epoch, guard.next_fetch_seq)
+    };
     let client = match make_client() {
         Ok(c) => c,
         Err(err) => {
-            mark_daemon_unreachable(err);
+            let applied = {
+                let mut guard = shared_state().lock_unpoisoned();
+                apply_fetch_error_to(&mut guard, err, epoch_before, fetch_seq)
+            };
+            if applied {
+                daemon_events::retry_while_unreachable();
+            }
             return;
         }
     };
@@ -191,23 +248,12 @@ pub(crate) fn refresh_state_now() {
     match client.get_state() {
         Ok(state) => {
             load_kit_hint_snoozes_once();
-            let (became_reachable, listening, snoozes_changed) = {
+            let applied = {
                 let mut guard = shared_state().lock_unpoisoned();
-                let was_reachable = guard.daemon_reachable;
-                guard.daemon_reachable = true;
-                guard.daemon_error = None;
-                retain_active_progress(
-                    &mut guard.active_progress,
-                    &state.backups,
-                    &state.recent_runs,
-                    state.overall.active_run_progress.as_ref(),
-                );
-                guard.state = Some(state);
-                guard.last_state_at = Some(crate::time_texts::current_now());
-                let snoozes_changed = prune_cached_kit_hint_snoozes(&mut guard);
-                guard.first_fetch_pending = false;
-                guard.state_fetched = true;
-                (!was_reachable, guard.listening, snoozes_changed)
+                apply_fetched_state_to(&mut guard, state, epoch_before, fetch_seq)
+            };
+            let Some((became_reachable, listening, snoozes_changed)) = applied else {
+                return;
             };
             if snoozes_changed {
                 save_kit_hint_snoozes_now();
@@ -219,8 +265,13 @@ pub(crate) fn refresh_state_now() {
             }
         }
         Err(err) => {
-            mark_daemon_unreachable(err.to_string());
-            daemon_events::retry_while_unreachable();
+            let applied = {
+                let mut guard = shared_state().lock_unpoisoned();
+                apply_fetch_error_to(&mut guard, err.to_string(), epoch_before, fetch_seq)
+            };
+            if applied {
+                daemon_events::retry_while_unreachable();
+            }
         }
     }
 }
