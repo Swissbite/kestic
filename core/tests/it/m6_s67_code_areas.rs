@@ -17,7 +17,7 @@ fn spec_areas(dir: &str) -> BTreeMap<String, BTreeSet<String>> {
     let spec = fs::read_to_string(workspace_root().join("docs/spec/architecture.md"))
         .expect("architecture.md");
     let table = spec
-        .split(&format!("| Bereich | Module in `{dir}/<bereich>/` |"))
+        .split(&format!("| Area | Modules in `{dir}/<area>/` |"))
         .nth(1)
         .expect("area table in architecture.md");
     table

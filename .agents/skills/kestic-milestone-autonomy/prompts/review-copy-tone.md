@@ -6,7 +6,7 @@ you change no file.
 
 **Change:** `git diff {{BASE}}...HEAD` in the current worktree.
 **Stories:** {{STORIES}} – acceptance criteria in `docs/spec/verhalten/`.
-**Rules to read:** `AGENTS.md` («Stimme & Textkultur» and «Begriffe»), `docs/spec/glossary.md`,
+**Rules to read:** `AGENTS.md` («Voice & Text Culture» and «Terminology»), `docs/spec/glossary.md`,
 {{SPEC_FILES}}.
 
 Do not read commit messages (`git log`), the pull request or notes of the author; judge the
@@ -28,7 +28,6 @@ Flag violations as `must-fix` (or `should-fix` for mild phrasing polish without 
    distinguish stored secrets vs. visible paths/hostnames in logs or diagnostic bundles).
 4. **German orthography & typography (`must-fix`):** `po/de/kestic.po` uses Standard German (`ß`,
    `„…“`, `25\u{a0}%`), never Swiss guillemets (`«…»`); `de_CH` and `de_LI` (`ss`, `«…»`, `25%`)
-   are generated at build time. `docs/spec/` stays in Swiss German without `ß`. No straight ASCII
-   quotes in visible copy outside explicit code/path tokens.
+   are generated at build time. No straight ASCII quotes in visible copy outside explicit code/path tokens.
 
 Answer in the verdict format of `prompts/README.md` with `"reviewer": "copy-tone"`.

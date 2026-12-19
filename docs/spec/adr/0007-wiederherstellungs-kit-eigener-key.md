@@ -1,16 +1,16 @@
-# ADR 0007: Wiederherstellungs-Kit als eigener restic-Key
+# ADR 0007: Recovery Kit as a Dedicated restic Key
 
-- Status: angenommen
-- Datum: 2026-11-15
+- Status: accepted
+- Date: 2026-11-15
 
-## Kontext
+## Context
 
-Ein Repo kann mehrere Keys haben, alle schützen denselben Master-Key, der sich nie ändert ([restic-integration.md](../restic-integration.md)). Ohne gesichertes Passwort ist ein Backup nach Geräteverlust wertlos.
+A repo can have multiple keys, all protecting the same master key, which never changes ([restic-integration.md](../restic-integration.md)). Without a saved password, a backup is worthless after device loss.
 
-## Entscheid
+## Decision
 
-Beim Anlegen oder Verbinden eines Ziels erzeugt Kestic einen zusätzlichen Recovery-Key (`key add`), unabhängig vom Alltags-Passwort und widerrufbar; die Passphrase wird nicht gespeichert (FR-35).
+When creating or connecting a destination, Kestic creates an additional recovery key (`key add`), independent of the everyday password and revocable; the passphrase is not stored (FR-35).
 
-## Konsequenzen
+## Consequences
 
-Passwortwechsel lässt das Kit gültig; «Kit erneuern» = neuer Key, alter entfernt. Nach Umzug in ein Repo mit anderen Keys ist ein neues Kit nötig (P42).
+Changing the password leaves the kit valid; "Renew kit" = new key, old one removed. After moving to a repo with different keys, a new kit is needed (P42).
