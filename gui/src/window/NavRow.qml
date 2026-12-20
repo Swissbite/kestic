@@ -36,6 +36,7 @@ Controls.ItemDelegate {
             Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
         }
         Controls.Label {
+            objectName: navRow.objectName !== "" ? navRow.objectName + "Label" : ""
             text: navRow.labelText
             textFormat: Text.PlainText
             color: navRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor

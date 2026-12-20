@@ -600,6 +600,7 @@ Kirigami.ScrollablePage {
                                     }
 
                                     Controls.Label {
+                                        objectName: "overviewBackupCardSubtitle"
                                         text: i18n("%1 → %2", card.sourcePath, card.destinationName)
                                         textFormat: Text.PlainText
                                         opacity: 0.75

@@ -77,6 +77,17 @@ bool inside(QQuickItem* item, QObject* ancestor);
 void start_capture();
 QStringList announcements();
 
+struct MvpScreen {
+    QString label;
+    std::function<void()> open;
+};
+
+// Closes secondary top-level windows (e.g. Settings, About) leaving only `main_w`.
+void close_extra_windows(QQuickWindow* main_w);
+
+// Every MVP screen opened against a rig containing backup `home` and destination `nas`.
+QList<MvpScreen> all_mvp_screens(QQuickWindow* w, const QString& home, const QString& nas);
+
 } // namespace kestic::smoke::a11y
 
 namespace kestic::smoke {
