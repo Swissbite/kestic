@@ -114,6 +114,7 @@ LayoutInvariantOptions base_options(const QString& screen, const QString& mode, 
         QStringLiteral("diffChangePathLabel"),
         QStringLiteral("editSourceRowLabel"),
         QStringLiteral("editRetentionRowLabel"),
+        QStringLiteral("restoreOriginalDirLabel"),
         QStringLiteral("searchCountLabel"),
     };
     return opts;

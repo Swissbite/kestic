@@ -173,8 +173,7 @@ impl Fixture {
             Duration::from_secs(60),
             "daemon idle before outside rewrite",
             |s| {
-                !dest_summary(s, &self.dest.id).maintenance_running
-                    && backup_summary(s, &self.home.id).active_run.is_none()
+                !dest_summary(s, &self.dest.id).busy
                     && !backup_summary(s, &self.home.id).meta_pending
             },
         );
@@ -435,6 +434,7 @@ fn ac_m6_42_1_d_outside_forget_marks_last_snapshot_missing() {
                 );
 
                 // The second rewrite names only the first rewrite as `original`.
+                fx.wait_idle_before_rewrite();
                 fx.rewrite_outside("extra.txt");
                 fx.rewrite_outside("other.txt");
                 let listed = fx.list_backup();
@@ -687,6 +687,7 @@ fn issue_404_outside_rewrite_keeps_assignment_and_meta_snapshot() {
 
                     // A second rewrite overwrites `original` with the intermediate ID, so Kestic
                     // matches it via the run's +/-2 minute time window.
+                    fx.wait_idle_before_rewrite();
                     fx.rewrite_outside("other.txt");
                     let listed = fx.list_backup();
                     assert_eq!(

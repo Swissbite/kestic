@@ -232,6 +232,9 @@ int kit_failure_checks(QQuickWindow* w, const QString& lang, const QString& out_
         "Das Ziel ist gespeichert, aber das Wiederherstellungs-Kit ist nicht aktiv")), "the message names the missing kit");
     CHECK(16109, m3::count_visible(w, "wizDestKitOutcomeDetail") == 0,
         "a general reason repeats the message of the failed kit");
+    QQuickItem* detail_lbl = lookup(w, "wizDestKitOutcomeDetail");
+    CHECK(73312, detail_lbl && detail_lbl->property("textFormat").toInt() == Qt::PlainText,
+        "V-06: KitOutcomeMessage detail label must use Text.PlainText");
     CHECK(16047, m3::count_visible(w, "wizDestKitText") == 0, "the kit is still shown");
     CHECK(16048, m3::count_visible(w, "wizardCancelButton") == 0, "«Cancel» is offered after saving");
     CHECK(16523, wait_until([&] { return m3::count_visible(w, "wizDestSummaryRepository") == 1; }, 90000),
