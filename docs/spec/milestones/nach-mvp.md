@@ -23,12 +23,9 @@ Not yet split into milestones. Sorted by the guiding principle (decision 2026-12
 | – | P2 | "Configure Shortcuts…" («Tastenkürzel einrichten…») in the main menu: editor for all shortcuts ([ui/stil-und-texte.md](../ui/stil-und-texte.md) §13.1) |
 | – | P2 | Restore directly into a network folder (`smb://`, etc.) from the system file dialog; not via kio-fuse, which buffers every file locally first (double space) and fails poorly on network errors (decision on #154) |
 | FR-09 | Luxury | Auto-exclude presets with exceptions |
-| FR-25 | Luxury | Browse snapshot in Dolphin |
 | FR-26 | Luxury | Size explorer |
 | – | Luxury | "Previous Versions…" in Dolphin's context menu: shows versions of a file across all snapshots (identical versions grouped) and offers "Save this version as…" via `restic dump`; never overwrites silently |
 | FR-48 | P3 | Danger Zone – delete backup completely |
-| #222 | M6-Kickoff | Post-1.0 UI spec gaps (stale-data notices, date tooltips, history chip, hide tray, follow log) |
-| – (U-keys) | M6-Kickoff | Ctrl+R and F5 (Refresh): GUI updates via daemon signals |
 | B13 (iii) | UX-Review (#107) | Append-only / immutable destinations (#387): a toggle that skips `forget` and `prune` (in M6, a known limitation in README, AC-M6-13-9) |
 | B15 | UX-Review (#107) | Reason for missed schedule slots (machine off, sleep, destination unreachable, run conditions) on the card and in the "overdue" notification ("4 schedule slots missed – machine was off"); requires recording per slot in the scheduler (in M6 only "Last successful", S42) |
 | B19 | UX-Review (#107) | "Deleted files" filter in the "Restore" area: compares the latest snapshot against disk and lists what is missing there |
@@ -61,7 +58,6 @@ Not yet split into milestones. Sorted by the guiding principle (decision 2026-12
 | --- | --- | --- |
 | FR-52 | P3 | Daemon as a separate binary without Qt |
 | – | P2 | Flatpak ([architecture.md](../architecture.md) "Packaging", "Secrets") |
-| #83 | M6-Kickoff | Clean up spec and translate to English |
 | – (F2) | M6-Kickoff | Add AC for "other errors": disk full and unknown exit codes do not permanently block the due schedule slot (built and tested, traceability) |
 | – (P5) | M6-Kickoff | Add AC for progress rules (built and tested, traceability) |
 

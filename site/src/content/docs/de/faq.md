@@ -9,7 +9,7 @@ order: 50
 
 ## Was passiert, wenn ich das Kestic-Fenster schließe?
 
-Ihre Backups laufen weiter. Das Schließen des Kestic-Hauptfensters (`×`, `Ctrl+W` oder `Ctrl+Q`) schließt nur das Fenster selbst; der **Hintergrunddienst** von Kestic (`kestic daemon`) führt geplante Backups, Wiederholungen und Wartung im Hintergrund weiter aus und bleibt über den **Systemabschnitt** (neben der Uhr) erreichbar. Um den Hintergrunddienst vollständig zu beenden, klicken Sie mit der rechten Maustaste auf das Symbol im **Systemabschnitt** und wählen **Kestic beenden…**.
+Ihre Backups laufen weiter. Das Schließen des Kestic-Hauptfensters (`×`, `Ctrl+W` oder `Ctrl+Q`) schließt nur das Fenster selbst; der **Hintergrunddienst** von Kestic (`kestic daemon`) führt geplante Backups, Wiederholungen und Wartung im Hintergrund weiter aus und bleibt über den **Systemabschnitt** (neben der Uhr) erreichbar – ein Linksklick auf das Symbol im **Systemabschnitt** blendet das Hauptfenster jederzeit ein oder aus. Um den Hintergrunddienst vollständig zu beenden, klicken Sie mit der rechten Maustaste auf das Symbol im **Systemabschnitt** und wählen **Kestic beenden…**.
 
 ## Warum ist mein geplantes Backup nicht gelaufen?
 

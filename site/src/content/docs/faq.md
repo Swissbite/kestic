@@ -9,7 +9,7 @@ order: 50
 
 ## What happens when I close the Kestic window?
 
-Your backups keep running. Closing the main Kestic window (`×`, `Ctrl+W`, or `Ctrl+Q`) only closes the window itself; Kestic's **Background service** (`kestic daemon`) keeps running scheduled backups, retries, and maintenance in the background and stays reachable from the **System Tray** (near your clock). To completely stop the background service, right-click the **System Tray** icon and choose **Quit Kestic…**.
+Your backups keep running. Closing the main Kestic window (`×`, `Ctrl+W`, or `Ctrl+Q`) only closes the window itself; Kestic's **Background service** (`kestic daemon`) keeps running scheduled backups, retries, and maintenance in the background and stays reachable from the **System Tray** (near your clock) — left-click the **System Tray** icon to show or hide the main window anytime. To completely stop the background service, right-click the **System Tray** icon and choose **Quit Kestic…**.
 
 ## Why didn't my scheduled backup run?
 
