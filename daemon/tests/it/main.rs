@@ -129,6 +129,7 @@ mod m7_s386_gui_smoke;
 mod m7_s425_diagnostics;
 mod m7_s503_dbus_input_separation;
 mod m7_s573_gui_smoke;
+mod m8_729_layout_invariants_gui_smoke;
 mod m8_s547_foreign_cleanup;
 mod m8_s547_gui_smoke;
 mod m8_s547_untagged_retention;
