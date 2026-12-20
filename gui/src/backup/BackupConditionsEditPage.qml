@@ -158,7 +158,7 @@ EditorPage {
             objectName: "saveConditionsAction"
             icon.name: "document-save-symbolic"
             text: Texts.label("save")
-            enabled: page.dirty && !page.saving && appBackend.blocking_kind !== "daemon_unreachable"
+            enabled: page.dirty && !page.saving && appBackend.daemon_usable
             onTriggered: page.commitSave(false)
         },
         Kirigami.Action {

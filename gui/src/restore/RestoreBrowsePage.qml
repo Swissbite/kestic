@@ -238,7 +238,7 @@ Kirigami.ScrollablePage {
                 ? Kirigami.DisplayHint.NoPreference
                 : Kirigami.DisplayHint.AlwaysHide
             visible: rootWindow.pageStack.lastItem === page
-            enabled: !appBackend.mount_busy && page.destinationId !== ""
+            enabled: !appBackend.mount_busy && page.destinationId !== "" && appBackend.daemon_usable
             onTriggered: appBackend.mountDestination(page.destinationId, page.snapshotId)
         },
         Kirigami.Action {

@@ -117,7 +117,7 @@ EditorPage {
             objectName: "saveSourceAction"
             icon.name: "document-save-symbolic"
             text: Texts.label("save")
-            enabled: page.dirty && page.valid && !page.saving && appBackend.blocking_kind !== "daemon_unreachable"
+            enabled: page.dirty && page.valid && !page.saving && appBackend.daemon_usable
             onTriggered: confirmChangeDialog.open()
         },
         Kirigami.Action {
@@ -232,7 +232,7 @@ EditorPage {
                 Kirigami.Action {
                     objectName: "sourceExcludeOtherRepoAction"
                     text: Texts.label("exclude")
-                    enabled: appBackend.blocking_kind !== "daemon_unreachable"
+                    enabled: appBackend.daemon_usable
                     onTriggered: {
                         if (page.otherRepoWarnings.length === 0) return;
                         var rule = page.otherRepoWarnings[0].normalized_rule;
@@ -275,7 +275,7 @@ EditorPage {
                             page.refreshSourceMetadata();
                         }
                     }
-                    onAccepted: if (page.dirty && page.valid && appBackend.blocking_kind !== "daemon_unreachable") confirmChangeDialog.open()
+                    onAccepted: if (page.dirty && page.valid && appBackend.daemon_usable) confirmChangeDialog.open()
                     placeholderText: "/home/user"
                     Accessible.name: Texts.label("source_folder_path")
                     Layout.fillWidth: true

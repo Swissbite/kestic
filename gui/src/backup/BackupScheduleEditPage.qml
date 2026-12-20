@@ -180,7 +180,7 @@ EditorPage {
             objectName: "saveScheduleAction"
             icon.name: "document-save-symbolic"
             text: Texts.label("save")
-            enabled: page.dirty && page.valid && !page.saving && appBackend.blocking_kind !== "daemon_unreachable"
+            enabled: page.dirty && page.valid && !page.saving && appBackend.daemon_usable
             onTriggered: page.commitSave(false)
         },
         Kirigami.Action {

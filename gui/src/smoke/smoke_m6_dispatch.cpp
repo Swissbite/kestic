@@ -79,6 +79,9 @@ void run_m6_smoke_scenario(
         { "m7-701-tray-toggle", [](QQuickWindow* w, QObject* b, const auto& warn, const QString& out, const QString& l, qint64) {
             run_m7_701_tray_toggle_scene(w, b, warn, out, l);
         } },
+        { "m7-701-issue-732", [](QQuickWindow* w, QObject* b, const auto& warn, const QString& out, const QString& l, qint64) {
+            run_m7_701_issue_732_scene(w, b, warn, out, l);
+        } },
         { "m8-s552-mount", [](QQuickWindow* w, QObject* b, const auto& warn, const QString& out, const QString& l, qint64) {
             run_m8_s552_mount_scene(w, b, warn, out, l);
         } },

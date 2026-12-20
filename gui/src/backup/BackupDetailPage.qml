@@ -107,7 +107,7 @@ ActionScrollablePage {
                 : (currentData && currentData.hasError && currentData.errorAction === "update_stored_password"
                     ? appBackend.recoveryActionLabel("update_stored_password")
                     : Texts.label("back_up_now"))
-            enabled: currentData !== null && (currentData.isRunning
+            enabled: currentData !== null && ((currentData.isRunning && appBackend.daemon_usable)
                 || (currentData.hasError && currentData.errorAction === "update_stored_password" && appBackend.blocking_kind === "")
                 || (currentData.available && appBackend.blocking_kind === ""))
             // Ctrl+Shift+B starts this backup; it never cancels a run or opens the password dialog.
@@ -136,7 +136,7 @@ ActionScrollablePage {
             icon.name: currentData && currentData.isPaused ? "media-playback-start-symbolic" : "state-pause-symbolic"
             // The button opens a menu of durations, so it carries ▾.
             text: currentData && currentData.isPaused ? Texts.label("resume") : i18n("Pause") + "\u00a0▾"
-            enabled: currentData !== null && appBackend.blocking_kind !== "daemon_unreachable"
+            enabled: currentData !== null && appBackend.daemon_usable
             tooltip: currentData && currentData.isPaused ? currentData.pausedLine : i18n("Temporarily pause this backup’s schedule")
             onTriggered: function(source) {
                 if (currentData && currentData.isPaused) {
@@ -161,7 +161,7 @@ ActionScrollablePage {
             icon.name: "document-preview-symbolic"
             text: Texts.label("preview_what_would_be_backed_up")
             displayHint: Kirigami.DisplayHint.AlwaysHide
-            enabled: currentData !== null && appBackend.blocking_kind !== "daemon_unreachable"
+            enabled: currentData !== null && appBackend.daemon_usable
             onTriggered: if (currentData) rootWindow.openBackupDryRunPreviewPage(backupId, "")
         },
         Kirigami.Action {
@@ -169,7 +169,7 @@ ActionScrollablePage {
             icon.name: "edit-rename-symbolic"
             text: Texts.label("rename_ellipsis")
             displayHint: Kirigami.DisplayHint.AlwaysHide
-            enabled: currentData !== null && appBackend.blocking_kind !== "daemon_unreachable"
+            enabled: currentData !== null && appBackend.daemon_usable
             onTriggered: if (currentData) rootWindow.openRenameBackupDialog(backupId, currentData.name)
         },
         Kirigami.Action {
@@ -188,7 +188,7 @@ ActionScrollablePage {
             icon.name: "list-remove-symbolic"
             text: Texts.label("remove_from_kestic_ellipsis")
             displayHint: Kirigami.DisplayHint.AlwaysHide
-            enabled: currentData !== null && appBackend.blocking_kind !== "daemon_unreachable"
+            enabled: currentData !== null && appBackend.daemon_usable
             onTriggered: if (currentData) rootWindow.openRemoveBackupDialog(backupId, currentData.name)
         }
     ]
@@ -253,7 +253,9 @@ ActionScrollablePage {
             plainText: currentData ? currentData.errorSummary : ""
             actions: [
                 Kirigami.Action {
+                    objectName: "backupErrorRecoveryAction"
                     visible: currentData !== null && currentData.errorAction !== ""
+                    enabled: appBackend.daemon_usable
                     // The action opens the exclude rules, where the path is added.
                     text: !currentData ? ""
                         : currentData.errorAction === "add_to_excludes" ? Texts.label("open_exclude_rules")
@@ -266,6 +268,8 @@ ActionScrollablePage {
                             rootWindow.openBackupExcludesPage(backupId);
                         } else if (currentData.errorAction === "check_restic_source") {
                             rootWindow.openSettingsWindow();
+                        } else if (currentData.errorAction === "unlock_repository") {
+                            rootWindow.openDestinationDetailById(currentData.destinationId);
                         } else {
                             appBackend.startBackup(backupId);
                         }
@@ -306,7 +310,7 @@ ActionScrollablePage {
                 Kirigami.Action {
                     objectName: "excludeOtherRepoAction"
                     text: Texts.label("exclude")
-                    enabled: appBackend.blocking_kind !== "daemon_unreachable"
+                    enabled: appBackend.daemon_usable
                     onTriggered: {
                         if (page.otherRepoWarnings.length === 0) return;
                         var rule = page.otherRepoWarnings[0].normalized_rule;

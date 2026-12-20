@@ -367,6 +367,13 @@ void run_m7_701_tray_toggle_scene(
     const QString& out_path,
     const QString& lang);
 
+void run_m7_701_issue_732_scene(
+    QQuickWindow* w,
+    QObject* backend,
+    const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path,
+    const QString& lang);
+
 void run_m8_s552_mount_scene(
     QQuickWindow* w,
     QObject* backend,

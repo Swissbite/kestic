@@ -297,6 +297,7 @@ Kirigami.ScrollablePage {
             text: i18n("Compare…")
             visible: page.isActiveColumn
             enabled: !page.compareMode && !page.deleteMode && !restoreSnapshotsListView.stale
+                && appBackend.daemon_usable
                 && restoreSnapshotsListView.count >= 2
             onTriggered: page.startCompare()
         },
@@ -307,6 +308,7 @@ Kirigami.ScrollablePage {
             visible: page.isActiveColumn && page.group === ""
             enabled: page.group === "" && !page.compareMode && !page.deleteMode
                 && !restoreSnapshotsListView.stale
+                && appBackend.daemon_usable
                 && restoreSnapshotsListView.count >= 1
                 && page.backupModelRevision >= 0
                 && page.backupData !== null
@@ -329,6 +331,7 @@ Kirigami.ScrollablePage {
             displayHint: Kirigami.DisplayHint.AlwaysHide
             visible: page.isActiveColumn
             enabled: !appBackend.mount_busy && page.mountDestinationId !== ""
+                && !restoreSnapshotsListView.stale && appBackend.daemon_usable
             onTriggered: {
                 if (page.mountDestinationId !== "") {
                     appBackend.mountDestination(page.mountDestinationId, "");
@@ -386,7 +389,7 @@ Kirigami.ScrollablePage {
             Controls.ToolTip.visible: text.length === 0 && (hovered || activeFocus)
             autoAccept: false
             onAccepted: {
-                if (text.trim() !== "") {
+                if (appBackend.daemon_usable && text.trim() !== "") {
                     page.endCompare();
                     page.endDeleteMode();
                     page.searchRequested(page.backupId, text);
@@ -441,7 +444,7 @@ Kirigami.ScrollablePage {
                     objectName: "deleteSelectedSnapshotsButton"
                     icon.name: "edit-delete-symbolic"
                     text: i18n("Delete…")
-                    enabled: page.deleteIds.length >= 1
+                    enabled: page.deleteIds.length >= 1 && !restoreSnapshotsListView.stale && appBackend.daemon_usable
                     onClicked: {
                         var destId = page.deleteDestinationId;
                         var ids = page.deleteIds.slice();
@@ -542,7 +545,7 @@ Kirigami.ScrollablePage {
             Layout.preferredHeight: contentHeight
             readonly property bool stale: page.group === "" && appBackend.restore_snapshots_stale
             visible: !page.loading && count > 0
-            enabled: !stale
+            enabled: !stale && appBackend.daemon_usable
             opacity: stale ? 0.55 : 1.0
             interactive: false
             keyNavigationEnabled: true
@@ -765,6 +768,7 @@ Kirigami.ScrollablePage {
             objectName: "browseSnapshotMenuItem"
             icon.name: "document-open-folder-symbolic"
             text: i18n("Browse")
+            enabled: !restoreSnapshotsListView.stale && page.appBackend.daemon_usable
             onTriggered: {
                 page.endCompare();
                 page.endDeleteMode();
@@ -775,7 +779,7 @@ Kirigami.ScrollablePage {
             objectName: "compareWithPreviousMenuItem"
             icon.name: "vcs-diff-symbolic"
             text: i18n("Compare with Previous")
-            enabled: snapshotMenu.previousSnapshotId !== ""
+            enabled: snapshotMenu.previousSnapshotId !== "" && !restoreSnapshotsListView.stale && page.appBackend.daemon_usable
             onTriggered: {
                 page.endCompare();
                 page.endDeleteMode();
@@ -787,6 +791,7 @@ Kirigami.ScrollablePage {
             objectName: "restoreSnapshotMenuItem"
             icon.name: "document-revert-symbolic"
             text: Texts.label("restore_ellipsis")
+            enabled: !restoreSnapshotsListView.stale && page.appBackend.daemon_usable
             onTriggered: page.restoreRequested(snapshotMenu.destinationId, snapshotMenu.snapshotId)
         }
         Controls.MenuItem {
@@ -796,6 +801,7 @@ Kirigami.ScrollablePage {
                 ? Texts.label("open_in_folder")
                 : Texts.label("mount_as_folder")
             enabled: !page.appBackend.mount_busy && snapshotMenu.destinationId !== ""
+                && !restoreSnapshotsListView.stale && page.appBackend.daemon_usable
             onTriggered: page.appBackend.mountDestination(
                 snapshotMenu.destinationId, snapshotMenu.snapshotId)
         }
@@ -812,7 +818,8 @@ Kirigami.ScrollablePage {
             objectName: "deleteSnapshotMenuItem"
             icon.name: "edit-delete-symbolic"
             text: i18n("Delete Snapshot…")
-            enabled: page.group === "" && page.destinationCanDelete(snapshotMenu.destinationId)
+            enabled: page.group === "" && !restoreSnapshotsListView.stale && page.appBackend.daemon_usable
+                && page.destinationCanDelete(snapshotMenu.destinationId)
             onTriggered: {
                 page.ensureActiveColumn(true);
                 page.openDeleteDialog(snapshotMenu.destinationId, [snapshotMenu.snapshotId]);

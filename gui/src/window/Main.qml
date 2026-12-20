@@ -98,6 +98,28 @@ Kirigami.ApplicationWindow {
     }
 
     property alias pendingRestoreFocusItem: focusManager.pendingRestoreFocusItem
+    property int lastNonMinimizedVisibility: Window.Windowed
+    onVisibilityChanged: function(vis) {
+        if (vis === Window.Windowed || vis === Window.Maximized || vis === Window.FullScreen) {
+            lastNonMinimizedVisibility = vis;
+        }
+    }
+
+    function showAndActivateWindow() {
+        if (root.visibility === Window.Minimized) {
+            root.visibility = root.lastNonMinimizedVisibility === Window.Maximized
+                ? Window.Maximized
+                : (root.lastNonMinimizedVisibility === Window.FullScreen
+                    ? Window.FullScreen
+                    : Window.AutomaticVisibility);
+        } else {
+            root.show();
+        }
+        if (Qt.platform.pluginName !== "offscreen") {
+            root.raise();
+        }
+        root.requestActivate();
+    }
     property alias nextTriggerItem: focusManager.nextTriggerItem
     property alias breadcrumbRevision: focusManager.breadcrumbRevision
 
@@ -400,31 +422,12 @@ Kirigami.ApplicationWindow {
         onAnnouncementRequested: function(message, assertive) {
             root.pageStack.Accessible.announce(message, assertive ? Accessible.Assertive : Accessible.Polite);
         }
-        onShowWindowRequested: {
-            root.show();
-            if (Qt.platform.pluginName !== "offscreen") {
-                root.raise();
-            }
-            root.requestActivate();
-        }
-        property int lastNonMinimizedVisibility: Window.Windowed
+        onShowWindowRequested: root.showAndActivateWindow()
         onToggleWindowRequested: {
             if (root.visible && root.visibility !== Window.Minimized) {
-                if (root.visibility !== Window.Hidden) {
-                    lastNonMinimizedVisibility = root.visibility;
-                }
                 root.hide();
             } else {
-                if (root.visibility === Window.Minimized) {
-                    root.visibility = lastNonMinimizedVisibility === Window.Maximized
-                        ? Window.Maximized : Window.AutomaticVisibility;
-                } else {
-                    root.show();
-                }
-                if (Qt.platform.pluginName !== "offscreen") {
-                    root.raise();
-                }
-                root.requestActivate();
+                root.showAndActivateWindow();
             }
         }
         onAboutRequested: root.openAboutPage()
@@ -432,11 +435,7 @@ Kirigami.ApplicationWindow {
         onRunDetailRequested: function(runId, fix) { root.openRunDetailFromNotification(runId, fix); }
         onBackupDetailRequested: function(backupId) { root.openBackupDetailById(backupId); }
         onQuitConfirmationRequested: function() {
-            root.show();
-            if (Qt.platform.pluginName !== "offscreen") {
-                root.raise();
-            }
-            root.requestActivate();
+            root.showAndActivateWindow();
             dialogs.quitConfirmDialog.open();
         }
         onConditionOverrideRequested: function(backupId, backupName, message) {

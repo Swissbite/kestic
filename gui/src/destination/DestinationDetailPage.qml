@@ -152,7 +152,7 @@ ActionScrollablePage {
             objectName: "destCheckConnectionAction"
             icon.name: "view-refresh-symbolic"
             text: Texts.label("check_connection")
-            enabled: currentData !== null && appBackend.blocking_kind !== "daemon_unreachable"
+            enabled: currentData !== null && appBackend.daemon_usable
             onTriggered: appBackend.checkAvailability(true)
         },
         Kirigami.Action {
@@ -160,7 +160,7 @@ ActionScrollablePage {
             icon.name: "document-edit-symbolic"
             text: i18n("Edit Connection…")
             displayHint: Kirigami.DisplayHint.AlwaysHide
-            enabled: currentData !== null && !page.unlocking && appBackend.blocking_kind !== "daemon_unreachable"
+            enabled: currentData !== null && !page.unlocking && appBackend.daemon_usable
             onTriggered: if (currentData) rootWindow.openDestinationEditPage(destinationId)
         },
         Kirigami.Action {
@@ -201,7 +201,7 @@ ActionScrollablePage {
             icon.name: "list-remove-symbolic"
             text: i18n("Remove Destination…")
             displayHint: Kirigami.DisplayHint.AlwaysHide
-            enabled: currentData !== null && !page.unlocking && currentData.backupCount === 0 && appBackend.blocking_kind !== "daemon_unreachable"
+            enabled: currentData !== null && !page.unlocking && currentData.backupCount === 0 && appBackend.daemon_usable
             tooltip: currentData && currentData.backupCount > 0
                 ? page.removeBlockedText
                 : i18n("Remove destination from Kestic")
@@ -230,7 +230,7 @@ ActionScrollablePage {
             actions: [
                 Kirigami.Action {
                     text: appBackend.recoveryActionLabel("update_stored_password")
-                    enabled: !page.unlocking
+                    enabled: !page.unlocking && appBackend.daemon_usable
                     onTriggered: rootWindow.openUpdatePasswordDialog(destinationId, currentData.name)
                 },
                 Kirigami.Action {
@@ -311,7 +311,7 @@ ActionScrollablePage {
                     objectName: "runDestinationMaintenanceAction"
                     icon.name: "view-refresh-symbolic"
                     text: i18n("Run Maintenance Now")
-                    enabled: currentData !== null && !currentData.readOnly && !page.unlocking
+                    enabled: currentData !== null && !currentData.readOnly && !page.unlocking && appBackend.daemon_usable
                     onTriggered: appBackend.runDestinationMaintenance(destinationId)
                 },
                 Kirigami.Action {
@@ -449,7 +449,7 @@ ActionScrollablePage {
             effect: i18n("Edit maintenance schedule")
             iconSource: "tools-wizard-symbolic"
             labelText: i18n("Edit maintenance schedule")
-            enabled: currentData !== null && !currentData.readOnly
+            enabled: currentData !== null && !currentData.readOnly && appBackend.daemon_usable
             onClicked: {
                 rootWindow.nextTriggerItem = editMaintenanceRow;
                 rootWindow.openDestinationMaintenancePage(destinationId);
@@ -462,7 +462,7 @@ ActionScrollablePage {
             effect: i18n("Remove foreign or orphaned snapshots")
             iconSource: "edit-clear-history-symbolic"
             labelText: foreignCleanupDialog.title
-            enabled: currentData !== null && !currentData.readOnly && !currentData.busy
+            enabled: currentData !== null && !currentData.readOnly && !currentData.busy && appBackend.daemon_usable
             onClicked: foreignCleanupDialog.openForDestination()
         }
 
