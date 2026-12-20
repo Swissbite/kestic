@@ -151,6 +151,9 @@ int active_log_autofollow_checks(
     }, 5000), "runDetailPage did not load active run");
 
     QQuickItem* rd = child_item(w, "runDetailPage");
+    QQuickItem* row_summary = lookup(w, "runRowSummary");
+    CHECK(70062, row_summary != nullptr && row_summary->property("text").toString() == QLatin1String("Running"),
+          "Issue #732: active History row must show 'Running' without duplicate status text");
     QObject* tab_bar = lookup<QObject>(w, "runDetailTabBar");
     QObject* timer = lookup<QObject>(w, "activeLogRefreshTimer");
     CHECK3(70035, rd != nullptr, tab_bar != nullptr, timer != nullptr,
@@ -255,6 +258,25 @@ int active_log_autofollow_checks(
     CHECK(70056, wait_until([&] {
         return !rd->property("isRunActive").toBool() && !timer->property("running").toBool();
     }, 3000), "AC-M7-700-2(a): timer must stop when run finishes");
+
+    // Issue #732 (#700): completed run logs must not jump to bottom when filtering or switching tabs.
+    QQuickItem* log_search = lookup(w, "runLogSearchField");
+    CHECK(70057, log_search != nullptr, "runLogSearchField missing");
+    log_search->setProperty("text", QStringLiteral("file-"));
+    CHECK(70058, wait_until([&] {
+        return !rd->property("_updatingLogs").toBool() && list->property("count").toInt() >= 40;
+    }, 3000), "Issue #732: filtered completed run logs did not settle");
+    QCoreApplication::processEvents();
+    CHECK2(70059, list->property("atYBeginning").toBool(), !list->property("atYEnd").toBool(),
+           "Issue #732: completed run log jumped to bottom after filtering");
+
+    tab_bar->setProperty("currentIndex", 0);
+    QCoreApplication::processEvents();
+    tab_bar->setProperty("currentIndex", 1);
+    CHECK(70060, wait_until([&] { return !rd->property("_updatingLogs").toBool(); }, 1000),
+          "Issue #732: completed run Log tab did not settle");
+    CHECK2(70061, list->property("atYBeginning").toBool(), !list->property("atYEnd").toBool(),
+           "Issue #732: completed run log jumped to bottom on Log tab reopen");
 
     return 0;
 }

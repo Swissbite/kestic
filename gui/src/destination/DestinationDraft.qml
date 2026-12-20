@@ -39,6 +39,7 @@ DestinationDraftState {
     property int envRevision: 0
     property var storedSecretNames: []
     property bool _syncingStoredNames: false
+    property bool _loadingPrefill: false
 
     Component.onCompleted: draft.recompute(envModel.count)
 
@@ -205,9 +206,15 @@ DestinationDraftState {
     }
 
     function loadPrefill(data) {
-        draft.loadPrefillJson(JSON.stringify(data || {}));
-        syncStoredNamesFromRust();
-        syncEnvModelFromRust();
+        _loadingPrefill = true;
+        try {
+            draft.loadPrefillJson(JSON.stringify(data || {}));
+            syncStoredNamesFromRust();
+            syncEnvModelFromRust();
+            draft.recompute(envModel.count);
+        } finally {
+            _loadingPrefill = false;
+        }
     }
 
     property int pendingTrust: 0
@@ -251,6 +258,7 @@ DestinationDraftState {
     }
 
     function onDestinationLocationChanged() {
+        if (_loadingPrefill) return;
         if (destinationId === "" && !appBackend.expert_mode && !forcedConnectMode) {
             setupMode = "init";
             repoPassword = "";

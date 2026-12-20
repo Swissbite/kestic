@@ -213,7 +213,7 @@ EditorPage {
             objectName: "previewExcludesAction"
             icon.name: "document-preview-symbolic"
             text: Texts.label("preview_ellipsis")
-            enabled: appBackend.blocking_kind !== "daemon_unreachable"
+            enabled: appBackend.daemon_usable
             onTriggered: rootWindow.openBackupDryRunPreviewPage(backupId, page.currentExcludesJson())
         },
         Kirigami.Action {
@@ -221,7 +221,7 @@ EditorPage {
             objectName: "saveExcludesAction"
             icon.name: "document-save-symbolic"
             text: Texts.label("save")
-            enabled: page.dirty && !page.saving && appBackend.blocking_kind !== "daemon_unreachable"
+            enabled: page.dirty && !page.saving && appBackend.daemon_usable
             onTriggered: page.saveForGuard()
         },
         Kirigami.Action {

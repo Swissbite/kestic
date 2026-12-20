@@ -294,3 +294,48 @@ fn stale_get_state_does_not_override_unreachable_epoch() {
         Some("newer")
     );
 }
+
+/// Issue #732 (#701): `last_state_at` is updated only when `state.blocking.is_none()` so live
+/// `secret_store_locked` / `restic_unavailable` states do not stamp or overwrite the last
+/// unblocked snapshot timestamp.
+#[test]
+fn issue_732_last_state_at_updates_only_when_unblocked() {
+    use kestic_daemon::dbus_api::BlockingStateDto;
+    use kestic_i18n::codes::BlockingKind;
+
+    let mut state_cache = crate::state_cache::SharedGuiState::new_for_test();
+    let epoch = state_cache.reachability_epoch;
+
+    // (a) Initial blocked state must not populate last_state_at.
+    let mut locked = minimal_daemon_state("locked");
+    locked.blocking = Some(BlockingStateDto {
+        kind: BlockingKind::SecretStoreLocked,
+    });
+    assert!(apply_fetched_state_to(&mut state_cache, locked, epoch, 1).is_some());
+    assert!(
+        state_cache.last_state_at.is_none(),
+        "(a) blocked state must not set last_state_at"
+    );
+
+    // (b) Unblocked state populates last_state_at.
+    let ok = minimal_daemon_state("ok");
+    assert!(apply_fetched_state_to(&mut state_cache, ok, epoch, 2).is_some());
+    assert!(
+        state_cache.last_state_at.is_some(),
+        "(b) unblocked state must populate last_state_at"
+    );
+
+    // (c) Subsequent blocked state must preserve the earlier unblocked timestamp.
+    let prior_ts = datetime!(2026-11-20 08:00:00 UTC);
+    state_cache.last_state_at = Some(prior_ts);
+    let mut restic_missing = minimal_daemon_state("restic-missing");
+    restic_missing.blocking = Some(BlockingStateDto {
+        kind: BlockingKind::ResticUnavailable,
+    });
+    assert!(apply_fetched_state_to(&mut state_cache, restic_missing, epoch, 3).is_some());
+    assert_eq!(
+        state_cache.last_state_at,
+        Some(prior_ts),
+        "(c) subsequent blocked state must preserve prior unblocked last_state_at"
+    );
+}

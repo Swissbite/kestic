@@ -84,6 +84,7 @@ ColumnLayout {
                     text: i18n("Unmount")
                     enabled: !mountBannerRoot.appBackend.mount_busy
                         && modelData.destination_id !== ""
+                        && mountBannerRoot.appBackend.daemon_usable
                     onTriggered: mountBannerRoot.appBackend.unmountDestination(
                         modelData.destination_id
                     )

@@ -17,11 +17,19 @@ use kestic_i18n::messages::{
 
 /// Headline for the status card (priority order of the overall status, `kestic_i18n::messages::overall_headline`).
 pub(crate) fn overall_headline(state: &DaemonStateDto) -> String {
-    let o = &state.overall;
-    let active = o.active_run_info();
+    let counts = state.overall.counts(state.backups.len());
+    let active = state.overall.active_run_info();
+    overall_headline_for(state, &counts, active.as_ref())
+}
+
+pub(crate) fn overall_headline_for(
+    state: &DaemonStateDto,
+    counts: &kestic_i18n::messages::OverallCounts,
+    active: Option<&kestic_i18n::messages::ActiveRunInfo<'_>>,
+) -> String {
     let message = headline_message(
-        &o.counts(state.backups.len()),
-        active.as_ref(),
+        counts,
+        active,
         blocking_message(state.blocking.as_ref(), &state.restic_status),
     );
     if message == all_backed_up_message()

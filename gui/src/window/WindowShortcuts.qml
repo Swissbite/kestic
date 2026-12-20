@@ -139,7 +139,7 @@ Item {
     Shortcut {
         objectName: "renameShortcut"
         sequence: "F2"
-        enabled: !keys.rootWindow.inWizardLayer && keys.appBackend.blocking_kind !== "daemon_unreachable"
+        enabled: !keys.rootWindow.inWizardLayer && keys.appBackend.daemon_usable
         onActivated: {
             var target = keys.renameTarget();
             if (target) keys.rootWindow.openRenameBackupDialog(target.backupId, target.name);

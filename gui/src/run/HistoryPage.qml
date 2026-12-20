@@ -259,7 +259,9 @@ Kirigami.ScrollablePage {
                         objectName: "runRowSummary"
                         text: runRow.summaryText !== ""
                             ? Texts.labelArgs("two_parts", [runRow.statusText, runRow.summaryText])
-                            : Texts.labelArgs("two_parts", [runRow.statusText, runRow.durationText])
+                            : (runRow.durationText !== "" && runRow.durationText !== runRow.statusText
+                                ? Texts.labelArgs("two_parts", [runRow.statusText, runRow.durationText])
+                                : runRow.statusText)
                         textFormat: Text.PlainText
                         opacity: runRow.shownSelected ? 1.0 : 0.8
                         color: runRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
