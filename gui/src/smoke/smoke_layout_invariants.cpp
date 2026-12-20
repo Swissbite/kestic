@@ -27,7 +27,7 @@ namespace {
 constexpr double kMinVisibleOpacity = 0.01;
 constexpr int kFlickVerticalOnly = 2;
 constexpr int kScrollBarAlwaysOff = 1;
-constexpr int kGridFlowTopToBottom = 1;
+constexpr int kGridFlowTopToBottom = 2;
 
 QString item_identifier(const QQuickItem* item, const QQuickItem* root) {
     if (!item) {
@@ -178,6 +178,24 @@ bool horizontal_scrollbar_disabled(QQuickItem* container, QQuickItem* inner_flic
     return check_children(container) || check_children(inner_flick);
 }
 
+bool flickable_scrolls_horizontally(QQuickItem* flick) {
+    if (!flick || !flick->inherits("QQuickFlickable")) {
+        return false;
+    }
+    if (flick->inherits("QQuickListView")) {
+        if (flick->property("orientation").toInt() != static_cast<int>(Qt::Horizontal)) {
+            return false;
+        }
+    } else if (flick->inherits("QQuickGridView")) {
+        if (flick->property("flow").toInt() != kGridFlowTopToBottom) {
+            return false;
+        }
+    }
+    const int dir = flick->property("flickableDirection").toInt();
+    const double cw = flick->property("contentWidth").toDouble();
+    return dir != kFlickVerticalOnly && cw > flick->width() + 1.0;
+}
+
 bool is_horizontally_scrollable_container(QQuickItem* item, QQuickItem* current_viewport) {
     if (!item || item == current_viewport) {
         return false;
@@ -190,9 +208,7 @@ bool is_horizontally_scrollable_container(QQuickItem* item, QQuickItem* current_
         if (horizontal_scrollbar_disabled(item, content)) {
             return false;
         }
-        const int dir = content->property("flickableDirection").toInt();
-        const double cw = content->property("contentWidth").toDouble();
-        return dir != kFlickVerticalOnly && cw > content->width() + 1.0;
+        return flickable_scrolls_horizontally(content);
     }
     if (item->inherits("QQuickFlickable")) {
         QQuickItem* scroll_parent = (item->parentItem() && item->parentItem()->inherits("QQuickScrollView"))
@@ -201,18 +217,7 @@ bool is_horizontally_scrollable_container(QQuickItem* item, QQuickItem* current_
         if (horizontal_scrollbar_disabled(item, scroll_parent)) {
             return false;
         }
-        if (item->inherits("QQuickListView")) {
-            if (item->property("orientation").toInt() != static_cast<int>(Qt::Horizontal)) {
-                return false;
-            }
-        } else if (item->inherits("QQuickGridView")) {
-            if (item->property("flow").toInt() != kGridFlowTopToBottom) {
-                return false;
-            }
-        }
-        const int dir = item->property("flickableDirection").toInt();
-        const double cw = item->property("contentWidth").toDouble();
-        return dir != kFlickVerticalOnly && cw > item->width() + 1.0;
+        return flickable_scrolls_horizontally(item);
     }
     return false;
 }
@@ -823,13 +828,26 @@ QString layout_invariants_self_check(QQuickWindow* window) {
                 }
                 ListView {
                     objectName: "probeHorizListView"
-                    x: 8; y: 190; width: 120; height: 32
+                    x: 8; y: 190; width: 120; height: 22
                     orientation: ListView.Horizontal
                     clip: true
                     model: 4
                     delegate: Controls.Label {
-                        width: 80; height: 28
+                        width: 80; height: 20
                         text: "Item"
+                        textFormat: Text.PlainText
+                    }
+                }
+                GridView {
+                    objectName: "probeHorizGridView"
+                    x: 140; y: 190; width: 120; height: 40
+                    flow: GridView.FlowTopToBottom
+                    cellWidth: 80; cellHeight: 20
+                    clip: true
+                    model: 6
+                    delegate: Controls.Label {
+                        width: 80; height: 20
+                        text: "Cell"
                         textFormat: Text.PlainText
                     }
                 }
@@ -1073,7 +1091,10 @@ QString layout_invariants_self_check(QQuickWindow* window) {
     // 5. A visible ToolTip must not be treated as an open modal dialog.
     if (QObject* tip = child_object(probe, "probeTooltip")) {
         QMetaObject::invokeMethod(tip, "open");
-        (void)wait_until([&] { return tip->property("visible").toBool(); }, 1000);
+        if (!wait_until([&] { return tip->property("visible").toBool(); }, 1000)) {
+            cleanup();
+            return QStringLiteral("probeTooltip did not become visible");
+        }
         if (active_open_dialog_item(window) != nullptr) {
             cleanup();
             return QStringLiteral("ToolTip was misclassified as an active open dialog");
