@@ -61,11 +61,11 @@ int adopt_page_checks(QQuickWindow* w, const QString& lang, const QString& out_p
                                       : QStringLiteral("Taking it over means: the other computer should no longer run this backup");
     CHECK(16406, recent_warning->property("text").toString().contains(warning_phrase),
         qPrintable(QStringLiteral("AC-M6-05-3 (b) the warning: %1").arg(recent_warning->property("text").toString())));
-    CHECK(16473, recent_warning->property("plainText").toString().contains(warning_phrase)
+    CHECK(73309, recent_warning->property("plainText").toString().contains(warning_phrase)
         && recent_warning->property("text").toString().startsWith(QStringLiteral("<span>")),
         "V-06: adoptWarning must use LiteralMessage");
     QQuickItem* adopt_err = lookup(w, "adoptErrorMessage");
-    CHECK(16474, adopt_err && adopt_err->property("plainText").isValid()
+    CHECK(73310, adopt_err && adopt_err->property("plainText").isValid()
         && adopt_err->property("text").toString().startsWith(QStringLiteral("<span>")),
         "V-06: adoptErrorMessage must use LiteralMessage");
 
@@ -354,7 +354,7 @@ int adopt_empty_waiting_checks(QQuickWindow* w, const QString& /*lang*/, const Q
             && m3::count_visible(w, "adoptEmptyMessage") == 1;
     }, 10000), "AdoptBackupsPage: failed AdoptBackups clears busy indicator, shows error and reloads empty state");
     QQuickItem* run_err = lookup(w, "adoptRunErrorMessage");
-    CHECK(16475, run_err && !run_err->property("plainText").toString().isEmpty()
+    CHECK(73311, run_err && !run_err->property("plainText").toString().isEmpty()
         && run_err->property("text").toString().startsWith(QStringLiteral("<span>")),
         "V-06: adoptRunErrorMessage must use LiteralMessage");
 

@@ -265,12 +265,29 @@ EditorPage {
             Repeater {
                 model: page.knownNetworks
                 delegate: Controls.CheckBox {
+                    id: netCheck
                     required property string modelData
                     objectName: "knownNetworkCheck_" + modelData
                     text: modelData
+                    Kirigami.MnemonicData.enabled: false
                     checked: page.allowedNetworks.indexOf(modelData) >= 0
                     Accessible.name: i18n("Allow network %1", modelData)
                     onToggled: page.toggleAllowedNetwork(modelData, checked)
+
+                    contentItem: Controls.Label {
+                        objectName: "knownNetworkLabel_" + netCheck.modelData
+                        leftPadding: netCheck.indicator.width + netCheck.spacing
+                        verticalAlignment: Text.AlignVCenter
+                        text: netCheck.modelData
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                        wrapMode: Text.Wrap
+                        opacity: netCheck.enabled ? 1 : 0.6
+                    }
+
+                    FocusRing {
+                        target: netCheck
+                    }
                 }
             }
 

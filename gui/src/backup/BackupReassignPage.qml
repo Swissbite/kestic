@@ -121,8 +121,21 @@ ActionScrollablePage {
         Controls.ItemDelegate {
             Layout.fillWidth: true
             enabled: false
-            icon.name: "network-server-symbolic"
-            text: backupData ? backupData.destinationName : ""
+            contentItem: RowLayout {
+                spacing: Kirigami.Units.mediumSpacing
+                Kirigami.Icon {
+                    source: "network-server-symbolic"
+                    Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
+                    Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
+                }
+                Controls.Label {
+                    objectName: "reassignCurrentDestLabel"
+                    text: page.backupData ? page.backupData.destinationName : ""
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    Layout.fillWidth: true
+                }
+            }
         }
 
         Kirigami.Heading {
