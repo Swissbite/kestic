@@ -119,12 +119,15 @@ ActionScrollablePage {
         }
 
         Controls.ItemDelegate {
+            id: currentDestRow
             Layout.fillWidth: true
             enabled: false
+            readonly property bool shownSelected: highlighted || down
             contentItem: RowLayout {
                 spacing: Kirigami.Units.mediumSpacing
                 Kirigami.Icon {
                     source: "network-server-symbolic"
+                    selected: currentDestRow.shownSelected
                     Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
                     Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
                 }
@@ -132,6 +135,7 @@ ActionScrollablePage {
                     objectName: "reassignCurrentDestLabel"
                     text: page.backupData ? page.backupData.destinationName : ""
                     textFormat: Text.PlainText
+                    color: currentDestRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                     wrapMode: Text.Wrap
                     Layout.fillWidth: true
                 }
