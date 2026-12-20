@@ -603,6 +603,24 @@ mod tests {
         assert_eq!(live.status_icon, "state-sync", "(a) live spinner icon");
         assert!(!live.active_run_id.is_empty(), "(a) active_run_id set");
         assert!(live.active_percent > 0.0, "(a) active_percent set");
+        assert!(
+            !live.active_progress_text.is_empty(),
+            "(a) active_progress_text set"
+        );
+        let scanning_progress = ActiveRunProgressDto {
+            phase: RunProgressPhase::Scanning,
+            ..progress.clone()
+        };
+        let live_scanning = build_backup_row(&dto, Some(&scanning_progress), None, now, 7, true);
+        assert!(
+            live_scanning.active_scanning,
+            "(a) reachable scanning row sets active_scanning"
+        );
+        let stale_scanning = build_backup_row(&dto, Some(&scanning_progress), None, now, 7, false);
+        assert!(
+            !stale_scanning.active_scanning,
+            "(b) unreachable scanning row clears active_scanning"
+        );
 
         // (b) Unreachable: frozen running indicators are cleared while static cached state stays.
         let stale = build_backup_row(&dto, Some(&progress), None, now, 7, false);

@@ -10,9 +10,11 @@
 #include <QAbstractItemModel>
 #include <QCoreApplication>
 #include <QFile>
+#include <QMetaMethod>
 #include <QMetaObject>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QSignalSpy>
 #include <QTest>
 #include <QVariant>
 
@@ -426,10 +428,18 @@ int issue_732_checks(QQuickWindow* w, QObject* backend, const QString& out_path)
           "resticSourceDialog did not open");
     CHECK(70192, !apply_act->property("enabled").toBool(),
           "Issue #732: applyResticSourceAction must be disabled while daemon is unreachable");
+    CHECK(70197, backend->property("last_action_error").toString().isEmpty(),
+          "precondition: last_action_error must be empty before customResticPathField Enter");
+    const int sig_idx = backend->metaObject()->indexOfSignal("daemonCallDone(int,bool,QString)");
+    CHECK(70198, sig_idx >= 0, "daemonCallDone signal missing on appBackend");
+    QSignalSpy daemon_calls(backend, backend->metaObject()->method(sig_idx));
+    CHECK(70199, daemon_calls.isValid(), "QSignalSpy on daemonCallDone must be valid");
     QMetaObject::invokeMethod(custom_field, "accepted");
     QTest::qWait(200);
-    CHECK(70193, source_dlg->property("opened").toBool(),
-          "Issue #732: pressing Enter in customResticPathField must not submit while unreachable");
+    CHECK3(70193, source_dlg->property("opened").toBool(),
+           daemon_calls.isEmpty(),
+           backend->property("last_action_error").toString().isEmpty(),
+           "Issue #732: pressing Enter in customResticPathField must not dispatch a daemon call while unreachable");
     QMetaObject::invokeMethod(source_dlg, "close");
     CHECK(70195, wait_until([&] { return !source_dlg->property("visible").toBool(); }, 2000),
           "resticSourceDialog did not close");
