@@ -9,10 +9,11 @@ use super::qobject;
 use crate::backup::summary_texts::{format_pause_line, format_relative_time};
 use crate::daemon_client::initialize_and_sync;
 use crate::daemon_events::{attach_gui_thread, request_refresh, start_daemon_in_background};
-use crate::i18n::{daemon_unavailable_text, i18n};
+use crate::i18n::{daemon_unavailable_text, i18n, tr};
 use crate::overview::announcements::{Announcement, RunAnnouncer};
 use crate::overview::overall_text::{
-    back_up_all_hint, localized_blocking_message, overall_headline, overall_subtitle,
+    back_up_all_hint, localized_blocking_message, overall_headline, overall_headline_for,
+    overall_subtitle,
 };
 use crate::settings::restic_install_view::onboarding_restic_version_message;
 use crate::settings::restic_section_view::{PendingSwitch, restic_section_view};
@@ -31,6 +32,7 @@ use kestic_core::manual_hint::DEFAULT_MANUAL_ONLY_HINT_DAYS;
 use kestic_core::model::ResticProvider;
 use kestic_core::sync::LockUnpoisoned;
 use kestic_i18n::codes::BlockedReason;
+use kestic_i18n::messages::overall_subtitle as overall_subtitle_message;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -562,11 +564,11 @@ impl qobject::KesticApp {
         }
         self.as_mut().sync_blocking_flags();
 
-        let (o_icon, o_color) = format_overall_visual(state.overall.kind);
+        let (o_headline, o_subtitle, o_icon, o_color) = overall_display_state(&state, reachable);
         self.as_mut()
-            .set_overall_headline(QString::from(&overall_headline(&state)));
+            .set_overall_headline(QString::from(&o_headline));
         self.as_mut()
-            .set_overall_subtitle(QString::from(&overall_subtitle(&state)));
+            .set_overall_subtitle(QString::from(&o_subtitle));
         self.as_mut().set_overall_icon(QString::from(o_icon));
         self.as_mut().set_overall_color_kind(QString::from(o_color));
         self.as_mut()
@@ -788,6 +790,57 @@ fn format_blocking_message(
         }
         None => base.to_string(),
     }
+}
+
+/// Computes overall headline, subtitle, icon, and colour for the Overview status header.
+/// When `!reachable`, frozen live running visuals (`state-sync`, active run progress) are cleared
+/// while static cached status (e.g. ok, error, warning, overdue) remains intact.
+fn overall_display_state(
+    state: &kestic_daemon::dbus_api::DaemonStateDto,
+    reachable: bool,
+) -> (String, String, &'static str, &'static str) {
+    use kestic_daemon::dbus_api::OverallStatusKind;
+
+    if reachable
+        || (state.overall.kind != OverallStatusKind::Running
+            && state.overall.active_run_progress.is_none())
+    {
+        let (icon, color) = format_overall_visual(state.overall.kind);
+        return (
+            overall_headline(state),
+            overall_subtitle(state),
+            icon,
+            color,
+        );
+    }
+
+    let mut counts = state.overall.counts(state.backups.len());
+    if counts.kind == OverallStatusKind::Running {
+        counts.kind = if counts.failed > 0 {
+            OverallStatusKind::Error
+        } else if counts.overdue > 0 {
+            OverallStatusKind::Overdue
+        } else if counts.warning > 0 {
+            OverallStatusKind::Warning
+        } else if counts.waiting > 0 {
+            OverallStatusKind::Pending
+        } else if counts.paused {
+            OverallStatusKind::Paused
+        } else if !state.backups.is_empty()
+            && state
+                .backups
+                .iter()
+                .all(|b| b.last_success_at_unix.is_some())
+        {
+            OverallStatusKind::Ok
+        } else {
+            OverallStatusKind::NeverRun
+        };
+    }
+    let (icon, color) = format_overall_visual(counts.kind);
+    let headline = overall_headline_for(state, &counts, None);
+    let subtitle = overall_subtitle_message(&counts, None).map_or_default(|m| tr(&m));
+    (headline, subtitle, icon, color)
 }
 
 /// Whether cached state should remain readable when applying daemon state.

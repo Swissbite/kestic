@@ -71,7 +71,7 @@ Kirigami.ApplicationWindow {
     // Applies the choice of the source dialog and closes it when the daemon accepted it or the
     // download of the restic managed by Kestic started.
     function applyResticSourceChoice() {
-        if (resticSourceAnswer.waiting) {
+        if (!appBackend.daemon_usable || resticSourceAnswer.waiting) {
             return;
         }
         if (settingsWindow.pendingProviderKind === "custom" && settingsWindow.pendingCustomPath.trim().length === 0) {
@@ -303,7 +303,7 @@ Kirigami.ApplicationWindow {
                 enabled: settingsWindow.pendingProviderKind === "custom"
                 text: settingsWindow.pendingCustomPath
                 onTextChanged: settingsWindow.pendingCustomPath = text
-                onAccepted: settingsWindow.applyResticSourceChoice()
+                onAccepted: if (appBackend.daemon_usable) settingsWindow.applyResticSourceChoice()
                 placeholderText: "/usr/local/bin/restic"
                 Accessible.name: i18n("Custom restic program path")
                 Layout.fillWidth: true

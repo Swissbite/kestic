@@ -243,13 +243,12 @@ int tray_toggle_checks(QQuickWindow* w, QObject* backend, const QString& out_pat
     CHECK(70161, wait_until([&] {
         return w->isVisible() && w->visibility() != QWindow::Minimized;
     }, 5000), "Issue #732 (#701): QuitConfirmationRequested did not restore minimized window");
-    if (QObject* dlg = child_object(w, "quitConfirmDialog")) {
-        CHECK(70169, wait_until([&] { return dlg->property("visible").toBool(); }, 2000),
-              "Issue #732 (#701): quitConfirmDialog did not open");
-        QMetaObject::invokeMethod(dlg, "close");
-        CHECK(70170, wait_until([&] { return !dlg->property("visible").toBool(); }, 2000),
-              "quitConfirmDialog did not finish closing");
-    }
+    QObject* dlg = child_object(w, "quitConfirmDialog");
+    CHECK(70169, dlg != nullptr && wait_until([&] { return dlg->property("visible").toBool(); }, 2000),
+          "Issue #732 (#701): quitConfirmDialog did not open");
+    QMetaObject::invokeMethod(dlg, "close");
+    CHECK(70170, wait_until([&] { return !dlg->property("visible").toBool(); }, 2000),
+          "quitConfirmDialog did not finish closing");
 
     // Issue #732 (#692): DestinationDraft.loadPrefill must preserve setupMode="connect" in
     // non-expert mode without forcedConnectMode, while subsequent user location edits reset it.
@@ -284,6 +283,160 @@ int tray_toggle_checks(QQuickWindow* w, QObject* backend, const QString& out_pat
     if (!out_path.isEmpty()) {
         CHECK_RC(shot(w, out_path, 70153));
     }
+    return 0;
+}
+
+int issue_732_checks(QQuickWindow* w, QObject* backend, const QString& out_path)
+{
+    const QString sftp_dest_id = qEnvironmentVariable("KESTIC_SMOKE_SFTP_DEST_ID");
+    const QString backup_id = qEnvironmentVariable("KESTIC_SMOKE_BACKUP_ID");
+    const QString active_run_id = qEnvironmentVariable("KESTIC_SMOKE_RUN_ID");
+    CHECK3(70171, !sftp_dest_id.isEmpty(), !backup_id.isEmpty(), !active_run_id.isEmpty(),
+           "KESTIC_SMOKE_SFTP_DEST_ID, KESTIC_SMOKE_BACKUP_ID, or KESTIC_SMOKE_RUN_ID missing");
+    CHECK(70172, wait_until([&] {
+        return backend != nullptr
+            && backend->property("daemon_reachable").toBool()
+            && backend->property("daemon_usable").toBool()
+            && child_item(w, "overviewPage") != nullptr;
+    }, 10000), "GUI did not reach ready state for issue #732 checks");
+
+    // 1. DestinationsPage: SFTP maps to "network-server", Local maps to "folder".
+    a11y::switch_tab(w, 2);
+    QQuickItem* dest_list = nullptr;
+    CHECK(70173, wait_until([&] {
+        finish_incubation(w);
+        dest_list = child_item(w, "destinationsListView");
+        if (!child_item(w, "destinationsListPage") || !dest_list) {
+            return false;
+        }
+        auto* content = dest_list->property("contentItem").value<QQuickItem*>();
+        if (!content) {
+            return false;
+        }
+        int found = 0;
+        const auto children = content->childItems();
+        for (QQuickItem* item : children) {
+            if (item && item->objectName() == QLatin1String("destinationListItem")) {
+                ++found;
+            }
+        }
+        return found == 2;
+    }, 5000), "destinationsListPage or 2 destinationListItem delegates did not appear");
+    bool saw_sftp = false;
+    bool saw_local = false;
+    auto* dest_content = dest_list->property("contentItem").value<QQuickItem*>();
+    const auto dest_rows = dest_content ? dest_content->childItems() : QList<QQuickItem*>();
+    for (QQuickItem* row : dest_rows) {
+        if (!row || row->objectName() != QLatin1String("destinationListItem")) {
+            continue;
+        }
+        const QString kind = row->property("kindName").toString();
+        QQuickItem* icon = child_item(row, "destinationRowIcon");
+        CHECK(70174, icon != nullptr, "destinationRowIcon missing in destinationListItem");
+        const QString src = icon->property("source").toString();
+        if (kind == QLatin1String("sftp")) {
+            CHECK_EQ(70175, src, QStringLiteral("network-server"),
+                     "Issue #732: SFTP destination must use network-server icon");
+            saw_sftp = true;
+        } else if (kind == QLatin1String("local")) {
+            CHECK_EQ(70176, src, QStringLiteral("folder"),
+                     "Issue #732: Local destination must use folder icon");
+            saw_local = true;
+        }
+    }
+    CHECK2(70177, saw_sftp, saw_local, "expected both sftp and local destination rows");
+    if (!out_path.isEmpty()) {
+        CHECK_RC(shot(w, out_path, 70194));
+    }
+
+    // 2. BackupDetailPage: errorAction === "unlock_repository" navigates to DestinationDetailPage.
+    QMetaObject::invokeMethod(w, "openBackupDetailById", Q_ARG(QVariant, backup_id));
+    CHECK(70178, wait_until([&] {
+        finish_incubation(w);
+        return child_item(w, "backupDetailPage") != nullptr
+            && child_object(w, "backupErrorRecoveryAction") != nullptr;
+    }, 5000), "backupDetailPage or backupErrorRecoveryAction did not appear");
+    QObject* recovery_act = child_object(w, "backupErrorRecoveryAction");
+    CHECK(70179, recovery_act != nullptr && recovery_act->property("visible").toBool()
+              && recovery_act->property("enabled").toBool(),
+          "Issue #732: backupErrorRecoveryAction must be visible and enabled while reachable");
+    QMetaObject::invokeMethod(recovery_act, "trigger");
+    CHECK(70180, wait_until([&] {
+        finish_incubation(w);
+        QQuickItem* dd = child_item(w, "destinationDetailPage");
+        return dd != nullptr && dd->property("destinationId").toString() == sftp_dest_id;
+    }, 5000), "Issue #732: unlock_repository action did not open destinationDetailPage");
+
+    // 3. Active RunDetailPage stops polling when daemon disconnects.
+    QMetaObject::invokeMethod(w, "openRunDetailById", Q_ARG(QVariant, active_run_id));
+    CHECK(70181, wait_until([&] {
+        finish_incubation(w);
+        QQuickItem* rd = child_item(w, "runDetailPage");
+        return rd != nullptr && !rd->property("detailLoading").toBool()
+            && backend->property("selected_run_id").toString() == active_run_id;
+    }, 5000), "runDetailPage did not load active run");
+    QQuickItem* rd = child_item(w, "runDetailPage");
+    QObject* tab_bar = lookup<QObject>(w, "runDetailTabBar");
+    QObject* timer = lookup<QObject>(w, "activeLogRefreshTimer");
+    CHECK3(70182, rd != nullptr, tab_bar != nullptr, timer != nullptr,
+           "runDetailPage controls missing");
+    tab_bar->setProperty("currentIndex", 1);
+    CHECK(70183, wait_until([&] {
+        return rd->property("isRunActive").toBool() && timer->property("running").toBool();
+    }, 3000), "active run timer did not start on Log tab");
+
+    CHECK(70184, wait_until([&] { return kestic_smoke_daemon_listening(); }, 5000),
+          "background signal listener not subscribed");
+    QMetaObject::invokeMethod(backend, "confirmQuit");
+    CHECK(70185, wait_until([&] {
+        return !backend->property("daemon_reachable").toBool()
+            && !backend->property("daemon_usable").toBool();
+    }, 10000), "daemon did not become unreachable after confirmQuit");
+    CHECK2(70186, !rd->property("isRunActive").toBool(), !timer->property("running").toBool(),
+           "Issue #732: RunDetailPage activeLogRefreshTimer must stop when daemon is unreachable");
+
+    // 4. BackupDetailPage error recovery action is disabled while unreachable.
+    QMetaObject::invokeMethod(w, "openBackupDetailById", Q_ARG(QVariant, backup_id));
+    CHECK(70187, wait_until([&] {
+        finish_incubation(w);
+        return child_item(w, "backupDetailPage") != nullptr
+            && child_object(w, "backupErrorRecoveryAction") != nullptr;
+    }, 5000), "backupDetailPage did not reopen while unreachable");
+    QObject* recovery_stale = child_object(w, "backupErrorRecoveryAction");
+    CHECK(70188, recovery_stale != nullptr && !recovery_stale->property("enabled").toBool(),
+          "Issue #732: backupErrorRecoveryAction must be disabled while daemon is unreachable");
+
+    // 5. SettingsDialog: applyResticSourceAction disabled and Enter in customResticPathField blocked.
+    finish_incubation(w);
+    QMetaObject::invokeMethod(w, "openSettingsWindow");
+    auto* settings_win = w->findChild<QQuickWindow*>(QStringLiteral("settingsWindow"));
+    CHECK(70189, settings_win != nullptr
+              && wait_until([&] { return settings_win->isVisible() && settings_win->height() > 0; }, 3000),
+          "settingsWindow did not open");
+    QTest::qWait(50);
+    QObject* source_dlg = child_object(settings_win, "resticSourceDialog");
+    QObject* apply_act = child_object(settings_win, "applyResticSourceAction");
+    QQuickItem* custom_field = child_item(settings_win, "customResticPathField");
+    CHECK3(70190, source_dlg != nullptr, apply_act != nullptr, custom_field != nullptr,
+           "resticSourceDialog controls missing");
+    settings_win->setProperty("pendingProviderKind", QStringLiteral("custom"));
+    settings_win->setProperty("pendingCustomPath", QStringLiteral("/usr/bin/restic"));
+    QMetaObject::invokeMethod(source_dlg, "open");
+    CHECK(70191, wait_until([&] { return source_dlg->property("opened").toBool(); }, 2000),
+          "resticSourceDialog did not open");
+    CHECK(70192, !apply_act->property("enabled").toBool(),
+          "Issue #732: applyResticSourceAction must be disabled while daemon is unreachable");
+    QMetaObject::invokeMethod(custom_field, "accepted");
+    QTest::qWait(200);
+    CHECK(70193, source_dlg->property("opened").toBool(),
+          "Issue #732: pressing Enter in customResticPathField must not submit while unreachable");
+    QMetaObject::invokeMethod(source_dlg, "close");
+    CHECK(70195, wait_until([&] { return !source_dlg->property("visible").toBool(); }, 2000),
+          "resticSourceDialog did not close");
+    settings_win->close();
+    CHECK(70196, wait_until([&] { return !settings_win->isVisible(); }, 2000),
+          "settingsWindow did not close");
+
     return 0;
 }
 
@@ -329,6 +482,21 @@ void run_m7_701_tray_toggle_scene(
     const int rc = tray_toggle_checks(w, backend, out_path);
     if (rc != 0) {
         smoke_fail("M7-701", rc, QStringLiteral("tray toggle check failed"));
+        return;
+    }
+    smoke_finish("M7-701", warnings.get());
+}
+
+void run_m7_701_issue_732_scene(
+    QQuickWindow* w,
+    QObject* backend,
+    const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path,
+    const QString& /*lang*/)
+{
+    const int rc = issue_732_checks(w, backend, out_path);
+    if (rc != 0) {
+        smoke_fail("M7-701", rc, QStringLiteral("issue 732 regression check failed"));
         return;
     }
     smoke_finish("M7-701", warnings.get());

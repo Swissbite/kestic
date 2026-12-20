@@ -97,6 +97,7 @@ fn build_destination_row(
     d: &DestinationSummaryDto,
     backups: &[BackupSummaryDto],
     now: OffsetDateTime,
+    daemon_reachable: bool,
 ) -> DestinationRow {
     let (kind_name, kind_label, username) = match &d.destination.kind {
         DestinationKind::Local { .. } => (
@@ -157,7 +158,7 @@ fn build_destination_row(
         last_prune_at_text,
         last_check_at_text,
         maintenance_status_text: maintenance_status_line(
-            d.maintenance_running,
+            daemon_reachable && d.maintenance_running,
             d.maintenance_pending_reason,
             d.maintenance_retry_at_unix,
             now,
@@ -174,7 +175,7 @@ fn build_destination_row(
             .daily_key_pending_removal
             .as_ref()
             .map_or_default(|p| kestic_core::snapshot::short_id(p.key_id.as_str()).to_owned()),
-        busy: d.busy,
+        busy: daemon_reachable && d.busy,
         repository_id: d.repository_id.clone().unwrap_or_default(),
         repository_format_version: d.repository_format_version.map_or(0, i32::from),
     }
@@ -187,10 +188,11 @@ impl DestinationsModelRust {
             return Vec::new();
         };
         let now = daemon_now(state);
+        let reachable = guard.daemon_reachable;
         state
             .destinations
             .iter()
-            .map(|d| build_destination_row(d, &state.backups, now))
+            .map(|d| build_destination_row(d, &state.backups, now, reachable))
             .collect()
     }
 }
@@ -226,5 +228,71 @@ impl qobject::DestinationsModel {
                 .iter()
                 .find(|row| row.destination_id == destination_id),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kestic_core::model::Destination;
+    use time::macros::datetime;
+
+    /// Issue #732 (#701): when `!daemon_reachable`, frozen live `busy` and `maintenance_running`
+    /// indicators are cleared while static cached destination data stays intact.
+    #[test]
+    fn issue_732_unreachable_clears_frozen_destination_running_state() {
+        let dest = Destination::new(
+            "NAS",
+            DestinationKind::Local {
+                path: "/srv/nas".into(),
+            },
+        )
+        .expect("dest");
+        let dto: DestinationSummaryDto = serde_json::from_value(serde_json::json!({
+            "destination": dest,
+            "revision": "r1",
+            "backup_count": 2,
+            "availability": {
+                "destination_id": dest.id.as_str(),
+                "reachable": true,
+                "checked_at_unix": 1796126400,
+                "detail": null
+            },
+            "password_rejected": false,
+            "has_stale_lock": false,
+            "has_problem": false,
+            "last_prune_at_unix": null,
+            "last_check_at_unix": null,
+            "next_prune_at_unix": null,
+            "next_check_at_unix": null,
+            "maintenance_running": true,
+            "maintenance_pending_reason": null,
+            "maintenance_retry_at_unix": null,
+            "busy": true,
+            "repository_id": "repo-123",
+            "repository_format_version": 2
+        }))
+        .expect("dto");
+        let now = datetime!(2026-12-01 12:00:00 UTC);
+
+        let live = build_destination_row(&dto, &[], now, true);
+        assert!(live.busy, "(a) reachable row shows busy");
+        assert!(
+            !live.maintenance_status_text.is_empty(),
+            "(a) reachable row shows running maintenance status"
+        );
+
+        let stale = build_destination_row(&dto, &[], now, false);
+        assert!(!stale.busy, "(b) unreachable row clears busy");
+        assert_eq!(
+            stale.maintenance_status_text, "",
+            "(b) unreachable row clears frozen running maintenance text"
+        );
+        assert_eq!(stale.name, "NAS", "(b) cached name retained");
+        assert_eq!(stale.backup_count, 2, "(b) cached backup_count retained");
+        assert_eq!(
+            stale.repository_id, "repo-123",
+            "(b) cached repository_id retained"
+        );
     }
 }

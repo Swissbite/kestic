@@ -128,7 +128,7 @@ Kirigami.ScrollablePage {
                 objectName: "backupsEmptyAddAction"
                 icon.name: "list-add-symbolic"
                 text: i18n("New Backup…")
-                enabled: appBackend.daemon_reachable
+                enabled: appBackend.daemon_usable
                 onTriggered: rootWindow.openNewBackupWizard()
             }
         }

@@ -253,7 +253,9 @@ ActionScrollablePage {
             plainText: currentData ? currentData.errorSummary : ""
             actions: [
                 Kirigami.Action {
+                    objectName: "backupErrorRecoveryAction"
                     visible: currentData !== null && currentData.errorAction !== ""
+                    enabled: appBackend.daemon_usable
                     // The action opens the exclude rules, where the path is added.
                     text: !currentData ? ""
                         : currentData.errorAction === "add_to_excludes" ? Texts.label("open_exclude_rules")

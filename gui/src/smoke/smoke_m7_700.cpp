@@ -151,6 +151,9 @@ int active_log_autofollow_checks(
     }, 5000), "runDetailPage did not load active run");
 
     QQuickItem* rd = child_item(w, "runDetailPage");
+    QQuickItem* row_summary = lookup(w, "runRowSummary");
+    CHECK(70062, row_summary != nullptr && row_summary->property("text").toString() == QLatin1String("Running"),
+          "Issue #732: active History row must show 'Running' without duplicate status text");
     QObject* tab_bar = lookup<QObject>(w, "runDetailTabBar");
     QObject* timer = lookup<QObject>(w, "activeLogRefreshTimer");
     CHECK3(70035, rd != nullptr, tab_bar != nullptr, timer != nullptr,

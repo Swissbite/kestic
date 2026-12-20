@@ -27,7 +27,8 @@ ActionScrollablePage {
     property bool logAutoFollow: true
     property bool _updatingLogs: false
     property real _savedLogContentY: 0
-    readonly property bool isRunActive: page.runId !== ""
+    readonly property bool isRunActive: appBackend.daemon_reachable
+        && page.runId !== ""
         && appBackend.selected_run_id === page.runId
         && (appBackend.selected_run_status_icon === "state-sync"
             || appBackend.selected_run_status_icon === "chronometer")

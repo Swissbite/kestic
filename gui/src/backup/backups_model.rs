@@ -166,7 +166,7 @@ fn build_backup_row(
     let active_percent = live_progress.map_or(0.0, |p| p.percent_done.clamp(0.0, 100.0));
     let active_progress_text = format_active_progress_text(live_progress);
     let active_scanning = live_progress.is_some_and(|p| p.phase == RunProgressPhase::Scanning);
-    let last_run_summary = format_last_run_summary(b.last_run.as_ref());
+    let last_run_summary = format_last_run_summary(status_summary.last_run.as_ref());
 
     let source_kind = match b.backup.source.kind {
         SourceKind::Drive => "drive",
@@ -197,7 +197,7 @@ fn build_backup_row(
         status_icon,
         status_color_kind,
         last_run_summary,
-        last_run_id: b
+        last_run_id: status_summary
             .last_run
             .as_ref()
             .filter(|r| r.status() != RunStatus::Pending || r.duration_ms().is_some())
@@ -631,13 +631,21 @@ mod tests {
             "(b) cached last_run_id retained"
         );
 
-        // (c) Unreachable when last_run itself was Running: never show state-sync.
+        // (c) Unreachable when last_run itself was Running: never show state-sync or stale run id.
         let running_only = make_dto(Some(&active_run), Some(&active_run));
         let stale_no_prior = build_backup_row(&running_only, Some(&progress), None, now, 7, false);
         assert!(!stale_no_prior.is_running, "(c) is_running false");
         assert_ne!(
             stale_no_prior.status_icon, "state-sync",
             "(c) state-sync must not remain when last_run was Running"
+        );
+        assert_eq!(
+            stale_no_prior.last_run_id, "",
+            "(c) stale running last_run_id must be cleared"
+        );
+        assert_eq!(
+            stale_no_prior.last_run_summary, "No runs yet",
+            "(c) stale running last_run_summary must fall back to No runs yet"
         );
     }
 }

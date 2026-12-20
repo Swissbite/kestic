@@ -389,7 +389,7 @@ Kirigami.ScrollablePage {
             Controls.ToolTip.visible: text.length === 0 && (hovered || activeFocus)
             autoAccept: false
             onAccepted: {
-                if (text.trim() !== "") {
+                if (appBackend.daemon_usable && text.trim() !== "") {
                     page.endCompare();
                     page.endDeleteMode();
                     page.searchRequested(page.backupId, text);
@@ -545,7 +545,7 @@ Kirigami.ScrollablePage {
             Layout.preferredHeight: contentHeight
             readonly property bool stale: page.group === "" && appBackend.restore_snapshots_stale
             visible: !page.loading && count > 0
-            enabled: !stale
+            enabled: !stale && appBackend.daemon_usable
             opacity: stale ? 0.55 : 1.0
             interactive: false
             keyNavigationEnabled: true
@@ -768,6 +768,7 @@ Kirigami.ScrollablePage {
             objectName: "browseSnapshotMenuItem"
             icon.name: "document-open-folder-symbolic"
             text: i18n("Browse")
+            enabled: !restoreSnapshotsListView.stale && page.appBackend.daemon_usable
             onTriggered: {
                 page.endCompare();
                 page.endDeleteMode();
@@ -778,7 +779,7 @@ Kirigami.ScrollablePage {
             objectName: "compareWithPreviousMenuItem"
             icon.name: "vcs-diff-symbolic"
             text: i18n("Compare with Previous")
-            enabled: snapshotMenu.previousSnapshotId !== ""
+            enabled: snapshotMenu.previousSnapshotId !== "" && !restoreSnapshotsListView.stale && page.appBackend.daemon_usable
             onTriggered: {
                 page.endCompare();
                 page.endDeleteMode();

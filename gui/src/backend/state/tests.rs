@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use super::{format_blocking_message, is_daemon_usable, should_retain_cached_state};
+use super::{
+    format_blocking_message, is_daemon_usable, overall_display_state, should_retain_cached_state,
+};
 use time::OffsetDateTime;
 
 /// AC-M7-701-1 (a), (b): When the daemon becomes unreachable or enters a blocking state after
@@ -87,5 +89,107 @@ fn issue_732_daemon_usable_blocks_starting_and_unreachable() {
     assert!(
         !is_daemon_usable(false, ""),
         "(b) initial fetch before daemon reachable"
+    );
+}
+
+/// Issue #732 (#701): when `!reachable`, frozen `OverallStatusKind::Running` (`state-sync`) visuals
+/// are cleared while static cached state (such as `Ok` or `Error`) stays intact.
+#[test]
+fn issue_732_overall_display_clears_frozen_running_when_unreachable() {
+    let make_state = |kind: &str, running_count: usize, with_progress: bool| {
+        let progress = with_progress.then(|| {
+            serde_json::json!({
+                "run_id": "run-1",
+                "kind": "backup",
+                "backup_id": "b-1",
+                "backup_name": "Documents",
+                "phase": "scan_finished",
+                "percent_done": 42.0,
+                "bytes_done": 420,
+                "total_bytes": 1000,
+                "files_done": 4,
+                "speed_bps": 100,
+                "seconds_remaining": 5
+            })
+        });
+        serde_json::from_value::<kestic_daemon::dbus_api::DaemonStateDto>(serde_json::json!({
+            "daemon_version": "0.9.2",
+            "daemon_build_commit": "",
+            "has_config_file": true,
+            "config_load_error": null,
+            "config": kestic_core::config::AppConfig::default(),
+            "restic_status": {
+                "valid": true,
+                "binary_path": "/usr/bin/restic",
+                "version": "0.18.0",
+                "error_kind": null,
+                "found_version": null,
+                "detail": null,
+                "path_problem": null,
+                "source": "automatic",
+                "system": null,
+                "app_managed": null,
+                "offer_switch_to_system": false,
+                "install_id": null
+            },
+            "secret_store_status": {
+                "available": true,
+                "locked": false,
+                "detail": null
+            },
+            "blocking": null,
+            "overall": {
+                "kind": kind,
+                "tray_status": "Active",
+                "overlay_icon": "",
+                "failed_count": 0,
+                "warning_count": 0,
+                "overdue_count": 0,
+                "running_count": running_count,
+                "waiting_count": 0,
+                "paused": false,
+                "now_unix": 1796126400,
+                "paused_since_unix": null,
+                "paused_until_unix": null,
+                "next_scheduled_backup_name": null,
+                "next_scheduled_at_unix": null,
+                "active_run_progress": progress,
+                "backups_have_attention": false,
+                "destinations_have_attention": false
+            },
+            "backups": [],
+            "destinations": [],
+            "recent_runs": [],
+            "active_mounts": []
+        }))
+        .expect("DaemonStateDto")
+    };
+
+    // (a) Running state while reachable shows live spinner.
+    let running = make_state("running", 1, true);
+    let (_, _, live_icon, _) = overall_display_state(&running, true);
+    assert_eq!(live_icon, "state-sync", "(a) reachable running icon");
+
+    // (b) Running state while unreachable clears state-sync and active progress.
+    let (stale_headline, stale_subtitle, stale_icon, _) = overall_display_state(&running, false);
+    assert_ne!(
+        stale_icon, "state-sync",
+        "(b) frozen state-sync must be cleared when unreachable"
+    );
+    assert!(
+        !stale_headline.contains("42%"),
+        "(b) frozen progress headline must be cleared: {stale_headline}"
+    );
+    assert_eq!(
+        stale_subtitle, "",
+        "(b) frozen progress subtitle must be cleared"
+    );
+
+    // (c) Static cached non-running state is preserved verbatim when unreachable.
+    let ok = make_state("ok", 0, false);
+    assert_eq!(
+        overall_display_state(&ok, false),
+        overall_display_state(&ok, true),
+        "(c) non-running cached state remains identical when unreachable"
     );
 }
