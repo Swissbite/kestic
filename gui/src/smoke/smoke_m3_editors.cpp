@@ -477,6 +477,9 @@ int scenario_conditions_defaults(const Ctx& c) {
     CHECK(73308, ssid_label->property("textFormat").toInt() == Qt::PlainText
         && ssid_label->property("text").toString() == html_ssid,
         "V-06: known network checkbox label must use Text.PlainText and preserve literal SSID");
+    CHECK(73313, ssid_label->property("leftPadding").toReal() > 0.0
+        && ssid_label->property("rightPadding").toReal() == 0.0,
+        "known network checkbox label must pad on leading edge in LTR");
     return 0;
 }
 

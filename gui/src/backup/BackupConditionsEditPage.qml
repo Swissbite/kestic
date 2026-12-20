@@ -268,6 +268,7 @@ EditorPage {
                     id: netCheck
                     required property string modelData
                     objectName: "knownNetworkCheck_" + modelData
+                    Layout.fillWidth: true
                     text: modelData
                     Kirigami.MnemonicData.enabled: false
                     checked: page.allowedNetworks.indexOf(modelData) >= 0
@@ -276,7 +277,19 @@ EditorPage {
 
                     contentItem: Controls.Label {
                         objectName: "knownNetworkLabel_" + netCheck.modelData
-                        leftPadding: netCheck.indicator.width + netCheck.spacing
+                        readonly property int indicatorSpace: netCheck.indicator
+                            ? netCheck.indicator.width + netCheck.spacing
+                            : 0
+                        FontMetrics {
+                            id: netLabelMetrics
+                            font: netCheck.font
+                        }
+                        topPadding: Math.max(0, (netCheck.implicitIndicatorHeight - netLabelMetrics.height) / 2)
+                        bottomPadding: topPadding
+                        leftPadding: !netCheck.mirrored ? indicatorSpace : 0
+                        rightPadding: netCheck.mirrored ? indicatorSpace : 0
+                        font: netCheck.font
+                        horizontalAlignment: Text.AlignLeft
                         verticalAlignment: Text.AlignVCenter
                         text: netCheck.modelData
                         textFormat: Text.PlainText
