@@ -674,36 +674,43 @@ WizardPage {
                         }
                     }
 
-                    GridLayout {
+                    Item {
                         Kirigami.FormData.label: i18n("Source folder*:")
-                        columns: page.rootWindow.narrowMode ? 1 : 2
-                        columnSpacing: Kirigami.Units.smallSpacing
-                        rowSpacing: Kirigami.Units.smallSpacing
                         implicitWidth: 0
+                        implicitHeight: wizSourceRow.implicitHeight
                         Layout.fillWidth: true
 
-                        Controls.TextField {
-                            objectName: "wizBackupSourceField"
-                            text: page.sourcePath
-                            onTextChanged: {
-                                page.sourcePath = text;
-                                if (!page.nameManuallyEdited) {
-                                    page.backupName = page.deriveDefaultName(text);
-                                }
-                                page.refreshSourceMetadata();
-                            }
-                            Accessible.name: Texts.label("source_folder_path")
-                            Layout.fillWidth: true
-                            Layout.minimumWidth: 0
-                        }
+                        GridLayout {
+                            id: wizSourceRow
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            columns: page.rootWindow.narrowMode ? 1 : 2
+                            columnSpacing: Kirigami.Units.smallSpacing
+                            rowSpacing: Kirigami.Units.smallSpacing
 
-                        Controls.Button {
-                            text: i18n("Choose Other Folder…")
-                            icon.name: "folder-open-symbolic"
-                            objectName: "wizBackupChooseSourceButton"
-                            Accessible.name: text
-                            Accessible.description: Texts.label("choose_source_folder")
-                            onClicked: page.chooseSourceFolder()
+                            Controls.TextField {
+                                objectName: "wizBackupSourceField"
+                                text: page.sourcePath
+                                onTextChanged: {
+                                    page.sourcePath = text;
+                                    if (!page.nameManuallyEdited) {
+                                        page.backupName = page.deriveDefaultName(text);
+                                    }
+                                    page.refreshSourceMetadata();
+                                }
+                                Accessible.name: Texts.label("source_folder_path")
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                            }
+
+                            Controls.Button {
+                                text: i18n("Choose Other Folder…")
+                                icon.name: "folder-open-symbolic"
+                                objectName: "wizBackupChooseSourceButton"
+                                Accessible.name: text
+                                Accessible.description: Texts.label("choose_source_folder")
+                                onClicked: page.chooseSourceFolder()
+                            }
                         }
                     }
                 }

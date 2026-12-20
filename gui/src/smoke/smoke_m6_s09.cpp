@@ -354,11 +354,17 @@ QList<MvpScreen> all_mvp_screens(QQuickWindow* w, const QString& home, const QSt
                  } };
     s << MvpScreen { QStringLiteral("new backup"), [w] {
                      close_extra_windows(w);
+                     wait_until([] { return visible_windows().size() == 1; }, 5000);
                      call(w, "openNewBackupWizard", { false });
+                     wait_until([&] { return lookup(w, "newBackupWizard") != nullptr; }, 5000);
+                     settle(w);
                  } };
     s << MvpScreen { QStringLiteral("add destination"), [w] {
                      call(w, "closeWizardLayer");
+                     wait_until([&] { return !w->property("inWizardLayer").toBool(); }, 5000);
                      call(w, "openAddDestinationWizard", { QVariant(), QVariant() });
+                     wait_until([&] { return lookup(w, "addDestinationWizard") != nullptr; }, 5000);
+                     settle(w);
                  } };
     return s;
 }

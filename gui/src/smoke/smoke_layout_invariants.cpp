@@ -26,6 +26,8 @@ namespace {
 
 constexpr double kMinVisibleOpacity = 0.01;
 constexpr int kFlickVerticalOnly = 2;
+constexpr int kScrollBarAlwaysOff = 1;
+constexpr int kGridFlowTopToBottom = 1;
 
 QString item_identifier(const QQuickItem* item, const QQuickItem* root) {
     if (!item) {
@@ -66,6 +68,11 @@ bool has_bool_prop(const QObject* obj, const char* prop) {
     return v.isValid() && v.toBool();
 }
 
+double real_prop(const QObject* obj, const char* prop) {
+    const QVariant v = obj ? obj->property(prop) : QVariant();
+    return v.isValid() ? v.toDouble() : 0.0;
+}
+
 QQuickItem* overlay_item_of(QQuickWindow* window) {
     if (!window || !window->contentItem()) {
         return nullptr;
@@ -79,13 +86,20 @@ QQuickItem* overlay_item_of(QQuickWindow* window) {
     return nullptr;
 }
 
-bool is_open_popup_layer(QQuickItem* layer) {
+bool is_open_dialog_layer(QQuickItem* layer) {
     if (!layer || !layer->inherits("QQuickPopupItem") || !layer->isVisible()
         || layer->opacity() <= kMinVisibleOpacity || layer->width() <= 0.0 || layer->height() <= 0.0) {
         return false;
     }
     QObject* popup = layer->parent();
     if (!popup) {
+        return false;
+    }
+    // Exclude transient tooltips and menus so they never mask active page checks.
+    if (popup->inherits("QQuickToolTip") || popup->inherits("QQuickMenu")) {
+        return false;
+    }
+    if (!popup->inherits("QQuickDialog") && !popup->property("modal").toBool()) {
         return false;
     }
     const QVariant opened = popup->property("opened");
@@ -116,18 +130,15 @@ double vertical_scrollbar_left_in(QQuickItem* flick) {
             || cand->opacity() <= kMinVisibleOpacity || cand->width() <= 0.0 || cand->height() <= 0.0) {
             return;
         }
-        // Qt::Vertical == 2.
-        if (cand->property("orientation").toInt() != Qt::Vertical) {
+        if (cand->property("orientation").toInt() != static_cast<int>(Qt::Vertical)) {
             return;
         }
-        // Ignore non-interactive or zero-size-thumb scrollbars.
         const double size_ratio = cand->property("size").toDouble();
         if (size_ratio >= 0.999) {
             return;
         }
         const double bar_left = cand->mapToItem(flick, QPointF(0.0, 0.0)).x();
         const double bar_right = cand->mapToItem(flick, QPointF(cand->width(), 0.0)).x();
-        // Only treat scrollbars positioned inside the right half of `flick` as overlapping content.
         if (bar_left >= vp_w * 0.5 && bar_left < min_bar_left && bar_right <= vp_w + 2.0) {
             min_bar_left = bar_left;
         }
@@ -148,42 +159,60 @@ double vertical_scrollbar_left_in(QQuickItem* flick) {
     return min_bar_left;
 }
 
+// True when `container` explicitly disables horizontal scrolling via `ScrollBar.horizontal.policy`.
+bool horizontal_scrollbar_disabled(QQuickItem* container, QQuickItem* inner_flick) {
+    auto check_children = [](QQuickItem* parent) {
+        if (!parent) {
+            return false;
+        }
+        const QList<QQuickItem*> children = parent->childItems();
+        for (QQuickItem* child : children) {
+            if (child->inherits("QQuickScrollBar")
+                && child->property("orientation").toInt() == static_cast<int>(Qt::Horizontal)
+                && child->property("policy").toInt() == kScrollBarAlwaysOff) {
+                return true;
+            }
+        }
+        return false;
+    };
+    return check_children(container) || check_children(inner_flick);
+}
+
 bool is_horizontally_scrollable_container(QQuickItem* item, QQuickItem* current_viewport) {
     if (!item || item == current_viewport) {
         return false;
     }
     if (item->inherits("QQuickScrollView")) {
         auto* content = item->property("contentItem").value<QQuickItem*>();
-        if (content && content->inherits("QQuickFlickable")) {
-            const double cw = content->property("contentWidth").toDouble();
-            if (cw > content->width() + 1.0) {
-                return true;
-            }
+        if (!content || !content->inherits("QQuickFlickable")) {
+            return false;
         }
-        // Also treat a ScrollView whose explicit horizontal policy is not AlwaysOff and whose
-        // child is a non-wrapping TextEdit as horizontally scrollable.
-        QList<QQuickItem*> children;
-        collect_visual_descendants(item, children);
-        for (QQuickItem* child : std::as_const(children)) {
-            if (child->inherits("QQuickTextEdit") && child->property("wrapMode").toInt() == 0) {
-                return true;
-            }
+        if (horizontal_scrollbar_disabled(item, content)) {
+            return false;
         }
-        return false;
+        const int dir = content->property("flickableDirection").toInt();
+        const double cw = content->property("contentWidth").toDouble();
+        return dir != kFlickVerticalOnly && cw > content->width() + 1.0;
     }
     if (item->inherits("QQuickFlickable")) {
-        // ListView/GridView only scroll horizontally when orientation == Qt.Horizontal (0).
-        if (item->inherits("QQuickListView") || item->inherits("QQuickGridView")) {
-            const QVariant orient = item->property("orientation");
-            if (orient.isValid() && orient.toInt() != 0) {
+        QQuickItem* scroll_parent = (item->parentItem() && item->parentItem()->inherits("QQuickScrollView"))
+            ? item->parentItem()
+            : nullptr;
+        if (horizontal_scrollbar_disabled(item, scroll_parent)) {
+            return false;
+        }
+        if (item->inherits("QQuickListView")) {
+            if (item->property("orientation").toInt() != static_cast<int>(Qt::Horizontal)) {
+                return false;
+            }
+        } else if (item->inherits("QQuickGridView")) {
+            if (item->property("flow").toInt() != kGridFlowTopToBottom) {
                 return false;
             }
         }
         const int dir = item->property("flickableDirection").toInt();
         const double cw = item->property("contentWidth").toDouble();
-        if (dir != kFlickVerticalOnly && cw > item->width() + 1.0) {
-            return true;
-        }
+        return dir != kFlickVerticalOnly && cw > item->width() + 1.0;
     }
     return false;
 }
@@ -197,6 +226,18 @@ bool is_descendant_of_class(const QQuickItem* item, const QQuickItem* stop_at, c
     return false;
 }
 
+bool is_page_container(const QQuickItem* item) {
+    if (!item) {
+        return false;
+    }
+    const QLatin1String cls(item->metaObject()->className());
+    return cls.contains(QLatin1String("ColumnView")) || item->inherits("QQuickSwipeView")
+        || item->inherits("QQuickStackView");
+}
+
+// Skips only items scrolled completely out vertically (e.g. recycled ListView rows) or hidden
+// off-screen in a page container. Horizontal push-off inside a regular `clip: true` box is
+// intentionally NOT skipped so clipping overflows are still caught.
 bool is_clipped_completely_outside_ancestor(
     const QQuickItem* item,
     const QQuickItem* root,
@@ -206,7 +247,11 @@ bool is_clipped_completely_outside_ancestor(
         if (anc->clip() && anc != viewport) {
             const QRectF mapped = item->mapRectToItem(anc, QRectF(0.0, 0.0, item->width(), item->height()));
             const QRectF anc_rect(0.0, 0.0, anc->width(), anc->height());
-            if (!mapped.intersects(anc_rect)) {
+            if (is_page_container(anc)) {
+                if (!mapped.intersects(anc_rect)) {
+                    return true;
+                }
+            } else if (mapped.bottom() <= 0.0 || mapped.top() >= anc_rect.height()) {
                 return true;
             }
         }
@@ -223,7 +268,7 @@ bool is_inactive_column_page(const QQuickItem* item, const QQuickItem* root) {
     }
     if (item->inherits("QQuickPage") && !item->isEnabled()) {
         const QQuickItem* p = item->parentItem();
-        if (p && QString::fromLatin1(p->metaObject()->className()).contains(QLatin1String("ColumnView"))) {
+        if (p && QLatin1String(p->metaObject()->className()).contains(QLatin1String("ColumnView"))) {
             return true;
         }
     }
@@ -234,10 +279,6 @@ bool is_squash_checked_control(const QQuickItem* item) {
     if (!item) {
         return false;
     }
-    // Push buttons (Button, ToolButton, RoundButton), TabButton, and SpinBox should not be
-    // squashed below their implicitWidth. CheckBox/RadioButton/Switch/ItemDelegate wrap text
-    // across lines while keeping an unwrapped implicitWidth; their inner QQuickText is checked
-    // directly for overflow and truncation.
     return item->inherits("QQuickButton") || item->inherits("QQuickTabButton")
         || item->inherits("QQuickSpinBox");
 }
@@ -325,7 +366,6 @@ struct WalkContext {
         const double left = item->mapToItem(viewport, QPointF(0.0, 0.0)).x();
         const double right = item->mapToItem(viewport, QPointF(item->width(), 0.0)).x();
 
-        // Check a horizontally scrollable container's own outer box before skipping its children.
         const bool starts_horiz_scroll = !in_horiz_scroll && is_horizontally_scrollable_container(item, viewport);
         if (starts_horiz_scroll && !allow_overflow) {
             check_horizontal_bounds(item, left, right);
@@ -360,14 +400,17 @@ struct WalkContext {
                     check_horizontal_bounds(item, left, right);
                     if (opts.check_text_painted_width) {
                         const double cw = item->property("contentWidth").toDouble();
-                        if (cw > item->width() + tol || left + cw > usable_right + tol) {
+                        const double lpad = real_prop(item, "leftPadding");
+                        const double rpad = real_prop(item, "rightPadding");
+                        const double avail_w = std::max(0.0, item->width() - lpad - rpad);
+                        if (cw > avail_w + tol || left + lpad + cw > usable_right + tol) {
                             add_violation(
                                 item,
                                 QStringLiteral("text-edit-overflow"),
-                                QStringLiteral("contentWidth=%1 itemWidth=%2 left+cw=%3 viewport=%4 (tol=%5)")
+                                QStringLiteral("contentWidth=%1 availWidth=%2 left+pad+cw=%3 viewport=%4 (tol=%5)")
                                     .arg(cw, 0, 'f', 1)
-                                    .arg(item->width(), 0, 'f', 1)
-                                    .arg(left + cw, 0, 'f', 1)
+                                    .arg(avail_w, 0, 'f', 1)
+                                    .arg(left + lpad + cw, 0, 'f', 1)
                                     .arg(usable_right, 0, 'f', 1)
                                     .arg(tol, 0, 'f', 1)
                             );
@@ -384,14 +427,17 @@ struct WalkContext {
                         const int elide = item->property("elide").toInt();
                         if (opts.check_text_painted_width && elide == static_cast<int>(Qt::ElideNone)) {
                             const double pw = item->property("paintedWidth").toDouble();
-                            if (pw > item->width() + tol || left + pw > usable_right + tol) {
+                            const double lpad = real_prop(item, "leftPadding");
+                            const double rpad = real_prop(item, "rightPadding");
+                            const double avail_w = std::max(0.0, item->width() - lpad - rpad);
+                            if (pw > avail_w + tol || left + lpad + pw > usable_right + tol) {
                                 add_violation(
                                     item,
                                     QStringLiteral("painted-width-overflow"),
-                                    QStringLiteral("paintedWidth=%1 itemWidth=%2 left+pw=%3 viewport=%4 (tol=%5)")
+                                    QStringLiteral("paintedWidth=%1 availWidth=%2 left+pad+pw=%3 viewport=%4 (tol=%5)")
                                         .arg(pw, 0, 'f', 1)
-                                        .arg(item->width(), 0, 'f', 1)
-                                        .arg(left + pw, 0, 'f', 1)
+                                        .arg(avail_w, 0, 'f', 1)
+                                        .arg(left + lpad + pw, 0, 'f', 1)
                                         .arg(usable_right, 0, 'f', 1)
                                         .arg(tol, 0, 'f', 1)
                                 );
@@ -448,21 +494,42 @@ QList<LayoutViolation> run_page_check_settled(
     return ctx.violations;
 }
 
+QQuickItem* unwrap_dialog_content_viewport(QQuickItem* content) {
+    if (!content) {
+        return nullptr;
+    }
+    if (content->inherits("QQuickScrollView")) {
+        if (auto* flick = qvariant_cast<QQuickItem*>(content->property("contentItem"));
+            flick && flick->inherits("QQuickFlickable") && flick->width() > 0.0) {
+            return flick;
+        }
+    }
+    return content;
+}
+
 } // namespace
 
 void settle_for_layout(QQuickWindow* window, QQuickItem* root) {
     if (!window) {
         return;
     }
-    wait_until([&] {
-        finish_incubation(window);
-        return !pages_moving(window);
+    (void)wait_until([&] {
+        return finish_incubation(window) && !pages_moving(window);
     }, 3000);
     // Two polish/layout passes let async FormLayout / Kirigami relayouts converge.
     (void)window->grabWindow();
     QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
-    finish_incubation(window);
-    QQuickItem* target = root ? root : top_page(window);
+    (void)finish_incubation(window);
+    QQuickItem* target = root;
+    if (!target) {
+        target = active_open_dialog_item(window);
+    }
+    if (!target) {
+        const QList<QQuickItem*> active = visible_active_pages(window);
+        if (!active.isEmpty()) {
+            target = active.constFirst();
+        }
+    }
     if (target && target->isVisible()) {
         (void)wait_settled(window, target, 1500);
     }
@@ -497,7 +564,7 @@ QQuickItem* active_open_dialog_item(QQuickWindow* window) {
         return a->z() < b->z();
     });
     for (auto it = layers.crbegin(); it != layers.crend(); ++it) {
-        if (is_open_popup_layer(*it)) {
+        if (is_open_dialog_layer(*it)) {
             return *it;
         }
     }
@@ -604,19 +671,65 @@ QList<LayoutViolation> check_window_layout_invariants(
 
     if (QQuickItem* dialog_item = active_open_dialog_item(window)) {
         QObject* popup = dialog_item->parent();
+        const QRectF dlg_rect = scene_rect(dialog_item);
+        const double tol = opts.tolerance_px;
+        const QString dlg_name = popup && !popup->objectName().isEmpty()
+            ? popup->objectName()
+            : item_identifier(dialog_item, window->contentItem());
+        const QString dlg_class = QString::fromLatin1(
+            (popup ? popup->metaObject() : dialog_item->metaObject())->className()
+        );
+        if (opts.check_left_edge && dlg_rect.left() < -tol) {
+            all.append(LayoutViolation {
+                opts.screen_name,
+                opts.layout_mode,
+                opts.lang,
+                dlg_name,
+                dlg_class,
+                popup ? popup->property("title").toString() : QString(),
+                QStringLiteral("left-overflow"),
+                QStringLiteral("dialog left=%1 < 0 (window=%2, tol=%3)")
+                    .arg(dlg_rect.left(), 0, 'f', 1)
+                    .arg(window->width())
+                    .arg(tol, 0, 'f', 1),
+            });
+        }
+        if (opts.check_right_edge && dlg_rect.right() > window->width() + tol) {
+            all.append(LayoutViolation {
+                opts.screen_name,
+                opts.layout_mode,
+                opts.lang,
+                dlg_name,
+                dlg_class,
+                popup ? popup->property("title").toString() : QString(),
+                QStringLiteral("right-overflow"),
+                QStringLiteral("dialog right=%1 > window=%2 (tol=%3)")
+                    .arg(dlg_rect.right(), 0, 'f', 1)
+                    .arg(window->width())
+                    .arg(tol, 0, 'f', 1),
+            });
+        }
+
         auto* content = popup ? qvariant_cast<QQuickItem*>(popup->property("contentItem")) : nullptr;
         auto* header = popup ? qvariant_cast<QQuickItem*>(popup->property("header")) : nullptr;
         auto* footer = popup ? qvariant_cast<QQuickItem*>(popup->property("footer")) : nullptr;
         if (content) {
-            all.append(run_page_check_settled(content, content, opts));
+            QQuickItem* content_vp = unwrap_dialog_content_viewport(content);
+            QQuickItem* content_root = content_vp;
+            if (content_vp && content_vp->inherits("QQuickFlickable")) {
+                if (auto* flick_content = qvariant_cast<QQuickItem*>(content_vp->property("contentItem"))) {
+                    content_root = flick_content;
+                }
+            }
+            all.append(run_page_check_settled(content_root, content_vp, opts));
         } else {
             all.append(run_page_check_settled(dialog_item, dialog_item, opts));
         }
         if (header && header->isVisible() && header->width() > 0.0) {
-            all.append(run_page_check_settled(header, header, opts));
+            all.append(run_page_check_settled(header, dialog_item, opts));
         }
         if (footer && footer->isVisible() && footer->width() > 0.0) {
-            all.append(run_page_check_settled(footer, footer, opts));
+            all.append(run_page_check_settled(footer, dialog_item, opts));
         }
         return all;
     }
@@ -701,11 +814,23 @@ QString layout_invariants_self_check(QQuickWindow* window) {
                 }
                 Controls.ScrollView {
                     objectName: "probeHorizScroll"
-                    x: 8; y: 140; width: 280; height: 60
+                    x: 8; y: 140; width: 280; height: 40
                     Controls.TextArea {
                         objectName: "probeHorizTextArea"
                         wrapMode: TextEdit.NoWrap
                         text: "0123456789_0123456789_0123456789_0123456789_0123456789_0123456789_long"
+                    }
+                }
+                ListView {
+                    objectName: "probeHorizListView"
+                    x: 8; y: 190; width: 120; height: 32
+                    orientation: ListView.Horizontal
+                    clip: true
+                    model: 4
+                    delegate: Controls.Label {
+                        width: 80; height: 28
+                        text: "Item"
+                        textFormat: Text.PlainText
                     }
                 }
             }
@@ -714,7 +839,7 @@ QString layout_invariants_self_check(QQuickWindow* window) {
                 id: badBox
                 objectName: "probeBadBox"
                 width: 200
-                height: 240
+                height: 360
                 Controls.Label {
                     objectName: "probeOverflowRight"
                     x: 150; y: 8; width: 120
@@ -729,22 +854,78 @@ QString layout_invariants_self_check(QQuickWindow* window) {
                     textFormat: Text.PlainText
                 }
                 Controls.Label {
+                    objectName: "probePaddedOverflow"
+                    x: 8; y: 60; width: 96
+                    leftPadding: 24; rightPadding: 24
+                    elide: Text.ElideNone
+                    text: "WidePaddedText"
+                    textFormat: Text.PlainText
+                }
+                Controls.Label {
                     objectName: "probeUnexpectedTrunc"
-                    x: 8; y: 64; width: 40
+                    x: 8; y: 86; width: 40
                     elide: Text.ElideRight
                     text: "Unexpectedly truncated label"
                     textFormat: Text.PlainText
                 }
                 Controls.Button {
                     objectName: "probeSquashedBtn"
-                    x: 8; y: 96; width: 24
+                    x: 8; y: 112; width: 24
                     text: "Long Action Button"
                 }
                 TextEdit {
                     objectName: "probeTextEditOverflow"
-                    x: 8; y: 140; width: 40; height: 24
+                    x: 8; y: 146; width: 40; height: 24
                     wrapMode: TextEdit.NoWrap
                     text: "TextEditContentMuchWiderThanFortyPixels"
+                }
+                Item {
+                    objectName: "probeClipBox"
+                    x: 0; y: 176; width: 200; height: 36
+                    clip: true
+                    Controls.Button {
+                        objectName: "probeClippedOffRight"
+                        x: 210; y: 2; width: 80
+                        text: "Lost"
+                    }
+                }
+                Controls.ScrollView {
+                    objectName: "probeScrollAlwaysOff"
+                    x: 0; y: 216; width: 120; height: 40
+                    Controls.ScrollBar.horizontal.policy: Controls.ScrollBar.AlwaysOff
+                    Controls.TextArea {
+                        objectName: "probeAlwaysOffTextArea"
+                        wrapMode: TextEdit.NoWrap
+                        text: "AlwaysOffTextAreaContentMuchWiderThanContainer"
+                    }
+                }
+                Controls.ScrollView {
+                    objectName: "probeScrollHiddenTextEdit"
+                    x: 0; y: 260; width: 120; height: 44
+                    Item {
+                        width: 120; height: 44
+                        TextEdit {
+                            visible: false
+                            wrapMode: TextEdit.NoWrap
+                            text: "HiddenNoWrapTextEditMustNotMaskSiblings"
+                        }
+                        Controls.Button {
+                            objectName: "probeHiddenMaskBtn"
+                            x: 110; y: 4; width: 120
+                            text: "Overflow"
+                        }
+                    }
+                }
+                GridView {
+                    objectName: "probeVertGrid"
+                    x: 0; y: 310; width: 120; height: 44
+                    cellWidth: 220; cellHeight: 36
+                    model: 1
+                    delegate: Controls.Button {
+                        objectName: "probeVertGridBtn"
+                        width: 220
+                        text: "GridOverflow"
+                    }
                 }
             }
 
@@ -767,6 +948,34 @@ QString layout_invariants_self_check(QQuickWindow* window) {
                     text: "Hit"
                 }
             }
+
+            Controls.ToolTip {
+                id: probeTooltip
+                objectName: "probeTooltip"
+                text: "Hover tip"
+            }
+
+            Controls.Dialog {
+                id: probeOversizedDialog
+                objectName: "probeOversizedDialog"
+                modal: true
+                x: 0; y: 0
+                width: 1400
+                height: 180
+                title: "Oversized"
+                contentItem: Controls.Label {
+                    text: "Body"
+                    textFormat: Text.PlainText
+                }
+                footer: Item {
+                    width: 1500; height: 40
+                    Controls.Button {
+                        objectName: "probeDialogWideFooterBtn"
+                        x: 1410; y: 4; width: 80
+                        text: "Far"
+                    }
+                }
+            }
         }
     )QML";
 
@@ -780,6 +989,12 @@ QString layout_invariants_self_check(QQuickWindow* window) {
     settle_for_layout(window, probe);
 
     auto cleanup = [&]() {
+        if (QObject* dlg = child_object(probe, "probeOversizedDialog")) {
+            QMetaObject::invokeMethod(dlg, "close");
+        }
+        if (QObject* tip = child_object(probe, "probeTooltip")) {
+            QMetaObject::invokeMethod(tip, "close");
+        }
         probe->setParentItem(nullptr);
         delete probe;
         QCoreApplication::processEvents();
@@ -790,7 +1005,7 @@ QString layout_invariants_self_check(QQuickWindow* window) {
     opts.layout_mode = QStringLiteral("probe");
     opts.lang = QStringLiteral("en");
 
-    // 1. Clean box (including hidden overflow, smokeAllowElide, and horizontal ScrollView) must pass.
+    // 1. Clean box (hidden overflow, smokeAllowElide, horizontal ScrollView, horizontal ListView).
     auto* clean = child_item(probe, "probeCleanBox");
     const auto clean_v = check_page_layout_invariants(window, clean, clean, opts);
     if (!clean_v.isEmpty()) {
@@ -799,66 +1014,90 @@ QString layout_invariants_self_check(QQuickWindow* window) {
         return msg;
     }
 
-    // 2. Bad box must report all five defect categories.
+    // 2. Bad box must catch every defect category and bypass case.
     auto* bad = child_item(probe, "probeBadBox");
     const auto bad_v = check_page_layout_invariants(window, bad, bad, opts);
-    auto has_rule = [&](const char* obj, const char* rule) {
+    auto has_rule = [&](const QList<LayoutViolation>& list, const char* obj, const char* rule) {
         const QString o = QString::fromLatin1(obj);
         const QString r = QString::fromLatin1(rule);
-        for (const LayoutViolation& v : bad_v) {
+        for (const LayoutViolation& v : list) {
             if (v.object_name == o && v.rule == r) {
                 return true;
             }
         }
         return false;
     };
-    if (!has_rule("probeOverflowRight", "right-overflow")) {
-        cleanup();
-        return QStringLiteral("self-check missed right-overflow on probeOverflowRight");
-    }
-    if (!has_rule("probePaintedOverflow", "painted-width-overflow")) {
-        cleanup();
-        return QStringLiteral("self-check missed painted-width-overflow on probePaintedOverflow");
-    }
-    if (!has_rule("probeUnexpectedTrunc", "text-truncated")) {
-        cleanup();
-        return QStringLiteral("self-check missed text-truncated on probeUnexpectedTrunc");
-    }
-    if (!has_rule("probeSquashedBtn", "control-squashed")) {
-        cleanup();
-        return QStringLiteral("self-check missed control-squashed on probeSquashedBtn");
-    }
-    if (!has_rule("probeTextEditOverflow", "text-edit-overflow")) {
-        cleanup();
-        return QStringLiteral("self-check missed text-edit-overflow on probeTextEditOverflow");
+    const std::pair<const char*, const char*> required_bad[] = {
+        { "probeOverflowRight", "right-overflow" },
+        { "probePaintedOverflow", "painted-width-overflow" },
+        { "probePaddedOverflow", "painted-width-overflow" },
+        { "probeUnexpectedTrunc", "text-truncated" },
+        { "probeSquashedBtn", "control-squashed" },
+        { "probeTextEditOverflow", "text-edit-overflow" },
+        { "probeClippedOffRight", "right-overflow" },
+        { "probeAlwaysOffTextArea", "text-edit-overflow" },
+        { "probeHiddenMaskBtn", "right-overflow" },
+        { "probeVertGridBtn", "right-overflow" },
+    };
+    for (const auto& [obj, rule] : required_bad) {
+        if (!has_rule(bad_v, obj, rule)) {
+            const QString msg = QStringLiteral("self-check missed %1 on %2")
+                .arg(QLatin1String(rule), QLatin1String(obj));
+            cleanup();
+            return msg;
+        }
     }
 
     // 3. Object-name allowlist opt-out must silence probeUnexpectedTrunc.
     LayoutInvariantOptions opt_out_opts = opts;
     opt_out_opts.allow_elide_objects << QStringLiteral("probeUnexpectedTrunc");
     const auto opt_v = check_page_layout_invariants(window, bad, bad, opt_out_opts);
-    for (const LayoutViolation& v : opt_v) {
-        if (v.object_name == QLatin1String("probeUnexpectedTrunc") && v.rule == QLatin1String("text-truncated")) {
-            cleanup();
-            return QStringLiteral("allow_elide_objects failed to opt out probeUnexpectedTrunc");
-        }
+    if (has_rule(opt_v, "probeUnexpectedTrunc", "text-truncated")) {
+        cleanup();
+        return QStringLiteral("allow_elide_objects failed to opt out probeUnexpectedTrunc");
     }
 
     // 4. Vertical scrollbar overlap must be caught.
     auto* sb_flick = child_item(probe, "probeScrollbarFlick");
-    auto* sb_content = qvariant_cast<QQuickItem*>(sb_flick->property("contentItem"));
-    const auto sb_v = check_page_layout_invariants(window, sb_content, sb_flick, opts);
-    bool caught_sb = false;
-    for (const LayoutViolation& v : sb_v) {
-        if (v.object_name == QLatin1String("probeUnderScrollbarBtn")
-            && v.rule == QLatin1String("scrollbar-overlap")) {
-            caught_sb = true;
-            break;
-        }
+    auto* sb_content = sb_flick ? qvariant_cast<QQuickItem*>(sb_flick->property("contentItem")) : nullptr;
+    if (!sb_flick || !sb_content) {
+        cleanup();
+        return QStringLiteral("probeScrollbarFlick or its contentItem missing");
     }
-    if (!caught_sb) {
+    const auto sb_v = check_page_layout_invariants(window, sb_content, sb_flick, opts);
+    if (!has_rule(sb_v, "probeUnderScrollbarBtn", "scrollbar-overlap")) {
         cleanup();
         return QStringLiteral("self-check missed scrollbar-overlap on probeUnderScrollbarBtn");
+    }
+
+    // 5. A visible ToolTip must not be treated as an open modal dialog.
+    if (QObject* tip = child_object(probe, "probeTooltip")) {
+        QMetaObject::invokeMethod(tip, "open");
+        (void)wait_until([&] { return tip->property("visible").toBool(); }, 1000);
+        if (active_open_dialog_item(window) != nullptr) {
+            cleanup();
+            return QStringLiteral("ToolTip was misclassified as an active open dialog");
+        }
+        QMetaObject::invokeMethod(tip, "close");
+    }
+
+    // 6. An oversized Dialog and overflowing dialog footer must be caught against window/dialog.
+    if (QObject* dlg = child_object(probe, "probeOversizedDialog")) {
+        QMetaObject::invokeMethod(dlg, "open");
+        if (!wait_until([&] { return is_open(dlg); }, 2000)) {
+            cleanup();
+            return QStringLiteral("probeOversizedDialog did not open");
+        }
+        const auto dlg_v = check_window_layout_invariants(window, opts);
+        QMetaObject::invokeMethod(dlg, "close");
+        if (!has_rule(dlg_v, "probeOversizedDialog", "right-overflow")) {
+            cleanup();
+            return QStringLiteral("self-check missed dialog right-overflow against window");
+        }
+        if (!has_rule(dlg_v, "probeDialogWideFooterBtn", "right-overflow")) {
+            cleanup();
+            return QStringLiteral("self-check missed dialog footer right-overflow against dialog");
+        }
     }
 
     cleanup();
