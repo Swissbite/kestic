@@ -315,13 +315,13 @@ export const DE_SHOWCASE: ShowcaseTexts = {
     title: "Release {tag}",
     releaseHighlights: "Highlights von {tag} (Englisch)",
     onlineHandbook: "Online-Handbuch",
-    plannedAfter: "Geplant nach {tag} (Deutsch)",
+    plannedAfter: "Geplant nach {tag} (Englisch)",
     milestoneHistorySummary: "Meilenstein-Verlauf ({ids})",
     fallback: {
       title: "Releases",
       summary: "Alle veröffentlichten Kestic-Releases auf GitHub.",
       releaseHighlights: "Alle Releases auf GitHub",
-      plannedAfter: "Geplante Funktionen (Deutsch)",
+      plannedAfter: "Geplante Funktionen (Englisch)",
     },
     releases: {
       "v0.9.0": {
@@ -451,7 +451,7 @@ export const DE_SHOWCASE: ShowcaseTexts = {
     },
     restore: {
       caption: "Die Wiederherstellungs-Vorschau warnt vor dem Überschreiben vorhandener Dateien.",
-      alt: "Dialog Wiederherstellen mit Ziel „An ursprünglichen Ort“ und Auswahl „Vorhandene Dateien: Immer“, Warnung, dass vorhandene Dateien überschrieben werden, und Liste der betroffenen Datei vor dem Bestätigen.",
+      alt: "Dialog Wiederherstellen mit „Wohin: An ursprünglichen Ort“ und Auswahl „Vorhandene Dateien: Immer“, Warnung, dass vorhandene Dateien überschrieben werden, und Liste der betroffenen Datei vor dem Bestätigen.",
     },
     destinations: {
       caption:

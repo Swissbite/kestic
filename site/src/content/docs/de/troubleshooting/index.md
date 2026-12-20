@@ -250,7 +250,7 @@ Jeder folgende Abschnitt entspricht einer Fehlermeldung, die Kestic in Benachric
 
 - Aktualisieren Sie die Snapshot-Liste unter **Snapshots** und wählen Sie einen verfügbaren Snapshot.
 
-<h2 id="invalid_target">Ungültiges Ziel zum Wiederherstellen</h2>
+<h2 id="invalid_target">Ungültiger Wiederherstellungsordner</h2>
 
 **Code:** `invalid_target`
 
@@ -259,7 +259,7 @@ Jeder folgende Abschnitt entspricht einer Fehlermeldung, die Kestic in Benachric
 - *Dieser Ordner lässt sich zum Wiederherstellen nicht verwenden*
 - *Wiederherstellen nach `<path>` ist nicht sicher möglich. Stattdessen „In neuen Ordner“ wählen.*
 
-**Ursache:** Der gewählte Zielordner zum Wiederherstellen ist unsicher oder unbrauchbar – häufige Gründe sind:
+**Ursache:** Der gewählte Wiederherstellungsordner ist unsicher oder unbrauchbar – häufige Gründe sind:
 
 - eine Netzwerkadresse (etwa `smb://` oder `sftp://`) statt eines lokalen Ordners oder angeschlossenen Laufwerks,
 - ein Pfad innerhalb eines angelegten Kestic-Repositories,
