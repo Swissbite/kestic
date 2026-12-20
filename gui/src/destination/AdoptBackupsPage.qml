@@ -220,20 +220,20 @@ ActionScrollablePage {
             wrapMode: Text.WordWrap
         }
 
-        Kirigami.InlineMessage {
+        LiteralMessage {
             objectName: "adoptErrorMessage"
             Layout.fillWidth: true
             visible: page.errorText !== ""
             type: Kirigami.MessageType.Error
-            text: page.errorText
+            plainText: page.errorText
         }
 
-        Kirigami.InlineMessage {
+        LiteralMessage {
             objectName: "adoptRunErrorMessage"
             Layout.fillWidth: true
             visible: page.runErrorText !== ""
             type: Kirigami.MessageType.Error
-            text: page.runErrorText
+            plainText: page.runErrorText
         }
 
         RowLayout {
@@ -373,12 +373,12 @@ ActionScrollablePage {
                         }
                     }
 
-                    Kirigami.InlineMessage {
+                    LiteralMessage {
                         objectName: "adoptWarning_" + row.modelData.backupId
                         Layout.fillWidth: true
                         visible: row.modelData.warningText !== ""
                         type: Kirigami.MessageType.Warning
-                        text: row.modelData.warningText
+                        plainText: row.modelData.warningText
                     }
                 }
             }

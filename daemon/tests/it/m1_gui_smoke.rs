@@ -233,7 +233,20 @@ fn m1_gui_smoke_populated_workflows_show_cmd_history_wizard_quit() {
         "target/smoke-artifacts/m1-backups-show-cmd.png",
         &[],
     );
-    ctx.run_ephemeral("destinations-reassign", "wide", "en", &[]);
+    ctx.run(
+        "destinations-reassign",
+        "wide",
+        "en",
+        "target/smoke-artifacts/m1-reassign-confirm-wide-en.png",
+        &[],
+    );
+    ctx.run(
+        "destinations-reassign",
+        "narrow",
+        "de",
+        "target/smoke-artifacts/m1-reassign-confirm-narrow-de.png",
+        &[],
+    );
     ctx.run(
         "history-run-detail",
         "wide",
@@ -242,7 +255,20 @@ fn m1_gui_smoke_populated_workflows_show_cmd_history_wizard_quit() {
         &[],
     );
     ctx.run_ephemeral("wizard-validation", "wide", "en", &[]);
-    ctx.run_ephemeral("quit-dialog", "wide", "en", &["--confirm-quit"]);
+    ctx.run(
+        "quit-dialog",
+        "wide",
+        "en",
+        "target/smoke-artifacts/m1-quit-dialog-wide-en.png",
+        &["--confirm-quit"],
+    );
+    ctx.run(
+        "quit-dialog",
+        "narrow",
+        "de",
+        "target/smoke-artifacts/m1-quit-dialog-narrow-de.png",
+        &["--confirm-quit"],
+    );
     ctx.run_ephemeral("keyboard-navigation", "wide", "en", &[]);
 }
 

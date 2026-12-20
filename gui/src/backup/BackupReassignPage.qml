@@ -53,12 +53,8 @@ ActionScrollablePage {
     Kirigami.PromptDialog {
         id: confirmReassignDialog
         objectName: "confirmReassignDialog"
-        title: backupData
-            ? i18n("Back up ‘%1’ to ‘%2’?", backupData.name, page.selectedDestName)
-            : i18n("Switch Destination?")
-        subtitle: backupData
-            ? i18n("On ‘%1’ the snapshots start fresh, so the next backup reads all files again. The old snapshots stay on ‘%2’, and you can still restore them there.", page.selectedDestName, backupData.destinationName)
-            : ""
+        maximumWidth: Math.min(Kirigami.Units.gridUnit * 28, page.rootWindow.width - Kirigami.Units.largeSpacing * 4)
+        title: i18n("Switch Destination?")
         standardButtons: Kirigami.Dialog.Cancel
         customFooterActions: [
             DialogAction {
@@ -82,6 +78,31 @@ ActionScrollablePage {
             }
         ]
         footer: DialogFooter { dialog: confirmReassignDialog }
+
+        Controls.Label {
+            objectName: "confirmReassignQuestionLabel"
+            Layout.fillWidth: true
+            Layout.topMargin: Kirigami.Units.largeSpacing
+            visible: page.backupData !== null
+            textFormat: Text.PlainText
+            font.bold: true
+            wrapMode: Text.Wrap
+            text: page.backupData
+                ? i18n("Back up ‘%1’ to ‘%2’?", page.backupData.name, page.selectedDestName)
+                : ""
+        }
+
+        Kirigami.SelectableLabel {
+            objectName: "confirmReassignDetailLabel"
+            Layout.fillWidth: true
+            Layout.bottomMargin: Kirigami.Units.largeSpacing
+            visible: page.backupData !== null
+            textFormat: TextEdit.PlainText
+            wrapMode: TextEdit.Wrap
+            text: page.backupData
+                ? i18n("On ‘%1’ the snapshots start fresh, so the next backup reads all files again. The old snapshots stay on ‘%2’, and you can still restore them there.", page.selectedDestName, page.backupData.destinationName)
+                : ""
+        }
     }
 
     property int reassignRequest: -1

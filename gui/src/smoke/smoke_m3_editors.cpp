@@ -420,6 +420,10 @@ int scenario_conditions_defaults(const Ctx& c) {
     CHECK(4105, open_backup_detail(w, bid), "backupDetailPage did not open");
     QQuickItem* page = open_editor(w, "editConditionsRow", "backupConditionsEditPage");
     CHECK(3602, page != nullptr, "backupConditionsEditPage did not open");
+    QQuickItem* err_msg = lookup(w, "backupConditionsErrorMessage");
+    CHECK(6253, err_msg && err_msg->property("plainText").isValid()
+        && err_msg->property("text").toString().startsWith(QStringLiteral("<span>")),
+        "V-06: backupConditionsErrorMessage must use LiteralMessage");
     // The known networks arrive from the daemon after the editor opened; the layout places
     // their rows in a later pass.
     wait_until([&] {

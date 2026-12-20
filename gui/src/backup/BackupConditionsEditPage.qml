@@ -183,11 +183,12 @@ EditorPage {
         width: parent.width
         spacing: Kirigami.Units.largeSpacing
 
-        Kirigami.InlineMessage {
+        LiteralMessage {
+            objectName: "backupConditionsErrorMessage"
             Layout.fillWidth: true
             type: Kirigami.MessageType.Error
             visible: appBackend.last_action_error !== ""
-            text: appBackend.last_action_error
+            plainText: appBackend.last_action_error
         }
 
         Kirigami.FormLayout {

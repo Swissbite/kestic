@@ -34,6 +34,7 @@ ColumnLayout {
         objectName: outcomeView.namePrefix + "KitOutcomeDetail"
         Layout.fillWidth: true
         visible: outcomeView.detail !== ""
+        textFormat: Text.PlainText
         wrapMode: Text.WordWrap
         opacity: 0.75
         text: outcomeView.detail

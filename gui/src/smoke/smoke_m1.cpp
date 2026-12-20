@@ -910,6 +910,26 @@ void install_m1_smoke_check(
                 { "destinations-reassign", [](const DispatchCtx& d) {
                     QObject* switch_act = child_object(d.window, "switchDestinationAction");
                     SMOKE_CHECK_DISABLED("M1", 26, switch_act, "Switch Destination must be disabled before selecting a destination");
+                    QObject* page = child_object(d.window, "backupReassignPage");
+                    QObject* dlg = child_object(d.window, "confirmReassignDialog");
+                    QObject* question = child_object(d.window, "confirmReassignQuestionLabel");
+                    QObject* detail = child_object(d.window, "confirmReassignDetailLabel");
+                    const QString expected_title = d.lang.startsWith(QLatin1String("de"))
+                        ? QStringLiteral("Ziel wechseln?")
+                        : QStringLiteral("Switch Destination?");
+                    SMOKE_CHECK5("M1", 12031, page && dlg,
+                        dlg->property("title").toString() == expected_title,
+                        dlg->property("subtitle").toString().isEmpty(),
+                        question && question->property("textFormat").toInt() == Qt::PlainText,
+                        detail && detail->property("textFormat").toInt() == Qt::PlainText,
+                        "V-06: confirmReassignDialog must keep static title, empty subtitle, and plain-text child labels");
+                    page->setProperty("selectedDestName", QStringLiteral("USB & <b>Disk</b>"));
+                    QMetaObject::invokeMethod(dlg, "open");
+                    SMOKE_CHECK_OPENED("M1", 12033, dlg, "confirmReassignDialog did not open");
+                    SMOKE_CHECK2("M1", 12034,
+                        question->property("text").toString().contains(QStringLiteral("USB & <b>Disk</b>")),
+                        detail->property("text").toString().contains(QStringLiteral("USB & <b>Disk</b>")),
+                        "V-06: confirmReassignDialog child labels must hold literal destination name");
                 } },
                 { "snapshots-previous", [](const DispatchCtx& d) {
                     QQuickItem* snap_list = child_item(d.window, "restoreSnapshotsListView");
@@ -960,6 +980,9 @@ void install_m1_smoke_check(
                 { "quit-dialog", [](const DispatchCtx& d) {
                     QObject* dlg = child_object(d.window, "quitConfirmDialog");
                     SMOKE_CHECK_VISIBLE("M1", 33, dlg, "quitConfirmDialog must open when --confirm-quit is passed");
+                    QObject* msg = child_object(d.window, "quitConfirmMessageLabel");
+                    SMOKE_CHECK2("M1", 12032, msg, msg->property("textFormat").toInt() == Qt::PlainText,
+                        "V-06: quitConfirmMessageLabel must use Text.PlainText");
                 } },
                 { "settings", [](const DispatchCtx& d) {
                     auto* sw = d.window->findChild<QQuickWindow*>(QStringLiteral("settingsWindow"));
