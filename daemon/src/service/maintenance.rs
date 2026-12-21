@@ -545,6 +545,7 @@ pub(super) struct StandalonePruneOutcome {
     pub(super) pruned: bool,
     pub(super) freed_bytes: Option<u64>,
     pub(super) prune_succeeded_at: Option<OffsetDateTime>,
+    pub(super) detected_stale_locks: Option<usize>,
 }
 
 /// Runs `restic prune`, appends its command and timed logs to `run`/`combined_logs`, and returns
@@ -566,6 +567,7 @@ pub(super) fn run_standalone_prune_step(
         pruned: false,
         freed_bytes: None,
         prune_succeeded_at: None,
+        detected_stale_locks: None,
     };
     match execute_prune(dest, runtime, Some(cancel), &[]) {
         Ok(res) => {
@@ -587,6 +589,13 @@ pub(super) fn run_standalone_prune_step(
                     &res.presentation.detail_or_summary(),
                     secret_strs,
                 ));
+                if (res.exit_code == 11
+                    || res.presentation.kind
+                        == kestic_core::restic::ResticFailureKind::RepositoryLocked)
+                    && let Ok(lock_class) = detect_stale_locks(dest, runtime, &[])
+                {
+                    out.detected_stale_locks = Some(unlockable_stale_lock_count(&lock_class));
+                }
             }
         }
         Err(err) => {

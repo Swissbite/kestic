@@ -6,7 +6,7 @@
 //! code resolution.
 
 use crate::config::AppConfig;
-use crate::model::{DestinationId, Run, RunStatus};
+use crate::model::{DestinationId, Run, RunKind, RunStatus};
 use crate::restic::{
     ErrorPresentation, RecoveryAction, ResticFailureKind, ResticStreamEvent, Transport,
     classify_exit_for, parse_json_line,
@@ -116,7 +116,9 @@ pub fn run_recovery_action(
 ) -> Option<RecoveryAction> {
     let offers_action = run.status() == RunStatus::Error
         || (run.status() == RunStatus::Warning
-            && (run.exit_code() == Some(3) || !unreadable.is_empty()));
+            && (run.exit_code() == Some(3)
+                || !unreadable.is_empty()
+                || (matches!(run.kind(), RunKind::Maintenance) && run.error_kind().is_some())));
     if !offers_action {
         return None;
     }
@@ -266,8 +268,8 @@ pub fn extract_last_run_error_info(
     info
 }
 
-/// Error code of a restore run: from the run itself, its stats, or the `error_kind: ` line of a
-/// legacy log; `None` for a restore that did not fail.
+/// Error code of a restore run: from the run itself, its stats, the `error_kind: ` line of a
+/// legacy log, or its exit code; `None` for a restore that did not fail.
 pub fn restore_error_kind(run: &Run, log_lines: &[String]) -> Option<ErrorKind> {
     if run.status() != RunStatus::Error {
         return None;
@@ -280,6 +282,13 @@ pub fn restore_error_kind(run: &Run, log_lines: &[String]) -> Option<ErrorKind> 
                 .iter()
                 .find_map(|l| split_timed_line(l).1.strip_prefix(ERROR_KIND_LINE))
                 .and_then(ErrorKind::parse)
+        })
+        .or_else(|| {
+            run.exit_code().map(|code| {
+                classify_exit_for(Transport::Other, code, None, Vec::new(), "")
+                    .kind
+                    .error_kind()
+            })
         });
     Some(kind.unwrap_or(ErrorKind::Unknown))
 }
@@ -309,6 +318,7 @@ pub fn run_detail_error_info(
     if run.status() == RunStatus::Error
         || run.exit_code() == Some(3)
         || !unreadable_files.is_empty()
+        || (matches!(run.kind(), RunKind::Maintenance) && run.error_kind().is_some())
     {
         let error_action = run_recovery_action(run, transport, unreadable_files);
         let error_kind = Some(if run.status() == RunStatus::Error {

@@ -613,6 +613,7 @@ fn run_cleanup_steps(
             out.failed = true;
             out.error_kind = prune.error_kind;
             out.failure_detail = prune.failure_detail;
+            out.detected_stale_locks = prune.detected_stale_locks;
         }
     }
     out
