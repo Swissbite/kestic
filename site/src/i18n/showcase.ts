@@ -111,7 +111,7 @@ function compareMilestoneIdsDesc(a: string, b: string): number {
   if (ma !== null && mb !== null) {
     return Number(mb[1]) - Number(ma[1]);
   }
-  return b.localeCompare(a);
+  return 0;
 }
 
 function filterMilestonesForTag(
