@@ -55,11 +55,6 @@
       "groupName": "Rust"
     },
     {
-      "description": "bootstrap.sh checks cargo-nextest against a SHA-256 that Renovate cannot compute",
-      "matchDepNames": ["cargo-nextest"],
-      "prBodyNotes": ["Set `CARGO_NEXTEST_SHA256_X86_64` in `scripts/bootstrap.sh` to the SHA-256 of the new x86_64 release archive."]
-    },
-    {
       "description": "Showcase site: minor and patch updates in one PR",
       "matchManagers": ["npm"],
       "matchUpdateTypes": ["minor", "patch"],
