@@ -943,6 +943,18 @@ bool focus_within(QQuickWindow* w, QQuickItem* target) {
 // Waits until the run detail of `run_id` shows its status, then checks where the focus is.
 void check_notification_focus(QQuickWindow* window, QObject* backend, const std::shared_ptr<QStringList>& warnings,
     const QString& out_path, const QString& run_id, const QString& expect) {
+    if (expect == QLatin1String("destination")) {
+        const QString dest_id = qEnvironmentVariable("KESTIC_SMOKE_DEST_ID");
+        wait_then(window, 30000, 14811, QStringLiteral("(--fix) destinationDetailPage never opened"),
+            [=]() {
+                QQuickItem* page = lookup(window, "destinationDetailPage");
+                return backend->property("selected_run_id").toString() == run_id
+                    && page != nullptr && !pages_moving(window)
+                    && (dest_id.isEmpty() || page->property("destinationId").toString() == dest_id);
+            },
+            [=]() { smoke_finish("M6", warnings.get(), window, out_path); });
+        return;
+    }
     wait_then(window, 30000, 14801, QStringLiteral("the run detail of %1 never opened").arg(run_id),
         [=]() {
             return backend->property("selected_run_id").toString() == run_id
@@ -951,8 +963,24 @@ void check_notification_focus(QQuickWindow* window, QObject* backend, const std:
         },
         [=]() {
             if (expect == QLatin1String("dialog")) {
+                const QString dest_id = qEnvironmentVariable("KESTIC_SMOKE_DEST_ID");
+                const QString dest_name = qEnvironmentVariable("KESTIC_SMOKE_DEST_NAME");
                 wait_then(window, 10000, 14809, QStringLiteral("(--fix) the dialog to update the saved password never opened"),
-                    [=]() { return is_open(lookup<QObject>(window, "updatePasswordDialog")); },
+                    [=]() {
+                        QObject* dlg = lookup<QObject>(window, "updatePasswordDialog");
+                        if (!is_open(dlg)) {
+                            return false;
+                        }
+                        if (!dest_id.isEmpty()
+                            && window->property("pwdDialogDestId").toString() != dest_id) {
+                            return false;
+                        }
+                        if (!dest_name.isEmpty()
+                            && window->property("pwdDialogDestName").toString() != dest_name) {
+                            return false;
+                        }
+                        return true;
+                    },
                     [=]() { smoke_finish("M6", warnings.get(), window, out_path); });
                 return;
             }
@@ -1013,7 +1041,8 @@ void run_notify_details_scene(QQuickWindow* window, QObject* backend, const std:
     const QString marker = qEnvironmentVariable("KESTIC_SMOKE_NOTIFY_MARKER");
     const QString open_first = qEnvironmentVariable("KESTIC_SMOKE_OPEN_FIRST");
     const bool run_case = (expect == QLatin1String("fix") || expect == QLatin1String("status")
-                              || expect == QLatin1String("dialog"))
+                              || expect == QLatin1String("dialog")
+                              || expect == QLatin1String("destination"))
         && !run_id.isEmpty();
     if (run_case == !backup_id.isEmpty()) {
         smoke_fail("M6", 14800, QStringLiteral("KESTIC_SMOKE_EXPECT_FOCUS '%1', KESTIC_SMOKE_RUN_ID '%2', KESTIC_SMOKE_BACKUP_ID '%3'")

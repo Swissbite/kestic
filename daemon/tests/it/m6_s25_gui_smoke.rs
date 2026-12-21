@@ -11,8 +11,8 @@
 use crate::common;
 
 use common::m3::{
-    LocalBackupFixture, M3Rig, StdFakes, backup_summary, latest_variant, notifications_for, settle,
-    wait_for_notifications, wait_for_state,
+    LocalBackupFixture, M3Rig, StdFakes, backup_summary, dest_summary, latest_variant,
+    notifications_for, settle, wait_for_notifications, wait_for_state,
 };
 use common::{CapturedNotification, invoke_notification_action, run_isolated_test};
 use kestic_core::model::{RunStatus, Schedule};
@@ -461,6 +461,128 @@ fn ac_m6_25_3_fix_opens_the_dialog_of_the_recovery_action() {
             ];
             notify_details(root, "fix-start", &["--show-run", &run_id, "--fix"], &env);
             click_when_ready(root, &fakes, (failed, "fix"), "fix-click", &env);
+            rig.daemon.stop();
+        },
+    );
+}
+
+/// Issue #735: failed Maintenance runs expose `selected_run_destination_id` and
+/// `selected_run_destination_name` so `RunDetailPage` recovery actions (`unlock_repository` and
+/// `update_stored_password`) and `--show-run <id> --fix` route to the run's destination instead of
+/// falling through to the Log tab.
+#[test]
+fn issue_735_maintenance_fix_opens_recovery_target() {
+    run_isolated_test(
+        "issue_735_maintenance_fix_opens_recovery_target",
+        "KESTIC_ISSUE_735_MAINT_FIX_GUI_INNER",
+        |root| {
+            let _fakes = StdFakes::start();
+            // Sunday 2026-12-06 11:59:55 Europe/Zurich, just before the maintenance slot.
+            let rig = M3Rig::start_on(
+                root,
+                &latest_variant(),
+                "",
+                KESTIC_BUS_NAME,
+                datetime!(2026-12-06 10:59:55 UTC),
+                |o| o.enable_scheduler = true,
+            );
+            let fx = add_manual(&rig, "MaintBk");
+            rig.daemon
+                .client
+                .start_backup(fx.backup.id.as_str())
+                .expect("start backup");
+            wait_for_state(
+                &rig.daemon.client,
+                Duration::from_secs(15),
+                "backup ok",
+                |s| {
+                    backup_summary(s, &fx.backup.id)
+                        .last_run
+                        .as_ref()
+                        .is_some_and(|r| r.status() == RunStatus::Ok)
+                },
+            );
+
+            // 1. Locked repository during maintenance (`unlock_repository`) -> DestinationDetailPage.
+            rig.wrapper.fail(
+                "prune",
+                11,
+                r#"{"message_type":"exit_error","code":11,"message":"Fatal: repository locked for test"}"#,
+            );
+            rig.clock.set(datetime!(2026-12-06 11:00:05 UTC));
+            let state_lock = wait_for_state(
+                &rig.daemon.client,
+                Duration::from_secs(15),
+                "maintenance lock error",
+                |s| {
+                    dest_summary(s, &fx.dest.id)
+                        .last_maintenance_run
+                        .as_ref()
+                        .is_some_and(|r| r.status() == RunStatus::Error)
+                },
+            );
+            let maint_lock_run = dest_summary(&state_lock, &fx.dest.id)
+                .last_maintenance_run
+                .as_ref()
+                .expect("maintenance lock run")
+                .id()
+                .as_str()
+                .to_string();
+            let dest_id = fx.dest.id.as_str().to_string();
+            let dest_name = fx.dest.name.clone();
+            notify_details(
+                root,
+                "maint-unlock-fix",
+                &["--show-run", &maint_lock_run, "--fix"],
+                &[
+                    ("KESTIC_SMOKE_EXPECT_FOCUS", "destination"),
+                    ("KESTIC_SMOKE_RUN_ID", &maint_lock_run),
+                    ("KESTIC_SMOKE_DEST_ID", &dest_id),
+                ],
+            );
+
+            // 2. Wrong stored password during maintenance (`update_stored_password`) -> UpdatePasswordDialog.
+            rig.wrapper.clear_fail("prune");
+            common::isolated_secret_store()
+                .set_secret(
+                    &fx.dest.id,
+                    &SecretKind::Repo,
+                    &SecretValue::from_str_secret(strong_password()),
+                )
+                .expect("wrong password");
+            rig.clock.set(datetime!(2026-12-13 11:00:05 UTC));
+            let state_pw = wait_for_state(
+                &rig.daemon.client,
+                Duration::from_secs(15),
+                "maintenance wrong password error",
+                |s| {
+                    dest_summary(s, &fx.dest.id)
+                        .last_maintenance_run
+                        .as_ref()
+                        .is_some_and(|r| {
+                            r.status() == RunStatus::Error && r.id().as_str() != maint_lock_run
+                        })
+                },
+            );
+            let maint_pw_run = dest_summary(&state_pw, &fx.dest.id)
+                .last_maintenance_run
+                .as_ref()
+                .expect("maintenance pw run")
+                .id()
+                .as_str()
+                .to_string();
+            notify_details(
+                root,
+                "maint-pw-fix",
+                &["--show-run", &maint_pw_run, "--fix"],
+                &[
+                    ("KESTIC_SMOKE_EXPECT_FOCUS", "dialog"),
+                    ("KESTIC_SMOKE_RUN_ID", &maint_pw_run),
+                    ("KESTIC_SMOKE_DEST_ID", &dest_id),
+                    ("KESTIC_SMOKE_DEST_NAME", &dest_name),
+                ],
+            );
+
             rig.daemon.stop();
         },
     );

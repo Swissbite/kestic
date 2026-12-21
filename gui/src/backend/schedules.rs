@@ -351,6 +351,10 @@ impl qobject::KesticApp {
             .set_selected_run_log_path(QString::from(&fields.log_path));
         self.as_mut()
             .set_selected_run_backup_id(QString::from(&fields.backup_id));
+        self.as_mut()
+            .set_selected_run_destination_id(QString::from(&fields.destination_id));
+        self.as_mut()
+            .set_selected_run_destination_name(QString::from(&fields.destination_name));
     }
 
     fn clear_run_detail_only_fields(mut self: Pin<&mut Self>) {
@@ -546,6 +550,8 @@ struct RunDetailHeaderFields {
     result_summary: String,
     log_path: String,
     backup_id: String,
+    destination_id: String,
+    destination_name: String,
 }
 
 fn build_run_detail_header_fields(
@@ -566,6 +572,8 @@ fn build_run_detail_header_fields(
         .log_path()
         .map_or_default(|p| p.to_string_lossy().into_owned());
     let backup_id = run.backup_id().map_or_default(|b| b.as_str().to_string());
+    let destination_id = run.destination_id().as_str().to_string();
+    let destination_name = dest_name.to_string();
     RunDetailHeaderFields {
         title,
         status_line,
@@ -575,6 +583,8 @@ fn build_run_detail_header_fields(
         result_summary,
         log_path,
         backup_id,
+        destination_id,
+        destination_name,
     }
 }
 
@@ -862,6 +872,7 @@ mod tests {
 
         let run_id = run.id().as_str().to_string();
         let backup_id = backup.id.as_str().to_string();
+        let dest_id = dest.id.as_str().to_string();
         let state = test_state(
             &[test_backup_summary(backup.clone(), "NAS")],
             &[test_dest_summary(dest)],
@@ -893,6 +904,8 @@ mod tests {
         );
         assert!(!cached.result_summary.is_empty());
         assert_eq!(cached.backup_id, backup_id);
+        assert_eq!(cached.destination_id, dest_id);
+        assert_eq!(cached.destination_name, "NAS");
         assert_eq!(cached.log_path, "/tmp/alpha.log");
     }
 
@@ -906,6 +919,7 @@ mod tests {
 
         let clock = FakeClock::new(datetime!(2026-12-19 08:30:00 UTC));
         let missing_dest = DestinationId::generate().expect("missing_dest");
+        let missing_dest_id = missing_dest.as_str().to_string();
         let mut run = Run::new_maintenance(&clock, missing_dest).expect("maint run");
         run.finish_ok(&clock, Some(0)).expect("finish_ok");
         let run_id = run.id().as_str().to_string();
@@ -921,6 +935,38 @@ mod tests {
         );
         assert_eq!(cached.subtitle, deleted_name);
         assert_eq!(cached.backup_id, "");
+        assert_eq!(cached.destination_id, missing_dest_id);
+        assert_eq!(cached.destination_name, deleted_name);
+    }
+
+    /// Issue #735: maintenance runs populate `destination_id` and `destination_name` even though
+    /// `backup_id` is empty.
+    #[test]
+    fn issue_735_cached_run_detail_header_populates_maintenance_destination() {
+        use kestic_core::clock::FakeClock;
+        use kestic_core::model::{Destination, DestinationKind};
+        use std::path::PathBuf;
+        use time::macros::datetime;
+
+        let clock = FakeClock::new(datetime!(2026-12-19 08:30:00 UTC));
+        let dest = Destination::new(
+            "Archive",
+            DestinationKind::Local {
+                path: PathBuf::from("/srv/archive"),
+            },
+        )
+        .expect("dest");
+        let dest_id = dest.id.as_str().to_string();
+        let mut run = Run::new_maintenance(&clock, dest.id.clone()).expect("maint run");
+        run.finish_ok(&clock, Some(0)).expect("finish_ok");
+        let run_id = run.id().as_str().to_string();
+
+        let state = test_state(&[], &[test_dest_summary(dest)], &[run]);
+        let cached = cached_run_detail_header(&state, &run_id).expect("cached header");
+
+        assert_eq!(cached.backup_id, "");
+        assert_eq!(cached.destination_id, dest_id);
+        assert_eq!(cached.destination_name, "Archive");
     }
 
     /// Issue #677: unknown run IDs return `None` so `prepare_run_detail` clears header fields.
