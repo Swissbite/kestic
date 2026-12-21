@@ -266,23 +266,29 @@ pub fn extract_last_run_error_info(
     info
 }
 
-/// Error code of a restore run: from its stats, or from the `error_kind: ` line of a legacy log;
-/// `None` for a restore that did not fail.
+/// Error code of a restore run: from the run itself, its stats, or the `error_kind: ` line of a
+/// legacy log; `None` for a restore that did not fail.
 pub fn restore_error_kind(run: &Run, log_lines: &[String]) -> Option<ErrorKind> {
     if run.status() != RunStatus::Error {
         return None;
     }
-    let kind = run.restore().and_then(|s| s.error_kind).or_else(|| {
-        log_lines
-            .iter()
-            .find_map(|l| split_timed_line(l).1.strip_prefix(ERROR_KIND_LINE))
-            .and_then(ErrorKind::parse)
-    });
+    let kind = run
+        .error_kind()
+        .or_else(|| run.restore().and_then(|s| s.error_kind))
+        .or_else(|| {
+            log_lines
+                .iter()
+                .find_map(|l| split_timed_line(l).1.strip_prefix(ERROR_KIND_LINE))
+                .and_then(ErrorKind::parse)
+        });
     Some(kind.unwrap_or(ErrorKind::Unknown))
 }
 
 /// The recovery action for a failed restore run from its classified `error_kind` and exit code.
 pub fn restore_error_action(kind: ErrorKind, exit_code: Option<i32>) -> Option<RecoveryAction> {
+    if kind == ErrorKind::IncompleteSnapshot {
+        return None;
+    }
     presentation_from_error_kind(kind, exit_code.unwrap_or(1), Vec::new(), None).action
 }
 

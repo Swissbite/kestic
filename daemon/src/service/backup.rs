@@ -774,6 +774,24 @@ mod tests {
             .finish_error(&clock, Some(12), Some(ErrorKind::WrongPassword))
             .expect("finish_error");
 
+        let mut run_level_only = Run::new_restore(&clock, dest.id.clone(), None).expect("restore");
+        run_level_only
+            .set_restore_stats(RestoreStats {
+                files_new: 0,
+                files_overwritten: 0,
+                files_kept: 0,
+                bytes_restored: 0,
+                target_dir: "/tmp/restore".to_string(),
+                overwrite: RestoreOverwrite::Never,
+                selection_count: 0,
+                error_kind: None,
+            })
+            .expect("stats");
+        run_level_only
+            .finish_error(&clock, Some(11), Some(ErrorKind::Locked))
+            .expect("finish_error");
+        let run_level_id = run_level_only.id().as_str().to_string();
+
         let locked_id = locked_run.id().as_str().to_string();
         let pw_id = pw_run.id().as_str().to_string();
 
@@ -798,6 +816,9 @@ mod tests {
         core.history
             .upsert_run(&pw_run, &[])
             .expect("upsert pw_run");
+        core.history
+            .upsert_run(&run_level_only, &[])
+            .expect("upsert run_level_only");
         let shared = Arc::new(Mutex::new(core));
 
         let locked_detail =
@@ -813,6 +834,18 @@ mod tests {
         assert_eq!(
             pw_detail.error_action,
             Some(RecoveryAction::UpdateStoredPassword)
+        );
+
+        let run_level_detail =
+            get_run_detail_unlocked(&shared, &run_level_id).expect("run-level restore detail");
+        assert_eq!(run_level_detail.error_kind, Some(ErrorKind::Locked));
+        assert_eq!(
+            run_level_detail.error_action,
+            Some(RecoveryAction::UnlockRepository)
+        );
+        assert_eq!(
+            super::restore_error_action(ErrorKind::IncompleteSnapshot, Some(3)),
+            None
         );
     }
 }

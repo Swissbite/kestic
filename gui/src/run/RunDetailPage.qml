@@ -141,20 +141,39 @@ ActionScrollablePage {
         }
     }
 
+    function canRunRecoveryAction() {
+        var action = appBackend.selected_run_error_action;
+        if (action === "") return false;
+        if (action === "add_to_excludes") {
+            return appBackend.selected_run_backup_id !== "";
+        }
+        if (action === "check_restic_source") {
+            return true;
+        }
+        if (action === "update_stored_password" || action === "unlock_repository") {
+            if (appBackend.selected_run_destination_id === "") return false;
+            var dest = rootWindow.findDestinationData(appBackend.selected_run_destination_id);
+            return Boolean(dest) || appBackend.state_loading;
+        }
+        return false;
+    }
+
     // Runs the action that fixes the run's error or warning, as the error message offers it.
     function runRecoveryAction() {
         var action = appBackend.selected_run_error_action;
         var dest = rootWindow.findDestinationData(appBackend.selected_run_destination_id);
+        var hasDest = appBackend.selected_run_destination_id !== ""
+            && (Boolean(dest) || appBackend.state_loading);
         if (action === "add_to_excludes" && appBackend.selected_run_backup_id !== "") {
             rootWindow.openBackupExcludesPage(appBackend.selected_run_backup_id);
         } else if (action === "check_restic_source") {
             rootWindow.openSettingsWindow();
-        } else if (action === "update_stored_password" && dest) {
+        } else if (action === "update_stored_password" && hasDest) {
             rootWindow.openUpdatePasswordDialog(
                 appBackend.selected_run_destination_id,
-                dest.name
+                dest ? dest.name : appBackend.selected_run_destination_name
             );
-        } else if (action === "unlock_repository" && dest) {
+        } else if (action === "unlock_repository" && hasDest) {
             // The destination detail offers to remove the lock.
             rootWindow.openDestinationDetailById(appBackend.selected_run_destination_id);
         } else {
@@ -510,7 +529,7 @@ ActionScrollablePage {
                         Kirigami.Action {
                             id: runFixAction
                             objectName: "runFixAction"
-                            visible: appBackend.selected_run_error_action !== ""
+                            visible: page.canRunRecoveryAction()
                             enabled: appBackend.daemon_usable
                             // The action opens the exclude rules; adding one path is the button
                             // in the list of unreadable files.
