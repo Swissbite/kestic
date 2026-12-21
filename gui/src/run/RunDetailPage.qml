@@ -144,16 +144,17 @@ ActionScrollablePage {
     // Runs the action that fixes the run's error or warning, as the error message offers it.
     function runRecoveryAction() {
         var action = appBackend.selected_run_error_action;
+        var dest = rootWindow.findDestinationData(appBackend.selected_run_destination_id);
         if (action === "add_to_excludes" && appBackend.selected_run_backup_id !== "") {
             rootWindow.openBackupExcludesPage(appBackend.selected_run_backup_id);
         } else if (action === "check_restic_source") {
             rootWindow.openSettingsWindow();
-        } else if (action === "update_stored_password" && appBackend.selected_run_destination_id !== "") {
+        } else if (action === "update_stored_password" && dest) {
             rootWindow.openUpdatePasswordDialog(
                 appBackend.selected_run_destination_id,
-                appBackend.selected_run_destination_name
+                dest.name
             );
-        } else if (action === "unlock_repository" && appBackend.selected_run_destination_id !== "") {
+        } else if (action === "unlock_repository" && dest) {
             // The destination detail offers to remove the lock.
             rootWindow.openDestinationDetailById(appBackend.selected_run_destination_id);
         } else {

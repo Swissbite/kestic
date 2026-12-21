@@ -17,7 +17,9 @@ use common::m3::{
 use common::{CapturedNotification, invoke_notification_action, run_isolated_test};
 use kestic_core::model::{RunStatus, Schedule};
 use kestic_core::secrets::{SecretKind, SecretStore, SecretValue};
-use kestic_daemon::dbus_api::{KESTIC_BUS_NAME, KESTIC_INTERFACE_V1};
+use kestic_daemon::dbus_api::{
+    KESTIC_BUS_NAME, KESTIC_INTERFACE_V1, RestoreRequest, RestoreTarget,
+};
 use kestic_daemon::service::DaemonOutcome;
 use kestic_test_support::gui::{IsolatedEnv, SmokeContext};
 use kestic_test_support::password::strong_password;
@@ -580,6 +582,101 @@ fn issue_735_maintenance_fix_opens_recovery_target() {
                     ("KESTIC_SMOKE_RUN_ID", &maint_pw_run),
                     ("KESTIC_SMOKE_DEST_ID", &dest_id),
                     ("KESTIC_SMOKE_DEST_NAME", &dest_name),
+                ],
+            );
+
+            rig.daemon.stop();
+        },
+    );
+}
+
+/// Issue #735: failed unassigned Restore runs (`RunKind::Restore { backup_id: None }`) expose
+/// `error_action` and `selected_run_destination_id` so `--show-run <id> --fix` routes to
+/// `DestinationDetailPage` instead of falling through to the Log tab.
+#[test]
+fn issue_735_unassigned_restore_fix_opens_recovery_target() {
+    run_isolated_test(
+        "issue_735_unassigned_restore_fix_opens_recovery_target",
+        "KESTIC_ISSUE_735_RESTORE_FIX_GUI_INNER",
+        |root| {
+            let _fakes = StdFakes::start();
+            let rig = M3Rig::start_on(
+                root,
+                &latest_variant(),
+                "",
+                KESTIC_BUS_NAME,
+                datetime!(2026-12-06 10:00:00 UTC),
+                |o| o.enable_scheduler = false,
+            );
+            let fx = add_manual(&rig, "RestoreBk");
+            rig.daemon
+                .client
+                .start_backup(fx.backup.id.as_str())
+                .expect("start backup");
+            let state = wait_for_state(
+                &rig.daemon.client,
+                Duration::from_secs(15),
+                "backup ok",
+                |s| {
+                    backup_summary(s, &fx.backup.id)
+                        .last_run
+                        .as_ref()
+                        .is_some_and(|r| r.status() == RunStatus::Ok)
+                },
+            );
+            let snapshot_id = backup_summary(&state, &fx.backup.id)
+                .last_run
+                .as_ref()
+                .and_then(|r| r.stats())
+                .and_then(|s| s.snapshot_id.as_ref())
+                .expect("snapshot id")
+                .as_str()
+                .to_string();
+
+            // Remove the backup so the subsequent restore has `backup_id: None`.
+            rig.daemon
+                .client
+                .remove_backup(fx.backup.id.as_str())
+                .expect("remove backup");
+            rig.wrapper.fail(
+                "restore",
+                11,
+                r#"{"message_type":"exit_error","code":11,"message":"Fatal: repository locked for test"}"#,
+            );
+            let dest_id = fx.dest.id.as_str().to_string();
+            let restore_run_id = rig
+                .daemon
+                .client
+                .start_restore(&RestoreRequest {
+                    destination_id: dest_id.clone(),
+                    snapshot_id,
+                    selection: Vec::new(),
+                    target: RestoreTarget::NewFolder {
+                        dir: root.join("restore-target").to_string_lossy().into_owned(),
+                    },
+                    overwrite: Default::default(),
+                    preview_id: None,
+                })
+                .expect("start restore");
+            wait_for_state(
+                &rig.daemon.client,
+                Duration::from_secs(15),
+                "unassigned restore lock error",
+                |s| {
+                    s.recent_runs.iter().any(|r| {
+                        r.id().as_str() == restore_run_id && r.status() == RunStatus::Error
+                    })
+                },
+            );
+
+            notify_details(
+                root,
+                "restore-unlock-fix",
+                &["--show-run", &restore_run_id, "--fix"],
+                &[
+                    ("KESTIC_SMOKE_EXPECT_FOCUS", "destination"),
+                    ("KESTIC_SMOKE_RUN_ID", &restore_run_id),
+                    ("KESTIC_SMOKE_DEST_ID", &dest_id),
                 ],
             );
 

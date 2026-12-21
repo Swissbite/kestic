@@ -281,6 +281,11 @@ pub fn restore_error_kind(run: &Run, log_lines: &[String]) -> Option<ErrorKind> 
     Some(kind.unwrap_or(ErrorKind::Unknown))
 }
 
+/// The recovery action for a failed restore run from its classified `error_kind` and exit code.
+pub fn restore_error_action(kind: ErrorKind, exit_code: Option<i32>) -> Option<RecoveryAction> {
+    presentation_from_error_kind(kind, exit_code.unwrap_or(1), Vec::new(), None).action
+}
+
 /// Computes `GetRunDetail` error code, recovery action, and raw detail without inspecting
 /// localized summary strings.
 pub fn run_detail_error_info(

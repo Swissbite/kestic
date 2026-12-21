@@ -25,7 +25,7 @@ use kestic_core::provider::resolve_and_check_in;
 use kestic_core::restic::{ResticCommandSpec, Transport, parse_recorded_invocation, quote_shell};
 use kestic_core::revision::revision_of;
 use kestic_core::run::errors::{
-    restore_error_kind, run_detail_error_info, unreadable_items_from_lines,
+    restore_error_action, restore_error_kind, run_detail_error_info, unreadable_items_from_lines,
 };
 use kestic_core::schedule::scheduler;
 use kestic_core::sync::LockUnpoisoned;
@@ -501,6 +501,9 @@ pub(crate) fn get_run_detail_unlocked(
 
     if matches!(run.kind(), RunKind::Restore { .. }) {
         error_kind = restore_error_kind(&run, &log_lines);
+        if let Some(kind) = error_kind {
+            error_action = restore_error_action(kind, run.exit_code());
+        }
     } else if matches!(run.status(), RunStatus::Error | RunStatus::Warning) {
         unreadable_files = unreadable_items_from_lines(log_lines.iter().map(String::as_str));
         let transport = snap
@@ -713,5 +716,103 @@ mod tests {
                 "(a) {shell} must parse zero-arg command back to exact executable"
             );
         }
+    }
+
+    #[test]
+    fn issue_735_get_run_detail_exposes_restore_error_actions() {
+        use super::get_run_detail_unlocked;
+        use crate::service::DaemonCore;
+        use crate::service::state::DaemonRunConfig;
+        use kestic_core::clock::FakeClock;
+        use kestic_core::model::{Destination, DestinationKind, RestoreStats};
+        use kestic_core::restic::RecoveryAction;
+        use kestic_core::secrets::InMemorySecretStore;
+        use kestic_i18n::codes::{ErrorKind, RestoreOverwrite};
+        use std::sync::{Arc, Mutex};
+        use time::macros::datetime;
+
+        let clock = FakeClock::new(datetime!(2026-12-21 10:00:00 UTC));
+        let dest = Destination::new(
+            "NAS",
+            DestinationKind::Local {
+                path: PathBuf::from("/srv/nas"),
+            },
+        )
+        .expect("dest");
+
+        let mut locked_run = Run::new_restore(&clock, dest.id.clone(), None).expect("restore");
+        locked_run
+            .set_restore_stats(RestoreStats {
+                files_new: 0,
+                files_overwritten: 0,
+                files_kept: 0,
+                bytes_restored: 0,
+                target_dir: "/tmp/restore".to_string(),
+                overwrite: RestoreOverwrite::Never,
+                selection_count: 0,
+                error_kind: Some(ErrorKind::Locked),
+            })
+            .expect("stats");
+        locked_run
+            .finish_error(&clock, Some(11), Some(ErrorKind::Locked))
+            .expect("finish_error");
+
+        let mut pw_run = Run::new_restore(&clock, dest.id.clone(), None).expect("restore");
+        pw_run
+            .set_restore_stats(RestoreStats {
+                files_new: 0,
+                files_overwritten: 0,
+                files_kept: 0,
+                bytes_restored: 0,
+                target_dir: "/tmp/restore".to_string(),
+                overwrite: RestoreOverwrite::Never,
+                selection_count: 0,
+                error_kind: Some(ErrorKind::WrongPassword),
+            })
+            .expect("stats");
+        pw_run
+            .finish_error(&clock, Some(12), Some(ErrorKind::WrongPassword))
+            .expect("finish_error");
+
+        let locked_id = locked_run.id().as_str().to_string();
+        let pw_id = pw_run.id().as_str().to_string();
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let cfg = DaemonRunConfig {
+            bus_name: kestic_test_support::bus::test_bus_name("Test.", "Issue735Restore"),
+            config_path: Some(dir.path().join("config.toml")),
+            state_dir: Some(dir.path().join("state")),
+            clock: Arc::new(clock),
+            secret_store: Some(Arc::new(InMemorySecretStore::new())),
+            enable_system_monitors: false,
+            enable_scheduler: false,
+            enable_binary_watch: false,
+            program_search_path: Some(std::ffi::OsString::new()),
+            ..DaemonRunConfig::default()
+        };
+        let mut core = DaemonCore::new(&cfg).expect("DaemonCore::new");
+        core.config.destinations.push(dest);
+        core.history
+            .upsert_run(&locked_run, &[])
+            .expect("upsert locked_run");
+        core.history
+            .upsert_run(&pw_run, &[])
+            .expect("upsert pw_run");
+        let shared = Arc::new(Mutex::new(core));
+
+        let locked_detail =
+            get_run_detail_unlocked(&shared, &locked_id).expect("locked restore detail");
+        assert_eq!(locked_detail.error_kind, Some(ErrorKind::Locked));
+        assert_eq!(
+            locked_detail.error_action,
+            Some(RecoveryAction::UnlockRepository)
+        );
+
+        let pw_detail = get_run_detail_unlocked(&shared, &pw_id).expect("pw restore detail");
+        assert_eq!(pw_detail.error_kind, Some(ErrorKind::WrongPassword));
+        assert_eq!(
+            pw_detail.error_action,
+            Some(RecoveryAction::UpdateStoredPassword)
+        );
     }
 }

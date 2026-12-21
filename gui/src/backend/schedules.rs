@@ -969,6 +969,41 @@ mod tests {
         assert_eq!(cached.destination_name, "Archive");
     }
 
+    /// Issue #735: unassigned restore runs populate `destination_id` and `destination_name` even
+    /// though `backup_id` is empty.
+    #[test]
+    fn issue_735_cached_run_detail_header_populates_unassigned_restore_destination() {
+        use kestic_core::clock::FakeClock;
+        use kestic_core::model::{Destination, DestinationKind};
+        use std::path::PathBuf;
+        use time::macros::datetime;
+
+        let clock = FakeClock::new(datetime!(2026-12-19 08:30:00 UTC));
+        let dest = Destination::new(
+            "Vault",
+            DestinationKind::Local {
+                path: PathBuf::from("/srv/vault"),
+            },
+        )
+        .expect("dest");
+        let dest_id = dest.id.as_str().to_string();
+        let mut run = Run::new_restore(&clock, dest.id.clone(), None).expect("restore run");
+        run.finish_error(
+            &clock,
+            Some(11),
+            Some(kestic_i18n::codes::ErrorKind::Locked),
+        )
+        .expect("finish_error");
+        let run_id = run.id().as_str().to_string();
+
+        let state = test_state(&[], &[test_dest_summary(dest)], &[run]);
+        let cached = cached_run_detail_header(&state, &run_id).expect("cached header");
+
+        assert_eq!(cached.backup_id, "");
+        assert_eq!(cached.destination_id, dest_id);
+        assert_eq!(cached.destination_name, "Vault");
+    }
+
     /// Issue #677: unknown run IDs return `None` so `prepare_run_detail` clears header fields.
     #[test]
     fn issue_677_cached_run_detail_header_returns_none_for_unknown_run() {

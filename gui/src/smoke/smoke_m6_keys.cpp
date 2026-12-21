@@ -950,6 +950,7 @@ void check_notification_focus(QQuickWindow* window, QObject* backend, const std:
                 QQuickItem* page = lookup(window, "destinationDetailPage");
                 return backend->property("selected_run_id").toString() == run_id
                     && page != nullptr && !pages_moving(window)
+                    && !page->property("currentData").isNull()
                     && (dest_id.isEmpty() || page->property("destinationId").toString() == dest_id);
             },
             [=]() { smoke_finish("M6", warnings.get(), window, out_path); });
