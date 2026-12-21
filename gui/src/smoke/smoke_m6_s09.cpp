@@ -278,6 +278,10 @@ QList<MvpScreen> all_mvp_screens(QQuickWindow* w, const QString& home, const QSt
     }
     s << MvpScreen { QStringLiteral("backup preview"), [w, home] {
                      call(w, "openBackupDryRunPreviewPage", { home, QStringLiteral("{}") });
+                     wait_until([&] {
+                         QQuickItem* page = lookup(w, "backupPreviewPage");
+                         return page && page->property("dryRunState").toString() != QLatin1String("running");
+                     }, 30000);
                      settle(w);
                  } };
     s << MvpScreen { QStringLiteral("destinations"), [w] { switch_tab(w, 2); } };
