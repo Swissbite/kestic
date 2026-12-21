@@ -170,13 +170,12 @@ export interface ShowcaseTexts extends SharedChromeTexts {
     readonly title: string;
     readonly releaseHighlights: string;
     readonly onlineHandbook: string;
-    readonly plannedAfter: string;
-    readonly milestoneHistorySummary: string;
+    readonly openMilestones: string;
+    readonly releaseHistorySummary: string;
     readonly fallback: {
       readonly title: string;
       readonly summary: string;
       readonly releaseHighlights: string;
-      readonly plannedAfter: string;
     };
     readonly releases: Readonly<Record<string, LocalizedReleaseStatus>>;
     readonly milestones: readonly LocalizedMilestone[];

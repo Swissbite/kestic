@@ -12,10 +12,10 @@ interface Props {
   release: Release | null;
   releasesUrl: string;
   handbookUrl: string;
-  afterMvpUrl: string;
+  milestonesUrl: string;
 }
 
-const { t, release, releasesUrl, handbookUrl, afterMvpUrl } = Astro.props;
+const { t, release, releasesUrl, handbookUrl, milestonesUrl } = Astro.props;
 const resolved = resolveStatusRelease(t.status, release, releasesUrl);
 ---
 
@@ -27,12 +27,12 @@ const resolved = resolveStatusRelease(t.status, release, releasesUrl);
   <div class="status-links mono">
     <ExternalLink href={resolved.releaseHighlightsUrl} newTabLabel={t.externalLinkSuffix}>{resolved.releaseHighlightsLabel}</ExternalLink>
     <a href={handbookUrl}>{t.status.onlineHandbook}</a>
-    <ExternalLink href={afterMvpUrl} newTabLabel={t.externalLinkSuffix}>{resolved.plannedAfterLabel}</ExternalLink>
+    <ExternalLink href={milestonesUrl} newTabLabel={t.externalLinkSuffix}>{t.status.openMilestones}</ExternalLink>
   </div>
   {
     resolved.milestones.length > 0 && (
       <details class="milestones">
-        <summary class="mono">{resolved.milestoneHistorySummary}</summary>
+        <summary class="mono">{resolved.releaseHistorySummary}</summary>
         <ol>
           {
             resolved.milestones.map((m) => (

@@ -44,8 +44,7 @@ export interface ResolvedStatusRelease {
   readonly summary: string;
   readonly releaseHighlightsLabel: string;
   readonly releaseHighlightsUrl: string;
-  readonly plannedAfterLabel: string;
-  readonly milestoneHistorySummary: string;
+  readonly releaseHistorySummary: string;
   readonly milestones: readonly LocalizedMilestone[];
 }
 
@@ -99,50 +98,38 @@ export function selectNewestReleaseTag(
   return tags[0] ?? null;
 }
 
+function compareMilestoneIdsDesc(a: string, b: string): number {
+  const sa = parseSemverTag(a);
+  const sb = parseSemverTag(b);
+  if (sa !== null && sb !== null) {
+    return compareSemverTagsDesc(a, b);
+  }
+  if (sa !== null) return -1;
+  if (sb !== null) return 1;
+  const ma = /^M([0-9]+)$/.exec(a);
+  const mb = /^M([0-9]+)$/.exec(b);
+  if (ma !== null && mb !== null) {
+    return Number(mb[1]) - Number(ma[1]);
+  }
+  return b.localeCompare(a);
+}
+
 function filterMilestonesForTag(
   milestones: readonly LocalizedMilestone[],
   activeTag: string | null,
 ): readonly LocalizedMilestone[] {
   const activeParsed = activeTag === null ? null : parseSemverTag(activeTag);
-  return milestones.filter((m) => {
-    if (parseSemverTag(m.id) === null) {
-      return /^M[0-9]+$/.test(m.id);
-    }
-    if (activeTag === null || activeParsed === null) {
-      return false;
-    }
-    return compareSemverTagsDesc(m.id, activeTag) >= 0;
-  });
-}
-
-function formatMilestoneIds(milestones: readonly LocalizedMilestone[]): string {
-  const parts: string[] = [];
-  let i = 0;
-  while (i < milestones.length) {
-    const id = milestones[i]!.id;
-    const mMatch = /^M([0-9]+)$/.exec(id);
-    if (mMatch !== null) {
-      let end = i;
-      let num = Number(mMatch[1]);
-      while (end + 1 < milestones.length) {
-        const nextMatch = /^M([0-9]+)$/.exec(milestones[end + 1]!.id);
-        if (nextMatch !== null && Number(nextMatch[1]) === num + 1) {
-          end += 1;
-          num += 1;
-        } else {
-          break;
-        }
+  return milestones
+    .filter((m) => {
+      if (parseSemverTag(m.id) === null) {
+        return /^M[0-9]+$/.test(m.id);
       }
-      if (end > i) {
-        parts.push(`${milestones[i]!.id}–${milestones[end]!.id}`);
-        i = end + 1;
-        continue;
+      if (activeTag === null || activeParsed === null) {
+        return false;
       }
-    }
-    parts.push(id);
-    i += 1;
-  }
-  return parts.join(", ");
+      return compareSemverTagsDesc(m.id, activeTag) >= 0;
+    })
+    .sort((a, b) => compareMilestoneIdsDesc(a.id, b.id));
 }
 
 export function resolveStatusRelease(
@@ -153,23 +140,15 @@ export function resolveStatusRelease(
   // Validate templates upfront regardless of whether `releases` has entries.
   parseTemplate(status.title, ["tag"]);
   parseTemplate(status.releaseHighlights, ["tag"]);
-  parseTemplate(status.plannedAfter, ["tag"]);
-  parseTemplate(status.milestoneHistorySummary, ["ids"]);
 
   const newestForRelease =
     release !== null ? selectNewestReleaseTag(status.releases, release.tag) : selectNewestReleaseTag(status.releases);
 
   const buildMilestoneSummary = (capTag: string | null) => {
     const filteredMilestones = filterMilestonesForTag(status.milestones, capTag);
-    const milestoneHistorySummary =
-      filteredMilestones.length === 0
-        ? ""
-        : formatSinglePlaceholder(
-            status.milestoneHistorySummary,
-            "ids",
-            formatMilestoneIds(filteredMilestones),
-          );
-    return { filteredMilestones, milestoneHistorySummary };
+    const releaseHistorySummary =
+      filteredMilestones.length === 0 ? "" : status.releaseHistorySummary;
+    return { filteredMilestones, releaseHistorySummary };
   };
 
   if (
@@ -178,60 +157,53 @@ export function resolveStatusRelease(
     Object.hasOwn(status.releases, release.tag)
   ) {
     const entry = status.releases[release.tag]!;
-    const { filteredMilestones, milestoneHistorySummary } = buildMilestoneSummary(release.tag);
+    const { filteredMilestones, releaseHistorySummary } = buildMilestoneSummary(release.tag);
     return {
       tag: release.tag,
       title: formatSinglePlaceholder(status.title, "tag", release.tag),
       summary: entry.summary,
       releaseHighlightsLabel: formatSinglePlaceholder(status.releaseHighlights, "tag", release.tag),
       releaseHighlightsUrl: release.url,
-      plannedAfterLabel: formatSinglePlaceholder(status.plannedAfter, "tag", release.tag),
-      milestoneHistorySummary,
+      releaseHistorySummary,
       milestones: filteredMilestones,
     };
   }
 
   if (newestForRelease !== null) {
     const entry = status.releases[newestForRelease]!;
-    const { filteredMilestones, milestoneHistorySummary } = buildMilestoneSummary(newestForRelease);
+    const { filteredMilestones, releaseHistorySummary } = buildMilestoneSummary(newestForRelease);
     return {
       tag: newestForRelease,
       title: formatSinglePlaceholder(status.title, "tag", newestForRelease),
       summary: entry.summary,
       releaseHighlightsLabel: status.fallback.releaseHighlights,
       releaseHighlightsUrl: releasesUrl,
-      plannedAfterLabel:
-        release !== null
-          ? status.fallback.plannedAfter
-          : formatSinglePlaceholder(status.plannedAfter, "tag", newestForRelease),
-      milestoneHistorySummary,
+      releaseHistorySummary,
       milestones: filteredMilestones,
     };
   }
 
   if (release !== null && parseSemverTag(release.tag) !== null) {
-    const { filteredMilestones, milestoneHistorySummary } = buildMilestoneSummary(release.tag);
+    const { filteredMilestones, releaseHistorySummary } = buildMilestoneSummary(release.tag);
     return {
       tag: release.tag,
       title: formatSinglePlaceholder(status.title, "tag", release.tag),
       summary: status.fallback.summary,
       releaseHighlightsLabel: formatSinglePlaceholder(status.releaseHighlights, "tag", release.tag),
       releaseHighlightsUrl: release.url,
-      plannedAfterLabel: formatSinglePlaceholder(status.plannedAfter, "tag", release.tag),
-      milestoneHistorySummary,
+      releaseHistorySummary,
       milestones: filteredMilestones,
     };
   }
 
-  const { filteredMilestones, milestoneHistorySummary } = buildMilestoneSummary(null);
+  const { filteredMilestones, releaseHistorySummary } = buildMilestoneSummary(null);
   return {
     tag: null,
     title: status.fallback.title,
     summary: status.fallback.summary,
     releaseHighlightsLabel: status.fallback.releaseHighlights,
     releaseHighlightsUrl: releasesUrl,
-    plannedAfterLabel: status.fallback.plannedAfter,
-    milestoneHistorySummary,
+    releaseHistorySummary,
     milestones: filteredMilestones,
   };
 }

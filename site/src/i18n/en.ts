@@ -311,99 +311,33 @@ export const EN_SHOWCASE: ShowcaseTexts = {
     title: "Release {tag}",
     releaseHighlights: "{tag} release highlights",
     onlineHandbook: "Online handbook",
-    plannedAfter: "Planned after {tag}",
-    milestoneHistorySummary: "Milestone history ({ids})",
+    openMilestones: "Open milestones",
+    releaseHistorySummary: "Release history",
     fallback: {
       title: "Releases",
       summary: "See all published Kestic releases on GitHub.",
       releaseHighlights: "All releases on GitHub",
-      plannedAfter: "Planned features",
     },
     releases: {
       "v0.9.0": {
         summary:
-          "Eight milestones (M0–M7), v0.7.1, v0.8.0, and v0.9.0 (Languages & German handbook) are complete — adding a full German desktop translation with automatic Swiss and Liechtenstein variants, German online and offline handbooks and manual page, a multilingual website, locale-aware numbers, and narrow-layout polish.",
+          "Languages & German handbook: full German desktop translation with automatic Swiss and Liechtenstein variants, German online and offline handbooks and manual page, a multilingual website, locale-aware numbers, and narrow-layout polish.",
       },
       "v0.9.1": {
         summary:
-          "Eight milestones (M0–M7), v0.7.1, v0.8.0, v0.9.0, and v0.9.1 (UI polish & small fixes) are complete — refining page transitions, loading states, narrow-window command cards, website translation structure, and path-scoped CI checks.",
+          "UI polish & small fixes: flicker-free page transitions, immediate run headers and loading states, narrow-window command cards, and a cleaner website translation structure.",
       },
       "v0.9.2": {
         summary:
-          "Eight milestones (M0–M7), v0.7.1, v0.8.0, v0.9.0, v0.9.1, and v0.9.2 (UI polish, accessibility & tray improvements) are complete — adding a History Maintenance filter and live log auto-follow, clearer offline-drive and unreachable-service states, System Tray window toggle, Ctrl+R / F5 refresh, and improved screen-reader progress announcements.",
+          "UI polish, accessibility & tray improvements: History Maintenance filter and live log auto-follow, clearer offline-drive and unreachable-service states, System Tray left-click toggle, Ctrl+R / F5 refresh, and improved screen-reader progress announcements.",
       },
     },
     milestones: [
       {
-        id: "M0",
-        name: "Spike",
-        scope: "CXX-Qt, packaging, Secret Service, translations, System Tray.",
-        state: "done",
-      },
-      {
-        id: "M1",
-        name: "Walking skeleton",
-        scope: "First backup end-to-end as an installable .deb package.",
-        state: "done",
-      },
-      {
-        id: "M2",
-        name: "Backup configuration",
-        scope: "Exclude rules, retention with preview, dry run, source checks.",
-        state: "done",
-      },
-      {
-        id: "M3",
-        name: "Automation",
+        id: "v0.9.2",
+        name: "UI polish, accessibility & tray improvements",
         scope:
-          "Schedules, run conditions, retries, overdue checks, maintenance, sleep handling.",
-        state: "done",
-      },
-      {
-        id: "M4",
-        name: "Restore",
-        scope: "Browse, search, and compare snapshots; safe overwrite preview.",
-        state: "done",
-      },
-      {
-        id: "M5",
-        name: "Destinations and restic",
-        scope: "SFTP, S3, REST, rclone, and verified Kestic-managed restic.",
-        state: "done",
-      },
-      {
-        id: "M6",
-        name: "Onboarding and security",
-        scope:
-          "Five-step onboarding, recovery kit, new-computer restore, retention timeline, accessibility.",
-        state: "done",
-      },
-      {
-        id: "M7",
-        name: "Updates, help and care",
-        scope:
-          "Signed APT repository and KDE Discover updates, built-in F1 offline/online handbook, hourly schedules, snapshot deletion, password rotation, recovery kit on removable media, redacted diagnostic export.",
-        state: "done",
-      },
-      {
-        id: "v0.7.1",
-        name: "Snapshots & UX polish",
-        scope:
-          "Snapshots tab, recent snapshot preview and direct last-run link on backup details, multi-select exclude folders, schedule-aware retention timeline, folder-preserving restore, and three-column handbook layout.",
-        state: "done",
-      },
-      {
-        id: "v0.8.0",
-        name: "Mount, excludes & NAS",
-        scope:
-          "Read-only FUSE mount and Dolphin integration, opt-in unassigned retention and guided foreign-snapshot cleanup, limiting backups to the same file system by default with mount preview, and faster SFTP/network re-probing.",
-        state: "done",
-      },
-      {
-        id: "v0.9.0",
-        name: "Languages & German handbook",
-        scope:
-          "Full German interface with automatic Swiss and Liechtenstein variants, single-file translation workflow, German online/offline handbook and man page, multilingual showcase site, locale-aware numbers, and narrow-layout polish.",
+          "History Maintenance filter and live log auto-follow, last known state with timestamp when the background service is unreachable, offline-drive prompt in Snapshots, System Tray left-click toggle, Ctrl+R / F5 refresh, and screen-reader progress announcements.",
         state: "done",
       },
       {
@@ -414,10 +348,75 @@ export const EN_SHOWCASE: ShowcaseTexts = {
         state: "done",
       },
       {
-        id: "v0.9.2",
-        name: "UI polish, accessibility & tray improvements",
+        id: "v0.9.0",
+        name: "Languages & German handbook",
         scope:
-          "History Maintenance filter and live log auto-follow, last known state with timestamp when the background service is unreachable, offline-drive prompt in Snapshots, System Tray left-click toggle, Ctrl+R / F5 refresh, and screen-reader progress announcements.",
+          "Full German interface with automatic Swiss and Liechtenstein variants, single-file translation workflow, German online/offline handbook and man page, multilingual showcase site, locale-aware numbers, and narrow-layout polish.",
+        state: "done",
+      },
+      {
+        id: "v0.8.0",
+        name: "Mount, excludes & NAS",
+        scope:
+          "Read-only FUSE mount and Dolphin integration, opt-in unassigned retention and guided foreign-snapshot cleanup, limiting backups to the same file system by default with mount preview, and faster SFTP/network re-probing.",
+        state: "done",
+      },
+      {
+        id: "v0.7.1",
+        name: "Snapshots & UX polish",
+        scope:
+          "Snapshots tab, recent snapshot preview and direct last-run link on backup details, multi-select exclude folders, schedule-aware retention timeline, folder-preserving restore, and three-column handbook layout.",
+        state: "done",
+      },
+      {
+        id: "M7",
+        name: "Updates, help and care",
+        scope:
+          "Signed APT repository and KDE Discover updates, built-in F1 offline/online handbook, hourly schedules, snapshot deletion, password rotation, recovery kit on removable media, redacted diagnostic export.",
+        state: "done",
+      },
+      {
+        id: "M6",
+        name: "Onboarding and security",
+        scope:
+          "Five-step onboarding, recovery kit, new-computer restore, retention timeline, accessibility.",
+        state: "done",
+      },
+      {
+        id: "M5",
+        name: "Destinations and restic",
+        scope: "SFTP, S3, REST, rclone, and verified Kestic-managed restic.",
+        state: "done",
+      },
+      {
+        id: "M4",
+        name: "Restore",
+        scope: "Browse, search, and compare snapshots; safe overwrite preview.",
+        state: "done",
+      },
+      {
+        id: "M3",
+        name: "Automation",
+        scope:
+          "Schedules, run conditions, retries, overdue checks, maintenance, sleep handling.",
+        state: "done",
+      },
+      {
+        id: "M2",
+        name: "Backup configuration",
+        scope: "Exclude rules, retention with preview, dry run, source checks.",
+        state: "done",
+      },
+      {
+        id: "M1",
+        name: "Walking skeleton",
+        scope: "First backup end-to-end as an installable .deb package.",
+        state: "done",
+      },
+      {
+        id: "M0",
+        name: "Spike",
+        scope: "CXX-Qt, packaging, Secret Service, translations, System Tray.",
         state: "done",
       },
     ],
