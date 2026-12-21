@@ -5,6 +5,7 @@
 # Tests the per-language PR path gating of CodeQL (codeql-scope.sh) against
 # example file lists, git diffs, and fail-closed defaults. Part of `just _static-checks`.
 set -euo pipefail
+unset BASE_REF
 
 here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=codeql-scope.sh
@@ -182,6 +183,24 @@ actual_mid_fail="$( (
     codeql_scope_main outputs push
 ) 2> /dev/null )"
 check "$expected_all" "$actual_mid_fail" "mid-output failure emits clean all-true without duplicates"
+
+# 12. PRs targeting main (BASE_REF=main) always enable all 4 languages so Code Scanning
+# rulesets on main never block as neutral ("configurations not found"); non-main bases
+# keep path-scoped skipping.
+actual_main_site="$(BASE_REF=main codeql_scope pull_request <<< $'site/package.json\nsite/pnpm-lock.yaml')"
+check "$expected_all" "$actual_main_site" "PR targeting main with site-only diff enables all 4 languages"
+actual_main_docs="$(BASE_REF=main codeql_scope pull_request <<< 'README.md')"
+check "$expected_all" "$actual_main_docs" "PR targeting main with docs-only diff enables all 4 languages"
+expected_js="$(printf 'actions=false\nc-cpp=false\njavascript-typescript=true\nrust=false')"
+actual_next_site="$(BASE_REF=next-release codeql_scope pull_request <<< $'site/package.json\nsite/pnpm-lock.yaml')"
+check "$expected_js" "$actual_next_site" "PR targeting next-release with site-only diff keeps path scoping"
+printf '{"name":"site"}\n' > "$repo/site/package.json"
+in_repo git add site/package.json
+in_repo git commit -q -m site-only
+actual_next_cli="$(in_repo env BASE_REF=next-release "$here/codeql-scope.sh" outputs pull_request 2> /dev/null)"
+check "$expected_js" "$actual_next_cli" "direct CLI outputs pull_request with BASE_REF=next-release scopes site-only commit"
+actual_main_cli="$(in_repo env BASE_REF=main "$here/codeql-scope.sh" outputs pull_request 2> /dev/null)"
+check "$expected_all" "$actual_main_cli" "direct CLI outputs pull_request with BASE_REF=main enables all 4 languages"
 
 if [ "$failures" -ne 0 ]; then
     echo "test-codeql-scope.sh: $failures failure(s)" >&2

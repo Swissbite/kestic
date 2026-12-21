@@ -3,9 +3,11 @@
 # SPDX-License-Identifier: BSD-2-Clause
 
 # Which CodeQL language jobs (.github/workflows/codeql.yml) a run needs.
-# Pull requests enable only the languages whose files changed; every other event
-# (push, schedule, workflow_dispatch) and any empty diff or unexpected error
-# fails closed by enabling all four languages.
+# Pull requests into non-main branches (e.g. next-release) enable only the
+# languages whose files changed. Pull requests targeting `main` (BASE_REF=main),
+# every other event (push, schedule, workflow_dispatch), and any empty diff or
+# unexpected error fail closed by enabling all four languages — main's Code
+# Scanning ruleset requires results for every language configured on main.
 #
 #   codeql-scope.sh outputs <event> [<base> <head>]
 #       Lines `<lang>=true|false` for $GITHUB_OUTPUT. For a pull request the
@@ -32,7 +34,7 @@ codeql_scope() {
     local event="$1" file any=false
     local actions=false c_cpp=false js_ts=false rust=false
 
-    if [ "$event" != pull_request ]; then
+    if [ "$event" != pull_request ] || [ "${BASE_REF:-}" = main ]; then
         codeql_all_true
         return
     fi
@@ -83,14 +85,14 @@ codeql_scope_main() {
     case "$command" in
         outputs)
             local event="${2:-}"
-            if [ "$event" = pull_request ]; then
+            if [ "$event" = pull_request ] && [ "${BASE_REF:-}" != main ]; then
                 if ! files="$(codeql_changed_files "${3:-HEAD^1}" "${4:-HEAD}")"; then
                     echo "Warning: git diff failed for $event; enabling all CodeQL languages" >&2
                     codeql_all_true
                     return 0
                 fi
             fi
-            echo "CodeQL scope for ${event:-<empty>}; changed files:" >&2
+            echo "CodeQL scope for ${event:-<empty>} (base=${BASE_REF:-<unset>}); changed files:" >&2
             printf '%s\n' "${files:-(not compared)}" >&2
             if out="$(codeql_scope "$event" <<< "$files")"; then
                 printf '%s\n' "$out"
