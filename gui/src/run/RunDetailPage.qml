@@ -129,6 +129,11 @@ ActionScrollablePage {
 
     function applyNotificationFocus() {
         detailTabBar.currentIndex = 0;
+        if (appBackend.state_loading && notificationFocusTries < 120) {
+            notificationFocusTries += 1;
+            notificationFocusRetry.restart();
+            return;
+        }
         var hasAction = page.canRunRecoveryAction();
         var button = hasAction ? rootWindow.findActionButton(runDetailErrorMessage, runFixAction) : null;
         // The error message builds its buttons only once it shows; until then, try again.
@@ -156,8 +161,8 @@ ActionScrollablePage {
             return true;
         }
         if (action === "update_stored_password" || action === "unlock_repository") {
-            if (appBackend.selected_run_destination_id === "") return false;
-            return Boolean(page.currentDestination) || appBackend.state_loading;
+            return appBackend.selected_run_destination_id !== ""
+                && Boolean(page.currentDestination);
         }
         return false;
     }
@@ -166,8 +171,7 @@ ActionScrollablePage {
     function runRecoveryAction() {
         var action = appBackend.selected_run_error_action;
         var dest = page.currentDestination;
-        var hasDest = appBackend.selected_run_destination_id !== ""
-            && (Boolean(dest) || appBackend.state_loading);
+        var hasDest = appBackend.selected_run_destination_id !== "" && Boolean(dest);
         if (action === "add_to_excludes" && appBackend.selected_run_backup_id !== "") {
             rootWindow.openBackupExcludesPage(appBackend.selected_run_backup_id);
         } else if (action === "check_restic_source") {

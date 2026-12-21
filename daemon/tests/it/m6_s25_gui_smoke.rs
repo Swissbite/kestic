@@ -507,11 +507,16 @@ fn issue_735_maintenance_fix_opens_recovery_target() {
             );
 
             // 1. Locked repository during maintenance (`unlock_repository`) -> DestinationDetailPage.
-            rig.wrapper.fail(
-                "prune",
-                11,
-                r#"{"message_type":"exit_error","code":11,"message":"Fatal: repository locked for test"}"#,
+            let mut lock_cmd = restic_repo_cmd(
+                &rig.variant.bin,
+                &fx.repo_dir,
+                &fx.password,
+                &root.join("restic-cache"),
             );
+            lock_cmd.args(["check", "--read-data"]);
+            let mut killed = hold_repo_lock(lock_cmd, &fx.repo_dir);
+            killed.kill().expect("kill restic check");
+            let _ = killed.wait();
             rig.clock.set(datetime!(2026-12-06 11:00:05 UTC));
             let state_lock = wait_for_state(
                 &rig.daemon.client,
@@ -522,6 +527,7 @@ fn issue_735_maintenance_fix_opens_recovery_target() {
                         .last_maintenance_run
                         .as_ref()
                         .is_some_and(|r| r.status() == RunStatus::Error)
+                        && dest_summary(s, &fx.dest.id).stale_lock_count >= 1
                 },
             );
             let maint_lock_run = dest_summary(&state_lock, &fx.dest.id)
@@ -541,11 +547,11 @@ fn issue_735_maintenance_fix_opens_recovery_target() {
                     ("KESTIC_SMOKE_EXPECT_FOCUS", "destination"),
                     ("KESTIC_SMOKE_RUN_ID", &maint_lock_run),
                     ("KESTIC_SMOKE_DEST_ID", &dest_id),
+                    ("KESTIC_SMOKE_EXPECT_STALE_LOCK", "1"),
                 ],
             );
 
             // 2. Wrong stored password during maintenance (`update_stored_password`) -> UpdatePasswordDialog.
-            rig.wrapper.clear_fail("prune");
             common::isolated_secret_store()
                 .set_secret(
                     &fx.dest.id,

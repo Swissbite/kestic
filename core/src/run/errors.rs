@@ -285,9 +285,13 @@ pub fn restore_error_kind(run: &Run, log_lines: &[String]) -> Option<ErrorKind> 
         })
         .or_else(|| {
             run.exit_code().map(|code| {
-                classify_exit_for(Transport::Other, code, None, Vec::new(), "")
-                    .kind
-                    .error_kind()
+                if code == 3 {
+                    ErrorKind::Unknown
+                } else {
+                    classify_exit_for(Transport::Other, code, None, Vec::new(), "")
+                        .kind
+                        .error_kind()
+                }
             })
         });
     Some(kind.unwrap_or(ErrorKind::Unknown))

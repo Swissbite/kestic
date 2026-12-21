@@ -343,7 +343,7 @@ fn issue_735_maintenance_warning_and_legacy_restore_exit_codes() {
         Some(RecoveryAction::UnlockRepository)
     );
 
-    let mut legacy_pw = Run::new_restore(&clock, dest_id, None).expect("restore");
+    let mut legacy_pw = Run::new_restore(&clock, dest_id.clone(), None).expect("restore");
     legacy_pw
         .set_restore_stats(RestoreStats::default())
         .expect("stats");
@@ -357,5 +357,17 @@ fn issue_735_maintenance_warning_and_legacy_restore_exit_codes() {
     assert_eq!(
         restore_error_action(ErrorKind::WrongPassword, legacy_pw.exit_code()),
         Some(RecoveryAction::UpdateStoredPassword)
+    );
+
+    let mut legacy_exit3 = Run::new_restore(&clock, dest_id, None).expect("restore");
+    legacy_exit3
+        .set_restore_stats(RestoreStats::default())
+        .expect("stats");
+    legacy_exit3
+        .finish_error(&clock, Some(3), None)
+        .expect("finish_error");
+    assert_eq!(
+        restore_error_kind(&legacy_exit3, &[]),
+        Some(ErrorKind::Unknown)
     );
 }

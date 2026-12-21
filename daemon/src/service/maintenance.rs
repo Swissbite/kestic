@@ -720,6 +720,10 @@ fn run_single_maintenance_step(
                     out.prune_succeeded_at = ts;
                     out.stats.pruned = true;
                     out.stats.freed_bytes = parse_prune_freed_bytes(&step_res.log_lines);
+                    out.detected_stale_locks = Some(0);
+                    if out.error_kind == Some(ErrorKind::Locked) {
+                        out.error_kind = None;
+                    }
                 } else {
                     out.check_succeeded_at = ts;
                     out.stats.checked = true;
