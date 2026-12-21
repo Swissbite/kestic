@@ -328,8 +328,8 @@ fn ac_m4_00_1_a_dialogs_and_pages_have_their_own_qml_file() {
 fn ac_m4_00_1_c_dbus_interface_unchanged() {
     let spec = read("docs/spec/dbus-api.md");
     let members = interface_members(&read("daemon/src/dbus_server.rs"));
-    let spec_methods = spec_table_names(&spec, "## Methoden auf `net.daester.Kestic1`");
-    let spec_signals = spec_table_names(&spec, "## Signale auf `net.daester.Kestic1`");
+    let spec_methods = spec_table_names(&spec, "## Methods on `net.daester.Kestic1`");
+    let spec_signals = spec_table_names(&spec, "## Signals on `net.daester.Kestic1`");
     assert!(
         spec_methods.len() > 20 && spec_signals.len() > 5,
         "dbus-api.md tables not found"

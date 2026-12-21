@@ -1,26 +1,26 @@
-# ADR 0011: Code nach Fachbereichen, D-Bus als einzige stabile Schnittstelle
+# ADR 0011: Code by Feature Areas, D-Bus as the Sole Stable Interface
 
-- Status: angenommen
-- Datum: 2026-12-02
+- Status: accepted
+- Date: 2026-12-02
 
-## Kontext
+## Context
 
-`core/src`, `daemon/src/service` und `gui/src` lagen flach: 69, 27 und 38 Rust-Dateien auf einer Ebene, dazu 67 QML-Dateien in `gui/src/qml/`. In Rust sind Module auch Sichtbarkeitsgrenzen; flach heisst, dass fast alles alles sieht und kein Bereich eine eigene Schnittstelle hat. Lange Pfade wie `crate::destination::generic::missing_credentials(…)` machen jede Verschiebung zu vielen Änderungen ohne Mehrwert.
+`core/src`, `daemon/src/service`, and `gui/src` lay flat: 69, 27, and 38 Rust files on one level, plus 67 QML files in `gui/src/qml/`. In Rust, modules are also visibility boundaries; flat means almost everything sees everything and no area has its own interface. Long paths like `crate::destination::generic::missing_credentials(…)` turn every move into many changes without added value.
 
-AC-M4-00-1 (c) verlangte beim Aufteilen in M4, dass die öffentliche API von `core` unverändert bleibt. Der Test dazu hielt die 19 obersten Module von damals fest. Damit blieben Namen wie `history`, `scheduler` und `backup_progress` oben, auch wo das Glossar einen Bereich vorgibt (Lauf = `Run`, Zeitplan = `Schedule`).
+AC-M4-00-1 (c) required during the M4 split that the public API of `core` remain unchanged. Its test pinned the 19 top-level modules of that time. Thus names like `history`, `scheduler`, and `backup_progress` stayed at the top even where the glossary defines an area (Run = `Run`, Schedule = `Schedule`).
 
-## Entscheid
+## Decision
 
-- Code liegt nach Fachbereichen: ab drei Dateien ein Ordner `<bereich>/` neben der Wurzel `<bereich>.rs`, ohne `mod.rs`. Bereichsnamen kommen aus dem [Glossar](../glossary.md) und sind in `core`, Daemon und GUI gleich. In der GUI liegen QML-Dateien, Modelle und Texte einer Seite zusammen im Ordner ihres Bereichs.
-- Die Sichtbarkeit zieht die Grenze eines Bereichs: privat, `pub(super)`, `pub(crate)`, `pub` nur für andere Crates und Tests.
-- Pfade: `use` statt langer Pfade; geprüft mit `clippy::absolute_paths` im ganzen Workspace.
-- Die einzige stabile Schnittstelle nach aussen ist das D-Bus-Interface laut [dbus-api.md](../dbus-api.md). Die API von `core` ist eine interne Schnittstelle des Workspaces: Sie darf sich mit jedem Umbau ändern; `daemon` und `gui` ziehen im selben Pull Request nach.
+- Code is organized by feature areas: from three files upwards, a folder `<area>/` next to the root `<area>.rs`, without `mod.rs`. Area names come from the [Glossary](../glossary.md) and are identical across `core`, daemon, and GUI. In the GUI, QML files, models, and texts of a page sit together in their area's folder.
+- Visibility draws the boundary of an area: private, `pub(super)`, `pub(crate)`, `pub` only for other crates and tests.
+- Paths: `use` instead of long paths; checked with `clippy::absolute_paths` across the workspace.
+- The sole stable external interface is the D-Bus interface per [dbus-api.md](../dbus-api.md). The API of `core` is an internal workspace interface: it may change with every refactor; `daemon` and `gui` update in the same pull request.
 
-Die Regeln im Einzelnen und die Bereichstabellen stehen in [architecture.md](../architecture.md) §Code-Struktur.
+The detailed rules and area tables live in [architecture.md](../architecture.md) §Code Structure.
 
-## Konsequenzen
+## Consequences
 
-- AC-M4-00-1 (c) ist im Teil «die öffentliche API von `core` bleibt unverändert» abgelöst; der Teil zum D-Bus-Interface gilt weiter und ist durch AC-M6-67-2 (a) belegt.
-- Module, die nur wegen AC-M4-00-1 (c) oben lagen, ziehen in ihren Bereich (M6-S68).
-- Ein Bruch zwischen `core`, `daemon` und `gui` fällt beim Kompilieren auf; eine Änderung am D-Bus-Interface braucht eine Änderung an dbus-api.md und fällt sonst im Test auf.
-- Neue Module brauchen einen Bereich oder bleiben als Einzelstück flach. Ein Bereich hat eine klare Abgrenzung; Sammelordner, deren Name nichts über den Inhalt sagt (`app`, `misc`, `utils`), gibt es nicht. Der Daemon-Bereich `state` ist so abgegrenzt: der Zustand, den der Daemon hält, zwischenspeichert und über `StatusChanged` und den Tray veröffentlicht.
+- AC-M4-00-1 (c) is superseded in the part "the public API of `core` remains unchanged"; the part about the D-Bus interface continues to apply and is verified by AC-M6-67-2 (a).
+- Modules that were only at the top because of AC-M4-00-1 (c) moved into their area (M6-S68).
+- Any break between `core`, `daemon`, and `gui` is caught at compile time; a change to the D-Bus interface requires a change to `dbus-api.md` and otherwise fails in tests.
+- New modules need an area or stay flat as singletons. An area has a clear boundary; catch-all folders whose name says nothing about the contents (`app`, `misc`, `utils`) do not exist. The daemon area `state` is bounded like this: the state the daemon holds, caches, and publishes via `StatusChanged` and the tray.

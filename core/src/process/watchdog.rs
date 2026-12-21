@@ -103,7 +103,7 @@ fn wait_for_stop_within(done_rx: &mpsc::Receiver<WatchdogSignal>, grace: Duratio
         }
         match done_rx.recv_timeout(remaining) {
             Ok(WatchdogSignal::Stop) | Err(mpsc::RecvTimeoutError::Disconnected) => return true,
-            Ok(WatchdogSignal::TriggerNow) => continue,
+            Ok(WatchdogSignal::TriggerNow) => {}
             Err(mpsc::RecvTimeoutError::Timeout) => return false,
         }
     }

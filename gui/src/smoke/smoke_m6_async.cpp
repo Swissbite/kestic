@@ -304,7 +304,9 @@ void run_secret_store_unlock_scene(QQuickWindow* window, QObject* backend,
             const QString expected = QStringLiteral(
                 "The password store (KWallet) is locked. Kestic cannot access the destinations.");
             const QString shown = backend->property("blocking_message").toString();
-            SMOKE_CHECK("M6", 12262, shown == expected, "locked blocking banner text");
+            SMOKE_CHECK("M6", 12262,
+                shown.startsWith(expected) && !shown.contains(QLatin1String("As of:")),
+                "locked blocking banner text must not carry stale marker");
             QQuickItem* banner = child_item(window, "blockingStatusBanner");
             SMOKE_CHECK("M6", 12263, banner != nullptr && banner->isVisible(),
                 "blockingStatusBanner must be visible");
@@ -530,15 +532,6 @@ void run_slow_edits_scene(QQuickWindow* window, QObject* backend,
     poll->start(50ms);
 }
 
-// The row of `id` in the model `model_name` (role `id_role`), or -1.
-int row_of(QQuickWindow* window, const char* model_name, const char* id_role, const QString& id) {
-    QAbstractItemModel* model = model_named(window, model_name);
-    for (int row = 0; model && row < model->rowCount(); ++row) {
-        if (role_value(model, row, id_role).toString() == id) return row;
-    }
-    return -1;
-}
-
 // AC-M6-33-1: replies that arrive late or out of order do not show stale data or undo the user's
 // edits. The test holds back the detail of run A, the snapshot list of backup A and renaming.
 // The window asks for run A then B, backup A's list then B's, renames A and saves A's exclude
@@ -564,7 +557,7 @@ void run_slow_order_scene(QQuickWindow* window, QObject* backend,
         }
         if (*step < 0) {
             if (backend->property("daemon_reachable").toBool()
-                    && row_of(window, "backupsModel", "backupId", backup_a) >= 0) {
+                    && model_row(window, "backupsModel", "backupId", backup_a) >= 0) {
                 *step = 0;
             }
             return;
@@ -586,7 +579,7 @@ void run_slow_order_scene(QQuickWindow* window, QObject* backend,
             QMetaObject::invokeMethod(backend, "renameBackup", Q_ARG(QString, backup_a), Q_ARG(QString, QStringLiteral("Renamed A")));
             break;
         case 5: {
-            const int row = row_of(window, "backupsModel", "backupId", backup_a);
+            const int row = model_row(window, "backupsModel", "backupId", backup_a);
             const QString excludes = role_value(model_named(window, "backupsModel"), row, "excludesJson").toString();
             QString revision;
             QMetaObject::invokeMethod(backend, "backupRevision", Q_RETURN_ARG(QString, revision), Q_ARG(QString, backup_a));
@@ -605,7 +598,7 @@ void run_slow_order_scene(QQuickWindow* window, QObject* backend,
             const QString shown_list = backend->property("restore_snapshots_backup_id").toString();
             SMOKE_CHECK2("M6", 12191, shown_list == backup_b, !backend->property("restore_snapshots_loading").toBool(),
                 QStringLiteral("(b) the snapshot list of %1 shows instead of backup B").arg(shown_list));
-            const int row = row_of(window, "backupsModel", "backupId", backup_a);
+            const int row = model_row(window, "backupsModel", "backupId", backup_a);
             const QString name = role_value(model_named(window, "backupsModel"), row, "name").toString();
             SMOKE_CHECK("M6", 12192, name == QLatin1String("Renamed A"),
                 QStringLiteral("(b) saving the exclude rules undid the rename: '%1'").arg(name));
@@ -683,11 +676,11 @@ void run_slow_save_scene(QQuickWindow* window, QObject* backend,
             SMOKE_CHECK("M6", 12257, !chain.hasError(), chain.error().toString());
             wait_then(window, 30000, 12199, QStringLiteral("the added backup never arrived"),
                 [=]() {
-                    return row_of(window, "backupsModel", "name", QStringLiteral("Added")) >= 0
+                    return model_row(window, "backupsModel", "name", QStringLiteral("Added")) >= 0
                         || !backend->property("last_action_error").toString().isEmpty();
                 },
                 [=]() {
-                    SMOKE_CHECK("M6", 12200, row_of(window, "backupsModel", "name", QStringLiteral("Added")) >= 0,
+                    SMOKE_CHECK("M6", 12200, model_row(window, "backupsModel", "name", QStringLiteral("Added")) >= 0,
                         QStringLiteral("adding failed: %1").arg(backend->property("last_action_error").toString()));
                     run_double_save(window, warnings, out_path);
                 });

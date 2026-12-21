@@ -7,12 +7,11 @@ import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import net.daester.kestic 1.0
 
-Kirigami.ScrollablePage {
+ActionScrollablePage {
     id: page
     objectName: "runDetailPage"
     title: appBackend.selected_run_title !== "" ? appBackend.selected_run_title : i18n("Run Details")
 
-    required property var rootWindow
     required property var appBackend
     required property var runLogsModel
     required property string runId
@@ -23,7 +22,20 @@ Kirigami.ScrollablePage {
     property bool pendingExcludeIsDir: false
     property int detailRequest: -1
     readonly property bool detailLoading: detailRequest > 0
+    property bool hasLoadedDetailOnce: false
     property bool showLoadingIndicator: false
+    property bool logAutoFollow: true
+    property bool _updatingLogs: false
+    property real _savedLogContentY: 0
+    readonly property bool isRunActive: appBackend.daemon_reachable
+        && page.runId !== ""
+        && appBackend.selected_run_id === page.runId
+        && (appBackend.selected_run_status_icon === "state-sync"
+            || appBackend.selected_run_status_icon === "chronometer")
+    onRunIdChanged: {
+        logAutoFollow = true;
+        hasLoadedDetailOnce = false;
+    }
     onDetailLoadingChanged: {
         if (detailLoading) {
             showLoadingIndicator = false;
@@ -80,6 +92,7 @@ Kirigami.ScrollablePage {
         runLogsModel.sync();
         rootWindow.afterDaemonCallFor(detailRequest, page, function(ok) {
             detailRequest = -1;
+            page.hasLoadedDetailOnce = true;
             var missedUpdate = modelsUpdateCountWhileLoading >= 2;
             modelsUpdateCountWhileLoading = 0;
             runLogsModel.setFilter(logLevelFilter(), logSearchField.text);
@@ -165,7 +178,53 @@ Kirigami.ScrollablePage {
     Component.onCompleted: refreshDetail()
     Component.onDestruction: {
         loadingIndicatorTimer.stop();
+        activeLogRefreshTimer.stop();
         rootWindow.forgetPendingCall(detailRequest);
+    }
+
+    Timer {
+        id: activeLogRefreshTimer
+        objectName: "activeLogRefreshTimer"
+        interval: 1000
+        repeat: true
+        running: rootWindow.visible
+            && page.visible
+            && page.isRunActive
+            && detailTabBar.currentIndex === 1
+            && !page.detailLoading
+        onTriggered: page.refreshDetail()
+    }
+
+    Connections {
+        target: page.runLogsModel
+        function onModelAboutToBeReset() {
+            page._updatingLogs = true;
+            page._savedLogContentY = runLogsListView.contentY;
+        }
+        function onModelReset() {
+            if (detailTabBar.currentIndex !== 1) {
+                page._updatingLogs = false;
+                return;
+            }
+            if (page.isRunActive && page.logAutoFollow && runLogsListView.count > 0) {
+                runLogsListView.positionViewAtEnd();
+            }
+            Qt.callLater(function() {
+                if (!page || !runLogsListView) {
+                    return;
+                }
+                if (detailTabBar.currentIndex === 1 && page.isRunActive) {
+                    if (page.logAutoFollow && runLogsListView.count > 0) {
+                        runLogsListView.positionViewAtEnd();
+                    } else if (!page.logAutoFollow) {
+                        var minY = runLogsListView.originY;
+                        var maxY = minY + Math.max(0, runLogsListView.contentHeight - runLogsListView.height);
+                        runLogsListView.contentY = Math.max(minY, Math.min(page._savedLogContentY, maxY));
+                    }
+                }
+                page._updatingLogs = false;
+            });
+        }
     }
 
     Timer {
@@ -196,20 +255,6 @@ Kirigami.ScrollablePage {
         }
     }
 
-    // The page shows its actions in its own bars (PageActionsBar.qml), not in Kirigami's.
-    globalToolBarStyle: Kirigami.ApplicationHeaderStyle.None
-
-    header: PageActionsBar {
-        ownerPage: page
-        narrow: page.rootWindow.narrowMode
-    }
-
-    footer: PageActionsBar {
-        ownerPage: page
-        narrow: page.rootWindow.narrowMode
-        atBottom: true
-    }
-
     // Show Command is ALWAYS present in ⋮ regardless of expert_mode
     actions: [
         Kirigami.Action {
@@ -236,6 +281,7 @@ Kirigami.ScrollablePage {
                 objectName: "confirmAddExcludeAction"
                 icon.name: "list-add-symbolic"
                 text: i18n("Add and Save")
+                enabled: appBackend.daemon_usable
                 onTriggered: {
                     rootWindow.afterDaemonCall(appBackend.addExcludePathToBackup(appBackend.selected_run_backup_id, page.pendingExcludePath), function(ok) {
                         if (ok) {
@@ -319,6 +365,22 @@ Kirigami.ScrollablePage {
             id: detailTabBar
             objectName: "runDetailTabBar"
             Layout.fillWidth: true
+
+            onCurrentIndexChanged: {
+                if (currentIndex === 1 && page.isRunActive && page.logAutoFollow && runLogsListView.count > 0) {
+                    page._updatingLogs = true;
+                    runLogsListView.positionViewAtEnd();
+                    Qt.callLater(function() {
+                        if (!page || !runLogsListView) {
+                            return;
+                        }
+                        if (detailTabBar.currentIndex === 1 && page.isRunActive && page.logAutoFollow && runLogsListView.count > 0) {
+                            runLogsListView.positionViewAtEnd();
+                        }
+                        page._updatingLogs = false;
+                    });
+                }
+            }
 
             Keys.onLeftPressed: function(event) {
                 if (currentIndex > 0) {
@@ -446,6 +508,7 @@ Kirigami.ScrollablePage {
                             id: runFixAction
                             objectName: "runFixAction"
                             visible: appBackend.selected_run_error_action !== ""
+                            enabled: appBackend.daemon_usable
                             // The action opens the exclude rules; adding one path is the button
                             // in the list of unreadable files.
                             text: appBackend.selected_run_error_action === "add_to_excludes"
@@ -513,7 +576,7 @@ Kirigami.ScrollablePage {
                         // add the file to the exclude rules like the button of the row.
                         onClicked: {
                             ListView.view.currentIndex = index;
-                            if (appBackend.selected_run_backup_id !== "") page.askToExclude(modelData);
+                            if (appBackend.selected_run_backup_id !== "" && appBackend.daemon_usable) page.askToExclude(modelData);
                         }
 
                         FocusRing {
@@ -536,6 +599,7 @@ Kirigami.ScrollablePage {
                                 objectName: "addUnreadableExcludeButton"
                                 text: appBackend.recoveryActionLabel("add_to_excludes")
                                 visible: appBackend.selected_run_backup_id !== ""
+                                enabled: appBackend.daemon_usable
                                 focusPolicy: Qt.NoFocus
                                 Accessible.name: i18n("Add %1 to exclude rules", unreadableRow.modelData)
                                 onClicked: page.askToExclude(unreadableRow.modelData)
@@ -630,7 +694,7 @@ Kirigami.ScrollablePage {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
                     Layout.topMargin: Kirigami.Units.largeSpacing
-                    visible: page.showLoadingIndicator && runLogsListView.count === 0
+                    visible: page.showLoadingIndicator && !page.hasLoadedDetailOnce && runLogsListView.count === 0
                     text: Texts.label("loading")
                 }
 
@@ -638,7 +702,7 @@ Kirigami.ScrollablePage {
                     objectName: "runLogEmptyPlaceholder"
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
-                    visible: !page.detailLoading && runLogsListView.count === 0
+                    visible: (!page.detailLoading || page.hasLoadedDetailOnce) && runLogsListView.count === 0
                     icon.name: "text-x-generic"
                     text: i18n("No log available for this run")
                 }
@@ -669,6 +733,19 @@ Kirigami.ScrollablePage {
                     keyNavigationEnabled: true
                     clip: true
                     model: runLogsModel
+
+                    onAtYEndChanged: {
+                        if (page.isRunActive && !page._updatingLogs && detailTabBar.currentIndex === 1 && runLogsListView.visible) {
+                            page.logAutoFollow = atYEnd;
+                        }
+                    }
+
+                    onContentHeightChanged: {
+                        if (page.isRunActive && page._updatingLogs && page.logAutoFollow && runLogsListView.count > 0
+                                && !atYEnd && !dragging && !flicking) {
+                            positionViewAtEnd();
+                        }
+                    }
 
                     onActiveFocusChanged: {
                         if (activeFocus && count > 0 && currentIndex < 0) {

@@ -245,16 +245,9 @@ int remove_config_scene(QQuickWindow* w, QObject* /*backend*/, const QString& /*
     return 0;
 }
 
-QList<QQuickWindow*> visible_windows() {
-    QList<QQuickWindow*> out;
-    const auto windows = QGuiApplication::topLevelWindows();
-    for (QWindow* win : windows) {
-        if (auto* quick = qobject_cast<QQuickWindow*>(win); quick && quick->isVisible()) {
-            out << quick;
-        }
-    }
-    return out;
-}
+} // namespace
+
+namespace a11y {
 
 void close_extra_windows(QQuickWindow* main_w) {
     const auto windows = visible_windows();
@@ -265,16 +258,11 @@ void close_extra_windows(QQuickWindow* main_w) {
     }
 }
 
-struct Screen {
-    QString label;
-    std::function<void()> open;
-};
-
-QList<Screen> all_mvp_screens(QQuickWindow* w, const QString& home, const QString& nas) {
-    QList<Screen> s;
-    s << Screen { QStringLiteral("overview"), [w] { switch_tab(w, 0); } };
-    s << Screen { QStringLiteral("backups"), [w] { switch_tab(w, 1); } };
-    s << Screen { QStringLiteral("backup detail"), [w, home] { call(w, "openBackupDetailById", { home }); } };
+QList<MvpScreen> all_mvp_screens(QQuickWindow* w, const QString& home, const QString& nas) {
+    QList<MvpScreen> s;
+    s << MvpScreen { QStringLiteral("overview"), [w] { switch_tab(w, 0); } };
+    s << MvpScreen { QStringLiteral("backups"), [w] { switch_tab(w, 1); } };
+    s << MvpScreen { QStringLiteral("backup detail"), [w, home] { call(w, "openBackupDetailById", { home }); } };
     const std::pair<const char*, const char*> editors[] = {
         { "source", "openBackupSourcePage" },
         { "excludes", "openBackupExcludesPage" },
@@ -286,18 +274,18 @@ QList<Screen> all_mvp_screens(QQuickWindow* w, const QString& home, const QStrin
     };
     for (const auto& [label, open] : editors) {
         const char* fn = open;
-        s << Screen { QString::fromLatin1(label), [w, home, fn] { call(w, fn, { home }); } };
+        s << MvpScreen { QString::fromLatin1(label), [w, home, fn] { call(w, fn, { home }); } };
     }
-    s << Screen { QStringLiteral("backup preview"), [w, home] {
+    s << MvpScreen { QStringLiteral("backup preview"), [w, home] {
                      call(w, "openBackupDryRunPreviewPage", { home, QStringLiteral("{}") });
                      settle(w);
                  } };
-    s << Screen { QStringLiteral("destinations"), [w] { switch_tab(w, 2); } };
-    s << Screen { QStringLiteral("destination detail"),
+    s << MvpScreen { QStringLiteral("destinations"), [w] { switch_tab(w, 2); } };
+    s << MvpScreen { QStringLiteral("destination detail"),
         [w, nas] { call(w, "openDestinationDetailById", { nas }); } };
-    s << Screen { QStringLiteral("destination edit"), [w, nas] { call(w, "openDestinationEditPage", { nas }); } };
-    s << Screen { QStringLiteral("maintenance"), [w, nas] { call(w, "openDestinationMaintenancePage", { nas }); } };
-    s << Screen { QStringLiteral("adopt backups"), [w, nas] {
+    s << MvpScreen { QStringLiteral("destination edit"), [w, nas] { call(w, "openDestinationEditPage", { nas }); } };
+    s << MvpScreen { QStringLiteral("maintenance"), [w, nas] { call(w, "openDestinationMaintenancePage", { nas }); } };
+    s << MvpScreen { QStringLiteral("adopt backups"), [w, nas] {
                      call(w, "openDestinationDetailById", { nas });
                      QQuickItem* page = lookup(w, "destinationDetailPage");
                      if (page) {
@@ -306,7 +294,7 @@ QList<Screen> all_mvp_screens(QQuickWindow* w, const QString& home, const QStrin
                      wait_until([&] { return lookup(w, "adoptBackupsPage") != nullptr; }, 5000);
                      settle(w);
                  } };
-    s << Screen { QStringLiteral("recovery kit"), [w, nas] {
+    s << MvpScreen { QStringLiteral("recovery kit"), [w, nas] {
                      call(w, "openDestinationDetailById", { nas });
                      QQuickItem* page = lookup(w, "destinationDetailPage");
                      if (page) {
@@ -315,19 +303,21 @@ QList<Screen> all_mvp_screens(QQuickWindow* w, const QString& home, const QStrin
                      wait_until([&] { return lookup(w, "recoveryKitPage") != nullptr; }, 5000);
                      settle(w);
                  } };
-    s << Screen { QStringLiteral("history"), [w] {
+    s << MvpScreen { QStringLiteral("history"), [w] {
                      switch_tab(w, 3);
-                     wait_until([&] { return lookup(w, "runDetailPage") != nullptr; }, 5000);
+                     if (!w->property("narrowMode").toBool()) {
+                         wait_until([&] { return lookup(w, "runDetailPage") != nullptr; }, 5000);
+                     }
                      settle(w);
                  } };
-    s << Screen { QStringLiteral("restore"), [w] { switch_tab(w, 4); } };
-    s << Screen { QStringLiteral("restore snapshots"), [w, home] {
+    s << MvpScreen { QStringLiteral("restore"), [w] { switch_tab(w, 4); } };
+    s << MvpScreen { QStringLiteral("restore snapshots"), [w, home] {
                      call(w, "showRestoreSnapshots", { home, QString(), QStringLiteral("Home") });
                      QAbstractItemModel* snaps = model_named(w, "restoreSnapshotsModel");
                      wait_until([&] { return snaps && snaps->rowCount() >= 2; }, 30000);
                      settle(w);
                  } };
-    s << Screen { QStringLiteral("browse"), [w] {
+    s << MvpScreen { QStringLiteral("browse"), [w] {
                      QAbstractItemModel* snaps = model_named(w, "restoreSnapshotsModel");
                      if (snaps && snaps->rowCount() > 0) {
                          call(w, "openSnapshotBrowser",
@@ -336,7 +326,7 @@ QList<Screen> all_mvp_screens(QQuickWindow* w, const QString& home, const QStrin
                          settle(w);
                      }
                  } };
-    s << Screen { QStringLiteral("restore compare"), [w] {
+    s << MvpScreen { QStringLiteral("restore compare"), [w] {
                      QAbstractItemModel* snaps = model_named(w, "restoreSnapshotsModel");
                      if (snaps && snaps->rowCount() >= 2) {
                          call(w, "openSnapshotCompare",
@@ -347,31 +337,41 @@ QList<Screen> all_mvp_screens(QQuickWindow* w, const QString& home, const QStrin
                          settle(w);
                      }
                  } };
-    s << Screen { QStringLiteral("restore search"), [w, home] {
+    s << MvpScreen { QStringLiteral("restore search"), [w, home] {
                      call(w, "openSnapshotSearch", { home, QStringLiteral("file") });
                      wait_until([&] { return lookup(w, "restoreSearchPage") != nullptr; }, 5000);
                      settle(w);
                  } };
-    s << Screen { QStringLiteral("settings"), [w] {
+    s << MvpScreen { QStringLiteral("settings"), [w] {
                      call(w, "openSettingsWindow");
                      wait_until([] { return visible_windows().size() > 1; }, 5000);
                  } };
-    s << Screen { QStringLiteral("about"), [w] {
+    s << MvpScreen { QStringLiteral("about"), [w] {
                      close_extra_windows(w);
                      wait_until([] { return visible_windows().size() == 1; }, 5000);
                      call(w, "openAboutPage");
                      wait_until([] { return visible_windows().size() > 1; }, 5000);
                  } };
-    s << Screen { QStringLiteral("new backup"), [w] {
+    s << MvpScreen { QStringLiteral("new backup"), [w] {
                      close_extra_windows(w);
+                     wait_until([] { return visible_windows().size() == 1; }, 5000);
                      call(w, "openNewBackupWizard", { false });
+                     wait_until([&] { return lookup(w, "newBackupWizard") != nullptr; }, 5000);
+                     settle(w);
                  } };
-    s << Screen { QStringLiteral("add destination"), [w] {
+    s << MvpScreen { QStringLiteral("add destination"), [w] {
                      call(w, "closeWizardLayer");
+                     wait_until([&] { return !w->property("inWizardLayer").toBool(); }, 5000);
                      call(w, "openAddDestinationWizard", { QVariant(), QVariant() });
+                     wait_until([&] { return lookup(w, "addDestinationWizard") != nullptr; }, 5000);
+                     settle(w);
                  } };
     return s;
 }
+
+} // namespace a11y
+
+namespace {
 
 // AC-M6-09-3 (a), (b): Every activatable control on every MVP screen has a non-empty
 // Accessible.name (including IconOnly buttons and ComboBoxes), and status is never color-only.
@@ -383,7 +383,7 @@ int names_all_screens_scene(QQuickWindow* w, QObject* /*backend*/, const QString
 
     QStringList missing;
     const auto screens = all_mvp_screens(w, home, nas);
-    for (const Screen& screen : screens) {
+    for (const MvpScreen& screen : screens) {
         screen.open();
         const auto wins = visible_windows();
         for (QQuickWindow* win : wins) {
@@ -454,7 +454,7 @@ int tab_chain_scene(QQuickWindow* w, QObject* /*backend*/, const QString& /*out_
 
     QStringList issues;
     const auto screens = all_mvp_screens(w, home, nas);
-    for (const Screen& screen : screens) {
+    for (const MvpScreen& screen : screens) {
         screen.open();
         const auto wins = visible_windows();
         QQuickWindow* target_win = wins.size() > 1 ? wins.last() : w;

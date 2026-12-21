@@ -332,6 +332,48 @@ void run_m8_s574_snapshots_preview_scene(
     const QString& out_path,
     const QString& lang);
 
+void run_m7_700_history_maintenance_scene(
+    QQuickWindow* w,
+    QObject* backend,
+    const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path,
+    const QString& lang);
+
+void run_m7_700_active_log_autofollow_scene(
+    QQuickWindow* w,
+    QObject* backend,
+    const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path,
+    const QString& lang);
+
+void run_m7_701_stale_state_scene(
+    QQuickWindow* w,
+    QObject* backend,
+    const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path,
+    const QString& lang);
+
+void run_m7_701_offline_drive_scene(
+    QQuickWindow* w,
+    QObject* backend,
+    const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path,
+    const QString& lang);
+
+void run_m7_701_tray_toggle_scene(
+    QQuickWindow* w,
+    QObject* backend,
+    const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path,
+    const QString& lang);
+
+void run_m7_701_issue_732_scene(
+    QQuickWindow* w,
+    QObject* backend,
+    const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path,
+    const QString& lang);
+
 void run_m8_s552_mount_scene(
     QQuickWindow* w,
     QObject* backend,

@@ -14,7 +14,7 @@ use kestic_core::destination::known_hosts::{
     HostKeyCheck, HostKeyReplacement, ScannedHostKey, forget, known_hosts_name, replace, trust,
 };
 use kestic_core::destination::sftp::ssh_host;
-use kestic_core::model::{Destination, DestinationKind, RunId};
+use kestic_core::model::{Destination, DestinationKind, ModelError, RunId};
 use kestic_core::sync::LockUnpoisoned;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
@@ -31,75 +31,129 @@ enum Offered {
     Replacement(HostKeyReplacement),
 }
 
-struct Offer {
-    offered: Offered,
+struct Offer<T> {
+    offered: T,
     expires_at: OffsetDateTime,
 }
 
-/// Shown host keys by `host_key_id`; they live only in the daemon's memory.
-static OFFERS: Mutex<BTreeMap<String, Offer>> = Mutex::new(BTreeMap::new());
+struct OfferMap<T> {
+    offers: BTreeMap<String, Offer<T>>,
+}
 
-/// Keeps `offered` for [`OFFER_LIFETIME`] and returns its `host_key_id`, empty when no id could
-/// be made (the GUI then cannot confirm it).
-fn keep_offer(offered: Offered, clock: &dyn Clock) -> String {
-    let now = clock.now_utc();
-    let id = RunId::generate().map_or_else(|_| String::new(), |id| id.as_str().to_string());
-    let mut offers = OFFERS.lock_unpoisoned();
-    offers.retain(|_, offer| offer.expires_at > now);
-    if !id.is_empty() {
-        offers.insert(
+impl<T> Default for OfferMap<T> {
+    fn default() -> Self {
+        Self {
+            offers: BTreeMap::new(),
+        }
+    }
+}
+
+impl<T> OfferMap<T> {
+    fn insert_with(
+        &mut self,
+        offered: T,
+        now: OffsetDateTime,
+        generate_id: impl FnOnce() -> Result<RunId, ModelError>,
+    ) -> Result<String, ModelError> {
+        self.offers.retain(|_, offer| offer.expires_at > now);
+        let id = generate_id()?.as_str().to_string();
+        self.offers.insert(
             id.clone(),
             Offer {
                 offered,
                 expires_at: now + OFFER_LIFETIME,
             },
         );
+        Ok(id)
     }
-    id
+
+    fn lookup<R>(
+        &mut self,
+        host_key_id: &str,
+        now: OffsetDateTime,
+        accept: impl Fn(&T) -> Option<R>,
+    ) -> Result<R, KesticServiceErr> {
+        self.offers.retain(|_, offer| offer.expires_at > now);
+        self.offers
+            .get(host_key_id)
+            .and_then(|offer| accept(&offer.offered))
+            .ok_or_else(|| KesticServiceErr::NotFound(host_key_id.to_string()))
+    }
+
+    fn remove(&mut self, host_key_id: &str) {
+        self.offers.remove(host_key_id);
+    }
 }
 
-/// Keeps `key` for [`OFFER_LIFETIME`] and returns what the GUI shows of it.
-pub(super) fn offer_host_key(key: &ScannedHostKey, clock: &dyn Clock) -> HostKeyDto {
-    HostKeyDto {
-        host_key_id: keep_offer(Offered::New(key.clone()), clock),
+/// Shown host keys by `host_key_id`; they live only in one daemon's memory.
+#[derive(Default)]
+pub(in crate::service) struct HostKeyOffers {
+    inner: OfferMap<Offered>,
+}
+
+/// Keeps `key` in `offers` for [`OFFER_LIFETIME`] and returns what the GUI shows of it.
+pub(super) fn offer_host_key(
+    offers: &Mutex<HostKeyOffers>,
+    key: &ScannedHostKey,
+    clock: &dyn Clock,
+) -> Result<HostKeyDto, ModelError> {
+    let id = offers.lock_unpoisoned().inner.insert_with(
+        Offered::New(key.clone()),
+        clock.now_utc(),
+        RunId::generate,
+    )?;
+    Ok(HostKeyDto {
+        host_key_id: id,
         host: key.host.clone(),
         port: key.port,
         key_type: key.key_type.clone(),
         fingerprint_sha256: key.fingerprint_sha256.clone(),
         old_key_type: None,
         old_fingerprint_sha256: None,
-    }
+    })
 }
 
-/// Keeps the replacement of a changed key for [`OFFER_LIFETIME`] and returns what the GUI shows
-/// of it: the new key and the old one.
-pub(super) fn offer_replacement(replacement: &HostKeyReplacement, clock: &dyn Clock) -> HostKeyDto {
+/// Keeps the replacement of a changed key in `offers` for [`OFFER_LIFETIME`] and returns what the
+/// GUI shows of it: the new key and the old one.
+pub(super) fn offer_replacement(
+    offers: &Mutex<HostKeyOffers>,
+    replacement: &HostKeyReplacement,
+    clock: &dyn Clock,
+) -> Result<HostKeyDto, ModelError> {
     let new = &replacement.new;
-    HostKeyDto {
-        host_key_id: keep_offer(Offered::Replacement(replacement.clone()), clock),
+    let id = offers.lock_unpoisoned().inner.insert_with(
+        Offered::Replacement(replacement.clone()),
+        clock.now_utc(),
+        RunId::generate,
+    )?;
+    Ok(HostKeyDto {
+        host_key_id: id,
         host: new.host.clone(),
         port: new.port,
         key_type: new.key_type.clone(),
         fingerprint_sha256: new.fingerprint_sha256.clone(),
         old_key_type: Some(replacement.old_key_type.clone()),
         old_fingerprint_sha256: Some(replacement.old_fingerprint_sha256.clone()),
-    }
+    })
 }
 
 /// The offer under `host_key_id` if it has not expired and `accept` takes it; else `NotFound`.
+/// Clones the clock and offer store under a brief `DaemonCore` lock so the two locks are never
+/// nested.
 fn take_offer<T>(
     shared: &Arc<Mutex<DaemonCore>>,
     host_key_id: &str,
     accept: impl Fn(&Offered) -> Option<T>,
-) -> Result<T, KesticServiceErr> {
-    let clock = Arc::clone(&shared.lock_unpoisoned().clock);
-    let now = clock.now_utc();
-    let mut offers = OFFERS.lock_unpoisoned();
-    offers.retain(|_, offer| offer.expires_at > now);
-    offers
-        .get(host_key_id)
-        .and_then(|offer| accept(&offer.offered))
-        .ok_or_else(|| KesticServiceErr::NotFound(host_key_id.to_string()))
+) -> Result<(Arc<Mutex<HostKeyOffers>>, T), KesticServiceErr> {
+    let (clock, offers) = {
+        let guard = shared.lock_unpoisoned();
+        (Arc::clone(&guard.clock), Arc::clone(&guard.host_key_offers))
+    };
+    let offered = offers
+        .lock_unpoisoned()
+        .inner
+        .lookup(host_key_id, clock.now_utc(), accept)?;
+    Ok((offers, offered))
 }
 
 /// `TrustHostKey`: writes exactly the key shown under `host_key_id` into Kestic's `known_hosts`.
@@ -109,7 +163,7 @@ pub(crate) fn trust_host_key_unlocked(
     shared: &Arc<Mutex<DaemonCore>>,
     host_key_id: &str,
 ) -> Result<(), KesticServiceErr> {
-    let key = take_offer(shared, host_key_id, |offered| match offered {
+    let (offers, key) = take_offer(shared, host_key_id, |offered| match offered {
         Offered::New(key) => Some(key.clone()),
         Offered::Replacement(_) => None,
     })?;
@@ -122,7 +176,7 @@ pub(crate) fn trust_host_key_unlocked(
             changed.file.to_string_lossy().into_owned(),
         )),
         _ => {
-            OFFERS.lock_unpoisoned().remove(host_key_id);
+            offers.lock_unpoisoned().inner.remove(host_key_id);
             Ok(())
         }
     }
@@ -136,7 +190,7 @@ pub(crate) fn replace_host_key_unlocked(
     shared: &Arc<Mutex<DaemonCore>>,
     host_key_id: &str,
 ) -> Result<(), KesticServiceErr> {
-    let replacement = take_offer(shared, host_key_id, |offered| match offered {
+    let (offers, replacement) = take_offer(shared, host_key_id, |offered| match offered {
         Offered::Replacement(r) => Some(r.clone()),
         Offered::New(_) => None,
     })?;
@@ -146,7 +200,7 @@ pub(crate) fn replace_host_key_unlocked(
         .map_err(|e| KesticServiceErr::Internal(e.to_string()))?;
     let result =
         replace(&paths, &replacement).map_err(|e| KesticServiceErr::Internal(e.to_string()))?;
-    OFFERS.lock_unpoisoned().remove(host_key_id);
+    offers.lock_unpoisoned().inner.remove(host_key_id);
     match result {
         HostKeyCheck::Known => Ok(()),
         HostKeyCheck::Changed(changed) => Err(KesticServiceErr::HostKeyChanged(
@@ -289,3 +343,6 @@ pub(super) fn forget_unused_host(shared: &Arc<Mutex<DaemonCore>>, removed: &Dest
         eprintln!("kestic-daemon: could not remove the host key of {server}: {err}");
     }
 }
+
+#[cfg(test)]
+mod tests;

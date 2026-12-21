@@ -79,31 +79,17 @@ ColumnLayout {
     }
 
     function choose(card) {
-        chooser.draft.typeCard = card;
-        if (card === "rclone") {
-            chooseGeneric("rclone");
-        } else {
-            chooser.draft.kind = card === "rest" ? "rest" : card === "sftp" ? "sftp" : card === "cloud" ? "s3" : "local";
-        }
-        chooser.draft.connectionVerified = false;
+        chooser.draft.chooseCard(card);
     }
 
     // The generic form with `scheme` filled into the repository URL (kept if it already has it).
     function chooseGeneric(scheme) {
-        chooser.draft.kind = "generic";
-        if (chooser.draft.location.indexOf(scheme + ":") !== 0) {
-            chooser.draft.location = scheme + ":";
-        }
-        chooser.draft.connectionVerified = false;
+        chooser.draft.chooseGeneric(scheme);
     }
 
     // The chosen service under «Cloud Storage».
     function cloudService() {
-        if (chooser.draft.kind !== "generic") {
-            return "s3";
-        }
-        var colon = chooser.draft.location.indexOf(":");
-        return colon > 0 ? chooser.draft.location.substring(0, colon) : "";
+        return chooser.draft.cloud_service;
     }
 
     function cardTitle(card) {

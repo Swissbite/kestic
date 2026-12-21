@@ -12,35 +12,16 @@
 
 use crate::common;
 
-use common::m3::{
-    M3Rig, StdFakes, backup_summary, latest_variant, no_run_conditions as no_conditions,
-    wait_for_state,
-};
+use common::m3::{backup_summary, no_run_conditions as no_conditions, wait_for_state};
+use common::rigs::GuiSmokeRig as Rig;
 use common::run_isolated_test;
 use kestic_core::model::RunStatus;
-use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
 use std::fs;
 use std::path::Path;
 use std::time::Duration;
-use time::macros::datetime;
-
-/// The daemon of a test.
-struct Rig {
-    rig: M3Rig,
-    _fakes: StdFakes,
-}
 
 fn start(root: &Path) -> Rig {
-    let fakes = StdFakes::start();
-    let rig = M3Rig::start_on(
-        root,
-        &latest_variant(),
-        "",
-        KESTIC_BUS_NAME,
-        datetime!(2026-12-01 10:00:00 UTC),
-        |o| o.enable_scheduler = false,
-    );
-    Rig { rig, _fakes: fakes }
+    Rig::start(root)
 }
 
 /// The daemon with the destination «NAS» and the backups «Home» (seven files, run once, so that
@@ -133,6 +114,9 @@ const WIDE_EN_DE: &[(&str, &str)] = &[("wide", "en"), ("wide", "de")];
 /// - AC-M6-41-1 (a), (b): accessible name contains visible text; rows/buttons describe effect.
 /// - AC-M6-41-6 (a): cards, options, chips and list rows expose choice as state.
 /// - AC-M6-41-8 (a), (b): unique accessible names per screen; filter fields named for target.
+/// - AC-M7-702-1 (a)–(c): every `ProgressBar` sets `Accessible.role: Accessible.ProgressBar` and
+///   a non-empty descriptive `Accessible.name` (percent when determinate, phase/label when
+///   indeterminate).
 #[test]
 fn ac_m6_41_1_6_8_names_choices_and_unique() {
     run_isolated_test(

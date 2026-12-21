@@ -14,17 +14,6 @@ namespace {
 
 using namespace m3;
 
-// The row of `id` (role `id_role`) in the model `model_name`, or -1.
-int model_row(QQuickWindow* w, const char* model_name, const char* id_role, const QString& id) {
-    QAbstractItemModel* model = model_named(w, model_name);
-    for (int row = 0; model && row < model->rowCount(); ++row) {
-        if (role_value(model, row, id_role).toString() == id) {
-            return row;
-        }
-    }
-    return -1;
-}
-
 // The revision of the backup or destination `id` in the window's state.
 QString backend_revision(QObject* backend, const char* kind, const QString& id) {
     QString revision;
@@ -431,6 +420,10 @@ int scenario_conditions_defaults(const Ctx& c) {
     CHECK(4105, open_backup_detail(w, bid), "backupDetailPage did not open");
     QQuickItem* page = open_editor(w, "editConditionsRow", "backupConditionsEditPage");
     CHECK(3602, page != nullptr, "backupConditionsEditPage did not open");
+    QQuickItem* err_msg = lookup(w, "backupConditionsErrorMessage");
+    CHECK(73306, err_msg && err_msg->property("plainText").isValid()
+        && err_msg->property("text").toString().startsWith(QStringLiteral("<span>")),
+        "V-06: backupConditionsErrorMessage must use LiteralMessage");
     // The known networks arrive from the daemon after the editor opened; the layout places
     // their rows in a later pass.
     wait_until([&] {
@@ -473,6 +466,20 @@ int scenario_conditions_defaults(const Ctx& c) {
     QCoreApplication::processEvents();
     const QStringList missing = tab_missing(w, condition_controls(), 60);
     CHECK(3621, missing.isEmpty(), qPrintable(QStringLiteral("(a) not reachable by keyboard: ") + missing.join(QLatin1Char(','))));
+    // V-06: SSID containing HTML metacharacters and '&' must render as literal plain text.
+    const QString html_ssid = QStringLiteral("Cafe & <b>Free</b>");
+    QMetaObject::invokeMethod(page, "addManualNetwork", Q_ARG(QVariant, html_ssid));
+    QQuickItem* ssid_label = nullptr;
+    const QByteArray ssid_label_name = QStringLiteral("knownNetworkLabel_%1").arg(html_ssid).toUtf8();
+    CHECK(73307, wait_until([&] {
+        return (ssid_label = lookup(w, ssid_label_name.constData())) != nullptr && ssid_label->isVisible();
+    }, 2000), "V-06: added HTML SSID label not found");
+    CHECK(73308, ssid_label->property("textFormat").toInt() == Qt::PlainText
+        && ssid_label->property("text").toString() == html_ssid,
+        "V-06: known network checkbox label must use Text.PlainText and preserve literal SSID");
+    CHECK(73313, ssid_label->property("leftPadding").toReal() > 0.0
+        && ssid_label->property("rightPadding").toReal() == 0.0,
+        "known network checkbox label must pad on leading edge in LTR");
     return 0;
 }
 

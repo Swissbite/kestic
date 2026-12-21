@@ -1,16 +1,16 @@
-# ADR 0008: restic-Mindestversion 0.18.0 und Bereitstellung
+# ADR 0008: restic Minimum Version 0.18.0 and Provisioning
 
-- Status: angenommen
-- Datum: 2026-11-15
+- Status: accepted
+- Date: 2026-11-15
 
-## Kontext
+## Context
 
-Ab 0.18.0 kommen fatale Fehler als JSON, `check --json`; Exit-Codes 10–12 ab 0.17.x. Ubuntu 24.04 und Derivate liefern 0.16.4 ([restic-integration.md](../restic-integration.md)).
+From 0.18.0 onward, fatal errors arrive as JSON, `check --json`; exit codes 10–12 since 0.17.x. Ubuntu 24.04 and derivatives ship 0.16.4 ([restic-integration.md](../restic-integration.md)).
 
-## Entscheid
+## Decision
 
-Mindestversion 0.18.0 (NFR-05). System-restic bevorzugt (im `.deb` als `Recommends`), sonst lädt Kestic das offizielle Binary geprüft herunter (FR-33); Umstellung zurück auf System-restic jederzeit.
+Minimum version 0.18.0 (NFR-05). System restic preferred (in `.deb` as `Recommends`), otherwise Kestic downloads the official binary verified (FR-33); switching back to system restic anytime.
 
-## Konsequenzen
+## Consequences
 
-Download mit `SHA256SUMS` + PGP-Signatur und fest eingebautem Fingerprint; Release-Prüfung höchstens wöchentlich, abschaltbar (FR-51, nach MVP).
+Download with `SHA256SUMS` + PGP signature and hardcoded fingerprint; release check at most weekly, can be turned off (FR-51, post-MVP).

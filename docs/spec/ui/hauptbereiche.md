@@ -1,123 +1,123 @@
-# GUI Hauptbereiche
+# GUI Main Areas
 
-Teil von [index.md](index.md) (§7). Verbindlichkeit, Referenz-Datensatz (§0.2) und Notation (§0.3): [index.md](index.md). Bilder sind Mockups, nicht normativ. Seitentitel, Breadcrumb und Hamburger-Menü nach §4.1.
+Part of [index.md](index.md) (§7). Normative status, reference dataset (§0.2), and notation (§0.3): [index.md](index.md). Images are mockups, not normative. Page titles, breadcrumbs, and hamburger menu per §4.1.
 
-## 7. Hauptbereiche
+## 7. Main Areas
 
-### 7.1 Übersicht
+### 7.1 Overview
 
 ![overview light](assets/kestic-overview-light.png)
 ![overview dark](assets/kestic-overview-dark.png)
 ![overview running dark](assets/kestic-overview-running-dark.png)
 
-Aufbau:
-- Kopfzeile der Spalte: kein Titel; Aktion `[▶ Alle jetzt sichern]`, links daneben, wenn nicht alle Backups starten können, der Grund «Nur 1 von 3 Backups können jetzt starten.» (im schmalen Layout in der unteren Leiste) (`☰` steht auf allen Seiten an derselben Stelle, [struktur.md](struktur.md) §4.1).
-- `InlineMessage` (Warning): «Für das Ziel ‹S3› gibt es kein Wiederherstellungs-Kit. Ohne Kit sind die Daten bei Verlust des Passworts nicht mehr lesbar.» `[Kit erzeugen…]` (im Datensatz deaktiviert, Zusatz «Zuerst gespeichertes Passwort aktualisieren», §8.2) `[Später]` `×`.
-- Überschrift (Heading 1): Status-Icon + Gesamtstatus «1 Backup fehlgeschlagen»; bei Warnungen jeder Art «1 Backup braucht Aufmerksamkeit» / «%1 Backups brauchen Aufmerksamkeit» ([zustaende.md](zustaende.md) §6.2); Untertitel «Persönlicher Ordner gesichert vor 2 Stunden · Fotos wartet».
-- Karten, eine pro Backup: Icon nach Quellentyp, Name, «Quelle → Ziel», Statuszeile (Icon + Text, §6.2), «Nächstes Backup: …», Hauptknopf, `⋮`. Im Datensatz:
-  - Persönlicher Ordner · `~ → NAS` · Gesichert · vor 2 Stunden · Nächstes Backup: morgen 12:00 · `[▶ Jetzt sichern]`
-  - Fotos · `/media/fotos → USB-Disk` · Wartet: Quelle nicht verfügbar · Nächstes Backup: sobald eingesteckt · `[▶ Jetzt sichern]` deaktiviert (Grund steht in der Statuszeile, §7.2). Hat ein Backup mehrere Gründe zu warten, steht jeder als eigene Textzeile unter der Statuszeile, nicht im Tooltip; ist «Jetzt sichern» deaktiviert und nennt keine Zeile den Grund, steht er als Textzeile darunter
-  - Projekte · `~/Projekte → S3` · Fehlgeschlagen: Passwort abgelehnt · Nächstes Backup: Mo 16.11. 20:00 · `[Gespeichertes Passwort aktualisieren…]`
+Layout:
+- Column header bar: no title; action `[▶ Back Up All Now]`, to its left when not all backups can start, the reason "Only 1 of 3 backups can start now." (in narrow layout in the bottom bar) (`☰` is in the same place on all pages, [struktur.md](struktur.md) §4.1).
+- `InlineMessage` (Warning): "There is no recovery kit for destination 'S3'. Without a kit, data cannot be read if the password is lost." `[Create Kit…]` (disabled in dataset, note "Update saved password first", §8.2) `[Later]` `×`.
+- Heading (`Heading 1`): status icon + overall status "1 backup failed"; for warnings of any kind "1 backup needs attention" / "%1 backups need attention" ([zustaende.md](zustaende.md) §6.2); subtitle "Home folder backed up 2 hours ago · Photos waiting".
+- Cards, one per backup: icon by source type, name, "Source → Destination", status line (icon + text, §6.2), "Next backup: …", primary button, `⋮`. In the dataset:
+  - Home folder · `~ → NAS` · Backed up · 2 hours ago · Next backup: tomorrow 12:00 · `[▶ Back Up Now]`
+  - Photos · `/media/fotos → USB-Disk` · Waiting: source unavailable · Next backup: once plugged in · `[▶ Back Up Now]` disabled (reason shown in status line, §7.2). If a backup has multiple waiting reasons, each appears as its own text line below the status line, not in a tooltip; if "Back Up Now" is disabled and no line states the reason, it appears as a text line below
+  - Projects · `~/Projekte → S3` · Failed: password rejected · Next backup: Mon 11-16 20:00 · `[Update Saved Password…]`
 
-Regeln:
-- Karten (`Kirigami.Card`/`CardsLayout`) nur hier: heterogene Infos + Aktion pro Backup. Sonst Listen.
-- Läuft ein Backup: Karte zeigt `ProgressBar`, «42 % · 1,2 GB von 3 GB · noch etwa 4 Minuten» (P5) und `[■ Abbrechen]` statt «Jetzt sichern». Die Restzeit steht nur da, wenn restic sie liefert.
-- Solange restic Dateien sucht (Phase `scanning`, [restic-integration.md](../restic-integration.md) «Fortschritt beim Sichern»): Balken ohne festen Endpunkt (`indeterminate`) auf Karte und im Backup-Detail, darunter die durchgesehene Menge «247,6 GB · 142 032 Dateien bisher», keine Prozentzahl. Die Überschrift heisst «Persönlicher Ordner: sichert · Dateien werden durchgesehen», der Untertitel neben Fehlern «Läuft gerade: Persönlicher Ordner». Ist die Suche fertig, wechselt die Anzeige zu Prozent und bleibt dort; die Prozentzahl fällt nie. Ist ein Lauf vor dem Ende der Suche fertig, bleibt die Anzeige bis zum Ende ohne Prozentzahl.
-- **Keine Doppelmeldung:** Fehler und Überfälligkeit eines Backups stehen nur auf seiner Karte (Statuszeile + Handlungsknopf), die Überschrift fasst zusammen. `InlineMessage`s nur für Themen ohne Karte: Kit fehlt; nach MVP mit FR-51 auch restic-Update verfügbar (Information, `[Aktualisieren…]`, F20); blockierende Zustände in der Zustandsleiste (§6.1).
-- **Dauerhafter Fehler** (z. B. Exit 12, F2): Der Handlungsknopf aus FR-37 ersetzt «Jetzt sichern» auf Karte und im Detail («Gespeichertes Passwort aktualisieren…»); «Trotzdem jetzt sichern» bleibt im `⋮`-Menü.
-- **«Alle jetzt sichern»** startet alle Backups, die laufen können, und überspringt die anderen mit einer Meldung (`showPassiveNotification`, auch im Verlauf): «2 Backups übersprungen: Fotos (Quelle nicht verfügbar; Quelle anschliessen), Projekte (gespeichertes Passwort passt nicht; auf der Karte «Gespeichertes Passwort aktualisieren…» wählen)», je Backup Grund und behebende Aktion; die Meldung steht auch als `InlineMessage` (Information) über der Überschrift, bis der Benutzer sie schliesst. Gleiches im Tray.
-- Kit-Hinweis: «Später» und «×» blenden ihn für 7 Tage aus, danach wieder; im Ziel-Detail bleibt er dauerhaft sichtbar.
-- Leer: Willkommensseite (§9.1).
+Rules:
+- Cards (`Kirigami.Card`/`CardsLayout`) only here: heterogeneous info + action per backup. Everywhere else, lists.
+- When a backup is running: card shows `ProgressBar`, "42% · 1.2 GB of 3 GB · about 4 minutes remaining" (P5) and `[■ Cancel]` instead of "Back Up Now". Remaining time is shown only when restic provides it.
+- While restic is searching files (phase `scanning`, [restic-integration.md](../restic-integration.md) "Progress During Backup"): indeterminate progress bar on card and in backup detail, below it the scanned amount "247.6 GB · 142,032 files so far", no percentage. The heading reads "Home folder: backing up · looking through files", the subtitle next to errors "Currently running: Home folder". Once scanning finishes, the display switches to percentage and stays there; the percentage never drops. If a run finishes before scanning ends, the display stays without percentage until the end.
+- **No duplicate notices:** A backup's error or overdue state appears only on its card (status line + action button); the heading summarizes. `InlineMessage`s only for topics without a card: kit missing; post-MVP with FR-51 also restic update available (Information, `[Update…]`, F20); blocking states in the status bar (§6.1).
+- **Persistent error** (e.g. Exit 12, F2): The action button from FR-37 replaces "Back Up Now" on the card and in detail ("Update Saved Password…"); "Back Up Now Anyway" remains in the `⋮` menu.
+- **"Back Up All Now"** starts all backups that can run and skips the others with a notice (`showPassiveNotification`, also in history): "2 backups skipped: Photos (source unavailable; connect source), Projects (saved password does not match; choose 'Update Saved Password…' on the card)", per backup reason and remedial action; the notice also appears as an `InlineMessage` (Information) above the heading until dismissed by the user. Same in tray.
+- Kit notice: "Later" and "×" hide it for 7 days, then it returns; in destination detail it remains permanently visible.
+- Empty: Welcome page (§9.1).
 
-### 7.2 Backups: Liste und Detail
+### 7.2 Backups: List and Detail
 
 ![backups light](assets/kestic-backups-light.png)
 ![backups dark](assets/kestic-backups-dark.png)
 
-Aufbau Liste (linke Spalte, ohne Kopfleistentitel):
-- `InlineViewHeader`: «3 Backups» `[+ Neues Backup…]`.
-- Zeile je Backup: Icon nach Quellentyp (`user-home`, `folder`, `drive-harddisk`), Name, Statustext als zweite Zeile, Status-Icon; Kontextmenü (Rechtsklick, Menü-Taste) = `⋮`-Einträge.
+List layout (left column, no header title):
+- `InlineViewHeader`: "3 Backups" `[+ New Backup…]`.
+- Row per backup: icon by source type (`user-home`, `folder`, `drive-harddisk`), name, status text as second line, status icon; context menu (right-click, Menu key) = `⋮` items.
 
-Aufbau Detail (rechte Spalte), Titel «Persönlicher Ordner» im Breadcrumb, Aktionen in der Kopfzeile der Spalte `[▶ Jetzt sichern]` `[⏸ Pausieren ▾]` `⋮` («Jetzt sichern» nur dort, nicht zusätzlich im Inhalt):
-- Statuszeile «Gesichert · vor 2 Stunden · 312 MB neu»; darunter «Nächstes Backup morgen um 12:00 · nur am Strom und mit Netzwerk».
-- Abschnitt **Snapshots:** die 2 neuesten Snapshots («Heute 12:00 · 312 MB neu ›», «Gestern 12:00 · 45 MB neu ›» – Klick öffnet direkt den Snapshot-Browser `Snapshots › <Backup> › <Datum>`), darunter «Alle 46 Snapshots anzeigen ›» (wechselt direkt in den Tab **Snapshots** mit vorausgewähltem Backup und geöffneter Snapshot-Liste, §7.6 und §8.12; keine eigene doppelte Snapshot-Liste unter «Backups»). Bei laufendem Abruf ruhiger Ladehinweis; bei Fehler oder Offline-Zustand stiller Rückfall auf «Alle Snapshots anzeigen ›».
-- Abschnitt **Einstellungen** (je Zeile Wert + `›`): Quelle «~ (Ordner)» (§8.10) · Ausschluss-Regeln «3 Ordner, 2 Vorlagen» (§7.3) · Zeitplan «täglich 12:00 · am Strom, mit Netzwerk» (§7.4) · Aufbewahrung «7 tägliche, 4 wöchentliche, 12 monatliche» (§7.5) · Ziel «NAS (REST-Server)» (§8.8) · «Gesamte Konfiguration anzeigen» (§8.11).
-- **Gefahrenbereich** (FR-48, P3; EN «Danger Zone»): abgesetzter Abschnitt am Seitenende mit negativem Hintergrund, `[Backup komplett löschen…]`; nie im `⋮`-Menü.
+Detail layout (right column), title "Home folder" in breadcrumb, actions in column header bar `[▶ Back Up Now]` `[⏸ Pause ▾]` `⋮` ("Back Up Now" only there, not duplicated in content):
+- Status line "Backed up · 2 hours ago · 312 MB new"; below it "Next backup tomorrow at 12:00 · only on AC power and with network".
+- Section **Snapshots:** the 2 newest snapshots ("Today 12:00 · 312 MB new ›", "Yesterday 12:00 · 45 MB new ›" — clicking opens the snapshot browser directly at `Snapshots › <Backup> › <Date>`), below them "Show All 46 Snapshots ›" (switches directly to the **Snapshots** tab with the backup preselected and snapshot list open, §7.6 and §8.12; no separate duplicate snapshot list under "Backups"). Quiet loading indicator while fetching; on error or offline state, silent fallback to "Show All Snapshots ›".
+- Section **Settings** (each row value + `›`): Source "~ (Folder)" (§8.10) · Exclude Rules "3 folders, 2 presets" (§7.3) · Schedule "daily 12:00 · on AC power, with network" (§7.4) · Retention "7 daily, 4 weekly, 12 monthly" (§7.5) · Destination "NAS (REST Server)" (§8.8) · "Show Full Configuration" (§8.11).
+- **Danger Zone** (FR-48, P3): separated section at the bottom of the page with negative background, `[Delete Backup Completely…]`; never in the `⋮` menu.
 
-Regeln:
-- **`⋮`:** «Vorschau: Was würde gesichert?» (FR-17), «Umbenennen…» (`PromptDialog` mit Textfeld), «Befehl anzeigen» (FR-34), «Aus Kestic entfernen…» (§12.3).
-- Fehler → `InlineMessage` (Error) mit Text aus FR-37 und Handlung, z. B. «Gespeichertes Passwort aktualisieren…» (§8.4), «Erneut versuchen», «Sperre aufheben…» (§8.5).
-- Verschachtelte Quellen (FR-31) → `InlineMessage` (Warning) in beiden Backups, nur Hinweis (P9).
-- **Pausieren ▾:** «1 Stunde», «3 Stunden», «Bis morgen», «Bis ich fortsetze» (FR-13a). Pausiert → `[▶ Fortsetzen]`, Status «Pausiert seit … (bis …)».
-- **«Jetzt sichern» bei nicht erfüllten Laufbedingungen** (FR-13b): `PromptDialog` «Trotzdem jetzt sichern?» – «Bedingung nicht erfüllt: am Strom (Akku 34 %).» `[Trotzdem sichern]` `[Abbrechen]`.
-- **Quelle oder Ziel nicht verfügbar** (FR-30, FR-29 verweist darauf): «Jetzt sichern» ist überall (Karte, Detail, Tray) **deaktiviert**; der Grund steht sichtbar in der Statuszeile («Wartet: Quelle nicht verfügbar») und zusätzlich im Tooltip (HIG: nie nur Tooltip). Ändert sich der Zustand zwischen Anzeige und Klick, meldet Kestic sofort (Ereignis `ManualRunBlocked`). Grundlage ist der Verfügbarkeitsstatus im Daemon: Quelle über Mount- und UDisks2-Ereignisse, Ziel über den letzten Vorab-Check; erneuert bei Netzwerkwechsel und beim Öffnen von Fenster oder Tray-Menü, höchstens alle 60 Sekunden (AC-M3-04-11).
+Rules:
+- **`⋮`:** "Preview: What Would Be Backed Up?" (FR-17), "Rename…" (`PromptDialog` with text field), "Show Command" (FR-34), "Remove from Kestic…" (§12.3).
+- Error → `InlineMessage` (Error) with text from FR-37 and action, e.g. "Update Saved Password…" (§8.4), "Retry", "Release Lock…" (§8.5).
+- Nested sources (FR-31) → `InlineMessage` (Warning) in both backups, notice only (P9).
+- **Pause ▾:** "1 hour", "3 hours", "Until tomorrow", "Until I resume" (FR-13a). Paused → `[▶ Resume]`, status "Paused since … (until …)".
+- **"Back Up Now" when run conditions are unmet** (FR-13b): `PromptDialog` "Back Up Now Anyway?" – "Condition not met: on AC power (battery 34%)." `[Back Up Anyway]` `[Cancel]`.
+- **Source or destination unavailable** (FR-30, FR-29 refers to it): "Back Up Now" is **disabled** everywhere (card, detail, tray); the reason is visibly stated in the status line ("Waiting: source unavailable") and additionally in the tooltip (HIG: never tooltip only). If the state changes between display and click, Kestic notifies immediately (event `ManualRunBlocked`). Basis is the availability state in the daemon: source via mount and UDisks2 events, destination via the last pre-check; refreshed on network change and when opening window or tray menu, at most every 60 seconds (AC-M3-04-11).
 
-### 7.3 Ausschluss-Regeln (FR-02, F12, M2)
+### 7.3 Exclude Rules (FR-02, F12, M2)
 
 ![excludes light](assets/kestic-excludes-light.png)
 
-Aufbau, Breadcrumb «Backups › Persönlicher Ordner › Ausschluss-Regeln», Aktionen `[Vorschau…]` `[Speichern]`:
-- `InlineViewHeader` «Diese Ordner nicht sichern» `[+ Ordner hinzufügen…]`; Liste mit `[🗑]` je Zeile: `~/Downloads`, `~/.cache`, `~/Videos/Rohmaterial`.
-- Abschnitt **Vorlagen:** `[✓]` Cache-Ordner ausschliessen (mit CACHEDIR.TAG) · `[✓]` Papierkorb ausschliessen · `[ ]` Nur dieses Dateisystem (`--one-file-system`; Hilfezeile «Andere Laufwerke und Einhängepunkte unterhalb der Quelle werden nicht gesichert.») · `[ ]` Dateien ausschliessen, grösser als `[2]` `[GB ▾]`. Die Vorlagen stehen auch im einfachen Modus.
-- Einfacher Modus: Zeile «ⓘ 3 weitere Regeln in restic-Syntax. Zum Bearbeiten Expertenmodus einschalten…».
-- **Expertenmodus** (zusätzlicher Abschnitt derselben Seite, K2): «Regeln in restic-Syntax (Globs, `**`, `!`Ausnahme, `$VAR`; kein Regex)» ⓘ; Code-Eingabe mit Zeilennummern, Beispiel: 1 `$HOME/.var` · 2 `!$HOME/.var/app/org.darktable.Darktable` · 3 `.git`; Hinweis «⚠ Zeile 2: Diese Ausnahme wirkt nicht, weil ‹$HOME/.var› ganz ausgeschlossen ist» (M2-S03); `[✓]` Gross-/Kleinschreibung ignorieren (`--iexclude`); `[✓]` Ordner mit Datei ‹.nobackup› ausschliessen (`--exclude-if-present`); `[Pfad testen…]`.
+Layout, breadcrumb "Backups › Home folder › Exclude Rules", actions `[Preview…]` `[Save]`:
+- `InlineViewHeader` "Do not back up these folders" `[+ Add Folder…]`; list with `[🗑]` per row: `~/Downloads`, `~/.cache`, `~/Videos/Raw`.
+- Section **Presets:** `[✓]` Exclude cache folders (with CACHEDIR.TAG) · `[✓]` Exclude Trash · `[ ]` This filesystem only (`--one-file-system`; helper line "Other drives and mount points below the source will not be backed up.") · `[ ]` Exclude files larger than `[2]` `[GB ▾]`. Presets are also available in simple mode.
+- Simple mode: line "ⓘ 3 more rules in restic syntax. Enable expert mode to edit…".
+- **Expert mode** (additional section on the same page, K2): "Rules in restic syntax (globs, `**`, `!` exception, `$VAR`; no regex)" ⓘ; code input with line numbers, example: 1 `$HOME/.var` · 2 `!$HOME/.var/app/org.darktable.Darktable` · 3 `.git`; warning "⚠ Line 2: This exception has no effect because '$HOME/.var' is excluded entirely" (M2-S03); `[✓]` Ignore case (`--iexclude`); `[✓]` Exclude folders containing file '.nobackup' (`--exclude-if-present`); `[Test Path…]`.
 
-Regeln:
-- Hinweise als `InlineMessage` (Warning) mit Zeilennummer; nur Hinweis, Speichern bleibt möglich (P9). Linter FR-27 (P2) nutzt dieselbe Stelle.
-- «Expertenmodus einschalten…» → `PromptDialog` (K2), danach erscheint der Abschnitt.
-- «Vorschau…» = Dry-Run (FR-17) als Unterseite: Dateianzahl, Grösse, grösste ausgeschlossene Ordner; abbrechbar. Liegen Einhängepunkte unterhalb der Quelle, steht darunter die Liste «Einhängepunkte unterhalb der Quelle» mit «Wird gesichert», «Wird nicht gesichert (nur dieses Dateisystem)» oder «Wird nicht gesichert (ausgeschlossen)» je Zeile (AC-M6-47-2, AC-M6-47c-1). Massgebend ist die Dateiliste des Probelaufs, nicht eine eigene Auswertung der Regeln.
-- «Pfad testen…»: Pfad eingeben → «wird gesichert» / «ausgeschlossen durch Zeile n». Der Test prüft nur die Regeln; sind Marker-Dateien, Cache-Ordner, die Grössenregel oder «Nur dieses Dateisystem» gesetzt, nennt das Ergebnis sie in einem Satz «Dieser Test prüft nicht: …» (AC-M6-47-3).
-- Ordner-Regeln werden als absolute, verankerte Pfade geschrieben (P8).
-- **Explizites Speichern** (U18): Editoren für Backups haben `[Speichern]`; der Zwischenstand lebt nur in der GUI; Speichern = D-Bus-Aufruf `UpdateBackup` (F14), Validierung in `core`. Verlassen mit ungespeicherten Änderungen → `PromptDialog` «Änderungen speichern?» `[Speichern]` `[Verwerfen]` `[Abbrechen]`. `[Speichern]` und `[Schliessen]` stehen nur in den Seitenaktionen (breit in der Kopfzeile der Spalte, schmal in der Fusszeile, [struktur.md](struktur.md) §4.1), nicht zusätzlich im Formular (Entscheid 2026-11-20).
+Rules:
+- Warnings as `InlineMessage` (Warning) with line number; notice only, saving remains possible (P9). Linter FR-27 (P2) uses the same slot.
+- "Enable expert mode…" → `PromptDialog` (K2), then the section appears.
+- "Preview…" = Dry-run (FR-17) as subpage: file count, size, largest excluded folders; cancellable. If mount points lie below the source, a list "Mount points below the source" appears below with "Will be backed up", "Will not be backed up (this filesystem only)", or "Will not be backed up (excluded)" per row (AC-M6-47-2, AC-M6-47c-1). Authoritative is the dry-run file list, not a separate rule evaluation.
+- "Test Path…": enter path → "will be backed up" / "excluded by line n". The test checks only the rules; if marker files, cache folders, the size rule, or "This filesystem only" are enabled, the result names them in a sentence "This test does not check: …" (AC-M6-47-3).
+- Folder rules are written as absolute, anchored paths (P8).
+- **Explicit saving** (U18): Backup editors have `[Save]`; intermediate state lives only in the GUI; saving = D-Bus call `UpdateBackup` (F14), validation in `core`. Leaving with unsaved changes → `PromptDialog` "Save changes?" `[Save]` `[Discard]` `[Cancel]`. `[Save]` and `[Close]` sit only in the page actions (wide in the column header bar, narrow in the footer, [struktur.md](struktur.md) §4.1), not duplicated inside the form (Decision 2026-11-20).
 
-### 7.4 Zeitplan und Laufbedingungen (FR-03, FR-13, F1)
+### 7.4 Schedule and Run Conditions (FR-03, FR-13, F1)
 
 ![schedule light](assets/kestic-schedule-light.png)
 
-Aufbau (`FormLayout`, rechtsbündige Labels), Breadcrumb «Backups › Projekte › Zeitplan», Aktion `[Speichern]`:
-- Häufigkeit: `[An bestimmten Wochentagen ▾]` · Tage: `[Mo]`…`[So]` · Uhrzeit: `[20:00]` · Nächste Termine: «Mo 16.11. 20:00 · Mi 18.11. 20:00 · …».
-- Abschnitt **Laufbedingungen** – «Nur sichern, wenn:» `[✓]` am Strom · `[✓]` mit dem Netzwerk verbunden · `[ ]` keine getaktete Verbindung (z. B. Hotspot) · `[ ]` in diesen Netzwerken: `[Heim-WLAN ✕]` `[+ Netzwerk…]`; Hinweis «Ist das Ziel nicht erreichbar, wartet Kestic und versucht es später erneut.»
-- Abschnitt **Überwachung** – «Überfällig melden nach: `[2]` verpassten Terminen».
+Layout (`FormLayout`, right-aligned labels), breadcrumb "Backups › Projects › Schedule", action `[Save]`:
+- Frequency: `[On specific weekdays ▾]` · Days: `[Mon]`…`[Sun]` · Time: `[20:00]` · Next slots: "Mon 11-16 20:00 · Wed 11-18 20:00 · …".
+- Section **Run Conditions** – "Back up only when:" `[✓]` on AC power · `[✓]` connected to network · `[ ]` no metered connection (e.g. hotspot) · `[ ]` on these networks: `[Home-WiFi ✕]` `[+ Network…]`; note "If the destination is unreachable, Kestic waits and tries again later."
+- Section **Monitoring** – "Report overdue after: `[2]` missed slots".
 
-| Häufigkeit (ComboBox) | Felder |
+| Frequency (ComboBox) | Fields |
 | --- | --- |
-| Täglich | Uhrzeit |
-| An bestimmten Wochentagen | Tage (Toggle-Knöpfe, mind. einer), Uhrzeit |
-| Alle n Tage | «Alle [n] Tage» (SpinBox 2–365), «ab [Datum]» (Datumswähler, Default heute), Uhrzeit |
-| Alle n Stunden | «Alle [n] Stunden» (SpinBox 1–23, Default 1; Zusammenfassung «Stündlich» bei 1, «Alle N Stunden» bei 2–23) |
-| Nur manuell | keine; Hinweis «Kestic meldet nie ‹überfällig›» |
+| Daily | time |
+| On specific weekdays | days (toggle buttons, at least one), time |
+| Every n days | "Every [n] days" (SpinBox 2–365), "starting [date]" (date picker, default today), time |
+| Every n hours | "Every [n] hours" (SpinBox 1–23, default 1; summary "Hourly" for 1, "Every N hours" for 2–23) |
+| Manual only | none; note "Kestic never reports 'overdue'" |
 
-- ComboBox statt vier Radios (HIG ≤ 3).
-- Netzwerkliste aus NetworkManager (bekannte Verbindungen).
+- ComboBox instead of four radios (HIG ≤ 3).
+- Network list from NetworkManager (known connections).
 
-### 7.5 Aufbewahrung (FR-05, M2-S06)
+### 7.5 Retention (FR-05, M2-S06)
 
 ![retention light](assets/kestic-retention-light.png)
 
-Aufbau, Breadcrumb «Backups › Persönlicher Ordner › Aufbewahrung», Aktionen `[Vorschau…]` `[Speichern]`:
-- Vorlage: `[Standard ▾]`, darunter «7 tägliche, 4 wöchentliche, 12 monatliche Snapshots».
-- Abschnitt **Nach Anzahl: «die letzten n … behalten»** – SpinBoxes Snapshots, stündliche, tägliche `[7]`, wöchentliche `[4]`, monatliche `[12]`, jährliche (+ `[ ]` alle); bei Vorlage «Standard» schreibgeschützt mit diesen Werten.
-- Abschnitt **Nach Zeitraum: «alle … der letzten Dauer behalten»** – alle `[ ]` `[Tage ▾]`, tägliche `[ ]` `[Monate ▾]` usw.
-- `InlineMessage` (Information): «‹Die letzten 7 täglichen› = die 7 jüngsten Tage mit Snapshot, auch mit Lücken. ‹Tägliche der letzten 7 Tage› = nur aus den letzten 7 Tagen.»
+Layout, breadcrumb "Backups › Home folder › Retention", actions `[Preview…]` `[Save]`:
+- Preset: `[Standard ▾]`, below it "7 daily, 4 weekly, 12 monthly snapshots".
+- Section **By count: "keep the last n …"** – SpinBoxes snapshots, hourly, daily `[7]`, weekly `[4]`, monthly `[12]`, yearly (+ `[ ]` all); with preset "Standard", read-only with those values.
+- Section **By time period: "keep all … of the last duration"** – all `[ ]` `[Days ▾]`, daily `[ ]` `[Months ▾]`, etc.
+- `InlineMessage` (Information): "'The last 7 daily' = the 7 most recent days with a snapshot, even with gaps. 'Daily of the last 7 days' = only within the last 7 days."
 
-| Feld | Flag | Eingabe |
+| Field | Flag | Input |
 | --- | --- | --- |
-| Snapshots (Anzahl) | `--keep-last n` | SpinBox, leer = nicht gesetzt |
-| stündliche / tägliche / wöchentliche / monatliche / jährliche (Anzahl) | `--keep-hourly/-daily/-weekly/-monthly/-yearly n` | SpinBox + Checkbox «alle» = `unlimited` |
-| alle (Zeitraum) | `--keep-within <dauer>` | Zahl + Einheit (Stunden, Tage, Monate, Jahre) → `48h`, `30d`, `6m`, `2y` |
-| stündliche / tägliche / … (Zeitraum) | `--keep-within-hourly/-daily/-weekly/-monthly/-yearly <dauer>` | wie oben |
+| Snapshots (count) | `--keep-last n` | SpinBox, empty = unset |
+| hourly / daily / weekly / monthly / yearly (count) | `--keep-hourly/-daily/-weekly/-monthly/-yearly n` | SpinBox + checkbox "all" = `unlimited` |
+| all (time period) | `--keep-within <duration>` | number + unit (hours, days, months, years) → `48h`, `30d`, `6m`, `2y` |
+| hourly / daily / … (time period) | `--keep-within-hourly/-daily/-weekly/-monthly/-yearly <duration>` | same as above |
 
-| Vorlage | Regeln |
+| Preset | Rules |
 | --- | --- |
-| Standard (Default) | `--keep-daily 7 --keep-weekly 4 --keep-monthly 12` |
-| Sparsam | `--keep-daily 7 --keep-weekly 4` |
-| Lang | `--keep-daily 7 --keep-weekly 4 --keep-monthly 12 --keep-yearly unlimited` |
-| Eigene Regeln | frei |
+| Standard (default) | `--keep-daily 7 --keep-weekly 4 --keep-monthly 12` |
+| Minimal | `--keep-daily 7 --keep-weekly 4` |
+| Long | `--keep-daily 7 --keep-weekly 4 --keep-monthly 12 --keep-yearly unlimited` |
+| Custom Rules | free |
 
-- Vorlage ≠ «Eigene Regeln» → Felder schreibgeschützt mit den Werten der Vorlage; Ändern eines Felds schaltet auf «Eigene Regeln».
-- Validierung: mindestens eine Regel, sonst `InlineMessage` (Error) und `[Speichern]` deaktiviert.
-- **Vorschau** (`forget --dry-run`): Tabelle Snapshot · Ergebnis («Behalten» `emblem-ok-symbolic` / «Entfernen» `edit-delete`) · Grund («täglich», «monatlich», «jüngster»).
-- **Bestätigung beim Speichern** (P10): würde die Vorschau Snapshots entfernen, `PromptDialog` «n Snapshots werden beim nächsten Lauf endgültig entfernt» mit Liste; sonst ohne Dialog.
+- Preset ≠ "Custom Rules" → fields read-only with the preset's values; editing a field switches to "Custom Rules".
+- Validation: at least one rule, otherwise `InlineMessage` (Error) and `[Save]` disabled.
+- **Preview** (`forget --dry-run`): table Snapshot · Result ("Keep" `emblem-ok-symbolic` / "Remove" `edit-delete`) · Reason ("daily", "monthly", "latest").
+- **Confirmation on save** (P10): if the preview would remove snapshots, `PromptDialog` "n snapshots will be permanently removed on the next run" with list; otherwise no dialog.
 
 ### 7.6 Snapshots (FR-06, FR-07, FR-10, FR-36, F5, F6, P18–P20)
 
@@ -128,76 +128,76 @@ Aufbau, Breadcrumb «Backups › Persönlicher Ordner › Aufbewahrung», Aktion
 ![restore search light](assets/kestic-restore-search-light.png)
 ![restore states light](assets/kestic-restore-states-light.png)
 
-**Snapshot wählen** (zwei Spalten):
-- Beim Öffnen des Tabs über die Navigationsleiste gilt: Bei genau 1 eingerichteten Backup (oder 0 Backups bei eingerichteten Zielen) wird die Übersicht geladen und ein einzelnes Backup direkt vorausgewählt. Bei 2 oder mehr eingerichteten Backups bleibt beim Tab-Wechsel zunächst kein Backup ausgewählt und es werden keine `restic snapshots`-Aufrufe ausgelöst; links zeigt jedes Backup bis zum Abruf den Zielnamen statt einer Snapshot-Anzahl, darunter bietet «Weitere Snapshots» den Eintrag «Ziele nach weiteren Snapshots durchsuchen» («Nicht zugeordnete, verwaiste oder Backups anderer Rechner») neben `[Aktualisieren]` im Kopf. Rechts steht in der breiten Ansicht ein ruhiger Platzhalter («Backup auswählen» / «Wählen Sie links ein Backup aus, um seine Snapshots anzuzeigen.») ohne Breadcrumb-Leiste. Erst ein Klick oder `Return` auf ein Backup lädt dessen Snapshots und öffnet sie rechts (ein Direktsprung über `Backups › <Backup> › Alle Snapshots anzeigen` wählt weiterhin sofort das gewünschte Backup aus).
-- Links «Aus welchem Backup?»: je Backup Name · Anzahl Snapshots (bzw. Zielname vor dem Abruf) · `›` (Persönlicher Ordner 46, Fotos 12, Projekte 30); Abschnitt «Weitere Snapshots»: «Nicht zugeordnet (FR-36) · 8 ›», «Verwaist (FR-49, P20) · 2 ›» (§8.14).
-- Rechts Titel «Persönlicher Ordner», Aktion `[Vergleichen…]`: Suchfeld «Datei oder Ordner suchen» (P18; Beschreibung für Screenreader: «In Snapshots dieses Backups suchen») fest im Kopf der Seite, ausserhalb des scrollenden Inhalts (Return startet die Suche, Ctrl+F setzt den Fokus hinein). Wie auf jeder Seite scrollt ein Bedienelement, das den Fokus erhält (Tab, Shift+Tab, Ctrl+F oder programmatisch), in den sichtbaren Teil seiner Seite. Snapshots nach Datum gruppiert (Heute 12:00 · 312 MB neu; Gestern 12:00 · 45 MB neu; Diese Woche: Mo 09.11. 12:00 …).
+**Choose snapshot** (two columns):
+- When opening the tab via the navigation bar: with exactly 1 configured backup (or 0 backups with configured destinations), the overview is loaded and a single backup is directly preselected. With 2 or more configured backups, no backup is selected initially on tab switch and no `restic snapshots` calls are triggered; on the left, each backup shows its destination name instead of a snapshot count until fetched, and below it "Other Snapshots" offers "Scan Destinations for More Snapshots" ("Unassigned, orphaned, or backups from other computers") next to `[Refresh]` in the header. On the right in the wide view stands a quiet placeholder ("Select a backup" / "Choose a backup on the left to view its snapshots.") without a breadcrumb bar. Only clicking or pressing `Return` on a backup loads its snapshots and opens them on the right (a direct jump via `Backups › <Backup> › Show All Snapshots` still selects the requested backup immediately).
+- Left "From Which Backup?": per backup name · snapshot count (or destination name before fetch) · `›` (Home folder 46, Photos 12, Projects 30); section "Other Snapshots": "Unassigned (FR-36) · 8 ›", "Orphaned (FR-49, P20) · 2 ›" (§8.14).
+- Right title "Home folder", action `[Compare…]`: search field "Search file or folder" (P18; screen-reader description: "Search in snapshots of this backup") fixed in the page header, outside the scrolling content (Return starts search, Ctrl+F focuses it). As on every page, a control receiving focus (Tab, Shift+Tab, Ctrl+F, or programmatically) scrolls into the visible part of its page. Snapshots grouped by date (Today 12:00 · 312 MB new; Yesterday 12:00 · 45 MB new; This Week: Mon 11-09 12:00 …).
 
-**Durchsuchen** (Liste mit Breadcrumb wie die Detailansicht in Dolphin, keine Baumansicht – HIG, U8), Breadcrumb in der Kopfleiste «Snapshots › Persönlicher Ordner › 15.11.2026 12:00», Aktion `[Auswahl wiederherstellen…]`:
-- Pfadzeile «⌂ › home › user › Dokumente» + Feld «Filtern».
-- Tabelle: Checkbox · Name · Grösse · Geändert (z. B. `[✓]` Steuern · – · 03.11.2026; `[ ]` Lebenslauf.odt · 48 KB · 12.10.2026). Im Tabellenkopf links von «Name» ein dreiwertiges Kästchen «Alles auswählen» (keine / einige / alle markiert), dazu Ctrl+A: markiert alle Einträge des gezeigten Ordners, auch noch nicht geladene, bei einem Filter die passenden; ein Klick bei «alle» hebt die Markierung des Ordners auf (AC-M4-03-8). Grösse und Geändert sind so breit wie ihr längster Text, damit der Name in einer schmalen Spalte Platz hat.
-- Auswahlzeile «3 Elemente ausgewählt (2 hier, 1 in ‹Bilder›) · [Auswahl anzeigen] · [Auswahl aufheben]».
-- Auswahl bleibt beim Wechsel des Ordners erhalten; «Auswahl anzeigen» listet sie. `[Auswahl wiederherstellen…]` ist ohne Auswahl deaktiviert (Tooltip «Zuerst Dateien oder Ordner auswählen»). Ist jeder Eintrag des obersten Ordners des Snapshots markiert und nichts ausserhalb, heisst die Aktion `[Alles wiederherstellen…]` und stellt den ganzen Snapshot wieder her wie «Wiederherstellen…» im Kontextmenü (AC-M4-05-26); das Kontextmenü ist damit nicht der einzige Weg dazu.
+**Browse** (list with breadcrumb like Dolphin's details view, no tree view — HIG, U8), breadcrumb in header bar "Snapshots › Home folder › 2026-11-15 12:00", action `[Restore Selection…]`:
+- Path bar "⌂ › home › user › Documents" + "Filter" field.
+- Table: Checkbox · Name · Size · Modified (e.g. `[✓]` Taxes · – · 2026-11-03; `[ ]` Resume.odt · 48 KB · 2026-10-12). In the table header to the left of "Name" is a tri-state "Select all" checkbox (none / some / all selected), plus Ctrl+A: selects all entries of the shown folder, including not-yet-loaded ones, or matching ones when a filter is active; clicking when "all" clears the folder's selection (AC-M4-03-8). Size and Modified are sized to their longest text so Name has space in a narrow column.
+- Selection bar "3 items selected (2 here, 1 in 'Pictures') · [Show Selection] · [Clear Selection]".
+- Selection persists when changing folders; "Show Selection" lists them. `[Restore Selection…]` is disabled without selection (tooltip "Select files or folders first"). If every entry of the snapshot's top-level folder is selected and nothing outside, the action is labeled `[Restore All…]` and restores the entire snapshot like "Restore…" in the context menu (AC-M4-05-26); thus the context menu is not the only way to do so.
 
-**Dialog «3 Elemente wiederherstellen»** (`Kirigami.Dialog`, eine Ebene; Vorschau inline, kein weiterer Dialog):
-- «Wohin»: `(•)` In neuen Ordner `[~/Wiederhergestellt/Persönlicher Ordner 2026-11-15 12-00]` `[Wählen…]` (ist der gewählte Ordner nicht leer: «In einen Ordner») · `( )` An ursprünglichen Ort (`/home/user/…`) mit «Vorhandene Dateien: `[Nie überschreiben ▾]`» (Nie · Wenn älter · Wenn verändert · Immer).
-- Vorschau (läuft automatisch, Pflicht bei Originalort oder nicht leerem Ordner): z. B. «117 Dateien neu · 3 vorhandene Dateien werden nicht überschrieben» `[Liste ▾]`.
-  Liegen unter den Pfaden, in die die Wiederherstellung schreibt, Einhängepunkte eines anderen Dateisystems, nennt die Vorschau sie als Warnung, z. B. «Unter ‹~/NAS› ist ein anderes Dateisystem eingehängt. Die Wiederherstellung schreibt auch dorthin.» Die Warnung verhindert nichts (AC-M6-59-1).
-- Fuss: `[Jetzt wiederherstellen]` `[Abbrechen]`; im Kopf der Schliessen-Knopf ✕ des Dialogs (Kirigami-Standard; Abbrechen, ✕ und Esc schliessen). Tab-Reihenfolge wie auf dem Bildschirm, der Schliessen-Knopf zuletzt nach «Jetzt wiederherstellen» (AC-M4-05-27).
+**Dialog "Restore 3 Items"** (`Kirigami.Dialog`, single level; preview inline, no further dialog):
+- "Where to": `(•)` To a new folder `[~/Restored/Home folder 2026-11-15 12-00]` `[Choose…]` (if the chosen folder is non-empty: "To a folder") · `( )` To original location (`/home/user/…`) with "Existing files: `[Never overwrite ▾]`" (Never · If older · If changed · Always).
+- Preview (runs automatically, mandatory for original location or non-empty folder): e.g. "117 new files · 3 existing files will not be overwritten" `[List ▾]`.
+  If mount points of another filesystem lie below the paths the restore writes to, the preview names them as a warning, e.g. "Another filesystem is mounted below '~/NAS'. The restore will also write there." The warning does not block anything (AC-M6-59-1).
+- Footer: `[Restore Now]` `[Cancel]`; in the header, the dialog's close button ✕ (Kirigami standard; Cancel, ✕, and Esc close). Tab order follows the screen, with the close button last after "Restore Now" (AC-M4-05-27).
 
-Regeln:
-- Default neuer Ordner (F5); dort kein Probelauf, weil nichts überschrieben wird (die Vorschau liefert nur Zielvorschlag und Prüfung). Bei «An ursprünglichen Ort» oder einem nicht leeren gewählten Ordner läuft die Vorschau (`--dry-run`) **immer** (AC-M4-05-4); der Daemon erzwingt sie (AC-M4-05-14); der Knopf ist erst nach der Vorschau aktiv. Vorschautext passt zum Modus: «werden nicht überschrieben» bei «Nie» (Begriff wie AC-M4-05-3), «werden überschrieben» sonst; bei Überschreiben heisst der Knopf «Überschreiben und wiederherstellen» (negativer Stil, Abbrechen ist Default, Hinweis «nicht rückgängig»).
-- Der Überschreib-Modus gilt nur für diesen Restore; der Dialog startet immer mit «Nie überschreiben» (P19b).
-- Anderer Benutzername (F6): Vorschlag auf den Heimordner des Benutzers abgebildet (z. B. `/home/<neu>/…`), Hinweis «Original: `/home/<alt>/…`». Fehlt der abgebildete Ordner, ist «An ursprünglichen Ort» erst nach Wahl eines Ordners möglich; Kestic legt keinen Ordner ungefragt an (P19a).
-- Ordnerwahl über den System-Dateidialog (Portal; kein Kestic-Dialog); nur lokale Ordner. Liefert er einen Netzwerkordner (`smb://`, `sftp://`), bleibt der bisherige Ordner und der Dialog sagt «Netzwerkordner wie smb:// lassen sich nicht direkt wählen. Den Ordner zuerst einbinden oder einen lokalen Ordner wählen.» (AC-M4-05-28; direkt ins Netz: [nach-mvp.md](../milestones/nach-mvp.md)).
-- Weist die Vorschau den Ordner ab (AC-M4-05-25), bietet der Fehler statt «Erneut versuchen» die Aktion «In neuen Ordner», die den neuen Ordner wählt; die Abweisung käme bei einem neuen Versuch wieder. Bei einer Auswahl, die restic nicht treffen kann (Namen, die kein UTF-8 sind) oder die zu gross ist, bietet er «Ordner wiederherstellen» mit dem Ordner darüber.
-- **Ablauf:** Restore ist ein Lauf (Tray, Fortschrittsanzeige, Verlauf). Die Seite zeigt eine `InlineMessage` (Information, Icon `document-revert`) mit Fortschritt, Geschwindigkeit (aus dem Zuwachs von `bytes_restored`, AC-M4-05-30) und `[Abbrechen]`; abgebrochen → `InlineMessage` (Information, Icon `process-stop`) «Wiederherstellen abgebrochen», unterbrochen → Information mit Icon `state-offline` (AC-M4-05-29); Ende → `InlineMessage` (Positive) «120 Dateien wiederhergestellt nach ~/Wiederhergestellt/Persönlicher Ordner 2026-11-15 12-00» `[Ordner öffnen]` (ein langer Pfad wird in der Mitte gekürzt, höchstens 60 Zeichen) (Dolphin via `Qt.openUrlExternally`); Fehler → `InlineMessage` (Error) nach §9.4. Endet der Restore mit Fenster im Hintergrund, zusätzlich Systembenachrichtigung (lange Aufgabe, HIG-Ausnahme).
-- **Vergleichen:** «Vergleichen…» schaltet die Snapshot-Liste in einen Auswahlmodus (Checkboxen, genau zwei; Leiste «2 von 2 gewählt» + `[Unterschiede anzeigen]` + `[Abbrechen]`); zusätzlich im Kontextmenü eines Snapshots «Mit vorherigem vergleichen». Ergebnis: Tabelle mit Spalte «Änderung» (Icon + Text: neu / geändert / entfernt, dazu «Typ geändert» und «Inhalt geändert, Metadaten unverändert» bei den restic-Buchstaben `T` und `?`) und Pfad (restic meldet je Änderung keine Grösse); Filter-Chips nach Art mit Anzahl.
-- **Snapshots löschen…** (#385, FR-16, FR-48, NFR-08): Bei eingerichteten Backups schaltet «Snapshots löschen…» die Snapshot-Liste in einen Mehrfachauswahl-Modus auf einem Ziel (gegenseitig exklusiv mit «Vergleichen…»; Leiste «n gewählt» + `[Löschen…]` + `[Abbrechen]`; `Esc` beendet); zusätzlich im Kontextmenü eines Snapshots «Snapshot löschen…» (beides deaktiviert bei `read_only`-Ziel oder belegtem Ziel). Der Bestätigungsdialog lädt zuerst die Vorschau (betroffene Snapshots, geschätzter freigegebener Platz, Zusatzwarnung wenn alle verbleibenden Snapshots eines Backups entfernt würden), nennt Snapshot-Anzahl und unwiderrufliche Entfernung und setzt den Standardfokus auf «Abbrechen» (NFR-08).
-- **Suche** (`find`, P18): Ergebnisliste mit Pfad relativ zur Quelle des Snapshots («Dokumente/bericht.pdf») und Snapshot-Datum (flach, eine Zeile je Datei und Snapshot), ohne eigenes Suchfeld: gesucht wird nur im Suchfeld der Snapshot-Liste. Der Kopf zeigt in einer Zeile neben «Filtern» den Suchtext («Suche nach ‹bericht›»), sobald Treffer da sind, mit ihrer Anzahl («14 Treffer für ‹bericht› in 7 Snapshots»), bei Platzmangel gekürzt; er ist so hoch wie der Kopf mit dem Suchfeld daneben. Solange die Suche läuft, ersetzt ein Lade-Platzhalter mit `[Abbrechen]` die Ergebnisse; nichts wird über alte Ergebnisse gezeichnet. `[Anzeigen]` öffnet den Ordner im Snapshot und markiert den Treffer (bekannte Grenze: nur unter den ersten 2 200 Einträgen des Ordners). `[Wiederherstellen…]` daneben öffnet den Wiederherstellen-Dialog für diesen Treffer; per Tastatur bietet das Kontextmenü des Treffers (Menü-Taste, Shift+F10, Rechtsklick) «Anzeigen» und «Wiederherstellen…». Unter der Liste steht der Hinweis «Eine gelöschte Datei finden: nach einem Teil ihres Namens oder nach ihrem Ordner suchen. Der neueste Snapshot steht zuoberst; sein Treffer ist die zuletzt gesicherte Fassung.» Der Suchtext gilt wörtlich als Teil des Pfads, ohne Rücksicht auf Gross-/Kleinschreibung («steuer» findet «Dokumente/Steuern» und die Einträge darin); `*`, `?`, `[`, `\` und `!` sind keine Platzhalter, ein führendes `/` beginnt ein Pfadsegment. Gesucht wird in den Snapshots des Backups im aktuellen Ziel. Bekannte Grenze: ein in NFC getippter Text findet keinen Namen in NFD (Regel: [dbus-api.md](../dbus-api.md), `find`).
-- **Grosse Listen** (Ordnerinhalt, Suchtreffer, Unterschiede, `[Liste ▾]` der Vorschau): laden seitenweise beim Scrollen, nie abgeschnitten. Das Feld «Filtern» filtert nach Text im Pfad, die Chips bei Unterschieden und Vorschau nach Art. Gefiltert wird im Daemon, die Anzahl ist immer genau («12 von 25 000»). Ist eine Liste zu gross, um sie zu halten, steht statt ihr «Zu viele Einträge für die Anzeige (n). Einen Unterordner wählen oder enger suchen.»; die Zahlen darüber bleiben vollständig (dbus-api.md, Speichergrenze).
-- **Als Ordner einhängen…** (#552, #627): In `RestoreSnapshotsPage` (Kontextmenü und Seitenaktion im `⋮`-Menü) sowie `RestoreBrowsePage` steht «Als Ordner einhängen…» zur Verfügung (`MountDestination`); ist das Ziel bereits eingehängt, wechselt die Beschriftung auf «Im Ordner öffnen» (in `RestoreBrowsePage` sichtbar neben «Auswahl wiederherstellen…» und «Befehl anzeigen») und öffnet den Snapshot-Ordner direkt in Dolphin. Ein aktiver Mount erscheint als Banner (`ActiveMountBanner`) mit `[Ordner öffnen]` (`snapshots/`-Übersicht in Dolphin via `Qt.openUrlExternally`), `[Befehl anzeigen]` und `[Aushängen]` sowie im Systemabschnitt; fehlt FUSE, erklärt eine Fehlermeldung die fehlende Systemkomponente (`fuse3`).
+Rules:
+- Default new folder (F5); no dry-run there because nothing is overwritten (the preview only provides target suggestion and check). For "To original location" or a non-empty chosen folder, the preview (`--dry-run`) **always** runs (AC-M4-05-4); the daemon enforces it (AC-M4-05-14); the button is active only after the preview. Preview text matches the mode: "will not be overwritten" for "Never" (term per AC-M4-05-3), "will be overwritten" otherwise; when overwriting, the button is labeled "Overwrite and Restore" (negative style, Cancel is default, notice "cannot be undone").
+- The overwrite mode applies only to this restore; the dialog always starts with "Never overwrite" (P19b).
+- Different username (F6): suggestion mapped to the user's home folder (e.g. `/home/<new>/…`), notice "Original: `/home/<old>/…`". If the mapped folder does not exist, "To original location" is possible only after choosing a folder; Kestic does not create any folder unasked (P19a).
+- Folder selection via system file dialog (portal; no Kestic dialog); local folders only. If it returns a network folder (`smb://`, `sftp://`), the previous folder remains and the dialog says "Network folders like smb:// cannot be chosen directly. Mount the folder first or choose a local folder." (AC-M4-05-28; directly to network: [nach-mvp.md](../milestones/nach-mvp.md)).
+- If the preview rejects the folder (AC-M4-05-25), the error offers "To a new folder" instead of "Retry", which selects the new folder; the rejection would recur on a retry. For a selection that restic cannot match (non-UTF-8 names) or that is too large, it offers "Restore Folder" with the parent folder.
+- **Execution:** Restore is a run (tray, progress view, history). The page shows an `InlineMessage` (Information, icon `document-revert`) with progress, speed (from the delta of `bytes_restored`, AC-M4-05-30), and `[Cancel]`; cancelled → `InlineMessage` (Information, icon `process-stop`) "Restore cancelled", interrupted → Information with icon `state-offline` (AC-M4-05-29); finished → `InlineMessage` (Positive) "120 files restored to ~/Restored/Home folder 2026-11-15 12-00" `[Open Folder]` (a long path is middle-elided, at most 60 characters) (Dolphin via `Qt.openUrlExternally`); error → `InlineMessage` (Error) per §9.4. If the restore finishes while the window is in the background, additionally a system notification (long task, HIG exception).
+- **Compare:** "Compare…" switches the snapshot list into a selection mode (checkboxes, exactly two; bar "2 of 2 selected" + `[Show Differences]` + `[Cancel]`); additionally in a snapshot's context menu "Compare with Previous". Result: table with column "Change" (icon + text: added / modified / removed, plus "type changed" and "content changed, metadata unchanged" for restic letters `T` and `?`) and path (restic reports no size per change); filter chips by kind with count.
+- **Delete Snapshots…** (#385, FR-16, FR-48, NFR-08): With configured backups, "Delete Snapshots…" switches the snapshot list into a multi-select mode on one destination (mutually exclusive with "Compare…"; bar "n selected" + `[Delete…]` + `[Cancel]`; `Esc` exits); additionally in a snapshot's context menu "Delete Snapshot…" (both disabled on `read_only` or busy destination). The confirmation dialog loads the preview first (affected snapshots, estimated freed space, extra warning if all remaining snapshots of a backup would be removed), states snapshot count and irreversible removal, and puts default focus on "Cancel" (NFR-08).
+- **Search** (`find`, P18): result list with path relative to the snapshot's source ("Documents/report.pdf") and snapshot date (flat, one row per file and snapshot), without its own search field: searching uses only the snapshot list's search field. The header shows in one row next to "Filter" the search text ("Search for 'report'"), and once matches arrive, their count ("14 matches for 'report' in 7 snapshots"), elided if space is tight; it has the same height as the header with the search field next to it. While the search is running, a loading placeholder with `[Cancel]` replaces the results; nothing is drawn over old results. `[Show]` opens the folder in the snapshot and highlights the match (known limit: only within the first 2,200 entries of the folder). `[Restore…]` next to it opens the restore dialog for that match; via keyboard, the match's context menu (Menu key, Shift+F10, right-click) offers "Show" and "Restore…". Below the list stands the hint "Finding a deleted file: search by part of its name or by its folder. The newest snapshot is at the top; its match is the most recently backed-up version." The search text is matched literally as a case-insensitive substring of the path ("tax" finds "Documents/Taxes" and entries inside it); `*`, `?`, `[`, `\`, and `!` are not wildcards, a leading `/` starts a path segment. Searching covers the backup's snapshots on the current destination. Known limit: text typed in NFC does not match a name in NFD (rule: [dbus-api.md](../dbus-api.md), `find`).
+- **Large lists** (folder contents, search matches, differences, preview `[List ▾]`): load page by page while scrolling, never truncated. The "Filter" field filters by text in the path, the chips in Compare and Preview by kind. Filtering happens in the daemon; the count is always exact ("12 of 25,000"). If a list is too large to hold, instead of it appears "Too many entries to display (n). Choose a subfolder or search more narrowly."; the counts above remain complete (`dbus-api.md`, memory limit).
+- **Mount as Folder…** (#552, #627): In `RestoreSnapshotsPage` (context menu and page action in `⋮` menu) as well as `RestoreBrowsePage`, "Mount as Folder…" is available (`MountDestination`); if the destination is already mounted, the label switches to "Open in Folder" (visible in `RestoreBrowsePage` next to "Restore Selection…" and "Show Command") and opens the snapshot folder directly in Dolphin. An active mount appears as a banner (`ActiveMountBanner`) with `[Open Folder]` (`snapshots/` overview in Dolphin via `Qt.openUrlExternally`), `[Show Command]`, and `[Unmount]`, as well as in the System Tray; if FUSE is missing, an error message explains the missing system component (`fuse3`).
 
-### 7.7 Ziele (FR-01, FR-11, FR-15, FR-19, FR-35, FR-45, FR-49)
+### 7.7 Destinations (FR-01, FR-11, FR-15, FR-19, FR-35, FR-45, FR-49)
 
 ![destinations light](assets/kestic-destinations-light.png)
 
-Aufbau Liste: `InlineViewHeader` «3 Ziele» `[+ Ziel hinzufügen…]`; je Ziel Icon nach Typ (Laufwerk `drive-removable-media`, Ordner `folder`, SFTP/REST `network-server`, Cloud `folder-cloud`), Name, Zustand als zweite Zeile (§6.4): NAS «Erreichbar · 1 Backup», USB-Disk «Laufwerk nicht eingesteckt», S3 «Gespeichertes Passwort passt nicht · kein Kit».
+List layout: `InlineViewHeader` "3 Destinations" `[+ Add Destination…]`; per destination icon by type (drive `drive-removable-media`, folder `folder`, SFTP/REST `network-server`, cloud `folder-cloud`), name, state as second line (§6.4): NAS "Reachable · 1 backup", USB-Disk "Drive not plugged in", S3 "Saved password does not match · no kit".
 
-Aufbau Detail, Titel «NAS», Aktionen `[Verbindung prüfen]` `⋮`:
-- Statuszeile «Erreichbar · REST-Server · rest:https://…».
-- Zeile «Repository ‹ID› · Format-Version 2»: die ID steht auch, wenn das Ziel nicht erreichbar ist; die Format-Version nur bei erreichbarem Ziel (AC-M6-51-1).
-- **Backups auf diesem Ziel:** «Persönlicher Ordner · Gesichert ›».
-- **Wartung:** «Aufräumen · sonntags 12:00 · zuletzt heute 12:30 ›», «Prüfen · am ersten Sonntag im Monat · zuletzt 01.11. ›» (im Expertenmodus «Aufräumen (prune)» und «Prüfen (check)») (§8.1), `[Wartung jetzt ausführen…]`.
-- **Sicherheit:** «Wiederherstellungs-Kit · erzeugt am 01.11.2026 ›» (§8.2).
-- **Weitere:** «Backups von diesem Ziel übernehmen ›» (§8.3).
+Detail layout, title "NAS", actions `[Test Connection]` `⋮`:
+- Status line "Reachable · REST Server · rest:https://…".
+- Row "Repository ‹ID› · Format version 2": the ID appears even when the destination is unreachable; the format version only when reachable (AC-M6-51-1).
+- **Backups on this destination:** "Home folder · Backed up ›".
+- **Maintenance:** "Clean up · Sundays 12:00 · last today 12:30 ›", "Verify · first Sunday of month · last 11-01 ›" (in expert mode "Clean up (prune)" and "Verify (check)") (§8.1), `[Run Maintenance Now…]`.
+- **Security:** "Recovery Kit · created on 2026-11-01 ›" (§8.2).
+- **More:** "Take over backups from this destination ›" (§8.3).
 
-Regeln:
-- `⋮`: «Verbindung bearbeiten…» (§8.9), «Gespeichertes Passwort aktualisieren…» (§8.4), «Sperre aufheben…» (nur bei veralteter Sperre, §8.5), «Befehl anzeigen» (FR-34), «Shell-Umgebung kopieren» (Kommentarzeile «In eine eigene, neue Terminal-Sitzung einfügen.», dann `unset`- und `export`-Zeilen für restic in einer eigenen Shell, Bestätigung als Toast «Shell-Umgebung in die Zwischenablage kopiert», FR-34, M6-S60), «Ziel entfernen…» (§12.3; deaktiviert mit Tooltip, solange Backups darauf zeigen, §8.8).
-- «Wartung jetzt ausführen…» → `PromptDialog` mit Vorschau (wie §8.1), da `forget`/`prune` Daten endgültig entfernen.
-- Im Expertenmodus zeigt «Wartung» die restic-Begriffe in Klammern (`prune`, `check`) und Expertenoptionen (FR-47, P2).
+Rules:
+- `⋮`: "Edit Connection…" (§8.9), "Update Saved Password…" (§8.4), "Release Lock…" (only on stale lock, §8.5), "Show Command" (FR-34), "Copy Shell Environment" (comment line "Paste into a new terminal session of its own.", then `unset` and `export` lines for restic in a dedicated shell, confirmation as toast "Shell environment copied to clipboard", FR-34, M6-S60), "Remove Destination…" (§12.3; disabled with tooltip as long as backups point to it, §8.8).
+- "Run Maintenance Now…" → `PromptDialog` with preview (like §8.1), since `forget`/`prune` permanently remove data.
+- In expert mode, "Maintenance" shows the restic terms in parentheses (`prune`, `check`) and expert options (FR-47, P2).
 
-### 7.8 Verlauf (FR-18, FR-34, F4)
+### 7.8 History (FR-18, FR-34, F4)
 
 ![history light](assets/kestic-history-light.png)
 
-Aufbau Liste: Filter `[Alle Backups ▾]` + checkable `Kirigami.Chip`s «Probleme», «Wartung»; Suchfeld; Läufe nach Tag gruppiert, Zeile = Status-Icon · Uhrzeit · Backup bzw. «Wartung ‹Ziel›» · zweite Zeile Dauer oder Kurzstatus (Heute: 12:30 Wartung NAS · 18 Minuten; 12:00 Persönlicher Ordner · 3 Minuten. Gestern: 12:00 Persönlicher Ordner · Gesichert – bis auf 2 Dateien, die Kestic nicht lesen durfte. Freitag, 13.11.: 20:05 Projekte · Passwort abgelehnt).
+List layout: Filter `[All Backups ▾]` + checkable `Kirigami.Chip`s "Problems", "Maintenance"; search field; runs grouped by day, row = status icon · time · backup or "Maintenance ‹Destination›" · second line duration or short status (Today: 12:30 Maintenance NAS · 18 minutes; 12:00 Home folder · 3 minutes. Yesterday: 12:00 Home folder · Backed up – except 2 files that Kestic could not read. Friday, 11-13: 20:05 Projects · password rejected).
 
-Aufbau Detail, Titel «Lauf vom 14.11.2026, 12:00», Aktionen `⋮`:
-- Statuszeile «Gesichert – bis auf 2 Dateien, die Kestic nicht lesen durfte. · 4 Minuten 12 Sekunden»; darunter «Persönlicher Ordner · 45 MB hinzugefügt». Keine zweite Zusammenfassung.
-- Feste Tabs (`QQC2.TabBar`, vom Benutzer nicht schliess- oder verschiebbar, «immutable tabs» der HIG):
-  - **Ergebnis:** «1 248 neu · 312 geändert · …»; «Nicht lesbare Dateien» mit `[Zu Ausschluss-Regeln hinzufügen…]` je Datei (`~/.local/share/…/lock`, `~/VM/disk.qcow2`).
+Detail layout, title "Run from 2026-11-14, 12:00", actions `⋮`:
+- Status line "Backed up – except 2 files that Kestic could not read. · 4 minutes 12 seconds"; below it "Home folder · 45 MB added". No second summary.
+- Fixed tabs (`QQC2.TabBar`, not closable or movable by the user, HIG "immutable tabs"):
+  - **Result:** "1,248 new · 312 changed · …"; "Unreadable files" with `[Add to Exclude Rules…]` per file (`~/.local/share/…/lock`, `~/VM/disk.qcow2`).
   - **Log** (§8.13).
-  - **Befehle** (FR-34, für alle): Aufruf, z. B. `nice -n 10 ionice -c 3 /usr/bin/restic backup …`, «14.11.2026, 12:00 · Beendet mit Code 3 · 4 Minuten 12 Sekunden» (Startzeit · Exit-Code · Dauer, AC-M6-50-1), `[Kopieren]`.
+  - **Commands** (FR-34, for everyone): invocation, e.g. `nice -n 10 ionice -c 3 /usr/bin/restic backup …`, "2026-11-14, 12:00 · Exited with code 3 · 4 minutes 12 seconds" (start time · exit code · duration, AC-M6-50-1), `[Copy]`.
 
-Lauf-Arten ([glossary.md](../glossary.md)), gleiche Seite mit festen Tabs Ergebnis · Log · Befehle:
+Run kinds ([glossary.md](../glossary.md)), same page with fixed tabs Result · Log · Commands:
 
-| Lauf-Art | Listenzeile / Titel | Statuszeile | Tab «Ergebnis» |
+| Run kind | List row / Title | Status line | "Result" tab |
 | --- | --- | --- | --- |
-| Backup | «12:00 Persönlicher Ordner» / «Lauf vom 14.11.2026, 12:00» | Backup-Zustand (§6.2) + Dauer; darunter Backup · hinzugefügte Datenmenge | neu · geändert · unverändert; nicht lesbare Dateien mit `[Zu Ausschluss-Regeln hinzufügen…]` |
-| Wartung | «12:30 Wartung NAS» / «Wartung vom 15.11.2026, 12:30» | «Aufgeräumt und geprüft» bzw. «Aufgeräumt» / «Geprüft» (je nach ausgeführten Schritten), sonst «Abgeschlossen» (nur offene `forget` oder älterer Lauf ohne gespeichertes Ergebnis) · 18 Minuten, bzw. Fehler (§6.4); darunter das Ziel (der Titel nennt nur das Datum) | je Backup entfernte Snapshots («Persönlicher Ordner: 2 Snapshots entfernt»), freigegebener Platz («Aufräumen: 1.3 MB freigegeben», nur wenn restic ihn nennt), Ergebnis der Prüfung («Prüfen: keine Fehler gefunden») |
-| Restore | «14:10 Wiederherstellung Persönlicher Ordner» bzw. ohne Backup-Bezug (nicht zugeordneter oder verwaister Snapshot) «14:10 Wiederherstellung von NAS» / «Wiederherstellung vom 15.11.2026, 14:10» | «120 Dateien wiederhergestellt · 2 Minuten» bzw. Fehler | Ordner der Wiederherstellung `[Ordner öffnen]`, Anzahl neu / überschrieben / nicht überschrieben |
-| Metadaten | «Backup-Beschreibung gespeichert» / «Beschreibung vom …» | «Gespeichert» bzw. «ausstehend» (FR-49) | betroffenes Backup und Ziel |
+| Backup | "12:00 Home folder" / "Run from 2026-11-14, 12:00" | backup state (§6.2) + duration; below it backup · added data amount | new · changed · unchanged; unreadable files with `[Add to Exclude Rules…]` |
+| Maintenance | "12:30 Maintenance NAS" / "Maintenance from 2026-11-15, 12:30" | "Cleaned up and verified" or "Cleaned up" / "Verified" (depending on executed steps), otherwise "Completed" (pending `forget` only or older run without saved result) · 18 minutes, or error (§6.4); below it the destination (title states only the date) | removed snapshots per backup ("Home folder: 2 snapshots removed"), freed space ("Clean up: 1.3 MB freed", only if restic reports it), verification result ("Verify: no errors found") |
+| Restore | "14:10 Restore Home folder" or without backup reference (unassigned or orphaned snapshot) "14:10 Restore from NAS" / "Restore from 2026-11-15, 14:10" | "120 files restored · 2 minutes" or error | restore folder `[Open Folder]`, counts new / overwritten / not overwritten |
+| Metadata | "Backup description saved" / "Description from …" | "Saved" or "pending" (FR-49) | affected backup and destination |
 
-Regeln:
-- **«Zu Ausschluss-Regeln hinzufügen…»** (F4) → `PromptDialog`: zeigt die Regel, die entsteht (Ordner → Ordner-Regel; Datei → Expertenregel mit absolutem Pfad, auch ohne Expertenmodus sichtbar als «weitere Regel»), Folge «Wird ab dem nächsten Backup nicht mehr gesichert. Bestehende Snapshots bleiben unverändert.» `[Hinzufügen und speichern]` `[Abbrechen]` (speichert sofort = `UpdateBackup`).
+Rules:
+- **"Add to Exclude Rules…"** (F4) → `PromptDialog`: shows the resulting rule (folder → folder rule; file → expert rule with absolute path, also visible without expert mode as "additional rule"), consequence "Will no longer be backed up starting with the next backup. Existing snapshots remain unchanged." `[Add and Save]` `[Cancel]` (saves immediately = `UpdateBackup`).

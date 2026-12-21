@@ -42,7 +42,7 @@ use kestic_core::secrets::SecretValue;
 use kestic_core::sync::LockUnpoisoned;
 use kestic_core::time_text::{DateLength, TimeFormat};
 use kestic_daemon::dbus_api::{
-    BackendSecrets, ConnectionTestResultDto, KesticDbusError, KitActivation,
+    BackendSecrets, ConnectionTestResultDto, KesticClient, KesticDbusError, KitActivation,
 };
 use kestic_i18n::codes::{
     ConnectionNoteCode, ConnectionTestCode, DestinationUpdateOutcome, ErrorKind, KeyFlowCode,
@@ -77,7 +77,7 @@ impl qobject::KesticApp {
     pub(super) fn destination_type_cards_json(self: Pin<&mut Self>) -> i32 {
         self.request_daemon_with(
             Lane::slow("destination-types"),
-            |client| client.list_destination_types(),
+            KesticClient::list_destination_types,
             |_| false,
             |_, listed| {
                 let (cards, error) = match listed {
@@ -99,7 +99,7 @@ impl qobject::KesticApp {
     pub(super) fn removable_drives_json(self: Pin<&mut Self>) -> i32 {
         self.request_daemon_with(
             Lane::slow("removable-drives"),
-            |client| client.list_removable_drives(),
+            KesticClient::list_removable_drives,
             |_| false,
             |_, listed| {
                 let (drives, error) = match listed {

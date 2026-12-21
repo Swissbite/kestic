@@ -68,7 +68,7 @@ impl UsbDrive {
             |s| {
                 backup_summary(s, &self.fixture.backup.id)
                     .pending_primary_code
-                    .map(|c| c.as_str())
+                    .map(kestic_i18n::codes::PendingReasonCode::as_str)
                     == Some("source_unavailable")
             },
         );
@@ -129,7 +129,7 @@ fn ac_m3_13_1_unmounted_drive_keeps_backup_pending_without_restic_or_notificatio
             assert_eq!(
                 backup_summary(&state, &usb.fixture.backup.id)
                     .pending_primary_code
-                    .map(|c| c.as_str()),
+                    .map(kestic_i18n::codes::PendingReasonCode::as_str),
                 Some("source_unavailable"),
                 "(b)"
             );
@@ -175,7 +175,7 @@ fn ac_m3_13_2_matching_uuid_mount_starts_pending_backup_immediately() {
                     backup_summary(&done, &usb.fixture.backup.id)
                         .last_run
                         .as_ref()
-                        .map(|r| r.started_at()),
+                        .map(kestic_core::model::Run::started_at),
                     Some(SLOT_1),
                     "{}: started in the same slot, without waiting for the next one",
                     variant.label
@@ -207,7 +207,7 @@ fn ac_m3_13_3_mount_of_other_drive_leaves_backup_pending() {
             assert_eq!(
                 backup_summary(&state, &usb.fixture.backup.id)
                     .pending_primary_code
-                    .map(|c| c.as_str()),
+                    .map(kestic_i18n::codes::PendingReasonCode::as_str),
                 Some("source_unavailable"),
                 "still pending after mounting a different drive"
             );

@@ -210,6 +210,7 @@ pub(super) fn run_with_repo_password(
             )));
         }
     }
+    let started = Instant::now();
     // The check before a run checked the host key just before; a connection test or setup checks
     // it here, and again when ssh refused it.
     let check_host_key_here = !probe.host_key_checked;
@@ -273,7 +274,12 @@ pub(super) fn run_with_repo_password(
     }
     // A refused key or missing SFTP subsystem is recovered from ssh when restic exited first.
     if let Ok(ProbeOutput { result, .. }) = &mut res
-        && let Some(failure) = sftp_session_failure(dest, result, probe.runtime.ssh_config)
+        && let Some(failure) = sftp_session_failure(
+            dest,
+            result,
+            probe.runtime.ssh_config,
+            known_hosts::remaining_login_timeout(probe.timeout, started.elapsed()),
+        )
     {
         match failure {
             SshFailure::KeyRejected(line) => {
@@ -309,7 +315,9 @@ pub(crate) fn explain_sftp_failure(
     mut result: ResticExecutionResult,
     ssh_config: Option<&Path>,
 ) -> ResticExecutionResult {
-    if let Some(SshFailure::KeyRejected(line)) = sftp_session_failure(dest, &result, ssh_config) {
+    if let Some(SshFailure::KeyRejected(line)) =
+        sftp_session_failure(dest, &result, ssh_config, known_hosts::TOOL_TIMEOUT)
+    {
         result.presentation.kind = ResticFailureKind::BackendAuthFailed;
         result.presentation.raw_detail = Some(line);
     }
@@ -322,6 +330,7 @@ fn sftp_session_failure(
     dest: &Destination,
     result: &ResticExecutionResult,
     ssh_config: Option<&Path>,
+    timeout: Duration,
 ) -> Option<SshFailure> {
     let DestinationKind::Sftp {
         host, port, user, ..
@@ -343,7 +352,7 @@ fn sftp_session_failure(
     let paths = KnownHostsPaths::from_env()
         .ok()?
         .with_ssh_config(ssh_config);
-    known_hosts::login_failure(host, *port, user, &paths)
+    known_hosts::login_failure(host, *port, user, &paths, timeout)
 }
 
 /// When a probe stops restic (see [`ProbeRuntime`]).

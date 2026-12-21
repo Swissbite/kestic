@@ -21,6 +21,18 @@ Item {
     required property var kirigamiWindows
     required property var appBackend
 
+    // The page that Ctrl+R / F5 refreshes: the focused page when it is RestoreSnapshotsPage or
+    // RunDetailPage, else the frontmost shown page.
+    function refreshTarget() {
+        var focusPage = pageOf(rootWindow.activeFocusItem);
+        if (focusPage && focusPage.visible && focusPage.enabled
+            && (focusPage.objectName === "restoreSnapshotsPage" || focusPage.objectName === "runDetailPage")) {
+            return focusPage;
+        }
+        var shown = shownPages();
+        return shown.length > 0 ? shown[0] : null;
+    }
+
     // The search field that Ctrl+F focuses: the one of the page with the focus, else the one of
     // the frontmost column that shows one; null without one.
     readonly property Item findTarget: rootWindow.inWizardLayer ? null : searchFieldTarget(rootWindow.activeFocusItem)
@@ -127,7 +139,7 @@ Item {
     Shortcut {
         objectName: "renameShortcut"
         sequence: "F2"
-        enabled: !keys.rootWindow.inWizardLayer && keys.appBackend.blocking_kind !== "daemon_unreachable"
+        enabled: !keys.rootWindow.inWizardLayer && keys.appBackend.daemon_usable
         onActivated: {
             var target = keys.renameTarget();
             if (target) keys.rootWindow.openRenameBackupDialog(target.backupId, target.name);
@@ -146,6 +158,25 @@ Item {
             var field = keys.findTarget;
             field.forceActiveFocus(Qt.ShortcutFocusReason);
             field.selectAll();
+        }
+    }
+
+    Shortcut {
+        objectName: "refreshShortcut"
+        sequences: ["Ctrl+R", "F5"]
+        enabled: !keys.rootWindow.inWizardLayer
+        onActivated: {
+            if (keys.appBackend.hasOpenModalPopup() || keys.rootWindow.hasOpenModalDialog()) {
+                return;
+            }
+            var page = keys.refreshTarget();
+            if (page && page.objectName === "restoreSnapshotsPage") {
+                page.refresh();
+            } else if (page && page.objectName === "runDetailPage") {
+                page.refreshDetail();
+            } else {
+                keys.appBackend.checkAvailability(true);
+            }
         }
     }
 

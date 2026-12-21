@@ -25,17 +25,18 @@ Kirigami.ScrollablePage {
     // The field that Ctrl+F focuses (WindowShortcuts.qml).
     readonly property Item findField: historySearchField
 
-    // Some filter hides runs: a backup, «Issues» or a search text.
-    readonly property bool filterActive: selectedBackupId !== "" || issuesChip.checked || historySearchField.text.trim() !== ""
+    // Some filter hides runs: a backup, «Issues», «Maintenance» or a search text.
+    readonly property bool filterActive: selectedBackupId !== "" || issuesChip.checked || maintenanceChip.checked || historySearchField.text.trim() !== ""
 
     function applyFilter() {
-        runsModel.setFilter(selectedBackupId, issuesChip.checked, historySearchField.text);
+        runsModel.setFilter(selectedBackupId, issuesChip.checked, maintenanceChip.checked, historySearchField.text);
     }
 
     function resetFilter() {
         selectedBackupId = "";
         backupFilterCombo.currentIndex = 0;
         issuesChip.checked = false;
+        maintenanceChip.checked = false;
         historySearchField.text = "";
         applyFilter();
     }
@@ -109,6 +110,25 @@ Kirigami.ScrollablePage {
                     target: issuesChip
                     radius: Math.round(issuesChip.height / 2)
                     ringColor: issuesChip.checked ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.highlightColor
+                }
+            }
+
+            Kirigami.Chip {
+                id: maintenanceChip
+                objectName: "historyMaintenanceChip"
+                text: Texts.label("maintenance")
+                checkable: true
+                closable: false
+                Accessible.name: i18n("Filter maintenance runs")
+                onToggled: {
+                    page.applyFilter();
+                    maintenanceChip.forceActiveFocus(Qt.TabFocusReason);
+                }
+
+                FocusRing {
+                    target: maintenanceChip
+                    radius: Math.round(maintenanceChip.height / 2)
+                    ringColor: maintenanceChip.checked ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.highlightColor
                 }
             }
 
@@ -239,7 +259,9 @@ Kirigami.ScrollablePage {
                         objectName: "runRowSummary"
                         text: runRow.summaryText !== ""
                             ? Texts.labelArgs("two_parts", [runRow.statusText, runRow.summaryText])
-                            : Texts.labelArgs("two_parts", [runRow.statusText, runRow.durationText])
+                            : (runRow.durationText !== "" && runRow.durationText !== runRow.statusText
+                                ? Texts.labelArgs("two_parts", [runRow.statusText, runRow.durationText])
+                                : runRow.statusText)
                         textFormat: Text.PlainText
                         opacity: runRow.shownSelected ? 1.0 : 0.8
                         color: runRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor

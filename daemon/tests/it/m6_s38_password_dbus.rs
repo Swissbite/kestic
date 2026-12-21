@@ -26,7 +26,6 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
-use time::macros::datetime;
 
 const INVALID_PASSWORD: &str = "net.daester.Kestic.Error.InvalidPassword";
 const WRONG_PASSWORD: &str = "net.daester.Kestic.Error.WrongPassword";
@@ -44,16 +43,7 @@ fn refused_passwords(valid: &str) -> Vec<String> {
 }
 
 fn rig(root: &Path, base: &str) -> M3Rig {
-    M3Rig::start(
-        root,
-        &latest_variant(),
-        base,
-        datetime!(2026-12-01 10:00:00 UTC),
-        |o| {
-            o.enable_monitors = false;
-            o.enable_scheduler = false;
-        },
-    )
+    common::rigs::start_on_request_rig(root, &latest_variant(), base, |_| {})
 }
 
 fn stored_password(dest: &Destination) -> Option<Vec<u8>> {
@@ -250,7 +240,7 @@ fn ac_m6_38_3_update_destination_password_toggles_password_via_env() {
                 backup_summary(&state, &backup_id)
                     .last_run
                     .as_ref()
-                    .map(|r| r.status()),
+                    .map(kestic_core::model::Run::status),
                 Some(RunStatus::Ok),
                 "backup succeeds while password_via_env = true"
             );
@@ -282,7 +272,7 @@ fn ac_m6_38_3_update_destination_password_toggles_password_via_env() {
                     .recent_runs
                     .iter()
                     .find(|r| r.id().as_str() == restore_run)
-                    .map(|r| r.status()),
+                    .map(kestic_core::model::Run::status),
                 Some(RunStatus::Ok),
                 "restore succeeds while password_via_env = true"
             );
@@ -375,7 +365,7 @@ fn ac_m6_38_3_add_destination_connect_edge_whitespace() {
                 backup_summary(&state, &backup.id)
                     .last_run
                     .as_ref()
-                    .map(|r| r.status()),
+                    .map(kestic_core::model::Run::status),
                 Some(RunStatus::Ok)
             );
 
@@ -506,7 +496,7 @@ fn ac_m6_38_4_dbus_stored_edge_space_loads_and_runs() {
                 backup_summary(&state, &fx.backup.id)
                     .last_run
                     .as_ref()
-                    .map(|r| r.status()),
+                    .map(kestic_core::model::Run::status),
                 Some(RunStatus::Ok),
                 "AC-M6-38-4 (a): the backup runs as before"
             );

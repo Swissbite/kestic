@@ -288,6 +288,18 @@ msgid "Data blocks to remove: %1"
 msgstr ""
 
 #: gui/src/backend/forms.rs
+msgid "Excluded by line %1 (%2)."
+msgstr ""
+
+#: gui/src/backend/forms.rs
+msgid "Excluded by rule: %1"
+msgstr ""
+
+#: gui/src/backend/forms.rs
+msgid "Not checked by this test: %1."
+msgstr ""
+
+#: gui/src/backend/forms.rs
 msgid "Space to free: %1"
 msgstr ""
 
@@ -298,6 +310,30 @@ msgstr ""
 
 #: gui/src/backend/forms.rs
 msgid "The preview reported no data to remove."
+msgstr ""
+
+#: gui/src/backend/forms.rs
+msgid "Will be backed up."
+msgstr ""
+
+#: gui/src/backend/forms.rs
+msgid "cache folders (CACHEDIR.TAG)"
+msgstr ""
+
+#: gui/src/backend/forms.rs
+msgid "marker files"
+msgstr ""
+
+#: gui/src/backend/forms.rs
+msgid "other file systems"
+msgstr ""
+
+#: gui/src/backend/forms.rs
+msgid "the size limit"
+msgstr ""
+
+#: gui/src/backend/restore.rs
+msgid "Plug in drive ‘%1’ to see the snapshots"
 msgstr ""
 
 #: gui/src/backend/schedules.rs
@@ -565,14 +601,6 @@ msgid "Exclude rules saved"
 msgstr ""
 
 #: gui/src/backup/BackupExcludesEditPage.qml
-msgid "Excluded by line %1 (%2)."
-msgstr ""
-
-#: gui/src/backup/BackupExcludesEditPage.qml
-msgid "Excluded by rule: %1"
-msgstr ""
-
-#: gui/src/backup/BackupExcludesEditPage.qml
 msgid "Expert Rules"
 msgstr ""
 
@@ -604,10 +632,6 @@ msgstr ""
 
 #: gui/src/backup/BackupExcludesEditPage.qml
 msgid "No folders excluded yet."
-msgstr ""
-
-#: gui/src/backup/BackupExcludesEditPage.qml
-msgid "Not checked by this test: %1."
 msgstr ""
 
 #: gui/src/backup/BackupExcludesEditPage.qml
@@ -649,27 +673,7 @@ msgid "Use ‘%1’"
 msgstr ""
 
 #: gui/src/backup/BackupExcludesEditPage.qml
-msgid "Will be backed up."
-msgstr ""
-
-#: gui/src/backup/BackupExcludesEditPage.qml
 msgid "You have unsaved changes to exclude rules."
-msgstr ""
-
-#: gui/src/backup/BackupExcludesEditPage.qml
-msgid "cache folders (CACHEDIR.TAG)"
-msgstr ""
-
-#: gui/src/backup/BackupExcludesEditPage.qml
-msgid "marker files"
-msgstr ""
-
-#: gui/src/backup/BackupExcludesEditPage.qml
-msgid "other file systems"
-msgstr ""
-
-#: gui/src/backup/BackupExcludesEditPage.qml
-msgid "the size limit"
 msgstr ""
 
 #: gui/src/backup/BackupFullConfigPage.qml
@@ -1045,6 +1049,10 @@ msgstr ""
 
 #: gui/src/backup/BackupRetentionPage.qml
 msgid "Save Rules"
+msgstr ""
+
+#: gui/src/backup/BackupRetentionPage.qml
+msgid "Saving retention rules…"
 msgstr ""
 
 #: gui/src/backup/BackupRetentionPage.qml
@@ -3983,6 +3991,10 @@ msgid "Filter history by backup"
 msgstr ""
 
 #: gui/src/run/HistoryPage.qml
+msgid "Filter maintenance runs"
+msgstr ""
+
+#: gui/src/run/HistoryPage.qml
 msgid "Filter runs"
 msgstr ""
 
@@ -4880,6 +4892,10 @@ msgid "An SSH key on the server."
 msgstr ""
 
 #: gui/src/ui_texts.rs
+msgid "As of: %1"
+msgstr ""
+
+#: gui/src/ui_texts.rs
 msgid "Automatic"
 msgstr ""
 
@@ -5593,6 +5609,10 @@ msgstr ""
 
 #: gui/src/window/MainHeaderArea.qml
 msgid "Main Menu"
+msgstr ""
+
+#: gui/src/window/MainHeaderArea.qml
+msgid "Restoring…"
 msgstr ""
 
 #: gui/src/window/MainHeaderArea.qml

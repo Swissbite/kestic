@@ -18,17 +18,14 @@ use kestic_core::model::{
     RunStatus, Source,
 };
 use kestic_core::provider::resolve_and_check;
-use kestic_core::restic::ResticRuntime;
 use kestic_core::secrets::{SecretKind, SecretStore, SecretValue};
 use kestic_daemon::dbus_api::{BackendSecrets, KesticDbusError, KitActivation};
 use kestic_i18n::codes::{ConnectionTestCode, ServiceErrorCode};
 use kestic_test_support::gui::{IsolatedEnv, SmokeContext};
 use kestic_test_support::password::strong_password;
-use kestic_test_support::runtime_dir::private_runtime_dir;
 use kestic_test_support::tools::RestServerGuard;
 use kestic_test_support::wait::wait_until_within;
 use std::fs;
-use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -63,16 +60,9 @@ fn ac_m6_11_3_b_c_gui_unlock_resumes_blocked_backup() {
                 path: restic_bin.clone(),
             })
             .expect("resolve restic");
-            let rt_dir = private_runtime_dir();
-            let runtime = ResticRuntime {
-                resolved: &resolved,
-                secret_store: store.as_ref(),
-                kestic_binary: Path::new("/nonexistent/kestic"),
-                clock: &kestic_core::clock::SystemClock,
-                cache_dir: None,
-                runtime_dir: Some(rt_dir),
-                ssh_config: None,
-            };
+            let env =
+                common::TempResticEnv::new(root, time::macros::datetime!(2026-12-01 10:00:00 UTC));
+            let runtime = env.runtime(&resolved, store.as_ref());
             setup_destination(
                 &dest,
                 DestinationSetupMode::InitNew,
@@ -134,7 +124,10 @@ fn ac_m6_11_3_b_c_gui_unlock_resumes_blocked_backup() {
                 .find(|b| b.backup.id.as_str() == backup_id)
                 .expect("backup summary");
             assert_eq!(
-                summary.last_run.as_ref().map(|r| r.status()),
+                summary
+                    .last_run
+                    .as_ref()
+                    .map(kestic_core::model::Run::status),
                 Some(RunStatus::Ok),
                 "(c) blocked backup must complete with Ok after unlock"
             );
@@ -181,16 +174,9 @@ fn ac_m6_11_3_a_b_c_connection_test_and_kit_unlock() {
                 path: restic_bin.clone(),
             })
             .expect("resolve restic");
-            let rt_dir = private_runtime_dir();
-            let runtime = ResticRuntime {
-                resolved: &resolved,
-                secret_store: store.as_ref(),
-                kestic_binary: Path::new("/nonexistent/kestic"),
-                clock: &kestic_core::clock::SystemClock,
-                cache_dir: None,
-                runtime_dir: Some(rt_dir),
-                ssh_config: None,
-            };
+            let env =
+                common::TempResticEnv::new(root, time::macros::datetime!(2026-12-01 10:00:00 UTC));
+            let runtime = env.runtime(&resolved, store.as_ref());
             setup_destination(
                 &dest,
                 DestinationSetupMode::InitNew,

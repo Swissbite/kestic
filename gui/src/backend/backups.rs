@@ -188,7 +188,7 @@ impl qobject::KesticApp {
         shared_state().lock_unpoisoned().blocked_action = None;
         self.call_daemon(
             Lane::slow("start-all"),
-            |client| client.start_all_backups(),
+            KesticClient::start_all_backups,
             |mut app, result| match result {
                 Ok(Ok(res)) => {
                     if res.skipped.iter().any(|s| {
@@ -306,7 +306,7 @@ impl qobject::KesticApp {
                 )
                 .into_iter()
                 .next()
-                .map(|dt| dt.unix_timestamp())
+                .map(time::OffsetDateTime::unix_timestamp)
             });
         QString::from(&crate::time_texts::format_next_backup_unix(next_unix, now))
     }
@@ -901,9 +901,8 @@ fn wizard_command_texts_for(
         } else {
             draft.name.trim()
         };
-        let mut backup = match Backup::new(name, source, destination.id.clone()) {
-            Ok(b) => b,
-            Err(_) => return String::new(),
+        let Ok(mut backup) = Backup::new(name, source, destination.id.clone()) else {
+            return String::new();
         };
         backup.excludes = if draft.excludes_is_json {
             serde_json::from_str(draft.excludes_input.trim()).unwrap_or_default()

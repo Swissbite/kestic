@@ -31,12 +31,6 @@ namespace {
 
 using a11y::settle;
 
-// `expr` evaluated in the QML context of `obj`, with `obj` as its scope.
-QVariant eval(QObject* obj, const QString& expr) {
-    QQmlExpression e(qmlContext(obj), obj, expr);
-    return e.evaluate();
-}
-
 bool inherits_name(const QObject* obj, const char* part) {
     for (const QMetaObject* meta = obj->metaObject(); meta != nullptr; meta = meta->superClass()) {
         if (QLatin1String(meta->className()).contains(QLatin1String(part))) {
@@ -72,14 +66,6 @@ QQuickItem* highlighted_row(QQuickWindow* w, const char* name) {
         }
     }
     return nullptr;
-}
-
-QRectF scene_rect(QQuickItem* item) {
-    return item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
-}
-
-qreal large_spacing(QQuickWindow* w) {
-    return eval(w, QStringLiteral("Kirigami.Units.largeSpacing")).toReal();
 }
 
 int distance(const QColor& a, const QColor& b) {
@@ -124,13 +110,13 @@ QStringList row_problems(QQuickItem* row, const char* title, const char* chevron
         if (c == nullptr || !c->isVisible()) {
             problems << name + QStringLiteral("no chevron");
         } else {
-            const QColor highlighted = eval(c, QStringLiteral("Kirigami.Theme.highlightedTextColor")).value<QColor>();
+            const QColor highlighted = eval_qml(c, QStringLiteral("Kirigami.Theme.highlightedTextColor")).value<QColor>();
             const QColor colour = c->property("color").value<QColor>();
             if (colour != highlighted) {
                 problems << name + QStringLiteral("(a) the chevron colour is %1, not %2").arg(colour.name(), highlighted.name());
             }
-            const QColor text = eval(c, QStringLiteral("Kirigami.Theme.textColor")).value<QColor>();
-            const QColor ink = chevron_ink(c, eval(c, QStringLiteral("Kirigami.Theme.highlightColor")).value<QColor>());
+            const QColor text = eval_qml(c, QStringLiteral("Kirigami.Theme.textColor")).value<QColor>();
+            const QColor ink = chevron_ink(c, eval_qml(c, QStringLiteral("Kirigami.Theme.highlightColor")).value<QColor>());
             if (distance(ink, highlighted) >= distance(ink, text)) {
                 problems << name + QStringLiteral("(a) the chevron is drawn in %1, not in the colour of highlighted text").arg(ink.name());
             }
@@ -254,7 +240,7 @@ QStringList heading_problems(QQuickWindow* w, const char* page_name, int& seen) 
             --seen;
         } else if (level != 3 && level != 4) {
             out << QStringLiteral("%1: «%2» has level %3").arg(QLatin1String(page_name), text).arg(level);
-        } else if (level == 3 && eval(item, QStringLiteral("Layout.topMargin")).toReal() < gap) {
+        } else if (level == 3 && eval_qml(item, QStringLiteral("Layout.topMargin")).toReal() < gap) {
             out << QStringLiteral("%1: «%2» has no large gap above").arg(QLatin1String(page_name), text);
         }
     }
@@ -396,8 +382,8 @@ int messages_checks(QQuickWindow* w, const QString& lang, const QString& out_pat
         CHECK(14974, inherits_name(help, "QQuickLabel"), qPrintable(QStringLiteral("(a) %1 is no label").arg(QLatin1String(h.help))));
         // The theme's small font. Without Plasma its size is not settled (the label and the theme
         // report different sizes), but its family differs from the default font's.
-        const QFont small = eval(help, QStringLiteral("Kirigami.Theme.smallFont")).value<QFont>();
-        const QFont fallback = eval(help, QStringLiteral("Kirigami.Theme.defaultFont")).value<QFont>();
+        const QFont small = eval_qml(help, QStringLiteral("Kirigami.Theme.smallFont")).value<QFont>();
+        const QFont fallback = eval_qml(help, QStringLiteral("Kirigami.Theme.defaultFont")).value<QFont>();
         CHECK(14968, small.family() != fallback.family(), "(a) the small font cannot be told from the default font");
         CHECK_EQ(14969, help->property("font").value<QFont>().family(), small.family(),
                  qPrintable(QStringLiteral("(a) %1 is not in the small font").arg(QLatin1String(h.help))));
@@ -413,8 +399,8 @@ int messages_checks(QQuickWindow* w, const QString& lang, const QString& out_pat
     CHECK(14976, open_page(w, "openBackupDetailById", backup, "backupDetailPage"), "the backup detail did not open");
     QQuickItem* banner = lookup(w, "backupDetailPausedBanner");
     CHECK(14977, wait_until([&] { return banner != nullptr && banner->isVisible(); }, 10000), "the paused banner is not shown");
-    CHECK_EQ(14978, eval(banner, QStringLiteral("actions.length")).toString(), QStringLiteral("0"), "(e) the paused banner carries actions");
-    const QString resume = eval(w, QStringLiteral("Texts.label('resume')")).toString();
+    CHECK_EQ(14978, eval_qml(banner, QStringLiteral("actions.length")).toString(), QStringLiteral("0"), "(e) the paused banner carries actions");
+    const QString resume = eval_qml(w, QStringLiteral("Texts.label('resume')")).toString();
     CHECK_EQ(14979, text_of_named(w, "backupDetailPauseAction"), resume, "(e) the page action is not «Resume»");
 
     // (f) Paused, «Resume Schedules» and «Back Up All Now» show different icons.
@@ -425,8 +411,8 @@ int messages_checks(QQuickWindow* w, const QString& lang, const QString& out_pat
     QObject* resume_all = lookup<QObject>(w, "pauseSchedulesAction");
     QObject* back_up_all = lookup<QObject>(w, "backUpAllAction");
     CHECK2(14981, resume_all != nullptr, back_up_all != nullptr, "the overview's actions are missing");
-    const QString resume_icon = eval(resume_all, QStringLiteral("icon.name")).toString();
-    CHECK(14982, resume_icon != eval(back_up_all, QStringLiteral("icon.name")).toString(),
+    const QString resume_icon = eval_qml(resume_all, QStringLiteral("icon.name")).toString();
+    CHECK(14982, resume_icon != eval_qml(back_up_all, QStringLiteral("icon.name")).toString(),
           qPrintable(QStringLiteral("(f) both actions show «%1»").arg(resume_icon)));
 
     // (d) A running restore shows a progress bar in its banner.
@@ -456,7 +442,7 @@ int messages_checks(QQuickWindow* w, const QString& lang, const QString& out_pat
         return banner_content != nullptr && banner_content->opacity() >= 1.0
             && scene_rect(run_banner).contains(scene_rect(progress));
     }, 3000);
-    CHECK2(14988, inside_banner, eval(progress, QStringLiteral("background.height")).toReal() > 0,
+    CHECK2(14988, inside_banner, eval_qml(progress, QStringLiteral("background.height")).toReal() > 0,
            "(d) the bar lies outside the banner or has no height");
     if (const int rc = shot(w, out_path, 14989)) {
         return rc;
@@ -482,8 +468,8 @@ int messages_checks(QQuickWindow* w, const QString& lang, const QString& out_pat
         none = lookup(w, "wizDestNoDriveMessage");
         return none != nullptr && none->isVisible();
     }, 10000), "the message without a drive is not shown");
-    CHECK_EQ(14993, eval(none, QStringLiteral("actions.length")).toString(), QStringLiteral("1"), "(b) the message's actions");
-    CHECK_EQ(14994, eval(none, QStringLiteral("actions[0].text")).toString(), eval(w, QStringLiteral("Texts.label('check_again')")).toString(),
+    CHECK_EQ(14993, eval_qml(none, QStringLiteral("actions.length")).toString(), QStringLiteral("1"), "(b) the message's actions");
+    CHECK_EQ(14994, eval_qml(none, QStringLiteral("actions[0].text")).toString(), eval_qml(w, QStringLiteral("Texts.label('check_again')")).toString(),
              "(b) the message's action");
     QQuickItem* separate = lookup(w, "wizDestDrivesCheckAgainButton");
     CHECK(14995, separate != nullptr && !separate->isVisible(), "(b) «Check Again» stands beside the message as well");
@@ -518,7 +504,7 @@ int run_dialog_checks(QQuickWindow* w, const QString& lang) {
     settle(w);
     const QString open_rules = lang == QLatin1String("de") ? QStringLiteral("Ausschluss-Regeln öffnen…") : QStringLiteral("Open Exclude Rules…");
     CHECK_EQ(15003, text_of_named(w, "runFixAction"), open_rules, "(d) the banner's action");
-    const QString add = eval(w, QStringLiteral("appBackend.recoveryActionLabel('add_to_excludes')")).toString();
+    const QString add = eval_qml(w, QStringLiteral("appBackend.recoveryActionLabel('add_to_excludes')")).toString();
     int adds = 0;
     const auto item_list = descendants(lookup(w, "runDetailPage"));
     for (QQuickItem* item : item_list) {
@@ -558,7 +544,7 @@ int open_folder_form(QQuickWindow* w, QQuickItem*& name, QQuickItem*& error, QQu
     QQuickItem* card = nullptr;
     CHECK(15021, wait_until([&] {
         finish_incubation(w);
-        wizard = eval(w, QStringLiteral("wizardPageStack.currentItem")).value<QQuickItem*>();
+        wizard = eval_qml(w, QStringLiteral("wizardPageStack.currentItem")).value<QQuickItem*>();
         card = wizard != nullptr ? inside(wizard, "wizDestTypeCard_folder") : nullptr;
         return !pages_moving(w) && card != nullptr && card->isVisible();
     }, 5000), "the folder card is missing");
@@ -568,7 +554,7 @@ int open_folder_form(QQuickWindow* w, QQuickItem*& name, QQuickItem*& error, QQu
     CHECK(15024, click_ui_item(w, next, "Next"), "click on «Next» failed");
     CHECK(15025, wait_until([&] {
         finish_incubation(w);
-        QQuickItem* top = eval(w, QStringLiteral("wizardPageStack.currentItem")).value<QQuickItem*>();
+        QQuickItem* top = eval_qml(w, QStringLiteral("wizardPageStack.currentItem")).value<QQuickItem*>();
         name = top != nullptr ? inside(top, "wizDestNameField") : nullptr;
         error = top != nullptr ? inside(top, "wizDestNameError") : nullptr;
         return !pages_moving(w) && name != nullptr && name->isVisible() && error != nullptr;
@@ -646,12 +632,12 @@ int name_and_host_key_checks(QQuickWindow* w) {
 // AC-M6-40-10 (c) in «New Backup» without a destination yet: «Name is required.» shows only
 // after a click on the locked «Next» of the destination's details.
 int new_backup_name_checks(QQuickWindow* w) {
-    eval(w, QStringLiteral("wizardPageStack.push(newBackupWizardComponent.createObject(wizardPageStack, "
+    eval_qml(w, QStringLiteral("wizardPageStack.push(newBackupWizardComponent.createObject(wizardPageStack, "
                            "{ integratedDestFlow: true }))"));
     QQuickItem* wizard = nullptr;
     CHECK(15042, wait_until([&] {
         finish_incubation(w);
-        wizard = eval(w, QStringLiteral("wizardPageStack.currentItem")).value<QQuickItem*>();
+        wizard = eval_qml(w, QStringLiteral("wizardPageStack.currentItem")).value<QQuickItem*>();
         return !pages_moving(w) && wizard != nullptr && wizard->objectName() == QLatin1String("newBackupWizard");
     }, 5000), "«New Backup» did not open");
     wizard->setProperty("stepIndex", 1);

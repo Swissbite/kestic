@@ -381,8 +381,7 @@ pub(super) fn schedule_backups(
                 .filter_map(|k| now.checked_sub(Span::new().days(i64::from(k))).ok())
                 .filter(|dt| {
                     usize::try_from(dt.weekday().to_monday_one_offset() - 1)
-                        .ok()
-                        .is_some_and(|idx| active[idx])
+                        .is_ok_and(|idx| active[idx])
                 })
                 .collect()
         }

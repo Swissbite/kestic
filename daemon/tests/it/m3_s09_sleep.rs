@@ -231,7 +231,7 @@ fn ac_m3_09_3_after_wake_up_interrupted_backup_is_pending_then_starts() {
                 let pending = wait_for_state(client, Duration::from_secs(10), "pending", |s| {
                     backup_summary(s, &fx.backup.id)
                         .pending_primary_code
-                        .map(|c| c.as_str())
+                        .map(kestic_i18n::codes::PendingReasonCode::as_str)
                         == Some("on_battery")
                 });
                 assert!(
@@ -245,7 +245,7 @@ fn ac_m3_09_3_after_wake_up_interrupted_backup_is_pending_then_starts() {
                     backup_summary(&still, &fx.backup.id)
                         .last_run
                         .as_ref()
-                        .map(|r| r.status()),
+                        .map(kestic_core::model::Run::status),
                     Some(RunStatus::Interrupted),
                     "{}: (a) no run started on battery",
                     variant.label
@@ -263,7 +263,7 @@ fn ac_m3_09_3_after_wake_up_interrupted_backup_is_pending_then_starts() {
                     .recent_runs
                     .iter()
                     .filter(|r| r.backup_id() == Some(&fx.backup.id))
-                    .map(|r| r.status())
+                    .map(kestic_core::model::Run::status)
                     .filter(|s| *s != RunStatus::Pending)
                     .collect();
                 assert_eq!(

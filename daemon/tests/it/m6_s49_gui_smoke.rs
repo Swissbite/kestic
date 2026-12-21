@@ -9,9 +9,7 @@
 
 use crate::common;
 
-use common::m3::{M3Rig, StdFakes, latest_variant};
 use common::run_isolated_test;
-use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
 use std::path::Path;
 use time::macros::datetime;
 
@@ -44,15 +42,12 @@ fn ac_m6_49_1_remaining_sites_gui_smoke() {
         "ac_m6_49_1_remaining_sites_gui_smoke",
         "KESTIC_M6_49_1_INNER",
         |root| {
-            let _fakes = StdFakes::start();
-            let rig = M3Rig::start_on(
+            let smoke_rig = common::rigs::GuiSmokeRig::start_with(
                 root,
-                &latest_variant(),
-                "",
-                KESTIC_BUS_NAME,
                 datetime!(2026-12-02 10:00:00 UTC),
                 |o| o.enable_scheduler = false,
             );
+            let rig = &smoke_rig.rig;
             let fixture = rig.add_backup("Docs", |_| {});
             for lang in ["en", "de"] {
                 smoke(
@@ -63,7 +58,7 @@ fn ac_m6_49_1_remaining_sites_gui_smoke() {
                     fixture.backup.id.as_str(),
                 );
             }
-            rig.daemon.stop();
+            smoke_rig.stop();
         },
     );
 }

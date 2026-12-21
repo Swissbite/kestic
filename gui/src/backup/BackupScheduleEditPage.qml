@@ -122,14 +122,10 @@ EditorPage {
     }
 
     function toggleWeekday(key) {
-        var idx = selectedWeekdays.indexOf(key);
-        var next = selectedWeekdays.slice();
-        if (idx >= 0) {
-            next.splice(idx, 1);
-        } else {
-            next.push(key);
-        }
-        selectedWeekdays = next;
+        selectedWeekdays = rootWindow.parseJsonOr(
+            appBackend.toggleScheduleWeekday(JSON.stringify(selectedWeekdays), key),
+            selectedWeekdays
+        );
         refreshPreview();
     }
 
@@ -184,7 +180,7 @@ EditorPage {
             objectName: "saveScheduleAction"
             icon.name: "document-save-symbolic"
             text: Texts.label("save")
-            enabled: page.dirty && page.valid && !page.saving && appBackend.blocking_kind !== "daemon_unreachable"
+            enabled: page.dirty && page.valid && !page.saving && appBackend.daemon_usable
             onTriggered: page.commitSave(false)
         },
         Kirigami.Action {
@@ -267,12 +263,7 @@ EditorPage {
                 valueRole: "key"
                 focusPolicy: Qt.StrongFocus
                 Accessible.name: i18n("Backup frequency")
-                currentIndex: {
-                    for (var i = 0; i < page.frequencyOptions.length; ++i) {
-                        if (page.frequencyOptions[i].key === page.scheduleKind) return i;
-                    }
-                    return 0;
-                }
+                currentIndex: appBackend.scheduleFrequencyIndex(page.scheduleKind)
                 onActivated: function(idx) {
                     page.scheduleKind = page.frequencyOptions[idx].key;
                     if (page.scheduleKind === "every_n_days" && page.startDateInvalid) {

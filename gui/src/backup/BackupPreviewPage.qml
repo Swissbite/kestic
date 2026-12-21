@@ -7,12 +7,11 @@ import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import net.daester.kestic 1.0
 
-Kirigami.ScrollablePage {
+ActionScrollablePage {
     id: page
     objectName: "backupPreviewPage"
     title: mode === "retention" ? i18n("Retention Preview") : i18n("Backup Preview")
 
-    required property var rootWindow
     required property var appBackend
     required property string backupId
     required property string mode // "dry_run" | "retention"
@@ -206,20 +205,6 @@ Kirigami.ScrollablePage {
         }
     }
 
-    // The page shows its actions in its own bars (PageActionsBar.qml), not in Kirigami's.
-    globalToolBarStyle: Kirigami.ApplicationHeaderStyle.None
-
-    header: PageActionsBar {
-        ownerPage: page
-        narrow: page.rootWindow.narrowMode
-    }
-
-    footer: PageActionsBar {
-        ownerPage: page
-        narrow: page.rootWindow.narrowMode
-        atBottom: true
-    }
-
     actions: [
         Kirigami.Action {
             id: showDryRunCommandAction
@@ -267,16 +252,20 @@ Kirigami.ScrollablePage {
                 spacing: Kirigami.Units.smallSpacing
 
                 Controls.Label {
+                    id: dryRunProgressLabel
                     text: i18n("Calculating files to back up…")
                     wrapMode: Text.WordWrap
                     Layout.fillWidth: true
                 }
 
                 Controls.ProgressBar {
+                    objectName: "dryRunProgressBar"
                     // Fusion leaves the bar 0 px high and draws nothing; 6 px is the bar of Breeze.
                     Layout.minimumHeight: topInset + bottomInset + Math.round(Kirigami.Units.smallSpacing * 1.5)
                     indeterminate: true
                     Layout.fillWidth: true
+                    Accessible.role: Accessible.ProgressBar
+                    Accessible.name: dryRunProgressLabel.text
                 }
 
                 Controls.Button {
@@ -446,6 +435,7 @@ Kirigami.ScrollablePage {
                     visible: count > 0
                     model: page.dryRunResult && page.dryRunResult.files ? page.dryRunResult.files : []
                     delegate: Controls.Label {
+                        objectName: "dryRunFilePathLabel"
                         required property string modelData
                         width: ListView.view.width
                         text: modelData
@@ -469,16 +459,20 @@ Kirigami.ScrollablePage {
                 spacing: Kirigami.Units.smallSpacing
 
                 Controls.Label {
+                    id: retentionPreviewProgressLabel
                     text: i18n("Calculating retention preview…")
                     wrapMode: Text.WordWrap
                     Layout.fillWidth: true
                 }
 
                 Controls.ProgressBar {
+                    objectName: "retentionPreviewProgressBar"
                     // Fusion leaves the bar 0 px high and draws nothing; 6 px is the bar of Breeze.
                     Layout.minimumHeight: topInset + bottomInset + Math.round(Kirigami.Units.smallSpacing * 1.5)
                     indeterminate: true
                     Layout.fillWidth: true
+                    Accessible.role: Accessible.ProgressBar
+                    Accessible.name: retentionPreviewProgressLabel.text
                 }
 
                 Controls.Button {

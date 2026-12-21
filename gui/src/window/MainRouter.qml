@@ -247,7 +247,7 @@ QtObject {
                 }
             }
         } else if (idx === 3) {
-            rootWindow.runsModelRef.setFilter("", false, "");
+            rootWindow.runsModelRef.setFilter("", false, false, "");
             var firstRun = rootWindow.runsModelRef.idAt(0);
             primaryPage = pages.historyPage.createObject(pageStack, { selectedRunId: firstRun });
             rootWindow.replaceRootPage(primaryPage);

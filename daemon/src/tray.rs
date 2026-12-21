@@ -56,6 +56,7 @@ pub(crate) enum TrayAction {
     PauseGlobal(PauseDuration),
     ResumeGlobal,
     OpenWindow,
+    ToggleWindow,
     /// Opens the main window on the tab «Restore».
     OpenRestore,
     /// Opens the mounted folder of an active FUSE mount.
@@ -416,7 +417,7 @@ impl ksni::Tray for KesticTray {
     }
 
     fn activate(&mut self, _x: i32, _y: i32) {
-        self.emit(TrayAction::OpenWindow);
+        self.emit(TrayAction::ToggleWindow);
     }
 
     fn menu_about_to_show(&mut self) {
@@ -606,7 +607,9 @@ impl TrayHandle {
     /// Returns at once; the updater thread applies the latest snapshot (older ones are dropped).
     pub(crate) fn set_full_state(&self, next: KesticTrayState) {
         let (slot, wake) = &*self.pending;
-        slot.lock().unwrap_or_else(|p| p.into_inner()).next = Some(next);
+        slot.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .next = Some(next);
         wake.notify_one();
     }
 
@@ -618,7 +621,9 @@ impl TrayHandle {
 
     fn stop_updater(&mut self) {
         let (slot, wake) = &*self.pending;
-        slot.lock().unwrap_or_else(|p| p.into_inner()).stop = true;
+        slot.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .stop = true;
         wake.notify_one();
         if let Some(handle) = self.updater.take() {
             let _ = handle.join();
@@ -640,9 +645,13 @@ fn run_tray_updater(
     let (slot, wake) = pending;
     loop {
         let (next, stop) = {
-            let mut guard = slot.lock().unwrap_or_else(|p| p.into_inner());
+            let mut guard = slot
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             while guard.next.is_none() && !guard.stop {
-                guard = wake.wait(guard).unwrap_or_else(|p| p.into_inner());
+                guard = wake
+                    .wait(guard)
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
             }
             (guard.next.take(), guard.stop)
         };

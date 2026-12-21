@@ -9,12 +9,9 @@
 
 use crate::common;
 
-use common::m3::{
-    M3Rig, StdFakes, backup_summary, latest_variant, no_run_conditions, wait_for_state,
-};
+use common::m3::{backup_summary, no_run_conditions, wait_for_state};
 use common::{fetch_dbusmenu_items, run_isolated_test, wait_for_sni_service};
 use kestic_core::model::{Backup, RunStatus};
-use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
 use kestic_test_support::wait::wait_until_within;
 use std::fs;
 use std::path::Path;
@@ -38,15 +35,12 @@ struct Card {
 /// line starting with `tray_prefix`.
 fn card_and_tray(root: &Path, lang: &str, tray_prefix: &str) -> (Card, String) {
     common::po_translator::set_daemon_language(lang);
-    let fakes = StdFakes::start();
-    let rig = M3Rig::start_on(
-        root,
-        &latest_variant(),
-        "",
-        KESTIC_BUS_NAME,
-        datetime!(2026-12-01 13:00:00 UTC),
-        |o| o.enable_scheduler = false,
-    );
+    let smoke_rig =
+        common::rigs::GuiSmokeRig::start_with(root, datetime!(2026-12-01 13:00:00 UTC), |o| {
+            o.enable_scheduler = false;
+        });
+    let fakes = &smoke_rig._fakes;
+    let rig = &smoke_rig.rig;
     let dest = rig.add_destination("NAS", |_| {});
     let home = rig.add_backup_to(&dest, "Home", no_conditions);
     rig.daemon
@@ -100,7 +94,7 @@ fn card_and_tray(root: &Path, lang: &str, tray_prefix: &str) -> (Card, String) {
             ("TZ", "Europe/Zurich"),
         ],
     );
-    rig.daemon.stop();
+    smoke_rig.stop();
     let text = fs::read_to_string(&dump).expect("read the text dump");
     let lines: Vec<String> = text.lines().map(str::to_string).collect();
     assert_eq!(lines.len(), 4, "the card's texts: {lines:?}");

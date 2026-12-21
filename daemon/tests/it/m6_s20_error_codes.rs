@@ -18,15 +18,10 @@ use kestic_daemon::dbus_api::{BackendSecrets, ConnectionTestResultDto, KesticCli
 use kestic_i18n::codes::{ConnectionTestCode, ServiceErrorCode};
 use kestic_test_support::password::strong_password;
 use kestic_test_support::sftp_server::SftpServerGuard;
-use kestic_test_support::tools::write_executable;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
-use time::OffsetDateTime;
-use time::macros::datetime;
 use zbus::DBusError;
-
-const START: OffsetDateTime = datetime!(2026-12-01 10:00:00 UTC);
 
 /// A daemon without scheduler and system monitors on the latest test restic as custom source.
 fn rig(root: &Path, base: &str) -> M3Rig {
@@ -40,9 +35,7 @@ fn rig_on(
     base: &str,
     ssh_config: Option<&Path>,
 ) -> M3Rig {
-    M3Rig::start(root, variant, base, START, |opts| {
-        opts.enable_scheduler = false;
-        opts.enable_monitors = false;
+    common::rigs::start_on_request_rig(root, variant, base, |opts| {
         opts.ssh_config = ssh_config.map(Path::to_path_buf);
     })
 }
@@ -87,10 +80,7 @@ fn ac_m6_20_1_refused_delete_has_its_own_error() {
             .expect("data dir");
             fs::create_dir_all(&dir).expect("data dir");
             let app = app_managed_binary(&dir);
-            write_executable(
-                &app,
-                "#!/bin/sh\necho '{\"message_type\":\"version\",\"version\":\"0.19.1\"}'\n",
-            );
+            kestic_test_support::release_mock::write_restic_stand_in(&app, "0.19.1");
             let rig = rig(root, "M6S20A");
             for mode in [0o555u32, 0o444u32] {
                 fs::set_permissions(&dir, fs::Permissions::from_mode(mode)).expect("chmod dir");
@@ -226,13 +216,8 @@ fn ac_m6_20_3_sftp_without_subsystem() {
             for variant in restic_variants_all(VersionDependent::ErrorText) {
                 let rig = rig_on(root, &variant, "M6S20C", Some(&server.ssh_config));
                 let client = &rig.daemon.client;
-                let dest = sftp("127.0.0.1", server.port, &server.user, &root.join("repo"));
-                let first = test_connection(client, &dest, "init");
-                if let Some(key) = first.host_key {
-                    client
-                        .trust_host_key(&key.host_key_id)
-                        .expect("TrustHostKey");
-                }
+                let dest = common::sftp::sftp_destination("Server", &server, &root.join("repo"));
+                common::sftp::trust_sftp_host_key_if_unknown(client, &dest, "init");
                 for mode in ["init", "connect"] {
                     let tested = test_connection(client, &dest, mode);
                     assert_eq!(

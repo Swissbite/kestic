@@ -581,7 +581,9 @@ fn duplicate_destination_location_rejected_and_edit_reinit_empty_folder() {
                 .expect("TestDestinationConnection dup");
             assert!(!test_dup.ok, "duplicate location test must fail");
             assert_eq!(
-                test_dup.error_kind.map(|c| c.as_str()),
+                test_dup
+                    .error_kind
+                    .map(kestic_i18n::codes::ConnectionTestCode::as_str),
                 Some("duplicate_location")
             );
 
@@ -635,7 +637,9 @@ fn duplicate_destination_location_rejected_and_edit_reinit_empty_folder() {
                 .expect("TestDestinationConnection connect on empty dir");
             assert!(!check_missing.ok);
             assert_eq!(
-                check_missing.error_kind.map(|c| c.as_str()),
+                check_missing
+                    .error_kind
+                    .map(kestic_i18n::codes::ConnectionTestCode::as_str),
                 Some("repository_missing")
             );
 
@@ -918,7 +922,9 @@ fn ac_m7_470_4_symlink_duplicate_destination_rejected() {
                     .expect("TestDestinationConnection symlink dup");
                 assert!(!sym_test.ok, "{label}: test must reject symlink duplicate");
                 assert_eq!(
-                    sym_test.error_kind.map(|c| c.as_str()),
+                    sym_test
+                        .error_kind
+                        .map(kestic_i18n::codes::ConnectionTestCode::as_str),
                     Some("duplicate_location"),
                     "{label}: error_kind must be duplicate_location"
                 );
@@ -1003,7 +1009,9 @@ fn ac_m7_470_4_dangling_symlink_and_non_utf8_targets() {
                 .expect("TestDestinationConnection dangling");
             assert!(!dup_test.ok, "dangling symlink duplicate must fail test");
             assert_eq!(
-                dup_test.error_kind.map(|c| c.as_str()),
+                dup_test
+                    .error_kind
+                    .map(kestic_i18n::codes::ConnectionTestCode::as_str),
                 Some("duplicate_location")
             );
             let dup_add = client

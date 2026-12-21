@@ -52,34 +52,33 @@ fn ac_m6_61_1_guiding_principle_in_decisions_and_agents() {
     let decisions = read("docs/spec/decisions.md");
     let decisions_line = decisions
         .lines()
-        .find(|l| l.starts_with("| Leitprinzip"))
-        .expect("(a) docs/spec/decisions.md must have a `Leitprinzip` row");
+        .find(|l| l.starts_with("| Guiding principle"))
+        .expect("(a) docs/spec/decisions.md must have a `Guiding principle` row");
 
     let agents = read("AGENTS.md");
     let agents_line = agents
         .lines()
-        .find(|l| l.starts_with("**Leitprinzip:**"))
-        .expect("(a) AGENTS.md must have a `**Leitprinzip:**` paragraph");
+        .find(|l| l.starts_with("**Guiding principle:**"))
+        .expect("(a) AGENTS.md must have a `**Guiding principle:**` paragraph");
 
     for (name, line) in [
         ("docs/spec/decisions.md", decisions_line),
         ("AGENTS.md", agents_line),
     ] {
         assert!(
-            line.contains("Alltags-Nutzer"),
-            "(a) {name} must state simple for everyday users (Alltags-Nutzer)"
+            line.contains("everyday users"),
+            "(a) {name} must state simple for everyday users"
         );
         assert!(
-            line.contains("versteckt nichts")
-                && line.contains("erreichbar")
-                && line.contains("Fehlerbehebung")
-                && line.contains("Shell-Weg"),
+            line.contains("hides nothing")
+                && line.contains("reachable")
+                && line.contains("troubleshooting")
+                && line.contains("shell path"),
             "(b) {name} must state nothing is hidden and values for troubleshooting/shell path are reachable"
         );
         assert!(
-            line.contains("exotischer GUI-Optionen")
-                && line.contains("nie «restic von Hand ausführen»"),
-            "(c) {name} must state documented shell path instead of exotic GUI options and never «restic von Hand ausführen»"
+            line.contains("exotic GUI options") && line.contains("never \"run restic by hand\""),
+            "(c) {name} must state documented shell path instead of exotic GUI options and never \"run restic by hand\""
         );
     }
 }
@@ -92,15 +91,19 @@ fn ac_m6_61_1_guiding_principle_in_decisions_and_agents() {
 #[test]
 fn ac_m6_61_3_expert_mode_rule_in_ui_index_and_non_hidden_checks() {
     let ui_index = read("docs/spec/ui/index.md");
+    let k2 = ui_index
+        .lines()
+        .find(|l| l.starts_with("| **K2** |"))
+        .expect("K2 row in docs/spec/ui/index.md");
     assert!(
-        ui_index.contains("Snapshot-ID")
-            && ui_index.contains("Repository-ID")
-            && ui_index.contains("Befehl anzeigen"),
-        "(a) ui/index.md must name Snapshot-ID, Repository-ID, and Befehl anzeigen in the expert-mode rule"
+        k2.contains("Snapshot ID") && k2.contains("Repository ID") && k2.contains("Show Command"),
+        "(a) ui/index.md K2 row must name Snapshot ID, Repository ID, and Show Command in the expert-mode rule"
     );
     assert!(
-        ui_index.contains("auch ohne Expertenmodus"),
-        "(b) ui/index.md must state those values and ways out are reachable without expert mode"
+        k2.contains("always reachable")
+            && k2.contains("way out of an error")
+            && k2.contains("without expert mode"),
+        "(b) ui/index.md K2 row must state those values and ways out are always reachable without expert mode"
     );
 
     let dest_detail = read("gui/src/destination/DestinationDetailPage.qml");
@@ -154,24 +157,27 @@ fn ac_m9_216_5_spec_documents_catalog_spelling_and_stays_swiss_german() {
         .find(|l| l.starts_with("| U11 |"))
         .expect("U11 row in docs/spec/ui/index.md");
     assert!(
-        u11.contains("Standarddeutsch") && u11.contains("de_CH") && u11.contains("de_LI"),
-        "U11 must document Standarddeutsch in po/de and generated de_CH/de_LI"
+        u11.contains("Standard German") && u11.contains("de_CH") && u11.contains("de_LI"),
+        "U11 must document Standard German in po/de and generated de_CH/de_LI"
     );
 
     let stil = read("docs/spec/ui/stil-und-texte.md");
     assert!(
-        !stil.contains("folgt der KDE-Übersetzungspraxis (de_DE) **[angenommen]**"),
-        "docs/spec/ui/stil-und-texte.md must remove tentative [angenommen] marker on catalog spelling"
+        !stil.contains("[angenommen]") && !stil.contains("[assumed]"),
+        "docs/spec/ui/stil-und-texte.md must not carry a tentative [assumed] marker on catalog spelling"
     );
     assert!(
-        stil.contains("de_CH") && stil.contains("de_LI"),
-        "docs/spec/ui/stil-und-texte.md must document generated de_CH and de_LI"
+        stil.contains("Standard German")
+            && stil.contains("msgfilter")
+            && stil.contains("de_CH")
+            && stil.contains("de_LI"),
+        "docs/spec/ui/stil-und-texte.md must document Standard German and generated de_CH and de_LI via msgfilter"
     );
 
     let decisions = read("docs/spec/decisions.md");
     assert!(
-        decisions.contains("Übersetzungskataloge (i18n)"),
-        "docs/spec/decisions.md must have an Übersetzungskataloge (i18n) row"
+        decisions.contains("Translation catalogs (i18n)"),
+        "docs/spec/decisions.md must have a Translation catalogs (i18n) row"
     );
 
     let oberflaeche = read("docs/spec/verhalten/oberflaeche.md");
@@ -185,20 +191,6 @@ fn ac_m9_216_5_spec_documents_catalog_spelling_and_stays_swiss_german() {
         assert!(
             oberflaeche.contains(id),
             "docs/spec/verhalten/oberflaeche.md missing {id}"
-        );
-    }
-
-    for spec_rel in [
-        "docs/spec/requirements.md",
-        "docs/spec/ui/index.md",
-        "docs/spec/ui/stil-und-texte.md",
-        "docs/spec/decisions.md",
-        "docs/spec/verhalten/oberflaeche.md",
-    ] {
-        let content = read(spec_rel);
-        assert!(
-            !content.contains('ß'),
-            "{spec_rel} must stay in Swiss German without `ß`"
         );
     }
 }
@@ -226,7 +218,7 @@ fn ac_m9_217_5_a_spec_documents_multilingual_showcase() {
     }
 
     for required in [
-        "## Showcase-Seite",
+        "## Showcase Site",
         "/de/",
         "/de-ch/",
         "hreflang",

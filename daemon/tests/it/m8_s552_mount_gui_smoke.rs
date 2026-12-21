@@ -9,13 +9,12 @@
 //!   `restoreBrowseMountAction` in EN/DE wide & narrow layouts.
 
 use crate::common;
-use common::m3::{M3Rig, StdFakes, latest_variant, wait_for_state};
+use common::m3::wait_for_state;
 use common::{find_kestic_binary, run_isolated_test};
 use kestic_core::model::{Destination, KeepCount, RunStatus};
 use kestic_core::restic::ResticCommandSpec;
 use kestic_core::restore::mount::{FuseMountDriver, MountError, MountedHandle};
 use kestic_core::secrets::SecretStore;
-use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
 use kestic_test_support::gui::{IsolatedEnv, SmokeContext};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -92,7 +91,6 @@ fn ac_m8_552_5_gui_mount_banner_and_show_command() {
         "ac_m8_552_5_gui_mount_banner_and_show_command",
         "KESTIC_M8_552_GUI_INNER",
         |root| {
-            let variant = latest_variant();
             for (layout, lang) in [
                 ("wide", "en"),
                 ("wide", "de"),
@@ -104,12 +102,8 @@ fn ac_m8_552_5_gui_mount_banner_and_show_command() {
                 let fuse_fail_marker = sub_root.join("fuse-fail.marker");
                 let unmount_busy_marker = sub_root.join("unmount-busy.marker");
                 let snapshot_short_id = Arc::new(Mutex::new(None));
-                let _fakes = StdFakes::start();
-                let rig = M3Rig::start_on(
+                let smoke_rig = common::rigs::GuiSmokeRig::start_with(
                     &sub_root,
-                    &variant,
-                    "",
-                    KESTIC_BUS_NAME,
                     datetime!(2026-12-15 00:00:00 UTC),
                     |o| {
                         o.enable_scheduler = false;
@@ -120,6 +114,7 @@ fn ac_m8_552_5_gui_mount_banner_and_show_command() {
                         }));
                     },
                 );
+                let rig = smoke_rig.rig;
                 let alpha = rig.add_backup("Alpha", |b| {
                     b.retention.keep_last = Some(KeepCount::Unlimited);
                 });

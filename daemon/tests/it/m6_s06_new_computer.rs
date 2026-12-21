@@ -1851,12 +1851,12 @@ fn ac_m6_06_5_connected_and_adopted_backup_restores_identical_file() {
             assert!(b2_meta_raw.status.success(), "dump kestic-meta:b2");
             let b2_doc = parse_meta_document(&b2_meta_raw.stdout, &b2.id).expect("parse meta b2");
             assert_eq!(
-                b2_doc.keys.daily_key_id.as_ref().map(|k| k.as_str()),
+                b2_doc.keys.daily_key_id.as_ref().map(KeyId::as_str),
                 Some(b_keys.current().id.as_str()),
                 "kestic-meta:b2 names B's new daily key"
             );
             assert_eq!(
-                b2_doc.keys.recovery_key_id.as_ref().map(|k| k.as_str()),
+                b2_doc.keys.recovery_key_id.as_ref().map(KeyId::as_str),
                 Some(kit_id.as_str()),
                 "kestic-meta:b2 names recovery key"
             );

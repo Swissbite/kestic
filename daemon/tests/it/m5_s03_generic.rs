@@ -168,7 +168,7 @@ fn ac_m5_03_2_secret_variable_in_secret_service_and_restic_environment() {
                     backup_summary(&state, &backup_id)
                         .last_run
                         .as_ref()
-                        .map(|r| r.status()),
+                        .map(kestic_core::model::Run::status),
                     Some(RunStatus::Ok),
                     "{}: the backup ran",
                     variant.label
@@ -347,7 +347,7 @@ fn ac_m5_03_5_unanswered_preflight_blocks_run_after_15_seconds() {
                     backup_summary(&state, &backup_id)
                         .last_run
                         .as_ref()
-                        .map(|r| r.status()),
+                        .map(kestic_core::model::Run::status),
                     Some(RunStatus::Ok),
                     "(f) the run started normally"
                 );

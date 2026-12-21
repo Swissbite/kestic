@@ -3,45 +3,53 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import ExternalLink from "./ExternalLink.astro";
+import type { Release } from "../build-info.ts";
+import { resolveStatusRelease } from "../i18n/showcase.ts";
 import type { ShowcaseTexts } from "../i18n/types.ts";
 
 interface Props {
   t: ShowcaseTexts;
-  releaseHighlightsUrl: string;
+  release: Release | null;
+  releasesUrl: string;
   handbookUrl: string;
   afterMvpUrl: string;
 }
 
-const { t, releaseHighlightsUrl, handbookUrl, afterMvpUrl } = Astro.props;
+const { t, release, releasesUrl, handbookUrl, afterMvpUrl } = Astro.props;
+const resolved = resolveStatusRelease(t.status, release, releasesUrl);
 ---
 
 <section id="status" class="section" aria-labelledby="status-title">
   <div class="section-head">
-    <h2 id="status-title">{t.status.title}</h2>
-    <p>{t.status.summary}</p>
+    <h2 id="status-title">{resolved.title}</h2>
+    <p>{resolved.summary}</p>
   </div>
   <div class="status-links mono">
-    <ExternalLink href={releaseHighlightsUrl} newTabLabel={t.externalLinkSuffix}>{t.status.releaseHighlights}</ExternalLink>
+    <ExternalLink href={resolved.releaseHighlightsUrl} newTabLabel={t.externalLinkSuffix}>{resolved.releaseHighlightsLabel}</ExternalLink>
     <a href={handbookUrl}>{t.status.onlineHandbook}</a>
-    <ExternalLink href={afterMvpUrl} newTabLabel={t.externalLinkSuffix}>{t.status.plannedAfter}</ExternalLink>
+    <ExternalLink href={afterMvpUrl} newTabLabel={t.externalLinkSuffix}>{resolved.plannedAfterLabel}</ExternalLink>
   </div>
-  <details class="milestones">
-    <summary class="mono">{t.status.milestoneHistorySummary}</summary>
-    <ol>
-      {
-        t.status.milestones.map((m) => (
-          <li>
-            <span class="id">{m.id}</span>
-            <span class="what">
-              <span class="name">{m.name}</span>
-              <span class="scope">{m.scope}</span>
-            </span>
-            <span class="mono state">{m.state}</span>
-          </li>
-        ))
-      }
-    </ol>
-  </details>
+  {
+    resolved.milestones.length > 0 && (
+      <details class="milestones">
+        <summary class="mono">{resolved.milestoneHistorySummary}</summary>
+        <ol>
+          {
+            resolved.milestones.map((m) => (
+              <li>
+                <span class="id">{m.id}</span>
+                <span class="what">
+                  <span class="name">{m.name}</span>
+                  <span class="scope">{m.scope}</span>
+                </span>
+                <span class="mono state">{m.state}</span>
+              </li>
+            ))
+          }
+        </ol>
+      </details>
+    )
+  }
 </section>
 
 <style>

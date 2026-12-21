@@ -19,7 +19,7 @@ use time::{Date, OffsetDateTime};
 /// very end of year 9999, as a foreign snapshot may carry).
 pub(crate) fn to_local(ts: OffsetDateTime) -> OffsetDateTime {
     let offset_secs = ffi::local_offset_seconds(ts.unix_timestamp());
-    let offset = time::UtcOffset::from_whole_seconds(offset_secs).unwrap_or(ts.offset());
+    let offset = time::UtcOffset::from_whole_seconds(offset_secs).unwrap_or_else(|_| ts.offset());
     to_offset_or_keep(ts, offset)
 }
 
@@ -136,7 +136,7 @@ pub(crate) fn parse_test_now(raw: &str) -> Result<OffsetDateTime, String> {
     ))
 }
 
-fn current_now() -> OffsetDateTime {
+pub(crate) fn current_now() -> OffsetDateTime {
     #[cfg(feature = "test-harness")]
     if let Some(raw) = std::env::var("KESTIC_TEST_NOW")
         .ok()

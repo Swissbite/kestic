@@ -6,33 +6,10 @@ use super::*;
 use crate::dbus_api::blocking_message;
 use kestic_core::secrets::InMemorySecretStore;
 use kestic_i18n::codes::BlockingKind;
-use std::fs;
-use std::os::unix::fs::{PermissionsExt, symlink};
-use std::path::{Path, PathBuf};
-
-fn write_script(path: &Path, script: &str) -> PathBuf {
-    fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
-    fs::write(path, script).expect("write");
-    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).expect("chmod");
-    path.to_path_buf()
-}
-
-/// Like the real restic 0.16.4: no `version --json`, a text line instead.
-fn stand_in_0_16_4(path: &Path) -> PathBuf {
-    write_script(
-        path,
-        "#!/bin/sh\n\
-         if [ \"${2:-}\" = --json ]; then echo 'unknown flag: --json' >&2; exit 1; fi\n\
-         echo 'restic 0.16.4 compiled with go1.22.2 on linux/amd64'\n",
-    )
-}
-
-fn json_stand_in(path: &Path, version: &str) -> PathBuf {
-    write_script(
-        path,
-        &format!("#!/bin/sh\necho '{{\"message_type\":\"version\",\"version\":\"{version}\"}}'\n"),
-    )
-}
+use kestic_test_support::release_mock::{
+    write_restic_0_16_4_stand_in as stand_in_0_16_4, write_restic_stand_in as json_stand_in,
+};
+use std::os::unix::fs::symlink;
 
 /// AC-M5-07-6 (daemon): «System» chosen explicitly with a system restic 0.16.4 makes restic
 /// unusable: runs cannot start, the status names the old version, and the window shows the
@@ -119,7 +96,7 @@ fn ac_m5_07_5_status_reports_both_binaries_and_the_offer() {
 
     // a system restic that is a link to the app-managed one is no reason to switch
     let linked = dir.path().join("linked/restic");
-    fs::create_dir_all(linked.parent().expect("parent")).expect("mkdir");
+    std::fs::create_dir_all(linked.parent().expect("parent")).expect("mkdir");
     symlink(&app, &linked).expect("symlink");
     let (managed, _) = restic_status_with(
         &ResticProvider::AppManaged,

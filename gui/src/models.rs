@@ -417,6 +417,24 @@ pub(crate) mod qobject {
         #[cxx_name = "labelArgs"]
         fn label_args(self: &Texts, code: &QString, args: &QStringList) -> QString;
 
+        /// Localized percentage text (e.g. `25%` in English, `25\u{a0}%` in German).
+        #[qinvokable]
+        fn percent(self: &Texts, value: i32) -> QString;
+
+        /// Accessible name for a ProgressBar: keeps `base` when non-empty (else `fallback`),
+        /// and appends `percent` when `!indeterminate` unless `check_text` already has it as a
+        /// standalone ` · `-delimited token.
+        #[qinvokable]
+        #[cxx_name = "progressName"]
+        fn progress_name(
+            self: &Texts,
+            base: &QString,
+            check_text: &QString,
+            indeterminate: bool,
+            percent: i32,
+            fallback: &QString,
+        ) -> QString;
+
         // BackupsModel
         #[qinvokable]
         #[cxx_override]
@@ -491,6 +509,7 @@ pub(crate) mod qobject {
             self: Pin<&mut RunsModel>,
             backup_id: &QString,
             issues_only: bool,
+            maintenance_only: bool,
             query: &QString,
         );
 
@@ -803,9 +822,90 @@ pub(crate) mod qobject {
         #[cxx_name = "outcomeTexts"]
         fn outcome_texts(self: &RestorePreviewModel) -> QStringList;
     }
+
+    extern "RustQt" {
+        /// Backing state and helpers for `DestinationDraft.qml`, `DestinationTypeChooser.qml`,
+        /// and `DestinationDetailsForm.qml`.
+        #[qobject]
+        #[qml_element]
+        #[qproperty(QString, destination_id)]
+        #[qproperty(QString, kind)]
+        #[qproperty(QString, type_card)]
+        #[qproperty(QString, setup_mode)]
+        #[qproperty(bool, forced_connect_mode)]
+        #[qproperty(QString, name)]
+        #[qproperty(QString, last_auto_name)]
+        #[qproperty(QString, drive_label)]
+        #[qproperty(QString, location)]
+        #[qproperty(QString, username)]
+        #[qproperty(QString, rest_password)]
+        #[qproperty(QString, endpoint)]
+        #[qproperty(QString, bucket)]
+        #[qproperty(QString, s3_path)]
+        #[qproperty(QString, region)]
+        #[qproperty(QString, access_key_id)]
+        #[qproperty(QString, secret_access_key)]
+        #[qproperty(QString, host)]
+        #[qproperty(QString, port)]
+        #[qproperty(QString, sftp_path)]
+        #[qproperty(QString, repo_password)]
+        #[qproperty(QString, repo_password_confirm)]
+        #[qproperty(bool, as_recovery_passphrase)]
+        #[qproperty(bool, connection_verified)]
+        #[qproperty(QString, test_feedback)]
+        #[qproperty(bool, test_feedback_ok)]
+        #[qproperty(QString, test_note)]
+        #[qproperty(bool, test_note_confirmed)]
+        #[qproperty(QString, env_json)]
+        #[qproperty(QString, stored_secret_names_json)]
+        #[qproperty(bool, has_any_input)]
+        #[qproperty(QString, test_input)]
+        #[qproperty(QString, connection_key)]
+        #[qproperty(QString, env_checks_json)]
+        #[qproperty(QString, service_label_code)]
+        #[qproperty(QString, cloud_service)]
+        type DestinationDraftState = super::DestinationDraftStateRust;
+
+        #[qinvokable]
+        fn recompute(self: Pin<&mut DestinationDraftState>, env_count: i32);
+        #[qinvokable]
+        #[cxx_name = "chooseCard"]
+        fn choose_card(self: Pin<&mut DestinationDraftState>, card: &QString);
+        #[qinvokable]
+        #[cxx_name = "chooseGeneric"]
+        fn choose_generic(self: Pin<&mut DestinationDraftState>, scheme: &QString);
+        #[qinvokable]
+        #[cxx_name = "fieldsJson"]
+        fn fields_json(self: &DestinationDraftState) -> QString;
+        #[qinvokable]
+        #[cxx_name = "backendSecretsJson"]
+        fn backend_secrets_json(self: &DestinationDraftState) -> QString;
+        #[qinvokable]
+        #[cxx_name = "suggestedName"]
+        fn suggested_name(self: &DestinationDraftState) -> QString;
+        #[qinvokable]
+        #[cxx_name = "updatePrefilledName"]
+        fn update_prefilled_name(self: Pin<&mut DestinationDraftState>);
+        #[qinvokable]
+        #[cxx_name = "effectiveTestMode"]
+        fn effective_test_mode(self: &DestinationDraftState, expert_mode: bool) -> QString;
+        #[qinvokable]
+        #[cxx_name = "clearSecretsState"]
+        fn clear_secrets(self: Pin<&mut DestinationDraftState>);
+        #[qinvokable]
+        #[cxx_name = "loadFromRowJson"]
+        fn load_from_row_json(self: Pin<&mut DestinationDraftState>, row_json: &QString);
+        #[qinvokable]
+        #[cxx_name = "prefillJson"]
+        fn prefill_json(self: &DestinationDraftState) -> QString;
+        #[qinvokable]
+        #[cxx_name = "loadPrefillJson"]
+        fn load_prefill_json(self: Pin<&mut DestinationDraftState>, prefill_json: &QString);
+    }
 }
 
 pub(crate) use crate::backup::backups_model::BackupsModelRust;
+pub(crate) use crate::destination::destination_input::DestinationDraftStateRust;
 pub(crate) use crate::destination::destinations_model::DestinationsModelRust;
 pub(crate) use crate::restore::restore_backups_model::RestoreBackupsModelRust;
 pub(crate) use crate::restore::restore_groups_model::RestoreGroupsModelRust;
@@ -826,6 +926,42 @@ pub struct TextsRust;
 impl qobject::Texts {
     pub(crate) fn label(&self, code: &cxx_qt_lib::QString) -> cxx_qt_lib::QString {
         self.label_args(code, &cxx_qt_lib::QStringList::default())
+    }
+
+    fn percent(&self, value: i32) -> cxx_qt_lib::QString {
+        let clamped = u8::try_from(value.clamp(0, 100)).unwrap_or(0);
+        cxx_qt_lib::QString::from(&crate::i18n::format_percent(clamped))
+    }
+
+    fn progress_name(
+        &self,
+        base: &cxx_qt_lib::QString,
+        check_text: &cxx_qt_lib::QString,
+        indeterminate: bool,
+        percent: i32,
+        fallback: &cxx_qt_lib::QString,
+    ) -> cxx_qt_lib::QString {
+        let base_str = base.to_string();
+        let trimmed = base_str.trim();
+        let text = if trimmed.is_empty() {
+            fallback.to_string()
+        } else {
+            base_str
+        };
+        if indeterminate {
+            return cxx_qt_lib::QString::from(&text);
+        }
+        let clamped = u8::try_from(percent.clamp(0, 100)).unwrap_or(0);
+        let pct = crate::i18n::format_percent(clamped);
+        let check_str = check_text.to_string();
+        let has_pct = check_str.split(" · ").any(|part| part.trim() == pct);
+        if has_pct {
+            cxx_qt_lib::QString::from(&text)
+        } else if text.trim().is_empty() {
+            cxx_qt_lib::QString::from(&pct)
+        } else {
+            cxx_qt_lib::QString::from(&format!("{text} · {pct}"))
+        }
     }
 
     fn label_args(

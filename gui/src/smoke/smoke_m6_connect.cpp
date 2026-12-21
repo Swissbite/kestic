@@ -29,11 +29,6 @@ bool wait_wizard_open(QQuickWindow* w, QObject** out_wiz) {
     }, 5000);
 }
 
-bool wizard_closed(QQuickWindow* w) {
-    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-    return !w->property("inWizardLayer").toBool() && lookup(w, "addDestinationWizard") == nullptr;
-}
-
 int select_folder_and_fill(QQuickWindow* w, QObject* wizard, const QString& lang, const QString& name,
     const QString& folder, const QString& password, bool recovery, const QString& busy_shot = QString()) {
     QQuickItem* heading = lookup(w, "wizDestTypeHeading");

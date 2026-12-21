@@ -20,6 +20,7 @@ RowLayout {
     spacing: Kirigami.Units.mediumSpacing
 
     Controls.Label {
+        id: progressLabel
         objectName: progress.labelObjectName
         text: progress.stepName !== ""
             ? i18n("Step %1 of %2 · %3", progress.step, progress.totalSteps, progress.stepName)
@@ -29,9 +30,8 @@ RowLayout {
 
     Controls.ProgressBar {
         objectName: "wizardProgressBar"
-        Accessible.name: progress.stepName !== ""
-            ? i18n("Step %1 of %2 · %3", progress.step, progress.totalSteps, progress.stepName)
-            : i18n("Step %1 of %2", progress.step, progress.totalSteps)
+        Accessible.role: Accessible.ProgressBar
+        Accessible.name: progressLabel.text + " · " + Texts.percent(Math.round((progress.step / Math.max(1, progress.totalSteps)) * 100))
         // Fusion leaves the bar 0 px high and draws nothing; 6 px is the bar of Breeze.
         Layout.minimumHeight: topInset + bottomInset + Math.round(Kirigami.Units.smallSpacing * 1.5)
         from: 0

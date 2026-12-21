@@ -50,17 +50,14 @@ QStringList names_without_text(QQuickWindow* window, const QString& where);
 // The accessible names shown twice in `window`, each prefixed with `where`.
 QStringList names_shown_twice(QQuickWindow* window, const QString& where);
 
-// The page stack of the main window and its pages.
-QObject* page_stack(QQuickWindow* w);
-int stack_depth(QQuickWindow* w);
-QQuickItem* page_at(QQuickWindow* w, int index);
-QQuickItem* top_page(QQuickWindow* w);
+using ::kestic::smoke::page_at;
+using ::kestic::smoke::page_stack;
+using ::kestic::smoke::stack_depth;
+using ::kestic::smoke::switch_tab;
+using ::kestic::smoke::top_page;
 
 // Waits until the pages stand still and are laid out.
 void settle(QQuickWindow* w);
-
-// Shows tab `tab` of the main window and waits for it.
-void switch_tab(QQuickWindow* w, int tab);
 
 // Calls the function `fn` of the main window with `args` and waits for the pages.
 void call(QQuickWindow* w, const char* fn, const QVariantList& args = {});
@@ -79,6 +76,17 @@ bool inside(QQuickItem* item, QObject* ancestor);
 // The texts announced through `Accessible.announce` since `start_capture` (oldest first).
 void start_capture();
 QStringList announcements();
+
+struct MvpScreen {
+    QString label;
+    std::function<void()> open;
+};
+
+// Closes secondary top-level windows (e.g. Settings, About) leaving only `main_w`.
+void close_extra_windows(QQuickWindow* main_w);
+
+// Every MVP screen opened against a rig containing backup `home` and destination `nas`.
+QList<MvpScreen> all_mvp_screens(QQuickWindow* w, const QString& home, const QString& nas);
 
 } // namespace kestic::smoke::a11y
 

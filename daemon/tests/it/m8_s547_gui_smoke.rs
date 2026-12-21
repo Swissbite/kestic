@@ -8,9 +8,8 @@
 //! across EN/DE and wide/narrow layouts.
 
 use crate::common;
-use common::m3::{M3Rig, StdFakes, latest_variant};
+use common::m3::latest_variant;
 use common::{find_kestic_binary, run_isolated_test};
-use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
 use kestic_test_support::gui::{IsolatedEnv, SmokeContext};
 use std::fs;
 use std::process::Command;
@@ -31,15 +30,12 @@ fn m8_s547_destination_untagged_and_foreign_cleanup() {
             ] {
                 let sub_root = root.join(format!("{layout}-{lang}"));
                 fs::create_dir_all(&sub_root).unwrap();
-                let _fakes = StdFakes::start();
-                let rig = M3Rig::start_on(
+                let smoke_rig = common::rigs::GuiSmokeRig::start_with(
                     &sub_root,
-                    &variant,
-                    "",
-                    KESTIC_BUS_NAME,
                     datetime!(2026-12-14 10:00:00 UTC),
                     |o| o.enable_scheduler = false,
                 );
+                let rig = smoke_rig.rig;
                 let fx = rig.add_backup("Home", |_| {});
 
                 // Seed 2 foreign backup snapshots `kestic:foraaaaa` (exercises plural i18np).

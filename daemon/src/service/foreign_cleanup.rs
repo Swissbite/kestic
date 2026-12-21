@@ -21,7 +21,8 @@ use super::run::supervision::{
 };
 use super::state::summary::{ActivatedRun, NewActiveRun};
 use super::state::{
-    DaemonCore, ResticDeps, STOPPING, probe_before_run, resolve_restic_recording_probe,
+    DaemonCore, Interruption, ResticDeps, STOPPING, probe_before_run,
+    resolve_restic_recording_probe,
 };
 use crate::dbus_api::ForeignCleanupPreviewStatusDto;
 use crate::dbus_server::{emit_run_updated, emit_status_changed};
@@ -337,8 +338,7 @@ fn launch_cleanup_run(
     }
     if guard.claims.has_restore_on(d_id) || guard.claims.has_active_mount(d_id) {
         return Err(KesticServiceErr::RestoreRunning(format!(
-            "a restore from destination {} runs or waits",
-            d_id
+            "a restore from destination {d_id} runs or waits"
         )));
     }
     let host_key_failure = match preflight_res {
@@ -689,7 +689,7 @@ fn execute_cleanup_worker(mut args: CleanupWorkerArgs) {
         status,
         Some(out.last_exit),
         out.error_kind,
-        interruption.map(|c| c.reason()),
+        interruption.map(Interruption::reason),
         "foreign cleanup",
     );
     supervision.terminate_job_view(status, run.summary_message().unwrap_or(""));

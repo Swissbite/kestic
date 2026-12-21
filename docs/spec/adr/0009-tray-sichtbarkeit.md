@@ -1,16 +1,16 @@
-# ADR 0009: Tray-Sichtbarkeit (K1 = B)
+# ADR 0009: Tray Visibility (K1 = B)
 
-- Status: angenommen
-- Datum: 2026-11-15
+- Status: accepted
+- Date: 2026-11-15
 
-## Kontext
+## Context
 
-Die KDE HIG sieht ein Tray-Icon nur als Ausnahme vor; NFR-11 verlangt, dass Kestic nichts versteckt.
+The KDE HIG treats a tray icon as an exception; NFR-11 requires that Kestic hides nothing.
 
-## Entscheid
+## Decision
 
-Tray-Eintrag immer registriert, solange der Daemon läuft; SNI-Status nach Gesamtstatus: `NeedsAttention` bei blockierendem Zustand, Fehler, überfällig; `Active` bei Warnung, Lauf, Pause; sonst `Passive` (ausgeklappter Bereich **[angenommen, Spike]**). Tabelle: [ui/tray-und-benachrichtigungen.md](../ui/tray-und-benachrichtigungen.md) §10.1.
+Tray entry always registered as long as the daemon runs; SNI status per overall state: `NeedsAttention` on blocking state, error, overdue; `Active` on warning, run, pause; otherwise `Passive` (expanded area, verified on Plasma 6.6.6 in [architecture.md](../architecture.md)). Table: [ui/tray-und-benachrichtigungen.md](../ui/tray-und-benachrichtigungen.md) §10.1.
 
-## Konsequenzen
+## Consequences
 
-Bewusste Abweichung von der HIG zugunsten von NFR-11.
+Deliberate deviation from the HIG in favor of NFR-11.

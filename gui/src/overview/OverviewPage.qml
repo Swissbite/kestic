@@ -192,7 +192,7 @@ Kirigami.ScrollablePage {
             // Pausing opens a menu of durations, so the button carries ▾.
             text: appBackend.global_paused ? Texts.label("resume_schedules") : Texts.label("pause_schedules") + "\u00a0▾"
             visible: appBackend.has_config_file && appBackend.backups_count > 0
-            enabled: appBackend.blocking_kind !== "daemon_unreachable"
+            enabled: appBackend.daemon_usable
             tooltip: appBackend.global_paused ? appBackend.global_paused_line : i18n("Temporarily pause scheduled backups")
             onTriggered: function(source) {
                 if (appBackend.global_paused) {
@@ -208,7 +208,7 @@ Kirigami.ScrollablePage {
             icon.name: "view-refresh-symbolic"
             text: Texts.label("check_connection")
             visible: appBackend.has_config_file && appBackend.has_unreachable_destination
-            enabled: appBackend.blocking_kind !== "daemon_unreachable"
+            enabled: appBackend.daemon_usable
             tooltip: Texts.label("check_connection")
             onTriggered: appBackend.checkAvailability(true)
         }
@@ -368,7 +368,7 @@ Kirigami.ScrollablePage {
                 text: Texts.label("set_up_first_backup_ellipsis")
                 icon.name: "list-add-symbolic"
                 highlighted: true
-                enabled: appBackend.daemon_reachable && appBackend.blocking_kind !== "daemon_unreachable"
+                enabled: appBackend.daemon_usable
                 Accessible.name: Texts.label("set_up_first_backup")
                 Layout.alignment: Qt.AlignHCenter
                 onClicked: rootWindow.openNewBackupWizard(true)
@@ -600,6 +600,7 @@ Kirigami.ScrollablePage {
                                     }
 
                                     Controls.Label {
+                                        objectName: "overviewBackupCardSubtitle"
                                         text: i18n("%1 → %2", card.sourcePath, card.destinationName)
                                         textFormat: Text.PlainText
                                         opacity: 0.75
@@ -694,6 +695,11 @@ Kirigami.ScrollablePage {
                                 indeterminate: card.activeScanning
                                 value: card.activePercent
                                 Layout.fillWidth: true
+                                Accessible.role: Accessible.ProgressBar
+                                Accessible.name: {
+                                    var base = card.activeProgressText !== "" ? card.activeProgressText : card.statusText;
+                                    return Texts.progressName(base, base, indeterminate, Math.round(value), Texts.label("loading"));
+                                }
                             }
 
                             Controls.Label {
@@ -754,7 +760,7 @@ Kirigami.ScrollablePage {
                                             && !(card.hasError && card.errorAction === "update_stored_password")
                                         icon.name: "view-refresh-symbolic"
                                         text: Texts.label("check_connection")
-                                        enabled: appBackend.blocking_kind !== "daemon_unreachable"
+                                        enabled: appBackend.daemon_usable
                                         Accessible.name: i18n("Check Connection: %1", card.name)
                                         Accessible.description: card.destinationName
                                         onClicked: appBackend.checkAvailability(true)
@@ -763,6 +769,7 @@ Kirigami.ScrollablePage {
                                     Controls.Button {
                                         width: Math.min(implicitWidth, cardActionsFlow.width)
                                         visible: card.isRunning
+                                        enabled: appBackend.daemon_usable
                                         icon.name: "process-stop-symbolic"
                                         text: Texts.label("cancel")
                                         Accessible.name: i18n("Cancel backup %1", card.name)
@@ -808,12 +815,12 @@ Kirigami.ScrollablePage {
                                         }
                                         Controls.MenuItem {
                                             text: Texts.label("rename_ellipsis")
-                                            enabled: appBackend.blocking_kind !== "daemon_unreachable"
+                                            enabled: appBackend.daemon_usable
                                             onTriggered: rootWindow.openRenameBackupDialog(card.backupId, card.name)
                                         }
                                         Controls.MenuItem {
                                             text: Texts.label("remove_from_kestic_ellipsis")
-                                            enabled: appBackend.blocking_kind !== "daemon_unreachable"
+                                            enabled: appBackend.daemon_usable
                                             onTriggered: rootWindow.openRemoveBackupDialog(card.backupId, card.name)
                                         }
                                     }

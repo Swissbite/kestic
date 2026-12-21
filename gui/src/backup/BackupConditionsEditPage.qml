@@ -158,7 +158,7 @@ EditorPage {
             objectName: "saveConditionsAction"
             icon.name: "document-save-symbolic"
             text: Texts.label("save")
-            enabled: page.dirty && !page.saving && appBackend.blocking_kind !== "daemon_unreachable"
+            enabled: page.dirty && !page.saving && appBackend.daemon_usable
             onTriggered: page.commitSave(false)
         },
         Kirigami.Action {
@@ -183,11 +183,12 @@ EditorPage {
         width: parent.width
         spacing: Kirigami.Units.largeSpacing
 
-        Kirigami.InlineMessage {
+        LiteralMessage {
+            objectName: "backupConditionsErrorMessage"
             Layout.fillWidth: true
             type: Kirigami.MessageType.Error
             visible: appBackend.last_action_error !== ""
-            text: appBackend.last_action_error
+            plainText: appBackend.last_action_error
         }
 
         Kirigami.FormLayout {
@@ -264,12 +265,42 @@ EditorPage {
             Repeater {
                 model: page.knownNetworks
                 delegate: Controls.CheckBox {
+                    id: netCheck
                     required property string modelData
                     objectName: "knownNetworkCheck_" + modelData
+                    Layout.fillWidth: true
                     text: modelData
+                    Kirigami.MnemonicData.enabled: false
                     checked: page.allowedNetworks.indexOf(modelData) >= 0
                     Accessible.name: i18n("Allow network %1", modelData)
                     onToggled: page.toggleAllowedNetwork(modelData, checked)
+
+                    contentItem: Controls.Label {
+                        objectName: "knownNetworkLabel_" + netCheck.modelData
+                        readonly property int indicatorSpace: netCheck.indicator
+                            ? netCheck.indicator.width + netCheck.spacing
+                            : 0
+                        FontMetrics {
+                            id: netLabelMetrics
+                            font: netCheck.font
+                        }
+                        topPadding: Math.max(0, (netCheck.implicitIndicatorHeight - netLabelMetrics.height) / 2)
+                        bottomPadding: topPadding
+                        leftPadding: !netCheck.mirrored ? indicatorSpace : 0
+                        rightPadding: netCheck.mirrored ? indicatorSpace : 0
+                        font: netCheck.font
+                        horizontalAlignment: Text.AlignLeft
+                        verticalAlignment: Text.AlignVCenter
+                        text: netCheck.modelData
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                        wrapMode: Text.Wrap
+                        opacity: netCheck.enabled ? 1 : 0.6
+                    }
+
+                    FocusRing {
+                        target: netCheck
+                    }
                 }
             }
 

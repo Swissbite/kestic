@@ -111,7 +111,7 @@ pub fn format_local_hhmm(dt: OffsetDateTime, tz_spec: &TimezoneSpec) -> String {
 
 fn schedule_matches_date(schedule: &Schedule, date: Date) -> Option<crate::schedule::TimeOfDay> {
     match schedule {
-        Schedule::ManualOnly => None,
+        Schedule::ManualOnly | Schedule::EveryNHours { .. } => None,
         Schedule::Daily { time } => Some(*time),
         Schedule::SpecificWeekdays { weekdays, time } => {
             let wd = Weekday::from_jiff(date.weekday());
@@ -128,11 +128,10 @@ fn schedule_matches_date(schedule: &Schedule, date: Date) -> Option<crate::sched
             if date < *start_date || *interval_days == 0 {
                 return None;
             }
-            let delta_days = date.since(*start_date).ok()?.get_days() as i64;
+            let delta_days = i64::from(date.since(*start_date).ok()?.get_days());
             let step = i64::from(*interval_days);
             (delta_days >= 0 && delta_days % step == 0).then_some(*time)
         }
-        Schedule::EveryNHours { .. } => None,
     }
 }
 
@@ -506,7 +505,9 @@ pub fn catchup_due_slot(
         .copied();
     match missing {
         // A snapshot dated in the future (clock skew) must not make the slot lie ahead of now.
-        Some(_) if !matches!(schedule, Schedule::ManualOnly) => slot.or(Some(anchor.min(now))),
+        Some(_) if !matches!(schedule, Schedule::ManualOnly) => {
+            slot.or_else(|| Some(anchor.min(now)))
+        }
         _ => slot,
     }
 }
@@ -920,6 +921,9 @@ pub struct DestinationMaintenanceEvalInput<'a> {
     pub global_pause: Option<&'a PauseState>,
     pub destination_busy: bool,
     pub destination_reachable: bool,
+    /// True when the destination's last maintenance run stopped with a blocking host-key/TLS error
+    /// (see `maintenance_run_blocks_schedule`).
+    pub has_permanent_error: bool,
 }
 
 /// Evaluates whether maintenance (`pending_forget` -> `prune` -> `check`) is due on `destination`.
@@ -976,6 +980,7 @@ pub fn evaluate_destination_maintenance(
         && !paused
         && !input.destination_busy
         && input.destination_reachable
+        && !input.has_permanent_error
         && !in_backoff
         && !backoff_exhausted
         && maintenance_conditions_met(env);

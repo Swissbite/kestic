@@ -384,12 +384,9 @@ fn run_meta_write(shared: &Arc<Mutex<DaemonCore>>, dispatch: &MetaDispatch) {
         )
     };
     let (probe, resolved) = probe_for_run(&provider, secret_store.as_ref(), search_path.as_deref());
-    let resolved = match resolved {
-        Ok(resolved) => resolved,
-        Err(_) => {
-            shared.lock_unpoisoned().record_probe(probe);
-            return;
-        }
+    let Ok(resolved) = resolved else {
+        shared.lock_unpoisoned().record_probe(probe);
+        return;
     };
     run_lease.bind(&resolved.binary);
     let _run_lease = run_lease;

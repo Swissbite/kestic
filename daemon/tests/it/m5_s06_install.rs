@@ -14,9 +14,14 @@ use common::m3::{
 };
 use common::release::{serve, trust};
 use common::{SYSTEM_PROGRAMS_DIR, run_isolated_test, run_isolated_test_with_system_programs};
-use kestic_core::model::ResticProvider;
+use kestic_core::model::{
+    MaintenanceEntrySchedule, ResticProvider, RunStatus, Schedule, TimeOfDay,
+};
 use kestic_core::restic::install::{TEMP_PREFIX, app_managed_binary, kestic_data_dir};
-use kestic_daemon::dbus_api::{KESTIC_OBJECT_PATH, KesticClient, ResticInstallStatusDto};
+use kestic_daemon::dbus_api::{
+    KESTIC_OBJECT_PATH, KesticClient, ResticInstallStatusDto, RestoreOverwrite, RestoreRequest,
+    RestoreTarget,
+};
 use kestic_i18n::codes::ResticSourceCode;
 use kestic_i18n::codes::{
     ResticInstallCode, ResticInstallOutcome, ResticInstallPhase, ServiceErrorCode,
@@ -25,7 +30,7 @@ use kestic_test_support::config::load_config;
 use kestic_test_support::release_mock::{
     LATEST_PATH, ReleaseFiles, Route, TestSigningKey, asset_path, restic_stand_in_archive,
 };
-use kestic_test_support::tools::{free_loopback_port, write_executable};
+use kestic_test_support::tools::free_loopback_port;
 use kestic_test_support::wait::{wait_for_value, wait_until};
 use std::fs;
 use std::os::unix::fs::MetadataExt;
@@ -49,18 +54,12 @@ fn data_dir() -> PathBuf {
     .expect("data dir")
 }
 
-fn version_script(version: &str) -> String {
-    format!("#!/bin/sh\necho '{{\"message_type\":\"version\",\"version\":\"{version}\"}}'\n")
-}
-
 /// Puts a restic stand-in reporting `version` in place as the app-managed binary; returns its
 /// bytes and inode.
 fn app_managed_stand_in(version: &str) -> (Vec<u8>, u64) {
-    let dir = data_dir();
-    fs::create_dir_all(&dir).expect("data dir");
-    let binary = app_managed_binary(&dir);
+    let binary = app_managed_binary(&data_dir());
     let _ = fs::remove_file(&binary);
-    write_executable(&binary, &version_script(version));
+    kestic_test_support::release_mock::write_restic_stand_in(&binary, version);
     binary_identity(&binary)
 }
 
@@ -243,6 +242,7 @@ fn ac_m5_06_8_install_waits_for_running_backup() {
                     .wait_for('S', "forget", 1, Duration::from_secs(20));
                 assert_eq!(rig.wrapper.of('E', "backup").len(), 1);
                 // quiet window: the install keeps waiting between the restic processes
+                // quiet window: the install keeps waiting while maintenance holds prune
                 std::thread::sleep(Duration::from_millis(500));
                 assert_eq!(
                     status(client, &id).phase,
@@ -337,10 +337,8 @@ fn ac_m5_06_12_no_release_access_before_start() {
         |root| {
             let key = TestSigningKey::generate("kestic-test-release");
             let mock = serve(&ReleaseFiles::signed(RELEASE, &key), &key, Vec::new());
-            write_executable(
+            kestic_test_support::release_mock::write_restic_0_16_4_stand_in(
                 &root.join(SYSTEM_PROGRAMS_DIR).join("restic"),
-                "#!/bin/sh\nif [ \"$1\" = version ] && [ -z \"$2\" ]; then\n  \
-                 echo 'restic 0.16.4 compiled with go1.22.2 on linux/amd64'\n  exit 0\nfi\nexit 1\n",
             );
             let variant = latest_variant();
             let sub = variant.sub("S06B12");
@@ -575,6 +573,7 @@ fn ac_m5_06_8_install_waits_for_running_preview() {
             rig.wrapper
                 .wait_for('S', "backup", 1, Duration::from_secs(20));
             // quiet window: the install keeps waiting for the dry run
+            // quiet window: the install keeps waiting while maintenance holds prune
             std::thread::sleep(Duration::from_millis(500));
             assert_eq!(
                 status(client, &id).phase,
@@ -645,6 +644,170 @@ fn restic_install_refreshes_the_restic_status() {
             })
             .restic_status;
             assert_eq!(status.version.as_deref(), Some(RELEASE));
+            rig.daemon.stop();
+        },
+    );
+}
+
+/// AC-M5-06-8 (b): maintenance, restore, and metadata (snapshot listing) each hold a read lease on
+/// the app-managed restic binary so an installation downloads and verifies, then waits until the
+/// operation finishes before replacing the binary.
+#[test]
+fn ac_m5_06_8_install_waits_for_maintenance_restore_and_metadata() {
+    run_isolated_test(
+        "ac_m5_06_8_install_waits_for_maintenance_restore_and_metadata",
+        "KESTIC_M5_06_8O_INNER",
+        |root| {
+            let key = TestSigningKey::generate("kestic-test-release");
+            let files = ReleaseFiles::signed(RELEASE, &key);
+            let variant = latest_variant();
+            let rig = M3Rig::start(root, &variant, "S06B8O", START, |o| {
+                o.enable_monitors = false;
+                o.enable_scheduler = true;
+            });
+            let client = &rig.daemon.client;
+            let fx = rig.add_backup("Alpha", |b| {
+                b.schedule = Schedule::ManualOnly;
+            });
+            let mut schedule = fx.dest.maintenance.clone();
+            schedule.prune = MaintenanceEntrySchedule::Daily {
+                time: TimeOfDay::new(14, 0).expect("valid time"),
+            };
+            schedule.check = MaintenanceEntrySchedule::ManualOnly;
+            client
+                .update_destination_maintenance(fx.dest.id.as_str(), &schedule)
+                .expect("UpdateDestinationMaintenance");
+            let dir = data_dir();
+            fs::create_dir_all(&dir).expect("data dir");
+            let binary = app_managed_binary(&dir);
+            let reset_to_wrapper = || {
+                let _ = fs::remove_file(&binary);
+                fs::copy(&rig.wrapper.path, &binary).expect("copy wrapper");
+                fs::metadata(&binary).expect("binary").ino()
+            };
+            let old_inode = reset_to_wrapper();
+            let source = client
+                .set_restic_provider(&ResticProvider::AppManaged)
+                .expect("SetResticProvider");
+            assert!(source.valid, "{source:?}");
+            let _mock = serve(&files, &key, Vec::new());
+
+            // Seed one snapshot so restore and snapshot listing have real work.
+            let seed_run = client.start_backup(&fx.backup_id_str).expect("seed backup");
+            wait_for_state(client, Duration::from_secs(30), "seed backup ok", |s| {
+                common::m3::backup_summary(s, &fx.backup.id)
+                    .last_run
+                    .as_ref()
+                    .is_some_and(|r| r.id().as_str() == seed_run && r.status() == RunStatus::Ok)
+            });
+            let snapshot_id = client
+                .list_backup_snapshots(&fx.backup_id_str)
+                .expect("ListBackupSnapshots")
+                .current_snapshots
+                .first()
+                .expect("seeded snapshot")
+                .id
+                .clone();
+
+            // 1. Scheduled maintenance (`prune`) holds the binary lease.
+            let prune_before = rig.wrapper.of('S', "prune").len();
+            rig.wrapper.hold("prune");
+            rig.clock.set(datetime!(2026-12-01 13:05:00 UTC));
+            rig.wrapper
+                .wait_for('S', "prune", prune_before + 1, Duration::from_secs(20));
+            let id = client.start_restic_install().expect("install during maint");
+            wait_install(client, &id, INSTALL_TIMEOUT, "waiting_for_runs", |st| {
+                st.phase == ResticInstallPhase::WaitingForRuns
+            });
+            // quiet window: the install keeps waiting while maintenance holds prune
+            std::thread::sleep(Duration::from_millis(500));
+            assert_eq!(
+                status(client, &id).phase,
+                ResticInstallPhase::WaitingForRuns,
+                "install must wait while maintenance holds prune"
+            );
+            assert_eq!(fs::metadata(&binary).expect("binary").ino(), old_inode);
+            rig.wrapper.release("prune");
+            let end = wait_finished(client, &id);
+            assert_eq!(end.outcome, Some(ResticInstallOutcome::Installed));
+            assert_eq!(reported_version(&binary), RELEASE);
+
+            // 2. Restore holds the binary lease.
+            let old_inode = reset_to_wrapper();
+            let restore_dir = root.join("restore-target");
+            fs::create_dir_all(&restore_dir).expect("mkdir restore target");
+            let restore_before = rig.wrapper.of('S', "restore").len();
+            rig.wrapper.hold("restore");
+            client
+                .start_restore(&RestoreRequest {
+                    destination_id: fx.dest.id.as_str().to_string(),
+                    snapshot_id,
+                    selection: Vec::new(),
+                    target: RestoreTarget::NewFolder {
+                        dir: restore_dir.to_string_lossy().into_owned(),
+                    },
+                    overwrite: RestoreOverwrite::Never,
+                    preview_id: None,
+                })
+                .expect("StartRestore");
+            rig.wrapper
+                .wait_for('S', "restore", restore_before + 1, Duration::from_secs(20));
+            let id = client
+                .start_restic_install()
+                .expect("install during restore");
+            wait_install(client, &id, INSTALL_TIMEOUT, "waiting_for_runs", |st| {
+                st.phase == ResticInstallPhase::WaitingForRuns
+            });
+            // quiet window: the install keeps waiting while maintenance holds prune
+            std::thread::sleep(Duration::from_millis(500));
+            assert_eq!(
+                status(client, &id).phase,
+                ResticInstallPhase::WaitingForRuns,
+                "install must wait while restore runs"
+            );
+            assert_eq!(fs::metadata(&binary).expect("binary").ino(), old_inode);
+            rig.wrapper.release("restore");
+            let end = wait_finished(client, &id);
+            assert_eq!(end.outcome, Some(ResticInstallOutcome::Installed));
+            assert_eq!(reported_version(&binary), RELEASE);
+
+            // 3. Metadata (snapshot listing) holds the binary lease.
+            let old_inode = reset_to_wrapper();
+            let snapshots_before = rig.wrapper.of('S', "snapshots").len();
+            rig.wrapper.hold("snapshots");
+            let bus = variant.bus_name("S06B8O");
+            let dest_id = fx.dest.id.as_str().to_string();
+            let lister = std::thread::spawn(move || {
+                KesticClient::connect(&bus, KESTIC_OBJECT_PATH)
+                    .expect("connect")
+                    .list_destination_snapshots(&dest_id)
+                    .expect("ListDestinationSnapshots")
+            });
+            rig.wrapper.wait_for(
+                'S',
+                "snapshots",
+                snapshots_before + 1,
+                Duration::from_secs(20),
+            );
+            let id = client
+                .start_restic_install()
+                .expect("install during metadata");
+            wait_install(client, &id, INSTALL_TIMEOUT, "waiting_for_runs", |st| {
+                st.phase == ResticInstallPhase::WaitingForRuns
+            });
+            // quiet window: the install keeps waiting while maintenance holds prune
+            std::thread::sleep(Duration::from_millis(500));
+            assert_eq!(
+                status(client, &id).phase,
+                ResticInstallPhase::WaitingForRuns,
+                "install must wait while snapshot listing runs"
+            );
+            assert_eq!(fs::metadata(&binary).expect("binary").ino(), old_inode);
+            rig.wrapper.release("snapshots");
+            let _ = lister.join().expect("lister finished");
+            let end = wait_finished(client, &id);
+            assert_eq!(end.outcome, Some(ResticInstallOutcome::Installed));
+            assert_eq!(reported_version(&binary), RELEASE);
             rig.daemon.stop();
         },
     );

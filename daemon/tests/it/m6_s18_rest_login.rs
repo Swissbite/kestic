@@ -21,7 +21,6 @@ use kestic_test_support::password::{s3_key, strong_password};
 use kestic_test_support::tools::RestServerGuard;
 use std::fs;
 use std::path::Path;
-use time::macros::datetime;
 
 fn rest(url: &str) -> Destination {
     Destination::new(
@@ -36,16 +35,7 @@ fn rest(url: &str) -> Destination {
 
 /// A daemon without scheduler and system monitors behind a restic wrapper, in the sandbox `base`.
 fn start_rig(root: &Path, base: &str) -> M3Rig {
-    M3Rig::start(
-        root,
-        &latest_variant(),
-        base,
-        datetime!(2026-12-01 10:00:00 UTC),
-        |opts| {
-            opts.enable_scheduler = false;
-            opts.enable_monitors = false;
-        },
-    )
+    common::rigs::start_on_request_rig(root, &latest_variant(), base, |_| {})
 }
 
 /// The text of a refused D-Bus call.

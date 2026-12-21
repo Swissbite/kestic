@@ -7,7 +7,7 @@ use crate::model::ResticProvider;
 use crate::process::bounded_command::output_within;
 use crate::restic::gate::ResticBinaryGate;
 use crate::restic::install;
-use kestic_i18n::codes::ResticPathProblem;
+use kestic_i18n::codes::{ResticPathProblem, ResticSourceCode, ResticStatusCode};
 use semver::Version;
 use serde::Deserialize;
 use std::io::ErrorKind;
@@ -184,6 +184,97 @@ impl ResticSurvey {
             || self.system.as_ref().map(|c| c.result.clone()),
             || self.app_managed.as_ref().map(|c| c.result.clone()),
         )
+    }
+
+    /// Whether switching from the app-managed restic to the system restic should be offered.
+    ///
+    /// Offered only when `provider` is `AppManaged` and the survey found a usable system restic
+    /// that is not the same file (for example via symlink) as the app-managed binary.
+    pub fn offer_switch_to_system(
+        &self,
+        provider: &ResticProvider,
+        locations: &ResticLocations,
+    ) -> bool {
+        *provider == ResticProvider::AppManaged
+            && self.system.as_ref().is_some_and(|system| {
+                system.usable()
+                    && locations
+                        .app_managed
+                        .as_deref()
+                        .is_none_or(|app| !same_binary(&system.path, app))
+            })
+    }
+}
+
+/// Whether `provider` runs the app-managed restic at `binary`, given `locations`.
+pub fn is_app_managed_active_source(
+    provider: &ResticProvider,
+    binary: &Path,
+    locations: &ResticLocations,
+) -> bool {
+    let system_is_it = || {
+        locations
+            .system
+            .as_deref()
+            .is_some_and(|system| same_binary(system, binary))
+    };
+    match provider {
+        ResticProvider::AppManaged => true,
+        ResticProvider::Automatic => {
+            resolve_with(&ResticProvider::System, locations).is_err() || system_is_it()
+        }
+        ResticProvider::Custom { path } => same_binary(path, binary),
+        ResticProvider::System => system_is_it(),
+    }
+}
+
+/// Inputs for evaluating which restic binary and offers a status view displays.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ResticSourceEvalInput<'a> {
+    pub source: ResticSourceCode,
+    pub valid: bool,
+    pub error_kind: Option<ResticStatusCode>,
+    pub binary_path: Option<&'a Path>,
+    pub app_managed_path: Option<&'a Path>,
+    pub installing: bool,
+}
+
+/// Derived restic source display flags for settings and action offers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ResticSourceEvaluation<'a> {
+    pub shown_binary: Option<&'a Path>,
+    pub runs_app_managed: Option<bool>,
+    pub uses_app_managed: bool,
+    pub offer_remove: bool,
+    pub app_managed_installed: bool,
+}
+
+/// Evaluates the shown binary and app-managed action offers from a restic status snapshot.
+pub fn evaluate_restic_source<'a>(input: ResticSourceEvalInput<'a>) -> ResticSourceEvaluation<'a> {
+    let shown_binary = match input.error_kind {
+        None | Some(ResticStatusCode::TooOld | ResticStatusCode::UnreadableVersion) => {
+            input.binary_path
+        }
+        Some(ResticStatusCode::NotFound | ResticStatusCode::InvalidCustomPath) => None,
+    };
+    let is_app_managed = |path: &Path| {
+        input
+            .app_managed_path
+            .is_some_and(|app| same_binary(path, app))
+    };
+    let runs_app_managed = shown_binary.map(is_app_managed);
+    let uses_app_managed = input.valid && runs_app_managed == Some(true);
+    let offer_remove = input.source == ResticSourceCode::Automatic
+        && input.valid
+        && input.app_managed_path.is_some()
+        && runs_app_managed == Some(false)
+        && !input.installing;
+    ResticSourceEvaluation {
+        shown_binary,
+        runs_app_managed,
+        uses_app_managed,
+        offer_remove,
+        app_managed_installed: input.app_managed_path.is_some(),
     }
 }
 
@@ -415,28 +506,4 @@ fn parse_semver_token(raw: &str) -> Result<Version, String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::ResticLocations;
-    use std::os::unix::fs::PermissionsExt;
-
-    #[test]
-    fn from_search_path_ignores_system_path_when_override_is_empty() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let empty = dir.path().join("empty");
-        std::fs::create_dir_all(&empty).expect("mkdir empty");
-        let none = ResticLocations::from_search_path(Some(empty.as_os_str()));
-        assert_eq!(none.system, None);
-        let empty_str = ResticLocations::from_search_path(Some(std::ffi::OsStr::new("")));
-        assert_eq!(empty_str.system, None);
-
-        let populated = dir.path().join("bin");
-        std::fs::create_dir_all(&populated).expect("mkdir bin");
-        let restic = populated.join("restic");
-        std::fs::write(&restic, "#!/bin/sh\nexit 0\n").expect("write restic");
-        let mut perms = std::fs::metadata(&restic).expect("metadata").permissions();
-        perms.set_mode(0o755);
-        std::fs::set_permissions(&restic, perms).expect("chmod");
-        let found = ResticLocations::from_search_path(Some(populated.as_os_str()));
-        assert_eq!(found.system, Some(restic));
-    }
-}
+mod tests;

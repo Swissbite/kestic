@@ -47,6 +47,7 @@ fn maintenance_at(
             global_pause: None,
             destination_busy: false,
             destination_reachable: true,
+            has_permanent_error: false,
         },
         &SystemEnvironment::desktop_connected(),
         now,

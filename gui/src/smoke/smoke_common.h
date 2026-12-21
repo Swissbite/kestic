@@ -449,6 +449,95 @@ Fn find_scenario_by_prefix(const NamedScenario<Fn> (&table)[N], const QString& s
 // `rc` -1 means no table knew `scen` (exit code `unknown_code`).
 void exit_scenario(const char* tag, const QString& scen, int rc, int unknown_code, const QStringList& warnings);
 
+// Scene-coordinate geometry of `item`.
+inline QRectF scene_rect(const QQuickItem* item) {
+    return item->mapRectToScene(QRectF(0.0, 0.0, item->width(), item->height()));
+}
+
+inline double scene_x(const QQuickItem* item) {
+    return item->mapToScene(QPointF(0.0, 0.0)).x();
+}
+
+inline double scene_y(const QQuickItem* item) {
+    return item->mapToScene(QPointF(0.0, 0.0)).y();
+}
+
+// The page stack of `w` and its pages.
+inline QObject* page_stack(QQuickWindow* w) {
+    return w->property("pageStack").value<QObject*>();
+}
+
+inline int stack_depth(QQuickWindow* w) {
+    QObject* stack = page_stack(w);
+    return stack ? stack->property("depth").toInt() : -1;
+}
+
+QQuickItem* page_at(QQuickWindow* w, int index);
+
+inline QQuickItem* top_page(QQuickWindow* w) {
+    return page_at(w, stack_depth(w) - 1);
+}
+
+// Waits until the pages stand still and every page asked for exists.
+void settle_pages(QQuickWindow* w);
+
+// Shows tab `tab` of `w` and waits until the transition settles.
+void switch_tab(QQuickWindow* w, int tab);
+
+// The visible item called `name` below `w` (nullptr when there is none or it is hidden).
+QQuickItem* visible_item(QQuickWindow* w, const char* name);
+
+// The visible button in `dialog`'s footer matching `texts` ("A|B" alternatives), or nullptr.
+inline QQuickItem* dialog_button(QObject* dialog, const char* texts) {
+    auto* footer = dialog->property("footer").value<QQuickItem*>();
+    return footer ? visible_button(footer, texts) : nullptr;
+}
+
+// All visible top-level QQuickWindows of the application.
+QList<QQuickWindow*> visible_windows();
+
+// Whether `item` is `ancestor` or lies below it in the visual item tree.
+inline bool lies_in(const QQuickItem* item, const QQuickItem* ancestor) {
+    for (const QQuickItem* it = item; it; it = it->parentItem()) {
+        if (it == ancestor) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Whether `w`'s active focus item is `item` or lies inside it.
+inline bool holds_focus(QQuickWindow* w, const QQuickItem* item) {
+    return w && lies_in(w->activeFocusItem(), item);
+}
+
+inline QString focus_name(QQuickWindow* w) {
+    return describe_focus_item(w->activeFocusItem());
+}
+
+// The index of the row of `list` that holds the keyboard focus; -1 when the focus is elsewhere.
+int focused_row_of(QQuickWindow* w, QQuickItem* list);
+
+// The row of `id` (role `id_role`) in the model `model_name`, or -1.
+int model_row(QQuickWindow* w, const char* model_name, const char* id_role, const QString& id);
+
+// `expr` evaluated in the QML context of `obj`, with `obj` as its scope.
+QVariant eval_qml(QObject* obj, const QString& expr);
+
+// `Kirigami.Units.largeSpacing` in `w`'s QML context.
+qreal large_spacing(QQuickWindow* w);
+
+// Opens the settings window from `w`, waits until it is visible and incubated (and, if
+// `wait_item` is set, until that item has non-zero height).
+QQuickWindow* open_settings(QQuickWindow* w, const char* wait_item = nullptr);
+
+// Whether the add-destination wizard is closed and deleted.
+bool wizard_closed(QQuickWindow* w);
+
+// The objects below `w` (object and item tree) with a QString property containing `secret`,
+// as «objectName.property».
+QStringList secret_holders(QQuickWindow* w, const QString& secret);
+
 void run_m2_smoke_scenario(
     QQmlApplicationEngine& engine,
     QQuickWindow* window,

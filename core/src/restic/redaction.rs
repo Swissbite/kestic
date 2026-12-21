@@ -803,7 +803,7 @@ pub(crate) fn quoted_value_end(value: &str) -> Option<usize> {
                                 let line_after = value[after_pos + 1..]
                                     .split(['\n', '\r'])
                                     .next()
-                                    .unwrap_or(&value[after_pos + 1..]);
+                                    .unwrap_or_else(|| &value[after_pos + 1..]);
                                 if !outer_single_quote_closes(line_after) {
                                     return Some(
                                         after_pos + single_quoted_value_end(&value[after_pos..]),

@@ -8,9 +8,7 @@
 
 use crate::common;
 
-use common::m3::{M3Rig, StdFakes, latest_variant};
 use common::run_isolated_test;
-use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
 use std::path::Path;
 use time::macros::datetime;
 
@@ -35,15 +33,12 @@ fn ac_m6_60_2_a_copy_shell_environment_fills_the_clipboard() {
         "ac_m6_60_2_a_copy_shell_environment_fills_the_clipboard",
         "KESTIC_M6_60_2_INNER",
         |root| {
-            let _fakes = StdFakes::start();
-            let rig = M3Rig::start_on(
+            let smoke_rig = common::rigs::GuiSmokeRig::start_with(
                 root,
-                &latest_variant(),
-                "",
-                KESTIC_BUS_NAME,
                 datetime!(2026-12-02 10:00:00 UTC),
                 |o| o.enable_scheduler = false,
             );
+            let rig = smoke_rig.rig;
             rig.add_destination("NAS", |_| {});
             for lang in ["en", "de"] {
                 smoke(root, "m6-forms-shell-environment", lang);

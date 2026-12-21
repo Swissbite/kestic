@@ -1,83 +1,83 @@
-# Teststrategie
+# Test Strategy
 
-Jedes Akzeptanzkriterium (AC) in [verhalten/](verhalten/) wird durch einen automatisierten Test belegt, ausser es ist als «Test: manuell» markiert (dann [manual-acceptance.md](manual-acceptance.md)). Rückverfolgung: FR/NFR → Story → AC → Test; Test-Namen oder Kommentare nennen die AC-ID.
+Every acceptance criterion (AC) in [verhalten/](verhalten/) is backed by an automated test, unless marked as "Test: manual" (then [manual-acceptance.md](manual-acceptance.md)). Traceability: FR/NFR → Story → AC → Test; test names or comments name the AC ID.
 
-## Prüfbefehl
+## Verification Command
 
-`just verify` = `cargo fmt --check` + `cargo clippy -D warnings` + `cargo test` + `cargo deny check` (Lizenzen + Advisories, Q1) + Integrationstests gegen die aktuelle restic-Version, versionsabhängige zusätzlich gegen 0.18.0 (`scripts/bootstrap.sh` lädt beide, Q2; Abschnitt «restic-Versionen») + QML-Smoke + Offscreen-Screenshots pro Screen als Artefakt für die menschliche Abnahme (Q3) + `reuse lint` + Grössenprüfung gemäss [architecture.md](architecture.md) §Code-Struktur. Grün = Story erledigt.
+`just verify` = `cargo fmt --check` + `cargo clippy -D warnings` + `cargo nextest` + `cargo deny check` (licenses + advisories, Q1) + integration tests against the latest restic version, version-dependent ones additionally against 0.18.0 (`scripts/bootstrap.sh` downloads both, Q2; section "restic Versions") + QML smoke + offscreen screenshots per screen as artifacts for human acceptance (Q3) + `reuse lint` + size check per [architecture.md](architecture.md) §Code Structure. In CI, `heavy-integration` and `gui-smoke` each run in 4 parallel shards (`checks`, `clippy`, `build`, `release`, `unit`, `deb-check`, `site`, `spec-tests`). Green = story done.
 
-## AC-Struktur und Testqualität
+## AC Structure and Test Quality
 
-- **Nummerierte Teil-Aussagen:** Jede Aussage nach «dann» in Akzeptanzkriterien wird einzeln mit `(a)`, `(b)`, `(c)`, ... nummeriert; jede Teil-Aussage hat im zugehörigen Test eine eigene Assertion.
-- **Test-Zuschnitt:** Eine Testfunktion pro AC oder pro Story; keine Sammeltests über mehrere Stories hinweg.
-- **Strenge Assertions:** Keine Assertion mit `||` als Rückfallebene und kein `let _ =` auf Messwerte oder Prüfergebnisse.
-- **Wirksamkeitsprobe:** Jeder Test muss fehlschlagen, wenn man das geprüfte Feature entfernt.
+- **Numbered sub-statements:** Every statement after "then" in acceptance criteria is individually numbered `(a)`, `(b)`, `(c)`, ...; each sub-statement has its own assertion in the corresponding test.
+- **Test scope:** One test function per AC or per story; no catch-all tests spanning multiple stories.
+- **Strict assertions:** No assertion with `||` as a fallback and no `let _ =` on measured values or check results.
+- **Effectiveness check:** Every test must fail if the tested feature is removed.
 
-## Testebenen
+## Test Levels
 
-| Ebene | Inhalt | Werkzeuge |
+| Level | Content | Tools |
 | --- | --- | --- |
-| Unit | reine Logik in `core` (Modell, Config, Parser, Scheduler mit injizierbarer Uhr P36, Regeln) | `cargo test` |
-| Integration | gegen echtes restic und Temp-Repo; REST über `rest-server`, S3 über `rclone serve s3`, SFTP über Benutzer-`sshd`, jeweils lokal auf Zufallsport mit Auth | `cargo test` (Integrationstests), `bootstrap.sh`-Binaries |
-| D-Bus | Daemon-API und Systemdienste in eigenem `dbus-run-session`; Notifications, UPower, NetworkManager, logind, UDisks2, Portal als D-Bus-Fakes über Traits | `zbus`, Fakes |
-| GUI-Smoke | `QT_QPA_PLATFORM=offscreen`: App startet, Screens laden ohne QML-Fehler, Model gebunden, Screenshot je Screen | QML-Test, Screenshot-Artefakte |
-| manuell | Look & Feel, Hardware- und Session-Verhalten | [manual-acceptance.md](manual-acceptance.md) |
+| Unit | pure logic in `core` (model, config, parser, scheduler with injectable clock P36, rules) | `cargo test` |
+| Integration | against real restic and temp repo; REST via `rest-server`, S3 via `rclone serve s3`, SFTP via user `sshd`, each local on a random port with auth | `cargo test` (integration tests), `bootstrap.sh` binaries |
+| D-Bus | daemon API and system services in a dedicated `dbus-run-session`; Notifications, UPower, NetworkManager, logind, UDisks2, Portal as D-Bus fakes via traits | `zbus`, fakes |
+| GUI smoke | `QT_QPA_PLATFORM=offscreen`: app starts, screens load without QML errors, model bound, screenshot per screen | QML test, screenshot artifacts |
+| manual | look & feel, hardware and session behaviour | [manual-acceptance.md](manual-acceptance.md) |
 
-«Integration» heisst in den Meilensteinen: gegen echtes restic, in der aktuellen Version und, wo das Verhalten von der Version abhängt, auch in 0.18.0 (Abschnitt «restic-Versionen»).
+"Integration" means: against real restic, in the latest version and, where behaviour depends on the version, also in 0.18.0 (section "restic Versions").
 
-### restic-Versionen
+### restic Versions
 
-- **Beide Versionen** (0.18.0 und aktuell) nur für Tests, bei denen Kestic ein anderes Verhalten sieht, das für Kestic zählt: `prune` mit Text- statt JSON-Ausgabe, `forget` mit fehlenden IDs oder mit Filtern neben IDs und die Gründe seines JSON-Plans, `tag` mit fehlenden IDs, Exit-Codes und `exit_error`-JSON, Fehlertexte von restic oder Backend, die Kestic einordnet, die Fortschrittszeilen von `backup --json` (0.18.0 sendet viel mehr mit `seconds_remaining`), die Kennzeichnung des aktuellen Keys in `key list`, die Versionsprüfung und das Repo-Format der Versionen ([restic-integration.md](restic-integration.md)). Ebenso Tests eines AC, dessen Test-Angabe beide Versionen nennt.
-- **Nur die aktuelle Version** für alle anderen Integrationstests.
-- Der Test sagt selbst, warum er beide Versionen braucht: Er holt die Binaries über `restic_versions::all(VersionDependent::…)` aus `kestic-test-support` und nennt den Grund; alle anderen über `restic_versions::latest()`. Ein neuer Test, der eines der genannten Verhalten berührt, gehört zu `all`.
-- `KESTIC_TEST_ALL_RESTIC_VERSIONS=1` lässt jeden Test gegen beide Versionen laufen (z. B. in der CI).
-- 0.19 hat in Kestic keinen eigenen Code-Pfad und wird nicht getestet.
+- **Both versions** (0.18.0 and latest) only for tests where Kestic observes different behaviour that matters to Kestic: `prune` with text instead of JSON output, `forget` with missing IDs or with filters alongside IDs and the reasons in its JSON plan, `tag` with missing IDs, exit codes and `exit_error` JSON, error messages from restic or backend that Kestic classifies, progress lines of `backup --json` (0.18.0 sends many more with `seconds_remaining`), marking of the current key in `key list`, version check, and the repo format of the versions ([restic-integration.md](restic-integration.md)). Likewise tests of an AC whose test note names both versions.
+- **Latest version only** for all other integration tests.
+- The test itself states why it needs both versions: it fetches the binaries via `restic_versions::all(VersionDependent::…)` from `kestic-test-support` and states the reason; all others use `restic_versions::latest()`. Any new test touching one of the behaviours listed above belongs to `all`.
+- `KESTIC_TEST_ALL_RESTIC_VERSIONS=1` runs every test against both versions (e.g. in CI).
+- 0.19 has no dedicated code path in Kestic and is not tested.
 
-## Echte Abhängigkeiten statt Mocks, wo möglich
+## Real Dependencies Instead of Mocks Where Possible
 
-- restic gegen Temp-Repo. Pro Testlauf und restic-Version legt `kestic-test-support` einmal ein Vorlage-Repo an (`restic init`, Schlüssel mit billigen scrypt-Parametern); Tests kopieren es (`copy_template_repo`) und erhalten pro Kopie ein eigenes Passwort und eine eigene Repo-ID. Ein echtes `restic init` läuft nur in Tests, die das Anlegen eines Repos prüfen.
-- Tests, die das `kestic`-Binary starten (GUI-Smoke, `kestic secret get`, Tray mit `--simulate-status`), brauchen den Build mit dem Cargo-Feature `test-harness` (`cargo build --bin kestic --features kestic-gui/test-harness`, im `justfile` eingebaut); ohne ihn bricht `find_kestic_binary` mit einem Hinweis ab.
-- Testpasswörter und Backend-Zugangsdaten werden zur Laufzeit erzeugt (`strong_password`: Shell-Sonderzeichen, Anführungszeichen, Leerzeichen innen, Umlaute, Emoji), nie als Literal im Test. Leck-Prüfungen nutzen `assert_no_secret`, das auch maskierte Formen findet und das Geheimnis nie ausgibt.
-- REST-Backend: `rest-server` lokal auf Zufallsport mit Auth.
-- S3: `rclone serve s3` (ab rclone 1.65, experimentell; Ubuntu 24.04 liefert 1.60.1 → `bootstrap.sh` lädt rclone selbst und prüft SHA256; Ersatz bei Problemen: Garage). MinIO entfällt: keine fertigen Community-Binaries mehr seit Ende 2025, Repo nicht mehr gepflegt ([linuxiac](https://linuxiac.com/minio-with-yet-another-controversial-move/), [GitHub minio](https://github.com/minio/minio)).
-- SFTP: `sshd` als normaler Benutzer auf Zufallsport mit Temp-Schlüsseln, nach dem Test beendet.
-- Secret Service: Trait mit In-Memory-Implementierung für Unit-Tests + Integrationstest in `dbus-run-session`; akzeptierter Fallback laut Spike: Datei-Backend hinter dem Secret-Trait (Q5).
-- Snapshots ohne Zusammenfassung (ältere restic-Versionen): Snapshot-JSON als Fixture statt altem Binary.
+- restic against temp repo. Once per test run and restic version, `kestic-test-support` creates a template repo (`restic init`, key with cheap scrypt parameters); tests copy it (`copy_template_repo`) and each copy gets its own password and repo ID. A real `restic init` runs only in tests that verify creating a repo.
+- Tests that launch the `kestic` binary (GUI smoke, `kestic secret get`, tray with `--simulate-status`) require building with the Cargo feature `test-harness` (`cargo build --bin kestic --features kestic-gui/test-harness`, wired into `justfile`); without it, `find_kestic_binary` aborts with a hint.
+- Test passwords and backend credentials are generated at runtime (`strong_password`: shell special chars, quotes, inner spaces, umlauts, emoji), never as literals in tests. Leak checks use `assert_no_secret`, which also finds masked forms and never prints the secret.
+- REST backend: `rest-server` locally on a random port with auth.
+- S3: `rclone serve s3` (since rclone 1.65, experimental; Ubuntu 24.04 ships 1.60.1 → `bootstrap.sh` downloads rclone itself and verifies SHA256; fallback if issues arise: Garage). MinIO is dropped: no prebuilt community binaries since late 2025, repo no longer maintained ([linuxiac](https://linuxiac.com/minio-with-yet-another-controversial-move/), [GitHub minio](https://github.com/minio/minio)).
+- SFTP: `sshd` as a normal user on a random port with temp keys, terminated after the test.
+- Secret Service: trait with in-memory implementation for unit tests + integration test in `dbus-run-session`; accepted fallback per spike: file backend behind the secret trait (Q5).
+- Snapshots without summary (older restic versions): snapshot JSON as a fixture instead of an old binary.
 
-## Test-Isolation (harte Regel)
+## Test Isolation (Hard Rule)
 
-Tests berühren nie echte Benutzerdaten oder -konfiguration:
+Tests never touch real user data or configuration:
 
-- `HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME`, `XDG_STATE_HOME`, `XDG_RUNTIME_DIR` auf ein Tempdir.
-- `known_hosts` nur über die von Kestic übergebenen Pfade (P24): Kestics eigene Datei unter dem Tempdir-`XDG_DATA_HOME`, `~/.ssh/known_hosts` unter dem Tempdir-`HOME`; in Tests zusätzlich `-F <Test-ssh_config>` und `-o IdentitiesOnly=yes` (über `KESTIC_TEST_SSH_CONFIG`, nur im Build mit `test-harness`), weil OpenSSH `~` über `/etc/passwd` auflöst **[angenommen]**.
-- Eigener `dbus-run-session`; kein Zugriff auf die echte KWallet, echte Repos oder `~/.local/share/kestic`.
-- Tests setzen nichts unter `/etc/xdg/autostart` voraus.
-- Tests laufen nicht als root (Rechte-Tests mit `chmod 000` wären sonst wirkungslos).
+- `HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME`, `XDG_STATE_HOME`, `XDG_RUNTIME_DIR` set to a tempdir.
+- `known_hosts` only via the paths passed by Kestic (P24): Kestic's own file under the tempdir `XDG_DATA_HOME`, `~/.ssh/known_hosts` under the tempdir `HOME`; in tests additionally `-F <test-ssh_config>` and `-o IdentitiesOnly=yes` (via `KESTIC_TEST_SSH_CONFIG`, only in builds with `test-harness`), because OpenSSH resolves `~` via `/etc/passwd`.
+- Dedicated `dbus-run-session`; no access to real KWallet, real repos, or `~/.local/share/kestic`.
+- Tests do not assume anything under `/etc/xdg/autostart`.
+- Tests do not run as root (permission tests with `chmod 000` would otherwise be ineffective).
 
-## Warnungsfreiheit und Lints (NFR-12)
+## Warning-Free Builds and Lints (NFR-12)
 
-Alle Build-, Lint- und Smoke-Stufen laufen warnungsfrei (`cargo clippy --workspace --all-targets -- -D warnings`, C++-Compiler für CXX-Qt/Smoke-Helper, `QT_QPA_PLATFORM=offscreen` ohne Qt-/QML-Warnungen auf `stderr`, `.po`-Validierung, `reuse lint`):
+All build, lint, and smoke stages run without warnings (`cargo clippy --workspace --all-targets -- -D warnings`, C++ compiler for CXX-Qt/smoke helpers, `QT_QPA_PLATFORM=offscreen` without Qt/QML warnings on `stderr`, `.po` validation, `reuse lint`):
 
-- **Ursache beheben statt abschalten:** Warnungen durch sauberes Refactoring lösen (z. B. Kontext-/Optionen-Structs bei vielen Parametern, ungenutzten Code entfernen, Drittanbieter-/Systemheader wie KF6 in `gui/build.rs` über `-isystem` statt `-I` einbinden, damit Warnungen im eigenen Code aktiv bleiben).
-- **Keine Unterdrückungen:** Keine `#[allow(...)]`, `#![allow(...)]`, `#pragma`, QML-Filter oder `#[ignore]`, um reale Warnungen oder Tests zu verstecken.
-- **Enge Ausnahmen:** Nur dort zulässig, wo eine externe Schnittstelle die Signatur erzwingt (z. B. `org.freedesktop.Notifications.Notify` mit 8 D-Bus-Parametern in Test-Fakes); nie modul-/crateweit im Produktionscode.
-- **Grössengrenzen ohne Ausnahme:** Funktionslänge über Clippy-Lint `too_many_lines` (Schwelle 150 Zeilen in `clippy.toml`) und maximale Dateigrösse von 1500 Zeilen pro `.rs`-, `.qml`- und `.cpp`-Datei unter `src/` (ohne Tests und generierten Code), geprüft durch `just verify` gemäss [architecture.md](architecture.md) §Code-Struktur.
+- **Fix root cause instead of silencing:** Resolve warnings through clean refactoring (e.g. context/options structs for many parameters, removing unused code, including third-party/system headers like KF6 in `gui/build.rs` via `-isystem` instead of `-I` so warnings in our own code stay active).
+- **No suppressions:** No `#[allow(...)]`, `#![allow(...)]`, `#pragma`, QML filters, or `#[ignore]` to hide real warnings or tests.
+- **Narrow exceptions:** Only permitted where an external interface forces the signature (e.g. `org.freedesktop.Notifications.Notify` with 8 D-Bus parameters in test fakes); never module-/crate-wide in production code.
+- **Size limits without exception:** Function length via Clippy lint `too_many_lines` (threshold 150 lines in `clippy.toml`) and maximum file size of 1500 lines per `.rs`, `.qml`, and `.cpp` file under `src/` (excluding tests and generated code), checked by `just verify` per [architecture.md](architecture.md) §Code Structure.
 
-## Reproduzierbarkeit
+## Reproducibility
 
-`rust-toolchain.toml`, `Cargo.lock`, CXX-Qt-Version, `scripts/bootstrap.sh`: installiert Abhängigkeiten (apt, rustup) und lädt restic 0.18.0 und aktuell sowie `rest-server` geprüft (SHA256 + PGP) und rclone ≥ 1.65 (mindestens SHA256; PGP, wenn das Projekt Signaturen veröffentlicht – Ergebnis im Spike-Bericht). Download-Mechanismus wie FR-33 wiederverwenden.
+`rust-toolchain.toml`, `Cargo.lock`, CXX-Qt version, `scripts/bootstrap.sh`: installs dependencies (apt, rustup) and downloads restic 0.18.0 and latest as well as `rest-server` verified (SHA256 + PGP) and rclone ≥ 1.65 (at least SHA256; PGP if the project publishes signatures — result in the spike report). Reuse the same download mechanism as FR-33.
 
-## Lehren aus der manuellen Abnahme (Entscheid 2026-11-20)
+## Lessons from Manual Acceptance (Decision 2026-11-20)
 
-- Jede Erkenntnis aus einer manuellen Abnahme wird, wo möglich, ein automatisierter Test (Name mit `acceptance`; der Kommentar beschreibt das geprüfte Verhalten, Datum und Befund stehen in Commit-Message und [manual-acceptance.md](manual-acceptance.md)).
-- Fakes können neben dem Normalfall auch **Schwall** (viele Signale kurz hintereinander), **Verzögerung** (langsame oder ausbleibende Antwort) und **Fehler** (typische restic-Meldungen wie «no space left on device»).
-- Configs **aller Vorversionen** bleiben als Fixtures erhalten und werden in einem Test geladen (Migration).
-- Smoke-Screenshots entstehen in **hell und dunkel** (Breeze, Breeze Dunkel; DE und EN), mit fokussierten Elementen, dazu Text-Snapshots der sichtbaren Texte (de/en). Zugängliche Namen prüft der Smoke über Qts Accessibility-Schnittstelle (`QAccessible`, wie über AT-SPI exportiert); eine automatische Kontrastprüfung folgt, wenn die Laufzeit vertretbar bleibt. Orca bleibt eine Stichprobe in der manuellen Abnahme. Breeze Hoher Kontrast und ein RTL-Gebietsschema (U16) prüft ein Mensch in der manuellen Abnahme (M6-S09, AC-M6-09-7), nicht `just verify`.
+- Every finding from manual acceptance becomes an automated test where possible (name with `acceptance`; comment describes the tested behaviour, date and finding live in the commit message and [manual-acceptance.md](manual-acceptance.md)).
+- Fakes support not only the normal case but also **burst** (many signals in quick succession), **delay** (slow or missing response), and **errors** (typical restic messages like "no space left on device").
+- Configs of **all previous versions** are kept as fixtures and loaded in a test (migration).
+- Smoke screenshots are generated in **light and dark** (Breeze, Breeze Dark; DE and EN), with focused elements, plus text snapshots of visible texts (de/en). Accessible names are checked by smoke via Qt's accessibility interface (`QAccessible`, as exported over AT-SPI); automatic contrast checking follows if runtime stays reasonable. Orca remains a spot check in manual acceptance. Breeze High Contrast and an RTL locale (U16) are checked by a human in manual acceptance (M6-S09, AC-M6-09-7), not `just verify`.
 
-## UI-Aussagen ohne AC (Entscheid 2026-11-26, #223)
+## UI Statements Without an AC (Decision 2026-11-26, #223)
 
-Jede prüfbare Aussage in [ui/](ui/index.md) (Kürzel, Texte, Zustände, Aktionen, Verhalten) hat einen AC in [verhalten/](verhalten/) oder die Markierung «nach MVP» ([milestones/nach-mvp.md](milestones/nach-mvp.md)). Eine UI-Aussage ohne AC wird nie gebaut und nie geprüft. Der Review jeder Story, die `docs/spec/ui/` ändert oder umsetzt, prüft diese Regel (AC-M6-32-4). Automatisch prüft `just verify` nur Meilenstein-Versprechen (AC-M6-32-5, Entscheid 2026-11-30): Eine Zeile in `docs/spec/ui/` oder [architecture.md](architecture.md) mit «ab M<n>», «in M<n>» oder «from M<n>» nennt eine AC-ID oder trägt «nach MVP»; eine Zeile, die für einen früheren Meilenstein erledigt ist, nennt ihren AC.
+Every testable statement in [ui/](ui/index.md) (shortcuts, texts, states, actions, behaviour) has an AC in [verhalten/](verhalten/) or the marker "nach MVP" ([milestones/nach-mvp.md](milestones/nach-mvp.md)). A UI statement without an AC is never built and never tested. The review of every story that changes or implements `docs/spec/ui/` checks this rule (AC-M6-32-4). `just verify` automatically checks only milestone promises (AC-M6-32-5, Decision 2026-11-30): a line in `docs/spec/ui/` or [architecture.md](architecture.md) containing "ab M<n>", "in M<n>", or "from M<n>" names an AC ID or carries "nach MVP"; a line completed for an earlier milestone names its AC.
 
-## Grenze der Automatisierung (Q8)
+## Limits of Automation (Q8)
 
-Logik, Integration und Packaging sind voll automatisierbar. Nicht automatisierbar und daher in [manual-acceptance.md](manual-acceptance.md): Look & Feel, Deckel zu während eines Laufs, PowerDevil und Portal-Inhibit (F9), echte KWallet-Entsperrung beim Login bzw. KWallet ohne PAM, Plasma-Autostart-Seite (E11), Hotspot-Erkennung, echtes Netzwerk-Ziel (z. B. NAS), Verhalten unterwegs.
+Logic, integration, and packaging are fully automatable. Not automatable and therefore in [manual-acceptance.md](manual-acceptance.md): look & feel, closing the lid during a run, PowerDevil and Portal Inhibit (F9), real KWallet unlocking at login or KWallet without PAM, Plasma Autostart page (E11), hotspot detection, real network destination (e.g. NAS), behaviour on the road.

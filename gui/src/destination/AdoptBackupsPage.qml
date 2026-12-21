@@ -7,12 +7,11 @@ import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import net.daester.kestic 1.0
 
-Kirigami.ScrollablePage {
+ActionScrollablePage {
     id: page
     objectName: "adoptBackupsPage"
     title: Texts.label("take_backups_over")
 
-    required property var rootWindow
     required property var appBackend
     required property string destinationId
 
@@ -164,20 +163,6 @@ Kirigami.ScrollablePage {
         rootWindow.forgetPendingCall(adoptRequest);
     }
 
-    // The page shows its actions in its own bars (PageActionsBar.qml), not in Kirigami's.
-    globalToolBarStyle: Kirigami.ApplicationHeaderStyle.None
-
-    header: PageActionsBar {
-        ownerPage: page
-        narrow: page.rootWindow.narrowMode
-    }
-
-    footer: PageActionsBar {
-        ownerPage: page
-        narrow: page.rootWindow.narrowMode
-        atBottom: true
-    }
-
     actions: [
         Kirigami.Action {
             id: adoptSelectedAction
@@ -235,20 +220,20 @@ Kirigami.ScrollablePage {
             wrapMode: Text.WordWrap
         }
 
-        Kirigami.InlineMessage {
+        LiteralMessage {
             objectName: "adoptErrorMessage"
             Layout.fillWidth: true
             visible: page.errorText !== ""
             type: Kirigami.MessageType.Error
-            text: page.errorText
+            plainText: page.errorText
         }
 
-        Kirigami.InlineMessage {
+        LiteralMessage {
             objectName: "adoptRunErrorMessage"
             Layout.fillWidth: true
             visible: page.runErrorText !== ""
             type: Kirigami.MessageType.Error
-            text: page.runErrorText
+            plainText: page.runErrorText
         }
 
         RowLayout {
@@ -388,12 +373,12 @@ Kirigami.ScrollablePage {
                         }
                     }
 
-                    Kirigami.InlineMessage {
+                    LiteralMessage {
                         objectName: "adoptWarning_" + row.modelData.backupId
                         Layout.fillWidth: true
                         visible: row.modelData.warningText !== ""
                         type: Kirigami.MessageType.Warning
-                        text: row.modelData.warningText
+                        plainText: row.modelData.warningText
                     }
                 }
             }

@@ -233,3 +233,37 @@ fn issue_548_sftp_transparent_command_round_trips_in_shell() {
         }
     }
 }
+
+#[test]
+fn issue_692_shell_command_tokenization_preserves_quotes_escapes_and_comments() {
+    use super::{command_lines_for_wrap, split_shell_commands, split_shell_tokens};
+
+    let input = "# comment line\nrestic -r 'my repo' backup \"dir\\\"with space\" $'a\\nb' \\\n  --tag foo\\ bar\nrestic snapshots # trailing";
+    let cmds = split_shell_commands(input);
+    assert_eq!(cmds.len(), 3);
+    assert_eq!(cmds[0], "# comment line");
+    assert_eq!(
+        cmds[1],
+        "restic -r 'my repo' backup \"dir\\\"with space\" $'a\\nb' \\\n  --tag foo\\ bar"
+    );
+    assert_eq!(cmds[2], "restic snapshots # trailing");
+
+    assert_eq!(
+        split_shell_tokens("restic -r 'my repo' \"a b\" $'c\\'d' foo\\ bar # tail"),
+        vec![
+            "restic",
+            "-r",
+            "'my repo'",
+            "\"a b\"",
+            "$'c\\'d'",
+            "foo\\ bar",
+            "# tail",
+        ]
+    );
+
+    let lines = command_lines_for_wrap(input);
+    assert_eq!(lines.len(), 3);
+    assert!(lines[0].is_comment);
+    assert!(!lines[1].is_comment);
+    assert_eq!(lines[1].tokens[0], "restic");
+}

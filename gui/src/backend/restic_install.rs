@@ -150,7 +150,7 @@ impl qobject::KesticApp {
                     .map_err(|err| dbus_error_text(&err))
             },
             |_| true,
-            |app, result| app.show_restic_action(result),
+            qobject::KesticApp::show_restic_action,
         );
     }
 
@@ -164,7 +164,7 @@ impl qobject::KesticApp {
                     .map_err(|err| remove_failure_text(KesticDbusError::from(err).code()))
             },
             |_| true,
-            |app, result| app.show_restic_action(result),
+            qobject::KesticApp::show_restic_action,
         );
     }
 

@@ -7,7 +7,7 @@ import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import net.daester.kestic 1.0
 
-Kirigami.ScrollablePage {
+ActionScrollablePage {
     id: page
     objectName: "destinationDetailPage"
     title: currentData ? currentData.name : Texts.label("destination")
@@ -30,7 +30,6 @@ Kirigami.ScrollablePage {
         }
     }
 
-    required property var rootWindow
     required property var appBackend
     required property string destinationId
 
@@ -147,27 +146,13 @@ Kirigami.ScrollablePage {
         }
     }
 
-    // The page shows its actions in its own bars (PageActionsBar.qml), not in Kirigami's.
-    globalToolBarStyle: Kirigami.ApplicationHeaderStyle.None
-
-    header: PageActionsBar {
-        ownerPage: page
-        narrow: page.rootWindow.narrowMode
-    }
-
-    footer: PageActionsBar {
-        ownerPage: page
-        narrow: page.rootWindow.narrowMode
-        atBottom: true
-    }
-
     actions: [
         Kirigami.Action {
             id: destCheckConnectionAction
             objectName: "destCheckConnectionAction"
             icon.name: "view-refresh-symbolic"
             text: Texts.label("check_connection")
-            enabled: currentData !== null && appBackend.blocking_kind !== "daemon_unreachable"
+            enabled: currentData !== null && appBackend.daemon_usable
             onTriggered: appBackend.checkAvailability(true)
         },
         Kirigami.Action {
@@ -175,7 +160,7 @@ Kirigami.ScrollablePage {
             icon.name: "document-edit-symbolic"
             text: i18n("Edit Connection…")
             displayHint: Kirigami.DisplayHint.AlwaysHide
-            enabled: currentData !== null && !page.unlocking && appBackend.blocking_kind !== "daemon_unreachable"
+            enabled: currentData !== null && !page.unlocking && appBackend.daemon_usable
             onTriggered: if (currentData) rootWindow.openDestinationEditPage(destinationId)
         },
         Kirigami.Action {
@@ -216,7 +201,7 @@ Kirigami.ScrollablePage {
             icon.name: "list-remove-symbolic"
             text: i18n("Remove Destination…")
             displayHint: Kirigami.DisplayHint.AlwaysHide
-            enabled: currentData !== null && !page.unlocking && currentData.backupCount === 0 && appBackend.blocking_kind !== "daemon_unreachable"
+            enabled: currentData !== null && !page.unlocking && currentData.backupCount === 0 && appBackend.daemon_usable
             tooltip: currentData && currentData.backupCount > 0
                 ? page.removeBlockedText
                 : i18n("Remove destination from Kestic")
@@ -245,7 +230,7 @@ Kirigami.ScrollablePage {
             actions: [
                 Kirigami.Action {
                     text: appBackend.recoveryActionLabel("update_stored_password")
-                    enabled: !page.unlocking
+                    enabled: !page.unlocking && appBackend.daemon_usable
                     onTriggered: rootWindow.openUpdatePasswordDialog(destinationId, currentData.name)
                 },
                 Kirigami.Action {
@@ -326,7 +311,7 @@ Kirigami.ScrollablePage {
                     objectName: "runDestinationMaintenanceAction"
                     icon.name: "view-refresh-symbolic"
                     text: i18n("Run Maintenance Now")
-                    enabled: currentData !== null && !currentData.readOnly && !page.unlocking
+                    enabled: currentData !== null && !currentData.readOnly && !page.unlocking && appBackend.daemon_usable
                     onTriggered: appBackend.runDestinationMaintenance(destinationId)
                 },
                 Kirigami.Action {
@@ -464,7 +449,7 @@ Kirigami.ScrollablePage {
             effect: i18n("Edit maintenance schedule")
             iconSource: "tools-wizard-symbolic"
             labelText: i18n("Edit maintenance schedule")
-            enabled: currentData !== null && !currentData.readOnly
+            enabled: currentData !== null && !currentData.readOnly && appBackend.daemon_usable
             onClicked: {
                 rootWindow.nextTriggerItem = editMaintenanceRow;
                 rootWindow.openDestinationMaintenancePage(destinationId);
@@ -477,7 +462,7 @@ Kirigami.ScrollablePage {
             effect: i18n("Remove foreign or orphaned snapshots")
             iconSource: "edit-clear-history-symbolic"
             labelText: foreignCleanupDialog.title
-            enabled: currentData !== null && !currentData.readOnly && !currentData.busy
+            enabled: currentData !== null && !currentData.readOnly && !currentData.busy && appBackend.daemon_usable
             onClicked: foreignCleanupDialog.openForDestination()
         }
 

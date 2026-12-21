@@ -5,6 +5,7 @@
 
 #include "src/smoke/smoke_common.h"
 #include "src/smoke/smoke_helper.h"
+#include "src/smoke/smoke_layout_invariants.h"
 #include "src/smoke/smoke_m6.h"
 #include "src/smoke/smoke_m6_a11y.h"
 
@@ -62,6 +63,24 @@ void run_m6_smoke_scenario(
         } },
         { "m8-s574-snapshots-preview", [](QQuickWindow* w, QObject* b, const auto& warn, const QString& out, const QString& l, qint64) {
             run_m8_s574_snapshots_preview_scene(w, b, warn, out, l);
+        } },
+        { "m7-700-history-maintenance", [](QQuickWindow* w, QObject* b, const auto& warn, const QString& out, const QString& l, qint64) {
+            run_m7_700_history_maintenance_scene(w, b, warn, out, l);
+        } },
+        { "m7-700-active-log-autofollow", [](QQuickWindow* w, QObject* b, const auto& warn, const QString& out, const QString& l, qint64) {
+            run_m7_700_active_log_autofollow_scene(w, b, warn, out, l);
+        } },
+        { "m7-701-stale-state", [](QQuickWindow* w, QObject* b, const auto& warn, const QString& out, const QString& l, qint64) {
+            run_m7_701_stale_state_scene(w, b, warn, out, l);
+        } },
+        { "m7-701-offline-drive", [](QQuickWindow* w, QObject* b, const auto& warn, const QString& out, const QString& l, qint64) {
+            run_m7_701_offline_drive_scene(w, b, warn, out, l);
+        } },
+        { "m7-701-tray-toggle", [](QQuickWindow* w, QObject* b, const auto& warn, const QString& out, const QString& l, qint64) {
+            run_m7_701_tray_toggle_scene(w, b, warn, out, l);
+        } },
+        { "m7-701-issue-732", [](QQuickWindow* w, QObject* b, const auto& warn, const QString& out, const QString& l, qint64) {
+            run_m7_701_issue_732_scene(w, b, warn, out, l);
         } },
         { "m8-s552-mount", [](QQuickWindow* w, QObject* b, const auto& warn, const QString& out, const QString& l, qint64) {
             run_m8_s552_mount_scene(w, b, warn, out, l);
@@ -138,6 +157,8 @@ void run_m6_smoke_scenario(
         run_header_scene(window, backend, scen, warnings, out_path, lang);
     } else if (scen.startsWith(QLatin1String("m6-a11y-"))) {
         run_a11y_scene(window, backend, scen, warnings, out_path, lang);
+    } else if (scen.startsWith(QLatin1String("m8-729-"))) {
+        run_layout_sweep_scene(window, backend, scen, warnings, out_path, lang);
     } else if (scen.startsWith(QLatin1String("m6-s09-"))) {
         run_m6_s09_scene(window, backend, scen, warnings, out_path, lang);
     } else if (auto* fn = find_scenario_by_prefix(kM6Prefixes, scen)) {

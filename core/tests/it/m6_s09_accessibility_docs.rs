@@ -50,7 +50,7 @@ fn contains_hex_color_literal(code: &str) -> bool {
     for i in 0..bytes.len() {
         if bytes[i] == b'#' {
             let rest = &code[i + 1..];
-            let hex_len = rest.bytes().take_while(|b| b.is_ascii_hexdigit()).count();
+            let hex_len = rest.bytes().take_while(u8::is_ascii_hexdigit).count();
             let next_is_alnum = rest
                 .as_bytes()
                 .get(hex_len)

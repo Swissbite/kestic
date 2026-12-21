@@ -436,7 +436,7 @@ pub fn quote_shell(raw: &str) -> String {
     // `try_quote` refuses a NUL byte; single quotes with every `'` escaped keep the rest inert.
     shlex::try_quote(raw).map_or_else(
         |_| format!("'{}'", raw.replace('\'', "'\\''")),
-        |cow| cow.into_owned(),
+        std::borrow::Cow::into_owned,
     )
 }
 
@@ -544,6 +544,200 @@ pub(crate) fn apply_backend_env(
         env_keys.push("RESTIC_CACHE_DIR".to_string());
     }
     Ok(env_keys)
+}
+
+/// One logical line of shell text prepared for argument-level wrapping.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommandLineForWrap {
+    pub raw: String,
+    pub is_comment: bool,
+    pub tokens: Vec<String>,
+}
+
+/// Splits shell command text into logical command lines, keeping newlines inside quotes,
+/// `$'...'`, or backslash escapes together and keeping `#` comments on their own line.
+fn split_shell_commands(text: &str) -> Vec<String> {
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Mode {
+        Normal,
+        Single,
+        AnsiSingle,
+        Double,
+        Comment,
+    }
+
+    let mut commands = Vec::new();
+    let mut current = String::new();
+    let mut mode = Mode::Normal;
+    let mut escaped = false;
+    let mut chars = text.chars().peekable();
+
+    while let Some(ch) = chars.next() {
+        if mode == Mode::Comment {
+            if ch == '\n' {
+                commands.push(std::mem::take(&mut current));
+                mode = Mode::Normal;
+            } else {
+                current.push(ch);
+            }
+        } else if escaped {
+            current.push(ch);
+            escaped = false;
+        } else {
+            match mode {
+                Mode::Single => {
+                    current.push(ch);
+                    if ch == '\'' {
+                        mode = Mode::Normal;
+                    }
+                }
+                Mode::AnsiSingle => {
+                    current.push(ch);
+                    if ch == '\\' {
+                        escaped = true;
+                    } else if ch == '\'' {
+                        mode = Mode::Normal;
+                    }
+                }
+                Mode::Double => {
+                    current.push(ch);
+                    if ch == '\\' {
+                        escaped = true;
+                    } else if ch == '"' {
+                        mode = Mode::Normal;
+                    }
+                }
+                Mode::Normal => {
+                    if ch == '#'
+                        && (current.is_empty() || current.ends_with(' ') || current.ends_with('\t'))
+                    {
+                        current.push(ch);
+                        mode = Mode::Comment;
+                    } else if ch == '$' && chars.peek() == Some(&'\'') {
+                        chars.next();
+                        current.push_str("$'");
+                        mode = Mode::AnsiSingle;
+                    } else if ch == '\\' {
+                        current.push(ch);
+                        escaped = true;
+                    } else if ch == '\'' {
+                        current.push(ch);
+                        mode = Mode::Single;
+                    } else if ch == '"' {
+                        current.push(ch);
+                        mode = Mode::Double;
+                    } else if ch == '\n' {
+                        commands.push(std::mem::take(&mut current));
+                    } else {
+                        current.push(ch);
+                    }
+                }
+                Mode::Comment => unreachable!(),
+            }
+        }
+    }
+    commands.push(current);
+    commands
+}
+
+/// Splits a single shell command line into tokens, preserving quotes, `$'...'`, escapes,
+/// and trailing `#` comments.
+fn split_shell_tokens(line: &str) -> Vec<String> {
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Mode {
+        Normal,
+        Single,
+        AnsiSingle,
+        Double,
+    }
+
+    let mut tokens = Vec::new();
+    let mut current = String::new();
+    let mut mode = Mode::Normal;
+    let mut escaped = false;
+    let mut indices = line.char_indices().peekable();
+
+    while let Some((idx, ch)) = indices.next() {
+        if escaped {
+            current.push(ch);
+            escaped = false;
+        } else {
+            match mode {
+                Mode::Single => {
+                    current.push(ch);
+                    if ch == '\'' {
+                        mode = Mode::Normal;
+                    }
+                }
+                Mode::AnsiSingle => {
+                    current.push(ch);
+                    if ch == '\\' {
+                        escaped = true;
+                    } else if ch == '\'' {
+                        mode = Mode::Normal;
+                    }
+                }
+                Mode::Double => {
+                    current.push(ch);
+                    if ch == '\\' {
+                        escaped = true;
+                    } else if ch == '"' {
+                        mode = Mode::Normal;
+                    }
+                }
+                Mode::Normal => {
+                    if ch == '#' && current.is_empty() {
+                        tokens.push(line[idx..].to_string());
+                        break;
+                    } else if ch == '$' && indices.peek().is_some_and(|&(_, next)| next == '\'') {
+                        indices.next();
+                        current.push_str("$'");
+                        mode = Mode::AnsiSingle;
+                    } else if ch == '\\' {
+                        current.push(ch);
+                        escaped = true;
+                    } else if ch == '\'' {
+                        current.push(ch);
+                        mode = Mode::Single;
+                    } else if ch == '"' {
+                        current.push(ch);
+                        mode = Mode::Double;
+                    } else if ch == ' ' || ch == '\t' {
+                        if !current.is_empty() {
+                            tokens.push(std::mem::take(&mut current));
+                        }
+                    } else {
+                        current.push(ch);
+                    }
+                }
+            }
+        }
+    }
+    if !current.is_empty() {
+        tokens.push(current);
+    }
+    tokens
+}
+
+/// Tokenizes `text` into logical command lines for width-aware argument wrapping in the GUI.
+pub fn command_lines_for_wrap(text: &str) -> Vec<CommandLineForWrap> {
+    split_shell_commands(text)
+        .into_iter()
+        .map(|raw| {
+            let is_comment = raw.trim().starts_with('#');
+            let tokens = if is_comment {
+                Vec::new()
+            } else {
+                split_shell_tokens(&raw)
+            };
+            CommandLineForWrap {
+                raw,
+                is_comment,
+                tokens,
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]

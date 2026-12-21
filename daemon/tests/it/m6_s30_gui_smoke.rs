@@ -8,14 +8,12 @@
 
 use crate::common;
 
-use common::m3::{FakeSetup, M3Rig, StdFakes, latest_variant};
+use common::m3::{FakeSetup, M3Rig, StdFakes};
 use common::run_isolated_test;
 use kestic_core::destination::sftp::KnownHostsPaths;
-use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
 use kestic_test_support::sftp_server::SftpServerGuard;
 use std::fs;
 use std::path::Path;
-use time::macros::datetime;
 
 fn rig(root: &Path) -> M3Rig {
     rig_with_ssh_config(root, None)
@@ -23,14 +21,9 @@ fn rig(root: &Path) -> M3Rig {
 
 /// Like `rig`; `ssh_config` is the `-F` file of the daemon's ssh calls.
 fn rig_with_ssh_config(root: &Path, ssh_config: Option<&Path>) -> M3Rig {
-    M3Rig::start_on(
-        root,
-        &latest_variant(),
-        "",
-        KESTIC_BUS_NAME,
-        datetime!(2026-12-01 10:00:00 UTC),
-        |opts| opts.ssh_config = ssh_config.map(Path::to_path_buf),
-    )
+    common::rigs::start_gui_rig_with(root, |opts| {
+        opts.ssh_config = ssh_config.map(Path::to_path_buf);
+    })
 }
 
 fn smoke(root: &Path, scene: &str, layout: &str, lang: &str, env: &[(&str, &str)]) {
@@ -102,16 +95,7 @@ fn ac_m6_30_6_host_key_fingerprint_by_keyboard() {
             let server = SftpServerGuard::start(&root.join("sshd"));
             let rig = rig_with_ssh_config(root, Some(&server.ssh_config));
             let paths = KnownHostsPaths::from_env().expect("known_hosts paths");
-            let listed = std::process::Command::new("ssh-keygen")
-                .args(["-l", "-E", "sha256", "-f"])
-                .arg(root.join("sshd").join("host_key.pub"))
-                .output()
-                .expect("ssh-keygen -l");
-            let fingerprint = String::from_utf8_lossy(&listed.stdout)
-                .split_whitespace()
-                .nth(1)
-                .unwrap_or_default()
-                .to_string();
+            let fingerprint = server.host_key_fingerprint();
             let port = server.port.to_string();
             for (layout, lang) in [("wide", "en"), ("wide", "de")] {
                 let _ = fs::remove_file(&paths.kestic);

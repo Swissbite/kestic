@@ -19,6 +19,13 @@ use kestic_i18n::codes::BlockedReason;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
+/// An ordered window visibility request from a daemon signal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WindowRequest {
+    Show,
+    Toggle,
+}
+
 /// A detail the window opens for a click on a button of a notification.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum DetailRequest {
@@ -67,6 +74,8 @@ pub(crate) struct SharedGuiState {
     pub(crate) daemon_reachable: bool,
     pub(crate) daemon_error: Option<String>,
     pub(crate) state: Option<DaemonStateDto>,
+    /// When the GUI last received a valid `DaemonStateDto`.
+    pub(crate) last_state_at: Option<time::OffsetDateTime>,
     pub(crate) active_progress: HashMap<String, ActiveRunProgressDto>,
     pub(crate) run_detail: Option<RunDetailDto>,
     /// The cached state or the reachability changed: show it in the window.
@@ -83,12 +92,19 @@ pub(crate) struct SharedGuiState {
     /// A blocked manual run whose message waits for the state fetched after it, so the message
     /// names the backup and its unmet conditions as they are now.
     pub(crate) blocked_after_refresh: Option<(String, BlockedReason)>,
-    pub(crate) pending_show_window: bool,
+    pub(crate) pending_window_requests: Vec<WindowRequest>,
     pub(crate) pending_show_about: bool,
     pub(crate) pending_show_restore: bool,
     pub(crate) pending_show_detail: Option<DetailRequest>,
     pub(crate) pending_quit: Option<(bool, String)>,
     pub(crate) maintenance_preview: Option<(String, Result<String, String>)>,
+    /// Incremented whenever the daemon becomes unreachable so an in-flight `GetState` reply
+    /// cannot overwrite `daemon_reachable` back to `true`.
+    pub(crate) reachability_epoch: u64,
+    /// Monotonic sequence number for `GetState` requests so an older reply or error cannot
+    /// overwrite a newer applied state in the same epoch.
+    pub(crate) next_fetch_seq: u64,
+    pub(crate) last_applied_fetch_seq: u64,
     /// The signal listener receives the daemon's signals (and has registered the GUI).
     pub(crate) listening: bool,
     /// When the overview hint of a destination without a recovery kit was put off; `None`
@@ -131,6 +147,7 @@ impl SharedGuiState {
             daemon_reachable: false,
             daemon_error: None,
             state: None,
+            last_state_at: None,
             active_progress: HashMap::new(),
             run_detail: None,
             state_fetched: false,
@@ -140,17 +157,44 @@ impl SharedGuiState {
             quit_dialog_waits_for_state: false,
             pending_blocked: None,
             blocked_after_refresh: None,
-            pending_show_window: false,
+            pending_window_requests: Vec::new(),
             pending_show_about: false,
             pending_show_restore: false,
             pending_show_detail: None,
             pending_quit: None,
             maintenance_preview: None,
+            reachability_epoch: 0,
+            next_fetch_seq: 0,
+            last_applied_fetch_seq: 0,
             listening: false,
             kit_hint_snoozes: None,
             blocked_action: None,
         }
     }
+
+    #[cfg(test)]
+    pub(crate) fn new_for_test() -> Self {
+        Self::new(GuiLaunchConfig::default())
+    }
+}
+
+/// Marks the daemon unreachable in `guard` and optionally advances `reachability_epoch`
+/// (used when `NameOwnerChanged` / bus loss invalidates all in-flight `GetState` calls).
+pub(crate) fn mark_unreachable_in(
+    guard: &mut SharedGuiState,
+    error: String,
+    clear_first_fetch: bool,
+    bump_epoch: bool,
+) {
+    if bump_epoch {
+        guard.reachability_epoch = guard.reachability_epoch.wrapping_add(1);
+    }
+    guard.daemon_reachable = false;
+    guard.daemon_error = Some(error);
+    if clear_first_fetch {
+        guard.first_fetch_pending = false;
+    }
+    guard.state_fetched = true;
 }
 
 static SHARED_STATE: OnceLock<Arc<Mutex<SharedGuiState>>> = OnceLock::new();

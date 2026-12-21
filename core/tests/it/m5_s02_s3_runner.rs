@@ -5,17 +5,16 @@
 //! variables, never as arguments, both for runs and for the setup probe; a restic stand-in
 //! records its arguments and environment.
 
-use kestic_core::clock::FakeClock;
+use kestic_core::clock::{Clock, FakeClock};
 use kestic_core::destination::credentials::{BackendCredentials, SECRET_KIND_S3_SECRET_KEY};
 use kestic_core::destination::{
     DestinationError, DestinationSetupMode, setup_destination, verify_and_update_stored_password,
 };
 use kestic_core::model::{Destination, DestinationKind};
 use kestic_core::provider::ResolvedRestic;
-use kestic_core::restic::{ResticCommandSpec, ResticRunError, ResticRuntime, run_restic};
+use kestic_core::restic::{ResticCommandSpec, ResticRunError, run_restic};
 use kestic_core::secrets::{InMemorySecretStore, SecretKind, SecretStore, SecretValue};
 use kestic_test_support::password::{assert_no_secret, s3_key, strong_password};
-use kestic_test_support::runtime_dir::private_runtime_dir;
 use kestic_test_support::tools::write_executable;
 use std::net::TcpListener;
 use std::path::Path;
@@ -253,21 +252,12 @@ fn ac_m5_02_2_password_update_and_setup_refuse_without_s3_keys() {
             &SecretValue::from_str_secret(keys.access.as_str()),
         )
         .expect("store access key");
-    let clock = FakeClock::new(datetime!(2026-12-01 10:00:00 UTC));
-    let helper = dir.path().join("kestic");
+    let env = crate::common::TempResticEnv::new(dir.path(), datetime!(2026-12-01 10:00:00 UTC));
 
     let update = verify_and_update_stored_password(
         &dest,
         &SecretValue::from_str_secret(strong_password()),
-        &ResticRuntime {
-            resolved: &resolved,
-            kestic_binary: &helper,
-            secret_store: &store,
-            clock: &clock,
-            cache_dir: None,
-            runtime_dir: Some(private_runtime_dir()),
-            ssh_config: None,
-        },
+        &env.runtime(&resolved, &store),
     );
     assert!(
         matches!(
@@ -289,15 +279,9 @@ fn ac_m5_02_2_password_update_and_setup_refuse_without_s3_keys() {
         "stored repository password unchanged"
     );
 
-    let runtime = ResticRuntime {
-        resolved: &resolved,
-        kestic_binary: &helper,
-        secret_store: &store,
-        clock: &clock,
-        cache_dir: None,
-        runtime_dir: Some(private_runtime_dir()),
-        ssh_config: None,
-    };
+    let env_connect =
+        crate::common::TempResticEnv::new(dir.path(), datetime!(2026-12-01 10:00:00 UTC));
+    let runtime = env_connect.runtime(&resolved, &store);
     let setup = setup_destination(
         &dest,
         DestinationSetupMode::ConnectExisting,
@@ -338,17 +322,8 @@ fn ac_m5_02_2_setup_passes_s3_keys_only_as_environment_and_saves_them() {
         SecretKind::S3SecretKey,
         Some(SecretValue::from_str_secret(keys.secret.as_str())),
     );
-    let clock = FakeClock::new(datetime!(2026-12-01 10:00:00 UTC));
-    let helper = dir.path().join("kestic");
-    let runtime = ResticRuntime {
-        resolved: &resolved,
-        kestic_binary: &helper,
-        secret_store: &store,
-        clock: &clock,
-        cache_dir: None,
-        runtime_dir: Some(private_runtime_dir()),
-        ssh_config: None,
-    };
+    let env = crate::common::TempResticEnv::new(dir.path(), datetime!(2026-12-01 10:00:00 UTC));
+    let runtime = env.runtime(&resolved, &store);
 
     setup_destination(
         &dest,
@@ -535,15 +510,8 @@ fn m5_02_inherited_aws_variables_do_not_reach_restic() {
         Some(SecretValue::from_str_secret(keys.secret.as_str())),
     );
     let probe_store = InMemorySecretStore::new();
-    let runtime = ResticRuntime {
-        resolved: &resolved,
-        kestic_binary: &helper,
-        secret_store: &probe_store,
-        clock: &clock,
-        cache_dir: None,
-        runtime_dir: Some(private_runtime_dir()),
-        ssh_config: None,
-    };
+    let env = crate::common::TempResticEnv::new(dir.path(), clock.now_utc());
+    let runtime = env.runtime(&resolved, &probe_store);
     setup_destination(
         &no_region,
         DestinationSetupMode::ConnectExisting,
@@ -593,17 +561,8 @@ fn m5_02_empty_backend_password_is_absent_and_never_sent() {
         creds.get(&SecretKind::Rest).is_none(),
         "an empty password is no password"
     );
-    let clock = FakeClock::new(datetime!(2026-12-01 10:00:00 UTC));
-    let helper = dir.path().join("kestic");
-    let runtime = ResticRuntime {
-        resolved: &resolved,
-        kestic_binary: &helper,
-        secret_store: &store,
-        clock: &clock,
-        cache_dir: None,
-        runtime_dir: Some(private_runtime_dir()),
-        ssh_config: None,
-    };
+    let env = crate::common::TempResticEnv::new(dir.path(), datetime!(2026-12-01 10:00:00 UTC));
+    let runtime = env.runtime(&resolved, &store);
 
     setup_destination(
         &dest,

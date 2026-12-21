@@ -1,148 +1,148 @@
-# GUI Nebenseiten
+# GUI Subpages
 
-Teil von [index.md](index.md) (§8). Verbindlichkeit, Referenz-Datensatz (§0.2) und Notation (§0.3): [index.md](index.md). Bilder sind Mockups, nicht normativ. Unterseiten zeigen den Breadcrumb statt eines Titels (§4.1).
+Part of [index.md](index.md) (§8). Normative status, reference dataset (§0.2), and notation (§0.3): [index.md](index.md). Images are mockups, not normative. Subpages show the breadcrumb instead of a title (§4.1).
 
-## 8. Detail- und Nebenseiten
+## 8. Detail and Subpages
 
-### 8.1 Wartung bearbeiten (FR-45, FR-11, F11, P10, P15)
+### 8.1 Edit Maintenance (FR-45, FR-11, F11, P10, P15)
 
 ![maintenance light](assets/kestic-maintenance-light.png)
 
-Aufbau, Breadcrumb «Ziele › NAS › Wartung», Aktion `[Speichern]`:
-- Abschnitt **Aufräumen** (entfernt nicht mehr benötigte Daten): Häufigkeit `[Wöchentlich ▾]` · Tag `[Sonntag ▾]` · um `[12:00]`.
-- Abschnitt **Prüfen** (kontrolliert die Integrität): Häufigkeit `[Monatlich ▾]` · am `[ersten Sonntag ▾]` · um `[12:00]`.
-- Hinweis «Wartung läuft nur am Strom, ohne getaktete Verbindung und wenn kein Backup auf diesem Ziel läuft.»
+Layout, breadcrumb "Destinations › NAS › Maintenance", action `[Save]`:
+- Section **Clean up** (removes data no longer needed): Frequency `[Weekly ▾]` · Day `[Sunday ▾]` · at `[12:00]`.
+- Section **Verify** (checks integrity): Frequency `[Monthly ▾]` · on `[first Sunday ▾]` · at `[12:00]`.
+- Note "Maintenance runs only on AC power, on an unmetered connection, and when no backup is running on this destination."
 
-Regeln:
-- Defaults P15. **Bestätigung** (P10): beim Aktivieren oder Ändern des Aufräum-Zeitplans einmalig `PromptDialog` «Beim Aufräumen werden Snapshots, die keine Aufbewahrungsregel mehr behält, endgültig entfernt.» mit Vorschau-Zusammenfassung je Backup («Persönlicher Ordner: 3 Snapshots»).
-- Gleicher Dialog bei «Wartung jetzt ausführen…».
+Rules:
+- Defaults P15. **Confirmation** (P10): when enabling or changing the clean-up schedule, one-time `PromptDialog` "Cleaning up permanently removes snapshots no longer kept by any retention rule." with preview summary per backup ("Home folder: 3 snapshots").
+- Same dialog for "Run Maintenance Now…".
 
-### 8.2 Wiederherstellungs-Kit (FR-35, F8, P25–P26)
+### 8.2 Recovery Kit (FR-35, F8, P25–P26)
 
 ![kit light](assets/kestic-kit-light.png)
 
-Seite «Wiederherstellungs-Kit»: Statuszeile «Kit vorhanden · erzeugt am 01.11.2026 · Key-ID 4f2a9c…»; Erklärung «Mit dem Kit lassen sich die Daten auch ohne dieses Gerät und ohne das Alltags-Passwort lesen. Kestic speichert die Kit-Passphrase nicht.»; `[Kit erneuern…]` mit «Erzeugt ein neues Kit; das bisherige wird danach ungültig.»
+Page "Recovery Kit": status line "Kit present · created on 2026-11-01 · Key ID 4f2a9c…"; explanation "With the kit, data can be read even without this device and without the everyday password. Kestic does not store the kit passphrase."; `[Regenerate Kit…]` with "Creates a new kit; the previous one becomes invalid afterwards."
 
-- Ohne Kit: `PlaceholderMessage` «Kein Wiederherstellungs-Kit» + `[Kit erzeugen…]`.
-- «Kit erzeugen/erneuern» braucht Zugriff auf das Repo (`key add`): deaktiviert mit sichtbarem Grund, wenn das Ziel nicht erreichbar ist («Zuerst Ziel erreichbar machen»), der Passwortspeicher gesperrt ist (§6.1, «Zuerst Passwortspeicher entsperren») oder das gespeicherte Passwort nicht passt («Zuerst gespeichertes Passwort aktualisieren», §8.4); gilt gleich in Übersicht und Tray.
-- «Kit erzeugen…»/«Kit erneuern…» → linearer Ablauf: (1) Erklärung, (2) Kit anzeigen (Adresse, Passphrase in Monospace, Hinweis F8), `[Als Datei speichern…]` (Drucken erst nach dem MVP, FR-35, [nach-mvp.md](../milestones/nach-mvp.md)) (Speichern in eine Backup-Quelle zeigt eine deutliche Warnung) und Pflicht-Checkbox «Wiederherstellungs-Kit sicher aufbewahrt»; `[Kit aktivieren]` (erst nach der Checkbox aktiv) führt `key add` aus (bei Erneuern danach `key remove` des alten), (3) Ergebnis. Scheitert es, bleibt das alte Kit gültig (P26) und die Meldung sagt das.
+- Without kit: `PlaceholderMessage` "No recovery kit" + `[Create Kit…]`.
+- "Create/Regenerate Kit" requires repo access (`key add`): disabled with visible reason if the destination is unreachable ("Make destination reachable first"), the password store is locked (§6.1, "Unlock password store first"), or the saved password does not match ("Update saved password first", §8.4); applies identically in Overview and tray.
+- "Create Kit…" / "Regenerate Kit…" → linear flow: (1) explanation, (2) show kit (address, passphrase in monospace, note F8), `[Save as File…]` (printing post-MVP, FR-35, [nach-mvp.md](../milestones/nach-mvp.md)) (saving inside a backup source shows a clear warning) and required checkbox "Recovery kit stored safely"; `[Activate Kit]` (active only after checkbox) runs `key add` (when regenerating, followed by `key remove` of the old one), (3) result. If it fails, the old kit stays valid (P26) and the message says so.
 
-### 8.3 Backups übernehmen (FR-49, E13, P20)
+### 8.3 Take Over Backups (FR-49, E13, P20)
 
 ![adopt light](assets/kestic-adopt-light.png)
 
-Aufbau, Breadcrumb «Ziele › NAS › Backups übernehmen», Aktion `[Ausgewählte übernehmen]`:
-- Einleitung «Kestic hat auf diesem Ziel Backups gefunden, die auf diesem Rechner nicht angelegt sind.»
-- Je Backup Checkbox, Name, «Quelle ‹alt› → ‹neu›», «letzter Snapshot vor n Tagen von Rechner ‹Host›». Beispiel: `[✓]` Dokumente · `/home/owner/Dokumente → /home/user/Dokumente` · vor 2 Tagen von «notebook-alt», mit Warnung «Jünger als 7 Tage und von einem anderen Rechner: Übernehmen heisst, dass der andere Rechner dieses Backup nicht mehr ausführen soll.»; `[ ]` Musik · `/home/owner/Musik → /home/user/Musik` · vor 40 Tagen von «notebook-alt».
-- Zeile «Verwaist: 2 Backups ohne Beschreibung – unter ‹Snapshots › Verwaist› durchsuchbar.»
+Layout, breadcrumb "Destinations › NAS › Take Over Backups", action `[Take Over Selected]`:
+- Intro "Kestic found backups on this destination that are not configured on this computer."
+- Per backup: checkbox, name, "Source ‹old› → ‹new›", "last snapshot n days ago from computer ‹host›". Example: `[✓]` Documents · `/home/owner/Documents → /home/user/Documents` · 2 days ago from "notebook-alt", with warning "Newer than 7 days and from another computer: taking over means the other computer should no longer run this backup."; `[ ]` Music · `/home/owner/Music → /home/user/Music` · 40 days ago from "notebook-alt".
+- Line "Orphaned: 2 backups without description – browsable under 'Snapshots › Orphaned'."
 
-Regeln: Übernommene Backups erhalten eine neue ID, ihre Snapshots wechseln zu ihr (FR-49); ein schon übernommenes Backup erscheint nicht mehr; die Quelle wird ggf. auf den Heimordner des Benutzers abgebildet (z. B. `/home/<neu>/…`, F6) und vor dem Übernehmen angezeigt. Leer: «Keine weiteren Backups auf diesem Ziel».
+Rules: Taken-over backups receive a new ID, their snapshots switch to it (FR-49); an already taken-over backup no longer appears; the source is mapped to the user's home folder if applicable (e.g. `/home/<new>/…`, F6) and shown before taking over. Empty: "No other backups on this destination".
 
-### 8.4 Gespeichertes Passwort aktualisieren (FR-37 Exit 12, FR-57)
+### 8.4 Update Saved Password (FR-37 Exit 12, FR-57)
 
 ![dialogs a light](assets/kestic-dialogs-a-light.png)
 
-`Kirigami.Dialog` «Gespeichertes Passwort aktualisieren»: Erklärung «Das im Passwortspeicher hinterlegte Passwort für ‹S3› passt nicht (mehr). Das Passwort des Ziels selbst ändert sich dadurch nicht.» · Passwortfeld · `[Prüfen und speichern]` (prüft gegen das Repo, speichert erst bei Erfolg). Getrennt davon «Ziel-Passwort ändern…» (`key passwd`, FR-41, P2).
+`Kirigami.Dialog` "Update Saved Password": explanation "The password stored in the password store for 'S3' does not match (anymore). The password of the destination itself is not changed by this." · password field · `[Verify and Save]` (verifies against the repo, saves only on success). Separate from "Change Destination Password…" (`key passwd`, FR-41, P2).
 
-### 8.5 Sperre aufheben (FR-19, P16)
+### 8.5 Release Lock (FR-19, P16)
 
-`PromptDialog` «Sperre aufheben?»: «Ein unterbrochener Lauf (z. B. Absturz oder Ausschalten) hat das Ziel ‹NAS› gesperrt (von diesem Rechner, der Lauf ist beendet). Solange die Sperre besteht, sind keine Backups möglich.» `[Sperre aufheben]` `[Abbrechen]`.
+`PromptDialog` "Release Lock?": "An interrupted run (e.g. crash or power-off) has locked the destination 'NAS' (from this computer; the run has ended). While the lock remains, no backups are possible." `[Release Lock]` `[Cancel]`.
 
-### 8.6 Export als Script (FR-24, F16, P30; nach MVP)
+### 8.6 Export as Script (FR-24, F16, P30; post-MVP)
 
-`Kirigami.Dialog` «Konfiguration als Script exportieren»: Auswahl der Backups (Checkboxen, Default alle) · Hinweis «Das Script enthält keine Passwörter; es fragt sie beim Ausführen ab. Es sichert und räumt gemäss Aufbewahrung auf, ohne Kestic.» · `[Speichern unter…]` (System-Dateidialog).
+`Kirigami.Dialog` "Export Configuration as Script": backup selection (checkboxes, default all) · note "The script contains no passwords; it prompts for them when executed. It backs up and cleans up according to retention, without Kestic." · `[Save As…]` (system file dialog).
 
-### 8.7 SFTP: unbekannter Host-Schlüssel (P24)
+### 8.7 SFTP: Unknown Host Key (P24)
 
-`PromptDialog` «Diesem Server vertrauen?»: Server, Schlüsseltyp, Fingerprint (SHA256, Monospace), «Vergleichen Sie den Fingerprint mit dem des Servers. Danach merkt sich Kestic den Server.» «Den Fingerprint zeigt der Betreiber des Servers bzw. die Oberfläche des NAS unter SSH.» `[Server vertrauen]` `[Abbrechen]`. Kestic speichert den Schlüssel nur in seiner eigenen Datei (`~/.local/share/kestic/known_hosts`), nie in `~/.ssh/known_hosts`.
+`PromptDialog` "Trust This Server?": server, key type, fingerprint (SHA256, monospace), "Compare the fingerprint with the server's. Afterwards Kestic remembers the server." "The fingerprint is shown by the server operator or the NAS interface under SSH." `[Trust Server]` `[Cancel]`. Kestic stores the key only in its own file (`~/.local/share/kestic/known_hosts`), never in `~/.ssh/known_hosts`.
 
-Hat sich der Schlüssel eines bekannten Servers geändert: kein Dialog, sondern `InlineMessage` (Error) «Der Server meldet sich anders als bisher. Das kann ein Angriff sein. Fragen Sie den Betreiber des Servers.» mit der Datei, die den alten Eintrag enthält, als Detail (AC-M5-01-7). Steht der alte Eintrag nur in Kestics eigener Datei, trägt die Meldung die Aktion `[Schlüssel neu bestätigen…]`; sonst bietet Kestic kein Übernehmen an. Die Aktion öffnet einen `PromptDialog` «Den neuen Schlüssel des Servers übernehmen?»: oben die Warnung (`InlineMessage`, Warning) «Bestätigen Sie nur, wenn Sie wissen, warum sich der Schlüssel geändert hat. Sonst fragen Sie den Betreiber des Servers.»; Server, gespeicherter Schlüssel (Typ), gespeicherter Fingerprint, neuer Schlüssel (Typ), neuer Fingerprint (SHA256, Monospace, auswählbar); «Kestic ersetzt nur den gespeicherten Schlüssel dieses Servers, und nur in seiner eigenen known_hosts-Datei.» und der Hinweis, wo der Fingerprint zu finden ist. `[Neuen Schlüssel übernehmen]` `[Abbrechen]` (Default, hat den Fokus; Return übernimmt nicht). Danach testet das Formular erneut (AC-M6-62-5).
+If the key of a known server has changed: no dialog, instead `InlineMessage` (Error) "The server identifies itself differently than before. This could be an attack. Ask the server operator." with the file containing the old entry as detail (AC-M5-01-7). If the old entry is only in Kestic's own file, the message carries the action `[Reconfirm Key…]`; otherwise Kestic does not offer to accept it. The action opens a `PromptDialog` "Accept the server's new key?": at the top the warning (`InlineMessage`, Warning) "Confirm only if you know why the key changed. Otherwise ask the server operator."; server, stored key (type), stored fingerprint, new key (type), new fingerprint (SHA256, monospace, selectable); "Kestic replaces only this server's stored key, and only in its own known_hosts file." and the hint where to find the fingerprint. `[Accept New Key]` `[Cancel]` (default, has focus; Return does not accept). Afterwards the form tests again (AC-M6-62-5).
 
-### 8.8 Backup einem anderen Ziel zuweisen (FR-56, M1-S22)
+### 8.8 Assign Backup to Another Destination (FR-56, M1-S22)
 
 ![reassign light](assets/kestic-reassign-light.png)
 
-Einstieg: Backup-Detail › Einstellungen › «Ziel». Breadcrumb «Backups › Persönlicher Ordner › Ziel», Aktion `[Ziel wechseln…]` (erst aktiv, wenn ein anderes Ziel gewählt ist):
-- Abschnitt **Aktuelles Ziel:** NAS · REST-Server · 46 Snapshots, mit Status-Icon.
-- Abschnitt **Anderes Ziel wählen:** `ListView` mit Einfachauswahl, **ohne Vorauswahl** (beliebig viele Ziele, daher keine Radios): USB-Disk · Laufwerk · nicht eingesteckt; S3 · gespeichertes Passwort passt nicht; darunter `[+ Neues Ziel hinzufügen…]` (→ §9.3, danach zurück).
+Entry: Backup Detail › Settings › "Destination". Breadcrumb "Backups › Home folder › Destination", action `[Switch Destination…]` (active only when another destination is selected):
+- Section **Current destination:** NAS · REST Server · 46 snapshots, with status icon.
+- Section **Choose another destination:** `ListView` with single selection, **without preselection** (arbitrarily many destinations, therefore no radios): USB-Disk · Drive · not plugged in; S3 · saved password does not match; below it `[+ Add New Destination…]` (→ §9.3, then back).
 
-Regeln:
-- `[Ziel wechseln…]` → `PromptDialog` «‹Persönlicher Ordner› auf ‹USB-Disk› sichern?»: «Die Snapshot-Reihe beginnt auf ‹USB-Disk› neu; das nächste Backup sichert alles noch einmal. Die 46 Snapshots bleiben auf ‹NAS› und lassen sich dort weiter wiederherstellen.» `[Abbrechen]` (Default) `[Ziel wechseln]`.
-- Alte Snapshots und Metadaten-Snapshots bleiben im alten Repo; FR-49 bietet sie dort zum Übernehmen an (FR-56).
-- **Wiederherstellen danach (FR-56, AC-M1-22-4):** Solange das alte Ziel in Kestic angelegt ist, zeigt die Snapshot-Liste des Backups einen zusätzlichen Abschnitt «Frühere Snapshots auf ‹NAS›»; ist es entfernt, sind sie nur noch über «Ziel hinzufügen» + «Backups von diesem Ziel übernehmen» erreichbar.
-- Ziel nicht erreichbar oder nicht eingesteckt: Wechsel erlaubt; Status danach «Wartet: Ziel nicht erreichbar» bzw. «Wartet: Quelle nicht verfügbar» (§6.3). Gespeichert wird per `UpdateBackup` (F14).
-- Ein Ziel lässt sich erst entfernen, wenn kein Backup mehr darauf zeigt (FR-56); der deaktivierte Eintrag «Ziel entfernen…» nennt im Tooltip und in einer Zeile darunter den Weg: «Zuerst Backups aus Kestic entfernen oder einem anderen Ziel zuweisen».
+Rules:
+- `[Switch Destination…]` → `PromptDialog` "Back up 'Home folder' to 'USB-Disk'?": "The snapshot series starts anew on 'USB-Disk'; the next backup will back up everything again. The 46 snapshots remain on 'NAS' and can still be restored from there." `[Cancel]` (default) `[Switch Destination]`.
+- Old snapshots and metadata snapshots remain in the old repo; FR-49 offers them there for taking over (FR-56).
+- **Restoring afterwards (FR-56, AC-M1-22-4):** As long as the old destination is configured in Kestic, the backup's snapshot list shows an additional section "Earlier Snapshots on 'NAS'"; once removed, they are only reachable via "Add Destination" + "Take over backups from this destination".
+- Destination unreachable or not plugged in: switch allowed; status afterwards "Waiting: destination unreachable" or "Waiting: source unavailable" (§6.3). Saved via `UpdateBackup` (F14).
+- A destination can only be removed once no backup points to it (FR-56); the disabled entry "Remove Destination…" states the path in its tooltip and in a line below: "First remove backups from Kestic or assign them to another destination".
 
-### 8.9 Verbindung bearbeiten (FR-01, FR-56)
+### 8.9 Edit Connection (FR-01, FR-56)
 
 ![edit destination light](assets/kestic-edit-destination-light.png)
 
-Formular wie im Assistenten Schritt 3 (§9.1), je Ziel-Typ. `[Speichern]` (= `UpdateDestination`, F14) ist erst aktiv, wenn nach der letzten Änderung `[Verbindung prüfen]` erfolgreich war.
+Form as in wizard step 3 (§9.1), per destination type. `[Save]` (= `UpdateDestination`, F14) is active only once `[Test Connection]` has succeeded after the last change.
 
-| Ziel-Typ | Felder (Pflicht fett) | Validierung vor «Verbindung prüfen» |
+| Destination type | Fields (required in bold) | Validation before "Test Connection" |
 | --- | --- | --- |
-| Lokal / Ordner | Name, **Pfad** (Ordnerwahl) | Pfad existiert, beschreibbar, nicht in einer Backup-Quelle |
-| Laufwerk | Name, **Pfad**; Laufwerk (Bezeichnung, FS-UUID) nur Anzeige | wie Lokal; Laufwerk eingesteckt |
-| SFTP | Name, **Host**, Port (22), **Benutzer**, **Pfad**; Anmeldung: SSH-Schlüssel/Agent (Hinweis auf `ssh-copy-id`) | Host auflösbar; Host-Schlüssel (§8.7) |
-| REST-Server | Name, **Adresse** (`https://…`), Benutzer, Server-Passwort | URL-Schema `http(s)`; bei `http` Hinweis «unverschlüsselte Verbindung» |
-| S3-kompatibel | Name, **Endpoint**, **Bucket**, Pfad, Region, **Access-Key**, **Secret-Key** | Bucket-Name gültig |
-| Generisch | Name, **Repository-URL** (`b2:`, `azure:`, `gs:`, `swift:`, `rclone:`), Umgebungsvariablen (Name, Wert, Schalter «Geheim», P22) | bekanntes Schema; geheime Werte nur im Passwortspeicher |
+| Local / Folder | Name, **Path** (folder picker) | path exists, writable, not inside a backup source |
+| Drive | Name, **Path**; Drive (label, FS-UUID) display only | same as Local; drive plugged in |
+| SFTP | Name, **Host**, Port (22), **User**, **Path**; Auth: SSH key/agent (note on `ssh-copy-id`) | host resolvable; host key (§8.7) |
+| REST Server | Name, **Address** (`https://…`), User, Server password | URL scheme `http(s)`; for `http` notice "unencrypted connection" |
+| S3-compatible | Name, **Endpoint**, **Bucket**, Path, Region, **Access Key**, **Secret Key** | bucket name valid |
+| Generic | Name, **Repository URL** (`b2:`, `azure:`, `gs:`, `swift:`, `rclone:`), Environment variables (Name, Value, "Secret" switch, P22) | known scheme; secret values only in password store |
 
-Das gespeicherte Repo-Passwort wird hier nicht geändert; ein abgelehntes Passwort wird über §8.4 aktualisiert (FR-57).
+The saved repo password is not changed here; a rejected password is updated via §8.4 (FR-57).
 
-- Prüfung: erreichbar, Zugangsdaten gültig, Repo-Passwort passt; danach Vergleich der Repo-ID (`restic cat config`, Feld `id`) mit der gespeicherten ID des Ziels (FR-56, P42, AC-M5-05-5, -05-7):
-  1. **Gleiche Repo-ID** (neue URL, neuer Host oder Port, neuer Pfad, verschobenes oder kopiertes Verzeichnis): Speichern ohne Rückfrage, alles läuft weiter.
-  2. **Andere Repo-ID:** `InlineMessage` (Error) «Unter dieser Adresse liegt ein anderes Repository (ID …, erwartet …).» mit den beiden kurzen IDs (je acht Zeichen; ohne bekannte ID ohne den Zusatz). `[Speichern]` bleibt gesperrt; Aktion `[Als neues Ziel hinzufügen…]` öffnet den Assistenten «Ziel hinzufügen» mit den eingegebenen Werten vorausgefüllt.
+- Check: reachable, credentials valid, repo password matches; then comparison of the repo ID (`restic cat config`, field `id`) with the destination's stored ID (FR-56, P42, AC-M5-05-5, -05-7):
+  1. **Same repo ID** (new URL, new host or port, new path, moved or copied directory): save without prompt, everything continues.
+  2. **Different repo ID:** `InlineMessage` (Error) "A different repository is at this address (ID …, expected …)." with both short IDs (eight characters each; without the suffix if no ID is known). `[Save]` remains disabled; action `[Add as New Destination…]` opens the "Add Destination" wizard prefilled with the entered values.
 
-  Ein Repo, in das die Snapshots per `restic copy` übertragen wurden, hat eine neue ID und gilt im MVP als anderes Backup-Ziel; das Übernehmen eines solchen Repos kommt nach dem MVP mit FR-14 ([nach-mvp.md](../milestones/nach-mvp.md)).
-- **Repo-Passwort passt am neuen Ort nicht:** Meldung «Das Repo-Passwort passt nicht.» Bei unveränderter Adresse dazu die Zeile «Zuerst gespeichertes Passwort aktualisieren» mit Link auf §8.4; bei geänderter Adresse ist es ein anderes Repo oder die falsche Adresse.
-- Geänderte Secrets (Passwörter, Keys) werden erst nach erfolgreicher Prüfung im Passwortspeicher ersetzt.
-- SFTP mit neuem Host → Host-Schlüssel-Dialog (§8.7).
-- Ohne Verbindung (z. B. Laufwerk nicht eingesteckt) lässt sich nur der Anzeigename ändern; Hinweis «Zum Ändern der Verbindung das Ziel erreichbar machen».
-- **Eindeutigkeit pro Speicherort:** Jede normalisierte Repository-Adresse (lokaler Pfad inkl. Symlink-/`.`/`..`-Auflösung bzw. REST-URL) darf höchstens von **einem** angelegten Ziel verwendet werden; beim Anlegen, Prüfen oder Bearbeiten wird eine Doppelbelegung unter Verweis auf das bestehende Ziel abgewiesen.
-- **Neues Repository im leeren Ordner (`init` beim Bearbeiten):** Fehlt das Repository an dem eingestellten Ort (z. B. nach Löschen des Ordners auf der Festplatte), kann in «Verbindung bearbeiten» über `Repository: [Bestehendes Repository verbinden | Neues Repository erstellen]` bzw. die Aktionsschaltfläche `[Neues Repository erstellen]` direkt am bestehenden Ziel (unter Beibehaltung der `DestinationId`, Backups und gespeicherten Passwörter) ein neues Repository initialisiert werden.
+  A repo into which snapshots were transferred via `restic copy` has a new ID and counts as a different backup destination in the MVP; taking over such a repo arrives post-MVP with FR-14 ([nach-mvp.md](../milestones/nach-mvp.md)).
+- **Repo password does not match at new location:** message "The repo password does not match." If the address is unchanged, add the line "Update saved password first" with link to §8.4; if the address changed, it is a different repo or the wrong address.
+- Changed secrets (passwords, keys) are replaced in the password store only after a successful check.
+- SFTP with new host → host key dialog (§8.7).
+- Without connection (e.g. drive not plugged in) only the display name can be changed; notice "Make the destination reachable to change the connection".
+- **Uniqueness per storage location:** Each normalized repository address (local path including symlink / `.` / `..` resolution or REST URL) may be used by at most **one** configured destination; creating, testing, or editing rejects a duplicate with reference to the existing destination.
+- **New repository in empty folder (`init` on edit):** If the repository is missing at the configured location (e.g. after deleting the folder on disk), in "Edit Connection" via `Repository: [Connect Existing Repository | Create New Repository]` or the action button `[Create New Repository]` a new repository can be initialized directly on the existing destination (preserving `DestinationId`, backups, and saved passwords).
 
-### 8.10 Quelle (FR-28, FR-29, FR-31, F10)
+### 8.10 Source (FR-28, FR-29, FR-31, F10)
 
-Unterseite «Backups › ‹Backup› › Quelle», Speichern per `UpdateBackup`.
+Subpage "Backups › ‹Backup› › Source", saved via `UpdateBackup`.
 
-| Feld | Inhalt | Validierung |
+| Field | Content | Validation |
 | --- | --- | --- |
-| Ordner | Pfad + `[Wählen…]` (Ordnerdialog, nur lokale Pfade) | existiert, lesbar; Hinweis bei Verschachtelung mit einer anderen Quelle auf demselben Ziel (FR-31, nur Hinweis) |
-| Art | «Ordner» oder «Laufwerk ‹Bezeichnung›» – automatisch erkannt (F10), nur Anzeige | – |
+| Folder | Path + `[Choose…]` (folder dialog, local paths only) | exists, readable; notice when nested with another source on the same destination (FR-31, notice only) |
+| Type | "Folder" or "Drive ‹label›" – detected automatically (F10), display only | – |
 
-- Quelle ändern → `PromptDialog` «Quelle ändern?»: «Die Snapshot-Reihe bleibt erhalten; das nächste Backup liest den neuen Ordner vollständig ein. Ausschluss-Regeln mit absoluten Pfaden prüfen.» `[Quelle ändern]` `[Abbrechen]`.
-- Laufwerk nicht eingesteckt: Anzeige bleibt, `InlineMessage` (Information) «Laufwerk ‹…› ist nicht eingesteckt; das Backup wartet».
+- Changing source → `PromptDialog` "Change Source?": "The snapshot series will be kept; the next backup will read the new folder completely. Check exclude rules with absolute paths." `[Change Source]` `[Cancel]`.
+- Drive not plugged in: display remains, `InlineMessage` (Information) "Drive ‹…› is not plugged in; the backup is waiting".
 
-### 8.11 Gesamte Konfiguration anzeigen (FR-04)
+### 8.11 Show Full Configuration (FR-04)
 
-Nur lesen. `FormLayout` mit Abschnitten Quelle, Ziel, Ausschluss-Regeln (alle, inkl. Expertenregeln), Zeitplan, Laufbedingungen, Aufbewahrung, Wartung des Ziels; jede Zeile mit `›` zur passenden Bearbeitungsseite. Aktionen: `[Befehl anzeigen]` (FR-34), `[Als Text kopieren]` (Konfiguration dieses Backups als TOML-Ausschnitt ohne Secrets).
+Read-only. `FormLayout` with sections Source, Destination, Exclude Rules (all, including expert rules), Schedule, Run Conditions, Retention, Destination Maintenance; each row with `›` to the matching edit page. Actions: `[Show Command]` (FR-34), `[Copy as Text]` (this backup's configuration as a TOML snippet without secrets).
 
-### 8.12 Snapshot-Liste und Snapshot-Detail (FR-06, FR-07, FR-10)
+### 8.12 Snapshot List and Snapshot Detail (FR-06, FR-07, FR-10)
 
-- **Liste:** nach Datum gruppiert (Heute, Gestern, Diese Woche, Monat); Zeile: Uhrzeit, «n MB neu», Hinweis «bis auf n Dateien, die Kestic nicht lesen durfte» bzw. «Aufbewahrung nicht ausgeführt». Kontextmenü: «Durchsuchen», «Mit vorherigem vergleichen» (deaktiviert beim ältesten Snapshot), «Wiederherstellen…», «Snapshot-ID kopieren» (volle ID, AC-M6-50-3). Abschnitt «Frühere Snapshots auf ‹Ziel›» nach einem Zielwechsel (§8.8).
-- **Detail = Durchsuchen** (§7.6): Kopf mit Datum, Grösse, Dauer (nur wenn restic sie im Snapshot führt), Host; im Expertenmodus zusätzlich Snapshot-ID und Tags (AC-M6-50-2).
-- Zustände leer/lädt/offline/Fehler gemäss §6.5.
+- **List:** grouped by date (Today, Yesterday, This Week, Month); row: time, "n MB new", note "except n files that Kestic could not read" or "Retention not applied". Context menu: "Browse", "Compare with Previous" (disabled on oldest snapshot), "Restore…", "Copy Snapshot ID" (full ID, AC-M6-50-3). Section "Earlier Snapshots on ‹Destination›" after switching destinations (§8.8).
+- **Detail = Browse** (§7.6): header with date, size, duration (only if restic includes it in the snapshot), host; in expert mode additionally snapshot ID and tags (AC-M6-50-2).
+- Empty/loading/offline/error states per §6.5.
 
-### 8.13 Log (Tab im Lauf-Detail, FR-18)
+### 8.13 Log (Tab in Run Detail, FR-18)
 
-Monospace, Secrets bereits redacted (ab M6-S12 lesbar aufbereitete Log-Einträge statt roher restic-JSON-Zeilen, Roh-JSON optional im Expertenmodus; AC-M6-12-1, AC-M6-12-3). Werkzeugleiste: `Kirigami.SearchField`, Filter `[Alle ▾]` (Alle · Warnungen · Fehler), `[Log kopieren]`, `[Log-Datei öffnen]` (Standard-Texteditor). Während eines Laufs scrollt die Ansicht mit, bis der Benutzer nach oben scrollt. Leer: «Für diesen Lauf gibt es kein Log» (z. B. nach Ablauf der Aufbewahrung, F13).
+Monospace, secrets already redacted (human-readable formatted log entries instead of raw restic JSON lines; raw JSON optional in expert mode; AC-M6-12-1, AC-M6-12-3). Toolbar: `Kirigami.SearchField`, filter `[All ▾]` (All · Warnings · Errors), `[Copy Log]`, `[Open Log File]` (default text editor). During a run the view auto-scrolls until the user scrolls up. Empty: "There is no log for this run" (e.g. after retention expires, F13).
 
-### 8.14 Nicht zugeordnete und verwaiste Snapshots (FR-36, FR-49, P20)
+### 8.14 Unassigned and Orphaned Snapshots (FR-36, FR-49, P20)
 
 ![restore select light](assets/kestic-restore-select-light.png)
 
-Gruppen im Abschnitt «Weitere Snapshots» der Liste «Aus welchem Backup?» (§7.6), über alle Ziele: «Nicht zugeordnet», «Verwaist» und, sobald es welche gibt, «Hier nicht angelegte Backups». Jede Gruppe ist eine Zeile wie ein Backup (Symbol, Name, Anzahl, `›`). Ein Klick öffnet die Snapshot-Liste rechts wie bei einem Backup: Zeilen mit `›`, die zum Durchsuchen führen (gleiche Restore-Regeln wie §7.6), keine eigene Seite und keine Schaltfläche «Durchsuchen» je Zeile. Die Liste hat eine Überschrift je Ziel (nicht zugeordnet) bzw. je Backup-ID (verwaist, hier nicht angelegt); tragen zwei Ziele denselben Namen, nennt die Überschrift zusätzlich den Ort. Zeile: Datum, Host, Pfade, im Expertenmodus Tags, dazu der Hinweis «Von Kestic nicht verwaltet» bzw. «Backup hier nicht angelegt». Die Gruppen haben kein Suchfeld.
+Groups in the "Other Snapshots" section of the "From Which Backup?" list (§7.6), across all destinations: "Unassigned", "Orphaned", and, whenever present, "Backups Not Configured Here". Each group is a row like a backup (icon, name, count, `›`). Clicking opens the snapshot list on the right just like a backup: rows with `›` that lead to browsing (same restore rules as §7.6), no separate page and no "Browse" button per row. The list has a heading per destination (unassigned) or per backup ID (orphaned, not configured here); if two destinations share the same name, the heading also names the location. Row: date, host, paths, in expert mode tags, plus the note "Not managed by Kestic" or "Backup not configured here". The groups have no search field.
 
-- **Nicht zugeordnet:** Snapshots ohne eindeutigen Kestic-Tag (z. B. aus einem früheren Script). P2: «Einem Backup zuordnen…» (FR-44).
-- **Verwaist** ([glossary.md](../glossary.md)): Snapshots mit Tag `kestic:<id>`, deren Backup-ID weder in der Konfiguration noch in einem Metadaten-Snapshot des Ziels vorkommt. Überschrift je Backup: «Backup ohne Beschreibung auf «Ziel»», darunter «n Snapshots · zuletzt ‹Datum› von ‹Host› · Tag kestic:‹id›» (AC-M6-50-4).
-- Leer: «Keine nicht zugeordneten Snapshots» bzw. «Keine verwaisten Backups».
+- **Unassigned:** snapshots without a unique Kestic tag (e.g. from an earlier script). P2: "Assign to a Backup…" (FR-44).
+- **Orphaned** ([glossary.md](../glossary.md)): snapshots with tag `kestic:<id>` whose backup ID appears neither in the configuration nor in a metadata snapshot of the destination. Heading per backup: "Backup without description on 'Destination'", below it "n snapshots · last ‹date› from ‹host› · tag kestic:‹id›" (AC-M6-50-4).
+- Empty: "No unassigned snapshots" or "No orphaned backups".
 
-### 8.15 Formulare in M1 (M1-S13, AC-M1-13-1)
+### 8.15 Forms in M1 (M1-S13, AC-M1-13-1)
 
-M1 baut die Assistenten bereits in reduzierter Form, damit Struktur und Texte nicht doppelt entstehen. Alle Assistenten laufen vollflächig einspaltig ohne Tab-Leiste (`pageStack.layers`), nie als zusätzliche Nebenspalte:
+M1 already builds the wizards in reduced form so structure and texts are not created twice. All wizards run full-window single-column without tab bar (`pageStack.layers`), never as an extra side column:
 
-- **Ziel hinzufügen (M1):** Ziel-Typ (nur Lokal und REST) → Ziel-Details mit Prüfung (Felder §8.9) → Backup-Passwort (bei neuem Repo; bei «Vorhandenes verbinden» entfällt dieser Schritt). Kit (4b) kommt mit M6.
-- **Erstes Backup anlegen / Neues Backup ohne vorhandenes Ziel (M1):** Ein durchgängiger linearer Assistent ohne verschachtelten Unter-Assistenten: Quelle (§8.10) → Ziel-Typ → Ziel-Details mit Prüfung → Backup-Passwort (bei neuem Repo) → Zusammenfassung mit Ausschluss-Textfeld in restic-Syntax; Ziel und Backup werden erst beim Abschluss angelegt.
-- **Neues Backup mit vorhandenem Ziel (M1):** Quelle (§8.10) → Ziel wählen (oder «Neues Ziel hinzufügen…» auf demselben `layers`-Stapel) → Zusammenfassung mit Ausschluss-Textfeld in restic-Syntax (wie Expertenabschnitt §7.3, ohne Linter); einfacher Editor, Zeitplan und Aufbewahrung kommen mit M2/M3, bis dahin Defaults.
-- Bearbeiten in M1: Name (Umbenennen-Dialog), Quelle (§8.10), Ausschluss-Textfeld, Verbindung (§8.9 für Lokal und REST; Repo-ID-Abgleich ab M5, AC-M5-09-1).
+- **Add Destination (M1):** Destination Type (Local and REST only) → Destination Details with check (fields §8.9) → Backup Password (for new repo; skipped for "Connect Existing"). Kit (4b) comes with M6.
+- **Set Up First Backup / New Backup without existing destination (M1):** one continuous linear wizard without a nested sub-wizard: Source (§8.10) → Destination Type → Destination Details with check → Backup Password (for new repo) → Summary with exclude text field in restic syntax; destination and backup are created only on completion.
+- **New Backup with existing destination (M1):** Source (§8.10) → Choose destination (or "Add New Destination…" on the same `layers` stack) → Summary with exclude text field in restic syntax (like expert section §7.3, without linter); simple editor, schedule, and retention arrive with M2/M3, defaults until then.
+- Editing in M1: Name (rename dialog), Source (§8.10), exclude text field, Connection (§8.9 for Local and REST; repo-ID check from M5, AC-M5-09-1).

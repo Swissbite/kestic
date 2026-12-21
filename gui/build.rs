@@ -52,9 +52,13 @@ const SMOKE_CPP_FILES: &[&str] = &[
     "src/smoke/smoke_m7_s385.cpp",
     "src/smoke/smoke_m7_s573.cpp",
     "src/smoke/smoke_m8_s574.cpp",
+    "src/smoke/smoke_m7_700.cpp",
+    "src/smoke/smoke_m7_701.cpp",
     "src/smoke/smoke_m8_s552.cpp",
     "src/smoke/smoke_m8_s547.cpp",
     "src/smoke/smoke_m7_change_password.cpp",
+    "src/smoke/smoke_layout_invariants.cpp",
+    "src/smoke/smoke_m8_layout_sweep.cpp",
 ];
 
 const SMOKE_HEADERS: &[&str] = &[
@@ -65,6 +69,7 @@ const SMOKE_HEADERS: &[&str] = &[
     "src/smoke/smoke_m5_util.h",
     "src/smoke/smoke_m6.h",
     "src/smoke/smoke_m6_a11y.h",
+    "src/smoke/smoke_layout_invariants.h",
 ];
 
 const QML_FILES: &[&str] = &[
@@ -138,6 +143,7 @@ const QML_FILES: &[&str] = &[
     "src/shared/DialogFooter.qml",
     "src/shared/FocusRing.qml",
     "src/shared/PageActionsBar.qml",
+    "src/shared/ActionScrollablePage.qml",
     "src/shared/KeyboardList.qml",
     "src/shared/RowChevron.qml",
     "src/shared/RowIcon.qml",

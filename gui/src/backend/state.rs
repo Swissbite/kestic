@@ -6,28 +6,33 @@
 
 use super::daemon_call::Lane;
 use super::qobject;
-use crate::backup::summary_texts::format_pause_line;
+use crate::backup::summary_texts::{format_pause_line, format_relative_time};
 use crate::daemon_client::initialize_and_sync;
 use crate::daemon_events::{attach_gui_thread, request_refresh, start_daemon_in_background};
-use crate::i18n::{daemon_unavailable_text, i18n};
+use crate::i18n::{daemon_unavailable_text, i18n, tr};
 use crate::overview::announcements::{Announcement, RunAnnouncer};
 use crate::overview::overall_text::{
-    back_up_all_hint, localized_blocking_message, overall_headline, overall_subtitle,
+    back_up_all_hint, localized_blocking_message, overall_headline, overall_headline_for,
+    overall_subtitle,
 };
 use crate::settings::restic_install_view::onboarding_restic_version_message;
 use crate::settings::restic_section_view::{PendingSwitch, restic_section_view};
-use crate::state_cache::{BlockedAction, DetailRequest, lookup_backup_summary, shared_state};
+use crate::state_cache::{
+    BlockedAction, DetailRequest, WindowRequest, lookup_backup_summary, shared_state,
+};
 use crate::status_texts::{
     format_overall_visual, localized_condition_override_message, localized_manual_block_message,
     localized_unmet_conditions,
 };
-use crate::time_texts::daemon_now;
+use crate::time_texts::{current_now, daemon_now};
+use crate::ui_texts::GuiText;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
 use kestic_core::manual_hint::DEFAULT_MANUAL_ONLY_HINT_DAYS;
 use kestic_core::model::ResticProvider;
 use kestic_core::sync::LockUnpoisoned;
 use kestic_i18n::codes::BlockedReason;
+use kestic_i18n::messages::overall_subtitle as overall_subtitle_message;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -43,6 +48,7 @@ pub struct KesticAppRust {
     pub(super) daemon_version: QString,
     pub(super) daemon_build_commit: QString,
     pub(super) daemon_reachable: bool,
+    pub(super) daemon_usable: bool,
     pub(super) state_loading: bool,
     pub(super) restic_valid: bool,
     pub(super) restic_version: QString,
@@ -160,6 +166,9 @@ pub struct KesticAppRust {
     pub(super) restore_snapshots_backup_id: QString,
     pub(super) restore_snapshots_error: QString,
     pub(super) restore_snapshots_error_kind: QString,
+    pub(super) restore_snapshots_error_icon: QString,
+    pub(super) restore_snapshots_stale_marker: QString,
+    pub(super) restore_snapshots_stale: bool,
 }
 
 impl qobject::KesticApp {
@@ -206,18 +215,25 @@ impl qobject::KesticApp {
 
     /// Takes over what the background threads noted: they wake the Qt thread for it.
     pub(crate) fn poll_events(mut self: Pin<&mut Self>) {
-        let (progress_dirty, blocked, show_win, show_about, quit_req, maint_preview, show_restore) = {
+        let (
+            progress_dirty,
+            blocked,
+            window_requests,
+            show_about,
+            quit_req,
+            maint_preview,
+            show_restore,
+        ) = {
             let mut guard = shared_state().lock_unpoisoned();
             let pd = guard.progress_dirty;
             guard.progress_dirty = false;
             let blocked = guard.pending_blocked.take();
-            let sw = guard.pending_show_window;
-            guard.pending_show_window = false;
+            let win_reqs = std::mem::take(&mut guard.pending_window_requests);
             let sa = std::mem::take(&mut guard.pending_show_about);
             let show_restore = std::mem::take(&mut guard.pending_show_restore);
             let qr = guard.pending_quit.take();
             let mp = guard.maintenance_preview.take();
-            (pd, blocked, sw, sa, qr, mp, show_restore)
+            (pd, blocked, win_reqs, sa, qr, mp, show_restore)
         };
 
         let fetched = std::mem::take(&mut shared_state().lock_unpoisoned().state_fetched);
@@ -232,8 +248,11 @@ impl qobject::KesticApp {
             self.as_mut().handle_pending_blocked(&backup_id, reason);
         }
 
-        if show_win {
-            self.as_mut().show_window_requested();
+        for req in window_requests {
+            match req {
+                WindowRequest::Show => self.as_mut().show_window_requested(),
+                WindowRequest::Toggle => self.as_mut().toggle_window_requested(),
+            }
         }
 
         if show_about {
@@ -330,39 +349,63 @@ impl qobject::KesticApp {
         self.report_manual_run_blocked(backup_id, &backup_name, unmet_text.as_deref(), reason);
     }
 
-    fn apply_unreachable_state(mut self: Pin<&mut Self>) {
-        let (starting, first_fetch) = {
-            let guard = shared_state().lock_unpoisoned();
-            (guard.daemon_starting, guard.first_fetch_pending)
-        };
+    fn set_unreachable_blocking_banner(
+        mut self: Pin<&mut Self>,
+        starting: bool,
+        first_fetch: bool,
+        last_state_at: Option<time::OffsetDateTime>,
+    ) {
         if first_fetch && !starting {
             // The daemon runs; its first state is still on its way.
             self.as_mut().set_blocking_kind(QString::from(""));
             self.as_mut().set_blocking_message(QString::from(""));
-            self.as_mut().set_overall_headline(QString::from(""));
-            self.as_mut().set_overall_icon(QString::from(""));
-            self.as_mut().set_overall_color_kind(QString::from("text"));
         } else if starting {
             let text = i18n("Starting the background service…").to_string();
             self.as_mut()
                 .set_blocking_kind(QString::from("daemon_starting"));
             self.as_mut().set_blocking_message(QString::from(&text));
+        } else {
+            self.as_mut()
+                .set_blocking_kind(QString::from("daemon_unreachable"));
+            let msg = format_blocking_message(
+                &i18n("The background service is not running. Scheduled backups will not run.")
+                    .to_string(),
+                true,
+                last_state_at,
+                current_now(),
+            );
+            self.as_mut().set_blocking_message(QString::from(&msg));
+        }
+    }
+
+    fn apply_unreachable_state(mut self: Pin<&mut Self>) {
+        let (starting, first_fetch, last_state_at) = {
+            let guard = shared_state().lock_unpoisoned();
+            (
+                guard.daemon_starting,
+                guard.first_fetch_pending,
+                guard.last_state_at,
+            )
+        };
+        self.as_mut()
+            .set_unreachable_blocking_banner(starting, first_fetch, last_state_at);
+        if first_fetch && !starting {
+            self.as_mut().set_overall_headline(QString::from(""));
+            self.as_mut().set_overall_icon(QString::from(""));
+            self.as_mut().set_overall_color_kind(QString::from("text"));
+        } else if starting {
+            let text = i18n("Starting the background service…").to_string();
             self.as_mut().set_overall_headline(QString::from(&text));
             self.as_mut().set_overall_icon(QString::from("state-sync"));
             self.as_mut().set_overall_color_kind(QString::from("text"));
         } else {
-            self.as_mut()
-                .set_blocking_kind(QString::from("daemon_unreachable"));
-            self.as_mut().set_blocking_message(QString::from(
-                &i18n("The background service is not running. Scheduled backups will not run.")
-                    .to_string(),
-            ));
             self.as_mut()
                 .set_overall_headline(QString::from(&daemon_unavailable_text()));
             self.as_mut().set_overall_icon(QString::from("state-error"));
             self.as_mut()
                 .set_overall_color_kind(QString::from("negative"));
         }
+        self.as_mut().sync_blocking_flags();
         self.as_mut().set_has_config_file(false);
         self.as_mut().set_daemon_version(QString::from(""));
         self.as_mut().set_daemon_build_commit(QString::from(""));
@@ -430,19 +473,22 @@ impl qobject::KesticApp {
     }
 
     pub(super) fn apply_cached_state(mut self: Pin<&mut Self>) {
-        let (reachable, state_opt, loading) = {
+        let (reachable, state_opt, last_state_at, loading, starting, first_fetch) = {
             let guard = shared_state().lock_unpoisoned();
             (
                 guard.daemon_reachable,
                 guard.state.clone(),
+                guard.last_state_at,
                 !guard.daemon_reachable && (guard.daemon_starting || guard.first_fetch_pending),
+                guard.daemon_starting,
+                guard.first_fetch_pending,
             )
         };
 
         self.as_mut().set_daemon_reachable(reachable);
         self.as_mut().set_state_loading(loading);
 
-        let Some(state) = state_opt.filter(|_| reachable) else {
+        let Some(state) = state_opt.filter(|_| should_retain_cached_state(reachable, true)) else {
             self.as_mut().apply_unreachable_state();
             return;
         };
@@ -498,22 +544,31 @@ impl qobject::KesticApp {
             .set_onboarding_restic_message(QString::from(&onboarding_restic_msg));
         self.as_mut().update_restic_offer();
 
-        // Blocking order: Daemon -> SecretStore -> restic (Daemon checked above)
-        if let Some(b) = &state.blocking {
+        // Blocking order: Daemon -> SecretStore -> restic
+        if !reachable {
+            self.as_mut()
+                .set_unreachable_blocking_banner(starting, first_fetch, last_state_at);
+        } else if let Some(b) = &state.blocking {
             self.as_mut()
                 .set_blocking_kind(QString::from(b.kind.as_str()));
-            self.as_mut()
-                .set_blocking_message(QString::from(&localized_blocking_message(&state)));
+            let msg = format_blocking_message(
+                &localized_blocking_message(&state),
+                false,
+                last_state_at,
+                current_now(),
+            );
+            self.as_mut().set_blocking_message(QString::from(&msg));
         } else {
             self.as_mut().set_blocking_kind(QString::from(""));
             self.as_mut().set_blocking_message(QString::from(""));
         }
+        self.as_mut().sync_blocking_flags();
 
-        let (o_icon, o_color) = format_overall_visual(state.overall.kind);
+        let (o_headline, o_subtitle, o_icon, o_color) = overall_display_state(&state, reachable);
         self.as_mut()
-            .set_overall_headline(QString::from(&overall_headline(&state)));
+            .set_overall_headline(QString::from(&o_headline));
         self.as_mut()
-            .set_overall_subtitle(QString::from(&overall_subtitle(&state)));
+            .set_overall_subtitle(QString::from(&o_subtitle));
         self.as_mut().set_overall_icon(QString::from(o_icon));
         self.as_mut().set_overall_color_kind(QString::from(o_color));
         self.as_mut()
@@ -676,6 +731,26 @@ impl qobject::KesticApp {
             |_, _| request_refresh(),
         );
     }
+
+    fn sync_blocking_flags(mut self: Pin<&mut Self>) {
+        let blocking = self.blocking_kind().to_string();
+        let usable = is_daemon_usable(*self.daemon_reachable(), &blocking);
+        self.as_mut().set_daemon_usable(usable);
+    }
+
+    pub(super) fn tab_name_for_index(&self, idx: i32) -> QString {
+        QString::from(match idx {
+            1 => "backups",
+            2 => "destinations",
+            3 => "history",
+            4 => "restore",
+            _ => "overview",
+        })
+    }
+
+    pub(super) fn is_list_detail_tab(&self, tab: i32) -> bool {
+        matches!(tab, 1..=4)
+    }
 }
 
 /// Whether a backup runs according to `state`, and its name, for the quit dialog.
@@ -691,3 +766,87 @@ fn running_backup(state: Option<&kestic_daemon::dbus_api::DaemonStateDto>) -> (b
 fn hint_days_for_qml(days: u32) -> i32 {
     i32::try_from(days).unwrap_or(i32::MAX)
 }
+
+/// Whether the daemon can accept mutating actions (reachable and neither unreachable nor starting).
+fn is_daemon_usable(daemon_reachable: bool, blocking_kind: &str) -> bool {
+    daemon_reachable && blocking_kind != "daemon_unreachable" && blocking_kind != "daemon_starting"
+}
+
+/// Appends the localized «As of: %1» stale marker to `base` only when displaying stale cached
+/// state (`stale == true`) and `last_state_at` is known.
+fn format_blocking_message(
+    base: &str,
+    stale: bool,
+    last_state_at: Option<time::OffsetDateTime>,
+    now: time::OffsetDateTime,
+) -> String {
+    if !stale {
+        return base.to_string();
+    }
+    match last_state_at {
+        Some(ts) => {
+            let marker = GuiText::AsOf.with_args(&[&format_relative_time(ts, now)]);
+            GuiText::TwoParts.with_args(&[base, &marker])
+        }
+        None => base.to_string(),
+    }
+}
+
+/// Computes overall headline, subtitle, icon, and colour for the Overview status header.
+/// When `!reachable`, frozen live running visuals (`state-sync`, active run progress) are cleared
+/// while static cached status (e.g. ok, error, warning, overdue) remains intact.
+fn overall_display_state(
+    state: &kestic_daemon::dbus_api::DaemonStateDto,
+    reachable: bool,
+) -> (String, String, &'static str, &'static str) {
+    use kestic_daemon::dbus_api::OverallStatusKind;
+
+    if reachable
+        || (state.overall.kind != OverallStatusKind::Running
+            && state.overall.active_run_progress.is_none())
+    {
+        let (icon, color) = format_overall_visual(state.overall.kind);
+        return (
+            overall_headline(state),
+            overall_subtitle(state),
+            icon,
+            color,
+        );
+    }
+
+    let mut counts = state.overall.counts(state.backups.len());
+    if counts.kind == OverallStatusKind::Running {
+        counts.kind = if counts.failed > 0 {
+            OverallStatusKind::Error
+        } else if counts.overdue > 0 {
+            OverallStatusKind::Overdue
+        } else if counts.warning > 0 {
+            OverallStatusKind::Warning
+        } else if counts.waiting > 0 {
+            OverallStatusKind::Pending
+        } else if counts.paused {
+            OverallStatusKind::Paused
+        } else if !state.backups.is_empty()
+            && state
+                .backups
+                .iter()
+                .all(|b| b.last_success_at_unix.is_some())
+        {
+            OverallStatusKind::Ok
+        } else {
+            OverallStatusKind::NeverRun
+        };
+    }
+    let (icon, color) = format_overall_visual(counts.kind);
+    let headline = overall_headline_for(state, &counts, None);
+    let subtitle = overall_subtitle_message(&counts, None).map_or_default(|m| tr(&m));
+    (headline, subtitle, icon, color)
+}
+
+/// Whether cached state should remain readable when applying daemon state.
+fn should_retain_cached_state(reachable: bool, has_cached_state: bool) -> bool {
+    reachable || has_cached_state
+}
+
+#[cfg(test)]
+mod tests;

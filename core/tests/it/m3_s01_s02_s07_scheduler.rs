@@ -529,7 +529,7 @@ fn ac_m3_02_4_ok_and_warning_clear_overdue_error_keeps_it() {
                 RunStatus::Error => run.finish_error(&clock, Some(1), None).expect("err"),
                 RunStatus::Cancelled => run.finish_cancelled(&clock, Some(1)).expect("cancel"),
                 RunStatus::Interrupted => {
-                    run.finish_interrupted(&clock, Some(1), None).expect("int")
+                    run.finish_interrupted(&clock, Some(1), None).expect("int");
                 }
                 RunStatus::Pending | RunStatus::Running => {}
             }
@@ -648,6 +648,7 @@ fn ac_m3_05_4_open_forget_waits_for_the_maintenance_slot() {
                 global_pause: None,
                 destination_busy: false,
                 destination_reachable: true,
+                has_permanent_error: false,
             },
             &SystemEnvironment::desktop_connected(),
             now,
@@ -766,6 +767,7 @@ fn ac_m3_07_1_to_07_4_pause_per_backup_global_and_until_tomorrow() {
             global_pause: Some(&global_pause),
             destination_busy: false,
             destination_reachable: true,
+            has_permanent_error: false,
         },
         &SystemEnvironment::desktop_connected(),
         mon_1200,
@@ -1116,6 +1118,7 @@ fn failed_maintenance_respects_backoff_and_does_not_restart_every_tick() {
             global_pause: None,
             destination_busy: false,
             destination_reachable: true,
+            has_permanent_error: false,
         },
         &SystemEnvironment::desktop_connected(),
         sun_1201,
@@ -1132,6 +1135,7 @@ fn failed_maintenance_respects_backoff_and_does_not_restart_every_tick() {
             global_pause: None,
             destination_busy: false,
             destination_reachable: true,
+            has_permanent_error: false,
         },
         &SystemEnvironment::desktop_connected(),
         sun_1205,
@@ -1157,6 +1161,7 @@ fn failed_maintenance_respects_backoff_and_does_not_restart_every_tick() {
             global_pause: None,
             destination_busy: false,
             destination_reachable: true,
+            has_permanent_error: false,
         },
         &SystemEnvironment::desktop_connected(),
         sun_1205,
@@ -1172,6 +1177,7 @@ fn failed_maintenance_respects_backoff_and_does_not_restart_every_tick() {
             global_pause: None,
             destination_busy: false,
             destination_reachable: true,
+            has_permanent_error: false,
         },
         &SystemEnvironment::desktop_connected(),
         mon_1200,

@@ -10,12 +10,11 @@ import net.daester.kestic 1.0
 // The recovery kit of a destination: its key ID and creation day, never the passphrase (Kestic
 // does not keep it). Creating or renewing a kit runs in steps on this page: explanation, the kit
 // with the required confirmation, the result.
-Kirigami.ScrollablePage {
+ActionScrollablePage {
     id: page
     objectName: "recoveryKitPage"
     title: Texts.label("recovery_kit")
 
-    required property var rootWindow
     required property var appBackend
     required property string destinationId
 
@@ -142,14 +141,6 @@ Kirigami.ScrollablePage {
         appBackend.clearBlockedKitAction();
     }
 
-    globalToolBarStyle: Kirigami.ApplicationHeaderStyle.None
-
-    header: PageActionsBar {
-        id: recoveryKitActionsHeader
-        ownerPage: page
-        narrow: page.rootWindow.narrowMode
-    }
-
     actions: [
         Kirigami.Action {
             id: nextAction
@@ -165,7 +156,7 @@ Kirigami.ScrollablePage {
             visible: page.stage === "sheet"
             icon.name: "dialog-ok-apply-symbolic"
             text: i18n("Activate Kit")
-            enabled: kitSheet.stored && kitSheet.kitText !== "" && !page.submitting
+            enabled: kitSheet.stored && kitSheet.kitText !== "" && !page.submitting && appBackend.daemon_usable
             onTriggered: page.activate()
         },
         Kirigami.Action {
@@ -211,8 +202,7 @@ Kirigami.ScrollablePage {
     }
 
     function toolbarButtonFor(act) {
-        var bar = rootWindow.narrowMode ? recoveryKitActionsFooter : recoveryKitActionsHeader;
-        return actionButton(bar, act);
+        return actionButton(page.activeActionsBar, act);
     }
 
     // The control that takes the focus when the stage changes, so the keyboard stays in the flow.
@@ -271,6 +261,7 @@ Kirigami.ScrollablePage {
                 objectName: "kitRenewConfirmAction"
                 icon.name: "view-refresh-symbolic"
                 text: i18n("Renew Kit")
+                enabled: appBackend.daemon_usable
                 onTriggered: {
                     renewDialog.close();
                     if (page.stage === "status") page.startFlow();
@@ -295,7 +286,7 @@ Kirigami.ScrollablePage {
                 objectName: "kitRemoveKeyConfirmAction"
                 icon.name: "edit-delete-symbolic"
                 text: i18n("Invalidate Earlier Kit")
-                enabled: !page.removingKey
+                enabled: !page.removingKey && appBackend.daemon_usable
                 onTriggered: page.removePendingKey()
             }
         ]
@@ -344,7 +335,7 @@ Kirigami.ScrollablePage {
                     objectName: "kitRemoveKeyAction"
                     icon.name: "edit-delete-symbolic"
                     text: i18n("Invalidate Earlier Kit Now…")
-                    enabled: !page.removingKey
+                    enabled: !page.removingKey && appBackend.daemon_usable
                     onTriggered: removeKeyDialog.open()
                 }
             ]
@@ -390,7 +381,7 @@ Kirigami.ScrollablePage {
                     icon.name: "view-refresh-symbolic"
                     Accessible.name: text
                     // One key due for removal at a time: the old kit goes first.
-                    enabled: !page.keyPending
+                    enabled: !page.keyPending && appBackend.daemon_usable
                     Accessible.description: renewHint.text
                     onClicked: renewDialog.open()
                 }
@@ -418,6 +409,7 @@ Kirigami.ScrollablePage {
                 objectName: "kitCreateAction"
                 icon.name: "list-add-symbolic"
                 text: Texts.label("create_kit_ellipsis")
+                enabled: appBackend.daemon_usable
                 onTriggered: page.startFlow()
             }
         }
@@ -513,12 +505,5 @@ Kirigami.ScrollablePage {
             opacity: 0.75
             text: page.outcomeDetail
         }
-    }
-
-    footer: PageActionsBar {
-        id: recoveryKitActionsFooter
-        ownerPage: page
-        narrow: page.rootWindow.narrowMode
-        atBottom: true
     }
 }

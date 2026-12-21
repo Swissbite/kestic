@@ -21,7 +21,7 @@ use kestic_i18n::codes::ErrorKind;
 use std::pin::Pin;
 
 /// What fetching a page of a query found.
-pub(crate) enum Fetched<T> {
+pub(super) enum Fetched<T> {
     /// The query still runs.
     Running,
     Page(T),
@@ -32,7 +32,7 @@ pub(crate) enum Fetched<T> {
 
 /// Why a query, or the fetch of one of its pages, failed.
 #[derive(Debug, PartialEq)]
-pub(crate) struct QueryFailure {
+pub(super) struct QueryFailure {
     /// The text to show.
     pub(super) text: String,
     /// The error code of a query that failed in the daemon.

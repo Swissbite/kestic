@@ -229,8 +229,7 @@ fn is_running_as_root() -> bool {
     Command::new("id")
         .arg("-u")
         .output()
-        .ok()
-        .is_some_and(|o| String::from_utf8_lossy(&o.stdout).trim() == "0")
+        .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).trim() == "0")
 }
 
 /// AC-M2-02-5, AC-M2-02-6 & AC-M3-14-8: `UpdateBackup` validates in `core` before writing
@@ -485,7 +484,9 @@ fn verify_stopped_rest_server_preflight(
         "[{label}] expected error on stopped server: {fail_status:?}"
     );
     assert_eq!(
-        fail_status.error_kind.map(|k| k.as_str()),
+        fail_status
+            .error_kind
+            .map(kestic_i18n::codes::ErrorKind::as_str),
         Some("destination_unreachable"),
         "[{label}] unexpected error: {fail_status:?}"
     );
@@ -947,7 +948,9 @@ fn verify_unreadable_files_are_listed_and_excludable(run: &Exit3Run<'_>) {
         detail2.unreadable_files
     );
     assert_eq!(
-        detail2.error_action.map(|c| c.as_str()),
+        detail2
+            .error_action
+            .map(kestic_core::restic::RecoveryAction::as_str),
         Some("add_to_excludes"),
         "[{label}]"
     );
@@ -1460,11 +1463,13 @@ fn verify_drive_available_and_unmounted_block(ctx: &DriveTestCtx<'_>) {
     assert_eq!(
         avail_unmounted.backups[0]
             .blocked_reason
-            .map(|c| c.as_str()),
+            .map(kestic_i18n::codes::BlockedReason::as_str),
         Some(BlockedReason::SourceUnavailable.as_str())
     );
     assert_eq!(
-        avail_unmounted.backups[0].source_status.map(|c| c.as_str()),
+        avail_unmounted.backups[0]
+            .source_status
+            .map(kestic_i18n::codes::SourceStatus::as_str),
         Some("drive_not_mounted"),
         "{:?}",
         avail_unmounted.backups[0]
@@ -1517,7 +1522,9 @@ fn verify_drive_mismatch_empty_and_race_recovery(ctx: &DriveTestCtx<'_>) {
         .expect("CheckAvailability mismatch");
     assert!(!avail_mismatch.backups[0].available);
     assert_eq!(
-        avail_mismatch.backups[0].blocked_reason.map(|c| c.as_str()),
+        avail_mismatch.backups[0]
+            .blocked_reason
+            .map(kestic_i18n::codes::BlockedReason::as_str),
         Some(BlockedReason::SourceUnavailable.as_str())
     );
     let err_mismatch = ctx
@@ -1543,7 +1550,9 @@ fn verify_drive_mismatch_empty_and_race_recovery(ctx: &DriveTestCtx<'_>) {
         .expect("CheckAvailability empty");
     assert!(!avail_empty.backups[0].available);
     assert_eq!(
-        avail_empty.backups[0].blocked_reason.map(|c| c.as_str()),
+        avail_empty.backups[0]
+            .blocked_reason
+            .map(kestic_i18n::codes::BlockedReason::as_str),
         Some(BlockedReason::SourceUnavailable.as_str())
     );
     let err_empty = ctx

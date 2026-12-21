@@ -40,6 +40,7 @@ jobs:
       - id: scope
         env:
           EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
         run: .github/scripts/codeql-scope.sh outputs "$EVENT_NAME" >> "$GITHUB_OUTPUT"
 
   analyze-actions:

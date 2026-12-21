@@ -9,8 +9,11 @@ pub mod m4_restore;
 pub mod po_translator;
 pub mod release;
 pub mod revision;
+pub mod rigs;
+pub mod sftp;
 pub mod smoke_rig;
 
+pub use kestic_test_support::restic_rig::TempResticEnv;
 pub use smoke_rig::{ResticRig, execute_backup, latest_restic, restic_cache_dir};
 
 pub use kestic_test_support::bus::PrivateDbusGuard;
@@ -956,6 +959,7 @@ pub enum CapturedKesticSignal {
         reason: String,
     },
     ShowWindowRequested,
+    ToggleWindowRequested,
     ShowAboutRequested,
     ShowRestoreRequested,
     ShowRunRequested {
@@ -1059,6 +1063,9 @@ impl KesticSignalCollector {
                             )
                         }
                         "ShowWindowRequested" => Some(CapturedKesticSignal::ShowWindowRequested),
+                        "ToggleWindowRequested" => {
+                            Some(CapturedKesticSignal::ToggleWindowRequested)
+                        }
                         "ShowAboutRequested" => Some(CapturedKesticSignal::ShowAboutRequested),
                         "ShowRestoreRequested" => Some(CapturedKesticSignal::ShowRestoreRequested),
                         "ShowRunRequested" => {

@@ -311,7 +311,7 @@ pub fn execute_ls(
     preflight_check_destination(access.destination, DEFAULT_CONNECT_TIMEOUT)?;
     let mut collector = LsCollector::new(dir, limit_bytes);
     let res = run_streaming(access, ls_args(snapshot_id, dir), cancel, &mut |line| {
-        collector.push_line(line)
+        collector.push_line(line);
     })?;
     check_command_succeeded(&res)?;
     Ok(collector.finish())

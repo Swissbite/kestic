@@ -200,7 +200,7 @@ pub fn execute_diff(
     preflight_check_destination(access.destination, DEFAULT_CONNECT_TIMEOUT)?;
     let mut collector = DiffCollector::new(limit_bytes);
     let res = run_streaming(access, diff_args(from, to), cancel, &mut |line| {
-        collector.push_line(line)
+        collector.push_line(line);
     })?;
     check_command_succeeded(&res)?;
     Ok(collector.finish())

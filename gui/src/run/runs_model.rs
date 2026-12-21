@@ -34,6 +34,7 @@ pub struct RunsModelRust {
     rows: Vec<RunRow>,
     filter_backup_id: String,
     issues_only: bool,
+    maintenance_only: bool,
     query: String,
 }
 
@@ -43,6 +44,13 @@ impl RunsModelRust {
         let Some(state) = &guard.state else {
             return Vec::new();
         };
+        self.compute_rows_from_state(state)
+    }
+
+    fn compute_rows_from_state(
+        &self,
+        state: &kestic_daemon::dbus_api::DaemonStateDto,
+    ) -> Vec<RunRow> {
         let now = daemon_now(state);
 
         let query_lower = self.query.trim().to_lowercase();
@@ -60,6 +68,9 @@ impl RunsModelRust {
                     RunStatus::Error | RunStatus::Warning | RunStatus::Interrupted
                 )
             {
+                continue;
+            }
+            if self.maintenance_only && !matches!(run.kind(), RunKind::Maintenance) {
                 continue;
             }
 
@@ -187,12 +198,14 @@ impl qobject::RunsModel {
         mut self: Pin<&mut Self>,
         backup_id: &QString,
         issues_only: bool,
+        maintenance_only: bool,
         query: &QString,
     ) {
         {
             let mut rust = self.as_mut().rust_mut();
             rust.filter_backup_id = backup_id.to_string();
             rust.issues_only = issues_only;
+            rust.maintenance_only = maintenance_only;
             rust.query = query.to_string();
         }
         self.sync();
@@ -325,6 +338,166 @@ mod tests {
         assert_eq!(
             run_summary_text(&run),
             "The snapshot no longer exists at the destination"
+        );
+    }
+
+    #[test]
+    fn ac_m7_700_1_maintenance_filter_and_intersections() {
+        let dest = Destination::new(
+            "NAS",
+            DestinationKind::Local {
+                path: "/srv/nas".into(),
+            },
+        )
+        .expect("dest");
+        let backup =
+            Backup::new("Docs", Source::folder("/home/u/docs"), dest.id.clone()).expect("backup");
+        let clock = FakeClock::new(datetime!(2026-12-01 10:00:00 UTC));
+
+        let mut backup_ok = Run::new_backup(&clock, &backup).expect("backup ok");
+        backup_ok.finish_ok(&clock, Some(0)).expect("ok");
+
+        let mut backup_err = Run::new_backup(&clock, &backup).expect("backup err");
+        backup_err
+            .finish_error(&clock, Some(1), Some(ErrorKind::WrongPassword))
+            .expect("err");
+
+        let mut restore_ok =
+            Run::new_restore(&clock, dest.id.clone(), Some(backup.id.clone())).expect("restore");
+        restore_ok.finish_ok(&clock, Some(0)).expect("ok");
+
+        let mut maint_ok = Run::new_maintenance(&clock, dest.id.clone()).expect("maint ok");
+        maint_ok.finish_ok(&clock, Some(0)).expect("ok");
+
+        let mut maint_err = Run::new_maintenance(&clock, dest.id).expect("maint err");
+        maint_err
+            .finish_error(&clock, Some(1), Some(ErrorKind::WrongPassword))
+            .expect("err");
+
+        let state: kestic_daemon::dbus_api::DaemonStateDto =
+            serde_json::from_value(serde_json::json!({
+                "daemon_version": "0.0.0",
+                "daemon_build_commit": "",
+                "has_config_file": true,
+                "config_load_error": null,
+                "config": kestic_core::config::AppConfig::default(),
+                "restic_status": {
+                    "valid": true,
+                    "binary_path": "/usr/bin/restic",
+                    "version": "0.18.0",
+                    "error_kind": null,
+                    "found_version": null,
+                    "detail": null,
+                    "path_problem": null,
+                    "source": "automatic",
+                    "system": null,
+                    "app_managed": null,
+                    "offer_switch_to_system": false,
+                    "install_id": null
+                },
+                "secret_store_status": {
+                    "available": true,
+                    "locked": false,
+                    "detail": null
+                },
+                "blocking": null,
+                "overall": {
+                    "kind": "ok",
+                    "tray_status": "Passive",
+                    "overlay_icon": "",
+                    "failed_count": 0,
+                    "warning_count": 0,
+                    "overdue_count": 0,
+                    "running_count": 0,
+                    "waiting_count": 0,
+                    "paused": false,
+                    "now_unix": 1796119200,
+                    "paused_since_unix": null,
+                    "paused_until_unix": null,
+                    "next_scheduled_backup_name": null,
+                    "next_scheduled_at_unix": null,
+                    "active_run_progress": null,
+                    "backups_have_attention": false,
+                    "destinations_have_attention": false
+                },
+                "backups": [],
+                "destinations": [],
+                "recent_runs": [backup_ok, backup_err, restore_ok, maint_ok, maint_err],
+                "active_mounts": []
+            }))
+            .expect("state");
+
+        // (a) Only maintenance runs are shown when maintenance_only is true.
+        let maint_only = super::RunsModelRust {
+            maintenance_only: true,
+            ..Default::default()
+        };
+        let maint_ids: Vec<String> = maint_only
+            .compute_rows_from_state(&state)
+            .into_iter()
+            .map(|r| r.run_id)
+            .collect();
+        assert_eq!(
+            maint_ids,
+            vec![
+                maint_ok.id().as_str().to_string(),
+                maint_err.id().as_str().to_string()
+            ],
+            "AC-M7-700-1(a): only maintenance runs shown"
+        );
+
+        // (b1) Combining maintenance_only with issues_only intersects them.
+        let maint_issues = super::RunsModelRust {
+            maintenance_only: true,
+            issues_only: true,
+            ..Default::default()
+        };
+        let maint_issue_ids: Vec<String> = maint_issues
+            .compute_rows_from_state(&state)
+            .into_iter()
+            .map(|r| r.run_id)
+            .collect();
+        assert_eq!(
+            maint_issue_ids,
+            vec![maint_err.id().as_str().to_string()],
+            "AC-M7-700-1(b): maintenance + issues intersects"
+        );
+
+        // (b2) Combining maintenance_only with search query intersects them.
+        let maint_query = super::RunsModelRust {
+            maintenance_only: true,
+            query: "password".to_string(),
+            ..Default::default()
+        };
+        let maint_query_ids: Vec<String> = maint_query
+            .compute_rows_from_state(&state)
+            .into_iter()
+            .map(|r| r.run_id)
+            .collect();
+        assert_eq!(
+            maint_query_ids,
+            vec![maint_err.id().as_str().to_string()],
+            "AC-M7-700-1(b): maintenance + search query intersects"
+        );
+
+        // (b3) Combining maintenance_only with a specific backup_id yields empty intersection.
+        let maint_backup = super::RunsModelRust {
+            maintenance_only: true,
+            filter_backup_id: backup.id.as_str().to_string(),
+            ..Default::default()
+        };
+        assert!(
+            maint_backup.compute_rows_from_state(&state).is_empty(),
+            "AC-M7-700-1(b): maintenance + backup filter yields empty intersection"
+        );
+
+        // (c) Clearing maintenance_only on the same model shows all runs again.
+        let mut cleared = maint_only;
+        cleared.maintenance_only = false;
+        assert_eq!(
+            cleared.compute_rows_from_state(&state).len(),
+            5,
+            "AC-M7-700-1(c): clearing filters shows all runs"
         );
     }
 }

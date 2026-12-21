@@ -12,18 +12,16 @@ namespace kestic::smoke {
 namespace {
 
 using namespace m3;
-using m5::scene_y;
+using kestic::smoke::scene_y;
 using m5::set_text;
 
 // The settings window, opened and scrolled to its restic section.
 QQuickWindow* open_restic_settings(QQuickWindow* w) {
-    QMetaObject::invokeMethod(w, "openSettingsWindow");
-    auto* sw = w->findChild<QQuickWindow*>(QStringLiteral("settingsWindow"));
-    if (!sw || !wait_until([&] { return sw->isVisible(); }, 3000)) {
+    QQuickWindow* sw = open_settings(w, "changeResticSourceButton");
+    if (!sw) {
         return nullptr;
     }
     wait_until([&] {
-        finish_incubation(sw);
         QQuickItem* btn = lookup(sw, "changeResticSourceButton");
         if (!btn || btn->height() <= 0.0) {
             return false;

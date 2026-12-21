@@ -8,16 +8,14 @@
 
 use crate::common;
 
-use common::m3::{M3Rig, StdFakes, backup_summary, latest_variant, wait_for_state};
+use common::m3::{StdFakes, backup_summary, wait_for_state};
 use common::run_isolated_test;
 use kestic_core::model::{RunConditions, RunStatus};
 use kestic_core::mount::{FakeMountInspector, FakeMountState};
-use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
 use std::collections::HashMap;
 use std::fs;
 use std::sync::Arc;
 use std::time::Duration;
-use time::macros::datetime;
 
 #[test]
 fn ac_m6_59_2_and_3_restore_dialog_mount_warning() {
@@ -32,17 +30,10 @@ fn ac_m6_59_2_and_3_restore_dialog_mount_warning() {
                 empty_dirs: HashMap::new(),
             }));
             let mounts_for_rig = Arc::clone(&mounts);
-            let rig = M3Rig::start_on(
-                root,
-                &latest_variant(),
-                "",
-                KESTIC_BUS_NAME,
-                datetime!(2026-12-01 10:00:00 UTC),
-                move |o| {
-                    o.enable_scheduler = false;
-                    o.mount_inspector = Some(mounts_for_rig);
-                },
-            );
+            let rig = common::rigs::start_gui_rig_with(root, move |o| {
+                o.enable_scheduler = false;
+                o.mount_inspector = Some(mounts_for_rig);
+            });
             let dest = rig.add_destination("NAS", |_| {});
             let home = rig.add_backup_to(&dest, "Home", |b| {
                 b.run_conditions = RunConditions {

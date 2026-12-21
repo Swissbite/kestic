@@ -12,10 +12,9 @@ use kestic_core::destination::probe_repository;
 use kestic_core::model::{Destination, DestinationKind};
 use kestic_core::provider::{ResolvedRestic, check_binary_version};
 use kestic_core::restic::gate::ResticBinaryGate;
-use kestic_core::restic::{ResticCommandSpec, ResticRuntime, run_restic};
+use kestic_core::restic::{ResticCommandSpec, run_restic};
 use kestic_core::secrets::{InMemorySecretStore, SecretKind, SecretStore, SecretValue};
 use kestic_test_support::process::run_in_isolated_process;
-use kestic_test_support::runtime_dir::private_runtime_dir;
 use kestic_test_support::tools::write_executable;
 use kestic_test_support::wait::try_poll_every;
 use std::path::{Path, PathBuf};
@@ -80,17 +79,8 @@ fn probe(restic: &Path, dir: &Path) {
         version: semver::Version::new(0, 19, 1),
     };
     let store = InMemorySecretStore::default();
-    let clock = FakeClock::new(datetime!(2026-12-01 12:00:00 UTC));
-    let helper = dir.join("kestic");
-    let runtime = ResticRuntime {
-        resolved: &resolved,
-        kestic_binary: &helper,
-        secret_store: &store,
-        clock: &clock,
-        cache_dir: None,
-        runtime_dir: Some(private_runtime_dir()),
-        ssh_config: None,
-    };
+    let env = crate::common::TempResticEnv::new(dir, datetime!(2026-12-01 12:00:00 UTC));
+    let runtime = env.runtime(&resolved, &store);
     // Only whether and when restic starts counts; the stand-in is no repository.
     drop(probe_repository(
         &dest,

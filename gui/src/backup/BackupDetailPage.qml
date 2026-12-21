@@ -7,12 +7,11 @@ import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import net.daester.kestic 1.0
 
-Kirigami.ScrollablePage {
+ActionScrollablePage {
     id: page
     objectName: "backupDetailPage"
     title: currentData ? currentData.name : i18n("Backup")
 
-    required property var rootWindow
     required property var appBackend
     required property string backupId
 
@@ -33,7 +32,7 @@ Kirigami.ScrollablePage {
 
     function pauseMenuAnchor(source) {
         if (source && typeof source.mapToItem === "function" && source.visible) return source;
-        var bar = rootWindow.narrowMode ? detailActionsFooter : detailActionsHeader;
+        var bar = page.activeActionsBar;
         return rootWindow.findActionButton(bar, backupDetailPauseAction) || bar;
     }
 
@@ -94,22 +93,6 @@ Kirigami.ScrollablePage {
     }
     Component.onDestruction: rootWindow.forgetPendingCall(detectRequest)
 
-    // The page shows its actions in its own bars (PageActionsBar.qml), not in Kirigami's.
-    globalToolBarStyle: Kirigami.ApplicationHeaderStyle.None
-
-    header: PageActionsBar {
-        id: detailActionsHeader
-        ownerPage: page
-        narrow: page.rootWindow.narrowMode
-    }
-
-    footer: PageActionsBar {
-        id: detailActionsFooter
-        ownerPage: page
-        narrow: page.rootWindow.narrowMode
-        atBottom: true
-    }
-
     actions: [
         Kirigami.Action {
             id: detailBackupNowAction
@@ -124,7 +107,7 @@ Kirigami.ScrollablePage {
                 : (currentData && currentData.hasError && currentData.errorAction === "update_stored_password"
                     ? appBackend.recoveryActionLabel("update_stored_password")
                     : Texts.label("back_up_now"))
-            enabled: currentData !== null && (currentData.isRunning
+            enabled: currentData !== null && ((currentData.isRunning && appBackend.daemon_usable)
                 || (currentData.hasError && currentData.errorAction === "update_stored_password" && appBackend.blocking_kind === "")
                 || (currentData.available && appBackend.blocking_kind === ""))
             // Ctrl+Shift+B starts this backup; it never cancels a run or opens the password dialog.
@@ -153,7 +136,7 @@ Kirigami.ScrollablePage {
             icon.name: currentData && currentData.isPaused ? "media-playback-start-symbolic" : "state-pause-symbolic"
             // The button opens a menu of durations, so it carries ▾.
             text: currentData && currentData.isPaused ? Texts.label("resume") : i18n("Pause") + "\u00a0▾"
-            enabled: currentData !== null && appBackend.blocking_kind !== "daemon_unreachable"
+            enabled: currentData !== null && appBackend.daemon_usable
             tooltip: currentData && currentData.isPaused ? currentData.pausedLine : i18n("Temporarily pause this backup’s schedule")
             onTriggered: function(source) {
                 if (currentData && currentData.isPaused) {
@@ -178,7 +161,7 @@ Kirigami.ScrollablePage {
             icon.name: "document-preview-symbolic"
             text: Texts.label("preview_what_would_be_backed_up")
             displayHint: Kirigami.DisplayHint.AlwaysHide
-            enabled: currentData !== null && appBackend.blocking_kind !== "daemon_unreachable"
+            enabled: currentData !== null && appBackend.daemon_usable
             onTriggered: if (currentData) rootWindow.openBackupDryRunPreviewPage(backupId, "")
         },
         Kirigami.Action {
@@ -186,7 +169,7 @@ Kirigami.ScrollablePage {
             icon.name: "edit-rename-symbolic"
             text: Texts.label("rename_ellipsis")
             displayHint: Kirigami.DisplayHint.AlwaysHide
-            enabled: currentData !== null && appBackend.blocking_kind !== "daemon_unreachable"
+            enabled: currentData !== null && appBackend.daemon_usable
             onTriggered: if (currentData) rootWindow.openRenameBackupDialog(backupId, currentData.name)
         },
         Kirigami.Action {
@@ -205,7 +188,7 @@ Kirigami.ScrollablePage {
             icon.name: "list-remove-symbolic"
             text: Texts.label("remove_from_kestic_ellipsis")
             displayHint: Kirigami.DisplayHint.AlwaysHide
-            enabled: currentData !== null && appBackend.blocking_kind !== "daemon_unreachable"
+            enabled: currentData !== null && appBackend.daemon_usable
             onTriggered: if (currentData) rootWindow.openRemoveBackupDialog(backupId, currentData.name)
         }
     ]
@@ -270,7 +253,9 @@ Kirigami.ScrollablePage {
             plainText: currentData ? currentData.errorSummary : ""
             actions: [
                 Kirigami.Action {
+                    objectName: "backupErrorRecoveryAction"
                     visible: currentData !== null && currentData.errorAction !== ""
+                    enabled: appBackend.daemon_usable
                     // The action opens the exclude rules, where the path is added.
                     text: !currentData ? ""
                         : currentData.errorAction === "add_to_excludes" ? Texts.label("open_exclude_rules")
@@ -283,6 +268,8 @@ Kirigami.ScrollablePage {
                             rootWindow.openBackupExcludesPage(backupId);
                         } else if (currentData.errorAction === "check_restic_source") {
                             rootWindow.openSettingsWindow();
+                        } else if (currentData.errorAction === "unlock_repository") {
+                            rootWindow.openDestinationDetailById(currentData.destinationId);
                         } else {
                             appBackend.startBackup(backupId);
                         }
@@ -323,7 +310,7 @@ Kirigami.ScrollablePage {
                 Kirigami.Action {
                     objectName: "excludeOtherRepoAction"
                     text: Texts.label("exclude")
-                    enabled: appBackend.blocking_kind !== "daemon_unreachable"
+                    enabled: appBackend.daemon_usable
                     onTriggered: {
                         if (page.otherRepoWarnings.length === 0) return;
                         var rule = page.otherRepoWarnings[0].normalized_rule;
@@ -411,6 +398,7 @@ Kirigami.ScrollablePage {
             }
 
             Controls.ProgressBar {
+                objectName: "backupDetailProgressBar"
                 // Fusion leaves the bar 0 px high and draws nothing; 6 px is the bar of Breeze.
                 Layout.minimumHeight: topInset + bottomInset + Math.round(Kirigami.Units.smallSpacing * 1.5)
                 visible: currentData !== null && currentData.isRunning
@@ -419,6 +407,16 @@ Kirigami.ScrollablePage {
                 indeterminate: currentData !== null && currentData.activeScanning
                 value: currentData ? currentData.activePercent : 0
                 Layout.fillWidth: true
+                Accessible.role: Accessible.ProgressBar
+                Accessible.name: {
+                    if (!currentData) {
+                        return "";
+                    }
+                    var base = currentData.activeProgressText !== ""
+                        ? currentData.activeProgressText
+                        : currentData.statusText;
+                    return Texts.progressName(base, base, indeterminate, Math.round(value), Texts.label("loading"));
+                }
             }
 
             Controls.Label {

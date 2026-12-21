@@ -896,7 +896,8 @@ fn watch_gui_registration() -> mpsc::Receiver<()> {
                 let Ok(msg) = msg else {
                     continue;
                 };
-                if msg.header().member().map(|m| m.as_str()) == Some("RegisterGui") {
+                if msg.header().member().map(zbus::names::MemberName::as_str) == Some("RegisterGui")
+                {
                     tx_registered.send(()).expect("report RegisterGui");
                     return;
                 }

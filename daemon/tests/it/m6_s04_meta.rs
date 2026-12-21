@@ -341,12 +341,18 @@ fn ac_m6_04_2_metadata_snapshot_holds_no_secrets() {
                     .and_then(|d| d.recovery_kit_key().map(str::to_owned));
                 let doc = repo.document(&backup);
                 assert_eq!(
-                    doc.keys.daily_key_id.as_ref().map(|k| k.as_str()),
+                    doc.keys
+                        .daily_key_id
+                        .as_ref()
+                        .map(kestic_core::model::KeyId::as_str),
                     Some(keys.current().id.as_str()),
                     "{label}: the daily key"
                 );
                 assert_eq!(
-                    doc.keys.recovery_key_id.as_ref().map(|k| k.as_str()),
+                    doc.keys
+                        .recovery_key_id
+                        .as_ref()
+                        .map(kestic_core::model::KeyId::as_str),
                     kit_id.as_deref(),
                     "{label}: the recovery key"
                 );
@@ -632,7 +638,7 @@ fn ac_m6_04_10_metadata_run_in_history_and_queue() {
                     .wait_for('S', "forget", forgets + 1, WRITE_TIMEOUT);
                 let writes_before = meta_backup_starts(&rig.wrapper).len();
                 change_backup(client, &fx.backup, |b| {
-                    b.name = "b1 during maintenance".to_string()
+                    b.name = "b1 during maintenance".to_string();
                 });
                 rig.clock.wait_ticks(3);
                 assert_eq!(
@@ -720,7 +726,7 @@ fn ac_m6_04_11_pause_holds_the_metadata_snapshot_back() {
                     .pause_backup(fx.backup.id.as_str(), &PauseDuration::Indefinite)
                     .expect("PauseBackup");
                 change_backup(client, &fx.backup, |b| {
-                    b.name = "b1 paused alone".to_string()
+                    b.name = "b1 paused alone".to_string();
                 });
                 rig.clock.wait_ticks(3);
                 assert_eq!(
@@ -808,23 +814,8 @@ fn m6_04_changed_host_key_stops_the_metadata_write_before_restic() {
                     opts.ssh_config = Some(server.ssh_config.clone());
                 });
                 let client = &rig.daemon.client;
-                let dest = Destination::new(
-                    "NAS",
-                    DestinationKind::Sftp {
-                        host: "127.0.0.1".to_string(),
-                        port: server.port,
-                        user: server.user.clone(),
-                        path: dir.join("repo").to_string_lossy().into_owned(),
-                    },
-                )
-                .expect("SFTP destination");
-                let tested = client
-                    .test_destination_connection(&dest, "init", "", &BackendSecrets::default())
-                    .expect("TestDestinationConnection");
-                let key = tested.host_key.expect("host key of the unknown server");
-                client
-                    .trust_host_key(&key.host_key_id)
-                    .expect("TrustHostKey");
+                let dest = common::sftp::sftp_destination("NAS", &server, &dir.join("repo"));
+                common::sftp::trust_sftp_host_key(client, &dest, "init");
                 client
                     .add_destination(
                         &dest,
