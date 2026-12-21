@@ -278,10 +278,12 @@ QList<MvpScreen> all_mvp_screens(QQuickWindow* w, const QString& home, const QSt
     }
     s << MvpScreen { QStringLiteral("backup preview"), [w, home] {
                      call(w, "openBackupDryRunPreviewPage", { home, QStringLiteral("{}") });
-                     wait_until([&] {
-                         QQuickItem* page = lookup(w, "backupPreviewPage");
-                         return page && page->property("dryRunState").toString() != QLatin1String("running");
-                     }, 30000);
+                     if (!wait_until([&] {
+                             QQuickItem* page = lookup(w, "backupPreviewPage");
+                             return page && page->property("dryRunState").toString() == QLatin1String("done");
+                         }, 30000)) {
+                         smoke_fail("M6-S09", 20976, QStringLiteral("backup preview dry-run did not reach done"));
+                     }
                      settle(w);
                  } };
     s << MvpScreen { QStringLiteral("destinations"), [w] { switch_tab(w, 2); } };
@@ -428,6 +430,20 @@ int names_all_screens_scene(QQuickWindow* w, QObject* /*backend*/, const QString
                 }
             }
         }
+        // Also verify cancelDryRunButton deterministically while dryRunState is "running".
+        if (screen.label == QLatin1String("backup preview")) {
+            QQuickItem* page = lookup(w, "backupPreviewPage");
+            if (page) {
+                page->setProperty("dryRunState", QStringLiteral("running"));
+                settle(w);
+                QQuickItem* cancel_btn = lookup(w, "cancelDryRunButton");
+                if (!cancel_btn || !cancel_btn->isVisible() || name_of(cancel_btn).trimmed().isEmpty()) {
+                    missing << QStringLiteral("backup preview (running): cancelDryRunButton missing or has empty Accessible.name");
+                }
+                page->setProperty("dryRunState", QStringLiteral("done"));
+                settle(w);
+            }
+        }
     }
     close_extra_windows(w);
     call(w, "closeWizardLayer");
@@ -504,6 +520,41 @@ int tab_chain_scene(QQuickWindow* w, QObject* /*backend*/, const QString& /*out_
         for (QQuickItem* rev : std::as_const(revisited)) {
             issues << QStringLiteral("%1: Tab visited %2 twice before wrapping")
                           .arg(screen.label, rev->objectName());
+        }
+
+        // Also verify cancelDryRunButton is reachable via Tab while dryRunState is "running".
+        if (screen.label == QLatin1String("backup preview")) {
+            QQuickItem* page = lookup(target_win, "backupPreviewPage");
+            if (page) {
+                page->setProperty("dryRunState", QStringLiteral("running"));
+                settle(target_win);
+                QQuickItem* cancel_btn = lookup(target_win, "cancelDryRunButton");
+                const auto running_controls = shown_controls(target_win);
+                QQuickItem* first_tab = nullptr;
+                for (const Control& c : running_controls) {
+                    if (c.item && c.item->activeFocusOnTab() && !is_inside_list_or_table_row(c.item)) {
+                        first_tab = c.item;
+                        break;
+                    }
+                }
+                bool reached_cancel = false;
+                if (cancel_btn && cancel_btn->isVisible() && cancel_btn->activeFocusOnTab() && first_tab) {
+                    first_tab->forceActiveFocus(Qt::TabFocusReason);
+                    const int limit = static_cast<int>(running_controls.size()) * 2 + 25;
+                    for (int step = 0; step < limit; ++step) {
+                        if (target_win->activeFocusItem() == cancel_btn) {
+                            reached_cancel = true;
+                            break;
+                        }
+                        press_tab(target_win);
+                    }
+                }
+                if (!reached_cancel) {
+                    issues << QStringLiteral("backup preview (running): Tab never reached cancelDryRunButton");
+                }
+                page->setProperty("dryRunState", QStringLiteral("done"));
+                settle(target_win);
+            }
         }
     }
     close_extra_windows(w);
