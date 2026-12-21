@@ -23,10 +23,8 @@ RCLONE_VERSION="1.76.1"
 CARGO_DENY_VERSION="0.22.3"
 # renovate: datasource=crate depName=cargo-deb
 CARGO_DEB_VERSION="3.8.0"
-# A new nextest version also needs the SHA-256 of its release archive below.
 # renovate: datasource=crate depName=cargo-nextest
 CARGO_NEXTEST_VERSION="0.9.154"
-CARGO_NEXTEST_SHA256_X86_64="d039b43c3e0958441b6ad0a39c8884d018b3d2e8fb9928f209074b1100b5e17a"
 # Matches packageManager in site/package.json; bump SHA-256 values together with the version.
 PNPM_VERSION="12.26.0"
 PNPM_SHA256_X86_64="1b27412c9d86763b5722a6e563c34f894e9ddcfa8f613d8778a476633b4e4402"
@@ -298,22 +296,8 @@ ensure_rust_toolchain() {
     fi
 
     if ! "$CARGO_BIN_DIR/cargo-nextest" --version 2>/dev/null | grep -q "${CARGO_NEXTEST_VERSION}"; then
-        if [[ "$RUST_TARGET" == "x86_64-unknown-linux-gnu" && "${KESTIC_TEST_MOCK_URLS:-0}" != "1" ]]; then
-            echo "[cargo] Installing prebuilt cargo-nextest $CARGO_NEXTEST_VERSION"
-            local nextest_archive="cargo-nextest-${CARGO_NEXTEST_VERSION}-${RUST_TARGET}.tar.gz"
-            local nextest_url="https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-${CARGO_NEXTEST_VERSION}/${nextest_archive}"
-            curl -fsSL "$nextest_url" -o "$TMP_DIR/$nextest_archive"
-            (
-                cd "$TMP_DIR"
-                printf '%s  %s\n' "$CARGO_NEXTEST_SHA256_X86_64" "$nextest_archive" | sha256sum -c -
-            )
-            mkdir -p "$CARGO_BIN_DIR"
-            tar -xzf "$TMP_DIR/$nextest_archive" -C "$CARGO_BIN_DIR" cargo-nextest
-            chmod 755 "$CARGO_BIN_DIR/cargo-nextest"
-        else
-            echo "[cargo] Installing cargo-nextest $CARGO_NEXTEST_VERSION"
-            cargo "+$channel" install --locked cargo-nextest --version "$CARGO_NEXTEST_VERSION"
-        fi
+        echo "[cargo] Installing cargo-nextest $CARGO_NEXTEST_VERSION"
+        cargo "+$channel" install --locked cargo-nextest --version "$CARGO_NEXTEST_VERSION"
     else
         echo "[ok] cargo-nextest $CARGO_NEXTEST_VERSION already installed"
     fi
