@@ -354,6 +354,7 @@ WizardPage {
                     objectName: "wizDestSubmittingLabel"
                     Layout.fillWidth: true
                     wrapMode: Text.WordWrap
+                    textFormat: Text.PlainText
                     text: {
                         if (page.step === 2) {
                             return i18n("Connecting to destination…");
@@ -366,12 +367,12 @@ WizardPage {
                 }
             }
 
-            Kirigami.InlineMessage {
+            LiteralMessage {
                 objectName: "wizDestSaveError"
                 Layout.fillWidth: true
                 visible: page.step === page.kitStep && page.saveError !== "" && page.kitOutcome === ""
                 type: Kirigami.MessageType.Error
-                text: page.saveError
+                plainText: page.saveError
             }
 
             KitOutcomeMessage {
@@ -440,12 +441,12 @@ WizardPage {
                     wrapMode: Text.Wrap
                 }
 
-                Kirigami.InlineMessage {
+                LiteralMessage {
                     objectName: "wizDestSummaryError"
                     Layout.fillWidth: true
                     visible: page.summary !== null && page.summary.errorText !== ""
                     type: Kirigami.MessageType.Warning
-                    text: page.summary ? page.summary.errorText : ""
+                    plainText: page.summary ? page.summary.errorText : ""
                 }
 
                 Controls.Label {

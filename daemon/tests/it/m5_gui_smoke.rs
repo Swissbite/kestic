@@ -999,6 +999,107 @@ fn restic_source_dialog_downloads_then_switches() {
     );
 }
 
+/// #151 (GUI smoke): starting from «System» with no app-managed restic installed, choosing
+/// «Managed by Kestic» in `resticSourceDialog` starts a gated download and arms `PendingSwitch`;
+/// choosing «Automatic» while the download is still running cancels `PendingSwitch`, so after
+/// the download completes the source remains «Automatic» on the system restic.
+#[test]
+fn m5_07_gui_choose_automatic_while_install_runs_keeps_automatic() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Condvar, Mutex};
+    use std::time::Duration;
+
+    run_isolated_test_with_system_programs(
+        "m5_07_gui_choose_automatic_while_install_runs_keeps_automatic",
+        "KESTIC_M5_GUI_RESTIC_151_INNER",
+        |root| {
+            let system = system_restic(root);
+            kestic_test_support::release_mock::replace_restic_stand_in(&system, "0.18.1");
+            let system_path = system.to_string_lossy().into_owned();
+            let key = TestSigningKey::generate("kestic-test-release");
+            let files = ReleaseFiles::signed(RELEASE, &key);
+            let gate = Arc::new((Mutex::new(false), Condvar::new()));
+            let mut routes = Vec::new();
+            for arch in ["amd64", "arm64"] {
+                let archive_name = files.archive_name(arch);
+                let archive_bytes = files.assets[&archive_name].clone();
+                routes.push((
+                    asset_path(RELEASE, &archive_name),
+                    Route::WaitThenBody(archive_bytes, Arc::clone(&gate)),
+                ));
+            }
+            let _mock = serve(&files, &key, routes);
+            let rig = start_with_source(root, Some(ResticProvider::System));
+
+            let gate_file = root.join("release-151.go");
+            let stop_watcher = Arc::new(AtomicBool::new(false));
+            let watcher_stop = Arc::clone(&stop_watcher);
+            let watcher_gate = Arc::clone(&gate);
+            let watcher_file = gate_file.clone();
+            let watcher_client = rig.daemon.client.clone();
+            let watcher = std::thread::spawn(move || {
+                while !watcher_stop.load(Ordering::SeqCst) {
+                    if watcher_file.exists() {
+                        let ready = watcher_client.get_state().is_ok_and(|s| {
+                            s.restic_status.install_id.is_some()
+                                && s.config.restic_provider == ResticProvider::Automatic
+                        });
+                        if ready {
+                            let (lock, cvar) = &*watcher_gate;
+                            *lock.lock().expect("lock gate") = true;
+                            cvar.notify_all();
+                            return;
+                        }
+                    }
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            });
+
+            let gate_path = gate_file.to_string_lossy().into_owned();
+            run_m5_gui_smoke_ephemeral(
+                root,
+                "m5-restic-source-keep-automatic",
+                "wide",
+                "en",
+                &[
+                    ("KESTIC_SMOKE_RELEASE_GATE", &gate_path),
+                    ("KESTIC_SMOKE_SYSTEM_RESTIC", &system_path),
+                ],
+            );
+
+            stop_watcher.store(true, Ordering::SeqCst);
+            {
+                let (lock, cvar) = &*gate;
+                *lock.lock().expect("lock gate") = true;
+                cvar.notify_all();
+            }
+            watcher.join().expect("join gate watcher");
+
+            let state = rig.daemon.client.get_state().expect("state");
+            assert_eq!(
+                state.config.restic_provider,
+                ResticProvider::Automatic,
+                "#151: source must stay Automatic after install completes"
+            );
+            assert_eq!(
+                state.restic_status.binary_path.as_deref(),
+                Some(system_path.as_str()),
+                "#151: active binary must remain the system restic"
+            );
+            assert_eq!(
+                state
+                    .restic_status
+                    .app_managed
+                    .as_ref()
+                    .and_then(|a| a.version.as_deref()),
+                Some(RELEASE),
+                "#151: app-managed restic must report the installed version"
+            );
+            rig.daemon.stop();
+        },
+    );
+}
+
 /// A custom restic path that does not exist: the settings show the reason in English and
 /// German with the path as plain text, and the raw reason under «Details».
 #[test]

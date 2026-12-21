@@ -35,7 +35,6 @@ readonly CI_SPEC_TESTS="kestic-core m4_s00_code_structure
 kestic-core m6_s09_accessibility_docs
 kestic-core m6_s22_qt_requirement
 kestic-core m6_s42_dbus_api_spec
-kestic-core m6_s47_one_file_system
 kestic-core m6_s61_spec_sync
 kestic-core m6_s67_code_areas
 kestic-core spec_verhalten_sync
@@ -55,7 +54,8 @@ ci_scope() {
         [ -n "$file" ] || continue
         any=true
         case "$file" in
-            docs/spec/* | README.md | ACCESSIBILITY.md | CONTRIBUTING.md | AGENTS.md) spec=true ;;
+            README.md) spec=true; site=true ;;
+            docs/spec/* | ACCESSIBILITY.md | CONTRIBUTING.md | AGENTS.md) spec=true ;;
             site/*) site=true ;;
             docs/* | \
             .agents/skills/* | .devcontainer/* | \

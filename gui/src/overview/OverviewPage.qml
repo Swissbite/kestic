@@ -148,6 +148,7 @@ Kirigami.ScrollablePage {
 
         Controls.Label {
             objectName: "backUpAllHintLabel"
+            textFormat: Text.PlainText
             text: appBackend.back_up_all_hint
             horizontalAlignment: Text.AlignRight
             opacity: 0.8
@@ -164,6 +165,7 @@ Kirigami.ScrollablePage {
 
         Controls.Label {
             objectName: "backUpAllHintLabelNarrow"
+            textFormat: Text.PlainText
             text: appBackend.back_up_all_hint
             opacity: 0.8
             wrapMode: Text.WordWrap
@@ -439,6 +441,7 @@ Kirigami.ScrollablePage {
                         // Rich text, so an escaped name shows as typed. The line break keeps the actions
                         // below the text at every width: with them beside a single line, a narrowing
                         // window flips the message between both layouts in a binding loop.
+                        // qml-token-allow: V-06 uses page.escapedMarkup() for all interpolated values with intentional <br> breaks
                         text: page.escapedMarkup(i18n("For the destination ‘%1’ there is no recovery kit.", modelData.name))
                             + "<br>" + page.escapedMarkup(i18n("Without the kit, the data cannot be read if the password is lost."))
                             + (modelData.reason !== "" ? "<br>" + page.escapedMarkup(modelData.reason) : "")
@@ -672,6 +675,7 @@ Kirigami.ScrollablePage {
                             Controls.Label {
                                 objectName: "cardNextScheduledLabel"
                                 visible: !card.isRunning && card.nextScheduledAtText !== ""
+                                textFormat: Text.PlainText
                                 text: card.nextScheduledAtText
                                 opacity: 0.7
                                 wrapMode: Text.WordWrap

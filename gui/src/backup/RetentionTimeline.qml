@@ -215,6 +215,7 @@ ColumnLayout {
                 Controls.Label {
                     objectName: "retentionTimelineLaneLabel"
                     Accessible.ignored: true
+                    textFormat: Text.PlainText
                     text: modelData
                     font: Kirigami.Theme.smallFont
                     x: chart.labelX
@@ -375,6 +376,7 @@ ColumnLayout {
                     Accessible.ignored: true
                     x: Math.max(chart.plotX, Math.min(parent.place.left, chart.width - chart.inset - width))
                     y: (root.lanes.length + 1) * chart.laneHeight + Kirigami.Units.smallSpacing
+                    textFormat: Text.PlainText
                     text: modelData.text
                     font: Kirigami.Theme.smallFont
                     opacity: 0.8
@@ -431,6 +433,7 @@ ColumnLayout {
         Controls.Label {
             objectName: "retentionTimelineSentence"
             Layout.fillWidth: true
+            textFormat: Text.PlainText
             text: root.timeline && root.timeline.sentence ? root.timeline.sentence : ""
             wrapMode: Text.WordWrap
             visible: text !== ""
@@ -497,11 +500,13 @@ ColumnLayout {
                             Layout.preferredHeight: Kirigami.Units.iconSizes.small
                         }
                         Controls.Label {
+                            textFormat: Text.PlainText
                             text: listRow.modelData.time_text
                             font: Kirigami.Theme.fixedWidthFont
                             color: listRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                         }
                         Controls.Label {
+                            textFormat: Text.PlainText
                             text: listRow.modelData.detail
                             color: listRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                             elide: Text.ElideRight

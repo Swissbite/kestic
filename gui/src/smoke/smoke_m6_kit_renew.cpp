@@ -190,7 +190,7 @@ int kit_renew_kept_checks(QQuickWindow* w, const QString& lang, const QString& o
     QQuickItem* result = nullptr;
     CHECK(16242, wait_until([&] { return (result = lookup(w, "kitResultMessage")) && result->isVisible(); }, 90000),
         "no result of the renewal");
-    CHECK_EQ(16243, result->property("text").toString(),
+    CHECK_EQ(16243, result->property("plainText").toString(),
         m3::loc(lang,
             "The new kit is active. The previous kit could not be invalidated yet and still opens the backups. After “Close”, invalidate it with “Invalidate Earlier Kit Now…”.",
             "Das neue Kit ist aktiv. Das bisherige Kit ließ sich noch nicht ungültig machen und öffnet die Backups weiterhin. Machen Sie es nach „Schließen“ mit „Früheres Kit jetzt ungültig machen…“ ungültig."),
@@ -222,7 +222,7 @@ int kit_renew_kept_checks(QQuickWindow* w, const QString& lang, const QString& o
     static const QRegularExpression short_id_shape(QStringLiteral("^[0-9a-f]{8}…$"));
     CHECK(16259, short_id_shape.match(short_id).hasMatch(),
         qPrintable(QStringLiteral("the key due for removal has no short ID: %1").arg(short_id)));
-    CHECK_EQ(16260, pending->property("text").toString(),
+    CHECK_EQ(16260, pending->property("plainText").toString(),
         m3::loc(lang, "An earlier kit with Key ID %1 still opens the backups of this destination. The current kit stays valid.",
             "Ein früheres Kit mit Key-ID %1 öffnet die Backups dieses Ziels noch. Das aktuelle Kit bleibt gültig.").arg(short_id),
         "the notice names the earlier kit");
@@ -266,7 +266,7 @@ int kit_renew_kept_checks(QQuickWindow* w, const QString& lang, const QString& o
     QQuickItem* error = nullptr;
     CHECK(16262, wait_until([&] { return is_closed(question) && (error = lookup(w, "kitRemoveErrorMessage")) && error->isVisible(); }, 60000),
         "a failed removal says nothing");
-    CHECK(16263, !error->property("text").toString().isEmpty(), "the message of the failed removal is empty");
+    CHECK(16263, !error->property("plainText").toString().isEmpty(), "the message of the failed removal is empty");
     remove = action_button(w, QStringLiteral("kitRemoveKeyAction"));
     CHECK(16264, pending->isVisible() && remove, "the earlier kit is no longer offered after a failed removal");
     wait_message_shown(w, error);

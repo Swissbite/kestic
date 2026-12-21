@@ -409,6 +409,7 @@ Kirigami.ScrollablePage {
                 Controls.Label {
                     objectName: "compareChosenLabel"
                     Layout.fillWidth: true
+                    textFormat: Text.PlainText
                     text: i18n("%1 of 2 chosen", page.compareIds.length)
                     elide: Text.ElideRight
                 }

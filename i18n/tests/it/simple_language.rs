@@ -4,7 +4,7 @@
 #![forbid(unsafe_code)]
 
 //! Every text in `po/de/kestic.po`, English msgid and German translation, is written in
-//! simple language (`docs/spec/dbus-api.md` §Texte und Übersetzungen): short sentences and no
+//! simple language (`docs/spec/dbus-api.md` §Texts and Translations): short sentences and no
 //! technical words, except a few spec terms and expert texts listed with their reason. Also
 //! writes the whole catalog as a review list to `target/smoke-artifacts/texts-en-de.md`.
 

@@ -6,7 +6,8 @@
 //!   `smoke-artifacts`) runs in `gui-smoke` so CI uploads its screenshots.
 //! - Every heavy integration test (transitive use of `run_isolated_test`, `ResticRig`,
 //!   `RestServerGuard`, `S3Server`, `SftpServer`, `copy_template_repo`, `restic_versions`,
-//!   `restic_binaries_`) runs in `heavy-integration` or `gui-smoke` rather than leaking into `unit`.
+//!   `restic_binaries_`, `latest_restic`, `isolated_restic`) runs in `heavy-integration` or
+//!   `gui-smoke` rather than leaking into `unit`.
 //! - Duplicate module names that are pure unit tests in one crate and heavy integration tests in
 //!   the other stay in `unit` via `package(...)` qualification.
 //! - Every `test(/.../)` predicate in every `.config/nextest.toml` override matches at least one
@@ -27,6 +28,8 @@ const HEAVY_MARKERS: &[&str] = &[
     "copy_template_repo",
     "restic_versions",
     "restic_binaries_",
+    "latest_restic",
+    "isolated_restic",
 ];
 
 /// One `[[profile.<name>.overrides]]` section parsed from `.config/nextest.toml`.
@@ -882,7 +885,13 @@ fn discover_tests_in_file(pkg: &str, module: &str, src: &str) -> Vec<DiscoveredT
     let fns = parse_top_level_fns(src);
     let mut gui_fns: BTreeSet<String> = fns
         .iter()
-        .filter(|f| has_any_marker(&f.body, GUI_MARKERS))
+        .filter(|f| {
+            // Writes the EN/DE catalog review list without launching Qt offscreen.
+            let is_catalog_review_list = pkg == "kestic-i18n"
+                && module == "simple_language"
+                && f.name == "writes_the_review_list_of_all_texts";
+            !is_catalog_review_list && has_any_marker(&f.body, GUI_MARKERS)
+        })
         .map(|f| f.name.clone())
         .collect();
     let mut heavy_fns: BTreeSet<String> = fns
@@ -934,6 +943,7 @@ fn discover_workspace_tests() -> Vec<DiscoveredTest> {
     for (dir, pkg) in [
         ("core", "kestic-core"),
         ("daemon", "kestic-daemon"),
+        ("i18n", "kestic-i18n"),
         ("test-support", "kestic-test-support"),
     ] {
         let it_dir = root.join(dir).join("tests").join("it");
@@ -1084,6 +1094,12 @@ fn m6_s50_every_gui_test_binary_is_in_the_gui_shard_filter() {
         "discovered tests include m1_gui_smoke"
     );
     assert!(
+        tests
+            .iter()
+            .any(|t| t.package == "kestic-i18n" && t.module == "m1_s16_i18n"),
+        "discovered tests include kestic-i18n::m1_s16_i18n"
+    );
+    assert!(
         missing_gui.is_empty(),
         "add matching test(/.../) to gui-smoke in .config/nextest.toml for: {missing_gui:?}"
     );
@@ -1225,8 +1241,15 @@ fn run_lang_smoke() { let _ = SmokeContext; }
 #[test] fn ac_m7_425_1_heavy() { run_isolated_test(); }
 #[test] fn ac_m7_425_2_leaked() { run_isolated_test(); }
 #[test] fn ac_m7_425_5_gui() { SmokeContext; }
+#[test] fn ac_m7_425_6_latest() { let _ = latest_restic(); }
+#[test] fn ac_m7_425_7_isolated() { let _ = isolated_restic(); }
 ";
     let mut tests = discover_tests_in_file("kestic-core", "m1_s16_i18n", sample_i18n);
+    tests.extend(discover_tests_in_file(
+        "kestic-i18n",
+        "m1_s16_i18n",
+        "#[test] fn po_catalog_check() {}\n",
+    ));
     tests.extend(discover_tests_in_file(
         "kestic-daemon",
         "m7_s425_diagnostics",
@@ -1241,8 +1264,38 @@ fn run_lang_smoke() { let _ = SmokeContext; }
     );
     assert_eq!(
         missing_heavy,
-        vec!["kestic-daemon::m7_s425_diagnostics::ac_m7_425_2_leaked"],
-        "unmatched heavy test in hybrid module is caught"
+        vec![
+            "kestic-daemon::m7_s425_diagnostics::ac_m7_425_2_leaked",
+            "kestic-daemon::m7_s425_diagnostics::ac_m7_425_6_latest",
+            "kestic-daemon::m7_s425_diagnostics::ac_m7_425_7_isolated",
+        ],
+        "unmatched heavy tests (including latest_restic and isolated_restic) are caught"
+    );
+    let dup_overrides = parse_toml_overrides(
+        r"
+[[profile.default.overrides]]
+filter = 'test(/_gui_smoke::/)'
+test-group = 'gui-smoke'
+
+[[profile.default.overrides]]
+filter = 'test(/^m1_s16_i18n::/)'
+test-group = 'heavy-integration'
+",
+    );
+    let dup_tests = [
+        discover_tests_in_file(
+            "kestic-daemon",
+            "m1_s16_i18n",
+            "#[test] fn heavy() { run_isolated_test(); }\n",
+        ),
+        discover_tests_in_file("kestic-i18n", "m1_s16_i18n", "#[test] fn pure_unit() {}\n"),
+    ]
+    .concat();
+    let (_, _, leaked_dups, _) = check_partitioning(&dup_overrides, &dup_tests);
+    assert_eq!(
+        leaked_dups,
+        vec!["kestic-i18n::m1_s16_i18n::pure_unit"],
+        "unqualified duplicate module sweeping kestic-i18n unit test into heavy-integration is caught"
     );
     assert!(
         stale.iter().any(|s| s.contains("ac_m6_33_1_typo")),

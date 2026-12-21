@@ -356,9 +356,6 @@ EditorPage {
         // The prompt removes or discards something: «Cancel» takes the focus.
         readonly property bool cancelTakesFocus: true
         title: i18np("%1 snapshot will be permanently removed on the next run", "%1 snapshots will be permanently removed on the next run", page.pendingRemoveCount)
-        subtitle: page.pendingRemoveSnapshots.length > 0
-            ? i18n("Snapshots that will be removed:\n%1", page.pendingRemoveSnapshots.slice(0, 8).join("\n"))
-            : i18np("If you save these rules, the next run removes %1 existing snapshot.", "If you save these rules, the next run removes %1 existing snapshots.", page.pendingRemoveCount)
         standardButtons: Kirigami.Dialog.Cancel
         customFooterActions: [
             DialogAction {
@@ -373,6 +370,17 @@ EditorPage {
             }
         ]
         footer: DialogFooter { dialog: confirmRemoveDialog }
+
+        Kirigami.SelectableLabel {
+            objectName: "confirmRetentionRemoveText"
+            Layout.fillWidth: true
+            Layout.topMargin: Kirigami.Units.largeSpacing
+            textFormat: TextEdit.PlainText
+            wrapMode: TextEdit.Wrap
+            text: page.pendingRemoveSnapshots.length > 0
+                ? i18n("Snapshots that will be removed:\n%1", page.pendingRemoveSnapshots.slice(0, 8).join("\n"))
+                : i18np("If you save these rules, the next run removes %1 existing snapshot.", "If you save these rules, the next run removes %1 existing snapshots.", page.pendingRemoveCount)
+        }
     }
 
     // The rows of the rule table: the unit and the page properties of its count rule and its
@@ -669,6 +677,7 @@ EditorPage {
                     required property var modelData
                     required property int index
                     objectName: modelData.count + "Label"
+                    textFormat: Text.PlainText
                     text: modelData.label
                     Layout.row: rulesGrid.cellRow(0, index)
                     Layout.column: 0
@@ -754,6 +763,7 @@ EditorPage {
                     required property var modelData
                     required property int index
                     objectName: modelData.within + "Label"
+                    textFormat: Text.PlainText
                     text: modelData.label
                     // Side by side the row's unit stands once, left of the count rules.
                     visible: rulesGrid.stacked

@@ -227,20 +227,20 @@ EditorPage {
         width: parent.width
         spacing: Kirigami.Units.largeSpacing
 
-        Kirigami.InlineMessage {
+        LiteralMessage {
             id: scheduleValidationBanner
             objectName: "scheduleValidationBanner"
             Layout.fillWidth: true
             type: Kirigami.MessageType.Error
             visible: page.validationError !== ""
-            text: page.validationError
+            plainText: page.validationError
         }
 
-        Kirigami.InlineMessage {
+        LiteralMessage {
             Layout.fillWidth: true
             type: Kirigami.MessageType.Error
             visible: appBackend.last_action_error !== ""
-            text: appBackend.last_action_error
+            plainText: appBackend.last_action_error
         }
 
         Kirigami.InlineMessage {
@@ -370,6 +370,7 @@ EditorPage {
                 }
 
                 Controls.Label {
+                    textFormat: Text.PlainText
                     text: i18np("day", "days", page.intervalDays)
                 }
             }
@@ -427,6 +428,7 @@ EditorPage {
                 }
 
                 Controls.Label {
+                    textFormat: Text.PlainText
                     text: i18np("hour", "hours", page.intervalHours)
                 }
             }
@@ -579,6 +581,7 @@ EditorPage {
                 }
 
                 Controls.Label {
+                    textFormat: Text.PlainText
                     text: i18np("missed run", "missed runs", page.customOverdueThreshold)
                 }
             }
@@ -609,6 +612,7 @@ EditorPage {
                 delegate: Controls.Label {
                     required property string modelData
                     objectName: "schedulePreviewSlotLabel"
+                    textFormat: Text.PlainText
                     text: "• " + modelData
                     opacity: 0.85
                     Layout.fillWidth: true

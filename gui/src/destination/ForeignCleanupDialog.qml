@@ -409,10 +409,10 @@ Kirigami.Dialog {
             spacing: Kirigami.Units.smallSpacing
             Layout.fillWidth: true
 
-            Kirigami.InlineMessage {
+            LiteralMessage {
                 visible: true
                 type: Kirigami.MessageType.Warning
-                text: i18np(
+                plainText: i18np(
                     "%1 snapshot will be permanently deleted from this destination. Deleted snapshots cannot be restored.",
                     "%1 snapshots will be permanently deleted from this destination. Deleted snapshots cannot be restored.",
                     dialog.previewResult ? dialog.previewResult.total_snapshot_count : 0

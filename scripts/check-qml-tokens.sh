@@ -29,6 +29,17 @@ THEME_FONT_RHS_RE = re.compile(r"^Kirigami\.Theme\.[A-Za-z]+Font\.(pixelSize|poi
 DISABLED_TEXT_RE = re.compile(r"\bdisabledTextColor\b")
 TOOLBUTTON_RE = re.compile(r"\b(?:[A-Za-z_][A-Za-z0-9_]*\.)?ToolButton\s*\{")
 RAW_TEXT_RE = re.compile(r"(?<![A-Za-z0-9_.])Text\s*\{")
+LABEL_RE = re.compile(r"(?<![A-Za-z0-9_.])(?:[A-Za-z_][A-Za-z0-9_]*\.)?Label\s*\{")
+INLINE_MSG_RE = re.compile(r"(?<![A-Za-z0-9_.])(?:[A-Za-z_][A-Za-z0-9_]*\.)?InlineMessage\s*\{")
+PROMPT_DIALOG_RE = re.compile(r"(?<![A-Za-z0-9_.])(?:[A-Za-z_][A-Za-z0-9_]*\.)?PromptDialog\s*\{")
+DEPTH1_PROP_RE = re.compile(r"^\s*(text|subtitle|textFormat)\s*:\s*(.*)$")
+HEADER_OR_PROP_RE = re.compile(
+    r"^\s*(?:readonly\s+property\b|default\s+property\b|required\s+property\b|"
+    r"property\b|signal\b|function\b|component\b|"
+    r"[A-Za-z_][A-Za-z0-9_.]*\s*:|"
+    r"[A-Z][A-Za-z0-9_.]*\s*\{)"
+)
+PLAIN_TEXT_FORMAT_RE = re.compile(r"^Text\.PlainText\b")
 
 
 def strip_comments_and_collect_allows(text: str):
@@ -105,23 +116,381 @@ def strip_comments_and_collect_allows(text: str):
     return "".join(out_chars).splitlines(), allows
 
 
+def brace_delta(segment: str, in_str: str | None = None) -> tuple[int, str | None]:
+    """Return (net brace delta outside strings, ending string state)."""
+    delta = 0
+    i = 0
+    n = len(segment)
+    while i < n:
+        ch = segment[i]
+        if in_str is not None:
+            if ch == "\\" and i + 1 < n:
+                i += 2
+                continue
+            if ch == in_str:
+                in_str = None
+            i += 1
+            continue
+        if ch in ('"', "'"):
+            in_str = ch
+        elif ch == "{":
+            delta += 1
+        elif ch == "}":
+            delta -= 1
+        i += 1
+    return delta, in_str
+
+
 def find_block_end(lines: list[str], start_idx: int, start_col: int) -> int:
     """Return 0-based end line index of the brace block starting at (start_idx, start_col)."""
     depth = 0
+    in_str: str | None = None
     for idx in range(start_idx, len(lines)):
         segment = lines[idx][start_col:] if idx == start_idx else lines[idx]
-        for ch in segment:
-            if ch == "{":
+        i = 0
+        n = len(segment)
+        while i < n:
+            ch = segment[i]
+            if in_str is not None:
+                if ch == "\\" and i + 1 < n:
+                    i += 2
+                    continue
+                if ch == in_str:
+                    in_str = None
+                i += 1
+                continue
+            if ch in ('"', "'"):
+                in_str = ch
+            elif ch == "{":
                 depth += 1
             elif ch == "}":
                 depth -= 1
                 if depth == 0:
                     return idx
+            i += 1
+        in_str = None
     return len(lines) - 1
+
+
+def extract_depth1_props(
+    lines: list[str], start_idx: int, start_col: int, end_idx: int
+) -> list[tuple[str, int, str]]:
+    """Extract (prop_name, 1-based line_no, rhs_text) at brace depth 1 of a QML block."""
+    props: list[tuple[str, int, str]] = []
+    depth = 0
+    in_str: str | None = None
+    cur_name: str | None = None
+    cur_line = 0
+    cur_parts: list[str] = []
+    cur_paren = 0
+    cur_bracket = 0
+    cur_brace = 0
+
+    def update_expr_balance(text: str) -> None:
+        nonlocal cur_paren, cur_bracket, cur_brace
+        s_state: str | None = None
+        i = 0
+        while i < len(text):
+            ch = text[i]
+            if s_state is not None:
+                if ch == "\\" and i + 1 < len(text):
+                    i += 2
+                    continue
+                if ch == s_state:
+                    s_state = None
+                i += 1
+                continue
+            if ch in ('"', "'"):
+                s_state = ch
+            elif ch == "(":
+                cur_paren += 1
+            elif ch == ")":
+                cur_paren -= 1
+            elif ch == "[":
+                cur_bracket += 1
+            elif ch == "]":
+                cur_bracket -= 1
+            elif ch == "{":
+                cur_brace += 1
+            elif ch == "}":
+                cur_brace -= 1
+            i += 1
+
+    def flush() -> None:
+        nonlocal cur_name, cur_parts, cur_paren, cur_bracket, cur_brace
+        if cur_name is not None:
+            props.append((cur_name, cur_line, "\n".join(cur_parts).strip()))
+            cur_name = None
+            cur_parts = []
+            cur_paren = 0
+            cur_bracket = 0
+            cur_brace = 0
+
+    for idx in range(start_idx, end_idx + 1):
+        raw_seg = lines[idx][start_col:] if idx == start_idx else lines[idx]
+        if idx == start_idx:
+            # Advance past the opening `{` itself, then inspect any inline properties on the same line.
+            depth = 1
+            inline = raw_seg[1:]
+            if idx == end_idx:
+                # Strip the block's closing `}` on a single-line element.
+                close_pos = inline.rfind("}")
+                if close_pos != -1:
+                    inline = inline[:close_pos]
+            for part in split_top_level(inline, ";"):
+                part = part.strip()
+                if not part:
+                    continue
+                m = DEPTH1_PROP_RE.match(part)
+                if m:
+                    props.append((m.group(1), idx + 1, m.group(2).strip()))
+            d_inline, in_str = brace_delta(inline, in_str)
+            depth += d_inline
+            in_str = None
+            continue
+
+        stripped = raw_seg.strip()
+        if cur_name is not None:
+            expr_open = cur_paren > 0 or cur_bracket > 0 or cur_brace > 0
+            if not expr_open and (
+                depth == 1
+                and (stripped.startswith("}") or HEADER_OR_PROP_RE.match(raw_seg))
+            ):
+                flush()
+            else:
+                cur_parts.append(raw_seg)
+                update_expr_balance(raw_seg)
+                d_line, in_str = brace_delta(raw_seg, in_str)
+                depth += d_line
+                in_str = None
+                if cur_paren <= 0 and cur_bracket <= 0 and cur_brace <= 0 and stripped.endswith(";"):
+                    flush()
+                continue
+
+        if depth == 1:
+            m = DEPTH1_PROP_RE.match(raw_seg)
+            if m:
+                cur_name = m.group(1)
+                cur_line = idx + 1
+                rhs = m.group(2)
+                cur_parts = [rhs]
+                cur_paren = 0
+                cur_bracket = 0
+                cur_brace = 0
+                update_expr_balance(rhs)
+                if cur_paren <= 0 and cur_bracket <= 0 and cur_brace <= 0 and rhs.rstrip().endswith(";"):
+                    flush()
+                d_line, in_str = brace_delta(raw_seg, in_str)
+                depth += d_line
+                in_str = None
+                continue
+
+        d_line, in_str = brace_delta(raw_seg, in_str)
+        depth += d_line
+        in_str = None
+
+    flush()
+    return props
+
+
+def strip_outer_parens(expr: str) -> str:
+    expr = expr.strip().rstrip(";").strip()
+    while expr.startswith("(") and expr.endswith(")"):
+        depth = 0
+        s_state: str | None = None
+        wraps_all = True
+        i = 0
+        while i < len(expr):
+            ch = expr[i]
+            if s_state is not None:
+                if ch == "\\" and i + 1 < len(expr):
+                    i += 2
+                    continue
+                if ch == s_state:
+                    s_state = None
+                i += 1
+                continue
+            if ch in ('"', "'"):
+                s_state = ch
+            elif ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+                if depth == 0 and i < len(expr) - 1:
+                    wraps_all = False
+                    break
+            i += 1
+        if wraps_all:
+            expr = expr[1:-1].strip()
+        else:
+            break
+    return expr
+
+
+def split_top_level(expr: str, sep: str) -> list[str]:
+    parts: list[str] = []
+    start = 0
+    paren = bracket = brace = 0
+    s_state: str | None = None
+    i = 0
+    while i < len(expr):
+        ch = expr[i]
+        if s_state is not None:
+            if ch == "\\" and i + 1 < len(expr):
+                i += 2
+                continue
+            if ch == s_state:
+                s_state = None
+            i += 1
+            continue
+        if ch in ('"', "'"):
+            s_state = ch
+        elif ch == "(":
+            paren += 1
+        elif ch == ")":
+            paren -= 1
+        elif ch == "[":
+            bracket += 1
+        elif ch == "]":
+            bracket -= 1
+        elif ch == "{":
+            brace += 1
+        elif ch == "}":
+            brace -= 1
+        elif paren == 0 and bracket == 0 and brace == 0 and ch == sep:
+            parts.append(expr[start:i].strip())
+            start = i + 1
+        i += 1
+    parts.append(expr[start:].strip())
+    return parts
+
+
+def split_ternary(expr: str) -> tuple[str, str] | None:
+    paren = bracket = brace = 0
+    q_depth = 0
+    q_pos = -1
+    s_state: str | None = None
+    i = 0
+    while i < len(expr):
+        ch = expr[i]
+        if s_state is not None:
+            if ch == "\\" and i + 1 < len(expr):
+                i += 2
+                continue
+            if ch == s_state:
+                s_state = None
+            i += 1
+            continue
+        if ch in ('"', "'"):
+            s_state = ch
+        elif ch == "(":
+            paren += 1
+        elif ch == ")":
+            paren -= 1
+        elif ch == "[":
+            bracket += 1
+        elif ch == "]":
+            bracket -= 1
+        elif ch == "{":
+            brace += 1
+        elif ch == "}":
+            brace -= 1
+        elif paren == 0 and bracket == 0 and brace == 0:
+            if ch == "?" and expr[i : i + 2] != "?.":
+                if q_depth == 0:
+                    q_pos = i
+                q_depth += 1
+            elif ch == ":" and q_depth > 0:
+                q_depth -= 1
+                if q_depth == 0:
+                    return expr[q_pos + 1 : i].strip(), expr[i + 1 :].strip()
+        i += 1
+    return None
+
+
+def is_string_literal(expr: str) -> bool:
+    if len(expr) < 2 or expr[0] not in ('"', "'") or expr[-1] != expr[0]:
+        return False
+    quote = expr[0]
+    i = 1
+    while i < len(expr) - 1:
+        if expr[i] == "\\":
+            i += 2
+            continue
+        if expr[i] == quote:
+            return False
+        i += 1
+    return i == len(expr) - 1
+
+
+def parse_call(expr: str) -> tuple[str, list[str]] | None:
+    m = re.match(r"^([A-Za-z_][A-Za-z0-9_.]*)\s*\((.*)\)$", expr, re.DOTALL)
+    if not m:
+        return None
+    name, inside = m.group(1), m.group(2)
+    # Verify the opening `(` matches the final `)`.
+    depth = 1
+    s_state: str | None = None
+    i = 0
+    while i < len(inside):
+        ch = inside[i]
+        if s_state is not None:
+            if ch == "\\" and i + 1 < len(inside):
+                i += 2
+                continue
+            if ch == s_state:
+                s_state = None
+            i += 1
+            continue
+        if ch in ('"', "'"):
+            s_state = ch
+        elif ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                return None
+        i += 1
+    args = [a for a in split_top_level(inside, ",") if a != ""]
+    return name, args
+
+
+def is_static_qml_expr(expr: str) -> bool:
+    expr = strip_outer_parens(expr)
+    if not expr:
+        return True
+    tern = split_ternary(expr)
+    if tern is not None:
+        return is_static_qml_expr(tern[0]) and is_static_qml_expr(tern[1])
+    plus_parts = split_top_level(expr, "+")
+    if len(plus_parts) > 1:
+        return all(is_static_qml_expr(p) for p in plus_parts)
+    if is_string_literal(expr):
+        return True
+    call = parse_call(expr)
+    if call is not None:
+        name, args = call
+        if name == "i18n" and len(args) == 1 and is_string_literal(args[0]):
+            return True
+        if name == "i18nc" and len(args) == 2 and all(is_string_literal(a) for a in args):
+            return True
+        if name == "Texts.label" and len(args) == 1 and is_string_literal(args[0]):
+            return True
+        if name == "Texts.labelArgs" and len(args) == 2 and is_string_literal(args[0]):
+            arr = args[1].strip()
+            if arr.startswith("[") and arr.endswith("]"):
+                inner = arr[1:-1].strip()
+                items = [x for x in split_top_level(inner, ",") if x != ""]
+                return all(is_static_qml_expr(x) for x in items)
+    return False
 
 
 def is_allowed(allows: dict[int, set[str]], line_no: int, rule_id: str) -> bool:
     return rule_id in allows.get(line_no, ())
+
+
+def is_allowed_any(allows: dict[int, set[str]], lines: tuple[int, ...], rule_id: str) -> bool:
+    return any(is_allowed(allows, ln, rule_id) for ln in lines)
 
 
 violations: list[str] = []
@@ -180,12 +549,54 @@ for qml_path in sorted(gui_src.rglob("*.qml")):
         m_txt = RAW_TEXT_RE.search(line_text)
         if m_txt:
             end_idx = find_block_end(lines, idx, m_txt.end() - 1)
-            block_text = "\n".join(lines[idx : end_idx + 1])
-            if not re.search(r"\btextFormat\s*:\s*Text\.PlainText\b", block_text):
-                if not is_allowed(allows, line_no, "V-06"):
-                    violations.append(
-                        f"{rel}:{line_no}: V-06 raw Text without textFormat: Text.PlainText"
-                    )
+            props = extract_depth1_props(lines, idx, m_txt.end() - 1, end_idx)
+            has_plain = any(
+                p_name == "textFormat" and PLAIN_TEXT_FORMAT_RE.match(p_rhs)
+                for p_name, _, p_rhs in props
+            )
+            text_lines = tuple(p_ln for p_name, p_ln, _ in props if p_name == "text")
+            if not has_plain and not is_allowed_any(allows, (line_no,) + text_lines, "V-06"):
+                violations.append(
+                    f"{rel}:{line_no}: V-06 raw Text without textFormat: Text.PlainText"
+                )
+
+        m_lbl = LABEL_RE.search(line_text)
+        if m_lbl:
+            end_idx = find_block_end(lines, idx, m_lbl.end() - 1)
+            props = extract_depth1_props(lines, idx, m_lbl.end() - 1, end_idx)
+            has_plain = any(
+                p_name == "textFormat" and PLAIN_TEXT_FORMAT_RE.match(p_rhs)
+                for p_name, _, p_rhs in props
+            )
+            if not has_plain:
+                for p_name, p_ln, p_rhs in props:
+                    if p_name == "text" and not is_static_qml_expr(p_rhs):
+                        if not is_allowed_any(allows, (line_no, p_ln), "V-06"):
+                            violations.append(
+                                f"{rel}:{p_ln}: V-06 data-driven Label without textFormat: Text.PlainText"
+                            )
+
+        m_im = INLINE_MSG_RE.search(line_text)
+        if m_im:
+            end_idx = find_block_end(lines, idx, m_im.end() - 1)
+            props = extract_depth1_props(lines, idx, m_im.end() - 1, end_idx)
+            for p_name, p_ln, p_rhs in props:
+                if p_name == "text" and not is_static_qml_expr(p_rhs):
+                    if not is_allowed_any(allows, (line_no, p_ln), "V-06"):
+                        violations.append(
+                            f"{rel}:{p_ln}: V-06 data-driven InlineMessage text; use LiteralMessage with plainText"
+                        )
+
+        m_pd = PROMPT_DIALOG_RE.search(line_text)
+        if m_pd:
+            end_idx = find_block_end(lines, idx, m_pd.end() - 1)
+            props = extract_depth1_props(lines, idx, m_pd.end() - 1, end_idx)
+            for p_name, p_ln, p_rhs in props:
+                if p_name == "subtitle" and not is_static_qml_expr(p_rhs):
+                    if not is_allowed_any(allows, (line_no, p_ln), "V-06"):
+                        violations.append(
+                            f"{rel}:{p_ln}: V-06 data-driven PromptDialog subtitle; use plain-text child label"
+                        )
 
 if violations:
     for v in violations:

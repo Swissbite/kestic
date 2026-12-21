@@ -151,10 +151,10 @@ int scenario_restore_target_texts(const Ctx& c) {
         "the original location is chosen");
     CHECK(6519, wait_for_preview(r.model), "the preview at the original location is done");
     CHECK(6520, notes->property("visible").toBool(), "AC-M4-05-16 (f) the note is shown");
-    CHECK(6521, notes->property("text").toString().contains(loc(c.lang,
+    CHECK(6521, notes->property("plainText").toString().contains(loc(c.lang,
                        "Existing folders at this location get the permissions and modification time from the snapshot.",
                        "Vorhandene Ordner an diesem Ort erhalten Zugriffsrechte und Änderungszeit aus dem Snapshot.")),
-        qPrintable(QStringLiteral("AC-M4-05-16 (f) the folder note: ") + notes->property("text").toString()));
+        qPrintable(QStringLiteral("AC-M4-05-16 (f) the folder note: ") + notes->property("plainText").toString()));
     repaint_fully(w);
     CHECK(6522, save_screenshot(w, c.out_path), "screenshot failed");
 
@@ -482,7 +482,7 @@ int scenario_restore_dialog(const Ctx& c) {
     CHECK(8313, wait_for_preview(r.model), "the preview with «Always» is done");
     QObject* consequence = lookup<QObject>(w, "restoreConsequenceMessage");
     CHECK(8314, consequence && consequence->property("visible").toBool(), "AC-M4-05-4 (c) consequence shown");
-    CHECK_EQ(6235, consequence->property("text").toString(),
+    CHECK_EQ(6235, consequence->property("plainText").toString(),
         loc(c.lang, "Existing files will be overwritten. This cannot be undone.",
             "Vorhandene Dateien werden überschrieben. Das lässt sich nicht rückgängig machen."),
         "AC-M4-05-4 (c) the consequence before writing");
@@ -727,7 +727,7 @@ int scenario_foreign_restore(const Ctx& c) {
     QObject* consequence = lookup<QObject>(w, "restoreConsequenceMessage");
     CHECK(6729, consequence && consequence->property("visible").toBool(),
         "AC-M4-07-2 (a) / AC-M4-05-4 (c) the consequence is shown");
-    CHECK_EQ(6730, consequence->property("text").toString(),
+    CHECK_EQ(6730, consequence->property("plainText").toString(),
         loc(c.lang, "Existing files will be overwritten. This cannot be undone.",
             "Vorhandene Dateien werden überschrieben. Das lässt sich nicht rückgängig machen."),
         "AC-M4-07-2 (a) / AC-M4-05-4 (c) the consequence before writing");

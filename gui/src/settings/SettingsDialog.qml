@@ -240,6 +240,7 @@ Kirigami.ApplicationWindow {
 
             Controls.Label {
                 id: automaticHint
+                textFormat: Text.PlainText
                 text: i18n("The system restic from %1 on, otherwise the restic managed by Kestic.", appBackend.resticMinimumVersion())
                 opacity: 0.75
                 wrapMode: Text.WordWrap
@@ -711,6 +712,7 @@ Kirigami.ApplicationWindow {
                 Controls.Label {
                     objectName: "resticMinimumLabel"
                     visible: appBackend.restic_explain_minimum
+                    textFormat: Text.PlainText
                     text: Texts.labelArgs("restic_explain_minimum", [appBackend.resticMinimumVersion()])
                     opacity: 0.75
                     wrapMode: Text.WordWrap
