@@ -512,9 +512,19 @@ Kirigami.ScrollablePage {
             text: page.group === "unassigned" ? i18n("No unassigned snapshots")
                 : page.group === "orphaned" ? i18n("No orphaned backups")
                 : Texts.label("no_snapshots_yet")
-            explanation: page.group === "" ? page.backUpNowReason() : ""
             // Only a backup of this computer can be started; a further group cannot.
             helpfulAction: page.group === "" ? restoreBackUpNowAction : null
+
+            Controls.Label {
+                objectName: "restoreSnapshotsEmptyExplanation"
+                visible: page.group === "" && page.backUpNowReason() !== ""
+                text: page.backUpNowReason()
+                textFormat: Text.PlainText
+                opacity: 0.75
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
         }
 
         Kirigami.Action {
@@ -575,6 +585,26 @@ Kirigami.ScrollablePage {
                     Layout.fillWidth: true
                     text: sectionItem.lineBreak < 0 ? sectionItem.section
                         : sectionItem.section.substring(0, sectionItem.lineBreak)
+                    contentItem: RowLayout {
+                        spacing: Kirigami.Units.largeSpacing
+                        Kirigami.Heading {
+                            Layout.maximumWidth: parent.width
+                            Layout.alignment: Qt.AlignVCenter
+                            opacity: 0.75
+                            level: 5
+                            type: Kirigami.Heading.Primary
+                            text: sectionHeader.text
+                            textFormat: Text.PlainText
+                            elide: Text.ElideRight
+                            font.weight: Font.Bold
+                            Accessible.ignored: true
+                        }
+                        Kirigami.Separator {
+                            Layout.fillWidth: true
+                            Layout.alignment: Qt.AlignVCenter
+                            Accessible.ignored: true
+                        }
+                    }
                 }
                 Controls.Label {
                     objectName: "restoreSnapshotSectionDetail"

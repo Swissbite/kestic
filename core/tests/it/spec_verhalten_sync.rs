@@ -13,16 +13,19 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// Directories scanned for referenced AC IDs.
-const SCAN_DIRS: [&str; 9] = [
+const SCAN_DIRS: [&str; 12] = [
     "core",
     "daemon",
     "gui",
     "i18n",
     "test-support",
+    "build-stamp",
     ".github",
+    ".agents",
     "scripts",
     "packaging",
     "docs",
+    "site/src",
 ];
 
 /// Parses an AC ID matching `AC-M<digits>-(<digits>[a-z]*|Q)-<digits>` at the start of `s`.
@@ -190,6 +193,15 @@ fn find_missing_ac_refs(
     for rel in scan_dirs {
         walk_files(&root.join(rel), &mut files);
     }
+    if let Ok(entries) = fs::read_dir(root) {
+        let mut root_mds: Vec<PathBuf> = entries
+            .filter_map(Result::ok)
+            .map(|e| e.path())
+            .filter(|p| p.is_file() && p.extension().is_some_and(|ext| ext == "md"))
+            .collect();
+        root_mds.sort();
+        files.extend(root_mds);
+    }
 
     let mut missing = Vec::new();
     for path in files {
@@ -340,6 +352,7 @@ fn detects_duplicate_missing_and_legacy_milestone_violations() {
     let docs_dir = root.join("docs");
     fs::create_dir_all(&docs_dir).expect("create docs");
     fs::write(docs_dir.join("note.md"), "See AC-M9-98-1\n").expect("write docs/note.md");
+    fs::write(root.join("ACCESSIBILITY.md"), "See AC-M9-97-1\n").expect("write ACCESSIBILITY.md");
     let defined: BTreeSet<String> = defined_map.into_keys().collect();
     let deferred: BTreeSet<String> = ["AC-M6-07-1".to_owned()].into_iter().collect();
     let missing = find_missing_ac_refs(
@@ -358,8 +371,9 @@ fn detects_duplicate_missing_and_legacy_milestone_violations() {
             "core/tests/sample.rs:1: AC-M6-47b-1".to_owned(),
             "core/tests/sample.rs:1: AC-M6-47c-2".to_owned(),
             "docs/note.md:1: AC-M9-98-1".to_owned(),
+            "ACCESSIBILITY.md:1: AC-M9-97-1".to_owned(),
         ],
-        "must report every missing AC reference (including alphanumeric story suffixes and docs/) with path and line number"
+        "must report every missing AC reference (including alphanumeric story suffixes, docs/, and root markdown) with path and line number"
     );
 }
 

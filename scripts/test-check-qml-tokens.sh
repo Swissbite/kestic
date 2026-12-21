@@ -277,6 +277,82 @@ Kirigami.InlineMessage {
 QML
     expect_pass "T4b: allow comment above component header"
 
+    make_qml <<'QML'
+import org.kde.kirigami as Kirigami
+Kirigami.SelectableLabel { text: userControlledPath }
+QML
+    expect_fail "T4b: data-driven SelectableLabel without TextEdit.PlainText" "V-06"
+
+    make_qml <<'QML'
+import org.kde.kirigami as Kirigami
+Kirigami.SelectableLabel {
+    textFormat: TextEdit.PlainText
+    text: userControlledPath
+}
+QML
+    expect_pass "T4b: data-driven SelectableLabel with TextEdit.PlainText"
+
+    make_qml <<'QML'
+import org.kde.kirigami as Kirigami
+Kirigami.Heading { text: i18n("Backup %1", userBackupName) }
+QML
+    expect_fail "T4b: data-driven Heading without Text.PlainText" "V-06"
+
+    make_qml <<'QML'
+import org.kde.kirigami as Kirigami
+Kirigami.ListSectionHeader { text: sectionTitle }
+QML
+    expect_fail "T4b: data-driven ListSectionHeader without plain-text contentItem" "V-06"
+
+    make_qml <<'QML'
+import org.kde.kirigami as Kirigami
+Kirigami.PlaceholderMessage {
+    text: i18n("Empty")
+    explanation: dynamicBlockingMessage
+}
+QML
+    expect_fail "T4b: data-driven PlaceholderMessage explanation" "V-06"
+
+    make_qml <<'QML'
+import org.kde.kirigami as Kirigami
+Kirigami.PromptDialog { title: i18n("Delete %1?", userBackupName) }
+QML
+    expect_fail "T4b: data-driven PromptDialog title" "V-06"
+
+    make_qml <<'QML'
+import net.daester.kestic 1.0
+UnsavedChangesDialog { subtitle: dynamicText }
+QML
+    expect_fail "T4b: data-driven UnsavedChangesDialog subtitle" "V-06"
+
+    make_qml <<'QML'
+import QtQuick
+import QtQuick.Controls as Controls
+Row { Controls.Label { textFormat: Text.PlainText; text: "Static" } Controls.Label { text: userControlledPath } }
+QML
+    expect_fail "T4b: second Controls.Label on same line without Text.PlainText" "V-06"
+
+    make_qml <<'QML'
+import QtQuick.Controls as Controls
+Controls.Label
+{
+    text: userControlledPath
+}
+QML
+    expect_fail "T4b: Controls.Label with opening brace on next line" "V-06"
+
+    make_qml <<'QML'
+import QtQuick.Controls as Controls
+Controls.Label { property string s: `}`; text: userControlledPath }
+QML
+    expect_fail "T4b: backtick template literal with closing brace before text:" "V-06"
+
+    make_qml <<'QML'
+import QtQuick.Controls as Controls
+Controls.Label { text: `Hello ${userPath}` }
+QML
+    expect_fail "T4b: backtick template literal with interpolation" "V-06"
+
     # AC-M7-508-2 (b): explicit allowlist comment with reason works; without reason or wrong rule fails.
     make_qml <<'QML'
 import QtQuick.Controls as Controls

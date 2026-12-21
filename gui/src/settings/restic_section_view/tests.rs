@@ -281,6 +281,20 @@ fn switch_after_install_only_for_its_own_installation() {
     let mut overridden = started();
     overridden.cancel();
     assert!(!overridden.finish("install-1", "done"));
+    // cancelling before StartResticInstall replies invalidates the in-flight arm token
+    let mut cancelled_in_flight = PendingSwitch::default();
+    let token = cancelled_in_flight.arm();
+    cancelled_in_flight.cancel();
+    cancelled_in_flight.bind(token, "install-1");
+    assert!(!cancelled_in_flight.finish("install-1", "done"));
+    // a newer arm supersedes an older token
+    let mut superseded = PendingSwitch::default();
+    let t1 = superseded.arm();
+    let t2 = superseded.arm();
+    superseded.bind(t1, "install-1");
+    assert!(!superseded.finish("install-1", "done"));
+    superseded.bind(t2, "install-2");
+    assert!(superseded.finish("install-2", "done"));
 }
 
 /// AC-M5-07-5: a refused removal of the app-managed restic names it as in use; other refusals

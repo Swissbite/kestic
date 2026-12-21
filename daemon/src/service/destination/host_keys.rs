@@ -29,10 +29,6 @@ const OFFER_LIFETIME: time::Duration = time::Duration::minutes(10);
 enum Offered {
     New(ScannedHostKey),
     Replacement(HostKeyReplacement),
-    #[cfg(test)]
-    TestNew,
-    #[cfg(test)]
-    TestReplacement,
 }
 
 struct Offer<T> {
@@ -170,8 +166,6 @@ pub(crate) fn trust_host_key_unlocked(
     let (offers, key) = take_offer(shared, host_key_id, |offered| match offered {
         Offered::New(key) => Some(key.clone()),
         Offered::Replacement(_) => None,
-        #[cfg(test)]
-        Offered::TestNew | Offered::TestReplacement => None,
     })?;
     let paths = shared
         .lock_unpoisoned()
@@ -199,8 +193,6 @@ pub(crate) fn replace_host_key_unlocked(
     let (offers, replacement) = take_offer(shared, host_key_id, |offered| match offered {
         Offered::Replacement(r) => Some(r.clone()),
         Offered::New(_) => None,
-        #[cfg(test)]
-        Offered::TestNew | Offered::TestReplacement => None,
     })?;
     let paths = shared
         .lock_unpoisoned()

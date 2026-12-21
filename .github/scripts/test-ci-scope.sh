@@ -144,7 +144,7 @@ while IFS= read -r file; do
     module="$(basename "$file" .rs)"
     check true "$([[ "$file" == */tests/it/"$module".rs ]] && grep -q " $module\$" <<< "$CI_SPEC_TESTS" &&
         echo true || echo false)" "AC-M6-14-2 (a): $file reads docs/spec/ and is in CI_SPEC_TESTS"
-done < <(cd "$root" && git grep -lE '"[^"]*docs/spec|join\("spec"\)' -- '*.rs')
+done < <(cd "$root" && git grep -lE '"[^"]*docs/spec|join\("spec([/"]|\b)' -- '*.rs')
 while read -r package module; do
     found=false
     while IFS= read -r file; do
@@ -180,7 +180,7 @@ done < <(cd "$root" && git grep -lE '"(README|ACCESSIBILITY|CONTRIBUTING|AGENTS)
 while IFS= read -r file; do
     module="$(basename "$file" .rs)"
     case "$module" in
-        m5_gui_smoke | m6_s36_clippy_lints) continue ;;
+        m5_gui_smoke | m6_s36_clippy_lints | spec_verhalten_sync) continue ;;
     esac
     check true "$(grep -qF "$module" <<< "$site_tests_block" && echo true || echo false)" \
         "AC-M6-14-2 (b): $file reads site/ and is in _site-tests"

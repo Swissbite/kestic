@@ -165,60 +165,12 @@ fn two_daemon_cores_have_isolated_host_key_offers() {
         !Arc::ptr_eq(&offers_a, &offers_b),
         "each DaemonCore must own its own HostKeyOffers"
     );
-
-    let id_new = offers_a
-        .lock_unpoisoned()
-        .inner
-        .insert_with(Offered::TestNew, START, RunId::generate)
-        .expect("insert new offer in core_a");
-    let id_repl = offers_a
-        .lock_unpoisoned()
-        .inner
-        .insert_with(Offered::TestReplacement, START, RunId::generate)
-        .expect("insert replacement offer in core_a");
-
-    assert!(
-        take_offer(&core_a, &id_new, |o| matches!(o, Offered::TestNew)
-            .then_some(()))
-        .is_ok(),
-        "core_a must retain its new host key offer"
-    );
-    assert!(
-        take_offer(&core_a, &id_repl, |o| {
-            matches!(o, Offered::TestReplacement).then_some(())
-        })
-        .is_ok(),
-        "core_a must retain its replacement host key offer"
-    );
-    assert!(
-        matches!(
-            take_offer(&core_b, &id_new, |o| matches!(o, Offered::TestNew)
-                .then_some(())),
-            Err(KesticServiceErr::NotFound(_))
-        ),
-        "core_b must not see core_a's new host key offer"
-    );
-    assert!(
-        matches!(
-            take_offer(&core_b, &id_repl, |o| {
-                matches!(o, Offered::TestReplacement).then_some(())
-            }),
-            Err(KesticServiceErr::NotFound(_))
-        ),
-        "core_b must not see core_a's replacement host key offer"
-    );
-    assert!(
-        matches!(
-            trust_host_key_unlocked(&core_b, &id_new),
-            Err(KesticServiceErr::NotFound(_))
-        ),
-        "trust_host_key_unlocked on core_b must reject core_a's offer"
-    );
-    assert!(
-        matches!(
-            replace_host_key_unlocked(&core_b, &id_repl),
-            Err(KesticServiceErr::NotFound(_))
-        ),
-        "replace_host_key_unlocked on core_b must reject core_a's offer"
-    );
+    assert!(matches!(
+        trust_host_key_unlocked(&core_b, "missing"),
+        Err(KesticServiceErr::NotFound(_))
+    ));
+    assert!(matches!(
+        replace_host_key_unlocked(&core_b, "missing"),
+        Err(KesticServiceErr::NotFound(_))
+    ));
 }

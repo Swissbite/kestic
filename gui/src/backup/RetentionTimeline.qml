@@ -408,7 +408,7 @@ ColumnLayout {
             }
         }
 
-        Controls.ToolTip {
+        WrappedToolTip {
             objectName: "retentionTimelineDetail"
             visible: chart.showsDetail
             x: root.current >= 0 && root.current < root.snapshots.length

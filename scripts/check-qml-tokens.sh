@@ -27,19 +27,37 @@ NAMED_COLOR_RE = re.compile(
 FONT_SIZE_RE = re.compile(r"\bfont\.(pixelSize|pointSize)\s*:\s*(.+)")
 THEME_FONT_RHS_RE = re.compile(r"^Kirigami\.Theme\.[A-Za-z]+Font\.(pixelSize|pointSize)\b")
 DISABLED_TEXT_RE = re.compile(r"\bdisabledTextColor\b")
-TOOLBUTTON_RE = re.compile(r"\b(?:[A-Za-z_][A-Za-z0-9_]*\.)?ToolButton\s*\{")
-RAW_TEXT_RE = re.compile(r"(?<![A-Za-z0-9_.])Text\s*\{")
-LABEL_RE = re.compile(r"(?<![A-Za-z0-9_.])(?:[A-Za-z_][A-Za-z0-9_]*\.)?Label\s*\{")
-INLINE_MSG_RE = re.compile(r"(?<![A-Za-z0-9_.])(?:[A-Za-z_][A-Za-z0-9_]*\.)?InlineMessage\s*\{")
-PROMPT_DIALOG_RE = re.compile(r"(?<![A-Za-z0-9_.])(?:[A-Za-z_][A-Za-z0-9_]*\.)?PromptDialog\s*\{")
-DEPTH1_PROP_RE = re.compile(r"^\s*(text|subtitle|textFormat)\s*:\s*(.*)$")
+TOOLBUTTON_RE = re.compile(r"\b(?:[A-Za-z_][A-Za-z0-9_]*\.)?ToolButton(?=\s*(?:\{|$))")
+RAW_TEXT_RE = re.compile(r"(?<![A-Za-z0-9_.])Text(?=\s*(?:\{|$))")
+LABEL_RE = re.compile(r"(?<![A-Za-z0-9_.])(?:[A-Za-z_][A-Za-z0-9_]*\.)?Label(?=\s*(?:\{|$))")
+SELECTABLE_LABEL_RE = re.compile(
+    r"(?<![A-Za-z0-9_.])(?:[A-Za-z_][A-Za-z0-9_]*\.)?SelectableLabel(?=\s*(?:\{|$))"
+)
+HEADING_RE = re.compile(r"(?<![A-Za-z0-9_.])(?:[A-Za-z_][A-Za-z0-9_]*\.)?Heading(?=\s*(?:\{|$))")
+LIST_SECTION_RE = re.compile(
+    r"(?<![A-Za-z0-9_.])(?:[A-Za-z_][A-Za-z0-9_]*\.)?ListSectionHeader(?=\s*(?:\{|$))"
+)
+PLACEHOLDER_RE = re.compile(
+    r"(?<![A-Za-z0-9_.])(?:[A-Za-z_][A-Za-z0-9_]*\.)?PlaceholderMessage(?=\s*(?:\{|$))"
+)
+INLINE_MSG_RE = re.compile(
+    r"(?<![A-Za-z0-9_.])(?:[A-Za-z_][A-Za-z0-9_]*\.)?InlineMessage(?=\s*(?:\{|$))"
+)
+PROMPT_DIALOG_RE = re.compile(
+    r"(?<![A-Za-z0-9_.])(?:[A-Za-z_][A-Za-z0-9_]*\.)?PromptDialog(?=\s*(?:\{|$))"
+)
+UNSAVED_DIALOG_RE = re.compile(
+    r"(?<![A-Za-z0-9_.])(?:[A-Za-z_][A-Za-z0-9_]*\.)?UnsavedChangesDialog(?=\s*(?:\{|$))"
+)
+DEPTH1_PROP_RE = re.compile(r"^\s*(text|title|subtitle|explanation|textFormat|contentItem)\s*:\s*(.*)$")
 HEADER_OR_PROP_RE = re.compile(
     r"^\s*(?:readonly\s+property\b|default\s+property\b|required\s+property\b|"
     r"property\b|signal\b|function\b|component\b|"
     r"[A-Za-z_][A-Za-z0-9_.]*\s*:|"
     r"[A-Z][A-Za-z0-9_.]*\s*\{)"
 )
-PLAIN_TEXT_FORMAT_RE = re.compile(r"^Text\.PlainText\b")
+PLAIN_TEXT_FORMAT_RE = re.compile(r"^(?:Text|TextEdit)\.PlainText\b")
+STRING_QUOTES = ('"', "'", "`")
 
 
 def strip_comments_and_collect_allows(text: str):
@@ -82,7 +100,8 @@ def strip_comments_and_collect_allows(text: str):
                 in_str = None
             elif ch == "\n":
                 line += 1
-                in_str = None
+                if in_str != "`":
+                    in_str = None
             i += 1
             continue
 
@@ -106,7 +125,7 @@ def strip_comments_and_collect_allows(text: str):
             i = end
             continue
 
-        if ch in ('"', "'"):
+        if ch in STRING_QUOTES:
             in_str = ch
         elif ch == "\n":
             line += 1
@@ -114,6 +133,24 @@ def strip_comments_and_collect_allows(text: str):
         i += 1
 
     return "".join(out_chars).splitlines(), allows
+
+
+def resolve_open_brace(lines: list[str], idx: int, end_col: int) -> tuple[int, int] | None:
+    """Locate the `{` opening a QML block on the same line or the next non-blank line."""
+    rest = lines[idx][end_col:]
+    stripped = rest.lstrip()
+    if stripped.startswith("{"):
+        return idx, end_col + (len(rest) - len(stripped))
+    if stripped != "":
+        return None
+    for j in range(idx + 1, len(lines)):
+        nxt = lines[j].lstrip()
+        if nxt == "":
+            continue
+        if nxt.startswith("{"):
+            return j, len(lines[j]) - len(nxt)
+        return None
+    return None
 
 
 def brace_delta(segment: str, in_str: str | None = None) -> tuple[int, str | None]:
@@ -131,7 +168,7 @@ def brace_delta(segment: str, in_str: str | None = None) -> tuple[int, str | Non
                 in_str = None
             i += 1
             continue
-        if ch in ('"', "'"):
+        if ch in STRING_QUOTES:
             in_str = ch
         elif ch == "{":
             delta += 1
@@ -159,7 +196,7 @@ def find_block_end(lines: list[str], start_idx: int, start_col: int) -> int:
                     in_str = None
                 i += 1
                 continue
-            if ch in ('"', "'"):
+            if ch in STRING_QUOTES:
                 in_str = ch
             elif ch == "{":
                 depth += 1
@@ -168,7 +205,8 @@ def find_block_end(lines: list[str], start_idx: int, start_col: int) -> int:
                 if depth == 0:
                     return idx
             i += 1
-        in_str = None
+        if in_str != "`":
+            in_str = None
     return len(lines) - 1
 
 
@@ -200,7 +238,7 @@ def extract_depth1_props(
                     s_state = None
                 i += 1
                 continue
-            if ch in ('"', "'"):
+            if ch in STRING_QUOTES:
                 s_state = ch
             elif ch == "(":
                 cur_paren += 1
@@ -246,7 +284,8 @@ def extract_depth1_props(
                     props.append((m.group(1), idx + 1, m.group(2).strip()))
             d_inline, in_str = brace_delta(inline, in_str)
             depth += d_inline
-            in_str = None
+            if in_str != "`":
+                in_str = None
             continue
 
         stripped = raw_seg.strip()
@@ -262,7 +301,8 @@ def extract_depth1_props(
                 update_expr_balance(raw_seg)
                 d_line, in_str = brace_delta(raw_seg, in_str)
                 depth += d_line
-                in_str = None
+                if in_str != "`":
+                    in_str = None
                 if cur_paren <= 0 and cur_bracket <= 0 and cur_brace <= 0 and stripped.endswith(";"):
                     flush()
                 continue
@@ -282,12 +322,14 @@ def extract_depth1_props(
                     flush()
                 d_line, in_str = brace_delta(raw_seg, in_str)
                 depth += d_line
-                in_str = None
+                if in_str != "`":
+                    in_str = None
                 continue
 
         d_line, in_str = brace_delta(raw_seg, in_str)
         depth += d_line
-        in_str = None
+        if in_str != "`":
+            in_str = None
 
     flush()
     return props
@@ -310,7 +352,7 @@ def strip_outer_parens(expr: str) -> str:
                     s_state = None
                 i += 1
                 continue
-            if ch in ('"', "'"):
+            if ch in STRING_QUOTES:
                 s_state = ch
             elif ch == "(":
                 depth += 1
@@ -343,7 +385,7 @@ def split_top_level(expr: str, sep: str) -> list[str]:
                 s_state = None
             i += 1
             continue
-        if ch in ('"', "'"):
+        if ch in STRING_QUOTES:
             s_state = ch
         elif ch == "(":
             paren += 1
@@ -381,7 +423,7 @@ def split_ternary(expr: str) -> tuple[str, str] | None:
                 s_state = None
             i += 1
             continue
-        if ch in ('"', "'"):
+        if ch in STRING_QUOTES:
             s_state = ch
         elif ch == "(":
             paren += 1
@@ -409,9 +451,11 @@ def split_ternary(expr: str) -> tuple[str, str] | None:
 
 
 def is_string_literal(expr: str) -> bool:
-    if len(expr) < 2 or expr[0] not in ('"', "'") or expr[-1] != expr[0]:
+    if len(expr) < 2 or expr[0] not in STRING_QUOTES or expr[-1] != expr[0]:
         return False
     quote = expr[0]
+    if quote == "`" and "${" in expr:
+        return False
     i = 1
     while i < len(expr) - 1:
         if expr[i] == "\\":
@@ -442,7 +486,7 @@ def parse_call(expr: str) -> tuple[str, list[str]] | None:
                 s_state = None
             i += 1
             continue
-        if ch in ('"', "'"):
+        if ch in STRING_QUOTES:
             s_state = ch
         elif ch == "(":
             depth += 1
@@ -528,75 +572,135 @@ for qml_path in sorted(gui_src.rglob("*.qml")):
                 f"{rel}:{line_no}: V-05 disabledTextColor; use default text color with opacity or explicit allowlist"
             )
 
-        m_tb = TOOLBUTTON_RE.search(line_text)
-        if m_tb:
-            end_idx = find_block_end(lines, idx, m_tb.end() - 1)
-            for b_idx in range(idx, end_idx + 1):
+        for m_tb in TOOLBUTTON_RE.finditer(line_text):
+            pos = resolve_open_brace(lines, idx, m_tb.end())
+            if pos is None:
+                continue
+            open_idx, open_col = pos
+            end_idx = find_block_end(lines, open_idx, open_col)
+            for b_idx in range(open_idx, end_idx + 1):
                 if re.search(r"\bcontentItem\s*:", lines[b_idx]):
                     # Only flag if this contentItem is at the ToolButton's own brace depth (1).
                     depth = 0
-                    for c_idx in range(idx, b_idx + 1):
-                        seg = lines[c_idx][m_tb.end() - 1:] if c_idx == idx else lines[c_idx]
+                    in_s = None
+                    for c_idx in range(open_idx, b_idx + 1):
+                        seg = lines[c_idx][open_col:] if c_idx == open_idx else lines[c_idx]
                         if c_idx == b_idx:
                             col = lines[b_idx].find("contentItem")
-                            seg = seg[: col - (m_tb.end() - 1 if c_idx == idx else 0)]
-                        depth += seg.count("{") - seg.count("}")
+                            seg = seg[: col - (open_col if c_idx == open_idx else 0)]
+                        d_seg, in_s = brace_delta(seg, in_s)
+                        depth += d_seg
                     if depth == 1 and not is_allowed(allows, b_idx + 1, "V-04"):
                         violations.append(
                             f"{rel}:{b_idx + 1}: V-04 ToolButton with custom contentItem; use text/icon.name/display"
                         )
 
-        m_txt = RAW_TEXT_RE.search(line_text)
-        if m_txt:
-            end_idx = find_block_end(lines, idx, m_txt.end() - 1)
-            props = extract_depth1_props(lines, idx, m_txt.end() - 1, end_idx)
+        for m_txt in RAW_TEXT_RE.finditer(line_text):
+            pos = resolve_open_brace(lines, idx, m_txt.end())
+            if pos is None:
+                continue
+            open_idx, open_col = pos
+            end_idx = find_block_end(lines, open_idx, open_col)
+            props = extract_depth1_props(lines, open_idx, open_col, end_idx)
             has_plain = any(
                 p_name == "textFormat" and PLAIN_TEXT_FORMAT_RE.match(p_rhs)
                 for p_name, _, p_rhs in props
             )
             text_lines = tuple(p_ln for p_name, p_ln, _ in props if p_name == "text")
-            if not has_plain and not is_allowed_any(allows, (line_no,) + text_lines, "V-06"):
+            if not has_plain and not is_allowed_any(allows, (line_no, open_idx + 1) + text_lines, "V-06"):
                 violations.append(
                     f"{rel}:{line_no}: V-06 raw Text without textFormat: Text.PlainText"
                 )
 
-        m_lbl = LABEL_RE.search(line_text)
-        if m_lbl:
-            end_idx = find_block_end(lines, idx, m_lbl.end() - 1)
-            props = extract_depth1_props(lines, idx, m_lbl.end() - 1, end_idx)
-            has_plain = any(
-                p_name == "textFormat" and PLAIN_TEXT_FORMAT_RE.match(p_rhs)
-                for p_name, _, p_rhs in props
+        for label_re, label_kind, expected_fmt in (
+            (LABEL_RE, "Label", "Text.PlainText"),
+            (SELECTABLE_LABEL_RE, "SelectableLabel", "TextEdit.PlainText"),
+            (HEADING_RE, "Heading", "Text.PlainText"),
+        ):
+            for m_lbl in label_re.finditer(line_text):
+                pos = resolve_open_brace(lines, idx, m_lbl.end())
+                if pos is None:
+                    continue
+                open_idx, open_col = pos
+                end_idx = find_block_end(lines, open_idx, open_col)
+                props = extract_depth1_props(lines, open_idx, open_col, end_idx)
+                has_plain = any(
+                    p_name == "textFormat" and PLAIN_TEXT_FORMAT_RE.match(p_rhs)
+                    for p_name, _, p_rhs in props
+                )
+                if not has_plain:
+                    for p_name, p_ln, p_rhs in props:
+                        if p_name == "text" and not is_static_qml_expr(p_rhs):
+                            if not is_allowed_any(allows, (line_no, open_idx + 1, p_ln), "V-06"):
+                                violations.append(
+                                    f"{rel}:{p_ln}: V-06 data-driven {label_kind} without textFormat: {expected_fmt}"
+                                )
+
+        for m_lsh in LIST_SECTION_RE.finditer(line_text):
+            pos = resolve_open_brace(lines, idx, m_lsh.end())
+            if pos is None:
+                continue
+            open_idx, open_col = pos
+            end_idx = find_block_end(lines, open_idx, open_col)
+            props = extract_depth1_props(lines, open_idx, open_col, end_idx)
+            ci_props = [p_rhs for p_name, _, p_rhs in props if p_name == "contentItem"]
+            has_plain_ci = any(
+                re.search(r"\btextFormat\s*:\s*(?:Text|TextEdit)\.PlainText\b", rhs)
+                for rhs in ci_props
             )
-            if not has_plain:
+            if not has_plain_ci:
                 for p_name, p_ln, p_rhs in props:
                     if p_name == "text" and not is_static_qml_expr(p_rhs):
-                        if not is_allowed_any(allows, (line_no, p_ln), "V-06"):
+                        if not is_allowed_any(allows, (line_no, open_idx + 1, p_ln), "V-06"):
                             violations.append(
-                                f"{rel}:{p_ln}: V-06 data-driven Label without textFormat: Text.PlainText"
+                                f"{rel}:{p_ln}: V-06 data-driven ListSectionHeader text without plain-text contentItem"
                             )
 
-        m_im = INLINE_MSG_RE.search(line_text)
-        if m_im:
-            end_idx = find_block_end(lines, idx, m_im.end() - 1)
-            props = extract_depth1_props(lines, idx, m_im.end() - 1, end_idx)
+        for m_im in INLINE_MSG_RE.finditer(line_text):
+            pos = resolve_open_brace(lines, idx, m_im.end())
+            if pos is None:
+                continue
+            open_idx, open_col = pos
+            end_idx = find_block_end(lines, open_idx, open_col)
+            props = extract_depth1_props(lines, open_idx, open_col, end_idx)
             for p_name, p_ln, p_rhs in props:
                 if p_name == "text" and not is_static_qml_expr(p_rhs):
-                    if not is_allowed_any(allows, (line_no, p_ln), "V-06"):
+                    if not is_allowed_any(allows, (line_no, open_idx + 1, p_ln), "V-06"):
                         violations.append(
                             f"{rel}:{p_ln}: V-06 data-driven InlineMessage text; use LiteralMessage with plainText"
                         )
 
-        m_pd = PROMPT_DIALOG_RE.search(line_text)
-        if m_pd:
-            end_idx = find_block_end(lines, idx, m_pd.end() - 1)
-            props = extract_depth1_props(lines, idx, m_pd.end() - 1, end_idx)
+        for m_pm in PLACEHOLDER_RE.finditer(line_text):
+            pos = resolve_open_brace(lines, idx, m_pm.end())
+            if pos is None:
+                continue
+            open_idx, open_col = pos
+            end_idx = find_block_end(lines, open_idx, open_col)
+            props = extract_depth1_props(lines, open_idx, open_col, end_idx)
             for p_name, p_ln, p_rhs in props:
-                if p_name == "subtitle" and not is_static_qml_expr(p_rhs):
-                    if not is_allowed_any(allows, (line_no, p_ln), "V-06"):
+                if p_name in ("text", "explanation") and not is_static_qml_expr(p_rhs):
+                    if not is_allowed_any(allows, (line_no, open_idx + 1, p_ln), "V-06"):
                         violations.append(
-                            f"{rel}:{p_ln}: V-06 data-driven PromptDialog subtitle; use plain-text child label"
+                            f"{rel}:{p_ln}: V-06 data-driven PlaceholderMessage {p_name}; use plain-text child label"
                         )
+
+        for dlg_re, dlg_kind in (
+            (PROMPT_DIALOG_RE, "PromptDialog"),
+            (UNSAVED_DIALOG_RE, "UnsavedChangesDialog"),
+        ):
+            for m_pd in dlg_re.finditer(line_text):
+                pos = resolve_open_brace(lines, idx, m_pd.end())
+                if pos is None:
+                    continue
+                open_idx, open_col = pos
+                end_idx = find_block_end(lines, open_idx, open_col)
+                props = extract_depth1_props(lines, open_idx, open_col, end_idx)
+                for p_name, p_ln, p_rhs in props:
+                    if p_name in ("title", "subtitle") and not is_static_qml_expr(p_rhs):
+                        if not is_allowed_any(allows, (line_no, open_idx + 1, p_ln), "V-06"):
+                            violations.append(
+                                f"{rel}:{p_ln}: V-06 data-driven {dlg_kind} {p_name}; use plain-text child label"
+                            )
 
 if violations:
     for v in violations:

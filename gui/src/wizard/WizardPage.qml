@@ -100,6 +100,7 @@ Kirigami.ScrollablePage {
         objectName: wizard.discardObjectName
         // The prompt removes or discards something: «Cancel» takes the focus.
         readonly property bool cancelTakesFocus: true
+        // qml-token-allow: V-06 all callers pass static i18n literals to discardTitle
         title: wizard.discardTitle
         subtitle: Texts.label("nothing_created_yet")
         standardButtons: Kirigami.Dialog.Discard | Kirigami.Dialog.Cancel

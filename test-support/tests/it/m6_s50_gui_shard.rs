@@ -30,6 +30,12 @@ const HEAVY_MARKERS: &[&str] = &[
     "restic_binaries_",
     "latest_restic",
     "isolated_restic",
+    "ReleaseMock",
+    "DelayedDaemon",
+    "HeadlessKeyring",
+    "spawn_m3_daemon",
+    "restic_variants_",
+    "latest_variant",
 ];
 
 /// One `[[profile.<name>.overrides]]` section parsed from `.config/nextest.toml`.
@@ -944,21 +950,49 @@ fn discover_workspace_tests() -> Vec<DiscoveredTest> {
         ("core", "kestic-core"),
         ("daemon", "kestic-daemon"),
         ("i18n", "kestic-i18n"),
+        ("build-stamp", "kestic-build-stamp"),
         ("test-support", "kestic-test-support"),
     ] {
         let it_dir = root.join(dir).join("tests").join("it");
+        if !it_dir.is_dir() {
+            continue;
+        }
         for path in files_with_ext(&it_dir, "rs") {
-            if path.parent() != Some(it_dir.as_path()) {
-                continue;
-            }
-            let Some(name) = path.file_stem().and_then(|n| n.to_str()) else {
+            let Ok(rel) = path.strip_prefix(&it_dir) else {
                 continue;
             };
-            if name == "main" {
+            let parts: Vec<&str> = rel
+                .components()
+                .filter_map(|c| c.as_os_str().to_str())
+                .collect();
+            if parts.is_empty() || parts[0] == "common" || parts[0] == "main.rs" {
                 continue;
             }
+            // `m0_s05_deb_packaging` and its submodules run in the dedicated `deb-check` CI job.
+            if pkg == "kestic-core" && parts[0] == "m0_s05_deb_packaging" {
+                continue;
+            }
+            let module = if parts.len() == 1 {
+                path.file_stem()
+                    .and_then(|n| n.to_str())
+                    .expect("file stem")
+                    .to_string()
+            } else {
+                let mut segs: Vec<String> = parts[..parts.len() - 1]
+                    .iter()
+                    .map(|s| (*s).to_string())
+                    .collect();
+                let stem = path
+                    .file_stem()
+                    .and_then(|n| n.to_str())
+                    .expect("file stem");
+                if stem != "mod" {
+                    segs.push(stem.to_string());
+                }
+                segs.join("::")
+            };
             let src = fs::read_to_string(&path).expect("read integration test file");
-            tests.extend(discover_tests_in_file(pkg, name, &src));
+            tests.extend(discover_tests_in_file(pkg, &module, &src));
         }
     }
     tests
@@ -1243,6 +1277,7 @@ fn run_lang_smoke() { let _ = SmokeContext; }
 #[test] fn ac_m7_425_5_gui() { SmokeContext; }
 #[test] fn ac_m7_425_6_latest() { let _ = latest_restic(); }
 #[test] fn ac_m7_425_7_isolated() { let _ = isolated_restic(); }
+#[test] fn ac_m7_425_8_release() { let _ = ReleaseMock::start(); }
 ";
     let mut tests = discover_tests_in_file("kestic-core", "m1_s16_i18n", sample_i18n);
     tests.extend(discover_tests_in_file(
@@ -1255,12 +1290,20 @@ fn run_lang_smoke() { let _ = SmokeContext; }
         "m7_s425_diagnostics",
         sample_diag,
     ));
+    tests.extend(discover_tests_in_file(
+        "kestic-daemon",
+        "m9_mod::sub",
+        "#[test] fn nested_gui() { let _ = SmokeContext; }\n",
+    ));
 
     let (missing_gui, missing_heavy, _, stale) = check_partitioning(&overrides, &tests);
     assert_eq!(
         missing_gui,
-        vec!["kestic-core::m1_s16_i18n::ac_m1_16_1_gui"],
-        "hybrid GUI test not covered by nfr_06 filter is caught"
+        vec![
+            "kestic-core::m1_s16_i18n::ac_m1_16_1_gui",
+            "kestic-daemon::m9_mod::sub::nested_gui",
+        ],
+        "hybrid and nested submodule GUI tests not covered by gui-smoke filter are caught"
     );
     assert_eq!(
         missing_heavy,
@@ -1268,8 +1311,9 @@ fn run_lang_smoke() { let _ = SmokeContext; }
             "kestic-daemon::m7_s425_diagnostics::ac_m7_425_2_leaked",
             "kestic-daemon::m7_s425_diagnostics::ac_m7_425_6_latest",
             "kestic-daemon::m7_s425_diagnostics::ac_m7_425_7_isolated",
+            "kestic-daemon::m7_s425_diagnostics::ac_m7_425_8_release",
         ],
-        "unmatched heavy tests (including latest_restic and isolated_restic) are caught"
+        "unmatched heavy tests (including latest_restic, isolated_restic, and ReleaseMock) are caught"
     );
     let dup_overrides = parse_toml_overrides(
         r"

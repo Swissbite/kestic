@@ -931,6 +931,10 @@ pub(crate) mod qobject {
         ) -> i32;
 
         #[qinvokable]
+        #[cxx_name = "cancelPendingResticSwitch"]
+        fn cancel_pending_restic_switch(self: Pin<&mut KesticApp>);
+
+        #[qinvokable]
         #[cxx_name = "switchResticToAutomatic"]
         fn switch_restic_to_automatic(self: Pin<&mut KesticApp>);
 
