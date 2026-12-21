@@ -902,6 +902,8 @@ fn restore_worker(mut worker: RestoreWorker) {
         inh.release();
     }
     let detected_stale_locks = if run.status() == RunStatus::Error
+        && !worker.cancel.is_cancelled()
+        && !worker.setup.ctx.destination.read_only
         && (run.exit_code() == Some(11) || run.error_kind() == Some(ErrorKind::Locked))
     {
         let runtime = worker.deps.runtime(&worker.resolved);

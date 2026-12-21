@@ -46,6 +46,11 @@ ActionScrollablePage {
         }
     }
     property int modelsUpdateCountWhileLoading: 0
+    property int destModelRevision: 0
+    readonly property var currentDestination: destModelRevision >= 0
+        && appBackend.selected_run_destination_id !== ""
+        ? rootWindow.findDestinationData(appBackend.selected_run_destination_id)
+        : null
     // The field that Ctrl+F focuses (WindowShortcuts.qml), shown on the tab «Log».
     readonly property Item findField: logSearchField
     // The page opens with the focus on the tab «Result», which reads out the status of the run.
@@ -124,7 +129,7 @@ ActionScrollablePage {
 
     function applyNotificationFocus() {
         detailTabBar.currentIndex = 0;
-        var hasAction = appBackend.selected_run_error_action !== "";
+        var hasAction = page.canRunRecoveryAction();
         var button = hasAction ? rootWindow.findActionButton(runDetailErrorMessage, runFixAction) : null;
         // The error message builds its buttons only once it shows; until then, try again.
         if (hasAction && !button && notificationFocusTries < 40) {
@@ -152,8 +157,7 @@ ActionScrollablePage {
         }
         if (action === "update_stored_password" || action === "unlock_repository") {
             if (appBackend.selected_run_destination_id === "") return false;
-            var dest = rootWindow.findDestinationData(appBackend.selected_run_destination_id);
-            return Boolean(dest) || appBackend.state_loading;
+            return Boolean(page.currentDestination) || appBackend.state_loading;
         }
         return false;
     }
@@ -161,7 +165,7 @@ ActionScrollablePage {
     // Runs the action that fixes the run's error or warning, as the error message offers it.
     function runRecoveryAction() {
         var action = appBackend.selected_run_error_action;
-        var dest = rootWindow.findDestinationData(appBackend.selected_run_destination_id);
+        var dest = page.currentDestination;
         var hasDest = appBackend.selected_run_destination_id !== ""
             && (Boolean(dest) || appBackend.state_loading);
         if (action === "add_to_excludes" && appBackend.selected_run_backup_id !== "") {
@@ -268,6 +272,7 @@ ActionScrollablePage {
     Connections {
         target: appBackend
         function onModelsUpdated() {
+            page.destModelRevision += 1;
             runLogsModel.sync();
             if (page.detailRequest > 0) {
                 page.modelsUpdateCountWhileLoading += 1;

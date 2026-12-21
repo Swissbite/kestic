@@ -11,8 +11,9 @@
 use crate::common;
 
 use common::m3::{
-    LocalBackupFixture, M3Rig, StdFakes, backup_summary, dest_summary, latest_variant,
-    notifications_for, settle, wait_for_notifications, wait_for_state,
+    LocalBackupFixture, M3Rig, StdFakes, backup_summary, dest_summary, hold_repo_lock,
+    latest_variant, notifications_for, restic_repo_cmd, settle, wait_for_notifications,
+    wait_for_state,
 };
 use common::{CapturedNotification, invoke_notification_action, run_isolated_test};
 use kestic_core::model::{RunStatus, Schedule};
@@ -633,16 +634,24 @@ fn issue_735_unassigned_restore_fix_opens_recovery_target() {
                 .as_str()
                 .to_string();
 
-            // Remove the backup so the subsequent restore has `backup_id: None`.
+            // Remove the backup so the subsequent restore has `backup_id: None`, then leave a real
+            // stale lock in the repository so the restore hits exit 11 and populates
+            // `stale_lock_count`.
             rig.daemon
                 .client
                 .remove_backup(fx.backup.id.as_str())
                 .expect("remove backup");
-            rig.wrapper.fail(
-                "restore",
-                11,
-                r#"{"message_type":"exit_error","code":11,"message":"Fatal: repository locked for test"}"#,
+            let mut lock_cmd = restic_repo_cmd(
+                &rig.variant.bin,
+                &fx.repo_dir,
+                &fx.password,
+                &root.join("restic-cache"),
             );
+            lock_cmd.args(["check", "--read-data"]);
+            let mut killed = hold_repo_lock(lock_cmd, &fx.repo_dir);
+            killed.kill().expect("kill restic check");
+            let _ = killed.wait();
+
             let dest_id = fx.dest.id.as_str().to_string();
             let restore_run_id = rig
                 .daemon
@@ -658,15 +667,19 @@ fn issue_735_unassigned_restore_fix_opens_recovery_target() {
                     preview_id: None,
                 })
                 .expect("start restore");
-            wait_for_state(
+            let failed_state = wait_for_state(
                 &rig.daemon.client,
                 Duration::from_secs(15),
                 "unassigned restore lock error",
                 |s| {
                     s.recent_runs.iter().any(|r| {
                         r.id().as_str() == restore_run_id && r.status() == RunStatus::Error
-                    })
+                    }) && dest_summary(s, &fx.dest.id).stale_lock_count >= 1
                 },
+            );
+            assert!(
+                dest_summary(&failed_state, &fx.dest.id).stale_lock_count >= 1,
+                "failed restore must record stale lock count"
             );
 
             notify_details(
@@ -677,6 +690,7 @@ fn issue_735_unassigned_restore_fix_opens_recovery_target() {
                     ("KESTIC_SMOKE_EXPECT_FOCUS", "destination"),
                     ("KESTIC_SMOKE_RUN_ID", &restore_run_id),
                     ("KESTIC_SMOKE_DEST_ID", &dest_id),
+                    ("KESTIC_SMOKE_EXPECT_STALE_LOCK", "1"),
                 ],
             );
 

@@ -945,13 +945,22 @@ void check_notification_focus(QQuickWindow* window, QObject* backend, const std:
     const QString& out_path, const QString& run_id, const QString& expect) {
     if (expect == QLatin1String("destination")) {
         const QString dest_id = qEnvironmentVariable("KESTIC_SMOKE_DEST_ID");
+        const bool expect_stale = qEnvironmentVariable("KESTIC_SMOKE_EXPECT_STALE_LOCK") == QLatin1String("1");
         wait_then(window, 30000, 14811, QStringLiteral("(--fix) destinationDetailPage never opened"),
             [=]() {
                 QQuickItem* page = lookup(window, "destinationDetailPage");
-                return backend->property("selected_run_id").toString() == run_id
-                    && page != nullptr && !pages_moving(window)
-                    && !page->property("currentData").isNull()
-                    && (dest_id.isEmpty() || page->property("destinationId").toString() == dest_id);
+                if (backend->property("selected_run_id").toString() != run_id
+                    || page == nullptr || pages_moving(window)
+                    || page->property("currentData").isNull()
+                    || (!dest_id.isEmpty() && page->property("destinationId").toString() != dest_id)) {
+                    return false;
+                }
+                if (expect_stale) {
+                    QQuickItem* banner = lookup(window, "destStaleLockBanner");
+                    return banner != nullptr && banner->isVisible()
+                        && action_button(window, QStringLiteral("destUnlockAction")) != nullptr;
+                }
+                return true;
             },
             [=]() { smoke_finish("M6", warnings.get(), window, out_path); });
         return;
