@@ -155,7 +155,6 @@ EditorPage {
         if (!warningItem) return;
         excludesText = appBackend.excludeLintFix(
             excludesText, JSON.stringify(warningItem));
-        refreshLint();
     }
 
     function hasExpertLine(rule) {
@@ -170,15 +169,15 @@ EditorPage {
     function lintWarningText(w) {
         if (!w) return "";
         if (w.kind === "missing_env_prefix") {
-            return i18n("Line %1: ‘%2’ has no effect because ‘%3’ is missing a ‘$’ prefix. Use ‘%4’ instead.",
-                        w.line_number, w.rule, w.parent_rule, w.suggested_fix);
+            return Texts.labelArgs("exclude_lint_missing_env_prefix",
+                                   [w.line_number, w.rule, w.parent_rule, w.suggested_fix]);
         }
         if (w.kind === "duplicate_rule") {
-            return i18n("Line %1: ‘%2’ is redundant because it is already covered by ‘%3’.",
-                        w.line_number, w.rule, w.parent_rule);
+            return Texts.labelArgs("exclude_lint_duplicate_rule",
+                                   [w.line_number, w.rule, w.parent_rule]);
         }
-        return i18n("Line %1: ‘%2’ has no effect because ‘%3’ excludes the folder itself. Use ‘%4’ instead.",
-                    w.line_number, w.rule, w.parent_rule, w.suggested_fix);
+        return Texts.labelArgs("exclude_lint_ineffective_negation",
+                               [w.line_number, w.rule, w.parent_rule, w.suggested_fix]);
     }
 
     function lintActionText(w) {

@@ -493,11 +493,6 @@ msgid "Edit source folder"
 msgstr "Quellordner bearbeiten"
 
 #: gui/src/backup/BackupDetailPage.qml
-msgid "Exclude rule warning on line %1: ‘%2’ has no effect with ‘%3’."
-msgstr ""
-"Warnung zur Ausschluss-Regel in Zeile %1: „%2“ hat bei „%3“ keine Wirkung."
-
-#: gui/src/backup/BackupDetailPage.qml
 msgid "Exclude rules"
 msgstr "Ausschluss-Regeln"
 
@@ -641,26 +636,6 @@ msgstr "Groß- und Kleinschreibung ignorieren"
 #: gui/src/backup/BackupExcludesEditPage.qml
 msgid "Ignore upper/lower case (--iexclude)"
 msgstr "Groß-/Kleinschreibung ignorieren (--iexclude)"
-
-#: gui/src/backup/BackupExcludesEditPage.qml
-msgid ""
-"Line %1: ‘%2’ has no effect because ‘%3’ excludes the folder itself. Use "
-"‘%4’ instead."
-msgstr ""
-"Zeile %1: „%2“ hat keine Wirkung, da „%3“ den Ordner selbst ausschließt. "
-"Verwenden Sie stattdessen „%4“."
-
-#: gui/src/backup/BackupExcludesEditPage.qml
-msgid ""
-"Line %1: ‘%2’ has no effect because ‘%3’ is missing a ‘$’ prefix. Use ‘%4’ "
-"instead."
-msgstr ""
-"Zeile %1: „%2“ hat keine Wirkung, da vor „%3“ das „$“ fehlt. Verwenden Sie "
-"stattdessen „%4“."
-
-#: gui/src/backup/BackupExcludesEditPage.qml
-msgid "Line %1: ‘%2’ is redundant because it is already covered by ‘%3’."
-msgstr "Zeile %1: „%2“ ist überflüssig, da „%3“ dies bereits abdeckt."
 
 #: gui/src/backup/BackupExcludesEditPage.qml
 msgid "Marker file name for excluding folders"
@@ -5365,6 +5340,26 @@ msgstr ""
 #: gui/src/ui_texts.rs
 msgid "Kestic needs the helper program restic in version 0.18 or newer."
 msgstr "Kestic braucht das Hilfsprogramm restic in Version 0.18 oder neuer."
+
+#: gui/src/ui_texts.rs
+msgid ""
+"Line %1: ‘%2’ has no effect because ‘%3’ excludes the folder itself. Use "
+"‘%4’ instead."
+msgstr ""
+"Zeile %1: „%2“ hat keine Wirkung, da „%3“ den Ordner selbst ausschließt. "
+"Verwenden Sie stattdessen „%4“."
+
+#: gui/src/ui_texts.rs
+msgid ""
+"Line %1: ‘%2’ has no effect because ‘%3’ is missing a ‘$’ prefix. Use ‘%4’ "
+"instead."
+msgstr ""
+"Zeile %1: „%2“ hat keine Wirkung, da vor „%3“ das „$“ fehlt. Verwenden Sie "
+"stattdessen „%4“."
+
+#: gui/src/ui_texts.rs
+msgid "Line %1: ‘%2’ is redundant because it is already covered by ‘%3’."
+msgstr "Zeile %1: „%2“ ist überflüssig, da „%3“ dies bereits abdeckt."
 
 #: gui/src/ui_texts.rs
 msgid "Loading snapshots…"

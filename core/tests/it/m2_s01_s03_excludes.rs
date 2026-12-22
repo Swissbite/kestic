@@ -1294,8 +1294,9 @@ fn issue_379_backup_excludes_folders_with_pattern_characters() {
     }
 }
 
+/// AC-M8-709-4: `classify_exclude_line` distinguishes blank/comment, negated, plain path, and glob lines.
 #[test]
-fn issue_709_classify_exclude_line_distinguishes_plain_glob_negated_and_comments() {
+fn ac_m8_709_4_classify_exclude_line_distinguishes_plain_glob_negated_and_comments() {
     assert_eq!(classify_exclude_line(""), ExcludeLineKind::BlankOrComment);
     assert_eq!(
         classify_exclude_line("   # comment"),
@@ -1327,10 +1328,12 @@ fn issue_709_classify_exclude_line_distinguishes_plain_glob_negated_and_comments
     );
 }
 
+/// AC-M8-709-1: Missing `$` prefix on `HOME/...` or `!HOME/...` warns with `$HOME/...` fix,
+/// while bare `HOME`, `USER/...`, unset `XDG_*`, `${HOME}/...`, `/HOME/...`, and `BUILD/out` do not warn.
 #[test]
-fn issue_709_lint_warns_on_missing_dollar_env_prefix() {
+fn ac_m8_709_1_lint_warns_on_missing_dollar_env_prefix() {
     let rules = ExcludeRules::from_text(
-        "HOME/.cache\n!HOME/.var/app\nXDG_CACHE_HOME/mesa\n${HOME}/.config\n$HOME/.local\n/HOME/foo\nBUILD/out",
+        "HOME/.cache\n!HOME/.var/app\nUSER/docs\nXDG_CACHE_HOME/mesa\n${HOME}/.config\n$HOME/.local\n/HOME/foo\nBUILD/out",
     );
     let warnings = lint_exclude_rules(&rules);
     assert_eq!(
@@ -1350,19 +1353,15 @@ fn issue_709_lint_warns_on_missing_dollar_env_prefix() {
                 parent_rule: "HOME".to_string(),
                 suggested_fix: "!$HOME/.var/app".to_string(),
             },
-            ExcludeLintWarning {
-                kind: ExcludeLintKind::MissingEnvPrefix,
-                line_number: 3,
-                rule: "XDG_CACHE_HOME/mesa".to_string(),
-                parent_rule: "XDG_CACHE_HOME".to_string(),
-                suggested_fix: "$XDG_CACHE_HOME/mesa".to_string(),
-            },
         ]
     );
+    assert!(lint_exclude_rules(&ExcludeRules::from_text("HOME")).is_empty());
 }
 
+/// AC-M8-709-2: Duplicate and redundant rules across folders, Trash preset, and expert lines warn,
+/// while re-exclusions or re-negations after an intervening override do not warn.
 #[test]
-fn issue_709_lint_warns_on_duplicate_and_redundant_rules() {
+fn ac_m8_709_2_lint_warns_on_duplicate_and_redundant_rules() {
     let dup_lines = ExcludeRules::from_text("*.tmp\n.git\n*.tmp");
     assert_eq!(
         lint_exclude_rules(&dup_lines),
@@ -1431,7 +1430,28 @@ fn issue_709_lint_warns_on_duplicate_and_redundant_rules() {
         }]
     );
 
-    // Re-excluding inside a negated subtree is not redundant.
-    let negated_then_excluded = ExcludeRules::from_text("dir/*\n!dir/sub\ndir/sub/cache");
-    assert!(lint_exclude_rules(&negated_then_excluded).is_empty());
+    // Intervening negations or re-exclusions make the later rule live, not redundant.
+    for live in [
+        "dir/*\n!dir/sub\ndir/sub/cache",
+        "dir/*\n!dir/sub\ndir/*",
+        "*.log\n!important.log\n*.log",
+        "dir/a\n!dir/a\ndir/a",
+        "a/*\n!a/keep\na/keep\n!a/keep",
+        "!a\na\n!a",
+    ] {
+        assert!(
+            lint_exclude_rules(&ExcludeRules::from_text(live)).is_empty(),
+            "expected no duplicate warning for live override sequence: {live:?}"
+        );
+    }
+
+    let trash_re_excluded = ExcludeRules {
+        exclude_trash: true,
+        lines: vec![
+            "!$HOME/.local/share/Trash".to_string(),
+            "$HOME/.local/share/Trash".to_string(),
+        ],
+        ..ExcludeRules::default()
+    };
+    assert!(lint_exclude_rules(&trash_re_excluded).is_empty());
 }

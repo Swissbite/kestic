@@ -214,8 +214,9 @@ fn issue_692_exclude_form_elide_line_numbers_and_remove_folder() {
     assert_eq!(remove_folder_at(r#"["/a","/b"]"#, 5), r#"["/a","/b"]"#);
 }
 
+/// AC-M8-709-3: Quick-fix handles all warning kinds and leaves stale lines untouched.
 #[test]
-fn issue_709_apply_lint_fix_warning_handles_all_kinds() {
+fn ac_m8_709_3_apply_lint_fix_warning_handles_all_kinds() {
     let neg_warn = ExcludeLintWarning {
         kind: ExcludeLintKind::IneffectiveNegation,
         line_number: 2,
@@ -250,5 +251,12 @@ fn issue_709_apply_lint_fix_warning_handles_all_kinds() {
     assert_eq!(
         apply_lint_fix_warning("*.tmp\n.git\n*.tmp", &dup_warn),
         "*.tmp\n.git"
+    );
+
+    // Stale line number must not delete an unrelated or original line.
+    assert_eq!(apply_lint_fix_warning("*.tmp", &dup_warn), "*.tmp");
+    assert_eq!(
+        apply_lint_fix_warning("HOME/.cache", &env_warn),
+        "HOME/.cache"
     );
 }

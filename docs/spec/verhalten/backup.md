@@ -90,6 +90,13 @@ Acceptance criteria for the domain model, configuration, sources, exclude rules,
 - **AC-M2-03-2** (FR-02, negative) – *Given* `dir/*` and `!dir/inner`, *then* no notice · Test: Unit
 - **AC-M2-03-3** (FR-02) – *Given* notice shown, *when* saved anyway, *then* it is saved (notice, not a block) · Test: Unit
 
+## Exclude Rules Linter (FR-27, #709)
+
+- **AC-M8-709-1** (FR-27) – *Given* an expert rule starting with `HOME/` or `!HOME/` without `$`, *when* linted, *then* a non-blocking `MissingEnvPrefix` warning is emitted with `$HOME/…` or `!$HOME/…` as suggestion; bare `HOME`, `${HOME}/…`, `/HOME/…`, and unset variables do not warn · Test: Unit + GUI-Smoke
+- **AC-M8-709-2** (FR-27) – *Given* a duplicate or redundant rule across excluded folders, the Trash preset, or earlier expert lines without an intervening override (`!` / re-exclusion), *when* linted, *then* a non-blocking `DuplicateRule` warning is emitted; re-exclusions or re-negations after an intervening override do not warn · Test: Unit + GUI-Smoke
+- **AC-M8-709-3** (FR-27) – *Given* a lint warning in **Backup → Exclude Rules**, *when* its quick-fix action is triggered, *then* `IneffectiveNegation` replaces the parent rule with `dir/*`, `MissingEnvPrefix` prepends `$` on that line, `DuplicateRule` removes the redundant line, and stale line numbers leave the text unchanged · Test: Unit + GUI-Smoke
+- **AC-M8-709-4** (FR-27) – *Given* expert exclude lines, *when* classified by `classify_exclude_line`, *then* blank/comment, `!` negation, plain path (including escaped `\*`), and unescaped glob pattern lines are distinguished · Test: Unit
+
 ## Preview / Dry-Run (M2-S04)
 
 - **AC-M2-04-1** (FR-17) – *Given* a source with known files and exclude rules, *when* "Preview" («Vorschau») runs, *then* list and total size match `restic backup --dry-run -vv` (same arguments); no snapshot is created · Test: Integration (temp repo)

@@ -234,7 +234,7 @@ fn replace_line_at(lines_text: &str, line_number: usize, rule: &str, replacement
         *line = replacement.to_string();
         return lines.join("\n");
     }
-    apply_lint_fix(lines_text, rule, replacement)
+    lines_text.to_string()
 }
 
 fn remove_line_at(lines_text: &str, line_number: usize, rule: &str) -> String {
@@ -245,10 +245,7 @@ fn remove_line_at(lines_text: &str, line_number: usize, rule: &str) -> String {
         lines.remove(idx);
         return lines.join("\n");
     }
-    if let Some(idx) = lines.iter().position(|l| l.trim() == rule) {
-        lines.remove(idx);
-    }
-    lines.join("\n")
+    lines_text.to_string()
 }
 
 /// Applies the quick-fix for `warning` to `lines_text`.
