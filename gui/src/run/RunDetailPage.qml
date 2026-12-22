@@ -35,6 +35,9 @@ ActionScrollablePage {
     onRunIdChanged: {
         logAutoFollow = true;
         hasLoadedDetailOnce = false;
+        notificationFocusRetry.stop();
+        notificationFocusTries = 0;
+        stateLoadingWaitTries = 0;
     }
     onDetailLoadingChanged: {
         if (detailLoading) {
@@ -60,6 +63,7 @@ ActionScrollablePage {
     // Opened from a notification: "focus" or "fix" until the detail has loaded.
     property string notificationFocus: ""
     property int notificationFocusTries: 0
+    property int stateLoadingWaitTries: 0
 
     readonly property var unreadableFiles: rootWindow.parseJsonOr(appBackend.selected_run_unreadable_json, [])
     readonly property var commandsList: rootWindow.parseJsonOr(appBackend.selected_run_commands_json, [])
@@ -90,6 +94,9 @@ ActionScrollablePage {
 
     // Loads the run's detail; the log filter applies once it has arrived.
     function refreshDetail() {
+        notificationFocusRetry.stop();
+        notificationFocusTries = 0;
+        stateLoadingWaitTries = 0;
         rootWindow.forgetPendingCall(detailRequest);
         detailRequest = -1;
         modelsUpdateCountWhileLoading = 0;
@@ -123,14 +130,18 @@ ActionScrollablePage {
     // Once the detail has loaded, focuses the run's recovery action or, without one, its status;
     // `fix` also runs the action.
     function focusAfterNotification(fix) {
+        notificationFocusRetry.stop();
+        notificationFocusTries = 0;
+        stateLoadingWaitTries = 0;
         notificationFocus = fix ? "fix" : "focus";
         refreshDetail();
     }
 
     function applyNotificationFocus() {
+        if (appBackend.selected_run_id !== page.runId) return;
         detailTabBar.currentIndex = 0;
-        if (appBackend.state_loading && notificationFocusTries < 120) {
-            notificationFocusTries += 1;
+        if (appBackend.state_loading && stateLoadingWaitTries < 120) {
+            stateLoadingWaitTries += 1;
             notificationFocusRetry.restart();
             return;
         }
@@ -145,6 +156,7 @@ ActionScrollablePage {
         var fix = notificationFocus === "fix";
         notificationFocus = "";
         notificationFocusTries = 0;
+        stateLoadingWaitTries = 0;
         rootWindow.focusItemInPageStack(button ? button : runStatusLineLabel);
         if (fix && button) {
             runFixAction.trigger();
@@ -209,6 +221,7 @@ ActionScrollablePage {
     Component.onDestruction: {
         loadingIndicatorTimer.stop();
         activeLogRefreshTimer.stop();
+        notificationFocusRetry.stop();
         rootWindow.forgetPendingCall(detailRequest);
     }
 

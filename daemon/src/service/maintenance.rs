@@ -582,6 +582,7 @@ pub(super) fn run_standalone_prune_step(
                 out.pruned = true;
                 out.freed_bytes = parse_prune_freed_bytes(&res.log_lines);
                 out.prune_succeeded_at = Some(clock.now_utc());
+                out.detected_stale_locks = Some(0);
             } else if !cancel.is_cancelled() {
                 out.failed = true;
                 out.error_kind = Some(res.presentation.kind.error_kind());
@@ -716,14 +717,14 @@ fn run_single_maintenance_step(
             }
             if step_res.exit_code == 0 {
                 let ts = Some(input.clock.now_utc());
+                out.detected_stale_locks = Some(0);
+                if out.error_kind == Some(ErrorKind::Locked) {
+                    out.error_kind = None;
+                }
                 if is_prune {
                     out.prune_succeeded_at = ts;
                     out.stats.pruned = true;
                     out.stats.freed_bytes = parse_prune_freed_bytes(&step_res.log_lines);
-                    out.detected_stale_locks = Some(0);
-                    if out.error_kind == Some(ErrorKind::Locked) {
-                        out.error_kind = None;
-                    }
                 } else {
                     out.check_succeeded_at = ts;
                     out.stats.checked = true;
