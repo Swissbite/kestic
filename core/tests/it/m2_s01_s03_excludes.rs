@@ -1855,12 +1855,14 @@ fn ac_m8_551_1_scan_missing_exclude_folders_and_guardrails() {
     );
 
     // (b2) ignore_case = true (--iexclude-file) matches differently-cased existing folders,
-    // including backtracking across empty case-collision siblings, and literal '\' in folders.
+    // including backtracking across empty case-collision siblings, U+0130 ('İ'), and literal '\' in folders.
     let icase_cache_upper = home.join("Cache");
     let icase_cache_lower_sub = home.join("cache/sub");
+    let icase_idir = home.join("idir");
     let backslash_dir = home.join(r"dir\name");
     std::fs::create_dir_all(&icase_cache_upper).expect("create Cache");
     std::fs::create_dir_all(&icase_cache_lower_sub).expect("create cache/sub");
+    std::fs::create_dir_all(&icase_idir).expect("create idir");
     std::fs::create_dir_all(&backslash_dir).expect("create dir\\name");
 
     let icase_folders = vec![
@@ -1868,7 +1870,7 @@ fn ac_m8_551_1_scan_missing_exclude_folders_and_guardrails() {
         "$HOME/missing".to_string(),
         r"$HOME/dir\name".to_string(),
     ];
-    let icase_lines = "$HOME/existing\n$HOME/Cache/sub\n$HOME/missing";
+    let icase_lines = "$HOME/existing\n$HOME/Cache/sub\n$HOME/\u{0130}dir\n$HOME/missing";
     let icase_plan =
         scan_missing_exclude_folders(&source, &icase_folders, icase_lines, Some(&home), true);
     assert_eq!(icase_plan.missing_folders.len(), 1);

@@ -46,6 +46,20 @@ pub struct MissingExcludeFoldersPlan {
     pub missing_expert_lines: Vec<MissingExpertExcludeLine>,
 }
 
+fn simple_lowercase(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        if c == '\u{0130}' {
+            out.push('i');
+        } else {
+            for lc in c.to_lowercase() {
+                out.push(lc);
+            }
+        }
+    }
+    out
+}
+
 fn path_exists_on_disk(target: &Path, ignore_case: bool) -> bool {
     match std::fs::metadata(target) {
         Err(err) if err.kind() == ErrorKind::NotFound => {
@@ -79,7 +93,7 @@ fn path_exists_on_disk(target: &Path, ignore_case: bool) -> bool {
             return true;
         }
         let seg = components[idx];
-        let target_lower = seg.to_string_lossy().to_lowercase();
+        let target_lower = simple_lowercase(&seg.to_string_lossy());
         let entries = match std::fs::read_dir(&current) {
             Ok(entries) => entries,
             Err(err) if err.kind() == ErrorKind::NotFound => continue,
@@ -89,7 +103,7 @@ fn path_exists_on_disk(target: &Path, ignore_case: bool) -> bool {
             let Ok(entry) = entry else {
                 return true;
             };
-            if entry.file_name().to_string_lossy().to_lowercase() == target_lower {
+            if simple_lowercase(&entry.file_name().to_string_lossy()) == target_lower {
                 let candidate = entry.path();
                 if idx + 1 == components.len() {
                     if !matches!(std::fs::metadata(&candidate), Err(err) if err.kind() == ErrorKind::NotFound)
