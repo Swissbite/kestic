@@ -28,8 +28,14 @@ Kirigami.Dialog {
     property string checkSummary: ""
     property string previewSummaryText: ""
     property bool previewSettled: false
+    property bool previewFailed: false
+
+    readonly property var currentDest: dialog.destId !== "" ? dialog.rootWindow.findDestinationData(dialog.destId) : null
 
     function openForDestination(destinationId) {
+        if (!destinationId) {
+            return;
+        }
         var d = dialog.rootWindow.findDestinationData(destinationId);
         dialog.destId = destinationId;
         dialog.destName = d ? d.name : "";
@@ -38,6 +44,7 @@ Kirigami.Dialog {
         dialog.checkSummary = d ? d.checkSummary : "";
         dialog.previewSummaryText = "";
         dialog.previewSettled = false;
+        dialog.previewFailed = false;
         dialog.open();
         dialog.appBackend.previewDestinationMaintenance(destinationId);
     }
@@ -49,9 +56,13 @@ Kirigami.Dialog {
                 return;
             }
             dialog.previewSettled = true;
-            dialog.previewSummaryText = dialog.appBackend.maintenancePreviewText(
-                errorMessage !== "" ? "" : summaryJson
-            );
+            if (errorMessage !== "") {
+                dialog.previewFailed = true;
+                dialog.previewSummaryText = errorMessage;
+            } else {
+                dialog.previewFailed = false;
+                dialog.previewSummaryText = dialog.appBackend.maintenancePreviewText(summaryJson);
+            }
         }
     }
 
@@ -61,7 +72,7 @@ Kirigami.Dialog {
             icon.name: "utilities-terminal-symbolic"
             text: Texts.label("show_command")
             onTriggered: dialog.rootWindow.openShowCommandDialog(
-                dialog.appBackend.getCommandText("forget_plan,forget_snapshots,prune_dry_run", "", dialog.destId),
+                dialog.appBackend.getCommandText("forget_plan,forget_snapshots,prune,check", "", dialog.destId),
                 dialog.destName
             )
         },
@@ -70,7 +81,13 @@ Kirigami.Dialog {
             objectName: "confirmRunMaintenanceAction"
             icon.name: "view-refresh-symbolic"
             text: i18n("Run Maintenance")
-            enabled: dialog.previewSettled && !dialog.appBackend.maintenance_preview_loading
+            enabled: dialog.previewSettled
+                && !dialog.previewFailed
+                && !dialog.appBackend.maintenance_preview_loading
+                && dialog.appBackend.daemon_usable
+                && dialog.currentDest !== null
+                && !dialog.currentDest.readOnly
+                && !dialog.currentDest.busy
             onTriggered: {
                 dialog.close();
                 dialog.appBackend.runDestinationMaintenance(dialog.destId);

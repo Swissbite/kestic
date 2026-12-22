@@ -59,6 +59,11 @@ int m15_747_run_maintenance_checks(
     CHECK(24710, m3::accessible_name(maint_btn).contains(expected_btn),
           "AC-M15-747-1 (a) button Accessible.name");
 
+    // Verify no duplicate Accessible.name on DestinationDetailPage even when pendingForgetCount > 0.
+    const QStringList dup_names = a11y::names_shown_twice(w, QStringLiteral("destinationDetailPage"));
+    CHECK(24735, dup_names.isEmpty(),
+          "AC-M6-41-8 (a) no duplicate Accessible.name on destinationDetailPage with pendingForgetCount > 0");
+
     const QString layout_mode = w->width() < 600 ? QStringLiteral("narrow") : QStringLiteral("wide");
     LayoutInvariantOptions page_opts;
     page_opts.screen_name = QStringLiteral("destinationDetailPage");
@@ -72,8 +77,14 @@ int m15_747_run_maintenance_checks(
           "failed to click runDestinationMaintenanceButton");
 
     QObject* dlg = lookup<QObject>(w, "runMaintenanceDialog");
-    CHECK(24713, dlg != nullptr && wait_until([&] { return dlg->property("visible").toBool(); }, 5000),
+    CHECK(24713, dlg != nullptr && wait_until([&] { return dlg->property("opened").toBool(); }, 5000),
           "AC-M15-747-1 (b) runMaintenanceDialog did not open from permanent button");
+    a11y::settle(w);
+
+    // Cancel must have initial activeFocus.
+    QQuickItem* focused = w->activeFocusItem();
+    CHECK(24736, focused != nullptr && m3::accessible_name(focused).contains(loc(lang, "Cancel", "Abbrechen")),
+          "AC-M15-747-1 (b) Cancel button must hold initial focus");
 
     QObject* confirm_act = lookup<QObject>(w, "confirmRunMaintenanceAction");
     CHECK(24714, confirm_act != nullptr && wait_until([&] {
@@ -86,6 +97,11 @@ int m15_747_run_maintenance_checks(
     CHECK(24716, has_visible_text(dlg_content, loc(lang, "pending retention", "Aufbewahrungs-Bereinigung")),
           "AC-M15-747-1 (b) pending retention cleanup notice visible");
 
+    QQuickItem* preview_lbl = lookup(w, "runMaintenancePreviewSummaryLabel");
+    CHECK(24737, preview_lbl != nullptr && preview_lbl->isVisible()
+        && preview_lbl->property("text").toString().contains(loc(lang, "Space to free:", "Frei werdender Speicher:")),
+          "AC-M15-747-1 (b) runMaintenancePreviewSummaryLabel shows prune dry-run summary");
+
     LayoutInvariantOptions dlg_opts;
     dlg_opts.screen_name = QStringLiteral("runMaintenanceDialog");
     dlg_opts.layout_mode = layout_mode;
@@ -94,7 +110,20 @@ int m15_747_run_maintenance_checks(
 
     CHECK_RC(shot(w, out_path, 24718));
 
-    // Show Command inside dialog opens ShowCommandDialog with forget/prune dry-run.
+    // Pressing Return on focused Cancel closes dialog and starts no run.
+    send_key(w, Qt::Key_Return);
+    CHECK(24722, wait_until([&] { return !dlg->property("visible").toBool(); }, 5000),
+          "AC-M15-747-1 (b) runMaintenanceDialog did not close on Return");
+    CHECK(24723, runs_item_model->rowCount() == runs_before,
+          "AC-M15-747-1 (b) cancelling runMaintenanceDialog must not start a run");
+
+    // Reopen to test Show Command and Escape layering.
+    CHECK(24739, click_ui_item(w, maint_btn, "runDestinationMaintenanceButton"),
+          "failed to reopen runDestinationMaintenanceButton");
+    CHECK(24740, wait_until([&] { return dlg->property("opened").toBool(); }, 5000),
+          "runMaintenanceDialog did not reopen");
+
+    // Show Command inside dialog opens ShowCommandDialog with forget, prune, and check.
     QObject* cmd_act = lookup<QObject>(w, "runMaintenanceShowCommandAction");
     CHECK(24719, cmd_act != nullptr, "runMaintenanceShowCommandAction missing");
     QMetaObject::invokeMethod(cmd_act, "trigger");
@@ -102,18 +131,21 @@ int m15_747_run_maintenance_checks(
     CHECK(24720, cmd_dlg != nullptr && wait_until([&] { return cmd_dlg->property("opened").toBool(); }, 5000),
           "AC-M15-747-1 (b) showCommandDialog did not open");
     const QString cmd_text = cmd_dlg->property("cmdText").toString();
-    CHECK(24734, cmd_text.contains(QLatin1String("forget")) && cmd_text.contains(QLatin1String("prune")),
-          "AC-M15-747-1 (b) showCommandDialog lists forget and prune commands");
-    QMetaObject::invokeMethod(cmd_dlg, "close");
-    CHECK(24721, wait_until([&] { return !cmd_dlg->property("opened").toBool(); }, 5000),
-          "showCommandDialog did not close");
-
-    // Cancelling with Escape closes dialog and starts no run.
+    CHECK(24734, cmd_text.contains(QLatin1String("forget"))
+        && cmd_text.contains(QLatin1String("prune"))
+        && cmd_text.contains(QLatin1String("check")),
+          "AC-M15-747-1 (b) showCommandDialog lists forget, prune, and check commands");
+    a11y::settle(w);
     send_key(w, Qt::Key_Escape);
-    CHECK(24722, wait_until([&] { return !dlg->property("visible").toBool(); }, 5000),
-          "AC-M15-747-1 (b) runMaintenanceDialog did not close on Escape");
-    CHECK(24723, runs_item_model->rowCount() == runs_before,
-          "AC-M15-747-1 (b) cancelling runMaintenanceDialog must not start a run");
+    CHECK(24721, wait_until([&] { return !cmd_dlg->property("opened").toBool(); }, 5000),
+          "showCommandDialog did not close on Escape");
+    CHECK(24738, dlg->property("visible").toBool(),
+          "runMaintenanceDialog stayed open when showCommandDialog closed on Escape");
+
+    a11y::settle(w);
+    send_key(w, Qt::Key_Escape);
+    CHECK(24741, wait_until([&] { return !dlg->property("visible").toBool(); }, 5000),
+          "runMaintenanceDialog did not close on Escape");
 
     // (b) pendingForgetCount banner action also opens shared runMaintenanceDialog.
     QObject* banner_act = lookup<QObject>(w, "runDestinationMaintenanceAction");

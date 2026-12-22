@@ -310,7 +310,7 @@ ActionScrollablePage {
                 Kirigami.Action {
                     objectName: "runDestinationMaintenanceAction"
                     icon.name: "view-refresh-symbolic"
-                    text: Texts.label("run_maintenance_now_ellipsis")
+                    text: i18n("Apply Retention Now…")
                     enabled: currentData !== null && !currentData.readOnly && !currentData.busy && !page.unlocking && appBackend.daemon_usable
                     onTriggered: rootWindow.openRunMaintenanceDialog(destinationId)
                 },
@@ -463,10 +463,7 @@ ActionScrollablePage {
             text: Texts.label("run_maintenance_now_ellipsis")
             Accessible.name: text
             enabled: currentData !== null && !currentData.readOnly && !currentData.busy && !page.unlocking && appBackend.daemon_usable
-            onClicked: {
-                rootWindow.nextTriggerItem = runDestinationMaintenanceButton;
-                rootWindow.openRunMaintenanceDialog(destinationId);
-            }
+            onClicked: rootWindow.openRunMaintenanceDialog(destinationId)
         }
 
         NavRow {

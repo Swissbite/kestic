@@ -2020,6 +2020,10 @@ msgid "An interrupted run left a repository lock on this destination."
 msgstr ""
 
 #: gui/src/destination/DestinationDetailPage.qml
+msgid "Apply Retention Now…"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailPage.qml
 msgid "Backups:"
 msgstr ""
 

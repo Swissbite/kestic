@@ -234,7 +234,10 @@ impl qobject::KesticApp {
             let sa = std::mem::take(&mut guard.pending_show_about);
             let show_restore = std::mem::take(&mut guard.pending_show_restore);
             let qr = guard.pending_quit.take();
-            let mp = guard.maintenance_preview.take();
+            let mp = guard
+                .maintenance_preview
+                .take()
+                .filter(|(seq, _, _)| *seq == guard.maintenance_preview_seq);
             (pd, blocked, win_reqs, sa, qr, mp, show_restore)
         };
 
@@ -288,7 +291,7 @@ impl qobject::KesticApp {
 
         self.as_mut().poll_restore();
 
-        if let Some((dest_id, outcome)) = maint_preview {
+        if let Some((_, dest_id, outcome)) = maint_preview {
             self.as_mut().set_maintenance_preview_loading(false);
             match outcome {
                 Ok(json) => self.as_mut().maintenance_preview_ready(

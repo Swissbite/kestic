@@ -16,6 +16,7 @@ ActionScrollablePage {
     required property string backupId
 
     property var backupData: rootWindow.findBackupData(backupId)
+    readonly property var destData: backupData ? rootWindow.findDestinationData(backupData.destinationId) : null
 
     readonly property var excludesObj: {
         if (!backupData || !backupData.excludesJson) return {};
@@ -112,6 +113,13 @@ ActionScrollablePage {
         width: parent.width
         spacing: Kirigami.Units.largeSpacing
         visible: backupData !== null
+
+        LiteralMessage {
+            Layout.fillWidth: true
+            type: Kirigami.MessageType.Error
+            visible: appBackend.last_action_error !== ""
+            plainText: appBackend.last_action_error
+        }
 
         Kirigami.FormLayout {
             id: configurationForm
@@ -276,13 +284,8 @@ ActionScrollablePage {
             icon.name: "view-refresh-symbolic"
             text: Texts.label("run_maintenance_now_ellipsis")
             Accessible.name: text
-            enabled: backupData !== null && appBackend.daemon_usable
-            onClicked: {
-                if (backupData) {
-                    rootWindow.nextTriggerItem = fullConfigRunMaintenanceButton;
-                    rootWindow.openRunMaintenanceDialog(backupData.destinationId);
-                }
-            }
+            enabled: backupData !== null && destData !== null && !destData.readOnly && !destData.busy && appBackend.daemon_usable
+            onClicked: if (backupData) rootWindow.openRunMaintenanceDialog(backupData.destinationId)
         }
     }
 }

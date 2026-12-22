@@ -449,18 +449,20 @@ int check_dest_unlock_held(QQuickWindow* w, QQuickItem* detail_page, const QStri
     QQuickItem* lbl = lookup(w, "destUnlockingLabel");
     QObject* unlock_act = lookup<QObject>(w, "destUnlockAction");
     QObject* maint_act = lookup<QObject>(w, "runDestinationMaintenanceAction");
+    QQuickItem* maint_btn = lookup(w, "runDestinationMaintenanceButton");
     QObject* edit_act = lookup<QObject>(w, "destEditConnectionAction");
     QObject* pw_act = lookup<QObject>(w, "destUpdatePasswordAction");
     QObject* remove_act = lookup<QObject>(w, "destRemoveAction");
     QQuickItem* adopt_row = lookup(w, "adoptBackupsRow");
     QQuickItem* kit_row = lookup(w, "recoveryKitRow");
-    CHECK(17540, row && ind && lbl && unlock_act && maint_act && edit_act && pw_act && remove_act
+    CHECK(17540, row && ind && lbl && unlock_act && maint_act && maint_btn && edit_act && pw_act && remove_act
         && adopt_row && kit_row && wait_until([&] {
             return detail_page->property("unlocking").toBool()
                 && row->isVisible() && ind->isVisible() && ind->property("running").toBool()
                 && ind->width() > 0.0 && ind->height() > 0.0
                 && !unlock_act->property("enabled").toBool()
                 && !maint_act->property("enabled").toBool()
+                && !maint_btn->isEnabled()
                 && !edit_act->property("enabled").toBool()
                 && !pw_act->property("enabled").toBool()
                 && !remove_act->property("enabled").toBool()
