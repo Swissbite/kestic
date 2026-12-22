@@ -666,6 +666,7 @@ Kirigami.ScrollablePage {
                             Controls.Label {
                                 objectName: "cardBackUpNowReasonLabel"
                                 visible: !card.isRunning && !card.available && card.availabilityReason !== ""
+                                    && card.statusIcon !== "drive-removable-media"
                                     && (card.statusText + "\n" + card.pendingReasonsText).toLowerCase()
                                         .indexOf(card.availabilityReason.toLowerCase()) < 0
                                 text: card.availabilityReason
@@ -780,7 +781,7 @@ Kirigami.ScrollablePage {
                                         icon.name: "media-eject-symbolic"
                                         text: Texts.label("safely_remove")
                                         enabled: !card.destinationBusy && appBackend.daemon_usable
-                                        Accessible.name: i18n("Safely Remove: %1", card.destinationName)
+                                        Accessible.name: i18n("Safely Remove: %1", card.name)
                                         onClicked: appBackend.ejectDestination(card.destinationId)
                                     }
 
@@ -827,6 +828,7 @@ Kirigami.ScrollablePage {
                                         Controls.MenuItem {
                                             objectName: "overviewCardSafelyRemoveMenuItem"
                                             visible: card.destinationIsRemovable && card.destinationAvailable
+                                            height: visible ? implicitHeight : 0
                                             enabled: !card.isRunning && !card.destinationBusy && appBackend.daemon_usable
                                             text: Texts.label("safely_remove")
                                             onTriggered: appBackend.ejectDestination(card.destinationId)

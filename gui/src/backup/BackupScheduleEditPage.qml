@@ -102,8 +102,9 @@ EditorPage {
     }
 
     readonly property int effectiveOverdueThreshold: formState.overdue_threshold || 0
-    readonly property int currentUnpluggedReminderDays: (destinationIsRemovable && scheduleKind !== "manual_only" && useUnpluggedReminder)
-        ? unpluggedReminderDays : 0
+    readonly property int currentUnpluggedReminderDays: (!destinationIsRemovable || scheduleKind === "manual_only")
+        ? savedUnpluggedReminderDays
+        : (useUnpluggedReminder ? unpluggedReminderDays : 0)
     readonly property bool hourlyRetentionHintVisible: initialData !== null
         && appBackend.hourlyRuleMeetsSlowerSchedule(initialData.retentionJson, currentScheduleJson())
     dirty: initialData !== null && (formState.dirty === true || currentUnpluggedReminderDays !== savedUnpluggedReminderDays)
@@ -669,7 +670,7 @@ EditorPage {
                 objectName: "unpluggedReminderCheck"
                 visible: page.destinationIsRemovable && page.scheduleKind !== "manual_only"
                 Kirigami.FormData.label: i18n("Unplugged drive:")
-                text: i18n("Remind if not connected")
+                text: i18n("Use custom reminder threshold")
                 Accessible.name: text
                 checked: page.useUnpluggedReminder
                 onToggled: if (!page.hydrating) page.useUnpluggedReminder = checked
@@ -679,10 +680,6 @@ EditorPage {
                 objectName: "unpluggedReminderRow"
                 visible: page.destinationIsRemovable && page.scheduleKind !== "manual_only" && page.useUnpluggedReminder
                 spacing: Kirigami.Units.smallSpacing
-
-                Controls.Label {
-                    text: i18n("After")
-                }
 
                 Controls.SpinBox {
                     id: unpluggedReminderDaysSpinBox
@@ -700,7 +697,7 @@ EditorPage {
 
                 Controls.Label {
                     textFormat: Text.PlainText
-                    text: i18np("day", "days", page.unpluggedReminderDays)
+                    text: i18np("day without connection", "days without connection", page.unpluggedReminderDays)
                 }
             }
         }

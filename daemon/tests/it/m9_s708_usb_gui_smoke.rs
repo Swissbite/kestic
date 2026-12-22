@@ -10,7 +10,7 @@
 use crate::common;
 use common::fakes::{FakeUDisks2Filesystem, FakeUDisks2Handle};
 use common::{find_kestic_binary, run_isolated_test};
-use kestic_core::model::{Backup, Destination, DestinationKind, Schedule, Source};
+use kestic_core::model::{Backup, Destination, DestinationKind, RunStatus, Schedule, Source};
 use kestic_daemon::dbus_api::BackendSecrets;
 use kestic_test_support::gui::{IsolatedEnv, SmokeContext};
 use kestic_test_support::wait::wait_until_within;
@@ -67,13 +67,9 @@ fn issue_708_usb_plugin_schedule_status_and_eject_gui_smoke() {
                 let _nas_fx = smoke_rig.rig.add_backup("Home", |_| {});
 
                 // Removable USB destination ("USB-Disk") + backup ("Photos") with one completed Ok run.
-                let usb_dest = Destination::new(
-                    "USB-Disk",
-                    DestinationKind::Local {
-                        path: usb_repo.clone(),
-                    },
-                )
-                .expect("usb dest");
+                let usb_dest =
+                    Destination::new("USB-Disk", DestinationKind::Local { path: usb_repo })
+                        .expect("usb dest");
                 let usb_dest_id = usb_dest.id.clone();
                 smoke_rig
                     .rig
@@ -87,9 +83,8 @@ fn issue_708_usb_plugin_schedule_status_and_eject_gui_smoke() {
                     )
                     .expect("add usb destination");
 
-                let mut usb_backup =
-                    Backup::new("Photos", Source::folder(&usb_src), usb_dest_id.clone())
-                        .expect("usb backup");
+                let mut usb_backup = Backup::new("Photos", Source::folder(&usb_src), usb_dest_id)
+                    .expect("usb backup");
                 usb_backup.schedule = Schedule::ManualOnly;
                 let usb_backup_id = usb_backup.id.clone();
                 smoke_rig
@@ -114,7 +109,7 @@ fn issue_708_usb_plugin_schedule_status_and_eject_gui_smoke() {
                             .iter()
                             .find(|b| b.backup.id == usb_backup_id)
                             .and_then(|b| b.last_run.as_ref())
-                            .is_some_and(|r| r.status() == kestic_core::model::RunStatus::Ok)
+                            .is_some_and(|r| r.status() == RunStatus::Ok)
                     },
                 );
 

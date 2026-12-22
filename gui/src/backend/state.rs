@@ -43,6 +43,7 @@ static WINDOW_GENERATION: AtomicU64 = AtomicU64::new(0);
 pub struct KesticAppRust {
     /// Runs of each backup in the last state, to announce what changed.
     pub(super) run_announcer: RunAnnouncer,
+    pub(super) in_flight_ejects: std::collections::HashSet<String>,
     pub(super) has_config_file: bool,
     pub(super) expert_mode: bool,
     pub(super) daemon_version: QString,

@@ -162,7 +162,7 @@ ActionScrollablePage {
             text: Texts.label("safely_remove")
             visible: currentData !== null && currentData.destinationIsRemovable && currentData.destinationAvailable && !currentData.isRunning
             enabled: currentData !== null && !currentData.destinationBusy && appBackend.daemon_usable
-            tooltip: currentData ? Texts.labelArgs("safely_remove_target", [currentData.destinationName]) : ""
+            tooltip: Texts.label("safely_remove_this_drive")
             onTriggered: if (currentData) appBackend.ejectDestination(currentData.destinationId)
         },
         Kirigami.Action {
@@ -439,7 +439,9 @@ ActionScrollablePage {
             Controls.Label {
                 id: backupDetailUnavailableReason
                 objectName: "backupDetailUnavailableReason"
-                visible: currentData !== null && !currentData.isRunning && !currentData.available && currentData.availabilityReason !== ""
+                visible: currentData !== null && !currentData.isRunning && !currentData.available
+                    && currentData.availabilityReason !== ""
+                    && currentData.statusIcon !== "drive-removable-media"
                 text: currentData ? currentData.availabilityReason : ""
                 textFormat: Text.PlainText
                 opacity: 0.85

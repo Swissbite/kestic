@@ -27,6 +27,7 @@ use kestic_core::sync::LockUnpoisoned;
 use kestic_daemon::dbus_api::{
     ActiveRunProgressDto, BackupSummaryDto, DestinationSummaryDto, RunProgressPhase,
 };
+use kestic_i18n::codes::{BlockedReason, PendingReasonCode};
 use time::OffsetDateTime;
 
 model_row!(BackupRow {
@@ -131,6 +132,36 @@ fn format_last_run_summary(last_run: Option<&Run>) -> String {
     i18n("%1 · %2 new").subs(&[&dur, &added])
 }
 
+fn backup_availability_reason(
+    b: &BackupSummaryDto,
+    destination: Option<&DestinationSummaryDto>,
+) -> (String, bool) {
+    let calm_unplugged = destination.is_some_and(|d| {
+        d.destination.is_removable_or_legacy_media() && !d.availability.reachable && !d.has_problem
+    });
+    let reason = if calm_unplugged
+        && b.availability.blocked_reason == Some(BlockedReason::DestinationUnreachable)
+    {
+        GuiText::DriveNotPluggedIn.text()
+    } else {
+        localized_availability_reason(&b.availability)
+    };
+    (reason, calm_unplugged)
+}
+
+fn pending_reasons_for_row(
+    b: &BackupSummaryDto,
+    calm_unplugged: bool,
+    now: OffsetDateTime,
+) -> String {
+    b.pending_reason_codes
+        .iter()
+        .filter(|code| !(calm_unplugged && **code == PendingReasonCode::DestinationUnreachable))
+        .map(|code| pending_reason_line(*code, b.pending_retry_at_unix, now))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 fn build_backup_row(
     b: &BackupSummaryDto,
     active_progress: Option<&ActiveRunProgressDto>,
@@ -213,17 +244,8 @@ fn build_backup_row(
         .last_run
         .as_ref()
         .is_some_and(|r| r.status() == RunStatus::Ok);
-    let calm_unplugged = destination.is_some_and(|d| {
-        d.destination.is_removable_or_legacy_media() && !d.availability.reachable && !d.has_problem
-    });
-    let availability_reason = if calm_unplugged
-        && b.availability.blocked_reason
-            == Some(kestic_i18n::codes::BlockedReason::DestinationUnreachable)
-    {
-        GuiText::DriveNotPluggedIn.text()
-    } else {
-        localized_availability_reason(&b.availability)
-    };
+    let (availability_reason, calm_unplugged) = backup_availability_reason(b, destination);
+    let pending_reasons_text = pending_reasons_for_row(b, calm_unplugged, now);
 
     BackupRow {
         backup_id: b.backup.id.as_str().to_string(),
@@ -288,12 +310,7 @@ fn build_backup_row(
         pending_primary_reason: b
             .pending_primary_code
             .map_or_default(|code| pending_reason_line(code, b.pending_retry_at_unix, now)),
-        pending_reasons_text: b
-            .pending_reason_codes
-            .iter()
-            .map(|code| pending_reason_line(*code, b.pending_retry_at_unix, now))
-            .collect::<Vec<_>>()
-            .join("\n"),
+        pending_reasons_text,
         overdue_threshold: b
             .backup
             .overdue_threshold

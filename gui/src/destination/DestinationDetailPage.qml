@@ -161,7 +161,7 @@ ActionScrollablePage {
             text: Texts.label("safely_remove")
             visible: currentData !== null && currentData.isRemovable && currentData.reachable
             enabled: currentData !== null && !currentData.busy && !page.unlocking && appBackend.daemon_usable
-            tooltip: currentData ? Texts.labelArgs("safely_remove_target", [currentData.name]) : ""
+            tooltip: Texts.label("safely_remove_this_drive")
             onTriggered: appBackend.ejectDestination(destinationId)
         },
         Kirigami.Action {

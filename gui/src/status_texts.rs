@@ -163,6 +163,59 @@ fn calm_unplugged_backup_status(
     ))
 }
 
+fn format_last_run_status(
+    summary: &BackupSummaryDto,
+    run: &Run,
+    now: OffsetDateTime,
+) -> (String, String, String) {
+    match run.status() {
+        RunStatus::Error => {
+            let cause = localized_last_error(summary);
+            let text = i18n("Failed: %1").subs(&[&cause]);
+            (text, "state-error".to_string(), "negative".to_string())
+        }
+        RunStatus::Warning => {
+            let count = summary.unreadable_files.len();
+            let text = if count > 0 {
+                unreadable_files_text(count)
+            } else if summary.error_kind == Some(ErrorKind::AppendOnly) {
+                tr(&ErrorKind::AppendOnly.message(None, false))
+            } else if summary.pending_forget {
+                tr(&ErrorKind::RetentionPending.message(None, false))
+            } else {
+                tr(&ErrorKind::Unknown.message(None, true))
+            };
+            (text, "state-warning".to_string(), "neutral".to_string())
+        }
+        RunStatus::Ok => {
+            let rel =
+                format_relative_time(run.finished_at().unwrap_or_else(|| run.started_at()), now);
+            let text = i18n("Backed up · %1").subs(&[&rel]);
+            (text, "state-ok".to_string(), "positive".to_string())
+        }
+        RunStatus::Cancelled => (
+            i18n("Cancelled").to_string(),
+            "process-stop".to_string(),
+            "text".to_string(),
+        ),
+        RunStatus::Interrupted => (
+            interrupted_status_text(run.interruption_reason()),
+            "state-offline".to_string(),
+            "text".to_string(),
+        ),
+        RunStatus::Pending => (
+            i18n("Waiting").to_string(),
+            "chronometer".to_string(),
+            "text".to_string(),
+        ),
+        RunStatus::Running => (
+            i18n("Backing up · %1").subs(&[&format_percent(0)]),
+            "state-sync".to_string(),
+            "highlight".to_string(),
+        ),
+    }
+}
+
 /// Status line, icon and colour of a backup card; `manual_only_hint_days` is the setting
 /// «Manual only: hint after».
 #[cfg(test)]
@@ -181,6 +234,23 @@ pub(crate) fn format_backup_status(
     )
 }
 
+fn active_backup_status(
+    active_progress: Option<&ActiveRunProgressDto>,
+) -> (String, String, String) {
+    let base = match active_progress {
+        Some(p) if p.phase == RunProgressPhase::ScanFinished => {
+            let pct = kestic_i18n::messages::rounded_percent(p.percent_done);
+            i18n("Backing up · %1").subs(&[&format_percent(pct)])
+        }
+        _ => i18n("Backing up · looking through files").to_string(),
+    };
+    let text = match active_progress.map_or(0, |p| p.errors) {
+        0 => base,
+        errors => GuiText::TwoParts.with_args(&[&base, &tr(&error_count_message(errors))]),
+    };
+    (text, "state-sync".to_string(), "highlight".to_string())
+}
+
 /// Status line, icon and colour of a backup card, taking optional destination metadata into
 /// account for calm unplugged status and N-day unplugged reminders.
 pub(crate) fn format_backup_status_with_destination(
@@ -191,18 +261,7 @@ pub(crate) fn format_backup_status_with_destination(
     manual_only_hint_days: u32,
 ) -> (String, String, String) {
     if summary.active_run.is_some() {
-        let base = match active_progress {
-            Some(p) if p.phase == RunProgressPhase::ScanFinished => {
-                let pct = kestic_i18n::messages::rounded_percent(p.percent_done);
-                i18n("Backing up · %1").subs(&[&format_percent(pct)])
-            }
-            _ => i18n("Backing up · looking through files").to_string(),
-        };
-        let text = match active_progress.map_or(0, |p| p.errors) {
-            0 => base,
-            errors => GuiText::TwoParts.with_args(&[&base, &tr(&error_count_message(errors))]),
-        };
-        return (text, "state-sync".to_string(), "highlight".to_string());
+        return active_backup_status(active_progress);
     }
 
     if summary.has_error
@@ -249,11 +308,20 @@ pub(crate) fn format_backup_status_with_destination(
     }
 
     if !summary.availability.available {
-        if !summary.availability.destination_available
+        if summary.availability.blocked_reason
+            == Some(kestic_i18n::codes::BlockedReason::DestinationUnreachable)
             && let Some(dest) = destination
-            && let Some(calm) = calm_unplugged_backup_status(summary, dest, now)
         {
-            return calm;
+            if let Some(calm) = calm_unplugged_backup_status(summary, dest, now) {
+                return calm;
+            }
+            if dest.destination.is_removable_or_legacy_media() && dest.has_problem {
+                return (
+                    localized_availability_reason(&summary.availability),
+                    "state-error".to_string(),
+                    "negative".to_string(),
+                );
+            }
         }
         return unavailable_status(&summary.backup.schedule, &summary.availability);
     }
@@ -298,62 +366,7 @@ pub(crate) fn format_backup_status_with_destination(
     }
 
     if let Some(run) = &summary.last_run {
-        match run.status() {
-            RunStatus::Error => {
-                let cause = localized_last_error(summary);
-                let text = i18n("Failed: %1").subs(&[&cause]);
-                return (text, "state-error".to_string(), "negative".to_string());
-            }
-            RunStatus::Warning => {
-                let count = summary.unreadable_files.len();
-                let text = if count > 0 {
-                    unreadable_files_text(count)
-                } else if summary.error_kind == Some(ErrorKind::AppendOnly) {
-                    tr(&ErrorKind::AppendOnly.message(None, false))
-                } else if summary.pending_forget {
-                    tr(&ErrorKind::RetentionPending.message(None, false))
-                } else {
-                    tr(&ErrorKind::Unknown.message(None, true))
-                };
-                return (text, "state-warning".to_string(), "neutral".to_string());
-            }
-            RunStatus::Ok => {
-                let rel = format_relative_time(
-                    run.finished_at().unwrap_or_else(|| run.started_at()),
-                    now,
-                );
-                let text = i18n("Backed up · %1").subs(&[&rel]);
-                return (text, "state-ok".to_string(), "positive".to_string());
-            }
-            RunStatus::Cancelled => {
-                return (
-                    i18n("Cancelled").to_string(),
-                    "process-stop".to_string(),
-                    "text".to_string(),
-                );
-            }
-            RunStatus::Interrupted => {
-                return (
-                    interrupted_status_text(run.interruption_reason()),
-                    "state-offline".to_string(),
-                    "text".to_string(),
-                );
-            }
-            RunStatus::Pending => {
-                return (
-                    i18n("Waiting").to_string(),
-                    "chronometer".to_string(),
-                    "text".to_string(),
-                );
-            }
-            RunStatus::Running => {
-                return (
-                    i18n("Backing up · %1").subs(&[&format_percent(0)]),
-                    "state-sync".to_string(),
-                    "highlight".to_string(),
-                );
-            }
-        }
+        return format_last_run_status(summary, run, now);
     }
 
     (

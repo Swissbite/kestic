@@ -839,7 +839,7 @@ fn issue_708_calm_unplugged_status_and_n_day_reminder() {
     assert_eq!(dest_color, "text");
 
     let mut backup = sample_backup();
-    backup.destination_id = dest.id.clone();
+    backup.destination_id = dest.id;
     backup.schedule = Schedule::OnConnect {
         min_interval_hours: 24,
     };
@@ -866,4 +866,11 @@ fn issue_708_calm_unplugged_status_and_n_day_reminder() {
     assert_eq!(due_text, "Drive not plugged in for 10 days");
     assert_eq!(due_icon, "drive-removable-media");
     assert_eq!(due_color, "text");
+
+    // UUID mismatch (`has_problem = true`) on OnConnect must NOT be masked as calm info.
+    dest_summary.has_problem = true;
+    let (_prob_text, prob_icon, prob_color) =
+        format_backup_status_with_destination(&summary, None, Some(&dest_summary), NOW, 7);
+    assert_eq!(prob_color, "negative");
+    assert_ne!(prob_icon, "state-information");
 }

@@ -728,6 +728,15 @@ mod tests {
         let ok_reply = validate_schedule_json_reply(&valid);
         assert_eq!(ok_reply["field"], "");
         assert_eq!(ok_reply["message"], "");
+
+        let bad_on_connect = serde_json::json!({
+            "kind": "on_connect",
+            "min_interval_hours": 0,
+        })
+        .to_string();
+        let bad_reply = validate_schedule_json_reply(&bad_on_connect);
+        assert_eq!(bad_reply["field"], "interval");
+        assert!(!bad_reply["message"].as_str().unwrap_or_default().is_empty());
     }
 
     fn test_state(

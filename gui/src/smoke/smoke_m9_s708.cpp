@@ -69,6 +69,16 @@ int check_schedule_ui(
     CHECK(27816, overdue_check != nullptr && !overdue_check->isVisible(),
           "useGlobalOverdueCheck must be hidden for on_connect");
 
+    // Check 0-hour cooldown validation disables Save and highlights field.
+    min_iv->setProperty("value", 0);
+    a11y::settle(w);
+    QObject* save_act = lookup<QObject>(w, "saveScheduleAction");
+    QQuickItem* min_iv_border = lookup(w, "scheduleMinIntervalHoursInvalidBorder");
+    CHECK(27829, save_act != nullptr && !save_act->property("enabled").toBool(),
+          "saveScheduleAction must be disabled when minIntervalHours is 0");
+    CHECK(27830, min_iv_border != nullptr && min_iv_border->isVisible(),
+          "scheduleMinIntervalHoursInvalidBorder must be visible when minIntervalHours is 0");
+
     // Set cooldown to 12 hours and enable unplugged reminder after 10 days.
     min_iv->setProperty("value", 12);
     CHECK(27817, click_ui_item(w, rem_check, "unpluggedReminderCheck"),
@@ -89,7 +99,6 @@ int check_schedule_ui(
     CHECK_RC(shot(w, other_shot(out_path, "m9-s708-usb-plugin-", "m9-s708-schedule-"), 27820));
 
     // Save schedule and verify it persists cleanly.
-    QObject* save_act = lookup<QObject>(w, "saveScheduleAction");
     CHECK(27821, save_act != nullptr && save_act->property("enabled").toBool(),
           "saveScheduleAction must be enabled after editing on_connect + reminder");
     QMetaObject::invokeMethod(save_act, "trigger");

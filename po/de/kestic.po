@@ -296,9 +296,9 @@ msgstr "Hier liegt bereits ein Backup – Kestic verbindet es."
 
 #: gui/src/backend/destinations.rs
 msgid ""
-"Backup volume unmounted. Other partitions on the drive are still mounted."
+"Backup partition unmounted. Other partitions on the drive are still mounted."
 msgstr ""
-"Sicherungs-Volume ausgehängt. Andere Partitionen auf dem Laufwerk sind noch "
+"Backup-Partition ausgehängt. Andere Partitionen auf dem Laufwerk sind noch "
 "eingehängt."
 
 #: gui/src/backend/destinations.rs
@@ -1217,10 +1217,6 @@ msgid "You have unsaved changes to retention rules."
 msgstr "Es gibt ungespeicherte Änderungen an den Aufbewahrungsregeln."
 
 #: gui/src/backup/BackupScheduleEditPage.qml
-msgid "After"
-msgstr "Nach"
-
-#: gui/src/backup/BackupScheduleEditPage.qml
 msgid "At least"
 msgstr "Mindestens"
 
@@ -1321,10 +1317,6 @@ msgid "On specific weekdays"
 msgstr "An bestimmten Wochentagen"
 
 #: gui/src/backup/BackupScheduleEditPage.qml
-msgid "Remind if not connected"
-msgstr "Erinnern, wenn nicht angeschlossen"
-
-#: gui/src/backup/BackupScheduleEditPage.qml
 msgid "Report overdue after:"
 msgstr "Überfällig melden nach:"
 
@@ -1342,7 +1334,11 @@ msgstr "Startdatum: %1"
 
 #: gui/src/backup/BackupScheduleEditPage.qml
 msgid "Unplugged drive:"
-msgstr "Getrenntes Laufwerk:"
+msgstr "Nicht angeschlossenes Laufwerk:"
+
+#: gui/src/backup/BackupScheduleEditPage.qml
+msgid "Use custom reminder threshold"
+msgstr "Eigene Erinnerungsfrist festlegen"
 
 #: gui/src/backup/BackupScheduleEditPage.qml
 msgid "Use global default (%1 missed run)"
@@ -1363,6 +1359,12 @@ msgid "day"
 msgid_plural "days"
 msgstr[0] "Tag"
 msgstr[1] "Tage"
+
+#: gui/src/backup/BackupScheduleEditPage.qml
+msgid "day without connection"
+msgid_plural "days without connection"
+msgstr[0] "Tag ohne Verbindung"
+msgstr[1] "Tage ohne Verbindung"
 
 #: gui/src/backup/BackupScheduleEditPage.qml
 msgid "hour"
@@ -5855,8 +5857,8 @@ msgid "SFTP"
 msgstr "SFTP"
 
 #: gui/src/ui_texts.rs
-msgid "Safely remove %1"
-msgstr "%1 sicher entfernen"
+msgid "Safely remove this drive"
+msgstr "Dieses Laufwerk sicher entfernen"
 
 #: gui/src/ui_texts.rs
 msgid "Sat"
