@@ -13,12 +13,17 @@ function validPageHtml(opts: {
   handbookHref: string;
   redirectScript: boolean;
   componentText: string;
+  milestonesHref?: string;
+  milestonesLabel?: string;
   extraAttr?: string;
   prePaintInHead?: boolean;
   prePaintInBody?: boolean;
   buttonHidden?: boolean;
   cssText?: string;
 }): string {
+  const defaultMilestonesLabel = opts.htmlLang === "en" ? "Open milestones" : "Offene Meilensteine (Englisch)";
+  const milestonesHref = opts.milestonesHref ?? "https://github.com/Swissbite/kestic/milestones";
+  const milestonesLabel = opts.milestonesLabel ?? defaultMilestonesLabel;
   const redirect = opts.redirectScript
     ? "<script>/* kestic-lang */ location.replace('/kestic/de/');</script>"
     : "";
@@ -49,6 +54,7 @@ function validPageHtml(opts: {
   </nav>
   <button class="theme-toggle" data-theme-toggle ${hiddenAttr} ${opts.extraAttr ?? ""}>${opts.componentText}</button>
   <a href="${opts.handbookHref}">Handbook</a>
+  <a href="${milestonesHref}">${milestonesLabel}</a>
   <a href="/kestic/screenshots/hero.png" data-lightbox>Shot</a>
   <script>localStorage.setItem("kestic-lang", "de");</script>
 </body>
@@ -83,7 +89,7 @@ function buildValidOnlineSite(root: string): void {
       htmlLang: "en",
       handbookHref: "/kestic/docs/",
       redirectScript: true,
-      componentText: "Theme: Enlarge Full size On this page opens in a new tab",
+      componentText: "Theme: Enlarge Full size On this page opens in a new tab Open milestones",
     }),
   );
   writeFileSync(
@@ -92,7 +98,7 @@ function buildValidOnlineSite(root: string): void {
       htmlLang: "de",
       handbookHref: "/kestic/de/docs/",
       redirectScript: false,
-      componentText: "Design: Vergrößern Originalgröße Auf dieser Seite öffnet in neuem Tab",
+      componentText: "Design: Vergrößern Originalgröße Auf dieser Seite öffnet in neuem Tab Offene Meilensteine (Englisch)",
     }),
   );
   writeFileSync(
@@ -101,7 +107,7 @@ function buildValidOnlineSite(root: string): void {
       htmlLang: "de-CH",
       handbookHref: "/kestic/de-ch/docs/",
       redirectScript: false,
-      componentText: "Design: Vergrössern Originalgrösse Auf dieser Seite öffnet in neuem Tab 25%",
+      componentText: "Design: Vergrössern Originalgrösse Auf dieser Seite öffnet in neuem Tab Offene Meilensteine (Englisch) 25%",
     }),
   );
 
@@ -128,7 +134,7 @@ test("AC-M9-217-1 / AC-M9-217-3 / AC-M9-217-4: verifyOnlineSiteOutput validates 
     buildValidOnlineSite(temp);
     verifyOnlineSiteOutput(temp);
 
-    // Leaked English fallback in German page fails AC-M9-217-1 (c).
+    // Leaked English fallback or stale nach-mvp.md link fails AC-M9-217-1 (c).
     writeFileSync(
       join(temp, "de", "index.html"),
       validPageHtml({
@@ -136,10 +142,35 @@ test("AC-M9-217-1 / AC-M9-217-3 / AC-M9-217-4: verifyOnlineSiteOutput validates 
         handbookHref: "/kestic/de/docs/",
         redirectScript: false,
         componentText:
-          "Design: Vergrößern Originalgröße Auf dieser Seite öffnet in neuem Tab (opens in a new tab)",
+          "Design: Vergrößern Originalgröße Auf dieser Seite öffnet in neuem Tab Offene Meilensteine (Englisch) (opens in a new tab)",
       }),
     );
     assert.throws(() => verifyOnlineSiteOutput(temp), /leaked English fallback/);
+
+    buildValidOnlineSite(temp);
+    writeFileSync(
+      join(temp, "index.html"),
+      validPageHtml({
+        htmlLang: "en",
+        handbookHref: "/kestic/docs/",
+        redirectScript: true,
+        componentText: "Theme: Enlarge Full size On this page opens in a new tab nach-mvp.md",
+      }),
+    );
+    assert.throws(() => verifyOnlineSiteOutput(temp), /nach-mvp\.md/);
+
+    buildValidOnlineSite(temp);
+    writeFileSync(
+      join(temp, "de", "index.html"),
+      validPageHtml({
+        htmlLang: "de",
+        handbookHref: "/kestic/de/docs/",
+        redirectScript: false,
+        componentText: "Design: Vergrößern Originalgröße Auf dieser Seite öffnet in neuem Tab",
+        milestonesHref: "https://github.com/Swissbite/kestic/milestone",
+      }),
+    );
+    assert.throws(() => verifyOnlineSiteOutput(temp), /missing localized component text.*\/milestones/);
 
     // Spaced percentage or ß in de-ch attributes fails AC-M9-217-1 (b).
     buildValidOnlineSite(temp);
