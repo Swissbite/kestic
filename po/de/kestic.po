@@ -1859,8 +1859,8 @@ msgstr "Wöchentlich am %1 um %2"
 #: gui/src/backup/summary_texts.rs
 msgid "When drive is connected (at most every %1 hour)"
 msgid_plural "When drive is connected (at most every %1 hours)"
-msgstr[0] "Beim Anschließen (höchstens einmal in %1 Stunde)"
-msgstr[1] "Beim Anschließen (höchstens einmal in %1 Stunden)"
+msgstr[0] "Beim Anschließen des Laufwerks (höchstens einmal in %1 Stunde)"
+msgstr[1] "Beim Anschließen des Laufwerks (höchstens einmal in %1 Stunden)"
 
 #: gui/src/backup/summary_texts.rs
 msgid "When drive is connected (at most once a day)"

@@ -206,15 +206,14 @@ pub(crate) fn list_removable_drives_optional(
 }
 
 /// Detects removable drive metadata for a local path by matching the deepest mounted UDisks2
-/// removable drive covering `path`.
+/// removable drive covering `path`. Returns `None` when UDisks2 is unavailable on the bus so
+/// callers can distinguish absence from a definitively non-removable path.
 pub(crate) fn detect_removable_metadata_for_path(
     path: &Path,
     cfg: &MonitorBusConfig,
-) -> DetectedRemovableMetadata {
-    let Some(drives) = list_removable_drives_optional(cfg) else {
-        return DetectedRemovableMetadata::default();
-    };
-    detect_removable_metadata_from_drives(path, &drives)
+) -> Option<DetectedRemovableMetadata> {
+    let drives = list_removable_drives_optional(cfg)?;
+    Some(detect_removable_metadata_from_drives(path, &drives))
 }
 
 fn detect_removable_metadata_from_drives(

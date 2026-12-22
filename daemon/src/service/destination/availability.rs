@@ -18,6 +18,7 @@ use crate::service::state::{
 };
 use kestic_core::backup::{BackupRunError, write_exclude_file_for_destination};
 use kestic_core::clock::Clock;
+use kestic_core::destination::local::canonicalize_local_path;
 use kestic_core::destination::{
     DEFAULT_CONNECT_TIMEOUT, preflight_availability_with_restic, preflight_check_destination,
     reachability,
@@ -588,15 +589,51 @@ pub(in crate::service) fn apply_removable_probe_results(
             if was_connected == Some(false) && allow_arming {
                 arm_on_connect_backups(guard, &dest_id, global_pause.as_ref(), now);
             }
-        } else if was_connected == Some(true) {
-            let mut ds = guard.load_destination_maintenance_state(&dest_id);
-            ds.last_connected_at = Some(now);
-            let _ = guard.store_destination_maintenance_state(&dest_id, &ds);
+        } else if matches!(was_connected, Some(true) | None) {
+            if was_connected == Some(true) {
+                let mut ds = guard.load_destination_maintenance_state(&dest_id);
+                ds.last_connected_at = Some(now);
+                let _ = guard.store_destination_maintenance_state(&dest_id, &ds);
+            }
             disarm_on_disconnect(guard, &dest_id);
         }
     }
 
     notices
+}
+
+/// Probes a UUID-tracked removable destination before a backup or maintenance run, following a
+/// shifted mountpoint on `dest.kind` when it does not duplicate another configured destination.
+pub(in crate::service) fn probe_removable_for_run(
+    shared: &Arc<Mutex<DaemonCore>>,
+    dest: &mut Destination,
+    now_unix: i64,
+) -> Option<LocalDestinationProbe> {
+    dest.fs_uuid.as_ref()?;
+    let (monitor_bus, mount_inspector) = {
+        let guard = shared.lock_unpoisoned();
+        (
+            guard.monitor_bus.clone(),
+            Arc::clone(&guard.mount_inspector),
+        )
+    };
+    let mounted = list_removable_drives_optional(&monitor_bus);
+    let probe =
+        probe_local_destination(dest, mounted.as_deref(), mount_inspector.as_ref(), now_unix);
+    if let Some(new_path) = &probe.shifted_path {
+        let candidate = DestinationKind::Local {
+            path: new_path.clone(),
+        };
+        let dup = shared
+            .lock_unpoisoned()
+            .config
+            .find_duplicate_destination_with(&candidate, Some(&dest.id), canonicalize_local_path)
+            .is_some();
+        if !dup {
+            dest.kind = candidate;
+        }
+    }
+    Some(probe)
 }
 
 fn apply_shifted_or_relabeled_dest(
@@ -612,7 +649,11 @@ fn apply_shifted_or_relabeled_dest(
     if let Some(new_path) = shifted_path {
         let candidate_kind = DestinationKind::Local { path: new_path };
         if next
-            .find_duplicate_destination(&candidate_kind, Some(dest_id))
+            .find_duplicate_destination_with(
+                &candidate_kind,
+                Some(dest_id),
+                canonicalize_local_path,
+            )
             .is_none()
         {
             next.destinations[dest_idx].kind = candidate_kind;

@@ -154,7 +154,7 @@ pub fn on_connect_cooldown_remaining_secs(
     let last = last_success_at?;
     let min_secs = i64::from(*min_interval_hours).saturating_mul(3600);
     let elapsed = (now - last).whole_seconds();
-    (elapsed < min_secs).then_some(min_secs - elapsed)
+    (elapsed < min_secs).then_some(min_secs.saturating_sub(elapsed))
 }
 
 /// Strips `mount_point` from `dest_path` component-wise and returns the relative subpath (empty
@@ -162,17 +162,7 @@ pub fn on_connect_cooldown_remaining_secs(
 pub fn strip_mount_relative_path(dest_path: &Path, mount_point: &Path) -> Option<PathBuf> {
     let norm_dest = normalize_lexical_path(dest_path);
     let norm_mp = normalize_lexical_path(mount_point);
-    if let Ok(rel) = norm_dest.strip_prefix(&norm_mp) {
-        return Some(rel.to_path_buf());
-    }
-    if let (Ok(cdest), Ok(cmp)) = (
-        std::fs::canonicalize(dest_path),
-        std::fs::canonicalize(mount_point),
-    ) && let Ok(rel) = cdest.strip_prefix(&cmp)
-    {
-        return Some(rel.to_path_buf());
-    }
-    None
+    norm_dest.strip_prefix(&norm_mp).ok().map(Path::to_path_buf)
 }
 
 fn check_mountinfo_uuid(
@@ -320,7 +310,9 @@ pub fn resolve_removable_destination_mount(
     ) {
         return mi;
     }
-    RemovableMountResolution::NotTrackedByUuid
+    // Fail closed when UDisks2 is unavailable for a UUID-tracked destination: never fall back to
+    // NotTrackedByUuid, which would accept any leftover directory on root/home without UUID check.
+    RemovableMountResolution::Unplugged
 }
 
 /// Validates removable destination metadata invariants.

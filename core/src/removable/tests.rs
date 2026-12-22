@@ -456,4 +456,47 @@ fn ac_m9_706_4_resolve_removable_destination_mount_cases() {
             mount_point: PathBuf::from("/run/media/alice/Drive"),
         }
     );
+
+    // UDisks2 unavailable + root-only mountinfo: fails closed as Unplugged (never NotTrackedByUuid).
+    let root_only = FakeMountInspector::new(FakeMountState {
+        mountinfo: "20 1 8:1 / / rw,relatime shared:1 - ext4 /dev/sda1 rw\n".to_string(),
+        device_uuids: Default::default(),
+        empty_dirs: Default::default(),
+    });
+    assert_eq!(
+        resolve_removable_destination_mount(&dest, None, &root_only),
+        RemovableMountResolution::Unplugged
+    );
+}
+
+/// AC-M9-706-3 (b): `RunHistory` persists and reloads both `last_connected_at` and
+/// `last_unplugged_reminded_at` across database reopen.
+#[test]
+fn ac_m9_706_3_run_history_persists_last_connected_and_reminded() {
+    use crate::model::DestinationId;
+    use crate::run::history::{DestinationMaintenanceState, RunHistory};
+
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let dest_id = DestinationId::parse("destaaaa").expect("id");
+    let connected = dt(1_700_000_100);
+    let reminded = dt(1_700_500_200);
+
+    {
+        let history = RunHistory::open(tmp.path()).expect("open");
+        let state = DestinationMaintenanceState {
+            last_connected_at: Some(connected),
+            last_unplugged_reminded_at: Some(reminded),
+            ..DestinationMaintenanceState::default()
+        };
+        history
+            .upsert_destination_maintenance_state(&dest_id, &state)
+            .expect("upsert");
+    }
+
+    let reopened = RunHistory::open(tmp.path()).expect("reopen");
+    let loaded = reopened
+        .get_destination_maintenance_state(&dest_id)
+        .expect("get");
+    assert_eq!(loaded.last_connected_at, Some(connected));
+    assert_eq!(loaded.last_unplugged_reminded_at, Some(reminded));
 }

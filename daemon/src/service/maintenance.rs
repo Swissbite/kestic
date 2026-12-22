@@ -8,7 +8,8 @@ use super::backup::runner::{
     load_dest_secrets, secret_strs, start_backup_async, upsert_pending_run_entry,
 };
 use super::destination::availability::{
-    DestinationClaimGuard, check_source_status_bounded, drain_queued_backups_async,
+    DestinationClaimGuard, apply_removable_probe_results, check_source_status_bounded,
+    dispatch_uuid_mismatch_notices, drain_queued_backups_async, probe_removable_for_run,
     unlockable_stale_lock_count,
 };
 use super::error::{
@@ -217,7 +218,20 @@ fn run_destination_maintenance_internal(
         }
     };
     run_lease.bind(&resolved.binary);
-    let preflight_res = preflight_check_with_restic(&ctx.dest, &ctx.deps.runtime(&resolved));
+    let rem_probe = probe_removable_for_run(shared, &mut ctx.dest, ctx.deps.clock.now_unix_secs());
+    let preflight_res = if let Some(ref probe) = rem_probe
+        && !probe.availability.reachable
+    {
+        Err(DestinationError::Unreachable(
+            probe
+                .availability
+                .detail
+                .clone()
+                .unwrap_or_else(|| "removable destination unavailable".to_string()),
+        ))
+    } else {
+        preflight_check_with_restic(&ctx.dest, &ctx.deps.runtime(&resolved))
+    };
 
     let launch_res = {
         let mut guard = shared.lock_unpoisoned();
@@ -234,9 +248,19 @@ fn run_destination_maintenance_internal(
                 Err(err) if !err.stops_before_restic() => Err(err),
                 _ => Ok(()),
             };
-            let dto =
-                DestinationAvailabilityDto::from_probe(&d_id, &reachable, now.unix_timestamp());
-            guard.probes.record_dest_availability(d_id.clone(), dto);
+            if let Some(probe) = rem_probe {
+                let notices = apply_removable_probe_results(
+                    &mut guard,
+                    vec![(d_id.clone(), probe)],
+                    now,
+                    true,
+                );
+                dispatch_uuid_mismatch_notices(notices, guard.config.notifications.clone());
+            } else {
+                let dto =
+                    DestinationAvailabilityDto::from_probe(&d_id, &reachable, now.unix_timestamp());
+                guard.probes.record_dest_availability(d_id.clone(), dto);
+            }
 
             let host_key_failure = match preflight_res {
                 Err(err) if err.stops_before_restic() => {

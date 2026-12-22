@@ -728,6 +728,7 @@ pub(crate) fn add_destination_unlocked(
     };
     if let DestinationKind::Local { path } = &dest.kind {
         crate::removable_drives::detect_removable_metadata_for_path(path, &monitor_bus)
+            .unwrap_or_default()
             .apply_to(&mut dest);
     }
 

@@ -35,6 +35,7 @@ use kestic_core::mount::{check_source_status_with, current_home_dir};
 use kestic_core::process::hardening;
 use kestic_core::schedule::scheduler::SystemEnvironment;
 use kestic_core::sync::LockUnpoisoned;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::atomic::Ordering;
@@ -444,10 +445,16 @@ fn handle_mount_changed(core: &Arc<Mutex<DaemonCore>>, config: &DaemonRunConfig)
     let core_bg = Arc::clone(core);
     let enable_scheduler = config.enable_scheduler;
     thread::spawn(move || {
-        let (backups, destinations, mount_inspector, clock, monitor_bus, my_gen) = {
+        let (backups, destinations, mount_inspector, clock, monitor_bus, my_gen, prev_seqs) = {
             let mut guard = core_bg.lock_unpoisoned();
             guard.probes.mount_probe_generation =
                 guard.probes.mount_probe_generation.wrapping_add(1);
+            let prev_seqs: HashMap<_, _> = guard
+                .config
+                .destinations
+                .iter()
+                .map(|d| (d.id.clone(), guard.probes.dest_availability_seq(&d.id)))
+                .collect();
             (
                 guard.config.backups.clone(),
                 guard.config.destinations.clone(),
@@ -455,6 +462,7 @@ fn handle_mount_changed(core: &Arc<Mutex<DaemonCore>>, config: &DaemonRunConfig)
                 Arc::clone(&guard.clock),
                 guard.monitor_bus.clone(),
                 guard.probes.mount_probe_generation,
+                prev_seqs,
             )
         };
         let home = current_home_dir();
@@ -481,19 +489,34 @@ fn handle_mount_changed(core: &Arc<Mutex<DaemonCore>>, config: &DaemonRunConfig)
                     mount_inspector.as_ref(),
                     now_unix,
                 );
-                local_probes.push((dest.id.clone(), probe));
+                local_probes.push((dest.clone(), probe));
             }
         }
         let (publication, notices, notif_settings) = {
             let mut guard = core_bg.lock_unpoisoned();
-            if my_gen < guard.probes.last_applied_mount_generation {
+            if my_gen.wrapping_sub(guard.probes.last_applied_mount_generation) > (i64::MAX as u64) {
                 return;
             }
             guard.probes.last_applied_mount_generation = my_gen;
             for (id, status) in source_updates {
                 guard.probes.source_availability.insert(id, status);
             }
-            let notices = apply_removable_probe_results(&mut guard, local_probes, now, true);
+            let eligible_probes: Vec<_> = local_probes
+                .into_iter()
+                .filter(|(snap_dest, _)| {
+                    let expected_seq = prev_seqs.get(&snap_dest.id).copied().unwrap_or(0);
+                    let still_current = guard
+                        .config
+                        .destinations
+                        .iter()
+                        .any(|d| d.id == snap_dest.id && d == snap_dest);
+                    still_current
+                        && !guard.claims.destination_in_use(&snap_dest.id)
+                        && guard.probes.dest_availability_seq(&snap_dest.id) == expected_seq
+                })
+                .map(|(snap_dest, probe)| (snap_dest.id, probe))
+                .collect();
+            let notices = apply_removable_probe_results(&mut guard, eligible_probes, now, true);
             (
                 guard.state_publication(),
                 notices,

@@ -14,7 +14,8 @@ use crate::notifications::{
 };
 use crate::service::destination::availability::{
     DestinationClaimGuard, apply_removable_probe_results, check_source_status_bounded,
-    dispatch_uuid_mismatch_notices, drain_queued_backups_async, unlockable_stale_lock_count,
+    dispatch_uuid_mismatch_notices, drain_queued_backups_async, probe_removable_for_run,
+    unlockable_stale_lock_count,
 };
 use crate::service::error::parse_backup_id;
 use crate::service::error::{
@@ -38,7 +39,7 @@ use kestic_core::clock::Clock;
 use kestic_core::destination::{DestinationError, preflight_check_with_restic};
 use kestic_core::maintenance::detect_stale_locks_after_host_key_check;
 use kestic_core::model::{
-    Backup, BackupId, Destination, DestinationId, PendingReason, Run, RunId, RunStatus,
+    Backup, BackupId, Destination, DestinationId, PendingReason, Run, RunId, RunStatus, Schedule,
 };
 use kestic_core::mount::{MountInspector, SourceCheckResult, current_home_dir};
 use kestic_core::provider::ResolvedRestic;
@@ -123,7 +124,6 @@ struct BackupClaimContext {
     backup: Backup,
     dest: Destination,
     deps: ResticDeps,
-    monitor_bus: crate::monitors::MonitorBusConfig,
     state_dir: PathBuf,
     mount_inspector: Arc<dyn MountInspector>,
     system_env: SystemEnvironment,
@@ -148,7 +148,6 @@ fn claim_backup_destination(
         backup,
         dest,
         deps: guard.restic_deps(),
-        monitor_bus: guard.monitor_bus.clone(),
         state_dir: guard.state_dir.clone(),
         mount_inspector: Arc::clone(&guard.mount_inspector),
         system_env: guard.system_env.clone(),
@@ -182,7 +181,7 @@ fn handle_backup_precheck_failure(
     if is_scheduled {
         if !source_ok {
             upsert_pending_run_entry(guard, backup, PendingReason::SourceUnavailable, source_body);
-        } else {
+        } else if !matches!(backup.schedule, Schedule::OnConnect { .. }) {
             let mut rs = guard.load_backup_runtime_state(&backup.id);
             record_backup_backoff_failure(&mut rs, now, Some(BackoffKind::Network));
             let _ = guard.store_backup_runtime_state(&backup.id, &rs);
@@ -343,23 +342,8 @@ fn start_backup_internal(
     );
     let source_ok = source_status.is_ok();
     let (dest_res, preflight_stop_err, removable_probe) = if source_ok {
-        let rem_probe = if ctx.dest.fs_uuid.is_some() {
-            let mounted = crate::removable_drives::list_removable_drives_optional(&ctx.monitor_bus);
-            let probe = crate::removable_drives::probe_local_destination(
-                &ctx.dest,
-                mounted.as_deref(),
-                ctx.mount_inspector.as_ref(),
-                ctx.deps.clock.now_unix_secs(),
-            );
-            if let Some(new_path) = &probe.shifted_path {
-                ctx.dest.kind = kestic_core::model::DestinationKind::Local {
-                    path: new_path.clone(),
-                };
-            }
-            Some(probe)
-        } else {
-            None
-        };
+        let rem_probe =
+            probe_removable_for_run(shared, &mut ctx.dest, ctx.deps.clock.now_unix_secs());
         if let Some(ref probe) = rem_probe
             && !probe.availability.reachable
         {
@@ -413,7 +397,7 @@ fn start_backup_internal(
                     &mut guard,
                     vec![(ctx.dest.id.clone(), probe)],
                     now,
-                    false,
+                    true,
                 );
                 dispatch_uuid_mismatch_notices(notices, guard.config.notifications.clone());
             } else {
@@ -1180,10 +1164,7 @@ fn finalize_backup_run_state(
             && !run_blocks_schedule(run, Transport::of(&ctx.dest.kind)))
             || (outcome.final_status == RunStatus::Cancelled
                 && !guard.shutdown_flag.load(Ordering::SeqCst)
-                && !matches!(
-                    ctx.backup.schedule,
-                    kestic_core::model::Schedule::OnConnect { .. }
-                ))
+                && !matches!(ctx.backup.schedule, Schedule::OnConnect { .. }))
         {
             // Alert-only restic errors (neither transient nor blocking) and user cancels count
             // as handling the due slot: no restart before the next regular slot. Permanent

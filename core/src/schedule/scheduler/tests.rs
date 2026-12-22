@@ -348,4 +348,57 @@ fn ac_m9_706_3_disconnected_removable_stays_calm_and_on_connect_arms() {
     assert!(armed.due_slot.is_some());
     assert!(armed.should_start_now);
     assert!(!armed.is_overdue);
+
+    // AC-M9-706-4 (b): paused or permanent-error OnConnect backups never start even when armed.
+    let paused_rs = BackupRuntimeState {
+        pause: Some(PauseState {
+            paused_since: t0,
+            paused_until: None,
+        }),
+        ..BackupRuntimeState::default()
+    };
+    let paused_armed = evaluate_backup_schedule(
+        &BackupScheduleEvalInput {
+            backup: &on_connect,
+            runtime_state: &paused_rs,
+            last_success_at: Some(t0),
+            overdue_anchor_at: None,
+            global_pause: None,
+            global_overdue_threshold: 2,
+            source_available: true,
+            destination_reachable: true,
+            destination_busy: false,
+            has_permanent_error: false,
+            missing_last_snapshot: None,
+            destination_is_removable: true,
+            on_connect_armed: true,
+        },
+        &env,
+        t0 + time::Duration::days(2),
+        &tz,
+    );
+    assert!(paused_armed.is_paused);
+    assert!(!paused_armed.should_start_now);
+
+    let perm_err_armed = evaluate_backup_schedule(
+        &BackupScheduleEvalInput {
+            backup: &on_connect,
+            runtime_state: &rs,
+            last_success_at: Some(t0),
+            overdue_anchor_at: None,
+            global_pause: None,
+            global_overdue_threshold: 2,
+            source_available: true,
+            destination_reachable: true,
+            destination_busy: false,
+            has_permanent_error: true,
+            missing_last_snapshot: None,
+            destination_is_removable: true,
+            on_connect_armed: true,
+        },
+        &env,
+        t0 + time::Duration::days(2),
+        &tz,
+    );
+    assert!(!perm_err_armed.should_start_now);
 }

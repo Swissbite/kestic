@@ -20,11 +20,12 @@ use kestic_core::model::{
     Backup, BackupId, Destination, DestinationId, DestinationKind, RunStatus, Schedule, Source,
     TimeOfDay,
 };
+use kestic_core::schedule::scheduler::PauseDuration;
 use kestic_daemon::dbus_api::{BackendSecrets, DaemonStateDto, DestinationSummaryDto};
 use kestic_i18n::codes::{DestinationUpdateOutcome, PendingReasonCode};
 use kestic_test_support::password::strong_password;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 use time::OffsetDateTime;
 use time::macros::datetime;
@@ -164,6 +165,26 @@ fn ac_m9_706_1_persists_removable_metadata_and_clears_on_edit() {
             let cfg_text = fs::read_to_string(&cfg_path).expect("read config");
             let cfg = parse_config_str(&cfg_text).expect("parse config");
             assert_eq!(cfg.config_version, 4, "(a) config_version stays 4");
+            let cfg_dest = &cfg.destinations[0];
+            assert!(
+                cfg_dest.is_removable,
+                "(a) config.toml persists is_removable"
+            );
+            assert_eq!(
+                cfg_dest.fs_uuid.as_deref(),
+                Some("uuid-usb-706"),
+                "(a) config.toml persists fs_uuid"
+            );
+            assert_eq!(
+                cfg_dest.drive_label.as_deref(),
+                Some("BackupUSB"),
+                "(a) config.toml persists drive_label"
+            );
+            assert_eq!(
+                cfg_dest.mount_relative_path.as_deref(),
+                Some(Path::new("kestic-repo")),
+                "(a) config.toml persists mount_relative_path"
+            );
 
             // Editing to a non-removable path clears removable metadata.
             fs::remove_dir_all(&fixed_dir).expect("rm empty fixed");
@@ -279,7 +300,7 @@ fn ac_m9_706_3_calm_offline_drive_and_14d_7d_unplugged_reminder() {
                 fakes.notif.snapshot()
             );
 
-            // Advance to 14 days: sends first unplugged reminder.
+            // Advance to 14 days: sends first transient unplugged reminder.
             rig.clock.set(T0 + time::Duration::days(14));
             wait_for_notifications(&fakes.notif, "BackupOverdue", 1, Duration::from_secs(10));
             let n1 = fakes.notif.snapshot();
@@ -288,18 +309,43 @@ fn ac_m9_706_3_calm_offline_drive_and_14d_7d_unplugged_reminder() {
                 "(c) reminder summary: {}",
                 n1[0].summary
             );
+            assert_ne!(
+                n1[0].resident,
+                Some(true),
+                "(c) unplugged reminder must be transient, not resident"
+            );
 
-            // Advance to 20 days (+6d): suppressed.
-            rig.clock.set(T0 + time::Duration::days(20));
+            // Restart daemon at +14d: last_unplugged_reminded_at_unix must survive restart.
+            let sub = rig.sub.clone();
+            let bus_name = rig.daemon.bus_name.clone();
+            let restart_at = rig.clock.now_utc();
+            rig.daemon.stop();
+            let restarted = M3Rig::start_on(
+                root,
+                &latest_variant(),
+                &sub,
+                &bus_name,
+                restart_at,
+                |opts| {
+                    opts.set_restic_provider = false;
+                },
+            );
+
+            // Advance to 20 days (+6d): still suppressed after restart.
+            restarted.clock.set(T0 + time::Duration::days(20));
             settle();
-            assert_eq!(fakes.notif.snapshot().len(), 1, "(c) suppressed within 7d");
+            assert_eq!(
+                fakes.notif.snapshot().len(),
+                1,
+                "(c) suppressed within 7d across daemon restart"
+            );
 
             // Advance to 21 days (+7d): repeats once.
-            rig.clock.set(T0 + time::Duration::days(21));
+            restarted.clock.set(T0 + time::Duration::days(21));
             wait_for_notifications(&fakes.notif, "BackupOverdue", 2, Duration::from_secs(10));
             assert_eq!(fakes.notif.snapshot().len(), 2, "(c) repeated after 7d");
 
-            rig.daemon.stop();
+            restarted.daemon.stop();
         },
     );
 }
@@ -699,21 +745,104 @@ fn ac_m9_706_5_cancel_disarms_until_remount() {
     );
 }
 
-/// AC-M9-706-6: verifies approved spec updates document Trimmed Option A cleanly.
+/// AC-M9-706-5 (c): restarting while a removable drive is unplugged keeps it calm and
+/// un-armed; global pause suppresses arming on reconnect; after resume, unmount -> remount arms
+/// and completes `Ok`.
 #[test]
-fn ac_m9_706_6_spec_documents_removable_design() {
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("workspace root")
-        .to_path_buf();
-    let arch = fs::read_to_string(root.join("docs/spec/architecture.md")).expect("architecture");
-    let domain = fs::read_to_string(root.join("docs/spec/domain-model.md")).expect("domain");
-    let dbus = fs::read_to_string(root.join("docs/spec/dbus-api.md")).expect("dbus-api");
-    let sched =
-        fs::read_to_string(root.join("docs/spec/verhalten/zeitsteuerung.md")).expect("sched");
+fn ac_m9_706_5_restart_while_unplugged_arms_on_first_plugin_and_pause_suppresses() {
+    run_isolated_test(
+        "ac_m9_706_5_restart_while_unplugged_arms_on_first_plugin_and_pause_suppresses",
+        "KESTIC_M9_706_5_UNPLUGGED_INNER",
+        |root| {
+            let udisks = FakeUDisks2Handle::start();
+            let _fakes = StdFakes::start();
+            let variant = latest_variant();
+            let rig = M3Rig::start(root, &variant, "M9S706G", T0, |_| {});
 
-    assert!(arch.contains("fs_uuid") && arch.contains("mount_relative_path"));
-    assert!(domain.contains("OnConnect") && domain.contains("last_connected_at_unix"));
-    assert!(dbus.contains("last_connected_at_unix"));
-    assert!(sched.contains("AC-M9-706-1") && sched.contains("AC-M9-706-6"));
+            let mount_dir = root.join(&rig.sub).join("media").join("UnplugUsb");
+            let repo_dir = mount_dir.join("repo");
+            let src_dir = root.join(&rig.sub).join("src");
+            udisks.add_filesystem(usb_fs("sdh1", "uuid-unplug-1", "UnplugUsb", &mount_dir));
+
+            let dest_id = add_usb_destination(&rig, "UnplugUsb", &repo_dir);
+            let backup_id = add_backup_for(
+                &rig,
+                "UnplugPlug",
+                &src_dir,
+                &dest_id,
+                Schedule::OnConnect {
+                    min_interval_hours: 24,
+                },
+                None,
+            );
+
+            unmount_and_wait(&rig, &udisks, "sdh1", &dest_id, "unmounted before restart");
+            let sub = rig.sub.clone();
+            let bus_name = rig.daemon.bus_name.clone();
+            let restart_at = rig.clock.now_utc();
+            rig.daemon.stop();
+
+            // Restart while drive is unplugged.
+            let restarted = M3Rig::start_on(root, &variant, &sub, &bus_name, restart_at, |opts| {
+                opts.set_restic_provider = false;
+            });
+            let initial = restarted.daemon.client.get_state().expect("GetState");
+            assert!(
+                !dest_summary(&initial, &dest_id).availability.reachable,
+                "(c) unplugged drive remains disconnected after restart"
+            );
+            assert!(
+                !dest_summary(&initial, &dest_id).has_problem,
+                "(c) unplugged drive stays calm after restart"
+            );
+
+            // Pause globally: plugging in must NOT arm or run.
+            restarted
+                .daemon
+                .client
+                .pause_global(&PauseDuration::Indefinite)
+                .expect("PauseGlobal");
+            udisks.mount_filesystem(usb_fs("sdh1", "uuid-unplug-1", "UnplugUsb", &mount_dir));
+            wait_for_state(
+                &restarted.daemon.client,
+                Duration::from_secs(10),
+                "reconnected while paused",
+                |s| dest_summary(s, &dest_id).availability.reachable,
+            );
+            settle();
+            assert_eq!(
+                finished_runs_for(&restarted, &backup_id),
+                0,
+                "(c) global pause suppresses OnConnect run on reconnect"
+            );
+
+            // Resume -> unmount -> remount arms and completes Ok.
+            restarted
+                .daemon
+                .client
+                .resume_global()
+                .expect("ResumeGlobal");
+            unmount_and_wait(
+                &restarted,
+                &udisks,
+                "sdh1",
+                &dest_id,
+                "unmounted after resume",
+            );
+            udisks.mount_filesystem(usb_fs("sdh1", "uuid-unplug-1", "UnplugUsb", &mount_dir));
+            wait_for_state(
+                &restarted.daemon.client,
+                Duration::from_secs(30),
+                "first plugin after resume runs ok",
+                |s| {
+                    backup_summary(s, &backup_id)
+                        .last_run
+                        .as_ref()
+                        .is_some_and(|r| r.status() == RunStatus::Ok)
+                },
+            );
+
+            restarted.daemon.stop();
+        },
+    );
 }

@@ -255,16 +255,17 @@ pub(crate) fn update_destination_unlocked(
             setup,
         )
     };
-    let detected_removable = if changed {
-        Some(match &updated.kind {
-            DestinationKind::Local { path } => {
-                crate::removable_drives::detect_removable_metadata_for_path(path, &monitor_bus)
+    let detected_removable =
+        if changed || setup_mode == DestinationSetupMode::InitNew || verify_connection {
+            match &updated.kind {
+                DestinationKind::Local { path } => {
+                    crate::removable_drives::detect_removable_metadata_for_path(path, &monitor_bus)
+                }
+                _ => Some(crate::removable_drives::DetectedRemovableMetadata::default()),
             }
-            _ => crate::removable_drives::DetectedRemovableMetadata::default(),
-        })
-    } else {
-        None
-    };
+        } else {
+            None
+        };
     // Also a new name alone is refused, so a destination that would log in with credentials
     // found on the machine is not saved again unchanged. The password store is read only when
     // the entered values do not settle it.
@@ -510,8 +511,12 @@ fn save_update(
         &mut updated,
         accepted.new_repository,
     );
-    if let Some(meta) = &detected_removable {
-        meta.apply_to(&mut updated);
+    match &detected_removable {
+        Some(meta) => meta.apply_to(&mut updated),
+        None if matches!(updated.kind, DestinationKind::Local { .. }) => {
+            updated.take_removable_metadata_from(&guard.config.destinations[idx]);
+        }
+        None => updated.clear_removable_metadata(),
     }
     guard.refuse_while_restoring(&updated.id)?;
     guard.claims.refuse_while_mounted(&updated.id)?;
