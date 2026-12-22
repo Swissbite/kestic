@@ -1056,6 +1056,9 @@ fi
 # its lock starts the real restic instead (below).
 if [ -n "$sub" ] && [ -f "$HOLD.$sub" ] && [ ! -f "$HOLD.$sub.locked" ]; then
   trap 'echo "T $(now) $sub SIGTERM" >> "$LOG"; echo "E $(now) $sub 143" >> "$LOG"; exit 143' TERM INT
+  if [ -f "$HOLD.$sub.stderr" ]; then
+    cat "$HOLD.$sub.stderr" >&2
+  fi
   if [ -f "$HOLD.$sub.repeat" ]; then
     while [ -f "$HOLD.$sub" ] && cat "$HOLD.$sub.repeat" 2>/dev/null; do sleep 0.05; done
   elif [ -f "$HOLD.$sub.status" ]; then
@@ -1154,6 +1157,17 @@ exit $code
         self.hold(sub);
     }
 
+    /// Like [`Self::hold_with_output`], and also writes `stderr_ndjson` once to stderr before
+    /// holding stdout open, simulating restic reporting errors live while running.
+    pub fn hold_with_output_and_stderr(&self, sub: &str, stdout_ndjson: &str, stderr_ndjson: &str) {
+        fs::write(
+            PathBuf::from(format!("{}.{sub}.stderr", self.hold.display())),
+            stderr_ndjson,
+        )
+        .expect("write held stderr");
+        self.hold_with_output(sub, stdout_ndjson);
+    }
+
     /// Like [`Self::hold`], but a held call prints `ndjson` over and over until
     /// [`Self::release`], about 20 times a second like a real restic: progress keeps coming for
     /// as long as the call is held, without a flood of lines and progress signals that a busy
@@ -1213,7 +1227,7 @@ exit $code
     /// [`Self::hold_with_lock`].
     pub fn release(&self, sub: &str) {
         let _ = fs::remove_file(self.hold_marker(sub));
-        for kind in ["status", "repeat", "locked", "linger", "child"] {
+        for kind in ["status", "repeat", "stderr", "locked", "linger", "child"] {
             let _ = fs::remove_file(PathBuf::from(format!(
                 "{}.{sub}.{kind}",
                 self.hold.display()

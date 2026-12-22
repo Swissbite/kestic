@@ -296,6 +296,34 @@ int scenario_backup_progress(const Ctx& c, bool scanning) {
 int scenario_progress_scanning(const Ctx& c) { return scenario_backup_progress(c, true); }
 int scenario_progress_percent(const Ctx& c) { return scenario_backup_progress(c, false); }
 
+// AC-M9-155-3 (b, c, e): running backup with 3 live stderr errors on the Overview card and
+// headline in EN and DE, wide and narrow.
+int scenario_progress_errors(const Ctx& c) {
+    QQuickWindow* w = c.window;
+    QAbstractItemModel* bm = model_named(w, "backupsModel");
+    CHECK(15501, bm != nullptr && bm->rowCount() == 1, "backupsModel must hold 1 backup");
+    CHECK(15502, role_value(bm, 0, "isRunning").toBool(), "backup must be running");
+    const QString status = role_value(bm, 0, "statusText").toString();
+    const QString headline = c.backend->property("overall_headline").toString();
+    CHECK_EQ(15503, status,
+        loc_variant(c.lang, "Backing up · 25% · 3 errors", "Sichert · 25\u00a0% · 3 Fehler", "Sichert · 25% · 3 Fehler"),
+        "AC-M9-155-3 (c) backup status includes live error count");
+    CHECK_EQ(15504, headline,
+        loc_variant(c.lang, "Docs: backing up · 25% · 3 errors", "Docs: sichert · 25\u00a0% · 3 Fehler", "Docs: sichert · 25% · 3 Fehler"),
+        "AC-M9-155-3 (b) overall headline includes live error count");
+    QQuickItem* content = w->contentItem();
+    CHECK(15505, has_visible_text(content, status), "status with error count rendered on card");
+    CHECK(15506, has_visible_text(content, headline), "headline with error count rendered");
+    QQuickItem* card = lookup(w, "overviewBackupCard");
+    QQuickItem* status_label = lookup(w, "cardStatusLabel");
+    CHECK2(15507, card != nullptr, status_label != nullptr, "card and status label exist");
+    const QRectF card_rect = card->mapRectToScene(QRectF(0, 0, card->width(), card->height()));
+    const QRectF lbl_rect = status_label->mapRectToScene(QRectF(0, 0, status_label->width(), status_label->height()));
+    CHECK(15508, lbl_rect.right() <= card_rect.right() + 0.5 && lbl_rect.left() >= card_rect.left() - 0.5,
+        "AC-M9-155-3 (e) status label stays inside backup card");
+    return shot(w, c.out_path, 15509);
+}
+
 // #652: In a tall narrow window (both min-width and just below narrowMode threshold) without
 // a vertical scrollbar and with >=2 backups, the overview stays 1-column and
 // `cardActiveProgressLabel` wraps inside its card without overflowing; in a compact 2-column
@@ -444,6 +472,7 @@ void run_m3_smoke_scenario(
         { "m3-overview-start-all", scenario_start_all },
         { "m3-overview-progress-scanning", scenario_progress_scanning },
         { "m3-overview-progress-percent", scenario_progress_percent },
+        { "m3-overview-progress-errors", scenario_progress_errors },
         { "m3-overview-narrow-progress", scenario_narrow_progress },
         { "m3-exit12-and-condition-override", scenario_exit12_and_override },
     };

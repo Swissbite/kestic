@@ -9,8 +9,8 @@ use crate::destination::{preflight_availability_with_restic, preflight_check_wit
 use crate::model::{BackupId, Destination};
 use crate::provider::ResolvedRestic;
 use crate::restic::{
-    CancelHandle, ResticCommandSpec, ResticExecutionResult, ResticRuntime, run_restic,
-    run_restic_reading, run_restic_streaming,
+    CancelHandle, ResticCommandSpec, ResticExecutionResult, ResticRuntime, StreamingCallbacks,
+    run_restic, run_restic_reading, run_restic_streaming_with_events,
 };
 use crate::secrets::SecretStore;
 use crate::snapshot::{BACKUP_TAG_PREFIX, META_TAG_PREFIX, ResticSnapshot};
@@ -168,6 +168,27 @@ pub(super) fn run_streaming_at(
     )?)
 }
 
+/// Like [`run_streaming_to_end`], but also delivers parsed stderr events live via `on_event`.
+pub(crate) fn run_streaming_to_end_with_events(
+    access: &SnapshotListAccess<'_>,
+    args: Vec<String>,
+    priority: Priority,
+    cancel: Option<&CancelHandle>,
+    on_line: &mut dyn FnMut(&str),
+    on_event: &mut dyn FnMut(&crate::restic::ResticStreamEvent),
+) -> Result<ResticExecutionResult, BackupRunError> {
+    refuse_if_cancelled(cancel)?;
+    Ok(run_restic_streaming_with_events(
+        &spec_for(access, args, priority),
+        access.destination,
+        Some(access.secret_store),
+        access.clock,
+        cancel,
+        access.extra_env,
+        StreamingCallbacks { on_line, on_event },
+    )?)
+}
+
 /// [`run_streaming_at`], but a call cancelled while restic ran returns its result (with
 /// `cancelled` set), so the caller keeps what restic reported until then. A call cancelled
 /// before it starts is `Cancelled`.
@@ -178,16 +199,7 @@ pub(crate) fn run_streaming_to_end(
     cancel: Option<&CancelHandle>,
     on_line: &mut dyn FnMut(&str),
 ) -> Result<ResticExecutionResult, BackupRunError> {
-    refuse_if_cancelled(cancel)?;
-    Ok(run_restic_streaming(
-        &spec_for(access, args, priority),
-        access.destination,
-        Some(access.secret_store),
-        access.clock,
-        cancel,
-        access.extra_env,
-        on_line,
-    )?)
+    run_streaming_to_end_with_events(access, args, priority, cancel, on_line, &mut |_| {})
 }
 
 /// Runs restic with `args` at normal priority and hands its whole stdout to `read` as a stream;

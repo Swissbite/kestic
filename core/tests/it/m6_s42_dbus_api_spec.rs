@@ -35,3 +35,18 @@ fn ac_m6_42_1_c_dbus_api_documents_last_snapshot_missing() {
         "(d) the description names the lists that check it: {line}"
     );
 }
+
+/// AC-M9-155-4: `dbus-api.md` documents `errors` on `ActiveRunProgressDto` / `RunProgress`.
+#[test]
+fn ac_m9_155_4_dbus_api_spec_documents_active_run_errors() {
+    let spec = fs::read_to_string(workspace_root().join("docs/spec/dbus-api.md"))
+        .expect("read dbus-api.md");
+    let line = spec
+        .lines()
+        .find(|l| l.starts_with("| `RunProgress` |"))
+        .expect("AC-M9-155-4: dbus-api.md has RunProgress row");
+    assert!(
+        line.contains("`errors`"),
+        "AC-M9-155-4: RunProgress row must name `errors`: {line}"
+    );
+}

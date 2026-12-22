@@ -31,7 +31,7 @@ pub use run::{
 };
 pub(crate) use run::{build_backup_command_spec_for_display, check_command_succeeded};
 pub(crate) use snapshots::{
-    Priority, run_reading, run_streaming, run_streaming_to_end, snapshots_args,
+    Priority, run_reading, run_streaming, run_streaming_to_end_with_events, snapshots_args,
 };
 pub use snapshots::{
     SnapshotListAccess, list_destination_snapshots, list_meta_snapshots_after_host_key_check,

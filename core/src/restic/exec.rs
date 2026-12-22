@@ -430,6 +430,23 @@ fn send_lines(
     });
 }
 
+/// Sends every line of `stream` to a bounded `sync_channel`, applying backpressure so large
+/// streaming commands (`ls`, `restore -vv`) do not accumulate unbounded memory.
+fn send_lines_sync(
+    stream: impl Read,
+    is_stdout: bool,
+    clock: &dyn Clock,
+    tx: &mpsc::SyncSender<(bool, OffsetDateTime, String)>,
+) {
+    read_lossy_lines(stream, |line| {
+        if tx.send((is_stdout, clock.now_utc(), line)).is_err() {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    });
+}
+
 fn redact_stream_event(event: &mut ResticStreamEvent, secrets: &[&str]) {
     match event {
         ResticStreamEvent::Status(status) => {
@@ -522,17 +539,24 @@ where
     run_restic_with(spec, &access, on_event, StdoutSink::Log)
 }
 
-/// Like [`run_restic`], but hands every stdout line unredacted to `on_line` instead of logging
-/// and parsing it: the lines are data (file names of a snapshot) that redaction would change
-/// and that must never reach a log. Errors and `exit_error` still come from stderr.
-pub(crate) fn run_restic_streaming(
+/// Callbacks for [`run_restic_streaming_with_events`]: unredacted stdout lines and live parsed
+/// stderr events.
+pub(crate) struct StreamingCallbacks<'a> {
+    pub(crate) on_line: &'a mut dyn FnMut(&str),
+    pub(crate) on_event: &'a mut dyn FnMut(&ResticStreamEvent),
+}
+
+/// Like [`run_restic`], but hands every stdout line unredacted to `callbacks.on_line` instead of
+/// logging and parsing it, and delivers parsed stderr events (such as JSON `error` lines) live via
+/// `callbacks.on_event` while stdout remains open. Errors and `exit_error` still come from stderr.
+pub(crate) fn run_restic_streaming_with_events(
     spec: &ResticCommandSpec,
     destination: &Destination,
     secret_store: Option<&dyn SecretStore>,
     clock: &dyn Clock,
     cancel: Option<&CancelHandle>,
     extra_env: &[(&str, &str)],
-    on_line: &mut dyn FnMut(&str),
+    callbacks: StreamingCallbacks<'_>,
 ) -> Result<ResticExecutionResult, ResticRunError> {
     let access = RunAccess {
         destination,
@@ -541,10 +565,15 @@ pub(crate) fn run_restic_streaming(
         cancel,
         extra_env,
     };
-    run_restic_with(spec, &access, |_| {}, StdoutSink::Data(on_line))
+    run_restic_with(
+        spec,
+        &access,
+        callbacks.on_event,
+        StdoutSink::Data(callbacks.on_line),
+    )
 }
 
-/// Like [`run_restic_streaming`], but hands stdout to `read` as one reader, for output that is
+/// Like [`run_restic_streaming_with_events`], but hands stdout to `read` as one reader, for output that is
 /// not split into lines (`find --json` prints one JSON array, possibly very long). Whatever
 /// `read` leaves unread is drained, so restic never blocks on a full pipe.
 pub(crate) fn run_restic_reading(
@@ -591,6 +620,21 @@ struct ChildPipes {
     stderr: Option<std::process::ChildStderr>,
 }
 
+fn record_stderr_line<F>(
+    line: &str,
+    at: OffsetDateTime,
+    secrets_to_redact: &[&str],
+    log: &mut StreamLog,
+    on_event: &mut F,
+) where
+    F: FnMut(&ResticStreamEvent),
+{
+    let redacted = handle_stream_line(line, secrets_to_redact, false, log, on_event);
+    log.stderr_lines.push(redacted.clone());
+    log.lines.push(redacted);
+    log.times.push(at);
+}
+
 fn drain_child_streams<F>(
     pipes: ChildPipes,
     stdin_bytes: Option<&[u8]>,
@@ -600,8 +644,10 @@ fn drain_child_streams<F>(
     mut sink: StdoutSink<'_>,
 ) -> StreamLog
 where
-    F: FnMut(&ResticStreamEvent) + Send,
+    F: FnMut(&ResticStreamEvent),
 {
+    const STREAM_CHANNEL_CAPACITY: usize = 512;
+
     let ChildPipes {
         stdin,
         stdout,
@@ -616,44 +662,70 @@ where
                 let _ = pipe.write_all(input);
             });
         }
-        let (tx, rx) = mpsc::channel::<(bool, OffsetDateTime, String)>();
-        let stderr_tx = tx.clone();
-        scope.spawn(move || {
-            if let Some(err_stream) = stderr {
-                send_lines(err_stream, false, clock, &stderr_tx);
-            }
-        });
-        match (stdout, &mut sink) {
-            (Some(mut out_stream), StdoutSink::Reader(read)) => {
-                let mut reader = BufReader::new(&mut out_stream);
-                read(&mut reader);
-                // Unread output is dropped; reading errors end the drain like EOF.
-                let _ = std::io::copy(&mut reader, &mut std::io::sink());
-            }
-            (Some(out_stream), StdoutSink::Data(on_line)) => {
-                read_lossy_lines(out_stream, |line| {
-                    on_line(&line);
-                    ControlFlow::Continue(())
+        match &mut sink {
+            StdoutSink::Reader(read) => {
+                // Unbounded channel for stderr so a slow synchronous stdout reader cannot deadlock
+                // the child on a full stderr pipe.
+                let (tx, rx) = mpsc::channel::<(bool, OffsetDateTime, String)>();
+                scope.spawn(move || {
+                    if let Some(err_stream) = stderr {
+                        send_lines(err_stream, false, clock, &tx);
+                    }
                 });
+                if let Some(mut out_stream) = stdout {
+                    let mut reader = BufReader::new(&mut out_stream);
+                    read(&mut reader);
+                    // Unread output is dropped; reading errors end the drain like EOF.
+                    let _ = std::io::copy(&mut reader, &mut std::io::sink());
+                }
+                for (_, at, line) in rx {
+                    record_stderr_line(&line, at, secrets_to_redact, &mut log, &mut on_event);
+                }
             }
-            (Some(out_stream), StdoutSink::Log) => {
-                let stdout_tx = tx.clone();
-                scope.spawn(move || send_lines(out_stream, true, clock, &stdout_tx));
+            StdoutSink::Log | StdoutSink::Data(_) => {
+                // Bounded channel keeps memory flat for large streaming runs while delivering
+                // stderr events live before stdout closes.
+                let (tx, rx) =
+                    mpsc::sync_channel::<(bool, OffsetDateTime, String)>(STREAM_CHANNEL_CAPACITY);
+                let stderr_tx = tx.clone();
+                scope.spawn(move || {
+                    if let Some(err_stream) = stderr {
+                        send_lines_sync(err_stream, false, clock, &stderr_tx);
+                    }
+                });
+                if let Some(out_stream) = stdout {
+                    let stdout_tx = tx.clone();
+                    scope.spawn(move || {
+                        send_lines_sync(out_stream, true, clock, &stdout_tx);
+                    });
+                }
+                drop(tx);
+                for (is_stdout, at, line) in rx {
+                    if !is_stdout {
+                        record_stderr_line(&line, at, secrets_to_redact, &mut log, &mut on_event);
+                        continue;
+                    }
+                    match &mut sink {
+                        StdoutSink::Data(on_line) => on_line(&line),
+                        StdoutSink::Log => {
+                            if log.stdout_json_array.is_none() && line.trim_start().starts_with('[')
+                            {
+                                log.stdout_json_array = Some(UnredactedLine(line.clone()));
+                            }
+                            let redacted = handle_stream_line(
+                                &line,
+                                secrets_to_redact,
+                                true,
+                                &mut log,
+                                &mut on_event,
+                            );
+                            log.lines.push(redacted);
+                            log.times.push(at);
+                        }
+                        StdoutSink::Reader(_) => unreachable!(),
+                    }
+                }
             }
-            (None, _) => {}
-        }
-        drop(tx);
-        for (is_stdout, at, line) in rx {
-            if is_stdout && log.stdout_json_array.is_none() && line.trim_start().starts_with('[') {
-                log.stdout_json_array = Some(UnredactedLine(line.clone()));
-            }
-            let redacted =
-                handle_stream_line(&line, secrets_to_redact, is_stdout, &mut log, &mut on_event);
-            if !is_stdout {
-                log.stderr_lines.push(redacted.clone());
-            }
-            log.lines.push(redacted);
-            log.times.push(at);
         }
     });
     log
@@ -666,7 +738,7 @@ fn run_restic_with<F>(
     sink: StdoutSink<'_>,
 ) -> Result<ResticExecutionResult, ResticRunError>
 where
-    F: FnMut(&ResticStreamEvent) + Send,
+    F: FnMut(&ResticStreamEvent),
 {
     let RunAccess {
         destination,

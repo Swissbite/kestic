@@ -553,6 +553,7 @@ mod tests {
             files_done: 4,
             speed_bps: 100,
             seconds_remaining: 5,
+            errors: 0,
         };
 
         let make_dto = |last_run: Option<&Run>, active: Option<&Run>| -> BackupSummaryDto {

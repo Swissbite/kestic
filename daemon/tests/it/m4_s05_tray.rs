@@ -505,3 +505,93 @@ fn ac_m7_496_1_restore_job_view_carries_target_folder_and_dest_url() {
         },
     );
 }
+
+/// AC-M9-155-2 (F14, FR-12, FR-53): a running restore whose restic emits 3 JSON `error` lines
+/// on stderr (plus non-JSON noise) reports (a) `errors == 3` live in `GetState`
+/// `overall.active_run_progress`, (b) `"3 errors"` in `JobViewV3.update` `infoMessage`, and
+/// (c) `"3 errors"` in the tray active run line while still held.
+#[test]
+fn ac_m9_155_2_restore_live_error_count_in_progress_and_jobview() {
+    run_isolated_test(
+        "ac_m9_155_2_restore_live_error_count_in_progress_and_jobview",
+        "KESTIC_AC_M9_155_2_RESTORE_INNER",
+        |root| {
+            let job_view = common::fakes::FakeJobViewHandle::start("org.kde.JobViewServer");
+            let _fakes = StdFakes::start();
+            let rec = &job_view.recorder;
+            let variant = latest_variant();
+            let fx = RestoreFixture::start(root, &variant, "M9R1", small_tree, |o| {
+                o.enable_job_view = true;
+            });
+            let stdout_line = concat!(
+                r#"{"message_type":"status","percent_done":0.25,"files_restored":1,"#,
+                r#""bytes_restored":1048576,"total_bytes":4194304,"seconds_elapsed":1}"#,
+                "\n",
+            );
+            let stderr_lines = concat!(
+                "plain stderr noise\n",
+                r#"{"message_type":"error","error":{"message":"open /a: no such file"},"during":"restore","item":"/a"}"#,
+                "\n",
+                r#"{"message_type":"error","error":{"message":"open /b: no such file"},"during":"restore","item":"/b"}"#,
+                "\n",
+                r#"{"message_type":"error","error":{"message":"open /c: no such file"},"during":"restore","item":"/c"}"#,
+                "\n",
+            );
+            fx.rig
+                .wrapper
+                .hold_with_output_and_stderr("restore", stdout_line, stderr_lines);
+            let target = RestoreTarget::NewFolder {
+                dir: fx.new_dir("live-errors").to_string_lossy().into_owned(),
+            };
+            let run_id = fx
+                .start_restore(&["a.txt"], target, RestoreOverwrite::Never, None)
+                .expect("StartRestore");
+
+            // (a) live errors == 3 in GetState while still held.
+            kestic_test_support::wait::wait_until("restore errors == 3", || {
+                fx.rig
+                    .daemon
+                    .client
+                    .get_state()
+                    .ok()
+                    .and_then(|s| s.overall.active_run_progress)
+                    .is_some_and(|p| p.errors == 3 && p.bytes_done > 0)
+            });
+            let state = fx.rig.daemon.client.get_state().expect("GetState");
+            let progress = state.overall.active_run_progress.expect("active progress");
+            assert_eq!(progress.errors, 3, "(a) live restore error count");
+
+            // (b) Plasma JobViewV3.update carries "25%" and "3 errors".
+            kestic_test_support::wait::wait_until("restore job view shows 3 errors", || {
+                rec.updates
+                    .lock()
+                    .expect("lock")
+                    .iter()
+                    .any(|(pct, msg)| *pct == 25 && msg.contains("3 errors"))
+            });
+            assert!(
+                rec.updates
+                    .lock()
+                    .expect("lock")
+                    .iter()
+                    .any(|(pct, msg)| *pct == 25
+                        && msg.contains("25%")
+                        && msg.contains("3 errors")),
+                "(b) restore job view infoMessage must include 25% and 3 errors: {:?}",
+                rec.updates.lock().expect("lock")
+            );
+
+            // (c) Tray active run line shows "3 errors".
+            let tray_line = kestic_daemon::i18n::tr(&kestic_i18n::messages::active_run_message(
+                &progress.info(),
+            ));
+            assert!(
+                tray_line.contains("3 errors"),
+                "(c) tray active run line must show 3 errors: {tray_line}"
+            );
+            fx.rig.wrapper.release("restore");
+            fx.wait_run(&run_id);
+            fx.rig.daemon.stop();
+        },
+    );
+}

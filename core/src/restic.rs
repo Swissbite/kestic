@@ -21,6 +21,6 @@ pub use command::{
 pub(crate) use command::{INHERITED_RESTIC_ACCESS, remove_inherited_restic_access};
 pub use exec::{CancelHandle, ResticExecutionResult, ResticRuntime, run_restic};
 pub(crate) use exec::{
-    run_restic_reading, run_restic_streaming, send_sigkill_to_group,
-    send_sigkill_to_live_process_group, send_sigterm,
+    StreamingCallbacks, run_restic_reading, run_restic_streaming_with_events,
+    send_sigkill_to_group, send_sigkill_to_live_process_group, send_sigterm,
 };

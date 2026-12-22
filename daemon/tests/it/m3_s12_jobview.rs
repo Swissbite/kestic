@@ -701,3 +701,102 @@ fn jobview_cancel_is_never_lost() {
         },
     );
 }
+
+/// AC-M9-155-2 (F14, FR-12, FR-53): a running backup whose restic emits 3 JSON `error` lines
+/// on stderr (plus non-JSON noise) reports (a) `errors == 3` live in `GetState`
+/// `overall.active_run_progress` and `RunProgress`, (b) `"3 errors"` in `JobViewV3.update`
+/// `infoMessage` while still held, and (c) no error suffix when `errors == 0`.
+#[test]
+fn ac_m9_155_2_backup_live_error_count_in_progress_and_jobview() {
+    run_isolated_test(
+        "ac_m9_155_2_backup_live_error_count_in_progress_and_jobview",
+        "KESTIC_AC_M9_155_2_BACKUP_INNER",
+        |root| {
+            let job_view = FakeJobViewHandle::start(JOB_VIEW_DEST);
+            let _fakes = StdFakes::start();
+            let rec = &job_view.recorder;
+            let variant = latest_variant();
+            let (rig, fx) = start_rig(root, &variant, "M9E1");
+            let client = &rig.daemon.client;
+            let bid = &fx.backup.id;
+            let stdout_line = concat!(
+                r#"{"message_type":"status","percent_done":0.25,"files_done":3,"#,
+                r#""bytes_done":1048576,"total_bytes":4194304,"seconds_elapsed":1,"seconds_remaining":30}"#,
+                "\n",
+            );
+            let stderr_lines = concat!(
+                "plain stderr noise\n",
+                r#"{"message_type":"error","error":{"message":"open /a: permission denied"},"during":"archival","item":"/a"}"#,
+                "\n",
+                r#"{"message_type":"error","error":{"message":"open /b: permission denied"},"during":"archival","item":"/b"}"#,
+                "\n",
+                r#"{"message_type":"error","error":{"message":"open /c: permission denied"},"during":"archival","item":"/c"}"#,
+                "\n",
+            );
+            rig.wrapper
+                .hold_with_output_and_stderr("backup", stdout_line, stderr_lines);
+            client.start_backup(&fx.backup_id_str).expect("start run");
+
+            // (a) live errors == 3 in GetState while still held.
+            let state = wait_for_state(client, Duration::from_secs(20), "errors == 3", |s| {
+                s.overall.active_run_progress.as_ref().is_some_and(|p| {
+                    p.errors == 3 && p.phase == kestic_i18n::codes::RunProgressPhase::ScanFinished
+                })
+            });
+            let progress = state.overall.active_run_progress.expect("active progress");
+            assert_eq!(progress.errors, 3, "(a) live error count in GetState");
+
+            // (b) Plasma JobViewV3.update carries "3 errors" and "25%".
+            wait_until("job view shows 3 errors", || {
+                rec.updates
+                    .lock()
+                    .expect("lock")
+                    .iter()
+                    .any(|(pct, msg)| *pct == 25 && msg.contains("3 errors"))
+            });
+            assert!(
+                rec.updates
+                    .lock()
+                    .expect("lock")
+                    .iter()
+                    .any(|(pct, msg)| *pct == 25
+                        && msg.contains("25%")
+                        && msg.contains("3 errors")),
+                "(b) job view infoMessage must include 25% and 3 errors: {:?}",
+                rec.updates.lock().expect("lock")
+            );
+            rig.wrapper.release("backup");
+            wait_for_state(client, Duration::from_secs(30), "run finished", |s| {
+                backup_summary(s, bid).active_run.is_none()
+            });
+
+            // (c) Clean run with errors == 0 keeps infoMessage free of any error suffix.
+            rec.updates.lock().expect("lock").clear();
+            rig.wrapper.hold_with_output("backup", stdout_line);
+            client
+                .start_backup(&fx.backup_id_str)
+                .expect("start clean run");
+            wait_until("clean job view 25%", || {
+                rec.updates
+                    .lock()
+                    .expect("lock")
+                    .iter()
+                    .any(|(pct, msg)| *pct == 25 && msg.contains("25%"))
+            });
+            assert!(
+                rec.updates
+                    .lock()
+                    .expect("lock")
+                    .iter()
+                    .all(|(_, msg)| !msg.contains("error")),
+                "(c) clean run infoMessage must omit error suffix: {:?}",
+                rec.updates.lock().expect("lock")
+            );
+            rig.wrapper.release("backup");
+            wait_for_state(client, Duration::from_secs(30), "clean run finished", |s| {
+                backup_summary(s, bid).active_run.is_none()
+            });
+            rig.daemon.stop();
+        },
+    );
+}

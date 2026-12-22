@@ -394,6 +394,76 @@ fn overview_shows_no_percentage_while_scanning_and_percentage_afterwards() {
     );
 }
 
+/// AC-M9-155-3 (b, c, e): running backup with 3 live stderr errors displays «3 errors» /
+/// «3 Fehler» on the Overview card and headline in EN/DE, wide/narrow.
+#[test]
+fn ac_m9_155_3_overview_backup_live_error_count_smoke() {
+    run_isolated_test(
+        "ac_m9_155_3_overview_backup_live_error_count_smoke",
+        "KESTIC_AC_M9_155_3_BACKUP_SMOKE_INNER",
+        |root| {
+            let _fakes = gui_fakes(false, &["HomeWifi"]);
+            let rig = start_rig(root, datetime!(2026-12-01 10:00:00 UTC), false);
+            let wrapper = &rig.wrapper;
+            let dest = rig.add_destination("Progress Vault", |_| {});
+            let docs_id = rig
+                .add_backup_to(&dest, "Docs", |b| b.run_conditions = no_conditions())
+                .id;
+            let stdout_line = concat!(
+                r#"{"message_type":"status","percent_done":0.25,"files_done":3,"#,
+                r#""bytes_done":1048576,"total_bytes":4194304,"seconds_elapsed":1,"seconds_remaining":30}"#,
+                "\n",
+            );
+            let stderr_lines = concat!(
+                r#"{"message_type":"error","error":{"message":"open /a: permission denied"},"during":"archival","item":"/a"}"#,
+                "\n",
+                r#"{"message_type":"error","error":{"message":"open /b: permission denied"},"during":"archival","item":"/b"}"#,
+                "\n",
+                r#"{"message_type":"error","error":{"message":"open /c: permission denied"},"during":"archival","item":"/c"}"#,
+                "\n",
+            );
+            wrapper.hold_with_output_and_stderr("backup", stdout_line, stderr_lines);
+            rig.daemon
+                .client
+                .start_backup(docs_id.as_str())
+                .expect("start Docs");
+            wait_for_state(
+                &rig.daemon.client,
+                Duration::from_secs(20),
+                "errors == 3",
+                |s| {
+                    s.overall
+                        .active_run_progress
+                        .as_ref()
+                        .is_some_and(|p| p.errors == 3 && p.phase == RunProgressPhase::ScanFinished)
+                },
+            );
+            for (layout, lang) in [
+                ("wide", "en"),
+                ("wide", "de"),
+                ("narrow", "en"),
+                ("narrow", "de"),
+            ] {
+                run_m3_gui_smoke(
+                    root,
+                    "m3-overview-progress-errors",
+                    layout,
+                    lang,
+                    &smoke_artifact("overview-progress-errors", layout, lang),
+                );
+            }
+            wrapper.release("backup");
+            wait_for_state(
+                &rig.daemon.client,
+                Duration::from_secs(30),
+                "run done",
+                |s| backup_summary(s, &docs_id).active_run.is_none(),
+            );
+            rig.daemon.stop();
+        },
+    );
+}
+
 /// #652: In a tall narrow window (no vertical scrollbar) with >=2 backups, Overview stays
 /// 1-column and `cardActiveProgressLabel` wraps inside its card without overflowing; in compact
 /// 2-column mode (~680x900) the long progress text wraps without overflowing the card.

@@ -1300,3 +1300,50 @@ fn ac_m4_05_29_restore_banner_shows_running_and_cancelled() {
         },
     );
 }
+
+/// AC-M9-155-3 (a, e): running restore banner displays «3 errors» / «3 Fehler» alongside
+/// percent without overlapping the progress bar in wide & narrow, EN & DE.
+#[test]
+fn ac_m9_155_3_restore_banner_live_error_count_smoke() {
+    run_isolated_test(
+        "ac_m9_155_3_restore_banner_live_error_count_smoke",
+        "KESTIC_AC_M9_155_3_RESTORE_SMOKE_INNER",
+        |root| {
+            let stdout_line = concat!(
+                r#"{"message_type":"status","percent_done":0.25,"files_restored":1,"#,
+                r#""bytes_restored":1048576,"total_bytes":4194304,"seconds_elapsed":1}"#,
+                "\n",
+            );
+            let stderr_lines = concat!(
+                r#"{"message_type":"error","error":{"message":"open /a: no such file"},"during":"restore","item":"/a"}"#,
+                "\n",
+                r#"{"message_type":"error","error":{"message":"open /b: no such file"},"during":"restore","item":"/b"}"#,
+                "\n",
+                r#"{"message_type":"error","error":{"message":"open /c: no such file"},"during":"restore","item":"/c"}"#,
+                "\n",
+            );
+            for (layout, lang) in [
+                ("wide", "en"),
+                ("wide", "de"),
+                ("narrow", "en"),
+                ("narrow", "de"),
+            ] {
+                let sub = root.join(format!("{layout}-{lang}"));
+                std::fs::create_dir_all(&sub).expect("mkdir scene root");
+                common::po_translator::set_daemon_language(lang);
+                let (rig, _fakes, _release) = restore_dialog_env(&sub, &latest_variant());
+                rig.wrapper
+                    .hold_with_output_and_stderr("restore", stdout_line, stderr_lines);
+                run_m4_gui_smoke(
+                    root,
+                    "m4-restore-banner-errors",
+                    layout,
+                    lang,
+                    &smoke_artifact("restore-banner-errors", layout, lang),
+                );
+                rig.wrapper.release("restore");
+                rig.daemon.stop();
+            }
+        },
+    );
+}

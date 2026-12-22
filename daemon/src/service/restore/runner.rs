@@ -19,7 +19,7 @@ use crate::service::error::{
 };
 use crate::service::restore::preview::{RestoreContext, RestoreParams, check_params, fingerprint};
 use crate::service::restore::snapshot_queries::QueryResult;
-use crate::service::run::progress::publish_run_progress;
+use crate::service::run::progress::{publish_run_progress, should_publish_error};
 use crate::service::run::supervision::{
     JobViewProgress, RunSupervision, SupervisionConfig, update_job_view,
 };
@@ -43,7 +43,9 @@ use kestic_core::restore::target::{
     evaluate_preview_for_restore, lies_inside, preview_matches, preview_required,
     remove_empty_folders,
 };
-use kestic_core::restore::{RestorePlan, RestoreRun, RestoreTarget, execute_restore, resolve_plan};
+use kestic_core::restore::{
+    RestorePlan, RestoreRun, RestoreStreamEvent, RestoreTarget, execute_restore, resolve_plan,
+};
 use kestic_core::run::log::kestic_error_line;
 use kestic_core::snapshot::query_list::QueryState;
 use kestic_core::sync::LockUnpoisoned;
@@ -434,6 +436,9 @@ fn launch(
             cancel,
             conn: conn_opt,
             speed: TransferSpeed::new(),
+            errors: 0,
+            last_elapsed_secs: 0,
+            last_error_published_at: None,
         });
     });
     Ok(())
@@ -726,6 +731,9 @@ struct RestoreWorker {
     conn: Option<Connection>,
     /// The speed from the growth of the bytes restored between status lines.
     speed: TransferSpeed,
+    errors: u64,
+    last_elapsed_secs: u64,
+    last_error_published_at: Option<time::OffsetDateTime>,
 }
 
 /// What the restic part of a restore ended with.
@@ -766,10 +774,36 @@ impl RestoreWorker {
         }
     }
 
+    fn publish_job_view(
+        job_view: Option<&JobViewHandle>,
+        p: &crate::dbus_api::ActiveRunProgressDto,
+        elapsed_secs: u64,
+    ) {
+        if let Some(jv) = job_view {
+            update_job_view(
+                jv,
+                &JobViewProgress {
+                    name: &p.backup_name,
+                    kind: RunKindCode::Restore,
+                    phase: p.phase,
+                    percent_done: p.percent_done,
+                    bytes_done: p.bytes_done,
+                    total_bytes: p.total_bytes,
+                    speed_bps: p.speed_bps,
+                    elapsed_secs,
+                    errors: p.errors,
+                },
+            );
+        }
+    }
+
     fn report(&mut self, status: &ResticStatusMessage, job_view: Option<&JobViewHandle>) {
-        let speed = self
-            .speed
-            .update(self.deps.clock.now_utc(), status.bytes_done.unwrap_or(0));
+        let now = self.deps.clock.now_utc();
+        let speed = self.speed.update(now, status.bytes_done.unwrap_or(0));
+        let elapsed_secs = status.seconds_elapsed.unwrap_or(0);
+        self.last_elapsed_secs = elapsed_secs;
+        self.last_error_published_at = Some(now);
+        let errors = self.errors;
         let progress = publish_run_progress(&self.shared, self.run.id(), self.conn.as_ref(), |p| {
             let total = status.total_bytes.unwrap_or(0);
             p.phase = if total > 0 {
@@ -784,21 +818,26 @@ impl RestoreWorker {
             p.files_done = status.files_done.unwrap_or(0);
             p.seconds_remaining = status.seconds_remaining.unwrap_or(0);
             p.speed_bps = speed.unwrap_or(0);
+            p.errors = errors;
         });
-        if let (Some(jv), Some(p)) = (job_view, &progress) {
-            update_job_view(
-                jv,
-                &JobViewProgress {
-                    name: &p.backup_name,
-                    kind: RunKindCode::Restore,
-                    phase: p.phase,
-                    percent_done: p.percent_done,
-                    bytes_done: p.bytes_done,
-                    total_bytes: p.total_bytes,
-                    speed_bps: p.speed_bps,
-                    elapsed_secs: status.seconds_elapsed.unwrap_or(0),
-                },
-            );
+        if let Some(p) = &progress {
+            Self::publish_job_view(job_view, p, elapsed_secs);
+        }
+    }
+
+    fn report_error(&mut self, job_view: Option<&JobViewHandle>) {
+        let now = self.deps.clock.now_utc();
+        self.errors = self.errors.saturating_add(1);
+        if !should_publish_error(self.errors, self.last_error_published_at, now) {
+            return;
+        }
+        self.last_error_published_at = Some(now);
+        let errors = self.errors;
+        let progress = publish_run_progress(&self.shared, self.run.id(), self.conn.as_ref(), |p| {
+            p.errors = errors;
+        });
+        if let Some(p) = &progress {
+            Self::publish_job_view(job_view, p, self.last_elapsed_secs);
         }
     }
 
@@ -853,8 +892,9 @@ impl RestoreWorker {
             &target,
             overwrite,
             Some(&cancel),
-            &mut |st| {
-                self.report(st, job_view);
+            &mut |ev| match ev {
+                RestoreStreamEvent::Status(st) => self.report(st, job_view),
+                RestoreStreamEvent::Error(_) => self.report_error(job_view),
             },
         );
         RestoreOutcome {

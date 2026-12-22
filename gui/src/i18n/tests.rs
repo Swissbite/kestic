@@ -21,6 +21,7 @@ fn m5_203_gui_percent_goes_through_format_percent() {
             kind: kestic_i18n::codes::RunKindCode::Backup,
             phase: RunProgressPhase::ScanFinished,
             percent_done: 25.0,
+            errors: 0,
         });
     assert_eq!(tr(&message), format!("Docs: backing up · {count}%"), "(b)");
 }
