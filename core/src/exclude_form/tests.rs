@@ -213,3 +213,50 @@ fn issue_692_exclude_form_elide_line_numbers_and_remove_folder() {
     assert_eq!(remove_folder_at(r#"["/a","/b","/c"]"#, 1), r#"["/a","/c"]"#);
     assert_eq!(remove_folder_at(r#"["/a","/b"]"#, 5), r#"["/a","/b"]"#);
 }
+
+/// AC-M8-709-3: Quick-fix handles all warning kinds and leaves stale lines untouched.
+#[test]
+fn ac_m8_709_3_apply_lint_fix_warning_handles_all_kinds() {
+    let neg_warn = ExcludeLintWarning {
+        kind: ExcludeLintKind::IneffectiveNegation,
+        line_number: 2,
+        rule: "!dir/inner".to_string(),
+        parent_rule: "dir".to_string(),
+        suggested_fix: "dir/*".to_string(),
+    };
+    assert_eq!(
+        apply_lint_fix_warning("dir\n!dir/inner", &neg_warn),
+        "dir/*\n!dir/inner"
+    );
+
+    let env_warn = ExcludeLintWarning {
+        kind: ExcludeLintKind::MissingEnvPrefix,
+        line_number: 2,
+        rule: "HOME/.cache".to_string(),
+        parent_rule: "HOME".to_string(),
+        suggested_fix: "$HOME/.cache".to_string(),
+    };
+    assert_eq!(
+        apply_lint_fix_warning("*.tmp\nHOME/.cache", &env_warn),
+        "*.tmp\n$HOME/.cache"
+    );
+
+    let dup_warn = ExcludeLintWarning {
+        kind: ExcludeLintKind::DuplicateRule,
+        line_number: 3,
+        rule: "*.tmp".to_string(),
+        parent_rule: "*.tmp".to_string(),
+        suggested_fix: String::new(),
+    };
+    assert_eq!(
+        apply_lint_fix_warning("*.tmp\n.git\n*.tmp", &dup_warn),
+        "*.tmp\n.git"
+    );
+
+    // Stale line number must not delete an unrelated or original line.
+    assert_eq!(apply_lint_fix_warning("*.tmp", &dup_warn), "*.tmp");
+    assert_eq!(
+        apply_lint_fix_warning("HOME/.cache", &env_warn),
+        "HOME/.cache"
+    );
+}

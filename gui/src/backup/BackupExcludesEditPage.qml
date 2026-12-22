@@ -154,8 +154,44 @@ EditorPage {
     function applyLintSuggestion(warningItem) {
         if (!warningItem) return;
         excludesText = appBackend.excludeLintFix(
-            excludesText, warningItem.parent_rule, warningItem.suggested_fix);
-        refreshLint();
+            excludesText, JSON.stringify(warningItem));
+    }
+
+    function hasExpertLine(rule) {
+        if (!rule) return false;
+        var lines = excludesText.split(/\r?\n/);
+        for (var i = 0; i < lines.length; i++) {
+            if (lines[i].trim() === rule) return true;
+        }
+        return false;
+    }
+
+    function lintWarningText(w) {
+        if (!w) return "";
+        if (w.kind === "missing_env_prefix") {
+            return Texts.labelArgs("exclude_lint_missing_env_prefix",
+                                   [w.line_number, w.rule, w.parent_rule, w.suggested_fix]);
+        }
+        if (w.kind === "duplicate_rule") {
+            return Texts.labelArgs("exclude_lint_duplicate_rule",
+                                   [w.line_number, w.rule, w.parent_rule]);
+        }
+        return Texts.labelArgs("exclude_lint_ineffective_negation",
+                               [w.line_number, w.rule, w.parent_rule, w.suggested_fix]);
+    }
+
+    function lintActionText(w) {
+        if (!w) return "";
+        if (w.kind === "duplicate_rule") {
+            return i18n("Remove line");
+        }
+        return i18n("Use ‘%1’", page.elidedActionParam(w.suggested_fix || "/*"));
+    }
+
+    function canApplyLintFix(w) {
+        if (!w) return false;
+        if (w.kind === "missing_env_prefix" || w.kind === "duplicate_rule") return true;
+        return page.hasExpertLine(w.parent_rule);
     }
 
     function elidedActionParam(raw) {
@@ -742,18 +778,12 @@ EditorPage {
                 readonly property var activeWarn: page.lintWarnings.length > 0 ? page.lintWarnings[0] : null
                 visible: activeWarn !== null
                 type: Kirigami.MessageType.Warning
-                plainText: activeWarn
-                    ? i18n("Line %1: ‘%2’ has no effect because ‘%3’ excludes the folder itself. Use ‘%4’ instead.",
-                           activeWarn.line_number,
-                           activeWarn.rule,
-                           activeWarn.parent_rule,
-                           activeWarn.suggested_fix)
-                    : ""
+                plainText: page.lintWarningText(activeWarn)
                 actions: [
                     Kirigami.Action {
                         objectName: "applyLintSuggestionAction"
-                        text: i18n("Use ‘%1’", page.elidedActionParam(
-                            excludeLintWarningMessage.activeWarn ? excludeLintWarningMessage.activeWarn.suggested_fix : "/*"))
+                        visible: page.canApplyLintFix(excludeLintWarningMessage.activeWarn)
+                        text: page.lintActionText(excludeLintWarningMessage.activeWarn)
                         onTriggered: {
                             if (excludeLintWarningMessage.activeWarn) {
                                 page.applyLintSuggestion(excludeLintWarningMessage.activeWarn);
