@@ -687,7 +687,7 @@ EditorPage {
                     topPadding: 0
                     bottomPadding: 0
                     from: 1
-                    to: 365
+                    to: page.formState.unplugged_reminder_days_max
                     value: page.unpluggedReminderDays
                     editable: true
                     Accessible.name: i18n("Days before unplugged reminder")
