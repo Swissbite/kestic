@@ -235,6 +235,7 @@ fn configure_dev_locale_search_path() {
 /// acquires `qt_alive`, while [`GuardedTranslator`] only acquires `qt_alive` inside
 /// `TRANSLATOR.read()`. That prevents deadlock against concurrent `i18n()`/`tr()` callers while
 /// guaranteeing any in-flight Qt call completes before `Drop` returns.
+#[must_use]
 struct DaemonTranslatorGuard {
     qt_alive: std::sync::Arc<std::sync::Mutex<bool>>,
 }

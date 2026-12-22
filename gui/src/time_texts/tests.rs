@@ -83,7 +83,7 @@ fn ac_m6_40_7_b_daemon_dates_follow_qlocale() {
         );
         return;
     }
-    crate::install_daemon_ki18n();
+    let _translator_guard = crate::install_daemon_ki18n();
     let daemon = &kestic_daemon::i18n::DaemonTimeFormat;
     assert_eq!(
         daemon.date(CivilDate::constant(2026, 12, 6), DateLength::Short),
