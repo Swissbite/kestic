@@ -1371,6 +1371,12 @@ pub fn onboarding_default_excludes(
     }
 }
 
+pub use crate::exclude_cleanup::{
+    MissingExcludeFoldersPlan, MissingExcludedFolder, MissingExpertExcludeLine,
+    apply_missing_exclude_cleanup, apply_missing_exclude_cleanup_for_backup,
+    is_backup_source_reachable, scan_missing_exclude_folders,
+    scan_missing_exclude_folders_for_backup,
+};
 pub use crate::exclude_import::{
     ExcludeFolderImportPlan, ImportSkipReason, ImportableExcludeFolder, KeptExpertRule,
     apply_exclude_folder_import, has_importable_exclude_folders, plan_exclude_folder_import,

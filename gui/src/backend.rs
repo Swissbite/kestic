@@ -1314,6 +1314,29 @@ pub(crate) mod qobject {
         ) -> i32;
 
         #[qinvokable]
+        #[cxx_name = "scanMissingExcludeFolders"]
+        fn scan_missing_exclude_folders(
+            self: Pin<&mut KesticApp>,
+            backup_id: &QString,
+            source_path: &QString,
+            folders_json: &QString,
+            lines_text: &QString,
+            ignore_case: bool,
+        ) -> i32;
+
+        #[qinvokable]
+        #[cxx_name = "applyMissingExcludeCleanup"]
+        fn apply_missing_exclude_cleanup(
+            self: Pin<&mut KesticApp>,
+            backup_id: &QString,
+            source_path: &QString,
+            folders_json: &QString,
+            lines_text: &QString,
+            selected_json: &QString,
+            ignore_case: bool,
+        ) -> i32;
+
+        #[qinvokable]
         #[cxx_name = "excludeUncheckedOptionsText"]
         fn exclude_unchecked_options_text(self: &KesticApp, keys_json: &QString) -> QString;
 

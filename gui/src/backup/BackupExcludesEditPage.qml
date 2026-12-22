@@ -32,6 +32,10 @@ EditorPage {
     property string excludeIfPresentText: ""
     property string saveErrorText: ""
     property var lintWarnings: []
+    property var missingFoldersMap: ({})
+    property var missingExpertLines: []
+    property int missingTotalCount: 0
+    property int missingScanCount: 0
     property string testPathResultText: ""
     property bool testPathIncluded: true
     property bool hasTestPathResult: false
@@ -74,7 +78,11 @@ EditorPage {
         ignoreCase = form.ignore_case;
         excludeIfPresentText = form.markers_text;
         hydrating = false;
+        missingFoldersMap = ({});
+        missingExpertLines = [];
+        missingTotalCount = 0;
         refreshLint();
+        refreshMissingScan();
     }
 
     function currentExcludesJson() {
@@ -103,6 +111,7 @@ EditorPage {
     Component.onDestruction: {
         excludeFolderPickerDialog.close();
         importExcludeFoldersDialog.close();
+        cleanupMissingExcludesDialog.close();
     }
 
     Connections {
@@ -112,6 +121,7 @@ EditorPage {
             if (!stack || stack.depth === 0 || stack.get(stack.depth - 1) !== page) {
                 excludeFolderPickerDialog.close();
                 importExcludeFoldersDialog.close();
+                cleanupMissingExcludesDialog.close();
             }
         }
     }
@@ -122,6 +132,28 @@ EditorPage {
         backend: page.appBackend
         onAnswered: function(ok, result) {
             page.lintWarnings = page.rootWindow.parseJsonOr(result, []);
+        }
+    }
+
+    DaemonAnswer {
+        id: missingScanAnswer
+        backend: page.appBackend
+        onAnswered: function(ok, result) {
+            var plan = ok ? page.rootWindow.parseJsonOr(result, {}) : {};
+            var mFolders = Array.isArray(plan.missing_folders) ? plan.missing_folders : [];
+            var mLines = Array.isArray(plan.missing_expert_lines) ? plan.missing_expert_lines : [];
+            var map = {};
+            for (var i = 0; i < mFolders.length; ++i) {
+                map[mFolders[i].index] = true;
+            }
+            var hadFocus = cleanupMissingExcludesButton.activeFocus;
+            page.missingFoldersMap = map;
+            page.missingExpertLines = mLines;
+            page.missingTotalCount = mFolders.length + mLines.length;
+            if (hadFocus && page.missingTotalCount === 0 && addExcludeFolderButton.visible) {
+                addExcludeFolderButton.forceActiveFocus(Qt.TabFocusReason);
+            }
+            page.missingScanCount += 1;
         }
     }
 
@@ -138,6 +170,18 @@ EditorPage {
         lintAnswer.track(appBackend.lintExcludes(currentExcludesJson()));
     }
 
+    function refreshMissingScan() {
+        if (hydrating) return;
+        var src = page.initialData && page.initialData.sourcePath ? page.initialData.sourcePath : "";
+        missingScanAnswer.track(appBackend.scanMissingExcludeFolders(
+            page.backupId,
+            src,
+            JSON.stringify(folders),
+            excludesText,
+            page.ignoreCase
+        ));
+    }
+
     function addExcludeFolders(paths) {
         if (!paths || paths.length === 0) return;
         var merged = rootWindow.parseJsonOr(
@@ -145,15 +189,19 @@ EditorPage {
             null
         );
         if (merged) {
+            missingFoldersMap = ({});
             folders = merged;
+            refreshMissingScan();
         }
     }
 
     function removeExcludeFolder(idx) {
+        missingFoldersMap = ({});
         folders = rootWindow.parseJsonOr(
             appBackend.removeExcludeFolderAt(JSON.stringify(folders), idx),
             folders
         );
+        refreshMissingScan();
     }
 
     function applyLintSuggestion(warningItem) {
@@ -287,7 +335,7 @@ EditorPage {
 
     unsavedObjectName: "unsavedExcludesDialog"
     unsavedSubtitle: i18n("You have unsaved changes to exclude rules.")
-    extraDialogs: [enableExpertModeDialog, excludeFolderPickerDialog, importExcludeFoldersDialog]
+    extraDialogs: [enableExpertModeDialog, excludeFolderPickerDialog, importExcludeFoldersDialog, cleanupMissingExcludesDialog]
 
     onUnsavedSaveRequested: {
         page.saveForGuard(function(ok) {
@@ -457,13 +505,43 @@ EditorPage {
                     Layout.preferredHeight: Kirigami.Units.iconSizes.small
                 }
 
-                Controls.Label {
-                    text: modelData
-                    textFormat: Text.PlainText
-                    font: Kirigami.Theme.fixedWidthFont
-                    elide: Text.ElideMiddle
+                ColumnLayout {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
+                    spacing: 0
+
+                    Controls.Label {
+                        text: modelData
+                        textFormat: Text.PlainText
+                        font: Kirigami.Theme.fixedWidthFont
+                        elide: Text.ElideMiddle
+                        property bool smokeAllowElide: true
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                    }
+
+                    RowLayout {
+                        objectName: "missingExcludeFolderNotice_" + index
+                        visible: page.missingFoldersMap[index] === true
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        spacing: Kirigami.Units.smallSpacing
+
+                        Kirigami.Icon {
+                            source: "data-warning-symbolic"
+                            Layout.preferredWidth: Kirigami.Units.iconSizes.small
+                            Layout.preferredHeight: Kirigami.Units.iconSizes.small
+                        }
+
+                        Controls.Label {
+                            text: i18n("Folder no longer exists")
+                            font: Kirigami.Theme.smallFont
+                            color: Kirigami.Theme.neutralTextColor
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                        }
+                    }
                 }
 
                 Controls.ToolButton {
@@ -510,6 +588,25 @@ EditorPage {
                 page.folders,
                 page.excludesText,
                 importExcludeFoldersButton,
+                addExcludeFolderButton
+            )
+        }
+
+        Controls.Button {
+            id: cleanupMissingExcludesButton
+            objectName: "cleanupMissingExcludesButton"
+            visible: page.missingTotalCount > 0
+            Layout.alignment: Qt.AlignLeft
+            icon.name: "edit-clear-list-symbolic"
+            text: i18n("Clean Up Missing Folders…")
+            Accessible.name: text
+            onClicked: cleanupMissingExcludesDialog.openPreview(
+                page.backupId,
+                page.initialData && page.initialData.sourcePath ? page.initialData.sourcePath : "",
+                page.folders,
+                page.excludesText,
+                page.ignoreCase,
+                cleanupMissingExcludesButton,
                 addExcludeFolderButton
             )
         }
@@ -783,12 +880,27 @@ EditorPage {
                             onTextChanged: {
                                 page.excludesText = text;
                                 page.refreshLint();
+                                page.refreshMissingScan();
                             }
                             placeholderText: "*.tmp\n.cache\n!$HOME/.cache/keep"
                             Accessible.name: Texts.label("exclude_rules_syntax")
                         }
                     }
                 }
+            }
+
+            LiteralMessage {
+                id: missingExpertRulesNotice
+                objectName: "missingExpertRulesNotice"
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                visible: page.missingExpertLines.length > 0
+                type: Kirigami.MessageType.Warning
+                plainText: i18np(
+                    "%1 folder path in Expert Rules no longer exists.",
+                    "%1 folder paths in Expert Rules no longer exist.",
+                    page.missingExpertLines.length
+                )
             }
 
             LiteralMessage {
@@ -824,6 +936,7 @@ EditorPage {
                 onToggled: {
                     page.ignoreCase = checked;
                     ignoreCaseCheckbox.forceActiveFocus(Qt.TabFocusReason);
+                    page.refreshMissingScan();
                 }
                 Accessible.name: i18n("Ignore upper and lower case")
             }
@@ -915,12 +1028,30 @@ EditorPage {
         rootWindow: page.rootWindow
         appBackend: page.appBackend
         onImportApplied: function(newFolders, newLinesText) {
+            page.missingFoldersMap = ({});
             page.folders = newFolders;
             page.excludesText = newLinesText;
             if (excludesTextArea.text !== newLinesText) {
                 excludesTextArea.text = newLinesText;
             }
             page.refreshLint();
+            page.refreshMissingScan();
+        }
+    }
+
+    CleanupMissingExcludesDialog {
+        id: cleanupMissingExcludesDialog
+        rootWindow: page.rootWindow
+        appBackend: page.appBackend
+        onCleanupApplied: function(newFolders, newLinesText) {
+            page.missingFoldersMap = ({});
+            page.folders = newFolders;
+            page.excludesText = newLinesText;
+            if (excludesTextArea.text !== newLinesText) {
+                excludesTextArea.text = newLinesText;
+            }
+            page.refreshLint();
+            page.refreshMissingScan();
         }
     }
 }

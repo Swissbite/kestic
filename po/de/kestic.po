@@ -589,6 +589,12 @@ msgid "View last run"
 msgstr "Letzten Lauf anzeigen"
 
 #: gui/src/backup/BackupExcludesEditPage.qml
+msgid "%1 folder path in Expert Rules no longer exists."
+msgid_plural "%1 folder paths in Expert Rules no longer exist."
+msgstr[0] "%1 Ordnerpfad in den Expertenregeln existiert nicht mehr."
+msgstr[1] "%1 Ordnerpfade in den Expertenregeln existieren nicht mehr."
+
+#: gui/src/backup/BackupExcludesEditPage.qml
 msgid "%1 more rule in restic syntax. Enable Expert Mode to edit it."
 msgid_plural "%1 more rules in restic syntax. Enable Expert Mode to edit them."
 msgstr[0] ""
@@ -614,6 +620,10 @@ msgid "Changes apply to future backups only. Existing snapshots do not change."
 msgstr ""
 "Änderungen gelten nur für zukünftige Backups. Bestehende Snapshots ändern "
 "sich nicht."
+
+#: gui/src/backup/BackupExcludesEditPage.qml
+msgid "Clean Up Missing Folders…"
+msgstr "Nicht mehr vorhandene bereinigen…"
 
 #: gui/src/backup/BackupExcludesEditPage.qml
 msgid "Enable Expert Mode"
@@ -662,6 +672,10 @@ msgstr "Einheit für maximale Dateigröße"
 #: gui/src/backup/BackupExcludesEditPage.qml
 msgid "File size limit value"
 msgstr "Wert für maximale Dateigröße"
+
+#: gui/src/backup/BackupExcludesEditPage.qml
+msgid "Folder no longer exists"
+msgstr "Ordner existiert nicht mehr"
 
 #: gui/src/backup/BackupExcludesEditPage.qml
 msgid "Ignore upper and lower case"
@@ -1359,6 +1373,43 @@ msgstr ""
 msgid "New Backup…"
 msgstr "Neues Backup…"
 
+#: gui/src/backup/CleanupMissingExcludesDialog.qml
+msgid "Checking excluded folders…"
+msgstr "Ausgeschlossene Ordner werden geprüft…"
+
+#: gui/src/backup/CleanupMissingExcludesDialog.qml
+msgid "Clean Up Missing Folders"
+msgstr "Nicht mehr vorhandene Ordner bereinigen"
+
+#: gui/src/backup/CleanupMissingExcludesDialog.qml
+msgid "Excluded Folders"
+msgstr "Ausgeschlossene Ordner"
+
+#: gui/src/backup/CleanupMissingExcludesDialog.qml
+msgid "Expert Rules · Line %1"
+msgstr "Expertenregeln · Zeile %1"
+
+#: gui/src/backup/CleanupMissingExcludesDialog.qml
+msgid "No missing folders found."
+msgstr "Keine fehlenden Ordner gefunden."
+
+#: gui/src/backup/CleanupMissingExcludesDialog.qml
+msgid "Remove %1"
+msgstr "%1 entfernen"
+
+#: gui/src/backup/CleanupMissingExcludesDialog.qml
+msgid "Remove %1 Entry"
+msgid_plural "Remove %1 Entries"
+msgstr[0] "%1 Eintrag entfernen"
+msgstr[1] "%1 Einträge entfernen"
+
+#: gui/src/backup/CleanupMissingExcludesDialog.qml
+msgid ""
+"These excluded folders no longer exist on disk. Select the entries to remove:"
+msgstr ""
+"Diese ausgeschlossenen Ordner existieren auf dem Datenträger nicht mehr. Zu "
+"entfernende Einträge auswählen:"
+
 #: gui/src/backup/ConditionOverrideDialog.qml
 msgid ""
 "One or more run conditions are currently not met. Start this backup anyway?"
@@ -1430,7 +1481,8 @@ msgstr "Nicht auf dem Datenträger gefunden"
 
 #: gui/src/backup/ImportExcludeFoldersDialog.qml
 msgid "Not found on disk · Already in Excluded Folders"
-msgstr "Nicht auf dem Datenträger gefunden · Bereits in „Ausgeschlossene Ordner“"
+msgstr ""
+"Nicht auf dem Datenträger gefunden · Bereits in „Ausgeschlossene Ordner“"
 
 #: gui/src/backup/ImportExcludeFoldersDialog.qml
 msgid "Regular file"

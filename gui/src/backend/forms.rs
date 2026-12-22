@@ -382,6 +382,123 @@ impl qobject::KesticApp {
         })
     }
 
+    fn lookup_backup_for_cleanup(id: &str) -> Result<Option<kestic_core::model::Backup>, ()> {
+        if id.trim().is_empty() {
+            return Ok(None);
+        }
+        let guard = crate::state_cache::shared_state().lock_unpoisoned();
+        match guard
+            .state
+            .as_ref()
+            .and_then(|s| s.backups.iter().find(|b| b.backup.id.as_str() == id))
+        {
+            Some(b) => Ok(Some(b.backup.clone())),
+            None => Err(()),
+        }
+    }
+
+    pub(super) fn scan_missing_exclude_folders(
+        self: Pin<&mut Self>,
+        backup_id: &QString,
+        source_path: &QString,
+        folders_json: &QString,
+        lines_text: &QString,
+        ignore_case: bool,
+    ) -> i32 {
+        let lookup = Self::lookup_backup_for_cleanup(&backup_id.to_string());
+        let source = source_path.to_string();
+        let Some(folders) = parsed::<Vec<String>>(folders_json) else {
+            return self.run_background_answer(super::Lane::Alone, || (false, String::new()));
+        };
+        let lines = lines_text.to_string();
+        self.run_background_answer(super::Lane::Alone, move || {
+            let home = current_home_dir();
+            let plan = match lookup {
+                Err(()) => kestic_core::excludes::MissingExcludeFoldersPlan::default(),
+                Ok(Some(b)) => kestic_core::excludes::scan_missing_exclude_folders_for_backup(
+                    &b,
+                    &folders,
+                    &lines,
+                    home.as_deref(),
+                    &kestic_core::mount::SystemMountInspector,
+                    ignore_case,
+                ),
+                Ok(None) => kestic_core::excludes::scan_missing_exclude_folders(
+                    std::path::Path::new(&source),
+                    &folders,
+                    &lines,
+                    home.as_deref(),
+                    ignore_case,
+                ),
+            };
+            (true, json_or(&plan, "{}"))
+        })
+    }
+
+    pub(super) fn apply_missing_exclude_cleanup(
+        self: Pin<&mut Self>,
+        backup_id: &QString,
+        source_path: &QString,
+        folders_json: &QString,
+        lines_text: &QString,
+        selected_json: &QString,
+        ignore_case: bool,
+    ) -> i32 {
+        #[derive(serde::Deserialize, Default)]
+        struct CleanupSelectedDto {
+            #[serde(default)]
+            folder_indices: Vec<usize>,
+            #[serde(default)]
+            line_numbers: Vec<usize>,
+        }
+        let lookup = Self::lookup_backup_for_cleanup(&backup_id.to_string());
+        let source = source_path.to_string();
+        let Some(folders) = parsed::<Vec<String>>(folders_json) else {
+            return self.run_background_answer(super::Lane::Alone, || (false, String::new()));
+        };
+        let lines = lines_text.to_string();
+        let selected: CleanupSelectedDto = parsed(selected_json).unwrap_or_default();
+        self.run_background_answer(super::Lane::Alone, move || {
+            let home = current_home_dir();
+            let (new_folders, new_lines_text) = match lookup {
+                Err(()) => (folders, lines),
+                Ok(Some(b)) => kestic_core::excludes::apply_missing_exclude_cleanup_for_backup(
+                    &b,
+                    &folders,
+                    &lines,
+                    (&selected.folder_indices, &selected.line_numbers),
+                    home.as_deref(),
+                    &kestic_core::mount::SystemMountInspector,
+                    ignore_case,
+                ),
+                Ok(None) => kestic_core::excludes::apply_missing_exclude_cleanup(
+                    std::path::Path::new(&source),
+                    &folders,
+                    &lines,
+                    &selected.folder_indices,
+                    &selected.line_numbers,
+                    home.as_deref(),
+                    ignore_case,
+                ),
+            };
+            #[derive(serde::Serialize)]
+            struct CleanupAppliedDto {
+                folders: Vec<String>,
+                lines_text: String,
+            }
+            (
+                true,
+                json_or(
+                    &CleanupAppliedDto {
+                        folders: new_folders,
+                        lines_text: new_lines_text,
+                    },
+                    "{}",
+                ),
+            )
+        })
+    }
+
     pub(super) fn exclude_unchecked_options_text(&self, keys_json: &QString) -> QString {
         let keys: Vec<String> = parsed(keys_json).unwrap_or_default();
         let names: Vec<String> = keys

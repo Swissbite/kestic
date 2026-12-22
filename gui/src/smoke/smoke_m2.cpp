@@ -1435,6 +1435,11 @@ void scene_exclude_import(const Scene& s) {
     smoke_finish("M2", warnings.get(), window, QString());
 }
 
+// m2-exclude-cleanup (AC-M8-551-3)
+void scene_exclude_cleanup(const Scene& s) {
+    run_m8_s551_smoke_scenario(s.window, s.warnings, s.out_path, s.lang);
+}
+
 } // namespace
 
 void run_m2_smoke_scenario(
@@ -1456,6 +1461,7 @@ void run_m2_smoke_scenario(
         { "m2-drive-unmounted-nested-and-full-config", scene_drive_unmounted_nested_and_full_config },
         { "m2-exclude-picker", scene_exclude_picker },
         { "m2-exclude-import", scene_exclude_import },
+        { "m2-exclude-cleanup", scene_exclude_cleanup },
     };
     if (auto* fn = find_scenario(kScenarios, scen)) {
         fn(Scene {window, backend, warnings, out_path, lang});
