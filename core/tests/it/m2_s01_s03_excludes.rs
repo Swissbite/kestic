@@ -1830,7 +1830,7 @@ fn ac_m8_551_1_scan_missing_exclude_folders_and_guardrails() {
     .expect("drive backup");
     let fake_inspector = FakeMountInspector::new(FakeMountState {
         mountinfo: String::new(),
-        empty_dirs: [(empty_drive_mp.clone(), true)].into_iter().collect(),
+        empty_dirs: [(empty_drive_mp, true)].into_iter().collect(),
         ..FakeMountState::default()
     });
     let drive_plan = scan_missing_exclude_folders_for_backup(
