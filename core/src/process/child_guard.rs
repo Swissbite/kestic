@@ -6,6 +6,7 @@
 
 use crate::process::child_registry::{ChildRegistry, Registration};
 use crate::sync::LockUnpoisoned;
+use std::os::fd::RawFd;
 use std::process::{Child, Command, ExitStatus};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -20,7 +21,17 @@ pub(crate) struct ChildGuard {
 impl ChildGuard {
     /// Starts `cmd` through the registry of this process (refused once the daemon stops).
     pub(crate) fn spawn(cmd: &mut Command) -> std::io::Result<Self> {
-        let (child, registration) = ChildRegistry::global().spawn(cmd)?;
+        Self::spawn_with_keepalive_fds(cmd, Vec::new())
+    }
+
+    /// Like [`Self::spawn`], keeping `keepalive_fds` open across `execve` in the child while
+    /// leaving `FD_CLOEXEC` set in the parent.
+    pub(crate) fn spawn_with_keepalive_fds(
+        cmd: &mut Command,
+        keepalive_fds: Vec<RawFd>,
+    ) -> std::io::Result<Self> {
+        let (child, registration) =
+            ChildRegistry::global().spawn_with_keepalive_fds(cmd, keepalive_fds)?;
         Ok(Self {
             child: Arc::new(Mutex::new(child)),
             waited: false,

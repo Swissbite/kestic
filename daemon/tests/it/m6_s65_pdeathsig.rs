@@ -57,6 +57,16 @@ fn lock_files(repo_dir: &Path) -> usize {
     fs::read_dir(repo_dir.join("locks")).map_or(0, std::iter::Iterator::count)
 }
 
+fn data_pack_files(repo_dir: &Path) -> usize {
+    fs::read_dir(repo_dir.join("data"))
+        .into_iter()
+        .flatten()
+        .map_while(Result::ok)
+        .flat_map(|bucket| fs::read_dir(bucket.path()).into_iter().flatten())
+        .map_while(Result::ok)
+        .count()
+}
+
 struct BinaryDaemon {
     child: KillOnDrop,
     ready: PathBuf,
@@ -166,9 +176,13 @@ fn ac_m6_65_1_daemon_sigkill_stops_backup_releases_lock_and_marks_interrupted() 
 
                 let daemon = BinaryDaemon::spawn(&binary, root, &sub, &bus);
                 daemon.wait_ready();
-                wait_until_within(Duration::from_secs(20), "backup holds lock", || {
-                    lock_files(&repo_dir) > 0
-                });
+                // Wait until at least one data pack exists so restic has finished lockRepository()
+                // and armed its unlock cleanup handler before SIGTERM arrives.
+                wait_until_within(
+                    Duration::from_secs(20),
+                    "backup holds lock and started archiving",
+                    || lock_files(&repo_dir) > 0 && data_pack_files(&repo_dir) > 0,
+                );
                 wait_until_within(Duration::from_secs(5), "restic running", || {
                     !processes_mentioning(&repo_text).is_empty()
                 });

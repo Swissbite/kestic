@@ -4,10 +4,11 @@
 //! Configures `PR_SET_PDEATHSIG(SIGTERM)` on child processes before `execve`, with a
 //! post-`fork` parent-PID check to close the fork-to-`prctl` race.
 
-use rustix::io::Errno;
+use rustix::io::{Errno, FdFlags, fcntl_setfd};
 use rustix::process::{Pid, Signal, getpid, getppid, set_parent_process_death_signal};
 use std::ffi::c_int;
 use std::io;
+use std::os::fd::{BorrowedFd, RawFd};
 use std::os::unix::process::CommandExt;
 use std::process::Command;
 
@@ -31,16 +32,30 @@ unsafe extern "C" {
 /// (in Kestic, `ChildRegistry`'s process-lifetime spawner thread), because Linux delivers
 /// `PR_SET_PDEATHSIG` when the *spawning thread* exits.
 pub fn arm_sigterm(cmd: &mut Command) {
-    arm_sigterm_for_parent(cmd, getpid());
+    arm_sigterm_for_parent(cmd, getpid(), &[]);
+}
+
+/// Like [`arm_sigterm`], and clears `FD_CLOEXEC` on `keepalive_fds` inside the forked child so
+/// those descriptors stay open across `execve` while remaining `FD_CLOEXEC` in the parent.
+///
+/// Used for `restic` children so a child-owned copy of its `stdout`/`stderr` pipe read ends stays
+/// open if the parent is `SIGKILL`ed, preventing Go's runtime from killing `restic` with `SIGPIPE`
+/// on `EPIPE` before `SIGTERM` cleanup releases repository locks.
+///
+/// Callers must keep every descriptor in `keepalive_fds` open until `cmd.spawn()` returns.
+pub fn arm_sigterm_with_keepalive_fds(cmd: &mut Command, keepalive_fds: &[RawFd]) {
+    arm_sigterm_for_parent(cmd, getpid(), keepalive_fds);
 }
 
 /// Arms `PR_SET_PDEATHSIG(SIGTERM)` on `cmd`, verifying after `fork()` that `getppid()` still
-/// equals `expected_parent`, then sets `SIGPIPE` to `SIG_IGN`.
-fn arm_sigterm_for_parent(cmd: &mut Command, expected_parent: Pid) {
+/// equals `expected_parent`, sets `SIGPIPE` to `SIG_IGN`, then clears `FD_CLOEXEC` on
+/// `keepalive_fds` in the child.
+fn arm_sigterm_for_parent(cmd: &mut Command, expected_parent: Pid, keepalive_fds: &[RawFd]) {
+    let keepalive_fds: Vec<RawFd> = keepalive_fds.to_vec();
     // SAFETY: `pre_exec` runs between `fork()` and `execve()` in the child process. The closure
-    // calls only async-signal-safe syscalls (`prctl(PR_SET_PDEATHSIG, SIGTERM)`, `getppid()`, and
-    // `signal(SIGPIPE, SIG_IGN)`) and returns allocation-free `io::Error::from_raw_os_error` /
-    // `io::Error::last_os_error` values on failure.
+    // calls only async-signal-safe syscalls (`prctl(PR_SET_PDEATHSIG, SIGTERM)`, `getppid()`,
+    // `signal(SIGPIPE, SIG_IGN)`, and `fcntl(fd, F_SETFD, 0)`) and returns allocation-free
+    // `io::Error::from_raw_os_error` / `io::Error::last_os_error` values on failure.
     unsafe {
         cmd.pre_exec(move || {
             set_parent_process_death_signal(Some(Signal::TERM))
@@ -54,6 +69,13 @@ fn arm_sigterm_for_parent(cmd: &mut Command, expected_parent: Pid) {
             // `PR_SET_PDEATHSIG` (`exit_notify`).
             if signal(Signal::PIPE.as_raw(), SIG_IGN) == SIG_ERR {
                 return Err(io::Error::last_os_error());
+            }
+            for &fd in &keepalive_fds {
+                // SAFETY: `keepalive_fds` remain open in the caller across the synchronous
+                // `spawn()`; clearing `FD_CLOEXEC` only affects the forked child via
+                // async-signal-safe `fcntl`.
+                fcntl_setfd(BorrowedFd::borrow_raw(fd), FdFlags::empty())
+                    .map_err(|err| io::Error::from_raw_os_error(err.raw_os_error()))?;
             }
             Ok(())
         });
@@ -79,7 +101,7 @@ mod tests {
 
         let stale_parent = Pid::from_raw(1).expect("pid 1");
         assert_ne!(Some(stale_parent), getppid());
-        arm_sigterm_for_parent(&mut cmd, stale_parent);
+        arm_sigterm_for_parent(&mut cmd, stale_parent, &[]);
 
         let err = cmd.spawn().expect_err("spawn must fail before execve");
         assert_eq!(
@@ -115,6 +137,34 @@ mod tests {
             sig_ign & sigpipe_bit,
             0,
             "SIGPIPE (bit {sigpipe_bit:#x}) must be ignored in SigIgn={sig_ign:#x}"
+        );
+    }
+
+    /// AC-M6-65-1 (a): `arm_sigterm_with_keepalive_fds` keeps passed descriptors open across
+    /// `execve` in the child while leaving `FD_CLOEXEC` set in the parent.
+    #[test]
+    fn ac_m6_65_1_keepalive_fds_survive_exec_while_parent_stays_cloexec() {
+        use rustix::io::fcntl_getfd;
+        use std::os::fd::AsRawFd;
+
+        let (reader, _writer) = std::io::pipe().expect("pipe");
+        let raw_fd = reader.as_raw_fd();
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", &format!("test -e /proc/self/fd/{raw_fd}")])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        arm_sigterm_with_keepalive_fds(&mut cmd, &[raw_fd]);
+
+        let status = cmd.status().expect("run sh");
+        assert!(
+            status.success(),
+            "keepalive fd {raw_fd} must remain open in child after execve"
+        );
+        let flags = fcntl_getfd(&reader).expect("fcntl_getfd in parent");
+        assert!(
+            flags.contains(FdFlags::CLOEXEC),
+            "parent keepalive fd {raw_fd} must keep FD_CLOEXEC set (got {flags:?})"
         );
     }
 }

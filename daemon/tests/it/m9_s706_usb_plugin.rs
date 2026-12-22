@@ -940,19 +940,16 @@ fn wait_for_run_terminal(
     run_id: &str,
     label: &str,
 ) -> kestic_daemon::dbus_api::RunDetailDto {
-    let deadline = std::time::Instant::now() + Duration::from_secs(30);
-    loop {
-        if let Ok(detail) = client.get_run_detail(run_id)
-            && !matches!(detail.run.status(), RunStatus::Pending | RunStatus::Running)
-        {
-            return detail;
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "timed out waiting for run {run_id}: {label}"
-        );
-        std::thread::sleep(Duration::from_millis(50));
-    }
+    kestic_test_support::wait::try_poll_every(
+        Duration::from_secs(30),
+        Duration::from_millis(50),
+        || {
+            client.get_run_detail(run_id).ok().filter(|detail| {
+                !matches!(detail.run.status(), RunStatus::Pending | RunStatus::Running)
+            })
+        },
+    )
+    .unwrap_or_else(|| panic!("timed out waiting for run {run_id}: {label}"))
 }
 
 fn start_and_wait_restore(
