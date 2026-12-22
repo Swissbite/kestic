@@ -16,7 +16,9 @@
 //! scheduler runs it later.
 
 use super::backup::runner::{failed_run_exit_code, load_dest_secrets, secret_strs};
-use super::destination::availability::drain_queued_backups_async;
+use super::destination::availability::{
+    drain_queued_backups_async, maybe_emit_removable_safe_notice, probe_removable_for_run,
+};
 use super::error::{KesticServiceErr, backup_run_error_kind, localized_backup_run_error};
 use super::restore::runner::start_pending_restores;
 use super::state::summary::NewActiveRun;
@@ -191,6 +193,20 @@ impl DaemonCore {
                 .dest_availability
                 .get(&backup.destination_id)
                 .is_some_and(|a| a.reachable))
+    }
+
+    /// Whether `dest_id` has pending metadata work (`Write`, `Recheck`, or `Forget`) ready to run.
+    pub(in crate::service) fn has_pending_meta_for_destination(
+        &self,
+        dest_id: &DestinationId,
+        global_pause: Option<&PauseState>,
+        now: OffsetDateTime,
+    ) -> bool {
+        self.meta.enabled
+            && !self.scheduled_probe_blocked(now)
+            && self.config.backups.iter().any(|b| {
+                &b.destination_id == dest_id && self.meta_work(b, global_pause, now).is_some()
+            })
     }
 
     /// The metadata work for `backup` that may start now, if any. Pause, other runs on the
@@ -549,6 +565,8 @@ fn execute_meta_run(shared: &Arc<Mutex<DaemonCore>>, start: MetaStart, resolved:
     let secrets_owned = load_dest_secrets(&dest, deps.secret_store.as_ref());
     let secrets = secret_strs(&secrets_owned);
     let run_id = run.id().clone();
+    let mut dest = dest;
+    let _ = probe_removable_for_run(shared, &mut dest, deps.clock.now_unix_secs());
     let may_forget = || {
         shared
             .lock_unpoisoned()
@@ -561,6 +579,7 @@ fn execute_meta_run(shared: &Arc<Mutex<DaemonCore>>, start: MetaStart, resolved:
         recovery_kit_key_id: dest.recovery_kit_key(),
         may_forget: &may_forget,
     };
+    let dir_guard = crate::removable_drives::RemovableDirGuard::open(&dest);
     let outcome = match work {
         MetaWork::Forget => execute_meta_forget(&backup.id, &dest, &access),
         MetaWork::Write | MetaWork::Recheck => execute_meta_write(&backup, &dest, &access),
@@ -612,6 +631,7 @@ fn execute_meta_run(shared: &Arc<Mutex<DaemonCore>>, start: MetaStart, resolved:
         interruption_reason,
         "metadata",
     );
+    drop(dir_guard);
     if work == MetaWork::Forget {
         finalize_meta_forget(shared, &run, &backup, &dest, &secrets);
     } else {
@@ -624,6 +644,7 @@ fn execute_meta_run(shared: &Arc<Mutex<DaemonCore>>, start: MetaStart, resolved:
     }
     start_pending_restores(shared, &dest.id);
     drain_queued_backups_async(shared);
+    maybe_emit_removable_safe_notice(shared, &dest.id);
 }
 
 /// A written document counts even when the run was stopped during its `forget`; a `forget` alone
@@ -822,12 +843,16 @@ fn recheck_listing(
     mut dispatch_guard: MetaDispatchGuard,
     verify_host_key: bool,
 ) {
-    let access = SnapshotListAccess::from_runtime(runtime, dest, &[]);
+    let mut resolved_dest = dest.clone();
+    let _ = probe_removable_for_run(shared, &mut resolved_dest, runtime.clock.now_unix_secs());
+    let dir_guard = crate::removable_drives::RemovableDirGuard::open(&resolved_dest);
+    let access = SnapshotListAccess::from_runtime(runtime, &resolved_dest, &[]);
     let listing = if verify_host_key {
         list_meta_snapshots_for_backup(backup_id, &access)
     } else {
         list_meta_snapshots_after_host_key_check(backup_id, &access)
     };
+    drop(dir_guard);
     let pub_state = {
         let mut guard = shared.lock_unpoisoned();
         guard.claims.meta_dispatching.remove(&dest.id);
@@ -848,6 +873,7 @@ fn recheck_listing(
         guard.state_publication()
     };
     pub_state.publish();
+    maybe_emit_removable_safe_notice(shared, &dest.id);
 }
 
 /// Records that `dest` holds the current document of `backup`, written at `at` by a run that

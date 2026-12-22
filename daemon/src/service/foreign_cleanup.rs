@@ -643,8 +643,10 @@ fn execute_cleanup_worker(mut args: CleanupWorkerArgs) {
     let secret_strs = secret_strs(&secrets_owned);
     let mut supervision = RunSupervision::start(&args.ctx.supervision, &dest.name, &args.cancel);
 
+    let dir_guard = crate::removable_drives::RemovableDirGuard::open(dest);
     let mut run = args.run.clone();
     let out = run_cleanup_steps(&args, &runtime, &secret_strs, &mut run);
+    drop(dir_guard);
     supervision.stop_cancel_watcher();
 
     let interruption = args

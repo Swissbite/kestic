@@ -41,7 +41,7 @@ pub(crate) use change_password::change_repository_password_unlocked;
 pub(crate) use close_hint::window_closed;
 pub(crate) use destination::availability::unlock_destination_async;
 pub(crate) use destination::availability::{
-    drain_queued_backups_async, refresh_availability_unlocked,
+    drain_queued_backups_async, eject_destination, refresh_availability_unlocked,
     trigger_background_availability_probe,
 };
 pub(crate) use destination::connect::{

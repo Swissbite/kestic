@@ -191,6 +191,17 @@ impl KesticClient {
             .map_err(KesticDbusError::from)
     }
 
+    /// Safely unmounts and powers off / ejects a removable destination via UDisks2.
+    pub fn eject_destination(
+        &self,
+        destination_id: &str,
+    ) -> Result<EjectDestinationResultDto, KesticDbusError> {
+        let json = self
+            .with_proxy(async |p| p.eject_destination(destination_id).await)
+            .map_err(KesticDbusError::from)?;
+        serde_json::from_str(&json).map_err(|e| KesticDbusError::Internal(e.to_string()))
+    }
+
     pub fn test_destination_connection(
         &self,
         dest: &Destination,

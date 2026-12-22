@@ -51,6 +51,10 @@ msgid "%1: Different drive connected"
 msgstr "%1: Anderes Laufwerk angeschlossen"
 
 #: daemon/src/service/destination/availability.rs
+msgid "Backup on “%1” finished"
+msgstr "Backup auf „%1“ abgeschlossen"
+
+#: daemon/src/service/destination/availability.rs
 msgid ""
 "Drive ‘%1’ does not match the saved destination. Backups are paused until "
 "the original drive is plugged in."
@@ -65,6 +69,10 @@ msgid ""
 msgstr ""
 "Das angeschlossene Laufwerk passt nicht zum gespeicherten Ziel. Backups sind "
 "pausiert, bis das ursprüngliche Laufwerk angeschlossen wird."
+
+#: daemon/src/service/destination/availability.rs
+msgid "You can safely remove the drive now."
+msgstr "Sie können das Laufwerk jetzt sicher entfernen."
 
 #: daemon/src/service/maintenance.rs
 msgid "%1: %2"
@@ -95,6 +103,10 @@ msgstr[1] "%1 Dateien wiederhergestellt"
 #: daemon/src/service/restore/runner.rs
 msgid "Restoring from %1"
 msgstr "Wiederherstellen aus %1"
+
+#: daemon/src/service/runtime.rs
+msgid "Could not safely remove “%1”"
+msgstr "„%1“ konnte nicht sicher entfernt werden"
 
 #: daemon/src/service/runtime.rs
 msgid "Some backups were skipped"
@@ -7022,6 +7034,10 @@ msgid "Run conditions not met"
 msgstr "Laufbedingungen nicht erfüllt"
 
 #: i18n/src/messages.rs
+msgid "Safely Remove"
+msgstr "Sicher entfernen"
+
+#: i18n/src/messages.rs
 msgid "Saved password does not match"
 msgstr "Gespeichertes Passwort stimmt nicht überein"
 
@@ -7139,6 +7155,10 @@ msgid ""
 msgstr ""
 "Das heruntergeladene restic meldet eine andere Version als sein Release. Es "
 "wurde nichts installiert."
+
+#: i18n/src/messages.rs
+msgid "The drive is still in use."
+msgstr "Das Laufwerk wird noch verwendet."
 
 #: i18n/src/messages.rs
 msgid "The folder is not writable."
@@ -7683,6 +7703,12 @@ msgid "A backup missed scheduled runs"
 msgstr "Ein Backup hat geplante Termine verpasst"
 
 #: packaging/kestic.notifyrc
+msgid ""
+"A backup on a removable drive finished and the drive can be safely removed"
+msgstr ""
+"Ein Backup auf einem Wechsellaufwerk wurde abgeschlossen und das Laufwerk kann sicher entfernt werden"
+
+#: packaging/kestic.notifyrc
 msgid "A backup succeeded with unreadable files or open retention work"
 msgstr ""
 "Ein Backup wurde mit nicht lesbaren Dateien oder offener Aufbewahrung beendet"
@@ -7725,6 +7751,10 @@ msgstr "Kestic sichert nach dem Schließen des Fensters im Hintergrund weiter"
 #: packaging/kestic.notifyrc
 msgid "Manual backup cannot start"
 msgstr "Manuelles Backup nicht startbar"
+
+#: packaging/kestic.notifyrc
+msgid "Removable drive backup finished"
+msgstr "Backup auf Wechsellaufwerk abgeschlossen"
 
 #: packaging/kestic.notifyrc
 msgid "Repository maintenance (prune or check) failed"

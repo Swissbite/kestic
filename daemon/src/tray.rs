@@ -63,6 +63,8 @@ pub(crate) enum TrayAction {
     OpenMountedFolder(String),
     /// Unmounts an active FUSE mount by destination ID.
     UnmountDestination(String),
+    /// Safely unmounts and powers off / ejects a removable destination by destination ID.
+    EjectDestination(String),
     OpenAbout,
     RequestQuit,
 }

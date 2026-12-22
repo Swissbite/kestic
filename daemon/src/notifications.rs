@@ -37,6 +37,8 @@ pub enum KesticEvent {
     RestoreFinished,
     /// A restore that ended with an error; same notifyrc event as [`Self::RestoreFinished`].
     RestoreFailed,
+    /// A backup on a removable drive finished cleanly and the drive can be safely removed.
+    RemovableBackupFinished,
     /// The one-time hint on the first close of the window that backups go on.
     CloseHint,
 }
@@ -61,6 +63,7 @@ impl KesticEvent {
             Self::ResticUpdateAvailable => "ResticUpdateAvailable",
             Self::ManualRunBlocked => "ManualRunBlocked",
             Self::RestoreFinished | Self::RestoreFailed => "RestoreFinished",
+            Self::RemovableBackupFinished => "RemovableBackupFinished",
             Self::CloseHint => "CloseHint",
         }
     }
@@ -77,6 +80,7 @@ impl KesticEvent {
             | Self::ResticUpdateAvailable
             | Self::ManualRunBlocked
             | Self::RestoreFinished
+            | Self::RemovableBackupFinished
             | Self::CloseHint => Lifetime::Transient,
         }
     }
@@ -99,6 +103,8 @@ pub(crate) enum NotificationAction {
     ShowBackup(String),
     /// «Retry»: starts the backup.
     RetryBackup(String),
+    /// «Safely Remove»: unmounts and ejects/powers off a removable destination.
+    EjectDestination(String),
 }
 
 impl NotificationAction {
@@ -108,6 +114,7 @@ impl NotificationAction {
             Self::ShowRun(_) | Self::ShowBackup(_) => "details",
             Self::FixRun { .. } => "fix",
             Self::RetryBackup(_) => "retry",
+            Self::EjectDestination(_) => "eject",
         }
     }
 
@@ -117,6 +124,7 @@ impl NotificationAction {
             Self::ShowRun(_) | Self::ShowBackup(_) => tr(&Label::Details.message()),
             Self::FixRun { action, .. } => tr(&action.label_message()),
             Self::RetryBackup(_) => tr(&Label::Retry.message()),
+            Self::EjectDestination(_) => tr(&Label::SafelyRemove.message()),
         }
     }
 
@@ -133,6 +141,7 @@ impl NotificationAction {
             },
             Self::ShowBackup(backup_id) => TrayAction::OpenBackup(backup_id.clone()),
             Self::RetryBackup(backup_id) => TrayAction::StartBackup(backup_id.clone()),
+            Self::EjectDestination(dest_id) => TrayAction::EjectDestination(dest_id.clone()),
         }
     }
 }
@@ -360,6 +369,7 @@ fn is_event_enabled(
         KesticEvent::ManualRunBlocked
         | KesticEvent::RestoreFinished
         | KesticEvent::RestoreFailed
+        | KesticEvent::RemovableBackupFinished
         | KesticEvent::CloseHint => true,
     }
 }
@@ -520,6 +530,7 @@ mod tests {
             (KesticEvent::ResticUpdateAvailable, Lifetime::Transient),
             (KesticEvent::ManualRunBlocked, Lifetime::Transient),
             (KesticEvent::RestoreFinished, Lifetime::Transient),
+            (KesticEvent::RemovableBackupFinished, Lifetime::Transient),
             (KesticEvent::CloseHint, Lifetime::Transient),
         ];
         for (event, lifetime) in expected {

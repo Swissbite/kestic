@@ -9,8 +9,8 @@ use super::backup::runner::{
 };
 use super::destination::availability::{
     DestinationClaimGuard, apply_removable_probe_results, check_source_status_bounded,
-    dispatch_uuid_mismatch_notices, drain_queued_backups_async, probe_removable_for_run,
-    unlockable_stale_lock_count,
+    dispatch_uuid_mismatch_notices, drain_queued_backups_async, maybe_emit_removable_safe_notice,
+    probe_removable_for_run, unlockable_stale_lock_count,
 };
 use super::error::{
     KesticServiceErr, backup_run_error_kind, localized_backup_run_error,
@@ -403,6 +403,7 @@ fn execute_maintenance_worker(args: MaintenanceWorkerArgs) {
     let secrets_owned = load_dest_secrets(&ctx.dest, ctx.deps.secret_store.as_ref());
     let secret_strs = secret_strs(&secrets_owned);
 
+    let dir_guard = crate::removable_drives::RemovableDirGuard::open(&ctx.dest);
     let mut ops = match host_key_failure {
         Some((kind, text)) => MaintenanceOpOutcome {
             prune_or_check_failed: true,
@@ -470,6 +471,7 @@ fn execute_maintenance_worker(args: MaintenanceWorkerArgs) {
         "maintenance",
     );
     supervision.terminate_job_view(status, run.summary_message().unwrap_or(""));
+    drop(dir_guard);
 
     finalize_maintenance_run_state(MaintenanceFinalizeInput {
         shared_worker: &shared_worker,
@@ -852,6 +854,12 @@ fn finalize_maintenance_run_state(input: MaintenanceFinalizeInput<'_>) {
         if let Err(err) = guard.upsert_run_cached(&run, secret_strs) {
             eprintln!("kestic-daemon: failed to record maintenance run {run_id} in history: {err}");
         }
+        if status != RunStatus::Ok {
+            guard
+                .ephemeral
+                .pending_removable_safe_notice
+                .remove(&ctx.dest.id);
+        }
         (
             guard.push_tray_state(),
             guard.config.notifications.clone(),
@@ -874,6 +882,7 @@ fn finalize_maintenance_run_state(input: MaintenanceFinalizeInput<'_>) {
 
     start_pending_restores(shared_worker, &ctx.dest.id);
     drain_queued_backups_async(shared_worker);
+    maybe_emit_removable_safe_notice(shared_worker, &ctx.dest.id);
 }
 
 pub(super) fn notify_maintenance_failed(
@@ -971,6 +980,21 @@ pub(crate) fn start_all_backups_async(shared: &Arc<Mutex<DaemonCore>>) -> StartA
         };
     }
     let entries = collect_start_all_entries(shared);
+    // Pre-enqueue sibling Start entries sharing a destination before dispatching the first one,
+    // so an early-finishing backup never sees an empty queue before the loop reaches the sibling.
+    {
+        let mut seen_dests = std::collections::HashSet::new();
+        let mut guard = shared.lock_unpoisoned();
+        for entry in &entries {
+            if !entry.has_error
+                && entry.source_status.is_ok()
+                && entry.unmet_text.is_none()
+                && !seen_dests.insert(entry.backup.destination_id.clone())
+            {
+                guard.ephemeral.enqueue_backup(entry.backup.id.clone());
+            }
+        }
+    }
     let outcome = dispatch_start_all_entries(shared, entries);
     record_start_all_pending_and_skipped(
         shared,

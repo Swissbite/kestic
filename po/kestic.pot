@@ -52,6 +52,10 @@ msgid "%1: Different drive connected"
 msgstr ""
 
 #: daemon/src/service/destination/availability.rs
+msgid "Backup on “%1” finished"
+msgstr ""
+
+#: daemon/src/service/destination/availability.rs
 msgid ""
 "Drive ‘%1’ does not match the saved destination. Backups are paused until "
 "the original drive is plugged in."
@@ -61,6 +65,10 @@ msgstr ""
 msgid ""
 "The connected drive does not match the saved destination. Backups are paused "
 "until the original drive is plugged in."
+msgstr ""
+
+#: daemon/src/service/destination/availability.rs
+msgid "You can safely remove the drive now."
 msgstr ""
 
 #: daemon/src/service/maintenance.rs
@@ -91,6 +99,10 @@ msgstr[1] ""
 
 #: daemon/src/service/restore/runner.rs
 msgid "Restoring from %1"
+msgstr ""
+
+#: daemon/src/service/runtime.rs
+msgid "Could not safely remove “%1”"
 msgstr ""
 
 #: daemon/src/service/runtime.rs
@@ -6681,6 +6693,10 @@ msgid "Run conditions not met"
 msgstr ""
 
 #: i18n/src/messages.rs
+msgid "Safely Remove"
+msgstr ""
+
+#: i18n/src/messages.rs
 msgid "Saved password does not match"
 msgstr ""
 
@@ -6780,6 +6796,10 @@ msgstr ""
 msgid ""
 "The downloaded restic reports another version than its release. Nothing was "
 "installed."
+msgstr ""
+
+#: i18n/src/messages.rs
+msgid "The drive is still in use."
 msgstr ""
 
 #: i18n/src/messages.rs
@@ -7249,6 +7269,11 @@ msgid "A backup missed scheduled runs"
 msgstr ""
 
 #: packaging/kestic.notifyrc
+msgid ""
+"A backup on a removable drive finished and the drive can be safely removed"
+msgstr ""
+
+#: packaging/kestic.notifyrc
 msgid "A backup succeeded with unreadable files or open retention work"
 msgstr ""
 
@@ -7287,6 +7312,10 @@ msgstr ""
 
 #: packaging/kestic.notifyrc
 msgid "Manual backup cannot start"
+msgstr ""
+
+#: packaging/kestic.notifyrc
+msgid "Removable drive backup finished"
 msgstr ""
 
 #: packaging/kestic.notifyrc

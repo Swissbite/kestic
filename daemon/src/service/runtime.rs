@@ -798,6 +798,9 @@ fn handle_tray_action(
                 }
             });
         }
+        TrayAction::EjectDestination(dest_id) => {
+            eject_destination_from_tray(core, dest_id);
+        }
         TrayAction::OpenAbout => {
             open_gui(core, conn, config, &GuiStart::About, |c| {
                 // A GUI that does not know `ShowAboutRequested` yet still shows its window.
@@ -837,6 +840,46 @@ fn handle_tray_action(
             });
         }
     }
+}
+
+fn eject_destination_from_tray(core: &Arc<Mutex<DaemonCore>>, dest_id: String) {
+    use crate::dbus_api::KesticDbusError;
+    use crate::i18n::tr;
+    use crate::notifications::send_configured_notification;
+    use kestic_core::model::DestinationId;
+
+    let shared = Arc::clone(core);
+    thread::spawn(move || {
+        if let Err(err) = super::eject_destination(&shared, &dest_id) {
+            let (drive_name, notif_settings) = {
+                let guard = shared.lock_unpoisoned();
+                let label = DestinationId::parse(&dest_id)
+                    .ok()
+                    .and_then(|id| guard.config.destination(&id))
+                    .map_or_else(
+                        || dest_id.clone(),
+                        |d| {
+                            d.drive_label
+                                .as_deref()
+                                .filter(|s| !s.trim().is_empty())
+                                .unwrap_or(&d.name)
+                                .to_string()
+                        },
+                    );
+                (label, guard.config.notifications.clone())
+            };
+            let code = KesticDbusError::from(err).code();
+            let summary = i18n("Could not safely remove “%1”").subs(&[&drive_name]);
+            let body = tr(&code.message());
+            let _ = send_configured_notification(
+                &notif_settings,
+                KesticEvent::ManualRunBlocked,
+                &summary,
+                &body,
+                &[],
+            );
+        }
+    });
 }
 
 fn open_gui(

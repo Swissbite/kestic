@@ -694,6 +694,7 @@ fn every_service_error_code_maps_to_its_msgid() {
             ),
         ),
         (S::MountBusy, Some("The mounted folder is still in use.")),
+        (S::DriveBusy, Some("The drive is still in use.")),
         (
             S::Internal,
             Some("Internal error in the background service."),

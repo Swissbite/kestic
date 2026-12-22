@@ -800,6 +800,7 @@ impl ServiceErrorCode {
                 "Mounting as a folder is not available. FUSE (fusermount or /dev/fuse) is missing or cannot be used.",
             ),
             Self::MountBusy => i18n_noop("The mounted folder is still in use."),
+            Self::DriveBusy => i18n_noop("The drive is still in use."),
             Self::Internal => i18n_noop("Internal error in the background service."),
             Self::DaemonUnreachable => i18n_noop("Background service unavailable."),
         };
@@ -1032,6 +1033,8 @@ code_enum! {
         Retry => "retry",
         /// Label for a local folder (GUI forms, restore target and Plasma JobView).
         Folder => "folder",
+        /// Action on a removable-drive completion notification.
+        SafelyRemove => "safely_remove",
     }
 }
 
@@ -1052,6 +1055,7 @@ impl Label {
             Self::Details => Message::new(i18n_noop("Details")),
             Self::Retry => Message::new(i18n_noop("Retry")),
             Self::Folder => Message::new(i18n_noop("Folder")),
+            Self::SafelyRemove => Message::new(i18n_noop("Safely Remove")),
         }
     }
 }

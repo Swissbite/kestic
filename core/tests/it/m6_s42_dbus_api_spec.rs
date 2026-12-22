@@ -66,3 +66,39 @@ fn ac_m9_706_6_spec_documents_removable_design() {
     assert!(dbus.contains("last_connected_at_unix"));
     assert!(sched.contains("AC-M9-706-1") && sched.contains("AC-M9-706-6"));
 }
+
+/// AC-M9-707-4: spec documents safe-removal protection, `EjectDestination`, `DriveBusy`,
+/// and the targeted F3 exception for removable drives.
+#[test]
+fn ac_m9_707_4_spec_documents_safe_removal_and_f3_exception() {
+    let root = workspace_root();
+    let dbus = fs::read_to_string(root.join("docs/spec/dbus-api.md")).expect("dbus-api");
+    let ui_spec =
+        fs::read_to_string(root.join("docs/spec/verhalten/oberflaeche.md")).expect("oberflaeche");
+    let sched =
+        fs::read_to_string(root.join("docs/spec/verhalten/zeitsteuerung.md")).expect("sched");
+    let tray_ui = fs::read_to_string(root.join("docs/spec/ui/tray-und-benachrichtigungen.md"))
+        .expect("tray-ui");
+    let notifyrc = fs::read_to_string(root.join("packaging/kestic.notifyrc")).expect("notifyrc");
+
+    assert!(
+        dbus.contains("EjectDestination") && dbus.contains("net.daester.Kestic.Error.DriveBusy"),
+        "dbus-api.md documents EjectDestination and DriveBusy"
+    );
+    assert!(
+        ui_spec.contains("RemovableBackupFinished") && ui_spec.contains("AC-M9-707-2"),
+        "oberflaeche.md documents F3 exception for removable drives"
+    );
+    assert!(
+        sched.contains("AC-M9-707-1") && sched.contains("AC-M9-707-4"),
+        "zeitsteuerung.md documents AC-M9-707-1..4"
+    );
+    assert!(
+        tray_ui.contains("RemovableBackupFinished"),
+        "tray-und-benachrichtigungen.md documents RemovableBackupFinished"
+    );
+    assert!(
+        notifyrc.contains("[Event/RemovableBackupFinished]"),
+        "kestic.notifyrc defines [Event/RemovableBackupFinished]"
+    );
+}

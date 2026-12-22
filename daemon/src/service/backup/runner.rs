@@ -14,8 +14,8 @@ use crate::notifications::{
 };
 use crate::service::destination::availability::{
     DestinationClaimGuard, apply_removable_probe_results, check_source_status_bounded,
-    dispatch_uuid_mismatch_notices, drain_queued_backups_async, probe_removable_for_run,
-    unlockable_stale_lock_count,
+    dispatch_uuid_mismatch_notices, drain_queued_backups_async, maybe_emit_removable_safe_notice,
+    probe_removable_for_run, unlockable_stale_lock_count,
 };
 use crate::service::error::parse_backup_id;
 use crate::service::error::{
@@ -597,6 +597,7 @@ fn execute_backup_worker(args: BackupWorkerArgs) {
         errors: 0,
         last_error_published_at: None,
     };
+    let dir_guard = crate::removable_drives::RemovableDirGuard::open(&ctx.dest);
     let exec_res = if let Some(err) = preflight_stop_err {
         Err(BackupRunError::Destination(err))
     } else {
@@ -662,6 +663,7 @@ fn execute_backup_worker(args: BackupWorkerArgs) {
     if let Some(jv) = supervision.job_view.take() {
         let _ = jv.terminate(outcome.jv_code, &outcome.jv_msg);
     }
+    drop(dir_guard);
 
     let recheck = finalize_backup_run_state(
         &shared_worker,
@@ -684,6 +686,7 @@ fn execute_backup_worker(args: BackupWorkerArgs) {
             recheck_guard,
         );
     }
+    maybe_emit_removable_safe_notice(&shared_worker, &ctx.dest.id);
 }
 
 /// The exit code a run that failed with `err` records: none where the source or the destination
@@ -1194,6 +1197,19 @@ fn finalize_backup_run_state(
         if succeeded {
             recheck =
                 claim_post_backup_recheck(&mut guard, shared_worker, &ctx.backup.id, &ctx.dest.id);
+        }
+        if ctx.dest.is_removable_or_legacy_media() {
+            if outcome.final_status == RunStatus::Ok {
+                guard
+                    .ephemeral
+                    .pending_removable_safe_notice
+                    .insert(ctx.dest.id.clone());
+            } else {
+                guard
+                    .ephemeral
+                    .pending_removable_safe_notice
+                    .remove(&ctx.dest.id);
+            }
         }
         (guard.push_tray_state(), guard.config.notifications.clone())
     };

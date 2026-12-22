@@ -13,14 +13,16 @@ use kestic_core::removable::{
     MountedRemovableDrive, RemovableMountResolution, deepest_matching_drive,
     resolve_removable_destination_mount, strip_mount_relative_path,
 };
+use kestic_i18n::codes::EjectOutcome;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use zbus::{ObjectPath, OwnedObjectPath, OwnedVariant, Proxy, block_on};
+use zbus::{ObjectPath, OwnedObjectPath, OwnedVariant, Proxy, Variant, block_on};
 
 const UDISKS2_DEST: &str = "org.freedesktop.UDisks2";
 const UDISKS2_PATH: &str = "/org/freedesktop/UDisks2";
 const BLOCK_IFACE: &str = "org.freedesktop.UDisks2.Block";
 const FILESYSTEM_IFACE: &str = "org.freedesktop.UDisks2.Filesystem";
+const ENCRYPTED_IFACE: &str = "org.freedesktop.UDisks2.Encrypted";
 const DRIVE_IFACE: &str = "org.freedesktop.UDisks2.Drive";
 
 /// Properties by interface name of one UDisks2 object.
@@ -96,17 +98,27 @@ fn first_mount_point(object: &ObjectInterfaces) -> Option<String> {
         .find(|mp| !mp.is_empty())
 }
 
+/// The drive object path a block device belongs to; an unlocked encrypted device follows its
+/// `CryptoBackingDevice` chain (up to 8 hops) to the physical drive.
+fn drive_path_of(objects: &ManagedObjects, block: &ObjectInterfaces) -> Option<String> {
+    let mut current = block;
+    for _ in 0..8 {
+        if let Some(drive_path) = prop_path(current, BLOCK_IFACE, "Drive") {
+            return Some(drive_path);
+        }
+        let backing = prop_path(current, BLOCK_IFACE, "CryptoBackingDevice")?;
+        current = objects.get(&OwnedObjectPath::try_from(backing).ok()?)?;
+    }
+    None
+}
+
 /// The drive object a block device belongs to; an unlocked encrypted device takes the drive of
 /// the device it is backed by.
 fn drive_of<'a>(
     objects: &'a ManagedObjects,
     block: &ObjectInterfaces,
 ) -> Option<&'a ObjectInterfaces> {
-    let drive_path = prop_path(block, BLOCK_IFACE, "Drive").or_else(|| {
-        let backing = prop_path(block, BLOCK_IFACE, "CryptoBackingDevice")?;
-        let backing_obj = objects.get(&OwnedObjectPath::try_from(backing).ok()?)?;
-        prop_path(backing_obj, BLOCK_IFACE, "Drive")
-    })?;
+    let drive_path = drive_path_of(objects, block)?;
     objects.get(&OwnedObjectPath::try_from(drive_path).ok()?)
 }
 
@@ -310,4 +322,287 @@ pub(crate) fn probe_local_destination(
             }
         }
     }
+}
+
+/// Best-effort read-only open directory handle held across a run on a removable local destination
+/// so accidental unmounting is blocked while the run is active.
+pub(crate) struct RemovableDirGuard {
+    _file: Option<std::fs::File>,
+}
+
+impl RemovableDirGuard {
+    /// Opens a read-only handle on `dest`'s local path when `dest` is removable; returns an empty
+    /// guard for non-removable or remote destinations, or if opening fails.
+    pub(crate) fn open(dest: &Destination) -> Self {
+        if !dest.is_removable_or_legacy_media() {
+            return Self { _file: None };
+        }
+        let DestinationKind::Local { path } = &dest.kind else {
+            return Self { _file: None };
+        };
+        Self {
+            _file: std::fs::File::open(path).ok(),
+        }
+    }
+}
+
+/// Returns whether UDisks2 currently reports `dest` as mounted on a removable drive.
+pub(crate) fn is_destination_mounted_in_udisks2(
+    dest: &Destination,
+    cfg: &MonitorBusConfig,
+) -> bool {
+    let Some(drives) = list_removable_drives_optional(cfg) else {
+        return false;
+    };
+    if let Some(uuid) = dest.fs_uuid.as_deref().filter(|u| !u.trim().is_empty()) {
+        return drives.iter().any(|d| d.fs_uuid == uuid);
+    }
+    let DestinationKind::Local { path } = &dest.kind else {
+        return false;
+    };
+    deepest_matching_drive(path, &drives).is_some()
+}
+
+/// Failure modes for [`eject_removable_destination`].
+#[derive(Debug, Clone)]
+pub(crate) enum EjectError {
+    Busy(String),
+    Unreachable(String),
+    Failed(String),
+}
+
+fn map_udisks2_error(err: &zbus::Error) -> EjectError {
+    let text = err.to_string();
+    if text.contains("DeviceBusy") {
+        EjectError::Busy(text)
+    } else if text.contains("NotMounted") || text.contains("UnknownObject") {
+        EjectError::Unreachable(text)
+    } else {
+        EjectError::Failed(text)
+    }
+}
+
+async fn get_managed_objects(conn: &zbus::Connection) -> Result<ManagedObjects, EjectError> {
+    let proxy = Proxy::new(
+        conn,
+        UDISKS2_DEST,
+        UDISKS2_PATH,
+        "org.freedesktop.DBus.ObjectManager",
+    )
+    .await
+    .map_err(|e| EjectError::Failed(e.to_string()))?;
+    proxy
+        .call::<_, _, ManagedObjects>("GetManagedObjects", &())
+        .await
+        .map_err(|e| EjectError::Failed(e.to_string()))
+}
+
+async fn call_udisks2_empty_opts(
+    conn: &zbus::Connection,
+    path: &str,
+    iface: &str,
+    method: &str,
+) -> Result<(), EjectError> {
+    let proxy = Proxy::new(conn, UDISKS2_DEST, path, iface)
+        .await
+        .map_err(|e| map_udisks2_error(&e))?;
+    let opts: HashMap<&str, Variant<'_>> = HashMap::new();
+    proxy
+        .call::<_, _, ()>(method, &(opts,))
+        .await
+        .map_err(|e| map_udisks2_error(&e))
+}
+
+/// Outcome of [`eject_removable_destination`], recording whether `Filesystem.Unmount`
+/// succeeded even if a later `Lock` or `PowerOff`/`Eject` step failed.
+pub(crate) struct EjectAttempt {
+    pub(crate) unmounted: bool,
+    pub(crate) result: Result<EjectOutcome, EjectError>,
+}
+
+fn find_eject_target<'a>(
+    objects: &'a ManagedObjects,
+    dest: &Destination,
+) -> Result<(&'a OwnedObjectPath, &'a ObjectInterfaces), EjectError> {
+    if let Some(uuid) = dest.fs_uuid.as_deref().filter(|u| !u.trim().is_empty()) {
+        let matching: Vec<_> = objects
+            .iter()
+            .filter(|(_, obj)| {
+                !prop_bool(obj, BLOCK_IFACE, "HintIgnore")
+                    && prop_str(obj, BLOCK_IFACE, "IdUUID") == uuid
+                    && drive_of(objects, obj).is_some_and(is_removable)
+            })
+            .collect();
+        if matching.is_empty() {
+            return Err(EjectError::Unreachable(
+                "removable drive is not connected".to_string(),
+            ));
+        }
+        let mounted = matching
+            .into_iter()
+            .find(|(_, obj)| first_mount_point(obj).is_some());
+        return mounted
+            .ok_or_else(|| EjectError::Unreachable("removable drive is not mounted".to_string()));
+    }
+
+    let DestinationKind::Local { path: dest_path } = &dest.kind else {
+        return Err(EjectError::Unreachable(
+            "removable drive is not mounted".to_string(),
+        ));
+    };
+    let mut best: Option<(usize, &'a OwnedObjectPath, &'a ObjectInterfaces)> = None;
+    for (obj_path, obj) in objects {
+        if prop_bool(obj, BLOCK_IFACE, "HintIgnore") {
+            continue;
+        }
+        let Some(mp) = first_mount_point(obj) else {
+            continue;
+        };
+        if !drive_of(objects, obj).is_some_and(is_removable) {
+            continue;
+        }
+        if strip_mount_relative_path(dest_path, Path::new(&mp)).is_some() {
+            let depth = Path::new(&mp).components().count();
+            if best.is_none_or(|(best_depth, _, _)| depth > best_depth) {
+                best = Some((depth, obj_path, obj));
+            }
+        }
+    }
+    best.map(|(_, p, o)| (p, o))
+        .ok_or_else(|| EjectError::Unreachable("removable drive is not mounted".to_string()))
+}
+
+fn has_other_mounted_or_unlocked_volumes(
+    objects: &ManagedObjects,
+    drive_path: &str,
+    unmounted_block_path: &str,
+) -> bool {
+    objects.iter().any(|(path, obj)| {
+        if path.as_str() == unmounted_block_path {
+            return false;
+        }
+        if drive_path_of(objects, obj).as_deref() != Some(drive_path) {
+            return false;
+        }
+        first_mount_point(obj).is_some()
+            || prop_path(obj, ENCRYPTED_IFACE, "CleartextDevice").is_some()
+    })
+}
+
+async fn power_off_or_eject_drive(
+    conn: &zbus::Connection,
+    objects: &ManagedObjects,
+    drive_path: &str,
+) -> Result<(), EjectError> {
+    let Ok(owned_drive_path) = OwnedObjectPath::try_from(drive_path) else {
+        return Ok(());
+    };
+    let Some(drive_obj) = objects.get(&owned_drive_path) else {
+        return Ok(());
+    };
+    if prop_bool(drive_obj, DRIVE_IFACE, "CanPowerOff") {
+        call_udisks2_empty_opts(conn, drive_path, DRIVE_IFACE, "PowerOff").await?;
+    } else if prop_bool(drive_obj, DRIVE_IFACE, "Ejectable") {
+        call_udisks2_empty_opts(conn, drive_path, DRIVE_IFACE, "Eject").await?;
+    }
+    Ok(())
+}
+
+fn crypto_backing_chain(objects: &ManagedObjects, block: &ObjectInterfaces) -> Vec<String> {
+    let mut chain = Vec::new();
+    let mut current = block;
+    for _ in 0..8 {
+        let Some(backing) = prop_path(current, BLOCK_IFACE, "CryptoBackingDevice") else {
+            break;
+        };
+        chain.push(backing.clone());
+        let Some(next) = OwnedObjectPath::try_from(backing)
+            .ok()
+            .and_then(|p| objects.get(&p))
+        else {
+            break;
+        };
+        current = next;
+    }
+    chain
+}
+
+/// Safely unmounts `dest` via UDisks2 (never passing `force: true`), locks any LUKS backing
+/// container(s), and powers off or ejects the physical drive when no other partition on it remains
+/// mounted or unlocked.
+pub(crate) fn eject_removable_destination(
+    dest: &Destination,
+    cfg: &MonitorBusConfig,
+) -> EjectAttempt {
+    block_on(async move {
+        let conn = match connect_target_bus(cfg).await {
+            Ok(c) => c,
+            Err(e) => {
+                return EjectAttempt {
+                    unmounted: false,
+                    result: Err(EjectError::Unreachable(e.to_string())),
+                };
+            }
+        };
+        if !name_has_owner(&conn, UDISKS2_DEST).await {
+            return EjectAttempt {
+                unmounted: false,
+                result: Err(EjectError::Unreachable(
+                    "UDisks2 service is not available".to_string(),
+                )),
+            };
+        }
+
+        let objects = match get_managed_objects(&conn).await {
+            Ok(o) => o,
+            Err(e) => {
+                return EjectAttempt {
+                    unmounted: false,
+                    result: Err(e),
+                };
+            }
+        };
+        let (block_path_ref, block_obj) = match find_eject_target(&objects, dest) {
+            Ok(t) => t,
+            Err(e) => {
+                return EjectAttempt {
+                    unmounted: false,
+                    result: Err(e),
+                };
+            }
+        };
+        let block_path = block_path_ref.as_str().to_string();
+        let drive_path = drive_path_of(&objects, block_obj);
+        let backing_chain = crypto_backing_chain(&objects, block_obj);
+
+        if let Err(e) =
+            call_udisks2_empty_opts(&conn, &block_path, FILESYSTEM_IFACE, "Unmount").await
+        {
+            return EjectAttempt {
+                unmounted: false,
+                result: Err(e),
+            };
+        }
+
+        let post_unmount = async {
+            for backing_path in backing_chain {
+                call_udisks2_empty_opts(&conn, &backing_path, ENCRYPTED_IFACE, "Lock").await?;
+            }
+            let Some(drive_path) = drive_path else {
+                return Ok(EjectOutcome::Ejected);
+            };
+            let fresh_objects = get_managed_objects(&conn).await?;
+            if has_other_mounted_or_unlocked_volumes(&fresh_objects, &drive_path, &block_path) {
+                return Ok(EjectOutcome::UnmountedOtherVolumesMounted);
+            }
+            power_off_or_eject_drive(&conn, &fresh_objects, &drive_path).await?;
+            Ok(EjectOutcome::Ejected)
+        }
+        .await;
+
+        EjectAttempt {
+            unmounted: true,
+            result: post_unmount,
+        }
+    })
 }

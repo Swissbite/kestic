@@ -12,7 +12,9 @@ use crate::i18n::{i18n, i18np, tr, tr_text};
 use crate::job_view::{JobDestination, JobViewHandle};
 use crate::notifications::{KesticEvent, send_event_notification};
 use crate::service::backup::runner::{load_dest_secrets, secret_strs};
-use crate::service::destination::availability::unlockable_stale_lock_count;
+use crate::service::destination::availability::{
+    probe_removable_for_run, unlockable_stale_lock_count,
+};
 use crate::service::error::{
     KesticServiceErr, backup_run_error_kind, invalid, localized_backup_run_error,
     service_error_kind,
@@ -917,6 +919,13 @@ fn restore_worker(mut worker: RestoreWorker) {
         &worker.cancel,
         Some(destination),
     );
+    let mut dest_for_handle = worker.setup.ctx.destination.clone();
+    let _ = probe_removable_for_run(
+        &worker.shared,
+        &mut dest_for_handle,
+        worker.deps.clock.now_unix_secs(),
+    );
+    let dir_guard = crate::removable_drives::RemovableDirGuard::open(&dest_for_handle);
     let outcome = worker.execute(supervision.job_view.as_ref());
     supervision.stop_cancel_watcher();
 
@@ -953,6 +962,7 @@ fn restore_worker(mut worker: RestoreWorker) {
     if let Some(inh) = supervision.logind.as_mut() {
         inh.release();
     }
+    drop(dir_guard);
     finalize(&worker, &run, &secrets, detected_stale_locks);
 }
 
