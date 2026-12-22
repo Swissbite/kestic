@@ -1454,4 +1454,46 @@ fn ac_m8_709_2_lint_warns_on_duplicate_and_redundant_rules() {
         ..ExcludeRules::default()
     };
     assert!(lint_exclude_rules(&trash_re_excluded).is_empty());
+
+    // Redundant child under Trash preset warns.
+    let trash_child = ExcludeRules {
+        exclude_trash: true,
+        lines: vec!["$HOME/.local/share/Trash/files".to_string()],
+        ..ExcludeRules::default()
+    };
+    assert_eq!(
+        lint_exclude_rules(&trash_child),
+        vec![ExcludeLintWarning {
+            kind: ExcludeLintKind::DuplicateRule,
+            line_number: 1,
+            rule: "$HOME/.local/share/Trash/files".to_string(),
+            parent_rule: "$HOME/.local/share/Trash".to_string(),
+            suggested_fix: String::new(),
+        }]
+    );
+
+    // Unrelated intervening negations or exclusions must not suppress real duplicates.
+    let unrelated_neg = ExcludeRules::from_text("/alpha\n!/beta\n/alpha");
+    assert_eq!(
+        lint_exclude_rules(&unrelated_neg),
+        vec![ExcludeLintWarning {
+            kind: ExcludeLintKind::DuplicateRule,
+            line_number: 3,
+            rule: "/alpha".to_string(),
+            parent_rule: "/alpha".to_string(),
+            suggested_fix: String::new(),
+        }]
+    );
+
+    let unrelated_excl = ExcludeRules::from_text("!/alpha\n/beta\n!/alpha");
+    assert_eq!(
+        lint_exclude_rules(&unrelated_excl),
+        vec![ExcludeLintWarning {
+            kind: ExcludeLintKind::DuplicateRule,
+            line_number: 3,
+            rule: "!/alpha".to_string(),
+            parent_rule: "!/alpha".to_string(),
+            suggested_fix: String::new(),
+        }]
+    );
 }

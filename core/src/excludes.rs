@@ -557,6 +557,35 @@ fn detect_missing_env_prefix(pat: &str, negated: bool) -> Option<(&'static str, 
     Some((env_name, format!("{prefix}${trimmed}")))
 }
 
+fn strip_glob_suffix(pat: &str) -> &str {
+    let clean = strip_trailing_slash(pat.trim());
+    clean
+        .strip_suffix("/**")
+        .or_else(|| clean.strip_suffix("/*"))
+        .unwrap_or(clean)
+}
+
+fn pattern_could_overlap(a: &str, b: &str) -> bool {
+    let a_clean = strip_trailing_slash(a.trim());
+    let b_clean = strip_trailing_slash(b.trim());
+    if a_clean == b_clean || a_clean == "**" || b_clean == "**" || a_clean == "*" || b_clean == "*"
+    {
+        return true;
+    }
+    let a_base = strip_glob_suffix(a_clean);
+    let b_base = strip_glob_suffix(b_clean);
+    if a_base == b_base
+        || is_ancestor_exclusion(a_base, b_clean)
+        || is_ancestor_exclusion(b_base, a_clean)
+    {
+        return true;
+    }
+    let a_file = a_clean.rsplit('/').next().unwrap_or(a_clean);
+    let b_file = b_clean.rsplit('/').next().unwrap_or(b_clean);
+    (has_unescaped_glob_meta(a_clean) && glob_segment_matches(a_file, b_file, false))
+        || (has_unescaped_glob_meta(b_clean) && glob_segment_matches(b_file, a_file, false))
+}
+
 fn check_duplicate_or_redundant(
     pat: &str,
     line_no: usize,
@@ -569,7 +598,9 @@ fn check_duplicate_or_redundant(
         .rev()
         .find(|(p, _, _)| strip_trailing_slash(p.trim()) == clean)
     {
-        let overridden_since = active_negations.iter().any(|(_, n_idx)| n_idx > p_idx);
+        let overridden_since = active_negations
+            .iter()
+            .any(|(neg, n_idx)| n_idx > p_idx && pattern_could_overlap(neg, pat));
         if !overridden_since {
             return Some(ExcludeLintWarning {
                 kind: ExcludeLintKind::DuplicateRule,
@@ -580,15 +611,15 @@ fn check_duplicate_or_redundant(
             });
         }
     }
-    if let Some((parent, Some(_), p_idx)) = active_exclusions
-        .iter()
-        .rev()
-        .find(|(p, fix, _)| fix.is_some() && is_ancestor_exclusion(p, pat))
+    if is_whole_dir_pattern(pat)
+        && let Some((parent, _, p_idx)) = active_exclusions
+            .iter()
+            .rev()
+            .find(|(p, _, _)| is_ancestor_exclusion(p, pat))
     {
-        let covered_by_negation = active_negations.iter().any(|(neg, n_idx)| {
-            n_idx > p_idx
-                && (strip_trailing_slash(neg.trim()) == clean || is_ancestor_exclusion(neg, pat))
-        });
+        let covered_by_negation = active_negations
+            .iter()
+            .any(|(neg, n_idx)| n_idx > p_idx && pattern_could_overlap(neg, pat));
         if !covered_by_negation {
             return Some(ExcludeLintWarning {
                 kind: ExcludeLintKind::DuplicateRule,
@@ -693,8 +724,9 @@ pub fn lint_exclude_rules(rules: &ExcludeRules) -> Vec<ExcludeLintWarning> {
                     .rev()
                     .find(|(n, _)| strip_trailing_slash(n.trim()) == clean_neg)
                 {
-                    let re_excluded_since =
-                        active_exclusions.iter().any(|(_, _, p_idx)| p_idx > n_idx);
+                    let re_excluded_since = active_exclusions
+                        .iter()
+                        .any(|(p, _, p_idx)| p_idx > n_idx && pattern_could_overlap(p, &neg_pat));
                     if !re_excluded_since {
                         warnings.push(ExcludeLintWarning {
                             kind: ExcludeLintKind::DuplicateRule,
