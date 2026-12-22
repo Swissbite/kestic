@@ -894,13 +894,6 @@ fn restore_worker(mut worker: RestoreWorker) {
         &worker.shared,
         worker.deps.clock.as_ref(),
     );
-    if let Some(jv) = supervision.job_view.take() {
-        let code = u32::from(run.status() != RunStatus::Ok);
-        let _ = jv.terminate(code, run.summary_message().unwrap_or_default());
-    }
-    if let Some(inh) = supervision.logind.as_mut() {
-        inh.release();
-    }
     let detected_stale_locks = if run.status() == RunStatus::Error
         && !worker.cancel.is_cancelled()
         && !worker.setup.ctx.destination.read_only
@@ -913,6 +906,13 @@ fn restore_worker(mut worker: RestoreWorker) {
     } else {
         None
     };
+    if let Some(jv) = supervision.job_view.take() {
+        let code = u32::from(run.status() != RunStatus::Ok);
+        let _ = jv.terminate(code, run.summary_message().unwrap_or_default());
+    }
+    if let Some(inh) = supervision.logind.as_mut() {
+        inh.release();
+    }
     finalize(&worker, &run, &secrets, detected_stale_locks);
 }
 

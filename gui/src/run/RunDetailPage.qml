@@ -140,12 +140,12 @@ ActionScrollablePage {
 
     function applyNotificationFocus() {
         if (appBackend.selected_run_id !== page.runId) return;
-        detailTabBar.currentIndex = 0;
-        if (appBackend.state_loading && stateLoadingWaitTries < 120) {
+        if (appBackend.state_loading && stateLoadingWaitTries < 600) {
             stateLoadingWaitTries += 1;
             notificationFocusRetry.restart();
             return;
         }
+        detailTabBar.currentIndex = 0;
         var hasAction = page.canRunRecoveryAction();
         var button = hasAction ? rootWindow.findActionButton(runDetailErrorMessage, runFixAction) : null;
         // The error message builds its buttons only once it shows; until then, try again.

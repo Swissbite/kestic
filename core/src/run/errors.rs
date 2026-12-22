@@ -116,12 +116,13 @@ pub fn run_recovery_action(
 ) -> Option<RecoveryAction> {
     let offers_action = run.status() == RunStatus::Error
         || (run.status() == RunStatus::Warning
-            && (run.exit_code() == Some(3)
-                || !unreadable.is_empty()
-                || (matches!(run.kind(), RunKind::Maintenance)
-                    && run
-                        .error_kind()
-                        .is_some_and(|k| k != ErrorKind::IncompleteSnapshot))));
+            && if matches!(run.kind(), RunKind::Maintenance) {
+                run.error_kind()
+                    .is_some_and(|k| k != ErrorKind::IncompleteSnapshot)
+                    || matches!(run.exit_code(), Some(11 | 12))
+            } else {
+                run.exit_code() == Some(3) || !unreadable.is_empty()
+            });
     if !offers_action {
         return None;
     }
@@ -323,12 +324,13 @@ pub fn run_detail_error_info(
         };
     }
     if run.status() == RunStatus::Error
-        || run.exit_code() == Some(3)
-        || !unreadable_files.is_empty()
-        || (matches!(run.kind(), RunKind::Maintenance)
-            && run
-                .error_kind()
-                .is_some_and(|k| k != ErrorKind::IncompleteSnapshot))
+        || if matches!(run.kind(), RunKind::Maintenance) {
+            run.error_kind()
+                .is_some_and(|k| k != ErrorKind::IncompleteSnapshot)
+                || matches!(run.exit_code(), Some(11 | 12))
+        } else {
+            run.exit_code() == Some(3) || !unreadable_files.is_empty()
+        }
     {
         let error_action = run_recovery_action(run, transport, unreadable_files);
         let error_kind = Some(if run.status() == RunStatus::Error {
