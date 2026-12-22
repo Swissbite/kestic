@@ -700,6 +700,7 @@ mod tests {
             files_done: 0,
             speed_bps: 0,
             seconds_remaining: 0,
+            errors: 0,
         }
     }
 

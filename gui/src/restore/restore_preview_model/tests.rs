@@ -485,6 +485,7 @@ fn progress(phase: RunProgressPhase, percent_done: f64, total_bytes: u64) -> Act
         files_done: 0,
         speed_bps: 0,
         seconds_remaining: 0,
+        errors: 0,
     }
 }
 
@@ -568,5 +569,35 @@ fn ac_m7_496_2_running_banner_includes_target_folder() {
     assert!(
         folder_part.starts_with("/tmp/start/") && folder_part.ends_with("/end-folder"),
         "(a) keeps both ends: {folder_part}"
+    );
+}
+
+/// AC-M9-155-3 (a): `running_line` includes live error counts in both scanning and percentage
+/// states with singular/plural and keeps `errors == 0` unchanged.
+#[test]
+fn ac_m9_155_3_restore_banner_shows_live_error_count() {
+    let mut scan = progress(RunProgressPhase::Scanning, 0.0, 0);
+    assert_eq!(running_line(&scan, "").0, "Home: restoring");
+    scan.errors = 1;
+    assert_eq!(running_line(&scan, "").0, "Home: restoring · 1 error");
+    scan.errors = 3;
+    assert_eq!(running_line(&scan, "").0, "Home: restoring · 3 errors");
+
+    let mut pct = progress(RunProgressPhase::ScanFinished, 46.0, 1000);
+    pct.speed_bps = 4_000_000;
+    let speed = format_bytes(4_000_000);
+    assert_eq!(
+        running_line(&pct, "/tmp/out").0,
+        format!("Home: restoring · 46% · {speed}/s · Folder: /tmp/out")
+    );
+    pct.errors = 1;
+    assert_eq!(
+        running_line(&pct, "/tmp/out").0,
+        format!("Home: restoring · 46% · 1 error · {speed}/s · Folder: /tmp/out")
+    );
+    pct.errors = 3;
+    assert_eq!(
+        running_line(&pct, "/tmp/out").0,
+        format!("Home: restoring · 46% · 3 errors · {speed}/s · Folder: /tmp/out")
     );
 }

@@ -31,6 +31,7 @@ pub(in crate::service) struct JobViewProgress<'a> {
     pub(in crate::service) total_bytes: u64,
     pub(in crate::service) speed_bps: u64,
     pub(in crate::service) elapsed_secs: u64,
+    pub(in crate::service) errors: u64,
 }
 
 /// Reports a run's progress to Plasma's job view; without a total, `processed_bytes` stays 0 so
@@ -50,6 +51,7 @@ pub(in crate::service) fn update_job_view(jv: &JobViewHandle, p: &JobViewProgres
             kind: p.kind,
             phase: p.phase,
             percent_done: p.percent_done,
+            errors: p.errors,
         })),
         elapsed_ms: p.elapsed_secs * 1000,
     });

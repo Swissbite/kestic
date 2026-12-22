@@ -330,12 +330,20 @@ ActionScrollablePage {
             Layout.fillWidth: true
             type: Kirigami.MessageType.Warning
             visible: page.lintWarnings.length > 0
-            plainText: page.lintWarnings.length > 0
-                ? i18n("Exclude rule warning on line %1: ‘%2’ has no effect with ‘%3’.",
-                       page.lintWarnings[0].line_number,
-                       page.lintWarnings[0].rule,
-                       page.lintWarnings[0].parent_rule)
-                : ""
+            plainText: {
+                if (page.lintWarnings.length === 0) return "";
+                var w = page.lintWarnings[0];
+                if (w.kind === "missing_env_prefix") {
+                    return Texts.labelArgs("exclude_lint_missing_env_prefix",
+                                           [w.line_number, w.rule, w.parent_rule, w.suggested_fix]);
+                }
+                if (w.kind === "duplicate_rule") {
+                    return Texts.labelArgs("exclude_lint_duplicate_rule",
+                                           [w.line_number, w.rule, w.parent_rule]);
+                }
+                return Texts.labelArgs("exclude_lint_ineffective_negation",
+                                       [w.line_number, w.rule, w.parent_rule, w.suggested_fix]);
+            }
             actions: [
                 Kirigami.Action {
                     objectName: "reviewExcludeRulesAction"

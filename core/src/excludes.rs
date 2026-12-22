@@ -20,14 +20,12 @@ enum ExcludeRule {
 impl ExcludeRule {
     /// Parses a non-empty, non-comment line into an [`ExcludeRule`].
     fn parse_line(line: &str) -> Option<Self> {
-        let trimmed = line.trim();
-        if trimmed.is_empty() || trimmed.starts_with('#') {
-            return None;
-        }
-        if let Some(rest) = trimmed.strip_prefix('!') {
-            Some(Self::Negated(rest.to_string()))
-        } else {
-            Some(Self::Pattern(trimmed.to_string()))
+        match classify_exclude_line(line) {
+            ExcludeLineKind::BlankOrComment => None,
+            ExcludeLineKind::Negated(pat) => Some(Self::Negated(pat)),
+            ExcludeLineKind::PlainPath(pat) | ExcludeLineKind::GlobPattern(pat) => {
+                Some(Self::Pattern(pat))
+            }
         }
     }
 }
@@ -422,16 +420,73 @@ impl ExcludeRules {
     }
 }
 
-/// Advisory warning emitted when a `!negation` rule is shadowed by a whole-directory exclusion.
+/// Classification of a single line in `ExcludeRules::lines`, shared with folder import/cleanup.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ExcludeLineKind {
+    /// Empty, whitespace-only, or `#` comment line.
+    BlankOrComment,
+    /// Negated rule (`!pattern`).
+    Negated(String),
+    /// Literal folder/file path without unescaped glob metacharacters (`*`, `?`, `[`).
+    PlainPath(String),
+    /// Pattern containing unescaped glob metacharacters (`*`, `?`, `[`).
+    GlobPattern(String),
+}
+
+fn has_unescaped_glob_meta(s: &str) -> bool {
+    let mut escaped = false;
+    for ch in s.chars() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        match ch {
+            '\\' => escaped = true,
+            '*' | '?' | '[' => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
+/// Classifies a raw exclude line into blank/comment, negated, plain path, or glob pattern.
+pub fn classify_exclude_line(line: &str) -> ExcludeLineKind {
+    let trimmed = line.trim();
+    if trimmed.is_empty() || trimmed.starts_with('#') {
+        return ExcludeLineKind::BlankOrComment;
+    }
+    if let Some(rest) = trimmed.strip_prefix('!') {
+        return ExcludeLineKind::Negated(rest.to_string());
+    }
+    if has_unescaped_glob_meta(trimmed) {
+        ExcludeLineKind::GlobPattern(trimmed.to_string())
+    } else {
+        ExcludeLineKind::PlainPath(trimmed.to_string())
+    }
+}
+
+/// Kind of advisory warning emitted by [`lint_exclude_rules`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExcludeLintKind {
+    #[default]
+    IneffectiveNegation,
+    MissingEnvPrefix,
+    DuplicateRule,
+}
+
+/// Advisory warning emitted when an exclude rule is ineffective, missing `$`, or redundant.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExcludeLintWarning {
+    #[serde(default)]
+    pub kind: ExcludeLintKind,
     /// 1-based line number inside `ExcludeRules::lines`.
     pub line_number: usize,
-    /// The shadowed negation rule (e.g. `"!dir/inner"`).
+    /// The rule on that line that triggered the warning (e.g. `"!dir/inner"`).
     pub rule: String,
-    /// The parent rule that excludes the whole directory (e.g. `"dir"`).
+    /// The parent rule, conflicting rule, or environment variable name.
     pub parent_rule: String,
-    /// Suggested replacement for the parent rule (e.g. `"dir/*"`).
+    /// Suggested replacement (empty when the fix is removing the line).
     pub suggested_fix: String,
 }
 
@@ -485,19 +540,241 @@ fn is_ancestor_exclusion(parent_pat: &str, negated_pat: &str) -> bool {
     false
 }
 
-/// Checks `rules` for ineffective `!` negation rules shadowed by whole-directory exclusions.
-/// Non-blocking: produces warnings only, never prevents saving.
+const KNOWN_ENV_PREFIXES: [&str; 1] = ["HOME"];
+
+fn detect_missing_env_prefix(pat: &str, negated: bool) -> Option<(&'static str, String)> {
+    let trimmed = pat.trim();
+    if trimmed.starts_with('/')
+        || trimmed.starts_with('$')
+        || trimmed.starts_with('\\')
+        || !trimmed.contains('/')
+    {
+        return None;
+    }
+    let first = trimmed.split('/').next().unwrap_or("");
+    let env_name = KNOWN_ENV_PREFIXES.iter().copied().find(|&k| k == first)?;
+    let prefix = if negated { "!" } else { "" };
+    Some((env_name, format!("{prefix}${trimmed}")))
+}
+
+fn next_glob_token(p: &[char]) -> (&[char], &[char]) {
+    if p[0] == '\\' && p.len() > 1 {
+        (&p[..2], &p[2..])
+    } else if p[0] == '['
+        && let Some(end) = p[1..].iter().position(|&c| c == ']')
+    {
+        (&p[..end + 2], &p[end + 2..])
+    } else {
+        (&p[..1], &p[1..])
+    }
+}
+
+fn token_literal(tok: &[char], ignore_case: bool) -> Option<char> {
+    let ch = match tok {
+        ['\\', c] => *c,
+        [c] if !matches!(c, '*' | '?' | '[') => *c,
+        _ => return None,
+    };
+    Some(if ignore_case {
+        ch.to_ascii_lowercase()
+    } else {
+        ch
+    })
+}
+
+fn globs_intersect_dp(
+    p1: &[char],
+    p2: &[char],
+    failed: &mut std::collections::HashSet<(usize, usize)>,
+) -> bool {
+    let mut p1 = p1;
+    let mut p2 = p2;
+    while p1.len() >= 2 && p1[0] == '*' && p1[1] == '*' {
+        p1 = &p1[1..];
+    }
+    while p2.len() >= 2 && p2[0] == '*' && p2[1] == '*' {
+        p2 = &p2[1..];
+    }
+    if !failed.insert((p1.len(), p2.len())) {
+        return false;
+    }
+    match (p1.first(), p2.first()) {
+        (None, None) => true,
+        (Some(&'*'), _) => {
+            globs_intersect_dp(&p1[1..], p2, failed)
+                || (!p2.is_empty() && {
+                    let (_, rest2) = next_glob_token(p2);
+                    globs_intersect_dp(p1, rest2, failed)
+                })
+        }
+        (_, Some(&'*')) => {
+            globs_intersect_dp(p1, &p2[1..], failed)
+                || (!p1.is_empty() && {
+                    let (_, rest1) = next_glob_token(p1);
+                    globs_intersect_dp(rest1, p2, failed)
+                })
+        }
+        (None, _) | (_, None) => false,
+        (Some(_), Some(_)) => {
+            let (t1, r1) = next_glob_token(p1);
+            let (t2, r2) = next_glob_token(p2);
+            let matches = match (token_literal(t1, false), token_literal(t2, false)) {
+                (Some(c1), Some(c2)) => c1 == c2,
+                (Some(c), None) => t2 == ['?'] || glob_segment_rec(t2, &[c]),
+                (None, Some(c)) => t1 == ['?'] || glob_segment_rec(t1, &[c]),
+                (None, None) => true,
+            };
+            matches && globs_intersect_dp(r1, r2, failed)
+        }
+    }
+}
+
+fn segment_could_overlap(s1: &str, s2: &str, ignore_case: bool) -> bool {
+    let c1: Vec<char> = if ignore_case {
+        s1.to_lowercase().chars().collect()
+    } else {
+        s1.chars().collect()
+    };
+    let c2: Vec<char> = if ignore_case {
+        s2.to_lowercase().chars().collect()
+    } else {
+        s2.chars().collect()
+    };
+    let mut failed = std::collections::HashSet::new();
+    globs_intersect_dp(&c1, &c2, &mut failed)
+}
+
+fn is_anchored_pattern(pat: &str) -> bool {
+    let t = pat.trim();
+    t.starts_with('/') || t == "$HOME" || t.starts_with("$HOME/")
+}
+
+fn components_overlap(a: &[&str], b: &[&str], ignore_case: bool) -> bool {
+    a.len() == b.len()
+        && a.iter()
+            .zip(b.iter())
+            .all(|(x, y)| segment_could_overlap(x, y, ignore_case))
+}
+
+fn unanchored_overlaps_components(u: &[&str], p: &[&str], ignore_case: bool) -> bool {
+    if u.is_empty() || p.is_empty() {
+        return false;
+    }
+    if u.contains(&"**") || p.contains(&"**") {
+        return true;
+    }
+    if u.len() <= p.len() {
+        p.windows(u.len())
+            .any(|w| components_overlap(u, w, ignore_case))
+    } else {
+        u.windows(p.len())
+            .any(|w| components_overlap(w, p, ignore_case))
+    }
+}
+
+fn pattern_could_overlap(a: &str, b: &str, ignore_case: bool) -> bool {
+    let a_clean = strip_trailing_slash(a.trim());
+    let b_clean = strip_trailing_slash(b.trim());
+    if a_clean == "**" || b_clean == "**" {
+        return true;
+    }
+    let a_comps = pattern_components(a_clean);
+    let b_comps = pattern_components(b_clean);
+    if a_comps.is_empty() || b_comps.is_empty() {
+        return false;
+    }
+    let a_anch = is_anchored_pattern(a_clean);
+    let b_anch = is_anchored_pattern(b_clean);
+
+    if a_anch && b_anch {
+        let a_pre: Vec<&str> = a_comps.iter().copied().take_while(|&c| c != "**").collect();
+        let b_pre: Vec<&str> = b_comps.iter().copied().take_while(|&c| c != "**").collect();
+        let common = a_pre.len().min(b_pre.len());
+        if !components_overlap(&a_pre[..common], &b_pre[..common], ignore_case) {
+            return false;
+        }
+        if a_comps.contains(&"**") || b_comps.contains(&"**") {
+            return true;
+        }
+        return true;
+    }
+
+    if a_anch {
+        return unanchored_overlaps_components(&b_comps, &a_comps, ignore_case);
+    }
+    if b_anch {
+        return unanchored_overlaps_components(&a_comps, &b_comps, ignore_case);
+    }
+    unanchored_overlaps_components(&a_comps, &b_comps, ignore_case)
+}
+
+fn check_duplicate_or_redundant(
+    pat: &str,
+    line_no: usize,
+    active_exclusions: &[(String, Option<String>, usize)],
+    active_negations: &[(String, usize)],
+    ignore_case: bool,
+) -> Option<ExcludeLintWarning> {
+    let clean = strip_trailing_slash(pat.trim());
+    if let Some((parent, _, p_idx)) = active_exclusions
+        .iter()
+        .rev()
+        .find(|(p, _, _)| strip_trailing_slash(p.trim()) == clean)
+    {
+        let overridden_since = active_negations
+            .iter()
+            .any(|(neg, n_idx)| n_idx > p_idx && pattern_could_overlap(neg, pat, ignore_case));
+        if !overridden_since {
+            return Some(ExcludeLintWarning {
+                kind: ExcludeLintKind::DuplicateRule,
+                line_number: line_no,
+                rule: pat.to_string(),
+                parent_rule: parent.clone(),
+                suggested_fix: String::new(),
+            });
+        }
+    }
+    if is_whole_dir_pattern(pat)
+        && let Some((parent, _, p_idx)) = active_exclusions
+            .iter()
+            .rev()
+            .find(|(p, _, _)| is_ancestor_exclusion(p, pat))
+    {
+        let covered_by_negation = active_negations
+            .iter()
+            .any(|(neg, n_idx)| n_idx > p_idx && pattern_could_overlap(neg, pat, ignore_case));
+        if !covered_by_negation {
+            return Some(ExcludeLintWarning {
+                kind: ExcludeLintKind::DuplicateRule,
+                line_number: line_no,
+                rule: pat.to_string(),
+                parent_rule: parent.clone(),
+                suggested_fix: String::new(),
+            });
+        }
+    }
+    None
+}
+
+/// Checks `rules` for ineffective `!` negation rules, missing `$` on `HOME/...` prefixes,
+/// and duplicate/redundant rules. Non-blocking: produces warnings only, never prevents saving.
 pub fn lint_exclude_rules(rules: &ExcludeRules) -> Vec<ExcludeLintWarning> {
-    let mut active_exclusions: Vec<(String, Option<String>)> = Vec::new();
+    let mut active_exclusions: Vec<(String, Option<String>, usize)> = Vec::new();
     for folder in &rules.folders {
         let trimmed = folder.trim();
         if !trimmed.is_empty() {
             let line = folder_rule_line(strip_trailing_slash(trimmed));
             let fix = format!("{line}/*");
-            active_exclusions.push((line, Some(fix)));
+            active_exclusions.push((line, Some(fix), 0));
+        }
+    }
+    if rules.exclude_trash {
+        for pat in TRASH_EXCLUDE_PATTERNS {
+            active_exclusions.push((pat.to_string(), None, 0));
         }
     }
 
+    let mut active_negations: Vec<(String, usize)> = Vec::new();
     let mut warnings = Vec::new();
     for (idx, raw_line) in rules.lines.iter().enumerate() {
         let line_no = idx + 1;
@@ -506,33 +783,86 @@ pub fn lint_exclude_rules(rules: &ExcludeRules) -> Vec<ExcludeLintWarning> {
         };
         match parsed {
             ExcludeRule::Pattern(pat) => {
+                if let Some((env_name, suggested_fix)) = detect_missing_env_prefix(&pat, false) {
+                    warnings.push(ExcludeLintWarning {
+                        kind: ExcludeLintKind::MissingEnvPrefix,
+                        line_number: line_no,
+                        rule: pat,
+                        parent_rule: env_name.to_string(),
+                        suggested_fix,
+                    });
+                    continue;
+                }
+                if let Some(dup_warn) = check_duplicate_or_redundant(
+                    &pat,
+                    line_no,
+                    &active_exclusions,
+                    &active_negations,
+                    rules.ignore_case,
+                ) {
+                    warnings.push(dup_warn);
+                    continue;
+                }
                 let clean = strip_trailing_slash(pat.trim());
                 let fix = if is_whole_dir_pattern(&pat) {
                     Some(format!("{clean}/*"))
                 } else {
                     None
                 };
-                active_exclusions.push((pat, fix));
+                active_exclusions.push((pat, fix, line_no));
             }
             ExcludeRule::Negated(neg_pat) => {
+                if let Some((env_name, suggested_fix)) = detect_missing_env_prefix(&neg_pat, true) {
+                    warnings.push(ExcludeLintWarning {
+                        kind: ExcludeLintKind::MissingEnvPrefix,
+                        line_number: line_no,
+                        rule: format!("!{neg_pat}"),
+                        parent_rule: env_name.to_string(),
+                        suggested_fix,
+                    });
+                    continue;
+                }
                 // Only consider exclusions active *before* or unconditionally via folders.
-                if let Some((parent, Some(suggested_fix))) = active_exclusions
+                if let Some((parent, Some(suggested_fix), _)) = active_exclusions
                     .iter()
                     .rev()
-                    .find(|(p, _)| is_ancestor_exclusion(p, &neg_pat))
+                    .find(|(p, _, _)| is_ancestor_exclusion(p, &neg_pat))
                 {
                     let already_wildcarded = active_exclusions
                         .iter()
-                        .any(|(p, _)| strip_trailing_slash(p) == suggested_fix);
+                        .any(|(p, _, _)| strip_trailing_slash(p) == suggested_fix);
                     if !already_wildcarded {
                         warnings.push(ExcludeLintWarning {
+                            kind: ExcludeLintKind::IneffectiveNegation,
                             line_number: line_no,
                             rule: format!("!{neg_pat}"),
                             parent_rule: parent.clone(),
                             suggested_fix: suggested_fix.clone(),
                         });
+                        continue;
                     }
                 }
+                let clean_neg = strip_trailing_slash(neg_pat.trim());
+                if let Some((_, n_idx)) = active_negations
+                    .iter()
+                    .rev()
+                    .find(|(n, _)| strip_trailing_slash(n.trim()) == clean_neg)
+                {
+                    let re_excluded_since = active_exclusions.iter().any(|(p, _, p_idx)| {
+                        p_idx > n_idx && pattern_could_overlap(p, &neg_pat, rules.ignore_case)
+                    });
+                    if !re_excluded_since {
+                        warnings.push(ExcludeLintWarning {
+                            kind: ExcludeLintKind::DuplicateRule,
+                            line_number: line_no,
+                            rule: format!("!{neg_pat}"),
+                            parent_rule: format!("!{clean_neg}"),
+                            suggested_fix: String::new(),
+                        });
+                        continue;
+                    }
+                }
+                active_negations.push((neg_pat, line_no));
             }
         }
     }

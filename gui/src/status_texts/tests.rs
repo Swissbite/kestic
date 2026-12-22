@@ -722,3 +722,71 @@ fn issue_472_destination_status_color_kind() {
         "rejected password destination uses negative color kind"
     );
 }
+
+/// AC-M9-155-3 (c): active backup status lines stay unchanged when `errors == 0` and append
+/// «1 error» / «3 errors» for both `Scanning` and `ScanFinished` once `errors > 0`.
+#[test]
+fn ac_m9_155_3_backup_status_shows_live_error_count() {
+    let clock = kestic_core::clock::FakeClock::new(datetime!(2026-12-07 17:40:00 UTC));
+    let backup = sample_backup();
+    let active_run = Run::new_backup(&clock, &backup).expect("run");
+    let mut summary = overdue_summary(&backup, None, None);
+    summary.is_overdue = false;
+    summary.active_run = Some(active_run.clone());
+
+    let make_progress = |phase, percent_done, errors| ActiveRunProgressDto {
+        run_id: active_run.id().as_str().to_string(),
+        kind: kestic_i18n::codes::RunKindCode::Backup,
+        backup_id: Some(backup.id.as_str().to_string()),
+        backup_name: backup.name.clone(),
+        phase,
+        percent_done,
+        bytes_done: 0,
+        total_bytes: 0,
+        files_done: 0,
+        speed_bps: 0,
+        seconds_remaining: 0,
+        errors,
+    };
+
+    assert_eq!(
+        format_backup_status(
+            &summary,
+            Some(&make_progress(RunProgressPhase::Scanning, 0.0, 0)),
+            NOW,
+            7,
+        )
+        .0,
+        "Backing up · looking through files"
+    );
+    assert_eq!(
+        format_backup_status(
+            &summary,
+            Some(&make_progress(RunProgressPhase::Scanning, 0.0, 1)),
+            NOW,
+            7,
+        )
+        .0,
+        "Backing up · looking through files · 1 error"
+    );
+    assert_eq!(
+        format_backup_status(
+            &summary,
+            Some(&make_progress(RunProgressPhase::ScanFinished, 42.0, 0)),
+            NOW,
+            7,
+        )
+        .0,
+        "Backing up · 42%"
+    );
+    assert_eq!(
+        format_backup_status(
+            &summary,
+            Some(&make_progress(RunProgressPhase::ScanFinished, 42.0, 3)),
+            NOW,
+            7,
+        )
+        .0,
+        "Backing up · 42% · 3 errors"
+    );
+}

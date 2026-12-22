@@ -14,7 +14,7 @@ use crate::i18n::{i18n, tr};
 use crate::qt_bridge::ffi::format_count;
 use crate::time_texts::{cached_daemon_now, cached_today_iso_date};
 use cxx_qt_lib::QString;
-use kestic_core::exclude_form::{ExcludeForm, apply_lint_fix};
+use kestic_core::exclude_form::{ExcludeForm, apply_lint_fix_warning};
 use kestic_core::excludes::{find_other_repositories_in_source, own_repository_exclude_rule};
 use kestic_core::keys::password::{PasswordProblem, check_password};
 use kestic_core::maintenance::PrunePreviewSummary;
@@ -274,17 +274,11 @@ impl qobject::KesticApp {
         QString::from(&json_or(&matches, "[]"))
     }
 
-    pub(super) fn exclude_lint_fix(
-        &self,
-        lines_text: &QString,
-        parent_rule: &QString,
-        suggested_fix: &QString,
-    ) -> QString {
-        QString::from(&apply_lint_fix(
-            &lines_text.to_string(),
-            &parent_rule.to_string(),
-            &suggested_fix.to_string(),
-        ))
+    pub(super) fn exclude_lint_fix(&self, lines_text: &QString, warning_json: &QString) -> QString {
+        let Some(warning) = parsed::<kestic_core::model::ExcludeLintWarning>(warning_json) else {
+            return lines_text.clone();
+        };
+        QString::from(&apply_lint_fix_warning(&lines_text.to_string(), &warning))
     }
 
     pub(super) fn maintenance_form_json(&self, maintenance_json: &QString) -> QString {

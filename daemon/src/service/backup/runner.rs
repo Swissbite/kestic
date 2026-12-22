@@ -23,13 +23,13 @@ use crate::service::error::{
 };
 use crate::service::meta::{MetaDispatchGuard, claim_post_backup_recheck, run_post_backup_recheck};
 use crate::service::restore::runner::start_pending_restores;
-use crate::service::run::progress::publish_run_progress;
+use crate::service::run::progress::{publish_run_progress, should_publish_error};
 use crate::service::run::supervision::{
     JobViewProgress, RunSupervision, SupervisionConfig, update_job_view, write_run_log_best_effort,
 };
 use crate::service::state::summary::{ActivatedRun, NewActiveRun};
 use crate::service::state::{DaemonCore, Interruption, ResticDeps, STOPPING, probe_before_run};
-use kestic_core::backup::progress::BackupProgressTracker;
+use kestic_core::backup::progress::{BackupProgress, BackupProgressTracker};
 use kestic_core::backup::{
     BackupExecutionContext, BackupRunError, RetentionRun, execute_backup_after_host_key_check,
     execute_retention, is_forget_lock_failure,
@@ -448,14 +448,16 @@ struct BackupProgressReporter<'a> {
     conn_opt: Option<&'a Connection>,
     /// Phase and highest percentage shown so far (no jumping percentage).
     tracker: BackupProgressTracker,
+    last_progress: BackupProgress,
+    errors: u64,
+    last_error_published_at: Option<time::OffsetDateTime>,
 }
 
 impl BackupProgressReporter<'_> {
-    fn report(&mut self, st: &ResticStatusMessage) {
-        let elapsed_secs = u64::try_from(self.clock.now_unix_secs() - self.start_unix)
+    fn publish(&self, p: BackupProgress, now: time::OffsetDateTime) {
+        let elapsed_secs = u64::try_from(now.unix_timestamp() - self.start_unix)
             .unwrap_or(0)
             .max(1);
-        let p = self.tracker.update(st);
 
         if let Some(jv) = self.job_view {
             update_job_view(
@@ -469,6 +471,7 @@ impl BackupProgressReporter<'_> {
                     total_bytes: p.total_bytes,
                     speed_bps: p.speed_bps,
                     elapsed_secs,
+                    errors: self.errors,
                 },
             );
         }
@@ -481,7 +484,25 @@ impl BackupProgressReporter<'_> {
             progress.files_done = p.files_done;
             progress.speed_bps = p.speed_bps;
             progress.seconds_remaining = p.seconds_remaining.unwrap_or(0);
+            progress.errors = self.errors;
         });
+    }
+
+    fn report(&mut self, st: &ResticStatusMessage) {
+        let now = self.clock.now_utc();
+        let p = self.tracker.update(st);
+        self.last_progress = p;
+        self.last_error_published_at = Some(now);
+        self.publish(p, now);
+    }
+
+    fn report_error(&mut self) {
+        let now = self.clock.now_utc();
+        self.errors = self.errors.saturating_add(1);
+        if should_publish_error(self.errors, self.last_error_published_at, now) {
+            self.last_error_published_at = Some(now);
+            self.publish(self.last_progress, now);
+        }
     }
 }
 
@@ -542,13 +563,18 @@ fn execute_backup_worker(args: BackupWorkerArgs) {
         run_id: &run_id,
         conn_opt: conn_opt.as_ref(),
         tracker: BackupProgressTracker::new(),
+        last_progress: BackupProgress::default(),
+        errors: 0,
+        last_error_published_at: None,
     };
     let exec_res = if let Some(err) = preflight_stop_err {
         Err(BackupRunError::Destination(err))
     } else {
         execute_backup_after_host_key_check(&ctx.backup, &ctx.dest, &runtime, &exec_ctx, |ev| {
-            if let ResticStreamEvent::Status(st) = ev {
-                reporter.report(st);
+            match ev {
+                ResticStreamEvent::Status(st) => reporter.report(st),
+                ResticStreamEvent::Error(_) => reporter.report_error(),
+                _ => {}
             }
         })
     };

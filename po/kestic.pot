@@ -480,10 +480,6 @@ msgid "Edit source folder"
 msgstr ""
 
 #: gui/src/backup/BackupDetailPage.qml
-msgid "Exclude rule warning on line %1: ‘%2’ has no effect with ‘%3’."
-msgstr ""
-
-#: gui/src/backup/BackupDetailPage.qml
 msgid "Exclude rules"
 msgstr ""
 
@@ -621,12 +617,6 @@ msgid "Ignore upper/lower case (--iexclude)"
 msgstr ""
 
 #: gui/src/backup/BackupExcludesEditPage.qml
-msgid ""
-"Line %1: ‘%2’ has no effect because ‘%3’ excludes the folder itself. Use "
-"‘%4’ instead."
-msgstr ""
-
-#: gui/src/backup/BackupExcludesEditPage.qml
 msgid "Marker file name for excluding folders"
 msgstr ""
 
@@ -644,6 +634,10 @@ msgstr ""
 
 #: gui/src/backup/BackupExcludesEditPage.qml
 msgid "Remove excluded folder %1"
+msgstr ""
+
+#: gui/src/backup/BackupExcludesEditPage.qml
+msgid "Remove line"
 msgstr ""
 
 #: gui/src/backup/BackupExcludesEditPage.qml
@@ -5152,6 +5146,22 @@ msgid "Kestic needs the helper program restic in version 0.18 or newer."
 msgstr ""
 
 #: gui/src/ui_texts.rs
+msgid ""
+"Line %1: ‘%2’ has no effect because ‘%3’ excludes the folder itself. Use "
+"‘%4’ instead."
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid ""
+"Line %1: ‘%2’ has no effect because ‘%3’ is missing a ‘$’ prefix. Use ‘%4’ "
+"instead."
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Line %1: ‘%2’ is redundant because it is already covered by ‘%3’."
+msgstr ""
+
+#: gui/src/ui_texts.rs
 msgid "Loading snapshots…"
 msgstr ""
 
@@ -5908,6 +5918,12 @@ msgid "%1 does not exist; choose a folder"
 msgstr ""
 
 #: i18n/src/messages.rs
+msgid "%1 error"
+msgid_plural "%1 errors"
+msgstr[0] ""
+msgstr[1] ""
+
+#: i18n/src/messages.rs
 msgid "%1 hour ago"
 msgid_plural "%1 hours ago"
 msgstr[0] ""
@@ -5958,6 +5974,30 @@ msgstr ""
 #: i18n/src/messages.rs
 msgid "%1: restoring · %2"
 msgstr ""
+
+#: i18n/src/messages.rs
+msgid "%2: backing up · %3 · %1 error"
+msgid_plural "%2: backing up · %3 · %1 errors"
+msgstr[0] ""
+msgstr[1] ""
+
+#: i18n/src/messages.rs
+msgid "%2: backing up · looking through files · %1 error"
+msgid_plural "%2: backing up · looking through files · %1 errors"
+msgstr[0] ""
+msgstr[1] ""
+
+#: i18n/src/messages.rs
+msgid "%2: restoring · %1 error"
+msgid_plural "%2: restoring · %1 errors"
+msgstr[0] ""
+msgstr[1] ""
+
+#: i18n/src/messages.rs
+msgid "%2: restoring · %3 · %1 error"
+msgid_plural "%2: restoring · %3 · %1 errors"
+msgstr[0] ""
+msgstr[1] ""
 
 #: i18n/src/messages.rs
 msgid "1 Hour"
@@ -6154,6 +6194,18 @@ msgstr ""
 #: i18n/src/messages.rs
 msgid "Currently running: %1 (%2)"
 msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Currently running: %2 (%3) · %1 error"
+msgid_plural "Currently running: %2 (%3) · %1 errors"
+msgstr[0] ""
+msgstr[1] ""
+
+#: i18n/src/messages.rs
+msgid "Currently running: %2 · %1 error"
+msgid_plural "Currently running: %2 · %1 errors"
+msgstr[0] ""
+msgstr[1] ""
 
 #: i18n/src/messages.rs
 msgid "Custom restic path is invalid (%1): %2"

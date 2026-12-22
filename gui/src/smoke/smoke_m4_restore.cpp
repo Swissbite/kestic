@@ -1283,6 +1283,57 @@ int scenario_restore_mount_warning(const Ctx& c) {
     return 0;
 }
 
+// AC-M9-155-3 (a, e): running restore banner shows live error count («3 errors» / «3 Fehler»)
+// alongside percent without overlapping the progress bar, wide & narrow, EN & DE.
+int scenario_restore_banner_errors(const Ctx& c) {
+    QQuickWindow* w = c.window;
+    if (int rc = open_restore_snapshots(c, 1)) {
+        return rc;
+    }
+    if (int rc = open_browser_at(c, 0)) {
+        return rc;
+    }
+    QAbstractItemModel* snaps = model_named(w, "restoreSnapshotsModel");
+    const QString top = role_value(snaps, 0, "startDir").toString();
+    CHECK(15520, wait_for_dir(w, top), "the snapshot opens in its folder");
+    if (int rc = open_restore_dialog_for(c, QStringLiteral("a.txt"))) {
+        return rc;
+    }
+    Restore r = restore_dialog(w);
+    CHECK(15521, wait_for_preview(r.model), "the check of the new folder is done");
+    trigger(lookup<QObject>(w, "restoreNowAction"));
+    CHECK(15522, wait_until([&] { return r.model->property("run_state").toString() == QLatin1String("running"); }, 10000),
+        "the restore runs (restic held)");
+    const QString expected_err = loc(c.lang, "3 errors", "3 Fehler");
+    const QString expected_pct = m3::loc_variant(c.lang, "25%", "25\u00a0%", "25%");
+    CHECK(15523, wait_until([&] {
+        const QString txt = r.model->property("run_text").toString();
+        return txt.contains(expected_pct) && txt.contains(expected_err);
+    }, 20000), qPrintable(QStringLiteral("AC-M9-155-3 (a) banner missing live errors: ")
+        + r.model->property("run_text").toString()));
+    QQuickItem* banner_item = lookup(w, "restoreRunBanner");
+    QQuickItem* progress_bar = lookup(w, "restoreRunProgress");
+    CHECK(15524, banner_item && banner_item->isVisible() && progress_bar && progress_bar->isVisible(),
+        "AC-M9-155-3 (a) banner and progress bar visible");
+    CHECK(15525, wait_until([&] {
+        finish_incubation(w);
+        const QRectF banner_rect = banner_item->mapRectToScene(
+            QRectF(0, 0, banner_item->width(), banner_item->height()));
+        const QRectF bar_rect = progress_bar->mapRectToScene(
+            QRectF(0, 0, progress_bar->width(), progress_bar->height()));
+        auto* content = banner_item->property("contentItem").value<QQuickItem*>();
+        if (!content || bar_rect.isEmpty() || !banner_rect.contains(bar_rect)) {
+            return false;
+        }
+        const QRectF content_rect = content->mapRectToScene(
+            QRectF(0, 0, content->width(), content->height()));
+        return !content_rect.isEmpty() && content_rect.bottom() <= bar_rect.top();
+    }, 3000), "AC-M9-155-3 (e) progress bar stays inside banner below content without overlap");
+    repaint_fully(w);
+    CHECK(15526, save_screenshot(w, c.out_path), "screenshot failed");
+    return 0;
+}
+
 const Scenario kScenarios[] = {
     {"m4-restore-dialog", scenario_restore_dialog},
     {"m4-restore-chips", scenario_restore_chips},
@@ -1295,6 +1346,7 @@ const Scenario kScenarios[] = {
     {"m4-restore-all-from-folder-hit", scenario_restore_all_from_folder_hit},
     {"m4-restore-dialog-tab", scenario_restore_dialog_tab},
     {"m4-restore-banner", scenario_restore_banner},
+    {"m4-restore-banner-errors", scenario_restore_banner_errors},
     {"m4-restore-network-folder", scenario_restore_network_folder},
     {"m4-restore-mount-warning", scenario_restore_mount_warning},
 };

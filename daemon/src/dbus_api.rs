@@ -256,6 +256,9 @@ pub struct ActiveRunProgressDto {
     pub speed_bps: u64,
     /// 0 = unknown.
     pub seconds_remaining: u64,
+    /// Count of restic JSON `error` lines received on stderr so far during the run.
+    #[serde(default)]
+    pub errors: u64,
 }
 
 /// Overall system + tray status summary.
@@ -1075,6 +1078,7 @@ impl ActiveRunProgressDto {
             kind: self.kind,
             phase: self.phase,
             percent_done: self.percent_done,
+            errors: self.errors,
         }
     }
 }
