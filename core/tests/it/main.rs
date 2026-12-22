@@ -87,6 +87,7 @@ mod m6_s49_show_command_kinds;
 mod m6_s51_repo_version;
 mod m6_s60_secret_variables;
 mod m6_s61_spec_sync;
+mod m6_s65_pdeathsig;
 mod m6_s67_code_areas;
 mod m7_s386_change_password;
 mod m7_s470_core_architecture;

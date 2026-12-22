@@ -176,7 +176,7 @@ Applies to initial installation and every update of app-managed restic (FR-33, F
 
 Decision: [ADR 0001](adr/0001-tech-stack-rust-cxx-qt-kirigami.md).
 
-- **Workspace:** `core` (pure Rust, testable without Qt via `cargo test`) / `daemon` (incl. tray, notifications, CLI `kestic secret get`) / `gui` (CXX-Qt + Kirigami QML) / `i18n` (shared texts and codes) / `test-support` (dev-dependency for tests only, never in the package). Thin GUI layer, logic in `core`.
+- **Workspace:** `core` (pure Rust, testable without Qt via `cargo test`) / `pdeathsig` (`kestic-pdeathsig`, `publish = false`, isolated `pre_exec` helper for `PR_SET_PDEATHSIG(SIGTERM)`) / `daemon` (incl. tray, notifications, CLI `kestic secret get`) / `gui` (CXX-Qt + Kirigami QML) / `i18n` (shared texts and codes) / `test-support` (dev-dependency for tests only, never in the package). Thin GUI layer, logic in `core`.
 - **Crates (per [ADR 0001](adr/0001-tech-stack-rust-cxx-qt-kirigami.md)):** `notify-rust`, `ksni`, `zbus` (incl. direct `org.freedesktop.secrets` client), `cargo-deb`, `cxx-qt`, `cxx-kde-frameworks` (Git commit in `Cargo.toml`).
 - **Reason for choice:** The maintainer reviews Rust more easily than C++; the compiler catches a lot in agentically written code.
 - **Dependency updates:** Renovate (`.github/renovate.json`) opens Monday PRs for crates (minor/patch bundled; the CXX-Qt crates and the `cxx-kde-frameworks` commit as one group because `cxx-kde-frameworks` requires a specific CXX-Qt version), toolchain with `rust-version`, tools in `scripts/bootstrap.sh` (except minimum restic version), the base image of the CI image, GitHub Actions, and the showcase site; overview in issue "Dependency Dashboard". There are no pinned version locks except typescript `<7`: `just verify` decides whether a combination fits. Patch, digest, lockfile, and minor updates from 1.x upwards are merged automatically by Renovate after green required checks; majors, `0.x` minors, and restic, rest-server, and rclone are reviewed by a human ([decisions.md](decisions.md), row "Renovate: Automerge").
@@ -196,6 +196,7 @@ Decision: [ADR 0001](adr/0001-tech-stack-rust-cxx-qt-kirigami.md).
 | `.deb` package | `cargo-deb` | 3.8.0 |
 | Qt bridge | `cxx-qt` | 0.10.0 |
 | Syscalls without `unsafe` (`access(W_OK)`, user's uid on restore) | `rustix` (features `fs`, `process`) | 1.1 |
+| `PR_SET_PDEATHSIG(SIGTERM)` on child `pre_exec` (isolated `unsafe` crate `pdeathsig`) | `rustix` (feature `process`) | 1.1 |
 | Catch `SIGTERM` in daemon (logout, `kill`) without custom `unsafe` handler | `signal-hook` | 0.4 |
 
 **Packaging pitfalls (`.deb`):** Built against the build system's Qt/KF version → `dpkg-shlibdeps` derives minimum versions from used symbols; the Qt minimum version (6.10) is therefore listed manually in `Depends`; an unsatisfiable `Recommends: package (>= x)` is skipped by apt without error (verified with `apt-get -s install`); App ID in reverse-DNS format of an own domain or `io.github.<owner>.<App>`, `org.kde.*` is reserved for official KDE projects.

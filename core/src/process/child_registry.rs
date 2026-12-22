@@ -13,7 +13,8 @@ use std::fs;
 use std::io;
 use std::process::{Child, Command};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, mpsc};
+use std::thread;
 
 /// The error of a start refused after [`ChildRegistry::close`].
 const STOPPING_MESSAGE: &str = "Kestic is stopping; no new process starts";
@@ -57,6 +58,32 @@ impl Drop for Registration<'_> {
     }
 }
 
+struct SpawnRequest {
+    cmd: Command,
+    reply: mpsc::SyncSender<(Command, io::Result<Child>)>,
+}
+
+/// Process-lifetime spawner thread so `PR_SET_PDEATHSIG` binds to a thread that never exits
+/// before the process itself, even when callers spawn from short-lived worker threads.
+fn spawner() -> io::Result<&'static mpsc::Sender<SpawnRequest>> {
+    static SPAWNER: OnceLock<Result<mpsc::Sender<SpawnRequest>, String>> = OnceLock::new();
+    let res = SPAWNER.get_or_init(|| {
+        let (tx, rx) = mpsc::channel::<SpawnRequest>();
+        thread::Builder::new()
+            .name("kestic-spawner".into())
+            .spawn(move || {
+                while let Ok(mut req) = rx.recv() {
+                    kestic_pdeathsig::arm_sigterm(&mut req.cmd);
+                    let result = req.cmd.spawn();
+                    let _ = req.reply.send((req.cmd, result));
+                }
+            })
+            .map(|_| tx)
+            .map_err(|err| err.to_string())
+    });
+    res.as_ref().map_err(|msg| io::Error::other(msg.as_str()))
+}
+
 impl ChildRegistry {
     fn new() -> Self {
         Self::default()
@@ -68,9 +95,9 @@ impl ChildRegistry {
         GLOBAL.get_or_init(Self::new)
     }
 
-    /// Starts `cmd` and registers the child, or refuses once the registry is closed. The start
-    /// happens under the registry's lock, so no child can start after [`Self::close`] has
-    /// signalled the others.
+    /// Starts `cmd` on the process-lifetime spawner thread and registers the child, or refuses
+    /// once the registry is closed. The start happens under the registry's lock, so no child can
+    /// start after [`Self::close`] has signalled the others.
     pub(super) fn spawn(&self, cmd: &mut Command) -> io::Result<(Child, Registration<'_>)> {
         let mut inner = self.inner.lock_unpoisoned();
         if inner.closed
@@ -81,7 +108,23 @@ impl ChildRegistry {
         {
             return Err(io::Error::other(STOPPING_MESSAGE));
         }
-        let child = cmd.spawn()?;
+        let tx = spawner()?;
+        let (reply_tx, reply_rx) = mpsc::sync_channel(1);
+        let owned = std::mem::replace(cmd, Command::new(""));
+        if tx
+            .send(SpawnRequest {
+                cmd: owned,
+                reply: reply_tx,
+            })
+            .is_err()
+        {
+            return Err(io::Error::other("spawner thread stopped"));
+        }
+        let (returned_cmd, result) = reply_rx
+            .recv()
+            .map_err(|_| io::Error::other("spawner thread dropped reply"))?;
+        *cmd = returned_cmd;
+        let child = result?;
         let pid = child.id();
         inner.live.insert(pid, LiveChild::default());
         Ok((

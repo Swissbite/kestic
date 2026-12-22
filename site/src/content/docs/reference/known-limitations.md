@@ -24,7 +24,3 @@ HTTPS `rest-server` destinations use your operating system's certificate trust s
 ## Printing the recovery kit
 
 Kestic displays your recovery kit on screen and exports it directly to a file (**Save as File…**) or to a removable USB drive with read-back verification (**Save to Removable Media…**). Direct printing from inside Kestic is planned for a future release — in the meantime, open the saved file and print it from your editor or file manager.
-
-## Background service crash
-
-During a normal stop, system sleep, or Plasma logout (`SIGTERM`), Kestic cleanly terminates active `restic` runs so repository locks are released. After an unexpected crash of the background service itself, an already-running `restic` child process finishes on its own rather than being killed externally.

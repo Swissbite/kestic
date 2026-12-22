@@ -120,6 +120,7 @@ mod m6_s62_host_key;
 mod m6_s63_gui_smoke;
 mod m6_s63_snapshot_missing;
 mod m6_s64_gui_smoke;
+mod m6_s65_pdeathsig;
 mod m7_700_gui_smoke;
 mod m7_701_gui_smoke;
 mod m7_s195_sftp_perf;

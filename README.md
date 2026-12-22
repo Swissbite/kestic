@@ -107,7 +107,6 @@ For attacker assumptions, trust boundaries (including the boundary of processes 
 ## Known limitations
 
 - **Append-only / immutable destinations:** Destinations that only allow appending (append-only, immutable) are not supported in `v0.9.2`, because retention and maintenance run `restic forget` and `prune`.
-- **Background service crash:** After an unexpected crash of the Kestic service (not a normal stop, sleep, or Plasma logout), a running `restic` process finishes on its own; Kestic does not stop it ([#140](https://github.com/Swissbite/kestic/issues/140)).
 
 ## Acknowledgements
 

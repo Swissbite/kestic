@@ -24,7 +24,3 @@ HTTPS-`rest-server`-Ziele nutzen den Zertifikatsspeicher Ihres Betriebssystems. 
 ## Wiederherstellungs-Kit drucken
 
 Kestic zeigt Ihr Wiederherstellungs-Kit am Bildschirm an und speichert es direkt als Datei (**Als Datei speichern…**) oder auf einem entfernbaren USB-Laufwerk mit Leseprüfung (**Auf Wechselmedium speichern…**). Direktes Drucken aus Kestic heraus ist für eine spätere Ausgabe geplant – öffnen Sie in der Zwischenzeit die gespeicherte Datei und drucken Sie sie aus Ihrem Texteditor oder Dateimanager heraus.
-
-## Absturz des Hintergrunddienstes
-
-Bei einem regulären Beenden, Ruhezustand oder Plasma-Abmelden (`SIGTERM`) beendet Kestic laufende `restic`-Prozesse sauber, damit Sperren im Repository freigegeben werden. Stürzt der Hintergrunddienst selbst unerwartet ab, läuft ein bereits gestarteter `restic`-Kindprozess bis zu seinem Abschluss weiter, statt von außen abgebrochen zu werden.

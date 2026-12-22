@@ -18,6 +18,7 @@ use crate::model::{
     evaluate_exclude_path,
 };
 use crate::mount::{SourceMount, SourceMountState, mounts_below_source, normalize_lexical_path};
+use crate::process::bounded_command;
 use crate::restic::command_kinds::for_display;
 use crate::restic::{
     CancelHandle, ResticCommandSpec, ResticRuntime, ResticStreamEvent,
@@ -30,6 +31,7 @@ use std::io::{Read, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 
 /// Size estimate for one excluded folder reported alongside backup dry-run preview.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -252,7 +254,7 @@ where
         .env("RESTIC_CACHE_DIR", &cache_dir);
     remove_inherited_restic_access(&mut init_cmd);
     init_cmd.env_remove("RESTIC_PASSWORD_COMMAND");
-    let init_out = init_cmd.output()?;
+    let init_out = bounded_command::output_within(init_cmd, Duration::from_secs(30))?;
     if !init_out.status.success() {
         return Err(std::io::Error::other(format!(
             "ephemeral restic init failed: {}",
