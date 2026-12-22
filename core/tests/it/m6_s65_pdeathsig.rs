@@ -20,6 +20,7 @@ use kestic_test_support::workspace::workspace_root;
 use rustix::process::{Pid, Signal, kill_process};
 use semver::Version;
 use std::fs;
+use std::os::unix::fs::DirBuilderExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -200,7 +201,9 @@ fn ac_m6_65_1_dry_run_init_stops_on_parent_sigkill() {
         let rt_dir = root.join("rt");
         let state_dir = root.join("state");
         fs::create_dir_all(&src).expect("mkdir src");
-        std::os::unix::fs::DirBuilderExt::mode(fs::DirBuilder::new().recursive(true), 0o700)
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
             .create(&rt_dir)
             .expect("mkdir rt 0700");
         fs::create_dir_all(&state_dir).expect("mkdir state");
