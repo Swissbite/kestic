@@ -159,7 +159,7 @@ Kirigami.Dialog {
         DialogAction {
             id: confirmImportAction
             objectName: "importExcludeFoldersConfirmAction"
-            icon.name: "dialog-ok-apply"
+            icon.name: "dialog-ok-apply-symbolic"
             enabled: !dialog.loading && dialog.selectedCount > 0
             text: dialog.selectedCount > 0
                 ? i18np("Import %1 Folder", "Import %1 Folders", dialog.selectedCount)
@@ -217,70 +217,84 @@ Kirigami.Dialog {
             Layout.minimumWidth: 0
         }
 
-        Controls.ScrollView {
-            id: importScroll
+        KeyboardList {
+            id: importList
             visible: !dialog.loading && dialog.importableItems.length > 0
-            objectName: "importExcludeFoldersScrollView"
-            Controls.ScrollBar.horizontal.policy: Controls.ScrollBar.AlwaysOff
+            objectName: "importExcludeFoldersList"
             Layout.fillWidth: true
             Layout.preferredWidth: 0
-            Layout.preferredHeight: Math.min(Kirigami.Units.gridUnit * 11, Math.max(Kirigami.Units.gridUnit * 4, importableCol.implicitHeight + Kirigami.Units.smallSpacing))
+            Layout.preferredHeight: Math.min(Kirigami.Units.gridUnit * 11, Math.max(Kirigami.Units.gridUnit * 4, contentHeight + Kirigami.Units.smallSpacing))
             clip: true
+            model: dialog.importableItems
+            currentIndex: 0
+            Controls.ScrollBar.vertical: Controls.ScrollBar {}
 
-            ColumnLayout {
-                id: importableCol
-                width: importScroll.availableWidth
-                spacing: Kirigami.Units.smallSpacing
+            function toggleRow(idx) {
+                if (idx < 0 || idx >= dialog.importableItems.length) return;
+                var item = dialog.importableItems[idx];
+                dialog.toggleLine(item.line_number, !(dialog.selectedLines[item.line_number] === true));
+            }
 
-                Repeater {
-                    model: dialog.importableItems
+            Keys.onSpacePressed: function(event) {
+                toggleRow(currentIndex);
+                event.accepted = true;
+            }
 
-                    delegate: RowLayout {
-                        id: folderRow
-                        required property int index
-                        required property var modelData
+            delegate: Controls.ItemDelegate {
+                id: folderRow
+                required property int index
+                required property var modelData
+                width: ListView.view.width
+                focusPolicy: Qt.ClickFocus
+                highlighted: ListView.isCurrentItem
+                Accessible.name: i18n("Import %1", modelData.normalized_path)
+                onClicked: {
+                    ListView.view.currentIndex = index;
+                    importList.toggleRow(index);
+                }
+
+                contentItem: RowLayout {
+                    width: parent.width
+                    spacing: Kirigami.Units.smallSpacing
+
+                    Controls.CheckBox {
+                        objectName: "importFolderCheck_" + folderRow.index
+                        focusPolicy: Qt.ClickFocus
+                        checked: dialog.selectedLines[modelData.line_number] === true
+                        Accessible.name: i18n("Import %1", modelData.normalized_path)
+                        onToggled: {
+                            dialog.toggleLine(modelData.line_number, checked);
+                            checked = Qt.binding(function() {
+                                return dialog.selectedLines[modelData.line_number] === true;
+                            });
+                        }
+                    }
+
+                    ColumnLayout {
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
-                        spacing: Kirigami.Units.smallSpacing
+                        spacing: 0
 
-                        Controls.CheckBox {
-                            objectName: "importFolderCheck_" + folderRow.index
-                            checked: dialog.selectedLines[modelData.line_number] === true
-                            Accessible.name: i18n("Import %1", modelData.normalized_path)
-                            onToggled: {
-                                dialog.toggleLine(modelData.line_number, checked);
-                                checked = Qt.binding(function() {
-                                    return dialog.selectedLines[modelData.line_number] === true;
-                                });
-                            }
-                        }
-
-                        ColumnLayout {
+                        Controls.Label {
+                            text: modelData.normalized_path
+                            textFormat: Text.PlainText
+                            font: Kirigami.Theme.fixedWidthFont
+                            elide: Text.ElideMiddle
+                            property bool smokeAllowElide: true
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
-                            spacing: 0
+                        }
 
-                            Controls.Label {
-                                text: modelData.normalized_path
-                                textFormat: Text.PlainText
-                                font: Kirigami.Theme.fixedWidthFont
-                                elide: Text.ElideMiddle
-                                property bool smokeAllowElide: true
-                                Layout.fillWidth: true
-                                Layout.minimumWidth: 0
-                            }
-
-                            Controls.Label {
-                                objectName: "importFolderNote_" + folderRow.index
-                                visible: dialog.folderNoteText(modelData) !== ""
-                                text: dialog.folderNoteText(modelData)
-                                textFormat: Text.PlainText
-                                font: Kirigami.Theme.smallFont
-                                opacity: 0.8
-                                wrapMode: Text.WordWrap
-                                Layout.fillWidth: true
-                                Layout.minimumWidth: 0
-                            }
+                        Controls.Label {
+                            objectName: "importFolderNote_" + folderRow.index
+                            visible: dialog.folderNoteText(modelData) !== ""
+                            text: dialog.folderNoteText(modelData)
+                            textFormat: Text.PlainText
+                            font: Kirigami.Theme.smallFont
+                            opacity: 0.8
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                         }
                     }
                 }

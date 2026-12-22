@@ -22,11 +22,6 @@ EditorPage {
     property var folders: []
     property string autoExcludeFolder: ""
     property string excludesText: ""
-    onExcludesTextChanged: {
-        if (excludesTextArea && excludesTextArea.text !== excludesText) {
-            excludesTextArea.text = excludesText;
-        }
-    }
     property bool excludeCaches: false
     property bool excludeTrash: false
     property bool oneFileSystem: false
@@ -922,6 +917,9 @@ EditorPage {
         onImportApplied: function(newFolders, newLinesText) {
             page.folders = newFolders;
             page.excludesText = newLinesText;
+            if (excludesTextArea.text !== newLinesText) {
+                excludesTextArea.text = newLinesText;
+            }
             page.refreshLint();
         }
     }

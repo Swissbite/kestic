@@ -1336,6 +1336,7 @@ void scene_exclude_import(const Scene& s) {
     send_key(window, Qt::Key_Space);
     wait_until([&] { return is_open(dlg) && !dlg->property("loading").toBool(); }, 3000);
     settle_for_layout(window);
+    QQuickItem* import_list = child_item(window, "importExcludeFoldersList");
     QQuickItem* chk0 = find_visual_child(window->contentItem(), QStringLiteral("importFolderCheck_0"));
     if (!QAccessible::isActive()) {
         QAccessible::setActive(true);
@@ -1343,13 +1344,17 @@ void scene_exclude_import(const Scene& s) {
     auto* chk0_acc = chk0 ? QAccessible::queryAccessibleInterface(chk0) : nullptr;
     SMOKE_CHECK("M2", 55017, chk0 && chk0_acc && !chk0_acc->text(QAccessible::Name).isEmpty(),
         "AC-M8-550-3(c): QAccessible name missing on importFolderCheck_0");
-    tab_to(window, [&] { return window->activeFocusItem() == chk0; });
-    SMOKE_CHECK("M2", 55018, window->activeFocusItem() == chk0,
-        "AC-M8-550-3(c): Tab must reach importFolderCheck_0");
+    tab_to(window, [&] {
+        QQuickItem* fi = window->activeFocusItem();
+        return fi == import_list || (import_list && import_list->isAncestorOf(fi));
+    });
+    SMOKE_CHECK("M2", 55018,
+        import_list && (window->activeFocusItem() == import_list || import_list->isAncestorOf(window->activeFocusItem())),
+        "AC-M8-550-3(c): Tab must reach importExcludeFoldersList");
     send_key(window, Qt::Key_Space);
     wait_until([&] { return dlg->property("selectedCount").toInt() == 2; }, 1000);
     SMOKE_CHECK("M2", 55019, dlg->property("selectedCount").toInt() == 2,
-        "AC-M8-550-3(c): Space on importFolderCheck_0 must toggle selectedCount to 2");
+        "AC-M8-550-3(c): Space on importExcludeFoldersList must toggle selectedCount to 2");
     send_key(window, Qt::Key_Space);
     wait_until([&] { return dlg->property("selectedCount").toInt() == 3; }, 1000);
     SMOKE_CHECK("M2", 55020, dlg->property("selectedCount").toInt() == 3,

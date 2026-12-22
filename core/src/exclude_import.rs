@@ -3,7 +3,7 @@
 
 //! Importing anchored plain folder paths from Expert Rules into `ExcludeRules::folders`.
 
-use super::{
+use crate::excludes::{
     ExcludeLineKind, classify_exclude_line, expand_folder_rule_path, merge_exclude_folders,
     normalize_and_expand_rule, normalize_folder_rule,
 };
