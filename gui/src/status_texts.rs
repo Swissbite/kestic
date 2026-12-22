@@ -108,8 +108,22 @@ pub(crate) fn listing_error_text(
     }
 }
 
+/// Whether a disconnected removable destination's `has_problem` flag is caused by a connection
+/// / UUID-mismatch problem rather than an unrelated maintenance/lock/password state.
+fn is_removable_connection_problem(dest: &DestinationSummaryDto) -> bool {
+    if !dest.has_problem {
+        return false;
+    }
+    let maint_failed = dest
+        .last_maintenance_run
+        .as_ref()
+        .is_some_and(|r| r.status() == RunStatus::Error);
+    !dest.password_rejected && !dest.has_stale_lock && !maint_failed
+}
+
 /// Calm unplugged status for a backup targeting a disconnected removable drive (without
-/// `has_problem`), returning the N-day reminder only once `unplugged_reminder_days` is reached.
+/// a connection/UUID-mismatch problem), returning the N-day reminder only once
+/// `unplugged_reminder_days` is reached.
 fn calm_unplugged_backup_status(
     summary: &BackupSummaryDto,
     dest: &DestinationSummaryDto,
@@ -117,7 +131,7 @@ fn calm_unplugged_backup_status(
 ) -> Option<(String, String, String)> {
     if !dest.destination.is_removable_or_legacy_media()
         || dest.availability.reachable
-        || dest.has_problem
+        || is_removable_connection_problem(dest)
     {
         return None;
     }
@@ -296,9 +310,19 @@ pub(crate) fn format_backup_status_with_destination(
     if let Some(code) = summary.pending_primary_code {
         if code == PendingReasonCode::DestinationUnreachable
             && let Some(dest) = destination
-            && let Some(calm) = calm_unplugged_backup_status(summary, dest, now)
         {
-            return calm;
+            if let Some(calm) = calm_unplugged_backup_status(summary, dest, now) {
+                return calm;
+            }
+            if dest.destination.is_removable_or_legacy_media()
+                && is_removable_connection_problem(dest)
+            {
+                return (
+                    localized_availability_reason(&summary.availability),
+                    "state-error".to_string(),
+                    "negative".to_string(),
+                );
+            }
         }
         return (
             pending_reason_line(code, summary.pending_retry_at_unix, now),
@@ -315,7 +339,9 @@ pub(crate) fn format_backup_status_with_destination(
             if let Some(calm) = calm_unplugged_backup_status(summary, dest, now) {
                 return calm;
             }
-            if dest.destination.is_removable_or_legacy_media() && dest.has_problem {
+            if dest.destination.is_removable_or_legacy_media()
+                && is_removable_connection_problem(dest)
+            {
                 return (
                     localized_availability_reason(&summary.availability),
                     "state-error".to_string(),
@@ -411,7 +437,9 @@ pub(crate) fn format_destination_status(
         );
     }
     if !summary.availability.reachable {
-        if summary.destination.is_removable_or_legacy_media() && !summary.has_problem {
+        if summary.destination.is_removable_or_legacy_media()
+            && !is_removable_connection_problem(summary)
+        {
             let unplugged = GuiText::DriveNotPluggedIn.text();
             let text = if summary.destination.read_only {
                 i18n("Read-only · %1").subs(&[&unplugged])

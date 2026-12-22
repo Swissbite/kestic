@@ -238,6 +238,14 @@ ActionScrollablePage {
         visible: currentData !== null
 
         LiteralMessage {
+            objectName: "backupDetailLastActionErrorBanner"
+            Layout.fillWidth: true
+            type: Kirigami.MessageType.Error
+            visible: appBackend.last_action_error !== ""
+            plainText: appBackend.last_action_error
+        }
+
+        LiteralMessage {
             objectName: "backupDetailPausedBanner"
             Layout.fillWidth: true
             type: Kirigami.MessageType.Information

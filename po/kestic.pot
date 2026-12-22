@@ -1272,8 +1272,10 @@ msgid "Unplugged drive:"
 msgstr ""
 
 #: gui/src/backup/BackupScheduleEditPage.qml
-msgid "Use custom reminder threshold"
-msgstr ""
+msgid "Use custom reminder threshold (default: %1 day)"
+msgid_plural "Use custom reminder threshold (default: %1 days)"
+msgstr[0] ""
+msgstr[1] ""
 
 #: gui/src/backup/BackupScheduleEditPage.qml
 msgid "Use global default (%1 missed run)"

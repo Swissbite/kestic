@@ -670,7 +670,7 @@ EditorPage {
                 objectName: "unpluggedReminderCheck"
                 visible: page.destinationIsRemovable && page.scheduleKind !== "manual_only"
                 Kirigami.FormData.label: i18n("Unplugged drive:")
-                text: i18n("Use custom reminder threshold")
+                text: i18np("Use custom reminder threshold (default: %1 day)", "Use custom reminder threshold (default: %1 days)", 14)
                 Accessible.name: text
                 checked: page.useUnpluggedReminder
                 onToggled: if (!page.hydrating) page.useUnpluggedReminder = checked

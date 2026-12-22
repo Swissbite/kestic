@@ -1337,8 +1337,10 @@ msgid "Unplugged drive:"
 msgstr "Nicht angeschlossenes Laufwerk:"
 
 #: gui/src/backup/BackupScheduleEditPage.qml
-msgid "Use custom reminder threshold"
-msgstr "Eigene Erinnerungsfrist festlegen"
+msgid "Use custom reminder threshold (default: %1 day)"
+msgid_plural "Use custom reminder threshold (default: %1 days)"
+msgstr[0] "Eigene Erinnerungsfrist festlegen (Standard: %1 Tag)"
+msgstr[1] "Eigene Erinnerungsfrist festlegen (Standard: %1 Tage)"
 
 #: gui/src/backup/BackupScheduleEditPage.qml
 msgid "Use global default (%1 missed run)"

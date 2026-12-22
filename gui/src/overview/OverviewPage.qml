@@ -411,6 +411,14 @@ Kirigami.ScrollablePage {
             spacing: Kirigami.Units.largeSpacing
 
             LiteralMessage {
+                objectName: "overviewLastActionErrorBanner"
+                Layout.fillWidth: true
+                type: Kirigami.MessageType.Error
+                visible: appBackend.last_action_error !== ""
+                plainText: appBackend.last_action_error
+            }
+
+            LiteralMessage {
                 id: startAllSkippedBanner
                 objectName: "startAllSkippedBanner"
                 Layout.fillWidth: true

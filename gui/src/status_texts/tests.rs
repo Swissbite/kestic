@@ -873,4 +873,37 @@ fn issue_708_calm_unplugged_status_and_n_day_reminder() {
         format_backup_status_with_destination(&summary, None, Some(&dest_summary), NOW, 7);
     assert_eq!(prob_color, "negative");
     assert_ne!(prob_icon, "state-information");
+
+    // Daily backup with UUID mismatch (`has_problem = true`) and `DestinationUnreachable`
+    // pending code must also surface `state-error` / `negative`.
+    let mut daily_summary = summary.clone();
+    daily_summary.backup.schedule = Schedule::Daily {
+        time: kestic_core::model::TimeOfDay::new(12, 0).expect("time"),
+    };
+    daily_summary.pending_primary_code =
+        Some(kestic_i18n::codes::PendingReasonCode::DestinationUnreachable);
+    let (_daily_text, daily_icon, daily_color) =
+        format_backup_status_with_destination(&daily_summary, None, Some(&dest_summary), NOW, 7);
+    assert_eq!(daily_icon, "state-error");
+    assert_eq!(daily_color, "negative");
+
+    // Unrelated `has_problem = true` (e.g. failed maintenance) while unplugged keeps calm
+    // unplugged status on both destination and backup.
+    let clock = kestic_core::clock::FakeClock::new(NOW);
+    let mut maint_run = Run::new_maintenance(&clock, backup.destination_id).expect("maint run");
+    maint_run
+        .finish_error(&clock, Some(1), Some(ErrorKind::Unknown))
+        .expect("finish_error");
+    dest_summary.last_maintenance_run = Some(maint_run);
+    let (calm_dest_text, calm_dest_icon, calm_dest_color) =
+        format_destination_status(&dest_summary, NOW);
+    assert_eq!(calm_dest_text, "Drive not plugged in");
+    assert_eq!(calm_dest_icon, "drive-removable-media");
+    assert_eq!(calm_dest_color, "text");
+
+    let (calm_bak_text, calm_bak_icon, calm_bak_color) =
+        format_backup_status_with_destination(&summary, None, Some(&dest_summary), NOW, 7);
+    assert_eq!(calm_bak_text, "Drive not plugged in for 10 days");
+    assert_eq!(calm_bak_icon, "drive-removable-media");
+    assert_eq!(calm_bak_color, "text");
 }

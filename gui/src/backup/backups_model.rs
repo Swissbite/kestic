@@ -137,7 +137,13 @@ fn backup_availability_reason(
     destination: Option<&DestinationSummaryDto>,
 ) -> (String, bool) {
     let calm_unplugged = destination.is_some_and(|d| {
-        d.destination.is_removable_or_legacy_media() && !d.availability.reachable && !d.has_problem
+        let maint_failed = d
+            .last_maintenance_run
+            .as_ref()
+            .is_some_and(|r| r.status() == RunStatus::Error);
+        let conn_problem =
+            d.has_problem && !d.password_rejected && !d.has_stale_lock && !maint_failed;
+        d.destination.is_removable_or_legacy_media() && !d.availability.reachable && !conn_problem
     });
     let reason = if calm_unplugged
         && b.availability.blocked_reason == Some(BlockedReason::DestinationUnreachable)
@@ -154,9 +160,11 @@ fn pending_reasons_for_row(
     calm_unplugged: bool,
     now: OffsetDateTime,
 ) -> String {
+    let drop_unreachable =
+        calm_unplugged && b.pending_primary_code == Some(PendingReasonCode::DestinationUnreachable);
     b.pending_reason_codes
         .iter()
-        .filter(|code| !(calm_unplugged && **code == PendingReasonCode::DestinationUnreachable))
+        .filter(|code| !(drop_unreachable && **code == PendingReasonCode::DestinationUnreachable))
         .map(|code| pending_reason_line(*code, b.pending_retry_at_unix, now))
         .collect::<Vec<_>>()
         .join("\n")
@@ -742,6 +750,58 @@ mod tests {
         assert_eq!(
             stale_no_prior.last_run_summary, "No runs yet",
             "(c) stale running last_run_summary must fall back to No runs yet"
+        );
+    }
+
+    #[test]
+    fn issue_708_pending_reasons_keeps_unreachable_when_source_unavailable_is_primary() {
+        let now = datetime!(2026-12-01 12:00:00 UTC);
+        let dest = Destination::new(
+            "USB",
+            DestinationKind::Local {
+                path: "/run/media/u/USB/repo".into(),
+            },
+        )
+        .expect("dest");
+        let backup =
+            Backup::new("Photos", Source::folder("/home/u/photos"), dest.id).expect("backup");
+        let mut dto: BackupSummaryDto = serde_json::from_value(serde_json::json!({
+            "backup": backup,
+            "revision": "1",
+            "destination_name": "USB",
+            "last_run": null,
+            "active_run": null,
+            "availability": {
+                "backup_id": backup.id.as_str(),
+                "source_available": false,
+                "destination_available": false,
+                "available": false,
+                "blocked_reason": "source_unavailable",
+                "source_status": null
+            },
+            "has_error": false,
+            "is_overdue": false,
+            "unreadable_files": [],
+            "pending_forget": false,
+            "nested_warnings": [],
+            "exclude_lint_warnings": [],
+            "is_paused": false,
+            "missed_slots_count": 0,
+            "last_snapshot_missing": false,
+            "has_unmet_run_condition": false,
+            "unmet_run_conditions": [],
+            "meta_pending": false
+        }))
+        .expect("dto");
+        dto.pending_primary_code = Some(PendingReasonCode::SourceUnavailable);
+        dto.pending_reason_codes = vec![
+            PendingReasonCode::SourceUnavailable,
+            PendingReasonCode::DestinationUnreachable,
+        ];
+        let text = pending_reasons_for_row(&dto, true, now);
+        assert!(
+            text.contains("destination unreachable") || text.contains("Ziel nicht erreichbar"),
+            "secondary DestinationUnreachable must remain when SourceUnavailable is primary: {text}"
         );
     }
 }
