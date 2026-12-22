@@ -35,6 +35,7 @@ EditorPage {
     property var missingFoldersMap: ({})
     property var missingExpertLines: []
     property int missingTotalCount: 0
+    property int missingScanCount: 0
     property string testPathResultText: ""
     property bool testPathIncluded: true
     property bool hasTestPathResult: false
@@ -149,6 +150,7 @@ EditorPage {
             if (hadFocus && page.missingTotalCount === 0 && addExcludeFolderButton.visible) {
                 addExcludeFolderButton.forceActiveFocus(Qt.TabFocusReason);
             }
+            page.missingScanCount += 1;
         }
     }
 
@@ -1018,6 +1020,7 @@ EditorPage {
         rootWindow: page.rootWindow
         appBackend: page.appBackend
         onImportApplied: function(newFolders, newLinesText) {
+            page.missingFoldersMap = ({});
             page.folders = newFolders;
             page.excludesText = newLinesText;
             if (excludesTextArea.text !== newLinesText) {
@@ -1033,6 +1036,7 @@ EditorPage {
         rootWindow: page.rootWindow
         appBackend: page.appBackend
         onCleanupApplied: function(newFolders, newLinesText) {
+            page.missingFoldersMap = ({});
             page.folders = newFolders;
             page.excludesText = newLinesText;
             if (excludesTextArea.text !== newLinesText) {

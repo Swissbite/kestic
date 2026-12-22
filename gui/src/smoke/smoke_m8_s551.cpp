@@ -69,6 +69,14 @@ void run_m8_s551_smoke_scenario(
         notice1 && notice1->isVisible(),
         "AC-M8-551-3(a): only missing folder row (index 1) must show missing notice");
 
+    settle_for_layout(window);
+    LayoutInvariantOptions page_opts;
+    page_opts.screen_name = QStringLiteral("backup-excludes-missing-notices");
+    page_opts.layout_mode = window->width() < 600 ? QStringLiteral("narrow") : QStringLiteral("wide");
+    page_opts.lang = lang;
+    SMOKE_CHECK("M2", 55119, assert_window_layout_invariants(window, page_opts, 55120) == 0,
+        "AC-M8-551-3(d): layout invariants failed on backupExcludesEditPage with missing notices");
+
     // Open dialog, verify items, layout invariants, and Esc focus return.
     SMOKE_CLICK("M2", 55105, window, cleanup_btn, "open cleanupMissingExcludesDialog");
     QObject* dlg = child_object(window, "cleanupMissingExcludesDialog");
@@ -168,8 +176,13 @@ void run_m8_s551_smoke_scenario(
     open_excludes_for(bid1);
     wait_until([&] {
         QQuickItem* p = child_item(window, "backupExcludesEditPage");
-        return p && p->property("backupId").toString() == bid1;
-    }, 2000);
+        return p && p->property("backupId").toString() == bid1
+            && p->property("missingScanCount").toInt() > 0;
+    }, 3000);
+    QQuickItem* unmounted_page = child_item(window, "backupExcludesEditPage");
+    SMOKE_CHECK("M2", 55121,
+        unmounted_page && unmounted_page->property("missingScanCount").toInt() > 0,
+        "AC-M8-551-3(c): unmounted Backup 1 async scan must complete before asserting hidden controls");
     QQuickItem* unmounted_cleanup_btn = child_item(window, "cleanupMissingExcludesButton");
     QQuickItem* unmounted_notice0 = find_visual_child(window->contentItem(), QStringLiteral("missingExcludeFolderNotice_0"));
     settle_for_layout(window);

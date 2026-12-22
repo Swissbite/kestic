@@ -1764,7 +1764,7 @@ fn ac_m8_551_1_scan_missing_exclude_folders_and_guardrails() {
     use kestic_core::excludes::{
         scan_missing_exclude_folders, scan_missing_exclude_folders_for_backup,
     };
-    use kestic_core::model::{Backup, DestinationId, Source};
+    use kestic_core::model::{Backup, DestinationId, Source, SourceIdentity};
     use kestic_core::mount::{FakeMountInspector, FakeMountState};
     use std::os::unix::fs::PermissionsExt;
 
@@ -1778,8 +1778,6 @@ fn ac_m8_551_1_scan_missing_exclude_folders_and_guardrails() {
     std::fs::create_dir_all(&existing_folder).expect("create existing");
     std::fs::create_dir_all(&nested_rel).expect("create nested_rel");
     std::fs::create_dir_all(&locked_child).expect("create locked_child");
-    std::fs::set_permissions(&locked_parent, std::fs::Permissions::from_mode(0o000))
-        .expect("chmod 000");
 
     let missing_home = home.join("DeletedFolder");
     let missing_abs = tmp.path().join("deleted_abs");
@@ -1844,8 +1842,66 @@ fn ac_m8_551_1_scan_missing_exclude_folders_and_guardrails() {
     assert!(drive_plan.missing_folders.is_empty());
     assert!(drive_plan.missing_expert_lines.is_empty());
 
+    // (a3) Source::Drive unmounted (non-empty mountinfo resolving to `/`, even with non-empty dir)
+    // and DriveMismatch (different FS UUID) -> source_reachable = false.
+    let non_empty_mp = tmp.path().join("media/usb");
+    std::fs::create_dir_all(non_empty_mp.join("placeholder")).expect("create placeholder");
+    let mountinfo_unmounted = "10 1 8:1 / / rw,relatime - ext4 /dev/sda1 rw\n".to_string();
+    let unmounted_drive = Backup::new(
+        "DriveUnmounted",
+        Source::drive(&non_empty_mp),
+        DestinationId::generate().expect("dest"),
+    )
+    .expect("drive unmounted");
+    let unmounted_drive_plan = scan_missing_exclude_folders_for_backup(
+        &unmounted_drive,
+        &folders,
+        &lines_text,
+        Some(&home),
+        &FakeMountInspector::new(FakeMountState {
+            mountinfo: mountinfo_unmounted,
+            ..FakeMountState::default()
+        }),
+    );
+    assert!(!unmounted_drive_plan.source_reachable);
+    assert!(unmounted_drive_plan.missing_folders.is_empty());
+
+    let mountinfo_mismatch = format!(
+        "10 1 8:1 / / rw,relatime - ext4 /dev/sda1 rw\n20 10 8:17 / {} rw,relatime - ext4 /dev/sdb1 rw\n",
+        non_empty_mp.display()
+    );
+    let mut mismatch_drive = Backup::new(
+        "DriveMismatch",
+        Source::drive(&non_empty_mp),
+        DestinationId::generate().expect("dest"),
+    )
+    .expect("drive mismatch");
+    mismatch_drive.source.identity = Some(SourceIdentity::FsUuid {
+        fs_uuid: "expected-uuid".to_string(),
+    });
+    let mismatch_plan = scan_missing_exclude_folders_for_backup(
+        &mismatch_drive,
+        &folders,
+        &lines_text,
+        Some(&home),
+        &FakeMountInspector::new(FakeMountState {
+            mountinfo: mountinfo_mismatch,
+            device_uuids: [(
+                "/dev/sdb1".to_string(),
+                ("other-uuid".to_string(), Some("OTHER".to_string())),
+            )]
+            .into_iter()
+            .collect(),
+            ..FakeMountState::default()
+        }),
+    );
+    assert!(!mismatch_plan.source_reachable);
+    assert!(mismatch_plan.missing_folders.is_empty());
+
     // (b) Reachable source_path -> detects missing folders and anchored literal expert lines,
     // while PermissionDenied (chmod 000) is NOT treated as missing.
+    std::fs::set_permissions(&locked_parent, std::fs::Permissions::from_mode(0o000))
+        .expect("chmod 000");
     let plan = scan_missing_exclude_folders(&source, &folders, &lines_text, Some(&home));
     std::fs::set_permissions(&locked_parent, std::fs::Permissions::from_mode(0o700))
         .expect("restore 700");
@@ -1911,9 +1967,16 @@ fn ac_m8_551_2_apply_missing_exclude_cleanup_removes_only_selected() {
     ]
     .join("\n");
 
-    // (a) Remove only folder index 1 and line 3; keep folder 2 and line 5 (unselected).
-    let (new_folders, new_lines) =
-        apply_missing_exclude_cleanup(&source, &folders, &lines_text, &[1], &[3], Some(&home));
+    // (a) Remove only folder index 1 and line 3; keep folder 2 and line 5 (unselected),
+    // and ignore forged non-missing index 0 or line 4.
+    let (new_folders, new_lines) = apply_missing_exclude_cleanup(
+        &source,
+        &folders,
+        &lines_text,
+        &[0, 1],
+        &[3, 4],
+        Some(&home),
+    );
     assert_eq!(
         new_folders,
         vec!["$HOME/Existing".to_string(), "$HOME/MissingB".to_string()]
