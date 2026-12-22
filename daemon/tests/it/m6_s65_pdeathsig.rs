@@ -180,9 +180,11 @@ fn ac_m6_65_1_daemon_sigkill_stops_backup_releases_lock_and_marks_interrupted() 
                 })
                 .expect("daemon exits on SIGKILL");
 
-                wait_until_within(Duration::from_secs(10), "restic exited after SIGTERM", || {
-                    processes_mentioning(&repo_text).is_empty()
-                });
+                wait_until_within(
+                    Duration::from_secs(10),
+                    "restic exited after SIGTERM",
+                    || processes_mentioning(&repo_text).is_empty(),
+                );
 
                 let locks = restic_cmd(&variant.bin, &repo_dir, &password)
                     .args(["list", "locks", "--no-lock", "--no-cache"])
@@ -195,6 +197,28 @@ fn ac_m6_65_1_daemon_sigkill_stops_backup_releases_lock_and_marks_interrupted() 
                     "AC-M6-65-1 (a): repository lock must be released ({})",
                     variant.label
                 );
+
+                // Verify the backup did not complete before SIGTERM stopped it.
+                let snaps = restic_cmd(&variant.bin, &repo_dir, &password)
+                    .args(["snapshots", "--no-lock", "--no-cache", "--json"])
+                    .output()
+                    .expect("restic snapshots");
+                assert!(snaps.status.success(), "restic snapshots");
+                assert_eq!(
+                    String::from_utf8_lossy(&snaps.stdout).trim(),
+                    "[]",
+                    "AC-M6-65-1 (a): backup must be stopped before completing ({})",
+                    variant.label
+                );
+
+                // Record the exact run ID before restarting daemon2 so a new scheduled run
+                // cannot shadow it in newest-first history ordering.
+                let interrupted_run_id = history_runs(&state_dir)
+                    .iter()
+                    .find(|r| r.backup_id() == Some(&backup.id))
+                    .expect("backup run recorded before restart")
+                    .id()
+                    .clone();
 
                 // Seed an orphaned empty mount directory, then restart daemon to verify startup
                 // cleanup + mark_interrupted_on_startup.
@@ -214,8 +238,8 @@ fn ac_m6_65_1_daemon_sigkill_stops_backup_releases_lock_and_marks_interrupted() 
                 let runs = history_runs(&state_dir);
                 let run = runs
                     .iter()
-                    .find(|r| r.backup_id() == Some(&backup.id))
-                    .expect("backup run in history");
+                    .find(|r| r.id() == &interrupted_run_id)
+                    .expect("interrupted backup run in history");
                 assert_eq!(
                     run.status(),
                     RunStatus::Interrupted,
@@ -245,7 +269,8 @@ fn ac_m6_65_1_daemon_sigkill_stops_restore_and_marks_interrupted() {
                 let bus = variant.bus_name("S65R");
                 let (cfg_path, state_dir) = daemon_paths(root, &sub);
                 let repo_dir = root.join(&sub).join("repo");
-                let (dest, password) = seed_local_destination(root, &variant.bin, "Restore", &repo_dir);
+                let (dest, password) =
+                    seed_local_destination(root, &variant.bin, "Restore", &repo_dir);
                 let src = root.join(&sub).join("src");
                 fs::create_dir_all(&src).expect("mkdir src");
                 fs::write(src.join("file.txt"), b"hello").expect("write src");
@@ -303,14 +328,10 @@ fn ac_m6_65_1_daemon_sigkill_stops_restore_and_marks_interrupted() {
                 })
                 .expect("daemon exits on SIGKILL");
 
-                wait_until_within(
-                    Duration::from_secs(10),
-                    "restore received SIGTERM",
-                    || {
-                        fs::read_to_string(&wrapper.log)
-                            .is_ok_and(|s| s.lines().any(|l| l.contains(" restore SIGTERM")))
-                    },
-                );
+                wait_until_within(Duration::from_secs(10), "restore received SIGTERM", || {
+                    fs::read_to_string(&wrapper.log)
+                        .is_ok_and(|s| s.lines().any(|l| l.contains(" restore SIGTERM")))
+                });
 
                 let daemon2 = BinaryDaemon::spawn(&binary, root, &sub, &bus);
                 daemon2.wait_ready();

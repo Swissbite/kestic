@@ -56,9 +56,16 @@ fn ac_m6_65_3_crate_and_docs_checks() {
         prod_part.contains("// SAFETY:"),
         "unsafe block in pdeathsig must carry a // SAFETY: comment"
     );
+    let unsafe_body = prod_part.split("unsafe {").nth(1).expect("unsafe block");
+    let set_pos = unsafe_body
+        .find("set_parent_process_death_signal")
+        .expect("pdeathsig must call set_parent_process_death_signal");
+    let getppid_pos = unsafe_body
+        .find("getppid")
+        .expect("pdeathsig must call getppid");
     assert!(
-        prod_part.contains("set_parent_process_death_signal") && prod_part.contains("getppid"),
-        "pdeathsig must call set_parent_process_death_signal and getppid"
+        set_pos < getppid_pos,
+        "set_parent_process_death_signal must precede getppid() race check"
     );
 
     for rel in [
@@ -83,24 +90,30 @@ fn ac_m6_65_3_crate_and_docs_checks() {
     assert!(
         restic_spec.contains("setuid")
             && restic_spec.contains("SIG_IGN")
+            && restic_spec.contains("signal-hook")
             && restic_spec.contains("FUSE"),
-        "restic-integration.md must document setuid/file-cap, SIG_IGN/no-SIGKILL, and FUSE boundaries"
+        "restic-integration.md must document setuid/file-cap, SIG_IGN/no-SIGKILL, signal-hook window, and FUSE boundaries"
     );
 
     let readme = read_repo_file("README.md");
     assert!(
-        !readme.contains("Background service crash"),
-        "README.md must not list Background service crash as an active limitation"
+        !readme.contains("Background service crash")
+            && readme.contains("background service terminates unexpectedly"),
+        "README.md must document unexpected service termination instead of the old crash limitation"
     );
 
     let kl_en = read_repo_file("site/src/content/docs/reference/known-limitations.md");
     assert!(
-        !kl_en.contains("Background service crash"),
-        "EN known-limitations.md must not list Background service crash"
+        !kl_en.contains("Background service crash")
+            && kl_en.contains("Unexpected background service exit")
+            && kl_en.contains("busy mount"),
+        "EN known-limitations.md must document unexpected exit and remaining busy-mount/hung-process limits"
     );
     let kl_de = read_repo_file("site/src/content/docs/de/reference/known-limitations.md");
     assert!(
-        !kl_de.contains("Absturz des Hintergrunddienstes"),
-        "DE known-limitations.md must not list Absturz des Hintergrunddienstes"
+        !kl_de.contains("Absturz des Hintergrunddienstes")
+            && kl_de.contains("Unerwartetes Beenden des Hintergrunddienstes")
+            && kl_de.contains("Einhängepunkt"),
+        "DE known-limitations.md must document unexpected exit and remaining limits"
     );
 }

@@ -84,6 +84,27 @@ fn spawner() -> io::Result<&'static mpsc::Sender<SpawnRequest>> {
     res.as_ref().map_err(|msg| io::Error::other(msg.as_str()))
 }
 
+/// Sends `cmd` to the spawner thread and restores `*cmd` even if sending or spawning fails.
+fn send_spawn_request(tx: &mpsc::Sender<SpawnRequest>, cmd: &mut Command) -> io::Result<Child> {
+    let (reply_tx, reply_rx) = mpsc::sync_channel(1);
+    let owned = std::mem::replace(cmd, Command::new(""));
+    match tx.send(SpawnRequest {
+        cmd: owned,
+        reply: reply_tx,
+    }) {
+        Ok(()) => {}
+        Err(send_err) => {
+            *cmd = send_err.0.cmd;
+            return Err(io::Error::other("spawner thread stopped"));
+        }
+    }
+    let (returned_cmd, result) = reply_rx
+        .recv()
+        .map_err(|_| io::Error::other("spawner thread dropped reply"))?;
+    *cmd = returned_cmd;
+    result
+}
+
 impl ChildRegistry {
     fn new() -> Self {
         Self::default()
@@ -109,22 +130,7 @@ impl ChildRegistry {
             return Err(io::Error::other(STOPPING_MESSAGE));
         }
         let tx = spawner()?;
-        let (reply_tx, reply_rx) = mpsc::sync_channel(1);
-        let owned = std::mem::replace(cmd, Command::new(""));
-        if tx
-            .send(SpawnRequest {
-                cmd: owned,
-                reply: reply_tx,
-            })
-            .is_err()
-        {
-            return Err(io::Error::other("spawner thread stopped"));
-        }
-        let (returned_cmd, result) = reply_rx
-            .recv()
-            .map_err(|_| io::Error::other("spawner thread dropped reply"))?;
-        *cmd = returned_cmd;
-        let child = result?;
+        let child = send_spawn_request(tx, cmd)?;
         let pid = child.id();
         inner.live.insert(pid, LiveChild::default());
         Ok((

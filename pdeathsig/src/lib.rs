@@ -130,11 +130,15 @@ mod tests {
             .stderr(Stdio::null());
 
         let stale_parent = Pid::from_raw(1).expect("pid 1");
-        assert_ne!(stale_parent, getpid());
+        assert_ne!(Some(stale_parent), getppid());
         arm_sigterm_for_parent(&mut cmd, stale_parent);
 
         let err = cmd.spawn().expect_err("spawn must fail before execve");
-        assert!(err.raw_os_error().is_some(), "expected OS errno: {err}");
+        assert_eq!(
+            err.raw_os_error(),
+            Some(Errno::CHILD.raw_os_error()),
+            "expected ECHILD from pre_exec race guard: {err}"
+        );
         assert!(!marker.exists(), "target command must not have executed");
     }
 }

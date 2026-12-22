@@ -348,7 +348,8 @@ fn ac_m6_65_2_short_lived_caller_thread_exit_does_not_kill_child() {
 
     let dir = tempfile::tempdir().expect("tempdir");
     let exe = std::env::current_exe().expect("current_exe");
-    let mut helper = Command::new(exe)
+    let mut helper_cmd = Command::new(exe);
+    helper_cmd
         .args([
             "--exact",
             "process::child_registry::tests::ac_m6_65_2_short_lived_caller_thread_exit_does_not_kill_child",
@@ -357,9 +358,9 @@ fn ac_m6_65_2_short_lived_caller_thread_exit_does_not_kill_child() {
         .env(ENV_DIR, dir.path())
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .expect("spawn helper");
+        .stderr(Stdio::null());
+    let helper =
+        kestic_test_support::process::KillOnDrop::spawn(&mut helper_cmd, "ac_m6_65_2 helper");
 
     let pid_file = dir.path().join("child.pid");
     let sig_log = dir.path().join("sig.log");
@@ -387,7 +388,7 @@ fn ac_m6_65_2_short_lived_caller_thread_exit_does_not_kill_child() {
         .and_then(Pid::from_raw)
         .expect("helper pid");
     kill_process(helper_pid, Signal::KILL).expect("SIGKILL helper");
-    let _ = helper.wait();
+    drop(helper);
 
     wait_until_within(Duration::from_secs(5), "child received SIGTERM", || {
         fs::read_to_string(&sig_log).is_ok_and(|s| s.lines().any(|l| l.trim() == "SIGTERM"))
@@ -395,15 +396,20 @@ fn ac_m6_65_2_short_lived_caller_thread_exit_does_not_kill_child() {
     wait_until_within(Duration::from_secs(5), "child exited", || !alive(child_pid));
 }
 
-/// AC-M6-65-2: concurrent `spawn()` and `close()` is atomic — every child that spawned before
+/// AC-M6-65-2 (c): concurrent `spawn()` and `close()` is atomic — every child that spawned before
 /// `close()` receives `SIGTERM` and every spawn after `close()` is refused.
 #[test]
 fn ac_m6_65_2_concurrent_spawn_and_close_atomic() {
+    use std::os::unix::process::ExitStatusExt;
+    use std::sync::Barrier;
+
     let dir = tempfile::tempdir().expect("tempdir");
     let registry = Arc::new(ChildRegistry::new());
+    let barrier = Arc::new(Barrier::new(5));
     let mut handles = Vec::new();
     for i in 0..4 {
         let reg = Arc::clone(&registry);
+        let b = Arc::clone(&barrier);
         let log = dir.path().join(format!("sig-{i}.log"));
         handles.push(std::thread::spawn(move || {
             let script = format!(
@@ -411,12 +417,12 @@ fn ac_m6_65_2_concurrent_spawn_and_close_atomic() {
                 log.display()
             );
             let mut cmd = shell(&script);
+            b.wait();
             match reg.spawn(&mut cmd) {
                 Ok((mut child, r)) => {
                     let status = child.wait().expect("wait");
                     drop(r);
-                    assert!(status.success() || !alive(child.id()));
-                    Some(log)
+                    Some((log, status))
                 }
                 Err(err) => {
                     assert_eq!(err.to_string(), STOPPING_MESSAGE);
@@ -425,16 +431,22 @@ fn ac_m6_65_2_concurrent_spawn_and_close_atomic() {
             }
         }));
     }
-    std::thread::sleep(Duration::from_millis(50));
+    barrier.wait();
     registry.close();
     for h in handles {
-        if let Some(log) = h.join().expect("join") {
+        if let Some((log, status)) = h.join().expect("join")
+            && status.signal() != Some(15)
+        {
             assert!(
                 fs::read_to_string(&log).is_ok_and(|s| s.contains('T')),
-                "spawned child must have received SIGTERM from close()"
+                "spawned child must have received SIGTERM from close() (status: {status:?})"
             );
         }
     }
+    let err = registry
+        .spawn(&mut shell("exit 0"))
+        .expect_err("spawn after close must be refused");
+    assert_eq!(err.to_string(), STOPPING_MESSAGE);
 }
 
 /// AC-M6-65-2: a failed `spawn` restores `cmd` so callers inspecting or retrying it see the
@@ -451,6 +463,17 @@ fn ac_m6_65_2_spawn_error_restores_command() {
     );
 }
 
+/// AC-M6-65-2 (a): when sending to the spawner channel fails, `send_spawn_request` restores `*cmd`.
+#[test]
+fn ac_m6_65_2_send_error_restores_command() {
+    let (tx, rx) = mpsc::channel();
+    drop(rx);
+    let mut cmd = Command::new("/bin/true");
+    let err = send_spawn_request(&tx, &mut cmd).expect_err("dropped receiver");
+    assert_eq!(err.kind(), io::ErrorKind::Other);
+    assert_eq!(cmd.get_program(), std::ffi::OsStr::new("/bin/true"));
+}
+
 /// AC-M6-65-1 (a): on parent `SIGKILL`, `PR_SET_PDEATHSIG` delivers `SIGTERM` only to the direct
 /// child; a transport grandchild (`ssh`/`rclone`) is not signalled directly during teardown.
 #[test]
@@ -459,13 +482,18 @@ fn ac_m6_65_1_transport_grandchild_survives_parent_sigkill() {
     if let Ok(dir) = std::env::var(ENV_DIR) {
         let dir = Path::new(&dir);
         let sig_log = dir.join("child.sig");
+        let gc_sig = dir.join("grandchild.sig");
         let gc_pid_file = dir.join("grandchild.pid");
+        let ready = dir.join("parent.ready");
         let script = format!(
-            "sh -c 'trap \"\" TERM; echo $$ > {gc}; while :; do sleep 0.1; done' & \
+            "sh -c 'trap \"echo SIGTERM > {gc_sig}; exit 0\" TERM; echo $$ > {gc}; while :; do sleep 0.1; done' & \
              trap 'echo SIGTERM > {sig}; exit 0' TERM; \
+             echo ready > {ready}; \
              while :; do sleep 0.05; done",
+            gc_sig = gc_sig.display(),
             gc = gc_pid_file.display(),
             sig = sig_log.display(),
+            ready = ready.display(),
         );
         let mut cmd = shell(&script);
         let (mut child, reg) = ChildRegistry::global().spawn(&mut cmd).expect("spawn");
@@ -476,7 +504,8 @@ fn ac_m6_65_1_transport_grandchild_survives_parent_sigkill() {
 
     let dir = tempfile::tempdir().expect("tempdir");
     let exe = std::env::current_exe().expect("current_exe");
-    let mut helper = Command::new(exe)
+    let mut helper_cmd = Command::new(exe);
+    helper_cmd
         .args([
             "--exact",
             "process::child_registry::tests::ac_m6_65_1_transport_grandchild_survives_parent_sigkill",
@@ -485,12 +514,19 @@ fn ac_m6_65_1_transport_grandchild_survives_parent_sigkill() {
         .env(ENV_DIR, dir.path())
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .expect("spawn helper");
+        .stderr(Stdio::null());
+    let helper = kestic_test_support::process::KillOnDrop::spawn(
+        &mut helper_cmd,
+        "ac_m6_65_1 transport helper",
+    );
 
     let sig_log = dir.path().join("child.sig");
+    let gc_sig = dir.path().join("grandchild.sig");
     let gc_pid_file = dir.path().join("grandchild.pid");
+    let ready = dir.path().join("parent.ready");
+    wait_until_within(Duration::from_secs(5), "parent trap ready", || {
+        ready.exists()
+    });
     let gc_pid = read_pid(&gc_pid_file);
 
     let helper_pid = i32::try_from(helper.id())
@@ -498,7 +534,7 @@ fn ac_m6_65_1_transport_grandchild_survives_parent_sigkill() {
         .and_then(Pid::from_raw)
         .expect("helper pid");
     kill_process(helper_pid, Signal::KILL).expect("SIGKILL helper");
-    let _ = helper.wait();
+    drop(helper);
 
     wait_until_within(Duration::from_secs(5), "child received SIGTERM", || {
         fs::read_to_string(&sig_log).is_ok_and(|s| s.lines().any(|l| l.trim() == "SIGTERM"))
@@ -511,6 +547,10 @@ fn ac_m6_65_1_transport_grandchild_survives_parent_sigkill() {
     assert!(
         gc_alive,
         "transport grandchild must not be killed directly when parent dies"
+    );
+    assert!(
+        !gc_sig.exists(),
+        "transport grandchild must not receive SIGTERM on parent SIGKILL"
     );
 }
 
@@ -535,7 +575,8 @@ fn ac_m6_65_1_ignored_sigterm_boundary() {
 
     let dir = tempfile::tempdir().expect("tempdir");
     let exe = std::env::current_exe().expect("current_exe");
-    let mut helper = Command::new(exe)
+    let mut helper_cmd = Command::new(exe);
+    helper_cmd
         .args([
             "--exact",
             "process::child_registry::tests::ac_m6_65_1_ignored_sigterm_boundary",
@@ -544,9 +585,11 @@ fn ac_m6_65_1_ignored_sigterm_boundary() {
         .env(ENV_DIR, dir.path())
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .expect("spawn helper");
+        .stderr(Stdio::null());
+    let helper = kestic_test_support::process::KillOnDrop::spawn(
+        &mut helper_cmd,
+        "ac_m6_65_1 ignore helper",
+    );
 
     let child_pid = read_pid(&dir.path().join("child.pid"));
     let helper_pid = i32::try_from(helper.id())
@@ -554,7 +597,7 @@ fn ac_m6_65_1_ignored_sigterm_boundary() {
         .and_then(Pid::from_raw)
         .expect("helper pid");
     kill_process(helper_pid, Signal::KILL).expect("SIGKILL helper");
-    let _ = helper.wait();
+    drop(helper);
 
     std::thread::sleep(Duration::from_millis(300));
     let still_alive = alive(child_pid);

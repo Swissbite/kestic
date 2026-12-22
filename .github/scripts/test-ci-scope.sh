@@ -160,7 +160,7 @@ while read -r package module; do
 done <<< "$CI_SPEC_TESTS"
 check false "$(grep -q 'm6_s47_one_file_system' <<< "$CI_SPEC_TESTS" && echo true || echo false)" \
     "AC-M6-14-2 (a): non-spec heavy test m6_s47_one_file_system is excluded from CI_SPEC_TESTS"
-check 9 "$(grep -c . <<< "$CI_SPEC_TESTS")" "AC-M6-14-2 (a): number of spec tests"
+check 10 "$(grep -c . <<< "$CI_SPEC_TESTS")" "AC-M6-14-2 (a): number of spec tests"
 
 # AC-M6-14-2 (a)/(b): every integration test that reads root docs or site/ is in CI_SPEC_TESTS or
 # _site-tests (except tests that only inspect unrelated paths or comments).
