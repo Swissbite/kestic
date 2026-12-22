@@ -35,6 +35,7 @@ ActionScrollablePage {
     onRunIdChanged: {
         logAutoFollow = true;
         hasLoadedDetailOnce = false;
+        notificationFocus = "";
         notificationFocusRetry.stop();
         notificationFocusTries = 0;
         stateLoadingWaitTries = 0;

@@ -711,14 +711,16 @@ fn run_single_maintenance_step(
         Ok(step_res) => {
             run.push_command(step_res.command_record.clone());
             out.combined_logs.extend(step_res.timed_log_lines());
-            out.last_exit = step_res.exit_code;
+            if !out.prune_or_check_failed || step_res.exit_code != 0 {
+                out.last_exit = step_res.exit_code;
+            }
             if !is_prune {
                 out.stats.check = parse_check_summary(&step_res.log_lines);
             }
             if step_res.exit_code == 0 {
                 let ts = Some(input.clock.now_utc());
                 out.detected_stale_locks = Some(0);
-                if out.error_kind == Some(ErrorKind::Locked) {
+                if !out.prune_or_check_failed && out.error_kind == Some(ErrorKind::Locked) {
                     out.error_kind = None;
                 }
                 if is_prune {
