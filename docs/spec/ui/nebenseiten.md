@@ -142,7 +142,7 @@ Groups in the "Other Snapshots" section of the "From Which Backup?" list (§7.6)
 
 M1 already builds the wizards in reduced form so structure and texts are not created twice. All wizards run full-window single-column without tab bar (`pageStack.layers`), never as an extra side column:
 
-- **Add Destination (M1):** Destination Type (Local and REST only) → Destination Details with check (fields §8.9) → Backup Password (for new repo; skipped for "Connect Existing"). Kit (4b) comes with M6.
+- **Add Destination (M1):** Destination Type (Local and REST only) → Destination Details with check (fields §8.9) → Backup Password (for new repo; skipped for "Connect Existing"). Kit (4b) comes with M6 (AC-M6-02-1).
 - **Set Up First Backup / New Backup without existing destination (M1):** one continuous linear wizard without a nested sub-wizard: Source (§8.10) → Destination Type → Destination Details with check → Backup Password (for new repo) → Summary with exclude text field in restic syntax; destination and backup are created only on completion.
-- **New Backup with existing destination (M1):** Source (§8.10) → Choose destination (or "Add New Destination…" on the same `layers` stack) → Summary with exclude text field in restic syntax (like expert section §7.3, without linter); simple editor, schedule, and retention arrive with M2/M3, defaults until then.
+- **New Backup with existing destination (M1):** Source (§8.10) → Choose destination (or "Add New Destination…" on the same `layers` stack) → Summary with exclude text field in restic syntax (like expert section §7.3, without linter); simple editor, schedule, and retention arrive with M2/M3 (AC-M2-01-1, AC-M2-05-1, AC-M3-01-1), defaults until then.
 - Editing in M1: Name (rename dialog), Source (§8.10), exclude text field, Connection (§8.9 for Local and REST; repo-ID check from M5, AC-M5-09-1).

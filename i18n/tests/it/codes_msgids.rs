@@ -3,7 +3,7 @@
 
 #![forbid(unsafe_code)]
 
-//! Every language-independent code (`docs/spec/dbus-api.md` §Sprachunabhängige Codes) maps to
+//! Every language-independent code (`docs/spec/dbus-api.md` §Language-independent codes) maps to
 //! a non-empty English msgid with a German translation in `po/de/kestic.po`, and every message
 //! fills exactly the placeholders of its msgid.
 

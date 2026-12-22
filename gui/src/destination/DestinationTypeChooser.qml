@@ -137,12 +137,12 @@ ColumnLayout {
             : i18n("Where should encrypted backups be stored?")
     }
 
-    Kirigami.InlineMessage {
+    LiteralMessage {
         objectName: chooser.namePrefix + "TypeLoadError"
         Layout.fillWidth: true
         type: Kirigami.MessageType.Error
         visible: chooser.loadError !== ""
-        text: chooser.loadError
+        plainText: chooser.loadError
         actions: [
             Kirigami.Action {
                 text: Texts.label("check_again")
@@ -268,6 +268,7 @@ ColumnLayout {
                 Controls.Label {
                     Layout.fillWidth: true
                     wrapMode: Text.WordWrap
+                    textFormat: Text.PlainText
                     text: i18n("Install the program ‘%1’, then check again.", missingEntry.modelData.missing_program)
                 }
 
@@ -275,6 +276,7 @@ ColumnLayout {
                     objectName: chooser.namePrefix + "InstallPackageLabel"
                     Layout.fillWidth: true
                     wrapMode: Text.WordWrap
+                    textFormat: Text.PlainText
                     text: i18n("Package: %1", missingEntry.modelData.package)
                 }
 

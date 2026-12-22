@@ -104,19 +104,20 @@ impl qobject::KesticApp {
                 .show_action_error(&start_failure_text(ServiceErrorCode::AlreadyRunning));
             return 0;
         }
+        let switch_token = self.as_mut().rust_mut().restic_switch_after_install.arm();
         self.as_mut().rust_mut().restic_install_starting = true;
         self.request_daemon_with(
             Lane::slow("restic-install"),
             request_restic_install,
             |_| false,
-            |mut app, started| {
+            move |mut app, started| {
                 app.as_mut().rust_mut().restic_install_starting = false;
                 match started.unwrap_or_else(|_| Err(daemon_unavailable_text())) {
                     Ok(install_id) => {
                         app.as_mut()
                             .rust_mut()
                             .restic_switch_after_install
-                            .start(&install_id);
+                            .bind(switch_token, &install_id);
                         app.follow_restic_install(install_id);
                         (true, String::new())
                     }
@@ -127,6 +128,15 @@ impl qobject::KesticApp {
                 }
             },
         )
+    }
+
+    /// Cancels a pending automatic switch to the app-managed restic (including an in-flight
+    /// `StartResticInstall` request whose ID has not arrived yet).
+    pub(super) fn cancel_pending_restic_switch(mut self: Pin<&mut Self>) {
+        self.as_mut()
+            .rust_mut()
+            .restic_switch_after_install
+            .cancel();
     }
 
     /// Switches to the source «Automatic» from the hint of the restic section.

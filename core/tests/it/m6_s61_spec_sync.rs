@@ -46,7 +46,7 @@ fn qml_block(text: &str, marker: &str) -> String {
 /// M6-S61 (1): `docs/spec/decisions.md` and `AGENTS.md` both state the guiding principle:
 /// (a) simple for everyday users, (b) hides nothing for troubleshooting or the shell path,
 /// (c) documented shell path instead of exotic GUI options, and ways out of an error are in
-/// Kestic, never «restic von Hand ausführen».
+/// Kestic, never "run restic by hand".
 #[test]
 fn ac_m6_61_1_guiding_principle_in_decisions_and_agents() {
     let decisions = read("docs/spec/decisions.md");
@@ -128,17 +128,20 @@ fn ac_m6_61_3_expert_mode_rule_in_ui_index_and_non_hidden_checks() {
 
 /// AC-M9-216-5 (Spec): `AGENTS.md`, `docs/spec/requirements.md` (`NFR-06`),
 /// `docs/spec/ui/index.md` (`U11`), `docs/spec/ui/stil-und-texte.md`, `docs/spec/decisions.md`,
-/// and `docs/spec/verhalten/oberflaeche.md` document standard-German `po/de/kestic.po` (`ß`,
-/// `„…“`) and build-generated `de_CH`/`de_LI` (`ss`, `«…»`, `%1%`) while keeping `docs/spec/`
-/// itself in Swiss spelling without `ß`.
+/// and `docs/spec/verhalten/oberflaeche.md` document English as the specification language,
+/// Standard German `po/de/kestic.po` (`ß`, `„…“`), and build-generated `de_CH`/`de_LI` (`ss`,
+/// `«…»`, `%1%`).
 #[test]
-fn ac_m9_216_5_spec_documents_catalog_spelling_and_stays_swiss_german() {
+fn ac_m9_216_5_spec_documents_catalog_spelling() {
     let agents = read("AGENTS.md");
     assert!(
-        agents.contains("po/de/kestic.po")
+        agents.contains("Specification language: English")
+            && agents.contains("po/de/kestic.po")
+            && agents.contains("Standard German")
             && agents.contains("de_CH")
+            && agents.contains("de_LI")
             && agents.contains("msgfilter"),
-        "AGENTS.md must document standard-German po/de/kestic.po and build-generated de_CH"
+        "AGENTS.md must document English spec language, Standard German po/de/kestic.po, and build-generated de_CH/de_LI via msgfilter"
     );
 
     let reqs = read("docs/spec/requirements.md");
@@ -147,8 +150,12 @@ fn ac_m9_216_5_spec_documents_catalog_spelling_and_stays_swiss_german() {
         .find(|l| l.starts_with("| NFR-06 |"))
         .expect("NFR-06 row in docs/spec/requirements.md");
     assert!(
-        nfr06.contains("de_CH") && nfr06.contains("po/kestic.pot"),
-        "NFR-06 must document generated de_CH and po/kestic.pot"
+        nfr06.contains("Standard German")
+            && nfr06.contains("msgfilter")
+            && nfr06.contains("de_CH")
+            && nfr06.contains("de_LI")
+            && nfr06.contains("po/kestic.pot"),
+        "NFR-06 must document Standard German, msgfilter, generated de_CH/de_LI, and po/kestic.pot"
     );
 
     let ui_index = read("docs/spec/ui/index.md");
@@ -175,9 +182,16 @@ fn ac_m9_216_5_spec_documents_catalog_spelling_and_stays_swiss_german() {
     );
 
     let decisions = read("docs/spec/decisions.md");
+    let i18n_row = decisions
+        .lines()
+        .find(|l| l.starts_with("| Translation catalogs (i18n)"))
+        .expect("docs/spec/decisions.md must have a Translation catalogs (i18n) row");
     assert!(
-        decisions.contains("Translation catalogs (i18n)"),
-        "docs/spec/decisions.md must have a Translation catalogs (i18n) row"
+        i18n_row.contains("Standard German")
+            && i18n_row.contains("msgfilter")
+            && i18n_row.contains("de_CH")
+            && i18n_row.contains("de_LI"),
+        "docs/spec/decisions.md Translation catalogs row must document Standard German and msgfilter-generated de_CH/de_LI"
     );
 
     let oberflaeche = read("docs/spec/verhalten/oberflaeche.md");

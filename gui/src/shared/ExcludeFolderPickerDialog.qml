@@ -587,6 +587,7 @@ Kirigami.ApplicationWindow {
                     id: selectionSummaryLabel
                     objectName: "excludePickerSelectionSummary"
                     Layout.fillWidth: true
+                    textFormat: Text.PlainText
                     text: dialog.selectedCount === 0
                         ? i18n("No folders selected")
                         : i18np("%1 folder selected", "%1 folders selected", dialog.selectedCount)

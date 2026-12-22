@@ -407,8 +407,10 @@ fn ac_m5_07_6_start_backup_with_too_old_explicit_system_restic_fails() {
     );
 }
 
-/// #151: choosing «Automatic» while a Managed-by-Kestic download runs keeps the source
-/// «Automatic» after the download completes.
+/// #151 (daemon side): switching an already-installed active `AppManaged` source to `Automatic`
+/// while an app-managed update runs returns `Automatic` on the system binary synchronously and
+/// keeps it after the update finishes. The GUI `PendingSwitch` flow is tested separately by
+/// `m5_gui_smoke::m5_07_gui_choose_automatic_while_install_runs_keeps_automatic`.
 #[test]
 fn m5_07_choose_automatic_while_install_runs_keeps_automatic() {
     run_isolated_test_with_system_programs(

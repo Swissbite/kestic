@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Shared checks for simple language (`docs/spec/dbus-api.md` §Texte und Übersetzungen), used
+//! Shared checks for simple language (`docs/spec/dbus-api.md` §Texts and Translations), used
 //! by `i18n/tests/simple_language.rs` (whole catalog) and `daemon/tests/m3_gui_smoke.rs`
 //! (texts visible on every page).
 

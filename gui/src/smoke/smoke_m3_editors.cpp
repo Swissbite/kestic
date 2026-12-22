@@ -182,7 +182,7 @@ int scenario_schedule_validation(const Ctx& c) {
     CHECK(3411, !save_action->property("enabled").toBool(), "(a) Save toolbar action must be disabled without a weekday");
     CHECK(3412, border_width(frame) == 2, "(b) weekday field must be marked");
     CHECK(3413, banner->isVisible(), "validation message must be shown");
-    CHECK(3414, !banner->property("text").toString().isEmpty(), "validation message must not be empty");
+    CHECK(3414, !banner->property("plainText").toString().isEmpty(), "validation message must not be empty");
 
     // Case 2: every 0 days.
     combo->setProperty("currentIndex", 2);
@@ -203,7 +203,7 @@ int scenario_schedule_validation(const Ctx& c) {
     CHECK(3423, interval_border->isVisible(), "(b) interval field must be marked (visible)");
     CHECK(3424, border_width(interval_border) == 2, "(b) interval marking must be a 2px border");
     CHECK(3425, banner->isVisible(), "validation message must be shown for interval 0");
-    CHECK_EQ(3428, banner->property("text").toString(),
+    CHECK_EQ(3428, banner->property("plainText").toString(),
              loc(c.lang, "Interval must be between 2 and 365 days.", "Das Intervall muss zwischen 2 und 365 Tagen liegen."),
              "AC-M6-34-3 (a): the message names core's range");
 
@@ -252,7 +252,7 @@ int scenario_schedule_validation(const Ctx& c) {
     CHECK(3457, wait_until([&] { return !save_btn->isEnabled(); }, 1000), "Save disabled for interval_hours 0");
     QQuickItem* hours_border = lookup(w, "scheduleIntervalHoursInvalidBorder");
     CHECK(3458, hours_border != nullptr && hours_border->isVisible(), "hours invalid border visible");
-    CHECK_EQ(3459, banner->property("text").toString(),
+    CHECK_EQ(3459, banner->property("plainText").toString(),
              loc(c.lang, "Interval must be between 1 and 23 hours.", "Das Intervall muss zwischen 1 und 23 Stunden liegen."),
              "AC-M7-211-3: hours validation message");
     hours_spin->setProperty("value", 4);

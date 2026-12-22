@@ -3,7 +3,7 @@
 
 #![forbid(unsafe_code)]
 
-//! M4-S00: the code layout of architecture.md §Code-Struktur, read from the source tree. File
+//! M4-S00: the code layout of architecture.md §Code Structure, read from the source tree. File
 //! and function sizes, sub-statement (b), are checked by `just verify` and clippy.
 
 use kestic_test_support::workspace::{files_with_ext, workspace_root};
@@ -189,7 +189,7 @@ fn ac_m4_00_1_a_daemon_service_is_a_thin_module_distributor() {
 }
 
 /// AC-M4-00-1 (a), GUI models: every model of the CXX-Qt bridge in `gui/src/models.rs` (the
-/// bridges stay there, see the exception in §Code-Struktur) has its own file
+/// bridges stay there, see the exception in §Code Structure) has its own file
 /// `gui/src/<area>/<model>.rs`, which alone defines its Rust struct and implements it.
 #[test]
 fn ac_m4_00_1_a_one_file_per_gui_model() {

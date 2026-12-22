@@ -3,7 +3,7 @@
 
 #![forbid(unsafe_code)]
 
-//! Every text has one owner (`docs/spec/dbus-api.md` §Texte und Übersetzungen): texts that
+//! Every text has one owner (`docs/spec/dbus-api.md` §Texts and Translations): texts that
 //! daemon and GUI both need live in `kestic-i18n`, texts that only one side needs stay there,
 //! and no msgid is written in more than one production file. QML asks for a text used in
 //! several places by code (`Texts.label("close")`). Reads the source files only.

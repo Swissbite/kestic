@@ -286,12 +286,12 @@ Kirigami.Dialog {
             ]
         }
 
-        Kirigami.InlineMessage {
+        LiteralMessage {
             objectName: "restoreConsequenceMessage"
             Layout.fillWidth: true
             type: Kirigami.MessageType.Warning
             visible: dialog.model !== null && dialog.model.state === "done" && dialog.model.overwrites
-            text: dialog.model ? dialog.model.consequence_text : ""
+            plainText: dialog.model ? dialog.model.consequence_text : ""
         }
 
         LiteralMessage {
@@ -303,12 +303,12 @@ Kirigami.Dialog {
             plainText: dialog.model ? dialog.model.mount_warning_text : ""
         }
 
-        Kirigami.InlineMessage {
+        LiteralMessage {
             objectName: "restoreNotesMessage"
             Layout.fillWidth: true
             type: Kirigami.MessageType.Information
             visible: dialog.model !== null && dialog.model.state === "done" && dialog.model.notes_text.length > 0
-            text: dialog.model ? dialog.model.notes_text : ""
+            plainText: dialog.model ? dialog.model.notes_text : ""
         }
 
         Kirigami.FormLayout {
@@ -566,6 +566,7 @@ Kirigami.Dialog {
             Controls.Label {
                 objectName: "restorePreviewCountLabel"
                 Layout.fillWidth: true
+                textFormat: Text.PlainText
                 text: dialog.model ? dialog.model.count_text : ""
                 elide: Text.ElideRight
                 opacity: 0.8
@@ -585,6 +586,7 @@ Kirigami.Dialog {
             Layout.fillWidth: true
             visible: dialog.listShown && dialog.model !== null && dialog.model.state === "done"
                 && dialog.model.too_large
+            textFormat: Text.PlainText
             text: dialog.model ? dialog.model.too_large_text : ""
             wrapMode: Text.WordWrap
         }
@@ -638,12 +640,14 @@ Kirigami.Dialog {
                     // A column of its own as wide as the longest outcome, so the outcomes line
                     // up; the path gives up the space.
                     Controls.Label {
+                        textFormat: Text.PlainText
                         text: row.outcomeText
                         opacity: row.shownSelected ? 1.0 : 0.75
                         color: row.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                         Layout.preferredWidth: dialog.outcomeColumnWidth
                     }
                     Controls.Label {
+                        textFormat: Text.PlainText
                         text: row.sizeText
                         opacity: row.shownSelected ? 1.0 : 0.75
                         color: row.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor

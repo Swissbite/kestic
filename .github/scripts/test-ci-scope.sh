@@ -95,14 +95,17 @@ check true "$(grep -qF 'cargo deny --all-features check' "$root/.github/workflow
 # AC-M6-14-1 (c): `verify` reports success when the switched-off jobs are skipped.
 check pass "$(verdict_of docs "$(results_for docs)")" "AC-M6-14-1 (c): verdict of a docs run"
 
-# AC-M6-14-2 (a): the specification or root docs run the tests that read them.
+# AC-M6-14-2 (a): the specification or root docs run the tests that read them; README.md also runs site tests.
 check spec "$(scope_of "docs/spec/verhalten/index.md")" "AC-M6-14-2 (a): scope of docs/spec only"
-for doc in README.md ACCESSIBILITY.md CONTRIBUTING.md AGENTS.md; do
+for doc in ACCESSIBILITY.md CONTRIBUTING.md AGENTS.md; do
     check spec "$(scope_of "$doc")" "AC-M6-14-2 (a): scope of $doc"
 done
-check spec "$(scope_of "docs/spec/adr/0001-tech-stack-rust-cxx-qt-kirigami.md
+check spec-site "$(scope_of "README.md")" "AC-M6-14-2 (a)/(b): scope of README.md only"
+check true "$(output_of spec-site spec-tests)" "AC-M6-14-2 (a)/(b): spec-tests runs for README.md"
+check true "$(output_of spec-site site)" "AC-M6-14-2 (a)/(b): site runs for README.md"
+check spec-site "$(scope_of "docs/spec/adr/0001-tech-stack-rust-cxx-qt-kirigami.md
 README.md
-docs/releases/v0.5.0.md")" "AC-M6-14-2 (a): scope of docs/spec with root and release docs"
+docs/releases/v0.5.0.md")" "AC-M6-14-2 (a)/(b): scope of docs/spec with README.md and release docs"
 check true "$(output_of spec spec-tests)" "AC-M6-14-2 (a): spec-tests runs for the spec"
 for job in clippy build release test deb-check site; do
     check false "$(output_of spec "$job")" "AC-M6-14-2 (a): $job is switched off for the spec"
@@ -135,13 +138,13 @@ for job in clippy build release test deb-check; do
 done
 check pass "$(verdict_of spec-site "$(results_for spec-site)")" "AC-M6-14-2 (a)/(b): verdict of a spec-site run"
 
-# AC-M6-14-2 (a): every Rust file that names docs/spec/ (or a path part "spec") in a string is a
+# AC-M6-14-2 (a): every Rust file that names docs/spec/ (or joins "spec" as a path segment) is a
 # spec test, one test module in <crate>/tests/it/, and every spec test exists in its package.
 while IFS= read -r file; do
     module="$(basename "$file" .rs)"
     check true "$([[ "$file" == */tests/it/"$module".rs ]] && grep -q " $module\$" <<< "$CI_SPEC_TESTS" &&
         echo true || echo false)" "AC-M6-14-2 (a): $file reads docs/spec/ and is in CI_SPEC_TESTS"
-done < <(cd "$root" && git grep -lE '"[^"]*docs/spec|"spec"' -- '*.rs')
+done < <(cd "$root" && git grep -lE '"[^"]*docs/spec|join\("spec([/"]|\b)' -- '*.rs')
 while read -r package module; do
     found=false
     while IFS= read -r file; do
@@ -155,7 +158,9 @@ while read -r package module; do
     done < <(cd "$root" && git ls-files -- "*/tests/it/$module.rs")
     check true "$found" "AC-M6-14-2 (a): spec test $package $module exists"
 done <<< "$CI_SPEC_TESTS"
-check 10 "$(grep -c . <<< "$CI_SPEC_TESTS")" "AC-M6-14-2 (a): number of spec tests"
+check false "$(grep -q 'm6_s47_one_file_system' <<< "$CI_SPEC_TESTS" && echo true || echo false)" \
+    "AC-M6-14-2 (a): non-spec heavy test m6_s47_one_file_system is excluded from CI_SPEC_TESTS"
+check 9 "$(grep -c . <<< "$CI_SPEC_TESTS")" "AC-M6-14-2 (a): number of spec tests"
 
 # AC-M6-14-2 (a)/(b): every integration test that reads root docs or site/ is in CI_SPEC_TESTS or
 # _site-tests (except tests that only inspect unrelated paths or comments).
@@ -331,7 +336,7 @@ check true "$(grep -qF 'KESTIC_SCREENSHOTS_ALLOW_MISSING=true just site' <<< "$s
     "AC-M6-14-2 (b): _site-tests runs online site build"
 check true "$(grep -qx '    just site-offline' <<< "$site_tests_recipe" && echo true || echo false)" \
     "AC-M6-14-2 (b): _site-tests runs offline site build"
-for mod in m6_s22_qt_requirement m6_s61_spec_sync ac_m7_276_6_ m7_docs_html; do
+for mod in m6_s22_qt_requirement m6_s61_spec_sync spec_verhalten_sync ac_m7_276_6_ m7_docs_html; do
     check true "$(grep -qF "$mod" <<< "$site_tests_recipe" && echo true || echo false)" \
         "AC-M6-14-2 (b): _site-tests runs $mod"
 done
