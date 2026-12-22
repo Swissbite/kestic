@@ -22,7 +22,7 @@ trap 'rm -rf "$tmp"' EXIT
 # A fresh workspace with the source directories the check walks.
 new_workspace() {
     rm -rf "$tmp/ws"
-    for d in build-stamp core i18n daemon gui test-support; do
+    for d in build-stamp core i18n pdeathsig daemon gui test-support; do
         mkdir -p "$tmp/ws/$d/src"
     done
 }

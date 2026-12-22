@@ -725,6 +725,7 @@ fn ac_m5_06_10_trust_anchor_only_with_test_feature() {
         "build-stamp",
         "core",
         "i18n",
+        "pdeathsig",
         "daemon",
         "gui",
         "test-support",

@@ -12,6 +12,7 @@ publish = false
 
 [dependencies]
 kestic-i18n = { path = "../i18n" }
+kestic-pdeathsig = { path = "../pdeathsig" }
 bzip2 = "0.6.1"
 getrandom = "0.4"
 jiff.workspace = true

@@ -59,7 +59,7 @@ Kestic is a young project (`v0.9.2`, UI polish, accessibility & tray improvement
 - **Offline ≥128-bit recovery kit:** Initializing a new repository creates an independent ≥128-bit recovery passphrase for offline storage (exported with `0600` permissions or saved to removable media with read-back verification) that Kestic does not store in the keyring; only when connecting an existing read-only repository via its recovery passphrase is that passphrase stored in the keyring so restores work.
 - **Verified SFTP host keys:** SFTP checks host keys strictly against Kestic's own `known_hosts` file alongside `~/.ssh/known_hosts` and `/etc/ssh/ssh_known_hosts` without ever modifying the latter two; unknown servers require explicit SHA-256 fingerprint confirmation before saving to Kestic's file, runs refuse changed keys, and entries stored only in Kestic's file can be replaced only after explicit fingerprint comparison in Test Connection.
 - **Staged key rotation:** Changing a repository password or renewing a recovery kit adds the new key, proves it with `restic snapshots`, saves it to the password store (or confirms offline storage), and checks key IDs before removing an old key — always leaving at least one proven working key intact.
-- **Graceful shutdown on sleep and logout:** On system sleep (`systemd-logind` `PrepareForSleep` delay inhibitor) and Plasma logout (`SIGTERM`, up to a 10 s shared shutdown deadline), Kestic interrupts active `restic` runs cleanly so `restic` can release repository locks before exiting (if a run cannot finish within the system delay or deadline, stale local locks can be unlocked in Kestic).
+- **Graceful shutdown on sleep, logout, and unexpected exit:** On system sleep (`systemd-logind` `PrepareForSleep` delay inhibitor) and Plasma logout (`SIGTERM`, up to a 10 s shared shutdown deadline), Kestic interrupts active `restic` runs cleanly so `restic` can release repository locks before exiting; if the background service terminates unexpectedly, active `restic` children also receive `SIGTERM` to release locks (if a run cannot finish within the system delay or deadline, or a process hangs, stale local locks can be unlocked in Kestic).
 - **No telemetry or phone-home:** Kestic collects no telemetry, usage analytics, or automatic crash reports; network connections go only to your configured destinations, plus GitHub on explicit restic release downloads or online handbook fallback (app updates are delivered solely via `apt` / KDE Discover).
 
 For attacker assumptions, trust boundaries (including the boundary of processes running as the same user or root), and full risk analysis, see the complete threat model in [docs/spec/architecture.md#threat-model-f18](docs/spec/architecture.md#threat-model-f18).
@@ -107,7 +107,6 @@ For attacker assumptions, trust boundaries (including the boundary of processes 
 ## Known limitations
 
 - **Append-only / immutable destinations:** Destinations that only allow appending (append-only, immutable) are not supported in `v0.9.2`, because retention and maintenance run `restic forget` and `prune`.
-- **Background service crash:** After an unexpected crash of the Kestic service (not a normal stop, sleep, or Plasma logout), a running `restic` process finishes on its own; Kestic does not stop it ([#140](https://github.com/Swissbite/kestic/issues/140)).
 
 ## Acknowledgements
 

@@ -13,11 +13,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// Directories scanned for referenced AC IDs.
-const SCAN_DIRS: [&str; 12] = [
+const SCAN_DIRS: [&str; 13] = [
     "core",
     "daemon",
     "gui",
     "i18n",
+    "pdeathsig",
     "test-support",
     "build-stamp",
     ".github",

@@ -19,6 +19,6 @@ while IFS= read -r -d '' f; do
         echo "ERROR: $f has $lines lines (limit $limit, NFR-12)" >&2
         oversized=1
     fi
-done < <(find build-stamp/src core/src i18n/src daemon/src gui/src test-support/src -type f \
+done < <(find build-stamp/src core/src i18n/src pdeathsig/src daemon/src gui/src test-support/src -type f \
     \( -name '*.rs' -o -name '*.qml' -o -name '*.cpp' \) -print0 | sort -z)
 exit "$oversized"

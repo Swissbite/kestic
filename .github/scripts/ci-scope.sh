@@ -36,6 +36,7 @@ kestic-core m6_s09_accessibility_docs
 kestic-core m6_s22_qt_requirement
 kestic-core m6_s42_dbus_api_spec
 kestic-core m6_s61_spec_sync
+kestic-core m6_s65_pdeathsig
 kestic-core m6_s67_code_areas
 kestic-core spec_verhalten_sync
 kestic-i18n m1_s16_i18n
