@@ -333,11 +333,13 @@ pub fn run_detail_error_info(
         }
     {
         let error_action = run_recovery_action(run, transport, unreadable_files);
-        let error_kind = Some(if run.status() == RunStatus::Error {
-            error_run_kind(run, transport)
-        } else {
-            run.error_kind().unwrap_or(ErrorKind::IncompleteSnapshot)
-        });
+        let error_kind = Some(
+            if run.status() == RunStatus::Error || matches!(run.kind(), RunKind::Maintenance) {
+                error_run_kind(run, transport)
+            } else {
+                run.error_kind().unwrap_or(ErrorKind::IncompleteSnapshot)
+            },
+        );
         let raw_detail = if let Some(kind) = run.error_kind() {
             presentation_from_error_kind(
                 kind,

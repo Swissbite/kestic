@@ -173,9 +173,14 @@ ActionScrollablePage {
         if (action === "check_restic_source") {
             return true;
         }
-        if (action === "update_stored_password" || action === "unlock_repository") {
+        if (action === "update_stored_password") {
             return appBackend.selected_run_destination_id !== ""
                 && Boolean(page.currentDestination);
+        }
+        if (action === "unlock_repository") {
+            return appBackend.selected_run_destination_id !== ""
+                && Boolean(page.currentDestination)
+                && !page.currentDestination.readOnly;
         }
         return false;
     }

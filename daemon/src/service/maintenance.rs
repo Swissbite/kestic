@@ -486,7 +486,9 @@ fn record_retention_failure_or_success(
     out: &mut MaintenanceOpOutcome,
 ) {
     let res = step.last;
-    out.last_exit = res.exit_code;
+    if !step.succeeded || !out.forget_failed {
+        out.last_exit = res.exit_code;
+    }
     if let Some(err) = step.error {
         out.last_exit = 1;
         let msg = redact_secrets(&run_error_detail(err), input.secret_strs);
@@ -495,6 +497,10 @@ fn record_retention_failure_or_success(
             .push(kestic_error_line(input.clock.now_utc(), &msg));
     }
     if step.succeeded {
+        out.detected_stale_locks = Some(0);
+        if out.error_kind == Some(ErrorKind::Locked) {
+            out.error_kind = None;
+        }
         if let Some(id) = backup_id {
             out.cleared_ids.push(id.clone());
             out.stats.forgets.push(MaintenanceForget {

@@ -326,6 +326,28 @@ fn issue_735_maintenance_warning_and_legacy_restore_exit_codes() {
         Some(RecoveryAction::UpdateStoredPassword)
     );
 
+    let mut maint_pw_legacy = Run::new_maintenance(&clock, dest_id.clone()).expect("maint");
+    maint_pw_legacy
+        .finish_warning(&clock, Some(12), None)
+        .expect("finish_warning");
+    let detail_pw_legacy = run_detail_error_info(&maint_pw_legacy, Transport::Other, &[]);
+    assert_eq!(detail_pw_legacy.error_kind, Some(ErrorKind::WrongPassword));
+    assert_eq!(
+        detail_pw_legacy.error_action,
+        Some(RecoveryAction::UpdateStoredPassword)
+    );
+
+    let mut maint_locked_legacy = Run::new_maintenance(&clock, dest_id.clone()).expect("maint");
+    maint_locked_legacy
+        .finish_warning(&clock, Some(11), None)
+        .expect("finish_warning");
+    let detail_locked_legacy = run_detail_error_info(&maint_locked_legacy, Transport::Other, &[]);
+    assert_eq!(detail_locked_legacy.error_kind, Some(ErrorKind::Locked));
+    assert_eq!(
+        detail_locked_legacy.error_action,
+        Some(RecoveryAction::UnlockRepository)
+    );
+
     // 2. Legacy restore runs without error_kind fall back to exit_code classification.
     let mut legacy_locked = Run::new_restore(&clock, dest_id.clone(), None).expect("restore");
     legacy_locked
