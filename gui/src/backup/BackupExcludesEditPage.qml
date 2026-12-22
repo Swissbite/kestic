@@ -515,6 +515,7 @@ EditorPage {
                         textFormat: Text.PlainText
                         font: Kirigami.Theme.fixedWidthFont
                         elide: Text.ElideMiddle
+                        property bool smokeAllowElide: true
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
                     }
