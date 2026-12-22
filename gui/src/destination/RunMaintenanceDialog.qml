@@ -29,19 +29,29 @@ Kirigami.Dialog {
     property string previewSummaryText: ""
     property bool previewSettled: false
     property bool previewFailed: false
+    property var currentDest: null
 
-    readonly property var currentDest: dialog.destId !== "" ? dialog.rootWindow.findDestinationData(dialog.destId) : null
+    function refreshDest() {
+        var d = dialog.destId !== "" ? dialog.rootWindow.findDestinationData(dialog.destId) : null;
+        dialog.currentDest = d;
+        if (d) {
+            dialog.destName = d.name;
+            dialog.pendingForgetCount = d.pendingForgetCount;
+            dialog.pruneSummary = d.pruneSummary;
+            dialog.checkSummary = d.checkSummary;
+        }
+    }
 
     function openForDestination(destinationId) {
         if (!destinationId) {
             return;
         }
-        var d = dialog.rootWindow.findDestinationData(destinationId);
         dialog.destId = destinationId;
-        dialog.destName = d ? d.name : "";
-        dialog.pendingForgetCount = d ? d.pendingForgetCount : 0;
-        dialog.pruneSummary = d ? d.pruneSummary : "";
-        dialog.checkSummary = d ? d.checkSummary : "";
+        dialog.destName = "";
+        dialog.pendingForgetCount = 0;
+        dialog.pruneSummary = "";
+        dialog.checkSummary = "";
+        dialog.refreshDest();
         dialog.previewSummaryText = "";
         dialog.previewSettled = false;
         dialog.previewFailed = false;
@@ -51,6 +61,11 @@ Kirigami.Dialog {
 
     Connections {
         target: dialog.appBackend
+        function onModelsUpdated() {
+            if (dialog.visible) {
+                dialog.refreshDest();
+            }
+        }
         function onMaintenancePreviewReady(dId, summaryJson, errorMessage) {
             if (!dialog.visible || dId !== dialog.destId) {
                 return;
