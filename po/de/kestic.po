@@ -1407,7 +1407,7 @@ msgstr[1] "%1 Einträge entfernen"
 msgid ""
 "These excluded folders no longer exist on disk. Select the entries to remove:"
 msgstr ""
-"Diese ausgeschlossenen Ordner existieren auf der Platte nicht mehr. Zu "
+"Diese ausgeschlossenen Ordner existieren auf dem Datenträger nicht mehr. Zu "
 "entfernende Einträge auswählen:"
 
 #: gui/src/backup/ConditionOverrideDialog.qml

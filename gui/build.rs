@@ -56,6 +56,7 @@ const SMOKE_CPP_FILES: &[&str] = &[
     "src/smoke/smoke_m7_701.cpp",
     "src/smoke/smoke_m8_s552.cpp",
     "src/smoke/smoke_m8_s547.cpp",
+    "src/smoke/smoke_m8_s551.cpp",
     "src/smoke/smoke_m7_change_password.cpp",
     "src/smoke/smoke_layout_invariants.cpp",
     "src/smoke/smoke_m8_layout_sweep.cpp",
