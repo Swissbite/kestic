@@ -376,7 +376,9 @@ impl AdoptWorker {
             home: home.as_deref(),
             on_adopted: &mut on_adopted,
         };
+        let dir_guard = crate::removable_drives::RemovableDirGuard::open(&self.dest);
         let outcome = execute_adoption(&self.ids, &self.dest, &mut access);
+        drop(dir_guard);
         let interruption = shared.lock_unpoisoned().run_interruption(self.run.id());
         let status = adopt_run_status(
             &outcome,

@@ -14,8 +14,8 @@ use crate::notifications::{
 };
 use crate::service::destination::availability::{
     DestinationClaimGuard, apply_removable_probe_results, check_source_status_bounded,
-    dispatch_uuid_mismatch_notices, drain_queued_backups_async, probe_removable_for_run,
-    unlockable_stale_lock_count,
+    dispatch_uuid_mismatch_notices, drain_queued_backups_async, maybe_emit_removable_safe_notice,
+    probe_removable_for_run, unlockable_stale_lock_count,
 };
 use crate::service::error::parse_backup_id;
 use crate::service::error::{
@@ -686,10 +686,7 @@ fn execute_backup_worker(args: BackupWorkerArgs) {
             recheck_guard,
         );
     }
-    crate::service::destination::availability::maybe_emit_removable_safe_notice(
-        &shared_worker,
-        &ctx.dest.id,
-    );
+    maybe_emit_removable_safe_notice(&shared_worker, &ctx.dest.id);
 }
 
 /// The exit code a run that failed with `err` records: none where the source or the destination

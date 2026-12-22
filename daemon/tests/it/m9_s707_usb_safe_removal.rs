@@ -7,21 +7,25 @@
 
 use crate::common;
 
-use common::fakes::{FakeJobViewHandle, FakeUDisks2Filesystem, FakeUDisks2Handle};
+use common::fakes::{
+    FakeJobViewHandle, FakeLogindHandle, FakeUDisks2Filesystem, FakeUDisks2Handle,
+};
 use common::invoke_notification_action;
 use common::m3::{
-    M3Rig, StdFakes, latest_variant, settle, wait_for_notifications, wait_for_state,
-    write_incompressible_dataset,
+    M3Rig, StdFakes, latest_variant, settle, wait_for_notifications, wait_for_run_finished,
+    wait_for_state,
 };
 use common::run_isolated_test;
 use kestic_core::model::{
     Backup, BackupId, Destination, DestinationId, DestinationKind, RunStatus, Schedule, Source,
 };
 use kestic_daemon::dbus_api::{BackendSecrets, DaemonStateDto, DestinationSummaryDto};
-use kestic_i18n::codes::{EjectOutcome, ServiceErrorCode};
+use kestic_i18n::codes::{EjectOutcome, OverallStatusKind, ServiceErrorCode};
 use kestic_test_support::password::strong_password;
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 use time::OffsetDateTime;
 use time::macros::datetime;
@@ -98,10 +102,10 @@ fn has_open_fd_for(dir: &Path) -> bool {
     })
 }
 
-/// AC-M9-707-1: (a) While a run on a removable destination is active, Plasma `JobView` and
-/// System Tray stay active and the daemon holds an open directory handle on the resolved
-/// destination path; (b) the handle is dropped before releasing the destination claim and before
-/// sending the completion notice (and on cancel).
+/// AC-M9-707-1: (a) While a run (`Backup`, `Maintenance`) on a removable destination is active,
+/// Plasma `JobView` and System Tray (`OverallStatusKind::Running`) stay active and the daemon holds
+/// an open directory handle on the resolved destination path; (b) the handle is dropped before
+/// releasing the destination claim and before sending the completion notice (and on cancel).
 #[test]
 fn ac_m9_707_1_open_handle_and_progress_while_running() {
     run_isolated_test(
@@ -123,15 +127,15 @@ fn ac_m9_707_1_open_handle_and_progress_while_running() {
             let dest_id = add_usb_destination(&rig, "UsbDest", &repo_dir);
             let backup_id =
                 add_backup_for(&rig, "UsbBackup", &src_dir, &dest_id, Schedule::ManualOnly);
-            write_incompressible_dataset(&src_dir, 10, 4 * 1024 * 1024);
 
+            rig.wrapper.hold("backup");
             let run_id = rig
                 .daemon
                 .client
                 .start_backup(backup_id.as_str())
                 .expect("StartBackup");
 
-            wait_for_state(
+            let state = wait_for_state(
                 &rig.daemon.client,
                 Duration::from_secs(15),
                 "running",
@@ -141,18 +145,20 @@ fn ac_m9_707_1_open_handle_and_progress_while_running() {
                 has_open_fd_for(&repo_dir),
                 "(a) daemon holds an open directory handle on the removable destination while running"
             );
+            assert_eq!(
+                state.overall.kind,
+                OverallStatusKind::Running,
+                "(a) overall/System Tray status is Running while backup is active"
+            );
             assert!(
-                job_view
-                    .recorder
-                    .request_count
-                    .load(std::sync::atomic::Ordering::SeqCst)
-                    > 0,
+                job_view.recorder.request_count.load(Ordering::SeqCst) > 0,
                 "(a) Plasma JobView is active while running"
             );
 
-            // Cancel the run and verify the handle is dropped before releasing the claim and no
-            // completion notice is sent.
+            // (b) Cancel the held run and verify the handle is dropped before releasing the claim
+            // and no completion notice is sent.
             rig.daemon.client.cancel_run(&run_id).expect("CancelRun");
+            rig.wrapper.release("backup");
             wait_for_state(
                 &rig.daemon.client,
                 Duration::from_secs(15),
@@ -172,6 +178,38 @@ fn ac_m9_707_1_open_handle_and_progress_while_running() {
                 notices.is_empty(),
                 "(b) cancelled run sends no safe-removal notice: {notices:?}"
             );
+
+            // (a) + (b) Maintenance run also holds open directory handle while active and drops on finish.
+            rig.wrapper.hold("check");
+            let maint_run_id = rig
+                .daemon
+                .client
+                .run_destination_maintenance(dest_id.as_str())
+                .expect("RunDestinationMaintenance");
+            wait_for_state(
+                &rig.daemon.client,
+                Duration::from_secs(15),
+                "maintenance running",
+                |s| dest_summary(s, &dest_id).maintenance_running && has_open_fd_for(&repo_dir),
+            );
+            assert!(
+                has_open_fd_for(&repo_dir),
+                "(a) daemon holds open directory handle during Maintenance run"
+            );
+            rig.wrapper.release("check");
+            let maint_run =
+                wait_for_run_finished(&rig.daemon.client, &maint_run_id, Duration::from_secs(20));
+            assert_eq!(maint_run.status(), RunStatus::Ok);
+            wait_for_state(
+                &rig.daemon.client,
+                Duration::from_secs(10),
+                "maint idle",
+                |s| !dest_summary(s, &dest_id).busy,
+            );
+            assert!(
+                !has_open_fd_for(&repo_dir),
+                "(b) open directory handle dropped after Maintenance finishes"
+            );
         },
     );
 }
@@ -187,6 +225,7 @@ fn ac_m9_707_2_completion_notice_f3_exception_and_batching() {
         "KESTIC_M9_707_2_INNER",
         |root| {
             let udisks = FakeUDisks2Handle::start();
+            let logind = FakeLogindHandle::start();
             let fakes = StdFakes::start();
             let rig = M3Rig::start(root, &latest_variant(), "M9S707B", T0, |_| {});
 
@@ -249,8 +288,8 @@ fn ac_m9_707_2_completion_notice_f3_exception_and_batching() {
             assert_eq!(notices.len(), 1, "(d) batch emits exactly one notice");
             let notice = &notices[0];
             assert!(
-                notice.summary.contains("TravelDrive") || notice.body.contains("TravelDrive"),
-                "(a) notification names the drive: {notice:?}"
+                notice.summary.contains("TravelDrive"),
+                "(a) notification summary names the drive: {notice:?}"
             );
             assert_eq!(
                 notice.urgency,
@@ -285,19 +324,106 @@ fn ac_m9_707_2_completion_notice_f3_exception_and_batching() {
                 "(d) b2 finished Ok"
             );
 
-            // (c) Error does not emit RemovableBackupFinished (only BackupFailed).
-            fakes.notif.clear();
-            fs::remove_dir_all(&src1).expect("remove src1 to trigger source error");
-            let _ = rig.daemon.client.start_backup(b1.as_str());
-            settle();
-            let err_notices = fakes.notif.snapshot();
-            assert!(
-                err_notices
-                    .iter()
-                    .all(|n| n.event_id.as_deref() != Some("RemovableBackupFinished")),
-                "(c) error run never emits RemovableBackupFinished: {err_notices:?}"
+            // (c) Warning, Interrupted, and Error do not emit RemovableBackupFinished.
+            assert_no_safe_notice_on_non_ok_runs(
+                &rig, &fakes, &logind, &usb_dest, &b1, &src1, &repo_dir,
             );
         },
+    );
+}
+
+fn assert_no_safe_notice_on_non_ok_runs(
+    rig: &M3Rig,
+    fakes: &StdFakes,
+    logind: &FakeLogindHandle,
+    dest_id: &DestinationId,
+    b1: &BackupId,
+    src1: &Path,
+    repo_dir: &Path,
+) {
+    fakes.notif.clear();
+    let secret_file = src1.join("unreadable.txt");
+    fs::write(&secret_file, b"secret").expect("write unreadable");
+    fs::set_permissions(&secret_file, fs::Permissions::from_mode(0o000)).expect("chmod 000");
+    let warn_run_id = rig
+        .daemon
+        .client
+        .start_backup(b1.as_str())
+        .expect("StartBackup warning");
+    let warn_run = wait_for_run_finished(&rig.daemon.client, &warn_run_id, Duration::from_secs(20));
+    let _ = fs::set_permissions(&secret_file, fs::Permissions::from_mode(0o644));
+    assert_eq!(warn_run.status(), RunStatus::Warning, "(c) warning run");
+    wait_for_state(
+        &rig.daemon.client,
+        Duration::from_secs(10),
+        "warn idle",
+        |s| !dest_summary(s, dest_id).busy,
+    );
+    settle();
+    assert!(
+        fakes
+            .notif
+            .snapshot()
+            .iter()
+            .all(|n| n.event_id.as_deref() != Some("RemovableBackupFinished")),
+        "(c) warning run never emits RemovableBackupFinished"
+    );
+
+    // Error run (missing config file inside repo -> RepoMissing exit 10).
+    fakes.notif.clear();
+    let repo_config = repo_dir.join("config");
+    let saved_cfg = fs::read(&repo_config).expect("read repo config");
+    fs::remove_file(&repo_config).expect("remove repo config");
+    let err_run_id = rig
+        .daemon
+        .client
+        .start_backup(b1.as_str())
+        .expect("StartBackup error");
+    let err_run = wait_for_run_finished(&rig.daemon.client, &err_run_id, Duration::from_secs(20));
+    fs::write(&repo_config, saved_cfg).expect("restore repo config");
+    assert_eq!(err_run.status(), RunStatus::Error, "(c) error run");
+    wait_for_state(
+        &rig.daemon.client,
+        Duration::from_secs(10),
+        "err idle",
+        |s| !dest_summary(s, dest_id).busy,
+    );
+    settle();
+    assert!(
+        fakes
+            .notif
+            .snapshot()
+            .iter()
+            .all(|n| n.event_id.as_deref() != Some("RemovableBackupFinished")),
+        "(c) error run never emits RemovableBackupFinished"
+    );
+
+    // Interrupted via PrepareForSleep(true) while held.
+    fakes.notif.clear();
+    rig.wrapper.hold("backup");
+    let int_run_id = rig
+        .daemon
+        .client
+        .start_backup(b1.as_str())
+        .expect("StartBackup sleep");
+    wait_for_state(&rig.daemon.client, Duration::from_secs(10), "held", |s| {
+        s.backups.iter().any(|b| b.active_run.is_some())
+    });
+    logind.emit_prepare_for_sleep(true);
+    rig.wrapper.release("backup");
+    let int_run = wait_for_run_finished(&rig.daemon.client, &int_run_id, Duration::from_secs(20));
+    assert_eq!(
+        int_run.status(),
+        RunStatus::Interrupted,
+        "(c) interrupted run"
+    );
+    settle();
+    let int_notices = fakes.notif.snapshot();
+    assert!(
+        int_notices
+            .iter()
+            .all(|n| n.event_id.as_deref() != Some("RemovableBackupFinished")),
+        "(c) interrupted run never emits RemovableBackupFinished: {int_notices:?}"
     );
 }
 
@@ -399,7 +525,7 @@ fn ac_m9_707_3_eject_guards_busy_luks_and_multipartition() {
         "KESTIC_M9_707_3B_INNER",
         |root| {
             let udisks = FakeUDisks2Handle::start();
-            let _fakes = StdFakes::start();
+            let fakes = StdFakes::start();
             let rig = M3Rig::start(root, &latest_variant(), "M9S707D", T0, |_| {});
 
             // Non-removable destination -> InvalidInput.
@@ -416,6 +542,7 @@ fn ac_m9_707_3_eject_guards_busy_luks_and_multipartition() {
             let mount1 = root.join(&rig.sub).join("media").join("Part1");
             let mount2 = root.join(&rig.sub).join("media").join("Part2");
             let repo1 = mount1.join("kestic-repo");
+            let src1 = root.join(&rig.sub).join("src1");
             let mut fs1 = usb_fs("sdb1", "uuid-part1", "Part1", &mount1);
             fs1.drive_name = "shared_drive".to_string();
             let mut fs2 = usb_fs("sdb2", "uuid-part2", "Part2", &mount2);
@@ -424,6 +551,35 @@ fn ac_m9_707_3_eject_guards_busy_luks_and_multipartition() {
             udisks.add_filesystem(fs2);
 
             let dest1 = add_usb_destination(&rig, "UsbPart1", &repo1);
+            let b1 = add_backup_for(&rig, "UsbPart1B", &src1, &dest1, Schedule::ManualOnly);
+
+            // Busy destination (active backup) -> AlreadyRunning.
+            rig.wrapper.hold("backup");
+            let run_id = rig
+                .daemon
+                .client
+                .start_backup(b1.as_str())
+                .expect("StartBackup busy");
+            wait_for_state(&rig.daemon.client, Duration::from_secs(10), "busy", |s| {
+                dest_summary(s, &dest1).busy
+            });
+            let busy_run_err = rig
+                .daemon
+                .client
+                .eject_destination(dest1.as_str())
+                .expect_err("busy destination refused");
+            assert_eq!(
+                busy_run_err.code(),
+                ServiceErrorCode::AlreadyRunning,
+                "(b) active backup refuses EjectDestination with AlreadyRunning"
+            );
+            rig.wrapper.release("backup");
+            let _ = wait_for_run_finished(&rig.daemon.client, &run_id, Duration::from_secs(20));
+            wait_for_state(&rig.daemon.client, Duration::from_secs(10), "idle", |s| {
+                !dest_summary(s, &dest1).busy
+            });
+
+            // Now eject dest1: sibling partition sdb2 still mounted -> UnmountedOtherVolumesMounted.
             let res = rig
                 .daemon
                 .client
@@ -440,12 +596,31 @@ fn ac_m9_707_3_eject_guards_busy_luks_and_multipartition() {
                 "(b) only Unmount called when sibling partition mounted"
             );
 
-            // DeviceBusy -> DriveBusy.
+            // DeviceBusy -> DriveBusy, and ActionInvoked on DeviceBusy sends calm failure notice.
             let mount3 = root.join(&rig.sub).join("media").join("BusyDrive");
             let repo3 = mount3.join("kestic-repo");
+            let src3 = root.join(&rig.sub).join("src3");
             udisks.add_filesystem(usb_fs("sdc1", "uuid-busy", "BusyDrive", &mount3));
-            udisks.set_unmount_error("sdc1", Some("org.freedesktop.UDisks2.Error.DeviceBusy"));
             let dest3 = add_usb_destination(&rig, "UsbBusy", &repo3);
+            let b3 = add_backup_for(&rig, "UsbBusyB", &src3, &dest3, Schedule::ManualOnly);
+            fakes.notif.clear();
+            rig.daemon
+                .client
+                .start_backup(b3.as_str())
+                .expect("StartBackup busy drive");
+            wait_for_notifications(
+                &fakes.notif,
+                "RemovableBackupFinished",
+                1,
+                Duration::from_secs(20),
+            );
+            let busy_notice = fakes
+                .notif
+                .snapshot()
+                .into_iter()
+                .find(|n| n.event_id.as_deref() == Some("RemovableBackupFinished"))
+                .expect("RemovableBackupFinished notice");
+            udisks.set_unmount_error("sdc1", Some("org.freedesktop.UDisks2.Error.DeviceBusy"));
             let busy_err = rig
                 .daemon
                 .client
@@ -456,48 +631,65 @@ fn ac_m9_707_3_eject_guards_busy_luks_and_multipartition() {
                 ServiceErrorCode::DriveBusy,
                 "(c) DeviceBusy maps to DriveBusy"
             );
-
-            // LUKS backing: Unmount cleartext -> Lock backing -> PowerOff drive.
-            let mount4 = root.join(&rig.sub).join("media").join("LuksDrive");
-            let repo4 = mount4.join("kestic-repo");
-            let mut backing = usb_fs("sdd1", "uuid-luks-raw", "LuksRaw", &mount4);
-            backing.mount_points.clear();
-            backing.drive_name = "luks_drive".to_string();
-            let mut cleartext = usb_fs("dm_0", "uuid-luks-clear", "LuksClear", &mount4);
-            cleartext.drive_name = "luks_drive".to_string();
-            udisks.add_filesystem(backing);
-            udisks.add_filesystem(cleartext);
-            udisks.set_crypto_backing("dm_0", "sdd1");
-            let dest4 = add_usb_destination(&rig, "UsbLuks", &repo4);
-            let luks_res = rig
-                .daemon
-                .client
-                .eject_destination(dest4.as_str())
-                .expect("EjectDestination LUKS");
-            assert_eq!(luks_res.outcome, EjectOutcome::Ejected);
-            let calls = udisks.recorded_calls();
+            fakes.notif.clear();
+            invoke_notification_action(&fakes.notif_conn, &busy_notice, "eject");
+            wait_for_notifications(&fakes.notif, "ManualRunBlocked", 1, Duration::from_secs(10));
+            let fail_notice = fakes
+                .notif
+                .snapshot()
+                .into_iter()
+                .find(|n| n.event_id.as_deref() == Some("ManualRunBlocked"))
+                .expect("calm eject failure notice");
             assert!(
-                calls.ends_with(&[
-                    "Unmount:dm_0".to_string(),
-                    "Lock:sdd1".to_string(),
-                    "PowerOff:luks_drive".to_string(),
-                ]),
-                "(b) LUKS sequence Unmount -> Lock -> PowerOff: {calls:?}"
+                fail_notice.summary.contains("BusyDrive")
+                    && fail_notice.body.contains("still in use"),
+                "(c) calm failure notice names drive and busy reason: {fail_notice:?}"
             );
-            assert!(!udisks.force_seen(), "(b) never passes force: true");
 
-            // SD card reader (!CanPowerOff && !Ejectable): returns Ejected cleanly after Unmount.
-            let mount5 = root.join(&rig.sub).join("media").join("SdCard");
-            let repo5 = mount5.join("kestic-repo");
-            udisks.add_filesystem(usb_fs("mmcblk0p1", "uuid-sd", "SdCard", &mount5));
-            udisks.set_drive_capabilities("drive_mmcblk0p1", false, false);
-            let dest5 = add_usb_destination(&rig, "UsbSd", &repo5);
-            let sd_res = rig
-                .daemon
-                .client
-                .eject_destination(dest5.as_str())
-                .expect("EjectDestination SD");
-            assert_eq!(sd_res.outcome, EjectOutcome::Ejected);
+            // LUKS backing + SD card reader.
+            assert_luks_and_sd_eject(&rig, &udisks, root);
         },
     );
+}
+
+fn assert_luks_and_sd_eject(rig: &M3Rig, udisks: &FakeUDisks2Handle, root: &Path) {
+    let mount4 = root.join(&rig.sub).join("media").join("LuksDrive");
+    let repo4 = mount4.join("kestic-repo");
+    let mut backing = usb_fs("sdd1", "uuid-luks-raw", "LuksRaw", &mount4);
+    backing.mount_points.clear();
+    backing.drive_name = "luks_drive".to_string();
+    let mut cleartext = usb_fs("dm_0", "uuid-luks-clear", "LuksClear", &mount4);
+    cleartext.drive_name = "luks_drive".to_string();
+    udisks.add_filesystem(backing);
+    udisks.add_filesystem(cleartext);
+    udisks.set_crypto_backing("dm_0", "sdd1");
+    let dest4 = add_usb_destination(rig, "UsbLuks", &repo4);
+    let luks_res = rig
+        .daemon
+        .client
+        .eject_destination(dest4.as_str())
+        .expect("EjectDestination LUKS");
+    assert_eq!(luks_res.outcome, EjectOutcome::Ejected);
+    let calls = udisks.recorded_calls();
+    assert!(
+        calls.ends_with(&[
+            "Unmount:dm_0".to_string(),
+            "Lock:sdd1".to_string(),
+            "PowerOff:luks_drive".to_string(),
+        ]),
+        "(b) LUKS sequence Unmount -> Lock -> PowerOff: {calls:?}"
+    );
+    assert!(!udisks.force_seen(), "(b) never passes force: true");
+
+    let mount5 = root.join(&rig.sub).join("media").join("SdCard");
+    let repo5 = mount5.join("kestic-repo");
+    udisks.add_filesystem(usb_fs("mmcblk0p1", "uuid-sd", "SdCard", &mount5));
+    udisks.set_drive_capabilities("drive_mmcblk0p1", false, false);
+    let dest5 = add_usb_destination(rig, "UsbSd", &repo5);
+    let sd_res = rig
+        .daemon
+        .client
+        .eject_destination(dest5.as_str())
+        .expect("EjectDestination SD");
+    assert_eq!(sd_res.outcome, EjectOutcome::Ejected);
 }

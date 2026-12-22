@@ -653,6 +653,7 @@ impl FakeUDisks2FilesystemIface {
     fn unmount(&self, options: HashMap<String, OwnedVariant>) -> zbus::fdo::Result<()> {
         let mut state = self.state.lock().expect("udisks2 state");
         check_no_force(&mut state, &options);
+        drop(options);
         state.calls.push(format!("Unmount:{}", self.device_name));
         if let Some(err_name) = state.unmount_errors.get(&self.device_name).cloned() {
             return Err(zbus::fdo::Error::Failed(err_name));
@@ -687,6 +688,7 @@ impl FakeUDisks2EncryptedIface {
     fn lock(&self, options: HashMap<String, OwnedVariant>) -> zbus::fdo::Result<()> {
         let mut state = self.state.lock().expect("udisks2 state");
         check_no_force(&mut state, &options);
+        drop(options);
         state.calls.push(format!("Lock:{}", self.device_name));
         state
             .crypto_backing
@@ -705,6 +707,7 @@ impl FakeUDisks2DriveIface {
     fn power_off(&self, options: HashMap<String, OwnedVariant>) -> zbus::fdo::Result<()> {
         let mut state = self.state.lock().expect("udisks2 state");
         check_no_force(&mut state, &options);
+        drop(options);
         state.calls.push(format!("PowerOff:{}", self.drive_name));
         state
             .filesystems
@@ -715,6 +718,7 @@ impl FakeUDisks2DriveIface {
     fn eject(&self, options: HashMap<String, OwnedVariant>) -> zbus::fdo::Result<()> {
         let mut state = self.state.lock().expect("udisks2 state");
         check_no_force(&mut state, &options);
+        drop(options);
         state.calls.push(format!("Eject:{}", self.drive_name));
         state
             .filesystems

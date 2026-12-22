@@ -1166,7 +1166,13 @@ pub(crate) fn eject_destination(
     shared: &Arc<Mutex<DaemonCore>>,
     destination_id: &str,
 ) -> Result<crate::dbus_api::EjectDestinationResultDto, KesticServiceErr> {
-    let d_id = crate::service::error::parse_destination_id(destination_id)?;
+    use crate::dbus_api::EjectDestinationResultDto;
+    use crate::removable_drives::{EjectError, eject_removable_destination};
+    use crate::service::error::parse_destination_id;
+    use crate::service::restore::runner::start_pending_restores;
+    use kestic_core::model::BackupId;
+
+    let d_id = parse_destination_id(destination_id)?;
     let (dest, monitor_bus, mut claim_guard) = {
         let mut guard = shared.lock_unpoisoned();
         let dest = guard
@@ -1180,7 +1186,13 @@ pub(crate) fn eject_destination(
                 dest.name
             )));
         }
-        if guard.claims.has_any_activity(&d_id) {
+        let has_queued = guard.ephemeral.queued_backups.iter().any(|bid| {
+            guard
+                .config
+                .backup(bid)
+                .is_some_and(|b| b.destination_id == d_id)
+        });
+        if guard.claims.has_any_activity(&d_id) || has_queued {
             return Err(KesticServiceErr::AlreadyRunning(format!(
                 "destination '{}' is currently busy",
                 dest.name
@@ -1190,25 +1202,19 @@ pub(crate) fn eject_destination(
         (dest, guard.monitor_bus.clone(), claim_guard)
     };
 
-    let outcome = crate::removable_drives::eject_removable_destination(&dest, &monitor_bus)
-        .map_err(|err| match err {
-            crate::removable_drives::EjectError::Busy(m) => KesticServiceErr::DriveBusy(m),
-            crate::removable_drives::EjectError::Unreachable(m) => {
-                KesticServiceErr::DestinationUnreachable(m)
-            }
-            crate::removable_drives::EjectError::Failed(m) => KesticServiceErr::Internal(m),
-        });
+    let attempt = eject_removable_destination(&dest, &monitor_bus);
+    let outcome = attempt.result.map_err(|err| match err {
+        EjectError::Busy(m) => KesticServiceErr::DriveBusy(m),
+        EjectError::Unreachable(m) => KesticServiceErr::DestinationUnreachable(m),
+        EjectError::Failed(m) => KesticServiceErr::Internal(m),
+    });
 
-    // Release EjectDestination's own claim before refreshing availability, clearing
-    // removable_connected / armed_on_connect, and emitting StatusChanged.
-    {
+    // Release EjectDestination's own claim and clear removable state atomically in one lock
+    // acquisition whenever the filesystem was unmounted (even if a later Lock/PowerOff failed).
+    let status_update = {
         let mut guard = shared.lock_unpoisoned();
         guard.release_claim(&d_id, &mut claim_guard);
-    }
-
-    if outcome.is_ok() {
-        let (state_dto, conn_opt) = {
-            let mut guard = shared.lock_unpoisoned();
+        if attempt.unmounted {
             let now = guard.clock.now_utc();
             guard.probes.removable_connected.insert(d_id.clone(), false);
             guard.probes.dest_uuid_mismatch.remove(&d_id);
@@ -1221,7 +1227,10 @@ pub(crate) fn eject_destination(
                     checked_at_unix: now.unix_timestamp(),
                 },
             );
-            let backup_ids: Vec<kestic_core::model::BackupId> = guard
+            let mut ds = guard.load_destination_maintenance_state(&d_id);
+            ds.last_connected_at = Some(now);
+            let _ = guard.store_destination_maintenance_state(&d_id, &ds);
+            let backup_ids: Vec<BackupId> = guard
                 .config
                 .backups
                 .iter()
@@ -1232,15 +1241,28 @@ pub(crate) fn eject_destination(
                 guard.ephemeral.armed_on_connect.remove(&bid);
             }
             guard.ephemeral.pending_removable_safe_notice.remove(&d_id);
-            (guard.push_tray_state(), guard.conn.clone())
-        };
+            Some((guard.push_tray_state(), guard.conn.clone()))
+        } else {
+            None
+        }
+    };
+
+    if let Some((state_dto, conn_opt)) = status_update {
         if let Some(conn) = conn_opt {
             emit_status_changed(&conn, &state_dto);
         }
-        trigger_background_availability_probe(Arc::clone(shared));
+        let shared_refresh = Arc::clone(shared);
+        thread::spawn(move || {
+            refresh_availability_unlocked(&shared_refresh, true);
+        });
     }
 
-    outcome.map(|o| crate::dbus_api::EjectDestinationResultDto { outcome: o })
+    if outcome.is_err() {
+        start_pending_restores(shared, &d_id);
+        drain_queued_backups_async(shared);
+    }
+
+    outcome.map(|o| EjectDestinationResultDto { outcome: o })
 }
 
 /// Emits `RemovableBackupFinished` when a removable destination has a pending completion notice
@@ -1249,6 +1271,10 @@ pub(in crate::service) fn maybe_emit_removable_safe_notice(
     shared: &Arc<Mutex<DaemonCore>>,
     dest_id: &DestinationId,
 ) {
+    use crate::notifications::{KesticEvent, NotificationAction, send_configured_notification};
+    use crate::removable_drives::is_destination_mounted_in_udisks2;
+    use crate::service::schedule::is_destination_maintenance_due;
+
     let candidate = {
         let mut guard = shared.lock_unpoisoned();
         if !guard
@@ -1298,7 +1324,7 @@ pub(in crate::service) fn maybe_emit_removable_safe_notice(
             return;
         }
         if !guard.scheduled_probe_blocked(now)
-            && crate::service::schedule::is_destination_maintenance_due(&mut guard, &dest, now)
+            && is_destination_maintenance_due(&mut guard, &dest, now)
         {
             return;
         }
@@ -1321,14 +1347,13 @@ pub(in crate::service) fn maybe_emit_removable_safe_notice(
             .unwrap_or(&dest.name);
         let summary = i18n("Backup on “%1” finished").subs(&[drive_name]);
         let body: String = i18n("You can safely remove the drive now.").into();
-        let actions =
-            if crate::removable_drives::is_destination_mounted_in_udisks2(&dest, &monitor_bus) {
-                vec![crate::notifications::NotificationAction::EjectDestination(
-                    dest.id.as_str().to_string(),
-                )]
-            } else {
-                Vec::new()
-            };
+        let actions = if is_destination_mounted_in_udisks2(&dest, &monitor_bus) {
+            vec![NotificationAction::EjectDestination(
+                dest.id.as_str().to_string(),
+            )]
+        } else {
+            Vec::new()
+        };
         let _ = send_configured_notification(
             &notif_settings,
             KesticEvent::RemovableBackupFinished,

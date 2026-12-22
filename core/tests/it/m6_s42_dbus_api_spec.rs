@@ -86,7 +86,7 @@ fn ac_m9_707_4_spec_documents_safe_removal_and_f3_exception() {
         "dbus-api.md documents EjectDestination and DriveBusy"
     );
     assert!(
-        ui_spec.contains("RemovableBackupFinished") || ui_spec.contains("AC-M9-707"),
+        ui_spec.contains("RemovableBackupFinished") && ui_spec.contains("AC-M9-707-2"),
         "oberflaeche.md documents F3 exception for removable drives"
     );
     assert!(

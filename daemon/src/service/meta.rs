@@ -16,7 +16,9 @@
 //! scheduler runs it later.
 
 use super::backup::runner::{failed_run_exit_code, load_dest_secrets, secret_strs};
-use super::destination::availability::drain_queued_backups_async;
+use super::destination::availability::{
+    drain_queued_backups_async, maybe_emit_removable_safe_notice, probe_removable_for_run,
+};
 use super::error::{KesticServiceErr, backup_run_error_kind, localized_backup_run_error};
 use super::restore::runner::start_pending_restores;
 use super::state::summary::NewActiveRun;
@@ -563,6 +565,8 @@ fn execute_meta_run(shared: &Arc<Mutex<DaemonCore>>, start: MetaStart, resolved:
     let secrets_owned = load_dest_secrets(&dest, deps.secret_store.as_ref());
     let secrets = secret_strs(&secrets_owned);
     let run_id = run.id().clone();
+    let mut dest = dest;
+    let _ = probe_removable_for_run(shared, &mut dest, deps.clock.now_unix_secs());
     let may_forget = || {
         shared
             .lock_unpoisoned()
@@ -640,7 +644,7 @@ fn execute_meta_run(shared: &Arc<Mutex<DaemonCore>>, start: MetaStart, resolved:
     }
     start_pending_restores(shared, &dest.id);
     drain_queued_backups_async(shared);
-    crate::service::destination::availability::maybe_emit_removable_safe_notice(shared, &dest.id);
+    maybe_emit_removable_safe_notice(shared, &dest.id);
 }
 
 /// A written document counts even when the run was stopped during its `forget`; a `forget` alone
@@ -839,8 +843,10 @@ fn recheck_listing(
     mut dispatch_guard: MetaDispatchGuard,
     verify_host_key: bool,
 ) {
-    let dir_guard = crate::removable_drives::RemovableDirGuard::open(dest);
-    let access = SnapshotListAccess::from_runtime(runtime, dest, &[]);
+    let mut resolved_dest = dest.clone();
+    let _ = probe_removable_for_run(shared, &mut resolved_dest, runtime.clock.now_unix_secs());
+    let dir_guard = crate::removable_drives::RemovableDirGuard::open(&resolved_dest);
+    let access = SnapshotListAccess::from_runtime(runtime, &resolved_dest, &[]);
     let listing = if verify_host_key {
         list_meta_snapshots_for_backup(backup_id, &access)
     } else {
@@ -867,7 +873,7 @@ fn recheck_listing(
         guard.state_publication()
     };
     pub_state.publish();
-    crate::service::destination::availability::maybe_emit_removable_safe_notice(shared, &dest.id);
+    maybe_emit_removable_safe_notice(shared, &dest.id);
 }
 
 /// Records that `dest` holds the current document of `backup`, written at `at` by a run that
