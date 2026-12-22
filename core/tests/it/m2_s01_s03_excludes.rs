@@ -1874,14 +1874,8 @@ fn ac_m8_551_2_apply_missing_exclude_cleanup_removes_only_selected() {
     .join("\n");
 
     // (a) Remove only folder index 1 and line 3; keep folder 2 and line 5 (unselected).
-    let (new_folders, new_lines) = apply_missing_exclude_cleanup(
-        &source,
-        &folders,
-        &lines_text,
-        &[1],
-        &[3],
-        Some(&home),
-    );
+    let (new_folders, new_lines) =
+        apply_missing_exclude_cleanup(&source, &folders, &lines_text, &[1], &[3], Some(&home));
     assert_eq!(
         new_folders,
         vec!["$HOME/Existing".to_string(), "$HOME/MissingB".to_string()]

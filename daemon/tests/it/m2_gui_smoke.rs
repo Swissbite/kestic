@@ -659,23 +659,30 @@ fn issue_551_excludes_cleanup_missing_folders_gui_smoke() {
         .excludes
         .folders
         .push(src_dir.join("alpha").to_string_lossy().into_owned());
-    backup_reachable
-        .excludes
-        .folders
-        .push(src_dir.join("missing_folder").to_string_lossy().into_owned());
+    backup_reachable.excludes.folders.push(
+        src_dir
+            .join("missing_folder")
+            .to_string_lossy()
+            .into_owned(),
+    );
     backup_reachable.excludes.lines = vec![
         "sub/missing_expert".to_string(),
         "*.tmp".to_string(),
         "node_modules".to_string(),
     ];
 
-    let mut backup_unmounted =
-        Backup::new("Unmounted Test", Source::folder(&unmounted_dir), dest.id.clone())
-            .expect("backup1");
-    backup_unmounted
-        .excludes
-        .folders
-        .push(unmounted_dir.join("missing_folder").to_string_lossy().into_owned());
+    let mut backup_unmounted = Backup::new(
+        "Unmounted Test",
+        Source::folder(&unmounted_dir),
+        dest.id.clone(),
+    )
+    .expect("backup1");
+    backup_unmounted.excludes.folders.push(
+        unmounted_dir
+            .join("missing_folder")
+            .to_string_lossy()
+            .into_owned(),
+    );
     backup_unmounted.excludes.lines = vec!["sub/missing_expert".to_string()];
 
     let cfg = AppConfig {
