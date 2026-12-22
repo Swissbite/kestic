@@ -20,12 +20,11 @@ use kestic_core::provider::ResolvedRestic;
 use kestic_core::secrets::SecretStore;
 use kestic_i18n::codes::ErrorKind;
 use kestic_test_support::password::{assert_no_secret, strong_password};
-use kestic_test_support::repo_template::{add_test_key, copy_template_repo_with_passwords};
+use kestic_test_support::repo_template::copy_template_repo_with_passwords;
 use kestic_test_support::tools::{short_tempdir, write_executable};
 use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::Duration;
 
 fn make_runtime(root: &Path) -> PathBuf {
@@ -134,7 +133,6 @@ fn setup_repo_with_kit(
         .expect("store daily pw");
     let runtime = make_runtime(dir.path());
     let runtime_dir = KeyRuntimeDir::open(Some(runtime.as_os_str())).expect("open runtime");
-    let _ = add_test_key;
     (dir, rig, dest, runtime_dir, daily_pw, kit_pw, kit_id)
 }
 
@@ -503,5 +501,4 @@ fn assert_runtime_dir_fail_closed(dir: &Path, runtime: &Path) {
     let link = dir.join("link");
     symlink(runtime, &link).expect("symlink");
     assert!(KeyRuntimeDir::open(Some(link.as_os_str())).is_err());
-    assert!(Command::new("true").status().expect("true").success());
 }

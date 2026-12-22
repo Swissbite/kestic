@@ -29,17 +29,18 @@ use kestic_core::model::{
     ActiveRecoveryKit, Backup, Destination, DestinationId, DestinationKind, PendingKeyRemoval,
     Source,
 };
+use kestic_core::run::history::RunHistory;
 use kestic_core::secrets::{SecretKind, SecretStore, SecretValue};
 use kestic_daemon::dbus_api::proxy::{Kestic1Proxy, StatusChangedStream};
 use kestic_daemon::dbus_api::{BackendSecrets, KesticDbusError};
 use kestic_i18n::codes::{OverallStatusKind, ServiceErrorCode, TestRecoveryKitStatus};
 use kestic_test_support::config::load_config;
 use kestic_test_support::password::{assert_no_markerless_secret, strong_password};
-use kestic_test_support::repo_template::{add_test_key, copy_template_repo_with_passwords};
+use kestic_test_support::repo_template::copy_template_repo_with_passwords;
 use kestic_test_support::tools::{RestServerGuard, write_executable};
 use kestic_test_support::wait::wait_until_within;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::thread;
@@ -190,9 +191,11 @@ fn ac_m9_478_1_and_2_dbus_lifecycle_locked_local_and_clearing() {
             assert_eq!(matched.matched_key_id.as_deref(), Some(k1.as_str()));
             assert_eq!(matched.tested_at_unix, Some(T0.unix_timestamp()));
             assert_eq!(dest_tested_at(&daemon, &dest.id), Some(T0.unix_timestamp()));
-            let _sig = zbus::block_on(async { tokio_like_next_status(&mut status_stream).await });
+            let sig = zbus::block_on(tokio_like_next_status(&mut status_stream))
+                .expect("StatusChanged must fire on TestRecoveryKit matched");
+            assert!(!sig.is_empty());
 
-            // Other key (daily password) and wrong password preserve prior timestamp T0.
+            // Other key (daily password), wrong password, and error preserve prior timestamp T0.
             let other = daemon
                 .client
                 .test_recovery_kit(dest.id.as_str(), &daily_pw)
@@ -206,6 +209,18 @@ fn ac_m9_478_1_and_2_dbus_lifecycle_locked_local_and_clearing() {
                 .test_recovery_kit(dest.id.as_str(), "wrong-kit-pass-478")
                 .expect("TestRecoveryKit wrong");
             assert_eq!(wrong.status, TestRecoveryKitStatus::WrongPassword);
+            assert_eq!(dest_tested_at(&daemon, &dest.id), Some(T0.unix_timestamp()));
+
+            let repo_cfg = repo.join("config");
+            let repo_cfg_bak = repo.join("config.bak");
+            fs::rename(&repo_cfg, &repo_cfg_bak).expect("hide repo config");
+            let err_res = daemon
+                .client
+                .test_recovery_kit(dest.id.as_str(), &kit_pw)
+                .expect("TestRecoveryKit error");
+            fs::rename(&repo_cfg_bak, &repo_cfg).expect("restore repo config");
+            assert_eq!(err_res.status, TestRecoveryKitStatus::Error);
+            assert_eq!(err_res.tested_at_unix, None);
             assert_eq!(dest_tested_at(&daemon, &dest.id), Some(T0.unix_timestamp()));
 
             // Passphrase never appears in config or history DB.
@@ -281,11 +296,30 @@ fn assert_clearing_on_renew_reinit_and_remove(
         .expect("init update");
     assert_eq!(dest_tested_at(daemon, &dest.id), None);
 
-    // Destination removal succeeds cleanly.
+    // Re-record a matched timestamp on the re-initialized repo, then confirm removal deletes
+    // its destination_state row from history.db.
+    let k3_pw = new_kit_passphrase().expect("k3 pw");
+    daemon
+        .client
+        .activate_recovery_kit(dest.id.as_str(), &k3_pw, true, "")
+        .expect("activate k3");
+    let k3_res = daemon
+        .client
+        .test_recovery_kit(dest.id.as_str(), &k3_pw)
+        .expect("test k3");
+    assert_eq!(k3_res.status, TestRecoveryKitStatus::Matched);
+    assert_eq!(dest_tested_at(daemon, &dest.id), Some(T0.unix_timestamp()));
+
     daemon
         .client
         .remove_destination(dest.id.as_str())
         .expect("remove dest");
+    let history = RunHistory::open(&daemon.state_dir).expect("open history after remove");
+    let after = history
+        .get_destination_maintenance_state(&dest.id)
+        .expect("query destination_state after remove");
+    assert_eq!(after.recovery_kit_tested_at, None);
+    assert_eq!(after.recovery_kit_tested_key_id, None);
 }
 
 async fn tokio_like_next_status(stream: &mut StatusChangedStream) -> Option<String> {
@@ -509,7 +543,6 @@ exec "{real_bin}" "$@"
                 None,
             );
             let d_no_kit = local_dest("NoKit", &work.join("repo3"));
-            let _ = add_test_key;
 
             store
                 .set_secret(
@@ -740,8 +773,6 @@ fn ac_m9_478_2_post_init_failure_clears_and_readonly_db_honest() {
         "ac_m9_478_2_post_init_failure_clears_and_readonly_db_honest",
         "KESTIC_M9_478_FAIL_CLEAR_INNER",
         |root| {
-            use std::os::unix::fs::PermissionsExt;
-
             let _fakes = StdFakes::start();
             let variant = latest_variant();
             let work = root.join("fc");
@@ -786,48 +817,13 @@ fn ac_m9_478_2_post_init_failure_clears_and_readonly_db_honest() {
                 .client
                 .activate_recovery_kit(dest.id.as_str(), &kit_pw, true, "")
                 .expect("activate");
-            let db_path = daemon.state_dir.join("history.db");
-            daemon.stop();
-
-            // Make history.db read-only and verify matched never claims persistence on SQLite failure.
-            let orig_mode = fs::metadata(&db_path).expect("meta").permissions();
-            fs::set_permissions(&db_path, fs::Permissions::from_mode(0o444)).expect("chmod 0444");
-            let daemon = spawn_with_store_and_clock(
-                root,
-                "fc",
-                &bus,
-                &variant.bin,
-                Arc::clone(&store),
-                Arc::clone(&clock),
-            );
-            let res = daemon
-                .client
-                .test_recovery_kit(dest.id.as_str(), &kit_pw)
-                .expect("test with readonly db");
-            assert_eq!(res.status, TestRecoveryKitStatus::Matched);
-            assert_eq!(
-                res.tested_at_unix, None,
-                "SQLite write failure must not report tested_at_unix"
-            );
-            daemon.stop();
-            fs::set_permissions(&db_path, orig_mode).expect("restore mode");
-
-            // Now with writable DB, record matched, then lock SecretStore so init_in_place
-            // succeeds in prepare_repository and fails set_secret.
-            let daemon = spawn_with_store_and_clock(
-                root,
-                "fc",
-                &bus,
-                &variant.bin,
-                Arc::clone(&store),
-                Arc::clone(&clock),
-            );
             let matched = daemon
                 .client
                 .test_recovery_kit(dest.id.as_str(), &kit_pw)
                 .expect("match");
             assert_eq!(matched.tested_at_unix, Some(T0.unix_timestamp()));
 
+            // Lock SecretStore so init_in_place succeeds in prepare_repository and fails set_secret.
             store.locked.store(true, Ordering::SeqCst);
             let rev = daemon
                 .client
@@ -855,8 +851,84 @@ fn ac_m9_478_2_post_init_failure_clears_and_readonly_db_honest() {
             assert_eq!(dbus_err.code(), ServiceErrorCode::SecretStoreLocked);
             assert_eq!(dest_tested_at(&daemon, &dest.id), None);
             daemon.stop();
+
+            // Separate isolated sub-dir for read-only history.db so WAL state cannot leak.
+            assert_readonly_db_honest(
+                root,
+                &variant.bin,
+                &variant.bus_name("M9_478_FC_RO"),
+                &clock,
+            );
         },
     );
+}
+
+fn assert_readonly_db_honest(root: &Path, restic_bin: &Path, bus: &str, clock: &Arc<FakeClock>) {
+    use std::os::unix::fs::PermissionsExt;
+
+    let work = root.join("fc-ro");
+    let repo = work.join("repo");
+    let daily_pw = strong_password();
+    let kit_pw = new_kit_passphrase().expect("kit pw");
+    let _copied = copy_template_repo_with_passwords(restic_bin, &repo, &daily_pw, None);
+    let store = Arc::new(LockableSecretStore::new(false));
+    let daemon = spawn_with_store_and_clock(
+        root,
+        "fc-ro",
+        bus,
+        restic_bin,
+        Arc::clone(&store),
+        Arc::clone(clock),
+    );
+    let dest = local_dest("ReadOnlyDb", &repo);
+    store
+        .set_secret(
+            &dest.id,
+            &SecretKind::Repo,
+            &SecretValue::from_str_secret(daily_pw),
+        )
+        .expect("store");
+    let mut cfg = load_config(&daemon.config_path).expect("cfg");
+    cfg.destinations.push(dest.clone());
+    save_config(&daemon.config_path, &cfg).expect("save cfg");
+    daemon.stop();
+
+    let daemon = spawn_with_store_and_clock(
+        root,
+        "fc-ro",
+        bus,
+        restic_bin,
+        Arc::clone(&store),
+        Arc::clone(clock),
+    );
+    daemon
+        .client
+        .activate_recovery_kit(dest.id.as_str(), &kit_pw, true, "")
+        .expect("activate");
+    let db_path = daemon.state_dir.join("history.db");
+    daemon.stop();
+
+    let orig_mode = fs::metadata(&db_path).expect("meta").permissions();
+    fs::set_permissions(&db_path, fs::Permissions::from_mode(0o444)).expect("chmod 0444");
+    let daemon = spawn_with_store_and_clock(
+        root,
+        "fc-ro",
+        bus,
+        restic_bin,
+        Arc::clone(&store),
+        Arc::clone(clock),
+    );
+    let res = daemon
+        .client
+        .test_recovery_kit(dest.id.as_str(), &kit_pw)
+        .expect("test with readonly db");
+    assert_eq!(res.status, TestRecoveryKitStatus::Matched);
+    assert_eq!(
+        res.tested_at_unix, None,
+        "SQLite write failure must not report tested_at_unix"
+    );
+    daemon.stop();
+    fs::set_permissions(&db_path, orig_mode).expect("restore mode");
 }
 
 /// AC-M9-478-3 (c) reverse direction: `TestRecoveryKit` returns `AlreadyRunning` while
@@ -1083,8 +1155,13 @@ fn ac_m9_478_4_reminder_setting_and_calm_overall_status() {
                     .expect("set interval");
                 let status_json = zbus::block_on(tokio_like_next_status(&mut status_stream))
                     .expect("StatusChanged must fire on SetRecoveryKitReminder");
-                assert!(
-                    !status_json.contains(r#""tray_status":"needs_attention""#),
+                let status_val: serde_json::Value =
+                    serde_json::from_str(&status_json).expect("status json");
+                let tray = status_val["tray_status"]
+                    .as_str()
+                    .expect("tray_status string in StatusChanged");
+                assert_ne!(
+                    tray, "NeedsAttention",
                     "kit test reminder must not set tray attention: {status_json}"
                 );
                 let state = daemon.client.get_state().expect("state");
@@ -1094,7 +1171,7 @@ fn ac_m9_478_4_reminder_setting_and_calm_overall_status() {
                 let on_disk = load_config(&daemon.config_path).expect("on disk");
                 assert_eq!(on_disk.recovery_kit_reminder_months, months);
             }
-            let _ = PathBuf::new();
+            // quiet window: allow any unexpected async notification to arrive before asserting none were sent.
             std::thread::sleep(Duration::from_millis(200));
             let notifs = fakes.notif.snapshot();
             assert!(
