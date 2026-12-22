@@ -1496,4 +1496,45 @@ fn ac_m8_709_2_lint_warns_on_duplicate_and_redundant_rules() {
             suggested_fix: String::new(),
         }]
     );
+
+    // Unrelated glob overrides on disjoint anchored paths must still warn on line 3.
+    for disjoint in [
+        "/alpha\n!/beta/*\n/alpha",
+        "!/alpha\n/beta/*\n!/alpha",
+        "/alpha/foo.log\n!/beta/*.log\n/alpha/foo.log",
+        "/alpha/**\n!/beta/**\n/alpha/**",
+    ] {
+        let warnings = lint_exclude_rules(&ExcludeRules::from_text(disjoint));
+        assert_eq!(
+            warnings.len(),
+            1,
+            "expected DuplicateRule for disjoint glob sequence: {disjoint:?}"
+        );
+        assert_eq!(warnings[0].kind, ExcludeLintKind::DuplicateRule);
+        assert_eq!(warnings[0].line_number, 3);
+    }
+
+    // Overlapping globs, basename/suffix matches, and ignore_case overrides must not warn.
+    for live_overlap in [
+        "*.log\n!important.*\n*.log",
+        "file?.txt\n!file[0-9].txt\nfile?.txt",
+        "dir/file.txt\n!file.txt\ndir/file.txt",
+        "!file.txt\ndir/file.txt\n!file.txt",
+        "/home/alice/dir/sub/file.txt\n!sub/file.txt\n/home/alice/dir/sub/file.txt",
+    ] {
+        assert!(
+            lint_exclude_rules(&ExcludeRules::from_text(live_overlap)).is_empty(),
+            "expected no duplicate warning for overlapping live sequence: {live_overlap:?}"
+        );
+    }
+    for case_insensitive in ["*.TMP\n!keep.tmp\n*.TMP", "/alpha\n!/ALPHA\n/alpha"] {
+        let rules = ExcludeRules {
+            ignore_case: true,
+            ..ExcludeRules::from_text(case_insensitive)
+        };
+        assert!(
+            lint_exclude_rules(&rules).is_empty(),
+            "expected no duplicate warning with ignore_case: {case_insensitive:?}"
+        );
+    }
 }

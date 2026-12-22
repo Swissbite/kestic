@@ -557,33 +557,142 @@ fn detect_missing_env_prefix(pat: &str, negated: bool) -> Option<(&'static str, 
     Some((env_name, format!("{prefix}${trimmed}")))
 }
 
-fn strip_glob_suffix(pat: &str) -> &str {
-    let clean = strip_trailing_slash(pat.trim());
-    clean
-        .strip_suffix("/**")
-        .or_else(|| clean.strip_suffix("/*"))
-        .unwrap_or(clean)
+fn next_glob_token(p: &[char]) -> (&[char], &[char]) {
+    if p[0] == '\\' && p.len() > 1 {
+        (&p[..2], &p[2..])
+    } else if p[0] == '['
+        && let Some(end) = p[1..].iter().position(|&c| c == ']')
+    {
+        (&p[..end + 2], &p[end + 2..])
+    } else {
+        (&p[..1], &p[1..])
+    }
 }
 
-fn pattern_could_overlap(a: &str, b: &str) -> bool {
+fn token_literal(tok: &[char], ignore_case: bool) -> Option<char> {
+    let ch = match tok {
+        ['\\', c] => *c,
+        [c] if !matches!(c, '*' | '?' | '[') => *c,
+        _ => return None,
+    };
+    Some(if ignore_case {
+        ch.to_ascii_lowercase()
+    } else {
+        ch
+    })
+}
+
+fn globs_intersect_rec(p1: &[char], p2: &[char], ignore_case: bool) -> bool {
+    match (p1.first(), p2.first()) {
+        (None, None) => true,
+        (Some(&'*'), _) => {
+            globs_intersect_rec(&p1[1..], p2, ignore_case)
+                || (!p2.is_empty() && {
+                    let (_, rest2) = next_glob_token(p2);
+                    globs_intersect_rec(p1, rest2, ignore_case)
+                })
+        }
+        (_, Some(&'*')) => {
+            globs_intersect_rec(p1, &p2[1..], ignore_case)
+                || (!p1.is_empty() && {
+                    let (_, rest1) = next_glob_token(p1);
+                    globs_intersect_rec(rest1, p2, ignore_case)
+                })
+        }
+        (None, _) | (_, None) => false,
+        (Some(_), Some(_)) => {
+            let (t1, r1) = next_glob_token(p1);
+            let (t2, r2) = next_glob_token(p2);
+            let matches = match (
+                token_literal(t1, ignore_case),
+                token_literal(t2, ignore_case),
+            ) {
+                (Some(c1), Some(c2)) => c1 == c2,
+                (Some(c), None) => t2 == ['?'] || glob_segment_rec(t2, &[c]),
+                (None, Some(c)) => t1 == ['?'] || glob_segment_rec(t1, &[c]),
+                (None, None) => true,
+            };
+            matches && globs_intersect_rec(r1, r2, ignore_case)
+        }
+    }
+}
+
+fn segment_could_overlap(s1: &str, s2: &str, ignore_case: bool) -> bool {
+    let c1: Vec<char> = if ignore_case {
+        s1.to_lowercase().chars().collect()
+    } else {
+        s1.chars().collect()
+    };
+    let c2: Vec<char> = if ignore_case {
+        s2.to_lowercase().chars().collect()
+    } else {
+        s2.chars().collect()
+    };
+    globs_intersect_rec(&c1, &c2, ignore_case)
+}
+
+fn is_anchored_pattern(pat: &str) -> bool {
+    let t = pat.trim();
+    t.starts_with('/') || t == "$HOME" || t.starts_with("$HOME/")
+}
+
+fn components_overlap(a: &[&str], b: &[&str], ignore_case: bool) -> bool {
+    a.len() == b.len()
+        && a.iter()
+            .zip(b.iter())
+            .all(|(x, y)| segment_could_overlap(x, y, ignore_case))
+}
+
+fn unanchored_overlaps_components(u: &[&str], p: &[&str], ignore_case: bool) -> bool {
+    if u.is_empty() || p.is_empty() {
+        return false;
+    }
+    if u.contains(&"**") || p.contains(&"**") {
+        return true;
+    }
+    if u.len() <= p.len() {
+        p.windows(u.len())
+            .any(|w| components_overlap(u, w, ignore_case))
+    } else {
+        u.windows(p.len())
+            .any(|w| components_overlap(w, p, ignore_case))
+    }
+}
+
+fn pattern_could_overlap(a: &str, b: &str, ignore_case: bool) -> bool {
     let a_clean = strip_trailing_slash(a.trim());
     let b_clean = strip_trailing_slash(b.trim());
-    if a_clean == b_clean || a_clean == "**" || b_clean == "**" || a_clean == "*" || b_clean == "*"
-    {
+    if a_clean == "**" || b_clean == "**" {
         return true;
     }
-    let a_base = strip_glob_suffix(a_clean);
-    let b_base = strip_glob_suffix(b_clean);
-    if a_base == b_base
-        || is_ancestor_exclusion(a_base, b_clean)
-        || is_ancestor_exclusion(b_base, a_clean)
-    {
+    let a_comps = pattern_components(a_clean);
+    let b_comps = pattern_components(b_clean);
+    if a_comps.is_empty() || b_comps.is_empty() {
+        return false;
+    }
+    let a_anch = is_anchored_pattern(a_clean);
+    let b_anch = is_anchored_pattern(b_clean);
+
+    if a_anch && b_anch {
+        let a_pre: Vec<&str> = a_comps.iter().copied().take_while(|&c| c != "**").collect();
+        let b_pre: Vec<&str> = b_comps.iter().copied().take_while(|&c| c != "**").collect();
+        let common = a_pre.len().min(b_pre.len());
+        if !components_overlap(&a_pre[..common], &b_pre[..common], ignore_case) {
+            return false;
+        }
+        if a_comps.contains(&"**") || b_comps.contains(&"**") {
+            return true;
+        }
         return true;
     }
-    let a_file = a_clean.rsplit('/').next().unwrap_or(a_clean);
-    let b_file = b_clean.rsplit('/').next().unwrap_or(b_clean);
-    (has_unescaped_glob_meta(a_clean) && glob_segment_matches(a_file, b_file, false))
-        || (has_unescaped_glob_meta(b_clean) && glob_segment_matches(b_file, a_file, false))
+
+    if a_anch {
+        return unanchored_overlaps_components(&b_comps, &a_comps, ignore_case);
+    }
+    if b_anch {
+        return unanchored_overlaps_components(&a_comps, &b_comps, ignore_case);
+    }
+    unanchored_overlaps_components(&a_comps, &b_comps, ignore_case)
 }
 
 fn check_duplicate_or_redundant(
@@ -591,6 +700,7 @@ fn check_duplicate_or_redundant(
     line_no: usize,
     active_exclusions: &[(String, Option<String>, usize)],
     active_negations: &[(String, usize)],
+    ignore_case: bool,
 ) -> Option<ExcludeLintWarning> {
     let clean = strip_trailing_slash(pat.trim());
     if let Some((parent, _, p_idx)) = active_exclusions
@@ -600,7 +710,7 @@ fn check_duplicate_or_redundant(
     {
         let overridden_since = active_negations
             .iter()
-            .any(|(neg, n_idx)| n_idx > p_idx && pattern_could_overlap(neg, pat));
+            .any(|(neg, n_idx)| n_idx > p_idx && pattern_could_overlap(neg, pat, ignore_case));
         if !overridden_since {
             return Some(ExcludeLintWarning {
                 kind: ExcludeLintKind::DuplicateRule,
@@ -619,7 +729,7 @@ fn check_duplicate_or_redundant(
     {
         let covered_by_negation = active_negations
             .iter()
-            .any(|(neg, n_idx)| n_idx > p_idx && pattern_could_overlap(neg, pat));
+            .any(|(neg, n_idx)| n_idx > p_idx && pattern_could_overlap(neg, pat, ignore_case));
         if !covered_by_negation {
             return Some(ExcludeLintWarning {
                 kind: ExcludeLintKind::DuplicateRule,
@@ -675,6 +785,7 @@ pub fn lint_exclude_rules(rules: &ExcludeRules) -> Vec<ExcludeLintWarning> {
                     line_no,
                     &active_exclusions,
                     &active_negations,
+                    rules.ignore_case,
                 ) {
                     warnings.push(dup_warn);
                     continue;
@@ -724,9 +835,9 @@ pub fn lint_exclude_rules(rules: &ExcludeRules) -> Vec<ExcludeLintWarning> {
                     .rev()
                     .find(|(n, _)| strip_trailing_slash(n.trim()) == clean_neg)
                 {
-                    let re_excluded_since = active_exclusions
-                        .iter()
-                        .any(|(p, _, p_idx)| p_idx > n_idx && pattern_could_overlap(p, &neg_pat));
+                    let re_excluded_since = active_exclusions.iter().any(|(p, _, p_idx)| {
+                        p_idx > n_idx && pattern_could_overlap(p, &neg_pat, rules.ignore_case)
+                    });
                     if !re_excluded_since {
                         warnings.push(ExcludeLintWarning {
                             kind: ExcludeLintKind::DuplicateRule,
