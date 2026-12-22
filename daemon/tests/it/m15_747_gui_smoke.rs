@@ -79,7 +79,7 @@ fn ac_m15_747_1_run_maintenance_button_and_dialog() {
                 // Wait for the confirmed maintenance run to finish and verify it executed
                 // catch-up forget, prune, and check and cleared pending_forget.
                 let mut verified = false;
-                let completed = wait_until_within(
+                wait_until_within(
                     Duration::from_secs(30),
                     "confirmed maintenance run finishes with prune and check",
                     || {
@@ -137,7 +137,7 @@ fn ac_m15_747_1_run_maintenance_button_and_dialog() {
                     },
                 );
                 assert!(
-                    completed && verified,
+                    verified,
                     "AC-M15-747-1 (b) confirmed maintenance run did not complete with prune + check"
                 );
                 smoke_rig2.rig.daemon.stop();
