@@ -403,6 +403,7 @@ fn execute_maintenance_worker(args: MaintenanceWorkerArgs) {
     let secrets_owned = load_dest_secrets(&ctx.dest, ctx.deps.secret_store.as_ref());
     let secret_strs = secret_strs(&secrets_owned);
 
+    let dir_guard = crate::removable_drives::RemovableDirGuard::open(&ctx.dest);
     let mut ops = match host_key_failure {
         Some((kind, text)) => MaintenanceOpOutcome {
             prune_or_check_failed: true,
@@ -470,6 +471,7 @@ fn execute_maintenance_worker(args: MaintenanceWorkerArgs) {
         "maintenance",
     );
     supervision.terminate_job_view(status, run.summary_message().unwrap_or(""));
+    drop(dir_guard);
 
     finalize_maintenance_run_state(MaintenanceFinalizeInput {
         shared_worker: &shared_worker,
@@ -852,6 +854,12 @@ fn finalize_maintenance_run_state(input: MaintenanceFinalizeInput<'_>) {
         if let Err(err) = guard.upsert_run_cached(&run, secret_strs) {
             eprintln!("kestic-daemon: failed to record maintenance run {run_id} in history: {err}");
         }
+        if status != RunStatus::Ok {
+            guard
+                .ephemeral
+                .pending_removable_safe_notice
+                .remove(&ctx.dest.id);
+        }
         (
             guard.push_tray_state(),
             guard.config.notifications.clone(),
@@ -874,6 +882,10 @@ fn finalize_maintenance_run_state(input: MaintenanceFinalizeInput<'_>) {
 
     start_pending_restores(shared_worker, &ctx.dest.id);
     drain_queued_backups_async(shared_worker);
+    crate::service::destination::availability::maybe_emit_removable_safe_notice(
+        shared_worker,
+        &ctx.dest.id,
+    );
 }
 
 pub(super) fn notify_maintenance_failed(

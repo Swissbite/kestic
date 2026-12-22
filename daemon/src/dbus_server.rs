@@ -246,6 +246,16 @@ impl KesticDbusV1Service {
             .map_err(KesticDbusError::from)
     }
 
+    #[zbus(name = "EjectDestination")]
+    async fn eject_destination(&self, destination_id: &str) -> Result<String, KesticDbusError> {
+        let dest = destination_id.to_string();
+        let dto = self
+            .blocking(move |core| super::service::eject_destination(core, &dest))
+            .await?
+            .map_err(KesticDbusError::from)?;
+        to_json_arg(&dto)
+    }
+
     #[zbus(name = "GetSnapshotQueryStatus")]
     fn get_snapshot_query_status(
         &self,

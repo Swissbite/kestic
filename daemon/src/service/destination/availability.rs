@@ -1160,3 +1160,181 @@ pub(in crate::service) fn unlockable_stale_lock_count(cls: &LockClassification) 
         0
     }
 }
+
+/// Safely unmounts and powers off / ejects a removable destination via UDisks2.
+pub(crate) fn eject_destination(
+    shared: &Arc<Mutex<DaemonCore>>,
+    destination_id: &str,
+) -> Result<crate::dbus_api::EjectDestinationResultDto, KesticServiceErr> {
+    let d_id = crate::service::error::parse_destination_id(destination_id)?;
+    let (dest, monitor_bus, mut claim_guard) = {
+        let mut guard = shared.lock_unpoisoned();
+        let dest = guard
+            .config
+            .destination(&d_id)
+            .cloned()
+            .ok_or_else(|| KesticServiceErr::NotFound(destination_id.to_string()))?;
+        if !dest.is_removable_or_legacy_media() {
+            return Err(KesticServiceErr::InvalidInput(format!(
+                "destination '{}' is not removable",
+                dest.name
+            )));
+        }
+        if guard.claims.has_any_activity(&d_id) {
+            return Err(KesticServiceErr::AlreadyRunning(format!(
+                "destination '{}' is currently busy",
+                dest.name
+            )));
+        }
+        let claim_guard = guard.claim_exclusive_destination(shared, &dest, false)?;
+        (dest, guard.monitor_bus.clone(), claim_guard)
+    };
+
+    let outcome = crate::removable_drives::eject_removable_destination(&dest, &monitor_bus)
+        .map_err(|err| match err {
+            crate::removable_drives::EjectError::Busy(m) => KesticServiceErr::DriveBusy(m),
+            crate::removable_drives::EjectError::Unreachable(m) => {
+                KesticServiceErr::DestinationUnreachable(m)
+            }
+            crate::removable_drives::EjectError::Failed(m) => KesticServiceErr::Internal(m),
+        });
+
+    // Release EjectDestination's own claim before refreshing availability, clearing
+    // removable_connected / armed_on_connect, and emitting StatusChanged.
+    {
+        let mut guard = shared.lock_unpoisoned();
+        guard.release_claim(&d_id, &mut claim_guard);
+    }
+
+    if outcome.is_ok() {
+        let (state_dto, conn_opt) = {
+            let mut guard = shared.lock_unpoisoned();
+            let now = guard.clock.now_utc();
+            guard.probes.removable_connected.insert(d_id.clone(), false);
+            guard.probes.dest_uuid_mismatch.remove(&d_id);
+            guard.probes.record_dest_availability(
+                d_id.clone(),
+                DestinationAvailabilityDto {
+                    destination_id: d_id.as_str().to_string(),
+                    reachable: false,
+                    detail: Some("removable drive not connected".to_string()),
+                    checked_at_unix: now.unix_timestamp(),
+                },
+            );
+            let backup_ids: Vec<kestic_core::model::BackupId> = guard
+                .config
+                .backups
+                .iter()
+                .filter(|b| b.destination_id == d_id)
+                .map(|b| b.id.clone())
+                .collect();
+            for bid in backup_ids {
+                guard.ephemeral.armed_on_connect.remove(&bid);
+            }
+            guard.ephemeral.pending_removable_safe_notice.remove(&d_id);
+            (guard.push_tray_state(), guard.conn.clone())
+        };
+        if let Some(conn) = conn_opt {
+            emit_status_changed(&conn, &state_dto);
+        }
+        trigger_background_availability_probe(Arc::clone(shared));
+    }
+
+    outcome.map(|o| crate::dbus_api::EjectDestinationResultDto { outcome: o })
+}
+
+/// Emits `RemovableBackupFinished` when a removable destination has a pending completion notice
+/// and no active/queued/armed backup, follow-up metadata work, or due maintenance remains.
+pub(in crate::service) fn maybe_emit_removable_safe_notice(
+    shared: &Arc<Mutex<DaemonCore>>,
+    dest_id: &DestinationId,
+) {
+    let candidate = {
+        let mut guard = shared.lock_unpoisoned();
+        if !guard
+            .ephemeral
+            .pending_removable_safe_notice
+            .contains(dest_id)
+        {
+            return;
+        }
+        if guard.stopping() || guard.sleep_in_progress {
+            guard
+                .ephemeral
+                .pending_removable_safe_notice
+                .remove(dest_id);
+            return;
+        }
+        if guard.claims.has_any_activity(dest_id) {
+            return;
+        }
+        let has_queued_or_armed = guard.config.backups.iter().any(|b| {
+            &b.destination_id == dest_id
+                && (guard.ephemeral.queued_backups.contains(&b.id)
+                    || guard.ephemeral.armed_on_connect.contains(&b.id))
+        });
+        if has_queued_or_armed {
+            return;
+        }
+        let Some(dest) = guard.config.destination(dest_id).cloned() else {
+            guard
+                .ephemeral
+                .pending_removable_safe_notice
+                .remove(dest_id);
+            return;
+        };
+        if !dest.is_removable_or_legacy_media() {
+            guard
+                .ephemeral
+                .pending_removable_safe_notice
+                .remove(dest_id);
+            return;
+        }
+        let now = guard.clock.now_utc();
+        let global_pause = guard.global_pause_cached();
+        let has_pending_meta =
+            guard.has_pending_meta_for_destination(dest_id, global_pause.as_ref(), now);
+        if has_pending_meta {
+            return;
+        }
+        if !guard.scheduled_probe_blocked(now)
+            && crate::service::schedule::is_destination_maintenance_due(&mut guard, &dest, now)
+        {
+            return;
+        }
+        guard
+            .ephemeral
+            .pending_removable_safe_notice
+            .remove(dest_id);
+        Some((
+            dest,
+            guard.monitor_bus.clone(),
+            guard.config.notifications.clone(),
+        ))
+    };
+
+    if let Some((dest, monitor_bus, notif_settings)) = candidate {
+        let drive_name = dest
+            .drive_label
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or(&dest.name);
+        let summary = i18n("Backup on “%1” finished").subs(&[drive_name]);
+        let body: String = i18n("You can safely remove the drive now.").into();
+        let actions =
+            if crate::removable_drives::is_destination_mounted_in_udisks2(&dest, &monitor_bus) {
+                vec![crate::notifications::NotificationAction::EjectDestination(
+                    dest.id.as_str().to_string(),
+                )]
+            } else {
+                Vec::new()
+            };
+        let _ = send_configured_notification(
+            &notif_settings,
+            KesticEvent::RemovableBackupFinished,
+            &summary,
+            &body,
+            &actions,
+        );
+    }
+}

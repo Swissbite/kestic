@@ -433,6 +433,8 @@ code_enum! {
         FuseUnavailable => "FuseUnavailable",
         /// The mounted folder is still in use (`EBUSY`).
         MountBusy => "MountBusy",
+        /// The removable drive is still in use (`DeviceBusy` on `EjectDestination`).
+        DriveBusy => "DriveBusy",
         Internal => "Internal",
         /// No D-Bus error name: the daemon could not be reached (transport error, set by the GUI).
         DaemonUnreachable => "DaemonUnreachable",
@@ -545,6 +547,16 @@ impl Default for RunKindCode {
     /// Progress from a daemon that does not name the kind belongs to a backup.
     fn default() -> Self {
         Self::Backup
+    }
+}
+
+code_enum! {
+    /// Result of `EjectDestination` (`EjectDestinationResultDto.outcome`).
+    EjectOutcome {
+        /// The destination was unmounted (and any LUKS container locked and drive powered off / ejected).
+        Ejected => "ejected",
+        /// The destination was unmounted, but another volume on the same drive remains mounted or unlocked.
+        UnmountedOtherVolumesMounted => "unmounted_other_volumes_mounted",
     }
 }
 
@@ -736,6 +748,10 @@ mod tests {
         for v in InterruptionReason::ALL {
             assert_eq!(InterruptionReason::parse(v.as_str()), Some(v));
             assert_eq!(InterruptionReason::parse("nope"), None);
+        }
+        for v in EjectOutcome::ALL {
+            assert_eq!(EjectOutcome::parse(v.as_str()), Some(v));
+            assert_eq!(EjectOutcome::parse("nope"), None);
         }
     }
 

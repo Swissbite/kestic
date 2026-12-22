@@ -798,6 +798,38 @@ fn handle_tray_action(
                 }
             });
         }
+        TrayAction::EjectDestination(dest_id) => {
+            let shared = Arc::clone(core);
+            thread::spawn(move || {
+                if let Err(err) = super::eject_destination(&shared, &dest_id) {
+                    let (drive_name, notif_settings) = {
+                        let guard = shared.lock_unpoisoned();
+                        let label = kestic_core::model::DestinationId::parse(&dest_id)
+                            .ok()
+                            .and_then(|id| guard.config.destination(&id))
+                            .map(|d| {
+                                d.drive_label
+                                    .as_deref()
+                                    .filter(|s| !s.trim().is_empty())
+                                    .unwrap_or(&d.name)
+                                    .to_string()
+                            })
+                            .unwrap_or_else(|| dest_id.clone());
+                        (label, guard.config.notifications.clone())
+                    };
+                    let code = crate::dbus_api::KesticDbusError::from(err).code();
+                    let summary = i18n("Could not safely remove “%1”").subs(&[&drive_name]);
+                    let body = crate::i18n::tr(&code.message());
+                    let _ = crate::notifications::send_configured_notification(
+                        &notif_settings,
+                        KesticEvent::RemovableBackupFinished,
+                        &summary,
+                        &body,
+                        &[],
+                    );
+                }
+            });
+        }
         TrayAction::OpenAbout => {
             open_gui(core, conn, config, &GuiStart::About, |c| {
                 // A GUI that does not know `ShowAboutRequested` yet still shows its window.

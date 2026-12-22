@@ -605,6 +605,27 @@ fn evaluate_single_backup_tick(
     eval
 }
 
+/// Returns whether maintenance is currently due and runnable on `dest` (used by the
+/// removable-drive completion notice guard so it waits for due maintenance).
+pub(in crate::service) fn is_destination_maintenance_due(
+    guard: &mut DaemonCore,
+    dest: &Destination,
+    now: OffsetDateTime,
+) -> bool {
+    let backups_snapshot = guard.config.backups.clone();
+    let global_pause = guard.global_pause_cached();
+    let busy = HashSet::new();
+    evaluate_scheduled_maintenance_tick(
+        guard,
+        dest,
+        &backups_snapshot,
+        global_pause.as_ref(),
+        &busy,
+        now,
+    )
+    .due_now
+}
+
 fn evaluate_scheduled_maintenance_tick(
     guard: &mut DaemonCore,
     dest: &Destination,

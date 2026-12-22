@@ -193,6 +193,20 @@ impl DaemonCore {
                 .is_some_and(|a| a.reachable))
     }
 
+    /// Whether `dest_id` has pending metadata work (`Write`, `Recheck`, or `Forget`) ready to run.
+    pub(in crate::service) fn has_pending_meta_for_destination(
+        &self,
+        dest_id: &DestinationId,
+        global_pause: Option<&PauseState>,
+        now: OffsetDateTime,
+    ) -> bool {
+        self.meta.enabled
+            && !self.scheduled_probe_blocked(now)
+            && self.config.backups.iter().any(|b| {
+                &b.destination_id == dest_id && self.meta_work(b, global_pause, now).is_some()
+            })
+    }
+
     /// The metadata work for `backup` that may start now, if any. Pause, other runs on the
     /// destination and a destination last seen unreachable hold every kind back; one not checked
     /// yet is tried, and the work itself finds out whether it answers. A pending document comes
@@ -561,6 +575,7 @@ fn execute_meta_run(shared: &Arc<Mutex<DaemonCore>>, start: MetaStart, resolved:
         recovery_kit_key_id: dest.recovery_kit_key(),
         may_forget: &may_forget,
     };
+    let dir_guard = crate::removable_drives::RemovableDirGuard::open(&dest);
     let outcome = match work {
         MetaWork::Forget => execute_meta_forget(&backup.id, &dest, &access),
         MetaWork::Write | MetaWork::Recheck => execute_meta_write(&backup, &dest, &access),
@@ -612,6 +627,7 @@ fn execute_meta_run(shared: &Arc<Mutex<DaemonCore>>, start: MetaStart, resolved:
         interruption_reason,
         "metadata",
     );
+    drop(dir_guard);
     if work == MetaWork::Forget {
         finalize_meta_forget(shared, &run, &backup, &dest, &secrets);
     } else {
@@ -624,6 +640,7 @@ fn execute_meta_run(shared: &Arc<Mutex<DaemonCore>>, start: MetaStart, resolved:
     }
     start_pending_restores(shared, &dest.id);
     drain_queued_backups_async(shared);
+    crate::service::destination::availability::maybe_emit_removable_safe_notice(shared, &dest.id);
 }
 
 /// A written document counts even when the run was stopped during its `forget`; a `forget` alone
@@ -822,12 +839,14 @@ fn recheck_listing(
     mut dispatch_guard: MetaDispatchGuard,
     verify_host_key: bool,
 ) {
+    let dir_guard = crate::removable_drives::RemovableDirGuard::open(dest);
     let access = SnapshotListAccess::from_runtime(runtime, dest, &[]);
     let listing = if verify_host_key {
         list_meta_snapshots_for_backup(backup_id, &access)
     } else {
         list_meta_snapshots_after_host_key_check(backup_id, &access)
     };
+    drop(dir_guard);
     let pub_state = {
         let mut guard = shared.lock_unpoisoned();
         guard.claims.meta_dispatching.remove(&dest.id);
@@ -848,6 +867,7 @@ fn recheck_listing(
         guard.state_publication()
     };
     pub_state.publish();
+    crate::service::destination::availability::maybe_emit_removable_safe_notice(shared, &dest.id);
 }
 
 /// Records that `dest` holds the current document of `backup`, written at `at` by a run that

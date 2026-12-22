@@ -112,6 +112,8 @@ pub(crate) enum KesticServiceErr {
     FuseUnavailable(String),
     /// The mounted folder is still in use (`EBUSY`).
     MountBusy(String),
+    /// The removable drive is still in use (`DeviceBusy`).
+    DriveBusy(String),
     Internal(String),
 }
 
@@ -139,6 +141,7 @@ impl std::fmt::Display for KesticServiceErr {
             | Self::ReadOnlyDestination(m)
             | Self::FuseUnavailable(m)
             | Self::MountBusy(m)
+            | Self::DriveBusy(m)
             | Self::Internal(m) => f.write_str(m),
             Self::ManualRunBlocked(reason) => f.write_str(reason.as_str()),
             Self::KeyFlowFailed(code, detail) => write!(f, "{}: {detail}", code.as_str()),
@@ -189,6 +192,7 @@ impl From<KesticServiceErr> for KesticDbusError {
             KesticServiceErr::ReadOnlyDestination(m) => KesticDbusError::ReadOnlyDestination(m),
             KesticServiceErr::FuseUnavailable(m) => KesticDbusError::FuseUnavailable(m),
             KesticServiceErr::MountBusy(m) => KesticDbusError::MountBusy(m),
+            KesticServiceErr::DriveBusy(m) => KesticDbusError::DriveBusy(m),
             KesticServiceErr::Internal(m) => KesticDbusError::Internal(m),
         }
     }

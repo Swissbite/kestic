@@ -29,9 +29,9 @@ pub use kestic_core::snapshot::query_list::{PageFilter, PageRequest as SnapshotQ
 use kestic_core::snapshot::{ResticSnapshot, SnapshotSummary};
 use kestic_i18n::codes::{
     BlockedReason, BlockingKind, ConnectionNoteCode, ConnectionTestCode, DestinationUpdateOutcome,
-    ErrorKind, PendingReasonCode, ResticInstallCode, ResticInstallOutcome, ResticInstallPhase,
-    ResticPathProblem, ResticSourceCode, ResticStatusCode, ServiceErrorCode, SkipReason,
-    SourceStatus,
+    EjectOutcome, ErrorKind, PendingReasonCode, ResticInstallCode, ResticInstallOutcome,
+    ResticInstallPhase, ResticPathProblem, ResticSourceCode, ResticStatusCode, ServiceErrorCode,
+    SkipReason, SourceStatus,
 };
 pub use kestic_i18n::codes::{
     KeyRole, OverallStatusKind, RestoreNoteCode, RestoreOutcome, RestoreOverwrite,
@@ -89,6 +89,7 @@ pub enum KesticDbusError {
     ReadOnlyDestination(String),
     FuseUnavailable(String),
     MountBusy(String),
+    DriveBusy(String),
     Internal(String),
 }
 
@@ -120,6 +121,7 @@ impl KesticDbusError {
             Self::ReadOnlyDestination(_) => ServiceErrorCode::ReadOnlyDestination,
             Self::FuseUnavailable(_) => ServiceErrorCode::FuseUnavailable,
             Self::MountBusy(_) => ServiceErrorCode::MountBusy,
+            Self::DriveBusy(_) => ServiceErrorCode::DriveBusy,
             Self::Internal(_) => ServiceErrorCode::Internal,
         }
     }
@@ -1037,6 +1039,12 @@ pub struct RemovableDriveDto {
     /// Filesystem UUID; empty when unknown.
     pub fs_uuid: String,
     pub size_bytes: u64,
+}
+
+/// Result of `EjectDestination`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EjectDestinationResultDto {
+    pub outcome: EjectOutcome,
 }
 
 /// Skipped backup reason returned by `StartAllBackups`.

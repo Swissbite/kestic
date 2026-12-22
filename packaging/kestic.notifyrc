@@ -48,6 +48,12 @@ Comment=A restore operation finished while the window was in the background
 Action=Popup
 Urgency=Normal
 
+[Event/RemovableBackupFinished]
+Name=Removable drive backup finished
+Comment=A backup on a removable drive finished and the drive can be safely removed
+Action=Popup
+Urgency=Normal
+
 [Event/CloseHint]
 Name=Window closed for the first time
 Comment=Kestic keeps backing up in the background after the window closes

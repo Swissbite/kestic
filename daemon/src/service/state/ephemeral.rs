@@ -38,6 +38,9 @@ pub(in crate::service) struct EphemeralWorkflows {
     /// `OnConnect` backups armed by a `disconnected -> connected` transition until started,
     /// cancelled, paused, or unmounted.
     pub(in crate::service) armed_on_connect: HashSet<BackupId>,
+    /// Removable destinations waiting to emit `RemovableBackupFinished` once active/queued
+    /// backups and follow-up work on that destination finish.
+    pub(in crate::service) pending_removable_safe_notice: HashSet<DestinationId>,
 }
 
 impl EphemeralWorkflows {
@@ -55,6 +58,7 @@ impl EphemeralWorkflows {
             pending_restores: Vec::new(),
             queued_backups: VecDeque::new(),
             armed_on_connect: HashSet::new(),
+            pending_removable_safe_notice: HashSet::new(),
         }
     }
 

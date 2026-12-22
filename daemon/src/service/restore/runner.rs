@@ -917,6 +917,7 @@ fn restore_worker(mut worker: RestoreWorker) {
         &worker.cancel,
         Some(destination),
     );
+    let dir_guard = crate::removable_drives::RemovableDirGuard::open(&worker.setup.ctx.destination);
     let outcome = worker.execute(supervision.job_view.as_ref());
     supervision.stop_cancel_watcher();
 
@@ -953,6 +954,7 @@ fn restore_worker(mut worker: RestoreWorker) {
     if let Some(inh) = supervision.logind.as_mut() {
         inh.release();
     }
+    drop(dir_guard);
     finalize(&worker, &run, &secrets, detected_stale_locks);
 }
 
