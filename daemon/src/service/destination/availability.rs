@@ -122,7 +122,8 @@ impl DaemonCore {
                     self.probes.record_dest_availability(dest.id.clone(), dto);
                 }
             }
-            let notices = apply_removable_probe_results(self, local_probes, now, allow_arming);
+            let notices =
+                apply_removable_probe_results(self, local_probes, now, allow_arming).notices;
             dispatch_uuid_mismatch_notices(notices, self.config.notifications.clone());
 
             for backup in &self.config.backups {
@@ -475,7 +476,7 @@ pub(crate) fn refresh_availability_unlocked(
                 })
                 .map(|(snap_dest, probe)| (snap_dest.id, probe))
                 .collect();
-            notices = apply_removable_probe_results(&mut guard, eligible_local, now, true);
+            notices = apply_removable_probe_results(&mut guard, eligible_local, now, true).notices;
             for (id, status) in source_updates {
                 guard.probes.source_availability.insert(id, status);
             }
@@ -540,6 +541,49 @@ pub(in crate::service) fn dispatch_uuid_mismatch_notices(
     });
 }
 
+const SHIFT_CONFLICT_DETAIL: &str =
+    "removable destination mountpoint conflicts with another destination";
+
+/// Result of applying local/removable destination probe results under the `DaemonCore` lock.
+pub(in crate::service) struct AppliedRemovableProbes {
+    pub notices: Vec<UuidMismatchNotice>,
+    pub collisions: Vec<(DestinationId, String)>,
+}
+
+impl AppliedRemovableProbes {
+    pub(in crate::service) fn collision_for(&self, dest_id: &DestinationId) -> Option<String> {
+        self.collisions
+            .iter()
+            .find(|(id, _)| id == dest_id)
+            .map(|(_, detail)| detail.clone())
+    }
+}
+
+/// Applies a single probe result under the `DaemonCore` lock and returns any UUID-mismatch notices
+/// plus the unreachable detail (covering both pre-lock unreachability and under-lock shift
+/// collisions).
+pub(in crate::service) fn apply_single_removable_probe(
+    guard: &mut DaemonCore,
+    dest_id: &DestinationId,
+    probe: LocalDestinationProbe,
+    now: time::OffsetDateTime,
+    allow_arming: bool,
+) -> (Vec<UuidMismatchNotice>, Option<String>) {
+    let mut unreachable = (!probe.availability.reachable).then(|| {
+        probe
+            .availability
+            .detail
+            .clone()
+            .unwrap_or_else(|| "removable destination unavailable".to_string())
+    });
+    let applied =
+        apply_removable_probe_results(guard, vec![(dest_id.clone(), probe)], now, allow_arming);
+    if unreachable.is_none() {
+        unreachable = applied.collision_for(dest_id);
+    }
+    (applied.notices, unreachable)
+}
+
 /// Applies local/removable destination probe results under the `DaemonCore` lock, handling
 /// mountpoint shifts, UUID mismatch tracking, `last_connected_at`, and edge-triggered `OnConnect`
 /// arming (`disconnected -> connected` only when `allow_arming` is true).
@@ -548,8 +592,9 @@ pub(in crate::service) fn apply_removable_probe_results(
     probes: Vec<(DestinationId, LocalDestinationProbe)>,
     now: time::OffsetDateTime,
     allow_arming: bool,
-) -> Vec<UuidMismatchNotice> {
+) -> AppliedRemovableProbes {
     let mut notices = Vec::new();
+    let mut collisions = Vec::new();
     let global_pause = guard.global_pause_cached();
 
     for (dest_id, mut probe) in probes {
@@ -561,7 +606,17 @@ pub(in crate::service) fn apply_removable_probe_results(
         else {
             continue;
         };
-        let _ = resolve_shift_collision_in_config(&guard.config, &dest_id, &mut probe);
+        let had_shift = probe.shifted_path.is_some();
+        if resolve_shift_collision_in_config(&guard.config, &dest_id, &mut probe).is_none()
+            && had_shift
+        {
+            let detail = probe
+                .availability
+                .detail
+                .clone()
+                .unwrap_or_else(|| SHIFT_CONFLICT_DETAIL.to_string());
+            collisions.push((dest_id.clone(), detail));
+        }
         let was_connected = guard.probes.removable_connected.get(&dest_id).copied();
         let was_mismatch = guard.probes.dest_uuid_mismatch.contains(&dest_id);
 
@@ -620,7 +675,10 @@ pub(in crate::service) fn apply_removable_probe_results(
         }
     }
 
-    notices
+    AppliedRemovableProbes {
+        notices,
+        collisions,
+    }
 }
 
 /// Probes a UUID-tracked removable destination before a backup or maintenance run, following a
@@ -642,8 +700,7 @@ fn resolve_shift_collision_in_config(
         .is_some();
     if dup {
         probe.availability.reachable = false;
-        probe.availability.detail =
-            Some("removable destination mountpoint conflicts with another destination".into());
+        probe.availability.detail = Some(SHIFT_CONFLICT_DETAIL.into());
         probe.connected = false;
         probe.shifted_path = None;
         None

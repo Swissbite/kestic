@@ -17,7 +17,7 @@
 
 use super::backup::runner::{failed_run_exit_code, load_dest_secrets, secret_strs};
 use super::destination::availability::{
-    apply_removable_probe_results, dispatch_uuid_mismatch_notices, drain_queued_backups_async,
+    apply_single_removable_probe, dispatch_uuid_mismatch_notices, drain_queued_backups_async,
     maybe_emit_removable_safe_notice, probe_removable_for_run,
 };
 use super::error::{KesticServiceErr, backup_run_error_kind, localized_backup_run_error};
@@ -697,19 +697,12 @@ fn probe_and_apply_removable_for_meta(
     now_unix: i64,
 ) -> Option<String> {
     let probe = probe_removable_for_run(shared, dest, now_unix)?;
-    let unreachable = (!probe.availability.reachable).then(|| {
-        probe
-            .availability
-            .detail
-            .clone()
-            .unwrap_or_else(|| "removable destination unavailable".to_string())
-    });
-    let (notices, notif_settings) = {
+    let (notices, unreachable, notif_settings) = {
         let mut guard = shared.lock_unpoisoned();
         let now = guard.clock.now_utc();
-        let notices =
-            apply_removable_probe_results(&mut guard, vec![(dest.id.clone(), probe)], now, false);
-        (notices, guard.config.notifications.clone())
+        let (notices, unreachable) =
+            apply_single_removable_probe(&mut guard, &dest.id, probe, now, false);
+        (notices, unreachable, guard.config.notifications.clone())
     };
     dispatch_uuid_mismatch_notices(notices, notif_settings);
     unreachable
@@ -1167,14 +1160,9 @@ mod tests {
         let unreachable = {
             let mut guard = shared.lock_unpoisoned();
             let now = guard.clock.now_utc();
-            let unreachable = !probe.availability.reachable;
-            let _ = apply_removable_probe_results(
-                &mut guard,
-                vec![(dest.id.clone(), probe)],
-                now,
-                false,
-            );
-            unreachable
+            let (_notices, unreachable) =
+                apply_single_removable_probe(&mut guard, &dest.id, probe, now, false);
+            unreachable.is_some()
         };
         assert!(unreachable, "mismatch probe must report unreachable");
 
@@ -1210,7 +1198,7 @@ mod tests {
             guard
                 .meta
                 .recheck_due
-                .contains(&(backup.id.clone(), dest.id.clone())),
+                .contains(&(backup.id, dest.id.clone())),
             "unreachable recheck must remain queued in recheck_due"
         );
         let avail = guard

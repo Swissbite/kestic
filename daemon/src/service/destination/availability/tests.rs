@@ -154,8 +154,24 @@ fn ac_m9_706_4_apply_removable_probe_results_refuses_shift_collision() {
             .probes
             .source_availability
             .insert(backup.id.clone(), SourceCheckResult::Available);
-        let probe = colliding_probe(&usb.id, shifted_path);
-        let _ = apply_removable_probe_results(&mut guard, vec![(usb.id.clone(), probe)], now, true);
+        let probe = colliding_probe(&usb.id, shifted_path.clone());
+        let applied =
+            apply_removable_probe_results(&mut guard, vec![(usb.id.clone(), probe)], now, true);
+        assert!(
+            applied
+                .collision_for(&usb.id)
+                .is_some_and(|d| d.contains("conflicts with another destination")),
+            "colliding shift must be reported back to caller"
+        );
+        let probe_single = colliding_probe(&usb.id, shifted_path);
+        let (_notices, single_unreachable) =
+            apply_single_removable_probe(&mut guard, &usb.id, probe_single, now, false);
+        assert!(
+            single_unreachable
+                .as_deref()
+                .is_some_and(|d| d.contains("conflicts with another destination")),
+            "apply_single_removable_probe must surface under-lock shift collision even when input probe was reachable"
+        );
     }
 
     let guard = shared.lock_unpoisoned();

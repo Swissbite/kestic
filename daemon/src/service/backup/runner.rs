@@ -13,7 +13,7 @@ use crate::notifications::{
     warning_actions,
 };
 use crate::service::destination::availability::{
-    DestinationClaimGuard, apply_removable_probe_results, check_source_status_bounded,
+    DestinationClaimGuard, apply_single_removable_probe, check_source_status_bounded,
     dispatch_uuid_mismatch_notices, drain_queued_backups_async, maybe_emit_removable_safe_notice,
     probe_removable_for_run, unlockable_stale_lock_count,
 };
@@ -341,7 +341,7 @@ fn start_backup_internal(
         &ctx.mount_inspector,
     );
     let source_ok = source_status.is_ok();
-    let (dest_res, preflight_stop_err, removable_probe) = if source_ok {
+    let (mut dest_res, preflight_stop_err, removable_probe) = if source_ok {
         let rem_probe =
             probe_removable_for_run(shared, &mut ctx.dest, ctx.deps.clock.now_unix_secs());
         if let Some(ref probe) = rem_probe
@@ -393,12 +393,11 @@ fn start_backup_internal(
             .insert(ctx.backup.id.clone(), source_status.clone());
         if source_ok {
             if let Some(probe) = removable_probe {
-                let notices = apply_removable_probe_results(
-                    &mut guard,
-                    vec![(ctx.dest.id.clone(), probe)],
-                    now,
-                    true,
-                );
+                let (notices, unreachable) =
+                    apply_single_removable_probe(&mut guard, &ctx.dest.id, probe, now, true);
+                if let Some(detail) = unreachable {
+                    dest_res = Err(DestinationError::Unreachable(detail));
+                }
                 dispatch_uuid_mismatch_notices(notices, guard.config.notifications.clone());
             } else {
                 let dto = DestinationAvailabilityDto::from_probe(

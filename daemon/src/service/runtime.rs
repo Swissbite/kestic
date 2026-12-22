@@ -531,7 +531,8 @@ fn handle_mount_changed(core: &Arc<Mutex<DaemonCore>>, config: &DaemonRunConfig)
                 })
                 .map(|(snap_dest, probe)| (snap_dest.id, probe))
                 .collect();
-            let notices = apply_removable_probe_results(&mut guard, eligible_probes, now, true);
+            let notices =
+                apply_removable_probe_results(&mut guard, eligible_probes, now, true).notices;
             (
                 guard.state_publication(),
                 notices,

@@ -13,7 +13,7 @@ use crate::job_view::{JobDestination, JobViewHandle};
 use crate::notifications::{KesticEvent, send_event_notification};
 use crate::service::backup::runner::{load_dest_secrets, secret_strs};
 use crate::service::destination::availability::{
-    apply_removable_probe_results, dispatch_uuid_mismatch_notices, probe_removable_for_run,
+    apply_single_removable_probe, dispatch_uuid_mismatch_notices, probe_removable_for_run,
     unlockable_stale_lock_count,
 };
 use crate::service::error::{
@@ -933,23 +933,21 @@ fn restore_worker(mut worker: RestoreWorker) {
         .ctx
         .replace_repository_path(&old_kind, &new_kind);
     let unreachable_err = if let Some(probe) = rem_probe {
-        let unreachable_detail = (!probe.availability.reachable).then(|| {
-            probe
-                .availability
-                .detail
-                .clone()
-                .unwrap_or_else(|| "removable destination unavailable".to_string())
-        });
-        let (notices, notif_settings) = {
+        let (notices, unreachable_detail, notif_settings) = {
             let mut guard = worker.shared.lock_unpoisoned();
             let now = guard.clock.now_utc();
-            let notices = apply_removable_probe_results(
+            let (notices, unreachable_detail) = apply_single_removable_probe(
                 &mut guard,
-                vec![(worker.setup.ctx.destination.id.clone(), probe)],
+                &worker.setup.ctx.destination.id,
+                probe,
                 now,
                 false,
             );
-            (notices, guard.config.notifications.clone())
+            (
+                notices,
+                unreachable_detail,
+                guard.config.notifications.clone(),
+            )
         };
         dispatch_uuid_mismatch_notices(notices, notif_settings);
         unreachable_detail
