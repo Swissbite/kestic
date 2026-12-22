@@ -1761,11 +1761,7 @@ fn ac_m8_550_2_apply_exclude_folder_import_unescapes_and_preserves_semantics() {
 /// `$VAR`, `..`, and unanchored relative patterns untouched.
 #[test]
 fn ac_m8_551_1_scan_missing_exclude_folders_and_guardrails() {
-    use kestic_core::excludes::{
-        scan_missing_exclude_folders, scan_missing_exclude_folders_for_backup,
-    };
-    use kestic_core::model::{Backup, DestinationId, Source, SourceIdentity};
-    use kestic_core::mount::{FakeMountInspector, FakeMountState};
+    use kestic_core::excludes::scan_missing_exclude_folders;
     use std::os::unix::fs::PermissionsExt;
 
     let tmp = tempfile::tempdir().expect("tempdir");
@@ -1817,87 +1813,6 @@ fn ac_m8_551_1_scan_missing_exclude_folders_and_guardrails() {
     assert!(unmounted_plan.missing_folders.is_empty());
     assert!(unmounted_plan.missing_expert_lines.is_empty());
 
-    // (a2) Source::Drive with empty mountpoint dir on disk -> source_reachable = false.
-    let empty_drive_mp = tmp.path().join("empty_drive_mp");
-    std::fs::create_dir_all(&empty_drive_mp).expect("create empty_drive_mp");
-    let drive_backup = Backup::new(
-        "Drive",
-        Source::drive(&empty_drive_mp),
-        DestinationId::generate().expect("dest"),
-    )
-    .expect("drive backup");
-    let fake_inspector = FakeMountInspector::new(FakeMountState {
-        mountinfo: String::new(),
-        empty_dirs: [(empty_drive_mp, true)].into_iter().collect(),
-        ..FakeMountState::default()
-    });
-    let drive_plan = scan_missing_exclude_folders_for_backup(
-        &drive_backup,
-        &folders,
-        &lines_text,
-        Some(&home),
-        &fake_inspector,
-    );
-    assert!(!drive_plan.source_reachable);
-    assert!(drive_plan.missing_folders.is_empty());
-    assert!(drive_plan.missing_expert_lines.is_empty());
-
-    // (a3) Source::Drive unmounted (non-empty mountinfo resolving to `/`, even with non-empty dir)
-    // and DriveMismatch (different FS UUID) -> source_reachable = false.
-    let non_empty_mp = tmp.path().join("media/usb");
-    std::fs::create_dir_all(non_empty_mp.join("placeholder")).expect("create placeholder");
-    let mountinfo_unmounted = "10 1 8:1 / / rw,relatime - ext4 /dev/sda1 rw\n".to_string();
-    let unmounted_drive = Backup::new(
-        "DriveUnmounted",
-        Source::drive(&non_empty_mp),
-        DestinationId::generate().expect("dest"),
-    )
-    .expect("drive unmounted");
-    let unmounted_drive_plan = scan_missing_exclude_folders_for_backup(
-        &unmounted_drive,
-        &folders,
-        &lines_text,
-        Some(&home),
-        &FakeMountInspector::new(FakeMountState {
-            mountinfo: mountinfo_unmounted,
-            ..FakeMountState::default()
-        }),
-    );
-    assert!(!unmounted_drive_plan.source_reachable);
-    assert!(unmounted_drive_plan.missing_folders.is_empty());
-
-    let mountinfo_mismatch = format!(
-        "10 1 8:1 / / rw,relatime - ext4 /dev/sda1 rw\n20 10 8:17 / {} rw,relatime - ext4 /dev/sdb1 rw\n",
-        non_empty_mp.display()
-    );
-    let mut mismatch_drive = Backup::new(
-        "DriveMismatch",
-        Source::drive(&non_empty_mp),
-        DestinationId::generate().expect("dest"),
-    )
-    .expect("drive mismatch");
-    mismatch_drive.source.identity = Some(SourceIdentity::FsUuid {
-        fs_uuid: "expected-uuid".to_string(),
-    });
-    let mismatch_plan = scan_missing_exclude_folders_for_backup(
-        &mismatch_drive,
-        &folders,
-        &lines_text,
-        Some(&home),
-        &FakeMountInspector::new(FakeMountState {
-            mountinfo: mountinfo_mismatch,
-            device_uuids: [(
-                "/dev/sdb1".to_string(),
-                ("other-uuid".to_string(), Some("OTHER".to_string())),
-            )]
-            .into_iter()
-            .collect(),
-            ..FakeMountState::default()
-        }),
-    );
-    assert!(!mismatch_plan.source_reachable);
-    assert!(mismatch_plan.missing_folders.is_empty());
-
     // (b) Reachable source_path -> detects missing folders and anchored literal expert lines,
     // while PermissionDenied (chmod 000) is NOT treated as missing.
     std::fs::set_permissions(&locked_parent, std::fs::Permissions::from_mode(0o000))
@@ -1938,6 +1853,99 @@ fn ac_m8_551_1_scan_missing_exclude_folders_and_guardrails() {
         plan.missing_expert_lines[1].resolved_path,
         tmp.path().join("escaped*star").to_string_lossy()
     );
+}
+
+/// AC-M8-551-1(a): `Source::Drive` with empty mountpoint, unmounted mountpoint, or mismatched
+/// drive identity reports `source_reachable == false` and marks zero entries missing.
+#[test]
+fn ac_m8_551_1_drive_mount_and_mismatch_guardrails() {
+    use kestic_core::excludes::scan_missing_exclude_folders_for_backup;
+    use kestic_core::model::{Backup, DestinationId, Source, SourceIdentity};
+    use kestic_core::mount::{FakeMountInspector, FakeMountState};
+
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let home = tmp.path().join("home");
+    let folders = vec!["$HOME/DeletedFolder".to_string()];
+    let lines_text = "$HOME/DeletedFolder";
+
+    // Empty mountpoint dir on disk -> source_reachable = false.
+    let empty_drive_mp = tmp.path().join("empty_drive_mp");
+    std::fs::create_dir_all(&empty_drive_mp).expect("create empty_drive_mp");
+    let drive_backup = Backup::new(
+        "Drive",
+        Source::drive(&empty_drive_mp),
+        DestinationId::generate().expect("dest"),
+    )
+    .expect("drive backup");
+    let drive_plan = scan_missing_exclude_folders_for_backup(
+        &drive_backup,
+        &folders,
+        lines_text,
+        Some(&home),
+        &FakeMountInspector::new(FakeMountState {
+            mountinfo: String::new(),
+            empty_dirs: [(empty_drive_mp, true)].into_iter().collect(),
+            ..FakeMountState::default()
+        }),
+    );
+    assert!(!drive_plan.source_reachable);
+    assert!(drive_plan.missing_folders.is_empty());
+    assert!(drive_plan.missing_expert_lines.is_empty());
+
+    // Unmounted (non-empty mountinfo resolving to `/`, even with non-empty dir) -> false.
+    let non_empty_mp = tmp.path().join("media/usb");
+    std::fs::create_dir_all(non_empty_mp.join("placeholder")).expect("create placeholder");
+    let unmounted_drive = Backup::new(
+        "DriveUnmounted",
+        Source::drive(&non_empty_mp),
+        DestinationId::generate().expect("dest"),
+    )
+    .expect("drive unmounted");
+    let unmounted_drive_plan = scan_missing_exclude_folders_for_backup(
+        &unmounted_drive,
+        &folders,
+        lines_text,
+        Some(&home),
+        &FakeMountInspector::new(FakeMountState {
+            mountinfo: "10 1 8:1 / / rw,relatime - ext4 /dev/sda1 rw\n".to_string(),
+            ..FakeMountState::default()
+        }),
+    );
+    assert!(!unmounted_drive_plan.source_reachable);
+    assert!(unmounted_drive_plan.missing_folders.is_empty());
+
+    // DriveMismatch (different FS UUID) -> false.
+    let mountinfo_mismatch = format!(
+        "10 1 8:1 / / rw,relatime - ext4 /dev/sda1 rw\n20 10 8:17 / {} rw,relatime - ext4 /dev/sdb1 rw\n",
+        non_empty_mp.display()
+    );
+    let mut mismatch_drive = Backup::new(
+        "DriveMismatch",
+        Source::drive(&non_empty_mp),
+        DestinationId::generate().expect("dest"),
+    )
+    .expect("drive mismatch");
+    mismatch_drive.source.identity = Some(SourceIdentity::FsUuid {
+        fs_uuid: "expected-uuid".to_string(),
+    });
+    let mismatch_plan = scan_missing_exclude_folders_for_backup(
+        &mismatch_drive,
+        &folders,
+        lines_text,
+        Some(&home),
+        &FakeMountInspector::new(FakeMountState {
+            mountinfo: mountinfo_mismatch,
+            device_uuids: [(
+                "/dev/sdb1".to_string(),
+                ("other-uuid".to_string(), Some("OTHER".to_string())),
+            )]
+            .into_iter()
+            .collect(),
+            ..FakeMountState::default()
+        }),
+    );
+    assert!(!mismatch_plan.source_reachable);
+    assert!(mismatch_plan.missing_folders.is_empty());
 }
 
 /// AC-M8-551-2: `apply_missing_exclude_cleanup` removes only selected `folders` indices and
