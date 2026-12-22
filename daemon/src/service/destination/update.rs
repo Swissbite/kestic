@@ -231,6 +231,7 @@ pub(crate) fn update_destination_unlocked(
         guard.refuse_while_restoring(&updated.id)?;
         guard.claims.refuse_while_mounted(&updated.id)?;
         guard.refuse_while_key_flow(&updated.id)?;
+        guard.claims.refuse_while_kit_testing(&updated.id)?;
         guard.refuse_duplicate(&updated)?;
         let changed = connection_changed(&saved.kind, &updated.kind);
         let edits_connection = update_edits_connection(&saved, &updated, &entered, setup_mode);
@@ -336,7 +337,7 @@ pub(crate) fn update_destination_unlocked(
         Ok(saved_revision) => saved_revision,
         Err(err) => {
             if let Some(id) = new_repository_id {
-                keep_new_repository_id(&shared.lock_unpoisoned(), &saved, id.as_ref());
+                keep_new_repository_id(&mut shared.lock_unpoisoned(), &saved, id.as_ref());
             }
             return Err(err);
         }
@@ -377,15 +378,21 @@ fn other_repository(
 
 /// After a refused save, the repository `init` already created at the unchanged address keeps
 /// its ID in the history (its password is stored already), so the next save recognises it.
-fn keep_new_repository_id(guard: &DaemonCore, saved: &Destination, id: Option<&RepositoryId>) {
-    let Some(current) = guard.config.destination(&saved.id) else {
+fn keep_new_repository_id(guard: &mut DaemonCore, saved: &Destination, id: Option<&RepositoryId>) {
+    let Some(current) = guard.config.destination(&saved.id).cloned() else {
         return;
     };
     if current.kind != saved.kind {
         return;
     }
+    let mut ds = guard.load_destination_maintenance_state(&current.id);
+    if ds.recovery_kit_tested_at.is_some() || ds.recovery_kit_tested_key_id.is_some() {
+        ds.recovery_kit_tested_at = None;
+        ds.recovery_kit_tested_key_id = None;
+        let _ = guard.store_destination_maintenance_state(&current.id, &ds);
+    }
     match id {
-        Some(id) => store_repository_id(guard, current, id),
+        Some(id) => store_repository_id(guard, &current, id),
         None => {
             if let Err(err) = guard.history.forget_repository_id(&current.id) {
                 eprintln!(
@@ -522,6 +529,7 @@ fn save_update(
     guard.refuse_while_restoring(&updated.id)?;
     guard.claims.refuse_while_mounted(&updated.id)?;
     guard.refuse_while_key_flow(&updated.id)?;
+    guard.claims.refuse_while_kit_testing(&updated.id)?;
     if connection_changed(&saved.kind, &updated.kind)
         || accepted.credentials_entered
         || accepted.new_repository
@@ -542,6 +550,12 @@ fn save_update(
     }
     if accepted.new_repository || connection_changed(&saved.kind, &updated.kind) {
         super::connect::clear_offers_for(guard, &updated.id);
+    }
+    if accepted.new_repository {
+        let mut ds = guard.load_destination_maintenance_state(&updated.id);
+        ds.recovery_kit_tested_at = None;
+        ds.recovery_kit_tested_key_id = None;
+        let _ = guard.store_destination_maintenance_state(&updated.id, &ds);
     }
     if let Some(meta) = detected_removable {
         if meta.is_removable {

@@ -435,6 +435,31 @@ impl KesticDbusV1Service {
         Ok(())
     }
 
+    /// Verifies an entered recovery kit passphrase without storing it.
+    #[zbus(name = "TestRecoveryKit")]
+    async fn test_recovery_kit(
+        &self,
+        dest_id: &str,
+        passphrase: String,
+    ) -> Result<String, KesticDbusError> {
+        let id = dest_id.to_string();
+        let secret = SecretText::from_string(passphrase);
+        let (dto, publication) = self
+            .blocking(move |core| crate::service::test_recovery_kit_unlocked(core, &id, secret))
+            .await??;
+        if let Some(publication) = publication {
+            publication.publish_async().await;
+        }
+        to_json_arg(&dto)
+    }
+
+    /// Sets the global periodic recovery kit test reminder interval (`0`, `6`, or `12` months).
+    #[zbus(name = "SetRecoveryKitReminder")]
+    async fn set_recovery_kit_reminder(&self, interval_months: u32) -> Result<(), KesticDbusError> {
+        self.mutate_unit(|core| core.set_recovery_kit_reminder(interval_months))
+            .await
+    }
+
     /// Changes the repository password of a destination via the crash-safe key write path.
     #[zbus(name = "ChangeRepositoryPassword")]
     async fn change_repository_password(

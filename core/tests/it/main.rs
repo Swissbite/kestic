@@ -93,5 +93,6 @@ mod m7_s470_core_architecture;
 mod m7_s503_domain_invariants;
 mod m7_s528_value_objects;
 mod m7_s572_delegate_selection_contrast;
+mod m9_478_recovery_kit_test;
 mod maintenance_result;
 mod spec_verhalten_sync;

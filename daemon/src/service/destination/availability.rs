@@ -290,6 +290,9 @@ impl DaemonCore {
                 dest.name
             )));
         }
+        if exclusive {
+            self.claims.refuse_while_kit_testing(&dest.id)?;
+        }
         self.claims.claiming_destinations.insert(dest.id.clone());
         if exclusive {
             self.claims
@@ -1082,8 +1085,14 @@ pub(crate) fn unlock_destination_async(
         }
         guard.refuse_while_meta(&dest)?;
         guard.claims.refuse_while_mounted(&dest.id)?;
+        guard.refuse_while_key_flow(&dest.id)?;
+        guard.claims.refuse_while_kit_testing(&dest.id)?;
 
         guard.claims.claiming_destinations.insert(d_id.clone());
+        guard
+            .claims
+            .exclusive_claiming_destinations
+            .insert(d_id.clone());
         (
             dest,
             guard.restic_deps(),

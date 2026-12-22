@@ -219,6 +219,20 @@ impl qobject::KesticApp {
         )
     }
 
+    pub(super) fn set_recovery_kit_reminder(self: Pin<&mut Self>, interval_months: i32) -> i32 {
+        let months = u32::try_from(interval_months).unwrap_or(0);
+        self.request_daemon(
+            Lane::settings(),
+            move |client| client.set_recovery_kit_reminder(months),
+            |app, result| {
+                (
+                    app.finish_daemon_action(result, Finish::Plain).is_some(),
+                    String::new(),
+                )
+            },
+        )
+    }
+
     pub(super) fn pause_global(self: Pin<&mut Self>, duration_kind: &QString) {
         let duration = parse_pause_duration(&duration_kind.to_string());
         self.call_daemon(
@@ -838,6 +852,7 @@ mod tests {
             repository_format_version: None,
             busy: false,
             last_connected_at_unix: None,
+            recovery_kit_last_tested_at_unix: None,
         }
     }
 

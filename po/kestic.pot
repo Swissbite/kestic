@@ -270,6 +270,10 @@ msgid "A backup already exists here – Kestic will connect it."
 msgstr ""
 
 #: gui/src/backend/destinations.rs
+msgid "Could not test the recovery kit."
+msgstr ""
+
+#: gui/src/backend/destinations.rs
 msgid "No backup here yet – Kestic will create a new one."
 msgstr ""
 
@@ -279,6 +283,20 @@ msgstr ""
 
 #: gui/src/backend/destinations.rs
 msgid "Saved password updated"
+msgstr ""
+
+#: gui/src/backend/destinations.rs
+msgid "This passphrase does not open the backups."
+msgstr ""
+
+#: gui/src/backend/destinations.rs
+msgid ""
+"This password opens the backups, but it belongs to a different key than your "
+"recovery kit."
+msgstr ""
+
+#: gui/src/backend/destinations.rs
+msgid "This recovery kit opens the backups."
 msgstr ""
 
 #: gui/src/backend/diagnostics.rs
@@ -3090,7 +3108,19 @@ msgid ""
 msgstr ""
 
 #: gui/src/destination/RecoveryKitPage.qml
+msgid ""
+"Checks whether your recovery kit opens this destination without saving the "
+"passphrase."
+msgstr ""
+
+#: gui/src/destination/RecoveryKitPage.qml
 msgid "Creates a new kit; the previous one becomes invalid afterwards."
+msgstr ""
+
+#: gui/src/destination/RecoveryKitPage.qml
+msgid ""
+"Enter the recovery passphrase from your stored kit to verify it still opens "
+"the backups. Kestic never stores this passphrase."
 msgstr ""
 
 #: gui/src/destination/RecoveryKitPage.qml
@@ -3134,11 +3164,27 @@ msgid "Kit present · created on %1 · Key ID %2"
 msgstr ""
 
 #: gui/src/destination/RecoveryKitPage.qml
+msgid "Last tested on %1"
+msgstr ""
+
+#: gui/src/destination/RecoveryKitPage.qml
 msgid "No Recovery Kit"
 msgstr ""
 
 #: gui/src/destination/RecoveryKitPage.qml
+msgid "Not tested yet"
+msgstr ""
+
+#: gui/src/destination/RecoveryKitPage.qml
 msgid "Once the new kit is active, the previous kit stops working."
+msgstr ""
+
+#: gui/src/destination/RecoveryKitPage.qml
+msgid "Recovery passphrase"
+msgstr ""
+
+#: gui/src/destination/RecoveryKitPage.qml
+msgid "Recovery passphrase:"
 msgstr ""
 
 #: gui/src/destination/RecoveryKitPage.qml
@@ -3151,6 +3197,18 @@ msgstr ""
 
 #: gui/src/destination/RecoveryKitPage.qml
 msgid "Renew Kit…"
+msgstr ""
+
+#: gui/src/destination/RecoveryKitPage.qml
+msgid "Still have your recovery kit handy? Test it now."
+msgstr ""
+
+#: gui/src/destination/RecoveryKitPage.qml
+msgid "Test Kit"
+msgstr ""
+
+#: gui/src/destination/RecoveryKitPage.qml
+msgid "Testing recovery kit…"
 msgstr ""
 
 #: gui/src/destination/RecoveryKitPage.qml
@@ -3362,10 +3420,6 @@ msgid ""
 msgstr ""
 
 #: gui/src/overview/OverviewPage.qml
-msgid "Later"
-msgstr ""
-
-#: gui/src/overview/OverviewPage.qml
 msgid "More actions for %1"
 msgstr ""
 
@@ -3375,6 +3429,10 @@ msgstr ""
 
 #: gui/src/overview/OverviewPage.qml
 msgid "Start all available backups"
+msgstr ""
+
+#: gui/src/overview/OverviewPage.qml
+msgid "Still have your recovery kit for ‘%1’ handy? Test it now."
 msgstr ""
 
 #: gui/src/overview/OverviewPage.qml
@@ -4497,6 +4555,14 @@ msgid "Errors"
 msgstr ""
 
 #: gui/src/settings/SettingsDialog.qml
+msgid "Every 12 months"
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
+msgid "Every 6 months"
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
 msgid "Expert mode"
 msgstr ""
 
@@ -4506,6 +4572,12 @@ msgstr ""
 
 #: gui/src/settings/SettingsDialog.qml
 msgid "Failed maintenance"
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
+msgid ""
+"Gently reminds you on Overview and the kit page to verify your recovery kit. "
+"Never blocks backups."
 msgstr ""
 
 #: gui/src/settings/SettingsDialog.qml
@@ -4579,11 +4651,23 @@ msgid "Notify when backup is overdue"
 msgstr ""
 
 #: gui/src/settings/SettingsDialog.qml
+msgid "Off"
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
 msgid "Overdue backups"
 msgstr ""
 
 #: gui/src/settings/SettingsDialog.qml
 msgid "Program:"
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
+msgid "Recovery kit test reminder"
+msgstr ""
+
+#: gui/src/settings/SettingsDialog.qml
+msgid "Recovery kit test reminder:"
 msgstr ""
 
 #: gui/src/settings/SettingsDialog.qml
@@ -5186,6 +5270,10 @@ msgid "Kestic needs the helper program restic in version 0.18 or newer."
 msgstr ""
 
 #: gui/src/ui_texts.rs
+msgid "Later"
+msgstr ""
+
+#: gui/src/ui_texts.rs
 msgid ""
 "Line %1: ‘%2’ has no effect because ‘%3’ excludes the folder itself. Use "
 "‘%4’ instead."
@@ -5507,6 +5595,14 @@ msgstr ""
 
 #: gui/src/ui_texts.rs
 msgid "Take Backups Over"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Test Recovery Kit"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Test Recovery Kit…"
 msgstr ""
 
 #: gui/src/ui_texts.rs

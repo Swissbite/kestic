@@ -109,6 +109,7 @@ pub(crate) mod qobject {
         #[qproperty(QString, global_paused_line)]
         #[qproperty(i32, default_overdue_threshold)]
         #[qproperty(i32, manual_only_hint_days)]
+        #[qproperty(i32, recovery_kit_reminder_months)]
         #[qproperty(bool, notif_on_error)]
         #[qproperty(bool, notif_on_warning)]
         #[qproperty(bool, notif_on_overdue)]
@@ -497,6 +498,30 @@ pub(crate) mod qobject {
         #[qinvokable]
         #[cxx_name = "putOffKitHint"]
         fn put_off_kit_hint(self: &KesticApp, dest_id: &QString);
+
+        /// Verifies an entered recovery kit passphrase without storing it.
+        #[qinvokable]
+        #[cxx_name = "testRecoveryKit"]
+        fn test_recovery_kit(
+            self: Pin<&mut KesticApp>,
+            dest_id: &QString,
+            passphrase: &QString,
+        ) -> i32;
+
+        /// Destinations whose recovery kit test reminder is due and not snoozed, as JSON.
+        #[qinvokable]
+        #[cxx_name = "kitTestReminders"]
+        fn kit_test_reminders(self: &KesticApp) -> QString;
+
+        /// Snoozes the recovery kit test reminder for `dest_id` (bound to its active key ID) for 30 days.
+        #[qinvokable]
+        #[cxx_name = "putOffKitTestReminder"]
+        fn put_off_kit_test_reminder(self: &KesticApp, dest_id: &QString);
+
+        /// Sets the global recovery kit test reminder interval (`0`, `6`, or `12` months).
+        #[qinvokable]
+        #[cxx_name = "setRecoveryKitReminder"]
+        fn set_recovery_kit_reminder(self: Pin<&mut KesticApp>, interval_months: i32) -> i32;
 
         #[qinvokable]
         #[cxx_name = "updateDestinationPassword"]

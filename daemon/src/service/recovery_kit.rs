@@ -17,6 +17,7 @@ use kestic_core::keys::recovery_kit::{
     KitReplaceError, OldKit, kit_still_applies, kit_to_replace, password_problem, refuse_unseen_kit,
 };
 use kestic_core::keys::secret_text::SecretText;
+use kestic_core::keys::test_kit::TestKitOutcome;
 use kestic_core::model::{ActiveRecoveryKit, Destination, DestinationId, PendingKeyRemoval};
 use kestic_core::provider::{ResolvedRestic, resolve_and_check_in};
 use kestic_core::restic::gate::{ReadLease, ResticBinaryGate};
@@ -140,6 +141,7 @@ impl KeyFlowSession {
             guard.refuse_while_restoring(id)?;
             guard.claims.refuse_while_mounted(id)?;
             guard.refuse_while_key_flow(id)?;
+            guard.claims.refuse_while_kit_testing(id)?;
             guard.refuse_while_meta(&dest)?;
             let claim = guard.claim_destination(shared, &dest, false)?;
             let claim = (claim, KeyFlowMark::new(&mut guard, shared, id));
@@ -441,7 +443,14 @@ fn record_kit(
             KeyFlowCode::Failed,
             format!("the recovery kit could not be recorded: {e}"),
         )
-    })
+    })?;
+    let mut ds = guard.load_destination_maintenance_state(&dest.id);
+    if ds.recovery_kit_tested_at.is_some() || ds.recovery_kit_tested_key_id.is_some() {
+        ds.recovery_kit_tested_at = None;
+        ds.recovery_kit_tested_key_id = None;
+        let _ = guard.store_destination_maintenance_state(&dest.id, &ds);
+    }
+    Ok(())
 }
 
 /// The key an earlier, unfinished kit flow of this daemon added to `dest` and did not record.
@@ -698,6 +707,207 @@ pub(crate) fn remove_key_unlocked(
     drop(flow);
     drop(session);
     Ok(shared.lock_unpoisoned().state_publication())
+}
+
+/// Marks a destination as having an active `TestRecoveryKit` call until dropped.
+struct KitTestMark {
+    shared: Arc<Mutex<DaemonCore>>,
+    dest_id: DestinationId,
+}
+
+impl KitTestMark {
+    fn new(core: &mut DaemonCore, shared: &Arc<Mutex<DaemonCore>>, id: &DestinationId) -> Self {
+        core.claims.kit_testing_destinations.insert(id.clone());
+        Self {
+            shared: Arc::clone(shared),
+            dest_id: id.clone(),
+        }
+    }
+}
+
+impl Drop for KitTestMark {
+    fn drop(&mut self) {
+        self.shared
+            .lock_unpoisoned()
+            .claims
+            .kit_testing_destinations
+            .remove(&self.dest_id);
+    }
+}
+
+/// Verifies an entered recovery kit passphrase without storing it or touching the password store
+/// for the repository password (`TestRecoveryKit`).
+pub(crate) fn test_recovery_kit_unlocked(
+    shared: &Arc<Mutex<DaemonCore>>,
+    dest_id: &str,
+    passphrase: SecretText,
+) -> Result<
+    (
+        crate::dbus_api::TestRecoveryKitResultDto,
+        Option<StatePublication>,
+    ),
+    KesticServiceErr,
+> {
+    use kestic_core::destination::credentials::BackendCredentials;
+    use kestic_core::keys::test_kit::{
+        TestRecoveryKitDeps, run_test_recovery_kit, validate_test_kit_passphrase,
+    };
+    use kestic_core::secrets::SecretError;
+
+    let id =
+        DestinationId::parse(dest_id).map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
+    validate_test_kit_passphrase(&passphrase)
+        .map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
+
+    let mut lease = ResticBinaryGate::global().read();
+    let (dest, expected_kit_id, deps, mark) = {
+        let mut guard = shared.lock_unpoisoned();
+        if guard.stopping() {
+            return Err(KesticServiceErr::Internal(
+                super::state::STOPPING.to_string(),
+            ));
+        }
+        let dest = guard
+            .config
+            .destination(&id)
+            .cloned()
+            .ok_or_else(|| KesticServiceErr::NotFound(dest_id.to_owned()))?;
+        let Some(expected_kit_id) = dest.recovery_kit_key().map(str::to_owned) else {
+            return Err(KesticServiceErr::InvalidInput(
+                "the destination has no active recovery kit".to_owned(),
+            ));
+        };
+        guard.refuse_while_key_flow(&id)?;
+        guard.claims.refuse_while_kit_testing(&id)?;
+        if guard.claims.has_exclusive_run(&id) {
+            return Err(KesticServiceErr::AlreadyRunning(format!(
+                "an exclusive operation is already active on destination {id}"
+            )));
+        }
+        let mark = KitTestMark::new(&mut guard, shared, &id);
+        (dest, expected_kit_id, guard.restic_deps(), mark)
+    };
+
+    let resolved = resolve_and_check_in(&deps.provider, deps.program_search_path.as_deref())
+        .map_err(|e| super::error::map_provider_err(&e))?;
+    lease.bind(&resolved.binary);
+    let runtime_dir =
+        KeyRuntimeDir::open(deps.runtime_dir.as_deref().map(std::path::Path::as_os_str))
+            .map_err(|e| key_flow_err(&e.into()))?;
+
+    // Never touch SecretStore unless the destination's backend requires credentials.
+    let backend = if dest.kind.backend_secret_slots().is_empty() {
+        BackendCredentials::none()
+    } else {
+        BackendCredentials::load_stored(&dest, deps.secret_store.as_ref()).map_err(
+            |err| match err {
+                SecretError::LockedOrPromptRequired(msg) => {
+                    KesticServiceErr::SecretStoreLocked(msg)
+                }
+                other => KesticServiceErr::Internal(other.to_string()),
+            },
+        )?
+    };
+
+    let limits = KeyFlowLimits::default();
+    let outcome = run_test_recovery_kit(
+        &TestRecoveryKitDeps {
+            resolved: &resolved,
+            kestic_binary: &deps.kestic_binary,
+            runtime_dir: &runtime_dir,
+            ssh_config: deps.ssh_config.as_deref(),
+            limit: limits.check,
+            kill_grace: limits.kill_grace,
+        },
+        &dest,
+        &backend,
+        &expected_kit_id,
+        &passphrase,
+    );
+    drop(passphrase);
+    drop(mark);
+    drop(lease);
+
+    finish_test_recovery_kit_outcome(shared, &dest, expected_kit_id, outcome)
+}
+
+fn finish_test_recovery_kit_outcome(
+    shared: &Arc<Mutex<DaemonCore>>,
+    dest: &Destination,
+    expected_kit_id: String,
+    outcome: TestKitOutcome,
+) -> Result<
+    (
+        crate::dbus_api::TestRecoveryKitResultDto,
+        Option<StatePublication>,
+    ),
+    KesticServiceErr,
+> {
+    use kestic_i18n::codes::TestRecoveryKitStatus;
+
+    let (dto, publication) = match outcome {
+        TestKitOutcome::Matched { matched_key_id } => {
+            let mut guard = shared.lock_unpoisoned();
+            let current = guard.config.destination(&dest.id);
+            let still_matches = kit_still_applies(dest, current)
+                && current.and_then(Destination::recovery_kit_key)
+                    == Some(expected_kit_id.as_str());
+            let (tested_at_unix, publication) = if still_matches {
+                let now = guard.clock.now_utc();
+                let mut ds = guard.load_destination_maintenance_state(&dest.id);
+                ds.recovery_kit_tested_at = Some(now);
+                ds.recovery_kit_tested_key_id = Some(expected_kit_id);
+                let _ = guard.store_destination_maintenance_state(&dest.id, &ds);
+                (Some(now.unix_timestamp()), Some(guard.state_publication()))
+            } else {
+                (None, None)
+            };
+            (
+                crate::dbus_api::TestRecoveryKitResultDto {
+                    status: TestRecoveryKitStatus::Matched,
+                    matched_key_id: Some(matched_key_id.as_str().to_owned()),
+                    tested_at_unix,
+                    error_kind: None,
+                    error_detail: None,
+                },
+                publication,
+            )
+        }
+        TestKitOutcome::OtherKey { matched_key_id } => (
+            crate::dbus_api::TestRecoveryKitResultDto {
+                status: TestRecoveryKitStatus::OtherKey,
+                matched_key_id: Some(matched_key_id.as_str().to_owned()),
+                tested_at_unix: None,
+                error_kind: None,
+                error_detail: None,
+            },
+            None,
+        ),
+        TestKitOutcome::WrongPassword => (
+            crate::dbus_api::TestRecoveryKitResultDto {
+                status: TestRecoveryKitStatus::WrongPassword,
+                matched_key_id: None,
+                tested_at_unix: None,
+                error_kind: None,
+                error_detail: None,
+            },
+            None,
+        ),
+        TestKitOutcome::Error { error_kind, detail } => (
+            crate::dbus_api::TestRecoveryKitResultDto {
+                status: TestRecoveryKitStatus::Error,
+                matched_key_id: None,
+                tested_at_unix: None,
+                error_kind: Some(error_kind),
+                error_detail: Some(detail),
+            },
+            None,
+        ),
+        TestKitOutcome::RuntimeDir(err) => {
+            return Err(key_flow_err(&err.into()));
+        }
+    };
+    Ok((dto, publication))
 }
 
 #[cfg(test)]

@@ -612,6 +612,177 @@ pub fn save_kit_hint_snoozes(state_dir: &Path, snoozes: &KitHintSnoozes) -> std:
     crate::window_state::write_replacing(&kit_hint_snooze_path(state_dir), text.as_bytes())
 }
 
+/// How long «Later» or × hides the periodic recovery kit test reminder.
+pub const KIT_TEST_REMINDER_LATER_DAYS: i64 = 30;
+
+/// Inputs for deciding whether a destination's periodic recovery kit test reminder is due.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KitTestReminderInput<'a> {
+    pub interval_months: u32,
+    pub has_active_kit: bool,
+    pub read_only: bool,
+    pub kit_created: Option<&'a str>,
+    pub last_tested_at: Option<OffsetDateTime>,
+}
+
+/// Returns the UTC calendar date from which the next reminder interval counts:
+/// `last_tested_at` if present, otherwise `kit_created_date(kit_created)`.
+pub fn kit_test_reminder_anchor_date(
+    kit_created: Option<&str>,
+    last_tested_at: Option<OffsetDateTime>,
+) -> Option<crate::time_text::Date> {
+    if let Some(tested) = last_tested_at {
+        let utc = tested.to_offset(time::UtcOffset::UTC);
+        let month = i8::try_from(u8::from(utc.month())).ok()?;
+        let day = i8::try_from(utc.day()).ok()?;
+        return crate::time_text::Date::new(i16::try_from(utc.year()).ok()?, month, day).ok();
+    }
+    kit_created.and_then(kit_created_date)
+}
+
+/// Returns whether a periodic recovery kit test reminder is due at `now` (UTC calendar date).
+/// Fails calm (`false`) for disabled/invalid intervals, missing kits, read-only destinations,
+/// or unparseable/missing creation dates when untested.
+pub fn is_kit_test_reminder_due(input: &KitTestReminderInput<'_>, now: OffsetDateTime) -> bool {
+    if !matches!(input.interval_months, 6 | 12) || !input.has_active_kit || input.read_only {
+        return false;
+    }
+    let Some(anchor) = kit_test_reminder_anchor_date(input.kit_created, input.last_tested_at)
+    else {
+        return false;
+    };
+    let Some(today) = kit_test_reminder_anchor_date(None, Some(now)) else {
+        return false;
+    };
+    if today < anchor {
+        return false;
+    }
+    let Ok(due) = anchor.checked_add(jiff::Span::new().months(i64::from(input.interval_months)))
+    else {
+        return false;
+    };
+    today >= due
+}
+
+/// Saved snooze entry for one destination's recovery kit test reminder, bound to `key_id` so a
+/// kit renewal `K1 → K2` while the GUI was closed never inherits `K1`'s snooze.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KitTestReminderSnooze {
+    pub key_id: String,
+    pub at: OffsetDateTime,
+}
+
+/// Per-destination snooze records for periodic recovery kit test reminders.
+pub type KitTestReminderSnoozes = BTreeMap<String, KitTestReminderSnooze>;
+
+/// The file in the state directory keeping [`KitTestReminderSnoozes`] between starts.
+pub fn kit_test_reminder_snooze_path(state_dir: &Path) -> PathBuf {
+    state_dir.join("kit-test-reminder-later.json")
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct RawKitTestReminderSnooze {
+    key_id: String,
+    at: String,
+}
+
+/// Reads a bounded regular (non-symlink) JSON file from `path`; returns `None` otherwise.
+fn read_regular_snooze_file(path: &Path) -> Option<String> {
+    let meta = std::fs::symlink_metadata(path).ok()?;
+    if !meta.file_type().is_file() || meta.len() > MAX_SNOOZE_FILE_BYTES {
+        return None;
+    }
+    let fd = rustix_open(
+        path,
+        OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+    )
+    .ok()?;
+    let mut file = std::fs::File::from(fd);
+    let mut buf = String::new();
+    file.read_to_string(&mut buf).ok()?;
+    Some(buf)
+}
+
+/// Loads [`KitTestReminderSnoozes`]; missing, oversized, symlinked, or unreadable files fail calm.
+pub fn load_kit_test_reminder_snoozes(state_dir: &Path) -> KitTestReminderSnoozes {
+    let Some(text) = read_regular_snooze_file(&kit_test_reminder_snooze_path(state_dir)) else {
+        return KitTestReminderSnoozes::new();
+    };
+    let Ok(raw) = serde_json::from_str::<BTreeMap<String, RawKitTestReminderSnooze>>(&text) else {
+        return KitTestReminderSnoozes::new();
+    };
+    raw.into_iter()
+        .filter_map(|(dest_id, entry)| {
+            if entry.key_id.is_empty() {
+                return None;
+            }
+            let at = OffsetDateTime::parse(&entry.at, &Rfc3339).ok()?;
+            Some((
+                dest_id,
+                KitTestReminderSnooze {
+                    key_id: entry.key_id,
+                    at,
+                },
+            ))
+        })
+        .collect()
+}
+
+/// Whether the reminder for `(dest_id, active_key_id)` is still snoozed at `now`.
+pub fn kit_test_reminder_snoozed(
+    snoozes: &KitTestReminderSnoozes,
+    dest_id: &str,
+    active_key_id: &str,
+    now: OffsetDateTime,
+) -> bool {
+    if active_key_id.is_empty() {
+        return false;
+    }
+    snoozes.get(dest_id).is_some_and(|entry| {
+        entry.key_id == active_key_id
+            && entry.at <= now
+            && now < entry.at + time::Duration::days(KIT_TEST_REMINDER_LATER_DAYS)
+    })
+}
+
+/// Keeps only entries whose `(dest_id, key_id)` still appears in `due_keys`.
+/// Returns `true` if any entry was removed.
+pub fn prune_kit_test_reminder_snoozes(
+    snoozes: &mut KitTestReminderSnoozes,
+    due_keys: &[(&str, &str)],
+) -> bool {
+    let before = snoozes.len();
+    snoozes.retain(|dest_id, entry| {
+        due_keys
+            .iter()
+            .any(|(d, k)| *d == dest_id.as_str() && *k == entry.key_id.as_str())
+    });
+    snoozes.len() != before
+}
+
+/// Saves `snoozes` to `$XDG_STATE_HOME/kestic/kit-test-reminder-later.json` atomically.
+pub fn save_kit_test_reminder_snoozes(
+    state_dir: &Path,
+    snoozes: &KitTestReminderSnoozes,
+) -> std::io::Result<()> {
+    let raw: BTreeMap<&str, RawKitTestReminderSnooze> = snoozes
+        .iter()
+        .filter_map(|(dest_id, entry)| {
+            let at = entry.at.format(&Rfc3339).ok()?;
+            Some((
+                dest_id.as_str(),
+                RawKitTestReminderSnooze {
+                    key_id: entry.key_id.clone(),
+                    at,
+                },
+            ))
+        })
+        .collect();
+    let text = serde_json::to_string(&raw).map_err(std::io::Error::other)?;
+    crate::window_state::write_replacing(&kit_test_reminder_snooze_path(state_dir), text.as_bytes())
+}
+
 /// The recorded recovery key a renewal replaces, with the role it is checked against.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OldKit {

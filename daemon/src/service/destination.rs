@@ -85,6 +85,7 @@ impl DaemonCore {
         self.refuse_while_restoring(&id)?;
         self.claims.refuse_while_mounted(&id)?;
         self.refuse_while_key_flow(&id)?;
+        self.claims.refuse_while_kit_testing(&id)?;
         self.refuse_while_destination_active(&id)?;
         let mut next = self.config.clone();
         let removed = next.remove_destination(&id).map_err(|err| match err {
@@ -849,6 +850,7 @@ pub(crate) fn update_destination_password_unlocked(
         guard.refuse_while_restoring(&id)?;
         guard.claims.refuse_while_mounted(&id)?;
         guard.refuse_while_key_flow(&id)?;
+        guard.claims.refuse_while_kit_testing(&id)?;
         guard.refuse_while_meta(&dest)?;
         let claim = guard.claim_destination(shared, &dest, false)?;
         let mark = super::recovery_kit::KeyFlowMark::new(&mut guard, shared, &id);

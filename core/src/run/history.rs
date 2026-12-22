@@ -519,7 +519,8 @@ impl RunHistory {
                         maintenance_backoff_attempt, maintenance_backoff_until_unix,
                         last_maintenance_failure_at_unix, prune_schedule_set_at_unix,
                         check_schedule_set_at_unix, last_connected_at_unix,
-                        last_unplugged_reminded_at_unix
+                        last_unplugged_reminded_at_unix, recovery_kit_tested_at_unix,
+                        recovery_kit_tested_key_id
                  FROM destination_state WHERE destination_id = ?1",
                 params![destination_id.as_str()],
                 |r| {
@@ -533,6 +534,8 @@ impl RunHistory {
                     let check_set: Option<i64> = r.get(7)?;
                     let last_connected: Option<i64> = r.get(8)?;
                     let last_reminded: Option<i64> = r.get(9)?;
+                    let kit_tested_at: Option<i64> = r.get(10)?;
+                    let kit_tested_key_id: Option<String> = r.get(11)?;
                     Ok(DestinationMaintenanceState {
                         baseline_at: baseline.and_then(unix_to_utc),
                         last_prune_at: prune.and_then(unix_to_utc),
@@ -544,6 +547,8 @@ impl RunHistory {
                         last_maintenance_failure_at: maint_failed.and_then(unix_to_utc),
                         last_connected_at: last_connected.and_then(unix_to_utc),
                         last_unplugged_reminded_at: last_reminded.and_then(unix_to_utc),
+                        recovery_kit_tested_at: kit_tested_at.and_then(unix_to_utc),
+                        recovery_kit_tested_key_id: kit_tested_key_id,
                     })
                 },
             )
@@ -563,8 +568,9 @@ impl RunHistory {
                 maintenance_backoff_attempt, maintenance_backoff_until_unix,
                 last_maintenance_failure_at_unix, prune_schedule_set_at_unix,
                 check_schedule_set_at_unix, last_connected_at_unix,
-                last_unplugged_reminded_at_unix
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+                last_unplugged_reminded_at_unix, recovery_kit_tested_at_unix,
+                recovery_kit_tested_key_id
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
              ON CONFLICT(destination_id) DO UPDATE SET
                 baseline_at_unix = excluded.baseline_at_unix,
                 last_prune_at_unix = excluded.last_prune_at_unix,
@@ -575,7 +581,9 @@ impl RunHistory {
                 prune_schedule_set_at_unix = excluded.prune_schedule_set_at_unix,
                 check_schedule_set_at_unix = excluded.check_schedule_set_at_unix,
                 last_connected_at_unix = excluded.last_connected_at_unix,
-                last_unplugged_reminded_at_unix = excluded.last_unplugged_reminded_at_unix",
+                last_unplugged_reminded_at_unix = excluded.last_unplugged_reminded_at_unix,
+                recovery_kit_tested_at_unix = excluded.recovery_kit_tested_at_unix,
+                recovery_kit_tested_key_id = excluded.recovery_kit_tested_key_id",
             params![
                 destination_id.as_str(),
                 state.baseline_at.map(OffsetDateTime::unix_timestamp),
@@ -598,6 +606,10 @@ impl RunHistory {
                 state
                     .last_unplugged_reminded_at
                     .map(OffsetDateTime::unix_timestamp),
+                state
+                    .recovery_kit_tested_at
+                    .map(OffsetDateTime::unix_timestamp),
+                state.recovery_kit_tested_key_id.as_deref(),
             ],
         )?;
         Ok(())
@@ -881,6 +893,27 @@ pub struct DestinationMaintenanceState {
     pub last_connected_at: Option<OffsetDateTime>,
     /// Last time an unplugged reminder notification was sent for this destination.
     pub last_unplugged_reminded_at: Option<OffsetDateTime>,
+    /// Last successful manual recovery kit test timestamp (`TestRecoveryKit`).
+    pub recovery_kit_tested_at: Option<OffsetDateTime>,
+    /// Full key ID of the recovery kit verified at [`Self::recovery_kit_tested_at`].
+    pub recovery_kit_tested_key_id: Option<String>,
+}
+
+impl DestinationMaintenanceState {
+    /// Returns the last test timestamp only when `recovery_kit_tested_key_id` is non-empty and
+    /// matches `active_kit_key_id`.
+    pub fn tested_at_for_kit(&self, active_kit_key_id: Option<&str>) -> Option<OffsetDateTime> {
+        let active = active_kit_key_id.filter(|id| !id.is_empty())?;
+        let recorded = self
+            .recovery_kit_tested_key_id
+            .as_deref()
+            .filter(|id| !id.is_empty())?;
+        if recorded == active {
+            self.recovery_kit_tested_at
+        } else {
+            None
+        }
+    }
 }
 
 fn unix_to_utc(ts: i64) -> Option<OffsetDateTime> {
@@ -1217,5 +1250,52 @@ mod tests {
             listed[0].error_kind(),
             Some(kestic_i18n::codes::ErrorKind::WrongPassword)
         );
+    }
+
+    /// AC-M9-478-2 (b), (c): `recovery_kit_tested_at` and `recovery_kit_tested_key_id` round-trip
+    /// through SQLite and `tested_at_for_kit` exposes the timestamp only on an exact non-empty
+    /// key ID match.
+    #[test]
+    fn ac_m9_478_2_tested_at_round_trips_and_matches_active_kit_id() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let history = RunHistory::open(dir.path()).expect("open history");
+        let dest = DestinationId::generate().expect("dest id");
+        let k1 = "1111111111111111111111111111111111111111111111111111111111111111";
+        let k2 = "2222222222222222222222222222222222222222222222222222222222222222";
+        let ts = time::macros::datetime!(2026-12-10 08:30:00 UTC);
+
+        let state = DestinationMaintenanceState {
+            recovery_kit_tested_at: Some(ts),
+            recovery_kit_tested_key_id: Some(k1.to_string()),
+            ..DestinationMaintenanceState::default()
+        };
+        history
+            .upsert_destination_maintenance_state(&dest, &state)
+            .expect("upsert");
+
+        let loaded = history
+            .get_destination_maintenance_state(&dest)
+            .expect("get");
+        assert_eq!(loaded.recovery_kit_tested_at, Some(ts));
+        assert_eq!(loaded.recovery_kit_tested_key_id.as_deref(), Some(k1));
+        assert_eq!(loaded.tested_at_for_kit(Some(k1)), Some(ts));
+        assert_eq!(loaded.tested_at_for_kit(Some(k2)), None);
+        assert_eq!(loaded.tested_at_for_kit(None), None);
+        assert_eq!(loaded.tested_at_for_kit(Some("")), None);
+
+        let empty_key = DestinationMaintenanceState {
+            recovery_kit_tested_at: Some(ts),
+            recovery_kit_tested_key_id: Some(String::new()),
+            ..DestinationMaintenanceState::default()
+        };
+        assert_eq!(empty_key.tested_at_for_kit(None), None);
+        assert_eq!(empty_key.tested_at_for_kit(Some("")), None);
+
+        let null_key = DestinationMaintenanceState {
+            recovery_kit_tested_at: Some(ts),
+            recovery_kit_tested_key_id: None,
+            ..DestinationMaintenanceState::default()
+        };
+        assert_eq!(null_key.tested_at_for_kit(None), None);
     }
 }

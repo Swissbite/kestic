@@ -662,6 +662,20 @@ impl DaemonCore {
         self.persist_config(next)
     }
 
+    pub(crate) fn set_recovery_kit_reminder(
+        &mut self,
+        interval_months: u32,
+    ) -> Result<(), KesticServiceErr> {
+        if !kestic_core::config::is_valid_recovery_kit_reminder_months(interval_months) {
+            return Err(KesticServiceErr::InvalidInput(format!(
+                "recovery_kit_reminder_months must be 0, 6, or 12, got {interval_months}"
+            )));
+        }
+        let mut next = self.config.clone();
+        next.recovery_kit_reminder_months = interval_months;
+        self.persist_config(next)
+    }
+
     /// Cancels the active run `run_id`, or a restore that still waits for maintenance (it ends
     /// as cancelled without starting).
     pub(crate) fn cancel_run(&mut self, run_id: &str) -> Result<(), KesticServiceErr> {

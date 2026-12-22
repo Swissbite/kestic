@@ -153,6 +153,7 @@ pub struct KesticAppRust {
     pub(super) global_paused_line: QString,
     pub(super) default_overdue_threshold: i32,
     pub(super) manual_only_hint_days: i32,
+    pub(super) recovery_kit_reminder_months: i32,
     pub(super) notif_on_error: bool,
     pub(super) notif_on_warning: bool,
     pub(super) notif_on_overdue: bool,
@@ -425,6 +426,7 @@ impl qobject::KesticApp {
         self.as_mut().set_default_overdue_threshold(2);
         self.as_mut()
             .set_manual_only_hint_days(hint_days_for_qml(DEFAULT_MANUAL_ONLY_HINT_DAYS));
+        self.as_mut().set_recovery_kit_reminder_months(0);
         self.as_mut().set_notif_on_error(true);
         self.as_mut().set_notif_on_warning(true);
         self.as_mut().set_notif_on_overdue(true);
@@ -619,6 +621,9 @@ impl qobject::KesticApp {
         );
         self.as_mut()
             .set_manual_only_hint_days(hint_days_for_qml(state.config.manual_only_hint_days));
+        self.as_mut().set_recovery_kit_reminder_months(
+            i32::try_from(state.config.recovery_kit_reminder_months).unwrap_or(0),
+        );
         self.as_mut()
             .set_notif_on_error(state.config.notifications.on_error);
         self.as_mut()
