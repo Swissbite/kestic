@@ -32,6 +32,8 @@ Kirigami.Dialog {
     property int selectedCount: 0
 
     function openPreview(folders, linesText, focusTarget, fallbackTarget) {
+        planAnswer.pending = 0;
+        applyAnswer.pending = 0;
         dialog.sourceFolders = folders ? folders.slice() : [];
         dialog.sourceLinesText = linesText || "";
         dialog.returnFocusTarget = focusTarget || null;
@@ -110,6 +112,7 @@ Kirigami.Dialog {
         id: planAnswer
         backend: dialog.appBackend
         onAnswered: function(ok, result) {
+            if (!dialog.visible) return;
             dialog.loading = false;
             var plan = ok ? dialog.rootWindow.parseJsonOr(result, {}) : {};
             var imp = Array.isArray(plan.importable) ? plan.importable : [];
@@ -129,6 +132,7 @@ Kirigami.Dialog {
         id: applyAnswer
         backend: dialog.appBackend
         onAnswered: function(ok, result) {
+            if (!dialog.visible) return;
             dialog.loading = false;
             var res = ok ? dialog.rootWindow.parseJsonOr(result, null) : null;
             if (res && Array.isArray(res.folders)) {
@@ -139,6 +143,9 @@ Kirigami.Dialog {
     }
 
     onClosed: {
+        planAnswer.pending = 0;
+        applyAnswer.pending = 0;
+        dialog.loading = false;
         Qt.callLater(function() {
             if (dialog.returnFocusTarget && dialog.returnFocusTarget.visible) {
                 dialog.returnFocusTarget.forceActiveFocus(Qt.TabFocusReason);
@@ -329,6 +336,9 @@ Kirigami.Dialog {
                             textFormat: Text.PlainText
                             font: Kirigami.Theme.smallFont
                             opacity: 0.75
+                            wrapMode: Text.WordWrap
+                            horizontalAlignment: Text.AlignRight
+                            Layout.maximumWidth: Math.round(keptScroll.availableWidth * 0.45)
                         }
                     }
                 }
