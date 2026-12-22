@@ -12,6 +12,7 @@ use crate::i18n::{i18n, i18np, tr, tr_text};
 use crate::job_view::{JobDestination, JobViewHandle};
 use crate::notifications::{KesticEvent, send_event_notification};
 use crate::service::backup::runner::{load_dest_secrets, secret_strs};
+use crate::service::destination::availability::unlockable_stale_lock_count;
 use crate::service::error::{
     KesticServiceErr, backup_run_error_kind, invalid, localized_backup_run_error,
     service_error_kind,
@@ -26,6 +27,7 @@ use crate::service::state::summary::{ActivatedRun, NewActiveRun};
 use crate::service::state::{DaemonCore, Interruption, ResticDeps, STOPPING, probe_for_run};
 use kestic_core::backup::{BackupRunError, SnapshotListAccess};
 use kestic_core::destination::local::file_url;
+use kestic_core::maintenance::detect_stale_locks_after_host_key_check;
 use kestic_core::model::{
     BackupId, DestinationId, PendingReason, RestoreStats, Run, RunId, RunStatus,
 };
@@ -892,6 +894,18 @@ fn restore_worker(mut worker: RestoreWorker) {
         &worker.shared,
         worker.deps.clock.as_ref(),
     );
+    let detected_stale_locks = if run.status() == RunStatus::Error
+        && !worker.cancel.is_cancelled()
+        && !worker.setup.ctx.destination.read_only
+        && (run.exit_code() == Some(11) || run.error_kind() == Some(ErrorKind::Locked))
+    {
+        let runtime = worker.deps.runtime(&worker.resolved);
+        detect_stale_locks_after_host_key_check(&worker.setup.ctx.destination, &runtime, &[])
+            .ok()
+            .map(|lock_class| unlockable_stale_lock_count(&lock_class))
+    } else {
+        None
+    };
     if let Some(jv) = supervision.job_view.take() {
         let code = u32::from(run.status() != RunStatus::Ok);
         let _ = jv.terminate(code, run.summary_message().unwrap_or_default());
@@ -899,7 +913,7 @@ fn restore_worker(mut worker: RestoreWorker) {
     if let Some(inh) = supervision.logind.as_mut() {
         inh.release();
     }
-    finalize(&worker, &run, &secrets);
+    finalize(&worker, &run, &secrets, detected_stale_locks);
 }
 
 /// The restore stats of `setup` before restic reported anything.
@@ -1033,13 +1047,24 @@ fn write_log(
         .ok()
 }
 
-fn finalize(worker: &RestoreWorker, run: &Run, secrets: &[&str]) {
+fn finalize(
+    worker: &RestoreWorker,
+    run: &Run,
+    secrets: &[&str],
+    detected_stale_locks: Option<usize>,
+) {
     let run_id: RunId = run.id().clone();
     let (state_dto, window_active) = {
         let mut guard = worker.shared.lock_unpoisoned();
         guard.claims.active_runs.remove(&run_id);
         remove_created_if_empty(&worker.setup);
         guard.release_restore(&run_id);
+        if let Some(stale_count) = detected_stale_locks {
+            guard
+                .caches
+                .dest_stale_locks
+                .insert(worker.setup.ctx.destination.id.clone(), stale_count);
+        }
         if let Err(err) = guard.upsert_run_cached(run, secrets) {
             eprintln!("kestic-daemon: failed to record finished restore {run_id}: {err}");
         }

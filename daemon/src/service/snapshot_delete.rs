@@ -564,6 +564,9 @@ fn run_delete_steps(
         out.stats.freed_bytes = prune.freed_bytes;
         out.prune_succeeded_at = prune.prune_succeeded_at;
     }
+    if prune.detected_stale_locks.is_some() {
+        out.detected_stale_locks = prune.detected_stale_locks;
+    }
     if prune.failed {
         out.failed = true;
         out.error_kind = prune.error_kind;

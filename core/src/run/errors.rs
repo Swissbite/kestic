@@ -6,7 +6,7 @@
 //! code resolution.
 
 use crate::config::AppConfig;
-use crate::model::{DestinationId, Run, RunStatus};
+use crate::model::{DestinationId, Run, RunKind, RunStatus};
 use crate::restic::{
     ErrorPresentation, RecoveryAction, ResticFailureKind, ResticStreamEvent, Transport,
     classify_exit_for, parse_json_line,
@@ -116,7 +116,13 @@ pub fn run_recovery_action(
 ) -> Option<RecoveryAction> {
     let offers_action = run.status() == RunStatus::Error
         || (run.status() == RunStatus::Warning
-            && (run.exit_code() == Some(3) || !unreadable.is_empty()));
+            && if matches!(run.kind(), RunKind::Maintenance) {
+                run.error_kind()
+                    .is_some_and(|k| k != ErrorKind::IncompleteSnapshot)
+                    || matches!(run.exit_code(), Some(11 | 12))
+            } else {
+                run.exit_code() == Some(3) || !unreadable.is_empty()
+            });
     if !offers_action {
         return None;
     }
@@ -266,19 +272,41 @@ pub fn extract_last_run_error_info(
     info
 }
 
-/// Error code of a restore run: from its stats, or from the `error_kind: ` line of a legacy log;
-/// `None` for a restore that did not fail.
+/// Error code of a restore run: from the run itself, its stats, the `error_kind: ` line of a
+/// legacy log, or its exit code; `None` for a restore that did not fail.
 pub fn restore_error_kind(run: &Run, log_lines: &[String]) -> Option<ErrorKind> {
     if run.status() != RunStatus::Error {
         return None;
     }
-    let kind = run.restore().and_then(|s| s.error_kind).or_else(|| {
-        log_lines
-            .iter()
-            .find_map(|l| split_timed_line(l).1.strip_prefix(ERROR_KIND_LINE))
-            .and_then(ErrorKind::parse)
-    });
+    let kind = run
+        .error_kind()
+        .or_else(|| run.restore().and_then(|s| s.error_kind))
+        .or_else(|| {
+            log_lines
+                .iter()
+                .find_map(|l| split_timed_line(l).1.strip_prefix(ERROR_KIND_LINE))
+                .and_then(ErrorKind::parse)
+        })
+        .or_else(|| {
+            run.exit_code().map(|code| {
+                if code == 3 {
+                    ErrorKind::Unknown
+                } else {
+                    classify_exit_for(Transport::Other, code, None, Vec::new(), "")
+                        .kind
+                        .error_kind()
+                }
+            })
+        });
     Some(kind.unwrap_or(ErrorKind::Unknown))
+}
+
+/// The recovery action for a failed restore run from its classified `error_kind` and exit code.
+pub fn restore_error_action(kind: ErrorKind, exit_code: Option<i32>) -> Option<RecoveryAction> {
+    if kind == ErrorKind::IncompleteSnapshot {
+        return None;
+    }
+    presentation_from_error_kind(kind, exit_code.unwrap_or(1), Vec::new(), None).action
 }
 
 /// Computes `GetRunDetail` error code, recovery action, and raw detail without inspecting
@@ -296,15 +324,22 @@ pub fn run_detail_error_info(
         };
     }
     if run.status() == RunStatus::Error
-        || run.exit_code() == Some(3)
-        || !unreadable_files.is_empty()
+        || if matches!(run.kind(), RunKind::Maintenance) {
+            run.error_kind()
+                .is_some_and(|k| k != ErrorKind::IncompleteSnapshot)
+                || matches!(run.exit_code(), Some(11 | 12))
+        } else {
+            run.exit_code() == Some(3) || !unreadable_files.is_empty()
+        }
     {
         let error_action = run_recovery_action(run, transport, unreadable_files);
-        let error_kind = Some(if run.status() == RunStatus::Error {
-            error_run_kind(run, transport)
-        } else {
-            run.error_kind().unwrap_or(ErrorKind::IncompleteSnapshot)
-        });
+        let error_kind = Some(
+            if run.status() == RunStatus::Error || matches!(run.kind(), RunKind::Maintenance) {
+                error_run_kind(run, transport)
+            } else {
+                run.error_kind().unwrap_or(ErrorKind::IncompleteSnapshot)
+            },
+        );
         let raw_detail = if let Some(kind) = run.error_kind() {
             presentation_from_error_kind(
                 kind,

@@ -126,6 +126,8 @@ pub struct KesticAppRust {
     pub(super) selected_run_transparent_command: QString,
     pub(super) selected_run_log_path: QString,
     pub(super) selected_run_backup_id: QString,
+    pub(super) selected_run_destination_id: QString,
+    pub(super) selected_run_destination_name: QString,
     pub(super) last_action_error: QString,
     pub(super) active_mount_count: i32,
     pub(super) active_mounts_json: QString,

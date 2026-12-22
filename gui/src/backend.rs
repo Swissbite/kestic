@@ -82,6 +82,8 @@ pub(crate) mod qobject {
         #[qproperty(QString, selected_run_transparent_command)]
         #[qproperty(QString, selected_run_log_path)]
         #[qproperty(QString, selected_run_backup_id)]
+        #[qproperty(QString, selected_run_destination_id)]
+        #[qproperty(QString, selected_run_destination_name)]
         #[qproperty(QString, last_action_error)]
         #[qproperty(i32, active_mount_count)]
         #[qproperty(QString, active_mounts_json)]
