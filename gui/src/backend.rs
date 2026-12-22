@@ -1317,6 +1317,7 @@ pub(crate) mod qobject {
         #[cxx_name = "scanMissingExcludeFolders"]
         fn scan_missing_exclude_folders(
             self: Pin<&mut KesticApp>,
+            backup_id: &QString,
             source_path: &QString,
             folders_json: &QString,
             lines_text: &QString,
@@ -1326,6 +1327,7 @@ pub(crate) mod qobject {
         #[cxx_name = "applyMissingExcludeCleanup"]
         fn apply_missing_exclude_cleanup(
             self: Pin<&mut KesticApp>,
+            backup_id: &QString,
             source_path: &QString,
             folders_json: &QString,
             lines_text: &QString,

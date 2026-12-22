@@ -21,6 +21,7 @@ Kirigami.Dialog {
 
     signal cleanupApplied(var newFolders, string newLinesText)
 
+    property string backupId: ""
     property string sourcePath: ""
     property var sourceFolders: []
     property string sourceLinesText: ""
@@ -31,9 +32,10 @@ Kirigami.Dialog {
     property var selectedKeys: ({})
     property int selectedCount: 0
 
-    function openPreview(srcPath, folders, linesText, focusTarget, fallbackTarget) {
+    function openPreview(bId, srcPath, folders, linesText, focusTarget, fallbackTarget) {
         scanAnswer.pending = 0;
         applyAnswer.pending = 0;
+        dialog.backupId = bId || "";
         dialog.sourcePath = srcPath || "";
         dialog.sourceFolders = folders ? folders.slice() : [];
         dialog.sourceLinesText = linesText || "";
@@ -45,6 +47,7 @@ Kirigami.Dialog {
         dialog.loading = true;
         dialog.open();
         scanAnswer.track(dialog.appBackend.scanMissingExcludeFolders(
+            dialog.backupId,
             dialog.sourcePath,
             JSON.stringify(dialog.sourceFolders),
             dialog.sourceLinesText
@@ -174,6 +177,7 @@ Kirigami.Dialog {
             onTriggered: {
                 dialog.loading = true;
                 applyAnswer.track(dialog.appBackend.applyMissingExcludeCleanup(
+                    dialog.backupId,
                     dialog.sourcePath,
                     JSON.stringify(dialog.sourceFolders),
                     dialog.sourceLinesText,

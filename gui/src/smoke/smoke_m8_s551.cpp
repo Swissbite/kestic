@@ -8,6 +8,26 @@
 
 namespace kestic::smoke {
 
+namespace {
+
+QQuickItem* find_visual_child(QQuickItem* root, const QString& object_name) {
+    if (!root) {
+        return nullptr;
+    }
+    if (root->objectName() == object_name) {
+        return root;
+    }
+    const QList<QQuickItem*> children = root->childItems();
+    for (QQuickItem* child : children) {
+        if (QQuickItem* found = find_visual_child(child, object_name)) {
+            return found;
+        }
+    }
+    return nullptr;
+}
+
+} // namespace
+
 void run_m8_s551_smoke_scenario(
     QQuickWindow* window,
     const std::shared_ptr<QStringList>& warnings,
@@ -42,8 +62,8 @@ void run_m8_s551_smoke_scenario(
     SMOKE_CHECK("M2", 55103, cleanup_btn && cleanup_btn->isVisible(),
         "AC-M8-551-3(a): cleanupMissingExcludesButton must be visible when missing entries exist");
 
-    QQuickItem* notice0 = child_item(window, "missingExcludeFolderNotice_0");
-    QQuickItem* notice1 = child_item(window, "missingExcludeFolderNotice_1");
+    QQuickItem* notice0 = find_visual_child(window->contentItem(), QStringLiteral("missingExcludeFolderNotice_0"));
+    QQuickItem* notice1 = find_visual_child(window->contentItem(), QStringLiteral("missingExcludeFolderNotice_1"));
     SMOKE_CHECK2("M2", 55104,
         notice0 == nullptr || !notice0->isVisible(),
         notice1 && notice1->isVisible(),
@@ -84,7 +104,7 @@ void run_m8_s551_smoke_scenario(
     wait_until([&] { return is_open(dlg) && !dlg->property("loading").toBool(); }, 3000);
     settle_for_layout(window);
     QQuickItem* missing_list = child_item(window, "cleanupMissingList");
-    QQuickItem* chk0 = child_item(window, "cleanupMissingCheck_0");
+    QQuickItem* chk0 = find_visual_child(window->contentItem(), QStringLiteral("cleanupMissingCheck_0"));
     if (!QAccessible::isActive()) {
         QAccessible::setActive(true);
     }
@@ -119,14 +139,27 @@ void run_m8_s551_smoke_scenario(
     const QString new_lines = excl_page->property("excludesText").toString();
     SMOKE_CHECK3("M2", 55115,
         new_folders.size() == 2,
-        !new_lines.contains(QLatin1String("sub/missing_expert"))
+        !new_lines.contains(QLatin1String("missing_expert"))
             && new_lines.contains(QLatin1String("*.tmp"))
             && new_lines.contains(QLatin1String("node_modules")),
         excl_page->property("dirty").toBool(),
         "AC-M8-551-3(b): confirming must remove only selected missing expert line and keep deselected folder");
     wait_until([&] { return window->activeFocusItem() == cleanup_btn; }, 1000);
     SMOKE_CHECK("M2", 55116, window->activeFocusItem() == cleanup_btn,
-        "AC-M8-551-3(d): confirming must return focus to cleanupMissingExcludesButton");
+        "AC-M8-551-3(d): confirming partial cleanup must return focus to cleanupMissingExcludesButton");
+
+    // Reopen and remove the last remaining missing item (all checked) -> button hides, focus moves to addExcludeFolderButton.
+    QQuickItem* add_btn = child_item(window, "addExcludeFolderButton");
+    send_key(window, Qt::Key_Space);
+    wait_until([&] { return is_open(dlg) && !dlg->property("loading").toBool(); }, 3000);
+    QMetaObject::invokeMethod(confirm_act, "trigger");
+    wait_until([&] { return is_closed(dlg); }, 1500);
+    wait_until([&] { return !cleanup_btn->isVisible() && window->activeFocusItem() == add_btn; }, 2000);
+    SMOKE_CHECK2("M2", 55118,
+        !cleanup_btn->isVisible(),
+        add_btn && window->activeFocusItem() == add_btn,
+        QStringLiteral("AC-M8-551-3(d): removing all missing items must hide button and focus addExcludeFolderButton (focus=%1)")
+            .arg(describe_focus_item(window->activeFocusItem())));
 
     // Backup 1: unmounted/missing source folder -> no missing notices and cleanup button hidden.
     // Reset draft on Backup 0 so navigation switches cleanly to Backup 1.
@@ -138,7 +171,7 @@ void run_m8_s551_smoke_scenario(
         return p && p->property("backupId").toString() == bid1;
     }, 2000);
     QQuickItem* unmounted_cleanup_btn = child_item(window, "cleanupMissingExcludesButton");
-    QQuickItem* unmounted_notice0 = child_item(window, "missingExcludeFolderNotice_0");
+    QQuickItem* unmounted_notice0 = find_visual_child(window->contentItem(), QStringLiteral("missingExcludeFolderNotice_0"));
     settle_for_layout(window);
     SMOKE_CHECK2("M2", 55117,
         unmounted_cleanup_btn == nullptr || !unmounted_cleanup_btn->isVisible(),

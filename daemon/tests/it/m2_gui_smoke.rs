@@ -666,7 +666,10 @@ fn issue_551_excludes_cleanup_missing_folders_gui_smoke() {
             .into_owned(),
     );
     backup_reachable.excludes.lines = vec![
-        "sub/missing_expert".to_string(),
+        src_dir
+            .join("missing_expert")
+            .to_string_lossy()
+            .into_owned(),
         "*.tmp".to_string(),
         "node_modules".to_string(),
     ];
@@ -683,7 +686,12 @@ fn issue_551_excludes_cleanup_missing_folders_gui_smoke() {
             .to_string_lossy()
             .into_owned(),
     );
-    backup_unmounted.excludes.lines = vec!["sub/missing_expert".to_string()];
+    backup_unmounted.excludes.lines = vec![
+        unmounted_dir
+            .join("missing_expert")
+            .to_string_lossy()
+            .into_owned(),
+    ];
 
     let cfg = AppConfig {
         restic_provider: ResticProvider::Custom {

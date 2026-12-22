@@ -1755,21 +1755,31 @@ fn ac_m8_550_2_apply_exclude_folder_import_unescapes_and_preserves_semantics() {
     assert!(!no_home_plan.importable[0].exists_on_disk);
 }
 
-/// AC-M8-551-1: `scan_missing_exclude_folders` detects non-existent `folders` and unambiguous
-/// literal `lines` (anchored or relative with `/`), while respecting the unmounted-source
-/// guardrail and leaving globs, negations, comments, `$VAR`, `..`, and single-segment relative
-/// sub-patterns untouched.
+/// AC-M8-551-1: `scan_missing_exclude_folders` detects non-existent `folders` and anchored
+/// literal `lines`, while respecting the unmounted-source guardrail (including `Source::Drive`),
+/// ignoring non-`NotFound` errors (`PermissionDenied`), and leaving globs, negations, comments,
+/// `$VAR`, `..`, and unanchored relative patterns untouched.
 #[test]
 fn ac_m8_551_1_scan_missing_exclude_folders_and_guardrails() {
-    use kestic_core::excludes::scan_missing_exclude_folders;
+    use kestic_core::excludes::{
+        scan_missing_exclude_folders, scan_missing_exclude_folders_for_backup,
+    };
+    use kestic_core::model::{Backup, DestinationId, Source};
+    use kestic_core::mount::{FakeMountInspector, FakeMountState};
+    use std::os::unix::fs::PermissionsExt;
 
     let tmp = tempfile::tempdir().expect("tempdir");
     let home = tmp.path().join("home");
     let source = home.join("Documents");
     let existing_folder = home.join("Existing");
-    let existing_rel = source.join("sub/existing_rel");
+    let nested_rel = source.join("proj/sub/missing_rel");
+    let locked_parent = source.join("locked");
+    let locked_child = locked_parent.join("secret_sub");
     std::fs::create_dir_all(&existing_folder).expect("create existing");
-    std::fs::create_dir_all(&existing_rel).expect("create existing_rel");
+    std::fs::create_dir_all(&nested_rel).expect("create nested_rel");
+    std::fs::create_dir_all(&locked_child).expect("create locked_child");
+    std::fs::set_permissions(&locked_parent, std::fs::Permissions::from_mode(0o000))
+        .expect("chmod 000");
 
     let missing_home = home.join("DeletedFolder");
     let missing_abs = tmp.path().join("deleted_abs");
@@ -1778,6 +1788,7 @@ fn ac_m8_551_1_scan_missing_exclude_folders_and_guardrails() {
         "$HOME/Existing".to_string(),
         "$HOME/DeletedFolder".to_string(),
         missing_abs.to_string_lossy().into_owned(),
+        locked_child.to_string_lossy().into_owned(),
     ];
     let lines_text = [
         "# comment",
@@ -1785,15 +1796,18 @@ fn ac_m8_551_1_scan_missing_exclude_folders_and_guardrails() {
         "$HOME/Existing",
         "$HOME/DeletedFolder",
         &format!("{}\\*star", tmp.path().join("escaped").display()),
-        "sub/existing_rel",
         "sub/missing_rel",
+        "./alpha",
         "*.tmp",
+        "dir/foo?.txt",
+        "dir/[a-z]/sub",
         "node_modules",
         "old_basename/",
         "!$HOME/DeletedFolder/keep",
         "$XDG_CACHE_HOME/missing",
         "$HOME/../outside",
         "~/missing_tilde",
+        &locked_child.to_string_lossy(),
     ]
     .join("\n");
 
@@ -1805,8 +1819,37 @@ fn ac_m8_551_1_scan_missing_exclude_folders_and_guardrails() {
     assert!(unmounted_plan.missing_folders.is_empty());
     assert!(unmounted_plan.missing_expert_lines.is_empty());
 
-    // (b) Reachable source_path -> detects missing folders and unambiguous literal expert lines.
+    // (a2) Source::Drive with empty mountpoint dir on disk -> source_reachable = false.
+    let empty_drive_mp = tmp.path().join("empty_drive_mp");
+    std::fs::create_dir_all(&empty_drive_mp).expect("create empty_drive_mp");
+    let drive_backup = Backup::new(
+        "Drive",
+        Source::drive(&empty_drive_mp),
+        DestinationId::generate().expect("dest"),
+    )
+    .expect("drive backup");
+    let fake_inspector = FakeMountInspector::new(FakeMountState {
+        mountinfo: String::new(),
+        empty_dirs: [(empty_drive_mp.clone(), true)].into_iter().collect(),
+        ..FakeMountState::default()
+    });
+    let drive_plan = scan_missing_exclude_folders_for_backup(
+        &drive_backup,
+        &folders,
+        &lines_text,
+        Some(&home),
+        &fake_inspector,
+    );
+    assert!(!drive_plan.source_reachable);
+    assert!(drive_plan.missing_folders.is_empty());
+    assert!(drive_plan.missing_expert_lines.is_empty());
+
+    // (b) Reachable source_path -> detects missing folders and anchored literal expert lines,
+    // while PermissionDenied (chmod 000) is NOT treated as missing.
     let plan = scan_missing_exclude_folders(&source, &folders, &lines_text, Some(&home));
+    std::fs::set_permissions(&locked_parent, std::fs::Permissions::from_mode(0o700))
+        .expect("restore 700");
+
     assert!(plan.source_reachable);
     assert_eq!(plan.missing_folders.len(), 2);
     assert_eq!(plan.missing_folders[0].index, 1);
@@ -1821,7 +1864,7 @@ fn ac_m8_551_1_scan_missing_exclude_folders_and_guardrails() {
         missing_abs.to_string_lossy()
     );
 
-    // (c) Complex patterns, negations, comments, $VAR, .., and single-segment sub-patterns untouched.
+    // (c) Globs (*, ?, [), negations, comments, $VAR, .., and unanchored relative patterns untouched.
     assert_eq!(
         plan.missing_expert_lines
             .iter()
@@ -1833,16 +1876,11 @@ fn ac_m8_551_1_scan_missing_exclude_folders_and_guardrails() {
                 5,
                 &format!("{}\\*star", tmp.path().join("escaped").display()) as &str
             ),
-            (7, "sub/missing_rel"),
         ]
     );
     assert_eq!(
         plan.missing_expert_lines[1].resolved_path,
         tmp.path().join("escaped*star").to_string_lossy()
-    );
-    assert_eq!(
-        plan.missing_expert_lines[2].resolved_path,
-        source.join("sub/missing_rel").to_string_lossy()
     );
 }
 
@@ -1868,7 +1906,7 @@ fn ac_m8_551_2_apply_missing_exclude_cleanup_removes_only_selected() {
         "",
         "$HOME/MissingLine1",
         "*.tmp",
-        "sub/missing_line2",
+        "$HOME/MissingLine2",
         "!$HOME/keep",
     ]
     .join("\n");
@@ -1883,6 +1921,6 @@ fn ac_m8_551_2_apply_missing_exclude_cleanup_removes_only_selected() {
     // (b) Comments, blank lines, complex rules, and unselected missing line remain in order.
     assert_eq!(
         new_lines,
-        "# header\n\n*.tmp\nsub/missing_line2\n!$HOME/keep"
+        "# header\n\n*.tmp\n$HOME/MissingLine2\n!$HOME/keep"
     );
 }

@@ -142,9 +142,13 @@ EditorPage {
             for (var i = 0; i < mFolders.length; ++i) {
                 map[mFolders[i].index] = true;
             }
+            var hadFocus = cleanupMissingExcludesButton.activeFocus;
             page.missingFoldersMap = map;
             page.missingExpertLines = mLines;
             page.missingTotalCount = mFolders.length + mLines.length;
+            if (hadFocus && page.missingTotalCount === 0 && addExcludeFolderButton.visible) {
+                addExcludeFolderButton.forceActiveFocus(Qt.TabFocusReason);
+            }
         }
     }
 
@@ -165,6 +169,7 @@ EditorPage {
         if (hydrating) return;
         var src = page.initialData && page.initialData.sourcePath ? page.initialData.sourcePath : "";
         missingScanAnswer.track(appBackend.scanMissingExcludeFolders(
+            page.backupId,
             src,
             JSON.stringify(folders),
             excludesText
@@ -184,6 +189,7 @@ EditorPage {
     }
 
     function removeExcludeFolder(idx) {
+        missingFoldersMap = ({});
         folders = rootWindow.parseJsonOr(
             appBackend.removeExcludeFolderAt(JSON.stringify(folders), idx),
             folders
@@ -587,6 +593,7 @@ EditorPage {
             text: i18n("Clean Up Missing Folders…")
             Accessible.name: text
             onClicked: cleanupMissingExcludesDialog.openPreview(
+                page.backupId,
                 page.initialData && page.initialData.sourcePath ? page.initialData.sourcePath : "",
                 page.folders,
                 page.excludesText,

@@ -5,8 +5,11 @@
 
 use crate::exclude_import::unescape_exclude_path;
 use crate::excludes::{ExcludeLineKind, classify_exclude_line, expand_folder_rule_path};
+use crate::model::Backup;
+use crate::mount::{MountInspector, check_source_status_with};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 /// A folder entry in `ExcludeRules::folders` whose target path no longer exists on disk.
@@ -20,7 +23,7 @@ pub struct MissingExcludedFolder {
     pub resolved_path: String,
 }
 
-/// An unambiguous literal path in `ExcludeRules::lines` whose target path no longer exists on disk.
+/// An unambiguous anchored literal path in `ExcludeRules::lines` whose target path no longer exists on disk.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MissingExpertExcludeLine {
     /// 1-based line number in `ExcludeRules::lines`.
@@ -34,20 +37,20 @@ pub struct MissingExpertExcludeLine {
 /// Result of scanning `ExcludeRules::folders` and `ExcludeRules::lines` for non-existent paths.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MissingExcludeFoldersPlan {
-    /// Whether `source_path` exists as a directory on disk.
+    /// Whether `source_path` is reachable as a directory on disk.
     /// When `false`, `missing_folders` and `missing_expert_lines` are always empty.
     pub source_reachable: bool,
     /// Missing entries from `ExcludeRules::folders`.
     pub missing_folders: Vec<MissingExcludedFolder>,
-    /// Missing unambiguous literal paths from `ExcludeRules::lines`.
+    /// Missing unambiguous anchored literal paths from `ExcludeRules::lines`.
     pub missing_expert_lines: Vec<MissingExpertExcludeLine>,
 }
 
-fn resolve_expert_literal_path(
-    trimmed: &str,
-    source_path: &Path,
-    home_dir: Option<&Path>,
-) -> Option<PathBuf> {
+fn is_path_not_found(target: &Path) -> bool {
+    matches!(std::fs::metadata(target), Err(err) if err.kind() == ErrorKind::NotFound)
+}
+
+fn resolve_expert_anchored_path(trimmed: &str, home_dir: Option<&Path>) -> Option<PathBuf> {
     if trimmed.contains(['\0', '\r']) {
         return None;
     }
@@ -65,38 +68,26 @@ fn resolve_expert_literal_path(
         }
         return Some(expand_folder_rule_path(&unescaped, home_dir));
     }
-    if raw.starts_with('/') {
-        if raw.contains('$') {
-            return None;
-        }
+    if raw.starts_with('/') && !raw.contains('$') {
         return Some(PathBuf::from(&unescaped));
     }
-    if raw.starts_with('$') || raw == "~" || raw.starts_with("~/") || raw.contains('$') {
-        return None;
-    }
-    let clean = unescaped.trim_end_matches('/');
-    if clean.is_empty() || !clean.contains('/') {
-        return None;
-    }
-    Some(source_path.join(clean))
+    None
 }
 
-/// Scans `folders` and `lines_text` for non-existent paths, returning empty results if `source_path` is unreachable.
-pub fn scan_missing_exclude_folders(
+fn scan_with_reachability(
+    source_reachable: bool,
     source_path: &Path,
     folders: &[String],
     lines_text: &str,
     home_dir: Option<&Path>,
 ) -> MissingExcludeFoldersPlan {
-    let source_reachable = !source_path.as_os_str().is_empty()
-        && std::fs::metadata(source_path).is_ok_and(|m| m.is_dir());
     if !source_reachable {
         return MissingExcludeFoldersPlan::default();
     }
 
     let mut missing_folders = Vec::new();
     for (index, rule) in folders.iter().enumerate() {
-        let trimmed = rule.trim();
+        let trimmed = rule.trim_start();
         if trimmed.is_empty()
             || (home_dir.is_none() && (trimmed == "$HOME" || trimmed.starts_with("$HOME/")))
         {
@@ -108,7 +99,7 @@ pub fn scan_missing_exclude_folders(
         } else {
             expanded
         };
-        if std::fs::metadata(&target).is_err() {
+        if is_path_not_found(&target) {
             missing_folders.push(MissingExcludedFolder {
                 index,
                 rule: rule.clone(),
@@ -120,10 +111,10 @@ pub fn scan_missing_exclude_folders(
     let mut missing_expert_lines = Vec::new();
     for (idx, raw_line) in lines_text.split('\n').enumerate() {
         let trimmed = raw_line.trim_end_matches('\r').trim();
-        let Some(target) = resolve_expert_literal_path(trimmed, source_path, home_dir) else {
+        let Some(target) = resolve_expert_anchored_path(trimmed, home_dir) else {
             continue;
         };
-        if std::fs::metadata(&target).is_err() {
+        if is_path_not_found(&target) {
             missing_expert_lines.push(MissingExpertExcludeLine {
                 line_number: idx + 1,
                 raw_line: trimmed.to_string(),
@@ -139,16 +130,54 @@ pub fn scan_missing_exclude_folders(
     }
 }
 
-/// Removes selected `selected_folder_indices` from `folders` and `selected_line_numbers` from `lines_text`.
-pub fn apply_missing_exclude_cleanup(
+/// Checks whether `backup`'s source is reachable on disk (including `SourceKind::Drive` mount checks).
+pub fn is_backup_source_reachable(
+    backup: &Backup,
+    home_dir: Option<&Path>,
+    inspector: &dyn MountInspector,
+) -> bool {
+    !backup.source.path.as_os_str().is_empty()
+        && check_source_status_with(backup, home_dir, inspector).is_ok()
+        && std::fs::metadata(&backup.source.path).is_ok_and(|m| m.is_dir())
+}
+
+/// Scans `folders` and `lines_text` for non-existent paths, returning empty results if `source_path` is unreachable.
+pub fn scan_missing_exclude_folders(
     source_path: &Path,
+    folders: &[String],
+    lines_text: &str,
+    home_dir: Option<&Path>,
+) -> MissingExcludeFoldersPlan {
+    let source_reachable = !source_path.as_os_str().is_empty()
+        && std::fs::metadata(source_path).is_ok_and(|m| m.is_dir());
+    scan_with_reachability(source_reachable, source_path, folders, lines_text, home_dir)
+}
+
+/// Scans `folders` and `lines_text` for `backup` using `inspector` for drive mount reachability.
+pub fn scan_missing_exclude_folders_for_backup(
+    backup: &Backup,
+    folders: &[String],
+    lines_text: &str,
+    home_dir: Option<&Path>,
+    inspector: &dyn MountInspector,
+) -> MissingExcludeFoldersPlan {
+    let source_reachable = is_backup_source_reachable(backup, home_dir, inspector);
+    scan_with_reachability(
+        source_reachable,
+        &backup.source.path,
+        folders,
+        lines_text,
+        home_dir,
+    )
+}
+
+fn apply_cleanup_with_plan(
+    plan: MissingExcludeFoldersPlan,
     folders: &[String],
     lines_text: &str,
     selected_folder_indices: &[usize],
     selected_line_numbers: &[usize],
-    home_dir: Option<&Path>,
 ) -> (Vec<String>, String) {
-    let plan = scan_missing_exclude_folders(source_path, folders, lines_text, home_dir);
     if !plan.source_reachable {
         return (folders.to_vec(), lines_text.to_string());
     }
@@ -189,4 +218,44 @@ pub fn apply_missing_exclude_cleanup(
     };
 
     (new_folders, new_lines_text)
+}
+
+/// Removes selected `selected_folder_indices` from `folders` and `selected_line_numbers` from `lines_text`.
+pub fn apply_missing_exclude_cleanup(
+    source_path: &Path,
+    folders: &[String],
+    lines_text: &str,
+    selected_folder_indices: &[usize],
+    selected_line_numbers: &[usize],
+    home_dir: Option<&Path>,
+) -> (Vec<String>, String) {
+    let plan = scan_missing_exclude_folders(source_path, folders, lines_text, home_dir);
+    apply_cleanup_with_plan(
+        plan,
+        folders,
+        lines_text,
+        selected_folder_indices,
+        selected_line_numbers,
+    )
+}
+
+/// Removes selected missing entries for `backup` using `inspector` for drive mount reachability.
+pub fn apply_missing_exclude_cleanup_for_backup(
+    backup: &Backup,
+    folders: &[String],
+    lines_text: &str,
+    selected_folder_indices: &[usize],
+    selected_line_numbers: &[usize],
+    home_dir: Option<&Path>,
+    inspector: &dyn MountInspector,
+) -> (Vec<String>, String) {
+    let plan =
+        scan_missing_exclude_folders_for_backup(backup, folders, lines_text, home_dir, inspector);
+    apply_cleanup_with_plan(
+        plan,
+        folders,
+        lines_text,
+        selected_folder_indices,
+        selected_line_numbers,
+    )
 }
