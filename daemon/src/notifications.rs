@@ -29,6 +29,8 @@ pub enum KesticEvent {
     BackupFailed,
     BackupWarning,
     BackupOverdue,
+    /// Calm reminder that a removable/USB destination has been disconnected for a while.
+    UnpluggedReminder,
     MaintenanceFailed,
     ResticUpdateAvailable,
     ManualRunBlocked,
@@ -54,7 +56,7 @@ impl KesticEvent {
         match self {
             Self::BackupFailed => "BackupFailed",
             Self::BackupWarning => "BackupWarning",
-            Self::BackupOverdue => "BackupOverdue",
+            Self::BackupOverdue | Self::UnpluggedReminder => "BackupOverdue",
             Self::MaintenanceFailed => "MaintenanceFailed",
             Self::ResticUpdateAvailable => "ResticUpdateAvailable",
             Self::ManualRunBlocked => "ManualRunBlocked",
@@ -71,6 +73,7 @@ impl KesticEvent {
             | Self::MaintenanceFailed
             | Self::RestoreFailed => Lifetime::Persistent,
             Self::BackupWarning
+            | Self::UnpluggedReminder
             | Self::ResticUpdateAvailable
             | Self::ManualRunBlocked
             | Self::RestoreFinished
@@ -351,7 +354,7 @@ fn is_event_enabled(
     match event {
         KesticEvent::BackupFailed => settings.on_error,
         KesticEvent::BackupWarning => settings.on_warning,
-        KesticEvent::BackupOverdue => settings.on_overdue,
+        KesticEvent::BackupOverdue | KesticEvent::UnpluggedReminder => settings.on_overdue,
         KesticEvent::MaintenanceFailed => settings.on_maintenance_failed,
         KesticEvent::ResticUpdateAvailable => settings.on_restic_update,
         KesticEvent::ManualRunBlocked
@@ -513,6 +516,7 @@ mod tests {
             (KesticEvent::MaintenanceFailed, Lifetime::Persistent),
             (KesticEvent::RestoreFailed, Lifetime::Persistent),
             (KesticEvent::BackupWarning, Lifetime::Transient),
+            (KesticEvent::UnpluggedReminder, Lifetime::Transient),
             (KesticEvent::ResticUpdateAvailable, Lifetime::Transient),
             (KesticEvent::ManualRunBlocked, Lifetime::Transient),
             (KesticEvent::RestoreFinished, Lifetime::Transient),

@@ -85,6 +85,10 @@ fn ac_m8_552_1_mount_args_shared_lock_and_show_command() {
         password_via_env: false,
         maintenance: Default::default(),
         untagged_retention: Default::default(),
+        is_removable: false,
+        fs_uuid: None,
+        drive_label: None,
+        mount_relative_path: None,
     };
     let spec = build_mount_command_spec(&resolved, Path::new("/usr/bin/kestic"), &dest, &mp, None);
     assert_eq!(spec.subcommand_args, args);

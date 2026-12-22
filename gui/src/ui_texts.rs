@@ -217,6 +217,7 @@ gui_texts! {
     CommandCopied = "command_copied" => i18n_noop("Command copied to clipboard"),
     NothingCreatedYet = "nothing_created_yet" => i18n_noop("No repository or configuration has been created yet."),
     RemoveFromKesticQuestion = "remove_from_kestic_question" => i18n_noop("Remove ‘%1’ from Kestic?"),
+    WhenDriveConnected = "when_drive_connected" => i18n_noop("When drive is connected"),
     SourceOverlap = "source_overlap" => i18n_noop("This source overlaps with backup ‘%1’ (%2) on the same destination. Some files may be saved twice or with other exclude rules."),
     SourceContainsRepo = "source_contains_repo" => i18n_noop("This source contains the repository of destination ‘%1’. Exclude it so you do not back up a repository into another."),
 }

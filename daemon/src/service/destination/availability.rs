@@ -5,27 +5,37 @@
 
 use crate::dbus_api::{AvailabilitySnapshotDto, BackupAvailabilityDto, DestinationAvailabilityDto};
 use crate::dbus_server::emit_status_changed;
+use crate::i18n::i18n;
+use crate::notifications::{KesticEvent, send_configured_notification};
+use crate::removable_drives::{
+    LocalDestinationProbe, list_removable_drives_optional, probe_local_destination,
+};
 use crate::service::backup::runner::start_backup_async;
 use crate::service::error::{KesticServiceErr, map_destination_err};
 use crate::service::state::{
     AVAILABILITY_CACHE_TTL_SECS, DaemonCore, ResticDeps, STOPPING, probe_for_run,
     refresh_restic_probe_unlocked,
 };
-use kestic_core::backup::BackupRunError;
+use kestic_core::backup::{BackupRunError, write_exclude_file_for_destination};
 use kestic_core::clock::Clock;
+use kestic_core::destination::local::canonicalize_local_path;
 use kestic_core::destination::{
     DEFAULT_CONNECT_TIMEOUT, preflight_availability_with_restic, preflight_check_destination,
     reachability,
 };
 use kestic_core::maintenance::{LockClassification, detect_stale_locks, execute_unlock};
-use kestic_core::model::{Backup, Destination, DestinationId};
+use kestic_core::model::{
+    Backup, Destination, DestinationId, DestinationKind, NotificationSettings, Schedule,
+};
 use kestic_core::mount::{
     MountInspector, SourceCheckResult, check_source_status_with, current_home_dir,
 };
 use kestic_core::provider::resolve_and_check_in;
+use kestic_core::removable::on_connect_cooldown_elapsed;
 use kestic_core::restic::gate::ResticBinaryGate;
-use kestic_core::run::history::BackoffKind;
-use kestic_core::schedule::scheduler;
+use kestic_core::run::errors::{destination_transport, run_blocks_schedule};
+use kestic_core::run::history::{BackoffKind, PauseState};
+use kestic_core::schedule::scheduler::{self, is_pause_active};
 use kestic_core::sync::LockUnpoisoned;
 use kestic_i18n::codes::BlockedReason;
 use std::collections::HashSet;
@@ -67,11 +77,28 @@ impl DaemonCore {
         &mut self,
         force: bool,
     ) -> AvailabilitySnapshotDto {
+        self.refresh_availability_if_needed_inner(force, false)
+    }
+
+    pub(in crate::service) fn refresh_availability_if_needed_inner(
+        &mut self,
+        force: bool,
+        allow_arming: bool,
+    ) -> AvailabilitySnapshotDto {
         let now = self.clock.now_utc();
         let should_run = self.probes.availability_refresh_due(now, force);
 
         if should_run {
             let now_unix = now.unix_timestamp();
+            let has_local = self
+                .config
+                .destinations
+                .iter()
+                .any(|d| matches!(d.kind, DestinationKind::Local { .. }));
+            let mounted_drives = has_local
+                .then(|| list_removable_drives_optional(&self.monitor_bus))
+                .flatten();
+            let mut local_probes = Vec::new();
             // A destination that only restic can check is left to the background refresh: restic
             // may take up to 15 s, too long while the daemon state is locked.
             for dest in self
@@ -80,10 +107,23 @@ impl DaemonCore {
                 .iter()
                 .filter(|d| !d.kind.needs_restic_preflight())
             {
-                let res = reachability(preflight_check_destination(dest, DEFAULT_CONNECT_TIMEOUT));
-                let dto = DestinationAvailabilityDto::from_probe(&dest.id, &res, now_unix);
-                self.probes.record_dest_availability(dest.id.clone(), dto);
+                if matches!(dest.kind, DestinationKind::Local { .. }) {
+                    let probe = probe_local_destination(
+                        dest,
+                        mounted_drives.as_deref(),
+                        self.mount_inspector.as_ref(),
+                        now_unix,
+                    );
+                    local_probes.push((dest.id.clone(), probe));
+                } else {
+                    let res =
+                        reachability(preflight_check_destination(dest, DEFAULT_CONNECT_TIMEOUT));
+                    let dto = DestinationAvailabilityDto::from_probe(&dest.id, &res, now_unix);
+                    self.probes.record_dest_availability(dest.id.clone(), dto);
+                }
             }
+            let notices = apply_removable_probe_results(self, local_probes, now, allow_arming);
+            dispatch_uuid_mismatch_notices(notices, self.config.notifications.clone());
 
             for backup in &self.config.backups {
                 let status = check_source_status_with(
@@ -286,6 +326,7 @@ struct AvailabilityRefreshPlan {
     mount_inspector: Arc<dyn MountInspector>,
     clock: Arc<dyn Clock>,
     deps: ResticDeps,
+    monitor_bus: crate::monitors::MonitorBusConfig,
     busy: HashSet<DestinationId>,
     prev_checked: std::collections::HashMap<DestinationId, u64>,
     sync_gen: u64,
@@ -335,6 +376,7 @@ pub(crate) fn refresh_availability_unlocked(
             mount_inspector: Arc::clone(&guard.mount_inspector),
             clock: Arc::clone(&guard.clock),
             deps: guard.restic_deps(),
+            monitor_bus: guard.monitor_bus.clone(),
             busy,
             prev_checked,
             sync_gen,
@@ -348,6 +390,7 @@ pub(crate) fn refresh_availability_unlocked(
         mount_inspector,
         clock,
         deps,
+        monitor_bus,
         busy,
         prev_checked,
         sync_gen,
@@ -359,7 +402,14 @@ pub(crate) fn refresh_availability_unlocked(
     let now = clock.now_utc();
     let now_unix = now.unix_timestamp();
     let home = current_home_dir();
+    let has_local = destinations
+        .iter()
+        .any(|d| matches!(d.kind, DestinationKind::Local { .. }));
+    let mounted_drives = has_local
+        .then(|| list_removable_drives_optional(&monitor_bus))
+        .flatten();
     let mut dest_updates = Vec::with_capacity(destinations.len());
+    let mut local_probes = Vec::new();
     let mut restic_checks = Vec::new();
     for dest in &destinations {
         if dest.kind.needs_restic_preflight() {
@@ -371,9 +421,19 @@ pub(crate) fn refresh_availability_unlocked(
             }
             continue;
         }
-        let res = reachability(preflight_check_destination(dest, DEFAULT_CONNECT_TIMEOUT));
-        let dto = DestinationAvailabilityDto::from_probe(&dest.id, &res, now_unix);
-        dest_updates.push((dest.id.clone(), dto));
+        if matches!(dest.kind, DestinationKind::Local { .. }) {
+            let probe = probe_local_destination(
+                dest,
+                mounted_drives.as_deref(),
+                mount_inspector.as_ref(),
+                now_unix,
+            );
+            local_probes.push((dest.clone(), probe));
+        } else {
+            let res = reachability(preflight_check_destination(dest, DEFAULT_CONNECT_TIMEOUT));
+            let dto = DestinationAvailabilityDto::from_probe(&dest.id, &res, now_unix);
+            dest_updates.push((dest.id.clone(), dto));
+        }
     }
 
     let mut source_updates = Vec::with_capacity(backups.len());
@@ -382,30 +442,337 @@ pub(crate) fn refresh_availability_unlocked(
         source_updates.push((backup.id.clone(), status));
     }
 
-    let mut guard = shared.lock_unpoisoned();
-    if guard.probes.sync_availability_generation == sync_gen {
-        for (id, dto) in dest_updates {
-            if !destination_in_use(&guard, &id) {
-                guard.probes.record_dest_availability(id, dto);
+    let (snapshot, notices, notif_settings) = {
+        let mut guard = shared.lock_unpoisoned();
+        let mut notices = Vec::new();
+        if guard.probes.sync_availability_generation == sync_gen {
+            for (id, dto) in dest_updates {
+                if !destination_in_use(&guard, &id) {
+                    guard.probes.record_dest_availability(id, dto);
+                }
+            }
+            let eligible_local: Vec<_> = local_probes
+                .into_iter()
+                .filter(|(snap_dest, _)| {
+                    let expected_seq = prev_checked.get(&snap_dest.id).copied().unwrap_or(0);
+                    let still_current = guard
+                        .config
+                        .destinations
+                        .iter()
+                        .any(|d| d.id == snap_dest.id && d == snap_dest);
+                    still_current
+                        && !destination_in_use(&guard, &snap_dest.id)
+                        && guard.probes.dest_availability_seq(&snap_dest.id) == expected_seq
+                })
+                .map(|(snap_dest, probe)| (snap_dest.id, probe))
+                .collect();
+            notices = apply_removable_probe_results(&mut guard, eligible_local, now, true);
+            for (id, status) in source_updates {
+                guard.probes.source_availability.insert(id, status);
+            }
+            guard.probes.last_availability_check = Some(now);
+            guard.clear_network_backoff_for_reachable_destinations();
+        }
+        let snapshot = guard.current_availability_snapshot();
+        let notif_settings = guard.config.notifications.clone();
+        if !restic_checks.is_empty() && guard.probes.restic_availability_generation == restic_gen {
+            if guard.probes.restic_availability_in_flight {
+                guard.probes.restic_availability_rerun = true;
+            } else {
+                guard.probes.restic_availability_in_flight = true;
+                drop(guard);
+                spawn_restic_availability_checks(shared, restic_checks, deps, restic_gen);
+                dispatch_uuid_mismatch_notices(notices, notif_settings);
+                return snapshot;
             }
         }
-        for (id, status) in source_updates {
-            guard.probes.source_availability.insert(id, status);
-        }
-        guard.probes.last_availability_check = Some(now);
-        guard.clear_network_backoff_for_reachable_destinations();
-    }
-    let snapshot = guard.current_availability_snapshot();
-    if !restic_checks.is_empty() && guard.probes.restic_availability_generation == restic_gen {
-        if guard.probes.restic_availability_in_flight {
-            guard.probes.restic_availability_rerun = true;
-        } else {
-            guard.probes.restic_availability_in_flight = true;
-            drop(guard);
-            spawn_restic_availability_checks(shared, restic_checks, deps, restic_gen);
-        }
-    }
+        (snapshot, notices, notif_settings)
+    };
+    dispatch_uuid_mismatch_notices(notices, notif_settings);
     snapshot
+}
+
+/// Notification queued when a different drive is mounted at a removable destination's path.
+pub(in crate::service) struct UuidMismatchNotice {
+    pub(in crate::service) dest_name: String,
+    pub(in crate::service) found_label: String,
+}
+
+/// Sends UUID-mismatch notifications outside the `DaemonCore` lock.
+pub(in crate::service) fn dispatch_uuid_mismatch_notices(
+    notices: Vec<UuidMismatchNotice>,
+    notif_settings: NotificationSettings,
+) {
+    if notices.is_empty() {
+        return;
+    }
+    thread::spawn(move || {
+        for notice in notices {
+            let summary = i18n("%1: Different drive connected").subs(&[&notice.dest_name]);
+            let body = if notice.found_label.is_empty() {
+                i18n(
+                    "The connected drive does not match the saved destination. Backups are paused until the original drive is plugged in.",
+                )
+                .to_string()
+            } else {
+                i18n(
+                    "Drive ‘%1’ does not match the saved destination. Backups are paused until the original drive is plugged in.",
+                )
+                .subs(&[&notice.found_label])
+            };
+            let _ = send_configured_notification(
+                &notif_settings,
+                KesticEvent::BackupFailed,
+                &summary,
+                &body,
+                &[],
+            );
+        }
+    });
+}
+
+/// Applies local/removable destination probe results under the `DaemonCore` lock, handling
+/// mountpoint shifts, UUID mismatch tracking, `last_connected_at`, and edge-triggered `OnConnect`
+/// arming (`disconnected -> connected` only when `allow_arming` is true).
+pub(in crate::service) fn apply_removable_probe_results(
+    guard: &mut DaemonCore,
+    probes: Vec<(DestinationId, LocalDestinationProbe)>,
+    now: time::OffsetDateTime,
+    allow_arming: bool,
+) -> Vec<UuidMismatchNotice> {
+    let mut notices = Vec::new();
+    let global_pause = guard.global_pause_cached();
+
+    for (dest_id, probe) in probes {
+        let Some(dest_idx) = guard
+            .config
+            .destinations
+            .iter()
+            .position(|d| d.id == dest_id)
+        else {
+            continue;
+        };
+        let was_connected = guard.probes.removable_connected.get(&dest_id).copied();
+        let was_mismatch = guard.probes.dest_uuid_mismatch.contains(&dest_id);
+
+        guard
+            .probes
+            .record_dest_availability(dest_id.clone(), probe.availability.clone());
+        guard
+            .probes
+            .removable_connected
+            .insert(dest_id.clone(), probe.connected);
+
+        if let Some((_, found_label)) = &probe.uuid_mismatch {
+            guard.probes.dest_uuid_mismatch.insert(dest_id.clone());
+            if !was_mismatch {
+                notices.push(UuidMismatchNotice {
+                    dest_name: guard.config.destinations[dest_idx].name.clone(),
+                    found_label: found_label.clone(),
+                });
+            }
+        } else {
+            guard.probes.dest_uuid_mismatch.remove(&dest_id);
+        }
+
+        if probe.is_removable && (probe.shifted_path.is_some() || probe.refreshed_label.is_some()) {
+            apply_shifted_or_relabeled_dest(
+                guard,
+                &dest_id,
+                dest_idx,
+                probe.shifted_path,
+                probe.refreshed_label,
+            );
+        }
+
+        if !probe.is_removable {
+            continue;
+        }
+
+        if probe.connected {
+            let transitioned_connected = was_connected == Some(false) || was_connected.is_none();
+            if transitioned_connected {
+                let mut ds = guard.load_destination_maintenance_state(&dest_id);
+                ds.last_connected_at = Some(now);
+                ds.last_unplugged_reminded_at = None;
+                let _ = guard.store_destination_maintenance_state(&dest_id, &ds);
+            }
+            if was_connected == Some(false) && allow_arming {
+                arm_on_connect_backups(guard, &dest_id, global_pause.as_ref(), now);
+            }
+        } else if matches!(was_connected, Some(true) | None) {
+            if was_connected == Some(true) {
+                let mut ds = guard.load_destination_maintenance_state(&dest_id);
+                ds.last_connected_at = Some(now);
+                let _ = guard.store_destination_maintenance_state(&dest_id, &ds);
+            }
+            disarm_on_disconnect(guard, &dest_id);
+        }
+    }
+
+    notices
+}
+
+/// Probes a UUID-tracked removable destination before a backup or maintenance run, following a
+/// shifted mountpoint on `dest.kind` when it does not duplicate another configured destination.
+pub(in crate::service) fn probe_removable_for_run(
+    shared: &Arc<Mutex<DaemonCore>>,
+    dest: &mut Destination,
+    now_unix: i64,
+) -> Option<LocalDestinationProbe> {
+    dest.fs_uuid.as_ref()?;
+    let (monitor_bus, mount_inspector) = {
+        let guard = shared.lock_unpoisoned();
+        (
+            guard.monitor_bus.clone(),
+            Arc::clone(&guard.mount_inspector),
+        )
+    };
+    let mounted = list_removable_drives_optional(&monitor_bus);
+    let probe =
+        probe_local_destination(dest, mounted.as_deref(), mount_inspector.as_ref(), now_unix);
+    if let Some(new_path) = &probe.shifted_path {
+        let candidate = DestinationKind::Local {
+            path: new_path.clone(),
+        };
+        let dup = shared
+            .lock_unpoisoned()
+            .config
+            .find_duplicate_destination_with(&candidate, Some(&dest.id), canonicalize_local_path)
+            .is_some();
+        if !dup {
+            dest.kind = candidate;
+        }
+    }
+    Some(probe)
+}
+
+fn apply_shifted_or_relabeled_dest(
+    guard: &mut DaemonCore,
+    dest_id: &DestinationId,
+    dest_idx: usize,
+    shifted_path: Option<std::path::PathBuf>,
+    refreshed_label: Option<String>,
+) {
+    let mut next = guard.config.clone();
+    let mut changed = false;
+    let mut shifted_dest = false;
+    if let Some(new_path) = shifted_path {
+        let candidate_kind = DestinationKind::Local { path: new_path };
+        if next
+            .find_duplicate_destination_with(
+                &candidate_kind,
+                Some(dest_id),
+                canonicalize_local_path,
+            )
+            .is_none()
+        {
+            next.destinations[dest_idx].kind = candidate_kind;
+            changed = true;
+            shifted_dest = true;
+        }
+    }
+    if let Some(label) = refreshed_label
+        && next.destinations[dest_idx].drive_label.as_deref() != Some(label.as_str())
+    {
+        next.destinations[dest_idx].drive_label = Some(label);
+        changed = true;
+    }
+    if changed && guard.persist_config(next).is_ok() && shifted_dest {
+        let dest_ref = guard.config.destination(dest_id).cloned();
+        let backups_on_dest: Vec<Backup> = guard
+            .config
+            .backups
+            .iter()
+            .filter(|b| b.destination_id == *dest_id)
+            .cloned()
+            .collect();
+        for backup in &backups_on_dest {
+            let _ = write_exclude_file_for_destination(&guard.state_dir, backup, dest_ref.as_ref());
+        }
+    }
+}
+
+fn arm_on_connect_backups(
+    guard: &mut DaemonCore,
+    dest_id: &DestinationId,
+    global_pause: Option<&PauseState>,
+    now: time::OffsetDateTime,
+) {
+    if guard
+        .config
+        .destination(dest_id)
+        .is_some_and(|d| d.read_only)
+    {
+        return;
+    }
+    if is_pause_active(global_pause, now) {
+        return;
+    }
+    let backup_ids: Vec<_> = guard
+        .config
+        .backups
+        .iter()
+        .filter(|b| {
+            b.destination_id == *dest_id && matches!(b.schedule, Schedule::OnConnect { .. })
+        })
+        .cloned()
+        .collect();
+    for backup in backup_ids {
+        let rs = guard.load_backup_runtime_state(&backup.id);
+        if is_pause_active(rs.pause.as_ref(), now) {
+            continue;
+        }
+        let has_permanent_error = guard
+            .caches
+            .last_finished_backup_run(&backup.id)
+            .is_some_and(|r| run_blocks_schedule(r, destination_transport(&guard.config, dest_id)));
+        if has_permanent_error {
+            continue;
+        }
+        let already_active = guard
+            .claims
+            .active_runs
+            .values()
+            .any(|e| e.backup_id.as_ref() == Some(&backup.id))
+            || guard.ephemeral.queued_backups.contains(&backup.id);
+        if already_active {
+            continue;
+        }
+        let last_success_at = guard.last_successful_backup_at_cached(&backup.id);
+        if on_connect_cooldown_elapsed(&backup.schedule, last_success_at, now) {
+            let mut rs = guard.load_backup_runtime_state(&backup.id);
+            if rs.backoff_attempt > 0 || rs.backoff_until.is_some() || rs.last_failure_at.is_some()
+            {
+                scheduler::clear_backup_backoff(&mut rs);
+                let _ = guard.store_backup_runtime_state(&backup.id, &rs);
+            }
+            guard.ephemeral.armed_on_connect.insert(backup.id.clone());
+        }
+    }
+    guard.clear_network_backoff_for_reachable_destinations();
+}
+
+fn disarm_on_disconnect(guard: &mut DaemonCore, dest_id: &DestinationId) {
+    let backups: Vec<_> = guard
+        .config
+        .backups
+        .iter()
+        .filter(|b| b.destination_id == *dest_id)
+        .map(|b| {
+            (
+                b.id.clone(),
+                matches!(b.schedule, Schedule::OnConnect { .. }),
+            )
+        })
+        .collect();
+    for (bid, is_on_connect) in backups {
+        guard.ephemeral.armed_on_connect.remove(&bid);
+        if is_on_connect {
+            let _ = guard.delete_pending_runs_cached(&bid);
+            guard.ephemeral.remove_queued_backup(&bid);
+        }
+    }
 }
 
 /// Maximum number of background restic availability probes running concurrently.

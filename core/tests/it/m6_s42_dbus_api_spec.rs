@@ -50,3 +50,19 @@ fn ac_m9_155_4_dbus_api_spec_documents_active_run_errors() {
         "AC-M9-155-4: RunProgress row must name `errors`: {line}"
     );
 }
+
+/// AC-M9-706-6: approved spec updates document Trimmed Option A removable design.
+#[test]
+fn ac_m9_706_6_spec_documents_removable_design() {
+    let root = workspace_root();
+    let arch = fs::read_to_string(root.join("docs/spec/architecture.md")).expect("architecture");
+    let domain = fs::read_to_string(root.join("docs/spec/domain-model.md")).expect("domain");
+    let dbus = fs::read_to_string(root.join("docs/spec/dbus-api.md")).expect("dbus-api");
+    let sched =
+        fs::read_to_string(root.join("docs/spec/verhalten/zeitsteuerung.md")).expect("sched");
+
+    assert!(arch.contains("fs_uuid") && arch.contains("mount_relative_path"));
+    assert!(domain.contains("OnConnect") && domain.contains("last_connected_at_unix"));
+    assert!(dbus.contains("last_connected_at_unix"));
+    assert!(sched.contains("AC-M9-706-1") && sched.contains("AC-M9-706-6"));
+}

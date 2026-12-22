@@ -703,13 +703,14 @@ fn backup_destination_info(
     String,
     Option<kestic_core::model::DestinationKind>,
     Option<String>,
+    bool,
 ) {
     let guard = shared_state().lock_unpoisoned();
     let Some(state) = guard.state.as_ref() else {
-        return (String::new(), None, None);
+        return (String::new(), None, None, false);
     };
     let Some(backup) = crate::state_cache::lookup_backup_summary(state, backup_id) else {
-        return (String::new(), None, None);
+        return (String::new(), None, None, false);
     };
     let dest_id = backup.backup.destination_id.as_str().to_string();
     let dest = state
@@ -721,8 +722,9 @@ fn backup_destination_info(
             dest_id,
             Some(d.destination.kind.clone()),
             Some(d.destination.name.clone()),
+            d.destination.is_removable,
         ),
-        None => (dest_id, None, None),
+        None => (dest_id, None, None, false),
     }
 }
 
@@ -736,7 +738,8 @@ fn snapshot_load_outcome() -> SnapshotLoadOutcome {
     match snapshot_entry {
         Some((backup_id, Ok(dto))) => {
             if dto.current_error_kind == Some(ErrorKind::DestinationUnreachable) {
-                let (dest_id, dest_kind, dest_name) = backup_destination_info(&backup_id);
+                let (dest_id, dest_kind, dest_name, dest_is_removable) =
+                    backup_destination_info(&backup_id);
                 let last_loaded_at = {
                     let cache = restore_cache().lock_unpoisoned();
                     cache
@@ -746,6 +749,7 @@ fn snapshot_load_outcome() -> SnapshotLoadOutcome {
                 };
                 let banner = offline_snapshot_banner(
                     dto.current_error_kind,
+                    dest_is_removable,
                     dest_kind.as_ref(),
                     dest_name.as_deref(),
                     last_loaded_at,
@@ -881,23 +885,28 @@ struct SnapshotOfflineOutcome {
     stale_marker: String,
 }
 
-fn is_removable_local_destination(kind: Option<&kestic_core::model::DestinationKind>) -> bool {
-    matches!(
-        kind,
-        Some(kestic_core::model::DestinationKind::Local { path })
-            if path.starts_with("/run/media/") || path.starts_with("/media/")
-    )
+fn is_removable_local_destination(
+    is_removable: bool,
+    kind: Option<&kestic_core::model::DestinationKind>,
+) -> bool {
+    is_removable
+        || matches!(
+            kind,
+            Some(kestic_core::model::DestinationKind::Local { path })
+                if kestic_core::removable::is_legacy_removable_mount_path(path)
+        )
 }
 
 fn offline_snapshot_banner(
     kind: Option<ErrorKind>,
+    is_removable: bool,
     dest_kind: Option<&kestic_core::model::DestinationKind>,
     dest_name: Option<&str>,
     last_loaded_at: Option<time::OffsetDateTime>,
     now: time::OffsetDateTime,
 ) -> SnapshotOfflineOutcome {
     let (message, icon) = if kind == Some(ErrorKind::DestinationUnreachable) {
-        if is_removable_local_destination(dest_kind)
+        if is_removable_local_destination(is_removable, dest_kind)
             && let Some(label) = dest_name.filter(|n| !n.is_empty())
         {
             (

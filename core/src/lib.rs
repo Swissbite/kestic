@@ -29,6 +29,7 @@ pub mod model;
 pub mod mount;
 pub mod process;
 pub mod provider;
+pub mod removable;
 pub mod restic;
 pub mod restore;
 pub mod retention;

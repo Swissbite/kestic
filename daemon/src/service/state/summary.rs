@@ -399,6 +399,10 @@ impl DaemonCore {
             &backup.destination_id,
         );
 
+        let dest_is_removable = self
+            .config
+            .destination(&backup.destination_id)
+            .is_some_and(Destination::is_removable_or_legacy_media);
         let eval = evaluate_backup_schedule(
             &BackupScheduleEvalInput {
                 backup,
@@ -412,6 +416,8 @@ impl DaemonCore {
                 destination_busy: dest_busy,
                 has_permanent_error: err_info.blocks_schedule,
                 missing_last_snapshot,
+                destination_is_removable: dest_is_removable,
+                on_connect_armed: self.ephemeral.armed_on_connect.contains(&backup.id),
             },
             &self.system_env,
             now,
@@ -576,7 +582,13 @@ impl DaemonCore {
         let maint_failed = last_maintenance_run
             .as_ref()
             .is_some_and(|r| r.status() == RunStatus::Error);
-        let has_problem = !avail.reachable || password_rejected || has_stale_lock || maint_failed;
+        let is_calm_unplugged = dest.is_removable_or_legacy_media()
+            && !avail.reachable
+            && !self.probes.dest_uuid_mismatch.contains(&dest.id);
+        let has_problem = (!avail.reachable && !is_calm_unplugged)
+            || password_rejected
+            || has_stale_lock
+            || maint_failed;
         let maintenance_pending_reason = (!maintenance_running
             && !is_pause_active(global_pause_raw, now))
         .then(|| self.maintenance_pending_code(&m_eval, avail.reachable, dest_busy))
@@ -619,6 +631,7 @@ impl DaemonCore {
             repository_id: stored_repository.map(|id| id.to_string()),
             repository_format_version,
             busy: self.claims.has_any_activity(&dest.id),
+            last_connected_at_unix: ds.last_connected_at.map(OffsetDateTime::unix_timestamp),
         }
     }
 

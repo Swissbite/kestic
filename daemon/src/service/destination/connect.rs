@@ -317,6 +317,17 @@ fn persist_destination_and_offer_under_lock(
     if let Some(id) = repo_id {
         let _ = guard.history.set_repository_id(&dest.id, id);
     }
+    if dest.is_removable {
+        let now = guard.clock.now_utc();
+        let mut ds = guard.load_destination_maintenance_state(&dest.id);
+        ds.last_connected_at = Some(now);
+        ds.last_unplugged_reminded_at = None;
+        let _ = guard.store_destination_maintenance_state(&dest.id, &ds);
+        guard
+            .probes
+            .removable_connected
+            .insert(dest.id.clone(), true);
+    }
     guard.ensure_baselines();
     let offer = match (prepared, recovery_passphrase) {
         (Some(prep), Some(passphrase)) => {
@@ -602,6 +613,12 @@ pub(crate) fn connect_destination_unlocked(
     let mut run_lease = ResticBinaryGate::global().read();
     let (dest, backend) = parse_connect_input(dest_json, &entered_password, backend_secrets_json)?;
     let (mut dest, deps, _id_guard, _setup_guard) = claim_connect_destination(shared, dest)?;
+    if let DestinationKind::Local { path } = &dest.kind {
+        let monitor_bus = shared.lock_unpoisoned().monitor_bus.clone();
+        crate::removable_drives::detect_removable_metadata_for_path(path, &monitor_bus)
+            .unwrap_or_default()
+            .apply_to(&mut dest);
+    }
 
     let resolved = resolve_and_check_in(&deps.provider, deps.program_search_path.as_deref())
         .map_err(|e| map_provider_err(&e))?;

@@ -47,6 +47,22 @@ msgstr ""
 msgid "Kestic keeps backing up in the background."
 msgstr ""
 
+#: daemon/src/service/destination/availability.rs
+msgid "%1: Different drive connected"
+msgstr ""
+
+#: daemon/src/service/destination/availability.rs
+msgid ""
+"Drive ‘%1’ does not match the saved destination. Backups are paused until "
+"the original drive is plugged in."
+msgstr ""
+
+#: daemon/src/service/destination/availability.rs
+msgid ""
+"The connected drive does not match the saved destination. Backups are paused "
+"until the original drive is plugged in."
+msgstr ""
+
 #: daemon/src/service/maintenance.rs
 msgid "%1: %2"
 msgstr ""
@@ -90,6 +106,16 @@ msgstr[1] ""
 #: daemon/src/service/schedule.rs
 msgid "%1: Backup overdue"
 msgstr ""
+
+#: daemon/src/service/schedule.rs
+msgid "%1: Drive not connected"
+msgstr ""
+
+#: daemon/src/service/schedule.rs
+msgid "Connect this drive to back up. Last connected %1 day ago."
+msgid_plural "Connect this drive to back up. Last connected %1 days ago."
+msgstr[0] ""
+msgstr[1] ""
 
 #: daemon/src/service/state/summary.rs
 msgid "Restore running"
@@ -1761,6 +1787,16 @@ msgstr ""
 
 #: gui/src/backup/summary_texts.rs
 msgid "Weekly on %1 at %2"
+msgstr ""
+
+#: gui/src/backup/summary_texts.rs
+msgid "When drive is connected (at most every %1 hour)"
+msgid_plural "When drive is connected (at most every %1 hours)"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/summary_texts.rs
+msgid "When drive is connected (at most once a day)"
 msgstr ""
 
 #: gui/src/backup/summary_texts.rs
@@ -5521,6 +5557,10 @@ msgstr ""
 
 #: gui/src/ui_texts.rs
 msgid "What you need:"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "When drive is connected"
 msgstr ""
 
 #: gui/src/ui_texts.rs

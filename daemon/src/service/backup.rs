@@ -83,6 +83,16 @@ impl DaemonCore {
         backup
             .validate()
             .map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
+        if matches!(backup.schedule, Schedule::OnConnect { .. })
+            && self
+                .config
+                .destination(&backup.destination_id)
+                .is_some_and(|d| !d.is_removable_or_legacy_media())
+        {
+            return Err(KesticServiceErr::InvalidInput(
+                "on_connect schedule requires a removable destination".to_string(),
+            ));
+        }
 
         let new_id = backup.id.as_str().to_string();
         let backup_for_file = backup.clone();
@@ -157,6 +167,16 @@ impl DaemonCore {
         updated
             .validate()
             .map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
+        if matches!(updated.schedule, Schedule::OnConnect { .. })
+            && self
+                .config
+                .destination(&updated.destination_id)
+                .is_some_and(|d| !d.is_removable_or_legacy_media())
+        {
+            return Err(KesticServiceErr::InvalidInput(
+                "on_connect schedule requires a removable destination".to_string(),
+            ));
+        }
 
         let updated_for_file = updated.clone();
         let updated_schedule = updated.schedule.clone();
@@ -171,7 +191,11 @@ impl DaemonCore {
             let now = self.clock.now_utc();
             let _ = self.delete_pending_runs_cached(&updated_for_file.id);
             let mut rs = self.load_backup_runtime_state(&updated_for_file.id);
-            if matches!(updated_schedule, Schedule::ManualOnly) {
+            self.ephemeral.armed_on_connect.remove(&updated_for_file.id);
+            if matches!(
+                updated_schedule,
+                Schedule::ManualOnly | Schedule::OnConnect { .. }
+            ) {
                 scheduler::clear_backup_backoff(&mut rs);
                 rs.last_overdue_notified_at = None;
                 self.ephemeral.remove_queued_backup(&updated_for_file.id);
@@ -221,6 +245,9 @@ impl DaemonCore {
                 ConfigError::Validation(msg) if msg.contains("not found") => {
                     KesticServiceErr::NotFound(msg)
                 }
+                ConfigError::Validation(msg) if msg.contains("on_connect") => {
+                    KesticServiceErr::InvalidInput(msg)
+                }
                 other => map_config_err(other),
             })?;
         self.persist_config(next)?;
@@ -244,6 +271,7 @@ impl DaemonCore {
         self.persist_config(next)?;
         self.probes.source_availability.remove(&id);
         self.ephemeral.remove_queued_backup(&id);
+        self.ephemeral.armed_on_connect.remove(&id);
         self.caches.runs.retain(|r| r.backup_id() != Some(&id));
         self.meta.remove_backup(&id);
         let _ = fs::remove_file(exclude_file_path(&self.state_dir, &id));

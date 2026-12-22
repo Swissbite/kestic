@@ -77,6 +77,13 @@ fn unavailable_status(
         ]);
         return (text, "state-information".to_string(), "text".to_string());
     }
+    if matches!(schedule, Schedule::OnConnect { .. }) {
+        let text = GuiText::TwoParts.with_args(&[
+            &GuiText::WhenDriveConnected.text(),
+            &localized_availability_reason(availability),
+        ]);
+        return (text, "state-information".to_string(), "text".to_string());
+    }
     let reason_line = tr(&BlockedReason::waiting_message(
         availability.blocked_reason,
         availability.source_status,

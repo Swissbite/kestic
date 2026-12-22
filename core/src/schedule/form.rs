@@ -5,7 +5,10 @@
 //! written back to them and compared with the saved ones.
 
 use crate::schedule::types::deserialize_weekday_or_iso;
-use crate::schedule::{EVERY_N_DAYS_RANGE, EVERY_N_HOURS_RANGE, Schedule, TimeOfDay, Weekday};
+use crate::schedule::{
+    DEFAULT_ON_CONNECT_MIN_INTERVAL_HOURS, EVERY_N_DAYS_RANGE, EVERY_N_HOURS_RANGE,
+    ON_CONNECT_MIN_INTERVAL_HOURS_RANGE, Schedule, TimeOfDay, Weekday,
+};
 use serde::{Deserialize, Serialize};
 
 /// The interval the editor offers for «every n days» before the user picks one.
@@ -18,6 +21,10 @@ fn default_every_n_hours() -> u32 {
     DEFAULT_EVERY_N_HOURS
 }
 
+fn default_on_connect_min_interval_hours() -> u32 {
+    DEFAULT_ON_CONNECT_MIN_INTERVAL_HOURS
+}
+
 /// How often the editor runs a backup. A weekly schedule is shown as one weekday.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -26,6 +33,7 @@ pub enum ScheduleFormKind {
     SpecificWeekdays,
     EveryNDays,
     EveryNHours,
+    OnConnect,
     ManualOnly,
 }
 
@@ -61,6 +69,10 @@ pub enum ScheduleDraft {
     EveryNHours {
         interval_hours: u32,
     },
+    OnConnect {
+        #[serde(default = "default_on_connect_min_interval_hours")]
+        min_interval_hours: u32,
+    },
 }
 
 /// Field-level validation error produced when converting a [`ScheduleDraft`] into a [`Schedule`].
@@ -70,6 +82,7 @@ pub enum ScheduleDraftError {
     IntervalDaysOutOfRange,
     InvalidStartDate,
     IntervalHoursOutOfRange,
+    MinIntervalHoursOutOfRange,
     InvalidTime,
 }
 
@@ -117,6 +130,9 @@ impl ScheduleDraft {
             },
             Schedule::EveryNHours { interval_hours } => Self::EveryNHours {
                 interval_hours: *interval_hours,
+            },
+            Schedule::OnConnect { min_interval_hours } => Self::OnConnect {
+                min_interval_hours: *min_interval_hours,
             },
         }
     }
@@ -186,6 +202,14 @@ impl ScheduleDraft {
                     interval_hours: *interval_hours,
                 })
             }
+            Self::OnConnect { min_interval_hours } => {
+                if !ON_CONNECT_MIN_INTERVAL_HOURS_RANGE.contains(min_interval_hours) {
+                    return Err(ScheduleDraftError::MinIntervalHoursOutOfRange);
+                }
+                Ok(Schedule::OnConnect {
+                    min_interval_hours: *min_interval_hours,
+                })
+            }
         }
     }
 }
@@ -199,6 +223,8 @@ pub struct ScheduleForm {
     pub(super) interval_days: u32,
     #[serde(default = "default_every_n_hours")]
     pub(super) interval_hours: u32,
+    #[serde(default = "default_on_connect_min_interval_hours")]
+    pub(super) min_interval_hours: u32,
     /// `YYYY-MM-DD`, as typed or picked; checked by [`ScheduleDraft::validate_into_schedule`].
     pub(super) start_date: String,
     pub(super) hour: u8,
@@ -232,6 +258,8 @@ pub struct ScheduleFormState {
     pub(super) interval_days_max: u32,
     /// The longest interval «every n hours» allows; the page's field goes up to it.
     pub(super) interval_hours_max: u32,
+    /// The longest minimum interval «on connect» allows; the page's field goes up to it.
+    pub(super) min_interval_hours_max: u32,
 }
 
 impl Default for ScheduleForm {
@@ -242,6 +270,7 @@ impl Default for ScheduleForm {
             weekdays: vec![Weekday::Monday],
             interval_days: DEFAULT_EVERY_N_DAYS,
             interval_hours: DEFAULT_EVERY_N_HOURS,
+            min_interval_hours: DEFAULT_ON_CONNECT_MIN_INTERVAL_HOURS,
             start_date: String::new(),
             hour: 12,
             minute: 0,
@@ -357,6 +386,10 @@ impl ScheduleForm {
                 self.kind = ScheduleFormKind::EveryNHours;
                 self.interval_hours = *interval_hours;
             }
+            Schedule::OnConnect { min_interval_hours } => {
+                self.kind = ScheduleFormKind::OnConnect;
+                self.min_interval_hours = *min_interval_hours;
+            }
         }
         if self.start_date.is_empty() {
             self.start_date = today.to_string();
@@ -390,6 +423,9 @@ impl ScheduleForm {
             ScheduleFormKind::EveryNHours => ScheduleDraft::EveryNHours {
                 interval_hours: self.interval_hours,
             },
+            ScheduleFormKind::OnConnect => ScheduleDraft::OnConnect {
+                min_interval_hours: self.min_interval_hours,
+            },
         }
     }
 
@@ -418,6 +454,7 @@ impl ScheduleForm {
             picker_date: picker_date(&self.start_date).unwrap_or(fallback),
             interval_days_max: *EVERY_N_DAYS_RANGE.end(),
             interval_hours_max: *EVERY_N_HOURS_RANGE.end(),
+            min_interval_hours_max: *ON_CONNECT_MIN_INTERVAL_HOURS_RANGE.end(),
             schedule,
             overdue_threshold,
         }
@@ -444,6 +481,7 @@ pub fn schedule_frequency_index(kind: &str) -> i32 {
         "every_n_days" => 2,
         "every_n_hours" => 3,
         "manual_only" => 4,
+        "on_connect" => 5,
         _ => 0,
     }
 }

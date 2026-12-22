@@ -113,6 +113,10 @@ fn assert_read_only_rejected(
         password_via_env: false,
         maintenance: Default::default(),
         untagged_retention: Default::default(),
+        is_removable: false,
+        fs_uuid: None,
+        drive_label: None,
+        mount_relative_path: None,
     };
     let connected_ro = client
         .connect_destination(&ro_dest, password, &Default::default(), true)
