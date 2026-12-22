@@ -18,6 +18,7 @@ pub mod diagnostic_redaction;
 pub mod diagnostics;
 pub mod docs;
 pub mod exclude_form;
+pub mod exclude_import;
 pub mod excludes;
 pub mod keys;
 pub mod maintenance;

@@ -643,6 +643,10 @@ msgid "Ignore upper/lower case (--iexclude)"
 msgstr ""
 
 #: gui/src/backup/BackupExcludesEditPage.qml
+msgid "Import Folders from Expert Rules…"
+msgstr ""
+
+#: gui/src/backup/BackupExcludesEditPage.qml
 msgid "Marker file name for excluding folders"
 msgstr ""
 
@@ -1301,6 +1305,86 @@ msgstr ""
 
 #: gui/src/backup/ConditionOverrideDialog.qml
 msgid "Run Conditions Not Met"
+msgstr ""
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid "Already in Excluded Folders"
+msgstr ""
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid "Checking Expert Rules…"
+msgstr ""
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid "Contains ‘..’"
+msgstr ""
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid "Exception (!)"
+msgstr ""
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid "Follows an exception (!)"
+msgstr ""
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid "Glob pattern"
+msgstr ""
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid "Import"
+msgstr ""
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid "Import %1"
+msgstr ""
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid "Import %1 Folder"
+msgid_plural "Import %1 Folders"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid "Import Folders from Expert Rules"
+msgstr ""
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid "Invalid pattern"
+msgstr ""
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid "No folder paths can be imported from Expert Rules."
+msgstr ""
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid "Not found on disk"
+msgstr ""
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid "Not found on disk · Already in Excluded Folders"
+msgstr ""
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid "Regular file"
+msgstr ""
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid "Relative pattern"
+msgstr ""
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid ""
+"Selected paths are moved to Excluded Folders without changing backup "
+"behaviour:"
+msgstr ""
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid "Stays in Expert Rules"
+msgstr ""
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid "Uses variable or ‘~’"
 msgstr ""
 
 #: gui/src/backup/RemoveBackupDialog.qml

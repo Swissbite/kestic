@@ -82,6 +82,7 @@ EditorPage {
     }
 
     readonly property int expertRuleCount: formState.expert_rule_count || 0
+    readonly property bool hasImportableFolders: formState.has_importable_folders === true
 
     dirty: initialData !== null && formState.dirty === true
 
@@ -99,7 +100,10 @@ EditorPage {
     }
 
     Component.onCompleted: reloadFromDaemon()
-    Component.onDestruction: excludeFolderPickerDialog.close()
+    Component.onDestruction: {
+        excludeFolderPickerDialog.close();
+        importExcludeFoldersDialog.close();
+    }
 
     Connections {
         target: page.rootWindow.pageStack
@@ -107,6 +111,7 @@ EditorPage {
             var stack = page.rootWindow.pageStack;
             if (!stack || stack.depth === 0 || stack.get(stack.depth - 1) !== page) {
                 excludeFolderPickerDialog.close();
+                importExcludeFoldersDialog.close();
             }
         }
     }
@@ -282,7 +287,7 @@ EditorPage {
 
     unsavedObjectName: "unsavedExcludesDialog"
     unsavedSubtitle: i18n("You have unsaved changes to exclude rules.")
-    extraDialogs: [enableExpertModeDialog, excludeFolderPickerDialog]
+    extraDialogs: [enableExpertModeDialog, excludeFolderPickerDialog, importExcludeFoldersDialog]
 
     onUnsavedSaveRequested: {
         page.saveForGuard(function(ok) {
@@ -491,6 +496,22 @@ EditorPage {
             wrapMode: Text.WordWrap
             opacity: 0.75
             text: i18n("Changes apply to future backups only. Existing snapshots do not change.")
+        }
+
+        Controls.Button {
+            id: importExcludeFoldersButton
+            objectName: "importExcludeFoldersButton"
+            visible: page.hasImportableFolders
+            Layout.alignment: Qt.AlignLeft
+            icon.name: "document-import-symbolic"
+            text: i18n("Import Folders from Expert Rules…")
+            Accessible.name: text
+            onClicked: importExcludeFoldersDialog.openPreview(
+                page.folders,
+                page.excludesText,
+                importExcludeFoldersButton,
+                addExcludeFolderButton
+            )
         }
 
         // Section: Templates
@@ -886,6 +907,20 @@ EditorPage {
                 plainText: page.testPathResultText
                     + (page.uncheckedOptionsText() === "" ? "" : "\n" + page.uncheckedOptionsText())
             }
+        }
+    }
+
+    ImportExcludeFoldersDialog {
+        id: importExcludeFoldersDialog
+        rootWindow: page.rootWindow
+        appBackend: page.appBackend
+        onImportApplied: function(newFolders, newLinesText) {
+            page.folders = newFolders;
+            page.excludesText = newLinesText;
+            if (excludesTextArea.text !== newLinesText) {
+                excludesTextArea.text = newLinesText;
+            }
+            page.refreshLint();
         }
     }
 }

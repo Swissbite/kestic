@@ -102,7 +102,10 @@ fn relativize_to_home(norm: &Path, home_dir: Option<&Path>) -> String {
     norm.to_string_lossy().into_owned()
 }
 
-fn normalize_and_expand_rule(trimmed: &str, home_dir: Option<&Path>) -> (String, PathBuf) {
+pub(crate) fn normalize_and_expand_rule(
+    trimmed: &str,
+    home_dir: Option<&Path>,
+) -> (String, PathBuf) {
     let norm = normalize_folder_rule(trimmed, home_dir);
     let key = if norm.is_empty() {
         trimmed.to_string()
@@ -1367,6 +1370,11 @@ pub fn onboarding_default_excludes(
         ..ExcludeRules::default()
     }
 }
+
+pub use crate::exclude_import::{
+    ExcludeFolderImportPlan, ImportSkipReason, ImportableExcludeFolder, KeptExpertRule,
+    apply_exclude_folder_import, has_importable_exclude_folders, plan_exclude_folder_import,
+};
 
 #[cfg(test)]
 mod tests;
