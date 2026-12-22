@@ -3232,7 +3232,7 @@ msgstr ""
 #: gui/src/destination/RunMaintenanceDialog.qml
 msgid ""
 "Maintenance applies pending retention rules and removes unused data on the "
-"destination. Removed snapshots and data cannot be undone."
+"destination. Removing snapshots and data cannot be undone."
 msgstr ""
 
 #: gui/src/destination/RunMaintenanceDialog.qml

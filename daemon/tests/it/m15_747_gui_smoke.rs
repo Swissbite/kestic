@@ -38,7 +38,7 @@ fn ac_m15_747_1_run_maintenance_button_and_dialog() {
                 );
                 let rig = smoke_rig.rig;
                 let fx = rig.add_backup("Home", |_| {});
-                let backup_id = fx.backup.id.clone();
+                let backup_id = fx.backup.id;
                 rig.daemon.stop();
 
                 let state_dir = sub_root.join("state").join("kestic");

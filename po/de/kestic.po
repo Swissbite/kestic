@@ -6941,9 +6941,9 @@ msgstr "Wartung ausführen"
 #: gui/src/destination/RunMaintenanceDialog.qml
 msgid ""
 "Maintenance applies pending retention rules and removes unused data on the "
-"destination. Removed snapshots and data cannot be undone."
+"destination. Removing snapshots and data cannot be undone."
 msgstr ""
-"Die Wartung wendet ausstehende Aufbewahrungsregeln an und entfernt nicht mehr benötigte Daten am Ziel. Entfernte Snapshots und Daten lassen sich nicht rückgängig machen."
+"Die Wartung wendet ausstehende Aufbewahrungsregeln an und entfernt nicht mehr benötigte Daten am Ziel. Das Entfernen von Snapshots und Daten lässt sich nicht rückgängig machen."
 
 #: gui/src/destination/RunMaintenanceDialog.qml
 msgid "%1 backup has pending retention cleanup."

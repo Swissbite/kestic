@@ -88,7 +88,7 @@ Kirigami.Dialog {
 
         Controls.Label {
             objectName: "runMaintenanceConsequenceLabel"
-            text: i18n("Maintenance applies pending retention rules and removes unused data on the destination. Removed snapshots and data cannot be undone.")
+            text: i18n("Maintenance applies pending retention rules and removes unused data on the destination. Removing snapshots and data cannot be undone.")
             wrapMode: Text.WordWrap
             Layout.fillWidth: true
         }
