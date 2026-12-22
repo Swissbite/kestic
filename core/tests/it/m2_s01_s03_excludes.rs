@@ -1646,15 +1646,19 @@ fn ac_m8_550_2_apply_exclude_folder_import_unescapes_and_preserves_semantics() {
     let dir = TempDir::new().expect("tempdir");
     let home = dir.path().join("home");
     let special = home.join("a[1]*b");
+    let escaped_misc = home.join(r"q?s\t#u");
     let bang_dir = dir.path().join("!bang");
     fs::create_dir_all(&special).expect("mkdir special");
+    fs::create_dir_all(&escaped_misc).expect("mkdir escaped_misc");
     fs::create_dir_all(&bang_dir).expect("mkdir bang_dir");
 
     let existing_folders = vec!["$HOME/.cache".to_string()];
     let lines_text = [
         "# header comment",
+        "",
         "$HOME/.cache",
         &format!(r"{}/a\[1\]\*b", home.display()),
+        &format!(r"{}/q\?s\\t\#u", home.display()),
         &format!(r"{}/\!bang", dir.path().display()),
         "$HOME/Unselected",
         "*.tmp",
@@ -1670,9 +1674,13 @@ fn ac_m8_550_2_apply_exclude_folder_import_unescapes_and_preserves_semantics() {
     };
     let before_file = before_rules.to_exclude_file_contents_with_home(Some(&home));
 
-    // Select lines 2, 3, 4 (leave line 5 unselected, and ignore invalid/non-importable line 8).
-    let (new_folders, new_lines_text) =
-        apply_exclude_folder_import(&existing_folders, &lines_text, &[2, 3, 4, 8], Some(&home));
+    // Select lines 3, 4, 5, 6 (leave line 7 unselected, and ignore invalid/non-importable line 10).
+    let (new_folders, new_lines_text) = apply_exclude_folder_import(
+        &existing_folders,
+        &lines_text,
+        &[3, 4, 5, 6, 10],
+        Some(&home),
+    );
 
     // (a): normalized, unescaped, and deduplicated
     assert_eq!(
@@ -1680,15 +1688,17 @@ fn ac_m8_550_2_apply_exclude_folder_import_unescapes_and_preserves_semantics() {
         vec![
             "$HOME/.cache".to_string(),
             "$HOME/a[1]*b".to_string(),
+            r"$HOME/q?s\t#u".to_string(),
             bang_dir.to_string_lossy().into_owned(),
         ]
     );
 
-    // (b): comments, unselected lines, and complex/after-negation lines preserved
+    // (b): comments, blank lines, unselected lines, and complex/after-negation lines preserved
     assert_eq!(
         new_lines_text,
         [
             "# header comment",
+            "",
             "$HOME/Unselected",
             "*.tmp",
             "!$HOME/.cache/keep",
@@ -1705,6 +1715,7 @@ fn ac_m8_550_2_apply_exclude_folder_import_unescapes_and_preserves_semantics() {
     };
     let after_file = after_rules.to_exclude_file_contents_with_home(Some(&home));
     assert!(after_file.contains(r"$HOME/a\[1\]\*b"));
+    assert!(after_file.contains(r"$HOME/q\?s\\t#u"));
     assert!(after_file.contains(&format!("{}/!bang", dir.path().display())));
     assert!(after_file.contains("$HOME/AfterNeg"));
     // Every active pattern from `before_file` (excluding the header comment and duplicate `$HOME/.cache`)
@@ -1713,4 +1724,33 @@ fn ac_m8_550_2_apply_exclude_folder_import_unescapes_and_preserves_semantics() {
     let neg_pos = after_file.find("!$HOME/.cache/keep").expect("negation");
     let after_pos = after_file.find("$HOME/AfterNeg").expect("after neg");
     assert!(neg_pos < after_pos);
+
+    // Invalid restic escapes and control characters must stay in Expert Rules untouched.
+    let invalid_lines =
+        "/tmp/foo\\\n/tmp/trailing\\ \n/tmp/foo\\/bar\n/tmp/bad\rpath\n/tmp/bad\0path";
+    let invalid_plan = plan_exclude_folder_import(&[], invalid_lines, Some(&home));
+    assert!(invalid_plan.importable.is_empty());
+    assert_eq!(
+        invalid_plan
+            .kept
+            .iter()
+            .map(|k| (k.line_number, k.reason))
+            .collect::<Vec<_>>(),
+        vec![
+            (1, ImportSkipReason::InvalidSyntax),
+            (2, ImportSkipReason::InvalidSyntax),
+            (3, ImportSkipReason::InvalidSyntax),
+            (4, ImportSkipReason::InvalidSyntax),
+            (5, ImportSkipReason::InvalidSyntax),
+        ]
+    );
+    let (inv_folders, inv_lines) =
+        apply_exclude_folder_import(&[], invalid_lines, &[1, 2, 3, 4, 5], Some(&home));
+    assert!(inv_folders.is_empty());
+    assert_eq!(inv_lines, invalid_lines);
+
+    // When `home_dir` is `None`, `$HOME/...` must not probe `$PWD/$HOME/...`.
+    let no_home_plan = plan_exclude_folder_import(&[], "$HOME/Downloads", None);
+    assert_eq!(no_home_plan.importable.len(), 1);
+    assert!(!no_home_plan.importable[0].exists_on_disk);
 }

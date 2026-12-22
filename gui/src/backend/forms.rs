@@ -348,28 +348,37 @@ impl qobject::KesticApp {
     }
 
     pub(super) fn apply_exclude_folder_import(
-        &self,
+        self: Pin<&mut Self>,
         folders_json: &QString,
         lines_text: &QString,
         selected_lines_json: &QString,
-    ) -> QString {
+    ) -> i32 {
         let folders: Vec<String> = parsed(folders_json).unwrap_or_default();
+        let lines = lines_text.to_string();
         let selected: Vec<usize> = parsed(selected_lines_json).unwrap_or_default();
-        let home = current_home_dir();
-        let (new_folders, new_lines_text) = kestic_core::excludes::apply_exclude_folder_import(
-            &folders,
-            &lines_text.to_string(),
-            &selected,
-            home.as_deref(),
-        );
-        #[derive(serde::Serialize)]
-        struct ImportAppliedDto {
-            folders: Vec<String>,
-            lines_text: String,
-        }
-        to_qml(&ImportAppliedDto {
-            folders: new_folders,
-            lines_text: new_lines_text,
+        self.run_background_answer(super::Lane::Alone, move || {
+            let home = current_home_dir();
+            let (new_folders, new_lines_text) = kestic_core::excludes::apply_exclude_folder_import(
+                &folders,
+                &lines,
+                &selected,
+                home.as_deref(),
+            );
+            #[derive(serde::Serialize)]
+            struct ImportAppliedDto {
+                folders: Vec<String>,
+                lines_text: String,
+            }
+            (
+                true,
+                json_or(
+                    &ImportAppliedDto {
+                        folders: new_folders,
+                        lines_text: new_lines_text,
+                    },
+                    "{}",
+                ),
+            )
         })
     }
 

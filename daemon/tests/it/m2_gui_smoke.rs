@@ -607,20 +607,33 @@ fn issue_550_excludes_import_folders_gui_smoke() {
         ..AppConfig::default()
     };
     save_config(&iso.config_path(), &cfg).expect("save import fixture");
+    let config_before = fs::read_to_string(iso.config_path()).expect("read initial config.toml");
 
     for (layout, lang, shot) in [
         (
             "wide",
             "en",
-            "target/smoke-artifacts/m2-exclude-import-wide-en.png",
+            Some("target/smoke-artifacts/m2-exclude-import-wide-en.png"),
         ),
         (
             "narrow",
             "de",
-            "target/smoke-artifacts/m2-exclude-import-narrow-de.png",
+            Some("target/smoke-artifacts/m2-exclude-import-narrow-de.png"),
         ),
+        ("wide", "de", None),
+        ("narrow", "en", None),
     ] {
         let _daemon = fx.daemon(lang);
-        fx.ctx().run("m2-exclude-import", layout, lang, shot, &[]);
+        if let Some(path) = shot {
+            fx.ctx().run("m2-exclude-import", layout, lang, path, &[]);
+        } else {
+            fx.ctx()
+                .run_ephemeral("m2-exclude-import", layout, lang, &[]);
+        }
+        let config_after = fs::read_to_string(iso.config_path()).expect("read config.toml after");
+        assert_eq!(
+            config_after, config_before,
+            "AC-M8-550-3(b): config.toml must remain unchanged until [Save] ({layout}/{lang})"
+        );
     }
 }

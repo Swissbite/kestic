@@ -22,6 +22,11 @@ EditorPage {
     property var folders: []
     property string autoExcludeFolder: ""
     property string excludesText: ""
+    onExcludesTextChanged: {
+        if (excludesTextArea && excludesTextArea.text !== excludesText) {
+            excludesTextArea.text = excludesText;
+        }
+    }
     property bool excludeCaches: false
     property bool excludeTrash: false
     property bool oneFileSystem: false
@@ -287,7 +292,7 @@ EditorPage {
 
     unsavedObjectName: "unsavedExcludesDialog"
     unsavedSubtitle: i18n("You have unsaved changes to exclude rules.")
-    extraDialogs: [enableExpertModeDialog, excludeFolderPickerDialog]
+    extraDialogs: [enableExpertModeDialog, excludeFolderPickerDialog, importExcludeFoldersDialog]
 
     onUnsavedSaveRequested: {
         page.saveForGuard(function(ok) {

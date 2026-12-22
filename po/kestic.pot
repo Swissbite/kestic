@@ -1332,6 +1332,10 @@ msgid "Import Folders from Expert Rules"
 msgstr ""
 
 #: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid "Invalid pattern"
+msgstr ""
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
 msgid "No folder paths can be imported from Expert Rules."
 msgstr ""
 

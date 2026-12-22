@@ -102,6 +102,7 @@ Kirigami.Dialog {
         if (reason === "parent_traversal") return i18n("Contains ‘..’");
         if (reason === "unsupported_var") return i18n("Uses variable or ‘~’");
         if (reason === "not_a_directory") return i18n("Regular file");
+        if (reason === "invalid_syntax") return i18n("Invalid pattern");
         return "";
     }
 
@@ -121,6 +122,19 @@ Kirigami.Dialog {
             dialog.keptItems = kept;
             dialog.selectedLines = sel;
             dialog.recountSelected();
+        }
+    }
+
+    DaemonAnswer {
+        id: applyAnswer
+        backend: dialog.appBackend
+        onAnswered: function(ok, result) {
+            dialog.loading = false;
+            var res = ok ? dialog.rootWindow.parseJsonOr(result, null) : null;
+            if (res && Array.isArray(res.folders)) {
+                dialog.importApplied(res.folders, res.lines_text || "");
+            }
+            dialog.close();
         }
     }
 
@@ -144,18 +158,12 @@ Kirigami.Dialog {
                 ? i18np("Import %1 Folder", "Import %1 Folders", dialog.selectedCount)
                 : i18n("Import")
             onTriggered: {
-                var res = dialog.rootWindow.parseJsonOr(
-                    dialog.appBackend.applyExcludeFolderImport(
-                        JSON.stringify(dialog.sourceFolders),
-                        dialog.sourceLinesText,
-                        JSON.stringify(dialog.selectedLineNumbers())
-                    ),
-                    null
-                );
-                if (res && Array.isArray(res.folders)) {
-                    dialog.importApplied(res.folders, res.lines_text || "");
-                }
-                dialog.close();
+                dialog.loading = true;
+                applyAnswer.track(dialog.appBackend.applyExcludeFolderImport(
+                    JSON.stringify(dialog.sourceFolders),
+                    dialog.sourceLinesText,
+                    JSON.stringify(dialog.selectedLineNumbers())
+                ));
             }
         }
     ]
@@ -221,6 +229,7 @@ Kirigami.Dialog {
                     model: dialog.importableItems
 
                     delegate: RowLayout {
+                        id: folderRow
                         required property int index
                         required property var modelData
                         Layout.fillWidth: true
@@ -228,10 +237,15 @@ Kirigami.Dialog {
                         spacing: Kirigami.Units.smallSpacing
 
                         Controls.CheckBox {
-                            objectName: "importFolderCheck_" + index
+                            objectName: "importFolderCheck_" + folderRow.index
                             checked: dialog.selectedLines[modelData.line_number] === true
                             Accessible.name: i18n("Import %1", modelData.normalized_path)
-                            onToggled: dialog.toggleLine(modelData.line_number, checked)
+                            onToggled: {
+                                dialog.toggleLine(modelData.line_number, checked);
+                                checked = Qt.binding(function() {
+                                    return dialog.selectedLines[modelData.line_number] === true;
+                                });
+                            }
                         }
 
                         ColumnLayout {
@@ -250,6 +264,7 @@ Kirigami.Dialog {
                             }
 
                             Controls.Label {
+                                objectName: "importFolderNote_" + folderRow.index
                                 visible: dialog.folderNoteText(modelData) !== ""
                                 text: dialog.folderNoteText(modelData)
                                 textFormat: Text.PlainText

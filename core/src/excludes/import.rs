@@ -28,6 +28,8 @@ pub enum ImportSkipReason {
     UnsupportedVar,
     /// Path exists on disk as a regular file (or non-directory).
     NotADirectory,
+    /// Invalid pattern syntax (e.g. trailing `\`, `\/`, or control characters).
+    InvalidSyntax,
 }
 
 /// An Expert Rules line that can be imported into `ExcludeRules::folders`.
@@ -66,27 +68,33 @@ pub struct ExcludeFolderImportPlan {
 }
 
 /// Unescapes backslash-escaped literal characters (`\\`, `\*`, `\?`, `\[`, `\]`, `\!`, `\#`).
-fn unescape_exclude_path(raw: &str) -> String {
+/// Returns `None` for invalid restic exclude syntax (trailing `\`, `\/`, or trailing `\ `).
+fn unescape_exclude_path(raw: &str) -> Option<String> {
+    if raw.ends_with(r"\ ") {
+        return None;
+    }
     let mut out = String::with_capacity(raw.len());
     let mut chars = raw.chars().peekable();
     while let Some(c) = chars.next() {
         if c == '\\' {
-            if let Some(next) = chars.next() {
-                out.push(next);
-            } else {
-                out.push('\\');
+            match chars.next() {
+                Some('/') | None => return None,
+                Some(next) => out.push(next),
             }
         } else {
             out.push(c);
         }
     }
-    out
+    Some(out)
 }
 
 fn classify_import_candidate(
     trimmed: &str,
     seen_negation: bool,
 ) -> Result<String, ImportSkipReason> {
+    if trimmed.contains(['\0', '\r']) {
+        return Err(ImportSkipReason::InvalidSyntax);
+    }
     match classify_exclude_line(trimmed) {
         ExcludeLineKind::BlankOrComment => Err(ImportSkipReason::RelativePath),
         ExcludeLineKind::Negated(_) => Err(ImportSkipReason::Negation),
@@ -107,7 +115,9 @@ fn classify_import_candidate(
             if after_prefix.contains('$') {
                 return Err(ImportSkipReason::UnsupportedVar);
             }
-            let unescaped = unescape_exclude_path(&raw);
+            let Some(unescaped) = unescape_exclude_path(&raw) else {
+                return Err(ImportSkipReason::InvalidSyntax);
+            };
             if unescaped.split('/').any(|c| c == "..") {
                 return Err(ImportSkipReason::ParentTraversal);
             }
@@ -138,7 +148,7 @@ pub fn has_importable_exclude_folders(lines_text: &str) -> bool {
     for raw_line in lines_text.lines() {
         let trimmed = raw_line.trim();
         match classify_exclude_line(trimmed) {
-            ExcludeLineKind::BlankOrComment => continue,
+            ExcludeLineKind::BlankOrComment => {}
             ExcludeLineKind::Negated(_) => seen_negation = true,
             _ => {
                 if classify_import_candidate(trimmed, seen_negation).is_ok() {
@@ -193,19 +203,24 @@ pub fn plan_exclude_folder_import(
                     });
                     continue;
                 }
-                let expanded = expand_folder_rule_path(&norm, home_dir);
-                let exists_on_disk = match std::fs::metadata(&expanded) {
-                    Ok(meta) if !meta.is_dir() => {
-                        plan.kept.push(KeptExpertRule {
-                            line_number,
-                            raw_line: trimmed.to_string(),
-                            reason: ImportSkipReason::NotADirectory,
-                        });
-                        continue;
-                    }
-                    Ok(_) => true,
-                    Err(_) => false,
-                };
+                let exists_on_disk =
+                    if home_dir.is_none() && (norm == "$HOME" || norm.starts_with("$HOME/")) {
+                        false
+                    } else {
+                        let expanded = expand_folder_rule_path(&norm, home_dir);
+                        match std::fs::metadata(&expanded) {
+                            Ok(meta) if !meta.is_dir() => {
+                                plan.kept.push(KeptExpertRule {
+                                    line_number,
+                                    raw_line: trimmed.to_string(),
+                                    reason: ImportSkipReason::NotADirectory,
+                                });
+                                continue;
+                            }
+                            Ok(_) => true,
+                            Err(_) => false,
+                        }
+                    };
                 let already_in_folders = is_already_in_folders(&norm, existing_folders, home_dir);
                 plan.importable.push(ImportableExcludeFolder {
                     line_number,

@@ -1229,6 +1229,23 @@ void scene_exclude_picker(const Scene& s) {
     smoke_finish("M2", warnings.get(), window, QString());
 }
 
+// Recursively searches the QQuickItem visual tree (including Overlay/ScrollView/Repeater).
+QQuickItem* find_visual_child(QQuickItem* root, const QString& object_name) {
+    if (!root) {
+        return nullptr;
+    }
+    if (root->objectName() == object_name) {
+        return root;
+    }
+    const QList<QQuickItem*> children = root->childItems();
+    for (QQuickItem* child : children) {
+        if (QQuickItem* found = find_visual_child(child, object_name)) {
+            return found;
+        }
+    }
+    return nullptr;
+}
+
 // m2-exclude-import (AC-M8-550-3)
 void scene_exclude_import(const Scene& s) {
     QQuickWindow* window = s.window;
@@ -1273,12 +1290,35 @@ void scene_exclude_import(const Scene& s) {
         QStringLiteral("AC-M8-550-3(a): expected 3 importable and 3 kept items, got %1 and %2")
             .arg(importable.size()).arg(kept.size()));
 
+    settle_for_layout(window);
+    // Verify rendered notices ("Not found on disk", "Already in Excluded Folders") and kept section.
+    QQuickItem* note0 = find_visual_child(window->contentItem(), QStringLiteral("importFolderNote_0"));
+    QQuickItem* note2 = find_visual_child(window->contentItem(), QStringLiteral("importFolderNote_2"));
+    QQuickItem* kept_scroll = child_item(window, "importExcludeFoldersKeptScrollView");
+    const QString expected_already = s.lang == QLatin1String("de")
+        ? QStringLiteral("Bereits in")
+        : QStringLiteral("Already in Excluded Folders");
+    const QString expected_missing = s.lang == QLatin1String("de")
+        ? QStringLiteral("Nicht auf dem Datenträger gefunden")
+        : QStringLiteral("Not found on disk");
+    SMOKE_CHECK3("M2", 55015,
+        note0 && note0->isVisible() && note0->property("text").toString().contains(expected_already),
+        note2 && note2->isVisible() && note2->property("text").toString().contains(expected_missing),
+        kept_scroll && kept_scroll->isVisible(),
+        QStringLiteral("AC-M8-550-3(a): note0=%1(vis=%2,txt='%3') note2=%4(vis=%5,txt='%6') kept=%7")
+            .arg(note0 != nullptr)
+            .arg(note0 ? note0->isVisible() : false)
+            .arg(note0 ? note0->property("text").toString() : QString())
+            .arg(note2 != nullptr)
+            .arg(note2 ? note2->isVisible() : false)
+            .arg(note2 ? note2->property("text").toString() : QString())
+            .arg(kept_scroll && kept_scroll->isVisible()));
+
     // Check layout invariants on the open dialog in both wide and narrow, EN and DE.
     LayoutInvariantOptions opts;
     opts.screen_name = QStringLiteral("import-exclude-folders");
     opts.layout_mode = window->width() < 600 ? QStringLiteral("narrow") : QStringLiteral("wide");
     opts.lang = s.lang;
-    settle_for_layout(window);
     SMOKE_CHECK("M2", 55008, assert_window_layout_invariants(window, opts, 55009) == 0,
         "AC-M8-550-3(c): layout invariants failed on importExcludeFoldersDialog");
 
@@ -1292,13 +1332,38 @@ void scene_exclude_import(const Scene& s) {
     SMOKE_CHECK("M2", 55010, window->activeFocusItem() == import_btn,
         "AC-M8-550-3(c): Esc must return focus to importExcludeFoldersButton");
 
-    // Reopen via Space, confirm import, verify draft-only update and fallback focus.
+    // Reopen via Space, test keyboard Tab/Space toggle + Accessible.name, and confirm via Return.
     send_key(window, Qt::Key_Space);
     wait_until([&] { return is_open(dlg) && !dlg->property("loading").toBool(); }, 3000);
+    settle_for_layout(window);
+    QQuickItem* chk0 = find_visual_child(window->contentItem(), QStringLiteral("importFolderCheck_0"));
+    if (!QAccessible::isActive()) {
+        QAccessible::setActive(true);
+    }
+    auto* chk0_acc = chk0 ? QAccessible::queryAccessibleInterface(chk0) : nullptr;
+    SMOKE_CHECK("M2", 55017, chk0 && chk0_acc && !chk0_acc->text(QAccessible::Name).isEmpty(),
+        "AC-M8-550-3(c): QAccessible name missing on importFolderCheck_0");
+    tab_to(window, [&] { return window->activeFocusItem() == chk0; });
+    SMOKE_CHECK("M2", 55018, window->activeFocusItem() == chk0,
+        "AC-M8-550-3(c): Tab must reach importFolderCheck_0");
+    send_key(window, Qt::Key_Space);
+    wait_until([&] { return dlg->property("selectedCount").toInt() == 2; }, 1000);
+    SMOKE_CHECK("M2", 55019, dlg->property("selectedCount").toInt() == 2,
+        "AC-M8-550-3(c): Space on importFolderCheck_0 must toggle selectedCount to 2");
+    send_key(window, Qt::Key_Space);
+    wait_until([&] { return dlg->property("selectedCount").toInt() == 3; }, 1000);
+    SMOKE_CHECK("M2", 55020, dlg->property("selectedCount").toInt() == 3,
+        "AC-M8-550-3(c): Space again must restore selectedCount to 3");
+
     QObject* confirm_act = child_object(window, "importExcludeFoldersConfirmAction");
     SMOKE_CHECK("M2", 55011, confirm_act && confirm_act->property("enabled").toBool(),
         "AC-M8-550-3(b): importExcludeFoldersConfirmAction must be enabled");
-    QMetaObject::invokeMethod(confirm_act, "trigger");
+    tab_to(window, [&] {
+        QQuickItem* fi = window->activeFocusItem();
+        return fi && fi->property("text").toString().contains(
+            s.lang == QLatin1String("de") ? QStringLiteral("Ordner übernehmen") : QStringLiteral("Folders"));
+    });
+    send_key(window, Qt::Key_Return);
     wait_until([&] { return is_closed(dlg); }, 1500);
 
     wait_until([&] { return excl_page->property("dirty").toBool(); }, 1000);
@@ -1312,6 +1377,54 @@ void scene_exclude_import(const Scene& s) {
     wait_until([&] { return window->activeFocusItem() == import_btn; }, 1000);
     SMOKE_CHECK("M2", 55014, window->activeFocusItem() == import_btn,
         QStringLiteral("AC-M8-550-3(c): confirming import must restore focus to importExcludeFoldersButton (focus=%1)")
+            .arg(describe_focus_item(window->activeFocusItem())));
+
+    // Expert Mode ON: typing into excludesTextArea breaks its declarative binding; importing
+    // must update excludesTextArea.text and must not resurrect removed paths on the next keystroke,
+    // and when no importable paths remain, focus falls back to addExcludeFolderButton.
+    backend->setProperty("expert_mode", true);
+    QQuickItem* text_area = child_item(window, "excludesTextArea");
+    wait_until([&] { return text_area && text_area->isVisible(); }, 1000);
+    SMOKE_CHECK("M2", 55021, text_area && text_area->isVisible(),
+        "AC-M8-550-3: excludesTextArea must be visible when Expert Mode is enabled");
+    text_area->forceActiveFocus(Qt::TabFocusReason);
+    text_area->setProperty("text", QStringLiteral("/tmp/expert_added_dir\n*.log"));
+    wait_until([&] { return import_btn->isVisible(); }, 1000);
+    import_btn->forceActiveFocus(Qt::TabFocusReason);
+    send_key(window, Qt::Key_Space);
+    wait_until([&] { return is_open(dlg) && !dlg->property("loading").toBool(); }, 3000);
+    QMetaObject::invokeMethod(confirm_act, "trigger");
+    wait_until([&] { return is_closed(dlg); }, 1500);
+    wait_until([&] {
+        return text_area->property("text").toString() == QLatin1String("*.log");
+    }, 1000);
+    SMOKE_CHECK("M2", 55023,
+        text_area->property("text").toString() == QLatin1String("*.log"),
+        "AC-M8-550-3(b): importing in Expert Mode must update excludesTextArea.text");
+    text_area->forceActiveFocus(Qt::TabFocusReason);
+    send_key(window, Qt::Key_Return);
+    send_key(window, Qt::Key_NumberSign);
+    wait_until([&] {
+        return excl_page->property("excludesText").toString().contains(QLatin1Char('#'));
+    }, 1000);
+    SMOKE_CHECK("M2", 55024,
+        !excl_page->property("excludesText").toString().contains(QLatin1String("/tmp/expert_added_dir")),
+        "AC-M8-550-3(b): typing after import must not resurrect imported paths");
+    SMOKE_CHECK("M2", 55025, !import_btn->isVisible(),
+        "AC-M8-550-3(a): importExcludeFoldersButton must hide when no importable paths remain");
+
+    // Re-trigger one more import and verify fallback focus to addExcludeFolderButton when button hides.
+    text_area->setProperty("text", QStringLiteral("/tmp/expert_fallback_dir"));
+    wait_until([&] { return import_btn->isVisible(); }, 1000);
+    import_btn->forceActiveFocus(Qt::TabFocusReason);
+    send_key(window, Qt::Key_Space);
+    wait_until([&] { return is_open(dlg) && !dlg->property("loading").toBool(); }, 3000);
+    QMetaObject::invokeMethod(confirm_act, "trigger");
+    wait_until([&] { return is_closed(dlg); }, 1500);
+    wait_until([&] { return !import_btn->isVisible() && window->activeFocusItem() == add_btn; }, 1000);
+    SMOKE_CHECK("M2", 55027,
+        !import_btn->isVisible() && window->activeFocusItem() == add_btn,
+        QStringLiteral("AC-M8-550-3(c): when import button hides, focus must fall back to addExcludeFolderButton (focus=%1)")
             .arg(describe_focus_item(window->activeFocusItem())));
 
     smoke_finish("M2", warnings.get(), window, QString());

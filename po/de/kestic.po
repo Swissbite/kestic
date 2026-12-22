@@ -1391,6 +1391,10 @@ msgid "Import Folders from Expert Rules"
 msgstr "Ordner aus Expertenregeln übernehmen"
 
 #: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid "Invalid pattern"
+msgstr "Ungültiges Muster"
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
 msgid "No folder paths can be imported from Expert Rules."
 msgstr "Aus den Expertenregeln können keine Ordnerpfade übernommen werden."
 
@@ -1400,7 +1404,8 @@ msgstr "Nicht auf dem Datenträger gefunden"
 
 #: gui/src/backup/ImportExcludeFoldersDialog.qml
 msgid "Not found on disk · Already in Excluded Folders"
-msgstr "Nicht auf dem Datenträger gefunden · Bereits in „Ausgeschlossene Ordner“"
+msgstr ""
+"Nicht auf dem Datenträger gefunden · Bereits in „Ausgeschlossene Ordner“"
 
 #: gui/src/backup/ImportExcludeFoldersDialog.qml
 msgid "Regular file"

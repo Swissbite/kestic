@@ -1307,11 +1307,11 @@ pub(crate) mod qobject {
         #[qinvokable]
         #[cxx_name = "applyExcludeFolderImport"]
         fn apply_exclude_folder_import(
-            self: &KesticApp,
+            self: Pin<&mut KesticApp>,
             folders_json: &QString,
             lines_text: &QString,
             selected_lines_json: &QString,
-        ) -> QString;
+        ) -> i32;
 
         #[qinvokable]
         #[cxx_name = "excludeUncheckedOptionsText"]
