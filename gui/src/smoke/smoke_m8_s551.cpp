@@ -74,7 +74,8 @@ void run_m8_s551_smoke_scenario(
     page_opts.screen_name = QStringLiteral("backup-excludes-missing-notices");
     page_opts.layout_mode = window->width() < 600 ? QStringLiteral("narrow") : QStringLiteral("wide");
     page_opts.lang = lang;
-    SMOKE_CHECK("M2", 55119, assert_window_layout_invariants(window, page_opts, 55120) == 0,
+    SMOKE_CHECK("M2", 55119,
+        assert_page_layout_invariants(window, excl_page, active_page_viewport(excl_page), page_opts, 55120) == 0,
         "AC-M8-551-3(d): layout invariants failed on backupExcludesEditPage with missing notices");
 
     // Open dialog, verify items, layout invariants, and Esc focus return.
