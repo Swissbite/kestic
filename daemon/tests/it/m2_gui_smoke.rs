@@ -637,3 +637,83 @@ fn issue_550_excludes_import_folders_gui_smoke() {
         );
     }
 }
+
+/// AC-M8-551-3: Detecting and cleaning up non-existent excluded folders and literal expert rules,
+/// with unmounted-source guardrail, draft-only update, focus return, and DE/EN wide/narrow layout invariants.
+#[test]
+fn issue_551_excludes_cleanup_missing_folders_gui_smoke() {
+    let fx = SmokeFixture::new("m2-exclude-cleanup", common::latest_restic());
+    let iso = &fx.iso;
+    let restic = &fx.restic;
+
+    let src_dir = iso.root.join("src_cleanup");
+    let unmounted_dir = iso.root.join("unmounted_cleanup_src");
+    let repo_dir = iso.root.join("repo_cleanup");
+    fs::create_dir_all(src_dir.join("alpha")).expect("create alpha");
+
+    let (dest, _pw) = local_destination(&fx, "Vault", &repo_dir);
+
+    let mut backup_reachable =
+        Backup::new("Cleanup Test", Source::folder(&src_dir), dest.id.clone()).expect("backup0");
+    backup_reachable
+        .excludes
+        .folders
+        .push(src_dir.join("alpha").to_string_lossy().into_owned());
+    backup_reachable
+        .excludes
+        .folders
+        .push(src_dir.join("missing_folder").to_string_lossy().into_owned());
+    backup_reachable.excludes.lines = vec![
+        "sub/missing_expert".to_string(),
+        "*.tmp".to_string(),
+        "node_modules".to_string(),
+    ];
+
+    let mut backup_unmounted =
+        Backup::new("Unmounted Test", Source::folder(&unmounted_dir), dest.id.clone())
+            .expect("backup1");
+    backup_unmounted
+        .excludes
+        .folders
+        .push(unmounted_dir.join("missing_folder").to_string_lossy().into_owned());
+    backup_unmounted.excludes.lines = vec!["sub/missing_expert".to_string()];
+
+    let cfg = AppConfig {
+        restic_provider: ResticProvider::Custom {
+            path: restic.clone(),
+        },
+        destinations: vec![dest],
+        backups: vec![backup_reachable, backup_unmounted],
+        ..AppConfig::default()
+    };
+    save_config(&iso.config_path(), &cfg).expect("save cleanup fixture");
+    let config_before = fs::read_to_string(iso.config_path()).expect("read initial config.toml");
+
+    for (layout, lang, shot) in [
+        (
+            "wide",
+            "en",
+            Some("target/smoke-artifacts/m2-exclude-cleanup-wide-en.png"),
+        ),
+        (
+            "narrow",
+            "de",
+            Some("target/smoke-artifacts/m2-exclude-cleanup-narrow-de.png"),
+        ),
+        ("wide", "de", None),
+        ("narrow", "en", None),
+    ] {
+        let _daemon = fx.daemon(lang);
+        if let Some(path) = shot {
+            fx.ctx().run("m2-exclude-cleanup", layout, lang, path, &[]);
+        } else {
+            fx.ctx()
+                .run_ephemeral("m2-exclude-cleanup", layout, lang, &[]);
+        }
+        let config_after = fs::read_to_string(iso.config_path()).expect("read config.toml after");
+        assert_eq!(
+            config_after, config_before,
+            "AC-M8-551-3(b): config.toml must remain unchanged until [Save] ({layout}/{lang})"
+        );
+    }
+}

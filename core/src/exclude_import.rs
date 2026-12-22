@@ -69,7 +69,7 @@ pub struct ExcludeFolderImportPlan {
 
 /// Unescapes backslash-escaped literal characters (`\\`, `\*`, `\?`, `\[`, `\]`, `\!`, `\#`).
 /// Returns `None` for invalid restic exclude syntax (trailing `\`, `\/`, or trailing `\ `).
-fn unescape_exclude_path(raw: &str) -> Option<String> {
+pub(crate) fn unescape_exclude_path(raw: &str) -> Option<String> {
     if raw.ends_with(r"\ ") {
         return None;
     }

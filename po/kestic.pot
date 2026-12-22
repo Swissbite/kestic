@@ -568,6 +568,12 @@ msgid "View last run"
 msgstr ""
 
 #: gui/src/backup/BackupExcludesEditPage.qml
+msgid "%1 folder path in Expert Rules no longer exists."
+msgid_plural "%1 folder paths in Expert Rules no longer exist."
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/BackupExcludesEditPage.qml
 msgid "%1 more rule in restic syntax. Enable Expert Mode to edit it."
 msgid_plural "%1 more rules in restic syntax. Enable Expert Mode to edit them."
 msgstr[0] ""
@@ -584,6 +590,10 @@ msgstr ""
 
 #: gui/src/backup/BackupExcludesEditPage.qml
 msgid "Changes apply to future backups only. Existing snapshots do not change."
+msgstr ""
+
+#: gui/src/backup/BackupExcludesEditPage.qml
+msgid "Clean Up Missing Folders…"
 msgstr ""
 
 #: gui/src/backup/BackupExcludesEditPage.qml
@@ -632,6 +642,10 @@ msgstr ""
 
 #: gui/src/backup/BackupExcludesEditPage.qml
 msgid "File size limit value"
+msgstr ""
+
+#: gui/src/backup/BackupExcludesEditPage.qml
+msgid "Folder no longer exists"
 msgstr ""
 
 #: gui/src/backup/BackupExcludesEditPage.qml
@@ -1292,6 +1306,41 @@ msgstr ""
 
 #: gui/src/backup/BackupsPage.qml
 msgid "New Backup…"
+msgstr ""
+
+#: gui/src/backup/CleanupMissingExcludesDialog.qml
+msgid "Checking excluded folders…"
+msgstr ""
+
+#: gui/src/backup/CleanupMissingExcludesDialog.qml
+msgid "Clean Up Missing Folders"
+msgstr ""
+
+#: gui/src/backup/CleanupMissingExcludesDialog.qml
+msgid "Excluded Folders"
+msgstr ""
+
+#: gui/src/backup/CleanupMissingExcludesDialog.qml
+msgid "Expert Rules · Line %1"
+msgstr ""
+
+#: gui/src/backup/CleanupMissingExcludesDialog.qml
+msgid "No missing folders found."
+msgstr ""
+
+#: gui/src/backup/CleanupMissingExcludesDialog.qml
+msgid "Remove %1"
+msgstr ""
+
+#: gui/src/backup/CleanupMissingExcludesDialog.qml
+msgid "Remove %1 Entry"
+msgid_plural "Remove %1 Entries"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/backup/CleanupMissingExcludesDialog.qml
+msgid ""
+"These excluded folders no longer exist on disk. Select the entries to remove:"
 msgstr ""
 
 #: gui/src/backup/ConditionOverrideDialog.qml

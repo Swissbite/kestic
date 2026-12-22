@@ -1754,3 +1754,141 @@ fn ac_m8_550_2_apply_exclude_folder_import_unescapes_and_preserves_semantics() {
     assert_eq!(no_home_plan.importable.len(), 1);
     assert!(!no_home_plan.importable[0].exists_on_disk);
 }
+
+/// AC-M8-551-1: `scan_missing_exclude_folders` detects non-existent `folders` and unambiguous
+/// literal `lines` (anchored or relative with `/`), while respecting the unmounted-source
+/// guardrail and leaving globs, negations, comments, `$VAR`, `..`, and single-segment relative
+/// sub-patterns untouched.
+#[test]
+fn ac_m8_551_1_scan_missing_exclude_folders_and_guardrails() {
+    use kestic_core::excludes::scan_missing_exclude_folders;
+
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let home = tmp.path().join("home");
+    let source = home.join("Documents");
+    let existing_folder = home.join("Existing");
+    let existing_rel = source.join("sub/existing_rel");
+    std::fs::create_dir_all(&existing_folder).expect("create existing");
+    std::fs::create_dir_all(&existing_rel).expect("create existing_rel");
+
+    let missing_home = home.join("DeletedFolder");
+    let missing_abs = tmp.path().join("deleted_abs");
+
+    let folders = vec![
+        "$HOME/Existing".to_string(),
+        "$HOME/DeletedFolder".to_string(),
+        missing_abs.to_string_lossy().into_owned(),
+    ];
+    let lines_text = [
+        "# comment",
+        "",
+        "$HOME/Existing",
+        "$HOME/DeletedFolder",
+        &format!("{}\\*star", tmp.path().join("escaped").display()),
+        "sub/existing_rel",
+        "sub/missing_rel",
+        "*.tmp",
+        "node_modules",
+        "old_basename/",
+        "!$HOME/DeletedFolder/keep",
+        "$XDG_CACHE_HOME/missing",
+        "$HOME/../outside",
+        "~/missing_tilde",
+    ]
+    .join("\n");
+
+    // (a) Unreachable/missing source_path -> source_reachable = false and no entries marked missing.
+    let unmounted_source = tmp.path().join("unmounted_drive");
+    let unmounted_plan =
+        scan_missing_exclude_folders(&unmounted_source, &folders, &lines_text, Some(&home));
+    assert!(!unmounted_plan.source_reachable);
+    assert!(unmounted_plan.missing_folders.is_empty());
+    assert!(unmounted_plan.missing_expert_lines.is_empty());
+
+    // (b) Reachable source_path -> detects missing folders and unambiguous literal expert lines.
+    let plan = scan_missing_exclude_folders(&source, &folders, &lines_text, Some(&home));
+    assert!(plan.source_reachable);
+    assert_eq!(plan.missing_folders.len(), 2);
+    assert_eq!(plan.missing_folders[0].index, 1);
+    assert_eq!(plan.missing_folders[0].rule, "$HOME/DeletedFolder");
+    assert_eq!(
+        plan.missing_folders[0].resolved_path,
+        missing_home.to_string_lossy()
+    );
+    assert_eq!(plan.missing_folders[1].index, 2);
+    assert_eq!(
+        plan.missing_folders[1].resolved_path,
+        missing_abs.to_string_lossy()
+    );
+
+    // (c) Complex patterns, negations, comments, $VAR, .., and single-segment sub-patterns untouched.
+    assert_eq!(
+        plan.missing_expert_lines
+            .iter()
+            .map(|m| (m.line_number, m.raw_line.as_str()))
+            .collect::<Vec<_>>(),
+        vec![
+            (4, "$HOME/DeletedFolder"),
+            (
+                5,
+                &format!("{}\\*star", tmp.path().join("escaped").display()) as &str
+            ),
+            (7, "sub/missing_rel"),
+        ]
+    );
+    assert_eq!(
+        plan.missing_expert_lines[1].resolved_path,
+        tmp.path().join("escaped*star").to_string_lossy()
+    );
+    assert_eq!(
+        plan.missing_expert_lines[2].resolved_path,
+        source.join("sub/missing_rel").to_string_lossy()
+    );
+}
+
+/// AC-M8-551-2: `apply_missing_exclude_cleanup` removes only selected `folders` indices and
+/// `lines` line numbers, preserving unselected entries, comments, blank lines, and rule order.
+#[test]
+fn ac_m8_551_2_apply_missing_exclude_cleanup_removes_only_selected() {
+    use kestic_core::excludes::apply_missing_exclude_cleanup;
+
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let home = tmp.path().join("home");
+    let source = home.join("Documents");
+    std::fs::create_dir_all(home.join("Existing")).expect("create existing");
+    std::fs::create_dir_all(&source).expect("create source");
+
+    let folders = vec![
+        "$HOME/Existing".to_string(),
+        "$HOME/MissingA".to_string(),
+        "$HOME/MissingB".to_string(),
+    ];
+    let lines_text = [
+        "# header",
+        "",
+        "$HOME/MissingLine1",
+        "*.tmp",
+        "sub/missing_line2",
+        "!$HOME/keep",
+    ]
+    .join("\n");
+
+    // (a) Remove only folder index 1 and line 3; keep folder 2 and line 5 (unselected).
+    let (new_folders, new_lines) = apply_missing_exclude_cleanup(
+        &source,
+        &folders,
+        &lines_text,
+        &[1],
+        &[3],
+        Some(&home),
+    );
+    assert_eq!(
+        new_folders,
+        vec!["$HOME/Existing".to_string(), "$HOME/MissingB".to_string()]
+    );
+    // (b) Comments, blank lines, complex rules, and unselected missing line remain in order.
+    assert_eq!(
+        new_lines,
+        "# header\n\n*.tmp\nsub/missing_line2\n!$HOME/keep"
+    );
+}

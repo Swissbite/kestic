@@ -382,6 +382,69 @@ impl qobject::KesticApp {
         })
     }
 
+    pub(super) fn scan_missing_exclude_folders(
+        self: Pin<&mut Self>,
+        source_path: &QString,
+        folders_json: &QString,
+        lines_text: &QString,
+    ) -> i32 {
+        let source = source_path.to_string();
+        let folders: Vec<String> = parsed(folders_json).unwrap_or_default();
+        let lines = lines_text.to_string();
+        self.run_background_answer(super::Lane::Alone, move || {
+            let home = current_home_dir();
+            let plan = kestic_core::excludes::scan_missing_exclude_folders(
+                std::path::Path::new(&source),
+                &folders,
+                &lines,
+                home.as_deref(),
+            );
+            (true, json_or(&plan, "{}"))
+        })
+    }
+
+    pub(super) fn apply_missing_exclude_cleanup(
+        self: Pin<&mut Self>,
+        source_path: &QString,
+        folders_json: &QString,
+        lines_text: &QString,
+        selected_folder_indices_json: &QString,
+        selected_lines_json: &QString,
+    ) -> i32 {
+        let source = source_path.to_string();
+        let folders: Vec<String> = parsed(folders_json).unwrap_or_default();
+        let lines = lines_text.to_string();
+        let selected_folders: Vec<usize> = parsed(selected_folder_indices_json).unwrap_or_default();
+        let selected_lines: Vec<usize> = parsed(selected_lines_json).unwrap_or_default();
+        self.run_background_answer(super::Lane::Alone, move || {
+            let home = current_home_dir();
+            let (new_folders, new_lines_text) =
+                kestic_core::excludes::apply_missing_exclude_cleanup(
+                    std::path::Path::new(&source),
+                    &folders,
+                    &lines,
+                    &selected_folders,
+                    &selected_lines,
+                    home.as_deref(),
+                );
+            #[derive(serde::Serialize)]
+            struct CleanupAppliedDto {
+                folders: Vec<String>,
+                lines_text: String,
+            }
+            (
+                true,
+                json_or(
+                    &CleanupAppliedDto {
+                        folders: new_folders,
+                        lines_text: new_lines_text,
+                    },
+                    "{}",
+                ),
+            )
+        })
+    }
+
     pub(super) fn exclude_unchecked_options_text(&self, keys_json: &QString) -> QString {
         let keys: Vec<String> = parsed(keys_json).unwrap_or_default();
         let names: Vec<String> = keys
