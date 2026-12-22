@@ -93,7 +93,15 @@ ActionScrollablePage {
     }
 
     // Opens the kit page of this destination; «Back» returns to the kit row.
-    function openRecoveryKit(autoOpenTest) {
+    function openRecoveryKit() {
+        openRecoveryKitPage(false);
+    }
+
+    function openRecoveryKitAndTest() {
+        openRecoveryKitPage(true);
+    }
+
+    function openRecoveryKitPage(autoOpenTest) {
         rootWindow.nextTriggerItem = recoveryKitRow;
         rootWindow.pushSubPageAtDepth(recoveryKitComponent.createObject(rootWindow.pageStack, {
             destinationId: page.destinationId,

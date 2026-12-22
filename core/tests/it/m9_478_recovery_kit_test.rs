@@ -3,18 +3,20 @@
 
 #![forbid(unsafe_code)]
 
-//! AC-M9-478-1: `core::keys::test_kit` unit and real-restic (0.18.0 + latest) integration tests.
+//! AC-M9-478-1 & AC-M9-478-4: recovery kit verification and reminder unit/restic integration tests.
 
 use crate::common::{self, ResticRig, VersionDependent};
 use kestic_core::destination::credentials::BackendCredentials;
 use kestic_core::keys::files::{KeyFilesError, KeyRuntimeDir};
 use kestic_core::keys::list::KeyList;
-use kestic_core::keys::recovery_kit::PasswordProblem;
-use kestic_core::keys::secret_text::SecretText;
-use kestic_core::keys::test_kit::{
-    TestKitInputError, TestKitOutcome, TestRecoveryKitDeps, run_test_recovery_kit,
-    validate_test_kit_passphrase,
+use kestic_core::keys::recovery_kit::{
+    KitTestReminderInput, KitTestReminderSnooze, KitTestReminderSnoozes, PasswordProblem,
+    TestKitInputError, TestKitOutcome, TestRecoveryKitDeps, is_kit_test_reminder_due,
+    kit_test_reminder_anchor_date, kit_test_reminder_snooze_path, kit_test_reminder_snoozed,
+    load_kit_test_reminder_snoozes, prune_kit_test_reminder_snoozes, run_test_recovery_kit,
+    save_kit_test_reminder_snoozes, validate_test_kit_passphrase,
 };
+use kestic_core::keys::secret_text::SecretText;
 use kestic_core::model::Destination;
 use kestic_core::provider::ResolvedRestic;
 use kestic_core::secrets::SecretStore;
@@ -501,4 +503,185 @@ fn assert_runtime_dir_fail_closed(dir: &Path, runtime: &Path) {
     let link = dir.join("link");
     symlink(runtime, &link).expect("symlink");
     assert!(KeyRuntimeDir::open(Some(link.as_os_str())).is_err());
+}
+
+/// AC-M9-478-4 (b), (d): reminder due calculation handles 0/6/12 intervals, month-end and
+/// leap-day clamping, clock rollback, missing/corrupt `created`, `read_only`, and missing kit.
+#[test]
+fn ac_m9_478_4_kit_test_reminder_due_calculation_and_edge_cases() {
+    use time::macros::datetime;
+
+    let base = KitTestReminderInput {
+        interval_months: 6,
+        has_active_kit: true,
+        read_only: false,
+        kit_created: Some("2026-01-15 10:00:00"),
+        last_tested_at: None,
+    };
+
+    for disabled in [0u32, 3, 24] {
+        let input = KitTestReminderInput {
+            interval_months: disabled,
+            ..base
+        };
+        assert!(!is_kit_test_reminder_due(
+            &input,
+            datetime!(2027-01-15 00:00 UTC)
+        ));
+    }
+    assert!(!is_kit_test_reminder_due(
+        &KitTestReminderInput {
+            has_active_kit: false,
+            ..base
+        },
+        datetime!(2027-01-15 00:00 UTC)
+    ));
+    assert!(!is_kit_test_reminder_due(
+        &KitTestReminderInput {
+            read_only: true,
+            ..base
+        },
+        datetime!(2027-01-15 00:00 UTC)
+    ));
+    assert!(!is_kit_test_reminder_due(
+        &base,
+        datetime!(2026-07-14 23:59 UTC)
+    ));
+    assert!(is_kit_test_reminder_due(
+        &base,
+        datetime!(2026-07-15 00:00 UTC)
+    ));
+
+    let tested = KitTestReminderInput {
+        last_tested_at: Some(datetime!(2026-06-20 12:00 UTC)),
+        ..base
+    };
+    assert!(!is_kit_test_reminder_due(
+        &tested,
+        datetime!(2026-12-19 23:59 UTC)
+    ));
+    assert!(is_kit_test_reminder_due(
+        &tested,
+        datetime!(2026-12-20 00:00 UTC)
+    ));
+    assert!(!is_kit_test_reminder_due(
+        &tested,
+        datetime!(2025-01-01 00:00 UTC)
+    ));
+
+    let aug31 = KitTestReminderInput {
+        interval_months: 6,
+        kit_created: Some("2026-08-31 09:00:00"),
+        ..base
+    };
+    assert!(!is_kit_test_reminder_due(
+        &aug31,
+        datetime!(2027-02-27 23:59 UTC)
+    ));
+    assert!(is_kit_test_reminder_due(
+        &aug31,
+        datetime!(2027-02-28 00:00 UTC)
+    ));
+
+    let leap = KitTestReminderInput {
+        interval_months: 12,
+        kit_created: Some("2024-02-29 09:00:00"),
+        ..base
+    };
+    assert!(!is_kit_test_reminder_due(
+        &leap,
+        datetime!(2025-02-27 23:59 UTC)
+    ));
+    assert!(is_kit_test_reminder_due(
+        &leap,
+        datetime!(2025-02-28 00:00 UTC)
+    ));
+
+    for bad in [None, Some(""), Some("2026-02-30 12:00:00"), Some("garbage")] {
+        let input = KitTestReminderInput {
+            kit_created: bad,
+            last_tested_at: None,
+            ..base
+        };
+        assert_eq!(kit_test_reminder_anchor_date(bad, None), None);
+        assert!(!is_kit_test_reminder_due(
+            &input,
+            datetime!(2030-01-01 00:00 UTC)
+        ));
+    }
+}
+
+/// AC-M9-478-4 (d): 30-day snooze persists `{ key_id, at }`, rejects snooze after key renewal,
+/// ignores clock rollback, prunes non-due entries, and fails calm on corrupt/oversized/symlinked files.
+#[test]
+fn ac_m9_478_4_kit_test_reminder_snooze_keyed_by_key_id_and_fail_calm() {
+    use time::macros::datetime;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let now = datetime!(2026-12-01 12:00 UTC);
+    let k1 = "1111111111111111111111111111111111111111111111111111111111111111";
+    let k2 = "2222222222222222222222222222222222222222222222222222222222222222";
+
+    let mut snoozes = KitTestReminderSnoozes::new();
+    snoozes.insert(
+        "destaaaa".to_string(),
+        KitTestReminderSnooze {
+            key_id: k1.to_string(),
+            at: now,
+        },
+    );
+    save_kit_test_reminder_snoozes(dir.path(), &snoozes).expect("save snoozes");
+
+    let loaded = load_kit_test_reminder_snoozes(dir.path());
+    assert!(kit_test_reminder_snoozed(
+        &loaded,
+        "destaaaa",
+        k1,
+        now + time::Duration::days(29)
+    ));
+    assert!(!kit_test_reminder_snoozed(
+        &loaded,
+        "destaaaa",
+        k1,
+        now + time::Duration::days(30)
+    ));
+    assert!(!kit_test_reminder_snoozed(
+        &loaded,
+        "destaaaa",
+        k2,
+        now + time::Duration::days(1)
+    ));
+    assert!(!kit_test_reminder_snoozed(
+        &loaded,
+        "destaaaa",
+        k1,
+        now - time::Duration::seconds(1)
+    ));
+
+    let mut to_prune = loaded;
+    assert!(prune_kit_test_reminder_snoozes(
+        &mut to_prune,
+        &[("destaaaa", k2)]
+    ));
+    assert!(to_prune.is_empty());
+
+    let path = kit_test_reminder_snooze_path(dir.path());
+    fs::write(&path, "{not-json").expect("write corrupt");
+    assert!(load_kit_test_reminder_snoozes(dir.path()).is_empty());
+
+    fs::write(&path, vec![b' '; 70 * 1024]).expect("write oversized");
+    assert!(load_kit_test_reminder_snoozes(dir.path()).is_empty());
+
+    let real = dir.path().join("real.json");
+    fs::write(
+        &real,
+        format!(r#"{{"destaaaa":{{"key_id":"{k1}","at":"2026-12-01T12:00:00Z"}}}}"#),
+    )
+    .expect("write real");
+    fs::remove_file(&path).expect("rm oversized");
+    symlink(&real, &path).expect("symlink");
+    assert!(
+        load_kit_test_reminder_snoozes(dir.path()).is_empty(),
+        "symlinked snooze file must fail calm"
+    );
 }

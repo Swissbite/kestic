@@ -12,7 +12,6 @@ pub mod list;
 pub mod password;
 pub mod recovery_kit;
 mod runner;
-pub mod test_kit;
 
 pub(crate) use runner::{
     CLEARED_PREFIX as KEY_CLEARED_PREFIX, CLEARED_VARIABLES as KEY_CLEARED_VARIABLES,

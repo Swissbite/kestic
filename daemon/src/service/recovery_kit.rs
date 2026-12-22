@@ -13,11 +13,11 @@ use super::state::{DaemonCore, ResticDeps};
 use kestic_core::keys::files::{FlowKind, FlowRecord, KeyRuntimeDir};
 use kestic_core::keys::flow::{ExpectedRole, KeyFlow, KeyFlowDeps, KeyFlowError, KeyFlowLimits};
 use kestic_core::keys::list::{KeyEntry, KeyList};
+use kestic_core::keys::recovery_kit::TestKitOutcome;
 use kestic_core::keys::recovery_kit::{
     KitReplaceError, OldKit, kit_still_applies, kit_to_replace, password_problem, refuse_unseen_kit,
 };
 use kestic_core::keys::secret_text::SecretText;
-use kestic_core::keys::test_kit::TestKitOutcome;
 use kestic_core::model::{ActiveRecoveryKit, Destination, DestinationId, PendingKeyRemoval};
 use kestic_core::provider::{ResolvedRestic, resolve_and_check_in};
 use kestic_core::restic::gate::{ReadLease, ResticBinaryGate};
@@ -749,7 +749,7 @@ pub(crate) fn test_recovery_kit_unlocked(
     KesticServiceErr,
 > {
     use kestic_core::destination::credentials::BackendCredentials;
-    use kestic_core::keys::test_kit::{
+    use kestic_core::keys::recovery_kit::{
         TestRecoveryKitDeps, run_test_recovery_kit, validate_test_kit_passphrase,
     };
     use kestic_core::secrets::SecretError;

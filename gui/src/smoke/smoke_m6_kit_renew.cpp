@@ -802,7 +802,7 @@ int run_m9_478_kit_reminder_inner(
         CHECK(29535, x_btn && click_ui_item(w, x_btn, "Close reminder"), "click reminder ×");
     } else {
         QQuickItem* later_btn = action_button(w, QStringLiteral("kitTestReminderLaterAction"));
-        CHECK(29535, later_btn && click_ui_item(w, later_btn, "Later"), "click reminder Later");
+        CHECK(29555, later_btn && click_ui_item(w, later_btn, "Later"), "click reminder Later");
     }
     CHECK(29536, wait_until([&] { return lookup(w, "kitTestReminder") == nullptr; }, 3000),
         "reminder hidden after snooze");

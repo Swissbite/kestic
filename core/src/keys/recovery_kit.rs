@@ -9,20 +9,29 @@
 //! the passphrase has 140 bits. The characters come only from the operating system's random
 //! generator (`getrandom`).
 
+use crate::destination::credentials::BackendCredentials;
+use crate::keys::files::{KeyFilesError, KeyRuntimeDir};
+use crate::keys::flow::key_list_args;
 use crate::keys::flow_types::{ExpectedRole, RemovalRefusal, recovery_key_removable};
 use crate::keys::list::{KeyId, KeyList, KeyOwner};
 use crate::keys::password::{
     MAX_PASSWORD_BYTES, PasswordProblem as EntryPasswordProblem, check_password,
 };
+use crate::keys::runner::{StepAccess, StepOutput, run_step};
 use crate::keys::secret_text::SecretText;
 use crate::model::{Destination, DestinationKind, PendingKeyRemoval, recorded_kit_key};
+use crate::provider::ResolvedRestic;
 use crate::restic::command_kinds::{redact_option_secrets, redact_url_passwords};
+use crate::restic::{ResticCommandSpec, Transport, classify_exit_for, redact_secrets};
+use crate::snapshot::ResticSnapshot;
+use kestic_i18n::codes::ErrorKind;
 use kestic_i18n::messages::{self, Message};
 use rustix::fs::{Mode, OFlags, open as rustix_open};
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
+use std::time::Duration;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use zeroize::Zeroizing;
@@ -878,6 +887,211 @@ pub fn kit_to_replace(
         owner: owner.clone(),
         created: created.to_owned(),
     }))
+}
+
+/// Why an entered recovery kit test passphrase was rejected before running restic.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum TestKitInputError {
+    #[error("the recovery kit passphrase cannot be used: {0:?}")]
+    InvalidPassphrase(PasswordProblem),
+    #[error("the destination has no active recovery kit")]
+    NoActiveKit,
+}
+
+/// Validates a passphrase entered for `TestRecoveryKit` using [`password_problem`].
+pub fn validate_test_kit_passphrase(passphrase: &SecretText) -> Result<(), TestKitInputError> {
+    if let Some(problem) = password_problem(passphrase) {
+        return Err(TestKitInputError::InvalidPassphrase(problem));
+    }
+    Ok(())
+}
+
+/// Dependencies for [`run_test_recovery_kit`].
+pub struct TestRecoveryKitDeps<'a> {
+    pub resolved: &'a ResolvedRestic,
+    pub kestic_binary: &'a Path,
+    pub runtime_dir: &'a KeyRuntimeDir,
+    pub ssh_config: Option<&'a Path>,
+    pub limit: Duration,
+    pub kill_grace: Duration,
+}
+
+/// Outcome of verifying a recovery kit passphrase against the repository.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TestKitOutcome {
+    /// The passphrase opened the exact recorded recovery key and `snapshots --latest 1` succeeded.
+    Matched { matched_key_id: KeyId },
+    /// The passphrase opened the repository using a different key (for example, the backup password).
+    OtherKey { matched_key_id: KeyId },
+    /// restic rejected the passphrase with exit code 12.
+    WrongPassword,
+    /// The verification could not complete (network/repo error, malformed JSON, timeout).
+    Error {
+        error_kind: ErrorKind,
+        detail: String,
+    },
+    /// The runtime directory could not hold the temporary password file (fail-closed).
+    RuntimeDir(KeyFilesError),
+}
+
+fn redact_test_kit_detail(
+    raw: &str,
+    backend: &BackendCredentials,
+    passphrase: &SecretText,
+) -> String {
+    let mut secrets = backend.redaction_values();
+    let pw_str = passphrase.with_str(|s| Zeroizing::new(s.to_owned())).ok();
+    if let Some(ref pw) = pw_str
+        && !pw.is_empty()
+    {
+        secrets.push(pw.as_str());
+    }
+    let redacted = redact_secrets(raw, &secrets);
+    redact_recovery_passphrases(&redacted, "***REDACTED***")
+}
+
+fn classify_test_kit_step_error(
+    destination: &Destination,
+    out: &StepOutput,
+    backend: &BackendCredentials,
+    passphrase: &SecretText,
+) -> TestKitOutcome {
+    if out.timed_out {
+        return TestKitOutcome::Error {
+            error_kind: ErrorKind::DestinationUnreachable,
+            detail: "restic did not finish within the time limit".to_owned(),
+        };
+    }
+    let code = out.exit_code.unwrap_or(1);
+    let raw = out
+        .stderr
+        .lines()
+        .rev()
+        .find(|l| !l.trim().is_empty())
+        .unwrap_or("restic failed without a message");
+    let safe_stderr = redact_test_kit_detail(&out.stderr, backend, passphrase);
+    let presentation = classify_exit_for(
+        Transport::of(&destination.kind),
+        code,
+        None,
+        Vec::new(),
+        &safe_stderr,
+    );
+    let detail = redact_test_kit_detail(
+        presentation.raw_detail.as_deref().unwrap_or(raw),
+        backend,
+        passphrase,
+    );
+    TestKitOutcome::Error {
+        error_kind: presentation.kind.error_kind(),
+        detail,
+    }
+}
+
+fn make_test_kit_spec(
+    deps: &TestRecoveryKitDeps<'_>,
+    destination: &Destination,
+    args: Vec<String>,
+) -> ResticCommandSpec {
+    let mut spec = ResticCommandSpec::for_destination(
+        deps.resolved.binary.clone(),
+        deps.kestic_binary,
+        destination,
+        args,
+    )
+    .with_ssh_config(deps.ssh_config);
+    spec.json_output = false;
+    spec.low_priority = false;
+    spec
+}
+
+/// Runs the two-step recovery kit verification against `destination` using `passphrase`.
+/// Never touches `SecretStore`; callers supply only the backend credentials required by `destination`.
+pub fn run_test_recovery_kit(
+    deps: &TestRecoveryKitDeps<'_>,
+    destination: &Destination,
+    backend: &BackendCredentials,
+    expected_kit_id: &str,
+    passphrase: &SecretText,
+) -> TestKitOutcome {
+    let pw_file = match deps.runtime_dir.write_password(passphrase) {
+        Ok(file) => file,
+        Err(err) => return TestKitOutcome::RuntimeDir(err),
+    };
+    let access = StepAccess::File(pw_file.path());
+
+    // Step 1: confirm decryption and exact current key ID via `key list`.
+    let key_spec = make_test_kit_spec(deps, destination, key_list_args(Some(expected_kit_id)));
+    let key_out = match run_step(&key_spec, access, backend, deps.limit, deps.kill_grace) {
+        Ok(out) => out,
+        Err(err) => {
+            return TestKitOutcome::Error {
+                error_kind: ErrorKind::Unknown,
+                detail: redact_test_kit_detail(&err.to_string(), backend, passphrase),
+            };
+        }
+    };
+    if key_out.wrong_password() {
+        return TestKitOutcome::WrongPassword;
+    }
+    if !key_out.succeeded() {
+        return classify_test_kit_step_error(destination, &key_out, backend, passphrase);
+    }
+    let key_list = match KeyList::parse(&key_out.stdout) {
+        Ok(list) => list,
+        Err(err) => {
+            return TestKitOutcome::Error {
+                error_kind: ErrorKind::Unknown,
+                detail: redact_test_kit_detail(&err.to_string(), backend, passphrase),
+            };
+        }
+    };
+    let current_id = key_list.current().id.clone();
+    if current_id.as_str() != expected_kit_id {
+        return TestKitOutcome::OtherKey {
+            matched_key_id: current_id,
+        };
+    }
+
+    // Step 2: only after exact key match, verify snapshot metadata readability.
+    let snap_args = [
+        "snapshots",
+        "--json",
+        "--no-lock",
+        "--latest",
+        "1",
+        "--key-hint",
+        expected_kit_id,
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    let snap_spec = make_test_kit_spec(deps, destination, snap_args);
+    let snap_out = match run_step(&snap_spec, access, backend, deps.limit, deps.kill_grace) {
+        Ok(out) => out,
+        Err(err) => {
+            return TestKitOutcome::Error {
+                error_kind: ErrorKind::Unknown,
+                detail: redact_test_kit_detail(&err.to_string(), backend, passphrase),
+            };
+        }
+    };
+    if snap_out.wrong_password() {
+        return TestKitOutcome::WrongPassword;
+    }
+    if !snap_out.succeeded() {
+        return classify_test_kit_step_error(destination, &snap_out, backend, passphrase);
+    }
+    let trimmed = snap_out.stdout.trim();
+    if serde_json::from_str::<Option<Vec<ResticSnapshot>>>(trimmed).is_err() {
+        return TestKitOutcome::Error {
+            error_kind: ErrorKind::Unknown,
+            detail: "restic snapshots returned invalid JSON".to_owned(),
+        };
+    }
+
+    TestKitOutcome::Matched {
+        matched_key_id: current_id,
+    }
 }
 
 #[cfg(test)]

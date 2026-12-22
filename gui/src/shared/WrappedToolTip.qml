@@ -51,7 +51,7 @@ T.ToolTip {
         shadow.xOffset: 0
         shadow.yOffset: 4
         shadow.size: 16
-        shadow.color: Qt.rgba(0, 0, 0, 0.2)
+        shadow.color: Kirigami.ColorUtils.adjustColor(Kirigami.Theme.textColor, { alpha: 0.2 })
         border.width: 1
         border.color: Kirigami.ColorUtils.linearInterpolation(color, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast)
     }

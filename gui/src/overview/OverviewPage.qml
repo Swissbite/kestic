@@ -72,7 +72,7 @@ Kirigami.ScrollablePage {
         rootWindow.openDestinationDetailById(destId);
         var detail = rootWindow.pageStack.depth >= 2 ? rootWindow.pageStack.get(1) : null;
         if (detail && detail.objectName === "destinationDetailPage" && detail.destinationId === destId) {
-            detail.openRecoveryKit(false);
+            detail.openRecoveryKit();
         }
     }
 
@@ -80,7 +80,7 @@ Kirigami.ScrollablePage {
         rootWindow.openDestinationDetailById(destId);
         var detail = rootWindow.pageStack.depth >= 2 ? rootWindow.pageStack.get(1) : null;
         if (detail && detail.objectName === "destinationDetailPage" && detail.destinationId === destId) {
-            detail.openRecoveryKit(true);
+            detail.openRecoveryKitAndTest();
         }
     }
 
