@@ -55,6 +55,7 @@ gui_texts! {
     Help = "help" => i18n_noop("Help"),
     HideDetails = "hide_details" => i18n_noop("Hide Details"),
     Keep = "keep" => i18n_noop("Keep"),
+    Later = "later" => i18n_noop("Later"),
     Next = "next" => i18n_noop("Next"),
     OpenExcludeRules = "open_exclude_rules" => i18n_noop("Open Exclude Rules…"),
     OnlyThisFileSystem = "only_this_file_system" => i18n_noop("Only this file system"),
@@ -86,6 +87,8 @@ gui_texts! {
     ChooseSourceFolder = "choose_source_folder" => i18n_noop("Choose source folder"),
     ClearSelection = "clear_selection" => i18n_noop("Clear Selection"),
     TakeBackupsOver = "take_backups_over" => i18n_noop("Take Backups Over"),
+    TestRecoveryKit = "test_recovery_kit" => i18n_noop("Test Recovery Kit"),
+    TestRecoveryKitEllipsis = "test_recovery_kit_ellipsis" => i18n_noop("Test Recovery Kit…"),
 
     // Areas and sections
     AboutKestic = "about_kestic" => i18n_noop("About Kestic"),

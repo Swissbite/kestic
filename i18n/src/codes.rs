@@ -319,6 +319,16 @@ code_enum! {
 }
 
 code_enum! {
+    /// Outcome of `TestRecoveryKit` (`TestRecoveryKitResultDto.status`).
+    TestRecoveryKitStatus {
+        Matched => "matched",
+        OtherKey => "other_key",
+        WrongPassword => "wrong_password",
+        Error => "error",
+    }
+}
+
+code_enum! {
     /// Note of a successful connection test that the user confirms before the destination is
     /// added (`ConnectionTestResultDto.notes`).
     ConnectionNoteCode {

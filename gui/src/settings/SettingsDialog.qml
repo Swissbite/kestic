@@ -104,6 +104,17 @@ Kirigami.ApplicationWindow {
         }
     }
 
+    DaemonAnswer {
+        id: kitReminderAnswer
+        backend: settingsWindow.appBackend
+        onAnswered: function(ok, result) {
+            if (!ok) {
+                settingsWindow.settingsErrorText = settingsWindow.appBackend.last_action_error;
+                kitReminderCombo.syncFromBackend();
+            }
+        }
+    }
+
     function saveSettingsFromUi() {
         appBackend.updateSettings(
             defaultOverdueSpinBox.value,
@@ -125,6 +136,7 @@ Kirigami.ApplicationWindow {
     function openWindow(section) {
         settingsErrorText = "";
         expertModeSwitch.checked = appBackend.expert_mode;
+        kitReminderCombo.syncFromBackend();
         visible = true;
         if (Qt.platform.pluginName !== "offscreen") {
             raise();
@@ -493,6 +505,46 @@ Kirigami.ApplicationWindow {
 
                 Controls.Label {
                     text: i18n("A backup that only runs manually gets a hint on its card after this many days without a backup. It never counts as overdue.")
+                    opacity: 0.75
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 22
+                }
+
+                Controls.ComboBox {
+                    id: kitReminderCombo
+                    objectName: "kitReminderCombo"
+                    Kirigami.FormData.label: i18n("Recovery kit test reminder:")
+                    enabled: appBackend.daemon_usable
+                    Accessible.name: i18n("Recovery kit test reminder")
+                    readonly property var intervals: [0, 6, 12]
+                    model: [
+                        i18n("Off"),
+                        i18n("Every 6 months"),
+                        i18n("Every 12 months")
+                    ]
+                    function syncFromBackend() {
+                        var idx = intervals.indexOf(appBackend.recovery_kit_reminder_months);
+                        currentIndex = idx >= 0 ? idx : 0;
+                    }
+                    Component.onCompleted: syncFromBackend()
+                    Connections {
+                        target: settingsWindow.appBackend
+                        function onRecovery_kit_reminder_monthsChanged() {
+                            if (!kitReminderAnswer.waiting) {
+                                kitReminderCombo.syncFromBackend();
+                            }
+                        }
+                    }
+                    onActivated: function(index) {
+                        settingsWindow.settingsErrorText = "";
+                        var months = intervals[index];
+                        kitReminderAnswer.track(appBackend.setRecoveryKitReminder(months));
+                    }
+                }
+
+                Controls.Label {
+                    text: i18n("Gently reminds you on Overview and the kit page to verify your recovery kit. Never blocks backups.")
                     opacity: 0.75
                     wrapMode: Text.WordWrap
                     Layout.fillWidth: true

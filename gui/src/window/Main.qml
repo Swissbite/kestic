@@ -622,7 +622,7 @@ Kirigami.ApplicationWindow {
     // Disable Kirigami's ColumnView slide/cross-fade animation globally so narrow-mode
     // pushes and cross-tab jumps never bleed the outgoing page through the incoming one.
     pageStack.columnView.scrollDuration: 0
-    pageStack.globalToolBar.style: Kirigami.ApplicationHeaderStyle.Breadcrumb
+    pageStack.globalToolBar.style: Kirigami.ApplicationHeaderStyle.None
     pageStack.globalToolBar.showNavigationButtons: Kirigami.ApplicationHeaderStyle.NoNavigationButtons
     pageStack.globalToolBar.minimumHeight: 0
     pageStack.globalToolBar.preferredHeight: 0

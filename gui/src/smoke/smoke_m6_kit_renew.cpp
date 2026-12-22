@@ -6,12 +6,14 @@
 // to invalidate the old kit.
 
 #include "src/smoke/smoke_common.h"
+#include "src/smoke/smoke_layout_invariants.h"
 #include "src/smoke/smoke_m3_util.h"
 #include "src/smoke/smoke_m4_util.h"
 #include "src/smoke/smoke_m6.h"
 #include "src/smoke/smoke_m6_a11y.h"
 #include <QCoreApplication>
 #include <QFile>
+#include <QMetaObject>
 #include <QQuickItem>
 #include <QRegularExpression>
 
@@ -518,6 +520,329 @@ int kit_removable_media_checks(QQuickWindow* w, const QString& lang, const QStri
         return page_msg && page_msg->isVisible() && page_msg->property("type").toInt() == 3;
     }, 3000), "existing file on removable drive must show Error banner");
     return 0;
+}
+
+namespace {
+
+int run_m9_478_kit_test_inner(
+    QQuickWindow* w,
+    QObject* /*backend*/,
+    const QString& out_path,
+    const QString& lang
+) {
+    const QString dest_id = qEnvironmentVariable("KESTIC_SMOKE_DEST_ID");
+    const QString kit_pw = qEnvironmentVariable("KESTIC_SMOKE_KIT_PW");
+    const QString daily_pw = qEnvironmentVariable("KESTIC_SMOKE_DAILY_PW");
+    const QString gate_file = qEnvironmentVariable("KESTIC_SMOKE_GATE_FILE");
+    const QString err_file = qEnvironmentVariable("KESTIC_SMOKE_ERR_FILE");
+    const QString layout = out_path.contains(QLatin1String("narrow"))
+        ? QStringLiteral("narrow")
+        : (out_path.contains(QLatin1String("edge")) ? QStringLiteral("edge") : QStringLiteral("wide"));
+
+    CHECK(29478, !dest_id.isEmpty() && !kit_pw.isEmpty(), "smoke env missing");
+    CHECK_RC(open_kit_page(w, dest_id, { 29479, 29480, 29481 }));
+    settle_for_layout(w);
+    QQuickItem* last_tested = lookup(w, "kitLastTestedLabel");
+    CHECK(29482, last_tested && last_tested->isVisible(), "kitLastTestedLabel visible");
+    static const QRegularExpression kNotTestedRe(QStringLiteral("Not tested yet|Noch nicht geprüft"));
+    CHECK(29483, last_tested->property("text").toString().contains(kNotTestedRe),
+        "initial label must say Not tested yet");
+
+    // Layout invariant check on RecoveryKitPage status view.
+    LayoutInvariantOptions opts;
+    opts.screen_name = QStringLiteral("RecoveryKitPage");
+    opts.layout_mode = layout;
+    opts.lang = lang;
+    CHECK_RC(assert_window_layout_invariants(w, opts, 29484));
+
+    QQuickItem* test_btn = lookup(w, "kitTestButton");
+    CHECK(29485, test_btn && test_btn->isVisible() && test_btn->isEnabled(), "kitTestButton enabled");
+    CHECK(29486, !a11y::name_of(test_btn).isEmpty(), "kitTestButton must expose Accessible.name");
+    show_on_page(w, "recoveryKitPage", test_btn);
+    CHECK_RC(shot(w, out_path, 29487));
+
+    // Breakpoint-edge layout check (~34.5 gridUnit) during the wide pass.
+    if (layout == QLatin1String("wide")) {
+        const int orig_w = w->width();
+        const int orig_h = w->height();
+        w->resize(580, 720);
+        settle_for_layout(w);
+        LayoutInvariantOptions edge_opts = opts;
+        edge_opts.layout_mode = QStringLiteral("edge");
+        CHECK_RC(assert_window_layout_invariants(w, edge_opts, 29540));
+        w->resize(orig_w, orig_h);
+        settle_for_layout(w);
+    }
+
+    // Open test dialog and verify security properties.
+    CHECK(29488, click_ui_item(w, test_btn, "Test Recovery Kit"), "open test dialog");
+    QObject* dlg = lookup<QObject>(w, "testRecoveryKitDialog");
+    CHECK(29489, dlg && wait_until([&] { return is_open(dlg); }, 3000), "testRecoveryKitDialog open");
+    CHECK(29490, dlg->metaObject()->indexOfProperty("passphrase") < 0,
+        "testRecoveryKitDialog must not expose a passphrase QML property");
+    QQuickItem* field = lookup(w, "testKitPassphraseField");
+    CHECK(29491, field && field->isVisible(), "testKitPassphraseField visible");
+    CHECK(29492, field->property("echoMode").toInt() == 2, "echoMode must be TextInput.Password (2)");
+    CHECK(29493, field->property("text").toString().isEmpty(), "field starts empty");
+    CHECK(29541, !a11y::name_of(field).isEmpty(), "testKitPassphraseField must expose Accessible.name");
+
+    // Layout invariant check on the open dialog.
+    LayoutInvariantOptions dlg_opts;
+    dlg_opts.screen_name = QStringLiteral("TestRecoveryKitDialog");
+    dlg_opts.layout_mode = layout;
+    dlg_opts.lang = lang;
+    CHECK_RC(assert_window_layout_invariants(w, dlg_opts, 29494));
+
+    // Escape closes dialog and clears entered text.
+    field->setProperty("text", QStringLiteral("temp-escape-secret"));
+    settle(w);
+    send_key(w, Qt::Key_Escape);
+    CHECK(29495, wait_until([&] { return !is_open(dlg); }, 3000), "Esc closes idle dialog");
+    CHECK(29496, field->property("text").toString().isEmpty(), "field cleared on Esc");
+
+    // Reopen, test wrong password via Return key -> error banner, field cleared.
+    CHECK(29497, click_ui_item(w, test_btn, "reopen test dialog"), "reopen dialog");
+    CHECK(29498, wait_until([&] { return is_open(dlg); }, 3000), "dialog reopened");
+    field->setProperty("text", QStringLiteral("wrong-passphrase-smoke"));
+    settle(w);
+    field->forceActiveFocus(Qt::TabFocusReason);
+    send_key(w, Qt::Key_Return);
+    QQuickItem* res_msg = lookup(w, "testKitResultMessage");
+    CHECK(29500, wait_until([&] {
+        return res_msg && res_msg->isVisible() && res_msg->property("type").toInt() == 3;
+    }, 10000), "wrong password shows Error banner");
+    CHECK(29501, field->property("text").toString().isEmpty(), "field cleared after wrong submit");
+
+    // Test error outcome with raw HTML detail (<b>&<img src=x>) rendered as PlainText.
+    QQuickItem* submit_btn = nullptr;
+    if (!err_file.isEmpty()) {
+        QFile ef(err_file);
+        CHECK(29546, ef.open(QIODevice::WriteOnly), "create err file");
+        ef.write("fail");
+        ef.close();
+        field->setProperty("text", kit_pw);
+        settle(w);
+        submit_btn = action_button(w, QStringLiteral("testKitSubmitAction"));
+        CHECK(29547, submit_btn && click_ui_item(w, submit_btn, "Test Kit error"), "submit error");
+        QQuickItem* res_detail = lookup(w, "testKitResultDetail");
+        CHECK(29548, wait_until([&] {
+            return res_msg && res_msg->isVisible() && res_msg->property("type").toInt() == 3
+                && res_detail && res_detail->isVisible();
+        }, 10000), "error outcome shows Error banner and detail");
+        CHECK(29549, res_detail->property("textFormat").toInt() == Qt::PlainText,
+            "testKitResultDetail must use Text.PlainText");
+        CHECK(29550, res_detail->property("text").toString().contains(QLatin1String("<b>&<img src=x>")),
+            "raw HTML in error detail must render literally");
+        QFile::remove(err_file);
+    }
+
+    // Test daily password -> other_key warning banner (type == 2).
+    if (!daily_pw.isEmpty()) {
+        field->setProperty("text", daily_pw);
+        settle(w);
+        submit_btn = action_button(w, QStringLiteral("testKitSubmitAction"));
+        CHECK(29502, submit_btn && click_ui_item(w, submit_btn, "Test Kit daily"), "submit daily");
+        CHECK(29503, wait_until([&] {
+            return res_msg && res_msg->isVisible() && res_msg->property("type").toInt() == 2;
+        }, 10000), "daily password shows Warning (other_key) banner");
+    }
+
+    // Test matching kit password (with optional gate to verify locked state while running).
+    if (!gate_file.isEmpty()) {
+        QFile gf(gate_file);
+        CHECK(29504, gf.open(QIODevice::WriteOnly), "create gate");
+        gf.write("hold");
+        gf.close();
+    }
+    field->setProperty("text", kit_pw);
+    settle(w);
+    submit_btn = action_button(w, QStringLiteral("testKitSubmitAction"));
+    CHECK(29505, submit_btn && click_ui_item(w, submit_btn, "Test Kit match"), "submit match");
+    if (!gate_file.isEmpty()) {
+        QQuickItem* busy = lookup(w, "testKitBusyRow");
+        CHECK(29506, wait_until([&] { return busy && busy->isVisible(); }, 3000), "busy row visible");
+        CHECK(29507, !field->isEnabled(), "field locked while testing");
+        CHECK(29508, dlg->property("closePolicy").toInt() == 0, "closePolicy locked while testing");
+        send_key(w, Qt::Key_Escape);
+        settle(w);
+        CHECK(29509, is_open(dlg), "Esc ignored while testing");
+        QFile::remove(gate_file);
+    }
+    CHECK(29510, wait_until([&] {
+        return res_msg && res_msg->isVisible() && res_msg->property("type").toInt() == 1;
+    }, 15000), "matching kit shows Positive banner");
+    CHECK(29511, field->property("text").toString().isEmpty(), "field cleared after match");
+    // State refresh completes before daemonCallDone, so kitLastTestedLabel is already updated.
+    static const QRegularExpression kLastTestedRe(QStringLiteral("Last tested on|Zuletzt geprüft am"));
+    CHECK(29515, last_tested->property("text").toString().contains(kLastTestedRe),
+        "last tested label must already be updated when matched completes");
+    settle_for_layout(w);
+    QString dlg_shot = out_path;
+    dlg_shot.replace(QStringLiteral(".png"), QStringLiteral("-dialog.png"));
+    CHECK_RC(shot(w, dlg_shot, 29512));
+
+    // Close dialog.
+    QQuickItem* close_btn = action_button(w, QStringLiteral("testKitCloseAction"));
+    CHECK(29513, close_btn && click_ui_item(w, close_btn, "Close test dialog"), "close dialog");
+    CHECK(29514, wait_until([&] { return !is_open(dlg); }, 3000), "dialog closed");
+    return 0;
+}
+
+int run_m9_478_kit_reminder_inner(
+    QQuickWindow* w,
+    QObject* backend,
+    const QString& out_path,
+    const QString& lang
+) {
+    const QString layout = out_path.contains(QLatin1String("narrow"))
+        ? QStringLiteral("narrow")
+        : (out_path.contains(QLatin1String("edge")) ? QStringLiteral("edge") : QStringLiteral("wide"));
+
+    QQuickItem* banner = nullptr;
+    CHECK(29520, wait_until([&] {
+        finish_incubation(w);
+        return (banner = lookup(w, "kitTestReminder")) != nullptr && banner->isVisible();
+    }, 8000), "kitTestReminder visible on Overview");
+    CHECK(29521, banner->property("type").toInt() == 0, "reminder must be MessageType.Information (0)");
+    const QString banner_text = banner->property("text").toString();
+    CHECK(29522, banner_text.contains(QLatin1String("&lt;b&gt;")) && banner_text.contains(QLatin1String("&lt;img")),
+        "destination name HTML must be escaped in LiteralMessage");
+
+    LayoutInvariantOptions ov_opts;
+    ov_opts.screen_name = QStringLiteral("OverviewPage");
+    ov_opts.layout_mode = layout;
+    ov_opts.lang = lang;
+    ov_opts.allow_elide_objects << QStringLiteral("overviewBackupCardSubtitle");
+    CHECK_RC(assert_window_layout_invariants(w, ov_opts, 29523));
+    if (layout == QLatin1String("wide")) {
+        const int orig_w = w->width();
+        const int orig_h = w->height();
+        w->resize(580, 720);
+        settle_for_layout(w);
+        LayoutInvariantOptions edge_ov = ov_opts;
+        edge_ov.layout_mode = QStringLiteral("edge");
+        CHECK_RC(assert_window_layout_invariants(w, edge_ov, 29542));
+        w->resize(orig_w, orig_h);
+        settle_for_layout(w);
+    }
+    CHECK_RC(shot(w, out_path, 29524));
+
+    // Clicking "Test Recovery Kit…" navigates straight to RecoveryKitPage and opens the dialog.
+    QQuickItem* open_btn = action_button(w, QStringLiteral("kitTestReminderOpenAction"));
+    CHECK(29525, open_btn && click_ui_item(w, open_btn, "Open kit test from Overview"), "click reminder open");
+    QObject* dlg = nullptr;
+    CHECK(29526, wait_until([&] {
+        finish_incubation(w);
+        return !pages_moving(w) && (dlg = lookup<QObject>(w, "testRecoveryKitDialog")) != nullptr && is_open(dlg);
+    }, 8000), "reminder action opens testRecoveryKitDialog directly");
+    send_key(w, Qt::Key_Escape);
+    CHECK(29527, wait_until([&] { return !is_open(dlg); }, 3000), "Esc closes dialog");
+    QQuickItem* page_banner = lookup(w, "kitTestReminderBanner");
+    CHECK(29543, page_banner && page_banner->isVisible() && page_banner->property("type").toInt() == 0,
+        "kitTestReminderBanner visible as Information on RecoveryKitPage");
+
+    // Back to Overview and open SettingsDialog to check kitReminderCombo.
+    QMetaObject::invokeMethod(w, "openSettingsWindow");
+    QQuickWindow* settings = w->findChild<QQuickWindow*>(QStringLiteral("settingsWindow"));
+    CHECK(29528, settings && wait_until([&] { return settings->isVisible(); }, 3000), "settingsWindow visible");
+    QQuickItem* combo = lookup(settings, "kitReminderCombo");
+    CHECK(29529, combo && combo->isVisible(), "kitReminderCombo visible");
+    CHECK(29530, combo->property("currentIndex").toInt() == 1, "expected 6 months (index 1)");
+    CHECK(29544, !a11y::name_of(combo).isEmpty(), "kitReminderCombo must expose Accessible.name");
+    show_on_page(settings, "settingsPage", combo);
+    settle_for_layout(settings);
+    LayoutInvariantOptions set_opts;
+    set_opts.screen_name = QStringLiteral("SettingsDialog");
+    set_opts.layout_mode = layout;
+    set_opts.lang = lang;
+    CHECK_RC(assert_window_layout_invariants(settings, set_opts, 29531));
+    QString set_shot = out_path;
+    set_shot.replace(QStringLiteral(".png"), QStringLiteral("-settings.png"));
+    CHECK_RC(shot(settings, set_shot, 29532));
+
+    // Exercise interval change (1 -> 2) and wait for backend confirmation before chmod 0500.
+    combo->setProperty("currentIndex", 2);
+    QMetaObject::invokeMethod(combo, "activated", Q_ARG(int, 2));
+    CHECK(29551, wait_until([&] {
+        return backend->property("recovery_kit_reminder_months").toInt() == 12;
+    }, 5000), "kitReminderCombo persists change to 12 months");
+    settle(settings);
+    const QString cfg_dir = qEnvironmentVariable("KESTIC_SMOKE_CONFIG_DIR");
+    if (!cfg_dir.isEmpty()) {
+        QFile dir_f(cfg_dir);
+        const auto orig_perms = dir_f.permissions();
+        CHECK(29552, dir_f.setPermissions(QFileDevice::ReadOwner | QFileDevice::ExeOwner),
+            "chmod 0500 config dir");
+        combo->setProperty("currentIndex", 0);
+        QMetaObject::invokeMethod(combo, "activated", Q_ARG(int, 0));
+        QQuickItem* err_msg = lookup(settings, "settingsErrorMessage");
+        const bool reverted = wait_until([&] {
+            return err_msg && err_msg->isVisible() && combo->property("currentIndex").toInt() == 2;
+        }, 5000);
+        dir_f.setPermissions(orig_perms);
+        CHECK(29553, reverted, "kitReminderCombo reverts and shows error on D-Bus failure");
+        combo->setProperty("currentIndex", 1);
+        QMetaObject::invokeMethod(combo, "activated", Q_ARG(int, 1));
+        CHECK(29554, wait_until([&] {
+            return backend->property("recovery_kit_reminder_months").toInt() == 6;
+        }, 5000), "kitReminderCombo restores 6 months");
+    }
+
+    QMetaObject::invokeMethod(settings, "close");
+    CHECK(29533, wait_until([&] { return !settings->isVisible(); }, 3000), "settingsWindow closed");
+
+    // Navigate back to Overview and snooze via × (en) or "Later" (de).
+    QMetaObject::invokeMethod(w, "switchTab", Q_ARG(QVariant, 0));
+    CHECK(29534, wait_until([&] {
+        finish_incubation(w);
+        return !pages_moving(w) && (banner = lookup(w, "kitTestReminder")) != nullptr && banner->isVisible();
+    }, 5000), "back on Overview with reminder");
+    if (lang == QLatin1String("en")) {
+        QQuickItem* x_btn = visible_button(banner, "Close|Schließen");
+        CHECK(29535, x_btn && click_ui_item(w, x_btn, "Close reminder"), "click reminder ×");
+    } else {
+        QQuickItem* later_btn = action_button(w, QStringLiteral("kitTestReminderLaterAction"));
+        CHECK(29555, later_btn && click_ui_item(w, later_btn, "Later"), "click reminder Later");
+    }
+    CHECK(29536, wait_until([&] { return lookup(w, "kitTestReminder") == nullptr; }, 3000),
+        "reminder hidden after snooze");
+    const QString state_home = qEnvironmentVariable("XDG_STATE_HOME");
+    if (!state_home.isEmpty()) {
+        const QString snooze_file = state_home + QStringLiteral("/kestic/kit-test-reminder-later.json");
+        CHECK(29545, wait_until([&] { return QFile::exists(snooze_file); }, 3000),
+            "kit-test-reminder-later.json flushed after Later");
+    }
+    return 0;
+}
+
+} // namespace
+
+void run_m9_478_kit_test_scene(
+    QQuickWindow* w,
+    QObject* backend,
+    const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path,
+    const QString& lang
+) {
+    if (int rc = run_m9_478_kit_test_inner(w, backend, out_path, lang); rc != 0) {
+        smoke_fail("M9-478", rc, QStringLiteral("M9-478 kit test check failed"));
+        return;
+    }
+    smoke_finish("M9-478", warnings.get());
+}
+
+void run_m9_478_kit_reminder_scene(
+    QQuickWindow* w,
+    QObject* backend,
+    const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path,
+    const QString& lang
+) {
+    if (int rc = run_m9_478_kit_reminder_inner(w, backend, out_path, lang); rc != 0) {
+        smoke_fail("M9-478", rc, QStringLiteral("M9-478 kit reminder check failed"));
+        return;
+    }
+    smoke_finish("M9-478", warnings.get());
 }
 
 } // namespace kestic::smoke

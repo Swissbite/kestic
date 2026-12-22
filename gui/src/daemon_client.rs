@@ -7,8 +7,9 @@
 use crate::daemon_events;
 use crate::i18n::i18n;
 use crate::state_cache::{
-    SharedGuiState, load_kit_hint_snoozes_once, mark_unreachable_in, prune_cached_kit_hint_snoozes,
-    save_kit_hint_snoozes_now, shared_state,
+    SharedGuiState, load_kit_hint_snoozes_once, load_kit_test_reminder_snoozes_once,
+    mark_unreachable_in, prune_cached_kit_hint_snoozes, prune_cached_kit_test_reminder_snoozes,
+    save_kit_hint_snoozes_now, save_kit_test_reminder_snoozes_now, shared_state,
 };
 use kestic_core::model::{Run, RunStatus};
 use kestic_core::sync::LockUnpoisoned;
@@ -180,7 +181,7 @@ fn apply_fetched_state_to(
     state: DaemonStateDto,
     epoch_before: u64,
     fetch_seq: u64,
-) -> Option<(bool, bool, bool)> {
+) -> Option<(bool, bool, bool, bool)> {
     if guard.reachability_epoch != epoch_before || fetch_seq <= guard.last_applied_fetch_seq {
         if !guard.daemon_reachable && guard.first_fetch_pending {
             guard.first_fetch_pending = false;
@@ -204,9 +205,15 @@ fn apply_fetched_state_to(
         guard.last_state_at = Some(crate::time_texts::current_now());
     }
     let snoozes_changed = prune_cached_kit_hint_snoozes(guard);
+    let reminder_snoozes_changed = prune_cached_kit_test_reminder_snoozes(guard);
     guard.first_fetch_pending = false;
     guard.state_fetched = true;
-    Some((!was_reachable, guard.listening, snoozes_changed))
+    Some((
+        !was_reachable,
+        guard.listening,
+        snoozes_changed,
+        reminder_snoozes_changed,
+    ))
 }
 
 fn apply_fetch_error_to(
@@ -251,15 +258,21 @@ pub(crate) fn refresh_state_now() {
     match client.get_state() {
         Ok(state) => {
             load_kit_hint_snoozes_once();
+            load_kit_test_reminder_snoozes_once();
             let applied = {
                 let mut guard = shared_state().lock_unpoisoned();
                 apply_fetched_state_to(&mut guard, state, epoch_before, fetch_seq)
             };
-            let Some((became_reachable, listening, snoozes_changed)) = applied else {
+            let Some((became_reachable, listening, snoozes_changed, reminder_snoozes_changed)) =
+                applied
+            else {
                 return;
             };
             if snoozes_changed {
                 save_kit_hint_snoozes_now();
+            }
+            if reminder_snoozes_changed {
+                save_kit_test_reminder_snoozes_now();
             }
             // A daemon that (re)appeared learns that this GUI is open; before the listener
             // receives signals, the listener registers the GUI itself.

@@ -662,6 +662,7 @@ fn issue_472_destination_status_color_kind() {
         repository_id: None,
         repository_format_version: None,
         last_connected_at_unix: None,
+        recovery_kit_last_tested_at_unix: None,
     };
 
     assert_eq!(

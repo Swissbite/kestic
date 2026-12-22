@@ -36,6 +36,7 @@ use kestic_i18n::codes::{
 pub use kestic_i18n::codes::{
     KeyRole, OverallStatusKind, RestoreNoteCode, RestoreOutcome, RestoreOverwrite,
     RestoreTargetCode, RunKindCode, RunProgressPhase, SnapshotChange, SnapshotQueryKind,
+    TestRecoveryKitStatus,
 };
 use kestic_i18n::messages::{ActiveRunInfo, Message, OverallCounts, ResticStatusParams};
 
@@ -408,6 +409,24 @@ pub struct DestinationSummaryDto {
     /// Last Unix timestamp when this removable destination was observed connected/mounted.
     #[serde(default)]
     pub last_connected_at_unix: Option<i64>,
+    /// Last successful manual recovery kit test timestamp, populated only when matching the
+    /// active `recovery_kit_key_id`.
+    #[serde(default)]
+    pub recovery_kit_last_tested_at_unix: Option<i64>,
+}
+
+/// Result returned as JSON by `TestRecoveryKit`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TestRecoveryKitResultDto {
+    pub status: TestRecoveryKitStatus,
+    #[serde(default)]
+    pub matched_key_id: Option<String>,
+    #[serde(default)]
+    pub tested_at_unix: Option<i64>,
+    #[serde(default)]
+    pub error_kind: Option<ErrorKind>,
+    #[serde(default)]
+    pub error_detail: Option<String>,
 }
 
 impl DestinationSummaryDto {

@@ -632,6 +632,9 @@ impl DaemonCore {
             repository_format_version,
             busy: self.claims.has_any_activity(&dest.id),
             last_connected_at_unix: ds.last_connected_at.map(OffsetDateTime::unix_timestamp),
+            recovery_kit_last_tested_at_unix: ds
+                .tested_at_for_kit(dest.recovery_kit_key())
+                .map(OffsetDateTime::unix_timestamp),
         }
     }
 

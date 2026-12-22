@@ -100,6 +100,8 @@ pub trait Kestic1 {
         stored_safely: bool,
         replaces_key_id: &str,
     ) -> zbus::Result<()>;
+    fn test_recovery_kit(&self, dest_id: &str, passphrase: &str) -> zbus::Result<String>;
+    fn set_recovery_kit_reminder(&self, interval_months: u32) -> zbus::Result<()>;
     fn remove_key(&self, dest_id: &str, key_id: &str) -> zbus::Result<()>;
     fn change_repository_password(&self, dest_id: &str, new_password: &str) -> zbus::Result<()>;
     fn trust_host_key(&self, host_key_id: &str) -> zbus::Result<()>;
