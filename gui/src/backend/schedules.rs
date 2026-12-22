@@ -7,7 +7,8 @@
 use super::daemon_call::Lane;
 use super::{Finish, qobject};
 use crate::backup::dto_builders::{
-    build_provider, clone_updated_backup_conditions, clone_updated_backup_schedule, json_or,
+    build_provider, clone_updated_backup_conditions, clone_updated_backup_schedule,
+    clone_updated_backup_schedule_with_reminder, json_or,
 };
 use crate::backup::summary_texts::{
     format_duration_ms, format_maintenance_summary, preview_next_schedule_slots,
@@ -127,6 +128,34 @@ impl qobject::KesticApp {
         let threshold_opt = u32::try_from(overdue_threshold).ok().filter(|&t| t > 0);
         self.save_backup_edit(existing.id, revision.to_string(), move |backup, _| {
             clone_updated_backup_schedule(backup, schedule, threshold_opt)
+        })
+    }
+
+    pub(super) fn update_backup_schedule_with_reminder(
+        mut self: Pin<&mut Self>,
+        backup_id: &QString,
+        schedule_json: &QString,
+        overdue_threshold: i32,
+        unplugged_reminder_days: i32,
+        revision: &QString,
+    ) -> i32 {
+        let Some(existing) = self.as_mut().existing_backup_or_err(&backup_id.to_string()) else {
+            return 0;
+        };
+        let Some(schedule) = self.as_mut().parse_json_or_err::<Schedule>(schedule_json) else {
+            return 0;
+        };
+        let threshold_opt = u32::try_from(overdue_threshold).ok().filter(|&t| t > 0);
+        let reminder_opt = u32::try_from(unplugged_reminder_days)
+            .ok()
+            .filter(|&d| d > 0);
+        self.save_backup_edit(existing.id, revision.to_string(), move |backup, _| {
+            clone_updated_backup_schedule_with_reminder(
+                backup,
+                schedule,
+                threshold_opt,
+                reminder_opt,
+            )
         })
     }
 
@@ -713,6 +742,15 @@ mod tests {
         let ok_reply = validate_schedule_json_reply(&valid);
         assert_eq!(ok_reply["field"], "");
         assert_eq!(ok_reply["message"], "");
+
+        let bad_on_connect = serde_json::json!({
+            "kind": "on_connect",
+            "min_interval_hours": 0,
+        })
+        .to_string();
+        let bad_reply = validate_schedule_json_reply(&bad_on_connect);
+        assert_eq!(bad_reply["field"], "interval");
+        assert!(!bad_reply["message"].as_str().unwrap_or_default().is_empty());
     }
 
     fn test_state(

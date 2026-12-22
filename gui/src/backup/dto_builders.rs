@@ -95,9 +95,24 @@ pub(crate) fn clone_updated_backup_schedule(
     schedule: Schedule,
     overdue_threshold: Option<u32>,
 ) -> Result<Backup, String> {
+    clone_updated_backup_schedule_with_reminder(
+        existing,
+        schedule,
+        overdue_threshold,
+        existing.unplugged_reminder_days,
+    )
+}
+
+pub(crate) fn clone_updated_backup_schedule_with_reminder(
+    existing: &Backup,
+    schedule: Schedule,
+    overdue_threshold: Option<u32>,
+    unplugged_reminder_days: Option<u32>,
+) -> Result<Backup, String> {
     let mut updated = existing.clone();
     updated.schedule = schedule;
     updated.overdue_threshold = overdue_threshold;
+    updated.unplugged_reminder_days = unplugged_reminder_days;
     updated.validate().map_err(|e| e.to_string())?;
     Ok(updated)
 }

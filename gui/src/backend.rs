@@ -1086,6 +1086,10 @@ pub(crate) mod qobject {
         fn unlock_destination(self: Pin<&mut KesticApp>, dest_id: &QString) -> i32;
 
         #[qinvokable]
+        #[cxx_name = "ejectDestination"]
+        fn eject_destination(self: Pin<&mut KesticApp>, dest_id: &QString) -> i32;
+
+        #[qinvokable]
         #[cxx_name = "previewDestinationMaintenance"]
         fn preview_destination_maintenance(self: Pin<&mut KesticApp>, dest_id: &QString);
 
@@ -1112,6 +1116,17 @@ pub(crate) mod qobject {
             backup_id: &QString,
             schedule_json: &QString,
             overdue_threshold: i32,
+            revision: &QString,
+        ) -> i32;
+
+        #[qinvokable]
+        #[cxx_name = "updateBackupScheduleWithReminder"]
+        fn update_backup_schedule_with_reminder(
+            self: Pin<&mut KesticApp>,
+            backup_id: &QString,
+            schedule_json: &QString,
+            overdue_threshold: i32,
+            unplugged_reminder_days: i32,
             revision: &QString,
         ) -> i32;
 

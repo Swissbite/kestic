@@ -28,6 +28,7 @@ use crate::state_cache::{
     save_kit_test_reminder_snoozes_now, shared_state,
 };
 use crate::time_texts::{GuiTimeFormat, cached_daemon_now, daemon_now};
+use cxx_qt::CxxQtType;
 use cxx_qt_lib::QString;
 use kestic_core::destination::generic;
 use kestic_core::destination::local::{
@@ -49,8 +50,8 @@ use kestic_daemon::dbus_api::{
     BackendSecrets, ConnectionTestResultDto, KesticClient, KesticDbusError, KitActivation,
 };
 use kestic_i18n::codes::{
-    ConnectionNoteCode, ConnectionTestCode, DestinationUpdateOutcome, ErrorKind, KeyFlowCode,
-    ServiceErrorCode,
+    ConnectionNoteCode, ConnectionTestCode, DestinationUpdateOutcome, EjectOutcome, ErrorKind,
+    KeyFlowCode, ServiceErrorCode,
 };
 use kestic_i18n::messages::{self, Message};
 use std::path::{Path, PathBuf};
@@ -988,6 +989,42 @@ impl qobject::KesticApp {
                         count,
                         &[],
                     )
+                };
+                app.as_mut().passive_notification(QString::from(&msg));
+                (true, String::new())
+            },
+        )
+    }
+
+    pub(super) fn eject_destination(mut self: Pin<&mut Self>, dest_id: &QString) -> i32 {
+        let dest_id = dest_id.to_string();
+        let lane_key = format!("eject:{dest_id}");
+        if self.as_ref().rust().in_flight_ejects.contains(&lane_key) {
+            return 0;
+        }
+        self.as_mut()
+            .rust_mut()
+            .in_flight_ejects
+            .insert(lane_key.clone());
+        self.request_daemon(
+            Lane::slow(&lane_key),
+            move |client| client.eject_destination(&dest_id),
+            move |mut app, result| {
+                app.as_mut().rust_mut().in_flight_ejects.remove(&lane_key);
+                let Some(dto) = app
+                    .as_mut()
+                    .finish_daemon_action(result, Finish::NotifyOnError)
+                else {
+                    return (false, String::new());
+                };
+                let msg = match dto.outcome {
+                    EjectOutcome::Ejected => {
+                        i18n("Drive safely removed. You can unplug it now.").to_string()
+                    }
+                    EjectOutcome::UnmountedOtherVolumesMounted => i18n(
+                        "Backup partition unmounted. Other partitions on the drive are still mounted.",
+                    )
+                    .to_string(),
                 };
                 app.as_mut().passive_notification(QString::from(&msg));
                 (true, String::new())

@@ -146,3 +146,4 @@ mod m9_478_gui_smoke;
 mod m9_478_recovery_kit_test;
 mod m9_s706_usb_plugin;
 mod m9_s707_usb_safe_removal;
+mod m9_s708_usb_gui_smoke;

@@ -4,6 +4,7 @@
 //! The fields of the schedule editor: read from a [`Schedule`] and its overdue threshold,
 //! written back to them and compared with the saved ones.
 
+use crate::removable::UNPLUGGED_REMINDER_DAYS_RANGE;
 use crate::schedule::types::deserialize_weekday_or_iso;
 use crate::schedule::{
     DEFAULT_ON_CONNECT_MIN_INTERVAL_HOURS, EVERY_N_DAYS_RANGE, EVERY_N_HOURS_RANGE,
@@ -260,6 +261,8 @@ pub struct ScheduleFormState {
     pub(super) interval_hours_max: u32,
     /// The longest minimum interval «on connect» allows; the page's field goes up to it.
     pub(super) min_interval_hours_max: u32,
+    /// The longest unplugged-drive reminder interval allowed; the page's field goes up to it.
+    pub(super) unplugged_reminder_days_max: u32,
 }
 
 impl Default for ScheduleForm {
@@ -455,6 +458,7 @@ impl ScheduleForm {
             interval_days_max: *EVERY_N_DAYS_RANGE.end(),
             interval_hours_max: *EVERY_N_HOURS_RANGE.end(),
             min_interval_hours_max: *ON_CONNECT_MIN_INTERVAL_HOURS_RANGE.end(),
+            unplugged_reminder_days_max: *UNPLUGGED_REMINDER_DAYS_RANGE.end(),
             schedule,
             overdue_threshold,
         }

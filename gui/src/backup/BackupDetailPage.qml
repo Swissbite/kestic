@@ -157,6 +157,15 @@ ActionScrollablePage {
             onTriggered: appBackend.startBackup(backupId)
         },
         Kirigami.Action {
+            objectName: "backupDetailSafelyRemoveAction"
+            icon.name: "media-eject-symbolic"
+            text: Texts.label("safely_remove")
+            visible: currentData !== null && currentData.destinationIsRemovable && currentData.destinationAvailable && !currentData.isRunning
+            enabled: currentData !== null && !currentData.destinationBusy && appBackend.daemon_usable
+            tooltip: Texts.label("safely_remove_this_drive")
+            onTriggered: if (currentData) appBackend.ejectDestination(currentData.destinationId)
+        },
+        Kirigami.Action {
             objectName: "backupDetailPreviewAction"
             icon.name: "document-preview-symbolic"
             text: Texts.label("preview_what_would_be_backed_up")
@@ -227,6 +236,14 @@ ActionScrollablePage {
         width: parent.width
         spacing: Kirigami.Units.largeSpacing
         visible: currentData !== null
+
+        LiteralMessage {
+            objectName: "backupDetailLastActionErrorBanner"
+            Layout.fillWidth: true
+            type: Kirigami.MessageType.Error
+            visible: appBackend.last_action_error !== ""
+            plainText: appBackend.last_action_error
+        }
 
         LiteralMessage {
             objectName: "backupDetailPausedBanner"
@@ -430,7 +447,9 @@ ActionScrollablePage {
             Controls.Label {
                 id: backupDetailUnavailableReason
                 objectName: "backupDetailUnavailableReason"
-                visible: currentData !== null && !currentData.isRunning && !currentData.available && currentData.availabilityReason !== ""
+                visible: currentData !== null && !currentData.isRunning && !currentData.available
+                    && currentData.availabilityReason !== ""
+                    && currentData.statusIcon !== "drive-removable-media"
                 text: currentData ? currentData.availabilityReason : ""
                 textFormat: Text.PlainText
                 opacity: 0.85

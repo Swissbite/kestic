@@ -295,8 +295,19 @@ msgid "A backup already exists here – Kestic will connect it."
 msgstr "Hier liegt bereits ein Backup – Kestic verbindet es."
 
 #: gui/src/backend/destinations.rs
+msgid ""
+"Backup partition unmounted. Other partitions on the drive are still mounted."
+msgstr ""
+"Backup-Partition ausgehängt. Andere Partitionen auf dem Laufwerk sind noch "
+"eingehängt."
+
+#: gui/src/backend/destinations.rs
 msgid "Could not test the recovery kit."
 msgstr "Das Wiederherstellungs-Kit konnte nicht geprüft werden."
+
+#: gui/src/backend/destinations.rs
+msgid "Drive safely removed. You can unplug it now."
+msgstr "Laufwerk sicher entfernt. Sie können es jetzt abziehen."
 
 #: gui/src/backend/destinations.rs
 msgid "No backup here yet – Kestic will create a new one."
@@ -1226,6 +1237,19 @@ msgid "You have unsaved changes to retention rules."
 msgstr "Es gibt ungespeicherte Änderungen an den Aufbewahrungsregeln."
 
 #: gui/src/backup/BackupScheduleEditPage.qml
+msgid "At least"
+msgstr "Mindestens"
+
+#: gui/src/backup/BackupScheduleEditPage.qml
+msgid ""
+"Automatically backs up when this drive is connected, if the minimum interval "
+"has elapsed. Disconnected drives are never marked as overdue."
+msgstr ""
+"Sichert automatisch, sobald dieses Laufwerk angeschlossen wird und der "
+"Mindestabstand vergangen ist. Nicht angeschlossene Laufwerke gelten nie als "
+"überfällig."
+
+#: gui/src/backup/BackupScheduleEditPage.qml
 msgid "Backup frequency"
 msgstr "Backup-Häufigkeit"
 
@@ -1236,6 +1260,10 @@ msgstr "Datum wählen…"
 #: gui/src/backup/BackupScheduleEditPage.qml
 msgid "Choose start date"
 msgstr "Startdatum wählen"
+
+#: gui/src/backup/BackupScheduleEditPage.qml
+msgid "Days before unplugged reminder"
+msgstr "Tage bis zur Erinnerung bei getrenntem Laufwerk"
 
 #: gui/src/backup/BackupScheduleEditPage.qml
 msgid "Every"
@@ -1281,6 +1309,14 @@ msgstr ""
 "markiert."
 
 #: gui/src/backup/BackupScheduleEditPage.qml
+msgid "Minimum interval in hours"
+msgstr "Mindestabstand in Stunden"
+
+#: gui/src/backup/BackupScheduleEditPage.qml
+msgid "Minimum interval:"
+msgstr "Mindestabstand:"
+
+#: gui/src/backup/BackupScheduleEditPage.qml
 msgid "Minute"
 msgstr "Minute"
 
@@ -1317,6 +1353,16 @@ msgid "Start date: %1"
 msgstr "Startdatum: %1"
 
 #: gui/src/backup/BackupScheduleEditPage.qml
+msgid "Unplugged drive:"
+msgstr "Nicht angeschlossenes Laufwerk:"
+
+#: gui/src/backup/BackupScheduleEditPage.qml
+msgid "Use custom reminder threshold (default: %1 day)"
+msgid_plural "Use custom reminder threshold (default: %1 days)"
+msgstr[0] "Eigene Erinnerungsfrist festlegen (Standard: %1 Tag)"
+msgstr[1] "Eigene Erinnerungsfrist festlegen (Standard: %1 Tage)"
+
+#: gui/src/backup/BackupScheduleEditPage.qml
 msgid "Use global default (%1 missed run)"
 msgid_plural "Use global default (%1 missed runs)"
 msgstr[0] "Globalen Standard verwenden (%1 verpasster Termin)"
@@ -1335,6 +1381,12 @@ msgid "day"
 msgid_plural "days"
 msgstr[0] "Tag"
 msgstr[1] "Tage"
+
+#: gui/src/backup/BackupScheduleEditPage.qml
+msgid "day without connection"
+msgid_plural "days without connection"
+msgstr[0] "Tag ohne Verbindung"
+msgstr[1] "Tage ohne Verbindung"
 
 #: gui/src/backup/BackupScheduleEditPage.qml
 msgid "hour"
@@ -3750,6 +3802,10 @@ msgid "Restore Files"
 msgstr "Dateien wiederherstellen"
 
 #: gui/src/overview/OverviewPage.qml
+msgid "Safely Remove: %1"
+msgstr "Sicher entfernen: %1"
+
+#: gui/src/overview/OverviewPage.qml
 msgid "Start all available backups"
 msgstr "Alle verfügbaren Backups starten"
 
@@ -5279,6 +5335,12 @@ msgid "Cancelled"
 msgstr "Abgebrochen"
 
 #: gui/src/status_texts.rs
+msgid "Drive not plugged in for %1 day"
+msgid_plural "Drive not plugged in for %1 days"
+msgstr[0] "Laufwerk seit %1 Tag nicht eingesteckt"
+msgstr[1] "Laufwerk seit %1 Tagen nicht eingesteckt"
+
+#: gui/src/status_texts.rs
 msgid "Failed"
 msgstr "Fehlgeschlagen"
 
@@ -5557,6 +5619,10 @@ msgstr "Laufwerk"
 #: gui/src/ui_texts.rs
 msgid "Drive (%1)"
 msgstr "Laufwerk (%1)"
+
+#: gui/src/ui_texts.rs
+msgid "Drive not plugged in"
+msgstr "Laufwerk nicht eingesteckt"
 
 #: gui/src/ui_texts.rs
 msgid "Earlier snapshots on ‘%1’"
@@ -5887,6 +5953,10 @@ msgstr "S3-kompatibler Speicher"
 #: gui/src/ui_texts.rs
 msgid "SFTP"
 msgstr "SFTP"
+
+#: gui/src/ui_texts.rs
+msgid "Safely remove this drive"
+msgstr "Dieses Laufwerk sicher entfernen"
 
 #: gui/src/ui_texts.rs
 msgid "Sat"
@@ -7810,7 +7880,8 @@ msgstr "Ein Backup hat geplante Termine verpasst"
 msgid ""
 "A backup on a removable drive finished and the drive can be safely removed"
 msgstr ""
-"Ein Backup auf einem Wechsellaufwerk wurde abgeschlossen und das Laufwerk kann sicher entfernt werden"
+"Ein Backup auf einem Wechsellaufwerk wurde abgeschlossen und das Laufwerk "
+"kann sicher entfernt werden"
 
 #: packaging/kestic.notifyrc
 msgid "A backup succeeded with unreadable files or open retention work"

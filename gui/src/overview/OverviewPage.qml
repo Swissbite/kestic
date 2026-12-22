@@ -438,6 +438,14 @@ Kirigami.ScrollablePage {
             spacing: Kirigami.Units.largeSpacing
 
             LiteralMessage {
+                objectName: "overviewLastActionErrorBanner"
+                Layout.fillWidth: true
+                type: Kirigami.MessageType.Error
+                visible: appBackend.last_action_error !== ""
+                plainText: appBackend.last_action_error
+            }
+
+            LiteralMessage {
                 id: startAllSkippedBanner
                 objectName: "startAllSkippedBanner"
                 Layout.fillWidth: true
@@ -606,6 +614,9 @@ Kirigami.ScrollablePage {
                         required property string availabilityReason
                         required property bool available
                         required property bool destinationAvailable
+                        required property bool destinationIsRemovable
+                        required property bool destinationBusy
+                        required property bool lastRunOk
                         required property bool hasError
                         required property bool isRunning
                         required property string activeRunId
@@ -734,6 +745,7 @@ Kirigami.ScrollablePage {
                             Controls.Label {
                                 objectName: "cardBackUpNowReasonLabel"
                                 visible: !card.isRunning && !card.available && card.availabilityReason !== ""
+                                    && card.statusIcon !== "drive-removable-media"
                                     && (card.statusText + "\n" + card.pendingReasonsText).toLowerCase()
                                         .indexOf(card.availabilityReason.toLowerCase()) < 0
                                 text: card.availabilityReason
@@ -842,6 +854,17 @@ Kirigami.ScrollablePage {
                                     }
 
                                     Controls.Button {
+                                        objectName: "overviewSafelyRemoveButton"
+                                        width: Math.min(implicitWidth, cardActionsFlow.width)
+                                        visible: !card.isRunning && card.destinationIsRemovable && card.destinationAvailable && card.lastRunOk
+                                        icon.name: "media-eject-symbolic"
+                                        text: Texts.label("safely_remove")
+                                        enabled: !card.destinationBusy && appBackend.daemon_usable
+                                        Accessible.name: i18n("Safely Remove: %1", card.name)
+                                        onClicked: appBackend.ejectDestination(card.destinationId)
+                                    }
+
+                                    Controls.Button {
                                         width: Math.min(implicitWidth, cardActionsFlow.width)
                                         visible: card.isRunning
                                         enabled: appBackend.daemon_usable
@@ -880,6 +903,14 @@ Kirigami.ScrollablePage {
                                                 : Texts.label("back_up_now")
                                             enabled: card.available && !card.isRunning && appBackend.blocking_kind === ""
                                             onTriggered: appBackend.startBackup(card.backupId)
+                                        }
+                                        Controls.MenuItem {
+                                            objectName: "overviewCardSafelyRemoveMenuItem"
+                                            visible: card.destinationIsRemovable && card.destinationAvailable
+                                            height: visible ? implicitHeight : 0
+                                            enabled: !card.isRunning && !card.destinationBusy && appBackend.daemon_usable
+                                            text: Texts.label("safely_remove")
+                                            onTriggered: appBackend.ejectDestination(card.destinationId)
                                         }
                                         Controls.MenuItem {
                                             text: Texts.label("show_command")

@@ -61,6 +61,7 @@ const SMOKE_CPP_FILES: &[&str] = &[
     "src/smoke/smoke_layout_invariants.cpp",
     "src/smoke/smoke_m8_layout_sweep.cpp",
     "src/smoke/smoke_m15_747.cpp",
+    "src/smoke/smoke_m9_s708.cpp",
 ];
 
 const SMOKE_HEADERS: &[&str] = &[
