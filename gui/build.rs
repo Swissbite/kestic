@@ -103,6 +103,7 @@ const QML_FILES: &[&str] = &[
     "src/backup/BackupDetailPage.qml",
     "src/backup/BackupSourceEditPage.qml",
     "src/backup/BackupExcludesEditPage.qml",
+    "src/backup/ImportExcludeFoldersDialog.qml",
     "src/backup/BackupRetentionPage.qml",
     "src/backup/RetentionTimeline.qml",
     "src/backup/BackupPreviewPage.qml",

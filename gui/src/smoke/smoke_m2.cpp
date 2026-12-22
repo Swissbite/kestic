@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "src/smoke/smoke_common.h"
+#include "src/smoke/smoke_layout_invariants.h"
 
 #include <QAccessible>
 #include <QJSValue>
@@ -1228,6 +1229,94 @@ void scene_exclude_picker(const Scene& s) {
     smoke_finish("M2", warnings.get(), window, QString());
 }
 
+// m2-exclude-import (AC-M8-550-3)
+void scene_exclude_import(const Scene& s) {
+    QQuickWindow* window = s.window;
+    QObject* backend = s.backend;
+    const auto& warnings = s.warnings;
+    const QString& out_path = s.out_path;
+
+    wait_until([&] { return child_item(window, "overviewPage") != nullptr; }, 3000);
+    const QString bid = backup_id_at(window, 0);
+    SMOKE_CHECK("M2", 55000, !bid.isEmpty(), "AC-M8-550-3: backup_id_at(0) missing");
+    QMetaObject::invokeMethod(window, "openBackupDetailById", Q_ARG(QVariant, bid));
+    wait_until([&] { return child_item(window, "editExcludesRow") != nullptr; }, 2000);
+    wait_until([&] { return !pages_moving(window); }, 2000);
+    QQuickItem* excl_row = child_item(window, "editExcludesRow");
+    SMOKE_CHECK("M2", 55001, excl_row != nullptr, "AC-M8-550-3: editExcludesRow missing");
+    QMetaObject::invokeMethod(window, "focusItemInPageStack",
+        Q_ARG(QVariant, QVariant::fromValue<QObject*>(excl_row)));
+    wait_until([&] { return window->activeFocusItem() == excl_row; }, 500);
+    press_until(window, Qt::Key_Return,
+        [&] { return child_item(window, "backupExcludesEditPage") != nullptr; }, 1000);
+
+    QQuickItem* excl_page = child_item(window, "backupExcludesEditPage");
+    QQuickItem* import_btn = child_item(window, "importExcludeFoldersButton");
+    QQuickItem* add_btn = child_item(window, "addExcludeFolderButton");
+    SMOKE_CHECK2("M2", 55002, excl_page != nullptr, add_btn != nullptr,
+        "AC-M8-550-3: backupExcludesEditPage or addExcludeFolderButton missing");
+    SMOKE_CHECK("M2", 55003,
+        import_btn && import_btn->isVisible() && !backend->property("expert_mode").toBool(),
+        "AC-M8-550-3(a): importExcludeFoldersButton must be visible in simple mode when importable lines exist");
+
+    // First open and close with Esc to verify focus returns to importExcludeFoldersButton.
+    SMOKE_CLICK("M2", 55004, window, import_btn, "open importExcludeFoldersDialog");
+    QObject* dlg = child_object(window, "importExcludeFoldersDialog");
+    SMOKE_CHECK_OPENED("M2", 55005, dlg, "AC-M8-550-3(a): importExcludeFoldersDialog did not open");
+    wait_until([&] { return is_open(dlg) && !dlg->property("loading").toBool(); }, 3000);
+    SMOKE_CHECK("M2", 55006, !dlg->property("loading").toBool(),
+        "AC-M8-550-3(a): importExcludeFoldersDialog did not finish loading");
+
+    const QVariantList importable = dlg->property("importableItems").toList();
+    const QVariantList kept = dlg->property("keptItems").toList();
+    SMOKE_CHECK2("M2", 55007, importable.size() == 3, kept.size() == 3,
+        QStringLiteral("AC-M8-550-3(a): expected 3 importable and 3 kept items, got %1 and %2")
+            .arg(importable.size()).arg(kept.size()));
+
+    // Check layout invariants on the open dialog in both wide and narrow, EN and DE.
+    LayoutInvariantOptions opts;
+    opts.screen_name = QStringLiteral("import-exclude-folders");
+    opts.layout_mode = window->width() < 600 ? QStringLiteral("narrow") : QStringLiteral("wide");
+    opts.lang = s.lang;
+    settle_for_layout(window);
+    SMOKE_CHECK("M2", 55008, assert_window_layout_invariants(window, opts, 55009) == 0,
+        "AC-M8-550-3(c): layout invariants failed on importExcludeFoldersDialog");
+
+    if (!out_path.isEmpty()) {
+        save_screenshot(window, out_path);
+    }
+
+    send_key(window, Qt::Key_Escape);
+    wait_until([&] { return is_closed(dlg); }, 1500);
+    wait_until([&] { return window->activeFocusItem() == import_btn; }, 1000);
+    SMOKE_CHECK("M2", 55010, window->activeFocusItem() == import_btn,
+        "AC-M8-550-3(c): Esc must return focus to importExcludeFoldersButton");
+
+    // Reopen via Space, confirm import, verify draft-only update and fallback focus.
+    send_key(window, Qt::Key_Space);
+    wait_until([&] { return is_open(dlg) && !dlg->property("loading").toBool(); }, 3000);
+    QObject* confirm_act = child_object(window, "importExcludeFoldersConfirmAction");
+    SMOKE_CHECK("M2", 55011, confirm_act && confirm_act->property("enabled").toBool(),
+        "AC-M8-550-3(b): importExcludeFoldersConfirmAction must be enabled");
+    QMetaObject::invokeMethod(confirm_act, "trigger");
+    wait_until([&] { return is_closed(dlg); }, 1500);
+
+    wait_until([&] { return excl_page->property("dirty").toBool(); }, 1000);
+    const QStringList new_folders = excl_page->property("folders").toStringList();
+    const QString new_lines = excl_page->property("excludesText").toString();
+    SMOKE_CHECK3("M2", 55013,
+        new_folders.size() == 3,
+        !new_lines.contains(QLatin1String("MissingFolder")) && new_lines.contains(QLatin1String("*.tmp")),
+        excl_page->property("dirty").toBool(),
+        "AC-M8-550-3(b): confirming must update folders and lines as dirty draft");
+    wait_until([&] { return window->activeFocusItem() == import_btn; }, 1000);
+    SMOKE_CHECK("M2", 55014, window->activeFocusItem() == import_btn,
+        QStringLiteral("AC-M8-550-3(c): confirming import must restore focus to importExcludeFoldersButton (focus=%1)")
+            .arg(describe_focus_item(window->activeFocusItem())));
+
+    smoke_finish("M2", warnings.get(), window, QString());
+}
+
 } // namespace
 
 void run_m2_smoke_scenario(
@@ -1248,6 +1337,7 @@ void run_m2_smoke_scenario(
         { "m2-exit3-unreadable-and-add-exclude", scene_exit3_unreadable_and_add_exclude },
         { "m2-drive-unmounted-nested-and-full-config", scene_drive_unmounted_nested_and_full_config },
         { "m2-exclude-picker", scene_exclude_picker },
+        { "m2-exclude-import", scene_exclude_import },
     };
     if (auto* fn = find_scenario(kScenarios, scen)) {
         fn(Scene {window, backend, warnings, out_path, lang});

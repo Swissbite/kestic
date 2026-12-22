@@ -638,6 +638,10 @@ msgid "Ignore upper/lower case (--iexclude)"
 msgstr "Groß-/Kleinschreibung ignorieren (--iexclude)"
 
 #: gui/src/backup/BackupExcludesEditPage.qml
+msgid "Import Folders from Expert Rules…"
+msgstr "Ordner aus Expertenregeln übernehmen…"
+
+#: gui/src/backup/BackupExcludesEditPage.qml
 msgid "Marker file name for excluding folders"
 msgstr "Name der Markierungsdatei zum Ausschließen von Ordnern"
 
@@ -1343,6 +1347,84 @@ msgstr "Trotzdem ausführen"
 #: gui/src/backup/ConditionOverrideDialog.qml
 msgid "Run Conditions Not Met"
 msgstr "Laufbedingungen nicht erfüllt"
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid "Already in Excluded Folders"
+msgstr "Bereits in „Ausgeschlossene Ordner“"
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid "Checking Expert Rules…"
+msgstr "Expertenregeln werden geprüft…"
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid "Contains ‘..’"
+msgstr "Enthält „..“"
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid "Exception (!)"
+msgstr "Ausnahme (!)"
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid "Follows an exception (!)"
+msgstr "Folgt auf eine Ausnahme (!)"
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid "Glob pattern"
+msgstr "Glob-Muster"
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid "Import"
+msgstr "Übernehmen"
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid "Import %1"
+msgstr "%1 übernehmen"
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid "Import %1 Folder"
+msgid_plural "Import %1 Folders"
+msgstr[0] "%1 Ordner übernehmen"
+msgstr[1] "%1 Ordner übernehmen"
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid "Import Folders from Expert Rules"
+msgstr "Ordner aus Expertenregeln übernehmen"
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid "No folder paths can be imported from Expert Rules."
+msgstr "Aus den Expertenregeln können keine Ordnerpfade übernommen werden."
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid "Not found on disk"
+msgstr "Nicht auf dem Datenträger gefunden"
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid "Not found on disk · Already in Excluded Folders"
+msgstr "Nicht auf dem Datenträger gefunden · Bereits in „Ausgeschlossene Ordner“"
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid "Regular file"
+msgstr "Reguläre Datei"
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid "Relative pattern"
+msgstr "Relatives Muster"
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid ""
+"Selected paths are moved to Excluded Folders without changing backup "
+"behaviour:"
+msgstr ""
+"Ausgewählte Pfade werden in „Ausgeschlossene Ordner“ übernommen, ohne das "
+"Sicherungsverhalten zu ändern:"
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid "Stays in Expert Rules"
+msgstr "Bleibt in den Expertenregeln"
+
+#: gui/src/backup/ImportExcludeFoldersDialog.qml
+msgid "Uses variable or ‘~’"
+msgstr "Verwendet Variable oder „~“"
 
 #: gui/src/backup/RemoveBackupDialog.qml
 msgid "Backup removed from Kestic"
@@ -6156,6 +6238,12 @@ msgid "%1 does not exist; choose a folder"
 msgstr "%1 existiert nicht; bitte einen Ordner wählen"
 
 #: i18n/src/messages.rs
+msgid "%1 error"
+msgid_plural "%1 errors"
+msgstr[0] "%1 Fehler"
+msgstr[1] "%1 Fehler"
+
+#: i18n/src/messages.rs
 msgid "%1 hour ago"
 msgid_plural "%1 hours ago"
 msgstr[0] "vor %1 Stunde"
@@ -6206,6 +6294,30 @@ msgstr "%1: stellt wieder her"
 #: i18n/src/messages.rs
 msgid "%1: restoring · %2"
 msgstr "%1: stellt wieder her · %2"
+
+#: i18n/src/messages.rs
+msgid "%2: backing up · %3 · %1 error"
+msgid_plural "%2: backing up · %3 · %1 errors"
+msgstr[0] "%2: sichert · %3 · %1 Fehler"
+msgstr[1] "%2: sichert · %3 · %1 Fehler"
+
+#: i18n/src/messages.rs
+msgid "%2: backing up · looking through files · %1 error"
+msgid_plural "%2: backing up · looking through files · %1 errors"
+msgstr[0] "%2: sichert · Dateien werden durchgesehen · %1 Fehler"
+msgstr[1] "%2: sichert · Dateien werden durchgesehen · %1 Fehler"
+
+#: i18n/src/messages.rs
+msgid "%2: restoring · %1 error"
+msgid_plural "%2: restoring · %1 errors"
+msgstr[0] "%2: stellt wieder her · %1 Fehler"
+msgstr[1] "%2: stellt wieder her · %1 Fehler"
+
+#: i18n/src/messages.rs
+msgid "%2: restoring · %3 · %1 error"
+msgid_plural "%2: restoring · %3 · %1 errors"
+msgstr[0] "%2: stellt wieder her · %3 · %1 Fehler"
+msgstr[1] "%2: stellt wieder her · %3 · %1 Fehler"
 
 #: i18n/src/messages.rs
 msgid "1 Hour"
@@ -6429,6 +6541,18 @@ msgstr "Läuft gerade: %1"
 #: i18n/src/messages.rs
 msgid "Currently running: %1 (%2)"
 msgstr "Läuft gerade: %1 (%2)"
+
+#: i18n/src/messages.rs
+msgid "Currently running: %2 (%3) · %1 error"
+msgid_plural "Currently running: %2 (%3) · %1 errors"
+msgstr[0] "Läuft gerade: %2 (%3) · %1 Fehler"
+msgstr[1] "Läuft gerade: %2 (%3) · %1 Fehler"
+
+#: i18n/src/messages.rs
+msgid "Currently running: %2 · %1 error"
+msgid_plural "Currently running: %2 · %1 errors"
+msgstr[0] "Läuft gerade: %2 · %1 Fehler"
+msgstr[1] "Läuft gerade: %2 · %1 Fehler"
 
 #: i18n/src/messages.rs
 msgid "Custom restic path is invalid (%1): %2"
@@ -7568,45 +7692,3 @@ msgstr "Übersicht über alle Backups und ihren Zustand"
 #: packaging/screenshots.tsv
 msgid "Set the schedule of a backup"
 msgstr "Zeitplan eines Backups festlegen"
-
-#: i18n/src/messages.rs
-msgid "%1 error"
-msgid_plural "%1 errors"
-msgstr[0] "%1 Fehler"
-msgstr[1] "%1 Fehler"
-
-#: i18n/src/messages.rs
-msgid "%2: backing up · looking through files · %1 error"
-msgid_plural "%2: backing up · looking through files · %1 errors"
-msgstr[0] "%2: sichert · Dateien werden durchgesehen · %1 Fehler"
-msgstr[1] "%2: sichert · Dateien werden durchgesehen · %1 Fehler"
-
-#: i18n/src/messages.rs
-msgid "%2: backing up · %3 · %1 error"
-msgid_plural "%2: backing up · %3 · %1 errors"
-msgstr[0] "%2: sichert · %3 · %1 Fehler"
-msgstr[1] "%2: sichert · %3 · %1 Fehler"
-
-#: i18n/src/messages.rs
-msgid "%2: restoring · %1 error"
-msgid_plural "%2: restoring · %1 errors"
-msgstr[0] "%2: stellt wieder her · %1 Fehler"
-msgstr[1] "%2: stellt wieder her · %1 Fehler"
-
-#: i18n/src/messages.rs
-msgid "%2: restoring · %3 · %1 error"
-msgid_plural "%2: restoring · %3 · %1 errors"
-msgstr[0] "%2: stellt wieder her · %3 · %1 Fehler"
-msgstr[1] "%2: stellt wieder her · %3 · %1 Fehler"
-
-#: i18n/src/messages.rs
-msgid "Currently running: %2 · %1 error"
-msgid_plural "Currently running: %2 · %1 errors"
-msgstr[0] "Läuft gerade: %2 · %1 Fehler"
-msgstr[1] "Läuft gerade: %2 · %1 Fehler"
-
-#: i18n/src/messages.rs
-msgid "Currently running: %2 (%3) · %1 error"
-msgid_plural "Currently running: %2 (%3) · %1 errors"
-msgstr[0] "Läuft gerade: %2 (%3) · %1 Fehler"
-msgstr[1] "Läuft gerade: %2 (%3) · %1 Fehler"

@@ -6,7 +6,7 @@
 
 use crate::excludes::{
     ExcludeLintKind, ExcludeLintWarning, ExcludeRules, expand_folder_rule_path,
-    normalize_folder_rule,
+    has_importable_exclude_folders, normalize_folder_rule,
 };
 use crate::mount::normalize_lexical_path;
 use serde::{Deserialize, Serialize};
@@ -72,6 +72,8 @@ pub struct ExcludeFormState {
     pub(crate) expert_rule_count: usize,
     /// The options set in `rules` that «Test path» does not look at.
     pub(crate) unchecked_by_path_test: Vec<UncheckedOption>,
+    /// Whether `lines_text` contains at least one anchored plain folder path eligible for import.
+    pub(crate) has_importable_folders: bool,
 }
 
 /// An option of the exclude rules that «Test path» does not evaluate.
@@ -202,6 +204,7 @@ impl ExcludeForm {
             dirty: comparable(&rules) != comparable(saved),
             expert_rule_count: rules.expert_rule_count(),
             unchecked_by_path_test: options_not_checked_by_path_test(&rules),
+            has_importable_folders: has_importable_exclude_folders(&self.lines_text),
             rules,
         }
     }

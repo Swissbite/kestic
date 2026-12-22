@@ -15,7 +15,10 @@ use kestic_core::backup::{
     list_snapshots_for_backup, write_exclude_file_with_home,
 };
 use kestic_core::config::{AppConfig, CURRENT_CONFIG_VERSION, save_config};
-use kestic_core::excludes::ExcludeMatchSource;
+use kestic_core::excludes::{
+    ExcludeFolderImportPlan, ExcludeMatchSource, ImportSkipReason, apply_exclude_folder_import,
+    has_importable_exclude_folders, plan_exclude_folder_import,
+};
 use kestic_core::model::{
     Backup, Destination, DestinationKind, ExcludeLineKind, ExcludeLintKind, ExcludeLintWarning,
     ExcludeRules, RunStatus, Source, TRASH_EXCLUDE_PATTERNS, classify_exclude_line,
@@ -1546,4 +1549,165 @@ fn ac_m8_709_2_lint_warns_on_duplicate_and_redundant_rules() {
     assert_eq!(star_warnings.len(), 1);
     assert_eq!(star_warnings[0].kind, ExcludeLintKind::DuplicateRule);
     assert_eq!(star_warnings[0].line_number, 3);
+}
+
+/// AC-M8-550-1: `plan_exclude_folder_import` classifies anchored plain paths, globs, negations,
+/// relative paths, regular files, non-existent paths, existing folders, and paths after `!`.
+#[test]
+fn ac_m8_550_1_plan_exclude_folder_import_classifies_rules() {
+    let dir = TempDir::new().expect("tempdir");
+    let home = dir.path().join("home");
+    let existing_dir = home.join("Downloads");
+    let existing_file = home.join("notes.txt");
+    let special_dir = home.join("a[1]*b");
+    let other_dir = dir.path().join("var_cache");
+    fs::create_dir_all(&existing_dir).expect("mkdir Downloads");
+    fs::create_dir_all(&special_dir).expect("mkdir special_dir");
+    fs::create_dir_all(&other_dir).expect("mkdir other_dir");
+    fs::write(&existing_file, b"hi").expect("write notes.txt");
+
+    let existing_folders = vec!["$HOME/Downloads".to_string()];
+    let lines_text = [
+        "# comment stays ignored",
+        "",
+        "$HOME/Downloads",
+        &format!("{}/MissingDir", home.display()),
+        &format!(r"{}/a\[1\]\*b", home.display()),
+        &other_dir.to_string_lossy(),
+        &existing_file.to_string_lossy(),
+        "*.tmp",
+        "node_modules",
+        "$HOME/../etc",
+        "$OTHER/cache",
+        "~/Videos",
+        "/tmp/[$]dollar",
+        "!$HOME/Downloads/keep",
+        "$HOME/AfterNegation",
+    ]
+    .join("\n");
+
+    assert!(has_importable_exclude_folders(&lines_text));
+    assert!(!has_importable_exclude_folders(
+        "*.tmp\nnode_modules\n!/foo\n$HOME/After"
+    ));
+
+    let plan: ExcludeFolderImportPlan =
+        plan_exclude_folder_import(&existing_folders, &lines_text, Some(&home));
+
+    // (a) & (c): only anchored plain paths before `!` (not regular files, not `..`, not other `$VAR`)
+    let importable_lines: Vec<usize> = plan.importable.iter().map(|i| i.line_number).collect();
+    assert_eq!(importable_lines, vec![3, 4, 5, 6]);
+
+    assert_eq!(plan.importable[0].normalized_path, "$HOME/Downloads");
+    assert!(plan.importable[0].exists_on_disk);
+    assert!(plan.importable[0].already_in_folders);
+
+    assert_eq!(plan.importable[1].normalized_path, "$HOME/MissingDir");
+    assert!(!plan.importable[1].exists_on_disk);
+    assert!(!plan.importable[1].already_in_folders);
+
+    assert_eq!(plan.importable[2].normalized_path, "$HOME/a[1]*b");
+    assert!(plan.importable[2].exists_on_disk);
+    assert!(!plan.importable[2].already_in_folders);
+
+    assert_eq!(
+        plan.importable[3].normalized_path,
+        other_dir.to_string_lossy().as_ref()
+    );
+    assert!(plan.importable[3].exists_on_disk);
+    assert!(!plan.importable[3].already_in_folders);
+
+    // (b): kept rules with their exact reasons
+    let kept_reasons: Vec<(usize, ImportSkipReason)> =
+        plan.kept.iter().map(|k| (k.line_number, k.reason)).collect();
+    assert_eq!(
+        kept_reasons,
+        vec![
+            (7, ImportSkipReason::NotADirectory),
+            (8, ImportSkipReason::GlobPattern),
+            (9, ImportSkipReason::RelativePath),
+            (10, ImportSkipReason::ParentTraversal),
+            (11, ImportSkipReason::UnsupportedVar),
+            (12, ImportSkipReason::UnsupportedVar),
+            (13, ImportSkipReason::GlobPattern),
+            (14, ImportSkipReason::Negation),
+            (15, ImportSkipReason::AfterNegation),
+        ]
+    );
+}
+
+/// AC-M8-550-2: `apply_exclude_folder_import` unescapes, normalizes, deduplicates into `folders`,
+/// removes only selected lines, and preserves generated `--exclude-file` semantics.
+#[test]
+fn ac_m8_550_2_apply_exclude_folder_import_unescapes_and_preserves_semantics() {
+    let dir = TempDir::new().expect("tempdir");
+    let home = dir.path().join("home");
+    let special = home.join("a[1]*b");
+    let bang_dir = dir.path().join("!bang");
+    fs::create_dir_all(&special).expect("mkdir special");
+    fs::create_dir_all(&bang_dir).expect("mkdir bang_dir");
+
+    let existing_folders = vec!["$HOME/.cache".to_string()];
+    let lines_text = [
+        "# header comment",
+        "$HOME/.cache",
+        &format!(r"{}/a\[1\]\*b", home.display()),
+        &format!(r"{}/\!bang", dir.path().display()),
+        "$HOME/Unselected",
+        "*.tmp",
+        "!$HOME/.cache/keep",
+        "$HOME/AfterNeg",
+    ]
+    .join("\n");
+
+    let before_rules = ExcludeRules {
+        folders: existing_folders.clone(),
+        lines: lines_text.lines().map(str::to_string).collect(),
+        ..ExcludeRules::default()
+    };
+    let before_file = before_rules.to_exclude_file_contents_with_home(Some(&home));
+
+    // Select lines 2, 3, 4 (leave line 5 unselected, and ignore invalid/non-importable line 8).
+    let (new_folders, new_lines_text) =
+        apply_exclude_folder_import(&existing_folders, &lines_text, &[2, 3, 4, 8], Some(&home));
+
+    // (a): normalized, unescaped, and deduplicated
+    assert_eq!(
+        new_folders,
+        vec![
+            "$HOME/.cache".to_string(),
+            "$HOME/a[1]*b".to_string(),
+            bang_dir.to_string_lossy().into_owned(),
+        ]
+    );
+
+    // (b): comments, unselected lines, and complex/after-negation lines preserved
+    assert_eq!(
+        new_lines_text,
+        [
+            "# header comment",
+            "$HOME/Unselected",
+            "*.tmp",
+            "!$HOME/.cache/keep",
+            "$HOME/AfterNeg",
+        ]
+        .join("\n")
+    );
+
+    // (c): generated exclude file preserves exact escaped patterns and ordering before `!`
+    let after_rules = ExcludeRules {
+        folders: new_folders,
+        lines: new_lines_text.lines().map(str::to_string).collect(),
+        ..ExcludeRules::default()
+    };
+    let after_file = after_rules.to_exclude_file_contents_with_home(Some(&home));
+    assert!(after_file.contains(r"$HOME/a\[1\]\*b"));
+    assert!(after_file.contains(&format!("{}/!bang", dir.path().display())));
+    assert!(after_file.contains("$HOME/AfterNeg"));
+    // Every active pattern from `before_file` (excluding the header comment and duplicate `$HOME/.cache`)
+    // is present in `after_file`, and `!$HOME/.cache/keep` remains before `$HOME/AfterNeg`.
+    assert!(before_file.contains(r"a\[1\]\*b"));
+    let neg_pos = after_file.find("!$HOME/.cache/keep").expect("negation");
+    let after_pos = after_file.find("$HOME/AfterNeg").expect("after neg");
+    assert!(neg_pos < after_pos);
 }

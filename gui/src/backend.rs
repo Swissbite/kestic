@@ -1297,6 +1297,23 @@ pub(crate) mod qobject {
         ) -> QString;
 
         #[qinvokable]
+        #[cxx_name = "planExcludeFolderImport"]
+        fn plan_exclude_folder_import(
+            self: Pin<&mut KesticApp>,
+            folders_json: &QString,
+            lines_text: &QString,
+        ) -> i32;
+
+        #[qinvokable]
+        #[cxx_name = "applyExcludeFolderImport"]
+        fn apply_exclude_folder_import(
+            self: &KesticApp,
+            folders_json: &QString,
+            lines_text: &QString,
+            selected_lines_json: &QString,
+        ) -> QString;
+
+        #[qinvokable]
         #[cxx_name = "excludeUncheckedOptionsText"]
         fn exclude_unchecked_options_text(self: &KesticApp, keys_json: &QString) -> QString;
 

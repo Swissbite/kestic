@@ -566,3 +566,61 @@ fn issue_549_excludes_picker_multi_select_and_keyboard_gui_smoke() {
     }
     fs::set_permissions(&locked_dir, fs::Permissions::from_mode(0o755)).expect("restore perms");
 }
+
+/// AC-M8-550-3: Importing plain folder paths from Expert Rules shows preview dialog, updates
+/// editor draft only, restores focus, and passes DE/EN wide/narrow layout invariants.
+#[test]
+fn issue_550_excludes_import_folders_gui_smoke() {
+    let fx = SmokeFixture::new("m2-exclude-import", common::latest_restic());
+    let iso = &fx.iso;
+    let restic = &fx.restic;
+
+    let src_dir = iso.root.join("src_import");
+    let repo_dir = iso.root.join("repo_import");
+    fs::create_dir_all(src_dir.join("alpha")).expect("create alpha");
+    fs::create_dir_all(src_dir.join("beta")).expect("create beta");
+    fs::write(src_dir.join("notes.txt"), b"file").expect("write notes.txt");
+
+    let (dest, _pw) = local_destination(&fx, "Vault", &repo_dir);
+    let mut backup =
+        Backup::new("Import Test", Source::folder(&src_dir), dest.id.clone()).expect("backup");
+    backup
+        .excludes
+        .folders
+        .push(src_dir.join("alpha").to_string_lossy().into_owned());
+    backup.excludes.lines = vec![
+        "# keep comment".to_string(),
+        src_dir.join("alpha").to_string_lossy().into_owned(),
+        src_dir.join("beta").to_string_lossy().into_owned(),
+        src_dir.join("MissingFolder").to_string_lossy().into_owned(),
+        src_dir.join("notes.txt").to_string_lossy().into_owned(),
+        "*.tmp".to_string(),
+        "node_modules".to_string(),
+    ];
+
+    let cfg = AppConfig {
+        restic_provider: ResticProvider::Custom {
+            path: restic.clone(),
+        },
+        destinations: vec![dest],
+        backups: vec![backup],
+        ..AppConfig::default()
+    };
+    save_config(&iso.config_path(), &cfg).expect("save import fixture");
+
+    for (layout, lang, shot) in [
+        (
+            "wide",
+            "en",
+            "target/smoke-artifacts/m2-exclude-import-wide-en.png",
+        ),
+        (
+            "narrow",
+            "de",
+            "target/smoke-artifacts/m2-exclude-import-narrow-de.png",
+        ),
+    ] {
+        let _daemon = fx.daemon(lang);
+        fx.ctx().run("m2-exclude-import", layout, lang, shot, &[]);
+    }
+}
