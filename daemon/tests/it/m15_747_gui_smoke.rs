@@ -45,7 +45,7 @@ fn ac_m15_747_1_run_maintenance_button_and_dialog() {
                     );
                     let fx = smoke_rig.rig.add_backup("Home", |_| {});
                     backup_id = fx.backup.id.clone();
-                    dest_id = fx.dest.id.clone();
+                    dest_id = fx.dest.id;
                     smoke_rig.rig.daemon.stop();
                 }
 
