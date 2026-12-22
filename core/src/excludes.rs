@@ -1441,7 +1441,10 @@ fn unescape_exclude_path(raw: &str) -> String {
     out
 }
 
-fn classify_import_candidate(trimmed: &str, seen_negation: bool) -> Result<String, ImportSkipReason> {
+fn classify_import_candidate(
+    trimmed: &str,
+    seen_negation: bool,
+) -> Result<String, ImportSkipReason> {
     match classify_exclude_line(trimmed) {
         ExcludeLineKind::BlankOrComment => Err(ImportSkipReason::RelativePath),
         ExcludeLineKind::Negated(_) => Err(ImportSkipReason::Negation),

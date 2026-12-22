@@ -1618,8 +1618,11 @@ fn ac_m8_550_1_plan_exclude_folder_import_classifies_rules() {
     assert!(!plan.importable[3].already_in_folders);
 
     // (b): kept rules with their exact reasons
-    let kept_reasons: Vec<(usize, ImportSkipReason)> =
-        plan.kept.iter().map(|k| (k.line_number, k.reason)).collect();
+    let kept_reasons: Vec<(usize, ImportSkipReason)> = plan
+        .kept
+        .iter()
+        .map(|k| (k.line_number, k.reason))
+        .collect();
     assert_eq!(
         kept_reasons,
         vec![

@@ -13,7 +13,6 @@ use crate::backup::summary_texts::format_bytes;
 use crate::i18n::{i18n, tr};
 use crate::qt_bridge::ffi::format_count;
 use crate::time_texts::{cached_daemon_now, cached_today_iso_date};
-use std::pin::Pin;
 use cxx_qt_lib::QString;
 use kestic_core::exclude_form::{ExcludeForm, apply_lint_fix_warning};
 use kestic_core::excludes::{find_other_repositories_in_source, own_repository_exclude_rule};
@@ -37,6 +36,7 @@ use kestic_i18n::messages::{Message, PASSWORD_TOO_LONG};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::path::Path;
+use std::pin::Pin;
 
 /// `json` read as `T`; `None` when it is not one.
 fn parsed<T: DeserializeOwned>(json: &QString) -> Option<T> {
