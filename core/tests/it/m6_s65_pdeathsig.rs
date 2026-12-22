@@ -5,8 +5,25 @@
 
 //! M6-S65 (#140): crate/spec/docs invariants for `kestic-pdeathsig` and `PR_SET_PDEATHSIG`.
 
+use kestic_core::backup::{BackupExecutionContext, execute_ephemeral_backup_dry_run};
+use kestic_core::clock::FakeClock;
+use kestic_core::model::ExcludeRules;
+use kestic_core::mount::FakeMountInspector;
+use kestic_core::provider::ResolvedRestic;
+use kestic_core::restic::ResticRuntime;
+use kestic_core::secrets::InMemorySecretStore;
+use kestic_pdeathsig::arm_sigterm;
+use kestic_test_support::process::KillOnDrop;
+use kestic_test_support::tools::write_executable;
+use kestic_test_support::wait::wait_until_within;
 use kestic_test_support::workspace::workspace_root;
+use rustix::process::{Pid, Signal, kill_process};
+use semver::Version;
 use std::fs;
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::time::Duration;
+use time::macros::datetime;
 
 fn read_repo_file(rel: &str) -> String {
     let path = workspace_root().join(rel);
@@ -115,5 +132,160 @@ fn ac_m6_65_3_crate_and_docs_checks() {
             && kl_de.contains("Unerwartetes Beenden des Hintergrunddienstes")
             && kl_de.contains("Einhängepunkt"),
         "DE known-limitations.md must document unexpected exit and remaining limits"
+    );
+}
+
+/// AC-M6-65-1 (a): when the parent process is killed with `SIGKILL`, a child armed with
+/// `kestic_pdeathsig::arm_sigterm` receives `SIGTERM`.
+#[test]
+fn ac_m6_65_1_a_parent_sigkill_sends_sigterm_to_child() {
+    const HELPER_ENV: &str = "KESTIC_PDEATHSIG_TEST_CHILD_LOG";
+    if let Ok(log_path) = std::env::var(HELPER_ENV) {
+        let pid_path = format!("{log_path}.pid");
+        let script = format!(
+            "trap 'echo SIGTERM > {log_path}; exit 0' TERM; echo $$ > {pid_path}; while :; do sleep 0.05; done",
+        );
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", &script])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        arm_sigterm(&mut cmd);
+        let mut child = cmd.spawn().expect("spawn grandchild");
+        let _ = child.wait();
+        return;
+    }
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let log_path = dir.path().join("sig.log");
+    let pid_path = dir.path().join("sig.log.pid");
+    let exe = std::env::current_exe().expect("current_exe");
+
+    let mut helper_cmd = Command::new(exe);
+    helper_cmd
+        .args([
+            "--exact",
+            "m6_s65_pdeathsig::ac_m6_65_1_a_parent_sigkill_sends_sigterm_to_child",
+            "--nocapture",
+        ])
+        .env(HELPER_ENV, &log_path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let helper = KillOnDrop::spawn(&mut helper_cmd, "ac_m6_65_1_a helper");
+
+    wait_until_within(Duration::from_secs(5), "grandchild pid file", || {
+        pid_path.exists()
+    });
+    let child_pid = i32::try_from(helper.id())
+        .ok()
+        .and_then(Pid::from_raw)
+        .expect("helper pid");
+    kill_process(child_pid, Signal::KILL).expect("SIGKILL helper");
+    drop(helper);
+
+    wait_until_within(Duration::from_secs(5), "grandchild SIGTERM", || {
+        fs::read_to_string(&log_path).is_ok_and(|s| s.lines().any(|l| l.trim() == "SIGTERM"))
+    });
+}
+
+/// AC-M6-65-1 (a): ephemeral dry-run `restic init` routes through `ChildRegistry` and receives
+/// `SIGTERM` when the parent process dies via `SIGKILL`.
+#[test]
+fn ac_m6_65_1_dry_run_init_stops_on_parent_sigkill() {
+    const HELPER_ENV: &str = "KESTIC_PDEATHSIG_DRY_RUN_DIR";
+    if let Ok(root) = std::env::var(HELPER_ENV) {
+        let root = Path::new(&root);
+        let src = root.join("src");
+        let rt_dir = root.join("rt");
+        let state_dir = root.join("state");
+        fs::create_dir_all(&src).expect("mkdir src");
+        std::os::unix::fs::DirBuilderExt::mode(fs::DirBuilder::new().recursive(true), 0o700)
+            .create(&rt_dir)
+            .expect("mkdir rt 0700");
+        fs::create_dir_all(&state_dir).expect("mkdir state");
+
+        let fake_restic = root.join("fake-restic.sh");
+        let sig_log = root.join("init.sig");
+        let started = root.join("init.started");
+        let script = format!(
+            "#!/bin/sh\n\
+             if [ \"$1\" = \"init\" ]; then\n\
+               trap 'echo SIGTERM > {}; exit 0' TERM\n\
+               echo started > {}\n\
+               while :; do sleep 0.05; done\n\
+             fi\n\
+             exit 0\n",
+            sig_log.display(),
+            started.display(),
+        );
+        write_executable(&fake_restic, &script);
+
+        let resolved = ResolvedRestic {
+            binary: fake_restic,
+            version: Version::new(0, 18, 0),
+        };
+        let secrets = InMemorySecretStore::default();
+        let clock = FakeClock::new(datetime!(2026-12-01 08:00:00 UTC));
+        let inspector = FakeMountInspector::default();
+        let runtime = ResticRuntime {
+            resolved: &resolved,
+            kestic_binary: Path::new("/nonexistent/kestic"),
+            secret_store: &secrets,
+            clock: &clock,
+            cache_dir: None,
+            runtime_dir: Some(&rt_dir),
+            ssh_config: None,
+        };
+        let ctx = BackupExecutionContext {
+            state_dir: &state_dir,
+            home_dir: None,
+            inspector: &inspector,
+            cancel: None,
+            extra_env: &[],
+        };
+        let _ = execute_ephemeral_backup_dry_run(
+            &src,
+            ExcludeRules::default(),
+            None,
+            &runtime,
+            &ctx,
+            |_| {},
+        );
+        return;
+    }
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let exe = std::env::current_exe().expect("current_exe");
+    let mut helper_cmd = Command::new(exe);
+    helper_cmd
+        .args([
+            "--exact",
+            "m6_s65_pdeathsig::ac_m6_65_1_dry_run_init_stops_on_parent_sigkill",
+            "--nocapture",
+        ])
+        .env(HELPER_ENV, dir.path())
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let helper = KillOnDrop::spawn(&mut helper_cmd, "dry-run init helper");
+
+    let started = dir.path().join("init.started");
+    let sig_log = dir.path().join("init.sig");
+    wait_until_within(Duration::from_secs(5), "dry-run init started", || {
+        started.exists()
+    });
+
+    let helper_pid = i32::try_from(helper.id())
+        .ok()
+        .and_then(Pid::from_raw)
+        .expect("helper pid");
+    kill_process(helper_pid, Signal::KILL).expect("SIGKILL helper");
+    drop(helper);
+
+    wait_until_within(
+        Duration::from_secs(5),
+        "dry-run init received SIGTERM",
+        || fs::read_to_string(&sig_log).is_ok_and(|s| s.lines().any(|l| l.trim() == "SIGTERM")),
     );
 }

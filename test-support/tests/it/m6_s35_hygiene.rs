@@ -14,12 +14,13 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 /// The crates whose sources hold tests.
-const CRATES: [&str; 6] = [
+const CRATES: [&str; 7] = [
     "build-stamp",
     "core",
     "daemon",
     "gui",
     "i18n",
+    "pdeathsig",
     "test-support",
 ];
 

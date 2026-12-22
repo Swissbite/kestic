@@ -326,6 +326,7 @@ fn ac_m6_35_5_smoke_file_sizes_and_unique_error_codes() {
         "daemon",
         "gui",
         "i18n",
+        "pdeathsig",
         "test-support",
     ] {
         let src_dir = root.join(krate).join("src");

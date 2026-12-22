@@ -339,7 +339,7 @@ fn ac_m6_65_2_short_lived_caller_thread_exit_does_not_kill_child() {
         .join()
         .expect("worker thread join");
         fs::write(&ready_file, b"ok").expect("write ready");
-        std::thread::sleep(Duration::from_secs(30));
+        std::thread::park();
         let _ = child.kill();
         let _ = child.wait();
         drop(reg);
@@ -371,7 +371,7 @@ fn ac_m6_65_2_short_lived_caller_thread_exit_does_not_kill_child() {
     });
     let child_pid = read_pid(&pid_file);
 
-    // Quiet window after caller thread exited: child must stay alive and receive no SIGTERM.
+    // quiet window: after caller thread exited, child must stay alive and receive no SIGTERM.
     std::thread::sleep(Duration::from_millis(300));
     assert!(
         alive(child_pid),
@@ -466,12 +466,27 @@ fn ac_m6_65_2_spawn_error_restores_command() {
 /// AC-M6-65-2 (a): when sending to the spawner channel fails, `send_spawn_request` restores `*cmd`.
 #[test]
 fn ac_m6_65_2_send_error_restores_command() {
-    let (tx, rx) = mpsc::channel();
+    let (tx, rx) = mpsc::channel::<SpawnRequest>();
     drop(rx);
     let mut cmd = Command::new("/bin/true");
     let err = send_spawn_request(&tx, &mut cmd).expect_err("dropped receiver");
     assert_eq!(err.kind(), io::ErrorKind::Other);
     assert_eq!(cmd.get_program(), std::ffi::OsStr::new("/bin/true"));
+}
+
+/// AC-M6-65-2 (a): when the spawner thread drops `req.reply` without sending, `send_spawn_request`
+/// returns an error without panicking.
+#[test]
+fn ac_m6_65_2_dropped_reply_channel_returns_err() {
+    let (tx, rx) = mpsc::channel::<SpawnRequest>();
+    let handle = std::thread::spawn(move || {
+        let req = rx.recv().expect("recv request");
+        drop(req.reply);
+    });
+    let mut cmd = Command::new("/bin/true");
+    let err = send_spawn_request(&tx, &mut cmd).expect_err("dropped reply");
+    assert_eq!(err.kind(), io::ErrorKind::Other);
+    handle.join().expect("join");
 }
 
 /// AC-M6-65-1 (a): on parent `SIGKILL`, `PR_SET_PDEATHSIG` delivers `SIGTERM` only to the direct
@@ -539,6 +554,7 @@ fn ac_m6_65_1_transport_grandchild_survives_parent_sigkill() {
     wait_until_within(Duration::from_secs(5), "child received SIGTERM", || {
         fs::read_to_string(&sig_log).is_ok_and(|s| s.lines().any(|l| l.trim() == "SIGTERM"))
     });
+    // quiet window: give kernel/shell time to forward any unintended signal to grandchild
     std::thread::sleep(Duration::from_millis(200));
     let gc_alive = alive(gc_pid);
     if let Some(pid) = i32::try_from(gc_pid).ok().and_then(Pid::from_raw) {
@@ -599,6 +615,7 @@ fn ac_m6_65_1_ignored_sigterm_boundary() {
     kill_process(helper_pid, Signal::KILL).expect("SIGKILL helper");
     drop(helper);
 
+    // quiet window: child ignoring SIGTERM must stay alive without SIGKILL escalation
     std::thread::sleep(Duration::from_millis(300));
     let still_alive = alive(child_pid);
     if let Some(pid) = i32::try_from(child_pid).ok().and_then(Pid::from_raw) {
