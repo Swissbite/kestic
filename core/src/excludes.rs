@@ -582,37 +582,49 @@ fn token_literal(tok: &[char], ignore_case: bool) -> Option<char> {
     })
 }
 
-fn globs_intersect_rec(p1: &[char], p2: &[char], ignore_case: bool) -> bool {
+fn globs_intersect_dp(
+    p1: &[char],
+    p2: &[char],
+    failed: &mut std::collections::HashSet<(usize, usize)>,
+) -> bool {
+    let mut p1 = p1;
+    let mut p2 = p2;
+    while p1.len() >= 2 && p1[0] == '*' && p1[1] == '*' {
+        p1 = &p1[1..];
+    }
+    while p2.len() >= 2 && p2[0] == '*' && p2[1] == '*' {
+        p2 = &p2[1..];
+    }
+    if !failed.insert((p1.len(), p2.len())) {
+        return false;
+    }
     match (p1.first(), p2.first()) {
         (None, None) => true,
         (Some(&'*'), _) => {
-            globs_intersect_rec(&p1[1..], p2, ignore_case)
+            globs_intersect_dp(&p1[1..], p2, failed)
                 || (!p2.is_empty() && {
                     let (_, rest2) = next_glob_token(p2);
-                    globs_intersect_rec(p1, rest2, ignore_case)
+                    globs_intersect_dp(p1, rest2, failed)
                 })
         }
         (_, Some(&'*')) => {
-            globs_intersect_rec(p1, &p2[1..], ignore_case)
+            globs_intersect_dp(p1, &p2[1..], failed)
                 || (!p1.is_empty() && {
                     let (_, rest1) = next_glob_token(p1);
-                    globs_intersect_rec(rest1, p2, ignore_case)
+                    globs_intersect_dp(rest1, p2, failed)
                 })
         }
         (None, _) | (_, None) => false,
         (Some(_), Some(_)) => {
             let (t1, r1) = next_glob_token(p1);
             let (t2, r2) = next_glob_token(p2);
-            let matches = match (
-                token_literal(t1, ignore_case),
-                token_literal(t2, ignore_case),
-            ) {
+            let matches = match (token_literal(t1, false), token_literal(t2, false)) {
                 (Some(c1), Some(c2)) => c1 == c2,
                 (Some(c), None) => t2 == ['?'] || glob_segment_rec(t2, &[c]),
                 (None, Some(c)) => t1 == ['?'] || glob_segment_rec(t1, &[c]),
                 (None, None) => true,
             };
-            matches && globs_intersect_rec(r1, r2, ignore_case)
+            matches && globs_intersect_dp(r1, r2, failed)
         }
     }
 }
@@ -628,7 +640,8 @@ fn segment_could_overlap(s1: &str, s2: &str, ignore_case: bool) -> bool {
     } else {
         s2.chars().collect()
     };
-    globs_intersect_rec(&c1, &c2, ignore_case)
+    let mut failed = std::collections::HashSet::new();
+    globs_intersect_dp(&c1, &c2, &mut failed)
 }
 
 fn is_anchored_pattern(pat: &str) -> bool {

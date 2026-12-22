@@ -1537,4 +1537,13 @@ fn ac_m8_709_2_lint_warns_on_duplicate_and_redundant_rules() {
             "expected no duplicate warning with ignore_case: {case_insensitive:?}"
         );
     }
+
+    // Repeated `*` tokens must not blow up exponentially.
+    let many_stars = ExcludeRules::from_text(
+        "********************x\n!********************y\n********************x",
+    );
+    let star_warnings = lint_exclude_rules(&many_stars);
+    assert_eq!(star_warnings.len(), 1);
+    assert_eq!(star_warnings[0].kind, ExcludeLintKind::DuplicateRule);
+    assert_eq!(star_warnings[0].line_number, 3);
 }
