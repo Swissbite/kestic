@@ -145,7 +145,7 @@ int check_usb_connected_and_eject(
     const QString& layout_mode)
 {
     QQuickItem* usb_card = nullptr;
-    CHECK(27830, wait_until([&] {
+    CHECK(27847, wait_until([&] {
         finish_incubation(w);
         usb_card = find_overview_card(w, QStringLiteral("Photos"));
         return usb_card != nullptr;
