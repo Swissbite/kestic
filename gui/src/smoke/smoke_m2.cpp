@@ -245,6 +245,51 @@ void scene_excludes_simple_expert_lint(const Scene& s) {
     SMOKE_CHECK("M2", 216, wait_until([&] { return !lint_msg->isVisible(); }, 10000),
         "lint warning remained visible after applying quick-fix");
 
+    // AC-M8-709-1 & AC-M8-709-3: Lint warning on missing '$' env prefix (`HOME/.cache`) and quick-fix.
+    const bool is_de = s.lang == QLatin1String("de");
+    const QString env_phrase = is_de ? QStringLiteral("das \u201e$\u201c fehlt") : QStringLiteral("missing a \u2018$\u2019 prefix");
+    const QString env_btn = is_de ? QStringLiteral("\u201e$HOME/.cache\u201c verwenden") : QStringLiteral("Use \u2018$HOME/.cache\u2019");
+    excl_area->setProperty("text", QStringLiteral("HOME/.cache"));
+    wait_until([&] {
+        QQuickItem* shown = find_visual_item(window, QStringLiteral("excludeLintWarningMessage"));
+        return shown && shown->isVisible()
+            && shown->property("text").toString().contains(env_phrase);
+    }, 10000);
+    SMOKE_CHECK("M2", 7090, lint_msg->isVisible()
+        && lint_msg->property("text").toString().contains(env_phrase)
+        && apply_fix->property("text").toString() == env_btn,
+        "missing '$' env prefix warning or action text mismatch for HOME/.cache");
+    trigger(apply_fix);
+    wait_until([&] { return excl_area->property("text").toString() == QStringLiteral("$HOME/.cache"); }, 2000);
+    SMOKE_CHECK("M2", 7091, excl_area->property("text").toString() == QStringLiteral("$HOME/.cache"),
+        "applying quick-fix did not rewrite HOME/.cache to $HOME/.cache");
+    SMOKE_CHECK("M2", 7092, wait_until([&] { return !lint_msg->isVisible(); }, 10000),
+        "missing '$' warning remained visible after applying quick-fix");
+
+    // AC-M8-709-2 & AC-M8-709-3: Lint warning on duplicate rule (`*.tmp\n*.tmp`) and quick-fix removal.
+    const QString dup_phrase = is_de ? QStringLiteral("ist \u00fcberfl\u00fcssig") : QStringLiteral("is redundant");
+    const QString dup_expected_btn = is_de ? QStringLiteral("Zeile entfernen") : QStringLiteral("Remove line");
+    excl_area->setProperty("text", QStringLiteral("*.tmp\n*.tmp"));
+    wait_until([&] {
+        QQuickItem* shown = find_visual_item(window, QStringLiteral("excludeLintWarningMessage"));
+        return shown && shown->isVisible()
+            && shown->property("text").toString().contains(dup_phrase);
+    }, 10000);
+    SMOKE_CHECK("M2", 7093, lint_msg->isVisible()
+        && lint_msg->property("text").toString().contains(dup_phrase)
+        && apply_fix->property("text").toString() == dup_expected_btn,
+        "duplicate rule warning or action text mismatch for *.tmp\\n*.tmp");
+    trigger(apply_fix);
+    wait_until([&] { return excl_area->property("text").toString() == QStringLiteral("*.tmp"); }, 2000);
+    SMOKE_CHECK("M2", 7094, excl_area->property("text").toString() == QStringLiteral("*.tmp"),
+        "applying quick-fix did not remove duplicate *.tmp line");
+    SMOKE_CHECK("M2", 7095, wait_until([&] { return !lint_msg->isVisible(); }, 10000),
+        "duplicate rule warning remained visible after applying quick-fix");
+
+    // Restore the expected expert rules for the remaining save/draft assertions in this scene.
+    excl_area->setProperty("text", QStringLiteral("*.tmp\ndir/*\n!dir/inner"));
+    wait_until([&] { return !lint_msg->isVisible(); }, 10000);
+
     // Test Path evaluator
     QQuickItem* test_field = child_item(window, "testExcludePathField");
     QQuickItem* test_btn = child_item(window, "testExcludePathButton");

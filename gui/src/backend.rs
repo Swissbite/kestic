@@ -1221,8 +1221,7 @@ pub(crate) mod qobject {
         fn exclude_lint_fix(
             self: &KesticApp,
             lines_text: &QString,
-            parent_rule: &QString,
-            suggested_fix: &QString,
+            warning_json: &QString,
         ) -> QString;
 
         #[qinvokable]
