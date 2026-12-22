@@ -667,6 +667,9 @@ impl DaemonCore {
     pub(crate) fn cancel_run(&mut self, run_id: &str) -> Result<(), KesticServiceErr> {
         let id = super::error::parse_run_id(run_id)?;
         if let Some(entry) = self.claims.active_runs.get(&id) {
+            if let Some(bid) = &entry.backup_id {
+                self.ephemeral.armed_on_connect.remove(bid);
+            }
             entry.cancel.cancel();
             return Ok(());
         }

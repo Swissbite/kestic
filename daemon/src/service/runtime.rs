@@ -5,8 +5,8 @@
 
 use super::backup::runner::start_backup_async;
 use super::destination::availability::{
-    drain_queued_backups_async, refresh_availability_unlocked,
-    trigger_background_availability_probe,
+    apply_removable_probe_results, dispatch_uuid_mismatch_notices, drain_queued_backups_async,
+    refresh_availability_unlocked, trigger_background_availability_probe,
 };
 use super::destination::connect::prune_expired_offers_locked;
 use super::maintenance::start_all_backups_async;
@@ -17,7 +17,7 @@ use super::state::{
     AVAILABILITY_CACHE_TTL_SECS, DaemonCore, DaemonOutcome, DaemonRunConfig, Interruption,
 };
 use crate::binary_watch::{BinaryIdentity, BinaryStatus};
-use crate::dbus_api::{DestinationAvailabilityDto, KESTIC_BUS_NAME};
+use crate::dbus_api::KESTIC_BUS_NAME;
 use crate::dbus_server::{
     close_after_pending_replies, emit_quit_confirmation_requested, emit_show_about_requested,
     emit_show_backup_requested, emit_show_restore_requested, emit_show_run_requested,
@@ -26,9 +26,9 @@ use crate::dbus_server::{
 use crate::i18n::{i18n, tr_text};
 use crate::monitors::{SystemMonitorEvent, SystemMonitorHandle, read_system_environment};
 use crate::notifications::{KesticEvent, send_configured_notification};
+use crate::removable_drives::{list_removable_drives_optional, probe_local_destination};
 use crate::single_instance::{InstanceAcquire, SingleInstanceLock};
 use crate::tray::{KesticTrayState, TrayAction, TrayHandle};
-use kestic_core::destination::{DEFAULT_CONNECT_TIMEOUT, preflight_check_destination};
 use kestic_core::keys::files::KeyRuntimeDir;
 use kestic_core::model::{BackupId, DestinationKind};
 use kestic_core::mount::{check_source_status_with, current_home_dir};
@@ -444,13 +444,17 @@ fn handle_mount_changed(core: &Arc<Mutex<DaemonCore>>, config: &DaemonRunConfig)
     let core_bg = Arc::clone(core);
     let enable_scheduler = config.enable_scheduler;
     thread::spawn(move || {
-        let (backups, destinations, mount_inspector, clock) = {
-            let guard = core_bg.lock_unpoisoned();
+        let (backups, destinations, mount_inspector, clock, monitor_bus, my_gen) = {
+            let mut guard = core_bg.lock_unpoisoned();
+            guard.probes.mount_probe_generation =
+                guard.probes.mount_probe_generation.wrapping_add(1);
             (
                 guard.config.backups.clone(),
                 guard.config.destinations.clone(),
                 Arc::clone(&guard.mount_inspector),
                 Arc::clone(&guard.clock),
+                guard.monitor_bus.clone(),
+                guard.probes.mount_probe_generation,
             )
         };
         let home = current_home_dir();
@@ -460,25 +464,43 @@ fn handle_mount_changed(core: &Arc<Mutex<DaemonCore>>, config: &DaemonRunConfig)
                 check_source_status_with(backup, home.as_deref(), mount_inspector.as_ref());
             source_updates.push((backup.id.clone(), status));
         }
-        let now_unix = clock.now_unix_secs();
-        let mut dest_updates = Vec::new();
+        let now = clock.now_utc();
+        let now_unix = now.unix_timestamp();
+        let has_local = destinations
+            .iter()
+            .any(|d| matches!(d.kind, DestinationKind::Local { .. }));
+        let mounted_drives = has_local
+            .then(|| list_removable_drives_optional(&monitor_bus))
+            .flatten();
+        let mut local_probes = Vec::new();
         for dest in &destinations {
             if matches!(dest.kind, DestinationKind::Local { .. }) {
-                let res = preflight_check_destination(dest, DEFAULT_CONNECT_TIMEOUT);
-                let dto = DestinationAvailabilityDto::from_probe(&dest.id, &res, now_unix);
-                dest_updates.push((dest.id.clone(), dto));
+                let probe = probe_local_destination(
+                    dest,
+                    mounted_drives.as_deref(),
+                    mount_inspector.as_ref(),
+                    now_unix,
+                );
+                local_probes.push((dest.id.clone(), probe));
             }
         }
-        let publication = {
+        let (publication, notices, notif_settings) = {
             let mut guard = core_bg.lock_unpoisoned();
+            if my_gen < guard.probes.last_applied_mount_generation {
+                return;
+            }
+            guard.probes.last_applied_mount_generation = my_gen;
             for (id, status) in source_updates {
                 guard.probes.source_availability.insert(id, status);
             }
-            for (id, dto) in dest_updates {
-                guard.probes.record_dest_availability(id, dto);
-            }
-            guard.state_publication()
+            let notices = apply_removable_probe_results(&mut guard, local_probes, now, true);
+            (
+                guard.state_publication(),
+                notices,
+                guard.config.notifications.clone(),
+            )
         };
+        dispatch_uuid_mismatch_notices(notices, notif_settings);
         publication.publish();
         if enable_scheduler {
             tick_scheduler_async(&core_bg);

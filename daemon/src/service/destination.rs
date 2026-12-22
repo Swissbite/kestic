@@ -713,14 +713,23 @@ pub(crate) fn add_destination_unlocked(
     }
     normalize_new_destination_fields(&mut dest);
 
-    let (deps, _id_guard, _setup) = {
+    let (deps, monitor_bus, _id_guard, _setup) = {
         let mut guard = shared.lock_unpoisoned();
         let id_guard = claim_new_destination(shared, &mut guard, &mut dest)?;
         // The host key checked below stays in Kestic's `known_hosts` until the destination is
         // saved, even when another destination on the server is removed meanwhile.
         let setup = SftpSetupGuard::begin(shared, &mut guard, &dest);
-        (guard.restic_deps(), id_guard, setup)
+        (
+            guard.restic_deps(),
+            guard.monitor_bus.clone(),
+            id_guard,
+            setup,
+        )
     };
+    if let DestinationKind::Local { path } = &dest.kind {
+        crate::removable_drives::detect_removable_metadata_for_path(path, &monitor_bus)
+            .apply_to(&mut dest);
+    }
 
     let resolved = resolve_and_check_in(&deps.provider, deps.program_search_path.as_deref())
         .map_err(|e| map_provider_err(&e))?;
@@ -760,6 +769,17 @@ pub(crate) fn add_destination_unlocked(
         }
         if let Some(id) = &prepared.repository_id {
             let _ = guard.history.set_repository_id(&dest.id, id);
+        }
+        if dest.is_removable {
+            let now = guard.clock.now_utc();
+            let mut ds = guard.load_destination_maintenance_state(&dest.id);
+            ds.last_connected_at = Some(now);
+            ds.last_unplugged_reminded_at = None;
+            let _ = guard.store_destination_maintenance_state(&dest.id, &ds);
+            guard
+                .probes
+                .removable_connected
+                .insert(dest.id.clone(), true);
         }
         guard.ensure_baselines();
         guard.state_publication()

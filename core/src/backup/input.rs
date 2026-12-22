@@ -30,6 +30,8 @@ pub struct BackupInput {
     pub retention: RetentionPolicy,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub overdue_threshold: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unplugged_reminder_days: Option<u32>,
 }
 
 impl BackupInput {
@@ -50,6 +52,7 @@ impl BackupInput {
             run_conditions: self.run_conditions,
             retention: self.retention,
             overdue_threshold: self.overdue_threshold,
+            unplugged_reminder_days: self.unplugged_reminder_days,
             adopted_from: None,
         })
     }
@@ -75,6 +78,7 @@ impl BackupInput {
             run_conditions: self.run_conditions,
             retention: self.retention,
             overdue_threshold: self.overdue_threshold,
+            unplugged_reminder_days: self.unplugged_reminder_days,
             adopted_from: existing.adopted_from.clone(),
         }
     }
@@ -100,6 +104,7 @@ impl From<&Backup> for BackupInput {
             run_conditions: backup.run_conditions.clone(),
             retention: backup.retention.clone(),
             overdue_threshold: backup.overdue_threshold,
+            unplugged_reminder_days: backup.unplugged_reminder_days,
         }
     }
 }
@@ -116,6 +121,7 @@ impl From<Backup> for BackupInput {
             run_conditions: backup.run_conditions,
             retention: backup.retention,
             overdue_threshold: backup.overdue_threshold,
+            unplugged_reminder_days: backup.unplugged_reminder_days,
         }
     }
 }

@@ -16,6 +16,16 @@ pub const EVERY_N_DAYS_RANGE: RangeInclusive<u32> = 2..=365;
 /// The intervals «every n hours» allows, in hours.
 pub const EVERY_N_HOURS_RANGE: RangeInclusive<u32> = 1..=23;
 
+/// Allowed minimum interval between automatic plug-in (`OnConnect`) backups, in hours.
+pub const ON_CONNECT_MIN_INTERVAL_HOURS_RANGE: RangeInclusive<u32> = 1..=720;
+
+/// Default minimum interval between automatic plug-in (`OnConnect`) backups, in hours.
+pub const DEFAULT_ON_CONNECT_MIN_INTERVAL_HOURS: u32 = 24;
+
+fn default_on_connect_min_interval_hours() -> u32 {
+    DEFAULT_ON_CONNECT_MIN_INTERVAL_HOURS
+}
+
 /// Default number of missed scheduled slots before a backup is marked overdue.
 pub(crate) const DEFAULT_OVERDUE_THRESHOLD: u32 = 2;
 
@@ -221,6 +231,10 @@ pub enum Schedule {
     EveryNHours {
         interval_hours: u32,
     },
+    OnConnect {
+        #[serde(default = "default_on_connect_min_interval_hours")]
+        min_interval_hours: u32,
+    },
 }
 
 impl Schedule {
@@ -263,6 +277,16 @@ impl Schedule {
                         "interval_hours must be between {} and {}, got {interval_hours}",
                         EVERY_N_HOURS_RANGE.start(),
                         EVERY_N_HOURS_RANGE.end()
+                    )));
+                }
+                Ok(())
+            }
+            Self::OnConnect { min_interval_hours } => {
+                if !ON_CONNECT_MIN_INTERVAL_HOURS_RANGE.contains(min_interval_hours) {
+                    return Err(ModelError::InvalidBackup(format!(
+                        "min_interval_hours must be between {} and {}, got {min_interval_hours}",
+                        ON_CONNECT_MIN_INTERVAL_HOURS_RANGE.start(),
+                        ON_CONNECT_MIN_INTERVAL_HOURS_RANGE.end()
                     )));
                 }
                 Ok(())

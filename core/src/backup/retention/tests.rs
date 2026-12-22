@@ -29,6 +29,10 @@ fn sample_destination() -> Destination {
         password_via_env: false,
         maintenance: MaintenanceSchedule::default(),
         untagged_retention: UntaggedRetentionConfig::default(),
+        is_removable: false,
+        fs_uuid: None,
+        drive_label: None,
+        mount_relative_path: None,
     }
 }
 

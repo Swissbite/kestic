@@ -315,6 +315,18 @@ pub(super) fn format_schedule_summary(schedule: &Schedule) -> String {
                 i18np("Every %1 hour", "Every %1 hours", *interval_hours, &[])
             }
         }
+        Schedule::OnConnect { min_interval_hours } => {
+            if *min_interval_hours == 24 {
+                i18n("When drive is connected (at most once a day)").to_string()
+            } else {
+                i18np(
+                    "When drive is connected (at most every %1 hour)",
+                    "When drive is connected (at most every %1 hours)",
+                    *min_interval_hours,
+                    &[],
+                )
+            }
+        }
     }
 }
 
@@ -404,6 +416,9 @@ pub(super) fn format_next_scheduled_line(
     }
     if matches!(schedule, Schedule::ManualOnly) {
         return i18n("Schedule: Manual only").to_string();
+    }
+    if matches!(schedule, Schedule::OnConnect { .. }) {
+        return GuiText::WhenDriveConnected.text();
     }
     String::new()
 }

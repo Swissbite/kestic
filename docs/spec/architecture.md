@@ -146,7 +146,7 @@ Flow FR-38 (5 steps):
 
    - For "needs installation": explanation, package name, and command `sudo apt install <package>` to copy; then re-check. An "Open in Discover" button (`appstream://` URL) exists only for packages with an AppStream component; `rclone` and `openssh-client` have none **[verified: reference system, `appstreamcli get`]**, so no button.
    - Detection runs in the daemon because it starts restic: the daemon's `PATH` counts (`ListDestinationTypes`). Packages: `openssh-client` for `ssh`, `rclone` for `rclone`, both without an AppStream component.
-   - "External drive" is a local destination (`local`) on removable media. Kestic stores only the path; label and FS-UUID are determined at runtime (UDisks2, `/proc/self/mountinfo`) and only displayed.
+   - "External drive" is a local destination (`local`) on removable media. The daemon persists removable metadata detected via UDisks2 (`is_removable`, `fs_uuid`, `drive_label`, `mount_relative_path`) on add/connect/update without bumping `config_version`, follows shifted mountpoints via `fs_uuid` + relative subpath, and refuses to back up when a different filesystem (`fs_uuid` mismatch) is mounted at the path.
    - Not as a separate type: SSHFS mount (SFTP backend directly is simpler), SMB/Windows share (restic advises against CIFS; only as an already mounted folder with a warning). Network locations from Dolphin (`smb://`, `sftp://`) are KIO addresses, not filesystem paths; unusable for restic without `kio-fuse` → restrict file dialog to local paths.
 3. **Destination details** – per-type form, connection test, detection "Repo exists" → connect, otherwise `init`.
 4. **Password + Recovery kit** (FR-35).

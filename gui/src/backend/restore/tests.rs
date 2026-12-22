@@ -294,6 +294,7 @@ fn ac_m7_701_2_offline_drive_banner_and_last_known_snapshots_retained() {
     };
     let usb_banner = offline_snapshot_banner(
         Some(ErrorKind::DestinationUnreachable),
+        false,
         Some(&usb),
         Some("USB-Disk"),
         Some(loaded_at),
@@ -317,6 +318,7 @@ fn ac_m7_701_2_offline_drive_banner_and_last_known_snapshots_retained() {
     };
     let media_banner = offline_snapshot_banner(
         Some(ErrorKind::DestinationUnreachable),
+        false,
         Some(&media),
         Some("BackupDrive"),
         Some(loaded_at),
@@ -335,6 +337,7 @@ fn ac_m7_701_2_offline_drive_banner_and_last_known_snapshots_retained() {
     };
     let rest_banner = offline_snapshot_banner(
         Some(ErrorKind::DestinationUnreachable),
+        false,
         Some(&rest),
         Some("NAS"),
         Some(loaded_at),
@@ -353,6 +356,7 @@ fn ac_m7_701_2_offline_drive_banner_and_last_known_snapshots_retained() {
     // Empty dest_name falls back to generic DestinationUnreachable instead of empty quotes.
     let empty_name_banner = offline_snapshot_banner(
         Some(ErrorKind::DestinationUnreachable),
+        false,
         Some(&media),
         Some(""),
         Some(loaded_at),
@@ -360,4 +364,51 @@ fn ac_m7_701_2_offline_drive_banner_and_last_known_snapshots_retained() {
     );
     assert_eq!(empty_name_banner.message, "Destination unreachable");
     assert_eq!(empty_name_banner.icon, "network-disconnect");
+}
+
+/// AC-M9-706-1 (b) (#736 item 3): prefers persisted `is_removable` flag over path heuristics,
+/// and tightens the legacy fallback so bare `/media`, `/run/media`, and `/run/media/<user>` are
+/// not misclassified as removable drives.
+#[test]
+fn ac_m9_706_1_removable_destination_prefers_flag_and_tightens_heuristic() {
+    use super::is_removable_local_destination;
+    use kestic_core::model::DestinationKind;
+    use std::path::PathBuf;
+
+    let custom_mount = DestinationKind::Local {
+        path: PathBuf::from("/mnt/backup-usb/repo"),
+    };
+    assert!(
+        is_removable_local_destination(true, Some(&custom_mount)),
+        "persisted is_removable flag wins over non-/media path"
+    );
+    assert!(
+        !is_removable_local_destination(false, Some(&custom_mount)),
+        "non-/media path without flag is not removable"
+    );
+
+    for bare in ["/media", "/run/media", "/run/media/alice"] {
+        let kind = DestinationKind::Local {
+            path: PathBuf::from(bare),
+        };
+        assert!(
+            !is_removable_local_destination(false, Some(&kind)),
+            "bare {bare} must not be treated as a removable drive"
+        );
+    }
+
+    for mounted in [
+        "/media/USB",
+        "/media/USB/repo",
+        "/run/media/alice/USB",
+        "/run/media/alice/USB/repo",
+    ] {
+        let kind = DestinationKind::Local {
+            path: PathBuf::from(mounted),
+        };
+        assert!(
+            is_removable_local_destination(false, Some(&kind)),
+            "{mounted} should match tightened legacy fallback"
+        );
+    }
 }

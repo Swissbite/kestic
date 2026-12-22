@@ -13,8 +13,8 @@ use crate::notifications::{
     warning_actions,
 };
 use crate::service::destination::availability::{
-    DestinationClaimGuard, check_source_status_bounded, drain_queued_backups_async,
-    unlockable_stale_lock_count,
+    DestinationClaimGuard, apply_removable_probe_results, check_source_status_bounded,
+    dispatch_uuid_mismatch_notices, drain_queued_backups_async, unlockable_stale_lock_count,
 };
 use crate::service::error::parse_backup_id;
 use crate::service::error::{
@@ -123,6 +123,7 @@ struct BackupClaimContext {
     backup: Backup,
     dest: Destination,
     deps: ResticDeps,
+    monitor_bus: crate::monitors::MonitorBusConfig,
     state_dir: PathBuf,
     mount_inspector: Arc<dyn MountInspector>,
     system_env: SystemEnvironment,
@@ -147,6 +148,7 @@ fn claim_backup_destination(
         backup,
         dest,
         deps: guard.restic_deps(),
+        monitor_bus: guard.monitor_bus.clone(),
         state_dir: guard.state_dir.clone(),
         mount_inspector: Arc::clone(&guard.mount_inspector),
         system_env: guard.system_env.clone(),
@@ -276,6 +278,7 @@ fn launch_backup_run_record(
     let _ = guard.delete_pending_runs_cached(&backup.id);
     guard.sleep_interrupted_backups.remove(&backup.id);
     guard.ephemeral.remove_queued_backup(&backup.id);
+    guard.ephemeral.armed_on_connect.remove(&backup.id);
 
     let pending_other_backups: Vec<Backup> = guard
         .config
@@ -339,13 +342,46 @@ fn start_backup_internal(
         &ctx.mount_inspector,
     );
     let source_ok = source_status.is_ok();
-    let (dest_res, preflight_stop_err) = if source_ok {
-        match preflight_check_with_restic(&ctx.dest, &ctx.deps.runtime(&resolved)) {
-            Err(err) if err.stops_before_restic() => (Ok(()), Some(err)),
-            other => (other, None),
+    let (dest_res, preflight_stop_err, removable_probe) = if source_ok {
+        let rem_probe = if ctx.dest.fs_uuid.is_some() {
+            let mounted = crate::removable_drives::list_removable_drives_optional(&ctx.monitor_bus);
+            let probe = crate::removable_drives::probe_local_destination(
+                &ctx.dest,
+                mounted.as_deref(),
+                ctx.mount_inspector.as_ref(),
+                ctx.deps.clock.now_unix_secs(),
+            );
+            if let Some(new_path) = &probe.shifted_path {
+                ctx.dest.kind = kestic_core::model::DestinationKind::Local {
+                    path: new_path.clone(),
+                };
+            }
+            Some(probe)
+        } else {
+            None
+        };
+        if let Some(ref probe) = rem_probe
+            && !probe.availability.reachable
+        {
+            (
+                Err(DestinationError::Unreachable(
+                    probe
+                        .availability
+                        .detail
+                        .clone()
+                        .unwrap_or_else(|| "removable destination unavailable".to_string()),
+                )),
+                None,
+                rem_probe,
+            )
+        } else {
+            match preflight_check_with_restic(&ctx.dest, &ctx.deps.runtime(&resolved)) {
+                Err(err) if err.stops_before_restic() => (Ok(()), Some(err), rem_probe),
+                other => (other, None, rem_probe),
+            }
         }
     } else {
-        (Ok(()), None)
+        (Ok(()), None, None)
     };
     let unmet_conditions =
         if source_ok && dest_res.is_ok() && !is_scheduled && !allow_condition_override {
@@ -372,14 +408,24 @@ fn start_backup_internal(
             .source_availability
             .insert(ctx.backup.id.clone(), source_status.clone());
         if source_ok {
-            let dto = DestinationAvailabilityDto::from_probe(
-                &ctx.dest.id,
-                &dest_res,
-                now.unix_timestamp(),
-            );
-            guard
-                .probes
-                .record_dest_availability(ctx.dest.id.clone(), dto);
+            if let Some(probe) = removable_probe {
+                let notices = apply_removable_probe_results(
+                    &mut guard,
+                    vec![(ctx.dest.id.clone(), probe)],
+                    now,
+                    false,
+                );
+                dispatch_uuid_mismatch_notices(notices, guard.config.notifications.clone());
+            } else {
+                let dto = DestinationAvailabilityDto::from_probe(
+                    &ctx.dest.id,
+                    &dest_res,
+                    now.unix_timestamp(),
+                );
+                guard
+                    .probes
+                    .record_dest_availability(ctx.dest.id.clone(), dto);
+            }
         }
 
         if !source_ok || dest_res.is_err() {
@@ -1123,11 +1169,21 @@ fn finalize_backup_run_state(
             rs.last_overdue_notified_at = None;
             rs.overdue_anchor_at = Some(finish_now);
             let _ = guard.store_backup_runtime_state(&ctx.backup.id, &rs);
+            if ctx.dest.is_removable_or_legacy_media() {
+                let mut ds = guard.load_destination_maintenance_state(&ctx.dest.id);
+                ds.last_connected_at = Some(finish_now);
+                ds.last_unplugged_reminded_at = None;
+                let _ = guard.store_destination_maintenance_state(&ctx.dest.id, &ds);
+            }
         } else if (outcome.final_status == RunStatus::Error
             && outcome.exit_code.is_some()
             && !run_blocks_schedule(run, Transport::of(&ctx.dest.kind)))
             || (outcome.final_status == RunStatus::Cancelled
-                && !guard.shutdown_flag.load(Ordering::SeqCst))
+                && !guard.shutdown_flag.load(Ordering::SeqCst)
+                && !matches!(
+                    ctx.backup.schedule,
+                    kestic_core::model::Schedule::OnConnect { .. }
+                ))
         {
             // Alert-only restic errors (neither transient nor blocking) and user cancels count
             // as handling the due slot: no restart before the next regular slot. Permanent

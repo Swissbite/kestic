@@ -46,6 +46,26 @@ msgstr "Ziel nicht erreichbar · wartet auf nächsten geplanten Lauf"
 msgid "Kestic keeps backing up in the background."
 msgstr "Kestic sichert weiter im Hintergrund."
 
+#: daemon/src/service/destination/availability.rs
+msgid "%1: Different drive connected"
+msgstr "%1: Anderes Laufwerk angeschlossen"
+
+#: daemon/src/service/destination/availability.rs
+msgid ""
+"Drive ‘%1’ does not match the saved destination. Backups are paused until "
+"the original drive is plugged in."
+msgstr ""
+"Das Laufwerk „%1“ passt nicht zum gespeicherten Ziel. Backups sind pausiert, "
+"bis das ursprüngliche Laufwerk angeschlossen wird."
+
+#: daemon/src/service/destination/availability.rs
+msgid ""
+"The connected drive does not match the saved destination. Backups are paused "
+"until the original drive is plugged in."
+msgstr ""
+"Das angeschlossene Laufwerk passt nicht zum gespeicherten Ziel. Backups sind "
+"pausiert, bis das ursprüngliche Laufwerk angeschlossen wird."
+
 #: daemon/src/service/maintenance.rs
 msgid "%1: %2"
 msgstr "%1: %2"
@@ -89,6 +109,20 @@ msgstr[1] "%1 geplante Backups verpasst"
 #: daemon/src/service/schedule.rs
 msgid "%1: Backup overdue"
 msgstr "%1: Backup überfällig"
+
+#: daemon/src/service/schedule.rs
+msgid "%1: Drive not connected"
+msgstr "%1: Laufwerk nicht angeschlossen"
+
+#: daemon/src/service/schedule.rs
+msgid "Connect this drive to back up. Last connected %1 day ago."
+msgid_plural "Connect this drive to back up. Last connected %1 days ago."
+msgstr[0] ""
+"Schließen Sie dieses Laufwerk an, um zu sichern. Zuletzt verbunden vor %1 "
+"Tag."
+msgstr[1] ""
+"Schließen Sie dieses Laufwerk an, um zu sichern. Zuletzt verbunden vor %1 "
+"Tagen."
 
 #: daemon/src/service/state/summary.rs
 msgid "Restore running"
@@ -1821,6 +1855,16 @@ msgstr "mittwochs"
 #: gui/src/backup/summary_texts.rs
 msgid "Weekly on %1 at %2"
 msgstr "Wöchentlich am %1 um %2"
+
+#: gui/src/backup/summary_texts.rs
+msgid "When drive is connected (at most every %1 hour)"
+msgid_plural "When drive is connected (at most every %1 hours)"
+msgstr[0] "Beim Anschließen (höchstens einmal in %1 Stunde)"
+msgstr[1] "Beim Anschließen (höchstens einmal in %1 Stunden)"
+
+#: gui/src/backup/summary_texts.rs
+msgid "When drive is connected (at most once a day)"
+msgstr "Beim Anschließen des Laufwerks (höchstens einmal täglich)"
 
 #: gui/src/backup/summary_texts.rs
 msgid "all %1"
@@ -5751,6 +5795,10 @@ msgstr "Mittwoch"
 #: gui/src/ui_texts.rs
 msgid "What you need:"
 msgstr "Was Sie brauchen:"
+
+#: gui/src/ui_texts.rs
+msgid "When drive is connected"
+msgstr "Beim Anschließen des Laufwerks"
 
 #: gui/src/ui_texts.rs
 msgid "needs attention"

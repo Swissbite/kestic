@@ -24,7 +24,7 @@ use cxx_qt::CxxQtType;
 use cxx_qt_lib::QString;
 use kestic_core::model::{
     BackupId, EVERY_N_DAYS_RANGE, EVERY_N_HOURS_RANGE, MaintenanceSchedule, NotificationSettings,
-    Run, RunConditions, Schedule,
+    ON_CONNECT_MIN_INTERVAL_HOURS_RANGE, Run, RunConditions, Schedule,
 };
 use kestic_core::schedule::form::{ScheduleDraft, ScheduleDraftError};
 use kestic_core::schedule::scheduler::PauseDuration;
@@ -643,6 +643,13 @@ fn validate_schedule_json_reply(schedule_json: &str) -> serde_json::Value {
                     &EVERY_N_HOURS_RANGE.end().to_string(),
                 ]),
             ),
+            Err(ScheduleDraftError::MinIntervalHoursOutOfRange) => (
+                "interval",
+                i18n("Interval must be between %1 and %2 hours.").subs(&[
+                    &ON_CONNECT_MIN_INTERVAL_HOURS_RANGE.start().to_string(),
+                    &ON_CONNECT_MIN_INTERVAL_HOURS_RANGE.end().to_string(),
+                ]),
+            ),
             Err(ScheduleDraftError::InvalidTime) => ("", i18n("Invalid schedule.").to_string()),
         },
         Err(_) => ("", i18n("Invalid schedule.").to_string()),
@@ -830,6 +837,7 @@ mod tests {
             repository_id: None,
             repository_format_version: None,
             busy: false,
+            last_connected_at_unix: None,
         }
     }
 

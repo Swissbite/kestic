@@ -174,6 +174,15 @@ impl AppConfig {
                     backup.id, backup.destination_id
                 )));
             }
+            if matches!(backup.schedule, crate::model::Schedule::OnConnect { .. })
+                && let Some(dest) = self.destination(&backup.destination_id)
+                && !dest.is_removable_or_legacy_media()
+            {
+                return Err(ConfigError::Validation(format!(
+                    "backup '{}' uses on_connect schedule on non-removable destination '{}'",
+                    backup.id, dest.name
+                )));
+            }
         }
 
         Ok(())
@@ -311,16 +320,23 @@ impl AppConfig {
         backup_id: &BackupId,
         new_dest_id: &DestinationId,
     ) -> Result<(), ConfigError> {
-        if self.destination(new_dest_id).is_none() {
+        let Some(dest) = self.destination(new_dest_id) else {
             return Err(ConfigError::Validation(format!(
                 "destination '{new_dest_id}' not found"
             )));
-        }
+        };
+        let dest_removable = dest.is_removable_or_legacy_media();
+        let dest_name = dest.name.clone();
         let Some(backup) = self.backups.iter_mut().find(|b| &b.id == backup_id) else {
             return Err(ConfigError::Validation(format!(
                 "backup '{backup_id}' not found"
             )));
         };
+        if matches!(backup.schedule, crate::model::Schedule::OnConnect { .. }) && !dest_removable {
+            return Err(ConfigError::Validation(format!(
+                "backup '{backup_id}' uses on_connect schedule on non-removable destination '{dest_name}'"
+            )));
+        }
         backup.reassign_destination(new_dest_id.clone());
         Ok(())
     }

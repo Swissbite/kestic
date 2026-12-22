@@ -346,6 +346,14 @@ pub(super) fn schedule_backups(
         .unwrap_or(730);
     match schedule {
         Schedule::ManualOnly | Schedule::Daily { .. } => daily_backups(now, days),
+        Schedule::OnConnect { min_interval_hours } => {
+            let step_days = ((*min_interval_hours).div_ceil(24)).max(1);
+            (0..)
+                .map(|k| k * step_days)
+                .take_while(|&d| d < days)
+                .filter_map(|d| now.checked_sub(Span::new().days(i64::from(d))).ok())
+                .collect()
+        }
         Schedule::EveryNHours { interval_hours } => {
             let step = i64::from((*interval_hours).max(1));
             let total_hours = i64::from(days) * 24;

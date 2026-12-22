@@ -15,7 +15,7 @@ use crate::service::snapshot_delete::DeletePreviewEntry;
 use kestic_core::backup::{BackupDryRunResult, ForgetPreviewResult};
 use kestic_core::model::{BackupId, DestinationId, OfferToken, RunId};
 use kestic_core::snapshot::query_list::{QueryLimits, QueryStore};
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use time::OffsetDateTime;
 
 /// Ephemeral in-memory workflow state owned by `DaemonCore`.
@@ -35,6 +35,9 @@ pub(in crate::service) struct EphemeralWorkflows {
     /// Restores waiting for maintenance of their destination to end.
     pub(in crate::service) pending_restores: Vec<PendingRestore>,
     pub(in crate::service) queued_backups: VecDeque<BackupId>,
+    /// `OnConnect` backups armed by a `disconnected -> connected` transition until started,
+    /// cancelled, paused, or unmounted.
+    pub(in crate::service) armed_on_connect: HashSet<BackupId>,
 }
 
 impl EphemeralWorkflows {
@@ -51,6 +54,7 @@ impl EphemeralWorkflows {
             install_leftovers: LeftoverSweep::default(),
             pending_restores: Vec::new(),
             queued_backups: VecDeque::new(),
+            armed_on_connect: HashSet::new(),
         }
     }
 

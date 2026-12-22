@@ -220,7 +220,7 @@ pub(crate) fn update_destination_unlocked(
     let setup_mode = parse_setup_mode(mode)?;
     validate_update_password(setup_mode, repo_password).map_err(map_update_password_err)?;
 
-    let (saved, stored_id, deps, changed, _setup) = {
+    let (saved, stored_id, deps, monitor_bus, changed, _setup) = {
         let mut guard = shared.lock_unpoisoned();
         let saved = guard
             .config
@@ -246,7 +246,24 @@ pub(crate) fn update_destination_unlocked(
         // A new server's host key checked below stays in Kestic's `known_hosts` until the
         // change is saved, even when another destination on that server is removed meanwhile.
         let setup = changed.then(|| SftpSetupGuard::begin(shared, &mut guard, &updated));
-        (saved, stored_id, guard.restic_deps(), changed, setup)
+        (
+            saved,
+            stored_id,
+            guard.restic_deps(),
+            guard.monitor_bus.clone(),
+            changed,
+            setup,
+        )
+    };
+    let detected_removable = if changed {
+        Some(match &updated.kind {
+            DestinationKind::Local { path } => {
+                crate::removable_drives::detect_removable_metadata_for_path(path, &monitor_bus)
+            }
+            _ => crate::removable_drives::DetectedRemovableMetadata::default(),
+        })
+    } else {
+        None
     };
     // Also a new name alone is refused, so a destination that would log in with credentials
     // found on the machine is not saved again unchanged. The password store is read only when
@@ -312,6 +329,7 @@ pub(crate) fn update_destination_unlocked(
         updated,
         accepted,
         revision,
+        detected_removable,
     );
     let saved_revision = match save_result {
         Ok(saved_revision) => saved_revision,
@@ -473,6 +491,7 @@ fn save_update(
     updated: Destination,
     accepted: Accepted,
     revision: &str,
+    detected_removable: Option<crate::removable_drives::DetectedRemovableMetadata>,
 ) -> Result<String, KesticServiceErr> {
     let idx = guard
         .config
@@ -491,6 +510,9 @@ fn save_update(
         &mut updated,
         accepted.new_repository,
     );
+    if let Some(meta) = &detected_removable {
+        meta.apply_to(&mut updated);
+    }
     guard.refuse_while_restoring(&updated.id)?;
     guard.claims.refuse_while_mounted(&updated.id)?;
     guard.refuse_while_key_flow(&updated.id)?;
@@ -514,6 +536,22 @@ fn save_update(
     }
     if accepted.new_repository || connection_changed(&saved.kind, &updated.kind) {
         super::connect::clear_offers_for(guard, &updated.id);
+    }
+    if let Some(meta) = detected_removable {
+        if meta.is_removable {
+            let now = guard.clock.now_utc();
+            let mut ds = guard.load_destination_maintenance_state(&updated.id);
+            ds.last_connected_at = Some(now);
+            ds.last_unplugged_reminded_at = None;
+            let _ = guard.store_destination_maintenance_state(&updated.id, &ds);
+            guard
+                .probes
+                .removable_connected
+                .insert(updated.id.clone(), true);
+        } else {
+            guard.probes.removable_connected.remove(&updated.id);
+        }
+        guard.probes.dest_uuid_mismatch.remove(&updated.id);
     }
     // A secret variable that was removed or renamed leaves nothing behind in the password store.
     // A failure leaves an unused entry behind; the saved destination works without it, so the

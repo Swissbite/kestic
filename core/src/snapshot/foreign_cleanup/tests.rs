@@ -25,6 +25,7 @@ fn make_backup(id: &str, adopted_from: Option<&str>) -> Backup {
         run_conditions: RunConditions::default(),
         retention: RetentionPolicy::standard(),
         overdue_threshold: None,
+        unplugged_reminder_days: None,
         adopted_from: adopted_from.map(|s| BackupId::parse(s).expect("adopted_from")),
     }
 }
@@ -147,6 +148,10 @@ fn ac_m8_547_5_b_foreign_cleanup_forget_chunks_over_1000_ids() {
         password_via_env: false,
         maintenance: MaintenanceSchedule::default(),
         untagged_retention: UntaggedRetentionConfig::default(),
+        is_removable: false,
+        fs_uuid: None,
+        drive_label: None,
+        mount_relative_path: None,
     };
     let resolved = ResolvedRestic {
         binary: fake_restic,
