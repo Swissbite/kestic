@@ -157,12 +157,14 @@ fn overall_headline_follows_the_priority_order() {
         kind: RunKindCode::Backup,
         phase: RunProgressPhase::ScanFinished,
         percent_done: 45.6,
+        errors: 0,
     };
     let maint = ActiveRunInfo {
         name: "NAS",
         kind: RunKindCode::Maintenance,
         phase: RunProgressPhase::Scanning,
         percent_done: 0.0,
+        errors: 0,
     };
     let mut c = counts(OverallStatusKind::Error);
     c.failed = 2;
@@ -713,6 +715,7 @@ fn active_run_while_scanning_shows_no_percentage() {
         kind: RunKindCode::Backup,
         phase: RunProgressPhase::Scanning,
         percent_done: 99.0,
+        errors: 0,
     };
     let finished = ActiveRunInfo {
         phase: RunProgressPhase::ScanFinished,
@@ -986,5 +989,162 @@ fn ac_m6_21_1_b_sftp_not_writable_text_de_and_en() {
     assert!(
         de_text.contains("/<Freigabe>/") && de_text.contains("/volume1/"),
         "(b) DE missing path hint: {de_text}"
+    );
+}
+
+/// AC-M9-155-3: live error counts appear in `active_run_message`, `overall_subtitle`, and
+/// `error_count_message` with singular/plural and leave `errors == 0` unchanged.
+#[test]
+fn ac_m9_155_3_active_run_and_subtitle_include_live_error_count() {
+    use kestic_i18n::messages::error_count_message;
+
+    assert_eq!(error_count_message(1).english(), "1 error");
+    assert_eq!(error_count_message(3).english(), "3 errors");
+
+    let mut failing = counts(OverallStatusKind::Error);
+    failing.failed = 1;
+
+    let backup_scan = ActiveRunInfo {
+        name: "Docs",
+        kind: RunKindCode::Backup,
+        phase: RunProgressPhase::Scanning,
+        percent_done: 0.0,
+        errors: 0,
+    };
+    assert_eq!(
+        active_run_message(&backup_scan).english(),
+        "Docs: backing up · looking through files"
+    );
+    assert_eq!(
+        active_run_message(&ActiveRunInfo {
+            errors: 1,
+            ..backup_scan
+        })
+        .english(),
+        "Docs: backing up · looking through files · 1 error"
+    );
+    assert_eq!(
+        active_run_message(&ActiveRunInfo {
+            errors: 3,
+            ..backup_scan
+        })
+        .english(),
+        "Docs: backing up · looking through files · 3 errors"
+    );
+    assert_eq!(
+        overall_subtitle(
+            &failing,
+            Some(&ActiveRunInfo {
+                errors: 1,
+                ..backup_scan
+            })
+        )
+        .map(|m| m.english()),
+        Some("Currently running: Docs · 1 error".to_string())
+    );
+    assert_eq!(
+        overall_subtitle(
+            &failing,
+            Some(&ActiveRunInfo {
+                errors: 3,
+                ..backup_scan
+            })
+        )
+        .map(|m| m.english()),
+        Some("Currently running: Docs · 3 errors".to_string())
+    );
+
+    let backup_pct = ActiveRunInfo {
+        phase: RunProgressPhase::ScanFinished,
+        percent_done: 42.0,
+        ..backup_scan
+    };
+    assert_eq!(
+        active_run_message(&ActiveRunInfo {
+            errors: 1,
+            ..backup_pct
+        })
+        .english(),
+        "Docs: backing up · 42% · 1 error"
+    );
+    assert_eq!(
+        active_run_message(&ActiveRunInfo {
+            errors: 3,
+            ..backup_pct
+        })
+        .english(),
+        "Docs: backing up · 42% · 3 errors"
+    );
+    assert_eq!(
+        overall_subtitle(
+            &failing,
+            Some(&ActiveRunInfo {
+                errors: 1,
+                ..backup_pct
+            })
+        )
+        .map(|m| m.english()),
+        Some("Currently running: Docs (42%) · 1 error".to_string())
+    );
+    assert_eq!(
+        overall_subtitle(
+            &failing,
+            Some(&ActiveRunInfo {
+                errors: 3,
+                ..backup_pct
+            })
+        )
+        .map(|m| m.english()),
+        Some("Currently running: Docs (42%) · 3 errors".to_string())
+    );
+
+    let restore_scan = ActiveRunInfo {
+        name: "Home",
+        kind: RunKindCode::Restore,
+        phase: RunProgressPhase::Scanning,
+        percent_done: 0.0,
+        errors: 0,
+    };
+    assert_eq!(
+        active_run_message(&restore_scan).english(),
+        "Home: restoring"
+    );
+    assert_eq!(
+        active_run_message(&ActiveRunInfo {
+            errors: 1,
+            ..restore_scan
+        })
+        .english(),
+        "Home: restoring · 1 error"
+    );
+    assert_eq!(
+        active_run_message(&ActiveRunInfo {
+            errors: 3,
+            ..restore_scan
+        })
+        .english(),
+        "Home: restoring · 3 errors"
+    );
+
+    let restore_pct = ActiveRunInfo {
+        phase: RunProgressPhase::ScanFinished,
+        percent_done: 12.0,
+        ..restore_scan
+    };
+    assert_eq!(
+        active_run_message(&ActiveRunInfo {
+            errors: 1,
+            ..restore_pct
+        })
+        .english(),
+        "Home: restoring · 12% · 1 error"
+    );
+    assert_eq!(
+        active_run_message(&ActiveRunInfo {
+            errors: 3,
+            ..restore_pct
+        })
+        .english(),
+        "Home: restoring · 12% · 3 errors"
     );
 }

@@ -20,7 +20,8 @@ use kestic_i18n::codes::{
     BlockedReason, ErrorKind, InterruptionReason, PendingReasonCode, RunProgressPhase,
 };
 use kestic_i18n::messages::{
-    completed_message, not_backed_up_message, restored_message, unmet_conditions_message,
+    completed_message, error_count_message, not_backed_up_message, restored_message,
+    unmet_conditions_message,
 };
 use time::OffsetDateTime;
 
@@ -109,12 +110,16 @@ pub(crate) fn format_backup_status(
     manual_only_hint_days: u32,
 ) -> (String, String, String) {
     if summary.active_run.is_some() {
-        let text = match active_progress {
+        let base = match active_progress {
             Some(p) if p.phase == RunProgressPhase::ScanFinished => {
                 let pct = kestic_i18n::messages::rounded_percent(p.percent_done);
                 i18n("Backing up · %1").subs(&[&format_percent(pct)])
             }
             _ => i18n("Backing up · looking through files").to_string(),
+        };
+        let text = match active_progress.map_or(0, |p| p.errors) {
+            0 => base,
+            errors => GuiText::TwoParts.with_args(&[&base, &tr(&error_count_message(errors))]),
         };
         return (text, "state-sync".to_string(), "highlight".to_string());
     }

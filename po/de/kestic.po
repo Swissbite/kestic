@@ -7568,3 +7568,45 @@ msgstr "Übersicht über alle Backups und ihren Zustand"
 #: packaging/screenshots.tsv
 msgid "Set the schedule of a backup"
 msgstr "Zeitplan eines Backups festlegen"
+
+#: i18n/src/messages.rs
+msgid "%1 error"
+msgid_plural "%1 errors"
+msgstr[0] "%1 Fehler"
+msgstr[1] "%1 Fehler"
+
+#: i18n/src/messages.rs
+msgid "%2: backing up · looking through files · %1 error"
+msgid_plural "%2: backing up · looking through files · %1 errors"
+msgstr[0] "%2: sichert · Dateien werden durchgesehen · %1 Fehler"
+msgstr[1] "%2: sichert · Dateien werden durchgesehen · %1 Fehler"
+
+#: i18n/src/messages.rs
+msgid "%2: backing up · %3 · %1 error"
+msgid_plural "%2: backing up · %3 · %1 errors"
+msgstr[0] "%2: sichert · %3 · %1 Fehler"
+msgstr[1] "%2: sichert · %3 · %1 Fehler"
+
+#: i18n/src/messages.rs
+msgid "%2: restoring · %1 error"
+msgid_plural "%2: restoring · %1 errors"
+msgstr[0] "%2: stellt wieder her · %1 Fehler"
+msgstr[1] "%2: stellt wieder her · %1 Fehler"
+
+#: i18n/src/messages.rs
+msgid "%2: restoring · %3 · %1 error"
+msgid_plural "%2: restoring · %3 · %1 errors"
+msgstr[0] "%2: stellt wieder her · %3 · %1 Fehler"
+msgstr[1] "%2: stellt wieder her · %3 · %1 Fehler"
+
+#: i18n/src/messages.rs
+msgid "Currently running: %2 · %1 error"
+msgid_plural "Currently running: %2 · %1 errors"
+msgstr[0] "Läuft gerade: %2 · %1 Fehler"
+msgstr[1] "Läuft gerade: %2 · %1 Fehler"
+
+#: i18n/src/messages.rs
+msgid "Currently running: %2 (%3) · %1 error"
+msgid_plural "Currently running: %2 (%3) · %1 errors"
+msgstr[0] "Läuft gerade: %2 (%3) · %1 Fehler"
+msgstr[1] "Läuft gerade: %2 (%3) · %1 Fehler"

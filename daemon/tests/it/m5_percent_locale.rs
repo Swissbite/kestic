@@ -27,12 +27,14 @@ fn m5_203_daemon_percent_follows_the_language() {
                 kind: RunKindCode::Backup,
                 phase: RunProgressPhase::ScanFinished,
                 percent_done: 25.0,
+                errors: 0,
             });
             let restore = active_run_message(&ActiveRunInfo {
                 name: "Docs",
                 kind: RunKindCode::Restore,
                 phase: RunProgressPhase::ScanFinished,
                 percent_done: 25.0,
+                errors: 0,
             });
             let battery = PendingReasonCode::OnBattery.condition_message(Some(40), &[]);
 

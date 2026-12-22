@@ -5894,6 +5894,12 @@ msgid "%1 does not exist; choose a folder"
 msgstr ""
 
 #: i18n/src/messages.rs
+msgid "%1 error"
+msgid_plural "%1 errors"
+msgstr[0] ""
+msgstr[1] ""
+
+#: i18n/src/messages.rs
 msgid "%1 hour ago"
 msgid_plural "%1 hours ago"
 msgstr[0] ""
@@ -5944,6 +5950,30 @@ msgstr ""
 #: i18n/src/messages.rs
 msgid "%1: restoring · %2"
 msgstr ""
+
+#: i18n/src/messages.rs
+msgid "%2: backing up · %3 · %1 error"
+msgid_plural "%2: backing up · %3 · %1 errors"
+msgstr[0] ""
+msgstr[1] ""
+
+#: i18n/src/messages.rs
+msgid "%2: backing up · looking through files · %1 error"
+msgid_plural "%2: backing up · looking through files · %1 errors"
+msgstr[0] ""
+msgstr[1] ""
+
+#: i18n/src/messages.rs
+msgid "%2: restoring · %1 error"
+msgid_plural "%2: restoring · %1 errors"
+msgstr[0] ""
+msgstr[1] ""
+
+#: i18n/src/messages.rs
+msgid "%2: restoring · %3 · %1 error"
+msgid_plural "%2: restoring · %3 · %1 errors"
+msgstr[0] ""
+msgstr[1] ""
 
 #: i18n/src/messages.rs
 msgid "1 Hour"
@@ -6140,6 +6170,18 @@ msgstr ""
 #: i18n/src/messages.rs
 msgid "Currently running: %1 (%2)"
 msgstr ""
+
+#: i18n/src/messages.rs
+msgid "Currently running: %2 (%3) · %1 error"
+msgid_plural "Currently running: %2 (%3) · %1 errors"
+msgstr[0] ""
+msgstr[1] ""
+
+#: i18n/src/messages.rs
+msgid "Currently running: %2 · %1 error"
+msgid_plural "Currently running: %2 · %1 errors"
+msgstr[0] ""
+msgstr[1] ""
 
 #: i18n/src/messages.rs
 msgid "Custom restic path is invalid (%1): %2"

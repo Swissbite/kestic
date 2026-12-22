@@ -1056,6 +1056,9 @@ fi
 # its lock starts the real restic instead (below).
 if [ -n "$sub" ] && [ -f "$HOLD.$sub" ] && [ ! -f "$HOLD.$sub.locked" ]; then
   trap 'echo "T $(now) $sub SIGTERM" >> "$LOG"; echo "E $(now) $sub 143" >> "$LOG"; exit 143' TERM INT
+  if [ -f "$HOLD.$sub.stderr" ]; then
+    cat "$HOLD.$sub.stderr" >&2
+  fi
   if [ -f "$HOLD.$sub.repeat" ]; then
     while [ -f "$HOLD.$sub" ] && cat "$HOLD.$sub.repeat" 2>/dev/null; do sleep 0.05; done
   elif [ -f "$HOLD.$sub.status" ]; then
@@ -1063,7 +1066,13 @@ if [ -n "$sub" ] && [ -f "$HOLD.$sub" ] && [ ! -f "$HOLD.$sub.locked" ]; then
   elif [ "$sub" = "backup" ]; then
     printf '{{"message_type":"status","percent_done":0.25,"files_done":3,"bytes_done":1048576,"total_bytes":4194304,"seconds_elapsed":1,"seconds_remaining":30}}\n'
   fi
-  while [ -f "$HOLD.$sub" ]; do sleep 0.1; done
+  while [ -f "$HOLD.$sub" ]; do
+    if [ -f "$HOLD.$sub.next_status" ]; then
+      cat "$HOLD.$sub.next_status"
+      rm -f "$HOLD.$sub.next_status"
+    fi
+    sleep 0.05
+  done
   trap - TERM INT
 fi
 # Held with its lock: once the real restic created a lock file in the folder named by the marker,
@@ -1154,6 +1163,17 @@ exit $code
         self.hold(sub);
     }
 
+    /// Like [`Self::hold_with_output`], and also writes `stderr_ndjson` once to stderr before
+    /// holding stdout open, simulating restic reporting errors live while running.
+    pub fn hold_with_output_and_stderr(&self, sub: &str, stdout_ndjson: &str, stderr_ndjson: &str) {
+        fs::write(
+            PathBuf::from(format!("{}.{sub}.stderr", self.hold.display())),
+            stderr_ndjson,
+        )
+        .expect("write held stderr");
+        self.hold_with_output(sub, stdout_ndjson);
+    }
+
     /// Like [`Self::hold`], but a held call prints `ndjson` over and over until
     /// [`Self::release`], about 20 times a second like a real restic: progress keeps coming for
     /// as long as the call is held, without a flood of lines and progress signals that a busy
@@ -1211,9 +1231,25 @@ exit $code
     /// Lets held (and future) calls of restic subcommand `sub` run on and drops the output
     /// set by [`Self::hold_with_output`] or [`Self::hold_with_repeated_output`] and the hold of
     /// [`Self::hold_with_lock`].
+    /// Emits `ndjson` once on stdout of an already-held `sub` call.
+    pub fn send_held_status(&self, sub: &str, ndjson: &str) {
+        let path = PathBuf::from(format!("{}.{sub}.next_status", self.hold.display()));
+        let tmp = PathBuf::from(format!("{}.{sub}.next_status.tmp", self.hold.display()));
+        fs::write(&tmp, ndjson).expect("write next_status tmp");
+        fs::rename(&tmp, &path).expect("publish next_status");
+    }
+
     pub fn release(&self, sub: &str) {
         let _ = fs::remove_file(self.hold_marker(sub));
-        for kind in ["status", "repeat", "locked", "linger", "child"] {
+        for kind in [
+            "status",
+            "repeat",
+            "stderr",
+            "next_status",
+            "locked",
+            "linger",
+            "child",
+        ] {
             let _ = fs::remove_file(PathBuf::from(format!(
                 "{}.{sub}.{kind}",
                 self.hold.display()
