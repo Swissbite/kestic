@@ -180,7 +180,7 @@ done < <(cd "$root" && git grep -lE '"(README|ACCESSIBILITY|CONTRIBUTING|AGENTS)
 while IFS= read -r file; do
     module="$(basename "$file" .rs)"
     case "$module" in
-        m5_gui_smoke | m6_s36_clippy_lints | spec_verhalten_sync) continue ;;
+        m5_gui_smoke | m6_s36_clippy_lints) continue ;;
     esac
     check true "$(grep -qF "$module" <<< "$site_tests_block" && echo true || echo false)" \
         "AC-M6-14-2 (b): $file reads site/ and is in _site-tests"
@@ -336,7 +336,7 @@ check true "$(grep -qF 'KESTIC_SCREENSHOTS_ALLOW_MISSING=true just site' <<< "$s
     "AC-M6-14-2 (b): _site-tests runs online site build"
 check true "$(grep -qx '    just site-offline' <<< "$site_tests_recipe" && echo true || echo false)" \
     "AC-M6-14-2 (b): _site-tests runs offline site build"
-for mod in m6_s22_qt_requirement m6_s61_spec_sync ac_m7_276_6_ m7_docs_html; do
+for mod in m6_s22_qt_requirement m6_s61_spec_sync spec_verhalten_sync ac_m7_276_6_ m7_docs_html; do
     check true "$(grep -qF "$mod" <<< "$site_tests_recipe" && echo true || echo false)" \
         "AC-M6-14-2 (b): _site-tests runs $mod"
 done

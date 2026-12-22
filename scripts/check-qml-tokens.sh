@@ -178,12 +178,13 @@ def brace_delta(segment: str, in_str: str | None = None) -> tuple[int, str | Non
     return delta, in_str
 
 
-def find_block_end(lines: list[str], start_idx: int, start_col: int) -> int:
-    """Return 0-based end line index of the brace block starting at (start_idx, start_col)."""
+def find_block_end(lines: list[str], start_idx: int, start_col: int) -> tuple[int, int]:
+    """Return (0-based end line index, 0-based column of closing `}`) for a brace block."""
     depth = 0
     in_str: str | None = None
     for idx in range(start_idx, len(lines)):
-        segment = lines[idx][start_col:] if idx == start_idx else lines[idx]
+        col_offset = start_col if idx == start_idx else 0
+        segment = lines[idx][col_offset:]
         i = 0
         n = len(segment)
         while i < n:
@@ -203,15 +204,15 @@ def find_block_end(lines: list[str], start_idx: int, start_col: int) -> int:
             elif ch == "}":
                 depth -= 1
                 if depth == 0:
-                    return idx
+                    return idx, col_offset + i
             i += 1
         if in_str != "`":
             in_str = None
-    return len(lines) - 1
+    return len(lines) - 1, len(lines[-1])
 
 
 def extract_depth1_props(
-    lines: list[str], start_idx: int, start_col: int, end_idx: int
+    lines: list[str], start_idx: int, start_col: int, end_idx: int, end_col: int
 ) -> list[tuple[str, int, str]]:
     """Extract (prop_name, 1-based line_no, rhs_text) at brace depth 1 of a QML block."""
     props: list[tuple[str, int, str]] = []
@@ -223,23 +224,23 @@ def extract_depth1_props(
     cur_paren = 0
     cur_bracket = 0
     cur_brace = 0
+    cur_in_str: str | None = None
 
     def update_expr_balance(text: str) -> None:
-        nonlocal cur_paren, cur_bracket, cur_brace
-        s_state: str | None = None
+        nonlocal cur_paren, cur_bracket, cur_brace, cur_in_str
         i = 0
         while i < len(text):
             ch = text[i]
-            if s_state is not None:
+            if cur_in_str is not None:
                 if ch == "\\" and i + 1 < len(text):
                     i += 2
                     continue
-                if ch == s_state:
-                    s_state = None
+                if ch == cur_in_str:
+                    cur_in_str = None
                 i += 1
                 continue
             if ch in STRING_QUOTES:
-                s_state = ch
+                cur_in_str = ch
             elif ch == "(":
                 cur_paren += 1
             elif ch == ")":
@@ -253,9 +254,11 @@ def extract_depth1_props(
             elif ch == "}":
                 cur_brace -= 1
             i += 1
+        if cur_in_str != "`":
+            cur_in_str = None
 
     def flush() -> None:
-        nonlocal cur_name, cur_parts, cur_paren, cur_bracket, cur_brace
+        nonlocal cur_name, cur_parts, cur_paren, cur_bracket, cur_brace, cur_in_str
         if cur_name is not None:
             props.append((cur_name, cur_line, "\n".join(cur_parts).strip()))
             cur_name = None
@@ -263,35 +266,58 @@ def extract_depth1_props(
             cur_paren = 0
             cur_bracket = 0
             cur_brace = 0
+            cur_in_str = None
 
     for idx in range(start_idx, end_idx + 1):
-        raw_seg = lines[idx][start_col:] if idx == start_idx else lines[idx]
         if idx == start_idx:
-            # Advance past the opening `{` itself, then inspect any inline properties on the same line.
+            # Advance past the opening `{` itself, slicing up to the block's exact closing `}` when single-line.
             depth = 1
-            inline = raw_seg[1:]
-            if idx == end_idx:
-                # Strip the block's closing `}` on a single-line element.
-                close_pos = inline.rfind("}")
-                if close_pos != -1:
-                    inline = inline[:close_pos]
-            for part in split_top_level(inline, ";"):
+            inline = (
+                lines[idx][start_col + 1 : end_col]
+                if idx == end_idx
+                else lines[idx][start_col + 1 :]
+            )
+            parts = split_top_level(inline, ";")
+            for p_idx, part in enumerate(parts):
                 part = part.strip()
                 if not part:
                     continue
                 m = DEPTH1_PROP_RE.match(part)
                 if m:
-                    props.append((m.group(1), idx + 1, m.group(2).strip()))
+                    cur_name = m.group(1)
+                    cur_line = idx + 1
+                    rhs = m.group(2)
+                    cur_parts = [rhs]
+                    cur_paren = 0
+                    cur_bracket = 0
+                    cur_brace = 0
+                    cur_in_str = None
+                    update_expr_balance(rhs)
+                    is_last = p_idx == len(parts) - 1
+                    expr_open = (
+                        cur_in_str is not None
+                        or cur_paren > 0
+                        or cur_bracket > 0
+                        or cur_brace > 0
+                    )
+                    if idx == end_idx or not is_last or not expr_open:
+                        flush()
             d_inline, in_str = brace_delta(inline, in_str)
             depth += d_inline
             if in_str != "`":
                 in_str = None
             continue
 
+        raw_seg = lines[idx][:end_col] if idx == end_idx else lines[idx]
         stripped = raw_seg.strip()
         if cur_name is not None:
-            expr_open = cur_paren > 0 or cur_bracket > 0 or cur_brace > 0
-            if not expr_open and (
+            expr_open = (
+                cur_in_str is not None
+                or cur_paren > 0
+                or cur_bracket > 0
+                or cur_brace > 0
+            )
+            if in_str is None and not expr_open and (
                 depth == 1
                 and (stripped.startswith("}") or HEADER_OR_PROP_RE.match(raw_seg))
             ):
@@ -303,11 +329,17 @@ def extract_depth1_props(
                 depth += d_line
                 if in_str != "`":
                     in_str = None
-                if cur_paren <= 0 and cur_bracket <= 0 and cur_brace <= 0 and stripped.endswith(";"):
+                if (
+                    cur_in_str is None
+                    and cur_paren <= 0
+                    and cur_bracket <= 0
+                    and cur_brace <= 0
+                    and stripped.endswith(";")
+                ):
                     flush()
                 continue
 
-        if depth == 1:
+        if in_str is None and depth == 1:
             m = DEPTH1_PROP_RE.match(raw_seg)
             if m:
                 cur_name = m.group(1)
@@ -317,8 +349,15 @@ def extract_depth1_props(
                 cur_paren = 0
                 cur_bracket = 0
                 cur_brace = 0
+                cur_in_str = None
                 update_expr_balance(rhs)
-                if cur_paren <= 0 and cur_bracket <= 0 and cur_brace <= 0 and rhs.rstrip().endswith(";"):
+                if (
+                    cur_in_str is None
+                    and cur_paren <= 0
+                    and cur_bracket <= 0
+                    and cur_brace <= 0
+                    and rhs.rstrip().endswith(";")
+                ):
                     flush()
                 d_line, in_str = brace_delta(raw_seg, in_str)
                 depth += d_line
@@ -577,31 +616,21 @@ for qml_path in sorted(gui_src.rglob("*.qml")):
             if pos is None:
                 continue
             open_idx, open_col = pos
-            end_idx = find_block_end(lines, open_idx, open_col)
-            for b_idx in range(open_idx, end_idx + 1):
-                if re.search(r"\bcontentItem\s*:", lines[b_idx]):
-                    # Only flag if this contentItem is at the ToolButton's own brace depth (1).
-                    depth = 0
-                    in_s = None
-                    for c_idx in range(open_idx, b_idx + 1):
-                        seg = lines[c_idx][open_col:] if c_idx == open_idx else lines[c_idx]
-                        if c_idx == b_idx:
-                            col = lines[b_idx].find("contentItem")
-                            seg = seg[: col - (open_col if c_idx == open_idx else 0)]
-                        d_seg, in_s = brace_delta(seg, in_s)
-                        depth += d_seg
-                    if depth == 1 and not is_allowed(allows, b_idx + 1, "V-04"):
-                        violations.append(
-                            f"{rel}:{b_idx + 1}: V-04 ToolButton with custom contentItem; use text/icon.name/display"
-                        )
+            end_idx, end_col = find_block_end(lines, open_idx, open_col)
+            props = extract_depth1_props(lines, open_idx, open_col, end_idx, end_col)
+            for p_name, p_ln, _ in props:
+                if p_name == "contentItem" and not is_allowed(allows, p_ln, "V-04"):
+                    violations.append(
+                        f"{rel}:{p_ln}: V-04 ToolButton with custom contentItem; use text/icon.name/display"
+                    )
 
         for m_txt in RAW_TEXT_RE.finditer(line_text):
             pos = resolve_open_brace(lines, idx, m_txt.end())
             if pos is None:
                 continue
             open_idx, open_col = pos
-            end_idx = find_block_end(lines, open_idx, open_col)
-            props = extract_depth1_props(lines, open_idx, open_col, end_idx)
+            end_idx, end_col = find_block_end(lines, open_idx, open_col)
+            props = extract_depth1_props(lines, open_idx, open_col, end_idx, end_col)
             has_plain = any(
                 p_name == "textFormat" and PLAIN_TEXT_FORMAT_RE.match(p_rhs)
                 for p_name, _, p_rhs in props
@@ -622,8 +651,8 @@ for qml_path in sorted(gui_src.rglob("*.qml")):
                 if pos is None:
                     continue
                 open_idx, open_col = pos
-                end_idx = find_block_end(lines, open_idx, open_col)
-                props = extract_depth1_props(lines, open_idx, open_col, end_idx)
+                end_idx, end_col = find_block_end(lines, open_idx, open_col)
+                props = extract_depth1_props(lines, open_idx, open_col, end_idx, end_col)
                 has_plain = any(
                     p_name == "textFormat" and PLAIN_TEXT_FORMAT_RE.match(p_rhs)
                     for p_name, _, p_rhs in props
@@ -641,8 +670,8 @@ for qml_path in sorted(gui_src.rglob("*.qml")):
             if pos is None:
                 continue
             open_idx, open_col = pos
-            end_idx = find_block_end(lines, open_idx, open_col)
-            props = extract_depth1_props(lines, open_idx, open_col, end_idx)
+            end_idx, end_col = find_block_end(lines, open_idx, open_col)
+            props = extract_depth1_props(lines, open_idx, open_col, end_idx, end_col)
             ci_props = [p_rhs for p_name, _, p_rhs in props if p_name == "contentItem"]
             has_plain_ci = any(
                 re.search(r"\btextFormat\s*:\s*(?:Text|TextEdit)\.PlainText\b", rhs)
@@ -661,8 +690,8 @@ for qml_path in sorted(gui_src.rglob("*.qml")):
             if pos is None:
                 continue
             open_idx, open_col = pos
-            end_idx = find_block_end(lines, open_idx, open_col)
-            props = extract_depth1_props(lines, open_idx, open_col, end_idx)
+            end_idx, end_col = find_block_end(lines, open_idx, open_col)
+            props = extract_depth1_props(lines, open_idx, open_col, end_idx, end_col)
             for p_name, p_ln, p_rhs in props:
                 if p_name == "text" and not is_static_qml_expr(p_rhs):
                     if not is_allowed_any(allows, (line_no, open_idx + 1, p_ln), "V-06"):
@@ -675,8 +704,8 @@ for qml_path in sorted(gui_src.rglob("*.qml")):
             if pos is None:
                 continue
             open_idx, open_col = pos
-            end_idx = find_block_end(lines, open_idx, open_col)
-            props = extract_depth1_props(lines, open_idx, open_col, end_idx)
+            end_idx, end_col = find_block_end(lines, open_idx, open_col)
+            props = extract_depth1_props(lines, open_idx, open_col, end_idx, end_col)
             for p_name, p_ln, p_rhs in props:
                 if p_name in ("text", "explanation") and not is_static_qml_expr(p_rhs):
                     if not is_allowed_any(allows, (line_no, open_idx + 1, p_ln), "V-06"):
@@ -693,8 +722,8 @@ for qml_path in sorted(gui_src.rglob("*.qml")):
                 if pos is None:
                     continue
                 open_idx, open_col = pos
-                end_idx = find_block_end(lines, open_idx, open_col)
-                props = extract_depth1_props(lines, open_idx, open_col, end_idx)
+                end_idx, end_col = find_block_end(lines, open_idx, open_col)
+                props = extract_depth1_props(lines, open_idx, open_col, end_idx, end_col)
                 for p_name, p_ln, p_rhs in props:
                     if p_name in ("title", "subtitle") and not is_static_qml_expr(p_rhs):
                         if not is_allowed_any(allows, (line_no, open_idx + 1, p_ln), "V-06"):

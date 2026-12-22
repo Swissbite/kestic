@@ -353,6 +353,29 @@ Controls.Label { text: `Hello ${userPath}` }
 QML
     expect_fail "T4b: backtick template literal with interpolation" "V-06"
 
+    make_qml <<'QML'
+import QtQuick
+import QtQuick.Controls as Controls
+Row { Controls.Label { text: userControlledPath } Controls.Label { text: "Static"; textFormat: Text.PlainText } }
+QML
+    expect_fail "T4b: first-on-line data-driven Label does not borrow sibling textFormat" "V-06"
+
+    make_qml <<'QML'
+import QtQuick.Controls as Controls
+Controls.Label {
+    text: `foo
+    textFormat: Text.PlainText` + userControlledPath
+}
+QML
+    expect_fail "T4b: multiline backtick literal does not spoof textFormat: Text.PlainText" "V-06"
+
+    make_qml <<'QML'
+import QtQuick
+import QtQuick.Controls as Controls
+Row { Controls.ToolButton { text: "OK" } Item { contentItem: Controls.Label { text: "x"; textFormat: Text.PlainText } } }
+QML
+    expect_pass "T4b: ToolButton does not absorb sibling contentItem on same line"
+
     # AC-M7-508-2 (b): explicit allowlist comment with reason works; without reason or wrong rule fails.
     make_qml <<'QML'
 import QtQuick.Controls as Controls
