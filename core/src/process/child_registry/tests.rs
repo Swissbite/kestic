@@ -626,3 +626,101 @@ fn ac_m6_65_1_ignored_sigterm_boundary() {
         "child ignoring SIGTERM must remain alive (no SIGKILL escalation)"
     );
 }
+
+/// AC-M6-65-1 (a): when the parent dies with `SIGKILL` (Linux closes pipes in `exit_files()`
+/// before delivering `PR_SET_PDEATHSIG(SIGTERM)` in `exit_notify()`), a child spawned through
+/// `ChildRegistry` ignores `SIGPIPE`, gets `EPIPE` on broken stderr/stdout, and finishes its
+/// `SIGTERM` cleanup handler.
+#[test]
+fn ac_m6_65_1_sigpipe_ignored_during_parent_sigkill_teardown() {
+    const ENV_DIR: &str = "KESTIC_AC_M6_65_1_SIGPIPE_DIR";
+    if let Ok(dir) = std::env::var(ENV_DIR) {
+        let dir = Path::new(&dir);
+        let marker = dir.join("lock.marker");
+        let pid_file = dir.join("child.pid");
+        let ready = dir.join("ready");
+        let write_rc = dir.join("write.rc");
+        fs::write(&marker, b"locked").expect("write lock marker");
+        let script = format!(
+            "trap 'printf \"releasing lock\\n\" >&2; rc=$?; printf \"releasing stdout\\n\"; rc2=$?; echo \"${{rc}}:${{rc2}}\" > {write_rc}; rm -f {marker}; exit 0' TERM; \
+             echo $$ > {pid_file}; \
+             echo ready > {ready}; \
+             while :; do sleep 0.05; done",
+            write_rc = write_rc.display(),
+            marker = marker.display(),
+            pid_file = pid_file.display(),
+            ready = ready.display(),
+        );
+        let mut cmd = shell(&script);
+        cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+        let (mut child, reg) = ChildRegistry::global().spawn(&mut cmd).expect("spawn");
+        // Keep stdout/stderr read ends open in this helper process so they close on SIGKILL.
+        let _stdout = child.stdout.take();
+        let _stderr = child.stderr.take();
+        let _ = child.wait();
+        drop(reg);
+        return;
+    }
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let marker = dir.path().join("lock.marker");
+    let write_rc = dir.path().join("write.rc");
+    let pid_file = dir.path().join("child.pid");
+    let ready = dir.path().join("ready");
+
+    let exe = std::env::current_exe().expect("current_exe");
+    let mut helper_cmd = Command::new(exe);
+    helper_cmd
+        .args([
+            "--exact",
+            "process::child_registry::tests::ac_m6_65_1_sigpipe_ignored_during_parent_sigkill_teardown",
+            "--nocapture",
+        ])
+        .env(ENV_DIR, dir.path())
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let mut helper = kestic_test_support::process::KillOnDrop::spawn(
+        &mut helper_cmd,
+        "ac_m6_65_1 sigpipe helper",
+    );
+
+    wait_until_within(Duration::from_secs(5), "child trap ready", || {
+        ready.exists() && marker.exists()
+    });
+    let child_pid = read_pid(&pid_file);
+
+    let helper_pid = i32::try_from(helper.id())
+        .ok()
+        .and_then(Pid::from_raw)
+        .expect("helper pid");
+    kill_process(helper_pid, Signal::KILL).expect("SIGKILL helper");
+    let _ = helper.wait();
+    drop(helper);
+
+    wait_until_within(Duration::from_secs(5), "child exited after SIGTERM", || {
+        !alive(child_pid)
+    });
+    assert!(
+        !marker.exists(),
+        "lock marker must be removed by SIGTERM handler instead of dying on SIGPIPE"
+    );
+    let rcs = fs::read_to_string(&write_rc).expect("write.rc must be written before exit");
+    let mut parts = rcs.trim().split(':');
+    let stderr_rc: i32 = parts
+        .next()
+        .and_then(|s| s.parse().ok())
+        .expect("stderr rc");
+    let stdout_rc: i32 = parts
+        .next()
+        .and_then(|s| s.parse().ok())
+        .expect("stdout rc");
+    assert_ne!(
+        stderr_rc, 0,
+        "stderr write after parent SIGKILL must hit EPIPE (got rc={stderr_rc})"
+    );
+    assert_ne!(
+        stdout_rc, 0,
+        "stdout write after parent SIGKILL must hit EPIPE (got rc={stdout_rc})"
+    );
+}

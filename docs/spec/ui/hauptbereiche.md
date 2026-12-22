@@ -23,7 +23,8 @@ Rules:
 - Cards (`Kirigami.Card`/`CardsLayout`) only here: heterogeneous info + action per backup. Everywhere else, lists.
 - When a backup is running: card shows `ProgressBar`, "42% · 1.2 GB of 3 GB · about 4 minutes remaining" (P5) and `[■ Cancel]` instead of "Back Up Now". Remaining time is shown only when restic provides it.
 - While restic is searching files (phase `scanning`, [restic-integration.md](../restic-integration.md) "Progress During Backup"): indeterminate progress bar on card and in backup detail, below it the scanned amount "247.6 GB · 142,032 files so far", no percentage. The heading reads "Home folder: backing up · looking through files", the subtitle next to errors "Currently running: Home folder". Once scanning finishes, the display switches to percentage and stays there; the percentage never drops. If a run finishes before scanning ends, the display stays without percentage until the end. When restic reports per-file errors while running, the card, backup detail, heading, subtitle, and System Tray append "1 error" / "n errors" («n Fehler») next to the progress (AC-M9-155-3).
-- **No duplicate notices:** A backup's error or overdue state appears only on its card (status line + action button); the heading summarizes. `InlineMessage`s only for topics without a card: kit missing; post-MVP with FR-51 also restic update available (Information, `[Update…]`, F20); blocking states in the status bar (§6.1).
+- **No duplicate notices:** A backup's error or overdue state appears only on its card (status line + action button); the heading summarizes. `InlineMessage`s only for topics without a card: kit missing (7-day snooze on `[Later]`/`×`), recovery-kit test reminder (`Information`, `[Test Recovery Kit…]` `[Later]` `×`, 30-day client-side snooze in `kit-test-reminder-later.json`, never raises overall status); post-MVP with FR-51 also restic update available (Information, `[Update…]`, F20); blocking states in the status bar (§6.1).
+- Removable destinations (`#708`): when connected and not running, a backup card shows `[Safely Remove]` (`overviewSafelyRemoveButton`) triggering `EjectDestination`; when unplugged (without UUID mismatch), the card shows calm `"Drive not plugged in"` with `drive-removable-media` and `text` color (never `"overdue"`), hiding `[Safely Remove]`.
 - **Persistent error** (e.g. Exit 12, F2): The action button from FR-37 replaces "Back Up Now" on the card and in detail ("Update Saved Password…"); "Back Up Now Anyway" remains in the `⋮` menu.
 - **"Back Up All Now"** starts all backups that can run and skips the others with a notice (`showPassiveNotification`, also in history): "2 backups skipped: Photos (source unavailable; connect source), Projects (saved password does not match; choose 'Update Saved Password…' on the card)", per backup reason and remedial action; the notice also appears as an `InlineMessage` (Information) above the heading until dismissed by the user. Same in tray.
 - Kit notice: "Later" and "×" hide it for 7 days, then it returns; in destination detail it remains permanently visible.
@@ -47,6 +48,7 @@ Detail layout (right column), title "Home folder" in breadcrumb, actions in colu
 Rules:
 - **`⋮`:** "Preview: What Would Be Backed Up?" (FR-17), "Rename…" (`PromptDialog` with text field), "Show Command" (FR-34), "Remove from Kestic…" (§12.3).
 - Error → `InlineMessage` (Error) with text from FR-37 and action, e.g. "Update Saved Password…" (§8.4), "Retry", "Release Lock…" (§8.5).
+- Removable destinations (`#708`): when connected and not running, the header bar exposes `[Safely Remove]` (`backupDetailSafelyRemoveAction`), disabled while the destination is busy or the daemon is unusable.
 - Nested sources (FR-31) → `InlineMessage` (Warning) in both backups, notice only (P9).
 - **Pause ▾:** "1 hour", "3 hours", "Until tomorrow", "Until I resume" (FR-13a). Paused → `[▶ Resume]`, status "Paused since … (until …)".
 - **"Back Up Now" when run conditions are unmet** (FR-13b): `PromptDialog` "Back Up Now Anyway?" – "Condition not met: on AC power (battery 34%)." `[Back Up Anyway]` `[Cancel]`.
@@ -86,6 +88,7 @@ Layout (`FormLayout`, right-aligned labels), breadcrumb "Backups › Projects �
 | Every n days | "Every [n] days" (SpinBox 2–365), "starting [date]" (date picker, default today), time |
 | Every n hours | "Every [n] hours" (SpinBox 1–23, default 1; summary "Hourly" for 1, "Every N hours" for 2–23) |
 | Manual only | none; note "Kestic never reports 'overdue'" |
+| When drive is connected (removable destinations only, `#708`) | "Minimum interval:" SpinBox (hours, 1–720, default 24; invalid value disables `[Save]` and shows invalid border) + "Unplugged drive:" checkbox and days SpinBox (1–365, calm reminder without overdue); hidden on non-removable destinations |
 
 - ComboBox instead of four radios (HIG ≤ 3).
 - Network list from NetworkManager (known connections).
@@ -164,8 +167,8 @@ Rules:
 
 List layout: `InlineViewHeader` "3 Destinations" `[+ Add Destination…]`; per destination icon by type (drive `drive-removable-media`, folder `folder`, SFTP/REST `network-server`, cloud `folder-cloud`), name, state as second line (§6.4): NAS "Reachable · 1 backup", USB-Disk "Drive not plugged in", S3 "Saved password does not match · no kit".
 
-Detail layout, title "NAS", actions `[Test Connection]` `⋮`:
-- Status line "Reachable · REST Server · rest:https://…".
+Detail layout, title "NAS", actions `[Test Connection]` `[Safely Remove]` (only on connected removable destinations, `destSafelyRemoveAction`, `#708`) `⋮`:
+- Status line "Reachable · REST Server · rest:https://…" (or calm `"Drive not plugged in"` with `drive-removable-media` and `text` color for disconnected removable destinations without UUID mismatch).
 - Row "Repository ‹ID› · Format version 2": the ID appears even when the destination is unreachable; the format version only when reachable (AC-M6-51-1).
 - **Backups on this destination:** "Home folder · Backed up ›".
 - **Maintenance:** "Clean up · Sundays 12:00 · last today 12:30 ›", "Verify · first Sunday of month · last 11-01 ›" (in expert mode "Clean up (prune)" and "Verify (check)") (§8.1), `[Run Maintenance Now…]`.

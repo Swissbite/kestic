@@ -21,9 +21,11 @@ Rules:
 
 ![kit light](assets/kestic-kit-light.png)
 
-Page "Recovery Kit": status line "Kit present · created on 2026-11-01 · Key ID 4f2a9c…"; explanation "With the kit, data can be read even without this device and without the everyday password. Kestic does not store the kit passphrase."; `[Regenerate Kit…]` with "Creates a new kit; the previous one becomes invalid afterwards."
+Page "Recovery Kit": status line "Kit present · created on 2026-11-01 · Key ID 4f2a9c…"; last-tested line "Last tested on ‹date›" or "Not tested yet"; explanation "With the kit, data can be read even without this device and without the everyday password. Kestic does not store the kit passphrase."; `[Test Recovery Kit…]`; `[Regenerate Kit…]` with "Creates a new kit; the previous one becomes invalid afterwards."
 
 - Without kit: `PlaceholderMessage` "No recovery kit" + `[Create Kit…]`.
+- When a periodic reminder is due (`#478`), an `InlineMessage` (`Information`) "Still have your recovery kit handy? Test it now." offers `[Test Recovery Kit…]` and `[Later]` (30-day client-side snooze per key ID).
+- "Test Recovery Kit…" requires only an active kit and a usable daemon (enabled even when the password store is locked or the saved password is rejected on a local destination). The verification dialog uses `Kirigami.PasswordField` (cleared on open, cancel, `Esc`, close, and completion; no QML passphrase property), locks inputs/close while running, and shows outcomes (`matched`, `other_key`, `wrong_password`, `error`) as plain text (`Text.PlainText`).
 - "Create/Regenerate Kit" requires repo access (`key add`): disabled with visible reason if the destination is unreachable ("Make destination reachable first"), the password store is locked (§6.1, "Unlock password store first"), or the saved password does not match ("Update saved password first", §8.4); applies identically in Overview and tray.
 - "Create Kit…" / "Regenerate Kit…" → linear flow: (1) explanation, (2) show kit (address, passphrase in monospace, note F8), `[Save as File…]` (printing post-MVP, FR-35, [nach-mvp.md](../milestones/nach-mvp.md)) (saving inside a backup source shows a clear warning) and required checkbox "Recovery kit stored safely"; `[Activate Kit]` (active only after checkbox) runs `key add` (when regenerating, followed by `key remove` of the old one), (3) result. If it fails, the old kit stays valid (P26) and the message says so.
 

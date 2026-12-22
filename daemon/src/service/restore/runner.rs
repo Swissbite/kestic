@@ -13,7 +13,8 @@ use crate::job_view::{JobDestination, JobViewHandle};
 use crate::notifications::{KesticEvent, send_event_notification};
 use crate::service::backup::runner::{load_dest_secrets, secret_strs};
 use crate::service::destination::availability::{
-    probe_removable_for_run, unlockable_stale_lock_count,
+    apply_removable_probe_results, dispatch_uuid_mismatch_notices, probe_removable_for_run,
+    unlockable_stale_lock_count,
 };
 use crate::service::error::{
     KesticServiceErr, backup_run_error_kind, invalid, localized_backup_run_error,
@@ -28,6 +29,7 @@ use crate::service::run::supervision::{
 use crate::service::state::summary::{ActivatedRun, NewActiveRun};
 use crate::service::state::{DaemonCore, Interruption, ResticDeps, STOPPING, probe_for_run};
 use kestic_core::backup::{BackupRunError, SnapshotListAccess};
+use kestic_core::destination::DestinationError;
 use kestic_core::destination::local::file_url;
 use kestic_core::maintenance::detect_stale_locks_after_host_key_check;
 use kestic_core::model::{
@@ -919,14 +921,54 @@ fn restore_worker(mut worker: RestoreWorker) {
         &worker.cancel,
         Some(destination),
     );
-    let mut dest_for_handle = worker.setup.ctx.destination.clone();
-    let _ = probe_removable_for_run(
+    let old_kind = worker.setup.ctx.destination.kind.clone();
+    let rem_probe = probe_removable_for_run(
         &worker.shared,
-        &mut dest_for_handle,
+        &mut worker.setup.ctx.destination,
         worker.deps.clock.now_unix_secs(),
     );
-    let dir_guard = crate::removable_drives::RemovableDirGuard::open(&dest_for_handle);
-    let outcome = worker.execute(supervision.job_view.as_ref());
+    let new_kind = worker.setup.ctx.destination.kind.clone();
+    worker
+        .setup
+        .ctx
+        .replace_repository_path(&old_kind, &new_kind);
+    let unreachable_err = if let Some(probe) = rem_probe {
+        let unreachable_detail = (!probe.availability.reachable).then(|| {
+            probe
+                .availability
+                .detail
+                .clone()
+                .unwrap_or_else(|| "removable destination unavailable".to_string())
+        });
+        let (notices, notif_settings) = {
+            let mut guard = worker.shared.lock_unpoisoned();
+            let now = guard.clock.now_utc();
+            let notices = apply_removable_probe_results(
+                &mut guard,
+                vec![(worker.setup.ctx.destination.id.clone(), probe)],
+                now,
+                false,
+            );
+            (notices, guard.config.notifications.clone())
+        };
+        dispatch_uuid_mismatch_notices(notices, notif_settings);
+        unreachable_detail
+    } else {
+        None
+    };
+    let (dir_guard, outcome) = if let Some(detail) = unreachable_err {
+        (
+            None,
+            RestoreOutcome::failed(BackupRunError::Destination(DestinationError::Unreachable(
+                detail,
+            ))),
+        )
+    } else {
+        let dir_guard =
+            crate::removable_drives::RemovableDirGuard::open(&worker.setup.ctx.destination);
+        let outcome = worker.execute(supervision.job_view.as_ref());
+        (Some(dir_guard), outcome)
+    };
     supervision.stop_cancel_watcher();
 
     let secrets_owned = load_dest_secrets(

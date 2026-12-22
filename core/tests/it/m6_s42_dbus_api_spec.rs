@@ -102,3 +102,44 @@ fn ac_m9_707_4_spec_documents_safe_removal_and_f3_exception() {
         "kestic.notifyrc defines [Event/RemovableBackupFinished]"
     );
 }
+
+/// #766 Item 9: verify `SetRecoveryKitReminder` uses D-Bus signature `u`, `codes::EjectOutcome`
+/// lists both wire codes, and `AC-M15-747-1` names `DestinationDetailPage` Maintenance section and
+/// `"Apply Retention Now…"`.
+#[test]
+fn issue_766_item_9_spec_parity_checks() {
+    let root = workspace_root();
+    let dbus = fs::read_to_string(root.join("docs/spec/dbus-api.md")).expect("dbus-api");
+    let ui_spec =
+        fs::read_to_string(root.join("docs/spec/verhalten/oberflaeche.md")).expect("oberflaeche");
+
+    let reminder_row = dbus
+        .lines()
+        .find(|l| l.starts_with("| `SetRecoveryKitReminder` |"))
+        .expect("SetRecoveryKitReminder row");
+    assert!(
+        reminder_row.contains("(interval_months: u) -> ()"),
+        "SetRecoveryKitReminder must document D-Bus signature `(interval_months: u) -> ()`: {reminder_row}"
+    );
+
+    let eject_code_row = dbus
+        .lines()
+        .find(|l| l.contains("codes::EjectOutcome"))
+        .expect("codes::EjectOutcome row");
+    assert!(
+        eject_code_row.contains("`ejected`")
+            && eject_code_row.contains("`unmounted_other_volumes_mounted`"),
+        "codes::EjectOutcome row must list both wire codes: {eject_code_row}"
+    );
+
+    let ac_747 = ui_spec
+        .lines()
+        .find(|l| l.contains("**AC-M15-747-1**"))
+        .expect("AC-M15-747-1 line");
+    assert!(
+        ac_747.contains("DestinationDetailPage")
+            && ac_747.contains("Maintenance section")
+            && ac_747.contains("Apply Retention Now…"),
+        "AC-M15-747-1 must name DestinationDetailPage Maintenance section and Apply Retention Now…: {ac_747}"
+    );
+}

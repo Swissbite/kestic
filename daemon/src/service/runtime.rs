@@ -95,9 +95,16 @@ pub fn run_daemon(config: &DaemonRunConfig) -> Result<DaemonOutcome, String> {
     // background and publishes its result, which updates the open menu.
     let about_to_show_hook: Arc<dyn Fn() -> Option<KesticTrayState> + Send + Sync> =
         Arc::new(move || {
+            if core_for_about.lock_unpoisoned().stopping() {
+                return None;
+            }
             super::restore::mount::reap_dead_mounts(&core_for_about);
             trigger_background_availability_probe(Arc::clone(&core_for_about));
-            Some(core_for_about.lock_unpoisoned().build_state_and_tray().1)
+            let guard = core_for_about.lock_unpoisoned();
+            if guard.stopping() {
+                return None;
+            }
+            Some(guard.build_state_and_tray().1)
         });
 
     let tray = Arc::new(
@@ -169,15 +176,13 @@ pub fn run_daemon(config: &DaemonRunConfig) -> Result<DaemonOutcome, String> {
     };
 
     crate::notifications::uninstall_action_router();
-    while let Ok(action) = action_rx.try_recv() {
-        handle_tray_action(&core, &conn, config, action);
-    }
+    while action_rx.try_recv().is_ok() {}
 
     if let Some((_, handle)) = monitor_rx_and_handle.take() {
         handle.stop();
     }
 
-    shutdown_daemon_and_maybe_reexec(&core, lock, conn, tray, config, pending_exec_path)
+    shutdown_daemon_and_maybe_reexec(&core, lock, conn, &tray, config, pending_exec_path)
 }
 
 /// Why the event loop ended.
@@ -305,7 +310,7 @@ fn shutdown_daemon_and_maybe_reexec(
     core: &Arc<Mutex<DaemonCore>>,
     lock: SingleInstanceLock,
     conn: Connection,
-    tray: Arc<TrayHandle>,
+    tray: &TrayHandle,
     config: &DaemonRunConfig,
     pending_exec_path: Option<PathBuf>,
 ) -> Result<DaemonOutcome, String> {
@@ -322,9 +327,7 @@ fn shutdown_daemon_and_maybe_reexec(
         guard.conn = None;
     }
 
-    if let Ok(owned) = Arc::try_unwrap(tray) {
-        owned.shutdown();
-    }
+    tray.shutdown();
     let _ = zbus::block_on(conn.release_name(config.bus_name.as_str()));
     drop(lock);
     if !close_after_pending_replies(conn, PENDING_REPLY_LIMIT) {
@@ -425,14 +428,20 @@ fn handle_environment_changed(
         let core_bg = Arc::clone(core);
         let enable_scheduler = config.enable_scheduler;
         thread::spawn(move || {
+            if core_bg.lock_unpoisoned().stopping() {
+                return;
+            }
             let _ = refresh_availability_unlocked(&core_bg, force_probe);
             let publication = {
                 let mut guard = core_bg.lock_unpoisoned();
+                if guard.stopping() {
+                    return;
+                }
                 guard.clear_network_backoff_for_reachable_destinations();
                 guard.state_publication()
             };
             publication.publish();
-            if enable_scheduler {
+            if enable_scheduler && !core_bg.lock_unpoisoned().stopping() {
                 tick_scheduler_async(&core_bg);
             }
         });
@@ -447,6 +456,9 @@ fn handle_mount_changed(core: &Arc<Mutex<DaemonCore>>, config: &DaemonRunConfig)
     thread::spawn(move || {
         let (backups, destinations, mount_inspector, clock, monitor_bus, my_gen, prev_seqs) = {
             let mut guard = core_bg.lock_unpoisoned();
+            if guard.stopping() {
+                return;
+            }
             guard.probes.mount_probe_generation =
                 guard.probes.mount_probe_generation.wrapping_add(1);
             let prev_seqs: HashMap<_, _> = guard
@@ -494,7 +506,10 @@ fn handle_mount_changed(core: &Arc<Mutex<DaemonCore>>, config: &DaemonRunConfig)
         }
         let (publication, notices, notif_settings) = {
             let mut guard = core_bg.lock_unpoisoned();
-            if my_gen.wrapping_sub(guard.probes.last_applied_mount_generation) > (i64::MAX as u64) {
+            if guard.stopping()
+                || my_gen.wrapping_sub(guard.probes.last_applied_mount_generation)
+                    > (i64::MAX as u64)
+            {
                 return;
             }
             guard.probes.last_applied_mount_generation = my_gen;
@@ -566,6 +581,9 @@ fn handle_prepare_for_sleep(
         let monitor_bus = config.monitor_bus.clone();
         let enable_scheduler = config.enable_scheduler;
         thread::spawn(move || {
+            if core_bg.lock_unpoisoned().stopping() {
+                return;
+            }
             let new_env = if enable_monitors {
                 read_system_environment(&monitor_bus)
             } else {
@@ -574,11 +592,17 @@ fn handle_prepare_for_sleep(
             let _ = refresh_availability_unlocked(&core_bg, true);
             let publication = {
                 let mut guard = core_bg.lock_unpoisoned();
+                if guard.stopping() {
+                    return;
+                }
                 guard.system_env = new_env;
                 guard.sleep_in_progress = false;
                 guard.state_publication()
             };
             publication.publish();
+            if core_bg.lock_unpoisoned().stopping() {
+                return;
+            }
             drain_queued_backups_async(&core_bg);
             runner::start_all_pending_restores(&core_bg);
             if enable_scheduler {

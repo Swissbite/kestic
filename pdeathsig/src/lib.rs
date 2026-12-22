@@ -6,11 +6,26 @@
 
 use rustix::io::Errno;
 use rustix::process::{Pid, Signal, getpid, getppid, set_parent_process_death_signal};
+use std::ffi::c_int;
 use std::io;
 use std::os::unix::process::CommandExt;
 use std::process::Command;
 
-/// Arms `PR_SET_PDEATHSIG(SIGTERM)` on `cmd` for the current process (`getpid()`).
+/// Linux `SIG_IGN` disposition passed to `signal(2)`.
+const SIG_IGN: usize = 1;
+/// Linux `SIG_ERR` sentinel returned by `signal(2)`.
+const SIG_ERR: usize = usize::MAX;
+
+// SAFETY: `signal(2)` is a standard POSIX libc symbol. The sole call site below lives inside
+// `CommandExt::pre_exec` and passes only `SIGPIPE` and `SIG_IGN`, which is async-signal-safe
+// and performs no allocation.
+unsafe extern "C" {
+    fn signal(signum: c_int, handler: usize) -> usize;
+}
+
+/// Arms `PR_SET_PDEATHSIG(SIGTERM)` on `cmd` for the current process (`getpid()`), and sets
+/// `SIGPIPE` to `SIG_IGN` so children receive `EPIPE` rather than dying on `SIGPIPE` if the
+/// parent closes pipes before delivering `SIGTERM`.
 ///
 /// Must be called on the thread whose process lifetime matches the child's desired lifetime
 /// (in Kestic, `ChildRegistry`'s process-lifetime spawner thread), because Linux delivers
@@ -20,17 +35,25 @@ pub fn arm_sigterm(cmd: &mut Command) {
 }
 
 /// Arms `PR_SET_PDEATHSIG(SIGTERM)` on `cmd`, verifying after `fork()` that `getppid()` still
-/// equals `expected_parent`.
+/// equals `expected_parent`, then sets `SIGPIPE` to `SIG_IGN`.
 fn arm_sigterm_for_parent(cmd: &mut Command, expected_parent: Pid) {
     // SAFETY: `pre_exec` runs between `fork()` and `execve()` in the child process. The closure
-    // calls only async-signal-safe syscalls (`prctl(PR_SET_PDEATHSIG, SIGTERM)` and `getppid()`)
-    // and returns allocation-free `io::Error::from_raw_os_error` values on failure.
+    // calls only async-signal-safe syscalls (`prctl(PR_SET_PDEATHSIG, SIGTERM)`, `getppid()`, and
+    // `signal(SIGPIPE, SIG_IGN)`) and returns allocation-free `io::Error::from_raw_os_error` /
+    // `io::Error::last_os_error` values on failure.
     unsafe {
         cmd.pre_exec(move || {
             set_parent_process_death_signal(Some(Signal::TERM))
                 .map_err(|err| io::Error::from_raw_os_error(err.raw_os_error()))?;
             if getppid() != Some(expected_parent) {
                 return Err(io::Error::from_raw_os_error(Errno::CHILD.raw_os_error()));
+            }
+            // SAFETY: `signal(SIGPIPE, SIG_IGN)` is async-signal-safe and allocation-free;
+            // ignoring `SIGPIPE` survives `execve` so children get `EPIPE` instead of dying on
+            // `SIGPIPE` when Linux closes pipes (`exit_files`) before delivering
+            // `PR_SET_PDEATHSIG` (`exit_notify`).
+            if signal(Signal::PIPE.as_raw(), SIG_IGN) == SIG_ERR {
+                return Err(io::Error::last_os_error());
             }
             Ok(())
         });
@@ -65,5 +88,33 @@ mod tests {
             "expected ECHILD from pre_exec race guard: {err}"
         );
         assert!(!marker.exists(), "target command must not have executed");
+    }
+
+    /// AC-M6-65-1 (a): `pre_exec` sets `SIGPIPE` to `SIG_IGN` so children receive `EPIPE` instead
+    /// of dying on `SIGPIPE` if pipes close before `PR_SET_PDEATHSIG(SIGTERM)` is delivered.
+    #[test]
+    fn ac_m6_65_1_pre_exec_sets_sigpipe_to_sig_ign() {
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", "cat /proc/self/status"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        arm_sigterm(&mut cmd);
+
+        let out = cmd.output().expect("run sh");
+        assert!(out.status.success(), "sh failed: {out:?}");
+        let status = String::from_utf8_lossy(&out.stdout);
+        let sig_ign_hex = status
+            .lines()
+            .find_map(|l| l.strip_prefix("SigIgn:"))
+            .map(str::trim)
+            .expect("SigIgn line in /proc/self/status");
+        let sig_ign = u64::from_str_radix(sig_ign_hex, 16).expect("parse SigIgn hex");
+        let sigpipe_bit = 1u64 << (Signal::PIPE.as_raw() - 1);
+        assert_ne!(
+            sig_ign & sigpipe_bit,
+            0,
+            "SIGPIPE (bit {sigpipe_bit:#x}) must be ignored in SigIgn={sig_ign:#x}"
+        );
     }
 }

@@ -345,6 +345,9 @@ pub(crate) fn refresh_availability_unlocked(
 ) -> AvailabilitySnapshotDto {
     let plan = {
         let mut guard = shared.lock_unpoisoned();
+        if guard.stopping() {
+            return guard.current_availability_snapshot();
+        }
         let now = guard.clock.now_utc();
         if !guard.probes.availability_refresh_due(now, force) {
             return guard.current_availability_snapshot();
@@ -447,6 +450,9 @@ pub(crate) fn refresh_availability_unlocked(
 
     let (snapshot, notices, notif_settings) = {
         let mut guard = shared.lock_unpoisoned();
+        if guard.stopping() {
+            return guard.current_availability_snapshot();
+        }
         let mut notices = Vec::new();
         if guard.probes.sync_availability_generation == sync_gen {
             for (id, dto) in dest_updates {
@@ -618,6 +624,35 @@ pub(in crate::service) fn apply_removable_probe_results(
 
 /// Probes a UUID-tracked removable destination before a backup or maintenance run, following a
 /// shifted mountpoint on `dest.kind` when it does not duplicate another configured destination.
+/// Applies a detected mountpoint shift to `dest.kind`, or marks `probe` unreachable/disconnected
+/// if the shifted path collides with another configured destination.
+fn apply_shift_collision_check(
+    shared: &Arc<Mutex<DaemonCore>>,
+    dest: &mut Destination,
+    mut probe: LocalDestinationProbe,
+) -> LocalDestinationProbe {
+    if let Some(new_path) = &probe.shifted_path {
+        let candidate = DestinationKind::Local {
+            path: new_path.clone(),
+        };
+        let dup = shared
+            .lock_unpoisoned()
+            .config
+            .find_duplicate_destination_with(&candidate, Some(&dest.id), canonicalize_local_path)
+            .is_some();
+        if dup {
+            probe.availability.reachable = false;
+            probe.availability.detail =
+                Some("removable destination mountpoint conflicts with another destination".into());
+            probe.connected = false;
+            probe.shifted_path = None;
+        } else {
+            dest.kind = candidate;
+        }
+    }
+    probe
+}
+
 pub(in crate::service) fn probe_removable_for_run(
     shared: &Arc<Mutex<DaemonCore>>,
     dest: &mut Destination,
@@ -634,20 +669,7 @@ pub(in crate::service) fn probe_removable_for_run(
     let mounted = list_removable_drives_optional(&monitor_bus);
     let probe =
         probe_local_destination(dest, mounted.as_deref(), mount_inspector.as_ref(), now_unix);
-    if let Some(new_path) = &probe.shifted_path {
-        let candidate = DestinationKind::Local {
-            path: new_path.clone(),
-        };
-        let dup = shared
-            .lock_unpoisoned()
-            .config
-            .find_duplicate_destination_with(&candidate, Some(&dest.id), canonicalize_local_path)
-            .is_some();
-        if !dup {
-            dest.kind = candidate;
-        }
-    }
-    Some(probe)
+    Some(apply_shift_collision_check(shared, dest, probe))
 }
 
 fn apply_shifted_or_relabeled_dest(
@@ -844,6 +866,11 @@ fn spawn_restic_availability_checks(
         drop(run_lease);
         let publication = {
             let mut guard = shared.lock_unpoisoned();
+            if guard.stopping() {
+                guard.probes.restic_availability_in_flight = false;
+                guard.probes.restic_availability_rerun = false;
+                return;
+            }
             if guard.probes.restic_availability_rerun
                 || guard.probes.restic_availability_generation != my_gen
             {
@@ -908,6 +935,9 @@ pub(in crate::service) fn check_source_status_bounded(
 pub(crate) fn trigger_background_availability_probe(shared: Arc<Mutex<DaemonCore>>) {
     let generation = {
         let mut guard = shared.lock_unpoisoned();
+        if guard.stopping() {
+            return;
+        }
         let now = guard.clock.now_utc();
         let ttl_elapsed = match guard.probes.last_availability_check {
             None => true,
@@ -936,6 +966,9 @@ pub(crate) fn trigger_background_availability_probe(shared: Arc<Mutex<DaemonCore
                 guard.probes.availability_probe_in_flight = false;
                 guard.probes.availability_probe_started_at = None;
             }
+            if guard.stopping() {
+                return;
+            }
             guard.state_publication()
         };
         publication.publish();
@@ -949,6 +982,9 @@ const SOURCE_PROBE_STALE_SECS: i64 = 120;
 pub(in crate::service) fn trigger_background_source_probe(shared: Arc<Mutex<DaemonCore>>) {
     let (backups, mount_inspector, generation) = {
         let mut guard = shared.lock_unpoisoned();
+        if guard.stopping() {
+            return;
+        }
         let now = guard.clock.now_utc();
         let fresh_in_flight = guard.probes.source_probe_in_flight
             && guard
@@ -985,6 +1021,9 @@ pub(in crate::service) fn trigger_background_source_probe(shared: Arc<Mutex<Daem
             }
             guard.probes.source_probe_in_flight = false;
             guard.probes.source_probe_started_at = None;
+            if guard.stopping() {
+                return;
+            }
             let mut any_changed = false;
             for (bid, status) in updates {
                 if guard.probes.source_availability.get(&bid) != Some(&status) {
@@ -1370,5 +1409,117 @@ pub(in crate::service) fn maybe_emit_removable_safe_notice(
             &body,
             &actions,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::service::state::DaemonRunConfig;
+
+    /// AC-M1-12-3: once `shutdown_flag` is set, background probe helpers and
+    /// `refresh_availability_unlocked` bail early without mutating availability or setting
+    /// `*_in_flight`.
+    #[test]
+    fn ac_m1_12_3_probes_bail_early_when_stopping() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let cfg = DaemonRunConfig {
+            config_path: Some(dir.path().join("config.toml")),
+            state_dir: Some(dir.path().join("state")),
+            ..Default::default()
+        };
+        let mut core = DaemonCore::new(&cfg).expect("daemon core");
+        let dest = Destination::new(
+            "Local",
+            DestinationKind::Local {
+                path: dir.path().join("repo"),
+            },
+        )
+        .expect("dest");
+        core.config.destinations.push(dest.clone());
+        core.shutdown_flag.store(true, Ordering::SeqCst);
+        let shared = Arc::new(Mutex::new(core));
+        let (before_snap, before_last_check, before_dest_avail) = {
+            let guard = shared.lock_unpoisoned();
+            (
+                guard.current_availability_snapshot(),
+                guard.probes.last_availability_check,
+                guard.probes.dest_availability.get(&dest.id).cloned(),
+            )
+        };
+
+        let snap = refresh_availability_unlocked(&shared, true);
+        assert_eq!(snap, before_snap);
+        trigger_background_availability_probe(Arc::clone(&shared));
+        trigger_background_source_probe(Arc::clone(&shared));
+
+        let guard = shared.lock_unpoisoned();
+        assert!(!guard.probes.availability_probe_in_flight);
+        assert!(!guard.probes.source_probe_in_flight);
+        assert!(!guard.probes.restic_availability_in_flight);
+        assert_eq!(guard.probes.last_availability_check, before_last_check);
+        assert_eq!(
+            guard.probes.dest_availability.get(&dest.id).cloned(),
+            before_dest_avail
+        );
+    }
+
+    /// AC-M9-706-3: when a removable destination shifts to a path already claimed by another
+    /// configured destination, `probe_removable_for_run` marks it unreachable/disconnected instead
+    /// of reporting `reachable == true` on the stale path.
+    #[test]
+    fn ac_m9_706_3_probe_removable_for_run_refuses_duplicate_shift_collision() {
+        use crate::removable_drives::LocalDestinationProbe;
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let old_path = dir.path().join("media/Drive/repo");
+        let shifted_path = dir.path().join("media/Drive1/repo");
+        std::fs::create_dir_all(&old_path).expect("mkdir old");
+        std::fs::create_dir_all(&shifted_path).expect("mkdir shifted");
+
+        let cfg = DaemonRunConfig {
+            config_path: Some(dir.path().join("config.toml")),
+            state_dir: Some(dir.path().join("state")),
+            ..Default::default()
+        };
+        let mut core = DaemonCore::new(&cfg).expect("daemon core");
+        let mut usb = Destination::new(
+            "USB",
+            DestinationKind::Local {
+                path: old_path.clone(),
+            },
+        )
+        .expect("usb");
+        usb.is_removable = true;
+        usb.fs_uuid = Some("uuid-collide".to_string());
+        let other = Destination::new(
+            "Other",
+            DestinationKind::Local {
+                path: shifted_path.clone(),
+            },
+        )
+        .expect("other");
+        core.config.destinations.push(usb.clone());
+        core.config.destinations.push(other);
+        let shared = Arc::new(Mutex::new(core));
+
+        let probe = LocalDestinationProbe {
+            availability: DestinationAvailabilityDto {
+                destination_id: usb.id.as_str().to_string(),
+                reachable: true,
+                detail: None,
+                checked_at_unix: 1,
+            },
+            is_removable: true,
+            connected: true,
+            uuid_mismatch: None,
+            shifted_path: Some(shifted_path),
+            refreshed_label: None,
+        };
+        let out = apply_shift_collision_check(&shared, &mut usb, probe);
+        assert!(!out.availability.reachable);
+        assert!(!out.connected);
+        assert!(out.shifted_path.is_none());
+        assert_eq!(usb.kind, DestinationKind::Local { path: old_path });
     }
 }

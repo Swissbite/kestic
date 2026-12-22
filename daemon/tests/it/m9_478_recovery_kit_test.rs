@@ -194,6 +194,20 @@ fn ac_m9_478_1_and_2_dbus_lifecycle_locked_local_and_clearing() {
             let sig = zbus::block_on(tokio_like_next_status(&mut status_stream))
                 .expect("StatusChanged must fire on TestRecoveryKit matched");
             assert!(!sig.is_empty());
+            let after_matched = daemon.client.get_state().expect("GetState after matched");
+            let dest_after_matched = after_matched
+                .destinations
+                .iter()
+                .find(|d| d.destination.id == dest.id)
+                .expect("dest in state after matched");
+            assert!(
+                !dest_after_matched.busy,
+                "destination must not be reported busy after TestRecoveryKit matched"
+            );
+            assert_eq!(
+                dest_after_matched.recovery_kit_last_tested_at_unix,
+                Some(T0.unix_timestamp())
+            );
 
             // Other key (daily password), wrong password, and error preserve prior timestamp T0.
             let other = daemon

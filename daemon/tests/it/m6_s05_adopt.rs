@@ -1385,3 +1385,124 @@ fn run_adopt_stale_lock_case(root: &Path, variant: &ResticVariant) {
     f.b.daemon.stop();
     f.a.daemon.stop();
 }
+
+/// AC-M9-706-2: adopting a backup whose metadata snapshot carries `Schedule::OnConnect` onto a
+/// non-removable destination downgrades its schedule to `Schedule::ManualOnly` (instead of
+/// retagging snapshots before config validation rejects `OnConnect`), leaving zero orphaned
+/// snapshots and recording `ManualOnly` in `GetState`, `config.toml`, and `kestic-meta:<new>`.
+#[test]
+fn ac_m9_706_2_adopt_on_connect_onto_non_removable_succeeds_without_orphans() {
+    run_isolated_test(
+        "ac_m9_706_2_adopt_on_connect_onto_non_removable_succeeds_without_orphans",
+        "KESTIC_M9_706_2_ADOPT_INNER",
+        |root| {
+            let variant = latest_variant();
+            let _fakes = StdFakes::start();
+            let a = rig(root, &variant, "M97062A");
+            let fx = a.add_backup("Seed", |_| {});
+            let repo = Repo::of(&a, &fx);
+            let src = root.join(&a.sub).join("foreign-src");
+            std::fs::create_dir_all(&src).expect("mkdir src");
+            std::fs::write(src.join("file.txt"), b"adopt-on-connect").expect("write file");
+
+            let old_id = BackupId::parse(FOREIGN).expect("foreign id");
+            let mut foreign_backup = Backup::with_id(
+                old_id.clone(),
+                "PlugBackup",
+                Source::folder(&src),
+                fx.dest.id.clone(),
+            )
+            .expect("foreign backup");
+            foreign_backup.schedule = Schedule::OnConnect {
+                min_interval_hours: 12,
+            };
+            let _snap_id = repo.backup(&src, "alt", &[&foreign_backup.tag()]);
+            repo.write_meta(&foreign_backup);
+            a.daemon.stop();
+
+            // Connect on a second daemon as a non-removable local destination (/srv-style path).
+            let b = rig(root, &variant, "M97062B");
+            let non_rem_dest = Destination::new(
+                "LocalFixed",
+                DestinationKind::Local {
+                    path: fx.repo_dir.clone(),
+                },
+            )
+            .expect("non-removable dest");
+            assert!(
+                !non_rem_dest.is_removable_or_legacy_media(),
+                "precondition: target destination must not be removable"
+            );
+            b.daemon
+                .client
+                .add_destination(
+                    &non_rem_dest,
+                    "connect",
+                    &fx.password,
+                    &BackendSecrets::default(),
+                )
+                .expect("connect non-removable dest");
+
+            let run_id = b
+                .daemon
+                .client
+                .adopt_backups(non_rem_dest.id.as_str(), &[FOREIGN])
+                .expect("AdoptBackups");
+            assert_eq!(
+                wait_run(&b.daemon.client, &run_id),
+                RunStatus::Ok,
+                "AC-M9-706-2: adoption onto non-removable dest must succeed"
+            );
+
+            let st = state(&b.daemon.client);
+            let adopted = st
+                .backups
+                .iter()
+                .find(|s| s.backup.adopted_from.as_ref() == Some(&old_id))
+                .expect("adopted backup present in GetState");
+            assert_eq!(
+                adopted.backup.schedule,
+                Schedule::ManualOnly,
+                "AC-M9-706-2: schedule in GetState must downgrade to ManualOnly"
+            );
+
+            let cfg_text = std::fs::read_to_string(common::m3::daemon_paths(root, &b.sub).0)
+                .expect("read config.toml");
+            let cfg = kestic_core::config::parse_config_str(&cfg_text).expect("parse config.toml");
+            let cfg_backup = cfg
+                .backups
+                .iter()
+                .find(|bk| bk.id == adopted.backup.id)
+                .expect("adopted backup persisted in config.toml");
+            assert_eq!(
+                cfg_backup.schedule,
+                Schedule::ManualOnly,
+                "AC-M9-706-2: schedule in config.toml must be ManualOnly"
+            );
+
+            let meta_doc = repo.document(&adopted.backup.id);
+            assert_eq!(
+                meta_doc.backup.schedule,
+                Schedule::ManualOnly,
+                "AC-M9-706-2: kestic-meta:<new> must record ManualOnly"
+            );
+
+            let old_tag = format!("kestic:{FOREIGN}");
+            let new_tag = format!("kestic:{}", adopted.backup.id);
+            let all_snaps = repo.all_snapshots();
+            assert!(
+                !all_snaps.iter().any(|s| {
+                    let ts = backup_tags(s);
+                    ts.len() == 1 && ts[0] == old_tag
+                }),
+                "AC-M9-706-2: zero backup snapshots may remain solely under kestic:{FOREIGN}"
+            );
+            assert!(
+                all_snaps.iter().any(|s| backup_tags(s).contains(&new_tag)),
+                "AC-M9-706-2: retagged backup snapshot must carry {new_tag}"
+            );
+
+            b.daemon.stop();
+        },
+    );
+}
