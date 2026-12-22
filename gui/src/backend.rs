@@ -1321,6 +1321,7 @@ pub(crate) mod qobject {
             source_path: &QString,
             folders_json: &QString,
             lines_text: &QString,
+            ignore_case: bool,
         ) -> i32;
 
         #[qinvokable]
@@ -1333,6 +1334,7 @@ pub(crate) mod qobject {
             lines_text: &QString,
             selected_folder_indices_json: &QString,
             selected_lines_json: &QString,
+            ignore_case: bool,
         ) -> i32;
 
         #[qinvokable]

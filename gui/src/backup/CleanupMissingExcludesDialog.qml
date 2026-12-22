@@ -25,6 +25,7 @@ Kirigami.Dialog {
     property string sourcePath: ""
     property var sourceFolders: []
     property string sourceLinesText: ""
+    property bool ignoreCase: false
     property var returnFocusTarget: null
     property var fallbackFocusTarget: null
     property bool loading: false
@@ -32,13 +33,14 @@ Kirigami.Dialog {
     property var selectedKeys: ({})
     property int selectedCount: 0
 
-    function openPreview(bId, srcPath, folders, linesText, focusTarget, fallbackTarget) {
+    function openPreview(bId, srcPath, folders, linesText, ignoreCaseFlag, focusTarget, fallbackTarget) {
         scanAnswer.pending = 0;
         applyAnswer.pending = 0;
         dialog.backupId = bId || "";
         dialog.sourcePath = srcPath || "";
         dialog.sourceFolders = folders ? folders.slice() : [];
         dialog.sourceLinesText = linesText || "";
+        dialog.ignoreCase = ignoreCaseFlag === true;
         dialog.returnFocusTarget = focusTarget || null;
         dialog.fallbackFocusTarget = fallbackTarget || null;
         dialog.missingItems = [];
@@ -50,7 +52,8 @@ Kirigami.Dialog {
             dialog.backupId,
             dialog.sourcePath,
             JSON.stringify(dialog.sourceFolders),
-            dialog.sourceLinesText
+            dialog.sourceLinesText,
+            dialog.ignoreCase
         ));
     }
 
@@ -182,7 +185,8 @@ Kirigami.Dialog {
                     JSON.stringify(dialog.sourceFolders),
                     dialog.sourceLinesText,
                     JSON.stringify(dialog.selectedFolderIndices()),
-                    JSON.stringify(dialog.selectedLineNumbers())
+                    JSON.stringify(dialog.selectedLineNumbers()),
+                    dialog.ignoreCase
                 ));
             }
         }

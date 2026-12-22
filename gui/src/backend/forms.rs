@@ -382,42 +382,51 @@ impl qobject::KesticApp {
         })
     }
 
+    fn lookup_backup_for_cleanup(id: &str) -> Result<Option<kestic_core::model::Backup>, ()> {
+        if id.trim().is_empty() {
+            return Ok(None);
+        }
+        let guard = crate::state_cache::shared_state().lock_unpoisoned();
+        match guard
+            .state
+            .as_ref()
+            .and_then(|s| s.backups.iter().find(|b| b.backup.id.as_str() == id))
+        {
+            Some(b) => Ok(Some(b.backup.clone())),
+            None => Err(()),
+        }
+    }
+
     pub(super) fn scan_missing_exclude_folders(
         self: Pin<&mut Self>,
         backup_id: &QString,
         source_path: &QString,
         folders_json: &QString,
         lines_text: &QString,
+        ignore_case: bool,
     ) -> i32 {
-        let id = backup_id.to_string();
-        let backup = (!id.trim().is_empty())
-            .then(|| {
-                let guard = crate::state_cache::shared_state().lock_unpoisoned();
-                guard
-                    .state
-                    .as_ref()
-                    .and_then(|s| s.backups.iter().find(|b| b.backup.id.as_str() == id))
-                    .map(|b| b.backup.clone())
-            })
-            .flatten();
+        let lookup = Self::lookup_backup_for_cleanup(&backup_id.to_string());
         let source = source_path.to_string();
         let folders: Vec<String> = parsed(folders_json).unwrap_or_default();
         let lines = lines_text.to_string();
         self.run_background_answer(super::Lane::Alone, move || {
             let home = current_home_dir();
-            let plan = match backup.as_ref() {
-                Some(b) => kestic_core::excludes::scan_missing_exclude_folders_for_backup(
-                    b,
+            let plan = match lookup {
+                Err(()) => kestic_core::excludes::MissingExcludeFoldersPlan::default(),
+                Ok(Some(b)) => kestic_core::excludes::scan_missing_exclude_folders_for_backup(
+                    &b,
                     &folders,
                     &lines,
                     home.as_deref(),
                     &kestic_core::mount::SystemMountInspector,
+                    ignore_case,
                 ),
-                None => kestic_core::excludes::scan_missing_exclude_folders(
+                Ok(None) => kestic_core::excludes::scan_missing_exclude_folders(
                     std::path::Path::new(&source),
                     &folders,
                     &lines,
                     home.as_deref(),
+                    ignore_case,
                 ),
             };
             (true, json_or(&plan, "{}"))
@@ -432,18 +441,9 @@ impl qobject::KesticApp {
         lines_text: &QString,
         selected_folder_indices_json: &QString,
         selected_lines_json: &QString,
+        ignore_case: bool,
     ) -> i32 {
-        let id = backup_id.to_string();
-        let backup = (!id.trim().is_empty())
-            .then(|| {
-                let guard = crate::state_cache::shared_state().lock_unpoisoned();
-                guard
-                    .state
-                    .as_ref()
-                    .and_then(|s| s.backups.iter().find(|b| b.backup.id.as_str() == id))
-                    .map(|b| b.backup.clone())
-            })
-            .flatten();
+        let lookup = Self::lookup_backup_for_cleanup(&backup_id.to_string());
         let source = source_path.to_string();
         let folders: Vec<String> = parsed(folders_json).unwrap_or_default();
         let lines = lines_text.to_string();
@@ -451,23 +451,25 @@ impl qobject::KesticApp {
         let selected_lines: Vec<usize> = parsed(selected_lines_json).unwrap_or_default();
         self.run_background_answer(super::Lane::Alone, move || {
             let home = current_home_dir();
-            let (new_folders, new_lines_text) = match backup.as_ref() {
-                Some(b) => kestic_core::excludes::apply_missing_exclude_cleanup_for_backup(
-                    b,
+            let (new_folders, new_lines_text) = match lookup {
+                Err(()) => (folders, lines),
+                Ok(Some(b)) => kestic_core::excludes::apply_missing_exclude_cleanup_for_backup(
+                    &b,
                     &folders,
                     &lines,
-                    &selected_folders,
-                    &selected_lines,
+                    (&selected_folders, &selected_lines),
                     home.as_deref(),
                     &kestic_core::mount::SystemMountInspector,
+                    ignore_case,
                 ),
-                None => kestic_core::excludes::apply_missing_exclude_cleanup(
+                Ok(None) => kestic_core::excludes::apply_missing_exclude_cleanup(
                     std::path::Path::new(&source),
                     &folders,
                     &lines,
                     &selected_folders,
                     &selected_lines,
                     home.as_deref(),
+                    ignore_case,
                 ),
             };
             #[derive(serde::Serialize)]

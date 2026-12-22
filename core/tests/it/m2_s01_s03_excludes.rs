@@ -1808,7 +1808,7 @@ fn ac_m8_551_1_scan_missing_exclude_folders_and_guardrails() {
     // (a) Unreachable/missing source_path -> source_reachable = false and no entries marked missing.
     let unmounted_source = tmp.path().join("unmounted_drive");
     let unmounted_plan =
-        scan_missing_exclude_folders(&unmounted_source, &folders, &lines_text, Some(&home));
+        scan_missing_exclude_folders(&unmounted_source, &folders, &lines_text, Some(&home), false);
     assert!(!unmounted_plan.source_reachable);
     assert!(unmounted_plan.missing_folders.is_empty());
     assert!(unmounted_plan.missing_expert_lines.is_empty());
@@ -1817,7 +1817,7 @@ fn ac_m8_551_1_scan_missing_exclude_folders_and_guardrails() {
     // while PermissionDenied (chmod 000) is NOT treated as missing.
     std::fs::set_permissions(&locked_parent, std::fs::Permissions::from_mode(0o000))
         .expect("chmod 000");
-    let plan = scan_missing_exclude_folders(&source, &folders, &lines_text, Some(&home));
+    let plan = scan_missing_exclude_folders(&source, &folders, &lines_text, Some(&home), false);
     std::fs::set_permissions(&locked_parent, std::fs::Permissions::from_mode(0o700))
         .expect("restore 700");
 
@@ -1853,6 +1853,16 @@ fn ac_m8_551_1_scan_missing_exclude_folders_and_guardrails() {
         plan.missing_expert_lines[1].resolved_path,
         tmp.path().join("escaped*star").to_string_lossy()
     );
+
+    // (b2) ignore_case = true (--iexclude-file) matches differently-cased existing folders.
+    let icase_folders = vec!["$HOME/existing".to_string(), "$HOME/missing".to_string()];
+    let icase_lines = "$HOME/existing\n$HOME/missing";
+    let icase_plan =
+        scan_missing_exclude_folders(&source, &icase_folders, icase_lines, Some(&home), true);
+    assert_eq!(icase_plan.missing_folders.len(), 1);
+    assert_eq!(icase_plan.missing_folders[0].rule, "$HOME/missing");
+    assert_eq!(icase_plan.missing_expert_lines.len(), 1);
+    assert_eq!(icase_plan.missing_expert_lines[0].raw_line, "$HOME/missing");
 }
 
 /// AC-M8-551-1(a): `Source::Drive` with empty mountpoint, unmounted mountpoint, or mismatched
@@ -1887,6 +1897,7 @@ fn ac_m8_551_1_drive_mount_and_mismatch_guardrails() {
             empty_dirs: [(empty_drive_mp, true)].into_iter().collect(),
             ..FakeMountState::default()
         }),
+        false,
     );
     assert!(!drive_plan.source_reachable);
     assert!(drive_plan.missing_folders.is_empty());
@@ -1910,6 +1921,7 @@ fn ac_m8_551_1_drive_mount_and_mismatch_guardrails() {
             mountinfo: "10 1 8:1 / / rw,relatime - ext4 /dev/sda1 rw\n".to_string(),
             ..FakeMountState::default()
         }),
+        false,
     );
     assert!(!unmounted_drive_plan.source_reachable);
     assert!(unmounted_drive_plan.missing_folders.is_empty());
@@ -1943,6 +1955,7 @@ fn ac_m8_551_1_drive_mount_and_mismatch_guardrails() {
             .collect(),
             ..FakeMountState::default()
         }),
+        false,
     );
     assert!(!mismatch_plan.source_reachable);
     assert!(mismatch_plan.missing_folders.is_empty());
@@ -1984,6 +1997,7 @@ fn ac_m8_551_2_apply_missing_exclude_cleanup_removes_only_selected() {
         &[0, 1],
         &[3, 4],
         Some(&home),
+        false,
     );
     assert_eq!(
         new_folders,

@@ -46,8 +46,42 @@ pub struct MissingExcludeFoldersPlan {
     pub missing_expert_lines: Vec<MissingExpertExcludeLine>,
 }
 
-fn is_path_not_found(target: &Path) -> bool {
-    matches!(std::fs::metadata(target), Err(err) if err.kind() == ErrorKind::NotFound)
+fn path_exists_on_disk(target: &Path, ignore_case: bool) -> bool {
+    match std::fs::metadata(target) {
+        Err(err) if err.kind() == ErrorKind::NotFound => {
+            if !ignore_case {
+                return false;
+            }
+        }
+        Ok(_) | Err(_) => return true,
+    }
+    let mut current = PathBuf::from("/");
+    for comp in target.components() {
+        let std::path::Component::Normal(seg) = comp else {
+            continue;
+        };
+        let exact = current.join(seg);
+        if std::fs::metadata(&exact).is_ok() {
+            current = exact;
+            continue;
+        }
+        let target_lower = seg.to_string_lossy().to_lowercase();
+        let Ok(entries) = std::fs::read_dir(&current) else {
+            return true;
+        };
+        let found = entries
+            .flatten()
+            .find(|entry| entry.file_name().to_string_lossy().to_lowercase() == target_lower);
+        match found {
+            Some(entry) => current = entry.path(),
+            None => return false,
+        }
+    }
+    true
+}
+
+fn is_path_not_found(target: &Path, ignore_case: bool) -> bool {
+    !path_exists_on_disk(target, ignore_case)
 }
 
 fn resolve_expert_anchored_path(trimmed: &str, home_dir: Option<&Path>) -> Option<PathBuf> {
@@ -76,10 +110,10 @@ fn resolve_expert_anchored_path(trimmed: &str, home_dir: Option<&Path>) -> Optio
 
 fn scan_with_reachability(
     source_reachable: bool,
-    source_path: &Path,
     folders: &[String],
     lines_text: &str,
     home_dir: Option<&Path>,
+    ignore_case: bool,
 ) -> MissingExcludeFoldersPlan {
     if !source_reachable {
         return MissingExcludeFoldersPlan::default();
@@ -88,18 +122,10 @@ fn scan_with_reachability(
     let mut missing_folders = Vec::new();
     for (index, rule) in folders.iter().enumerate() {
         let trimmed = rule.trim_start();
-        if trimmed.is_empty()
-            || (home_dir.is_none() && (trimmed == "$HOME" || trimmed.starts_with("$HOME/")))
-        {
+        let Some(target) = resolve_expert_anchored_path(trimmed, home_dir) else {
             continue;
-        }
-        let expanded = expand_folder_rule_path(trimmed, home_dir);
-        let target = if expanded.is_relative() {
-            source_path.join(&expanded)
-        } else {
-            expanded
         };
-        if is_path_not_found(&target) {
+        if is_path_not_found(&target, ignore_case) {
             missing_folders.push(MissingExcludedFolder {
                 index,
                 rule: rule.clone(),
@@ -114,7 +140,7 @@ fn scan_with_reachability(
         let Some(target) = resolve_expert_anchored_path(trimmed, home_dir) else {
             continue;
         };
-        if is_path_not_found(&target) {
+        if is_path_not_found(&target, ignore_case) {
             missing_expert_lines.push(MissingExpertExcludeLine {
                 line_number: idx + 1,
                 raw_line: trimmed.to_string(),
@@ -147,10 +173,11 @@ pub fn scan_missing_exclude_folders(
     folders: &[String],
     lines_text: &str,
     home_dir: Option<&Path>,
+    ignore_case: bool,
 ) -> MissingExcludeFoldersPlan {
     let source_reachable = !source_path.as_os_str().is_empty()
         && std::fs::metadata(source_path).is_ok_and(|m| m.is_dir());
-    scan_with_reachability(source_reachable, source_path, folders, lines_text, home_dir)
+    scan_with_reachability(source_reachable, folders, lines_text, home_dir, ignore_case)
 }
 
 /// Scans `folders` and `lines_text` for `backup` using `inspector` for drive mount reachability.
@@ -160,15 +187,10 @@ pub fn scan_missing_exclude_folders_for_backup(
     lines_text: &str,
     home_dir: Option<&Path>,
     inspector: &dyn MountInspector,
+    ignore_case: bool,
 ) -> MissingExcludeFoldersPlan {
     let source_reachable = is_backup_source_reachable(backup, home_dir, inspector);
-    scan_with_reachability(
-        source_reachable,
-        &backup.source.path,
-        folders,
-        lines_text,
-        home_dir,
-    )
+    scan_with_reachability(source_reachable, folders, lines_text, home_dir, ignore_case)
 }
 
 fn apply_cleanup_with_plan(
@@ -228,8 +250,10 @@ pub fn apply_missing_exclude_cleanup(
     selected_folder_indices: &[usize],
     selected_line_numbers: &[usize],
     home_dir: Option<&Path>,
+    ignore_case: bool,
 ) -> (Vec<String>, String) {
-    let plan = scan_missing_exclude_folders(source_path, folders, lines_text, home_dir);
+    let plan =
+        scan_missing_exclude_folders(source_path, folders, lines_text, home_dir, ignore_case);
     apply_cleanup_with_plan(
         plan,
         folders,
@@ -244,18 +268,18 @@ pub fn apply_missing_exclude_cleanup_for_backup(
     backup: &Backup,
     folders: &[String],
     lines_text: &str,
-    selected_folder_indices: &[usize],
-    selected_line_numbers: &[usize],
+    selected: (&[usize], &[usize]),
     home_dir: Option<&Path>,
     inspector: &dyn MountInspector,
+    ignore_case: bool,
 ) -> (Vec<String>, String) {
-    let plan =
-        scan_missing_exclude_folders_for_backup(backup, folders, lines_text, home_dir, inspector);
-    apply_cleanup_with_plan(
-        plan,
+    let plan = scan_missing_exclude_folders_for_backup(
+        backup,
         folders,
         lines_text,
-        selected_folder_indices,
-        selected_line_numbers,
-    )
+        home_dir,
+        inspector,
+        ignore_case,
+    );
+    apply_cleanup_with_plan(plan, folders, lines_text, selected.0, selected.1)
 }

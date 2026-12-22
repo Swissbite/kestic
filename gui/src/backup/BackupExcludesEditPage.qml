@@ -78,6 +78,9 @@ EditorPage {
         ignoreCase = form.ignore_case;
         excludeIfPresentText = form.markers_text;
         hydrating = false;
+        missingFoldersMap = ({});
+        missingExpertLines = [];
+        missingTotalCount = 0;
         refreshLint();
         refreshMissingScan();
     }
@@ -174,7 +177,8 @@ EditorPage {
             page.backupId,
             src,
             JSON.stringify(folders),
-            excludesText
+            excludesText,
+            page.ignoreCase
         ));
     }
 
@@ -185,6 +189,7 @@ EditorPage {
             null
         );
         if (merged) {
+            missingFoldersMap = ({});
             folders = merged;
             refreshMissingScan();
         }
@@ -599,6 +604,7 @@ EditorPage {
                 page.initialData && page.initialData.sourcePath ? page.initialData.sourcePath : "",
                 page.folders,
                 page.excludesText,
+                page.ignoreCase,
                 cleanupMissingExcludesButton,
                 addExcludeFolderButton
             )
@@ -929,6 +935,7 @@ EditorPage {
                 onToggled: {
                     page.ignoreCase = checked;
                     ignoreCaseCheckbox.forceActiveFocus(Qt.TabFocusReason);
+                    page.refreshMissingScan();
                 }
                 Accessible.name: i18n("Ignore upper and lower case")
             }
