@@ -60,7 +60,9 @@ pub(crate) use foreign_cleanup::{
     start_foreign_cleanup_preview_async,
 };
 pub(crate) use maintenance::{run_destination_maintenance_async, start_all_backups_async};
-pub(crate) use recovery_kit::{KitRequest, activate_recovery_kit_unlocked, remove_key_unlocked};
+pub(crate) use recovery_kit::{
+    KitRequest, activate_recovery_kit_unlocked, remove_key_unlocked, test_recovery_kit_unlocked,
+};
 pub(crate) use restic_install::{remove_app_managed_restic, start_restic_install_async};
 pub(crate) use restore::mount::{
     force_unmount_destination, mount_destination, reap_dead_mounts, unmount_destination,

@@ -160,6 +160,11 @@ const HISTORY_MIGRATIONS: &[Migration] = &[
         name: "destination_removable_tracking",
         apply: apply_v11_destination_removable_tracking,
     },
+    Migration {
+        version: 12,
+        name: "destination_recovery_kit_tested",
+        apply: apply_v12_destination_recovery_kit_tested,
+    },
 ];
 
 fn apply_v1_base_schema(tx: &Transaction<'_>) -> Result<(), rusqlite::Error> {
@@ -326,6 +331,22 @@ fn apply_v11_destination_removable_tracking(tx: &Transaction<'_>) -> Result<(), 
     Ok(())
 }
 
+fn apply_v12_destination_recovery_kit_tested(tx: &Transaction<'_>) -> Result<(), rusqlite::Error> {
+    add_column_if_missing(
+        tx,
+        "destination_state",
+        "recovery_kit_tested_at_unix",
+        "INTEGER",
+    )?;
+    add_column_if_missing(
+        tx,
+        "destination_state",
+        "recovery_kit_tested_key_id",
+        "TEXT",
+    )?;
+    Ok(())
+}
+
 /// Guard for upgrading pre-versioned databases that still had `user_version = 0`.
 /// Future migrations (`v3+`) can execute `ALTER TABLE` directly inside the transaction.
 fn add_column_if_missing(
@@ -463,7 +484,7 @@ mod tests {
     #[test]
     fn ac_m9_706_3_migration_v11_adds_removable_tracking_columns() {
         let mut conn = Connection::open_in_memory().expect("open memory db");
-        run_migrations(&mut conn, history_migrations()).expect("migrate");
+        run_migrations(&mut conn, &history_migrations()[..11]).expect("migrate to v11");
         assert_eq!(current_schema_version(&conn).unwrap(), 11);
 
         conn.execute(
@@ -482,5 +503,83 @@ mod tests {
             .expect("query v11 columns");
         assert_eq!(conn_at, Some(1_700_000_100));
         assert_eq!(rem_at, Some(1_700_000_200));
+    }
+
+    /// AC-M9-478-2 (a): migration v12 adds `recovery_kit_tested_at_unix` and
+    /// `recovery_kit_tested_key_id` to `destination_state` while preserving populated v11 rows.
+    #[test]
+    fn ac_m9_478_2_migration_v12_adds_recovery_kit_tested_columns() {
+        let mut conn = Connection::open_in_memory().expect("open memory db");
+        run_migrations(&mut conn, &history_migrations()[..11]).expect("migrate to v11");
+        conn.execute(
+            "INSERT INTO destination_state (destination_id, last_prune_at_unix, repo_id, repo_version, last_connected_at_unix)
+             VALUES ('destaaaa', 1700000050, 'repoid123', 2, 1700000100)",
+            [],
+        )
+        .expect("seed populated v11 row");
+
+        run_migrations(&mut conn, history_migrations()).expect("upgrade v11 -> v12");
+        assert_eq!(current_schema_version(&conn).unwrap(), 12);
+
+        struct MigratedRow {
+            prune_at: Option<i64>,
+            repo_id: Option<String>,
+            repo_ver: Option<i64>,
+            conn_at: Option<i64>,
+            tested_at: Option<i64>,
+            tested_key: Option<String>,
+        }
+        let MigratedRow {
+            prune_at,
+            repo_id,
+            repo_ver,
+            conn_at,
+            tested_at,
+            tested_key,
+        } = conn
+            .query_row(
+                "SELECT last_prune_at_unix, repo_id, repo_version, last_connected_at_unix,
+                        recovery_kit_tested_at_unix, recovery_kit_tested_key_id
+                 FROM destination_state WHERE destination_id = 'destaaaa'",
+                [],
+                |r| {
+                    Ok(MigratedRow {
+                        prune_at: r.get(0)?,
+                        repo_id: r.get(1)?,
+                        repo_ver: r.get(2)?,
+                        conn_at: r.get(3)?,
+                        tested_at: r.get(4)?,
+                        tested_key: r.get(5)?,
+                    })
+                },
+            )
+            .expect("query migrated row");
+        assert_eq!(prune_at, Some(1_700_000_050));
+        assert_eq!(repo_id.as_deref(), Some("repoid123"));
+        assert_eq!(repo_ver, Some(2));
+        assert_eq!(conn_at, Some(1_700_000_100));
+        assert_eq!(tested_at, None);
+        assert_eq!(tested_key, None);
+
+        conn.execute(
+            "UPDATE destination_state
+             SET recovery_kit_tested_at_unix = 1700000999, recovery_kit_tested_key_id = ?1
+             WHERE destination_id = 'destaaaa'",
+            ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"],
+        )
+        .expect("update v12 columns");
+        let (written_at, written_key): (Option<i64>, Option<String>) = conn
+            .query_row(
+                "SELECT recovery_kit_tested_at_unix, recovery_kit_tested_key_id
+                 FROM destination_state WHERE destination_id = 'destaaaa'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .expect("read updated v12 columns");
+        assert_eq!(written_at, Some(1_700_000_999));
+        assert_eq!(
+            written_key.as_deref(),
+            Some("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+        );
     }
 }

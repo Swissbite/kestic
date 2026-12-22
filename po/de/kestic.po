@@ -302,6 +302,10 @@ msgstr ""
 "eingehängt."
 
 #: gui/src/backend/destinations.rs
+msgid "Could not test the recovery kit."
+msgstr "Das Wiederherstellungs-Kit konnte nicht geprüft werden."
+
+#: gui/src/backend/destinations.rs
 msgid "Drive safely removed. You can unplug it now."
 msgstr "Laufwerk sicher entfernt. Sie können es jetzt abziehen."
 
@@ -316,6 +320,22 @@ msgstr "Keine veralteten Sperren gefunden."
 #: gui/src/backend/destinations.rs
 msgid "Saved password updated"
 msgstr "Gespeichertes Passwort aktualisiert"
+
+#: gui/src/backend/destinations.rs
+msgid "This passphrase does not open the backups."
+msgstr "Diese Passphrase öffnet die Backups nicht."
+
+#: gui/src/backend/destinations.rs
+msgid ""
+"This password opens the backups, but it belongs to a different key than your "
+"recovery kit."
+msgstr ""
+"Dieses Passwort öffnet die Backups, gehört aber zu einem anderen Schlüssel "
+"als Ihrem Wiederherstellungs-Kit."
+
+#: gui/src/backend/destinations.rs
+msgid "This recovery kit opens the backups."
+msgstr "Dieses Wiederherstellungs-Kit öffnet die Backups."
 
 #: gui/src/backend/diagnostics.rs
 msgid "Choose a file on this computer."
@@ -3428,8 +3448,24 @@ msgstr ""
 "aktuelle Kit bleibt gültig."
 
 #: gui/src/destination/RecoveryKitPage.qml
+msgid ""
+"Checks whether your recovery kit opens this destination without saving the "
+"passphrase."
+msgstr ""
+"Prüft, ob Ihr Wiederherstellungs-Kit dieses Ziel öffnet, ohne die Passphrase "
+"zu speichern."
+
+#: gui/src/destination/RecoveryKitPage.qml
 msgid "Creates a new kit; the previous one becomes invalid afterwards."
 msgstr "Erzeugt ein neues Kit; das bisherige wird danach ungültig."
+
+#: gui/src/destination/RecoveryKitPage.qml
+msgid ""
+"Enter the recovery passphrase from your stored kit to verify it still opens "
+"the backups. Kestic never stores this passphrase."
+msgstr ""
+"Geben Sie die Passphrase aus Ihrem aufbewahrten Kit ein, um zu prüfen, ob es "
+"die Backups noch öffnet. Kestic speichert diese Passphrase nie."
 
 #: gui/src/destination/RecoveryKitPage.qml
 msgid "First invalidate the earlier kit."
@@ -3476,12 +3512,28 @@ msgid "Kit present · created on %1 · Key ID %2"
 msgstr "Kit vorhanden · erzeugt am %1 · Key-ID %2"
 
 #: gui/src/destination/RecoveryKitPage.qml
+msgid "Last tested on %1"
+msgstr "Zuletzt geprüft am %1"
+
+#: gui/src/destination/RecoveryKitPage.qml
 msgid "No Recovery Kit"
 msgstr "Kein Wiederherstellungs-Kit"
 
 #: gui/src/destination/RecoveryKitPage.qml
+msgid "Not tested yet"
+msgstr "Noch nicht geprüft"
+
+#: gui/src/destination/RecoveryKitPage.qml
 msgid "Once the new kit is active, the previous kit stops working."
 msgstr "Sobald das neue Kit aktiv ist, wird das bisherige ungültig."
+
+#: gui/src/destination/RecoveryKitPage.qml
+msgid "Recovery passphrase"
+msgstr "Wiederherstellungs-Passphrase"
+
+#: gui/src/destination/RecoveryKitPage.qml
+msgid "Recovery passphrase:"
+msgstr "Wiederherstellungs-Passphrase:"
 
 #: gui/src/destination/RecoveryKitPage.qml
 msgid "Renew Kit"
@@ -3494,6 +3546,18 @@ msgstr "Kit erneuern?"
 #: gui/src/destination/RecoveryKitPage.qml
 msgid "Renew Kit…"
 msgstr "Kit erneuern…"
+
+#: gui/src/destination/RecoveryKitPage.qml
+msgid "Still have your recovery kit handy? Test it now."
+msgstr "Wiederherstellungs-Kit noch griffbereit? Jetzt prüfen."
+
+#: gui/src/destination/RecoveryKitPage.qml
+msgid "Test Kit"
+msgstr "Kit prüfen"
+
+#: gui/src/destination/RecoveryKitPage.qml
+msgid "Testing recovery kit…"
+msgstr "Wiederherstellungs-Kit wird geprüft…"
 
 #: gui/src/destination/RecoveryKitPage.qml
 msgid "The earlier kit no longer opens the backups."
@@ -3730,10 +3794,6 @@ msgstr ""
 "Laufwerk, einem Server oder in der Cloud."
 
 #: gui/src/overview/OverviewPage.qml
-msgid "Later"
-msgstr "Später"
-
-#: gui/src/overview/OverviewPage.qml
 msgid "More actions for %1"
 msgstr "Weitere Aktionen für %1"
 
@@ -3748,6 +3808,10 @@ msgstr "Sicher entfernen: %1"
 #: gui/src/overview/OverviewPage.qml
 msgid "Start all available backups"
 msgstr "Alle verfügbaren Backups starten"
+
+#: gui/src/overview/OverviewPage.qml
+msgid "Still have your recovery kit for ‘%1’ handy? Test it now."
+msgstr "Wiederherstellungs-Kit für „%1“ noch griffbereit? Jetzt prüfen."
 
 #: gui/src/overview/OverviewPage.qml
 msgid "Take Backups Over…"
@@ -4904,6 +4968,14 @@ msgid "Errors"
 msgstr "Fehlern"
 
 #: gui/src/settings/SettingsDialog.qml
+msgid "Every 12 months"
+msgstr "Alle 12 Monate"
+
+#: gui/src/settings/SettingsDialog.qml
+msgid "Every 6 months"
+msgstr "Alle 6 Monate"
+
+#: gui/src/settings/SettingsDialog.qml
 msgid "Expert mode"
 msgstr "Expertenmodus"
 
@@ -4914,6 +4986,14 @@ msgstr "Expertenmodus:"
 #: gui/src/settings/SettingsDialog.qml
 msgid "Failed maintenance"
 msgstr "Fehlgeschlagener Wartung"
+
+#: gui/src/settings/SettingsDialog.qml
+msgid ""
+"Gently reminds you on Overview and the kit page to verify your recovery kit. "
+"Never blocks backups."
+msgstr ""
+"Erinnert Sie auf der Übersicht und der Kit-Seite sanft daran, Ihr "
+"Wiederherstellungs-Kit zu prüfen. Blockiert nie Backups."
 
 #: gui/src/settings/SettingsDialog.qml
 msgid ""
@@ -4992,12 +5072,24 @@ msgid "Notify when backup is overdue"
 msgstr "Bei Überfälligkeit benachrichtigen"
 
 #: gui/src/settings/SettingsDialog.qml
+msgid "Off"
+msgstr "Aus"
+
+#: gui/src/settings/SettingsDialog.qml
 msgid "Overdue backups"
 msgstr "Überfälligen Backups"
 
 #: gui/src/settings/SettingsDialog.qml
 msgid "Program:"
 msgstr "Programm:"
+
+#: gui/src/settings/SettingsDialog.qml
+msgid "Recovery kit test reminder"
+msgstr "Erinnerung zur Kit-Prüfung"
+
+#: gui/src/settings/SettingsDialog.qml
+msgid "Recovery kit test reminder:"
+msgstr "Erinnerung zur Kit-Prüfung:"
 
 #: gui/src/settings/SettingsDialog.qml
 msgid "Running · starts when you log in"
@@ -5629,6 +5721,10 @@ msgid "Kestic needs the helper program restic in version 0.18 or newer."
 msgstr "Kestic braucht das Hilfsprogramm restic in Version 0.18 oder neuer."
 
 #: gui/src/ui_texts.rs
+msgid "Later"
+msgstr "Später"
+
+#: gui/src/ui_texts.rs
 msgid ""
 "Line %1: ‘%2’ has no effect because ‘%3’ excludes the folder itself. Use "
 "‘%4’ instead."
@@ -5961,6 +6057,14 @@ msgstr "System"
 #: gui/src/ui_texts.rs
 msgid "Take Backups Over"
 msgstr "Backups übernehmen"
+
+#: gui/src/ui_texts.rs
+msgid "Test Recovery Kit"
+msgstr "Wiederherstellungs-Kit prüfen"
+
+#: gui/src/ui_texts.rs
+msgid "Test Recovery Kit…"
+msgstr "Wiederherstellungs-Kit prüfen…"
 
 #: gui/src/ui_texts.rs
 msgid "Text files (*.txt)"

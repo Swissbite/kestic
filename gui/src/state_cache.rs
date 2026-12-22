@@ -6,7 +6,10 @@
 
 use kestic_core::backup::default_state_dir;
 use kestic_core::keys::recovery_kit::{
-    KitHint, KitHintSnoozes, load_kit_hint_snoozes, prune_kit_hint_snoozes, save_kit_hint_snoozes,
+    KitHint, KitHintSnoozes, KitTestReminderInput, KitTestReminderSnoozes,
+    is_kit_test_reminder_due, load_kit_hint_snoozes, load_kit_test_reminder_snoozes,
+    prune_kit_hint_snoozes, prune_kit_test_reminder_snoozes, save_kit_hint_snoozes,
+    save_kit_test_reminder_snoozes,
 };
 use kestic_core::model::{BackupId, DestinationKind};
 use kestic_core::secrets::SecretValue;
@@ -111,6 +114,9 @@ pub(crate) struct SharedGuiState {
     /// When the overview hint of a destination without a recovery kit was put off; `None`
     /// until the kept file was read off the Qt thread.
     pub(crate) kit_hint_snoozes: Option<KitHintSnoozes>,
+    /// When the periodic recovery kit test reminder was put off, keyed per destination with its
+    /// active recovery key ID; `None` until read off the Qt thread.
+    pub(crate) kit_test_reminder_snoozes: Option<KitTestReminderSnoozes>,
     /// The one user action that last failed because the password store is locked, resent once
     /// when unlocking succeeds.
     pub(crate) blocked_action: Option<BlockedAction>,
@@ -170,6 +176,7 @@ impl SharedGuiState {
             last_applied_fetch_seq: 0,
             listening: false,
             kit_hint_snoozes: None,
+            kit_test_reminder_snoozes: None,
             blocked_action: None,
         }
     }
@@ -297,5 +304,89 @@ pub(crate) fn save_kit_hint_snoozes_now() {
         .and_then(|dir| save_kit_hint_snoozes(&dir, &snoozes));
     if let Err(err) = saved {
         eprintln!("kestic: cannot keep «Later» of the kit hint: {err}");
+    }
+}
+
+/// One write of the recovery kit test reminder snooze file at a time.
+static KIT_TEST_REMINDER_FILE: Mutex<()> = Mutex::new(());
+
+/// Whether the periodic recovery kit test reminder is due for `summary` under `state` at `now`.
+pub(crate) fn is_summary_kit_test_reminder_due(
+    state: &DaemonStateDto,
+    summary: &kestic_daemon::dbus_api::DestinationSummaryDto,
+    now: time::OffsetDateTime,
+) -> bool {
+    let last_tested_at = summary
+        .recovery_kit_last_tested_at_unix
+        .and_then(|ts| time::OffsetDateTime::from_unix_timestamp(ts).ok());
+    let kit_created = summary
+        .destination
+        .active_recovery_kit()
+        .and_then(|a| a.created.as_deref());
+    is_kit_test_reminder_due(
+        &KitTestReminderInput {
+            interval_months: state.config.recovery_kit_reminder_months,
+            has_active_kit: summary.destination.has_recovery_kit(),
+            read_only: summary.destination.read_only,
+            kit_created,
+            last_tested_at,
+        },
+        now,
+    )
+}
+
+/// Reads the kept «Later» entries of the recovery kit test reminder once off the Qt thread.
+pub(crate) fn load_kit_test_reminder_snoozes_once() {
+    if shared_state()
+        .lock_unpoisoned()
+        .kit_test_reminder_snoozes
+        .is_some()
+    {
+        return;
+    }
+    let loaded = default_state_dir().map_or_else(
+        |_| KitTestReminderSnoozes::new(),
+        |dir| load_kit_test_reminder_snoozes(&dir),
+    );
+    shared_state()
+        .lock_unpoisoned()
+        .kit_test_reminder_snoozes
+        .get_or_insert(loaded);
+}
+
+/// Drops snooze entries whose `(dest_id, key_id)` is no longer due in `guard`'s state.
+/// Returns `true` when the file needs writing.
+pub(crate) fn prune_cached_kit_test_reminder_snoozes(guard: &mut SharedGuiState) -> bool {
+    let Some(state) = guard.state.as_ref() else {
+        return false;
+    };
+    let now = crate::time_texts::daemon_now(state);
+    let due_keys: Vec<(&str, &str)> = state
+        .destinations
+        .iter()
+        .filter(|d| is_summary_kit_test_reminder_due(state, d, now))
+        .filter_map(|d| Some((d.destination.id.as_str(), d.destination.recovery_kit_key()?)))
+        .collect();
+    let snoozes = guard
+        .kit_test_reminder_snoozes
+        .get_or_insert_with(KitTestReminderSnoozes::new);
+    prune_kit_test_reminder_snoozes(snoozes, &due_keys)
+}
+
+/// Writes cached recovery kit test reminder snoozes to the state directory off the Qt thread.
+pub(crate) fn save_kit_test_reminder_snoozes_now() {
+    let _writing = KIT_TEST_REMINDER_FILE.lock_unpoisoned();
+    let Some(snoozes) = shared_state()
+        .lock_unpoisoned()
+        .kit_test_reminder_snoozes
+        .clone()
+    else {
+        return;
+    };
+    let saved = default_state_dir()
+        .map_err(std::io::Error::other)
+        .and_then(|dir| save_kit_test_reminder_snoozes(&dir, &snoozes));
+    if let Err(err) = saved {
+        eprintln!("kestic: cannot keep «Later» of the kit test reminder: {err}");
     }
 }

@@ -19,6 +19,9 @@ Kirigami.ScrollablePage {
     // Destinations without a recovery kit whose hint is not put off: id, name, reason.
     property var missingKits: []
     property string missingKitsJson: "[]"
+    // Destinations with a due recovery kit test reminder not currently snoozed: id, name.
+    property var kitTestReminders: []
+    property string kitTestRemindersJson: "[]"
 
     // Takes a new list only when it changed, so progress ticks never rebuild the messages and a
     // focused button keeps its focus.
@@ -29,6 +32,15 @@ Kirigami.ScrollablePage {
         }
         missingKitsJson = json;
         missingKits = JSON.parse(json);
+    }
+
+    function refreshKitTestReminders() {
+        var json = appBackend.kitTestReminders();
+        if (json === kitTestRemindersJson) {
+            return;
+        }
+        kitTestRemindersJson = json;
+        kitTestReminders = JSON.parse(json);
     }
 
     function escapedMarkup(text) {
@@ -51,11 +63,24 @@ Kirigami.ScrollablePage {
         refreshMissingKits();
     }
 
+    function putOffKitTestReminder(destId) {
+        appBackend.putOffKitTestReminder(destId);
+        refreshKitTestReminders();
+    }
+
     function openKitPage(destId) {
         rootWindow.openDestinationDetailById(destId);
         var detail = rootWindow.pageStack.depth >= 2 ? rootWindow.pageStack.get(1) : null;
         if (detail && detail.objectName === "destinationDetailPage" && detail.destinationId === destId) {
             detail.openRecoveryKit();
+        }
+    }
+
+    function openKitTest(destId) {
+        rootWindow.openDestinationDetailById(destId);
+        var detail = rootWindow.pageStack.depth >= 2 ? rootWindow.pageStack.get(1) : null;
+        if (detail && detail.objectName === "destinationDetailPage" && detail.destinationId === destId) {
+            detail.openRecoveryKitAndTest();
         }
     }
 
@@ -123,6 +148,7 @@ Kirigami.ScrollablePage {
 
     Component.onCompleted: {
         refreshMissingKits();
+        refreshKitTestReminders();
         refreshFound();
     }
 
@@ -132,6 +158,7 @@ Kirigami.ScrollablePage {
         target: page.appBackend
         function onModelsUpdated() {
             page.refreshMissingKits();
+            page.refreshKitTestReminders();
             page.refreshFound();
         }
     }
@@ -464,7 +491,7 @@ Kirigami.ScrollablePage {
                             },
                             Kirigami.Action {
                                 objectName: "kitHintLaterAction"
-                                text: i18n("Later")
+                                text: Texts.label("later")
                                 onTriggered: page.putOffKitHint(kitHint.modelData.id)
                             }
                         ]
@@ -474,6 +501,50 @@ Kirigami.ScrollablePage {
                             var close = page.closeButtonOf(kitHint);
                             if (close) {
                                 close.clicked.connect(function() { page.putOffKitHint(kitHint.modelData.id); });
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Gentle optional reminder per destination whose recovery kit test is due.
+            Repeater {
+                objectName: "kitTestReminderRepeater"
+                model: page.kitTestReminders
+
+                delegate: Loader {
+                    id: kitTestReminderLoader
+                    required property var modelData
+                    Layout.fillWidth: true
+                    sourceComponent: LiteralMessage {
+                        id: kitTestReminderBanner
+                        readonly property var modelData: kitTestReminderLoader.modelData
+                        objectName: "kitTestReminder"
+                        type: Kirigami.MessageType.Information
+                        visible: true
+                        showCloseButton: true
+                        plainText: i18n("Still have your recovery kit for ‘%1’ handy? Test it now.", modelData.name)
+                        actions: [
+                            Kirigami.Action {
+                                objectName: "kitTestReminderOpenAction"
+                                icon.name: "checkmark-symbolic"
+                                text: Texts.label("test_recovery_kit_ellipsis")
+                                enabled: appBackend.daemon_usable
+                                onTriggered: page.openKitTest(kitTestReminderBanner.modelData.id)
+                            },
+                            Kirigami.Action {
+                                objectName: "kitTestReminderLaterAction"
+                                text: Texts.label("later")
+                                onTriggered: page.putOffKitTestReminder(kitTestReminderBanner.modelData.id)
+                            }
+                        ]
+                        // Only clicking × starts the 30-day snooze, never a view rebuild.
+                        Component.onCompleted: {
+                            var close = page.closeButtonOf(kitTestReminderBanner);
+                            if (close) {
+                                close.clicked.connect(function() {
+                                    page.putOffKitTestReminder(kitTestReminderBanner.modelData.id);
+                                });
                             }
                         }
                     }

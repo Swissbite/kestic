@@ -100,6 +100,8 @@ fn claim_maintenance_destination(
     }
     guard.claims.refuse_while_restoring(d_id)?;
     guard.claims.refuse_while_mounted(d_id)?;
+    guard.refuse_while_key_flow(d_id)?;
+    guard.claims.refuse_while_kit_testing(d_id)?;
     guard.refuse_while_meta(&dest)?;
     let claim_guard = guard.claim_exclusive_destination(shared, &dest, is_scheduled)?;
     Ok(MaintenanceClaimContext {

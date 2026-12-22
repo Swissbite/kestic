@@ -1384,3 +1384,24 @@ fn issue_388_write_kit_to_removable_drive() {
             .expect("write inside source");
     assert_eq!(inside_outcome, KitFileWrite::SavedInsideBackupSource);
 }
+
+/// AC-M9-478-1 (c): non-UTF-8 bytes and > MAX_PASSWORD_BYTES are rejected before restic.
+#[test]
+fn ac_m9_478_1_c_rejects_non_utf8_and_oversized_bytes() {
+    assert_eq!(
+        validate_test_kit_passphrase(&SecretText::from_bytes(vec![0xff, 0xfe])),
+        Err(TestKitInputError::InvalidPassphrase(
+            PasswordProblem::NotUtf8
+        ))
+    );
+    assert_eq!(
+        validate_test_kit_passphrase(&SecretText::from_bytes(vec![b'a'; 1025])),
+        Err(TestKitInputError::InvalidPassphrase(
+            PasswordProblem::TooLong
+        ))
+    );
+    assert_eq!(
+        validate_test_kit_passphrase(&SecretText::from_bytes(vec![b'a'; 1024])),
+        Ok(())
+    );
+}

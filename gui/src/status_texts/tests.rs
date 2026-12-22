@@ -661,6 +661,7 @@ fn issue_472_destination_status_color_kind() {
         repository_id: None,
         repository_format_version: None,
         last_connected_at_unix: None,
+        recovery_kit_last_tested_at_unix: None,
     };
 
     assert_eq!(
@@ -831,6 +832,7 @@ fn issue_708_calm_unplugged_status_and_n_day_reminder() {
         repository_id: None,
         repository_format_version: None,
         last_connected_at_unix: Some((NOW - time::Duration::days(5)).unix_timestamp()),
+        recovery_kit_last_tested_at_unix: None,
     };
 
     let (dest_text, dest_icon, dest_color) = format_destination_status(&dest_summary, NOW);
