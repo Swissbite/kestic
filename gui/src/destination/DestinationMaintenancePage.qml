@@ -222,7 +222,7 @@ EditorPage {
     Connections {
         target: appBackend
         function onMaintenancePreviewReady(destId, summaryJson, errorMessage) {
-            if (destId !== page.destinationId) {
+            if (!pruneConfirmDialog.visible || destId !== page.destinationId) {
                 return;
             }
             page.previewSettled = true;

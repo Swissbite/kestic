@@ -56,12 +56,13 @@ use std::thread;
 use time::OffsetDateTime;
 use zbus::Connection;
 
-/// Runs catch-up retention (`forget`) for all backups on `destination_id` marked `pending_forget`.
+/// Runs manual destination maintenance: catch-up retention (`forget`) for all backups marked
+/// `pending_forget`, optional `untagged_retention`, `prune`, and `check`.
 pub(crate) fn run_destination_maintenance_async(
     shared: &Arc<Mutex<DaemonCore>>,
     destination_id: &str,
 ) -> Result<String, KesticServiceErr> {
-    run_destination_maintenance_internal(shared, destination_id, false, false, false)
+    run_destination_maintenance_internal(shared, destination_id, true, true, false)
 }
 
 pub(super) fn run_scheduled_maintenance_async(

@@ -6,6 +6,7 @@
 mod common;
 mod dbus_error_codes;
 mod i18n_plural;
+mod m15_747_gui_smoke;
 mod m1_gui_smoke;
 mod m1_s05_secrets;
 mod m1_s09_dbus;

@@ -773,14 +773,6 @@ msgid "Retention policy"
 msgstr ""
 
 #: gui/src/backup/BackupFullConfigPage.qml
-msgid "Run Destination Maintenance Now"
-msgstr ""
-
-#: gui/src/backup/BackupFullConfigPage.qml
-msgid "Run destination maintenance now"
-msgstr ""
-
-#: gui/src/backup/BackupFullConfigPage.qml
 msgid "Schedule & Run Conditions"
 msgstr ""
 
@@ -1694,10 +1686,6 @@ msgid "AC power only"
 msgstr ""
 
 #: gui/src/backup/summary_texts.rs
-msgid "Clean up: %1 · Verify: %2"
-msgstr ""
-
-#: gui/src/backup/summary_texts.rs
 msgid "Custom (%1)"
 msgstr ""
 
@@ -2068,6 +2056,10 @@ msgid "An interrupted run left a repository lock on this destination."
 msgstr ""
 
 #: gui/src/destination/DestinationDetailPage.qml
+msgid "Apply Retention Now…"
+msgstr ""
+
+#: gui/src/destination/DestinationDetailPage.qml
 msgid "Backups:"
 msgstr ""
 
@@ -2171,10 +2163,6 @@ msgstr ""
 
 #: gui/src/destination/DestinationDetailPage.qml
 msgid "Repository %1 · Format version %2"
-msgstr ""
-
-#: gui/src/destination/DestinationDetailPage.qml
-msgid "Run Maintenance Now"
 msgstr ""
 
 #: gui/src/destination/DestinationDetailPage.qml
@@ -3263,6 +3251,38 @@ msgstr ""
 
 #: gui/src/destination/RemoveDestinationDialog.qml
 msgid "Snapshots on this destination stay as they are."
+msgstr ""
+
+#: gui/src/destination/RunMaintenanceDialog.qml
+msgid "%1 backup has pending retention cleanup."
+msgid_plural "%1 backups have pending retention cleanup."
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/destination/RunMaintenanceDialog.qml
+msgid "Clean up: %1"
+msgstr ""
+
+#: gui/src/destination/RunMaintenanceDialog.qml
+msgid ""
+"Maintenance applies pending retention rules and removes unused data on the "
+"destination. Removing snapshots and data cannot be undone."
+msgstr ""
+
+#: gui/src/destination/RunMaintenanceDialog.qml
+msgid "Run Maintenance"
+msgstr ""
+
+#: gui/src/destination/RunMaintenanceDialog.qml
+msgid "Run Maintenance on ‘%1’?"
+msgstr ""
+
+#: gui/src/destination/RunMaintenanceDialog.qml
+msgid "Run Maintenance?"
+msgstr ""
+
+#: gui/src/destination/RunMaintenanceDialog.qml
+msgid "Verify: %1"
 msgstr ""
 
 #: gui/src/destination/UpdatePasswordDialog.qml
@@ -5002,6 +5022,10 @@ msgid "Clean Up (prune)"
 msgstr ""
 
 #: gui/src/ui_texts.rs
+msgid "Clean up: %1 · Verify: %2"
+msgstr ""
+
+#: gui/src/ui_texts.rs
 msgid "Clear Selection"
 msgstr ""
 
@@ -5367,6 +5391,10 @@ msgstr ""
 
 #: gui/src/ui_texts.rs
 msgid "Retention"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Run Maintenance Now…"
 msgstr ""
 
 #: gui/src/ui_texts.rs

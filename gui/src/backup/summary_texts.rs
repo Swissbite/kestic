@@ -384,7 +384,7 @@ pub(crate) fn format_maintenance_entry(entry: &MaintenanceEntrySchedule) -> Stri
 }
 
 pub(crate) fn format_maintenance_summary(maint: &MaintenanceSchedule) -> String {
-    i18n("Clean up: %1 · Verify: %2").subs(&[
+    GuiText::CleanUpAndVerifySummary.with_args(&[
         &format_maintenance_entry(&maint.prune),
         &format_maintenance_entry(&maint.check),
     ])

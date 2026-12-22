@@ -59,6 +59,7 @@ const SMOKE_CPP_FILES: &[&str] = &[
     "src/smoke/smoke_m7_change_password.cpp",
     "src/smoke/smoke_layout_invariants.cpp",
     "src/smoke/smoke_m8_layout_sweep.cpp",
+    "src/smoke/smoke_m15_747.cpp",
 ];
 
 const SMOKE_HEADERS: &[&str] = &[
@@ -94,6 +95,7 @@ const QML_FILES: &[&str] = &[
     "src/backup/RenameBackupDialog.qml",
     "src/backup/RemoveBackupDialog.qml",
     "src/destination/RemoveDestinationDialog.qml",
+    "src/destination/RunMaintenanceDialog.qml",
     "src/window/QuitConfirmDialog.qml",
     "src/backup/ConditionOverrideDialog.qml",
     "src/shared/UnsavedChangesDialog.qml",

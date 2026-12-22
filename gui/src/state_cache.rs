@@ -97,7 +97,8 @@ pub(crate) struct SharedGuiState {
     pub(crate) pending_show_restore: bool,
     pub(crate) pending_show_detail: Option<DetailRequest>,
     pub(crate) pending_quit: Option<(bool, String)>,
-    pub(crate) maintenance_preview: Option<(String, Result<String, String>)>,
+    pub(crate) maintenance_preview_seq: u64,
+    pub(crate) maintenance_preview: Option<(u64, String, Result<String, String>)>,
     /// Incremented whenever the daemon becomes unreachable so an in-flight `GetState` reply
     /// cannot overwrite `daemon_reachable` back to `true`.
     pub(crate) reachability_epoch: u64,
@@ -162,6 +163,7 @@ impl SharedGuiState {
             pending_show_restore: false,
             pending_show_detail: None,
             pending_quit: None,
+            maintenance_preview_seq: 0,
             maintenance_preview: None,
             reachability_epoch: 0,
             next_fetch_seq: 0,

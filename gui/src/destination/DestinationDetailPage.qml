@@ -214,6 +214,14 @@ ActionScrollablePage {
         spacing: Kirigami.Units.largeSpacing
         visible: currentData !== null
 
+        LiteralMessage {
+            objectName: "destLastActionErrorBanner"
+            Layout.fillWidth: true
+            type: Kirigami.MessageType.Error
+            visible: appBackend.last_action_error !== ""
+            plainText: appBackend.last_action_error
+        }
+
         Kirigami.InlineMessage {
             objectName: "destReadOnlyBanner"
             Layout.fillWidth: true
@@ -310,9 +318,9 @@ ActionScrollablePage {
                 Kirigami.Action {
                     objectName: "runDestinationMaintenanceAction"
                     icon.name: "view-refresh-symbolic"
-                    text: i18n("Run Maintenance Now")
-                    enabled: currentData !== null && !currentData.readOnly && !page.unlocking && appBackend.daemon_usable
-                    onTriggered: appBackend.runDestinationMaintenance(destinationId)
+                    text: i18n("Apply Retention Now…")
+                    enabled: currentData !== null && !currentData.readOnly && !currentData.busy && !page.unlocking && appBackend.daemon_usable
+                    onTriggered: rootWindow.openRunMaintenanceDialog(destinationId)
                 },
                 Kirigami.Action {
                     objectName: "destPendingForgetShowCommandAction"
@@ -454,6 +462,16 @@ ActionScrollablePage {
                 rootWindow.nextTriggerItem = editMaintenanceRow;
                 rootWindow.openDestinationMaintenancePage(destinationId);
             }
+        }
+
+        Controls.Button {
+            id: runDestinationMaintenanceButton
+            objectName: "runDestinationMaintenanceButton"
+            icon.name: "view-refresh-symbolic"
+            text: Texts.label("run_maintenance_now_ellipsis")
+            Accessible.name: text
+            enabled: currentData !== null && !currentData.readOnly && !currentData.busy && !page.unlocking && appBackend.daemon_usable
+            onClicked: rootWindow.openRunMaintenanceDialog(destinationId)
         }
 
         NavRow {
