@@ -486,7 +486,7 @@ fn record_retention_failure_or_success(
     out: &mut MaintenanceOpOutcome,
 ) {
     let res = step.last;
-    if !step.succeeded || !out.forget_failed {
+    if !step.succeeded || (!out.forget_failed && !out.prune_or_check_failed) {
         out.last_exit = res.exit_code;
     }
     if let Some(err) = step.error {
@@ -500,6 +500,9 @@ fn record_retention_failure_or_success(
         out.detected_stale_locks = Some(0);
         if out.error_kind == Some(ErrorKind::Locked) {
             out.error_kind = None;
+            if out.last_exit == 11 {
+                out.last_exit = 0;
+            }
         }
         if let Some(id) = backup_id {
             out.cleared_ids.push(id.clone());
@@ -717,7 +720,7 @@ fn run_single_maintenance_step(
         Ok(step_res) => {
             run.push_command(step_res.command_record.clone());
             out.combined_logs.extend(step_res.timed_log_lines());
-            if !out.prune_or_check_failed || step_res.exit_code != 0 {
+            if (!out.prune_or_check_failed && !out.forget_failed) || step_res.exit_code != 0 {
                 out.last_exit = step_res.exit_code;
             }
             if !is_prune {
@@ -726,8 +729,11 @@ fn run_single_maintenance_step(
             if step_res.exit_code == 0 {
                 let ts = Some(input.clock.now_utc());
                 out.detected_stale_locks = Some(0);
-                if !out.prune_or_check_failed && out.error_kind == Some(ErrorKind::Locked) {
+                if out.error_kind == Some(ErrorKind::Locked) {
                     out.error_kind = None;
+                    if out.last_exit == 11 {
+                        out.last_exit = 0;
+                    }
                 }
                 if is_prune {
                     out.prune_succeeded_at = ts;
@@ -743,6 +749,7 @@ fn run_single_maintenance_step(
                         == kestic_core::restic::ResticFailureKind::AppendOnly
                 {
                     out.forget_failed = true;
+                    out.detected_stale_locks = Some(0);
                     out.error_kind = Some(ErrorKind::AppendOnly);
                     out.failure_detail = Some(tr(&ErrorKind::AppendOnly.message(None, false)));
                 } else {

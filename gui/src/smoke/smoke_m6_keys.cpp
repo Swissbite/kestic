@@ -957,8 +957,9 @@ void check_notification_focus(QQuickWindow* window, QObject* backend, const std:
                 }
                 if (expect_stale) {
                     QQuickItem* banner = lookup(window, "destStaleLockBanner");
+                    QQuickItem* unlock_btn = action_button(window, QStringLiteral("destUnlockAction"));
                     return banner != nullptr && banner->isVisible()
-                        && action_button(window, QStringLiteral("destUnlockAction")) != nullptr;
+                        && unlock_btn != nullptr && unlock_btn->property("enabled").toBool();
                 }
                 return true;
             },
