@@ -154,7 +154,14 @@ fn build_backup_row(
     };
     let (status_text, status_icon, status_color_kind) =
         format_backup_status(status_summary, live_progress, now, manual_only_hint_days);
-    let status_tooltip = backup_status_tooltip(status_summary, &status_icon);
+    let status_tooltip =
+        if status_icon == "state-sync" && live_progress.is_some_and(|p| p.errors > 0) {
+            // Narrow list rows elide the trailing error count on the right; keep the full line in
+            // the tooltip so it remains reachable.
+            status_text.clone()
+        } else {
+            backup_status_tooltip(status_summary, &status_icon)
+        };
     let is_running = daemon_reachable && b.active_run.is_some();
     let active_run_id = if is_running {
         b.active_run
@@ -604,6 +611,21 @@ mod tests {
         assert_eq!(live.status_icon, "state-sync", "(a) live spinner icon");
         assert!(!live.active_run_id.is_empty(), "(a) active_run_id set");
         assert!(live.active_percent > 0.0, "(a) active_percent set");
+        let live_errors = build_backup_row(
+            &dto,
+            Some(&ActiveRunProgressDto {
+                errors: 3,
+                ..progress.clone()
+            }),
+            None,
+            now,
+            7,
+            true,
+        );
+        assert_eq!(
+            live_errors.status_tooltip, live_errors.status_text,
+            "AC-M9-155-3 (c) running backup with live errors exposes full status in tooltip"
+        );
         assert!(
             !live.active_progress_text.is_empty(),
             "(a) active_progress_text set"

@@ -506,10 +506,42 @@ fn ac_m7_496_1_restore_job_view_carries_target_folder_and_dest_url() {
     );
 }
 
-/// AC-M9-155-2 (F14, FR-12, FR-53): a running restore whose restic emits 3 JSON `error` lines
-/// on stderr (plus non-JSON noise) reports (a) `errors == 3` live in `GetState`
-/// `overall.active_run_progress`, (b) `"3 errors"` in `JobViewV3.update` `infoMessage`, and
-/// (c) `"3 errors"` in the tray active run line while still held.
+fn json_restore_stderr_errors(count: u64) -> String {
+    (1..=count)
+        .map(|i| {
+            format!(
+                r#"{{"message_type":"error","error":{{"message":"open /f{i}: missing"}},"during":"restore","item":"/f{i}"}}"#
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n"
+}
+
+fn wait_for_restore_progress_errors(
+    signals: &KesticSignalCollector,
+    run_id: &str,
+    expected_errors: u64,
+    expected_pct: Option<f64>,
+) {
+    signals.wait_until(Duration::from_secs(20), |sigs| {
+        sigs.iter().any(|s| {
+            matches!(
+                s,
+                CapturedKesticSignal::RunProgress(p)
+                    if p.run_id == run_id
+                        && p.errors == expected_errors
+                        && expected_pct.is_none_or(|pct| (p.percent_done - pct).abs() < f64::EPSILON)
+            )
+        })
+    });
+}
+
+/// AC-M9-155-2 (F14, FR-12, FR-53) & AC-M9-155-3 (d): a running restore whose restic emits JSON
+/// `error` lines on stderr (plus non-JSON noise) reports (a) `errors == 3` live in `GetState` and
+/// `RunProgress`, (b) `"3 errors"` in `JobViewV3.update` `infoMessage` (and no suffix when `0`),
+/// (c) burst pacing on `> 16` errors with exact total on the next `status` line, and `"3 errors"`
+/// in the real SNI tray menu while still held.
 #[test]
 fn ac_m9_155_2_restore_live_error_count_in_progress_and_jobview() {
     run_isolated_test(
@@ -517,29 +549,28 @@ fn ac_m9_155_2_restore_live_error_count_in_progress_and_jobview() {
         "KESTIC_AC_M9_155_2_RESTORE_INNER",
         |root| {
             let job_view = common::fakes::FakeJobViewHandle::start("org.kde.JobViewServer");
-            let _fakes = StdFakes::start();
+            let fakes = StdFakes::start();
+            let client_conn = block_on(Connection::session()).expect("session conn");
             let rec = &job_view.recorder;
             let variant = latest_variant();
             let fx = RestoreFixture::start(root, &variant, "M9R1", small_tree, |o| {
                 o.enable_job_view = true;
             });
+            let sni = wait_for_sni_service(&fakes.sni_conn, Duration::from_secs(5));
+            let signals = KesticSignalCollector::start(
+                &variant.bus_name("M9R1"),
+                KESTIC_OBJECT_PATH,
+                KESTIC_INTERFACE_V1,
+            );
             let stdout_line = concat!(
                 r#"{"message_type":"status","percent_done":0.25,"files_restored":1,"#,
                 r#""bytes_restored":1048576,"total_bytes":4194304,"seconds_elapsed":1}"#,
                 "\n",
             );
-            let stderr_lines = concat!(
-                "plain stderr noise\n",
-                r#"{"message_type":"error","error":{"message":"open /a: no such file"},"during":"restore","item":"/a"}"#,
-                "\n",
-                r#"{"message_type":"error","error":{"message":"open /b: no such file"},"during":"restore","item":"/b"}"#,
-                "\n",
-                r#"{"message_type":"error","error":{"message":"open /c: no such file"},"during":"restore","item":"/c"}"#,
-                "\n",
-            );
+            let stderr_lines = format!("plain stderr noise\n{}", json_restore_stderr_errors(3));
             fx.rig
                 .wrapper
-                .hold_with_output_and_stderr("restore", stdout_line, stderr_lines);
+                .hold_with_output_and_stderr("restore", stdout_line, &stderr_lines);
             let target = RestoreTarget::NewFolder {
                 dir: fx.new_dir("live-errors").to_string_lossy().into_owned(),
             };
@@ -547,7 +578,7 @@ fn ac_m9_155_2_restore_live_error_count_in_progress_and_jobview() {
                 .start_restore(&["a.txt"], target, RestoreOverwrite::Never, None)
                 .expect("StartRestore");
 
-            // (a) live errors == 3 in GetState while still held.
+            // (a) live errors == 3 in GetState and RunProgress while still held.
             kestic_test_support::wait::wait_until("restore errors == 3", || {
                 fx.rig
                     .daemon
@@ -558,8 +589,12 @@ fn ac_m9_155_2_restore_live_error_count_in_progress_and_jobview() {
                     .is_some_and(|p| p.errors == 3 && p.bytes_done > 0)
             });
             let state = fx.rig.daemon.client.get_state().expect("GetState");
-            let progress = state.overall.active_run_progress.expect("active progress");
-            assert_eq!(progress.errors, 3, "(a) live restore error count");
+            assert_eq!(
+                state.overall.active_run_progress.expect("progress").errors,
+                3,
+                "(a) live restore error count"
+            );
+            wait_for_restore_progress_errors(&signals, &run_id, 3, None);
 
             // (b) Plasma JobViewV3.update carries "25%" and "3 errors".
             kestic_test_support::wait::wait_until("restore job view shows 3 errors", || {
@@ -567,30 +602,88 @@ fn ac_m9_155_2_restore_live_error_count_in_progress_and_jobview() {
                     .lock()
                     .expect("lock")
                     .iter()
-                    .any(|(pct, msg)| *pct == 25 && msg.contains("3 errors"))
+                    .any(|(pct, msg)| *pct == 25 && msg.contains("25%") && msg.contains("3 errors"))
+            });
+
+            // (d) Real SNI tray menu shows "3 errors".
+            let items = wait_for_menu_line(&client_conn, &sni, "3 errors");
+            assert!(
+                items.iter().any(|i| i.label.contains("3 errors")),
+                "(d) tray menu must show 3 errors: {items:?}"
+            );
+            fx.rig.wrapper.release("restore");
+            fx.wait_run(&run_id);
+
+            // (b) Clean restore with errors == 0 omits error suffix in JobViewV3.
+            rec.updates.lock().expect("lock").clear();
+            fx.rig.wrapper.hold_with_output("restore", stdout_line);
+            let clean_target = RestoreTarget::NewFolder {
+                dir: fx.new_dir("clean-restore").to_string_lossy().into_owned(),
+            };
+            let clean_id = fx
+                .start_restore(&["a.txt"], clean_target, RestoreOverwrite::Never, None)
+                .expect("StartRestore clean");
+            kestic_test_support::wait::wait_until("clean restore job view 25%", || {
+                rec.updates
+                    .lock()
+                    .expect("lock")
+                    .iter()
+                    .any(|(pct, msg)| *pct == 25 && msg.contains("25%"))
             });
             assert!(
                 rec.updates
                     .lock()
                     .expect("lock")
                     .iter()
-                    .any(|(pct, msg)| *pct == 25
-                        && msg.contains("25%")
-                        && msg.contains("3 errors")),
-                "(b) restore job view infoMessage must include 25% and 3 errors: {:?}",
+                    .all(|(_, msg)| !msg.contains("error")),
+                "(b) clean restore job view must omit error suffix: {:?}",
                 rec.updates.lock().expect("lock")
             );
+            fx.rig.wrapper.release("restore");
+            fx.wait_run(&clean_id);
 
-            // (c) Tray active run line shows "3 errors".
-            let tray_line = kestic_daemon::i18n::tr(&kestic_i18n::messages::active_run_message(
-                &progress.info(),
-            ));
-            assert!(
-                tray_line.contains("3 errors"),
-                "(c) tray active run line must show 3 errors: {tray_line}"
+            // (c) Burst of 20 errors paces >16 on frozen clock; next status publishes exact 20.
+            rec.updates.lock().expect("lock").clear();
+            let burst_stderr = json_restore_stderr_errors(20);
+            fx.rig
+                .wrapper
+                .hold_with_output_and_stderr("restore", "", &burst_stderr);
+            let burst_target = RestoreTarget::NewFolder {
+                dir: fx.new_dir("burst-restore").to_string_lossy().into_owned(),
+            };
+            let burst_id = fx
+                .start_restore(&["a.txt"], burst_target, RestoreOverwrite::Never, None)
+                .expect("StartRestore burst");
+            wait_for_restore_progress_errors(&signals, &burst_id, 16, None);
+            let before_max = signals
+                .snapshot()
+                .into_iter()
+                .filter_map(|s| match s {
+                    CapturedKesticSignal::RunProgress(p) if p.run_id == burst_id => Some(p.errors),
+                    _ => None,
+                })
+                .max()
+                .unwrap_or(0);
+            assert_eq!(before_max, 16, "(c) errors 17..=20 paced before status");
+            let next_status = concat!(
+                r#"{"message_type":"status","percent_done":0.5,"files_restored":2,"#,
+                r#""bytes_restored":2097152,"total_bytes":4194304,"seconds_elapsed":2}"#,
+                "\n",
+            );
+            fx.rig.wrapper.send_held_status("restore", next_status);
+            wait_for_restore_progress_errors(&signals, &burst_id, 20, Some(50.0));
+            kestic_test_support::wait::wait_until(
+                "restore job view shows 20 errors at 50%",
+                || {
+                    rec.updates
+                        .lock()
+                        .expect("lock")
+                        .iter()
+                        .any(|(pct, msg)| *pct == 50 && msg.contains("20 errors"))
+                },
             );
             fx.rig.wrapper.release("restore");
-            fx.wait_run(&run_id);
+            fx.wait_run(&burst_id);
             fx.rig.daemon.stop();
         },
     );

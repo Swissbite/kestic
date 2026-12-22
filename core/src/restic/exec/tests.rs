@@ -15,7 +15,9 @@ use time::macros::datetime;
 fn ac_m9_155_1_live_stderr_errors_arrive_while_stdout_is_open() {
     let dir = tempfile::tempdir().expect("tempdir");
     let hold_log = dir.path().join("hold-log");
+    let hold_log_timed_out = dir.path().join("hold-log.timed_out");
     let hold_data = dir.path().join("hold-data");
+    let hold_data_timed_out = dir.path().join("hold-data.timed_out");
     let clock = FakeClock::new(datetime!(2026-12-01 10:00:00 UTC));
     let dest = Destination::new(
         "local",
@@ -37,6 +39,9 @@ while [ -f "$hold" ] && [ "$n" -lt 100 ]; do
   sleep 0.05
   n=$((n + 1))
 done
+if [ -f "$hold" ]; then
+  touch "$hold.timed_out"
+fi
 printf '%s\n' '{"message_type":"exit_error","code":1,"message":"Fatal: failed"}' >&2
 printf '%s\n' 'SECRET_DATA_LINE'
 "#;
@@ -77,7 +82,7 @@ printf '%s\n' 'SECRET_DATA_LINE'
         |ev| {
             if matches!(ev, ResticStreamEvent::Error(_)) {
                 log_errors += 1;
-                if hold_log.exists() {
+                if hold_log.exists() && !hold_log_timed_out.exists() {
                     let _ = std::fs::remove_file(&hold_log);
                     log_hold_removed_live = true;
                 }
@@ -85,6 +90,10 @@ printf '%s\n' 'SECRET_DATA_LINE'
         },
     )
     .expect("run_restic");
+    assert!(
+        !hold_log_timed_out.exists(),
+        "(a) fake script timed out before run_restic delivered stderr error"
+    );
     assert!(
         log_hold_removed_live,
         "(a) run_restic must deliver stderr error while stdout is open"
@@ -105,7 +114,7 @@ printf '%s\n' 'SECRET_DATA_LINE'
 
     // (b) run_restic_streaming_with_events (StdoutSink::Data) delivers stderr error live before
     // stdout closes, (c) skips non-error/exit_error stderr, (d) keeps stdout unredacted/unlogged.
-    let mut data_lines = Vec::new();
+    let data_lines = std::cell::RefCell::new(Vec::new());
     let mut data_errors = 0u64;
     let mut data_hold_removed_live = false;
     let data_res = run_restic_streaming_with_events(
@@ -116,11 +125,16 @@ printf '%s\n' 'SECRET_DATA_LINE'
         None,
         &[("KESTIC_TEST_HOLD_FILE", &hold_data_str)],
         StreamingCallbacks {
-            on_line: &mut |line| data_lines.push(line.to_string()),
+            on_line: &mut |line| data_lines.borrow_mut().push(line.to_string()),
             on_event: &mut |ev| {
                 if matches!(ev, ResticStreamEvent::Error(_)) {
                     data_errors += 1;
-                    if hold_data.exists() {
+                    assert!(
+                        !data_lines.borrow().iter().any(|l| l == "SECRET_DATA_LINE"),
+                        "(b) stderr error must arrive before post-hold stdout lines: {:?}",
+                        data_lines.borrow()
+                    );
+                    if hold_data.exists() && !hold_data_timed_out.exists() {
                         let _ = std::fs::remove_file(&hold_data);
                         data_hold_removed_live = true;
                     }
@@ -129,6 +143,11 @@ printf '%s\n' 'SECRET_DATA_LINE'
         },
     )
     .expect("run_restic_streaming_with_events");
+    let data_lines = data_lines.into_inner();
+    assert!(
+        !hold_data_timed_out.exists(),
+        "(b) fake script timed out before streaming run delivered stderr error"
+    );
     assert!(
         data_hold_removed_live,
         "(b) streaming run must deliver stderr error while stdout is open"

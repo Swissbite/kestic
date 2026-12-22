@@ -316,11 +316,16 @@ int scenario_progress_errors(const Ctx& c) {
     CHECK(15506, has_visible_text(content, headline), "headline with error count rendered");
     QQuickItem* card = lookup(w, "overviewBackupCard");
     QQuickItem* status_label = lookup(w, "cardStatusLabel");
-    CHECK2(15507, card != nullptr, status_label != nullptr, "card and status label exist");
+    QQuickItem* headline_label = lookup(w, "overallHeadlineLabel");
+    CHECK2(15507, card != nullptr, status_label != nullptr && headline_label != nullptr,
+        "card, status label, and headline label exist");
     const QRectF card_rect = card->mapRectToScene(QRectF(0, 0, card->width(), card->height()));
     const QRectF lbl_rect = status_label->mapRectToScene(QRectF(0, 0, status_label->width(), status_label->height()));
-    CHECK(15508, lbl_rect.right() <= card_rect.right() + 0.5 && lbl_rect.left() >= card_rect.left() - 0.5,
-        "AC-M9-155-3 (e) status label stays inside backup card");
+    const qreal status_painted = status_label->property("paintedWidth").toReal();
+    const qreal headline_painted = headline_label->property("paintedWidth").toReal();
+    CHECK(15508, lbl_rect.right() <= card_rect.right() + 0.5 && lbl_rect.left() >= card_rect.left() - 0.5
+        && status_painted <= status_label->width() + 0.5 && headline_painted <= headline_label->width() + 0.5,
+        "AC-M9-155-3 (e) status and headline labels stay inside their bounds without overflow");
     return shot(w, c.out_path, 15509);
 }
 
