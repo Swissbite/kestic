@@ -70,6 +70,11 @@ fn ac_m6_65_3_crate_and_docs_checks() {
         1,
         "pdeathsig production code must have exactly one unsafe block"
     );
+    assert_eq!(
+        prod_part.matches("unsafe extern \"C\" {").count(),
+        1,
+        "pdeathsig production code must declare exactly one unsafe extern \"C\" block"
+    );
     assert!(
         prod_part.matches("// SAFETY:").count() >= 2,
         "every unsafe block in pdeathsig must carry a // SAFETY: comment"

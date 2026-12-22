@@ -1093,6 +1093,47 @@ fn ac_m9_706_3_restore_follows_shifted_mountpoint_and_refuses_uuid_mismatch() {
             fs::rename(&mount_dir, &shifted_dir).expect("rename to shifted dir");
             udisks.unmount_filesystem("sdi1");
             udisks.mount_filesystem(usb_fs("sdi1", "uuid-restore-1", "RestoreUsb", &shifted_dir));
+
+            // (a1) Before any shifted run updates config.toml, a direct StartRestore into a new
+            // folder inside the shifted live repo must be refused by `restore_worker` via
+            // `replace_repository_path` (zero restic calls, created folder cleaned up).
+            let into_repo_dir = shifted_dir.join("repo").join("restore-into-shifted-repo");
+            let into_repo_req = kestic_daemon::dbus_api::RestoreRequest {
+                destination_id: dest_id.to_string(),
+                snapshot_id: snap_id.clone(),
+                selection: vec![sel.to_string_lossy().into_owned()],
+                target: kestic_core::restore::RestoreTarget::NewFolder {
+                    dir: into_repo_dir.to_string_lossy().into_owned(),
+                },
+                overwrite: kestic_i18n::codes::RestoreOverwrite::Never,
+                preview_id: None,
+            };
+            let into_repo_run = rig
+                .daemon
+                .client
+                .start_restore(&into_repo_req)
+                .expect("StartRestore into shifted live repo");
+            let detail_into_repo = wait_for_run_terminal(
+                &rig.daemon.client,
+                &into_repo_run,
+                "restore into shifted live repo",
+            );
+            assert_eq!(detail_into_repo.run.status(), RunStatus::Error);
+            assert_eq!(
+                detail_into_repo.run.error_kind(),
+                Some(kestic_i18n::codes::ErrorKind::InvalidTarget)
+            );
+            assert!(
+                detail_into_repo.run.commands().is_empty(),
+                "restic must not run when targeting shifted live repo: {:?}",
+                detail_into_repo.run.commands()
+            );
+            assert!(
+                !into_repo_dir.exists(),
+                "empty folder created inside shifted live repo must be cleaned up"
+            );
+
+            // (a2) Restore into a separate temp folder succeeds on the shifted mountpoint.
             let target_ok = root.join(&rig.sub).join("restore-out");
             let detail_ok = start_and_wait_restore(
                 &rig.daemon.client,
@@ -1106,45 +1147,6 @@ fn ac_m9_706_3_restore_follows_shifted_mountpoint_and_refuses_uuid_mismatch() {
             assert_eq!(
                 fs::read_to_string(target_ok.join("data.txt")).expect("read restored file"),
                 "hello usb"
-            );
-
-            // (a2) Verify target-inside-repository protection follows the shifted path.
-            let preview_req = kestic_daemon::dbus_api::SnapshotQueryRequest::restore_preview(
-                dest_id.as_str(),
-                &snap_id,
-                &[sel.to_string_lossy().into_owned()],
-                Some(kestic_core::restore::RestoreTarget::NewFolder {
-                    dir: shifted_dir.join("repo").to_string_lossy().into_owned(),
-                }),
-                kestic_i18n::codes::RestoreOverwrite::Never,
-            );
-            let qid = rig
-                .daemon
-                .client
-                .start_snapshot_query(&preview_req)
-                .expect("preview into shifted repo");
-            let preview_deadline = std::time::Instant::now() + Duration::from_secs(15);
-            let preview_status = loop {
-                let st = rig
-                    .daemon
-                    .client
-                    .get_snapshot_query_status(&qid, &Default::default())
-                    .expect("query status");
-                if st.state != "running" {
-                    break st;
-                }
-                assert!(std::time::Instant::now() < preview_deadline);
-                std::thread::sleep(Duration::from_millis(50));
-            };
-            assert_eq!(preview_status.state, "done", "{preview_status:?}");
-            let Some(kestic_daemon::dbus_api::SnapshotQueryResultDto::RestorePreview(preview_res)) =
-                preview_status.result
-            else {
-                panic!("expected RestorePreview result, got {preview_status:?}");
-            };
-            assert_eq!(
-                preview_res.target.check.code,
-                kestic_i18n::codes::RestoreTargetCode::InsideRepository
             );
 
             // (b) Replace with foreign UUID decoy at shifted mountpoint: abort before restic.
@@ -1298,16 +1300,18 @@ fn ac_m9_706_3_meta_run_follows_shifted_mountpoint_and_refuses_uuid_mismatch() {
             );
             let dest_mm = dest_summary(&st_mm, &dest_id);
             assert!(dest_mm.has_problem, "mismatch must set has_problem");
+            let detail = dest_mm
+                .availability
+                .detail
+                .as_deref()
+                .expect("mismatch detail must be set");
             assert!(
-                dest_mm.availability.detail.as_deref().is_some_and(|d| {
-                    d.contains("uuid-foreign-meta")
-                        || d.contains("UUID")
-                        || d.contains("WrongMeta")
-                        || d.contains("Different drive")
-                        || d.contains("different")
-                }),
-                "mismatch detail must be preserved by finalize_meta_run: {:?}",
-                dest_mm.availability.detail
+                detail.contains("different drive mounted at"),
+                "mismatch detail must be preserved by finalize_meta_run: {detail:?}"
+            );
+            assert!(
+                detail.contains("uuid-foreign-meta"),
+                "mismatch detail must name found UUID: {detail:?}"
             );
             wait_for_notifications(&fakes.notif, "BackupFailed", 1, Duration::from_secs(10));
 

@@ -666,7 +666,15 @@ fn execute_meta_run(shared: &Arc<Mutex<DaemonCore>>, start: MetaStart, resolved:
     if work == MetaWork::Forget {
         finalize_meta_forget(shared, &run, &backup, &dest, &secrets);
     } else {
-        finalize_meta_run(shared, &run, &backup, &dest, &outcome, &secrets);
+        finalize_meta_run(
+            shared,
+            &run,
+            &backup,
+            &dest,
+            &outcome,
+            &secrets,
+            probe_unreachable,
+        );
     }
     if let Some(conn) = &conn_opt {
         let state = shared.lock_unpoisoned().push_tray_state();
@@ -742,6 +750,7 @@ fn finalize_meta_run(
     dest: &Destination,
     outcome: &MetaWriteRun,
     secrets: &[&str],
+    probe_unreachable: bool,
 ) {
     let mut guard = shared.lock_unpoisoned();
     guard.claims.active_runs.remove(run.id());
@@ -797,7 +806,8 @@ fn finalize_meta_run(
         && let Some(fingerprint) = fingerprint
     {
         let unreachable = outcome.error.as_ref().is_some_and(is_unreachable);
-        if unreachable && !guard.probes.dest_uuid_mismatch.contains(&dest.id) {
+        if unreachable && !probe_unreachable && !guard.probes.dest_uuid_mismatch.contains(&dest.id)
+        {
             let checked_at_unix = run
                 .finished_at()
                 .unwrap_or_else(|| run.started_at())
@@ -935,6 +945,10 @@ fn execute_recheck_listing(
             let mut guard = shared.lock_unpoisoned();
             guard.claims.meta_dispatching.remove(&resolved_dest.id);
             dispatch_guard.disarm();
+            guard
+                .meta
+                .recheck_due
+                .insert((backup_id.clone(), resolved_dest.id.clone()));
             if guard.stopping() {
                 return;
             }
@@ -1070,9 +1084,9 @@ mod tests {
         );
     }
 
-    /// AC-M9-706-3: `execute_recheck_listing` and `apply_meta_removable_probe` abort before
+    /// AC-M9-706-3: `execute_recheck_listing` and `probe_and_apply_removable_for_meta` abort before
     /// invoking `restic` on a UUID-mismatched removable drive, record `dest_uuid_mismatch`,
-    /// preserve `availability.detail`, and clear `meta_dispatching`.
+    /// preserve `availability.detail`, re-queue `recheck_due`, and clear `meta_dispatching`.
     #[test]
     fn ac_m9_706_3_recheck_listing_aborts_on_uuid_mismatch_without_restic() {
         use crate::removable_drives::probe_local_destination;
@@ -1192,6 +1206,13 @@ mod tests {
         let guard = shared.lock_unpoisoned();
         assert!(!guard.claims.meta_dispatching.contains(&dest.id));
         assert!(guard.probes.dest_uuid_mismatch.contains(&dest.id));
+        assert!(
+            guard
+                .meta
+                .recheck_due
+                .contains(&(backup.id.clone(), dest.id.clone())),
+            "unreachable recheck must remain queued in recheck_due"
+        );
         let avail = guard
             .probes
             .dest_availability

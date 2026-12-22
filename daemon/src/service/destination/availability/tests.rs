@@ -1,0 +1,186 @@
+// SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+use super::*;
+use crate::removable_drives::LocalDestinationProbe;
+use crate::service::state::DaemonRunConfig;
+
+fn colliding_fixture() -> (
+    tempfile::TempDir,
+    Arc<Mutex<DaemonCore>>,
+    Destination,
+    std::path::PathBuf,
+) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let old_path = dir.path().join("media/Drive/repo");
+    let shifted_path = dir.path().join("media/Drive1/repo");
+    std::fs::create_dir_all(&old_path).expect("mkdir old");
+    std::fs::create_dir_all(&shifted_path).expect("mkdir shifted");
+
+    let cfg = DaemonRunConfig {
+        config_path: Some(dir.path().join("config.toml")),
+        state_dir: Some(dir.path().join("state")),
+        ..Default::default()
+    };
+    let mut core = DaemonCore::new(&cfg).expect("daemon core");
+    let mut usb = Destination::new("USB", DestinationKind::Local { path: old_path }).expect("usb");
+    usb.is_removable = true;
+    usb.fs_uuid = Some("uuid-collide".to_string());
+    let other = Destination::new(
+        "Other",
+        DestinationKind::Local {
+            path: shifted_path.clone(),
+        },
+    )
+    .expect("other");
+    core.config.destinations.push(usb.clone());
+    core.config.destinations.push(other);
+    (dir, Arc::new(Mutex::new(core)), usb, shifted_path)
+}
+
+fn colliding_probe(
+    dest_id: &DestinationId,
+    shifted_path: std::path::PathBuf,
+) -> LocalDestinationProbe {
+    LocalDestinationProbe {
+        availability: DestinationAvailabilityDto {
+            destination_id: dest_id.as_str().to_string(),
+            reachable: true,
+            detail: None,
+            checked_at_unix: 1,
+        },
+        is_removable: true,
+        connected: true,
+        uuid_mismatch: None,
+        shifted_path: Some(shifted_path),
+        refreshed_label: None,
+    }
+}
+
+/// AC-M1-12-3: once `shutdown_flag` is set, background probe helpers and
+/// `refresh_availability_unlocked` bail early without mutating availability or setting
+/// `*_in_flight`.
+#[test]
+fn ac_m1_12_3_probes_bail_early_when_stopping() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let cfg = DaemonRunConfig {
+        config_path: Some(dir.path().join("config.toml")),
+        state_dir: Some(dir.path().join("state")),
+        ..Default::default()
+    };
+    let mut core = DaemonCore::new(&cfg).expect("daemon core");
+    let dest = Destination::new(
+        "Local",
+        DestinationKind::Local {
+            path: dir.path().join("repo"),
+        },
+    )
+    .expect("dest");
+    core.config.destinations.push(dest.clone());
+    core.shutdown_flag.store(true, Ordering::SeqCst);
+    let shared = Arc::new(Mutex::new(core));
+    let (before_snap, before_last_check, before_dest_avail) = {
+        let guard = shared.lock_unpoisoned();
+        (
+            guard.current_availability_snapshot(),
+            guard.probes.last_availability_check,
+            guard.probes.dest_availability.get(&dest.id).cloned(),
+        )
+    };
+
+    let snap = refresh_availability_unlocked(&shared, true);
+    assert_eq!(snap, before_snap);
+    trigger_background_availability_probe(Arc::clone(&shared));
+    trigger_background_source_probe(Arc::clone(&shared));
+
+    let guard = shared.lock_unpoisoned();
+    assert!(!guard.probes.availability_probe_in_flight);
+    assert!(!guard.probes.source_probe_in_flight);
+    assert!(!guard.probes.restic_availability_in_flight);
+    assert_eq!(guard.probes.last_availability_check, before_last_check);
+    assert_eq!(
+        guard.probes.dest_availability.get(&dest.id).cloned(),
+        before_dest_avail
+    );
+}
+
+/// AC-M9-706-3: when a removable destination shifts to a path already claimed by another
+/// configured destination, `apply_shift_collision_check` marks it unreachable/disconnected instead
+/// of reporting `reachable == true` on the stale path.
+#[test]
+fn ac_m9_706_3_probe_removable_for_run_refuses_duplicate_shift_collision() {
+    let (_dir, shared, mut usb, shifted_path) = colliding_fixture();
+    let old_kind = usb.kind.clone();
+    let probe = colliding_probe(&usb.id, shifted_path);
+    let out = apply_shift_collision_check(&shared, &mut usb, probe);
+    assert!(!out.availability.reachable);
+    assert!(!out.connected);
+    assert!(out.shifted_path.is_none());
+    assert_eq!(usb.kind, old_kind);
+    assert!(
+        out.availability
+            .detail
+            .as_deref()
+            .is_some_and(|d| d.contains("conflicts with another destination"))
+    );
+}
+
+/// AC-M9-706-4: `apply_removable_probe_results` refuses a shifted mountpoint that collides with
+/// another configured destination even when called directly from background/monitor refresh paths:
+/// marks unreachable/disconnected, keeps `dest.kind` unchanged, and does not arm `OnConnect`.
+#[test]
+fn ac_m9_706_4_apply_removable_probe_results_refuses_shift_collision() {
+    use kestic_core::model::Source;
+    use kestic_core::mount::SourceCheckResult;
+
+    let (dir, shared, usb, shifted_path) = colliding_fixture();
+    let src_dir = dir.path().join("src");
+    std::fs::create_dir_all(&src_dir).expect("mkdir src");
+    let mut backup = Backup::new("Photos", Source::folder(&src_dir), usb.id.clone()).expect("bk");
+    backup.schedule = Schedule::OnConnect {
+        min_interval_hours: 1,
+    };
+    let old_kind = usb.kind.clone();
+    let now = time::macros::datetime!(2026-12-22 10:00:00 UTC);
+
+    {
+        let mut guard = shared.lock_unpoisoned();
+        guard.config.backups.push(backup.clone());
+        guard
+            .probes
+            .removable_connected
+            .insert(usb.id.clone(), false);
+        guard
+            .probes
+            .source_availability
+            .insert(backup.id.clone(), SourceCheckResult::Available);
+        let probe = colliding_probe(&usb.id, shifted_path);
+        let _ = apply_removable_probe_results(&mut guard, vec![(usb.id.clone(), probe)], now, true);
+    }
+
+    let guard = shared.lock_unpoisoned();
+    let avail = guard
+        .probes
+        .dest_availability
+        .get(&usb.id)
+        .expect("availability recorded");
+    assert!(!avail.reachable, "colliding shift must not be reachable");
+    assert!(
+        avail
+            .detail
+            .as_deref()
+            .is_some_and(|d| d.contains("conflicts with another destination"))
+    );
+    assert_eq!(
+        guard.probes.removable_connected.get(&usb.id).copied(),
+        Some(false)
+    );
+    assert_eq!(
+        guard.config.destination(&usb.id).expect("usb").kind,
+        old_kind
+    );
+    assert!(
+        !guard.ephemeral.armed_on_connect.contains(&backup.id),
+        "colliding shift must not arm OnConnect backup"
+    );
+}

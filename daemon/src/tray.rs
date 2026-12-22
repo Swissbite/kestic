@@ -562,6 +562,7 @@ pub struct TrayHandle {
     inner: ksni::blocking::Handle<KesticTray>,
     pending: Arc<(Mutex<PendingTrayState>, Condvar)>,
     updater: Mutex<Option<thread::JoinHandle<()>>>,
+    shutdown_lock: Mutex<()>,
     shut_down: AtomicBool,
 }
 
@@ -604,6 +605,7 @@ impl TrayHandle {
             inner,
             pending,
             updater: Mutex::new(Some(updater)),
+            shutdown_lock: Mutex::new(()),
             shut_down: AtomicBool::new(false),
         })
     }
@@ -620,8 +622,9 @@ impl TrayHandle {
     }
 
     /// Applies the last pending snapshot, then gracefully shuts down the `ksni` D-Bus service.
-    /// Safe to call through a shared `Arc<TrayHandle>` and idempotent on repeated calls.
+    /// Safe to call concurrently through a shared `Arc<TrayHandle>` and idempotent on repeated calls.
     pub fn shutdown(&self) {
+        let _guard = self.shutdown_lock.lock_unpoisoned();
         self.stop_updater();
         if !self.shut_down.swap(true, Ordering::SeqCst) {
             self.inner.shutdown().wait();
