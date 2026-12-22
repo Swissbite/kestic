@@ -213,3 +213,42 @@ fn issue_692_exclude_form_elide_line_numbers_and_remove_folder() {
     assert_eq!(remove_folder_at(r#"["/a","/b","/c"]"#, 1), r#"["/a","/c"]"#);
     assert_eq!(remove_folder_at(r#"["/a","/b"]"#, 5), r#"["/a","/b"]"#);
 }
+
+#[test]
+fn issue_709_apply_lint_fix_warning_handles_all_kinds() {
+    let neg_warn = ExcludeLintWarning {
+        kind: ExcludeLintKind::IneffectiveNegation,
+        line_number: 2,
+        rule: "!dir/inner".to_string(),
+        parent_rule: "dir".to_string(),
+        suggested_fix: "dir/*".to_string(),
+    };
+    assert_eq!(
+        apply_lint_fix_warning("dir\n!dir/inner", &neg_warn),
+        "dir/*\n!dir/inner"
+    );
+
+    let env_warn = ExcludeLintWarning {
+        kind: ExcludeLintKind::MissingEnvPrefix,
+        line_number: 2,
+        rule: "HOME/.cache".to_string(),
+        parent_rule: "HOME".to_string(),
+        suggested_fix: "$HOME/.cache".to_string(),
+    };
+    assert_eq!(
+        apply_lint_fix_warning("*.tmp\nHOME/.cache", &env_warn),
+        "*.tmp\n$HOME/.cache"
+    );
+
+    let dup_warn = ExcludeLintWarning {
+        kind: ExcludeLintKind::DuplicateRule,
+        line_number: 3,
+        rule: "*.tmp".to_string(),
+        parent_rule: "*.tmp".to_string(),
+        suggested_fix: String::new(),
+    };
+    assert_eq!(
+        apply_lint_fix_warning("*.tmp\n.git\n*.tmp", &dup_warn),
+        "*.tmp\n.git"
+    );
+}

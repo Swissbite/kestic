@@ -627,6 +627,16 @@ msgid ""
 msgstr ""
 
 #: gui/src/backup/BackupExcludesEditPage.qml
+msgid ""
+"Line %1: ‘%2’ has no effect because ‘%3’ is missing a ‘$’ prefix. Use ‘%4’ "
+"instead."
+msgstr ""
+
+#: gui/src/backup/BackupExcludesEditPage.qml
+msgid "Line %1: ‘%2’ is redundant because it is already covered by ‘%3’."
+msgstr ""
+
+#: gui/src/backup/BackupExcludesEditPage.qml
 msgid "Marker file name for excluding folders"
 msgstr ""
 
@@ -644,6 +654,10 @@ msgstr ""
 
 #: gui/src/backup/BackupExcludesEditPage.qml
 msgid "Remove excluded folder %1"
+msgstr ""
+
+#: gui/src/backup/BackupExcludesEditPage.qml
+msgid "Remove line"
 msgstr ""
 
 #: gui/src/backup/BackupExcludesEditPage.qml

@@ -17,9 +17,9 @@ use kestic_core::backup::{
 use kestic_core::config::{AppConfig, CURRENT_CONFIG_VERSION, save_config};
 use kestic_core::excludes::ExcludeMatchSource;
 use kestic_core::model::{
-    Backup, Destination, DestinationKind, ExcludeLintWarning, ExcludeRules, RunStatus, Source,
-    TRASH_EXCLUDE_PATTERNS, evaluate_exclude_path, lint_exclude_rules, normalize_folder_rule,
-    validate_exclude_larger_than,
+    Backup, Destination, DestinationKind, ExcludeLineKind, ExcludeLintKind, ExcludeLintWarning,
+    ExcludeRules, RunStatus, Source, TRASH_EXCLUDE_PATTERNS, classify_exclude_line,
+    evaluate_exclude_path, lint_exclude_rules, normalize_folder_rule, validate_exclude_larger_than,
 };
 use kestic_core::mount::SystemMountInspector;
 use kestic_core::provider::ResolvedRestic;
@@ -589,6 +589,7 @@ fn ac_m2_03_1_lint_warns_on_negation_under_whole_dir() {
     assert_eq!(
         warnings,
         vec![ExcludeLintWarning {
+            kind: ExcludeLintKind::IneffectiveNegation,
             line_number: 2,
             rule: "!dir/inner".to_string(),
             parent_rule: "dir".to_string(),
@@ -1291,4 +1292,146 @@ fn issue_379_backup_excludes_folders_with_pattern_characters() {
             );
         }
     }
+}
+
+#[test]
+fn issue_709_classify_exclude_line_distinguishes_plain_glob_negated_and_comments() {
+    assert_eq!(classify_exclude_line(""), ExcludeLineKind::BlankOrComment);
+    assert_eq!(
+        classify_exclude_line("   # comment"),
+        ExcludeLineKind::BlankOrComment
+    );
+    assert_eq!(
+        classify_exclude_line("!dir/inner"),
+        ExcludeLineKind::Negated("dir/inner".to_string())
+    );
+    assert_eq!(
+        classify_exclude_line("$HOME/.cache"),
+        ExcludeLineKind::PlainPath("$HOME/.cache".to_string())
+    );
+    assert_eq!(
+        classify_exclude_line(r"a\*b"),
+        ExcludeLineKind::PlainPath(r"a\*b".to_string())
+    );
+    assert_eq!(
+        classify_exclude_line("*.tmp"),
+        ExcludeLineKind::GlobPattern("*.tmp".to_string())
+    );
+    assert_eq!(
+        classify_exclude_line("dir/?oo"),
+        ExcludeLineKind::GlobPattern("dir/?oo".to_string())
+    );
+    assert_eq!(
+        classify_exclude_line("file[12].txt"),
+        ExcludeLineKind::GlobPattern("file[12].txt".to_string())
+    );
+}
+
+#[test]
+fn issue_709_lint_warns_on_missing_dollar_env_prefix() {
+    let rules = ExcludeRules::from_text(
+        "HOME/.cache\n!HOME/.var/app\nXDG_CACHE_HOME/mesa\n${HOME}/.config\n$HOME/.local\n/HOME/foo\nBUILD/out",
+    );
+    let warnings = lint_exclude_rules(&rules);
+    assert_eq!(
+        warnings,
+        vec![
+            ExcludeLintWarning {
+                kind: ExcludeLintKind::MissingEnvPrefix,
+                line_number: 1,
+                rule: "HOME/.cache".to_string(),
+                parent_rule: "HOME".to_string(),
+                suggested_fix: "$HOME/.cache".to_string(),
+            },
+            ExcludeLintWarning {
+                kind: ExcludeLintKind::MissingEnvPrefix,
+                line_number: 2,
+                rule: "!HOME/.var/app".to_string(),
+                parent_rule: "HOME".to_string(),
+                suggested_fix: "!$HOME/.var/app".to_string(),
+            },
+            ExcludeLintWarning {
+                kind: ExcludeLintKind::MissingEnvPrefix,
+                line_number: 3,
+                rule: "XDG_CACHE_HOME/mesa".to_string(),
+                parent_rule: "XDG_CACHE_HOME".to_string(),
+                suggested_fix: "$XDG_CACHE_HOME/mesa".to_string(),
+            },
+        ]
+    );
+}
+
+#[test]
+fn issue_709_lint_warns_on_duplicate_and_redundant_rules() {
+    let dup_lines = ExcludeRules::from_text("*.tmp\n.git\n*.tmp");
+    assert_eq!(
+        lint_exclude_rules(&dup_lines),
+        vec![ExcludeLintWarning {
+            kind: ExcludeLintKind::DuplicateRule,
+            line_number: 3,
+            rule: "*.tmp".to_string(),
+            parent_rule: "*.tmp".to_string(),
+            suggested_fix: String::new(),
+        }]
+    );
+
+    let folder_dup = ExcludeRules {
+        folders: vec!["$HOME/.cache".to_string()],
+        lines: vec![
+            "$HOME/.cache".to_string(),
+            "$HOME/.cache/thumbnails".to_string(),
+        ],
+        ..ExcludeRules::default()
+    };
+    assert_eq!(
+        lint_exclude_rules(&folder_dup),
+        vec![
+            ExcludeLintWarning {
+                kind: ExcludeLintKind::DuplicateRule,
+                line_number: 1,
+                rule: "$HOME/.cache".to_string(),
+                parent_rule: "$HOME/.cache".to_string(),
+                suggested_fix: String::new(),
+            },
+            ExcludeLintWarning {
+                kind: ExcludeLintKind::DuplicateRule,
+                line_number: 2,
+                rule: "$HOME/.cache/thumbnails".to_string(),
+                parent_rule: "$HOME/.cache".to_string(),
+                suggested_fix: String::new(),
+            },
+        ]
+    );
+
+    let child_under_line = ExcludeRules::from_text("dir\ndir/sub");
+    assert_eq!(
+        lint_exclude_rules(&child_under_line),
+        vec![ExcludeLintWarning {
+            kind: ExcludeLintKind::DuplicateRule,
+            line_number: 2,
+            rule: "dir/sub".to_string(),
+            parent_rule: "dir".to_string(),
+            suggested_fix: String::new(),
+        }]
+    );
+
+    let trash_dup = ExcludeRules {
+        exclude_trash: true,
+        lines: vec!["$HOME/.local/share/Trash".to_string()],
+        ..ExcludeRules::default()
+    };
+    assert_eq!(
+        lint_exclude_rules(&trash_dup),
+        vec![ExcludeLintWarning {
+            kind: ExcludeLintKind::DuplicateRule,
+            line_number: 1,
+            rule: "$HOME/.local/share/Trash".to_string(),
+            parent_rule: "$HOME/.local/share/Trash".to_string(),
+            suggested_fix: String::new(),
+        }]
+    );
+
+    // Re-excluding inside a negated subtree is not redundant.
+    let negated_then_excluded = ExcludeRules::from_text("dir/*\n!dir/sub\ndir/sub/cache");
+    assert!(lint_exclude_rules(&negated_then_excluded).is_empty());
 }

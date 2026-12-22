@@ -422,16 +422,73 @@ impl ExcludeRules {
     }
 }
 
-/// Advisory warning emitted when a `!negation` rule is shadowed by a whole-directory exclusion.
+/// Classification of a single line in `ExcludeRules::lines`, shared with folder import/cleanup.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ExcludeLineKind {
+    /// Empty, whitespace-only, or `#` comment line.
+    BlankOrComment,
+    /// Negated rule (`!pattern`).
+    Negated(String),
+    /// Literal folder/file path without unescaped glob metacharacters (`*`, `?`, `[`).
+    PlainPath(String),
+    /// Pattern containing unescaped glob metacharacters (`*`, `?`, `[`).
+    GlobPattern(String),
+}
+
+fn has_unescaped_glob_meta(s: &str) -> bool {
+    let mut escaped = false;
+    for ch in s.chars() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        match ch {
+            '\\' => escaped = true,
+            '*' | '?' | '[' => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
+/// Classifies a raw exclude line into blank/comment, negated, plain path, or glob pattern.
+pub fn classify_exclude_line(line: &str) -> ExcludeLineKind {
+    let trimmed = line.trim();
+    if trimmed.is_empty() || trimmed.starts_with('#') {
+        return ExcludeLineKind::BlankOrComment;
+    }
+    if let Some(rest) = trimmed.strip_prefix('!') {
+        return ExcludeLineKind::Negated(rest.to_string());
+    }
+    if has_unescaped_glob_meta(trimmed) {
+        ExcludeLineKind::GlobPattern(trimmed.to_string())
+    } else {
+        ExcludeLineKind::PlainPath(trimmed.to_string())
+    }
+}
+
+/// Kind of advisory warning emitted by [`lint_exclude_rules`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExcludeLintKind {
+    #[default]
+    IneffectiveNegation,
+    MissingEnvPrefix,
+    DuplicateRule,
+}
+
+/// Advisory warning emitted when an exclude rule is ineffective, missing `$`, or redundant.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExcludeLintWarning {
+    #[serde(default)]
+    pub kind: ExcludeLintKind,
     /// 1-based line number inside `ExcludeRules::lines`.
     pub line_number: usize,
-    /// The shadowed negation rule (e.g. `"!dir/inner"`).
+    /// The rule on that line that triggered the warning (e.g. `"!dir/inner"`).
     pub rule: String,
-    /// The parent rule that excludes the whole directory (e.g. `"dir"`).
+    /// The parent rule, conflicting rule, or environment variable name.
     pub parent_rule: String,
-    /// Suggested replacement for the parent rule (e.g. `"dir/*"`).
+    /// Suggested replacement (empty when the fix is removing the line).
     pub suggested_fix: String,
 }
 
@@ -485,8 +542,71 @@ fn is_ancestor_exclusion(parent_pat: &str, negated_pat: &str) -> bool {
     false
 }
 
-/// Checks `rules` for ineffective `!` negation rules shadowed by whole-directory exclusions.
-/// Non-blocking: produces warnings only, never prevents saving.
+const KNOWN_ENV_PREFIXES: [&str; 9] = [
+    "HOME",
+    "XDG_CONFIG_HOME",
+    "XDG_DATA_HOME",
+    "XDG_CACHE_HOME",
+    "XDG_STATE_HOME",
+    "XDG_RUNTIME_DIR",
+    "USER",
+    "LOGNAME",
+    "TMPDIR",
+];
+
+fn detect_missing_env_prefix(pat: &str, negated: bool) -> Option<(&'static str, String)> {
+    let trimmed = pat.trim();
+    if trimmed.starts_with('/') || trimmed.starts_with('$') || trimmed.starts_with('\\') {
+        return None;
+    }
+    let first = trimmed.split('/').next().unwrap_or("");
+    let env_name = KNOWN_ENV_PREFIXES.iter().copied().find(|&k| k == first)?;
+    let prefix = if negated { "!" } else { "" };
+    Some((env_name, format!("{prefix}${trimmed}")))
+}
+
+fn check_duplicate_or_redundant(
+    pat: &str,
+    line_no: usize,
+    active_exclusions: &[(String, Option<String>)],
+    active_negations: &[String],
+) -> Option<ExcludeLintWarning> {
+    let clean = strip_trailing_slash(pat.trim());
+    if let Some((parent, _)) = active_exclusions
+        .iter()
+        .find(|(p, _)| strip_trailing_slash(p.trim()) == clean)
+    {
+        return Some(ExcludeLintWarning {
+            kind: ExcludeLintKind::DuplicateRule,
+            line_number: line_no,
+            rule: pat.to_string(),
+            parent_rule: parent.clone(),
+            suggested_fix: String::new(),
+        });
+    }
+    if let Some((parent, Some(_))) = active_exclusions
+        .iter()
+        .rev()
+        .find(|(p, fix)| fix.is_some() && is_ancestor_exclusion(p, pat))
+    {
+        let covered_by_negation = active_negations.iter().any(|neg| {
+            strip_trailing_slash(neg.trim()) == clean || is_ancestor_exclusion(neg, pat)
+        });
+        if !covered_by_negation {
+            return Some(ExcludeLintWarning {
+                kind: ExcludeLintKind::DuplicateRule,
+                line_number: line_no,
+                rule: pat.to_string(),
+                parent_rule: parent.clone(),
+                suggested_fix: String::new(),
+            });
+        }
+    }
+    None
+}
+
+/// Checks `rules` for ineffective `!` negation rules, missing `$` on environment prefixes,
+/// and duplicate/redundant rules. Non-blocking: produces warnings only, never prevents saving.
 pub fn lint_exclude_rules(rules: &ExcludeRules) -> Vec<ExcludeLintWarning> {
     let mut active_exclusions: Vec<(String, Option<String>)> = Vec::new();
     for folder in &rules.folders {
@@ -497,7 +617,13 @@ pub fn lint_exclude_rules(rules: &ExcludeRules) -> Vec<ExcludeLintWarning> {
             active_exclusions.push((line, Some(fix)));
         }
     }
+    if rules.exclude_trash {
+        for pat in TRASH_EXCLUDE_PATTERNS {
+            active_exclusions.push((pat.to_string(), None));
+        }
+    }
 
+    let mut active_negations: Vec<String> = Vec::new();
     let mut warnings = Vec::new();
     for (idx, raw_line) in rules.lines.iter().enumerate() {
         let line_no = idx + 1;
@@ -506,6 +632,25 @@ pub fn lint_exclude_rules(rules: &ExcludeRules) -> Vec<ExcludeLintWarning> {
         };
         match parsed {
             ExcludeRule::Pattern(pat) => {
+                if let Some((env_name, suggested_fix)) = detect_missing_env_prefix(&pat, false) {
+                    warnings.push(ExcludeLintWarning {
+                        kind: ExcludeLintKind::MissingEnvPrefix,
+                        line_number: line_no,
+                        rule: pat,
+                        parent_rule: env_name.to_string(),
+                        suggested_fix,
+                    });
+                    continue;
+                }
+                if let Some(dup_warn) = check_duplicate_or_redundant(
+                    &pat,
+                    line_no,
+                    &active_exclusions,
+                    &active_negations,
+                ) {
+                    warnings.push(dup_warn);
+                    continue;
+                }
                 let clean = strip_trailing_slash(pat.trim());
                 let fix = if is_whole_dir_pattern(&pat) {
                     Some(format!("{clean}/*"))
@@ -515,6 +660,16 @@ pub fn lint_exclude_rules(rules: &ExcludeRules) -> Vec<ExcludeLintWarning> {
                 active_exclusions.push((pat, fix));
             }
             ExcludeRule::Negated(neg_pat) => {
+                if let Some((env_name, suggested_fix)) = detect_missing_env_prefix(&neg_pat, true) {
+                    warnings.push(ExcludeLintWarning {
+                        kind: ExcludeLintKind::MissingEnvPrefix,
+                        line_number: line_no,
+                        rule: format!("!{neg_pat}"),
+                        parent_rule: env_name.to_string(),
+                        suggested_fix,
+                    });
+                    continue;
+                }
                 // Only consider exclusions active *before* or unconditionally via folders.
                 if let Some((parent, Some(suggested_fix))) = active_exclusions
                     .iter()
@@ -526,13 +681,30 @@ pub fn lint_exclude_rules(rules: &ExcludeRules) -> Vec<ExcludeLintWarning> {
                         .any(|(p, _)| strip_trailing_slash(p) == suggested_fix);
                     if !already_wildcarded {
                         warnings.push(ExcludeLintWarning {
+                            kind: ExcludeLintKind::IneffectiveNegation,
                             line_number: line_no,
                             rule: format!("!{neg_pat}"),
                             parent_rule: parent.clone(),
                             suggested_fix: suggested_fix.clone(),
                         });
+                        continue;
                     }
                 }
+                let clean_neg = strip_trailing_slash(neg_pat.trim());
+                if active_negations
+                    .iter()
+                    .any(|n| strip_trailing_slash(n.trim()) == clean_neg)
+                {
+                    warnings.push(ExcludeLintWarning {
+                        kind: ExcludeLintKind::DuplicateRule,
+                        line_number: line_no,
+                        rule: format!("!{neg_pat}"),
+                        parent_rule: format!("!{clean_neg}"),
+                        suggested_fix: String::new(),
+                    });
+                    continue;
+                }
+                active_negations.push(neg_pat);
             }
         }
     }

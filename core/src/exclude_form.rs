@@ -4,7 +4,10 @@
 //! The fields of the exclude rules editor: read from [`ExcludeRules`], written back to them
 //! and compared with the saved ones.
 
-use crate::excludes::{ExcludeRules, expand_folder_rule_path, normalize_folder_rule};
+use crate::excludes::{
+    ExcludeLintKind, ExcludeLintWarning, ExcludeRules, expand_folder_rule_path,
+    normalize_folder_rule,
+};
 use crate::mount::normalize_lexical_path;
 use serde::{Deserialize, Serialize};
 use std::fs::{self, DirEntry};
@@ -220,6 +223,50 @@ pub fn apply_lint_fix(lines_text: &str, parent_rule: &str, suggested_fix: &str) 
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+fn replace_line_at(lines_text: &str, line_number: usize, rule: &str, replacement: &str) -> String {
+    let mut lines = split_lines(lines_text);
+    if let Some(idx) = line_number.checked_sub(1)
+        && let Some(line) = lines.get_mut(idx)
+        && line.trim() == rule
+    {
+        *line = replacement.to_string();
+        return lines.join("\n");
+    }
+    apply_lint_fix(lines_text, rule, replacement)
+}
+
+fn remove_line_at(lines_text: &str, line_number: usize, rule: &str) -> String {
+    let mut lines = split_lines(lines_text);
+    if let Some(idx) = line_number.checked_sub(1)
+        && lines.get(idx).is_some_and(|l| l.trim() == rule)
+    {
+        lines.remove(idx);
+        return lines.join("\n");
+    }
+    if let Some(idx) = lines.iter().position(|l| l.trim() == rule) {
+        lines.remove(idx);
+    }
+    lines.join("\n")
+}
+
+/// Applies the quick-fix for `warning` to `lines_text`.
+pub fn apply_lint_fix_warning(lines_text: &str, warning: &ExcludeLintWarning) -> String {
+    match warning.kind {
+        ExcludeLintKind::IneffectiveNegation => {
+            apply_lint_fix(lines_text, &warning.parent_rule, &warning.suggested_fix)
+        }
+        ExcludeLintKind::MissingEnvPrefix => replace_line_at(
+            lines_text,
+            warning.line_number,
+            &warning.rule,
+            &warning.suggested_fix,
+        ),
+        ExcludeLintKind::DuplicateRule => {
+            remove_line_at(lines_text, warning.line_number, &warning.rule)
+        }
+    }
 }
 
 /// Exclusion status of a folder relative to already configured exclude rules.
