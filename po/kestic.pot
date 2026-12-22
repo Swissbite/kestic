@@ -282,6 +282,15 @@ msgid "A backup already exists here – Kestic will connect it."
 msgstr ""
 
 #: gui/src/backend/destinations.rs
+msgid ""
+"Backup volume unmounted. Other partitions on the drive are still mounted."
+msgstr ""
+
+#: gui/src/backend/destinations.rs
+msgid "Drive safely removed. You can unplug it now."
+msgstr ""
+
+#: gui/src/backend/destinations.rs
 msgid "No backup here yet – Kestic will create a new one."
 msgstr ""
 
@@ -1150,6 +1159,20 @@ msgid "You have unsaved changes to retention rules."
 msgstr ""
 
 #: gui/src/backup/BackupScheduleEditPage.qml
+msgid "After"
+msgstr ""
+
+#: gui/src/backup/BackupScheduleEditPage.qml
+msgid "At least"
+msgstr ""
+
+#: gui/src/backup/BackupScheduleEditPage.qml
+msgid ""
+"Automatically backs up when this drive is connected, if the minimum interval "
+"has elapsed. Disconnected drives are never marked as overdue."
+msgstr ""
+
+#: gui/src/backup/BackupScheduleEditPage.qml
 msgid "Backup frequency"
 msgstr ""
 
@@ -1159,6 +1182,10 @@ msgstr ""
 
 #: gui/src/backup/BackupScheduleEditPage.qml
 msgid "Choose start date"
+msgstr ""
+
+#: gui/src/backup/BackupScheduleEditPage.qml
+msgid "Days before unplugged reminder"
 msgstr ""
 
 #: gui/src/backup/BackupScheduleEditPage.qml
@@ -1201,6 +1228,14 @@ msgid ""
 msgstr ""
 
 #: gui/src/backup/BackupScheduleEditPage.qml
+msgid "Minimum interval in hours"
+msgstr ""
+
+#: gui/src/backup/BackupScheduleEditPage.qml
+msgid "Minimum interval:"
+msgstr ""
+
+#: gui/src/backup/BackupScheduleEditPage.qml
 msgid "Minute"
 msgstr ""
 
@@ -1221,6 +1256,10 @@ msgid "On specific weekdays"
 msgstr ""
 
 #: gui/src/backup/BackupScheduleEditPage.qml
+msgid "Remind if not connected"
+msgstr ""
+
+#: gui/src/backup/BackupScheduleEditPage.qml
 msgid "Report overdue after:"
 msgstr ""
 
@@ -1234,6 +1273,10 @@ msgstr ""
 
 #: gui/src/backup/BackupScheduleEditPage.qml
 msgid "Start date: %1"
+msgstr ""
+
+#: gui/src/backup/BackupScheduleEditPage.qml
+msgid "Unplugged drive:"
 msgstr ""
 
 #: gui/src/backup/BackupScheduleEditPage.qml
@@ -3519,6 +3562,10 @@ msgid "Restore Files"
 msgstr ""
 
 #: gui/src/overview/OverviewPage.qml
+msgid "Safely Remove: %1"
+msgstr ""
+
+#: gui/src/overview/OverviewPage.qml
 msgid "Start all available backups"
 msgstr ""
 
@@ -4964,6 +5011,12 @@ msgid "Cancelled"
 msgstr ""
 
 #: gui/src/status_texts.rs
+msgid "Drive not plugged in for %1 day"
+msgid_plural "Drive not plugged in for %1 days"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/status_texts.rs
 msgid "Failed"
 msgstr ""
 
@@ -5236,6 +5289,10 @@ msgstr ""
 
 #: gui/src/ui_texts.rs
 msgid "Drive (%1)"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Drive not plugged in"
 msgstr ""
 
 #: gui/src/ui_texts.rs
@@ -5552,6 +5609,10 @@ msgstr ""
 
 #: gui/src/ui_texts.rs
 msgid "SFTP"
+msgstr ""
+
+#: gui/src/ui_texts.rs
+msgid "Safely remove %1"
 msgstr ""
 
 #: gui/src/ui_texts.rs

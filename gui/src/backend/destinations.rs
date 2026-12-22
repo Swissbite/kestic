@@ -873,6 +873,33 @@ impl qobject::KesticApp {
             },
         )
     }
+
+    pub(super) fn eject_destination(self: Pin<&mut Self>, dest_id: &QString) -> i32 {
+        let dest_id = dest_id.to_string();
+        self.request_daemon(
+            Lane::slow(&format!("eject:{dest_id}")),
+            move |client| client.eject_destination(&dest_id),
+            |mut app, result| {
+                let Some(dto) = app
+                    .as_mut()
+                    .finish_daemon_action(result, Finish::NotifyOnError)
+                else {
+                    return (false, String::new());
+                };
+                let msg = match dto.outcome {
+                    kestic_i18n::codes::EjectOutcome::Ejected => {
+                        i18n("Drive safely removed. You can unplug it now.").to_string()
+                    }
+                    kestic_i18n::codes::EjectOutcome::UnmountedOtherVolumesMounted => i18n(
+                        "Backup volume unmounted. Other partitions on the drive are still mounted.",
+                    )
+                    .to_string(),
+                };
+                app.as_mut().passive_notification(QString::from(&msg));
+                (true, String::new())
+            },
+        )
+    }
 }
 
 /// The lines of the kit in the GUI language, one per line.

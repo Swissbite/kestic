@@ -156,6 +156,15 @@ ActionScrollablePage {
             onTriggered: appBackend.checkAvailability(true)
         },
         Kirigami.Action {
+            objectName: "destSafelyRemoveAction"
+            icon.name: "media-eject-symbolic"
+            text: Texts.label("safely_remove")
+            visible: currentData !== null && currentData.isRemovable && currentData.reachable
+            enabled: currentData !== null && !currentData.busy && !page.unlocking && appBackend.daemon_usable
+            tooltip: currentData ? Texts.labelArgs("safely_remove_target", [currentData.name]) : ""
+            onTriggered: appBackend.ejectDestination(destinationId)
+        },
+        Kirigami.Action {
             objectName: "destEditConnectionAction"
             icon.name: "document-edit-symbolic"
             text: i18n("Edit Connection…")

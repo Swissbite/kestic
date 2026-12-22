@@ -15,15 +15,18 @@ use crate::overview::overall_text::localized_availability_reason;
 use crate::shared::rows::{id_at, row_map, row_of};
 use crate::state_cache::shared_state;
 use crate::status_texts::{
-    backup_status_tooltip, format_backup_status, localized_last_error, pending_reason_line,
+    backup_status_tooltip, format_backup_status_with_destination, localized_last_error,
+    pending_reason_line,
 };
 use crate::time_texts::{daemon_now, format_exact_unix};
 use crate::ui_texts::GuiText;
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::{QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant};
-use kestic_core::model::{DestinationKind, RetentionPreset, Run, RunStatus, SourceKind};
+use kestic_core::model::{RetentionPreset, Run, RunStatus, SourceKind};
 use kestic_core::sync::LockUnpoisoned;
-use kestic_daemon::dbus_api::{ActiveRunProgressDto, BackupSummaryDto, RunProgressPhase};
+use kestic_daemon::dbus_api::{
+    ActiveRunProgressDto, BackupSummaryDto, DestinationSummaryDto, RunProgressPhase,
+};
 use time::OffsetDateTime;
 
 model_row!(BackupRow {
@@ -76,6 +79,10 @@ model_row!(BackupRow {
     pending_primary_reason: String => "pendingPrimaryReason",
     pending_reasons_text: String => "pendingReasonsText",
     overdue_threshold: i32 => "overdueThreshold",
+    unplugged_reminder_days: i32 => "unpluggedReminderDays",
+    destination_is_removable: bool => "destinationIsRemovable",
+    destination_busy: bool => "destinationBusy",
+    last_run_ok: bool => "lastRunOk",
 });
 
 #[derive(Default)]
@@ -127,11 +134,12 @@ fn format_last_run_summary(last_run: Option<&Run>) -> String {
 fn build_backup_row(
     b: &BackupSummaryDto,
     active_progress: Option<&ActiveRunProgressDto>,
-    destination_kind: Option<&DestinationKind>,
+    destination: Option<&DestinationSummaryDto>,
     now: OffsetDateTime,
     manual_only_hint_days: u32,
     daemon_reachable: bool,
 ) -> BackupRow {
+    let destination_kind = destination.map(|d| &d.destination.kind);
     let live_progress = if daemon_reachable {
         active_progress
     } else {
@@ -152,8 +160,13 @@ fn build_backup_row(
         effective_summary = s;
         &effective_summary
     };
-    let (status_text, status_icon, status_color_kind) =
-        format_backup_status(status_summary, live_progress, now, manual_only_hint_days);
+    let (status_text, status_icon, status_color_kind) = format_backup_status_with_destination(
+        status_summary,
+        live_progress,
+        destination,
+        now,
+        manual_only_hint_days,
+    );
     let status_tooltip =
         if status_icon == "state-sync" && live_progress.is_some_and(|p| p.errors > 0) {
             // Narrow list rows elide the trailing error count on the right; keep the full line in
@@ -193,6 +206,25 @@ fn build_backup_row(
         String::new()
     };
 
+    let destination_is_removable =
+        destination.is_some_and(|d| d.destination.is_removable_or_legacy_media());
+    let destination_busy = daemon_reachable && destination.is_some_and(|d| d.busy);
+    let last_run_ok = status_summary
+        .last_run
+        .as_ref()
+        .is_some_and(|r| r.status() == RunStatus::Ok);
+    let calm_unplugged = destination.is_some_and(|d| {
+        d.destination.is_removable_or_legacy_media() && !d.availability.reachable && !d.has_problem
+    });
+    let availability_reason = if calm_unplugged
+        && b.availability.blocked_reason
+            == Some(kestic_i18n::codes::BlockedReason::DestinationUnreachable)
+    {
+        GuiText::DriveNotPluggedIn.text()
+    } else {
+        localized_availability_reason(&b.availability)
+    };
+
     BackupRow {
         backup_id: b.backup.id.as_str().to_string(),
         name: b.backup.name.clone(),
@@ -209,7 +241,7 @@ fn build_backup_row(
             .as_ref()
             .filter(|r| r.status() != RunStatus::Pending || r.duration_ms().is_some())
             .map_or_default(|r| r.id().as_str().to_string()),
-        availability_reason: localized_availability_reason(&b.availability),
+        availability_reason,
         available: b.availability.available,
         destination_available: b.availability.destination_available,
         has_error: b.has_error,
@@ -266,6 +298,13 @@ fn build_backup_row(
             .backup
             .overdue_threshold
             .map_or(0, |v| i32::try_from(v).unwrap_or(99)),
+        unplugged_reminder_days: b
+            .backup
+            .unplugged_reminder_days
+            .map_or(0, |v| i32::try_from(v).unwrap_or(365)),
+        destination_is_removable,
+        destination_busy,
+        last_run_ok,
     }
 }
 
@@ -284,15 +323,14 @@ impl BackupsModelRust {
                     .active_run
                     .as_ref()
                     .and_then(|r| guard.active_progress.get(r.id().as_str()));
-                let destination_kind = state
+                let destination = state
                     .destinations
                     .iter()
-                    .find(|d| d.destination.id == b.backup.destination_id)
-                    .map(|d| &d.destination.kind);
+                    .find(|d| d.destination.id == b.backup.destination_id);
                 build_backup_row(
                     b,
                     active_progress,
-                    destination_kind,
+                    destination,
                     now,
                     state.config.manual_only_hint_days,
                     guard.daemon_reachable,

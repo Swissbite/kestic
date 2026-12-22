@@ -108,11 +108,85 @@ pub(crate) fn listing_error_text(
     }
 }
 
+/// Calm unplugged status for a backup targeting a disconnected removable drive (without
+/// `has_problem`), returning the N-day reminder only once `unplugged_reminder_days` is reached.
+fn calm_unplugged_backup_status(
+    summary: &BackupSummaryDto,
+    dest: &DestinationSummaryDto,
+    now: OffsetDateTime,
+) -> Option<(String, String, String)> {
+    if !dest.destination.is_removable_or_legacy_media()
+        || dest.availability.reachable
+        || dest.has_problem
+    {
+        return None;
+    }
+    let threshold = kestic_core::removable::effective_unplugged_reminder_days(
+        summary.backup.unplugged_reminder_days,
+    );
+    let last_connected = dest
+        .last_connected_at_unix
+        .and_then(|ts| OffsetDateTime::from_unix_timestamp(ts).ok());
+    if let Some(days) = kestic_core::removable::unplugged_reminder_due(
+        &summary.backup.schedule,
+        summary.is_paused,
+        true,
+        dest.availability.reachable,
+        last_connected,
+        threshold,
+        now,
+    ) {
+        let text = i18np(
+            "Drive not plugged in for %1 day",
+            "Drive not plugged in for %1 days",
+            days,
+            &[],
+        );
+        return Some((
+            text,
+            "drive-removable-media".to_string(),
+            "text".to_string(),
+        ));
+    }
+    let text = if matches!(summary.backup.schedule, Schedule::ManualOnly) {
+        GuiText::TwoParts.with_args(&[
+            &GuiText::ManualOnly.text(),
+            &GuiText::DriveNotPluggedIn.text(),
+        ])
+    } else {
+        GuiText::DriveNotPluggedIn.text()
+    };
+    Some((
+        text,
+        "drive-removable-media".to_string(),
+        "text".to_string(),
+    ))
+}
+
 /// Status line, icon and colour of a backup card; `manual_only_hint_days` is the setting
 /// «Manual only: hint after».
+#[cfg(test)]
 pub(crate) fn format_backup_status(
     summary: &BackupSummaryDto,
     active_progress: Option<&ActiveRunProgressDto>,
+    now: OffsetDateTime,
+    manual_only_hint_days: u32,
+) -> (String, String, String) {
+    format_backup_status_with_destination(
+        summary,
+        active_progress,
+        None,
+        now,
+        manual_only_hint_days,
+    )
+}
+
+/// Status line, icon and colour of a backup card, taking optional destination metadata into
+/// account for calm unplugged status and N-day unplugged reminders.
+pub(crate) fn format_backup_status_with_destination(
+    summary: &BackupSummaryDto,
+    active_progress: Option<&ActiveRunProgressDto>,
+    destination: Option<&DestinationSummaryDto>,
     now: OffsetDateTime,
     manual_only_hint_days: u32,
 ) -> (String, String, String) {
@@ -161,6 +235,12 @@ pub(crate) fn format_backup_status(
     }
 
     if let Some(code) = summary.pending_primary_code {
+        if code == PendingReasonCode::DestinationUnreachable
+            && let Some(dest) = destination
+            && let Some(calm) = calm_unplugged_backup_status(summary, dest, now)
+        {
+            return calm;
+        }
         return (
             pending_reason_line(code, summary.pending_retry_at_unix, now),
             "chronometer".to_string(),
@@ -169,6 +249,12 @@ pub(crate) fn format_backup_status(
     }
 
     if !summary.availability.available {
+        if !summary.availability.destination_available
+            && let Some(dest) = destination
+            && let Some(calm) = calm_unplugged_backup_status(summary, dest, now)
+        {
+            return calm;
+        }
         return unavailable_status(&summary.backup.schedule, &summary.availability);
     }
 
@@ -312,6 +398,15 @@ pub(crate) fn format_destination_status(
         );
     }
     if !summary.availability.reachable {
+        if summary.destination.is_removable_or_legacy_media() && !summary.has_problem {
+            let unplugged = GuiText::DriveNotPluggedIn.text();
+            let text = if summary.destination.read_only {
+                i18n("Read-only · %1").subs(&[&unplugged])
+            } else {
+                unplugged
+            };
+            return (text, "drive-removable-media".to_string(), "text");
+        }
         let unreachable = tr(&ErrorKind::DestinationUnreachable.message(None, false));
         let text = if summary.destination.read_only {
             i18n("Read-only · %1").subs(&[&unreachable])

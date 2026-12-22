@@ -535,6 +535,9 @@ Kirigami.ScrollablePage {
                         required property string availabilityReason
                         required property bool available
                         required property bool destinationAvailable
+                        required property bool destinationIsRemovable
+                        required property bool destinationBusy
+                        required property bool lastRunOk
                         required property bool hasError
                         required property bool isRunning
                         required property string activeRunId
@@ -771,6 +774,17 @@ Kirigami.ScrollablePage {
                                     }
 
                                     Controls.Button {
+                                        objectName: "overviewSafelyRemoveButton"
+                                        width: Math.min(implicitWidth, cardActionsFlow.width)
+                                        visible: !card.isRunning && card.destinationIsRemovable && card.destinationAvailable && card.lastRunOk
+                                        icon.name: "media-eject-symbolic"
+                                        text: Texts.label("safely_remove")
+                                        enabled: !card.destinationBusy && appBackend.daemon_usable
+                                        Accessible.name: i18n("Safely Remove: %1", card.destinationName)
+                                        onClicked: appBackend.ejectDestination(card.destinationId)
+                                    }
+
+                                    Controls.Button {
                                         width: Math.min(implicitWidth, cardActionsFlow.width)
                                         visible: card.isRunning
                                         enabled: appBackend.daemon_usable
@@ -809,6 +823,13 @@ Kirigami.ScrollablePage {
                                                 : Texts.label("back_up_now")
                                             enabled: card.available && !card.isRunning && appBackend.blocking_kind === ""
                                             onTriggered: appBackend.startBackup(card.backupId)
+                                        }
+                                        Controls.MenuItem {
+                                            objectName: "overviewCardSafelyRemoveMenuItem"
+                                            visible: card.destinationIsRemovable && card.destinationAvailable
+                                            enabled: !card.isRunning && !card.destinationBusy && appBackend.daemon_usable
+                                            text: Texts.label("safely_remove")
+                                            onTriggered: appBackend.ejectDestination(card.destinationId)
                                         }
                                         Controls.MenuItem {
                                             text: Texts.label("show_command")

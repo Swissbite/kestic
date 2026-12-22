@@ -5,6 +5,7 @@
 
 use super::*;
 use kestic_core::model::*;
+use kestic_daemon::dbus_api::DestinationAvailabilityDto;
 use time::macros::datetime;
 
 fn sample_backup() -> Backup {
@@ -626,8 +627,6 @@ fn issue_497_restore_run_status() {
 
 #[test]
 fn issue_472_destination_status_color_kind() {
-    use kestic_daemon::dbus_api::DestinationAvailabilityDto;
-
     let mut dest = Destination::new(
         "NAS",
         DestinationKind::Local {
@@ -639,7 +638,7 @@ fn issue_472_destination_status_color_kind() {
         destination: dest.clone(),
         revision: "1".to_string(),
         backup_count: 1,
-        availability: DestinationAvailabilityDto {
+        availability: kestic_daemon::dbus_api::DestinationAvailabilityDto {
             destination_id: dest.id.to_string(),
             reachable: true,
             checked_at_unix: NOW.unix_timestamp(),
@@ -790,4 +789,81 @@ fn ac_m9_155_3_backup_status_shows_live_error_count() {
         .0,
         "Backing up · 42% · 3 errors"
     );
+}
+
+/// #708: disconnected removable destination shows calm «Drive not plugged in» with
+/// `drive-removable-media` + `text` color, and backup status shows calm unplugged status
+/// below threshold and gentle N-day reminder only when the configured N-day threshold is exceeded.
+#[test]
+fn issue_708_calm_unplugged_status_and_n_day_reminder() {
+    let mut dest = Destination::new(
+        "USB-Disk",
+        DestinationKind::Local {
+            path: "/run/media/user/USB-Disk/kestic".into(),
+        },
+    )
+    .expect("destination");
+    dest.is_removable = true;
+    let mut dest_summary = DestinationSummaryDto {
+        destination: dest.clone(),
+        revision: "1".to_string(),
+        backup_count: 1,
+        availability: DestinationAvailabilityDto {
+            destination_id: dest.id.to_string(),
+            reachable: false,
+            checked_at_unix: NOW.unix_timestamp(),
+            detail: Some("removable drive not connected".to_string()),
+        },
+        password_rejected: false,
+        has_stale_lock: false,
+        has_problem: false,
+        pending_forget_count: 0,
+        stale_lock_count: 0,
+        busy: false,
+        next_prune_at_unix: None,
+        next_check_at_unix: None,
+        last_prune_at_unix: None,
+        last_check_at_unix: None,
+        last_maintenance_run: None,
+        maintenance_running: false,
+        maintenance_pending_reason: None,
+        maintenance_retry_at_unix: None,
+        repository_id: None,
+        repository_format_version: None,
+        last_connected_at_unix: Some((NOW - time::Duration::days(5)).unix_timestamp()),
+    };
+
+    let (dest_text, dest_icon, dest_color) = format_destination_status(&dest_summary, NOW);
+    assert_eq!(dest_text, "Drive not plugged in");
+    assert_eq!(dest_icon, "drive-removable-media");
+    assert_eq!(dest_color, "text");
+
+    let mut backup = sample_backup();
+    backup.destination_id = dest.id.clone();
+    backup.schedule = Schedule::OnConnect {
+        min_interval_hours: 24,
+    };
+    backup.unplugged_reminder_days = Some(10);
+
+    let mut summary = overdue_summary(&backup, None, None);
+    summary.is_overdue = false;
+    summary.availability.destination_available = false;
+    summary.availability.available = false;
+    summary.availability.blocked_reason =
+        Some(kestic_i18n::codes::BlockedReason::DestinationUnreachable);
+
+    // 5 days unplugged (< 10 day threshold): calm unplugged status without N-day reminder.
+    let (below_text, below_icon, below_color) =
+        format_backup_status_with_destination(&summary, None, Some(&dest_summary), NOW, 7);
+    assert_eq!(below_text, "Drive not plugged in");
+    assert_eq!(below_icon, "drive-removable-media");
+    assert_eq!(below_color, "text");
+
+    // 10 days unplugged (>= 10 day threshold): gentle reminder, still calm (not red/overdue).
+    dest_summary.last_connected_at_unix = Some((NOW - time::Duration::days(10)).unix_timestamp());
+    let (due_text, due_icon, due_color) =
+        format_backup_status_with_destination(&summary, None, Some(&dest_summary), NOW, 7);
+    assert_eq!(due_text, "Drive not plugged in for 10 days");
+    assert_eq!(due_icon, "drive-removable-media");
+    assert_eq!(due_color, "text");
 }

@@ -157,6 +157,15 @@ ActionScrollablePage {
             onTriggered: appBackend.startBackup(backupId)
         },
         Kirigami.Action {
+            objectName: "backupDetailSafelyRemoveAction"
+            icon.name: "media-eject-symbolic"
+            text: Texts.label("safely_remove")
+            visible: currentData !== null && currentData.destinationIsRemovable && currentData.destinationAvailable && !currentData.isRunning
+            enabled: currentData !== null && !currentData.destinationBusy && appBackend.daemon_usable
+            tooltip: currentData ? Texts.labelArgs("safely_remove_target", [currentData.destinationName]) : ""
+            onTriggered: if (currentData) appBackend.ejectDestination(currentData.destinationId)
+        },
+        Kirigami.Action {
             objectName: "backupDetailPreviewAction"
             icon.name: "document-preview-symbolic"
             text: Texts.label("preview_what_would_be_backed_up")

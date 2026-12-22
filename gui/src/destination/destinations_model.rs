@@ -53,6 +53,8 @@ model_row!(DestinationRow {
     pending_old_daily_key_id: String => "pendingOldDailyKeyId",
     pending_old_daily_key_short_id: String => "pendingOldDailyKeyShortId",
     busy: bool => "busy",
+    is_removable: bool => "isRemovable",
+    reachable: bool => "reachable",
 });
 
 #[derive(Default)]
@@ -176,6 +178,8 @@ fn build_destination_row(
             .as_ref()
             .map_or_default(|p| kestic_core::snapshot::short_id(p.key_id.as_str()).to_owned()),
         busy: daemon_reachable && d.busy,
+        is_removable: d.destination.is_removable,
+        reachable: d.availability.reachable,
         repository_id: d.repository_id.clone().unwrap_or_default(),
         repository_format_version: d.repository_format_version.map_or(0, i32::from),
     }
