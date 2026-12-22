@@ -315,99 +315,33 @@ export const DE_SHOWCASE: ShowcaseTexts = {
     title: "Release {tag}",
     releaseHighlights: "Highlights von {tag} (Englisch)",
     onlineHandbook: "Online-Handbuch",
-    plannedAfter: "Geplant nach {tag} (Englisch)",
-    milestoneHistorySummary: "Meilenstein-Verlauf ({ids})",
+    openMilestones: "Offene Meilensteine (Englisch)",
+    releaseHistorySummary: "Release-Verlauf",
     fallback: {
       title: "Releases",
       summary: "Alle veröffentlichten Kestic-Releases auf GitHub.",
       releaseHighlights: "Alle Releases auf GitHub",
-      plannedAfter: "Geplante Funktionen (Englisch)",
     },
     releases: {
       "v0.9.0": {
         summary:
-          "Acht Meilensteine (M0–M7), v0.7.1, v0.8.0 und v0.9.0 (Sprachen & deutsches Handbuch) sind abgeschlossen – mit vollständiger deutscher Desktop-Übersetzung samt automatischen Varianten für die Schweiz und Liechtenstein, deutschem Online-/Offline-Handbuch und deutscher Manpage, mehrsprachiger Website, lokalisierten Zahlenformaten und Feinschliff für schmale Fenster.",
+          "Sprachen & deutsches Handbuch: vollständige deutsche Desktop-Übersetzung samt automatischen Varianten für die Schweiz und Liechtenstein, deutsches Online-/Offline-Handbuch und deutsche Manpage, mehrsprachige Website, lokalisierte Zahlenformate sowie Feinschliff für schmale Fenster.",
       },
       "v0.9.1": {
         summary:
-          "Acht Meilensteine (M0–M7), v0.7.1, v0.8.0, v0.9.0 und v0.9.1 (UI-Feinschliff & kleine Korrekturen) sind abgeschlossen – mit flackerfreien Seitenübergängen, sofortiger Lauf-Kopfzeile und Ladezuständen, passender Darstellung der Befehls-Karten bei schmalen Fenstern sowie aufgeräumter Website-Übersetzungsstruktur und pfadbezogenen CI-Prüfungen.",
+          "UI-Feinschliff & kleine Korrekturen: flackerfreie Seitenübergänge, sofortige Lauf-Kopfzeile und Ladezustände, passendere Darstellung der Befehls-Karten bei schmalen Fenstern sowie aufgeräumte Website-Übersetzungsstruktur.",
       },
       "v0.9.2": {
         summary:
-          "Acht Meilensteine (M0–M7), v0.7.1, v0.8.0, v0.9.0, v0.9.1 und v0.9.2 (UI-Feinschliff, Barrierefreiheit & Systemabschnitt) sind abgeschlossen – mit Wartungsfilter im Verlauf und automatischem Mitlaufen aktiver Protokolle, klarerer Anzeige bei getrennten Laufwerken und nicht erreichbarem Hintergrunddienst, Ein-/Ausblenden per Linksklick im Systemabschnitt, Aktualisieren mit Ctrl+R / F5 sowie verbesserten Fortschritts-Ansagen für Screenreader.",
+          "UI-Feinschliff, Barrierefreiheit & Systemabschnitt: Wartungsfilter im Verlauf und automatisches Mitlaufen aktiver Protokolle, klarere Anzeige bei getrennten Laufwerken und nicht erreichbarem Hintergrunddienst, Ein-/Ausblenden per Linksklick im Systemabschnitt, Aktualisieren mit Ctrl+R / F5 sowie verbesserte Fortschritts-Ansagen für Screenreader.",
       },
     },
     milestones: [
       {
-        id: "M0",
-        name: "Spike",
-        scope: "CXX-Qt, Paketierung, Secret Service, Übersetzungen, Systemabschnitt.",
-        state: "erledigt",
-      },
-      {
-        id: "M1",
-        name: "Walking Skeleton",
-        scope: "Erstes Backup Ende-zu-Ende als installierbares .deb-Paket.",
-        state: "erledigt",
-      },
-      {
-        id: "M2",
-        name: "Backup-Konfiguration",
-        scope: "Ausschluss-Regeln, Aufbewahrung mit Vorschau, Trockenlauf, Quellenprüfungen.",
-        state: "erledigt",
-      },
-      {
-        id: "M3",
-        name: "Automatisierung",
+        id: "v0.9.2",
+        name: "UI-Feinschliff, Barrierefreiheit & Systemabschnitt",
         scope:
-          "Zeitpläne, Laufbedingungen, Wiederholungen, Überfälligkeits-Prüfungen, Wartung, Ruhezustand.",
-        state: "erledigt",
-      },
-      {
-        id: "M4",
-        name: "Wiederherstellen",
-        scope: "Snapshots durchsuchen, nach Dateien suchen und vergleichen; sichere Überschreibungs-Vorschau.",
-        state: "erledigt",
-      },
-      {
-        id: "M5",
-        name: "Ziele und restic",
-        scope: "SFTP, S3, REST, rclone und geprüftes, von Kestic verwaltetes restic.",
-        state: "erledigt",
-      },
-      {
-        id: "M6",
-        name: "Einstieg und Sicherheit",
-        scope:
-          "Einstieg in fünf Schritten, Wiederherstellungs-Kit, Umzug auf neuen Rechner, Aufbewahrungs-Zeitleiste, Barrierefreiheit.",
-        state: "erledigt",
-      },
-      {
-        id: "M7",
-        name: "Updates, Hilfe und Pflege",
-        scope:
-          "Signiertes APT-Repository und KDE-Discover-Updates, eingebautes Offline-/Online-Handbuch (F1), stündliche Zeitpläne, Snapshot-Löschung, Passwortwechsel, Wiederherstellungs-Kit auf Wechseldatenträgern, bereinigter Diagnose-Export.",
-        state: "erledigt",
-      },
-      {
-        id: "v0.7.1",
-        name: "Snapshots & Feinschliff",
-        scope:
-          "Tab „Snapshots“, Vorschau letzter Snapshots und direkter Link zum letzten Lauf in den Backup-Details, Mehrfachauswahl für Ausschlussordner, zeitplanbewusste Aufbewahrungs-Zeitleiste, ordnererhaltendes Wiederherstellen und dreispaltiges Handbuch-Layout.",
-        state: "erledigt",
-      },
-      {
-        id: "v0.8.0",
-        name: "Einhängen, Ausschlüsse & NAS",
-        scope:
-          "Schreibgeschütztes FUSE-Einhängen und Dolphin-Integration, optionale Aufbewahrung nicht zugeordneter Snapshots und geführte Bereinigung fremder Snapshots, standardmäßige Beschränkung auf dasselbe Dateisystem mit Einhängepunkt-Vorschau sowie erneute SFTP-/Netzwerkprüfung.",
-        state: "erledigt",
-      },
-      {
-        id: "v0.9.0",
-        name: "Sprachen & deutsches Handbuch",
-        scope:
-          "Vollständige deutsche Oberfläche mit automatischen Varianten für die Schweiz und Liechtenstein, Ein-Datei-Übersetzungsablauf, deutsches Online-/Offline-Handbuch und deutsche Manpage, mehrsprachige Website, lokalisierte Zahlenformate sowie Feinschliff für schmale Fenster.",
+          "Filter „Wartung“ im Verlauf und automatisches Mitlaufen aktiver Laufprotokolle, Beibehalten des letzten Stands mit Zeitstempel bei nicht erreichbarem Hintergrunddienst, Hinweis auf nicht eingesteckte Wechseldatenträger unter Snapshots, Ein-/Ausblenden per Linksklick im Systemabschnitt, Aktualisieren mit Ctrl+R / F5 sowie Screenreader-Ansagen für Fortschrittsbalken.",
         state: "erledigt",
       },
       {
@@ -418,10 +352,75 @@ export const DE_SHOWCASE: ShowcaseTexts = {
         state: "erledigt",
       },
       {
-        id: "v0.9.2",
-        name: "UI-Feinschliff, Barrierefreiheit & Systemabschnitt",
+        id: "v0.9.0",
+        name: "Sprachen & deutsches Handbuch",
         scope:
-          "Filter „Wartung“ im Verlauf und automatisches Mitlaufen aktiver Laufprotokolle, Beibehalten des letzten Stands mit Zeitstempel bei nicht erreichbarem Hintergrunddienst, Hinweis auf nicht eingesteckte Wechseldatenträger unter Snapshots, Ein-/Ausblenden per Linksklick im Systemabschnitt, Aktualisieren mit Ctrl+R / F5 sowie Screenreader-Ansagen für Fortschrittsbalken.",
+          "Vollständige deutsche Oberfläche mit automatischen Varianten für die Schweiz und Liechtenstein, Ein-Datei-Übersetzungsablauf, deutsches Online-/Offline-Handbuch und deutsche Manpage, mehrsprachige Website, lokalisierte Zahlenformate sowie Feinschliff für schmale Fenster.",
+        state: "erledigt",
+      },
+      {
+        id: "v0.8.0",
+        name: "Einhängen, Ausschlüsse & NAS",
+        scope:
+          "Schreibgeschütztes FUSE-Einhängen und Dolphin-Integration, optionale Aufbewahrung nicht zugeordneter Snapshots und geführte Bereinigung fremder Snapshots, standardmäßige Beschränkung auf dasselbe Dateisystem mit Einhängepunkt-Vorschau sowie erneute SFTP-/Netzwerkprüfung.",
+        state: "erledigt",
+      },
+      {
+        id: "v0.7.1",
+        name: "Snapshots & Feinschliff",
+        scope:
+          "Tab „Snapshots“, Vorschau letzter Snapshots und direkter Link zum letzten Lauf in den Backup-Details, Mehrfachauswahl für Ausschlussordner, zeitplanbewusste Aufbewahrungs-Zeitleiste, ordnererhaltendes Wiederherstellen und dreispaltiges Handbuch-Layout.",
+        state: "erledigt",
+      },
+      {
+        id: "M7",
+        name: "Updates, Hilfe und Pflege",
+        scope:
+          "Signiertes APT-Repository und KDE-Discover-Updates, eingebautes Offline-/Online-Handbuch (F1), stündliche Zeitpläne, Snapshot-Löschung, Passwortwechsel, Wiederherstellungs-Kit auf Wechseldatenträgern, bereinigter Diagnose-Export.",
+        state: "erledigt",
+      },
+      {
+        id: "M6",
+        name: "Einstieg und Sicherheit",
+        scope:
+          "Einstieg in fünf Schritten, Wiederherstellungs-Kit, Umzug auf neuen Rechner, Aufbewahrungs-Zeitleiste, Barrierefreiheit.",
+        state: "erledigt",
+      },
+      {
+        id: "M5",
+        name: "Ziele und restic",
+        scope: "SFTP, S3, REST, rclone und geprüftes, von Kestic verwaltetes restic.",
+        state: "erledigt",
+      },
+      {
+        id: "M4",
+        name: "Wiederherstellen",
+        scope: "Snapshots durchsuchen, nach Dateien suchen und vergleichen; sichere Überschreibungs-Vorschau.",
+        state: "erledigt",
+      },
+      {
+        id: "M3",
+        name: "Automatisierung",
+        scope:
+          "Zeitpläne, Laufbedingungen, Wiederholungen, Überfälligkeits-Prüfungen, Wartung, Ruhezustand.",
+        state: "erledigt",
+      },
+      {
+        id: "M2",
+        name: "Backup-Konfiguration",
+        scope: "Ausschluss-Regeln, Aufbewahrung mit Vorschau, Trockenlauf, Quellenprüfungen.",
+        state: "erledigt",
+      },
+      {
+        id: "M1",
+        name: "Walking Skeleton",
+        scope: "Erstes Backup Ende-zu-Ende als installierbares .deb-Paket.",
+        state: "erledigt",
+      },
+      {
+        id: "M0",
+        name: "Spike",
+        scope: "CXX-Qt, Paketierung, Secret Service, Übersetzungen, Systemabschnitt.",
         state: "erledigt",
       },
     ],

@@ -30,7 +30,7 @@ const homeHref = localeHomeHref(base, locale);
 const handbookUrl = localeDocsHref(base, locale);
 const releasesUrl = `${repoUrl}/releases`;
 const buildFromSource = `${repoUrl}#building--testing`;
-const afterMvpUrl = `${repoUrl}/blob/main/docs/spec/milestones/nach-mvp.md`;
+const milestonesUrl = `${repoUrl}/milestones`;
 const resticUrl = "https://restic.net";
 
 const heroShot = getScreenshot("hero", locale, t.screenshots);
@@ -133,7 +133,7 @@ const langSwitcherScript = compileLangSwitcherScript();
           release={release}
           releasesUrl={releasesUrl}
           handbookUrl={handbookUrl}
-          afterMvpUrl={afterMvpUrl}
+          milestonesUrl={milestonesUrl}
         />
       </main>
     </Lightbox>
