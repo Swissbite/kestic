@@ -46,6 +46,26 @@ msgstr "Ziel nicht erreichbar · wartet auf nächsten geplanten Lauf"
 msgid "Kestic keeps backing up in the background."
 msgstr "Kestic sichert weiter im Hintergrund."
 
+#: daemon/src/service/destination/availability.rs
+msgid "%1: Different drive connected"
+msgstr "%1: Anderes Laufwerk angeschlossen"
+
+#: daemon/src/service/destination/availability.rs
+msgid ""
+"Drive ‘%1’ does not match the saved destination. Backups are paused until "
+"the original drive is plugged in."
+msgstr ""
+"Das Laufwerk „%1“ passt nicht zum gespeicherten Ziel. Backups sind pausiert, "
+"bis das ursprüngliche Laufwerk angeschlossen wird."
+
+#: daemon/src/service/destination/availability.rs
+msgid ""
+"The connected drive does not match the saved destination. Backups are paused "
+"until the original drive is plugged in."
+msgstr ""
+"Das angeschlossene Laufwerk passt nicht zum gespeicherten Ziel. Backups sind "
+"pausiert, bis das ursprüngliche Laufwerk angeschlossen wird."
+
 #: daemon/src/service/maintenance.rs
 msgid "%1: %2"
 msgstr "%1: %2"
@@ -89,6 +109,20 @@ msgstr[1] "%1 geplante Backups verpasst"
 #: daemon/src/service/schedule.rs
 msgid "%1: Backup overdue"
 msgstr "%1: Backup überfällig"
+
+#: daemon/src/service/schedule.rs
+msgid "%1: Drive not connected"
+msgstr "%1: Laufwerk nicht angeschlossen"
+
+#: daemon/src/service/schedule.rs
+msgid "Connect this drive to back up. Last connected %1 day ago."
+msgid_plural "Connect this drive to back up. Last connected %1 days ago."
+msgstr[0] ""
+"Schließen Sie dieses Laufwerk an, um zu sichern. Zuletzt verbunden vor %1 "
+"Tag."
+msgstr[1] ""
+"Schließen Sie dieses Laufwerk an, um zu sichern. Zuletzt verbunden vor %1 "
+"Tagen."
 
 #: daemon/src/service/state/summary.rs
 msgid "Restore running"
@@ -776,14 +810,6 @@ msgid "Retention policy"
 msgstr "Aufbewahrungsrichtlinie"
 
 #: gui/src/backup/BackupFullConfigPage.qml
-msgid "Run Destination Maintenance Now"
-msgstr "Ziel-Wartung jetzt ausführen"
-
-#: gui/src/backup/BackupFullConfigPage.qml
-msgid "Run destination maintenance now"
-msgstr "Ziel-Wartung jetzt ausführen"
-
-#: gui/src/backup/BackupFullConfigPage.qml
 msgid "Schedule & Run Conditions"
 msgstr "Zeitplan & Laufbedingungen"
 
@@ -1404,8 +1430,7 @@ msgstr "Nicht auf dem Datenträger gefunden"
 
 #: gui/src/backup/ImportExcludeFoldersDialog.qml
 msgid "Not found on disk · Already in Excluded Folders"
-msgstr ""
-"Nicht auf dem Datenträger gefunden · Bereits in „Ausgeschlossene Ordner“"
+msgstr "Nicht auf dem Datenträger gefunden · Bereits in „Ausgeschlossene Ordner“"
 
 #: gui/src/backup/ImportExcludeFoldersDialog.qml
 msgid "Regular file"
@@ -1814,10 +1839,6 @@ msgid "AC power only"
 msgstr "Nur am Netzstrom"
 
 #: gui/src/backup/summary_texts.rs
-msgid "Clean up: %1 · Verify: %2"
-msgstr "Aufräumen: %1 · Prüfen: %2"
-
-#: gui/src/backup/summary_texts.rs
 msgid "Custom (%1)"
 msgstr "Benutzerdefiniert (%1)"
 
@@ -1908,6 +1929,16 @@ msgstr "mittwochs"
 #: gui/src/backup/summary_texts.rs
 msgid "Weekly on %1 at %2"
 msgstr "Wöchentlich am %1 um %2"
+
+#: gui/src/backup/summary_texts.rs
+msgid "When drive is connected (at most every %1 hour)"
+msgid_plural "When drive is connected (at most every %1 hours)"
+msgstr[0] "Beim Anschließen des Laufwerks (höchstens einmal in %1 Stunde)"
+msgstr[1] "Beim Anschließen des Laufwerks (höchstens einmal in %1 Stunden)"
+
+#: gui/src/backup/summary_texts.rs
+msgid "When drive is connected (at most once a day)"
+msgstr "Beim Anschließen des Laufwerks (höchstens einmal täglich)"
 
 #: gui/src/backup/summary_texts.rs
 msgid "all %1"
@@ -2195,6 +2226,10 @@ msgstr ""
 "hinterlassen."
 
 #: gui/src/destination/DestinationDetailPage.qml
+msgid "Apply Retention Now…"
+msgstr "Aufbewahrung jetzt anwenden…"
+
+#: gui/src/destination/DestinationDetailPage.qml
 msgid "Backups:"
 msgstr "Backups:"
 
@@ -2301,10 +2336,6 @@ msgstr "Repository %1"
 #: gui/src/destination/DestinationDetailPage.qml
 msgid "Repository %1 · Format version %2"
 msgstr "Repository %1 · Format-Version %2"
-
-#: gui/src/destination/DestinationDetailPage.qml
-msgid "Run Maintenance Now"
-msgstr "Wartung jetzt ausführen"
 
 #: gui/src/destination/DestinationDetailPage.qml
 msgid "Security"
@@ -3465,6 +3496,41 @@ msgstr "Ziel entfernen"
 #: gui/src/destination/RemoveDestinationDialog.qml
 msgid "Snapshots on this destination stay as they are."
 msgstr "Snapshots auf diesem Ziel bleiben unverändert."
+
+#: gui/src/destination/RunMaintenanceDialog.qml
+msgid "%1 backup has pending retention cleanup."
+msgid_plural "%1 backups have pending retention cleanup."
+msgstr[0] "Für %1 Backup steht noch eine Aufbewahrungs-Bereinigung aus."
+msgstr[1] "Für %1 Backups steht noch eine Aufbewahrungs-Bereinigung aus."
+
+#: gui/src/destination/RunMaintenanceDialog.qml
+msgid "Clean up: %1"
+msgstr "Aufräumen: %1"
+
+#: gui/src/destination/RunMaintenanceDialog.qml
+msgid ""
+"Maintenance applies pending retention rules and removes unused data on the "
+"destination. Removing snapshots and data cannot be undone."
+msgstr ""
+"Die Wartung wendet ausstehende Aufbewahrungsregeln an und entfernt nicht "
+"mehr benötigte Daten am Ziel. Das Entfernen von Snapshots und Daten lässt "
+"sich nicht rückgängig machen."
+
+#: gui/src/destination/RunMaintenanceDialog.qml
+msgid "Run Maintenance"
+msgstr "Wartung ausführen"
+
+#: gui/src/destination/RunMaintenanceDialog.qml
+msgid "Run Maintenance on ‘%1’?"
+msgstr "Wartung für „%1“ ausführen?"
+
+#: gui/src/destination/RunMaintenanceDialog.qml
+msgid "Run Maintenance?"
+msgstr "Wartung ausführen?"
+
+#: gui/src/destination/RunMaintenanceDialog.qml
+msgid "Verify: %1"
+msgstr "Prüfen: %1"
 
 #: gui/src/destination/UpdatePasswordDialog.qml
 msgid ""
@@ -5265,6 +5331,10 @@ msgid "Clean Up (prune)"
 msgstr "Aufräumen (prune)"
 
 #: gui/src/ui_texts.rs
+msgid "Clean up: %1 · Verify: %2"
+msgstr "Aufräumen: %1 · Prüfen: %2"
+
+#: gui/src/ui_texts.rs
 msgid "Clear Selection"
 msgstr "Auswahl aufheben"
 
@@ -5643,6 +5713,10 @@ msgid "Retention"
 msgstr "Aufbewahrung"
 
 #: gui/src/ui_texts.rs
+msgid "Run Maintenance Now…"
+msgstr "Wartung jetzt ausführen…"
+
+#: gui/src/ui_texts.rs
 msgid "Run conditions"
 msgstr "Laufbedingungen"
 
@@ -5838,6 +5912,10 @@ msgstr "Mittwoch"
 #: gui/src/ui_texts.rs
 msgid "What you need:"
 msgstr "Was Sie brauchen:"
+
+#: gui/src/ui_texts.rs
+msgid "When drive is connected"
+msgstr "Beim Anschließen des Laufwerks"
 
 #: gui/src/ui_texts.rs
 msgid "needs attention"

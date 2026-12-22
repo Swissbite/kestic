@@ -403,6 +403,9 @@ pub struct DestinationSummaryDto {
     /// Whether any backup, maintenance, metadata, key-flow, or restore claim is active on this destination.
     #[serde(default)]
     pub busy: bool,
+    /// Last Unix timestamp when this removable destination was observed connected/mounted.
+    #[serde(default)]
+    pub last_connected_at_unix: Option<i64>,
 }
 
 impl DestinationSummaryDto {

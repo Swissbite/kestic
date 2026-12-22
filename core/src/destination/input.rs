@@ -73,6 +73,10 @@ impl DestinationInput {
             password_via_env: false,
             maintenance: MaintenanceSchedule::default(),
             untagged_retention: UntaggedRetentionConfig::default(),
+            is_removable: false,
+            fs_uuid: None,
+            drive_label: None,
+            mount_relative_path: None,
         };
         dest.validate_input()?;
         Ok(dest)
@@ -98,6 +102,10 @@ impl DestinationInput {
             password_via_env: false,
             maintenance: MaintenanceSchedule::default(),
             untagged_retention: UntaggedRetentionConfig::default(),
+            is_removable: false,
+            fs_uuid: None,
+            drive_label: None,
+            mount_relative_path: None,
         };
         apply_destination_edit(current, &mut updated, new_repository);
         updated.validate_input()?;

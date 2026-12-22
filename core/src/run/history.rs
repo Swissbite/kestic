@@ -518,7 +518,8 @@ impl RunHistory {
                 "SELECT baseline_at_unix, last_prune_at_unix, last_check_at_unix,
                         maintenance_backoff_attempt, maintenance_backoff_until_unix,
                         last_maintenance_failure_at_unix, prune_schedule_set_at_unix,
-                        check_schedule_set_at_unix
+                        check_schedule_set_at_unix, last_connected_at_unix,
+                        last_unplugged_reminded_at_unix
                  FROM destination_state WHERE destination_id = ?1",
                 params![destination_id.as_str()],
                 |r| {
@@ -530,6 +531,8 @@ impl RunHistory {
                     let maint_failed: Option<i64> = r.get(5)?;
                     let prune_set: Option<i64> = r.get(6)?;
                     let check_set: Option<i64> = r.get(7)?;
+                    let last_connected: Option<i64> = r.get(8)?;
+                    let last_reminded: Option<i64> = r.get(9)?;
                     Ok(DestinationMaintenanceState {
                         baseline_at: baseline.and_then(unix_to_utc),
                         last_prune_at: prune.and_then(unix_to_utc),
@@ -539,6 +542,8 @@ impl RunHistory {
                         maintenance_backoff_attempt: from_sql_int(3, maint_attempt)?,
                         maintenance_backoff_until: maint_until.and_then(unix_to_utc),
                         last_maintenance_failure_at: maint_failed.and_then(unix_to_utc),
+                        last_connected_at: last_connected.and_then(unix_to_utc),
+                        last_unplugged_reminded_at: last_reminded.and_then(unix_to_utc),
                     })
                 },
             )
@@ -557,8 +562,9 @@ impl RunHistory {
                 destination_id, baseline_at_unix, last_prune_at_unix, last_check_at_unix,
                 maintenance_backoff_attempt, maintenance_backoff_until_unix,
                 last_maintenance_failure_at_unix, prune_schedule_set_at_unix,
-                check_schedule_set_at_unix
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+                check_schedule_set_at_unix, last_connected_at_unix,
+                last_unplugged_reminded_at_unix
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
              ON CONFLICT(destination_id) DO UPDATE SET
                 baseline_at_unix = excluded.baseline_at_unix,
                 last_prune_at_unix = excluded.last_prune_at_unix,
@@ -567,7 +573,9 @@ impl RunHistory {
                 maintenance_backoff_until_unix = excluded.maintenance_backoff_until_unix,
                 last_maintenance_failure_at_unix = excluded.last_maintenance_failure_at_unix,
                 prune_schedule_set_at_unix = excluded.prune_schedule_set_at_unix,
-                check_schedule_set_at_unix = excluded.check_schedule_set_at_unix",
+                check_schedule_set_at_unix = excluded.check_schedule_set_at_unix,
+                last_connected_at_unix = excluded.last_connected_at_unix,
+                last_unplugged_reminded_at_unix = excluded.last_unplugged_reminded_at_unix",
             params![
                 destination_id.as_str(),
                 state.baseline_at.map(OffsetDateTime::unix_timestamp),
@@ -585,6 +593,10 @@ impl RunHistory {
                     .map(OffsetDateTime::unix_timestamp),
                 state
                     .check_schedule_set_at
+                    .map(OffsetDateTime::unix_timestamp),
+                state.last_connected_at.map(OffsetDateTime::unix_timestamp),
+                state
+                    .last_unplugged_reminded_at
                     .map(OffsetDateTime::unix_timestamp),
             ],
         )?;
@@ -865,6 +877,10 @@ pub struct DestinationMaintenanceState {
     pub maintenance_backoff_attempt: u32,
     pub maintenance_backoff_until: Option<OffsetDateTime>,
     pub last_maintenance_failure_at: Option<OffsetDateTime>,
+    /// Last time this removable destination was observed connected/mounted.
+    pub last_connected_at: Option<OffsetDateTime>,
+    /// Last time an unplugged reminder notification was sent for this destination.
+    pub last_unplugged_reminded_at: Option<OffsetDateTime>,
 }
 
 fn unix_to_utc(ts: i64) -> Option<OffsetDateTime> {

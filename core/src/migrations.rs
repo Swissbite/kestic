@@ -155,6 +155,11 @@ const HISTORY_MIGRATIONS: &[Migration] = &[
         name: "run_interruption_reason",
         apply: apply_v10_run_interruption_reason,
     },
+    Migration {
+        version: 11,
+        name: "destination_removable_tracking",
+        apply: apply_v11_destination_removable_tracking,
+    },
 ];
 
 fn apply_v1_base_schema(tx: &Transaction<'_>) -> Result<(), rusqlite::Error> {
@@ -310,6 +315,17 @@ fn apply_v10_run_interruption_reason(tx: &Transaction<'_>) -> Result<(), rusqlit
     add_column_if_missing(tx, "runs", "interruption_reason", "TEXT")
 }
 
+fn apply_v11_destination_removable_tracking(tx: &Transaction<'_>) -> Result<(), rusqlite::Error> {
+    add_column_if_missing(tx, "destination_state", "last_connected_at_unix", "INTEGER")?;
+    add_column_if_missing(
+        tx,
+        "destination_state",
+        "last_unplugged_reminded_at_unix",
+        "INTEGER",
+    )?;
+    Ok(())
+}
+
 /// Guard for upgrading pre-versioned databases that still had `user_version = 0`.
 /// Future migrations (`v3+`) can execute `ALTER TABLE` directly inside the transaction.
 fn add_column_if_missing(
@@ -440,5 +456,31 @@ mod tests {
                 max_supported
             } if max_supported == latest
         ));
+    }
+
+    /// AC-M9-706-3 (b): migration v11 adds `last_connected_at_unix` and
+    /// `last_unplugged_reminded_at_unix` to `destination_state`.
+    #[test]
+    fn ac_m9_706_3_migration_v11_adds_removable_tracking_columns() {
+        let mut conn = Connection::open_in_memory().expect("open memory db");
+        run_migrations(&mut conn, history_migrations()).expect("migrate");
+        assert_eq!(current_schema_version(&conn).unwrap(), 11);
+
+        conn.execute(
+            "INSERT INTO destination_state (destination_id, last_connected_at_unix, last_unplugged_reminded_at_unix)
+             VALUES ('destaaaa', 1700000100, 1700000200)",
+            [],
+        )
+        .expect("insert v11 columns");
+        let (conn_at, rem_at): (Option<i64>, Option<i64>) = conn
+            .query_row(
+                "SELECT last_connected_at_unix, last_unplugged_reminded_at_unix
+                 FROM destination_state WHERE destination_id = 'destaaaa'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .expect("query v11 columns");
+        assert_eq!(conn_at, Some(1_700_000_100));
+        assert_eq!(rem_at, Some(1_700_000_200));
     }
 }

@@ -559,6 +559,13 @@ impl FakeUDisks2Manager {
         object_path: OwnedObjectPath,
         interfaces_and_properties: HashMap<String, HashMap<String, OwnedVariant>>,
     ) -> zbus::Result<()>;
+
+    #[zbus(signal, name = "InterfacesRemoved")]
+    async fn interfaces_removed(
+        emitter: &SignalEmitter<'_>,
+        object_path: OwnedObjectPath,
+        interfaces: Vec<String>,
+    ) -> zbus::Result<()>;
 }
 
 pub struct FakeUDisks2Handle {
@@ -589,6 +596,59 @@ impl FakeUDisks2Handle {
             .lock()
             .expect("udisks2 state")
             .push(filesystem);
+    }
+
+    /// Removes the block device named `device_name` from `GetManagedObjects` (no signal).
+    pub fn remove_filesystem(&self, device_name: &str) {
+        self.filesystems
+            .lock()
+            .expect("udisks2 state")
+            .retain(|fs| fs.device_name != device_name);
+    }
+
+    /// Adds/replaces `filesystem` in `GetManagedObjects` and emits `InterfacesAdded`.
+    pub fn mount_filesystem(&self, filesystem: FakeUDisks2Filesystem) {
+        let device_name = filesystem.device_name.clone();
+        let uuid = filesystem.uuid.clone();
+        let mount_point = filesystem.mount_points.first().cloned().unwrap_or_default();
+        self.remove_filesystem(&device_name);
+        self.add_filesystem(filesystem);
+        self.emit_mount_added(&device_name, &uuid, &mount_point);
+    }
+
+    /// Removes `device_name` from `GetManagedObjects` and emits `InterfacesRemoved`.
+    pub fn unmount_filesystem(&self, device_name: &str) {
+        self.remove_filesystem(device_name);
+        self.emit_mount_removed(device_name);
+    }
+
+    /// Emits `count` back-to-back `InterfacesAdded` signals for the same mount event.
+    pub fn emit_mount_burst(&self, device_name: &str, uuid: &str, mount_point: &str, count: usize) {
+        for _ in 0..count {
+            self.emit_mount_added(device_name, uuid, mount_point);
+        }
+    }
+
+    pub fn emit_mount_removed(&self, device_name: &str) {
+        let conn = self.conn.clone();
+        let path = OwnedObjectPath::try_from(format!(
+            "/org/freedesktop/UDisks2/block_devices/{device_name}"
+        ))
+        .expect("block device path");
+        block_on(async move {
+            let iface_ref = conn
+                .object_server()
+                .interface::<_, FakeUDisks2Manager>("/org/freedesktop/UDisks2")
+                .await
+                .expect("udisks2 iface");
+            let ifaces = vec![
+                "org.freedesktop.UDisks2.Block".to_string(),
+                "org.freedesktop.UDisks2.Filesystem".to_string(),
+            ];
+            let _ =
+                FakeUDisks2Manager::interfaces_removed(iface_ref.signal_emitter(), path, ifaces)
+                    .await;
+        });
     }
 
     pub fn emit_mount_added(&self, device_name: &str, uuid: &str, mount_point: &str) {

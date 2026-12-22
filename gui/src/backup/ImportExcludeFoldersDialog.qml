@@ -247,6 +247,7 @@ Kirigami.Dialog {
                 width: ListView.view.width
                 focusPolicy: Qt.ClickFocus
                 highlighted: ListView.isCurrentItem
+                readonly property bool shownSelected: highlighted || down
                 Accessible.name: i18n("Import %1", modelData.normalized_path)
                 onClicked: {
                     ListView.view.currentIndex = index;
@@ -279,6 +280,7 @@ Kirigami.Dialog {
                             text: modelData.normalized_path
                             textFormat: Text.PlainText
                             font: Kirigami.Theme.fixedWidthFont
+                            color: folderRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                             elide: Text.ElideMiddle
                             property bool smokeAllowElide: true
                             Layout.fillWidth: true
@@ -291,7 +293,8 @@ Kirigami.Dialog {
                             text: dialog.folderNoteText(modelData)
                             textFormat: Text.PlainText
                             font: Kirigami.Theme.smallFont
-                            opacity: 0.8
+                            color: folderRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                            opacity: folderRow.shownSelected ? 0.9 : 0.8
                             wrapMode: Text.WordWrap
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0

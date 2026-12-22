@@ -144,6 +144,8 @@ fn ac_m7_211_2_every_n_hours_catchup_overdue_and_anchor() {
             destination_busy: false,
             has_permanent_error: false,
             missing_last_snapshot: None,
+            destination_is_removable: false,
+            on_connect_armed: false,
         },
         &env,
         t0 + time::Duration::hours(4) + time::Duration::minutes(5),
@@ -166,6 +168,8 @@ fn ac_m7_211_2_every_n_hours_catchup_overdue_and_anchor() {
             destination_busy: false,
             has_permanent_error: false,
             missing_last_snapshot: None,
+            destination_is_removable: false,
+            on_connect_armed: false,
         },
         &env,
         t0 + time::Duration::hours(8) + time::Duration::minutes(5),
@@ -245,4 +249,156 @@ fn maintenance_with_permanent_error_is_not_due_now() {
     );
     assert!(blocked_need.prune_due);
     assert!(!blocked_need.due_now);
+}
+
+/// AC-M9-706-3 (a) & AC-M9-706-4 (a): disconnected removable destinations never become overdue,
+/// and `OnConnect` backups only become due when `on_connect_armed` is set.
+#[test]
+fn ac_m9_706_3_disconnected_removable_stays_calm_and_on_connect_arms() {
+    use crate::model::Source;
+
+    let tz = TimezoneSpec::Named("UTC".to_string());
+    let env = SystemEnvironment::desktop_connected();
+    let rs = BackupRuntimeState::default();
+    let t0 = time::macros::datetime!(2026-12-01 12:00:00 UTC);
+
+    let mut daily_usb = Backup::new(
+        "USB Daily",
+        Source::folder("/home/alice/docs"),
+        DestinationId::generate().expect("id"),
+    )
+    .expect("backup");
+    daily_usb.schedule = Schedule::Daily {
+        time: crate::model::TimeOfDay::NOON,
+    };
+
+    // 4 missed daily slots while disconnected: must stay calm (not overdue).
+    let unplugged_eval = evaluate_backup_schedule(
+        &BackupScheduleEvalInput {
+            backup: &daily_usb,
+            runtime_state: &rs,
+            last_success_at: Some(t0),
+            overdue_anchor_at: None,
+            global_pause: None,
+            global_overdue_threshold: 2,
+            source_available: true,
+            destination_reachable: false,
+            destination_busy: false,
+            has_permanent_error: false,
+            missing_last_snapshot: None,
+            destination_is_removable: true,
+            on_connect_armed: false,
+        },
+        &env,
+        t0 + time::Duration::days(4) + time::Duration::minutes(5),
+        &tz,
+    );
+    assert_eq!(unplugged_eval.missed_slots_for_overdue, 0);
+    assert!(!unplugged_eval.is_overdue);
+
+    // OnConnect only becomes due when armed.
+    let mut on_connect = daily_usb;
+    on_connect.schedule = Schedule::OnConnect {
+        min_interval_hours: 24,
+    };
+    let disarmed = evaluate_backup_schedule(
+        &BackupScheduleEvalInput {
+            backup: &on_connect,
+            runtime_state: &rs,
+            last_success_at: Some(t0),
+            overdue_anchor_at: None,
+            global_pause: None,
+            global_overdue_threshold: 2,
+            source_available: true,
+            destination_reachable: true,
+            destination_busy: false,
+            has_permanent_error: false,
+            missing_last_snapshot: None,
+            destination_is_removable: true,
+            on_connect_armed: false,
+        },
+        &env,
+        t0 + time::Duration::days(2),
+        &tz,
+    );
+    assert_eq!(disarmed.due_slot, None);
+    assert!(!disarmed.should_start_now);
+    assert!(!disarmed.is_overdue);
+
+    let armed = evaluate_backup_schedule(
+        &BackupScheduleEvalInput {
+            backup: &on_connect,
+            runtime_state: &rs,
+            last_success_at: Some(t0),
+            overdue_anchor_at: None,
+            global_pause: None,
+            global_overdue_threshold: 2,
+            source_available: true,
+            destination_reachable: true,
+            destination_busy: false,
+            has_permanent_error: false,
+            missing_last_snapshot: None,
+            destination_is_removable: true,
+            on_connect_armed: true,
+        },
+        &env,
+        t0 + time::Duration::days(2),
+        &tz,
+    );
+    assert!(armed.due_slot.is_some());
+    assert!(armed.should_start_now);
+    assert!(!armed.is_overdue);
+
+    // AC-M9-706-4 (b): paused or permanent-error OnConnect backups never start even when armed.
+    let paused_rs = BackupRuntimeState {
+        pause: Some(PauseState {
+            paused_since: t0,
+            paused_until: None,
+        }),
+        ..BackupRuntimeState::default()
+    };
+    let paused_armed = evaluate_backup_schedule(
+        &BackupScheduleEvalInput {
+            backup: &on_connect,
+            runtime_state: &paused_rs,
+            last_success_at: Some(t0),
+            overdue_anchor_at: None,
+            global_pause: None,
+            global_overdue_threshold: 2,
+            source_available: true,
+            destination_reachable: true,
+            destination_busy: false,
+            has_permanent_error: false,
+            missing_last_snapshot: None,
+            destination_is_removable: true,
+            on_connect_armed: true,
+        },
+        &env,
+        t0 + time::Duration::days(2),
+        &tz,
+    );
+    assert!(paused_armed.is_paused);
+    assert!(!paused_armed.should_start_now);
+
+    let perm_err_armed = evaluate_backup_schedule(
+        &BackupScheduleEvalInput {
+            backup: &on_connect,
+            runtime_state: &rs,
+            last_success_at: Some(t0),
+            overdue_anchor_at: None,
+            global_pause: None,
+            global_overdue_threshold: 2,
+            source_available: true,
+            destination_reachable: true,
+            destination_busy: false,
+            has_permanent_error: true,
+            missing_last_snapshot: None,
+            destination_is_removable: true,
+            on_connect_armed: true,
+        },
+        &env,
+        t0 + time::Duration::days(2),
+        &tz,
+    );
+    assert!(!perm_err_armed.should_start_now);
 }

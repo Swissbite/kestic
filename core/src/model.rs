@@ -12,12 +12,15 @@ use crate::destination::{generic, local, s3, sftp};
 pub use crate::excludes::*;
 pub use crate::keys::list::{KeyId, KeyOwner};
 use crate::mount::normalize_lexical_path;
+use crate::removable::{
+    UNPLUGGED_REMINDER_DAYS_RANGE, is_legacy_removable_mount_path, validate_removable_metadata,
+};
 pub use crate::retention::*;
 pub use crate::run::model::*;
 pub(crate) use crate::schedule::DEFAULT_OVERDUE_THRESHOLD;
 pub use crate::schedule::{
-    EVERY_N_DAYS_RANGE, EVERY_N_HOURS_RANGE, NthWeekday, RunConditions, Schedule, TimeOfDay,
-    Weekday,
+    DEFAULT_ON_CONNECT_MIN_INTERVAL_HOURS, EVERY_N_DAYS_RANGE, EVERY_N_HOURS_RANGE, NthWeekday,
+    ON_CONNECT_MIN_INTERVAL_HOURS_RANGE, RunConditions, Schedule, TimeOfDay, Weekday,
 };
 pub use crate::secrets::SecretKind;
 pub use crate::snapshot::SnapshotId;
@@ -827,6 +830,14 @@ pub struct Destination {
     pub maintenance: MaintenanceSchedule,
     /// Opt-in automatic retention for snapshots without any `kestic:` / `kestic-meta:` tag.
     pub untagged_retention: UntaggedRetentionConfig,
+    /// Daemon-managed flag set when a local destination lives on removable/USB media.
+    pub is_removable: bool,
+    /// Daemon-managed filesystem UUID for removable drive tracking and shifted mountpoints.
+    pub fs_uuid: Option<String>,
+    /// Daemon-managed drive label captured from UDisks2.
+    pub drive_label: Option<String>,
+    /// Daemon-managed subpath of `DestinationKind::Local.path` relative to the drive mountpoint.
+    pub mount_relative_path: Option<PathBuf>,
 }
 
 /// Flat TOML / D-Bus JSON representation of [`Destination`] for deserialization, preserving
@@ -855,6 +866,14 @@ struct DestinationWire {
     maintenance: MaintenanceSchedule,
     #[serde(default)]
     untagged_retention: UntaggedRetentionConfig,
+    #[serde(default)]
+    is_removable: bool,
+    #[serde(default)]
+    fs_uuid: Option<String>,
+    #[serde(default)]
+    drive_label: Option<String>,
+    #[serde(default)]
+    mount_relative_path: Option<PathBuf>,
 }
 
 /// Borrowed flat TOML / D-Bus JSON view of [`Destination`] for zero-allocation serialization.
@@ -881,6 +900,14 @@ struct DestinationWireRef<'a> {
     maintenance: &'a MaintenanceSchedule,
     #[serde(skip_serializing_if = "UntaggedRetentionConfig::is_default")]
     untagged_retention: &'a UntaggedRetentionConfig,
+    #[serde(skip_serializing_if = "Not::not")]
+    is_removable: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    fs_uuid: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    drive_label: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mount_relative_path: Option<&'a Path>,
 }
 
 impl Serialize for Destination {
@@ -904,6 +931,10 @@ impl Serialize for Destination {
             password_via_env: self.password_via_env,
             maintenance: &self.maintenance,
             untagged_retention: &self.untagged_retention,
+            is_removable: self.is_removable,
+            fs_uuid: self.fs_uuid.as_deref(),
+            drive_label: self.drive_label.as_deref(),
+            mount_relative_path: self.mount_relative_path.as_deref(),
         };
         wire.serialize(serializer)
     }
@@ -960,6 +991,10 @@ impl<'de> Deserialize<'de> for Destination {
             password_via_env: wire.password_via_env,
             maintenance: wire.maintenance,
             untagged_retention: wire.untagged_retention,
+            is_removable: wire.is_removable,
+            fs_uuid: wire.fs_uuid,
+            drive_label: wire.drive_label,
+            mount_relative_path: wire.mount_relative_path,
         })
     }
 }
@@ -1063,6 +1098,29 @@ impl Destination {
         self.recovery_kit = other.recovery_kit.clone();
         self.daily_key_pending_removal = other.daily_key_pending_removal.clone();
     }
+
+    /// Whether this destination is removable (persisted metadata or tightened legacy `/media` /
+    /// `/run/media/<user>` path fallback).
+    pub fn is_removable_or_legacy_media(&self) -> bool {
+        self.is_removable
+            || matches!(&self.kind, DestinationKind::Local { path } if is_legacy_removable_mount_path(path))
+    }
+
+    /// Clears all daemon-managed removable drive metadata.
+    pub fn clear_removable_metadata(&mut self) {
+        self.is_removable = false;
+        self.fs_uuid = None;
+        self.drive_label = None;
+        self.mount_relative_path = None;
+    }
+
+    /// Copies daemon-managed removable drive metadata from `other`.
+    pub fn take_removable_metadata_from(&mut self, other: &Destination) {
+        self.is_removable = other.is_removable;
+        self.fs_uuid = other.fs_uuid.clone();
+        self.drive_label = other.drive_label.clone();
+        self.mount_relative_path = other.mount_relative_path.clone();
+    }
 }
 
 impl Destination {
@@ -1090,6 +1148,10 @@ impl Destination {
             password_via_env: false,
             maintenance: MaintenanceSchedule::default(),
             untagged_retention: UntaggedRetentionConfig::default(),
+            is_removable: false,
+            fs_uuid: None,
+            drive_label: None,
+            mount_relative_path: None,
         };
         dest.validate()?;
         Ok(dest)
@@ -1120,6 +1182,13 @@ impl Destination {
         if !self.untagged_retention.is_default() {
             self.untagged_retention.validate()?;
         }
+        validate_removable_metadata(
+            &self.kind,
+            self.is_removable,
+            self.fs_uuid.as_deref(),
+            self.drive_label.as_deref(),
+            self.mount_relative_path.as_deref(),
+        )?;
         Ok(())
     }
 
@@ -1155,6 +1224,9 @@ pub struct Backup {
     /// Optional per-backup override for missed-slot overdue threshold.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub overdue_threshold: Option<u32>,
+    /// Optional per-backup threshold (days) before reminding about a disconnected removable drive.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unplugged_reminder_days: Option<u32>,
     /// The backup of another computer this one was taken over from; its ID stays listed as
     /// adoptable elsewhere, but not on this computer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1214,6 +1286,7 @@ impl Backup {
             run_conditions: RunConditions::default(),
             retention: RetentionPolicy::default(),
             overdue_threshold: None,
+            unplugged_reminder_days: None,
             adopted_from: None,
         };
         backup.validate()?;
@@ -1271,6 +1344,15 @@ impl Backup {
             return Err(ModelError::InvalidBackup(
                 "overdue_threshold must be at least 1".to_string(),
             ));
+        }
+        if let Some(days) = self.unplugged_reminder_days
+            && !UNPLUGGED_REMINDER_DAYS_RANGE.contains(&days)
+        {
+            return Err(ModelError::InvalidBackup(format!(
+                "unplugged_reminder_days must be between {} and {}, got {days}",
+                UNPLUGGED_REMINDER_DAYS_RANGE.start(),
+                UNPLUGGED_REMINDER_DAYS_RANGE.end()
+            )));
         }
         self.schedule.validate()?;
         self.excludes.validate()?;

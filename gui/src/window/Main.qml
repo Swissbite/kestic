@@ -321,7 +321,8 @@ Kirigami.ApplicationWindow {
         for (const dlg of [dialogs.quitConfirmDialog, dialogs.removeDestinationDialog, dialogs.removeBackupDialog,
                            dialogs.renameBackupDialog, dialogs.updatePasswordDialog, dialogs.changeRepoPasswordDialog,
                            dialogs.showCommandDialog, dialogs.handbookUrlDialog, dialogs.conditionOverrideDialog,
-                           dialogs.unsavedTabSwitchDialog, dialogs.diagnosticExportDialog, restoreDialog]) {
+                           dialogs.unsavedTabSwitchDialog, dialogs.diagnosticExportDialog,
+                           dialogs.runMaintenanceDialog, restoreDialog]) {
             if (dlg && dlg.opened) return true;
         }
         return false;
@@ -391,6 +392,10 @@ Kirigami.ApplicationWindow {
         removeDestId = destId;
         removeDestName = destName;
         dialogs.removeDestinationDialog.open();
+    }
+
+    function openRunMaintenanceDialog(destId) {
+        dialogs.runMaintenanceDialog.openForDestination(destId);
     }
 
     function openSettingsWindow() {

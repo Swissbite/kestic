@@ -15,7 +15,7 @@ use kestic_core::run::history::{
     last_successful_backup_at,
 };
 use kestic_core::snapshot::presence::MissingSnapshots;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use time::{Duration, OffsetDateTime};
 
 /// Write-through in-memory caches for runs, per-backup runtime state, per-destination
@@ -307,6 +307,13 @@ pub(in crate::service) struct ProbeCache {
     pub(in crate::service) source_probe_generation: u64,
     pub(in crate::service) cached_probe: ProbeTuple,
     pub(in crate::service) blocking_probe_retry_at: Option<OffsetDateTime>,
+    /// Last known connected/mounted state per removable destination (for edge-triggered arming).
+    pub(in crate::service) removable_connected: HashMap<DestinationId, bool>,
+    /// Destinations where a filesystem with a different `fs_uuid` is currently mounted.
+    pub(in crate::service) dest_uuid_mismatch: HashSet<DestinationId>,
+    /// Generation counter preventing out-of-order mount-change probes from regressing state.
+    pub(in crate::service) mount_probe_generation: u64,
+    pub(in crate::service) last_applied_mount_generation: u64,
 }
 
 impl ProbeCache {
@@ -324,6 +331,8 @@ impl ProbeCache {
         let seq = self.dest_availability_seq.entry(id.clone()).or_insert(0);
         *seq = seq.wrapping_add(1);
         self.dest_availability.remove(id);
+        self.removable_connected.remove(id);
+        self.dest_uuid_mismatch.remove(id);
     }
 
     pub(in crate::service) fn dest_availability_seq(&self, id: &DestinationId) -> u64 {
@@ -348,6 +357,10 @@ impl ProbeCache {
             source_probe_generation: 0,
             cached_probe,
             blocking_probe_retry_at: None,
+            removable_connected: HashMap::new(),
+            dest_uuid_mismatch: HashSet::new(),
+            mount_probe_generation: 0,
+            last_applied_mount_generation: 0,
         }
     }
 

@@ -198,6 +198,9 @@ pub fn apply_destination_edit(
         updated.password_via_env = current.password_via_env;
         updated.untagged_retention = current.untagged_retention.clone();
     }
+    if !connection_changed(&current.kind, &updated.kind) {
+        updated.take_removable_metadata_from(current);
+    }
 }
 
 /// Validates a new repository password entered for changing the stored password: must be

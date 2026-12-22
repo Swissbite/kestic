@@ -20,6 +20,9 @@ use kestic_core::model::{
     Schedule,
 };
 use kestic_core::mount::SourceCheckResult;
+use kestic_core::removable::{
+    effective_unplugged_reminder_days, should_send_unplugged_reminder, unplugged_reminder_due,
+};
 use kestic_core::restic::Transport;
 use kestic_core::run::errors::{
     destination_transport, maintenance_run_blocks_schedule, run_blocks_schedule,
@@ -61,6 +64,7 @@ impl DaemonCore {
             let _ = self.delete_pending_runs_cached(bid);
         }
         self.ephemeral.queued_backups.clear();
+        self.ephemeral.armed_on_connect.clear();
         Ok(())
     }
 
@@ -107,6 +111,7 @@ impl DaemonCore {
             .map_err(|e| KesticServiceErr::Internal(e.to_string()))?;
         let _ = self.delete_pending_runs_cached(&b_id);
         self.ephemeral.remove_queued_backup(&b_id);
+        self.ephemeral.armed_on_connect.remove(&b_id);
         Ok(())
     }
 
@@ -183,10 +188,18 @@ impl OverdueNotice {
     }
 }
 
+/// Calm reminder notification for a removable destination that has been disconnected too long.
+struct UnpluggedReminderNotice {
+    backup_id: String,
+    dest_name: String,
+    days: u32,
+}
+
 /// Planned outcome of one scheduler evaluation (computed under the `DaemonCore` lock).
 struct TickPlan {
     actions: Vec<DestinationTickAction>,
     overdue_notices: Vec<OverdueNotice>,
+    unplugged_notices: Vec<UnpluggedReminderNotice>,
     conn_opt: Option<zbus::Connection>,
     state_dto_opt: Option<crate::dbus_api::DaemonStateDto>,
     notif_settings: NotificationSettings,
@@ -211,9 +224,10 @@ pub(super) fn tick_scheduler_async(shared: &Arc<Mutex<DaemonCore>>) {
         plan_scheduler_tick(&mut guard)
     };
 
-    if !plan.overdue_notices.is_empty() {
+    if !plan.overdue_notices.is_empty() || !plan.unplugged_notices.is_empty() {
         let notif_settings = plan.notif_settings.clone();
         let notices = plan.overdue_notices;
+        let unplugged = plan.unplugged_notices;
         thread::spawn(move || {
             for notice in notices {
                 let summary = i18n("%1: Backup overdue").subs(&[&notice.name]);
@@ -224,6 +238,24 @@ pub(super) fn tick_scheduler_async(shared: &Arc<Mutex<DaemonCore>>) {
                     &summary,
                     &body,
                     &overdue_actions(&notice.backup_id),
+                );
+            }
+            for notice in unplugged {
+                let summary = i18n("%1: Drive not connected").subs(&[&notice.dest_name]);
+                let body = i18np(
+                    "Connect this drive to back up. Last connected %1 day ago.",
+                    "Connect this drive to back up. Last connected %1 days ago.",
+                    notice.days,
+                    &[],
+                );
+                let _ = send_configured_notification(
+                    &notif_settings,
+                    KesticEvent::UnpluggedReminder,
+                    &summary,
+                    &body,
+                    &[crate::notifications::NotificationAction::ShowBackup(
+                        notice.backup_id,
+                    )],
                 );
             }
         });
@@ -279,6 +311,7 @@ fn plan_scheduler_tick(guard: &mut DaemonCore) -> TickPlan {
     let mut backup_dest_map = HashMap::new();
     let mut evaluations = Vec::with_capacity(backups_snapshot.len());
     let mut overdue_notices: Vec<OverdueNotice> = Vec::new();
+    let mut unplugged_notices: Vec<UnpluggedReminderNotice> = Vec::new();
 
     for backup in &backups_snapshot {
         if guard
@@ -323,6 +356,15 @@ fn plan_scheduler_tick(guard: &mut DaemonCore) -> TickPlan {
         })
         .collect();
 
+    collect_unplugged_reminders(
+        guard,
+        &destinations_snapshot,
+        &backups_snapshot,
+        global_pause.as_ref(),
+        now,
+        &mut unplugged_notices,
+    );
+
     // Locked password store / unusable restic: wait for the re-probe cooldown.
     let actions = if guard.scheduled_probe_blocked(now) {
         Vec::new()
@@ -365,6 +407,7 @@ fn plan_scheduler_tick(guard: &mut DaemonCore) -> TickPlan {
     TickPlan {
         actions,
         overdue_notices,
+        unplugged_notices,
         conn_opt: guard.conn.clone(),
         state_dto_opt,
         notif_settings: guard.config.notifications.clone(),
@@ -470,13 +513,22 @@ fn evaluate_single_backup_tick(
         .get(&backup.destination_id)
         .is_none_or(|d| d.reachable);
     let dest_busy = busy_dests.contains(&backup.destination_id);
+    let destination_is_removable = guard
+        .config
+        .destination(&backup.destination_id)
+        .is_some_and(Destination::is_removable_or_legacy_media);
+    let is_paused = is_pause_active(rs.pause.as_ref(), now) || is_pause_active(global_pause, now);
+    if is_paused || has_error {
+        guard.ephemeral.armed_on_connect.remove(&backup.id);
+    }
+    let on_connect_armed = guard.ephemeral.armed_on_connect.contains(&backup.id);
     let can_probe_unreachable_dest = !cached_dest_ok
+        && !destination_is_removable
         && !dest_busy
         && !has_error
         && source_ok
         && due_now_slot.is_some()
-        && !is_pause_active(rs.pause.as_ref(), now)
-        && !is_pause_active(global_pause, now)
+        && !is_paused
         && evaluate_run_conditions(&backup.run_conditions, &guard.system_env).is_empty()
         && (backoff_elapsed || (rs.backoff_attempt == 0 && rs.backoff_until.is_none()));
     let dest_ok = cached_dest_ok || can_probe_unreachable_dest;
@@ -494,6 +546,8 @@ fn evaluate_single_backup_tick(
             destination_busy: dest_busy,
             has_permanent_error: has_error,
             missing_last_snapshot,
+            destination_is_removable,
+            on_connect_armed,
         },
         &guard.system_env,
         now,
@@ -620,6 +674,66 @@ fn evaluate_scheduled_maintenance_tick(
         now,
         &guard.timezone,
     )
+}
+
+fn collect_unplugged_reminders(
+    guard: &mut DaemonCore,
+    destinations: &[Destination],
+    backups: &[Backup],
+    global_pause: Option<&PauseState>,
+    now: OffsetDateTime,
+    out: &mut Vec<UnpluggedReminderNotice>,
+) {
+    if is_pause_active(global_pause, now) {
+        return;
+    }
+    for dest in destinations {
+        if !dest.is_removable_or_legacy_media()
+            || guard.probes.dest_uuid_mismatch.contains(&dest.id)
+        {
+            continue;
+        }
+        let reachable = guard
+            .probes
+            .dest_availability
+            .get(&dest.id)
+            .is_none_or(|d| d.reachable);
+        if reachable {
+            continue;
+        }
+        let mut ds = guard.load_destination_maintenance_state(&dest.id);
+        if !should_send_unplugged_reminder(ds.last_unplugged_reminded_at, now) {
+            continue;
+        }
+        let best_backup = backups
+            .iter()
+            .filter(|b| b.destination_id == dest.id)
+            .filter_map(|b| {
+                let rs = guard.backup_runtime_state(&b.id);
+                let paused = is_pause_active(rs.pause.as_ref(), now);
+                let threshold = effective_unplugged_reminder_days(b.unplugged_reminder_days);
+                let days = unplugged_reminder_due(
+                    &b.schedule,
+                    paused,
+                    true,
+                    false,
+                    ds.last_connected_at,
+                    threshold,
+                    now,
+                )?;
+                Some((days, b.id.clone()))
+            })
+            .max_by_key(|(days, _)| *days);
+        if let Some((days, backup_id)) = best_backup {
+            ds.last_unplugged_reminded_at = Some(now);
+            let _ = guard.store_destination_maintenance_state(&dest.id, &ds);
+            out.push(UnpluggedReminderNotice {
+                backup_id: backup_id.as_str().to_string(),
+                dest_name: dest.name.clone(),
+                days,
+            });
+        }
+    }
 }
 
 /// Removes a destination from [`DaemonCore::scheduled_dispatch`] when its worker finishes.

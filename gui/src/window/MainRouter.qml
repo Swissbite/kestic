@@ -142,7 +142,8 @@ QtObject {
         for (const dlg of [dialogs.quitConfirmDialog, dialogs.removeDestinationDialog, dialogs.removeBackupDialog,
                            dialogs.renameBackupDialog, dialogs.showCommandDialog, dialogs.updatePasswordDialog,
                            dialogs.changeRepoPasswordDialog, dialogs.handbookUrlDialog,
-                           dialogs.conditionOverrideDialog, dialogs.diagnosticExportDialog]) {
+                           dialogs.conditionOverrideDialog, dialogs.diagnosticExportDialog,
+                           dialogs.runMaintenanceDialog]) {
             if (dlg === dialogs.changeRepoPasswordDialog && dlg.busy && (dlg.opened || dlg.visible)) {
                 return true;
             }
