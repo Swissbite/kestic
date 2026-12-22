@@ -275,6 +275,7 @@ ActionScrollablePage {
         id: removeKeyDialog
         objectName: "kitRemoveKeyDialog"
         title: i18n("Invalidate Earlier Kit Now?")
+        // qml-token-allow: V-06 pending_short_key_id is an 8-char hex key ID; subtitle asserted by smoke_m6_kit_renew
         subtitle: i18n("The kit with Key ID %1 will no longer open the backups of this destination. The current kit stays valid.", page.kitStatus.pending_short_key_id)
         standardButtons: Kirigami.Dialog.Cancel
         closePolicy: page.removingKey
@@ -322,13 +323,13 @@ ActionScrollablePage {
         spacing: Kirigami.Units.largeSpacing
 
         // A key that should have been removed still opens the repository.
-        Kirigami.InlineMessage {
+        LiteralMessage {
             id: pendingMessage
             objectName: "kitPendingMessage"
             Layout.fillWidth: true
             visible: page.stage === "status" && page.keyPending
             type: Kirigami.MessageType.Warning
-            text: i18n("An earlier kit with Key ID %1 still opens the backups of this destination. The current kit stays valid.", page.kitStatus.pending_short_key_id)
+            plainText: i18n("An earlier kit with Key ID %1 still opens the backups of this destination. The current kit stays valid.", page.kitStatus.pending_short_key_id)
             actions: [
                 Kirigami.Action {
                     id: removeKeyAction
@@ -341,12 +342,12 @@ ActionScrollablePage {
             ]
         }
 
-        Kirigami.InlineMessage {
+        LiteralMessage {
             objectName: "kitRemoveErrorMessage"
             Layout.fillWidth: true
             visible: page.stage === "status" && page.keyPending && page.removeError !== ""
             type: Kirigami.MessageType.Error
-            text: page.removeError
+            plainText: page.removeError
         }
 
         // The kit as it is: key ID and creation day.
@@ -359,6 +360,7 @@ ActionScrollablePage {
                 objectName: "kitStatusLabel"
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
+                textFormat: Text.PlainText
                 text: page.kitStatus.created !== ""
                     ? i18n("Kit present · created on %1 · Key ID %2", page.kitStatus.created, page.kitStatus.key_id)
                     : i18n("Kit present · Key ID %1", page.kitStatus.key_id)
@@ -473,7 +475,7 @@ ActionScrollablePage {
         }
 
         // Step 3: the result.
-        Kirigami.InlineMessage {
+        LiteralMessage {
             objectName: "kitResultMessage"
             Layout.fillWidth: true
             visible: page.stage === "result"
@@ -481,7 +483,7 @@ ActionScrollablePage {
                 ? Kirigami.MessageType.Positive
                 : page.outcome === "active_old_kit_kept" ? Kirigami.MessageType.Warning
                 : page.outcome === "not_active" ? Kirigami.MessageType.Error : Kirigami.MessageType.Warning
-            text: {
+            plainText: {
                 if (page.outcome === "active") return i18n("The recovery kit is active.");
                 if (page.outcome === "active_old_kit_kept") {
                     return i18n("The new kit is active. The previous kit could not be invalidated yet and still opens the backups. After “Close”, invalidate it with “Invalidate Earlier Kit Now…”.");
@@ -503,6 +505,7 @@ ActionScrollablePage {
             visible: page.stage === "result" && page.outcomeDetail !== ""
             wrapMode: Text.WordWrap
             opacity: 0.75
+            textFormat: Text.PlainText
             text: page.outcomeDetail
         }
     }

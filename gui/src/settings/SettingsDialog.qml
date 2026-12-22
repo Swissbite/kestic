@@ -21,6 +21,8 @@ Kirigami.ApplicationWindow {
 
     property string pendingProviderKind: "automatic"
     property string pendingCustomPath: ""
+    property int sourceDialogGeneration: 0
+    property int pendingApplyGeneration: 0
     // Checked each time the window opens, so a program installed in the meantime counts.
     property bool systemSettingsAvailable: false
     property string settingsErrorText: ""
@@ -77,6 +79,7 @@ Kirigami.ApplicationWindow {
         if (settingsWindow.pendingProviderKind === "custom" && settingsWindow.pendingCustomPath.trim().length === 0) {
             return;
         }
+        settingsWindow.pendingApplyGeneration = settingsWindow.sourceDialogGeneration;
         resticSourceAnswer.track(appBackend.applyResticSource(settingsWindow.pendingProviderKind, settingsWindow.pendingCustomPath));
     }
 
@@ -84,7 +87,7 @@ Kirigami.ApplicationWindow {
         id: resticSourceAnswer
         backend: settingsWindow.appBackend
         onAnswered: function(ok, result) {
-            if (ok) {
+            if (ok && settingsWindow.pendingApplyGeneration === settingsWindow.sourceDialogGeneration) {
                 resticSourceDialog.close();
             }
         }
@@ -200,6 +203,12 @@ Kirigami.ApplicationWindow {
         title: i18n("Change restic Source")
         standardButtons: Kirigami.Dialog.Cancel
         padding: Kirigami.Units.largeSpacing
+        onOpened: settingsWindow.sourceDialogGeneration += 1
+        onClosed: {
+            if (resticSourceAnswer.waiting) {
+                appBackend.cancelPendingResticSwitch();
+            }
+        }
 
         customFooterActions: [
             DialogAction {
@@ -240,6 +249,7 @@ Kirigami.ApplicationWindow {
 
             Controls.Label {
                 id: automaticHint
+                textFormat: Text.PlainText
                 text: i18n("The system restic from %1 on, otherwise the restic managed by Kestic.", appBackend.resticMinimumVersion())
                 opacity: 0.75
                 wrapMode: Text.WordWrap
@@ -711,6 +721,7 @@ Kirigami.ApplicationWindow {
                 Controls.Label {
                     objectName: "resticMinimumLabel"
                     visible: appBackend.restic_explain_minimum
+                    textFormat: Text.PlainText
                     text: Texts.labelArgs("restic_explain_minimum", [appBackend.resticMinimumVersion()])
                     opacity: 0.75
                     wrapMode: Text.WordWrap

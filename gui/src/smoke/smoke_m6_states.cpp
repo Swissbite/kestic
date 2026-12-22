@@ -149,8 +149,12 @@ int empty_snapshots_checks(QQuickWindow* w, const QString&, const QString& out_p
           "(c) «Back Up Now» started no run, or stays enabled while the run is active");
     settle(w);
     CHECK(15158, placeholder_button(placeholder) == nullptr, "(c) the snapshot list offers «Back Up Now» during the run");
-    CHECK(15170, !placeholder->property("explanation").toString().isEmpty(),
-          "(c) the snapshot list does not say why «Back Up Now» is missing during the run");
+    QQuickItem* explanation = lookup(w, "restoreSnapshotsEmptyExplanation");
+    CHECK(15170,
+          explanation != nullptr && explanation->isVisible()
+              && !explanation->property("text").toString().isEmpty()
+              && explanation->property("textFormat").toInt() == static_cast<int>(Qt::PlainText),
+          "(c) the snapshot list does not show a plain-text explanation why «Back Up Now» is missing during the run");
     CHECK_RC(shot(w, other_shot(out_path, "empty-snapshots", "empty-snapshots-running"), 15172));
     return 0;
 }

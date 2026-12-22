@@ -288,7 +288,7 @@ int kit_failure_checks(QQuickWindow* w, const QString& lang, const QString& out_
     QQuickItem* result = nullptr;
     CHECK(16062, wait_until([&] { return (result = lookup(w, "kitResultMessage")) && result->isVisible(); }, 90000),
         "no result on the kit page");
-    CHECK_EQ(16063, result->property("text").toString(),
+    CHECK_EQ(16063, result->property("plainText").toString(),
         m3::loc(lang, "The kit is not active and does not open the backups. Create a new kit.",
             "Das Kit ist nicht aktiv und öffnet die Backups nicht. Erzeugen Sie ein neues Kit."),
         "the result of the kit page");

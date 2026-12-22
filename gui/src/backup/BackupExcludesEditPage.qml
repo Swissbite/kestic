@@ -650,6 +650,7 @@ EditorPage {
                 visible: !appBackend.expert_mode
                 font: Kirigami.Theme.smallFont
                 wrapMode: Text.WordWrap
+                textFormat: Text.PlainText
                 text: page.expertRuleCount > 0
                     ? i18np("%1 more rule in restic syntax. Enable Expert Mode to edit it.", "%1 more rules in restic syntax. Enable Expert Mode to edit them.", page.expertRuleCount)
                     : i18n("Additional rules in restic syntax can be edited when Expert Mode is enabled.")

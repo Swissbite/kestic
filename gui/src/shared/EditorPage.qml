@@ -134,6 +134,7 @@ Kirigami.ScrollablePage {
     UnsavedChangesDialog {
         id: unsavedDialogItem
         objectName: editor.unsavedObjectName
+        // qml-token-allow: V-06 all callers pass static i18n literals to unsavedSubtitle
         subtitle: editor.unsavedSubtitle
         onSaveRequested: editor.unsavedSaveRequested()
         onDiscardRequested: editor.unsavedDiscardRequested()
