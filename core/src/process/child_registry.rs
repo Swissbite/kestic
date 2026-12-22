@@ -11,7 +11,7 @@ use rustix::process::{Pid, Signal, getpid, kill_process};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
-use std::os::fd::RawFd;
+use std::os::fd::OwnedFd;
 use std::process::{Child, Command};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, mpsc};
@@ -61,7 +61,7 @@ impl Drop for Registration<'_> {
 
 struct SpawnRequest {
     cmd: Command,
-    keepalive_fds: Vec<RawFd>,
+    keepalive_fds: Vec<OwnedFd>,
     reply: mpsc::SyncSender<(Command, io::Result<Child>)>,
 }
 
@@ -77,7 +77,7 @@ fn spawner() -> io::Result<&'static mpsc::Sender<SpawnRequest>> {
                 while let Ok(mut req) = rx.recv() {
                     kestic_pdeathsig::arm_sigterm_with_keepalive_fds(
                         &mut req.cmd,
-                        &req.keepalive_fds,
+                        req.keepalive_fds,
                     );
                     let result = req.cmd.spawn();
                     let _ = req.reply.send((req.cmd, result));
@@ -98,7 +98,7 @@ fn send_spawn_request(tx: &mpsc::Sender<SpawnRequest>, cmd: &mut Command) -> io:
 fn send_spawn_request_with_keepalive(
     tx: &mpsc::Sender<SpawnRequest>,
     cmd: &mut Command,
-    keepalive_fds: Vec<RawFd>,
+    keepalive_fds: Vec<OwnedFd>,
 ) -> io::Result<Child> {
     let (reply_tx, reply_rx) = mpsc::sync_channel(1);
     let owned = std::mem::replace(cmd, Command::new(""));
@@ -143,7 +143,7 @@ impl ChildRegistry {
     pub(super) fn spawn_with_keepalive_fds(
         &self,
         cmd: &mut Command,
-        keepalive_fds: Vec<RawFd>,
+        keepalive_fds: Vec<OwnedFd>,
     ) -> io::Result<(Child, Registration<'_>)> {
         let mut inner = self.inner.lock_unpoisoned();
         if inner.closed

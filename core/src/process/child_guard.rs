@@ -6,7 +6,7 @@
 
 use crate::process::child_registry::{ChildRegistry, Registration};
 use crate::sync::LockUnpoisoned;
-use std::os::fd::RawFd;
+use std::os::fd::OwnedFd;
 use std::process::{Child, Command, ExitStatus};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -28,7 +28,7 @@ impl ChildGuard {
     /// leaving `FD_CLOEXEC` set in the parent.
     pub(crate) fn spawn_with_keepalive_fds(
         cmd: &mut Command,
-        keepalive_fds: Vec<RawFd>,
+        keepalive_fds: Vec<OwnedFd>,
     ) -> std::io::Result<Self> {
         let (child, registration) =
             ChildRegistry::global().spawn_with_keepalive_fds(cmd, keepalive_fds)?;

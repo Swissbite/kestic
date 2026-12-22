@@ -25,7 +25,7 @@ use crate::secrets::{SecretStore, SecretValue};
 use crate::sync::LockUnpoisoned;
 use std::io::{BufRead, BufReader, ErrorKind, PipeReader, Read, Write};
 use std::ops::ControlFlow;
-use std::os::fd::{AsRawFd, RawFd};
+use std::os::fd::OwnedFd;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -348,7 +348,7 @@ pub(crate) fn spawn_gated_restic(
 fn spawn_gated_restic_with_keepalive(
     cmd: &mut Command,
     binary: &Path,
-    keepalive_fds: Vec<RawFd>,
+    keepalive_fds: Vec<OwnedFd>,
 ) -> std::io::Result<(ReadLease<'static>, ChildGuard)> {
     // Held until restic has ended so the app-managed binary is not replaced meanwhile.
     let lease = ResticBinaryGate::global().read_for(binary);
@@ -785,12 +785,15 @@ where
     let (stderr_reader, stderr_writer) = std::io::pipe()?;
     cmd.stdout(Stdio::from(stdout_writer))
         .stderr(Stdio::from(stderr_writer));
-    let keepalive_fds = vec![stdout_reader.as_raw_fd(), stderr_reader.as_raw_fd()];
+    let keepalive_fds = vec![
+        OwnedFd::from(stdout_reader.try_clone()?),
+        OwnedFd::from(stderr_reader.try_clone()?),
+    ];
 
     let (_lease, mut child) =
         spawn_gated_restic_with_keepalive(&mut cmd, &spec.restic_binary, keepalive_fds)?;
-    // Close the parent's copies of the pipe write ends before draining so EOF arrives as soon as
-    // restic exits.
+    // Close the parent's copies of the pipe write ends and cloned keepalive read ends before
+    // draining so EOF arrives as soon as restic exits.
     drop(cmd);
     // Dropped before `child` so the pid is cleared before wait() can allow pid reuse.
     let registration = PidRegistration(cancel);
