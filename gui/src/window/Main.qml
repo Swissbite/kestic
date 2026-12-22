@@ -393,6 +393,10 @@ Kirigami.ApplicationWindow {
         dialogs.removeDestinationDialog.open();
     }
 
+    function openRunMaintenanceDialog(destId) {
+        dialogs.runMaintenanceDialog.openForDestination(destId);
+    }
+
     function openSettingsWindow() {
         settingsWindow.openWindow();
     }

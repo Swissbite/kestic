@@ -310,9 +310,9 @@ ActionScrollablePage {
                 Kirigami.Action {
                     objectName: "runDestinationMaintenanceAction"
                     icon.name: "view-refresh-symbolic"
-                    text: i18n("Run Maintenance Now")
-                    enabled: currentData !== null && !currentData.readOnly && !page.unlocking && appBackend.daemon_usable
-                    onTriggered: appBackend.runDestinationMaintenance(destinationId)
+                    text: Texts.label("run_maintenance_now_ellipsis")
+                    enabled: currentData !== null && !currentData.readOnly && !currentData.busy && !page.unlocking && appBackend.daemon_usable
+                    onTriggered: rootWindow.openRunMaintenanceDialog(destinationId)
                 },
                 Kirigami.Action {
                     objectName: "destPendingForgetShowCommandAction"
@@ -453,6 +453,19 @@ ActionScrollablePage {
             onClicked: {
                 rootWindow.nextTriggerItem = editMaintenanceRow;
                 rootWindow.openDestinationMaintenancePage(destinationId);
+            }
+        }
+
+        Controls.Button {
+            id: runDestinationMaintenanceButton
+            objectName: "runDestinationMaintenanceButton"
+            icon.name: "view-refresh-symbolic"
+            text: Texts.label("run_maintenance_now_ellipsis")
+            Accessible.name: text
+            enabled: currentData !== null && !currentData.readOnly && !currentData.busy && !page.unlocking && appBackend.daemon_usable
+            onClicked: {
+                rootWindow.nextTriggerItem = runDestinationMaintenanceButton;
+                rootWindow.openRunMaintenanceDialog(destinationId);
             }
         }
 

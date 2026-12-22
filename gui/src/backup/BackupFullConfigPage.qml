@@ -270,11 +270,19 @@ ActionScrollablePage {
         }
 
         Controls.Button {
+            id: fullConfigRunMaintenanceButton
+            objectName: "fullConfigRunMaintenanceButton"
             visible: backupData !== null && backupData.pendingForget
             icon.name: "view-refresh-symbolic"
-            text: i18n("Run Destination Maintenance Now")
-            Accessible.name: i18n("Run destination maintenance now")
-            onClicked: if (backupData) appBackend.runDestinationMaintenance(backupData.destinationId)
+            text: Texts.label("run_maintenance_now_ellipsis")
+            Accessible.name: text
+            enabled: backupData !== null && appBackend.daemon_usable
+            onClicked: {
+                if (backupData) {
+                    rootWindow.nextTriggerItem = fullConfigRunMaintenanceButton;
+                    rootWindow.openRunMaintenanceDialog(backupData.destinationId);
+                }
+            }
         }
     }
 }

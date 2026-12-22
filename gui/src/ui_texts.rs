@@ -101,6 +101,8 @@ gui_texts! {
     Retention = "retention" => i18n_noop("Retention"),
     RunConditions = "run_conditions" => i18n_noop("Run conditions"),
     Maintenance = "maintenance" => i18n_noop("Maintenance"),
+    RunMaintenanceNowEllipsis = "run_maintenance_now_ellipsis" => i18n_noop("Run Maintenance Now…"),
+    CleanUpAndVerifySummary = "clean_up_and_verify_summary" => i18n_noop("Clean up: %1 · Verify: %2"),
     ExcludeRules = "exclude_rules" => i18n_noop("Exclude Rules"),
     Summary = "summary" => i18n_noop("Summary"),
     DestinationType = "destination_type" => i18n_noop("Destination Type"),

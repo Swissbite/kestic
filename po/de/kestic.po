@@ -1927,14 +1927,6 @@ msgstr "Aufbewahrung ausstehend: Das Ziel war gesperrt"
 msgid "Up to date"
 msgstr "Aktuell"
 
-#: gui/src/backup/BackupFullConfigPage.qml:238
-msgid "Run Destination Maintenance Now"
-msgstr "Ziel-Wartung jetzt ausführen"
-
-#: gui/src/backup/BackupFullConfigPage.qml:239
-msgid "Run destination maintenance now"
-msgstr "Ziel-Wartung jetzt ausführen"
-
 #: gui/src/backup/BackupPreviewPage.qml:12
 msgid "Retention Preview"
 msgstr "Aufbewahrungsvorschau"
@@ -2482,10 +2474,6 @@ msgid "%1 backup still waits for retention because the destination was locked."
 msgid_plural "%1 backups still wait for retention because the destination was locked."
 msgstr[0] "%1 Backup wartet noch auf die Aufbewahrung, weil das Ziel gesperrt war."
 msgstr[1] "%1 Backups warten noch auf die Aufbewahrung, weil das Ziel gesperrt war."
-
-#: gui/src/destination/DestinationDetailPage.qml:116
-msgid "Run Maintenance Now"
-msgstr "Wartung jetzt ausführen"
 
 #: gui/src/destination/DestinationDetailPage.qml:134
 msgid "%1 · %2 · %3"
@@ -6933,3 +6921,40 @@ msgstr "Wird wiederhergestellt…"
 #: gui/src/backup/BackupRetentionPage.qml
 msgid "Saving retention rules…"
 msgstr "Aufbewahrungsregeln werden gespeichert…"
+
+#: gui/src/ui_texts.rs
+msgid "Run Maintenance Now…"
+msgstr "Wartung jetzt ausführen…"
+
+#: gui/src/destination/RunMaintenanceDialog.qml
+msgid "Run Maintenance on ‘%1’?"
+msgstr "Wartung für „%1“ ausführen?"
+
+#: gui/src/destination/RunMaintenanceDialog.qml
+msgid "Run Maintenance?"
+msgstr "Wartung ausführen?"
+
+#: gui/src/destination/RunMaintenanceDialog.qml
+msgid "Run Maintenance"
+msgstr "Wartung ausführen"
+
+#: gui/src/destination/RunMaintenanceDialog.qml
+msgid ""
+"Maintenance applies pending retention rules and removes unused data on the "
+"destination. Removed snapshots and data cannot be undone."
+msgstr ""
+"Die Wartung wendet ausstehende Aufbewahrungsregeln an und entfernt nicht mehr benötigte Daten am Ziel. Entfernte Snapshots und Daten lassen sich nicht rückgängig machen."
+
+#: gui/src/destination/RunMaintenanceDialog.qml
+msgid "%1 backup has pending retention cleanup."
+msgid_plural "%1 backups have pending retention cleanup."
+msgstr[0] "Für %1 Backup steht noch eine Aufbewahrungs-Bereinigung aus."
+msgstr[1] "Für %1 Backups steht noch eine Aufbewahrungs-Bereinigung aus."
+
+#: gui/src/destination/RunMaintenanceDialog.qml
+msgid "Clean up: %1"
+msgstr "Aufräumen: %1"
+
+#: gui/src/destination/RunMaintenanceDialog.qml
+msgid "Verify: %1"
+msgstr "Prüfen: %1"
