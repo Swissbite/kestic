@@ -298,12 +298,12 @@ ActionScrollablePage {
             }
         }
 
-        Kirigami.InlineMessage {
+        LiteralMessage {
             objectName: "destPendingForgetBanner"
             Layout.fillWidth: true
             type: Kirigami.MessageType.Warning
             visible: currentData !== null && currentData.pendingForgetCount > 0
-            text: currentData
+            plainText: currentData
                 ? i18np("%1 backup still waits for retention because the destination was locked.", "%1 backups still wait for retention because the destination was locked.", currentData.pendingForgetCount)
                 : ""
             actions: [
@@ -529,6 +529,7 @@ ActionScrollablePage {
                     Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
                 }
                 Controls.Label {
+                    textFormat: Text.PlainText
                     text: changeRepoPasswordRow.text
                     color: changeRepoPasswordRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                     elide: Text.ElideRight

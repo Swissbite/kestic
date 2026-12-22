@@ -163,17 +163,37 @@ pub(crate) fn needs_install_first(kind: &str, app_managed_installed: bool) -> bo
 /// installed: it waits for the installation the dialog started.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct PendingSwitch {
+    generation: u64,
     install_id: Option<String>,
 }
 
 impl PendingSwitch {
-    /// Waits for the installation `install_id`.
-    pub(crate) fn start(&mut self, install_id: &str) {
-        self.install_id = Some(install_id.to_string());
+    /// Reserves a slot before `StartResticInstall` returns; a later [`Self::cancel`] or newer
+    /// [`Self::arm`] invalidates the returned token.
+    pub(crate) fn arm(&mut self) -> u64 {
+        self.generation = self.generation.wrapping_add(1);
+        self.install_id = None;
+        self.generation
     }
 
-    /// Drops the wait: another source was chosen since.
+    /// Binds `install_id` to `token` if neither cancelled nor superseded in the meantime.
+    pub(crate) fn bind(&mut self, token: u64, install_id: &str) {
+        if self.generation == token {
+            self.install_id = Some(install_id.to_string());
+        }
+    }
+
+    /// Waits for the installation `install_id`.
+    #[cfg(test)]
+    pub(crate) fn start(&mut self, install_id: &str) {
+        let token = self.arm();
+        self.bind(token, install_id);
+    }
+
+    /// Drops the wait and invalidates any in-flight `arm` token: another source was chosen or
+    /// the dialog was cancelled.
     pub(crate) fn cancel(&mut self) {
+        self.generation = self.generation.wrapping_add(1);
         self.install_id = None;
     }
 

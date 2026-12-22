@@ -235,6 +235,7 @@ Kirigami.ScrollablePage {
                     Controls.Label {
                         objectName: "backupRowNextScheduledLabel"
                         visible: !row.isRunning && row.nextScheduledAtText !== ""
+                        textFormat: Text.PlainText
                         text: row.nextScheduledAtText
                         color: row.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                         opacity: row.shownSelected ? 1.0 : 0.7

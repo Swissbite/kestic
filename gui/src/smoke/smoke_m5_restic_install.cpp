@@ -381,6 +381,85 @@ int scenario_restic_source_download(const Ctx& c) {
 }
 
 
+// #151: starting from «System» with no app-managed restic installed, choosing «Managed by
+// Kestic» starts the download and arms the pending switch; choosing «Automatic» while the
+// download is still running cancels the pending switch so the source stays «Automatic» after
+// the download finishes.
+int scenario_restic_source_keep_automatic(const Ctx& c) {
+    const QString gate_path = qEnvironmentVariable("KESTIC_SMOKE_RELEASE_GATE");
+    const QString system_path = qEnvironmentVariable("KESTIC_SMOKE_SYSTEM_RESTIC");
+    CHECK(73700, !gate_path.isEmpty() && !system_path.isEmpty(),
+          "KESTIC_SMOKE_RELEASE_GATE or KESTIC_SMOKE_SYSTEM_RESTIC not set");
+    QQuickWindow* sw = open_restic_settings(c.window);
+    CHECK(73701, sw != nullptr, "settings window did not open");
+    CHECK_EQ(73702, c.backend->property("restic_provider_kind").toString(), QStringLiteral("system"),
+             "precondition: initial source must be System");
+    CHECK(73703, !c.backend->property("restic_app_managed_installed").toBool(),
+          "precondition: app-managed restic must not be installed yet");
+
+    QQuickItem* change = lookup(sw, "changeResticSourceButton");
+    QObject* source_dlg = lookup<QObject>(sw, "resticSourceDialog");
+    QObject* apply = lookup<QObject>(sw, "applyResticSourceAction");
+    CHECK3(73704, change != nullptr, source_dlg != nullptr, apply != nullptr,
+           "restic source controls missing");
+
+    // 1. Choose «Managed by Kestic» and Apply to start the gated download and arm PendingSwitch.
+    CHECK(73705, click_ui_item(sw, change, "Change restic Source"), "click on «Change restic Source…» failed");
+    QQuickItem* app_managed = lookup(sw, "resticSourceAppManagedRadio");
+    CHECK(73706, wait_until([&] { return app_managed && app_managed->isVisible(); }, 3000),
+          "source dialog did not open");
+    CHECK(73707, click_ui_item(sw, app_managed, "Managed by Kestic"),
+          "click on «Managed by Kestic» failed");
+    trigger(apply);
+    CHECK(73708, wait_until([&] { return restic_install_state(c) == QLatin1String("running"); }, 10000),
+          "«Apply» did not start the installation");
+    CHECK(73709, wait_until([&] { return !source_dlg->property("opened").toBool(); }, 5000),
+          "source dialog did not close after starting download");
+
+    // 2. While the download is still running, switch to «Automatic» in resticSourceDialog.
+    CHECK(73710, click_ui_item(sw, change, "Change restic Source"),
+          "second click on «Change restic Source…» failed");
+    QQuickItem* automatic = lookup(sw, "resticSourceAutomaticRadio");
+    CHECK(73711, wait_until([&] { return automatic && automatic->isVisible(); }, 3000),
+          "source dialog did not reopen");
+    CHECK(73712, click_ui_item(sw, automatic, "Automatic"), "click on «Automatic» failed");
+    CHECK_EQ(73713, restic_install_state(c), QStringLiteral("running"),
+             "download must still be running before Apply(automatic)");
+    trigger(apply);
+    CHECK(73714, wait_until([&] { return !source_dlg->property("opened").toBool(); }, 5000),
+          "source dialog did not close after choosing Automatic");
+    CHECK(73715, wait_until([&] {
+        return c.backend->property("restic_provider_kind").toString() == QLatin1String("automatic");
+    }, 5000), "source did not change to Automatic");
+    CHECK_EQ(73716, restic_install_state(c), QStringLiteral("running"),
+             "download must still be running when Automatic is applied");
+
+    // 3. Release the download gate and wait for completion.
+    QFile gate(gate_path);
+    CHECK(73717, gate.open(QIODevice::WriteOnly | QIODevice::Truncate), "could not create release gate file");
+    gate.write("go");
+    gate.close();
+    CHECK(73718, wait_until([&] { return restic_install_state(c) == QLatin1String("done"); }, 60000),
+          "the installation did not finish after releasing the gate");
+    CHECK(73719, wait_until([&] { return c.backend->property("restic_app_managed_installed").toBool(); }, 5000),
+          "app-managed restic did not register as installed");
+
+    // 4. Confirm the GUI did not auto-switch to «Managed by Kestic» after the download ended.
+    // quiet window: verify no delayed auto-switch runs after the install transitions to "done"
+    wait_ms(600);
+    QMetaObject::invokeMethod(c.backend, "checkAvailability", Q_ARG(bool, true));
+    // quiet window: wait for the async checkAvailability reply to confirm no switch fires
+    wait_ms(300);
+    CHECK_EQ(73720, c.backend->property("restic_provider_kind").toString(), QStringLiteral("automatic"),
+             "#151: source must stay Automatic after download completes");
+    CHECK_EQ(73721, shown_text(sw, "resticSourceLabel"),
+             loc(c.lang, "Automatic (System)", "Automatisch (System)"),
+             "#151: source row must stay Automatic (System)");
+    CHECK_EQ(73722, shown_text(sw, "resticProgramLabel"), system_path,
+             "#151: active program must remain the system restic");
+    return save_settings_screenshot(sw, c.out_path, 73723);
+}
+
 // A custom path at KESTIC_SMOKE_CUSTOM_PATH that does not exist: the section names the reason in
 // the GUI language with the path as plain text, and shows the raw reason under «Details».
 int scenario_restic_path_problem(const Ctx& c) {
@@ -418,6 +497,7 @@ m3::ScenarioFn find_m5_restic_install_scenario(const QString& scen) {
         { "m5-restic-versions", scenario_restic_versions },
         { "m5-restic-switch", scenario_restic_switch },
         { "m5-restic-source-download", scenario_restic_source_download },
+        { "m5-restic-source-keep-automatic", scenario_restic_source_keep_automatic },
         { "m5-restic-path-problem", scenario_restic_path_problem },
     };
     return find_scenario(kScenarios, scen);

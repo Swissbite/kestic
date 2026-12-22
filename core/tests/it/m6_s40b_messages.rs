@@ -10,18 +10,26 @@ use kestic_test_support::workspace::{files_with_ext, workspace_root};
 use std::fs;
 
 /// Buttons after a message that are not its buttons, by the end of their object name:
-/// «Check Again» below the drive rows shows only while the message without a drive is hidden, and
-/// «Add as New Destination…» stays below the result of the connection test, where its long label
-/// leaves the message's text room.
-const EXEMPT: &[&str] = &["DrivesCheckAgainButton\"", "AddAsNewButton\""];
+/// «Check Again» below the drive rows (`DrivesCheckAgainButton`, `RemovableMediaRefreshButton`)
+/// shows only while the message without a drive is hidden, and «Add as New Destination…» stays
+/// below the result of the connection test, where its long label leaves the message's text room.
+const EXEMPT: &[&str] = &[
+    "DrivesCheckAgainButton\"",
+    "RemovableMediaRefreshButton\"",
+    "AddAsNewButton\"",
+];
 
-/// The buttons that directly follow a `Kirigami.InlineMessage` in the same parent, as
-/// «file:line».
+fn is_inline_message_open(line: &str) -> bool {
+    matches!(line.trim(), "Kirigami.InlineMessage {" | "LiteralMessage {")
+}
+
+/// The buttons that directly follow a `Kirigami.InlineMessage` or `LiteralMessage` in the same
+/// parent, as «file:line».
 fn buttons_after_messages(file: &str, src: &str) -> Vec<String> {
     let lines: Vec<&str> = src.lines().collect();
     let mut out = Vec::new();
     for (i, line) in lines.iter().enumerate() {
-        if line.trim() != "Kirigami.InlineMessage {" {
+        if !is_inline_message_open(line) {
             continue;
         }
         let (mut opened, mut closed) = (0usize, 0usize);
@@ -70,10 +78,7 @@ fn ac_m6_40_4_message_buttons_in_actions() {
             .expect("name")
             .to_string_lossy()
             .into_owned();
-        messages += src
-            .lines()
-            .filter(|l| l.trim() == "Kirigami.InlineMessage {")
-            .count();
+        messages += src.lines().filter(|l| is_inline_message_open(l)).count();
         loose.extend(buttons_after_messages(&name, &src));
     }
     assert!(
@@ -95,4 +100,8 @@ fn ac_m6_40_4_message_button_scan() {
     assert_eq!(buttons_after_messages("a.qml", loose), ["a.qml:5"]);
     let inside = "Kirigami.InlineMessage {\n    actions: [\n        Kirigami.Action {\n        }\n    ]\n}\nControls.Label {\n}\n";
     assert!(buttons_after_messages("b.qml", inside).is_empty());
+    let literal_loose = "LiteralMessage {\n    plainText: \"x\"\n}\n\nControls.Button {\n}\n";
+    assert_eq!(buttons_after_messages("d.qml", literal_loose), ["d.qml:5"]);
+    let literal_exempt = "LiteralMessage {\n}\nControls.Button {\n    objectName: p + \"RemovableMediaRefreshButton\"\n}\n";
+    assert!(buttons_after_messages("e.qml", literal_exempt).is_empty());
 }

@@ -926,6 +926,7 @@ WizardPage {
                         objectName: "wizBackupSubmittingLabel"
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
+                        textFormat: Text.PlainText
                         text: {
                             if (page.integratedDestFlow && !page.kitActivationDone) {
                                 return page.submittingStartImmediately
@@ -1057,6 +1058,7 @@ WizardPage {
                             objectName: "wizBackupEstimateLabel"
                             anchors.left: parent.left
                             anchors.right: parent.right
+                            textFormat: Text.PlainText
                             text: {
                                 if (page.draftDryRunState === "running") {
                                     return i18n("Calculating backup size…");
@@ -1188,6 +1190,7 @@ WizardPage {
                 Controls.Label {
                     objectName: "wizClosingNextBackupLabel"
                     visible: page.closingNextBackupText !== ""
+                    textFormat: Text.PlainText
                     text: page.closingNextBackupText
                     wrapMode: Text.WordWrap
                     Layout.fillWidth: true

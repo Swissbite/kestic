@@ -446,6 +446,7 @@ Kirigami.ScrollablePage {
                     Controls.Label {
                         objectName: "browseCountLabel"
                         visible: snapshotBrowseModel.state === "done" && snapshotBrowseModel.dir_exists
+                        textFormat: Text.PlainText
                         text: snapshotBrowseModel.count_text
                         opacity: 0.8
                     }
@@ -663,12 +664,14 @@ Kirigami.ScrollablePage {
                 Controls.Label {
                     Layout.preferredWidth: page.sizeColumnWidth
                     horizontalAlignment: Text.AlignRight
+                    textFormat: Text.PlainText
                     text: entryRow.sizeText
                     color: entryRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                 }
                 Controls.Label {
                     Layout.preferredWidth: page.modifiedColumnWidth
                     Layout.leftMargin: page.columnGap
+                    textFormat: Text.PlainText
                     text: entryRow.modifiedText
                     color: entryRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                 }

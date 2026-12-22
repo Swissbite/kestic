@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Language-independent status and error codes shared by daemon and GUI over D-Bus
-//! (`docs/spec/dbus-api.md` §Sprachunabhängige Codes).
+//! (`docs/spec/dbus-api.md` §Language-independent codes).
 //!
 //! Every code serialises as a `snake_case` string. The texts for these codes live in
 //! [`crate::messages`]. `kestic-core` converts its domain types into these codes.
@@ -391,7 +391,7 @@ code_enum! {
 
 code_enum! {
     /// Code of a D-Bus error: the error name `net.daester.Kestic.Error.<Name>`
-    /// (`dbus-api.md` §Fehler-Namen). The error message is raw detail only.
+    /// (`dbus-api.md` §Error Names). The error message is raw detail only.
     ServiceErrorCode {
         InvalidInput => "InvalidInput",
         NotFound => "NotFound",

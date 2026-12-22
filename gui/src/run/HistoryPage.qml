@@ -186,9 +186,30 @@ Kirigami.ScrollablePage {
 
         section.property: "dayGroup"
         section.delegate: Kirigami.ListSectionHeader {
+            id: historySectionHeader
             required property string section
             width: ListView.view.width
             text: section
+            contentItem: RowLayout {
+                spacing: Kirigami.Units.largeSpacing
+                Kirigami.Heading {
+                    Layout.maximumWidth: parent.width
+                    Layout.alignment: Qt.AlignVCenter
+                    opacity: 0.75
+                    level: 5
+                    type: Kirigami.Heading.Primary
+                    text: historySectionHeader.text
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    font.weight: Font.Bold
+                    Accessible.ignored: true
+                }
+                Kirigami.Separator {
+                    Layout.fillWidth: true
+                    Layout.alignment: Qt.AlignVCenter
+                    Accessible.ignored: true
+                }
+            }
         }
 
         delegate: Controls.ItemDelegate {

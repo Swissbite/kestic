@@ -32,12 +32,12 @@ ColumnLayout {
         onTriggered: banner.appBackend.pollResticInstall()
     }
 
-    Kirigami.InlineMessage {
+    LiteralMessage {
         objectName: banner.inlineObjectName
         Layout.fillWidth: true
         type: Kirigami.MessageType.Information
         visible: !banner.appBackend.restic_valid && banner.appBackend.daemon_reachable
-        text: banner.extraText !== "" ? banner.bannerText + "\n" + banner.extraText : banner.bannerText
+        plainText: banner.extraText !== "" ? banner.bannerText + "\n" + banner.extraText : banner.bannerText
         actions: [
             Kirigami.Action {
                 objectName: banner.downloadActionObjectName
@@ -92,11 +92,11 @@ ColumnLayout {
                 Texts.label("loading"))
         }
 
-        Kirigami.InlineMessage {
+        LiteralMessage {
             Layout.fillWidth: true
             type: Kirigami.MessageType.Error
             visible: banner.appBackend.restic_install_state === "error" && banner.appBackend.restic_install_error !== ""
-            text: banner.appBackend.restic_install_error
+            plainText: banner.appBackend.restic_install_error
         }
     }
 }

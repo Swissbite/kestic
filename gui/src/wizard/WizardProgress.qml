@@ -22,6 +22,7 @@ RowLayout {
     Controls.Label {
         id: progressLabel
         objectName: progress.labelObjectName
+        textFormat: Text.PlainText
         text: progress.stepName !== ""
             ? i18n("Step %1 of %2 · %3", progress.step, progress.totalSteps, progress.stepName)
             : i18n("Step %1 of %2", progress.step, progress.totalSteps)

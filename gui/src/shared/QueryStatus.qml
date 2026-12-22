@@ -74,6 +74,7 @@ Item {
         width: parent.width - Kirigami.Units.largeSpacing * 4
         visible: status.queryModel.state === "cancelled" && status.cancelledText !== ""
         icon.name: "process-stop"
+        // qml-token-allow: V-06 all callers pass static i18n literals to cancelledText
         text: status.cancelledText
         helpfulAction: Kirigami.Action {
             text: Texts.label("retry")
@@ -102,6 +103,7 @@ Item {
         width: parent.width - Kirigami.Units.largeSpacing * 4
         visible: status.queryModel.state === "done" && status.queryModel.too_large
         icon.name: "dialog-information"
+        // qml-token-allow: V-06 too_large_text formats only a u64 count
         text: status.queryModel.too_large_text
     }
 }

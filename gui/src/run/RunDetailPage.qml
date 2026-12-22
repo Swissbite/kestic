@@ -535,6 +535,7 @@ ActionScrollablePage {
                             readonly property var row: page.cleanUpRows[Math.floor(index / 3)]
                             readonly property int column: index % 3
                             objectName: "runCleanUpCell"
+                            textFormat: Text.PlainText
                             text: column === 0 ? row.label : (column === 1 ? row.blobs : row.size)
                             Layout.fillWidth: column === 0
                             Layout.alignment: column === 0 ? Qt.AlignLeft : Qt.AlignRight
@@ -873,6 +874,7 @@ ActionScrollablePage {
 
                             Controls.Label {
                                 objectName: "runLogTimeLabel"
+                                textFormat: Text.PlainText
                                 text: logRow.timeText
                                 font: Kirigami.Theme.fixedWidthFont
                                 color: logRow.rowColor
@@ -896,6 +898,7 @@ ActionScrollablePage {
 
                             Controls.Label {
                                 objectName: "runLogSeverityLabel"
+                                textFormat: Text.PlainText
                                 text: logRow.severityText
                                 font.bold: logRow.level !== "info"
                                 color: logRow.rowColor

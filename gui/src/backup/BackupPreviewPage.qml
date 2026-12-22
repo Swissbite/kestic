@@ -344,6 +344,7 @@ ActionScrollablePage {
                     }
                     Controls.Label {
                         Kirigami.FormData.label: i18n("Estimated data added:")
+                        textFormat: Text.PlainText
                         text: page.appBackend.formatBytes(page.dryRunResult ? page.dryRunResult.data_added : 0)
                     }
                 }
@@ -370,6 +371,7 @@ ActionScrollablePage {
                             Layout.fillWidth: true
                         }
                         Controls.Label {
+                            textFormat: Text.PlainText
                             text: page.appBackend.formatBytes(modelData.bytes || 0)
                             opacity: 0.8
                         }
@@ -400,6 +402,7 @@ ActionScrollablePage {
                         }
                         Controls.Label {
                             objectName: "dryRunMountState"
+                            textFormat: Text.PlainText
                             text: {
                                 const st = modelData.state
                                     || (modelData.will_be_backed_up ? "backed_up" : "only_this_file_system");
@@ -587,6 +590,7 @@ ActionScrollablePage {
 
                             Controls.Label {
                                 objectName: "retentionPreviewSnapshotTime"
+                                textFormat: Text.PlainText
                                 text: modelData.short_id + " · " + modelData.time_text
                                 font: Kirigami.Theme.fixedWidthFont
                                 color: snapRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
@@ -596,6 +600,7 @@ ActionScrollablePage {
 
                             Controls.Label {
                                 objectName: "retentionPreviewSnapshotResult"
+                                textFormat: Text.PlainText
                                 text: (modelData.action === "remove" ? Texts.label("remove") : Texts.label("keep"))
                                     + (modelData.reasons_text !== "" ? " — " + modelData.reasons_text : "")
                                 color: snapRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor

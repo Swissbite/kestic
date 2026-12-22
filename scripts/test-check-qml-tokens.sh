@@ -145,6 +145,237 @@ Text {
 QML
     expect_pass "AC-M7-508-2 (a): Text with Text.PlainText"
 
+    make_qml <<'QML'
+import QtQuick.Controls as Controls
+Controls.Label { text: i18n("Static label") }
+QML
+    expect_pass "T4b: static zero-arg i18n Label passes V-06"
+
+    make_qml <<'QML'
+import QtQuick.Controls as Controls
+Controls.Label { text: i18n("Path: %1", userPath) }
+QML
+    expect_fail "T4b: parameterized i18n Controls.Label without Text.PlainText" "V-06"
+
+    make_qml <<'QML'
+import QtQuick.Controls as Controls
+Label {
+    text: flag
+        ? "a {not a block}"
+        : userValue
+}
+QML
+    expect_fail "T4b: unqualified Label with multiline ternary and braces in string" "V-06"
+
+    make_qml <<'QML'
+import QtQuick.Controls as Controls
+Controls.Label {
+    text: userValue
+    Controls.Label {
+        textFormat: Text.PlainText
+        text: innerValue
+    }
+}
+QML
+    expect_fail "T4b: outer Label without Text.PlainText wrapping inner PlainText Label" "V-06"
+
+    make_qml <<'QML'
+import QtQuick.Controls as Controls
+Controls.Label {
+    textFormat: Text.PlainText
+    text: i18n("Path: %1", userPath)
+}
+QML
+    expect_pass "T4b: parameterized Controls.Label with Text.PlainText"
+
+    make_qml <<'QML'
+import org.kde.kirigami as Kirigami
+Kirigami.InlineMessage {
+    text: i18n("Static notice")
+    actions: [
+        Kirigami.Action {
+            text: dynamicActionLabel
+        }
+    ]
+}
+QML
+    expect_pass "T4b: static InlineMessage with dynamic child Kirigami.Action"
+
+    make_qml <<'QML'
+import org.kde.kirigami as Kirigami
+Kirigami.InlineMessage { text: userError }
+QML
+    expect_fail "T4b: data-driven Kirigami.InlineMessage text" "V-06"
+
+    make_qml <<'QML'
+import org.kde.kirigami as Kirigami
+InlineMessage { text: i18n("Error: %1", userError) }
+QML
+    expect_fail "T4b: unqualified InlineMessage with parameterized i18n" "V-06"
+
+    make_qml <<'QML'
+import net.daester.kestic 1.0
+LiteralMessage { plainText: userError }
+QML
+    expect_pass "T4b: LiteralMessage with plainText passes V-06"
+
+    make_qml <<'QML'
+import org.kde.kirigami as Kirigami
+Kirigami.PromptDialog {
+    title: i18n("Confirm?")
+    subtitle: i18n("Remove %1?", userItem)
+}
+QML
+    expect_fail "T4b: data-driven Kirigami.PromptDialog subtitle" "V-06"
+
+    make_qml <<'QML'
+import org.kde.kirigami as Kirigami
+PromptDialog {
+    title: i18n("Confirm?")
+    subtitle: userItem
+}
+QML
+    expect_fail "T4b: unqualified PromptDialog subtitle" "V-06"
+
+    make_qml <<'QML'
+import org.kde.kirigami as Kirigami
+Kirigami.PromptDialog {
+    title: i18n("Confirm?")
+    subtitle: i18n("Static subtitle")
+}
+QML
+    expect_pass "T4b: static Kirigami.PromptDialog subtitle"
+
+    make_qml <<'QML'
+import org.kde.kirigami as Kirigami
+Kirigami.PromptDialog {
+    title: i18n("Confirm?")
+    Kirigami.SelectableLabel {
+        textFormat: TextEdit.PlainText
+        text: userItem
+    }
+}
+QML
+    expect_pass "T4b: PromptDialog with plain-text child label"
+
+    make_qml <<'QML'
+import org.kde.kirigami as Kirigami
+Kirigami.PromptDialog {
+    title: i18n("Confirm?")
+    // qml-token-allow: V-06 formatted integer count only
+    subtitle: i18n("Count: %1", count)
+}
+QML
+    expect_pass "T4b: allow comment above inner subtitle line"
+
+    make_qml <<'QML'
+import org.kde.kirigami as Kirigami
+// qml-token-allow: V-06 escaped markup helper
+Kirigami.InlineMessage {
+    text: escapedValue
+}
+QML
+    expect_pass "T4b: allow comment above component header"
+
+    make_qml <<'QML'
+import org.kde.kirigami as Kirigami
+Kirigami.SelectableLabel { text: userControlledPath }
+QML
+    expect_fail "T4b: data-driven SelectableLabel without TextEdit.PlainText" "V-06"
+
+    make_qml <<'QML'
+import org.kde.kirigami as Kirigami
+Kirigami.SelectableLabel {
+    textFormat: TextEdit.PlainText
+    text: userControlledPath
+}
+QML
+    expect_pass "T4b: data-driven SelectableLabel with TextEdit.PlainText"
+
+    make_qml <<'QML'
+import org.kde.kirigami as Kirigami
+Kirigami.Heading { text: i18n("Backup %1", userBackupName) }
+QML
+    expect_fail "T4b: data-driven Heading without Text.PlainText" "V-06"
+
+    make_qml <<'QML'
+import org.kde.kirigami as Kirigami
+Kirigami.ListSectionHeader { text: sectionTitle }
+QML
+    expect_fail "T4b: data-driven ListSectionHeader without plain-text contentItem" "V-06"
+
+    make_qml <<'QML'
+import org.kde.kirigami as Kirigami
+Kirigami.PlaceholderMessage {
+    text: i18n("Empty")
+    explanation: dynamicBlockingMessage
+}
+QML
+    expect_fail "T4b: data-driven PlaceholderMessage explanation" "V-06"
+
+    make_qml <<'QML'
+import org.kde.kirigami as Kirigami
+Kirigami.PromptDialog { title: i18n("Delete %1?", userBackupName) }
+QML
+    expect_fail "T4b: data-driven PromptDialog title" "V-06"
+
+    make_qml <<'QML'
+import net.daester.kestic 1.0
+UnsavedChangesDialog { subtitle: dynamicText }
+QML
+    expect_fail "T4b: data-driven UnsavedChangesDialog subtitle" "V-06"
+
+    make_qml <<'QML'
+import QtQuick
+import QtQuick.Controls as Controls
+Row { Controls.Label { textFormat: Text.PlainText; text: "Static" } Controls.Label { text: userControlledPath } }
+QML
+    expect_fail "T4b: second Controls.Label on same line without Text.PlainText" "V-06"
+
+    make_qml <<'QML'
+import QtQuick.Controls as Controls
+Controls.Label
+{
+    text: userControlledPath
+}
+QML
+    expect_fail "T4b: Controls.Label with opening brace on next line" "V-06"
+
+    make_qml <<'QML'
+import QtQuick.Controls as Controls
+Controls.Label { property string s: `}`; text: userControlledPath }
+QML
+    expect_fail "T4b: backtick template literal with closing brace before text:" "V-06"
+
+    make_qml <<'QML'
+import QtQuick.Controls as Controls
+Controls.Label { text: `Hello ${userPath}` }
+QML
+    expect_fail "T4b: backtick template literal with interpolation" "V-06"
+
+    make_qml <<'QML'
+import QtQuick
+import QtQuick.Controls as Controls
+Row { Controls.Label { text: userControlledPath } Controls.Label { text: "Static"; textFormat: Text.PlainText } }
+QML
+    expect_fail "T4b: first-on-line data-driven Label does not borrow sibling textFormat" "V-06"
+
+    make_qml <<'QML'
+import QtQuick.Controls as Controls
+Controls.Label {
+    text: `foo
+    textFormat: Text.PlainText` + userControlledPath
+}
+QML
+    expect_fail "T4b: multiline backtick literal does not spoof textFormat: Text.PlainText" "V-06"
+
+    make_qml <<'QML'
+import QtQuick
+import QtQuick.Controls as Controls
+Row { Controls.ToolButton { text: "OK" } Item { contentItem: Controls.Label { text: "x"; textFormat: Text.PlainText } } }
+QML
+    expect_pass "T4b: ToolButton does not absorb sibling contentItem on same line"
+
     # AC-M7-508-2 (b): explicit allowlist comment with reason works; without reason or wrong rule fails.
     make_qml <<'QML'
 import QtQuick.Controls as Controls

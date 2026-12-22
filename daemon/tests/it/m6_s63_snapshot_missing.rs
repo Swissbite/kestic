@@ -15,9 +15,11 @@ use common::m3::{
 };
 use common::m4::{RawSnapshot, VariantFixture, for_variants_with, write_snapshot};
 use common::{CapturedKesticSignal, KesticSignalCollector, VersionDependent, run_isolated_test};
+use kestic_core::keys::recovery_kit::{KitHint, new_kit_passphrase};
+use kestic_core::meta_snapshot::{MetaDocument, parse_meta_document};
 use kestic_core::model::{
-    Backup, Destination, DestinationKind, KeepCount, MaintenanceEntrySchedule, RetentionPolicy,
-    RunStatus, Schedule,
+    Backup, Destination, DestinationKind, KeepCount, KeyId, MaintenanceEntrySchedule,
+    RetentionPolicy, RunStatus, Schedule,
 };
 use kestic_daemon::dbus_api::{
     BackupSummaryDto, KESTIC_INTERFACE_V1, KESTIC_OBJECT_PATH, OverallStatusDto, OverallStatusKind,
@@ -286,6 +288,39 @@ impl Fixture {
             "restic key remove: {}",
             String::from_utf8_lossy(&out.stderr)
         );
+    }
+
+    fn latest_meta_snapshot_id(&self) -> String {
+        let meta_tag = self.home.meta_tag();
+        self.snapshots_json()
+            .into_iter()
+            .rfind(|s| {
+                s["tags"]
+                    .as_array()
+                    .is_some_and(|t| t.iter().any(|v| v.as_str() == Some(&meta_tag)))
+            })
+            .and_then(|s| s["id"].as_str().map(str::to_owned))
+            .expect("latest metadata snapshot ID")
+    }
+
+    fn meta_document(&self) -> MetaDocument {
+        let out = restic_cmd(&self.rig.variant.bin, &self.repo(), &self.password)
+            .args([
+                "dump",
+                "--no-cache",
+                "--tag",
+                &self.home.meta_tag(),
+                "latest",
+                "kestic-meta.json",
+            ])
+            .output()
+            .expect("run restic dump kestic-meta.json");
+        assert!(
+            out.status.success(),
+            "restic dump kestic-meta.json: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        parse_meta_document(&out.stdout, &self.home.id).expect("parse metadata document")
     }
 
     fn start_and_wait_failed_backup(&self, label: &str) -> BackupSummaryDto {
@@ -1025,6 +1060,160 @@ fn issue_404_outside_key_remove_other_and_own_key() {
                     v.label
                 );
             });
+        },
+    );
+}
+
+/// Issue #404 (external recovery-kit `key remove`): removing the recovery-kit key outside Kestic
+/// leaves `KitHint::HasKit`, triggers no separate metadata run, keeps backup/list working, records
+/// `recovery_key_id: null` in the next metadata snapshot, and allows replacing the kit without
+/// failing on the already-removed key.
+#[test]
+fn issue_404_outside_recovery_kit_key_remove_updates_next_meta_snapshot() {
+    run_isolated_test(
+        "issue_404_outside_recovery_kit_key_remove_updates_next_meta_snapshot",
+        "KESTIC_ISSUE_404_KIT_KEY_REMOVE_INNER",
+        |root| {
+            for_variants_with(
+                variants_issue_404(),
+                root,
+                Fixture::start_with_meta,
+                |fx, v| {
+                    wait_for_state(
+                        &fx.rig.daemon.client,
+                        Duration::from_secs(60),
+                        "initial metadata snapshot written",
+                        |s| !backup_summary(s, &fx.home.id).meta_pending,
+                    );
+                    let passphrase = new_kit_passphrase().expect("kit passphrase");
+                    fx.rig
+                        .daemon
+                        .client
+                        .activate_recovery_kit(fx.dest.id.as_str(), &passphrase, true, "")
+                        .expect("ActivateRecoveryKit");
+                    let state = wait_for_state(
+                        &fx.rig.daemon.client,
+                        Duration::from_secs(60),
+                        "metadata snapshot updated with recovery kit key",
+                        |s| !backup_summary(s, &fx.home.id).meta_pending,
+                    );
+                    let kit_key_id = state
+                        .config
+                        .destination(&fx.dest.id)
+                        .and_then(|d| d.recovery_kit_key().map(str::to_owned))
+                        .expect("recovery kit key recorded in config");
+                    let meta_id_with_kit = fx.latest_meta_snapshot_id();
+                    assert_eq!(
+                        fx.meta_document()
+                            .keys
+                            .recovery_key_id
+                            .as_ref()
+                            .map(KeyId::as_str),
+                        Some(kit_key_id.as_str()),
+                        "{}: metadata snapshot records recovery kit key",
+                        v.label
+                    );
+
+                    // Remove the recovery-kit key externally.
+                    fx.key_remove_outside(&fx.password, &kit_key_id);
+                    assert_eq!(
+                        fx.key_list(&fx.password).len(),
+                        1,
+                        "{}: only Kestic's daily key remains",
+                        v.label
+                    );
+                    let state = fx.rig.daemon.client.get_state().expect("GetState");
+                    assert_eq!(
+                        dest_summary(&state, &fx.dest.id).kit_hint(false),
+                        KitHint::HasKit,
+                        "{}: config keeps KitHint::HasKit after external kit key removal",
+                        v.label
+                    );
+                    assert!(
+                        !backup_summary(&state, &fx.home.id).meta_pending,
+                        "{}: external kit key removal sets no meta_pending flag",
+                        v.label
+                    );
+                    assert_eq!(
+                        fx.list_backup().current_error_kind,
+                        None,
+                        "{}: listing snapshots succeeds after external kit key removal",
+                        v.label
+                    );
+                    fx.back_up("backup after external kit key removal");
+                    assert_eq!(
+                        fx.latest_meta_snapshot_id(),
+                        meta_id_with_kit,
+                        "{}: no separate metadata snapshot run was triggered",
+                        v.label
+                    );
+
+                    // Next metadata snapshot records `recovery_key_id: null`.
+                    let summary = fx.summary();
+                    let mut home = fx.home.clone();
+                    home.retention = RetentionPolicy {
+                        keep_last: Some(KeepCount::Count(2)),
+                        ..RetentionPolicy::empty()
+                    };
+                    fx.rig
+                        .daemon
+                        .client
+                        .update_backup(&home, &summary.revision)
+                        .expect("UpdateBackup to trigger metadata snapshot");
+                    wait_for_state(
+                        &fx.rig.daemon.client,
+                        Duration::from_secs(60),
+                        "next metadata snapshot written after external kit key removal",
+                        |s| !backup_summary(s, &fx.home.id).meta_pending,
+                    );
+                    assert_ne!(
+                        fx.latest_meta_snapshot_id(),
+                        meta_id_with_kit,
+                        "{}: a new metadata snapshot was written",
+                        v.label
+                    );
+                    assert_eq!(
+                        fx.meta_document().keys.recovery_key_id,
+                        None,
+                        "{}: next metadata snapshot records recovery_key_id: null",
+                        v.label
+                    );
+
+                    // Replacing the kit succeeds even though the previous kit key is gone.
+                    let passphrase2 = new_kit_passphrase().expect("replacement kit passphrase");
+                    fx.rig
+                        .daemon
+                        .client
+                        .activate_recovery_kit(fx.dest.id.as_str(), &passphrase2, true, &kit_key_id)
+                        .expect("ActivateRecoveryKit replacement after external removal");
+                    let state = wait_for_state(
+                        &fx.rig.daemon.client,
+                        Duration::from_secs(60),
+                        "metadata snapshot updated with replacement recovery kit key",
+                        |s| !backup_summary(s, &fx.home.id).meta_pending,
+                    );
+                    let new_kit_key_id = state
+                        .config
+                        .destination(&fx.dest.id)
+                        .and_then(|d| d.recovery_kit_key().map(str::to_owned))
+                        .expect("replacement recovery kit key recorded in config");
+                    assert_ne!(
+                        new_kit_key_id, kit_key_id,
+                        "{}: replacement kit receives a new key ID",
+                        v.label
+                    );
+                    assert_eq!(
+                        fx.meta_document()
+                            .keys
+                            .recovery_key_id
+                            .as_ref()
+                            .map(KeyId::as_str),
+                        Some(new_kit_key_id.as_str()),
+                        "{}: metadata snapshot records the replacement recovery kit key",
+                        v.label
+                    );
+                },
+            );
         },
     );
 }

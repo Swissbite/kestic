@@ -84,6 +84,7 @@ ActionScrollablePage {
                 Layout.fillWidth: true
                 spacing: Kirigami.Units.smallSpacing / 2
                 Controls.Label {
+                    textFormat: Text.PlainText
                     text: navRow.rowTitle
                     font.bold: true
                     color: navRow.shownSelected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor

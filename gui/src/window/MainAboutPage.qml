@@ -45,6 +45,7 @@ Kirigami.AboutPage {
         spacing: Kirigami.Units.smallSpacing
 
         Controls.Label {
+            textFormat: Text.PlainText
             text: buildRow.known ? buildRow.version : i18n("not available")
         }
         Controls.Label {
@@ -62,6 +63,7 @@ Kirigami.AboutPage {
         Controls.Label {
             objectName: buildRow.objectName + "CommitText"
             visible: buildRow.known && buildRow.shownCommit !== "" && buildRow.commitUrl === ""
+            textFormat: Text.PlainText
             text: buildRow.shownCommit
         }
     }
