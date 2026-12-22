@@ -428,7 +428,7 @@ pub(crate) fn refresh_availability_unlocked(
                 mount_inspector.as_ref(),
                 now_unix,
             );
-            local_probes.push((dest.id.clone(), probe));
+            local_probes.push((dest.clone(), probe));
         } else {
             let res = reachability(preflight_check_destination(dest, DEFAULT_CONNECT_TIMEOUT));
             let dto = DestinationAvailabilityDto::from_probe(&dest.id, &res, now_unix);
@@ -453,7 +453,18 @@ pub(crate) fn refresh_availability_unlocked(
             }
             let eligible_local: Vec<_> = local_probes
                 .into_iter()
-                .filter(|(id, _)| !destination_in_use(&guard, id))
+                .filter(|(snap_dest, _)| {
+                    let expected_seq = prev_checked.get(&snap_dest.id).copied().unwrap_or(0);
+                    let still_current = guard
+                        .config
+                        .destinations
+                        .iter()
+                        .any(|d| d.id == snap_dest.id && d == snap_dest);
+                    still_current
+                        && !destination_in_use(&guard, &snap_dest.id)
+                        && guard.probes.dest_availability_seq(&snap_dest.id) == expected_seq
+                })
+                .map(|(snap_dest, probe)| (snap_dest.id, probe))
                 .collect();
             notices = apply_removable_probe_results(&mut guard, eligible_local, now, true);
             for (id, status) in source_updates {

@@ -230,6 +230,94 @@ fn ac_m9_706_1_persists_removable_metadata_and_clears_on_edit() {
     );
 }
 
+/// AC-M9-706-1 (a): changing a removable destination's local path while UDisks2 is unavailable
+/// clears the previous removable metadata instead of carrying the old `fs_uuid` and
+/// `mount_relative_path` onto the new path (which would silently revert it when UDisks2 returns).
+#[test]
+fn ac_m9_706_1_path_change_without_udisks2_clears_metadata() {
+    run_isolated_test(
+        "ac_m9_706_1_path_change_without_udisks2_clears_metadata",
+        "KESTIC_M9_706_1_OFFLINE_EDIT_INNER",
+        |root| {
+            let udisks = FakeUDisks2Handle::start();
+            let _fakes = StdFakes::start();
+            let rig = M3Rig::start(root, &latest_variant(), "M9S706H", T0, |_| {});
+
+            let mount_dir = root.join(&rig.sub).join("media").join("Drive");
+            let old_repo = mount_dir.join("old");
+            let new_repo = mount_dir.join("new");
+            udisks.add_filesystem(usb_fs("sdi1", "uuid-edit-offline-1", "Drive", &mount_dir));
+
+            let dest_id = add_usb_destination(&rig, "OfflineEditUsb", &old_repo);
+            let before = rig.daemon.client.get_state().expect("GetState before");
+            let before_dest = dest_summary(&before, &dest_id);
+            assert_eq!(
+                before_dest.destination.fs_uuid.as_deref(),
+                Some("uuid-edit-offline-1")
+            );
+            assert_eq!(
+                before_dest.destination.mount_relative_path.as_deref(),
+                Some(Path::new("old"))
+            );
+
+            // Stop UDisks2 before changing the local path.
+            drop(udisks);
+            fs::rename(&old_repo, &new_repo).expect("move repo to new path");
+            let edited_dest = Destination::with_id(
+                dest_id.clone(),
+                "OfflineEditUsb",
+                DestinationKind::Local {
+                    path: new_repo.clone(),
+                },
+            )
+            .expect("valid edited dest");
+            let update_res = rig
+                .daemon
+                .client
+                .update_destination(
+                    &edited_dest,
+                    "connect",
+                    "",
+                    &BackendSecrets::default(),
+                    false,
+                    &before_dest.revision,
+                )
+                .expect("UpdateDestination");
+            assert_eq!(
+                update_res.outcome,
+                DestinationUpdateOutcome::Saved,
+                "(a) path edit saved while UDisks2 unavailable"
+            );
+
+            let after_edit = rig.daemon.client.get_state().expect("GetState after edit");
+            let edited = dest_summary(&after_edit, &dest_id);
+            assert!(
+                !edited.destination.is_removable,
+                "(a) is_removable cleared on path change when UDisks2 unavailable"
+            );
+            assert_eq!(edited.destination.fs_uuid, None, "(a) fs_uuid cleared");
+            assert_eq!(
+                edited.destination.mount_relative_path, None,
+                "(a) mount_relative_path cleared"
+            );
+
+            // Restart UDisks2 and emit mount signal: saved path must NOT revert to /old.
+            let udisks2 = FakeUDisks2Handle::start();
+            udisks2.add_filesystem(usb_fs("sdi1", "uuid-edit-offline-1", "Drive", &mount_dir));
+            udisks2.emit_mount_added("sdi1", "uuid-edit-offline-1", &mount_dir.to_string_lossy());
+            settle();
+            let after_remount = rig.daemon.client.get_state().expect("GetState remount");
+            assert_eq!(
+                dest_summary(&after_remount, &dest_id).destination.kind,
+                DestinationKind::Local { path: new_repo },
+                "(a) path did not revert to /old when UDisks2 returned"
+            );
+
+            rig.daemon.stop();
+        },
+    );
+}
+
 /// AC-M9-706-3 (a), (b), (c): disconnected removable destination stays calm (`has_problem=false`,
 /// `destinations_have_attention=false`, `is_overdue=false`, no `BackupOverdue` notification),
 /// persists `last_connected_at_unix`, and sends a calm reminder after 14 days at most once per

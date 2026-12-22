@@ -511,9 +511,10 @@ fn save_update(
         &mut updated,
         accepted.new_repository,
     );
+    let path_changed = connection_changed(&guard.config.destinations[idx].kind, &updated.kind);
     match &detected_removable {
         Some(meta) => meta.apply_to(&mut updated),
-        None if matches!(updated.kind, DestinationKind::Local { .. }) => {
+        None if !path_changed && matches!(updated.kind, DestinationKind::Local { .. }) => {
             updated.take_removable_metadata_from(&guard.config.destinations[idx]);
         }
         None => updated.clear_removable_metadata(),
