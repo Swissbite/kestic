@@ -1854,9 +1854,21 @@ fn ac_m8_551_1_scan_missing_exclude_folders_and_guardrails() {
         tmp.path().join("escaped*star").to_string_lossy()
     );
 
-    // (b2) ignore_case = true (--iexclude-file) matches differently-cased existing folders.
-    let icase_folders = vec!["$HOME/existing".to_string(), "$HOME/missing".to_string()];
-    let icase_lines = "$HOME/existing\n$HOME/missing";
+    // (b2) ignore_case = true (--iexclude-file) matches differently-cased existing folders,
+    // including backtracking across empty case-collision siblings, and literal '\' in folders.
+    let icase_cache_upper = home.join("Cache");
+    let icase_cache_lower_sub = home.join("cache/sub");
+    let backslash_dir = home.join(r"dir\name");
+    std::fs::create_dir_all(&icase_cache_upper).expect("create Cache");
+    std::fs::create_dir_all(&icase_cache_lower_sub).expect("create cache/sub");
+    std::fs::create_dir_all(&backslash_dir).expect("create dir\\name");
+
+    let icase_folders = vec![
+        "$HOME/existing".to_string(),
+        "$HOME/missing".to_string(),
+        r"$HOME/dir\name".to_string(),
+    ];
+    let icase_lines = "$HOME/existing\n$HOME/Cache/sub\n$HOME/missing";
     let icase_plan =
         scan_missing_exclude_folders(&source, &icase_folders, icase_lines, Some(&home), true);
     assert_eq!(icase_plan.missing_folders.len(), 1);

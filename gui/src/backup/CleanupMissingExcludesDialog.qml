@@ -184,8 +184,10 @@ Kirigami.Dialog {
                     dialog.sourcePath,
                     JSON.stringify(dialog.sourceFolders),
                     dialog.sourceLinesText,
-                    JSON.stringify(dialog.selectedFolderIndices()),
-                    JSON.stringify(dialog.selectedLineNumbers()),
+                    JSON.stringify({
+                        folder_indices: dialog.selectedFolderIndices(),
+                        line_numbers: dialog.selectedLineNumbers()
+                    }),
                     dialog.ignoreCase
                 ));
             }

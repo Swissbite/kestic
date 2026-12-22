@@ -6,7 +6,7 @@
 use crate::exclude_import::unescape_exclude_path;
 use crate::excludes::{ExcludeLineKind, classify_exclude_line, expand_folder_rule_path};
 use crate::model::Backup;
-use crate::mount::{MountInspector, check_source_status_with};
+use crate::mount::{MountInspector, check_source_status_with, parse_mountinfo};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::io::ErrorKind;
@@ -55,33 +55,75 @@ fn path_exists_on_disk(target: &Path, ignore_case: bool) -> bool {
         }
         Ok(_) | Err(_) => return true,
     }
-    let mut current = PathBuf::from("/");
-    for comp in target.components() {
-        let std::path::Component::Normal(seg) = comp else {
-            continue;
-        };
-        let exact = current.join(seg);
-        if std::fs::metadata(&exact).is_ok() {
-            current = exact;
-            continue;
-        }
-        let target_lower = seg.to_string_lossy().to_lowercase();
-        let Ok(entries) = std::fs::read_dir(&current) else {
+    let components: Vec<_> = target
+        .components()
+        .filter_map(|c| match c {
+            std::path::Component::Normal(seg) => Some(seg),
+            _ => None,
+        })
+        .collect();
+    if components.is_empty() {
+        return true;
+    }
+
+    let mut stack = vec![(PathBuf::from("/"), 0usize)];
+    let mut visited = 0usize;
+    const MAX_VISITED: usize = 256;
+
+    while let Some((current, idx)) = stack.pop() {
+        if idx == components.len() {
             return true;
+        }
+        visited += 1;
+        if visited > MAX_VISITED {
+            return true;
+        }
+        let seg = components[idx];
+        let target_lower = seg.to_string_lossy().to_lowercase();
+        let entries = match std::fs::read_dir(&current) {
+            Ok(entries) => entries,
+            Err(err) if err.kind() == ErrorKind::NotFound => continue,
+            Err(_) => return true,
         };
-        let found = entries
-            .flatten()
-            .find(|entry| entry.file_name().to_string_lossy().to_lowercase() == target_lower);
-        match found {
-            Some(entry) => current = entry.path(),
-            None => return false,
+        for entry in entries {
+            let Ok(entry) = entry else {
+                return true;
+            };
+            if entry.file_name().to_string_lossy().to_lowercase() == target_lower {
+                let candidate = entry.path();
+                if idx + 1 == components.len() {
+                    if !matches!(std::fs::metadata(&candidate), Err(err) if err.kind() == ErrorKind::NotFound)
+                    {
+                        return true;
+                    }
+                } else {
+                    stack.push((candidate, idx + 1));
+                }
+            }
         }
     }
-    true
+    false
 }
 
 fn is_path_not_found(target: &Path, ignore_case: bool) -> bool {
     !path_exists_on_disk(target, ignore_case)
+}
+
+fn resolve_literal_folder_rule(trimmed: &str, home_dir: Option<&Path>) -> Option<PathBuf> {
+    if trimmed.is_empty() || trimmed.contains(['\0', '\r']) {
+        return None;
+    }
+    if trimmed.split('/').any(|c| c == "..") {
+        return None;
+    }
+    if trimmed == "$HOME" || trimmed.starts_with("$HOME/") {
+        home_dir?;
+        return Some(expand_folder_rule_path(trimmed, home_dir));
+    }
+    if trimmed.starts_with('/') {
+        return Some(PathBuf::from(trimmed));
+    }
+    None
 }
 
 fn resolve_expert_anchored_path(trimmed: &str, home_dir: Option<&Path>) -> Option<PathBuf> {
@@ -122,7 +164,7 @@ fn scan_with_reachability(
     let mut missing_folders = Vec::new();
     for (index, rule) in folders.iter().enumerate() {
         let trimmed = rule.trim_start();
-        let Some(target) = resolve_expert_anchored_path(trimmed, home_dir) else {
+        let Some(target) = resolve_literal_folder_rule(trimmed, home_dir) else {
             continue;
         };
         if is_path_not_found(&target, ignore_case) {
@@ -162,8 +204,17 @@ pub fn is_backup_source_reachable(
     home_dir: Option<&Path>,
     inspector: &dyn MountInspector,
 ) -> bool {
-    !backup.source.path.as_os_str().is_empty()
-        && check_source_status_with(backup, home_dir, inspector).is_ok()
+    if backup.source.path.as_os_str().is_empty() {
+        return false;
+    }
+    if matches!(backup.source.kind, crate::model::SourceKind::Drive)
+        && !inspector
+            .read_mountinfo()
+            .is_ok_and(|raw| !parse_mountinfo(&raw).is_empty())
+    {
+        return false;
+    }
+    check_source_status_with(backup, home_dir, inspector).is_ok()
         && std::fs::metadata(&backup.source.path).is_ok_and(|m| m.is_dir())
 }
 

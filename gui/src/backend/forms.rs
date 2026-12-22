@@ -407,7 +407,9 @@ impl qobject::KesticApp {
     ) -> i32 {
         let lookup = Self::lookup_backup_for_cleanup(&backup_id.to_string());
         let source = source_path.to_string();
-        let folders: Vec<String> = parsed(folders_json).unwrap_or_default();
+        let Some(folders) = parsed::<Vec<String>>(folders_json) else {
+            return self.run_background_answer(super::Lane::Alone, || (false, String::new()));
+        };
         let lines = lines_text.to_string();
         self.run_background_answer(super::Lane::Alone, move || {
             let home = current_home_dir();
@@ -439,16 +441,23 @@ impl qobject::KesticApp {
         source_path: &QString,
         folders_json: &QString,
         lines_text: &QString,
-        selected_folder_indices_json: &QString,
-        selected_lines_json: &QString,
+        selected_json: &QString,
         ignore_case: bool,
     ) -> i32 {
+        #[derive(serde::Deserialize, Default)]
+        struct CleanupSelectedDto {
+            #[serde(default)]
+            folder_indices: Vec<usize>,
+            #[serde(default)]
+            line_numbers: Vec<usize>,
+        }
         let lookup = Self::lookup_backup_for_cleanup(&backup_id.to_string());
         let source = source_path.to_string();
-        let folders: Vec<String> = parsed(folders_json).unwrap_or_default();
+        let Some(folders) = parsed::<Vec<String>>(folders_json) else {
+            return self.run_background_answer(super::Lane::Alone, || (false, String::new()));
+        };
         let lines = lines_text.to_string();
-        let selected_folders: Vec<usize> = parsed(selected_folder_indices_json).unwrap_or_default();
-        let selected_lines: Vec<usize> = parsed(selected_lines_json).unwrap_or_default();
+        let selected: CleanupSelectedDto = parsed(selected_json).unwrap_or_default();
         self.run_background_answer(super::Lane::Alone, move || {
             let home = current_home_dir();
             let (new_folders, new_lines_text) = match lookup {
@@ -457,7 +466,7 @@ impl qobject::KesticApp {
                     &b,
                     &folders,
                     &lines,
-                    (&selected_folders, &selected_lines),
+                    (&selected.folder_indices, &selected.line_numbers),
                     home.as_deref(),
                     &kestic_core::mount::SystemMountInspector,
                     ignore_case,
@@ -466,8 +475,8 @@ impl qobject::KesticApp {
                     std::path::Path::new(&source),
                     &folders,
                     &lines,
-                    &selected_folders,
-                    &selected_lines,
+                    &selected.folder_indices,
+                    &selected.line_numbers,
                     home.as_deref(),
                     ignore_case,
                 ),
