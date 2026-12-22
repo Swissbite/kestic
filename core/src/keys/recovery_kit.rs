@@ -698,9 +698,14 @@ fn read_regular_snooze_file(path: &Path) -> Option<String> {
         Mode::empty(),
     )
     .ok()?;
-    let mut file = std::fs::File::from(fd);
+    let file = std::fs::File::from(fd);
     let mut buf = String::new();
-    file.read_to_string(&mut buf).ok()?;
+    file.take(MAX_SNOOZE_FILE_BYTES + 1)
+        .read_to_string(&mut buf)
+        .ok()?;
+    if buf.len() as u64 > MAX_SNOOZE_FILE_BYTES {
+        return None;
+    }
     Some(buf)
 }
 

@@ -251,6 +251,7 @@ fn ac_m9_478_1_fake_restic_order_file_mode_redaction_and_failures() {
     let pw = SecretText::from_string(secret.clone());
 
     assert_fake_restic_flow(&d, &dest, &ctx, &pw);
+    assert_fake_restic_edge_cases(&resolved, &runtime_dir, &dest, &ctx, &pw);
     assert_runtime_dir_fail_closed(dir.path(), &runtime);
     let parsed = KeyList::parse(&format!(
         r#"[{{"current":true,"id":"{kit_id}","userName":"u","hostName":"h","created":"2026-12-01 10:00:00"}}]"#
@@ -294,8 +295,11 @@ if [[ -n "$PW_FILE" ]]; then
 fi
 if [[ "$*" == *"key list"* ]]; then
   case "$SCEN" in
-    ok|snap_exit12|snap_err)
+    ok|snap_null|snap_bad_json|snap_timeout|snap_exit12|snap_err|backend_err_redact)
       echo '[{{"current":true,"id":"{kit_id}","userName":"u","hostName":"h","created":"2026-12-01 10:00:00"}}]'
+      exit 0 ;;
+    empty_key_list)
+      echo '[]'
       exit 0 ;;
     other)
       echo '[{{"current":true,"id":"{other_id}","userName":"u","hostName":"h","created":"2026-12-01 10:00:00"}}]'
@@ -317,9 +321,15 @@ fi
 if [[ "$*" == *"snapshots"* ]]; then
   case "$SCEN" in
     ok) echo '[]'; exit 0 ;;
+    snap_null) echo 'null'; exit 0 ;;
+    snap_bad_json) echo '{{not-json'; exit 0 ;;
+    snap_timeout) sleep 2; echo '[]'; exit 0 ;;
     snap_exit12) echo 'wrong password' >&2; exit 12 ;;
     snap_err)
       printf 'boom %s %s\n' "$(cat "{secret_file}")" "$(cat "{escaped_file}")" >&2
+      exit 1 ;;
+    backend_err_redact)
+      printf 'backend leaked %s\n' "${{RESTIC_REST_PASSWORD:-missing}}" >&2
       exit 1 ;;
   esac
 fi
@@ -411,6 +421,73 @@ fn assert_fake_restic_flow(
             other => panic!("{scen}: expected Error, got {other:?}"),
         }
     }
+}
+
+fn assert_fake_restic_edge_cases(
+    resolved: &ResolvedRestic,
+    runtime_dir: &KeyRuntimeDir,
+    dest: &Destination,
+    ctx: &FakeKitCtx<'_>,
+    pw: &SecretText,
+) {
+    let d = deps(resolved, Path::new("/bin/false"), runtime_dir);
+
+    // snapshots returning null counts as Matched (empty repository).
+    fs::write(ctx.scenario_path, "snap_null").expect("scen");
+    assert_eq!(
+        run_test_recovery_kit(&d, dest, &BackendCredentials::none(), ctx.kit_id, pw),
+        TestKitOutcome::Matched {
+            matched_key_id: ctx.kit_id.parse().expect("id")
+        }
+    );
+
+    // key list returning [] and snapshots returning invalid JSON map to Error.
+    for scen in ["empty_key_list", "snap_bad_json"] {
+        fs::write(ctx.scenario_path, scen).expect("scen");
+        let res = run_test_recovery_kit(&d, dest, &BackendCredentials::none(), ctx.kit_id, pw);
+        assert!(
+            matches!(res, TestKitOutcome::Error { .. }),
+            "{scen} must map to Error, got {res:?}"
+        );
+    }
+
+    // Backend credential redaction in snapshots error detail.
+    let backend_secret = strong_password();
+    let backend = BackendCredentials::rest(Some(
+        kestic_core::secrets::SecretValue::from_str_secret(backend_secret.clone()),
+    ));
+    fs::write(ctx.scenario_path, "backend_err_redact").expect("scen");
+    match run_test_recovery_kit(&d, dest, &backend, ctx.kit_id, pw) {
+        TestKitOutcome::Error { detail, .. } => {
+            assert_no_secret(&detail, &backend_secret, "backend secret redacted");
+        }
+        other => panic!("backend_err_redact: expected Error, got {other:?}"),
+    }
+
+    // Timeout maps to DestinationUnreachable and leaves password_dir empty.
+    let mut short_deps = deps(resolved, Path::new("/bin/false"), runtime_dir);
+    short_deps.limit = Duration::from_millis(250);
+    short_deps.kill_grace = Duration::from_millis(200);
+    fs::write(ctx.scenario_path, "snap_timeout").expect("scen");
+    match run_test_recovery_kit(
+        &short_deps,
+        dest,
+        &BackendCredentials::none(),
+        ctx.kit_id,
+        pw,
+    ) {
+        TestKitOutcome::Error { error_kind, .. } => {
+            assert_eq!(error_kind, ErrorKind::DestinationUnreachable);
+        }
+        other => panic!("snap_timeout: expected Error, got {other:?}"),
+    }
+    assert!(
+        fs::read_dir(runtime_dir.password_dir())
+            .expect("read password dir")
+            .next()
+            .is_none(),
+        "password_dir must be empty after timeout"
+    );
 }
 
 fn assert_runtime_dir_fail_closed(dir: &Path, runtime: &Path) {

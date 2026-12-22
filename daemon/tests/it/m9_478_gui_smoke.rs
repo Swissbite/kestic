@@ -52,6 +52,7 @@ fn ac_m9_478_5_recovery_kit_test_dialog_gui_smoke() {
                 fs::create_dir_all(&work).expect("work");
                 let repo = work.join("repo");
                 let gate = work.join("gate");
+                let err_file = work.join("err");
                 let daily_pw = strong_password();
                 let kit_pw = new_kit_passphrase().expect("kit pw");
                 let copied = copy_template_repo_with_passwords(
@@ -68,10 +69,15 @@ fn ac_m9_478_5_recovery_kit_test_dialog_gui_smoke() {
                     &wrap,
                     &format!(
                         "#!/usr/bin/env bash\n\
+                         if [[ \"$*\" == *\"key list\"* && -f \"{err_file}\" ]]; then\n\
+                           echo 'boom <b>&<img src=x>' >&2\n\
+                           exit 1\n\
+                         fi\n\
                          if [[ \"$*\" == *\"key list\"* && -f \"{gate}\" ]]; then\n\
                            while [[ -f \"{gate}\" ]]; do sleep 0.05; done\n\
                          fi\n\
                          exec \"{real_bin}\" \"$@\"\n",
+                        err_file = err_file.display(),
                         gate = gate.display(),
                     ),
                 );
@@ -120,6 +126,7 @@ fn ac_m9_478_5_recovery_kit_test_dialog_gui_smoke() {
 
                 let dbus_addr = std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("dbus");
                 let gate_str = gate.display().to_string();
+                let err_str = err_file.display().to_string();
                 let out = format!("target/smoke-artifacts/m9-478-kit-test-{layout}-{lang}.png");
                 SmokeContext {
                     kestic_bin: &find_kestic_binary(),
@@ -137,6 +144,7 @@ fn ac_m9_478_5_recovery_kit_test_dialog_gui_smoke() {
                         ("KESTIC_SMOKE_KIT_PW", &kit_pw),
                         ("KESTIC_SMOKE_DAILY_PW", &daily_pw),
                         ("KESTIC_SMOKE_GATE_FILE", &gate_str),
+                        ("KESTIC_SMOKE_ERR_FILE", &err_str),
                     ],
                 );
                 daemon2.stop();
@@ -231,13 +239,26 @@ fn ac_m9_478_6_kit_reminder_overview_and_settings_gui_smoke() {
                 let daemon2 = spawn_m3_daemon(root, opts2);
 
                 let dbus_addr = std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("dbus");
+                let cfg_dir = daemon2
+                    .config_path
+                    .parent()
+                    .expect("config parent")
+                    .display()
+                    .to_string();
                 let out = format!("target/smoke-artifacts/m9-478-kit-reminder-{layout}-{lang}.png");
                 SmokeContext {
                     kestic_bin: &find_kestic_binary(),
                     iso: &IsolatedEnv::adopt(&work),
                     dbus_addr: &dbus_addr,
                 }
-                .run_with_env("m9-478-kit-reminder", layout, lang, &out, &[], &[]);
+                .run_with_env(
+                    "m9-478-kit-reminder",
+                    layout,
+                    lang,
+                    &out,
+                    &[],
+                    &[("KESTIC_SMOKE_CONFIG_DIR", &cfg_dir)],
+                );
 
                 // Verify snooze file was persisted with the active key ID.
                 let state_dir = work.join("state/kestic");

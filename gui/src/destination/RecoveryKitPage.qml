@@ -144,7 +144,7 @@ ActionScrollablePage {
             testKitRequest = -1;
             testingKit = false;
             testKitPassphraseField.text = "";
-            var parsed = JSON.parse(answer);
+            var parsed = ok ? rootWindow.parseJsonOr(answer, {}) : {};
             testKitStatus = parsed.status || "error";
             testKitMessage = parsed.message || "";
             testKitDetail = parsed.detail || "";
@@ -181,7 +181,7 @@ ActionScrollablePage {
     Component.onCompleted: {
         refreshStatus();
         if (autoOpenTestDialog && kitStatus.has_kit) {
-            Qt.callLater(function() { page.openTestKitDialog(); });
+            Qt.callLater(function() { if (page) page.openTestKitDialog(); });
         }
     }
     Component.onDestruction: {
@@ -235,7 +235,7 @@ ActionScrollablePage {
             objectName: "recoveryKitShowCommandAction"
             icon.name: "utilities-terminal-symbolic"
             text: Texts.label("show_command")
-            enabled: page.destinationId !== "" && !page.submitting && !page.removingKey
+            enabled: page.destinationId !== "" && !page.locked
             onTriggered: rootWindow.openShowCommandDialog(
                 appBackend.getCommandText("key_list,key_add,key_remove", "", page.destinationId),
                 page.title

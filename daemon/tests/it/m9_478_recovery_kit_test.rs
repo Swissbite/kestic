@@ -26,7 +26,8 @@ use kestic_core::clock::FakeClock;
 use kestic_core::config::save_config;
 use kestic_core::keys::recovery_kit::new_kit_passphrase;
 use kestic_core::model::{
-    ActiveRecoveryKit, Backup, Destination, DestinationId, DestinationKind, Source,
+    ActiveRecoveryKit, Backup, Destination, DestinationId, DestinationKind, PendingKeyRemoval,
+    Source,
 };
 use kestic_core::secrets::{SecretKind, SecretStore, SecretValue};
 use kestic_daemon::dbus_api::proxy::{Kestic1Proxy, StatusChangedStream};
@@ -374,6 +375,53 @@ fn ac_m9_478_1_d_rest_auth_backend_secret_and_read_only() {
                 .expect("unlocked read-only rest must succeed");
             assert_eq!(res.status, TestRecoveryKitStatus::Matched);
             daemon.stop();
+
+            // Anonymous REST (no username -> empty backend_secret_slots) must succeed while locked!
+            let anon_data = root.join("rest-anon-data");
+            let anon = RestServerGuard::start_no_auth(&anon_data);
+            let anon_dest = Destination::new(
+                "AnonRest",
+                DestinationKind::Rest {
+                    url: anon.url,
+                    username: None,
+                },
+            )
+            .expect("anon rest dest");
+            let anon_bus = variant.bus_name("M9_478_REST_ANON");
+            let anon_store = Arc::new(LockableSecretStore::new(false));
+            let anon_daemon = spawn_with_store_and_clock(
+                root,
+                "rest-anon",
+                &anon_bus,
+                &variant.bin,
+                Arc::clone(&anon_store),
+                Arc::clone(&clock),
+            );
+            anon_daemon
+                .client
+                .add_destination(&anon_dest, "init", &daily_pw, &BackendSecrets::default())
+                .expect("add anon rest");
+            anon_daemon
+                .client
+                .activate_recovery_kit(anon_dest.id.as_str(), &kit_pw, true, "")
+                .expect("activate anon kit");
+            anon_daemon.stop();
+
+            anon_store.locked.store(true, Ordering::SeqCst);
+            let anon_daemon = spawn_with_store_and_clock(
+                root,
+                "rest-anon",
+                &anon_bus,
+                &variant.bin,
+                Arc::clone(&anon_store),
+                Arc::clone(&clock),
+            );
+            let anon_res = anon_daemon
+                .client
+                .test_recovery_kit(anon_dest.id.as_str(), &kit_pw)
+                .expect("locked anonymous rest must succeed");
+            assert_eq!(anon_res.status, TestRecoveryKitStatus::Matched);
+            anon_daemon.stop();
         },
     );
 }
@@ -437,6 +485,7 @@ exec "{real_bin}" "$@"
                 Arc::clone(&clock),
             );
 
+            let pending_id = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
             let mut d1 = local_dest("Dest1", &repo1);
             d1.set_active_recovery_kit(
                 ActiveRecoveryKit {
@@ -444,7 +493,11 @@ exec "{real_bin}" "$@"
                     created: Some("2026-01-01 10:00:00".to_owned()),
                     owner: Some("u@h".parse().expect("owner")),
                 },
-                None,
+                Some(PendingKeyRemoval {
+                    key_id: pending_id.parse().expect("pending"),
+                    owner: "u@h".parse().expect("owner"),
+                    created: "2026-01-01 09:00:00".to_owned(),
+                }),
             );
             let mut d2 = local_dest("Dest2", &repo2);
             d2.set_active_recovery_kit(
@@ -622,6 +675,44 @@ fn assert_concurrency_while_gated(daemon: &M3Daemon, ctx: &GatedConcurrencyCtx<'
             .unwrap_err(),
         already,
     );
+    assert_dbus_error_name(
+        &daemon
+            .client
+            .change_repository_password(ctx.d1.id.as_str(), &strong_password())
+            .unwrap_err(),
+        already,
+    );
+    let pending_id = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
+    assert_dbus_error_name(
+        &daemon
+            .client
+            .remove_key(ctx.d1.id.as_str(), pending_id)
+            .unwrap_err(),
+        already,
+    );
+    let rev = daemon
+        .client
+        .get_state()
+        .expect("state")
+        .destinations
+        .into_iter()
+        .find(|d| d.destination.id == ctx.d1.id)
+        .expect("d1")
+        .revision;
+    assert_dbus_error_name(
+        &daemon
+            .client
+            .update_destination(
+                ctx.d1,
+                "connect",
+                "",
+                &BackendSecrets::default(),
+                true,
+                &rev,
+            )
+            .unwrap_err(),
+        already,
+    );
 
     // Concurrent TestRecoveryKit on d2 succeeds!
     let d2_res = daemon
@@ -639,6 +730,249 @@ fn assert_concurrency_while_gated(daemon: &M3Daemon, ctx: &GatedConcurrencyCtx<'
 
     // Release gate and confirm d1 test completes cleanly.
     fs::remove_file(ctx.gate).expect("release gate");
+}
+
+/// AC-M9-478-2 (d): post-`init_in_place` `set_secret` failure clears recorded test timestamp;
+/// SQLite write failure returns `tested_at_unix: None` instead of reporting fake persistence.
+#[test]
+fn ac_m9_478_2_post_init_failure_clears_and_readonly_db_honest() {
+    run_isolated_test(
+        "ac_m9_478_2_post_init_failure_clears_and_readonly_db_honest",
+        "KESTIC_M9_478_FAIL_CLEAR_INNER",
+        |root| {
+            use std::os::unix::fs::PermissionsExt;
+
+            let _fakes = StdFakes::start();
+            let variant = latest_variant();
+            let work = root.join("fc");
+            let repo = work.join("repo");
+            let daily_pw = strong_password();
+            let kit_pw = new_kit_passphrase().expect("kit pw");
+            let _copied = copy_template_repo_with_passwords(&variant.bin, &repo, &daily_pw, None);
+
+            let store = Arc::new(LockableSecretStore::new(false));
+            let clock = Arc::new(FakeClock::new(T0));
+            let bus = variant.bus_name("M9_478_FC");
+            let daemon = spawn_with_store_and_clock(
+                root,
+                "fc",
+                &bus,
+                &variant.bin,
+                Arc::clone(&store),
+                Arc::clone(&clock),
+            );
+            let dest = local_dest("FailClear", &repo);
+            store
+                .set_secret(
+                    &dest.id,
+                    &SecretKind::Repo,
+                    &SecretValue::from_str_secret(daily_pw),
+                )
+                .expect("store");
+            let mut cfg = load_config(&daemon.config_path).expect("cfg");
+            cfg.destinations.push(dest.clone());
+            save_config(&daemon.config_path, &cfg).expect("save cfg");
+            daemon.stop();
+
+            let daemon = spawn_with_store_and_clock(
+                root,
+                "fc",
+                &bus,
+                &variant.bin,
+                Arc::clone(&store),
+                Arc::clone(&clock),
+            );
+            daemon
+                .client
+                .activate_recovery_kit(dest.id.as_str(), &kit_pw, true, "")
+                .expect("activate");
+            let db_path = daemon.state_dir.join("history.db");
+            daemon.stop();
+
+            // Make history.db read-only and verify matched never claims persistence on SQLite failure.
+            let orig_mode = fs::metadata(&db_path).expect("meta").permissions();
+            fs::set_permissions(&db_path, fs::Permissions::from_mode(0o444)).expect("chmod 0444");
+            let daemon = spawn_with_store_and_clock(
+                root,
+                "fc",
+                &bus,
+                &variant.bin,
+                Arc::clone(&store),
+                Arc::clone(&clock),
+            );
+            let res = daemon
+                .client
+                .test_recovery_kit(dest.id.as_str(), &kit_pw)
+                .expect("test with readonly db");
+            assert_eq!(res.status, TestRecoveryKitStatus::Matched);
+            assert_eq!(
+                res.tested_at_unix, None,
+                "SQLite write failure must not report tested_at_unix"
+            );
+            daemon.stop();
+            fs::set_permissions(&db_path, orig_mode).expect("restore mode");
+
+            // Now with writable DB, record matched, then lock SecretStore so init_in_place
+            // succeeds in prepare_repository and fails set_secret.
+            let daemon = spawn_with_store_and_clock(
+                root,
+                "fc",
+                &bus,
+                &variant.bin,
+                Arc::clone(&store),
+                Arc::clone(&clock),
+            );
+            let matched = daemon
+                .client
+                .test_recovery_kit(dest.id.as_str(), &kit_pw)
+                .expect("match");
+            assert_eq!(matched.tested_at_unix, Some(T0.unix_timestamp()));
+
+            store.locked.store(true, Ordering::SeqCst);
+            let rev = daemon
+                .client
+                .get_state()
+                .expect("state")
+                .destinations
+                .into_iter()
+                .find(|d| d.destination.id == dest.id)
+                .expect("dest")
+                .revision;
+            fs::remove_dir_all(&repo).expect("remove repo");
+            fs::create_dir_all(&repo).expect("recreate repo");
+            let err = daemon
+                .client
+                .update_destination(
+                    &dest,
+                    "init",
+                    &strong_password(),
+                    &BackendSecrets::default(),
+                    false,
+                    &rev,
+                )
+                .expect_err("locked set_secret must fail");
+            let dbus_err: KesticDbusError = err.into();
+            assert_eq!(dbus_err.code(), ServiceErrorCode::SecretStoreLocked);
+            assert_eq!(dest_tested_at(&daemon, &dest.id), None);
+            daemon.stop();
+        },
+    );
+}
+
+/// AC-M9-478-3 (c) reverse direction: `TestRecoveryKit` returns `AlreadyRunning` while
+/// `UpdateDestination` is running restic.
+#[test]
+fn ac_m9_478_3_reverse_update_destination_blocks_test_kit() {
+    run_isolated_test(
+        "ac_m9_478_3_reverse_update_destination_blocks_test_kit",
+        "KESTIC_M9_478_REV_UPD_INNER",
+        |root| {
+            let _fakes = StdFakes::start();
+            let variant = restic_variants_latest()
+                .into_iter()
+                .next()
+                .expect("latest restic");
+            let work = root.join("rev");
+            let repo = work.join("repo");
+            let gate = work.join("gate");
+            let started = work.join("started");
+            let daily_pw = strong_password();
+            let kit_pw = new_kit_passphrase().expect("kit pw");
+            let copied =
+                copy_template_repo_with_passwords(&variant.bin, &repo, &daily_pw, Some(&kit_pw));
+            let k1 = copied.kit_key_id.expect("k1");
+
+            let real_bin = variant.bin.display().to_string();
+            let wrap = work.join("gated-update-restic");
+            write_executable(
+                &wrap,
+                &format!(
+                    "#!/usr/bin/env bash\n\
+                     if [[ \"$*\" == *\"cat\"*\"config\"* && -f \"{gate}\" ]]; then\n\
+                       echo 1 > \"{started}\"\n\
+                       while [[ -f \"{gate}\" ]]; do sleep 0.05; done\n\
+                     fi\n\
+                     exec \"{real_bin}\" \"$@\"\n",
+                    gate = gate.display(),
+                    started = started.display(),
+                ),
+            );
+
+            let store = Arc::new(LockableSecretStore::new(false));
+            let clock = Arc::new(FakeClock::new(T0));
+            let bus = variant.bus_name("M9_478_REV");
+            let daemon = spawn_with_store_and_clock(
+                root,
+                "rev",
+                &bus,
+                &wrap,
+                Arc::clone(&store),
+                Arc::clone(&clock),
+            );
+            let mut dest = local_dest("RevUpd", &repo);
+            dest.set_active_recovery_kit(
+                ActiveRecoveryKit {
+                    key_id: k1.parse().expect("k1"),
+                    created: Some("2026-01-01 10:00:00".to_owned()),
+                    owner: Some("u@h".parse().expect("owner")),
+                },
+                None,
+            );
+            store
+                .set_secret(
+                    &dest.id,
+                    &SecretKind::Repo,
+                    &SecretValue::from_str_secret(daily_pw),
+                )
+                .expect("secret");
+            let mut cfg = load_config(&daemon.config_path).expect("cfg");
+            cfg.destinations.push(dest.clone());
+            save_config(&daemon.config_path, &cfg).expect("save cfg");
+            daemon.stop();
+
+            let daemon = spawn_with_store_and_clock(
+                root,
+                "rev",
+                &bus,
+                &wrap,
+                Arc::clone(&store),
+                Arc::clone(&clock),
+            );
+            let rev = daemon
+                .client
+                .get_state()
+                .expect("state")
+                .destinations
+                .into_iter()
+                .find(|d| d.destination.id == dest.id)
+                .expect("dest")
+                .revision;
+            fs::write(&gate, b"hold").expect("gate");
+            let client_t = daemon.client.clone();
+            let dest_t = dest.clone();
+            let handle = thread::spawn(move || {
+                client_t.update_destination(
+                    &dest_t,
+                    "connect",
+                    "",
+                    &BackendSecrets::default(),
+                    true,
+                    &rev,
+                )
+            });
+            wait_until_within(Duration::from_secs(10), "update gated", || started.exists());
+
+            let err = daemon
+                .client
+                .test_recovery_kit(dest.id.as_str(), &kit_pw)
+                .expect_err("TestRecoveryKit must be refused during UpdateDestination");
+            assert_eq!(err.code(), ServiceErrorCode::AlreadyRunning);
+
+            fs::remove_file(&gate).expect("release");
+            handle.join().expect("join").expect("update finished");
+            daemon.stop();
+        },
+    );
 }
 
 /// AC-M9-478-4 (a), (c): `SetRecoveryKitReminder` validates 0/6/12, persists in `config.toml`,
@@ -730,12 +1064,29 @@ fn ac_m9_478_4_reminder_setting_and_calm_overall_status() {
                 0
             );
 
-            // Valid intervals persist and keep overall status calm with zero notifications.
+            // Subscribe to StatusChanged and verify valid intervals persist with calm status and zero notifications.
+            let conn = zbus::block_on(zbus::Connection::session()).expect("session");
+            let proxy = zbus::block_on(
+                Kestic1Proxy::builder(&conn)
+                    .destination(bus.as_str())
+                    .path(kestic_daemon::dbus_api::KESTIC_OBJECT_PATH)
+                    .build(),
+            )
+            .expect("proxy");
+            let mut status_stream =
+                zbus::block_on(proxy.receive_status_changed()).expect("status stream");
+
             for months in [6u32, 12, 0] {
                 daemon
                     .client
                     .set_recovery_kit_reminder(months)
                     .expect("set interval");
+                let status_json = zbus::block_on(tokio_like_next_status(&mut status_stream))
+                    .expect("StatusChanged must fire on SetRecoveryKitReminder");
+                assert!(
+                    !status_json.contains(r#""tray_status":"needs_attention""#),
+                    "kit test reminder must not set tray attention: {status_json}"
+                );
                 let state = daemon.client.get_state().expect("state");
                 assert_eq!(state.config.recovery_kit_reminder_months, months);
                 assert_ne!(state.overall.kind, OverallStatusKind::Warning);

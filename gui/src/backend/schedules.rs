@@ -220,7 +220,7 @@ impl qobject::KesticApp {
     }
 
     pub(super) fn set_recovery_kit_reminder(self: Pin<&mut Self>, interval_months: i32) -> i32 {
-        let months = u32::try_from(interval_months).unwrap_or(0);
+        let months = u32::try_from(interval_months).unwrap_or(u32::MAX);
         self.request_daemon(
             Lane::settings(),
             move |client| client.set_recovery_kit_reminder(months),

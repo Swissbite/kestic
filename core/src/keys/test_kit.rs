@@ -71,7 +71,9 @@ pub enum TestKitOutcome {
 
 fn redact_detail(raw: &str, backend: &BackendCredentials, passphrase: &SecretText) -> String {
     let mut secrets = backend.redaction_values();
-    let pw_str = passphrase.with_str(str::to_owned).ok();
+    let pw_str = passphrase
+        .with_str(|s| zeroize::Zeroizing::new(s.to_owned()))
+        .ok();
     if let Some(ref pw) = pw_str
         && !pw.is_empty()
     {

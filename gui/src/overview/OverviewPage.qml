@@ -515,7 +515,6 @@ Kirigami.ScrollablePage {
                         type: Kirigami.MessageType.Information
                         visible: true
                         showCloseButton: true
-                        breakSentences: true
                         plainText: i18n("Still have your recovery kit for ‘%1’ handy? Test it now.", modelData.name)
                         actions: [
                             Kirigami.Action {

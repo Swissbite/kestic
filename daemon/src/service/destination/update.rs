@@ -220,7 +220,7 @@ pub(crate) fn update_destination_unlocked(
     let setup_mode = parse_setup_mode(mode)?;
     validate_update_password(setup_mode, repo_password).map_err(map_update_password_err)?;
 
-    let (saved, stored_id, deps, monitor_bus, changed, _setup) = {
+    let (saved, stored_id, deps, monitor_bus, changed, _setup, mut update_claim) = {
         let mut guard = shared.lock_unpoisoned();
         let saved = guard
             .config
@@ -247,6 +247,8 @@ pub(crate) fn update_destination_unlocked(
         // A new server's host key checked below stays in Kestic's `known_hosts` until the
         // change is saved, even when another destination on that server is removed meanwhile.
         let setup = changed.then(|| SftpSetupGuard::begin(shared, &mut guard, &updated));
+        let update_claim = (edits_connection || verify_connection)
+            .then(|| DestinationUpdateClaim::acquire(&mut guard, shared, updated.id.clone()));
         (
             saved,
             stored_id,
@@ -254,6 +256,7 @@ pub(crate) fn update_destination_unlocked(
             guard.monitor_bus.clone(),
             changed,
             setup,
+            update_claim,
         )
     };
     let detected_removable =
@@ -288,7 +291,7 @@ pub(crate) fn update_destination_unlocked(
             // A new repository has a new ID: at another address it is another destination.
             return other_repository(shared, &updated.id, revision);
         }
-        init_in_place(&updated, repo_password, &entered, &deps)?
+        init_in_place(shared, &saved, &updated, repo_password, &entered, &deps)?
     } else if changed || credentials_entered || verify_connection {
         let check = DestinationEditCheck {
             saved: &saved,
@@ -323,23 +326,26 @@ pub(crate) fn update_destination_unlocked(
     let new_repository_id = accepted
         .new_repository
         .then(|| accepted.repository_id.clone());
-    // Bound first: the lock taken for the save ends with this statement, before the error arm
-    // takes it again.
-    let save_result = save_update(
-        &mut shared.lock_unpoisoned(),
-        &saved,
-        updated,
-        accepted,
-        revision,
-        detected_removable,
-    );
-    let saved_revision = match save_result {
-        Ok(saved_revision) => saved_revision,
-        Err(err) => {
-            if let Some(id) = new_repository_id {
-                keep_new_repository_id(&mut shared.lock_unpoisoned(), &saved, id.as_ref());
+    let saved_revision = {
+        let mut guard = shared.lock_unpoisoned();
+        if let Some(claim) = update_claim.as_mut() {
+            claim.release_locked(&mut guard);
+        }
+        match save_update(
+            &mut guard,
+            &saved,
+            updated,
+            accepted,
+            revision,
+            detected_removable,
+        ) {
+            Ok(saved_revision) => saved_revision,
+            Err(err) => {
+                if let Some(id) = new_repository_id {
+                    keep_new_repository_id(&mut guard, &saved, id.as_ref());
+                }
+                return Err(err);
             }
-            return Err(err);
         }
     };
     // An SFTP destination moved to another server leaves the old server's lines in Kestic's
@@ -433,6 +439,8 @@ impl DaemonCore {
 /// `init` at the unchanged address (the repository there was deleted), with the entered or the
 /// saved repository password.
 fn init_in_place(
+    shared: &Arc<Mutex<DaemonCore>>,
+    saved: &Destination,
     dest: &Destination,
     repo_password: &str,
     entered: &BackendCredentials,
@@ -475,10 +483,15 @@ fn init_in_place(
     )
     .map_err(map_destination_err)?;
     // The new repository opens only with this password.
-    if !repo_password.is_empty() {
-        store
-            .set_secret(&dest.id, &SecretKind::Repo, &password)
-            .map_err(map_secret_err)?;
+    if !repo_password.is_empty()
+        && let Err(err) = store.set_secret(&dest.id, &SecretKind::Repo, &password)
+    {
+        keep_new_repository_id(
+            &mut shared.lock_unpoisoned(),
+            saved,
+            prepared.repository_id.as_ref(),
+        );
+        return Err(map_secret_err(err));
     }
     Ok(Accepted {
         credentials,
@@ -486,6 +499,46 @@ fn init_in_place(
         repository_id: prepared.repository_id,
         new_repository: true,
     })
+}
+
+struct DestinationUpdateClaim {
+    shared: Arc<Mutex<DaemonCore>>,
+    id: DestinationId,
+    released: bool,
+}
+
+impl DestinationUpdateClaim {
+    fn acquire(guard: &mut DaemonCore, shared: &Arc<Mutex<DaemonCore>>, id: DestinationId) -> Self {
+        guard
+            .claims
+            .exclusive_claiming_destinations
+            .insert(id.clone());
+        Self {
+            shared: Arc::clone(shared),
+            id,
+            released: false,
+        }
+    }
+
+    fn release_locked(&mut self, guard: &mut DaemonCore) {
+        if !self.released {
+            guard
+                .claims
+                .exclusive_claiming_destinations
+                .remove(&self.id);
+            self.released = true;
+        }
+    }
+}
+
+impl Drop for DestinationUpdateClaim {
+    fn drop(&mut self) {
+        if !self.released {
+            let shared = Arc::clone(&self.shared);
+            let mut guard = shared.lock_unpoisoned();
+            self.release_locked(&mut guard);
+        }
+    }
 }
 
 /// Saves an accepted edit under the daemon lock: checks again that the destination exists

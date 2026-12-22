@@ -794,7 +794,7 @@ impl qobject::KesticApp {
     }
 
     /// Snoozes the recovery kit test reminder of `dest_id` (bound to its active key ID) for 30 days.
-    pub(super) fn put_off_kit_test_reminder(&self, dest_id: &QString) {
+    pub(super) fn put_off_kit_test_reminder(mut self: Pin<&mut Self>, dest_id: &QString) {
         let id = dest_id.to_string();
         let key_and_now = {
             let guard = shared_state().lock_unpoisoned();
@@ -817,6 +817,7 @@ impl qobject::KesticApp {
             .get_or_insert_with(KitTestReminderSnoozes::new)
             .insert(id, KitTestReminderSnooze { key_id, at: now });
         std::thread::spawn(save_kit_test_reminder_snoozes_now);
+        self.as_mut().models_updated();
     }
 
     /// Verifies an entered recovery kit passphrase without storing it or saving it in `BlockedAction`.
@@ -829,12 +830,14 @@ impl qobject::KesticApp {
         self.request_daemon_with(
             Lane::slow(&format!("test-kit:{dest_id}")),
             move |client| client.test_recovery_kit(&dest_id, &passphrase),
-            |_| false,
+            |answer| {
+                matches!(
+                    answer,
+                    Ok(dto) if dto.status == kestic_i18n::codes::TestRecoveryKitStatus::Matched
+                )
+            },
             |_, answer| {
                 let reply = test_recovery_kit_reply(answer);
-                if reply["status"] == "matched" {
-                    request_refresh();
-                }
                 (true, reply.to_string())
             },
         )

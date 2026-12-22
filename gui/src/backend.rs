@@ -516,7 +516,7 @@ pub(crate) mod qobject {
         /// Snoozes the recovery kit test reminder for `dest_id` (bound to its active key ID) for 30 days.
         #[qinvokable]
         #[cxx_name = "putOffKitTestReminder"]
-        fn put_off_kit_test_reminder(self: &KesticApp, dest_id: &QString);
+        fn put_off_kit_test_reminder(self: Pin<&mut Self>, dest_id: &QString);
 
         /// Sets the global recovery kit test reminder interval (`0`, `6`, or `12` months).
         #[qinvokable]

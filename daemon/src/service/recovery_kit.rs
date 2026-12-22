@@ -825,10 +825,10 @@ pub(crate) fn test_recovery_kit_unlocked(
         &passphrase,
     );
     drop(passphrase);
+    let result = finish_test_recovery_kit_outcome(shared, &dest, expected_kit_id, outcome);
     drop(mark);
     drop(lease);
-
-    finish_test_recovery_kit_outcome(shared, &dest, expected_kit_id, outcome)
+    result
 }
 
 fn finish_test_recovery_kit_outcome(
@@ -857,8 +857,16 @@ fn finish_test_recovery_kit_outcome(
                 let mut ds = guard.load_destination_maintenance_state(&dest.id);
                 ds.recovery_kit_tested_at = Some(now);
                 ds.recovery_kit_tested_key_id = Some(expected_kit_id);
-                let _ = guard.store_destination_maintenance_state(&dest.id, &ds);
-                (Some(now.unix_timestamp()), Some(guard.state_publication()))
+                match guard.store_destination_maintenance_state(&dest.id, &ds) {
+                    Ok(()) => (Some(now.unix_timestamp()), Some(guard.state_publication())),
+                    Err(err) => {
+                        eprintln!(
+                            "kestic-daemon: failed to persist recovery kit test timestamp for {}: {err}",
+                            dest.id
+                        );
+                        (None, None)
+                    }
+                }
             } else {
                 (None, None)
             };
