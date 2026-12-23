@@ -23,7 +23,7 @@ description: Guidelines and build/verification traps for public documentation, t
   - Use relative `.md` links or `#anchor` references within the same locale (`site/src/integrations/docs-links.ts`).
   - Avoid empty `<a id="…"></a>` anchors (`site/src/integrations/docs-offline.ts`).
   - Keep an H2 `<h2 id="<error_kind>">` heading (not `{#id}`, not H3) for every `ErrorKind::ALL` entry in both `site/src/content/docs/troubleshooting/index.md` and `site/src/content/docs/de/troubleshooting/index.md` (`m7_docs_html.rs`).
-  - `site/src/integrations/docs-offline.ts` enforces `assertNoBrokenEmphasis` and strips `<script type="module">` and root-relative paths so offline HTML works via `file://`.
+  - `site/src/integrations/docs-offline.ts` enforces `assertNoBrokenEmphasis` and rejects `<script type="module">` and root-relative URLs with a build error (`assertNoForbiddenMarkup`), so offline templates and Markdown must use `<script is:inline>` and relative links for `file://`.
 
 ## Showcase Site, Verification & Screenshots
 
