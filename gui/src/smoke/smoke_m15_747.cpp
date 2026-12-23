@@ -21,6 +21,189 @@ namespace {
 
 using m3::loc;
 
+QQuickItem* find_visual_child_named(QQuickItem* root, QLatin1String name) {
+    if (!root) {
+        return nullptr;
+    }
+    if (root->objectName() == name) {
+        return root;
+    }
+    const QList<QQuickItem*> children = root->childItems();
+    for (QQuickItem* child : children) {
+        if (QQuickItem* found = find_visual_child_named(child, name)) {
+            return found;
+        }
+    }
+    return nullptr;
+}
+
+int check_v06_dialog_plain_text_and_preview_unlock(
+    QQuickWindow* w,
+    QObject* backend,
+    const QString& dest_id,
+    const QString& bid,
+    QObject* dlg,
+    QObject* confirm_act,
+    QObject* cmd_act,
+    QObject* cmd_dlg,
+    const QString& lang)
+{
+    // Issue #772 (#747): Preview failure must NOT permanently disable Confirm.
+    CHECK(27442, wait_until([&] {
+        return !backend->property("maintenance_preview_loading").toBool();
+    }, 30000), "maintenance preview did not finish loading");
+    QMetaObject::invokeMethod(
+        backend,
+        "maintenancePreviewReady",
+        Q_ARG(QString, dest_id),
+        Q_ARG(QString, QString()),
+        Q_ARG(QString, QStringLiteral("Preview timed out")));
+    CHECK(27443, wait_until([&] { return dlg->property("previewFailed").toBool(); }, 2000),
+          "Issue #772 (#747): runMaintenanceDialog did not record previewFailed");
+    CHECK(27444, confirm_act->property("enabled").toBool(),
+          "Issue #772 (#747): preview failure must keep confirmRunMaintenanceAction enabled");
+
+    auto find_in_dialog = [](QObject* dialog, const char* name) -> QQuickItem* {
+        if (!dialog) {
+            return nullptr;
+        }
+        auto* content = dialog->property("contentItem").value<QQuickItem*>();
+        return find_visual_child_named(content, QLatin1String(name));
+    };
+
+    // Issue #772 (1.10): Static dialog titles + Text.PlainText body labels with markup names.
+    const QString markup_dest = QStringLiteral("NAS <b>&</b> <img src=x>");
+    const QString markup_backup = QStringLiteral("Home & <b>Files</b>");
+    dlg->setProperty("destName", markup_dest);
+    a11y::settle(w);
+    CHECK_EQ(27445, dlg->property("title").toString(),
+             loc(lang, "Run Maintenance?", "Wartung ausf\u00fchren?"),
+             "Issue #772 (1.10): runMaintenanceDialog title must be static");
+    QQuickItem* maint_dest_lbl = find_in_dialog(dlg, "runMaintenanceDestinationLabel");
+    CHECK(27446, maint_dest_lbl != nullptr && maint_dest_lbl->isVisible()
+        && maint_dest_lbl->property("textFormat").toInt() == 0
+        && maint_dest_lbl->property("text").toString().contains(markup_dest),
+          "Issue #772 (1.10): runMaintenanceDestinationLabel must render markup destination as Text.PlainText");
+
+    QMetaObject::invokeMethod(cmd_act, "trigger");
+    CHECK(27447, wait_until([&] { return cmd_dlg->property("opened").toBool(); }, 5000),
+          "Issue #772 (1.10): showCommandDialog did not open for markup destination");
+    CHECK_EQ(27448, cmd_dlg->property("title").toString(),
+             loc(lang, "Command", "Befehl"),
+             "Issue #772 (1.10): showCommandDialog title must be static");
+    QQuickItem* cmd_ctx_lbl = find_in_dialog(cmd_dlg, "showCommandContextLabel");
+    CHECK(27449, cmd_ctx_lbl != nullptr && cmd_ctx_lbl->isVisible()
+        && cmd_ctx_lbl->property("textFormat").toInt() == 0
+        && cmd_ctx_lbl->property("text").toString() == markup_dest,
+          "Issue #772 (1.10): showCommandContextLabel must render markup destination as Text.PlainText");
+    a11y::settle(w);
+    send_key(w, Qt::Key_Escape);
+    CHECK(27450, wait_until([&] { return !cmd_dlg->property("opened").toBool(); }, 5000),
+          "showCommandDialog did not close after markup check");
+    a11y::settle(w);
+    send_key(w, Qt::Key_Escape);
+    CHECK(27451, wait_until([&] { return !dlg->property("visible").toBool(); }, 5000),
+          "runMaintenanceDialog did not close after markup check");
+
+    // Verify RemoveDestinationDialog static title + Text.PlainText body label.
+    QObject* rm_dest_dlg = lookup<QObject>(w, "removeDestinationDialog");
+    CHECK(27452, rm_dest_dlg != nullptr, "removeDestinationDialog missing");
+    rm_dest_dlg->setProperty("destId", dest_id);
+    rm_dest_dlg->setProperty("destName", markup_dest);
+    QMetaObject::invokeMethod(rm_dest_dlg, "open");
+    CHECK(27453, wait_until([&] { return rm_dest_dlg->property("opened").toBool(); }, 5000),
+          "Issue #772 (1.10): removeDestinationDialog did not open");
+    CHECK_EQ(27454, rm_dest_dlg->property("title").toString(),
+             loc(lang, "Remove Destination?", "Ziel entfernen?"),
+             "Issue #772 (1.10): removeDestinationDialog title must be static");
+    QQuickItem* rm_dest_lbl = find_in_dialog(rm_dest_dlg, "removeDestinationNameLabel");
+    CHECK(27455, rm_dest_lbl != nullptr && rm_dest_lbl->isVisible()
+        && rm_dest_lbl->property("textFormat").toInt() == 0
+        && rm_dest_lbl->property("text").toString().contains(markup_dest),
+          "Issue #772 (1.10): removeDestinationNameLabel must render markup destination as Text.PlainText");
+    a11y::settle(w);
+    send_key(w, Qt::Key_Escape);
+    CHECK(27456, wait_until([&] { return !rm_dest_dlg->property("opened").toBool(); }, 5000),
+          "removeDestinationDialog did not close");
+
+    // Verify RemoveBackupDialog static title + Text.PlainText body label.
+    QObject* rm_bak_dlg = lookup<QObject>(w, "removeBackupDialog");
+    CHECK(27457, rm_bak_dlg != nullptr, "removeBackupDialog missing");
+    rm_bak_dlg->setProperty("backupId", bid);
+    rm_bak_dlg->setProperty("backupName", markup_backup);
+    QMetaObject::invokeMethod(rm_bak_dlg, "open");
+    CHECK(27458, wait_until([&] { return rm_bak_dlg->property("opened").toBool(); }, 5000),
+          "Issue #772 (1.10): removeBackupDialog did not open");
+    CHECK_EQ(27459, rm_bak_dlg->property("title").toString(),
+             loc(lang, "Remove Backup?", "Backup entfernen?"),
+             "Issue #772 (1.10): removeBackupDialog title must be static");
+    QQuickItem* rm_bak_lbl = find_in_dialog(rm_bak_dlg, "removeBackupNameLabel");
+    CHECK(27460, rm_bak_lbl != nullptr && rm_bak_lbl->isVisible()
+        && rm_bak_lbl->property("textFormat").toInt() == 0
+        && rm_bak_lbl->property("text").toString().contains(markup_backup),
+          "Issue #772 (1.10): removeBackupNameLabel must render markup backup name as Text.PlainText");
+    a11y::settle(w);
+    send_key(w, Qt::Key_Escape);
+    CHECK(27461, wait_until([&] { return !rm_bak_dlg->property("opened").toBool(); }, 5000),
+          "removeBackupDialog did not close");
+
+    return 0;
+}
+
+int check_show_command_after_pending_forget_cleared(
+    QQuickWindow* w,
+    const QString& dest_id,
+    QObject* dlg,
+    QObject* cmd_act,
+    QObject* cmd_dlg)
+{
+    QMetaObject::invokeMethod(w, "openDestinationDetailById", Q_ARG(QVariant, dest_id));
+    CHECK(27462, wait_until([&] {
+        finish_incubation(w);
+        return !pages_moving(w) && lookup(w, "destinationDetailPage") != nullptr;
+    }, 5000), "destinationDetailPage did not reopen");
+
+    // Wait for confirmed maintenance run to finish and clear pending_forget (pendingForgetCount == 0).
+    QQuickItem* maint_btn = lookup(w, "runDestinationMaintenanceButton");
+    CHECK(27463, wait_until([&] {
+        QVariant dest_var;
+        QMetaObject::invokeMethod(w, "findDestinationData",
+            Q_RETURN_ARG(QVariant, dest_var), Q_ARG(QVariant, dest_id));
+        const QVariantMap d = dest_var.toMap();
+        return !d.isEmpty()
+            && d.value(QStringLiteral("pendingForgetCount")).toInt() == 0
+            && !d.value(QStringLiteral("busy")).toBool()
+            && maint_btn != nullptr && maint_btn->isEnabled();
+    }, 30000), "Issue #772 (#747): maintenance run did not clear pendingForgetCount to 0");
+
+    show_on_page(w, "destinationDetailPage", maint_btn);
+    CHECK(27464, click_ui_item(w, maint_btn, "runDestinationMaintenanceButton"),
+          "failed to reopen runDestinationMaintenanceButton after pending_forget cleared");
+    CHECK(27465, wait_until([&] { return dlg->property("opened").toBool(); }, 5000),
+          "runMaintenanceDialog did not reopen after pending_forget cleared");
+    CHECK(27466, dlg->property("pendingForgetCount").toInt() == 0,
+          "Issue #772 (#747): pendingForgetCount must be 0 after maintenance");
+
+    QMetaObject::invokeMethod(cmd_act, "trigger");
+    CHECK(27467, wait_until([&] { return cmd_dlg->property("opened").toBool(); }, 5000),
+          "Issue #772 (#747): showCommandDialog did not open when pendingForgetCount == 0");
+    const QString cmd_zero = cmd_dlg->property("cmdText").toString();
+    CHECK(27468, !cmd_zero.contains(QLatin1String("forget"))
+        && cmd_zero.contains(QLatin1String("prune"))
+        && cmd_zero.contains(QLatin1String("check")),
+          "Issue #772 (#747): Show Command must omit forget and keep prune+check when pendingForgetCount == 0");
+
+    a11y::settle(w);
+    send_key(w, Qt::Key_Escape);
+    CHECK(27469, wait_until([&] { return !cmd_dlg->property("opened").toBool(); }, 5000),
+          "showCommandDialog did not close");
+    a11y::settle(w);
+    send_key(w, Qt::Key_Escape);
+    CHECK(27470, wait_until([&] { return !dlg->property("visible").toBool(); }, 5000),
+          "runMaintenanceDialog did not close");
+    return 0;
+}
+
 int m15_747_run_maintenance_checks(
     QQuickWindow* w,
     QObject* backend,
@@ -142,10 +325,8 @@ int m15_747_run_maintenance_checks(
     CHECK(27438, dlg->property("visible").toBool(),
           "runMaintenanceDialog stayed open when showCommandDialog closed on Escape");
 
-    a11y::settle(w);
-    send_key(w, Qt::Key_Escape);
-    CHECK(27441, wait_until([&] { return !dlg->property("visible").toBool(); }, 5000),
-          "runMaintenanceDialog did not close on Escape");
+    CHECK_RC(check_v06_dialog_plain_text_and_preview_unlock(
+        w, backend, dest_id, bid, dlg, confirm_act, cmd_act, cmd_dlg, lang));
 
     // (b) pendingForgetCount banner action also opens shared runMaintenanceDialog.
     QObject* banner_act = lookup<QObject>(w, "runDestinationMaintenanceAction");
@@ -181,6 +362,8 @@ int m15_747_run_maintenance_checks(
           "runMaintenanceDialog did not close on confirm");
     CHECK(27433, wait_until([&] { return runs_item_model->rowCount() > runs_before; }, 30000),
           "AC-M15-747-1 (b) confirming runMaintenanceDialog must start a maintenance run");
+
+    CHECK_RC(check_show_command_after_pending_forget_cleared(w, dest_id, dlg, cmd_act, cmd_dlg));
 
     return 0;
 }

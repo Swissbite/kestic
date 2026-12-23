@@ -12,7 +12,7 @@ Kirigami.Dialog {
     objectName: "removeBackupDialog"
     // The prompt removes or discards something: «Cancel» takes the focus.
     readonly property bool cancelTakesFocus: true
-    title: Texts.labelArgs("remove_from_kestic_question", [dialog.backupName])
+    title: i18n("Remove Backup?")
     standardButtons: Kirigami.Dialog.Cancel
     padding: Kirigami.Units.largeSpacing
 
@@ -47,6 +47,18 @@ Kirigami.Dialog {
 
     ColumnLayout {
         implicitWidth: Kirigami.Units.gridUnit * 22
+        spacing: Kirigami.Units.smallSpacing
+
+        Controls.Label {
+            objectName: "removeBackupNameLabel"
+            visible: dialog.backupName !== ""
+            text: Texts.labelArgs("remove_from_kestic_question", [dialog.backupName])
+            textFormat: Text.PlainText
+            font.bold: true
+            wrapMode: Text.Wrap
+            Layout.fillWidth: true
+        }
+
         Controls.Label {
             text: i18n("Snapshots stay on the destination.")
             wrapMode: Text.WordWrap

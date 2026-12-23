@@ -5,8 +5,10 @@
 //! and compared with the saved ones.
 
 use crate::excludes::{
-    ExcludeLintKind, ExcludeLintWarning, ExcludeRules, expand_folder_rule_path,
-    has_importable_exclude_folders, normalize_folder_rule,
+    ExcludeRule, ExcludeRules, TRASH_EXCLUDE_PATTERNS, expand_folder_rule_path, folder_rule_line,
+    glob_components_match, has_importable_exclude_folders, is_ancestor_exclusion,
+    is_whole_dir_pattern, normalize_folder_rule, pattern_components, restic_pattern_matches,
+    segment_could_overlap, strip_trailing_slash,
 };
 use crate::mount::normalize_lexical_path;
 use serde::{Deserialize, Serialize};
@@ -586,6 +588,397 @@ pub fn remove_folder_at(folders_json: &str, index: i32) -> String {
         folders.remove(idx);
     }
     serde_json::to_string(&folders).unwrap_or_else(|_| folders_json.to_string())
+}
+
+/// Kind of advisory warning emitted by [`lint_exclude_rules`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExcludeLintKind {
+    #[default]
+    IneffectiveNegation,
+    MissingEnvPrefix,
+    DuplicateRule,
+}
+
+/// Advisory warning emitted when an exclude rule is ineffective, missing `$`, or redundant.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExcludeLintWarning {
+    #[serde(default)]
+    pub kind: ExcludeLintKind,
+    /// 1-based line number inside `ExcludeRules::lines`.
+    pub line_number: usize,
+    /// The rule on that line that triggered the warning (e.g. `"!dir/inner"`).
+    pub rule: String,
+    /// The parent rule, conflicting rule, or environment variable name.
+    pub parent_rule: String,
+    /// Suggested replacement (empty when the fix is removing the line).
+    pub suggested_fix: String,
+}
+
+const KNOWN_ENV_PREFIXES: [&str; 1] = ["HOME"];
+
+fn detect_missing_env_prefix(pat: &str, negated: bool) -> Option<(&'static str, String)> {
+    let trimmed = pat.trim();
+    if trimmed.starts_with('/')
+        || trimmed.starts_with('$')
+        || trimmed.starts_with('\\')
+        || !trimmed.contains('/')
+    {
+        return None;
+    }
+    let first = trimmed.split('/').next().unwrap_or("");
+    let env_name = KNOWN_ENV_PREFIXES.iter().copied().find(|&k| k == first)?;
+    let prefix = if negated { "!" } else { "" };
+    Some((env_name, format!("{prefix}${trimmed}")))
+}
+
+fn is_anchored_pattern(pat: &str) -> bool {
+    let t = pat.trim();
+    t.starts_with('/') || t == "$HOME" || t.starts_with("$HOME/")
+}
+
+fn components_overlap(a: &[&str], b: &[&str], ignore_case: bool) -> bool {
+    a.len() == b.len()
+        && a.iter()
+            .zip(b.iter())
+            .all(|(x, y)| segment_could_overlap(x, y, ignore_case))
+}
+
+fn component_has_env_var(seg: &str) -> bool {
+    let bytes = seg.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'\\' => i += 2,
+            b'[' => i += seg[i + 1..].find(']').map_or(1, |c| c + 2),
+            b'$' if bytes
+                .get(i + 1)
+                .is_some_and(|&n| n.is_ascii_alphabetic() || n == b'_' || n == b'{') =>
+            {
+                return true;
+            }
+            _ => i += 1,
+        }
+    }
+    false
+}
+
+fn unanchored_overlaps_components(u: &[&str], p: &[&str], ignore_case: bool) -> bool {
+    if u.is_empty() || p.is_empty() {
+        return false;
+    }
+    if u.contains(&"**")
+        || p.contains(&"**")
+        || u.iter().any(|c| component_has_env_var(c))
+        || p.iter().any(|c| component_has_env_var(c))
+    {
+        return true;
+    }
+    if u.len() <= p.len() {
+        p.windows(u.len())
+            .any(|w| components_overlap(u, w, ignore_case))
+    } else {
+        u.windows(p.len())
+            .any(|w| components_overlap(w, p, ignore_case))
+    }
+}
+
+fn pattern_could_overlap(a: &str, b: &str, ignore_case: bool) -> bool {
+    let a_clean = strip_trailing_slash(a.trim());
+    let b_clean = strip_trailing_slash(b.trim());
+    if a_clean == "**" || b_clean == "**" {
+        return true;
+    }
+    let a_comps = pattern_components(a_clean);
+    let b_comps = pattern_components(b_clean);
+    if a_comps.is_empty() || b_comps.is_empty() {
+        return false;
+    }
+    let a_env_prefix = component_has_env_var(a_comps[0]);
+    let b_env_prefix = component_has_env_var(b_comps[0]);
+    if a_env_prefix || b_env_prefix {
+        // Only `$HOME/...` (always an absolute path) sharing the exact `$HOME` prefix without a
+        // leading `/` mismatch can be narrowed component-by-component; any other `$VAR` may expand
+        // to a relative or multi-segment path.
+        let both_home = a_clean.starts_with("$HOME")
+            && b_clean.starts_with("$HOME")
+            && a_comps[0] == "$HOME"
+            && b_comps[0] == "$HOME";
+        if !both_home {
+            return true;
+        }
+    }
+    let a_anch = is_anchored_pattern(a_clean);
+    let b_anch = is_anchored_pattern(b_clean);
+
+    if a_anch && b_anch {
+        let prefix_len = |comps: &[&str]| {
+            comps
+                .iter()
+                .enumerate()
+                .position(|(i, &c)| c == "**" || (i > 0 && component_has_env_var(c)))
+                .unwrap_or(comps.len())
+        };
+        let common = prefix_len(&a_comps).min(prefix_len(&b_comps));
+        return components_overlap(&a_comps[..common], &b_comps[..common], ignore_case);
+    }
+
+    if a_anch {
+        return unanchored_overlaps_components(&b_comps, &a_comps, ignore_case);
+    }
+    if b_anch {
+        return unanchored_overlaps_components(&a_comps, &b_comps, ignore_case);
+    }
+    unanchored_overlaps_components(&a_comps, &b_comps, ignore_case)
+}
+
+fn normalize_home_brace_prefix(pat: &str) -> std::borrow::Cow<'_, str> {
+    if pat == "${HOME}" {
+        std::borrow::Cow::Borrowed("$HOME")
+    } else if let Some(rest) = pat.strip_prefix("${HOME}/") {
+        std::borrow::Cow::Owned(format!("$HOME/{rest}"))
+    } else {
+        std::borrow::Cow::Borrowed(pat)
+    }
+}
+
+fn pattern_matches_dir_target(pat: &str, dir_pat: &str, ignore_case: bool) -> bool {
+    let dir_norm = normalize_home_brace_prefix(strip_trailing_slash(dir_pat.trim()));
+    let pat_norm = normalize_home_brace_prefix(strip_trailing_slash(pat.trim()));
+    let dir_comps = pattern_components(&dir_norm);
+    if dir_comps.is_empty() {
+        return false;
+    }
+    let dir_is_home = dir_norm == "$HOME" || dir_norm.starts_with("$HOME/");
+    let pat_is_home = pat_norm == "$HOME" || pat_norm.starts_with("$HOME/");
+    let dir_anchored = dir_norm.starts_with('/') || dir_is_home;
+    if (pat_norm.starts_with('/') || pat_is_home) && !dir_anchored {
+        return false;
+    }
+    if dir_is_home && pat_norm.starts_with('/') {
+        let pat_comps = pattern_components(&pat_norm);
+        if pat_comps.first() == Some(&"**") {
+            return glob_components_match(&pat_comps, &dir_comps, ignore_case);
+        }
+        let tail = &dir_comps[1..];
+        if tail.is_empty() || pat_comps.len() < dir_comps.len() {
+            return false;
+        }
+        return glob_components_match(
+            &pat_comps[pat_comps.len() - tail.len()..],
+            tail,
+            ignore_case,
+        );
+    }
+    if dir_norm.starts_with('/') && pat_is_home {
+        let pat_comps = pattern_components(&pat_norm);
+        let tail = &pat_comps[1..];
+        if tail.is_empty() || dir_comps.len() < pat_comps.len() {
+            return false;
+        }
+        return glob_components_match(
+            tail,
+            &dir_comps[dir_comps.len() - tail.len()..],
+            ignore_case,
+        );
+    }
+    restic_pattern_matches(&pat_norm, &dir_comps, false, ignore_case)
+}
+
+fn active_parent_exclusion_for_negation<'a>(
+    parent: &'a str,
+    suggested_fix: &'a str,
+    p_idx: usize,
+    active_exclusions: &'a [(String, Option<String>, usize)],
+    active_negations: &[(String, usize)],
+    ignore_case: bool,
+) -> Option<(&'a str, &'a str)> {
+    let latest_neg = active_negations
+        .iter()
+        .filter(|(neg, n_idx)| {
+            *n_idx > p_idx && pattern_matches_dir_target(neg, parent, ignore_case)
+        })
+        .map(|(_, n_idx)| *n_idx)
+        .max();
+    let Some(n_idx) = latest_neg else {
+        return Some((parent, suggested_fix));
+    };
+    active_exclusions
+        .iter()
+        .rev()
+        .find_map(|(re_ex, re_fix, e_idx)| {
+            let re_fix = re_fix.as_deref()?;
+            (*e_idx > n_idx && pattern_matches_dir_target(re_ex, parent, ignore_case))
+                .then_some((re_ex.as_str(), re_fix))
+        })
+}
+
+fn check_duplicate_or_redundant(
+    pat: &str,
+    line_no: usize,
+    active_exclusions: &[(String, Option<String>, usize)],
+    active_negations: &[(String, usize)],
+    ignore_case: bool,
+) -> Option<ExcludeLintWarning> {
+    let clean = strip_trailing_slash(pat.trim());
+    if let Some((parent, _, p_idx)) = active_exclusions
+        .iter()
+        .rev()
+        .find(|(p, _, _)| strip_trailing_slash(p.trim()) == clean)
+    {
+        let overridden_since = active_negations
+            .iter()
+            .any(|(neg, n_idx)| n_idx > p_idx && pattern_could_overlap(neg, pat, ignore_case));
+        if !overridden_since {
+            return Some(ExcludeLintWarning {
+                kind: ExcludeLintKind::DuplicateRule,
+                line_number: line_no,
+                rule: pat.to_string(),
+                parent_rule: parent.clone(),
+                suggested_fix: String::new(),
+            });
+        }
+    }
+    if is_whole_dir_pattern(pat)
+        && let Some((parent, _, p_idx)) = active_exclusions
+            .iter()
+            .rev()
+            .find(|(p, _, _)| is_ancestor_exclusion(p, pat))
+    {
+        let covered_by_negation = active_negations
+            .iter()
+            .any(|(neg, n_idx)| n_idx > p_idx && pattern_could_overlap(neg, pat, ignore_case));
+        if !covered_by_negation {
+            return Some(ExcludeLintWarning {
+                kind: ExcludeLintKind::DuplicateRule,
+                line_number: line_no,
+                rule: pat.to_string(),
+                parent_rule: parent.clone(),
+                suggested_fix: String::new(),
+            });
+        }
+    }
+    None
+}
+
+/// Checks `rules` for ineffective `!` negation rules, missing `$` on `HOME/...` prefixes,
+/// and duplicate/redundant rules. Non-blocking: produces warnings only, never prevents saving.
+pub fn lint_exclude_rules(rules: &ExcludeRules) -> Vec<ExcludeLintWarning> {
+    let mut active_exclusions: Vec<(String, Option<String>, usize)> = Vec::new();
+    for folder in &rules.folders {
+        let trimmed = folder.trim();
+        if !trimmed.is_empty() {
+            let line = folder_rule_line(strip_trailing_slash(trimmed));
+            let fix = format!("{line}/*");
+            active_exclusions.push((line, Some(fix), 0));
+        }
+    }
+    if rules.exclude_trash {
+        for pat in TRASH_EXCLUDE_PATTERNS {
+            active_exclusions.push((pat.to_string(), None, 0));
+        }
+    }
+
+    let mut active_negations: Vec<(String, usize)> = Vec::new();
+    let mut warnings = Vec::new();
+    for (idx, raw_line) in rules.lines.iter().enumerate() {
+        let line_no = idx + 1;
+        let Some(parsed) = ExcludeRule::parse_line(raw_line) else {
+            continue;
+        };
+        match parsed {
+            ExcludeRule::Pattern(pat) => {
+                if let Some((env_name, suggested_fix)) = detect_missing_env_prefix(&pat, false) {
+                    warnings.push(ExcludeLintWarning {
+                        kind: ExcludeLintKind::MissingEnvPrefix,
+                        line_number: line_no,
+                        rule: pat,
+                        parent_rule: env_name.to_string(),
+                        suggested_fix,
+                    });
+                    continue;
+                }
+                if let Some(dup_warn) = check_duplicate_or_redundant(
+                    &pat,
+                    line_no,
+                    &active_exclusions,
+                    &active_negations,
+                    rules.ignore_case,
+                ) {
+                    warnings.push(dup_warn);
+                    continue;
+                }
+                let clean = strip_trailing_slash(pat.trim());
+                let fix = if is_whole_dir_pattern(&pat) {
+                    Some(format!("{clean}/*"))
+                } else {
+                    None
+                };
+                active_exclusions.push((pat, fix, line_no));
+            }
+            ExcludeRule::Negated(neg_pat) => {
+                if let Some((env_name, suggested_fix)) = detect_missing_env_prefix(&neg_pat, true) {
+                    warnings.push(ExcludeLintWarning {
+                        kind: ExcludeLintKind::MissingEnvPrefix,
+                        line_number: line_no,
+                        rule: format!("!{neg_pat}"),
+                        parent_rule: env_name.to_string(),
+                        suggested_fix,
+                    });
+                    continue;
+                }
+                // Only consider exclusions active *before* or unconditionally via folders,
+                // unless the excluded parent directory itself was negated and not re-excluded.
+                if let Some((parent, suggested_fix)) =
+                    active_exclusions.iter().rev().find_map(|(p, fix, p_idx)| {
+                        let fix = fix.as_deref()?;
+                        if !is_ancestor_exclusion(p, &neg_pat) {
+                            return None;
+                        }
+                        active_parent_exclusion_for_negation(
+                            p,
+                            fix,
+                            *p_idx,
+                            &active_exclusions,
+                            &active_negations,
+                            rules.ignore_case,
+                        )
+                    })
+                {
+                    warnings.push(ExcludeLintWarning {
+                        kind: ExcludeLintKind::IneffectiveNegation,
+                        line_number: line_no,
+                        rule: format!("!{neg_pat}"),
+                        parent_rule: parent.to_string(),
+                        suggested_fix: suggested_fix.to_string(),
+                    });
+                    continue;
+                }
+                let clean_neg = strip_trailing_slash(neg_pat.trim());
+                if let Some((_, n_idx)) = active_negations
+                    .iter()
+                    .rev()
+                    .find(|(n, _)| strip_trailing_slash(n.trim()) == clean_neg)
+                {
+                    let re_excluded_since = active_exclusions.iter().any(|(p, _, p_idx)| {
+                        p_idx > n_idx && pattern_could_overlap(p, &neg_pat, rules.ignore_case)
+                    });
+                    if !re_excluded_since {
+                        warnings.push(ExcludeLintWarning {
+                            kind: ExcludeLintKind::DuplicateRule,
+                            line_number: line_no,
+                            rule: format!("!{neg_pat}"),
+                            parent_rule: format!("!{clean_neg}"),
+                            suggested_fix: String::new(),
+                        });
+                        continue;
+                    }
+                }
+                active_negations.push((neg_pat, line_no));
+            }
+        }
+    }
+    warnings
 }
 
 #[cfg(test)]

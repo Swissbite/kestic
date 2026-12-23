@@ -126,3 +126,73 @@ fn issue_610_double_slash_tilde_and_parent_before_child() {
         vec!["$HOME/Projects/alpha"]
     );
 }
+
+/// Issue #772 (1.8): `glob_segment_rec` and `glob_components_match` collapse consecutive `*`/`**`
+/// and memoize failed states so pathological non-matching patterns finish in `< 50 ms`, while
+/// preserving escaped literal `\*` followed by wildcard `*`.
+#[test]
+fn issue_772_glob_memoization_prevents_backtracking_blowup() {
+    use std::time::{Duration, Instant};
+
+    let source = Path::new("/src");
+    let non_matching_seg = format!("/src/{}", "a".repeat(40));
+    let rules_stars = ExcludeRules::from_text("********************x");
+    let start_stars = Instant::now();
+    let res_stars = evaluate_exclude_path(&rules_stars, source, None, &non_matching_seg);
+    let elapsed_stars = start_stars.elapsed();
+    assert!(
+        res_stars.included,
+        "(a) non-matching 20-star pattern must not exclude path"
+    );
+    assert!(
+        elapsed_stars < Duration::from_millis(50),
+        "(a) 20-star pattern must finish in < 50 ms, took {elapsed_stars:?}"
+    );
+
+    // 40-char path with alternating segments plus deeper multi-`**` and consecutive `**` patterns.
+    let path_40 = format!("/src{}", "/a".repeat(20));
+    let rules_dstar_40 = ExcludeRules::from_text("**/a/**/a/**/a/**/b");
+    let start_dstar_40 = Instant::now();
+    let res_dstar_40 = evaluate_exclude_path(&rules_dstar_40, source, None, &path_40);
+    let elapsed_dstar_40 = start_dstar_40.elapsed();
+    assert!(
+        res_dstar_40.included,
+        "(b) **/a/**/a/**/a/**/b must not exclude non-matching 40-char path"
+    );
+    assert!(
+        elapsed_dstar_40 < Duration::from_millis(50),
+        "(b) **/a/**/a/**/a/**/b must finish in < 50 ms, took {elapsed_dstar_40:?}"
+    );
+
+    let deep_path = format!("/src{}", "/a".repeat(25));
+    let rules_deep_dstar = ExcludeRules::from_text("/src/a/**/a/**/a/**/a/**/a/**/a/**/a/**/b");
+    let start_deep = Instant::now();
+    let res_deep = evaluate_exclude_path(&rules_deep_dstar, source, None, &deep_path);
+    let elapsed_deep = start_deep.elapsed();
+    assert!(res_deep.included, "(b2) deep multi-** must not match");
+    assert!(
+        elapsed_deep < Duration::from_millis(50),
+        "(b2) deep multi-** must finish in < 50 ms, took {elapsed_deep:?}"
+    );
+
+    let rules_consec_dstar = ExcludeRules::from_text("/src/**/**/**/**/**/**/**/b");
+    let start_consec = Instant::now();
+    let res_consec = evaluate_exclude_path(&rules_consec_dstar, source, None, &deep_path);
+    let elapsed_consec = start_consec.elapsed();
+    assert!(res_consec.included, "(b3) consecutive ** must not match");
+    assert!(
+        elapsed_consec < Duration::from_millis(50),
+        "(b3) consecutive ** must finish in < 50 ms, took {elapsed_consec:?}"
+    );
+
+    // (c) Backslash-escaped literal `*` followed by wildcard `*` must not be pre-collapsed.
+    let rules_escaped = ExcludeRules::from_text(r"a\**b");
+    assert!(
+        !evaluate_exclude_path(&rules_escaped, source, None, "/src/a*xyzb").included,
+        "(c) a\\**b must match literal '*' followed by wildcard"
+    );
+    assert!(
+        evaluate_exclude_path(&rules_escaped, source, None, "/src/axyzb").included,
+        "(c) a\\**b must reject string without literal '*'"
+    );
+}

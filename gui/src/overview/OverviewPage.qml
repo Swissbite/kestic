@@ -718,10 +718,12 @@ Kirigami.ScrollablePage {
                                         id: cardStatusHover
                                     }
                                     // The exact time behind «2 hours ago».
-                                    Controls.ToolTip.text: card.statusTooltip
-                                    Controls.ToolTip.visible: (cardStatusHover.hovered || (card.visualFocus && !card.focusShowsNext))
-                                        && card.statusTooltip !== ""
-                                    Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
+                                    WrappedToolTip {
+                                        text: card.statusTooltip
+                                        visible: (cardStatusHover.hovered || (card.visualFocus && !card.focusShowsNext))
+                                            && card.statusTooltip !== ""
+                                        delay: Kirigami.Units.toolTipDelay
+                                    }
                                 }
                             }
 
@@ -767,9 +769,12 @@ Kirigami.ScrollablePage {
                                     id: cardNextHover
                                 }
                                 // The exact date behind «tomorrow 12:00».
-                                Controls.ToolTip.text: card.nextScheduledAtTooltip
-                                Controls.ToolTip.visible: (cardNextHover.hovered || card.visualFocus) && card.focusShowsNext
-                                Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
+                                WrappedToolTip {
+                                    text: card.nextScheduledAtTooltip
+                                    visible: (cardNextHover.hovered || card.visualFocus) && card.focusShowsNext
+                                        && card.nextScheduledAtTooltip !== ""
+                                    delay: Kirigami.Units.toolTipDelay
+                                }
                             }
 
                             Controls.ProgressBar {

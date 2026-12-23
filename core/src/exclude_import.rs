@@ -218,7 +218,18 @@ pub fn plan_exclude_folder_import(
                                 continue;
                             }
                             Ok(_) => true,
-                            Err(_) => false,
+                            Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => true,
+                            Err(_) => {
+                                if std::fs::symlink_metadata(&expanded).is_ok() {
+                                    plan.kept.push(KeptExpertRule {
+                                        line_number,
+                                        raw_line: trimmed.to_string(),
+                                        reason: ImportSkipReason::NotADirectory,
+                                    });
+                                    continue;
+                                }
+                                false
+                            }
                         }
                     };
                 let already_in_folders = is_already_in_folders(&norm, existing_folders, home_dir);
@@ -270,3 +281,6 @@ pub fn apply_exclude_folder_import(
         .collect();
     (new_folders, remaining.join("\n"))
 }
+
+#[cfg(test)]
+mod tests;

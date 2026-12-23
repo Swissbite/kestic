@@ -294,10 +294,13 @@ ColumnLayout {
                     down: pressed || headerArea.rootWindow.mainMenuOpen
                     Accessible.name: text
                     Accessible.role: Accessible.ButtonMenu
-                    Controls.ToolTip.text: text
-                    Controls.ToolTip.visible: hovered && !headerArea.rootWindow.mainMenuOpen
-                    Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
                     onClicked: headerArea.rootWindow.openMainMenu(mainMenuButton)
+
+                    WrappedToolTip {
+                        text: mainMenuButton.text
+                        visible: mainMenuButton.hovered && !headerArea.rootWindow.mainMenuOpen
+                        delay: Kirigami.Units.toolTipDelay
+                    }
 
                     FocusRing {
                         target: mainMenuButton

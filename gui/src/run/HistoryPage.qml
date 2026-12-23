@@ -140,9 +140,12 @@ Kirigami.ScrollablePage {
                 Accessible.name: i18n("Filter runs")
                 // Ctrl+F reaches it through the window (WindowShortcuts.qml), which also gives its hint.
                 focusSequences: []
-                Controls.ToolTip.text: rootWindow.findShortcutText
-                Controls.ToolTip.visible: text.length === 0 && (hovered || activeFocus)
                 onTextChanged: page.applyFilter()
+                WrappedToolTip {
+                    text: rootWindow.findShortcutText
+                    visible: historySearchField.text.length === 0 && (historySearchField.hovered || historySearchField.activeFocus)
+                        && rootWindow.findShortcutText !== ""
+                }
             }
         }
     }

@@ -390,8 +390,10 @@ Kirigami.ScrollablePage {
                                     font.bold: crumb.isCurrent
                                     activeFocusOnTab: true
                                     Accessible.name: label
-                                    Controls.ToolTip.visible: crumb.index === 0 && (hovered || visualFocus)
-                                    Controls.ToolTip.text: label
+                                    WrappedToolTip {
+                                        visible: crumb.index === 0 && (crumbButton.hovered || crumbButton.visualFocus)
+                                        text: crumbButton.label
+                                    }
                                     // Folder names from the snapshot are shown literally, never as rich text.
                                     // qml-token-allow: V-04 Own text/icon left empty so Breeze does not double-draw; Label uses Text.PlainText
                                     contentItem: RowLayout {

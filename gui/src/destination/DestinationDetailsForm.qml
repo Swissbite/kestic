@@ -754,9 +754,11 @@ ColumnLayout {
                         text: i18n("Remove Variable")
                         display: Controls.AbstractButton.IconOnly
                         Accessible.name: text
-                        Controls.ToolTip.text: text
-                        Controls.ToolTip.visible: hovered
                         onClicked: form.draft.removeEnvVar(envRow.index)
+                        WrappedToolTip {
+                            visible: parent.hovered
+                            text: parent.text
+                        }
                     }
                 }
             }

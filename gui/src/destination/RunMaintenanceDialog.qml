@@ -12,9 +12,7 @@ Kirigami.Dialog {
     objectName: "runMaintenanceDialog"
     // Maintenance removes data for good: «Cancel» takes the focus.
     readonly property bool cancelTakesFocus: true
-    title: dialog.destName !== ""
-        ? i18n("Run Maintenance on ‘%1’?", dialog.destName)
-        : i18n("Run Maintenance?")
+    title: i18n("Run Maintenance?")
     standardButtons: Kirigami.Dialog.Cancel
     padding: Kirigami.Units.largeSpacing
 
@@ -87,7 +85,13 @@ Kirigami.Dialog {
             icon.name: "utilities-terminal-symbolic"
             text: Texts.label("show_command")
             onTriggered: dialog.rootWindow.openShowCommandDialog(
-                dialog.appBackend.getCommandText("forget_plan,forget_snapshots,prune,check", "", dialog.destId),
+                dialog.appBackend.getCommandText(
+                    dialog.pendingForgetCount > 0
+                        ? "forget_plan,forget_snapshots,prune,check"
+                        : "prune,check",
+                    "",
+                    dialog.destId
+                ),
                 dialog.destName
             )
         },
@@ -97,7 +101,6 @@ Kirigami.Dialog {
             icon.name: "view-refresh-symbolic"
             text: i18n("Run Maintenance")
             enabled: dialog.previewSettled
-                && !dialog.previewFailed
                 && !dialog.appBackend.maintenance_preview_loading
                 && dialog.appBackend.daemon_usable
                 && dialog.currentDest !== null
@@ -117,6 +120,16 @@ Kirigami.Dialog {
             Math.max(Kirigami.Units.gridUnit * 18, dialog.rootWindow.width - Kirigami.Units.largeSpacing * 4)
         )
         spacing: Kirigami.Units.mediumSpacing
+
+        Controls.Label {
+            objectName: "runMaintenanceDestinationLabel"
+            visible: dialog.destName !== ""
+            text: Texts.labelArgs("destination_colon", [dialog.destName])
+            textFormat: Text.PlainText
+            font.bold: true
+            wrapMode: Text.Wrap
+            Layout.fillWidth: true
+        }
 
         Controls.Label {
             objectName: "runMaintenanceConsequenceLabel"

@@ -376,6 +376,100 @@ Row { Controls.ToolButton { text: "OK" } Item { contentItem: Controls.Label { te
 QML
     expect_pass "T4b: ToolButton does not absorb sibling contentItem on same line"
 
+    # Issue #772 (1.10): Dialog title, Controls.ToolTip.text / ToolTip {}, QtQuick.Text, and Qt color helpers.
+    make_qml <<'QML'
+import org.kde.kirigami as Kirigami
+Kirigami.Dialog { title: i18n("Run Maintenance on ‘%1’?", destName) }
+QML
+    expect_fail "#772-1.10: data-driven Kirigami.Dialog title" "V-06"
+
+    make_qml <<'QML'
+import QtQuick.Controls as Controls
+Controls.Dialog { title: dynamicTitle }
+QML
+    expect_fail "#772-1.10: data-driven Controls.Dialog title" "V-06"
+
+    make_qml <<'QML'
+import QtQuick.Controls
+Dialog { title: dynamicTitle }
+QML
+    expect_fail "#772-1.10: data-driven unqualified Dialog title" "V-06"
+
+    make_qml <<'QML'
+import org.kde.kirigami as Kirigami
+Kirigami.Dialog { title: i18n("Run Maintenance?") }
+QML
+    expect_pass "#772-1.10: static Kirigami.Dialog title passes V-06"
+
+    make_qml <<'QML'
+import QtQuick.Controls as Controls
+Controls.Label { Controls.ToolTip.text: row.statusTooltip }
+QML
+    expect_fail "#772-1.10: dynamic Controls.ToolTip.text" "V-06"
+
+    make_qml <<'QML'
+import QtQuick.Controls
+Label { ToolTip.text: row.statusTooltip }
+QML
+    expect_fail "#772-1.10: dynamic unqualified ToolTip.text" "V-06"
+
+    make_qml <<'QML'
+import QtQuick.Controls as Controls
+Controls.Label {
+    Controls.ToolTip.text:
+        row.statusTooltip
+}
+QML
+    expect_fail "#772-1.10: multiline dynamic Controls.ToolTip.text" "V-06"
+
+    make_qml <<'QML'
+import QtQuick.Controls as Controls
+Controls.ToolTip { text: userPath }
+QML
+    expect_fail "#772-1.10: dynamic Controls.ToolTip block text" "V-06"
+
+    make_qml <<'QML'
+import QtQuick.Controls as Controls
+Controls.ToolButton { Controls.ToolTip.text: i18n("Select All") }
+QML
+    expect_pass "#772-1.10: static Controls.ToolTip.text passes V-06"
+
+    make_qml <<'QML'
+import QtQuick as QtQuick
+QtQuick.Text { text: userText }
+QML
+    expect_fail "#772-1.10: qualified QtQuick.Text without Text.PlainText" "V-06"
+
+    make_qml <<'QML'
+import QtQuick as QtQuick
+QtQuick.Text { textFormat: Text.PlainText; text: userText }
+QML
+    expect_pass "#772-1.10: qualified QtQuick.Text with Text.PlainText passes V-06"
+
+    make_qml <<'QML'
+import QtQuick
+Rectangle { color: Qt.rgba(1, 0, 0, 0.5) }
+QML
+    expect_fail "#772-1.10: Qt.rgba color helper" "V-01"
+
+    make_qml <<'QML'
+import QtQuick
+Rectangle { color: Qt.hsla(0.5, 0.5, 0.5, 1) }
+QML
+    expect_fail "#772-1.10: Qt.hsla color helper" "V-01"
+
+    make_qml <<'QML'
+import QtQuick
+Rectangle { color: Qt.lighter(parent.color, 1.2) }
+QML
+    expect_fail "#772-1.10: Qt.lighter color helper" "V-01"
+
+    make_qml <<'QML'
+import QtQuick
+Rectangle { color: Qt.darker(parent.color, 1.2) }
+QML
+    expect_fail "#772-1.10: Qt.darker color helper" "V-01"
+
     # AC-M7-508-2 (b): explicit allowlist comment with reason works; without reason or wrong rule fails.
     make_qml <<'QML'
 import QtQuick.Controls as Controls

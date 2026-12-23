@@ -15,6 +15,7 @@ import net.daester.kestic 1.0
 Kirigami.Dialog {
     id: dialog
     objectName: "restoreDialog"
+    // qml-token-allow: V-06 integer count title from RestorePreviewModel::title_text
     title: dialog.model ? dialog.model.title : ""
     // «Cancel» is a footer action like «Restore Now», before it, so both stand in the order they
     // show, also for Tab; the close button of the header follows «Restore Now» in the Tab cycle.
@@ -34,10 +35,14 @@ Kirigami.Dialog {
 
     // Full path shown on hover when an elided path label does not fit; plain text so markup or
     // ampersands in folder names are shown literally.
-    component PathToolTip: Controls.ToolTip {
+    component PathToolTip: WrappedToolTip {
         id: pathTip
         property bool wantOpen: false
         visible: false
+        maxTipWidth: Math.max(
+            Kirigami.Units.gridUnit * 10,
+            Math.min(Kirigami.Units.gridUnit * 24, dialog.width - Kirigami.Units.gridUnit * 2)
+        )
         Timer {
             id: showTimer
             interval: Kirigami.Units.toolTipDelay
@@ -49,31 +54,6 @@ Kirigami.Dialog {
             } else {
                 showTimer.stop();
                 close();
-            }
-        }
-        contentItem: Item {
-            readonly property real maxTextWidth: Math.max(
-                Kirigami.Units.gridUnit * 10,
-                Math.min(Kirigami.Units.gridUnit * 24, dialog.width - Kirigami.Units.gridUnit * 2)
-            )
-            implicitWidth: Math.min(maxTextWidth, Math.ceil(Math.max(tipMetrics.advanceWidth, tipMetrics.boundingRect.width)))
-            implicitHeight: tipLabel.implicitHeight
-
-            TextMetrics {
-                id: tipMetrics
-                font: pathTip.font
-                text: pathTip.text
-            }
-
-            Controls.Label {
-                id: tipLabel
-                width: parent.width
-                text: pathTip.text
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-                font: pathTip.font
-                color: Kirigami.Theme.textColor
-                Kirigami.Theme.colorSet: pathTip.Kirigami.Theme.colorSet
             }
         }
     }

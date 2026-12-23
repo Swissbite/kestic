@@ -60,9 +60,27 @@ fn simple_lowercase(s: &str) -> String {
     out
 }
 
+fn has_dangling_ancestor_symlink(target: &Path) -> bool {
+    for ancestor in target.ancestors().skip(1) {
+        if ancestor.as_os_str().is_empty() {
+            break;
+        }
+        if let Ok(meta) = std::fs::symlink_metadata(ancestor)
+            && meta.file_type().is_symlink()
+            && std::fs::metadata(ancestor).is_err()
+        {
+            return true;
+        }
+    }
+    false
+}
+
 fn path_exists_on_disk(target: &Path, ignore_case: bool) -> bool {
-    match std::fs::metadata(target) {
+    match std::fs::symlink_metadata(target) {
         Err(err) if err.kind() == ErrorKind::NotFound => {
+            if has_dangling_ancestor_symlink(target) {
+                return true;
+            }
             if !ignore_case {
                 return false;
             }
@@ -106,11 +124,17 @@ fn path_exists_on_disk(target: &Path, ignore_case: bool) -> bool {
             if simple_lowercase(&entry.file_name().to_string_lossy()) == target_lower {
                 let candidate = entry.path();
                 if idx + 1 == components.len() {
-                    if !matches!(std::fs::metadata(&candidate), Err(err) if err.kind() == ErrorKind::NotFound)
+                    if !matches!(std::fs::symlink_metadata(&candidate), Err(err) if err.kind() == ErrorKind::NotFound)
                     {
                         return true;
                     }
                 } else {
+                    if let Ok(meta) = std::fs::symlink_metadata(&candidate)
+                        && meta.file_type().is_symlink()
+                        && std::fs::metadata(&candidate).is_err()
+                    {
+                        return true;
+                    }
                     stack.push((candidate, idx + 1));
                 }
             }
@@ -135,7 +159,7 @@ fn resolve_literal_folder_rule(trimmed: &str, home_dir: Option<&Path>) -> Option
         return Some(expand_folder_rule_path(trimmed, home_dir));
     }
     if trimmed.starts_with('/') {
-        return Some(PathBuf::from(trimmed));
+        return Some(expand_folder_rule_path(trimmed, None));
     }
     None
 }
@@ -159,7 +183,7 @@ fn resolve_expert_anchored_path(trimmed: &str, home_dir: Option<&Path>) -> Optio
         return Some(expand_folder_rule_path(&unescaped, home_dir));
     }
     if raw.starts_with('/') && !raw.contains('$') {
-        return Some(PathBuf::from(&unescaped));
+        return Some(expand_folder_rule_path(&unescaped, None));
     }
     None
 }
@@ -348,3 +372,6 @@ pub fn apply_missing_exclude_cleanup_for_backup(
     );
     apply_cleanup_with_plan(plan, folders, lines_text, selected.0, selected.1)
 }
+
+#[cfg(test)]
+mod tests;

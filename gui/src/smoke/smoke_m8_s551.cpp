@@ -170,10 +170,71 @@ void run_m8_s551_smoke_scenario(
         QStringLiteral("AC-M8-551-3(d): removing all missing items must hide button and focus addExcludeFolderButton (focus=%1)")
             .arg(describe_focus_item(window->activeFocusItem())));
 
+    // Issue #772 (1.6): After cleanup updates excludesTextArea via setExcludesText(), a lint
+    // quick-fix and reloadFromDaemon() must both update excludesTextArea.text, clear the warning
+    // banner, and never resurrect pre-fix or discarded text on subsequent typing.
+    QObject* backend = excl_page->property("appBackend").value<QObject*>();
+    SMOKE_CHECK("M2", 55122, backend != nullptr, "Issue #772-1.6: appBackend missing on excl_page");
+    backend->setProperty("expert_mode", true);
+    QQuickItem* text_area = child_item(window, "excludesTextArea");
+    wait_until([&] { return text_area && text_area->isVisible(); }, 1500);
+    SMOKE_CHECK("M2", 55123, text_area && text_area->isVisible(),
+        "Issue #772-1.6: excludesTextArea must be visible in Expert Mode");
+    text_area->forceActiveFocus(Qt::TabFocusReason);
+    text_area->setProperty("text", QStringLiteral("HOME/cache\n*.tmp"));
+    QQuickItem* lint_msg = child_item(window, "excludeLintWarningMessage");
+    QObject* lint_fix_act = child_object(window, "applyLintSuggestionAction");
+    wait_until([&] {
+        return lint_msg && lint_msg->isVisible()
+            && lint_fix_act && lint_fix_act->property("visible").toBool();
+    }, 3000);
+    SMOKE_CHECK2("M2", 55124,
+        lint_msg && lint_msg->isVisible(),
+        lint_fix_act && lint_fix_act->property("visible").toBool(),
+        "Issue #772-1.6: lint warning banner and quick-fix action must appear for HOME/cache");
+    QMetaObject::invokeMethod(lint_fix_act, "trigger");
+    wait_until([&] {
+        return text_area->property("text").toString().contains(QLatin1String("$HOME/cache"))
+            && !lint_msg->isVisible();
+    }, 3000);
+    SMOKE_CHECK3("M2", 55125,
+        text_area->property("text").toString() == QLatin1String("$HOME/cache\n*.tmp"),
+        excl_page->property("excludesText").toString() == QLatin1String("$HOME/cache\n*.tmp"),
+        !lint_msg->isVisible(),
+        QStringLiteral("Issue #772-1.6: quick-fix must sync excludesTextArea.text and clear warning (area=%1, prop=%2)")
+            .arg(text_area->property("text").toString(), excl_page->property("excludesText").toString()));
+
+    text_area->forceActiveFocus(Qt::TabFocusReason);
+    send_key(window, Qt::Key_NumberSign);
+    wait_until([&] {
+        return excl_page->property("excludesText").toString().contains(QLatin1Char('#'));
+    }, 1000);
+    SMOKE_CHECK("M2", 55126,
+        excl_page->property("excludesText").toString().contains(QLatin1String("$HOME/cache")),
+        "Issue #772-1.6: typing after quick-fix must not resurrect pre-fix HOME/cache");
+
+    // Reloading from daemon (loadFromExcludesJson) must also update excludesTextArea.text.
+    QMetaObject::invokeMethod(excl_page, "reloadFromDaemon");
+    wait_until([&] { return !excl_page->property("dirty").toBool(); }, 1500);
+    SMOKE_CHECK2("M2", 55127,
+        text_area->property("text").toString() == excl_page->property("excludesText").toString(),
+        !text_area->property("text").toString().contains(QLatin1String("$HOME/cache")),
+        QStringLiteral("Issue #772-1.6: reloadFromDaemon must sync excludesTextArea.text (area=%1, prop=%2)")
+            .arg(text_area->property("text").toString(), excl_page->property("excludesText").toString()));
+    text_area->forceActiveFocus(Qt::TabFocusReason);
+    send_key(window, Qt::Key_NumberSign);
+    wait_until([&] {
+        return excl_page->property("excludesText").toString().contains(QLatin1Char('#'));
+    }, 1000);
+    SMOKE_CHECK("M2", 55128,
+        !excl_page->property("excludesText").toString().contains(QLatin1String("$HOME/cache")),
+        "Issue #772-1.6: typing after reloadFromDaemon must not resurrect discarded draft");
+
     // Backup 1: unmounted/missing source folder -> no missing notices and cleanup button hidden.
     // Reset draft on Backup 0 so navigation switches cleanly to Backup 1.
     QMetaObject::invokeMethod(excl_page, "reloadFromDaemon");
     wait_until([&] { return !excl_page->property("dirty").toBool(); }, 1000);
+    backend->setProperty("expert_mode", false);
     open_excludes_for(bid1);
     wait_until([&] {
         QQuickItem* p = child_item(window, "backupExcludesEditPage");

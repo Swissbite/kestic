@@ -21,6 +21,7 @@ if not gui_src.is_dir():
 
 ALLOW_RE = re.compile(r"//\s*qml-token-allow:\s*(V-0[1-6])\s+(\S.*)")
 HEX_COLOR_RE = re.compile(r"""["']#[0-9a-fA-F]{3,8}\b["']""")
+QT_COLOR_HELPER_RE = re.compile(r"\bQt\.(rgba|hsla|lighter|darker)\s*\(")
 NAMED_COLOR_RE = re.compile(
     r"""\b(?:color|border\.color|backgroundColor|textColor)\s*:\s*["']([a-zA-Z]+)["']"""
 )
@@ -28,7 +29,9 @@ FONT_SIZE_RE = re.compile(r"\bfont\.(pixelSize|pointSize)\s*:\s*(.+)")
 THEME_FONT_RHS_RE = re.compile(r"^Kirigami\.Theme\.[A-Za-z]+Font\.(pixelSize|pointSize)\b")
 DISABLED_TEXT_RE = re.compile(r"\bdisabledTextColor\b")
 TOOLBUTTON_RE = re.compile(r"\b(?:[A-Za-z_][A-Za-z0-9_]*\.)?ToolButton(?=\s*(?:\{|$))")
-RAW_TEXT_RE = re.compile(r"(?<![A-Za-z0-9_.])Text(?=\s*(?:\{|$))")
+RAW_TEXT_RE = re.compile(
+    r"(?<![A-Za-z0-9_.])(?:[A-Za-z_][A-Za-z0-9_]*\.)?Text(?=\s*(?:\{|$))"
+)
 LABEL_RE = re.compile(r"(?<![A-Za-z0-9_.])(?:[A-Za-z_][A-Za-z0-9_]*\.)?Label(?=\s*(?:\{|$))")
 SELECTABLE_LABEL_RE = re.compile(
     r"(?<![A-Za-z0-9_.])(?:[A-Za-z_][A-Za-z0-9_]*\.)?SelectableLabel(?=\s*(?:\{|$))"
@@ -48,6 +51,15 @@ PROMPT_DIALOG_RE = re.compile(
 )
 UNSAVED_DIALOG_RE = re.compile(
     r"(?<![A-Za-z0-9_.])(?:[A-Za-z_][A-Za-z0-9_]*\.)?UnsavedChangesDialog(?=\s*(?:\{|$))"
+)
+DIALOG_RE = re.compile(
+    r"(?<![A-Za-z0-9_.])(?:[A-Za-z_][A-Za-z0-9_]*\.)?Dialog(?=\s*(?:\{|$))"
+)
+TOOLTIP_BLOCK_RE = re.compile(
+    r"(?<![A-Za-z0-9_.])(?:[A-Za-z_][A-Za-z0-9_]*\.)?ToolTip(?=\s*(?:\{|$))"
+)
+ATTACHED_TOOLTIP_TEXT_RE = re.compile(
+    r"(?<![A-Za-z0-9_.])(?:[A-Za-z_][A-Za-z0-9_]*\.)?ToolTip\.text\s*:\s*(.*)$"
 )
 DEPTH1_PROP_RE = re.compile(r"^\s*(text|title|subtitle|explanation|textFormat|contentItem)\s*:\s*(.*)$")
 HEADER_OR_PROP_RE = re.compile(
@@ -568,6 +580,80 @@ def is_static_qml_expr(expr: str) -> bool:
     return False
 
 
+def extract_attached_rhs(lines: list[str], start_idx: int, initial_rhs: str) -> str:
+    """Collect a single- or multi-line RHS expression for an attached property like ToolTip.text."""
+    parts: list[str] = []
+    paren = bracket = brace = 0
+    s_state: str | None = None
+
+    def scan_and_clip(seg: str) -> tuple[str, bool]:
+        nonlocal paren, bracket, brace, s_state
+        i = 0
+        while i < len(seg):
+            ch = seg[i]
+            if s_state is not None:
+                if ch == "\\" and i + 1 < len(seg):
+                    i += 2
+                    continue
+                if ch == s_state:
+                    s_state = None
+                i += 1
+                continue
+            if ch in STRING_QUOTES:
+                s_state = ch
+            elif ch == "(":
+                paren += 1
+            elif ch == ")":
+                paren -= 1
+            elif ch == "[":
+                bracket += 1
+            elif ch == "]":
+                bracket -= 1
+            elif ch == "{":
+                brace += 1
+            elif ch == "}":
+                if brace == 0 and paren == 0 and bracket == 0:
+                    return seg[:i], True
+                brace -= 1
+            elif ch == ";" and paren == 0 and bracket == 0 and brace == 0:
+                return seg[:i], True
+            i += 1
+        if s_state != "`":
+            s_state = None
+        return seg, False
+
+    clipped, ended = scan_and_clip(initial_rhs)
+    parts.append(clipped)
+    if ended:
+        return "\n".join(parts).strip()
+    idx = start_idx + 1
+    while idx < len(lines):
+        cur_text = "\n".join(parts).strip()
+        expr_open = s_state is not None or paren > 0 or bracket > 0 or brace > 0
+        needs_cont = (
+            cur_text == ""
+            or expr_open
+            or cur_text.endswith(("?", ":", "+", "&&", "||"))
+        )
+        nxt = lines[idx]
+        nxt_stripped = nxt.strip()
+        if not needs_cont:
+            if not nxt_stripped or nxt_stripped.startswith("}") or HEADER_OR_PROP_RE.match(nxt):
+                break
+            if not nxt_stripped.startswith(("?", ":", "+", "&&", "||")):
+                break
+        if cur_text != "" and not expr_open and (
+            nxt_stripped.startswith("}") or HEADER_OR_PROP_RE.match(nxt)
+        ):
+            break
+        clipped, ended = scan_and_clip(nxt)
+        parts.append(clipped)
+        if ended:
+            break
+        idx += 1
+    return "\n".join(parts).strip()
+
+
 def is_allowed(allows: dict[int, set[str]], line_no: int, rule_id: str) -> bool:
     return rule_id in allows.get(line_no, ())
 
@@ -588,6 +674,12 @@ for qml_path in sorted(gui_src.rglob("*.qml")):
 
         if HEX_COLOR_RE.search(line_text) and not is_allowed(allows, line_no, "V-01"):
             violations.append(f"{rel}:{line_no}: V-01 raw hex color; use Kirigami.Theme")
+
+        m_qtc = QT_COLOR_HELPER_RE.search(line_text)
+        if m_qtc and not is_allowed(allows, line_no, "V-01"):
+            violations.append(
+                f"{rel}:{line_no}: V-01 raw Qt.{m_qtc.group(1)}(); use Kirigami.Theme or Kirigami.ColorUtils"
+            )
 
         m_named = NAMED_COLOR_RE.search(line_text)
         if (
@@ -730,6 +822,42 @@ for qml_path in sorted(gui_src.rglob("*.qml")):
                             violations.append(
                                 f"{rel}:{p_ln}: V-06 data-driven {dlg_kind} {p_name}; use plain-text child label"
                             )
+
+        for m_dlg in DIALOG_RE.finditer(line_text):
+            pos = resolve_open_brace(lines, idx, m_dlg.end())
+            if pos is None:
+                continue
+            open_idx, open_col = pos
+            end_idx, end_col = find_block_end(lines, open_idx, open_col)
+            props = extract_depth1_props(lines, open_idx, open_col, end_idx, end_col)
+            for p_name, p_ln, p_rhs in props:
+                if p_name == "title" and not is_static_qml_expr(p_rhs):
+                    if not is_allowed_any(allows, (line_no, open_idx + 1, p_ln), "V-06"):
+                        violations.append(
+                            f"{rel}:{p_ln}: V-06 data-driven Dialog title; use static title and plain-text body label"
+                        )
+
+        for m_tt in TOOLTIP_BLOCK_RE.finditer(line_text):
+            pos = resolve_open_brace(lines, idx, m_tt.end())
+            if pos is None:
+                continue
+            open_idx, open_col = pos
+            end_idx, end_col = find_block_end(lines, open_idx, open_col)
+            props = extract_depth1_props(lines, open_idx, open_col, end_idx, end_col)
+            for p_name, p_ln, p_rhs in props:
+                if p_name == "text" and not is_static_qml_expr(p_rhs):
+                    if not is_allowed_any(allows, (line_no, open_idx + 1, p_ln), "V-06"):
+                        violations.append(
+                            f"{rel}:{p_ln}: V-06 data-driven ToolTip text; use WrappedToolTip"
+                        )
+
+        m_att_tt = ATTACHED_TOOLTIP_TEXT_RE.search(line_text)
+        if m_att_tt:
+            rhs = extract_attached_rhs(lines, idx, m_att_tt.group(1))
+            if (not rhs or not is_static_qml_expr(rhs)) and not is_allowed(allows, line_no, "V-06"):
+                violations.append(
+                    f"{rel}:{line_no}: V-06 data-driven Controls.ToolTip.text; use WrappedToolTip"
+                )
 
 if violations:
     for v in violations:

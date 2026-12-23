@@ -64,11 +64,23 @@ EditorPage {
     readonly property var formState: rootWindow.parseJsonOr(
         appBackend.excludeFormState(JSON.stringify(currentForm()), savedExcludesJson), ({}))
 
+    property bool syncingExcludesText: false
+
+    function setExcludesText(next) {
+        var value = next !== undefined && next !== null ? String(next) : "";
+        excludesText = value;
+        if (excludesTextArea && excludesTextArea.text !== value) {
+            syncingExcludesText = true;
+            excludesTextArea.text = value;
+            syncingExcludesText = false;
+        }
+    }
+
     function loadFromExcludesJson(jsonStr) {
         hydrating = true;
         var form = rootWindow.parseJsonOr(appBackend.excludeFormJson(jsonStr), {});
         folders = form.folders;
-        excludesText = form.lines_text;
+        setExcludesText(form.lines_text);
         excludeCaches = form.exclude_caches;
         excludeTrash = form.exclude_trash;
         oneFileSystem = form.one_file_system;
@@ -206,8 +218,10 @@ EditorPage {
 
     function applyLintSuggestion(warningItem) {
         if (!warningItem) return;
-        excludesText = appBackend.excludeLintFix(
-            excludesText, JSON.stringify(warningItem));
+        setExcludesText(appBackend.excludeLintFix(
+            excludesText, JSON.stringify(warningItem)));
+        refreshLint();
+        refreshMissingScan();
     }
 
     function hasExpertLine(rule) {
@@ -876,8 +890,8 @@ EditorPage {
                             color: Kirigami.Theme.textColor
                             background: null
                             wrapMode: TextEdit.NoWrap
-                            text: page.excludesText
                             onTextChanged: {
+                                if (page.syncingExcludesText) return;
                                 page.excludesText = text;
                                 page.refreshLint();
                                 page.refreshMissingScan();
@@ -1030,10 +1044,7 @@ EditorPage {
         onImportApplied: function(newFolders, newLinesText) {
             page.missingFoldersMap = ({});
             page.folders = newFolders;
-            page.excludesText = newLinesText;
-            if (excludesTextArea.text !== newLinesText) {
-                excludesTextArea.text = newLinesText;
-            }
+            page.setExcludesText(newLinesText);
             page.refreshLint();
             page.refreshMissingScan();
         }
@@ -1046,10 +1057,7 @@ EditorPage {
         onCleanupApplied: function(newFolders, newLinesText) {
             page.missingFoldersMap = ({});
             page.folders = newFolders;
-            page.excludesText = newLinesText;
-            if (excludesTextArea.text !== newLinesText) {
-                excludesTextArea.text = newLinesText;
-            }
+            page.setExcludesText(newLinesText);
             page.refreshLint();
             page.refreshMissingScan();
         }

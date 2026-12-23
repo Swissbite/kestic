@@ -10,7 +10,7 @@ import net.daester.kestic 1.0
 Kirigami.Dialog {
     id: dialog
     objectName: "showCommandDialog"
-    title: dialog.cmdTitle !== "" ? i18n("Command · %1", dialog.cmdTitle) : i18n("Command")
+    title: i18n("Command")
     standardButtons: Kirigami.Dialog.Close
     padding: Kirigami.Units.largeSpacing
     preferredWidth: Math.min(Kirigami.Units.gridUnit * 40, dialog.rootWindow.width - Kirigami.Units.gridUnit * 4)
@@ -86,6 +86,16 @@ Kirigami.Dialog {
     ColumnLayout {
         Layout.fillWidth: true
         spacing: Kirigami.Units.smallSpacing
+
+        Controls.Label {
+            objectName: "showCommandContextLabel"
+            visible: dialog.cmdTitle !== ""
+            text: dialog.cmdTitle
+            textFormat: Text.PlainText
+            font.bold: true
+            wrapMode: Text.Wrap
+            Layout.fillWidth: true
+        }
 
         Controls.Label {
             text: i18n("restic command (without passwords):")
