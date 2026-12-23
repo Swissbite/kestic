@@ -121,8 +121,8 @@ export const DE_SHOWCASE: ShowcaseTexts = {
               text: "Pausieren Sie Zeitpläne vorübergehend (für eine Stunde, bis morgen oder bis Sie sie fortsetzen), während manuelle Läufe verfügbar bleiben, und erreichen Sie Kestic über den Systemabschnitt.",
             },
             {
-              term: "Wiederholungen & Überfälligkeits-Hinweise",
-              text: "Nicht erreichbare Ziele werden automatisch erneut versucht, und verpasste Zeitpläne lösen eine bleibende Plasma-Benachrichtigung aus, sobald ein Backup überfällig wird.",
+              term: "Wiederholungen, Überfällig-Hinweise & USB-Laufwerke",
+              text: "Nicht erreichbare Ziele werden automatisch erneut versucht. Verpasste Netzwerk- oder lokale Zeitpläne lösen eine bleibende Plasma-Benachrichtigung aus, sobald ein Backup überfällig wird, während nicht eingesteckte externe USB-Laufwerke ruhig bleiben („Laufwerk nicht eingesteckt“) und stattdessen eine sanfte Erinnerung zeigen (Standard: 14 Tage).",
             },
             {
               term: "Ruhezustand & Stromversorgung",
@@ -224,7 +224,7 @@ export const DE_SHOWCASE: ShowcaseTexts = {
     powerPoints: [
       {
         term: "Expertenmodus",
-        text: "Direkte restic-Ausschlussmuster mit Negationswarnungen, Groß-/Kleinschreibung ignorierender Abgleich (--iexclude-file), Markierungsdateien, rohe JSON-Log-Hinweise, restic-Begriffe sowie IDs und Tags.",
+        text: "Direkte restic-Ausschlussmuster mit Warnungen und Ein-Klick-Korrekturen für wirkungslose Negationen, fehlendes $ vor HOME/… sowie doppelte oder überflüssige Regeln (plus Übernahme verankerter Ordner und Bereinigung nicht mehr vorhandener Ordner), Groß-/Kleinschreibung ignorierender Abgleich (--iexclude-file), Markierungsdateien, rohe JSON-Log-Hinweise, restic-Begriffe sowie IDs und Tags.",
       },
       {
         term: "Bestehende Repositories",

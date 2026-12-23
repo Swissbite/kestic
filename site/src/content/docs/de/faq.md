@@ -16,7 +16,7 @@ Ihre Backups laufen weiter. Das Schließen des Kestic-Hauptfensters (`×`, `Ctrl
 Schauen Sie auf die Karte in der **Übersicht** von Kestic – sie erklärt immer, warum ein fälliges Backup wartet. Häufige Gründe sind:
 
 - Ihr Laptop lief im **Akkubetrieb**, während **Nur am Netzstrom** aktiv ist (Voreinstellung).
-- Ihr externes USB-Laufwerk war nicht eingesteckt (oder in Dolphin noch nicht geöffnet/eingehängt).
+- Ihr externes USB-Laufwerk war nicht eingesteckt (oder in Dolphin noch nicht geöffnet/eingehängt). Solange ein externes USB-Laufwerk getrennt ist, bleibt Kestic ruhig (**Laufwerk nicht eingesteckt**) und markiert das Backup nie als **überfällig**; bei geplanten Backups (außer **Nur manuell**) erinnert Kestic standardmäßig nach **14 Tagen** sanft daran (höchstens einmal alle **7 Tage**; anpassbar von `1` bis `365` Tagen unter **Backup → Zeitplan → Überwachung → Nicht angeschlossenes Laufwerk:**).
 - Bei einem Netzwerkziel bestand keine Internetverbindung, die Verbindung war getaktet oder nicht mit einem erlaubten WLAN-Netzwerk verbunden.
 - Zeitpläne waren **pausiert**, oder der Computer war zum geplanten Zeitpunkt im Ruhezustand bzw. ausgeschaltet.
 

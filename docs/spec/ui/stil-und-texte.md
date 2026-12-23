@@ -100,7 +100,8 @@ Undo only where it genuinely brings everything back; everything else with previe
 | Remove folder from exclude list, filter, rule in editor | reversible in editor until saved; no dialog |
 | **Remove backup from Kestic** (FR-56; configuration gone, snapshots and metadata stay in destination) | `PromptDialog` "Remove 'Photos' from Kestic?" – "The configuration will be removed; the 12 snapshots remain on 'USB-Disk'. The backup can be brought back via 'Take over backups from this destination'." `[Remove from Kestic]` `[Cancel]` (AC-M1-19-2). No undo |
 | **Remove destination** | no undo: `PromptDialog` "Remove destination 'Old-Disk'?" – "The saved password will be deleted from the password store. The data remains on the destination and is afterwards readable only with the password or recovery kit." `[Remove Destination]` `[Cancel]` |
-| Save retention that removes snapshots (P10); enable/change clean-up schedule; "Run Maintenance Now" | `PromptDialog` with preview (count per backup, expandable list) |
+| Save retention that removes snapshots (P10) | `PromptDialog` with preview (`StartRetentionPreview` / `forget --dry-run`: count and list of snapshots to remove) |
+| Enable/change clean-up schedule; "Run Maintenance Now…" / "Apply Retention Now…" (`AC-M15-747-1`) | `Kirigami.Dialog` with dry-run preview (`PreviewDestinationMaintenance` / `prune --dry-run --no-lock`: data blocks to remove/keep and space to free; `RunMaintenanceDialog` also shows pending retention count and schedule summary), `[Show Command]`, and `[Cancel]` as default focus |
 | Restore with overwrite | mandatory preview in dialog, button "Overwrite and Restore" |
 | Regenerate kit, remove key (F7) | `PromptDialog` with consequence ("The previous kit will become invalid.") |
 | Danger Zone: delete backup completely (FR-48, P3) | only in the separated section at the bottom of the page; preview of snapshots; confirmation by typing the backup name |

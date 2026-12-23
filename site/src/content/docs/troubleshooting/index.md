@@ -109,8 +109,8 @@ Each section below matches an error reported by Kestic in notifications, run his
 
 **What to do:**
 
-- Open the run in **History → Log** to see the exact paths that could not be read.
-- If those files are temporary or unimportant (such as app caches), click **Add to Exclude Rules…** to exclude them permanently.
+- Open the run under **History → Result → Unreadable Files** (or in the **Log** tab) to see the exact paths that could not be read.
+- If those files are temporary or unimportant (such as app caches), click **Open Exclude Rules…** on the warning banner — or exclude individual entries permanently right under **History → Result → Unreadable Files** via **Add to Exclude Rules…**.
 - If those files are important, fix their read permissions for your user account and run **Back Up Now**.
 
 <h2 id="retention_pending">Retention pending</h2>
@@ -124,7 +124,7 @@ Each section below matches an error reported by Kestic in notifications, run his
 **What to do:**
 
 - No immediate action is required: Kestic automatically retries pending retention during the next backup or maintenance run.
-- You can also apply pending retention right away via the yellow warning banner's **Run Maintenance Now** on the destination's detail page, or via **Backups → `<Backup>` → View full configuration → Run Destination Maintenance Now**.
+- You can also apply pending retention right away via the amber warning banner's **Apply Retention Now…** on the destination's detail page, via the permanent **Run Maintenance Now…** button in the **Maintenance** section, or via **Backups → `<Backup>` → View full configuration → Run Maintenance Now…** (each opens a confirmation dialog with dry-run preview and **Show Command**).
 
 <h2 id="append_only">Destination only allows appending</h2>
 
@@ -177,7 +177,7 @@ Each section below matches an error reported by Kestic in notifications, run his
 
 **What to do:**
 
-- Open **☰ → Configure Kestic…** and switch **restic source** to **Managed by Kestic** so Kestic downloads and verifies an official restic release automatically.
+- Open **☰ → Configure Kestic…**, click **Change restic Source…**, choose **Managed by Kestic**, and confirm with **Apply** so Kestic downloads and verifies an official restic release automatically.
 - Alternatively, install `restic` `0.18.0` or newer through your Linux system, or set a valid custom path to `restic` in **Configure Kestic…**.
 
 <h2 id="host_key_unknown">Unknown SSH server</h2>
@@ -293,7 +293,7 @@ Each section below matches an error reported by Kestic in notifications, run his
 
 ### Disk or cache full (`no space left on device`)
 
-- **Destination disk full:** Check available space on your backup drive in Dolphin (or with `df -h`). Adjust the schedule under **Destinations → `<Destination>` → Edit maintenance schedule** or run `restic prune` right away in a terminal via **Copy Shell Environment** to free space from already-removed snapshots (if retention is also pending, apply it first via **Run Maintenance Now** on the destination or **Backups → `<Backup>` → View full configuration → Run Destination Maintenance Now**), tighten your retention rules, or exclude unneeded large folders via [Exclude rules](../guides/exclude-rules.md).
+- **Destination disk full:** Check available space on your backup drive in Dolphin (or with `df -h`). Open **Destinations → `<Destination>`** and click **Run Maintenance Now…** in the **Maintenance** section (or **Apply Retention Now…** on the amber warning banner / **Run Maintenance Now…** under **Backups → `<Backup>` → View full configuration** if retention is also pending) to preview and run pending retention, **Clean Up** (`restic prune`), and **Verify** (`restic check`) right inside Kestic. You can also adjust the schedule under **Destinations → `<Destination>` → Edit maintenance schedule**, tighten your retention rules, or exclude unneeded large folders via [Exclude rules](../guides/exclude-rules.md).
 - **Local cache full (`~/.cache/restic`):** `restic` keeps temporary index files inside `.cache/restic` in your home folder to speed up backups. If your home drive is nearly full, empty your Trash and free disk space — or clean stale restic cache folders (`restic cache --cleanup` via **Copy Shell Environment**).
 
 ### Verification (`check`) errors
@@ -302,7 +302,7 @@ If a scheduled or manual **Verify (`check`)** run reports errors:
 
 - Do **not** panic and do **not** delete your repository or run destructive repair commands blindly.
 - Inspect **History → Log** to see whether the error was a temporary read/network glitch or a damaged backup file (data pack).
-- Wait for the next scheduled **Verify** run (schedule under **Destinations → `<Destination>` → Edit maintenance schedule**) or run `restic check` immediately via **Copy Shell Environment** once the network or drive is stable. If corruption persists, follow the [official restic troubleshooting & repair guide](https://restic.readthedocs.io/en/stable/077_troubleshooting.html) using **Copy Shell Environment**.
+- Once the network or drive is stable, wait for the next scheduled **Verify** run (schedule under **Destinations → `<Destination>` → Edit maintenance schedule**) — or run a read-only `restic check` alone via **Copy Shell Environment** *(note that **Run Maintenance Now…** runs **Clean Up** (`prune`) before **Verify** (`check`), so when corruption is suspected, re-run read-only `restic check` first rather than pruning)*. If corruption persists, follow the [official restic troubleshooting & repair guide](https://restic.readthedocs.io/en/stable/077_troubleshooting.html) using **Copy Shell Environment**.
 
 ### Background service (`kestic daemon`) not running
 
@@ -329,7 +329,7 @@ If a backup or restore behaves unexpectedly, you can inspect Kestic's local stat
 1. Open the main menu (**☰**) in the top-right corner and choose **Export Diagnostics…**.
 2. Wait until Kestic finishes preparing the report, then choose **Save as File…** (default filename `kestic-diagnostics-<YYYY-MM-DD>.txt`, readable only by your user account / `0600` permissions).
 
-**What is included:** Your Kestic and restic versions, your last 50 backup and maintenance runs and their commands (without secret values), recent background service logs (up to 7 days / 2,000 lines from `kestic daemon`), and your `config.toml` settings file. `config.toml` holds only non-secret settings — however, **local folder paths, usernames, and server hostnames remain visible** in the report so you can trace what happened.
+**What is included:** Your Kestic and restic versions, your last 50 backup, maintenance, and restore runs and their commands (without secret values), recent background service logs (up to 7 days / 2,000 lines from `kestic daemon`), and your `config.toml` settings file. `config.toml` holds only non-secret settings — however, **local folder paths, usernames, and server hostnames remain visible** in the report so you can trace what happened.
 
 **What is automatically removed (replaced with `***REDACTED***`):** All saved passwords from KWallet / Secret Service, recovery passphrases, server/cloud access keys, login tokens, and passwords inside server URLs.
 

@@ -120,8 +120,8 @@ export const EN_SHOWCASE: ShowcaseTexts = {
               text: "Pause schedules temporarily (for an hour, until tomorrow, or until resumed) while manual runs remain available, and reach Kestic from the System Tray.",
             },
             {
-              term: "Retries & overdue alerts",
-              text: "Unreachable destinations are retried automatically, and missed schedules raise a persistent Plasma notification once a backup becomes overdue.",
+              term: "Retries, overdue alerts & USB drives",
+              text: "Unreachable destinations are retried automatically. Missed network or local schedules raise a persistent Plasma notification once a backup becomes overdue, while unplugged external USB drives stay calm (“Drive not plugged in”) and send a gentle reminder instead (default: 14 days).",
             },
             {
               term: "Laptop sleep & power",
@@ -223,7 +223,7 @@ export const EN_SHOWCASE: ShowcaseTexts = {
     powerPoints: [
       {
         term: "Expert mode",
-        text: "Raw restic excludes with negation warnings, case-insensitive matching (--iexclude-file), marker files, raw JSON log tooltips, restic terms, and IDs/tags.",
+        text: "Raw restic excludes with rule warnings and one-click fixes for ineffective negations, missing $ before HOME/…, and duplicate or redundant rules (plus importing anchored folders into Excluded Folders and cleaning up missing folders), case-insensitive matching (--iexclude-file), marker files, raw JSON log tooltips, restic terms, and IDs/tags.",
       },
       {
         term: "Existing repositories",
