@@ -121,6 +121,8 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/kestic-setup
+        with:
+          build-cache: dev
 
       - name: Run cargo-deny check
         shell: bash
@@ -130,6 +132,6 @@ jobs:
           su - kesticci -s /bin/bash -w KESTIC_CI_WORKSPACE -c '
             set -euo pipefail
             cd "$KESTIC_CI_WORKSPACE"
-            export PATH="$HOME/.cargo/bin:$PATH"
+            export PATH="$HOME/.cargo/bin:$PATH" CARGO_NET_GIT_FETCH_WITH_CLI=true
             cargo deny --all-features check
           '
