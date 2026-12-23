@@ -308,6 +308,7 @@ fn ac_m6_05_1_invalid_document_is_refused() {
         AdoptedAs {
             id: BackupId::parse(NEW).expect("id"),
             destination_id: dest().id,
+            destination_removable: false,
             username: None,
             home: None,
         },
@@ -327,6 +328,7 @@ fn ac_m6_05_1_source_moves_to_the_users_home() {
         AdoptedAs {
             id: BackupId::parse(NEW).expect("id"),
             destination_id: dest().id,
+            destination_removable: false,
             username: Some("alt"),
             home: Some(Path::new("/home/neu")),
         },
@@ -364,6 +366,7 @@ fn ac_m6_05_1_adopted_backup_keeps_the_definition() {
         AdoptedAs {
             id: BackupId::parse(NEW).expect("id"),
             destination_id: target.clone(),
+            destination_removable: false,
             username: None,
             home: None,
         },
@@ -382,6 +385,112 @@ fn ac_m6_05_1_adopted_backup_keeps_the_definition() {
     assert_eq!(adopted.excludes, source.excludes);
     assert_eq!(adopted.schedule, source.schedule);
     assert_eq!(adopted.retention, source.retention);
+}
+
+// AC-M9-706-2 (b): `OnConnect` downgrades to `ManualOnly` only for non-removable destinations,
+// while invalid `min_interval_hours` is rejected regardless of removability.
+#[test]
+fn ac_m9_706_2_adopted_on_connect_downgrades_only_on_non_removable() {
+    let fixed_local = Destination::new(
+        "Fixed",
+        DestinationKind::Local {
+            path: PathBuf::from("/srv/repo"),
+        },
+    )
+    .expect("fixed local");
+    let remote = Destination::new(
+        "Remote",
+        DestinationKind::Rest {
+            url: "https://example.invalid/repo".to_string(),
+            username: None,
+        },
+    )
+    .expect("remote");
+    let legacy_removable = dest();
+    let mut flagged_removable = Destination::new(
+        "FlaggedUsb",
+        DestinationKind::Local {
+            path: PathBuf::from("/srv/usb-repo"),
+        },
+    )
+    .expect("flagged");
+    flagged_removable.is_removable = true;
+
+    assert!(!fixed_local.is_removable_or_legacy_media());
+    assert!(!remote.is_removable_or_legacy_media());
+    assert!(legacy_removable.is_removable_or_legacy_media());
+    assert!(flagged_removable.is_removable_or_legacy_media());
+
+    let mut source = backup_with(OLD, None);
+    source.schedule = Schedule::OnConnect {
+        min_interval_hours: 12,
+    };
+    let document = MetaBackup::of(&source);
+
+    for non_rem in [&fixed_local, &remote] {
+        let adopted = adopted_backup(
+            &document,
+            AdoptedAs {
+                id: BackupId::parse(NEW).expect("id"),
+                destination_id: non_rem.id.clone(),
+                destination_removable: non_rem.is_removable_or_legacy_media(),
+                username: None,
+                home: None,
+            },
+        )
+        .expect("non-removable adopt");
+        assert_eq!(
+            adopted.schedule,
+            Schedule::ManualOnly,
+            "non-removable destination {} must downgrade OnConnect to ManualOnly",
+            non_rem.name
+        );
+    }
+
+    for rem in [&legacy_removable, &flagged_removable] {
+        let adopted = adopted_backup(
+            &document,
+            AdoptedAs {
+                id: BackupId::parse(NEW).expect("id"),
+                destination_id: rem.id.clone(),
+                destination_removable: rem.is_removable_or_legacy_media(),
+                username: None,
+                home: None,
+            },
+        )
+        .expect("removable adopt");
+        assert_eq!(
+            adopted.schedule,
+            Schedule::OnConnect {
+                min_interval_hours: 12
+            },
+            "removable destination {} must preserve OnConnect",
+            rem.name
+        );
+    }
+
+    for bad_hours in [0, 721] {
+        let mut bad_doc = document.clone();
+        bad_doc.schedule = Schedule::OnConnect {
+            min_interval_hours: bad_hours,
+        };
+        for removable in [false, true] {
+            let err = adopted_backup(
+                &bad_doc,
+                AdoptedAs {
+                    id: BackupId::parse(NEW).expect("id"),
+                    destination_id: fixed_local.id.clone(),
+                    destination_removable: removable,
+                    username: None,
+                    home: None,
+                },
+            );
+            assert!(
+                err.is_err(),
+                "invalid min_interval_hours={bad_hours} must be rejected (removable={removable})"
+            );
+        }
+    }
 }
 
 // AC-M6-05-1 (a): an adoption whose move stopped half way is finished through its origin.

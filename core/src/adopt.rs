@@ -19,7 +19,7 @@ use crate::meta_snapshot::{
     META_FILE_NAME, MetaBackup, MetaDocument, MetaWriteAccess, execute_meta_write,
     parse_meta_document,
 };
-use crate::model::{Backup, BackupId, Destination, DestinationId, ModelError};
+use crate::model::{Backup, BackupId, Destination, DestinationId, ModelError, Schedule};
 use crate::provider::ResolvedRestic;
 use crate::restic::{
     CancelHandle, ResticCommandSpec, ResticExecutionResult, ResticRuntime, run_restic_reading,
@@ -313,6 +313,8 @@ pub fn mapped_source(document: &MetaBackup, username: Option<&str>, home: Option
 struct AdoptedAs<'a> {
     pub id: BackupId,
     pub destination_id: DestinationId,
+    /// Whether the destination accepting the adopted backup is removable.
+    pub destination_removable: bool,
     /// User that wrote the newest snapshot of the backup.
     pub username: Option<&'a str>,
     /// The home of the user of this computer.
@@ -321,8 +323,11 @@ struct AdoptedAs<'a> {
 
 /// The backup this computer takes over from `document`: its definition under a new ID on the
 /// destination it was found on, the source mapped to the user's home, run conditions and
-/// overdue threshold of this computer's defaults. Refused when it does not validate.
+/// overdue threshold of this computer's defaults. Validates the original schedule before
+/// downgrading `Schedule::OnConnect` to `Schedule::ManualOnly` for non-removable destinations.
+/// Refused when it does not validate.
 fn adopted_backup(document: &MetaBackup, adopted: AdoptedAs<'_>) -> Result<Backup, ModelError> {
+    document.schedule.validate()?;
     let mut backup = Backup::with_id(
         adopted.id,
         document.name.clone(),
@@ -331,7 +336,10 @@ fn adopted_backup(document: &MetaBackup, adopted: AdoptedAs<'_>) -> Result<Backu
     )?;
     backup.excludes = document.excludes.clone();
     backup.excludes.normalize_folders(adopted.home);
-    backup.schedule = document.schedule.clone();
+    backup.schedule = match &document.schedule {
+        Schedule::OnConnect { .. } if !adopted.destination_removable => Schedule::ManualOnly,
+        other => other.clone(),
+    };
     backup.retention = document.retention.clone();
     backup.adopted_from = Some(document.id.clone());
     backup.validate()?;
@@ -585,6 +593,7 @@ fn adopt_all(
             AdoptedAs {
                 id: new_id,
                 destination_id: destination.id.clone(),
+                destination_removable: destination.is_removable_or_legacy_media(),
                 username: entry.candidate.latest_username.as_deref(),
                 home: access.home,
             },

@@ -108,6 +108,11 @@ impl StatePublication {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn state_dto(&self) -> &DaemonStateDto {
+        &self.state_dto
+    }
+
     /// [`Self::publish`] for a D-Bus method: the method returns once `StatusChanged` is sent.
     pub(crate) async fn publish_async(self) {
         if let Some(tray) = self.tray {

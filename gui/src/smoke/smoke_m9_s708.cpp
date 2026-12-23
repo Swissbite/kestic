@@ -191,8 +191,12 @@ int check_usb_connected_and_eject(
         if (!data.isValid()) return false;
         const QVariantMap map = data.toMap();
         return !map.value(QStringLiteral("reachable")).toBool()
-            && map.value(QStringLiteral("statusColorKind")).toString() == QStringLiteral("text");
+            && map.value(QStringLiteral("statusColorKind")).toString() == QStringLiteral("text")
+            && map.value(QStringLiteral("statusIcon")).toString() == QStringLiteral("drive-removable-media")
+            && map.value(QStringLiteral("statusText")).toString() == loc(lang, "Drive not plugged in", "Laufwerk nicht eingesteckt");
     }, 10000), "DestinationDetailPage did not switch to calm unplugged state after eject");
+    CHECK(27848, !dest_eject->property("visible").toBool(),
+          "destSafelyRemoveAction must be hidden once drive is ejected");
 
     // Return to OverviewPage and verify calm unplugged status (no red Overdue badge).
     a11y::switch_tab(w, 0);

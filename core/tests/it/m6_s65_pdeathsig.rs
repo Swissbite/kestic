@@ -70,11 +70,19 @@ fn ac_m6_65_3_crate_and_docs_checks() {
         1,
         "pdeathsig production code must have exactly one unsafe block"
     );
-    assert!(
-        prod_part.contains("// SAFETY:"),
-        "unsafe block in pdeathsig must carry a // SAFETY: comment"
+    assert_eq!(
+        prod_part.matches("unsafe extern \"C\" {").count(),
+        1,
+        "pdeathsig production code must declare exactly one unsafe extern \"C\" block"
     );
-    let unsafe_body = prod_part.split("unsafe {").nth(1).expect("unsafe block");
+    assert!(
+        prod_part.matches("// SAFETY:").count() >= 2,
+        "every unsafe block in pdeathsig must carry a // SAFETY: comment"
+    );
+    let unsafe_body = prod_part
+        .split("cmd.pre_exec")
+        .nth(1)
+        .expect("pre_exec block");
     let set_pos = unsafe_body
         .find("set_parent_process_death_signal")
         .expect("pdeathsig must call set_parent_process_death_signal");
@@ -84,6 +92,13 @@ fn ac_m6_65_3_crate_and_docs_checks() {
     assert!(
         set_pos < getppid_pos,
         "set_parent_process_death_signal must precede getppid() race check"
+    );
+    let sigpipe_pos = unsafe_body
+        .find("signal(Signal::PIPE.as_raw(), SIG_IGN)")
+        .expect("pdeathsig must ignore SIGPIPE in pre_exec");
+    assert!(
+        getppid_pos < sigpipe_pos,
+        "SIGPIPE ignore must follow getppid() race check in pre_exec"
     );
 
     for rel in [

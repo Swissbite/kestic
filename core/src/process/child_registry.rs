@@ -11,6 +11,7 @@ use rustix::process::{Pid, Signal, getpid, kill_process};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
+use std::os::fd::OwnedFd;
 use std::process::{Child, Command};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, mpsc};
@@ -60,6 +61,7 @@ impl Drop for Registration<'_> {
 
 struct SpawnRequest {
     cmd: Command,
+    keepalive_fds: Vec<OwnedFd>,
     reply: mpsc::SyncSender<(Command, io::Result<Child>)>,
 }
 
@@ -73,7 +75,10 @@ fn spawner() -> io::Result<&'static mpsc::Sender<SpawnRequest>> {
             .name("kestic-spawner".into())
             .spawn(move || {
                 while let Ok(mut req) = rx.recv() {
-                    kestic_pdeathsig::arm_sigterm(&mut req.cmd);
+                    kestic_pdeathsig::arm_sigterm_with_keepalive_fds(
+                        &mut req.cmd,
+                        req.keepalive_fds,
+                    );
                     let result = req.cmd.spawn();
                     let _ = req.reply.send((req.cmd, result));
                 }
@@ -85,11 +90,21 @@ fn spawner() -> io::Result<&'static mpsc::Sender<SpawnRequest>> {
 }
 
 /// Sends `cmd` to the spawner thread and restores `*cmd` even if sending or spawning fails.
+#[cfg(test)]
 fn send_spawn_request(tx: &mpsc::Sender<SpawnRequest>, cmd: &mut Command) -> io::Result<Child> {
+    send_spawn_request_with_keepalive(tx, cmd, Vec::new())
+}
+
+fn send_spawn_request_with_keepalive(
+    tx: &mpsc::Sender<SpawnRequest>,
+    cmd: &mut Command,
+    keepalive_fds: Vec<OwnedFd>,
+) -> io::Result<Child> {
     let (reply_tx, reply_rx) = mpsc::sync_channel(1);
     let owned = std::mem::replace(cmd, Command::new(""));
     match tx.send(SpawnRequest {
         cmd: owned,
+        keepalive_fds,
         reply: reply_tx,
     }) {
         Ok(()) => {}
@@ -120,6 +135,16 @@ impl ChildRegistry {
     /// once the registry is closed. The start happens under the registry's lock, so no child can
     /// start after [`Self::close`] has signalled the others.
     pub(super) fn spawn(&self, cmd: &mut Command) -> io::Result<(Child, Registration<'_>)> {
+        self.spawn_with_keepalive_fds(cmd, Vec::new())
+    }
+
+    /// Like [`Self::spawn`], keeping `keepalive_fds` open across `execve` in the child while
+    /// leaving `FD_CLOEXEC` set in the parent.
+    pub(super) fn spawn_with_keepalive_fds(
+        &self,
+        cmd: &mut Command,
+        keepalive_fds: Vec<OwnedFd>,
+    ) -> io::Result<(Child, Registration<'_>)> {
         let mut inner = self.inner.lock_unpoisoned();
         if inner.closed
             || inner
@@ -130,7 +155,7 @@ impl ChildRegistry {
             return Err(io::Error::other(STOPPING_MESSAGE));
         }
         let tx = spawner()?;
-        let child = send_spawn_request(tx, cmd)?;
+        let child = send_spawn_request_with_keepalive(tx, cmd, keepalive_fds)?;
         let pid = child.id();
         inner.live.insert(pid, LiveChild::default());
         Ok((

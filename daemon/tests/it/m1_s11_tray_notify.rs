@@ -963,6 +963,50 @@ fn ac_m0_11_3_tray_icon_svg_is_recolourable_and_exported_via_icon_theme_path() {
     );
 }
 
+/// AC-M1-12-3: `TrayHandle::shutdown(&self)` shuts down `ksni` unconditionally even while a
+/// second `Arc<TrayHandle>` clone is alive, and subsequent `set_full_state`/`shutdown` calls
+/// remain safe.
+#[test]
+fn ac_m1_12_3_tray_handle_shutdown_works_with_shared_arc() {
+    run_isolated_test(
+        "ac_m1_12_3_tray_handle_shutdown_works_with_shared_arc",
+        "KESTIC_M1_12_3_TRAY_SHUTDOWN_INNER",
+        |_root| {
+            let watcher_conn = start_fake_sni_watcher();
+            let tray = std::sync::Arc::new(
+                TrayHandle::spawn(KesticTrayState::default(), false, None).expect("spawn tray"),
+            );
+            let sni_service = wait_for_sni_service(&watcher_conn, Duration::from_secs(5));
+            let shared_clone = std::sync::Arc::clone(&tray);
+
+            shared_clone.set_full_state(KesticTrayState::default());
+            tray.shutdown();
+            // `ksni`'s shutdown ack arrives right before the receiver drops on its task thread.
+            kestic_test_support::wait::wait_until_within(
+                Duration::from_secs(5),
+                "TrayHandle::shutdown(&self) closes ksni even with surviving Arc clone",
+                || tray.is_closed(),
+            );
+            let client_conn = block_on(Connection::session()).expect("session conn");
+            let dbus_proxy = block_on(zbus::fdo::DBusProxy::new(&client_conn)).expect("DBusProxy");
+            kestic_test_support::wait::wait_until_within(
+                Duration::from_secs(5),
+                "SNI service disappears after TrayHandle::shutdown(&self)",
+                || {
+                    !block_on(dbus_proxy.name_has_owner(
+                        zbus::names::BusName::try_from(sni_service.as_str()).expect("bus name"),
+                    ))
+                    .unwrap_or(true)
+                },
+            );
+            // Repeated shutdown and post-shutdown state updates must not hang or panic.
+            shared_clone.set_full_state(KesticTrayState::default());
+            shared_clone.shutdown();
+            assert!(shared_clone.is_closed());
+        },
+    );
+}
+
 /// AC-M7-701-3 (a), (d): left-clicking the tray icon (`StatusNotifierItem.Activate`) launches
 /// the GUI when none is running and emits `ToggleWindowRequested`; «Open Kestic» in the tray
 /// menu still emits `ShowWindowRequested`.

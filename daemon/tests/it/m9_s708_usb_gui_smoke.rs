@@ -3,9 +3,9 @@
 
 #![forbid(unsafe_code)]
 
-//! Issue #708 offscreen GUI smoke test: USB plug-in backup schedule UI (`OnConnect`, cooldown,
-//! unplugged N-day reminder), calm unplugged status, and «Safely Remove» eject affordance across
-//! EN/DE and wide/narrow layouts.
+//! Issue #708 offscreen GUI smoke test (`AC-M9-708-1` … `AC-M9-708-3`): USB plug-in backup
+//! schedule UI (`OnConnect`, cooldown, unplugged N-day reminder), calm unplugged status, and
+//! «Safely Remove» eject affordance across EN/DE and wide/narrow layouts.
 
 use crate::common;
 use common::fakes::{FakeUDisks2Filesystem, FakeUDisks2Handle};

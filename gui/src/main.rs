@@ -228,39 +228,117 @@ fn configure_dev_locale_search_path() {
     }
 }
 
-fn install_daemon_ki18n() {
-    use kestic_core::time_text::TimeFormat;
-    use std::sync::{Arc, Mutex};
+/// Ensures daemon background threads stop invoking C++ Qt/KI18n callbacks before
+/// `QCoreApplication` is dropped.
+///
+/// Lock order: `Drop` replaces the global translator (`TRANSLATOR.write()`) first and only then
+/// acquires `qt_alive`, while [`GuardedTranslator`] only acquires `qt_alive` inside
+/// `TRANSLATOR.read()`. That prevents deadlock against concurrent `i18n()`/`tr()` callers while
+/// guaranteeing any in-flight Qt call completes before `Drop` returns.
+#[must_use]
+struct DaemonTranslatorGuard {
+    qt_alive: std::sync::Arc<std::sync::Mutex<bool>>,
+}
 
-    let qt_lock = Arc::new(Mutex::new(()));
-    let qt_lock_subs = Arc::clone(&qt_lock);
-    let qt_lock_plural = Arc::clone(&qt_lock);
-    let qt_lock_count = Arc::clone(&qt_lock);
-    let qt_lock_date = Arc::clone(&qt_lock);
-    let translator = Arc::new(kestic_daemon::i18n::CallbackSubsTranslator {
-        translate_fn: move |msgid: &str| {
-            let _g = qt_lock.lock_unpoisoned();
-            ki18n::i18n(msgid).to_string()
-        },
-        translate_subs_fn: move |msgid: &str, args: &[&str]| {
-            let _g = qt_lock_subs.lock_unpoisoned();
-            ffi::i18n_subs(msgid, args)
-        },
-        translate_plural_fn: move |singular: &str, plural: &str, n: u64, args: &[&str]| {
-            let _g = qt_lock_plural.lock_unpoisoned();
+impl Drop for DaemonTranslatorGuard {
+    fn drop(&mut self) {
+        kestic_daemon::i18n::set_daemon_translator(std::sync::Arc::new(
+            kestic_daemon::i18n::PassthroughTranslator,
+        ));
+        *self.qt_alive.lock_unpoisoned() = false;
+    }
+}
+
+/// Serializes calls into `inner` behind `qt_alive`, falling back to [`PassthroughTranslator`]
+/// once [`DaemonTranslatorGuard`] has dropped.
+struct GuardedTranslator<T> {
+    qt_alive: std::sync::Arc<std::sync::Mutex<bool>>,
+    inner: T,
+}
+
+impl<T: kestic_daemon::i18n::DaemonTranslator> kestic_daemon::i18n::DaemonTranslator
+    for GuardedTranslator<T>
+{
+    fn translate(&self, msgid: &str) -> String {
+        let alive = self.qt_alive.lock_unpoisoned();
+        if *alive {
+            self.inner.translate(msgid)
+        } else {
+            kestic_daemon::i18n::PassthroughTranslator.translate(msgid)
+        }
+    }
+
+    fn translate_subs(&self, msgid: &str, args: &[&str]) -> String {
+        let alive = self.qt_alive.lock_unpoisoned();
+        if *alive {
+            self.inner.translate_subs(msgid, args)
+        } else {
+            kestic_daemon::i18n::PassthroughTranslator.translate_subs(msgid, args)
+        }
+    }
+
+    fn translate_plural(&self, singular: &str, plural: &str, n: u64, args: &[&str]) -> String {
+        let alive = self.qt_alive.lock_unpoisoned();
+        if *alive {
+            self.inner.translate_plural(singular, plural, n, args)
+        } else {
+            kestic_daemon::i18n::PassthroughTranslator.translate_plural(singular, plural, n, args)
+        }
+    }
+
+    fn format_count(&self, n: i64) -> String {
+        let alive = self.qt_alive.lock_unpoisoned();
+        if *alive {
+            self.inner.format_count(n)
+        } else {
+            kestic_daemon::i18n::PassthroughTranslator.format_count(n)
+        }
+    }
+
+    fn format_date(
+        &self,
+        date: kestic_core::time_text::Date,
+        length: kestic_core::time_text::DateLength,
+    ) -> String {
+        let alive = self.qt_alive.lock_unpoisoned();
+        if *alive {
+            self.inner.format_date(date, length)
+        } else {
+            kestic_daemon::i18n::PassthroughTranslator.format_date(date, length)
+        }
+    }
+}
+
+fn install_guarded_daemon_translator<T: kestic_daemon::i18n::DaemonTranslator + 'static>(
+    inner: T,
+) -> (
+    std::sync::Arc<dyn kestic_daemon::i18n::DaemonTranslator>,
+    DaemonTranslatorGuard,
+) {
+    let qt_alive = std::sync::Arc::new(std::sync::Mutex::new(true));
+    let translator: std::sync::Arc<dyn kestic_daemon::i18n::DaemonTranslator> =
+        std::sync::Arc::new(GuardedTranslator {
+            qt_alive: std::sync::Arc::clone(&qt_alive),
+            inner,
+        });
+    kestic_daemon::i18n::set_daemon_translator(std::sync::Arc::clone(&translator));
+    (translator, DaemonTranslatorGuard { qt_alive })
+}
+
+fn install_daemon_ki18n() -> DaemonTranslatorGuard {
+    use kestic_core::time_text::TimeFormat;
+
+    let inner = kestic_daemon::i18n::CallbackSubsTranslator {
+        translate_fn: |msgid: &str| ki18n::i18n(msgid).to_string(),
+        translate_subs_fn: |msgid: &str, args: &[&str]| ffi::i18n_subs(msgid, args),
+        translate_plural_fn: |singular: &str, plural: &str, n: u64, args: &[&str]| {
             let n = i64::try_from(n).unwrap_or(i64::MAX);
             ffi::i18np_subs(singular, plural, n, args)
         },
-        format_count_fn: move |n: i64| {
-            let _g = qt_lock_count.lock_unpoisoned();
-            ffi::format_count(n)
-        },
-        format_date_fn: move |date, length| {
-            let _g = qt_lock_date.lock_unpoisoned();
-            crate::time_texts::GuiTimeFormat.date(date, length)
-        },
-    });
-    kestic_daemon::i18n::set_daemon_translator(translator);
+        format_count_fn: ffi::format_count,
+        format_date_fn: |date, length| crate::time_texts::GuiTimeFormat.date(date, length),
+    };
+    install_guarded_daemon_translator(inner).1
 }
 
 fn run_daemon_subcommand(args: &[String]) -> ExitCode {
@@ -285,7 +363,8 @@ fn run_daemon_subcommand(args: &[String]) -> ExitCode {
     configure_dev_locale_search_path();
     let _qt_core_app = cxx_qt_lib::QCoreApplication::new();
     KLocalizedString::set_application_domain(&QByteArray::from("kestic"));
-    install_daemon_ki18n();
+    // Bound after `_qt_core_app` so it drops first on every return/unwind path.
+    let _translator_guard = install_daemon_ki18n();
 
     let duration = if args.iter().any(|a| a == "--once") {
         Some(Duration::from_millis(50))
@@ -538,4 +617,108 @@ fn main() -> ExitCode {
     }
 
     ExitCode::from(u8::try_from(code).unwrap_or(1))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kestic_core::time_text::{Date, DateLength};
+    use kestic_daemon::i18n::CallbackSubsTranslator;
+    use kestic_i18n::messages::all_backed_up_message;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::{Arc, mpsc};
+    use std::thread;
+
+    /// AC-M1-12-3: dropping `DaemonTranslatorGuard` resets the global translator to passthrough,
+    /// waits for any in-flight callback to finish without deadlocking, and makes all 5 methods on
+    /// even a previously cloned `Arc<dyn DaemonTranslator>` fall back without calling `inner`.
+    #[test]
+    fn ac_m1_12_3_daemon_translator_guard_blocks_in_flight_and_resets_to_passthrough() {
+        let entered = Arc::new(AtomicBool::new(false));
+        let calls = Arc::new(AtomicUsize::new(0));
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let release_rx = std::sync::Mutex::new(release_rx);
+        let (drop_done_tx, drop_done_rx) = mpsc::channel();
+
+        let entered_cb = Arc::clone(&entered);
+        let calls_cb = Arc::clone(&calls);
+        let calls_subs = Arc::clone(&calls);
+        let calls_plural = Arc::clone(&calls);
+        let calls_count = Arc::clone(&calls);
+        let calls_date = Arc::clone(&calls);
+
+        let inner = CallbackSubsTranslator {
+            translate_fn: move |msgid: &str| {
+                calls_cb.fetch_add(1, Ordering::SeqCst);
+                if !entered_cb.swap(true, Ordering::SeqCst) {
+                    let _ = entered_tx.send(());
+                    let _ = release_rx.lock_unpoisoned().recv();
+                }
+                format!("QT:{msgid}")
+            },
+            translate_subs_fn: move |msgid: &str, args: &[&str]| {
+                calls_subs.fetch_add(1, Ordering::SeqCst);
+                format!("QT:{msgid}:{args:?}")
+            },
+            translate_plural_fn: move |s: &str, _p: &str, n: u64, _args: &[&str]| {
+                calls_plural.fetch_add(1, Ordering::SeqCst);
+                format!("QT:{n}:{s}")
+            },
+            format_count_fn: move |n: i64| {
+                calls_count.fetch_add(1, Ordering::SeqCst);
+                format!("QT:{n}")
+            },
+            format_date_fn: move |d: Date, _l: DateLength| {
+                calls_date.fetch_add(1, Ordering::SeqCst);
+                format!("QT:{d}")
+            },
+        };
+
+        let (cloned, guard) = install_guarded_daemon_translator(inner);
+
+        let worker = thread::spawn(|| kestic_daemon::i18n::tr(&all_backed_up_message()));
+        entered_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("callback entered");
+
+        let dropper = thread::spawn(move || {
+            drop(guard);
+            let _ = drop_done_tx.send(());
+        });
+        assert!(
+            drop_done_rx
+                .recv_timeout(Duration::from_millis(120))
+                .is_err(),
+            "DaemonTranslatorGuard::drop must wait for in-flight callback"
+        );
+        release_tx.send(()).expect("release in-flight callback");
+        assert!(worker.join().expect("worker").starts_with("QT:"));
+        drop_done_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("drop finished");
+        dropper.join().expect("dropper");
+
+        let calls_after_drop = calls.load(Ordering::SeqCst);
+        let msg = all_backed_up_message();
+        assert_eq!(kestic_daemon::i18n::tr(&msg), msg.msgid);
+        assert_eq!(cloned.translate("hello"), "hello");
+        assert_eq!(cloned.translate_subs("Backup %1", &["Docs"]), "Backup Docs");
+        assert_eq!(
+            cloned.translate_plural("%1 file", "%1 files", 1, &[]),
+            "1 file"
+        );
+        assert_eq!(
+            cloned.translate_plural("%1 file", "%1 files", 2, &[]),
+            "2 files"
+        );
+        assert_eq!(cloned.format_count(42), "42");
+        let date = Date::constant(2026, 12, 22);
+        assert_eq!(cloned.format_date(date, DateLength::Short), "2026-12-22");
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            calls_after_drop,
+            "inner callback must never be invoked after DaemonTranslatorGuard drops"
+        );
+    }
 }

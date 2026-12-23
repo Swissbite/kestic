@@ -934,3 +934,385 @@ fn ac_m9_706_5_restart_while_unplugged_arms_on_first_plugin_and_pause_suppresses
         },
     );
 }
+
+fn wait_for_run_terminal(
+    client: &kestic_daemon::dbus_api::KesticClient,
+    run_id: &str,
+    label: &str,
+) -> kestic_daemon::dbus_api::RunDetailDto {
+    kestic_test_support::wait::try_poll_every(
+        Duration::from_secs(30),
+        Duration::from_millis(50),
+        || {
+            client.get_run_detail(run_id).ok().filter(|detail| {
+                !matches!(detail.run.status(), RunStatus::Pending | RunStatus::Running)
+            })
+        },
+    )
+    .unwrap_or_else(|| panic!("timed out waiting for run {run_id}: {label}"))
+}
+
+fn start_and_wait_restore(
+    client: &kestic_daemon::dbus_api::KesticClient,
+    dest_id: &DestinationId,
+    snap_id: &str,
+    selection_path: &Path,
+    target_dir: &Path,
+    label: &str,
+) -> kestic_daemon::dbus_api::RunDetailDto {
+    fs::create_dir_all(target_dir).expect("mkdir restore target");
+    let req = kestic_daemon::dbus_api::RestoreRequest {
+        destination_id: dest_id.to_string(),
+        snapshot_id: snap_id.to_string(),
+        selection: vec![selection_path.to_string_lossy().into_owned()],
+        target: kestic_core::restore::RestoreTarget::NewFolder {
+            dir: target_dir.to_string_lossy().into_owned(),
+        },
+        overwrite: kestic_i18n::codes::RestoreOverwrite::Never,
+        preview_id: None,
+    };
+    let run_id = client.start_restore(&req).expect("StartRestore");
+    wait_for_run_terminal(client, &run_id, label)
+}
+
+fn assert_restore_unreachable_no_restic(
+    detail: &kestic_daemon::dbus_api::RunDetailDto,
+    label: &str,
+) {
+    assert_eq!(detail.run.status(), RunStatus::Error, "{label}");
+    assert_eq!(
+        detail.run.error_kind(),
+        Some(kestic_i18n::codes::ErrorKind::DestinationUnreachable),
+        "{label}"
+    );
+    assert!(
+        detail.run.commands().is_empty(),
+        "restic must not run ({label}): {:?}",
+        detail.run.commands()
+    );
+}
+
+fn meta_run_ids(state: &DaemonStateDto) -> std::collections::HashSet<kestic_core::model::RunId> {
+    state
+        .recent_runs
+        .iter()
+        .filter(|r| matches!(r.kind(), kestic_core::model::RunKind::Meta { .. }))
+        .map(|r| r.id().clone())
+        .collect()
+}
+
+fn wait_for_new_meta_run(
+    client: &kestic_daemon::dbus_api::KesticClient,
+    before_ids: &std::collections::HashSet<kestic_core::model::RunId>,
+    label: &str,
+) -> (DaemonStateDto, kestic_core::model::Run) {
+    let st = wait_for_state(client, Duration::from_secs(30), label, |s| {
+        let new_metas: Vec<_> = s
+            .recent_runs
+            .iter()
+            .filter(|r| {
+                matches!(r.kind(), kestic_core::model::RunKind::Meta { .. })
+                    && !before_ids.contains(r.id())
+            })
+            .collect();
+        !new_metas.is_empty()
+            && new_metas
+                .iter()
+                .all(|r| !matches!(r.status(), RunStatus::Pending | RunStatus::Running))
+    });
+    let run = st
+        .recent_runs
+        .iter()
+        .find(|r| {
+            matches!(r.kind(), kestic_core::model::RunKind::Meta { .. })
+                && !before_ids.contains(r.id())
+        })
+        .cloned()
+        .expect("new meta run");
+    (st, run)
+}
+
+/// AC-M9-706-3: `restore_worker` probes the removable destination directly, follows shifted
+/// mountpoints (and updates `RestoreContext::repositories` so restoring into the shifted live repo
+/// is refused), and aborts without running `restic` on UUID mismatch or disconnect.
+#[test]
+fn ac_m9_706_3_restore_follows_shifted_mountpoint_and_refuses_uuid_mismatch() {
+    run_isolated_test(
+        "ac_m9_706_3_restore_follows_shifted_mountpoint_and_refuses_uuid_mismatch",
+        "KESTIC_M9_706_3_RESTORE_INNER",
+        |root| {
+            let udisks = FakeUDisks2Handle::start();
+            let fakes = StdFakes::start();
+            let rig = M3Rig::start(root, &latest_variant(), "M9S706R", T0, |o| {
+                o.enable_monitors = false;
+            });
+
+            let mount_dir = root.join(&rig.sub).join("media").join("RestoreUsb");
+            let shifted_dir = root.join(&rig.sub).join("media").join("RestoreUsb1");
+            let src_dir = root.join(&rig.sub).join("src");
+            let sel = src_dir.join("data.txt");
+            udisks.add_filesystem(usb_fs("sdi1", "uuid-restore-1", "RestoreUsb", &mount_dir));
+
+            let dest_id = add_usb_destination(&rig, "RestoreUsb", &mount_dir.join("repo"));
+            let backup_id = add_backup_for(
+                &rig,
+                "RestoreBk",
+                &src_dir,
+                &dest_id,
+                Schedule::ManualOnly,
+                None,
+            );
+            rig.daemon
+                .client
+                .start_backup(backup_id.as_str())
+                .expect("StartBackup");
+            wait_for_state(
+                &rig.daemon.client,
+                Duration::from_secs(30),
+                "initial backup ok",
+                |s| {
+                    backup_summary(s, &backup_id)
+                        .last_run
+                        .as_ref()
+                        .is_some_and(|r| r.status() == RunStatus::Ok)
+                },
+            );
+            let snap_id = rig
+                .daemon
+                .client
+                .list_backup_snapshots(backup_id.as_str())
+                .expect("list snapshots")
+                .current_snapshots[0]
+                .id
+                .clone();
+
+            // (a) Shift mountpoint while system monitors are off so config retains the old path.
+            fs::rename(&mount_dir, &shifted_dir).expect("rename to shifted dir");
+            udisks.unmount_filesystem("sdi1");
+            udisks.mount_filesystem(usb_fs("sdi1", "uuid-restore-1", "RestoreUsb", &shifted_dir));
+
+            // (a1) Before any shifted run updates config.toml, a direct StartRestore into a new
+            // folder inside the shifted live repo must be refused by `restore_worker` via
+            // `replace_repository_path` (zero restic calls, created folder cleaned up).
+            let into_repo_dir = shifted_dir.join("repo").join("restore-into-shifted-repo");
+            let into_repo_req = kestic_daemon::dbus_api::RestoreRequest {
+                destination_id: dest_id.to_string(),
+                snapshot_id: snap_id.clone(),
+                selection: vec![sel.to_string_lossy().into_owned()],
+                target: kestic_core::restore::RestoreTarget::NewFolder {
+                    dir: into_repo_dir.to_string_lossy().into_owned(),
+                },
+                overwrite: kestic_i18n::codes::RestoreOverwrite::Never,
+                preview_id: None,
+            };
+            let into_repo_run = rig
+                .daemon
+                .client
+                .start_restore(&into_repo_req)
+                .expect("StartRestore into shifted live repo");
+            let detail_into_repo = wait_for_run_terminal(
+                &rig.daemon.client,
+                &into_repo_run,
+                "restore into shifted live repo",
+            );
+            assert_eq!(detail_into_repo.run.status(), RunStatus::Error);
+            assert_eq!(
+                detail_into_repo.run.error_kind(),
+                Some(kestic_i18n::codes::ErrorKind::InvalidTarget)
+            );
+            assert!(
+                detail_into_repo.run.commands().is_empty(),
+                "restic must not run when targeting shifted live repo: {:?}",
+                detail_into_repo.run.commands()
+            );
+            assert!(
+                !into_repo_dir.exists(),
+                "empty folder created inside shifted live repo must be cleaned up"
+            );
+
+            // (a2) Restore into a separate temp folder succeeds on the shifted mountpoint.
+            let target_ok = root.join(&rig.sub).join("restore-out");
+            let detail_ok = start_and_wait_restore(
+                &rig.daemon.client,
+                &dest_id,
+                &snap_id,
+                &sel,
+                &target_ok,
+                "shifted restore",
+            );
+            assert_eq!(detail_ok.run.status(), RunStatus::Ok);
+            assert_eq!(
+                fs::read_to_string(target_ok.join("data.txt")).expect("read restored file"),
+                "hello usb"
+            );
+
+            // (b) Replace with foreign UUID decoy at shifted mountpoint: abort before restic.
+            let decoy_sentinel = shifted_dir.join("foreign-sentinel.txt");
+            fs::write(&decoy_sentinel, b"untouched").expect("write sentinel");
+            udisks.unmount_filesystem("sdi1");
+            udisks.mount_filesystem(usb_fs(
+                "sdj1",
+                "uuid-foreign-restore",
+                "ForeignUsb",
+                &shifted_dir,
+            ));
+            let detail_mm = start_and_wait_restore(
+                &rig.daemon.client,
+                &dest_id,
+                &snap_id,
+                &sel,
+                &root.join(&rig.sub).join("restore-mismatch"),
+                "uuid mismatch restore",
+            );
+            assert_restore_unreachable_no_restic(&detail_mm, "uuid mismatch");
+            assert_eq!(
+                fs::read_to_string(&decoy_sentinel).expect("read sentinel"),
+                "untouched"
+            );
+            let mm_state = rig.daemon.client.get_state().expect("GetState mismatch");
+            assert!(dest_summary(&mm_state, &dest_id).has_problem);
+            wait_for_notifications(&fakes.notif, "BackupFailed", 1, Duration::from_secs(10));
+
+            // (c) Unmounted/disconnected drive also aborts before restic.
+            udisks.unmount_filesystem("sdj1");
+            let detail_disc = start_and_wait_restore(
+                &rig.daemon.client,
+                &dest_id,
+                &snap_id,
+                &sel,
+                &root.join(&rig.sub).join("restore-disconnected"),
+                "disconnected restore",
+            );
+            assert_restore_unreachable_no_restic(&detail_disc, "disconnected");
+
+            rig.daemon.stop();
+        },
+    );
+}
+
+/// AC-M9-706-3: `execute_meta_run` and `recheck_listing` honor `probe_removable_for_run`, follow
+/// shifted mountpoints, refuse UUID mismatches/disconnects without running `restic`, and preserve
+/// the mismatch `DestinationAvailabilityDto` detail.
+#[test]
+fn ac_m9_706_3_meta_run_follows_shifted_mountpoint_and_refuses_uuid_mismatch() {
+    run_isolated_test(
+        "ac_m9_706_3_meta_run_follows_shifted_mountpoint_and_refuses_uuid_mismatch",
+        "KESTIC_M9_706_3_META_INNER",
+        |root| {
+            let udisks = FakeUDisks2Handle::start();
+            let fakes = StdFakes::start();
+            let rig = M3Rig::start(root, &latest_variant(), "M9S706M", T0, |o| {
+                o.enable_monitors = false;
+                o.enable_meta_snapshots = true;
+            });
+
+            let mount_dir = root.join(&rig.sub).join("media").join("MetaUsb");
+            let shifted_dir = root.join(&rig.sub).join("media").join("MetaUsb1");
+            let src_dir = root.join(&rig.sub).join("src");
+            udisks.add_filesystem(usb_fs("sdk1", "uuid-meta-1", "MetaUsb", &mount_dir));
+
+            let dest_id = add_usb_destination(&rig, "MetaUsb", &mount_dir.join("repo"));
+            let backup_id = add_backup_for(
+                &rig,
+                "MetaBk",
+                &src_dir,
+                &dest_id,
+                Schedule::ManualOnly,
+                None,
+            );
+            wait_for_state(
+                &rig.daemon.client,
+                Duration::from_secs(30),
+                "initial meta written",
+                |s| !backup_summary(s, &backup_id).meta_pending,
+            );
+
+            // (a) Shift mountpoint on disk + UDisks2 (monitors off, config still has old path).
+            fs::rename(&mount_dir, &shifted_dir).expect("rename meta mount");
+            udisks.unmount_filesystem("sdk1");
+            udisks.mount_filesystem(usb_fs("sdk1", "uuid-meta-1", "MetaUsb", &shifted_dir));
+            let st_before = rig.daemon.client.get_state().expect("GetState");
+            let before_shift_ids = meta_run_ids(&st_before);
+            let entry = st_before
+                .backups
+                .into_iter()
+                .find(|b| b.backup.id == backup_id)
+                .expect("backup");
+            let mut edited = entry.backup;
+            edited.name = "MetaBkRenamed".to_string();
+            rig.daemon
+                .client
+                .update_backup(&edited, &entry.revision)
+                .expect("UpdateBackup triggers meta write");
+            let (st_ok, shifted_run) =
+                wait_for_new_meta_run(&rig.daemon.client, &before_shift_ids, "shifted meta run ok");
+            assert_eq!(shifted_run.status(), RunStatus::Ok);
+            assert!(!backup_summary(&st_ok, &backup_id).meta_pending);
+
+            // (b) Mount a foreign drive UUID at the shifted mountpoint (decoy repo untouched).
+            let orig_repo = shifted_dir.join("repo");
+            let saved_repo = root.join(&rig.sub).join("saved-repo");
+            fs::rename(&orig_repo, &saved_repo).expect("move orig repo aside");
+            fs::create_dir_all(&orig_repo).expect("mkdir decoy");
+            udisks.unmount_filesystem("sdk1");
+            udisks.mount_filesystem(usb_fs(
+                "sdl1",
+                "uuid-foreign-meta",
+                "WrongMeta",
+                &shifted_dir,
+            ));
+
+            let before_mm_ids = meta_run_ids(&st_ok);
+            let rev_mm = st_ok
+                .backups
+                .iter()
+                .find(|b| b.backup.id == backup_id)
+                .expect("backup before mm")
+                .revision
+                .clone();
+            edited.name = "MetaBkMismatch".to_string();
+            rig.daemon
+                .client
+                .update_backup(&edited, &rev_mm)
+                .expect("UpdateBackup triggers mismatch meta write");
+            let (st_mm, mm_run) = wait_for_new_meta_run(
+                &rig.daemon.client,
+                &before_mm_ids,
+                "mismatch meta run finishes with error",
+            );
+            assert_eq!(mm_run.status(), RunStatus::Error);
+            assert_eq!(
+                mm_run.error_kind(),
+                Some(kestic_i18n::codes::ErrorKind::DestinationUnreachable)
+            );
+            let mm_detail = rig
+                .daemon
+                .client
+                .get_run_detail(mm_run.id().as_str())
+                .expect("meta detail");
+            assert!(
+                mm_detail.run.commands().is_empty(),
+                "restic must not run on UUID mismatch meta write: {:?}",
+                mm_detail.run.commands()
+            );
+            let dest_mm = dest_summary(&st_mm, &dest_id);
+            assert!(dest_mm.has_problem, "mismatch must set has_problem");
+            let detail = dest_mm
+                .availability
+                .detail
+                .as_deref()
+                .expect("mismatch detail must be set");
+            assert!(
+                detail.contains("different drive mounted at"),
+                "mismatch detail must be preserved by finalize_meta_run: {detail:?}"
+            );
+            assert!(
+                detail.contains("uuid-foreign-meta"),
+                "mismatch detail must name found UUID: {detail:?}"
+            );
+            wait_for_notifications(&fakes.notif, "BackupFailed", 1, Duration::from_secs(10));
+
+            rig.daemon.stop();
+        },
+    );
+}

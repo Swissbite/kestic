@@ -8,9 +8,11 @@ use crate::dbus_api::{ActiveRunProgressDto, OverallStatusKind, RunKindCode};
 use crate::i18n::{i18n, tr};
 use kestic_core::keys::recovery_kit::{KitBlock, KitHint};
 use kestic_core::schedule::scheduler::PauseDuration;
+use kestic_core::sync::LockUnpoisoned;
 use kestic_i18n::messages::{Label, active_run_message, all_backed_up_message};
 use ksni::blocking::TrayMethods;
 use ksni::menu::{MenuItem, StandardItem, SubMenu};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::thread;
 
@@ -559,7 +561,9 @@ struct PendingTrayState {
 pub struct TrayHandle {
     inner: ksni::blocking::Handle<KesticTray>,
     pending: Arc<(Mutex<PendingTrayState>, Condvar)>,
-    updater: Option<thread::JoinHandle<()>>,
+    updater: Mutex<Option<thread::JoinHandle<()>>>,
+    shutdown_lock: Mutex<()>,
+    shut_down: AtomicBool,
 }
 
 impl TrayHandle {
@@ -600,14 +604,16 @@ impl TrayHandle {
         Ok(Self {
             inner,
             pending,
-            updater: Some(updater),
+            updater: Mutex::new(Some(updater)),
+            shutdown_lock: Mutex::new(()),
+            shut_down: AtomicBool::new(false),
         })
     }
 
     /// Replaces the complete tray state snapshot (`Status`, overlay, tooltip, and menu entries).
     ///
     /// Returns at once; the updater thread applies the latest snapshot (older ones are dropped).
-    pub(crate) fn set_full_state(&self, next: KesticTrayState) {
+    pub fn set_full_state(&self, next: KesticTrayState) {
         let (slot, wake) = &*self.pending;
         slot.lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -616,18 +622,26 @@ impl TrayHandle {
     }
 
     /// Applies the last pending snapshot, then gracefully shuts down the `ksni` D-Bus service.
-    pub fn shutdown(mut self) {
+    /// Safe to call concurrently through a shared `Arc<TrayHandle>` and idempotent on repeated calls.
+    pub fn shutdown(&self) {
+        let _guard = self.shutdown_lock.lock_unpoisoned();
         self.stop_updater();
-        self.inner.shutdown().wait();
+        if !self.shut_down.swap(true, Ordering::SeqCst) {
+            self.inner.shutdown().wait();
+        }
     }
 
-    fn stop_updater(&mut self) {
+    /// Whether the underlying `ksni` handle has been shut down.
+    pub fn is_closed(&self) -> bool {
+        self.inner.is_closed()
+    }
+
+    fn stop_updater(&self) {
         let (slot, wake) = &*self.pending;
-        slot.lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .stop = true;
+        slot.lock_unpoisoned().stop = true;
         wake.notify_one();
-        if let Some(handle) = self.updater.take() {
+        let handle = self.updater.lock_unpoisoned().take();
+        if let Some(handle) = handle {
             let _ = handle.join();
         }
     }

@@ -189,6 +189,29 @@ impl RestoreContext {
         &self.repositories
     }
 
+    /// Updates the tracked repository path when a removable destination shifts mountpoint.
+    pub(super) fn replace_repository_path(
+        &mut self,
+        old_kind: &DestinationKind,
+        new_kind: &DestinationKind,
+    ) {
+        if let (
+            DestinationKind::Local { path: old_path },
+            DestinationKind::Local { path: new_path },
+        ) = (old_kind, new_kind)
+            && old_path != new_path
+        {
+            for repo in &mut self.repositories {
+                if repo == old_path {
+                    repo.clone_from(new_path);
+                }
+            }
+            if !self.repositories.iter().any(|r| r == new_path) {
+                self.repositories.push(new_path.clone());
+            }
+        }
+    }
+
     /// The suggested new folder for a restore of `snapshot`.
     fn suggestion(&self, snapshot: &ResticSnapshot) -> PathBuf {
         let home = current_home_dir().unwrap_or_else(|| PathBuf::from("/"));

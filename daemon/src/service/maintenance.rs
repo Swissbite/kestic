@@ -8,7 +8,7 @@ use super::backup::runner::{
     load_dest_secrets, secret_strs, start_backup_async, upsert_pending_run_entry,
 };
 use super::destination::availability::{
-    DestinationClaimGuard, apply_removable_probe_results, check_source_status_bounded,
+    DestinationClaimGuard, apply_single_removable_probe, check_source_status_bounded,
     dispatch_uuid_mismatch_notices, drain_queued_backups_async, maybe_emit_removable_safe_notice,
     probe_removable_for_run, unlockable_stale_lock_count,
 };
@@ -222,7 +222,7 @@ fn run_destination_maintenance_internal(
     };
     run_lease.bind(&resolved.binary);
     let rem_probe = probe_removable_for_run(shared, &mut ctx.dest, ctx.deps.clock.now_unix_secs());
-    let preflight_res = if let Some(ref probe) = rem_probe
+    let mut preflight_res = if let Some(ref probe) = rem_probe
         && !probe.availability.reachable
     {
         Err(DestinationError::Unreachable(
@@ -252,12 +252,11 @@ fn run_destination_maintenance_internal(
                 _ => Ok(()),
             };
             if let Some(probe) = rem_probe {
-                let notices = apply_removable_probe_results(
-                    &mut guard,
-                    vec![(d_id.clone(), probe)],
-                    now,
-                    true,
-                );
+                let (notices, unreachable) =
+                    apply_single_removable_probe(&mut guard, &d_id, probe, now, true);
+                if let Some(detail) = unreachable {
+                    preflight_res = Err(DestinationError::Unreachable(detail));
+                }
                 dispatch_uuid_mismatch_notices(notices, guard.config.notifications.clone());
             } else {
                 let dto =

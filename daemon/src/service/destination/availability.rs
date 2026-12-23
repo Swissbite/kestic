@@ -122,7 +122,8 @@ impl DaemonCore {
                     self.probes.record_dest_availability(dest.id.clone(), dto);
                 }
             }
-            let notices = apply_removable_probe_results(self, local_probes, now, allow_arming);
+            let notices =
+                apply_removable_probe_results(self, local_probes, now, allow_arming).notices;
             dispatch_uuid_mismatch_notices(notices, self.config.notifications.clone());
 
             for backup in &self.config.backups {
@@ -345,6 +346,9 @@ pub(crate) fn refresh_availability_unlocked(
 ) -> AvailabilitySnapshotDto {
     let plan = {
         let mut guard = shared.lock_unpoisoned();
+        if guard.stopping() {
+            return guard.current_availability_snapshot();
+        }
         let now = guard.clock.now_utc();
         if !guard.probes.availability_refresh_due(now, force) {
             return guard.current_availability_snapshot();
@@ -447,6 +451,9 @@ pub(crate) fn refresh_availability_unlocked(
 
     let (snapshot, notices, notif_settings) = {
         let mut guard = shared.lock_unpoisoned();
+        if guard.stopping() {
+            return guard.current_availability_snapshot();
+        }
         let mut notices = Vec::new();
         if guard.probes.sync_availability_generation == sync_gen {
             for (id, dto) in dest_updates {
@@ -469,7 +476,7 @@ pub(crate) fn refresh_availability_unlocked(
                 })
                 .map(|(snap_dest, probe)| (snap_dest.id, probe))
                 .collect();
-            notices = apply_removable_probe_results(&mut guard, eligible_local, now, true);
+            notices = apply_removable_probe_results(&mut guard, eligible_local, now, true).notices;
             for (id, status) in source_updates {
                 guard.probes.source_availability.insert(id, status);
             }
@@ -534,6 +541,49 @@ pub(in crate::service) fn dispatch_uuid_mismatch_notices(
     });
 }
 
+const SHIFT_CONFLICT_DETAIL: &str =
+    "removable destination mountpoint conflicts with another destination";
+
+/// Result of applying local/removable destination probe results under the `DaemonCore` lock.
+pub(in crate::service) struct AppliedRemovableProbes {
+    pub notices: Vec<UuidMismatchNotice>,
+    pub collisions: Vec<(DestinationId, String)>,
+}
+
+impl AppliedRemovableProbes {
+    pub(in crate::service) fn collision_for(&self, dest_id: &DestinationId) -> Option<String> {
+        self.collisions
+            .iter()
+            .find(|(id, _)| id == dest_id)
+            .map(|(_, detail)| detail.clone())
+    }
+}
+
+/// Applies a single probe result under the `DaemonCore` lock and returns any UUID-mismatch notices
+/// plus the unreachable detail (covering both pre-lock unreachability and under-lock shift
+/// collisions).
+pub(in crate::service) fn apply_single_removable_probe(
+    guard: &mut DaemonCore,
+    dest_id: &DestinationId,
+    probe: LocalDestinationProbe,
+    now: time::OffsetDateTime,
+    allow_arming: bool,
+) -> (Vec<UuidMismatchNotice>, Option<String>) {
+    let mut unreachable = (!probe.availability.reachable).then(|| {
+        probe
+            .availability
+            .detail
+            .clone()
+            .unwrap_or_else(|| "removable destination unavailable".to_string())
+    });
+    let applied =
+        apply_removable_probe_results(guard, vec![(dest_id.clone(), probe)], now, allow_arming);
+    if unreachable.is_none() {
+        unreachable = applied.collision_for(dest_id);
+    }
+    (applied.notices, unreachable)
+}
+
 /// Applies local/removable destination probe results under the `DaemonCore` lock, handling
 /// mountpoint shifts, UUID mismatch tracking, `last_connected_at`, and edge-triggered `OnConnect`
 /// arming (`disconnected -> connected` only when `allow_arming` is true).
@@ -542,11 +592,12 @@ pub(in crate::service) fn apply_removable_probe_results(
     probes: Vec<(DestinationId, LocalDestinationProbe)>,
     now: time::OffsetDateTime,
     allow_arming: bool,
-) -> Vec<UuidMismatchNotice> {
+) -> AppliedRemovableProbes {
     let mut notices = Vec::new();
+    let mut collisions = Vec::new();
     let global_pause = guard.global_pause_cached();
 
-    for (dest_id, probe) in probes {
+    for (dest_id, mut probe) in probes {
         let Some(dest_idx) = guard
             .config
             .destinations
@@ -555,6 +606,17 @@ pub(in crate::service) fn apply_removable_probe_results(
         else {
             continue;
         };
+        let had_shift = probe.shifted_path.is_some();
+        if resolve_shift_collision_in_config(&guard.config, &dest_id, &mut probe).is_none()
+            && had_shift
+        {
+            let detail = probe
+                .availability
+                .detail
+                .clone()
+                .unwrap_or_else(|| SHIFT_CONFLICT_DETAIL.to_string());
+            collisions.push((dest_id.clone(), detail));
+        }
         let was_connected = guard.probes.removable_connected.get(&dest_id).copied();
         let was_mismatch = guard.probes.dest_uuid_mismatch.contains(&dest_id);
 
@@ -613,11 +675,57 @@ pub(in crate::service) fn apply_removable_probe_results(
         }
     }
 
-    notices
+    AppliedRemovableProbes {
+        notices,
+        collisions,
+    }
 }
 
 /// Probes a UUID-tracked removable destination before a backup or maintenance run, following a
 /// shifted mountpoint on `dest.kind` when it does not duplicate another configured destination.
+/// Checks whether `probe.shifted_path` collides with another configured destination in `config`.
+/// On collision, marks `probe` unreachable/disconnected and clears `shifted_path` so callers never
+/// touch the stale path or arm `OnConnect` backups; otherwise returns the non-colliding kind.
+fn resolve_shift_collision_in_config(
+    config: &kestic_core::config::AppConfig,
+    dest_id: &DestinationId,
+    probe: &mut LocalDestinationProbe,
+) -> Option<DestinationKind> {
+    let new_path = probe.shifted_path.as_ref()?;
+    let candidate = DestinationKind::Local {
+        path: new_path.clone(),
+    };
+    let dup = config
+        .find_duplicate_destination_with(&candidate, Some(dest_id), canonicalize_local_path)
+        .is_some();
+    if dup {
+        probe.availability.reachable = false;
+        probe.availability.detail = Some(SHIFT_CONFLICT_DETAIL.into());
+        probe.connected = false;
+        probe.shifted_path = None;
+        None
+    } else {
+        Some(candidate)
+    }
+}
+
+/// Applies a detected mountpoint shift to `dest.kind`, or marks `probe` unreachable/disconnected
+/// if the shifted path collides with another configured destination.
+fn apply_shift_collision_check(
+    shared: &Arc<Mutex<DaemonCore>>,
+    dest: &mut Destination,
+    mut probe: LocalDestinationProbe,
+) -> LocalDestinationProbe {
+    let candidate = {
+        let guard = shared.lock_unpoisoned();
+        resolve_shift_collision_in_config(&guard.config, &dest.id, &mut probe)
+    };
+    if let Some(candidate) = candidate {
+        dest.kind = candidate;
+    }
+    probe
+}
+
 pub(in crate::service) fn probe_removable_for_run(
     shared: &Arc<Mutex<DaemonCore>>,
     dest: &mut Destination,
@@ -634,20 +742,7 @@ pub(in crate::service) fn probe_removable_for_run(
     let mounted = list_removable_drives_optional(&monitor_bus);
     let probe =
         probe_local_destination(dest, mounted.as_deref(), mount_inspector.as_ref(), now_unix);
-    if let Some(new_path) = &probe.shifted_path {
-        let candidate = DestinationKind::Local {
-            path: new_path.clone(),
-        };
-        let dup = shared
-            .lock_unpoisoned()
-            .config
-            .find_duplicate_destination_with(&candidate, Some(&dest.id), canonicalize_local_path)
-            .is_some();
-        if !dup {
-            dest.kind = candidate;
-        }
-    }
-    Some(probe)
+    Some(apply_shift_collision_check(shared, dest, probe))
 }
 
 fn apply_shifted_or_relabeled_dest(
@@ -810,6 +905,9 @@ fn spawn_restic_availability_checks(
                     let shared = &shared;
                     scope.spawn(move || {
                         while let Some((dest, expected_seq)) = {
+                            if shared.lock_unpoisoned().stopping() {
+                                return;
+                            }
                             let i = next_idx.fetch_add(1, Ordering::Relaxed);
                             destinations.get(i)
                         } {
@@ -821,6 +919,9 @@ fn spawn_restic_availability_checks(
                             let dto =
                                 DestinationAvailabilityDto::from_probe(&dest.id, &res, checked_at);
                             let mut guard = shared.lock_unpoisoned();
+                            if guard.stopping() {
+                                return;
+                            }
                             let still_current = guard
                                 .config
                                 .destinations
@@ -844,6 +945,11 @@ fn spawn_restic_availability_checks(
         drop(run_lease);
         let publication = {
             let mut guard = shared.lock_unpoisoned();
+            if guard.stopping() {
+                guard.probes.restic_availability_in_flight = false;
+                guard.probes.restic_availability_rerun = false;
+                return;
+            }
             if guard.probes.restic_availability_rerun
                 || guard.probes.restic_availability_generation != my_gen
             {
@@ -908,6 +1014,9 @@ pub(in crate::service) fn check_source_status_bounded(
 pub(crate) fn trigger_background_availability_probe(shared: Arc<Mutex<DaemonCore>>) {
     let generation = {
         let mut guard = shared.lock_unpoisoned();
+        if guard.stopping() {
+            return;
+        }
         let now = guard.clock.now_utc();
         let ttl_elapsed = match guard.probes.last_availability_check {
             None => true,
@@ -936,6 +1045,9 @@ pub(crate) fn trigger_background_availability_probe(shared: Arc<Mutex<DaemonCore
                 guard.probes.availability_probe_in_flight = false;
                 guard.probes.availability_probe_started_at = None;
             }
+            if guard.stopping() {
+                return;
+            }
             guard.state_publication()
         };
         publication.publish();
@@ -949,6 +1061,9 @@ const SOURCE_PROBE_STALE_SECS: i64 = 120;
 pub(in crate::service) fn trigger_background_source_probe(shared: Arc<Mutex<DaemonCore>>) {
     let (backups, mount_inspector, generation) = {
         let mut guard = shared.lock_unpoisoned();
+        if guard.stopping() {
+            return;
+        }
         let now = guard.clock.now_utc();
         let fresh_in_flight = guard.probes.source_probe_in_flight
             && guard
@@ -985,6 +1100,9 @@ pub(in crate::service) fn trigger_background_source_probe(shared: Arc<Mutex<Daem
             }
             guard.probes.source_probe_in_flight = false;
             guard.probes.source_probe_started_at = None;
+            if guard.stopping() {
+                return;
+            }
             let mut any_changed = false;
             for (bid, status) in updates {
                 if guard.probes.source_availability.get(&bid) != Some(&status) {
@@ -1372,3 +1490,6 @@ pub(in crate::service) fn maybe_emit_removable_safe_notice(
         );
     }
 }
+
+#[cfg(test)]
+mod tests;

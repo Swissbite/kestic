@@ -709,10 +709,11 @@ pub(crate) fn remove_key_unlocked(
     Ok(shared.lock_unpoisoned().state_publication())
 }
 
-/// Marks a destination as having an active `TestRecoveryKit` call until dropped.
+/// Marks a destination as having an active `TestRecoveryKit` call until released or dropped.
 struct KitTestMark {
     shared: Arc<Mutex<DaemonCore>>,
     dest_id: DestinationId,
+    armed: bool,
 }
 
 impl KitTestMark {
@@ -721,17 +722,29 @@ impl KitTestMark {
         Self {
             shared: Arc::clone(shared),
             dest_id: id.clone(),
+            armed: true,
+        }
+    }
+
+    /// Removes the mark under the already-held `DaemonCore` lock and disarms `Drop` so a later
+    /// concurrent `TestRecoveryKit` on the same destination keeps its own mark.
+    fn release(&mut self, core: &mut DaemonCore) {
+        if self.armed {
+            self.armed = false;
+            core.claims.kit_testing_destinations.remove(&self.dest_id);
         }
     }
 }
 
 impl Drop for KitTestMark {
     fn drop(&mut self) {
-        self.shared
-            .lock_unpoisoned()
-            .claims
-            .kit_testing_destinations
-            .remove(&self.dest_id);
+        if self.armed {
+            self.shared
+                .lock_unpoisoned()
+                .claims
+                .kit_testing_destinations
+                .remove(&self.dest_id);
+        }
     }
 }
 
@@ -825,7 +838,9 @@ pub(crate) fn test_recovery_kit_unlocked(
         &passphrase,
     );
     drop(passphrase);
-    let result = finish_test_recovery_kit_outcome(shared, &dest, expected_kit_id, outcome);
+    let mut mark = mark;
+    let result =
+        finish_test_recovery_kit_outcome(shared, &dest, expected_kit_id, outcome, &mut mark);
     drop(mark);
     drop(lease);
     result
@@ -836,6 +851,7 @@ fn finish_test_recovery_kit_outcome(
     dest: &Destination,
     expected_kit_id: String,
     outcome: TestKitOutcome,
+    mark: &mut KitTestMark,
 ) -> Result<
     (
         crate::dbus_api::TestRecoveryKitResultDto,
@@ -858,7 +874,10 @@ fn finish_test_recovery_kit_outcome(
                 ds.recovery_kit_tested_at = Some(now);
                 ds.recovery_kit_tested_key_id = Some(expected_kit_id);
                 match guard.store_destination_maintenance_state(&dest.id, &ds) {
-                    Ok(()) => (Some(now.unix_timestamp()), Some(guard.state_publication())),
+                    Ok(()) => {
+                        mark.release(&mut guard);
+                        (Some(now.unix_timestamp()), Some(guard.state_publication()))
+                    }
                     Err(err) => {
                         eprintln!(
                             "kestic-daemon: failed to persist recovery kit test timestamp for {}: {err}",
@@ -1000,6 +1019,102 @@ mod tests {
                 guard.ephemeral.pending_restores.is_empty()
                     && guard.ephemeral.queued_backups.is_empty()
             },
+        );
+    }
+
+    /// AC-M9-478-1: `finish_test_recovery_kit_outcome` releases `KitTestMark` before building
+    /// `StatePublication` (so `busy == false` in the emitted state) and disarms the mark so
+    /// dropping it afterwards cannot clear a second concurrent `TestRecoveryKit`'s mark.
+    #[test]
+    fn ac_m9_478_1_finish_test_recovery_kit_publishes_not_busy_and_disarms_mark() {
+        use kestic_core::clock::FakeClock;
+        use kestic_core::keys::list::KeyId;
+        use kestic_core::model::ResticProvider;
+        use time::macros::datetime;
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let now = datetime!(2026-12-22 10:00:00 UTC);
+        let cfg = super::super::state::DaemonRunConfig {
+            config_path: Some(dir.path().join("config.toml")),
+            state_dir: Some(dir.path().join("state")),
+            clock: Arc::new(FakeClock::new(now)),
+            ..Default::default()
+        };
+        let mut core = DaemonCore::new(&cfg).expect("daemon core");
+        core.config.restic_provider = ResticProvider::Custom {
+            path: dir.path().join("restic-missing"),
+        };
+        let mut dest = Destination::new(
+            "Repo",
+            DestinationKind::Local {
+                path: dir.path().join("repo"),
+            },
+        )
+        .expect("dest");
+        let kit_id = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        dest.set_active_recovery_kit(
+            ActiveRecoveryKit {
+                key_id: KeyId::parse(kit_id).expect("key id"),
+                created: Some("2026-12-01T00:00:00Z".to_owned()),
+                owner: None,
+            },
+            None,
+        );
+        core.config.destinations.push(dest.clone());
+        let shared = Arc::new(Mutex::new(core));
+
+        let mut first_mark = {
+            let mut guard = shared.lock_unpoisoned();
+            KitTestMark::new(&mut guard, &shared, &dest.id)
+        };
+        let (_dto, pub_opt) = finish_test_recovery_kit_outcome(
+            &shared,
+            &dest,
+            kit_id.to_owned(),
+            TestKitOutcome::Matched {
+                matched_key_id: KeyId::parse(kit_id).expect("key id"),
+            },
+            &mut first_mark,
+        )
+        .expect("finish matched");
+        let pub_state = pub_opt.expect("StatePublication on matched");
+        let dest_dto = pub_state
+            .state_dto()
+            .destinations
+            .iter()
+            .find(|d| d.destination.id == dest.id)
+            .expect("dest in published state");
+        assert!(
+            !dest_dto.busy,
+            "published StatePublication on Matched must report busy == false"
+        );
+        assert_eq!(
+            dest_dto.recovery_kit_last_tested_at_unix,
+            Some(now.unix_timestamp())
+        );
+
+        // Second concurrent test acquires a new mark; dropping the disarmed first mark keeps it.
+        let second_mark = {
+            let mut guard = shared.lock_unpoisoned();
+            KitTestMark::new(&mut guard, &shared, &dest.id)
+        };
+        drop(first_mark);
+        assert!(
+            shared
+                .lock_unpoisoned()
+                .claims
+                .kit_testing_destinations
+                .contains(&dest.id),
+            "dropping disarmed first mark must not wipe second mark"
+        );
+        drop(second_mark);
+        assert!(
+            !shared
+                .lock_unpoisoned()
+                .claims
+                .kit_testing_destinations
+                .contains(&dest.id),
+            "dropping armed mark must clear kit_testing_destinations"
         );
     }
 }
