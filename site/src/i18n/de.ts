@@ -80,7 +80,7 @@ export const DE_SHOWCASE: ShowcaseTexts = {
           items: [
             {
               term: "Flexible Ausschluss-Regeln",
-              text: "Schließen Sie weitere Ordner, Cache-Verzeichnisse (--exclude-caches), den Papierkorb oder Dateien ab einer Größenobergrenze aus – und passen Sie jede Regel später an.",
+              text: "Schließen Sie weitere Ordner, Cache-Verzeichnisse (--exclude-caches), den Papierkorb oder Dateien ab einer Größenobergrenze aus – mit laufender Regelprüfung, Schnellkorrekturen, Ordnerübernahme aus Expertenregeln sowie Bereinigung fehlender Ordner.",
             },
             {
               term: "Sicherheitsprüfungen für Quellen",
@@ -102,15 +102,15 @@ export const DE_SHOWCASE: ShowcaseTexts = {
         essentials: [
           {
             term: "Zeitpläne und Laufbedingungen",
-            text: "Läuft stündlich, täglich, an ausgewählten Wochentagen oder alle paar Tage – optional nur bei Netzstrom, ungetakteter Verbindung und erlaubtem WLAN. Verpasste Läufe werden nach Ruhezustand oder Ausschalten nachgeholt.",
+            text: "Läuft stündlich, täglich, an ausgewählten Wochentagen, alle paar Tage oder beim Einstecken eines USB-Laufwerks – optional nur bei Netzstrom, ungetakteter Verbindung und erlaubtem WLAN. Verpasste Läufe werden nach Ruhezustand oder Ausschalten nachgeholt.",
           },
           {
             term: "Aufbewahrungs-Zeitleiste",
             text: "Behalten Sie Snapshots nach Anzahl oder Zeitraum, sehen Sie, welche Regel jeden Snapshot erhält, und prüfen Sie Entfernungen vorab in der Vorschau.",
           },
           {
-            term: "Logs und Wartung",
-            text: "Filtern Sie Lauf-Logs nach Warnungen oder Fehlern, erhalten Sie Plasma-Benachrichtigungen und planen Sie Aufräumen (prune) sowie Prüfen (check).",
+            term: "Logs, Fehlerzahl & Wartung",
+            text: "Sehen Sie laufende Fehlerzahlen direkt im Fenster und in Plasma-Benachrichtigungen, filtern Sie Lauf-Logs nach Warnungen oder Fehlern und führen Sie Aufräumen (prune) sowie Prüfen (check) nach Zeitplan oder bei Bedarf sofort aus.",
           },
         ],
         details: {
@@ -149,7 +149,7 @@ export const DE_SHOWCASE: ShowcaseTexts = {
           },
           {
             term: "Wiederherstellungs-Kit und neuer Computer",
-            text: "Jedes neue Ziel erhält eine eigene, besonders lange Wiederherstellungs-Passphrase (mindestens 128 Bit) zur Offline-Aufbewahrung (speicherbar als Datei oder auf Wechseldatenträger mit Rücklese-Prüfung). Auf einem neuen Rechner verbinden Sie das Ziel, um Dateien wiederherzustellen oder Ihre Backups zu übernehmen.",
+            text: "Jedes neue Ziel erhält eine eigene, besonders lange Wiederherstellungs-Passphrase (mindestens 128 Bit) zur Offline-Aufbewahrung (speicherbar als Datei oder auf Wechseldatenträger mit Rücklese-Prüfung, jederzeit prüfbar über „Wiederherstellungs-Kit testen…“ samt optionaler Erinnerung). Auf einem neuen Rechner verbinden Sie das Ziel, um Dateien wiederherzustellen oder Ihre Backups zu übernehmen.",
           },
         ],
         details: {
@@ -280,7 +280,7 @@ export const DE_SHOWCASE: ShowcaseTexts = {
       },
       {
         title: "Lizenz & aktuelle Grenzen",
-        text: "GPL-3.0-or-later, REUSE-konform. Ziele, die nur Anhängen erlauben (immutable), werden in v0.9.2 nicht unterstützt.",
+        text: "GPL-3.0-or-later, REUSE-konform. Ziele, die nur Anhängen erlauben (immutable), werden in v0.10.0 nicht unterstützt.",
         label: "Bekannte Einschränkungen (Englisch)",
         href: `${REPO_URL}/blob/main/README.md#known-limitations`,
       },
@@ -331,12 +331,23 @@ export const DE_SHOWCASE: ShowcaseTexts = {
         summary:
           "UI-Feinschliff & kleine Korrekturen: flackerfreie Seitenübergänge, sofortige Lauf-Kopfzeile und Ladezustände, passendere Darstellung der Befehls-Karten bei schmalen Fenstern sowie aufgeräumte Website-Übersetzungsstruktur.",
       },
+      "v0.10.0": {
+        summary:
+          "USB-Automatisierung, Ausschlüsse & Zuverlässigkeit: automatische USB-Einsteck-Backups mit Auswurfschutz und „Sicher entfernen“, Prüfung des Wiederherstellungs-Kits mit optionalen Erinnerungen, Ausschluss-Prüfung, -Übernahme und -Bereinigung, laufende Fehlerzahl, sofortige Wartung sowie saubere Sperrfreigabe beim unerwarteten Beenden.",
+      },
       "v0.9.2": {
         summary:
           "UI-Feinschliff, Barrierefreiheit & Systemabschnitt: Wartungsfilter im Verlauf und automatisches Mitlaufen aktiver Protokolle, klarere Anzeige bei getrennten Laufwerken und nicht erreichbarem Hintergrunddienst, Ein-/Ausblenden per Linksklick im Systemabschnitt, Aktualisieren mit Ctrl+R / F5 sowie verbesserte Fortschritts-Ansagen für Screenreader.",
       },
     },
     milestones: [
+      {
+        id: "v0.10.0",
+        name: "USB-Automatisierung, Ausschlüsse & Zuverlässigkeit",
+        scope:
+          "Automatische USB-Einsteck-Backups mit Mindestabstand, ruhiger Anzeige bei getrenntem Laufwerk, Auswurfschutz, Abschluss-Hinweis und „Sicher entfernen“, Test des Wiederherstellungs-Kits mit optionaler Erinnerung, Regelprüfung mit Schnellkorrekturen, Ordnerübernahme aus Expertenregeln und Bereinigung fehlender Ausschlüsse, laufende Fehlerzahl, „Wartung jetzt ausführen…“ sowie saubere Sperrfreigabe bei unerwartetem Beenden des Hintergrunddienstes.",
+        state: "erledigt",
+      },
       {
         id: "v0.9.2",
         name: "UI-Feinschliff, Barrierefreiheit & Systemabschnitt",

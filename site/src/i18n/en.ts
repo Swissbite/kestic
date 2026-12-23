@@ -79,7 +79,7 @@ export const EN_SHOWCASE: ShowcaseTexts = {
           items: [
             {
               term: "Flexible excludes",
-              text: "Skip extra folders, cache directories (--exclude-caches), trash, or files above a size limit — and adjust any rule later.",
+              text: "Skip extra folders, cache directories (--exclude-caches), trash, or files above a size limit — with live rule checks, quick fixes, plain-folder import from Expert Rules, and cleanup of missing excluded folders.",
             },
             {
               term: "Source safety checks",
@@ -101,15 +101,15 @@ export const EN_SHOWCASE: ShowcaseTexts = {
         essentials: [
           {
             term: "Schedules and conditions",
-            text: "Run hourly, daily, on chosen weekdays, or every few days — with optional checks for AC power, unmetered connections, and allowed Wi-Fi. Missed runs catch up after sleep or shutdown.",
+            text: "Run hourly, daily, on chosen weekdays, every few days, or when a USB drive is connected — with optional checks for AC power, unmetered connections, and allowed Wi-Fi. Missed runs catch up after sleep or shutdown.",
           },
           {
             term: "Retention timeline",
             text: "Keep snapshots by count or time period, see which rule keeps each one, and preview removals first.",
           },
           {
-            term: "Logs and maintenance",
-            text: "Filter run logs by warnings or errors, get Plasma notifications, and schedule Clean up (prune) and Verify (check).",
+            term: "Logs, live errors & maintenance",
+            text: "Watch live error counts during active runs, filter run logs by warnings or errors, get Plasma notifications, and run Clean up (prune) and Verify (check) on schedule or on demand.",
           },
         ],
         details: {
@@ -148,7 +148,7 @@ export const EN_SHOWCASE: ShowcaseTexts = {
           },
           {
             term: "Recovery kit and new computer",
-            text: "Every new destination adds a separate, long recovery passphrase (at least 128 bits) for offline storage (that can be saved as a file or to removable media with read-back verification). On a new computer, connect the destination to restore files or take over your backup setup.",
+            text: "Every new destination adds a separate, long recovery passphrase (at least 128 bits) for offline storage (saveable as a file or to removable media with read-back verification, and verifiable anytime via Test Recovery Kit with optional periodic reminders). On a new computer, connect the destination to restore files or take over your backup setup.",
           },
         ],
         details: {
@@ -279,7 +279,7 @@ export const EN_SHOWCASE: ShowcaseTexts = {
       },
       {
         title: "License & current limits",
-        text: "GPL-3.0-or-later, REUSE-compliant. Append-only (immutable) destinations are not supported in v0.9.2.",
+        text: "GPL-3.0-or-later, REUSE-compliant. Append-only (immutable) destinations are not supported in v0.10.0.",
         label: "Known limitations",
         href: `${REPO_URL}/blob/main/README.md#known-limitations`,
       },
@@ -327,12 +327,23 @@ export const EN_SHOWCASE: ShowcaseTexts = {
         summary:
           "UI polish & small fixes: flicker-free page transitions, immediate run headers and loading states, narrow-window command cards, and a cleaner website translation structure.",
       },
+      "v0.10.0": {
+        summary:
+          "USB automation, excludes & reliability: automatic USB plug-in backups with safe-removal protection and Safely Remove eject, recovery kit verification and periodic reminders, exclude-rule checks, import and missing-folder cleanup, live error counts, on-demand maintenance, and clean child lock release on unexpected exit.",
+      },
       "v0.9.2": {
         summary:
           "UI polish, accessibility & tray improvements: History Maintenance filter and live log auto-follow, clearer offline-drive and unreachable-service states, System Tray left-click toggle, Ctrl+R / F5 refresh, and improved screen-reader progress announcements.",
       },
     },
     milestones: [
+      {
+        id: "v0.10.0",
+        name: "USB automation, excludes & reliability",
+        scope:
+          "Automatic USB plug-in backups with minimum interval, calm unplugged status, safe-removal protection, completion notice and Safely Remove eject, Test Recovery Kit with optional periodic reminders, Exclude Rules linter with quick fixes, plain-folder import and missing-folder cleanup, live error counts, Run Maintenance Now, and clean child lock release on unexpected daemon exit.",
+        state: "done",
+      },
       {
         id: "v0.9.2",
         name: "UI polish, accessibility & tray improvements",
