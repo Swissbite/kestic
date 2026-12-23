@@ -15,7 +15,7 @@ use super::error::{
 use super::meta::record_written;
 use super::removable::{
     maybe_emit_removable_safe_notice, probe_and_apply_removable_if_tracked,
-    trigger_pending_removable_reprobe,
+    probe_removable_if_tracked, trigger_pending_removable_reprobe,
 };
 use super::restore::runner::start_pending_restores;
 use super::state::summary::NewActiveRun;
@@ -73,16 +73,15 @@ pub(crate) fn list_adoptable_backups_unlocked(
         error_detail: None,
         backups: Vec::new(),
     };
-    let _dir_guard =
-        match probe_and_apply_removable_if_tracked(shared, &mut dest, deps.clock.now_unix_secs()) {
-            Ok(g) => g,
-            Err(KesticServiceErr::DestinationUnreachable(detail)) => {
-                dto.error_kind = Some(ErrorKind::DestinationUnreachable);
-                dto.error_detail = Some(detail);
-                return Ok(dto);
-            }
-            Err(err) => return Err(err),
-        };
+    match probe_removable_if_tracked(shared, &mut dest, deps.clock.now_unix_secs()) {
+        Ok(()) => {}
+        Err(KesticServiceErr::DestinationUnreachable(detail)) => {
+            dto.error_kind = Some(ErrorKind::DestinationUnreachable);
+            dto.error_detail = Some(detail);
+            return Ok(dto);
+        }
+        Err(err) => return Err(err),
+    }
     let resolved = resolve_and_check_in(&deps.provider, deps.program_search_path.as_deref())
         .map_err(|e| map_provider_err(&e))?;
     run_lease.bind(&resolved.binary);
@@ -136,16 +135,15 @@ pub(crate) fn repository_summary_unlocked(
         hosts: Vec::new(),
         untagged_count: 0,
     };
-    let _dir_guard =
-        match probe_and_apply_removable_if_tracked(shared, &mut dest, deps.clock.now_unix_secs()) {
-            Ok(g) => g,
-            Err(KesticServiceErr::DestinationUnreachable(detail)) => {
-                dto.error_kind = Some(ErrorKind::DestinationUnreachable);
-                dto.error_detail = Some(detail);
-                return Ok(dto);
-            }
-            Err(err) => return Err(err),
-        };
+    match probe_removable_if_tracked(shared, &mut dest, deps.clock.now_unix_secs()) {
+        Ok(()) => {}
+        Err(KesticServiceErr::DestinationUnreachable(detail)) => {
+            dto.error_kind = Some(ErrorKind::DestinationUnreachable);
+            dto.error_detail = Some(detail);
+            return Ok(dto);
+        }
+        Err(err) => return Err(err),
+    }
     let resolved = resolve_and_check_in(&deps.provider, deps.program_search_path.as_deref())
         .map_err(|e| map_provider_err(&e))?;
     run_lease.bind(&resolved.binary);
@@ -329,17 +327,9 @@ pub(crate) fn adopt_backups_async(
         let mut guard = shared.lock_unpoisoned();
         guard.record_probe(probe);
         match Run::new_meta(guard.clock.as_ref(), d_id.clone(), None) {
-            Err(e) => {
-                guard.release_claim(&d_id, &mut start.claim);
-                guard.push_state();
-                Err(KesticServiceErr::Internal(e.to_string()))
-            }
+            Err(e) => Err(KesticServiceErr::Internal(e.to_string())),
             Ok(run) => match guard.upsert_run_cached(&run, &[]) {
-                Err(e) => {
-                    guard.release_claim(&d_id, &mut start.claim);
-                    guard.push_state();
-                    Err(KesticServiceErr::Internal(e.to_string()))
-                }
+                Err(e) => Err(KesticServiceErr::Internal(e.to_string())),
                 Ok(()) => {
                     let activated = guard.activate_run(
                         NewActiveRun {
@@ -363,6 +353,11 @@ pub(crate) fn adopt_backups_async(
         Ok(ok) => ok,
         Err(err) => {
             drop(dir_guard);
+            {
+                let mut guard = shared.lock_unpoisoned();
+                guard.release_claim(&d_id, &mut start.claim);
+                guard.push_state();
+            }
             start_pending_restores(shared, &d_id);
             drain_queued_backups_async(shared);
             maybe_emit_removable_safe_notice(shared, &d_id);

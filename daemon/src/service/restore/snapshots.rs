@@ -11,7 +11,7 @@ use crate::dbus_api::{
 use crate::service::error::{
     KesticServiceErr, backup_run_error_kind, map_provider_err, parse_backup_id,
 };
-use crate::service::removable::probe_and_apply_removable_if_tracked;
+use crate::service::removable::probe_removable_if_tracked;
 use crate::service::state::DaemonCore;
 use kestic_core::backup::{
     SnapshotListAccess, list_destination_snapshots, list_snapshots_for_backup,
@@ -84,8 +84,8 @@ fn collect_backup_snapshots(
 ) -> (BackupSnapshotsDto, Option<Vec<ResticSnapshot>>) {
     let now_unix = deps.clock.now_unix_secs();
     let (current_listed, current_error, current_error_kind) =
-        match probe_and_apply_removable_if_tracked(shared, current_dest, now_unix) {
-            Ok(_dir_guard) => match deps.backup_snapshots(b_id, current_dest) {
+        match probe_removable_if_tracked(shared, current_dest, now_unix) {
+            Ok(()) => match deps.backup_snapshots(b_id, current_dest) {
                 Ok(snaps) => (Some(snaps), None, None),
                 Err(err) => (
                     None,
@@ -103,7 +103,7 @@ fn collect_backup_snapshots(
     let previous_destinations = other_dests
         .iter_mut()
         .filter_map(|other| {
-            let _dir_guard = probe_and_apply_removable_if_tracked(shared, other, now_unix).ok()?;
+            probe_removable_if_tracked(shared, other, now_unix).ok()?;
             let snaps = deps.backup_snapshots(b_id, other).ok()?;
             (!snaps.is_empty()).then(|| PreviousDestinationSnapshotsDto {
                 destination_id: other.id.as_str().to_string(),
@@ -258,16 +258,15 @@ pub(crate) fn list_destination_snapshots_unlocked(
         orphaned: Vec::new(),
         described: Vec::new(),
     };
-    let _dir_guard =
-        match probe_and_apply_removable_if_tracked(shared, &mut dest, deps.clock.now_unix_secs()) {
-            Ok(g) => g,
-            Err(KesticServiceErr::DestinationUnreachable(detail)) => {
-                dto.error_kind = Some(ErrorKind::DestinationUnreachable);
-                dto.error_detail = Some(detail);
-                return Ok(dto);
-            }
-            Err(err) => return Err(err),
-        };
+    match probe_removable_if_tracked(shared, &mut dest, deps.clock.now_unix_secs()) {
+        Ok(()) => {}
+        Err(KesticServiceErr::DestinationUnreachable(detail)) => {
+            dto.error_kind = Some(ErrorKind::DestinationUnreachable);
+            dto.error_detail = Some(detail);
+            return Ok(dto);
+        }
+        Err(err) => return Err(err),
+    }
     match list_destination_snapshots(&list_deps.access(&dest)) {
         Ok(snaps) => {
             let ids: Vec<&str> = backups.iter().map(|(id, _)| id.as_str()).collect();

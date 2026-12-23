@@ -8,6 +8,7 @@
 
 use crate::dbus_api::{BackendSecrets, ConnectionTestResultDto, DestinationUpdateResultDto};
 use crate::service::destination;
+use crate::service::destination::availability::drain_queued_backups_async;
 use crate::service::destination::host_keys::{self, HostKeyOffers, SftpSetupGuard};
 use crate::service::destination::{
     destination_error_result, secret_error_result, test_failure, test_ok,
@@ -16,6 +17,8 @@ use crate::service::error::{
     KesticServiceErr, map_config_err, map_destination_err, map_provider_err, map_secret_err,
     parse_setup_mode, password_problem_err, refuse_invalid_password,
 };
+use crate::service::removable::maybe_emit_removable_safe_notice;
+use crate::service::restore::runner::start_pending_restores;
 use crate::service::state::summary::StatePublication;
 use crate::service::state::{DaemonCore, ResticDeps};
 use kestic_core::destination::credentials::BackendCredentials;
@@ -533,10 +536,48 @@ impl DestinationUpdateClaim {
 
 impl Drop for DestinationUpdateClaim {
     fn drop(&mut self) {
-        if !self.released {
-            let shared = Arc::clone(&self.shared);
+        let shared = Arc::clone(&self.shared);
+        let (has_pending_restore, has_queued_backups, has_pending_safe_notice, pub_state) = {
             let mut guard = shared.lock_unpoisoned();
-            self.release_locked(&mut guard);
+            let was_held = !self.released;
+            if was_held {
+                self.release_locked(&mut guard);
+            }
+            let pending_restore = guard
+                .ephemeral
+                .pending_restores
+                .iter()
+                .any(|p| p.run.destination_id() == &self.id);
+            let queued_backups = !guard.ephemeral.queued_backups.is_empty();
+            let pending_safe_notice = guard
+                .ephemeral
+                .pending_removable_safe_notice
+                .contains(&self.id);
+            let pub_state = (was_held && !guard.stopping()).then(|| guard.state_publication());
+            (
+                pending_restore,
+                queued_backups,
+                pending_safe_notice,
+                pub_state,
+            )
+        };
+        if let Some(pub_state) = pub_state {
+            pub_state.publish();
+        }
+        if has_pending_restore || has_queued_backups {
+            let shared = Arc::clone(&self.shared);
+            let dest_id = self.id.clone();
+            std::thread::spawn(move || {
+                if has_pending_restore {
+                    start_pending_restores(&shared, &dest_id);
+                }
+                if has_queued_backups {
+                    drain_queued_backups_async(&shared);
+                }
+                maybe_emit_removable_safe_notice(&shared, &dest_id);
+            });
+        } else if has_pending_safe_notice {
+            maybe_emit_removable_safe_notice(&self.shared, &self.id);
         }
     }
 }

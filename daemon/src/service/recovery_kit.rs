@@ -75,7 +75,7 @@ impl KeyFlowMark {
 
 impl Drop for KeyFlowMark {
     fn drop(&mut self) {
-        let (has_pending_restore, has_queued_backups, has_pending_safe_notice) = {
+        let (has_pending_restore, has_queued_backups, has_pending_safe_notice, pub_state) = {
             let mut guard = self.shared.lock_unpoisoned();
             guard.claims.key_flow_destinations.remove(&self.dest_id);
             let pending_restore = guard
@@ -88,8 +88,17 @@ impl Drop for KeyFlowMark {
                 .ephemeral
                 .pending_removable_safe_notice
                 .contains(&self.dest_id);
-            (pending_restore, queued_backups, pending_safe_notice)
+            let pub_state = (!guard.stopping()).then(|| guard.state_publication());
+            (
+                pending_restore,
+                queued_backups,
+                pending_safe_notice,
+                pub_state,
+            )
         };
+        if let Some(pub_state) = pub_state {
+            pub_state.publish();
+        }
         if has_pending_restore || has_queued_backups {
             let shared = Arc::clone(&self.shared);
             let dest_id = self.dest_id.clone();

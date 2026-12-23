@@ -18,7 +18,7 @@ use super::error::{
 use super::maintenance::run_standalone_prune_step;
 use super::removable::{
     maybe_emit_removable_safe_notice, probe_and_apply_removable_if_tracked,
-    trigger_pending_removable_reprobe,
+    probe_removable_if_tracked, trigger_pending_removable_reprobe,
 };
 use super::restore::runner::start_pending_restores;
 use super::run::supervision::{
@@ -119,24 +119,24 @@ pub(crate) fn start_delete_snapshots_preview_async(
 
     let shared_worker = Arc::clone(shared);
     let preview_id_worker = preview_id.clone();
+    let gate_lease = ResticBinaryGate::global().read();
     thread::spawn(move || {
-        let outcome = match probe_and_apply_removable_if_tracked(
-            &shared_worker,
-            &mut dest,
-            deps.clock.now_unix_secs(),
-        ) {
-            Ok(_dir_guard) => run_consumable_preview(&shared_worker, &deps, &cancel, |runtime| {
-                execute_delete_snapshots_preview(
-                    &dest,
-                    &canonical_ids,
-                    &backups,
-                    runtime,
-                    Some(&cancel),
-                    &[],
-                )
-            }),
-            Err(err) => Err((false, service_error_kind(&err), err.to_string())),
-        };
+        let _gate_lease = gate_lease;
+        let outcome =
+            match probe_removable_if_tracked(&shared_worker, &mut dest, deps.clock.now_unix_secs())
+            {
+                Ok(()) => run_consumable_preview(&shared_worker, &deps, &cancel, |runtime| {
+                    execute_delete_snapshots_preview(
+                        &dest,
+                        &canonical_ids,
+                        &backups,
+                        runtime,
+                        Some(&cancel),
+                        &[],
+                    )
+                }),
+                Err(err) => Err((false, service_error_kind(&err), err.to_string())),
+            };
         let mut guard = shared_worker.lock_unpoisoned();
         let now = guard.clock.now_utc();
         if let Some(slot) = guard.ephemeral.delete_previews.get_mut(&preview_id_worker) {
@@ -333,12 +333,8 @@ pub(crate) fn delete_snapshots_async(
         let mut guard = shared.lock_unpoisoned();
         guard.record_probe(probe);
         if guard.stopping() {
-            guard.release_claim(&d_id, &mut ctx.claim_guard);
-            guard.push_state();
             Err(KesticServiceErr::Internal(STOPPING.to_string()))
         } else if guard.claims.has_restore_on(&d_id) || guard.claims.has_active_mount(&d_id) {
-            guard.release_claim(&d_id, &mut ctx.claim_guard);
-            guard.push_state();
             Err(KesticServiceErr::RestoreRunning(format!(
                 "a restore from destination {d_id} runs or waits"
             )))
@@ -351,21 +347,13 @@ pub(crate) fn delete_snapshots_async(
                         localized_backup_run_error(&b_err),
                     )))
                 }
-                Err(err) => {
-                    guard.release_claim(&d_id, &mut ctx.claim_guard);
-                    guard.push_state();
-                    Err(KesticServiceErr::DestinationUnreachable(err.to_string()))
-                }
+                Err(err) => Err(KesticServiceErr::DestinationUnreachable(err.to_string())),
                 Ok(()) => Ok(None),
             };
             match host_key_failure {
                 Err(e) => Err(e),
                 Ok(hkf) => match validate_preview(&guard, preview_id, &d_id, &canonical_ids) {
-                    Err(e) => {
-                        guard.release_claim(&d_id, &mut ctx.claim_guard);
-                        guard.push_state();
-                        Err(e)
-                    }
+                    Err(e) => Err(e),
                     Ok(()) => match Run::new_maintenance(guard.clock.as_ref(), d_id.clone())
                         .map_err(|e| KesticServiceErr::Internal(e.to_string()))
                         .and_then(|run| {
@@ -374,11 +362,7 @@ pub(crate) fn delete_snapshots_async(
                                 .map(|()| run)
                                 .map_err(|e| KesticServiceErr::Internal(e.to_string()))
                         }) {
-                        Err(e) => {
-                            guard.release_claim(&d_id, &mut ctx.claim_guard);
-                            guard.push_state();
-                            Err(e)
-                        }
+                        Err(e) => Err(e),
                         Ok(run) => {
                             mark_preview_consumed(&mut guard, preview_id);
                             let ActivatedRun { cancel, conn_opt } = guard.activate_run(
@@ -401,6 +385,11 @@ pub(crate) fn delete_snapshots_async(
         Ok(launched) => launched,
         Err(err) => {
             drop(dir_guard);
+            {
+                let mut guard = shared.lock_unpoisoned();
+                guard.release_claim(&d_id, &mut ctx.claim_guard);
+                guard.push_state();
+            }
             start_pending_restores(shared, &d_id);
             drain_queued_backups_async(shared);
             maybe_emit_removable_safe_notice(shared, &d_id);

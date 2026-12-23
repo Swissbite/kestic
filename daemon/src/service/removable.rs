@@ -286,13 +286,13 @@ pub(in crate::service) fn probe_removable_for_run(
 
 /// Probes a UUID-tracked removable destination (updating `dest.kind` in place on non-colliding
 /// mountpoint shift, recording availability/UUID-mismatch without arming `OnConnect`, and
-/// failing with `DestinationUnreachable` when unplugged/mismatched/colliding), then returns an
-/// open [`RemovableDirGuard`] on `dest`'s resolved path.
-pub(in crate::service) fn probe_and_apply_removable_if_tracked(
+/// failing with `DestinationUnreachable` when unplugged/mismatched/colliding) without opening a
+/// directory handle (for claimless read-only queries and previews).
+pub(in crate::service) fn probe_removable_if_tracked(
     shared: &Arc<Mutex<DaemonCore>>,
     dest: &mut Destination,
     now_unix: i64,
-) -> Result<RemovableDirGuard, KesticServiceErr> {
+) -> Result<(), KesticServiceErr> {
     if let Some(probe) = probe_removable_for_run(shared, dest, now_unix) {
         let (notices, unreachable, notif_settings) = {
             let mut guard = shared.lock_unpoisoned();
@@ -306,6 +306,18 @@ pub(in crate::service) fn probe_and_apply_removable_if_tracked(
             return Err(KesticServiceErr::DestinationUnreachable(detail));
         }
     }
+    Ok(())
+}
+
+/// Probes a UUID-tracked removable destination via [`probe_removable_if_tracked`] and opens a
+/// [`RemovableDirGuard`] on `dest`'s resolved path (for claimed operations that drop the guard
+/// strictly before releasing their destination claim).
+pub(in crate::service) fn probe_and_apply_removable_if_tracked(
+    shared: &Arc<Mutex<DaemonCore>>,
+    dest: &mut Destination,
+    now_unix: i64,
+) -> Result<RemovableDirGuard, KesticServiceErr> {
+    probe_removable_if_tracked(shared, dest, now_unix)?;
     Ok(RemovableDirGuard::open(dest))
 }
 

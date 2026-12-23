@@ -8,7 +8,7 @@ use crate::service::error::{
     KesticServiceErr, backup_run_error_kind, map_backup_run_err, parse_backup_id,
     service_error_kind,
 };
-use crate::service::removable::probe_and_apply_removable_if_tracked;
+use crate::service::removable::probe_removable_if_tracked;
 use crate::service::state::{
     DaemonCore, ResticDeps, probe_for_run, resolve_restic_recording_probe,
 };
@@ -306,14 +306,10 @@ pub(crate) fn start_backup_dry_run_async(
 
     let shared_for_work = Arc::clone(shared);
     let work = move |runtime: &ResticRuntime<'_>, cancel: &CancelHandle| {
-        let _dir_guard = probe_and_apply_removable_if_tracked(
-            &shared_for_work,
-            &mut dest,
-            runtime.clock.now_unix_secs(),
-        )
-        .map_err(|err| {
-            BackupRunError::Destination(DestinationError::Unreachable(err.to_string()))
-        })?;
+        probe_removable_if_tracked(&shared_for_work, &mut dest, runtime.clock.now_unix_secs())
+            .map_err(|err| {
+                BackupRunError::Destination(DestinationError::Unreachable(err.to_string()))
+            })?;
         let home = current_home_dir();
         let dry_ctx = BackupExecutionContext {
             state_dir: &state_dir,
@@ -433,14 +429,10 @@ pub(crate) fn start_retention_preview_async(
 
     let shared_for_work = Arc::clone(shared);
     let work = move |runtime: &ResticRuntime<'_>, cancel: &CancelHandle| {
-        let _dir_guard = probe_and_apply_removable_if_tracked(
-            &shared_for_work,
-            &mut dest,
-            runtime.clock.now_unix_secs(),
-        )
-        .map_err(|err| {
-            BackupRunError::Destination(DestinationError::Unreachable(err.to_string()))
-        })?;
+        probe_removable_if_tracked(&shared_for_work, &mut dest, runtime.clock.now_unix_secs())
+            .map_err(|err| {
+                BackupRunError::Destination(DestinationError::Unreachable(err.to_string()))
+            })?;
         execute_forget_dry_run_with(&backup, &dest, runtime, Some(cancel), &[])
     };
     launch_preview(
@@ -487,8 +479,7 @@ pub(crate) fn preview_destination_maintenance_unlocked(
     // Held for the whole call, so the app-managed restic is not replaced between its restic
     // processes.
     let mut run_lease = ResticBinaryGate::global().read();
-    let _dir_guard =
-        probe_and_apply_removable_if_tracked(shared, &mut dest, deps.clock.now_unix_secs())?;
+    probe_removable_if_tracked(shared, &mut dest, deps.clock.now_unix_secs())?;
     let resolved = resolve_restic_recording_probe(shared, &deps)?;
     run_lease.bind(&resolved.binary);
     execute_prune_dry_run(&dest, &deps.runtime(&resolved), None, &[]).map_err(map_backup_run_err)

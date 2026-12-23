@@ -508,7 +508,12 @@ impl DaemonCore {
             .config
             .destination(&backup.destination_id)
             .is_some_and(Destination::is_removable_or_legacy_media);
-        let calm_unplugged = dest_is_removable && !availability.destination_available;
+        let calm_unplugged = dest_is_removable
+            && !availability.destination_available
+            && !self
+                .probes
+                .dest_uuid_mismatch
+                .contains(&backup.destination_id);
         resolve_backup_pending_summary(&BackupPendingInput {
             backup,
             runtime_state: rs,

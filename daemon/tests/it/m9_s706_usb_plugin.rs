@@ -1382,8 +1382,7 @@ fn ac_m9_706_sleep_and_unplug_on_connect_leaves_no_pending_run() {
             // Unplug USB drive while asleep, then wake up.
             unmount_and_wait(&rig, &udisks, "sdb1", &dest_id, "unplugged while asleep");
             logind.emit_prepare_for_sleep(false);
-            // Allow wake handler and at least two scheduler ticks to run.
-            std::thread::sleep(Duration::from_millis(2200));
+            rig.clock.wait_ticks(4);
 
             let state = rig.daemon.client.get_state().expect("GetState after wake");
             assert!(
@@ -1405,6 +1404,92 @@ fn ac_m9_706_sleep_and_unplug_on_connect_leaves_no_pending_run() {
                     .is_none(),
                 "unplugged OnConnect backup must have no pending_primary_code: {:?}",
                 backup_summary(&state, &backup_id)
+            );
+            rig.daemon.stop();
+        },
+    );
+}
+
+/// AC-M3-09-3 & AC-M9-706-3: a sleep-interrupted `ManualOnly` backup on a removable USB
+/// destination that is unplugged before wake/precheck runs stays calm without persisting a
+/// `Pending (DestinationUnreachable)` run.
+#[test]
+fn ac_m3_09_3_manual_backup_sleep_unplug_precheck_leaves_no_pending_run() {
+    run_isolated_test(
+        "ac_m3_09_3_manual_backup_sleep_unplug_precheck_leaves_no_pending_run",
+        "KESTIC_M3_09_3_MANUAL_SLEEP_UNPLUG_INNER",
+        |root| {
+            let udisks = FakeUDisks2Handle::start();
+            let logind = FakeLogindHandle::start();
+            let _fakes = StdFakes::start();
+            let rig = M3Rig::start(root, &latest_variant(), "M9S706MS", T0, |_| {});
+
+            let mount_dir = root.join(&rig.sub).join("media").join("ManualSleepUsb");
+            let repo_dir = mount_dir.join("kestic-repo");
+            let src_dir = root.join(&rig.sub).join("src");
+            udisks.add_filesystem(usb_fs(
+                "sdb1",
+                "uuid-manual-sleep-unplug",
+                "ManualSleepUsb",
+                &mount_dir,
+            ));
+
+            let dest_id = add_usb_destination(&rig, "ManualSleepUsb", &repo_dir);
+            let backup_id = add_backup_for(
+                &rig,
+                "ManualSleepBk",
+                &src_dir,
+                &dest_id,
+                Schedule::ManualOnly,
+                None,
+            );
+
+            rig.wrapper.hold("backup");
+            let _run_id = rig
+                .daemon
+                .client
+                .start_backup(backup_id.as_str())
+                .expect("StartBackup");
+            rig.wrapper
+                .wait_for('S', "backup", 1, Duration::from_secs(15));
+
+            logind.emit_prepare_for_sleep(true);
+            // Unmount in UDisks2 before wake while cached availability is still reachable.
+            udisks.remove_filesystem("sdb1");
+            rig.wrapper.release("backup");
+            wait_for_state(
+                &rig.daemon.client,
+                Duration::from_secs(15),
+                "interrupted by sleep",
+                |s| {
+                    let b = backup_summary(s, &backup_id);
+                    b.active_run.is_none()
+                        && b.last_run
+                            .as_ref()
+                            .is_some_and(|r| r.status() == RunStatus::Interrupted)
+                },
+            );
+
+            // Wake up -> scheduler dispatches the sleep-interrupted ManualOnly backup, precheck
+            // probes UDisks2 and discovers unplug, and must not insert a Pending run.
+            logind.emit_prepare_for_sleep(false);
+            wait_for_state(
+                &rig.daemon.client,
+                Duration::from_secs(15),
+                "destination marked disconnected after wake precheck",
+                |s| !dest_summary(s, &dest_id).availability.reachable,
+            );
+            rig.clock.wait_ticks(3);
+
+            let state = rig.daemon.client.get_state().expect("GetState after wake");
+            let has_pending = state
+                .recent_runs
+                .iter()
+                .any(|r| r.backup_id() == Some(&backup_id) && r.status() == RunStatus::Pending);
+            assert!(
+                !has_pending,
+                "unplugged removable destination must not persist Pending (DestinationUnreachable) after sleep wake: {:?}",
+                state.recent_runs
             );
             rig.daemon.stop();
         },

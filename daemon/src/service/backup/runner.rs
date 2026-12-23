@@ -167,6 +167,10 @@ fn handle_backup_precheck_failure(
     is_scheduled: bool,
 ) -> KesticServiceErr {
     let now = guard.clock.now_utc();
+    guard
+        .ephemeral
+        .pending_removable_safe_notice
+        .remove(&dest.id);
     let source_ok = source_status.is_ok();
     let reason = if !source_ok {
         BlockedReason::SourceUnavailable
@@ -182,7 +186,10 @@ fn handle_backup_precheck_failure(
     if is_scheduled {
         if !source_ok {
             upsert_pending_run_entry(guard, backup, PendingReason::SourceUnavailable, source_body);
-        } else if !matches!(backup.schedule, Schedule::OnConnect { .. }) {
+        } else if !matches!(backup.schedule, Schedule::OnConnect { .. })
+            && (!dest.is_removable_or_legacy_media()
+                || guard.probes.dest_uuid_mismatch.contains(&dest.id))
+        {
             let mut rs = guard.load_backup_runtime_state(&backup.id);
             record_backup_backoff_failure(&mut rs, now, Some(BackoffKind::Network));
             let _ = guard.store_backup_runtime_state(&backup.id, &rs);
@@ -246,6 +253,10 @@ fn handle_backup_unmet_conditions(
     dest: &Destination,
     unmet_conditions: &[UnmetPrecondition],
 ) -> KesticServiceErr {
+    guard
+        .ephemeral
+        .pending_removable_safe_notice
+        .remove(&dest.id);
     let body = guard.localized_unmet_conditions(unmet_conditions);
     notify_manual_run_blocked(
         guard,

@@ -1455,3 +1455,138 @@ fn ac_m9_706_3_test_recovery_kit_across_mountpoint_shift_persists_tested_at() {
         },
     );
 }
+
+/// AC-M9-706-3: `RemoveOldDailyKey` succeeds when a connected USB destination shifts mountpoint
+/// (`/ShiftA` -> `/ShiftB`, same `fs_uuid` + `mount_relative_path`) between `ConnectDestination`
+/// and `RemoveOldDailyKey`, without burning the one-time `removal_token`.
+#[test]
+fn ac_m9_706_3_remove_old_daily_key_succeeds_across_mountpoint_shift() {
+    run_isolated_test(
+        "ac_m9_706_3_remove_old_daily_key_succeeds_across_mountpoint_shift",
+        "KESTIC_M9_706_3_RM_OLD_SHIFT_INNER",
+        |root| {
+            let udisks = FakeUDisks2Handle::start();
+            let _fakes = StdFakes::start();
+            let rig = M3Rig::start(root, &latest_variant(), "M9R478O", T0, |o| {
+                o.enable_monitors = false;
+                o.enable_meta_snapshots = true;
+            });
+
+            let mount_a = root.join(&rig.sub).join("media").join("ShiftOldA");
+            let mount_b = root.join(&rig.sub).join("media").join("ShiftOldB");
+            let repo_a = mount_a.join("kestic-repo");
+            let src_dir = root.join(&rig.sub).join("src-old");
+            fs::create_dir_all(&repo_a).expect("mkdir repo_a");
+            fs::create_dir_all(&src_dir).expect("mkdir src");
+            fs::write(src_dir.join("file.txt"), b"payload").expect("write src");
+
+            udisks.add_filesystem(FakeUDisks2Filesystem {
+                device_name: "sdb1".to_string(),
+                label: "ShiftOld".to_string(),
+                uuid: "uuid-shift-old-key".to_string(),
+                mount_points: vec![mount_a.to_string_lossy().into_owned()],
+                drive_name: "drive_sdb1".to_string(),
+                size_bytes: 128 * 1024 * 1024 * 1024,
+                removable: true,
+                connection_bus: "usb".to_string(),
+            });
+
+            // Initialize destination, create a backup + recovery kit (writes kestic-meta with
+            // daily_key_id and recovery_key_id), then remove the destination to simulate a new
+            // computer connecting with the recovery passphrase.
+            let initial_dest = Destination::new(
+                "ShiftOldInit",
+                DestinationKind::Local {
+                    path: repo_a.clone(),
+                },
+            )
+            .expect("dest");
+            let init_pw = strong_password();
+            let init_id = DestinationId::parse(
+                rig.daemon
+                    .client
+                    .add_destination(&initial_dest, "init", &init_pw, &BackendSecrets::default())
+                    .expect("AddDestination"),
+            )
+            .expect("dest id");
+            let backup = Backup::new("ShiftOldBk", Source::folder(&src_dir), init_id.clone())
+                .expect("backup");
+            let bk_id = rig.daemon.client.add_backup(&backup).expect("AddBackup");
+            wait_for_state(
+                &rig.daemon.client,
+                Duration::from_secs(20),
+                "initial meta snapshot written",
+                |s| {
+                    s.recent_runs.iter().any(|r| {
+                        matches!(r.kind(), kestic_core::model::RunKind::Meta { .. })
+                            && r.status() == kestic_core::model::RunStatus::Ok
+                    }) && !s.destinations.iter().any(|d| d.busy)
+                },
+            );
+
+            let kit_pw = new_kit_passphrase().expect("kit passphrase");
+            rig.daemon
+                .client
+                .activate_recovery_kit(init_id.as_str(), kit_pw.as_str(), true, "")
+                .expect("ActivateRecoveryKit");
+            wait_for_state(
+                &rig.daemon.client,
+                Duration::from_secs(20),
+                "post-kit meta snapshot written",
+                |s| {
+                    s.recent_runs
+                        .iter()
+                        .filter(|r| {
+                            matches!(r.kind(), kestic_core::model::RunKind::Meta { .. })
+                                && r.status() == kestic_core::model::RunStatus::Ok
+                        })
+                        .count()
+                        >= 2
+                        && !s.destinations.iter().any(|d| d.busy)
+                },
+            );
+            rig.daemon
+                .client
+                .remove_backup(&bk_id)
+                .expect("RemoveBackup");
+            rig.daemon
+                .client
+                .remove_destination(init_id.as_str())
+                .expect("RemoveDestination");
+
+            let dest = Destination::new("ShiftOldUsb", DestinationKind::Local { path: repo_a })
+                .expect("dest");
+            let connected = rig
+                .daemon
+                .client
+                .connect_destination(&dest, kit_pw.as_str(), &BackendSecrets::default(), false)
+                .expect("ConnectDestination with recovery passphrase");
+            let old_key_id = connected
+                .old_daily_key
+                .as_ref()
+                .expect("old daily key offered")
+                .id
+                .clone();
+            let token = connected.removal_token.expect("removal token");
+
+            // Shift mountpoint before calling RemoveOldDailyKey.
+            fs::rename(&mount_a, &mount_b).expect("rename mount_a -> mount_b");
+            udisks.remove_filesystem("sdb1");
+            udisks.add_filesystem(FakeUDisks2Filesystem {
+                device_name: "sdb1".to_string(),
+                label: "ShiftOld".to_string(),
+                uuid: "uuid-shift-old-key".to_string(),
+                mount_points: vec![mount_b.to_string_lossy().into_owned()],
+                drive_name: "drive_sdb1".to_string(),
+                size_bytes: 128 * 1024 * 1024 * 1024,
+                removable: true,
+                connection_bus: "usb".to_string(),
+            });
+
+            rig.daemon
+                .client
+                .remove_old_daily_key(&connected.destination_id, &old_key_id, &token)
+                .expect("RemoveOldDailyKey must succeed across USB mountpoint shift");
+        },
+    );
+}

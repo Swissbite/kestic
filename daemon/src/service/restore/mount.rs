@@ -225,9 +225,9 @@ fn finish_unmount_attempt(
     reinsert_mounted_claim_on_err: bool,
     remove_mounted_claim_on_ok: bool,
 ) -> Result<StatePublication, KesticServiceErr> {
-    let mut guard = shared.lock_unpoisoned();
-    guard.unmounting_mounts.remove(dest_id);
     if let Err(err) = unmount_res {
+        let mut guard = shared.lock_unpoisoned();
+        guard.unmounting_mounts.remove(dest_id);
         if !guard.shutdown_flag.load(Ordering::Acquire) {
             guard.claims.mounting_destinations.remove(dest_id);
             mounting_guard.disarm();
@@ -239,10 +239,11 @@ fn finish_unmount_attempt(
             drop(guard);
             publication.publish();
         } else {
-            // Keep mounting_destinations held until unmount_for_shutdown() completes so daemon
-            // shutdown does not exit before lazy -uz cleanup runs.
+            // Keep mounting_destinations held until unmount_for_shutdown() completes and the
+            // open directory guard is dropped so daemon shutdown does not exit early.
             drop(guard);
             let _ = entry.handle.unmount_for_shutdown();
+            drop(entry);
             shared
                 .lock_unpoisoned()
                 .claims
@@ -252,6 +253,10 @@ fn finish_unmount_attempt(
         }
         return Err(map_mount_error(err));
     }
+    // Drop entry (closing its open RemovableDirGuard) strictly before releasing claims.
+    drop(entry);
+    let mut guard = shared.lock_unpoisoned();
+    guard.unmounting_mounts.remove(dest_id);
     guard.claims.mounting_destinations.remove(dest_id);
     mounting_guard.disarm();
     if remove_mounted_claim_on_ok {
@@ -335,6 +340,8 @@ pub(crate) fn mount_destination(
         if guard.shutdown_flag.load(Ordering::Acquire) {
             drop(guard);
             let _ = handle.unmount_for_shutdown();
+            drop(dir_guard);
+            drop(handle);
             shared
                 .lock_unpoisoned()
                 .claims
@@ -490,16 +497,16 @@ pub(crate) fn reap_dead_mounts(shared: &Arc<Mutex<DaemonCore>>) {
                 guard.active_mounts.insert(id.clone(), entry);
                 guard.claims.mounted_destinations.insert(id);
             } else {
-                guard.claims.mounted_destinations.remove(&id);
                 if !already_stopping {
                     drop(guard);
                     let _ = entry.handle.unmount_for_shutdown();
-                    shared
-                        .lock_unpoisoned()
-                        .claims
-                        .mounting_destinations
-                        .remove(&id);
+                    drop(entry);
+                    let mut guard = shared.lock_unpoisoned();
+                    guard.claims.mounted_destinations.remove(&id);
+                    guard.claims.mounting_destinations.remove(&id);
                 } else {
+                    drop(entry);
+                    guard.claims.mounted_destinations.remove(&id);
                     guard.claims.mounting_destinations.remove(&id);
                 }
                 reap_guard.disarm();
@@ -526,7 +533,6 @@ pub(crate) fn reap_dead_mounts(shared: &Arc<Mutex<DaemonCore>>) {
 pub(in crate::service) fn unmount_all_on_shutdown(shared: &Arc<Mutex<DaemonCore>>) {
     let entries: Vec<ActiveMountEntry> = {
         let mut guard = shared.lock_unpoisoned();
-        guard.claims.mounted_destinations.clear();
         guard
             .active_mounts
             .drain()
@@ -535,7 +541,9 @@ pub(in crate::service) fn unmount_all_on_shutdown(shared: &Arc<Mutex<DaemonCore>
     };
     for mut entry in entries {
         let _ = entry.handle.unmount_for_shutdown();
+        drop(entry);
     }
+    shared.lock_unpoisoned().claims.mounted_destinations.clear();
 }
 
 /// Removes empty, unmounted orphaned directories under `$XDG_RUNTIME_DIR/kestic/mounts/` at

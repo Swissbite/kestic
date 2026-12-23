@@ -899,11 +899,22 @@ pub(crate) fn unlock_destination_async(
         )
     };
 
+    let result = run_unlock_destination_body(shared, &mut dest, &deps);
+    let clear_stale_locks = matches!(result, Ok(_) | Err(KesticServiceErr::LockInUse(_)));
+    release_unlock_claim(shared, &d_id, &mut claim_guard, clear_stale_locks);
+    result
+}
+
+fn run_unlock_destination_body(
+    shared: &Arc<Mutex<DaemonCore>>,
+    dest: &mut Destination,
+    deps: &ResticDeps,
+) -> Result<u32, KesticServiceErr> {
     // Held for the whole call, so the app-managed restic is not replaced between its restic
     // processes.
     let mut run_lease = ResticBinaryGate::global().read();
-    let dir_guard =
-        probe_and_apply_removable_if_tracked(shared, &mut dest, deps.clock.now_unix_secs())?;
+    let _dir_guard =
+        probe_and_apply_removable_if_tracked(shared, dest, deps.clock.now_unix_secs())?;
     let resolved_bin = probe_for_run(
         &deps.provider,
         deps.secret_store.as_ref(),
@@ -913,7 +924,7 @@ pub(crate) fn unlock_destination_async(
     run_lease.bind(&resolved_bin.binary);
     let runtime = deps.runtime(&resolved_bin);
 
-    let classification = detect_stale_locks(&dest, &runtime, &[]).map_err(|err| match err {
+    let classification = detect_stale_locks(dest, &runtime, &[]).map_err(|err| match err {
         BackupRunError::Destination(d) => map_destination_err(d),
         other => KesticServiceErr::Internal(other.to_string()),
     })?;
@@ -921,21 +932,17 @@ pub(crate) fn unlock_destination_async(
     if !classification.active_local_locks.is_empty()
         || !classification.foreign_host_locks.is_empty()
     {
-        drop(dir_guard);
-        release_unlock_claim(shared, &d_id, &mut claim_guard);
         return Err(KesticServiceErr::LockInUse(
             "repository lock belongs to an active or remote process".to_string(),
         ));
     }
 
     if !classification.has_stale_local_lock {
-        drop(dir_guard);
-        release_unlock_claim(shared, &d_id, &mut claim_guard);
         return Ok(0);
     }
 
     let stale_count = u32::try_from(classification.stale_lock_ids.len()).unwrap_or(u32::MAX);
-    let res = execute_unlock(&dest, &runtime, &[]).map_err(|err| match err {
+    let res = execute_unlock(dest, &runtime, &[]).map_err(|err| match err {
         BackupRunError::Destination(d) => map_destination_err(d),
         other => KesticServiceErr::Internal(other.to_string()),
     })?;
@@ -944,9 +951,6 @@ pub(crate) fn unlock_destination_async(
             res.presentation.detail_or_summary(),
         ));
     }
-
-    drop(dir_guard);
-    release_unlock_claim(shared, &d_id, &mut claim_guard);
     Ok(stale_count)
 }
 
@@ -954,11 +958,17 @@ fn release_unlock_claim(
     shared: &Arc<Mutex<DaemonCore>>,
     d_id: &DestinationId,
     claim_guard: &mut DestinationClaimGuard,
+    clear_stale_locks: bool,
 ) {
     {
         let mut guard = shared.lock_unpoisoned();
-        guard.caches.dest_stale_locks.insert(d_id.clone(), 0);
+        if clear_stale_locks {
+            guard.caches.dest_stale_locks.insert(d_id.clone(), 0);
+        }
         guard.release_claim(d_id, claim_guard);
+        if !guard.stopping() {
+            guard.push_state();
+        }
     }
     start_pending_restores(shared, d_id);
     drain_queued_backups_async(shared);

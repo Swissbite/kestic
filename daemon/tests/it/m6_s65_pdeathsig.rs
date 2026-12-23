@@ -395,8 +395,22 @@ fn open_fds_above_stdio(pid: u32) -> BTreeMap<u32, PathBuf> {
 }
 
 fn process_is_sleep(pid: u32) -> bool {
-    fs::read(format!("/proc/{pid}/cmdline"))
-        .is_ok_and(|cmd| String::from_utf8_lossy(&cmd).contains("sleep"))
+    let cmd_ok = fs::read(format!("/proc/{pid}/cmdline")).is_ok_and(|cmd| {
+        cmd.starts_with(b"sleep\0")
+            || cmd.starts_with(b"/usr/bin/sleep\0")
+            || cmd.starts_with(b"/bin/sleep\0")
+    });
+    if !cmd_ok {
+        return false;
+    }
+    // Wait until `sleep` reaches sleeping state `S` (inside `nanosleep`) so dynamic-linker
+    // constructors (such as `libselinux` opening `/proc/filesystems`) have closed their transient
+    // startup descriptors before `/proc/<pid>/fd` is inspected.
+    fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| {
+        stat.rfind(')')
+            .and_then(|pos| stat[pos + 1..].split_whitespace().next())
+            == Some("S")
+    })
 }
 
 /// Captures any non-`FD_CLOEXEC` file descriptors inherited from the outer test environment

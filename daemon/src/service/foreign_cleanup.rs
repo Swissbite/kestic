@@ -17,7 +17,7 @@ use super::error::{
 use super::maintenance::run_standalone_prune_step;
 use super::removable::{
     maybe_emit_removable_safe_notice, probe_and_apply_removable_if_tracked,
-    trigger_pending_removable_reprobe,
+    probe_removable_if_tracked, trigger_pending_removable_reprobe,
 };
 use super::restore::runner::start_pending_restores;
 use super::run::supervision::{
@@ -88,8 +88,7 @@ pub(crate) fn get_foreign_cleanup_inventory_unlocked(
         (dest, guard.config.backups.clone(), guard.restic_deps())
     };
     let mut run_lease = ResticBinaryGate::global().read();
-    let _dir_guard =
-        probe_and_apply_removable_if_tracked(shared, &mut dest, deps.clock.now_unix_secs())?;
+    probe_removable_if_tracked(shared, &mut dest, deps.clock.now_unix_secs())?;
     let resolved = resolve_restic_recording_probe(shared, &deps)?;
     run_lease.bind(&resolved.binary);
     let runtime = deps.runtime(&resolved);
@@ -158,25 +157,25 @@ pub(crate) fn start_foreign_cleanup_preview_async(
 
     let shared_worker = Arc::clone(shared);
     let preview_id_worker = preview_id.clone();
+    let gate_lease = ResticBinaryGate::global().read();
     thread::spawn(move || {
-        let outcome = match probe_and_apply_removable_if_tracked(
-            &shared_worker,
-            &mut dest,
-            deps.clock.now_unix_secs(),
-        ) {
-            Ok(_dir_guard) => run_consumable_preview(&shared_worker, &deps, &cancel, |runtime| {
-                execute_foreign_cleanup_preview(
-                    &dest,
-                    &backups,
-                    &foreign_ids,
-                    &orphaned_ids,
-                    runtime,
-                    Some(&cancel),
-                    &[],
-                )
-            }),
-            Err(err) => Err((false, service_error_kind(&err), err.to_string())),
-        };
+        let _gate_lease = gate_lease;
+        let outcome =
+            match probe_removable_if_tracked(&shared_worker, &mut dest, deps.clock.now_unix_secs())
+            {
+                Ok(()) => run_consumable_preview(&shared_worker, &deps, &cancel, |runtime| {
+                    execute_foreign_cleanup_preview(
+                        &dest,
+                        &backups,
+                        &foreign_ids,
+                        &orphaned_ids,
+                        runtime,
+                        Some(&cancel),
+                        &[],
+                    )
+                }),
+                Err(err) => Err((false, service_error_kind(&err), err.to_string())),
+            };
         let mut guard = shared_worker.lock_unpoisoned();
         let now = guard.clock.now_utc();
         if let Some(slot) = guard
@@ -459,7 +458,7 @@ pub(crate) fn execute_foreign_cleanup_async(
     let launch_res = {
         let mut guard = shared.lock_unpoisoned();
         guard.record_probe(probe);
-        let res = launch_cleanup_run(
+        launch_cleanup_run(
             &mut guard,
             &d_id,
             &mut ctx,
@@ -467,12 +466,7 @@ pub(crate) fn execute_foreign_cleanup_async(
             &orphaned_ids,
             preview_id,
             preflight_res,
-        );
-        if res.is_err() {
-            guard.release_claim(&d_id, &mut ctx.claim_guard);
-            guard.push_state();
-        }
-        res
+        )
     };
 
     let LaunchedCleanupRun {
@@ -484,6 +478,11 @@ pub(crate) fn execute_foreign_cleanup_async(
         Ok(ok) => ok,
         Err(err) => {
             drop(dir_guard);
+            {
+                let mut guard = shared.lock_unpoisoned();
+                guard.release_claim(&d_id, &mut ctx.claim_guard);
+                guard.push_state();
+            }
             start_pending_restores(shared, &d_id);
             drain_queued_backups_async(shared);
             maybe_emit_removable_safe_notice(shared, &d_id);
