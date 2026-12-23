@@ -396,11 +396,16 @@ fn shutdown_daemon_and_maybe_reexec(
         );
     }
 
-    // A `SIGTERM` that arrived after the loop ended still wins over the restart.
+    // A `SIGTERM` that arrived after the loop ended — or while draining children — still wins over
+    // the restart.
     if let Some(exe_path) =
         pending_exec_path.filter(|_| !stop_requested(config.stop_signal.as_ref()))
     {
         drain_children_before_reexec(core, ChildRegistry::global());
+        if stop_requested(config.stop_signal.as_ref()) {
+            eprintln!("kestic-daemon: stopped");
+            return Ok(DaemonOutcome::RanAndStopped);
+        }
         use std::os::unix::process::CommandExt;
         let mut cmd = Command::new(&exe_path);
         if let Some(args) = &config.binary_watch_args {

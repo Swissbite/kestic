@@ -851,23 +851,28 @@ pub fn kit_still_applies(original: &Destination, current: Option<&Destination>) 
         if d.kind == original.kind {
             return true;
         }
-        if matches!(
-            (&d.kind, &original.kind),
-            (DestinationKind::Local { .. }, DestinationKind::Local { .. })
-        ) && let (Some(orig_uuid), Some(curr_uuid)) = (
-            original
-                .fs_uuid
-                .as_deref()
-                .map(str::trim)
-                .filter(|u| !u.is_empty()),
-            d.fs_uuid
-                .as_deref()
-                .map(str::trim)
-                .filter(|u| !u.is_empty()),
-        ) && let (Some(orig_rel), Some(curr_rel)) = (
-            original.mount_relative_path.as_ref(),
-            d.mount_relative_path.as_ref(),
-        ) {
+        if original.is_removable
+            && d.is_removable
+            && matches!(
+                (&d.kind, &original.kind),
+                (DestinationKind::Local { .. }, DestinationKind::Local { .. })
+            )
+            && let (Some(orig_uuid), Some(curr_uuid)) = (
+                original
+                    .fs_uuid
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|u| !u.is_empty()),
+                d.fs_uuid
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|u| !u.is_empty()),
+            )
+            && let (Some(orig_rel), Some(curr_rel)) = (
+                original.mount_relative_path.as_ref(),
+                d.mount_relative_path.as_ref(),
+            )
+        {
             return orig_uuid == curr_uuid && orig_rel == curr_rel;
         }
         false

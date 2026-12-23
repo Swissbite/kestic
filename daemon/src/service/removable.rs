@@ -26,14 +26,16 @@ use kestic_core::destination::local::canonicalize_local_path;
 use kestic_core::model::{
     Backup, Destination, DestinationId, DestinationKind, NotificationSettings, Schedule,
 };
-use kestic_core::mount::normalize_lexical_path;
-use kestic_core::removable::{on_connect_cooldown_elapsed, strip_mount_relative_path};
+use kestic_core::mount::{MountInspector, mounts_below_source};
+use kestic_core::removable::{
+    is_legacy_removable_mount_path, on_connect_cooldown_elapsed, strip_mount_relative_path,
+};
 use kestic_core::run::errors::{destination_transport, run_blocks_schedule};
 use kestic_core::run::history::PauseState;
 use kestic_core::schedule::scheduler::{self, is_pause_active};
 use kestic_core::sync::LockUnpoisoned;
 use kestic_i18n::codes::EjectOutcome;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
@@ -488,27 +490,40 @@ fn local_path(dest: &Destination) -> Option<&Path> {
     }
 }
 
-fn legacy_mount_point_for(dest: &Destination) -> Option<PathBuf> {
+fn legacy_mount_point_for(
+    dest: &Destination,
+    mount_inspector: &dyn MountInspector,
+) -> Option<PathBuf> {
     let path = local_path(dest)?;
-    let norm = normalize_lexical_path(path);
-    let comps: Vec<Component<'_>> = norm.components().collect();
-    if comps.len() >= 5
-        && comps[0] == Component::RootDir
-        && matches!(comps[1], Component::Normal(s) if s == "run")
-        && matches!(comps[2], Component::Normal(s) if s == "media")
-        && matches!(comps[3], Component::Normal(_))
-        && matches!(comps[4], Component::Normal(_))
-    {
-        return Some(comps[..5].iter().collect());
+    let norm = canonicalize_local_path(path);
+    if !is_legacy_removable_mount_path(&norm) {
+        return None;
     }
-    if comps.len() >= 3
-        && comps[0] == Component::RootDir
-        && matches!(comps[1], Component::Normal(s) if s == "media")
-        && matches!(comps[2], Component::Normal(_))
-    {
-        return Some(comps[..3].iter().collect());
+    let raw = mount_inspector.read_mountinfo().ok()?;
+    let mounts = mounts_below_source(Path::new("/"), &raw, false);
+    // Resolve the deepest actual mounted filesystem under `/media` or `/run/media` covering
+    // `norm` instead of lexically truncating `/media/<user>/<label>` to `/media/<user>`.
+    mounts
+        .into_iter()
+        .map(|m| PathBuf::from(m.mount_point))
+        .filter(|mp| {
+            is_legacy_removable_mount_path(mp) && strip_mount_relative_path(&norm, mp).is_some()
+        })
+        .max_by_key(|mp| mp.components().count())
+}
+
+fn verify_eject_destination_unchanged(
+    current: &Destination,
+    initial_kind: &DestinationKind,
+    initial_uuid: &Option<String>,
+) -> Result<(), KesticServiceErr> {
+    if &current.kind != initial_kind || &current.fs_uuid != initial_uuid {
+        return Err(KesticServiceErr::AlreadyRunning(format!(
+            "destination '{}' changed while preparing eject",
+            current.name
+        )));
     }
-    None
+    Ok(())
 }
 
 fn collect_eject_siblings(
@@ -586,7 +601,7 @@ pub(crate) fn eject_destination(
     destination_id: &str,
 ) -> Result<EjectDestinationResultDto, KesticServiceErr> {
     let d_id = parse_destination_id(destination_id)?;
-    let (dest, monitor_bus) = {
+    let (initial_dest, monitor_bus, mount_inspector) = {
         let guard = shared.lock_unpoisoned();
         let dest = guard
             .config
@@ -599,17 +614,23 @@ pub(crate) fn eject_destination(
                 dest.name
             )));
         }
-        (dest, guard.monitor_bus.clone())
+        (
+            dest,
+            guard.monitor_bus.clone(),
+            Arc::clone(&guard.mount_inspector),
+        )
     };
+    let initial_kind = initial_dest.kind.clone();
+    let initial_uuid = initial_dest.fs_uuid.clone();
 
-    // Inspect UDisks2 outside the DaemonCore lock to identify all siblings.
-    let target_info = inspect_eject_target(&dest, &monitor_bus);
+    // Inspect UDisks2 (and mountinfo fallback) outside the DaemonCore lock to identify siblings.
+    let target_info = inspect_eject_target(&initial_dest, &monitor_bus);
     let legacy_mp = target_info
         .is_none()
-        .then(|| legacy_mount_point_for(&dest))
+        .then(|| legacy_mount_point_for(&initial_dest, mount_inspector.as_ref()))
         .flatten();
 
-    let (same_fs_ids, same_drive_ids, mut claim_guards) = {
+    let (dest, same_fs_ids, same_drive_ids, mut claim_guards) = {
         let mut guard = shared.lock_unpoisoned();
         let dest = guard
             .config
@@ -622,6 +643,7 @@ pub(crate) fn eject_destination(
                 dest.name
             )));
         }
+        verify_eject_destination_unchanged(&dest, &initial_kind, &initial_uuid)?;
         let (same_fs_ids, same_drive_ids) = collect_eject_siblings(
             &guard.config,
             &dest,
@@ -646,7 +668,7 @@ pub(crate) fn eject_destination(
             }
         }
         let claim_guards = guard.claim_exclusive_destinations_batch(shared, &same_drive_ids)?;
-        (same_fs_ids, same_drive_ids, claim_guards)
+        (dest, same_fs_ids, same_drive_ids, claim_guards)
     };
 
     let attempt = eject_removable_destination(&dest, &monitor_bus);
@@ -657,7 +679,7 @@ pub(crate) fn eject_destination(
     });
 
     // Release all sibling claims and disconnect affected siblings atomically in one lock.
-    let status_update = {
+    let (status_update, disconnected_ids) = {
         let mut guard = shared.lock_unpoisoned();
         for (sid, cg) in same_drive_ids.iter().zip(claim_guards.iter_mut()) {
             guard.release_claim(sid, cg);
@@ -665,16 +687,19 @@ pub(crate) fn eject_destination(
         if attempt.unmounted {
             let now = guard.clock.now_utc();
             let disconnect_ids = if matches!(outcome, Ok(EjectOutcome::Ejected)) {
-                &same_drive_ids
+                same_drive_ids.clone()
             } else {
-                &same_fs_ids
+                same_fs_ids
             };
-            for sid in disconnect_ids {
+            for sid in &disconnect_ids {
                 disconnect_ejected_destination(&mut guard, sid, now);
             }
-            Some((guard.push_tray_state(), guard.conn.clone()))
+            (
+                Some((guard.push_tray_state(), guard.conn.clone())),
+                disconnect_ids,
+            )
         } else {
-            None
+            (None, Vec::new())
         }
     };
 
@@ -693,8 +718,10 @@ pub(crate) fn eject_destination(
         start_pending_restores(shared, sid);
     }
     drain_queued_backups_async(shared);
-    if !attempt.unmounted {
-        for sid in &same_drive_ids {
+    // Emit any deferred safe-removal notices for siblings that remained mounted (e.g. eject
+    // failed before unmount, or partial unmount left another partition on the drive mounted).
+    for sid in &same_drive_ids {
+        if !disconnected_ids.contains(sid) {
             maybe_emit_removable_safe_notice(shared, sid);
         }
     }
@@ -795,6 +822,121 @@ pub(in crate::service) fn maybe_emit_removable_safe_notice(
             &summary,
             &body,
             &actions,
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kestic_core::mount::{FakeMountInspector, FakeMountState};
+
+    /// AC-M9-707-3: `legacy_mount_point_for` resolves the actual mountpoint from `mountinfo`
+    /// without truncating `/media/<user>/<label>` to `/media/<user>`, so unrelated drives under
+    /// `/media/<user>/*` are never treated as eject siblings.
+    #[test]
+    fn ac_m9_707_3_legacy_mount_point_does_not_merge_unrelated_drives_under_media_user() {
+        let mountinfo = "\
+20 1 259:2 / / rw,relatime - ext4 /dev/nvme0n1p2 rw\n\
+35 20 8:17 / /media/alice/UsbA rw,relatime - ext4 /dev/sdb1 rw\n\
+36 20 8:33 / /media/alice/UsbB rw,relatime - ext4 /dev/sdc1 rw\n";
+        let inspector = FakeMountInspector::new(FakeMountState {
+            mountinfo: mountinfo.to_string(),
+            ..Default::default()
+        });
+
+        let dest_a1 = Destination::new(
+            "UsbA1",
+            DestinationKind::Local {
+                path: PathBuf::from("/media/alice/UsbA/repo1"),
+            },
+        )
+        .expect("dest A1");
+        let dest_a2 = Destination::new(
+            "UsbA2",
+            DestinationKind::Local {
+                path: PathBuf::from("/media/alice/UsbA/repo2"),
+            },
+        )
+        .expect("dest A2");
+        let dest_b = Destination::new(
+            "UsbB",
+            DestinationKind::Local {
+                path: PathBuf::from("/media/alice/UsbB/repo"),
+            },
+        )
+        .expect("dest B");
+
+        let mp_a = legacy_mount_point_for(&dest_a1, &inspector);
+        assert_eq!(
+            mp_a.as_deref(),
+            Some(Path::new("/media/alice/UsbA")),
+            "must resolve exact /media/<user>/<label> mountpoint, not /media/<user>"
+        );
+
+        let config = AppConfig {
+            destinations: vec![dest_a1.clone(), dest_a2.clone(), dest_b.clone()],
+            ..Default::default()
+        };
+        let (same_fs, same_drive) =
+            collect_eject_siblings(&config, &dest_a1, None, mp_a.as_deref());
+        assert!(same_fs.contains(&dest_a1.id));
+        assert!(same_fs.contains(&dest_a2.id));
+        assert!(
+            !same_fs.contains(&dest_b.id) && !same_drive.contains(&dest_b.id),
+            "unrelated drive /media/alice/UsbB must not be treated as a sibling of /media/alice/UsbA: same_fs={same_fs:?} same_drive={same_drive:?}"
+        );
+
+        // Unmounted path with no matching mountinfo entry returns None (no wildcard /media/<user>).
+        let unmounted = Destination::new(
+            "Unmounted",
+            DestinationKind::Local {
+                path: PathBuf::from("/media/alice/MissingUsb/repo"),
+            },
+        )
+        .expect("unmounted");
+        assert_eq!(legacy_mount_point_for(&unmounted, &inspector), None);
+    }
+
+    /// AC-M9-707-3: `verify_eject_destination_unchanged` rejects a TOCTOU destination edit
+    /// between Lock #1 (UDisks2 inspection) and Lock #2 (claim acquisition) with `AlreadyRunning`.
+    #[test]
+    fn ac_m9_707_3_eject_rejects_toctou_destination_change() {
+        let mut initial = Destination::new(
+            "UsbA",
+            DestinationKind::Local {
+                path: PathBuf::from("/media/alice/UsbA/repo"),
+            },
+        )
+        .expect("initial");
+        initial.is_removable = true;
+        initial.fs_uuid = Some("uuid-a".to_string());
+
+        assert!(
+            verify_eject_destination_unchanged(&initial, &initial.kind, &initial.fs_uuid).is_ok(),
+            "unchanged destination passes TOCTOU check"
+        );
+
+        let mut edited_kind = initial.clone();
+        edited_kind.kind = DestinationKind::Local {
+            path: PathBuf::from("/media/alice/UsbB/repo"),
+        };
+        assert!(
+            matches!(
+                verify_eject_destination_unchanged(&edited_kind, &initial.kind, &initial.fs_uuid),
+                Err(KesticServiceErr::AlreadyRunning(_))
+            ),
+            "changed destination kind between Lock #1 and Lock #2 must be rejected"
+        );
+
+        let mut edited_uuid = initial.clone();
+        edited_uuid.fs_uuid = Some("uuid-b".to_string());
+        assert!(
+            matches!(
+                verify_eject_destination_unchanged(&edited_uuid, &initial.kind, &initial.fs_uuid),
+                Err(KesticServiceErr::AlreadyRunning(_))
+            ),
+            "changed fs_uuid between Lock #1 and Lock #2 must be rejected"
         );
     }
 }

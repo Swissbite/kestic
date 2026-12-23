@@ -1473,4 +1473,20 @@ fn ac_m9_706_3_kit_still_applies_matches_shifted_removable_by_uuid_and_relative_
         !kit_still_applies(&original, Some(&non_local)),
         "(f) non-local kind does not match local removable destination"
     );
+
+    let mut non_removable_orig = original.clone();
+    non_removable_orig.is_removable = false;
+    let mut non_removable_shifted = original.clone();
+    non_removable_shifted.is_removable = false;
+    non_removable_shifted.kind = DestinationKind::Local {
+        path: "/media/user/Drive1/kestic-repo".into(),
+    };
+    assert!(
+        !kit_still_applies(&non_removable_orig, Some(&non_removable_shifted)),
+        "(g) non-removable destination must not match across path change even with matching fs_uuid"
+    );
+    assert!(
+        !kit_still_applies(&original, Some(&non_removable_shifted)),
+        "(h) removable-to-non-removable change must not match across path change"
+    );
 }
