@@ -124,7 +124,7 @@ Jeder folgende Abschnitt entspricht einer Fehlermeldung, die Kestic in Benachric
 **Was zu tun ist:**
 
 - Sie müssen nicht sofort eingreifen: Kestic holt die ausstehende Aufbewahrung beim nächsten Backup- oder Wartungslauf automatisch nach.
-- Sie können die ausstehende Aufbewahrung auch sofort über das gelbe Warnbanner **Wartung jetzt ausführen** auf der Detailseite des Ziels oder über **Backups → `<Backup>` → Vollständige Konfiguration anzeigen → Ziel-Wartung jetzt ausführen** nachholen.
+- Sie können die ausstehende Aufbewahrung auch sofort über das gelbe Warnbanner **Aufbewahrung jetzt anwenden…** auf der Detailseite des Ziels, über die dauerhafte Schaltfläche **Wartung jetzt ausführen…** im Abschnitt **Wartung** oder über **Backups → `<Backup>` → Vollständige Konfiguration anzeigen → Wartung jetzt ausführen…** anwenden (jeweils mit Bestätigungsdialog, Testlauf-Vorschau und **Befehl anzeigen**).
 
 <h2 id="append_only">Ziel erlaubt nur Anhängen</h2>
 
@@ -293,7 +293,7 @@ Jeder folgende Abschnitt entspricht einer Fehlermeldung, die Kestic in Benachric
 
 ### Festplatte oder Cache voll (`no space left on device`)
 
-- **Ziellaufwerk voll:** Prüfen Sie den freien Speicherplatz Ihres Backup-Laufwerks in Dolphin (oder mit `df -h`). Passen Sie den Zeitplan unter **Ziele → `<Ziel>` → Wartungszeitplan bearbeiten** an oder führen Sie `restic prune` sofort über **Shell-Umgebung kopieren** im Terminal aus, um Platz aus bereits entfernten Snapshots freizugeben (steht zusätzlich eine Aufbewahrung aus, holen Sie diese vorab über **Wartung jetzt ausführen** beim Ziel bzw. **Backups → `<Backup>` → Vollständige Konfiguration anzeigen → Ziel-Wartung jetzt ausführen** nach), straffen Sie Ihre Aufbewahrungsregeln oder schließen Sie nicht benötigte große Ordner über [Ausschluss-Regeln](../guides/exclude-rules.md) aus.
+- **Ziellaufwerk voll:** Prüfen Sie den freien Speicherplatz Ihres Backup-Laufwerks in Dolphin (oder mit `df -h`). Öffnen Sie **Ziele → `<Ziel>`** und klicken Sie im Abschnitt **Wartung** auf **Wartung jetzt ausführen…** (oder bei ausstehender Aufbewahrung auf **Aufbewahrung jetzt anwenden…** im gelben Warnbanner bzw. **Wartung jetzt ausführen…** unter **Backups → `<Backup>` → Vollständige Konfiguration anzeigen**), um ausstehende Aufbewahrung, **Aufräumen** (`restic prune`) und **Prüfen** (`restic check`) direkt in Kestic mit Vorschau auszuführen. Sie können außerdem den Zeitplan unter **Ziele → `<Ziel>` → Wartungszeitplan bearbeiten** anpassen, Ihre Aufbewahrungsregeln straffen oder nicht benötigte große Ordner über [Ausschluss-Regeln](../guides/exclude-rules.md) ausschließen.
 - **Lokaler Cache voll (`~/.cache/restic`):** `restic` legt in `.cache/restic` in Ihrem persönlichen Ordner temporäre Indexdateien ab, um Backups zu beschleunigen. Ist Ihre Systemplatte fast voll, leeren Sie den Papierkorb und schaffen Sie freien Platz – oder bereinigen Sie veraltete restic-Cache-Ordner (`restic cache --cleanup` über **Shell-Umgebung kopieren**).
 
 ### Prüffehler (`check`)
@@ -302,7 +302,7 @@ Wenn ein geplantes oder manuelles **Prüfen (`check`)** Fehler meldet:
 
 - Verfallen Sie **nicht** in Panik und löschen Sie weder Ihr Repository noch führen Sie blind destruktive Reparaturbefehle aus.
 - Prüfen Sie unter **Verlauf → Protokoll**, ob der Fehler nur auf eine vorübergehende Lese- oder Netzwerkstörung oder auf eine beschädigte Sicherungsdatei im Repository hinweist.
-- Warten Sie den nächsten **Prüfen**-Lauf ab (Zeitplan unter **Ziele → `<Ziel>` → Wartungszeitplan bearbeiten**) oder führen Sie `restic check` sofort über **Shell-Umgebung kopieren** aus, sobald Netzwerk oder Laufwerk stabil sind. Bleibt eine Beschädigung bestehen, folgen Sie der [offiziellen restic-Anleitung zu Troubleshooting & Reparatur](https://restic.readthedocs.io/en/stable/077_troubleshooting.html) über **Shell-Umgebung kopieren**.
+- Warten Sie bei stabilem Netzwerk oder Laufwerk den nächsten geplanten **Prüfen**-Lauf ab (Zeitplan unter **Ziele → `<Ziel>` → Wartungszeitplan bearbeiten**) – oder führen Sie ein reines, nur lesendes `restic check` über **Shell-Umgebung kopieren** aus *(beachten Sie, dass **Wartung jetzt ausführen…** vor dem **Prüfen** (`check`) auch **Aufräumen** (`prune`) ausführt; bei Verdacht auf Beschädigung sollte zuerst nur lesendes `restic check` laufen)*. Bleibt eine Beschädigung bestehen, folgen Sie der [offiziellen restic-Anleitung zu Troubleshooting & Reparatur](https://restic.readthedocs.io/en/stable/077_troubleshooting.html) über **Shell-Umgebung kopieren**.
 
 ### Hintergrunddienst (`kestic daemon`) läuft nicht
 
@@ -329,7 +329,7 @@ Verhält sich ein Backup oder eine Wiederherstellung unerwartet, können Sie den
 1. Öffnen Sie das Hauptmenü (**☰**) rechts oben und wählen Sie **Diagnose exportieren…**.
 2. Warten Sie, bis Kestic den Bericht zusammengestellt hat, und klicken Sie auf **Als Datei speichern…** (Standarddateiname `kestic-diagnostics-<YYYY-MM-DD>.txt`, nur für Ihr Benutzerkonto lesbar, Dateirechte `0600`).
 
-**Was enthalten ist:** Ihre Kestic- und restic-Versionen, die letzten 50 Backup- und Wartungsläufe samt Befehlen (ohne Geheimwerte), aktuelle Protokolle des Hintergrunddienstes (bis zu 7 Tage / 2.000 Zeilen von `kestic daemon`) sowie Ihre Einstellungsdatei `config.toml`. `config.toml` enthält nur nicht-geheime Einstellungen – **lokale Ordnerpfade, Benutzernamen und Server-Hostnamen bleiben jedoch im Bericht sichtbar**, damit Sie nachvollziehen können, was passiert ist.
+**Was enthalten ist:** Ihre Kestic- und restic-Versionen, die letzten 50 Backup-, Wartungs- und Wiederherstellungsläufe samt Befehlen (ohne Geheimwerte), aktuelle Protokolle des Hintergrunddienstes (bis zu 7 Tage / 2.000 Zeilen von `kestic daemon`) sowie Ihre Einstellungsdatei `config.toml`. `config.toml` enthält nur nicht-geheime Einstellungen – **lokale Ordnerpfade, Benutzernamen und Server-Hostnamen bleiben jedoch im Bericht sichtbar**, damit Sie nachvollziehen können, was passiert ist.
 
 **Was automatisch entfernt wird (ersetzt durch `***REDACTED***`):** Alle gespeicherten Passwörter aus KWallet / Secret Service, Wiederherstellungs-Passphrasen, Server-/Cloud-Access-Keys, Anmelde-Tokens sowie Passwörter innerhalb von Server-URLs.
 

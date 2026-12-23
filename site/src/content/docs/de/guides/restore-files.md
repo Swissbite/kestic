@@ -20,7 +20,7 @@ Mit Kestic holen Sie eine einzelne versehentlich gelöschte Datei, eine ältere 
 2. Wählen Sie ein Backup, um seine Snapshots nach Datum und Uhrzeit sortiert zu sehen.
    - **Durchsuchen:** Wählen Sie einen Snapshot, um Ordner für Ordner durch seinen Inhalt zu navigieren und einzelne Dateien oder Ordner auszuwählen.
    - **Vergleichen:** Wählen Sie zwei Snapshots und klicken Sie auf **Vergleichen…** (`restic diff`), um zu sehen, welche Dateien zwischen beiden Zeitpunkten hinzugekommen, geändert oder entfernt worden sind.
-   - **Suche:** Geben Sie im Suchfeld **Datei oder Ordner suchen** einen Namen oder ein Muster (zum Beispiel `*.pdf`) ein, um in der Ansicht **Suche** über alle Snapshots hinweg die passende Version zu finden.
+   - **Suche:** Geben Sie im Suchfeld **Datei oder Ordner suchen** einen Namen oder Namensteil (zum Beispiel `.pdf` oder `Bericht`) ein, um in der Ansicht **Suche** über alle Snapshots hinweg die passende Version zu finden *(die Suche prüft wörtlichen Text, keine Platzhalter wie `*`)*.
 3. Klicken Sie beim **Durchsuchen** auf **Auswahl wiederherstellen…** (oder **Alles wiederherstellen…**, wenn der gesamte Snapshot ausgewählt ist). In **Suche**-Trefferzeilen und im Kontextmenü eines Snapshots heißt der Punkt **Wiederherstellen…**.
 
 ## Ordner für die Wiederherstellung wählen
@@ -50,8 +50,8 @@ Die Vorschau zeigt Anzahlen und eine filterbare **Liste** der Dateien, gruppiert
 
 Während eine Wiederherstellung läuft – und nach ihrem Abschluss – zeigt Kestic den Fortschritt und den genauen Wiederherstellungsordner an drei Stellen:
 
-1. **Hinweisbanner oben im Fenster:** Zeigt den laufenden Fortschritt, den Pfad des Wiederherstellungsordners, während des Laufs **Abbrechen** und nach dem Abschluss **Ordner öffnen**.
-2. **KDE-Plasma-Fortschrittsanzeige:** Zeigt die laufende Wiederherstellung samt Wiederherstellungsordner im Benachrichtigungsbereich von Plasma (inklusive Abbrechen-Knopf).
+1. **Hinweisbanner oben im Fenster:** Zeigt den laufenden Fortschritt, bei Dateifehlern während der Wiederherstellung direkt eine laufende Fehlerzahl (`· 1 Fehler` / `· N Fehler`), den Pfad des Wiederherstellungsordners, während des Laufs **Abbrechen** und nach dem Abschluss **Ordner öffnen**.
+2. **KDE-Plasma-Fortschrittsanzeige & Systemabschnitt:** Zeigt die laufende Wiederherstellung samt Wiederherstellungsordner und eventueller Fehlerzahl im Benachrichtigungsbereich von Plasma (inklusive Abbrechen-Knopf) sowie im Systemabschnitt.
 3. **Verlauf → Laufdetails:** Der Reiter **Ergebnis** hält Wiederherstellungsordner, Backup, Ziel und Ausgang fest – auch schon während der Lauf noch arbeitet.
 
 ## Snapshot als Ordner einhängen (Dolphin)
